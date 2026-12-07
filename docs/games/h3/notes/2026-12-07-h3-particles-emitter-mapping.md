@@ -31,3 +31,17 @@ Same disc, map and reader, a later commit (palette, cone, physics and sprite ani
 | the palette is the `palette` texture of the `prt3` render method | `fx\particles\_gradients\fire_01` on `fire_large`, `muzzle_flare_plasma_rifle` on the plasma flash | **D** |
 
 The palette's colour is taken as one tint (the average of the far half of the gradient, full strength) because the Halo 2 emitter has one tint property and the gradient maps the sprite value, not the age; it is a first colour, not the gradient.
+
+## Third reading: curves over a particle's age
+
+Same disc, map and reader (`guardian.map`, every `effe` whose name holds `weapons`, each emitter's size, both scale multiples and alpha functions, `+0x220`, `+0x240`, `+0x260`, `+0x280`: four enum bytes (input variable, range variable, output modifier, modifier input), then the data reference). Reproduce: the `effe` walk above, printing each function's four bytes and its data in hex, then parsing the data as below. Commit: the one that adds `particles::age_samples`.
+
+| Reading | Evidence | Label |
+|---|---|---|
+| a function whose first byte is 8 (a curve) is a 32-byte header (the type, flags `0x34` or `0x35`, the output limits as two big-endian floats at `+4` and `+8`, the byte count of the rest at `+0x1c`), then one set of pieces, two when flag bit 0 (ranged) is set | the rest's count matches the data length on every curve parsed (60, 76, 108 bytes) | **D** |
+| a set is a count, then per piece a header word (its type in the first byte, the others `00` or `cd`, and unread bytes on some), the age the piece holds up to (`7f7fffff` on the last) and its coefficients: type 4 two (slope, intercept), type 7 four (`x^3`, `x^2`, `x`, constant), type `0xa` seven | the pieces sum to the data's length on every one-set curve (the scratch parse's only mismatches were two-set curves, flag `0x35`); pieces meet at their boundary (the turret impact's three cubic pieces: 0.667 and 0.666 at 0.105, 0.653 and 0.655 at 0.4025); `0407` and `0404` plateau-then-fade alphas (`0, 1` then `-5, 5` meet at 0.8) | **D** |
+| the curve is in the particle's age (input variable 0), the value is clamped to 0..1 and maps onto the output limits | the size curves end at 1 at age 1; a cubic `0.19 + ...` ending at 1.0 with limits 0.5 to 1 | **S** |
+| a type `0xa` piece (nine words) is Halo 2's spline 2, a cubic with a re-parameterisation of its input | the first four coefficients end at 1 at age 1 in the local parameter, the last three look like points; adjacent pieces meet only in that local parameter | **S**, not read |
+| the emitter has no colour function: colour over the age is the palette | the emitter's functions end at `+0x2a4` (the alpha's black point) | **D** |
+
+Of the weapon emitters' alpha curves that parsed as one set, 1,027 are one cubic piece, 436 a line then a cubic, 170 two lines, 151 two cubics and 39 three cubics (scale curves: 1,045 one cubic). Curves whose input is not the age (`in 1`, `4`, `10`, `23`) stay constants. The `0xa` pieces (51 scale curves) are skipped.
