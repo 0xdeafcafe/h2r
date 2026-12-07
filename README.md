@@ -186,7 +186,7 @@ On Linux, [Buck2](https://buck2.build) builds everything inside a [devenv](https
   disc = ~/Downloads/halo2.7z
 ```
 
-Run `devenv shell`, then `buck2 run //platform/linux:play`. A Steam Machine or Steam Deck in Developer Mode uses `buck2 run //platform/steamos:run` ([docs/apps/app/steamos.md](docs/apps/app/steamos.md)).
+Run `devenv shell`, then `buck2 run //ship/platform/linux:play`. A Steam Machine or Steam Deck in Developer Mode uses `buck2 run //ship/platform/steamos:run` ([docs/apps/app/steamos.md](docs/apps/app/steamos.md)).
 
 ## The legal bit
 

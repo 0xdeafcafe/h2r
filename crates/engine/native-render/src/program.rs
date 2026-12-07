@@ -2466,7 +2466,8 @@ pub fn frame_pixel(base: &PixelUniforms, view: &ViewInputs) -> PixelUniforms {
             base.alpha_ref[0],
             f32::from(crate::options::lightmap_bicubic()),
             crate::options::lightmap_scale() - 1.0,
-            base.alpha_ref[3],
+            // w: the arm's view (`crate::options::lightmap_view`, 0: the light).
+            crate::options::lightmap_view(),
         ],
         depth_range: view.w_clip.map_or([0.0, view.z_scale], |(range, _)| range),
         stipple_scale: PixelUniforms::stipple_grid(view.guest_size, view.size),

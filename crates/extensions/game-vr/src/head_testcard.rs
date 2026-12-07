@@ -2,7 +2,7 @@
 //! "Colour and the test card"): a known picture of colour patches, a grey
 //! ramp and resolution gratings, sent through the real encoder in place of
 //! the eyes. Comparing the card's known values with a headset screenshot
-//! (platform/quest/shot.sh) shows what the colour path and the stream size
+//! (ship/platform/quest/shot.sh) shows what the colour path and the stream size
 //! do, with no game in the way.
 //!
 //! The card is drawn per eye (each half of the frame is the same picture)

@@ -2525,6 +2525,6 @@ Single lines whose names or values the page no longer carries.
 - reason and tick, while lost), `still_ticks`, `verb` (`LetGoOfCrouch`
 - while `under`, `WalkOutToStand` while `held`, `KeepMoving`, and
 - seam in its place (`superbounce_world::lock_shown`). The lock-on is
-- AI-generated placeholders (`art/announcer`); how they queue with the
+- AI-generated placeholders (`content/announcer`); how they queue with the
 - `0x000c5115` and `0x000c52be` and the converted Halo 1 scope reads
 - `pulse`, `hold`), the button, the pulse's age and front, the growth, the

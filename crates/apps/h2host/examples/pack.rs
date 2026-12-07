@@ -1,5 +1,5 @@
 //! Packs what the tvOS, iOS or Xbox app bundles, on the Mac
-//! (platform/tvos/build.sh, platform/ios/build.sh, platform/xbox/build.sh):
+//! (ship/platform/tvos/build.sh, ship/platform/ios/build.sh, ship/platform/xbox/build.sh):
 //!
 //!     cargo run --release -p h2host --example pack -- <halo2.iso> <out-dir> \
 //!         [--platform tvos|ios|xbox] [--gen DIR] [--no-module]
@@ -11,7 +11,7 @@
 //!   `boot::build`) in `--gen` (default `$TMPDIR/h2<platform>-gen`), with
 //!   its stamp and an Info.plist; for `xbox`, `<out>/h2game.dll` and
 //!   `<out>/h2game.dll.stamp` instead (`H2_EMIT_TARGET=windows`, which
-//!   needs `H2_XWIN`: platform/windows/env.sh);
+//!   needs `H2_XWIN`: ship/platform/windows/env.sh);
 //! * `<out>/bootcache/`: the image's analysis, so the first launch on the
 //!   device need not analyse the XBE.
 //!

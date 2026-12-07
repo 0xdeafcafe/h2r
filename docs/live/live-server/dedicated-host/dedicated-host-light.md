@@ -159,7 +159,7 @@ eval "$(h2 live hosts start --map lockout --no-launch --live http://127.0.0.1:80
 sets `H2_LEASE`, `H2_HOST_LEASE_JSON`, `H2_TOKEN` and `H2_LIVE` (the JSON
 single-quoted so `eval` cannot split on it). Export the data-bundle values
 the same way (`H2_DATA_URL`, `H2_DATA_SHA` from `h2 host bundle`), then run
-the image as [deploy/host/README.md](../../../../deploy/host/README.md) shows:
+the image as [ship/deploy/host/README.md](../../../../ship/deploy/host/README.md) shows:
 
 ```sh
 docker run --rm --name h2host-smoke --platform linux/amd64 \

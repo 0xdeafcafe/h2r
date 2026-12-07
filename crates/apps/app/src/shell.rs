@@ -424,7 +424,7 @@ impl Shell {
         }
         let window = Arc::new(event_loop.create_window(attrs)?);
         // No bundle carries an .icns, so the Dock shows a generic icon
-        // unless the app sets one (art/app-icon).
+        // unless the app sets one (content/app-icon).
         #[cfg(target_os = "macos")]
         app_icon::set_dock_icon();
         let size = window.inner_size();

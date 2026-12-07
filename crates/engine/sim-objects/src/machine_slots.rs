@@ -153,8 +153,10 @@ pub trait MachineSlotHost: SlotHost {
     fn sync_b(&mut self, index: u32, component: u32) -> impl Future<Output = ()> + Send;
     /// `1d0c20(eax: matrix, ecx: index, component)`.
     fn place(&mut self, matrix: u32, index: u32, component: u32) -> impl Future<Output = ()> + Send;
-    /// `1d0ee0(eax: matrix)`.
-    fn place_one(&mut self, matrix: u32) -> impl Future<Output = ()> + Send;
+    /// `1d0ee0(eax: matrix, edi: index, esi: component)`: it reads the
+    /// component (`[esi+4]`, `[esi+0x70]`) and the index from the caller's
+    /// registers, as retail's wake leaves them.
+    fn place_one(&mut self, matrix: u32, index: u32, component: u32) -> impl Future<Output = ()> + Send;
 }
 
 /// `115020 (object: stack 0, placement: stack 1)`; `ret 8`. Returns the
@@ -333,7 +335,7 @@ pub async fn machine_wake<H: MachineSlotHost>(h: &mut H, object: u32, flag: u32)
                 h.sync_b(i, component).await;
                 h.place(matrix, i, component).await;
             } else {
-                h.place_one(matrix).await;
+                h.place_one(matrix, i, component).await;
             }
         }
         i += 1;

@@ -186,7 +186,7 @@ DWARF line tables, about a third of the object bytes, which profiles read for
 instruction-level attribution ([profiling.md](../../tools/perf/profiling.md)).
 `h2 lab run --perf` sets it for its image build unless `--build-env H2_DEBUG=`
 says otherwise. The shipped-build scripts (Linux host module,
-`//platform/linux:module`, `h2host`'s `pack` example) also set `none`
+`//ship/platform/linux:module`, `h2host`'s `pack` example) also set `none`
 explicitly. Changing `H2_DEBUG` for an
 existing `--out` does not rebuild a current module; use a fresh `--out`.
 `H2_OPT=0` is available for compile-speed experiments, but

@@ -230,7 +230,7 @@ Xbox XBE, read with `h2 disasm`.
 | machine placement `0x115020` | placement `+0x3c` flags, `+0x40` references block | the flags to the machine word `+0x1cc` (bits 0, 5, 1, 4, 2, 3 to 0, 1, 2, 3, 4, 5); the object flags' bits 22 and 23 cleared; with the definition's policy word `+0x130` equal to 1 (`sectors`), the loaded structure BSP's reference becomes `+0x1d4` and, when the pathfinding data's record has bit 0, `0x2101d0` links it; policy 0 ends without setting bit 23; every other path sets it; then `0xb8b70` |
 | machine new `0x115190` | the definition's flags `+0x11e` bit 2 | object flags bit 11, and `0x1000`, `0x2000` by the elevator bit; the door range `+0x1da` -1, `+0x1dc` 0; the format code |
 | machine delete `0x115220` | the door range, the entry table | each entry's bit set in the bit set `[4f93a4]`, its word in `[4ed288]` zeroed |
-| machine wake `0x115b10` | `eax` object, the flag byte; the machine's physics component | the pose block (`0x20a9a0`), each rigid body of type 6 with nodes: with the flag, synced (`0x1d0dd0`, `0x1d0e50`) and placed (`0x1d0c20`); without, placed (`0x1d0ee0`); word bit `0x40` cleared (flag) or set |
+| machine wake `0x115b10` | `eax` object, the flag byte; the machine's physics component | the pose block (`0x20a9a0`), each rigid body of type 6 with nodes: with the flag, synced (`0x1d0dd0`, `0x1d0e50`) and placed (`0x1d0c20`); without, placed (`0x1d0ee0`, which takes the body index in `edi` and the component in `esi`, as the wake leaves them); word bit `0x40` cleared (flag) or set |
 | machine sleep `0x115c70` | the word's bit `0x40` and the component | each rigid body of type 6 synced; bit `0x40` cleared |
 
 The `eax` each slot leaves is kept: retail's callers read it (the device

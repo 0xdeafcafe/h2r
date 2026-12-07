@@ -204,6 +204,10 @@ pub struct Baked {
     /// given a receiver at its nearest point (`receivers::edge_receivers`);
     /// counted in `texels`.
     pub edge_texels: u64,
+    /// Covered texels the GPU's paths found no sky for at their lifted
+    /// centre (`gpu_paths::PathTracer::skyless`): their escaping first
+    /// rays bring no light.
+    pub skyless_texels: u64,
     /// The bytes the pages' `shade` layers hold ([`settle_shades`]).
     pub shade_bytes: u64,
 }
@@ -511,6 +515,7 @@ fn bake(
         gpu_pages,
         held_footprints,
         edge_texels,
+        skyless_texels: path_tracer.as_ref().map_or(0, PathTracer::skyless),
         shade_bytes,
     })
 }

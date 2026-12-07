@@ -216,7 +216,7 @@ fn a_clip_id_names_the_file_and_says_how_to_add_it() {
     );
     assert!(r["file"].as_str().unwrap().ends_with("announcer/clips/quad-bounce-2.wav"));
     let ready = &r["ready"];
-    assert_eq!(ready["repo_path"], "art/announcer/quad-bounce-2.wav");
+    assert_eq!(ready["repo_path"], "content/announcer/quad-bounce-2.wav");
     assert_eq!(ready["exists"], false);
     assert!(ready["clips_entry"].as_str().unwrap().contains("include_bytes!"));
     // One that is in CLIPS is marked as existing.
@@ -300,12 +300,12 @@ fn commit_copies_a_line_into_the_checkout_only_when_asked() {
     let t = Temp::new("commit");
     let (mut app, mut api, _) = open(&t);
     let repo = t.0.join("repo");
-    std::fs::create_dir_all(repo.join("art/announcer")).unwrap();
+    std::fs::create_dir_all(repo.join("content/announcer")).unwrap();
     let repo_s = repo.display().to_string();
 
     // Making a line never writes to the checkout.
     let r = call(&mut api, &mut app, m::VOICE_SAY, json!({"text": "Bounce", "play": false}));
-    assert_eq!(std::fs::read_dir(repo.join("art/announcer")).unwrap().count(), 0);
+    assert_eq!(std::fs::read_dir(repo.join("content/announcer")).unwrap().count(), 0);
 
     let c = call(
         &mut api,
@@ -313,10 +313,10 @@ fn commit_copies_a_line_into_the_checkout_only_when_asked() {
         m::VOICE_COMMIT,
         json!({"clip": "test-line", "repo": repo_s}),
     );
-    let to = repo.join("art/announcer/test-line.wav");
+    let to = repo.join("content/announcer/test-line.wav");
     assert_eq!(PathBuf::from(c["file"].as_str().unwrap()), to);
     assert_eq!(c["exists"], false);
-    assert!(c["next"].as_str().unwrap().contains("git add art/announcer/test-line.wav"));
+    assert!(c["next"].as_str().unwrap().contains("git add content/announcer/test-line.wav"));
     assert_eq!(
         std::fs::read(&to).unwrap(),
         std::fs::read(r["file"].as_str().unwrap()).unwrap()

@@ -110,7 +110,7 @@ else
 fi
 
 section "Xbox (just xbox, xbox-deploy)"
-if [ -d platform/xbox ]; then ok "platform/xbox"; else note "platform/xbox is not on this checkout yet; the recipes say so until it is merged"; fi
+if [ -d ship/platform/xbox ]; then ok "ship/platform/xbox"; else note "ship/platform/xbox is not on this checkout yet; the recipes say so until it is merged"; fi
 makemsix=${H2_MAKEMSIX:-$(command -v makemsix || echo "${TMPDIR%/}/msix-tools/bin/makemsix")}
 if [ -x "$makemsix" ]; then ok "makemsix ($makemsix)"; else
   miss "makemsix" "build microsoft/msix-packaging with pack support and set H2_MAKEMSIX (docs/apps/cli/building.md)"

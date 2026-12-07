@@ -71,7 +71,7 @@ Ways in:
 | First use | **Voice setup** is a collapsed header at the bottom of the flow that the first run needs first | **hidden** |
 | Say and review | **Say all**, each row plays | |
 | Compare with the original | the Sound window shows the original's waveform and levels; the new line's are a text line in Voices | **lost**: two windows, no side by side |
-| Keep it | **Keep all done lines**: a row with a tag goes to the edit target, a row with only a name goes to `art/announcer/` of the checkout; the Fish Audio line has **Copy into the checkout** | **differs**: two destinations by row shape, neither named Save |
+| Keep it | **Keep all done lines**: a row with a tag goes to the edit target, a row with only a name goes to `content/announcer/` of the checkout; the Fish Audio line has **Copy into the checkout** | **differs**: two destinations by row shape, neither named Save |
 | Hear it in the game | Preview in game needs the sound's tab in front again | **lost** |
 | Find the new line later | it is a `sound` item of the package; the item row opens nothing | **dead end** |
 
@@ -102,7 +102,7 @@ Ways in:
    tab's editor is sometimes the centre, sometimes a floating window,
    sometimes another surface with its own list.
 4. **Six places to save**: the edit target, the animation's own package
-   picker, the checkout (`art/announcer`, the UI package), the data
+   picker, the checkout (`content/announcer`, the UI package), the data
    folder (variants, scripts), a playlist file, a map file.
 5. **Four checks**: Problems, the HUD's, the screens', the script's.
 6. **Six undo buttons** besides Cmd+Z: Tags, Modeling, Textures,

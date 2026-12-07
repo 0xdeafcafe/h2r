@@ -7,7 +7,7 @@ finds the console's GPU through DX12, loads the module through
 are not verified ("Known gaps"). In App mode the process has about 1.7 GB
 of memory, little of it free once booted. **Switch it to Game in Dev Home**
 (see "Installing and launching") before loading a level.
-Code: `crates/apps/uwp-host`, `platform/xbox`. Tests: `platform/xbox/tests/portal_test.sh`.
+Code: `crates/apps/uwp-host`, `ship/platform/xbox`. Tests: `ship/platform/xbox/tests/portal_test.sh`.
 Switch: `H2_XBOX`, `H2_XBOX_PROFILE_DIR` and the build variables, see [switches.md](../../runtime/switches.md).
 
 The game runs on an Xbox Series X|S in Developer Mode as a UWP app,
@@ -27,11 +27,11 @@ packs every map, and the Multiplayer Map Pack with `--mappack`
 | `h2game.dll` (+ `h2game.dll.stamp`) | the generated module, loaded with `LoadPackagedLibrary` | `boot::build` with `H2_EMIT_TARGET=windows` (`h2host` `pack --platform xbox`) |
 | `disc/` | the disc files the app needs (`h2host::layout::DISC_FILES`), served as D: by `vfs::DirDiscBackend` | `pack` |
 | `bootcache/` | the XBE's analysis for this build, copied to LocalState on first launch | `pack` |
-| `AppxManifest.xml`, `Assets/` | the package manifest (`uwp_host::manifest`) and the app icon's tile, logo and splash images, embedded from `platform/xbox/Assets` ([art/app-icon](../../../art/app-icon/README.md)) | `uwp-host` `package` example |
+| `AppxManifest.xml`, `Assets/` | the package manifest (`uwp_host::manifest`) and the app icon's tile, logo and splash images, embedded from `ship/platform/xbox/Assets` ([content/app-icon](../../../content/app-icon/README.md)) | `uwp-host` `package` example |
 
 ### The package images
 
-`platform/xbox/Assets` holds the icon art the manifest names:
+`ship/platform/xbox/Assets` holds the icon art the manifest names:
 `Square150x150Logo`, `Square44x44Logo`, `Wide310x150Logo`,
 `Square310x310Logo`, `StoreLogo` (the package `Logo`) and `SplashScreen`,
 on the icon's background `#061323` for the tiles and the splash. Each is
@@ -189,14 +189,14 @@ On the Mac, you need:
 Then:
 
 ```sh
-platform/xbox/build.sh /abs/path/to/disc/halo2.iso [--no-module]
+ship/platform/xbox/build.sh /abs/path/to/disc/halo2.iso [--no-module]
 ```
 
 Or `just xbox maps=all` (with `mappack=` for the map pack disc; `just`
 finds `disc/mappack.iso` itself and warns about the size).
 
 ```sh
-platform/xbox/build.sh /abs/path/to/disc/halo2.iso --maps all --mappack /abs/path/to/disc/mappack.iso
+ship/platform/xbox/build.sh /abs/path/to/disc/halo2.iso --maps all --mappack /abs/path/to/disc/mappack.iso
 ```
 
 `--maps demo` (the default) packs the menu, The Heretic and Zanzibar
@@ -208,7 +208,7 @@ container can't clone or link out of the package and NTFS has no clones.
 Expect a package of 7 GB or more, and the same again in LocalState once
 launched. None of this changes the module.
 
-This fills `platform/xbox/build/` (not committed). `package/` is the
+This fills `ship/platform/xbox/build/` (not committed). `package/` is the
 package's contents. `h2recomp.msix` is the signed package, `h2recomp.cer` its
 certificate, and `h2recomp.aumid` the app's id
 (`h2recomp.Halo2_<publisher id>!App`, `uwp_host::identity`). `symbols/`
@@ -255,8 +255,8 @@ security add-generic-password -s h2-xbox-device-portal -a afr -w
 Then:
 
 ```sh
-H2_XBOX=<console IP> platform/xbox/deploy.sh            # install and launch
-H2_XBOX=<console IP> platform/xbox/deploy.sh --no-launch
+H2_XBOX=<console IP> ship/platform/xbox/deploy.sh            # install and launch
+H2_XBOX=<console IP> ship/platform/xbox/deploy.sh --no-launch
 ```
 
 `deploy.sh` (helpers in `portal.sh`) talks to the Device Portal REST API at
@@ -278,7 +278,7 @@ curl runs with `-k`.
 
 The password goes from `security` straight into a mode-600 netrc file in a
 temporary directory, which is deleted on exit. It never appears on a command
-line or in the output. `platform/xbox/tests/portal_test.sh` (run by
+line or in the output. `ship/platform/xbox/tests/portal_test.sh` (run by
 `cargo test -p uwp-host`) checks the requests, the CSRF handling and the
 netrc file against stand-in `curl` and `security` commands.
 
@@ -429,17 +429,17 @@ released. Pressing needs control (`session.claim`) only while another
 connection holds it. The game has to have opened that controller: player
 one is always there while the keyboard pad is on.
 
-**Files and launching.** `platform/xbox/xbox.sh` wraps the Device Portal
+**Files and launching.** `ship/platform/xbox/xbox.sh` wraps the Device Portal
 (the same credentials as `deploy.sh`) and `h2 agent`:
 
 ```sh
-platform/xbox/xbox.sh level 03a_oldmombasa heroic   # boot straight into a level next launch, and relaunch
-platform/xbox/xbox.sh level menu                    # back to the menu
-platform/xbox/xbox.sh env H2_FRAME_STATS=1 H2_LEVEL=05a_deltaapproach
-platform/xbox/xbox.sh log | tail
-platform/xbox/xbox.sh get h2uwp.log /tmp/h2uwp.log
-platform/xbox/xbox.sh relaunch
-platform/xbox/xbox.sh agent press a
+ship/platform/xbox/xbox.sh level 03a_oldmombasa heroic   # boot straight into a level next launch, and relaunch
+ship/platform/xbox/xbox.sh level menu                    # back to the menu
+ship/platform/xbox/xbox.sh env H2_FRAME_STATS=1 H2_LEVEL=05a_deltaapproach
+ship/platform/xbox/xbox.sh log | tail
+ship/platform/xbox/xbox.sh get h2uwp.log /tmp/h2uwp.log
+ship/platform/xbox/xbox.sh relaunch
+ship/platform/xbox/xbox.sh agent press a
 ```
 
 A UWP app gets no environment, so the app reads `LocalState\h2env` at
@@ -470,9 +470,9 @@ exported `h2gen_module` table (each lifted function's guest address) and
 `h2uwp.exe`, the linker map. No PDB is needed.
 
 ```sh
-platform/xbox/xbox.sh profile 20         # 20 s at 1000 Hz, fetched and symbolised
-platform/xbox/xbox.sh profile 10 4000
-platform/xbox/xbox.sh symbolize /tmp/xbox-20261117-101500.h2prof
+ship/platform/xbox/xbox.sh profile 20         # 20 s at 1000 Hz, fetched and symbolised
+ship/platform/xbox/xbox.sh profile 10 4000
+ship/platform/xbox/xbox.sh symbolize /tmp/xbox-20261117-101500.h2prof
 cargo h2 agent --xbox sample-start 1000  # by hand
 cargo h2 agent --xbox sample-status
 cargo h2 agent --xbox sample-stop

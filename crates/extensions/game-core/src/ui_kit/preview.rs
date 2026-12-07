@@ -1116,7 +1116,7 @@ impl Disc {
     /// The tag lays out every block the game might show, and the game's
     /// code picks among them, writes the empty ones and replaces the
     /// substitution units in the strings. The screen's sample
-    /// ([`retail_sample`], `assets/ui/retail-samples/`) stands in for
+    /// ([`retail_sample`], `content/ui/retail-samples/`) stands in for
     /// that code: which blocks show, what they read, the rows of a list
     /// and the cells of a table. Without one, a string holding a
     /// substitution unit is not drawn. `r.text` answers a string id ahead

@@ -342,7 +342,7 @@ it reads the database file without the server's help. (A built-in periodic
 `VACUUM INTO` snapshot uploaded to R2 would be simpler to ship but would
 lose up to a whole interval of accounts, friends and games; Litestream is
 one more process for a much better recovery point.) Its settings are
-`deploy/live/litestream.yml`, which takes everything from the environment:
+`ship/deploy/live/litestream.yml`, which takes everything from the environment:
 the same `H2_LIVE_S3_*` keys, `LITESTREAM_BUCKET` (the private bucket) and
 `LITESTREAM_DB` (the database file). Backups go under `litestream/` in the
 bucket, a daily snapshot is kept for a week.
@@ -353,7 +353,7 @@ bucket, a daily snapshot is kept for a week.
   ```
   LITESTREAM_DB="$HOME/Library/Application Support/h2recomp/live/server/live.db" \
   LITESTREAM_BUCKET=h2live H2_LIVE_S3_ENDPOINT=... H2_LIVE_S3_ACCESS_KEY_ID=... \
-  H2_LIVE_S3_SECRET_ACCESS_KEY=... litestream replicate -config deploy/live/litestream.yml
+  H2_LIVE_S3_SECRET_ACCESS_KEY=... litestream replicate -config ship/deploy/live/litestream.yml
   ```
 
   As a launchd agent: a second plist like the server's, with
@@ -362,7 +362,7 @@ bucket, a daily snapshot is kept for a week.
   `EnvironmentVariables`, `KeepAlive` and `RunAtLoad` true. (Keep the
   plist's mode 0600: it holds the secret key.)
 - **Restore** (the server stopped, `live.db` absent):
-  `litestream restore -config deploy/live/litestream.yml -if-replica-exists "$LITESTREAM_DB"`,
+  `litestream restore -config ship/deploy/live/litestream.yml -if-replica-exists "$LITESTREAM_DB"`,
   then start the server; with the server key and id from your own backup,
   it is the same server.
 

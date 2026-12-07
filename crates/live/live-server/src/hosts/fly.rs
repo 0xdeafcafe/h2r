@@ -160,7 +160,7 @@ pub struct FlyConfig {
     /// The app the machines live in, $LIVE_FLY_APP.
     pub app: String,
     /// The host image each machine runs, $LIVE_FLY_IMAGE
-    /// (deploy/host's `linux/amd64` image).
+    /// (ship/deploy/host's `linux/amd64` image).
     pub image: String,
     /// Where a lease without `region` runs; $LIVE_FLY_REGION.
     pub region: String,

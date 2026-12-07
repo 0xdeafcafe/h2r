@@ -169,4 +169,4 @@ in `$RUSH_KEEP` and expire 30 days after the last touch.
 - **Docs:** keep `docs/live/web/xdash.md` and `dash-concepts.md` current, and
   run `python3 scripts/docs-check.py <docs touched>`.
 - **Off limits:** never `cargo test` (use `cargo xtask test -p`). Never
-  commit `deploy/live/.env` or `web/public/_ref`.
+  commit `ship/deploy/live/.env` or `web/public/_ref`.

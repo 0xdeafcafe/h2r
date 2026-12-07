@@ -148,7 +148,7 @@ immersive session and the drawing in one (`GET /eyes` over WebCodecs,
 one eye per lens; the Video button is the flat preview of the same
 stream).
 
-The native Quest app (`platform/quest/`, the OpenXR + MediaCodec player) is the
+The native Quest app (`ship/platform/quest/`, the OpenXR + MediaCodec player) is the
 headset's player in place of the page: same `/eyes`, same `/pose`
 motions, the pair on a floating screen in passthrough. On USB,
 `adb reverse tcp:<port> tcp:<port>` on the headset puts the page at
@@ -928,7 +928,7 @@ the unit complete off the socket, queued into MediaCodec, its picture
 dequeued by the GL thread, and latched into the texture, with the
 pose's age when its unit arrived (against its `XrTime` on
 `CLOCK_MONOTONIC`). `xr.c`'s `pose age` line adds the wait for display.
-The [Quest texture counters](../../../platform/quest/README.md) report
+The [Quest texture counters](../../../ship/platform/quest/README.md) report
 the fresh-picture rate and gaps between texture updates.
 The host's completed windows are also available through the read-only
 `vr.stream.metrics` Agent API; its bounded history exposes only host stages
@@ -966,7 +966,7 @@ the same with tracking on or off
 
 After `xrWaitFrame` the app locates the VIEW space and both eyes in
 LOCAL at `predictedDisplayTime` and posts, newest sample only, on one
-persistent connection (`platform/quest/app/src/main/cpp/xr.c`, `stream.c`):
+persistent connection (`ship/platform/quest/app/src/main/cpp/xr.c`, `stream.c`):
 
 ```json
 {"mode":"immersive",
@@ -1027,7 +1027,7 @@ after a tap: one sample with the bit set and in `edge`. Held 0.7 s,
 Menu recentres and sends no Start. Left grip then Menu is Back for as
 long as Menu is held, with the left grip's bit silent until the
 grip is released; Menu pressed first is a plain Menu. The app
-(`platform/quest/app/src/main/cpp/pose.c`, `xr.c`) reads the
+(`ship/platform/quest/app/src/main/cpp/pose.c`, `xr.c`) reads the
 controllers each frame after `xrSyncActions`; with no focus the sample
 is not sent and the Mac sees silence.
 
@@ -1719,7 +1719,7 @@ and the parse tests; `input` `vr_tuning_reaches` (a changed value reaches the
 hand-aim, snap and gain readers); `game::vr_tuning_package` (the repo item
 equals the defaults, an installed item reaches the reader);
 `game_vr::vr_tuning` (the live set and reset); `render_record` fixture and
-`platform/quest/test/record_test.c` (the layer quad in the record).
+`ship/platform/quest/test/record_test.c` (the layer quad in the record).
 
 ### World scale
 
@@ -1867,7 +1867,7 @@ both eye rectangles, the foveation's four parameters, the HUD layer quad's field
 emulation-prevented like any NAL. The sidecar emits one unit per frame
 fed and no B-frames reorder them, so the units take the records of the
 frames fed, in order (`head_eyes::stamp`). The headset reads it with
-`record_parse` (`platform/quest/app/src/main/cpp/record.c`); `codec.c` sets each
+`record_parse` (`ship/platform/quest/app/src/main/cpp/record.c`); `codec.c` sets each
 unit's PTS from its frame id and, after each `updateTexImage`, finds
 the picture's record by the SurfaceTexture timestamp
 (`codec_latched_record`).
@@ -1875,7 +1875,7 @@ the picture's record by the SurfaceTexture timestamp
 ### The app's submission
 
 The Quest app asks for `GET /eyes?profile=immersive`
-(`platform/quest/app/src/main/cpp/stream.c`) and configures the decoder
+(`ship/platform/quest/app/src/main/cpp/stream.c`) and configures the decoder
 (`video/hevc`, `c2.qti.hevc.decoder` by name, `KEY_LOW_LATENCY` set; the
 low-latency decoder variant stops at 70 Mbps) for
 4128x2304 at most with BT.709 limited-range colour keys (`codec.c`). Each frame, after `updateTexImage`, `xr.c` reads
@@ -1900,7 +1900,7 @@ screen keeps passthrough and the alpha blend.
 
 The quad holds the HUD of the picture shown. The unit's HUD SEI (UUID
 `h2recomp-hud` 00 00 00 01, a second SEI NAL beside the record; payload
-layout in `platform/quest/app/src/main/cpp/record.h`) is read in `codec_feed`
+layout in `ship/platform/quest/app/src/main/cpp/record.h`) is read in `codec_feed`
 (`record_hud_payload`), kept by frame id and cut out of the bytes the
 decoder gets (`record_strip_hud`). `codec_update_texture` latches the
 picture and applies every payload up to its frame id, in order, to a
@@ -1912,8 +1912,8 @@ as drawn), so a unit the decoder dropped still lands its tiles.
 `xr.c` uploads the canvas to the HUD swapchain image it acquires,
 whole, when that image is behind the canvas's generation (the swapchain
 rotates its images), rows flipped for GL. A held picture is resubmitted
-with the same canvas. `platform/quest/test/record_test.c` pins the SEI,
-QOI, canvas, the quad's angle, the layer flags, the swapchain format and the pixel rule; `platform/quest/sim/questsim.c` writes the canvas as
+with the same canvas. `ship/platform/quest/test/record_test.c` pins the SEI,
+QOI, canvas, the quad's angle, the layer flags, the swapchain format and the pixel rule; `ship/platform/quest/sim/questsim.c` writes the canvas as
 `<out>-hud.pam`.
 
 ### Overscan
@@ -1942,7 +1942,7 @@ The swapchain is the runtime's recommended per-eye extent, twice as
 wide for the pair, and the app reports that extent in the immersive
 post.
 
-`platform/quest/sim/run.sh` reads the same record from the stream
+`ship/platform/quest/sim/run.sh` reads the same record from the stream
 (`record.c`) and, for an immersive picture, writes what each eye's
 swapchain image gets (the rect blit) and prints the record's poses;
 a floating picture is drawn as the screen.
@@ -2002,7 +2002,7 @@ patches (red, green, blue, cyan, magenta, yellow, white, black), a gamma
 check (a solid grey of encoded value 188, which is 50% linear light, beside
 one pixel black and white lines that average to the same; they match on
 screen only when the path decodes sRGB exactly), and four gratings of one,
-two, three and four pixel period. `platform/quest/shot.sh <dir> [name]`
+two, three and four pixel period. `ship/platform/quest/shot.sh <dir> [name]`
 takes a headset screenshot (the capture service `com.oculus.metacam`) and
 pulls it into `<dir>`. Compare: patch values and the ramp's steps show the
 matrix and range, the gamma pair the transfer, the gratings and the border
@@ -2012,7 +2012,7 @@ JPEG's loss: compare ratios and hues, not single codes.
 
 ```
 h2 agent head.testcard '{"on":true}'    # {"on": true, "was": false}
-platform/quest/shot.sh /tmp/card card   # -> /tmp/card/card.jpg
+ship/platform/quest/shot.sh /tmp/card card   # -> /tmp/card/card.jpg
 h2 agent head.testcard '{"on":false}'
 ```
 
@@ -2054,7 +2054,7 @@ recommended render does not reach either. Past the cap more pixels need a
 faster encode (10-bit Main10 is the other open step), not another decoder.
 
 The app logs each avc and hevc decoder's limits once at start
-(`platform/quest/app/src/main/cpp/limits.c`, `MediaCodecList` and
+(`ship/platform/quest/app/src/main/cpp/limits.c`, `MediaCodecList` and
 `VideoCapabilities`): the widest and tallest size, whether 4096x2304 and
 72 fps are supported, the frame rate it holds at that size, the bitrate
 ceiling and the highest level constant. Read them with
@@ -2128,7 +2128,7 @@ and continuous with a continuous slope, the centre 1:1, bad parameters the
 identity), `nv12::tests` (`the_warped_reference_keeps_the_centre_one_to_one`,
 `the_gpu_warp_matches_the_warped_reference_within_one_code`), `game`
 `render_record::tests::the_foveation_round_trips_through_the_sei`, and
-`platform/quest/test/record_test.c` (`fov_tests`: the same knots, `F(1) = 1`,
+`ship/platform/quest/test/record_test.c` (`fov_tests`: the same knots, `F(1) = 1`,
 a ramp value, monotonic, the identity cases).
 
 ### Frame budget
@@ -2194,7 +2194,7 @@ mixer -> dsound output thread -> tap_samples -> head_audio::feed -> ring
   The newest client takes the stream and ends an older one; a change of
   the mixer's rate ends the connection and the client reconnects. 503
   when no audio output is mixing (a clock-only run).
-- **The player.** `platform/quest/app/src/main/cpp/audio.c`, started from
+- **The player.** `ship/platform/quest/app/src/main/cpp/audio.c`, started from
   `main.c`'s render thread beside the eye stream, connects to the same
   loopback port as `stream.c` (adb reverse) and reconnects the same way.
   `audio_buf.c` (no Android dependency) has the two parts that matter:
@@ -2209,7 +2209,7 @@ mixer -> dsound output thread -> tap_samples -> head_audio::feed -> ring
   blocks back to 50 ms with a short crossfade at the seam. Once a second
   the app logs the fill, under- and overruns (with the second's change)
   and frames lost by sequence.
-- **Tests.** `platform/quest/test/audio_test.c` (cc line in its header)
+- **Tests.** `ship/platform/quest/test/audio_test.c` (cc line in its header)
   covers the parser (byte order, every chunking, bad sizes, sequence
   gaps) and the buffer (priming, underrun, overrun, resampling);
   `head_audio.rs` tests pin the framing, the s16 clamp and that the head's

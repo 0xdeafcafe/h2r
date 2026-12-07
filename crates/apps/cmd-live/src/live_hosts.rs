@@ -6,7 +6,7 @@
 //! `--no-launch` the server only reserves the lease and answers its host
 //! token — printed here as shell lines (`H2_LEASE`, `H2_HOST_LEASE_JSON`,
 //! `H2_TOKEN`, `H2_LIVE`) to `eval` before the manual `docker run` in
-//! [deploy/host/README.md](../../../../deploy/host/README.md). The token
+//! [ship/deploy/host/README.md](../../../../ship/deploy/host/README.md). The token
 //! appears nowhere else: not in other output, not in errors.
 
 use anyhow::{Context, Result, bail, ensure};

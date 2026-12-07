@@ -496,3 +496,104 @@ fn bake_bsp_runs_the_paths_on_the_gpu() {
     let got = rgb9e5_unpack(baked.bundle.pages[0].mips[0].ambient[5])[0];
     assert!((got - want).abs() < 0.01 * want, "{got} against {want}");
 }
+
+/// A sunless open plane under a uniform sky bakes ambient `pi * sky` at
+/// every texel: each first ray leaves the level. The texel sky is a BSP's
+/// as `cmd-live` looks it up (`lightmaps.rs`'s `texel_sky`): the ground's
+/// plane is a node plane with the solid behind it, so a point on the
+/// surface itself is in no cluster and only one off it has the sky. With
+/// the lookup at the texel's centre, on the surface, every texel took no
+/// sky and baked black: the large dark blotches of the rebaked ambient on
+/// coagulation's grass, where rounding put the centre on the solid side.
+#[test]
+fn an_open_plane_under_a_uniform_sky_bakes_the_sky_everywhere() {
+    let Some(ctx) = device() else { return };
+    const SKY: V3 = [0.3, 0.4, 0.5];
+    let ground = Tri {
+        p: [[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [50.0, 50.0, 0.0]],
+        uv: [[0.0; 2]; 3],
+        material: 0,
+        cluster: 0,
+    };
+    let ground2 = Tri {
+        p: [[-50.0, -50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, 50.0, 0.0]],
+        ..ground
+    };
+    let masks = Masks::solid(1);
+    let materials = vec![Material {
+        albedo: [0.5; 3],
+        ..Material::default()
+    }];
+    let world = World::new(vec![ground, ground2], materials, &masks);
+    let looks = Look::from_materials(&world.materials);
+    let sources = Sources {
+        cluster_sky: vec![Some(0)],
+        skies: 1,
+        ..Sources::default()
+    };
+    let lights = Lights::default();
+    let dirs = fibonacci(SKY_BINS);
+    let table = vec![SKY; SKY_BINS];
+    // The BSP: in front of the ground's plane is cluster 0, with sky 0;
+    // the plane itself and behind it are solid.
+    let cluster = |p: V3| (p[2] > 0.0).then_some(0u32);
+    let texel_sky = |p: V3| cluster(p);
+    let sky_table = SkyTable {
+        dirs: &dirs,
+        radiance: &table,
+        cluster_sky: &sources.cluster_sky,
+        texel_sky: &texel_sky,
+    };
+    let flat_scene = flat::Scene::new(&world.tris, &world.bvh, &masks);
+    let tracer = Tracer::new(&ctx.device, &ctx.queue, &flat_scene);
+    let gpu = PathTracer::new(
+        &tracer,
+        &Inputs {
+            world: &world,
+            sources: &sources,
+            lights: &lights,
+            looks: &looks,
+            tail: None,
+            sky: &sky_table,
+        },
+    )
+    .unwrap();
+    // The CPU's paths, the oracle, look the sky up where the ray leaves.
+    let sky = |o: V3, d: V3| match cluster(o) {
+        Some(k) => cache::sky_radiance(&dirs, &table, k, d),
+        None => [0.0; 3],
+    };
+    let scene = Scene {
+        world: &world,
+        sources: &sources,
+        lights: &lights,
+        looks: &looks,
+        tail: &paths::Dark,
+        sky: &sky,
+    };
+    let mesh = Mesh {
+        tris: sheet(0, [-4.0, -4.0, 0.0], [8.0, 0.0, 0.0], [0.0, 8.0, 0.0], [0.0, 0.0, 1.0]).to_vec(),
+    };
+    let page = receivers::reference(&mesh, 0, [8, 8]);
+    assert_eq!(page.covered(), 64);
+    let plan = Plan {
+        passes: 16,
+        bar: -1.0,
+        min: 0,
+        relative: false,
+    };
+    let want = scale(SKY, std::f32::consts::PI);
+    let cpu = paths::bake_page(&scene, &mesh, &page, plan, None);
+    let got = gpu.bake_page(&mesh, &page, plan, None).unwrap();
+    for (what, baked) in [("cpu", &cpu), ("gpu", &got)] {
+        for (i, a) in baked.ambient.iter().enumerate() {
+            for c in 0..3 {
+                assert!(
+                    a[c] >= 0.8 * want[c] && a[c] <= 1.01 * want[c],
+                    "{what} texel {i}: ambient {a:?}, the sky gives {want:?}"
+                );
+            }
+        }
+    }
+    assert_eq!(gpu.skyless(), 0);
+}

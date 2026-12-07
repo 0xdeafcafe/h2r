@@ -41,18 +41,18 @@ recipe and lists the keys it takes.
 | `inputs` | prints the disc and map pack the recipes would use | |
 | `mac [iso=]` | `cargo h2 build`: the game module for this Mac, in `$TMPDIR/h2boot` | Rust (the pinned version), clang |
 | `mac-play [iso= mappack= out= profile= perf= timings=]` | Builds and runs `h2 play` in the checkout's Cargo target. Imports a map pack kept elsewhere first. | as `mac` |
-| `mac-install [iso=]` | `platform/macos/install.sh` packages the installed `h2` executable and the disc path in `~/Applications/Halo 2.app` and registers Live session links with macOS | macOS, the desktop CLI on PATH, the player's disc |
-| `tvos [maps= module= iso= mappack=]` | `platform/tvos/build.sh`: runtime, module, disc and boot cache in `platform/tvos/build/` | Xcode, the appletvos SDK, rust-src |
-| `tvos-install [device=]` | `xcodebuild`, `devicectl device install app`, then `devicectl device process launch --console` | a signing team in `platform/tvos/Local.xcconfig`, a paired Apple TV |
-| `ios [maps= module= iso= mappack=]` | `platform/ios/build.sh`, as `tvos` | Xcode, the iphoneos SDK, rust-src |
-| `ios-install [device=]` | as `tvos-install`, for `H2iOS` | a signing team in `platform/ios/Local.xcconfig`, a paired iPhone or iPad |
-| `windows-dll [iso= out=]` | `platform/windows/env.sh`, then `H2_EMIT_TARGET=windows cargo h2 build` into `out` (default `$TMPDIR/h2windows-gen`): `h2game.dll` and its stamp | llvm@22, lld@22, xwin and its splat |
-| `xbox [module= iso=]` | `platform/xbox/build.sh`: the signed `h2recomp.msix` | as `windows-dll`, plus makemsix, osslsigncode, openssl |
-| `xbox-deploy [ip=]` | `platform/xbox/deploy.sh` with `H2_XBOX=ip` (default: `H2_XBOX`) | a console in Dev Mode, its Device Portal password in the keychain |
+| `mac-install [iso=]` | `ship/platform/macos/install.sh` packages the installed `h2` executable and the disc path in `~/Applications/Halo 2.app` and registers Live session links with macOS | macOS, the desktop CLI on PATH, the player's disc |
+| `tvos [maps= module= iso= mappack=]` | `ship/platform/tvos/build.sh`: runtime, module, disc and boot cache in `ship/platform/tvos/build/` | Xcode, the appletvos SDK, rust-src |
+| `tvos-install [device=]` | `xcodebuild`, `devicectl device install app`, then `devicectl device process launch --console` | a signing team in `ship/platform/tvos/Local.xcconfig`, a paired Apple TV |
+| `ios [maps= module= iso= mappack=]` | `ship/platform/ios/build.sh`, as `tvos` | Xcode, the iphoneos SDK, rust-src |
+| `ios-install [device=]` | as `tvos-install`, for `H2iOS` | a signing team in `ship/platform/ios/Local.xcconfig`, a paired iPhone or iPad |
+| `windows-dll [iso= out=]` | `ship/platform/windows/env.sh`, then `H2_EMIT_TARGET=windows cargo h2 build` into `out` (default `$TMPDIR/h2windows-gen`): `h2game.dll` and its stamp | llvm@22, lld@22, xwin and its splat |
+| `xbox [module= iso=]` | `ship/platform/xbox/build.sh`: the signed `h2recomp.msix` | as `windows-dll`, plus makemsix, osslsigncode, openssl |
+| `xbox-deploy [ip=]` | `ship/platform/xbox/deploy.sh` with `H2_XBOX=ip` (default: `H2_XBOX`) | a console in Dev Mode, its Device Portal password in the keychain |
 | `test [cargo args]` | `cargo test --workspace` | Rust |
 | `check [--fix \| --crate NAME]` | `scripts/check.sh`: fmt, clippy, tests | Rust |
 | `check-windows` | `cargo check -Zbuild-std --target x86_64-pc-windows-msvc --workspace` under `env.sh` | as `windows-dll` |
-| `clean-device-builds` | removes the `build` directories under `platform/tvos`, `platform/ios` and `platform/xbox`, and the `DerivedData` of tvOS and iOS | |
+| `clean-device-builds` | removes the `build` directories under `ship/platform/tvos`, `ship/platform/ios` and `ship/platform/xbox`, and the `DerivedData` of tvOS and iOS | |
 
 ### Arguments
 
@@ -122,7 +122,7 @@ one that is missing:
   (`devicectl`). xcodegen only matters to regenerate the Xcode projects.
 - **Windows**: llvm@22 (`clang-cl`, `llvm-lib`), lld@22 (`lld-link`), xwin,
   and the CRT and SDK splat in `H2_XWIN` (default `$TMPDIR/xwin`).
-- **Xbox**: `platform/xbox` on the checkout, makemsix (`H2_MAKEMSIX`, `PATH`,
+- **Xbox**: `ship/platform/xbox` on the checkout, makemsix (`H2_MAKEMSIX`, `PATH`,
   then `$TMPDIR/msix-tools/bin`), osslsigncode, openssl.
 - **Disk**: 12 GB free for the repository (a `maps=all` device build) and
   5 GB in `$TMPDIR` (the generated C and objects). `just clean-device-builds`

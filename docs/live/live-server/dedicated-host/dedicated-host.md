@@ -218,11 +218,11 @@ private [game data bundle](dedicated-host-ops.md#game-data-bundle) at start, so 
 pushes the image on every push to master
 ([Deploy from CI](../../live-worker/live-worker-deploy.md#deploy-from-ci)).
 
-`deploy/host/build.sh --h2` builds the headless `h2` with cargo-zigbuild
+`ship/deploy/host/build.sh --h2` builds the headless `h2` with cargo-zigbuild
 targeting `x86_64-unknown-linux-gnu.2.36`, on macOS or Linux, and stages
-it in `deploy/host/stage/h2`; Docker copies it from there. On macOS,
-`deploy/host/build.sh --module` builds the module with `h2 build --arch
-x86_64-linux --tier clang` into `deploy/host/stage/image/` for the
+it in `ship/deploy/host/stage/h2`; Docker copies it from there. On macOS,
+`ship/deploy/host/build.sh --module` builds the module with `h2 build --arch
+x86_64-linux --tier clang` into `ship/deploy/host/stage/image/` for the
 bundle. Pass `--coverage FILE` to build the
 [slim host profile](dedicated-host-build.md#slim-host).
 
@@ -230,7 +230,7 @@ Clang and lld use
 the Debian bookworm amd64 sysroot at `H2_LINUX_SYSROOT`. The module and
 `h2` must come from the same generator revision
 ([The game module](dedicated-host-build.md#the-game-module)).
-[Build and run instructions](../../../../deploy/host/README.md) · [Linux module build](../../../apps/app/linux.md)
+[Build and run instructions](../../../../ship/deploy/host/README.md) · [Linux module build](../../../apps/app/linux.md)
 
 With `H2_PACK=1` the entrypoint runs `h2 host pack`, which starts empty
 and takes matches over a private control port. This is how Cloudflare

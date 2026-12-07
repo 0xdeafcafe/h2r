@@ -34,8 +34,8 @@ kit's patch is bound to the disc map. --no-firefight leaves the kits out;
 a host then refuses Firefight matches.
 
 --image adds the Linux game module a dedicated host runs: libh2game.so
-and libh2game.so.stamp from <dir> (deploy/host/build.sh --module stages
-them in deploy/host/stage/image), as image/ in the archive. A host
+and libh2game.so.stamp from <dir> (ship/deploy/host/build.sh --module stages
+them in ship/deploy/host/stage/image), as image/ in the archive. A host
 refuses to start from a bundle without it unless it is given its own
 module (--out or H2_IMAGE), and refuses a module whose stamp does not
 match its h2.

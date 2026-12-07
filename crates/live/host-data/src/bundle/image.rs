@@ -1,5 +1,5 @@
 //! The Linux game module a dedicated host runs: `libh2game.so` and its
-//! `.stamp`, compiled from the owner's disc (`deploy/host/build.sh
+//! `.stamp`, compiled from the owner's disc (`ship/deploy/host/build.sh
 //! --module`), as `image/` in the archive. The host checks the stamp
 //! against its own h2 before it starts a game (docs/live/live-server/dedicated-host/dedicated-host.md,
 //! Game data bundle). The module is the owner's: it never goes into the
@@ -19,7 +19,7 @@ pub(super) fn stage(dir: &Path, payload: &mut Vec<Payload>) -> Result<(), Error>
             fs::metadata(&path).map_err(|e| Error::Bundle(format!("{}: {e}", path.display())))?;
         if !metadata.is_file() || metadata.len() == 0 {
             return Err(Error::Bundle(format!(
-                "{} must be a non-empty file; build the module with deploy/host/build.sh --module",
+                "{} must be a non-empty file; build the module with ship/deploy/host/build.sh --module",
                 path.display()
             )));
         }

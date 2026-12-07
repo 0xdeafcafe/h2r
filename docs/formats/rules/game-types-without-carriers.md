@@ -64,7 +64,7 @@ teams 2
   |---|---|---|---|
   | `slayer`, `ctf`, `assault`, `oddball`, `koth`, `juggernaut`, `territories` | the retail row | the retail line, played from the disc | Kills, Captures, Detonations, Time, Time, Kills, Time |
   | `party` | our row after Territories | none | Points |
-  | `firefight`, `siege` | rows of ours | a clip of ours (`art/announcer/`) | Points |
+  | `firefight`, `siege` | rows of ours | a clip of ours (`content/announcer/`) | Points |
 
   A new type is a row of the table with a string and a clip from a
   package ([studio-redesign.md](../../apps/studio/studio-redesign.md),
@@ -183,7 +183,7 @@ A script whose options do not fit is refused.
   a `StartClip` cue to viewers. Party Games is silent.
   The Firefight director also speaks its type at the start of each director
   round. The game's announcer queue shares playback with the custom clips.
-  See [the clip sources](../../../art/announcer/README.md).
+  See [the clip sources](../../../content/announcer/README.md).
 - **HUD and scoreboard.** The retail score plate shows score and time.
   Its widgets read no engine, so the game draws it on the script index as
   on a retail record. The base HUD (`base`) shows the score under the
