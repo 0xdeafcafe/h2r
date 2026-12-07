@@ -66,7 +66,7 @@ pub fn world_cutouts<R: std::io::Read + std::io::Seek>(
 /// alpha, its coordinate transform (`c[18 + stage]`), addressing and
 /// filter. `None`: the pass does not test, its test passes whatever the
 /// textures hold, the material has no such pass, or the shader reference
-/// names no tag (nothing to read).
+/// or its template names no tag (nothing to read).
 pub fn pass_cutout<R: std::io::Read + std::io::Seek>(
     map: &mut map::Map<R>,
     files: &mut assets::ResourceFiles,
@@ -87,6 +87,10 @@ pub fn pass_cutout<R: std::io::Read + std::io::Seek>(
         return Ok(None);
     }
     let instance = lib.shader(shader).map_err(|e| e.to_string())?;
+    // The same for a shader whose template names no tag.
+    if lib.group_of(instance.template.id).is_none() {
+        return Ok(None);
+    }
     let (layer, lod, implementation) = {
         let template = lib.template(instance.template.id).map_err(|e| e.to_string())?.compiled().map_err(|e| e.to_string())?;
         let first_lod = |layer| {

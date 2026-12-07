@@ -372,7 +372,7 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
         }
         let footer = ui.frame_height_with_spacing() + ui.clone_style().item_spacing()[1];
         let height = (ui.content_region_avail()[1] - footer).max(120.0);
-        ui.child_window("##rules-new-list").size([260.0, height]).build(ui, || {
+        theme::fixed_pane(ui, "##rules-new-list", [260.0, height], || {
             if q.is_empty() || "blank script".contains(&q) {
                 if ui.selectable_config("Blank script").selected(st.pick.is_none()).build() {
                     st.pick = None;
@@ -402,7 +402,7 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
             }
         });
         ui.same_line();
-        ui.child_window("##rules-new-source").size([0.0, height]).build(ui, || {
+        theme::fixed_pane(ui, "##rules-new-source", [0.0, height], || {
             let (name, kind, src) = match &st.pick {
                 None => ("Blank script", "A slayer type with one option", rules_edit::BLANK),
                 Some(l) => {
@@ -1172,7 +1172,7 @@ fn pane(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
         r.pane = panes[i].0;
     }
     let body = (height - ui.frame_height_with_spacing() - 2.0).max(ui.text_line_height_with_spacing() * 3.0);
-    ui.child_window("##rules-pane").size([0.0, body]).build(ui, || match r.pane {
+    theme::fixed_pane(ui, "##rules-pane", [0.0, body], || match r.pane {
         Pane::Problems => problems(ui, r),
         Pane::Check => report(ui, fonts, r),
         Pane::Settings => settings(ui, section.as_ref()),
