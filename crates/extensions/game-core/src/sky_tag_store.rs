@@ -108,13 +108,11 @@ pub fn entries_of(read: Read<'_>, index: u32, entries: u32) -> Result<(Option<En
 /// The `clds` tag at `tag`: its layer, checked, and its painted layers'
 /// shader datums.
 pub fn read_clouds(read: Read<'_>, tag: Entry) -> Result<Clouds, String> {
-    use sky_clouds::tag::{MIN_SIZE, PAINTED_ELEMENT, SIZE, painted_block, read_root};
-    if (tag.size as usize) < MIN_SIZE {
-        return Err(format!("clds {:#010x} is {:#x} bytes, not {SIZE:#x}", tag.datum, tag.size));
+    use sky_clouds::tag::{PAINTED_ELEMENT, SIZE, painted_block, read_root};
+    if (tag.size as usize) < SIZE {
+        return Err(format!("clds {:#010x} is {:#x} bytes, not {SIZE:#x}: build the map again", tag.datum, tag.size));
     }
-    // A tag built before the root's last fields reads them at their
-    // defaults (`read_root`).
-    let mut root = vec![0u8; (tag.size as usize).min(SIZE)];
+    let mut root = vec![0u8; SIZE];
     if !read(tag.address, &mut root) {
         return Err(format!("clds {:#010x} does not read", tag.datum));
     }
@@ -388,15 +386,15 @@ mod tests {
         let m = map(&[(CLDS, 0xe100_0002, 0x5000, sky_clouds::tag::write_root(&after))]);
         let read = |a: u32, b: &mut [u8]| m.read(a, b);
         sky_clouds::set(Some(before));
-        written(&read, u32::from_be_bytes(*b"shad"), 0xe100_0002, 0x5000, 0x11c);
+        written(&read, u32::from_be_bytes(*b"shad"), 0xe100_0002, 0x5000, sky_clouds::tag::SIZE as u32);
         assert_eq!(sky_clouds::loaded(), Some(before), "another group");
-        written(&read, CLDS, 0xe100_0002, 0x5000, 0x11c);
+        written(&read, CLDS, 0xe100_0002, 0x5000, sky_clouds::tag::SIZE as u32);
         assert_eq!(sky_clouds::loaded(), Some(after));
         let mut bad = sky_clouds::tag::write_root(&after);
         bad[8..12].copy_from_slice(&(-1.0f32).to_le_bytes());
         let m = map(&[(CLDS, 0xe100_0002, 0x5000, bad)]);
         let read = |a: u32, b: &mut [u8]| m.read(a, b);
-        written(&read, CLDS, 0xe100_0002, 0x5000, 0x11c);
+        written(&read, CLDS, 0xe100_0002, 0x5000, sky_clouds::tag::SIZE as u32);
         assert_eq!(sky_clouds::loaded(), Some(after), "a thickness below 0 keeps the last layer");
         assert!(in_force().problems.iter().any(|p| p.contains("thickness")));
         sky_clouds::set(None);

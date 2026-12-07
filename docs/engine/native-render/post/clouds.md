@@ -298,7 +298,7 @@ A field left out keeps its default. Two maps that share a layer but not a sky mo
 | 0x114 | `painted_clouds` | block of 8 bytes | `shader`: a `shad` tagref | | empty |
 | 0x11c | `offset` | f32[2] | any | world units | 0, 0 |
 
-`offset` slides the weather across the ground. The march samples the weather at the point plus `offset` plus the wind's drift (`Params::new`'s `wind`). The Clouds editor's volume drag sets it ([clouds-editor.md](../../../apps/studio/clouds-editor.md)). A root built before `offset` ends at the painted block (`MIN_SIZE`, 0x11c). `read_root` and `sky_tag_store::read_clouds` read such a root with `offset` at 0.
+`offset` slides the weather across the ground. The march samples the weather at the point plus `offset` plus the wind's drift (`Params::new`'s `wind`). The Clouds editor's volume drag sets it ([clouds-editor.md](../../../apps/studio/clouds-editor.md)). `read_root` and `sky_tag_store::read_clouds` refuse a root shorter than `SIZE` (0x124), one built before `offset`: the map is built again.
 
 The ranges are `SkyClouds::check`'s; a root that fails it does not go in force. The `wrld` root:
 

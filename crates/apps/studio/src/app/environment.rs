@@ -205,6 +205,10 @@ pub struct EnvState {
     /// The Clouds editor's window is open (`ui::clouds_editor`; opened by
     /// `app::clouds::open_editor`).
     pub clouds_editor: bool,
+    /// The `clouds.<field>` overrides Studio sent a paired game for cloud
+    /// edits kept in the draft (`app::clouds::mirror`), reset when the map
+    /// changes.
+    pub cloud_live: Vec<String>,
     /// The map's script that moves the sun or the clouds, by map and the
     /// count of definitions read ([`scripted_by`]).
     pub scripted: Option<(String, usize, Option<String>)>,
@@ -513,9 +517,12 @@ fn sky_light(elevation: f32, night: &Night) -> [f32; 3] {
 }
 
 /// The preview for the sun at `at` on `world`, the tag's sun `tag`, the
-/// sun's `strength` and the cloud `cover` set over the map's (0 to 1);
-/// `None` when nothing differs from the map's own.
-pub fn preview(world: &World, night: &Night, tag: [f32; 3], at: SunAt, strength: f32, cover: Option<f32>) -> Option<Preview> {
+/// sun's `strength` and the cloud `cover` (now, and the cover the map's
+/// lighting was baked under; each 0 to 1) when they differ: the light
+/// moves by the cover's weather (`clouds::Weather::change`) and the sky
+/// greys as the cover grows. `None` when nothing differs from the map's
+/// own.
+pub fn preview(world: &World, night: &Night, tag: [f32; 3], at: SunAt, strength: f32, cover: Option<(f32, f32)>) -> Option<Preview> {
     if at == SunAt::Own && cover.is_none() && (strength - 1.0).abs() < 1e-6 {
         return None;
     }
@@ -541,11 +548,13 @@ pub fn preview(world: &World, night: &Night, tag: [f32; 3], at: SunAt, strength:
     .map(|c| c * strength);
     let mut ambient = ratio(sky_light(elevation, night), sky_light(tag_elevation, night));
     let mut sky = ambient;
-    if let Some(c) = cover {
-        let c = c.clamp(0.0, 1.0);
-        colour = colour.map(|v| v * (1.0 - 0.85 * c));
-        ambient = mix3(ambient, [luminance(ambient) * 0.85; 3], 0.6 * c);
-        sky = mix3(sky, [luminance(sky) * 0.8; 3], 0.8 * c);
+    if let Some((c, built)) = cover {
+        let w = crate::app::clouds::Weather::change(built, c);
+        colour = std::array::from_fn(|i| colour[i] * w.sun * w.tint[i]);
+        ambient = std::array::from_fn(|i| ambient[i] * w.ambient[i]);
+        let grey = 0.8 * (c.clamp(0.0, 1.0) - built.clamp(0.0, 1.0)).max(0.0);
+        sky = mix3(sky, [luminance(sky) * 0.8; 3], grey);
+        sky = sky.map(|v| v * luminance(w.ambient));
     }
     Some(Preview { to_light: light.to_light, to_sun: sun, moon: light.moon.map(|_| light.to_light), light: colour, ambient, sky, tag })
 }
@@ -557,7 +566,7 @@ pub fn preview_now(app: &mut App, now: Instant) -> Option<Preview> {
     let w = world(app);
     let env = &app.pairing.environment;
     let (at, strength) = (env.sun_at(now), env.draft.strength);
-    let cover = crate::app::clouds::cover(app).and_then(|(c, set)| set.then_some(c));
+    let cover = crate::app::clouds::cover_over_built(app).filter(|(c, built)| (c - built).abs() > 1e-6);
     preview(&w, &day_cycle::night(), tag, at, strength, cover)
 }
 
@@ -566,6 +575,8 @@ pub fn preview_now(app: &mut App, now: Instant) -> Option<Preview> {
 pub fn ensure(app: &mut App) -> Result<String, String> {
     let map = light_sets::map_of(app).ok_or("no level open and no game paired: the environment is kept per map")?;
     if app.pairing.environment.map.as_deref() != Some(map.as_str()) {
+        // The draft's cloud overrides were for the last map.
+        crate::app::clouds::reset_live(app);
         // The cloud layer is the map's `clds` tag (`app::clouds`), not the
         // file's: a file's cloud fields are dropped.
         let saved = store(app).load(&map).map(|s| s.map(|d| EnvDoc { clouds: Default::default(), ..d }));
@@ -1067,8 +1078,16 @@ mod tests {
         assert!(midnight.moon.is_some() && midnight.to_light[2] > 0.0, "the moon casts at midnight: {midnight:?}");
         assert!(midnight.ambient.iter().all(|c| *c < 0.3) && midnight.light.iter().all(|c| *c <= PREVIEW_MOON + 1e-3));
         assert!(midnight.ambient[2] > midnight.ambient[0], "night is cool");
-        let overcast = preview(&world, &night, tag, SunAt::Hour(12.0), 1.0, Some(1.0)).unwrap();
+        let overcast = preview(&world, &night, tag, SunAt::Hour(12.0), 1.0, Some((1.0, 0.0))).unwrap();
         assert!(overcast.light[0] < 0.2 && overcast.sky[0] < 1.0, "overcast dims the sun and the sky: {overcast:?}");
+        assert!(overcast.ambient[2] > overcast.ambient[0] && overcast.ambient[0] < 1.0, "a cooler, dimmer sky light: {overcast:?}");
+        let sky_grey = |p: &Preview| p.sky.iter().copied().fold(f32::MIN, f32::max) - p.sky.iter().copied().fold(f32::MAX, f32::min);
+        let some = preview(&world, &night, tag, SunAt::Hour(12.0), 1.0, Some((0.6, 0.3))).unwrap();
+        let more = preview(&world, &night, tag, SunAt::Hour(12.0), 1.0, Some((0.9, 0.3))).unwrap();
+        assert!(more.light[0] < some.light[0] && more.ambient[0] < some.ambient[0], "more cover, less light: {some:?} {more:?}");
+        assert!(sky_grey(&more) <= sky_grey(&some) + 1e-6, "and a greyer sky");
+        let back = preview(&world, &night, tag, SunAt::Hour(12.0), 1.0, Some((0.3 + 1e-3, 0.3))).unwrap();
+        assert!(back.light.iter().chain(&back.ambient).all(|c| (c - 1.0).abs() < 1e-2), "at the built cover the ratios are 1: {back:?}");
         let custom = preview(&world, &night, tag, SunAt::Angles([10.0, 45.0]), 1.0, None).unwrap();
         assert!(degrees_between(custom.to_light, dir(10.0, 45.0)) < 0.1);
     }

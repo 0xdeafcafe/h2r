@@ -241,3 +241,66 @@ fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
     assert!(clear["cloud_share"].as_f64().is_some_and(|s| s < r["cloud_share"].as_f64().unwrap()), "clear draws less: {clear}");
     assert_eq!(code_of(api.call(&mut app, m::CLOUDS_RENDER, json!({"path": out, "style": "mammatus"}))), code::INVALID_PARAMS);
 }
+
+/// The cover slider (the time bar's, `clouds::set_cover`, and `env.set
+/// {cloud_cover}`): with no game, the draft and Studio's preview move and
+/// nothing is sent; more cover is a dimmer, greyer sun and a cooler sky
+/// light in the layer, and back at the source's cover the light is the
+/// source's. With a stubbed game, while the open map holds no `clds` tag
+/// the edit is the draft and the game is sent it as `clouds.<field>`
+/// over its own tag, one set a drag frame; back at the source's value
+/// the overrides are reset, as they are when the map changes.
+#[test]
+fn the_cover_slider_writes_the_coverage_and_sends_it_to_the_game() {
+    use crate::app::clouds::{self, Wrote};
+    let t = Temp::new("env-cover-live");
+    let (mut app, mut api) = ready(&t);
+    sky_package(&t, &mut app);
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    let source = sky_clouds::SkyClouds::default();
+
+    // No game: Studio's own preview follows the draft.
+    assert_eq!(clouds::set_cover(&mut app, Some(0.9), true), Ok(Wrote::Draft));
+    assert_eq!(clouds::cover_over_built(&mut app), Some((0.9, source.coverage)), "the viewport's preview takes the new cover");
+    let draft = &app.pairing.environment.draft.clouds;
+    assert!(draft["sun_strength"] < source.sun_strength, "a dimmer sun: {draft:?}");
+    let ambient = [draft["ambient.r"] / source.ambient[0], draft["ambient.b"] / source.ambient[2]];
+    assert!(ambient[0] < ambient[1] && ambient[1] <= 1.0, "a cooler, dimmer sky light: {draft:?}");
+    assert!(draft["sun_tint.r"] / source.sun_tint[0] < draft["sun_tint.b"] / source.sun_tint[2], "a greyer sun: {draft:?}");
+    assert!(app.pairing.engine.asks.is_empty(), "no game, nothing sent: {:?}", app.pairing.engine.asks);
+    assert_eq!(clouds::set_cover(&mut app, Some(source.coverage), false), Ok(Wrote::Draft));
+    assert!(app.pairing.environment.draft.clouds.is_empty(), "back at the source's cover, the source's light: {:?}", app.pairing.environment.draft.clouds);
+
+    app.pairing.published = Some(json!({"map": "maps/Example.map"}));
+    app.pairing.engine.params = Some(engine::params_of(&json!({"params": [row("clouds.coverage", 0.35)]})));
+    app.pairing.engine.asks.clear();
+    let sent = |v: Value| Ask::Param { name: "clouds.coverage".into(), value: v };
+    let coverage = |app: &App| -> Vec<Ask> {
+        app.pairing.engine.asks.iter().filter(|a| matches!(a, Ask::Param { name, .. } if name == "clouds.coverage")).cloned().collect()
+    };
+
+    assert_eq!(clouds::set_cover(&mut app, Some(0.5), true), Ok(Wrote::Draft));
+    assert_eq!(clouds::set_cover(&mut app, Some(0.75), false), Ok(Wrote::Draft));
+    assert_eq!(clouds::cover(&mut app), Some((0.75, true)));
+    assert_eq!(app.pairing.environment.draft.clouds.get("coverage").copied(), Some(0.75));
+    assert_eq!(coverage(&app), [sent(json!(0.75))], "one set a frame, the last");
+    assert!(app.pairing.engine.asks.iter().any(|a| matches!(a, Ask::Param { name, .. } if name == "clouds.sun_strength")), "the weather goes too");
+    assert!(app.pairing.environment.cloud_live.contains(&"clouds.coverage".to_owned()));
+    let v = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(v["cloud_cover"], json!(0.75), "{v}");
+
+    app.pairing.engine.asks.clear();
+    assert_eq!(clouds::set_cover(&mut app, None, false), Ok(Wrote::Draft));
+    assert_eq!(coverage(&app), [sent(Value::Null)], "back at the source's: the override is reset");
+    assert!(app.pairing.environment.cloud_live.is_empty(), "{:?}", app.pairing.environment.cloud_live);
+
+    app.pairing.engine.asks.clear();
+    call(&mut api, &mut app, m::ENV_SET, json!({"cloud_cover": 1.0}));
+    assert!(app.pairing.engine.asks.contains(&sent(json!(1.0))), "env.set: {:?}", app.pairing.engine.asks);
+
+    app.pairing.engine.asks.clear();
+    app.pairing.published = Some(json!({"map": "maps/Other.map"}));
+    let _ = crate::app::environment::ensure(&mut app);
+    assert!(app.pairing.engine.asks.contains(&sent(Value::Null)), "another map: {:?}", app.pairing.engine.asks);
+    assert!(app.pairing.environment.cloud_live.is_empty());
+}
