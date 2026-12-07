@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::BlockKind;
 use crate::geometry::{Bounds, Marker, Vec3, add, scale, sub};
 use crate::layers::{LayerId, Layers};
-use crate::marker_view::game_markers::{Form, Palette, look};
+use crate::marker_view::game_markers::{Palette, look};
 use crate::marker_view::{self, Placed, Vertex};
 use crate::volumes::VolumeKind;
 
@@ -91,9 +91,83 @@ pub struct Annotation {
     pub volume: Option<usize>,
     pub family: Family,
     pub shape: Shape,
+    /// Authored team for clustering, including ordinary model placements.
+    pub team: Option<u8>,
+    /// World-space extent for culling and framing members of a cluster.
+    pub bounds: Bounds,
+    /// Geometry is invariant across views. Colour and opacity come from the frame.
+    rest: Batches,
 }
 
 impl Annotation {
+    fn new(
+        target: Target,
+        members: Vec<(BlockKind, usize)>,
+        volume: Option<usize>,
+        family: Family,
+        team: Option<u8>,
+        shape: Shape,
+    ) -> Self {
+        let mut rest = Batches::default();
+        let palette = Palette::default();
+        let mut bounds = Bounds::EMPTY;
+        let model = match &shape {
+            Shape::Marker { placed, model_bounds } => {
+                push_marker(&mut rest, placed, &palette, None, State::Rest);
+                if let Some((min, max)) = placed.bounds() {
+                    bounds.add(min);
+                    bounds.add(max);
+                }
+                bounds.add(placed.place.at);
+                model_bounds.as_ref().map(|(m, b)| (m, b))
+            }
+            Shape::Bounds { marker, local } => {
+                push_bounds(&mut rest, marker, local, family, State::Rest);
+                Some((marker, local))
+            }
+            Shape::Fallback { marker, team } => {
+                fallback::push(&mut rest, marker, *team, &palette, State::Rest);
+                for point in crate::geometry::marker_triangles(marker).into_iter().flatten() {
+                    bounds.add(point);
+                }
+                for w in &rest.wires {
+                    bounds.add([w.a[0], w.a[1], w.a[2]]);
+                    bounds.add([w.b[0], w.b[1], w.b[2]]);
+                }
+                bounds.add(marker.position);
+                None
+            }
+        };
+        if let Some((marker, local)) = model {
+            for corner in box_corners(marker, local) {
+                bounds.add(corner);
+            }
+        }
+        Self { target, members, volume, family, team, shape, bounds, rest }
+    }
+
+    fn rest_colour(&self, palette: &Palette) -> [f32; 3] {
+        match &self.shape {
+            Shape::Marker { placed, .. } => placed.rest_colour(palette),
+            Shape::Bounds { .. } => BOUNDS_REST,
+            Shape::Fallback { marker, team } if marker.block == BlockKind::NetgameFlags => {
+                palette.colour(marker_view::game_markers::Tint::Team, *team)
+            }
+            Shape::Fallback { .. } => self.family.colour(),
+        }
+    }
+
+    /// Append the cached compact geometry at this view's opacity.
+    fn push_rest(&self, out: &mut Batches, palette: &Palette, opacity: f32) {
+        let color = self.rest_colour(palette);
+        out.glyphs.extend(self.rest.glyphs.iter().map(|v| Vertex {
+            color, alpha: v.alpha * opacity, ..*v
+        }));
+        out.wires.extend(self.rest.wires.iter().map(|w| Wire {
+            color: [color[0], color[1], color[2], w.color[3] * opacity], ..*w
+        }));
+    }
+
     /// Whether `target` names this annotation (a hill by any corner).
     pub fn covers(&self, target: Target) -> bool {
         match target {
@@ -132,7 +206,7 @@ pub fn index(placed: Vec<Placed>, bounds: &[(Marker, Bounds)], layers: &Layers) 
         }
     }
     for p in placed {
-        if !layers.visible(p.layer) {
+        if !layers.visible(p.layer) || (p.volume.is_none() && !layers.visible(LayerId::Markers)) {
             continue;
         }
         let target = match (p.volume, p.members.first()) {
@@ -147,25 +221,27 @@ pub fn index(placed: Vec<Placed>, bounds: &[(Marker, Bounds)], layers: &Layers) 
             (None, Some(&(block, index))) => Target::Placement(block, index),
             (None, None) => continue,
         };
-        out.push(Annotation {
+        out.push(Annotation::new(
             target,
-            members: p.members.clone(),
-            volume: p.volume,
-            family: family_of_layer(p.layer),
-            shape: Shape::Marker {
+            p.members.clone(),
+            p.volume,
+            family_of_layer(p.layer),
+            p.marker.team,
+            Shape::Marker {
                 model_bounds: p.members.first().and_then(|row| model_bounds.remove(row)),
                 placed: Box::new(p),
             },
-        });
+        ));
     }
     for (row, (marker, local)) in model_bounds {
-        out.push(Annotation {
-            target: Target::Placement(row.0, row.1),
-            members: vec![row],
-            volume: None,
-            family: family_of_block(marker.block),
-            shape: Shape::Bounds { marker, local },
-        });
+        out.push(Annotation::new(
+            Target::Placement(row.0, row.1),
+            vec![row],
+            None,
+            family_of_block(marker.block),
+            None,
+            Shape::Bounds { marker, local },
+        ));
     }
     out
 }
@@ -280,19 +356,26 @@ pub fn pack(
 ) -> Batches {
     let mut out = Batches::default();
     for a in annotations {
-        let s = state(a);
-        match &a.shape {
-            Shape::Marker { placed, model_bounds } => {
-                push_marker(&mut out, placed, palette, eye, s);
-                if s != State::Rest && let Some((marker, local)) = model_bounds {
-                    push_bounds(&mut out, marker, local, family_of_block(marker.block), s);
-                }
-            }
-            Shape::Bounds { marker, local } => push_bounds(&mut out, marker, local, a.family, s),
-            Shape::Fallback { marker, team } => fallback::push(&mut out, marker, *team, palette, s),
-        }
+        push_annotation(&mut out, a, palette, eye, state(a));
     }
     out
+}
+
+fn push_annotation(out: &mut Batches, a: &Annotation, palette: &Palette, eye: Option<Vec3>, s: State) {
+    if s == State::Rest {
+        a.push_rest(out, palette, 1.0);
+        return;
+    }
+    match &a.shape {
+        Shape::Marker { placed, model_bounds } => {
+            push_marker(out, placed, palette, eye, s);
+            if let Some((marker, local)) = model_bounds {
+                push_bounds(out, marker, local, family_of_block(marker.block), s);
+            }
+        }
+        Shape::Bounds { marker, local } => push_bounds(out, marker, local, a.family, s),
+        Shape::Fallback { marker, team } => fallback::push(out, marker, *team, palette, s),
+    }
 }
 
 /// [`pack`] with the state from the selection, the selected volume and
@@ -305,17 +388,17 @@ pub fn pack_selection(
     selected_volume: Option<usize>,
     hover: Option<Target>,
 ) -> Batches {
-    pack(annotations, palette, eye, |a| {
-        if a.members.iter().any(|m| selected.contains(m))
-            || selected_volume.is_some_and(|v| a.volume == Some(v))
-        {
-            State::Selected
-        } else if hover.is_some_and(|h| a.covers(h)) {
-            State::Hover
-        } else {
-            State::Rest
-        }
-    })
+    pack(annotations, palette, eye, |a| selection_state(a, selected, selected_volume, hover))
+}
+
+fn selection_state(a: &Annotation, selected: &[(BlockKind, usize)], volume: Option<usize>, hover: Option<Target>) -> State {
+    if a.members.iter().any(|m| selected.contains(m)) || volume.is_some_and(|v| a.volume == Some(v)) {
+        State::Selected
+    } else if hover.is_some_and(|h| a.covers(h)) {
+        State::Hover
+    } else {
+        State::Rest
+    }
 }
 
 fn lift(c: [f32; 3], by: f32) -> [f32; 3] {
@@ -333,7 +416,7 @@ fn push_marker(out: &mut Batches, p: &Placed, palette: &Palette, eye: Option<Vec
         return;
     }
     let selected = s == State::Selected;
-    let mesh = p.mesh_toward(palette, selected, Form::Edit, eye);
+    let mesh = p.focused_mesh(palette, selected, eye);
     let (mut faces, lines) = marker_view::vertices(&mesh);
     marker_view::soften(p, &mut faces);
     for tri in faces.chunks_exact(3) {
