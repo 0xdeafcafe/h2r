@@ -34,6 +34,8 @@ pub struct ViewCx<'a, 'g> {
     pub pictures: &'a mut MapListUi,
     pub panel: &'a mut PanelState,
     pub shader: &'a mut super::shader::ShaderUi,
+    /// The effects family's views' state (`super::fx`).
+    pub fx: &'a mut super::fx::FxUi,
 }
 
 /// How a tag view draws itself below the tab bar: the tag it shows and
@@ -53,12 +55,52 @@ pub struct TagView {
 }
 
 /// The tag views, in tab order. Each rich-editor slice adds its own.
-pub const TAG_VIEWS: &[TagView] = &[TagView {
-    id: "shader",
-    label: "Shader",
-    groups: &[crate::app::shader::SHAD],
-    draw: super::shader::draw,
-}];
+pub const TAG_VIEWS: &[TagView] = &[
+    TagView {
+        id: "shader",
+        label: "Shader",
+        groups: &[crate::app::shader::SHAD],
+        draw: super::shader::draw,
+    },
+    // The effects family (`super::fx`; rich-editors.md, "Effects,
+    // particles, decals and sky").
+    TagView {
+        id: "effect",
+        label: "Effect",
+        groups: &[crate::app::fx::EFFE],
+        draw: super::fx::draw_effect,
+    },
+    TagView {
+        id: "particle",
+        label: "Particle",
+        groups: &[crate::app::fx::PRT3],
+        draw: super::fx::draw_particle,
+    },
+    TagView {
+        id: "decal",
+        label: "Decal",
+        groups: &[crate::app::fx::DECA],
+        draw: super::fx::look::draw_decal,
+    },
+    TagView {
+        id: "sky",
+        label: "Sky",
+        groups: &[crate::app::fx::SKY],
+        draw: super::fx::look::draw_sky,
+    },
+    TagView {
+        id: "flare",
+        label: "Flare",
+        groups: &[crate::app::fx::LENS],
+        draw: super::fx::look::draw_lens,
+    },
+    TagView {
+        id: "light",
+        label: "Light",
+        groups: &[crate::app::fx::LIGH],
+        draw: super::fx::look::draw_light,
+    },
+];
 
 /// One tab of a tag's panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -222,6 +264,22 @@ mod tests {
             unit: None,
             axes: Vec::new(),
             view,
+        }
+    }
+
+    #[test]
+    fn the_effects_family_has_one_view_each() {
+        for (group, id) in [
+            (*b"effe", "effect"),
+            (*b"prt3", "particle"),
+            (*b"deca", "decal"),
+            (*b"sky ", "sky"),
+            (*b"lens", "flare"),
+            (*b"ligh", "light"),
+        ] {
+            let ids: Vec<_> = tabs(FourCC(group)).iter().map(|t| t.id).collect();
+            assert_eq!(ids, [FIELDS_TAB, id]);
+            assert!(tag_view(FourCC(group), id).is_some());
         }
     }
 

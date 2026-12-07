@@ -115,6 +115,9 @@ pub fn register(api: &mut Api) {
     // Every colour field of a tag, with its form and hex (rich editors
     // C1).
     api.register(Box::new(super::colours::Colours));
+    // The effects family's tabs (rich editors, "Effects, particles,
+    // decals and sky"): what each shows, and a level's placed decals.
+    api.register(Box::new(super::fx::Fx));
     // The Shader tab (rich editors S1): a shad's slots read and written
     // through tag.set, and the material drawn alone (app::shader).
     api.register(Box::new(super::shader::Shader::default()));

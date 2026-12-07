@@ -58,6 +58,7 @@ mod shader;
 mod h1_look;
 mod h1_shaders;
 mod curves;
+mod fx;
 mod docs;
 mod disc;
 mod forge_variants;

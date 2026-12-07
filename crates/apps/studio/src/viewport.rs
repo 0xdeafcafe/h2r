@@ -9,6 +9,7 @@
 pub(crate) mod area;
 pub(crate) mod cinematics;
 pub(crate) mod daylight;
+mod decals;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod blockout;
@@ -671,6 +672,7 @@ impl ViewportView {
             let captions = mirror::draw_labels(ui, app.session.camera(), rect, &self.placements.labels, labelled);
             live.overlay(ui, app.session.camera(), rect);
             cinematics::overlay(ui, app, app.session.camera(), rect);
+            decals::overlay(ui, app, app.session.camera(), rect);
             captions
         };
         let hovered = ui.is_item_hovered();

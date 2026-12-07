@@ -33,6 +33,7 @@ pub mod colour;
 pub mod curve;
 pub mod find;
 pub mod form;
+pub mod fx;
 mod paste;
 pub mod picker;
 pub mod reference;

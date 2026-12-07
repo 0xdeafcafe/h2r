@@ -1,0 +1,318 @@
+//! The effects readers and the schematic preview over invented bytes (no
+//! game data): an `effe` of one event with a sound part and one particle
+//! system, a `prt3`, a `deca`, a `sky `, a `lens`, a `ligh` and a
+//! scenario's placed decals.
+use map::{FourCC, TagId};
+
+use super::preview;
+use super::*;
+
+const BASE: u32 = 0x1000;
+
+/// Invented metadata from [`BASE`].
+struct Mem(Vec<u8>);
+
+impl Mem {
+    fn new() -> Self {
+        Mem(vec![0; 0x4000])
+    }
+    fn at(&mut self, a: u32) -> &mut [u8] {
+        &mut self.0[(a - BASE) as usize..]
+    }
+    fn u16(&mut self, a: u32, v: u16) {
+        self.at(a)[..2].copy_from_slice(&v.to_le_bytes());
+    }
+    fn u32(&mut self, a: u32, v: u32) {
+        self.at(a)[..4].copy_from_slice(&v.to_le_bytes());
+    }
+    fn f32(&mut self, a: u32, v: f32) {
+        self.u32(a, v.to_bits());
+    }
+    fn floats(&mut self, a: u32, v: &[f32]) {
+        for (i, x) in v.iter().enumerate() {
+            self.f32(a + 4 * i as u32, *x);
+        }
+    }
+    fn block(&mut self, a: u32, n: u32, at: u32) {
+        self.u32(a, n);
+        self.u32(a + 4, at);
+    }
+    fn tagref(&mut self, a: u32, group: &[u8; 4], id: u32) {
+        self.u32(a, FourCC(*group).as_u32());
+        self.u32(a + 4, id);
+    }
+    /// A property at `a` whose function, at `data`, is a constant `v`
+    /// (an unranged constant evaluates 0, mapped onto `[v, v]`).
+    fn constant(&mut self, a: u32, data: u32, v: f32) {
+        let mut blob = vec![1u8, 0, 0, 0];
+        blob.extend(v.to_le_bytes());
+        blob.extend(v.to_le_bytes());
+        blob.extend([0u8; 8 + 8]);
+        self.at(data)[..blob.len()].copy_from_slice(&blob);
+        self.u16(a, 0);
+        self.u16(a + 2, 0);
+        self.u16(a + 4, 0);
+        self.u16(a + 6, 0xffff);
+        self.u32(a + 8, blob.len() as u32);
+        self.u32(a + 0xc, data);
+    }
+}
+
+impl Bytes for Mem {
+    fn bytes(&self, at: u32, n: u32) -> Option<Vec<u8>> {
+        let lo = at.checked_sub(BASE)? as usize;
+        self.0.get(lo..lo + n as usize).map(<[u8]>::to_vec)
+    }
+    fn string(&self, id: u32) -> Option<String> {
+        (id == 7).then(|| "muzzle".to_owned())
+    }
+}
+
+const ROOT: u32 = BASE;
+const LOCATIONS: u32 = BASE + 0x100;
+const EVENTS: u32 = BASE + 0x200;
+const PARTS: u32 = BASE + 0x300;
+const SYSTEMS: u32 = BASE + 0x400;
+const EMITTERS: u32 = BASE + 0x500;
+const DATA: u32 = BASE + 0x1000;
+const SOUND: u32 = 0xe123_0001;
+const PRT3_ID: u32 = 0xe200_0002;
+
+/// One event (delay 0.1 to 0.3 s, one second long) with a sound part on
+/// location 0 and one system of one globe emitter: two particles a tick,
+/// ten seconds' life, speed 1, radius 0.5.
+fn effe() -> Mem {
+    let mut m = Mem::new();
+    m.u16(ROOT + 4, 0);
+    m.block(ROOT + 0xc, 1, LOCATIONS);
+    m.u32(LOCATIONS, 7);
+    m.block(ROOT + 0x14, 1, EVENTS);
+    m.floats(EVENTS + 8, &[0.1, 0.3, 1.0, 1.0]);
+    m.block(EVENTS + 0x18, 1, PARTS);
+    m.u32(PARTS + 8, FourCC(*b"snd!").as_u32());
+    m.tagref(PARTS + 0xc, b"snd!", SOUND);
+    m.block(EVENTS + 0x30, 1, SYSTEMS);
+    m.tagref(SYSTEMS, b"prt3", PRT3_ID);
+    m.u32(SYSTEMS + 8, u32::MAX);
+    m.block(SYSTEMS + 0x30, 1, EMITTERS);
+    m.tagref(EMITTERS, b"pmov", u32::MAX);
+    m.u32(EMITTERS + 0x78, 2);
+    for (i, (o, v)) in [(0x08, 2.0), (0x18, 10.0), (0x28, 1.0), (0x7c, 0.5), (0x8c, 0.0)]
+        .into_iter()
+        .enumerate()
+    {
+        m.constant(EMITTERS + o, DATA + 0x40 * i as u32, v);
+    }
+    m.tagref(ROOT + 0x1c, b"lsnd", u32::MAX);
+    m
+}
+
+#[test]
+fn an_effect_reads_its_events_parts_and_systems() {
+    let m = effe();
+    let e = effect(&m, ROOT);
+    assert_eq!(e.locations, ["muzzle"]);
+    assert_eq!(e.looping_sound, TagId::NULL);
+    assert_eq!(e.events.len(), 1);
+    let ev = &e.events[0];
+    assert_eq!(ev.parts.len(), 1);
+    assert_eq!(ev.parts[0].group, FourCC(*b"snd!"));
+    assert_eq!(ev.parts[0].reference, TagId(SOUND));
+    assert_eq!(ev.systems.len(), 1);
+    assert_eq!(ev.systems[0].particle, TagId(PRT3_ID));
+    assert_eq!(ev.systems[0].location, -1);
+    let em = &ev.systems[0].emitters[0];
+    assert_eq!(em.shape, 2);
+    assert_eq!(shape_name(em.shape), "globe");
+    assert_eq!(em.prop(0x18).unwrap().value(&[0.0; 17]), 10.0);
+    assert_eq!(em.prop(0x7c).unwrap().value(&[0.0; 17]), 0.5);
+    // A property's function field, as tag.set and the curve dialog take it.
+    assert_eq!(
+        path(&em.element, em.prop(0x18).unwrap().function_offset()),
+        "+0x14[0].+0x30[0].+0x30[0].+0x20"
+    );
+}
+
+#[test]
+fn the_timeline_runs_the_events_in_order_at_the_middle_of_their_bounds() {
+    let m = effe();
+    let e = effect(&m, ROOT);
+    let t = e.timeline();
+    assert_eq!(t.len(), 1);
+    assert!((t[0][0] - 0.2).abs() < 1e-6);
+    assert!((t[0][1] - 1.2).abs() < 1e-6);
+    assert!((e.length() - 1.2).abs() < 1e-6);
+}
+
+#[test]
+fn the_preview_births_two_a_tick_on_the_globe_moving_out() {
+    let m = effe();
+    let e = effect(&m, ROOT);
+    assert!(preview::effect(&e, 0.1).is_empty(), "nothing before the delay");
+    let dots = preview::effect(&e, 0.5);
+    // Ticks at 0.2 + k/30 up to 0.5: nine or ten (float rounding at 0.5), two particles each.
+    assert!((18..=20).contains(&dots.len()), "{}", dots.len());
+    for d in &dots {
+        let r = d.position.iter().map(|x| x * x).sum::<f32>().sqrt();
+        // Shape 2: the radius 0.5 out, moving out at speed 1 for at most 0.3 s.
+        assert!((0.49..=0.81).contains(&r), "{r}");
+        assert!(d.age < 0.05);
+    }
+    // The same time draws the same particles.
+    assert_eq!(dots, preview::effect(&e, 0.5));
+}
+
+#[test]
+fn shapes_follow_the_engines_table() {
+    let d = [0.25, 0.5, 0.3, 0.7];
+    let (p, dir) = preview::shape(0, 0.0, 1.0, d);
+    assert_eq!(p, [0.0; 3]);
+    assert!((dir[0] - 1.0).abs() < 1e-6, "a sprayer of no angle fires along +x");
+    let (p, dir) = preview::shape(3, 0.0, 2.0, d);
+    let len = p.iter().map(|x| x * x).sum::<f32>().sqrt();
+    assert!((len - 2.0).abs() < 1e-4);
+    for i in 0..3 {
+        assert!((dir[i] + p[i] / len).abs() < 1e-4, "implode points in");
+    }
+    let (p, dir) = preview::shape(8, 0.0, 1.0, d);
+    assert_eq!(p[0], 0.0);
+    assert_eq!(dir, [0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_particle_reads_its_curves_and_parameters() {
+    let mut m = Mem::new();
+    m.tagref(ROOT + 0xc, b"stem", 0xe300_0003);
+    m.block(ROOT + 0x14, 1, BASE + 0x100);
+    m.u32(BASE + 0x100, 7);
+    m.tagref(BASE + 0x108, b"bitm", 0xe400_0004);
+    m.constant(ROOT + 0x2c, DATA, 0.5);
+    m.constant(ROOT + 0x3c, DATA + 0x40, 0.25);
+    m.tagref(ROOT + 0x6c, b"effe", u32::MAX);
+    m.tagref(ROOT + 0x74, b"effe", u32::MAX);
+    let p = particle(&m, ROOT);
+    assert_eq!(p.template, TagId(0xe300_0003));
+    assert_eq!(p.parameters[0].name, "muzzle");
+    assert_eq!(p.sprite().unwrap().bitmap, TagId(0xe400_0004));
+    let dot = preview::Dot {
+        position: [0.0; 3],
+        age: 0.5,
+        random: [0.0; 4],
+        event: 0,
+        system: 0,
+        emitter: 0,
+    };
+    let (colour, size) = preview::look(Some(&p), &dot);
+    assert_eq!(size, 0.25);
+    // No colour curve: white, at the alpha curve's half.
+    assert_eq!(colour >> 24, 128);
+    assert_eq!(colour & 0xff_ffff, 0xff_ffff);
+}
+
+#[test]
+fn a_decal_fades_after_its_lifetime() {
+    let mut m = Mem::new();
+    m.floats(ROOT + 0x10, &[0.5, 1.0]);
+    m.floats(ROOT + 0x34, &[10.0, 10.0, 4.0, 4.0]);
+    m.tagref(ROOT + 0x88, b"bitm", 0xe400_0004);
+    let d = decal(&m, ROOT);
+    assert_eq!(d.radius, [0.5, 1.0]);
+    assert_eq!(d.bitmap, TagId(0xe400_0004));
+    assert_eq!(d.opacity(5.0), 1.0);
+    assert!((d.opacity(12.0) - 0.5).abs() < 1e-6);
+    assert_eq!(d.opacity(20.0), 0.0);
+}
+
+#[test]
+fn placed_decals_name_their_palette_entry() {
+    let mut m = Mem::new();
+    m.block(ROOT + SCNR_DECAL_PALETTE, 2, BASE + 0x100);
+    m.tagref(BASE + 0x100, b"deca", 0xe500_0005);
+    m.tagref(BASE + 0x108, b"deca", 0xe600_0006);
+    m.block(ROOT + SCNR_DECALS, 2, BASE + 0x200);
+    m.u16(BASE + 0x200, 1);
+    m.floats(BASE + 0x204, &[1.0, 2.0, 3.0]);
+    m.u16(BASE + 0x210, 9);
+    let placed = placed_decals(&m, ROOT);
+    assert_eq!(placed.len(), 2);
+    assert_eq!(placed[0].decal, TagId(0xe600_0006));
+    assert_eq!(placed[0].position, [1.0, 2.0, 3.0]);
+    assert_eq!(placed[0].normal(), [1.0, 0.0, 0.0]);
+    assert_eq!(placed[1].decal, TagId::NULL, "past the palette");
+}
+
+#[test]
+fn a_sky_reads_its_fog_and_lights() {
+    let mut m = Mem::new();
+    m.tagref(ROOT, b"mode", 0xe700_0007);
+    m.block(ROOT + 0x48, 1, BASE + 0x100);
+    m.floats(BASE + 0x100, &[0.2, 0.3, 0.4, 0.5, 0.0, 200.0]);
+    m.block(ROOT + 0x78, 1, BASE + 0x200);
+    m.floats(BASE + 0x20c, &[0.0, std::f32::consts::FRAC_PI_2]);
+    m.tagref(BASE + 0x214, b"lens", u32::MAX);
+    m.block(BASE + 0x22c, 1, BASE + 0x300);
+    m.floats(BASE + 0x308, &[1.0, 0.9, 0.8, 2.0]);
+    let s = sky(&m, ROOT);
+    assert_eq!(s.model, TagId(0xe700_0007));
+    assert_eq!(s.fogs.len(), 1);
+    assert_eq!(s.fogs[0].colour, [0.2, 0.3, 0.4]);
+    assert_eq!(s.fogs[0].opaque, 200.0);
+    assert_eq!(s.lights[0].colour, Some([1.0, 0.9, 0.8]));
+    assert_eq!(s.lights[0].power, Some(2.0));
+    let d = preview::sun_direction(s.lights[0].yaw, s.lights[0].pitch);
+    assert!((d[2] - 1.0).abs() < 1e-6, "a pitch of a quarter turn is straight up");
+}
+
+#[test]
+fn a_lens_and_a_light_read() {
+    let mut m = Mem::new();
+    m.floats(ROOT, &[0.1, 0.2]);
+    m.block(ROOT + 0x40, 1, BASE + 0x100);
+    m.floats(BASE + 0x108, &[0.4]);
+    m.floats(BASE + 0x124, &[1.0, 0.5, 0.0]);
+    let l = lens(&m, ROOT);
+    assert_eq!(l.reflections[0].position, 0.4);
+    assert_eq!(l.reflections[0].tint, [1.0, 0.5, 0.0]);
+    let mut m = Mem::new();
+    m.u16(ROOT + 4, 2);
+    m.f32(ROOT + 0x30, 12.0);
+    m.floats(ROOT + 0x58, &[1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    let g = light(&m, ROOT);
+    assert_eq!(LIGHT_KINDS[usize::from(g.kind)], "frustum");
+    assert_eq!(g.cutoff_distance, 12.0);
+    assert_eq!(g.diffuse, [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]);
+}
+
+#[test]
+fn the_json_names_each_part_by_type_and_tag() {
+    let m = effe();
+    let label = |id: TagId| format!("tag {:#x}", id.0);
+    let v = json(&Read::Effect(effect(&m, ROOT)), &label);
+    assert_eq!(v["kind"], "effect");
+    let part = &v["events"][0]["parts"][0];
+    assert_eq!(part["type"], "snd!");
+    assert_eq!(part["tag"], format!("tag {SOUND:#x}"));
+    assert_eq!(part["path"], "+0x14[0].+0x18[0].+0xc");
+    let em = &v["events"][0]["particle_systems"][0]["emitters"][0];
+    assert_eq!(em["shape_name"], "globe");
+    assert_eq!(em["properties"][1]["type"], "constant");
+}
+
+#[test]
+fn the_orbit_camera_puts_the_origin_in_the_middle() {
+    let (p, z) = preview::project([0.0; 3], 0.3, 0.4, 5.0).unwrap();
+    assert!((p[0] - 0.5).abs() < 1e-5 && (p[1] - 0.5).abs() < 1e-5);
+    assert!((z - 5.0).abs() < 1e-4);
+    // Up is up on the picture.
+    let (up, _) = preview::project([0.0, 0.0, 1.0], 0.0, 0.0, 5.0).unwrap();
+    assert!(up[1] < 0.5);
+    // Behind the camera draws nothing.
+    assert!(preview::project([-10.0, 0.0, 0.0], 0.0, 0.0, 5.0).is_none());
+}
+
+#[test]
+fn a_block_whose_count_runs_off_the_bytes_reads_empty() {
+    let mut m = Mem::new();
+    m.block(ROOT + 0x14, 200, BASE + 0x3f00);
+    assert!(effect(&m, ROOT).events.is_empty());
+}

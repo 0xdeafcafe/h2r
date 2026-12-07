@@ -329,6 +329,10 @@ pub mod method {
     // Colour fields of a tag (api/colours.rs).
     pub const TAG_COLOURS: &str = "tag.colours";
 
+    // The effects family's tabs (api/fx.rs; docs/apps/studio/rich-editors.md,
+    // "Effects, particles, decals and sky").
+    pub const FX_READ: &str = "fx.read";
+
     // The Shader tab (api/shader.rs; slice S1 of
     // docs/apps/studio/rich-editors.md): a shad's slots read and written, and
     // the material drawn alone.

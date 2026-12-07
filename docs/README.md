@@ -678,7 +678,7 @@ Reading and converting Halo 1 data:
 - [live-mirror.md](apps/live-mirror/live-mirror.md): paired game discovery, live world state, conditional edit batches, undo and conflict handling
 - [click-to-edit.md](apps/studio/click-to-edit.md): placement-to-tag navigation, editable tag documents, references and the remaining unified Map work
 - [tag-editing.md](apps/studio/tag-editing.md): design for the tag field panel: rows in plain words, when a change takes effect, folded unnamed fields, lists, pickers, search, the naming workflow and the API additions
-- [rich-editors.md](apps/studio/rich-editors.md): design for editors past raw fields: colour pickers, curves, the shader tab and its preview, script source and compiler, sounds with mouth curves, recordings, and what each can write
+- [rich-editors.md](apps/studio/rich-editors.md): design for editors past raw fields: colour pickers, curves, the shader tab and its preview, the effect, particle, decal, sky, flare and light tabs, script source and compiler, sounds with mouth curves, recordings, and what each can write
 - [cinematics.md](apps/studio/cinematics.md): cutscenes in Studio: the timeline read from a script, play and stop in the paired game, camera point edits, scrub and look through, and the slices left
 - [modeling.md](tools/mesh-edit/modeling.md): mesh kernel and the design for editing geometry, collision, lightmaps and textures
 - [model-editor.md](apps/studio/model-editor.md): the model editor: a render model's section in its own window, solid, wire or textured, Blender selection and modal G, R, S, ops as undo steps, live counts, `mesh.open`, `mesh.op`, `mesh.stats`, `mesh.save`, and the save into the edit target as a `map-patch` item
