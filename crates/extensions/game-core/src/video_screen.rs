@@ -1073,7 +1073,11 @@ mod tests {
         assert_eq!(drawn(&m, DISPLAY_LIST, 3), s("HUD Position", "Pinned"));
         assert_eq!(drawn(&m, DISPLAY_LIST, 4), s("LOD Distance", "Highest"));
         assert_eq!(drawn(&m, DISPLAY_LIST, 5), s("VR Headset", "Ask"));
-        assert_eq!(drawn(&m, DISPLAY_LIST, 6), None);
+        assert_eq!(
+            drawn(&m, DISPLAY_LIST, 6),
+            s("Rebuild Lighting in the Background", "On")
+        );
+        assert_eq!(drawn(&m, DISPLAY_LIST, 7), None);
         // Video's rows open their pages and show no value; the Graphics
         // page's own rows (Lighting, Shadows, ...) stay on the page's list
         // and never come to Video's.
@@ -1203,7 +1207,12 @@ mod tests {
         assert_eq!(press(&m, LIST, 1), Chosen::Open(GRAPHICS_SCREEN), "Graphics opens its page");
         assert_eq!(press(&m, LIST, 2), Chosen::Nothing);
         assert_eq!(press(&m, DISPLAY_LIST, 5), Chosen::Open("kit.picker"), "VR Headset opens its picker");
-        assert_eq!(press(&m, DISPLAY_LIST, 6), Chosen::Nothing);
+        assert_eq!(
+            press(&m, DISPLAY_LIST, 6),
+            Chosen::Stepped("lighting.background_rebuild: off".into())
+        );
+        assert_eq!(drawn(&m, DISPLAY_LIST, 6), s("Rebuild Lighting in the Background", "Off"));
+        assert_eq!(press(&m, DISPLAY_LIST, 7), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 5), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 12), Chosen::Nothing);
         // Saved as the old code saved them; other keys kept.
