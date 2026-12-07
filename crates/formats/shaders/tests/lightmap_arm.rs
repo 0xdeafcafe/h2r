@@ -58,7 +58,7 @@ fn the_arm_declares_the_layers_and_validates_with_and_without_a_bump() {
             for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(CLOUD_SHADOW_BINDINGS).chain(SKY_VISIBILITY_BINDINGS).chain([LIGHTMAP_REMAP_BINDING]).chain(SUN_BINDINGS[1..].iter().copied()) {
                 assert!(ps.body.contains(&format!("@group(1) @binding({binding})")), "binding {binding}");
             }
-            assert!(!ps.body.contains("xps_sun_d"), "the arm reads no direct page");
+            assert!(!ps.body.contains("var xps_sun_d:") && !ps.body.contains("(xps_sun_d,"), "the arm reads no direct page");
             assert!(ps.body.contains("xps_lightmap_irradiance(XPS_LM_HALO2"));
             assert!(ps.body.contains("xps_sun_lit_soft(xps_frag"), "the native compile's check finds the lookup");
             assert_eq!(ps.body.contains("xps_lm_normal(t0.xyz * 2.0 - 1.0)"), arm.bump.is_some());

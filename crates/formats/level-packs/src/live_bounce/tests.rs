@@ -257,7 +257,8 @@ fn normal_words_carry_a_unit_vector_and_none_is_zero() {
 #[test]
 fn sky_and_lamp_words_carry_their_values() {
     let w = sky_word([0.6, 0.0, 0.8], 0.5);
-    assert!((openness(w) - 0.5).abs() <= 0.5 / 255.0);
+    // 127.5 rounds to 128: half a step off, which f32 puts a hair over.
+    assert!((openness(w) - 0.5).abs() <= 0.5 / 255.0 + 1e-6);
     let b = bent(w);
     assert!((b[0] - 0.6).abs() < 1.0 / 127.0 && b[1] == 0.0 && (b[2] - 0.8).abs() < 1.0 / 127.0, "{b:?}");
     assert_eq!(openness(sky_word([0.0; 3], 2.0)), 1.0, "held at 1");
@@ -316,7 +317,7 @@ fn a_live_texel_sums_its_terms_over_the_floor() {
     let radiance = [[0.0; 3], [0.2, 0.2, 0.2], [0.0; 3]];
     let k = Knobs::default();
     let t = terms(&lb, 0, &radiance, &k);
-    let sky = lb.clusters[0].sky.map(|c| c * openness(lb.texel_sky[0]));
+    let sky = lb.clusters[0].sky.map(|c| k.sky * c * openness(lb.texel_sky[0]));
     for c in 0..3 {
         assert!((t.sky[c] - sky[c]).abs() < 1e-6);
         assert!((t.bounce[c] - 0.5 * 0.2).abs() < 1e-3, "half of the second wall");
@@ -345,7 +346,7 @@ fn live_lighting_adds_sky_lamps_and_glow_to_the_sun() {
     let l = lighting(&lb, [0.0, 0.0, -1.0], 1.0, &[1.0; 3], Mode::Live, &k);
     let o = openness(lb.surfels[2].sky);
     for c in 0..3 {
-        assert!((l.direct[2][c] - o * lb.clusters[0].sky[c]).abs() < 1e-6, "the floor's sky: {:?}", l.direct[2]);
+        assert!((l.direct[2][c] - k.sky * o * lb.clusters[0].sky[c]).abs() < 1e-6, "the floor's sky: {:?}", l.direct[2]);
     }
     assert!((l.direct[1][2] - 0.5 * 2.0).abs() < 1e-4, "the wall's lamp: {:?}", l.direct[1]);
     assert_eq!(l.emit[2], [0.1, 0.0, 0.0]);

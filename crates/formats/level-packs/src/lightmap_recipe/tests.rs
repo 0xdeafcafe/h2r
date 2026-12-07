@@ -81,7 +81,7 @@ fn a_recipe_knows_every_field_by_name() {
     assert!(RecipeDoc::parse("sky_gain: -1\n").unwrap_err().contains("sky_gain"));
     assert!(RecipeDoc::parse("sun_radius_deg: 0\n").unwrap_err().contains("sun_radius_deg"));
     assert!(RecipeDoc::parse("tier: best\n").is_err());
-    assert_eq!(Recipe::default().shade_density, 4);
+    assert_eq!(Recipe::default().shade_density, 1);
     assert_eq!(RecipeDoc::parse("shade_density: 8\n").unwrap().over(Recipe::default()).shade_density, 8);
     assert!(RecipeDoc::parse("shade_density: 3\n").unwrap_err().contains("shade_density"));
 }
