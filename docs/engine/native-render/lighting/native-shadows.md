@@ -164,12 +164,12 @@ The view's object list holds roots only, so the eligibility's inheritance from a
 
 ### Cutout casters
 
-A caster whose material alpha-tests (grates, leaves, fences) casts its holes, in the object shadows' tiles and in the Dynamic cascades alike. `game_render::native_objects_glue::pass_cutout` reads the test, as the Live solver's `scene::mask` does:
+A caster whose material alpha-tests (grates, leaves, fences) casts its holes, in the object shadows' tiles and in the Dynamic cascades alike. `native_render::cutouts::pass_cutout` reads the test, as the Live solver's `scene::mask` does:
 
 | Caster | Pass read | Code |
 |---|---|---|
 | Object | layer 10 at its first LOD that has one, the model implementation (1), as retail's mask draw selects it; without a layer 10, the layer-1 base-depth pass (implementation 0); neither: solid | `native_objects_glue::caster_cutout` |
-| Structure part (cascades only) | layer 10, the structure's implementation (2); without a layer 10, the layer-1 base-depth pass (implementation 0) | `native_world_glue::sun_cutouts`, `GpuWorld::attach_sun` |
+| Structure part (cascades only) | layer 10, the structure's implementation (2); without a layer 10, the layer-1 base-depth pass (implementation 0) | `native_render::cutouts::world_cutouts`, `GpuWorld::attach_sun` |
 
 The layer-1 fallback for both is the Live solver's (`scene::mask`).
 

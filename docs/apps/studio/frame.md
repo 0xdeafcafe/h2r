@@ -749,12 +749,21 @@ The picture is the game's own renderer's, whatever the Lighting menu
 says: with a native world, the sky model, the world and the placed objects
 are stages of a `level_frame::LevelFrame`, which `native_render::Renderer`
 draws on the UI's own `wgpu` device (`viewport/level.rs`, `LevelView::applies`):
-the sky model, layer 1 and the world in the Opaque slot, the objects after
-them, the later layers (5, 8, 20, 7, 15) in AfterLights, and the graph's sun,
-clouds, volumes, shadows and post around them. In the Game value the world is
+layer 1 and the world in the Opaque slot, the objects after them, the later
+layers (5, 8, 20, 7, 15) in AfterLights, the sky model last in AfterLights as
+the game's sky is (`viewport/level.rs`, `SkyStage`: `Pass::Sky`, mirrored into
+the clouds' sky cube; it draws in its own target and composites where the
+depth is the far plane), and the graph's sun, clouds, volumes, shadows and
+post around them. In the Game value the world is
 the game's own layer 3: its material programs compiled as the game compiles
-them, the sky groups with the sun the level's sky names, the cascades
-([level-world.md](../../engine/native-render/world/level-world.md)); Flat,
+them, our lightmap bundle and its live bounce when the BSP has one (else the sky
+groups with the sun the level's sky names), the cascades with the
+structure's cutout casters
+([level-world.md](../../engine/native-render/world/level-world.md)). The
+bake is the game's choice for the BSP (`level_light::relight::level_bake`
+from the store's checkout and the data root); a finished background bake
+re-reads it (`Session::retake_bakes`) and the world uploads again, with the
+game's no-bake fade. `view.stats` gives each BSP's `bake`; Flat,
 Lightmap only and Collision swap the images the base look draws, in the same
 frame. The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles`
 off the day's path), the clouds the layer in force (`sky_clouds::get`), the

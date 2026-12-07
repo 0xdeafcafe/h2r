@@ -12,7 +12,7 @@ from both sides.
 ## How it works
 
 **The cutout.** The bake reads each material's depth pass (layer 10,
-else layer 1) as the renderer's `pass_cutout` reads it: its alpha test
+else layer 1) as the renderer's `native_render::cutouts::pass_cutout` reads it: its alpha test
 or texkill, run by the pixel interpreter on its stage images. Tree
 leaves cut out by their bump map's alpha, and the bump map is P8Bump:
 one index a texel, whose colour and alpha are the device's default
