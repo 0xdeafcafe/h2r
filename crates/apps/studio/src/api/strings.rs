@@ -1,26 +1,58 @@
-//! `strings.list`: every `unic` string of the open map by name and
-//! language, searched (docs/apps/studio/rich-editors.md, "Other editors worth
-//! building", slice N1). A read of `tags::Localization`: the text lives in
-//! the cache's per-language tables, and each `unic` tag selects a span of
-//! them per language.
+//! `strings.list`, `strings.set` and `strings.reset`: every `unic` string of
+//! the open map by name and language, searched (docs/apps/studio/rich-editors.md,
+//! "Strings"), and the text a package overrides.
+//!
+//! The list is a read of `tags::Localization`: the text lives in the cache's
+//! per-language tables, and each `unic` tag selects a span of them per
+//! language. An edit is never written to the map: it is a line of the write
+//! target's `strings/<map>.yaml`, the file of a `strings` item
+//! (`workspace::strings`), which the map's build lays over the tables. The
+//! list shows the write target's lines in place of the game's text and says
+//! which rows they are.
 
+use std::path::Path;
+
+use agent_proto::RpcError;
+use content::package::{Kind, Maps};
 use map::{FourCC, TagId};
 use serde_json::{Map as Object, Value, json};
 use studio_proto::{code, method as m};
 use tags::localization::{Language, Localization, StringId, Unic};
+use ::workspace::strings::{self as overrides, Override};
 
 use super::scenario::tag_id;
 use super::tags::{open_map, resolve};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::package_doc as doc;
+use crate::app::patch_store::SCRATCH;
 
 const LIST: MethodDef = def(
     m::STRINGS_LIST,
     "Every unic string of the open map by name and language, searched by name or text",
     r#"{"tag?":"string|integer (one unic tag)","language?":"string (en ja de fr es it ko zh pt)","query?":"string (case-insensitive, in the name, the id or any shown text)","limit?":"integer (default 200, max 5000)","offset?":"integer"}"#,
-    r#"{"languages":"[string]","tags":"[{tag,name,counts:{language:integer}}]","total":"integer","offset":"integer","limit":"integer","truncated":"boolean","strings":"[{tag,tag_name,id,name,texts:{language:string}}]","problems":"[string]","unavailable?":"string"}"#,
+    r#"{"languages":"[string]","package":"string (the write target the overrides are read from)","tags":"[{tag,name,counts:{language:integer}}]","total":"integer","offset":"integer","limit":"integer","truncated":"boolean","strings":"[{tag,tag_name,id,name,texts:{language:string},overridden:[string],originals:{language:string}}]","problems":"[string]","unavailable?":"string"}"#,
     "{}",
 );
+
+const SET: MethodDef = def(
+    m::STRINGS_SET,
+    "Override one string of the open map in one language: written as a line of the write target's strings/<map>.yaml (the package edits go to, scratch when none is chosen), which the map's build lays over the locale table; the game shows it from the map's next load. Every row of the key in that language changes, a key repeated across unic tags in each. Icons are private-use characters (U+E000 to U+F8FF) in the text. An id the map lacks in that language is REFUSED",
+    r#"{"id":"string (0x08000001 or a number, as strings.list gives it)","language":"string (en ja de fr es it ko zh pt)","text":"string (up to 255 UTF-16 units, the game UI buffer; no NUL)","package?":"string (default the write target)"}"#,
+    r#"{"package":"string","file":"string","map":"string","id":"string","language":"string","text":"string","changed":"boolean (false: the line already said it)"}"#,
+    r#"{"id":"0x08000001","language":"en","text":"Hello"}"#,
+);
+
+const RESET: MethodDef = def(
+    m::STRINGS_RESET,
+    "Take one string's override out of the write target: the game's own text shows again. The file and its item go with the last line; a string with no override answers removed false",
+    r#"{"id":"string","language":"string","package?":"string (default the write target)"}"#,
+    r#"{"package":"string","file":"string","map":"string","id":"string","language":"string","removed":"boolean"}"#,
+    r#"{"id":"0x08000001","language":"en"}"#,
+);
+
+/// The longest text one override holds, in 16-bit units: the game's UI wrapper copies at most 255 (docs/formats/tags/localization.md).
+const MAX_TEXT: usize = 255;
 
 /// The most rows one call returns.
 const MAX_LIMIT: usize = 5000;
@@ -30,12 +62,14 @@ pub(super) struct Strings;
 
 impl Provider for Strings {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST]
+        vec![LIST, SET, RESET]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         match method {
             m::STRINGS_LIST => Some(list(app, &P(params))),
+            m::STRINGS_SET => Some(set(app, &P(params))),
+            m::STRINGS_RESET => Some(reset(app, &P(params))),
             _ => None,
         }
     }
@@ -114,6 +148,7 @@ fn list(app: &App, p: &P) -> Reply {
                 &filter,
             );
             v["unavailable"] = json!(format!("the map's localization is not readable: {e}"));
+            decorate(app, &mut v);
             return Ok(v);
         }
     };
@@ -136,7 +171,247 @@ fn list(app: &App, p: &P) -> Reply {
             .expect("problems")
             .splice(0..0, problems.into_iter().map(Value::from));
     }
+    decorate(app, &mut v);
     Ok(v)
+}
+
+/// The open map's name as a strings file is named: what a package item's
+/// `maps` lists.
+fn open_name(app: &App) -> Option<&str> {
+    app.loaded_map().or_else(|| app.session.map_name())
+}
+
+/// The write target's overrides for the open map, laid over the listing.
+fn decorate(app: &App, v: &mut Value) {
+    let package = app.patch_package(None);
+    let list = open_name(app)
+        .map(|map| read_lenient(&app.data_root(), &package, map))
+        .unwrap_or_default();
+    v["package"] = json!(package);
+    overlay(v, &list);
+}
+
+/// Show each override in place of the text it replaces: the row's `texts`
+/// hold what the game will show, `overridden` names the languages that are
+/// the package's, and `originals` the map's own text of each.
+fn overlay(v: &mut Value, list: &[Override]) {
+    let Some(rows) = v["strings"].as_array_mut() else {
+        return;
+    };
+    for row in rows {
+        let id = row["id"]
+            .as_str()
+            .and_then(|s| overrides::parse_id(s).ok());
+        let mut overridden = Vec::new();
+        let mut originals = Object::new();
+        for o in list.iter().filter(|o| Some(o.id) == id) {
+            let code = o.language.code();
+            // A language this listing does not show, or the key lacks, has
+            // no text to replace.
+            let Some(own) = row["texts"].get(code).cloned() else {
+                continue;
+            };
+            originals.insert(code.to_owned(), own);
+            row["texts"][code] = json!(o.text);
+            overridden.push(json!(code));
+        }
+        row["overridden"] = Value::Array(overridden);
+        row["originals"] = Value::Object(originals);
+    }
+}
+
+/// The overrides of `package` for `map`; none when the package or its
+/// file is missing or does not read (a listing says nothing of it).
+fn read_lenient(data: &Path, package: &str, map: &str) -> Vec<Override> {
+    doc::item_file(data, package, Kind::Strings, &overrides::file_for(map))
+        .ok()
+        .flatten()
+        .and_then(|t| overrides::parse(&t).ok())
+        .unwrap_or_default()
+}
+
+/// [`read_lenient`] for a write: a file that does not read is refused, not
+/// written over. The default `scratch` package may not exist yet.
+fn read_strict(data: &Path, package: &str, map: &str) -> Result<Vec<Override>, RpcError> {
+    if package == SCRATCH && doc::read(data, package).is_err() {
+        return Ok(Vec::new());
+    }
+    let file = overrides::file_for(map);
+    match doc::item_file(data, package, Kind::Strings, &file).map_err(super::packages::refuse)? {
+        None => Ok(Vec::new()),
+        Some(text) => overrides::parse(&text)
+            .map_err(|e| err(code::REFUSED, format!("{package}/{file}: {e}"))),
+    }
+}
+
+/// Write `list` as the strings file of `map` in `package`; an empty list
+/// takes the file and its item out.
+fn write_list(data: &Path, package: &str, map: &str, list: &[Override]) -> Result<(), RpcError> {
+    let text = overrides::write(list).map_err(|e| err(code::FAILED, e))?;
+    doc::put_item_file(
+        data,
+        package,
+        Kind::Strings,
+        &overrides::file_for(map),
+        Maps::Names(vec![map.to_owned()]),
+        &text,
+    )
+    .map(drop)
+    .map_err(super::packages::refuse)
+}
+
+/// A map name a file of a package can carry.
+fn check_map(map: &str) -> Result<(), RpcError> {
+    if map.is_empty() || !map.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return Err(err(
+            code::REFUSED,
+            format!("map {map:?} cannot name a strings file: letters, digits, '_' and '-'"),
+        ));
+    }
+    Ok(())
+}
+
+/// Make `o` the override of its string in `package`; whether the file
+/// changed. A package that is not there is made when it is `scratch`.
+fn put(data: &Path, package: &str, map: &str, o: Override) -> Result<bool, RpcError> {
+    check_map(map)?;
+    let mut list = read_strict(data, package, map)?;
+    match list.iter_mut().find(|x| x.id == o.id && x.language == o.language) {
+        Some(x) if x.text == o.text => return Ok(false),
+        Some(x) => x.text = o.text,
+        None => list.push(o),
+    }
+    if package == SCRATCH && doc::read(data, package).is_err() {
+        doc::new(data, SCRATCH, "Scratch").map_err(super::packages::refuse)?;
+    }
+    write_list(data, package, map, &list)?;
+    Ok(true)
+}
+
+/// Take the override of a string out of `package`; whether it had one.
+fn take(
+    data: &Path,
+    package: &str,
+    map: &str,
+    id: StringId,
+    language: Language,
+) -> Result<bool, RpcError> {
+    check_map(map)?;
+    let mut list = read_strict(data, package, map)?;
+    let held = list.len();
+    list.retain(|x| !(x.id == id && x.language == language));
+    if list.len() == held {
+        return Ok(false);
+    }
+    write_list(data, package, map, &list)?;
+    Ok(true)
+}
+
+fn id_param(p: &P) -> Result<StringId, RpcError> {
+    overrides::parse_id(p.str("id")?).map_err(|e| err(code::INVALID_PARAMS, e))
+}
+
+fn language_param(p: &P) -> Result<Language, RpcError> {
+    p.str("language")?
+        .parse::<Language>()
+        .map_err(|e| err(code::INVALID_PARAMS, format!("language: {e}")))
+}
+
+fn need_map(app: &App) -> Result<String, RpcError> {
+    open_name(app).map(str::to_owned).ok_or_else(|| {
+        err(
+            code::NO_DOCUMENT,
+            "no map is open: source.open a map, or doc.open {\"map\": ...}",
+        )
+    })
+}
+
+fn set(app: &mut App, p: &P) -> Reply {
+    let id = id_param(p)?;
+    let language = language_param(p)?;
+    let text = p.str("text")?;
+    if text.encode_utf16().count() > MAX_TEXT || text.contains('\0') {
+        return Err(err(
+            code::INVALID_PARAMS,
+            format!("text: up to {MAX_TEXT} UTF-16 units, with no NUL"),
+        ));
+    }
+    let map = need_map(app)?;
+    // The key has to be one the map holds in that language: an override of
+    // another is a line the build skips.
+    let mut open = open_map(app)?;
+    let loc = Localization::read(&mut open).map_err(|e| {
+        err(
+            code::REFUSED,
+            format!("the map's localization is not readable: {e}"),
+        )
+    })?;
+    if !loc.table(language).entries().iter().any(|e| e.id == id) {
+        return Err(err(
+            code::REFUSED,
+            format!(
+                "{map} has no string {} in {}: strings.list names them",
+                overrides::id_text(id),
+                language.code()
+            ),
+        ));
+    }
+    let package = p
+        .opt_str("package")?
+        .map(str::to_owned)
+        .unwrap_or_else(|| app.patch_package(None));
+    let changed = put(
+        &app.data_root(),
+        &package,
+        &map,
+        Override {
+            id,
+            language,
+            text: text.to_owned(),
+        },
+    )?;
+    if changed {
+        app.packages_changed();
+        app.note_reload(
+            &package,
+            &format!("strings {map} {} {}", overrides::id_text(id), language.code()),
+        );
+    }
+    Ok(json!({
+        "package": package,
+        "file": overrides::file_for(&map),
+        "map": map,
+        "id": overrides::id_text(id),
+        "language": language.code(),
+        "text": text,
+        "changed": changed,
+    }))
+}
+
+fn reset(app: &mut App, p: &P) -> Reply {
+    let id = id_param(p)?;
+    let language = language_param(p)?;
+    let map = need_map(app)?;
+    let package = p
+        .opt_str("package")?
+        .map(str::to_owned)
+        .unwrap_or_else(|| app.patch_package(None));
+    let removed = take(&app.data_root(), &package, &map, id, language)?;
+    if removed {
+        app.packages_changed();
+        app.note_reload(
+            &package,
+            &format!("strings {map} {} {}", overrides::id_text(id), language.code()),
+        );
+    }
+    Ok(json!({
+        "package": package,
+        "file": overrides::file_for(&map),
+        "map": map,
+        "id": overrides::id_text(id),
+        "language": language.code(),
+        "removed": removed,
+    }))
 }
 
 fn id_name(id: StringId, names: &[Option<String>]) -> Option<String> {
@@ -445,5 +720,142 @@ mod tests {
         assert_eq!(bad.code, code::INVALID_PARAMS);
         let none = api.call(&mut app, m::STRINGS_LIST, json!({})).unwrap_err();
         assert_eq!(none.code, code::NO_DOCUMENT);
+    }
+
+    #[test]
+    fn set_and_reset_check_their_params_and_need_a_map() {
+        let mut app = App::new();
+        let mut api = Api::new();
+        let ok = json!({"id": "0x08000001", "language": "en", "text": "Hi"});
+        let with = |k: &str, v: Value| {
+            let mut p = ok.clone();
+            p[k] = v;
+            p
+        };
+        for (params, wants) in [
+            (with("id", json!("nope")), code::INVALID_PARAMS),
+            (with("language", json!("xx")), code::INVALID_PARAMS),
+            (with("text", json!("a\0b")), code::INVALID_PARAMS),
+            (with("text", json!("x".repeat(MAX_TEXT + 1))), code::INVALID_PARAMS),
+            (ok.clone(), code::NO_DOCUMENT),
+        ] {
+            let got = api.call(&mut app, m::STRINGS_SET, params).unwrap_err();
+            assert_eq!(got.code, wants, "{}", got.message);
+        }
+        let got = api
+            .call(&mut app, m::STRINGS_RESET, json!({"id": "0x08000001"}))
+            .unwrap_err();
+        assert_eq!(got.code, code::INVALID_PARAMS);
+        let got = api
+            .call(&mut app, m::STRINGS_RESET, json!({"id": "0x08000001", "language": "en"}))
+            .unwrap_err();
+        assert_eq!(got.code, code::NO_DOCUMENT);
+    }
+
+    #[test]
+    fn an_override_shows_in_place_of_the_text_it_replaces() {
+        let mut v = rows(&localization(), &names(), &sources(), &filter(None, None));
+        let list = vec![
+            Override {
+                id: StringId(GREETING),
+                language: Language::English,
+                text: "Hey \u{e100}".into(),
+            },
+            // The key has no French text here: nothing to replace.
+            Override {
+                id: StringId(GREETING),
+                language: Language::French,
+                text: "Salut".into(),
+            },
+        ];
+        overlay(&mut v, &list);
+        let greeting = &strings(&v)[0];
+        assert_eq!(greeting["texts"]["en"], "Hey \u{e100}");
+        assert_eq!(greeting["texts"]["ja"], "こんにちは");
+        assert_eq!(greeting["overridden"], json!(["en"]));
+        assert_eq!(greeting["originals"], json!({"en": "Hello"}));
+        // A row with no override says so, in the same shape.
+        let farewell = &strings(&v)[1];
+        assert_eq!(farewell["overridden"], json!([]));
+        assert_eq!(farewell["originals"], json!({}));
+        assert_eq!(farewell["texts"]["en"], "Goodbye");
+    }
+
+    fn temp(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("h2s-strings-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn over(language: Language, text: &str) -> Override {
+        Override {
+            id: StringId(GREETING),
+            language,
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn an_override_is_a_line_of_the_package_and_a_reset_takes_it_out() {
+        let data = temp("put");
+        let file = data
+            .join(::workspace::PACKAGES_DIR)
+            .join(SCRATCH)
+            .join("strings")
+            .join("tiny.yaml");
+        // Nothing is written until the first override; scratch is made then.
+        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
+        assert!(!take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap());
+        assert!(!file.exists());
+        assert!(put(&data, SCRATCH, "tiny", over(Language::English, "Hi \u{e100}")).unwrap());
+        assert!(file.is_file());
+        // The same line again changes nothing; a new text and a second
+        // language do.
+        assert!(!put(&data, SCRATCH, "tiny", over(Language::English, "Hi \u{e100}")).unwrap());
+        assert!(put(&data, SCRATCH, "tiny", over(Language::English, "Hello \u{e101}")).unwrap());
+        assert!(put(&data, SCRATCH, "tiny", over(Language::German, "Hallo")).unwrap());
+        let list = read_lenient(&data, SCRATCH, "tiny");
+        assert_eq!(
+            list.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(),
+            [(Language::English, "Hello \u{e101}"), (Language::German, "Hallo")]
+        );
+        // The package holds one item for the map, and its builder accepts it.
+        let loaded = doc::loaded(&data, SCRATCH).unwrap();
+        let items = &loaded.package.manifest.items;
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].kind, Kind::Strings);
+        assert_eq!(items[0].maps, Maps::Names(vec!["tiny".into()]));
+        assert!(::workspace::check_package(&loaded).is_empty());
+        // A reset takes one line, then the last takes the file and the item.
+        assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap());
+        assert!(!take(&data, SCRATCH, "tiny", StringId(GREETING), Language::English).unwrap());
+        assert_eq!(read_lenient(&data, SCRATCH, "tiny").len(), 1);
+        assert!(take(&data, SCRATCH, "tiny", StringId(GREETING), Language::German).unwrap());
+        assert!(!file.exists());
+        assert!(doc::loaded(&data, SCRATCH).unwrap().package.manifest.items.is_empty());
+        // A map name that is not a file name is refused.
+        assert_eq!(
+            put(&data, SCRATCH, "../x", over(Language::English, "x")).unwrap_err().code,
+            code::REFUSED
+        );
+        let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_strings_file_that_does_not_read_is_refused_not_written_over() {
+        let data = temp("broken");
+        put(&data, SCRATCH, "tiny", over(Language::English, "Hi")).unwrap();
+        let file = data
+            .join(::workspace::PACKAGES_DIR)
+            .join(SCRATCH)
+            .join("strings")
+            .join("tiny.yaml");
+        std::fs::write(&file, "strings: [oops").unwrap();
+        let got = put(&data, SCRATCH, "tiny", over(Language::English, "Again")).unwrap_err();
+        assert_eq!(got.code, code::REFUSED);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "strings: [oops");
+        assert!(read_lenient(&data, SCRATCH, "tiny").is_empty());
+        let _ = std::fs::remove_dir_all(&data);
     }
 }

@@ -355,3 +355,64 @@ fn repeated_offsets_cannot_amplify_scanning_past_budget() {
         Err(Error::Invalid("unterminated locale string"))
     ));
 }
+
+#[test]
+fn engine_bytes_round_trip_every_unit_the_engine_reads() {
+    let units: Vec<u16> = vec![
+        0x41, 0x7f, 0x80, 0x7ff, 0x800, 0xe123, 0xf8ff, 0xd83d, 0xde00, 0xffff,
+    ];
+    assert_eq!(engine_wide(&engine_bytes(&units)), units);
+    // A zero unit would end the string: it is dropped.
+    assert_eq!(engine_wide(&engine_bytes(&[0x61, 0, 0x62])), [0x61, 0x62]);
+    assert_eq!(
+        engine_bytes(&"雪 \u{e123} é".encode_utf16().collect::<Vec<_>>()),
+        "雪 \u{e123} é".as_bytes()
+    );
+}
+
+#[test]
+fn an_encoded_table_decodes_to_the_same_rows() {
+    let l = localization();
+    let table = l.table(Language::English);
+    let (index, blob) = table.encode();
+    let again = LocaleTable::decode(&index, blob).unwrap();
+    assert_eq!(again.entries().len(), 3);
+    for i in 0..3 {
+        assert_eq!(again.entries()[i].id, table.entries()[i].id);
+        assert_eq!(again.utf16_at(i), table.utf16_at(i));
+    }
+}
+
+#[test]
+fn replacing_a_text_changes_every_row_of_the_key_and_no_other() {
+    let mut l = localization();
+    let id = StringId(0x03000001);
+    let new: Vec<u16> = "hello \u{e123}".encode_utf16().collect();
+    assert_eq!(l.replace_text(Language::English, id, &new), 2);
+    let table = l.table(Language::English);
+    assert_eq!(table.utf16_at(0), Some(vec![]));
+    assert_eq!(table.utf16_at(1), Some(new.clone()));
+    assert_eq!(table.utf16_at(2), Some(new.clone()));
+    // Other languages keep their rows.
+    assert_eq!(l.first_text(id, Language::Japanese).as_deref(), Some("雪"));
+    // The encoded table keeps the rows in place and reads back the same.
+    let (index, blob) = table.encode();
+    let again = LocaleTable::decode(&index, blob).unwrap();
+    assert_eq!(again.entries().len(), 3);
+    assert_eq!(again.entries()[1].id, id);
+    assert_eq!(again.utf16_at(1), Some(new.clone()));
+    assert_eq!(again.utf16_at(2), Some(new));
+    // A key the table lacks changes nothing.
+    assert_eq!(
+        l.replace_text(Language::English, StringId(0x0900_0009), &[0x61]),
+        0
+    );
+}
+
+#[test]
+fn replacing_with_an_empty_text_is_an_empty_translation_not_a_miss() {
+    let mut l = localization();
+    let id = StringId(0x03000001);
+    assert_eq!(l.replace_text(Language::English, id, &[]), 2);
+    assert_eq!(l.first_text(id, Language::English).as_deref(), Some(""));
+}

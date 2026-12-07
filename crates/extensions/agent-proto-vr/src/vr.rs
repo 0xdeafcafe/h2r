@@ -648,6 +648,11 @@ pub struct VrStreamStatus {
     /// once-a-second window (all `None` before one exists).
     #[serde(default)]
     pub timing: VrStreamTiming,
+    /// The encoder, the transport, the frame cadence and the process over
+    /// the last window ([`crate::VrStreamPerf`]); defaults before one
+    /// exists, and from a game that predates it.
+    #[serde(default)]
+    pub perf: crate::VrStreamPerf,
 }
 
 /// Median and 95th percentile, milliseconds, of one stage over a window's frames.

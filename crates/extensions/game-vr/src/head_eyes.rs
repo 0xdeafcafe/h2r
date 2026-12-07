@@ -231,6 +231,11 @@ static IMMERSIVE_SETTINGS: Mutex<ImmersiveSettings> = Mutex::new(ImmersiveSettin
     mbps: DEFAULT_IMMERSIVE_MBPS,
 });
 
+/// The rate the immersive encoder is told to hold, Mbit/s.
+pub fn target_mbps() -> u32 {
+    IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).mbps
+}
+
 /// Starts a new encoder epoch. A late unit from the preceding encoder
 /// cannot be used to restart a client's decoder.
 pub fn restart_immersive(mbps: u32) -> u64 {
@@ -447,6 +452,7 @@ pub fn frame_in(result: ReadbackResult, nv12: bool, slot: Option<Slot>) {
     };
     let landed = slot.and_then(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).take());
     let (size, pixels, foveation) = stream_pixels(size, bytes, nv12, landed);
+    crate::stream_perf::stream_size(size);
     let (mut record, pose_at, drawn_at) = next_record(size);
     record.foveation = foveation;
     // A layered frame's HUD rides beside the eyes (the readback hands both
@@ -729,6 +735,15 @@ fn tell() {
     }
 }
 
+/// Closes the performance window with the second's counters
+/// ([`crate::stream_perf::close_window`]).
+fn close_perf_window(replaced: u64, ring_skipped: u64, eye_skipped: u64) {
+    crate::stream_perf::close_window(
+        crate::stream_perf::Counts { fed: FED.load(Ordering::Relaxed), replaced, ring_dropped: 0, ring_skipped, eye_skipped },
+        DROPPED_RING.load(Ordering::Relaxed),
+    );
+}
+
 /// The frames the encoder thread's slot replaced before it wrote them
 /// (the encoder was behind; the newest frame wins), and the units the
 /// ring skipped to reach a key ([`BACKLOG`]).
@@ -748,6 +763,7 @@ static INBOX_BYTES: AtomicUsize = AtomicUsize::new(0);
 /// A unit the writer has put on the client's socket: the last stage of
 /// the latency line ([`latency`]).
 pub fn sent(entry: &Entry) {
+    crate::stream_perf::sent(entry.bytes.len(), entry.key_picture);
     latency::sent(entry.frame_id);
 }
 
@@ -1008,7 +1024,12 @@ mod latency {
             let mut done = DONE.lock().unwrap_or_else(|e| e.into_inner());
             (std::mem::take(&mut done.0), done.1.take())
         };
-        let (last_frame, last_pose, last) = last?;
+        let Some((last_frame, last_pose, last)) = last else {
+            // No unit reached the socket: the window still closes, so the
+            // rates fall to zero rather than hold the last second's.
+            super::close_perf_window(0, 0, 0);
+            return None;
+        };
         let at_ms = super::START.elapsed().as_millis().min(u64::MAX as u128) as u64;
         let window = VrStreamMetricsWindow {
             at_ms,
@@ -1025,6 +1046,7 @@ mod latency {
             ring_skipped: super::SKIPPED.swap(0, Ordering::Relaxed),
             eye_frames_skipped: eye_frames_skipped(),
         };
+        super::close_perf_window(window.encoder_slot_replaced, window.ring_skipped, window.eye_frames_skipped);
         let splits = std::mem::take(&mut *SPLITS.lock().unwrap_or_else(|e| e.into_inner()));
         *TIMING.lock().unwrap_or_else(|e| e.into_inner()) =
             Some((Instant::now(), timing_of(&samples, &splits, window.encoder_slot_replaced, window.ring_skipped, window.eye_frames_skipped)));

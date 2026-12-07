@@ -1933,7 +1933,7 @@ mod tests {
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
         // The element's menu, from the line's More.
-        h.step(&mut app, &click("More###block-actions")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Open alone")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
@@ -1958,7 +1958,7 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        for label in ["Parts@8,8", "More###block-actions", "Copy list"] {
+        for label in ["Parts@8,8", "\u{2026}###block-more", "Copy list"] {
             h.step(&mut app, &click(label)).unwrap();
         }
         let values = |app: &App| {
@@ -1970,7 +1970,7 @@ mod tests {
         assert!(original.is_array(), "{original:?}");
         // The strip has a chip for each element.
         assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "the element strip");
-        h.step(&mut app, &click("More###block-actions")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Move down")).unwrap();
         assert_ne!(values(&app), original);
         assert_eq!(app.tag_fields.form.element(tag_tests::weap_id(), "parts"), 1);
@@ -1978,12 +1978,14 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert_eq!(values(&app), original);
         let shown = app.tag_fields.form.element(tag_tests::weap_id(), "parts");
-        h.step(&mut app, &click(&format!("Delete###delete{shown}"))).unwrap();
+        let _ = shown;
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
+        h.step(&mut app, &click("Delete element")).unwrap();
         assert_eq!(values(&app).as_array().unwrap().len(), 1);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(values(&app), original);
-        h.step(&mut app, &click("More###block-actions")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Delete all##clear")).unwrap();
         h.step(&mut app, &click("Paste###paste-empty")).unwrap();
         assert_eq!(values(&app), original);
@@ -2167,9 +2169,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // Open level works from the bar before there is a map on the strip.
+        // Content > Maps works from the bar before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>###chain-here-menu", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>###bar-content", "###bar-maps", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -2294,8 +2296,8 @@ mod tests {
         h.frames(&mut app, 4).unwrap();
         check(&h);
         let map_tab = "##document-tabs>###document-Map";
-        // The level menu is on the bar; the strip under it has the homes.
-        let opener = "##studio-bar>###chain-here-menu";
+        // The Content menu (with Maps) is on the bar; the strip under it has the homes.
+        let opener = "##studio-bar>###bar-content";
         let (bar, _) = h.scene.find("win:studio-bar").unwrap();
         assert!(h.scene.find(opener).is_ok());
         assert!(h.scene.find(map_tab).is_err());

@@ -57,6 +57,9 @@ pub(super) fn cut_brief(app: &mut App, p: &P) -> Reply {
         ask.budget = b;
     }
     ask.allow_proposed = p.bool("allow_proposed")?;
+    if let Some(v) = p.get("articles") {
+        ask.articles = super::encyclopedia::looks(&dir, &strings(v, "articles")?);
+    }
     if let Some(v) = p.get("plan") {
         let plan = plan_gen::Plan::from_json(v).map_err(|e| invalid(e.to_string()))?;
         plan.check_references().map_err(|e| invalid(e.to_string()))?;

@@ -964,6 +964,12 @@ static EYES_ACKED: std::sync::Condvar = std::sync::Condvar::new();
 
 fn acknowledge_eyes(ack: Ack) {
     crate::head_eyes::note_client(ack.decode_ms, ack.display_ms);
+    crate::stream_perf::client(crate::stream_perf::Client {
+        fps: ack.fps,
+        display_hz: ack.display_hz,
+        displayed: ack.displayed,
+        dropped: ack.dropped,
+    });
     let mut latest = EYES_ACK.lock().unwrap_or_else(|e| e.into_inner());
     if ack.ticket == EYES_TICKET.load(std::sync::atomic::Ordering::SeqCst)
         && latest.is_none_or(|old| old.ticket != ack.ticket || old.seq < ack.seq)
@@ -1026,11 +1032,13 @@ fn serve_eyes(stream: &mut TcpStream, immersive: bool, feedback: bool) {
         return;
     }
     head_eyes::attach();
+    crate::stream_perf::route(stream.peer_addr().ok().map(|a| a.ip()));
     let ended = if feedback {
         send_feedback_eyes(stream, ticket, opened_in)
     } else {
         send_legacy_eyes(stream, ticket, opened_in)
     };
+    crate::stream_perf::route(None);
     eprintln!("head pose: /eyes ended: {ended}");
     let _ = stream.write_all(chunk_end());
     let _ = stream.flush();
@@ -1052,9 +1060,11 @@ fn send_legacy_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'st
             return reason;
         }
         if let Some(entry) = head_eyes::take_next(EYES_WAIT) {
+            let began = Instant::now();
             if stream.write_all(&chunk(&entry.bytes)).is_err() {
                 return "the client's socket failed";
             }
+            crate::stream_perf::write_took(began.elapsed());
             head_eyes::sent(&entry);
         }
     }
@@ -1087,7 +1097,9 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
         }
         let ack = *EYES_ACK.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(ack) = ack.filter(|ack| ack.ticket == ticket) {
-            window.ack(ack.seq);
+            if let Some(rtt) = window.ack_at(ack.seq, now) {
+                crate::stream_perf::acked(Some(rtt));
+            }
         }
         if window.stalled(now) {
             return "the headset stopped acknowledging eye units";
@@ -1135,6 +1147,7 @@ fn send_feedback_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'
         if stream.write_all(&chunk_with_seq(&entry.bytes, Some(entry.seq))).is_err() {
             return "the client's socket failed";
         }
+        crate::stream_perf::write_took(began.elapsed());
         window.sent(entry.seq, began);
         last_sent = Some(entry.seq);
         head_eyes::sent(&entry);

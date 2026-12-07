@@ -302,3 +302,12 @@ fn a_restored_tag_link_waits_for_the_index() {
     app.sync_bench();
     assert!(errors(&app).iter().any(|e| e.contains("no map holds it")), "{:?}", errors(&app));
 }
+
+/// A dragged drawer height is kept with the other widths; none is the
+/// default share.
+#[test]
+fn the_drawer_height_round_trips_with_the_widths() {
+    let w = Widths { drawer: Some(240.0), ..Widths::default() };
+    assert_eq!(Widths::restore(&w.snapshot()).drawer, Some(240.0));
+    assert_eq!(Widths::restore(&Widths::default().snapshot()).drawer, None);
+}

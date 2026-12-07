@@ -285,6 +285,15 @@ impl App {
         Ok(receipt)
     }
 
+    /// A change the running game does not have until its map is reloaded
+    /// that is not a patch: a package's `strings` line (`api/strings.rs`).
+    /// `what` names it, one entry for each.
+    pub fn note_reload(&mut self, pkg: &str, what: &str) {
+        self.patch_state
+            .waiting
+            .insert((pkg.to_owned(), what.to_owned()), "reload");
+    }
+
     /// The changes the running game does not have until its map is
     /// reloaded: a patch turned on or off (its class says whether the game
     /// could take the value without a reload), and a patch that is new or

@@ -18,8 +18,8 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Search** (the search icon with its ⌘K key cap; opens Go to anything), **Workspace**, **Content**, **Game types**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Documents | the two homes, then open editors | one strip: the **Map** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The level menu is on the bar |
+| Global bar | global | **Search** (the search icon with its ⌘K key cap; opens Go to anything), **Workspace**, **Content**, **Engine**, **Package** (named for the write target), reload status, and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Documents | the two homes, then open editors | one strip: the **Map** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Maps picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
 | Here | the Map home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag of the open level stands beside the [Map tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
@@ -29,7 +29,7 @@ The words, one each across the window and the guide:
 
 ```text
  +-------------------------------------+-------------------------------------+
- | ⌕ ⌘K   ascension ▾  Workspace ▾  Content ▾  Game types ▾  Engine ▾  Game ▾ |
+ | ⌕ ⌘K  Workspace ▾  Content ▾  Engine ▾  Unsaved content package ▾   • game ▾ |
  | Map  Tags  |  warthog This map   battle_rifle All maps                     |
  +-------------------------------------+-------------------------------------+
  | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
@@ -131,9 +131,10 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Say it once | the map tab names the level. The Scenario tab names its job and Properties identifies the selection. A level's own node says `this level` without its origin `level` (`place_facts`) |
 | World text | overlay text stays inside the picture and clears adjacent labels. Scale guides stack their labels with leader lines |
 | Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option) |
+| Row menus | a row with many commands has one **Filter v** or ellipsis menu, not a run of inline words: the field panel's filters are one **Filter** menu beside its search, and a list's commands one ellipsis menu on its hovered line ([tag-editing.md](tag-editing.md#lists-blocks)) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
-| Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the level menu is on the bar, after **Search** |
-| Global bar | **Search** (⌘K), **Workspace**, **Content**, **Engine**, and controls for where edits go. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
+| Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the Maps picker is in the bar's **Content** menu |
+| Global bar | left to right: **Search** (⌘K); **Workspace ▾** (**Home**, then below a rule the layout items); **Content ▾** (**Maps**, **Game types**, **Game variants**, **Playlists**, **Strings**, **Games**, then below a rule **Tags**, **Map tags**, **Fonts**); **Engine ▾** (**VR**, **UI**, **HUD**, **Rendering**, **Simulations**, **Benchmarking**); **Package ▾**, named for where edits go; and at the right the active game ▾. The game's menu holds **End** and **Pause** or **Resume** at the top, then below a rule the Engine bench, patches, step and aim selection. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
 | Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the **Map** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Map** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit at the right of the name row and open popovers. A tag's name row leads with Back and Forward and the link Back returns to, then the name with its type chip; at its right **Back to <map>** (or **Open <map>** for a browsed one) returns to the level. Its path and size are the sheet's path row, and where edits go is the sheet's edit line |
@@ -153,9 +154,8 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its source and name (`here-h1-beavercreek`, `here-ce-3fa2-mymap`), as two games share names.
 
-The level menu (`chain_row::level_picker`, drawn by `ui/bar.rs` after
-**Go to…**) is named for the open level, or **Open level** with none. It
-opens the level picker (`ui/chain_row.rs`), built from
+**Content → Maps** (`chain_row::maps_popup`, opened by `ui/bar.rs` under the
+Content button) opens the level picker (`ui/chain_row.rs`), built from
 `App::level_catalog` (`app/level_catalog.rs`):
 
 ```text
@@ -477,7 +477,40 @@ once; the sheet's edit line says whether edits go inside this map or to
 every map that uses the tag, and a click on its scope chip switches it.
 
 **Content → Text** searches **Localized strings** in the open or browsed map
-using `strings.list`. Choose a language and click a result to copy its text.
+using `strings.list`. Choose a language, then click a row to edit its text
+in that language (`ui/text.rs`):
+
+```text
++-----------------------------------------------------------------+
+| [Find words or a string name]                              [en] |
+| 212 matches · lockout                                           |
+| Name              Text                                          |
+| a_button_prompt   Press (A) to start                            |
+| flag_taken        Taken by the enemy             edited         |
+| ...                                                             |
+|-----------------------------------------------------------------|
+| flag_taken · ui\mp_messages · edited                            |
+| [Taken by the enemy___________________________________]        |
+| Taken by the enemy                                              |
+| [Save] [Revert] [Use game text] [Icons...] [Copy]               |
++-----------------------------------------------------------------+
+```
+
+| Part | What it does |
+|---|---|
+| Table | Name and Text. A click selects a row. An overridden row's text is in the accent colour with **edited** at its right, and its tooltip gives the game's own text |
+| Field | the selected row's text in the language shown. Icons are `‹E123›` tokens in it (its font has no glyph for them) |
+| Preview line | the field's text as the game draws it, each icon as the game font's glyph picture |
+| **Save** | `strings.set`: writes the text as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off, "Nothing changed", while the field says what the row shows. The game shows it after a map reload, which the bar counts and offers |
+| **Revert** | puts the field back to the row's text. Off while nothing changed |
+| **Use game text** | `strings.reset`: takes the override out. Drawn on overridden rows only |
+| **Icons…** | a picker of every private-use glyph the game font has, each drawn as the game's own glyph (`app::glyph_set`, from `font_edit::OpenFont::glyph_rgba`). Hover gives its code and, for the Xbox buttons, its name; a click inserts it at the field's cursor |
+| **Copy** | puts the field's text on the clipboard |
+
+The table draws the same glyph pictures in place of `‹E123›`. The glyphs are
+read from the open source's fonts folder (the font with the most icons); with
+no fonts the table and preview show the tokens and the picker says why.
+
 
 **Content → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
@@ -606,6 +639,35 @@ the full chain.
 
 The chain row's links are the chips Space reaches today (`Frame::hovered`).
 
+## Command bar
+
+Cmd/Ctrl+K opens Go to anything (`ui::palette`; its rows come from
+`command.list`, see [studio-redesign.md](studio-redesign.md)): a
+modal panel centred a little above the middle of the window, no title bar,
+at most 980 by 540 points.
+
+```
++----------------------------------------------------------+
+| (search) big field                                       |
++------------------------------+---------------------------+
+| TAGS                      3  | [glyph] Scenario          |
+| [g] name  dim path  [Shader] | full\path\of\the\tag      |
+| COMMANDS                  2  | Size  1.2 MB              |
+| [z] name  detail      [Cmd+S]| Used by  a, b, c          |
+|                              | [ picture / waveform ]    |
++------------------------------+---------------------------+
+| Up/Down move  Enter open  Esc close  Tab section         |
++----------------------------------------------------------+
+```
+
+| Part | Is |
+|---|---|
+| Keys | The field has keyboard focus from the frame the bar opens (the request repeats until the field is active, because a window that is still sizing drops one), and again after a click or Tab. Esc closes from anywhere in the bar (in an argument form it steps back to the list); Cmd/Ctrl+K again closes; a click outside closes. Up, Down, Page Up, Page Down, Home and End move; Enter opens; Tab jumps a section. `verdict` and `Focus` hold the rules |
+| Rows | 30 high: the type glyph in its colour (`theme::type_glyph`), the name with the matched letters in the accent colour, the dim path, and at the right a chip with the type in words (`type_name`: a tag group's name as `kinds::group_word` writes it, else the Guerilla name, else the four letters; a level, project or place says so) or, for a command, its shortcut on a key cap. The selected row is filled |
+| Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row |
+| Footer | Key hints (`theme::key_hint`) for move, open, close and section, then the prefix characters (`>` commands, `#` tags, `@` objects, `:` places, `=` values, `?` ask) |
+| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its type in words, full path, size, the maps that use it (`Index::reach`), and a picture where `tag_preview::Visual` draws one (bitmaps, render models, objects) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A level: its card's thumbnail and description. A command: its description and shortcut. The tag's size and sound need the tag open in the shown map; a tag of another map shows its path, type and users |
+
 ## The test, read-only
 
 Placements, cutscenes and live objects are nodes beside tags
@@ -659,7 +721,7 @@ The global bar (`ui/package_bar.rs`) carries the package part of the frame:
 
 | Control | Does |
 |---|---|
-| **Writes to `<package>` ▾** | names the package every edit is written to. With none chosen it is the local package `scratch`, made on the first write; nothing asks first. The menu lists the local packages, `scratch (default)`, **New package…** and **Package stack: n of m on** (the menu is as wide as its longest row), which opens the Packages bench (`[K]`) |
+| **Package ▾**, labelled with the package every edit is written to (**Unsaved content package** while none is chosen: the local package `scratch`, made on the first write; nothing asks first) | the menu lists **Scratch**, the other local packages, **New package…** and **Enabled packages…** (with how many are on), which opens the Packages bench (`[K]`) |
 | Packages bench | the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins). **Import…** reads a `.h2pkg` |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |

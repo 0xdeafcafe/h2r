@@ -44,6 +44,7 @@ mod feedback;
 mod forge;
 pub mod grip;
 pub mod vr;
+pub mod vr_perf;
 pub mod vr_bench;
 pub mod vr_editor;
 pub mod vr_keys;

@@ -75,6 +75,7 @@ mod ui_setting_tests;
 mod shader_tests;
 mod reference_tests;
 mod reference_bible_tests;
+mod reference_articles_tests;
 mod siege_tests;
 mod new_map_tests;
 mod history_tests;
@@ -479,8 +480,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::REFERENCE_CHECK
         | m::REFERENCE_CAPTURE
         | m::REFERENCE_MEASURE
-        | m::REFERENCE_BRIEF => {
+        | m::REFERENCE_BRIEF
+        | m::REFERENCE_ARTICLES
+        | m::REFERENCE_ARTICLE
+        | m::REFERENCE_ARTICLES_CHECK => {
             reference_tests::setup(t);
+            reference_articles_tests::setup(t);
         }
         // A synthetic swatch the sample example reads.
         m::REFERENCE_SAMPLE => reference_tests::write_swatch(&t.path("out/swatch.png")),
@@ -1913,6 +1918,9 @@ fn every_method_in_methods_has_a_test() {
                         // checks the refusals).
                         | m::CONTENT_INSTALL
                 ) && e.code == code::REFUSED => {}
+            // The invented map has no locale table to name a string of
+            // (api/strings.rs tests the write over a package).
+            (None, Err(e)) if d.name == m::STRINGS_SET && e.code == code::REFUSED => {}
             // No edit target is set here; app/ground_tests.rs sets one.
             (None, Err(e)) if d.name == m::GROUND_SAVE && e.code == code::NO_TARGET => {}
             // No tag tree under the test's data root: the build and the

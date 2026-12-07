@@ -1,9 +1,10 @@
 //! A list on the form (docs/apps/studio/editor-tags.md, "The form"): one
 //! line that folds, `Parts  2 items  < 1 of 2 >`, where the button is the
 //! element drop-down (a popup of the list's element rows, with a filter
-//! past [`FILTER_AFTER`] elements). Open, the line has its commands
-//! (**Add**, **Insert**, **Duplicate**, **Delete**, **More**) and, under
-//! it, the strip of its elements: a chip each, which a click shows, a
+//! past [`FILTER_AFTER`] elements). The line has one menu, an ellipsis
+//! button while it is hovered (Add, Insert, Duplicate, Delete, Paste and
+//! the rest), and, open, the strip of its elements, on the line itself
+//! when they all fit, else under it: a chip each, which a click shows, a
 //! Shift- or Cmd-click picks into a chunk, a right-click opens the menu
 //! of (insert, copy, cut, paste before, after and over, move, delete) and
 //! a drag reorders. The element's fields follow inside a thin outline and
@@ -14,7 +15,7 @@
 //! which commands are on is [`form::buttons`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{ListClipper, StyleColor, TreeNodeToken, Ui};
+use dear_imgui_rs::{ListClipper, StyleColor, TreeNodeToken};
 use tags::registry::Layout;
 
 use super::{Cx, DOT, Element, FILTER_AFTER, GAP, Row, command, form, row};
@@ -31,43 +32,6 @@ const PICKER_ROWS: usize = 14;
 const CHIP_CHARS: usize = 22;
 /// Space between the strip's chips, in points.
 const CHIP_GAP: f32 = 4.0;
-
-/// Lays a run of small buttons out left to right, starting a new line
-/// when the next one does not fit.
-struct Flow {
-    width: f32,
-    room: f32,
-    gap: f32,
-    pad: f32,
-    first: bool,
-}
-
-impl Flow {
-    fn new(ui: &Ui) -> Self {
-        let style = ui.clone_style();
-        let width = ui.content_region_avail()[0];
-        Self {
-            width,
-            room: width,
-            gap: style.item_spacing()[0],
-            pad: 2.0 * theme::space().bar_control_pad,
-            first: true,
-        }
-    }
-
-    /// Place the button labelled `label` (its `##id` not counted).
-    fn place(&mut self, ui: &Ui, label: &str) {
-        let text = label.split("##").next().unwrap_or(label);
-        let w = ui.calc_text_size(text)[0] + self.pad;
-        if !self.first && w + self.gap <= self.room {
-            ui.same_line();
-            self.room -= w + self.gap;
-        } else {
-            self.room = self.width - w;
-        }
-        self.first = false;
-    }
-}
 
 impl<'a> Cx<'a, '_> {
     /// The bar's framed line: the list's name, folding on a click. Other
@@ -130,6 +94,7 @@ impl Cx<'_, '_> {
         let top = ui.cursor_screen_pos();
         let right = top[0] + ui.content_region_avail()[0];
         let group = ui.begin_group();
+        let mut inline_strip = false;
         self.dot(r);
         let count = if n == 0 { "empty".to_owned() } else if n == 1 { "1 item".into() } else { format!("{n} items") };
         let count_width = ui.calc_text_size(&count)[0];
@@ -234,15 +199,29 @@ impl Cx<'_, '_> {
                     self.st.settings.form.set_open(tag, &r.path, true);
                     self.st.settings_changed = true;
                 }
+                // A short list's chips follow the stepper on the line; a
+                // longer one's go under it.
+                if self.form {
+                    let gap = ui.clone_style().item_spacing()[0];
+                    let dots = ui.frame_height() + gap;
+                    let room = right - self.tail_width(r) - dots - ui.item_rect_max()[0] - 2.0 * gap;
+                    if self.strip_fits(&list, child, room) {
+                        ui.same_line();
+                        self.element_strip(r, &list, child, shown, self.tail_width(r) + dots);
+                        inline_strip = true;
+                    }
+                }
             }
         }
         self.scene_button(at, r, shown);
         self.tail(r);
+        if n > 0 {
+            self.bar_menu(r, &list, child, shown, (x0, top, right), open);
+        }
         let opened = node.is_some();
         if let Some(_node) = node {
-            self.bar_commands(r, &list, child, shown);
-            if self.form {
-                self.element_strip(r, &list, child, shown);
+            if self.form && n > 1 && !inline_strip {
+                self.element_strip(r, &list, child, shown, 0.0);
             }
             self.open_element(r, &list, child, shown);
         }
@@ -356,66 +335,30 @@ impl Cx<'_, '_> {
         picked
     }
 
-    /// The open list's commands on its line (a new line when the panel is
-    /// narrow): **Add**, **Insert**, **Duplicate**, **Delete** for the
-    /// element shown, and **More**, the element's whole menu
-    /// ([`Cx::element_menu`]).
-    fn bar_commands(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32) {
+    /// The list's one menu, an ellipsis button at the right end of its line
+    /// while the line is hovered or the list is open: Add, Insert, Duplicate,
+    /// Delete, Paste and the rest of [`Cx::element_menu`], for the element
+    /// shown. `line` is the line's start (window x, screen position) and
+    /// its right edge.
+    fn bar_menu(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, line: (f32, [f32; 2], f32), open: bool) {
         let ui = self.ui;
-        let n = list.count;
-        let b = form::buttons(self.doc, self.tag, r.address, child, shown, r.read_only);
-        let ops = [
-            (
-                "Add##add".to_owned(),
-                "Add a blank element at the end",
-                b.add,
-                BlockOp::Add,
-            ),
-            (
-                "Insert##insert".to_owned(),
-                "Put a blank element before this one",
-                b.insert,
-                BlockOp::Insert(shown),
-            ),
-            (
-                format!("Duplicate##dup{shown}"),
-                "Copy this element after itself",
-                b.duplicate,
-                BlockOp::Duplicate(shown),
-            ),
-            (
-                format!("Delete##delete{shown}"),
-                "Remove this element",
-                b.delete,
-                BlockOp::Remove(shown),
-            ),
-        ];
-        let more = "More##block-actions";
-        let mut flow = Flow::new(ui);
-        let remaining = ui.cursor_screen_pos()[0] + flow.width - ui.item_rect_max()[0];
-        let primary_width: f32 = ["Add", "Insert", "Duplicate", "Delete", "More"].iter()
-            .map(|label| ui.calc_text_size(*label)[0] + flow.pad + flow.gap)
-            .sum();
-        if remaining >= primary_width {
-            flow.first = false;
-            flow.room = remaining;
-        }
-        for (label, tip, why, op) in ops {
-            flow.place(ui, &label);
-            if command(ui, &label, why, tip) {
-                self.bar_op(r, child, n, shown, op);
+        let (x0, top, right) = line;
+        let menu = "##block-actions-menu";
+        let height = ui.frame_height();
+        let hovered = open || ui.is_mouse_hovering_rect(top, [right, top[1] + height]) || ui.is_popup_open(menu);
+        if hovered {
+            let at = right - height;
+            if ui.item_rect_max()[0] + ui.clone_style().item_spacing()[0] <= at {
+                ui.same_line_with_pos(x0 + at - top[0]);
+            } else {
+                ui.same_line();
             }
+            if crate::ui::controls::ghost(ui, theme::ELLIPSIS, "block-more") {
+                ui.open_popup(menu);
+            }
+            ui.set_item_tooltip("Add, insert, duplicate, delete, paste and move elements");
         }
-        flow.place(ui, more);
-        let tip = if self.form {
-            "Insert, move, copy, cut, paste and delete elements; show bytes"
-        } else {
-            "Show this element's bytes"
-        };
-        if command(ui, more, None, tip) {
-            ui.open_popup("##block-actions-menu");
-        }
-        if let Some(_menu) = ui.begin_popup("##block-actions-menu") {
+        if let Some(_menu) = ui.begin_popup(menu) {
             if self.form {
                 self.element_menu(r, list, child, shown);
             } else if ui.menu_item("Show bytes") {
@@ -424,12 +367,35 @@ impl Cx<'_, '_> {
         }
     }
 
+    /// Whether every chip of the list's strip fits in `room` points.
+    fn strip_fits(&self, list: &row::List, child: &Arc<Layout>, room: f32) -> bool {
+        let ui = self.ui;
+        let mut used = 0.0;
+        for i in 0..list.count {
+            let title = row::element_title(self.doc, self.tag, list.address + i * child.size, child);
+            let text = row::element_text(i, title.as_deref());
+            let text = if text.chars().count() > CHIP_CHARS {
+                format!("{}{}", text.chars().take(CHIP_CHARS).collect::<String>(), theme::ELLIPSIS)
+            } else {
+                text
+            };
+            used += theme::caption_width(ui, &text) + 2.0 * theme::BADGE_PAD + CHIP_GAP;
+            if used > room {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The strip of the open list's elements, one chip each (`0  kit`),
     /// as many as fit on a line about the element shown. A click shows the
     /// element; Shift- and Cmd/Ctrl-click pick a chunk for its copy, cut
     /// and delete; a right-click opens the element's menu
     /// ([`Cx::element_menu`]); a chip dragged onto another takes its place.
-    fn element_strip(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32) {
+    /// `reserve` is the room kept at the right of its line, and `0` for a
+    /// strip on a line of its own; on the list's line the first chip
+    /// follows the count.
+    fn element_strip(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, shown: u32, reserve: f32) {
         let ui = self.ui;
         let (doc, tag) = (self.doc, self.tag);
         let n = list.count;
@@ -448,7 +414,8 @@ impl Cx<'_, '_> {
         };
         let chip_width = |text: &str| theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD;
         // The room the chips have, less the count of those that do not fit.
-        let room = ui.content_region_avail()[0] - ui.calc_text_size("+0000")[0] - CHIP_GAP;
+        let inline = reserve > 0.0;
+        let room = ui.content_region_avail()[0] - reserve - ui.calc_text_size("+0000")[0] - CHIP_GAP;
         let right = ui.cursor_screen_pos()[0] + room;
         // The chips that fit from the first element; past them, the strip
         // starts so that the element shown is about its middle.
@@ -474,7 +441,7 @@ impl Cx<'_, '_> {
         let mut i = start;
         while i < n {
             let text = chip_text(i);
-            if i > start || start > 0 {
+            if i > start || start > 0 || inline {
                 // Stop before a chip that would cross the right edge.
                 if ui.item_rect_max()[0] + CHIP_GAP + chip_width(&text) > right {
                     break;
@@ -566,6 +533,9 @@ impl Cx<'_, '_> {
         };
         let item = |label: &str, on: bool| ui.menu_item_enabled_selected_no_shortcut(label, false, on);
 
+        if item("Add at end", b.add.is_none()) {
+            self.bar_op(r, child, n, i, BlockOp::Add);
+        }
         if item("Insert before", b.insert.is_none()) {
             self.bar_op(r, child, n, i, BlockOp::Insert(i));
         }

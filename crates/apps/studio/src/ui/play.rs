@@ -2,6 +2,7 @@
 
 mod toasts;
 mod vr_bench;
+mod vr_perf;
 mod vr_editor;
 mod vr_scene;
 
@@ -132,21 +133,23 @@ impl PlayUi {
         }
         let held = app.pairing.held;
         let mut rows: Vec<MenuRow<Session>> = Vec::new();
+        // The session's own controls first: End and Pause or Resume.
         if view.can_stop {
             let (title, explain) = if held {
                 ("Stop preview", "Let go of the held preview and close the live view")
             } else {
-                ("End test", "Stop the test and go back to editing")
+                ("End", "Stop the game and go back to editing")
             };
             rows.push(MenuItem::new(Session::Stop, "session-stop", icon::STOP, title, explain).row());
         }
         if !held && view.controls.can_toggle_pause(view.paused) {
             rows.push(if view.paused {
-                MenuItem::new(Session::Resume, "session-resume", icon::PLAY, "Resume test", "Let the test run on from here").row()
+                MenuItem::new(Session::Resume, "session-resume", icon::PLAY, "Resume", "Let the game run on from here").row()
             } else {
-                MenuItem::new(Session::Pause, "session-pause", icon::FOCUS, "Pause test", "Freeze the test to look around and edit").row()
+                MenuItem::new(Session::Pause, "session-pause", icon::FOCUS, "Pause", "Freeze the game to look around and edit").row()
             });
         }
+        let first_others = rows.len();
         if !held && view.paused && view.controls.step.is_none() {
             rows.push(
                 MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
@@ -154,9 +157,6 @@ impl PlayUi {
         }
         // An engine build that cannot stream live objects has no aim row to grey.
         if view.paired && view.can_sample {
-            if !rows.is_empty() {
-                rows.push(MenuRow::Rule);
-            }
             let can_aim = crate::play::Play::can_aim_select(app);
             rows.push(
                 MenuItem::new(Session::Aim, "session-aim", icon::CROSSHAIR, "Select what the player aims at", "A click in the live view picks what the crosshair is on")
@@ -164,6 +164,10 @@ impl PlayUi {
                     .off((!can_aim).then_some("Waits for the live view of this map"))
                     .row(),
             );
+        }
+        // A rule between the session's controls and the other items.
+        if first_others > 0 && first_others < rows.len() {
+            rows.insert(first_others, MenuRow::Rule);
         }
         match super::controls::rich_rows(ui, &rows, false) {
             Some(Session::Stop) => {
@@ -277,7 +281,7 @@ impl PlayUi {
         self.vr_scene(ui, app);
         self.vr_editor(ui, app, gpu);
         if self.play.displayed_link(app).paired && theme::fold(ui, "Session and rig###vr-session", false) {
-            self.vr(ui, gpu);
+            self.vr(ui, app, gpu);
         }
     }
 
@@ -654,7 +658,7 @@ impl PlayUi {
 
     /// Enable VR on the one game, the synthetic rig and the eyes it draws
     /// (docs/apps/studio/game-view.md, "Enable VR").
-    fn vr(&mut self, ui: &Ui, gpu: &mut Gpu<'_>) {
+    fn vr(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         use play::pair::Request as R;
         use play::vr::VrOp;
         let on = self.play.vr.on();
@@ -721,6 +725,10 @@ impl PlayUi {
             }
         }
         self.vr_replay(ui);
+        // The Performance view polls at 2 Hz only while this fold is drawn.
+        if theme::fold(ui, "Performance##vr-perf-fold", false) {
+            self.vr_perf(ui, app);
+        }
         if let Some(shot) = self.play.vr.shot.as_ref()
             && let Some(tex) = self.game_view.vr_shot(shot, gpu)
         {

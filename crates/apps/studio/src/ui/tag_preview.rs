@@ -191,10 +191,10 @@ impl Visual {
             Some(Err(message)) => {
                 let hint = message.as_str();
                 match self.well {
-                    Some(height) => {
-                        let width = ui.content_region_avail()[0];
-                        Self::well_box(ui, ui.cursor_screen_pos(), width, height);
-                        theme::empty_well(ui, theme::icon::PACKAGE, "No preview", hint, height);
+                    // No picture, no box: a dim line with the reason.
+                    Some(_) => {
+                        ui.text_disabled("No preview");
+                        ui.set_item_tooltip(hint);
                     }
                     None => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, "No preview", hint),
                 }
@@ -261,12 +261,12 @@ struct Audio {
 }
 
 #[derive(Default)]
-pub(super) struct Sound {
+pub(crate) struct Sound {
     current: Option<(SoundKey, Result<Audio, String>)>,
 }
 
 impl Sound {
-    pub(super) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
+    pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
         let key = (
             app.shown_map_name().map(str::to_owned),
             id,

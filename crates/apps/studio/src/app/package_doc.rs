@@ -872,6 +872,42 @@ pub fn put_edits_at(
     maps: content::package::Maps,
     text: &str,
 ) -> Res<bool> {
+    put_item_file(data, id, content::package::Kind::Edits, rel, maps, text)
+}
+
+/// The text of file `rel` of the local package `id`, when one of its items
+/// of `kind` has it as its source; `None` when there is no such item or the
+/// file is not there.
+pub fn item_file(data: &Path, id: &str, kind: Kind, rel: &str) -> Res<Option<String>> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let has = loaded
+        .package
+        .manifest
+        .items
+        .iter()
+        .any(|i| i.kind == kind && i.source.as_deref() == Some(rel));
+    if !has {
+        return Ok(None);
+    }
+    match std::fs::read_to_string(dir.join(rel)) {
+        Ok(t) => Ok(Some(t)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(Failed(format!("{}: {e}", dir.join(rel).display()))),
+    }
+}
+
+/// [`put_edits_at`] for an item of any `kind` whose source is one text
+/// file: put `text` in `rel` with the item that names it, and lock the
+/// package; empty text removes the file and its item.
+pub fn put_item_file(
+    data: &Path,
+    id: &str,
+    kind: Kind,
+    rel: &str,
+    maps: content::package::Maps,
+    text: &str,
+) -> Res<bool> {
     if !safe_path(rel) {
         return Err(Refused(format!(
             "{rel:?} is not a path inside the package: no .., no drive or leading slash"
@@ -885,7 +921,7 @@ pub fn put_edits_at(
         .manifest
         .items
         .iter()
-        .position(|i| i.kind == content::package::Kind::Edits && i.source.as_deref() == Some(rel));
+        .position(|i| i.kind == kind && i.source.as_deref() == Some(rel));
     let relock = |dir: &Path| -> Res<()> {
         let l = Loaded::from_dir(dir).map_err(|e| Refused(e.to_string()))?;
         let lock = dir.join(LOCK_FILE);
@@ -921,7 +957,7 @@ pub fn put_edits_at(
     }
     let mut manifest = loaded.package.manifest.clone();
     manifest.items.push(Item {
-        kind: content::package::Kind::Edits,
+        kind,
         source: Some(rel.to_owned()),
         inputs: Vec::new(),
         tag: None,

@@ -17,6 +17,7 @@ use timeline::host_clock::Instant;
 /// where the window drew the world marks on its last presents. The first
 /// call arms the window's probe ([`gfx::world_lines::probe`]); every call
 /// returns the presents kept since.
+#[cfg(feature = "gpu")]
 pub fn add_marks(agent: &Agent) {
     agent.add_method(method::RENDER_MARKS, Access::Read, |v| {
         if !(v.is_null() || v.as_object().is_some_and(|o| o.is_empty())) {

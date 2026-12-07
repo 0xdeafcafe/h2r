@@ -452,6 +452,8 @@ fn vr_scale(set: Option<f32>) -> Result<VrScaleReply, String> {
 /// The headset service as `vr.stream.status` reports it.
 fn vr_stream_status() -> VrStreamStatus {
     let service = crate::head_pose_server::service();
+    let (stream, timing) = (crate::head_eyes::sizes(), crate::head_eyes::timing());
+    let perf = crate::stream_perf::current(&timing, &stream);
     VrStreamStatus {
         on: service.is_some(),
         opened_by: service.as_ref().map(|s| s.opened_by.to_owned()),
@@ -464,8 +466,9 @@ fn vr_stream_status() -> VrStreamStatus {
         pose_held: crate::head_pose_server::immersive_pose().is_some(),
         since_ms: service.map(|s| s.since.as_millis() as u64),
         pid: std::process::id(),
-        stream: crate::head_eyes::sizes(),
-        timing: crate::head_eyes::timing(),
+        stream,
+        timing,
+        perf,
     }
 }
 
