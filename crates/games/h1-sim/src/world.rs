@@ -67,6 +67,85 @@ pub trait World {
     fn vehicle_limits(&self) -> (f32, f32) {
         (0.0, 0.0)
     }
+    /// `0x171f10` with its own arguments: the features within `query` of
+    /// `center` (of the `flags` kinds), built with the feature `radius`
+    /// and vertical extent `height`, for [`World::sweep_feature`]; whether
+    /// there are any. The default gathers at the one radius
+    /// [`World::gather`] takes.
+    fn gather_move(&mut self, flags: u32, center: [f32; 3], query: f32, radius: f32, height: f32) -> bool {
+        let _ = (flags, query, height);
+        self.gather(center, radius)
+    }
+    /// `0x864c0` with the whole of its `0x2c`-byte result: the hit of
+    /// [`World::sweep`] and the feature it met (`+0x20..+0x2b`). The
+    /// default is a structure surface with no index.
+    fn sweep_feature(&self, origin: [f32; 3], delta: [f32; 3]) -> Option<(Hit, Feature)> {
+        self.sweep(origin, delta).map(|h| (h, Feature::STRUCTURE))
+    }
+    /// The plane of structure surface `surface` (`0x11690` on its plane
+    /// word); `None` past the surfaces or with no structure BSP.
+    fn surface_plane(&self, surface: u32) -> Option<[f32; 4]> {
+        let _ = surface;
+        None
+    }
+    /// The edge ring of structure surface `surface` as `0x49e90` walks it
+    /// from the surface's first edge; `None` past the surfaces or with no
+    /// structure BSP.
+    fn surface_ring(&self, surface: u32) -> Option<Vec<RingEdge>> {
+        let _ = surface;
+        None
+    }
+    /// The object a sweep record names as its owner (the object table
+    /// `[0x2fc6ac]`, by the handle's index); `None` when the world holds no
+    /// such object. A world that gathers only the structure has none.
+    fn object(&self, owner: u32) -> Option<ObjectInfo> {
+        let _ = owner;
+        None
+    }
+}
+
+/// The words of a record's owner object `0x49600` reads (**E**; roles
+/// **S**).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObjectInfo {
+    /// The header's byte `+3`: the object type (6 and 7 tested).
+    pub header_type: u8,
+    /// The data's `+0x64` word (`0x4a718`: 1 is preferred underfoot).
+    pub kind: u16,
+    /// The data's `+0x18`: its velocity.
+    pub velocity: [f32; 3],
+    /// The definition's `+0x292` bit 2 is set and its `+0x2ea` is not -1:
+    /// a type-7 object that lets the biped ride it (`0x4a7dd`).
+    pub rides: bool,
+}
+
+/// The feature a sweep met: the `0x864c0` result's `+0x20` owner object,
+/// `+0x24` surface, `+0x28` flag byte, `+0x29` breakable byte and `+0x2a`
+/// material word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Feature {
+    pub owner: u32,
+    pub surface: u32,
+    pub flags: u8,
+    pub breakable: u8,
+    pub material: u16,
+}
+
+impl Feature {
+    /// A structure surface with no index: what the analytic world answers.
+    pub const STRUCTURE: Feature = Feature { owner: u32::MAX, surface: u32::MAX, flags: 0, breakable: 0, material: 0xffff };
+}
+
+/// One edge of a surface's ring: its two vertices in the ring's order
+/// (`+0x00`, `+0x04` of the 24-byte edge), and the surface on its other
+/// side (-1 for none), with that surface's flag byte (`+0x08`) and plane.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RingEdge {
+    pub v0: [f32; 3],
+    pub v1: [f32; 3],
+    pub other: u32,
+    pub other_flags: u8,
+    pub other_plane: [f32; 4],
 }
 
 /// An analytic world: one ground plane, and a water plane above it or
@@ -112,6 +191,13 @@ impl World for Plane {
     fn gather(&mut self, point: [f32; 3], radius: f32) -> bool {
         self.radius = radius;
         radius - self.height(point) > 0.0
+    }
+
+    /// The slab of the feature radius, gathered when the query sphere
+    /// reaches the plane.
+    fn gather_move(&mut self, _flags: u32, center: [f32; 3], query: f32, radius: f32, _height: f32) -> bool {
+        self.radius = radius;
+        query - self.height(center) > 0.0
     }
 
     fn test(&self, point: [f32; 3]) -> Option<Contact> {

@@ -292,6 +292,23 @@ pub struct StructureView<'a> {
     pub vehicle_limits: (f32, f32),
 }
 
+/// Something a step asks the host's own systems to do for its object
+/// (effects, seats, removal): the step's game decides when, the host how.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Play the definition's contact effect `effect` at its contact point
+    /// `contact` (footsteps, landings, a jump).
+    ContactEffect { effect: u16, contact: u16 },
+    /// The unit's melee strikes this tick.
+    MeleeStrike,
+    /// The unit leaves its seat.
+    ExitSeat,
+    /// The unit is thrown out of its seat.
+    Eject,
+    /// The object is removed from the game (it left the world).
+    Remove,
+}
+
 /// What a step may reach beyond its object handle; the host owns all of
 /// it. A host that has none of it answers `None` and the step is
 /// unported (a named gap) until the host is wired.
@@ -351,6 +368,11 @@ pub trait StepHost {
     /// ([`unported`]).
     fn note_gap(&mut self, why: &'static str) {
         let _ = why;
+    }
+    /// The step asks the host to carry out `request` for `object` after
+    /// the step (in the order asked). The default does nothing.
+    fn request(&mut self, object: u32, request: Request) {
+        let _ = (object, request);
     }
 }
 

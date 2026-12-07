@@ -538,11 +538,13 @@ pub(crate) struct StepView<'a, H: BipedHost> {
     /// gaps ([`StepHost::note_gap`]) and [`StepHost::definition`].
     model: MovementModel,
     datum: u32,
+    /// What the step asked the host to do, in order ([`StepHost::request`]).
+    requests: Vec<crate::steps::Request>,
 }
 
 impl<'a, H: BipedHost> StepView<'a, H> {
     pub(crate) fn new(host: &'a mut H, prepared: &'a Prepared, model: MovementModel, datum: u32) -> Self {
-        StepView { host, prepared, before: None, after: None, model, datum }
+        StepView { host, prepared, before: None, after: None, model, datum, requests: Vec::new() }
     }
 
     /// The motion the step read and the one it wrote back.
@@ -582,6 +584,9 @@ impl<H: BipedHost> StepHost for StepView<'_, H> {
         crate::steps::note_unported(self.model, "biped", why);
         let (model, datum) = (self.model, self.datum);
         logging::gap!((), "{model} biped (definition {datum:#010x}): {why}")
+    }
+    fn request(&mut self, _: u32, request: crate::steps::Request) {
+        self.requests.push(request);
     }
 }
 
@@ -634,10 +639,14 @@ pub(crate) async fn run<H: BipedHost>(host: &mut H, steps: &MovementSteps, model
     let mut view = StepView::new(host, &prepared, model, datum);
     let ans = steps.step(model, Kind::Biped, object, &mut view);
     let motions = view.motions();
+    let requests = std::mem::take(&mut view.requests);
     let ran = crate::steps::ran(ans, model, "biped", datum);
     if ran {
         if let Some((before, after)) = motions {
             finish(host, object, &prepared, &before, &after).await;
+        }
+        for r in requests {
+            host.step_request(object, r);
         }
     }
     mark_stepped(object, ran);

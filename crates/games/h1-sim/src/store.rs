@@ -25,7 +25,7 @@ use crate::{Step, biped};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST + 1;
 
 /// The section's layout version.
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 
 /// What an object lacks to step ([`H1Store::missing`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +45,9 @@ pub struct H1Store {
     /// in `epoch`.
     entries: BTreeMap<u32, Arc<Read>>,
     epoch: u64,
+    /// The game's local random seed (the cell `0x2e3648`, which `0x11000`
+    /// steps): one word for every Halo 1 biped, saved after the objects.
+    pub seed: u32,
 }
 
 impl H1Store {
@@ -161,6 +164,12 @@ impl H1Store {
         self.objects.insert(object.handle, object);
     }
 
+    /// The entry `handle` names, when it is read in this map epoch.
+    pub fn read_of(&self, handle: u32) -> Option<Arc<Read>> {
+        let o = self.objects.get(&handle)?;
+        self.entries.get(&o.entry).cloned()
+    }
+
     /// One tick of `handle`'s step over `world`; `None` when `handle` is
     /// not a Halo 1 object, or its entry is not read in this map epoch
     /// (a restored world reads it again through [`H1Store::adopt`]). A
@@ -215,12 +224,13 @@ impl H1Store {
         Some(biped::step(object, read, frame, globals, &mut walk, world))
     }
 
-    fn encode_objects(objects: &BTreeMap<u32, H1Object>) -> Vec<u8> {
+    fn encode_objects(objects: &BTreeMap<u32, H1Object>, seed: u32) -> Vec<u8> {
         let mut w = Writer::new();
         w.u32(objects.len() as u32);
         for o in objects.values() {
             o.write(&mut w);
         }
+        w.u32(seed);
         w.finish()
     }
 }
@@ -233,7 +243,7 @@ impl Store for H1Store {
         VERSION
     }
     fn encode(&self) -> Vec<u8> {
-        Self::encode_objects(&self.objects)
+        Self::encode_objects(&self.objects, self.seed)
     }
     fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
         if version != VERSION {
@@ -249,12 +259,13 @@ impl Store for H1Store {
             }
             objects.insert(o.handle, o);
         }
+        let seed = r.u32()?;
         r.end(KIND)?;
-        Ok(Box::new(objects))
+        Ok(Box::new((objects, seed)))
     }
     fn install(&mut self, state: Box<dyn Any + Send>) {
-        if let Ok(objects) = state.downcast::<BTreeMap<u32, H1Object>>() {
-            self.objects = *objects;
+        if let Ok(state) = state.downcast::<(BTreeMap<u32, H1Object>, u32)>() {
+            (self.objects, self.seed) = *state;
         }
     }
     fn as_any(&self) -> Option<&dyn Any> {

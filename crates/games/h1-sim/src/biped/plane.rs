@@ -44,7 +44,7 @@ impl FreePlane {
 }
 
 impl Stages for FreePlane {
-    fn seated(&mut self, _: &mut Biped, _: &Definition) -> Result<(), &'static str> {
+    fn seated(&mut self, _: &mut Biped, _: &Definition, _: &mut Requests) -> Result<(), &'static str> {
         Err(super::SEATED)
     }
     fn physics(&mut self, b: &mut Biped, _: &Definition, requests: &mut Requests, _: &mut dyn World) -> Result<(), &'static str> {
@@ -62,4 +62,15 @@ impl Stages for FreePlane {
     fn jump_effect(&mut self, contact: u16) {
         self.effects.push(contact);
     }
+    fn contact_effect(&mut self, _: u16, _: u16) {}
+    fn ragdoll(&mut self, _: &Biped) {}
+    fn melee_start(&mut self, _: &Biped) -> Option<[u8; 2]> {
+        None
+    }
+    fn melee_strike(&mut self, _: &Biped) {}
+    fn actor_fall(&mut self, _: &Biped, _: u32) {}
+    fn remove(&mut self, _: &Biped) {}
+    fn vehicle_callout(&mut self, _: &Biped, _: u32) {}
+    fn exit_seat(&mut self, _: &Biped) {}
+    fn eject(&mut self, _: &Biped) {}
 }

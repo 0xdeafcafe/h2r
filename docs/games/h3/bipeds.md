@@ -354,6 +354,7 @@ dd360 (Halo 2 update)
 |---|---|
 | `Motion` | the object core (position, velocity, forward, up), the unit part (crouch flag bit 23, control flags bit 1 jump, crouch fraction, player), the biped part (kept contact normal), the landing speed in the body tail |
 | the physics component | `step_host::finish` moves Halo 2's component to the body's new position by `object_set_position` (`b75a0`, `BipedHost::step_place`, a guest callout) after the pill's move; whether it also clears the component's velocity is not yet checked |
+| what a step asks of the host's systems | `StepHost::request` with a `steps::Request` (a contact effect, the melee strike, leaving or being thrown from the seat, removal): the biped host carries them out after `finish` through `BipedHost::step_request`, whose default names each kind once (the live host performs none yet) |
 | a step that moves the biped itself | `Motion::placed` (Halo 1's biped move collides with the structure through the lent `StructureView`, `BipedHost::step_structure`): `finish` writes `position` and `velocity` and slides no pill; `MovementStep::owns_facing` skips Halo 2's facing update before the step |
 | gravity | the world's gravity `[[0x51e9c4]]` (wu/s squared), times the step's scale |
 | the pill | `sim_collision::pill` from the `bipd` radius and standing/crouching heights, feet at the origin |

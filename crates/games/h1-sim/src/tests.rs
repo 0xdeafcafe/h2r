@@ -7,7 +7,7 @@ use sim_tags::{Fault, TagBytes, TagLoc};
 
 use crate::lookup::LookupError;
 use crate::physics::Pose;
-use crate::state::{BipedState, Body, H1Object, PointState, VehicleState};
+use crate::state::{BipedState, Body, H1Object, Kept, PointState, VehicleState};
 use crate::store::Missing;
 use crate::vehicle::{Input, Outcome};
 use crate::world::Plane;
@@ -230,6 +230,21 @@ fn a_biped(handle: u32) -> H1Object {
             action: 1,
             bank: -0.25,
             normal: [0.0, 0.6, 0.8],
+            kept: Kept {
+                action_ticks: [2, 9],
+                probe_time: 77,
+                settle_ticks: 3,
+                melee: [4, 5],
+                ragdoll: [1, 6],
+                ride_ticks: -3,
+                ride_unit: 0x0008_0001,
+                ground_object: 0x0009_0002,
+                last_position: [1.5, -2.0, 0.25],
+                ground_d: 0.75,
+                riding: u32::MAX,
+                bump_object: 0x000a_0003,
+                bump_ticks: 4,
+            },
         }),
     }
 }
@@ -240,6 +255,7 @@ fn a_save_restores_byte_equal_and_into_the_same_objects() {
     for o in [a_vehicle(0x0003_0001), a_biped(0x0004_0002)] {
         s.objects.insert(o.handle, o);
     }
+    s.seed = 0x3c6e_f35f;
     let mut world = sim_world::World::new(7);
     world.attach(Box::new(s)).unwrap();
     let saved = world.save();
@@ -251,6 +267,7 @@ fn a_save_restores_byte_equal_and_into_the_same_objects() {
     let h1 = back.get::<H1Store>();
     assert_eq!(h1.get(0x0003_0001), Some(&a_vehicle(0x0003_0001)));
     assert_eq!(h1.get(0x0004_0002), Some(&a_biped(0x0004_0002)));
+    assert_eq!(h1.seed, 0x3c6e_f35f);
     // The entries are derived: a restored store steps nothing until its
     // objects' entries are read again.
     assert_eq!(back.get_mut::<H1Store>().step(0x0003_0001, &Input::default(), &mut Plane::ground(0.0)), None);

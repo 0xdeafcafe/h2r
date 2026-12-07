@@ -240,6 +240,7 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
     let m = host.motion(object).ok_or(NO_MOTION)?;
     let (mut h1o, read) = h1(host).ok_or(NO_STORE)?.take(object).ok_or(NO_ENTRY)?;
     let mut frame = crate::host::frame(&m);
+    frame.local_seed = h1(host).ok_or(NO_STORE)?.seed;
     let mut live = crate::host::Live::default();
 
     let mut answer = None;
@@ -263,7 +264,12 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
         Body::Biped(s) => Some(*s),
         Body::Vehicle(_) => None,
     };
-    h1(host).ok_or(NO_STORE)?.put(h1o);
+    let store = h1(host).ok_or(NO_STORE)?;
+    store.put(h1o);
+    if answer == Some(Step::Ran) {
+        // The game's local random moved on for every biped.
+        store.seed = frame.local_seed;
+    }
     match (lent, answer) {
         (false, _) | (true, None) => return Err(NO_STRUCTURE),
         (true, Some(Step::Unported(why))) => return Err(why),
@@ -274,6 +280,10 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
     }
     let state = state.ok_or(biped::NO_FRAME)?;
     host.set_motion(object, &crate::host::motion(&frame, &state, &m));
+    // What the stages asked of the host's own systems, in order.
+    for request in live.actions.drain(..).filter_map(crate::host::Action::request) {
+        host.request(object, request);
+    }
     Ok(())
 }
 
@@ -336,11 +346,14 @@ fn report(store: &dyn std::any::Any, handle: u32) -> Option<Vec<(&'static str, s
 /// The report's name ([`steps::register_report`]).
 pub const REPORT: &str = "h1";
 
-/// Registers Halo 1's movement, its `H1` store and its report in the
-/// process's registries ([`sim_objects::steps::register`],
-/// [`steps::register_store`], [`steps::register_report`]).
+/// Registers Halo 1's movement, its `H1` store, its report and its
+/// grenade release in the process's registries
+/// ([`sim_objects::steps::register`], [`steps::register_store`],
+/// [`steps::register_report`],
+/// [`sim_objects::grenade_steps::register_launch`]).
 pub fn register() {
     steps::register(Arc::new(Halo1Movement));
+    sim_objects::grenade_steps::register_launch(Arc::new(crate::grenade::Halo1Launch));
     steps::register_store(store::KIND, || Box::new(H1Store::new()));
     steps::register_report(store::KIND, REPORT, report);
 }

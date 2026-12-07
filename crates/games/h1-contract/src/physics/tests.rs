@@ -213,10 +213,49 @@ fn the_player_part_keeps_the_information_head_and_is_empty_without_one() {
     putf(&mut head, player::STUN_JUMPING_PENALTY, 0.5);
     let map = Map { blocks: vec![(0x7000, head.clone())] };
     let part = player::part(&matg, &map.resolve()).unwrap();
-    assert_eq!(part, head);
+    assert_eq!(part.len(), player::FULL);
+    assert_eq!(&part[..player::LEN], &head[..]);
+    assert!(part[player::LEN..].iter().all(|&b| b == 0), "no rows, no bits");
     let p = player::read(&part).unwrap().unwrap();
     assert_eq!((p.run[0], p.stun_jumping_penalty), (0.25, 0.5));
     assert!(matches!(player::read(&part[1..]), Err(Error::TooShort { .. })));
+    assert_eq!((p.speed_variance, p.falling), (None, None));
+}
+
+#[test]
+fn the_player_part_goes_on_with_the_difficulty_and_falling_damage_rows() {
+    let (mut matg, _) = matg_tag();
+    block(&mut matg, player::MATG_PLAYER_INFORMATION, 1, 0x7000);
+    block(&mut matg, player::MATG_DIFFICULTY, 1, 0x7800);
+    block(&mut matg, player::MATG_FALLING_DAMAGE, 1, 0x7c00);
+    let mut falling = pattern(player::FALLING_TERMINAL + player::FALLING_LEN, 7);
+    for (i, v) in [9.0f32, 2.5, 4.5].into_iter().enumerate() {
+        putf(&mut falling, player::FALLING_TERMINAL + i * 4, v);
+    }
+    let mut head = pattern(player::LEN, 3);
+    putf(&mut head, player::GRENADE_ORIGIN + 4, 0.125);
+    let mut difficulty = pattern(player::DIFFICULTY_SPEED_VARIANCE + player::VARIANCE_LEN, 5);
+    for (i, v) in [0.5f32, 1.0, 1.5, 2.0].into_iter().enumerate() {
+        putf(&mut difficulty, player::DIFFICULTY_SPEED_VARIANCE + i * 4, v);
+    }
+    let map = Map { blocks: vec![(0x7000, head.clone()), (0x7800, difficulty.clone()), (0x7c00, falling)] };
+    let part = player::part(&matg, &map.resolve()).unwrap();
+    assert_eq!(part.len(), player::FULL);
+    assert_eq!(&part[..player::LEN], &head[..]);
+    let p = player::read(&part).unwrap().unwrap();
+    assert_eq!(p.speed_variance, Some([0.5, 1.0, 1.5, 2.0]));
+    assert_eq!(p.falling, Some(player::Falling { terminal: 9.0, harmful: [2.5, 4.5] }));
+    assert_eq!(p.grenade_origin[1], 0.125);
+    assert!(matches!(player::read(&part[..player::FULL - 1]), Err(Error::TooShort { .. })));
+    let mut long = part.clone();
+    long.push(0);
+    assert!(matches!(player::read(&long), Err(Error::TooLong { .. })));
+    // A difficulty or falling damage block whose element does not resolve
+    // is an error.
+    let map = Map { blocks: vec![(0x7000, head.clone()), (0x7800, difficulty)] };
+    assert!(matches!(player::part(&matg, &map.resolve()), Err(Error::Block { .. })));
+    let map = Map { blocks: vec![(0x7000, head)] };
+    assert!(matches!(player::part(&matg, &map.resolve()), Err(Error::Block { .. })));
 }
 
 fn vehicle_entry(kind: u16) -> Result<Entry> {

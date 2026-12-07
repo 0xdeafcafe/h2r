@@ -60,6 +60,7 @@ pub fn frame(m: &Motion) -> Frame {
         player: if m.player { 0 } else { u32::MAX },
         player_speed: if m.player { m.full_speed } else { 1.0 },
         root: Some(Root { motion: m.root_motion, yaw: 0.0 }),
+        game_time: m.tick,
         ..Frame::default()
     }
 }
@@ -82,6 +83,17 @@ pub fn globals(read: &Read) -> Option<Globals> {
             stun_movement_penalty: p.stun_movement_penalty,
         },
         double_speed: false,
+        // Multiplayer plays on normal (1); the host reads no campaign
+        // difficulty for a Halo 1 biped.
+        difficulty: 1,
+        // Row 8 of `matg`'s difficulty table, which `0xfaed0` reads.
+        speed_variance: p.speed_variance,
+        falling: p.falling.map(|f| biped::Falling { terminal: f.terminal, harmful: f.harmful }),
+        // The cheat bytes `0x2fab51` and `0x2fab53` are clear in a game:
+        // players take falling damage and bumping possesses nothing.
+        no_player_falling_damage: false,
+        bump_possession: false,
+        ..Globals::default()
     })
 }
 
@@ -118,6 +130,9 @@ pub struct Live {
 }
 
 /// A host system the biped step asks for ([`crate::biped::Stages`]).
+/// The seam hands the host the ones its systems carry out
+/// ([`Action::request`]); the AI's and the ragdoll's are asked only of an
+/// actor's or a limp biped, which a live frame never is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
     /// `0x4af60`: `effect` at contact point `contact`.
@@ -154,6 +169,8 @@ impl Stages for Live {
     fn actor_jump(&mut self, _: u32, _: f32, _: bool, _: &mut [f32; 3]) {}
     fn jump_effect(&mut self, contact: u16) {
         self.effects.push(contact);
+        // `0x4af60` with effect 4 at each foot.
+        self.actions.push(Action::Effect { effect: 4, contact });
     }
     fn contact_effect(&mut self, effect: u16, contact: u16) {
         self.actions.push(Action::Effect { effect, contact });
@@ -182,6 +199,22 @@ impl Stages for Live {
     }
     fn eject(&mut self, _: &Biped) {
         self.actions.push(Action::Eject);
+    }
+}
+
+impl Action {
+    /// The engine's request for the action, `None` for the ones a live
+    /// frame never asks (an actor's, a limp biped's).
+    pub fn request(self) -> Option<sim_objects::steps::Request> {
+        use sim_objects::steps::Request;
+        match self {
+            Action::Effect { effect, contact } => Some(Request::ContactEffect { effect, contact }),
+            Action::MeleeStrike => Some(Request::MeleeStrike),
+            Action::Remove => Some(Request::Remove),
+            Action::ExitSeat => Some(Request::ExitSeat),
+            Action::Eject => Some(Request::Eject),
+            Action::Ragdoll | Action::ActorFall(_) | Action::VehicleCallout(_) => None,
+        }
     }
 }
 
@@ -244,6 +277,18 @@ mod tests {
         assert_eq!(back.ground_normal, Some([0.0, 0.0, 1.0]));
         let airborne = BipedState { flags: biped::flag::AIRBORNE, ..state };
         assert_eq!(motion(&f, &airborne, &m).ground_normal, None);
+    }
+
+    #[test]
+    fn the_hosts_actions_become_the_engines_requests_and_an_actors_none() {
+        use sim_objects::steps::Request;
+        let mut live = Live::default();
+        live.jump_effect(2);
+        assert_eq!(live.actions, vec![Action::Effect { effect: 4, contact: 2 }]);
+        assert_eq!(Action::Effect { effect: 4, contact: 2 }.request(), Some(Request::ContactEffect { effect: 4, contact: 2 }));
+        assert_eq!(Action::Remove.request(), Some(Request::Remove));
+        assert_eq!(Action::ActorFall(7).request(), None);
+        assert_eq!(frame(&Motion { tick: 90, ..Motion::default() }).game_time, 90);
     }
 
     #[test]

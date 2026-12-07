@@ -2800,6 +2800,8 @@ points! { ALL;
     UNIT_GRENADE_PICKUP @ 0x000c_cba0: [fn(item: stack 0, unit: esi) -> al ret 4]; "docs/games/h3/weapon-sim.md";
     /// Unit grenade throw start: the selected slot's grenade object is made from the globals' grenade row, put on the hand marker and linked to the unit; the count falls.
     UNIT_GRENADE_START @ 0x000e_7730: [fn(unit: stack 0) ret 4]; "docs/games/h3/weapon-sim.md";
+    /// Unit grenade release: the grenade the throw start made leaves the unit's hand and flies (placed from a player's eye, the velocity along the direction, a drop blended, the support's added), or goes over the network, is deleted or rides a seat's marker; the throw state becomes 3. Stack 1 is the drop, stacks 2 and 3 an optional position and direction.
+    UNIT_GRENADE_RELEASE @ 0x000e_7900: [fn(unit: stack 0, dropped: stack 1, position: stack 2, vector: stack 3) ret 16]; "docs/games/h3/weapon-sim.md";
     /// Unit starting profile: the profile `ax` names (the globals' block at `+0xfc`, stride `0x44`) is applied to the unit in stack 0: with stack 1 set the unit's weapons are cleared and its shield and counts reset; the profile's weapons are made and added (stack 2 is the weapons' mode), its two shield values are taken off and its two grenade counts added.
     UNIT_PROFILE_APPLY @ 0x000c_ce00: [fn(profile: eax, unit: stack 0, fresh: stack 1, mode: stack 2) ret 12]; "docs/games/h3/weapon-sim.md";
     /// Device network apply: the position a peer sent is set as the body's and its group's value, and the target the group moves to (at once when told to).

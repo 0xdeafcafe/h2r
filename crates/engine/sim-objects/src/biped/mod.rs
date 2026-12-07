@@ -303,6 +303,14 @@ pub trait BipedHost {
         false
     }
 
+    /// Carries out what a registered step asked for `object`
+    /// ([`crate::steps::StepHost::request`]), after the step. A host that
+    /// cannot names it once.
+    fn step_request(&mut self, object: u32, request: crate::steps::Request) {
+        let _ = object;
+        logging::gap!((), "the biped host does not carry out a registered step's {request:?} (docs/games/h3/bipeds.md, \"The engine host\")");
+    }
+
     /// Whether the host runs a move for a registered step: it has a
     /// collision world to slide the biped's pill through
     /// ([`Self::step_hulls`], [`Self::step_ray`]). A host without one gives
