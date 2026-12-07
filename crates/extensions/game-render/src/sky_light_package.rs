@@ -418,6 +418,7 @@ mod tests {
                 world: None,
                 problems: Vec::new(),
             },
+            environment: Ok(None),
         };
         let in_force = SkyLight { mie: 2.0, ..SkyLight::default() };
         let r = report(Some(&installed), in_force, &[("atmo.mie", 2.0)]);
