@@ -177,7 +177,7 @@ pub const GRAPHICS_ABOUT: &str =
 /// What each Display row says under the list, by its setting's key
 /// (`ui::Screen::describe`): the menu's words, shorter than the `Def`'s
 /// help, which `h2 settings` prints.
-pub static DISPLAY_HELP: [(&str, &str); 6] = [
+pub static DISPLAY_HELP: [(&str, &str); 7] = [
     (
         "graphics.resolution",
         "Native follows the window. Pick a size to fix the resolution the game is drawn at.",
@@ -201,6 +201,10 @@ pub static DISPLAY_HELP: [(&str, &str); 6] = [
     (
         "vr.on_headset",
         "What a controller press in the h2 Quest app does. Ask offers to switch to VR.",
+    ),
+    (
+        "lighting.background_rebuild",
+        "Bakes new lighting for maps that need it while you play. Off bakes nothing on its own.",
     ),
 ];
 
@@ -641,6 +645,7 @@ mod tests {
                 RowKind::Setting(HUD_POSITION.key),
                 RowKind::Setting(LOD_DISTANCE.key),
                 RowKind::Setting(VR_ON_HEADSET.key),
+                RowKind::Setting(crate::setting_defs::BACKGROUND_REBUILD.key),
             ]
         );
         let store = || Arc::new(Store::defaults(ALL));
@@ -652,7 +657,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(no_fov.rows(DISPLAY_LIST).len(), 5);
+        assert_eq!(no_fov.rows(DISPLAY_LIST).len(), 6);
         assert_eq!(no_fov.rows(LIST).len(), 2);
         assert_eq!(m.count(List::Settings, SETTINGS_ROWS), 4);
         assert_eq!(m.count(List::Controls, 6), 12);
@@ -1068,7 +1073,11 @@ mod tests {
         assert_eq!(drawn(&m, DISPLAY_LIST, 3), s("HUD Position", "Pinned"));
         assert_eq!(drawn(&m, DISPLAY_LIST, 4), s("LOD Distance", "Highest"));
         assert_eq!(drawn(&m, DISPLAY_LIST, 5), s("VR Headset", "Ask"));
-        assert_eq!(drawn(&m, DISPLAY_LIST, 6), None);
+        assert_eq!(
+            drawn(&m, DISPLAY_LIST, 6),
+            s("Rebuild Lighting in the Background", "On")
+        );
+        assert_eq!(drawn(&m, DISPLAY_LIST, 7), None);
         // Video's rows open their pages and show no value; the Graphics
         // page's own rows (Lighting, Shadows, ...) stay on the page's list
         // and never come to Video's.
@@ -1198,7 +1207,12 @@ mod tests {
         assert_eq!(press(&m, LIST, 1), Chosen::Open(GRAPHICS_SCREEN), "Graphics opens its page");
         assert_eq!(press(&m, LIST, 2), Chosen::Nothing);
         assert_eq!(press(&m, DISPLAY_LIST, 5), Chosen::Open("kit.picker"), "VR Headset opens its picker");
-        assert_eq!(press(&m, DISPLAY_LIST, 6), Chosen::Nothing);
+        assert_eq!(
+            press(&m, DISPLAY_LIST, 6),
+            Chosen::Stepped("lighting.background_rebuild: off".into())
+        );
+        assert_eq!(drawn(&m, DISPLAY_LIST, 6), s("Rebuild Lighting in the Background", "Off"));
+        assert_eq!(press(&m, DISPLAY_LIST, 7), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 5), Chosen::Nothing);
         assert_eq!(press(&m, List::Controls, 12), Chosen::Nothing);
         // Saved as the old code saved them; other keys kept.

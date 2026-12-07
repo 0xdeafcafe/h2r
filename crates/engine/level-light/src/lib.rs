@@ -8,6 +8,7 @@
 //! | [`lightmap_state`] | the BSP's state hash (`expected_state`) |
 //! | [`sky_light_package`], [`material_look_package`] | the `content/sky` and material look packages in force |
 //! | [`rebake_job`] | the rebake's state machine and its output reader |
+//! | [`auto_rebake`] | the rebuild at launch: its plan, order, GPU share, progress, card and corner line |
 //! | [`dynamic_prep`] | Dynamic's own-bake decision and its status |
 //! | [`sky_tag_store`] | the map's `clds` and `wrld` tags put in force |
 //! | [`bake_dirty`], [`bake_sched`] | what an edit invalidates of the baked lighting, and the background scheduler that mends it |
@@ -20,6 +21,7 @@ pub mod lightmap_state;
 pub mod sky_light_package;
 pub mod material_look_package;
 pub mod rebake_job;
+pub mod auto_rebake;
 pub mod dynamic_prep;
 pub mod sky_tag_store;
 pub mod bake_dirty;

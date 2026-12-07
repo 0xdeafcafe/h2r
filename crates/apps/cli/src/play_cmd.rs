@@ -1067,6 +1067,9 @@ pub(crate) fn run_with_theater(
     if let Some(env) = agent_proto::rebake::BakeEnv::of_this_process(opts.disc.clone(), opts.data_root.clone(), out.clone(), rebake_tier) {
         agent_proto::rebake::set_env(env);
     }
+    // The player's launch bakes the maps with no lightmaps of their state in
+    // the background (game_render::auto_rebake); h2 serve and h2 run don't.
+    agent_proto::rebake::offer_rebuild();
     let rebake_paths = (opts.disc.clone(), opts.data_root.clone(), out.clone());
     #[cfg(unix)]
     agent_proto::rebake::offer();
