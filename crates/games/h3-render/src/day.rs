@@ -12,7 +12,7 @@
 //! | Baked term | Under the live light |
 //! |---|---|
 //! | the texel's dominant light where it is the sun's | turned with the sun (the rotation taking the tag's sun to the light that casts), shadowed by the cascades, at the light's strength and colour |
-//! | the rest of the texel (sky and bounce) | times the sky's mean tint (`atmosphere::fog_tint`), so it dims to the night floor |
+//! | the rest of the texel (sky and bounce) | times the sky's mean tint (`atmosphere::sky_mean_tint`), so it dims to the night floor |
 //! | the atmosphere's inscatter (`h3_scatter`) | its sun direction (`c233`) turned with the true sun; its colour times the tint, a sky part's not (the sky's own tint pass dims it) |
 //!
 //! At the tag's sun under Lighting Dynamic nothing turns and the tint is
@@ -41,7 +41,7 @@ impl Day {
         }
         let light = native_render::sun_live::noted_light()?;
         let from = native_render::sun_live::noted_tag()?;
-        let tint = if sky { [1.0; 3] } else { native_render::atmosphere::fog_tint() };
+        let tint = if sky { [1.0; 3] } else { native_render::atmosphere::sky_mean_tint() };
         Some(Self { from, to_sun: light.to_sun, tint })
     }
 

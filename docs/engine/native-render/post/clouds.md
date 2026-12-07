@@ -135,6 +135,23 @@ It is lit as a thin cloud: the sun through the single-scattering phase (bright t
 
 The sun (`clouds::Sun`, `Walk::clouds`, `to_sun`, `sun_colour`) is, on a Halo 3 level, the sun its sky names under every Lighting value (`glamour::sky_sun`, [dynamic-lighting.md](../../../games/h3/dynamic-lighting.md#the-sun)); else the Dynamic lighting's direction when that row runs and the frame noted one (`glamour::sun`); otherwise the item's `sun_azimuth_deg` and `sun_elevation_deg`. Each is lit `sun_tint * sun_strength`, from one direction over every cloud whatever the painted sky behind it, so a cloud has a lit side and a shadowed side. The sky cube never sets the sun: a painted sky with no warm patch has no lobe to find, and its brightest patch can be a painted cloud. The shafts use the same sun. `render.clouds` reports the sun in force (`sky.sun`, `source` `sky`, `dynamic` or `item`), the frame's noted sun (`sky.noted`) and the cube's lobe (`sky.cube.lobe`), so an item's azimuth can be set to the painted glow's heading.
 
+Under Lighting Dynamic with the day cycle the layer follows the sun's
+colour through the air (`frame_graph::lit_clouds`,
+`atmosphere::cloud_sun`; [day-night.md](../lighting/day-night.md#sunrise-and-sunset)):
+
+| Sun | The layer's sun |
+|---|---|
+| Up | `sun_tint` times the transmittance to the layer's base over the authored sun's there: orange, then red, as it sinks |
+| Just set (under the ground's horizon, over the base's: about 1.7 degrees for a base 3 km up) | the true sun's direction, under the base: the light march (`light_depth`) walks down out of the base, so undersides light and tops shade, in deep red |
+| Set for the layer | the moon, by its weight and colour |
+
+The base's height is the item's `altitude` over the eye at world units'
+true size (`atmosphere::cloud_height_km`). The silver lining is the
+phase's forward lobe (`silver`) and the shafts and the cloud shadow map
+take the same direction, so both lengthen as the sun drops (the map stops
+once the sun is under the horizon). No step is added to the march: the
+change is the sun's direction and colour in the block.
+
 ### The march
 
 ```

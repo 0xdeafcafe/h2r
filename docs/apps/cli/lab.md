@@ -149,7 +149,12 @@ The host keeps its files under `--root`, by default
 Host and install flags take the same paths. `--repo` sets the checkout
 and defaults to the one used to build the CLI. `--disc` defaults to
 `$H2_DISC`, then the checkout's `disc/halo2.iso`. `--h2` and `--out`
-select the binary and image for `--current` runs. They default to the
+select the binary and image for `--current` runs. The folder holding
+`--disc` is the lab's disc folder: before a bake, an `--own-data`, `--serve`
+or `bench` run (not a dedicated host or a sim), the host runs
+`h2 ark --disc <folder> --yes` on the job's image
+([lab-runs.md](lab-runs.md#installing-the-disc-folder)), and `h2 lab status`
+lists the folder's contents as `disc_folder`. They default to the
 host executable and the usual `h2 play` image directory. `--data` sets
 the persistent data root and `--cargo` selects the cargo executable.
 `--max-jobs 1` is accepted for compatibility; any other cap is refused

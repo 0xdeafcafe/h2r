@@ -667,7 +667,8 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
         }
         return;
     }
-    // The chips: All, then each kind with its count, wrapped to the width.
+    // The chips: All links, then each kind with its count, wrapped to the
+    // width ("All" is the level sidebar's type chip; names are distinct).
     const GAP: f32 = 4.0;
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let mut click = None;

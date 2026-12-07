@@ -107,11 +107,12 @@ struct Apply {
     depth: vec4f,    // x: far (the W-buffer's scale); y: a stored depth from which a pixel is sky; z: the aerial LUT's reach; w: the frame (dither)
     aerial: vec4f,   // z: 1 when a LUT is bound; w: its share (fog.aerial)
     // The painted sky's tint (atmosphere::SkyTint, volumes.rs ApplyBlock::sky):
-    sky_zenith: vec4f,  // rgb the zenith's
-    sky_toward: vec4f,  // rgb the horizon's towards the sun
-    sky_away: vec4f,    // rgb the horizon's away from it
-    sky_floor: vec4f,   // rgb the night's floor; w 1 when the tint is drawn
-    sky_sun: vec4f,     // xy the level direction to the sun; w the repaint's share
+    sky_zenith: vec4f,             // rgb the zenith's
+    sky_toward: array<vec4f, 3>,   // rgb the horizon's rows towards the sun, at TINT_Z
+    sky_away: array<vec4f, 3>,     // rgb the same away from it
+    sky_glow: vec4f,               // rgb round the sun
+    sky_floor: vec4f,              // rgb the night's floor; w 1 when the tint is drawn
+    sky_sun: vec4f,                // xyz towards the sun; w the repaint's share
 }
 
 @group(0) @binding(0) var<uniform> grid: Grid;
@@ -599,19 +600,51 @@ fn sky_lum(c: vec3f) -> f32 {
     return dot(c, vec3f(0.2126, 0.7152, 0.0722));
 }
 
-// atmosphere::SkyTint::at: the horizon's tint from away to towards the
-// sun by the level direction, to the zenith's by the square root of the
-// elevation; its brightness whole, its colour at the repaint's share, over
-// the night's floor.
+// atmosphere::tint_row: a horizon row at elevation sine `z` (TINT_Z and
+// GLOW_G come from atmosphere::tint_wgsl).
+fn tint_row(r0: vec3f, r1: vec3f, r2: vec3f, z: f32) -> vec3f {
+    if z <= TINT_Z.x {
+        return r0;
+    }
+    if z >= TINT_Z.z {
+        return r2;
+    }
+    if z < TINT_Z.y {
+        return mix(r0, r1, (z - TINT_Z.x) / (TINT_Z.y - TINT_Z.x));
+    }
+    return mix(r1, r2, (z - TINT_Z.y) / (TINT_Z.z - TINT_Z.y));
+}
+
+// atmosphere::glow_lobe: the Mie phase's shape over its peak.
+fn glow_lobe(c: f32) -> f32 {
+    let g = GLOW_G;
+    return pow((1.0 - g) * (1.0 - g) / max(1.0 + g * g - 2.0 * g * clamp(c, -1.0, 1.0), 1e-6), 1.5);
+}
+
+// atmosphere::SkyTint::at: each side's horizon row by the elevation, from
+// away to towards the sun by the level direction, to the zenith's over the
+// top row by the square root of the elevation's sine, to the glow by the
+// lobe round the sun; its brightness whole, its colour at the repaint's
+// share, over the night's floor.
 fn sky_tint(d: vec3f) -> vec3f {
+    let s = apply.sky_sun.xyz;
+    let sl = length(s.xy);
+    var level = vec2f(1.0, 0.0);
+    if sl > 1e-4 {
+        level = s.xy / sl;
+    }
     let h = length(d.xy);
     var side = 0.5;
     if h > 1e-4 {
-        side = dot(d.xy / h, apply.sky_sun.xy) * 0.5 + 0.5;
+        side = dot(d.xy / h, level) * 0.5 + 0.5;
     }
-    let up = sqrt(clamp(d.z, 0.0, 1.0));
-    let horizon = mix(apply.sky_away.rgb, apply.sky_toward.rgb, side);
-    let t = mix(horizon, apply.sky_zenith.rgb, up);
+    let z = clamp(d.z, -1.0, 1.0);
+    let toward = tint_row(apply.sky_toward[0].rgb, apply.sky_toward[1].rgb, apply.sky_toward[2].rgb, z);
+    let away = tint_row(apply.sky_away[0].rgb, apply.sky_away[1].rgb, apply.sky_away[2].rgb, z);
+    let top = sqrt(TINT_Z.z);
+    let up = clamp((sqrt(max(z, 0.0)) - top) / (1.0 - top), 0.0, 1.0);
+    let base = mix(mix(away, toward, side), apply.sky_zenith.rgb, up);
+    let t = mix(base, apply.sky_glow.rgb, glow_lobe(dot(d, s)));
     let l = sky_lum(t);
     var colour = vec3f(1.0);
     if l > 1e-6 {

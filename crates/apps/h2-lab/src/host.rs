@@ -758,6 +758,8 @@ fn handle(sh: &Arc<Shared>, r: Request, requester: &str) -> Result<Value> {
                 "root": cfg.root,
                 "repo": cfg.repo,
                 "disc": cfg.disc,
+                // What the disc's folder holds (the sources `h2 ark` reads).
+                "disc_folder": disc_folder(&cfg.disc),
                 "h2": cfg.h2,
                 "active": active,
                 "jobs_active": jobs_active,
@@ -1554,6 +1556,9 @@ fn run_job(
     }
     let mut log = File::create(run_dir.join("run.log"))?;
     writeln!(log, "lab job {id} · {}", run.name)?;
+    if run.own_data || run.serve || run.bench {
+        install_sources(sh, id, &image, &log)?;
+    }
     let cmd = match &run.bots {
         Some(b) => bots_command(cfg, id, run, b, &image, commit)?,
         None => play_command(cfg, id, run, &image, commit)?,
@@ -1778,6 +1783,7 @@ fn run_bake(
     let run_dir = cfg.dir("runs").join(id);
     let log = File::create(run_dir.join("run.log"))?;
     writeln!(&log, "lab job {id} · {}", bake.name)?;
+    install_sources(sh, id, image, &log)?;
     let cmd = bake_command(cfg, id, bake, image, &run_dir);
     sh.update(id, |m| {
         m.state = "running".into();
@@ -1809,6 +1815,74 @@ fn bake_command(cfg: &HostConfig, id: &str, bake: &BakeReq, image: &Image, run_d
     cmd.env("H2_LAB_JOB_ID", id).env("H2_LAB_JOB_NAME", &bake.name);
     cmd.current_dir(run_dir);
     cmd
+}
+
+/// The disc folder `h2 ark` reads: the one holding the Halo 2 disc image.
+fn disc_dir(cfg: &HostConfig) -> PathBuf {
+    cfg.disc.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf)
+}
+
+/// The names in `disc`'s folder (a folder ends in `/`), sorted; empty when
+/// it can't be read.
+fn disc_folder(disc: &Path) -> Vec<String> {
+    let Some(dir) = disc.parent() else { return vec![] };
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if e.path().is_dir() { format!("{name}/") } else { name }
+        })
+        .filter(|n| !n.starts_with('.'))
+        .collect();
+    names.sort();
+    names
+}
+
+/// `h2 ark --disc <the disc's folder> --yes` on the job's image, niced,
+/// with the environment of an own-data run ([`proto::OWN_DATA_ENV`]) so it
+/// installs into the player's data root, like a bake. `--yes` installs only
+/// what is new or stale, so a no-op is a dry look at each source.
+fn ark_command(cfg: &HostConfig, id: &str, image: &Image, run_dir: &Path) -> Command {
+    let mut cmd = cmd_drive::follow::niced(&image.h2);
+    cmd.arg("ark").arg("--disc").arg(disc_dir(cfg)).arg("--yes");
+    for (k, _) in std::env::vars_os() {
+        if k.to_str().is_some_and(|k| k.starts_with("H2_") && !proto::OWN_DATA_ENV.contains(&k)) {
+            cmd.env_remove(k);
+        }
+    }
+    cmd.envs(&image.env);
+    cmd.env("H2_LAB_JOB_ID", id);
+    cmd.current_dir(run_dir);
+    cmd
+}
+
+/// Installs every new or stale source in the disc's folder before a job
+/// that reads the player's maps, its output in the job log after an
+/// `ark |` prefix. A failure is a note on the job; only a stop ends it.
+fn install_sources(sh: &Arc<Shared>, id: &str, image: &Image, log: &File) -> Result<()> {
+    let run_dir = sh.cfg.dir("runs").join(id);
+    let ark_log = run_dir.join("ark.log");
+    let result = File::create(&ark_log)
+        .map_err(anyhow::Error::from)
+        .and_then(|f| sh.step(id, ark_command(&sh.cfg, id, image, &run_dir), &f));
+    let mut log = log;
+    for line in fs::read_to_string(&ark_log).unwrap_or_default().lines() {
+        let _ = writeln!(log, "ark | {line}");
+    }
+    let _ = fs::remove_file(&ark_log);
+    let note = match result {
+        Err(e) if e.is::<Stopped>() => return Err(e),
+        Err(e) => format!("h2 ark could not run: {e:#}; maps from the disc folder may be missing"),
+        Ok(st) if !st.success() => {
+            format!("h2 ark failed ({st}); maps from the disc folder may be missing (see the ark | lines of run.log)")
+        }
+        Ok(_) => return Ok(()),
+    };
+    let _ = writeln!(log, "lab: {note}");
+    sh.update(id, |m| m.notes.push(note));
+    Ok(())
 }
 
 /// How long a game may outlive its guest thread's exit before the lab stops
@@ -3297,6 +3371,41 @@ mod tests {
 
     /// A bake asks the player as a bake into their own data, never offered
     /// alongside their game.
+    /// The ark install is niced, reads the disc's folder and installs
+    /// everything (`--yes`), keeping `H2_DATA` like an own-data run.
+    #[test]
+    fn ark_runs_on_the_disc_folder_before_the_job() {
+        let root = std::env::temp_dir().join(format!("h2lab-ark-{}", std::process::id()));
+        let cfg = config(&root);
+        let image = Image {
+            h2: "/lab/h2".into(),
+            out: None,
+            env: BTreeMap::from([("H2_OPT".to_owned(), "2".to_owned())]),
+        };
+        let run_dir = cfg.dir("runs").join("0008");
+        let cmd = ark_command(&cfg, "0008", &image, &run_dir);
+        let args: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
+        let folder = root.display().to_string();
+        assert_eq!(cmd.get_program(), "nice");
+        assert_eq!(args, ["-n", "15", "/lab/h2", "ark", "--disc", folder.as_str(), "--yes"]);
+        let env: BTreeMap<String, Option<String>> = cmd
+            .get_envs()
+            .map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned())))
+            .collect();
+        assert_eq!(env.get("H2_OPT"), Some(&Some("2".to_owned())));
+        assert!(!args.iter().any(|a| a == "--data"));
+    }
+
+    #[test]
+    fn the_disc_folder_listing_names_files_and_folders() {
+        let dir = std::env::temp_dir().join(format!("h2lab-discdir-{}", std::process::id()));
+        fs::create_dir_all(dir.join("h1pc")).unwrap();
+        fs::write(dir.join("halo2.iso"), b"").unwrap();
+        fs::write(dir.join("halo3.iso"), b"").unwrap();
+        assert_eq!(disc_folder(&dir.join("halo2.iso")), ["h1pc/", "halo2.iso", "halo3.iso"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_bake_asks_for_the_players_data_and_never_runs_alongside() {
         let bake = BakeReq {

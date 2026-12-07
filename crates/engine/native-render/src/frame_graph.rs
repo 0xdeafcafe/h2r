@@ -688,18 +688,24 @@ impl<'a, 'g> Walk<'a, 'g> {
         };
         let rect = texel_viewport(rect, scene.size);
         let noted = crate::glamour::sun();
-        // Under Dynamic the layer follows the day (dynamic-live-gi.md, "Day
-        // and night"): its sun's strength by the light's weight (the
-        // moon's colour at night), its ambient and sky light by the sky's
-        // mean tint. The noted sun is the light that casts.
+        // Under Dynamic the layer follows the day (day-night.md, "Sunrise
+        // and sunset"): its sun's light through the air to the layer's base
+        // (the moon's at night), its ambient and sky light by the sky's
+        // mean tint. The noted sun is the light that casts, but for the
+        // twilight after the ground's sunset, when the true sun still
+        // lights the layer from under its base.
         let followed = if self.options.lighting == crate::lighting::Lighting::Dynamic {
-            crate::sun_live::noted_light().zip(crate::atmosphere::noted_tint()).map(|(light, tint)| lit_clouds(look, &light, &tint))
+            crate::sun_live::noted_light().zip(crate::atmosphere::noted_tint()).map(|(light, tint)| {
+                let base = crate::atmosphere::cloud_height_km(look.altitude, camera.position[2]);
+                lit_clouds(look, &light, &tint, crate::atmosphere::cloud_sun(&tint, base))
+            })
         } else {
             None
         };
-        let look = followed.as_ref().unwrap_or(look);
+        let twilight = followed.as_ref().and_then(|f| f.1);
+        let look = followed.as_ref().map_or(look, |f| &f.0);
         use crate::clouds::{Sun, SunSource};
-        let (to_sun, source) = match (crate::glamour::sky_sun(), noted) {
+        let (to_sun, source) = match (crate::glamour::sky_sun(), twilight.or(noted)) {
             (Some(d), _) => (Sun::Fixed(d), SunSource::Sky),
             (None, Some(d)) if self.options.lighting == crate::lighting::Lighting::Dynamic => (Sun::Fixed(d), SunSource::Dynamic),
             _ => (Sun::Fallback(look.fallback_sun()), SunSource::Item),
@@ -1876,22 +1882,37 @@ pub(crate) fn capture(
     }
 }
 
-/// A cloud layer as the day lights it: its sun's strength times the
-/// light's weight (and the moon's colour while the moon casts), its ambient
-/// times the sky's mean tint and its sky light times that tint's
-/// luminance (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day
-/// and night").
-fn lit_clouds(look: &sky_clouds::SkyClouds, light: &crate::day_cycle::Light, tint: &crate::atmosphere::SkyTint) -> sky_clouds::SkyClouds {
+/// A cloud layer as the day lights it
+/// (docs/engine/native-render/lighting/day-night.md, "Sunrise and
+/// sunset"): while the true sun reaches the layer's base (`cloud`, its
+/// light there over the authored sun's, `atmosphere::cloud_sun`), its
+/// sun is that light, times the share of the disc the world leaves, and
+/// its direction the true sun's, which past the ground's sunset is under
+/// the base, so the light march lights the base from below; after, the
+/// light that casts by its weight (the moon's colour at night). Its
+/// ambient follows the sky's mean tint and its sky light that tint's
+/// luminance. The second is the sun's direction where it is not the
+/// light that casts.
+fn lit_clouds(
+    look: &sky_clouds::SkyClouds, light: &crate::day_cycle::Light, tint: &crate::atmosphere::SkyTint, cloud: [f32; 3],
+) -> (sky_clouds::SkyClouds, Option<[f32; 3]>) {
     let m = tint.mean();
-    let lum = 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2];
-    let colour = light.moon.unwrap_or([1.0; 3]);
-    sky_clouds::SkyClouds {
-        sun_strength: look.sun_strength * light.weight,
+    let lum = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let sunlit = lum(cloud) > 1e-5;
+    let (strength, colour, to_sun) = if sunlit {
+        let twilight = light.moon.is_some() || light.to_light != light.to_sun || light.weight <= 0.0;
+        (look.sun_strength * light.seen, cloud, twilight.then_some(light.to_sun))
+    } else {
+        (look.sun_strength * light.weight, light.moon.unwrap_or([1.0; 3]), None)
+    };
+    let lit = sky_clouds::SkyClouds {
+        sun_strength: strength,
         sun_tint: std::array::from_fn(|c| look.sun_tint[c] * colour[c]),
         ambient: std::array::from_fn(|c| look.ambient[c] * m[c]),
-        sky_strength: look.sky_strength * lum,
+        sky_strength: look.sky_strength * lum(m),
         ..*look
-    }
+    };
+    (lit, to_sun)
 }
 
 #[cfg(test)]
@@ -1925,6 +1946,37 @@ mod tests {
         ];
         assert_eq!(last_stages(&ops, Slot::in_game_view), [(3, 0), (5, 1)]);
         assert!(last_stages(&[], Slot::in_game_view).is_empty());
+    }
+
+    /// Before the ground's sunset the layer is lit by the true sun through
+    /// the air; after it, while the sun still reaches the base, from that
+    /// sun's direction under the base; after that by the moon.
+    #[test]
+    fn the_clouds_keep_the_sun_under_their_base_after_sunset() {
+        let look = sky_clouds::SkyClouds::default();
+        let tint = crate::atmosphere::SkyTint::NONE;
+        let night = crate::day_cycle::Night::default();
+        let dir = |e: f32| {
+            let e = e.to_radians();
+            [e.cos(), 0.0, e.sin()]
+        };
+        let moon = Some(dir(40.0).map(|c| -c));
+        // Day: the sun casts; its light is the cloud's, no override.
+        let day = crate::day_cycle::light_of(dir(5.0), 1.0, moon, &night, crate::day_cycle::MOON_STRENGTH);
+        let (lit, over) = lit_clouds(&look, &day, &tint, [0.8, 0.5, 0.3]);
+        assert_eq!(over, None);
+        assert!((lit.sun_tint[2] / lit.sun_tint[0]) < (look.sun_tint[2] / look.sun_tint[0]), "warmer: {:?}", lit.sun_tint);
+        // A degree under: the moon casts on the ground, but the base still
+        // has the red sun, from below.
+        let dusk = crate::day_cycle::light_of(dir(-1.0), 1.0, moon, &night, crate::day_cycle::MOON_STRENGTH);
+        let (lit, over) = lit_clouds(&look, &dusk, &tint, [0.05, 0.002, 0.0]);
+        let below = over.expect("the true sun lights the layer");
+        assert!(below[2] < 0.0, "from under the base: {below:?}");
+        assert_eq!(lit.sun_strength, look.sun_strength);
+        // Past the layer's own sunset: the moon, as before.
+        let (lit, over) = lit_clouds(&look, &dusk, &tint, [0.0; 3]);
+        assert_eq!(over, None);
+        assert_eq!(lit.sun_strength, look.sun_strength * dusk.weight);
     }
 
     #[test]
