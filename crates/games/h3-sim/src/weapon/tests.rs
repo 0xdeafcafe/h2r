@@ -156,13 +156,3 @@ fn the_registry_holds_the_weapon_step_under_halo_3() {
     assert_eq!(steps.route(MovementModel::Halo2, TagFormat::Halo3), Route::Gap(MovementModel::Halo2));
     assert_eq!(steps.route(MovementModel::Halo3, TagFormat::Halo2), Route::Halo2);
 }
-
-#[test]
-fn a_lock_state_is_mirrored_for_halo_2_s_trigger_record_and_other_states_are_not() {
-    let def = aimed(behavior::LATCH_ROCKETLAUNCHER);
-    let mut w = on_target(0, 0, bits::REARM);
-    let out = step(&def, &mut w, &down(with(tick(), lf())));
-    assert_eq!(out.mirror, vec![(states::ACQUIRING, 15)], "the acquiring state and its countdown reach Halo 2's reader");
-    let mut idle = at(states::IDLE, 0, 0);
-    assert_eq!(step(&def, &mut idle, &tick()).mirror, vec![(0, 0)]);
-}

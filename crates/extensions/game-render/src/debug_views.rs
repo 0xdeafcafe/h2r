@@ -25,7 +25,7 @@ pub use gpu::register;
 #[cfg(feature = "gpu")]
 mod gpu {
     use super::*;
-    use crate::world_lines::{ImageMarks, WorldLine, WorldLineSource};
+    use game_core::world_lines::{ImageMarks, WorldLine, WorldLineSource};
     use guest_layout::GuestMemory;
     use views::{DebugBsp, DebugHitboxes, DebugImage};
 
