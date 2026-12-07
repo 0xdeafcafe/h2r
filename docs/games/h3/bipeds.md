@@ -354,7 +354,7 @@ dd360 (Halo 2 update)
 |---|---|
 | `Motion` | the object core (position, velocity, forward, up), the unit part (crouch flag bit 23, control flags bit 1 jump, crouch fraction, player), the biped part (kept contact normal), the landing speed in the body tail |
 | the physics component | `step_host::finish` moves Halo 2's component to the body's new position by `object_set_position` (`b75a0`, `BipedHost::step_place`, a guest callout) after the pill's move; whether it also clears the component's velocity is not yet checked |
-| what a step asks of the host's systems | `StepHost::request` with a `steps::Request` (a contact effect, the melee strike, leaving or being thrown from the seat, removal): the biped host carries them out after `finish` through `BipedHost::step_request`, whose default names each kind once (the live host performs none yet) |
+| what a step asks of the host's systems | `StepHost::request` with a `steps::Request`: the biped host carries each out once, in the order asked, after `finish` has placed the move, through `BipedHost::step_request` (awaited; a step that answers unported has none carried out). The default names the request's kind once. The live host (`sim_bridge::sim_biped::BipedCalls`) runs Halo 2's own routine for each, in [the table below](#what-the-live-host-does-for-a-request) |
 | a step that moves the biped itself | `Motion::placed` (Halo 1's biped move collides with the structure through the lent `StructureView`, `BipedHost::step_structure`): `finish` writes `position` and `velocity` and slides no pill; `MovementStep::owns_facing` skips Halo 2's facing update before the step |
 | gravity | the world's gravity `[[0x51e9c4]]` (wu/s squared), times the step's scale |
 | the pill | `sim_collision::pill` from the `bipd` radius and standing/crouching heights, feet at the origin |
@@ -376,6 +376,22 @@ Named gaps (each logs once, never silently neutral):
 | the sphere sweep reads `0x16a8e0` unchecked | the query's distance word is not read (the sweep takes the nearest point and measures it); the flags are the ground probe's, not checked against the query's own. Advancement is by gap, so a graze is stopped after 32 rounds at most; a host with no sweep is on rays, which miss edges and corners |
 | the damage record's flags | the hit material (the record's word `+7c`, which the chain loop sets from the section's or the marker's material word) and the shield-down state (Halo 2's shield-effect flag) reach the step; the shield lock a depletion asks for is written to the shield stun timer as `0x7fff` (`instance::SHIELD_LOCK`), which neither the step's countdown nor a new stun changes. Halo 3's record flags `0x100` (skip the table) and `0x8000` (no kill) and its pass-through byte `+0x69` have no Halo 2 counterpart (Halo 2 reads its record's bit 8 as the section apply and its `+0x68` as the spike), so they stay clear; the body's object flags beyond the shield-down state (shield locked, invulnerable) stay clear |
 | the aftermath: the globals' stun penalty is learned from the first stunning hit; a hit on a biped not yet in the `H3` store is dropped | `damage_steps::DamageStep::aftermath` runs from `damage::instance` through `InstanceHost::strike_aftermath` (sim-bridge `InstanceCalls`), with the `H3` store and the random word |
+
+### What the live host does for a request
+
+`BipedCalls::step_request` (`crates/engine/sim-bridge/src/sim_biped.rs`).
+"Falling element" is the game globals' falling damage element,
+`[[matg] + 0x144]` (block `+0x140`; its references at `+0x10` and `+0x24`,
+`tag-defs-data/defs/matg.txt`). Network mode 4 is `[game globals + 0xc]`.
+
+| Request | Halo 2's routine | Notes |
+|---|---|---|
+| `ContactEffect { effect, contact }` | `e4d90` (`sim_objects::biped::impact`) with marker slot `contact`, kind `effect`, weight 1 | the definition's material effects (`obje +0x54`) at kind `effect`; Halo 1's foot kinds 0 to 5 keep their index in the converted `foot` (`h1_objects::rebuild::FOOT_KINDS`). `e4d90` acts only for a biped whose state byte (`+0x3dc`) is 1; a slot past the definition's marker list (`+0x2f8`) plays at the object's position |
+| `MeleeStrike` | none: a named gap | Halo 2's strike `cf3d0` runs from the unit's melee action (action `1b`, its update `ea090`) at the action's own strike tick, with the kind and timing the action holds; a second strike on request would hit twice |
+| `ExitSeat`, `Eject` | action `1e` through `e68c0` (`biped::state::action`), the exit the biped update's seat timer raises | not in network mode 4. Halo 2 has no separate ejection here: both take the plain exit |
+| `Remove` | `object_delete` `b8540` | marks the object deleted and unlinks it; the slot stays live for the rest of the update, as when `e3700` deletes a fallen biped. Not in network mode 4 |
+| `FallingDamage { scale }` | the damage packet (`d6660`, `d66d0`, `d7b80`) of the falling element's falling damage (`+0x14`, the effect `dbfb0` sends), with the packet's share `+0x54` set to `scale` | `d9b60` weighs the damage's range against its lower bound by the share (`d6660` leaves 1). Not in network mode 4, nor when the element names no effect |
+| `TerminalDamage` | the same packet of the falling element's distance damage (`+0x28`), whole | the effect and packet `dd990` and `e3700` send. Not in network mode 4 |
 
 ## Tests
 
@@ -467,6 +483,12 @@ From [the research note](notes/2026-12-06-h3-bipeds-research.md#not-traced):
   Halo 3's `falling_damage` distances, speeds and `damage_table` do (their
   numbers match on `shared.map`; the field names are Halo 1's).
 - That Halo 2's `bipd` flag bits 9 to 11 are Halo 3's 8 to 10 by name only.
+- The live host's requests ([the table](#what-the-live-host-does-for-a-request)),
+  none run in a game: that a stepped Halo 1 biped's state byte `+0x3dc` is
+  1 so `e4d90` plays its contact effects; that Halo 1's falling damage
+  `scale` means what Halo 2's packet share `+0x54` does; that action
+  `1f`, whose handler takes the unit out with `ea8e0`'s byte 1, is not
+  Halo 2's ejection.
 - The damage routines not ported: the shield-damaged and depleted effects
   (`0x823367c0`, `0x82233e08`), the shield vampirism trait (`+0x2d2`), the
   section responses (`0x8233b630`) and the owner's modifier (`0x820f4f78`);

@@ -317,6 +317,21 @@ pub enum Request {
     TerminalDamage,
 }
 
+impl Request {
+    /// The request's kind, without its words (a named gap's text).
+    pub fn name(&self) -> &'static str {
+        match self {
+            Request::ContactEffect { .. } => "contact effect",
+            Request::MeleeStrike => "melee strike",
+            Request::ExitSeat => "seat exit",
+            Request::Eject => "seat ejection",
+            Request::Remove => "removal",
+            Request::FallingDamage { .. } => "falling damage",
+            Request::TerminalDamage => "terminal damage",
+        }
+    }
+}
+
 /// What a step may reach beyond its object handle; the host owns all of
 /// it. A host that has none of it answers `None` and the step is
 /// unported (a named gap) until the host is wired.

@@ -645,8 +645,10 @@ pub(crate) async fn run<H: BipedHost>(host: &mut H, steps: &MovementSteps, model
         if let Some((before, after)) = motions {
             finish(host, object, &prepared, &before, &after).await;
         }
+        // In the order asked, once the move is placed: a removal or a seat
+        // exit acts on the biped where the step left it.
         for r in requests {
-            host.step_request(object, r);
+            host.step_request(object, r).await;
         }
     }
     mark_stepped(object, ran);
@@ -1239,6 +1241,59 @@ mod tests {
         let prepared = block_on(prepare(&mut f, o)).unwrap();
         assert_eq!(prepared.ground_velocity, None);
         assert_eq!(motion(&f, o, &prepared).ground_velocity, [0.0; 3]);
+    }
+
+    /// A step that asks the host for three things, then answers `answer`.
+    struct Asker {
+        answer: Step,
+    }
+
+    const ASKED: [crate::steps::Request; 3] = [
+        crate::steps::Request::FallingDamage { scale: 0.25 },
+        crate::steps::Request::ContactEffect { effect: 5, contact: 1 },
+        crate::steps::Request::Remove,
+    ];
+
+    impl crate::steps::MovementStep for Asker {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo1
+        }
+        fn serves(&self, kind: Kind) -> bool {
+            kind == Kind::Biped
+        }
+        fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+            true
+        }
+        fn step(&self, _: Kind, object: u32, host: &mut dyn StepHost) -> Step {
+            let Some(m) = host.motion(object) else { return Step::Unported("no motion") };
+            for r in ASKED {
+                host.request(object, r);
+            }
+            host.set_motion(object, &m);
+            self.answer
+        }
+    }
+
+    #[test]
+    fn a_steps_requests_are_carried_out_in_order_after_the_move_is_placed() {
+        let (mut f, o) = standing(5.0);
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Asker { answer: Step::Ran }));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234)));
+        assert_eq!(f.placed.len(), 1);
+        let carried: Vec<_> = ASKED.iter().map(|r| (o, *r, 1)).collect();
+        assert_eq!(f.requested, carried, "each once, in the order asked, after the one place");
+        take_stepped(o);
+    }
+
+    #[test]
+    fn an_unported_step_has_nothing_carried_out() {
+        let (mut f, o) = standing(5.0);
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Asker { answer: Step::Unported("asked, then gave up") }));
+        assert!(!block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234)));
+        assert!(f.requested.is_empty() && f.placed.is_empty());
+        assert!(!take_stepped(o));
     }
 
     #[test]
