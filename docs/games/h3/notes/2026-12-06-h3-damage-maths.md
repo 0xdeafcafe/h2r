@@ -9,7 +9,8 @@ and runner in `$RUSH_KEEP/ghidra` (the research note's "Reproduce" paragraph
 gives the healing steps; a routine split by a register-save stub has its
 body just past the stub, `0x82339060` for `0x82339050`). Each routine's
 runtime offsets are Halo 3's; the port reads the same fields from the
-converted tags by name (`h3_sim::damage::numbers`).
+converted tags by name (`h3_sim::damage::numbers`, since removed: Halo 2's
+own damage runs on the converted numbers, [bipeds.md](../bipeds.md#shields-and-damage)).
 
 ```text
 amount(dd, jpt):                                         0x8233a1f0, 2 fused

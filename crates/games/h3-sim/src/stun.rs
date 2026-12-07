@@ -8,7 +8,7 @@
 //! | the `biped_stun` task's entry: the tick count and its jitter | `0x82395740` |
 //! | the count's countdown, once a tick | `0x820e5950` (the byte `object +0x492`) |
 //! | the stun fraction the ground input damps by | `0x8236df68` (`0x8236dff8..0x8236e074`, `0x8236e28c`), `0x820e6e60` (`0x820e6ef0`) |
-//! | a player's hit stun: the term `+0x390` and the ticks `+0x394` | the damage aftermath, `0x82326710..0x82326840` |
+//! | a player's hit stun: the term `+0x390` and the ticks `+0x394` | the damage aftermath, `0x82326710..0x82326840` ([`crate::hit`]) |
 //! | the hit stun's countdown, once a tick | `0x82323978` ([`decay`], in the unit update `0x820d7830`) |
 //! | the dead mode's exit after a stun | `0x823892b0..0x82389398` ([`leaves_dead`]) |
 //!
@@ -16,8 +16,8 @@
 //! [`start`], [`count_down`], [`fraction`]; `H3Object::stun_ticks`), and a
 //! player's movement stun (the term `+0x390` and its ticks `+0x394`, which
 //! the speed scale and the jump penalty read: [`hit`]). The shield and
-//! body stun ticks (`+0x110`, `+0x112`) are the damage step's
-//! (`h3_sim::damage`).
+//! body stun ticks are Halo 2's own (`+0x104`, `+0x106`), which Halo 2's
+//! damage sets from the converted `hlmt` stun times.
 //!
 //! Single precision, one rounding per operation as Xenon's FPU does it;
 //! each `mul_add` is a site the disassembly fuses (decision 4a).
@@ -131,7 +131,7 @@ pub struct HitNumbers {
 impl HitNumbers {
     /// The numbers of a hit by `effect`, with the globals' stun time
     /// bounds and the game's ticks per second.
-    pub fn of(effect: &crate::damage::Effect, minimum_time: f32, maximum_time: f32, ticks_per_second: i16) -> Self {
+    pub fn of(effect: &sim_tags::generated::Jpt, minimum_time: f32, maximum_time: f32, ticks_per_second: i16) -> Self {
         HitNumbers {
             stun: effect.stun,
             maximum_stun: effect.maximum_stun,

@@ -61,7 +61,7 @@ pub fn record_in<T: Record>(m: &dyn GuestMemory, tag: Datum) -> Option<Arc<T>> {
 
 /// The loaded map's tag index as a [`sim_tags::TagBytes`] source over an
 /// entry's memory: what a registered step reads its numbers from (the
-/// damage seam's `strike_tags` and `recharge_tags`). Each read goes through
+/// damage seam's aftermath, the grenade and unit steps). Each read goes through
 /// the entry's [`Cx`], so it holds no borrow of the memory.
 pub struct CxTags(pub Cx);
 
@@ -77,16 +77,6 @@ impl sim_tags::TagBytes for CxTags {
     fn read(&self, at: u32, buf: &mut [u8]) -> Result<(), sim_tags::Fault> {
         self.0.read(|m| GuestTags(m).read(at, buf))
     }
-}
-
-/// The `h3_damage_flags` of the model the biped definition `definition`
-/// names (the `hlmt` extension); 0 for a definition that is not a biped or
-/// has no model.
-pub fn h3_damage_flags(cx: &Cx, definition: u32) -> u32 {
-    let Some(bipd) = record::<sim_tags::generated::Bipd>(cx, Datum(definition)) else {
-        return 0;
-    };
-    record::<sim_tags::generated::Hlmt>(cx, Datum(bipd.unit.obje.model.datum)).map_or(0, |model| model.h3_damage_flags)
 }
 
 /// The data address of the loaded map's Halo 3 `matg` (the converted sheet
@@ -120,15 +110,6 @@ pub fn h3_globals(cx: &Cx) -> Option<u32> {
     }
     #[cfg(test)]
     find()
-}
-
-/// The numbers a registered damage step takes neutral where the host reads
-/// none, named once (docs/games/h3/bipeds.md, "The engine host").
-pub fn damage_gap() {
-    logging::gap!(
-        (),
-        "a registered damage step runs on neutral numbers where the host reads none: the difficulty scales (1), the record's hit flags (Halo 3's skip-table, no-kill and pass-through bits have no Halo 2 counterpart) and the object's damage flags beyond Halo 2's (docs/games/h3/bipeds.md, \"The engine host\")"
-    );
 }
 
 /// Decode the simulation's groups now, for the start of a map: what an

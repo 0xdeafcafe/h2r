@@ -432,6 +432,123 @@ pub fn append_materials(matg: &mut Tree, sheet: &Tree, port: bool) -> Result<usi
     Ok(appended)
 }
 
+/// The globals' damage table (`matg +0xd0`, `0x8` an element): each
+/// element's damage groups (`+0x0`, `0xc` apiece: a name and its armour
+/// modifiers at `+0x4`, `0x8` apiece: a name and a multiplier at `+0x4`).
+pub const DAMAGE_TABLE: u32 = 0xd0;
+const DAMAGE_GROUP_SIZE: usize = 0xc;
+const ARMOR_MODIFIER_SIZE: usize = 0x8;
+
+/// One damage group: its name and each armour name's multiplier.
+type Group = (String, Vec<(String, f32)>);
+
+/// The damage groups of element 0 of the damage table of `tree`; none when
+/// the table or its first element's list is empty.
+fn damage_groups(tree: &Tree) -> Option<(usize, Vec<Group>)> {
+    let table = child(tree, 0, DAMAGE_TABLE)?;
+    let Some(g) = child(tree, table, 0) else {
+        return Some((table, Vec::new()));
+    };
+    let node = &tree.nodes[g];
+    let mut out = Vec::new();
+    for i in 0..node.count as usize {
+        let at = i * DAMAGE_GROUP_SIZE;
+        let name = string_at(node, at).unwrap_or_default();
+        let mut modifiers = Vec::new();
+        if let Some(m) = child(tree, g, (at + 4) as u32) {
+            let m = &tree.nodes[m];
+            for k in 0..m.count as usize {
+                let e = k * ARMOR_MODIFIER_SIZE;
+                modifiers.push((string_at(m, e).unwrap_or_default(), f32_at(m, e + 4)));
+            }
+        }
+        out.push((name, modifiers));
+    }
+    Some((table, out))
+}
+
+/// Merges the damage table of a Halo 3 globals sheet
+/// (`h3_convert::player_globals`, its `damage_table` in Halo 2's layout)
+/// into the build's globals `matg`, element 0 with element 0: a group the
+/// build lacks is added, and a group of a name both hold takes the
+/// sheet's multiplier for each armour name the sheet lists, keeping the
+/// build's others. Halo 2's own damage (`d9110`, `d8cb0`, the lookup
+/// `d5bc0`) then reads Halo 3's modifiers for Halo 3's damage and armour
+/// names (docs/games/h3/bipeds.md, "Shields and damage"). The build lays
+/// both lists out in string-ID order (`tag_repo_build::build`,
+/// `sort_damage_table`). Returns how many groups the sheet gave; an error
+/// when the build's globals have no damage table.
+pub fn merge_damage_table(matg: &mut Tree, sheet: &Tree) -> Result<usize, String> {
+    let Some((_, from)) = damage_groups(sheet) else {
+        return Ok(0);
+    };
+    if from.is_empty() {
+        return Ok(0);
+    }
+    let Some((table, mut groups)) = damage_groups(matg) else {
+        return Err("the globals have no damage table".into());
+    };
+    if tree_count(matg, table) == 0 {
+        return Err("the globals' damage table has no element".into());
+    }
+    for (name, modifiers) in &from {
+        match groups.iter_mut().find(|(g, _)| g == name) {
+            Some((_, have)) => {
+                for (armor, k) in modifiers {
+                    match have.iter_mut().find(|(a, _)| a == armor) {
+                        Some(m) => m.1 = *k,
+                        None => have.push((armor.clone(), *k)),
+                    }
+                }
+            }
+            None => groups.push((name.clone(), modifiers.clone())),
+        }
+    }
+
+    // The new lists: each group's modifiers first, then the groups.
+    let mut node = Node {
+        bytes: vec![0; groups.len() * DAMAGE_GROUP_SIZE],
+        count: groups.len() as u32,
+        size: DAMAGE_GROUP_SIZE as u32,
+        align: 4,
+        fields: Vec::new(),
+    };
+    for (i, (name, modifiers)) in groups.iter().enumerate() {
+        let at = i * DAMAGE_GROUP_SIZE;
+        if !name.is_empty() {
+            node.fields.push((at as u32, Value::String(name.clone())));
+        }
+        if modifiers.is_empty() {
+            continue;
+        }
+        let mut m = Node {
+            bytes: vec![0; modifiers.len() * ARMOR_MODIFIER_SIZE],
+            count: modifiers.len() as u32,
+            size: ARMOR_MODIFIER_SIZE as u32,
+            align: 16,
+            fields: Vec::new(),
+        };
+        for (k, (armor, multiplier)) in modifiers.iter().enumerate() {
+            let e = k * ARMOR_MODIFIER_SIZE;
+            if !armor.is_empty() {
+                m.fields.push((e as u32, Value::String(armor.clone())));
+            }
+            put_f32(&mut m, e + 4, *multiplier);
+        }
+        node.bytes[at + 4..at + 8].copy_from_slice(&m.count.to_le_bytes());
+        let c = matg.nodes.len() as u32;
+        matg.nodes.push(m);
+        node.fields.push(((at + 4) as u32, Value::Block(c)));
+    }
+    set_child(matg, table, 0, node);
+    prune(matg);
+    Ok(from.len())
+}
+
+fn tree_count(tree: &Tree, node: usize) -> u32 {
+    tree.nodes.get(node).map_or(0, |n| n.count)
+}
+
 #[cfg(test)]
 #[path = "sandbox_globals_tests.rs"]
 mod tests;

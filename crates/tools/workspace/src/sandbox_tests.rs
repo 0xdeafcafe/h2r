@@ -950,3 +950,15 @@ fn shipped_sandboxes_carry_their_movement() {
     assert_eq!(r.compose(&mix("halo2", "halo2", "halo2", "halo1")).unwrap().movement, Game::Halo1);
     assert_eq!(r.compose(&mix("halo1", "halo1", "halo1", "halo2")).unwrap().movement, Game::Halo2);
 }
+
+/// Halo 3's sandbox names its player globals sheet as its damage table
+/// (`h3_convert::player_globals`, `halo3\globals\globals`); Halo 2's and
+/// Halo 1's name none.
+#[test]
+fn sandbox_the_damage_table_is_halo3s() {
+    let h3 = Sandbox::parse("halo3.sandbox.yaml", H3).unwrap();
+    let sheet = k("matg", "halo3\\globals\\globals");
+    assert_eq!(h3.damage, Some(sheet.clone()));
+    assert!(h3.named().iter().any(|(r, k)| r == "damage" && k == &sheet));
+    assert!(shipped().iter().all(|s| s.damage.is_none()));
+}

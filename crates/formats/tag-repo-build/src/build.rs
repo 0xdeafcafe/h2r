@@ -340,6 +340,9 @@ impl Ctx<'_> {
         if key.group.0 == *b"jmad" {
             sort_graph_lookups(&mut root);
         }
+        if key.group.0 == *b"matg" {
+            sort_damage_table(&mut root);
+        }
         Ok(root)
     }
 
@@ -560,6 +563,52 @@ fn sort_graph_lookups(root: &mut Block) {
                     sorted(list, stride);
                 }
             }
+        }
+    }
+}
+
+/// The globals' damage table (`matg +0xd0`, tag-defs-data/defs/matg.txt):
+/// each element's `damage_groups` (`+0x0`, `0xc` apiece) and each group's
+/// `armor_modifiers` (`+0x4`, `0x8` apiece), each keyed by the string ID
+/// of its first word.
+const DAMAGE_TABLE: u32 = 0xd0;
+const DAMAGE_TABLE_STRIDE: u32 = 0x8;
+const DAMAGE_GROUP_STRIDE: u32 = 0xc;
+const ARMOR_MODIFIER_STRIDE: u32 = 0x8;
+
+/// Lays out the globals' damage groups and their armour modifiers in
+/// ascending string-ID order, once the build has interned the names
+/// ([`Block::sort_by_string_id`]).
+///
+/// The damage lookup (E `0x000d5bc0`) finds a damage group by each of the
+/// damage effect's two damage names, and in it an armour modifier by each
+/// of the material's two armour names, by binary search over the full
+/// string ID (`0x0013ddd0`), so a list out of ID order hides names. Retail
+/// globals hold both lists in ID order; a group or armour name a build adds
+/// (Halo 3's damage table, `workspace::sandbox_globals::merge_damage_table`)
+/// takes the next free index, so the lists are sorted again here. A list
+/// whose names keep their retail IDs is laid out as it was.
+fn sort_damage_table(root: &mut Block) {
+    fn sorted(b: &mut Block, stride: u32) {
+        b.sort_by_string_id = Some(stride);
+        b.share = b.share.map(|k| k ^ 0x5157_0000_0000_0000 ^ u64::from(stride));
+    }
+    fn children(b: &mut Block, stride: u32, at: u32) -> impl Iterator<Item = &mut Block> {
+        b.fixups.iter_mut().filter_map(move |f| match &mut f.kind {
+            FixupKind::Block { child, .. } if f.offset % stride == at => Some(child),
+            _ => None,
+        })
+    }
+    let Some(table) = root.fixups.iter_mut().find_map(|f| match &mut f.kind {
+        FixupKind::Block { child, .. } if f.offset == DAMAGE_TABLE => Some(child),
+        _ => None,
+    }) else {
+        return;
+    };
+    for groups in children(table, DAMAGE_TABLE_STRIDE, 0) {
+        sorted(groups, DAMAGE_GROUP_STRIDE);
+        for modifiers in children(groups, DAMAGE_GROUP_STRIDE, 4) {
+            sorted(modifiers, ARMOR_MODIFIER_STRIDE);
         }
     }
 }

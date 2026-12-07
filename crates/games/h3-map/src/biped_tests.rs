@@ -127,6 +127,8 @@ fn damage_information_reads_vitality_stun_recharge_and_sections() {
     float(&mut b, e + 0x90, 0.25);
     float(&mut b, e + 0xe0, 0.5);
     float(&mut b, e + 0xe4, 0.2);
+    word(&mut b, e + 0x4, 0x55);
+    word(&mut b, e + 0x80, 0x66);
     block(&mut b, e + 0xc4, 1, 0x288);
     word(&mut b, 0x288, 0x77);
     float(&mut b, 0x288 + 0x8, 1.0);
@@ -138,6 +140,7 @@ fn damage_information_reads_vitality_stun_recharge_and_sections() {
     assert!(near(d.shield_minimum_stun_damage, 2.0) && near(d.shield_stun_time, 5.0) && near(d.shield_recharge_time, 2.0));
     assert!(near(d.shield_damaged_threshold, 0.25));
     assert!(near(d.shield_recharge_velocity, 0.5) && near(d.health_recharge_velocity, 0.2));
+    assert_eq!((d.indirect_material, d.shield_material), (0x55, 0x66), "the indirect and shield material names");
     assert_eq!(d.sections.len(), 1);
     assert_eq!(d.sections[0].name, 0x77);
     assert!(near(d.sections[0].vitality_percentage, 1.0) && near(d.sections[0].stun_time, 3.0));

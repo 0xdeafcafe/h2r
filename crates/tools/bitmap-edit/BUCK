@@ -62,6 +62,24 @@ workspace_test(
 )
 
 workspace_test(
+    name = "editor",
+    crate = "editor",
+    crate_root = "crates/tools/bitmap-edit/tests/editor.rs",
+    description = "The Textures tool's canvas of h2-editor: tiled RGBA8 layers with shared-tile undo snapshots, brush, fill and adjust tools, resampling, PNG in and out and dirty-rectangle tracking (docs/tools/mesh-edit/modeling.md)",
+    features = [],
+    manifest = "crates/tools/bitmap-edit",
+    package = "bitmap-edit",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//build/third-party/rust:png",
+        "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
+        ":bitmap-edit",
+    ],
+)
+
+workspace_test(
     name = "history",
     crate = "history",
     crate_root = "crates/tools/bitmap-edit/tests/history.rs",

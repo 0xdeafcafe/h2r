@@ -16,6 +16,7 @@
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
 //! | `materials` | (optionally) the global materials sheet (`matg`) whose elements a build appends to its globals' materials, ported ([`crate::sandbox_globals::append_materials`]) |
+//! | `damage` | (optionally) the globals sheet (`matg`) whose damage table a build merges into its globals' damage table ([`crate::sandbox_globals::merge_damage_table`]) |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
 //! (docs/games/h1/asset-store.md, "Mixed sandboxes").
@@ -100,6 +101,8 @@ struct Doc {
     scoreboard: Option<PickDoc>,
     #[serde(default)]
     materials: Option<PickDoc>,
+    #[serde(default)]
+    damage: Option<PickDoc>,
     #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
@@ -318,6 +321,11 @@ pub struct Sandbox {
     /// own values (Halo 3's, ported). `None`: a build of a level whose tags
     /// index past Halo 2's materials appends each element's Halo 2 alias.
     pub materials: Option<TagKey>,
+    /// The globals sheet (`matg`, `h3_convert::player_globals`) whose
+    /// damage table a build merges into its globals' damage table, so
+    /// Halo 2's own damage reads this game's armour modifiers. `None`
+    /// leaves the level's own table.
+    pub damage: Option<TagKey>,
     pub roles: IndexMap<String, Row>,
     pub characters: IndexMap<String, CharRow>,
     pub aliases: BTreeMap<String, String>,
@@ -478,6 +486,10 @@ impl Sandbox {
             Some(p) => Some(sheet("materials", p, "matg", "the materials sheet is a globals tag")?),
             None => None,
         };
+        let damage = match &doc.damage {
+            Some(p) => Some(sheet("damage", p, "matg", "the damage table sheet is a globals tag")?),
+            None => None,
+        };
         let mut roles = IndexMap::new();
         for (name, r) in &doc.roles {
             let row = format!("roles.{name}");
@@ -549,6 +561,7 @@ impl Sandbox {
             globals,
             scoreboard,
             materials,
+            damage,
             roles,
             characters,
             aliases: doc.aliases,
@@ -605,6 +618,7 @@ impl Sandbox {
             [
                 ("scoreboard", self.scoreboard.as_ref()),
                 ("materials", self.materials.as_ref()),
+                ("damage", self.damage.as_ref()),
                 ("player.alarms.multiplayer", self.player_alarms[0].as_ref()),
                 ("player.alarms.campaign", self.player_alarms[1].as_ref()),
             ]
@@ -807,6 +821,7 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
                 "globals" => s.globals = GlobalSheets::default(),
                 "scoreboard" => s.scoreboard = None,
                 "materials" => s.materials = None,
+                "damage" => s.damage = None,
                 "player.alarms.multiplayer" => s.player_alarms[0] = None,
                 _ => s.player_alarms[1] = None,
             }
@@ -1004,6 +1019,9 @@ impl Resolved {
             // Halo 3's ported global materials: surface physics, as the
             // health model, follow the gameplay axis.
             materials: gameplay.materials.clone(),
+            // Halo 3's damage table: how damage reads armour, as the
+            // health model, follows the gameplay axis.
+            damage: gameplay.damage.clone(),
             player_multiplayer: bipeds.player_multiplayer.clone(),
             player_campaign: bipeds.player_campaign.clone(),
             player_arms: weapons.player_arms.clone(),

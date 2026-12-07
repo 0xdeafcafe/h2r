@@ -4,8 +4,8 @@
 use std::collections::HashMap;
 
 use super::*;
-use crate::damage_steps::fake::{Fake as FakeStep, NoTags};
-use crate::damage_steps::{Applied, DamageSteps, Phase, Vitals};
+use crate::damage_steps::DamageSteps;
+use crate::damage_steps::fake::Fake as FakeStep;
 use crate::lights::block_on;
 
 const RECORD: u32 = 0x6000;
@@ -46,8 +46,6 @@ struct Fake {
     model: MovementModel,
     steps: DamageSteps,
     format: TagFormat,
-    /// What `strike_scales` answers.
-    scales: crate::damage_steps::Scales,
 }
 
 impl Fake {
@@ -64,7 +62,6 @@ impl Fake {
             model: MovementModel::Halo2,
             steps: DamageSteps::default(),
             format: TagFormat::Halo2,
-            scales: Default::default(),
         };
         // The record: tag 1, no pending marker, no source.
         f.write_u32(RECORD, 1);
@@ -148,13 +145,8 @@ impl InstanceHost for Fake {
     fn strike_format(&self, _: u32) -> TagFormat {
         self.format
     }
-    fn strike_tags(&self) -> Option<&dyn TagBytes> {
-        Some(&NoTags)
-    }
-    fn strike_scales(&mut self, body_at: u32) -> crate::damage_steps::Scales {
-        // Only the victim's body is asked about.
-        assert_eq!(body_at, body_of(A));
-        self.scales
+    fn strike_aftermath(&mut self, victim: Datum, _: u32, _: u32, step: &dyn crate::damage_steps::DamageStep) {
+        self.calls.push(format!("aftermath {:#x} {}", victim.raw(), step.model()));
     }
     async fn chain_weight(&mut self, object: Datum, next: Datum, _: u32) -> f32 {
         self.calls.push(format!("chain_weight {:#x} {:#x}", object.raw(), next.raw()));
@@ -335,72 +327,51 @@ fn a_parent_chain_past_the_limit_is_a_named_panic() {
 }
 
 /// A Halo 3 match whose victim `A` is a biped in Halo 3's format, with a step
-/// registered that answers the hit below.
-fn routed(f: &mut Fake) -> Applied {
+/// registered that claims it.
+fn routed(f: &mut Fake) {
     with_info(f, 1);
     f.model = MovementModel::Halo3;
     f.format = TagFormat::Halo3;
-    let hit = Applied {
-        vitals: Vitals { body: 0.5, shield: 0.25, body_stun: 4, shield_stun: 6 },
-        shield_removed: 0.75,
-        body_hit: 0.5,
-        body_removed: 0.25,
-        remaining: 0.125,
-        shield_depleted: true,
-        shield_lock: false,
-        killed: true,
-    };
-    f.steps.register(Arc::new(FakeStep { model: MovementModel::Halo3, applied: hit, shield: Phase::Idle, body: Phase::Idle }));
+    f.steps.register(Arc::new(FakeStep { model: MovementModel::Halo3 }));
     f.write_u8(body_of(A) + body::KIND, 0);
-    hit
 }
 
 #[test]
-fn a_claimed_biped_has_its_shield_and_body_split_by_the_registered_step() {
+fn a_claimed_biped_takes_halo_2s_shield_and_body_damage_then_the_steps_aftermath() {
     let mut f = Fake::new();
     routed(&mut f);
     run(&mut f, A);
-    // Halo 2's shield and body damage never run; the sections' apply and the
-    // notice still do, and the step's depletion is Halo 2's.
     assert_eq!(
         f.calls,
         [
             "scale",
+            "shield_damage 0xe2000001",
             "notice 0xe2000001",
             "apply 0xe2000001 1",
-            "shield_depleted 0xe2000001",
-            "parent_notice 0xe2000001",
+            "body_damage 0xe2000001",
+            "aftermath 0xe2000001 halo3",
             "build_report 0xe2000001",
             "apply_report 0xe2000001"
         ]
     );
-    let b = body_of(A);
-    assert_eq!((f.read_u32(b + body::F_EC), f.read_u32(b + body::F_F0)), (0.5f32.to_bits(), 0.25f32.to_bits()));
-    assert_eq!((f.read_u16(b + body::BODY_STUN), f.read_u16(b + body::SHIELD_STUN)), (4, 6));
-    // The kill is pending for the update to deplete.
-    assert_eq!(f.read_u16(b + body::FLAGS) & body_flag::PENDING_KILL, body_flag::PENDING_KILL);
-    // The frame's three floats carry the shares.
-    assert_eq!((f.read_u32(FRAME + frame::OUT_A), f.read_u32(FRAME + frame::OUT_B)), (0.75f32.to_bits(), 0.5f32.to_bits()));
-    // The body's loss and what is left of the amount.
-    assert_eq!((f.read_u32(FRAME + frame::OUT_C), f.read_u32(FRAME + frame::SCALE)), (0.25f32.to_bits(), 0.125f32.to_bits()));
 }
 
 #[test]
-fn a_hit_that_skips_the_shield_still_reaches_the_step_for_the_body() {
+fn a_hit_that_skips_the_shield_still_leaves_the_aftermath_of_the_body() {
     // Halo 2's gates (the record's bit 5 here: the shield is skipped) are the
-    // instance's; the step is told which of the two take the hit, and the
-    // fixed answer still ends the shield.
+    // instance's; the body still takes the hit, and the aftermath follows it.
     let mut f = Fake::new();
     routed(&mut f);
     f.write_u32(RECORD + rec::FLAGS, 1 | 0x20);
     run(&mut f, A);
-    assert!(!f.calls.iter().any(|c| c.starts_with("shield_damage") || c.starts_with("body_damage")), "{:?}", f.calls);
-    assert!(f.calls.contains(&"shield_depleted 0xe2000001".to_string()), "{:?}", f.calls);
+    assert!(!f.calls.iter().any(|c| c.starts_with("shield_damage")), "{:?}", f.calls);
+    let body = f.calls.iter().position(|c| c == "body_damage 0xe2000001").expect("the body damage");
+    assert_eq!(f.calls[body + 1], "aftermath 0xe2000001 halo3", "{:?}", f.calls);
 }
 
 #[test]
-fn the_step_is_only_asked_when_the_match_the_kind_and_the_format_say_so() {
-    // Each of these is Halo 2's maths, unchanged.
+fn the_aftermath_runs_only_when_the_match_the_kind_and_the_format_say_so() {
+    // Each of these is Halo 2's damage with nothing after it.
     let cases: [(&str, fn(&mut Fake)); 4] = [
         ("a Halo 2 match", |f| f.model = MovementModel::Halo2),
         ("a Halo 1 match", |f| f.model = MovementModel::Halo1),
@@ -418,104 +389,4 @@ fn the_step_is_only_asked_when_the_match_the_kind_and_the_format_say_so() {
             "{what}"
         );
     }
-}
-
-/// A registered step that keeps the last hit it was told and answers a
-/// fixed one.
-struct Spy {
-    applied: Applied,
-    seen: Arc<std::sync::Mutex<Option<crate::damage_steps::Strike>>>,
-}
-
-/// A registered step that keeps the scales its strike carried.
-struct ScaleSpy(std::sync::Arc<std::sync::Mutex<Option<crate::damage_steps::Scales>>>);
-
-impl crate::damage_steps::DamageStep for Spy {
-    fn model(&self) -> MovementModel {
-        MovementModel::Halo3
-    }
-    fn serves(&self, kind: crate::movement::Kind) -> bool {
-        kind == crate::movement::Kind::Biped
-    }
-    fn claims(&self, format: TagFormat) -> bool {
-        format == TagFormat::Halo3
-    }
-    fn apply(&self, _: &dyn TagBytes, strike: &crate::damage_steps::Strike, _: Vitals) -> Result<Applied, crate::damage_steps::Unported> {
-        *self.seen.lock().unwrap() = Some(*strike);
-        Ok(self.applied)
-    }
-    fn recharge(&self, _: &dyn TagBytes, _: &crate::damage_steps::Tick, _: Vitals) -> Result<crate::damage_steps::Recharged, crate::damage_steps::Unported> {
-        Err("unused")
-    }
-}
-
-impl crate::damage_steps::DamageStep for ScaleSpy {
-    fn model(&self) -> MovementModel {
-        MovementModel::Halo3
-    }
-    fn serves(&self, kind: crate::movement::Kind) -> bool {
-        kind == crate::movement::Kind::Biped
-    }
-    fn claims(&self, format: TagFormat) -> bool {
-        format == TagFormat::Halo3
-    }
-    fn apply(&self, _: &dyn TagBytes, strike: &crate::damage_steps::Strike, _: Vitals) -> Result<Applied, crate::damage_steps::Unported> {
-        *self.0.lock().unwrap() = Some(strike.scales);
-        Ok(FakeStep::NO_HIT)
-    }
-    fn recharge(&self, _: &dyn TagBytes, _: &crate::damage_steps::Tick, _: Vitals) -> Result<crate::damage_steps::Recharged, crate::damage_steps::Unported> {
-        Err("unused")
-    }
-}
-
-#[test]
-fn the_step_is_told_the_records_hit_material_and_the_depletion_in_progress() {
-    let mut f = Fake::new();
-    let hit = routed(&mut f);
-    let seen = Arc::new(std::sync::Mutex::new(None));
-    f.steps = DamageSteps::default();
-    f.steps.register(Arc::new(Spy { applied: hit, seen: seen.clone() }));
-    // The chain loop copies the section's or marker's word into `+7c`; the
-    // record's word at the time of the hit is what the step reads.
-    f.write_u16(body_of(A) + body::FLAGS, body_flag::SHIELD_EFFECT);
-    f.write_u16(INFO + info::WORD_CE, 7);
-    run(&mut f, A);
-    let strike = seen.lock().unwrap().expect("the step ran");
-    assert!(strike.shield_down);
-    assert_eq!(strike.material, 7);
-}
-
-#[test]
-fn a_depletion_that_asks_for_the_lock_holds_the_shield_stun_at_its_cap() {
-    let mut f = Fake::new();
-    let hit = routed(&mut f);
-    f.steps = DamageSteps::default();
-    f.steps.register(Arc::new(FakeStep {
-        model: MovementModel::Halo3,
-        applied: Applied { shield_lock: true, ..hit },
-        shield: Phase::Idle,
-        body: Phase::Idle,
-    }));
-    run(&mut f, A);
-    assert_eq!(f.read_u16(body_of(A) + body::SHIELD_STUN), SHIELD_LOCK);
-    // Without the lock the step's own stun stays.
-    let mut g = Fake::new();
-    routed(&mut g);
-    run(&mut g, A);
-    assert_eq!(g.read_u16(body_of(A) + body::SHIELD_STUN), 6);
-}
-
-#[test]
-fn the_registered_step_is_handed_the_hosts_scales_for_the_victim() {
-    let mut f = Fake::new();
-    with_info(&mut f, 1);
-    f.model = MovementModel::Halo3;
-    f.format = TagFormat::Halo3;
-    f.write_u8(body_of(A) + body::KIND, 0);
-    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
-    f.steps.register(Arc::new(ScaleSpy(seen.clone())));
-    f.scales = crate::player_traits::PlayerTraits { health: 2.0, shield: 1.5, ..Default::default() }.scales();
-    run(&mut f, A);
-    let got = seen.lock().unwrap().expect("the step ran");
-    assert_eq!((got.resistance, got.shield_cap, got.shield), (Some(2.0), Some(1.5), 1.0));
 }
