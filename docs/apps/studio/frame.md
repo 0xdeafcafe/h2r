@@ -115,6 +115,7 @@ Bar controls use one helper per kind. The standard specifies their colours, stat
 | Action | Perform the named verb immediately | `ghost` on bars, `primary_action_off` for the scenario run command, `action` in forms |
 | Menu | Open a list | `menu`, `status_menu`, `field_menu` for inspector values |
 | Rich menu | A menu of commands, settings and options, each row with its icon, title, explainer and shortcut ([Menus](design-standards.md#menus)) | `rich_menu`, `rich_rows`, `rich_row`, `rich_tiles` |
+| Menu bar | The menus of the global bar and of the World toolbar act as one bar: hover to switch, Left and Right to step ([Menus](design-standards.md#menus)) | `controls::Bar` (`ui/controls/menu_bar.rs`) |
 | Picker | Open a dialog or placement chooser | `picker` |
 | Status | Read the current state | `readout` |
 | Toggle | Turn a setting on or off | `toggle`, `switch` |
