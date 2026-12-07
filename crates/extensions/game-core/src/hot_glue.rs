@@ -205,6 +205,15 @@ fn declare_cloud_params(hub: &hot_render::Hub) {
             }
         });
     }
+    // The painted cloud layers the map's item lists (clouds.md, "The
+    // painted clouds"): on, they draw nothing while the volumetric layer
+    // draws; off, both sets draw, for an A/B.
+    hub.declare_toggle_with(
+        "clouds.hide_painted",
+        true,
+        "the sky's painted cloud layers under the volumetric clouds (off: both draw)",
+        sky_clouds::set_hide_painted,
+    );
 }
 
 /// The layers whose structure parts the native stages draw, each a listed
