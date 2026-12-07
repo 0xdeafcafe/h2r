@@ -243,6 +243,19 @@ impl VrTuning {
                 self.stream.render_scale
             ));
         }
+        if !self.stream.overscan_deg.is_finite() || !(0.0..=Stream::MAX_OVERSCAN_DEG).contains(&self.stream.overscan_deg) {
+            return Err(format!("stream.overscan_deg must be in 0..{}, not {}", Stream::MAX_OVERSCAN_DEG, self.stream.overscan_deg));
+        }
+        for (axis, name) in ["width", "height"].into_iter().enumerate() {
+            let cap = self.stream.eye_cap[axis];
+            if !(Stream::MIN_EYE_CAP[axis]..=Stream::MAX_EYE_CAP[axis]).contains(&cap) {
+                return Err(format!(
+                    "stream.eye_cap {name} must be in {}..{}, not {cap}",
+                    Stream::MIN_EYE_CAP[axis],
+                    Stream::MAX_EYE_CAP[axis]
+                ));
+            }
+        }
         self.arm_ik.check()?;
         self.own_body.check()
     }
@@ -259,10 +272,25 @@ pub struct Stream {
     /// size and sends it unwarped; above 1 draws larger and squeezes the
     /// edges into the encoded eye (`gfx::foveation`), which raises the
     /// centre's sharpness and the GPU's time by the square of the number
-    /// (1.4 is about twice the pixels). The default is the largest that
-    /// fits the GPU in a 72 Hz frame at the default VR Resolution
-    /// (`gfx::foveation::scale_for_budget`).
+    /// (1.4 is about twice the pixels). The default is 1.4, the
+    /// reference scale (`gfx::foveation::RENDER_SCALE`): the centre's
+    /// sharpness is worth the draw time at the stream's frame rate
+    /// (`gfx::foveation::scale_for_budget` gives the largest that fits
+    /// a 72 Hz frame).
     pub render_scale: f32,
+    /// The margin drawn around each eye past the headset's field of view,
+    /// in degrees on every side: the picture is shown 100 to 150 ms after
+    /// its pose, and a head turning at 80 to 100 degrees a second moves
+    /// that far, so the margin keeps the picture's edge outside the view.
+    /// It costs encoded resolution (the encoded eye is capped:
+    /// `eye_cap`). `vr.projection.set` overrides it for a session.
+    pub overscan_deg: f32,
+    /// The largest encoded eye, width and height in pixels at VR
+    /// Resolution 100; the row's percentage scales it (125 by default).
+    /// The recommended extent grown by the margin is fitted inside it,
+    /// aspect kept. The two eyes side by side are twice the width, which
+    /// the headset's decoder must take (`codec.c`'s `MAX_W`).
+    pub eye_cap: [u32; 2],
 }
 
 impl Stream {
@@ -270,11 +298,18 @@ impl Stream {
     /// close its curve at (`gfx::foveation::Axis::new`).
     pub const MIN_RENDER_SCALE: f32 = 1.0;
     pub const MAX_RENDER_SCALE: f32 = 2.0;
+    /// The widest margin (`xr_projection::MAX_OVERSCAN_DEGREES`).
+    pub const MAX_OVERSCAN_DEG: f32 = 30.0;
+    /// The eye cap's bounds, width then height: the smallest a stream is
+    /// worth, and the headset's recommended eye width and the tallest the
+    /// decoder's frame (`codec.c`) takes.
+    pub const MIN_EYE_CAP: [u32; 2] = [256, 256];
+    pub const MAX_EYE_CAP: [u32; 2] = [2064, 2304];
 }
 
 impl Default for Stream {
     fn default() -> Self {
-        Self { render_scale: 1.0 }
+        Self { render_scale: 1.4, overscan_deg: 20.0, eye_cap: [1568, 1840] }
     }
 }
 
@@ -1098,6 +1133,22 @@ mod tests {
 
     /// The shipped values, as the constants they replaced held them.
     #[test]
+    fn the_stream_margin_and_encoded_size_are_tuning_values_with_bounds() {
+        let d = Stream::default();
+        assert_eq!((d.overscan_deg, d.eye_cap), (20.0, [1568, 1840]));
+        let t = VrTuning::parse("stream:\n  overscan_deg: 8\n  eye_cap: [1200, 1400]\n").unwrap();
+        assert_eq!((t.stream.overscan_deg, t.stream.eye_cap), (8.0, [1200, 1400]));
+        for bad in ["-1", "31", ".nan"] {
+            let e = VrTuning::parse(&format!("stream:\n  overscan_deg: {bad}\n")).unwrap_err();
+            assert!(e.contains("stream.overscan_deg"), "{bad}: {e}");
+        }
+        for bad in ["[100, 1400]", "[2100, 1400]", "[1200, 2400]"] {
+            let e = VrTuning::parse(&format!("stream:\n  eye_cap: {bad}\n")).unwrap_err();
+            assert!(e.contains("stream.eye_cap"), "{bad}: {e}");
+        }
+    }
+
+    #[test]
     fn the_stream_render_scale_is_one_to_two_and_a_file_can_set_it() {
         let t = VrTuning::parse("stream:\n  render_scale: 1.4\n").unwrap();
         assert_eq!(t.stream.render_scale, 1.4);
@@ -1139,7 +1190,7 @@ mod tests {
         let h = t.haptics;
         assert_eq!((h.min_freq, h.max_freq, h.gate), (60.0, 1000.0, 0.01));
         assert_eq!((h.heavy_freq, h.light_freq, h.rumble_floor), (35.0, 90.0, 0.02));
-        assert_eq!(t.stream.render_scale, 1.0);
+        assert_eq!(t.stream.render_scale, 1.4);
         assert_eq!((t.bench.ipd_m, t.bench.fov), (0.064, [-0.92, 0.92, 0.85, -0.85]));
         assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
         assert_eq!((t.eye_height.below_m, t.eye_height.above_m), (0.67, 0.5));

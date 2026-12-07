@@ -37,12 +37,6 @@ pub enum Key {
     ColorPrimaries,
     TransferFunction,
     YCbCrMatrix,
-    /// One reference frame (the sidecar's `-max_ref_frames 1`); set when
-    /// the OS has the property.
-    ReferenceBufferCount,
-    /// `PrioritizeEncodingSpeedOverQuality` (macOS 13): the encoder's
-    /// speed hint, the sidecar's `-prio_speed 1`.
-    PrioritizeSpeed,
 }
 
 /// The stream's frame rate, and the key interval in frames: one a second
@@ -70,8 +64,6 @@ pub fn properties(mbps: u32) -> Vec<(Key, Value, bool)> {
         (Key::ColorPrimaries, Value::Colour(Colour::Primaries709), false),
         (Key::TransferFunction, Value::Colour(Colour::TransferSrgb), false),
         (Key::YCbCrMatrix, Value::Colour(Colour::Matrix709), false),
-        (Key::ReferenceBufferCount, Value::Int(1), false),
-        (Key::PrioritizeSpeed, Value::Bool(true), false),
     ]
 }
 
@@ -204,7 +196,6 @@ mod tests {
         let props = properties(60);
         let get = |key| props.iter().find(|p| p.0 == key).map(|p| p.1).expect("a property");
         assert_eq!(get(Key::RealTime), Value::Bool(true));
-        assert_eq!(get(Key::PrioritizeSpeed), Value::Bool(true));
         assert_eq!(get(Key::AllowFrameReordering), Value::Bool(false));
         assert_eq!(get(Key::MaxFrameDelayCount), Value::Int(0));
         assert_eq!(get(Key::AverageBitRate), Value::Int(60_000_000));
@@ -222,8 +213,6 @@ mod tests {
                     | Key::ColorPrimaries
                     | Key::TransferFunction
                     | Key::YCbCrMatrix
-                    | Key::ReferenceBufferCount
-                    | Key::PrioritizeSpeed
             );
             assert_eq!(*essential, !optional, "{key:?}");
         }

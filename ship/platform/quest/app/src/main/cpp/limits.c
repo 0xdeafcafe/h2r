@@ -12,7 +12,8 @@
 #include <string.h>
 
 // The largest frame and rate the game's stream asks of the decoder
-// (EYE_CAP in crates/extensions/game-vr/src/head_pose_server.rs, two eyes).
+// (`eye_cap` in crates/extensions/game-vr/src/head_pose_server.rs, two eyes;
+// the default stream is 3920x2300).
 #define PROBE_W 4096
 #define PROBE_H 2304
 #define PROBE_FPS 72

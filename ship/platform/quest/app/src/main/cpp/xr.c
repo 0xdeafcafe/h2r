@@ -31,6 +31,11 @@
 
 static PFN_xrCreatePassthroughFB xrCreatePassthroughFB_fn;
 static PFN_xrCreatePassthroughLayerFB xrCreatePassthroughLayerFB_fn;
+// XR_FB_display_refresh_rate, when the runtime has it: the stream is made
+// for 72 Hz (the game draws at half of it), so ask for it by name.
+static PFN_xrEnumerateDisplayRefreshRatesFB xrEnumerateDisplayRefreshRatesFB_fn;
+static PFN_xrGetDisplayRefreshRateFB xrGetDisplayRefreshRateFB_fn;
+static PFN_xrRequestDisplayRefreshRateFB xrRequestDisplayRefreshRateFB_fn;
 
 // The loader exports this; its header prototype hides behind the
 // extension-prototypes gate, so it is spelled here.
@@ -171,10 +176,11 @@ static int make_instance(void) {
     info.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
 
     // Enumerate the runtime's optional extensions before creating the instance.
-    const char *exts[2 + sizeof touch_profiles / sizeof touch_profiles[0]];
+    const char *exts[3 + sizeof touch_profiles / sizeof touch_profiles[0]];
     uint32_t ext_count = 0;
     exts[ext_count++] = XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME;
     bool passthrough = false;
+    bool refresh_rate = false;
     memset(touch_profile_enabled, 0, sizeof touch_profile_enabled);
     touch_profile_enabled[0] = true;
     uint32_t next = 0;
@@ -194,6 +200,11 @@ static int make_instance(void) {
                                                 XR_FB_PASSTHROUGH_EXTENSION_NAME)) {
                         passthrough = true;
                         exts[ext_count++] = XR_FB_PASSTHROUGH_EXTENSION_NAME;
+                    }
+                    if (!refresh_rate && !strcmp(props[i].extensionName,
+                                                 XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)) {
+                        refresh_rate = true;
+                        exts[ext_count++] = XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME;
                     }
                     for (size_t p = 1; p < sizeof touch_profiles / sizeof touch_profiles[0]; p++) {
                         const char *extension = touch_profiles[p].extension;
@@ -217,8 +228,35 @@ static int make_instance(void) {
         xrGetInstanceProcAddr(g_instance, "xrCreatePassthroughLayerFB",
             (PFN_xrVoidFunction *)&xrCreatePassthroughLayerFB_fn);
     }
-    LOGI("xr: instance up (passthrough %d)", passthrough);
+    if (refresh_rate) {
+        xrGetInstanceProcAddr(g_instance, "xrEnumerateDisplayRefreshRatesFB",
+            (PFN_xrVoidFunction *)&xrEnumerateDisplayRefreshRatesFB_fn);
+        xrGetInstanceProcAddr(g_instance, "xrGetDisplayRefreshRateFB",
+            (PFN_xrVoidFunction *)&xrGetDisplayRefreshRateFB_fn);
+        xrGetInstanceProcAddr(g_instance, "xrRequestDisplayRefreshRateFB",
+            (PFN_xrVoidFunction *)&xrRequestDisplayRefreshRateFB_fn);
+    }
+    LOGI("xr: instance up (passthrough %d, display refresh rate %d)", passthrough, refresh_rate);
     return passthrough ? 0 : 1; // 1: up, but no passthrough
+}
+
+/// The display rate the stream is made for, in Hz.
+#define WANTED_DISPLAY_HZ 72.0f
+
+/// Asks the runtime for [`WANTED_DISPLAY_HZ`] and logs the rate before and
+/// after. A runtime without the extension keeps its own default.
+static void request_display_rate(void) {
+    if (!xrRequestDisplayRefreshRateFB_fn || !xrGetDisplayRefreshRateFB_fn) {
+        LOGI("xr: no display refresh rate extension; the runtime's rate stands");
+        return;
+    }
+    float before = 0.0f;
+    xrGetDisplayRefreshRateFB_fn(g_session, &before);
+    XrResult r = xrRequestDisplayRefreshRateFB_fn(g_session, WANTED_DISPLAY_HZ);
+    float after = 0.0f;
+    xrGetDisplayRefreshRateFB_fn(g_session, &after);
+    LOGI("xr: display refresh rate %.0f Hz, asked for %.0f Hz (%s), now %.0f Hz",
+         before, WANTED_DISPLAY_HZ, xrstr(r), after);
 }
 
 static int make_session(XrSystemId system, bool passthrough) {
@@ -891,6 +929,7 @@ int xr_run(void) {
                                 XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO});
                     if (r == XR_SUCCESS) {
                         running = true;
+                        request_display_rate();
                         // A new run of the session starts from nothing: no
                         // picture's mode, no screen position, no answer.
                         began_ms = view_now_ms();
