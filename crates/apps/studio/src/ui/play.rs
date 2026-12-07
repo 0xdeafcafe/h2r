@@ -269,7 +269,10 @@ impl PlayUi {
         if walkthrough {
             self.play.request(Request::StartWalkthrough);
         } else if held {
+            // Play from rest mounts the simulation in the same game and
+            // picture and drops the player where the Editor camera looks.
             app.world_release();
+            self.play.request(Request::PlayHere);
         } else {
             self.play.request(Request::StartOwn);
         }
@@ -700,6 +703,41 @@ impl PlayUi {
     }
 
     /// T over the viewport teleports the player to the point under the cursor.
+    /// Whether the World's Render view waits for the game: Render is the
+    /// running game's picture alone, so until it shows (booting) or when it
+    /// cannot start, the World says so in one line, never Studio's own frame
+    /// in its place (docs/apps/studio/frame.md, "One World").
+    pub(super) fn render_waits(&self, app: &App) -> bool {
+        app.world_view == crate::app::world_view::WorldView::Render
+            && app.pairing.live_world
+            && app.frame.world.asked == Source::Game
+            && app.areas.mode != crate::app::bsp_areas::AreaMode::Geometry
+            && !self.show_engine_picture(app)
+    }
+
+    /// The Render view's one line in place of the picture: the game's
+    /// reason it did not start with **Retry**, else the quiet
+    /// `Preparing the live view of <level>…`.
+    pub(super) fn render_wait(&mut self, ui: &Ui, app: &mut App) {
+        let [w, h] = ui.content_region_avail();
+        let at = ui.cursor_pos();
+        let level = app.session.map_name().unwrap_or("the level").to_owned();
+        let text = match &app.pairing.start_failure {
+            Some(why) => format!("The game did not start: {why}"),
+            None => play::preparing(&level),
+        };
+        let [tw, th] = ui.calc_text_size(&text);
+        ui.set_cursor_pos([at[0] + ((w - tw) * 0.5).max(8.0), at[1] + (h * 0.5 - th).max(8.0)]);
+        ui.text_wrapped(&text);
+        crate::ui::controls::record_overlay(&text, ui.item_rect_min(), [tw, th]);
+        if app.pairing.start_failure.is_some() {
+            ui.set_cursor_pos([at[0] + ((w - 80.0) * 0.5).max(8.0), ui.cursor_pos()[1] + 6.0]);
+            if theme::button(ui, "Retry##render-retry", theme::ButtonKind::Secondary) {
+                self.play.retry_rest(app);
+            }
+        }
+    }
+
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
         let Some([x, y, w, h]) = rect else { return };
         if let Some(text) = self.world_loading(app) {

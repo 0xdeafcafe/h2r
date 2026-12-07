@@ -365,6 +365,19 @@ pub(crate) mod fake {
                 reload(params);
                 Ok(json!({"mode":"in_place","hash":"invented","reasons":[],"tick":20}))
             });
+            // The game's sim gate (`game_core::sim_mount`): mounted until
+            // told otherwise, the agent told each change.
+            let mount = rec(crate::play::SIM_MOUNT);
+            let mounted = Arc::new(AtomicBool::new(true));
+            let told = agent.clone();
+            agent.add_method(crate::play::SIM_MOUNT, Access::Act, move |params| {
+                let params = mount(params);
+                if let Some(on) = params["mounted"].as_bool() {
+                    mounted.store(on, Ordering::Relaxed);
+                    told.set_unmounted(!on);
+                }
+                Ok(json!({"mounted": mounted.load(Ordering::Relaxed)}))
+            });
             let rescan = rec(agent_proto::method::MAPS_RESCAN);
             agent.add_method(agent_proto::method::MAPS_RESCAN, Access::Act, move |params| {
                 rescan(params);

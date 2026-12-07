@@ -798,10 +798,11 @@ static HOLDER: std::sync::Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = std::sync
 /// `h2 play --editor [--editor-hold]`: a tool holds this game. The level
 /// boots straight in with no loading screen: no campaign loading widget
 /// ([`loading_widget::eligible`]) and no loading draw or cache-copy
-/// percentage (`render_bridge::loading_share::quiet`). With `hold` the game
-/// pauses as the level loads, and the tool resumes it (`session.resume`)
-/// when it wants the level to run (docs/apps/studio/game-view.md, "Own
-/// mode" and "No loading screens").
+/// percentage (`render_bridge::loading_share::quiet`). With `hold` the
+/// level's load unmounts the simulation (`sim_mount`): the game draws every
+/// frame and ticks nothing, and the tool mounts it (`sim.mount`) when it
+/// wants the level to run (docs/apps/studio/game-view.md, "Own mode", "Sim
+/// unmounted" and "No loading screens").
 pub fn set_editor(hold: bool) {
     EDITOR.store(true, Ordering::Relaxed);
     HOLD.store(hold, Ordering::Relaxed);

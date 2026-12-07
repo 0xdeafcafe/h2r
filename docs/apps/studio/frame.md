@@ -745,24 +745,28 @@ window waits the same way (`App::patches_write`).
 
 ## One World
 
-The scenario viewport draws the open map with the game's renderer on
-Studio's device (Draft, the `world.source` default). Studio starts no game
-for it: opening a map or changing tabs queues no start. Play asks for the
-running game's frames (`world.source` `game` does the same); the viewport
-keeps its own frame until they match this scenario, and Stop gives it back at once while the game
-stays loaded, paused ([game-view.md](game-view.md), "Play and the warm game"). Opening geometry
+The scenario viewport draws the open map two ways. **Edit** draws it
+with the game's renderer on Studio's device, no game running (Draft).
+**Render** is the running game's own picture: opening a map starts its
+game in the background with the simulation unmounted, and the Render
+view shows that game's frames, on the editor camera
+([game-view.md](game-view.md#the-game-at-rest)). Play mounts the
+simulation in that game; Stop unmounts it and the picture goes on. Opening geometry
 or entering Block-out brings the local editor forward while the test keeps
 running. **Play here** in Block-out brings the test forward at the camera's
 ground point.
 
 The World has two views, chosen in the View menu (`app/world_view.rs`,
-`view.lighting`'s `view`). Both draw the level through the game's
-renderer; Edit only adds the editor's overlays over that frame:
+`view.lighting`'s `view`). Choosing one sets `world.source`
+(`Source::of_view`):
 
 | View | The level | Over it |
 |---|---|---|
-| **Render** (the default) | the game's renderer | nothing |
-| **Edit** | the same frame | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`) |
+| **Render** (the default) | the running game's picture (`world.source` `game`), sim at rest until Play | the game's editor marks (selection, volumes, spawns: [game-view.md](game-view.md#follow-the-open-map)) |
+| **Edit** | the game's renderer in Studio's process (`world.source` `draft`) | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`) |
+
+With `game.settings {live_world: false}` no game starts and Render draws
+Studio's own frame, as Edit does, with no overlays.
 
 The Lighting looks are the game renderer's own views, pickable in both
 views (`scenario_edit::native_view::Lighting::debug_mode`, put in force
@@ -777,9 +781,9 @@ for the frame by `level_frame::Look::debug`):
 
 Neither view runs the simulation: the level, its placements and objects
 stand at rest, with no AI, physics or scripts, until Play
-([game-view.md](game-view.md), "Play and the warm game").
+([game-view.md](game-view.md#play-and-the-warm-game)).
 
-The picture is the game's own renderer's: with a native world, the world,
+Edit's picture is the game's own renderer's: with a native world, the world,
 the collision and the placed objects are stages of a
 `level_frame::LevelFrame`, which `native_render::Renderer` draws on the UI's
 own `wgpu` device (`viewport/level.rs`, `LevelView::applies`): layer 1 and
@@ -831,7 +835,9 @@ The camera flies (right mouse, WASD) and the sun's
 handle drags over this picture in every state: there is one view, Studio's
 own, and Play is not needed for either. It is drawn at the pane's pixel size
 (the pane's points times the display scale), the lens fitted to that aspect
-(`level_frame::fit_aspect`), so nothing stretches.
+(`level_frame::fit_aspect`), so nothing stretches. The lens is the Camera
+menu's **Field of view**, 70 degrees across 4:3 by default, the measure
+the game's `render.view` takes ([game-view.md](game-view.md#follow-the-open-map)).
 
 A map with no native world draws no level, only the edit view's overlays.
 The popped-out Game window draws through the main window's

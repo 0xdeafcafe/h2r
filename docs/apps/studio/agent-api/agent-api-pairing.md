@@ -72,8 +72,10 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   for the follow-up prompt. A stale offer or mismatched map identity
   returns `REFUSED` with the reason.
   `game.settings` reads or sets `pause_while_editing` (default false),
-  `keep_game_loaded` (default true: Stop pauses Studio's own game and keeps it
-  for the next Play) and `spawn` (`auto`, `level`, `resume`, `camera` or
+  `keep_game_loaded` (default true: Stop keeps Studio's own game, at rest or
+  paused, for the next Play), `live_world` (default true: opening a map
+  starts its game at rest for the Render view, [game-view.md](../game-view.md#the-game-at-rest))
+  and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
   `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
   the warm game"). `game.stop` ends the game even when it would be kept.

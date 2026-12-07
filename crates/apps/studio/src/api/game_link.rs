@@ -71,9 +71,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_SETTINGS,
-        "Read or set the playtest spawn, pause on editor focus and whether Stop keeps the game loaded, paused, for the next Play (default true)",
-        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean"}"#,
-        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean"}"#,
+        "Read or set the playtest spawn, pause on editor focus, whether Stop keeps the game loaded for the next Play (default true), and whether opening a map boots its game at rest for the Render view (live_world, default true)",
+        r#"{"spawn?":"auto|level|resume|camera|selection","pause_while_editing?":"boolean","keep_game_loaded?":"boolean","live_world?":"boolean"}"#,
+        r#"{"spawn":"auto|level|resume|camera|selection","pause_while_editing":"boolean","keep_game_loaded":"boolean","live_world":"boolean"}"#,
         r#"{"keep_game_loaded":false}"#,
     ),
     def(
@@ -259,6 +259,9 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if p.get("keep_game_loaded").is_some() {
                 app.pairing.keep_game_loaded = p.bool("keep_game_loaded")?;
             }
+            if p.get("live_world").is_some() {
+                app.pairing.live_world = p.bool("live_world")?;
+            }
             app.pairing.spawn = spawn;
             let name = match spawn {
                 None => "auto",
@@ -271,6 +274,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "spawn": name,
                 "pause_while_editing": app.pairing.pause_while_editing,
                 "keep_game_loaded": app.pairing.keep_game_loaded,
+                "live_world": app.pairing.live_world,
             }))
         }
         m::GAME_EDIT => {

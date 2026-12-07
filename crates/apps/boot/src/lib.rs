@@ -1741,11 +1741,16 @@ fn run_configured(
         a.agent
             .collision_traces()
             .bind(&loaded.runtime, lockstep_on || film.is_some());
+        // `sim.mount`: the simulation mounted or not (game-view.md, "Sim
+        // unmounted").
+        game::sim_mount::install_method(&a.agent);
         if level_boot::hold_requested() {
-            // An editor-mode game boots frozen: the level's load pauses it
-            // (level_boot::set_editor).
-            let agent = a.agent.clone();
-            level_boot::set_holder(Arc::new(move || agent.hold()));
+            // An editor-mode game boots at rest: the level's load unmounts
+            // the simulation, so it draws every frame and ticks nothing
+            // until the tool mounts it (level_boot::set_editor).
+            level_boot::set_holder(Arc::new(|| {
+                game::sim_mount::set_mounted(false);
+            }));
         }
         agent::editor::install(&a.agent, editor_link.clone());
         agent::editor::install_scene(&a.agent, editor_link.clone());

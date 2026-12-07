@@ -28,6 +28,15 @@ pub enum Source {
 }
 
 impl Source {
+    /// What the World view asks for: Render the running game's picture
+    /// (when Studio boots one, `live`), Edit Studio's own frame.
+    pub fn of_view(view: super::world_view::WorldView, live: bool) -> Source {
+        match view {
+            super::world_view::WorldView::Render if live => Source::Game,
+            _ => Source::Draft,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Source::Game => "game",

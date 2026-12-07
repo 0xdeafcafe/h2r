@@ -952,6 +952,18 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         actions.push(Action::SetFlySpeed(speed));
     }
     ui.set_item_tooltip("How fast the free camera flies, in world units a second");
+    theme::menu_group(ui, "Field of view", width);
+    let mut fov = app.camera_fov();
+    ui.set_next_item_width(width);
+    if ui
+        .slider_config("##camera-fov", crate::camera::MIN_FOV, crate::camera::MAX_FOV)
+        .display_format(dear_imgui_rs::NumericFormat::new("%.0f°").expect("a valid float format"))
+        .flags(SliderFlags::ALWAYS_CLAMP)
+        .build(&mut fov)
+    {
+        actions.push(Action::SetCameraFov(fov));
+    }
+    ui.set_item_tooltip("The camera's lens, measured as the game measures it (across a 4:3 view; 70 is the game's own). Edit and the game's picture draw the same lens");
     theme::menu_group(ui, "Mode", width);
     let mode = app.pairing.camera.mode;
     let at = CameraMode::ALL.iter().position(|m| *m == mode).unwrap_or(0);

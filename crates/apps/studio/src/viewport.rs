@@ -299,6 +299,19 @@ pub(crate) fn pick_click(
     actions.push(stack[at].clone());
 }
 
+/// Where the pointer is for [`ViewportView::camera_input`]: over the
+/// picture or not, Alt held, a gizmo in use, the mouse in points, the ray
+/// under it and the picture's height in points.
+#[derive(Clone, Copy)]
+pub(crate) struct CameraPointer {
+    pub hovered: bool,
+    pub alt: bool,
+    pub using_gizmo: bool,
+    pub mouse: [f32; 2],
+    pub ray: scenario_edit::geometry::Ray,
+    pub height: f32,
+}
+
 /// What the GPU side the viewport needs while the UI is built.
 pub struct Gpu<'a> {
     pub device: &'a wgpu::Device,
@@ -886,70 +899,7 @@ impl ViewportView {
 
         // Camera: right button looks and flies, Alt + left orbits, middle
         // pans, the wheel dollies (or sets the fly speed while flying).
-        if hovered && !self.whole.ate_right() && ui.is_mouse_clicked(MouseButton::Right) {
-            self.flying = true;
-        }
-        if !ui.is_mouse_down(MouseButton::Right) {
-            self.flying = false;
-        }
-        if hovered && alt && !using_gizmo && ui.is_mouse_clicked(MouseButton::Left) {
-            self.alt_press = Some(m);
-            let pivot = app
-                .session
-                .selection_sphere()
-                .map(|(c, _)| c)
-                .or_else(|| app.session.surface_hit_visible(&ray, &app.layers))
-                .unwrap_or(app.session.camera().target);
-            self.camera.begin_orbit(pivot);
-            self.orbiting = true;
-        }
-        if !ui.is_mouse_down(MouseButton::Left) {
-            self.orbiting = false;
-        }
-        if hovered && ui.is_mouse_clicked(MouseButton::Middle) {
-            self.panning = true;
-        }
-        if !ui.is_mouse_down(MouseButton::Middle) {
-            self.panning = false;
-        }
-        let k = |key| if ui.is_key_down(key) { 1.0 } else { 0.0 };
-        let keys = if self.flying {
-            [
-                k(Key::D) - k(Key::A),
-                k(Key::E) - k(Key::Q),
-                k(Key::W) - k(Key::S),
-            ]
-        } else {
-            [0.0; 3]
-        };
-        if self.camera_world != Some(app.session.world_rev()) {
-            self.camera.reset();
-            self.camera_world = Some(app.session.world_rev());
-        }
-        let input = camera::Input {
-            dt: io.delta_time(),
-            mouse: io.mouse_delta(),
-            wheel: if (hovered || self.flying) && !self.whole.ate_wheel() {
-                io.mouse_wheel()
-            } else {
-                0.0
-            },
-            fly: self.flying,
-            orbit: self.orbiting,
-            pan: self.panning,
-            keys,
-            fast: io.key_shift(),
-            height: size[1],
-        };
-        self.camera.speed = app.fly_speed();
-        self.camera
-            .update_shared(app.session.camera_mut(), &input, app.pairing.camera.mode);
-        app.set_fly_speed(self.camera.speed);
-        // A glide or a fly easing out moves with no input: keep drawing
-        // (crate::perf::Redraw).
-        if self.camera.moving() {
-            crate::perf::keep_drawing("camera");
-        }
+        self.camera_input(ui, app, CameraPointer { hovered, alt, using_gizmo, mouse: m, ray, height: size[1] });
 
         // The ray under the cursor before the camera moved this frame, as
         // the cursor's hover above.
@@ -1136,6 +1086,79 @@ impl ViewportView {
             aspect,
         };
         self.gizmo_at(ui, app, &at, shown)
+    }
+
+    /// The camera's mouse and keys, over the World's picture whichever
+    /// draws it (Studio's Edit view or the game's picture): right button
+    /// looks and flies, Alt + left orbits, middle pans, the wheel dollies
+    /// (or sets the fly speed while flying). The game's picture follows the
+    /// moved camera through `render.view` (`play::camera`).
+    pub(crate) fn camera_input(&mut self, ui: &Ui, app: &mut App, at: CameraPointer) {
+        let io = ui.io();
+        if at.hovered && !self.whole.ate_right() && ui.is_mouse_clicked(MouseButton::Right) {
+            self.flying = true;
+        }
+        if !ui.is_mouse_down(MouseButton::Right) {
+            self.flying = false;
+        }
+        if at.hovered && at.alt && !at.using_gizmo && ui.is_mouse_clicked(MouseButton::Left) {
+            self.alt_press = Some(at.mouse);
+            let pivot = app
+                .session
+                .selection_sphere()
+                .map(|(c, _)| c)
+                .or_else(|| app.session.surface_hit_visible(&at.ray, &app.layers))
+                .unwrap_or(app.session.camera().target);
+            self.camera.begin_orbit(pivot);
+            self.orbiting = true;
+        }
+        if !ui.is_mouse_down(MouseButton::Left) {
+            self.orbiting = false;
+        }
+        if at.hovered && ui.is_mouse_clicked(MouseButton::Middle) {
+            self.panning = true;
+        }
+        if !ui.is_mouse_down(MouseButton::Middle) {
+            self.panning = false;
+        }
+        let k = |key| if ui.is_key_down(key) { 1.0 } else { 0.0 };
+        let keys = if self.flying {
+            [
+                k(Key::D) - k(Key::A),
+                k(Key::E) - k(Key::Q),
+                k(Key::W) - k(Key::S),
+            ]
+        } else {
+            [0.0; 3]
+        };
+        if self.camera_world != Some(app.session.world_rev()) {
+            self.camera.reset();
+            self.camera_world = Some(app.session.world_rev());
+        }
+        let input = camera::Input {
+            dt: io.delta_time(),
+            mouse: io.mouse_delta(),
+            wheel: if (at.hovered || self.flying) && !self.whole.ate_wheel() {
+                io.mouse_wheel()
+            } else {
+                0.0
+            },
+            fly: self.flying,
+            orbit: self.orbiting,
+            pan: self.panning,
+            keys,
+            fast: io.key_shift(),
+            height: at.height,
+        };
+        self.camera.speed = app.fly_speed();
+        self.camera
+            .update_shared(app.session.camera_mut(), &input, app.pairing.camera.mode);
+        app.set_fly_speed(self.camera.speed);
+        // A glide or a fly easing out moves with no input: keep drawing
+        // (crate::perf::Redraw).
+        if self.camera.moving() {
+            crate::perf::keep_drawing("camera");
+        }
     }
 
     /// The gizmo on the primary selection over the Game panel's picture,

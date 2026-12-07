@@ -35,6 +35,39 @@ pub const DOLLY_STEP: f32 = 0.15;
 /// Nearer than this, dollying pushes the focus point ahead instead.
 pub const MIN_DISTANCE: f32 = 1.0;
 
+/// The World camera's lens when the editor starts, in the game's own
+/// measure: horizontal degrees across the guest's 4:3 view (`render.view`'s
+/// `fov`, `game_core::spectator_view::vertical_fov`), so Edit and the
+/// game's picture draw the same lens (docs/apps/studio/frame.md, "The
+/// World camera's lens"). 70 is the game's own free-camera lens: 55.7
+/// degrees vertical, kept at any picture shape (Hor+).
+pub const DEFAULT_FOV: f32 = 70.0;
+/// The narrowest and widest lens the setting takes, the same measure.
+pub const MIN_FOV: f32 = 30.0;
+pub const MAX_FOV: f32 = 110.0;
+
+/// The vertical field, radians, of a lens of `fov` horizontal degrees
+/// across 4:3, as the game turns `render.view`'s `fov` into its view
+/// record's (`spectator_view::vertical_fov`).
+pub fn vertical_of(fov: f32) -> f32 {
+    2.0 * ((fov.to_radians() * 0.5).tan() * 0.75).atan()
+}
+
+/// The lens, horizontal degrees across 4:3, of a vertical field of
+/// `fov_y` radians: [`vertical_of`]'s inverse.
+pub fn lens_of(fov_y: f32) -> f32 {
+    (2.0 * ((fov_y * 0.5).tan() / 0.75).atan()).to_degrees()
+}
+
+/// Puts the editor's lens of `fov` on `camera`: the World camera's
+/// vertical field, unless the camera is the game's exact view (Game
+/// camera keeps the game's own lens) or orthographic (no lens).
+pub fn apply_lens(camera: &mut Camera, fov: f32) {
+    if camera.exact.is_none() && camera.ortho.is_none() {
+        camera.fov_y = vertical_of(fov);
+    }
+}
+
 /// One frame of input for the camera.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Input {

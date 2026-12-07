@@ -349,6 +349,11 @@ struct State {
     shutdown: bool,
     /// The game thread is inside the pause loop, holding the tick.
     holding: bool,
+    /// The simulation is unmounted (`game_core::sim_mount`): the game runs
+    /// no ticks and draws every frame. Its level is loaded, not loading;
+    /// game methods are answered between slices and a deferred answer is
+    /// polled there without waiting for a tick ([`Agent::set_unmounted`]).
+    unmounted: bool,
     /// Methods the host answers, by name.
     host: BTreeMap<String, (Access, HostMethod)>,
     connection_reads: BTreeMap<String, ConnectionRead>,
@@ -1009,6 +1014,25 @@ impl Agent {
         self.lock().paused.is_some()
     }
 
+    /// The simulation was unmounted (`true`) or mounted again: an
+    /// editor-mode game at rest runs no ticks while it draws, so the agent
+    /// reads its level between slices and settles what waits for a drawn
+    /// frame there (docs/extensions/agent/agent-api-session.md, "Sim
+    /// unmounted").
+    pub fn set_unmounted(&self, on: bool) {
+        let mut s = self.lock();
+        if s.unmounted != on {
+            s.unmounted = on;
+            // Ticks start again from here: not stale at once.
+            s.last_tick = (!on).then(Instant::now);
+        }
+    }
+
+    /// Whether the simulation is unmounted ([`Self::set_unmounted`]).
+    pub fn is_unmounted(&self) -> bool {
+        self.lock().unmounted
+    }
+
     /// After each game tick, on the game's thread. Answers everything
     /// queued, settles waits, and blocks here while paused, answering
     /// requests as they arrive. True when a `state.*` save or load is due
@@ -1174,12 +1198,13 @@ impl State {
     }
 
     fn ticking(&self) -> bool {
-        self.last_tick.is_some_and(|t| t.elapsed() < TICK_STALE)
+        !self.unmounted && self.last_tick.is_some_and(|t| t.elapsed() < TICK_STALE)
     }
 
     fn phase_now(&self) -> Phase {
-        // Without the tick observer there are no ticks to go by.
-        if !self.no_tick_hook && !self.ticking() && !self.holding {
+        // Without the tick observer there are no ticks to go by. An
+        // unmounted simulation runs none in a loaded level.
+        if !self.no_tick_hook && !self.ticking() && !self.holding && !self.unmounted {
             return Phase::Loading;
         }
         // The main menu's background runs as a cutscene of its own
@@ -1506,7 +1531,9 @@ impl State {
                 self.deferred.push(d);
                 continue;
             }
-            let fresh = self.ticks == d.from_ticks && !d.paused_safe;
+            // With the simulation unmounted no tick comes: the poll runs at
+            // each slice (a drawn frame is what it waits for).
+            let fresh = self.ticks == d.from_ticks && !d.paused_safe && !self.unmounted;
             let out = if fresh {
                 None
             } else {
