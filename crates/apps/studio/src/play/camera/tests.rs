@@ -99,6 +99,30 @@ fn free_takes_the_editors_lens_and_editor_is_the_default() {
     assert_eq!(cam.mode(), Mode::Editor);
 }
 
+/// Outside Play there is one camera, the editor's: a Free view left from
+/// an earlier choice gives way to it, so moving the editor camera moves the
+/// game's picture. A Free view placed at a pose (a cinematic,
+/// `game.camera` with an `eye`) stays. Play offers Spartan and Free cam.
+#[test]
+fn outside_play_the_editor_camera_is_the_only_camera() {
+    use crate::play::warm::PlayState;
+    let t = Temp::new("camera-one-at-rest");
+    let mut game = StageGame::new(&t.0);
+    let mut cam = Sync::default();
+    cam.choose(Mode::Free, None);
+    cam.editor_at_rest(PlayState::Idle);
+    assert_eq!(cam.mode(), Mode::Editor);
+    assert_eq!(cam.step(&mut game, at(1.0)), Ok(true));
+    assert_eq!(cam.step(&mut game, at(2.0)), Ok(true), "the moved camera reaches the game");
+    assert_eq!(game.params("render.view").last().unwrap()["eye"], json!([2.0, 2.0, 3.0]));
+
+    cam.choose(Mode::Free, at(9.0));
+    cam.editor_at_rest(PlayState::Idle);
+    assert_eq!(cam.mode(), Mode::Free, "a placed view stays");
+
+    assert_eq!(Mode::PLAY.map(Mode::label), ["Spartan", "Free cam"]);
+}
+
 #[test]
 fn a_refused_call_is_tried_again_and_names_the_game() {
     let t = Temp::new("camera-refused");
@@ -142,13 +166,28 @@ fn modes_parse_by_name() {
 fn the_lens_sent_is_the_viewports_in_the_games_measure_at_any_aspect() {
     // The game's own lens: 70 across 4:3 is 55.7 degrees vertical.
     let camera = Camera { fov_y: crate::camera::vertical_of(70.0), ..Camera::default() };
-    for aspect in [1.0, 4.0 / 3.0, 16.0 / 9.0, 2.4] {
+    for aspect in [4.0 / 3.0, 16.0 / 9.0, 2.4, 1920.0 / 800.0] {
         let pose = Pose::of(&camera, aspect).unwrap();
         assert!((pose.fov - 70.0).abs() < 1e-3, "{aspect}: {}", pose.fov);
-        // The game keeps the vertical field (Hor+): the panel's camera for
-        // the pose has the viewport's vertical lens back at any aspect.
+        // A picture as wide as 4:3 or wider keeps the vertical field: the
+        // panel's camera for the pose has the viewport's vertical lens back.
         let back = pose.camera(aspect);
         assert!((back.fov_y - camera.fov_y).abs() < 1e-4);
+    }
+    // A narrower picture keeps the 4:3 horizontal lens and grows the
+    // vertical one (`canvas_fit::Lens::for_window`), so the lens sent is
+    // the smaller one whose drawn vertical field is the viewport's, and
+    // the pose's camera draws that field back.
+    for (w, h) in [(1218.0f32, 1202.0f32), (1.0, 1.0), (3.0, 4.0)] {
+        let aspect = w / h;
+        let pose = Pose::of(&camera, aspect).unwrap();
+        assert!(pose.fov < 70.0, "{aspect}: {}", pose.fov);
+        let drawn = pose.camera(aspect).fov_y;
+        assert!((drawn - camera.fov_y).abs() < 1e-4, "{aspect}");
+        // The game's horizontal field there is the lens's 4:3 one.
+        let across = (drawn * 0.5).tan() * aspect;
+        let lens = (crate::camera::vertical_of(pose.fov) * 0.5).tan() * (4.0 / 3.0);
+        assert!((across - lens).abs() < 1e-3, "{aspect}: {across} {lens}");
     }
     // As the game turns it into its view record
     // (`spectator_view::vertical_fov`).

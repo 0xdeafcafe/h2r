@@ -779,8 +779,9 @@ impl ViewportView {
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.shown = Some(rect);
         let labelled = labels_selection(app);
-        // The render view draws the game's frame alone: no labels, gizmos,
-        // selection or edit overlays (docs/apps/studio/frame.md, "One World").
+        // Both views draw the editor's overlays (docs/apps/studio/frame.md,
+        // "One World"); Render's, over the game's picture, are
+        // `picture_overlays`.
         let edit = app.world_view.overlays();
         let captions = {
             let _t = crate::perf::span("viewport.labels");
@@ -1199,6 +1200,23 @@ impl ViewportView {
     pub fn picture_labels(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) -> Vec<[f32; 4]> {
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.picture_marks.draw(ui, app, camera, rect, labels_selection(app))
+    }
+
+    /// The Edit view's layer overlays over the game's picture at `origin`,
+    /// `size`, seen from `camera`: the live link's players and paths, the
+    /// cinematics' camera points, decals, readiness, encounters, the game
+    /// setup's marks and the place tools' scatter and arcs. All are drawn
+    /// on the CPU through the draw list, with the picture's camera.
+    pub fn picture_overlays(&mut self, ui: &Ui, app: &mut App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) {
+        let rect = [origin[0], origin[1], size[0], size[1]];
+        let (live, _) = self.live_scene.shown(app);
+        live.overlay(ui, camera, rect);
+        cinematics::overlay(ui, app, camera, rect);
+        decals::overlay(ui, app, camera, rect);
+        readiness::overlay(ui, app, camera, rect);
+        encounters::overlay(ui, app, camera, rect);
+        game_setup::overlay(ui, app, camera, rect);
+        place_tools::overlay(ui, app, camera, origin, size);
     }
 
     /// The selection's bracket and label over the game's picture, clear

@@ -69,6 +69,10 @@ totals.
   submission and give an earlier view a later view's bytes.
 - Paths that do not run under Dynamic still make per-frame buffers: the
   Vibey object shadow tiles (`frame_graph::shadows`, `SunShadows::uniforms`).
+- The layer passes that sample engine textures make their texture group
+  once per views they bind (`FogSet::supply`, `WaterSet::groups_for`),
+  not once per run and view of a frame: a scene with refracting or
+  glass materials made a group per such pass every frame.
 - A kept group holds what it binds alive until it goes: a material's
   accumulation groups keep an old target's texture across a resize until
   four newer keys push it out.

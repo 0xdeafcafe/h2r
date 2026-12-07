@@ -187,8 +187,12 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(i) = controls::segmented(ui, &shading, "viewport-shading", at) {
         actions.push(Action::SetLighting(scenario_edit::native_view::Lighting::ALL[i]));
     }
+    ui.set_item_tooltip("How both views draw the level: the game's look, or one of its debug views");
 
     bake_row(ui, app, actions);
+
+    // The game's lighting, under Shading: its one home (frame.md, "One World").
+    super::play::lighting_rows(ui, app, width);
 
     theme::menu_group(ui, "Presets", width);
     let left = ui.cursor_screen_pos()[0];
