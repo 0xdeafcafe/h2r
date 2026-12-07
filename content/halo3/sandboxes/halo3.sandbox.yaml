@@ -49,7 +49,11 @@ scoreboard: { group: nhdt, path: 'halo3\ui\chud\scoreboard_h3_hud' }
 materials: { group: matg, path: 'halo3\globals\materials' }
 roles:
   # Roles Halo 1 and Halo 2 share.
-  weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle', also: ['halo3\objects\weapons\rifle\smg\smg'] }
+  weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle' }
+  # The SMG is its own weapon, dual-wieldable (Halo 3's weapon flags 22 and
+  # 23 are kept, as Halo 2's SMG has them); halo2.sandbox.yaml and
+  # halo1.sandbox.yaml send it to their automatic rifle.
+  weapon.smg:              { group: weap, path: 'halo3\objects\weapons\rifle\smg\smg' }
   weapon.rifle.battle:     { group: weap, path: 'halo3\objects\weapons\rifle\battle_rifle\battle_rifle' }
   weapon.carbine:          { group: weap, path: 'halo3\objects\weapons\rifle\covenant_carbine\covenant_carbine' }
   weapon.pistol:           { group: weap, path: 'halo3\objects\weapons\pistol\magnum\magnum' }
@@ -116,6 +120,11 @@ roles:
   vehicle.wraith:            { group: vehi, path: 'halo3\objects\vehicles\wraith\wraith' }
   vehicle.turret.shade:      { group: vehi, path: 'halo3\objects\vehicles\shade\shade' }
   vehicle.turret.machinegun: { group: vehi, path: 'halo3\objects\weapons\turret\machinegun_turret\machinegun_turret' }
+  # The detached turrets: the `weap` tags a player carries after tearing a
+  # turret off its mount (h3_sim::detach). Same paths as the vehicles above,
+  # in the other group. No map places them; Halo 2 and Halo 1 drop them.
+  weapon.turret.machinegun:  { group: weap, path: 'halo3\objects\weapons\turret\machinegun_turret\machinegun_turret' }
+  weapon.turret.plasma:      { group: weap, path: 'halo3\objects\weapons\turret\plasma_cannon\plasma_cannon' }
   # The Prowler (`mauler`) over the Ghost, the plasma cannon turret over
   # Halo 2's Covenant turret, Sandtrap's Elephant (`behemoth`) over the
   # Scorpion. Halo 2 and Halo 1 send the Prowler to the Ghost and the

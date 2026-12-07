@@ -77,14 +77,61 @@ cones) rebuild and read back.
 fields in the same order: flags (`+0`, the same bits), kind (`+2`, 0 to 3),
 next decal (`+8`), radius bounds (`+0x18`), two colours (`+0x34`, `+0x40`),
 lifetime and decay time bounds (`+0x78`, `+0x80`, seconds), bitmap
-(`+0xd8`), and 16.0 at `+0xfc` (Halo 2's `+0xa4`). `rebuild::decal` writes
-them from Halo 1, the bitmap converted by `h1_assets::bitmaps`, the next
-decal converted in turn, and the layer (Halo 1's 0 to 3 select Halo 2's 2,
-4, 5, 1; [role-audit.md](role-audit.md)); overlap limit and optional scale
-take definition defaults. All 916 decals on the disc's maps rebuild.
+(`+0xd8`), and 16.0 at `+0xfc` (Halo 2's `+0xa4`). Halo 1's layer (`+4`:
+primary, secondary, light, alpha tested, water) and framebuffer blend
+function (`+0xc0`, `h1::decal_blend`) have one Halo 2 field between them:
+the layer, which is the decal's pass mode and so its blend
+([native-decals.md](../../../engine/native-render/objects/native-decals.md#effective-render-state)).
+`rebuild::decal` writes the fields from Halo 1, the bitmap converted by
+`h1_assets::bitmaps`, the next decal converted in turn, and the layer
+`rebuild::decal_layer` picks; overlap limit and optional scale take
+definition defaults.
+
+| Halo 1 layer | Halo 1 blend | Halo 2 layer (mode) | Halo PC decals (V) | Retail Halo 2 decal of the name (V, Ascension) |
+|---|---|---|---|---|
+| primary | double multiply | 2 double multiply | burns, chars, bullet holes (108) | `plasma_burn`, `grenade_char`, `dirt_pistol`: 2 |
+| primary | multiply | 3 multiply | blood splats (30) | `blood_splat`, `blood_elite_splat`: 3 |
+| primary | component max | 4 maximum | glowing blood (18) | `blood_grunt_splat`: 4 |
+| primary | add | 5 add | none | |
+| primary | alpha blend | 1 lit alpha blend | none | |
+| secondary | add | 4 maximum | plasma inner glows (24) | `plasma_burn_inner_glow`: 4 |
+| light | add | 5 add | plasma outer glows (24) | `plasma_burn_outer_glow`: 5 |
+| alpha tested | any | 1 lit alpha blend | none | |
+
+Subtract, component min, alpha-multiply add and the water layer have no
+Halo 2 mode: such a decal stops the conversion with a named error. The
+Halo PC maps' 204 decals use none of them; the Xbox disc's decal blends
+are not surveyed (`halo1_group_word_survey` with `H1_GROUP=deca`, word
+`0xc0`).
+
+**The picture's alpha.** Halo 2's decal combiners read the texture's
+alpha as coverage in every mode (`decal_material::material`): double
+multiply and multiply lerp the colour to their neutral by `t0.a * tint.a`,
+maximum scales the colour by it, and add writes `(1 - t0.a) * tint.a` as
+the alpha its `ONE / INVSRCALPHA` blend removes from the target. Retail
+Halo 2's decal pictures carry alpha 1 over the sprite (V: `plasma_burn_large`).
+
+Halo 1's colour-only blends never read the source alpha (`h1_render::blend::state`), and its pictures
+hold other values there: Gephyrophobia's `plasma burn large` (DXT3) has
+alpha 0 over the scorch and 0.47 around it (V). Read as coverage, that
+scorch draws nothing in mode 2, and an alpha of 0 on an add decal takes
+the target to black.
+
+So a decal whose blend is neither alpha blend nor
+alpha-multiply add, drawn in modes 2 to 5 (`rebuild::decal_bitmap_opaque`;
+an alpha-tested decal keeps its alpha for mode 1), takes its picture
+converted with every texel opaque (`Converter::opaque_decal_bitmap`,
+`<bitmap>_opaque`, `h1_assets::bitmaps::convert::convert_bitmap_opaque`);
+other users keep the plain conversion. DXT1 colour-key texels stay clear
+(no re-encoding): neutral in modes 2 to 4, and the mode 5 outer glows'
+picture (`plasma burn outer glow`) has none (V).
+
+Tests: `rebuilt_decal_keeps_halo_1s_fields_and_maps_its_layer`,
+`halo1_decal_layer_follows_its_blend_function`,
+`colour_only_halo1_decals_take_opaque_pictures` (`crates/games/h1-objects/src/tests.rs`).
 
 Only a game run shows the lights' brightness against Halo 1's, cone look,
-the duration factor, and the decals' layer and blending.
+the duration factor, and the decals' blending against Halo 1's.
 
 ### Dialogue (`udlg`)
 

@@ -87,6 +87,10 @@ What is not drawn is named once per system in the import report's structure loss
 
 Blended decals join the sorted transparent list as the other blended materials do ([materials.md](materials.md), "Blend modes").
 
+## Effect decals
+
+A weapon effect's `decs` part is not projected by the converter: Halo 2 places it at run time. `effects::decal` converts the system to a Halo 2 `deca` (`Cx::decal` in `arsenal.rs`, written once at the `decs` path): the first `decal_system` element's `radius`, `lifespan` and `decay_time` ranges, `maximum_overlapping`, white tint, and the render method's `base_map` (else `alpha_map`) as the `halo3\<path>.bitm` the bitmap step stored, as a converted `prt3` names its bitmap ([weapons.md](weapons.md), "Effects and sounds"). The effect part is of type `deca`. Halo 2's `deca` draws that bitmap with its own blend, so the render method's blend and parameters, the clamp and cull angles and the distance fade are named losses; the effect's losses list them.
+
 ## Not verified
 
 Rolled up in [import.md](import.md), "What's left".

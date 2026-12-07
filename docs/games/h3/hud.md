@@ -1,7 +1,7 @@
 # Halo 3's HUD on Halo 2's HUD path
 
 Status: Partly built (slice 13 of [import.md](import.md)). `chdt` and `chgd` read as typed tags; the player's and each weapon's HUD plan into Halo 2 `nhdt` widgets laid out as Halo 3's 4:3 view (shield meter at the top centre, grenades side by side at the top left, tracker at the bottom left, weapon panel at the top right, crosshair at the aim point); `h2 import halo3` stores them; the Spartan's biped and the Halo 3 weapons name them; the motion sensor's blips move to Halo 3's centre under the `halo3` HUD; the scoreboard is Halo 3's art fed as Halo 2's, named by the `halo3` sandbox's multiplayer globals. Static sprites and crosshairs draw baked in Halo 3's colours at rest. Not built: the meters' and texts' Halo 3 colours, animations and flashes, overshield layers, spike and fire grenades, zoom-level widgets, messages. Nothing here has been rendered or seen in a game.
-Code: `crates/games/h3-map/src/defs/{chdt,chgd}.txt` (typed tags), `crates/games/h3-convert/src/hud.rs` (read, plan, write), `crates/games/h3-convert/src/characters.rs` (`spartan_biped` names the player HUD), `crates/games/h3-assets/src/ramp.rs` (meter ramps), `crates/apps/cmd-h1/src/h3_store_hud.rs` (the import step), `crates/extensions/game-core/src/{hud,hud_swap}.rs` (style, sensor centre), `scripts/h3-plugin-to-def.py` (plugin to definition file).
+Code: `crates/games/h3-map/src/defs/{chdt,chgd}.txt` (typed tags), `crates/games/h3-convert/src/hud.rs` (read, plan, write), `crates/games/h3-convert/src/characters.rs` (`spartan_biped` names the player HUD), `crates/games/h3-assets/src/ramp.rs` (meter ramps), `crates/apps/cmd-h1/src/h3_store_hud.rs` (the import step), `crates/engine/render-bridge/src/native_hud/{grenades,charge}.rs` (the grenade and charge seams), `crates/engine/sim-objects/src/hud_aux.rs`, `crates/extensions/game-core/src/{hud,hud_swap}.rs` (style, sensor centre), `scripts/h3-plugin-to-def.py` (plugin to definition file).
 Tests: `h3-map/src/tag_tests.rs` (`disc_guardian_hud_tags_say_what_the_hud_is_made_of`), `h3-convert/src/hud_tests.rs`, `h3-convert/src/characters_tests.rs`, `h3-assets/src/ramp.rs`, `game-core/src/{hud,hud_swap_tests}.rs`.
 Switch: the sandbox file's `hud` ([asset-store.md](../h1/asset-store.md), "Settings"); no new environment switch.
 Evidence: [notes/2026-12-06-hud-evidence.md](notes/2026-12-06-hud-evidence.md).
@@ -77,12 +77,12 @@ The centre anchors go through Halo 2's corners, not its centre, because Halo 2's
 | `shield` collection | the meter on input 16 and its border, at the top centre | `plan_unit`; widgets without `shield_available` (the overshield layers) and the flash-only `flahsy` are losses |
 | `in_helmet_top`, `in_helmet_bottom` | the helmet frame's corners and bars, mirrored pairs | `plan_unit` |
 | `motion_sensor` collection | the tracker frame and the 25 m range label | the ping (its sweep) and the meters are losses: Halo 2's sensor draws its own |
-| `grenades` collections, frag and plasma | schematic and count always; the highlight while the type is selected (`h1hud::GRENADE_STATES`) | each type at its own grenade anchor |
+| `grenades` collections (frag, plasma) and the `spike_grenade` and `fire_grenade` collections | schematic and count always; the highlight while the slot is selected (`h1hud::GRENADE_STATES` for frag and plasma, `hud::HIGH_GRENADE_STATES` for spike and firebomb) | each slot at its own grenade anchor |
 | `weapon_stats`, `crosshair` collections of a weapon | the panel's sprites, ammo meter, counts, the crosshair | `plan_weapon`, `h1hud::ACTIVE_WEAPON_STATE` |
 | a weapon's `backpack` collection | the stowed weapon's icon | `hud::BACKPACK_STATE`: shown on word C `0x04`, the stowed weapon's pass ([hud-weapons.md](../h1-runtime/hud-weapons.md)) |
 | A `simple`, `really_simple` or `crosshair` shader | static, baked in its Halo 3 colours through `ui\hud\shaders\player_training` ([Colours](#colours)); else the sprite through `ui\hud\shaders\widget_gradient_flash` | the sprite as authored |
 | A `meter*` shader on an input Halo 2 has | meter, through `ui\hud\shaders\ammo_meter` | a ramp bitmap ([Meters](#meters)) |
-| A `text` widget on a number output | text, through `ui\hud\shaders\text_flash` | input `0x33` reserve, `0x30` loaded, `0x32` battery (`h1hud::weapon_number_input`); a grenade count 20 (frag) or 21 (plasma) |
+| A `text` widget on a number output | text, through `ui\hud\shaders\text_flash` | input `0x33` reserve, `0x30` loaded, `0x32` battery (`h1hud::weapon_number_input`); a grenade count 20 (frag), 21 (plasma), `0x28` (spike) or `0x29` (firebomb) |
 
 ### Gates
 
@@ -97,6 +97,7 @@ Halo 2's meter shader fills where the texture's blue channel is below `hud_input
 | `shield_amount` | 16 (the shield) |
 | `weapon_ammo_loaded` | `0x36` (rounds) **S**: the hud-kit page lists it |
 | `weapon_heat`, `weapon_battery` | `0x31`, `0x38` |
+| `weapon_charge` | `0x2a` (free; answered by the charge seam, below) |
 
 ### The motion sensor
 
@@ -116,6 +117,23 @@ Halo 3 colours each widget in its pixel shader from six colour outputs (`render_
 `h2 import halo3` stores one baked sprite per sprite and colour set, `<halo3 bitmap path>_tint<sequence>_<colours>` (A8R8G8B8, `h3_assets::ramp::baked`). A sprite whose colours are only known while playing (an animation's colour, a team colour, an input other than `zero` or `one`) keeps Halo 2's colour and is named in the report's untinted list.
 
 Not baked: meters (Halo 2's meter shaders colour from their constants, the fill from the ramp's blue) and texts (`text_flash`).
+
+## Grenade slots past Halo 2's two
+
+Halo 2's HUD record carries two grenade counts and a selected type (inputs 20 and 21, word A bits `0x04` and `0x08`), so slots 2 and 3 (spike, firebomb) reach the walk through its seam ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md), "The override seam"):
+
+| Part | Where |
+|---|---|
+| Counts | the grenade step publishes slots 2 and 3 after every change (`h3_sim::grenade` `publish`, `sim_objects::hud_aux`), because the `H3` store is out of the render thread's reach; the slots 0 and 1 and the selected slot are read from the unit body (`hud_aux::grenades_of`) |
+| Seam | `render_bridge::native_hud::grenades`: an input byte `0x28` or `0x29` answers that slot's count as `hud_input1`; a widget whose state word A show bit is `0x4000` or `0x8000` shows while slot 2 or 3 is the unit's selected slot with a count. Registered by the walk on entry; Halo 2 definitions never use either byte or bit |
+| Unit | the local user's player record's unit datum (`+0x2c`), looked up in the frame's object table |
+
+The laser's heat meter is the ordinary heat input (`0x31`, `weapon_heat`). Its charge meter (`weapon_charge`) reads input `0x2a` (`hud::input::CHARGE`), which the render side answers the same way:
+
+| Part | Where |
+|---|---|
+| Charge | the weapon step publishes the charge amount after every trigger run (`h3_sim::weapon` `triggers`, `sim_objects::hud_aux::publish_charge`), forgotten with the weapon (`H3Store::remove`) |
+| Seam | `render_bridge::native_hud::charge`: input byte `0x2a` answers the charge of the unit's held weapon (`hud_aux::charge_of`: the unit's `weapon_index` slot of its `weapons`), 0 to 1, as `hud_input1`. Registered by the walk on entry; Halo 2 definitions never use the byte |
 
 ## The scoreboard
 
@@ -159,12 +177,12 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 | Part | State |
 |---|---|
 | Shield meter and border, helmet frame, tracker frame and 25 m label | planned |
-| Frag and plasma grenades, side by side, counts, selected highlight | planned |
+| Four grenades, side by side, counts, selected highlight | built, not yet seen in game |
 | Weapon panel: icon, ammo meter (ticks), reserve count, divider; stowed weapon's icon; crosshair | planned |
 | Halo 3's colours of static sprites and crosshairs | planned: baked at rest ([Colours](#colours)) |
 | Halo 3's colours of meters and texts | not planned: Halo 2's meter and text shaders colour from their constants |
 | Animations (`chad`: dimming, flashes, ping), warning flashes, overshield layers | not planned: Halo 2's widgets have no animation tags |
-| Spike and fire grenades | not planned: Halo 2 has two grenade types |
+| Spike and fire grenades | built: the plan writes their collections with inputs `0x28`, `0x29` and highlight bits `0x4000`, `0x8000` of state word A; the engine answers both ([Grenade slots](#grenade-slots-past-halo-2s-two)); the pickup flash is not drawn |
 | Zoom-level widgets (scopes, binoculars), `extend_border` | not planned |
 | Scoreboard: both rows' meters and scores, variant name, time left, talking player, arming meter | planned, fed as Halo 2's scoreboard ([The scoreboard](#the-scoreboard)) |
 | Scoreboard possession icons and the viewer's marker | not planned: they follow the drawn score's width |

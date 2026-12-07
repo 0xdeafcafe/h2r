@@ -119,7 +119,20 @@ fn the_rows_give_each_halo3_item_its_halo2_and_halo1_tags() {
     let h1_ar = key(b"weap", "halo1\\weapons\\assault rifle\\assault rifle");
     assert_eq!(rows.role(&ar.key("halo3\\")), Some("weapon.rifle.automatic"));
     assert_eq!(rows.halo2(&ar).unwrap(), h2_smg);
-    assert_eq!(rows.halo2(&smg).unwrap(), h2_smg, "the SMG is an `also` of the automatic rifle");
+    // The SMG is its own weapon under halo3; Halo 2 and Halo 1 alias it to their automatic rifle.
+    assert_eq!(rows.role(&smg.key("halo3\\")), Some("weapon.smg"));
+    assert_eq!(rows.halo2(&smg).unwrap(), h2_smg);
+    assert_eq!(rows.halo1(&smg).unwrap(), h1_ar);
+    // The detached turrets are weapons under halo3, in the group of the weapon and not the vehicle of
+    // the same path; Halo 2 and Halo 1 drop them (Halo 2 has no detach).
+    let mg = weap("objects\\weapons\\turret\\machinegun_turret\\machinegun_turret");
+    let pc = weap("objects\\weapons\\turret\\plasma_cannon\\plasma_cannon");
+    assert_eq!(rows.role(&mg.key("halo3\\")), Some("weapon.turret.machinegun"));
+    assert_eq!(rows.role(&pc.key("halo3\\")), Some("weapon.turret.plasma"));
+    for w in [&mg, &pc] {
+        assert!(rows.halo2(w).unwrap_err().contains("none"));
+        assert!(rows.halo1(w).unwrap_err().contains("none"));
+    }
     assert_eq!(rows.halo1(&ar).unwrap(), h1_ar);
     // Halo 1 has no battle rifle: its alias sends it to the assault rifle.
     let br = weap("objects\\weapons\\rifle\\battle_rifle\\battle_rifle");
@@ -321,10 +334,21 @@ fn the_entry_reads_the_base_map_s_copies_not_the_menu_s_main_files() {
 
 /// A collection of `items`, each entry a weight and a reference.
 fn collection(k: &TagKey, items: &[&TagKey]) -> LooseTag {
+    collection_with(k, items, "")
+}
+
+/// [`collection`] whose entries all name `variant`.
+fn collection_with(k: &TagKey, items: &[&TagKey], variant: &str) -> LooseTag {
     let mut root = node(0xc, 1, vec![(0, Value::Block(1))]);
     root.bytes = vec![0; 0xc];
-    let refs = items.iter().enumerate().map(|(i, k)| (0x10 * i as u32 + 4, Value::Ref((*k).clone())));
-    let entries = node(0x10, items.len() as u32, refs.collect());
+    let mut fields: Vec<(u32, Value)> = Vec::new();
+    for (i, k) in items.iter().enumerate() {
+        fields.push((0x10 * i as u32 + 4, Value::Ref((*k).clone())));
+        if !variant.is_empty() {
+            fields.push((0x10 * i as u32 + 0xc, Value::String(variant.into())));
+        }
+    }
+    let entries = node(0x10, items.len() as u32, fields);
     LooseTag {
         key: k.clone(),
         body: Body::Tree(Tree {
@@ -358,12 +382,43 @@ fn an_item_names_the_multiplayer_collection_that_holds_it_alone() {
         repo.put(&t).unwrap();
     }
     let c = Collections::read(&mut repo).unwrap();
-    assert_eq!(c.of(&smg).unwrap(), smg_c);
-    let e = c.of(&br).unwrap_err();
+    assert_eq!(c.of(&smg, None).unwrap(), smg_c);
+    let e = c.of(&br, None).unwrap_err();
     assert!(e.contains("battle_rifle") && e.contains("no collection"), "{e}");
-    let e = c.of(&camo).unwrap_err();
+    let e = c.of(&camo, None).unwrap_err();
     assert!(e.contains("2 collections") && e.contains("camo_a") && e.contains("camo_b"), "{e}");
-    assert!(c.of(&needler).is_err());
+    assert!(c.of(&needler, None).is_err());
+}
+
+/// The warthog's two collections hold one vehicle tag and differ by the
+/// entry's variant: no variant places the plain one, `gauss` the gauss one.
+#[test]
+fn a_variant_picks_among_collections_holding_the_same_tag() {
+    let hog = key(b"vehi", "objects\\vehicles\\warthog\\warthog");
+    let plain = key(b"vehc", "multiplayer\\single_vehicles\\warthog");
+    let gauss = key(b"vehc", "multiplayer\\single_vehicles\\warthog_gauss");
+    for plain_variant in ["", "default"] {
+        let dir = tempfile::tempdir().unwrap();
+        let mut repo = TagRepo::create(dir.path()).unwrap();
+        for t in [collection_with(&plain, &[&hog], plain_variant), collection_with(&gauss, &[&hog], "gauss")] {
+            repo.put(&t).unwrap();
+        }
+        let c = Collections::read(&mut repo).unwrap();
+        assert_eq!(c.of(&hog, None).unwrap(), plain, "{plain_variant:?}");
+        assert_eq!(c.of(&hog, Some("gauss")).unwrap(), gauss);
+        assert!(c.of(&hog, Some("troop")).unwrap_err().contains("troop"));
+    }
+}
+
+/// The rocket warthog's row names the gauss variant; the plain one none.
+#[test]
+fn the_rocket_warthog_row_carries_its_variant() {
+    let rows = Rows::read(&content()).unwrap();
+    let vehi = |path: &str| Object { group: "vehi".into(), path: path.into() };
+    let gauss = vehi("objects\\vehicles\\warthog\\warthog_gauss");
+    assert_eq!(rows.halo2_variant(&gauss), Some("gauss"));
+    let plain = vehi("objects\\vehicles\\warthog\\warthog");
+    assert_eq!(rows.halo2_variant(&plain), None);
 }
 
 #[test]

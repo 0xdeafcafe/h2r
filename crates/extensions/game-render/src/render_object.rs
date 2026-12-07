@@ -241,11 +241,20 @@ fn ray_json(t: &engine::sim_lightmap::object::trace::Trace) -> serde_json::Value
 }
 
 /// Which arm of the light build (`0x000d4080`, `light::build`) makes the
-/// sampled record: `"halo1"` on a converted Halo 1 level (Halo 1's
-/// `0x91660` at half range), `"default"` otherwise. A `gldf` entry, which
-/// no level names today, is not told apart from the default arm.
+/// sampled record: `"level"` where a game's level source lights the
+/// objects and writes its light over the build's
+/// (`engine::render::level_light`: a Halo 3 level's probes), `"halo1"` on
+/// a converted Halo 1 level (Halo 1's `0x91660` at half range),
+/// `"default"` otherwise. A `gldf` entry, which no level names today, is
+/// not told apart from the default arm.
 fn lighting_arm(f: &ObjectFacts) -> &'static str {
-    if f.halo1_lighting { "halo1" } else { "default" }
+    if engine::render::level_light::claimed().is_some() {
+        "level"
+    } else if f.halo1_lighting {
+        "halo1"
+    } else {
+        "default"
+    }
 }
 
 /// Where the object's record takes its light from, as the setup's refresh
@@ -335,6 +344,7 @@ fn lighting_stage(
         "holds_sample": f.holds_sample,
         "bundle": {"installed": bundle_installed, "answering": bundle_answering},
         "arm": arm,
+        "level_source": engine::render::level_light::claimed(),
         "instance_view": from,
         "sample_point": f.bound_centre, "origin": f.position,
         "scene_block": scene_json, "scene_block_copied": copied,

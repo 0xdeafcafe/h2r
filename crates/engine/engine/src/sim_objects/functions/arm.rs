@@ -27,6 +27,11 @@
 //! register liveness in docs/engine/sim-objects/object-update.md, and the curve arm's
 //! x87 rule). The audit compares what an answer writes.
 //!
+//! **Native exports.** A call whose answer reads an export a registered
+//! game evaluates (`sim_objects::functions::native`, flag bit 31) is always
+//! the evaluator's and never audited: the body knows only the export's
+//! Halo 2 header, which answers 0.
+//!
 //! **Pending audits.** A compared call's prediction waits on a per-thread
 //! stack until a `bab40` body segment returns with `esp` at the
 //! prediction's end. An entry the stack passes over (its return was taken
@@ -150,6 +155,11 @@ pub struct Prediction {
     answer: Answer,
     ecx: u32,
     end_sp: u32,
+    /// The answer read a native export (`sim_objects::functions::native`):
+    /// the body would answer it from the Halo 2 header alone, so the
+    /// evaluator answers it whether or not the take-over is proven, and it
+    /// is never audited.
+    native: bool,
 }
 
 /// What [`enter`] did with a call.
@@ -190,7 +200,7 @@ pub fn enter(cpu: &mut CpuAbi, guest: &mut Guest) -> Step {
         }
     };
     let slot = ANSWERABLE.fetch_add(1, Ordering::Relaxed);
-    if !proven() || slot % AUDIT_EVERY == 0 {
+    if !prediction.native && (!proven() || slot % AUDIT_EVERY == 0) {
         PENDING.with(|p| {
             let mut p = p.borrow_mut();
             if p.len() == PENDING_MAX {
@@ -289,6 +299,37 @@ pub fn function_answer(m: &impl Memory, env: Env, handle: u32, name: u32) -> Res
     Ok(if answer.al != 0 { f32::from_bits(answer.value) } else { 0.0 })
 }
 
+/// The float state the game's code runs under, as the tick's close
+/// evaluates in it ([`tick`]).
+const TICK_ENV: Env = Env { mxcsr: 0x1fa0, x87_control: 0x027f, x87_ready: true };
+
+/// Guest memory behind the tick driver's seam, as the evaluator reads it.
+struct Read<'a>(&'a dyn guest_layout::memory::GuestMemory);
+
+impl Memory for Read<'_> {
+    fn u32(&self, at: u32) -> Option<u32> {
+        self.0.u32(at).ok()
+    }
+    fn u16(&self, at: u32) -> Option<u16> {
+        self.0.u16(at).ok()
+    }
+    fn u8(&self, at: u32) -> Option<u8> {
+        self.0.u8(at).ok()
+    }
+}
+
+/// Once a tick, at the tick's close (`sim_bridge::tick::WorldSeam`): the
+/// objects whose native exports step every tick (`Library::tick`, Halo 1's
+/// accumulators). Nothing before the map's first function value builds the
+/// library, and nothing when no object asks. Returns the objects evaluated.
+pub fn tick(m: &dyn guest_layout::memory::GuestMemory) -> usize {
+    let mut library = LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
+    match library.as_mut() {
+        Some(Some(library)) => library.tick(&Read(m), TICK_ENV),
+        _ => 0,
+    }
+}
+
 /// The evaluator's answer to the call `cpu` is entering.
 fn predict(cpu: &CpuAbi, guest: &Guest) -> Result<Prediction, Decline> {
     let word = |at: u32| guest.u32(at).map_err(|_| Decline::Fault);
@@ -313,6 +354,7 @@ fn predict(cpu: &CpuAbi, guest: &Guest) -> Result<Prediction, Decline> {
         answer,
         ecx: (cpu.ecx & 0x00ff_ffff) | (u32::from(answer.active) << 24),
         end_sp: cpu.esp.wrapping_add(4 + ARGS),
+        native: library.native_answered(),
     })
 }
 

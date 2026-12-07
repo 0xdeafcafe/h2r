@@ -157,6 +157,7 @@ fn source() -> VehicleSource {
         weapons: vec![Some(k(b"weap", "halo3\\objects\\vehicles\\mongoose\\weapon\\mongoose_horn"))],
         regions: names(&["hull", "lf_wheel", "seat"]),
         markers: names(&["fx_headlight", "driver"]),
+        graph_modes: Vec::new(),
     }
 }
 
@@ -200,8 +201,8 @@ fn a_vehicle_takes_halo_3_seats_drive_and_points_over_the_template() {
     assert!(matches!(seats[1].get("unit_hud_interface"), Some(Val::Block(b)) if b.is_empty()));
     assert_eq!(seats[0].get("invisible_seat_region_index"), Some(&Val::Int(2)));
     assert_eq!(seats[1].get("invisible_seat_region_index"), Some(&Val::Int(-1)));
-    assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d)") && l.contains("0x40000000")), "{losses:?}");
-    assert!(losses.iter().any(|l| l.contains("seat 1 (mongoose_p)") && l.contains("0x2000000")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d)") && l.contains("prevents weapon stowing")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("seat 1 (mongoose_p)") && l.contains("closes early opens late")), "{losses:?}");
     // Friction point: material and region by name.
     assert_eq!(r.at("friction_points[0].collision_material_index"), Some(&Val::Int(1)));
     assert_eq!(r.at("friction_points[0].region_index"), Some(&Val::Int(1)));
@@ -546,6 +547,45 @@ fn a_vehicle_of_another_type_has_the_extension_at_its_defaults() {
     assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
 }
 
+/// Fields Halo 3 has under the same name and unit are carried into the
+/// root; one it lacks keeps the template's.
+#[test]
+fn the_shared_vehicle_fields_carry_when_halo_3_has_them() {
+    let mut src = source();
+    src.root.extend(fields(VEHICLE_FIELDS, &[("maximum_flipping_angular_velocity", num(4.5)), ("blur_speed", num(7.0))]));
+    src.root.remove("crouch_transition_time");
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(float(&r, "maximum_flipping_angular_velocity"), 4.5);
+    assert_eq!(float(&r, "blur_speed"), 7.0);
+}
+
+/// A drive number Halo 2 stands still or divides on, at zero in Halo 3's
+/// block, is named and left at the template's; a good one is not.
+#[test]
+fn a_drive_that_could_not_move_is_named_and_keeps_the_template() {
+    let jeep = DRIVE_FIELDS.iter().find(|(b, _)| *b == "human_jeep_type").unwrap().1;
+    let good = fields(jeep, &[
+        ("engine_moment", num(2000.0)),
+        ("engine_maximum_angular_velocity", num(6.0)),
+        ("wheel_circumferance", num(5.0)),
+    ]);
+    assert!(drive_problems("human_jeep_type", &good).is_empty());
+    let mut bad = good.clone();
+    bad.insert("wheel_circumferance".into(), num(0.0));
+    assert_eq!(drive_problems("human_jeep_type", &bad), vec!["wheel_circumferance"]);
+    assert!(drive_problems("turret_type", &bad).is_empty(), "a turret does not drive");
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let mut src = source();
+    src.drive = bad;
+    let (_, losses) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    assert!(losses.iter().any(|l| l.contains("wheel_circumferance is not above zero")), "{losses:?}");
+    src.gears = Vec::new();
+    let (_, losses) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    assert!(losses.iter().any(|l| l.contains("has no gears")), "{losses:?}");
+}
+
 // ---- the disc -------------------------------------------------------------------
 
 /// A Halo 2 template of each vehicle type, made from the definition (the
@@ -575,7 +615,7 @@ fn synthetic(key: &TagKey) -> std::result::Result<LooseTag, String> {
 /// mongoose, ghost, banshee, scorpion, wraith and machine-gun turret
 /// convert: each `vehi` and chain lays out for the store, the warthog's
 /// variants attach its turrets, the physics model is one body of Halo 3's
-/// mass, and every seat keeps its Halo 3 label.
+/// mass, and every seat has a label, a marker the model has (or none) and a flag word Halo 2 reads.
 ///
 /// ```sh
 /// H3_ISO=disc/halo3.iso H2_DISC=disc/halo2.iso cargo xtask test -p h3_convert --disc
@@ -727,4 +767,52 @@ fn disc_riverworld_hornet_and_chopper_convert_with_the_extension() {
             eprintln!("  {k}: {l}");
         }
     }
+}
+
+#[test]
+fn seat_flags_keep_bits_0_to_18_and_name_the_rest() {
+    // Driver, gunner, allow-AI-noncombatants and boarding are kept as they are.
+    let kept = (1 << 2) | (1 << 3) | (1 << 10) | (1 << 11) | (1 << 18);
+    assert_eq!(seat_flags(kept | 1 << 22 | 1 << 24, -1), (kept, vec!["allows exit and detach", "exits to ground"]));
+    // A seat naming a boarding target is a boarding seat.
+    assert_eq!(seat_flags(1 << 2, 1), (1 << 2 | SEAT_BOARDING, vec![]));
+    assert_eq!(seat_flags(0, 0).0, SEAT_BOARDING);
+    assert_eq!(seat_flags(0, -1), (0, vec![]));
+}
+
+#[test]
+fn a_seat_marker_the_model_lacks_falls_to_the_templates_then_the_origin() {
+    let markers = names(&["driver", "passenger_enter"]);
+    assert_eq!(seat_marker("driver", "x", &markers), ("driver".into(), false));
+    assert_eq!(seat_marker("", "x", &markers), (String::new(), false));
+    assert_eq!(seat_marker("side_enter", "passenger_enter", &markers), ("passenger_enter".into(), true));
+    assert_eq!(seat_marker("side_enter", "warthog_enter", &markers), (String::new(), true));
+}
+
+#[test]
+fn a_seat_label_the_graph_lacks_takes_the_templates() {
+    let modes = names(&["mongoose_d"]);
+    assert_eq!(seat_label("mongoose_d", "warthog_d", &modes), "mongoose_d");
+    assert_eq!(seat_label("mongoose_p", "warthog_p", &modes), "warthog_p");
+    assert_eq!(seat_label("mongoose_p", "warthog_p", &[]), "mongoose_p", "no graph: the label stays");
+}
+
+#[test]
+fn a_seat_is_aliased_and_its_markers_mended_in_the_tag() {
+    let mut src = source();
+    src.graph_modes = names(&["other"]);
+    src.seats[1] = {
+        let mut f = src.seats[1].clone();
+        f.insert("entry_marker_s_name".into(), txt("missing_enter"));
+        f.insert("boarding_seat_index".into(), int(0));
+        f
+    };
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let (tag, losses) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    let Some(Val::Block(seats)) = r.at("seats") else { panic!("seats") };
+    assert!(matches!(seats[1].get("label"), Some(Val::String(Str::Text(m))) if m == "warthog_p"));
+    assert!(matches!(seats[1].get("entry_marker_name"), Some(Val::String(Str::Text(m))) if m.is_empty()));
+    assert!(matches!(seats[1].get("flags"), Some(Val::Flags(f)) if f & SEAT_BOARDING != 0));
+    assert!(losses.iter().any(|l| l.contains("seat 1") && l.contains("warthog_p")), "{losses:?}");
 }

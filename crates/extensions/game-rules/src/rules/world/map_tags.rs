@@ -103,6 +103,11 @@ pub fn current() -> Arc<TagIndex> {
 
 /// Sets the active map's index ([`activate`], and tests).
 pub fn set(index: TagIndex) {
+    // The simulation's turret detach names tags by path too
+    // (`sim_bridge::tag_names`).
+    sim_bridge::tag_names::set(index.by_path.iter().flat_map(|(path, found)| {
+        found.iter().map(move |(group, datum)| (path.clone(), group.0, *datum))
+    }));
     *LOADED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(index));
 }
 

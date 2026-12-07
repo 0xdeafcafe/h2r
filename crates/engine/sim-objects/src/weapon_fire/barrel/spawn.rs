@@ -21,7 +21,7 @@ use super::{R, call, is_zero};
 use crate::callout::Callout;
 use crate::damage::guest::{ONE, ZERO};
 use crate::projectile_hit::fpu::Fpu;
-use crate::weapon_fire::{NONE, addr, leaves, shots, spread};
+use crate::weapon_fire::{NONE, addr, fan, leaves, shots, spread};
 
 /// The projectiles of the marker: the count, then each.
 pub async fn run<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32, barrel_arg: u32) {
@@ -50,6 +50,11 @@ pub async fn run<H: Callout>(h: &mut H, s: u32, r: &mut R, weapon: u32, barrel_a
     }
     if tag == NONE {
         return;
+    }
+    // A projectile with a conical spread is `yaw * pitch` rays for each of the barrel's.
+    if let Some(fan) = fan::of(h, tag) {
+        per = per.wrapping_mul(fan.count());
+        h.write_u32(at(0x20), per);
     }
     let owner = leaves::owner(h, Datum(weapon)).await;
     h.write_u32(at(0xdc), owner);
@@ -238,7 +243,13 @@ async fn shot<H: Callout>(h: &mut H, s: u32, r: &mut R, _weapon: u32) {
     let scale = f32::from_bits(h.read_u32(rec.wrapping_add(0x6c)));
     let mode = h.read_u16(rec.wrapping_add(0x68));
     let index = h.read_u32(at(0x14));
-    spread::rotate(h, at(0x12c), at(0x138), index, mode, scale, count as u8);
+    // The barrel's pattern steps by its own projectile, the fan by the ray within it.
+    let fan = fan::of(h, tag);
+    let rays = fan.map_or(1, |f| f.count());
+    spread::rotate(h, at(0x12c), at(0x138), index / rays, mode, scale, (count / rays) as u8);
+    if let Some(f) = fan {
+        fan::turn_at(h, at(0x12c), &f, index % rays);
+    }
 
     // `10506b`: the velocity.
     r.x0 = h.f32_at(at(0x8c)); // 0010506b movss xmm0,[esp+8Ch]

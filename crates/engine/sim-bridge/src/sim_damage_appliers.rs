@@ -249,6 +249,7 @@ impl DestroyedHost for ShieldCalls {
         // `e6460` runs as Rust here, in a frame below this one's.
         let scratch = Scratch { base: self.scratch.base.wrapping_sub(UNIT_FRAME), bytes: self.scratch.bytes + UNIT_FRAME };
         let mut unit = UnitCalls { cx: self.cx.clone(), object: self.object, body: self.body, scratch };
+        crate::sim_grenade::destroyed(&self.cx, self.object, self.scratch.bytes + UNIT_FRAME).await;
         cleanup::unit_destroyed(&mut unit).await;
     }
 
@@ -364,6 +365,7 @@ impl UnitDestroyedHost for UnitCalls {
 /// `e6460 (object: stack 0) -> eax`; `ret 4`.
 async fn unit_destroyed_entry(cx: Cx) -> EntryResult {
     let object = cx.arg(0)?;
+    crate::sim_grenade::destroyed(&cx, object, 0).await;
     let mut host = UnitCalls::open(&cx, object);
     let eax = cleanup::unit_destroyed(&mut host).await;
     Ok(Ret::new(eax, 4))

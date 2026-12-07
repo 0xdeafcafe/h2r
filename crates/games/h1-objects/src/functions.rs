@@ -22,7 +22,13 @@
 //! ([`crate::h1::Attachment`]). Every Halo 1 vehicle's function is "one"
 //! of that shape (`tests/object_functions_disc.rs`); emitters, flares and
 //! ambient sounds use the waves ([`periodic`]).
+//!
+//! What Halo 2's shapes cannot express (a sawtooth of an input, a sum of
+//! two values, steps of a wave times an input, a wobble, an accumulator) is
+//! carried: the output's export holds Halo 1's records and `h1_sim::functions`
+//! evaluates them with Halo 1's formulas ([`carry`], `h1_contract::functions`).
 
+use h1_contract::functions::{EXPORT_FLAG, Program, Record, Source};
 use tags::effects::function::{Function, FunctionType};
 
 use crate::h1;
@@ -31,6 +37,29 @@ use crate::h1;
 /// index (A to D). Not an import name of any object type, so the lookup
 /// reaches the functions block (the handlers come first).
 pub const OUTPUT_NAMES: [&str; 4] = ["a_out", "b_out", "c_out", "d_out"];
+
+/// The export a carried function reads Halo 1's input A to D through
+/// ([`carry`]): its import (`+4`) is the input's Halo 2 name. Not an import
+/// name of any object type, as [`OUTPUT_NAMES`] are not.
+pub const INPUT_NAMES: [&str; 4] = ["a_in", "b_in", "c_in", "d_in"];
+
+/// Halo 1's periodic kinds a Halo 2 periodic blob carries ([`periodic`]):
+/// the waves whose Halo 1 table (built at boot, `0x00174350`) is close to
+/// Halo 2's (`0x00468d48`). Waves 3, 5, 7, 9 and 11 differ throughout and
+/// are carried for Halo 1's evaluator ([`carry`];
+/// docs/games/h1/objects/notes/2026-12-07-h1-function-evaluator.md).
+pub const HALO2_WAVES: [u16; 5] = [2, 4, 6, 8, 10];
+
+/// Halo 1's wave phase rate over Halo 2's: Halo 1 reads 25.6 table entries
+/// a unit of phase (`0x00173f20`, `0x001f0c88`), Halo 2 1024 / 28
+/// (`tags::effects::function`, `WAVE_SCALE`), so a Halo 2 blob runs at
+/// `0.7 / period` to read Halo 1's wave at Halo 1's rate.
+pub const PHASE_RATE: f64 = 25.6 * 28.0 / 1024.0;
+
+/// A Halo 2 periodic blob's frequency for Halo 1's period ([`PHASE_RATE`]).
+pub fn frequency(period: f32) -> f32 {
+    (PHASE_RATE / f64::from(period)) as f32
+}
 
 /// Halo 2's import name for Halo 1's `obje` input source (`+0x108`), or
 /// `None` where Halo 2 has none. Halo 1's enum: 0 none, 1 body vitality,
@@ -253,8 +282,33 @@ pub struct FunctionSpec {
     /// (`0x000baa37`: `0xbab40` on the name, then `0x000baa4a`), or empty.
     pub scale_by: String,
     /// The exports this one's `scale_by` chain names, outermost first
-    /// ([`stepped_wave`]); written after it ([`records`]).
+    /// ([`stepped_wave`]), or the input exports a carried function reads
+    /// ([`carry`]); written after it ([`records`]).
     pub links: Vec<FunctionSpec>,
+    /// A function Halo 2's shapes cannot express, carried for Halo 1's
+    /// evaluator ([`carry`]); [`records`] writes it as `data`.
+    pub carried: Option<Carried>,
+}
+
+/// A carried function's data before [`records`] gives its names their
+/// `obje +0x64` indices (`h1_contract::functions::Program`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Carried {
+    /// The function the export answers (0 to 3).
+    pub index: u8,
+    /// Inputs A to D: the [`INPUT_NAMES`] export that reads it, or `None`
+    /// (an input Halo 1 never writes: 0).
+    pub inputs: [Option<String>; 4],
+    /// The object's functions: carried, the export that converts it, or none.
+    pub functions: Vec<CarriedSource>,
+}
+
+/// One of the object's functions as a carried function's data names it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CarriedSource {
+    Carried(Record),
+    Export(String),
+    None,
 }
 
 /// The name of link `i` (1 on) of output `export`'s step chain
@@ -265,21 +319,47 @@ pub fn step_link_name(export: &str, i: usize) -> String {
 }
 
 /// The `obje +0x64` elements of `converted`: each converted output, then
-/// the links of its step chain ([`FunctionSpec::links`]).
+/// the links of its step chain or the input exports of a carried function
+/// ([`FunctionSpec::links`], each name once); a carried function's data
+/// names the others by their index here ([`Program::encode`]).
 pub fn records(converted: impl IntoIterator<Item = Result<FunctionSpec, String>>) -> Vec<FunctionSpec> {
-    let mut out = Vec::new();
+    let mut out: Vec<FunctionSpec> = Vec::new();
     for mut s in converted.into_iter().flatten() {
         let links = std::mem::take(&mut s.links);
         out.push(s);
-        out.extend(links);
+        for l in links {
+            if !out.iter().any(|o| o.export == l.export) {
+                out.push(l);
+            }
+        }
+    }
+    let at = |out: &[FunctionSpec], name: &str| out.iter().position(|o| o.export == name).map(|i| i as u16);
+    for i in 0..out.len() {
+        let Some(c) = out[i].carried.clone() else { continue };
+        let program = Program {
+            index: c.index,
+            inputs: c.inputs.map(|n| n.and_then(|n| at(&out, &n))),
+            functions: c
+                .functions
+                .iter()
+                .map(|f| match f {
+                    CarriedSource::Carried(r) => Source::Carried(*r),
+                    CarriedSource::Export(n) => at(&out, n).map_or(Source::None, Source::Export),
+                    CarriedSource::None => Source::None,
+                })
+                .collect(),
+        };
+        out[i].data = program.encode();
     }
     out
 }
 
-/// Halo 1's functions as Halo 2's, by output index: `Err` with the reason
-/// for one this can't carry (also in `notes`). A consumer naming such an
-/// output (an attachment's scale, [`primary_scale`]; a device change
-/// colour) fails the conversion with that reason.
+/// Halo 1's functions as Halo 2's, by output index. One Halo 2's shapes
+/// cannot express is carried for Halo 1's own evaluator ([`carry`]); `Err`
+/// is the reason for one neither can run (an input with no Halo 2 import,
+/// also in `notes`). A consumer naming such an output (an attachment's
+/// scale, [`primary_scale`]; a device change colour) fails the conversion
+/// with that reason.
 pub fn convert(
     functions: &[h1::Function],
     inputs: &h1::FunctionInputs,
@@ -319,30 +399,234 @@ pub fn convert(
         }
         values.push(value.ok());
     }
-    let exports: Vec<Option<String>> = out.iter().map(|s| s.as_ref().ok().map(|s| s.export.clone())).collect();
     for (slot, f) in out.iter_mut().zip(functions) {
         let Ok(i) = usize::try_from(f.turn_off_with) else { continue };
-        // H1 0x8c050..0x8c06b: the function is off unless function `i`'s
-        // active bit is set. One with no converted function `i` cannot
-        // carry that switch.
-        if slot.is_err() {
-            continue;
-        }
-        match exports.get(i).cloned().flatten() {
-            Some(export) => {
-                if let Ok(s) = slot {
-                    s.turn_off_with = export;
-                }
-            }
-            None => *slot = Err(format!("turns off with function {i}, which has no converted output")),
+        let Ok(s) = slot else { continue };
+        match turn_off_import(functions, i, inputs) {
+            Ok(name) => s.turn_off_with = name,
+            Err(why) => *slot = Err(format!("turns off with function {i}: {why}")),
         }
     }
+    carry(functions, inputs, &mut out, notes);
     for (k, s) in out.iter().enumerate() {
         if let Err(why) = s {
             notes.push(format!("function {}: not converted ({why})", OUTPUT_NAMES[k]));
         }
     }
     out
+}
+
+/// Why Halo 1's evaluator (`h1_sim::functions`, `0x0008bd50`) can't run
+/// `f` here: a function or map kind it has no table for, a slot past 8,
+/// or an input with no Halo 2 import.
+fn carriable(f: &h1::Function, inputs: &h1::FunctionInputs) -> Result<(), String> {
+    if f.function > 11 {
+        return Err(format!("function {} is no Halo 1 function kind", f.function));
+    }
+    if f.wobble && f.record.wobble_magnitude != 0.0 && f.record.wobble_function > 11 {
+        return Err(format!("wobble function {} is no Halo 1 function kind", f.record.wobble_function));
+    }
+    if f.map_to > 5 {
+        return Err(format!("map-to {} is no Halo 1 table", f.map_to));
+    }
+    for slot in [f.scale_period_by, f.scale_function_by, f.add, f.scale_result_by] {
+        match slot {
+            0 | 5..=8 => {}
+            1..=4 => {
+                let i = usize::from(slot - 1);
+                if input_import(inputs, i).is_none() {
+                    let (kind, source) = input_source(inputs, i);
+                    return Err(format!("input {slot} ({kind} source {source}) has no Halo 2 import"));
+                }
+            }
+            s => return Err(format!("reads slot {s}, past the outputs")),
+        }
+    }
+    Ok(())
+}
+
+/// The outputs Halo 2's shapes cannot express, carried for Halo 1's
+/// evaluator: each becomes the export of its [`OUTPUT_NAMES`] with flag
+/// [`EXPORT_FLAG`] and data Halo 1's records (`h1_contract::functions`).
+/// One that reads an output that is neither converted nor carried, or
+/// turns off with one, keeps its reason.
+fn carry(
+    functions: &[h1::Function],
+    inputs: &h1::FunctionInputs,
+    out: &mut [Result<FunctionSpec, String>],
+    notes: &mut Vec<String>,
+) {
+    let n = out.len();
+    let mut carried: Vec<bool> = (0..n)
+        .map(|k| out[k].is_err() && carriable(&functions[k], inputs).is_ok())
+        .collect();
+    loop {
+        let known = |j: usize, carried: &[bool]| j >= n || carried[j] || out[j].is_ok();
+        let mut changed = false;
+        for k in 0..n {
+            if !carried[k] {
+                continue;
+            }
+            let f = &functions[k];
+            let mut reads = [f.scale_period_by, f.scale_function_by, f.add, f.scale_result_by]
+                .into_iter()
+                .filter(|s| (5..=8).contains(s))
+                .map(|s| usize::from(s - 5))
+                .chain(usize::try_from(f.turn_off_with).ok().filter(|&i| i < 8));
+            if !reads.all(|j| known(j, &carried)) {
+                carried[k] = false;
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    if !carried.contains(&true) {
+        return;
+    }
+    let read = |slot: u16| (1..=4).contains(&slot).then(|| usize::from(slot - 1));
+    let mut used = [false; 4];
+    for (k, f) in functions.iter().take(n).enumerate() {
+        if carried[k] {
+            for i in [f.scale_period_by, f.scale_function_by, f.add, f.scale_result_by]
+                .into_iter()
+                .filter_map(read)
+            {
+                used[i] = true;
+            }
+        }
+    }
+    // An input Halo 1 never writes reads 0 with no export (`input_import`'s
+    // `zero`).
+    let mut links = Vec::new();
+    let names: [Option<String>; 4] = std::array::from_fn(|i| {
+        let import = input_import(inputs, i).filter(|&name| used[i] && name != "zero")?;
+        links.push(FunctionSpec {
+            import: import.into(),
+            export: INPUT_NAMES[i].into(),
+            data: Function {
+                kind: FunctionType::Identity,
+                flags: 0,
+                sub_types: [0; 2],
+                range: [0.0, 1.0],
+                unknown_0c: [0; 8],
+                payload: Vec::new(),
+            }
+            .to_bytes(),
+            ..Default::default()
+        });
+        Some(INPUT_NAMES[i].to_string())
+    });
+    let sources: Vec<CarriedSource> = (0..n)
+        .map(|j| {
+            if carried[j] {
+                CarriedSource::Carried(functions[j].record)
+            } else if out[j].is_ok() {
+                CarriedSource::Export(OUTPUT_NAMES[j].into())
+            } else {
+                CarriedSource::None
+            }
+        })
+        .collect();
+    for k in 0..n {
+        if !carried[k] {
+            continue;
+        }
+        if let Err(why) = &out[k] {
+            notes.push(format!("function {}: carried for Halo 1's evaluator ({why})", OUTPUT_NAMES[k]));
+        }
+        out[k] = Ok(FunctionSpec {
+            flags: EXPORT_FLAG,
+            import: "zero".into(),
+            export: OUTPUT_NAMES[k].into(),
+            links: links.clone(),
+            carried: Some(Carried {
+                index: k as u8,
+                inputs: names.clone(),
+                functions: sources.clone(),
+            }),
+            ..Default::default()
+        });
+    }
+}
+
+/// Halo 2's turn-off name (`obje +0x64` element `+0xc`) for a Halo 1
+/// function that turns off with function `i`: empty when function `i` is
+/// always active, else the import whose active flag is function `i`'s.
+///
+/// Halo 1 (0x0008c050..0x0008c06b): the function's active bit is cleared
+/// unless function `i`'s (object `+0xd3`, bit `i`) is set. Function
+/// `i`'s bit is set from the start (0x0008bddf) and, when its value is at
+/// or below its lower bound plus 1e-4 (0x0008c001..0x0008c021), is its
+/// always-active flag (bit 2); its own turn-off can clear it. Attachments
+/// read the bit (0x0008aeb0) and are on only while it is set
+/// (0x001102d5).
+///
+/// Halo 2 (0x000baaa4..0x000baaf9): a function with a turn-off name, once
+/// active, evaluates the name through the object's type handlers alone
+/// (0x00108d90), not its functions block, and is 0 and inactive unless the
+/// handler answers it active. An export name such as `a_out` no handler
+/// knows, so a function that turns off with one is always 0: the Ghost's
+/// and the Warthog's engine loops never played.
+///
+/// So function `i` must be one whose active bit a handler's active flag
+/// is: "one" scaled by a unit or weapon input (the unit handler
+/// 0x000c6b90 answers every name it knows active when its value, clamped
+/// to 0 to 1, is above 0, at 0x000c6c80; the weapon handler 0x000ff5f0
+/// likewise at 0x000ffc28), with nothing past the bounds, a lower bound
+/// of 0, and no turn-off of its own. Halo 1's bit is then the input above
+/// 1e-4, Halo 2's the input above 0: they differ only for an input in
+/// (0, 1e-4].
+/// Anything else is `Err` with the reason.
+pub fn turn_off_import(
+    functions: &[h1::Function],
+    i: usize,
+    inputs: &h1::FunctionInputs,
+) -> Result<String, String> {
+    let g = functions.get(i).filter(|_| i < 4).ok_or_else(|| "Halo 1 holds no such output".to_string())?;
+    if g.turn_off_with != -1 {
+        return Err(format!("which itself turns off with function {}", g.turn_off_with));
+    }
+    if g.flags & 4 != 0 {
+        // Always active: the switch never turns anything off.
+        return Ok(String::new());
+    }
+    let plain = g.function == 0
+        && !g.wobble
+        && g.flags & 3 == 0
+        && g.square_threshold == 0.0
+        && g.step_count <= 1
+        && g.sawtooth_count <= 1
+        && g.add == 0
+        && g.scale_result_by == 0
+        && g.map_to == 0
+        && (g.result_scale <= 0.0 || g.result_scale == 1.0)
+        && matches!(g.bounds_mode, 0 | 1)
+        && g.bounds[0] == 0.0
+        && g.bounds[1] > 0.0;
+    if !plain {
+        return Err("its active bit is not its input's: only \"one\" scaled by an input, bounded from 0, is carried".into());
+    }
+    let slot = match g.scale_function_by {
+        k @ 1..=4 => usize::from(k - 1),
+        k => return Err(format!("it is scaled by {k}, not an input")),
+    };
+    // `one` is no handler's name (0x000baba9 answers it before the
+    // handlers), so as a turn-off it would always be off.
+    let name = match input_source(inputs, slot) {
+        ("unit", n) => unit_import(n),
+        ("weapon", n) => weapon_import(n).filter(|&name| name != "one"),
+        (kind, n) => {
+            return Err(format!(
+                "its input is {kind} source {n}: only the unit and weapon handlers' active flags are proven to be their values above 0"
+            ));
+        }
+    };
+    name.map(str::to_string).ok_or_else(|| {
+        let (kind, n) = input_source(inputs, slot);
+        format!("{kind} source {n} has no Halo 2 handler name")
+    })
 }
 
 /// What of Halo 1's function is past what a blob of one import holds, named
@@ -633,7 +917,7 @@ pub fn stepped_wave(f: &h1::Function) -> Result<FunctionSpec, String> {
         .zip(&factors)
         .map(|(&edge, &a)| -> Result<FunctionSpec, String> {
             let (min, max) = step_set(edge)?;
-            let set = [f.period.recip(), 0.0, min, max];
+            let set = [frequency(f.period), 0.0, min, max];
             Ok(FunctionSpec {
                 flags: f.flags & 0b100,
                 import: "one".into(),
@@ -718,25 +1002,28 @@ pub(crate) fn chain_factors(levels: &[f32]) -> Result<Vec<f32>, String> {
     Ok(factors)
 }
 
-/// Halo 1's periodic functions (kinds 2 to 11: cosine, its variable
-/// period form, diagonal wave and slide with theirs, noise, jitter,
-/// wander, spark) as a Halo 2 periodic blob, wave `kind` in both sets.
-/// Halo 2's wave table has the same twelve slots
-/// (`tags::effects::function::Tables`, `0x00468d48`); that Halo 1's bytes
-/// are the same is `tests/object_functions_disc.rs`
-/// `halo1_wave_table_is_halo2s`. A variable period form is a table of its
-/// own, so it carries as its slot.
+/// Halo 1's periodic functions of the kinds whose tables Halo 2 shares
+/// ([`HALO2_WAVES`]: cosine, diagonal wave, slide, noise, wander) as a
+/// Halo 2 periodic blob, wave `kind` in both sets
+/// (`tags::effects::function::Tables`, `0x00468d48`). The variable period
+/// forms and spark differ and are carried ([`carry`]).
 ///
 /// Halo 2's export evaluator (`0x000ba8c0`) feeds a periodic blob
 /// elapsed game seconds as its argument (`0x000ba9cb`) and 1.0 as its
 /// range input, then multiplies the result, mapped onto the header's
-/// range, by the import (`0x000baa27`). So set 0 is the wave at frequency
-/// `1 / period` with Halo 1's scale and bounds, and the import carries
+/// range, by the import (`0x000baa27`). So set 0 is the wave at
+/// [`frequency`] (`0.7 / period`, Halo 1's phase rate) with Halo 1's
+/// scale and bounds, and the import carries
 /// Halo 1's scale by an input. Halo 1 bounds the product, Halo 2 scales
 /// after the bounds: the two agree when the bounds start at 0 and the
 /// scaled wave never clips, and anything else is refused by name.
 fn periodic(f: &h1::Function, scaled: bool) -> Result<Vec<u8>, String> {
     let kind = f.function;
+    if !HALO2_WAVES.contains(&kind) {
+        return Err(format!(
+            "function {kind}: Halo 1's wave {kind} (0x00174090) is not Halo 2's (0x00468d48)"
+        ));
+    }
     if !(f.period.is_finite() && f.period > 0.0) {
         return Err(format!("function {kind} with period {}", f.period));
     }
@@ -783,7 +1070,7 @@ fn periodic(f: &h1::Function, scaled: bool) -> Result<Vec<u8>, String> {
         m => return Err(format!("bounds mode {m}")),
     };
     let (min, max) = if f.step_count > 1 { two_steps(f, scaled)? } else { (min, max) };
-    let set = [f.period.recip(), 0.0, min, max];
+    let set = [frequency(f.period), 0.0, min, max];
     Ok(Function {
         kind: FunctionType::Periodic,
         flags: 0,

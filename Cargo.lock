@@ -3865,6 +3865,7 @@ dependencies = [
  "runtime",
  "serde_json",
  "settings",
+ "sim-bridge",
  "sim-state",
  "sim-world",
  "superbounce",
@@ -4725,6 +4726,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "content-hash",
+ "engine",
  "frame-scene",
  "frame-types",
  "gfx",

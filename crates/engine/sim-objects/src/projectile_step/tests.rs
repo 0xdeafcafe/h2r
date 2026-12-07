@@ -28,6 +28,13 @@ pub(crate) struct Fake {
     position_set: Option<Vec3>,
     deleted: bool,
     stored: bool,
+    pub(crate) drag: Option<Drag>,
+    pub(crate) stick: Option<Stick>,
+    pub(crate) detonation: Option<Detonation>,
+    pub(crate) fuse: Fuse,
+    pub(crate) settle: Option<Settle>,
+    pub(crate) follow: Option<Vec3>,
+    forward_set: Option<Vec3>,
 }
 
 impl Fake {
@@ -52,6 +59,13 @@ impl Fake {
             position_set: None,
             deleted: false,
             stored: false,
+            drag: None,
+            stick: None,
+            detonation: None,
+            fuse: Fuse::Run,
+            settle: None,
+            follow: None,
+            forward_set: None,
         }
     }
     fn note(&mut self, what: &'static str) {
@@ -78,6 +92,24 @@ impl StepHost for Fake {
     }
     fn network_mode(&self) -> u8 {
         self.mode
+    }
+    fn drag(&mut self, _: &ObjectRecord, _: &Flight) -> Option<Drag> {
+        self.drag
+    }
+    fn stick(&mut self, _: &ObjectRecord, _: Vec3, _: &Collision) -> Option<Stick> {
+        self.stick
+    }
+    fn detonation(&mut self, _: &ObjectRecord, _: &Collision) -> Option<Detonation> {
+        self.detonation
+    }
+    fn fuse(&mut self, _: &ObjectRecord, _: &Tick) -> Fuse {
+        self.fuse
+    }
+    fn follow(&mut self, _: &ObjectRecord) -> Option<Vec3> {
+        self.follow
+    }
+    fn settle(&mut self, _: &ObjectRecord, _: f32) -> Option<Settle> {
+        self.settle
     }
     async fn attachment(&mut self, _: &mut ObjectRecord) -> u32 {
         self.note("attachment");
@@ -111,12 +143,13 @@ impl StepHost for Fake {
         &mut self,
         _: &mut ObjectRecord,
         position: Option<Vec3>,
-        _: Vec3,
+        forward: Vec3,
         _: Vec3,
         _: Option<&mut Collision>,
     ) {
         self.note("set_transform");
         self.position_set = position;
+        self.forward_set = Some(forward);
     }
     async fn raise_state(&mut self, b: &mut ObjectRecord, state: u32, argument: f32) -> f32 {
         self.note("raise_state");
@@ -316,4 +349,121 @@ fn a_bolt_with_no_damage_range_ends_on_its_first_tick() {
     h.body.set_projectile_field(P::ARM_DISTANCE, 0.0);
     block_on(step(&mut h, OBJECT, 0));
     assert_eq!(h.body.projectile_field(P::STATE), 2);
+}
+
+/// The drag hook's velocity is the sub-step's: the projectile moves by it.
+#[test]
+fn a_game_drag_replaces_the_velocity_the_sub_step_moves_by() {
+    let mut h = Fake::new();
+    h.drag = Some(Drag { velocity: [4.0, 0.0, 0.0], turn: 0.0, spin: 0.0 });
+    block_on(step(&mut h, OBJECT, 0));
+    assert_eq!(h.position_set, Some([2.0, 0.0, 0.0]));
+}
+
+/// A sticking hit zeroes the velocity and holds the projectile (flags bit 3).
+#[test]
+fn a_game_stick_holds_the_projectile_where_the_hit_left_it() {
+    let mut h = Fake::new();
+    h.hit = true;
+    h.stick = Some(Stick { spin: 0.0 });
+    block_on(step(&mut h, OBJECT, 0));
+    assert_ne!(h.body.projectile_field(P::FLAGS) & flags::ARMING_ON, 0);
+    assert!(h.log.contains(&"set_velocity"));
+    // Without the answer the hit leaves it free.
+    let mut f = Fake::new();
+    f.hit = true;
+    block_on(step(&mut f, OBJECT, 0));
+    assert_eq!(f.body.projectile_field(P::FLAGS) & flags::ARMING_ON, 0);
+}
+
+/// The end-state detonation plays from the game's origin.
+#[test]
+fn a_game_detonation_moves_the_projectile_before_halo_2s_runs() {
+    let mut h = Fake::new();
+    h.detonation = Some(Detonation { origin: [7.0, 8.0, 9.0] });
+    h.body.set_projectile_field(P::STATE, 1);
+    h.body.set_projectile_field(P::AGE_STEP, 0.5);
+    h.body.set_projectile_field(P::AGE, 2.0);
+    block_on(step(&mut h, OBJECT, 0));
+    assert_eq!(h.position_set, Some([7.0, 8.0, 9.0]));
+    let i = |n: &str| h.log.iter().position(|x| *x == n).expect(n);
+    assert!(i("set_transform") < i("detonate_none_hit"));
+}
+
+/// A held fuse does not advance the age timer; the others leave it to Halo 2
+/// or run it out.
+#[test]
+fn a_game_fuse_holds_or_runs_out_the_age_timer() {
+    let mut h = Fake::new();
+    h.body.set_projectile_field(P::AGE_STEP, 0.25);
+    h.fuse = Fuse::Hold;
+    block_on(step(&mut h, OBJECT, 0));
+    assert_eq!(h.body.projectile_field(P::AGE), 0.0);
+    let mut r = Fake::new();
+    r.body.set_projectile_field(P::AGE_STEP, 0.25);
+    block_on(step(&mut r, OBJECT, 0));
+    assert_eq!(r.body.projectile_field(P::AGE), 0.25);
+    let mut n = Fake::new();
+    n.body.set_projectile_field(P::AGE_STEP, 0.25);
+    n.fuse = Fuse::Now;
+    block_on(step(&mut n, OBJECT, 0));
+    assert!(n.log.contains(&"detonate_none_hit"));
+    assert_eq!(n.log.last(), Some(&"delete"));
+}
+
+/// A held projectile's settle turns its nose; a free one is not asked.
+#[test]
+fn a_game_settle_turns_a_held_projectiles_nose() {
+    let mut h = Fake::new();
+    h.body.set_projectile_field(P::FLAGS, flags::NO_ATTACHMENT | flags::ARMING_ON);
+    h.settle = Some(Settle { target: [0.0, 1.0, 0.0], turn: std::f32::consts::FRAC_PI_2, roll: 0.0 });
+    block_on(step(&mut h, OBJECT, 0));
+    let f = h.forward_set.expect("a transform");
+    assert!(f[0].abs() < 1e-6 && (f[1] - 1.0).abs() < 1e-6, "{f:?}");
+    let mut free = Fake::new();
+    free.settle = h.settle;
+    block_on(step(&mut free, OBJECT, 0));
+    assert_eq!(free.forward_set, Some([1.0, 0.0, 0.0]));
+}
+
+/// The drag's turn and spin apply to a projectile the definition does not
+/// orient from its velocity.
+#[test]
+fn a_game_drag_turns_the_nose_toward_the_velocity() {
+    let mut h = Fake::new();
+    h.body.set_field(ObjectCore::VELOCITY, [0.0, 10.0, 0.0]);
+    h.drag = Some(Drag { velocity: [0.0, 10.0, 0.0], turn: std::f32::consts::FRAC_PI_2, spin: 0.0 });
+    block_on(step(&mut h, OBJECT, 0));
+    let f = h.forward_set.expect("a transform");
+    assert!(f[0].abs() < 1e-5 && (f[1] - 1.0).abs() < 1e-5, "{f:?}");
+}
+
+/// A held projectile that follows an object is carried to the position the
+/// game answers; a free one is not asked.
+#[test]
+fn a_game_follow_carries_a_held_projectile_with_its_object() {
+    let mut h = Fake::new();
+    h.body.set_projectile_field(P::FLAGS, flags::NO_ATTACHMENT | flags::ARMING_ON);
+    h.follow = Some([4.0, 5.0, 6.0]);
+    block_on(step(&mut h, OBJECT, 0));
+    assert_eq!(h.position_set, Some([4.0, 5.0, 6.0]));
+    let mut free = Fake::new();
+    free.follow = h.follow;
+    block_on(step(&mut free, OBJECT, 0));
+    assert_ne!(free.position_set, Some([4.0, 5.0, 6.0]));
+}
+
+#[test]
+fn a_type_4_record_names_its_hit_object_and_a_level_hit_names_none() {
+    let mut record = Collision::new();
+    record.0[0x40..0x44].copy_from_slice(&0xe001_0005u32.to_le_bytes());
+    // Type 0 (no hit) and type 2 (the level) are not an object's.
+    assert_eq!(record.hit_object(), None);
+    record.0[0..4].copy_from_slice(&2u32.to_le_bytes());
+    assert_eq!(record.hit_object(), None);
+    record.0[0..4].copy_from_slice(&4u32.to_le_bytes());
+    assert_eq!(record.kind(), 4);
+    assert_eq!(record.hit_object(), Some(0xe001_0005));
+    record.0[0x40..0x44].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert_eq!(record.hit_object(), None);
 }

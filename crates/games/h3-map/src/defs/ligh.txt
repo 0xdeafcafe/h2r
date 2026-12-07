@@ -1,0 +1,29 @@
+# light: Halo 3 (Xbox 360) tag layout, big-endian. Offsets are bytes into the element.
+# Names and layout from Assembly's retail Halo 3 plugin, proven on retail maps (docs/games/h3/tags.md);
+# made by scripts/h3-plugin-to-def.py. Bytes no field names are raw spans.
+group ligh 0x94 light
+  0x0 flags32 flags 0=allow_shadows_and_gels 1=shadow_casting 2=render_first_person_only 3=render_third_person_only 4=dont_render_splitscreen 5=render_while_active_camo 6=render_in_multiplayer_override 7=move_to_camera_in_first_person 8=never_priority_cull 9=affected_by_game_can_use_flashlights
+  0x4 enum16 type 0=sphere 1=frustum
+  0x8 f32 maximum_distance
+  0xc f32 frustum_near_width
+  0x10 f32 frustum_height_scale
+  0x14 f32 frustum_field_of_view
+  0x18 stringid input_variable
+  0x1c stringid range_variable
+  0x20 enum16 output_modifier 0=none 1=plus 2=times
+  0x24 stringid output_modifier_input
+  0x28 dataref function
+  0x3c stringid intensity_input_variable
+  0x40 stringid intensity_range_variable
+  0x44 enum16 intensity_output_modifier 0=none 1=plus 2=times
+  0x48 stringid intensity_output_modifier_input
+  0x4c dataref intensity_function
+  0x60 tagref gel_bitmap
+  0x70 f32 distance_diffusion
+  0x74 f32 angular_smoothness
+  0x78 f32 percent_spherical
+  0x7c f32 destroy_light_after
+  0x80 enum8 near_priority 0=default 1=insanely_high 2=f_1_very_high 3=f_2 4=f_3_high 5=f_4 6=f_5_default 7=f_6 8=f_7_low 9=f_8 10=f_9_very_low 11=next_to_nothing
+  0x81 enum8 far_priority 0=default 1=insanely_high 2=f_1_very_high 3=f_2 4=f_3_high 5=f_4 6=f_5_default 7=f_6 8=f_7_low 9=f_8 10=f_9_very_low 11=next_to_nothing
+  0x82 enum8 transition_distance 0=default 1=very_close 2=close 3=middle 4=far 5=very_far
+  0x84 tagref lens_flare

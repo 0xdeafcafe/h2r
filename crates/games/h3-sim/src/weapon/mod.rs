@@ -9,19 +9,25 @@
 //! | [`state`] | the weapon's state and its saved layout: the trigger records, the charge amount, the autofire counters |
 //! | [`trigger`] | the trigger loop `0x820fe428` and its callees: the arms, the charge ramp, the discharge |
 //! | [`heat`] | the type-7 overheat latch |
+//! | [`melee`] | the melee blow a strike lands, and the clang |
 //!
 //! [`Halo3Weapon`] is the [`WeaponStep`] the crate registers
 //! ([`crate::register`]).
 
 use sim_objects::movement::MovementModel;
-use sim_objects::weapon_steps::{BarrelNow, HeatRule, TriggerOut, TriggerTick, Unported, WeaponStep, WeaponStepHost};
+use sim_objects::weapon_steps::{
+    BarrelNow, HeatRule, MeleeIn, MeleeOut, TriggerOut, TriggerTick, Unported, WeaponStep, WeaponStepHost,
+};
 use sim_tags::formats::TagFormat;
 
 pub mod def;
 pub mod heat;
+pub mod melee;
 pub mod state;
 pub mod trigger;
 
+#[cfg(test)]
+mod melee_tests;
 #[cfg(test)]
 mod tests;
 
@@ -63,6 +69,8 @@ impl WeaponStep for Halo3Weapon {
         let mut next = state.clone();
         let out = trigger::run(&def, &mut next, tick)?;
         *state = next;
+        // The HUD's charge meter reads it ([`sim_objects::hud_aux`]).
+        sim_objects::hud_aux::publish_charge(weapon, state.charge);
         Ok(out)
     }
 
@@ -70,5 +78,10 @@ impl WeaponStep for Halo3Weapon {
         let weap = host.weapon(weapon).ok_or(NO_WEAPON)?;
         let def = WeaponDef::read(&weap)?;
         Ok(heat::rule(def.kind, &def.heat_per_round, barrels))
+    }
+
+    fn melee(&self, weapon: u32, strike: &MeleeIn, host: &mut dyn WeaponStepHost) -> Result<MeleeOut, Unported> {
+        let weap = host.weapon(weapon).ok_or(NO_WEAPON)?;
+        Ok(melee::MeleeDef::read(&weap)?.strike(strike))
     }
 }
