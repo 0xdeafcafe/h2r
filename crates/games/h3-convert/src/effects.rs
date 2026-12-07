@@ -12,6 +12,7 @@
 //! | part environment, location, velocity, cone, angular velocity, radius modifier, scale bits | the same fields |
 //! | a part naming a `ligh` | a part of type `ligh` naming the converted light ([`light`]) |
 //! | a part naming a `decs` | a part of type `deca` naming the converted decal ([`decal`]) |
+//! | a part naming a `proj` | a part of type `obje` naming the converted projectile (a firebomb's sibling projectiles) |
 //!
 //! A planned particle system ([`convert_with`], [`crate::particles`]) is
 //! written as a Halo 2 particle system of the event.
@@ -54,9 +55,18 @@ pub struct Effect {
     pub losses: Vec<String>,
 }
 
-/// The Halo 3 groups a part may keep: a sound, a damage effect, a light and
-/// a decal system (written as a part of type `deca`, [`decal`]). Every other kind is a named loss ([`lost_kind`]).
-pub const KEPT_GROUPS: [&str; 4] = ["snd!", "jpt!", "ligh", "decs"];
+/// The Halo 3 groups a part may keep: a sound, a damage effect, a light, a
+/// decal system (written as a part of type `deca`, [`decal`]) and a
+/// projectile (a part of type `obje`, [`type_group`]). Every other kind is a
+/// named loss ([`lost_kind`]).
+pub const KEPT_GROUPS: [&str; 5] = ["snd!", "jpt!", "ligh", "decs", "proj"];
+
+/// A Halo 2 part's `type_group` for the kept group `g`: an object (a
+/// projectile) is `obje` with its own group in the reference; every other
+/// part names its group (docs/formats/tags/effects.md, part `+8`).
+pub fn type_group(g: FourCC) -> FourCC {
+    if g.0 == *b"proj" { FourCC(*b"obje") } else { g }
+}
 
 /// Why a Halo 3 part of `group` is left out.
 pub fn lost_kind(group: &str) -> String {
@@ -148,7 +158,7 @@ pub fn convert_with(
             let mut y = defs::default_record(pd);
             set(&mut y, "create_in", Val::Int(p.int("create_in").unwrap_or(0)))?;
             set(&mut y, "location", Val::Int(p.int("location_index").unwrap_or(0)))?;
-            set(&mut y, "type_group", Val::Int(u32::from_be_bytes(g.0).into()))?;
+            set(&mut y, "type_group", Val::Int(u32::from_be_bytes(type_group(g).0).into()))?;
             set(&mut y, "reference", Val::tag(g, refs.id(&key)))?;
             set(&mut y, "velocity_bounds", Val::floats(&floats2(p, "velocity_bounds")))?;
             set(&mut y, "velocity_cone_angle", Val::Float(p.float("velocity_cone_angle").unwrap_or(0.0)))?;

@@ -15,6 +15,11 @@ pub struct ProjectileState {
     pub spin: f32,
     /// A hit has happened (the firebomb's "timer after first bounce").
     pub bounced: bool,
+    /// The hit was this last one: the next fuse tick reads the speed it
+    /// left with against `minimum_velocity` once (`0x82341d94`: the test
+    /// follows the bounce's reflection), then clears it. Stored in bit 1 of
+    /// the `bounced` byte.
+    pub fresh: bool,
     /// The spike has stuck.
     pub attached: bool,
     /// Ticks since it stuck.
@@ -41,6 +46,7 @@ impl ProjectileState {
             handle,
             spin,
             bounced: false,
+            fresh: false,
             attached: false,
             attached_ticks: 0,
             rest_ticks: 0,
@@ -61,7 +67,7 @@ impl ProjectileState {
     pub(crate) fn write(&self, w: &mut Writer) {
         w.u32(self.handle);
         w.u32(self.spin.to_bits());
-        w.u8(u8::from(self.bounced));
+        w.u8(u8::from(self.bounced) | u8::from(self.fresh) << 1);
         w.u8(u8::from(self.attached));
         w.u32(self.attached_ticks);
         w.u32(self.rest_ticks);
@@ -78,7 +84,9 @@ impl ProjectileState {
     pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
         let handle = r.u32()?;
         let spin = f32::from_bits(r.u32()?);
-        let bounced = flag(r.u8()?)?;
+        let hit = r.u8()?;
+        let bounced = flag(hit & 1)?;
+        let fresh = flag(hit >> 1)?;
         let attached = flag(r.u8()?)?;
         let attached_ticks = r.u32()?;
         let rest_ticks = r.u32()?;
@@ -92,7 +100,7 @@ impl ProjectileState {
         for c in &mut local {
             *c = f32::from_bits(r.u32()?);
         }
-        Ok(ProjectileState { handle, spin, bounced, attached, attached_ticks, rest_ticks, target, omega, object, local })
+        Ok(ProjectileState { handle, spin, bounced, fresh, attached, attached_ticks, rest_ticks, target, omega, object, local })
     }
 }
 
