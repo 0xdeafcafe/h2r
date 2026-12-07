@@ -254,7 +254,7 @@ match's `movement` model: `halo2` runs Halo 2's character physics,
 | ground from contacts | `0x820e7498` | ported (`h3_sim::contact`): the contacts reach the step through `StepHost::contacts` |
 | integration and contacts | Havok's world step on the `bipd` `pill_shapes` | built: `sim_collision::pill` (a pill swept and slid over the convex hulls, its contacts); the engine host calls it and fills `StepHost::contacts` ([The engine host](#the-engine-host)) |
 | about-to-land ray | `0x8209d600` in `0x82386188` | a `sim-collision` ray |
-| moving ground | `0x8225a478`, `0x8209fcb8` | the ground object's velocity from `sim-objects` |
+| moving ground | `0x8225a478`, `0x8209fcb8` | the ground object's velocity from Halo 2's support velocity (`109e00`, `BipedHost::step_ground_velocity`); the ground tick solves against the velocity relative to it and adds it back (`h3_sim::ground::tick`); the velocity cap `0x820e83c0` is not ported |
 
 ### Shields and damage
 
@@ -351,6 +351,7 @@ dd360 (Halo 2 update)
 | Piece | Source |
 |---|---|
 | `Motion` | the object core (position, velocity, forward, up), the unit part (crouch flag bit 23, control flags bit 1 jump, crouch fraction, player), the biped part (kept contact normal), the landing speed in the body tail |
+| the physics component | `step_host::finish` moves Halo 2's component to the body's new position by `object_set_position` (`b75a0`, `BipedHost::step_place`, a guest callout) after the pill's move; whether it also clears the component's velocity is not yet checked |
 | gravity | the world's gravity `[[0x51e9c4]]` (wu/s squared), times the step's scale |
 | the pill | `sim_collision::pill` from the `bipd` radius and standing/crouching heights, feet at the origin |
 | contacts and the slide | the editor-less path: the guest `collision_query` (`0x1697c0`) rays from the sphere centres, combined with exact `step_hulls` when the host has them |
@@ -362,10 +363,9 @@ Named gaps (each logs once, never silently neutral):
 | Gap | Effect |
 |---|---|
 | root motion: first channel only | `step_host::animation_root_motion` samples the animation block's first channel through `1cbfd0` (the clip's displacement over the last animation frame, so walk, run and sneak speeds are the converted animations'); a biped whose first channel does not play is driven at `WALK_SPEED` (3 world units a second) times the unit's throttle. The channel the movement clip plays on, and the sample's frame of reference, are read from retail's layout, not yet checked against a live converted biped |
-| Halo 2's physics component is not moved | its position may disagree with the step's |
 | the airborne animation's trigger | `step_host::finish` sets the unit's airborne bit (the biped part's flag bit 2, which [`Motion::unit_airborne`] reads back) when the step leaves no ground and clears it otherwise; that Halo 2's animation state selects its airborne clip from that bit is not yet checked on a running game |
 | the player's traits, the `matg` player information, the difficulty scales | neutral numbers |
-| moving ground | the ground is static |
+| moving ground: the ground object is Halo 2's support velocity | a biped is carried by the ground's velocity (`step_host::prepare` fills `Motion::ground_velocity`; `h3_sim::ground::tick` adds it), but the object it reads is Halo 2's support contact, which the character physics component fills; not yet checked on a vehicle roof or a lift in a running game. The velocity cap on moving ground (`0x820e83c0`) is not ported |
 | rays are not a sweep | edges and corners of the level are missed |
 | the damage record's hit material and flags, the shield lock a depletion asks for | neutral |
 | the aftermath: the globals' stun penalty is learned from the first stunning hit; a hit on a biped not yet in the `H3` store is dropped | `damage_steps::DamageStep::aftermath` runs from `damage::instance` through `InstanceHost::strike_aftermath` (sim-bridge `InstanceCalls`), with the `H3` store and the random word |
