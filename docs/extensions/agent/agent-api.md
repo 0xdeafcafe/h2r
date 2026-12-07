@@ -773,7 +773,7 @@ rows reads what the frame drew, not what the loader took
 ([agent-api-render-checks.md](agent-api-render-checks.md#lightmap-source-of-the-world-draws)).
 
 `dynamic` says whether Lighting Dynamic draws its live bounce and, if not,
-why (`game_render::dynamic_prep`): `state` is `off` (Lighting is not
+why (`level_light::dynamic_prep`): `state` is `off` (Lighting is not
 Dynamic), `preparing` (the bake of the live bounce file runs beside the
 game; `percent` is its progress), `waiting`, `loading` (the file is there,
 the world is taking it), `live`, or `unavailable` (`why`: no `h2` to bake

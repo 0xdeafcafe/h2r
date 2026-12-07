@@ -19,10 +19,15 @@
 //! draws it at its next frame. A value the layer cannot run on keeps the
 //! last good one in force and is reported. The session's `clouds.*`
 //! overrides stay over whatever the tag holds (`sky_clouds::get`).
-use std::sync::Mutex;
-
+#[cfg(test)]
 use sky_clouds::SkyClouds;
 use sky_light::world::SkyWorld;
+
+// The types, what is in force and the two pure functions live in `level-light`.
+pub use level_light::sky_tag_store::{Clouds, Entry, Found, InForce, in_force, install};
+#[cfg(feature = "gpu")]
+pub use level_light::sky_tag_store::world_of;
+use level_light::sky_tag_store::{put_world, with_in_force};
 
 /// The tag index's group words: the four characters, big-endian.
 pub const CLDS: u32 = u32::from_be_bytes(sky_clouds::tag::GROUP);
@@ -37,33 +42,6 @@ const MAX_SLOTS: u32 = 0x1_0000;
 
 /// Reads guest bytes at an address; false for memory that does not read.
 pub type Read<'a> = &'a dyn Fn(u32, &mut [u8]) -> bool;
-
-/// One tag of the index: its datum, its metadata's address and size.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Entry {
-    pub datum: u32,
-    pub address: u32,
-    pub size: u32,
-}
-
-/// The map's cloud tag as read.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Clouds {
-    pub tag: Entry,
-    pub layer: SkyClouds,
-    /// The `shad` datums its painted block names (null ones left out).
-    pub painted: Vec<u32>,
-}
-
-/// What one read of the index found.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Found {
-    pub clouds: Option<Clouds>,
-    pub world: Option<(Entry, SkyWorld)>,
-    /// What did not read: a tag whose values the layer cannot run on, a
-    /// second tag of a group.
-    pub problems: Vec<String>,
-}
 
 fn word(read: Read<'_>, at: u32) -> Option<u32> {
     let mut b = [0u8; 4];
@@ -157,65 +135,6 @@ pub fn find(read: Read<'_>) -> Result<Found, String> {
     Ok(Found { clouds, world, problems })
 }
 
-/// What is in force from the map's tags, for `render.clouds`.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct InForce {
-    /// The `clds` tag in force (its datum), when the map has one that read.
-    pub clouds: Option<u32>,
-    pub painted: Vec<u32>,
-    /// The `wrld` tag in force and its world.
-    pub world: Option<(u32, SkyWorld)>,
-    /// What did not read, at the load or at a live edit since.
-    pub problems: Vec<String>,
-    /// Live edits of either tag put in force since the load.
-    pub live_edits: u32,
-}
-
-static IN_FORCE: Mutex<Option<InForce>> = Mutex::new(None);
-
-/// What [`install`] and [`written`] put in force.
-pub fn in_force() -> InForce {
-    IN_FORCE.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default()
-}
-
-fn put_world(world: Option<SkyWorld>) {
-    #[cfg(feature = "gpu")]
-    native_render::day_cycle::set_world(world.as_ref().map(world_of));
-    #[cfg(not(feature = "gpu"))]
-    let _ = world;
-}
-
-/// Puts `found` in force: its layer and painted layers (none: no clouds
-/// from a tag, `fallback` in their place when given) and its world (none:
-/// the default planet). Logs once what did not read.
-pub fn install(map: &str, found: &Found, fallback: Option<(SkyClouds, Vec<u32>)>) {
-    for problem in &found.problems {
-        logging::gap!((), "sky tags: {map}: {problem}");
-    }
-    match (&found.clouds, fallback) {
-        (Some(c), _) => {
-            sky_clouds::set(Some(c.layer));
-            sky_clouds::set_painted(c.painted.clone());
-        }
-        (None, Some((layer, painted))) => {
-            sky_clouds::set(Some(layer));
-            sky_clouds::set_painted(painted);
-        }
-        (None, None) => {
-            sky_clouds::set(None);
-            sky_clouds::set_painted(Vec::new());
-        }
-    }
-    put_world(found.world.map(|(_, w)| w));
-    *IN_FORCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(InForce {
-        clouds: found.clouds.as_ref().map(|c| c.tag.datum),
-        painted: found.clouds.as_ref().map(|c| c.painted.clone()).unwrap_or_default(),
-        world: found.world.map(|(t, w)| (t.datum, w)),
-        problems: found.problems.clone(),
-        live_edits: 0,
-    });
-}
-
 /// A live edit wrote tag `datum` of `group` (at `address`, `size` bytes):
 /// a `clds` or `wrld` tag is read again and put in force. The map's tag of
 /// the group is the one written (a map has one); a value the layer or the
@@ -223,9 +142,7 @@ pub fn install(map: &str, found: &Found, fallback: Option<(SkyClouds, Vec<u32>)>
 /// groups do nothing.
 pub fn written(read: Read<'_>, group: u32, datum: u32, address: u32, size: u32) {
     let tag = Entry { datum, address, size };
-    let mut state = IN_FORCE.lock().unwrap_or_else(|e| e.into_inner());
-    let state = state.get_or_insert_with(InForce::default);
-    match group {
+    with_in_force(|state| match group {
         CLDS => match read_clouds(read, tag) {
             Ok(c) => {
                 sky_clouds::set(Some(c.layer));
@@ -251,30 +168,7 @@ pub fn written(read: Read<'_>, group: u32, datum: u32, address: u32, size: u32) 
             }
         },
         _ => {}
-    }
-}
-
-/// The renderer's world for a `wrld` tag (`native_render::day_cycle::World`):
-/// a value left out is the kind's default or the sky tag's sun's.
-#[cfg(feature = "gpu")]
-pub fn world_of(s: &SkyWorld) -> native_render::day_cycle::World {
-    use native_render::day_cycle::{Kind as K, World};
-    let kind = match s.kind {
-        sky_light::world::WorldKind::Planet => K::Planet,
-        sky_light::world::WorldKind::Ring => K::Ring,
-        sky_light::world::WorldKind::Fixed => K::Fixed,
-    };
-    let d = World::of_kind(kind);
-    World {
-        kind,
-        latitude: s.latitude,
-        tilt: s.tilt.or(d.tilt),
-        day: s.day.unwrap_or(d.day),
-        day_length_hours: s.day_length_hours.unwrap_or(d.day_length_hours),
-        axis: s.axis,
-        ring_shadow: s.ring_shadow,
-        ring_width: s.ring_width.unwrap_or(d.ring_width),
-    }
+    });
 }
 
 #[cfg(test)]

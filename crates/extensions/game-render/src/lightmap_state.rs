@@ -221,10 +221,8 @@ fn with<T>(f: impl FnOnce(&mut Ledger) -> T) -> T {
 }
 
 /// The BSP's state hash as the loaded map holds it, and the recipe it was
-/// taken over: the recipe of `map` over `content/lighting` (under the
-/// checkout, `native_map::checkout`) and the packages under the data
-/// root, the scenario's skies and light fixtures, the checksums and the
-/// bake's version. Recipe problems are logged once and skipped.
+/// taken over (`level_light::lightmap_state::expected_state`), over the
+/// checkout and data root the game mounted.
 pub(crate) fn expected_state<R: Read + Seek>(
     map: &mut map::Map<R>,
     name: &str,
@@ -232,26 +230,8 @@ pub(crate) fn expected_state<R: Read + Seek>(
     map_checksum: u32,
 ) -> (Result<Sha256, String>, Option<Recipe>) {
     let checkout = game_core::native_map::checkout();
-    let stack = match crate::native_map::data_root() {
-        Some(root) => recipe::stack(&checkout, &root),
-        None => vec![checkout.join(recipe::BUILT_IN)],
-    };
-    let resolved = recipe::resolve(&stack, name);
-    for problem in &resolved.problems {
-        logging::gap!((), "lightmap recipe: {problem}; the item is skipped");
-    }
-    let lights = match tags::bake_lights::read(map) {
-        Ok(l) => l,
-        Err(e) => return (Err(format!("the skies and light fixtures do not read ({e})")), Some(resolved.recipe)),
-    };
-    let hash = recipe::state_hash(&recipe::StateInputs {
-        recipe: &resolved.recipe,
-        map_checksum,
-        structure_checksum,
-        lights: &lights,
-        version: recipe::BAKE_VERSION,
-    });
-    (Ok(hash), Some(resolved.recipe))
+    let root = game_core::native_map::data_root();
+    level_light::lightmap_state::expected_state(map, name, structure_checksum, map_checksum, &checkout, root.as_deref())
 }
 
 /// Records what the loader took for `map`'s BSP `bsp` and logs it once when
@@ -361,13 +341,7 @@ fn mark_baking(v: &mut Value, holds: impl Fn(&str, u16) -> bool) {
 
 /// The active BSP and whether its bundle has a live bounce file beside it
 /// (`dynamic_prep`).
-pub(crate) struct ActiveLive {
-    pub map: String,
-    pub bsp: u16,
-    pub file: bool,
-    /// Why the file (when there is one) was not taken.
-    pub refused: Option<String>,
-}
+pub(crate) use level_light::dynamic_prep::Active as ActiveLive;
 
 pub(crate) fn active_live() -> Option<ActiveLive> {
     with(|l| {
