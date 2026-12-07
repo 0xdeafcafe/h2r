@@ -163,24 +163,15 @@ as Sapien's game window does (`Session::opening_bounds`,
 |---|---|---|
 | Bounds | the box the starting locations, netgame flags and netgame equipment mark (every placement when there are under 4 of those), less the 4 % at each end of each axis, padded 4 units across and 1 up and down: the rock, sky and backdrop round a level do not widen it | `Session::play_bounds`: the whole structure; the placements' box when it is over 2 times narrower |
 | Fewer than 4 placements | the structure's vertices less the 1 % at each end of each axis | the placements' |
-| Angle | starts 25 degrees down, with the top of the picture 5 degrees above the horizon so the sky shows. The camera looks along the shorter side turned 15 degrees, putting the longer side across the picture | yaw 45 degrees, 35 degrees down |
+| Angle | 25 degrees down (the top of the picture is 5 degrees above the horizon, so the sky shows), looking along the shorter side turned 15 degrees: the longer side runs across the picture | yaw 45 degrees, 35 degrees down |
 | Fill | the box's side corners to 1.5 of the half-width (past the edges), its height to the half-height, whichever first | its corners to 0.92 of the picture |
+| Open air | the first of 25, 37, 49 and 61 degrees down, each from the four sides (the opposite side first), whose eye has nothing across the first 60 % of its line to the target and sees 3 in 4 of the placements (up to 24, each looked at 0.4 units up); else the one that sees most, its eye brought in to 0.5 units in front of what blocks it (`Camera::sight`, `Camera::clear_eye`, against the structure's triangles) | none |
 | Code | `App::fit_level_camera` | `App::frame_level_camera`, `camera::fit_bounds` |
 
-Both are `Camera::fit_view`, which bisects the distance. The opening view tries
-eight directions at each pitch, from 25 to 85 degrees down in 12-degree steps.
-If needed it retries at 1.5 and 2 times the fitted distance, gaining height
-above the surrounding cliffs.
-
-It takes the first camera with a clear eye (the first 60 % of the line to the
-target is clear) and 3 in 4 of all placements unobstructed in the picture,
-looking 0.4 units above each placement. It can also bring a blocked eye inside
-a room (`Camera::clear_eye`). If no view reaches 3 in 4, it keeps the clear
-position with the most placements visible.
-
-The opening view fits again when the structure arrives after the placements
-and when the picture changes shape, until the camera is moved. Around the level
-the backdrop is the map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),
+Both are `Camera::fit_view`, which bisects the distance. The opening view fits again when the
+structure arrives after the placements and when the picture changes
+shape, until the camera is moved. Around the level the backdrop is the
+map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),
 "The map's sun and fog"). The
 picture runs flush to the pane's left, right and bottom edges under a 34 pt
 strip (8 pt in, 4 pt above and below its row).

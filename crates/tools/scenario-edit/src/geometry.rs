@@ -995,29 +995,38 @@ impl<'a> Occluders<'a> {
     /// Where the segment from `from` to `to` crosses a triangle, as
     /// distances from `from`, unsorted.
     pub fn hits(&self, from: Vec3, to: Vec3) -> Vec<f32> {
-        self.segment_hits(from, to, 0.0).collect()
-    }
-    /// The nearest of [`Self::hits`].
-    pub fn first_hit(&self, from: Vec3, to: Vec3) -> Option<f32> {
-        self.segment_hits(from, to, 0.0).min_by(f32::total_cmp)
-    }
-    fn segment_hits(&self, from: Vec3, to: Vec3, end_margin: f32) -> impl Iterator<Item = f32> + '_ {
         let d = sub(to, from);
         let len = dot(d, d).sqrt();
+        if len <= 1e-6 {
+            return Vec::new();
+        }
         let ray = Ray {
             origin: from,
-            dir: scale(d, 1.0 / len.max(1e-6)),
+            dir: scale(d, 1.0 / len),
         };
         let mut span = Bounds::EMPTY;
         span.add(from);
         span.add(to);
-        let tris = if len <= 1e-6 { &[] } else { self.tris };
-        tris.iter()
+        self.tris
+            .iter()
             .zip(&self.boxes)
-            .filter(move |(_, b)| (0..3).all(|k| b.min[k] <= span.max[k] && b.max[k] >= span.min[k]))
-            .filter_map(move |(t, _)| ray.triangle(&t.p))
-            .filter(move |&t| t < len - end_margin)
+            .filter(|(_, b)| (0..3).all(|k| b.min[k] <= span.max[k] && b.max[k] >= span.min[k]))
+            .filter_map(|(t, _)| ray.triangle(&t.p))
+            .filter(|&t| t < len)
+            .collect()
     }
+    /// The nearest of [`Self::hits`].
+    pub fn first_hit(&self, from: Vec3, to: Vec3) -> Option<f32> {
+        self.hits(from, to).into_iter().min_by(f32::total_cmp)
+    }
+}
+
+/// At most `n` of `points`, spread evenly through them.
+fn spread(points: &[Vec3], n: usize) -> Vec<Vec3> {
+    if points.len() <= n {
+        return points.to_vec();
+    }
+    (0..n).map(|i| points[i * points.len() / n]).collect()
 }
 
 /// How far frame-all stands back, in bounding radii: at 60° the bounds'
@@ -1038,18 +1047,14 @@ pub const PLAY_PITCH: f32 = 25.0 * std::f32::consts::PI / 180.0;
 /// in the picture), the height reaches the edges.
 pub const PLAY_FILL: [f32; 2] = [1.5, 1.0];
 /// What the opening view steps up through when its line of sight is
-/// blocked ([`Camera::frame_play_clear`]): 12-degree steps from
-/// [`PLAY_PITCH`] to 85 degrees down.
-pub const PLAY_PITCHES: [f32; 6] = [
+/// blocked ([`Camera::frame_play_clear`]): [`PLAY_PITCH`], then 12, 24
+/// and 36 degrees steeper.
+pub const PLAY_PITCHES: [f32; 4] = [
     PLAY_PITCH,
     PLAY_PITCH + 12.0 * std::f32::consts::PI / 180.0,
     PLAY_PITCH + 24.0 * std::f32::consts::PI / 180.0,
     PLAY_PITCH + 36.0 * std::f32::consts::PI / 180.0,
-    PLAY_PITCH + 48.0 * std::f32::consts::PI / 180.0,
-    PLAY_PITCH + 60.0 * std::f32::consts::PI / 180.0,
 ];
-// Try the broadside views before the diagonals at each pitch.
-const PLAY_TURNS: [f32; 8] = [0.0, 4.0, 2.0, 6.0, 1.0, 5.0, 3.0, 7.0];
 /// How high over a placement the opening view looks for it, in world
 /// units: about a Spartan's chest.
 pub const PLAY_LOOK_LIFT: f32 = 0.4;
@@ -1063,6 +1068,8 @@ pub const PLAY_EYE_CLEAR: f32 = 0.6;
 /// How far in front of a surface a brought-in eye stands, and how near a
 /// placement a hit may be and still let it be seen, in world units.
 pub const PLAY_EYE_MARGIN: f32 = 0.5;
+/// The most placements the opening view tests its sight to.
+pub const PLAY_LOOKS: usize = 24;
 
 /// The sky's near plane, in its model's units ([`Camera::sky_view_proj`]).
 pub const SKY_NEAR: f32 = 0.05;
@@ -1230,97 +1237,69 @@ impl Camera {
         let base = if wide_x { std::f32::consts::FRAC_PI_2 } else { 0.0 };
         Self::fit_view(bounds, aspect, base + PLAY_YAW_OFF, PLAY_PITCH, PLAY_FILL)
     }
-    /// [`Self::frame_play`] from open air. Try eight yaws at each of
-    /// [`PLAY_PITCHES`], then retry farther back, looking for a clear eye
-    /// and [`PLAY_SEEN`] of all placements visible in the picture. Keep
-    /// the best coverage if no view reaches that share. In a closed room,
-    /// also consider bringing the eye inside ([`Self::clear_eye`]).
+    /// [`Self::frame_play`] from open air: the first view, stepping up
+    /// through [`PLAY_PITCHES`] and round the four quarters at each (the
+    /// opposite side first), whose eye stands in open air and sees
+    /// [`PLAY_SEEN`] of `looks` (the placements; [`Self::sight`]) past
+    /// `world`. With none, the one that sees most, its eye brought in past
+    /// what stands in front of it ([`Self::clear_eye`]). With no world,
+    /// [`Self::frame_play`].
     pub fn frame_play_clear(bounds: &Bounds, aspect: f32, world: &[Tri], looks: &[Vec3]) -> Self {
         let first = Self::frame_play(bounds, aspect);
         if world.is_empty() || bounds.is_empty() {
             return first;
         }
         let occluders = Occluders::new(world);
-        let wanted = (looks.len() as f32 * PLAY_SEEN).ceil() as usize;
-        let mut best: Option<(usize, Self)> = None;
-        let mut consider = |c: Self| {
-            if !c.eye_clear(&occluders) {
-                return false;
-            }
-            let view_proj = c.view_proj(aspect);
-            let seen = c.clear_looks(&occluders, looks, |p| {
-                let [x, y, z, w] = transform(&view_proj, [p[0], p[1], p[2], 1.0]);
-                w > 0.0 && x.abs() <= w && y.abs() <= w && (0.0..=w).contains(&z)
-            });
-            if best.is_none_or(|(most, _)| seen > most) {
-                best = Some((seen, c));
-            }
-            seen >= wanted
-        };
-
-        if consider(first) {
-            return first;
-        }
-        let mut fitted = vec![first];
-        let angles = PLAY_PITCHES.into_iter().flat_map(|pitch| PLAY_TURNS.map(|turn| (pitch, turn)));
-        for (pitch, turn) in angles.skip(1) {
-            let yaw = first.yaw + turn * std::f32::consts::FRAC_PI_4;
-            let c = Self::fit_view(bounds, aspect, yaw, pitch, PLAY_FILL);
-            if consider(c) {
-                return c;
-            }
-            fitted.push(c);
-        }
-        // At steep angles, pulling back also lifts the eye above cliffs
-        // that sit outside the placements' bounds.
-        for backoff in [1.5, 2.0] {
-            for &fit in &fitted {
-                let c = Self {
-                    distance: fit.distance * backoff,
-                    ..fit
+        let looks = spread(looks, PLAY_LOOKS);
+        let mut best = (f32::NEG_INFINITY, first);
+        for (i, &pitch) in PLAY_PITCHES.iter().enumerate() {
+            for turn in [0.0f32, 2.0, 1.0, 3.0] {
+                let c = if i == 0 && turn == 0.0 {
+                    first
+                } else {
+                    let yaw = first.yaw + turn * std::f32::consts::FRAC_PI_2;
+                    Self::fit_view(bounds, aspect, yaw, pitch, PLAY_FILL)
                 };
-                if consider(c) {
+                let seen = c.sight(&occluders, &looks);
+                if seen >= PLAY_SEEN {
                     return c;
+                }
+                if seen > best.0 {
+                    best = (seen, c);
                 }
             }
         }
-        for fit in fitted {
-            let c = fit.clear_eye(&occluders);
-            if c != fit && consider(c) {
-                return c;
-            }
-        }
-        best.map_or_else(|| first.clear_eye(&occluders), |(_, c)| c)
+        best.1.clear_eye(&occluders)
     }
     /// Whether the eye stands in open air: nothing crosses the first
     /// [`PLAY_EYE_CLEAR`] of the line from it to the target (an eye inside
     /// a rock crosses the rock's face on the way out).
     pub fn eye_clear(&self, occluders: &Occluders) -> bool {
         occluders
-            .segment_hits(self.eye(), self.target, 0.0)
-            .all(|t| t >= self.distance * PLAY_EYE_CLEAR)
+            .hits(self.eye(), self.target)
+            .iter()
+            .all(|&t| t >= self.distance * PLAY_EYE_CLEAR)
     }
     /// How well the eye sees the level: the share of `looks` (each lifted
     /// [`PLAY_LOOK_LIFT`]) with nothing between it and the eye but within
     /// [`PLAY_EYE_MARGIN`] of it (1 with no looks), halved when the eye is
     /// not in open air ([`Self::eye_clear`]).
     pub fn sight(&self, occluders: &Occluders, looks: &[Vec3]) -> f32 {
+        let eye = self.eye();
         let seen = if looks.is_empty() {
             1.0
         } else {
-            self.clear_looks(occluders, looks, |_| true) as f32 / looks.len() as f32
+            let clear = looks
+                .iter()
+                .filter(|&&p| {
+                    let to = add(p, [0.0, 0.0, PLAY_LOOK_LIFT]);
+                    let far = dot(sub(to, eye), sub(to, eye)).sqrt() - PLAY_EYE_MARGIN;
+                    occluders.first_hit(eye, to).is_none_or(|t| t >= far)
+                })
+                .count();
+            clear as f32 / looks.len() as f32
         };
         if self.eye_clear(occluders) { seen } else { seen * 0.5 }
-    }
-    fn clear_looks(&self, occluders: &Occluders, looks: &[Vec3], in_frame: impl Fn(Vec3) -> bool) -> usize {
-        let eye = self.eye();
-        looks
-            .iter()
-            .filter(|&&p| {
-                let to = add(p, [0.0, 0.0, PLAY_LOOK_LIFT]);
-                in_frame(to) && occluders.segment_hits(eye, to, PLAY_EYE_MARGIN).next().is_none()
-            })
-            .count()
     }
     /// This camera with its eye brought in toward the target, past each
     /// surface within the first [`PLAY_EYE_CLEAR`] of its line of sight,
@@ -1329,7 +1308,8 @@ impl Camera {
         for _ in 0..8 {
             let near = self.distance * PLAY_EYE_CLEAR;
             let Some(last) = occluders
-                .segment_hits(self.eye(), self.target, 0.0)
+                .hits(self.eye(), self.target)
+                .into_iter()
                 .filter(|&t| t < near)
                 .max_by(f32::total_cmp)
             else {
