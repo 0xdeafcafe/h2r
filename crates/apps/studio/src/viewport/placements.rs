@@ -60,11 +60,31 @@ impl Placements {
         let layers_changed = self.layers.as_ref() != Some(layers);
         let linked_changed = self.linked != *linked;
         let markers_changed = self.markers_rev != Some(session.markers_rev());
-        let index_changed = source_changed || layers_changed || linked_changed;
+        let placement_filter_changed = layers_changed
+            && self.layers.as_ref().is_none_or(|old| {
+                scenario_edit::layout::BLOCKS
+                    .iter()
+                    .any(|b| old.placement(b.kind) != layers.placement(b.kind))
+            });
+        let annotation_filter_changed = placement_filter_changed
+            || (layers_changed
+                && self.layers.as_ref().is_none_or(|old| {
+                    old.visible(LayerId::Markers) != layers.visible(LayerId::Markers)
+                        || LayerId::VOLUMES
+                            .iter()
+                            .any(|&v| old.visible(v) != layers.visible(v))
+                }));
+        let index_changed = source_changed || annotation_filter_changed || linked_changed;
         if index_changed {
             self.index = self.sources.index(session.markers(), layers, linked);
         }
-        if (index_changed || markers_changed)
+        let model_filter_changed = layers_changed
+            && self.layers.as_ref().is_none_or(|old| {
+                scenario_edit::layout::BLOCKS
+                    .iter()
+                    .any(|b| old.scene_placement(b.kind) != layers.scene_placement(b.kind))
+            });
+        if (source_changed || model_filter_changed || linked_changed || markers_changed)
             && let Some(scene) = session.scene()
         {
             let shown: Vec<_> = session
@@ -83,12 +103,8 @@ impl Placements {
                 .as_ref()
                 .is_none_or(|old| ids.iter().any(|&id| old.visible(id) != layers.visible(id)))
         };
-        let object_collision_changed = layers.visible(LayerId::ObjectCollision)
-            && self.layers.as_ref().is_none_or(|old| {
-                scenario_edit::layout::BLOCKS
-                    .iter()
-                    .any(|b| old.placement(b.kind) != layers.placement(b.kind))
-            });
+        let object_collision_changed =
+            layers.visible(LayerId::ObjectCollision) && placement_filter_changed;
         if source_changed
             || markers_changed
             || mask_changed(&LayerId::COLLISION)
@@ -108,8 +124,13 @@ impl Placements {
             self.playtest_rev = Some(app.playtest.rev);
         }
         let labels_for = (mirror::edited_game_type(app), app.map_text.rev);
-        let labels_changed =
-            index_changed || markers_changed || self.labels_for != Some(labels_for);
+        let labels_changed = index_changed
+            || markers_changed
+            || self.labels_for != Some(labels_for)
+            || (layers_changed
+                && self.layers.as_ref().is_none_or(|old| {
+                    old.function != layers.function || old.all_labels != layers.all_labels
+                }));
         if labels_changed {
             self.labels = mirror::label_sources(app, &self.index);
             self.labels_for = Some(labels_for);
@@ -135,7 +156,7 @@ impl Placements {
             vp.set_gameplay(device, queue, &projected.batches);
             self.view = Some(view);
         }
-        if (projection_changed || labels_changed)
+        if (projection_changed || labels_changed || mask_changed(&[LayerId::Structure]))
             && let Some(projected) = &self.projected
         {
             let wall = if layers.visible(LayerId::Structure) {

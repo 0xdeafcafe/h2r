@@ -317,13 +317,13 @@ pub fn placed(
 /// area, and is no corner of a hull.
 pub fn placed_with(
     markers: &[Marker],
-    gameplay: impl Fn(&Marker) -> Gameplay,
+    gameplay: impl FnMut(&Marker) -> Gameplay,
     item: impl Fn(&Marker) -> Item,
     modelled: impl Fn(&Marker) -> bool,
     volumes: Option<&Volumes>,
     area_of: impl Fn(&Marker) -> Option<Area>,
 ) -> Vec<Placed> {
-    let data: Vec<Gameplay> = markers.iter().map(&gameplay).collect();
+    let data: Vec<Gameplay> = markers.iter().map(gameplay).collect();
     let id_of = |m: &Marker| format!("{}[{}]", block_name(m.block), m.index);
     let mut groups = BTreeMap::<(i64, i64), Vec<usize>>::new();
     for (i, m) in markers.iter().enumerate() {

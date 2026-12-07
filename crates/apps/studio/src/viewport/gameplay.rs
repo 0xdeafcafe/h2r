@@ -21,17 +21,15 @@ impl Sources {
     pub(super) fn read(session: &Session) -> Self {
         let markers = session.markers();
         let mut teams = BTreeMap::new();
-        let data: BTreeMap<_, _> = markers.iter().map(|m| {
-            let row = (m.block, m.index);
-            let fields = geometry::Gameplay::of(session.scenario(), m);
-            if let Some(team) = fields.team.filter(|t| (0..8).contains(t)) {
-                teams.insert(row, team as u8);
-            }
-            (row, fields)
-        }).collect();
         let placed = marker_view::placed_with(
             markers,
-            |m| data[&(m.block, m.index)],
+            |m| {
+                let fields = geometry::Gameplay::of(session.scenario(), m);
+                if let Some(team) = fields.team.filter(|t| (0..8).contains(t)) {
+                    teams.insert((m.block, m.index), team as u8);
+                }
+                fields
+            },
             |m| session.scenario()
                 .and_then(|s| s.object_tag(m.block, m.index))
                 .map_or(marker_view::game_markers::Item::Equipment, |r| marker_view::item_of_group(r.group.0)),
