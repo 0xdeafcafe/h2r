@@ -756,6 +756,19 @@ pub mod method {
     pub const CINEMATIC_SCRUB: &str = "cinematic.scrub";
     pub const CINEMATIC_POINT_SET: &str = "cinematic.point.set";
     pub const CINEMATIC_UNDO: &str = "cinematic.undo";
+    // Set pieces: a cutscene as shots, actors, lines and calls
+    // (docs/apps/studio/cinematics.md, "Set pieces").
+    pub const CINE_READ: &str = "cine.read";
+    pub const CINE_SET: &str = "cine.set";
+    // The main menu's screens as elements (docs/apps/studio/main-menu.md).
+    pub const MENU_READ: &str = "menu.read";
+    pub const MENU_SET: &str = "menu.set";
+    // The Font editor (docs/apps/studio/fonts.md).
+    pub const FONT_LIST: &str = "font.list";
+    pub const FONT_READ: &str = "font.read";
+    pub const FONT_GLYPH_SET: &str = "font.glyph.set";
+    pub const FONT_IMPORT: &str = "font.import";
+    pub const FONT_SAVE: &str = "font.save";
 
     pub const SCRIPT_LIST: &str = "script.list";
     pub const SCRIPT_SOURCE: &str = "script.source";
