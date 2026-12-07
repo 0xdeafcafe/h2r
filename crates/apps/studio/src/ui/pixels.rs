@@ -120,20 +120,12 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
         let right = (avail[0] * PREVIEW_SHARE).floor();
         let left = avail[0] - right - ui.clone_style().item_spacing()[0];
         let height = (avail[1] - 170.0).max(240.0);
-        ui.child_window("##px-left")
-            .size([left, height])
-            .build(ui, || canvas(ui, app, gpu, st));
+        theme::fixed_pane(ui, "##px-left", [left, height], || canvas(ui, app, gpu, st));
         ui.same_line();
-        ui.child_window("##px-right")
-            .size([right, height])
-            .build(ui, || on_object(ui, app, gpu, st));
+        theme::fixed_pane(ui, "##px-right", [right, height], || on_object(ui, app, gpu, st));
     } else {
-        ui.child_window("##px-left")
-            .size([avail[0], (avail[1] * 0.55).max(240.0)])
-            .build(ui, || canvas(ui, app, gpu, st));
-        ui.child_window("##px-right")
-            .size([avail[0], 360.0])
-            .build(ui, || on_object(ui, app, gpu, st));
+        theme::fixed_pane(ui, "##px-left", [avail[0], (avail[1] * 0.55).max(240.0)], || canvas(ui, app, gpu, st));
+        theme::fixed_pane(ui, "##px-right", [avail[0], 360.0], || on_object(ui, app, gpu, st));
     }
     layers(ui, app);
     image(ui, app, gpu, st);

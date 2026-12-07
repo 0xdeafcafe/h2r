@@ -128,7 +128,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 go_map = true;
             }
             ui.set_item_tooltip(format!(
-                "Map: {} · the scenario, what it places and the tags it holds · Right-click for Close document",
+                "Map: {} · what it places and the tags it holds · Right-click for Close document",
                 doc_label(Doc::Map)
             ));
             if ui.is_item_clicked_with_button(MouseButton::Middle) {

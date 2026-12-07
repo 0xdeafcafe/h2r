@@ -69,7 +69,12 @@ impl Provider for TagSearch {
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
-        (method == m::TAG_SEARCH).then(|| search(app, &P(params)))
+        (method == m::TAG_SEARCH).then(|| {
+            // `here` and the palette slots read the open map's tag document,
+            // which a frame loads: a call between frames loads it too.
+            app.sync_tags();
+            search(app, &P(params))
+        })
     }
 }
 
