@@ -1484,8 +1484,15 @@ impl App {
             BitmapAction::Select { tag, image } => {
                 self.ensure_bitmap(tag)?;
                 let n = self.open_mut(tag)?.images.len();
+                let image = image.min(n.saturating_sub(1));
+                // The image already on the canvas keeps its selection,
+                // preview and view: the API's reads select what they read.
+                if self.textures.selected == Some(tag) && self.textures.image == image {
+                    self.forget_clone_source_of_another_layer();
+                    return Ok(());
+                }
                 self.textures.selected = Some(tag);
-                self.textures.image = image.min(n.saturating_sub(1));
+                self.textures.image = image;
                 self.textures.face = 0;
                 self.textures.slice = 0;
                 self.textures.selection = None;

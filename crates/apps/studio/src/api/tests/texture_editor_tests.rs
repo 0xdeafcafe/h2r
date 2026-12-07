@@ -28,6 +28,10 @@ fn opened(t: &Temp) -> (Api, App) {
         m::SOURCE_OPEN,
         json!({"path": map.display().to_string()}),
     );
+    // The canvas shows the floor, as it does before a selection or a
+    // preview is made in the tab.
+    let floor = app.resolve_bitmap("floor").unwrap();
+    app.dispatch(Action::Bitmap(BitmapAction::Select { tag: floor, image: 0 }));
     (api, app)
 }
 
