@@ -177,7 +177,7 @@ pub const GRAPHICS_ABOUT: &str =
 /// What each Display row says under the list, by its setting's key
 /// (`ui::Screen::describe`): the menu's words, shorter than the `Def`'s
 /// help, which `h2 settings` prints.
-pub static DISPLAY_HELP: [(&str, &str); 6] = [
+pub static DISPLAY_HELP: [(&str, &str); 7] = [
     (
         "graphics.resolution",
         "Native follows the window. Pick a size to fix the resolution the game is drawn at.",
@@ -201,6 +201,10 @@ pub static DISPLAY_HELP: [(&str, &str); 6] = [
     (
         "vr.on_headset",
         "What a VR headset plugged in by USB does. Ask offers to switch to VR, Always switches.",
+    ),
+    (
+        "lighting.background_rebuild",
+        "Bakes new lighting for maps that need it while you play. Off bakes nothing on its own.",
     ),
 ];
 
@@ -641,6 +645,7 @@ mod tests {
                 RowKind::Setting(HUD_POSITION.key),
                 RowKind::Setting(LOD_DISTANCE.key),
                 RowKind::Setting(VR_ON_HEADSET.key),
+                RowKind::Setting(crate::setting_defs::BACKGROUND_REBUILD.key),
             ]
         );
         let store = || Arc::new(Store::defaults(ALL));
@@ -652,7 +657,7 @@ mod tests {
             },
         )
         .unwrap();
-        assert_eq!(no_fov.rows(DISPLAY_LIST).len(), 5);
+        assert_eq!(no_fov.rows(DISPLAY_LIST).len(), 6);
         assert_eq!(no_fov.rows(LIST).len(), 2);
         assert_eq!(m.count(List::Settings, SETTINGS_ROWS), 4);
         assert_eq!(m.count(List::Controls, 6), 12);

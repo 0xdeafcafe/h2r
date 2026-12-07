@@ -806,11 +806,12 @@ mod tests {
                 RowKind::Setting(HUD_POSITION.key),
                 RowKind::Setting(LOD_DISTANCE.key),
                 RowKind::Setting(crate::setting_defs::VR_ON_HEADSET.key),
+                RowKind::Setting(crate::setting_defs::BACKGROUND_REBUILD.key),
             ]
         );
         assert_eq!(
             m.count(List::Screen("video"), 6),
-            6,
+            7,
             "ours, whatever retail says"
         );
         assert_eq!(m.count(List::Controls, 6), 8);

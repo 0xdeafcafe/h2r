@@ -1106,6 +1106,50 @@ pub fn bake_memory(store: &Store) -> &'static str {
         .map_or("balanced", |c| c.name)
 }
 
+/// Whether the game bakes, in the background from launch, the lightmaps
+/// of every disc map whose bundle for its state is missing
+/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Rebuild at
+/// launch"). On by default; Off plans nothing at the next launch, and
+/// turned off while it runs stops the bake under way (it carries on when
+/// turned on again or at the next launch).
+pub static BACKGROUND_REBUILD: Def = Def {
+    key: "lighting.background_rebuild",
+    label: "Rebuild Lighting in the Background",
+    help: "Bakes new lighting for every map whose lighting is missing or out of date, \
+           in the background from launch: full speed in the menus, gently while you \
+           play. A map shows its original lighting until its own is ready. Off bakes \
+           nothing on its own; turned off while it runs, the bake under way stops.",
+    kind: Kind::Choice(&[
+        Choice {
+            value: 1,
+            name: "on",
+            label: "On",
+        },
+        Choice {
+            value: 0,
+            name: "off",
+            label: "Off",
+        },
+    ]),
+    default: Value::Int(1),
+    env: Some("H2_LIGHTING_BACKGROUND_REBUILD"),
+    flag: None,
+    aliases: &[],
+    parse_env: None,
+    apply: Apply::Live,
+    scope: Scope::Host,
+    tier: Tier::User,
+    menu: Some(Menu {
+        screen: "video",
+        order: 70,
+    }),
+};
+
+/// [`BACKGROUND_REBUILD`] in `store`: on unless set to Off.
+pub fn background_rebuild(store: &Store) -> bool {
+    !matches!(store.get(BACKGROUND_REBUILD.key), Some(Value::Int(0)))
+}
+
 /// Every setting, in the order `h2 settings list` shows them.
 pub static ALL: &[&Def] = &[
     &FOV,
@@ -1155,6 +1199,7 @@ pub static ALL: &[&Def] = &[
     &PLAYER_BOT,
     &SKIP_CUTSCENES,
     &BAKE_MEMORY,
+    &BACKGROUND_REBUILD,
     // The campaign skulls, kept per profile (crate::skulls, docs/extensions/game/skulls.md).
     &crate::skulls::SKULLS[0],
     &crate::skulls::SKULLS[1],

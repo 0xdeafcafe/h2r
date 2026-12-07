@@ -515,11 +515,16 @@ fn playtest_layers_count_the_result_and_draw_in_the_snapshot() {
     call(&mut api, &mut app, m::VIEW_LAYERS, json!({"set": {"playtest_kills": true, "playtest_deaths": true}}));
     call(&mut api, &mut app, m::VIEW_SNAPSHOT, params.clone());
     let shown = png_pixels(&out);
-    assert!(shown != hidden, "the kill and death layers must draw marks");
+    let marks = shown.chunks_exact(4).zip(hidden.chunks_exact(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 6)).count();
+    assert!(marks > 0, "the kill and death layers must draw marks");
     // A new result with nothing in it clears them.
     ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"preset": "probe", "seeds": 3}));
     call(&mut api, &mut app, m::VIEW_SNAPSHOT, params);
-    assert!(png_pixels(&out) == hidden, "a run with no match ended draws nothing");
+    // The renderer's dither moves a texel by a level or two between frames;
+    // a mark moves it by far more.
+    let after = png_pixels(&out);
+    let marked = after.chunks_exact(4).zip(hidden.chunks_exact(4)).filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 6)).count();
+    assert_eq!(marked, 0, "a run with no match ended draws nothing");
 }
 
 /// Before and after (slice PT6): `playtest.compare` between the baseline

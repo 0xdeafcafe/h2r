@@ -929,6 +929,9 @@ pub fn add_host_methods(agent: &agent::Agent) {
     agent.add_method(agent_proto::rebake::REBAKE, Access::Act, crate::lightmap_state::rebake);
     #[cfg(feature = "gpu")]
     agent.add_method(agent_proto::rebake::REBAKE_CANCEL, Access::Act, crate::lightmap_state::rebake_cancel);
+    // lighting.rebuild: pauses or resumes the rebuild at launch (game_render::auto_rebake).
+    #[cfg(feature = "gpu")]
+    agent.add_method(agent_proto::rebake::REBUILD, Access::Act, crate::lightmap_state::rebuild);
     // lighting.reload: rereads <data>/lightmaps after a bake with the game
     // open; the active BSP's world reloads, the map stays.
     #[cfg(feature = "gpu")]
