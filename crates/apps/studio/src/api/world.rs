@@ -16,7 +16,7 @@ use crate::App;
 use crate::app::graph::Address;
 use crate::app::places;
 use crate::app::world::{self, Source};
-use crate::play::engine::{Ask, CLOUDS_PREFIX, Lighting, PROJECTIONS, projection_of};
+use crate::play::engine::{Ask, CLOUDS_PREFIX, Engine, Lighting, PROJECTIONS, projection_of};
 use crate::play::look;
 use agent_proto::RpcError;
 
@@ -131,6 +131,7 @@ impl Provider for WorldApi {
             CLOUDS_PARAMS,
             CLOUDS_SET,
             CLOUDS_SAVE,
+            SKY_LIGHT_SAVE,
             LIGHT_PARAMS,
             LIGHT_SET,
         ]
@@ -149,6 +150,7 @@ impl Provider for WorldApi {
             m::CLOUDS_PARAMS => Some(clouds_params(app)),
             m::CLOUDS_SET => Some(clouds_set(app, &p)),
             m::CLOUDS_SAVE => Some(clouds_save(app, &p)),
+            m::SKY_LIGHT_SAVE => Some(sky_light_save(app, &p)),
             m::LIGHT_PARAMS => Some(light_params(app)),
             m::LIGHT_SET => Some(light_set(app, &p)),
             _ => None,
@@ -292,6 +294,14 @@ fn clouds_set(app: &mut App, p: &P) -> Reply {
     set_listed(app, &full, value, "clouds.params")
 }
 
+const SKY_LIGHT_SAVE: MethodDef = def(
+    m::SKY_LIGHT_SAVE,
+    "Save to map for the sky light (docs/apps/studio/light-lens.md): the atmosphere dials set this session (`sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale`, `fog.aerial`), at their values in force on the paired game (`render.clouds`' `sky_light`), written into the map's `sky-light` item of `content/sky` (the package the game read, else the checkout's). Same rules as `clouds.save`: an item naming this map alone has its file edited in place, only the set fields' lines changing; a map sharing an item, or with none, gets a file `<map>.light.yaml` of its own (from the one in force, else the defaults) and an item naming it alone added last to `package.toml`. Without `write` it answers the plan; with `write: true` it writes it, refused when a file changed since. REFUSED with no game paired, before the game's item has every set in it, with no dial set, or with no package",
+    r#"{"write?":"boolean"}"#,
+    r#"{"written":"boolean","map":"string","file":"string","new_item":"boolean","changes":"[string]","files":"[{path,new,before,after}]"}"#,
+    r#"{"write":true}"#,
+);
+
 /// `light.params`: the Light lens's dials as the pump last read them; a
 /// read asks for them again.
 fn light_params(app: &mut App) -> Reply {
@@ -310,15 +320,31 @@ fn light_set(app: &mut App, p: &P) -> Reply {
 
 /// `clouds.save`: the plan of Save to map, written with `write`.
 fn clouds_save(app: &mut App, p: &P) -> Reply {
+    save(app, p, look::clouds_off, look::plan_save)
+}
+
+/// `sky_light.save`: the same for the sky light's item.
+fn sky_light_save(app: &mut App, p: &P) -> Reply {
+    save(app, p, look::light_off, look::plan_save_light)
+}
+
+/// A Save to map: refused with `off`'s reason, else the plan `plan` makes of
+/// the game's `render.clouds` answer, written with `write`.
+fn save(
+    app: &mut App,
+    p: &P,
+    off: fn(&Engine) -> Option<String>,
+    plan: fn(&Value, Option<&std::path::Path>) -> Result<look::SavePlan, String>,
+) -> Reply {
     if app.pairing.published.is_none() {
         return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
     }
     let e = &app.pairing.engine;
-    if let Some(why) = look::save_off(e) {
+    if let Some(why) = off(e) {
         return Err(err(code::REFUSED, why));
     }
-    let layer = e.cloud_layer.as_ref().expect("save_off: a layer is held");
-    let plan = look::plan_save(layer, e.sky_dir().as_deref()).map_err(|why| err(code::REFUSED, why))?;
+    let layer = e.cloud_layer.as_ref().expect("off: a layer is held");
+    let plan = plan(layer, e.sky_dir().as_deref()).map_err(|why| err(code::REFUSED, why))?;
     let write = p.bool("write")?;
     if write {
         look::write(&plan).map_err(|why| err(code::REFUSED, why))?;

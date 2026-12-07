@@ -292,6 +292,43 @@ fn texels_of_two_facets_with_one_shading_normal_draw_the_same_bounce() {
     assert!((e[0] - 0.25 * 0.5).abs() < 2e-3, "the joined gather: {e:?}");
 }
 
+/// The same two facets: each gather carries its receiver's smooth shading
+/// normal, not the facet's own, so the arm lights the live sun's facing on
+/// one smooth cliff and no facet takes the sun as a unit
+/// (live-sun-facing.md, "The facing").
+#[test]
+fn each_gather_carries_its_receivers_shading_normal_not_the_facets() {
+    let (n_up, n_down) = (unit([1.0, 0.0, 0.5]).unwrap(), unit([1.0, 0.0, -0.5]).unwrap());
+    let shading = [1.0, 0.0, 0.0];
+    let t = invented(
+        vec![surfel([2.0, 0.0, 0.0], [0.0, 0.0, 1.0])],
+        vec![Vec::new()],
+        vec![
+            (texel(0, [0.0, 0.0, 3.0], shading, n_up), vec![transport::pack(0, 60, 0)]),
+            (texel(1, [0.0, 0.0, 1.0], shading, n_down), vec![transport::pack(0, 68, 0)]),
+        ],
+    );
+    let rho = vec![[0.5; 3]; t.surfels.len()];
+    let lb = live::make(
+        &t,
+        &live::Inputs {
+            state_hash: content_hash::Sha256([1; 32]),
+            to_sun: [0.0, 0.0, 1.0],
+            k: [1.0; 3],
+            rho: &rho,
+            lit: &|_| true,
+            grid: &|_| Some([2, 1]),
+            dynamic: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(lb.texel_normal.len(), lb.gather_count());
+    for (g, &w) in lb.texel_normal.iter().enumerate() {
+        let n = level_packs::live_bounce::normal_of(w).expect("a normal a gather");
+        assert!(dot(n, shading) > 0.999, "gather {g} carries {n:?}, not the shading normal");
+    }
+}
+
 /// The shaft's sky: every sender the same blue, page units.
 const BLUE: V3 = [0.1, 0.15, 0.3];
 

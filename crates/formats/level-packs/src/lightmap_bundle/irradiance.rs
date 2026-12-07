@@ -144,12 +144,27 @@ fn sub_scaled(a: [f32; 3], k: f32, b: [f32; 3]) -> [f32; 3] {
 /// `z` is `dot(live, normal)`, so a face turned from the live sun takes
 /// none of it. A zero normal or live sun keeps `stored`.
 pub fn live_sun(stored: [f32; 4], baked: [f32; 3], live: [f32; 3], normal: [f32; 3], to_eye: [f32; 3]) -> [f32; 4] {
+    live_sun_on(stored, baked, live, normal, normal, to_eye)
+}
+
+/// [`live_sun`] with the frame about `normal`, the texel's smooth shading
+/// normal (the `.h2lb`'s `texel_normal`, the normal the bake's tangent
+/// frame is about), on the side of the geometric normal `side` the eye
+/// sees. Lit on the smooth normal, the facets of a faceted surface take
+/// the live sun as one smooth surface: the facing never steps at a
+/// triangle's edge (live-sun-facing.md, "The facing"). A zero `side`
+/// takes `normal`'s side from the eye too.
+pub fn live_sun_on(stored: [f32; 4], baked: [f32; 3], live: [f32; 3], normal: [f32; 3], side: [f32; 3], to_eye: [f32; 3]) -> [f32; 4] {
     let nl = dot(normal, normal).sqrt();
     if nl < 1e-12 || dot(live, live) < 0.25 {
         return stored;
     }
     let mut n = normal.map(|c| c / nl);
-    if dot(n, to_eye) < 0.0 {
+    let mut s = if dot(side, side) > 0.0 { side } else { n };
+    if dot(s, to_eye) < 0.0 {
+        s = s.map(|c| -c);
+    }
+    if dot(n, s) < 0.0 {
         n = n.map(|c| -c);
     }
     let a = dot(live, n);
@@ -600,6 +615,33 @@ mod live_sun_tests {
         // The normal's side is the eye's, not the triangle's winding.
         let flipped = texel(live_sun(stored, baked, front, wall.map(|c: f32| -c), eye)).irradiance(flat, &k);
         assert_eq!(after, flipped);
+    }
+
+    /// Two facets of one gently curved floor, tilted 15 degrees either way
+    /// about y, share the smooth normal +z. Lit on their own geometric
+    /// normals they take a low sun from +x differently, a step at their
+    /// edge; lit on the smooth normal (the side still the geometric one's)
+    /// both draw the same facing, the floor's.
+    #[test]
+    fn facets_lit_on_the_smooth_normal_take_the_sun_alike() {
+        let baked = unit([0.3, -0.5, 0.8]);
+        let stored = floor(baked);
+        let (s, c) = 15f32.to_radians().sin_cos();
+        let (a, b) = ([s, 0.0, c], [-s, 0.0, c]);
+        let live = unit([1.0, 0.0, 0.6]);
+        let k = [[1.0; 3]];
+        let lit = |n: [f32; 3], side: [f32; 3]| texel(live_sun_on(stored, baked, live, n, side, EYE)).irradiance(UP, &k)[0];
+        let (fa, fb) = (lit(a, a), lit(b, b));
+        assert!((fa - fb).abs() > 0.1, "on the facets' own normals they step: {fa} {fb}");
+        let (sa, sb) = (lit(UP, a), lit(UP, b));
+        assert!((sa - sb).abs() < 1e-6, "on the smooth normal they agree: {sa} {sb}");
+        let want = texel(live_sun(stored, baked, live, UP, EYE)).irradiance(UP, &k)[0];
+        assert!((sa - want).abs() < 1e-6, "and draw the floor's facing: {sa} {want}");
+        // The smooth normal stored with the winding's other sign still
+        // faces the eye's side of the facet.
+        assert!((lit(UP.map(|c: f32| -c), a) - sa).abs() < 1e-6);
+        // With the side equal to the normal it is live_sun.
+        assert_eq!(live_sun_on(stored, baked, live, a, a, EYE), live_sun(stored, baked, live, a, EYE));
     }
 
     #[test]

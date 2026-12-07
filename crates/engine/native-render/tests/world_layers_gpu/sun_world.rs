@@ -60,7 +60,7 @@ impl Geometry {
         self.i.extend([0, 1, 2, 0, 2, 3].into_iter().map(|k| first + k));
     }
 
-    fn cuboid(&mut self, lo: [f32; 3], hi: [f32; 3]) {
+    pub(crate) fn cuboid(&mut self, lo: [f32; 3], hi: [f32; 3]) {
         let [x0, y0, z0] = lo;
         let [x1, y1, z1] = hi;
         self.quad([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0.0, 0.0, 1.0]);

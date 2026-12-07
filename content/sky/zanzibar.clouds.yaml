@@ -15,8 +15,8 @@ painted_clouds:
   - scenarios\skies\multi\zanzibar\shaders\clouds_low
 coverage: 0.3
 deck: 0.6
-altitude: 2000.0
-thickness: 600.0
+altitude: 1800.0
+thickness: 1600.0
 opacity: 0.45
 wind: [3.0, 1.5]
 detail: 0.6
@@ -31,7 +31,7 @@ weather_size: 20000.0
 sun_tint: [1.0, 0.93, 0.82]
 sun_strength: 0.5
 ambient: [0.48, 0.47, 0.46]
-ambient_bottom: 0.9
+ambient_bottom: 0.65
 sun_azimuth_deg: 40.0
 sun_elevation_deg: 40.0
 max_distance: 24000.0
@@ -58,3 +58,19 @@ lit_tone: [0.86, 0.82, 0.73]
 blend_low_deg: 15.0
 blend_high_deg: 30.0
 cirrus: 0.0
+
+# The shape from the painted layer (clouds.md, "The painted shape"): the
+# sky's own painted cloud layers (the ones `painted_clouds` lists), at full
+# resolution with their scrolling tile, stood up as columns through the
+# slab: most of the cloud about 70% see-through (`paint_mean` 0.3), the
+# brightest painted patches opaque and the thin edges running through 20%
+# to clear (`paint_spread`), carved by the painting's own fine texture
+# (`paint_detail`), a dense column rising the whole slab and a thin one
+# lower (`paint_height`). The procedural weather above stays for a sky
+# whose painted layers draw nothing (the crossfade off).
+paint_shape: 1.0
+paint_mean: 0.3
+paint_spread: 1.0
+paint_gain: 1.0
+paint_detail: 0.5
+paint_height: 0.6

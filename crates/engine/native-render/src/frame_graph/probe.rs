@@ -820,7 +820,11 @@ impl super::Walk<'_, '_> {
                     }
                     let pass = stage.pass();
                     let is_sky = pass == Some(Pass::Sky);
-                    let take = if sky { is_sky } else { slot.slot == Slot::Opaque && !is_sky && pass != Some(Pass::Objects) };
+                    // The paint cube's replay takes the sky's own layer
+                    // (its objects stage, which draws only the painted
+                    // cloud layers under `crate::clouds::paint_scope`).
+                    let painted = !crate::clouds::painting() || stage.name() == "objects";
+                    let take = if sky { is_sky && painted } else { slot.slot == Slot::Opaque && !is_sky && pass != Some(Pass::Objects) };
                     if take {
                         let replay = super::mirror::Replay::Probe { words: &words, guest: (size, size) };
                         self.stage_with(*slot, &mut **stage, inputs, Some(replay));
@@ -881,6 +885,55 @@ impl super::Walk<'_, '_> {
         self.cube_faces(ops, view, camera.position, camera, &[0, 1, 2, 3, 4, 5], &into, clear, inputs);
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("clouds sky") });
         let passes = self.targets.clouds(device).sky_cube(device).finish(device, &mut self.encoder);
+        if let Some(scope) = scope {
+            scope.close(None);
+        }
+        self.report.stages += 1;
+        self.report.render_passes += passes;
+    }
+
+    /// The clouds' paint cube ([`crate::clouds::PaintCube`]) for game view
+    /// `view`, when it is due ([`crate::clouds::PaintCube::due`]: never
+    /// drawn, a `cut`, or every `PAINT_REFRESH` frames): its six faces
+    /// cleared to black and drawn from `camera`'s position with the view's
+    /// sky stages under [`crate::clouds::paint_scope`] (only the painted
+    /// cloud layers' draws, whole; [`Self::cube_faces`]), then its levels
+    /// and its numbers. A frame whose view draws no sky leaves the cube as
+    /// it is.
+    pub(super) fn paint_cube(
+        &mut self,
+        ops: &mut [FrameOp],
+        view: u8,
+        camera: &RenderCamera,
+        cut: bool,
+        inputs: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
+    ) {
+        use crate::clouds::PAINT_SIZE;
+        use crate::passes::Pass;
+        let has_sky = ops.iter().any(|op| match op {
+            FrameOp::Stage { slot, stage } => {
+                slot.view == view && slot.slot.in_game_view() && stage.mirrors() && stage.pass() == Some(Pass::Sky)
+            }
+            _ => false,
+        });
+        if !has_sky {
+            return;
+        }
+        let device = self.gpu.device;
+        let (cube, colour, depth) = {
+            let paint = self.targets.clouds(device).paint_cube(device);
+            if !paint.due(cut) {
+                return;
+            }
+            (paint.cube().clone(), paint.colour.clone(), paint.depth.clone())
+        };
+        let into = CubeFaces { cube: &cube, colour: &colour, depth: &depth, size: PAINT_SIZE, world: false };
+        {
+            let _painting = crate::clouds::paint_scope();
+            self.cube_faces(ops, view, camera.position, camera, &[0, 1, 2, 3, 4, 5], &into, [0.0; 4], inputs);
+        }
+        let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("clouds paint") });
+        let passes = self.targets.clouds(device).paint_cube(device).finish(device, &mut self.encoder);
         if let Some(scope) = scope {
             scope.close(None);
         }

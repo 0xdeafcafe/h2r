@@ -22,12 +22,14 @@ painted_clouds:
 # How much of the sky is cloud (0 clear, 1 overcast), where the layer's base
 # is, how deep it is, and how opaque its fullest column is (the march's
 # density follows; `density` holds where `opacity` is 0): the painted
-# mask's share of the sky, a base far above the canyon rims, a deck a few
-# hundred units deep, a veil the sky shows through.
+# mask's share of the sky, a base far above the canyon rims, a slab 1600
+# units deep for tall banks, a veil the sky shows through. The painted
+# shape below sets the shape and opacity where the painted layer draws;
+# these hold for the procedural weather.
 coverage: 0.35
 deck: 1.0
-altitude: 3000.0
-thickness: 400.0
+altitude: 2600.0
+thickness: 1600.0
 opacity: 0.5
 
 # Drift across the weather map (world units a second, x and y), how much the
@@ -49,14 +51,15 @@ detail_size: 800.0
 weather_size: 20000.0
 
 # The light, flattened as the painting's: a weak sun and a strong sky (the
-# map's sky cube; `ambient` holds where it is not drawn), bellies near
-# their tops' light. The sun is this tint, strength, azimuth and elevation
+# map's sky cube; `ambient` holds where it is not drawn), bellies about
+# two thirds of their tops' light, so a tall bank's underside is shaded
+# under its lit top. The sun is this tint, strength, azimuth and elevation
 # (degrees) unless the Dynamic lighting's sun runs; `render.clouds` reports
 # the sky cube's brightest patch (`sky.cube.lobe`) to aim it by.
 sun_tint: [1.0, 0.96, 0.9]
 sun_strength: 0.4
 ambient: [0.45, 0.5, 0.6]
-ambient_bottom: 0.9
+ambient_bottom: 0.65
 sun_azimuth_deg: 40.0
 sun_elevation_deg: 45.0
 
@@ -105,3 +108,19 @@ blend_high_deg: 30.0
 
 # No cirrus: the painted veil has none.
 cirrus: 0.0
+
+# The shape from the painted layer (clouds.md, "The painted shape"): the
+# sky's own painted cloud layers (the ones `painted_clouds` lists), at full
+# resolution with their scrolling tile, stood up as columns through the
+# slab: most of the cloud about 70% see-through (`paint_mean` 0.3), the
+# brightest painted patches opaque and the thin edges running through 20%
+# to clear (`paint_spread`), carved by the painting's own fine texture
+# (`paint_detail`), a dense column rising the whole slab and a thin one
+# lower (`paint_height`). The procedural weather above stays for a sky
+# whose painted layers draw nothing (the crossfade off).
+paint_shape: 1.0
+paint_mean: 0.3
+paint_spread: 1.0
+paint_gain: 1.0
+paint_detail: 0.5
+paint_height: 0.6

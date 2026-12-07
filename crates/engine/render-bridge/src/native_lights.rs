@@ -3,6 +3,7 @@
 //! hands them to the host ([`Host::draw_view_lights`]). On with the native
 //! renderer (`impl.render.native`, on by default).
 pub mod chosen;
+pub mod emitters;
 pub mod slot_visibility;
 pub mod glow;
 pub mod host;

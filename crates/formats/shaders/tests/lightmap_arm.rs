@@ -3,7 +3,8 @@
 //! light where the lightmap stage's plain fetch was. On an invented wall
 //! with a bump map, half of it under an occluder: the draw is the layers'
 //! sum, Dynamic with the cascades' `S` equal to the baked `V` draws what
-//! Retail draws, the arm's block at 0 draws the retail page, and a program
+//! Retail draws away from the shadow's edge (Dynamic's lookup is
+//! tent-filtered, so the edge ramps), the arm's block at 0 draws the retail page, and a program
 //! without the option is retail's, byte for byte. On a retail-shaped bump
 //! pass (the bump dotted with the lighting vector in `v1`, scaling the
 //! lightmap), `psh::bump_dot` finds the dot, the arm draws `light(n)` at
@@ -21,7 +22,7 @@ use level_packs::lightmap_bundle::{
 };
 use shaders::psh::bits::*;
 use shaders::psh::{
-    self, ArmDot, LIGHTMAP_ARM_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
+    self, ArmDot, CLOUD_SHADOW_BINDINGS, LIGHTMAP_ARM_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
     PixelUniforms, Reg, SUN_BINDINGS, TextureDim,
 };
 
@@ -53,12 +54,12 @@ fn the_arm_declares_the_layers_and_validates_with_and_without_a_bump() {
             let ps = psh::translate(&def(), &o);
             assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
             common::check(&ps.module());
-            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(SUN_BINDINGS[1..].iter().copied()) {
+            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(CLOUD_SHADOW_BINDINGS).chain(SUN_BINDINGS[1..].iter().copied()) {
                 assert!(ps.body.contains(&format!("@group(1) @binding({binding})")), "binding {binding}");
             }
             assert!(!ps.body.contains("xps_sun_d"), "the arm reads no direct page");
             assert!(ps.body.contains("xps_lightmap_irradiance(XPS_LM_HALO2"));
-            assert!(ps.body.contains("xps_sun_lit(xps_frag"), "the native compile's check finds the lookup");
+            assert!(ps.body.contains("xps_sun_lit_soft(xps_frag"), "the native compile's check finds the lookup");
             assert_eq!(ps.body.contains("xps_lm_normal(t0.xyz * 2.0 - 1.0)"), arm.bump.is_some());
             assert_eq!(ps.body.contains("dpdx(wpos)"), !explicit_lod);
         }
@@ -127,11 +128,31 @@ fn dynamic_lights_the_live_sun_and_retail_the_layers() {
     assert!(ps.body.contains("fn xps_lm_live_sun("), "the arm carries the live facing");
     assert!(
         ps.body.contains(
-            "let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);"
+            "let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);"
         ),
         "Dynamic's sun is the live one, Retail's the layer's"
     );
     assert!(ps.body.contains("let lm_n = cross(dpdx(wpos), dpdy(wpos));"));
+}
+
+/// Coagulation's faceted field and cliffs under Dynamic: the live sun's
+/// facing is lit on the page's smooth normal (bound in the shade layer's
+/// place, `p.w`), its side the geometric normal's, and the shadow is the
+/// cascades' tent-filtered lookup, so no triangle takes the sun as a unit.
+#[test]
+fn dynamic_lights_the_sun_on_the_smooth_normal_through_a_filtered_shadow() {
+    let ps = psh::translate(&def(), &options(Some(ARM)));
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    common::check(&ps.module());
+    assert!(ps.body.contains("fn xps_lm_smooth("));
+    assert!(ps.body.contains("let lm_sn = xps_lm_smooth(lm_n, textureSampleBias(xps_lm_shade, xps_samp1, suv, "), "the smooth normal at the page's coordinates");
+    assert!(ps.body.contains("fn xps_sun_lit_soft("));
+    assert!(ps.body.contains("lit = xps_sun_lit_soft(xps_frag, lm_n);"), "the shadow per pixel, filtered, offset on the geometric normal");
+    assert!(ps.body.contains("sum / 16.0"), "a 1 2 1 tent over nine compares");
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).p[3], 0.0, "no normals unless the page has them");
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_live_normal(true).p[3], 1.0);
+    let b = LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_live_normal(true).to_bytes();
+    assert_eq!(f32::from_le_bytes(b[28..32].try_into().unwrap()), 1.0, "p.w in the block's bytes");
 }
 
 const HARNESS: &str = r#"
@@ -360,6 +381,9 @@ fn draw_pass_view(
     );
     let sun_buf = buffer(&sun_block(live), wgpu::BufferUsages::UNIFORM);
     let arm_buf = buffer(&arm.to_bytes(), wgpu::BufferUsages::UNIFORM);
+    // No cloud shadow: a one-texel map and a block of strength 0.
+    let cloud_map = texture_sized(gpu, F::R16Float, 1, 1, &[0, 0]);
+    let cloud_buf = buffer(&[0u8; 48], wgpu::BufferUsages::UNIFORM);
     // Per fragment: the coordinates of both stages at the texel's centre,
     // then the fragment's position (world x at the same texel).
     let input: Vec<f32> = (0..TEXELS)
@@ -406,6 +430,7 @@ fn draw_pass_view(
     });
     let [_, block, map, cmp] = SUN_BINDINGS;
     let [la, lr, lg, lb, ls, lshade, lblock] = LIGHTMAP_ARM_BINDINGS;
+    let [cmap, cblock] = CLOUD_SHADOW_BINDINGS;
     let g1 = d.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(1),
@@ -424,6 +449,8 @@ fn draw_pass_view(
             view(ls, &sun),
             view(lshade, &shade),
             buf(lblock, &arm_buf),
+            view(cmap, &cloud_map),
+            buf(cblock, &cloud_buf),
             buf(30, &input),
             buf(31, &out),
         ],
@@ -450,7 +477,7 @@ fn draw_pass_view(
 }
 
 #[test]
-fn gpu_the_draw_is_the_layers_sum_and_dynamic_with_s_equal_v_is_retail() {
+fn gpu_the_draw_is_the_layers_sum_and_dynamic_with_s_equal_v_is_retail_off_the_edge() {
     let Some(gpu) = common::gpu() else {
         eprintln!("no GPU adapter; skipping");
         return;
@@ -471,15 +498,26 @@ fn gpu_the_draw_is_the_layers_sum_and_dynamic_with_s_equal_v_is_retail() {
             assert!(common::close(retail[x][c], want[c], 1e-4), "texel {x} channel {c}: gpu {} sum {}", retail[x][c], want[c]);
             let encoded = want[c].max(0.0).powf(1.0 / 2.2);
             assert!(common::close(gamma[x][c], encoded, 1e-4), "texel {x} channel {c}: gamma {} want {encoded}", gamma[x][c]);
-            assert!(
-                common::close(dynamic[x][c], retail[x][c], 1e-5),
-                "texel {x} channel {c}: Dynamic {} Retail {}",
-                dynamic[x][c],
-                retail[x][c]
-            );
+            // Away from the shadow's edge the filtered cascades agree with
+            // V; at the edge's two texels the tent ramps across it, lit
+            // side darker and dark side lighter, never past either.
+            if x == 0 || x == TEXELS - 1 {
+                assert!(
+                    common::close(dynamic[x][c], retail[x][c], 1e-5),
+                    "texel {x} channel {c}: Dynamic {} Retail {}",
+                    dynamic[x][c],
+                    retail[x][c]
+                );
+            } else if x == 1 {
+                assert!(dynamic[x][c] <= retail[x][c] + 1e-5, "texel 1 channel {c}: {} over the lit {}", dynamic[x][c], retail[x][c]);
+            } else {
+                assert!(dynamic[x][c] >= retail[x][c] - 1e-5, "texel 2 channel {c}: {} under the dark {}", dynamic[x][c], retail[x][c]);
+            }
         }
         assert!(common::close(retail[x][3], alpha, 1e-4), "the page's alpha stays");
     }
+    let soft = (0..3).any(|c| dynamic[1][c] < retail[1][c] - 1e-4 || dynamic[2][c] > retail[2][c] + 1e-4);
+    assert!(soft, "the shadow's edge is filtered, not a texel's step: {dynamic:?} {retail:?}");
     // The occluder's texels have no sun term: lighter in the open.
     let sun_term = |x: usize| {
         let n = w.normal(x);
