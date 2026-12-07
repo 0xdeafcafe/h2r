@@ -30,10 +30,10 @@ struct Sample {
 
 @group(0) @binding(0) var<uniform> sp: SumParams;
 @group(0) @binding(1) var<storage, read> samples: array<Sample>;
-// 34 floats a row (SUMS_ROW): n, back, radiance (3), the L2 SH sums
-// (3 channels x 9, `accumulate::sh9` weighted `L / max(w.z, FLOOR)`), mean,
-// m2, and 2 spare. The projector `PROJ` is prepended from
-// `accumulate::projector`.
+// 19 floats a row (SUMS_ROW, as `accumulate::Sums`): n, back, radiance (3),
+// each channel's fit gradient (3 x 3, `PROJ` rows 1 to 3 of `sh9` over
+// `max(w.z, FLOOR)`), the luminance's c0, c20, c2yz, c2xz, and m2. The
+// projector `PROJ` is prepended from `accumulate::projector`.
 @group(0) @binding(2) var<storage, read_write> sums: array<f32>;
 // 8 words a row: position (3), chart, smooth normal (3), page.
 @group(0) @binding(3) var<storage, read> guide: array<u32>;
@@ -47,10 +47,10 @@ struct Sample {
 @group(0) @binding(7) var<storage, read> src: array<f32>;
 @group(0) @binding(8) var<storage, read_write> dst: array<f32>;
 
-const SUMS_ROW: u32 = 36u;
-const SH_AT: u32 = 5u;
-const MEAN_AT: u32 = 32u;
-const M2_AT: u32 = 33u;
+const SUMS_ROW: u32 = 19u;
+const GRAD_AT: u32 = 5u;
+const LUM_AT: u32 = 14u;
+const M2_AT: u32 = 18u;
 const NONE: u32 = 0xffffffffu;
 const PI: f32 = 3.14159265358979;
 // accumulate::COSINE_FLOOR, accumulate::SH_SCALE, finish::BURIED.
@@ -103,24 +103,39 @@ fn accumulate(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_in
     sums[o + 4u] = sums[o + 4u] + r.z;
     var y = sh9(s.dir);
     let inv = 1.0 / max(s.dir.z, COSINE_FLOOR);
-    for (var c = 0u; c < 3u; c = c + 1u) {
-        let l = r[c] * inv;
+    var q = vec3<f32>(0.0);
+    for (var a = 0u; a < 3u; a = a + 1u) {
+        var sum = 0.0;
         for (var k = 0u; k < 9u; k = k + 1u) {
-            let at = o + SH_AT + 9u * c + k;
-            sums[at] = sums[at] + l * y[k];
+            sum = sum + PROJ[(a + 1u) * 9u + k] * y[k];
+        }
+        q[a] = sum * inv;
+    }
+    for (var c = 0u; c < 3u; c = c + 1u) {
+        for (var a = 0u; a < 3u; a = a + 1u) {
+            let at = o + GRAD_AT + 3u * c + a;
+            sums[at] = sums[at] + r[c] * q[a];
         }
     }
-    let k = sums[o] - sums[o + 1u];
+    let l = luminance(r) * inv;
+    sums[o + LUM_AT] = sums[o + LUM_AT] + l * y[0];
+    sums[o + LUM_AT + 1u] = sums[o + LUM_AT + 1u] + l * y[6];
+    sums[o + LUM_AT + 2u] = sums[o + LUM_AT + 2u] + l * y[5];
+    sums[o + LUM_AT + 3u] = sums[o + LUM_AT + 3u] + l * y[7];
+    // Welford on the irradiance's luminance, its mean from the radiance sums.
+    let valid = sums[o] - sums[o + 1u];
+    let rad = vec3<f32>(sums[o + 2u], sums[o + 3u], sums[o + 4u]);
     let e = PI * luminance(r);
-    let mean = sums[o + MEAN_AT];
-    let delta = e - mean;
-    let next = mean + delta / k;
-    sums[o + MEAN_AT] = next;
-    sums[o + M2_AT] = sums[o + M2_AT] + delta * (e - next);
+    var before = 0.0;
+    if (valid > 1.0) {
+        before = PI * luminance(rad - r) / (valid - 1.0);
+    }
+    let after = PI * luminance(rad) / valid;
+    sums[o + M2_AT] = sums[o + M2_AT] + (e - before) * (e - after);
 }
 
-// accumulate::fit: channel `c`'s [e0, g] with bands 1 and 2 scaled.
-fn fit_ch(cs: array<f32, 27>, c: u32, w1: f32, w2: f32) -> vec4<f32> {
+// accumulate::fit: [e0, g] of the 9 coefficients with bands 1 and 2 scaled.
+fn fit_ch(cs: array<f32, 9>, w1: f32, w2: f32) -> vec4<f32> {
     var out = vec4<f32>(0.0);
     var q = cs;
     for (var a = 0u; a < 4u; a = a + 1u) {
@@ -132,7 +147,7 @@ fn fit_ch(cs: array<f32, 27>, c: u32, w1: f32, w2: f32) -> vec4<f32> {
             } else if (k >= 1u) {
                 w = w1;
             }
-            sum = sum + PROJ[a * 9u + k] * w * q[c * 9u + k];
+            sum = sum + PROJ[a * 9u + k] * w * q[k];
         }
         out[a] = sum;
     }
@@ -147,26 +162,18 @@ fn hemisphere_min(f: vec4<f32>) -> f32 {
     return f.x - length(f.yz);
 }
 
-// accumulate::sloan.
+// accumulate::sloan, with q = l (l + 1).
 fn sloan(lambda: f32, q: f32) -> f32 {
     return 1.0 / (1.0 + lambda * q * q);
 }
 
-fn window_ok(cs: array<f32, 27>, lambda: f32) -> bool {
-    let w1 = sloan(lambda, 2.0);
-    let w2 = sloan(lambda, 6.0);
-    for (var c = 0u; c < 3u; c = c + 1u) {
-        let f = fit_ch(cs, c, w1, w2);
-        if (hemisphere_min(f) < -1e-5 * max(abs(f.x), 1e-12)) {
-            return false;
-        }
-    }
-    return true;
+fn window_ok(cs: array<f32, 9>, lambda: f32) -> bool {
+    let f = fit_ch(cs, sloan(lambda, 2.0), sloan(lambda, 6.0));
+    return hemisphere_min(f) >= -1e-5 * max(abs(f.x), 1e-12);
 }
 
-// accumulate::project: the smallest Sloan window that leaves no channel
-// negative on the hemisphere, none where none is.
-fn window_of(cs: array<f32, 27>) -> f32 {
+// accumulate::window.
+fn window_of(cs: array<f32, 9>) -> f32 {
     if (window_ok(cs, 0.0)) {
         return 0.0;
     }
@@ -212,22 +219,45 @@ fn prepare(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index
     dst[o] = a.x;
     dst[o + 1u] = a.y;
     dst[o + 2u] = a.z;
-    if (valid > 0.0 && (a.x > 1e-6 || a.y > 1e-6 || a.z > 1e-6)) {
-        var cs: array<f32, 27>;
-        for (var k = 0u; k < 27u; k = k + 1u) {
-            cs[k] = sums[so + SH_AT + k] * (PI / valid);
-        }
-        let lambda = window_of(cs);
-        let w1 = sloan(lambda, 2.0);
-        let w2 = sloan(lambda, 6.0);
+    let lw = vec3<f32>(0.2126, 0.7152, 0.0722);
+    let alum = dot(lw, a);
+    if (valid > 0.0 && alum > 1e-6) {
+        let k = PI / valid;
+        var g: array<vec3<f32>, 3>;
         for (var c = 0u; c < 3u; c = c + 1u) {
-            let f = fit_ch(cs, c, w1, w2);
-            let flat = f.x + f.w;
-            if (a[c] > 1e-6 && flat > 1e-6) {
-                let v = clamp(f.yzw / (flat * SH_SCALE), vec3<f32>(-1.0), vec3<f32>(1.0));
-                dst[o + 3u + 3u * c] = a[c] * v.x;
-                dst[o + 4u + 3u * c] = a[c] * v.y;
-                dst[o + 5u + 3u * c] = a[c] * v.z;
+            g[c] = vec3<f32>(sums[so + GRAD_AT + 3u * c], sums[so + GRAD_AT + 3u * c + 1u], sums[so + GRAD_AT + 3u * c + 2u]) * k;
+        }
+        // accumulate::window_and_anchor: the luminance's coefficients from
+        // its gradient and four sums, one window and one anchor.
+        let gl = vec3<f32>(
+            dot(lw, vec3<f32>(g[0].x, g[1].x, g[2].x)),
+            dot(lw, vec3<f32>(g[0].y, g[1].y, g[2].y)),
+            dot(lw, vec3<f32>(g[0].z, g[1].z, g[2].z)));
+        let c0 = sums[so + LUM_AT] * k;
+        let c20 = sums[so + LUM_AT + 1u] * k;
+        let c2yz = sums[so + LUM_AT + 2u] * k;
+        let c2xz = sums[so + LUM_AT + 3u] * k;
+        var cl = array<f32, 9>(c0, 0.0, 0.0, 0.0, 0.0, c2yz, c20, c2xz, 0.0);
+        cl[1] = (gl.y - PROJ[2u * 9u + 5u] * c2yz) / PROJ[2u * 9u + 1u];
+        cl[2] = (gl.z - PROJ[3u * 9u + 6u] * c20) / PROJ[3u * 9u + 2u];
+        cl[3] = (gl.x - PROJ[1u * 9u + 7u] * c2xz) / PROJ[1u * 9u + 3u];
+        let lambda = window_of(cl);
+        let f = fit_ch(cl, sloan(lambda, 2.0), sloan(lambda, 6.0));
+        let flat = f.x + f.w;
+        if (flat > 1e-6) {
+            let plain = length(gl);
+            var t = 1.0;
+            if (plain > 1e-12) {
+                t = min(length(f.yzw) / plain, 1.0);
+            }
+            let rho = alum / flat;
+            for (var c = 0u; c < 3u; c = c + 1u) {
+                if (a[c] > 1e-6) {
+                    let v = clamp(g[c] * (t * rho / (a[c] * SH_SCALE)), vec3<f32>(-1.0), vec3<f32>(1.0));
+                    dst[o + 3u + 3u * c] = a[c] * v.x;
+                    dst[o + 4u + 3u * c] = a[c] * v.y;
+                    dst[o + 5u + 3u * c] = a[c] * v.z;
+                }
             }
         }
     }

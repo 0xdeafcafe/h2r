@@ -23,7 +23,7 @@ const NONE: u32 = u32::MAX;
 /// Floats of a row's sums, its records and its read back.
 const ROW: usize = 16;
 /// Floats of a row's sums: `accumulate::SUMS_ROW`, as `gpu_sums.wgsl`'s.
-const SUMS_ROW: usize = 36;
+const SUMS_ROW: usize = crate::accumulate::SUMS_ROW;
 /// The records the last filter step writes: the prefilter and
 /// [`denoise::PASSES`] passes ping-pong from `records[0]`.
 const LAST_RECORDS: usize = ((denoise::PASSES + 1) % 2) as usize;
