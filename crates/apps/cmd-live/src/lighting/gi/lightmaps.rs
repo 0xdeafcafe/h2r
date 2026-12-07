@@ -13,6 +13,7 @@ use super::receivers_mesh::{self, PageInfo, ReceiversInput};
 use anyhow::{Context, Result, bail, ensure};
 use light_bake::cache;
 use light_bake::mask::{Coverage, Masks};
+use light_bake::page_fill::PageFill;
 use light_bake::solve::Solved;
 use light_bake::transport::Transport;
 use light_bake::{BspInput, PageSpec, SunBake, Tier, World};
@@ -43,7 +44,9 @@ a row a BSP as it ends: map, bsp, tier, seconds, bytes, status (baked, kept,
 none: no lightmap, failed). The paths end in the solve of the BSP's
 transport.h2gi beside the bundle, which the verb traces, fits and writes
 there when it has none; an escaping ray takes the fitted radiance of its
-sky's nearest bin, times the recipe's sky_gain. --data is the data root
+sky's nearest bin, times the recipe's sky_gain; each texel's ambient takes
+the fit's fill, the light retail holds that the fitted sources leave out,
+times the recipe's fill. --data is the data root
 (default the game's), --disc the disc (default $H2_DISC, then disc/).
 --census reads the BSP from the disc into the bake's inputs, prints a census
 and bakes nothing.";
@@ -478,6 +481,7 @@ fn bake_one(
         targets,
         flagged,
         lookup,
+        receiver_level,
         ..
     } = level;
     let mut world = World::new(tris, materials, &geometry);
@@ -530,6 +534,10 @@ fn bake_one(
     // The fit's light in page units (gpu-lightmaps.md, "Units"): the
     // arm draws the bundle where the retail page's 0 to 1 sample was.
     let light = baseline.page_light(rcp.sky_gain);
+    // The fill: the light retail holds that the fitted sources leave out,
+    // per receiver, on the pages' `ambient` (live-gi.md, "Calibration and
+    // the fill"), times the recipe's `fill`.
+    let fill = PageFill::new(&transport.receivers, &baseline.page_fill(rcp.fill), receiver_level, &pages);
     for gap in fitted_suns(&mut suns, &sun_ids, &light.suns) {
         eprintln!("{name} BSP {bsp_index}: {gap}");
     }
@@ -590,6 +598,7 @@ fn bake_one(
             cluster_sky: &sources.cluster_sky,
             texel_sky: &texel_sky,
         }),
+        fill: Some(&fill),
     };
     let baked = light_bake::bake_bsp(&bake_input, tier, device, queue, Some((&transport, &solved)))
         .with_context(|| format!("{name} BSP {bsp_index}"))?;

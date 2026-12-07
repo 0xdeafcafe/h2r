@@ -27,7 +27,7 @@ use crate::{Hasher, Sha256};
 pub const FORMAT: u32 = 1;
 /// Bumped whenever the bake's output changes for the same inputs; part of
 /// the state hash (`light_bake::BAKE_VERSION` is this).
-pub const BAKE_VERSION: u32 = 8;
+pub const BAKE_VERSION: u32 = 9;
 /// The folder of the built-in package that holds the default recipe,
 /// under the checkout's top.
 pub const BUILT_IN: &str = "content/lighting";
@@ -115,7 +115,8 @@ pub struct Recipe {
     pub sun_radius_deg: f32,
     /// What the sky's fitted radiance is multiplied by.
     pub sky_gain: f32,
-    /// What the fitted fill is multiplied by.
+    /// What the fitted fill is multiplied by before the bake adds it to
+    /// each texel's `ambient` (`light_bake::page_fill`).
     pub fill: f32,
     pub calibrate: Calibrate,
     /// The tier the CLI bakes at when it is given none. A player's first

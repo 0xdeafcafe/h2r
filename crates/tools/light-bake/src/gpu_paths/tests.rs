@@ -481,6 +481,7 @@ fn bake_bsp_runs_the_paths_on_the_gpu() {
             cluster_sky: &[],
             texel_sky: &no_sky,
         }),
+        fill: None,
     };
     let baked = bsp::bake_bsp(
         &input,

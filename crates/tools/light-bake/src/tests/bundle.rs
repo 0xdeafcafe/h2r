@@ -396,6 +396,7 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
         transfer: content::lightmap_bundle::Transfer::Gamma22,
         sky: &dark_sky,
         sky_table: None,
+        fill: None,
     };
     let tail = Const([RADIANCE; 3]);
     let baked = bsp::bake_with_tail(&input, Tier::Draft, &ctx.device, &ctx.queue, &tail, "test").unwrap();

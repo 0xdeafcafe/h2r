@@ -34,6 +34,9 @@ pub(in crate::lighting) struct GiReceivers {
     pub receivers: Vec<GiReceiver>,
     /// How many pages the receivers sit on.
     pub pages: usize,
+    /// The page level the texel receivers read: 0, or 1 for a BSP over the
+    /// receiver cap (each level the one above halved, rounded up).
+    pub level: u32,
     pub runs: Vec<String>,
     pub warnings: Vec<String>,
 }
@@ -55,6 +58,7 @@ pub(in crate::lighting) fn gi_receivers<R: Read + Seek>(
         let mut out = GiReceivers {
             receivers: Vec::new(),
             pages: 0,
+            level,
             runs: Vec::new(),
             warnings: inputs.warnings.clone(),
         };

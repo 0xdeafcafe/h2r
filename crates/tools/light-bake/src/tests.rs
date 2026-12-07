@@ -525,6 +525,7 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
         sky: vec![[4.0; 3]; 3],
         suns: vec![[5.0, 6.0, 7.0]],
         glows: vec![[8.0; 3], [9.0; 3]],
+        fill: vec![[10.0, 11.0, 12.0]],
     };
     let bytes = cache::write(&key, &a, &base);
     let (k, t, b2) = cache::read(&bytes).unwrap();
@@ -542,8 +543,9 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
 }
 
 /// Version 9's trace takes a cluster's sky from the lighting selector, so
-/// a version 8 cache, traced by the drawn sky, is refused and traced again;
-/// version 9 reads back whole.
+/// a version 8 cache, traced by the drawn sky, is refused and traced again.
+/// Version 10 keeps the fill apart: a version 9 cache keeps its trace and
+/// has its fit run again. Version 10 reads back whole.
 #[test]
 fn a_version_8_cache_is_traced_again() {
     let (_, _, a) = courtyard();
@@ -557,15 +559,21 @@ fn a_version_8_cache_is_traced_again() {
         transfer_gamma: true,
         surfels: vec![[1.0; 3]; 2],
         sky: vec![[4.0; 3]; 3],
+        fill: vec![[2.0; 3]],
         ..cache::Baseline::default()
     };
-    let v9 = cache::write(&key, &a, &base);
-    let (k, t, fit) = cache::read(&v9).expect("version 9 reads");
-    assert_eq!((k, t, fit), (key, a, Some(base)));
-    assert!(cache::read(&v9[..v9.len() - 4]).is_err(), "version 9 needs its glows");
-    assert!(cache::read(&[&v9[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    let v10 = cache::write(&key, &a, &base);
+    let (k, t, fit) = cache::read(&v10).expect("version 10 reads");
+    assert_eq!((k, t, fit), (key.clone(), a.clone(), Some(base)));
+    assert!(cache::read(&v10[..v10.len() - 4]).is_err(), "version 10 needs its fill");
+    assert!(cache::read(&[&v10[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    // Version 9: the same bytes less the fill's count and its one value.
+    let mut v9 = v10[..v10.len() - 4 - 12].to_vec();
+    v9[4..8].copy_from_slice(&9u32.to_le_bytes());
+    let (k, t, fit) = cache::read(&v9).expect("version 9's trace reads");
+    assert_eq!((k, t, fit), (key, a, None), "its fit runs again");
     for old in [7u32, 8] {
-        let mut v = v9.clone();
+        let mut v = v10.clone();
         v[4..8].copy_from_slice(&old.to_le_bytes());
         assert!(cache::read(&v).unwrap_err().to_string().contains("bake it again"), "version {old}");
     }
@@ -621,6 +629,142 @@ fn the_bake_lights_with_the_fitted_sources_in_page_units() {
     // A group the fit has none of is dark, and every other group is left out.
     let (s, g) = cache::Baseline::group_scales(&[(Group::Glow(1), [3.0; 3]), (Group::Sky(0), [9.0; 3])], 1, 2);
     assert_eq!((s, g), (vec![[0.0; 3]], vec![[0.0; 3], [3.0; 3]]));
+}
+
+/// The courtyard's floor as the bake's mesh: four charts a unit wide, as
+/// [`floor`]'s receivers have them, on one 12 by 12 page whose texels are
+/// those receivers' texels.
+fn courtyard_page() -> (receivers::Mesh, receivers::Page) {
+    use receivers::{Mesh, MeshTri, Vertex};
+    let v = |x: f32, y: f32| Vertex {
+        position: [x, y, 0.0],
+        normal: [0.0, 0.0, 1.0],
+        tangent: [1.0, 0.0, 0.0, 1.0],
+        uv: [x / 4.0, y / 4.0],
+    };
+    let tris = (0..4u32)
+        .flat_map(|k| {
+            let (x0, x1) = (k as f32, k as f32 + 1.0);
+            let [a, b, c, d] = [v(x0, 0.0), v(x1, 0.0), v(x1, 4.0), v(x0, 4.0)];
+            [
+                MeshTri { v: [a, b, c], page: 0, chart: k },
+                MeshTri { v: [a, c, d], page: 0, chart: k },
+            ]
+        })
+        .collect();
+    let mesh = Mesh { tris };
+    let page = receivers::reference(&mesh, 0, [12, 12]);
+    (mesh, page)
+}
+
+/// Coagulation rebaked drew its shade as retail did and its sunlit ground
+/// and cliffs at 0.5 to 0.75 of retail (frame light, 2026-12-07): the fit
+/// sat under retail where retail is sunlit, and the bake drew the fitted
+/// sources without the fill that closes the gap. Here retail's floor has
+/// shadows the bake's geometry lacks (coagulation's trees), a quarter of
+/// its sunlit texels; light over retail costing 4 times light under it,
+/// the fit puts the sun well under retail's. The page, baked on the CPU
+/// and drawn as the arm draws a flat normal (`ambient` plus `k` times the
+/// sun's facing and visibility), is then under retail by the fill's share
+/// on the sunlit floor; with the fill on its `ambient` it is retail's.
+#[test]
+fn the_bake_draws_the_fill_that_closes_the_fit_to_retail() {
+    let (world, sources, t) = courtyard();
+    let (sun, sky) = (
+        solved(&world, &t, &sources, Group::Sun(0), 1.0),
+        solved(&world, &t, &sources, Group::Sky(0), 1.0),
+    );
+    let (ks, kk) = ([120.0, 100.0, 80.0], [40.0, 50.0, 70.0]);
+    let tree = |i: usize| match t.receivers[i].at {
+        At::Texel { x, y, .. } => (x + 2 * y) % 4 == 0,
+        At::Vertex { .. } => false,
+    };
+    let targets: Vec<Option<V3>> = (0..t.receivers.len())
+        .map(|i| {
+            let lit = if tree(i) { sun.gathered[i] } else { sun.receiver(i) };
+            Some(add(mul(lit, ks), mul(sky.receiver(i), kk)))
+        })
+        .collect();
+    let config = Config {
+        over_costs: vec![4.0],
+        ..one_gain_linear()
+    };
+    let fitted = fit::fit(&world, &t, &sources, &targets, &config);
+    let (suns, glows) = cache::Baseline::group_scales(&fitted.report.scales, sources.suns.len(), sources.glows as usize);
+    let base = cache::Baseline {
+        surfels: fitted.baseline_surfels.clone(),
+        sky: fitted.baseline_sky.clone(),
+        suns,
+        glows,
+        fill: fitted.fill.clone(),
+        ..cache::Baseline::default()
+    };
+    let light = base.page_light(1.0);
+    assert!(
+        light.suns[0][1] < 0.6 * ks[1] / 255.0,
+        "the fit's sun sits under retail's: {:?}",
+        light.suns
+    );
+
+    let (mesh, page) = courtyard_page();
+    let looks = paths::Look::from_materials(&world.materials);
+    let lights = paths::Lights {
+        suns: light.suns.clone(),
+        lights: Vec::new(),
+    };
+    let tail_light = solve::Solved {
+        surfel: light.surfels.clone(),
+        ..solve::Solved::default()
+    };
+    let tail = paths::SolvedTail::new(&t, &tail_light);
+    let sky_of = |_: V3, d: V3| cache::sky_radiance(&t.sky_dirs, &light.sky, 0, d);
+    let scene = paths::Scene {
+        world: &world,
+        sources: &sources,
+        lights: &lights,
+        looks: &looks,
+        tail: &tail,
+        sky: &sky_of,
+    };
+    let plan = paths::Plan {
+        passes: 256,
+        bar: -1.0,
+        min: 0,
+        relative: false,
+    };
+    let sources_only = paths::bake_page(&scene, &mesh, &page, plan, None);
+    let mut filled = sources_only.clone();
+    let fill = base.page_fill(1.0);
+    page_fill::PageFill::new(&t.receivers, &fill, 0, &[PageSpec { index: 0, size: [12, 12] }]).apply(&page, &mut filled);
+
+    // Retail against the arm's light on the flat normal, in page units,
+    // summed over the sunlit floor away from the courtyard's walls'
+    // shadows and from retail's own, and over the shade.
+    let drawn = |b: &crate::accumulate::BakedPage, i: usize| {
+        let At::Texel { x, y, .. } = t.receivers[i].at else {
+            unreachable!("the floor's receivers are texels")
+        };
+        let a = b.ambient[usize::from(y) * 12 + usize::from(x)];
+        add(a, scale(light.suns[0], sun.direct[i][0]))
+    };
+    let ratio = |b: &crate::accumulate::BakedPage, keep: &dyn Fn(usize) -> bool| {
+        let (mut ours, mut retail, mut n) = (0.0f32, 0.0f32, 0);
+        for i in (0..t.receivers.len()).filter(|&i| keep(i)) {
+            ours += luminance(drawn(b, i));
+            retail += luminance(targets[i].expect("every receiver has a target")) / 255.0;
+            n += 1;
+        }
+        assert!(n >= 20, "{n} texels");
+        ours / retail
+    };
+    let sunlit = |i: usize| !tree(i) && sun.direct[i][0] > 0.0;
+    let shade = |i: usize| sun.direct[i][0] == 0.0;
+    let (before, after) = (ratio(&sources_only, &sunlit), ratio(&filled, &sunlit));
+    let shade_after = ratio(&filled, &shade);
+    eprintln!("sunlit floor, ours over retail: {before:.3} without the fill, {after:.3} with it; shade {shade_after:.3}");
+    assert!(before < 0.85, "the fitted sources alone draw the sunlit floor at {before}");
+    assert!((after - 1.0).abs() < 0.07, "with the fill the sunlit floor draws at {after}");
+    assert!((shade_after - 1.0).abs() < 0.1, "with the fill the shade draws at {shade_after}");
 }
 
 #[test]

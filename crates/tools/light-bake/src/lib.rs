@@ -18,6 +18,7 @@ pub mod flat;
 pub mod gpu;
 pub mod gpu_paths;
 pub mod mask;
+pub mod page_fill;
 pub mod paths;
 pub mod rays;
 pub mod receivers;

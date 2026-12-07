@@ -112,7 +112,7 @@ choices"; the rest is the design, in the present tense.
 
 `h2 lighting bake <map> --bsp N --out DIR` reads the owner's disc and
 writes one transport cache per BSP (`transport.h2gi`, keyed by map, map
-checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 9),
+checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 10),
 with `fit.json` and `report.md`, to a directory outside Git; slice G3
 installs it into the cache directory.
 
@@ -120,11 +120,11 @@ A change to the fit alone needs no trace: `--from DIR` reads an earlier
 run's `transport.h2gi` (refused when its key or receiver count differ, or
 its version is older than `cache::TRACE_SINCE`, 9) and runs the solve and fit,
 about a minute against four. A cache version that changes the fit's
-layout and not the trace keeps the older trace readable: `cache::read`
-gives its transport and no baseline, and `h2 lighting lightmaps` and the
-game's bake fit it again rather than trace it. A change to which sky a
-cluster sends its escaping rays to changes the trace, and moves
-`TRACE_SINCE` with `VERSION` (version 9: the lighting selector).
+layout and not the trace (version 10: the fill kept apart, `Baseline::fill`)
+keeps the older trace readable: `cache::read` gives its transport and no
+baseline, and `h2 lighting lightmaps` and the game's bake fit it again. A
+change to which sky a cluster sends its escaping rays to changes the trace,
+and moves `TRACE_SINCE` with `VERSION` (version 9: the lighting selector).
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
 It traces the level's render geometry (clusters and placements, each

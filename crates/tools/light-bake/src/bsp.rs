@@ -31,6 +31,7 @@ use crate::flat;
 use crate::gpu::Tracer;
 use crate::gpu_paths::{self, PathTracer, SkyTable};
 use crate::mask::Masks;
+use crate::page_fill::PageFill;
 use crate::paths::{self, Dark, Lights, Look, Plan, Scene, SolvedTail, Tail};
 use crate::receivers::{self, Mesh, Rasteriser};
 use crate::shade;
@@ -181,6 +182,9 @@ pub struct BspInput<'a> {
     /// The same sky as the GPU's paths read it; `None` keeps the paths on
     /// the CPU, which read `sky`.
     pub sky_table: Option<SkyTable<'a>>,
+    /// The fit's fill in page units, times the recipe's `fill`, added to
+    /// each page's `ambient` (`page_fill`); `None` bakes the sources alone.
+    pub fill: Option<&'a PageFill>,
 }
 
 /// What a bake made and what it took.
@@ -426,8 +430,11 @@ fn bake(
         let trace = |rays: &[flat::Ray]| tracer.trace(rays);
         for (k, (w, on_gpu)) in group.drain(..).zip(baked).enumerate() {
             gpu_pages += usize::from(on_gpu.is_some());
-            let baked = on_gpu
+            let mut baked = on_gpu
                 .unwrap_or_else(|| paths::bake_page(&scene, input.mesh, &w.page, tier.plan(), None));
+            if let Some(fill) = input.fill {
+                fill.apply(&w.page, &mut baked);
+            }
             samples += baked.samples;
             let v: Vec<&[f32]> = visible.iter().map(|s| s[k].as_slice()).collect();
             let shaded = shade::bake_page(&trace, input.mesh, &w.page, &v, &sun_params, shade_cap);
