@@ -309,7 +309,7 @@ pub fn tag_path(raw: &str) -> String {
 /// One tag array entry, with its name resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tag {
-    /// Group (`0x00`).
+    /// Group (`0x00`); in a protected map, the one put back ([`crate::protect`]).
     pub group: Group,
     /// Parent group (`0x04`), or [`Group::NONE`].
     pub parent: Group,
@@ -320,7 +320,9 @@ pub struct Tag {
     /// Address of the name (`0x10`).
     pub name_address: u32,
     /// Path, without extension, read from [`Tag::name_address`] with each
-    /// run of backslashes made one ([`tag_path`]).
+    /// run of backslashes made one ([`tag_path`]). In a protected map a
+    /// stripped name is a made-up path instead
+    /// ([`crate::protect::made_up_name`]).
     pub name: String,
     /// Address of the tag's data (`0x14`); a resource index when
     /// [`Tag::resource`] is set.

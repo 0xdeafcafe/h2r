@@ -5,6 +5,7 @@ use std::io::Read;
 use std::path::Path;
 
 use crate::format::*;
+use crate::protect::{self, Entry, Protection};
 use crate::resource::{ResourceKind, ResourceMaps};
 use crate::{Error, Result, Space};
 
@@ -32,6 +33,8 @@ pub struct H1Map {
     /// Why there is no bump palette, when the opener said
     /// ([`H1Map::without_bump_palette`]).
     no_bump_palette: Option<String>,
+    /// What was put back in a protected map.
+    protection: Option<Protection>,
 }
 
 /// Where a tag a resource map holds was found ([`H1Map::resolve`]).
@@ -310,6 +313,7 @@ impl H1Map {
             resources: ResourceMaps::none(),
             bump_palette: None,
             no_bump_palette: None,
+            protection: None,
         };
         if map.index.tag_count > MAX_TAGS {
             return Err(Error::Invalid(format!("{} tags", map.index.tag_count)));
@@ -318,7 +322,8 @@ impl H1Map {
         let array = map
             .read(map.index.tag_array_address, count * TAG_ENTRY_LEN)?
             .to_vec();
-        let mut tags = Vec::with_capacity(count);
+        let mut entries = Vec::with_capacity(count);
+        let mut raw = Vec::with_capacity(count);
         for (i, e) in array.as_chunks::<TAG_ENTRY_LEN>().0.iter().enumerate() {
             let u = |at| u32_at(e.as_slice(), at).unwrap();
             let id = TagId(u(0x0c));
@@ -328,24 +333,78 @@ impl H1Map {
                     id.index()
                 )));
             }
-            let name_address = u(0x10);
-            let group = Group(u(0x00));
-            let external = u(0x18) != 0;
+            entries.push(Entry {
+                group: Group(u(0x00)),
+                parent: Group(u(0x04)),
+                grandparent: Group(u(0x08)),
+                id,
+                data_address: u(0x14),
+            });
+            raw.push((u(0x10), u(0x18) != 0));
+        }
+        let scenario = map.index.scenario;
+        if entries.get(scenario.index() as usize).is_none_or(|e| e.id != scenario) {
+            return Err(Error::Invalid(format!("scenario {scenario} is not a tag")));
+        }
+        // A map with a tag whose group is no Halo 1 group is protected:
+        // groups and names are put back (`protect`). Any other map is read
+        // as it is, and a name it cannot read is an error.
+        let protected = entries.iter().any(|e| !protect::is_group(e.group));
+        let groups: Vec<(Group, Group, Group)> = if protected {
+            let (groups, regrouped, unknown) =
+                protect::regroup(&map, &entries, scenario.index() as usize)?;
+            map.protection = Some(Protection {
+                regrouped,
+                unknown,
+                renamed: Vec::new(),
+            });
+            groups
+        } else {
+            entries.iter().map(|e| (e.group, e.parent, e.grandparent)).collect()
+        };
+        let mut uses: BTreeMap<u32, usize> = BTreeMap::new();
+        for &(name_address, _) in &raw {
+            *uses.entry(name_address).or_default() += 1;
+        }
+        let mut tags = Vec::with_capacity(count);
+        for (e, (&(group, parent, grandparent), &(name_address, external))) in
+            entries.iter().zip(groups.iter().zip(&raw))
+        {
+            let name = if protected {
+                // Stripped: shared with another tag, unreadable (past the
+                // tag data, no NUL) or empty.
+                let read = (uses[&name_address] == 1)
+                    .then(|| map.read_cstr(name_address).ok())
+                    .flatten()
+                    .filter(|n| !n.is_empty());
+                match read {
+                    Some(n) => tag_path(&n),
+                    None => {
+                        let n = protect::made_up_name(&map.header.name, group, e.id.index());
+                        if let Some(p) = map.protection.as_mut() {
+                            p.renamed.push((e.id, n.clone()));
+                        }
+                        n
+                    }
+                }
+            } else {
+                tag_path(&map.read_cstr(name_address)?)
+            };
             // Custom Edition: bitm and the text tags are wholly in a resource
             // map, `data_address` being the index; a snd! keeps its header here.
             let resource = (version == Version::CustomEdition
                 && external
                 && group != Group::SOUND
                 && ResourceKind::of_group(group).is_some())
-            .then(|| u(0x14));
+            .then_some(e.data_address);
             tags.push(Tag {
                 group,
-                parent: Group(u(0x04)),
-                grandparent: Group(u(0x08)),
-                id,
+                parent,
+                grandparent,
+                id: e.id,
                 name_address,
-                name: tag_path(&map.read_cstr(name_address)?),
-                data_address: u(0x14),
+                name,
+                data_address: e.data_address,
                 external,
                 resource,
                 data: None,
@@ -353,8 +412,6 @@ impl H1Map {
         }
         map.set_ranges(&mut tags);
         map.tags = tags;
-        map.tag(map.index.scenario)
-            .map_err(|_| Error::Invalid(format!("scenario {} is not a tag", map.index.scenario)))?;
         Ok(map)
     }
 
@@ -379,6 +436,12 @@ impl H1Map {
             let next = starts.partition_point(|&s| s <= start);
             t.data = Some(start..starts.get(next).copied().unwrap_or(end));
         }
+    }
+
+    /// What the reader put back, for a protected map (a tag's stored group
+    /// is no Halo 1 group: [`crate::protect`]); `None` for any other map.
+    pub fn protection(&self) -> Option<&Protection> {
+        self.protection.as_ref()
     }
 
     /// The file header.
@@ -757,6 +820,31 @@ impl H1Map {
             });
         }
         Ok(self.header.index_offset as usize + rel as usize)
+    }
+}
+
+impl protect::Source for H1Map {
+    fn read(&self, address: u32, len: usize) -> Result<&[u8]> {
+        H1Map::read(self, address, len)
+    }
+
+    fn tag_data_after_array(&self) -> (&[u8], u32) {
+        let array = self.index.tag_count as usize * TAG_ENTRY_LEN;
+        let address = self.index.tag_array_address.wrapping_add(array as u32);
+        let end = self.metadata_end();
+        let start = self.offset(address, 0).unwrap_or(end);
+        (&self.data[start..end], address)
+    }
+
+    fn file_range(&self, offset: usize, len: usize) -> Result<&[u8]> {
+        self.data
+            .get(offset..offset.saturating_add(len))
+            .ok_or(Error::Bounds {
+                what: "structure BSP",
+                offset: offset as u64,
+                size: len as u64,
+                limit: self.data.len() as u64,
+            })
     }
 }
 

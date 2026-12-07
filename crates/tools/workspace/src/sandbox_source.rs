@@ -13,6 +13,7 @@
 //! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health widget added; Halo 2 or 3, the widget removed ([`crate::sandbox_health`]) |
+//! | a mix's weapon (`weap`) whose `weapons` sandbox is not its `hud` sandbox | its HUD reference (`+0x2b0`) the `hud` sandbox's weapon of the same role's ([`crate::sandbox::Sandbox::weapon_huds`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
 //! The globals' materials (`matg +0x150`) take Halo 3's global materials
@@ -44,7 +45,7 @@ use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
 use crate::edit::def_of;
-use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality};
+use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WEAPON_HUD};
 use crate::sandbox_health;
 use crate::sandbox_globals::{self as sheets, Copied};
 
@@ -96,6 +97,9 @@ pub struct Applied {
     pub sheet_fields: usize,
     /// Player HUDs (`nhdt`) that gained or lost the health widget.
     pub health_huds: usize,
+    /// Weapons given the HUD of the `hud` sandbox's weapon of their role
+    /// ([`crate::sandbox::Sandbox::weapon_huds`]).
+    pub weapon_huds: usize,
     /// Event responses left with no sound: Halo 1 has no line for them.
     pub silenced: usize,
     /// Halo 1 tags the sheets name that the store lacks: each slot is
@@ -970,6 +974,43 @@ impl<S: TagSource> SandboxSource<S> {
         self.tag_of(&key, &tag, &rec)
     }
 
+    /// The `hud` sandbox's weapon whose HUD the weapon `key` takes, in a
+    /// mix ([`crate::sandbox::Sandbox::weapon_huds`]).
+    fn weapon_hud_of(&self, key: &TagKey) -> Option<TagKey> {
+        self.resolved.get(&self.target)?.weapon_huds.get(key).cloned()
+    }
+
+    /// A weapon of a mix's `weapons` sandbox: the HUD reference
+    /// (`weap +0x2b0`) of `from`, the `hud` sandbox's weapon of its role. A
+    /// `from` with none leaves the weapon with none: the HUD style has no
+    /// panel for the role.
+    fn weapon_hud(&mut self, mut tag: LooseTag, from: &TagKey) -> Result<LooseTag> {
+        let key = tag.key.clone();
+        let Some(source) = self.inner.read(from)? else {
+            return Err(self.fail(&key, format!("its HUD is {from}'s, which the store lacks")));
+        };
+        let hud = match &source.body {
+            Body::Tree(t) => t
+                .nodes
+                .first()
+                .filter(|root| root.bytes.len() >= WEAPON_HUD + 8)
+                .and_then(|root| sheets::ref_at(root, WEAPON_HUD)),
+            _ => return Err(self.fail(&key, format!("its HUD is {from}'s, an alias with no reference of its own"))),
+        };
+        let Body::Tree(tree) = &mut tag.body else {
+            return Err(self.fail(&key, "an alias has no HUD reference of its own"));
+        };
+        let Some(root) = tree.nodes.first_mut().filter(|n| n.bytes.len() >= WEAPON_HUD + 8) else {
+            return Err(self.fail(&key, "the weapon's root is too short for its HUD reference"));
+        };
+        if sheets::ref_at(root, WEAPON_HUD) == hud {
+            return Ok(tag);
+        }
+        sheets::set_ref(root, WEAPON_HUD, hud.as_ref());
+        self.applied.weapon_huds += 1;
+        Ok(tag)
+    }
+
     /// The HUD globals the level's globals name (interface `+0x110`,
     /// element `+0x30`; `tag-defs-data/defs/matg.txt`), read from the inner
     /// source once.
@@ -1118,6 +1159,10 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.alarms(tag)?
         } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
             self.player_hud(tag)?
+        } else if key.group == FourCC(*b"weap")
+            && let Some(from) = self.weapon_hud_of(key)
+        {
+            self.weapon_hud(tag, &from)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {
             self.swap_collection(tag)?
         } else {
