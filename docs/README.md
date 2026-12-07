@@ -119,7 +119,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [2026-12-03-vr-hands-retail-facts.md](extensions/game/notes/2026-12-03-vr-hands-retail-facts.md): retail facts for the VR hands
 - [2026-12-04-vr-frame-budget.md](extensions/game/notes/2026-12-04-vr-frame-budget.md): VR frame budget at 72 Hz
 - [2026-12-05-vr-render-thread.md](extensions/game/notes/2026-12-05-vr-render-thread.md): VR render thread: where its time goes
-- [2026-12-07-vr-centre-sharpness.md](extensions/game/notes/2026-12-07-vr-centre-sharpness.md): VR centre sharpness against margin, scale and encoded size
+- [2026-12-07-vr-centre-sharpness.md](extensions/game/notes/2026-12-07-vr-centre-sharpness.md): VR centre sharpness against draw cost, and inset foveation's model
 - [2026-12-01-p4-residue.md](recompiler/locate/notes/2026-12-01-p4-residue.md): P4 residue over the retail image
 - [2026-12-01-memory.md](engine/native-render/notes/2026-12-01-memory.md): object and light model memory
 - [2026-12-01-vt-poisoned-in-game.md](engine/native-render/notes/2026-12-01-vt-poisoned-in-game.md): videoToolbox sessions die after one frame in the game's process
