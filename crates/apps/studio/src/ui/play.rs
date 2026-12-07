@@ -4,7 +4,15 @@ mod toasts;
 mod vr_bench;
 mod vr_perf;
 mod vr_editor;
+mod vr_inspector;
 mod vr_scene;
+
+/// What the frame shots set on the VR workspace.
+#[cfg(test)]
+pub(crate) mod vr_shots {
+    pub(crate) use super::vr_editor::{Tab, View, show};
+    pub(crate) use super::vr_inspector::open_test_pose;
+}
 
 use std::path::PathBuf;
 
@@ -264,29 +272,21 @@ impl PlayUi {
         }
     }
 
-    /// F5 and Play: the World shows the game's picture (a first Play boots the
-    /// game into the open level at the editor camera; a warm game is
-    /// unpaused), and the game decides what Play does with it (`Play::playtest`).
     pub(super) fn play_shortcut(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
+        let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
         let walkthrough = self.campaign_walkthrough && Play::walkthrough_available(app);
-        if walkthrough && !view.paired && view.own.is_none() {
-            self.start_scenario_test(app, walkthrough, false);
+        if held || (walkthrough && !view.paired && view.own.is_none()) {
+            self.start_scenario_test(app, walkthrough, held);
         } else {
-            self.focus_level_game(app);
-            app.pairing.start_failure = None;
-            app.pairing.view.choose(camera::Mode::Player, None);
+            app.pairing.hold_next = false;
             self.play.request(Request::Play);
         }
     }
 
     /// The VR editor owns its test scene and uses the same game link as the scenario.
-    pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-        self.vr_scene(ui, app);
-        self.vr_editor(ui, app, gpu);
-        if self.play.displayed_link(app).paired && theme::fold(ui, "Session and rig###vr-session", false) {
-            self.vr(ui, app, gpu);
-        }
+    pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, fonts: &theme::Fonts) {
+        self.vr_workspace(ui, app, gpu, fonts);
     }
 
     #[cfg(test)]
@@ -336,6 +336,13 @@ impl PlayUi {
         if asked != self.world_seen {
             self.world_seen = asked;
             self.level_game = asked == Source::Game;
+            // The live view is switched on: the one place the World starts a game.
+            if self.level_game && crate::play::pair::isolated().is_none() {
+                app.world_live_wanted();
+                if app.pairing.hold_next {
+                    app.pairing.view.choose(camera::Mode::Editor, None);
+                }
+            }
             // Popped out, the Game window holds the input, not the dock.
             if !self.level_game && !app.game_window.popped() {
                 app.pairing.input.request_release();
@@ -356,7 +363,6 @@ impl PlayUi {
         let on_scenario = matches!(app.game_at(), crate::app::world::GameAt::Here);
         let held = app.pairing.held && on_scenario && view.paired;
         let running = !held && on_scenario && view.can_stop
-            && app.pairing.play_state != crate::play::warm::PlayState::Warm
             && view.own.as_ref().is_some_and(|own| own.running);
         // A start that failed, in the editor's words (`Play::follow_open_map`
         // names a level that never opened); never retried on its own.
@@ -376,8 +382,7 @@ impl PlayUi {
             super::controls::readout(ui, why, None);
             super::controls::same_line_if_fits(ui, "Start again");
             if super::controls::primary_action_off(ui, "Start again", "live-view-start-again", None) {
-                app.pairing.start_failure = None;
-                self.play_shortcut(app);
+                app.world_live_restart();
             }
         } else {
             let label = if walkthrough {
@@ -391,11 +396,16 @@ impl PlayUi {
             };
             let off = (!view.can_play && !held).then_some("Wait until the live view is ready");
             if super::controls::primary_action_off(ui, label, "run-scenario", off) {
-                if app.pairing.play_state == crate::play::warm::PlayState::Warm {
-                    self.play_shortcut(app);
-                } else {
-                    self.start_scenario_test(app, walkthrough, held);
-                }
+                self.start_scenario_test(app, walkthrough, held);
+            }
+        }
+        if !running {
+            // The one switch that starts a game to look at the level; the
+            // default is Studio's own render.
+            let mut live = app.frame.world.asked == Source::Game;
+            super::controls::same_line_if_fits(ui, "Live view (starts a game)");
+            if super::controls::toggle(ui, "Live view (starts a game)", "world-live-view", &mut live) {
+                app.frame.world.asked = if live { Source::Game } else { Source::Draft };
             }
         }
         if campaign && !running {
@@ -444,7 +454,6 @@ impl PlayUi {
                 }
                 self.details(ui, app, &view);
                 super::controls::toggle(ui, "Compare renderers", "level-compare", &mut self.compare);
-                super::controls::toggle(ui, "Keep the game loaded after Stop", "keep-game-loaded", &mut app.pairing.keep_game_loaded);
             });
         }
         let header = self.picture_header(&view);
@@ -648,208 +657,6 @@ impl PlayUi {
             Outcome::Sent => ui.text_disabled("Sent"),
             Outcome::Applied(generation) => ui.text(format!("In the game: generation {generation}")),
             Outcome::Refused(why) => ui.text_colored(theme::WARN, why),
-        }
-    }
-
-    /// Enable VR on the one game, the synthetic rig and the eyes it draws
-    /// (docs/apps/studio/game-view.md, "Enable VR").
-    fn vr(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-        use play::pair::Request as R;
-        use play::vr::VrOp;
-        let on = self.play.vr.on();
-        let busy = self.play.vr.busy();
-        {
-            let _off = ui.begin_disabled_with_cond(busy);
-            if on {
-                if ui.button("Disable VR##vr") {
-                    self.play.request(R::Vr(VrOp::Disable));
-                }
-            } else if ui.button("Enable VR##vr") {
-                self.play.request(R::Vr(VrOp::Enable { lan: false }));
-            }
-        }
-        if let Some(s) = &self.play.vr.status {
-            let held = if s.pose_held { "pose held" } else { "no pose" };
-            ui.text_disabled(format!(
-                "{} · port {} · {} · process {}",
-                if s.on { "On" } else { "Off" },
-                s.port.map_or("-".into(), |p| p.to_string()),
-                held,
-                s.pid
-            ));
-        }
-        if !self.play.vr.usb.is_empty() {
-            ui.text_disabled(&self.play.vr.usb);
-        }
-        if !self.play.vr.line.is_empty() {
-            if self.play.vr.error {
-                ui.text_colored(theme::WARN, &self.play.vr.line);
-            } else {
-                ui.text(&self.play.vr.line);
-            }
-        }
-        if !on {
-            return;
-        }
-        let mut pose = self.play.vr.pose;
-        let mut changed = false;
-        for (label, v, lo, hi) in [
-            ("Head yaw (deg)##vr-yaw", &mut pose.yaw_deg, -180.0, 180.0),
-            ("Head pitch (deg)##vr-pitch", &mut pose.pitch_deg, -80.0, 80.0),
-            ("Head height (m)##vr-h", &mut pose.head[1], 0.2, 2.2),
-        ] {
-            ui.set_next_item_width(220.0);
-            changed |= ui.slider_config(label, lo, hi).build(v);
-        }
-        changed |= theme::checkbox(ui, "Hands##vr-hands", &mut pose.hands);
-        if changed {
-            self.play.vr.pose = pose;
-        }
-        if ui.button("Send pose##vr") {
-            self.play.request(R::Vr(VrOp::Pose {
-                yaw_deg: pose.yaw_deg,
-                pitch_deg: pose.pitch_deg,
-                head: pose.head,
-                hands: pose.hands,
-            }));
-        }
-        ui.same_line();
-        self.vr_screenshot(ui);
-        self.vr_replay(ui);
-        // The Performance view polls at 2 Hz only while this fold is drawn.
-        if theme::fold(ui, "Performance##vr-perf-fold", false) {
-            self.vr_perf(ui, app);
-        }
-        if let Some(shot) = self.play.vr.shot.as_ref()
-            && let Some(tex) = self.game_view.vr_shot(shot, gpu)
-        {
-            let across = ui.content_region_avail()[0].max(64.0);
-            let [w, h] = shot.size;
-            ui.image(tex, [across, across * h as f32 / w.max(1) as f32]);
-            ui.text_disabled(format!("{} {}x{}", shot.view, w, h));
-            if super::controls::action(ui, "Reveal in Finder", "vr-shot-reveal") {
-                self.play.vr.reveal_shot();
-            }
-            ui.same_line();
-            if super::controls::action(ui, "Copy", "vr-shot-copy") {
-                self.play.vr.copy_shot();
-            }
-        }
-    }
-
-    /// The Screenshot menu: a wide shot from the head's centre eye (a
-    /// fisheye by default, one picture, no lens split) or the eyes as the
-    /// headset draws them, and the wide shot's settings, which are kept.
-    /// F12 takes a wide shot while the VR section's window has focus
-    /// (docs/apps/studio/game-view.md, "Enable VR").
-    fn vr_screenshot(&mut self, ui: &Ui) {
-        use agent_proto_vr::Projection;
-        use dear_imgui_rs::{FocusedFlags, MouseButton};
-        use play::pair::Request as R;
-        use play::vr::VrOp;
-        let busy = self.play.vr.busy();
-        let mut wide = self.play.vr.wide();
-        let mut take_wide = !busy
-            && !ui.io().want_text_input()
-            && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS)
-            && ui.is_key_pressed_with_repeat(Key::F12, false);
-        let mut eyes = None;
-        {
-            let _off = ui.begin_disabled_with_cond(busy);
-            let menu = super::controls::menu(ui, "Screenshot", "vr-shot", "Take a picture of what the game draws for the headset (F12: a wide shot)");
-            if let Some(_menu) = menu {
-                take_wide |= ui.selectable(format!("Wide shot ({})##vr-shot-wide", wide.projection.name()));
-                for (label, view) in [("Eyes", "eyes"), ("Left", "left"), ("Right", "right")] {
-                    if ui.selectable(format!("{label}##vr-shot-{view}")) {
-                        eyes = Some(view);
-                    }
-                }
-                ui.separator();
-                ui.text_disabled("Wide shot settings");
-                ui.set_next_item_width(220.0);
-                ui.slider_config("Field of view (deg)##vr-wide-fov", 90.0, wide.projection.max_fov_deg()).build(&mut wide.fov_deg);
-                if let Some(_combo) = theme::combo(ui, "Projection", wide.projection.name(), 160.0) {
-                    for p in Projection::ALL {
-                        if ui.selectable_config(p.name()).selected(p == wide.projection).build() {
-                            wide.projection = p;
-                        }
-                    }
-                }
-                let size = format!("{} x {}", wide.size[0], wide.size[1]);
-                if let Some(_combo) = theme::combo(ui, "Size", &size, 160.0) {
-                    for s in play::vr::WIDE_SIZES {
-                        if ui.selectable_config(format!("{} x {}", s[0], s[1])).selected(s == wide.size).build() {
-                            wide.size = s;
-                        }
-                    }
-                }
-                theme::checkbox(ui, "Level horizon##vr-wide-level", &mut wide.level);
-                theme::checkbox(ui, "HUD in the picture##vr-wide-hud", &mut wide.hud);
-            }
-        }
-        self.play.vr.set_wide(wide);
-        if !ui.is_mouse_down(MouseButton::Left) {
-            self.play.vr.flush_wide();
-        }
-        if take_wide {
-            let settings = self.play.vr.wide();
-            self.play.request(R::Vr(VrOp::CaptureWide(settings)));
-        } else if let Some(view) = eyes {
-            self.play.request(R::Vr(VrOp::Capture(view.into())));
-        }
-    }
-
-    /// The owner's headset motion replayed through the game's pose path
-    /// (docs/apps/studio/game-view.md, "Enable VR"): a recordings picker
-    /// and a Replay action on Studio's own game.
-    fn vr_replay(&mut self, ui: &Ui) {
-        use play::pair::Request as R;
-        use play::vr::VrOp;
-        let picked = self.play.vr.picked.clone();
-        let label = picked.as_deref().unwrap_or("Recordings");
-        if super::controls::picker(ui, label, "vr-recordings") {
-            self.play.request(R::Vr(VrOp::Recordings));
-            ui.open_popup("vr-recordings-list");
-        }
-        if let Some(_popup) = ui.begin_popup("vr-recordings-list") {
-            if self.play.vr.recordings.is_empty() {
-                super::controls::readout(ui, "No recordings yet", None);
-            }
-            for f in self.play.vr.recordings.clone() {
-                let line = format!("{}  {:.0} s  {} samples", f.name, f.span_s, f.samples);
-                if ui
-                    .selectable_config(format!("{line}##{}", f.name))
-                    .selected(picked.as_deref() == Some(f.name.as_str()))
-                    .build()
-                {
-                    self.play.vr.picked = Some(f.name);
-                }
-            }
-        }
-        ui.same_line();
-        let off = match &picked {
-            None => Some("Pick a recording first"),
-            Some(_) if self.play.vr.busy() => Some("Waiting for the game"),
-            _ => None,
-        };
-        if super::controls::action_off(ui, "Replay", "vr-replay", off)
-            && let Some(file) = picked
-        {
-            self.play.request(R::Vr(VrOp::Replay(file)));
-        }
-        ui.same_line();
-        if super::controls::action(ui, "Stop replay", "vr-replay-stop") {
-            self.play.request(R::Vr(VrOp::ReplayStop));
-        }
-        if let Some(r) = &self.play.vr.replay {
-            super::controls::readout(
-                ui,
-                &format!(
-                    "Aim error: mean {:.2} deg, max {:.2} deg over {} ticks",
-                    r.aim.mean_deg, r.aim.max_deg, r.aim.n
-                ),
-                None,
-            );
         }
     }
 
