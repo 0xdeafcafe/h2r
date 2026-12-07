@@ -1238,6 +1238,10 @@ impl Studio {
                 let window = pinned(ui.window("Card###bench-reference"), r, WindowFlags::empty());
                 window.build(|| self.reference.draw(ui, app, gpu, &self.fonts, rest));
             }
+            (Address::Other { kind, rest }, _) if kind == "article" => {
+                let window = pinned(ui.window("Article###bench-article"), r, WindowFlags::empty());
+                window.build(|| self.article.draw(ui, app, &self.fonts, rest));
+            }
             (Address::Other { kind, .. }, _) if kind == "text" => {
                 let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app));

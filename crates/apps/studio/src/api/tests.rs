@@ -75,6 +75,7 @@ mod ui_setting_tests;
 mod shader_tests;
 mod reference_tests;
 mod reference_bible_tests;
+mod reference_articles_tests;
 mod siege_tests;
 mod new_map_tests;
 mod history_tests;
@@ -479,8 +480,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::REFERENCE_CHECK
         | m::REFERENCE_CAPTURE
         | m::REFERENCE_MEASURE
-        | m::REFERENCE_BRIEF => {
+        | m::REFERENCE_BRIEF
+        | m::REFERENCE_ARTICLES
+        | m::REFERENCE_ARTICLE
+        | m::REFERENCE_ARTICLES_CHECK => {
             reference_tests::setup(t);
+            reference_articles_tests::setup(t);
         }
         // A synthetic swatch the sample example reads.
         m::REFERENCE_SAMPLE => reference_tests::write_swatch(&t.path("out/swatch.png")),

@@ -394,8 +394,11 @@ cards takes `dir`, the cards' directory (default the checkout's
 | `reference.sample {path, regions?, palette?, picks?}` | read | colour shares of a PNG, here, no GPU: `palette [{srgb, share, pixels}]` (default 6, at most 16 colours), each region's `mean` and `palette` (`rect [x, y, w, h]`), each pick's `srgb` and `alpha`; fully transparent pixels are left out |
 | `geometry.survey {map?, bsp?, box?}` | read | every drawn structure part of the open map summed by shader: `materials [{shader, area, share, triangles}]` largest first (at most 256, `truncated`), `area` in square world units, `bounds`; `bsp` keeps one BSP by its scenario index, `box {min, max}` the triangles whose centroid is in it |
 | `reference.measure {id, key, value, unit, source, method, capture?, region?, note?}` | act | writes one row of `measures.json` (a row of the same key replaced): the key must be one of the card's measured or estimated values, `source` the card's, `unit` the page's (`wu`, `share`, `srgb`, `deg`, `count`, `texels_per_wu`), and a measured pixel sample must name an orthographic or neutral-rig capture; `authored` is `INVALID_PARAMS` |
-| `reference.brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?}` | read | a brief (`for`: `plan`, `image`, `material`, `model`): `text`, `bindings`, `params`, `cards`, `proposed`, `dropped [{id, why}]`, `index_revision`, `sha256`, `path` (`<data>/reference/briefs/<sha256>.brief.json`), `frozen` (`<dir>/briefs/<name>.brief.json` with `freeze`); `REFUSED` when `index` or the plan's `references.index` is not the cards' revision |
+| `reference.brief {for, cards?, articles?, plan?, budget?, allow_proposed?, faction?, index?, freeze?}` | read | a brief (`for`: `plan`, `image`, `material`, `model`): `text`, `bindings`, `params`, `cards`, `articles` (the encyclopedia slugs whose `## Look` rules follow the cards in `text`), `proposed`, `dropped [{id, why}]` (an article that is missing, has no Look section or does not fit is `article:<slug>`), `index_revision`, `sha256`, `path` (`<data>/reference/briefs/<sha256>.brief.json`), `frozen` (`<dir>/briefs/<name>.brief.json` with `freeze`); `REFUSED` when `index` or the plan's `references.index` is not the cards' revision |
 | `reference.sources {query?, file?}` | read | rows of `content/reference/sources.md` holding every word of `query`: `sources [{id, section, retro, line, fields}]`, `total` |
+| `reference.articles {faction?, kind?, query?}` | read | the encyclopedia's articles (`<dir>/encyclopedia/<faction>/<slug>.md`), faction order then slug: `articles [{slug, title, faction, kind, summary, path}]`, `total`, `unreadable`; `query` needs every word in the slug, title, summary or body |
+| `reference.article {slug}` | read | one article: `front {title, faction, kind, summary, see_also, cards, sources}`, `body` (markdown), `links` and `see_also` (each `{slug, title, faction, kind, resolved}`), `backlinks` (articles linking to it in body or `see_also`), `cards [{id, known}]`, `look` (the `## Look` rules as plain lines) |
+| `reference.articles.check {}` | read | `ok`, `checked`, `problems [{path, slug, check, message}]`: `broken-link`, `unknown-kind`, `unknown-faction`, `faction-folder`, `slug-file`, `duplicate-slug`, `missing-title`, `missing-summary`, `unknown-card`, `unknown-field`, `missing-look`, `unreadable` |
 
 ```sh
 h2 studio reference.list '{"faction":"forerunner"}'
@@ -404,6 +407,9 @@ h2 studio reference.capture '{"id":"forerunner-industrial-intake","only":["eleva
 h2 studio reference.measure '{"id":"forerunner-industrial-intake","key":"elevation.opening_share","value":0.4,"unit":"share","source":"measured","method":"geometry.survey"}'
 h2 studio reference.brief '{"for":"material","cards":["forerunner-metal-ladder"]}'
 h2 studio reference.sources '{"query":"forerunner"}'
+h2 studio reference.articles '{"faction":"covenant","kind":"aesthetic"}'
+h2 studio reference.article '{"slug":"sangheili"}'
+h2 studio reference.brief '{"for":"model","cards":[],"articles":["unsc-aesthetic"]}'
 ```
 
 A brief cuts at most 4 cards and 1,600 characters of text, `approved`
