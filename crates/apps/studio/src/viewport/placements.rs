@@ -206,6 +206,10 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(temp.0.join("data"));
         app.dispatch(Action::OpenSource(map));
+        // The window's frame sync loads the tag document before drawing.
+        // This fixture calls the placement cache directly.
+        app.sync_tags();
+        assert!(app.tags.is_open(), "fixture tags: {:?}", app.tags.error);
         app.layers.set(LayerId::LevelCollision, true);
         let Ok(gpu) = gfx::GfxContext::headless() else {
             return;
@@ -233,7 +237,8 @@ mod tests {
             true,
         );
         let warm = costs();
-        assert!(warm.0 > initial.0 && warm.1 > initial.1);
+        assert!(warm.0 > initial.0, "warming the palette must read tag bytes");
+        assert!(warm.1 > initial.1, "warming the world must upload collision");
         let writes = vp.gameplay_stats().uploads;
         camera.distance = 80.0;
         assert!(cache.sync(
