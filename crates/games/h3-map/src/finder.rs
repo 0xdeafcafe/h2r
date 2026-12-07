@@ -52,6 +52,19 @@ impl Finder for Halo3 {
             })
             .collect()
     }
+
+    /// The picture the import keeps (`<data>/tags/halo3/levels/<stem>/preview.jpg`),
+    /// else the one the disc carries for the map (`maps/info/<stem>.mapinfo`
+    /// names `maps/images/<name>.blf`, [`crate::level_info`]).
+    fn picture(&self, source: &Found, stem: &str, data: &std::path::Path) -> Option<Vec<u8>> {
+        let kept = data.join("tags").join("halo3").join("levels").join(stem).join("preview.jpg");
+        if let Ok(bytes) = std::fs::read(kept) {
+            return Some(bytes);
+        }
+        let open = || std::fs::File::open(&source.path).map(std::io::BufReader::new);
+        let info = crate::level_info::read_info(open().ok()?, stem).ok()?;
+        crate::level_info::read_picture(open().ok()?, &info).ok()
+    }
 }
 
 #[cfg(test)]
@@ -78,6 +91,20 @@ mod tests {
             layout,
             maps: maps.into_iter().map(|(s, head)| MapFile { stem: s.into(), head }).collect(),
         }
+    }
+
+    #[test]
+    fn the_picture_is_the_imports_jpeg_else_the_discs_and_none_when_neither_reads() {
+        let t = std::env::temp_dir().join(format!("h3-finder-picture-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&t);
+        let src = Found { game: GAME, slug: "halo3", edition: "Xbox 360", path: t.join("not-a-disc.iso"), levels: Vec::new() };
+        assert_eq!(Halo3.picture(&src, "guardian", &t), None, "no import and no readable disc");
+        let dir = t.join("tags").join("halo3").join("levels").join("guardian");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("preview.jpg"), [0xff, 0xd8, 0xff, 0xd9]).unwrap();
+        assert_eq!(Halo3.picture(&src, "guardian", &t), Some(vec![0xff, 0xd8, 0xff, 0xd9]));
+        assert_eq!(Halo3.picture(&src, "zanzibar", &t), None);
+        let _ = std::fs::remove_dir_all(&t);
     }
 
     #[test]

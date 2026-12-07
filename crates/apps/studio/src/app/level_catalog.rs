@@ -76,6 +76,8 @@ pub struct Entry<'a> {
     /// The open level (or package).
     pub current: bool,
     pub card: Option<&'a Card>,
+    /// Its picture from its game's own files, when read.
+    pub picture: Option<&'a std::sync::Arc<super::map_pack::Picture>>,
     /// A package's directory, for its picture.
     pub package_dir: Option<String>,
     pub tip: Option<String>,
@@ -240,6 +242,7 @@ impl App {
                     what,
                     current: false,
                     card: None,
+                    picture: None,
                     package_dir: None,
                     tip: Some(f.path.display().to_string()),
                 });
@@ -271,6 +274,7 @@ impl App {
                             what,
                             current: self.level_is_current(kind, &f.path, &l.stem),
                             card,
+                            picture: self.level_picture(&f.path, &l.stem).or(card.and_then(|c| c.picture.as_ref())),
                             package_dir: None,
                             tip: card.map(|c| c.description.clone()).filter(|d| !d.is_empty()),
                         }
@@ -307,6 +311,7 @@ impl App {
                             self.loaded_map().is_some_and(|h| h.eq_ignore_ascii_case(m.stem))
                         },
                         card: m.card,
+                        picture: m.card.and_then(|c| c.picture.as_ref()),
                         package_dir: None,
                         tip: m.card.map(|c| c.description.clone()).filter(|d| !d.is_empty()),
                     })
@@ -341,6 +346,7 @@ impl App {
                     what: What::Package(p.key()),
                     current: opened == Some(p.key().as_str()),
                     card: None,
+                    picture: self.package_picture(&p.dir),
                     package_dir: Some(p.dir.clone()),
                     tip: p.description.clone().filter(|d| !d.is_empty()),
                 }

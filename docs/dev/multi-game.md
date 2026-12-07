@@ -128,7 +128,8 @@ each game's crate names what it owns:
 |---|---|---|
 | `Facts` | `crates/tools/level-sources/src/facts.rs` | each disc's layout (Map Pack, Xbox title ID, Xbox 360) and each `.map`'s first `0x800` bytes, from the folder and its immediate subfolders |
 | `Finder` | `level-sources/src/lib.rs` | `game()` (key, label, tab order) and `find(&Facts)`; it claims by content (rule 5): a title ID, a cache version, a header word, never a file name |
-| `Registry` | same | `register`, `games`, `find` (sorted by game, edition, slug, path) |
+| `Registry` | same | `register`, `games`, `find` (sorted by game, edition, slug, path), `picture` |
+| picture | `Finder::picture` | the level's picture as encoded PNG or JPEG bytes, read at run time from the user's own files: Halo 1 the store's rendered card (`<data>/tags/halo1/levels/<stem>/preview.png`, `h2 h1 cards`), Halo 3 the import's `preview.jpg` else the disc's `maps/images/<picture>.blf` through `maps/info/<stem>.mapinfo`; none in the repository. Studio reads them on a thread after each folder look and draws a glyph for a level with none |
 | the call | `studio::app::level_catalog::registry` | one `register` per game, the composition root |
 
 To add a game: write `<game>-<role>::finder` with a `Finder`, add its

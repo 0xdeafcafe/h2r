@@ -4,6 +4,7 @@
 //! start and again whenever the folder's fingerprint ([`Scan::fingerprint`])
 //! changes. Installing a source is a console job (`install-content`,
 //! `app::jobs`) running the installer `h2 ark` runs.
+use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -13,6 +14,7 @@ use std::time::Duration;
 use cmd_import::{Install, Installer, Kind, Scan, Source, Status};
 use serde_json::{Value, json};
 
+use super::map_pack::Picture;
 use super::{Action, App};
 
 /// How often the worker looks at the folder again.
@@ -88,6 +90,11 @@ pub struct ContentSources {
     install: Option<Arc<Mutex<Progress>>>,
     /// The last install's source and how it ended, for its row.
     last: Option<(String, Result<(), String>)>,
+    /// Each level's picture the games' finders read, by source path and
+    /// stem (`app::level_catalog`); `None` once looked for and not there.
+    pictures: HashMap<(PathBuf, String), Option<Arc<Picture>>>,
+    /// The picture reader's results, while it runs.
+    pictures_in: Option<Receiver<((PathBuf, String), Option<Arc<Picture>>)>>,
 }
 
 /// The folder Studio looks in: the folder of `H2_DISC`, else the
@@ -215,14 +222,20 @@ impl App {
                 }
             }
         }
+        let mut landed = false;
         if let Some(w) = &self.content.watch {
             while let Ok(look) = w.found.try_recv() {
                 // A look at the folder before a switch is dropped.
                 if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) {
                     self.content.found = Some(Arc::new(look));
+                    landed = true;
                 }
             }
         }
+        if landed {
+            self.read_level_pictures();
+        }
+        self.take_level_pictures();
         let ended = self.content.install.as_ref().and_then(|p| {
             let p = p.lock().unwrap_or_else(|e| e.into_inner());
             p.finished.clone().map(|r| (p.source.clone(), r))
@@ -249,11 +262,57 @@ impl App {
             let Ok(look) = w.found.recv_timeout(left) else { return false };
             if self.content.folder.as_ref().is_none_or(|f| *f == look.folder) {
                 self.content.found = Some(Arc::new(look));
+                self.read_level_pictures();
                 self.poll_content();
                 return true;
             }
         }
         false
+    }
+
+    /// Start reading every level's picture from the games' own files, on a
+    /// thread of its own (the last reader's results are dropped).
+    fn read_level_pictures(&mut self) {
+        let Some(found) = self.content.found.clone() else { return };
+        let data = self.data_root();
+        let (tx, rx) = mpsc::channel();
+        self.content.pictures_in = Some(rx);
+        let _ = std::thread::Builder::new().name("studio-level-pictures".into()).spawn(move || {
+            let registry = super::level_catalog::registry();
+            for source in &found.levels {
+                for level in &source.levels {
+                    let picture = registry
+                        .picture(source, &level.stem, &data)
+                        .and_then(|bytes| content::map_list::decode_image(&bytes).ok())
+                        .and_then(|(w, h, rgba)| super::map_cards::picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba));
+                    if tx.send(((source.path.clone(), level.stem.clone()), picture)).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+    }
+
+    fn take_level_pictures(&mut self) {
+        let Some(rx) = &self.content.pictures_in else { return };
+        while let Ok((key, picture)) = rx.try_recv() {
+            self.content.pictures.insert(key, picture);
+        }
+    }
+
+    /// Level `stem` of the source at `path`: its picture from its game's
+    /// own files, once read.
+    pub fn level_picture(&self, path: &Path, stem: &str) -> Option<&Arc<Picture>> {
+        self.content.pictures.get(&(path.to_path_buf(), stem.to_owned()))?.as_ref()
+    }
+
+    /// Wait for the picture reader to finish (tests).
+    #[cfg(test)]
+    pub(crate) fn wait_level_pictures(&mut self) {
+        let Some(rx) = self.content.pictures_in.take() else { return };
+        while let Ok((key, picture)) = rx.recv() {
+            self.content.pictures.insert(key, picture);
+        }
     }
 
     /// The source `id` names: a [`source_id`], or a kind's slug when the

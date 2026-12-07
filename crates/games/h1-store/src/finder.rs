@@ -82,6 +82,13 @@ impl Finder for Halo1 {
         }
         out
     }
+
+    /// The level's rendered card, as the store keeps it (`h2 h1 cards`,
+    /// [`crate::preview_path`]): `<data>/tags/halo1/levels/<stem>/preview.png`.
+    fn picture(&self, _source: &Found, stem: &str, data: &std::path::Path) -> Option<Vec<u8>> {
+        let dir = data.join("tags").join(crate::key::Game::Halo1.dir());
+        std::fs::read(crate::preview_path(&dir, stem)?).ok()
+    }
 }
 
 #[cfg(test)]
@@ -134,6 +141,18 @@ mod tests {
         assert_eq!(rows, [("halo1-pc", "PC", "pc"), ("ce", "Custom Edition", "ce")]);
         let modes: Vec<_> = found[0].levels.iter().map(|l| (l.stem.as_str(), l.mode)).collect();
         assert_eq!(modes, [("bloodgulch", Mode::Multiplayer), ("a10", Mode::Campaign)]);
+    }
+
+    #[test]
+    fn the_picture_is_the_stores_preview_and_none_before_it_exists() {
+        let t = tempfile::tempdir().unwrap();
+        let src = Found { game: GAME, slug: "ce", edition: "Custom Edition", path: PathBuf::from("ce"), levels: Vec::new() };
+        assert_eq!(Halo1.picture(&src, "mymap", t.path()), None);
+        let dir = crate::level_dir(&t.path().join("tags").join("halo1"), "mymap");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("preview.png"), b"\x89PNG invented").unwrap();
+        assert_eq!(Halo1.picture(&src, "mymap", t.path()).as_deref(), Some(&b"\x89PNG invented"[..]));
+        assert_eq!(Halo1.picture(&src, "other", t.path()), None);
     }
 
     #[test]

@@ -96,6 +96,14 @@ pub trait Finder: Send + Sync {
     fn game(&self) -> GameInfo;
     /// The sources in `facts` this game owns, in any order.
     fn find(&self, facts: &Facts) -> Vec<Found>;
+    /// The picture of level `stem` of `source`, as the encoded PNG or JPEG
+    /// bytes the game's own files give it, read at run time from the
+    /// user's disc, folder or store (`data` is the data root). `None` when
+    /// the game has none; nothing stands in. Only called for a source of
+    /// this game, off the UI thread.
+    fn picture(&self, _source: &Found, _stem: &str, _data: &Path) -> Option<Vec<u8>> {
+        None
+    }
 }
 
 /// The finders, in registration order.
@@ -111,6 +119,11 @@ impl Registry {
     /// Add a game's finder.
     pub fn register(&mut self, finder: Box<dyn Finder>) {
         self.0.push(finder);
+    }
+
+    /// The picture of `stem` of `source` from its game's finder.
+    pub fn picture(&self, source: &Found, stem: &str, data: &Path) -> Option<Vec<u8>> {
+        self.0.iter().filter(|f| f.game().key == source.game).find_map(|f| f.picture(source, stem, data))
     }
 
     /// The registered games, in tab order.

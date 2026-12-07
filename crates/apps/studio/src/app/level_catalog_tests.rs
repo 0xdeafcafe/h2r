@@ -201,3 +201,32 @@ fn the_finders_agree_with_the_installers_scan() {
     from_finders.sort();
     assert_eq!(from_finders, from_scan);
 }
+
+/// A level's picture is the one its game's finder reads from the user's own
+/// files at run time (here an invented store preview), and the card carries
+/// it; a level with none keeps its glyph.
+#[test]
+fn a_levels_picture_is_read_by_its_games_finder() {
+    let t = Temp::new("catalog-pictures");
+    let dir = t.0.join("disc");
+    disc_folder(&dir);
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(4, 2, image::Rgba([10, 20, 30, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let level = t.0.join("data/tags/halo1/levels/mymap");
+    std::fs::create_dir_all(&level).unwrap();
+    std::fs::write(level.join("preview.png"), &png).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.set_content_folder(dir.clone());
+    assert!(app.content_wait(std::time::Duration::from_secs(20)));
+    app.wait_level_pictures();
+    let c = app.level_catalog("");
+    let tab = c.tabs.iter().find(|t| t.key == "halo1").unwrap();
+    let with = tab.groups.iter().flat_map(|g| &g.entries).find(|e| e.stem == "mymap").unwrap();
+    let pic = with.picture.expect("the store's preview is the card's picture");
+    assert_eq!((pic.width, pic.height), (4, 2));
+    let without = tab.groups.iter().flat_map(|g| &g.entries).find(|e| e.stem == "bloodgulch");
+    assert!(without.is_none_or(|e| e.picture.is_none()));
+}

@@ -186,9 +186,10 @@ opens the level picker (`ui/chain_row.rs`), built from
 
 The sources are the disc folder's (`app::content_sources`, Home's folder),
 named by each game's finder through the registry
-([Level sources](../../dev/multi-game.md#level-sources)); a level's name and
-picture come from its game's cards once its source is the open one, else it
-shows its file name. Campaigns sort in play order, the rest by title.
+([Level sources](../../dev/multi-game.md#level-sources)); a level's name
+comes from its game's cards once its source is the open one, else it
+shows its file name, and its picture from its game's finder
+(`Finder::picture`), else the open source's card, else the kind's glyph. Campaigns sort in play order, the rest by title.
 
 A click on the open level goes back to its scenario; another card opens its
 level (`Action::OpenContent`, `Action::SelectMap`, `Action::SelectHalo1Map`)

@@ -100,3 +100,26 @@ fn games_sort_by_their_order_and_dedupe() {
     let found = r.find(&Facts::default());
     assert_eq!(found.iter().map(|f| f.game).collect::<Vec<_>>(), ["a", "a", "b", "c"]);
 }
+
+#[test]
+fn a_picture_comes_from_the_finder_of_the_sources_game_only() {
+    struct Pics(&'static str, &'static [u8]);
+    impl Finder for Pics {
+        fn game(&self) -> GameInfo {
+            GameInfo { key: self.0, label: self.0, order: 0 }
+        }
+        fn find(&self, _: &Facts) -> Vec<Found> {
+            Vec::new()
+        }
+        fn picture(&self, _: &Found, stem: &str, _: &Path) -> Option<Vec<u8>> {
+            (stem == "yes").then(|| self.1.to_vec())
+        }
+    }
+    let mut r = Registry::new();
+    r.register(Box::new(Pics("a", b"A")));
+    r.register(Box::new(Pics("b", b"B")));
+    let src = |game| Found { game, slug: "x", edition: "E", path: PathBuf::from("p"), levels: Vec::new() };
+    assert_eq!(r.picture(&src("b"), "yes", Path::new(".")), Some(b"B".to_vec()));
+    assert_eq!(r.picture(&src("a"), "no", Path::new(".")), None);
+    assert_eq!(r.picture(&src("c"), "yes", Path::new(".")), None, "a game with no finder has none");
+}

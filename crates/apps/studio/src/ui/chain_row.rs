@@ -190,7 +190,9 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
         .tabs
         .iter()
         .find(|t| t.groups.iter().flat_map(|g| &g.entries).any(|e| e.current))
-        .map(|t| t.key.clone());
+        .map(|t| t.key.clone())
+        // A map open that no card names (a hand-opened file) is the host game's.
+        .or_else(|| (here.is_some() && h1.is_none()).then(|| level_sources::host::GAME.to_owned()));
     let chosen = state.tab.clone().filter(|k| catalog.tabs.iter().any(|t| t.key == *k)).or(current);
     let at = chosen.and_then(|k| catalog.tabs.iter().position(|t| t.key == k)).unwrap_or(0);
     if catalog.tabs.len() > 1 {
@@ -232,7 +234,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
                 ui.same_line();
             }
             column = (column + 1) % columns;
-            if let Some(p) = card(ui, app, e, pictures, gpu) {
+            if let Some(p) = card(ui, e, pictures, gpu) {
                 pick = Some(p);
             }
             if first.is_none() {
@@ -261,15 +263,11 @@ fn entry_pick(e: &Entry<'_>) -> Option<Pick> {
 }
 
 /// One card of the grid; what a click on it asks for.
-fn card(ui: &Ui, app: &App, e: &Entry<'_>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
-    let picture = e
-        .card
-        .and_then(|c| c.picture.as_ref())
-        .or_else(|| e.package_dir.as_deref().and_then(|d| app.package_picture(d)))
-        .and_then(|pic| {
-            let texture = pictures.picture(gpu, &format!("level-picker-{}", e.id), pic)?;
-            Some((texture, crop(pic.width, pic.height)))
-        });
+fn card(ui: &Ui, e: &Entry<'_>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
+    let picture = e.picture.and_then(|pic| {
+        let texture = pictures.picture(gpu, &format!("level-picker-{}", e.id), pic)?;
+        Some((texture, crop(pic.width, pic.height)))
+    });
     let (glyph, tint) = match &e.what {
         What::Import { .. } => (theme::icon::PLUS, theme::ACCENT),
         What::Package(_) => (theme::icon::PACKAGE, theme::level_tint(false, false)),
