@@ -23,7 +23,7 @@ use crate::{Step, biped, vehicle};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST + 1;
 
 /// The section's layout version.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 
 /// The Halo 1 objects' state, and the entries they name.
 #[derive(Debug, Default)]
@@ -85,8 +85,27 @@ impl H1Store {
         let read = self.entries.get(&object.entry)?;
         Some(match object.body {
             Body::Vehicle(_) => vehicle::step(object, read, world),
-            Body::Biped(_) => biped::step(object, read, world),
+            // The biped step reads the unit's words the host holds: it
+            // runs through [`H1Store::step_biped`].
+            Body::Biped(_) => Step::Unported(biped::NO_FRAME),
         })
+    }
+
+    /// One tick of the biped `handle`'s step ([`biped::step`]) with the
+    /// object words the host holds (`frame`), the game globals it reads and
+    /// the stages of later slices; `None` as for [`H1Store::step`], and for
+    /// a vehicle.
+    pub fn step_biped(
+        &mut self,
+        handle: u32,
+        frame: &mut biped::Frame,
+        globals: &biped::Globals,
+        stages: &mut dyn biped::Stages,
+        world: &mut dyn World,
+    ) -> Option<Step> {
+        let object = self.objects.get_mut(&handle)?;
+        let read = self.entries.get(&object.entry)?;
+        matches!(object.body, Body::Biped(_)).then(|| biped::step(object, read, frame, globals, stages, world))
     }
 
     fn encode_objects(objects: &BTreeMap<u32, H1Object>) -> Vec<u8> {
