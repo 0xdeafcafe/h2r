@@ -24,6 +24,8 @@ use native_render::options::{Clouds, RenderOptions};
 use native_render::program::ViewInputs;
 use native_render::{Frame, FrameOp, HostedFrame, Lighting, Renderer, Stage, StageWork};
 
+pub mod collision;
+
 /// The view the level is drawn from: game view 0 of player 0.
 pub const VIEW: ViewKey = ViewKey { kind: ViewKind::Game, player: 0, view: 0 };
 
@@ -196,11 +198,25 @@ pub struct Look {
     /// level with no baked bundle): the game's frame has them from the
     /// bundle, so the host gives them or the clouds cast no shadow here.
     pub bounds: Option<[[f32; 3]; 2]>,
+    /// The game renderer's debug view the frame draws in
+    /// (`native_render::debug_mode`: `lit` the game's picture, `flat`,
+    /// `lightmap`, ...), as the game's `render.mode` sets it: in force for
+    /// the frame's draw and put back after ([`LevelFrame::draw`]).
+    pub debug: native_render::debug_mode::DebugMode,
 }
 
 impl Look {
     pub const fn noon() -> Self {
-        Self { sun: Sun::Hour(12.0), tag_sun: None, fog: None, clouds: None, sky: [0.45, 0.6, 0.85, 1.0], lighting: Lighting::Dynamic, bounds: None }
+        Self {
+            sun: Sun::Hour(12.0),
+            tag_sun: None,
+            fog: None,
+            clouds: None,
+            sky: [0.45, 0.6, 0.85, 1.0],
+            lighting: Lighting::Dynamic,
+            bounds: None,
+            debug: native_render::debug_mode::DebugMode::Lit,
+        }
     }
 
     /// The renderer's options for the look: the Lighting row's values
@@ -332,7 +348,13 @@ impl LevelFrame {
     pub fn draw(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> HostedFrame {
         self.look.put_in_force();
         let fitted = Self { camera: fit_aspect(self.camera, size.0 as f32 / size.1.max(1) as f32), opaque: self.opaque.clone(), after_lights: self.after_lights.clone(), look: self.look.clone() };
-        renderer.draw_hosted(&mut fitted.build(tick), size, self.look.options())
+        // The look's debug view for this frame only: the process's (a
+        // running game's `render.mode`) is put back after it.
+        let before = native_render::debug_mode::current();
+        native_render::debug_mode::set(self.look.debug);
+        let hosted = renderer.draw_hosted(&mut fitted.build(tick), size, self.look.options());
+        native_render::debug_mode::set(before);
+        hosted
     }
 }
 

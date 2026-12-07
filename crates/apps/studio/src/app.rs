@@ -309,11 +309,12 @@ pub enum Action {
     SetLayers(Layers),
     /// Block-out mode's grid, in units (the View menu's).
     BlockoutGrid(u16),
-    /// The viewport's Lighting mode (docs/apps/studio/editor.md). A debug
-    /// look is refused in the render view ([`world_view::WorldView::allows`]).
+    /// The viewport's Lighting look (docs/apps/studio/editor.md): the
+    /// game's picture or one of its renderer's debug views, in either view.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// The World's view: Render (the game's renderer only) or Edit
-    /// (docs/apps/studio/frame.md, "One World"). Render shows the Game look.
+    /// The World's view: Render (the game's frame alone) or Edit (the same
+    /// frame with the editor's overlays; docs/apps/studio/frame.md, "One
+    /// World").
     SetWorldView(world_view::WorldView),
     /// File > New map: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
@@ -869,11 +870,11 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
-    /// What the viewport's level shows: the Lighting menu's mode. Always
-    /// Game in the render view.
+    /// What the viewport's level shows: the Lighting menu's look, drawn
+    /// by the game's renderer in both views.
     pub lighting: scenario_edit::native_view::Lighting,
-    /// The World's view: Render (the game's renderer only, the default)
-    /// or Edit (the debug looks; `app::world_view`).
+    /// The World's view: Render (the game's frame alone, the default) or
+    /// Edit (the same frame with the editor's overlays; `app::world_view`).
     pub world_view: world_view::WorldView,
     /// The placements `tag.uses highlight` outlines in the viewport
     /// (a square on the ground each), until the next highlight or
@@ -1646,14 +1647,8 @@ impl App {
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
-            Action::SetLighting(lighting) => match self.world_view.allows(lighting) {
-                Ok(()) => self.lighting = lighting,
-                Err(why) => self.error(why),
-            },
-            Action::SetWorldView(view) => {
-                self.world_view = view;
-                self.lighting = view.shown(self.lighting);
-            }
+            Action::SetLighting(lighting) => self.lighting = lighting,
+            Action::SetWorldView(view) => self.world_view = view,
             Action::NewMap { title, kind, template } => {
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)

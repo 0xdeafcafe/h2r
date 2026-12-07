@@ -555,9 +555,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   answers `renderer` (the viewport's revision, `view::RENDERER`), `sha256` of
   the PNG, the `camera` as resolved and `picture`: `game` (the level came
   from the game's renderer; `false` for a map with no native world),
-  `stages` in order, `sky` (the sky stage ran), `game_world` (the worlds
-  drew the game's world programs, [level-world.md](../../../engine/native-render/world/level-world.md)),
-  `graph_stages`, `draws`, `passes` and `ms`. Beside the game's own frame at
+  `stages` in order, `look` (the Lighting look drawn), `game_world` (the
+  worlds drew the game's world programs, [level-world.md](../../../engine/native-render/world/level-world.md)),
+  `gaps` (what the game's renderer could not draw), `graph_stages`, `draws`, `passes` and `ms`. Beside the game's own frame at
   the same camera: `game.camera {mode: "editor"}` puts the game's view on
   the editor camera, `game.snapshot {out}` writes its frame
   ([frame.md](../frame.md), "One World"). `projection: "ortho"` draws a
@@ -609,12 +609,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `pageless` (lit draws drawn with a white page for a page that did not
   decode), `failed_sections`, `lightmap_error`, `parts_refused` (every
   part the GPU sets leave out or the draw skips, as `layer N: material
-  M: cause` with how many; a base-look slot names its material as `own
-  pass` or `base look`; filled by the first render), its `base_look`
-  (`translated` when the base look draws as a translated pass; else the
-  `fallback` cause, such as a placement with no model rows or a program
-  that does not compile, with `world.wgsl` drawing it and `layers_off`
-  true: no world layer draws over it), its world `layers` (null
+  M: cause` with how many; filled by the first render), its `gap`
+  (why the game's renderer draws nothing of it in the Game look, else
+  null), its world `layers` (null
   when not read from the map: `unresolved`, the world materials that
   did not resolve by cause with how many, and `by_layer`, for each of
   layers 1, 3, 5, 7, 8, 15 and 20 the `layer`, the materials whose passes
@@ -623,22 +620,24 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   load's refusals, such as a palettized stage bitmap with no stage
   palette, and `animation` or `fog` when the plan cannot supply the pass inputs.
   The `parts_refused` field counts layer 3's parts of a drawn
-  material that its pass does not take, by cause with how many, which
-  draw the base look; they draw in the `game` mode only), the `errors` of BSPs that
+  material that its pass does not take, by cause with how many; they
+  draw in the `game` mode only), `gaps` (every named gap: a BSP the Game
+  look cannot draw, the sky model, the placed objects' lit stage), the `errors` of BSPs that
   did not load, and the placed `objects`: how many object tags have a
   native model (`models`), how many placements draw one (`placed`), and
-  each tag left to the scene's model with why (`errors`, `tag` and
+  each tag that draws no model with why (`errors`, `tag` and
   `error`). What each field means is in [editor.md](../editor.md),
   "What the viewport shows".
 - **Lighting.** `view.lighting {}` returns `{view, mode, views, modes,
-  debug_modes}`. `view` is `render` (the default: the game's renderer
-  only, a BSP it cannot draw a named gap in `view.stats`' `native.gaps`)
-  or `edit`. `mode` is `game`, or a debug look of the edit view: `flat`
-  (no lightmap), `lightmap` (the lightmap on white), `collision` (flat at
-  a third). `view.lighting {"view":"edit","mode":"flat"}` sets both for
-  the window and `view.snapshot`; a debug look in the render view is
-  `REFUSED`, and `{"view":"render"}` shows `game` again. Another view or
-  mode is `INVALID_PARAMS`. To check a
+  debug_modes}`. `view` is `render` (the default: the game's frame
+  alone) or `edit` (the same frame with the editor's overlays). `mode` is
+  a view of the game's renderer, in either view: `game`, `flat` (the base
+  colour, unlit), `lightmap` (the lightmap term alone) or `collision`
+  (the collision BSP, flat-shaded, in place of the world). What the
+  renderer cannot draw is named in `view.stats`' `native.gaps`, the same
+  in both views. `view.lighting {"view":"render","mode":"flat"}` sets both
+  for the window and `view.snapshot`. Another view or mode is
+  `INVALID_PARAMS`. To check a
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
 

@@ -68,13 +68,15 @@ casters, so the game and Studio both give solid ones with a bundle.
 ## Rules and limits
 
 - One compile: a material's layer-3 program is `Layer3Compiler::compile`'s
-  in both hosts. Studio has no translated layer-3 base look of its own; the
-  base look (`native_view::base_set`) draws only the editor's Flat,
-  Lightmap only and Collision values, and the Game value of a world none of
-  whose materials compile (an invented level with no templates), named in
-  `view.stats` (`base_look.fallback`). Studio's render view draws neither:
-  `NativeWorld::set_game_only` makes such a world record nothing, and
-  `NativeWorld::gap` (`NativeLoad::render_gap` for `view.stats`) names it.
+  in both hosts. Studio has no layer-3 look of its own. Its Flat and
+  Lightmap only looks are the game's debug modes `flat` and `lightmap`:
+  the same upload (`level_world::upload_with_debug_maps`, which keeps the
+  fixed pass's base maps beside the programs,
+  `GpuWorld::with_programs_and_debug_maps`) drawn by the fixed debug pass
+  (`level_world::encode_debug`, `world.wgsl`). A world none of whose
+  materials compile (an invented level with no templates) draws nothing
+  in the Game look; `NativeWorld::gap` (`NativeLoad::render_gap` for
+  `view.stats`) names it.
 - What a host with no game refuses, by cause, in the BSP's
   `parts_refused` (`layer 3: ...`): a material whose pass does not compile,
   a part its program does not take, a batch that cannot take the sky term.

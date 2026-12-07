@@ -326,7 +326,7 @@ slots carry `applies=frame`. Gaps:
 `program::compile`). `native_view::preview::material` builds a world of
 one section whose material is the shader, with no lightmap, and draws it
 through `NativeWorld` as the viewport's Game mode does. Layer 1 writes
-the accumulation target. The base look and later layers draw the visible material.
+the accumulation target. Layer 3 and the later layers draw the visible material.
 
 The picker under the preview offers a sphere (the default), a flat square,
 or an object tag's model in its rest pose. An edit re-plans the material

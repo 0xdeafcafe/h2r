@@ -149,7 +149,7 @@ What goes through actions, from both sides:
 | Add a trigger volume, make a kill volume, remove either | `AddVolume {frame, kill}` (with `kill`, the volume and a kill trigger naming it in one step), `RemoveVolume(kind, index)`; `Delete` on a selected volume | the Scene tab's Volumes menu, the inspector's Delete and a kill trigger's Remove, the Delete key | `volume.add`, `volume.remove` |
 | Set fly speed | `SetFlySpeed` | viewport toolbar, wheel while flying | `view.camera {fly_speed}` |
 | Show or hide viewport layers | `SetLayers`, `SetOverlay` | World’s View menu, View > Halo 1 overlay | `view.layers` |
-| Choose what the level is drawn with | `SetWorldView` (Render, the game's renderer only, or Edit), `SetLighting` (a debug look is refused in Render) | the View menu's View and Shading rows | `view.lighting {view?, mode?}` |
+| Choose what the level is drawn with | `SetWorldView` (Render, the game's renderer only, or Edit), `SetLighting` (a look of the game's renderer: Game, Flat, Lightmap only, Collision; both views) | the View menu's View and Shading rows | `view.lighting {view?, mode?}` |
 | Navigate tag fields | `Navigate` | inspector links and breadcrumbs | `nav.go`, `nav.back`, `nav.forward` |
 | Undo, redo | `Undo`, `Redo` (the front document: the tool's, or the tag tab in front), `UndoDoc(doc)`, `RedoDoc(doc)`, `UndoIn(tool)`, `RedoIn(tool)` | Edit menu, keys, every editor's Undo and Redo button | `doc.undo`, `doc.redo` |
 | Save | `Save`, `SaveMapAs`, `SaveHopper(As)` | File menu, shortcuts, prompt | `doc.save`, `doc.save_as` |

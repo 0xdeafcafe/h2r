@@ -1,25 +1,26 @@
 //! The World viewport's picture through the game's renderer
-//! (docs/apps/studio/frame.md, "One World"): the open map's sky,
-//! world, layers and objects are stages of a [`level_frame::LevelFrame`],
+//! (docs/apps/studio/frame.md, "One World"): the open map's world, layers,
+//! objects and collision are stages of a [`level_frame::LevelFrame`],
 //! which `native_render::Renderer` draws on the UI's own device with the
-//! graph's sun, clouds, volumes, shadows and post. The picture is left in
-//! the renderer's targets and copied, GPU to GPU, under Studio's gizmos,
-//! markers, selection and overlays (`scenario_edit::render::Viewport::render_over`).
+//! graph's sun, clouds, volumes, sky bodies, shadows and post. The picture
+//! is left in the renderer's targets and copied, GPU to GPU, under the
+//! edit view's gizmos, markers, selection and overlays
+//! (`scenario_edit::render::Viewport::render_over`). Both views and every
+//! Lighting look draw this frame; nothing else draws the level.
 //!
 //! ```text
-//!  Studio's time of day, sky tag, cloud layer, Lighting
-//!        |
+//!  Studio's time of day, sky tag, cloud layer, Lighting look
+//!        |  (the look's debug mode: lit, flat, lightmap)
 //!        v
-//!  LevelFrame:  Opaque       world base (layer 1, 3) -> objects
-//!               AfterLights  layers 5, 8, 20, 7, 15 -> sky model (Pass::Sky,
-//!                            where the depth is far; the game's late run)
+//!  LevelFrame:  Opaque       world (layer 1, 3) or collision -> objects
+//!               AfterLights  layers 5, 8, 20, 7, 15 (Game look)
 //!        |   Renderer::draw_hosted (the graph: sun, clouds, volumes, post)
 //!        v
-//!  HostedFrame (colour, depth) -> Viewport::render_over -> glyphs, overlays, SMAA
+//!  HostedFrame (colour, depth) -> Viewport::render_over -> edit overlays, SMAA
 //! ```
 //!
-//! What stays Studio's old path: a map with no native world, and a device
-//! with no [`gfx::GfxContext`].
+//! What the game's renderer cannot draw here is a named gap ([`gaps`]),
+//! shown over the picture and in `view.stats`.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -28,7 +29,7 @@ use level_frame::{LevelFrame, LevelLayer, Look, Shared, Sun, share};
 use native_render::program::ViewInputs;
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::layers::{LayerId, Layers};
-use scenario_edit::native_view::{NativeWorld, Phase};
+use scenario_edit::native_view::{Lighting as WorldLook, NativeWorld, Phase};
 use scenario_edit::render::{SharedObjects, SharedWorlds, Viewport, lock};
 
 use crate::app::App;
@@ -41,14 +42,14 @@ pub(crate) struct Inputs {
     pub tag_sun: Option<[f32; 3]>,
     pub clouds: Option<sky_clouds::SkyClouds>,
     pub lighting: native_render::Lighting,
-    /// The render view: the game's renderer only, no stand-in look for a
-    /// world it cannot draw (`NativeWorld::set_game_only`), the gap named.
-    pub game_only: bool,
+    /// The Lighting look: the game's picture or one of its renderer's
+    /// debug views ([`WorldLook::debug_mode`]), in both views.
+    pub look: WorldLook,
 }
 
 impl Default for Inputs {
     fn default() -> Self {
-        Self { sun: Sun::Own, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, game_only: true }
+        Self { sun: Sun::Own, tag_sun: None, clouds: None, lighting: native_render::Lighting::Dynamic, look: WorldLook::Game }
     }
 }
 
@@ -74,7 +75,7 @@ impl Inputs {
             crate::play::engine::Lighting::Evolved => native_render::Lighting::Vibey,
             crate::play::engine::Lighting::Dynamic => native_render::Lighting::Dynamic,
         };
-        Self { sun, tag_sun, clouds, lighting, game_only: app.world_view.game_only() }
+        Self { sun, tag_sun, clouds, lighting, look: app.lighting }
     }
 }
 
@@ -87,18 +88,17 @@ pub(crate) struct Drawn {
     pub size: [u32; 2],
     /// CPU milliseconds the frame took to record and submit.
     pub ms: f32,
-    /// The stages the frame ran, in order (`sky` first when the map's
-    /// sky model is drawn).
+    /// The stages the frame ran, in order.
     pub names: Vec<&'static str>,
     /// Whether the worlds drew the game's world programs
-    /// (`level_world::GameWorldDraw`), not the base look.
+    /// (`level_world::GameWorldDraw`).
     pub game_world: bool,
-    /// The render view's gaps: what the game's renderer could not draw and
-    /// nothing stood in for (`NativeWorld::gap`), each named; shown over the
-    /// picture and in `view.stats`. Empty in the edit view.
+    /// The gaps: what the game's renderer could not draw and nothing stood
+    /// in for ([`gaps`]), each named; shown over the picture and in
+    /// `view.stats`.
     pub gaps: Vec<String>,
-    /// Whether the frame was the render view's (the game's renderer only).
-    pub game_only: bool,
+    /// The Lighting look the frame drew.
+    pub look: WorldLook,
 }
 
 impl Drawn {
@@ -120,6 +120,9 @@ pub(crate) struct LevelView {
     pub(crate) drawn: Option<Drawn>,
     /// The base the last frame left for the viewport (kept alive here).
     frame: Option<HostedFrame>,
+    /// The collision stage, kept while the level's collision is the same
+    /// (its triangle count and its address) so its upload is made once.
+    collision: Option<((usize, Option<usize>), Shared)>,
 }
 
 /// The world's phases as a stage.
@@ -156,30 +159,6 @@ impl LevelLayer for WorldStage {
     }
 }
 
-/// The painted sky model as the game's sky stage
-/// (`scenario_edit::render::SkyDraw::stage`): drawn where the depth is the
-/// far plane, from the view the frame gives (its own camera, a mirror's or
-/// a sky cube face's).
-pub(crate) struct SkyStage(pub(crate) scenario_edit::render::SkyDraw);
-
-impl LevelLayer for SkyStage {
-    fn name(&self) -> &'static str {
-        "sky"
-    }
-
-    fn pass(&self) -> Option<native_render::passes::Pass> {
-        Some(native_render::passes::Pass::Sky)
-    }
-
-    fn mirrors(&self) -> bool {
-        true
-    }
-
-    fn draw(&mut self, on: &level_frame::Attached, encoder: &mut wgpu::CommandEncoder, _: &frame_types::RenderCamera, view: &ViewInputs) -> usize {
-        self.0.stage(&on.device, encoder, &on.color, on.color_format, &on.depth, on.depth_format, on.size, view)
-    }
-}
-
 /// The placed objects' native models as a stage.
 struct ObjectStage(SharedObjects);
 
@@ -197,20 +176,46 @@ impl LevelLayer for ObjectStage {
     }
 }
 
+/// The sky model's gap: the game's sky stage draws it from the game's
+/// object walk, which Studio has no input to.
+pub(crate) const SKY_GAP: &str = "sky model: the game's sky stage (game-render `native_objects_glue::sky`) draws the sky object from the running game's object walk, and takes no host input; the frame's atmosphere, clouds and sky bodies draw";
+/// The objects' gap: the game's object stage reads guest memory, so the
+/// placements draw through its model pass alone.
+pub(crate) const OBJECTS_GAP: &str = "objects: the game's object stage (game-render `native_objects_glue`, lit object programs, shadows cast and received) reads nodes and the scene walk from the running game; the placements draw through the game's model pass at rest (`model_gpu::GpuModels`), unshadowed";
+/// The collision look's gap: the level has no collision surfaces read.
+pub(crate) const NO_COLLISION_GAP: &str = "collision: the level's collision BSP did not read, so the collision stage draws nothing";
+
+/// What the game's renderer draws nothing of in `look`, nothing standing
+/// in: each BSP the game's world cannot draw (`bsp_gaps`, in the Game
+/// look), the sky model, and the objects' stage when there are objects.
+pub(crate) fn gaps(look: WorldLook, bsp_gaps: impl IntoIterator<Item = String>, objects: bool) -> Vec<String> {
+    let mut out: Vec<String> = if look == WorldLook::Game { bsp_gaps.into_iter().collect() } else { Vec::new() };
+    out.push(SKY_GAP.to_owned());
+    if objects {
+        out.push(OBJECTS_GAP.to_owned());
+    }
+    out
+}
+
+/// The level's collision surfaces as the collision stage's triangles.
+pub(crate) fn collision_triangles(collision: &scenario_edit::collision_view::LevelCollision) -> Vec<[[f32; 3]; 3]> {
+    collision.surfaces.iter().flat_map(|s| s.triangles()).collect()
+}
+
 impl LevelView {
-    /// Whether the viewport's picture comes from the game's renderer: the
-    /// map has a native world (and the caller has a device context). The
-    /// render view draws the game's world only (a world it cannot draw is
-    /// a named gap, `Drawn::gaps`); in the edit view the editor's Flat,
-    /// Lightmap only and Collision swap the images the world draws, under
-    /// the same frame.
+    /// Whether the viewport has a level for the game's renderer: the map
+    /// has a native world (and the caller has a device context). Without
+    /// one no level is drawn.
     pub(crate) fn applies(vp: &Viewport) -> bool {
         vp.has_native()
     }
 
-    /// Draws the level at `size` (the viewport target's size) and returns
-    /// the frame to compose under the overlays, or `None` to use the old
-    /// path (the renderer could not be made).
+    /// Draws the level at `size` (the viewport target's size) in the
+    /// inputs' look and returns the frame to compose under the overlays,
+    /// or `None` when the renderer could not be made. `collision` is the
+    /// level's collision BSP, which the Collision look draws in place of
+    /// the world.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
         ctx: &gfx::GfxContext,
@@ -219,6 +224,7 @@ impl LevelView {
         inputs: &Inputs,
         camera: &scenario_edit::geometry::Camera,
         size: [u32; 2],
+        collision: Option<&scenario_edit::collision_view::LevelCollision>,
     ) -> Option<&HostedFrame> {
         let started = Instant::now();
         let size = Viewport::target_size(size);
@@ -226,28 +232,40 @@ impl LevelView {
             .renderer
             .get_or_insert_with(|| Renderer::with_options(ctx.clone(), (size[0], size[1]), RenderOptions::default()));
         let (worlds, objects) = vp.native_shared();
-        let mut gaps = Vec::new();
+        let mut world_gaps = Vec::new();
         for world in lock(&worlds).iter_mut() {
             world.set_transparent_geometry(layers.transparent_geometry);
-            world.set_game_only(inputs.game_only);
-            gaps.extend(world.gap());
+            world.set_lighting(inputs.look);
+            world_gaps.extend(world.gap());
         }
+        let has_objects = lock(&objects).as_ref().is_some_and(|o| o.placed() > 0);
+        // Each world named its own gap for the look (`NativeWorld::gap`).
+        let mut gaps = gaps(WorldLook::Game, world_gaps, has_objects);
 
         let mut opaque: Vec<Shared> = Vec::new();
         let mut after_lights: Vec<Shared> = Vec::new();
         if layers.visible(LayerId::Structure) {
-            opaque.push(share(WorldStage { worlds: Arc::clone(&worlds), phase: Phase::Opaque }));
-            after_lights.push(share(WorldStage { worlds: Arc::clone(&worlds), phase: Phase::After }));
+            if inputs.look == WorldLook::Collision {
+                // The collision BSP in place of the world, by the game's
+                // model pass (`level_frame::collision`).
+                let triangles = collision.map(collision_triangles).unwrap_or_default();
+                if triangles.is_empty() {
+                    gaps.push(NO_COLLISION_GAP.to_owned());
+                }
+                let key = (triangles.len(), collision.map(|c| c as *const _ as usize));
+                if self.collision.as_ref().is_none_or(|(k, _)| *k != key) {
+                    self.collision = Some((key, share(level_frame::collision::CollisionStage::new(triangles))));
+                }
+                if let Some((_, stage)) = &self.collision {
+                    opaque.push(Arc::clone(stage));
+                }
+            } else {
+                opaque.push(share(WorldStage { worlds: Arc::clone(&worlds), phase: Phase::Opaque }));
+                after_lights.push(share(WorldStage { worlds: Arc::clone(&worlds), phase: Phase::After }));
+            }
         }
         if layers.visible(LayerId::Objects) {
             opaque.push(share(ObjectStage(objects)));
-        }
-        // The sky model where the game draws it: its objects' late run
-        // (`ViewSlot::Late`, after the world's later layers), `Pass::Sky`,
-        // so the clouds' sky cube replays it and the frame's sky passes
-        // (the tint, the disc, the volumes) come after it as in the game.
-        if let Some(sky) = vp.sky_draw() {
-            after_lights.push(share(SkyStage(sky)));
         }
 
         let fog = layers.visible(LayerId::Fog).then(|| vp.atmosphere().view_fog);
@@ -259,6 +277,7 @@ impl LevelView {
             sky: Viewport::background(),
             lighting: inputs.lighting,
             bounds: vp.world_bounds(),
+            debug: inputs.look.debug_mode(),
         };
         let mut view = scenario_edit::native_view::render_camera(camera, size);
         view.viewport = [0, 0, 480, 640];
@@ -276,7 +295,7 @@ impl LevelView {
             names,
             game_world,
             gaps,
-            game_only: inputs.game_only,
+            look: inputs.look,
         });
         self.frame = Some(hosted);
         self.frame.as_ref()
@@ -288,7 +307,7 @@ impl LevelView {
     }
 }
 
-/// The render view's gaps over the picture at `rect` (origin and size): one
+/// The gaps over the picture at `rect` (origin and size): one
 /// line at the bottom left, warning-coloured, naming what the game's
 /// renderer did not draw ([`Drawn::gap_line`]). Nothing with no gap.
 pub(crate) fn gap_overlay(ui: &dear_imgui_rs::Ui, drawn: Option<&Drawn>, rect: [f32; 4]) {
@@ -311,8 +330,8 @@ mod tests {
     /// A gap is shown, named, in place of a stand-in look; with none the
     /// picture has no line.
     #[test]
-    fn the_render_views_gaps_are_named_over_the_picture() {
-        let mut drawn = Drawn { game_only: true, ..Drawn::default() };
+    fn the_gaps_are_named_over_the_picture() {
+        let mut drawn = Drawn::default();
         assert_eq!(drawn.gap_line(), None);
         drawn.gaps.push("BSP 0x7: the game's world compiles no material here".into());
         let line = drawn.gap_line().unwrap();
@@ -321,10 +340,19 @@ mod tests {
         assert!(drawn.gap_line().unwrap().ends_with("(and 1 more, see view.stats)"));
     }
 
-    /// The render view is the default: the frame's inputs ask for the
-    /// game's renderer only until the edit view is chosen.
+    /// The frame's inputs default to the game's picture.
     #[test]
-    fn the_inputs_default_to_the_render_view() {
-        assert!(Inputs::default().game_only);
+    fn the_inputs_default_to_the_game_look() {
+        assert_eq!(Inputs::default().look, WorldLook::Game);
+    }
+
+    /// The sky model is always a gap and the objects' stage one with
+    /// objects; a BSP the game's world cannot draw is one in the Game look
+    /// only (the debug views draw the same world through the debug pass).
+    #[test]
+    fn the_gaps_name_what_the_game_renderer_cannot_draw() {
+        let bsp = || ["BSP 0x7: no material".to_owned()];
+        assert_eq!(gaps(WorldLook::Game, bsp(), false), vec![bsp()[0].clone(), SKY_GAP.to_owned()]);
+        assert_eq!(gaps(WorldLook::Flat, bsp(), true), vec![SKY_GAP.to_owned(), OBJECTS_GAP.to_owned()]);
     }
 }

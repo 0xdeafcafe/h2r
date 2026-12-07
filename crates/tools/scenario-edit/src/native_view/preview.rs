@@ -676,7 +676,7 @@ pub fn render(
             object: Some(p.model.object),
         })
         .collect();
-    let mut objects = NativeObjects::new(device, queue, &models, Lighting::Flat);
+    let mut objects = NativeObjects::new(device, queue, &models);
     objects.place(&models, &markers, &[]);
     draw(device, queue, objects, camera, size, background)
 }
@@ -702,7 +702,7 @@ pub fn render_posed(
     background: [f64; 3],
 ) -> wgpu::Texture {
     let models = models_of(posed.iter().map(|p| p.piece));
-    let mut objects = NativeObjects::new(device, queue, &models, Lighting::Flat);
+    let mut objects = NativeObjects::new(device, queue, &models);
     objects.place_posed(posed.iter().map(|p| (&p.piece.model.object, p.nodes, p.sphere)));
     draw(device, queue, objects, camera, size, background)
 }
@@ -976,8 +976,8 @@ pub struct MaterialPreview {
     pub shape: Shape,
     pub load: NativeLoad,
     pub camera: Camera,
-    /// How the surface is lit: the viewport's Game mode, or the neutral
-    /// rig's Flat.
+    /// How the surface is drawn: the viewport's Game look, or the neutral
+    /// rig's Flat (the game renderer's flat view, `debug_mode` `flat`).
     pub lighting: Lighting,
     /// The base map's width and height in texels, when it decodes.
     pub base_texels: Option<[u32; 2]>,
@@ -986,7 +986,8 @@ pub struct MaterialPreview {
 /// A named setup for a swatch that compares between cards
 /// (`shader.preview {rig: "neutral"}`): the square seen square-on by an
 /// orthographic camera filling the picture, lit by nothing (the base map at
-/// full brightness, [`Lighting::Flat`]), `tile` world units across.
+/// full brightness: the game renderer's flat view, [`Lighting::Flat`]),
+/// `tile` world units across.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Rig {
     Neutral { tile: f32 },
@@ -1001,14 +1002,10 @@ impl Rig {
     }
 }
 
-/// Why a material's base look does not draw: its shader names no base
-/// map the renderer decodes and its own layer-3 pass does not draw.
-pub const NO_BASE_LOOK: &str =
-    "no base look: the shader names no base map the renderer decodes, and its own layer-3 pass does not draw";
-/// Why a layer that compiled and planned is still not drawn: the editor
-/// draws the world layers over the translated base look only.
-pub const NO_LAYERS_WITHOUT_BASE: &str =
-    "the base look does not draw, and the editor draws the layers over it only";
+/// Why a material's layer 3 does not draw in the Game look: its own
+/// layer-3 pass did not compile or plan, and nothing stands in for it.
+pub const NO_LAYER_3: &str =
+    "layer 3 does not draw: the material's own layer-3 pass did not compile or plan, and nothing stands in for it";
 
 /// `shader` drawn alone on `shape`, read from `map` (the map's own bytes,
 /// or the editor's document laid over them): the game's material path
@@ -1123,18 +1120,17 @@ pub fn material_rigged_with_palette<R: Read + Seek>(
     })
 }
 
-/// What of one material a preview draws (read after a draw, which
-/// learns whether the GPU bound the base look).
+/// What of one material a preview draws in the Game look.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MaterialDraws {
-    /// Why the base look does not draw, when it does not.
+    /// Why layer 3 (the material's own layer-3 pass) does not draw, when
+    /// it does not ([`NO_LAYER_3`]).
     pub base: Option<String>,
     /// The world layers the material has passes in that draw, in the
     /// game's layer order.
     pub drawn: Vec<u8>,
     /// The layers it has passes in that do not draw, each with why
-    /// (the plan's causes, joined). Layer 3 refused draws the base look
-    /// in its place.
+    /// (the plan's causes, joined).
     pub refused: Vec<(u8, String)>,
     /// Why the material did not resolve, when it did not (then it has
     /// no layer passes at all).
@@ -1157,18 +1153,7 @@ pub fn material_draws(preview: &MaterialPreview) -> MaterialDraws {
             out.refused.push((layer, why.join("; ")));
         }
     }
-    let layer3 = out.drawn.contains(&layers_load::LAYER_3);
-    out.base = if load.world().draws.is_empty() && !layer3 {
-        Some(NO_BASE_LOOK.to_owned())
-    } else {
-        load.base_fallback().map(str::to_owned)
-    };
-    if out.base.is_some() {
-        for layer in std::mem::take(&mut out.drawn) {
-            out.refused.push((layer, NO_LAYERS_WITHOUT_BASE.to_owned()));
-        }
-        out.refused.sort_by_key(|(layer, _)| *layer);
-    }
+    out.base = (!out.drawn.contains(&layers_load::LAYER_3)).then(|| NO_LAYER_3.to_owned());
     out
 }
 

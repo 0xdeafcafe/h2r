@@ -126,8 +126,6 @@ pub fn render(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     if layers != app.layers {
         app.perform(Action::SetLayers(layers), false).map_err(super::scenario::refused)?;
     }
-    // A debug look draws in the edit view, put back after the picture.
-    let view_back = super::view::edit_view_for(app, lighting);
     if app.lighting != lighting {
         app.perform(Action::SetLighting(lighting), false).map_err(super::scenario::refused)?;
     }
@@ -139,11 +137,7 @@ pub fn render(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     cam.distance = orbit.distance;
     cam.fov_y = orbit.fov_y;
     cam.exact = None;
-    let drawn = draw(gpu, app, &cam, size, &out, false);
-    if let Some(view) = view_back {
-        app.perform(Action::SetWorldView(view), false).map_err(super::scenario::refused)?;
-    }
-    let (width, height) = drawn?;
+    let (width, height) = draw(gpu, app, &cam, size, &out, false)?;
     let mut reply = json!({
         "path": out,
         "width": width,
