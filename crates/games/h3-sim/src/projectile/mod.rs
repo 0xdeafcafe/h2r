@@ -19,11 +19,14 @@ use std::sync::Arc;
 
 use sim_objects::movement::MovementModel;
 use sim_objects::projectile_steps::{
-    Contact, Detonation, Drag, Flight, ProjectileStep, ProjectileStepHost, Stick, Unported, Vec3,
+    Contact, Detonation, Drag, Flight, Fuse, ProjectileStep, ProjectileStepHost, Settle, Stick, Tick, Unported, Vec3,
 };
 use sim_tags::formats::TagFormat;
 use sim_tags::generated::Proj;
 
+use self::state::ProjectileState;
+
+pub mod state;
 #[cfg(test)]
 mod tests;
 
@@ -33,6 +36,18 @@ pub const FIRE_BOMB: u32 = 2;
 
 /// The step's gap when the host has no `proj` record for the definition.
 pub const NO_DEFINITION: Unported = "the host holds no proj record for the projectile's definition";
+
+/// The step's gap when the host has no `H3` store behind it.
+pub const NO_STORE: Unported = "the host holds no H3 store for the projectile's state";
+
+/// `proj` flags bit 2: the timer runs out `timer` seconds after the
+/// projectile attaches.
+pub const MAX_TIME_IF_ATTACHED: u32 = 1 << 2;
+
+/// A projectile moving less than this far in a tick (world units) is at
+/// rest, and it must stay so for [`REST_TICKS`] ticks.
+pub const REST_STEP: f32 = 0.001;
+pub const REST_TICKS: u32 = 2;
 
 /// The `brute_grenade` block's numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -160,6 +175,75 @@ impl Firebomb {
     }
 }
 
+/// When the detonation timer starts and when it is cut short (the `proj`
+/// fields `detonation_timer_starts`, `minimum_velocity`, `timer` and flags
+/// bit 2). The enum's values are Halo 2's: 0 immediately, 1 after the first
+/// bounce, 2 when at rest, 3 after the first bounce off any surface.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Timers {
+    pub starts: u16,
+    pub minimum_velocity: f32,
+    /// The timer's upper bound, seconds.
+    pub timer_max: f32,
+    pub max_if_attached: bool,
+}
+
+impl Timers {
+    pub fn of(p: &Proj) -> Timers {
+        Timers {
+            starts: p.detonation_timer_starts,
+            minimum_velocity: p.minimum_velocity,
+            timer_max: p.timer[1],
+            max_if_attached: p.flags & MAX_TIME_IF_ATTACHED != 0,
+        }
+    }
+
+    /// Whether the projectile has timer rules beyond Halo 2's immediate
+    /// timer (and so keeps state).
+    pub fn relevant(&self) -> bool {
+        self.starts != 0 || self.max_if_attached
+    }
+
+    /// One tick of the age timer, over the projectile's state `st` at
+    /// `speed`: not started yet holds it; an attached spike past the
+    /// timer's upper bound, or a bounced projectile slower than
+    /// `minimum_velocity`, runs it out. Counts the tick in `st`.
+    pub fn fuse(&self, st: &mut ProjectileState, speed: f32, time: f32) -> Fuse {
+        if st.attached {
+            st.attached_ticks += 1;
+        }
+        if speed * time < REST_STEP {
+            st.rest_ticks += 1;
+        } else {
+            st.rest_ticks = 0;
+        }
+        if self.max_if_attached && st.attached && self.timer_max > 0.0 && st.attached_ticks as f32 * time >= self.timer_max {
+            return Fuse::Now;
+        }
+        let started = match self.starts {
+            1 | 3 => st.bounced,
+            2 => st.attached || st.rest_ticks >= REST_TICKS,
+            _ => true,
+        };
+        if !started {
+            return Fuse::Hold;
+        }
+        if matches!(self.starts, 1 | 3) && self.minimum_velocity > 0.0 && speed < self.minimum_velocity {
+            return Fuse::Now;
+        }
+        Fuse::Run
+    }
+}
+
+/// The angle between two directions, radians.
+pub fn angle_between(a: Vec3, b: Vec3) -> f32 {
+    let (la, lb) = (len(a), len(b));
+    if !(la > 0.0 && lb > 0.0) {
+        return 0.0;
+    }
+    ((a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (la * lb)).clamp(-1.0, 1.0).acos()
+}
+
 fn len(v: Vec3) -> f32 {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
@@ -176,6 +260,18 @@ fn proj(definition: u32, host: &mut dyn ProjectileStepHost) -> Result<Arc<Proj>,
     host.projectile(definition).ok_or(NO_DEFINITION)
 }
 
+/// `f` over the projectile's state, started with `spin` on its first step.
+fn with_state<R>(
+    host: &mut dyn ProjectileStepHost,
+    handle: u32,
+    spin: f32,
+    f: impl FnOnce(&mut ProjectileState) -> R,
+) -> Result<R, Unported> {
+    let store = host.store(crate::store::KIND).ok_or(NO_STORE)?;
+    let h3 = store.as_any_mut().and_then(|a| a.downcast_mut::<crate::H3Store>()).ok_or(NO_STORE)?;
+    Ok(f(h3.projectile_mut(handle, || spin)))
+}
+
 impl ProjectileStep for Halo3Projectile {
     fn model(&self) -> MovementModel {
         MovementModel::Halo3
@@ -190,17 +286,35 @@ impl ProjectileStep for Halo3Projectile {
         let Some(spike) = Spike::of(&p) else { return Ok(None) };
         let velocity = spike.drag_velocity(flight.velocity, flight.time);
         let turn = spike.drag_turn(flight.forward, velocity, flight.time);
-        // The spawn's draw is not kept (no per-projectile store): the spin is
-        // the block's middle.
-        Ok(Some(Drag { velocity, turn, spin: spike.start_spin(0.5) }))
+        // The spawn's draw is kept in the projectile's state.
+        let spin = spike.start_spin(ProjectileState::roll(flight.handle));
+        let spin = with_state(host, flight.handle, spin, |st| st.spin)?;
+        Ok(Some(Drag { velocity, turn, spin }))
     }
 
     fn stick(&self, definition: u32, contact: &Contact, host: &mut dyn ProjectileStepHost) -> Result<Option<Stick>, Unported> {
         let p = proj(definition, host)?;
-        let Some(spike) = Spike::of(&p) else { return Ok(None) };
-        Ok(spike
-            .attaches(contact.surface_attaches, contact.protected)
-            .then(|| Stick { spin: spike.settled_spin(0.0) }))
+        let (spike, timers) = (Spike::of(&p), Timers::of(&p));
+        if spike.is_none() && !timers.relevant() {
+            return Ok(None);
+        }
+        let sticks = spike.is_some_and(|s| s.attaches(contact.surface_attaches, contact.protected));
+        let target = if len(contact.normal) > 0.0 {
+            let n = unit(contact.normal);
+            [-n[0], -n[1], -n[2]]
+        } else {
+            contact.forward
+        };
+        with_state(host, contact.handle, 0.0, |st| {
+            st.bounced = true;
+            if sticks && !st.attached {
+                st.attached = true;
+                st.attached_ticks = 0;
+                st.target = target;
+                st.omega = 0.0;
+            }
+        })?;
+        Ok(spike.filter(|_| sticks).map(|s| Stick { spin: s.settled_spin(0.0) }))
     }
 
     fn detonation(
@@ -213,5 +327,36 @@ impl ProjectileStep for Halo3Projectile {
     ) -> Result<Option<Detonation>, Unported> {
         let p = proj(definition, host)?;
         Ok(Firebomb::of(&p).map(|f| Detonation { origin: f.origin(position, velocity, normal) }))
+    }
+
+    fn fuse(&self, handle: u32, definition: u32, tick: &Tick, host: &mut dyn ProjectileStepHost) -> Result<Fuse, Unported> {
+        let p = proj(definition, host)?;
+        let timers = Timers::of(&p);
+        if !timers.relevant() {
+            return Ok(Fuse::Run);
+        }
+        with_state(host, handle, 0.0, |st| timers.fuse(st, tick.speed, tick.time))
+    }
+
+    fn settle(
+        &self,
+        handle: u32,
+        definition: u32,
+        time: f32,
+        forward: Vec3,
+        host: &mut dyn ProjectileStepHost,
+    ) -> Result<Option<Settle>, Unported> {
+        let p = proj(definition, host)?;
+        let Some(spike) = Spike::of(&p) else { return Ok(None) };
+        with_state(host, handle, 0.0, |st| {
+            if !st.attached {
+                return None;
+            }
+            let err = angle_between(forward, st.target);
+            let (next, omega) = spike.settle(err, st.omega, time);
+            st.omega = omega;
+            let roll = spike.settled_spin(st.attached_ticks as f32 * time) * time;
+            Some(Settle { target: st.target, turn: err - next, roll })
+        })
     }
 }

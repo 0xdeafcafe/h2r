@@ -31,6 +31,9 @@ pub(crate) struct Fake {
     pub(crate) drag: Option<Drag>,
     pub(crate) stick: Option<Stick>,
     pub(crate) detonation: Option<Detonation>,
+    pub(crate) fuse: Fuse,
+    pub(crate) settle: Option<Settle>,
+    forward_set: Option<Vec3>,
 }
 
 impl Fake {
@@ -58,6 +61,9 @@ impl Fake {
             drag: None,
             stick: None,
             detonation: None,
+            fuse: Fuse::Run,
+            settle: None,
+            forward_set: None,
         }
     }
     fn note(&mut self, what: &'static str) {
@@ -94,6 +100,12 @@ impl StepHost for Fake {
     fn detonation(&mut self, _: &ObjectRecord, _: &Collision) -> Option<Detonation> {
         self.detonation
     }
+    fn fuse(&mut self, _: &ObjectRecord, _: &Tick) -> Fuse {
+        self.fuse
+    }
+    fn settle(&mut self, _: &ObjectRecord, _: f32) -> Option<Settle> {
+        self.settle
+    }
     async fn attachment(&mut self, _: &mut ObjectRecord) -> u32 {
         self.note("attachment");
         NONE
@@ -126,12 +138,13 @@ impl StepHost for Fake {
         &mut self,
         _: &mut ObjectRecord,
         position: Option<Vec3>,
-        _: Vec3,
+        forward: Vec3,
         _: Vec3,
         _: Option<&mut Collision>,
     ) {
         self.note("set_transform");
         self.position_set = position;
+        self.forward_set = Some(forward);
     }
     async fn raise_state(&mut self, b: &mut ObjectRecord, state: u32, argument: f32) -> f32 {
         self.note("raise_state");
@@ -370,4 +383,52 @@ fn a_game_detonation_moves_the_projectile_before_halo_2s_runs() {
     assert_eq!(h.position_set, Some([7.0, 8.0, 9.0]));
     let i = |n: &str| h.log.iter().position(|x| *x == n).expect(n);
     assert!(i("set_transform") < i("detonate_none_hit"));
+}
+
+/// A held fuse does not advance the age timer; the others leave it to Halo 2
+/// or run it out.
+#[test]
+fn a_game_fuse_holds_or_runs_out_the_age_timer() {
+    let mut h = Fake::new();
+    h.body.set_projectile_field(P::AGE_STEP, 0.25);
+    h.fuse = Fuse::Hold;
+    block_on(step(&mut h, OBJECT, 0));
+    assert_eq!(h.body.projectile_field(P::AGE), 0.0);
+    let mut r = Fake::new();
+    r.body.set_projectile_field(P::AGE_STEP, 0.25);
+    block_on(step(&mut r, OBJECT, 0));
+    assert_eq!(r.body.projectile_field(P::AGE), 0.25);
+    let mut n = Fake::new();
+    n.body.set_projectile_field(P::AGE_STEP, 0.25);
+    n.fuse = Fuse::Now;
+    block_on(step(&mut n, OBJECT, 0));
+    assert!(n.log.contains(&"detonate_none_hit"));
+    assert_eq!(n.log.last(), Some(&"delete"));
+}
+
+/// A held projectile's settle turns its nose; a free one is not asked.
+#[test]
+fn a_game_settle_turns_a_held_projectiles_nose() {
+    let mut h = Fake::new();
+    h.body.set_projectile_field(P::FLAGS, flags::NO_ATTACHMENT | flags::ARMING_ON);
+    h.settle = Some(Settle { target: [0.0, 1.0, 0.0], turn: std::f32::consts::FRAC_PI_2, roll: 0.0 });
+    block_on(step(&mut h, OBJECT, 0));
+    let f = h.forward_set.expect("a transform");
+    assert!(f[0].abs() < 1e-6 && (f[1] - 1.0).abs() < 1e-6, "{f:?}");
+    let mut free = Fake::new();
+    free.settle = h.settle;
+    block_on(step(&mut free, OBJECT, 0));
+    assert_eq!(free.forward_set, Some([1.0, 0.0, 0.0]));
+}
+
+/// The drag's turn and spin apply to a projectile the definition does not
+/// orient from its velocity.
+#[test]
+fn a_game_drag_turns_the_nose_toward_the_velocity() {
+    let mut h = Fake::new();
+    h.body.set_field(ObjectCore::VELOCITY, [0.0, 10.0, 0.0]);
+    h.drag = Some(Drag { velocity: [0.0, 10.0, 0.0], turn: std::f32::consts::FRAC_PI_2, spin: 0.0 });
+    block_on(step(&mut h, OBJECT, 0));
+    let f = h.forward_set.expect("a transform");
+    assert!(f[0].abs() < 1e-5 && (f[1] - 1.0).abs() < 1e-5, "{f:?}");
 }

@@ -6,7 +6,11 @@ Owner rule: close enough, not Halo 3 exact. Reuse Halo 2's projectile step; add 
 
 | Piece | Where |
 |---|---|
-| The seam: `drag` after gravity, `stick` after a hit, `detonation` before the end-state detonation; three default `StepHost` methods answer `None`, so Halo 2 is unchanged | `sim-objects` `projectile_steps.rs`, `projectile_step/run.rs` |
+| The seam: `drag` after gravity, `stick` after a hit, `detonation` before the end-state detonation, `fuse` as the age timer advances, `settle` for a held projectile; the default `StepHost` methods answer nothing, so Halo 2 is unchanged | `sim-objects` `projectile_steps.rs`, `projectile_step/run.rs` |
+| Per-projectile state: the spin draw, bounced, attached and ticks stuck, rest ticks, the settle target and angular speed; section layout version 5 | `h3-sim` `projectile::state`, `H3Store::projectile_mut`; the bridge hands the step the world's stores (`sim-bridge` `ProjTags::store`) |
+| Drag turn and spin applied: the nose turns toward the velocity and rolls by the stored spin, for a definition that does not set its own orientation from the velocity (flags bit 0) | `run.rs` `turned`, `rotate` |
+| Spike settle applied: each tick of a held spike turns the nose toward the into-surface direction by the spring's step and rolls it by the damped settle spin | `Spike::settle`, `Halo3Projectile::settle`, `run.rs` `settled` |
+| Timers: "timer starts when at rest" (two ticks under 0.001 u moved, or stuck) and "after the first bounce" hold the age timer; `detonation_max_time_if_attached` runs it out `timer` upper bound seconds after the stick; `minimum_velocity` runs a bounced timer out below that speed | `Timers::fuse`, `run.rs` |
 | Spike drag: speed changes by `drag_speed_k * s^e` per second, never past zero; the nose turns `drag_angle_k * t` of its angle to the velocity | `h3-sim` `projectile::Spike` |
 | Spike attach: sticks when the surface's response says `attach` and the hit is not a protected player; held by Halo 2's hold (flags bit 3), velocity zeroed | `Spike::attaches`, `run.rs` |
 | Spike settle and spin: flight spin between the block's bounds, the settled spin damped linearly, the attach spring `min(k, s*err^e)` with damping | `Spike::start_spin`, `settled_spin`, `settle` |
@@ -17,6 +21,9 @@ Marks: every formula is D (this port's reading of the `brute_grenade` and `fire_
 ## Gaps
 
 - The bridge's `StepHost` (`sim-bridge` `sim_projectile/step.rs`) answers `drag`, `stick` and `detonation` through `projectile_steps::registered()` for a definition whose format and the match's movement model are the game's. `stick` reads the hit's material (`Collision::material`, record `+0x24`) against the `proj` material-response rows (own row, else the default row; response word 3 is attach); `protected` is always false (the rules' player protection is not read). Written, not compiled or run.
-- `Drag::turn` and `Drag::spin` and `Stick::spin`, and `Spike::settle`, are computed and tested but not applied: the Halo 2 step keeps its own orientation (flags bit 0 aligns to the velocity), and no per-projectile Halo 3 state exists.
+- `protected` is still always false: the rules' protection of a player is not read, and the collision record's hit object is not named in `Collision`, so the bridge cannot say whether a hit is a player.
+- A spike does not attach to a unit: it is held at the world position of the hit and does not follow the object (the hit object is not read).
+- The roll spin applied to a stuck spike is the damped settle spin; `Stick::spin` itself is not used by the step beyond the `Some`.
+- `minimum_velocity` is read as "a bounced timer runs out below this speed" (firebomb: 100); the unit and the meaning are unchecked, so it may detonate every firebomb on its first bounce, which its 0.05 s timer nearly does anyway.
 - The detonation's normal is the last hit's record (`Collision::normal`, `+0x28`); a projectile that never hit has a zero normal and the offset falls back to the velocity.
-- Not ported: the spike's `detonation_max_time_if_attached` and "timer starts at rest" flags (Halo 2's fields handle what they can), the firebomb's "timer after first bounce" and `minimum_velocity`, material responses other than `attach`, the sibling projectiles' own effects (the `effe` was not read).
+- Not ported: material responses other than `attach`, the sibling projectiles' own effects (the `effe` was not read).

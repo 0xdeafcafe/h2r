@@ -39,7 +39,7 @@ use x87::abi::{self as fp, X87Abi, arith_op, src_kind, unary_op};
 use crate::object_core::ObjectCore;
 use crate::projectile::flags;
 use crate::projectile_part::ProjectilePart as P;
-pub use crate::projectile_steps::{Detonation, Drag, Flight, Stick};
+pub use crate::projectile_steps::{Detonation, Drag, Flight, Fuse, Settle, Stick, Tick};
 use crate::table::ObjectRecord;
 
 /// A velocity, a position or a direction.
@@ -288,6 +288,14 @@ pub trait StepHost {
     }
     /// Where the end-state detonation plays.
     fn detonation(&mut self, _body: &ObjectRecord, _record: &Collision) -> Option<Detonation> {
+        None
+    }
+    /// The age timer's fuse this tick.
+    fn fuse(&mut self, _body: &ObjectRecord, _tick: &Tick) -> Fuse {
+        Fuse::Run
+    }
+    /// A held projectile's settling this tick.
+    fn settle(&mut self, _body: &ObjectRecord, _time: f32) -> Option<Settle> {
         None
     }
 }
