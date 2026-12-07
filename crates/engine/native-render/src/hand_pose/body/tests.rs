@@ -120,6 +120,18 @@ fn node_names_sort_into_head_neck_arms_legs_and_torso() {
 }
 
 #[test]
+fn biped_spelled_node_names_of_halo_1_models_sort_the_same() {
+    use BodyPart::*;
+    let cases = [("bip01 head", Head), ("Bip01 Neck", Neck), ("bip01 l upperarm", Arm { left: true }),
+        ("bip01 r forearm", Arm { left: false }), ("bip01 l clavicle", Torso), ("bip01 r thigh", Leg),
+        ("bip01 l calf", Leg), ("bip01 l foot", Leg), ("bip01 pelvis", Torso), ("bip01 spine1", Torso),
+        ("bip01 r hand", Arm { left: false }), ("bip01 l finger0", Arm { left: true })];
+    for (name, part) in cases {
+        assert_eq!(BodyPart::from_node_name(name), part, "{name}");
+    }
+}
+
+#[test]
 fn a_node_under_a_head_arm_or_leg_is_that_part_whatever_its_name() {
     let rig = rig();
     assert_eq!(rig.nodes[MANDIBLE].part, Some(BodyPart::Head), "an Elite's mandible goes with its head, not an arm");

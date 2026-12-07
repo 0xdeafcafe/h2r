@@ -83,10 +83,13 @@ def starlark(value):
     return json.dumps(value)
 
 
-def metadata():
+def metadata(rules_web=False):
+    args = ["cargo", "metadata", "--format-version", "1", "--locked"]
+    if rules_web:
+        args.extend(["--features", "studio/rules-web"])
     return json.loads(
         run(
-            ["cargo", "metadata", "--format-version", "1", "--locked"],
+            args,
             capture_output=True,
             text=True,
         ).stdout
@@ -618,7 +621,7 @@ def restore(contents):
 def main():
     check = "--check" in sys.argv
     before = generated_files() if check else None
-    ws = Workspace(metadata())
+    ws = Workspace(metadata(rules_web="--studio-rules-web" in sys.argv))
     if "--first-party" not in sys.argv:
         update_third_party(ws)
     update_first_party(ws)

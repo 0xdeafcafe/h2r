@@ -95,16 +95,16 @@ no menu bar of its own: the menus are the system's
   world axes, grid and angle snapping), and Game (Play, Stop,
   Pause, Step, Resume and Edit).
 - **The global bar and the chain row** (`ui/bar.rs`, `ui/chain_row.rs`):
-  **Go to…**, **Writes to ▾** and the game, then Here and the chain of
-  links. Their controls follow [frame.md](frame.md#controls).
+  one row with **Go to…**, **Writes to ▾**, breadcrumbs for the chain of
+  links, and the game at the right edge. [Frame controls](frame.md#controls)
 - **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows
   them), packages, items, voices, maps, placements and commands.
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
-- **Home** is the bar's first destination (`ui/bar.rs`); open documents
-  have no strip of tabs (`app/shell.rs` keeps them, `shell.tabs` lists
-  them) and the chain row names the node in front.
+- **Workspace → Home** opens the start page. The strip below the global bar
+  switches between the open level, tags and other documents. **Open level**
+  opens the level picker from the end of that strip.
 - **The game link** shows the paired session and whether it accepts edits.
   Use the adjacent controls for Play, Stop, Pause, Resume, Step and Edit.
 - **Level workspace** opens the **Scene** outliner and a shared

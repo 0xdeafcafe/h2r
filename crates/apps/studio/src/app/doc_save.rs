@@ -11,6 +11,7 @@ use super::package_doc::{self, Refusal};
 impl App {
     pub(crate) fn doc_save_action(&self, doc: Doc) -> Option<Action> {
         Some(match doc {
+            Doc::Rules if self.rules_view.enabled && !self.rules_view.model_ready() => return None,
             Doc::Rules => Action::SaveRules,
             Doc::SourceAsset(_) if self.vr_grip(doc)?.dirty() => Action::SaveVrGrip(doc),
             Doc::Variant => {
@@ -133,6 +134,12 @@ impl App {
     }
 
     pub(super) fn save_to_target(&mut self, action: Action) {
+        if matches!(action, Action::SaveRules) && self.rules_view.enabled {
+            if !self.rules_view.request(super::rules_view::RulesViewCommand::Save) {
+                self.error("Rules spike command queue is full");
+            }
+            return;
+        }
         let Some(target) = self.edit_target() else {
             self.hold_target_save(action);
             return;
@@ -185,4 +192,20 @@ fn ready_line_ids<'a>(rows: impl Iterator<Item = &'a super::voice_batch::Row>) -
     })
     .map(|row| row.id)
     .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::rules_view::RulesViewCommand;
+
+    #[test]
+    fn disposable_rules_save_queues_one_model_request_without_a_package_target() {
+        let mut app = App::new();
+        app.rules_view.enabled = true;
+        app.dispatch(Action::SaveRules);
+        assert!(app.edits.picker.is_none());
+        assert_eq!(app.rules_view.take_command(), Some(RulesViewCommand::Save));
+        assert_eq!(app.rules_view.take_command(), None);
+    }
 }

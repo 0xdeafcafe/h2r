@@ -2124,10 +2124,12 @@ impl ViewInputs {
     ///   depth scale, and the half pixel).
     /// - The rest 0 and not given ([`CAMERA_GIVEN`]): `c[4]`, `c[5].xyz`,
     ///   `c[6]`, `c[7..9]`, are not given
-    ///   on a camera alone; a game view gives them ([`game_view_block`])
+    ///   on a camera alone; a game view gives them
+    ///   ([`ViewInputs::with_game_view_block`], [`game_view_block`])
     ///   and the fog ramps at `c[12..17]` (`0x00025a10`) from its fog
-    ///   block ([`GAME_VIEW_GIVEN`]). A pass whose vertex program reads
-    ///   one is refused ([`ungiven_view_read`]), not drawn with the zeros.
+    ///   block ([`ViewInputs::with_view_fog`]; [`GAME_VIEW_GIVEN`]). A
+    ///   pass whose vertex program reads one the caller does not give is
+    ///   refused ([`ungiven_view_read`]), not drawn with the zeros.
     ///
     /// The clip range is the game's, `[near / far, 1] · zs`, culled.
     pub fn from_camera(camera: &crate::camera::RenderCamera, size: (u32, u32)) -> Self {
@@ -2158,11 +2160,22 @@ impl ViewInputs {
 }
 
 impl ViewInputs {
+    /// These inputs with `c[4..11]` of the view setup's one upload for
+    /// `camera` (`0x00012fa0`, `0x003f7330` at `0x000132bb`;
+    /// [`game_view_block`]): the view basis, the eye position and the
+    /// viewport mapping, as the frame graph gives a game view's stages
+    /// (`frame_graph::view_inputs`). With [`Self::with_view_fog`] a
+    /// game-free host (the editor) gives every view register a game view
+    /// does ([`GAME_VIEW_GIVEN`]).
+    pub fn with_game_view_block(mut self, camera: &crate::camera::RenderCamera) -> Self {
+        set_game_view_block(&mut self.constants, camera);
+        self
+    }
+
     /// These inputs with the fog ramps `c[12..17]` that `0x00025a10`
     /// makes from `fog` for `camera` (`frame_scene::ViewFog::constants`,
     /// the camera's position and forward), as a game view's setup uploads
-    /// them before its draws ([`GAME_VIEW_GIVEN`]). A game-free host
-    /// gives them with [`CAMERA_FOG_GIVEN`].
+    /// them before its draws ([`GAME_VIEW_GIVEN`]).
     pub fn with_view_fog(mut self, fog: &ViewFog, camera: &crate::camera::RenderCamera) -> Self {
         let first = frame_scene::view_fog::FIRST;
         let ramps = fog.constants(camera.position, camera.forward);
@@ -2184,20 +2197,6 @@ pub const CAMERA_GIVEN: [u8; VIEW_CONSTANTS] = {
     given[5] = 0b1000;
     given[10] = 0xf;
     given[11] = 0xf;
-    given
-};
-
-/// What an editor view gives with the sky's fog: [`CAMERA_GIVEN`] and
-/// all of the fog ramps `c[12..17]`, which a game view's setup uploads
-/// from its fog block (`0x00025a10`) and the editor makes from the sky's
-/// fog the same way ([`ViewInputs::with_view_fog`]).
-pub const CAMERA_FOG_GIVEN: [u8; VIEW_CONSTANTS] = {
-    let mut given = CAMERA_GIVEN;
-    let mut r = frame_scene::view_fog::FIRST;
-    while r < frame_scene::view_fog::FIRST + frame_scene::view_fog::REGISTERS {
-        given[r] = 0xf;
-        r += 1;
-    }
     given
 };
 
@@ -5395,8 +5394,54 @@ mod tests {
         assert_eq!(at(13.0), 0.0);
         assert!((at(113.0) - 1.0).abs() < 1e-5, "{}", at(113.0));
         assert_eq!(v.constants[15][2], 0.5, "fog_a's density");
-        assert_eq!(CAMERA_FOG_GIVEN[..12], CAMERA_GIVEN[..12]);
-        assert!(CAMERA_FOG_GIVEN[12..18].iter().all(|&m| m == 0xf));
+    }
+
+    /// The editor's view (`from_camera`, the game view block, the fog
+    /// ramps) is the frame graph's for the same camera: `c[4..11]` are
+    /// `0x00012fa0`'s for it, `c[0..3]` and the ramps unchanged, and a
+    /// program reading `c[4].w`, `c[6].x` or `c[7].x` (the basis' `w`
+    /// lanes, the back vector, the eye) passes [`GAME_VIEW_GIVEN`],
+    /// which [`CAMERA_GIVEN`] refuses.
+    #[test]
+    fn the_editors_view_gives_the_game_view_block() {
+        use shaders::vsh::encode::{Inst, Operand as O, program};
+        use shaders::vsh::{MacOp, OutReg};
+        let camera = crate::camera::RenderCamera {
+            position: [3.0, -2.0, 1.0],
+            forward: [1.0, 0.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            fov: 90f32.to_radians(),
+            projection_xy: None,
+            viewport: [0, 0, 480, 640],
+            near: 0.0625,
+            far: 1024.0,
+        };
+        let fog = ViewFog::of_sky(Some(SkyFog { colour: [0.5; 3], density: 0.5, start: 10.0, opaque: 110.0 }), None);
+        let plain = ViewInputs::from_camera(&camera, (640, 480));
+        let v = plain.with_game_view_block(&camera).with_view_fog(&fog, &camera);
+        assert_eq!(v.constants[4..12], game_view_block(&camera)[..]);
+        assert_eq!(v.constants[..4], plain.constants[..4]);
+        assert_eq!(v.constants[12..18], fog.constants(camera.position, camera.forward)[..]);
+        // The camera's own viewport constants are the block's.
+        assert_eq!(v.constants[10..12], plain.constants[10..12]);
+        assert_eq!(v.constants[5][3], plain.constants[5][3], "the pack scale");
+        // Back is minus forward, the eye the camera's with 767.8125.
+        assert_eq!(v.constants[6], [-1.0, 0.0, 0.0, 2.0]);
+        assert_eq!(v.constants[7], [3.0, -2.0, 1.0, 767.8125]);
+        let row = |c: u8, mask| {
+            Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, mask)
+        };
+        for operand in [O::c(4).swz("w"), O::c(6).swz("x"), O::c(7).swz("x")] {
+            let code = program(&[
+                row(0, 8),
+                row(1, 4),
+                row(2, 2),
+                row(3, 1),
+                Inst::mac(MacOp::Mov, Some(operand), None, None).to_out(false, OutReg::T(0), 0xf),
+            ]);
+            assert!(ungiven_view_read(&code, &CAMERA_GIVEN).is_some());
+            assert_eq!(ungiven_view_read(&code, &GAME_VIEW_GIVEN), None);
+        }
     }
 
     /// 640x480, near 1/16, far 1024: the editor's constants are the

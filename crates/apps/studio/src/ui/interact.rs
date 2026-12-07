@@ -366,6 +366,8 @@ pub(crate) fn files_overlay(ui: &Ui) {
     if !with(|s| s.files) {
         return;
     }
+    #[cfg(all(target_os = "macos", feature = "rules-web"))]
+    super::rules_slot::obstruct("file drop");
     let size = ui.io().display_size();
     let list = ui.get_foreground_draw_list();
     list.add_rect([3.0, 3.0], [size[0] - 3.0, size[1] - 3.0], theme::ACCENT)
@@ -375,7 +377,7 @@ pub(crate) fn files_overlay(ui: &Ui) {
     let text = "Drop to import: .wav, .png, a model .yaml, .h2variant, or a map, disc image or folder to open";
     let w = ui.calc_text_size(text)[0];
     let at = [(size[0] - w) / 2.0, size[1] - 48.0];
-    list.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], theme::STATUS_BG)
+    list.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], theme::CHROME)
         .filled(true)
         .rounding(4.0)
         .build();

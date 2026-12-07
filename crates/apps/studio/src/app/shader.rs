@@ -629,7 +629,9 @@ impl App {
     ) -> Result<MaterialPreview, String> {
         let mut map = self.open_shown_map_edited()?;
         let mut files = self.shown_raw_files()?;
-        preview::material_rigged(&mut map, &mut files, shader, shape, time, rig)
+        preview::material_rigged_with_palette(
+            &mut map, &mut files, shader, shape, time, rig, self.session.scene_palette.as_ref(),
+        )
     }
 
     /// `shader` drawn on `shape` into a `size` picture on `device`: the

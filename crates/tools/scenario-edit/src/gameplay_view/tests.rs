@@ -53,13 +53,14 @@ fn three_corners_of_a_hill_make_one_outline() {
     assert_eq!(hill.target, Target::Placement(BlockKind::NetgameFlags, 0));
     assert_eq!(hill.family, Family::Objective);
     let rest = pack(&index, &Palette::default(), None, |_| State::Rest);
-    assert!(!rest.wires.is_empty());
+    assert_eq!(rest.wires.len(), 3, "one floor edge per hull side");
     assert!(rest.wires.iter().all(|w| w.width() == REST_WIDTH && w.color[3] <= REST_LINE));
-    assert!(rest.fills.iter().all(|v| v.alpha <= REST_FILL));
+    assert!(rest.fills.is_empty() && rest.glyphs.is_empty());
     let hover = Some(Target::Placement(BlockKind::NetgameFlags, 2));
     let hovered = pack_selection(&index, &Palette::default(), None, &[], None, hover);
     let (fringes, outline): (Vec<Wire>, Vec<Wire>) = hovered.wires.iter().partition(|w| is_fringe(w));
-    assert_eq!(outline.len(), rest.wires.len(), "the same outline, once");
+    assert!(outline.len() > rest.wires.len(), "hover restores the wall and marker");
+    assert!(!hovered.fills.is_empty());
     assert!(outline.iter().all(|w| w.width() == HOVER_WIDTH));
     // GO2: each expanded wire has its dark fringe, drawn first.
     assert_eq!(fringes.len(), outline.len());
@@ -98,6 +99,15 @@ fn a_dual_role_volume_draws_once() {
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].layer(), LayerId::Volume(VolumeKind::Kill));
     assert_eq!((one[0].target, one[0].family), (Target::Volume(0), Family::Danger));
+    let floor = pack(&one, &Palette::default(), None, |_| State::Rest);
+    assert_eq!((floor.classes(), floor.wires.len()), (1, 4), "only the bottom rectangle");
+    let floor_z = crate::marker_view::game_markers::LIFT;
+    assert!(floor.wires.iter().all(|w| (w.a[2] - floor_z).abs() < 1e-5 && (w.b[2] - floor_z).abs() < 1e-5));
+    for focused in [State::Hover, State::Selected] {
+        let detail = pack(&one, &Palette::default(), None, |_| focused);
+        assert!(detail.wires.iter().any(|w| w.a[2] != w.b[2]), "uprights return");
+        assert!(!detail.fills.is_empty(), "wall faces return");
+    }
     layers.set(LayerId::Volume(VolumeKind::Kill), false);
     let one = index(all.clone(), &[], &layers);
     assert_eq!(one.len(), 1);
@@ -106,21 +116,40 @@ fn a_dual_role_volume_draws_once() {
     assert!(index(all, &[], &layers).is_empty());
 }
 
-/// A flag of a type no marker reads is not in the index: it keeps the
-/// generic placement glyph.
+/// An unread flag stays unclassified. Studio draws it as one team pennant
+/// until the pointer or selection calls for its generic flag and pips.
 #[test]
 fn an_unknown_flag_keeps_its_glyph() {
-    let m = [marker(BlockKind::NetgameFlags, 0, [1.0, 2.0, 3.0])];
-    let placed = flags(&m, &[(99, 0)]);
-    assert!(placed.is_empty());
-    assert!(index(placed, &[], &Layers::default()).is_empty());
-    #[cfg(feature = "native-preview")]
-    assert!(!crate::render::glyph_vertices(&m, &[], |_| false).is_empty());
+    let m = marker(BlockKind::NetgameFlags, 0, [1.0, 2.0, 3.0]);
+    assert!(flags(&[m], &[(99, 0)]).is_empty());
+    let index = [Annotation::fallback(m, Some(1))];
+    let mut palette = Palette::default();
+    palette.teams[1] = [0.2, 0.6, 0.4];
+    let rest = pack(&index, &palette, None, |_| State::Rest);
+    assert_eq!(rest.glyphs.len(), 3, "one pennant triangle");
+    assert!(rest.fills.is_empty() && rest.wires.is_empty());
+    assert!(rest.glyphs.iter().all(|v| v.color == palette.teams[1] && v.alpha == 1.0));
+    let hover = pack(&index, &palette, None, |_| State::Hover);
+    assert!(hover.glyphs.len() > rest.glyphs.len());
+    let selected = pack(&index, &palette, None, |_| State::Selected);
+    assert!(selected.glyphs.iter().all(|v| v.color == marker_view::SELECTED));
 }
 
-/// Decision 1: a model's box is always drawn, as short muted corner
-/// ticks; hovered it grows to the whole box in its family colour, and
-/// selected the whole box in white. It follows the placement's transform.
+#[test]
+fn an_unmodelled_object_has_one_small_wire_box_at_rest() {
+    let mut m = marker(BlockKind::Machines, 0, [0.0; 3]);
+    m.scale = 5.0;
+    let index = [Annotation::fallback(m, None)];
+    let rest = pack(&index, &Palette::default(), None, |_| State::Rest);
+    assert_eq!(rest.wires.len(), 12, "one edge per side of the location marker");
+    assert!(rest.wires.iter().all(|w| w.width() == REST_WIDTH && (length(w) - 0.2).abs() < 1e-5));
+    assert!(rest.fills.is_empty() && rest.glyphs.is_empty());
+    let hover = pack(&index, &Palette::default(), None, |_| State::Hover);
+    assert_eq!(hover.glyphs.len(), 8 * 3, "the generic facing diamond");
+}
+
+/// A model's small muted box expands to its full placed extent on focus.
+/// Hover uses its family colour and selection uses white.
 #[test]
 fn model_bounds_rest_small_and_muted_and_grow_on_hover() {
     let mut m = marker(BlockKind::Vehicles, 4, [10.0, 0.0, 0.0]);
@@ -136,14 +165,18 @@ fn model_bounds_rest_small_and_muted_and_grow_on_hover() {
 
     let rest = pack(&index, &Palette::default(), None, |_| State::Rest);
     assert_eq!(rest.classes(), 1, "wires only");
-    assert_eq!(rest.wires.len(), 24, "three ticks at each of eight corners");
+    assert_eq!(rest.wires.len(), 12, "one complete thin box");
     for w in &rest.wires {
         assert_eq!(w.width(), REST_WIDTH);
         assert_eq!(&w.color[..3], &BOUNDS_REST);
         assert_eq!(w.color[3], BOUNDS_REST_ALPHA);
-        // A fifth of an edge: 4 (x and y) or 6 (z) units long placed.
+        // The full-size placed edges are 4 (x and y) or 6 (z).
         let l = length(w);
-        assert!((l - 0.8).abs() < 1e-4 || (l - 1.2).abs() < 1e-4, "{l}");
+        assert!((l - 4.0 * BOUNDS_REST_SCALE).abs() < 1e-4 || (l - 6.0 * BOUNDS_REST_SCALE).abs() < 1e-4, "{l}");
+        for p in [w.a, w.b] {
+            assert!(((p[0] - 10.0).abs() - 2.0 * BOUNDS_REST_SCALE).abs() < 1e-4);
+            assert!(((p[2] - 3.0).abs() - 3.0 * BOUNDS_REST_SCALE).abs() < 1e-4);
+        }
     }
     let hover = pack(&index, &Palette::default(), None, |_| State::Hover);
     assert_eq!(hover.wires.len(), 24, "twelve edges and their fringes");
@@ -251,4 +284,61 @@ fn family_colours_are_the_shared_sets() {
     for f in [Family::Item, Family::Vehicle, Family::Device, Family::Trigger, Family::Danger, Family::Sound] {
         assert!(look::set::ALL.contains(&f.colour()), "{f:?}");
     }
+}
+
+/// The resting arrow and its facing tick carry the map's team colour.
+#[test]
+fn a_resting_spawn_is_one_solid_arrow_and_a_facing_tick() {
+    let m = [marker(BlockKind::StartingLocations, 0, [0.0; 3])];
+    let spawn = placed(
+        &m,
+        |_| Gameplay {
+            team: Some(1),
+            ..Gameplay::default()
+        },
+        |_| Item::Weapon,
+        |_| false,
+        None,
+    );
+    let index = index(spawn, &[], &Layers::default());
+    assert_eq!(index.len(), 1);
+    let mut palette = Palette::default();
+    palette.teams[1] = [0.25, 0.55, 0.85];
+    let rest = pack(&index, &palette, None, |_| State::Rest);
+    assert_eq!(rest.classes(), 2, "only the arrow and its facing tick");
+    assert!(rest.fills.is_empty());
+    assert_eq!(rest.wires.len(), 1);
+    assert_eq!(rest.glyphs.len(), 3, "one triangle");
+    let tick = &rest.wires[0];
+    assert_eq!(tick.width(), REST_WIDTH);
+    assert_eq!(tick.color[..3], palette.teams[1]);
+    assert!(rest.glyphs.iter().all(|v| v.color == palette.teams[1] && v.alpha == 1.0));
+    assert!(rest.glyphs.iter().all(|v| v.position[2] == tick.a[2] && v.position[2] == tick.b[2]));
+    for (state, alpha) in [(State::Hover, GLYPH_HOVER), (State::Selected, GLYPH_SELECTED)] {
+        let detail = pack(&index, &palette, None, |_| state);
+        assert_eq!(detail.classes(), 3, "the filled disc, wires and team pips return");
+        assert!(detail.glyphs.len() > rest.glyphs.len());
+        assert!(detail.glyphs.iter().all(|v| v.alpha == alpha));
+    }
+}
+
+/// A modelled spawner uses its pad at rest. Its bounds join it only
+/// when focused and the placement markers layer is visible.
+#[test]
+fn a_modelled_pad_and_its_box_share_one_placement() {
+    let m = marker(BlockKind::NetgameEquipment, 4, [0.0; 3]);
+    let pads = placed(&[m], |_| Gameplay::default(), |_| Item::Weapon, |_| true, None);
+    let local = Bounds { min: [-0.5; 3], max: [0.5; 3] };
+    let mut layers = Layers::default();
+    let pad = index(pads.clone(), &[], &layers);
+    let modelled = index(pads.clone(), &[(m, local)], &layers);
+    assert_eq!(modelled.len(), 1);
+    let pack_in = |annotations: &[Annotation], s| pack(annotations, &Palette::default(), None, |_| s);
+    assert_eq!(pack_in(&modelled, State::Rest), pack_in(&pad, State::Rest));
+    for s in [State::Hover, State::Selected] {
+        assert_eq!(pack_in(&modelled, s).wires.len(), pack_in(&pad, s).wires.len() + 24);
+    }
+    layers.set(LayerId::Markers, false);
+    let no_bounds = index(pads, &[(m, local)], &layers);
+    assert_eq!(pack_in(&no_bounds, State::Hover), pack_in(&pad, State::Hover));
 }

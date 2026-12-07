@@ -45,7 +45,7 @@ its file names.
   Grid and angle snapping each have a toggle and a step dropdown.
   **Place** picks what the next click on the level adds (a spawn point,
   a netgame flag, a weapon, a vehicle and so on), **Draw trigger
-  volume** draws a box, then **Delete**, **Duplicate** and **Show**
+  volume** draws a box, then **Delete**, **Duplicate** and **View**
   (what the viewport draws). The camera controls frame the map or
   selection and set fly speed.
 - **Inspector**: the selected object's fields, grouped under Transform,
@@ -159,7 +159,7 @@ step through the same history.
 
 ### See invisible walls and where bots walk
 
-Click **Show** above the viewport.
+Open **View** above the viewport to choose its layers.
 Each row turns one layer on or off. These layers start off:
 
 - **Collision only** (under Collision): the invisible walls, in red. The
@@ -344,7 +344,7 @@ The game the editor starts plays inside the editor's window: its
 stays where you dock it. With the **Free** or **Editor** camera, the
 viewport's toolbar sits over the game's picture and works there as in
 the viewport: select, the gizmo, **Place**, **Draw trigger volume**,
-**Delete**, **Duplicate** and **Show**. The edits reach the game at
+**Delete**, **Duplicate** and **View**. The edits reach the game at
 once. While you are playing in the panel (the mouse and keys are the
 game's), the toolbar is off; Esc gives them back.
 

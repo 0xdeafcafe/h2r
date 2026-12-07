@@ -109,7 +109,8 @@ starts exactly at the end of the root. The validator checks this on every tag:
 | `0x64` | `functions` | block, `0x20` | E | the loop at `0x000bac20` steps `0x20` and matches element `+8` against a requested ID |
 | `0x94` | `attachments` | block, `0x18` | E | `0x000b8c82` indexes ×`0x18`; `0x000bed2a` switches on element `+0` class |
 | `0x9c` | `widgets` | block, 8 | V | one reference per element; name D |
-| `0xa4` | `unknown_block_a4` | block | V | always empty on the disc |
+| `0xa4` | `h1_movement_mark` | u32 | V | a block's count in retail, zero on every disc object; a converted Halo 1 unit holds `H1MV` (`h1_contract::physics::entry::MARK_AT`) |
+| `0xa8` | `h1_movement` | u32 | V | the block's address in retail, zero; the marked unit's `h1mv` datum. `decode_with` refuses a datum with no mark and a mark naming no tag |
 | `0xac` | `change_colors` | block, `0x10` | V | `object_new` reserves `0x18` bytes per element; name D (two RGB colours) |
 | `0xb4` | `predicted_resources` | block, 8 | V | element `+4` is the full salted datum of an existing tag; name D |
 

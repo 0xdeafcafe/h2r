@@ -166,7 +166,6 @@ impl State {
             (Kind::Scale, "Scale"),
         ] {
             ui.same_line();
-            // One idiom for a tool that is on: the soft fill and accent text.
             if crate::ui::controls::named_tool(ui, label, &format!("anim-gizmo-{label}"), self.channel == kind)
                 && self.channel != kind
             {

@@ -226,7 +226,7 @@ fn tag_head(link: &frame::Link) -> bool {
     matches!(&link.address, Address::Tag { key, .. } if key.group.0 != *b"scnr")
 }
 
-/// A level's scenario heads with its name row alone.
+/// The scenario inspector fits on one header row.
 fn scenario_head(link: &frame::Link) -> bool {
     matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"scnr")
 }
@@ -289,7 +289,7 @@ fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
         // level"): the scenario's placements by kind, its scripts, its
         // cinematics, then the tag's own lenses.
         Address::Tag { key, .. } if key.group.0 == *b"scnr" => vec![
-            ("primary", "Scenario"),
+            ("primary", "Overview"),
             ("scripts", "Scripts"),
             ("cinematics", "Cinematics"),
             ("fields", "Fields"),
@@ -351,12 +351,10 @@ fn place_facts(reach: &str, origin: &str) -> Vec<String> {
 /// The level's lenses at Here.
 const LEVEL_LENSES: [&str; 5] = ["Playtest", "Light", "Cinematics", "Scripts", "Live"];
 
-/// A chip: the type's mark and the name in its colour, the destination
-/// after it. Hovering it is what Space peeks; a click hops to it.
+/// A chip pairs a coloured type glyph with a neutral name. Space peeks at its destination.
 pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
     let t = NodeType::of(a);
-    let text = format!("[{}] {}", t.mark, frame::short_name(a));
-    let clicked = theme::chip(ui, t.colour(), &text, id);
+    let clicked = theme::chip(ui, theme::type_glyph::address(a), &frame::short_name(a), id);
     if ui.is_item_hovered() {
         app.frame.hovered = Some(a.clone());
         ui.set_item_tooltip(format!("Opens in {}: Enter or a click; Space peeks", t.destination));
@@ -527,6 +525,10 @@ impl Studio {
             let _disabled = ui.begin_disabled_with_cond(panels.locked);
             let clicked = ui.invisible_button("##divider", r.size);
             let hot = ui.is_item_hovered() || ui.is_item_active();
+            #[cfg(all(target_os = "macos", feature = "rules-web"))]
+            if ui.is_item_active() {
+                super::rules_slot::obstruct("splitter");
+            }
             if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
                 let vp = ui.main_viewport();
                 let share = (ui.io().mouse_pos()[0] - vp.work_pos()[0]) / vp.work_size()[0].max(1.0);
@@ -546,7 +548,7 @@ impl Studio {
             if hot {
                 let x = r.pos[0] + r.size[0] * 0.5;
                 ui.get_window_draw_list()
-                    .add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], theme::ACCENT)
+                    .add_line([x, r.pos[1]], [x, r.pos[1] + r.size[1]], theme::DIM)
                     .thickness(2.0)
                     .build();
             }
@@ -580,7 +582,7 @@ impl Studio {
         let head_lines = match &bench {
             Bench::Empty => 0.0,
             Bench::Link(l) if tag_head(l) => if bring_open(app, l) { 3.0 } else { 2.0 },
-            // The level's name row carries its view picker at the right.
+            // The scenario title and its view picker share one row.
             Bench::Level => 1.0,
             Bench::Link(l) if scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
@@ -620,11 +622,9 @@ impl Studio {
         match bench {
             Bench::Empty => {}
             Bench::Level => {
-                let map = crate::app::places::here_map(app).unwrap_or_default();
                 if let Some(i) = self.name_row(
                     ui,
-                    &map,
-                    "Level \u{b7} placements, cinematics, scripts",
+                    "Scenario",
                     &LEVEL_LENSES,
                     "level-lens",
                     self.level_lens,
@@ -645,12 +645,12 @@ impl Studio {
                     return;
                 }
                 if scenario_head(l) {
-                    let here = app.loaded_map().map(str::to_owned);
-                    let name = frame::display_name(&l.address, here.as_deref());
+                    let name = crate::app::crumbs::own_name(l, app.loaded_map())
+                        .map_or_else(|| frame::short_name(&l.address), str::to_owned);
                     let lenses = lenses(&l.address);
                     let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
                     let on = lenses.iter().position(|(id, _)| l.lens == *id).unwrap_or(0);
-                    if let Some(i) = self.name_row(ui, &name, "Scenario", &labels, "lens", on)
+                    if let Some(i) = self.name_row(ui, &name, &labels, "lens", on)
                         && let Some(c) = app.frame.chain.cursor
                         && let Some(link) = app.frame.chain.links.get_mut(c)
                     {
@@ -777,10 +777,9 @@ impl Studio {
         }
     }
 
-    /// One head row: the name (semibold), a `FAINT` note, and the view
-    /// picker right-aligned on the same row (tabs when they fit, else a
-    /// menu named for the current view).
-    fn name_row(&self, ui: &Ui, name: &str, note: &str, labels: &[&str], id: &str, on: usize) -> Option<usize> {
+    /// The scenario title and right-aligned view controls, as tabs when
+    /// they fit or a menu named for the current view.
+    fn name_row(&self, ui: &Ui, name: &str, labels: &[&str], id: &str, on: usize) -> Option<usize> {
         let (x0, y0) = (ui.cursor_pos()[0], ui.cursor_pos()[1]);
         let width = ui.content_region_avail()[0];
         let gap = 12.0;
@@ -789,29 +788,23 @@ impl Studio {
         let text_y = ((HEAD_ROW - ui.text_line_height()) * 0.5).round();
         let tabs = views_width(ui, labels);
         let menu = controls::menu_width(ui, labels.get(on).copied().unwrap_or(""));
-        let name_w = {
+        let glyph = theme::type_glyph::tag(map::FourCC(*b"scnr"));
+        let glyph_w = ui.calc_text_size(glyph.0)[0] + 4.0;
+        let name_w = glyph_w + {
             let _title = ui.push_font(self.fonts.bold);
             ui.calc_text_size(name)[0]
         };
         let fits = labels.len() < 2 || name_w + gap + tabs <= width;
         let views = if labels.len() < 2 { 0.0 } else if fits { tabs } else { menu };
         ui.set_cursor_pos([x0, y0 + text_y]);
+        theme::type_glyph::lead(ui, glyph);
         {
             let _title = ui.push_font(self.fonts.bold);
-            let shown = controls::fit_text(ui, name, (width - views - gap).max(0.0));
+            let shown = controls::fit_text(ui, name, (width - glyph_w - views - gap).max(0.0));
             controls::readout(ui, &shown, Some(theme::TEXT));
             if shown != name {
                 ui.set_item_tooltip(name);
             }
-        }
-        let used = ui.item_rect_size()[0];
-        let room = width - used - views - 2.0 * gap;
-        // A note that repeats the picker's current view is left out.
-        let repeats = labels.get(on).is_some_and(|label| *label == note);
-        if room > 40.0 && !repeats {
-            ui.same_line_with_spacing(0.0, gap);
-            let fitted = controls::fit_text(ui, note, room);
-            controls::readout(ui, &fitted, Some(theme::FAINT));
         }
         if labels.len() < 2 {
             return None;
@@ -835,10 +828,14 @@ impl Studio {
         let pad = 8.0;
         // Row A.
         let (x0, y0) = (ui.cursor_pos()[0], ui.cursor_pos()[1]);
-        let name_room = (width - asks - pad).max(0.0);
+        let glyph = theme::type_glyph::tag(key.group);
+        let glyph_w = ui.calc_text_size(glyph.0)[0] + 4.0;
+        let name_room = (width - glyph_w - asks - pad).max(0.0);
+        ui.set_cursor_pos([x0, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
+        theme::type_glyph::lead(ui, glyph);
         let shown = {
             let _title = ui.push_font(self.fonts.title);
-            ui.set_cursor_pos([x0, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
+            ui.set_cursor_pos([x0 + glyph_w, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
             let shown = controls::fit_text(ui, &name, name_room);
             ui.text_colored(theme::TEXT, &shown);
             shown
@@ -846,10 +843,11 @@ impl Studio {
         if shown != name {
             ui.set_item_tooltip(&name);
         }
-        let kind = NodeType::of(&l.address).name;
+        let group = tags::defs::fourcc_text(key.group);
+        let kind = crate::app::kinds::group_word(key.group).unwrap_or(&group);
         let path = key.path.replace('\\', "/");
         let caption = format!("{kind} \u{b7} {path}");
-        let used = ui.item_rect_size()[0];
+        let used = glyph_w + ui.item_rect_size()[0];
         let room = width - used - asks - 2.0 * pad;
         if room > 40.0 {
             ui.same_line_with_spacing(0.0, pad);
@@ -1375,6 +1373,11 @@ impl Studio {
             WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
         );
         window.build(|| {
+            let bottom = row.pos[1] + row.size[1];
+            ui.get_window_draw_list()
+                .add_rect([row.pos[0], bottom - 2.0], [row.pos[0] + row.size[0], bottom], theme::STATUS_STRIP)
+                .filled(true)
+                .build();
             let y = (theme::DRAWER_ROW - ui.frame_height()) * 0.5;
             ui.set_cursor_pos([theme::BAR_PAD_X, y]);
             let map_tags = !repository(app) && app.session.is_open();
@@ -1410,7 +1413,7 @@ impl Studio {
                 let w = ui.calc_text_size(&text)[0] + glyph_w;
                 ui.set_cursor_pos([row.size[0] - theme::BAR_PAD_X - w, ((theme::DRAWER_ROW - ui.text_line_height()) * 0.5).round()]);
                 if alert {
-                    ui.text_colored(theme::ERROR, &glyph);
+                    ui.text_colored(theme::TEXT, &glyph);
                     ui.same_line_with_spacing(0.0, 0.0);
                     ui.text(&text);
                 } else {
@@ -1490,14 +1493,14 @@ fn scope_readout(ui: &Ui, text: &str, warn: bool) {
 }
 
 /// The read-out of what edits do in `room` points: fitted, the whole text
-/// its tooltip, a `WARN` dot before it when the edit is level-scoped.
+/// its tooltip, a leading dot when the edit is level-scoped.
 fn scope_caption(ui: &Ui, text: &str, warn: bool, room: f32) {
     const DOT: f32 = 12.0;
     let room = if warn { room - DOT } else { room };
     if warn {
         let [x, y] = ui.cursor_screen_pos();
         let mid = y + ui.text_line_height() * 0.5;
-        ui.get_window_draw_list().add_circle([x + 3.0, mid], 3.0, theme::WARN).filled(true).build();
+        ui.get_window_draw_list().add_circle([x + 3.0, mid], 3.0, theme::DIM).filled(true).build();
         ui.set_cursor_screen_pos([x + DOT, y]);
     }
     let fitted = controls::fit_text(ui, text, room.max(0.0));

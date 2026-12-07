@@ -88,20 +88,20 @@ Nothing connects on its own, and nothing replaces a live session (Studio
 holds one, [game-view.md](game-view.md), "The one session"). A batch
 playtest worker is never listed. The game is taken to hold the map as the editor shows it at that moment.
 
-`Play::link_view` supplies the pill in the bar and the Game panel, and
+`Play::link_view` supplies the session state in the global bar’s menu and the Game panel, and
 the `link` in `game.status`.
 
-| Pill | Meaning |
+| Session state | Meaning |
 |---|---|
 | No game | Play is available when a map is open. |
-| Game running | A found game on the open map (green dot) or on an unknown one (grey). Click to pair. |
-| `Game on <map>` | A found game on another map (amber dot). Click to pair. |
-| `<n> games running` | Several games found (grey dot). |
+| Game running | The game matches the open map (solid dot) or its map is unknown (hollow dot). Click to pair. |
+| `Game on <map>` | A found game on another map. Click to pair. |
+| `<n> games running` | Several games found. |
 | Connecting… | Click for **Cancel**. |
 | Reconnecting… | The editor retries the discovered or explicitly named socket for up to 30 seconds. Click for **Cancel**. A matching epoch and checksum preserve acknowledged edits. An interrupted write requires a fresh journal check. |
 | `Viewing <map> · <phase>` | The editor reads the running game in View mode. |
-| `Editing <map> live` | The Edit switch is on and tag and placement edits can reach the game. The viewport frame and the inspector's Live pill are green. |
-| Edits stay here | The Edit switch is on and the game is blocking writes. Hover for the reason. The frame and Live pill are amber. |
+| `Editing <map> live` | The Edit switch is on and tag and placement edits can reach the game. The viewport frame and the inspector’s Live label indicate the edit state. |
+| Edits stay here | The Edit switch is on and the game is blocking writes. Hover for the reason. The viewport frame is amber. |
 | `Game on <map>` | The game is on another map. Click for `Open <map>`. |
 | Game lost | Hover for the reason or click for **Connect again**. |
 

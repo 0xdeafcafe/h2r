@@ -111,6 +111,57 @@ fn the_render_camera_matches_the_editors() {
     assert_eq!(tiny.viewport, [0, 0, i16::MAX, 1]);
 }
 
+/// The editor's view gives its world passes what a game view's setup
+/// uploads for its camera: `0x00012fa0`'s block `c[4..11]` (the basis,
+/// the eye at `c[7]`, the viewport mapping) and the fog ramps, so a layer
+/// program reading `c[6].x`, `c[7].x` or `c[4].w` passes the mask the
+/// layers load with (`GAME_VIEW_GIVEN`), where the camera alone refused
+/// it.
+#[test]
+fn the_editors_view_gives_the_game_view_block() {
+    use native_render::program::{CAMERA_GIVEN, game_view_block, ungiven_view_read};
+    use shaders::vsh::encode::{Inst, Operand as O, program};
+    use shaders::vsh::{MacOp, OutReg};
+    let cam = render_camera(
+        &Camera {
+            target: [3.0, -2.0, 1.0],
+            yaw: 0.7,
+            pitch: 0.4,
+            distance: 25.0,
+            ..Camera::default()
+        },
+        [640, 480],
+    );
+    let fog = ViewFog::NONE;
+    let v = editor_view_inputs(&cam, (640, 480), &fog);
+    assert_eq!(v.constants[4..12], game_view_block(&cam)[..]);
+    assert_eq!(v.constants[7][..3], cam.position[..]);
+    assert_eq!(
+        v.constants[..4],
+        ViewInputs::from_camera(&cam, (640, 480)).constants[..4]
+    );
+    assert_eq!(v.constants[12..18], fog.constants(cam.position, cam.forward)[..]);
+    let row = |c: u8, mask| {
+        Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, mask)
+    };
+    for (operand, named) in [
+        (O::c(6).swz("x"), "c[6].x"),
+        (O::c(4).swz("w"), "c[4].w"),
+        (O::c(7).swz("x"), "c[7].x"),
+    ] {
+        let code = program(&[
+            row(0, 8),
+            row(1, 4),
+            row(2, 2),
+            row(3, 1),
+            Inst::mac(MacOp::Mov, Some(operand), None, None).to_out(false, OutReg::T(0), 0xf),
+        ]);
+        let why = ungiven_view_read(&code, &CAMERA_GIVEN).expect(named);
+        assert!(why.contains(named), "{why}");
+        assert_eq!(ungiven_view_read(&code, &GAME_VIEW_GIVEN), None, "{named}");
+    }
+}
+
 /// The depth the world pass writes is view depth over the far plane,
 /// floored to D24's step.
 #[test]
@@ -496,9 +547,31 @@ fn the_game_mode_draws_layer_3_where_it_compiled() {
     );
 }
 
+/// The fixture's P8 image contains index 1. Stage 2 must sample the
+/// supplied ARGB entry, and the lightmap stage must keep its own palette.
+#[test]
+fn the_scene_palette_expands_stage_bitmaps_only_on_stages_zero_through_two() {
+    let (mut map, mut files) = textured();
+    let mut scene = ScenePalette([0; 256]);
+    scene.0[1] = 0x7f12_3456;
+    let key = (crate::fixture::id(8), 0);
+    let mut images = StageImages::new();
+    let mut decoder = ScenePalette::decoder(Some(&scene));
+    for stage in [2, 0, 1] {
+        assert!(decoder.decode(&mut map, &mut files, &mut images, key.0, key.1, stage, true).unwrap());
+        assert_eq!(&images[&decoder.stage_key(key, stage)].rgba[..4], &[0x12, 0x34, 0x56, 0x7f]);
+    }
+    assert_eq!(images.len(), 1);
+    let missing = decoder.decode(&mut map, &mut files, &mut images, key.0, key.1, 3, true).unwrap_err();
+    assert!(missing.contains("no palette"), "{missing}");
+    let missing = ScenePalette::decoder(None)
+        .decode(&mut map, &mut files, &mut StageImages::new(), key.0, key.1, 2, true).unwrap_err();
+    assert!(missing.contains("no palette"), "{missing}");
+}
+
 /// Layer 1 is refused whole and named; the other layers keep their plan.
 #[test]
-fn layer_1_is_refused_until_it_is_checked_against_the_game() {
+fn layer_1_is_refused_without_its_own_target_and_stencil() {
     let plan = StaticLayer {
         compiled: 3,
         constants: Default::default(),
@@ -514,7 +587,7 @@ fn layer_1_is_refused_until_it_is_checked_against_the_game() {
         one.refused,
         BTreeMap::from([
             ("animated: x".to_owned(), 1),
-            (LAYER_1_UNCHECKED.to_owned(), 2)
+            (LAYER_1_TARGETS.to_owned(), 2)
         ])
     );
     assert_eq!(editor_plan(5, plan.clone()), plan);
@@ -522,6 +595,24 @@ fn layer_1_is_refused_until_it_is_checked_against_the_game() {
         editor_plan(1, StaticLayer::default()),
         StaticLayer::default()
     );
+}
+
+/// Ordinary and marked sections both write stencil on the Xbox. Studio's
+/// depth attachment drops that write for either section.
+#[test]
+fn the_viewport_depth_format_loses_layer_1_section_marks() {
+    use native_render::{gpu::PassStencil, object_state::structure_stencil};
+    for reference in [0, 0xff] {
+        let mode = structure_stencil(reference);
+        let retail = PassStencil::from_device(&mode, wgpu::TextureFormat::Depth24PlusStencil8);
+        assert_eq!(retail.state.front.pass_op, wgpu::StencilOperation::Replace);
+        assert_eq!(retail.state.write_mask, 0xff);
+        assert_eq!(retail.reference, u32::from(reference));
+        assert_eq!(
+            PassStencil::from_device(&mode, crate::render::DEPTH_FORMAT),
+            PassStencil::default(),
+        );
+    }
 }
 
 /// The layers draw in the game's order around the base look: 1 before
@@ -601,7 +692,7 @@ fn layered() -> (Map<std::io::Cursor<Vec<u8>>>, ResourceFiles) {
 }
 
 /// The layered floor's material resolves, its layer-5 pass compiles
-/// with the camera's view constants, and the game-free plan draws it on
+/// with the editor's view constants, and the game-free plan draws it on
 /// the floor's one part; no other layer has a pass of it.
 #[test]
 fn the_layered_floor_plans_its_pass() {
@@ -1507,7 +1598,7 @@ fn a_material_preview_plans_the_materials_own_passes() {
     let d = material_draws(&p);
     assert!(!d.drawn.contains(&1), "{d:?}");
     let (_, why) = d.refused.iter().find(|(l, _)| *l == 1).expect("layer 1 named");
-    assert!(why.contains(LAYER_1_UNCHECKED), "{why}");
+    assert!(why.contains(LAYER_1_TARGETS), "{why}");
 }
 
 /// The shape geometry: the sphere's points are on the unit sphere with
@@ -1704,26 +1795,49 @@ fn read_pixels(device: &wgpu::Device, queue: &wgpu::Queue, color: &wgpu::Texture
         .collect()
 }
 
+fn disc_map_and_palette(name: &str) -> (crate::save::MapSource, ScenePalette) {
+    let iso = std::env::var_os("H2_DISC")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../disc/halo2.iso")));
+    let mut disc = xiso::Xiso::open(std::io::BufReader::new(std::fs::File::open(&iso).unwrap())).unwrap();
+    let entry = disc.find("default.xbe").unwrap();
+    let bytes = disc.read(&entry).unwrap();
+    let palette = ScenePalette::read(&xbe::Xbe::parse(&bytes).unwrap()).unwrap();
+    let maps = crate::save::MapSource::disc_maps(&iso).unwrap();
+    let (_, source) = maps.into_iter().find(|(n, _)| n == name).unwrap();
+    (source, palette)
+}
+
+/// The reported Ascension refusal disappears through the offline BSP loader.
+#[test]
+#[ignore = "needs the owner's disc image"]
+fn ascension_draws_more_layer_3_materials_with_the_disc_palette() {
+    let (source, palette) = disc_map_and_palette("ascension");
+    let mut map = source.open().unwrap();
+    let mut files = crate::scene::resource_files(&source);
+    let plan = |load: NativeLoad| load.layers().unwrap().plans()[&3].clone();
+    let without = plan(NativeLoad::read(&mut map, &mut files, 0).unwrap());
+    let with = plan(NativeLoad::read_with_palette(&mut map, &mut files, 0, Some(&palette)).unwrap());
+    let refused = |p: &StaticLayer| p.refused.keys().any(|why| why.contains("stage 2 bitmap is palettized"));
+    assert!(refused(&without));
+    assert!(!refused(&with), "{:?}", with.refused);
+    assert!(with.drawn.len() > without.drawn.len());
+}
+
 /// The parts of every layer the game's layer upload
 /// ([`layers_load::upload_layers`]) drops, counted by the cause their set
 /// names (`FogSet::refusal`), over each BSP of the disc's `map`.
 fn dropped_by_cause(map: &str) -> BTreeMap<(u8, &'static str), usize> {
-    let iso = std::env::var_os("H2_DISC")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../disc/halo2.iso")));
-    let maps = crate::save::MapSource::disc_maps(&iso).unwrap();
-    let (_, source) = maps.iter().find(|(n, _)| n == map).unwrap();
+    let (source, palette) = disc_map_and_palette(map);
     let mut map = source.open().unwrap();
-    let mut files = crate::scene::resource_files(source);
+    let mut files = crate::scene::resource_files(&source);
     let (device, queue) = device().expect("a wgpu device");
     let count = load::scenario_bsps(&mut map).map_or(0, |b| b.len());
     let mut out = BTreeMap::new();
     for index in 0..count {
         let loaded = load::load_world(&mut map, &mut Files(&mut files), index).unwrap();
         let mut images = StageImages::new();
-        // The game binds the scene's default palette at stages 0 to 2.
-        let scene: Vec<u32> = (0..256u32).map(|i| 0xff00_0000 | (i * 0x0001_0101)).collect();
-        let mut decoder = StageDecoder::new([Some(scene.clone()), Some(scene.clone()), Some(scene), None]);
+        let mut decoder = ScenePalette::decoder(Some(&palette));
         let mut view = layers_load::load(
             &mut map,
             &mut files,
@@ -1755,7 +1869,7 @@ fn dropped_by_cause(map: &str) -> BTreeMap<(u8, &'static str), usize> {
 }
 
 /// 07a's layer-15 parts all bind in the game's own load and upload, with
-/// a stand-in for the device's scene palette and white lightmap pages. A
+/// the disc's scene palette and white lightmap pages. A
 /// part the set drops is named by cause (`FogSet::refusal`). The game's
 /// boot logged `not in the shader set: its material did not upload` for
 /// Cluster(0) part 4, which this load does not reproduce: the cause now

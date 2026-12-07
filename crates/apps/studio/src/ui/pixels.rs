@@ -85,7 +85,6 @@ fn import_row(ui: &Ui, app: &mut App, tag: &str, as_layer: bool) {
 
 fn tools(ui: &Ui, app: &mut App) {
     // One 32 pt tool strip: pen, undo and redo, then the brush's numbers.
-    // Every tool that is on reads the same: the soft fill and accent text.
     for (i, pen) in Pen::ALL.iter().enumerate() {
         if i > 0 {
             ui.same_line();

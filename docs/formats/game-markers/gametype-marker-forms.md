@@ -41,9 +41,9 @@ front. All lengths use world units.
 
 | Part | Is | Form |
 |---|---|---|
-| **Pad** | a ring with an inward-fading band on the floor, radius `kind::PAD` (0.3), wider for a vehicle | edit; play where the table says |
+| **Pad** | a ring with an inward-fading band on the floor, radius `kind::PAD` (0.22, under a player's footprint), wider for a vehicle | edit; play where the table says |
 | **Body** | the kind's own hologram: the figure, the pole and pennant, the ball, the column (the shapes of gametype-markers.md, "The markers") | edit |
-| **Post** | a stem up to the plate, a unit above the pad or `form::PLATE_GAP` (0.1) above a taller body. On a spawn the stem begins above the player hologram | edit; play for a territory and a site |
+| **Post** | a stem up to the plate, `form::POST` (0.85, over a 0.7 player) above the pad or `form::PLATE_GAP` (0.1) above a taller body. On a spawn the stem begins above the player hologram | edit; play for a territory and a site |
 | **Plate** | a disc of radius `form::PLATE` (0.14) with a rim, holding the icon, turned about the upright to face the eye; its centre is `Kind::plate_at` | edit; play for a territory and a site |
 | **Facing** | two chevrons pointing along the placement’s forward axis | edit |
 | **Boundary** | the area's wall ("Boundaries") | both |
@@ -72,13 +72,13 @@ marker scales.
 
 | Kind | Icon | Edit form | Play form |
 |---|---|---|---|
-| `Spawn(Respawn)` | a figure inside a turning arrow | Halo 3 Forge's disc (rim, two inner rings, faint centre), player biped in Forge, a filled facing chevron, post and plate | none |
+| `Spawn(Respawn)` | a figure inside a turning arrow | Halo 3 Forge's disc (radius 0.25: rim, one inner ring, faint centre), player biped in Forge, a filled facing chevron, post and plate | none |
 | `Spawn(Start)` | a figure standing on a bar | the same, with three plasma rings and a column of light above the disc | none |
-| `FlagStand` | a pennant | pad with an inner ring, pole and pennant, post and plate | the pad's ring and a short stub of the pole |
+| `FlagStand` | a pennant | pad, pole and pennant, post and plate | the pad's ring and a short stub of the pole |
 | `FlagReturn(Area)` | a pennant over an arrow down | capture plate inside the full zone boundary, grid, post and plate | **the capture plate**: the area's ring on the floor, an inner ring at half its radius, and a rim a tenth of a unit high |
-| `BombSpawn` | a ball with a fuse | pad with an inner ring and diamond, post and plate | the pad's ring |
+| `BombSpawn` | a ball with a fuse | pad and diamond, post and plate | the pad's ring |
 | `BombGoal(Area)` | a target | plant target inside the full zone boundary, grid, post and plate | **the plant zone**: two target rings and a cross inside the area's ring, with the same low rim |
-| `BallSpawn` | a ball | pad with an inner ring and ball of three rings, post and plate | the pad's ring |
+| `BallSpawn` | a ball | pad and ball of three rings, post and plate | the pad's ring |
 | `Hill(Area)` | a crown, with the hill's number | the boundary, a centre stake, post and plate | the boundary |
 | `Territory(Area)` | a pennant, with the territory's number | the boundary, a centre stake, post and plate | the boundary, the post and the plate, in the holder's colour |
 | `TeleporterSender` | an arrow into a ring | the portal, column and arrow up, post and plate | **the portal**: a ring on the floor and an upright hoop one unit tall, amber |
@@ -147,8 +147,9 @@ author sees the boundary a player will:
   (0.04), so the height shows and the top does not hide what is behind
   it;
 - a line round the top at a third of full alpha;
-- a post at each corner of a box or a path, and at every fourth point
-  of a circle.
+- a post at each corner of a box or a path, and at every eighth point
+  of a circle (`look::ROUND_POST_STEP`): four posts, so the wall reads
+  as a shell rather than a cage.
 
 `shapes::wall_of` draws the same over any outline between two heights;
 a capture or plant rim rises `form::RIM` above the floor. The edit form shows
@@ -163,7 +164,8 @@ The grid crosses a sphere at its equator.
 
 | Where | Draws |
 |---|---|
-| Studio's viewport, `view.snapshot`, `markers.render` | the edit form of every marker of a visible layer; `markers.render {form: "play"}` draws the play form alone |
+| Studio's viewport and `view.snapshot` | one compact glyph or ground outline per resting marker on a visible layer (`Kind::rest_mesh`). Hover or selection shows its detailed edit mesh, including team pips where applicable. |
+| Studio's `markers.render` | the detailed edit and play forms. The `form` parameter picks one form for the reference sheet. |
 | Forge, monitor on | the edit form of every thing of the game type the tool shows, the play form's parts inside it at full strength and the edit-only parts at `form::EDIT_ALPHA` (0.6) of it, so the part players will see stands out |
 | Forge, playing in the session (D-pad Up) | exactly what a match draws |
 | A match | the play form of each thing that is shown in play (below) |
@@ -228,7 +230,7 @@ no collision and no guest memory. The drawer changes in three ways
 | Method | API | Change |
 |---|---|---|
 | `markers.render` | Studio (built) | takes `form` (`edit` or `play`; with none, both, a block of rows a form) and `use` for a spawn; a plate turns to the camera |
-| `markers.list` | Studio (built) | each marker gains `icon` and `use` (a spawn's, else `null`); a `show` field waits for a Studio control |
+| `markers.list` | Studio (built) | includes the marker's resting bounds and primitive counts, its detailed icon and a spawn's use |
 | `markers.area.set`, `markers.render`'s `area` | Studio (built) | take `{box: {half: [x, y]}}` and `{sphere: radius}` beside `radius` and `path` |
 | `forge.things`, `forge.propose` | game (built) | a flag reports `show`; the op `"edit":{"entry":{"show":{target, on}}}` is taken |
 | `render.markers` | game (built) | each row has `form`, `icon` and `plate_scale` (`agent_proto::MarkerRow`), and `{form}` filters the rows; a play form in a match is a row of its kind, `form: "play"`, with the monitor off |

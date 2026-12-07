@@ -225,6 +225,16 @@ pub fn facing(mesh: &mut Mesh, from: f32, to: f32, rgb: [f32; 3]) {
     }
 }
 
+/// Counter-clockwise corners of a box footprint, in its own axes.
+pub fn rectangle([x, y]: [f32; 2]) -> [[f32; 2]; 4] {
+    [[-x, -y], [x, -y], [x, y], [-x, y]]
+}
+
+/// One closed wire outline at height `z`.
+pub fn ground_outline(mesh: &mut Mesh, outline: &[[f32; 2]], z: f32, colour: [f32; 3]) {
+    path(mesh, &level(outline, z), true, colour);
+}
+
 /// The points of `outline` at the height `z`.
 pub fn level(outline: &[[f32; 2]], z: f32) -> Vec<Vec3> {
     outline.iter().map(|p| [p[0], p[1], z]).collect()
@@ -239,10 +249,11 @@ pub fn shrunk(outline: &[[f32; 2]], scale: f32) -> Vec<[f32; 2]> {
 }
 
 /// How often a wall stands a post on the outline of `area`: every
-/// fourth point of a circle, every point (a corner) of anything else.
+/// [`look::ROUND_POST_STEP`]th point of a circle, every point (a corner)
+/// of anything else.
 pub fn post_step(area: &Area) -> usize {
     match area.shape {
-        Shape::Radius(_) => 4,
+        Shape::Radius(_) => look::ROUND_POST_STEP,
         _ => 1,
     }
 }

@@ -21,7 +21,7 @@ fn headless() -> Option<(std::sync::MutexGuard<'static, ()>, Headless)> {
     Headless::new([1280.0, 800.0], 1.0).ok().map(|h| (turn, h))
 }
 
-/// A map file named past every column, so a label that does not fit shows.
+/// A map file named past every column, so the document tab has to fit it.
 const LONG_NAME: &str = "a-level-with-a-very-long-name-that-keeps-going-and-going-past-every-column-width-of-every-panel";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,7 +263,7 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                     h.frames(&mut app, 6).unwrap();
                     drawn += 1;
                     // The probe must have seen the frame: the frame's panes
-                    // (the bars, Here, the Bench, the drawer row) with a
+                    // (the bar, document strip, Here, Bench, drawer row) with a
                     // content rectangle and widgets in them. A silent
                     // probe would pass every check.
                     let panes = h
@@ -278,6 +278,11 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                         h.scene.items.len()
                     );
                     let at = format!("{scenario:?}/{name}/{size_name}@{scale}x");
+                    let openers: Vec<_> = h.scene.items.iter()
+                        .filter(|item| item.label.ends_with("###chain-here-menu"))
+                        .map(|item| item.window.as_str())
+                        .collect();
+                    assert_eq!(openers, ["##document-tabs"], "{at}: level menu location");
                     for f in layout_check::check(&h.scene.items, &h.scene.windows, size) {
                         found
                             .entry(key(&f))
@@ -363,8 +368,8 @@ fn the_geometry_checks_find_what_a_broken_frame_draws() {
 }
 
 /// docs/apps/studio/frame.md, "Controls": in every fixture and workspace,
-/// every labelled widget of the global bar, the chain row, the Bench header
-/// and the drawer row is one of `ui::controls`' kinds, each control looks
+/// every labelled widget of the global bar, document strip, Bench header
+/// and drawer row is one of `ui::controls`' kinds, each control looks
 /// like its kind (a ▾ only on a menu, a … only on a picker), no two
 /// controls on screen share a name, and no row shows a chip equal to its
 /// group's type. `ui::controls::tests` shows the check

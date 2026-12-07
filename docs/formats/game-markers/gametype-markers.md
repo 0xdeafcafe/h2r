@@ -7,14 +7,13 @@ Switch: none.
 A game type's parts are rows of a scenario with no body: a player
 spawn, a flag stand, a hill's corners, a teleporter's ends, an item
 spawner, a trigger volume, a label a script reads. This page gives each
-a marker, one shape drawn by Forge and by Studio alike, in the manner of
-Halo 3's Forge and its in-game objective markers: a hologram in the
-team's colour, with lines that read from across the map and a thin
-translucent skin. It also gives a hill, a territory or a site an
-**area**, a radius round its marker or a path of points dropped round
-it, which the tools edit and a script's zone reads. The rule that must
-hold: Forge, Studio and a render draw the same mesh for the same
-placement, made by one function from numbers of ours.
+a shared marker kind. Forge uses its detailed hologram, with lines and
+a translucent skin. Studio draws a compact glyph in the level overview
+and exposes the detailed edit form on hover or selection.
+
+Hills, territories
+and sites have an **area**, a radius or a path of points around the marker,
+which the tools edit and a script's zone reads.
 
 Evidence labels are those of [docs-style.md](../../meta/docs-style.md),
 plus **C**: the retail games as publicly documented.
@@ -27,8 +26,8 @@ plus **C**: the retail games as publicly documented.
 | Flag stand and return, bomb spawn and goal, ball spawn, territory | a netgame flag by type and team; its built-in label (`forge_doc::builtin_label`) | its marker | the marker of its flag type (`marker_view::flag_kind`) |
 | Hill | netgame flags of types 11 to 18, one hill a type, each flag a corner (`hill_corner`, numbered by hill) | one `Hill` marker, at the corners' centre with `Area::of_corners` for three or more, else at each flag with the default area | three or more corners of one hill and number are one `Hill` with their hull's area; fewer are a `Hill` with the default area each |
 | Teleporter | netgame flags of the two teleporter types and a channel | its marker; the Links tool lists them | the sender's or receiver's marker (a line between linked ends is not drawn) |
-| Item spawner | a netgame equipment row | its marker, the outline of its class (the item tag's group) | a ring and facing reticle under the item's model, else its full `Item` marker |
-| Trigger volume, kill trigger, BSP switch | the scenario's trigger volumes and the blocks that name them (`scenario_edit::volumes`) | nothing | a `Volume` marker box by kind (`LayerId::Volume`) |
+| Item spawner | a netgame equipment row | its marker, the outline of its class (the item tag's group) | one ring or rectangular vehicle pad at rest, including under a resolved model |
+| Trigger volume, kill trigger, BSP switch | the scenario's trigger volumes and the blocks that name them (`scenario_edit::volumes`) | nothing | one ground outline by kind (`LayerId::Volume`), expanding to the box on hover or selection |
 | Script label | a label op on a netgame flag (`forge_doc::GroundLabel`; [rules-engine.md](../rules/rules-engine.md#forge-labels)) | the label's marker (`ff_drop`, `siege_site`, ...), in orange when the last ground build could not honour it | not drawn |
 
 A script's zone is made of the flags and their areas
@@ -52,14 +51,14 @@ its plate facing the marker's front
 `Mesh::placed(&Place)` puts it in the world. A part that lies on the floor is
 `LIFT` above it.
 
-| Kind | For | Shape | Parameters | Colour |
+| Kind | For | Detailed edit shape | Parameters | Colour |
 |---|---|---|---|---|
-| `Spawn(SpawnUse)` | a player starting location | Halo 3 Forge's respawn disc: a glowing rim, two rings and a faint centre inside it and a filled chevron out of its front; `Start` adds three plasma rings and a column of light above. Forge draws the player biped on the disc | the use | team |
-| `FlagStand` | `ctf_flag_spawn` | a pad with an inner ring, a pole and a pennant (ours) | none | team |
+| `Spawn(SpawnUse)` | a player starting location | Halo 3 Forge's respawn disc: a glowing rim, one ring and a faint centre inside it and a filled chevron out of its front; `Start` adds three plasma rings and a column of light above. Forge draws the player biped on the disc | the use | team |
+| `FlagStand` | `ctf_flag_spawn` | a pad, a pole and a pennant (ours) | none | team |
 | `FlagReturn(Area)` | `ctf_flag_return` | the capture plate: the area's ring, an inner ring at half its radius and a rim a tenth of a unit high | the area, `Area::plate()` unshaped | team |
-| `BombSpawn` | `assault_bomb_spawn` | a pad with an inner ring and a diamond over it (ours) | none | team |
+| `BombSpawn` | `assault_bomb_spawn` | a pad and a diamond over it (ours) | none | team |
 | `BombGoal(Area)` | `assault_bomb_return` | the plant zone: the area's ring and rim, two target rings and a cross | the area, `Area::plate()` unshaped | team |
-| `BallSpawn` | `oddball_spawn` | a pad with an inner ring and a ball of three rings over it (ours) | none | team |
+| `BallSpawn` | `oddball_spawn` | a pad and a ball of three rings over it (ours) | none | team |
 | `Hill(Area)` | a hill | the area's wall (Halo 3's plasma boundary) and a small stake at the centre marker | the area | team |
 | `Territory(Area)` | `territory` | the area's wall, the stake, and the post and plate | the area | team |
 | `TeleporterSender` | `teleporter_sender` | the portal (a ring on the floor and an upright hoop), a column and an arrow up | none | amber (ours) |
@@ -78,7 +77,7 @@ its plate facing the marker's front
   biped. Other posts begin on the floor.
 - **The wall of an area** is `shapes::wall` over `Area::outline`: the
   outline at the area's lowest, a fainter one at its highest, a post at
-  each corner (every fourth point of a circle) and a translucent wall
+  each corner (every eighth point of a circle) and a translucent wall
   between whose alpha falls from foot to top, with no floor and no lid,
   as Halo 3's hill is a ring of light a player walks through (**C**);
   gametype-marker-forms.md, "Boundaries".
@@ -130,7 +129,7 @@ the Okabe-Ito swatches in `look::set`, display sRGB, with
 `look::Family` names the families a placement belongs to and their
 colours; Studio's hovered model boxes take them.
 
-**Without hue.** A team's marker draws its team pips in the edit form
+**Without hue.** Forge's detailed edit form and Studio's hovered or selected marker draw team pips
 (`Marker::pips`): team n is n + 1 opaque diamonds in a row on the floor
 behind the body (`Kind::pip_x`); neutral and fixed-colour kinds have
 none. A spawn's facing is its opaque chevron, a sender's arrow points up

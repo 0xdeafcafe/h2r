@@ -60,6 +60,26 @@ pub struct Placed {
 }
 
 impl Placed {
+    /// The authored team's colour, or the kind's colour for an unowned placement.
+    pub fn rest_colour(&self, palette: &Palette) -> [f32; 3] {
+        let tint = match self.marker.kind.tint() {
+            game_markers::Tint::Fixed(c) => game_markers::Tint::TeamOr(c),
+            tint => tint,
+        };
+        palette.colour(tint, self.marker.team)
+    }
+
+    /// The compact edit glyph in world space, without its interactive detail.
+    pub fn rest_mesh(&self, palette: &Palette) -> Mesh {
+        // A stock return/plant point has an editor-supplied capture radius.
+        // Show its pennant until the author gives it an explicit footprint.
+        let kind = match (&self.marker.kind, self.area_from) {
+            (Kind::FlagReturn(_) | Kind::BombGoal(_), Some("default")) => &Kind::FlagStand,
+            (kind, _) => kind,
+        };
+        kind.rest_mesh(self.rest_colour(palette)).placed(&self.place)
+    }
+
     /// The marker's shape in the world, in `palette`'s colours, or white
     /// when `selected`.
     pub fn mesh(&self, palette: &Palette, selected: bool) -> Mesh {
@@ -139,9 +159,10 @@ pub fn mesh_turned_always(
     turned(kind, colour, number, form, place, eye, true)
 }
 
-/// The largest scale a plate takes (constant on screen out to 24 units,
-/// then shrinking), so the overview's plates do not pile into discs.
-pub const PLATE_MAX_SCALE: f32 = 3.0;
+/// The largest scale a plate takes (constant on screen out to 16 units,
+/// then shrinking), so the overview's plates stay small marks and do not
+/// pile into discs.
+pub const PLATE_MAX_SCALE: f32 = 2.0;
 /// Past this distance from the eye a plate is not drawn (the pad ring is);
 /// a selected marker keeps its plate at any distance.
 pub const PLATE_HIDE: f32 = 48.0;
@@ -236,17 +257,12 @@ fn place_of(m: &Marker) -> Place {
 /// The fill of a sphere's walls, as a fraction of a full wall's opacity
 /// kept: 0.04 of the colour over the picture, outlined by its rings.
 const SPHERE_FILL: f32 = 0.04;
-/// The same for a selected trigger volume's walls: 0.03. An unselected
-/// volume draws no faces and its lines at half alpha.
+/// Maximum wall opacity for a focused trigger volume.
 const VOLUME_FILL: f32 = 0.03;
-/// The alpha an unselected volume's outline keeps.
-const VOLUME_LINE: f32 = 0.5;
 
-/// Draw `p` as an outline with a faint fill so the structure behind it
-/// shows: a volume's or sphere's walls keep their outline lines and a
-/// fraction of their fill, and a volume's floor grid only shows while it
-/// is `selected`.
-pub(crate) fn soften(p: &Placed, selected: bool, faces: &mut Vec<Vertex>, lines: &mut Vec<Vertex>) {
+/// Keep focused walls faint enough to see the scene through them.
+/// Opaque glyph faces (including team pips) retain their colour and opacity.
+pub(crate) fn soften(p: &Placed, faces: &mut [Vertex]) {
     let fill = match &p.marker.kind {
         Kind::Volume(_, Solid::Sphere { .. }) => SPHERE_FILL,
         Kind::Volume(..) => VOLUME_FILL,
@@ -255,20 +271,11 @@ pub(crate) fn soften(p: &Placed, selected: bool, faces: &mut Vec<Vertex>, lines:
         }
         _ => return,
     };
-    // The floor grid goes first: it is told apart by its alpha, which the
-    // halving below would change.
-    if p.volume.is_some() && !selected {
-        lines.retain(|v| v.alpha != game_markers::look::GRID_ALPHA);
-    }
-    if matches!(p.marker.kind, Kind::Volume(..)) && !selected {
-        faces.clear();
-        for v in lines.iter_mut() {
-            v.alpha *= VOLUME_LINE;
-        }
-    }
     let full = game_markers::form::WALL_LOW;
     for v in faces {
-        v.alpha = (v.alpha * fill / full).min(fill);
+        if v.alpha < game_markers::look::GLYPH_ALPHA {
+            v.alpha = (v.alpha * fill / full).min(fill);
+        }
     }
 }
 
@@ -474,10 +481,8 @@ pub fn layers() -> impl Iterator<Item = LayerId> {
         .chain(VolumeKind::ALL.map(LayerId::Volume))
 }
 
-/// The vertices of a mesh as the overlay draws them: the faces, then the
-/// lines, with each corner's straight alpha.
-pub fn vertices(mesh: &Mesh) -> (Vec<Vertex>, Vec<Vertex>) {
-    let rgb = |c: [f32; 4]| [c[0], c[1], c[2]];
+/// The triangle vertices of a marker, preserving each corner's straight alpha.
+pub(crate) fn face_vertices(mesh: &Mesh) -> Vec<Vertex> {
     let mut faces = Vec::with_capacity(mesh.tris.len() * 3);
     for t in &mesh.tris {
         let n = cross(sub(t.points[1], t.points[0]), sub(t.points[2], t.points[0]));
@@ -490,20 +495,27 @@ pub fn vertices(mesh: &Mesh) -> (Vec<Vertex>, Vec<Vertex>) {
             faces.push(Vertex {
                 position: p,
                 normal: n,
-                color: rgb(c),
+                color: [c[0], c[1], c[2]],
                 alpha: c[3],
                 center: p,
             });
         }
     }
+    faces
+}
+
+/// The faces and lines in the layout used by viewport overlays.
+pub fn vertices(mesh: &Mesh) -> (Vec<Vertex>, Vec<Vertex>) {
+    let faces = face_vertices(mesh);
     let mut lines = Vec::with_capacity(mesh.lines.len() * 2);
     for l in &mesh.lines {
+        let [r, g, b, alpha] = l.colour;
         for p in [l.a, l.b] {
             lines.push(Vertex {
                 position: p,
                 normal: [0.0, 0.0, 1.0],
-                color: rgb(l.colour),
-                alpha: l.colour[3],
+                color: [r, g, b],
+                alpha,
                 center: p,
             });
         }
@@ -531,9 +543,14 @@ pub fn overlays_toward(
     let mut out = BTreeMap::<LayerId, (Vec<Vertex>, Vec<Vertex>)>::new();
     for p in placed {
         let picked = selected(p);
-        let mesh = p.mesh_toward(palette, picked, Form::Edit, eye);
-        let (mut faces, mut lines) = vertices(&mesh);
-        soften(p, picked, &mut faces, &mut lines);
+        let (faces, lines) = if picked {
+            let mesh = p.mesh_toward(palette, true, Form::Edit, eye);
+            let (mut faces, lines) = vertices(&mesh);
+            soften(p, &mut faces);
+            (faces, lines)
+        } else {
+            vertices(&p.rest_mesh(palette))
+        };
         let layer = out.entry(p.layer).or_default();
         layer.0.extend(faces);
         layer.1.extend(lines);
@@ -649,6 +666,29 @@ mod tests {
         assert!(unread.is_empty());
     }
 
+    /// A default capture radius describes gameplay. Only an authored boundary
+    /// replaces the return point's pennant in the resting view.
+    #[test]
+    fn authoring_a_return_boundary_replaces_its_resting_pennant() {
+        let flag = [flag(0, [0.0; 3])];
+        let palette = Palette::default();
+        for ty in [1, 3] {
+            for authored in [false, true] {
+                let placed = placed_with(
+                    &flag,
+                    |_| Gameplay { flag_type: Some(ty), team: Some(2), ..Default::default() },
+                    |_| Item::Equipment,
+                    |_| false,
+                    None,
+                    |_| authored.then(Area::plate),
+                );
+                let mesh = placed[0].rest_mesh(&palette);
+                let counts = if authored { (game_markers::area::SEGMENTS, 0) } else { (0, 1) };
+                assert_eq!((mesh.lines.len(), mesh.tris.len()), counts);
+            }
+        }
+    }
+
     /// Three corners of a hill are one `Hill` at the hull's centre; two
     /// are two, and another identifier is another hill.
     #[test]
@@ -754,7 +794,7 @@ mod tests {
     }
 
     /// A volume's floor grid draws only while it is selected: unselected,
-    /// its outline keeps half its alpha and no grid line, at any alpha.
+    /// its floor has just the four edges of its footprint.
     #[test]
     fn an_unselected_volume_draws_no_floor_grid() {
         let scenario = open(fixture::fixture_with_volumes());
@@ -769,9 +809,9 @@ mod tests {
         );
         let plain = overlays(&all, &palette, |_| false);
         let lines = &plain[&kill].1;
-        assert!(!lines.is_empty(), "the outline stays");
+        assert_eq!(lines.len(), 8, "two endpoints on each of four floor edges");
+        assert!(plain[&kill].0.is_empty());
         assert_eq!(grid(lines, game_markers::look::GRID_ALPHA), 0);
-        assert_eq!(grid(lines, game_markers::look::GRID_ALPHA * VOLUME_LINE), 0);
     }
 
     #[test]

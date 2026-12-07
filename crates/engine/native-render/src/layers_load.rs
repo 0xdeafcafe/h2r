@@ -213,8 +213,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
 /// the mask leaves out is refused, named with the register
 /// (`program::ungiven_view_read`), so no pass draws with a register the
 /// view leaves at zero. The game gives every constant (`None`); the
-/// editor gives `program::CAMERA_FOG_GIVEN` (the camera's and the fog
-/// ramps).
+/// editor gives a game view's (`program::GAME_VIEW_GIVEN`).
 pub fn load_with<R: std::io::Read + std::io::Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
@@ -677,16 +676,19 @@ pub struct Layer3 {
 /// Every world material's layer-3 pass, compiled for a host with no game
 /// as the game's world glue compiles it: `look::layer3_pass_sampled`, or
 /// `look::unlit_bsp_pass_sampled` for a BSP with no lightmap group
-/// (`unlit_bsp`; no normalization map is given), an animated pass at
+/// (`unlit_bsp`), with engine texture 1 the rasterizer data's vector
+/// normalization cube (`+0xc`, `0x00019581`) and 18 its default texture,
+/// as the world glue binds them; an animated pass at
 /// clock 0 with its animation kept ([`Layer3::animations`]), the world's pixel parity
 /// (`program::world_parity`) and constants, and the rigid classification
 /// for its placements. It draws through a `fog_gpu::FogSet` with fog off
-/// (`FogProgram`, fog words unset: layer 3 has none). With `given`, a
+/// (`FogProgram`, fog words unset: layer 3 has none), a cube or volume
+/// stage from `layered` (`FogSet::with_layered`). With `given`, a
 /// pass reading a view constant outside it is refused, named with the
-/// register; a stage bitmap that is not 2D (the set binds 2D images
-/// only), is linear (addressed in texels on the D3D path) or palettized
-/// (no stage palettes) is refused, named. A part draws when it supplies
-/// what the pass reads (`program::part_fit`) and its page decoded.
+/// register; a stage bitmap that is linear (addressed in texels on the
+/// D3D path) or palettized (no stage palettes) is refused, named. A part
+/// draws when it supplies what the pass reads (`program::part_fit`) and
+/// its page decoded.
 pub fn load_layer3<R: std::io::Read + std::io::Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
@@ -694,6 +696,7 @@ pub fn load_layer3<R: std::io::Read + std::io::Seek>(
     world: &World,
     lightmaps: &HashMap<LightmapKey, Image>,
     images: &mut StageImages,
+    layered: &mut LayeredImages,
     decoder: &mut StageDecoder,
     unlit_bsp: bool,
     given: Option<&[u8; program::VIEW_CONSTANTS]>,
@@ -713,11 +716,17 @@ pub fn load_layer3<R: std::io::Read + std::io::Seek>(
             return out;
         }
     };
+    // Engine textures 1 and 18 as the world glue binds them
+    // (`native_world_glue::material_programs`).
+    let engine = Layer3Engine {
+        normalization: lib.rasterizer_datum(tags_material::RASTERIZER_NORMALIZATION),
+        default_texture: lib.rasterizer_datum(tags_material::RASTERIZER_DEFAULT),
+    };
     for &m in &materials {
         let compiled = match shaders.get(usize::from(m)) {
             None => Err("no shader".to_owned()),
             Some(&shader) => compile_layer3(
-                map, files, &mut lib, images, decoder, shader, unlit_bsp, given,
+                map, files, &mut lib, images, layered, decoder, shader, unlit_bsp, engine, given,
             ),
         };
         match compiled {
@@ -771,16 +780,50 @@ pub fn load_layer3<R: std::io::Read + std::io::Seek>(
     out
 }
 
+/// The rasterizer data's bitmaps a layer-3 pass's engine stages bind:
+/// 1, the vector normalization cube, and 18, the default texture.
+#[derive(Clone, Copy, Debug, Default)]
+struct Layer3Engine {
+    normalization: Option<TagId>,
+    default_texture: Option<TagId>,
+}
+
+/// Engine texture 3 binds target 1 (0x000195b2 -> 0x00014f60 ->
+/// 0x00015044), written by layer 1 (0x0002bde2, 0x0002be45). The
+/// game-free view can omit that binding only when neither shader needs it.
+fn check_layer3_accumulation(pass: &look::WorldPass, stage: usize) -> Result<(), String> {
+    let def = shaders::PixelShaderDef::from_bytes(&pass.look.pixel_shader)
+        .map_err(|e| format!("pixel shader: {e:?}"))?;
+    use shaders::psh::TexMode;
+    let independent = matches!(
+        def.decode().texture_modes[stage],
+        TexMode::None | TexMode::Passthru | TexMode::ClipPlane | TexMode::DotZw | TexMode::DotProduct
+    );
+    let uses_size = pass.texaccum_dimensions.iter().any(|(binding, _)| {
+        usize::from(binding.stage) == stage + 1
+    });
+    if !independent || uses_size {
+        return Err(format!(
+            "stage {stage} needs engine texture 3 (layer 1 accumulation target 1), unavailable offline"
+        ));
+    }
+    Ok(())
+}
+
 /// One material's layer-3 pass compiled for [`load_layer3`], its stage
-/// images decoded, or why it is not drawn.
+/// images decoded (a cube or volume into `layered`), or why it is not
+/// drawn.
+#[allow(clippy::too_many_arguments)]
 fn compile_layer3<R: std::io::Read + std::io::Seek>(
     map: &mut Map<R>,
     files: &mut assets::ResourceFiles,
     lib: &mut tags_material::ShaderLibrary,
     images: &mut StageImages,
+    layered: &mut LayeredImages,
     decoder: &mut StageDecoder,
     shader: TagId,
     unlit_bsp: bool,
+    engine: Layer3Engine,
     given: Option<&[u8; program::VIEW_CONSTANTS]>,
 ) -> Result<(FogProgram, Option<layer_pass::PassAnimation>), String> {
     let properties = layer_pass::instance_properties(lib, shader);
@@ -794,13 +837,14 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
         let selected = lib
             .selected_implementation(shader, selection, None, None)
             .map_err(|e| format!("material: {e}"))?;
-        look::unlit_bsp_pass_sampled(&selected, &tags_material::EngineInputs::default(), None, &properties)
+        look::unlit_bsp_pass_sampled(&selected, &tags_material::EngineInputs::default(), engine.normalization, &properties)
             .map_err(|r| format!("layer 3: {r:?}"))?
     } else {
         let material = lib
             .material(shader, None)
             .map_err(|e| format!("material: {e}"))?;
-        look::layer3_pass_sampled(&material, &properties).map_err(|r| format!("layer 3: {r:?}"))?
+        look::layer3_pass_sampled(&material, &properties, engine.normalization, engine.default_texture)
+            .map_err(|r| format!("layer 3: {r:?}"))?
     };
     let code = look::world_program(map, lib.metadata(), pass.look.vertex_shader)
         .ok_or("no world-space vertex program")?;
@@ -808,13 +852,25 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
         return Err(why);
     }
     program::world_parity(&pass.look)?;
-    for (n, stage) in pass.look.textures.iter().enumerate() {
-        match *stage {
-            Stage::Bitmap { bitmap, image } => two_d(map, bitmap, image, n)?,
-            Stage::Empty | Stage::Lightmap => {}
+    // Each stage's shape: a cube (engine texture 1's normalization map)
+    // or a volume decoded whole into `layered`, as the layers' passes
+    // take them ([`compile`]).
+    let mut dims = [None; 4];
+    for (n, (dim, stage)) in dims.iter_mut().zip(pass.look.textures).enumerate() {
+        *dim = match stage {
+            Stage::Bitmap { bitmap, image } => Some(
+                crate::stage_images::layered_dimension(map, files, bitmap, image, layered)
+                    .map_err(|why| format!("stage {n}: {why}"))?,
+            ),
+            Stage::Empty => None,
+            Stage::Lightmap => Some(shaders::psh::TextureDim::D2),
+            Stage::Engine(crate::object_program::TEXACCUM_TEXTURE) => {
+                check_layer3_accumulation(&pass, n)?;
+                None
+            }
             Stage::Engine(id) => return Err(format!("stage {n} is engine texture {id}")),
             Stage::Host(h) => return Err(format!("stage {n} is a host stage ({h:?})")),
-        }
+        };
     }
     let mut state = pass.state;
     if pass.inherits_cull {
@@ -834,17 +890,18 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
     // The fog's rigid program too reads the eye block with the main one
     // ([`FogProgram::compile`] holds the scope for its own).
     let _stereo = program::stereo_scope();
-    let mut p = FogProgram::compile(&fog_pass, &code)?;
+    let mut p = FogProgram::compile_with_dims(&fog_pass, &code, None, dims)?;
     if let Some(rigid) = look::rigid_program(map, lib.metadata(), fog_pass.look.vertex_shader)
         && given.is_none_or(|g| program::ungiven_view_read(&rigid, g).is_none())
         && let Ok(r) =
-            program::compile_pass_rigid(&fog_pass.look, fog_pass.state.alpha_test, &rigid)
+            program::compile_section_rigid(&fog_pass.look, fog_pass.state.alpha_test, &rigid, dims)
     {
         p.rigid = Some(r);
     }
     for (n, s) in p.program.stages.iter().enumerate() {
         if let Stage::Bitmap { bitmap, image } = *s
             && p.program.dims[n].is_some()
+            && !layered.contains_key(&(bitmap, image))
         {
             decoder.decode(map, files, images, bitmap, image, n, true)?;
         }
@@ -890,33 +947,6 @@ pub fn fog_ramp<R: std::io::Read + std::io::Seek>(
     };
     decoder.decode(map, files, images, bitmap, 0, 2, false).map_err(|why| format!("ramp_image: {why}"))?;
     Ok(bitmap)
-}
-
-/// Whether image `image` of `bitmap` (bound at stage `stage`) is 2D: a
-/// cube or a volume would need its own binding.
-fn two_d<R: std::io::Read + std::io::Seek>(
-    map: &mut Map<R>,
-    bitmap: TagId,
-    image: u32,
-    stage: usize,
-) -> Result<(), String> {
-    let tags::TagData::Bitmap(tag) = tags::DecodedTag::read(map, bitmap)
-        .map_err(|e| format!("stage {stage} bitmap does not read ({e})"))?
-        .data
-    else {
-        return Err(format!("stage {stage} datum is not a bitmap"));
-    };
-    let kind = tag
-        .images
-        .get(image as usize)
-        .ok_or_else(|| format!("stage {stage} bitmap has no image {image}"))?
-        .kind;
-    match kind {
-        tags::TextureKind::D2 => Ok(()),
-        tags::TextureKind::D3 | tags::TextureKind::Cube | tags::TextureKind::Unknown(_) => {
-            Err(format!("stage {stage} bitmap is {kind:?}, not 2D"))
-        }
-    }
 }
 
 /// [`load_layer3`] as a host with no game draws it: every compiled
@@ -1223,6 +1253,27 @@ mod tests {
     fn a_pass_inheriting_cull_takes_the_devices_default() {
         let (cull, _) = device_default_cull();
         assert!(cull.is_some());
+    }
+
+    #[test]
+    fn layer_3_requires_the_accumulation_target_for_a_sample_or_a_size_binding() {
+        let mut pass = look::WorldPass {
+            look: fog_gpu::tests::look(Stage::Engine(3)),
+            state: fog_gpu::tests::state(),
+            inherits_cull: false,
+            texaccum_dimensions: Vec::new(),
+        };
+        let why = "stage 0 needs engine texture 3 (layer 1 accumulation target 1), unavailable offline";
+        let sampled = shaders::PixelShaderDef { texture_modes: 1, ..Default::default() };
+        pass.look.pixel_shader = sampled.to_bytes();
+        assert_eq!(check_layer3_accumulation(&pass, 0).unwrap_err(), why);
+        pass.look.pixel_shader = shaders::PixelShaderDef::default().to_bytes();
+        assert!(check_layer3_accumulation(&pass, 0).is_ok(), "an unused binding needs no target");
+        pass.texaccum_dimensions.push((
+            tags_material::EngineVertexConstant { bank: 1, reg: 1, mode: 9, stage: 1, source: 0 },
+            0b0010,
+        ));
+        assert_eq!(check_layer3_accumulation(&pass, 0).unwrap_err(), why);
     }
 
     /// Layer 3's plan draws every compiled material with the parts that
