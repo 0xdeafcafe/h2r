@@ -1677,6 +1677,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // Clouds draw over each game view after its last op, before Edge and
         // Glamour take them in, on a map whose content names a layer.
         let clouds = (options.clouds == Clouds::On).then(frame_types::sky_clouds::get).flatten();
+        // The sky's painted cloud layers draw nothing while this layer
+        // draws (`sky_clouds::hides_now`, read where the next frame's sky
+        // records its parts).
+        frame_types::sky_clouds::note_drawn(clouds.is_some());
         let cloud_views = if clouds.is_some() { last_stages(ops, Slot::in_game_view) } else { Vec::new() };
         // Glamour grades the scene after that, at the same place.
         let grade_after = (options.glamour == Glamour::On)
