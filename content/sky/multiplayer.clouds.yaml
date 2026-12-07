@@ -29,7 +29,7 @@ painted_clouds:
 coverage: 0.35
 deck: 1.0
 altitude: 2600.0
-thickness: 2240.0
+thickness: 2912.0
 opacity: 0.5
 
 # Drift across the weather map (world units a second, x and y), how much the
@@ -38,15 +38,15 @@ opacity: 0.5
 # along the wind and curled. A soft veil marches at half size (`full_res`
 # off).
 wind: [3.5, 1.1]
-detail: 0.6
-cloud_type: 0.2
-style: 0.6
-stretch: 2.0
-curl: 0.4
+detail: 0.75
+cloud_type: 0.1
+style: 0.8
+stretch: 2.6
+curl: 0.6
 full_res: false
 
 # The world units one tile of each noise spans: broad fields, not objects.
-shape_size: 6000.0
+shape_size: 7800.0
 detail_size: 800.0
 weather_size: 20000.0
 
@@ -76,9 +76,9 @@ shafts: 0.3
 # fraying, the detail drawn out `streak` times along the wind, thin cloud
 # see-through.
 softness: 0.9
-edge: 0.2
+edge: 0.4
 edge_size: 0.35
-streak: 2.0
+streak: 2.8
 thin: 0.6
 
 # The scattering: no powder (a painting has no dark crevices), each
@@ -124,5 +124,5 @@ paint_shape: 1.0
 paint_mean: 0.35
 paint_spread: 1.0
 paint_gain: 1.0
-paint_detail: 0.5
-paint_height: 0.45
+paint_detail: 0.75
+paint_height: 0.3

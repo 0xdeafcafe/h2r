@@ -15,16 +15,16 @@ painted_clouds:
 coverage: 0.18
 deck: 0.8
 altitude: 2600.0
-thickness: 1400.0
+thickness: 1820.0
 opacity: 0.3
 wind: [2.5, 1.0]
-detail: 0.7
-cloud_type: 0.3
-style: 0.5
-stretch: 1.5
-curl: 0.5
+detail: 0.85
+cloud_type: 0.2
+style: 0.7
+stretch: 1.95
+curl: 0.7
 full_res: false
-shape_size: 2500.0
+shape_size: 3250.0
 detail_size: 400.0
 weather_size: 20000.0
 sun_tint: [1.0, 0.75, 0.55]
@@ -38,9 +38,9 @@ horizon_fade_deg: 8.0
 sky_depth: 0.999
 shafts: 0.3
 softness: 0.8
-edge: 0.2
+edge: 0.4
 edge_size: 0.35
-streak: 1.5
+streak: 2.1
 thin: 0.6
 powder: 0.0
 multi: 0.9
@@ -74,5 +74,5 @@ paint_shape: 1.0
 paint_mean: 0.35
 paint_spread: 1.0
 paint_gain: 1.0
-paint_detail: 0.5
-paint_height: 0.45
+paint_detail: 0.75
+paint_height: 0.3
