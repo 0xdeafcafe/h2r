@@ -9799,6 +9799,7 @@ name = "sky-light"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "serde_yaml_ng",
 ]
 
@@ -10406,6 +10407,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sim-bench",
+ "sky-light",
  "sound-clips",
  "sound-edit",
  "starter-map",

@@ -232,10 +232,11 @@ pub mod method {
     pub const LIGHT_VIEW: &str = "light.view";
     pub const LIGHT_INSPECT: &str = "light.inspect";
     // The Light lens's Environment section (api/environment.rs;
-    // docs/apps/studio/light-lens.md, "Environment"): time of day and the
+    // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
     pub const ENV_GET: &str = "env.get";
     pub const ENV_SET: &str = "env.set";
+    pub const ENV_SUN: &str = "env.sun";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";

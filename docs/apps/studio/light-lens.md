@@ -2,7 +2,7 @@
 
 Status: Built. Tested on a fake game; not yet tuned against a running one.
 Code: `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save`, `plan_save_light`, `plan_save_all`, `write`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
-Code (Environment): `crates/apps/studio/src/ui/light_env.rs` (`draw`), `crates/apps/studio/src/app/environment.rs` (`EnvDoc`, `EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`), the day's shape in `crates/engine/native-render/src/sun_cycle.rs` (`pose`, `hour_at`). Tests: `app::environment::tests`, `api::tests::env_tests`, `native_render::sun_cycle::tests`.
+Code (Environment): the viewport's bar and sun handle `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/ui/light_env.rs` (`draw`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`), `crates/apps/studio/src/app/clouds.rs` (`CloudStore`, `store`, `set_field`, `set_cover`, `undo`, `save`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`, `env.sun`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/extensions/game-render/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`). Tests: `app::environment::tests`, `app::clouds::tests`, `api::tests::env_tests`, `sky_light::environment::tests`, `game_render::sky_light_package::tests` (`a_map_load_reads_its_saved_environment`), `scenario_edit::render::day_light::tests`, `native_render::sun_cycle::tests`.
 Switch: none.
 
 The level's **Light** lens at Here tunes the paired game's look by eye: the
@@ -40,17 +40,81 @@ cloud set sent ──> render.clouds again 250 ms later (Save waits for it)
 A list answer that was sent before a set keeps the set's row until the set's
 own answer arrives (`Engine::param_answered`).
 
-## Environment
+## Time of day
 
-The map's time of day and how its sun moves, in one place, with a level
-open or a game paired. It shows with no game too: the cycle type and a save
-need none.
+The map's time of day is a property of the map: saved with it, and the map
+loads at it, in game too. The first place to change it is the bar along the
+foot of the level viewport, shown whenever a level is open:
+
+```text
+ ┌ viewport ─────────────────────────────────────────────────────────────────────┐
+ │                         ☀  <- the sun's handle: drag it over the dome           │
+ │                                                                                 │
+ │ [▶] |▓▓▓▒▒░░░░░░░░☀░░░░░▒▒▓▓▓| 14:20  Dawn Noon Dusk Night  24 min a day ▾  Static ▾  ☁ ──●── 40% │
+ └─────────────────────────────────────────────────────────────────────────────────┘
+```
+
+| Part | Does |
+|---|---|
+| Track | the 24-hour day, night dark, dusk warm, day light, the sun (by day) or the moon (by night) riding it at the hour. Click or drag: the hour follows the pointer to the minute, and the viewport and a paired game follow each frame it changes (`environment::set_hour`, one send a frame) |
+| Clock | the hour shown; `Sky's sun` when the map keeps the sky tag's own sun; `Custom sun` with **Reset** when the sun was dragged off the day's path |
+| Dawn, Noon, Dusk, Night | 06:30, 12:00, 17:30, 00:00 (`environment::PRESETS`); dropped when the viewport is narrow |
+| ▶ / ❚❚ | Play runs the day from the hour shown (cycle); Pause holds it there (static at that hour) (`set_playing`) |
+| Speed ▾ | how long a day takes: 1 min, 6 min, 24 min, 2 h or real time (`SPEEDS`, `set_speed`); a running day carries on from where it is |
+| Cycle type ▾ | Static, Cycle, Scripted (below); its tooltip says what each does |
+| ☁ and slider | the cloud cover, clear to overcast (`clouds.coverage`, `app::clouds::set_cover`), live while it drags; the cloud icon gives the map's own layer back |
+
+**The sun's handle.** The sun is drawn in the sky where it stands, the moon
+instead at night. Grab either and drag: the sun follows the pointer over
+the dome (`environment::set_sun`; the moon drags the sun to its opposite).
+Where the map's world puts the sun at some hour within 3 degrees
+(`hour_on_path` over the world's day, `PATH_SNAP_DEGREES`), the bar takes
+that hour; elsewhere the sun stands where it was dropped as a custom sun
+(static, a running cycle paused; saved as `sun {yaw, pitch}`) until
+**Reset** or a new hour. A click on the handle also selects the sun.
+
+On a scripted map the track is dimmed and names the script that moves the
+sun, when the map's scripts call `time_of_day_*`, `sun_*` or
+`cloud_cover_*` (`environment::scripted_by`, [haloscript.md](../../formats/hs/haloscript.md),
+"Host builtins"), so a campaign mission can change the time mid-mission.
+
+### Studio's preview
+
+Studio's own viewport draws the time of day on the level, with no game:
+the sun on the map's world (`day_cycle::World::sun_at`, the world from the
+map's `sky-world` item in `content/sky`, `environment::world_of_map`), the
+moon after sunset (`day_cycle::light_of`), the open sky's light and the
+painted sky darkening and warming through dusk to a cool night, and the
+cloud cover dimming the sun and greying the sky (`environment::preview`).
+One full-screen pass (`render/day_light.rs`) relights the native world's
+lightmapped picture by the light now over the light the bake holds: the
+surface normal from the depth buffer, `(0.45 ambient + 0.55 light n.l) /
+(0.45 + 0.55 n.l_tag)`, sky pixels by the sky's ratio, fogged ones leaning
+to the ambient by the map's fog. At the sky tag's own sun with no cloud
+set every ratio is 1 and the picture is the map's.
+
+| | Studio's preview | The paired game |
+|---|---|---|
+| Sun direction, rise and set | the map's world, as the game | the map's world |
+| Moon | casts at 0.3 of the sun (`PREVIEW_MOON`) so its direction reads | `moon.strength` (1/70) over the night floor and exposure |
+| Shadows | none: a facing term only | cascades |
+| Sky and fog | a tint ratio (night 0.14, `PREVIEW_NIGHT`; warm twilight) | the atmosphere model, `SkyTint`, fog tint |
+| Clouds | a dimming and greying by the cover | the volumetric layer |
+| Bounce | none | the live solve |
+
+The paired game is the real look.
+
+### The cycle and the save
+
+The Light lens's Environment section (View > Light, sky & atmosphere)
+shows the same state with the sun's path drawn over the day and the
+sub-panels of the game's own dials:
 
 ```text
  Environment                      ascension · saved
  [ Static | Cycle | Scripted ]
  |00:00 ░░░░░06:00▒▒▒▒▒▒12:00▒▒▒▒▒▒18:00░░░░░|   timeline, 0-24 h, drag
- Sunrise  Noon  Sunset  Night  [Sky's own]       presets (Static: the sky's sun)
+ Dawn  Noon  Dusk  Night  [Sky's own]             presets (Static: the sky's sun)
  Day length ──●── 24.0 min                       Cycle only
  Sun strength ──●── 1.00
  ┌ 17:30 · azimuth 172° · elevation 3° ──────┐   sun path: elevation over the
@@ -61,21 +125,18 @@ need none.
  ▸ Sky & atmosphere  ▸ Clouds  ▸ Fog & volumetrics  ▸ Lightmaps  ▸ Dynamic lights
 ```
 
-| Cycle type | Saved | On the game |
+| Cycle type | Saved | On the game, live and at every map load |
 |---|---|---|
-| Static (retail) | `hour`, or none: the sky's own sun | `sun.time` at the hour on the map's world, `sun.time.speed` 0; on a game without `sun.time`, the Sun strip's `render.sun` pose of the hour (`sun_cycle::pose`); none: `sun.time` NaN and `reset` |
-| Cycle | `period_minutes`, `start_hour` | `sun.time` at the start hour, then `sun.time.speed` = 24 / (minutes × 60) clock hours a game second (`environment::speed_of`); the game walks the day on its world ([agent-api-render-passes.md](../../extensions/agent/agent-api-render-passes.md)) |
-| Scripted | the type alone | `sun.time.speed` back to 0; the sun is the map's script's (`sun_set`, `sun_sweep`, [haloscript.md](../../formats/hs/haloscript.md)) |
+| Static (retail) | `hour`, a dragged `sun {yaw, pitch}`, or neither: the sky's own sun | `sun.time` at the hour on the map's world, `sun.time.speed` 0; a dragged sun as the Sun strip's yaw and pitch, which stop the clock; on a game without `sun.time`, the Sun strip's `render.sun` pose of the hour (`sun_cycle::pose`); neither: `sun.time` NaN and `reset` |
+| Cycle | `period_minutes`, `start_hour` | `sun.time` at the start hour, then `sun.time.speed` = 24 / (minutes × 60) clock hours a game second (`sky_light::environment::speed_of`); the game walks the day on its world ([agent-api-render-passes.md](../../extensions/agent/agent-api-render-passes.md)) |
+| Scripted | the type alone | `sun.time.speed` back to 0; the sun is the map's script's (`time_of_day_set`, `time_of_day_fade`, `sun_set`, `sun_sweep`, [haloscript.md](../../formats/hs/haloscript.md)) |
 
-The day's shape is the game's: sunrise 06:00 at yaw 0, noon overhead at
-yaw 90, sunset 18:00 at yaw 180, night below the horizon with the sun's
-light faded to 0. Between 06:00 and 18:00 the timeline is the Sun strip's
-time slider at `(hour - 6) / 12`. `strength` multiplies the day's light
-(the Sun strip's scale). A change goes on the game at once, under Lighting
-Dynamic, which a change chooses. Under Cycle the timeline's marker runs
-with Studio's clock from when the cycle was put on the game; the game's
-own hour is `render.sun`'s `cycle.hour`. **Cycle** is off, with the reason,
-on a game that lists no `sun.time.speed`.
+`strength` multiplies the day's light (the Sun strip's scale). A change
+goes on the game at once, under Lighting Dynamic, which a change chooses.
+Under Cycle the bar and the timeline run with Studio's clock from when the
+cycle was put on the draft; the game's own hour is `render.sun`'s
+`cycle.hour`. **Cycle** is off, with the reason, on a game that lists no
+`sun.time.speed`.
 
 The sub-panels gather the game's own dials by name (`environment::PANELS`)
 and draw them as the groups below do: Sky & atmosphere (`sky.*`, `atmo.*`,
@@ -87,9 +148,24 @@ says so.
 
 **Save environment** keeps the draft for the map through one trait,
 `environment::EnvironmentStore`, which one function picks
-(`environment::store`). The store in use is a JSON file a map,
-`<data root>/environment/<map>.json`; the `atmosphere` tag takes its place
-by a new store and that one function. **Revert** puts the saved one back.
+(`environment::store`), and its cloud fields through the cloud store
+(`app::clouds::CloudStore`, picked by `clouds::store`). The store in use is
+one JSON file a map, `<data root>/environment/<map>.json`
+(`sky_light::environment::EnvDoc`: `cycle`, `hour`, `sun`,
+`period_minutes`, `start_hour`, `strength`, `clouds`); the `atmosphere`
+tag takes the time's place by a new store and that one function, and the
+cloud tag the clouds' by a new `CloudStore`. **Revert** puts the saved one
+back.
+
+**At a map load** the game reads the same file
+(`game_render::sky_light_package::start_environment`, from the map load
+that installs the `content/sky` items) and puts its `Start` in force:
+`sun.time` and `sun.time.speed`, a dragged sun's angles, the strength and
+each saved cloud field over the layer (`sky_clouds::set_override`; fields
+the previous map set and this one does not go back to the layer's). A map
+with no file keeps its own sky; a file that does not read is logged once
+and changes nothing. `render.clouds`' `sky_light` answer carries the doc
+in force as `environment`.
 
 ## Bake
 

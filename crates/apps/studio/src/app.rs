@@ -50,6 +50,7 @@ pub mod look;
 pub mod inspect;
 pub mod light_inspect;
 pub mod light_sets;
+pub mod clouds;
 pub mod environment;
 pub mod place_tools;
 pub mod mesh_tool;

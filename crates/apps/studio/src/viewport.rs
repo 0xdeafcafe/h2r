@@ -8,6 +8,7 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod area;
 pub(crate) mod cinematics;
+pub(crate) mod daylight;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod blockout;
@@ -348,6 +349,10 @@ pub struct ViewportView {
     gizmo_disc: Option<([f32; 2], f32)>,
     /// The selection's label this frame (x0, y0, x1, y1) and its text.
     selection_chip: Option<([f32; 4], String)>,
+    /// The time-of-day bar and the sun's handle.
+    daylight: daylight::Daylight,
+    /// The time of day the picture previews, as last reckoned by [`Self::draw`].
+    day: Option<crate::app::environment::Preview>,
 }
 
 impl Default for ViewportView {
@@ -398,6 +403,8 @@ impl ViewportView {
             handle: [MoveType::NONE; 2],
             gizmo_disc: None,
             selection_chip: None,
+            daylight: Default::default(),
+            day: None,
         }
     }
 
@@ -477,6 +484,15 @@ impl ViewportView {
             crate::ui::sky::apply(vp, session.scene().map(|s| &s.atmosphere), &app.tags);
             self.sky_rev = Some(app.tags.rev());
         }
+        // The time of day, sun and cloud cover the map's environment draft
+        // has (docs/apps/studio/light-lens.md, "Studio's preview").
+        vp.set_day(self.day.map(|d| render::DayLight {
+            to_light: d.to_light,
+            light: d.light,
+            tag_to_sun: d.tag,
+            ambient: d.ambient,
+            sky: d.sky,
+        }));
         // The Modeling tool's in-place edits, redrawn over the sections
         // they came from (docs/tools/mesh-edit/modeling.md, "Interfaces").
         if world_changed || self.modeling_rev != Some(app.modeling_rev()) {
@@ -605,6 +621,7 @@ impl ViewportView {
             let _t = crate::perf::span("viewport.live");
             self.live_scene.shown(app)
         };
+        self.day = crate::app::environment::preview_now(app, std::time::Instant::now());
         let prepared = {
             let _t = crate::perf::span("viewport.render");
             self.prepare(gpu, app, &live, live_changed, app.session.camera(), px)
@@ -679,9 +696,11 @@ impl ViewportView {
         blockout::overlay(ui, app, &drawn_by, origin, size, underlay);
         // Scatter's area and points, and the selected launcher's arc.
         place_tools::overlay(ui, app, &drawn_by, origin, size);
+        // The time-of-day bar along the foot and the sun's handle in the sky.
+        let (over_day, using_day) = self.daylight.run(ui, app, origin, size, aspect);
         let (over_gizmo, using_gizmo) = (
-            over_gizmo || over_area || over_brush,
-            using_gizmo || using_area || using_brush,
+            over_gizmo || over_area || over_brush || over_day,
+            using_gizmo || using_area || using_brush || using_day,
         );
 
         let io = ui.io();
