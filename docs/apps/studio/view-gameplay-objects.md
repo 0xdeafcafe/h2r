@@ -163,10 +163,15 @@ An unsupported codec, missing track or invalid node keeps the model and a named 
 
 | Evidence | Display | Required inputs |
 |---|---|---|
-| Read | Solid arrow or wire push volume | A decoded shape, transform and supported force fields, with units and player applicability. H2 `phmo.txt` has the materials block at +0x40, material **row** phantom index +0x08 and the incompletely decoded +0x28 block (stride 0x68). None of these alone gives a launch vector. |
+| Read | Solid arrow or wire push volume | A decoded shape, transform and supported force fields, with units and player applicability. H2 `phmo.txt` has the materials block at +0x40, material **row** phantom index +0x08 and the phantom types at +0x28 (stride 0x68, push terms named but their force semantics unchecked; collision.md "Phantom types"). None of these alone gives a launch vector. |
 | Predicted route | Not drawn for H2 lifts (decision 5): nothing until the phantom forces are decoded, GO8's evidence gate. | The bots' `lift_kind` and `lift_link` edges supply endpoints only, with no flight time, entry velocities or apex. |
 | Predicted flight | Dashed arc, labelled entry, apex, ticks at 0.25 s and first contact. Separate standing, running and running-jump lines where their start velocities are known. | Use the supported shape, player profile, local axes, velocity caps, force flags and map gravity. Step at 30 Hz for the preview. Sweep segments against collision, stop at first hit or 10 s. Show walkable only for a supported surface outside kill volumes. A timeout ends open. Even with read coefficients this is a prediction. |
 | Measured ride | Thin white polyline beside the estimate, with sampled times | One attributed actor in one continuous game trace, from entry at this pad through exit and landing. Show the trace interval and map revision. Traffic heat cells supply no actor trajectory. |
+
+The passive overlay above reads the map. Studio's launcher tool
+([editor-scenario.md](editor-scenario.md), "Launchers") is separate: it
+draws the arc an author asks for, to a picked target, and writes the turn
+and the phantom speed that should give it.
 
 H3 `phmo.txt` has a phantom-types block at +0x34 with centre, axis, direction and orbit terms. Source fields require shape binding and force semantics. Where conversion drops push, the inspector says **source only, no push in play**. A predicted arc never promotes an unsupported source effect into gameplay.
 

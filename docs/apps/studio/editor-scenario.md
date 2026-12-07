@@ -419,6 +419,70 @@ The selection's widget marks what the gizmo moves:
 draws a selected flag in Move and Rotate and two selected weapons, and
 checks the label keeps off the gizmo.
 
+### Scatter
+
+**Scatter** (a fold under the Placement tool, `ui/place_tools.rs`) puts
+many entries of one palette item over an area. `viewport/scatter.rs` makes
+the points; `App::scatter_commit` (`app/place_tools.rs`) adds them.
+
+| Input | What it does |
+|---|---|
+| Item | A block (scenery, crates, weapons, equipment, vehicles, machines, spawns, netgame equipment) and its palette item. A block with no palette (spawns) copies the selected entry (**Copy selected**) |
+| Area | **Box** or **Circle**, dragged on the level with **Show on the level** on; a trigger **Volume**; a netgame **Flag**'s area |
+| Count / Density | A count, or entries per 100 square world units of the area's floor. At most 500 |
+| Spacing | The least distance across the floor between two points: a Poisson disc by dart throwing, 30 darts a point |
+| Yaw | Random, or one angle |
+| Upright / Normal | Stand upright, or tilt to the surface under the point |
+| Scale jitter | Scale 1 ± it (to 0.9), on a block with a scale |
+| Snap to ground | Rest on the first level surface below the area's top; a point with none is left out. Off: the area's floor |
+| Avoid | Keep this far from every other placement |
+| Seed, **Re-roll** | The same seed makes the same points; Re-roll draws the next seed |
+
+The level shows the area's outline and each point while the section is
+open. **Place N** adds every point as one undo step and selects them. A
+scatter that falls short (crowded, no ground) says how many and why.
+
+### Launchers
+
+**Launcher** (the next fold) aims a gravity lift, jump pad or any placement
+that turns at a point: select it, **Pick target**, click the level. The
+level draws the arc, the landing marker and the apex handle; dragging the
+landing marker or the apex handle solves again. **Aim launcher** writes it.
+
+An H2 launcher pushes through its physics model's phantom types
+([collision.md](../../formats/tags/collision.md), "Phantom types"): each
+material names one (`materials[k].phantom_type`), and a shape of that
+material is a push volume. **Aim launcher** writes two things:
+
+| Write | Where | Undo |
+|---|---|---|
+| The turn | The placement's rotation (or facing): its push axis (**Up**, or **Forward**) along the launch (`launch::aim`) | One scenario step |
+| The speed | `phmo` `phantom_types[i].direction_max_velocity` of the used phantom type with the highest speed | One tag step |
+
+Every placement of the same object shares its `phmo`; the section counts
+the others. The push terms are named from the public phmo layout; that the
+engine treats `direction_max_velocity` as the speed along the placement's
+axis is not yet checked against a ride.
+
+The solve (`viewport/launch.rs`): gravity 4.1712594 wu/s²
+([object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
+"Air control"), apex over the higher end (default a quarter of the distance
+across, at least 0.25), stepped at 30 ticks a second with gravity taken
+before the move, so the launch is half a tick of gravity faster than the
+continuous arc. The arc is swept against the level: red from the first
+surface it meets before the landing. A flight past 10 s is refused.
+
+| Agent call | What it does |
+|---|---|
+| `place.scatter` `{item, area, count\|density, spacing, yaw, align, scale_jitter, ground, avoid, seed, preview}` | The points (and with `preview` nothing else), or adds them as one undo step |
+| `place.launcher` `{block, index, target, apex, axis, gravity, preview}` | The launch, its path, its first hit and the phantom type; unless `preview`, the turn and the speed |
+
+Tests: `viewport::scatter::tests` (spacing, count and density, seed,
+ground snap on an invented floor, align, avoid, area kinds),
+`viewport::launch::tests` (the stepped arc lands on the target, wall
+clearance, aim) and `api::tests::place_tests` (both calls, one undo step,
+the speed in the phantom of `fixture::fixture_with_launcher`).
+
 ### What the viewport shows, and what it does not yet
 
 `scenario_edit::scene` builds the map's art when it opens, from your own

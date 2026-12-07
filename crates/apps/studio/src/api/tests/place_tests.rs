@@ -1,0 +1,265 @@
+//! `place.scatter` and `place.launcher` over the invented map with a level
+//! of our own (it has no BSP): a flat floor, a wall, and the invented
+//! scenery whose physics model pushes (`fixture::fixture_with_launcher`).
+
+use scenario_edit::geometry::{self, Tri};
+
+use super::*;
+use crate::viewport::launch;
+
+fn flat(z: f32) -> Vec<Tri> {
+    let c = |x: f32, y: f32| [x, y, z];
+    let n = [0.0, 0.0, 1.0];
+    vec![
+        Tri { p: [c(-100.0, -100.0), c(100.0, -100.0), c(100.0, 100.0)], n },
+        Tri { p: [c(-100.0, -100.0), c(100.0, 100.0), c(-100.0, 100.0)], n },
+    ]
+}
+
+/// A wall across x = `x` from the floor to `height`.
+fn wall(x: f32, height: f32) -> Vec<Tri> {
+    let n = [-1.0, 0.0, 0.0];
+    vec![
+        Tri { p: [[x, -50.0, 0.0], [x, 50.0, 0.0], [x, 50.0, height]], n },
+        Tri { p: [[x, -50.0, 0.0], [x, 50.0, height], [x, -50.0, height]], n },
+    ]
+}
+
+/// The invented map over `world`, its blocks free to grow.
+fn level(t: &Temp, world: Vec<Tri>) -> (Api, App) {
+    let mut app = app(t);
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.session.set_world_for_tests(world);
+    (Api::new(), app)
+}
+
+/// The invented map whose scenery is a launcher, over `world`.
+fn launcher_level(t: &Temp, world: Vec<Tri>) -> (Api, App) {
+    let (mut api, mut app) = level(t, Vec::new());
+    let map = t.path("launcher.map");
+    std::fs::write(&map, fixture::fixture_with_launcher()).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    app.dispatch(Action::SetAllowGrowth(true));
+    app.session.set_world_for_tests(world);
+    (api, app)
+}
+
+fn vec3(v: &Value) -> [f32; 3] {
+    let a = v.as_array().unwrap_or_else(|| panic!("{v}"));
+    [0, 1, 2].map(|i| a[i].as_f64().unwrap() as f32)
+}
+
+fn weapons(app: &App) -> usize {
+    app.session.scenario().unwrap().block(BlockKind::Weapons).len()
+}
+
+fn scatter(over: Value) -> Value {
+    let mut p = json!({
+        "item": {"block": "weapons", "palette": 0},
+        "area": {"box": {"min": [0, 0, -1], "max": [20, 20, 5]}},
+        "count": 12,
+        "spacing": 2,
+        "seed": 3,
+    });
+    for (k, v) in over.as_object().unwrap() {
+        p[k] = v.clone();
+    }
+    p
+}
+
+#[test]
+fn scatter_previews_then_places_every_point_as_one_undo_step() {
+    let t = Temp::new("place-scatter");
+    let (mut api, mut app) = level(&t, flat(1.0));
+    let before = weapons(&app);
+
+    let preview = call(&mut api, &mut app, m::PLACE_SCATTER, scatter(json!({"preview": true})));
+    assert_eq!(weapons(&app), before, "a preview changes nothing");
+    assert_eq!(preview["placed"], Value::Null);
+    let points = preview["points"].as_array().unwrap().clone();
+    assert_eq!(points.len(), 12, "{preview}");
+    // Ground snap: on the invented floor at z = 1.
+    for p in &points {
+        assert!((vec3(&p["position"])[2] - 1.0).abs() < 1e-4, "{p}");
+    }
+    // Poisson spacing across the floor.
+    for (i, a) in points.iter().enumerate() {
+        for b in &points[i + 1..] {
+            let (a, b) = (vec3(&a["position"]), vec3(&b["position"]));
+            assert!((a[0] - b[0]).hypot(a[1] - b[1]) >= 2.0);
+        }
+    }
+
+    let placed = call(&mut api, &mut app, m::PLACE_SCATTER, scatter(json!({})));
+    assert_eq!(placed["points"], preview["points"], "the same seed places the previewed points");
+    let indices: Vec<usize> = placed["placed"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect();
+    assert_eq!(indices, (before..before + 12).collect::<Vec<_>>());
+    assert_eq!(weapons(&app), before + 12);
+    assert_eq!(app.session.selection().len(), 12, "the new entries are selected");
+    let s = app.session.scenario().unwrap();
+    for (k, &i) in indices.iter().enumerate() {
+        let at = s.get(BlockKind::Weapons, i, "position").unwrap().as_vec3().unwrap();
+        assert_eq!(at, vec3(&points[k]["position"]));
+        assert_eq!(s.get(BlockKind::Weapons, i, "palette index").unwrap().as_int(), Some(0));
+        assert_eq!(s.get(BlockKind::Weapons, i, "name index").unwrap().as_int(), Some(-1));
+    }
+    // One undo takes all of them back.
+    app.dispatch(Action::Undo);
+    assert_eq!(weapons(&app), before);
+}
+
+#[test]
+fn scatter_repeats_by_seed_counts_by_density_and_jitters_scale() {
+    let t = Temp::new("place-scatter-seed");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let a = call(&mut api, &mut app, m::PLACE_SCATTER, scatter(json!({"preview": true})));
+    let b = call(&mut api, &mut app, m::PLACE_SCATTER, scatter(json!({"preview": true})));
+    assert_eq!(a["points"], b["points"]);
+    let reroll = a["reroll"].clone();
+    let c = call(&mut api, &mut app, m::PLACE_SCATTER, scatter(json!({"preview": true, "seed": reroll})));
+    assert_ne!(a["points"], c["points"]);
+
+    // 400 square units at 3 per 100.
+    let d = call(
+        &mut api,
+        &mut app,
+        m::PLACE_SCATTER,
+        json!({"item": {"block": "weapons"}, "area": {"box": {"min": [0, 0, -1], "max": [20, 20, 5]}},
+               "density": 3, "spacing": 0.5, "scale_jitter": 0.25, "yaw": 90, "preview": true}),
+    );
+    assert_eq!(d["wanted"], 12);
+    let points = d["points"].as_array().unwrap();
+    assert_eq!(points.len(), 12);
+    for p in points {
+        let scale = p["scale"].as_f64().unwrap();
+        assert!((0.75..=1.25).contains(&scale), "{p}");
+        assert!((p["ypr"][0].as_f64().unwrap() - 90.0).abs() < 1e-3, "{p}");
+    }
+}
+
+#[test]
+fn scatter_takes_a_circle_and_a_trigger_volume_and_refuses_what_it_cannot_do() {
+    let t = Temp::new("place-scatter-areas");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let circle = call(
+        &mut api,
+        &mut app,
+        m::PLACE_SCATTER,
+        scatter(json!({"area": {"circle": {"center": [5, 5, 0], "radius": 4}}, "spacing": 0.5, "preview": true})),
+    );
+    for p in circle["points"].as_array().unwrap() {
+        let at = vec3(&p["position"]);
+        assert!((at[0] - 5.0).hypot(at[1] - 5.0) <= 4.0 + 1e-3);
+    }
+    // The invented map has no trigger volume.
+    let r = api.call(&mut app, m::PLACE_SCATTER, scatter(json!({"area": {"volume": 0}, "preview": true})));
+    assert_eq!(code_of(r), code::INVALID_PARAMS);
+    for bad in [
+        json!({"area": {"box": {"min": [0, 0, 0], "max": [1, 1, 1]}, "circle": {"center": [0, 0, 0], "radius": 1}}}),
+        json!({"count": 3, "density": 1}),
+        json!({"count": 0}),
+        json!({"spacing": -1}),
+        json!({"align": "sideways"}),
+        json!({"scale_jitter": 2}),
+        json!({"item": {"block": "weapons", "palette": 9}}),
+        // Spawn points have no palette: a copy of one is needed.
+        json!({"item": {"block": "starting_locations"}}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::PLACE_SCATTER, scatter(bad.clone()))), code::INVALID_PARAMS, "{bad}");
+    }
+    // A copy of a spawn point scatters.
+    let spawns = call(
+        &mut api,
+        &mut app,
+        m::PLACE_SCATTER,
+        scatter(json!({"item": {"block": "starting_locations", "like": 0}, "count": 3})),
+    );
+    assert_eq!(spawns["placed"].as_array().unwrap().len(), 3);
+    // No ground in the area: nothing to place.
+    let r = api.call(&mut app, m::PLACE_SCATTER, scatter(json!({"area": {"box": {"min": [0, 0, 5], "max": [9, 9, 9]}}})));
+    assert_eq!(code_of(r), code::REFUSED);
+}
+
+#[test]
+fn scatter_keeps_clear_of_other_placements() {
+    let t = Temp::new("place-scatter-avoid");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let others: Vec<[f32; 3]> = app.session.markers().iter().map(|m| m.position).collect();
+    let r = call(
+        &mut api,
+        &mut app,
+        m::PLACE_SCATTER,
+        scatter(json!({"area": {"box": {"min": [-10, -10, -5], "max": [15, 15, 9]}}, "avoid": 2, "count": 30, "spacing": 0.5, "ground": false, "preview": true})),
+    );
+    for p in r["points"].as_array().unwrap() {
+        let at = vec3(&p["position"]);
+        for o in &others {
+            assert!((at[0] - o[0]).hypot(at[1] - o[1]) >= 2.0, "{at:?} near {o:?}");
+        }
+    }
+}
+
+#[test]
+fn a_launcher_preview_solves_the_arc_and_finds_a_wall() {
+    let t = Temp::new("place-launcher-preview");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    // Weapon 0 of the invented map, rested on the floor.
+    app.dispatch(Action::MovePlacement { block: BlockKind::Weapons, index: 0, position: [0.0, 0.0, 0.0], ypr: None });
+    let rotation = |app: &App| app.session.scenario().unwrap().get(BlockKind::Weapons, 0, "rotation").unwrap().as_vec3();
+    let turned = rotation(&app);
+    let p = json!({"block": "weapons", "index": 0, "target": [12, 0, 0], "apex": 1.5, "preview": true});
+    let r = call(&mut api, &mut app, m::PLACE_LAUNCHER, p.clone());
+    assert_eq!(r["clear"], true, "{r}");
+    assert_eq!(r["written"], Value::Null);
+    assert!((r["apex"].as_f64().unwrap() - 1.5).abs() < 1e-4);
+    // The path's stepped arc comes down on the target.
+    let path: Vec<[f32; 3]> = r["path"].as_array().unwrap().iter().map(vec3).collect();
+    let seg = path.windows(2).find(|s| s[1][2] < s[0][2] && s[0][2] >= 0.0 && s[1][2] <= 0.0).expect("it comes down");
+    let k = seg[0][2] / (seg[0][2] - seg[1][2]);
+    let x = seg[0][0] + (seg[1][0] - seg[0][0]) * k;
+    assert!((x - 12.0).abs() < 0.02, "landed at {x}");
+    // Nothing was written.
+    assert_eq!(rotation(&app), turned);
+
+    app.session.set_world_for_tests([flat(0.0), wall(6.0, 3.0)].concat());
+    let r = call(&mut api, &mut app, m::PLACE_LAUNCHER, p);
+    assert_eq!(r["clear"], false);
+    assert!((vec3(&r["blocked_at"])[0] - 6.0).abs() < 1e-3, "{r}");
+    // A flight past ten seconds is refused.
+    let far = json!({"block": "weapons", "index": 0, "target": [12, 0, 0], "apex": 400, "preview": true});
+    assert_eq!(code_of(api.call(&mut app, m::PLACE_LAUNCHER, far)), code::REFUSED);
+    let missing = json!({"block": "weapons", "index": 9, "target": [12, 0, 0]});
+    assert_eq!(code_of(api.call(&mut app, m::PLACE_LAUNCHER, missing)), code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_launcher_is_turned_along_the_launch_and_its_phantom_takes_the_speed() {
+    let t = Temp::new("place-launcher-write");
+    let (mut api, mut app) = launcher_level(&t, flat(5.0));
+    let target = [15.0, 9.0, 5.0];
+    let r = call(&mut api, &mut app, m::PLACE_LAUNCHER, json!({"index": 0, "target": target, "apex": 2}));
+    assert_eq!(r["phantom_type"], 0, "{r}");
+    assert_eq!(r["phmo"], "phmo:objects\\test\\crate_phmo");
+    assert!((r["phantom"]["direction_max_velocity"].as_f64().unwrap() - f64::from(fixture::LAUNCHER_SPEED)).abs() < 1e-6);
+    assert_eq!(r["written"], json!({"rotation": true, "speed": true}), "{r}");
+    assert_eq!(r["shared"], 0);
+
+    // The launcher's up points along the launch.
+    let ypr = app.session.scenario().unwrap().get(BlockKind::Scenery, 0, "rotation").unwrap().as_vec3().unwrap();
+    let up = geometry::rotation(ypr)[2];
+    let dir = vec3(&r["direction"]);
+    assert!((0..3).all(|k| (up[k] - dir[k]).abs() < 1e-4), "{up:?} {dir:?}");
+    // The phantom's speed is the launch's.
+    let speed = r["speed"].as_f64().unwrap() as f32;
+    let info = app.launcher_info(BlockKind::Scenery, 0).unwrap();
+    let written = info.phantom().unwrap().direction_max_velocity.unwrap();
+    assert!((written - speed).abs() < 1e-5, "{written} {speed}");
+    // The solve under the game's gravity lands on the target.
+    let l = launch::solve(vec3(&r["from"]), target, Some(2.0), launch::GRAVITY).unwrap();
+    assert!((l.speed - speed).abs() < 1e-5);
+
+    // A launcher that cannot push: the weapon turns, and says why the speed was not written.
+    let r = call(&mut api, &mut app, m::PLACE_LAUNCHER, json!({"block": "weapons", "index": 0, "target": target}));
+    assert_eq!(r["written"], json!({"rotation": true, "speed": false}));
+    assert!(r["why"].as_str().unwrap().contains("physics model"), "{r}");
+}

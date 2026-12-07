@@ -74,6 +74,7 @@ mod new_map_tests;
 mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
+mod place_tests;
 mod update_tests;
 
 struct Temp(PathBuf);

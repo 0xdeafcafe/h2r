@@ -198,7 +198,7 @@ by the spacing of consecutive blocks across all 2,273 retail tags.
 
 | Offset | Block | Element | Evidence |
 |---|---|---|---|
-| `+0x28` | unmodelled, stride varies (nested children) | count kept | D |
+| `+0x28` | phantom types (see "Phantom types") | 0x68 | D |
 | `+0x30` | node edges (constraints between two nodes; see "Constraints") | 0x18 | E (`0x001d6630`, `0x001d77d0`), V |
 | `+0x38` | rigid bodies | 0x90 | E, V |
 | `+0x40` | materials | 12 (name, word, `i16`, `u16`) | V |
@@ -253,6 +253,24 @@ touches a vertex).
 Shape types (E, `0x001eaf30`): 0 sphere, 1 pill, 2 box, 3 triangle, 4
 polyhedron, 5 (0xb0 block, never seen), 6 (0x20 block), 0xe list, 0xf mopp.
 Names for 5 and 6 are positional only.
+
+### Phantom types
+
+A phantom type (`+0x28`, 0x68 bytes) is a push volume's force: a material's
+`phantom_type` (`+0x40` element `+8`, `i16`, -1 for none) indexes it, and a
+shape of that material pushes what enters it. Gravity lifts and launchers
+are scenery whose model's shapes are phantoms.
+
+| Offset | Field | Evidence |
+|---|---|---|
+| `+0x1c` | linear dead radius | D (public layout name) |
+| `+0x20`, `+0x24` | centre acceleration, centre max velocity | D |
+| `+0x28`, `+0x2c` | axis acceleration, axis max velocity | D |
+| `+0x30`, `+0x34` | direction acceleration, direction max velocity (wu/s) | D |
+
+The names follow the public Halo 2 phmo layout; no engine routine examined
+here reads them yet. Studio's launcher tool writes `direction_max_velocity`
+([editor-scenario.md](../../apps/studio/editor-scenario.md), "Launchers").
 
 ### Rigid bodies (0x90 bytes)
 
@@ -462,7 +480,7 @@ differs); rings have at most 8 vertices. Halo 1's data meets all of it
   against the engine), the BSP physics slot's `+0x30` datum,
   `flags` of pathfinding spheres and leaves/surfaces beyond the bits the engine
   tests, and the engine's use of regions, nodes and pathfinding spheres.
-- `phmo`: the block at `+0x28`; node edge word `+0` and its strings;
+- `phmo`: what the engine does with each phantom-type term; node edge word `+0` and its strings;
   constraint types 0, 3, 4 and 5 beyond their strides, and the frames'
   leading float; who sets biped physics mode 3; the type-5/triangle layouts beyond stride and Havok offset
   (no disc instance); the type-6 shape; rigid-body bytes `+0x18..+0x38` and

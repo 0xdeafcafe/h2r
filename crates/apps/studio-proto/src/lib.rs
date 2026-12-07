@@ -568,6 +568,10 @@ pub mod method {
     pub const TOOL_FACE: &str = "tool.face";
     pub const TOOL_PLACE: &str = "tool.place";
     pub const TOOL_READOUT: &str = "tool.readout";
+    // Scatter and launchers (api/place.rs; docs/apps/studio/editor-scenario.md,
+    // "Scatter" and "Launchers").
+    pub const PLACE_SCATTER: &str = "place.scatter";
+    pub const PLACE_LAUNCHER: &str = "place.launcher";
 
     pub const MARKERS_LIST: &str = "markers.list";
     pub const MARKERS_RENDER: &str = "markers.render";

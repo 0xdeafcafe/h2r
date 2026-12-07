@@ -1,0 +1,288 @@
+//! Scatter and the launcher over the World (docs/apps/studio/editor-scenario.md,
+//! "Scatter" and "Launchers"): the scatter's area and its points before
+//! they are placed, and the selected launcher's arc with its landing
+//! marker and apex handle. The pointer draws a box or a circle on the
+//! level, sets the launcher's target with a click, and drags the landing
+//! marker (the arc solves again under it) or the apex handle (up and down).
+//! The state and the writes are `app::place_tools`.
+
+use dear_imgui_rs::{MouseButton, Ui};
+use scenario_edit::geometry::{self, Camera, Vec3};
+
+use super::{Pointer, Press, launch, scatter::Region};
+use crate::app::App;
+use crate::app::place_tools::{AreaKind, Handle};
+use crate::ui::controls;
+
+const ACCENT: [f32; 4] = crate::theme::ACCENT;
+const POINT: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
+const ARC: [f32; 4] = [0.55, 0.90, 0.60, 0.95];
+const BLOCKED: [f32; 4] = [1.0, 0.35, 0.30, 0.95];
+const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
+/// How near a handle the pointer is to take it, pixels.
+const HANDLE_REACH: f32 = 9.0;
+/// How far under and over the drawn box's corners the ground may be.
+const BOX_BELOW: f32 = 2.0;
+const BOX_ABOVE: f32 = 6.0;
+
+/// World points to screen points on the picture.
+struct Screen<'a> {
+    camera: &'a Camera,
+    aspect: f32,
+    origin: [f32; 2],
+    size: [f32; 2],
+}
+
+impl Screen<'_> {
+    fn at(&self, p: Vec3) -> Option<[f32; 2]> {
+        let s = self.camera.project(p, self.aspect)?;
+        Some([self.origin[0] + s[0] * self.size[0], self.origin[1] + s[1] * self.size[1]])
+    }
+}
+
+fn dist(a: [f32; 2], b: [f32; 2]) -> f32 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// The area a drag from `from` to `to` draws.
+pub(crate) fn drawn_region(kind: AreaKind, from: Vec3, to: Vec3) -> Option<Region> {
+    match kind {
+        AreaKind::Box => Some(Region::Box {
+            min: [from[0].min(to[0]), from[1].min(to[1]), from[2].min(to[2]) - BOX_BELOW],
+            max: [from[0].max(to[0]), from[1].max(to[1]), from[2].max(to[2]) + BOX_ABOVE],
+        }),
+        AreaKind::Circle => {
+            let radius = (to[0] - from[0]).hypot(to[1] - from[1]);
+            Some(Region::Circle { center: from, radius, height: radius.max(BOX_ABOVE) })
+        }
+        AreaKind::Volume | AreaKind::Flag => None,
+    }
+}
+
+/// The point on the vertical line through `at` nearest the pointer's ray.
+fn on_vertical(pointer: &Pointer, at: Vec3) -> f32 {
+    let (o, d) = (pointer.ray.origin, pointer.ray.dir);
+    // Closest points of o + t·d and at + s·z.
+    let w = geometry::sub(o, at);
+    let (b, dd) = (d[2], geometry::dot(d, d));
+    let (dw, zw) = (geometry::dot(d, w), w[2]);
+    let den = dd - b * b;
+    if den.abs() < 1e-6 {
+        return at[2];
+    }
+    at[2] + (dd * zw - b * dw) / den
+}
+
+/// The pointer while Scatter is armed or the launcher's arc is shown.
+/// Answers whether the tools took it (the ordinary tools then skip this
+/// frame).
+pub(crate) fn input(ui: &Ui, app: &mut App, pointer: &Pointer, press: Press, hovered: bool, size: [f32; 2]) -> bool {
+    let inside = hovered && pointer.uv.iter().all(|c| (0.0..=1.0).contains(c));
+    let down = ui.is_mouse_down(MouseButton::Left);
+    let hit = || app.session.surface_hit_visible(&pointer.ray, &app.layers);
+
+    // The launcher: pick a target, or drag a handle.
+    let launcher = app.place_tools.launcher;
+    if launcher.picking && press.cancel {
+        app.place_tools.launcher.picking = false;
+        return true;
+    }
+    if launcher.picking && press.pressed && inside {
+        if let Some(at) = hit() {
+            app.place_tools.launcher.of = app.session.selected();
+            app.place_tools.launcher.target = Some(at);
+            app.place_tools.launcher.picking = false;
+        }
+        return true;
+    }
+    if let Some(handle) = launcher.dragging {
+        if press.released || !down {
+            app.place_tools.launcher.dragging = None;
+        } else if let (Some(target), Some(t)) = (launcher.target, app.session.selected_transform()) {
+            match handle {
+                Handle::Landing => {
+                    if let Some(at) = hit() {
+                        app.place_tools.launcher.target = Some(at);
+                    }
+                }
+                Handle::Apex => {
+                    let from = launch::launch_point(app.session.world().0, t.position);
+                    let mid = geometry::scale(geometry::add(from, target), 0.5);
+                    let z = on_vertical(pointer, mid);
+                    let over = (z - from[2].max(target[2])).max(launch::MIN_APEX);
+                    app.place_tools.launcher.apex = Some(over);
+                }
+            }
+        }
+        crate::perf::keep_drawing("launcher handle");
+        return true;
+    }
+    let shown = app.place_tools.shown_launcher(app.session.selected()).is_some();
+    if press.pressed && inside && shown
+        && let Some(target) = launcher.target
+        && let Some(t) = app.session.selected_transform()
+        && let Ok(plan) = app.launcher_plan(t.position, t.ypr()[0], target, launcher.apex, launcher.axis, launch::GRAVITY)
+    {
+        let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
+        let on = |p: Vec3| {
+            pointer
+                .camera
+                .project(p, pointer.aspect)
+                .is_some_and(|s| dist([s[0] * size[0], s[1] * size[1]], here) <= HANDLE_REACH)
+        };
+        let apex = apex_point(&plan.launch);
+        let handle = if on(target) {
+            Some(Handle::Landing)
+        } else if on(apex) {
+            Some(Handle::Apex)
+        } else {
+            None
+        };
+        if handle.is_some() {
+            app.place_tools.launcher.dragging = handle;
+            return true;
+        }
+    }
+
+    // Scatter: drag a box or a circle on the level.
+    let tool = &app.place_tools.scatter;
+    if !tool.armed || !matches!(tool.kind, AreaKind::Box | AreaKind::Circle) {
+        return false;
+    }
+    let kind = tool.kind;
+    if let Some(from) = tool.drawing {
+        if let Some(to) = hit() {
+            app.place_tools.scatter.region = drawn_region(kind, from, to);
+        }
+        if press.released || !down {
+            app.place_tools.scatter.drawing = None;
+        }
+        crate::perf::keep_drawing("scatter area");
+        return true;
+    }
+    if press.pressed && inside
+        && let Some(at) = hit()
+    {
+        app.place_tools.scatter.drawing = Some(at);
+        app.place_tools.scatter.region = drawn_region(kind, at, at);
+        return true;
+    }
+    false
+}
+
+/// The apex of the arc: halfway across, at its height.
+fn apex_point(l: &launch::Launch) -> Vec3 {
+    // The highest point is where the vertical speed (less the half tick
+    // the solve adds) runs out.
+    let up = l.velocity[2] - l.gravity * launch::TICK / 2.0;
+    let t = (up / l.gravity).max(0.0);
+    [l.from[0] + l.velocity[0] * t, l.from[1] + l.velocity[1] * t, l.apex]
+}
+
+/// The scatter's area and points, and the launcher's arc, over the
+/// picture `camera` drew.
+pub(crate) fn overlay(ui: &Ui, app: &mut App, camera: &Camera, origin: [f32; 2], size: [f32; 2]) {
+    let s = Screen { camera, aspect: size[0] / size[1].max(1.0), origin, size };
+    let list = ui.get_window_draw_list();
+    let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
+    let mut chips: Vec<String> = Vec::new();
+
+    if app.place_tools.scatter.armed
+        && let Some(region) = app.place_tools.scatter.region.clone()
+    {
+        let outline: Vec<[f32; 2]> = region.outline().into_iter().filter_map(|p| s.at(p)).collect();
+        for w in 0..outline.len() {
+            let (a, b) = (outline[w], outline[(w + 1) % outline.len()]);
+            list.add_line(a, b, ACCENT).thickness(2.0).build();
+        }
+        let (count, short) = match app.scatter_preview() {
+            Some(points) => {
+                for p in &points.points {
+                    if let Some(c) = s.at(p.at) {
+                        list.add_circle(c, 3.0, POINT).filled(true).build();
+                        if let Some(tip) = s.at(geometry::add(p.at, geometry::scale(geometry::rotation(p.ypr)[0], 0.4))) {
+                            list.add_line(c, tip, POINT).thickness(1.0).build();
+                        }
+                    }
+                }
+                (points.points.len(), points.short())
+            }
+            None => (0, None),
+        };
+        chips.push(short.unwrap_or_else(|| format!("Scatter: {count} points")));
+    }
+
+    let launcher = app.place_tools.launcher;
+    let shown = app.place_tools.shown_launcher(app.session.selected()).is_some();
+    if let (true, Some(target), Some(t)) = (shown, launcher.target, app.session.selected_transform()) {
+        match app.launcher_plan(t.position, t.ypr()[0], target, launcher.apex, launcher.axis, launch::GRAVITY) {
+            Ok(plan) => {
+                let red_from = plan.clearance.blocked.map_or(usize::MAX, |(i, _)| i);
+                for (i, seg) in plan.path.windows(2).enumerate() {
+                    if let (Some(a), Some(b)) = (s.at(seg[0]), s.at(seg[1])) {
+                        let colour = if i >= red_from { BLOCKED } else { ARC };
+                        list.add_line(a, b, colour).thickness(2.0).build();
+                    }
+                }
+                if let Some(c) = s.at(target) {
+                    list.add_circle(c, 7.0, ACCENT).thickness(2.0).build();
+                    list.add_circle(c, 2.5, ACCENT).filled(true).build();
+                    controls::record_overlay_block("landing marker", [c[0] - 7.0, c[1] - 7.0], [14.0, 14.0]);
+                }
+                if let Some(c) = s.at(apex_point(&plan.launch)) {
+                    list.add_rect([c[0] - 4.0, c[1] - 4.0], [c[0] + 4.0, c[1] + 4.0], ACCENT).filled(true).build();
+                    controls::record_overlay_block("apex handle", [c[0] - 4.0, c[1] - 4.0], [8.0, 8.0]);
+                }
+                if let Some((_, at)) = plan.clearance.blocked
+                    && let Some(c) = s.at(at)
+                {
+                    list.add_circle(c, 5.0, BLOCKED).thickness(2.0).build();
+                }
+                let l = &plan.launch;
+                let mut text = format!("{:.2} wu/s at {:.0}°, {:.2} s", l.speed, l.elevation, l.flight);
+                if let Some((_, at)) = plan.clearance.blocked {
+                    text.push_str(&format!(" · hits the level at {:.1}, {:.1}, {:.1}", at[0], at[1], at[2]));
+                }
+                chips.push(text);
+            }
+            Err(e) => chips.push(format!("Launcher: {e}")),
+        }
+    } else if launcher.picking {
+        chips.push("Click the level where the launch should land (Esc stops)".into());
+    }
+
+    let room = (size[0] - 30.0).max(40.0);
+    let mut y = origin[1] + size[1] - 26.0;
+    for text in chips {
+        let shown = controls::fit_text(ui, &text, room);
+        let [w, h] = ui.calc_text_size(&shown);
+        let at = [origin[0] + 10.0, y];
+        list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], CHIP_FILL)
+            .filled(true)
+            .rounding(4.0)
+            .build();
+        list.add_text(at, CHIP_TEXT, &shown);
+        controls::record_overlay(&shown, at, [w, h]);
+        y -= 24.0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_draws_a_box_with_room_for_ground_and_a_circle_from_its_centre() {
+        let Some(Region::Box { min, max }) = drawn_region(AreaKind::Box, [4.0, 1.0, 2.0], [0.0, 3.0, 1.0]) else {
+            panic!("a box");
+        };
+        assert_eq!(min, [0.0, 1.0, 1.0 - BOX_BELOW]);
+        assert_eq!(max, [4.0, 3.0, 2.0 + BOX_ABOVE]);
+        let Some(Region::Circle { center, radius, .. }) = drawn_region(AreaKind::Circle, [1.0, 1.0, 0.0], [4.0, 5.0, 0.0]) else {
+            panic!("a circle");
+        };
+        assert_eq!((center, radius), ([1.0, 1.0, 0.0], 5.0));
+        assert!(drawn_region(AreaKind::Volume, [0.0; 3], [1.0; 3]).is_none());
+    }
+}
