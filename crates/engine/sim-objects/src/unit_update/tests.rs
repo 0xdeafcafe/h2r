@@ -65,9 +65,8 @@ pub(super) struct Host {
     grenade_steps: Option<std::sync::Arc<crate::grenade_steps::GrenadeSteps>>,
     grenade_format: Option<sim_tags::formats::TagFormat>,
     grenade_model: Option<crate::movement::MovementModel>,
-    /// The detach seam: the button, the path of every definition, the
+    /// The detach seam: the path of every definition, the
     /// turret's rounds, and what the apply was given.
-    action: bool,
     path: Option<String>,
     ammo: crate::detach_rules::Ammo,
     applied: Vec<(Datum, Datum, crate::detach_rules::Detach)>,
@@ -82,9 +81,6 @@ impl UnitHost for Host {
     }
     fn tick_seconds(&self) -> f32 {
         self.dt
-    }
-    fn action_held(&self, _: Datum) -> bool {
-        self.action
     }
     fn tag_path(&self, _: Datum) -> Option<String> {
         self.path.clone()
@@ -1411,8 +1407,7 @@ fn the_clamp_pulls_a_direction_past_the_yaw_limit_back_to_it() {
 // The turret detach trigger (`detach`).
 
 mod detach_tests {
-    use std::collections::BTreeMap;
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
 
     use sim_tags::formats::TagFormat;
 
@@ -1452,28 +1447,34 @@ mod detach_tests {
         h.rec(unit).set_field(ObjectCore::PARENT, turret);
         h.rec(unit).set_unit_field(UnitPart::SEAT, 0);
         h.rec(unit).set_unit_field(UnitPart::PLAYER, Datum(3));
-        h.action = true;
+        press(h, unit, true);
         h.path = Some("turret".into());
         h.ammo = Ammo { loaded: 40, reserve: 120 };
         (unit, turret)
     }
 
-    fn tick(h: &mut Host, unit: Datum, counts: &Mutex<BTreeMap<u32, u16>>, format: TagFormat) {
-        block_on(detach::hold(h, unit, counts, &rules(), |_| format));
+    /// The player's input writing the action into the unit's control flags.
+    fn press(h: &mut Host, unit: Datum, down: bool) {
+        let flags = h.rec(unit).unit_field(UnitPart::CONTROL_FLAGS);
+        let flags = if down { flags | detach::ACTION } else { flags & !detach::ACTION };
+        h.rec(unit).set_unit_field(UnitPart::CONTROL_FLAGS, flags);
+    }
+
+    fn tick(h: &mut Host, unit: Datum, format: TagFormat) {
+        block_on(detach::hold(h, unit, &rules(), |_| format));
     }
 
     #[test]
     fn the_action_held_for_the_rules_ticks_detaches_with_the_turrets_rounds() {
         let mut h = Host::default();
         let (unit, turret) = seated(&mut h);
-        let counts = Mutex::default();
-        tick(&mut h, unit, &counts, TagFormat::Halo3);
-        tick(&mut h, unit, &counts, TagFormat::Halo3);
+        tick(&mut h, unit, TagFormat::Halo3);
+        tick(&mut h, unit, TagFormat::Halo3);
         assert!(h.applied.is_empty(), "two ticks of three");
-        tick(&mut h, unit, &counts, TagFormat::Halo3);
+        tick(&mut h, unit, TagFormat::Halo3);
         assert_eq!(h.applied, [(unit, turret, Detach { weapon: "turret".into(), ammo: Ammo { loaded: 40, reserve: 120 } })]);
         // The count starts again: one more tick detaches nothing.
-        tick(&mut h, unit, &counts, TagFormat::Halo3);
+        tick(&mut h, unit, TagFormat::Halo3);
         assert_eq!(h.applied.len(), 1);
     }
 
@@ -1481,46 +1482,78 @@ mod detach_tests {
     fn a_release_starts_the_count_again() {
         let mut h = Host::default();
         let (unit, _) = seated(&mut h);
-        let counts = Mutex::default();
-        tick(&mut h, unit, &counts, TagFormat::Halo3);
-        tick(&mut h, unit, &counts, TagFormat::Halo3);
-        h.action = false;
-        tick(&mut h, unit, &counts, TagFormat::Halo3);
-        h.action = true;
-        tick(&mut h, unit, &counts, TagFormat::Halo3);
-        tick(&mut h, unit, &counts, TagFormat::Halo3);
+        tick(&mut h, unit, TagFormat::Halo3);
+        tick(&mut h, unit, TagFormat::Halo3);
+        press(&mut h, unit, false);
+        tick(&mut h, unit, TagFormat::Halo3);
+        press(&mut h, unit, true);
+        tick(&mut h, unit, TagFormat::Halo3);
+        tick(&mut h, unit, TagFormat::Halo3);
         assert!(h.applied.is_empty());
     }
 
     #[test]
     fn a_halo_2_turret_a_turret_off_the_rule_and_an_unseated_unit_detach_nothing() {
-        let counts = Mutex::default();
         // Halo 2's definition: no rule claims it.
         let mut h = Host::default();
         let (unit, _) = seated(&mut h);
         for _ in 0..5 {
-            tick(&mut h, unit, &counts, TagFormat::Halo2);
+            tick(&mut h, unit, TagFormat::Halo2);
         }
         assert!(h.applied.is_empty());
         // A turret the rule does not name.
         h.path = Some("warthog".into());
         for _ in 0..5 {
-            tick(&mut h, unit, &counts, TagFormat::Halo3);
+            tick(&mut h, unit, TagFormat::Halo3);
         }
         assert!(h.applied.is_empty());
         // Not seated.
         h.path = Some("turret".into());
         h.rec(unit).set_unit_field(UnitPart::SEAT, -1);
         for _ in 0..5 {
-            tick(&mut h, unit, &counts, TagFormat::Halo3);
+            tick(&mut h, unit, TagFormat::Halo3);
         }
         assert!(h.applied.is_empty());
         // Not a player's.
         h.rec(unit).set_unit_field(UnitPart::SEAT, 0);
         h.rec(unit).set_unit_field(UnitPart::PLAYER, Datum::NONE);
         for _ in 0..5 {
-            tick(&mut h, unit, &counts, TagFormat::Halo3);
+            tick(&mut h, unit, TagFormat::Halo3);
         }
         assert!(h.applied.is_empty());
+    }
+
+    #[test]
+    fn the_held_count_is_the_unit_records_and_a_release_clears_it() {
+        let mut h = Host::default();
+        let (unit, _) = seated(&mut h);
+        tick(&mut h, unit, TagFormat::Halo3);
+        tick(&mut h, unit, TagFormat::Halo3);
+        assert_eq!(h.rec(unit).unit_field(UnitPart::DETACH_TICKS), 2, "a save of the record carries it");
+        // A copy of the record (a restore) goes on from there.
+        let saved = h.rec(unit).clone();
+        press(&mut h, unit, false);
+        tick(&mut h, unit, TagFormat::Halo3);
+        assert_eq!(h.rec(unit).unit_field(UnitPart::DETACH_TICKS), 0);
+        *h.rec(unit) = saved;
+        tick(&mut h, unit, TagFormat::Halo3);
+        assert_eq!(h.applied.len(), 1, "the third tick of the restored count detaches");
+    }
+
+    #[test]
+    fn halo_2_and_a_released_button_leave_the_record_untouched() {
+        let mut h = Host::default();
+        let (unit, _) = seated(&mut h);
+        let before = h.rec(unit).clone();
+        for _ in 0..5 {
+            tick(&mut h, unit, TagFormat::Halo2);
+        }
+        assert_eq!(h.rec(unit).body, before.body);
+        press(&mut h, unit, false);
+        let before = h.rec(unit).clone();
+        for _ in 0..5 {
+            tick(&mut h, unit, TagFormat::Halo3);
+        }
+        assert_eq!(h.rec(unit).body, before.body);
     }
 }
