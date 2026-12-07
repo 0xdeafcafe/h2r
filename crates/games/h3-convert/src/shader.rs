@@ -105,7 +105,7 @@ pub const STANDARD: &[(&str, &[&str])] = &[
     ),
     ("bump_mapping", &["standard", "off", "detail"]),
     ("alpha_test", &["none", "simple", "multiply_map"]),
-    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse", "plasma", "3_channel_self_illum"]),
+    ("self_illumination", &["off", "simple", "illum_detail", "self_illum_times_diffuse", "plasma", "3_channel_self_illum", "simple_with_alpha_mask", "meter"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("parallax", &["off", "simple", "interpolated"]),
 ];
@@ -133,6 +133,7 @@ pub const APPROXIMATED: &[(&str, &str, &str)] = &[
     ("parallax", "interpolated", "parallax (height_map offset): drawn flat"),
     ("self_illumination", "plasma", "the plasma's animated parameters (noise map scrolling, colour and intensity functions): drawn at their first values"),
     ("self_illumination", "3_channel_self_illum", "the channels' animated parameters (colour and intensity functions): drawn at their first values"),
+    ("self_illumination", "meter", "the meter's animated value (an object function: heat, ammunition) and colours: drawn at their first values"),
     ("self_illumination", "multilayer_additive", "the map's scrolling and the colour and intensity functions (animated parameters): drawn at their first values"),
 ];
 
@@ -419,6 +420,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 let names: &[&str] = match pick {
                     "illum_detail" => &["self_illum_map", "self_illum_detail_map"],
                     "plasma" => &["noise_map_a", "noise_map_b"],
+                    "meter" => &["meter_map"],
                     _ => &["self_illum_map"],
                 };
                 for (k, name) in names.iter().enumerate() {
@@ -462,6 +464,13 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         s.glow = h3_tags::shader::Glow::ThreeChannel;
                         s.color = color("channel_a").unwrap_or([0.0; 4]);
                         s.colors = [color("channel_b").unwrap_or([0.0; 4]), color("channel_c").unwrap_or([0.0; 4])];
+                    }
+                    "simple_with_alpha_mask" => s.glow = h3_tags::shader::Glow::MapAlpha,
+                    "meter" => {
+                        s.glow = h3_tags::shader::Glow::Meter;
+                        s.color = color("meter_color_on").unwrap_or([0.0; 4]);
+                        s.colors[0] = color("meter_color_off").unwrap_or([0.0; 4]);
+                        s.scalars[0] = scalar("meter_value");
                     }
                     "multilayer_additive" => {
                         s.glow = h3_tags::shader::Glow::Multilayer;
