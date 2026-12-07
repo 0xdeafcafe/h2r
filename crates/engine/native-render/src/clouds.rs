@@ -2584,7 +2584,7 @@ impl Clouds {
         // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Haze and
         // shafts"): read next frame by the arm's sun, the surfels and the
         // froxels.
-        crate::cloud_shadow::note_cover(look.coverage * if look.opacity > 0.0 { look.opacity } else { 1.0 });
+        crate::cloud_shadow::note_layer(look.coverage * if look.opacity > 0.0 { look.opacity } else { 1.0 }, look.density * look.thickness);
         if let Some((rows, _)) = band {
             let map = crate::cloud_shadow::registered(device);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

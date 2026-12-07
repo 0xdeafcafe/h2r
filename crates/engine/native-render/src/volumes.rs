@@ -22,7 +22,9 @@
 //! two-eye draw one grid over both eyes' cover (`immersive::cover`) is
 //! built by the first eye's walk and read by both, under `vol.vr`.
 //!
-//! Nothing here runs under Retail or Evolved (`Lighting::Vibey`): [`runs`].
+//! Nothing here runs under Retail: [`runs`]. Evolved (`Lighting::Vibey`) and
+//! Dynamic draw the one grid (docs/engine/native-render/lighting/clouds-sun-fog.md,
+//! "One fog"); Dynamic alone adds the atmosphere's aerial haze.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -196,9 +198,10 @@ pub fn dials() -> Dials {
     }
 }
 
-/// Whether the grid draws for a frame of `lighting`: Dynamic with `vol.on`.
+/// Whether the grid draws for a frame of `lighting`: Evolved or Dynamic
+/// with `vol.on`; Retail keeps the game's own fog.
 pub fn runs(lighting: Lighting) -> bool {
-    lighting == Lighting::Dynamic && dials().on
+    matches!(lighting, Lighting::Vibey | Lighting::Dynamic) && dials().on
 }
 
 /// The history's weight for a frame `dt` seconds after the last, with
@@ -471,8 +474,14 @@ pub struct ApplyBlock {
     /// read by `fs_sky_tint`), rgb each: the zenith's, the horizon's three
     /// rows towards the sun and three away from it, the glow round it, the
     /// night's floor (w 1 when the tint is drawn), and towards the sun
-    /// (xyz) with the repaint's share (w).
-    pub sky: [[f32; 4]; 10],
+    /// (xyz) with the repaint's share (w), then the sun's disc: its
+    /// colour (rgb, `atmosphere::sun_disc` before the profile) and radius
+    /// in radians (w).
+    pub sky: [[f32; 4]; 11],
+    /// The 3D sky's bodies (`sky_bodies::rows`, read by `fs_sky_bodies`
+    /// and `fs_sun_disc`): count 0 under the original sky. [`apply_block`]
+    /// leaves it empty; the frame sets it (`volumes_gpu`).
+    pub bodies: [[f32; 4]; crate::sky_bodies::ROWS],
 }
 
 /// The view's block: `camera` the view's lens (each eye's own in a
@@ -483,7 +492,7 @@ pub fn apply_block(
     tint: Option<&crate::atmosphere::SkyTint>,
 ) -> ApplyBlock {
     let rgb = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
-    let sky = tint.map_or([[0.0; 4]; 10], |t| {
+    let sky = tint.map_or([[0.0; 4]; 11], |t| {
         [
             rgb(t.zenith, 0.0),
             rgb(t.toward[0], 0.0),
@@ -495,6 +504,7 @@ pub fn apply_block(
             rgb(t.glow, 0.0),
             rgb(t.floor, 1.0),
             rgb(t.to_sun, t.repaint.clamp(0.0, 1.0)),
+            rgb(t.light.map(|k| k * crate::atmosphere::DISC_PEAK), crate::atmosphere::disc_radius()),
         ]
     });
     ApplyBlock {
@@ -503,6 +513,7 @@ pub fn apply_block(
         depth: [far, SKY_DEPTH, aerial.map_or(1.0, |a| a.reach), (frame % 4096) as f32],
         aerial: [0.0, 0.0, if aerial.is_some() { 1.0 } else { 0.0 }, aerial.map_or(0.0, |a| a.share.clamp(0.0, 1.0))],
         sky,
+        bodies: [[0.0; 4]; crate::sky_bodies::ROWS],
     }
 }
 
@@ -523,6 +534,8 @@ pub struct Inputs {
     pub lights: Vec<VolLight>,
     /// The view's planar fog ([`planar_row`]).
     pub planar: Option<[f32; 4]>,
+    /// A cloud layer lowered to the ground, as fog ([`crate::cloud_fog`]).
+    pub ground_fog: Option<crate::cloud_fog::GroundFog>,
 }
 
 /// The sun's light where it is up: full from 3 degrees over the horizon,
@@ -575,8 +588,15 @@ pub fn grid_block(camera: &GridCamera, size: [u32; 3], built: Built<'_>, inputs:
         b.cloud = [c.rows[0], c.rows[1], [c.scale, 0.0, 0.0, 0.0]];
     }
     // The haze thins over the level's floor; even with no solve to give it.
-    let floor = live.and_then(|l| l.floor).filter(|f| f.is_finite());
-    let fall = if d.height > 0.0 && floor.is_some() { 1.0 / d.height } else { 0.0 };
+    // A low cloud layer is more of the same haze, nearer the floor
+    // ([`crate::cloud_fog`]): its density on top, its height scale blended
+    // in by its share, standing on the ground it names when no solve gave
+    // a floor.
+    let ground = inputs.ground_fog.filter(|g| g.ground.is_finite() && g.boost > 0.0 && g.height > 0.0);
+    b.medium[0] *= 1.0 + ground.map_or(0.0, |g| g.boost);
+    let floor = live.and_then(|l| l.floor).or(ground.map(|g| g.ground)).filter(|f| f.is_finite());
+    let height = ground.map_or(d.height, |g| if d.height > 0.0 { d.height + (g.height - d.height) * g.share } else { g.height });
+    let fall = if height > 0.0 && floor.is_some() { 1.0 / height } else { 0.0 };
     let planar = inputs.planar.filter(|_| d.planar > 0.0);
     b.haze = [floor.unwrap_or(0.0), fall, planar.map_or(0.0, |_| PLANAR_DENSITY * d.planar), 0.0];
     b.planar = planar.unwrap_or([0.0; 4]);
@@ -898,7 +918,7 @@ mod tests {
     fn the_blocks_are_the_shaders_sizes() {
         assert_eq!(std::mem::size_of::<VolLight>(), 96);
         assert_eq!(std::mem::size_of::<GridBlock>(), 16 * (31 + 6 * MAX_LIGHTS));
-        assert_eq!(std::mem::size_of::<ApplyBlock>(), 16 * 18);
+        assert_eq!(std::mem::size_of::<ApplyBlock>(), 16 * (19 + crate::sky_bodies::ROWS));
         assert_eq!(std::mem::size_of::<crate::sun_world::SunBlock>(), 16 * 27, "VolSun mirrors the sun block");
         assert_eq!(crate::sun_world::CASCADES, 3, "VolSun reads three cascades");
     }
@@ -938,8 +958,17 @@ mod tests {
         assert_eq!(none.sun[3], 0.0);
         let even = grid_block(&g, [160, 90, 64], first, &Inputs { live: None, ..inputs.clone() });
         assert_eq!(even.haze[1], 0.0, "no floor known: the haze is even");
-        let fog = grid_block(&g, [160, 90, 64], first, &Inputs { planar: Some([0.0, 0.0, -0.5, 2.0]), ..inputs });
+        let fog = grid_block(&g, [160, 90, 64], first, &Inputs { planar: Some([0.0, 0.0, -0.5, 2.0]), ..inputs.clone() });
         assert_eq!((fog.haze[2], fog.planar), (PLANAR_DENSITY, [0.0, 0.0, -0.5, 2.0]));
+        // A cloud layer lowered to the ground is more haze near the floor.
+        let low = crate::cloud_fog::GroundFog { ground: -3.0, boost: 6.0, height: 10.0, share: 1.0 };
+        let cloudy = grid_block(&g, [160, 90, 64], first, &Inputs { ground_fog: Some(low), ..inputs.clone() });
+        assert_eq!(cloudy.medium[0], 2.0 * DENSITY * 7.0, "the haze's density and the fog's");
+        assert_eq!(cloudy.haze[..2], [-3.0, 1.0 / 10.0], "thinning over the fog's height at a full share");
+        let half = grid_block(&g, [160, 90, 64], first, &Inputs { ground_fog: Some(crate::cloud_fog::GroundFog { share: 0.5, ..low }), ..inputs.clone() });
+        assert_eq!(half.haze[1], 1.0 / 25.0, "half way between vol.height and the fog's");
+        let no_solve = grid_block(&g, [160, 90, 64], first, &Inputs { live: None, ground_fog: Some(low), ..inputs });
+        assert_eq!(no_solve.haze[..2], [-3.0, 0.1], "no solve: the fog stands on its own ground");
     }
 
     /// The planar fog's row is `c[13]`, the plane over its depth; none out
@@ -1017,9 +1046,8 @@ mod tests {
         set_lamps(150.0);
         set_height(40.0);
         assert!(runs(Lighting::Dynamic));
-        for other in [Lighting::Retail, Lighting::Vibey] {
-            assert!(!runs(other), "{other:?} keeps its look");
-        }
+        assert!(runs(Lighting::Vibey), "Evolved draws the one fog Dynamic does");
+        assert!(!runs(Lighting::Retail), "Retail keeps the game's fog");
         set_on(0.0);
         assert!(!runs(Lighting::Dynamic));
         set_on(1.0);

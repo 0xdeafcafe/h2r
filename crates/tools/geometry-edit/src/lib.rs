@@ -31,6 +31,9 @@
 //!   (`collision_build::level`), read from the map and written back as
 //!   patches and grown blocks in the ordinary metadata, or staged for the
 //!   live game.
+//! - [`session::surgery`]: BSP surgery, a piece of a cluster snipped to
+//!   an instance or moved and copied within it, refused whole unless the
+//!   structure stays sealed.
 //! - [`live`]: the collision a geometry edit swaps into a running game
 //!   ([`GeometrySession::live_collision`]), and the save without it
 //!   ([`GeometrySession::changes_live`]).
@@ -59,3 +62,6 @@ pub use session::{
 pub use target::{Target, TargetInfo, TargetKind, list, list_model};
 /// Level geometry with its collision in step (docs/apps/studio/bsp-editing.md).
 pub use session::bsp_step::{CollisionState, INSTANCE_REFUSAL, changes_surface, lightmap_stale};
+/// BSP surgery: snip a piece of the level to an instance or within the
+/// structure, the structure kept sealed (docs/apps/studio/bsp-surgery.md).
+pub use session::surgery::{Placement, SNIPPED_SAVE_REFUSAL, Snip, SnipKind, Snipped, move_matrix};

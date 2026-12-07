@@ -2,7 +2,7 @@
 //! submitted over the socket are serviced on the window thread.
 use dear_imgui_rs::Ui;
 
-use super::{Studio, hud, palette, playlists, textures, variants};
+use super::{Studio, hud, palette, playlists, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Surface};
@@ -28,7 +28,6 @@ impl Studio {
             ImportPng | ExportPng => {
                 self.dialogs && app.surface() == Surface::Textures && app.textures.layer().is_some()
             }
-            ImportVariant => self.dialogs && app.surface() == Surface::Variants,
             OpenPlaylist => self.dialogs && app.surface() == Surface::Playlists,
             ExportPlaylist => {
                 self.dialogs && app.surface() == Surface::Playlists && app.hoppers.is_open()
@@ -49,7 +48,7 @@ impl Studio {
             // clouds, bake (docs/apps/studio/light-lens.md).
             LightLens => app.surface().is_map(),
             NewMap | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
-            | SnapAngles | PauseEditing => true,
+            | SnapAngles | SlideGround | PauseEditing => true,
         }
     }
 
@@ -61,6 +60,7 @@ impl Studio {
             Local => self.viewport.local,
             SnapGrid => self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle,
+            SlideGround => app.tool_options.slide,
             PauseEditing => app.pairing.pause_while_editing,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
@@ -80,7 +80,7 @@ impl Studio {
             NewMap => Some(icon::PLUS),
             OpenFolder => Some(icon::FOLDER),
             OpenSource | OpenPlaylist | ImportPng => Some(icon::FOLDER_OPEN),
-            OpenPackage | ImportVariant => Some(icon::PACKAGE_OPEN),
+            OpenPackage => Some(icon::PACKAGE_OPEN),
             ExportPng | ExportHud => Some(icon::SAVE),
             Move => Some(icon::MOVE),
             Rotate => Some(icon::ROTATE),
@@ -112,9 +112,6 @@ impl Studio {
             ImportPng | ExportPng => {
                 textures::file_command(app, self.dialogs, item == ImportPng, actions)
             }
-            ImportVariant => {
-                actions.extend(variants::import_dialog(self.dialogs).map(Action::ImportVariantFile))
-            }
             OpenPlaylist => {
                 actions.extend(playlists::open_dialog(self.dialogs).map(Action::OpenHopper))
             }
@@ -129,6 +126,7 @@ impl Studio {
             Local => self.viewport.local = !self.viewport.local,
             SnapGrid => self.viewport.snap.grid = !self.viewport.snap.grid,
             SnapAngles => self.viewport.snap.angle = !self.viewport.snap.angle,
+            SlideGround => app.tool_options.slide = !app.tool_options.slide,
             Play => self.play.play_shortcut(app),
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,

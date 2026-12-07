@@ -1527,9 +1527,21 @@ enum Draws {
     /// A spot's gel program (docs/engine/native-render/lighting/flashlight-spot.md):
     /// Evolved and Dynamic alone, as a glow light's.
     Spot,
+    /// A light the host makes (the Forge monitors' bodies,
+    /// `scene_step::set_host_lights`): the game made none of them, so
+    /// frames whose Lighting emits glow alone draw it.
+    Host,
     /// The retail program a spot replaces: every frame but Evolved and
     /// Dynamic (`Stage::evolved_replaced`).
     Replaced,
+}
+
+impl Draws {
+    /// Whether the game made no such light: drawn only in frames whose
+    /// Lighting emits glow (`native_render::glow_lights::skips`).
+    fn beyond_the_game(self) -> bool {
+        matches!(self, Draws::Glow | Draws::Spot | Draws::Host)
+    }
 }
 
 impl RunPass {
@@ -1577,7 +1589,7 @@ impl Stage for RunPass {
     }
 
     fn glow_light(&self) -> bool {
-        matches!(self.draws, Draws::Glow | Draws::Spot)
+        self.draws.beyond_the_game()
     }
 
     fn evolved_replaced(&self) -> bool {
@@ -1916,6 +1928,17 @@ impl RunPass {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn every_light_the_game_did_not_make_is_skipped_under_retail() {
+        use native_render::lighting::Lighting;
+        for d in [Draws::Glow, Draws::Spot, Draws::Host] {
+            assert!(native_render::glow_lights::skips(d.beyond_the_game(), Lighting::Retail), "{d:?}");
+            assert!(!native_render::glow_lights::skips(d.beyond_the_game(), Lighting::Vibey), "{d:?}");
+            assert!(!native_render::glow_lights::skips(d.beyond_the_game(), Lighting::Dynamic), "{d:?}");
+        }
+        assert!(!Draws::Every.beyond_the_game() && !Draws::Replaced.beyond_the_game());
+    }
+
     use super::*;
 
     /// A light pass that sets no `CULLMODE` draws with the layer setup's

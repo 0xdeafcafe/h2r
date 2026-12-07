@@ -1,8 +1,10 @@
 //! The art bible's views (docs/apps/studio/visual-bible.md, "Review and
 //! approval", slice 4): the **Art bible** section of the Library (cards by
-//! faction with a state mark, then Sources and Retro notes), the card page
-//! a `reference:<id>` address opens in the frame, and the **Style** aside
-//! the block-out brush bench and the image editor carry.
+//! faction with a state mark, then Sources and Retro notes, then the
+//! Encyclopedia by faction and kind), the card page a `reference:<id>`
+//! address opens in the frame (the article page of `article:<slug>` is
+//! `article.rs`), and the **Style** aside the block-out brush bench and the
+//! image editor carry.
 //!
 //! What the lists hold is `app::reference`; what the page reads is
 //! `api/reference/page.rs`. The evidence pictures are the local captures
@@ -15,6 +17,7 @@ use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use reference_kit::card::{Evidence, State};
+use reference_kit::encyclopedia::{self, Encyclopedia};
 
 use super::map_list::MapListUi;
 use super::{controls, states};
@@ -25,6 +28,11 @@ use crate::app::reference::{self as bible, Entry, FACTIONS, Notes};
 use crate::app::review::{Kind as ReviewKind, Target};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::Gpu;
+
+mod article;
+
+pub use article::ArticleUi;
+use article::capital;
 
 /// How old a card page's read may be before the page reads again.
 const FRESH: Duration = Duration::from_secs(2);
@@ -47,9 +55,11 @@ pub fn state_mark(s: State) -> (&'static str, [f32; 4]) {
 /// One line of the Library's Art bible list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Line {
-    /// A group: `key` toggles it.
-    Group { key: String, label: String, count: usize, open: bool },
+    /// A group: `key` toggles it; `depth` is how far in it is drawn.
+    Group { key: String, label: String, count: usize, open: bool, depth: usize },
     Card(Entry),
+    /// An encyclopedia article, three levels in (faction, kind).
+    Article { slug: String, title: String, summary: String },
     Source { title: String, detail: String, url: String },
     Retro(String),
 }
@@ -66,7 +76,7 @@ pub fn lines(entries: &[Entry], notes: &Notes, text: &str, closed: &HashSet<Stri
             return;
         }
         let open = searching || !closed.contains(&key);
-        out.push(Line::Group { key, label: label.to_owned(), count: rows.len(), open });
+        out.push(Line::Group { key, label: label.to_owned(), count: rows.len(), open, depth: 0 });
         if open {
             out.extend(rows);
         }
@@ -89,6 +99,67 @@ pub fn lines(entries: &[Entry], notes: &Notes, text: &str, closed: &HashSet<Stri
     out
 }
 
+/// The encyclopedia as lines: an **Encyclopedia** group, in it a group a
+/// faction, in it a group a kind, in it the articles by slug. `text` narrows
+/// the articles to those holding every word; a search opens every group.
+/// An article whose faction or kind is not a known one is listed under
+/// **Unsorted**, so a broken file is seen. `closed` holds closed groups' keys.
+pub fn article_lines(enc: &Encyclopedia, text: &str, closed: &HashSet<String>) -> Vec<Line> {
+    let searching = !text.trim().is_empty();
+    let found = enc.list(None, None, Some(text.trim()));
+    if found.is_empty() {
+        return Vec::new();
+    }
+    let open = |key: &str| searching || !closed.contains(key);
+    let row = |a: &encyclopedia::Article| Line::Article { slug: a.slug.clone(), title: a.name().to_owned(), summary: a.summary.clone() };
+    let sorted = |a: &encyclopedia::Article| encyclopedia::FACTIONS.contains(&a.faction.as_str()) && encyclopedia::KINDS.contains(&a.kind.as_str());
+    let mut out = vec![Line::Group { key: "enc".into(), label: "Encyclopedia".into(), count: found.len(), open: open("enc"), depth: 0 }];
+    if !open("enc") {
+        return out;
+    }
+    for f in encyclopedia::FACTIONS {
+        let of_faction: Vec<&encyclopedia::Article> = found.iter().filter(|a| sorted(a)).filter(|a| a.faction == f).copied().collect();
+        if of_faction.is_empty() {
+            continue;
+        }
+        let key = format!("enc:{f}");
+        let is_open = open(&key);
+        out.push(Line::Group { key, label: capital(f), count: of_faction.len(), open: is_open, depth: 1 });
+        if !is_open {
+            continue;
+        }
+        for k in encyclopedia::KINDS {
+            let of_kind: Vec<&encyclopedia::Article> = of_faction.iter().filter(|a| a.kind == k).copied().collect();
+            if of_kind.is_empty() {
+                continue;
+            }
+            let key = format!("enc:{f}:{k}");
+            let is_open = open(&key);
+            out.push(Line::Group { key, label: capital(k), count: of_kind.len(), open: is_open, depth: 2 });
+            if is_open {
+                out.extend(of_kind.into_iter().map(row));
+            }
+        }
+    }
+    let rest: Vec<&encyclopedia::Article> = found.iter().filter(|a| !sorted(a)).copied().collect();
+    if !rest.is_empty() {
+        let is_open = open("enc:unsorted");
+        out.push(Line::Group { key: "enc:unsorted".into(), label: "Unsorted".into(), count: rest.len(), open: is_open, depth: 1 });
+        if is_open {
+            out.extend(rest.into_iter().map(row));
+        }
+    }
+    out
+}
+
+/// Opens a row's page: a card by its id, an article as `article:<slug>`.
+fn open_row(app: &mut App, id: &str) {
+    match id.strip_prefix("article:") {
+        Some(slug) => app.article_open(slug),
+        None => app.reference_open(id),
+    }
+}
+
 /// The Library's Art bible state.
 #[derive(Default)]
 pub struct BibleUi {
@@ -96,12 +167,14 @@ pub struct BibleUi {
     selected: Option<String>,
 }
 
-/// Whether there is an art bible to list: a card, or a note.
+/// Whether there is an art bible to list: a card, an article or a note.
 pub fn ready(app: &mut App) -> bool {
-    !app.reference.entries().is_empty() || {
-        let notes = app.reference.notes();
-        !notes.sources.is_empty() || !notes.retro.is_empty()
-    }
+    !app.reference.entries().is_empty()
+        || !app.reference.articles().articles.is_empty()
+        || {
+            let notes = app.reference.notes();
+            !notes.sources.is_empty() || !notes.retro.is_empty()
+        }
 }
 
 /// The Library's **Art bible** list in the current window. `text` is the
@@ -109,13 +182,18 @@ pub fn ready(app: &mut App) -> bool {
 /// Repository (`repo`); in the drawer a double click or Enter does.
 pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: &str, repo: bool) {
     let avail = ui.content_region_avail()[0];
-    theme::search(ui, &format!("##library-bible-text-{id}"), "Search cards", text, avail);
+    theme::search(ui, &format!("##library-bible-text-{id}"), "Search cards and articles", text, avail);
     let entries = app.reference.entries().to_vec();
     let notes = app.reference.notes().clone();
-    let broken = app.reference.unreadable();
-    let rows = lines(&entries, &notes, text.trim(), &st.closed);
+    let broken = app.reference.unreadable() + app.reference.articles().unreadable.len();
+    let mut rows = lines(&entries, &notes, text.trim(), &st.closed);
+    rows.extend(article_lines(app.reference.articles(), text.trim(), &st.closed));
     if rows.is_empty() {
-        let what = if text.trim().is_empty() { "No reference cards. Cards are content/reference/<faction>/*.card.json" } else { "No card matches. Try fewer words" };
+        let what = if text.trim().is_empty() {
+            "No reference cards or articles. Cards are content/reference/<faction>/*.card.json, articles content/reference/encyclopedia/<faction>/*.md"
+        } else {
+            "Nothing matches. Try fewer words"
+        };
         states::empty(ui, what);
         return;
     }
@@ -126,13 +204,13 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
     theme::panel_list_above(ui, &format!("##library-bible-{id}"), footer, theme::row_h(), || {
         for line in &rows {
             match line {
-                Line::Group { key, label, count, open: is_open } => {
+                Line::Group { key, label, count, open: is_open, depth } => {
                     let count = count.to_string();
                     let hit = theme::tree_row(
                         ui,
                         &format!("##bible-{id}-{key}"),
                         theme::TreeRow {
-                            depth: 0,
+                            depth: *depth,
                             open: Some(*is_open),
                             selected: false,
                             icon: None,
@@ -166,6 +244,28 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
                         picked = Some(e.id.clone());
                         if ui.is_mouse_double_clicked(MouseButton::Left) {
                             open = Some(e.id.clone());
+                        }
+                    }
+                }
+                Line::Article { slug, title, summary } => {
+                    let selected = st.selected.as_deref().and_then(|s| s.strip_prefix("article:")) == Some(slug.as_str());
+                    let hit = theme::tree_row(
+                        ui,
+                        &format!("##bible-{id}-article-{slug}"),
+                        theme::TreeRow {
+                            depth: 3,
+                            open: None,
+                            selected,
+                            icon: Some((icon::FILE, theme::DIM)),
+                            label: title,
+                            note: (!summary.is_empty()).then_some(summary.as_str()),
+                            trailing: None,
+                        },
+                    );
+                    if hit {
+                        picked = Some(format!("article:{slug}"));
+                        if ui.is_mouse_double_clicked(MouseButton::Left) {
+                            open = Some(format!("article:{slug}"));
                         }
                     }
                 }
@@ -219,13 +319,13 @@ pub fn library(ui: &Ui, app: &mut App, st: &mut BibleUi, text: &mut String, id: 
     if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
         open = open.or_else(|| st.selected.clone());
     }
-    if let Some(card) = open {
-        app.reference_open(&card);
+    if let Some(row) = open {
+        open_row(app, &row);
     }
     if broken > 0 {
-        ui.text_colored(theme::WARN, format!("{broken} card files do not read"));
+        ui.text_colored(theme::WARN, format!("{broken} files do not read"));
     } else {
-        ui.text_disabled("Click a card to read it");
+        ui.text_disabled("Click a card or an article to read it");
     }
 }
 
@@ -657,6 +757,7 @@ mod tests {
             .iter()
             .map(|l| match l {
                 Line::Group { label, count, .. } => format!("[{label} {count}]"),
+                Line::Article { slug, .. } => format!("article:{slug}"),
                 Line::Card(e) => format!("{}:{}", e.id, e.state.id()),
                 Line::Source { title, .. } => format!("src:{title}"),
                 Line::Retro(n) => format!("retro:{n}"),
@@ -691,6 +792,69 @@ mod tests {
         let found = lines(&set(), &Notes::default(), "human gate", &closed);
         assert!(matches!(&found[0], Line::Group { open: true, count: 1, .. }), "{found:?}");
         assert!(lines(&set(), &Notes::default(), "nothing", &closed).is_empty());
+    }
+
+    fn article(path: &str, kind: &str, faction: &str, title: &str) -> (String, String) {
+        let text = format!("---\ntitle: {title}\nfaction: {faction}\nkind: {kind}\nsummary: About {title}.\n---\nBody.\n");
+        (path.to_owned(), text)
+    }
+
+    fn encyclopedia_set() -> Encyclopedia {
+        let files = [
+            article("human/unsc.md", "aesthetic", "human", "UNSC"),
+            article("human/warthog.md", "vehicle", "human", "Warthog"),
+            article("covenant/elite.md", "species", "covenant", "Sangheili"),
+            article("covenant/plasma.md", "weapon", "covenant", "Plasma rifle"),
+            article("covenant/odd.md", "gadget", "covenant", "Odd"),
+        ];
+        let owned: Vec<(&str, &str)> = files.iter().map(|(p, t)| (p.as_str(), t.as_str())).collect();
+        Encyclopedia::from_texts(&owned)
+    }
+
+    #[test]
+    fn the_encyclopedia_lists_by_faction_then_kind() {
+        let rows = article_lines(&encyclopedia_set(), "", &HashSet::new());
+        let ids: Vec<String> = rows
+            .iter()
+            .map(|l| match l {
+                Line::Group { label, count, depth, .. } => format!("{}[{label} {count}]", "-".repeat(*depth)),
+                Line::Article { slug, .. } => format!("article:{slug}"),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "[Encyclopedia 5]",
+                "-[Covenant 2]",
+                "--[Species 1]",
+                "article:elite",
+                "--[Weapon 1]",
+                "article:plasma",
+                "-[Human 2]",
+                "--[Aesthetic 1]",
+                "article:unsc",
+                "--[Vehicle 1]",
+                "article:warthog",
+                "-[Unsorted 1]",
+                "article:odd",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_closed_encyclopedia_group_hides_its_rows_and_a_search_narrows_them() {
+        let closed: HashSet<String> = ["enc:human".to_owned()].into();
+        let rows = article_lines(&encyclopedia_set(), "", &closed);
+        assert!(rows.iter().any(|l| matches!(l, Line::Group { key, open: false, .. } if key == "enc:human")));
+        assert!(!rows.iter().any(|l| matches!(l, Line::Article { slug, .. } if slug == "unsc")));
+        let found = article_lines(&encyclopedia_set(), "plasma", &closed);
+        let ids: Vec<&str> = found.iter().filter_map(|l| if let Line::Article { slug, .. } = l { Some(slug.as_str()) } else { None }).collect();
+        assert_eq!(ids, ["plasma"]);
+        assert!(article_lines(&encyclopedia_set(), "zzz", &closed).is_empty());
+        assert!(article_lines(&Encyclopedia::default(), "", &closed).is_empty());
+        let shut: HashSet<String> = ["enc".to_owned()].into();
+        assert_eq!(article_lines(&encyclopedia_set(), "", &shut).len(), 1);
     }
 
     #[test]

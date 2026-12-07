@@ -15,7 +15,7 @@
 use map::TagId;
 use scenario_edit::edit::{Command, Op, SetField};
 use scenario_edit::geometry::Vec3;
-use scenario_edit::{BlockKind, GROWTH_REFUSAL, Role, Value};
+use scenario_edit::{BlockKind, Role, Value};
 
 use super::App;
 use super::tag_api;
@@ -319,12 +319,12 @@ impl App {
         if let Some(why) = self.session.add_refusal(item.block) {
             return Err(why.into());
         }
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let def = scenario_edit::layout::block(item.block);
         let block = s.block(item.block);
         let after = block.len() + points.len();
-        if !self.session.allow_growth() && after > block.capacity() {
-            return Err(GROWTH_REFUSAL.into());
+        if let Some(why) = self.session.kind_growth_refusal(item.block, after) {
+            return Err(why.into());
         }
         if let Some(max) = def.max_count.filter(|m| after > *m) {
             return Err(format!("{} would hold {after} entries, past the engine's {max}", item.block.name()));
@@ -372,7 +372,7 @@ impl App {
     /// The launcher at `block` `index`: where it is, its physics model and
     /// the phantom types in it.
     pub fn launcher_info(&mut self, block: BlockKind, index: usize) -> Result<LauncherInfo, String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         if index >= s.block(block).len() {
             return Err(format!("{} has {} entries; no index {index}", block.name(), s.block(block).len()));
         }

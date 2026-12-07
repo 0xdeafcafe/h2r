@@ -780,7 +780,12 @@ the world is taking it), `live`, or `unavailable` (`why`: no `h2` to bake
 with, the bake failed, or the bundle has no sun). Under Dynamic the game
 starts that bake itself, once a BSP, when the active BSP has no `.h2lb`
 beside its bundle (the `lighting.rebake` path, so the world reloads in
-place when it ends); there is no step to run.
+place when it ends); there is no step to run. `path` says which light
+draws ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md),
+"No bake"): `nobake` (the sky's sun and the sky term while the bake is
+waited on), `blending` (the bounce fading in; `nobake_share` is the no-bake
+look's share, 1 to 0 over a second), `ready`, `failed` (no bounce is
+coming; the no-bake path stays) or `off`.
 
 ```json
 {"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",
@@ -814,7 +819,7 @@ place when it ends); there is no step to run.
 | `baking` | true while a rebake holds the BSP on retail lightmaps; `why` is then `baking: retail lightmaps until done` |
 | `installed`, `refused` | whether the world bound the taken bundle, and why not; null with no bundle taken or before the BSP's upload says |
 | `live_bounce_refused` | why the live bounce file beside the bundle was not taken (it does not read, it is another bundle's, the bundle names no sun); null when taken or none is there. Dynamic bakes such a BSP again ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Before the bounce exists") |
-| `drawn` | the last frame walk's world draws of lightmapped parts by source: `retail` (the page), `bundle` (sun shaded by the baked `V`), `bundle_live` (sun cast by the cascades, Dynamic), `sky` (Dynamic on a BSP with no bundle: the live sky term), `relight` |
+| `drawn` | the last frame walk's world draws of lightmapped parts by source: `retail` (the page), `bundle` (sun shaded by the baked `V`), `bundle_live` (sun cast by the cascades, Dynamic), `sky` (Dynamic on a BSP with no bundle: the no-bake path, the sky term and the sky's sun), `relight` |
 | `live_bounce` | the live solve of the drawn BSP under Lighting Evolved and Dynamic ([live-bounce.md](../../engine/native-render/lighting/live-bounce.md), [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md)): its surfels, links and pages, `reference` (`solving` or `solved`), `settled` (no passes for a still sun and dials), `mode` (`live` under Dynamic, `alone` for the bounce view; under Evolved `drawn`, `alone` or `off` from `gi.bounce` and `gi.bounce.view`), `phase` (`reference`, `burst`, `trickle` or `settled`: wait for `settled` before a Dynamic capture), `passes` (full bounce passes since the install), the file's `lamps`, `lamp_taps` and `clusters`, and `sun_maps` drawn since the install, `attached` (the flashlights lit into the solve, at most 4); null when no BSP holds one or before its first Evolved or Dynamic frame |
 | `volumes` | Dynamic's froxel grid in the last frame walk ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md#haze-and-shafts)): `grid` (columns, rows, slices), `grids` built, `lights` in the last grid, `history` (last frame's grid blended in), `sun` (the cascades bound), `far_map` (the live solve's whole-level sun map bound), `aerial` and `cloud_shadow` (the atmosphere's aerial-perspective volume and cloud shadow map bound, else neutral), `vr` (the last grid was a two-eye draw's); null before the BSP's first grid (Dynamic with `vol.on` 1 draws one) |
 | `rebake` | the rebake beside the game: `ok` when `lighting.rebake` can run one (the game was started by `h2 play`, `h2 run` or `h2 serve`), else `why`; `restart.ok` when the `restart: true` fallback can (an `h2 play` offered it); then the bake: `state` (`idle`, `running`, `reloading`, `done`, `failed`, `cancelled`), `running`, `map`, `bsps`, `bsp` (the one baking), `phase`, `percent` (0 to 100, from the bake's phase and progress lines), `bsp_seconds_left` (the time the BSP baking said it has left, or null), `log_tail` (its last 12 output lines but the progress lines), `error`, `results` (each ended BSP: `baked`, `kept`, `no lightmap`, `failed`), `retail_while_baking`, `note` |

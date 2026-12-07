@@ -465,17 +465,7 @@ fn a_pinned_tag_needs_a_map_reader() {
 }
 
 #[test]
-fn a_kind_with_no_builder_stops_by_name() {
-    let p = pkg(
-        "p",
-        &[],
-        &[("strings", "m.yaml", None, "all")],
-        &[("m.yaml", b"")],
-    );
-    let err = build(&mut base(), std::slice::from_ref(&p), &target(), None).unwrap_err();
-    assert_eq!(err.kind, Kind::Strings);
-    assert!(err.why.contains("no builder"), "{err}");
-    assert!(check_package(&p)[0].what.contains("no builder"));
+fn every_kind_has_a_builder_in_manifest_order() {
     let kinds: Vec<Kind> = registry().iter().map(|b| b.kind).collect();
     assert_eq!(
         kinds,
@@ -509,6 +499,7 @@ fn a_kind_with_no_builder_stops_by_name() {
             Kind::MaterialLook,
             Kind::Sandbox,
             Kind::Card,
+            Kind::Strings,
             Kind::Lightmap,
         ]
     );

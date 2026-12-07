@@ -65,9 +65,12 @@ impl Session {
 
     /// The nearest shown collision surface a camera ray meets.
     pub fn pick_surface(&self, ray: &Ray, layers: &Layers) -> Option<usize> {
-        self.collision()?
-            .pick(ray, |s| surface_shown(layers, s))
-            .map(|(_, i)| i)
+        self.pick_surface_t(ray, layers).map(|(_, i)| i)
+    }
+
+    /// As [`Self::pick_surface`], with how far along the ray it is met.
+    pub fn pick_surface_t(&self, ray: &Ray, layers: &Layers) -> Option<(f32, usize)> {
+        self.collision()?.pick(ray, |s| surface_shown(layers, s))
     }
 }
 

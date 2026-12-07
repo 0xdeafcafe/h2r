@@ -19,7 +19,7 @@ fn catalogue() -> Catalogue {
     Catalogue::new([
         map(10, "Lockout", r"d:\maps\lockout"),
         map(11, "Ascension", r"d:\maps\ascension"),
-        map(12, "Firefight \u{2013} Lockout", r"t:\$C\12345678\lockout"),
+        map(12, "Firefight \u{b7} Lockout", r"t:\$C\12345678\lockout"),
         map(13, "Some Mod", r"t:\$C\22345678\midship"),
     ])
 }
@@ -471,7 +471,7 @@ fn run_to_reads_the_lobby_and_runs_the_switch() {
 /// before Zanzibar before any other kit, and keeps a lobby already on a kit.
 #[test]
 fn firefight_mode_prefers_the_builtin_maps() {
-    let kit = |id, name: &str| map(id, &format!("Firefight \u{2013} {name}"), r"t:\$C\1\kit");
+    let kit = |id, name: &str| map(id, &format!("Firefight \u{b7} {name}"), r"t:\$C\1\kit");
     let c = Catalogue::new([
         map(10, "Lockout", r"d:\maps\lockout"),
         kit(20, "Beavercreek"),

@@ -44,8 +44,7 @@ const FONT: [(char, [u8; 7]); 4] = [
 
 /// The unit vector of azimuth `az` and elevation `el`, degrees.
 pub fn direction(az: f32, el: f32) -> [f32; 3] {
-    let (az, el) = (az.to_radians(), el.to_radians());
-    [el.cos() * az.cos(), el.cos() * az.sin(), el.sin()]
+    scenario_edit::scene::to_sun(az.to_radians(), el.to_radians())
 }
 
 /// The azimuth and elevation, degrees, of the picture's point `(u, v)`.

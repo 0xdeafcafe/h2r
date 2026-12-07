@@ -15,6 +15,7 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use serde_json::{Value, json};
 
 /// The rolling release CI attaches the extensions to
@@ -32,14 +33,19 @@ pub const ZED_EXTENSION: &str = "h2-rules";
 /// How long `status` waits for the language server's `initialize` answer.
 const LSP_TIMEOUT: Duration = Duration::from_secs(10);
 
-const USAGE: &str = "usage: h2 rules editors [status]
-       h2 rules editors install [vscode|zed] [--build]
-  status says whether VS Code and Zed have the extension and whether
-  h2 rules lsp and h2 hs lsp start.
-  install puts the extension in VS Code with code --install-extension: the
-  newest .vsix in crates/tools/rules-editors/vscode/, else the editors-latest release's, else
-  one built there with npm (--build builds first). For Zed it prints the
-  steps: Zed installs a dev extension from its command palette.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 rules editors",
+    usage: &["h2 rules editors [status]", "h2 rules editors install [vscode|zed] [--build]"],
+    summary: "Install the rules language's VS Code extension, or say what is installed.",
+    commands: &[
+        ("status", "say whether VS Code and Zed have the extension and whether `h2 rules lsp` and `h2 hs lsp` start (default)"),
+        ("install [vscode|zed]", "install the VS Code extension and print the Zed steps; name one to do only that"),
+    ],
+    options: &[("--build", "install: build the extension with npm first")],
+    sections: &[],
+    examples: &["h2 rules editors", "h2 rules editors install vscode", "h2 rules editors install --build"],
+    see: &["docs/formats/rules/rules-editors.md"],
+};
 
 pub fn run(words: &[String]) -> Result<()> {
     let mut sub = None;
@@ -47,14 +53,11 @@ pub fn run(words: &[String]) -> Result<()> {
     let mut build = false;
     for w in words {
         match w.as_str() {
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
-            }
+            "-h" | "--help" => HELP.exit(),
             "--build" => build = true,
             "status" | "install" if sub.is_none() => sub = Some(w.as_str()),
             "vscode" | "code" | "zed" if sub == Some("install") && which.is_none() => which = Some(w.as_str()),
-            _ => bail!("{USAGE}"),
+            other => return Err(HELP.unknown(other)),
         }
     }
     let env = Env::here();
@@ -437,6 +440,12 @@ fn lsp_starts(exe: &Path, tool: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // flags of `code`, passed on as arguments, not of this command
+        cli_help::assert_help_documented!(super::HELP, &["--list-extensions", "--show-versions", "--install-extension", "--force"]);
+    }
+
     use super::*;
 
     fn env(code: bool, zed: bool, zed_extension: bool) -> Env {

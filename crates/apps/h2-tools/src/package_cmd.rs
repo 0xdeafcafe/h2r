@@ -16,6 +16,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use content_hash::Sha256;
 use content::package::{LOCK_FILE, MANIFEST_FILE, MapScope, Package, Set, SetFile};
 use workspace::{
@@ -23,27 +24,51 @@ use workspace::{
     read_lock, scope_of_bytes,
 };
 
-const USAGE: &str = "usage: h2 package check [--store <data>/tags] <dir>...
-       h2 package build <dir>... --base <map> -o <out.map> [--map <name>] [--scope multiplayer|campaign|mainmenu|shared] [--no-lock]
-       h2 package prepare [--disc <halo2.iso>] [--data DIR] [--force] (runs in h2: the convert items)
-
-A <dir> is a package folder (it holds package.toml), or a folder of them
-(content/). Packages load in the order of their requires and after lists.
-`build` applies them to --base, a cache map the user owns, for the map named
---map (default: the file's name) and writes the result to -o; it also
-writes each package's package.lock unless --no-lock. `check --store` also
-refuses a file that is a raw resource or a tag file of that tag store.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 package",
+    usage: &[
+        "h2 package check [--store <PATH>] DIR...",
+        "h2 package build DIR... --base <MAP> -o <MAP> [OPTIONS]",
+        "h2 package prepare [OPTIONS]",
+    ],
+    summary: "Check content packages, or apply them to a base map and write the result.",
+    commands: &[
+        ("check DIR...", "report what is wrong with the packages, without a map"),
+        ("build DIR...", "check, then apply the packages to a base map and write the result"),
+        ("prepare", "run the convert items (see h2 package prepare --help)"),
+    ],
+    options: &[],
+    sections: &[
+        (
+            "CHECK OPTIONS",
+            &[("--store <PATH>", "also refuse files that are a raw resource or tag file of this tag store")],
+        ),
+        (
+            "BUILD OPTIONS",
+            &[
+                ("--base <MAP>", "the cache map to apply the packages to (required)"),
+                ("-o, --out <MAP>", "the map to write (required)"),
+                ("--map <NAME>", "the map the packages are for (default: the base file's name)"),
+                ("--scope <SCOPE>", "multiplayer, campaign, mainmenu or shared"),
+                ("--no-lock", "do not write each package's package.lock"),
+            ],
+        ),
+    ],
+    examples: &[
+        "h2 package check content",
+        "h2 package check --store data/tags content/pogo",
+        "h2 package build content --base maps/lockout.map -o /tmp/lockout.map",
+    ],
+    see: &["docs/apps/studio/studio-redesign.md"],
+};
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
     match args.next().as_deref() {
         Some("check") => check(parse(args.collect(), false)?),
         Some("build") => build_cmd(parse(args.collect(), true)?),
-        Some("-h" | "--help") | None => {
-            println!("{USAGE}");
-            Ok(())
-        }
-        Some(other) => bail!("unknown package command {other:?}\n{USAGE}"),
+        Some("-h" | "--help") | None => HELP.exit(),
+        Some(other) => Err(HELP.error(format!("unknown package command {other:?}"))),
     }
 }
 
@@ -65,7 +90,7 @@ fn parse(args: Vec<String>, building: bool) -> Result<Args> {
         let mut value = |what: &str| {
             it.next()
                 .filter(|v| !v.starts_with("--"))
-                .with_context(|| format!("{what} needs a value\n{USAGE}"))
+                .ok_or_else(|| HELP.error(format!("{what} needs a value")))
         };
         match a.as_str() {
             "--base" if building => out.base = Some(value("--base")?.into()),
@@ -74,15 +99,16 @@ fn parse(args: Vec<String>, building: bool) -> Result<Args> {
             "--scope" if building => out.scope = Some(value("--scope")?),
             "--no-lock" if building => out.no_lock = true,
             "--store" if !building => out.store = Some(value("--store")?.into()),
-            s if s.starts_with('-') => bail!("unexpected argument {s:?}\n{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => out.dirs.push(a.into()),
         }
     }
     if out.dirs.is_empty() {
-        bail!("no package folder given\n{USAGE}");
+        return Err(HELP.error("no package folder given"));
     }
     if building && (out.base.is_none() || out.out.is_none()) {
-        bail!("build needs --base and -o\n{USAGE}");
+        return Err(HELP.error("build needs --base and -o"));
     }
     Ok(out)
 }
@@ -263,6 +289,11 @@ fn build_cmd(args: Args) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     fn words(s: &str) -> Vec<String> {

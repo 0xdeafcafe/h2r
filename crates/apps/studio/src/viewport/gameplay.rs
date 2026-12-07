@@ -118,8 +118,20 @@ pub(super) fn frame_cluster(camera: &geometry::Camera, bounds: &geometry::Bounds
     to
 }
 
+/// Whether something `t` along `ray` is in front of the level's shown
+/// structure: a placement or volume behind a wall is not under the
+/// pointer. X-ray (the View menu) picks through.
+pub(crate) fn in_front(session: &Session, ray: &geometry::Ray, layers: &Layers, t: f32) -> bool {
+    layers.xray || session.wall_distance(ray, layers).is_none_or(|wall| t <= wall + WALL_SLACK)
+}
+
+/// How far past a wall's surface a hit still counts as on it, so a
+/// placement resting on the floor is not behind the floor it rests on.
+const WALL_SLACK: f32 = 0.05;
+
 /// World picking keeps model intersections and restricts glyph hits to the
-/// annotation geometry that the current projection actually draws.
+/// annotation geometry that the current projection actually draws. A hit
+/// behind the shown structure is not picked.
 pub(super) fn pick(
     session: &Session,
     ray: &geometry::Ray,
@@ -127,9 +139,21 @@ pub(super) fn pick(
     linked: &BTreeSet<Row>,
     projected: Option<&gameplay_view::Projected>,
 ) -> Option<Row> {
-    session.pick_filtered_linked(ray, layers, linked, |b, i| {
+    pick_t(session, ray, layers, linked, projected).map(|(_, row)| row)
+}
+
+/// As [`pick`], with how far along the ray the hit is.
+pub(super) fn pick_t(
+    session: &Session,
+    ray: &geometry::Ray,
+    layers: &Layers,
+    linked: &BTreeSet<Row>,
+    projected: Option<&gameplay_view::Projected>,
+) -> Option<(f32, Row)> {
+    let (t, b, i) = session.pick_filtered_linked_t(ray, layers, linked, |b, i| {
         projected.is_none_or(|p| p.glyph_visible(Target::Placement(b, i)))
-    })
+    })?;
+    in_front(session, ray, layers, t).then_some((t, (b, i)))
 }
 
 pub(super) fn pick_volume(
@@ -138,9 +162,19 @@ pub(super) fn pick_volume(
     layers: &Layers,
     projected: Option<&gameplay_view::Projected>,
 ) -> Option<usize> {
-    session.pick_filtered_volume(ray, layers, |i| {
+    pick_volume_t(session, ray, layers, projected).map(|(_, i)| i)
+}
+
+pub(super) fn pick_volume_t(
+    session: &Session,
+    ray: &geometry::Ray,
+    layers: &Layers,
+    projected: Option<&gameplay_view::Projected>,
+) -> Option<(f32, usize)> {
+    let (t, i) = session.pick_filtered_volume_t(ray, layers, |i| {
         projected.is_none_or(|p| p.glyph_visible(Target::Volume(i)))
-    })
+    })?;
+    in_front(session, ray, layers, t).then_some((t, i))
 }
 
 /// What the pointer's ray names: the placement the viewport would pick,

@@ -33,7 +33,7 @@ defines.
 | 3 | A crate for one game lives at `crates/games/<game>-<role>` and is listed in `[games]` | `crate-graph.py layers --check` |
 | 4 | Data the host owns stays in the engine: another game maps onto it from its own crate (the Halo 2 material table belongs to the engine; the Halo 1 to Halo 2 mapping belongs to `h1-*`) | review |
 | 5 | Dispatch is by content (a tag group, a marker, a field the converter wrote), not by asking which game a map came from | review |
-| 6 | Code two games share and that names neither (a mesh welder, a bitmap packer) goes in the engine domain it fits, not in the first game's crate | review |
+| 6 | Code two games share and that names neither (a mesh welder, a bitmap packer) goes in the engine domain it fits, not in the first game's crate; offline code of that kind goes in a `tools` crate (`weapon-glyph`: a mesh and markers into a pickup glyph, the glyph file, its font patch; each game gives it a `Layout` and reads its own models) | review |
 
 ## Crate names
 
@@ -97,7 +97,7 @@ The sketch is the shape. As built, `h1_render::register()` and `h3_render::regis
 | `sim-objects` | `MovementStep` and `MovementSteps` (`src/steps.rs`, built: `h3-sim` registers its step, keyed by the sandbox `MovementModel` word and claiming a definition by its format; a step reaches the host's world store, the object's `Motion` and its definition through `step(kind, object, &mut dyn StepHost)`; a whole-body step also reads the definition's datum, the tags, the body, the driver's control and the structure, and hands back the body and its gaps (`definition`, `with_tags`, `body`, `control`, `with_structure`, `set_body`, `note_gap`, each defaulting to none; the biped host lends the definition, tags, structure and gaps too, `BipedHost::step_tags`, `step_structure`); a step that moves a biped through the structure itself says so in `Motion::placed`, and one that turns it itself answers `MovementStep::owns_facing`, so the host's facing update does not run; a vehicle step reports what its tick did as `StepEvent`s (`event`: a suspension or crash sound, rider or collision damage, a material effect, an effect at a point, the blur state, the animation tail, and `Pose`, the steering, speed, thrust, brake and suspension words the vehicle pose reads) and reads a model marker's points with `markers`, and the native vehicle update applies them through Halo 2's own sound, damage, effect, state and animation services (`sim_objects::vehicle::step_events`, `VehicleHost::step_*`, live in `sim_bridge::sim_vehicle`); a game registers its world store with `steps::register_store`, and the composition root the loaded map's strings reader, `steps::register_map_strings`, that names a structure view's materials), `DamageStep` and `DamageSteps` (`src/damage_steps.rs`, built the same way for what a hit leaves on a biped after Halo 2's damage: `h3-sim` registers `Halo3Hit`, the movement stun), `GrenadeStep` and `GrenadeSteps` (`src/grenade_steps.rs`, built: a unit's grenade slots, throw start and release counts, claimed by the match globals' format) with `LaunchStep`, `register_launch` and `launch_for` in the same file (a release's placement and velocity from the thrower's `Throwing` words, claimed by the unit definition's format, asked by `sim-bridge`'s typed release `e7900`, `sim_grenade::release`; `h1-sim` registers `h1_sim::grenade::Halo1Launch`), `VehicleBehaviour` and `VehicleBehaviours` (`src/vehicle_behaviour.rs`, built: `h3-sim` registers its `vehi` extension behaviours, keyed by the `MovementModel` and claiming a definition by its format; the vehicle's game, `movement::vehicle_game`, picks the one that runs), `DetachRule` and `DetachRules` (`src/detach_rules.rs`, built: `h3-sim` registers the turret detach rule; the native unit update's held action calls it), `GravityScale` and `GravityScales` (`src/gravity.rs`, built: `h1-sim` registers `Halo1Gravity`, a factor on the world's gravity for a definition of its format under its movement model, which the projectile step, the item fall and the biped's character physics apply), and `h1-sim` registers the Halo 1 `MovementStep` and its `H1` store (`h1_sim::seam`); `functions::native::NativeFunctions` and `native::register` (`src/functions/native.rs`, built: `h1-sim` registers Halo 1's object function evaluator, claiming an export marked with flag bit 31 by its data, [object-functions-native.md](../engine/sim-objects/object-functions-native.md)) | none |
 | `tags` | layouts owned by the game crate (`h1-tags`: `attachment`, `glow`, `lightning`; `h3-tags`: `shader`); built: `ShaderLibrary::stored_bytes` hands a game's crate the root of a tag in its group, and `tags` names no game group for it | none |
 | `hs` | `marked::MarkedCalls` and `marked::register` (`crates/formats/hs/src/marked.rs`, built: `h1-tags` registers its AI control calls, which `Scenario::builtin_names` and `validate` consult; the composition root and the converter's entry points call `h1_tags::register()`) | none |
-| `font` | `patch::Patcher` (built: `h1-tags`' weapon glyph `Set` implements it and boot hands it to the `glyphs` kit) | none |
+| `font` | `patch::Patcher` (built: the shared `weapon_glyph::Set`, which `h1-tags` and `h3-tags` give a layout, implements it and boot hands each to the `glyphs` kit) | none |
 | `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
 | `game-render` | `cinematic_pass` (`ReflectionTint`, `Request`, `install_draw`: built, `h1-runtime`'s `h1_cinematics` registers the tint and pushes the pass), layer glue | the `native_*` glue that loads and draws Halo 1's and Halo 3's looks, probes, lights and parts through `h1_render` and `h3_render` types (including `native_layers_glue/h3.rs`) |
 | `engine` | `render::live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker; it sits in `engine` because `native-render` is guest-free); `render::level_light::LevelObjectLight`: a level that lights its objects itself, whose light the record refresh writes over Halo 2's build for the body's sphere (built; `h3-render` answers from its probes while a Halo 3 level is installed) | none |
@@ -105,6 +105,38 @@ The sketch is the shape. As built, `h1_render::register()` and `h3_render::regis
 When a seam you need does not exist yet, add it to the engine crate in
 this shape, in the same branch as the first game code behind it, and add
 it to this table.
+
+## Level sources
+
+Studio's Open level picker lists the levels each game's own discs and map
+folders hold. The host reads the disc folder without knowing a game, and
+each game's crate names what it owns:
+
+```
+ level_sources::Facts::gather(folder)       what each disc image and .map header is
+        │
+ Registry::find ── Finder (one per game) ── Found { game, slug, edition, path, levels[mode] }
+        ▲ register()
+ level-sources::host   (Halo 2: Xbox disc, Map Pack, DLC, PC maps)
+ h1-store::finder      (Halo 1: Xbox disc, PC, Custom Edition)
+ h3-map::finder        (Halo 3: Xbox 360 disc)
+        │
+ studio  app/level_catalog.rs  ── joins the install state, builds the tabs
+```
+
+| Part | Where | What |
+|---|---|---|
+| `Facts` | `crates/tools/level-sources/src/facts.rs` | each disc's layout (Map Pack, Xbox title ID, Xbox 360) and each `.map`'s first `0x800` bytes, from the folder and its immediate subfolders |
+| `Finder` | `level-sources/src/lib.rs` | `game()` (key, label, tab order) and `find(&Facts)`; it claims by content (rule 5): a title ID, a cache version, a header word, never a file name |
+| `Registry` | same | `register`, `games`, `find` (sorted by game, edition, slug, path), `picture` |
+| picture | `Finder::picture` | the level's picture as encoded PNG or JPEG bytes, read at run time from the user's own files: Halo 1 the store's rendered card (`<data>/tags/halo1/levels/<stem>/preview.png`, `h2 h1 cards`), Halo 3 the import's `preview.jpg` else the disc's `maps/images/<picture>.blf` through `maps/info/<stem>.mapinfo`; none in the repository. Studio reads them on a thread after each folder look and draws a glyph for a level with none |
+| the call | `studio::app::level_catalog::registry` | one `register` per game, the composition root |
+
+To add a game: write `<game>-<role>::finder` with a `Finder`, add its
+`register` to that function, and add its disc or folder to the Open level
+picker's tabs by nothing else: the tab is the game's `GameInfo`. The
+slugs a finder uses (`halo1-xbox`, `ce`) are the installer's kinds
+(`cmd_import::Kind::slug`), which is how a card imports or opens its source.
 
 ## Tools
 
@@ -116,6 +148,7 @@ A tools crate reads another game through plain data in a `formats` crate, never 
 | An invented `bitm` for fixtures | `map::flat_bitmap` |
 | The Halo 2 `sky ` reader | `map::sky` (`h1_assets::sky::h2` re-exports it) |
 | Halo 1 maps as Studio's read-only source | `h1-view`, used by `studio` only |
+| The levels a disc folder holds, by game, edition and kind | `level-sources`; each game's `finder` module registers with it |
 
 ## Known gaps
 
@@ -130,6 +163,7 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 | `sim-objects` `MovementModel::{Halo1, Halo3}` (`src/movement.rs`) | rule 2: the sandbox's model words are an enum of two games; the move is a registered key (a string word the steps claim) |
 | `h1-sim` `Halo1Movement` | every type control but the tread's is ported; the tread type answers its slice's gap after reading the store and the structure the vehicle host lends (`VehicleHost::step_structure`); the biped step is a named gap ([physics.md](../games/h1/physics.md), "What's left"); when it runs, the biped's registered route replaces only Halo 2's movement, where retail Halo 1's `0x4c980` replaced the whole update |
 | `studio` (`src/api/h1_look.rs` reaches `h1-render`'s looks), `editor-core`, `cmd-live` | rule 2 |
+| `cmd-import`'s `scan` and `Kind` (the installer's own detection of the same discs and folders the finders name; `level_catalog_tests` keeps the two equal) | rule 5: the installer should read `level_sources::Registry::find` and keep only the install states |
 | `content-kit`, `workspace` and `firefight-kit` in `tools`: one `[[exception]]` each per Halo 1 crate they call (`h1-assets`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-campaign`) | rule 1: they stage, sandbox and rebuild Halo 1 content through the converters' own functions (`Converted` trees, shader and material tables, `ScenarioAi`, the store's level index); the cut is an importer seam in `content-kit` that `h1-*` implement and the apps register, which has not been built |
 | The modules in the seam table above | rule 2 |
 | `game-render` (`native_objects_glue`, `native_world_glue`, `first_person_*`, `lights_glue`, `native_layers_glue/h3.rs`): names `h1-render` and `h3-render` types, with `[[exception]]`s; the shape of a fix is a per-family object and layer seam, which moves the glue with it | rule 1 |

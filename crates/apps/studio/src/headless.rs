@@ -19,6 +19,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// An offscreen studio.
 pub struct Headless {
     _census: mem_watch::gpu::DeviceRegistration,
+    gfx: gfx::GfxContext,
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: WgpuRenderer,
@@ -62,6 +63,7 @@ impl Headless {
         // equal, and the viewport's per-device caches would mix them.
         let gpu = gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?;
         let census = gpu.watch_resources();
+        let gfx = gpu.clone();
         let (device, queue) = (gpu.device, gpu.queue);
         let (mut ctx, fonts) = crate::context(None);
         let io = ctx.io_mut();
@@ -99,6 +101,7 @@ impl Headless {
         api.window = true;
         Ok(Self {
             _census: census,
+            gfx,
             device,
             queue,
             renderer,
@@ -182,6 +185,7 @@ impl Headless {
             device: &self.device,
             queue: &self.queue,
             renderer: &mut self.renderer,
+            ctx: Some(&self.gfx),
         };
         crate::perf::begin_frame();
         {
@@ -691,6 +695,59 @@ mod tests {
         assert!(status["picture"]["age_ms"].as_u64().is_some_and(|ms| ms >= 6000), "{status}");
     }
 
+    /// The picture is shown byte for byte: a flat frame of a known sRGB
+    /// value reaches the screen as that value, through the texture and the
+    /// renderer's sRGB handling (`GammaMode::Srgb` on an sRGB target).
+    #[cfg(unix)]
+    #[test]
+    fn the_game_picture_reaches_the_screen_byte_exact() {
+        use crate::app::world::Source;
+        use crate::play::picture::Picture;
+        use crate::play::testing::{Temp, fake};
+        use agent_proto::picture::{Opened, Ring, SlotMeta, Transport};
+        use agent_proto::sim::SessionKind;
+        use std::time::Instant;
+
+        let Some((_turn, mut h)) = headless() else {
+            return;
+        };
+        let mut app = App::new();
+        let temp = Temp::new("game-pixels");
+        app.set_data_root(temp.0.join("data"));
+        app.dispatch(Action::OpenSource(temp.map("example")));
+        let game = fake::Game::start("game-pixels", "example", SessionKind::Local);
+        fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
+        for value in [13u8, 64, 120, 187, 255] {
+            let path = temp.0.join(format!("pixels-{value}.ring"));
+            let writer = Ring::create(&path, (8, 8)).unwrap();
+            let opened = Opened {
+                id: 1,
+                transport: Transport::Ring,
+                path: Some(path.clone()),
+                size: [8, 8],
+                format: "rgba8".into(),
+                fps: 60,
+            };
+            let mut pixels = vec![value; 8 * 8 * 4];
+            pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+            writer.publish(
+                SlotMeta { frame: 1, tick: Some(1), present: 1, time_us: 0, width: 8, height: 8 },
+                &pixels,
+            );
+            app.pairing.picture =
+                Some(Picture::with_ring(Ring::open(&path).unwrap(), opened, Instant::now()));
+            app.frame.world.asked = Source::Game;
+            let (shot, _) = h.capture(&mut app, 3).unwrap();
+            let mut seen = std::collections::HashMap::<[u8; 3], usize>::new();
+            for p in shot.chunks_exact(4) {
+                *seen.entry([p[0], p[1], p[2]]).or_default() += 1;
+            }
+            let (top, count) = seen.into_iter().max_by_key(|(_, n)| *n).unwrap();
+            assert!(count > 10_000, "the picture fills the World: {count} px of {top:?}");
+            assert_eq!(top, [value; 3], "the stored {value} is shown as {top:?}");
+        }
+    }
+
     /// Run mission puts the game's picture where the map is, in the World;
     /// there is no Pop out and no separate game window to open, and Stop
     /// gives the World back to the map.
@@ -778,7 +835,7 @@ mod tests {
             assert!(app.log().len() > log_len);
             assert!(
                 app.status()
-                    .is_some_and(|s| s.text().contains("open a map"))
+                    .is_some_and(|s| s.text().contains("open a scenario"))
             );
         }
 
@@ -803,6 +860,34 @@ mod tests {
         assert!(h.studio.play.play.live_edits);
     }
 
+    /// The bar's menus act as one menu bar: with one open the pointer over
+    /// a sibling opens that one instead, Left and Right step to the
+    /// neighbour, and with none open a hover shows what the menu holds.
+    #[test]
+    fn the_bars_menus_switch_on_hover_and_arrow_keys() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 3).unwrap();
+        let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.ends_with(id));
+        let click = |t: &str| Step::Click(t.into(), Button::Left);
+        // With none open, a hover shows a tooltip and opens nothing.
+        h.step(&mut app, &Step::Hover("##studio-bar>###bar-engine".into())).unwrap();
+        assert!(h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")), "no tooltip on hover");
+        assert!(!has(&h, "###bar-engine-vr"));
+        // Open one; the pointer over the next opens it and closes the first.
+        h.step(&mut app, &click("##studio-bar>###bar-content")).unwrap();
+        assert!(has(&h, "###bar-tags") && !has(&h, "###bar-engine-vr"));
+        h.step(&mut app, &Step::Move("##studio-bar>###bar-engine".into())).unwrap();
+        assert!(has(&h, "###bar-engine-vr"), "the hovered menu did not open");
+        assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
+        // Left and Right move to the neighbour, and wrap past the ends.
+        h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
+        assert!(has(&h, "###bar-tags") && !has(&h, "###bar-engine-vr"));
+        h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
+        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
+    }
+
     /// Dedicated editor workspaces use the same three regions.
     #[test]
     fn the_default_layout_places_every_window() {
@@ -812,7 +897,6 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         let workspaces = [
-            (ToolKind::Variants, ["variants-list", "variants-settings", "variants-inspector"]),
             (ToolKind::Playlists, ["playlists-list", "playlists-entries", "playlists-inspector"]),
             (ToolKind::UiScreens, ["screens-list", "screens-preview", "screens-inspector"]),
             (ToolKind::Hud, ["hud-list", "hud-preview", "hud-inspector"]),
@@ -929,7 +1013,6 @@ mod tests {
         h.frames(&mut app, 12).unwrap();
         assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft, "Draft is what the World asks for");
         assert!(!h.studio.level_shows_game());
-        assert_eq!(app.pairing.auto_live, None, "frames over an open map start no game");
         app.preview.focus_game = true;
         h.frames(&mut app, 12).unwrap();
         assert!(h.studio.level_shows_game());
@@ -1167,8 +1250,6 @@ mod tests {
             "##rules-body",
             "##h1-outliner-body",
             "##log-lines",
-            // The Chat panel's history, above its input (`theme::panel_body_above`).
-            "##chat-lines",
             "##map-grid",
             "##variant-list",
             "##playlist-list",
@@ -1199,7 +1280,6 @@ mod tests {
         for tool in [
             ToolKind::Scenario,
             ToolKind::Tags,
-            ToolKind::Variants,
             ToolKind::Playlists,
             ToolKind::UiScreens,
             ToolKind::Hud,
@@ -1335,7 +1415,6 @@ mod tests {
     /// editor showed an empty box. Skipped without a wgpu adapter.
     #[test]
     fn the_script_editor_shows_its_text() {
-        use crate::ToolKind;
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("script-editor");
         let mut app = App::new();
@@ -1343,8 +1422,8 @@ mod tests {
         // The script is a Bench document; at the default 75 % Here the
         // Bench is too narrow for its three columns, so the centre (the
         // text) has no width. Here at 20 % gives the Bench the window.
-        app.dispatch(Action::SetTool(ToolKind::Variants));
         app.rules.open_starter("slayer").unwrap();
+        app.dispatch(Action::OpenDoc(crate::app::Doc::Rules));
         crate::app::bench_share::set_user(&mut app, crate::app::frame::Split::Narrow);
         let (rgba, [w, hgt]) = h.capture(&mut app, 6).unwrap();
         assert_eq!(app.rules.text, ::rules::builtin::SLAYER, "the buffer holds the script");
@@ -1901,7 +1980,7 @@ mod tests {
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
         // The element's menu, from the line's More.
-        h.step(&mut app, &click("More###block-actions")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Open alone")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
@@ -1926,7 +2005,7 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        for label in ["Parts@8,8", "More###block-actions", "Copy list"] {
+        for label in ["Parts@8,8", "\u{2026}###block-more", "Copy list"] {
             h.step(&mut app, &click(label)).unwrap();
         }
         let values = |app: &App| {
@@ -1938,7 +2017,7 @@ mod tests {
         assert!(original.is_array(), "{original:?}");
         // The strip has a chip for each element.
         assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "the element strip");
-        h.step(&mut app, &click("More###block-actions")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Move down")).unwrap();
         assert_ne!(values(&app), original);
         assert_eq!(app.tag_fields.form.element(tag_tests::weap_id(), "parts"), 1);
@@ -1946,12 +2025,14 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert_eq!(values(&app), original);
         let shown = app.tag_fields.form.element(tag_tests::weap_id(), "parts");
-        h.step(&mut app, &click(&format!("Delete###delete{shown}"))).unwrap();
+        let _ = shown;
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
+        h.step(&mut app, &click("Delete element")).unwrap();
         assert_eq!(values(&app).as_array().unwrap().len(), 1);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(values(&app), original);
-        h.step(&mut app, &click("More###block-actions")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Delete all##clear")).unwrap();
         h.step(&mut app, &click("Paste###paste-empty")).unwrap();
         assert_eq!(values(&app), original);
@@ -2135,9 +2216,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // Open level works from the bar before there is a map on the strip.
+        // Content > Maps works from the bar before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>###chain-here-menu", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>###bar-content", "###bar-maps", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -2254,7 +2335,7 @@ mod tests {
                 h.scene.items.iter().filter(|i| i.window == "##studio-bar" && !i.label.starts_with("##")).collect();
             bar.sort_by(|a, b| a.rect[0].total_cmp(&b.rect[0]));
             assert!(
-                bar.first().is_some_and(|i| i.label.ends_with("###bar-studio")),
+                bar.first().is_some_and(|i| i.label.ends_with("##bar-studio")),
                 "{:?}",
                 bar.iter().map(|i| &i.label).collect::<Vec<_>>()
             );
@@ -2262,8 +2343,8 @@ mod tests {
         h.frames(&mut app, 4).unwrap();
         check(&h);
         let map_tab = "##document-tabs>###document-Map";
-        // The level menu is on the bar; the strip under it has the homes.
-        let opener = "##studio-bar>###chain-here-menu";
+        // The Content menu (with Maps) is on the bar; the strip under it has the homes.
+        let opener = "##studio-bar>###bar-content";
         let (bar, _) = h.scene.find("win:studio-bar").unwrap();
         assert!(h.scene.find(opener).is_ok());
         assert!(h.scene.find(map_tab).is_err());

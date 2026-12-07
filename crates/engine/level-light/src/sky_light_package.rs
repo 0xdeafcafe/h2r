@@ -204,11 +204,22 @@ pub fn start_environment(data_root: &Path, map: &str) -> Result<Option<EnvDoc>, 
     doc
 }
 
+/// Takes back the cloud fields the last [`start_environment`] set over the
+/// layer (`sky_clouds::set_override`), for a host whose layer is the map's
+/// tag alone (Studio: `app::environment::seed`).
+pub fn drop_start_clouds() {
+    for field in std::mem::take(&mut *CLOUDS_SET.lock().unwrap_or_else(|e| e.into_inner())) {
+        let _ = sky_clouds::set_override(&field, None);
+    }
+}
+
 /// Puts one [`Start`] in force.
 fn put_start(start: &Start) {
     #[cfg(feature = "gpu")]
     {
         use native_render::sun_live;
+        native_render::day_cycle::set_sky_3d(start.sky == sky_light::environment::SkyChoice::Threed);
+        native_render::sky_bodies::set_bodies(&start.bodies);
         if let Some([yaw, pitch]) = start.angles {
             sun_live::set(yaw.to_radians(), pitch.to_radians());
         }
@@ -295,6 +306,9 @@ pub fn report(installed: Option<&Installed>, in_force: SkyLight, overrides: &[(&
 mod tests {
     use super::*;
 
+    /// The tests that put cloud overrides in the process-global state.
+    static CLOUD_TURN: Mutex<()> = Mutex::new(());
+
     fn temp(name: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("h2-sky-light-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -346,6 +360,7 @@ mod tests {
 
     #[test]
     fn a_map_load_reads_its_saved_environment() {
+        let _turn = CLOUD_TURN.lock().unwrap_or_else(|e| e.into_inner());
         let d = temp("environment");
         assert_eq!(start_environment(&d, "maps/Ascension.map"), Ok(None), "nothing saved: the map's own sky");
         let doc = EnvDoc {
@@ -359,6 +374,23 @@ mod tests {
         std::fs::write(sky_light::environment::path(&d, "zanzibar"), "{\"cycle\": \"spin\"}").unwrap();
         assert!(start_environment(&d, "zanzibar").is_err(), "a bad file is named and changes nothing");
         let _ = sky_clouds::set_override("coverage", None);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_host_whose_layer_is_the_tag_takes_the_files_cloud_fields_back() {
+        let _turn = CLOUD_TURN.lock().unwrap_or_else(|e| e.into_inner());
+        let d = temp("environment-drop");
+        let doc = EnvDoc {
+            clouds: std::collections::BTreeMap::from([("coverage".to_owned(), 0.6), ("density".to_owned(), 0.2)]),
+            ..EnvDoc::default()
+        };
+        sky_light::environment::save(&d, "coagulation", &doc).unwrap();
+        start_environment(&d, "coagulation").unwrap();
+        let has = |name: &str| sky_clouds::overrides().iter().any(|(n, _)| *n == name);
+        assert!(has("density"), "the file's field is an override");
+        drop_start_clouds();
+        assert!(!has("density"), "none stays over the layer: {:?}", sky_clouds::overrides());
         let _ = std::fs::remove_dir_all(&d);
     }
 

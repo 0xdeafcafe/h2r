@@ -427,7 +427,9 @@ and stays a viewer with a working preview.
 The embedded source editor has **Save script** to check and compile into
 the editor's map. **Apply to test** compiles the draft and reloads Studio's
 running test of that scenario. Zed and VS Code use a working copy checked
-on save. **Ask AI** edits the draft, with a summary, Review diff and Undo.
+on save. **Ask AI** sends the Chat the definition, the editor's text and your request;
+the Chat edits through `script.compile` and the result is one undo step
+(**Undo compile**), see [studio-chat.md](studio-chat.md#ask-ai).
 Game type scripts (`.rules`) have their own design, Monaco in one web view:
 [rules-editor.md](rules-editor.md).
 The draft still goes through the compiler when saved or applied.
@@ -967,7 +969,7 @@ pages ([film-format.md](../../live/film/film-format.md),
 (`defs/recorded_animation.txt`), and no retail script plays one. The
 converted Halo 1 campaign carries them
 ([campaign.md](../../games/h1/campaign/campaign.md)). The editor is for converted and
-custom maps; on a retail map it shows `This map has no recordings.`
+custom maps; on a retail map it shows `This scenario has no recordings.`
 
 **What the user does.** The Scripts tab's **Recordings** section lists
 the map's recordings (name, length in ticks, event count, or `does not
@@ -975,7 +977,7 @@ read`). Selecting one shows its stream and control versions, the scripts
 that play it, the unit control state it starts from, and every event as a
 line: tick, type name, values. A stream that does not read shows the
 reason with the offset of the event that broke it; a map with an empty
-block shows `This map has no recordings.`. Without the executable the
+block shows `This scenario has no recordings.`. Without the executable the
 list still shows and says that the scripts that play each need it. With
 a game paired, **Play on unit** plays the recording on the first
 player's unit (`recording.play`) and the Scene viewport draws the path
@@ -1088,9 +1090,18 @@ groups by tag and key: one row per key of a tag, its identifier name
 resolved through the map's string list, and its text in each language the
 key has. `language` narrows the languages shown, `query` searches names,
 IDs and the shown texts, and `tag` narrows to one tag. Text is decoded the
-way the engine does, so a lossy character is U+FFFD. The write stays
-unbuilt for the reason in the table above. There is no Strings tool view
-yet; the method is the viewer.
+way the engine does, so a lossy character is U+FFFD.
+
+The write is a package's, never the map's bytes. `strings.set {id,
+language, text}` puts a line in the write target's `strings/<map>.yaml`, a
+`strings` item scoped to that map, and `strings.reset {id, language}` takes
+it out. `workspace::strings` applies the item when the map is built: the
+locale table of each changed language is re-encoded
+(`tags::localization::LocaleTable::encode`, with every row of the key given
+the new text), placed as two raw resources, and pointed at by that
+language's `matg` descriptor. Rows keep their places, so no `unic` span
+moves. The Text bench is the view: **Content** > **Text**
+([frame.md](frame.md#content)).
 
 ### Effects, particles, decals and sky
 
@@ -1143,7 +1154,7 @@ placed decals ([agent-api-methods.md](agent-api/agent-api-methods.md)).
 |---|---|---|---|
 | **Model poses and animations**: pick an animation, scrub it on the model | high: it is the preview every character, weapon and vehicle edit wants, and the face preview needs it | `tags::anim::AnimationGraph`, `anim_sample` (every retail codec), the native view | the poses are built (slice M1); editing animation data is the animation editor of [studio-redesign.md](studio-redesign.md) |
 | **Sound audition**: play any sound, loop or dialogue line | high for little work | as "Sounds" | nothing; slice A1 |
-| **Strings**: every `unic` string by name and language, searched | medium: the first thing a map author changes | `tags::localization` (read only) | writing: string bytes live in the cache's language tables, outside the metadata, and no writer exists. Slice N1 is the read, `strings.list` ([below](#strings)); the write is named, not sliced |
+| **Strings**: every `unic` string by name and language, searched | medium: the first thing a map author changes | `tags::localization` | nothing: slice N1 is the read, `strings.list`, and the write, `strings.set` and `strings.reset` over a `strings` item ([below](#strings)) |
 | **Effects in the game's picture** | high | the effect tabs ([above](#effects-particles-decals-and-sky)) | the game's `effect.play` ([benches.md](benches.md), "Effect") |
 | **Damage, ballistics, weapon tuning** | medium | definitions only | these are number sheets: tag-editing's units and names serve them better than a custom view |
 | **AI squads, zones and orders** | high | nothing | the engine's AI readers are not disassembled ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md) §6) |

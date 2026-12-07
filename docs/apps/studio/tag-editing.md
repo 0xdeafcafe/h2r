@@ -217,8 +217,9 @@ choice is kept per group and offset in the editor's settings and is in
 
 The group opens by itself when it holds the focused field
 (`PanelState::focus_field`), a changed field, a field with a Pending
-mark, or a search hit. **Show unnamed fields** in the panel's filter row
-opens every group at once and is saved with the layout. Padding is in the
+mark, or a search hit. **Show unnamed fields** in the panel's **Filter**
+menu opens every group at once and is saved with the layout. The group
+sits under the named rows as a dim footer, after a rule. Padding is in the
 same group, last, as one line per span (`Padding, 8 bytes at +0x18`); the
 `padding` checkbox goes.
 
@@ -231,9 +232,17 @@ header opens the element's bytes there with the selected field lit.
 
 ### Lists (blocks)
 
-In Tags and the inspector a thin outlined block shows the count, element
-picker and Add, Insert, Duplicate and Delete commands. The picker accepts a
-filter past 12 elements.
+In Tags and the inspector a thin outlined block shows the count and the
+element picker (`< 2 of 5 >`). Its commands are one ellipsis menu at the
+right end of the line, drawn while the line is hovered or the list is open
+(`Cx::bar_menu`): **Add at end**, Insert before and after, Duplicate, Copy,
+Cut, Paste before, after and over, the moves, Delete, and the list's own
+commands. The menu acts on the element shown. The picker accepts a filter
+past 12 elements.
+
+A list with one element has no chip strip. A short list's chips (`0  kit`)
+follow the stepper on the line when all of them fit, else they are the
+strip under it. An empty list keeps **Add** and **Paste** on its line.
 
 Embedded tool panels show elements in rows labelled `index  title`.
 
@@ -266,10 +275,13 @@ Cancel. There are no arrow rows and no combos in the panel.
   one's number and `unnamed` in the row (the row model's text, and the
   picker's, is `Value 7 (not named)`), and **Enter a number...** sets any value
   the field's width holds.
-- **Switches (flags).** The row is a summary, `2 of 9 on: Loud, Quiet`.
-  Expanded, named bits are checkboxes in two columns, then `Unnamed bits`
-  folded, with every remaining bit as `Bit 7`, set or not. The hex word
-  is in details.
+- **Switches (flags).** The row shows the switches that are on as small
+  chips after the label (`Loud` `Quiet`, then `+2` with the rest in its
+  tooltip when they do not fit), or `none on`
+  (`row::flag_chip_texts`). The row model's `summary` keeps the long text
+  (`2 of 9 on: Loud, Quiet`) for `tag.fields`. Expanded, named bits are
+  checkboxes in two columns, then `Unnamed bits` folded (`3 on`), with
+  every remaining bit as `Bit 7`, set or not. The hex word is in details.
 - **Tag reference.** The row shows the kind and the tag's last path
   segment (`Model  blaster`), the whole path in the tooltip, and its
   actions. Click the value for the picker, **Open** to follow the reference
@@ -282,13 +294,74 @@ Cancel. There are no arrow rows and no combos in the panel.
 - **Name (string ID).** Text, as built. A name the map lacks shows `New
   name, added on save` beside the field before Enter is pressed.
 
+### Number runs
+
+A run of fixed numbers is a compact row of boxes, not one stretched over
+the sheet: a lone number is 120 points wide, a pair 104, three or four
+floats 84 each (whole numbers 72), five or six 76 (whole numbers 56)
+(`fields::run_box`). Six whole zero fields (a model's LOD section groups)
+are about 350 points.
+
+### View as and the math popover
+
+Any run of 2 to 6 floats (a vector, `Position bounds` of 6, `Texcoord
+bounds` of 4) has a **View as** menu after its boxes (`fields/view_as.rs`,
+`fields/view_as_ui.rs`):
+
+| View | Fits | Reads as |
+|---|---|---|
+| Vector 2, 3, 4 | 2, 3, 4 | `(x, y, z) . length L` |
+| Bounds | even | min and max per axis, interleaved `x0 x1 y0 y1 z0 z1`: `x -151.4...151.3 . y ... . size 302.7x...` |
+| Rect | 4 | `x y width height` |
+| Colour RGB, RGBA | 3, 4 | `#rrggbb[aa]`, channels 0 to 1 |
+| Angle (degrees), (radians) | any | stored in radians; shown in degrees or radians |
+| Quaternion, Euler angles | 4, 3 | `x y z w`; three angles in degrees |
+
+The choice is kept per tag type and field path (the element path without
+its indices and the field's name, `mode:sections.bounds`,
+`fields::view_as_key`) in the editor's settings file, the
+`[Studio][Tags]` section, as `ViewAs=<key>=<id>`; it holds for every tag of
+the kind and every element of a list. **Numbers** clears it. A viewed row
+shows the summary line in a field in place of the boxes; a click on it
+opens the math popover, as **Math...** in the menu does.
+
+The popover (`Cx::math_popover`) holds a working copy of the run
+(`view_as::Draft`):
+
+- The view chips, the **Metres** switch for lengths (one world unit is
+  3.048 m; the numbers are shown and typed in metres and written back in
+  world units), and one box per component under its name (`x0 x1 y0 y1`).
+- The summary and the derived numbers: length and normalised; bounds' centre,
+  size, area (two axes) or volume (three); a rect's edge, centre and area;
+  a colour's hex, bytes and luminance; angles in the other unit; a
+  quaternion's length and Euler angles.
+- A picture: a vector's arrow, a box for bounds or a rect against the
+  origin, a colour swatch, an angle dial.
+- Operations: **Scale** (bounds and a rect about their centre), **Offset**,
+  **Normalise** (a vector to length 1, a colour into 0 to 1, an angle into
+  half a turn either side), **Swap min/max**, **Reset**, and an
+  **expression** per component (empty keeps it). An expression reads the
+  old values by name (`x y z w`, `x0 x1 y0 y1`, `r g b a`, or `c0 c1 ...`)
+  and has numbers, `+ - * / ^`, brackets, `pi`, and `abs sqrt sin cos tan
+  floor round rad deg min max pow`: `x*2`, `x+0.5`, `max(x0, 0)`.
+- **Apply** writes the run through the field panel's own edit
+  (`Cx::write`, then a seal): one undo step, refused with the tag's own
+  refusal on a tag that cannot be written.
+
 ### Finding a field
 
 The filter row sits above the rows:
 
 ```text
-[ Search fields            ] [ ] Changed only  [ ] Show unnamed fields
+[ Search fields                         ] [ Filter v ]
+                                            [ ] Changed only
+                                            [ ] Show unnamed fields
+                                            Open every list / Fold every list
 ```
+
+**Filter** is one menu beside the search (`Controls`, [frame.md](frame.md#controls));
+its label carries the count of filters on (`Filter . 1`). Open and fold
+every list appear when the element has lists.
 
 Search matches words against the label, the name, the path, the
 description, the type words, choice and switch names, and the value
@@ -343,7 +416,7 @@ head. One header block says what is open and where edits go, then Links,
 then the fields, editable at once:
 
 ```text
- Map tags 212      x | [#] battle_rifle  [Weapon] [This map]   New from this  Bring into
+ Scenario tags 212      x | [#] battle_rifle  [Weapon] [This scenario]   New from this  Bring into
  [Filter tags...   ] | Fields  VR poses  Bytes  Live  Patches
  All Bitmap Weapon   | objects/weap…/battle_rifle [copy] 8.2 KB · 1 unsaved   [Tag v]
  v Weapons  (14)     +--------------------------------+----------------------------+
@@ -359,15 +432,16 @@ then the fields, editable at once:
                      +--------------------------------+----------------------------+
 ```
 
-The column at the left is the Map tags column ([frame.md](frame.md#map-tags-column)).
+The column at the left is the Scenario tags column ([frame.md](frame.md#map-tags-column)).
 
 | Part | What it holds |
 |---|---|
 | Bench head | Back and Forward (Cmd+[ and Cmd+], mouse buttons 4 and 5) with the link Back returns to as a crumb, the type glyph and name (the whole path its tooltip) and the type chip; at the right **Back to <map>** (the level and its tools; **Open <map>** for a browsed map), **New from this** and **Bring into**; under them the lens tabs. The name gives way to the chip down to 120 points (`Studio::tag_head_rows`) |
-| Edit line | The sheet's first row under the path (`tags::edit_line`): **Editing inside <map>** (the open map only, kept as a patch for it in the write target) or **Editing in n maps** (every map that uses the tag), then the scope chip, **This map** or **All maps**. The chip's tooltip says which, in which package and for how many maps; a click switches it, and the tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). A tag one map alone holds reads **This map only** or **Only in <map>** after it. A map browsed without being open reads **Viewing in <map>** with **Edit in a map** beside it. The tag's document tab carries the same chip |
+| Edit line | The sheet's first row under the path (`tags::edit_line`): **Editing inside <map>** (the open map only, kept as a patch for it in the write target) or **Editing in n maps** (every map that uses the tag), then the scope chip, **This scenario** or **All scenarios**. The chip's tooltip says which, in which package and for how many maps; a click switches it, and the tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). A tag one map alone holds reads **This scenario only** or **Only in <map>** after it. A map browsed without being open reads **Viewing in <map>** with **Edit in a map** beside it on the same line, and no separate **Read only** pill; the reason is the text's tooltip. The tag's document tab carries the same chip |
 | Path row | The path cut in the middle (both ends stay, `theme::fit_middle`; the whole path its tooltip) with a copy button, the size, the unsaved count and the BSP; at the right the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...** |
 | Status chips | On the edit line, only when the tag is not plainly editable (`TagHeader::draw_status`): **Read only** for a tag this map may not write, the reason said once, in its tooltip; **Queued in Patches** or **Sent to the game** while a game is linked; **Shared** with the shared-cache note as its tooltip. A tag that cannot be read says why in words. **Edit in a map** follows them and lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope |
 | Form | The field search and the rows, editable as soon as the tag opens. It scrolls on its own |
+| Preview | The tag's picture in a well. A tag with no picture has no well: a group with no preview draws nothing, and one whose preview failed reads a dim `No preview` line with the reason as its tooltip |
 | Links | One section: chips (**All links**, then each kind with its count) over the kinds that have rows: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. A kind shows 8 rows beside the form, 4 stacked, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, a Cmd/Ctrl-click or a middle click opens it in a tab beside; an incoming link opens its source at the field |
 | History, Resources | Folded lists under Links: the package changes of the tag and its resources. A list with nothing in it is not drawn. The datum, the address and the layout's coverage are the tooltip of the size on the path row |
 
@@ -392,7 +466,7 @@ Game connected. Changes are sent as you make them.
 Fields with no mark are sent at once; when the game reads them is
 not known. Reload the map to be sure.
 Weapon blaster
-[ Search fields          ] [ ] Changed only  [ ] Show unnamed fields
+[ Search fields          ] [ Filter v ]
 ----------------------------------------------------------------
   Kind             [ Rifle                ]
 * Flags            2 of 2 on: Loud, Quiet  [v]      Sent · Next use

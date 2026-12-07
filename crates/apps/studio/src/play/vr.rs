@@ -23,6 +23,9 @@ use super::Play;
 use super::link::Purpose;
 use crate::app::App;
 
+mod shot;
+pub use shot::{SIZES as WIDE_SIZES, WideSettings};
+
 const POLL_EVERY: Duration = Duration::from_secs(1);
 /// A synthetic post holds the game's pose for a second; the panel names a
 /// release as the headset's only after this long without one.
@@ -46,12 +49,21 @@ pub enum VrOp {
     },
     /// The eyes as a PNG: `eyes`, `left` or `right`.
     Capture(String),
+    /// The stream's next frame: both eyes, into one file the next frame
+    /// overwrites (the VR editor's headset pane).
+    Frame,
+    /// A wide shot from the head's centre eye, with these settings
+    /// (`vr.capture {view: wide}`). The menu keeps its own for the next one.
+    CaptureWide(WideSettings),
     /// The recordings the game holds (`vr.recordings`).
     Recordings,
     /// Feed a recording through the game's pose path (`vr.replay`).
     Replay(String),
     /// End the replay and read its aim error (`vr.replay.stop`).
     ReplayStop,
+    /// An agent asked for `perf`: keep the Performance window filling for
+    /// the next 30 s with no view open ([`super::vr_perf::Perf::watch`]).
+    PerfWatch,
 }
 
 /// An eye capture the panel shows.
@@ -83,6 +95,13 @@ pub struct State {
     /// The replay's last status: what `vr.replay.stop` answered.
     pub replay: Option<VrReplayStatus>,
     shots: u64,
+    /// The Performance view's rolling window and record
+    /// ([`super::vr_perf`]).
+    pub perf: super::vr_perf::Perf,
+    /// The wide shot's settings, read from disk on first use ([`State::wide`]).
+    wide: WideSettings,
+    wide_loaded: bool,
+    wide_dirty: bool,
     /// The pose was held last poll.
     was_held: bool,
     pending: Option<&'static str>,
@@ -135,6 +154,7 @@ impl State {
             "recordings": self.recordings,
             "picked": self.picked,
             "replay": self.replay,
+            "perf": self.perf.view(),
             "shot": self.shot.as_ref().map(|s| json!({"path": s.path, "size": s.size, "view": s.view})),
         })
     }
@@ -265,6 +285,10 @@ impl Play {
                     "pose",
                 )
             }
+            VrOp::PerfWatch => {
+                self.vr.perf.watch(Instant::now());
+                return;
+            }
             VrOp::Recordings => (method::VR_RECORDINGS, Value::Null, "recordings"),
             VrOp::Replay(file) => {
                 self.vr.picked = Some(file.clone());
@@ -278,6 +302,18 @@ impl Play {
                 )
             }
             VrOp::ReplayStop => (method::VR_REPLAY_STOP, Value::Null, "replay-stop"),
+            VrOp::Frame => {
+                let out = std::env::temp_dir().join(format!("studio-vr-{}-stream.png", std::process::id()));
+                (
+                    method::VR_CAPTURE,
+                    json!(VrCaptureParams {
+                        view: "eyes".into(),
+                        out: Some(out.display().to_string()),
+                        ..VrCaptureParams::default()
+                    }),
+                    "frame",
+                )
+            }
             VrOp::Capture(view) => {
                 self.vr.shots += 1;
                 let out = std::env::temp_dir().join(format!(
@@ -290,15 +326,32 @@ impl Play {
                     json!(VrCaptureParams {
                         view,
                         out: Some(out.display().to_string()),
-                        max_px: None,
+                        ..Default::default()
                     }),
+                    "capture",
+                )
+            }
+            VrOp::CaptureWide(settings) => {
+                self.vr.shots += 1;
+                let out = std::env::temp_dir().join(format!(
+                    "studio-vr-wide-{}-{}.png",
+                    std::process::id(),
+                    self.vr.shots
+                ));
+                (
+                    method::VR_CAPTURE,
+                    json!(settings.params(&out)),
                     "capture",
                 )
             }
         };
         if let Some(why) = self.vr_blocked(name) {
             self.vr.say(format!("VR: {why}"), true);
-            app.error(format!("VR: {why}"));
+            // The stream's own frames and polls say it on the workspace's
+            // state line only, not in the status bar too.
+            if !matches!(what, "frame" | "poll") {
+                app.error(format!("VR: {why}"));
+            }
             return;
         }
         self.vr.pending = Some(what);
@@ -317,6 +370,7 @@ impl Play {
             }
             self.vr.was_held = false;
             self.vr.pending = None;
+            self.vr.perf.stop_recording();
             return;
         }
         if let Some(rx) = &self.vr.adb
@@ -332,7 +386,10 @@ impl Play {
         let wants =
             self.vr.on() || (self.vr.status.is_none() && self.has_method(method::VR_STREAM_STATUS));
         if due && wants && self.vr.pending.is_none() {
-            self.vr.next_poll = Some(now + POLL_EVERY);
+            // Half a second with the Performance view open (or a record
+            // running), else once a second.
+            let every = if self.vr.perf.wants_fast(now) { super::vr_perf::OPEN_POLL } else { POLL_EVERY };
+            self.vr.next_poll = Some(now + every);
             self.vr.pending = Some("poll");
             self.call(method::VR_STREAM_STATUS, Value::Null, Purpose::Vr("poll"));
         }
@@ -350,7 +407,7 @@ impl Play {
             Ok(v) => v,
             Err(e) => {
                 let why = format!("VR {what}: {}", e.message);
-                if what != "poll" {
+                if !matches!(what, "frame" | "poll") {
                     app.error(why.clone());
                 }
                 self.vr.say(why, true);
@@ -406,6 +463,9 @@ impl Play {
                         std::thread::spawn(move || _ = adb_reverse(port, true));
                     }
                     _ => {}
+                }
+                if what == "poll" {
+                    self.vr.perf.push(Instant::now(), &status);
                 }
                 self.vr.status = Some(status);
             }
@@ -467,21 +527,34 @@ impl Play {
                     .vr
                     .say(format!("The replay status does not read: {e}"), true),
             },
-            "capture" => match serde_json::from_value::<VrCaptureReply>(reply) {
+            "capture" | "frame" => match serde_json::from_value::<VrCaptureReply>(reply) {
                 Ok(r) => match read_png(&r.path) {
                     Ok((size, rgba)) => {
                         let rev = self.vr.shot.as_ref().map_or(1, |s| s.rev + 1);
-                        self.vr.say(
-                            format!(
-                                "Captured {} at {}x{}, pose {}",
-                                r.view, size[0], size[1], r.pose_id
-                            ),
-                            false,
-                        );
+                        // A wide shot names its lens: `wide (fisheye 150 deg)`.
+                        let view = match (r.projection, r.fov_deg) {
+                            (Some(p), Some(fov)) => format!("{} ({} {:.0} deg)", r.view, p.name(), fov),
+                            _ => r.view,
+                        };
+                        if what == "frame" {
+                            self.editor.stream.frames += 1;
+                            // A frame that comes answers the last one's failure.
+                            if self.vr.error {
+                                self.vr.say("", false);
+                            }
+                        } else {
+                            self.vr.say(
+                                format!(
+                                    "Captured {} at {}x{}, pose {}",
+                                    view, size[0], size[1], r.pose_id
+                                ),
+                                false,
+                            );
+                        }
                         self.vr.shot = Some(Shot {
                             path: r.path.into(),
                             size,
-                            view: r.view,
+                            view,
                             rgba,
                             rev,
                         });

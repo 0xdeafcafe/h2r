@@ -1372,7 +1372,7 @@ fn firefight_store(f: &sim_bench::firefight::Firefight) -> Result<settings::Stor
 
 /// The installed Firefight kit package a match file names, as the lobby's
 /// map select lists it: by its package directory (`firefight-<map>`, as
-/// `h2 firefight kit` installs it) or its list name (`Firefight – <map>`).
+/// `h2 firefight kit` installs it) or its list name (`Firefight · <map>`).
 /// The request is its map list slot.
 fn kit_request(name: &str) -> Option<level_boot::Request> {
     let catalogue = crate::map_select::current()?;
@@ -1397,13 +1397,11 @@ fn kit_map_named<'a>(
 ) -> Option<&'a crate::map_select::Map> {
     let name = name.trim().trim_end_matches(".map");
     let lower = name.to_ascii_lowercase();
-    let listed = lower
-        .strip_prefix("firefight-")
-        .map(|base| format!("{}{base}", crate::lobby_start::KIT_NAME_PREFIX));
+    let dir_base = lower.strip_prefix("firefight-");
     maps.find(|m| {
-        crate::lobby_start::is_kit_map(m)
-            && (m.name.eq_ignore_ascii_case(name)
-                || listed.as_deref().is_some_and(|l| m.name.eq_ignore_ascii_case(l)))
+        crate::lobby_start::kit_base(&m.name).is_some_and(|base| {
+            m.name.eq_ignore_ascii_case(name) || dir_base.is_some_and(|d| crate::lobby_start::same_map(base, d))
+        })
     })
 }
 
@@ -1576,8 +1574,15 @@ impl Metered {
     }
 }
 
-/// The metrics feature (`sim-metrics`): read-only observers, and one
-/// `before` on the game tick that writes the seed once a match.
+/// The metrics feature's id. Features that hook the game tick in the
+/// `Last` class (its `before` hooks are there) and run in a sim declare
+/// `after_feature(FEATURE)`: it sits outside them, so the match seed and
+/// the drills' words are in place before any gameplay hook moves
+/// something (docs/hooking/hooks/feature-engine.md, "Hook ordering").
+pub const FEATURE: &str = "sim-metrics";
+
+/// The metrics feature (`sim-metrics`): read-only observers, and `before`
+/// hooks on the game tick that write the seed once a match.
 struct SimMetrics {
     sim: Arc<Inner>,
     film_playback: Option<bool>,
@@ -1586,7 +1591,7 @@ struct SimMetrics {
 
 impl hooks::Feature for SimMetrics {
     fn manifest(&self) -> hooks::Manifest {
-        hooks::Manifest::new("sim-metrics", "Sim mode: the match's metrics and its end")
+        hooks::Manifest::new(FEATURE, "Sim mode: the match's metrics and its end")
             .doc("docs/live/sim-bench/sim.md")
     }
 
@@ -2684,14 +2689,14 @@ mod tests {
         };
         let maps = [
             map(1, "Beaver Creek"),
-            map(2, "Firefight Probe \u{2013} beavercreek"),
-            map(3, "Firefight \u{2013} beavercreek"),
-            map(4, "Firefight \u{2013} lockout"),
+            map(2, "Firefight Probe \u{b7} beavercreek"),
+            map(3, "Firefight \u{b7} beavercreek"),
+            map(4, "Firefight \u{b7} lockout"),
         ];
         for name in [
             "firefight-beavercreek",
             "Firefight-BeaverCreek.map",
-            "Firefight \u{2013} beavercreek",
+            "Firefight \u{b7} beavercreek",
         ] {
             assert_eq!(kit_map_named(maps.iter(), name).map(|m| m.id), Some(3), "{name}");
         }

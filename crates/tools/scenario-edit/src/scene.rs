@@ -988,13 +988,21 @@ pub struct Atmosphere {
 }
 
 /// The direction toward a sky light from its yaw and pitch (radians, the
-/// light record's `+0x0c`, `+0x10`): z up, yaw about z from +x. A light
-/// whose vector points below the horizon is turned above it: the
-/// viewport's sun lights from above.
+/// light record's `+0x0c`, `+0x10`): z up, yaw about z from +x, the one
+/// conversion of [`sky_light::sun`] ([`to_sun`]). A light whose vector
+/// points below the horizon is turned above it: the viewport's sun lights
+/// from above.
 pub fn sun_direction(yaw: f32, pitch: f32) -> Vec3 {
-    let d = [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()];
+    let d = to_sun(yaw, pitch);
     let d = if d[2] < 0.0 { scale(d, -1.0) } else { d };
     normalize(d)
+}
+
+/// The direction toward a sun at `yaw` and `pitch` (radians), as retail
+/// builds it and as every sun in the engine is: [`sky_light::sun::to_sun`],
+/// the pitch used as given.
+pub fn to_sun(yaw: f32, pitch: f32) -> Vec3 {
+    sky_light::sun::to_sun(yaw, pitch)
 }
 
 /// The sun's colour scaled so its brightest channel is 1: the viewport
@@ -1221,6 +1229,22 @@ pub struct SceneSky {
     pub mesh: Mesh,
     /// Linear RGB behind the model ([`sky_clear`]).
     pub clear: [f32; 3],
+    /// The model's parts by shader, for the 3D sky's survey
+    /// (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "The bodies
+    /// from the level's own sky"): where each is painted and its picture.
+    pub parts: Vec<SkyPart>,
+}
+
+/// One shader's share of a sky model: the directions of its vertices
+/// from the model's origin (the eye) and the picture it draws.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SkyPart {
+    /// The shader's tag name.
+    pub shader: String,
+    /// Unit directions of its vertices.
+    pub directions: Vec<[f32; 3]>,
+    /// Its base map, an index into [`Scene::textures`].
+    pub texture: Option<usize>,
 }
 
 /// `sky +0x10`: flags; bit 5 says the clear colour at [`SKY_CLEAR`]
@@ -1305,7 +1329,7 @@ impl Scene {
     /// The nearest placement whose model (or glyph) the ray hits.
     pub fn pick(&self, markers: &[Marker], ray: &Ray) -> Option<(BlockKind, usize)> {
         let glyph = geometry::pick_glyph(markers, ray);
-        self.pick_models(markers.iter(), ray, glyph)
+        self.pick_models(markers.iter(), ray, glyph).map(|(_, b, i)| (b, i))
     }
 
     /// Pick the same authoring glyphs and static models the viewport draws.
@@ -1319,7 +1343,7 @@ impl Scene {
         selected: &[(BlockKind, usize)],
         linked: &BTreeSet<(BlockKind, usize)>,
         glyph_visible: impl Fn(BlockKind, usize) -> bool,
-    ) -> Option<(BlockKind, usize)> {
+    ) -> Option<(f32, BlockKind, usize)> {
         let placements = markers.iter().filter(|m| layers.placement(m.block));
         let glyph = if layers.visible(LayerId::Markers) {
             let glyphs = placements.clone().filter(|m| {
@@ -1333,7 +1357,7 @@ impl Scene {
             None
         };
         if !layers.visible(LayerId::Objects) {
-            return glyph.map(|(_, block, index)| (block, index));
+            return glyph;
         }
         let models = placements.filter(|m| {
             layers.scene_placement(m.block) && !linked.contains(&(m.block, m.index))
@@ -1346,7 +1370,7 @@ impl Scene {
         markers: impl Iterator<Item = &'a Marker>,
         ray: &Ray,
         mut best: Option<(f32, BlockKind, usize)>,
-    ) -> Option<(BlockKind, usize)> {
+    ) -> Option<(f32, BlockKind, usize)> {
         for m in markers {
             let Some(model) = self.model_of(m).and_then(|i| self.models.get(i)) else {
                 continue;
@@ -1374,7 +1398,7 @@ impl Scene {
                 }
             }
         }
-        best.map(|(_, b, i)| (b, i))
+        best
     }
 }
 
@@ -1737,7 +1761,8 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
                 gaps.push(format!("{name}: its model {mode} {why}"));
                 continue;
             };
-            self.scene.sky = Some(SceneSky { name, mesh, clear });
+            let parts = self.sky_parts(mode);
+            self.scene.sky = Some(SceneSky { name, mesh, clear, parts });
             self.scene.sky_gap = None;
             return;
         }
@@ -1746,6 +1771,48 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
         } else {
             gaps.join("; ")
         });
+    }
+
+    /// A sky model's drawn parts grouped by shader ([`SkyPart`]): each
+    /// vertex's direction from the origin and the shader's base map.
+    fn sky_parts(&mut self, mode: TagId) -> Vec<SkyPart> {
+        let Ok(geo) = RenderModelGeometry::read(self.map, mode, self.raw) else {
+            return Vec::new();
+        };
+        let shaders: Vec<TagId> = geo.materials.iter().map(|m| m.shader.id).collect();
+        let mut by: Vec<(TagId, Vec<[f32; 3]>)> = Vec::new();
+        for si in geo.default_sections() {
+            let Some(section) = geo.sections.get(si) else { continue };
+            let v = &section.vertices;
+            for part in section.geometry.parts.iter().filter(|p| p.is_drawn()) {
+                let shader = shaders.get(usize::from(part.material)).copied().unwrap_or(TagId::NULL);
+                let at = match by.iter().position(|(s, _)| *s == shader) {
+                    Some(i) => i,
+                    None => {
+                        by.push((shader, Vec::new()));
+                        by.len() - 1
+                    }
+                };
+                for t in section.geometry.part_triangles(part) {
+                    for i in t {
+                        if let Some(p) = v.positions.get(usize::from(i)) {
+                            let l = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+                            if l > 1e-6 {
+                                by[at].1.push([p[0] / l, p[1] / l, p[2] / l]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        by.into_iter()
+            .map(|(shader, mut directions)| {
+                directions.dedup();
+                let name = self.map.tag(shader).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{shader}"));
+                let texture = self.look(shader).0.texture;
+                SkyPart { shader: name, directions, texture }
+            })
+            .collect()
     }
 
     fn model_mesh(&mut self, mode: TagId) -> Option<Mesh> {
@@ -3126,11 +3193,11 @@ mod tests {
         let unpaired = BTreeSet::new();
         let mut layers = Layers::default();
         let pick = |ray: &Ray, layers: &Layers, selected: &[_], linked: &BTreeSet<_>| {
-            scene.pick_visible(&markers, ray, layers, selected, linked, |_, _| true)
+            scene.pick_visible(&markers, ray, layers, selected, linked, |_, _| true).map(|(_, b, i)| (b, i))
         };
         assert_eq!(pick(&model_only, &layers, &[], &unpaired), Some(entry));
         assert_eq!(
-            scene.pick_visible(&markers, &model_only, &layers, &[], &unpaired, |_, _| false),
+            scene.pick_visible(&markers, &model_only, &layers, &[], &unpaired, |_, _| false).map(|(_, b, i)| (b, i)),
             Some(entry), "a projected dot does not replace a model hit"
         );
         assert_eq!(

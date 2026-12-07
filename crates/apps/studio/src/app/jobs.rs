@@ -20,6 +20,9 @@ use log::Log;
 use task::{ChildJob, Job, StudioJob};
 
 const MAX_JOBS: usize = 50;
+/// A background bake's niceness and the program that applies it (the game's rebake, `rebake_job::NICE`).
+const NICE: &str = "10";
+const NICE_BIN: &str = "/usr/bin/nice";
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -41,8 +44,10 @@ struct Entry {
 
 impl Entry {
     fn summary(&self) -> Value {
+        let failed = self.state == "failed";
         json!({"id":self.id,"key":self.spec.key,"label":self.spec.label,"started_at":self.started,
-            "log_path":self.path,"state":self.state,"last_seq":self.log.ring.last})
+            "log_path":self.path,"state":self.state,"last_seq":self.log.ring.last,
+            "reason":failed.then(|| self.log.reason()).flatten()})
     }
 
     fn poll(&mut self, app: &mut App) {
@@ -211,9 +216,20 @@ impl App {
                     words.push(data.to_string_lossy().into_owned());
                 }
                 log.line("system", format!("h2 {}", json!(words)));
+                // A background bake (`--gpu-share low`) runs niced, below the
+                // editor's own threads, as the game's rebake does.
+                let niced = key == BAKE_LIGHTMAPS && params["gpu_share"] == "low" && Path::new(NICE_BIN).is_file();
                 self.jobs
                     .program()
-                    .and_then(|bin| ChildJob::spawn(&bin, &words, &data))
+                    .and_then(|bin| {
+                        if niced {
+                            let mut nice = vec!["-n".to_owned(), NICE.to_owned(), bin.to_string_lossy().into_owned()];
+                            nice.extend(words.iter().cloned());
+                            ChildJob::spawn(Path::new(NICE_BIN), &nice, &data)
+                        } else {
+                            ChildJob::spawn(&bin, &words, &data)
+                        }
+                    })
                     .map(|child| Box::new(child) as Box<dyn Job>)
             }
             catalog::Action::Studio(method) => {

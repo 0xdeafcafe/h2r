@@ -77,6 +77,22 @@ impl LibraryUi {
         }
     }
 
+    /// The tags under the folder at `path` as the tree last read them (its
+    /// filters applied): `(name, group, address)`.
+    pub fn tags_under(&self, path: &str) -> Vec<(String, String, String)> {
+        match &self.read {
+            Some((_, Ok(View::Tree(tree)))) => {
+                tree.under(path).into_iter().map(|(n, g, a)| (n.to_owned(), g.to_owned(), a.to_owned())).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Select a tag (a click on its gallery card).
+    pub(super) fn set_selected(&mut self, address: &str) {
+        self.selected = Some(address.to_owned());
+    }
+
     /// The tag selected in the tree.
     pub fn selected(&self) -> Option<&str> {
         self.selected.as_deref()
@@ -252,7 +268,7 @@ pub fn draw(
     st.follow(app);
     let map = if id == "map-tags" {
         let Some(map) = app.session.is_open().then(|| crate::app::places::here_map(app)).flatten() else {
-            ui.text_disabled("Open a map to browse its tags.");
+            ui.text_disabled("Open a scenario to browse its tags.");
             return;
         };
         app.sync_tags();
@@ -554,6 +570,9 @@ pub fn draw(
         if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
             open_tag = open_tag.or_else(|| selected.cloned()).or_else(|| tags.first().map(|t| t.address.clone()));
         }
+        if open_tag.is_some() || picked.is_some() {
+            app.frame.side.clear_folder();
+        }
         if let Some(address) = open_tag {
             st.selected = Some(address.clone());
             open_fields(app, &address, map.as_deref());
@@ -571,6 +590,10 @@ pub fn draw(
     let mut open_tag = None;
     let mut toggle = None;
     let mut picked = None;
+    // The folder the Tags home's side shows the gallery of (a click on it).
+    let front = app.side_front();
+    let folder_on = if repo { app.frame.side.settle(front.as_deref()).map(str::to_owned) } else { None };
+    let mut folder_picked = None;
     // The tag tree is data: the compact density.
     let dense = theme::density(ui, theme::Density::Compact);
     theme::panel_list_above(ui, &format!("##library-tree-{id}"), footer, theme::row_h(), || {
@@ -593,7 +616,7 @@ pub fn draw(
                         theme::TreeRow {
                             depth: row.depth,
                             open: Some(st.open.contains(path)),
-                            selected: false,
+                            selected: folder_on.as_deref() == Some(path.as_str()),
                             icon: None,
                             label: name,
                             note: None,
@@ -602,6 +625,7 @@ pub fn draw(
                     );
                     if hit {
                         toggle = Some(path.clone());
+                        folder_picked = Some(path.clone());
                     }
                 }
                 Node::Tag { name, group, address } => {
@@ -644,15 +668,21 @@ pub fn draw(
     {
         st.open.insert(path);
     }
+    if repo && let Some(path) = folder_picked {
+        app.frame.side.pick_folder(&path, front.as_deref());
+    }
     if let Some(address) = picked {
         st.selected = Some(address.clone());
+        if repo {
+            app.frame.side.clear_folder();
+        }
         // On the Repository a click shows the tag in the columns at once.
         if repo && open_tag.is_none() {
             open_fields(app, &address, map.as_deref());
         }
     }
     ui.text_disabled(if app.session.is_open() {
-        "Click a tag to read it \u{b7} drag one onto the Map tab to use it in the open map"
+        "Click a tag to read it \u{b7} drag one onto the Scenario tab to use it in the open scenario"
     } else {
         "Click a tag to read it"
     });
@@ -673,7 +703,7 @@ fn edit_mark(app: &App, id: Option<map::TagId>, package: Option<&'static str>) -
 }
 
 /// Catalogues encode groups containing spaces (including sky) as eight hex digits.
-pub(super) fn group_code(group: &str) -> map::FourCC {
+pub(crate) fn group_code(group: &str) -> map::FourCC {
     tags::defs::parse_fourcc(group).unwrap_or_else(|| {
         let mut code = [b' '; 4];
         if group.len() < 4 && group.is_ascii() {

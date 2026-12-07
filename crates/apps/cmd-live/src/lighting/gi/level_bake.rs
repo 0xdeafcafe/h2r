@@ -107,12 +107,12 @@ pub(super) fn bake(
     }
 
     // The level as the bake traces it.
-    let lookup = ClusterLookup::read(map, bsp.tag)?;
+    let lookup = ClusterLookup::read(map, bsp.tag).with_context(|| format!("{name} BSP {bsp_index}: reading the BSP's collision tree and cluster table"))?;
     let cluster_of = |p: super::V3| lookup.cluster(p).map(|c| c as u32);
-    let geometry = solver::gi_geometry(map, files, bsp, None)?;
+    let geometry = solver::gi_geometry(map, files, bsp, None).with_context(|| format!("{name} BSP {bsp_index}: reading the BSP's geometry"))?;
     let mut warnings = geometry.warnings.clone();
     let by_tag = open.materials(tags);
-    let (drawn, shaders) = solver::drawn_tris(map, files, bsp)?;
+    let (drawn, shaders) = solver::drawn_tris(map, files, bsp).with_context(|| format!("{name} BSP {bsp_index}: reading the BSP's drawn triangles"))?;
     let materials: Vec<Material> = geometry
         .shaders
         .iter()

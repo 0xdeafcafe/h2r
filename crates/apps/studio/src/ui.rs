@@ -10,7 +10,7 @@ mod bsp_summary;
 pub(crate) mod controls;
 mod chain_row;
 mod document_tabs;
-mod console;
+pub(crate) mod console;
 pub mod interact;
 pub mod forge_variant;
 pub(crate) mod forge_palette;
@@ -28,14 +28,17 @@ mod light_ab;
 mod light_inspect;
 mod light_env;
 mod light_sky;
+mod light_sky3d;
 /// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
 pub(crate) mod clouds_editor;
 pub mod library;
 pub mod tag_tree;
+mod tags_side;
 mod source_view;
 mod new_tag;
 mod text;
 mod font_edit;
+mod films;
 pub(crate) mod reference;
 mod toolbar;
 mod blockout;
@@ -62,6 +65,8 @@ mod patches;
 mod perf_overlay;
 mod pixels;
 mod play;
+#[cfg(test)]
+pub(crate) use play::vr_shots;
 mod playlists;
 mod cinematic_drafts;
 pub mod cinematic_timeline;
@@ -75,7 +80,6 @@ pub mod problems;
 pub mod review;
 mod concepts;
 mod look;
-pub mod chat;
 mod preview_switch;
 mod sound;
 mod lipsync;
@@ -92,8 +96,8 @@ pub mod bytes_view;
 mod ui_screens;
 mod hud;
 mod image_gen;
+mod asset_maker;
 mod textures;
-mod variants;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 mod content_home;
@@ -174,10 +178,9 @@ pub struct Studio {
     popup_was_open: bool,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
-    /// The Review and Chat panels float over the frame when View shows
-    /// them; the drawer holds the Log, Problems and Console.
+    /// The Review panel floats over the frame when View shows it; the
+    /// drawer holds the Log, Problems and Console (with the Chat).
     show_review: bool,
-    show_chat: bool,
     /// The menus are the system menu bar's, not the window's (macOS).
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
@@ -212,10 +215,12 @@ pub struct Studio {
     held: Option<Held>,
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
-    pub variants: variants::VariantsUi,
     playlists: playlists::PlaylistsUi,
     text: text::TextUi,
     reference: reference::CardUi,
+    article: reference::ArticleUi,
+    /// Films & Screenshots' pictures and the viewer's drag (`ui::films`).
+    films: films::FilmsUi,
     pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
     /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
@@ -246,8 +251,6 @@ pub struct Studio {
     pub problems: problems::ProblemsUi,
     /// The Review panel's state.
     pub review: review::ReviewUi,
-    /// The Chat panel's state.
-    pub chat: chat::ChatUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
     /// The Open level picker's search and group.
@@ -386,7 +389,6 @@ impl Studio {
             popup_was_open: false,
             more_asked: toolbar::Asked::default(),
             show_review: false,
-            show_chat: false,
             native_menu: false,
             native_entries: Vec::new(),
             fonts,
@@ -406,10 +408,11 @@ impl Studio {
             defer_slow: true,
             held: None,
             states: Vec::new(),
-            variants: variants::VariantsUi::default(),
             playlists: playlists::PlaylistsUi::default(),
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
+            article: reference::ArticleUi::default(),
+            films: films::FilmsUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
             stage_image: Default::default(),
@@ -429,7 +432,6 @@ impl Studio {
             history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
-            chat: chat::ChatUi::default(),
             map_list: map_list::MapListUi::default(),
             level_picker: Default::default(),
             image_editor: Default::default(),
@@ -489,6 +491,7 @@ impl Studio {
         app.poll_new_map();
         app.poll_cards();
         app.poll_voice_batch();
+        app.poll_new_lines();
         app.poll_bot_nav();
         app.poll_ground();
         app.poll_disc_values();
@@ -496,6 +499,9 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.poll_jobs();
+        // Films & Screenshots: a finished scan, and a camera waiting for
+        // the level a screenshot opened.
+        app.films_tick();
         // The disc folder's sources and an install's end, for Home.
         app.poll_content();
         // An outside editor's saves of the game type script, before the
@@ -565,13 +571,13 @@ impl Studio {
         {
             let _t = span("ui.review");
             self.review_window(ui, app, &mut actions, gpu);
-            self.chat_window(ui, app, gpu);
         }
         {
             let _t = span("ui.image_gen");
             // The image editor over any bench, opened from a bitmap's slot
             // (app::image_gen), and the project's history.
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
+            asset_maker::window(ui, app);
             history::window(ui, app, &mut self.history, &mut actions);
         }
         {
@@ -597,7 +603,7 @@ impl Studio {
                 self.want_panel = Some((name, tries - 1));
             }
         }
-        self.palette.draw(ui, app, api);
+        self.palette.draw(ui, app, api, gpu, &mut self.map_list);
         self.perf.draw(ui);
         self.busy_notice(ui, app);
         // Every popup and tooltip of the frame floats on its shadow.
@@ -638,7 +644,7 @@ impl Studio {
         match bare.as_str() {
             "browser" | "library" => frame::show_repository(app),
             "review" => self.show_review = true,
-            "chat" => self.show_chat = true,
+            "chat" => self.open_chat(),
             "game" | "viewport" => {
                 self.play.focus_level_game(app);
                 app.frame.chain.restore(None);
@@ -913,6 +919,11 @@ impl Studio {
                         actions.extend(self.clip_command(ui, app, command, context));
                     }
                 }
+                C::SnapToGround => {
+                    if app.surface() == Surface::Scene && app.session.is_open() {
+                        actions.push(snap_to_ground_action(app));
+                    }
+                }
                 C::Find => {
                     use interact::Panel;
                     interact::find(match (interact::focused(), app.surface()) {
@@ -1094,6 +1105,7 @@ impl Studio {
             ui.separator();
             menu_action(ui, app, MenuCommand::Duplicate, Some(icon::COPY), false, actions);
             menu_action(ui, app, MenuCommand::Delete, Some(icon::TRASH), false, actions);
+            menu_action(ui, app, MenuCommand::SnapToGround, Some(icon::MOVE), false, actions);
             ui.separator();
             menu_action(
                 ui,
@@ -1104,7 +1116,9 @@ impl Studio {
                 actions,
             );
             if ui.is_item_hovered() {
-                ui.tooltip_text(scenario_edit::GROWTH_REFUSAL);
+                ui.tooltip_text(
+                    "Let a full block grow past what the map had, out of the map's tag memory. On by default.",
+                );
             }
             menu_action(
                 ui,
@@ -1122,7 +1136,7 @@ impl Studio {
             menu_action(ui, app, MenuCommand::FrameAll, Some(icon::MAXIMIZE), false, actions);
             menu_action(ui, app, MenuCommand::FocusSelected, Some(icon::FOCUS), false, actions);
             ui.separator();
-            for item in [Move, Rotate, Scale, Local, SnapGrid, SnapAngles] {
+            for item in [Move, Rotate, Scale, Local, SnapGrid, SnapAngles, SlideGround] {
                 self.window_menu_item(ui, app, item, actions);
             }
             menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
@@ -1132,11 +1146,8 @@ impl Studio {
             if ui.menu_item_enabled_selected_no_shortcut("Review", self.show_review, true) {
                 self.show_review = !self.show_review;
             }
-            if ui.menu_item_enabled_selected_no_shortcut("Chat", self.show_chat, true) {
-                self.show_chat = !self.show_chat;
-            }
-            if ui.menu_item_enabled_selected_no_shortcut("Rush chat", self.console.chat_open(), true) {
-                self.toggle_rush_chat();
+            if ui.menu_item_enabled_selected_no_shortcut("Chat", self.console.chat_open(), true) {
+                self.toggle_chat();
             }
             ui.separator();
             // What the Preview and Game menus held: submenus here, so the
@@ -1184,7 +1195,6 @@ impl Studio {
         let items: &[WindowItem] = match app.surface() {
             Surface::Hud => &[],
             Surface::Textures => &[ImportPng, ExportPng],
-            Surface::Variants => &[ImportVariant],
             Surface::Playlists => {
                 menu_action(ui, app, MenuCommand::NewPlaylist, Some(icon::PLUS), false, actions);
                 menu_action(ui, app, MenuCommand::DefaultPlaylist, None, false, actions);
@@ -1197,31 +1207,15 @@ impl Studio {
         }
     }
 
-    fn variant_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        let fonts = &self.fonts;
-        let st = &mut self.variants;
-        let keys = &self.keys.variants;
-        frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty())
-            .build(|| variants::list(ui, app, st, fonts, actions));
-        // The game type script takes the centre while it is in front. One
-        // window holds the centre: two pinned there stack by focus, not by
-        // draw order, so the settings would cover the script.
-        if app.rules.show || app.front_doc() == Some(crate::app::Doc::Rules) {
-            let flags = if app.rules_view.enabled {
-                WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
-            } else {
-                WindowFlags::empty()
-            };
-            frame::pinned(ui.window(&self.keys.rules), r[1], flags)
-                .build(|| game_script::window(ui, app, fonts, self.dialogs));
+    /// The game type script editor over the whole bench.
+    fn rules_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect) {
+        let flags = if app.rules_view.enabled {
+            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
         } else {
-            frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty())
-                .build(|| {
-                    variants::settings(ui, app, st, fonts, actions);
-                });
-        }
-        frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty())
-            .build(|| variants::inspector(ui, app, st, fonts, self.dialogs, actions));
+            WindowFlags::empty()
+        };
+        frame::pinned(ui.window(&self.keys.rules), r, flags)
+            .build(|| game_script::window(ui, app, &self.fonts, self.dialogs));
     }
 
     fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
@@ -1582,6 +1576,8 @@ impl Studio {
             .build(|| {
                 let _popups = theme::popup_padding(ui);
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
+                // The strip's menus act as one: see `controls::Bar`.
+                let strip_menus = controls::Bar::begin();
                 let world_size = ui.content_region_avail();
                 let map_visible = map_is_visible(app);
                 if map_visible {
@@ -1647,6 +1643,7 @@ impl Studio {
                         modeling::viewport_tools(ui, app, viewport, actions);
                     }
                 }
+                drop(strip_menus);
                 // The strip ends 4 pt under its row; the picture starts flush.
                 let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
                 let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };
@@ -1756,39 +1753,22 @@ impl Studio {
         self.review = st;
     }
 
-    /// Open the Rush chat in the Console drawer, as View > Rush chat does
-    /// when it is closed (`shell.capture`'s `rush_chat`).
-    pub fn open_rush_chat(&mut self) {
-        if !self.console.chat_open() {
-            self.toggle_rush_chat();
-        }
+    /// Open the Chat in the Console drawer, as View > Chat does when it is
+    /// closed (`shell.capture`'s `chat`, the command bar's Chat panel).
+    pub fn open_chat(&mut self) {
+        self.console.open_chat();
+        self.show_drawer = Some(crate::app::frame::Drawer::Console);
     }
 
-    /// View > Rush chat: open the Rush chat in the Console drawer, or
-    /// close its view (the Rush session keeps running).
-    fn toggle_rush_chat(&mut self) {
+    /// View > Chat: open the Chat in the Console drawer, or close its view
+    /// (the Rush session keeps running).
+    fn toggle_chat(&mut self) {
         if self.console.chat_open() {
             self.console.close_chat();
         } else {
             self.console.open_chat();
             self.show_drawer = Some(crate::app::frame::Drawer::Console);
         }
-    }
-
-    /// The Chat panel (`ui/chat.rs`): a floating window View shows.
-    fn chat_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-        if !self.show_chat {
-            return;
-        }
-        let key = self.keys.panels(self.scope).chat.clone();
-        let mut st = std::mem::take(&mut self.chat);
-        let mut open = true;
-        ui.window(&key)
-            .opened(&mut open)
-            .size([480.0, 420.0], Condition::FirstUseEver)
-            .build(|| chat::draw(ui, app, &mut st, gpu));
-        self.show_chat = open;
-        self.chat = st;
     }
 
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
@@ -1811,7 +1791,7 @@ impl Studio {
                     | Action::OpenAsset { .. }
                     | Action::OpenFields { .. },
                 ) => {
-                    "opening another map"
+                    "opening another scenario"
                 }
                 Some(Action::OpenPackageEntry(_)) => "opening another package",
                 Some(Action::OpenSource(_) | Action::DropFile { .. } | Action::Drop { .. }) => {
@@ -1821,19 +1801,17 @@ impl Studio {
                 Some(Action::NewHopper | Action::NewDefaultHopper) => {
                     "starting a new playlist file"
                 }
-                Some(Action::EditEntryVariant(..)) => "opening the entry's variant",
                 _ => "opening another variant",
             };
             let tool = app.pending_surface().unwrap_or(Surface::Scene);
             let who = match tool {
-                Surface::Scene => app.loaded_map().unwrap_or("The map").to_owned(),
-                Surface::Variants => "The open game variant".to_owned(),
+                Surface::Scene => app.loaded_map().unwrap_or("The scenario").to_owned(),
                 Surface::Playlists => "The playlist file".to_owned(),
                 Surface::UiScreens => "The UI screen".to_owned(),
                 Surface::Hud => "The HUD map".to_owned(),
-                Surface::Tags => "The map's tags".to_owned(),
-                Surface::Scripts => "The map's scripts".to_owned(),
-                Surface::Textures => "The map's bitmaps".to_owned(),
+                Surface::Tags => "The scenario's tags".to_owned(),
+                Surface::Scripts => "The scenario's scripts".to_owned(),
+                Surface::Textures => "The scenario's bitmaps".to_owned(),
                 Surface::Package => "The package".to_owned(),
             };
             ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
@@ -1860,15 +1838,6 @@ impl Studio {
                     {
                         answer = Some(Answer::SaveAs(p));
                     }
-                }
-                Surface::Variants => {
-                    ui.same_line();
-                    let can = app.variants.as_ref().is_some_and(|e| !e.is_read_only());
-                    let d = ui.begin_disabled_with_cond(!can);
-                    if ui.button(format!("{} Save", icon::SAVE)) {
-                        answer = Some(Answer::Save);
-                    }
-                    d.end();
                 }
                 Surface::Playlists => {
                     ui.same_line();
@@ -1960,7 +1929,7 @@ impl Studio {
                     ui,
                     &format!(
                         "No packages for {} in {}",
-                        app.session.map_name().unwrap_or("this map"),
+                        app.session.map_name().unwrap_or("this scenario"),
                         app.session.maps_dir().display()
                     ),
                 );
@@ -1971,7 +1940,7 @@ impl Studio {
                     ui.close_current_popup();
                 }
                 ui.same_line();
-                ui.text(&p.manifest.package.name);
+                ui.text(&p.manifest.display_name());
                 ui.same_line();
                 ui.text_disabled(p.dir_name());
             }
@@ -2296,7 +2265,7 @@ fn ground_outliner(
     d.end();
     ui.same_line();
     ui.text_disabled(match state {
-        crate::app::ground::GroundState::NoMap => "No map",
+        crate::app::ground::GroundState::NoMap => "No scenario",
         crate::app::ground::GroundState::Never => "Not built",
         crate::app::ground::GroundState::Building => "Building...",
         crate::app::ground::GroundState::Current => "Built",
@@ -2446,3 +2415,18 @@ impl Studio {
     }
 }
 
+
+/// What the End key and the toolbar's To ground button do: the open
+/// Encounters tab's selected spawn or firing position rests on the
+/// ground (the gizmo it draws is the one on screen), else the selected
+/// placements do.
+pub(crate) fn snap_to_ground_action(app: &App) -> Action {
+    use scenario_edit::encounters::Target;
+    if app.encounters_open()
+        && !app.encounters.hide
+        && let Some(target @ (Target::Start(..) | Target::Position(..))) = app.encounter_selected()
+    {
+        return Action::Encounter(crate::app::EncounterAction::Ground(target));
+    }
+    Action::SnapToGround { align: None }
+}

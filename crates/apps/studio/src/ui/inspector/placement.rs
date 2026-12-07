@@ -240,9 +240,9 @@ fn header(
 fn transform_commands(ui: &Ui, actions: &mut Vec<Action>) {
     props::indent(ui);
     if controls::ghost(ui, "Snap to ground", "props-ground") {
-        actions.push(Action::SnapToGround);
+        actions.push(Action::SnapToGround { align: None });
     }
-    ui.set_item_tooltip("Put each selected placement on the surface straight below it");
+    ui.set_item_tooltip("Put each selected placement on the surface straight below it (End)");
     ui.same_line_with_spacing(0.0, 4.0);
     if controls::ghost(ui, "Face camera", "props-face") {
         actions.push(Action::FacePoint(None));
@@ -670,8 +670,8 @@ fn row_menu(ui: &Ui, ctx: &Ctx, f: &'static FieldDef, first: Value, edited: bool
                 out.done = true;
             }
             off.end();
-            if ui.menu_item("Snap to ground") {
-                out.actions.push(Action::SnapToGround);
+            if ui.menu_item_with_shortcut("Snap to ground", "End") {
+                out.actions.push(Action::SnapToGround { align: None });
             }
         }
         (Role::Rotation, Value::Vec3(r)) => {

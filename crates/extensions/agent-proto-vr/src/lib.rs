@@ -10,13 +10,18 @@
 //!
 //! - [`method`]: the `vr.*` names.
 //! - [`vr_record`]: the headset sample ring and its replays.
+//! - [`wide`]: the wide shot's projections, cube and head axes.
 
+mod perf;
 mod vr;
 mod vr_body;
 pub mod vr_record;
+pub mod wide;
 
+pub use perf::*;
 pub use vr::*;
 pub use vr_body::*;
+pub use wide::{Lens, Projection};
 pub use vr_record::{
     VrAimSample, VrAimSummary, VrRecordSaveParams, VrRecordStatus, VrRecordingInfo, VrRecordingsReply, VrReplayParams,
     VrReplayReply, VrReplayStatus,

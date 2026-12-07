@@ -135,6 +135,7 @@ pub mod stage;
 mod screens;
 pub mod serve;
 mod skins;
+pub mod strings;
 pub mod slot_art;
 mod tagitem;
 mod unpin;

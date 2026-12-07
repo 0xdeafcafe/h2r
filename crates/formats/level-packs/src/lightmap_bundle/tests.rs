@@ -908,3 +908,35 @@ fn an_import_and_our_bake_of_the_level_live_side_by_side() {
     assert!(of_structure(&dir, 1, 0x120c_1512, Basis::Halo3).is_empty(), "another BSP");
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn a_bake_of_some_pages_takes_the_rest_from_the_bundle_before() {
+    let before = halo2_sample();
+    // The new bake made page 3 only, 3 by 3, and kept the order it was asked in.
+    let mut now = Bundle::halo2(before.manifest.clone(), vec![before.pages[1].clone()]);
+    now.pages[0].mips[0].ambient[0] ^= 1;
+    let all = [(0, [4, 2]), (3, [3, 3])];
+    assert_eq!(now.carry_pages_from(&before, &all), Ok(1));
+    assert_eq!(now.pages[0], before.pages[0], "page 0 is carried whole, shade included");
+    assert_ne!(now.pages[1], before.pages[1], "page 3 is the new bake's");
+    assert_eq!(now.pages.iter().map(|p| p.index).collect::<Vec<_>>(), [0, 3]);
+    now.to_bytes().expect("the carried bundle writes");
+}
+
+#[test]
+fn pages_are_not_carried_that_changed_size_or_are_missing() {
+    let before = halo2_sample();
+    let mut now = Bundle::halo2(before.manifest.clone(), vec![before.pages[1].clone()]);
+    assert!(now.carry_pages_from(&before, &[(0, [8, 2]), (3, [3, 3])]).unwrap_err().contains("page 0 is 4x2"));
+    let mut now = Bundle::halo2(before.manifest.clone(), vec![before.pages[1].clone()]);
+    assert!(now.carry_pages_from(&before, &[(0, [4, 2]), (3, [3, 3]), (7, [1, 1])]).unwrap_err().contains("page 7 is not"));
+}
+
+#[test]
+fn the_bundle_before_serves_only_when_it_has_the_suns_density_and_bsp() {
+    let m = halo2_sample().manifest;
+    assert_eq!(Bundle::carry_refusal(&m, 1, 2, 2), None);
+    assert!(Bundle::carry_refusal(&m, 0, 2, 2).unwrap().contains("BSP 1"));
+    assert!(Bundle::carry_refusal(&m, 1, 1, 2).unwrap().contains("2 suns"));
+    assert!(Bundle::carry_refusal(&m, 1, 2, 1).unwrap().contains("2x"));
+}

@@ -1624,6 +1624,60 @@ pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): type_glyph::Glyph,
     clicked
 }
 
+/// The key cap of [`search_button`]: the command glyph and the key.
+const SEARCH_KEY: &str = "\u{e09a}K";
+
+/// The parts of [`search_button`]: its width and the key cap's width.
+fn search_button_parts(ui: &Ui) -> (f32, f32) {
+    let glyph = {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        ui.calc_text_size(icon::SEARCH)[0]
+    };
+    let cap = {
+        let _icon = icon_size(ui, CAPTION_SIZE);
+        ui.calc_text_size(SEARCH_KEY)[0]
+    } + 10.0;
+    (8.0 + glyph + 6.0 + cap + 4.0, cap)
+}
+
+/// The width of a [`search_button`].
+pub fn search_button_width(ui: &Ui) -> f32 {
+    search_button_parts(ui).0
+}
+
+/// A bare button that opens a search: the search glyph, then its shortcut
+/// (Cmd+K) on a raised key cap as [`key_hint`] draws one.
+pub fn search_button(ui: &Ui, id: &str, tip: &str) -> bool {
+    let (w, cap) = search_button_parts(ui);
+    let h = control_h();
+    let (clicked, hovered, held) = press_box(ui, &format!("{}##{id}", icon::SEARCH), [w, h]);
+    let colour = if hovered || held { TEXT } else { DIM };
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: false, hovered, held });
+    let glyph_w = {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        dl.add_text([x + 8.0, text_top(ui, y, h)], ink(colour), icon::SEARCH);
+        ui.calc_text_size(icon::SEARCH)[0]
+    };
+    let cx = x + 8.0 + glyph_w + 6.0;
+    let top = y + ((h - BADGE_H) * 0.5).round();
+    dl.add_rect([cx, top], [cx + cap, top + BADGE_H], ink(RAISED)).rounding(CONTROL_R).filled(true).build();
+    dl.add_rect([cx + 0.5, top + 0.5], [cx + cap - 0.5, top + BADGE_H - 0.5], ink(CONTROL_BORDER))
+        .rounding(CONTROL_R)
+        .build();
+    {
+        let _icon = icon_size(ui, CAPTION_SIZE);
+        dl.add_text([cx + 5.0, top + ((BADGE_H - ui.text_line_height()) * 0.5).round()], ink(colour), SEARCH_KEY);
+    }
+    drop(dl);
+    nav_ring(ui);
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    clicked
+}
+
 /// Caption-size text in [`DIM`] on the current line.
 pub fn caption_label(ui: &Ui, text: &str) {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
@@ -3195,6 +3249,7 @@ pub mod icon {
     pub const MOVE: &str = "\u{e2e5}";
     pub const ROTATE: &str = "\u{e2ea}";
     pub const SEARCH: &str = "\u{e151}";
+    pub const COMMAND: &str = "\u{e09a}";
     pub const FILE: &str = "\u{e0c0}";
     pub const DISC: &str = "\u{e494}";
     pub const LAYERS: &str = "\u{e529}";
@@ -3615,7 +3670,7 @@ mod icon_glyph_tests {
             ("undo-2", icon::UNDO), ("eye", icon::EYE), ("mouse-pointer-2", icon::POINTER),
             ("binary", icon::BINARY), ("diff", icon::DIFF), ("scroll", icon::SCROLL),
             ("terminal", icon::TERMINAL), ("play", icon::PLAY), ("file", icon::FILE),
-            ("search", icon::SEARCH), ("hard-drive", icon::DRIVE),
+            ("search", icon::SEARCH), ("command", icon::COMMAND), ("hard-drive", icon::DRIVE),
         ];
         for (name, glyph) in named {
             let mut chars = glyph.chars();
@@ -3646,9 +3701,9 @@ mod icon_glyph_tests {
     #[test]
     fn the_copy_labels_have_their_glyphs() {
         for label in [
-            "UI screens", "New from this", "No map open", "Saving to scratch", "No game running",
+            "UI screens", "New from this", "No scenario open", "Saving to scratch", "No game running",
             "Reading the disc", "3 of 30 maps", "11 unnamed fields", "15,021 triangles",
-            "Check for problems", "Open a map\u{2026}", "This package\u{2019}s file is missing",
+            "Check for problems", "Open a scenario\u{2026}", "This package\u{2019}s file is missing",
             "Find it\u{2026}", "Welcome to Studio", "My maps \u{b7} block-out", "Dec 4",
             "Try \u{201c}Block out a courtyard and play it\u{201d}.", "Building Courtyard 42%",
         ] {

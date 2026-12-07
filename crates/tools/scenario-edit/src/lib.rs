@@ -92,7 +92,7 @@ pub use scenario::{
     Removed, Scenario, TagGrown, TagMove, TagRef, TreeGrown, Value, VolumeRemoved,
 };
 pub use session::{
-    AreaFrom, DATA_GROWTH_REFUSAL, GROWTH_REFUSAL, Reference, RotationField, Session, Transform,
+    AreaFrom, DATA_GROWTH_REFUSAL, GROWTH_OFF, GROWTH_REFUSAL, TagMemory, Reference, RotationField, Session, Transform,
 };
 
 /// Why an edit, read or save was refused.

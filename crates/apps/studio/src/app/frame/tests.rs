@@ -264,7 +264,7 @@ fn a_hud_or_screen_bench_keeps_its_link_when_its_tool_comes_forward() {
     assert!(brought_by(&at("screen:my-hud/lobby"), Doc::Ui));
     assert!(!brought_by(&at("tag:nhdt:ui\\hud\\masterchief"), Doc::Ui));
     assert!(!brought_by(&at("tag:weap:objects\\test\\blaster"), Doc::Hud));
-    assert!(!brought_by(&at("tag:wgit:ui\\screens\\main_menu"), Doc::Variant));
+    assert!(!brought_by(&at("tag:wgit:ui\\screens\\main_menu"), Doc::Rules));
 }
 
 /// A tag link restored at start, before the Index is in, waits for it:
@@ -301,4 +301,13 @@ fn a_restored_tag_link_waits_for_the_index() {
     app.frame.chain.hop(link("tag:weap:objects\\weapons\\nope", Scope::Everywhere));
     app.sync_bench();
     assert!(errors(&app).iter().any(|e| e.contains("no map holds it")), "{:?}", errors(&app));
+}
+
+/// A dragged drawer height is kept with the other widths; none is the
+/// default share.
+#[test]
+fn the_drawer_height_round_trips_with_the_widths() {
+    let w = Widths { drawer: Some(240.0), ..Widths::default() };
+    assert_eq!(Widths::restore(&w.snapshot()).drawer, Some(240.0));
+    assert_eq!(Widths::restore(&Widths::default().snapshot()).drawer, None);
 }

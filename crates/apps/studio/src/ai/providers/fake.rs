@@ -1,17 +1,12 @@
 //! A provider that makes tiny deterministic files and never leaves the
-//! process, and a chat provider that answers from a script.
+//! process.
 
-use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use serde_json::Value;
 
 use crate::ai::AiError;
-use crate::ai::chat::{
-    ChatCtx, ChatEvent, ChatProvider, ChatReply, ChatRequest, request_json,
-};
 use crate::ai::provider::{Cost, Ctx, Kind, Output, Privacy, Provider, Request};
 
 /// Holds a run until it is opened.
@@ -171,64 +166,5 @@ impl Provider for FakeProvider {
             usd: Some(self.usd * n as f64),
             licence: Some("test data".to_owned()),
         })
-    }
-}
-
-/// A chat provider that answers from a script, one reply per call, and
-/// keeps the requests it was sent (as the JSON body that would go out).
-pub struct FakeChat {
-    id: String,
-    script: Mutex<VecDeque<ChatReply>>,
-    pub requests: Arc<Mutex<Vec<Value>>>,
-}
-
-impl FakeChat {
-    pub fn new(id: &str, script: Vec<ChatReply>) -> FakeChat {
-        FakeChat {
-            id: id.to_owned(),
-            script: Mutex::new(script.into()),
-            requests: Arc::default(),
-        }
-    }
-}
-
-impl ChatProvider for FakeChat {
-    fn id(&self) -> &str {
-        &self.id
-    }
-
-    fn default_model(&self) -> &str {
-        "fake-chat"
-    }
-
-    fn chat(
-        &self,
-        req: &ChatRequest,
-        ctx: &ChatCtx,
-        on_event: &mut dyn FnMut(ChatEvent),
-    ) -> Result<ChatReply, AiError> {
-        self.requests
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(request_json(req));
-        if ctx.cancel.load(Ordering::Relaxed) {
-            return Err(AiError::Cancelled);
-        }
-        let reply = self
-            .script
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .pop_front()
-            .ok_or_else(|| AiError::Failed("the fake chat has no more replies".into()))?;
-        if !reply.text.is_empty() {
-            on_event(ChatEvent::Text(reply.text.clone()));
-        }
-        for (index, c) in reply.calls.iter().enumerate() {
-            on_event(ChatEvent::ToolCall {
-                index,
-                name: c.name.clone(),
-            });
-        }
-        Ok(reply)
     }
 }

@@ -193,6 +193,8 @@ pub mod method {
     // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
     pub const NODE_COLUMN: &str = "node.column";
     pub const LIBRARY_LIST: &str = "library.list";
+    // What fills the Tags home beside the tree (api/tags_side.rs).
+    pub const TAGS_SIDE: &str = "tags.side";
     pub const BENCH_LIVE: &str = "bench.live";
     pub const BENCH_TIMELINE: &str = "bench.timeline";
     // The stage's Draft, Game and Diff switch over one preview job, and the
@@ -234,6 +236,8 @@ pub mod method {
     pub const LIGHTING_BAKE_RESULT: &str = "lighting.bake.result";
     pub const LIGHTING_BAKE_CANCEL: &str = "lighting.bake.cancel";
     pub const LIGHTING_BAKE_RELOAD: &str = "lighting.bake.reload";
+    pub const LIGHTING_BAKE_STATUS: &str = "lighting.bake.status";
+    pub const LIGHTING_BAKE_AUTO: &str = "lighting.bake.auto";
     pub const LIGHTING_RECIPE: &str = "lighting.recipe";
     pub const LIGHTING_RECIPE_SET: &str = "lighting.recipe.set";
     // The Environment tool's power tools (api/light_tools.rs; docs/apps/studio/light-lens.md):
@@ -247,6 +251,7 @@ pub mod method {
     pub const ENV_GET: &str = "env.get";
     pub const ENV_SET: &str = "env.set";
     pub const ENV_SUN: &str = "env.sun";
+    pub const ENV_SKY: &str = "env.sky";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
@@ -309,6 +314,8 @@ pub mod method {
     pub const TAG_OPEN: &str = "tag.open";
     pub const TAG_SUBJECT: &str = "tag.subject";
     pub const STRINGS_LIST: &str = "strings.list";
+    pub const STRINGS_SET: &str = "strings.set";
+    pub const STRINGS_RESET: &str = "strings.reset";
     pub const TAG_CHAIN: &str = "tag.chain";
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";
@@ -417,6 +424,20 @@ pub mod method {
     pub const VOICE_BATCH_STATUS: &str = "voice.batch.status";
     pub const VOICE_BATCH_RUN: &str = "voice.batch.run";
     pub const VOICE_BATCH_SAVE: &str = "voice.batch.save";
+    // New lines: a character says a line the disc does not have
+    // (api/voice_newline.rs).
+    pub const VOICE_NEWLINE_VOICES: &str = "voice.newline.voices";
+    pub const VOICE_NEWLINE_SETUP: &str = "voice.newline.setup";
+    pub const VOICE_NEWLINE_START: &str = "voice.newline.start";
+    pub const VOICE_NEWLINE_WRITE: &str = "voice.newline.write";
+    pub const VOICE_NEWLINE_OFFER: &str = "voice.newline.offer";
+    pub const VOICE_NEWLINE_PICK: &str = "voice.newline.pick";
+    pub const VOICE_NEWLINE_GENERATE: &str = "voice.newline.generate";
+    pub const VOICE_NEWLINE_STATUS: &str = "voice.newline.status";
+    pub const VOICE_NEWLINE_PLAY: &str = "voice.newline.play";
+    pub const VOICE_NEWLINE_KEEP: &str = "voice.newline.keep";
+    pub const VOICE_NEWLINE_BATCH: &str = "voice.newline.batch";
+    pub const VOICE_NEWLINE_DISCARD: &str = "voice.newline.discard";
 
     // Every content check in one list (api/checks.rs).
     pub const CHECK_RUN: &str = "check.run";
@@ -478,18 +499,6 @@ pub mod method {
     pub const PLAYTEST_RESULT: &str = "playtest.result";
     pub const PLAYTEST_CANCEL: &str = "playtest.cancel";
     pub const PLAYTEST_COMPARE: &str = "playtest.compare";
-
-    pub const VARIANT_LIST: &str = "variant.list";
-    pub const VARIANT_OPEN: &str = "variant.open";
-    pub const VARIANT_NEW: &str = "variant.new";
-    pub const VARIANT_GET: &str = "variant.get";
-    pub const VARIANT_SET: &str = "variant.set";
-    pub const VARIANT_RENAME: &str = "variant.rename";
-    pub const VARIANT_COPY: &str = "variant.copy";
-    pub const VARIANT_EXPORT: &str = "variant.export";
-    pub const VARIANT_MAPS: &str = "variant.maps";
-    pub const VARIANT_IMPORT: &str = "variant.import";
-    pub const VARIANT_DELETE: &str = "variant.delete";
 
     pub const PLAYLIST_OPEN: &str = "playlist.open";
     pub const PLAYLIST_LIST: &str = "playlist.list";
@@ -565,7 +574,16 @@ pub mod method {
     pub const VR_BENCH_AB: &str = "vr.bench.ab";
     pub const VR_BENCH_VERDICT: &str = "vr.bench.verdict";
     pub const VR_BENCH_VERDICTS: &str = "vr.bench.verdicts";
+    // The VR editor (docs/apps/studio/vr-editor.md; api/vr_editor.rs).
+    pub const VR_EDITOR_STATUS: &str = "vr.editor.status";
+    pub const VR_EDITOR_GRAPHICS: &str = "vr.editor.graphics";
+    pub const VR_EDITOR_STREAM: &str = "vr.editor.stream";
+    pub const VR_EDITOR_ORBIT: &str = "vr.editor.orbit";
+    pub const VR_EDITOR_WEAPON: &str = "vr.editor.weapon";
+    pub const VR_EDITOR_KEYS: &str = "vr.editor.keys";
+    pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
     pub const GAME_SETTINGS: &str = "game.settings";
+    pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
     pub const GAME_RESULT: &str = "game.result";
@@ -611,6 +629,7 @@ pub mod method {
     // "Scatter" and "Launchers").
     pub const PLACE_SCATTER: &str = "place.scatter";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
+    pub const PLACE_SLIDE: &str = "place.slide";
 
     pub const MARKERS_LIST: &str = "markers.list";
     pub const MARKERS_RENDER: &str = "markers.render";
@@ -708,6 +727,11 @@ pub mod method {
     pub const BSP_MESH_OP: &str = "bsp.mesh.op";
     pub const BSP_MESH_UNDO: &str = "bsp.mesh.undo";
     pub const BSP_MESH_SAVE: &str = "bsp.mesh.save";
+    // BSP surgery (docs/apps/studio/bsp-surgery.md).
+    pub const BSP_MESH_SELECT_CONNECTED: &str = "bsp.mesh.select_connected";
+    pub const BSP_MESH_SNIP: &str = "bsp.mesh.snip";
+    pub const BSP_MESH_TRANSFORM: &str = "bsp.mesh.transform";
+    pub const BSP_MESH_SEALED: &str = "bsp.mesh.sealed";
 
     // The whole BSP as one editable mesh (docs/apps/studio/bsp-editing.md,
     // "The whole BSP"). Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`.
@@ -759,6 +783,15 @@ pub mod method {
     pub const IMAGE_ACCEPT: &str = "image.accept";
     pub const IMAGE_DISCARD: &str = "image.discard";
     pub const IMAGE_REFIT: &str = "image.refit";
+    // Asset makers: "make one like this" and "make with code" (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
+    pub const MAKE_LIKE: &str = "make.like";
+    pub const MAKE_LIKE_RESULT: &str = "make.like.result";
+    pub const MAKE_LIKE_KEEP: &str = "make.like.keep";
+    pub const MAKE_CODE_ASK: &str = "make.code.ask";
+    pub const MAKE_CODE_PARAMS: &str = "make.code.params";
+    pub const MAKE_CODE_RUN: &str = "make.code.run";
+    pub const MAKE_CODE_RESULT: &str = "make.code.result";
+    pub const MAKE_CODE_KEEP: &str = "make.code.keep";
     // Reviews (docs/apps/studio/agent-api/agent-api.md, "Reviews"; api/review.rs).
     pub const REVIEW_ADD: &str = "review.add";
     pub const REVIEW_LIST: &str = "review.list";
@@ -775,6 +808,10 @@ pub mod method {
     pub const REFERENCE_MEASURE: &str = "reference.measure";
     pub const REFERENCE_BRIEF: &str = "reference.brief";
     pub const REFERENCE_SOURCES: &str = "reference.sources";
+    // The encyclopedia of Halo design (api/reference/encyclopedia.rs).
+    pub const REFERENCE_ARTICLES: &str = "reference.articles";
+    pub const REFERENCE_ARTICLE: &str = "reference.article";
+    pub const REFERENCE_ARTICLES_CHECK: &str = "reference.articles.check";
     /// Each material's surface area, for the visual bible (api/reference.rs).
     pub const GEOMETRY_SURVEY: &str = "geometry.survey";
 
@@ -799,6 +836,8 @@ pub mod method {
     pub const ENCOUNTERS_LIST: &str = "encounters.list";
     pub const ENCOUNTERS_SELECT: &str = "encounters.select";
     pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
+    pub const ENCOUNTERS_CHECK: &str = "encounters.check";
+    pub const ENCOUNTERS_LIVE: &str = "encounters.live";
     // Set pieces: a cutscene as shots, actors, lines and calls
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";
@@ -806,6 +845,11 @@ pub mod method {
     // The main menu's screens as elements (docs/apps/studio/main-menu.md).
     pub const MENU_READ: &str = "menu.read";
     pub const MENU_SET: &str = "menu.set";
+    // Films & Screenshots (docs/apps/studio/films.md).
+    pub const FILMS_LIST: &str = "films.list";
+    pub const FILM_OPEN: &str = "film.open";
+    pub const FILM_CONTROL: &str = "film.control";
+    pub const SCREENSHOTS_LIST: &str = "screenshots.list";
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";

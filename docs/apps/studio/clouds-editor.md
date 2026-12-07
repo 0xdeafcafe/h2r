@@ -63,7 +63,7 @@ double-click on it types an exact one
 |---|---|
 | The Environment tool's Clouds section | drawn inline, stacked for the column (`ui::clouds_editor::inline`): the styles wrap, the picture is the column's width, the side's bars, the wind and the light follow; **Open in a window** opens the window |
 | The inspector's Clouds panel | **Open the Clouds editor** (`ui::light_sky::editor_button`) |
-| A click on the clouds in the viewport | `viewport/tools.rs`: a pick of `SkyPick::Clouds` calls `clouds::open_editor`. `view.pick {select: true}` on the clouds does the same |
+| A double-click on the clouds in the viewport | `ViewportView::focus_at` calls `clouds::open_editor`. A single click, and `view.pick {select: true}`, only pick the clouds for the inspector and leave the editor and the open tool alone |
 | A `clds` tag in Tags | its **Clouds** tab (`fields::rich::TAG_VIEWS`, drawn by `ui::clouds_editor::tab`). The tab edits only the open map's own tag |
 
 The window, the tab and the Environment section share one state,
@@ -120,8 +120,9 @@ the cover slider) puts the edited layer in the process-global cloud state
 (`clouds::publish`, `sky_clouds::set`) in the same call, with no engine
 process.
 
-The World viewport reads that state: after it draws the level it
-runs the game's cloud march over its colour and depth
+The World viewport reads that state: under the level frame the graph's own
+clouds pass draws the layer in force (`Look::clouds`, `sky_clouds::get`); on the
+older path, after it draws the level it runs the game's cloud march over its colour and depth
 (`clouds_render::Overlay::over`, `Viewport::depth_texture`), lit by the
 map's sun at the hour, and draws on while the picture settles. A map's
 `clds` tag is put in force when the map or its tags change

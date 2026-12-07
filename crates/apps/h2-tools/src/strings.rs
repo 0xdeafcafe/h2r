@@ -1,5 +1,6 @@
 //! Localized text inspection. No dump-file option: text is written only to stdout.
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use map::{FourCC, Map, TagQuery};
 use std::{
     collections::HashSet,
@@ -11,7 +12,21 @@ use tags::{
     localization::{LocaleEntry, LocaleTable},
 };
 
-const USAGE: &str = "usage: h2 strings <map-name-or-file> [--lang en] [--tag name] [--disc disc.iso]\n       h2 strings --all [--disc disc.iso]\n\nLanguages: en ja de fr es it ko zh pt. --all validates every map and all nine languages; prints counts only.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 strings",
+    usage: &["h2 strings MAP [--lang <LANG>] [--tag <NAME>] [--disc <ISO>]", "h2 strings --all [--disc <ISO>]"],
+    summary: "Print a map's localized text, or check every map in all nine languages.",
+    commands: &[],
+    options: &[
+        ("--lang <LANG>", "en, ja, de, fr, es, it, ko, zh or pt (default: en)"),
+        ("--tag <NAME>", "only the unic tag with this name"),
+        ("--all", "check every disc map and language; prints counts only; takes no MAP, --tag or --lang"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+    ],
+    sections: &[],
+    examples: &["h2 strings mainmenu", "h2 strings mainmenu --lang ja", "h2 strings --all"],
+    see: &[],
+};
 
 #[derive(Debug)]
 struct Options {
@@ -47,9 +62,12 @@ fn parse(args: Vec<String>) -> Result<Options> {
             }
             "--all" if !options.all => options.all = true,
             "-h" | "--help" => options.help = true,
-            a if a.starts_with('-') => bail!("unknown or repeated option {a}\n{USAGE}"),
+            a if a.starts_with('-') && HELP.flags().contains(a) => {
+                return Err(HELP.error(format!("{a} given more than once")));
+            }
+            a if a.starts_with('-') => return Err(HELP.unknown(a)),
             _ if options.map.is_none() => options.map = Some(arg),
-            _ => bail!("unexpected argument {arg}\n{USAGE}"),
+            _ => return Err(HELP.unknown(&arg)),
         }
     }
     if options.help {
@@ -57,10 +75,10 @@ fn parse(args: Vec<String>) -> Result<Options> {
     }
     if options.all {
         if options.map.is_some() || options.tag.is_some() || language_set {
-            bail!("--all cannot be combined with a map, --tag or --lang\n{USAGE}");
+            return Err(HELP.error("--all cannot be combined with a map, --tag or --lang"));
         }
     } else if options.map.is_none() {
-        bail!("{USAGE}");
+        return Err(HELP.error("expected a MAP, or --all"));
     }
     Ok(options)
 }
@@ -76,7 +94,7 @@ fn option_value(args: &mut impl Iterator<Item = String>, flag: &str) -> Result<S
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let options = parse(args)?;
     if options.help {
-        println!("{USAGE}");
+        print!("{}", HELP.render());
         return Ok(());
     }
     if options.all {
@@ -255,6 +273,11 @@ fn validate_all(disc: Option<PathBuf>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
     fn args(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
@@ -341,19 +364,5 @@ mod review_tests {
                 assert!(!error.contains("null name ID"));
             }
         }
-    }
-    #[test]
-    fn top_level_usage_aligns_strings_with_maps() {
-        let description_column = super::super::USAGE
-            .lines()
-            .find(|s| s.starts_with("  maps "))
-            .unwrap()
-            .find("map headers")
-            .unwrap();
-        let strings = super::super::USAGE
-            .lines()
-            .find(|s| s.starts_with("  strings "))
-            .unwrap();
-        assert_eq!(strings.find("localized"), Some(description_column));
     }
 }

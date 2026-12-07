@@ -698,9 +698,9 @@ impl App {
         let all = self.texture_tags();
         if all.is_empty() {
             return Err(if self.session.is_open() {
-                "the open map has no bitmaps".to_owned()
+                "the open scenario has no bitmaps".to_owned()
             } else {
-                "no map is open".to_owned()
+                "no scenario is open".to_owned()
             });
         }
         if let Ok(n) = u32::from_str_radix(key.strip_prefix("0x").unwrap_or(key), 16)
@@ -752,8 +752,8 @@ impl App {
             .tag(tag)
             .filter(|t| t.group.0 == *b"bitm")
             .map(|t| t.name.clone())
-            .ok_or_else(|| format!("{:#010x} is not a bitmap of the open map", tag.0))?;
-        let source = self.session.source().cloned().ok_or("no map is open")?;
+            .ok_or_else(|| format!("{:#010x} is not a bitmap of the open scenario", tag.0))?;
+        let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         let mut files = self.shown_raw_files()?;
         let decoded = tags::DecodedTag::read(&mut map, tag).map_err(|e| e.to_string())?;

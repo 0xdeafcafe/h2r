@@ -4,14 +4,67 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::Result;
+use cli_help::Help;
 use map::FourCC;
 
 pub(crate) use cli_common::{disc_map, load_map};
 
-const USAGE: &str = "usage: h2 maps [disc.iso]\n       h2 maps install [--data DIR] [--disc disc.iso] (runs in h2 itself)\n       h2 tags <map-name-or-file> [group] [--disc disc.iso]\n       h2 tags extract ... / h2 tags build ... (the tag repository; h2 tags extract --help)\n       h2 tag <map-name-or-file> <tag-name> [group] [--lenient] [--disc disc.iso]";
+pub(crate) static HELP_MAPS: Help = Help {
+    name: "h2 maps",
+    usage: &["h2 maps [DISC]", "h2 maps install [--data <DIR>] [--disc <DISC>]"],
+    summary: "List the maps on a disc, with their version, type, size and counts.",
+    commands: &[("install", "install the content offers with the game's installer (runs in h2; see h2 maps install --help)")],
+    options: &[("--disc <DISC>", "the disc image (default: the default disc)")],
+    sections: &[],
+    examples: &["h2 maps", "h2 maps disc/halo2.iso"],
+    see: &[],
+};
+
+pub(crate) static HELP_TAGS: Help = Help {
+    name: "h2 tags",
+    usage: &[
+        "h2 tags MAP [GROUP] [--disc <DISC>]",
+        "h2 tags extract|build|reassemble|catalogue|import ...",
+        "h2 tags project|edits ...",
+    ],
+    summary: "List the tags of a map, or work with the tag repository and the tag workspace.",
+    commands: &[
+        ("MAP [GROUP]", "list a map's tags (MAP is a name or a file; GROUP is a four-letter group)"),
+        ("extract", "write every tag of every map into a tag repository"),
+        ("build", "build a map from a repository, or a map.toml project"),
+        ("reassemble", "rebuild a map from the repository byte for byte, or check all"),
+        ("catalogue", "build the repository's asset catalogue and list variants"),
+        ("import", "import a WAV or PNG into a package"),
+        ("project", "list, show and build the workspace's map projects"),
+        ("edits", "list, check and write tag edit files"),
+    ],
+    options: &[("--disc <DISC>", "the disc image (default: the default disc)")],
+    sections: &[],
+    examples: &["h2 tags lockout", "h2 tags lockout bitm", "h2 tags extract --help"],
+    see: &["docs/formats/tags/tag-repo.md"],
+};
+
+pub(crate) static HELP_TAG: Help = Help {
+    name: "h2 tag",
+    usage: &["h2 tag MAP TAG [GROUP] [--lenient] [--disc <DISC>]"],
+    summary: "Print one tag of a map, decoded.",
+    commands: &[],
+    options: &[
+        ("--disc <DISC>", "the disc image (default: the default disc)"),
+        ("--lenient", "keep a tag whose layout does not check, with warnings"),
+    ],
+    sections: &[],
+    examples: &["h2 tag lockout scenarios\\multi\\lockout\\lockout scnr"],
+    see: &[],
+};
 
 pub(super) fn run(command: &str, args: Vec<String>) -> Result<()> {
+    let help = match command {
+        "maps" => &HELP_MAPS,
+        "tags" => &HELP_TAGS,
+        _ => &HELP_TAG,
+    };
     let mut args = args.into_iter();
     let mut positional = Vec::new();
     let mut disc = None;
@@ -21,17 +74,17 @@ pub(super) fn run(command: &str, args: Vec<String>) -> Result<()> {
             "--lenient" if command == "tag" => mode = tags::DecodeMode::Lenient,
             "--disc" => {
                 if disc.is_some() {
-                    bail!("--disc specified twice");
+                    return Err(help.error("--disc specified twice"));
                 }
                 disc = Some(PathBuf::from(
-                    args.next().context("--disc requires an ISO path")?,
+                    args.next().ok_or_else(|| help.error("--disc requires an ISO path"))?,
                 ));
             }
             "-h" | "--help" => {
-                println!("{USAGE}");
+                print!("{}", help.render());
                 return Ok(());
             }
-            a if a.starts_with('-') => bail!("unknown option {a}\n{USAGE}"),
+            a if a.starts_with('-') => return Err(help.unknown(a)),
             _ => positional.push(arg),
         }
     }
@@ -42,7 +95,11 @@ pub(super) fn run(command: &str, args: Vec<String>) -> Result<()> {
         ("tags", [name, group]) => list_tags(name, Some(group.parse()?), disc),
         ("tag", [name, tag]) => dump_tag(name, tag, None, disc, mode),
         ("tag", [name, tag, group]) => dump_tag(name, tag, Some(group.parse()?), disc, mode),
-        _ => bail!("{USAGE}"),
+        _ => Err(help.error(match command {
+            "maps" => "`h2 maps` takes at most one disc",
+            "tags" => "`h2 tags` takes a map and an optional group",
+            _ => "`h2 tag` takes a map, a tag name and an optional group",
+        })),
     }
 }
 
@@ -145,6 +202,11 @@ fn dump_tag(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!([super::HELP_MAPS, super::HELP_TAGS, super::HELP_TAG], &[]);
+    }
+
     #[test]
     fn lenient_is_an_explicit_single_tag_option() {
         assert!(super::run("tag", vec!["--lenient".into(), "--help".into()]).is_ok());

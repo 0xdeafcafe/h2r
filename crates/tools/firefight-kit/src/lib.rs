@@ -964,10 +964,17 @@ fn install(
     replace: bool,
 ) -> Result<MapId> {
     let mut manifest = Manifest::retail(&base_name.to_ascii_lowercase(), Sha256::of(base));
-    manifest.package.name = match mode {
-        Mode::Kit => format!("Firefight – {base_name}"),
-        Mode::Probe => format!("Firefight Probe – {base_name}"),
-    };
+    // The package is the base map's variant for Firefight, not a map of its
+    // own: it takes the map's name, and the game names it mode then map
+    // (`content::variant_name`, "Firefight · Lockout").
+    manifest.package.name = base_name.to_owned();
+    manifest.package.mode = Some(
+        match mode {
+            Mode::Kit => content::manifest::MODE_FIREFIGHT,
+            Mode::Probe => content::manifest::MODE_FIREFIGHT_PROBE,
+        }
+        .to_owned(),
+    );
     // The layout's digest is in the label, which a PPF patch carries. A
     // layout that changes the map changes the patch, so the id follows it.
     let label = match layout {

@@ -44,7 +44,6 @@ pub struct PreviewSwitch {
 
 pub(crate) enum Route {
     Paired(GamePreview),
-    Variant,
     Rules,
 }
 
@@ -110,7 +109,7 @@ impl App {
         match doc {
             Doc::Package => Err("use Play in the package document".into()),
             Doc::Tag(id) => {
-                let t = self.tags.tag(id).ok_or("the tag is not in the open map")?;
+                let t = self.tags.tag(id).ok_or("the tag is not in the open scenario")?;
                 plan_for_tag(t.group, &t.name)
             }
             Doc::Hud => Ok(GamePreview {
@@ -134,47 +133,15 @@ impl App {
             Doc::Forge => Err(
                 "a map variant plays in Studio's own game in Forge: Start in Forge in its window (game.start {forge: true})".into(),
             ),
-            Doc::SourceAsset(_) => Err("Build the package and open a map containing this asset".into()),
-            Doc::Variant => Err("a variant starts Studio's own game".into()),
+            Doc::SourceAsset(_) => Err("Build the package and open a scenario containing this asset".into()),
             Doc::Playlists => Err(
                 "a playlist file has no preview in the game: Playtest runs it".into(),
             ),
         }
     }
 
-    /// Serializes the exact open record, carrying its verified script when
-    /// Studio has the source. A record can also name a game-store script.
-    pub(crate) fn preview_variant(&self) -> Result<String, String> {
-        use variants::portable::{self, Attach, Bundle};
-
-        let editor = self.variants.as_ref().ok_or("open a game variant first")?;
-        let record = editor.current().ok_or("open a game variant first")?;
-        let text = portable::export(record);
-        let Some(prefix) = editor.script_prefix() else { return Ok(text) };
-        let ir = super::rules_edit::find_script(prefix, &self.rules).or_else(|| {
-            rules::build(&self.rules.text).ok().map(|(ir, _)| ir)
-                .filter(|ir| ir.id().0[..8] == prefix)
-        });
-        let Some(ir) = ir else { return Ok(text) };
-        let original = portable::read(&text).map_err(|e| e.to_string())?;
-        let attach = Attach {
-            ir: ir.encode(),
-            source: None,
-            options: Some(record.ext().script.options),
-        };
-        let mut bundle = Bundle::new(record, &record.name(), "", Some(attach))
-            .map_err(|e| e.to_string())?;
-        bundle.record_hex = original.record_hex;
-        bundle.integrity().map_err(|e| e.to_string())?;
-        serde_json::to_string(&bundle).map_err(|e| e.to_string())
-    }
-
     pub(crate) fn preview_route(&self, doc: Doc) -> Result<Route, String> {
         match doc {
-            Doc::Variant if self.variants.as_ref().and_then(|e| e.current()).is_some() => {
-                Ok(Route::Variant)
-            }
-            Doc::Variant => Err("open a game variant first".into()),
             Doc::Rules => Ok(Route::Rules),
             _ => self.game_preview(doc).map(Route::Paired),
         }

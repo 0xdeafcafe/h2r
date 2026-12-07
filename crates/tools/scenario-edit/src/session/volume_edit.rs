@@ -33,7 +33,11 @@ impl Session {
             return Some(why);
         }
         let b = s.volume_block(kind);
-        (!self.allow_growth && b.len() >= b.capacity()).then(|| GROWTH_REFUSAL.to_owned())
+        if b.len() < b.capacity() {
+            return None;
+        }
+        let elem = b.entry(0).map_or(0x100, <[u8]>::len);
+        self.block_growth_refusal(b.len() + 1, b.capacity(), elem).map(str::to_owned)
     }
 
     /// Why a volume entry may not be removed, if it may not
@@ -202,8 +206,11 @@ impl Session {
         let scenario = self.scenario_or_closed()?;
         scenario.check_bsp_link(link)?;
         let block = scenario.volume_block(VolumeKind::BspSwitch);
-        if !self.allow_growth && block.len() >= block.capacity() {
-            return Err(Error::Declined(GROWTH_REFUSAL.to_owned()));
+        if block.len() >= block.capacity() {
+            let elem = block.entry(0).map_or(0x100, <[u8]>::len);
+            if let Some(why) = self.block_growth_refusal(block.len() + 1, block.capacity(), elem) {
+                return Err(Error::Declined(why.to_owned()));
+            }
         }
         let index = block.len();
         self.apply(Command {
@@ -405,9 +412,10 @@ mod tests {
     #[test]
     fn make_a_kill_volume_adds_both_entries_and_undoes_as_one_step() {
         let mut ed = open(fixture::fixture_with_volumes(), "make-kill");
+        ed.set_allow_growth(false);
         assert_eq!(
             ed.make_kill_volume(None).unwrap_err().to_string(),
-            format!("refused: {GROWTH_REFUSAL}")
+            format!("refused: {GROWTH_OFF}")
         );
         let mut ed = open(fixture::fixture_with_volumes_at_end(), "make-kill-end");
         ed.set_allow_growth(true);

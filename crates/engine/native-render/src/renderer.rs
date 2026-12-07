@@ -63,6 +63,24 @@ pub struct Renderer {
     timing: Option<gfx::timing::ActiveFrame>,
     /// The menu pointer's cursor; only the display's renderer has one.
     cursor: Option<crate::cursor::Cursor>,
+    /// The targets a host's own draws ([`Self::draw_hosted`]) keep between
+    /// frames, so the pipelines and sized targets they make are made once.
+    hosted: Option<Targets>,
+}
+
+/// One frame drawn for a host that shows it itself ([`Renderer::draw_hosted`]):
+/// the scene's colour and depth, on the renderer's own device, with nothing
+/// read back. The textures are the renderer's targets: valid until its next
+/// hosted draw at another size, and to be copied (GPU to GPU) or sampled,
+/// not drawn into.
+pub struct HostedFrame {
+    /// The scene's colour after every pass of the frame, `Rgba8Unorm`, in
+    /// the game's gamma space.
+    pub colour: wgpu::Texture,
+    /// The scene's depth, as the world's depth rule wrote it.
+    pub depth: wgpu::Texture,
+    pub size: (u32, u32),
+    pub report: FrameReport,
 }
 
 /// The two reads of one layered frame, answered once when both are in:
@@ -150,6 +168,7 @@ impl Renderer {
             timer,
             timing: None,
             cursor: None,
+            hosted: None,
         }
     }
 
@@ -247,7 +266,13 @@ impl Renderer {
             f.scene.stamp.menu && view.key.kind == frame_scene::ViewKind::Game
                 && view.key.view == 0 && view.view_fog.is_some()
         });
-        let draw = crate::immersive::latch_for_draw(menu_up, main_menu_view.is_some());
+        // The first draw of the scene a wide shot claimed is the shot's
+        // face: the draw pose, and so the eyes, are the face's
+        // (`crate::wide_face`).
+        let draw = crate::immersive::latch_for_draw(menu_up, main_menu_view.is_some()).map(|mut draw| {
+            draw.sample = crate::wide_face::draw_sample(draw.sample, f.scene.id);
+            draw
+        });
         let pose = draw.map(|draw| draw.sample.draw_pose);
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let mut cameras = Cameras::blended(&f.scene, blended.as_ref());
@@ -593,6 +618,23 @@ impl Renderer {
         let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
         let targets = self.targets.capture_targets(&f.scene, scale_for(size));
         frame_graph::capture(&gpu, &self.ctx, f, targets, options)
+    }
+
+    /// `f` drawn at `size` on targets this renderer keeps for hosted draws,
+    /// and left there: the host copies or samples [`HostedFrame::colour`]
+    /// on the same device, with no readback (Studio's World viewport shows
+    /// the picture this way). `options` are used in place of the live ones.
+    pub fn draw_hosted(&mut self, f: &mut Frame, size: (u32, u32), options: RenderOptions) -> HostedFrame {
+        f.plan();
+        let gpu = Gpu { ctx: &self.ctx, device: &self.ctx.device, queue: &self.ctx.queue, uploads: &self.uploads, timer: &self.timer };
+        let scale = scale_for(size);
+        let targets = self.hosted.get_or_insert_with(|| Targets::new(scale));
+        targets.set_scale(scale);
+        let cameras = Cameras::of(&f.scene, None);
+        let (report, _) = frame_graph::walk(&gpu, targets, f, &cameras, options, gfx::timing::Source::Private);
+        let colour = targets.get(gpu.device, TargetRef::SceneColour).expect("scene colour");
+        let depth = targets.get(gpu.device, TargetRef::SceneDepth).expect("scene depth");
+        HostedFrame { colour: colour.texture, depth: depth.texture, size: colour.size, report }
     }
 
     /// [`Self::capture`] drawn with `options`.

@@ -7,18 +7,34 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use assets::{Region, ResourceFiles};
+use cli_help::Help;
 use map::{FourCC, Map, ResourceFile, TagQuery};
 use tags::{DecodedTag, TagData};
 
 use crate::safe_out::OutDir;
 
-const USAGE: &str = "usage: h2 bitmap <map> <tag name> [--image N] [--out DIR] [--mips] [--force] [--disc disc.iso]
-       h2 bitmap --all <map> [--list] [--out DIR] [--force] [--disc disc.iso]   (--list: one line per image)
-
-<map> is a map name on the disc (mainmenu, c10_...) or a local .map file;
-sibling shared maps are found on the same disc / directory. Without --out
-nothing is written; existing files are kept unless --force. --mips also writes every mip level (default: base only);
---raw also dumps each LOD's undecoded bytes as .bin (for format debugging).";
+static HELP: Help = Help {
+    name: "h2 bitmap",
+    usage: &["h2 bitmap MAP TAG [OPTIONS]", "h2 bitmap --all MAP [OPTIONS]"],
+    summary: "Decode a bitmap tag to PNG files, or check every bitmap of a map.",
+    commands: &[],
+    options: &[
+        ("--all", "check every bitmap of MAP instead of decoding one tag"),
+        ("--list", "with --all: print one line per image"),
+        ("--image <N>", "decode only image N of the tag"),
+        ("--out <DIR>", "write files here (without it nothing is written)"),
+        ("--mips", "also write every mip level (default: base only)"),
+        ("--raw", "also write each level's undecoded bytes as .bin"),
+        ("--force", "replace files that already exist"),
+        ("--disc <ISO>", "the disc to read (default: the repo disc)"),
+    ],
+    sections: &[("ARGUMENTS", &[
+        ("MAP", "a map name on the disc (mainmenu, c10_...) or a local .map file"),
+        ("TAG", "the bitmap tag's name"),
+    ])],
+    examples: &["h2 bitmap mainmenu --all --list", "h2 bitmap lockout 'ui\\hud\\bitmaps\\new_hud\\backgrounds\\grenade_bkd' --out /tmp/bitmaps"],
+    see: &[],
+};
 
 const BITM: FourCC = FourCC(*b"bitm");
 
@@ -137,11 +153,8 @@ fn prepare(args: Vec<String>) -> Result<Option<Prepared>> {
             "--image" => image = Some(args.next().context("--image needs N")?.parse::<usize>()?),
             "--out" => out = Some(PathBuf::from(args.next().context("--out needs a dir")?)),
             "--disc" => disc = Some(PathBuf::from(args.next().context("--disc needs an ISO")?)),
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(None);
-            }
-            s if s.starts_with("--") => bail!("unknown option {s}\n{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
+            s if s.starts_with("--") => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
@@ -155,7 +168,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
     match (p.all, p.positional.as_slice()) {
         (true, [map]) => check_all(map, p.disc, p.out, p.list),
         (false, [map, tag]) => one(map, tag, p.disc, p.image, p.out, p.mips, p.raw),
-        _ => bail!("{USAGE}"),
+        (true, _) => Err(HELP.error("--all takes one MAP")),
+        _ => Err(HELP.error("expected a MAP and a TAG")),
     }
 }
 
@@ -384,6 +398,11 @@ fn check_all(map_name: &str, disc: Option<PathBuf>, mut out: Option<Out>, verbos
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     fn scratch(name: &str) -> PathBuf {

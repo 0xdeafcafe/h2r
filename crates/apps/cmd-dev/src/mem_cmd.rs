@@ -3,9 +3,27 @@
 use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
+use cli_help::Help;
 
-const USAGE: &str = "usage: h2 mem postmortem [--pid N | FILE]";
+static HELP: Help = Help {
+    name: "h2 mem",
+    usage: &["h2 mem postmortem [--pid <N> | FILE]"],
+    summary: "Read a game's memory recording after it crashed and print what it held.",
+    commands: &[
+        ("postmortem", "print the recording as JSON (the most recent, a process's, or a file's)"),
+    ],
+    options: &[
+        ("--pid <N>", "read the recording of this process id (default: the most recent dead process)"),
+    ],
+    sections: &[
+        ("ARGUMENTS", &[
+            ("FILE", "a saved recording to read, in place of searching the data folder"),
+        ]),
+    ],
+    examples: &["h2 mem postmortem", "h2 mem postmortem --pid 4242", "h2 mem postmortem saved.ndjson"],
+    see: &["docs/extensions/agent/agent-api.md"],
+};
 
 #[derive(Debug, PartialEq)]
 enum Selection {
@@ -22,16 +40,20 @@ fn parse(args: &[String]) -> Result<Selection> {
         [file] if !file.is_empty() && !file.starts_with('-') => {
             Ok(Selection::File(PathBuf::from(file)))
         }
-        _ => bail!("{USAGE}"),
+        [flag, ..] if flag.starts_with('-') && flag != "--pid" => Err(HELP.unknown(flag)),
+        _ => Err(HELP.error("expected `--pid <N>` or one FILE")),
     }
 }
 
 pub fn run(args: &[String]) -> Result<()> {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        HELP.exit();
+    }
     let Some((op, rest)) = args.split_first() else {
-        bail!("{USAGE}")
+        return Err(HELP.error("expected `postmortem`"));
     };
     if op != "postmortem" {
-        bail!("{USAGE}");
+        return Err(HELP.error(format!("unknown command `{op}`; expected `postmortem`")));
     }
     let report = match parse(rest)? {
         Selection::File(file) => mem_watch::recorder::postmortem_file(Path::new(&file))
@@ -49,6 +71,11 @@ pub fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 
     fn words(s: &str) -> Vec<String> {
         s.split_whitespace().map(str::to_owned).collect()

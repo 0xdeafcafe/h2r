@@ -7,13 +7,29 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
+use cli_help::Help;
 use tags::repo::TagRepo;
 
 mod table;
 use table::Table;
 
 const FORMS: &[&str] = include!(concat!(env!("OUT_DIR"), "/completion_forms.rs"));
+
+static HELP: Help = Help {
+    name: "h2 complete",
+    usage: &["h2 complete [--tag-index FILE] [--repo DIR] -- WORD..."],
+    summary: "Print the shell completions for a partly typed h2 command, one per line.",
+    commands: &[],
+    options: &[
+        ("--tag-index <FILE>", "the tag list Studio publishes (default: scan the tag folder)"),
+        ("--repo <DIR>", "the tag folder to complete tag names from (default: Studio's)"),
+        ("--", "everything after is the command line, WORD... as typed"),
+    ],
+    sections: &[],
+    examples: &["h2 complete -- pl", "h2 complete -- tags build \"\""],
+    see: &[],
+};
 
 fn candidates(words: &[String], tags: impl FnOnce() -> Vec<(String, String)>) -> BTreeSet<String> {
     let table = Table::from_forms(FORMS);
@@ -113,13 +129,9 @@ pub(super) fn run(args: &[String]) -> Result<()> {
                 ))
             }
             Some("--") => break,
-            Some("--help" | "-h") => {
-                println!(
-                    "h2 complete [--tag-index FILE] [--repo DIR] -- WORD...\nPass an empty last word after a space."
-                );
-                return Ok(());
-            }
-            _ => bail!("usage: h2 complete [--tag-index FILE] [--repo DIR] -- WORD..."),
+            Some("--help" | "-h") => HELP.exit(),
+            Some(other) => return Err(HELP.unknown(other)),
+            None => return Err(HELP.error("expected `--` before the words to complete")),
         }
     }
     let words = args.as_slice();
@@ -133,6 +145,11 @@ pub(super) fn run(args: &[String]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
     fn query(line: &str) -> BTreeSet<String> {
         let words = line.split(' ').map(str::to_owned).collect::<Vec<_>>();

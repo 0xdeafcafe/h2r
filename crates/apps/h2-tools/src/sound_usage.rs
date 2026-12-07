@@ -1,2 +1,26 @@
-// Shared with the shell completion generator.
-pub(crate) const USAGE: &str = "usage: h2 sound <map-name-or-file> <tag name> [--out DIR] [--force] [--disc disc.iso]\n       h2 sound --all <map-name-or-file> [--out DIR] [--force] [--check-durations] [--disc disc.iso]\n\nWrites 16-bit PCM WAV files (--out defaults to ./h2-sounds) named\n<tag path>.r<range>p<permutation>.wav. Existing files are never overwritten\nunless --force, and output cannot leave DIR through symlinks. With --all and\nno --out nothing is written: it validates every snd! tag and prints counts;\n--check-durations adds the max_play_time and block-size evidence. Exit status is\nnon-zero if any sound fails. Retail WMAv2 streams export as WAV; their decoder\ntables are loaded from the verified default.xbe on --disc.";
+// The help of `h2 sound`.
+use cli_help::Help;
+
+pub(crate) static HELP: Help = Help {
+    name: "h2 sound",
+    usage: &[
+        "h2 sound MAP TAG [--out <DIR>] [--force] [--disc <ISO>]",
+        "h2 sound --all MAP [--out <DIR>] [--force] [--check-durations] [--disc <ISO>]",
+    ],
+    summary: "Write a snd! tag as 16-bit WAV files, or check that every sound decodes.",
+    commands: &[],
+    options: &[
+        ("--out <DIR>", "where to write <tag>.r<range>p<perm>.wav (default: ./h2-sounds)"),
+        ("--force", "replace existing files"),
+        ("--all", "check every snd! tag; writes only with --out; exit 1 if any fails"),
+        ("--check-durations", "with --all: also check max play time and block sizes"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+    ],
+    sections: &[],
+    examples: &[
+        "h2 sound lockout 'sound\\weapons\\battle_rifle\\fire' --out /tmp/snd",
+        "h2 sound --all lockout",
+        "h2 sound --all lockout --check-durations",
+    ],
+    see: &[],
+};

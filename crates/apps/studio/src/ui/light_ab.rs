@@ -42,7 +42,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut AbUi) {
 fn outcome(what: &str, r: Result<light_sets::Apply, String>) -> String {
     match r {
         Ok(a) if a.missing.is_empty() => format!("{what}: {} dials set", a.params.len()),
-        Ok(a) => format!("{what}: {} dials set; the game no longer lists {}", a.params.len(), a.missing.join(", ")),
+        Ok(a) => format!("{what}: {} dials set; no such dial: {}", a.params.len(), a.missing.join(", ")),
         Err(why) => why,
     }
 }
@@ -155,7 +155,7 @@ fn ab_row(ui: &Ui, app: &mut App, st: &mut AbUi) {
     ui.input_text("##light-set-name", &mut st.name).hint("Set name").build();
     ui.same_line();
     let off = match (&map, st.name.trim().is_empty()) {
-        (None, _) => Some("No level open and no game paired: sets are kept per map"),
+        (None, _) => Some("No level open: sets are kept per map"),
         (_, true) => Some("Type a name for the set"),
         _ => None,
     };
@@ -166,13 +166,13 @@ fn ab_row(ui: &Ui, app: &mut App, st: &mut AbUi) {
         });
     }
     if off.is_none() {
-        ui.set_item_tooltip("Keep every dial set now, the lighting and the sun as a named set of this map's");
+        ui.set_item_tooltip("Keep every dial set now, the lighting and the sun as a named set of this scenario's");
     }
     if sets.is_empty() {
         return;
     }
     ui.same_line();
-    if let Some(_list) = controls::menu(ui, "Apply set", "light-set-apply", "Put a saved set on the game: its dials, and every other dial back to the game's") {
+    if let Some(_list) = controls::menu(ui, "Apply set", "light-set-apply", "Put a saved set on: its dials, and every other dial back to its default") {
         for set in &sets {
             if ui.selectable_config(format!("{}##apply", set.name)).build() {
                 st.said = Some(outcome(&format!("Applied {}", set.name), light_sets::apply(app, &Snapshot::Set(set.name.clone()))));
@@ -180,7 +180,7 @@ fn ab_row(ui: &Ui, app: &mut App, st: &mut AbUi) {
         }
     }
     ui.same_line();
-    if let Some(_list) = controls::menu(ui, "Delete set", "light-set-delete", "Delete a saved set of this map's") {
+    if let Some(_list) = controls::menu(ui, "Delete set", "light-set-delete", "Delete a saved set of this scenario's") {
         for set in &sets {
             if ui.selectable_config(format!("{}##delete", set.name)).build() {
                 st.said = Some(match light_sets::delete(app, &set.name) {

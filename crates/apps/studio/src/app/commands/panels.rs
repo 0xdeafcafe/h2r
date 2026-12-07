@@ -160,18 +160,7 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new(
         "rules-script",
         "Game type script",
-        Editor(Surface::Variants),
-    ),
-    Panel::new("variants-list", "Variants", Editor(Surface::Variants)),
-    Panel::new(
-        "variants-settings",
-        "Variant settings",
-        Editor(Surface::Variants),
-    ),
-    Panel::new(
-        "variants-inspector",
-        "Variant inspector",
-        Editor(Surface::Variants),
+        Location::Document(Doc::Rules),
     ),
     Panel::new("playlists-list", "Playlists", Editor(Surface::Playlists)),
     Panel::new(

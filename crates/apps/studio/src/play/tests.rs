@@ -1873,11 +1873,7 @@ fn a_bare_capture_queues_no_preview_start() {
         Err(e) if e.code == code::NO_GPU => {}
         Err(e) => panic!("{e}"),
     }
-    assert!(
-        !app.pairing.requests.iter().any(|r| matches!(r, pair::Request::StartPreview)),
-        "{:?}",
-        app.pairing.requests
-    );
+    assert!(app.pairing.requests.is_empty(), "{:?}", app.pairing.requests);
 }
 
 /// A game inside a map load answers nothing on its own thread until the

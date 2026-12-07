@@ -25,9 +25,10 @@
 //! face").
 //!
 //! Under all that, the **Lines** pane (`ui::voices::lines::sound_pane`)
-//! holds the batch's rows whose target is this sound: **New line** starts
-//! one, said by the voice the sound's path maps to, and the said line's
-//! waveform draws under the sound's own on the same axis.
+//! holds the **New line** draft (`ui::voices::new_line`: voice, setup, the
+//! Chat's variants, three takes, Keep) and the batch's rows whose target
+//! is this sound, whose said line's waveform draws under the sound's own
+//! on the same axis.
 //!
 //! Up front, the header's playback fields: class, flags, and the playback
 //! row's gain, gain spread, pitch bounds and distances. A drag on the

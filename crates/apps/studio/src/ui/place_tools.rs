@@ -134,9 +134,9 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         }
         AreaKind::Volume | AreaKind::Flag => {
             let (noun, none) = if tool.kind == AreaKind::Volume {
-                ("Volume", "This map has no trigger volumes")
+                ("Volume", "This scenario has no trigger volumes")
             } else {
-                ("Flag", "This map has no netgame flags")
+                ("Flag", "This scenario has no netgame flags")
             };
             let n = source_count(app, tool.kind);
             if n == 0 {

@@ -247,6 +247,9 @@ pub(crate) struct State {
     /// an overlay over the base ([`Cx::base`]). The final build reads that
     /// file, not the base.
     pub(crate) snapshot_over: Option<Overlay>,
+    /// The map's locale tables as `strings` items leave them
+    /// ([`crate::strings`]).
+    pub(crate) strings: Option<crate::strings::Held>,
 }
 
 impl State {

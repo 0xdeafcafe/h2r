@@ -309,11 +309,11 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
     let viewport = panel(&got, "viewport");
     assert_eq!(viewport["state"], "empty");
     assert_eq!(viewport["title"], "Viewport");
-    assert_eq!(viewport["text"], "Open a map to get started");
+    assert_eq!(viewport["text"], "Open a scenario to get started");
     assert_eq!(viewport["action"]["id"], "open_source");
     assert_eq!(panel(&got, "outliner")["state"], "empty");
     assert_eq!(panel(&got, "game")["state"], "stale");
-    assert_eq!(panel(&got, "game")["text"], "No game paired: open a map, then start or pair a game");
+    assert_eq!(panel(&got, "game")["text"], "No game paired: open a scenario, then start or pair a game");
     assert_eq!(panel(&got, "problems")["action"]["id"], "check_problems");
     // No panel is ready and blank: every one that is not ready has a line.
     for p in got["panels"].as_array().unwrap() {

@@ -41,6 +41,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
+use cli_help::Help;
 use h1_store::key::Game;
 use h1_store::{Built, LevelKind, Outcome, Source, SourceKind, Store};
 use h3_assets::store::{Ctx, Sink};
@@ -52,6 +53,7 @@ use map::FourCC;
 use sha2::{Digest, Sha256};
 use tags::repo::TagKey;
 
+use crate::h3_store_glyphs::WeaponGlyphs;
 use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
@@ -70,31 +72,33 @@ pub fn disc_maps(iso: &Path) -> Result<Vec<String>> {
     Ok(maps)
 }
 
-const USAGE: &str = "usage: h2 import halo3 [halo3.iso] [--map NAME]... [--data DIR] [--disc halo2.iso]
-                        [--force] [--dry-run]
-
-Imports a Halo 3 level into the tag store (<data>/tags) under halo3\\,
-converted to Halo 2 tags. Per map (default every multiplayer map of the
-disc; --map narrows, and may be given more than once) it opens the map and the shared maps it reads, converts every
-bitmap and every structure BSP, then the scenario (its starts, netgame flags
-and items, with the level's authored fog from content/halo3/levels/<map>.toml,
-Halo 3's own atmosphere where it authors none, and its items from the
-sandbox rows), and enters the level: the game lists
-it and builds it on load under the halo1 and halo2 sandboxes. It converts
-the Halo 3 weapons, equipment and vehicles the halo3 sandbox rows name
-(with their projectiles, damage, models and graphs) for a build under the
-halo3 sandbox; each vehicle is written over Halo 2's of its kind. Halo 2 must be
-extracted into the store first (h2 tags extract): the level is written over
-a retail level's elements and names Halo 2's items. A tag that does not
-convert, and each placement or field the scenario conversion leaves out, is
-a named error, listed by `h2 h1 store errors`; the others import. A map
-that cannot import (the disc lacks it, it does not open) is named under its
-stem and the others go on; the exit is non-zero after the last. A map
-whose SHA-256 is recorded under this converter is skipped; --force converts
-it again. The disc defaults to disc/halo3.iso. --data is the data root, as
-for `h2 play`. --disc is the Halo 2 disc whose global materials the
-collision materials index: $H2_DISC, else halo2.iso beside the Halo 3 disc,
-else disc/halo2.iso.";
+static HELP: Help = Help {
+    name: "h2 import halo3",
+    usage: &["h2 import halo3 [HALO3_ISO] [OPTIONS]"],
+    summary: "Import Halo 3 multiplayer levels into the tag store, converted to Halo 2 tags.",
+    commands: &[],
+    options: &[
+        ("--map <NAME>", "import only this map; repeatable (default: every multiplayer map)"),
+        ("--data <DIR>", "the data root, as for `h2 play`"),
+        ("--disc <ISO>", "the Halo 2 disc (default: $H2_DISC, else beside the Halo 3 disc, else disc/halo2.iso)"),
+        ("--force", "convert maps again, even one already imported"),
+        ("--dry-run", "say what would be imported; write nothing"),
+    ],
+    sections: &[
+        ("ARGUMENTS", &[("HALO3_ISO", "the Halo 3 disc (default: disc/halo3.iso)")]),
+        (
+            "NOTES",
+            &[
+                ("Halo 2 first", "extract Halo 2 into the store first (`h2 tags extract`)"),
+                ("errors", "a tag that does not convert is named; see `h2 h1 store errors`"),
+                ("skipped", "a map whose SHA-256 is recorded under this converter"),
+            ],
+        ),
+        ("EXIT STATUS", &[("0", "every map imported"), ("1", "a map could not be imported")]),
+    ],
+    examples: &["h2 import halo3", "h2 import halo3 --map guardian --dry-run"],
+    see: &[],
+};
 
 /// What an import is asked to do.
 pub struct Request<'a> {
@@ -309,10 +313,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
 /// `h2 import halo3`.
 pub fn run(args: &[String]) -> Result<()> {
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("{USAGE}");
-        return Ok(());
+        HELP.exit();
     }
-    let a = parse(args).map_err(|e| anyhow!("{e}\n\n{USAGE}"))?;
+    let a = parse(args).map_err(|e| crate::h1_cmd::parse_failed(&HELP, e))?;
     let iso = a.iso.unwrap_or_else(|| crate::repo_root().join("disc").join("halo3.iso"));
     let data = a.data.unwrap_or_else(content::store::default_data_root);
     let maps: Vec<String> = if a.maps.is_empty() { disc_maps(&iso)? } else { a.maps };
@@ -385,7 +388,9 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         store.forget_sources().map_err(|e| anyhow!("{e}"))?;
     }
     let shared = Shared { globals: &globals, particle_shaders: particle_shaders.as_deref(), root: &root, version: &version, stale };
-    let maps = each_map(r.maps, say, |stem, say| import_map(r, &shared, &mut store, stem, say));
+    let mut glyphs = WeaponGlyphs::start(r.data, r.force);
+    let maps = each_map(r.maps, say, |stem, say| import_map(r, &shared, &mut store, &mut glyphs, stem, say));
+    glyphs.finish(say)?;
     for m in &maps {
         if let Some(why) = &m.failed {
             // Listed by `h2 h1 store errors` under the map's scenario key.
@@ -439,7 +444,7 @@ struct Shared<'a> {
 
 /// One map of the import. `Err` when the map cannot start (the disc lacks
 /// it, it does not open): the caller names it and goes on to the next.
-fn import_map(r: &Request, shared: &Shared, store: &mut Store, stem: &str, say: &mut dyn FnMut(String)) -> Result<MapReport> {
+fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut WeaponGlyphs, stem: &str, say: &mut dyn FnMut(String)) -> Result<MapReport> {
     let Shared { globals, particle_shaders, root, version, stale } = *shared;
     let open_image = || File::open(r.iso).map(BufReader::new);
     let source = source_of(stem);
@@ -449,12 +454,20 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, stem: &str, say: 
     let sha: [u8; 32] = Sha256::digest(&bytes).into();
     drop(bytes);
     if !r.force && !stale && store.source_done(source.kind, &sha, version) {
+        // Imported already, the map's weapons are still drawn when the
+        // glyphs never were (`WeaponGlyphs::wants_imported_maps`).
+        if glyphs.wants_imported_maps()
+            && let Ok(mut set) = disc::open_set(open_image, &source.stem)
+        {
+            glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
+        }
         let line = MapReport { stem: source.stem, skipped: true, ..MapReport::default() };
         say(line.line());
         return Ok(line);
     }
     let mut set = disc::open_set(open_image, &source.stem)
         .with_context(|| format!("opening {} and its shared maps", source.stem))?;
+    glyphs.draw(&mut set, &source.stem, Game::Halo3.prefix(), say);
     store.clear_level_errors(&source.stem);
     let mut report = MapReport { stem: source.stem.clone(), ..MapReport::default() };
     bitmaps(store, &source, &mut set, &mut report)?;
@@ -1011,3 +1024,11 @@ mod tests;
 
 #[path = "h3_import_package.rs"]
 pub mod package;
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+}

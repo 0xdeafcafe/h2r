@@ -10,6 +10,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, anyhow, bail};
+use cli_help::Help;
 use movies::{MANIFEST_NAME, Manifest, MovieEntry, Sha256};
 
 use crate::safe_out::OutDir;
@@ -24,17 +25,33 @@ pub const EXIT_NO_FFMPEG: i32 = 3;
 pub const EXIT_FFMPEG_UNUSABLE: i32 = 4;
 pub const EXIT_INTERRUPTED: i32 = 130;
 
-const USAGE: &str = "usage: h2 movies [<iso>] [--out DIR] [--ffmpeg PATH] [--force] [--only NAME]
-
-Converts the Bink (.bik) movies on the disc to H.264/AAC MP4 using your own
-ffmpeg, which must include the Bink decoder. The movies are optional: without
-them the game simply skips them. --out defaults to `movies` in the app data
-directory (docs/runtime/vfs/storage.md), where `h2 play` looks for them;
---movies DIR names another, and makes headless `h2 run` play them.
-
-exit codes: 0 all done, 1 a movie failed, 2 bad arguments,
-            3 ffmpeg not found (movies are optional), 4 ffmpeg cannot be used,
-            130 interrupted";
+static HELP: Help = Help {
+    name: "h2 movies",
+    usage: &["h2 movies [ISO] [OPTIONS]"],
+    summary: "Convert the disc's Bink movies to H.264/AAC MP4 with your own ffmpeg.",
+    commands: &[],
+    options: &[
+        ("--out <DIR>", "where to write the MP4s (default: movies in the app data directory)"),
+        ("--ffmpeg <PATH>", "the ffmpeg to use; it needs the Bink decoder (default: the first on PATH)"),
+        ("--force", "convert movies that already exist"),
+        ("--only <NAME>", "convert only movies whose file name contains NAME"),
+    ],
+    sections: &[
+        ("ARGUMENTS", &[
+            ("ISO", "the disc to read (default: the repo disc)"),
+        ]),
+        ("EXIT STATUS", &[
+            ("0", "all done"),
+            ("1", "a movie failed"),
+            ("2", "bad arguments"),
+            ("3", "ffmpeg not found (the movies are optional)"),
+            ("4", "ffmpeg cannot be used (no Bink decoder or H.264 encoder)"),
+            ("130", "interrupted"),
+        ]),
+    ],
+    examples: &["h2 movies", "h2 movies disc/halo2.iso --only intro", "h2 movies --ffmpeg /opt/ffmpeg/bin/ffmpeg --force"],
+    see: &["docs/formats/movies/movies.md", "docs/runtime/vfs/storage.md"],
+};
 
 #[derive(Debug, PartialEq)]
 pub struct Args {
@@ -375,13 +392,13 @@ pub fn run(args: Vec<String>) -> i32 {
 
 pub fn run_with(args: Vec<String>, path_env: Option<OsString>) -> i32 {
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("{USAGE}");
+        print!("{}", HELP.render());
         return EXIT_OK;
     }
     let args = match parse_args(&args) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("h2 movies: {e}\n\n{USAGE}");
+            eprintln!("{}", HELP.error(e));
             return EXIT_USAGE;
         }
     };
@@ -559,6 +576,13 @@ fn convert_all(args: &Args, ff: &Ffmpeg, cancel: &AtomicBool) -> Result<Outcome>
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // The scan reads this `cfg(all(test, unix))` module: `--bogus` is a test
+        // argument, `-f` and `-i` are ffmpeg's.
+        cli_help::assert_help_documented!(super::HELP, &["--bogus", "-f", "-i"]);
+    }
+
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 

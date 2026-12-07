@@ -39,7 +39,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         return;
     };
     let scope: &str = match &draft.scope {
-        NewTagScope::Repository => "All maps",
+        NewTagScope::Repository => "All scenarios",
         NewTagScope::Map(map) | NewTagScope::Hud(map) => map,
         NewTagScope::Screens => "Main menu",
     };

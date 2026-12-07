@@ -1,14 +1,15 @@
 //! The package part of the global bar (docs/apps/studio/frame.md, "The global
-//! bar"): **Writes to ▾** names the package edits go to (`scratch` when none
-//! is chosen) and lists the others, with how many packages are on and the
-//! way to the Packages bench, where the stack is in load order with each
-//! package's switch, order, export and what overrides what, and
+//! bar"): **Package ▾**, labelled with the package edits go to (**Unsaved
+//! content package** when none is chosen: the local `scratch`), lists
+//! **Scratch**, the other local packages, **New package…** and **Enabled
+//! packages…**, the way to the Packages bench, where the stack is in load
+//! order with each package's switch, order, export and what overrides what, and
 //! **Import…** reads a `.h2pkg` and shows its preflight before anything is
 //! written. When the running game does not have a change until its map is
 //! reloaded, the bar says how many and offers **Reload map**.
 //!
 //! The reads and writes are `app::package_stack`'s; this file draws them.
-use crate::ui::controls::{self, MenuItem, MenuRow};
+use crate::ui::controls::{self, MenuItem};
 use dear_imgui_rs::Ui;
 
 use super::play::PlayUi;
@@ -19,7 +20,7 @@ use crate::theme::{self, icon};
 
 const IMPORT: &str = "Import package##bar-import";
 
-/// What the stack and the Writes to menu ask of the app this frame.
+/// What the stack and the Package menu ask of the app this frame.
 #[derive(Clone)]
 enum Ask {
     Toggle(String, bool),
@@ -35,10 +36,17 @@ enum Ask {
     Stay,
 }
 
-/// The Writes to menu's text, as drawn (before its ▾).
+/// What the Package menu says before its ▾: the package edits go to, or
+/// **Unsaved content package** while they go to the scratch one.
 fn writes_label(app: &App) -> String {
-    format!("Writes to {}", app.write_target_name())
+    match app.edit_target() {
+        None => UNSAVED.to_owned(),
+        Some(_) => app.write_target_name(),
+    }
 }
+
+/// The Package menu's words while no package is chosen.
+const UNSAVED: &str = "Unsaved content package";
 
 /// The width the bar's package controls take, with the spacing between them.
 pub(super) fn width(ui: &Ui, app: &App) -> f32 {
@@ -66,12 +74,11 @@ pub(super) fn draw(
 ) {
     let mut ask: Option<Ask> = None;
     ui.same_line();
-    let tip = "The package edits are written to, and the package stack";
+    let tip = "Where edits are written, and the packages that are on";
     let picked = controls::rich_menu(ui, &writes_label(app), "bar-writes", tip, || {
         let target = app.edit_target();
         let mut rows = vec![
-            MenuRow::group("Edits go to"),
-            MenuItem::new(Ask::Scratch, "writes-scratch", icon::PACKAGE, "scratch (default)", "Studio's own local package, made on the first edit")
+            MenuItem::new(Ask::Scratch, "writes-scratch", icon::PACKAGE, "Scratch", "Studio's own local package, made on the first edit")
                 .current(target.is_none())
                 .row(),
         ];
@@ -92,13 +99,12 @@ pub(super) fn draw(
         let on = listed.iter().filter(|l| l.on).count();
         rows.extend([
             MenuItem::new(Ask::NewPackage, "writes-new", icon::PLUS, "New package\u{2026}", "Make a local package and send edits there").row(),
-            MenuRow::Rule,
             MenuItem::new(
                 Ask::Stack,
                 "writes-stack",
                 icon::LAYERS,
-                format!("Package stack: {on} of {} on", listed.len()),
-                "Turn packages on or off and set their load order",
+                "Enabled packages\u{2026}",
+                format!("{on} of {} on: switch them and set their load order", listed.len()),
             )
             .row(),
         ]);
@@ -261,7 +267,7 @@ fn import_dialog(ui: &Ui, app: &mut App) {
         .map_or("no patches", |p| p.summary.as_str());
     ui.text_wrapped(summary);
     if !open.tree && !a.patches.is_empty() {
-        ui.text_colored(theme::WARN, "No tag tree here: the counts are for the open map only.");
+        ui.text_colored(theme::WARN, "No tag tree here: the counts are for the open scenario only.");
     }
     if let Some(p) = &open.preflight {
         for (map, id, why) in p.skipped.iter().take(8) {

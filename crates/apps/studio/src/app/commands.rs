@@ -27,7 +27,6 @@ use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 #[derive(Clone, Copy)]
 pub(crate) enum MenuCommand {
     Save,
-    SaveVariant,
     SavePlaylist,
     NewPlaylist,
     DefaultPlaylist,
@@ -36,6 +35,7 @@ pub(crate) enum MenuCommand {
     Check,
     Duplicate,
     Delete,
+    SnapToGround,
     AllowGrowth,
     AllowUnverifiedGeometry,
     FrameAll,
@@ -53,7 +53,6 @@ pub(crate) struct MenuItem {
 impl MenuCommand {
     const ALL: [Self; 16] = [
         Self::Save,
-        Self::SaveVariant,
         Self::SavePlaylist,
         Self::NewPlaylist,
         Self::DefaultPlaylist,
@@ -62,6 +61,7 @@ impl MenuCommand {
         Self::Check,
         Self::Duplicate,
         Self::Delete,
+        Self::SnapToGround,
         Self::AllowGrowth,
         Self::AllowUnverifiedGeometry,
         Self::FrameAll,
@@ -83,16 +83,6 @@ impl MenuCommand {
                     action: app.front_doc().and_then(|doc| app.doc_save_action(doc)),
                 };
             }
-            Self::SaveVariant => (
-                "Save variant",
-                Some(K::Save),
-                Action::SaveVariant,
-                app.tool == ToolKind::Variants
-                    && app
-                        .variants
-                        .as_ref()
-                        .is_some_and(|e| e.is_dirty() && !e.is_read_only()),
-            ),
             Self::SavePlaylist => (
                 "Save playlist file",
                 Some(K::Save),
@@ -121,6 +111,12 @@ impl MenuCommand {
                 Action::Delete,
                 app.tool == ToolKind::Scenario && selected,
             ),
+            Self::SnapToGround => (
+                "Snap to ground",
+                Some(K::SnapToGround),
+                Action::SnapToGround { align: None },
+                app.tool == ToolKind::Scenario && selected,
+            ),
             Self::AllowGrowth => (
                 "Allow growing full blocks",
                 None,
@@ -133,7 +129,7 @@ impl MenuCommand {
                 Action::SetAllowUnverifiedGeometry(!app.modeling.allow_unverified),
                 open,
             ),
-            Self::FrameAll => ("Frame map", Some(K::FrameAll), Action::FrameAll, open),
+            Self::FrameAll => ("Frame scenario", Some(K::FrameAll), Action::FrameAll, open),
             Self::FocusSelected => ("Focus selection", Some(K::Frame), Action::FocusSelected, selected),
             Self::Overlay => (
                 "Halo 1 overlay",
@@ -394,33 +390,84 @@ fn other_assets(
     }
 }
 
-/// The levels available to open, with the action for each source.
+/// The levels available to open, with the action for each source: one per
+/// game and file stem, from the best source (the open one first), the
+/// others named in its detail as "also on: ...". A package is its own
+/// content and never folds into a disc map.
 pub(crate) fn levels(app: &App, mut map: impl FnMut(String, &str, String, Action)) {
+    use crate::app::level_catalog::{judge, rank_of, Verdict};
+    struct Row {
+        game: &'static str,
+        stem: String,
+        id: String,
+        label: String,
+        detail: String,
+        source: &'static str,
+        action: Action,
+        rank: u8,
+    }
+    let mut rows: Vec<Row> = Vec::new();
     for entry in app.halo2_map_entries() {
-        let action = if app.loaded_map() == Some(entry.stem) && app.opened_package().is_none() {
-            Action::SetTool(ToolKind::Scenario)
-        } else {
-            Action::SelectMap(entry.stem.to_owned())
-        };
-        map(
-            format!("level:h2:{}", entry.stem),
-            entry.label,
-            format!("{}.map · {}", entry.stem, entry.group.label()),
-            action,
-        );
+        let open = app.loaded_map() == Some(entry.stem) && app.opened_package().is_none();
+        rows.push(Row {
+            game: "halo2",
+            stem: entry.stem.to_ascii_lowercase(),
+            id: format!("level:h2:{}", entry.stem),
+            label: entry.label.to_owned(),
+            detail: format!("{}.map · {}", entry.stem, entry.group.label()),
+            source: "Opened",
+            action: if open { Action::SetTool(ToolKind::Scenario) } else { Action::SelectMap(entry.stem.to_owned()) },
+            rank: if open { 0 } else { rank_of(false, true, false) },
+        });
     }
     for entry in app.map_pack_entries() {
-        let action = if app.opened_pack_map() == Some(entry.map.as_str()) {
-            Action::SetTool(ToolKind::Scenario)
-        } else {
-            Action::OpenMapPack(entry.map.clone())
-        };
-        map(
-            format!("level:pack:{}", entry.map),
-            &entry.name,
-            format!("{}.map · Map Pack", entry.map),
-            action,
-        );
+        let open = app.opened_pack_map() == Some(entry.map.as_str());
+        rows.push(Row {
+            game: "halo2",
+            stem: entry.map.to_ascii_lowercase(),
+            id: format!("level:pack:{}", entry.map),
+            label: entry.name.clone(),
+            detail: format!("{}.map · Map Pack", entry.map),
+            source: "Map pack",
+            action: if open { Action::SetTool(ToolKind::Scenario) } else { Action::OpenMapPack(entry.map.clone()) },
+            // Installed copies come before the disc's.
+            rank: if open { 0 } else { rank_of(true, false, false) },
+        });
+    }
+    for entry in app.halo1_map_entries() {
+        let open = app.loaded_halo1() == Some(entry.stem);
+        rows.push(Row {
+            game: "halo1",
+            stem: entry.stem.to_ascii_lowercase(),
+            id: format!("level:h1:{}", entry.stem),
+            label: entry.label.to_owned(),
+            detail: format!("{}.map · Halo 1", entry.stem),
+            source: "Opened",
+            action: if open { Action::SetTool(ToolKind::Scenario) } else { Action::SelectHalo1Map(entry.stem.to_owned()) },
+            rank: if open { 0 } else { rank_of(false, true, false) },
+        });
+    }
+    let items: Vec<_> = rows.iter().map(|r| ((r.game, r.stem.clone()), r.rank)).collect();
+    let verdicts = judge(&items);
+    let mut shown: Vec<Option<(String, String, String, Action)>> = Vec::new();
+    for (i, v) in verdicts.iter().enumerate() {
+        shown.push(match v {
+            Verdict::Drop => None,
+            Verdict::Keep(others) => {
+                let r = &rows[i];
+                let mut also: Vec<&str> = Vec::new();
+                for &j in others {
+                    if rows[j].source != r.source && !also.contains(&rows[j].source) {
+                        also.push(rows[j].source);
+                    }
+                }
+                let detail = if also.is_empty() { r.detail.clone() } else { format!("{} · also on: {}", r.detail, also.join(", ")) };
+                Some((r.id.clone(), r.label.clone(), detail, r.action.clone()))
+            }
+        });
+    }
+    for (id, label, detail, action) in shown.into_iter().flatten() {
+        map(id, &label, detail, action);
     }
     for entry in app.packages() {
         let key = entry.key();
@@ -433,19 +480,6 @@ pub(crate) fn levels(app: &App, mut map: impl FnMut(String, &str, String, Action
             format!("level:package:{}", entry.key()),
             &entry.label(),
             format!("{}.map · Package {}", entry.map, entry.dir),
-            action,
-        );
-    }
-    for entry in app.halo1_map_entries() {
-        let action = if app.loaded_halo1() == Some(entry.stem) {
-            Action::SetTool(ToolKind::Scenario)
-        } else {
-            Action::SelectHalo1Map(entry.stem.to_owned())
-        };
-        map(
-            format!("level:h1:{}", entry.stem),
-            entry.label,
-            format!("{}.map · Halo 1", entry.stem),
             action,
         );
     }
@@ -736,13 +770,6 @@ impl App {
         self.set_tool(ToolKind::Scenario);
     }
 
-    /// Uses `editor` as the variant tool's (tests and tools with their own
-    /// save storage).
-    pub fn set_variant_editor(&mut self, editor: variants::VariantEditor) {
-        self.variants = Some(editor);
-        self.variants_for = Some(self.source.as_ref().map(|s| s.path().to_owned()));
-    }
-
     /// Runs `action` for a caller that wants the outcome: the info lines
     /// it logged, or why it did nothing. An action that would drop unsaved
     /// edits is refused unless `discard`, never held for a prompt.
@@ -812,8 +839,9 @@ impl App {
     }
 
     /// [`Action::SnapToGround`].
-    pub(super) fn snap_to_ground(&mut self) {
-        match self.session.snap_to_ground() {
+    pub(super) fn snap_to_ground(&mut self, align: Option<bool>) {
+        let align = align.unwrap_or(self.tool_options.ground_align);
+        match self.session.snap_to_ground(align) {
             Ok(moved) => self.info(format!(
                 "snapped {} placement{} to the ground",
                 moved.len(),

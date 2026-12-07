@@ -930,6 +930,7 @@ dependencies = [
  "h1-tags",
  "h3-render",
  "h3-sim",
+ "h3-tags",
  "hooks",
  "hot-render",
  "hot-tags",
@@ -1335,6 +1336,7 @@ dependencies = [
  "boot",
  "bots",
  "cli-common",
+ "cli-help",
  "cloud-saves",
  "cmd",
  "cmd-dev",
@@ -1438,6 +1440,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cli-help"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
 name = "clif"
 version = "0.1.0"
 dependencies = [
@@ -1493,6 +1502,7 @@ dependencies = [
  "app",
  "assets",
  "cli-common",
+ "cli-help",
  "host-dirs",
  "libc",
  "live-proto",
@@ -1518,6 +1528,7 @@ dependencies = [
  "app",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-drive",
  "cmd-h1",
@@ -1563,6 +1574,7 @@ dependencies = [
  "boot",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-h1",
  "cmd-live",
@@ -1593,6 +1605,7 @@ dependencies = [
  "assets",
  "boot",
  "cli-common",
+ "cli-help",
  "cmd",
  "content",
  "content-hash",
@@ -1633,6 +1646,7 @@ dependencies = [
  "anyhow",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "film",
  "firefight-kit",
@@ -1656,6 +1670,7 @@ dependencies = [
 name = "cmd-import"
 version = "0.1.0"
 dependencies = [
+ "cli-help",
  "h1-map",
  "map",
  "ratatui",
@@ -1674,6 +1689,7 @@ dependencies = [
  "assets",
  "boot",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-h1",
  "content",
@@ -4342,6 +4358,7 @@ dependencies = [
  "tags",
  "tempfile",
  "thiserror 2.0.21",
+ "weapon-glyph",
  "xiso",
 ]
 
@@ -4524,6 +4541,7 @@ name = "h1-store"
 version = "0.1.0"
 dependencies = [
  "h1-map",
+ "level-sources",
  "map",
  "serde",
  "sha2 0.10.9",
@@ -4542,6 +4560,7 @@ version = "0.1.0"
 dependencies = [
  "font",
  "hs",
+ "weapon-glyph",
 ]
 
 [[package]]
@@ -4588,6 +4607,7 @@ dependencies = [
  "app",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-dev",
  "cmd-drive",
@@ -4619,6 +4639,7 @@ dependencies = [
  "asf",
  "audio",
  "cli-common",
+ "cli-help",
  "content",
  "content-hash",
  "content-kit",
@@ -4732,6 +4753,7 @@ dependencies = [
  "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
+ "weapon-glyph",
  "wgpu",
  "xiso",
 ]
@@ -4741,6 +4763,7 @@ name = "h3-map"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "level-sources",
  "thiserror 2.0.21",
  "xenos-ucode",
  "xiso",
@@ -4782,6 +4805,7 @@ name = "h3-tags"
 version = "0.1.0"
 dependencies = [
  "map",
+ "weapon-glyph",
 ]
 
 [[package]]
@@ -5836,6 +5860,7 @@ dependencies = [
  "map",
  "native-render",
  "scenario-edit",
+ "shaders",
  "sky-clouds",
  "wgpu",
 ]
@@ -5871,6 +5896,16 @@ dependencies = [
  "serde_yaml_ng",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "level-sources"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tempfile",
+ "xbe",
+ "xiso",
 ]
 
 [[package]]
@@ -6647,6 +6682,7 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
+ "hot-render",
  "ir",
  "level-packs",
  "lift",
@@ -6661,6 +6697,7 @@ dependencies = [
  "serde_yaml_ng",
  "shaders",
  "sky-clouds",
+ "sky-light",
  "tags",
  "tags-material",
  "timeline",
@@ -9133,6 +9170,7 @@ dependencies = [
  "serde",
  "serde_json",
  "shaders",
+ "sky-light",
  "tags",
  "tags-material",
  "thiserror 2.0.21",
@@ -10424,6 +10462,7 @@ dependencies = [
  "dear-imguizmo",
  "dev-texture",
  "editor-core",
+ "film",
  "firefight-kit",
  "font",
  "forge",
@@ -10439,16 +10478,22 @@ dependencies = [
  "h1-map",
  "h1-objects",
  "h1-render",
+ "h1-store",
  "h1-view",
  "h2-web",
+ "h3-map",
  "hopper-edit",
+ "hot-render",
  "hs",
  "hud-edit",
  "hud-kit",
  "image",
  "input",
  "js-sys",
+ "level-frame",
+ "level-light",
  "level-packs",
+ "level-sources",
  "libc",
  "live-mirror",
  "live-proto",
@@ -10507,6 +10552,7 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "anyhow",
+ "cli-help",
  "serde_json",
 ]
 
@@ -12011,6 +12057,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "weapon-glyph"
+version = "0.1.0"
+dependencies = [
+ "font",
+]
+
+[[package]]
 name = "web-runtime"
 version = "0.1.0"
 dependencies = [
@@ -13003,6 +13056,7 @@ dependencies = [
  "vfs",
  "vr-grip",
  "vr-tuning",
+ "weapon-glyph",
 ]
 
 [[package]]

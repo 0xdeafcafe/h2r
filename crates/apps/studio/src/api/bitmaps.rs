@@ -252,7 +252,7 @@ fn bad(e: impl Into<String>) -> RpcError {
 fn bitmap(app: &mut App, p: &P) -> Result<TagId, RpcError> {
     let key = p.str("bitmap")?;
     app.resolve_bitmap(key).map_err(|e| {
-        if e.starts_with("no map") {
+        if e.starts_with("no map") || e.starts_with("no scenario") {
             err(code::NO_DOCUMENT, e)
         } else {
             bad(e)

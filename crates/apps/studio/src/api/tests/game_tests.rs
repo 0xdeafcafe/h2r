@@ -60,7 +60,6 @@ fn opening_a_map_starts_no_game() {
     assert!(app.session.is_open());
     assert_eq!(app.frame.world.asked, crate::app::world::Source::Draft);
     assert!(app.pairing.requests.is_empty(), "{:?}", app.pairing.requests);
-    assert_eq!(app.pairing.auto_live, None);
     let s = call(&mut api, &mut app, m::GAME_STATUS, Value::Null);
     assert_eq!(s["launched"]["state"], "none");
 }
@@ -242,7 +241,7 @@ fn start_and_stop_leave_requests_for_the_window() {
     app.pairing.resolver.begin(crate::play::session::Origin::Launched, mine, Some(5)).unwrap();
     assert_eq!(call(&mut api, &mut app, m::GAME_START, Value::Null)["requested"], true);
     assert_eq!(call(&mut api, &mut app, m::GAME_STOP, Value::Null)["requested"], true);
-    assert_eq!(app.pairing.requests, [Request::StartOwn, Request::Stop]);
+    assert_eq!(app.pairing.requests, [Request::StartOwn, Request::EndGame]);
 }
 
 #[test]

@@ -129,6 +129,8 @@ struct Regions {
     main: Rect,
     drawer_row: Rect,
     drawer: Option<Rect>,
+    /// The drawer's top edge: dragged to resize it.
+    drawer_edge: Option<Rect>,
 }
 
 fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
@@ -140,11 +142,13 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let above = if app.frame.home { all } else { above };
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
-            let (m, d) = above.split_y(above.size[1] * 0.64);
+            let h = drawer_height(app, above.size[1]);
+            let (m, d) = above.split_y(above.size[1] - h);
             (m, Some(d))
         }
         None => (above, None),
     };
+    let drawer_edge = drawer.map(|d| Rect::new(d.pos[0], d.pos[1] - PANE_GAP * 0.5 - DIVIDER_W * 0.5, d.size[0], DIVIDER_W));
     // On the Repository the tree is the first of three columns, a fixed
     // share; the divider's steps are for a level's World.
     let panels = app.frame.panels[panel_index(app)];
@@ -175,7 +179,19 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
             (Some(here), (!repository(app) && !folded).then_some(divider), Some(bench))
         }
     };
-    Regions { here, divider, bench, main, drawer_row, drawer }
+    Regions { here, divider, bench, main, drawer_row, drawer, drawer_edge }
+}
+
+/// The drawer's smallest height and the room it leaves above it.
+const DRAWER_MIN: f32 = 80.0;
+const DRAWER_ROOM: f32 = 160.0;
+
+/// The open drawer's height in a space `above` points tall: the height the
+/// user dragged it to, else 36 % of it, kept between [`DRAWER_MIN`] and
+/// what leaves [`DRAWER_ROOM`] above.
+fn drawer_height(app: &App, above: f32) -> f32 {
+    let max = (above - DRAWER_ROOM).max(DRAWER_MIN);
+    app.frame.widths.drawer.unwrap_or(above * 0.36).clamp(DRAWER_MIN, max).round()
 }
 
 pub(super) fn panel_index(app: &App) -> usize {
@@ -324,7 +340,7 @@ fn bench_of(app: &App) -> Bench {
     let tool = app.front_doc().is_some_and(frame::sync::off_chain)
         || matches!(
             app.surface(),
-            Surface::Textures | Surface::Variants | Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
+            Surface::Textures | Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
         ) && app.front_doc() != Some(Doc::Map);
     if tool {
         Bench::Tool
@@ -550,7 +566,7 @@ impl Studio {
                 }
                 Some(HomeExit::GameTypes) => {
                     self.workspace.home();
-                    super::bar::open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Variants));
+                    super::bar::open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
                 }
                 Some(HomeExit::Editor) => {
                     app.frame.home = false;
@@ -581,6 +597,9 @@ impl Studio {
         if !app.frame.home {
             let _t = crate::perf::span("ui.drawer");
             self.drawer(ui, app, gpu, r.drawer_row, r.drawer, actions);
+            if let (Some(edge), Some(drawer)) = (r.drawer_edge, r.drawer) {
+                self.drawer_edge(ui, app, edge, drawer.pos[1] + drawer.size[1]);
+            }
         }
     }
 
@@ -690,17 +709,63 @@ impl Studio {
         });
     }
 
+    /// The drawer's top edge: a drag sets its height to the pointer, a
+    /// double-click puts back the default share. `bottom` is the drawer's
+    /// lower edge.
+    fn drawer_edge(&mut self, ui: &Ui, app: &mut App, r: Rect, bottom: f32) {
+        let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+        let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
+        let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
+        let window = pinned(
+            ui.window("##drawer-edge"),
+            r,
+            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
+        );
+        window.build(|| {
+            let _popups = theme::popup_padding(ui);
+            ui.invisible_button("##drawer-edge", r.size);
+            let hot = ui.is_item_hovered() || ui.is_item_active();
+            if hot {
+                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeNS));
+            }
+            if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
+                app.frame.widths.drawer = None;
+            } else if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+                let y = ui.io().mouse_pos()[1];
+                app.frame.widths.drawer = Some((bottom - y).max(DRAWER_MIN));
+            }
+            ui.set_item_tooltip("Drag to resize the drawer · double-click for the default height");
+            if hot {
+                let y = r.pos[1] + r.size[1] * 0.5;
+                ui.get_window_draw_list()
+                    .add_line([r.pos[0], y], [r.pos[0] + r.size[0], y], theme::DIM)
+                    .thickness(2.0)
+                    .build();
+            }
+        });
+    }
+
     /// The Bench: the header with the edit strip and the lenses, the body,
     /// and the Links column when there is room.
     fn bench(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let bench = bench_of(app);
+        // A folder of the tree was clicked: its tags as a gallery, over
+        // whatever the Bench held (docs/apps/studio/editor-tags.md, "The side").
+        if repository(app) && bench != Bench::Tool {
+            let front = app.side_front();
+            if let Some(folder) = app.frame.side.settle(front.as_deref()).map(str::to_owned) {
+                let window = pinned(ui.window("##tags-gallery"), r, WindowFlags::empty());
+                window.build(|| self.tags_gallery(ui, app, gpu, &folder, actions));
+                return;
+            }
+        }
         // One of the open level's tags: the Map tags column stands at the
         // Bench's left, so the next tag is one click away
         // (docs/apps/studio/frame.md, "Map tags column").
         let r = match &bench {
             Bench::Link(link) if tags_column(app, link, r) => {
                 let (column, rest) = r.split_x(tags_column_w(app, r.size[0]));
-                let window = pinned(ui.window("Map tags###bench-map-tags"), column, WindowFlags::empty());
+                let window = pinned(ui.window("Scenario tags###bench-map-tags"), column, WindowFlags::empty());
                 window.build(|| {
                     let _compact = theme::density(ui, theme::Density::Compact);
                     self.map_tags_column(ui, app);
@@ -716,6 +781,19 @@ impl Studio {
         if bench == Bench::Tool {
             // An editor of today, unchanged inside, with its own header.
             self.tool_bench(ui, app, gpu, r, actions);
+            return;
+        }
+        // Films & Screenshots draws its own head: the browser's search, the
+        // player's and the viewer's way back (`ui::films`).
+        if let Bench::Link(link) = &bench
+            && let Address::Other { kind, rest } = &link.address
+            && crate::app::films::is_kind(kind)
+        {
+            let (kind, rest) = (kind.clone(), rest.clone());
+            let window = pinned(ui.window("Films###bench-films"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
+            window.build(|| {
+                super::films::draw(ui, app, gpu, &mut self.films, &mut self.map_list, &mut self.play.game_view, &self.fonts, &kind, &rest);
+            });
             return;
         }
         if let Bench::Link(link) = &bench
@@ -1083,6 +1161,11 @@ impl Studio {
                 let no_map = app.loaded_map().is_none();
                 let open_one = window
                     .build(|| {
+                        // The last level opened and the recent ones, when
+                        // there are any (`ui/tags_side.rs`).
+                        if self.tags_continue(ui, app, gpu, actions) {
+                            return false;
+                        }
                         if no_map {
                             theme::empty_state_action(
                                 ui,
@@ -1165,7 +1248,7 @@ impl Studio {
             // A string table is text: the string table of the map.
             (Address::Tag { .. }, "primary") if t == NodeType::TEXT => {
                 let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
-                window.build(|| self.text.draw(ui, app));
+                window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             // The structure BSP's World lens is a summary; the form is Fields.
             (Address::Tag { key, .. }, "primary") if key.group.0 == *b"sbsp" => {
@@ -1175,7 +1258,7 @@ impl Studio {
                     if controls::action(ui, "Edit geometry", "bsp-open-geometry") {
                         app.choose_level_tab(crate::app::level_tab::LevelTab::Geometry);
                     }
-                    ui.set_item_tooltip("The Map home's Geometry tool: pick an area in the viewport and edit its mesh");
+                    ui.set_item_tooltip("The Scenario home's Geometry tool: pick an area in the viewport and edit its mesh");
                 });
             }
             (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {
@@ -1224,11 +1307,11 @@ impl Studio {
             }
             (Address::Tag { .. }, "vr") => {
                 let window = pinned(ui.window("VR poses###bench-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu));
+                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts));
             }
             (Address::Other { kind, rest }, "primary") if kind == "game" && rest == "vr" => {
                 let window = pinned(ui.window("VR###engine-vr"), r, WindowFlags::empty());
-                window.build(|| self.play.vr_lens(ui, app, gpu));
+                window.build(|| self.play.vr_lens(ui, app, gpu, &self.fonts));
             }
             (Address::Other { kind, .. }, "primary") if kind == "game" => {
                 let window = pinned(ui.window(&self.keys.bench), r, WindowFlags::empty());
@@ -1238,9 +1321,13 @@ impl Studio {
                 let window = pinned(ui.window("Card###bench-reference"), r, WindowFlags::empty());
                 window.build(|| self.reference.draw(ui, app, gpu, &self.fonts, rest));
             }
+            (Address::Other { kind, rest }, _) if kind == "article" => {
+                let window = pinned(ui.window("Article###bench-article"), r, WindowFlags::empty());
+                window.build(|| self.article.draw(ui, app, &self.fonts, rest));
+            }
             (Address::Other { kind, .. }, _) if kind == "text" => {
                 let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
-                window.build(|| self.text.draw(ui, app));
+                window.build(|| self.text.draw(ui, app, gpu, &mut self.map_list));
             }
             (Address::Other { kind, .. }, _) if kind == "font" => {
                 let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
@@ -1410,7 +1497,7 @@ impl Studio {
                 let key = self.keys.package.clone();
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
-            (_, Surface::Variants) | (Some(Doc::Rules), _) => self.variant_windows(ui, app, three, actions),
+            (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
@@ -1572,8 +1659,8 @@ fn bring_width(ui: &Ui) -> f32 {
 
 pub(super) fn full_width_editor(app: &App) -> bool {
     match bench_of(app) {
-        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Variants | Surface::Playlists | Surface::Textures),
-        Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr"),
+        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Playlists | Surface::Textures),
+        Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr" || crate::app::films::is_kind(&kind)),
         _ => false,
     }
 }

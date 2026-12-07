@@ -774,7 +774,7 @@ impl App {
             return self.error(super::edit_target::NO_TARGET);
         };
         let Some(map) = self.session.map_name().map(str::to_owned) else {
-            return self.error("no map is open to fork the asset for");
+            return self.error("no scenario is open to fork the asset for");
         };
         let key = match parse_tag(asset) {
             Ok(k) => k,

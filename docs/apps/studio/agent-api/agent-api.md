@@ -4,7 +4,7 @@ Status: Built. Code: `crates/apps/studio-proto/src`, `crates/apps/studio/src`. T
 Switch: `H2_STUDIO` (the socket path), `H2_STUDIO_AGENT` (an agent session's grant; [The agent socket](#the-agent-socket)) (`crates/apps/studio-proto/src/lib.rs`).
 
 An agent (or a script, or a test) edits what the editor edits: maps and
-their tags, scenario placements, game variants, playlists and UI screens,
+their tags, scenario placements, playlists and UI screens,
 through JSON methods on a local socket. The style is the game's agent API
 ([agent-api.md](../../../extensions/agent/agent-api.md), `h2 agent`): JSON-RPC 2.0, one
 object per line, short forms on the command line, scripts on stdin, and a
@@ -137,7 +137,8 @@ What goes through actions, from both sides:
 | Show unnamed fields, Show as, focus a field, the filter row | `App::tag_fields` (`fields::Settings`), `Navigate(Go)`, `fields::find` | the Tags tool's **Show unnamed fields**, **Show as**, **Search fields** and **Changed only** | `tag.view`, `tag.find` |
 | What a field's pick dialog lists | `fields::picker::{values, bits, kinds, tags, views}` | the field panel's pick dialog | `tag.choices {tag, path, query?, kind?, limit?}` |
 | An element's, field's or range's bytes with their fields, readings, finds and changes; put a field back to the file's value | `byte_map::bytes_json`, `tag_api::reset` | the Bytes lens ([bytes-lens.md](../bytes-lens.md)), **Reset to file value** | `tag.bytes {tag, path?, offset?, len?, fields?, at?, big?, find?, find_as?}`, `tag.reset {tag, path}` |
-| Snap to ground, face a point | `SnapToGround`, `FacePoint(Option<point>)` (the camera's eye when none): every selected placement, one step each | the Properties panel's **Snap to ground** and **Face camera**, and its rows' right-click menus | `tool.drop`, `tool.face` |
+| Snap to ground, face a point | `SnapToGround {align}`, `FacePoint(Option<point>)` (the camera's eye when none): every selected placement, one step each | End, the toolbar's **To ground**, Edit > Snap to ground, the Snap popover, the Properties panel's **Snap to ground** and **Face camera**, and its rows' right-click menus | `tool.drop`, `tool.face` |
+| Slide along the ground | `GestureSlide {ray, grab, offsets, opts}`, `EndGesture` (a drag: one step) | the move gizmo in slide mode (the Snap popover's switch, or Shift held) dispatches it every frame of a drag | `place.slide` |
 | Move and turn a placement | `MovePlacement` (one step); `GestureSet {position, ypr}`, `GestureScale`, `EndGesture` (a drag: one step, a multi-selection riding along) | the viewport gizmo dispatches the gesture actions every frame of a drag | `scenario.move` |
 | Add, duplicate, delete | `Add`, `DuplicateEntry`, `DeleteEntry` | outliner, toolbar, keys | `scenario.add`, `.duplicate`, `.delete`, `tag.block.*` |
 | Select, frame | `Select`, `FocusSelected`, `FrameAll` | Scene, viewport, keys | `scenario.select`, `view.camera` |
@@ -151,18 +152,17 @@ What goes through actions, from both sides:
 | Choose what the level is drawn with | `SetLighting` | the toolbar's Shading button | `view.lighting` |
 | Navigate tag fields | `Navigate` | inspector links and breadcrumbs | `nav.go`, `nav.back`, `nav.forward` |
 | Undo, redo | `Undo`, `Redo` (the front document: the tool's, or the tag tab in front), `UndoDoc(doc)`, `RedoDoc(doc)`, `UndoIn(tool)`, `RedoIn(tool)` | Edit menu, keys, every editor's Undo and Redo button | `doc.undo`, `doc.redo` |
-| Save | `Save`, `SaveMapAs`, `SaveVariant`, `SaveHopper(As)`, `ExportVariant` | File menu, shortcuts, prompt | `doc.save`, `doc.save_as` |
+| Save | `Save`, `SaveMapAs`, `SaveHopper(As)` | File menu, shortcuts, prompt | `doc.save`, `doc.save_as` |
 | Open as fields | `OpenFields {asset, map}` | a Browser tag row's menu, **Fields** in Edit's **Open with** | `shell.open {asset, fields: true}` |
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
 | Where used, Show edits | `WhereUsed {asset}`, `ShowEdits {asset}`, `ClearBrowse` | a Browser row's menu, the header's **Links** menu, the Browser view's **Clear** | `asset.where_used`, `asset.edits` |
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, Move, Delete, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.delete`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
 | Command bar | Document, placement, scope and panel navigation, menu commands and registered API actions | Cmd/Ctrl+K, Cmd/Ctrl+P for destinations | `command.list`, `command.run` |
-| Variant edits | `OpenVariant`, `NewVariant`, `NewVariantFromScript`, `CopyBuiltin`, `SetVariantName`, `SetSetting`, `SetScriptOption`, `ImportVariant*`, `DeleteVariant` | the variant tool | `doc.open`, `variant.*` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
 | UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the UI Screens tool's canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
 | Playtest | `play::playtest::decide` | F5, Play button, Game menu and confirmation dialog | `game.play {confirm?, prompt?}` |
-| Playtest settings | `play::pair::Bridge` | Game menu and Game tab spawn picker | `game.settings {spawn?, pause_while_editing?}` |
+| Playtest settings | `play::pair::Bridge` | Game menu and Game tab spawn picker | `game.settings {spawn?, pause_while_editing?, keep_game_loaded?}` |
 | Live selection | `play::select` | click a live object, Aim select in the bar or Game menu | `mirror.pick`, `mirror.aim_select` |
 | Shared camera and player moves | `play::presence` | viewport camera menu, T and Shift+T | `mirror.camera`, `mirror.player` |
 | Game link | `play::pair::Request` | game link bar, Game menu and Game panel | `game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.stop`, `game.control`, `mirror.control`, `game.edit`, `game.grip`, `game.vr` |
@@ -184,7 +184,7 @@ construction.
 
 A `doc` param names one: `map` (the scenario tool's map), `tags` (the
 Tags tool's edits to the same map: their own undo stack; they save and
-diff with the map), `variant`, `playlists`, `ui`, `hud` (the HUD tool's
+diff with the map), `playlists`, `ui`, `hud` (the HUD tool's
 map: its widget edits, with their own undo stack and save), `scripts`
 (the Scripts tool's view of the open map: read only, never dirty, and
 `doc.save` and `doc.save_as` refuse it; its undo stack is the compiles,
@@ -200,7 +200,7 @@ by `shell.tabs`. The strip below the global bar switches documents and
 ends with **Open level**. The global bar shows followed links as breadcrumbs,
 and **Workspace → Home** opens Home.
 
-A tool's document (`map`, `variant`, `playlists`,
+A tool's document (`map`, `playlists`,
 `ui`, `hud`) gets its tab when its tool opens it and loses it when the
 tool closes it. A tag of the open map gets a tab from `shell.open` or a
 double-click on a Library row; its id is its `group:path`, as `tag.*`
@@ -222,7 +222,7 @@ Each tab has its own undo stack:
 | `shell.tabs` | the tabs in order (the Home tab is not listed), the `front` one (null when Home is in front, with `home` true) and the `scope` shown; per tab its `doc` id, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `id`, `group`, `map`, `preview` (the preview tab, which the next preview takes) and `scope` (`map`, `all`, or null when the map may not write the tag) |
 | `shell.front {tab?}` | the `front` tab, `home` or a document tab's id, the `home` flag, the `tool` shown, the `scope` (the layout the front tab picks, read only: no call sets it) and every tab's id in `tabs`, `home` first. With `tab`, brings that one forward as a click on it does: `home` shows the levels and the packages and leaves every document open; a document id is `shell.focus`. An unknown tab is `INVALID_PARAMS` and lists the open ones |
 | `shell.state` | each panel the window draws for the scope and tool shown, by its window id (`panel`) and tab `title`, with its `state` before its own content: `ready`, `loading`, `empty`, `error` or `stale`. A state that is not `ready` has its one line in `text`; `loading` adds `fraction` (null when the share done is unknown) and `cancel`, `error` adds `why`, and `action` is the one command the state offers, as `{id, label}`. Read from the document state alone (`App::panel_state`), so it answers the same headless ([studio-redesign.md](../studio-redesign.md), "States") |
-| `shell.capture {size?, scale?, frames?, out?, rush_chat?}` | draws the shell for the open state at `size` points (default 1440 x 900) and `scale` (1, 1.5, 2) through the same offscreen frames as the UI quality gate ([ui-quality-gate.md](../ui-quality-gate.md)), writes the PNG (`out`, by default under `studio/shell` in the cache directory; refused inside a Git checkout) and answers `windows` (the panels drawn), `widgets` and `findings`: each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `rush_chat` (milliseconds, 100 to 20000) opens the Rush chat in the Console first and draws for that long in real time, so `rush open` has painted ([studio-rush-chat.md](../studio-rush-chat.md)). `REFUSED` in the window (one Dear ImGui context per process): use `h2-editor --serve`; `NO_GPU` with no renderer |
+| `shell.capture {size?, scale?, frames?, out?, chat?}` | draws the shell for the open state at `size` points (default 1440 x 900) and `scale` (1, 1.5, 2) through the same offscreen frames as the UI quality gate ([ui-quality-gate.md](../ui-quality-gate.md)), writes the PNG (`out`, by default under `studio/shell` in the cache directory; refused inside a Git checkout) and answers `windows` (the panels drawn), `widgets` and `findings`: each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `chat` (milliseconds, 100 to 20000) opens the Chat in the Console first and draws for that long in real time, so its sign-in card or `rush open` has painted ([studio-chat.md](../studio-chat.md)). `REFUSED` in the window (one Dear ImGui context per process): use `h2-editor --serve`; `NO_GPU` with no renderer |
 | `shell.open {asset?, fields?, tag?, map?, discard?, preview?}` | opens a tag of the open map (with `map`, that map opens first; refused over unsaved edits unless `discard`), or brings a map's tab forward; `asset` takes a `tag:`, `voice:`, `item:` or `package:` id. A package opens in the `package` tab. A voice opens on Setup while it has no dataset. A package item opens the editor of what it builds, with `item:` tab IDs for scripts and variants. A local authored tag, WAV or model can open in a source tab before its tag is available in a map. Playlist fragments are refused. `forge:<map>:<file>` opens a Forge map variant. With `fields`, a `tag:` asset opens as fields (the Browser's **Open as fields**): its tab shows the field panel in place of its group's editor, a bitmap's leaving the Textures canvas and a sound's the sound editor, and says `editor: field_panel` and `fields: true` until the tag is opened without `fields` or the tab closes; a scenario and an asset that is no tag are refused. With `preview`, a `tag` opens in the preview tab as a single click in a tag list does ([frame.md](../frame.md#opening-tags)). The call answers the `tab`, the `front` and the `log` |
 | `shell.focus {doc}` | brings a tab forward: its document shows in its editor |
 | `shell.close {doc, discard?}` | closes a tab: a tool's document closes (`UNSAVED` over edits unless `discard`), a tag's tab closes keeping its edits; the nearest tab left open, to its left first, comes forward |
@@ -238,7 +238,7 @@ Short forms: `tabs`, `focus <doc>`, `close <doc>`.
 
 | Call | Writes |
 |---|---|
-| `doc.save` on a variant, game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}` |
+| `doc.save` on a game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}` |
 | `doc.save` on a base map | nothing new: the edits are already lines in the edit target (`app::edit_target`); returns `{saved: true, edit_target}` |
 | `doc.save` on another map | the target `App::save_target` chooses: the open package, the last standalone output (**Export map...**) or the edit target |
 
@@ -250,9 +250,10 @@ Saves to an unset edit target and structural edits through `tag.block.*` answer 
 
 - **Map:** each patched run with its address and the blocks that grew. Placement patches identify the block, entry and fields; a removal's count word shows as `count`. BSP patches also carry a `bsp_region_offset`, the map-relative file offset of their region.
 - **Playlists:** which playlists changed and how.
-- **Variant:** the settings that differ from the defaults.
 
 `source.maps` returns `map_entries` for the open Halo 2 source and `halo1_maps` for the read-only Halo 1 source. Each entry has the file stem (`map`), display name (`label`) and section (`group`).
+
+It also lists what the Open level picker offers from the disc folder (`content.sources`'s folder), by the games' finders: `level_sources` has one row per source (`id`, `game` key, `game_label`, `source` slug, `edition`, `path`, `levels`, and `state`, `availability`, `opens`), and `levels` one row per level (`game`, `source`, `edition`, `mode` of `campaign`, `multiplayer` or `shared`, `map`, `label`, `path`, and the source's `state`, `availability`, `opens`). `state` is the install state: `installed`, `stale`, `new`, `installing` or `unsupported`; `availability` folds it to `installed` (up to date), `available` (detected, to import or update) or `unsupported`; `opens` says Studio opens the source's maps. `levels_scanning` is true until the folder's first look lands (`content.sources` with `wait` holds for it).
 
 - The groups in those arrays are `multiplayer`, `campaign`, `other` and `shared_and_menu`, in that order. Each section is sorted by display name, using file names while the cards load or when a card is missing.
 - `map_pack` and `packages` entries also report `group` (`map_pack`, `packages` or `halo1_sandbox`) and use display-name order within each group.
@@ -266,9 +267,9 @@ Cmd/Ctrl+K opens the command bar. Cmd/Ctrl+P opens the same bar in destination m
 |---|---|
 | `command.list` | Pass `query`, optional `mode` (`all` or `open`) and `limit` (default 80, max 500). Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. With a tag open (the Tags tool or a tag document in front) and a query, the tag's fields come first, at most `limit`, best match first (`tag.find`'s `ranked`): `kind` `field` and a `field` object `{tag, crumbs, value, type, path, on, matched}`. Running one calls `tag.view {tag, field}`; a browsed map's tag opens through the Disc browser. `=` lists only fields, by value. |
 | `command.run` | Pass the selected `id`, original `query` and `mode`, and the form's typed values in `params`. The reply wraps the target's answer in `result`; validation and unsaved-edit errors propagate. |
-| `shell.panel` | Pass a `panel` id to show its layout and focus its dock tab (`review` and `chat` float: this shows them). Returns `{panel, scope}`. |
+| `shell.panel` | Pass a `panel` id to show its layout and focus its dock tab (`review` floats: this shows it; `chat` opens the Console's Chat). Returns `{panel, scope}`. |
 | `shell.menu` | Pass an `item` id to queue a window menu item for the next frame. Returns `{queued}` or `REFUSED` without a window. |
-| `ai.ask` | Receives `{prompt}` from the chat row and returns `NOT_YET` until Studio registers a chat provider. |
+| `ai.ask` | Receives `{prompt}` and returns `NOT_YET`: the benches' model reads are planned ([benches.md](../benches.md)). Studio's conversation is the [Chat](../studio-chat.md). |
 
 For example, `command.list {"query":">shell.front"}` includes `method:shell.front`. Call `command.run {"query":">shell.front","id":"method:shell.front","params":{"tab":"home"}}` to show Home.
 
@@ -531,7 +532,7 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
 - `crates/apps/studio/src/api/mod.rs`: `METHODS` (every method's shape and
   example), `Api::call` (shape check, providers, built-ins),
   `Api::pump` (the window's between-frames answer).
-- `api/server.rs`: the socket. `api/{docs,scenario,tags,variants,playlists,ui_screens,ui_browse,view}.rs`:
+- `api/server.rs`: the socket. `api/{docs,scenario,tags,playlists,ui_screens,ui_browse,view}.rs`:
   the namespaces (`volume.*` is in `api/scenario.rs`, `collision.*` in `api/collision.rs`). `api/seams.rs`: providers; `api/tag_fields.rs`,
   `api/tag_io.rs`, `api/sound.rs`, `api/hud.rs` and `api/scripts.rs` the Tags,
   sound, HUD and Scripts tools', `api/geometry.rs` the Modeling tool's,
@@ -565,7 +566,7 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
   `PlaylistEdit`s; the inspector dispatches `EditSelection`.
 
 Tests (`api::tests`, on the scenario crate's invented map, the playlist
-crate's sample file and the fallback variant schema; outputs in the
+crate's sample file; outputs in the
 system temp directory):
 
 - every method in `session.methods` runs its own example on a fresh app
@@ -576,7 +577,7 @@ system temp directory):
   and the saved map differs from the source only in that field's bytes
   (and the header checksum); a notification gets no answer, a bad line a
   parse error; the socket is 0600 and goes with the listener;
-- undo and redo through the API for the map, a variant and playlists;
+- undo and redo through the API for the map and playlists;
 - the window's path and the API's make identical documents, the gizmo's
   drag and `scenario.move` included (one undo step each), and the
   playlist text fields' edits and `playlist.set`;

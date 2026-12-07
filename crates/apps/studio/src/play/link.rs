@@ -68,6 +68,8 @@ pub enum Purpose {
     Vr(&'static str),
     /// One call of the VR bench (`play::vr_bench`).
     Bench(&'static str),
+    /// One call of the VR editor (`play::vr_editor`); the method names it.
+    VrEditor,
     /// The Render Passes panel's calls (`play::render_passes`).
     RenderPasses,
     /// The Engine bench's reads (`play::engine`).
@@ -76,6 +78,9 @@ pub enum Purpose {
     Inspect,
     /// The Environment tool inspector's `sim.lights` and `render.pick` (`play::light_tools`).
     LightTools,
+    /// The film player's `theater.*` calls (`play::film`); the method's
+    /// short name.
+    Film(&'static str),
     /// A call the user asked for by hand.
     Other,
 }

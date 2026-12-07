@@ -302,3 +302,75 @@ mod tests {
         assert_eq!(ed.selected_nav(), Some(NavPick::Sector(0)));
     }
 }
+
+/// What [`Session::bind_firing_positions`] did.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BindReport {
+    /// Positions whose sector changed.
+    pub bound: usize,
+    /// Positions already on the sector they keep.
+    pub kept: usize,
+    /// Positions on no sector: `(zone, position)`.
+    pub missed: Vec<(usize, usize)>,
+}
+
+impl Session {
+    /// The encounter checks over the open map's encounters and its
+    /// pathfinding ([`crate::encounters::audit`]); empty with no map.
+    pub fn audit_encounters(&self) -> Vec<crate::encounters::Finding> {
+        match self.encounters() {
+            Some(state) => crate::encounters::audit(state, self.pathfinding()),
+            None => Vec::new(),
+        }
+    }
+
+    /// Where a firing position at `at` in zone `zone` stands on the
+    /// pathfinding: the zone's BSP first, then any.
+    pub fn locate_firing_position(&self, zone: usize, at: Vec3) -> Option<nav_view::OnSector> {
+        let nav = self.pathfinding()?;
+        let raw = &self.encounters()?.now.zones.get(zone)?.raw;
+        crate::encounters::audit::locate_position(nav, raw, at)
+    }
+
+    /// Bind every firing position (of `zone`, or of every zone) to the
+    /// pathfinding sector it stands on, as one undo step (merged under
+    /// `merge`). Positions on no sector keep what they have and are
+    /// named in the report. Refused with no pathfinding.
+    pub fn bind_firing_positions(&mut self, zone: Option<usize>, merge: Option<u64>) -> Result<BindReport> {
+        let nav = self
+            .pathfinding()
+            .filter(|n| !n.is_empty())
+            .ok_or(Error::Refused("the level has no pathfinding sectors to bind to"))?;
+        let state = self.encounters().ok_or(Error::Save("no map is open"))?;
+        let mut report = BindReport::default();
+        let mut puts = Vec::new();
+        for (zi, z) in state.now.zones.iter().enumerate() {
+            if zone.is_some_and(|only| only != zi) {
+                continue;
+            }
+            for (pi, raw) in z.positions.iter().enumerate() {
+                let at = crate::encounters::position_at(raw);
+                match crate::encounters::audit::locate_position(nav, &z.raw, at) {
+                    None => report.missed.push((zi, pi)),
+                    Some(on) if crate::encounters::audit::stored_sector(raw) == Some(on.sector as u32) => report.kept += 1,
+                    Some(on) => puts.push((zi, pi, on)),
+                }
+            }
+        }
+        if let Some(z) = zone
+            && z >= state.now.zones.len()
+        {
+            return Err(Error::Value("zone", "no such zone"));
+        }
+        report.bound = puts.len();
+        if !puts.is_empty() {
+            self.edit_encounters("bind firing positions", merge, |e, _| {
+                for (z, p, on) in &puts {
+                    e.put_sector(*z, *p, Some(on))?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(report)
+    }
+}

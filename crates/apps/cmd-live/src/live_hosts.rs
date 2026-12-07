@@ -10,16 +10,83 @@
 //! appears nowhere else: not in other output, not in errors.
 
 use anyhow::{Context, Result, bail, ensure};
+use cli_help::Help;
 use live_proto::hosts::{HostClass, Transport};
 use serde_json::{Value, json};
 
 use crate::live_cmd::{self, Args, Client};
 use crate::live_recovery::Signer;
 
-const USAGE: &str = "usage: h2 live hosts start --map MAP [--variant VARIANT]
-       [--max-players N] [--bots N] [--class small|large] [--region REGION]
-       [--transport udp|tunnel] [--no-launch] [--live URL]
-       [--data DIR | --as GAMERTAG]";
+/// `h2 live hosts`: the three commands.
+pub(crate) static HELP: Help = Help {
+    name: "h2 live hosts",
+    usage: &["h2 live hosts COMMAND [OPTIONS]"],
+    summary: "Start, list and stop dedicated game hosts on a Live server, as an admin.",
+    commands: &[
+        ("start", "start a host, launched on the server's provider or by hand"),
+        ("list", "list running and recent hosts with their costs, as JSON"),
+        ("stop LEASE", "stop one host"),
+    ],
+    options: &[],
+    sections: &[],
+    examples: &["h2 live hosts start --map lockout --as Alpha", "h2 live hosts list --data ~/live/server", "h2 live hosts stop 7f3a"],
+    see: &["docs/live/live-server/dedicated-host/dedicated-host.md"],
+};
+
+pub(crate) static HELP_START: Help = Help {
+    name: "h2 live hosts start",
+    usage: &["h2 live hosts start --map MAP [OPTIONS]"],
+    summary: "Start a custom dedicated host as an admin.",
+    commands: &[],
+    options: &[
+        ("--map <MAP>", "the map to host, 1 to 64 ASCII characters"),
+        ("--variant <VARIANT>", "the game variant to play"),
+        ("--max-players <N>", "seats, 1 to 16 (default 8)"),
+        ("--bots <N>", "phantom bots, at most max-players minus one (default 0)"),
+        ("--class <small|large>", "the host's size (default small)"),
+        ("--region <REGION>", "where to run it"),
+        ("--transport <udp|tunnel>", "how players reach it"),
+        ("--no-launch", "reserve the lease and print shell lines for a manual docker run"),
+        ("--live <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)"),
+        ("--data <DIR>", "sign as the operator, with the server key in DIR"),
+        ("--as <GAMERTAG>", "sign as this admin account instead of --data"),
+    ],
+    sections: &[("WITH --no-launch", &[
+        ("H2_LEASE, H2_HOST_LEASE_JSON, H2_TOKEN, H2_LIVE", "the lines printed; eval them before the docker run"),
+    ])],
+    examples: &["h2 live hosts start --map lockout --as Alpha", "h2 live hosts start --map lockout --bots 3 --max-players 8 --data ~/live/server", "h2 live hosts start --map lockout --no-launch --as Alpha"],
+    see: &["docs/live/live-server/dedicated-host/dedicated-host.md", "ship/deploy/host/README.md"],
+};
+
+pub(crate) static HELP_LIST: Help = Help {
+    name: "h2 live hosts list",
+    usage: &["h2 live hosts list [--live URL] [--data DIR | --as GAMERTAG]"],
+    summary: "List running and recent dedicated hosts with their costs, as JSON.",
+    commands: &[],
+    options: &[
+        ("--live <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)"),
+        ("--data <DIR>", "sign as the operator, with the server key in DIR"),
+        ("--as <GAMERTAG>", "sign as this admin account instead of --data"),
+    ],
+    sections: &[],
+    examples: &["h2 live hosts list --as Alpha", "h2 live hosts list --data ~/live/server"],
+    see: &["docs/live/live-server/dedicated-host/dedicated-host.md"],
+};
+
+pub(crate) static HELP_STOP: Help = Help {
+    name: "h2 live hosts stop",
+    usage: &["h2 live hosts stop LEASE [--live URL] [--data DIR | --as GAMERTAG]"],
+    summary: "Stop one dedicated host.",
+    commands: &[],
+    options: &[
+        ("--live <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)"),
+        ("--data <DIR>", "sign as the operator, with the server key in DIR"),
+        ("--as <GAMERTAG>", "sign as this admin account instead of --data"),
+    ],
+    sections: &[("ARGUMENTS", &[("LEASE", "the lease id from `hosts list`")])],
+    examples: &["h2 live hosts stop 7f3a --as Alpha"],
+    see: &["docs/live/live-server/dedicated-host/dedicated-host.md"],
+};
 
 /// The parsed command: the `POST /v1/admin/hosts` body (docs/live/live-server/api/live-api.md).
 pub struct HostStart {
@@ -37,7 +104,7 @@ impl HostStart {
     pub fn parse(args: &mut Args) -> Result<Self> {
         let map = args
             .take("--map")?
-            .with_context(|| format!("--map is required\n\n{USAGE}"))?;
+            .ok_or_else(|| HELP_START.error("--map is required"))?;
         ensure!(
             (1..=64).contains(&map.len()) && map.is_ascii(),
             "--map must be 1 to 64 ASCII characters"
@@ -105,7 +172,7 @@ pub fn start(mut args: Args) -> Result<()> {
     let request = HostStart::parse(&mut args)?;
     let client = Client::connect(live)?;
     let signer = Signer::from_args(&mut args, &client)?;
-    args.positional_for(USAGE)?;
+    args.positional_for(&HELP_START)?;
     let token = signer.token(&client, live_server::admin::LXM_ADMIN_WRITE)?;
     let req = client.agent.post(&client.url("/admin/hosts"));
     let body = request.body().to_string();
@@ -132,17 +199,15 @@ pub fn start(mut args: Args) -> Result<()> {
     Ok(())
 }
 
-const LIST_USAGE: &str = "usage: h2 live hosts list [--live URL] [--data DIR | --as GAMERTAG]";
-const STOP_USAGE: &str =
-    "usage: h2 live hosts stop LEASE [--live URL] [--data DIR | --as GAMERTAG]";
-
 /// `GET /v1/admin/hosts`: running and recent hosts with their costs, printed
 /// as the server's JSON.
 pub fn list(mut args: Args) -> Result<()> {
     let live = args.take("--live")?;
     let client = Client::connect(live)?;
     let signer = Signer::from_args(&mut args, &client)?;
-    ensure!(args.positional_for(LIST_USAGE)?.is_empty(), "{LIST_USAGE}");
+    if !args.positional_for(&HELP_LIST)?.is_empty() {
+        return Err(HELP_LIST.error("list takes no arguments"));
+    }
     let token = signer.token(&client, live_server::invites::LXM_ADMIN_READ)?;
     let req = client.agent.get(&client.url("/admin/hosts"));
     let text = live_cmd::call(client.authorized(req, token)?, None)?;
@@ -158,16 +223,16 @@ pub fn stop(mut args: Args) -> Result<()> {
     let client = Client::connect(live)?;
     let signer = Signer::from_args(&mut args, &client)?;
     let [lease]: [String; 1] = args
-        .positional_for(STOP_USAGE)?
+        .positional_for(&HELP_STOP)?
         .try_into()
-        .map_err(|_| anyhow::anyhow!("{STOP_USAGE}"))?;
-    ensure!(
-        !lease.is_empty()
-            && lease
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
-        "LEASE must be a lease id\n\n{STOP_USAGE}"
-    );
+        .map_err(|_| HELP_STOP.error("stop takes one LEASE"))?;
+    if lease.is_empty()
+        || !lease
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(HELP_STOP.error("LEASE must be a lease id"));
+    }
     let token = signer.token(&client, live_server::admin::LXM_ADMIN_WRITE)?;
     let req = client
         .agent
@@ -324,5 +389,14 @@ mod tests {
         // A token stays bare, and an empty value never becomes a bare word.
         assert_eq!(shell_value("aB.c-d_e~"), "aB.c-d_e~");
         assert_eq!(shell_value(""), "''");
+    }
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // --data and --as are read by `Signer::from_args` in live_recovery.rs.
+        cli_help::assert_help_documented!([super::HELP_START, super::HELP_LIST, super::HELP_STOP], &["--data", "--as"]);
     }
 }

@@ -95,7 +95,7 @@ const CLOUDS_SET: MethodDef = def(
 
 const CLOUDS_SAVE: MethodDef = def(
     m::CLOUDS_SAVE,
-    "Save the map's cloud layer, its `clds` tag (docs/apps/studio/light-lens.md, \"Clouds and the world as tags\"; docs/engine/native-render/post/clouds.md, \"The cloud tag\"): the layer now (the open map's tag as edited, or the fields kept over the source while the open map holds none) into the source of the `content/sky` item that gives the map its tag (`tags/<name>.clds.yaml`, the package the game read, else the checkout's). Only the fields that differ from the source change, each `fields` line in place, comments kept; `shared_with` names the other maps the item takes, which change too. `add: true` on a map no item takes plans its own: `tags/<map>.clds.yaml` from the open map's layer (else the defaults) and an item naming the map alone added last to `package.toml`; the map draws it from its next build (a source a `remove` left, `tags/<map>.clds.yaml` with no item, is taken back as it is). `remove: true` plans the opposite: the item that gives the map its tag names it no more (an item of the map alone goes from `package.toml`; its source stays), so the map draws no clouds from its next build; written, a paired game hides the layer at once (`clouds.coverage` 0 over the tag, taken back by `add`). Without `write` it answers the plan (`map`, `file`, `new_item`, `changes`, `files` with `before` and `after`); `write: true` writes it, refused when a file changed since. No game needed. REFUSED with no level open and no game paired, with no item for the map (without `add`, or with `remove`), with an item already (with `add`), with an item whose `maps` is a scope (with `remove`), with both `add` and `remove`, with nothing changed, or when the source would not read back as the layer",
+    "Save the map's cloud layer, its `clds` tag (docs/apps/studio/light-lens.md, \"Clouds and the world as tags\"; docs/engine/native-render/post/clouds.md, \"The cloud tag\"): the layer now (the open map's tag as edited, or the fields kept over the source while the open map holds none) into the source of the `content/sky` item that gives the map its tag (`tags/<name>.clds.yaml`, the package the game read, else the checkout's). Only the fields that differ from the source change, each `fields` line in place, comments kept; `shared_with` names the other maps the item takes, which change too. `add: true` on a map no item takes plans its own: `tags/<map>.clds.yaml` from the open map's layer (else the defaults) and an item naming the map alone added last to `package.toml`; the map draws it from its next build (a source a `remove` left, `tags/<map>.clds.yaml` with no item, is taken back as it is). `remove: true` plans the opposite: the item that gives the map its tag names it no more (an item of the map alone goes from `package.toml`; its source stays), so the map draws no clouds from its next build; written, the viewport draws no clouds at once: the renderer's layer, every `clouds.*` override over it and the open map's tag until its next build are all out of the picture (taken back by `add`). Without `write` it answers the plan (`map`, `file`, `new_item`, `changes`, `files` with `before` and `after`); `write: true` writes it, refused when a file changed since. No game needed. REFUSED with no level open and no game paired, with no item for the map (without `add`, or with `remove`), with an item already (with `add`), with an item whose `maps` is a scope (with `remove`), with both `add` and `remove`, with nothing changed, or when the source would not read back as the layer",
     r#"{"write?":"boolean","add?":"boolean","remove?":"boolean"}"#,
     r#"{"written":"boolean","map":"string","file":"string","new_item":"boolean","changes":"[string]","files":"[{path,new,before,after}]","shared_with":"string|null"}"#,
     r#"{"write":true}"#,
@@ -270,13 +270,11 @@ fn inspect_mode(app: &mut App, p: &P) -> Reply {
     Ok(json!({"paired": paired, "mode": mode, "projection": slug(projection_of(mode)), "modes": modes}))
 }
 
-/// `clouds.params`: the game's cloud parameters as `Play::engine_pump`
-/// last read them; a read asks for them again.
+/// `clouds.params`: the cloud parameters Studio holds, read now.
 fn clouds_params(app: &mut App) -> Reply {
+    app.pairing.engine.refresh_now();
     let paired = app.pairing.published.is_some();
-    let offered = app.pairing.engine.params.is_some();
-    app.pairing.engine.params_wanted = true;
-    Ok(app.pairing.engine.clouds_json(paired, offered))
+    Ok(app.pairing.engine.clouds_json(paired, true))
 }
 
 /// A set's `value`: a finite number, or null for the default.
@@ -291,19 +289,16 @@ fn set_value(p: &P) -> Result<Option<f64>, RpcError> {
     }
 }
 
-/// One parameter the game lists, set through [`Engine::set_param`] and sent
-/// by `Play::engine_pump` as a `render.param`; `which` names the list a
-/// refusal points at.
+/// One parameter Studio holds, set through [`Engine::set_param`] in the
+/// renderer's state; `which` names the list a refusal points at.
 ///
 /// [`Engine::set_param`]: crate::play::engine::Engine::set_param
 fn set_listed(app: &mut App, name: &str, value: Option<f64>, which: &str) -> Reply {
-    if app.pairing.published.is_none() {
-        return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
-    }
+    app.pairing.engine.refresh_now();
     if app.pairing.engine.param(name).is_none() {
-        return Err(err(code::INVALID_PARAMS, format!("the game lists no parameter {name:?} ({which} lists them)")));
+        return Err(err(code::INVALID_PARAMS, format!("no parameter {name:?} ({which} lists them)")));
     }
-    app.pairing.engine.set_param(name, value);
+    crate::app::environment_undo::set_dial(app, name, value);
     Ok(json!({"requested": true, "name": name, "value": value}))
 }
 
@@ -323,16 +318,14 @@ const SKY_LIGHT_SAVE: MethodDef = def(
     r#"{"write":true}"#,
 );
 
-/// `light.params`: the Environment tool's dials as the pump last read them; a
-/// read asks for them again.
+/// `light.params`: the Environment tool's dials, read now.
 fn light_params(app: &mut App) -> Reply {
+    app.pairing.engine.refresh_now();
     let paired = app.pairing.published.is_some();
-    let offered = app.pairing.engine.params.is_some();
-    app.pairing.engine.params_wanted = true;
-    Ok(look::json(&app.pairing.engine, paired, offered))
+    Ok(look::json(&app.pairing.engine, paired, true))
 }
 
-/// `light.set`: any parameter the game lists, as a dial sets it.
+/// `light.set`: any parameter Studio holds, as a dial sets it.
 fn light_set(app: &mut App, p: &P) -> Reply {
     let name = p.str("name")?.to_owned();
     let value = set_value(p)?;

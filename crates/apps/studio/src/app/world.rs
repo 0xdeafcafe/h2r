@@ -1,7 +1,9 @@
 //! World, the one picture of the level (docs/apps/studio/frame.md, "One
 //! World"): Studio's own Draft render by default; the game's own frames
-//! only when the live view is asked for and a game is on this level. Both carry the same gizmos, and a place or a
-//! move through either writes the same level-scoped patch.
+//! only while Play runs and a game is on this level. Both carry the same
+//! gizmos, and a place or a move through either writes the same
+//! level-scoped patch. Nothing here starts a game: Play is the only way in
+//! (`play::warm`).
 //!
 //! The source is what is asked for (`Source`); what is shown follows from
 //! where the game is ([`shown`]). A game on another level, or none, shows
@@ -17,8 +19,8 @@ use super::places::{self, Place};
 /// What the World is asked to draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Source {
-    /// The paired game's frames, when it is on this level. Asked for only by
-    /// the explicit **Live view (starts a game)** toggle, a test or `world.source`.
+    /// The paired game's frames, when it is on this level. Asked for by Play,
+    /// a test or `world.source`; Stop gives the World back to the Draft.
     Game,
     /// Studio's own render of the level.
     #[default]
@@ -91,41 +93,6 @@ impl super::App {
             Some(here) if here == map => GameAt::Here,
             _ => GameAt::Elsewhere(map.to_owned()),
         }
-    }
-
-    /// The live view was switched on for the open level (the explicit
-    /// **Live view (starts a game)** toggle): with no session, ask for
-    /// Studio's own game on that level, once; and when that game was
-    /// started this way for another level, restart it on this one
-    /// (docs/apps/studio/game-view.md, "The one session"). A game started
-    /// any other way, or someone else's, is left alone. Nothing calls this
-    /// on opening a map or changing tabs.
-    pub fn world_live_wanted(&mut self) {
-        let Some(map) = self.session.map_name().map(str::to_owned) else { return };
-        if self.pairing.auto_live.as_deref() == Some(map.as_str()) {
-            return;
-        }
-        let link = self.pairing.link.clone();
-        let paired = link.as_ref().is_some_and(|l| l.paired);
-        let own = link.as_ref().is_some_and(|l| l.own.is_some());
-        let ours = self.pairing.auto_live.is_some();
-        // An explicit test keeps its level while the editor opens other tabs.
-        if (paired && !own) || (own && (!ours || !self.pairing.held)) {
-            return;
-        }
-        self.world_live_restart();
-    }
-
-    /// Start the live view of the open level again, held: **Start again**
-    /// after a failure, and the follow when Studio's own engine left the
-    /// level for its main menu (`Play::follow_open_map`). One start per
-    /// call; nothing calls it again on its own after a start that fails.
-    pub fn world_live_restart(&mut self) {
-        let Some(map) = self.session.map_name().map(str::to_owned) else { return };
-        self.pairing.auto_live = Some(map);
-        self.pairing.hold_next = true;
-        self.pairing.start_failure = None;
-        self.pairing.requests.push(crate::play::pair::Request::StartPreview);
     }
 
     /// Start a test in the preview that booted with simulation held.

@@ -288,13 +288,14 @@ impl ViewportView {
             }
             return;
         }
+        let skip = if press.extend { 0 } else { self.cycle_skip(&pointer.ray) };
         let before = actions.len();
         let projected = if surface == GizmoSurface::Viewport {
             self.placements.projected.as_ref()
         } else {
             None
         };
-        pick_click(app, &pointer.ray, press.extend, linked, projected, actions);
+        pick_click(app, &pointer.ray, press.extend, skip, linked, projected, actions);
         if press.double
             && !press.extend
             && matches!(&actions[before..], [Action::Select(None)])
@@ -312,13 +313,12 @@ impl ViewportView {
         if surface == GizmoSurface::Viewport && !press.extend {
             let sky = matches!(&actions[before..], [Action::Select(None)])
                 && app.session.surface_hit_visible(&pointer.ray, &app.layers).is_none();
+            // Quietly: no tool, tab or editor changes with it. The
+            // Clouds editor opens from Environment > Clouds or a
+            // double-click on the clouds.
             app.pairing.environment.picked = sky.then(|| {
                 crate::app::sky_pick::open_sky_pick(pointer.ray.dir, crate::app::sky_pick::has_clouds(app))
             });
-            // A click on the clouds opens their editor too.
-            if app.pairing.environment.picked == Some(crate::app::environment::SkyPick::Clouds) {
-                crate::app::clouds::open_editor(app);
-            }
         }
     }
 

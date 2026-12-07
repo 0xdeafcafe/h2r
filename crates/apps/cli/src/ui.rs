@@ -12,6 +12,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use anyhow::{Context, Result, anyhow, bail};
+use cli_help::Help;
 use map::{Map, TagId, TagQuery};
 use tags::ui::{
     self, AnimationRef, BitmapBlock, MapSource, Rect, Screen, ShaderBitmap, SharedGlobals,
@@ -20,7 +21,45 @@ use tags::ui::{
 };
 use tags::wire::StringId;
 
-const USAGE: &str = "usage: h2 ui <map-name-or-file> <screen tag> [--disc disc.iso]\n       h2 ui preview <screen|list> [--state NAME|all] [--focus N] [--press up,a,...] [--animation all|in:TICK|out:TICK] [--synthetic] [--strict] [--disc disc.iso] [--out DIR]\n       h2 ui sheet [--synthetic] [--disc disc.iso] [--out DIR]\n       h2 ui export-yaml [--out content/ui]\n       h2 ui inject [--map mainmenu|shared|single_player_shared] [--disc disc.iso] [--data DIR]\n       h2 ui --all <map-name-or-file|all> [--disc disc.iso]\n\nPrints the widget tree of a wgit screen: widget kinds, rectangles as\n[top left bottom right] in UI units (origin at the screen centre, Y up),\nbitmap tag paths and string IDs. Localized text is never printed.\nWith --all, decodes every wgit, wgtz, wigl and skin tag of the map (or of\nevery disc map with `all`) and runs the engine index cross-checks; prints\ncounts and exits non-zero on any failure, on a map without UI tags, or on a\nmap that does not hold exactly one wigl.";
+static HELP: Help = Help {
+    name: "h2 ui",
+    usage: &[
+        "h2 ui MAP SCREEN [--disc <PATH>]",
+        "h2 ui --all <MAP|all> [--disc <PATH>]",
+        "h2 ui preview <SCREEN|list> [OPTIONS]",
+        "h2 ui sheet [OPTIONS]",
+        "h2 ui export-yaml [--out <PATH>]",
+        "h2 ui inject [OPTIONS]",
+    ],
+    summary: "Print the widget tree of a map's screen, check a map's UI tags, or draw our screens.",
+    commands: &[
+        ("MAP SCREEN", "print the widget tree of the wgit tag SCREEN in MAP (a map name or file)"),
+        ("preview", "draw one of our screens in its states, offline"),
+        ("sheet", "draw every screen of ours in every state, and one page of all"),
+        ("export-yaml", "write our screens as YAML under content/ui"),
+        ("inject", "build a map with our screens in it and check it"),
+    ],
+    options: &[
+        ("--all", "check every wgit, wgtz, wigl and skin tag of MAP, or of every disc map with `all`"),
+        ("--disc <PATH>", "the Halo 2 disc (default: the repo disc)"),
+    ],
+    sections: &[(
+        "NOTES",
+        &[
+            ("widget tree", "kinds, rectangles [top left bottom right] in UI units (origin at centre, Y up), bitmap paths, string IDs"),
+            ("localized text", "is never printed"),
+            ("--all", "exits non-zero on a failure, a map without UI tags, or a map without exactly one wigl"),
+            ("verbs", "`h2 ui <verb> --help` lists each verb's options"),
+        ],
+    )],
+    examples: &[
+        "h2 ui mainmenu main_menu",
+        "h2 ui --all mainmenu",
+        "h2 ui --all all",
+        "h2 ui preview list",
+    ],
+    see: &["docs/extensions/game/ui-builder.md"],
+};
 
 /// The UI docs for the subcommands that run without boot: the checkout's
 /// `ui` package, else boot's (`boot::packages::install_ui_docs_for_tool`).
@@ -43,14 +82,11 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             "--all" => all = true,
             "--disc" => {
                 disc = Some(PathBuf::from(
-                    args.next().context("--disc needs an ISO path")?,
+                    args.next().ok_or_else(|| HELP.error("--disc needs an ISO path"))?,
                 ))
             }
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
-            }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
@@ -67,7 +103,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             print!("{out}");
             Ok(())
         }
-        _ => bail!("{USAGE}"),
+        _ => Err(HELP.error("expected MAP SCREEN, or --all MAP")),
     }
 }
 
@@ -444,20 +480,48 @@ impl<'a> Printer<'a> {
     }
 }
 
-const PREVIEW_USAGE: &str = "usage: h2 ui preview <screen|list> [--state NAME|all] [--focus N] [--press up,a,...] [--animation all|in:TICK|out:TICK] [--synthetic] [--strict] [--disc disc.iso] [--out DIR]\n\nDraws one of our screens (boot::ui_kit::screens::NAMES) in its named\nstates (boot::ui_kit::screens::states; default all), or its sample with\nthe focus on row N, or stepped from --state (default its first) through
-the presses (up, down, left, right, a, b, x, y, start, back; each
-effect printed, the end state drawn as <state>-pressed). --animation
-samples the opening or closing transition at a tick, or five frames with all.
-Draws from the disc's tags, art and fonts (or with --synthetic, from layout
-numbers and block text). Writes <screen>-<state>.png and .json into DIR
-(default $TMPDIR). Transition samples append their phase to the filenames.
-Prints every finding of the kit's checks for each resting state (the spec
-against the disc, content, layout, what was drawn, consistency), and puts
-them in the state's JSON as `findings`, with each widget's drawn footprint
-as `drawn`. --strict exits non-zero when any state has a finding.
-docs/extensions/game/ui-builder.md.";
+static HELP_PREVIEW: Help = Help {
+    name: "h2 ui preview",
+    usage: &["h2 ui preview <SCREEN|list> [OPTIONS]"],
+    summary: "Draw one of our screens in its states and check what was drawn.",
+    commands: &[],
+    options: &[
+        ("--state <NAME|all>", "draw this state (default: all)"),
+        ("--focus <N>", "draw the sample with the focus on row N"),
+        ("--press <INPUTS>", "step from --state through up,down,left,right,a,b,x,y,start,back"),
+        ("--animation <all|in:TICK|out:TICK>", "sample the opening or closing transition (all: five frames)"),
+        ("--synthetic", "draw from layout numbers and block text, not the disc"),
+        ("--strict", "exit non-zero when any state has a finding"),
+        ("--disc <PATH>", "the Halo 2 disc (default: the repo disc)"),
+        ("--out <PATH>", "the folder for the images (default: $TMPDIR)"),
+    ],
+    sections: &[(
+        "NOTES",
+        &[
+            ("SCREEN", "a name from `h2 ui preview list`, which also prints each screen's states"),
+            ("output", "SCREEN-STATE.png and .json; the JSON holds the findings and each widget's footprint"),
+            ("--press", "prints each effect and draws the end state as STATE-pressed"),
+            ("findings", "the kit's checks of each resting state, printed"),
+        ],
+    )],
+    examples: &["h2 ui preview list", "h2 ui preview signin-code --synthetic --out /tmp/ui", "h2 ui preview signin-code --state code --press up,a"],
+    see: &["docs/extensions/game/ui-builder.md"],
+};
 
-const SHEET_USAGE: &str = "usage: h2 ui sheet [--synthetic] [--disc disc.iso] [--out DIR]\n\nEvery screen of ours in every state, as `h2 ui preview` draws them, and\nsheet.png with all of them on one page, into DIR (default\n$RUSH_KEEP/ui-builder). docs/extensions/game/ui-builder.md.";
+static HELP_SHEET: Help = Help {
+    name: "h2 ui sheet",
+    usage: &["h2 ui sheet [--synthetic] [--disc <PATH>] [--out <PATH>]"],
+    summary: "Draw every screen of ours in every state, and sheet.png with all of them on one page.",
+    commands: &[],
+    options: &[
+        ("--synthetic", "draw from layout numbers and block text, not the disc"),
+        ("--disc <PATH>", "the Halo 2 disc (default: the repo disc)"),
+        ("--out <PATH>", "the folder for the images (default: $RUSH_KEEP/ui-builder)"),
+    ],
+    sections: &[],
+    examples: &["h2 ui sheet --synthetic --out /tmp/ui-sheet", "h2 ui sheet --disc disc/halo2.iso"],
+    see: &["docs/extensions/game/ui-builder.md"],
+};
 
 /// The options `preview` and `sheet` share.
 #[derive(Default)]
@@ -473,41 +537,27 @@ struct DrawArgs {
     out: Option<PathBuf>,
 }
 
-fn draw_args(args: Vec<String>, usage: &str) -> Result<Option<DrawArgs>> {
+fn draw_args(args: Vec<String>, help: &'static Help) -> Result<DrawArgs> {
     let mut args = args.into_iter();
     let mut d = DrawArgs::default();
     while let Some(a) = args.next() {
+        let mut value = |what: &str| args.next().ok_or_else(|| help.error(format!("{a} needs {what}")));
         match a.as_str() {
-            "--state" => d.state = Some(args.next().context("--state needs a name or all")?),
-            "--focus" => d.focus = Some(args.next().context("--focus needs a row")?.parse()?),
-            "--press" => d.press = Some(args.next().context("--press needs inputs: up,a,b")?),
-            "--animation" => {
-                d.animation = Some(animation_phases(
-                    &args.next().context("--animation needs all, in:TICK or out:TICK")?,
-                )?);
-            }
+            "--state" => d.state = Some(value("a name or all")?),
+            "--focus" => d.focus = Some(value("a row")?.parse()?),
+            "--press" => d.press = Some(value("inputs: up,a,b")?),
+            "--animation" => d.animation = Some(animation_phases(&value("all, in:TICK or out:TICK")?)?),
             "--synthetic" => d.synthetic = true,
             "--strict" => d.strict = true,
-            "--disc" => {
-                d.disc = Some(PathBuf::from(
-                    args.next().context("--disc needs an ISO path")?,
-                ))
-            }
-            "--out" => {
-                d.out = Some(PathBuf::from(
-                    args.next().context("--out needs a directory")?,
-                ))
-            }
-            "-h" | "--help" => {
-                println!("{usage}");
-                return Ok(None);
-            }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{usage}"),
+            "--disc" => d.disc = Some(PathBuf::from(value("an ISO path")?)),
+            "--out" => d.out = Some(PathBuf::from(value("a directory")?)),
+            "-h" | "--help" => help.exit(),
+            s if s.starts_with('-') => return Err(help.unknown(s)),
             _ if d.name.is_none() => d.name = Some(a),
-            _ => bail!("one screen only\n{usage}"),
+            _ => return Err(help.error("one screen only")),
         }
     }
-    Ok(Some(d))
+    Ok(d)
 }
 
 fn animation_phases(value: &str) -> Result<Vec<boot::ui_kit::animation::Phase>> {
@@ -529,7 +579,26 @@ fn animation_phases(value: &str) -> Result<Vec<boot::ui_kit::animation::Phase>> 
     Ok(vec![phase])
 }
 
-const INJECT_USAGE: &str = "usage: h2 ui inject [--map mainmenu|shared|single_player_shared] [--disc disc.iso] [--data DIR]\n\nBuilds the map with its retail edits (content/ui/retail-edits) and our screens\nthrough the baked UI package, caches it under DATA/packages/cache/ and runs\nthe h2 ui --all checks on it. The editor can open the result as a loose map. docs/extensions/game/ui-in-maps.md.";
+static HELP_INJECT: Help = Help {
+    name: "h2 ui inject",
+    usage: &["h2 ui inject [--map <mainmenu|shared|single_player_shared>] [--disc <PATH>] [--data <PATH>]"],
+    summary: "Build a map with its retail edits and our screens in it, cache it and check it.",
+    commands: &[],
+    options: &[
+        ("--map <NAME>", "the map: mainmenu, shared or single_player_shared (default: mainmenu)"),
+        ("--disc <PATH>", "the Halo 2 disc (default: the repo disc)"),
+        ("--data <PATH>", "the data root, whose packages/cache/ holds the result (default: the data root)"),
+    ],
+    sections: &[(
+        "NOTES",
+        &[
+            ("edits", "the retail edits in content/ui/retail-edits, then our screens, through the baked UI package"),
+            ("check", "runs the `h2 ui --all` checks on the result; the editor can open it as a loose map"),
+        ],
+    )],
+    examples: &["h2 ui inject", "h2 ui inject --map shared --data /tmp/h2data"],
+    see: &["docs/extensions/game/ui-in-maps.md"],
+};
 
 /// `h2 ui inject`: the map with our screens in it, built or read from the
 /// host cache, and checked the way `h2 ui --all` checks a map.
@@ -538,14 +607,11 @@ fn inject(args: &[String]) -> Result<()> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--map" => stem = it.next().context(INJECT_USAGE)?.clone(),
-            "--disc" => disc = Some(PathBuf::from(it.next().context(INJECT_USAGE)?)),
-            "--data" => data = Some(PathBuf::from(it.next().context(INJECT_USAGE)?)),
-            "-h" | "--help" => {
-                println!("{INJECT_USAGE}");
-                return Ok(());
-            }
-            _ => bail!("unknown option {a}\n{INJECT_USAGE}"),
+            "--map" => stem = it.next().ok_or_else(|| HELP_INJECT.error("--map needs a name"))?.clone(),
+            "--disc" => disc = Some(PathBuf::from(it.next().ok_or_else(|| HELP_INJECT.error("--disc needs an ISO path"))?)),
+            "--data" => data = Some(PathBuf::from(it.next().ok_or_else(|| HELP_INJECT.error("--data needs a folder"))?)),
+            "-h" | "--help" => HELP_INJECT.exit(),
+            _ => return Err(HELP_INJECT.unknown(a)),
         }
     }
     let data = data.unwrap_or_else(content::store::default_data_root);
@@ -596,7 +662,16 @@ fn inject(args: &[String]) -> Result<()> {
     Ok(())
 }
 
-const EXPORT_USAGE: &str = "usage: h2 ui export-yaml [--out DIR]\n\nWrites every screen of ours (boot::ui_kit::screens::NAMES) as its doc,\nDIR/screens/<name>.yaml, and DIR/design.yaml with the tokens and presets\nthe screens use, starting from DIR/design.yaml (default DIR content/ui).\ndocs/extensions/game/ui-builder.md \"Screens in YAML\".";
+static HELP_EXPORT: Help = Help {
+    name: "h2 ui export-yaml",
+    usage: &["h2 ui export-yaml [--out <PATH>]"],
+    summary: "Write every screen of ours as YAML, with the tokens and presets they use.",
+    commands: &[],
+    options: &[("--out <PATH>", "the folder to write, as DIR/screens/NAME.yaml and DIR/design.yaml (default: content/ui)")],
+    sections: &[],
+    examples: &["h2 ui export-yaml", "h2 ui export-yaml --out /tmp/ui-yaml"],
+    see: &["docs/extensions/game/ui-builder.md"],
+};
 
 /// `h2 ui export-yaml`: the screens' presentation, from their Rust, as the
 /// files in `content/ui/` (`boot::ui_kit::data::export`).
@@ -607,12 +682,9 @@ fn export_yaml(args: &[String]) -> Result<()> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--out" => out = it.next().context(EXPORT_USAGE)?.into(),
-            "-h" | "--help" => {
-                println!("{EXPORT_USAGE}");
-                return Ok(());
-            }
-            _ => bail!("unknown option {a}\n{EXPORT_USAGE}"),
+            "--out" => out = it.next().ok_or_else(|| HELP_EXPORT.error("--out needs a folder"))?.into(),
+            "-h" | "--help" => HELP_EXPORT.exit(),
+            _ => return Err(HELP_EXPORT.unknown(a)),
         }
     }
     let written = boot::ui_kit::data::export::export(&out)?;
@@ -626,10 +698,8 @@ fn preview(args: Vec<String>) -> Result<()> {
     // The leaf features' screens, in the kit's registry.
     boot::registration::register_screens();
     use boot::ui_kit::{preview, screens};
-    let Some(a) = draw_args(args, PREVIEW_USAGE)? else {
-        return Ok(());
-    };
-    let name = a.name.context(PREVIEW_USAGE)?;
+    let a = draw_args(args, &HELP_PREVIEW)?;
+    let name = a.name.clone().ok_or_else(|| HELP_PREVIEW.error("`preview` needs a SCREEN or `list`"))?;
     if name == "list" {
         for n in screens::NAMES {
             let states: Vec<String> = screens::states(n)
@@ -766,16 +836,14 @@ fn sheet(args: Vec<String>) -> Result<()> {
     // The leaf features' screens, in the kit's registry.
     boot::registration::register_screens();
     use boot::ui_kit::preview;
-    let Some(a) = draw_args(args, SHEET_USAGE)? else {
-        return Ok(());
-    };
+    let a = draw_args(args, &HELP_SHEET)?;
     if a.name.is_some()
         || a.state.is_some()
         || a.focus.is_some()
         || a.animation.is_some()
         || a.strict
     {
-        bail!("{SHEET_USAGE}");
+        return Err(HELP_SHEET.error("`sheet` takes only --synthetic, --disc and --out"));
     }
     let dir = match a.out {
         Some(d) => d,
@@ -803,6 +871,14 @@ mod tests {
     use map::FourCC;
 
     #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(
+            [super::HELP, super::HELP_PREVIEW, super::HELP_SHEET, super::HELP_INJECT, super::HELP_EXPORT],
+            &[]
+        );
+    }
+
+    #[test]
     fn rectangles_print_in_wire_order() {
         let r = Rect {
             top: 45,
@@ -817,8 +893,6 @@ mod tests {
 
     #[test]
     fn usage_and_bad_arguments() {
-        assert!(run(vec!["--help".into()]).is_ok());
-        assert!(run(vec!["preview".into(), "--help".into()]).is_ok());
         assert!(run(vec!["sheet".into(), "--bogus".into()]).is_err());
         assert!(run(vec!["sheet".into(), "a".into()]).is_err());
         assert!(run(vec!["--bogus".into()]).is_err());

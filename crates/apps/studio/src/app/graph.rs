@@ -61,7 +61,9 @@ pub enum Address {
 
 /// The kinds of address the concept names, beside `map`, `tag` and `raw`.
 const OTHER_KINDS: &[&str] = &[
-    "place", "cine", "script", "rules", "pkg", "patch", "game", "hud", "screen", "brush", "plan", "text", "reference", "font",
+    "place", "cine", "script", "rules", "pkg", "patch", "game", "hud", "screen", "brush", "plan", "text", "reference", "article", "font",
+    // Films & Screenshots (docs/apps/studio/films.md).
+    "films", "film", "shot",
 ];
 
 impl Address {
@@ -110,7 +112,7 @@ impl Address {
                 rest: rest.to_owned(),
             }),
             _ => Err(format!(
-                "{text:?}: {kind:?} is not an address kind (map, tag, raw, place, cine, script, rules, pkg, patch, game, hud, screen, reference)"
+                "{text:?}: {kind:?} is not an address kind (map, tag, raw, place, cine, script, rules, pkg, patch, game, hud, screen, reference, article)"
             )),
         }
     }
@@ -860,7 +862,7 @@ impl App {
     pub fn sharing_text(&self, key: &TagKey, map: Option<&str>) -> Option<String> {
         let maps = self.index_now()?.reach(&Address::tag(key))?;
         Some(match (maps.as_slice(), map) {
-            ([only], Some(map)) if only == map => "This map only".to_owned(),
+            ([only], Some(map)) if only == map => "This scenario only".to_owned(),
             ([only], _) => format!("only in {only}"),
             (many, _) => format!("shared by {} maps", many.len()),
         })

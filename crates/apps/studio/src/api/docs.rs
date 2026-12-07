@@ -8,8 +8,6 @@ use editor_core::map_groups::MapGroup;
 use scenario_edit::layout;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
-use variants::GameType;
-use variants::panel::Origin;
 
 use super::params::block_name;
 use super::scenario::refused;
@@ -29,7 +27,6 @@ pub fn doc_kind(app: &App, p: &P) -> Result<ToolKind, RpcError> {
 pub fn parse_doc(d: &str) -> Result<ToolKind, RpcError> {
     Ok(match d {
         "map" | "scenario" => ToolKind::Scenario,
-        "variant" | "variants" => ToolKind::Variants,
         "playlists" | "playlist" | "hopper" => ToolKind::Playlists,
         "ui" | "ui-screens" => ToolKind::UiScreens,
         "tags" => ToolKind::Tags,
@@ -40,7 +37,7 @@ pub fn parse_doc(d: &str) -> Result<ToolKind, RpcError> {
         other => {
             return Err(err(
                 code::INVALID_PARAMS,
-                format!("no document {other:?} (map, tags, scripts, bitmaps, variant, playlists, ui, hud, package)"),
+                format!("no document {other:?} (map, tags, scripts, bitmaps, playlists, ui, hud, package)"),
             ));
         }
     })
@@ -49,7 +46,6 @@ pub fn parse_doc(d: &str) -> Result<ToolKind, RpcError> {
 pub fn doc_name(t: ToolKind) -> &'static str {
     match t {
         ToolKind::Scenario => "map",
-        ToolKind::Variants => "variant",
         ToolKind::Playlists => "playlists",
         ToolKind::UiScreens => "ui",
         ToolKind::Tags => "tags",
@@ -63,7 +59,6 @@ pub fn doc_name(t: ToolKind) -> &'static str {
 fn is_open(app: &App, t: ToolKind) -> bool {
     match t {
         ToolKind::Scenario => app.session.is_open(),
-        ToolKind::Variants => app.variants.as_ref().is_some_and(|e| e.current().is_some()),
         ToolKind::Playlists => app.hoppers.is_open(),
         ToolKind::UiScreens => app.ui_screens.pick.is_some(),
         ToolKind::Tags => app.session.is_open(),
@@ -82,10 +77,6 @@ fn can(app: &App, t: ToolKind) -> (bool, bool) {
             (g.can_undo(), g.can_redo())
         }
         ToolKind::Scenario => (app.session.can_undo(), app.session.can_redo()),
-        ToolKind::Variants => app
-            .variants
-            .as_ref()
-            .map_or((false, false), |e| (e.can_undo(), e.can_redo())),
         ToolKind::Playlists => (app.hoppers.can_undo(), app.hoppers.can_redo()),
         ToolKind::UiScreens | ToolKind::Package => (false, false),
         // The compiles into the map's scripts are the Scripts surface's stack.
@@ -110,11 +101,6 @@ fn can(app: &App, t: ToolKind) -> (bool, bool) {
 fn name_of(app: &App, t: ToolKind) -> Option<String> {
     match t {
         ToolKind::Scenario => app.loaded_map().map(str::to_owned),
-        ToolKind::Variants => app
-            .variants
-            .as_ref()
-            .and_then(|e| e.current())
-            .map(|v| variants::panel::strip_icon(&v.name())),
         ToolKind::Playlists => app.hoppers.is_open().then(|| {
             app.hoppers
                 .path()
@@ -239,7 +225,12 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::SOURCE_MAPS => {
             app.poll_cards();
+            app.poll_content();
+            let found = app.levels_json();
             Ok(json!({
+                "level_sources": found["sources"],
+                "levels": found["levels"],
+                "levels_scanning": app.content().is_none() && app.content_folder().is_some(),
                 "source": app.source().map(|s| s.path().display().to_string()),
                 "maps": app.maps(),
                 "map_entries": source_entries(app.halo2_map_entries()),
@@ -323,14 +314,14 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
 
 fn open(app: &mut App, p: &P) -> Reply {
     let discard = p.bool("discard")?;
-    let given: Vec<&str> = ["map", "path", "package", "variant", "playlists"]
+    let given: Vec<&str> = ["map", "path", "package", "playlists"]
         .into_iter()
         .filter(|k| p.has(k))
         .collect();
     let [what] = given[..] else {
         return Err(err(
             code::INVALID_PARAMS,
-            "doc.open takes one of map, path, package, variant, playlists",
+            "doc.open takes one of map, path, package, playlists",
         ));
     };
     let (doc, log) = match what {
@@ -361,59 +352,6 @@ fn open(app: &mut App, p: &P) -> Reply {
                 run(app, Action::OpenPackageEntry(key.to_owned()), discard)?,
             )
         }
-        "variant" => {
-            let v = p.get("variant").expect("given");
-            let q = P(v);
-            let action = if let Some(i) = q.opt_usize("builtin")? {
-                app.ensure_variants();
-                let n = app.variants.as_ref().map_or(0, |e| e.builtins().len());
-                if i >= n {
-                    return Err(err(
-                        code::INVALID_PARAMS,
-                        format!("no built-in variant {i} (0..{n})"),
-                    ));
-                }
-                Action::OpenVariant(Origin::Builtin(i))
-            } else if let Some(i) = q.opt_usize("saved")? {
-                app.ensure_variants();
-                let dir = app
-                    .variants
-                    .as_ref()
-                    .and_then(|e| e.saved().get(i))
-                    .map(|s| s.dir.clone())
-                    .ok_or_else(|| {
-                        err(
-                            code::INVALID_PARAMS,
-                            format!("no saved variant {i} (variant.list)"),
-                        )
-                    })?;
-                Action::OpenVariant(Origin::Saved(dir))
-            } else if let Some(t) = q.opt_str("new")? {
-                Action::NewVariant(game_type(t)?)
-            } else if let Some(s) = q.opt_str("script")? {
-                // A starter by name, or "open" for the script open in the
-                // script editor: a new variant of it (`record_for`).
-                let source = if s == "open" {
-                    app.rules.text.clone()
-                } else {
-                    crate::app::rules_edit::find_starter(s)
-                        .map(|(_, src)| src.to_string())
-                        .ok_or_else(|| {
-                            err(
-                                code::INVALID_PARAMS,
-                                format!("no built-in or example script named {s} (rules.get's starters), or \"open\""),
-                            )
-                        })?
-                };
-                Action::NewVariantFromScript(source)
-            } else {
-                return Err(err(
-                    code::INVALID_PARAMS,
-                    "variant: one of builtin, saved, new, script",
-                ));
-            };
-            (ToolKind::Variants, run(app, action, discard)?)
-        }
         "playlists" => {
             let action = match p.str("playlists")? {
                 "default" => Action::NewDefaultHopper,
@@ -432,26 +370,6 @@ fn open(app: &mut App, p: &P) -> Reply {
     }
     let out = json!({ "doc": doc_name(doc), "name": name_of(app, doc), "log": log });
     Ok(out)
-}
-
-pub fn game_type(t: &str) -> Result<GameType, RpcError> {
-    let want = t.to_ascii_lowercase().replace([' ', '_', '-'], "");
-    GameType::ALL
-        .into_iter()
-        .find(|g| {
-            g.label().to_ascii_lowercase().replace([' ', '_', '-'], "") == want
-                || format!("{g:?}").to_ascii_lowercase() == want
-        })
-        .ok_or_else(|| {
-            let names: Vec<String> = GameType::ALL
-                .iter()
-                .map(|g| format!("{g:?}").to_ascii_lowercase())
-                .collect();
-            err(
-                code::INVALID_PARAMS,
-                format!("no game type {t:?} ({})", names.join(", ")),
-            )
-        })
 }
 
 /// The Scripts tool writes nothing (docs/apps/studio/rich-editors.md, slice H3).
@@ -504,13 +422,9 @@ fn save(app: &mut App, t: ToolKind) -> Reply {
                 SaveTarget::Nothing => Err(err(code::NO_DOCUMENT, "no map is open")),
             }
         }
-        ToolKind::Variants | ToolKind::Playlists => {
+        ToolKind::Playlists => {
             let target = super::packages::save_target(app, None)?;
-            let path = match t {
-                ToolKind::Variants => app.save_variant_item(&target),
-                _ => app.save_playlist_item(&target),
-            }
-            .map_err(super::packages::refuse)?;
+            let path = app.save_playlist_item(&target).map_err(super::packages::refuse)?;
             Ok(json!({"saved": true, "edit_target": target, "path": path, "log": [format!("saved {}", path.display())]}))
         }
         ToolKind::UiScreens => Err(err(
@@ -548,7 +462,6 @@ fn save_as(app: &mut App, t: ToolKind, path: PathBuf) -> Reply {
             Action::SaveMapAs(path.clone())
         }
         ToolKind::Playlists => Action::ExportPlaylist(path.clone()),
-        ToolKind::Variants => Action::ExportVariant(path.clone()),
         ToolKind::UiScreens => {
             return Err(err(
                 code::REFUSED,
@@ -667,17 +580,6 @@ fn diff(app: &mut App, t: ToolKind) -> Reply {
                 })
                 .collect();
             Ok(json!({ "doc": "playlists", "dirty": dirty, "changed": changed }))
-        }
-        ToolKind::Variants => {
-            let e = app.variants.as_ref().expect("open");
-            let v = e.current().expect("open");
-            let changed: Vec<Value> = e
-                .schema()
-                .diff_from_defaults(v)
-                .into_iter()
-                .map(|(id, default, now)| json!({"setting": id.0, "title": e.schema().title(id), "default": default, "value": now}))
-                .collect();
-            Ok(json!({ "doc": "variant", "dirty": dirty, "changed_from_defaults": changed }))
         }
         ToolKind::UiScreens => Ok(json!({ "doc": "ui", "dirty": false })),
         ToolKind::Scripts => Ok(json!({ "doc": "scripts", "dirty": false })),

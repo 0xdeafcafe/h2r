@@ -26,6 +26,9 @@ pub struct Gpu {
     _census: mem_watch::gpu::DeviceRegistration,
     pub(super) device: wgpu::Device,
     pub(super) queue: wgpu::Queue,
+    /// The context the game's renderer draws the level on
+    /// (`viewport::level::LevelView`), the same device.
+    pub(super) ctx: gfx::GfxContext,
 }
 
 impl Gpu {
@@ -37,8 +40,9 @@ impl Gpu {
         let gpu = gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?;
         Ok(Gpu {
             _census: gpu.watch_resources(),
-            device: gpu.device,
-            queue: gpu.queue,
+            device: gpu.device.clone(),
+            queue: gpu.queue.clone(),
+            ctx: gpu,
         })
     }
 }
@@ -332,7 +336,7 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     };
     super::docs::outside_git(&out)?;
     // A measuring picture is the level alone: no labels, no players.
-    let (width, height) = draw_with(gpu, app, &cam, size, &out, ortho.is_none(), bar)?;
+    let (width, height, picture) = draw_framed(gpu, app, &cam, size, &out, ortho.is_none(), bar)?;
     let _ = m::VIEW_SNAPSHOT;
     let bytes = std::fs::read(&out).map_err(|e| err(code::FAILED, format!("{}: {e}", out.display())))?;
     let mut reply = json!({
@@ -342,6 +346,7 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
         "camera": camera_json(&cam),
         "renderer": RENDERER,
         "sha256": super::shader::sha256_hex(&bytes),
+        "picture": picture_json(picture.as_ref()),
     });
     if let Some(o) = ortho {
         reply["projection"] = json!("ortho");
@@ -398,6 +403,42 @@ pub(super) fn draw_with(
     marks: bool,
     bar: Option<(f32, f32)>,
 ) -> Result<(u32, u32), agent_proto::RpcError> {
+    draw_framed(gpu, app, cam, size, out, marks, bar).map(|(w, h, _)| (w, h))
+}
+
+/// What a snapshot's level frame drew (`picture` in `view.snapshot`):
+/// `game` when the level came from the game's renderer (the viewport's
+/// own path, `viewport::level::LevelView`), its stages in order, whether
+/// the sky stage ran and whether the worlds drew the game's world
+/// programs.
+fn picture_json(drawn: Option<&crate::viewport::level::Drawn>) -> Value {
+    match drawn {
+        None => json!({ "game": false }),
+        Some(d) => json!({
+            "game": true,
+            "stages": d.names,
+            "sky": d.names.contains(&"sky"),
+            "game_world": d.game_world,
+            "graph_stages": d.stages,
+            "draws": d.draws,
+            "passes": d.passes,
+            "ms": d.ms,
+        }),
+    }
+}
+
+/// [`draw_with`], with what the level frame drew: the level through the
+/// game's renderer as the viewport draws it (`viewport::level::LevelView`,
+/// the same stages, look and Lighting), the overlays over it.
+fn draw_framed(
+    gpu: &Gpu,
+    app: &mut App,
+    cam: &Camera,
+    size: [u32; 2],
+    out: &std::path::Path,
+    marks: bool,
+    bar: Option<(f32, f32)>,
+) -> Result<(u32, u32, Option<crate::viewport::level::Drawn>), agent_proto::RpcError> {
     let cam = *cam;
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)
@@ -422,7 +463,22 @@ pub(super) fn draw_with(
     placements.sync(&mut vp, &gpu.device, &gpu.queue, app, &live.linked, &cam, size, None, true);
     crate::viewport::upload_overlays(&mut vp, &gpu.device, app);
     vp.set_live_instances(&gpu.device, &gpu.queue, session.source(), &live.instances);
-    vp.render(&gpu.device, &gpu.queue, &cam, size);
+    // The level as the viewport draws it: the game's frame, then the
+    // overlays over it; a map with no native world draws Studio's own.
+    let mut level = crate::viewport::level::LevelView::default();
+    let drawn = if crate::viewport::level::LevelView::applies(&vp) {
+        let inputs = crate::viewport::level::Inputs::of(app, std::time::Instant::now());
+        level.draw(&gpu.ctx, &vp, &app.layers, &inputs, &cam, size).map(|b| {
+            let base = scenario_edit::render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };
+            vp.render_over(&gpu.device, &gpu.queue, &cam, size, Some(&base));
+        })
+    } else {
+        None
+    };
+    if drawn.is_none() {
+        vp.render(&gpu.device, &gpu.queue, &cam, size);
+    }
+    let picture = level.drawn.clone();
     placements.record_frame(app, &vp);
     let texture = vp
         .color_texture()
@@ -438,7 +494,7 @@ pub(super) fn draw_with(
     }
     crate::headless::write_png(out, &rgba, texture.width(), texture.height())
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-    Ok((texture.width(), texture.height()))
+    Ok((texture.width(), texture.height(), picture))
 }
 
 /// A scale bar `length` pixels long, 6 high, white with a black edge, 16
@@ -507,6 +563,8 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
         }
     };
     let select = p.bool("select")?;
+    // Alt-click, or a click again on the same spot: the thing that many behind.
+    let cycle = p.get("cycle").and_then(Value::as_u64).unwrap_or(0) as usize;
     let aspect = size[0] / size[1].max(1.0);
     // The map's saved time of day, read once a map, places the sun.
     let _ = crate::app::environment::ensure(app);
@@ -534,7 +592,7 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
         out["live"] = hit.json();
         "live"
     } else {
-        match crate::viewport::pick_action(&app.session, &ray, false, &app.layers, &empty, None) {
+        match Some(crate::viewport::pick_action_at(&app.session, &ray, &app.layers, &empty, None, cycle)) {
             Some(Action::Select(Some((block, index)))) => {
                 out["block"] = json!(super::params::block_name(block));
                 out["index"] = json!(index);
@@ -570,9 +628,6 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
             "sky" | "clouds" => {
                 app.dispatch(Action::Select(None));
                 app.pairing.environment.picked = Some(sky_pick::open_sky_pick(ray.dir, sky_pick::has_clouds(app)));
-                if app.pairing.environment.picked == Some(crate::app::environment::SkyPick::Clouds) {
-                    crate::app::clouds::open_editor(app);
-                }
             }
             "none" => {
                 app.dispatch(Action::Select(None));
@@ -580,7 +635,7 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
             }
             _ => {
                 let mut actions = Vec::new();
-                crate::viewport::pick_click(app, &ray, false, &empty, None, &mut actions);
+                crate::viewport::pick_click(app, &ray, false, cycle, &empty, None, &mut actions);
                 app.pairing.environment.picked = None;
                 for a in actions {
                     app.dispatch(a);

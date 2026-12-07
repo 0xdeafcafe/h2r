@@ -34,14 +34,10 @@ pub fn open_sky_pick(dir: [f32; 3], clouds: bool) -> SkyPick {
 
 /// Whether the map has a cloud layer to pick: a `clds` tag as
 /// `app::clouds::find` last read it (the time bar reads it each frame),
-/// cloud fields in the environment's draft, or a paired game that lists
-/// `clouds.*` params.
+/// or cloud fields in the environment's draft.
 pub fn has_clouds(app: &App) -> bool {
     !app.pairing.environment.draft.clouds.is_empty()
         || app.pairing.environment.clouds_tag.as_ref().is_some_and(crate::app::clouds::CloudTag::found)
-        || app.pairing.engine.params.iter().flatten().any(|row| {
-            row["name"].as_str().is_some_and(|n| n.starts_with(crate::play::engine::CLOUDS_PREFIX))
-        })
 }
 
 /// Toward the sun and the moon now, as the viewport's handles draw them.
@@ -115,9 +111,9 @@ pub fn light_at(h: &Handles, uv: [f32; 2], size: [f32; 2]) -> Option<Light> {
 /// The label a hover over open sky shows.
 pub fn hover_text(pick: SkyPick) -> &'static str {
     match pick {
-        SkyPick::Sky => "Sky \u{b7} click to edit",
-        SkyPick::Clouds => "Clouds \u{b7} click to edit",
-        SkyPick::Sun => "Sun \u{b7} click to edit",
+        SkyPick::Sky => "Sky \u{b7} click to select",
+        SkyPick::Clouds => "Clouds \u{b7} double-click to edit",
+        SkyPick::Sun => "Sun \u{b7} click to select",
     }
 }
 

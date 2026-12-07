@@ -81,15 +81,18 @@ The support comes from data, one function a mode
 
 | Mode | A map supports it when | A variant supports it when |
 |---|---|---|
-| Firefight | it is a kit package (`Firefight – <map>`), an installed kit package names it, or the game builds a kit for it (`lobby_start::BUILTIN_KIT_MAPS`); with a wave set made for one map, only that map (`map_modes::firefight_support`) | its document has AI ground (`forge::files::variants::Listed::ground`) and the wave set takes the map |
+| Firefight | it is a kit package (`Firefight · <map>`), an installed kit package names it, or the game builds a kit for it (`lobby_start::BUILTIN_KIT_MAPS`); with a wave set made for one map, only that map (`map_modes::firefight_support`) | its document has AI ground (`forge::files::variants::Listed::ground`) and the wave set takes the map |
 | Siege | its census has a `siege_site`, a territory, a `siege_goal` or the defending team's flag stand (`rules::gate::siege_objectives`, through `rules::gate::siege_supports` over the map file) | the census of the map with the variant's edits has one (`rules::gate::siege_supports_variant`) |
 
 **A row supports the union** of what the map does and what its variants
 do (`View::support`; `View::own` is the map's alone). The filter, the
 order, the refusal and the auto-pick below all read the union.
 
-A kit package is listed under its original map, not beside it, unless no
-original map is installed. In a Firefight lobby the original map's row
+A kit package is a map's Firefight variant (`[package] mode`,
+[maps.md](../../formats/content/maps.md), "Mode variants"), listed as
+`Firefight · <map>`. It is found by its base map's name
+(`lobby_start::kit_base`, `same_map`) and listed under its original map,
+not beside it, unless no original map is installed. In a Firefight lobby the original map's row
 puts the package's list ID on the lobby, so the lobby's map carries the
 kit.
 

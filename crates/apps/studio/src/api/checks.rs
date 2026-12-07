@@ -79,7 +79,7 @@ pub struct ContentCheck {
 }
 
 /// The areas `what` may name, besides `all`.
-pub const AREAS: [&str; 7] = ["models", "sounds", "ui", "hud", "markers", "stage", "shaders"];
+pub const AREAS: [&str; 8] = ["models", "sounds", "ui", "hud", "markers", "stage", "shaders", "encounters"];
 
 /// Every content check, in the order they run. One row each.
 pub const CHECKS: &[ContentCheck] = &[
@@ -120,6 +120,13 @@ pub const CHECKS: &[ContentCheck] = &[
         name: "shaders.check",
         run: super::h1_shaders::check,
     },
+    // The open level's squads, zones and firing positions against its AI
+    // pathfinding (docs/apps/studio/encounters.md, "Checks").
+    ContentCheck {
+        area: "encounters",
+        name: m::ENCOUNTERS_CHECK,
+        run: super::encounters::content_check,
+    },
     // The content stage: the last `stage.run`'s failed checks, or why the
     // stage is skipped (no disc, no image, no own game).
     ContentCheck {
@@ -135,8 +142,8 @@ pub struct Checks;
 
 const RUN: MethodDef = def(
     m::CHECK_RUN,
-    "Run every registered content check (or one area's: models, sounds, ui, hud, markers, stage, shaders (every Halo 1 shader tag of the open map has its family's look; a group on the placeholder is a warning); or `geometry.seams`, the open level's seam findings, which `all` does not run: `target` is empty, `bsp:<n>` or `bsp:<n>/c<cluster>`) over the open map and document and our own content, in one list: each finding's area, code, severity (error, warning, note), message, target and file. `target` narrows each check to one thing (an object tag, a clip id or prefix, a snd! tag, a screen, a HUD). `asset` (an asset id) reads the Problems list again and answers only the rows about that asset, as the header's Check count and `problems.list {asset}` do (`what` and `target` are then not used). For a package item it refreshes package checks and open-script diagnostics. The stage source is the last stage.run's failed checks; with no disc, no h2 image or no own game it is skipped with why. A check that cannot run says why under `skipped`",
-    r#"{"what?":"all|models|sounds|ui|hud|markers|stage|shaders|geometry.seams","target?":"string","asset?":"string"}"#,
+    "Run every registered content check (or one area's: models, sounds, ui, hud, markers, stage, shaders (every Halo 1 shader tag of the open map has its family's look; a group on the placeholder is a warning), encounters (encounters.check's findings: squads, spawns, zones, areas, firing positions and orders against the level's AI pathfinding); or `geometry.seams`, the open level's seam findings, which `all` does not run: `target` is empty, `bsp:<n>` or `bsp:<n>/c<cluster>`) over the open map and document and our own content, in one list: each finding's area, code, severity (error, warning, note), message, target and file. `target` narrows each check to one thing (an object tag, a clip id or prefix, a snd! tag, a screen, a HUD). `asset` (an asset id) reads the Problems list again and answers only the rows about that asset, as the header's Check count and `problems.list {asset}` do (`what` and `target` are then not used). For a package item it refreshes package checks and open-script diagnostics. The stage source is the last stage.run's failed checks; with no disc, no h2 image or no own game it is skipped with why. A check that cannot run says why under `skipped`",
+    r#"{"what?":"all|models|sounds|ui|hud|markers|stage|shaders|encounters|geometry.seams","target?":"string","asset?":"string"}"#,
     r#"{"findings":"[{area,code,severity,message,target,path?}]","counts":"{error,warning,note,total,by_area:{area:integer}}","ran":"[{area,check,findings}]","skipped":"[{area,check?,why}]"}"#,
     r#"{"what":"ui","target":"$SCREEN"}"#,
 );

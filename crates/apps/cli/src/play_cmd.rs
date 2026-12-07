@@ -15,158 +15,151 @@ use timeline::host_clock::Instant;
 use agent::editor::{EditorLink, MarkAvailability};
 use agent_proto::editor::Mode;
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use input::backend::scripted::{ScriptedInput, Timeline};
 use input::bindings::{Bindings, Control, Input};
 
-const USAGE: &str = "usage:
-  h2 play <disc.iso> [--out DIR] [--tier auto|bridge|fast|clang] [--data DIR] [--transfers N] [--slices N]
-          [--aspect source|4:3|16:9] [--scaling fit|integer|stretch] [--nearest] [--fullscreen]
-          [--title TEXT] [--tile I/N]
-          [--no-audio] [--no-gamepads] [--no-vsync] [--unpaced | --speed X] [--bindings FILE] [--status]
-          [--fps 30|60|120|uncapped] [--input-timeline FILE] [--frame-stats] [--no-watermark] [--no-mappack] [--no-halo1] [--no-halo3] [--no-import]
-          [--movies DIR | --no-movies] [--film FILE]
-          [--live | --live-server URL | --live-local | --offline] [--gamertag NAME] [--invite CODE]
-          [--join URL] [--signin-terminal]
-          [--live-listen ADDR] [--live-tunnel [--live-tunnel-name NAME
-           [--live-tunnel-url https://HOST]] [--no-tunnel-setup]]
-          [--icons auto|xbox|xbox360|playstation|keyboard|remote]
-          [--level MAP [--difficulty easy|normal|heroic|legendary] [--game-variant FILE]] [--set KEY=VALUE]...
-          [--editor [--window] [--editor-size WxH] [--editor-hold] [--editor-walkthrough]
-           [--bots N [--bot-difficulty easy|normal|heroic|legendary|mixed]] [--forge [--map-variant FILE]]]
-  h2 play --follow [--repo PATH] [--branch B] [--remote R] [--no-fetch] [--poll SECS]
-          [--fresh-data] [--cache DIR] <the arguments above>
-  h2 play --watch [--repo PATH] [--quiet MS] [--profile PROFILE] [--fresh-data] [--cache DIR] <the arguments above>
-
-Opens a window and runs the recompiled game live (builds the dylib first when
---out has none, or one built from another image or generator). --out defaults
-to $H2_IMAGE, then $TMPDIR/h2boot. --data defaults to `data` in the app data directory
-(docs/runtime/vfs/storage.md; $H2_DATA if set; saves live there), as for `h2 run`.
---tier (or H2_TIER) as for `h2 run`: by default clang's module, built first
-when it is not current; `bridge` starts on the Cranelift fast tier (built in
-seconds) with clang's build in the background for the next start. --slices
-is unlimited by default. When
-the guest returns, the window stays up with the outcome in its title, except
-for a run with --slices or H2_BOOT_STOP_AT_PRESENT, or a lab job: those close
-it and exit.
---film FILE records guest inputs and the simulation to a new .h2film file.
---status prints the frame rates once a second and the slice count every
-1000 slices (the unit H2_BOOT_INPUT scripts in). --frame-stats (or
-H2_FRAME_STATS=1) shows fps, p50/p99/max frame time and the split into game
-CPU, push-buffer decode, wgpu encode, submit, GPU wait and pacing over the
-last 5 s, in the window and once a second on stderr, and the worst frames at
-exit (docs/live/sim-bench/notes/gameplay-budget.md). A two-line development-build watermark (commit,
-branch, build time, fps, frame time, draws, map, renderer) runs along the
-bottom of the picture; F3 toggles it, --no-watermark or H2_WATERMARK=0 turns
-it off; H2_WATERMARK=full adds the player, level, world and render picture. --input-timeline plays an
-input crate timeline (docs/platform/input/input.md) on guest time instead of live input.
-A mappack.iso next to the disc (or another .iso there with the map pack's
-layout) is installed into --data on the way in, once: a warning never stops
-the game. --no-mappack or H2_MAPPACK=0 skips it (docs/formats/content/map-pack.md).
-At the start, anything in the disc folder that is new or stale (the Halo 2 tag
-store, the Map Pack, Halo 1, Halo 3) is imported with no question, one `import:`
-line per source (`h2 import`); --no-import or H2_IMPORT=0 skips it.
-A halo1.iso next to the disc is imported into --data's tag store on the way
-in (`h2 import halo1`: its campaign under Campaign, its multiplayer maps in the
-map list), again only when the disc or the converter changed; a warning never
-stops the game. --no-halo1 or H2_HALO1=0 skips that import
-(docs/games/h1/asset-store.md). A halo3.iso there is imported likewise
-(`h2 import halo3`); --no-halo3 or H2_HALO3=0 skips it (docs/games/h3/import.md).
-The intro and credits play, with their sound, when `h2 movies` has installed
-them for this disc. An idle menu plays the attract movie from the same install.
-On a normal windowed boot with the default movie directory, a missing attract
-transcode is prepared from the disc using local ffmpeg when available.
---movies DIR selects another install. --no-movies skips playback, as does
-a --level boot unless --movies DIR is given. During playback outside film
-sessions, an unavailable attract movie leaves the menu music playing.
---fps (or H2_FPS) sets how often the window presents. At 30 it redraws on
-guest presents. At 60, 120 or uncapped it repeats the newest picture between
-guest frames unless host interpolation or reprojection is enabled.
---unpaced disables guest wall-clock pacing for benchmarks. For normal-speed
-gameplay with unrestricted window redraws, use --fps uncapped.
---speed X holds the game at X times real time (0.125 to 8; 1 is real time).
-Guest time stays the clock: away from real time (--speed or --unpaced) sound
-and dialogue render on it and play at the game's speed (resampled, so pitched
-with it), movies run at X, and --fps changes only the window, never the tick
-rate.
-The Video screen saves frame rate and resolution in <data>/settings.toml.
-Native resolution follows the window in physical pixels. H2_RESOLUTION
-accepts native or WIDTHxHEIGHT; H2_RENDER_SCALE accepts a legacy multiplier.
---set KEY=VALUE sets any of our settings for this run only, as its environment
-variable would: it wins over the variable and the file and locks its row
-(`h2 settings list` shows them; docs/formats/settings/settings-menu.md).
---editor starts the game for a tool to hold (Studio's own game): it needs
---level, has no window unless --window is given (--editor-size WxH sets the
-hidden window's size, so the picture the tool reads is that size; --editor-hold pauses
-the game as soon as the level is loaded, for the tool to resume), and is a local game with no
-Live, film or --input-timeline. --editor-walkthrough keeps mission scripts running on a
-campaign level while suppressing AI placement, AI updates and cutscene presentation.
---level MAP (or
-H2_LEVEL) starts that level instead of the main menu. A retail campaign level
-(03a_oldmombasa) uses the last saved local profile, the first saved profile,
-or a new Player profile, and starts at --difficulty (or H2_DIFFICULTY; normal
-by default). A multiplayer map (ascension) starts a local Slayer game with
-the default variant and player. --game-variant FILE supplies a portable .h2variant
-for a multiplayer level (--level, with or without --editor). A name the disc lacks lists them (docs/apps/app/level-boot.md).
-A level of the tag store (h2 import halo1, halo3) is --level NAME, or --level halo1/NAME
-(halo3/NAME) when a Halo 2 map has the same name: halo1/beavercreek is Halo 1's, halo2/beavercreek
-the disc's, and a bare beavercreek stops with an error naming both.
---bots N (1 to 15) seats that many Clankers in an --editor multiplayer level at
---bot-difficulty (normal by default; mixed is Normal, Heroic and Easy in turn).
-Each is a phantom peer: the level is hosted as a System Link lobby on loopback
-XNet, playerless, instead of the level boot's local game (docs/apps/studio/game-view.md).
---forge boots an --editor multiplayer level as a Forge session, and
---map-variant FILE opens it with that .h2mapvariant of the level's map
-(docs/extensions/forge/forge-editing.md, Starting in Forge).
---follow keeps the game running while it builds each new commit of the
-branch, then offers a restart (`h2 play --follow --help`). --watch watches your
-checkout instead: once a burst of edits or a git pull settles it reloads rules
-scripts into the game, rebuilds h2 (and the game code when it must), then
-offers the same restart (`h2 play --watch --help`).
-
-With no Live flag it plays offline and contacts nothing (--offline or
---no-live says so explicitly). --live signs the game in to Xbox Live at
-https://live.forbes.red ($H2_LIVE_SERVER names another; off: offline);
---live-server URL signs in to that service instead (docs/live/live.md).
---join URL opens a Halo 2 session link and implies --live. The link must
-belong to your selected Live service.
-The account is one kept in accounts.json for that server; else --gamertag
-NAME, or the gamertag you last played as on another server (keeping its
-key), or one named after your user. A name new to the server is made
-there (--invite CODE if it is invite-only); one it already has is
-recovered with the code from Account on its dashboard or your
-authenticator app, which the game asks for when you sign in to Live
-(--signin-terminal asks on the terminal before the game starts instead,
-with an invite too). Signed in, the
-account's saves (profiles, variants, campaign saves, profile settings) are
-merged into the data root before the game starts and uploaded as it writes
-them; H2_CLOUD_SAVES=0 turns that off (docs/live/cloud-saves/live-cloud-saves.md).
---live-local runs the service in the process instead (Postgres from
-$H2_LIVE_DB or postgres://localhost/h2live, made if missing; else a log in
-the live data directory's server/log, so accounts, friends, games and the
-MOTD are kept) on 127.0.0.1 and a free port, or --live-listen ADDR (which
-implies --live-local), serving the web app from web/dist ($H2_LIVE_WEB). It
-does not go with --live-server.
---live-tunnel (implies --live-local; --tunnel is the same) publishes
-the embedded server through a cloudflared quick tunnel so friends can join with
---live-server <its URL>. With --live-tunnel-name NAME --live-tunnel-url
-https://HOST (or --tunnel-name NAME --hostname HOST) it runs named tunnel NAME
-at that lasting URL instead, first logging in to Cloudflare (a browser link),
-creating the tunnel and routing HOST to it if any of that is missing;
---no-tunnel-setup skips those steps (docs/live/live-server/live-hosting.md).
-
---title names the window (Halo 2 by default); --tile I/N sizes it to
-column I (from 0) of N across the main screen and places it there, so
-several games sit side by side (`h2 coop test` does both).
-
-Keys: Escape START, Space or Enter A, V or Backspace B, E X, Q Y, Tab BACK,
-arrows d-pad, WASD left stick, mouse look (click to capture). Cmd+Q quits,
-Cmd+F fullscreen, Cmd+P pause, F3 the watermark, ` (backquote) the debug menu
-(a touchpad click on a DualSense or DualShock 4; H2_DEBUG_MENU=0 turns it off;
-`h2 agent hostpads` shows what the pads report;
-docs/extensions/debug-menu/debug-menu.md). With --follow or --watch, F5 restarts into a ready update
-and F6 hides the banner. --bindings reads a TOML table (docs/platform/input/input.md).
---icons (or H2_ICONS) picks the button pictures in prompts: auto, the default,
-follows the device last used (docs/platform/input/button-icons.md).";
+static HELP: Help = Help {
+    name: "h2 play",
+    usage: &[
+        "h2 play [DISC] [OPTIONS]",
+        "h2 play --follow [FOLLOW OPTIONS] [OPTIONS]",
+        "h2 play --watch [WATCH OPTIONS] [OPTIONS]",
+    ],
+    summary: "Open a window and play the recompiled game, building the module first when it is not current.",
+    commands: &[],
+    options: &[
+        ("--out <PATH>", "the build folder (default: $H2_IMAGE, else $TMPDIR/h2boot)"),
+        ("--tier <auto|bridge|fast|clang>", "which module to run (default: auto, or $H2_TIER)"),
+        ("--data <PATH>", "the data folder, where saves live (default: $H2_DATA, else the app data folder)"),
+        ("--slices <N>", "stop after N slices and close the window (default: no limit)"),
+        ("--transfers <N>", "transfers per slice (default 50000000)"),
+        ("--film <PATH>", "record guest inputs and the simulation to a new .h2film file"),
+        ("--set <KEY=VALUE>", "set one of our settings for this run only; repeat for more"),
+        ("--fps <30|60|120|uncapped>", "how often the window presents (default: the saved setting, or $H2_FPS)"),
+        ("--status", "print the frame rates each second and the slice count every 1000 slices"),
+        ("--frame-stats", "show frame time and its split in the window and on stderr (or H2_FRAME_STATS=1)"),
+        ("--no-watermark", "hide the development-build watermark (or H2_WATERMARK=0); F3 toggles it"),
+        ("--input-timeline <PATH>", "play an input timeline on guest time instead of live input"),
+        ("--bindings <PATH>", "read key and pad bindings from a TOML file"),
+        ("--icons <auto|xbox|xbox360|playstation|keyboard|remote>", "the button pictures in prompts (default: auto, follows the device in use; or $H2_ICONS)"),
+    ],
+    sections: &[
+        (
+            "WINDOW OPTIONS",
+            &[
+                ("--aspect <source|4:3|16:9>", "the picture's shape (default: the window's)"),
+                ("--scaling <fit|integer|stretch>", "how the picture fills the window"),
+                ("--nearest", "scale with the nearest-neighbour filter"),
+                ("--fullscreen", "start fullscreen"),
+                ("--title <TEXT>", "the window title (default: Halo 2)"),
+                ("--tile <I/N>", "size and place the window as column I (from 0) of N across the screen"),
+                ("--no-vsync", "turn vertical sync off"),
+                ("--no-audio", "play no sound"),
+                ("--no-gamepads", "ignore gamepads"),
+            ],
+        ),
+        (
+            "SPEED OPTIONS",
+            &[
+                ("--speed <X>", "hold the game at X times real time, 0.125 to 8 (default 1)"),
+                ("--unpaced", "do not pace the game to real time, for benchmarks"),
+            ],
+        ),
+        (
+            "LEVEL OPTIONS",
+            &[
+                ("--level <MAP>", "start this level instead of the main menu (or $H2_LEVEL)"),
+                ("--difficulty <easy|normal|heroic|legendary>", "a campaign level's difficulty (default: normal, or $H2_DIFFICULTY)"),
+                ("--game-variant <PATH>", "play a multiplayer level with this .h2variant"),
+            ],
+        ),
+        (
+            "MOVIE AND IMPORT OPTIONS",
+            &[
+                ("--movies <PATH>", "play the movies `h2 movies` installed there (default: the standard install)"),
+                ("--no-movies", "skip movie playback"),
+                ("--no-import", "skip importing new or stale disc-folder sources (or set H2_IMPORT=0)"),
+                ("--no-mappack", "skip the Map Pack install (or set H2_MAPPACK=0)"),
+                ("--no-halo1", "skip the Halo 1 import (or set H2_HALO1=0)"),
+                ("--no-halo3", "skip the Halo 3 import (or set H2_HALO3=0)"),
+            ],
+        ),
+        (
+            "LIVE OPTIONS",
+            &[
+                ("--offline, --no-live", "play offline and contact nothing (default)"),
+                ("--live", "sign in to Xbox Live at live.forbes.red (or $H2_LIVE_SERVER)"),
+                ("--live-server <URL>", "sign in to that service instead"),
+                ("--join <URL>", "open a Halo 2 session link (implies --live)"),
+                ("--gamertag <NAME>", "the Live account to play as (default: the last one used)"),
+                ("--invite <CODE>", "the invite code, when the server is invite-only"),
+                ("--signin-terminal", "ask for the account code on the terminal before the game starts"),
+                ("--live-local", "run the Live service in this process, on 127.0.0.1"),
+                ("--live-listen <ADDR>", "serve the embedded service there (implies --live-local)"),
+                ("--live-tunnel, --tunnel", "publish the embedded server through a cloudflared quick tunnel"),
+                ("--live-tunnel-name <NAME>, --tunnel-name <NAME>", "run the named tunnel NAME at a lasting URL"),
+                ("--live-tunnel-url <URL>, --hostname <HOST>", "the lasting URL (or host) of the named tunnel"),
+                ("--no-tunnel-setup", "skip the Cloudflare login, tunnel creation and routing"),
+            ],
+        ),
+        (
+            "EDITOR OPTIONS",
+            &[
+                ("--editor", "start the game for a tool to hold (needs --level; no Live, film or timeline)"),
+                ("--window", "show the window in --editor mode"),
+                ("--editor-size <WxH>", "the hidden window's size, so the tool reads that picture"),
+                ("--editor-hold", "pause as soon as the level is loaded, for the tool to resume"),
+                ("--editor-walkthrough", "keep mission scripts running, with no AI and no cutscenes"),
+                ("--bots <N>", "seat N Clankers (1 to 15) in an --editor multiplayer level"),
+                ("--bot-difficulty <easy|normal|heroic|legendary|mixed>", "the bots' difficulty (default: normal)"),
+                ("--forge", "boot an --editor multiplayer level as a Forge session"),
+                ("--map-variant <PATH>", "open Forge with this .h2mapvariant of the level's map"),
+            ],
+        ),
+        (
+            "FOLLOW AND WATCH",
+            &[
+                ("--follow", "keep playing while each new commit builds, then offer a restart (see `h2 play --follow --help`)"),
+                ("--watch", "reload rules scripts and rebuild as your checkout changes, then offer a restart (see `h2 play --watch --help`)"),
+            ],
+        ),
+        (
+            "KEYS",
+            &[
+                ("Escape", "START"),
+                ("Space, Enter", "A"),
+                ("V, Backspace", "B"),
+                ("E, Q", "X, Y"),
+                ("Tab", "BACK"),
+                ("arrows, WASD", "d-pad, left stick; the mouse looks (click to capture)"),
+                ("Cmd+Q, Cmd+F, Cmd+P", "quit, fullscreen, pause"),
+                ("F3, backquote", "the watermark, the debug menu (H2_DEBUG_MENU=0 turns it off)"),
+                ("F5, F6", "with --follow or --watch: restart into an update, hide the banner"),
+            ],
+        ),
+        (
+            "ENVIRONMENT",
+            &[
+                ("H2_DISC", "the disc, when none is given"),
+                ("H2_RESOLUTION", "native or WIDTHxHEIGHT"),
+                ("H2_RENDER_SCALE", "a resolution multiplier"),
+                ("H2_OPT", "the optimisation level; use the same as `h2 build`"),
+                ("H2_CLOUD_SAVES", "0 keeps saves off the Live account"),
+                ("H2_LIVE_DB", "the database for --live-local (default: postgres://localhost/h2live)"),
+                ("H2_LIVE_WEB", "the web app --live-local serves (default: web/dist)"),
+                ("H2_BOOT_STOP_AT_PRESENT", "close the window when the guest returns"),
+            ],
+        ),
+    ],
+    examples: &[
+        "h2 play disc/halo2.iso",
+        "h2 play --level 03a_oldmombasa --difficulty heroic",
+        "h2 play --fps 60 --fullscreen --set graphics.fov=95",
+        "h2 play --live --gamertag Chief",
+    ],
+    see: &["docs/apps/app/app.md", "docs/apps/app/level-boot.md", "docs/live/live.md"],
+};
 
 /// The play bindings: input's Halo defaults, plus Enter for A and Backspace
 /// for B so the menus work the way a desktop user expects.
@@ -564,7 +557,7 @@ fn watch_signals(_: app::Closer) -> Arc<AtomicBool> {
     Arc::new(AtomicBool::new(false))
 }
 
-mod editor;
+pub(crate) mod editor;
 mod forge;
 pub(crate) mod theater;
 
@@ -612,6 +605,9 @@ pub(crate) fn run_with_theater(
     #[cfg(unix)]
     if args.iter().any(|a| a == "--follow") {
         return crate::follow::run(args);
+    }
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        HELP.exit();
     }
     // The host's microphones and outputs, for the Voice screen's device
     // rows and `--set voice.microphone=...`: listed once, before any
@@ -667,7 +663,7 @@ pub(crate) fn run_with_theater(
     };
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
-        let mut val = || it.next().with_context(|| format!("{a} needs a value"));
+        let mut val = || it.next().ok_or_else(|| HELP.error(format!("{a} needs a value")));
         if live.take(&a, &mut val)? {
             continue;
         }
@@ -682,7 +678,7 @@ pub(crate) fn run_with_theater(
                     "4:3" => app::DisplayAspect::Standard,
                     "16:9" => app::DisplayAspect::Widescreen,
                     "source" => app::DisplayAspect::Source,
-                    v => bail!("unknown aspect {v}\n\n{USAGE}"),
+                    v => return Err(HELP.error(format!("unknown aspect {v}: use source, 4:3 or 16:9"))),
                 }
             }
             "--scaling" => {
@@ -690,7 +686,7 @@ pub(crate) fn run_with_theater(
                     "fit" => app::Scaling::Fit,
                     "integer" => app::Scaling::Integer,
                     "stretch" => app::Scaling::Stretch,
-                    v => bail!("unknown scaling {v}\n\n{USAGE}"),
+                    v => return Err(HELP.error(format!("unknown scaling {v}: use fit, integer or stretch"))),
                 }
             }
             "--nearest" => config.filter = app::Filter::Nearest,
@@ -700,7 +696,7 @@ pub(crate) fn run_with_theater(
                 let v = val()?;
                 config.tile = Some(
                     app::tile::parse(&v)
-                        .with_context(|| format!("--tile {v}: column I of N, as 0/2\n\n{USAGE}"))?,
+                        .ok_or_else(|| HELP.error(format!("--tile {v}: column I of N, as 0/2")))?,
                 );
             }
             "--no-audio" => audio = false,
@@ -728,7 +724,7 @@ pub(crate) fn run_with_theater(
                     .parse::<f64>()
                     .ok()
                     .and_then(app::PacePolicy::scaled)
-                    .with_context(|| format!("--speed {v}: a number from 0.125 to 8\n\n{USAGE}"))?;
+                    .ok_or_else(|| HELP.error(format!("--speed {v}: a number from 0.125 to 8")))?;
             }
             "--status" => config.log_status = true,
             "--no-watermark" => no_watermark = true,
@@ -777,9 +773,10 @@ pub(crate) fn run_with_theater(
                         .map_err(|e: String| anyhow::anyhow!("--icons: {e}"))?,
                 )
             }
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ if disc.is_none() => disc = Some(PathBuf::from(a)),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP.unknown(&a)),
         }
     }
     #[cfg(unix)]
@@ -880,7 +877,7 @@ pub(crate) fn run_with_theater(
     config.steam_pads = steam.clone();
     let disc = disc
         .or_else(|| std::env::var_os("H2_DISC").map(PathBuf::from))
-        .context(USAGE)?;
+        .ok_or_else(|| HELP.error("no disc: give DISC or set H2_DISC"))?;
     // The built-in content packages (clouds, VR grips, lighting recipes)
     // come from this binary's checkout, whatever the working directory.
     game::native_map::set_checkout(cli_common::repo_root());
@@ -1644,6 +1641,26 @@ fn restart_in_place() -> Option<boot::game_code::Restart> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        // The Live flags are read by `LiveOpts::take` (play_live.rs);
+        // --follow-status is passed by `--follow`, not typed.
+        cli_help::assert_help_documented!(
+            super::HELP,
+            &[
+                "--live", "--join", "--live-local", "--offline", "--no-live", "--live-server",
+                "--live-listen", "--live-tunnel", "--tunnel", "--live-tunnel-name", "--tunnel-name",
+                "--live-tunnel-url", "--hostname", "--no-tunnel-setup", "--invite",
+                "--signin-terminal", "--gamertag", "--follow-status",
+            ]
+        );
+    }
+
+    #[test]
+    fn help_snapshot() {
+        cli_help::assert_snapshot(env!("CARGO_MANIFEST_DIR"), "tests/help/play.txt", &super::HELP.render());
+    }
 
     #[test]
     fn a_play_session_records_by_default_launch_join_included_but_not_a_lab_job() {

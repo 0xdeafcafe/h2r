@@ -7,19 +7,6 @@ use agent_proto::raw::{self, Raw, method};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-pub const USAGE: &str = "  raw <id> [part[,part...]] [len]
-                         world.raw: the object's body, physics component,
-                         Havok entity, motion and shape as hex (parts:
-                         object physics_component entity motion shape);
-                         save one before and one after with > a.json
-  raw-diff <a.json> <b.json>
-                         per part, the 32-bit words that differ between two
-                         world.raw answers (and as floats where they read as
-                         ones); no game needed
-  poke <id> <part> <offset> <hex>
-                         world.poke: claim control and write 1 to 64 bytes
-                         at a tick boundary; offset is decimal or 0x hex";
-
 /// A `raw` or `poke` call, or `None` for other words.
 pub fn parse(words: &[String]) -> Option<Result<(String, Value)>> {
     match words.first()?.as_str() {
@@ -52,7 +39,7 @@ fn parse_raw(w: &[String]) -> Result<(String, Value)> {
 
 fn parse_poke(words: &[String]) -> Result<(String, Value)> {
     let [id, part, offset, hex] = words else {
-        bail!("usage: h2 agent poke <id> <part> <offset> <hex>");
+        return Err(crate::agent_cmd::HELP.error("poke needs <id> <part> <offset> <hex>"));
     };
     let offset = match offset.strip_prefix("0x") {
         Some(digits) => u32::from_str_radix(digits, 16),
@@ -105,7 +92,7 @@ pub fn diff_text(a: &Raw, b: &Raw) -> String {
 /// `raw-diff <a> <b>`.
 pub fn diff_files(w: &[String]) -> Result<()> {
     let [a, b] = w else {
-        bail!("usage: h2 agent raw-diff <a.json> <b.json>");
+        return Err(crate::agent_cmd::HELP.error("raw-diff needs <a.json> <b.json>"));
     };
     print!("{}", diff_text(&load(a)?, &load(b)?));
     Ok(())

@@ -266,6 +266,7 @@ fn brief(t: &Temp, proposed: &[&str], index: &str) -> String {
         bindings: Default::default(),
         params: Default::default(),
         dropped: Vec::new(),
+        articles: Vec::new(),
         sha256: String::new(),
     };
     b.sha256 = b.digest();

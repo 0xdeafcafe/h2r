@@ -463,7 +463,7 @@ pub(crate) fn files_overlay(ui: &Ui) {
         .rounding(6.0)
         .thickness(3.0)
         .build();
-    let text = "Drop to import: .wav, .png, a model .yaml, .h2variant, or a map, disc image or folder to open";
+    let text = "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open";
     let w = ui.calc_text_size(text)[0];
     let at = [(size[0] - w) / 2.0, size[1] - 48.0];
     list.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], theme::CHROME)
@@ -545,6 +545,7 @@ pub(crate) fn key_of(name: &str) -> Option<Key> {
         "Tab" => Key::Tab,
         "Space" => Key::Space,
         "Home" => Key::Home,
+        "End" => Key::End,
         "Left" => Key::LeftArrow,
         "Right" => Key::RightArrow,
         "Up" => Key::UpArrow,

@@ -22,6 +22,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
+use cli_help::Help;
 use live_proto::host_pack::{
     self, AddMatch, Added, Limits, MatchLoad, MatchStatus, PackStatus, Refusal, SlotClass,
     SlotPorts, http,
@@ -34,11 +35,33 @@ use super::process::stopping;
 mod measure;
 use measure::Meter;
 
-pub(super) const USAGE: &str = "usage:
-  h2 host pack [--control-listen 127.0.0.1:31099] [--max-matches 5]
-               [--vcpus N] [--memory-mib MIB] [--linger-s 60]
-               [--base-port 31000] [--tunnel-listen 127.0.0.1:31100]
-               [--agent-port 14720] [--data DIR]";
+static HELP_PACK: Help = Help {
+    name: "h2 host pack",
+    usage: &["h2 host pack [OPTIONS]"],
+    summary: "Run several leases' matches in one container; Live adds and removes them over a control port.",
+    commands: &[],
+    options: &[
+        ("--control-listen <ADDR>", "address of the control port (or H2_PACK_CONTROL; default 127.0.0.1:31099)"),
+        ("--max-matches <N>", "most matches at once, 1 to 10 (or H2_PACK_MAX_MATCHES; default 5)"),
+        ("--vcpus <N>", "CPUs the pack may use (or H2_PACK_VCPUS; default: the container's)"),
+        ("--memory-mib <MIB>", "memory the pack may use (or H2_PACK_MEMORY_MIB; default: the container's)"),
+        ("--linger-s <SECS>", "exit after this long with no match (or H2_PACK_LINGER_S; default 60)"),
+        ("--base-port <N>", "first match's UDP ports (or H2_BASE_PORT; default 31000)"),
+        ("--tunnel-listen <ADDR>", "first match's tunnel listener (or H2_TUNNEL_LISTEN; default 127.0.0.1:31100)"),
+        ("--agent-port <N>", "first match's diagnostic agent port (or H2_PACK_AGENT_PORT; default 14720)"),
+        ("--data <DIR>", "folder holding each match's writable data (or H2_PACK_DATA)"),
+    ],
+    sections: &[(
+        "ENVIRONMENT",
+        &[("H2_PUBLIC_ADDR", "the public IP or IP:port of the first match, shifted per match")],
+    )],
+    examples: &[
+        "h2 host pack",
+        "h2 host pack --max-matches 3 --data /var/h2/matches",
+        "h2 host pack --control-listen 127.0.0.1:31099 --linger-s 120",
+    ],
+    see: &["docs/live/live-server/dedicated-host/dedicated-host.md"],
+};
 
 const SAMPLE: Duration = Duration::from_secs(2);
 const STOP_GRACE: Duration = Duration::from_secs(15);
@@ -63,25 +86,27 @@ impl Options {
     ) -> Result<Self> {
         let mut values = BTreeMap::new();
         while let Some(flag) = args.next() {
-            ensure!(
-                matches!(
-                    flag.as_str(),
-                    "--control-listen"
-                        | "--max-matches"
-                        | "--vcpus"
-                        | "--memory-mib"
-                        | "--linger-s"
-                        | "--base-port"
-                        | "--tunnel-listen"
-                        | "--agent-port"
-                        | "--data"
-                ),
-                "{USAGE}"
-            );
+            if matches!(flag.as_str(), "-h" | "--help") {
+                HELP_PACK.exit();
+            }
+            if !matches!(
+                flag.as_str(),
+                "--control-listen"
+                    | "--max-matches"
+                    | "--vcpus"
+                    | "--memory-mib"
+                    | "--linger-s"
+                    | "--base-port"
+                    | "--tunnel-listen"
+                    | "--agent-port"
+                    | "--data"
+            ) {
+                return Err(HELP_PACK.unknown(&flag));
+            }
             let value = args
                 .next()
                 .filter(|v| !v.starts_with("--") && !v.trim().is_empty())
-                .with_context(|| format!("{flag} needs a value"))?;
+                .ok_or_else(|| HELP_PACK.error(format!("{flag} needs a value")))?;
             ensure!(!values.contains_key(&flag), "{flag} was given twice");
             values.insert(flag, value);
         }
@@ -710,11 +735,6 @@ fn slot_public_addr(
 }
 
 pub(super) fn run(args: impl Iterator<Item = String>) -> Result<()> {
-    let mut args = args.peekable();
-    if matches!(args.peek().map(String::as_str), Some("-h" | "--help")) {
-        println!("{USAGE}");
-        return Ok(());
-    }
     let opts = Options::parse_with(args, |name| std::env::var(name).ok())?;
     super::process::watch_stop_requests()?;
     let limits = opts.limits();
@@ -781,3 +801,15 @@ pub(super) fn run(args: impl Iterator<Item = String>) -> Result<()> {
 #[cfg(test)]
 #[path = "pack_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // These are the `h2 host run` flags the pack passes to each match's child (documented in supervisor.rs).
+        cli_help::assert_help_documented!(
+            super::HELP_PACK,
+            &["--lease", "--pack-control", "--live", "--data-sha", "--archive", "--region"]
+        );
+    }
+}

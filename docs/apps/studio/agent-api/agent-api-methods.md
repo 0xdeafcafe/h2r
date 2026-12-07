@@ -32,23 +32,23 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `drop` | `check {payload, target}`, `apply {payload, target, discard?}`: a drag let go, a tag on a reference field, a list or the viewport, files on the window, a list element or a Scene row on another, placements on a layer; `check` answers what it would do or why it is refused ([Interaction](../studio-redesign.md#interaction)) |
 | `shortcut` | `list {context?}`: the one shortcut table, its contexts and its clashes (none) ([Interaction](../studio-redesign.md#interaction)) |
 | `volume` | `list {kind?}` (short form `volumes [kind]`), `select {index?, focus?}`, `set {index, origin?, center?, forward?, up?, size?}`, `add {kill?, center?, origin?, forward?, up?, size?}`, `remove {kind?, index}` |
-| `tool` | `options {nudge?, angle_nudge?, max_slope?, gravity?, snap_markers?, snap_normal?, random?, readout?, seed?}`: reads the viewport's tool options, and sets any given ([Tool options](../../../tools/scenario-edit/scenario-editor.md#tool-options)) |
+| `tool` | `options {nudge?, angle_nudge?, max_slope?, gravity?, snap_markers?, snap_normal?, ground_align?, slide?, random?, readout?, seed?}`: reads the viewport's tool options, and sets any given ([Tool options](../../../tools/scenario-edit/scenario-editor.md#tool-options)) |
 | `tool` | `nudge {key, local?}`: presses one nudge key on the selection, as the arrows, PgUp and PgDn do; one undo step. `REFUSED` past the max slope |
-| `tool` | `drop {}`: rests every selected placement on the first surface below it, as one undo step (the Properties panel's Snap to ground); answers the primary's position, the surface's slope and how many rest on it. `REFUSED` with nothing below any |
+| `tool` | `drop {align?}`: rests every selected placement on the first surface below it, as one undo step (End, the Properties panel's Snap to ground), tilting it to the surface with `align` (default the `ground_align` option); answers the primary's position, the surface's slope and how many rest on it. `REFUSED` with nothing below any |
 | `tool` | `face {at?}`: turns every selected placement to face `at` (default: the camera's eye) across the level's plane, as one undo step (Face camera); answers how many turned and the primary's yaw. `REFUSED` when none can turn |
 | `tool` | `place {block, ray? \| at?, like?}`: places a new entry as a click on the level would, with the options applied; answers where it went and how it is turned |
 | `tool` | `readout {}`: the footer’s surface hit under the pointer, camera eye, fly speed, selection count and displayed viewport size in physical pixels. A missed hit, unavailable game camera or hidden viewport has a null value for that field |
-| `place` | `scatter {item, area, count? \| density?, spacing?, yaw?, align?, scale_jitter?, ground?, avoid?, seed?, preview?}`: many entries of one palette item (`item: {block, palette?}`, or `{tag}`: the palette entry that lists the tag) over a box, circle, trigger volume or flag area, Poisson-spaced and resting on the ground, as one undo step; `preview` answers the points only. `launcher {block?, index, target, apex?, axis?, gravity?, preview?}`: solves the launch from a launcher to `target`, answers the arc and what it hits, and turns the launcher and writes its phantom's speed ([Scatter](../editor-scenario.md#scatter), [Launchers](../editor-scenario.md#launchers)) |
+| `place` | `scatter {item, area, count? \| density?, spacing?, yaw?, align?, scale_jitter?, ground?, avoid?, seed?, preview?}`: many entries of one palette item (`item: {block, palette?}`, or `{tag}`: the palette entry that lists the tag) over a box, circle, trigger volume or flag area, Poisson-spaced and resting on the ground, as one undo step; `preview` answers the points only. `slide {ids?, to? \| path? \| screen?, align?, grid?}`: slides the placements (`ids`, else the selection) along the ground as a drag of the move gizmo does, one undo step: `to` is the pointer's point (the surface below it), `path` several, `screen` a 0 to 1 position over the viewport; each keeps its height above the ground, `align` tilts it to the surface, `grid` rounds x and y; answers the primary's position and the surface the pointer last met ([Snap to ground and move along the ground](../editor-scenario.md#snap-to-ground-and-move-along-the-ground)). `launcher {block?, index, target, apex?, axis?, gravity?, preview?}`: solves the launch from a launcher to `target`, answers the arc and what it hits, and turns the launcher and writes its phantom's speed ([Scatter](../editor-scenario.md#scatter), [Launchers](../editor-scenario.md#launchers)) |
 | `collision` | `surfaces {class?, bsp?, offset?, limit?}`, `at {origin, dir}` or `at {point, within?}` (with `select?`), `select {index?, focus?}`, `objects {block?, index?}` |
 | `markers` | `list {kind?, layer?}`, `render {kind?, team?, area?, view?, size?, out?}`, `area.set {id, area}`, `area.convert {id}`: the game type markers of the open map, their areas, and the marker shapes drawn on a grid ([Game type markers](agent-api-extensions.md#game-type-markers)) |
 | `nav` | `status`, `back`, `forward`, `go` (the inspector's history); `pathfinding {bsp?, offset?, limit?}`, `bots {wait?, polys?, links?, spots?, offset?, limit?}`, `pick {origin, dir}` or `pick {point, within?}` (with `layer?`, `shown?`, `select?`) or `pick {kind, index, focus?}` (the Navigation layers) |
 | `ground` | `status {offset?, limit?}`, `build {wait?, offset?, limit?}`: the open map's AI ground ([AI ground](agent-api-extensions.md#ai-ground)) |
 | `map` | `new {name, kind?, replace?}`: File > New map, a starter map built and opened ([New maps](agent-api-extensions.md#new-maps)); short form `new-map <name> [multiplayer\|campaign]` |
 | `playtest` | `static {wait?}`: the open map's static checks and each built-in game type's readiness ([playtest.md](../playtest.md#static-checks)); `run {preset?, game_types?, seeds?, minutes?, bots?, compare_to?}`, `status {run?}`, `result {run?, game_type?, measure?}`, `compare {a?, b?, game_type?}`, `cancel {run?}`: headless bot matches on the open map and their measures ([playtest.md](../playtest.md#what-a-run-is)) |
-| `variant` | `list`, `get` (with `script`), `set {setting \| option, value}`, `rename`, `copy`, `export`, `import`, `delete` |
-| `playlist` | `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear}` (`template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant` |
+| `playlist` | `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear}` (`template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant {playlist, entry, script}` (the entry takes the variant record of a rules script: `open` for the script in the script editor, or a starter's name) |
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
-| `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
+| `play` | `state`: `idle`, `booting`, `playing` or `warm` ([Play and the warm game](../game-view.md#play-and-the-warm-game)) |
+| `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?, keep_game_loaded?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
 | `tune` | `plan {edits}`, `apply {edits, refresh?, wait?, label?, file?, project?}`, `keep {id?, all?, file, project?}`, `drop {id?}` ([Live edits in one call](agent-api-live.md)) |
 | `mirror` | `status`, `objects {kind?, near?, limit?, at_tick?}`, `pick {from? \| ray?}`, `aim_select {enabled?}`, `camera {mode?, target?}`, `player {to, facing?}`, `pending`, `apply {what, at?, peers?}` |
 | `view` | `camera {yaw, pitch, distance, target, focus, all, fly_speed}`, `aim` (where the owner looks: [Where the owner looks](#where-the-owner-looks)), `snapshot {out, size, camera, projection?, axis?, span?, clip?, scale_bar?}`, `stats`, `layers {set?, preset?, solo?, transparent_geometry?, xray?, all_labels?, filter?, diff?}` ([Viewport layers and render stats](agent-api-pairing.md)) |
@@ -57,14 +57,13 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `recording` | `list`, `read {name, limit?, offset?}`: the open map's recorded animations and each stream, typed ([rich-editors.md](../rich-editors.md#recordings)) |
 | `fx` | `read {tag}`: an `effe`, `prt3`, `deca`, `sky `, `lens` or `ligh` as its Studio tab shows it, each value with its `tag.set` path (an effect's events with `start` and `end`, parts, systems and emitters; a particle's curves and sprites; a sky's fog and lights with their direction), or a scenario's placed decals ([rich-editors.md](../rich-editors.md#effects-particles-decals-and-sky)) |
 | `font` | `list {disc?, path?}`, `read {font?, units?, text?, out?}`, `glyph.set {unit, pixels? \| png?, advance?, x_offset?, y_offset?, kerning?}`, `import {ttf?, size?, range?, italic?}`, `save {out}`: Halo 2's packed fonts (files under `maps/fonts`, not tags), a glyph's pixels and metrics, the kerning table, a TTF or OTF import and the italic slant ([fonts.md](../fonts.md)) |
-| `strings` | `list {tag?, language?, query?, limit?, offset?}`: every `unic` string of the open map by name and language ([rich-editors.md](../rich-editors.md#strings)) |
+| `strings` | `list {tag?, language?, query?, limit?, offset?}`: every `unic` string of the open map by name and language, with the write target's overrides laid over; `set {id, language, text, package?}`, `reset {id, language, package?}`: override a string in a package's `strings` item, or take the override out ([rich-editors.md](../rich-editors.md#strings)) |
 | `rules` | `open {path? \| starter? \| source?, discard?}`, `get {text?}`, `set {source}`, `save {path?, reload?}`, `format`, `reload {mode?}`: the game type script editor ([editor-guide.md](../guide/editor-guide.md#game-type-scripts)) |
 | `hud` | `list {map \| package}`, `read {hud, state}`, `set {hud, widget, field, value, merge}`, `move {hud, widget, x, y, mode, merge}`, `render {hud, state, out}`, `check {hud, state}`, `save_as {path}` |
 | `geometry` | `list {model?}`, `open {target}`, `close {target?}`, `read {target?}`, `check {target?}`, `survey {map?, bsp?, box?}` (each material's surface area and share, for the visual bible: [Reference cards](agent-api-media.md#reference-cards)) |
 | `check` | `run {what?, target?}`: every content check in one list ([Content checks](agent-api-media.md#content-checks)); `sweep {kind, subject, over?, tier, views?, out?, workers?}`, `sweep.result {id, wait_ms?}`, `sweep.kinds`: one check over many items as a job ([agent-api-sweep.md](agent-api-sweep.md)) |
 | `image` | `generate {prompt, references, bitmap?, image?, size?, alpha?, out?, from?, review?, brief?}`, `result {id?}`, `apply {id}`, `accept {id, save?}`, `discard {id}`: a picture made for a bitmap image from a prompt and the references the user picks ([Generating images](agent-api-media.md#generating-images)) |
 | `review` | `add {kind, title, note, target, image_job?}`, `list {state?}`, `get {id, open?}`, `resolve {id, verdict, comment?}`, `wait {id \| any, after?, timeout_ms}`: work left for the owner's verdict in the Review panel ([Reviews](agent-api-media.md#reviews)) |
-| `chat` | `send {text, auto?}`, `history {since?}`, `stop`, `approve {allow}`: the Chat panel, a model driving Studio through these methods ([Chat](agent-api-media.md#chat)) |
 | `mesh` | `mode {mode}`, `select {ids, op \| all \| none \| invert}`, `transform {translate \| matrix, pivot?, merge?}`, `ops`, `apply {ops}`; each with `target?` |
 | `reference` | `list {faction?, kind?, state?, use?, dir?}`, `read {id, dir?}`, `check {id?, dir?}`, `capture {id, only?, dir?}`, `sample {path, regions?, palette?, picks?}`, `measure {id, key, value, unit, source, method, capture?, region?, note?, dir?}`, `brief {for, cards?, plan?, budget?, allow_proposed?, faction?, index?, freeze?, dir?}`, `sources {query?, file?}` ([Reference cards](agent-api-media.md#reference-cards)) |
 | `model` | `list {group?}`, `read {tag, variant?}`, `render {tag, view?, variant?, character?, biped?, pose?, hands?, size?, camera?, out?}`, `check {tag, variant?}`, each with `map?` and `pogo?` ([Models and customisation](agent-api-models.md#models-and-customisation)); `setup.read {tag}`, `setup.set {tag, ...}` ([The Model tab](agent-api-models.md#the-model-tab-setup-player-and-port)); `colors`, `emblem` (planned) |
@@ -144,26 +143,6 @@ Notes on some:
   game, with the game paused (the call answers on its next tick) or with a
   game that does not list `hs.eval`. The Scripts tab's expression box sends
   the same call.
-- **Variants of a script.** `doc.open {variant: {script: <starter>}}` (a
-  `rules.get` starter's name, or `open` for the script in the script
-  window) opens a new, unsaved variant of it: the record
-  `variants::portable::record_for` builds. `variant.get`'s `script` is
-  `null` for a record naming none, `{prefix, found: false}` when the
-  editor lacks the script, else `{name, about, scoring_carrier, options,
-  quick}`: each option has `index`, `name`, `label`, `description`,
-  `kind` (`bool`, `int`, `enum`), `value`, `text`, `default` and `quick`,
-  and each `quick` row `label`, `option` and `text`. `variant.set
-  {option, value}` sets one option by its name in the script (a bool as
-  0 or 1, an enum's value as its position from the option's low end); a
-  run of edits to one option is one `doc.undo` step. An unknown option
-  or a value out of range is `INVALID_PARAMS`, a built-in `REFUSED`.
-- **Suggested map variants.** `variant.maps` lists this machine's map
-  variants a game variant may suggest (`{map, name, base, variant,
-  source}`, by map and name). `variant.export {path, maps: [variant id]}`
-  writes a version-2 file whose `maps` are those, in that order, and
-  answers how many; an id not on the list is `INVALID_PARAMS`, and more than
-  eight, or a record that names a script, is refused by name. Without `maps` the file is
-  the version-1 text.
 - **Game type scripts.** `rules.*` drive the one script the Game type
   script window shows (`app/rules_edit.rs`). Each answers its state:
   `title`, `path`, `dirty`, `problems` (each `line`, `col` from 1,
@@ -830,8 +809,8 @@ Notes on some:
 ## Where the owner looks
 
 `view.aim` (`api/aim.rs`) reads where the viewport looks, changing
-nothing. The Chat panel puts its answer in the model's context every
-step ([Chat](agent-api-media.md#chat)).
+nothing: what "here" means when the owner asks the [Chat](../studio-chat.md)
+to place something.
 
 | Field | What it is |
 |---|---|

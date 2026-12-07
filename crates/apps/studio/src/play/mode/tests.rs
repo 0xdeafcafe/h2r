@@ -29,6 +29,7 @@ fn launch_with(variant_file: Option<PathBuf>) -> Launch {
         size: None,
         hold: false,
         walkthrough: false,
+        film: None,
     }
 }
 

@@ -5,13 +5,33 @@ use std::io::BufReader;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use map::{FourCC, Map, TagId, TagQuery};
 use tags::effects::{
     self, EffectTag, TagRef, contrail::Contrail, damage::DamageEffect, decal::Decal,
     effect::Effect, lens::LensFlare, light::Light, movement::ParticleMovement, particle::Particle,
 };
 
-const USAGE: &str = "usage: h2 effect <map-name-or-file> <tag name> [group] [--disc disc.iso]\n       h2 effect --all <map-name-or-file|all> [--disc disc.iso]\n\nPrints a tag of the effects family (effe prt3 pmov jpt! cont deca ligh lens)\nas a tree; effe tags show their parts, particle systems and emitters with\nreferenced tag names. With --all, decodes every tag of those groups in the\nmap (or in all disc maps), follows every outgoing tag reference, prints counts\nand exits non-zero if anything fails to decode or a reference does not resolve\nto a tag of the stated class (or one derived from it).";
+pub(crate) static HELP: Help = Help {
+    name: "h2 effect",
+    usage: &[
+        "h2 effect MAP TAG [GROUP] [--disc <ISO>]",
+        "h2 effect --all <MAP|all> [--disc <ISO>]",
+    ],
+    summary: "Print an effects-family tag as a tree, or check that every one decodes and resolves.",
+    commands: &[],
+    options: &[
+        ("--all", "decode every effe prt3 pmov jpt! cont deca ligh lens tag in MAP, or in every disc map with all; exit 1 on a failure or a bad reference"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+    ],
+    sections: &[],
+    examples: &[
+        "h2 effect 05a_deltaapproach 'effects\\cinematics\\05\\slipspace_open'",
+        "h2 effect 05a_deltaapproach 'effects\\cinematics\\05\\slipspace_open' effe",
+        "h2 effect --all all",
+    ],
+    see: &[],
+};
 
 type M = Map<BufReader<File>>;
 
@@ -93,10 +113,9 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
                 ))
             }
             "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit()
             }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
@@ -104,7 +123,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         (true, [map]) => validate(map, disc),
         (false, [map, tag]) => show(map, tag, None, disc),
         (false, [map, tag, group]) => show(map, tag, Some(group.parse()?), disc),
-        _ => bail!("{USAGE}"),
+        _ => Err(HELP.error("expected MAP and TAG [GROUP], or --all <MAP|all>")),
     }
 }
 
@@ -391,6 +410,11 @@ fn validate(map_name: &str, disc: Option<PathBuf>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use std::path::PathBuf;
 
     /// A tiny invented v8 map holding one `effe` tag whose payload is a

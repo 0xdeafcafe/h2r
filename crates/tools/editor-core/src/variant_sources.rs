@@ -1,7 +1,7 @@
 //! Where the game-variant and playlist tools get their variants: the
 //! setting schema from the source's `mainmenu` map (the built-in model
-//! without one), save names from the XBE (`H2_XBE`, else `default.xbe`
-//! beside the disc image), and the runtime's save storage under the data
+//! without one), save names from the XBE (`H2_XBE`, else the source's own
+//! `default.xbe`: inside the disc image, or beside a folder of maps), and the runtime's save storage under the data
 //! root (docs/formats/variants/variants.md).
 
 use std::path::{Path, PathBuf};
@@ -34,19 +34,19 @@ pub fn schema(source: Option<&MapSource>) -> (Schema, bool) {
     }
 }
 
-/// The XBE to read save names from: `H2_XBE`, else `default.xbe` beside
-/// the source.
-pub fn xbe_path(source: Option<&MapSource>) -> Option<PathBuf> {
+/// The XBE's bytes to read save names from: `H2_XBE`, else the source's
+/// own `default.xbe` ([`MapSource::executable`]: inside the disc image, or
+/// beside a folder of maps).
+pub fn xbe_bytes(source: Option<&MapSource>) -> Option<Vec<u8>> {
     if let Some(p) = std::env::var_os("H2_XBE") {
-        return Some(PathBuf::from(p));
+        return std::fs::read(p).ok();
     }
-    let beside = source?.path().parent()?.join("default.xbe");
-    beside.is_file().then_some(beside)
+    source?.executable().ok().map(|(_, bytes)| bytes)
 }
 
 /// The save names (per game type) from the XBE, when there is one.
 pub fn names(source: Option<&MapSource>) -> Option<XbeNames> {
-    let bytes = std::fs::read(xbe_path(source)?).ok()?;
+    let bytes = xbe_bytes(source)?;
     let xbe = xbe::Xbe::parse(&bytes).ok()?;
     XbeNames::read(&xbe, LANGUAGE).ok()
 }
@@ -67,7 +67,7 @@ pub fn editor(
     let note = if !from_disc {
         Some("no disc: using the built-in setting model")
     } else if store.names.is_none() {
-        Some("no XBE found (set H2_XBE): saved variants can be edited, but not created")
+        Some("no default.xbe in the disc or beside its maps (or set H2_XBE): saved variants can be edited, but not created")
     } else {
         None
     };

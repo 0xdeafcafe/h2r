@@ -193,6 +193,10 @@ The library uses the retail settings list beneath a tab strip and preview. The f
 
 Offline samples are `theater.films`, `theater.film`, `theater.playback` and `theater.pause-menu` in `h2 ui preview`: jumping, divergence, unavailable, empty and filtered states, a summary with no recording, a roster-only film and a two-page roster. The main-menu selection dialog reports `kit.picker` through `ui.screen`. The menu and playback window use [the Theater agent methods](../../extensions/agent/agent-api-modes.md#theater-transport).
 
+## Playing in Studio
+
+Studio plays a film in its one game session with `h2 theater play <film> --editor [--editor-size <W>x<H>]` (`crates/apps/cli/src/theater_cmd.rs`, Studio's `play::launch::Launch::film`). The player's window is hidden and owned by Studio: it keeps running when it loses focus, opens at the size of Studio's picture, and quits when Studio does (`PARENT_ENV`, `watch_parent`). Studio shows its picture through `render.picture` and drives it with the `theater.*` methods; `theater.speed` takes 0.25 to 8 there as everywhere ([films.md](../../apps/studio/films.md)).
+
 ## Sharing and the web
 
 | Action | Result |
@@ -206,4 +210,5 @@ Offline samples are `theater.films`, `theater.film`, `theater.playback` and `the
 - [theater-design.md](theater-design.md): the state track, playback and the determinism test
 - [film-format.md](../film/film-format.md): the files; [input-film.md](../film/input-film.md): the exact-replay encoding
 - [web-viewer.md](../web/web-viewer.md), [replay-fidelity.md](../web/replay-fidelity.md): the Viewer and its track
+- [films.md](../../apps/studio/films.md): Studio's film player and screenshot viewer
 - [theater-research.md](theater-research.md): Halo 3 and the retail engine facts the design rests on

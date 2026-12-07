@@ -5,6 +5,10 @@
 //! undo step with the level collision kept in step, undo and redo, and
 //! save into a package. Every edit is an `Action::Bsp` or
 //! `Action::Model`, the window's own.
+//!
+//! BSP surgery (docs/apps/studio/bsp-surgery.md): `select_connected`,
+//! `select {lasso}`, `snip`, `transform` and `sealed`, every step keeping
+//! the structure sealed or refused whole (`app::bsp_surgery`).
 
 use agent_proto::RpcError;
 use geometry_edit::CollisionState;
@@ -15,6 +19,9 @@ use studio_proto::{code, method as m};
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::bsp_edit::{BspAction, BspStatus, mode_name};
+use crate::app::bsp_surgery::SurgeryAction;
+use geometry_edit::mesh_edit::seal::Seal;
+use geometry_edit::{SnipKind, move_matrix};
 use crate::app::modeling::ModelAction;
 use crate::app::{Action, Doc, Refused};
 
@@ -33,7 +40,7 @@ const fn def(
 }
 
 /// What every call answers: the open area's state.
-const STATE: &str = r#"{"target":"string|null","geometry":"render|both|null (both while edits rebuild the level collision)","area":"string","local":"boolean","mode":"vert|edge|face","selected":"integer","verts":"integer","faces":"integer","ops":"integer","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","class":"unchanged|in_place|grown_raw|grown_blocks","save_refusal":"string|null"}"#;
+const STATE: &str = r#"{"target":"string|null","geometry":"render|both|null (both while edits rebuild the level collision)","area":"string","local":"boolean","mode":"vert|edge|face","selected":"integer","verts":"integer","faces":"integer","ops":"integer","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","class":"unchanged|in_place|grown_raw|grown_blocks","save_refusal":"string|null","sealed":"{sealed:boolean,open:integer,non_manifold:integer}","instance":"{definition,placement}|null"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -52,8 +59,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_MESH_SELECT,
-        "Select in the open area, in `mode` when given (`mode` alone only switches it): `ids` of the mode's kind with `op` (set, add, remove, toggle; default set), or `all`, `none`, `invert`, `coplanar` (the selected faces grown to the faces joined to them in their plane, within `angle` degrees, default 1, and `distance`, default 0.01), or `box` ({lo, hi} in the area's space, the world for a cluster: a vertex inside, an edge or face with every vertex inside). One undo step",
-        r#"{"mode?":"vert|edge|face","ids?":"[integer]","op?":"set|add|remove|toggle","all?":"boolean","none?":"boolean","invert?":"boolean","coplanar?":"boolean","angle?":"number","distance?":"number","box?":"{lo:[x,y,z],hi:[x,y,z]}"}"#,
+        "Select in the open area, in `mode` when given (`mode` alone only switches it): `ids` of the mode's kind with `op` (set, add, remove, toggle; default set), or `all`, `none`, `invert`, `coplanar` (the selected faces grown to the faces joined to them in their plane, within `angle` degrees, default 1, and `distance`, default 0.01), or `box` ({lo, hi} in the area's space, the world for a cluster: a vertex inside, an edge or face with every vertex inside), or `lasso` ({eye, points}: the faces whose every corner, seen from `eye`, falls inside the polygon `points` drawn in a plane in front of it). One undo step",
+        r#"{"mode?":"vert|edge|face","ids?":"[integer]","op?":"set|add|remove|toggle","all?":"boolean","none?":"boolean","invert?":"boolean","coplanar?":"boolean","angle?":"number","distance?":"number","box?":"{lo:[x,y,z],hi:[x,y,z]}","lasso?":"{eye:[x,y,z],points:[[x,y,z]]}"}"#,
         STATE,
         r#"{"all":true}"#,
     ),
@@ -69,6 +76,34 @@ const METHODS: &[MethodDef] = &[
         "Undo the map's last step (with `redo`, redo it): a geometry edit comes back with its collision rebuild",
         r#"{"redo?":"boolean"}"#,
         STATE,
+        "{}",
+    ),
+    def(
+        m::BSP_MESH_SELECT_CONNECTED,
+        "BSP surgery: the selected faces grown over shared edges to the connected piece (a tree, a rock, a pillar), stopping at a crease sharper than `angle` degrees (default 60; null never stops), with `concave` (default true) only at a valley where the piece meets the ground, and with `material` (default true) where the material changes. One undo step",
+        r#"{"angle?":"number|null","concave?":"boolean","material?":"boolean"}"#,
+        STATE,
+        r#"{"angle":60}"#,
+    ),
+    def(
+        m::BSP_MESH_SNIP,
+        "BSP surgery: snip the selected piece. `to` `instance` (default) makes it a new instanced geometry definition placed where it stood, then moved by `translate` and turned `rotate` degrees about up, and caps the hole; `structure` moves it (with `copy`, copies it) within the cluster, caps the old hole and its foot, and stitches a foot landing flat in one face into that face. The structure stays sealed and its collision is rebuilt in step, or the snip is REFUSED with the reason and changes nothing; bsp.mesh.sealed then lists the edges that would have opened. One undo step",
+        r#"{"to?":"instance|structure","translate?":"[x,y,z]","rotate?":"number","copy?":"boolean"}"#,
+        STATE,
+        r#"{"to":"instance"}"#,
+    ),
+    def(
+        m::BSP_MESH_TRANSFORM,
+        "BSP surgery: move the selected piece within the structure by `translate` and `rotate` (degrees about up), or with `copy` place a copy (as bsp.mesh.snip to structure); or with `instance` ({definition, placement}), move that snipped instance's placement, or with `copy` place another. Placements stay rigid with one scale. REFUSED with the reason when the structure would not stay sealed. One undo step",
+        r#"{"translate?":"[x,y,z]","rotate?":"number","copy?":"boolean","instance?":"{definition:integer,placement:integer}"}"#,
+        STATE,
+        r#"{"translate":[0,0,0.5]}"#,
+    ),
+    def(
+        m::BSP_MESH_SEALED,
+        "BSP surgery's seal checker over the open area's structure (its open clusters, welded by position): `open` edges (one face) and `non_manifold` edges (three or more), each as two end points; `refused`, the edges the last refused surgery would have opened; and the pieces snipped to instances with their placements",
+        "{}",
+        r#"{"sealed":"boolean","open":"integer","non_manifold":"integer","open_edges":"[[[x,y,z],[x,y,z]]]","non_manifold_edges":"[[[x,y,z],[x,y,z]]]","refused":"{open_edges,non_manifold_edges}|null","instances":"[{definition,from,faces,placements:[{position,basis,scale}]}]"}"#,
         "{}",
     ),
     def(
@@ -131,7 +166,61 @@ pub fn state_json(s: Option<&BspStatus>, keep: bool) -> Value {
 
 fn state(app: &mut App) -> Value {
     let s = app.bsp_status();
-    state_json(s.as_ref(), app.bsp.keep_collision)
+    let mut v = state_json(s.as_ref(), app.bsp.keep_collision);
+    if let Some(seal) = app.seal_status() {
+        let s = &seal.seal;
+        v["sealed"] = json!({"sealed": s.is_sealed(), "open": s.open.len(), "non_manifold": s.non_manifold.len()});
+    }
+    v["instance"] = match app.surgery.instance {
+        Some((definition, placement)) => json!({"definition": definition, "placement": placement}),
+        None => Value::Null,
+    };
+    v
+}
+
+fn edges_json(s: &Seal) -> Value {
+    json!({"open_edges": s.open, "non_manifold_edges": s.non_manifold})
+}
+
+/// `bsp.mesh.sealed`'s answer.
+fn sealed(app: &App) -> Result<Value, RpcError> {
+    let seal = app
+        .seal_status()
+        .ok_or_else(|| err(code::NO_DOCUMENT, "no area of the level is open (bsp.mesh.pick or area.select)"))?;
+    let s = &seal.seal;
+    let instances: Vec<Value> = app
+        .modeling
+        .session
+        .snipped()
+        .iter()
+        .enumerate()
+        .map(|(i, d)| {
+            let placements: Vec<Value> = d
+                .placements
+                .iter()
+                .map(|p| json!({"position": p.position, "basis": p.basis, "scale": p.scale}))
+                .collect();
+            json!({"definition": i, "from": d.from.id(), "faces": d.mesh.face_count(), "placements": placements})
+        })
+        .collect();
+    Ok(json!({
+        "sealed": s.is_sealed(),
+        "open": s.open.len(),
+        "non_manifold": s.non_manifold.len(),
+        "open_edges": s.open,
+        "non_manifold_edges": s.non_manifold,
+        "refused": seal.refused.as_ref().map(edges_json),
+        "instances": instances,
+    }))
+}
+
+/// The move and turn of `translate` and `rotate`.
+fn moved(p: &P) -> Result<[[f32; 4]; 3], RpcError> {
+    Ok(move_matrix(p.opt_vec3("translate")?.unwrap_or([0.0; 3]), p.opt_f32("rotate")?.unwrap_or(0.0)))
+}
+
+fn surgery(app: &mut App, a: SurgeryAction) -> Result<(), RpcError> {
+    run(app, Action::Bsp(BspAction::Surgery(a)))
 }
 
 fn parse_mode(p: &P) -> Result<Option<SelectMode>, RpcError> {
@@ -194,6 +283,18 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 run(app, Action::Bsp(BspAction::SelectCoplanar))?;
                 return Ok(state(app));
             }
+            if let Some(l) = p.get("lasso") {
+                if !ops.is_empty() {
+                    step(app, t, ops, None)?;
+                }
+                let eye: [f32; 3] = serde_json::from_value(l["eye"].clone())
+                    .map_err(|e| err(code::INVALID_PARAMS, format!("lasso.eye: {e}")))?;
+                let points: Vec<[f32; 3]> = serde_json::from_value(l["points"].clone())
+                    .map_err(|e| err(code::INVALID_PARAMS, format!("lasso.points: {e}")))?;
+                let how = select_how(p)?;
+                surgery(app, SurgeryAction::SelectLasso { eye, points, how })?;
+                return Ok(state(app));
+            }
             let chooses = ["ids", "all", "none", "invert", "box"].iter().any(|k| p.has(k));
             if chooses || ops.is_empty() {
                 ops.push(select_op(app, t, p)?);
@@ -212,6 +313,61 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             run(app, if p.bool("redo")? { Action::RedoDoc(doc) } else { Action::UndoDoc(doc) })?;
             Ok(state(app))
         }
+        m::BSP_MESH_SELECT_CONNECTED => {
+            open(app)?;
+            let c = &mut app.surgery.connected;
+            if p.0.get("angle").is_some_and(Value::is_null) {
+                c.angle = None;
+            } else if let Some(a) = p.opt_f32("angle")? {
+                c.angle = Some(a.clamp(0.0, 180.0));
+            }
+            if p.has("concave") {
+                c.concave_only = p.bool("concave")?;
+            }
+            if p.has("material") {
+                c.material = p.bool("material")?;
+            }
+            surgery(app, SurgeryAction::SelectConnected)?;
+            Ok(state(app))
+        }
+        m::BSP_MESH_SNIP => {
+            open(app)?;
+            let matrix = moved(p)?;
+            let to = match p.opt_str("to")?.unwrap_or("instance") {
+                "instance" if p.bool("copy")? => {
+                    return Err(err(
+                        code::INVALID_PARAMS,
+                        "copy: an instance's copy is another placement (bsp.mesh.transform {instance, copy})",
+                    ));
+                }
+                "instance" => SnipKind::Instance,
+                "structure" => SnipKind::Structure { copy: p.bool("copy")? },
+                other => return Err(err(code::INVALID_PARAMS, format!("to: {other:?} is not instance or structure"))),
+            };
+            surgery(app, SurgeryAction::Snip { to, matrix })?;
+            Ok(state(app))
+        }
+        m::BSP_MESH_TRANSFORM => {
+            let (matrix, copy) = (moved(p)?, p.bool("copy")?);
+            match p.get("instance") {
+                Some(v) => {
+                    let at = |k: &str| {
+                        v.get(k)
+                            .and_then(Value::as_u64)
+                            .map(|n| n as usize)
+                            .ok_or_else(|| err(code::INVALID_PARAMS, format!("instance.{k}: give a whole number")))
+                    };
+                    let (definition, placement) = (at("definition")?, at("placement")?);
+                    surgery(app, SurgeryAction::Place { definition, placement, matrix, copy })?;
+                }
+                None => {
+                    open(app)?;
+                    surgery(app, SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix })?;
+                }
+            }
+            Ok(state(app))
+        }
+        m::BSP_MESH_SEALED => sealed(app),
         m::BSP_MESH_SAVE => {
             let package = p.opt_str("package")?.map(str::to_owned);
             app.save_bsp(package.as_deref())
@@ -233,13 +389,7 @@ fn select_op(app: &App, t: geometry_edit::Target, p: &P) -> Result<MeshOp, RpcEr
     if p.bool("invert")? {
         return Ok(MeshOp::SelectInvert);
     }
-    let how = match p.opt_str("op")?.unwrap_or("set") {
-        "set" => SelectHow::Set,
-        "add" => SelectHow::Add,
-        "remove" => SelectHow::Remove,
-        "toggle" => SelectHow::Toggle,
-        other => return Err(err(code::INVALID_PARAMS, format!("op: {other:?} is not set, add, remove or toggle"))),
-    };
+    let how = select_how(p)?;
     if let Some(b) = p.get("box") {
         let corner = |k: &str| -> Result<[f32; 3], RpcError> {
             serde_json::from_value(b[k].clone()).map_err(|e| err(code::INVALID_PARAMS, format!("box.{k}: {e}")))
@@ -256,6 +406,17 @@ fn select_op(app: &App, t: geometry_edit::Target, p: &P) -> Result<MeshOp, RpcEr
         }),
         None => Err(err(code::INVALID_PARAMS, "give ids, all, none, invert, coplanar or box")),
     }
+}
+
+/// `op`: how a selection joins the one there.
+fn select_how(p: &P) -> Result<SelectHow, RpcError> {
+    Ok(match p.opt_str("op")?.unwrap_or("set") {
+        "set" => SelectHow::Set,
+        "add" => SelectHow::Add,
+        "remove" => SelectHow::Remove,
+        "toggle" => SelectHow::Toggle,
+        other => return Err(err(code::INVALID_PARAMS, format!("op: {other:?} is not set, add, remove or toggle"))),
+    })
 }
 
 /// The elements of `mode`'s kind inside the world box `lo` to `hi`: a

@@ -24,10 +24,12 @@ mod multi;
 mod nav;
 mod props;
 mod read;
+mod slide;
 mod volume_edit;
 pub use area::AreaFrom;
 pub use multi::FieldEdit;
 pub use props::{GROUND_LIFT, yaw_towards};
+pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
 pub use read::{ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map};
 pub use volume_edit::NEW_VOLUME_SIZE;
 
@@ -78,6 +80,9 @@ struct Doc {
     /// A new map (no disc base): `source.bytes` is its whole unedited file,
     /// and a package saved from it carries that file as its first layer.
     derived: bool,
+    /// The map's tag memory as opened: its limit and its `+0x1c`; none for
+    /// a cache type with no known limit.
+    tag_memory: Option<(u32, u32)>,
 }
 
 /// A map shown read-only: triangles and markers with no scenario to edit
@@ -125,22 +130,44 @@ pub struct Drag {
     pub vertical: bool,
 }
 
-/// Why the editor refuses to grow a block while growth is off.
-pub const GROWTH_REFUSAL: &str = "the block is full: growing it needs more tag memory, and the \
-     engine's headroom for that is not established (docs/tools/scenario-edit/scenario-editor.md §6)";
+/// Why the editor refuses to grow a block when the map has no tag memory
+/// left for it (docs/tools/scenario-edit/scenario-editor.md §6, "Tag
+/// memory"): the engine's room for this map type is spent.
+pub const GROWTH_REFUSAL: &str = "the map is out of tag memory: this block can't get bigger until \
+     something else in the map gets smaller (docs/tools/scenario-edit/scenario-editor.md §6)";
 
-/// Why a script table may not outgrow the map's.
-pub const SCRIPT_GROWTH_REFUSAL: &str = "a script table is longer than the map's: growing it \
-     appends a copy to the map's metadata, and the engine's headroom for more tag memory is not \
-     established (docs/tools/scenario-edit/scenario-editor.md §6): turn on Edit > Allow growing full blocks \
-     to do it";
+/// Why the editor refuses to grow a block while the owner has turned
+/// growing off (Edit > Allow growing full blocks).
+pub const GROWTH_OFF: &str = "growing full blocks is turned off: turn on Edit > Allow growing \
+     full blocks to add past what the map had";
+
+/// Why a script table may not outgrow the map's while growth is off.
+pub const SCRIPT_GROWTH_REFUSAL: &str = "a script table is longer than the map's, and growing \
+     full blocks is turned off: turn on Edit > Allow growing full blocks to do it";
 
 /// Why a scenario data reference may not grow past the room its source
 /// had while growth is off.
-pub const DATA_GROWTH_REFUSAL: &str = "the data is longer than it was in the source. Growing it \
-     appends a copy to the map's metadata, and the engine's headroom for more tag memory is not \
-     established (docs/tools/scenario-edit/scenario-editor.md §6): turn on Edit > Allow growing full blocks \
-     to do it";
+pub const DATA_GROWTH_REFUSAL: &str = "the data is longer than it was in the source, and growing \
+     full blocks is turned off: turn on Edit > Allow growing full blocks to do it";
+
+/// The map's tag memory: what the engine reserves for its metadata
+/// (`+0x1c` of the header) against what the map and the edits now use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TagMemory {
+    /// The most `+0x1c` may be for this map type
+    /// (`map::writer::max_metadata_size`).
+    pub limit: u32,
+    /// `+0x1c` of the map as opened.
+    pub source: u32,
+    /// What the edits append to the metadata, page-rounded.
+    pub appended: u32,
+}
+impl TagMemory {
+    /// Bytes still free: negative when the edits are past the limit.
+    pub fn room(&self) -> i64 {
+        i64::from(self.limit) - i64::from(self.source) - i64::from(self.appended)
+    }
+}
 
 /// The editor state over one map.
 pub struct Session {
@@ -219,7 +246,7 @@ impl Session {
             drag: None,
             gesture: None,
             next_key: 1,
-            allow_growth: false,
+            allow_growth: true,
             data_root: content::store::default_data_root(),
             last_package: None,
             scenes: Vec::new(),
@@ -539,6 +566,15 @@ impl Session {
         }
     }
 
+    /// Give the open map a scene of the test's own (a sky model's parts for
+    /// the 3D sky's survey, `app::sky3d`).
+    #[doc(hidden)]
+    pub fn set_scene_for_tests(&mut self, scene: Scene) {
+        if let Some(d) = self.doc.as_mut() {
+            d.scene = Some(Arc::new(scene));
+        }
+    }
+
     /// The structure BSP's triangles, and how many sections failed to load.
     pub fn world(&self) -> (&[Tri], usize) {
         match (&self.doc, &self.reference) {
@@ -766,8 +802,18 @@ impl Session {
         layers: &Layers,
         accepts: impl Fn(usize) -> bool,
     ) -> Option<usize> {
+        self.pick_filtered_volume_t(ray, layers, accepts).map(|(_, i)| i)
+    }
+
+    /// As [`Self::pick_filtered_volume`], with how far along the ray it is entered.
+    pub fn pick_filtered_volume_t(
+        &self,
+        ray: &Ray,
+        layers: &Layers,
+        accepts: impl Fn(usize) -> bool,
+    ) -> Option<(f32, usize)> {
         let shown = |kind: VolumeKind| layers.visible(LayerId::Volume(kind));
-        self.volumes()?.pick_filtered(ray, shown, accepts).map(|(_, i)| i)
+        self.volumes()?.pick_filtered(ray, shown, accepts)
     }
 
     /// The placement under a camera ray, if any.
@@ -803,6 +849,18 @@ impl Session {
         linked: &BTreeSet<(BlockKind, usize)>,
         glyph_visible: impl Fn(BlockKind, usize) -> bool,
     ) -> Option<(BlockKind, usize)> {
+        self.pick_filtered_linked_t(ray, layers, linked, glyph_visible).map(|(_, b, i)| (b, i))
+    }
+
+    /// As [`Self::pick_filtered_linked`], with how far along the ray the
+    /// hit is, to test it against what stands in front of it.
+    pub fn pick_filtered_linked_t(
+        &self,
+        ray: &Ray,
+        layers: &Layers,
+        linked: &BTreeSet<(BlockKind, usize)>,
+        glyph_visible: impl Fn(BlockKind, usize) -> bool,
+    ) -> Option<(f32, BlockKind, usize)> {
         if let Some(scene) = self.scene() {
             return scene.pick_visible(&self.markers, ray, layers, &self.selection(), linked, glyph_visible);
         }
@@ -811,7 +869,7 @@ impl Session {
         }
         let markers = self.markers.iter()
             .filter(|m| layers.placement(m.block) && glyph_visible(m.block, m.index));
-        geometry::pick_glyph(markers, ray).map(|(_, block, index)| (block, index))
+        geometry::pick_glyph(markers, ray)
     }
 
     /// Edits since the last save (undoing back to the saved state clears it).
@@ -836,9 +894,54 @@ impl Session {
     /// merge key).
     pub fn apply(&mut self, command: Command) -> Result<()> {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        let can_grow = command.ops.iter().any(crate::edit::Op::can_grow);
         doc.history.apply(&mut doc.scenario, command)?;
+        // Only an op that adds can need room; a drag's sets never do.
+        if can_grow && self.out_of_room() {
+            let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+            doc.history.undo(&mut doc.scenario)?;
+            self.refresh_markers();
+            return Err(Error::Refused(GROWTH_REFUSAL));
+        }
         self.refresh_markers();
         Ok(())
+    }
+
+    /// The map's tag memory and what the edits so far append to it: the
+    /// headroom growing a block comes out of. `None` for a map of a cache
+    /// type with no known limit (the save still checks the writer's).
+    pub fn tag_memory(&self) -> Option<TagMemory> {
+        let doc = self.doc.as_ref()?;
+        let (limit, source) = doc.tag_memory?;
+        Some(TagMemory { limit, source, appended: doc.scenario.changes().appended_bytes() })
+    }
+    /// Bytes of tag memory still free for growing blocks.
+    pub fn growth_room(&self) -> Option<i64> {
+        self.tag_memory().map(|m| m.room())
+    }
+    fn out_of_room(&self) -> bool {
+        self.growth_room().is_some_and(|r| r < 0)
+    }
+    /// Why a block of `len` elements, whose source held `capacity`, may
+    /// not be written: growing is turned off, or the map has no room for
+    /// the copy. `elem` is an element's size in bytes. `None` when it fits
+    /// in place or in the headroom.
+    pub fn block_growth_refusal(&self, len: usize, capacity: usize, elem: usize) -> Option<&'static str> {
+        if len <= capacity {
+            return None;
+        }
+        if !self.allow_growth {
+            return Some(GROWTH_OFF);
+        }
+        // A block already past its source is already counted once: it
+        // needs one more element. A block that is not needs a whole copy.
+        let need = if len > capacity + 1 { elem } else { len * elem } + 16;
+        self.growth_room().filter(|room| *room < need as i64).map(|_| GROWTH_REFUSAL)
+    }
+    /// [`Self::block_growth_refusal`] for `kind` holding `len` elements.
+    pub fn kind_growth_refusal(&self, kind: BlockKind, len: usize) -> Option<&'static str> {
+        let b = self.scenario()?.block(kind);
+        self.block_growth_refusal(len, b.capacity(), b.entry(0).map_or(0x100, <[u8]>::len))
     }
     pub fn undo(&mut self) -> bool {
         self.step(true)
@@ -870,6 +973,15 @@ impl Session {
             self.volume = None;
         }
         self.refresh_markers();
+        if !undo && matches!(r, Ok(Some(_))) && self.out_of_room() {
+            // A redo that no longer fits (other growth since) is undone again.
+            if let Some(doc) = self.doc.as_mut() {
+                let _ = doc.history.undo(&mut doc.scenario);
+            }
+            self.refresh_markers();
+            self.status = GROWTH_REFUSAL.to_owned();
+            return false;
+        }
         match r {
             Ok(Some(label)) => {
                 self.status = format!("{} {label}", if undo { "undid" } else { "redid" });
@@ -977,7 +1089,7 @@ impl Session {
         }
         state.check(&next)?;
         if !self.allow_growth && state.grows(&next) && !state.grows(&state.now) {
-            return Err(Error::Refused(GROWTH_REFUSAL));
+            return Err(Error::Refused(GROWTH_OFF));
         }
         self.apply(Command {
             label: label.to_owned(),
@@ -991,10 +1103,18 @@ impl Session {
     /// [`Scenario::set_tag_grown`]); refused while growth is off.
     pub fn set_tag_grown(&mut self, grown: Vec<crate::TagGrown>) -> Result<()> {
         if !grown.is_empty() && !self.allow_growth {
-            return Err(Error::Refused(GROWTH_REFUSAL));
+            return Err(Error::Refused(GROWTH_OFF));
         }
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
-        doc.scenario.set_tag_grown(grown)
+        let before = doc.scenario.tag_grown().to_vec();
+        doc.scenario.set_tag_grown(grown)?;
+        if self.out_of_room() {
+            if let Some(doc) = self.doc.as_mut() {
+                let _ = doc.scenario.set_tag_grown(before);
+            }
+            return Err(Error::Refused(GROWTH_REFUSAL));
+        }
+        Ok(())
     }
 
     /// Replace the recordings block's writes (see
@@ -1007,10 +1127,21 @@ impl Session {
         grown: Vec<crate::TagGrown>,
     ) -> Result<()> {
         if !grown.is_empty() && !self.allow_growth {
-            return Err(Error::Refused(GROWTH_REFUSAL));
+            return Err(Error::Refused(GROWTH_OFF));
         }
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
-        doc.scenario.set_recording_changes(patches, grown)
+        let (old_patches, old_grown) = {
+            let (p, g) = doc.scenario.recording_changes();
+            (p.to_vec(), g.to_vec())
+        };
+        doc.scenario.set_recording_changes(patches, grown)?;
+        if self.out_of_room() {
+            if let Some(doc) = self.doc.as_mut() {
+                let _ = doc.scenario.set_recording_changes(old_patches, old_grown);
+            }
+            return Err(Error::Refused(GROWTH_REFUSAL));
+        }
+        Ok(())
     }
 
     /// Replace the cutscene blocks' writes (see
@@ -1034,7 +1165,18 @@ impl Session {
             return Err(Error::Refused(SCRIPT_GROWTH_REFUSAL));
         }
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
-        doc.scenario.set_script_changes(patches, grown)
+        let (old_patches, old_grown) = {
+            let (p, g) = doc.scenario.script_changes();
+            (p.to_vec(), g.to_vec())
+        };
+        doc.scenario.set_script_changes(patches, grown)?;
+        if self.out_of_room() {
+            if let Some(doc) = self.doc.as_mut() {
+                let _ = doc.scenario.set_script_changes(old_patches, old_grown);
+            }
+            return Err(Error::Refused(GROWTH_REFUSAL));
+        }
+        Ok(())
     }
 
     /// Why the scenario's data reference at `pair` (the virtual address of
@@ -1088,8 +1230,11 @@ impl Session {
         if let Some(why) = s.add_refusal(kind) {
             return Some(why);
         }
-        let b = s.block(kind);
-        (!self.allow_growth && b.len() >= b.capacity()).then_some(GROWTH_REFUSAL)
+        if self.scenario()?.block(kind).len() < self.scenario()?.block(kind).capacity() {
+            return None;
+        }
+        let len = self.scenario()?.block(kind).len() + 1;
+        self.kind_growth_refusal(kind, len)
     }
 
     /// Remove an entry (the block's last entry takes its slot), as one undo

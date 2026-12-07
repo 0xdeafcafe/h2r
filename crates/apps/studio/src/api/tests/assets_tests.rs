@@ -646,7 +646,7 @@ fn a_bitmap_tags_thumbnail_needs_the_map_that_holds_it() {
         .call(&mut app, m::ASSET_THUMB, json!({"asset": "tag:bitm:objects\\pixels"}))
         .unwrap_err();
     assert_eq!(e.code, code::NOT_YET, "{}", e.message);
-    assert!(e.message.contains("not in the open map"), "{}", e.message);
+    assert!(e.message.contains("not in the open scenario"), "{}", e.message);
     // The package's PNG item is the Browser's thumbnail too, read from
     // the package's file: a PNG of invented pixels, 3 by 2.
     std::fs::write(

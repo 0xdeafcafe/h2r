@@ -573,7 +573,14 @@ pub struct LightmapArmBlock {
     /// term in place of the `ambient` layer: the open sky's light times
     /// the static world's sky visibility at the fragment
     /// ([`SKY_VISIBILITY_WGSL`]'s `xps_sky_ambient`), for a page with no
-    /// live bounce yet or a BSP with no bundle; `yzw` unused.
+    /// live bounce yet or a BSP with no bundle; `y`: the share of the
+    /// no-bake look (the sky term and the live sun at strength `w`, in the
+    /// sun's colour) the arm's light is mixed with, 0 none, while the
+    /// bounce fades in over it (`xps_lm_nobake`); `z`: the no-bake sky
+    /// term's gain where above 0 (the dial), else 1: the ambient's own
+    /// where `y` is 0 (the sky groups), the no-bake look's alone while a
+    /// fade runs; `w`: the no-bake sun's strength in page units, read
+    /// where `y` is above 0.
     pub a: [f32; 4],
 }
 
@@ -645,6 +652,26 @@ impl LightmapArmBlock {
         self
     }
 
+    /// This block with the live sky term scaled by `gain` (the no-bake
+    /// path's sky dial; 0 or less: 1).
+    pub fn with_sky_gain(mut self, gain: f32) -> Self {
+        self.a[2] = if gain.is_finite() { gain.max(0.0) } else { 0.0 };
+        self
+    }
+
+    /// This block mixed with `share` (0 to 1) of the no-bake look: the
+    /// sky term (at `sky_gain`) and the live sun at `sun` page units in
+    /// the block's sun colour. 0 draws the block's own light alone.
+    pub fn with_nobake_fade(mut self, share: f32, sky_gain: f32, sun: f32) -> Self {
+        let share = if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 };
+        self.a[1] = share;
+        self.a[3] = if share > 0.0 && sun.is_finite() { sun.max(0.0) } else { 0.0 };
+        if share > 0.0 {
+            self = self.with_sky_gain(sky_gain);
+        }
+        self
+    }
+
     /// The block under which the arm draws the stage's own page.
     pub fn retail() -> Self {
         Self::default()
@@ -674,7 +701,9 @@ struct XpsLmArm {
     // page has a shade layer.
     h: vec4f,
     // x: 1 where Dynamic's ambient is the live sky term (xps_sky_ambient),
-    // not the ambient layer.
+    // not the ambient layer; y: the no-bake look's share (xps_lm_nobake);
+    // z: the no-bake sky term's gain where above 0 (the ambient's own only
+    // where y is 0); w: the no-bake sun's strength.
     a: vec4f,
 }
 const XPS_LM_SPREAD: f32 = 4.0;
@@ -810,6 +839,17 @@ fn xps_lm_sun_tint() -> vec3f {
 // The bundle's light, linear in page units, as the retail page's value.
 fn xps_lm_encode(e: vec3f) -> vec3f {
     return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_lm.p.z > 0.5);
+}
+
+// The no-bake look the arm fades out of while the live bounce fades in
+// (docs/engine/native-render/lighting/dynamic-live-gi.md, "No bake"):
+// the sky term (`sky`, at the block's gain) and the live sun at the
+// no-bake strength xps_lm.a.w in the colour of `k` (its luma taken out),
+// linear in page units as the world with no bundle draws it.
+fn xps_lm_nobake(sky: vec3f, sun: vec4f, k: vec3f, n: vec3f, shade: f32) -> vec3f {
+    let luma = dot(k, vec3f(0.299, 0.587, 0.114));
+    let tint = select(vec3f(1.0), k / luma, luma > 1e-6);
+    return sky + xps_lightmap_sun(sun, tint * xps_lm.a.w, n, shade);
 }
 "#;
 
@@ -2170,7 +2210,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             "        let lm_fw = fwidth(cuv * xps_lm.h.xy);\n        let lm_fl = 0.5 * max(lm_fw.x, lm_fw.y);\n"
                         };
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lm_sn = xps_lm_smooth(lm_n, {func}(xps_lm_shade, xps_samp{i}, suv{lod}));\n        let live = xps_lm.p.y > 0.5;\n        let lm_am = select(lm_a, vec4f(xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), 1.0), live && xps_lm.a.x > 0.5);\n        var lit = 1.0;\n        if live {{\n            lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos) * xps_cloud_lit(wpos);\n        }}\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint(), live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_am, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, lm_k, shade);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_am.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, lm_k, shade, lm_baked.w);\n        t{i} = select(page, vec4f(xps_lm_encode(select(e, xps_lm_expose(e), live)), page.a), xps_lm.k.w > 0.5);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lm_sn = xps_lm_smooth(lm_n, {func}(xps_lm_shade, xps_samp{i}, suv{lod}));\n        let live = xps_lm.p.y > 0.5;\n        let lm_sv = xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos);\n        let lm_sg = select(1.0, xps_lm.a.z, xps_lm.a.z > 0.0);\n        let lm_am = select(lm_a, vec4f(lm_sv * select(lm_sg, 1.0, xps_lm.a.y > 0.0), 1.0), live && xps_lm.a.x > 0.5);\n        var lit = 1.0;\n        if live {{\n            lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos) * xps_cloud_lit(wpos);\n        }}\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_k = xps_lm.k.rgb * select(vec3f(1.0), xps_lm_sun_tint(), live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_sn, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_am, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, lm_k, shade);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_am.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, lm_k, shade, lm_baked.w);\n        var lm_out = xps_lm_encode(select(e, xps_lm_expose(e), live));\n        if live && xps_lm.a.y > 0.0 {{\n            lm_out = mix(lm_out, xps_lm_expose(xps_lm_nobake(lm_sv * lm_sg, lm_s, lm_k, {n}, shade)), min(xps_lm.a.y, 1.0));\n        }}\n        t{i} = select(page, vec4f(lm_out, page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
                             layer("xps_lm_red"),

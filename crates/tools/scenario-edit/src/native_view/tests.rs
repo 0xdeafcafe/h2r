@@ -488,78 +488,27 @@ fn a_base_look_that_cannot_be_translated_is_named() {
     assert_eq!(load.base_fallback(), Some("placement 4 has no model rows"));
 }
 
-/// In the Game mode a part its material's layer-3 pass takes draws that
-/// pass (a part with no base map too); every other drawn part draws its
-/// base look. The other modes draw the base look alone.
+/// A load built from images has no game world: every mode draws the base
+/// look, and what is picked and counted is what it shows (the parts with a
+/// base map).
 #[test]
-fn the_game_mode_draws_layer_3_where_it_compiled() {
+fn a_load_with_no_game_world_draws_the_base_look_in_every_mode() {
     let w = world(&[(0, true), (1, false), (2, true)]);
     let base: HashMap<u16, Image> = [0u16, 1]
         .into_iter()
         .map(|m| (m, Image::solid([m as u8; 4])))
         .collect();
     let pages = HashMap::from([(PAGE, Image::solid([128; 4]))]);
-    let mut load = NativeLoad::new(TagId(7), w.clone(), base, pages);
-    let mut layer3 = layers_load::Layer3::default();
-    for d in w.draws.iter().filter(|d| d.material != 1) {
-        layer3.data.parts.push((
-            (d.owner, d.part),
-            // One BSP material can have a separate vertex-lit program slot.
-            (d.first_index, d.index_count, d.lightmap, d.material + 10),
-        ));
+    let load = NativeLoad::new(TagId(7), w, base, pages);
+    assert!(load.game().is_none());
+    for lighting in [Lighting::Game, Lighting::Flat] {
+        assert_eq!(load.triangles(lighting).len(), 4, "two quads");
+        assert_eq!(load.stats(lighting).draws, 2);
     }
-    let plan = StaticLayer { parts: layer3.data.parts.clone(), ..Default::default() };
-    load.layers = Some(Arc::new(NativeLayers {
-        view: LayersView::default(),
-        world: w,
-        images: StageImages::new(),
-        layer3,
-        plans: BTreeMap::from([(BASE_LAYER, plan)]),
-    }));
-    let keys = |layer3: Option<&StaticLayer>| -> Vec<PassKey> {
-        base_parts(&load, layer3)
-            .into_iter()
-            .map(|(_, k)| k)
-            .collect()
-    };
-    // Material 2 has no base map: only layer 3 draws it, and it picks.
-    let own: Vec<u16> = load
-        .layer3_only(Lighting::Game)
-        .iter()
-        .map(|d| d.material)
-        .collect();
-    assert_eq!(own, [2]);
-    assert_eq!(load.triangles(Lighting::Game).len(), 6, "three quads");
-    // The other modes draw the base look alone: what is picked and
-    // counted is what they show.
-    assert!(load.layer3_only(Lighting::Flat).is_empty());
-    assert_eq!(load.triangles(Lighting::Flat).len(), 4, "two quads");
-    assert_eq!(load.stats(Lighting::Flat).draws, 2);
-    assert_eq!(load.stats(Lighting::Game).draws, 3);
-    let data = &load.layers().unwrap().plans[&BASE_LAYER];
+    let keys: Vec<PassKey> = base_parts(&load).into_iter().map(|(_, k)| k).collect();
     assert_eq!(
-        keys(Some(data)),
-        [
-            PassKey::Layer3(10),
-            PassKey::Base {
-                material: 1,
-                lit: false
-            },
-            PassKey::Layer3(12),
-        ]
-    );
-    assert_eq!(
-        keys(None),
-        [
-            PassKey::Base {
-                material: 0,
-                lit: true
-            },
-            PassKey::Base {
-                material: 1,
-                lit: false
-            },
-        ]
+        keys,
+        [PassKey::Base { material: 0, lit: true }, PassKey::Base { material: 1, lit: false }]
     );
 }
 
@@ -1986,11 +1935,11 @@ fn disc_ascension_draws_layer_1_and_binds_its_layer_3_consumers() {
     assert!(draws > 0, "layer 1 submitted no draws: {refused:?}");
     assert!(load.base_fallback().is_none(), "{:?}", load.base_fallback());
     assert!(!refused.keys().any(|why| why.starts_with("layer 3: engine textures:")), "{refused:?}");
-    let slots = world.base.as_ref().unwrap().names.as_ref().unwrap().keys();
-    assert!(consumers.iter().any(|&m| {
-        let own = format!("layer 3: material {m} (own pass):");
-        slots.contains(&PassKey::Layer3(m)) && refused.keys().all(|why| !why.starts_with(&own))
-    }), "no stage 0 target 1 consumer bound and drew its own pass: {refused:?}");
+    // Layer 3 is the game's world: its programs, the consumers among them.
+    assert!(world.draws_game_world(), "{refused:?}");
+    let game = load.game().expect("a map's load has the game's world");
+    assert!(game.programs.values().any(|p| p.texaccum_stages()[0]), "no stage 0 target 1 consumer compiled: {:?}", game.refused);
+    assert!(!refused.keys().any(|why| why.starts_with("layer 3: the game's world draws nothing")), "{refused:?}");
 }
 
 /// The parts of every layer the game's layer upload

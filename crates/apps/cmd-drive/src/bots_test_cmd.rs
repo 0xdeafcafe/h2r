@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 
 use crate::bots_drive::Driver;
 use crate::bots_progress;
@@ -31,89 +32,64 @@ use crate::coop_test_cmd::{self, Game, Supervisor};
 use crate::coop_verdict::Roles;
 use crate::live_cmd::{Client, LIVE_DIR_ENV};
 
-const USAGE: &str = "usage:
-  h2 bots test [--disc ISO] [--count N] [--map NAME] [--keep] [--timeout SECS]
-               [--wait-clang] [--settings-from DIR] [--root DIR] [--out DIR]
-               [--server-port N] [--no-drive] [--dry-run] [--agent-socket PATH]
-               [--logs DIR] [--title TEXT]
-               [-- <more h2 play arguments>]
-  h2 bots test --clankermatch [--playlist slayer|teams|doubles] [the same,
-               but --count and --map]
-  h2 bots verdict <bots.log>
+static HELP_TEST: Help = Help {
+    name: "h2 bots test",
+    usage: &[
+        "h2 bots test [--disc <PATH>] [--count <N>] [--map <MAP>] [OPTIONS] [-- <PLAY ARGS>]",
+        "h2 bots test --clankermatch [--playlist <slayer|teams|doubles>] [OPTIONS]",
+    ],
+    summary: "Run Clankers in a Live custom game on this Mac with no one at the controller, then judge the log.",
+    commands: &[],
+    options: &[
+        ("--disc <PATH>", "the disc .iso (default: H2_DISC)"),
+        ("--count <N>", "Clankers in the game, 1 to 15 (default 5)"),
+        ("--map <MAP>", "the map the drive picks in Game Setup, e.g. lockout"),
+        ("--clankermatch", "run Clankermatch, not a custom game (no --count or --map)"),
+        ("--playlist <NAME>", "slayer, teams or doubles; implies --clankermatch (default slayer)"),
+        ("--timeout <SECS>", "give up after this long (default 360; 900 with --no-drive)"),
+        ("--no-drive", "press nothing; drive the menus yourself over the agent socket"),
+        ("--keep", "keep run data and leave the game open until it closes"),
+        ("--dry-run", "print the game's command line and start nothing"),
+        ("--wait-clang", "wait for clang's build of --out and run that tier"),
+        ("--settings-from <PATH>", "take [graphics] from this data root (default: the one `h2 play` uses)"),
+        ("--root <PATH>", "where run data and logs go (default: $TMPDIR/h2-bots-test)"),
+        ("--out <PATH>", "the game image folder, built first if empty"),
+        ("--server-port <N>", "the in-process Live server's port (default 8077)"),
+        ("--agent-socket <PATH>", "the game's agent socket (default: a temp path)"),
+        ("--logs <PATH>", "the log folder (default: <root>/logs/<time>)"),
+        ("--title <TEXT>", "the game window's title"),
+        ("-- <PLAY ARGS>", "everything after is passed to `h2 play`"),
+    ],
+    sections: &[
+        (
+            "FILES",
+            &[
+                ("<logs>/bots.log", "the merged log the verdict reads"),
+                ("<logs>/Tester.log", "the game's whole stderr"),
+                ("<logs>/progress.json", "checks, phase, map and last lines; poll it"),
+            ],
+        ),
+        ("ENVIRONMENT", &[("H2_DISC", "the disc to read, when --disc is not given")]),
+        ("EXIT STATUS", &[("non-zero", "a check failed or the run timed out")]),
+    ],
+    examples: &[
+        "h2 bots test --count 5 --map lockout",
+        "h2 bots test --clankermatch --playlist teams",
+        "h2 bots test --no-drive --keep",
+    ],
+    see: &["docs/live/bots/bots.md"],
+};
 
-Clankers in a Live custom game on this Mac, with no one at the controller
-(docs/live/bots/bots.md, \"Testing\"). Starts a Live server in this process on
-127.0.0.1:--server-port (8077) with a throwaway store, makes the account
-Tester on it, and opens one `h2 play` window signed in as Tester with
-Clankers On and Count --count (5 by default: phantoms all, peers of this
-machine's session), set for this run with `--set`. The window builds the
-game into --out first if --out has none (as `h2 play` does).
---wait-clang runs clang's full build (`h2 play --tier clang`): it waits
-for a background clang build of --out that is still writing its log,
-then builds clang's module in the foreground if it is not current, never
-the Cranelift fast tier. The game takes the [graphics] settings (video,
-frame rate, render scale) of --settings-from's settings.toml (the data
-root `h2 play` uses by default), so it renders as your own game does.
---timeout counts from the game's agent socket coming up, so a build
-before that is not counted. It is 360 s, or 900 s with --no-drive: a
-drive by hand (or by a model) needs longer.
-
---no-drive: launches and watches as above but presses nothing; the
-scripted driver is off. It prints the agent socket and a hint at the
-start, and you (or a model over `h2 agent --socket <sock> ui`, `frame
-snap 1`, `press <button>`) drive the menus. The verdict is the same.
-
-Either way <logs>/progress.json is rewritten whenever it changes: the
-checks as pass, pending (fail once the run has ended), the phase, mode
-and map, the last `ui:` line and the last `bots:` or `clankers:` line.
-Poll that one file to know what to do next.
-
-Without --no-drive nobody presses anything: the game prints its menu screen (H2_UI_WATCH=1)
-and this process presses over its agent socket, each press on a screen or
-line it waited for: A through the title screen and the new profile's
-dialogs, Xbox Live from the main menu's row (A on the sign-in's dialogs),
-Custom Game, then, once the phantoms are in the lobby (or after 90 s),
-Start Game. Every press is a `bots-drive:`
-line.
-
-It watches the game's lines, the agent API's phase and map, and the Live
-server's session and game record, and stops once every check has passed
-or after --timeout (360 s). The verdict lists each check, passed or
-failed, with the log lines that explain it, and names the first failure:
-signed in; Clankers on; on Xbox Live (not Split Screen or System Link);
-hosting a Live custom game (the session advertised); the Live roster; the
-Clankers phantoms seated; gameplay on a map (--map NAME: the driver picks it in
-the lobby's Game Setup, then this checks it); the phantoms joined the
-pregame lobby; the session holding 1 + count players; the game record's bots (bot: true).
-It exits non-zero when a check failed.
-
-The merged log (bots.log) and the game's whole stderr (Tester.log) go to
-<root>/logs/<time>/, printed at the start and the end. The game's data,
-Live directory and the server's store are under <root>/run-<time>/ and
-are deleted at the end unless --keep, which also leaves the game open
-(and this process with it, for the Live server) until its window closes.
---root defaults to $TMPDIR/h2-bots-test. --agent-socket, --logs and --title
-set the game's agent socket, the log directory and the window title (`h2 lab
-run --bots` uses them). --dry-run prints the game's
-command line and starts nothing.
-
---clankermatch (or --playlist NAME, which implies it): Clankermatch
-instead of a custom game. Clankers is Off (`--set clankers.enabled=false`);
-the server's built-in lineup has the clanker playlists (--playlist picks
-slayer for Clanker Rumble, teams for Clanker Slayer or doubles for Clanker Doubles;
-slayer by default), and the run stops at once if the server does not mark the one
-asked for. The drive goes Xbox Live, row 2 (Clankermatch), the
-playlist's row, A, then waits: the search, the lobby this console hosts,
-the phantoms joining it (a Clankermatch's bots are all phantoms, never in
-the party), the countdown, the game (to its end: 6 to 8
-minutes) and back out, B until no session is hosted. The checks: signed
-in; the clanker hoppers (server and game); the Clankermatch row's
-playlists; the clanker search; the search ending with this console
-hosting; no bot signed in on a controller port (none in the party); the
-phantoms rostered as bot accounts; the lobby at the playlist's fewest
-players; the countdown and start; gameplay; the phantoms joining the
-lobby before the start; the game record (kind clankermatch, bot: true); the bots
-leaving after the game. --timeout is 900 s (1200 with --no-drive).";
+static HELP_VERDICT: Help = Help {
+    name: "h2 bots verdict",
+    usage: &["h2 bots verdict <LOG>"],
+    summary: "Print the verdict of a bots.log again.",
+    commands: &[],
+    options: &[],
+    sections: &[("EXIT STATUS", &[("non-zero", "a check in the log failed")])],
+    examples: &["h2 bots verdict /tmp/h2-bots-test/logs/20261207-101500/bots.log"],
+    see: &["docs/live/bots/bots.md"],
+};
 
 pub const TAG: &str = "Tester";
 const DEFAULT_COUNT: usize = 5;
@@ -211,14 +187,14 @@ pub fn parse(args: Vec<String>, env: impl Fn(&str) -> Option<String>) -> Result<
             let log = it
                 .next()
                 .filter(|a| !a.starts_with('-'))
-                .with_context(|| format!("verdict takes a bots.log\n\n{USAGE}"))?;
+                .ok_or_else(|| HELP_VERDICT.error("verdict takes a bots.log"))?;
             if let Some(a) = it.next() {
-                bail!("unexpected {a:?}\n\n{USAGE}");
+                return Err(HELP_VERDICT.unknown(&a));
             }
             return Ok(Cmd::Verdict(PathBuf::from(log)));
         }
-        Some(other) => bail!("unknown `h2 bots {other}`\n\n{USAGE}"),
-        None => bail!("{USAGE}"),
+        Some(other) => return Err(HELP_TEST.error(format!("unknown `h2 bots {other}`"))),
+        None => return Err(HELP_TEST.error("expected `test` or `verdict`")),
     }
     let mut disc = env("H2_DISC").map(PathBuf::from);
     let mut count = None;
@@ -293,18 +269,17 @@ pub fn parse(args: Vec<String>, env: impl Fn(&str) -> Option<String>) -> Result<
             "--wait-clang" => wait_clang = true,
             "--settings-from" => settings_from = Some(PathBuf::from(value("--settings-from")?)),
             "--" => play_args.extend(it.by_ref()),
-            "-h" | "--help" => bail!("{USAGE}"),
-            _ => bail!("unexpected {a:?}\n\n{USAGE}"),
+            _ => return Err(HELP_TEST.unknown(&a)),
         }
     }
     if clankermatch.is_some() && (count.is_some() || map.is_some()) {
-        bail!(
+        return Err(HELP_TEST.error(
             "--count and --map are the custom game's: Clankermatch's playlist sets the bots and \
-             the map\n\n{USAGE}"
-        );
+             the map",
+        ));
     }
     let count = count.unwrap_or(DEFAULT_COUNT);
-    let disc = disc.with_context(|| format!("no disc: --disc ISO or H2_DISC\n\n{USAGE}"))?;
+    let disc = disc.ok_or_else(|| HELP_TEST.error("no disc: --disc ISO or H2_DISC"))?;
     let root = root.unwrap_or_else(|| {
         env("TMPDIR")
             .filter(|t| !t.is_empty())
@@ -475,6 +450,13 @@ pub fn plan(opts: &Opts, server: &str, run: &Path, agent: &Path) -> Game {
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
+    let own = match args.first().map(String::as_str) {
+        Some("verdict") => &HELP_VERDICT,
+        _ => &HELP_TEST,
+    };
+    if args.iter().take_while(|a| *a != "--").any(|a| a == "-h" || a == "--help") {
+        own.exit();
+    }
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     match parse(args, env)? {
         Cmd::Verdict(log) => {
@@ -1089,3 +1071,13 @@ fn wait_for_background_clang(out: &Path, interrupted: &std::sync::atomic::Atomic
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // The `h2 play` arguments the harness builds for each game, not flags of this command.
+        const PLAY_ARGS: &[&str] = &["--data", "--gamertag", "--live-server", "--no-halo1", "--no-mappack", "--set", "--tier"];
+        cli_help::assert_help_documented!([super::HELP_TEST, super::HELP_VERDICT], PLAY_ARGS);
+    }
+}

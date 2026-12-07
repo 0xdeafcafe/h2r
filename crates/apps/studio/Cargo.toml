@@ -1,6 +1,6 @@
 [package]
 name = "studio"
-description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game variants, playlists"
+description = "h2-editor: the editor suite on Dear ImGui (docking) + wgpu + winit: scenario placements, game type scripts, playlists"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -25,7 +25,7 @@ default = ["native", "decline"]
 native = [
     "dear-imgui-rs/test-engine",
     "dep:mem-watch", "dep:dear-imguizmo", "dep:gfx", "dep:pollster", "dep:png", "dep:portable-pty",
-    "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:workspace",
+    "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
     "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:assets", "dep:audio",
@@ -33,7 +33,7 @@ native = [
     "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:firefight-kit",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:studio-proto", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:frame-types",
+    "dep:studio-proto", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -79,6 +79,8 @@ content = { workspace = true, optional = true }
 # The Light lens's lightmap recipe and the live bounce beside a bundle
 # (src/app/light_recipe.rs, src/app/light_bake.rs).
 level-packs = { workspace = true, optional = true }
+# The background lighting bake's dirty model and scheduler (src/app/light_bake_auto.rs).
+level-light = { path = "../../engine/level-light", default-features = false, optional = true }
 # The browser's package set (src/app/assets.rs): `GameSet`, edit files.
 workspace = { path = "../../tools/workspace", optional = true }
 editor-core = { path = "../../tools/editor-core", optional = true }
@@ -114,6 +116,9 @@ h1-view = { path = "../../games/h1-view", optional = true }
 # the renderer they come from.
 h1-render = { path = "../../games/h1-render", optional = true }
 native-render = { path = "../../engine/native-render", optional = true }
+# The renderer's parameters Studio holds itself, the Environment tool's values
+# (src/play/engine.rs, `Engine::set_param`), and the map's sky light put in force.
+hot-render = { path = "../../platform/hot-render", optional = true }
 # A map's saved time of day and its world (src/app/environment.rs).
 sky-light = { path = "../../platform/sky-light", optional = true }
 # The cloud layer's fields and their defaults, for the inspector's Clouds
@@ -123,6 +128,8 @@ sky-clouds = { path = "../../platform/sky-clouds", optional = true }
 # projection the cloud march and the editor's handles share
 # (src/app/clouds_view.rs).
 frame-types = { path = "../../platform/frame-types", optional = true }
+# The World viewport's picture through the game's renderer (src/viewport/level.rs).
+level-frame = { path = "../../engine/level-frame", optional = true }
 # The converted map card's PNG.
 assets = { workspace = true, optional = true }
 map.workspace = true
@@ -153,10 +160,17 @@ xbe = { workspace = true, optional = true }
 # The UI Screens tool: our game screens' pages, preview and checks
 # (boot::ui_kit; docs/extensions/game/ui-builder.md).
 boot = { workspace = true, optional = true }
+# Films & Screenshots reads the film header (docs/apps/studio/films.md).
+film = { path = "../../live/film", optional = true }
 # Home's content sections (src/app/content_sources.rs): the disc folder's
 # scan, and the installer `h2 ark` runs, as a console job.
 cmd-import = { path = "../cmd-import", optional = true }
 ark-install = { path = "../ark-install", optional = true }
+# The Open level picker's sources: the registry and the games' finders
+# (src/app/level_catalog.rs; docs/dev/multi-game.md, "Level sources").
+level-sources = { path = "../../tools/level-sources", optional = true }
+h1-store = { path = "../../games/h1-store", optional = true }
+h3-map = { path = "../../games/h3-map", optional = true }
 # The Navigation layers (src/app/bot_nav.rs): the bots' nav cache files,
 # their builder, their spot files and the superbounce formats. `boot`
 # already depends on both, so they add no crate to the build.
@@ -189,8 +203,7 @@ plan-gen = { path = "../../tools/plan-gen", optional = true }
 # its orientation applied (app/plan_draft.rs; docs/apps/studio/concepts.md).
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"], optional = true }
 dev-texture = { path = "../../formats/dev-texture", optional = true }
-# The map variants on this machine a game variant may suggest
-# (`forge::files::variants::suggestable`; src/api/variants.rs).
+# Forge map variants (src/app/forge_variants.rs).
 forge = { workspace = true, optional = true }
 # AI ground built over the open map (src/app/ground.rs): GM1's build.
 firefight-kit = { path = "../../tools/firefight-kit", optional = true }

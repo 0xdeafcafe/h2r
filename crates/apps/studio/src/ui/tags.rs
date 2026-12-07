@@ -29,7 +29,7 @@ use crate::viewport::Gpu;
 #[path = "disc.rs"]
 mod disc;
 #[path = "tag_preview.rs"]
-pub(super) mod preview;
+pub(crate) mod preview;
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
@@ -172,6 +172,10 @@ fn edit_line(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, access: &Acc
     if let Some(map) = app.browsing().map(str::to_owned) {
         ui.align_text_to_frame_padding();
         ui.text_disabled(format!("Viewing in {map}"));
+        // The reason a browsed tag is read only is this text's tooltip, not a pill of its own.
+        if let Access::Read(why) | Access::None(why) = access {
+            ui.set_item_tooltip(*why);
+        }
         edit_elsewhere(ui, app, st, key, true, actions);
         return true;
     }
@@ -214,7 +218,7 @@ fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scop
             icon::MAP,
             Some(Scope::Everywhere),
             format!(
-                "This map: edits to this tag apply to {m} only. They are kept in {package} as a patch for {m}.\n\
+                "This scenario: edits to this tag apply to {m} only. They are kept in {package} as a patch for {m}.\n\
                  Click to apply them to every map that uses the tag ({maps})."
             ),
         ),
@@ -222,14 +226,14 @@ fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scop
             icon::LAYERS,
             Some(Scope::Level(m.clone())),
             format!(
-                "All maps: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}.\n\
+                "All scenarios: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}.\n\
                  Click to apply them to {m} only."
             ),
         ),
         (Scope::Everywhere, None) => (
             icon::LAYERS,
             None,
-            format!("All maps: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}."),
+            format!("All scenarios: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}."),
         ),
     };
     let on = matches!(scope, Scope::Everywhere);
@@ -241,7 +245,7 @@ fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scop
     // A tag one map alone holds says so: an edit reaches that map only,
     // whatever the scope.
     if let Some(text) = app.sharing_text(key, here.as_deref()).filter(|t| !t.starts_with("shared")) {
-        let label = if text == "This map only" { text } else { format!("Only in {}", &text["only in ".len()..]) };
+        let label = if text == "This scenario only" { text } else { format!("Only in {}", &text["only in ".len()..]) };
         ui.same_line_with_spacing(0.0, 4.0);
         // The head's two asks stand at the right: the mark shows while it clears them.
         if ui.content_region_avail()[0] < theme::caption_width(ui, &label) + 2.0 * theme::BADGE_PAD + 180.0 {
@@ -249,7 +253,7 @@ fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, scope: Scop
             return;
         }
         theme::badge(ui, theme::DIM, &label);
-        ui.set_item_tooltip("No other map holds this tag: an edit changes this map alone");
+        ui.set_item_tooltip("No other map holds this tag: an edit changes this scenario alone");
     }
 }
 
@@ -588,7 +592,7 @@ fn dedicated_editor(
         ui.button(label)
     };
     if !enabled {
-        ui.set_item_tooltip("This map is open to browse its tags: open it as a map to edit here");
+        ui.set_item_tooltip("This map is open to browse its tags: open it as the scenario to edit here");
     }
     if !clicked {
         return;
@@ -747,7 +751,7 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
     let (uses, used_by) = match st.browser.links(app, tag) {
         disc::DiscLinks::Ready { uses, used_by, incomplete } => {
             if incomplete {
-                waiting = Some("The reference scan of this map is incomplete.".to_owned());
+                waiting = Some("The reference scan of this scenario is incomplete.".to_owned());
             }
             ((uses.len(), disc_rows(uses, false)), (used_by.len(), disc_rows(used_by, true)))
         }
@@ -836,7 +840,7 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
                 open = Some((i, g.id, true, false));
             }
             if g.id == "maps" {
-                ui.set_item_tooltip(format!("{} · Click opens this map with the tag selected", row.tip));
+                ui.set_item_tooltip(format!("{} · Click opens this scenario with the tag selected", row.tip));
             } else {
                 ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd or middle-click opens a tab", row.tip));
             }
@@ -1022,60 +1026,41 @@ fn tag_fields(
         }
         st.focus = focus;
     }
-    // The filter row sits above the rows: Search fields, Changed only and
-    // Show unnamed fields together.
+    // The filter row sits above the rows: Search fields, then one Filter
+    // menu (Changed only, Show unnamed fields, and the lists' open and fold).
     let mut settings = st.panel.settings.clone();
-    // The search takes the row; the two filters follow it on the same row
-    // when they fit, else on the next. The expand and collapse buttons
-    // end the search row.
-    const TOGGLE_GAP: f32 = 16.0;
-    let spacing = ui.clone_style().item_spacing()[0];
-    let box_width = |label: &str| ui.calc_text_size(label)[0] + 24.0;
-    let filters = box_width("Changed only") + box_width("Show unnamed fields") + 2.0 * TOGGLE_GAP;
-    let avail = ui.content_region_avail()[0];
     let lists = st.panel.expandable(id);
-    let buttons = if lists { 2.0 * crate::theme::control_h() + spacing } else { 0.0 };
-    // The filters share the search's row only when the search keeps 320
-    // points; else they take a row of their own under it.
-    let beside = avail - filters - buttons >= 320.0;
-    // The buttons first, at the right end of the row; the search then
-    // starts the row where it began.
-    let start = ui.cursor_screen_pos();
-    let mut expand = None;
-    if lists {
-        ui.set_cursor_screen_pos([start[0] + avail - buttons + spacing, start[1]]);
-        if crate::theme::chevrons_button(ui, "form-expand", "Open every list of this element", true) {
-            expand = Some(fields::form::Expand::All);
-        }
-        ui.same_line();
-        if crate::theme::chevrons_button(ui, "form-collapse", "Fold every list of this element, and the lists inside them", false) {
-            expand = Some(fields::form::Expand::None);
-        }
-        ui.set_cursor_screen_pos(start);
-    }
+    let active = usize::from(settings.changed) + usize::from(settings.unnamed);
+    let label = if active > 0 { format!("Filter \u{b7} {active}") } else { "Filter".to_owned() };
+    let avail = ui.content_region_avail()[0];
+    let menu_w = super::controls::menu_width(ui, &label);
     super::interact::find_here(ui, super::interact::Panel::Fields);
-    crate::theme::search(
+    crate::theme::search(ui, "##field-search", "Search fields", &mut settings.search, (avail - menu_w).max(120.0));
+    ui.same_line();
+    let mut expand = None;
+    if let Some(_menu) = super::controls::menu(
         ui,
-        "##field-search",
-        "Search fields",
-        &mut settings.search,
-        if beside { avail - filters - buttons } else { avail - buttons },
-    );
-    if beside {
-        ui.same_line_with_spacing(0.0, TOGGLE_GAP);
-    }
-    crate::theme::checkbox(ui, "Changed only", &mut settings.changed);
-    if ui.is_item_hovered() {
-        ui.set_item_tooltip("The fields that differ from the loaded file, lists included");
-    }
-    if ui.item_rect_max()[0] + TOGGLE_GAP + box_width("Show unnamed fields")
-        <= ui.cursor_screen_pos()[0] + ui.content_region_avail()[0]
-    {
-        ui.same_line_with_spacing(0.0, TOGGLE_GAP);
-    }
-    crate::theme::checkbox(ui, "Show unnamed fields", &mut settings.unnamed);
-    if ui.is_item_hovered() {
-        ui.set_item_tooltip("Open every element's Unnamed fields group");
+        &label,
+        "field-filter",
+        "Changed only, unnamed fields, and open or fold every list",
+    ) {
+        crate::theme::checkbox(ui, "Changed only##filter-changed", &mut settings.changed);
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip("The fields that differ from the loaded file, lists included");
+        }
+        crate::theme::checkbox(ui, "Show unnamed fields##filter-unnamed", &mut settings.unnamed);
+        if ui.is_item_hovered() {
+            ui.set_item_tooltip("Open every element's Unnamed fields group");
+        }
+        if lists {
+            ui.separator();
+            if ui.selectable_config("Open every list").build() {
+                expand = Some(fields::form::Expand::All);
+            }
+            if ui.selectable_config("Fold every list").build() {
+                expand = Some(fields::form::Expand::None);
+            }
+        }
     }
     if let Some(what) = expand {
         st.panel.apply_expand(id, &mut settings, what);
@@ -1235,6 +1220,9 @@ impl<'a> TagHeader<'a> {
     fn draw_status(&self, ui: &Ui, inline: bool) -> bool {
         let mut drawn = inline;
         match self.access {
+            // A browsed map's tags are read only by being browsed: the edit
+            // line already says so.
+            Access::Read(_) if self.browsed.is_some() => {}
             Access::Read(why) => status_chip(ui, &mut drawn, "Read only", why),
             Access::None(why) => {
                 if drawn {

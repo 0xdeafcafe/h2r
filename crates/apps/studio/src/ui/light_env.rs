@@ -15,7 +15,6 @@ use super::controls::{self, Dial, Mark, Thumb, ToolItem};
 use crate::app::App;
 use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, SunAt};
-use crate::play::engine::Lighting;
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
 
@@ -51,7 +50,7 @@ fn say(app: &mut App, said: Option<String>) {
 /// day as tiles. With no map it says why and draws nothing else.
 pub(super) fn day(ui: &Ui, app: &mut App) {
     if let Err(why) = env::ensure(app) {
-        theme::empty_inline(ui, theme::icon::MAP, "No map open", &why, None);
+        theme::empty_inline(ui, theme::icon::MAP, "No scenario open", &why, None);
         return;
     }
     let kind = app.pairing.environment.draft.kind;
@@ -112,13 +111,11 @@ fn sky_own(app: &mut App) -> Option<String> {
     {
         return Some(why);
     }
+    crate::app::environment_undo::note_draft(app);
     let draft = &mut app.pairing.environment.draft;
     draft.hour = None;
     draft.sun = None;
-    if app.pairing.published.is_some() {
-        return env::apply(app).err();
-    }
-    None
+    env::apply(app).err()
 }
 
 /// The cloud covers as tiles, each the sky now under that much cloud.
@@ -174,12 +171,11 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
             ui,
             theme::icon::SCROLL,
             "The script moves the sun",
-            "This map's script sets the time of day, so the sun is not set here.",
+            "This scenario's script sets the time of day, so the sun is not set here.",
             None,
         );
         return;
     }
-    let paired = app.pairing.published.is_some();
     let [mut yaw, mut pitch] = sun_angles(app, now);
     let mut strength = app.pairing.environment.draft.strength;
     let mut playing = app.pairing.environment.playing();
@@ -234,9 +230,6 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
         said = env::set_hour(app, at * 24.0).err();
     }
     ui.set_item_tooltip("The sun's height over the day: drag along it to scrub the hour");
-    if paired && app.pairing.engine.lighting != Some(Lighting::Dynamic) {
-        controls::readout(ui, "The sun draws under Lighting \u{b7} Dynamic: a change here chooses it", None);
-    }
     say(app, said);
 }
 
@@ -250,7 +243,7 @@ pub(super) fn save_tools(ui: &Ui, app: &mut App) {
     let off = (!dirty).then_some("Nothing changed since the last save");
     let mut said = None;
     controls::strip_rule(ui);
-    let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "env-save", "Save environment: keep the time and sun for this map");
+    let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "env-save", "Save environment: keep the time and sun for this scenario");
     if controls::icon_tool(ui, &save.off(off)) {
         said = Some(match env::save(app) {
             Ok(place) => format!("Saved to {place}"),
@@ -261,9 +254,7 @@ pub(super) fn save_tools(ui: &Ui, app: &mut App) {
     let revert = ToolItem::new(Mark::Font(theme::icon::UNDO), "env-revert", "Revert to the saved environment");
     if controls::icon_tool(ui, &revert.off(off)) {
         env::revert(app);
-        if app.pairing.published.is_some() {
-            said = env::apply(app).err();
-        }
+        said = env::apply(app).err();
     }
     say(app, said);
 }
@@ -282,6 +273,10 @@ pub(super) fn foot(ui: &Ui, app: &mut App) {
         }
     };
     controls::readout(ui, &line, None);
+    // The level's lighting, kept current in the background (`app::light_bake_auto`).
+    if let Some(words) = app.light_bake_words(crate::app::light_bake_auto::now_ms()) {
+        controls::readout(ui, &words, Some(theme::DIM));
+    }
 }
 
 #[cfg(test)]

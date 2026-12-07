@@ -147,6 +147,7 @@ fn brief(proposed: &[&str], index: &str, text: &str) -> Brief {
         bindings: BTreeMap::new(),
         params: BTreeMap::new(),
         dropped: Vec::new(),
+        articles: Vec::new(),
         sha256: String::new(),
     };
     b.sha256 = b.digest();

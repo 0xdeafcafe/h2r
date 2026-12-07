@@ -33,6 +33,8 @@ enum Tool {
     Rotate,
     Scale,
     Axes,
+    /// Snap the selection to the ground below it (End).
+    Drop,
     Snap,
     Options,
     Place,
@@ -58,7 +60,7 @@ enum Group {
 }
 
 impl Tool {
-    const ALL: [Tool; 20] = [
+    const ALL: [Tool; 21] = [
         Tool::Objects,
         Tool::Geometry,
         Tool::Blockout,
@@ -69,6 +71,7 @@ impl Tool {
         Tool::Rotate,
         Tool::Scale,
         Tool::Axes,
+        Tool::Drop,
         Tool::Snap,
         Tool::Options,
         Tool::Place,
@@ -85,7 +88,7 @@ impl Tool {
     fn group(self) -> Group {
         match self {
             Tool::Objects | Tool::Geometry | Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutBrush | Tool::BlockoutPlan => Group::Mode,
-            Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes => Group::Transform,
+            Tool::Move | Tool::Rotate | Tool::Scale | Tool::Axes | Tool::Drop => Group::Transform,
             Tool::Snap | Tool::Options => Group::Snap,
             Tool::Place | Tool::Volume | Tool::Delete | Tool::Duplicate => Group::Place,
             Tool::View
@@ -108,6 +111,7 @@ impl Tool {
             Tool::Rotate => "Rotate",
             Tool::Scale => "Scale",
             Tool::Axes => "Local axes",
+            Tool::Drop => "Snap to ground",
             Tool::Snap => "Snap",
             Tool::Options => "Tool options",
             Tool::Place => "Place",
@@ -153,7 +157,7 @@ pub(super) fn draw(
     narrow: bool,
 ) -> Asked {
     let mut asked = Asked::default();
-    const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Axes, Tool::Place];
+    const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Axes, Tool::Drop, Tool::Place];
     const BLOCKOUT: &[Tool] = &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan];
     let spacing = ui.clone_style().item_spacing()[0];
     let more = controls::menu_width(ui, "More") - spacing;
@@ -184,11 +188,11 @@ pub(super) fn draw(
     let shown = if narrow {
         ((room / (theme::control_h() + spacing)).floor() as usize).min(3)
     } else {
-        ["Select", "Move", "Rotate", "World", "Add placement…"].into_iter()
+        ["Select", "Move", "Rotate", "World", "To ground", "Add placement…"].into_iter()
             .enumerate()
             .take_while(|(i, label)| {
                 room -= controls::button_width(ui, label);
-                if matches!(*i, 1 | 4) {
+                if matches!(*i, 1 | 5) {
                     room -= rule_extra;
                 }
                 room >= 0.0
@@ -199,7 +203,7 @@ pub(super) fn draw(
     // The editing tools run left to right with a rule between groups.
     let group_of = |tool: Tool| match tool {
         Tool::Objects => 0,
-        Tool::Move | Tool::Rotate | Tool::Axes => 1,
+        Tool::Move | Tool::Rotate | Tool::Axes | Tool::Drop => 1,
         _ => 2,
     };
     let mut drawn = false;
@@ -233,6 +237,15 @@ pub(super) fn draw(
                     viewport.op = op;
                 }
                 describe(ui, hint, tip);
+            }
+            Tool::Drop => {
+                let nothing = app.session.selection().is_empty() && app.encounter_selected().is_none();
+                let off = ui.begin_disabled_with_cond(nothing);
+                if controls::named_tool(ui, "To ground", "toolbar-to-ground", false) {
+                    actions.push(super::snap_to_ground_action(app));
+                }
+                describe(ui, hint, "Snap to ground (End): put the selection on the surface below it");
+                drop(off);
             }
             // The gizmo's axes, named: World or Local (X toggles).
             Tool::Axes => {
@@ -290,7 +303,7 @@ pub(super) fn draw(
         for tool in hidden.iter().copied().filter(|t| sub_popup(*t).is_some()) {
             let Some(_sub) = begin_sub(ui, sub_popup(tool).unwrap_or_default()) else { continue };
             match tool {
-                Tool::Snap => snap_body(ui, viewport, hint),
+                Tool::Snap => snap_body(ui, app, viewport, actions, hint),
                 Tool::Options => super::tool_options::controls(ui, app, viewport),
                 Tool::Place => place_body(ui, app, viewport),
                 Tool::View => layers::controls(ui, app, actions),
@@ -347,7 +360,7 @@ fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<dear_imgui_rs::PopupToken<'ui
 /// The groups More lists, in order, and the tools under each.
 const MORE_GROUPS: [(&str, &[Tool]); 5] = [
     ("Block-out", &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan]),
-    ("Select and transform", &[Tool::Objects, Tool::Geometry, Tool::Move, Tool::Rotate, Tool::Scale, Tool::Axes]),
+    ("Select and transform", &[Tool::Objects, Tool::Geometry, Tool::Move, Tool::Rotate, Tool::Scale, Tool::Axes, Tool::Drop]),
     ("Precision", &[Tool::Snap, Tool::Options]),
     ("Edit", &[Tool::Volume, Tool::Duplicate, Tool::Delete]),
     ("View", &[Tool::View, Tool::Camera, Tool::Inspect, Tool::Ground]),
@@ -371,7 +384,7 @@ fn more_rows(app: &mut App, viewport: &ViewportView, narrow: bool, hidden: &[Too
         find.push(MenuItem::new(More::MapText, "add-map-text", icon::SCROLL, "Add map text\u{2026}", "Click the level to pin a note of text there").row());
     }
     if app.loaded_halo1().is_none() && crate::app::places::here_map(app).is_some() {
-        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New map tag\u{2026}", "Make a tag that lives in this map only").row());
+        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New scenario tag\u{2026}", "Make a tag that lives in this scenario only").row());
     }
     let mut rows = Vec::new();
     if !find.is_empty() {
@@ -424,6 +437,9 @@ fn tool_row(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More
         Tool::Axes => item("more-axes", icon::BOX, "Local axes", "The gizmo follows the placement, not the world")
             .shortcut("X")
             .switch(viewport.local),
+        Tool::Drop => item("more-ground-snap", icon::MOVE, "Snap to ground", "Put the selection on the surface below it")
+            .shortcut("End")
+            .off(nothing.then_some("Select a placement first")),
         Tool::Snap => {
             let snap = &viewport.snap;
             let value = match (snap.grid, snap.angle) {
@@ -479,6 +495,7 @@ fn run_tool(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action
         Tool::Rotate => viewport.op = GizmoOp::Rotate,
         Tool::Scale => viewport.op = GizmoOp::Scale,
         Tool::Axes => viewport.local = !viewport.local,
+        Tool::Drop => actions.push(super::snap_to_ground_action(app)),
         Tool::Volume => {
             if viewport.drawing_volume {
                 viewport.disarm();
@@ -585,7 +602,15 @@ fn draw_tool(
                 app.pairing.inspect.on = !on;
             }
         }
-        Tool::Snap => snap(ui, viewport, hint),
+        Tool::Drop => {
+            let off = ui.begin_disabled_with_cond(app.session.selection().is_empty() && app.encounter_selected().is_none());
+            let name = "Snap to ground (End)";
+            if button(ui, hint, icon::MOVE, "##toolbar-to-ground", name, false) {
+                actions.push(super::snap_to_ground_action(app));
+            }
+            drop(off);
+        }
+        Tool::Snap => snap(ui, app, viewport, actions, hint),
         Tool::Options => {
             if super::tool_options::button(ui, app, viewport) {
                 *hint = Some("Nudge steps, gravity, snaps and random turns".to_owned());
@@ -672,7 +697,7 @@ fn snap_tip(grid: Option<f32>, angle: Option<f32>) -> String {
 /// Grid and angle snapping: one button, lit while either is on, and one
 /// popover with both switches and their steps. Picking a step turns its
 /// snapping on.
-fn snap(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
+fn snap(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, hint: &mut Option<String>) {
     let snap = &mut viewport.snap;
     let tip = snap_tip(
         snap.grid.then_some(snap.grid_step),
@@ -683,12 +708,13 @@ fn snap(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
         ui.open_popup("##toolbar-snap");
     }
     if let Some(_popup) = begin_sub(ui, "##toolbar-snap") {
-        snap_body(ui, viewport, hint);
+        snap_body(ui, app, viewport, actions, hint);
     }
 }
 
-/// Grid and angle snapping: a switch row each, with its step under it.
-fn snap_body(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
+/// Grid and angle snapping: a switch row each, with its step under it,
+/// then the ground: snapping the selection onto it and sliding along it.
+fn snap_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, hint: &mut Option<String>) {
     let snap = &mut viewport.snap;
     let grid = MenuItem::new((), "Toggle grid snapping", icon::MAP, "Snap to grid", "Moves land on grid steps").switch(snap.grid);
     let angle = MenuItem::new((), "Toggle angle snapping", icon::ROTATE, "Snap angles", "Turns land on angle steps").switch(snap.angle);
@@ -706,6 +732,27 @@ fn snap_body(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
     step_row(ui, width);
     if step(ui, hint, "Angle step", "\u{b0}", &mut snap.angle_step, &ANGLE_STEPS) {
         snap.angle = true;
+    }
+    // The ground: one action and two switches, each with its key.
+    let nothing = app.session.selection().is_empty() && app.encounter_selected().is_none();
+    let drop = MenuItem::new((), "Snap to ground", icon::MOVE, "Snap to ground", "Put the selection on the surface below it")
+        .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::SnapToGround))
+        .off(nothing.then_some("Select a placement first"));
+    let slide = MenuItem::new((), "Slide along the ground", icon::MOVE, "Slide along the ground", "Dragging the gizmo slides over the surface under the pointer; hold Shift to slide for one drag")
+        .shortcut("Shift")
+        .switch(app.tool_options.slide);
+    let align = MenuItem::new((), "Align to the surface", icon::FOCUS, "Align to the surface", "Snapping and sliding tilt a placement to the surface's normal")
+        .switch(app.tool_options.ground_align);
+    let width = controls::rich_width(ui, &[drop.clone().row(), slide.clone().row(), align.clone().row()]);
+    theme::menu_group(ui, "Ground", width);
+    if controls::rich_row(ui, &drop, width) {
+        actions.push(super::snap_to_ground_action(app));
+    }
+    if controls::rich_row(ui, &slide, width) {
+        app.tool_options.slide = !app.tool_options.slide;
+    }
+    if controls::rich_row(ui, &align, width) {
+        app.tool_options.ground_align = !app.tool_options.ground_align;
     }
 }
 
@@ -799,7 +846,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     let rows: Vec<MenuRow<Frame>> = vec![
         MenuRow::group("Frame"),
-        MenuItem::new(Frame::Map, "camera-frame-map", icon::MAP, "Frame map", "Fit the whole level in the view").shortcut("Home").row(),
+        MenuItem::new(Frame::Map, "camera-frame-map", icon::MAP, "Frame scenario", "Fit the whole level in the view").shortcut("Home").row(),
         MenuItem::new(Frame::Selection, "camera-frame-selection", icon::FOCUS, "Frame selection", "Fit the selection in the view")
             .shortcut("F")
             .row(),

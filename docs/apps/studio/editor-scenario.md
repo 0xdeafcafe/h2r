@@ -5,7 +5,7 @@ Switch: none.
 
 The Scenario part of the editor: the Maps list, packages, Halo 1 maps, the Map Pack and what the viewport shows. The index is [editor.md](editor.md).
 
-The viewport draws the open map with Studio's own render; opening a map starts no game ([frame.md](frame.md), "One World").
+The viewport draws the open map through the game's renderer (`level-frame`, `native_render::Renderer`) with Studio's gizmos, markers and overlays over it; opening a map starts no game ([frame.md](frame.md), "One World").
 
 ## Scenario
 
@@ -46,7 +46,7 @@ its words and titles `app/props.rs`.
 | Numbers | A scalar or whole number is one bar up to 220 wide (a whole number held to its field's range). A selection that differs reads **Mixed** inside the bar |
 | Value menus | Type, team, palette entry and item open a searchable list (every word must match; Enter takes the first). Flag types list the open game type's types first, then the rest by mode, each with its mode glyph. Team lists swatch and name, Neutral for flags only |
 | Identifier | The group's size beside the value (`k of n flags`), **Select all n** selects the flags sharing its type and identifier, **Next free: n** sets the first identifier no flag of that type uses |
-| Transform commands | **Snap to ground** rests every selected placement on the surface straight below it; **Face camera** turns each to face the camera across the level's plane. One undo step each |
+| Transform commands | **Snap to ground** (End) rests every selected placement on the surface straight below it ([Snap to ground](#snap-to-ground-and-move-along-the-ground)); **Face camera** turns each to face the camera across the level's plane. One undo step each |
 | Right-click a row | Copy or paste the vector (`x, y, z`), Level it, quick facings (0, 90, 180, -90) and turns by the angular nudge, Snap to ground, Face camera, and **Reset to the map's value** |
 | Mixed | With several selected, a row whose values differ reads **Mixed**; an edit sets every selected placement, one undo step |
 | Area | A hill corner shows **Corner k of n** and **Convert to area** on one line; an area's shape, sizes (wu) and path points use the same rows |
@@ -388,6 +388,20 @@ Not built yet:
 | No pathfinding | the campaign squad fights from where it stands |
 | One-sided floor | the floor is not seen from below |
 
+### Picking in the viewport
+
+What a click picks is the nearest thing the pointer is on that the level
+does not hide (`viewport::pick_stack`; the sky is [light-lens.md](light-lens.md)). A placement or volume behind the
+shown structure (`Session::wall_distance`) is not under the pointer, so a
+click on a wall selects nothing rather than the flag inside; **X-ray**
+(View menu, `Layers::xray`) picks through. A small thing on or inside a
+big one wins where the pointer is on it: among live objects a bound that
+lies inside the nearer bound's span along the ray and is tighter takes the
+click (`play::select::aim_pick`), and a placement outranks the volume it
+sits in. **Alt-click** (Alt and a click that does not drag) and a click
+again on the same spot take the next thing behind, wrapping
+(`ViewportView::cycle_skip`). The hover draws what the click would pick.
+
 ### The gizmo
 
 The selection's gizmo is ImGuizmo, sized and styled each frame by
@@ -407,6 +421,7 @@ share it.
 | Readout | While dragging, a chip by the cursor gives the change: **Move 1.52 wu (+1.50, +0.00, -0.25)**, **Turn +30.0°** or **Scale ×1.20**, and **· snap 0.5 wu** when snapping (`gizmo_look::readout`) |
 | Snapping | Moves snap to the grid step and turns to the angle step (15° by default), each with its toolbar toggle. Holding Ctrl or Cmd while dragging turns each the other way (`gizmo_look::snap_now`) |
 | Axes | **World** or **Local** sits in the toolbar beside Rotate; a click or X switches it |
+| Sliding | In slide mode a Move drag follows the surface under the pointer ([below](#snap-to-ground-and-move-along-the-ground)) |
 
 The selection's widget marks what the gizmo moves:
 
@@ -421,6 +436,41 @@ The selection's widget marks what the gizmo moves:
 `headless::frame_shots::the_selected_flag_shows_the_gizmo_and_a_clear_label`
 draws a selected flag in Move and Rotate and two selected weapons, and
 checks the label keeps off the gizmo.
+
+### Snap to ground and move along the ground
+
+Two ways to put a placement on the level, both over the selection and both
+reading the level's triangles (`Session::ground_hit_below`, `Session::slide_hit`).
+
+| Way | Where | What it does |
+|---|---|---|
+| Snap to ground | **End**; the **To ground** button beside World in the toolbar (More lists it as **Snap to ground**); Edit > Snap to ground; the Snap popover's **Ground** group; the Properties panel and its rows' right-click menus; `tool.drop` | Every selected placement goes to the first surface straight below it, from half a unit above, as one undo step. A selected encounter spawn or firing position (Encounters tab open) does the same through its own command. A placement with nothing below stays, and the call is refused when none has ground |
+| Slide | The **Slide along the ground** switch in the Snap popover (Edit's View menu has it too), or hold **Shift** for one drag; `place.slide` | Dragging a Move handle follows the pointer: the primary's x and y go to the surface the pointer's ray meets first, the level or another placement's box (never the moved ones'), and the rest of the selection moves by the same x and y |
+
+A slide keeps each placement's height above the ground it started over, so a
+weapon held a unit up stays a unit up over a slope or a step, and it never
+sinks under a surface. The object stays where the drag took hold of it, and
+the toolbar's **grid snap** rounds x and y (**Ctrl** or **Cmd** flips it, as
+for any drag). A step of the drag is `Action::GestureSlide`, merged into the
+gizmo's gesture, so a drag is one undo step and shows live while it runs.
+The first frame of a drag takes its height offsets (`Session::slide_offsets`);
+the viewport keeps them for the drag (`ViewportView::slide_step`).
+
+**Align to the surface** (Snap popover, Tool options' `ground_align`, off by
+default) tilts a placement that has a full rotation to the surface's normal
+(pitch and roll; the yaw stays) when it is snapped or slid, and sets it
+upright on a wall or ceiling. It is off because a weapon, vehicle or spawn
+kept level is what most maps want, and the tilt is the author's choice. With
+the toolbar's **angle snap** on, the slid tilt rounds to the angle step. A
+facing-only placement (a flag) has no tilt.
+
+| Key | Does |
+|---|---|
+| End | Snap the selection to the ground |
+| Shift, held on a Move drag | Slide this drag along the ground |
+
+Not covered: the Game panel's picture slides too (it shares the gizmo), but an
+encounter spawn's own gizmo moves on its axes; Snap to ground is its command.
 
 ### Scatter
 
@@ -744,22 +794,22 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   `native_view::DEPTH_RULE`), so a mark on a surface passes the depth
   test against it. A map whose BSPs the native loader does not read (a Halo 1
   reference) draws its textured scene instead.
-- **Layer 3.** In the Game mode each BSP draws its materials' own
-  translated layer-3 passes in place of the base look
-  (`layers_load::load_layer3`, compiled as the game's world glue
-  compiles them, with the game view's constants, engine texture 1 the
-  rasterizer data's vector normalisation cube and 18 its default
-  texture; drawn in the base look's set, `native_view::base_parts`, a
-  cube or volume stage from the layers' `LayersView::layered`). A material whose layer 3 is
-  refused, a part its pass does not take, and a part whose pass does not
-  bind on the GPU, draw the base look, and `view.stats` counts each by
-  cause (`by_layer`, layer 3: `refused`, `parts_refused`; the BSP's
-  `parts_refused`). The layer-3 plan's sampled constants reach the
-  passes that animate them. A part only layer 3 draws (no base map) counts in
-  the BSP's `draws` and is picked in the Game mode only: what is
-  picked and counted is what the mode shows
-  (`NativeLoad::triangles`, `NativeLoad::stats`). Flat, Lightmap only
-  and Collision draw the base look alone.
+- **Layer 3.** In the Game mode each BSP draws the game's own layer 3
+  ([level-world.md](../../engine/native-render/world/level-world.md)):
+  its materials' programs compiled by the game's compile
+  (`level_world::Layer3Compiler`, under the bundle scope, so the lightmap
+  stage is the arm), uploaded as the game uploads them (`ProgramSet`,
+  Dynamic's sky groups with the sun the level's sky names, the cascades)
+  and drawn by the game's world draw under the frame's Lighting
+  (`level_world::GameWorldDraw`). A material whose pass does not
+  compile, a part its program does not take and a batch that cannot take
+  the sky term are left out, and `view.stats` counts each by cause (the
+  BSP's `parts_refused`, `layer 3: ...`). What is picked and counted is
+  what the mode shows (`NativeLoad::triangles`, `NativeLoad::stats`: the
+  game's world in the Game mode). Flat, Lightmap only and Collision draw
+  the base look alone (`native_view::base_parts`), and so does the Game
+  mode of a world none of whose materials compile, named in
+  `base_look.fallback`.
 
   The Game view selects the lighting implementation per part. A
   vertex-lit placement uses its baked vertex colours. A part missing a

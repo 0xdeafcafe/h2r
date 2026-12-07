@@ -216,7 +216,11 @@ pub fn read_map(
         },
         markers.len()
     );
+    let tag_memory = map::writer::max_metadata_size(map.header().cache_type)
+        .ok()
+        .map(|limit| (limit, map.header().meta_size));
     let doc = Doc {
+        tag_memory,
         source_checksum: map.header().checksum,
         cache_name: map.header().name.clone(),
         scenario_path: map.header().scenario_path.clone(),

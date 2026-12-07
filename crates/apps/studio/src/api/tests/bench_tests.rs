@@ -368,3 +368,39 @@ fn a_cutscene_not_there_is_not_an_error_and_a_bad_address_is() {
         code::REFUSED
     );
 }
+
+#[test]
+fn the_tags_side_is_continue_a_folders_gallery_or_the_tag_in_front() {
+    let t = Temp::new("tags-side");
+    let (mut app, mut api) = ready(&t);
+    app.frame.chain.restore(None);
+    // Nothing selected, and no level opened through Studio yet.
+    let v = call(&mut api, &mut app, m::TAGS_SIDE, json!({}));
+    assert_eq!((v["view"].clone(), v["folder"].clone(), v["tag"].clone()), (json!("continue"), json!(null), json!(null)));
+    assert_eq!(v["continue"]["level"], json!(null));
+    assert_eq!(v["continue"]["recent"], json!([]));
+    assert_eq!(v["gallery"], json!(null));
+    // A folder: its tags as cards, none asked for yet (the window asks).
+    let v = call(&mut api, &mut app, m::TAGS_SIDE, json!({"folder": "objects/test"}));
+    assert_eq!((v["view"].clone(), v["folder"].clone()), (json!("folder"), json!("objects\\test")));
+    assert_eq!(v["gallery"]["count"], 2);
+    let cards = v["gallery"]["cards"].as_array().unwrap();
+    let card = |address: &str| cards.iter().find(|c| c["address"] == address).unwrap().clone();
+    assert_eq!((card(BLASTER)["kind"].clone(), card(BLASTER)["picture"].clone()), (json!("model"), json!("unasked")));
+    assert_eq!((card(PIXELS)["kind"].clone(), card(PIXELS)["name"].clone()), (json!("bitmap"), json!("pixels")));
+    // A tag in front of the chain: its own preview, unchanged.
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": BLASTER}));
+    let v = call(&mut api, &mut app, m::TAGS_SIDE, json!({}));
+    assert_eq!((v["view"].clone(), v["tag"].clone(), v["gallery"].clone()), (json!("tag"), json!(BLASTER), json!(null)));
+    // A folder clicked with a tag in front wins until another tag is.
+    let v = call(&mut api, &mut app, m::TAGS_SIDE, json!({"folder": "levels"}));
+    assert_eq!((v["view"].clone(), v["gallery"]["count"].clone()), (json!("folder"), json!(1)));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS}));
+    assert_eq!(call(&mut api, &mut app, m::TAGS_SIDE, json!({}))["view"], "tag");
+    // Clear drops a folder.
+    call(&mut api, &mut app, m::TAGS_SIDE, json!({"folder": "objects"}));
+    let v = call(&mut api, &mut app, m::TAGS_SIDE, json!({"clear": true}));
+    assert_eq!(v["view"], "tag");
+    app.frame.chain.restore(None);
+    assert_eq!(call(&mut api, &mut app, m::TAGS_SIDE, json!({}))["view"], "continue");
+}

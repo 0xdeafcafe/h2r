@@ -31,30 +31,56 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
 use app::{Notice, NoticeKind};
+use cli_help::Help;
 
 use crate::follow::{
     self, Build, ChildLauncher, Commit, Launcher, Log, Owned, RESTART_EXIT, StatusFile, StatusSink,
     Step,
 };
 
-const USAGE: &str = "usage:
-  h2 play --watch [--repo PATH] [--quiet MS] [--profile PROFILE] [--fresh-data] [--cache DIR] <h2 play arguments>
-
-Runs `h2 play` as a child and watches your checkout (default: the one
-containing the current directory). Once the files have been quiet for
---quiet milliseconds (1500) and no git operation is in progress (a pull,
-merge, rebase or cherry-pick), it looks at what changed:
-  rules scripts      reloaded into the running game (rules.reload)
-  web/               the live web app rebuilt (with --live-local)
-  crates/, assets/, content/   h2 rebuilt in the checkout with the chosen Cargo profile,
-                     and the game code generated again when the new h2 says so
-  docs, tests        nothing
---profile accepts release (default), play (incremental and optimised), or
-dev (for quick behaviour checks).
-A rebuild shows \"Update ready\" in the game window: F5 restarts into it,
-F6 hides the banner. A failed build shows its first error and the game keeps
-running. Logs and builds live in the cache dir (default `watch/<checkout>`
-in the cache directory, docs/runtime/vfs/storage.md).";
+static HELP: Help = Help {
+    name: "h2 play --watch",
+    usage: &["h2 play --watch [OPTIONS] [DISC] [PLAY ARGS]"],
+    summary: "Play from your checkout and rebuild or reload when its files change.",
+    commands: &[],
+    options: &[
+        ("--watch", "run the watch supervisor (required)"),
+        ("--repo <PATH>", "the checkout to watch (default: the one holding the current folder)"),
+        ("--quiet <MS>", "settle time before a change set is taken, at least 200 (default 1500)"),
+        ("--profile <NAME>", "build with release, play (incremental, optimised) or dev (default release)"),
+        ("--fresh-data", "start the game on empty data"),
+        ("--cache <PATH>", "builds and logs (default: `watch/<checkout>` in the cache folder)"),
+    ],
+    sections: &[
+        (
+            "PLAY FLAGS (passed to `h2 play`)",
+            &[
+                ("--out <PATH>", "the game image folder (default: $TMPDIR/h2boot)"),
+                ("--live-local", "also rebuild web/ when it changes"),
+            ],
+        ),
+        (
+            "WHAT A CHANGE DOES",
+            &[
+                ("rules scripts", "reloaded into the running game"),
+                ("web/", "the web app rebuilt (with --live-local)"),
+                ("crates/, assets/, content/", "h2 rebuilt; game code regenerated if needed"),
+                ("docs, tests", "nothing"),
+            ],
+        ),
+        (
+            "IN THE GAME",
+            &[("F5", "on \"Update ready\": restart into the new build"), ("F6", "hide the banner")],
+        ),
+        ("ENVIRONMENT", &[("H2_DISC", "the disc, when none is given")]),
+    ],
+    examples: &[
+        "h2 play --watch disc/halo2.iso",
+        "h2 play --watch --profile play --live-local disc/halo2.iso",
+        "h2 play --watch --quiet 3000 --repo ~/src/h2recomp disc/halo2.iso",
+    ],
+    see: &["docs/runtime/vfs/storage.md"],
+};
 
 /// How long the files must be quiet before a change set is taken.
 pub const QUIET: Duration = Duration::from_millis(1500);
@@ -777,7 +803,7 @@ fn parse_args(args: Vec<String>) -> Result<WatchArgs> {
             "--fresh-data" => w.fresh_data = true,
             "--follow" => bail!("--watch and --follow are separate supervisors; give one"),
             "--follow-status" => bail!("--follow-status is for the supervisor's child"),
-            "-h" | "--help" => bail!("{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
             _ if follow::PLAY_VALUE_FLAGS.contains(&a.as_str()) => {
                 let v = val()?;
                 w.play.extend([a, v]);
@@ -1329,7 +1355,7 @@ impl HotRunner for AgentHot {
 pub fn run(args: Vec<String>) -> Result<()> {
     let w = parse_args(args)?;
     let (disc, out, data) = follow::play_paths(&w.play);
-    let disc = disc.with_context(|| format!("no disc given and H2_DISC is not set\n\n{USAGE}"))?;
+    let disc = disc.ok_or_else(|| HELP.error("no disc given and H2_DISC is not set"))?;
     let repo = match &w.repo {
         Some(r) => r.clone(),
         None => PathBuf::from(
@@ -1444,3 +1470,17 @@ pub fn run(args: Vec<String>) -> Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // Flags of git, cargo, bun and h2 build that the supervisor runs, and the
+        // refused `--follow` and child-only `--follow-status`.
+        const OTHER: &[&str] = &[
+            "--absolute-git-dir", "--bin", "--check", "--follow", "--follow-status",
+            "--frozen-lockfile", "--show-toplevel", "-p",
+        ];
+        cli_help::assert_help_documented!(super::HELP, OTHER);
+    }
+}

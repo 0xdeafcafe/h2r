@@ -50,9 +50,6 @@
 //! - **Reviews**: `review.add`, `review.list`, `review.get`,
 //!   `review.resolve` and `review.wait` over the app's review list
 //!   (`app::review`), the Review panel's own ([`super::review`]).
-//! - **Chat**: `chat.send`, `chat.history`, `chat.stop` and
-//!   `chat.approve` over the app's chat session (`ai::session`), run
-//!   between frames ([`super::chat`]).
 //! - **Scripts** (the open map's scripts, read): `script.list`,
 //!   `script.source`, `script.follow`, `script.uses`, `script.builtins` and
 //!   `script.doc` through `Action::Script` ([`super::scripts`]).
@@ -136,6 +133,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::content::ContentApi));
     // The Links column, the Library, the Live lens and the Timeline (read-only).
     api.register(Box::new(super::bench::Bench));
+    // What fills the Tags home beside the tree: Continue, a folder's gallery.
+    api.register(Box::new(super::tags_side::TagsSideApi));
     // The World's source, a gizmo move as a level patch, and the Engine bench.
     api.register(Box::new(super::world::WorldApi));
     // The Environment tool's dial sets and A|B, term views and light inspector.
@@ -181,6 +180,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::encounters::Encounters));
     // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     api.register(Box::new(super::fonts::Fonts));
+    // Films & Screenshots: the owner's films and screenshots, and the film
+    // player (docs/apps/studio/films.md).
+    api.register(Box::new(super::films::Films));
     // menu.read and menu.set: the main menu's screens as elements, edited
     // through the UI Screens tool (docs/apps/studio/main-menu.md).
     api.register(Box::new(super::menu::Menu));
@@ -207,9 +209,8 @@ pub fn register(api: &mut Api) {
     // Image generation: a picture made for a bitmap slot, applied,
     // accepted or discarded through the Textures tool (app::image_gen).
     api.register(Box::new(super::image_gen::ImageGenApi));
-    // chat.*: the Chat panel's session, a model driving Studio through
-    // this API (ai::session).
-    api.register(Box::new(super::chat::ChatApi));
+    // Asset makers: make one like this, make with code.
+    api.register(Box::new(super::asset_maker::AssetMaker));
     // review.*: work left for the owner's verdict in the Review panel
     // (app::review).
     api.register(Box::new(super::review::ReviewApi));
@@ -219,6 +220,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::game_link::GameLink));
     // vr.bench.*: the Game panel's VR bench (play::vr_bench).
     api.register(Box::new(super::vr_bench::VrBench));
+    // vr.editor.*: the VR editor page's graphics, headset stream, body
+    // orbit, weapon, keys and record (play::vr_editor).
+    api.register(Box::new(super::vr_editor::VrEditor));
     api.register(Box::new(super::mirror::Mirror));
     // game.*: the Game panel's picture of the paired game (play::picture).
     api.register(Box::new(super::game::Game));
@@ -301,6 +305,9 @@ pub fn register(api: &mut Api) {
     // Voices: game characters cloned from the disc: datasets, the local
     // model's jobs and lines (app::voices).
     api.register(Box::new(super::voice_clone::VoiceClone));
+    // New lines: a character's clone says a line the disc lacks, the Chat
+    // writes it, Keep adds it to the package (app::new_line).
+    api.register(Box::new(super::voice_newline::VoiceNewLine));
     // map.new: File > New map, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));

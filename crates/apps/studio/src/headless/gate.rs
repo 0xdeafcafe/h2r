@@ -47,7 +47,7 @@ const SCENARIOS: [Scenario; 4] = [
 /// `App::panel_state` answers. An exhaustive match: a panel added without
 /// fixtures does not compile.
 fn fixtures(panel: Panel) -> [Kind; 4] {
-    use Kind::{Empty as E, Error as X, Loading as L, Ready as R, Stale as T};
+    use Kind::{Empty as E, Error as X, Ready as R, Stale as T};
     use Panel as P;
     match panel {
         P::Browser => [R, R, R, R],
@@ -66,9 +66,6 @@ fn fixtures(panel: Panel) -> [Kind; 4] {
         P::Cinematics => [E, E, E, E],
         P::GameScript => [R, R, R, R],
         P::Package => [E, E, E, E],
-        P::VariantList => [L, L, L, L],
-        P::VariantSettings => [L, L, L, L],
-        P::VariantInspector => [L, L, L, L],
         P::PlaylistList => [E, E, E, E],
         P::PlaylistEntries => [E, E, E, E],
         P::PlaylistInspector => [E, E, E, E],
@@ -91,7 +88,7 @@ fn scope_of(tool: ToolKind) -> Scope {
     match tool {
         ToolKind::Scenario | ToolKind::Scripts | ToolKind::Textures => Scope::Level,
         ToolKind::Tags => Scope::Disc,
-        ToolKind::Variants | ToolKind::Playlists | ToolKind::UiScreens | ToolKind::Hud => {
+        ToolKind::Playlists | ToolKind::UiScreens | ToolKind::Hud => {
             Scope::Engine
         }
         ToolKind::Package => Scope::Package,
@@ -300,10 +297,10 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                     );
                     let at = format!("{scenario:?}/{name}/{size_name}@{scale}x");
                     let openers: Vec<_> = h.scene.items.iter()
-                        .filter(|item| item.label.ends_with("###chain-here-menu"))
+                        .filter(|item| item.label.ends_with("###bar-content"))
                         .map(|item| item.window.as_str())
                         .collect();
-                    assert_eq!(openers, ["##studio-bar"], "{at}: level menu location");
+                    assert_eq!(openers, ["##studio-bar"], "{at}: Content menu location");
                     check_level_tabs(&h, &at);
                     for f in layout_check::check(&h.scene.items, &h.scene.windows, size) {
                         found

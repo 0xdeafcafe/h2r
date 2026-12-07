@@ -1,9 +1,9 @@
-# The editor for developers: play, variants and playlists
+# The editor for developers: play and playlists
 
 Status: Built.
 Switch: none.
 
-Play and pair, embedded play, game variants and playlists. The index is [editor.md](editor.md).
+Play and pair, embedded play, start mode and playlists. The index is [editor.md](editor.md).
 
 ## Play and pair
 
@@ -27,7 +27,7 @@ maps, and Studio never ends it or loads another map into it. The other choice in
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
 Nothing here starts on its own: opening a map or changing tabs starts no game, and
-the World draws the map with Studio's own render ([game-view.md](game-view.md), "Held until Full").
+the World draws the map with Studio's own render ([game-view.md](game-view.md), "Play and the warm game").
 
 `game.start` ([agent-api.md](agent-api/agent-api.md)) and a launching F5 are the same
 start (`Play::start_own`): the game runs with `--editor`, no window of its
@@ -174,44 +174,7 @@ The game's picture inside Studio is designed in
 of the game's frames, one game session, launched in editor mode or connected,
 with the game always a separate process.
 
-## Game variants
-
-The variant editor of [variants.md](../../formats/variants/variants.md), in the same windows:
-
-- **Variants** (the outliner's place): a game type combo with a **New** icon
-  (a new variant has the type's defaults), **New from script...**, then the
-  saved variants and the built-ins as painted rows (glyph, name, game type).
-- **Settings** (centre): the open variant's name, then its settings pages
-  as one row of tabs (a long row wraps) with the page shown under it. A
-  setting is the control its kind asks for: a switch for a flag, a bar for
-  a number (a byte's own span, else 0 up to four times its default, at
-  least 1000, and wider only for a value already past it), segments for a
-  choice of a few short names, a list for a longer one. A setting changed
-  from the type's default is bold, and its help and default are on hover.
-  Built-ins are read-only, as in the game: the **Copy** icon makes a named,
-  editable copy. **More options (h2recomp)** are bars in percent
-  (10 to 400), a switch, the team count's segments and the weapon lists.
-- **Inspector**: icons for Revert, Delete (an imported game save),
-  Export (a portable `.h2variant` file) and Import (a file, or pasted
-  text), whether the game would accept it, and the changes from the type's
-  defaults. The map variants a file may suggest are chips.
-
-```text
- Variants              Settings                                  Inspector
- [Slayer ▾] (+)        ⚙ Fiesta  Slayer   unsaved                (↶)(🗑) │ (📦)(📂)
- [New from script ▾]   [General|Respawn|Weapons|Vehicles]        ✓ The game accepts it
- Saved                 Score to win   [▓▓▓▓░░░░░░]               Changes from Slayer (3)
-  🗎 Fiesta   Slayer   Team play      (●  )                      Score to win: 25 -> 50
- Built-in              Starting weapon [BR|SMG|Pistol]
-  ◉ Slayer    Slayer  ▸ More options (h2recomp)
-```
-
-The schema comes from the disc's `mainmenu` map (the built-in model
-without a disc); save names come from the XBE (`H2_XBE`, else
-`default.xbe` beside the disc image) (`editor_core::variant_sources`).
-The document header's **Save** writes a `variant` item in the edit
-target. Use **Export...** to share a portable variant file. Typing a
-name is one undo step.
+## Start mode
 
 **Start mode.** The Game panel's **Start** has a mode button beside it
 (`ui/play.rs`, `start_bar`). It opens a select dialog on top of the panel
@@ -251,8 +214,8 @@ server's copy:
   playlist's title (15 bytes) and description (127 bytes) and its entries,
   one row each: the map (a picker of the disc's multiplayer maps, by name;
   numbers without a disc), the game variant, the weight (1..1000) as a bar,
-  the resulting chance as a share bar, and the row's icons (edit the
-  variant, move up, move down, duplicate, remove). **Add an entry** is an
+  the resulting chance as a share bar, and the row's icons (move up,
+  move down, duplicate, remove). **Add an entry** is an
   icon under the table (it copies the last). A playlist keeps 1..100
   entries. An unused slot offers its kinds as tiles. Validation errors are
   listed below.
@@ -286,10 +249,12 @@ so the disc's built-in variants are not offered and
 the slot's `+0x24c..+0x37c`; the map id, weight and every byte before
 the variant stay as they were. A variant the game's clean-up would
 change (`variants::record::check`) is disabled with the reasons on hover,
-and is refused if picked another way. The row's **Edit** icon opens a copy of the
-entry's variant in the variant tool, as a new unsaved variant there (the
-guard asks first when that tool has unsaved edits); to use the edited
-variant, save it there and pick it from **Saved**.
+and is refused if picked another way. An entry runs a rules script:
+`playlist.entry_variant {playlist, entry, script}` gives it the variant
+record of the script open in the script editor (`script: "open"`) or of
+a starter by name (`rules_edit::find_starter`, `variants::portable::record_for_named`);
+a script made elsewhere is ported with `h2 variants port` and loaded
+into the picker as a file.
 
 **Start from a preset**: the web builder's historical lineups, resolved
 against the disc's maps and the entries already in the file (each new

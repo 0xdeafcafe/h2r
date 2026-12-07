@@ -43,6 +43,7 @@ workspace_library(
         "//build/third-party/rust:thiserror",
         "//crates/formats/xenos-ucode:xenos-ucode",
         "//crates/formats/xiso:xiso",
+        "//crates/tools/level-sources:level-sources",
     ],
 )
 
@@ -61,5 +62,6 @@ workspace_test(
         "//build/third-party/rust:thiserror",
         "//crates/formats/xenos-ucode:xenos-ucode",
         "//crates/formats/xiso:xiso",
+        "//crates/tools/level-sources:level-sources",
     ],
 )

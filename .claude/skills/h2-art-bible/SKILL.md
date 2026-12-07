@@ -1,6 +1,6 @@
 ---
 name: h2-art-bible
-description: Use before making original geometry, a block-out plan, a material, a bitmap, an icon, a decal or a model that should look like original Xbox Halo 2 (Human, Covenant or Forerunner). Covers the visual bible's reference cards (reference.list, .read, .check, .capture), measuring them (reference.sample, geometry.survey, reference.measure), cutting a brief (reference.brief) for plan.set, image.generate and ai.generate, citing the cards used, the proposed-to-approved rule, never feeding retail pictures to a generator, and looking up Bungie-era sources (reference.sources).
+description: Use before making original geometry, a block-out plan, a material, a bitmap, an icon, a decal or a model that should look like original Xbox Halo 2 (Human, Covenant or Forerunner). Covers the visual bible's reference cards (reference.list, .read, .check, .capture), measuring them (reference.sample, geometry.survey, reference.measure), cutting a brief (reference.brief) for plan.set, image.generate and ai.generate, citing the cards used, the proposed-to-approved rule, never feeding retail pictures to a generator, looking up Bungie-era sources (reference.sources), and reading the encyclopedia of Halo design before a brief (reference.articles, .article, reference.brief articles).
 ---
 
 # Steer original art with the visual bible
@@ -29,6 +29,32 @@ need `h2-editor --serve`. Check `h2 studio session.methods` first.
 Pull the brief **before** the geometry or the asset, not after. If no
 approved card covers what you make, say so in the report and do the work
 without one; do not write rules of your own into the prompt.
+
+## Read the encyclopedia first
+
+Cards say what to do; the encyclopedia (`content/reference/encyclopedia/<faction>/<slug>.md`)
+says why, with Halo's history, cultures, species, architecture, materials,
+typography, brands, vehicles, weapons and places. Before a brief, read the
+articles near your subject, then follow their `see_also` and `[[links]]`:
+
+```sh
+h2 studio reference.articles '{"query":"sangheili armour"}'          # filter by faction, kind, words
+h2 studio reference.article '{"slug":"sangheili"}'                    # body, links, backlinks, cards, look
+h2 studio reference.articles.check                                    # broken links, kinds, slugs, summaries
+```
+
+An aesthetic article's `## Look` section is its artist rules. Pass the
+articles you read to the brief and their Look rules follow the cards in
+`text` (same 1,600 characters; `cards: []` for a brief of articles only):
+
+```sh
+h2 studio reference.brief '{"for":"model","cards":["human-station-deck"],"articles":["unsc-aesthetic"]}'
+```
+
+The report cites the articles beside the cards (`articles a, b; dropped c
+(why)`). An article is background, not approval: it needs no owner verdict,
+and what it says is no card's rule until a card carries it. Write no
+article text from a retail picture, and cite only public sources.
 
 ## Pull a brief
 
@@ -120,6 +146,10 @@ quoting it.
 
 ## Report
 
-Attach: the brief digest and index revision, the cards used and dropped,
+Attach: the brief digest and index revision, the articles read, the cards used and dropped,
 the cards you moved to `proposed` (with the `reference.check` output),
 and the renders of what you made from the brief.
+
+## Make one like an existing asset
+
+`make.like` and `make.code.*` ([asset makers](../../../docs/apps/studio/asset-makers.md)) cut the brief for you from the asset's measured traits: Halo 2 assets get the approved image cards, other games' assets get none unless you name cards, and the answer's `source`/`cite` says which. Report that line. Stop at the sheet or the run's preview; Keep is the owner's.

@@ -2416,6 +2416,21 @@ pub(crate) mod tests {
         let scope = ctx.device.push_error_scope(wgpu::ErrorFilter::Validation);
         let arena = gfx::ring::UploadPool::default().begin();
         let mut enc = ctx.device.create_command_encoder(&Default::default());
+        // The layer's pass loads its targets: clear depth to 1 first, or the
+        // zeroed depth fails every draw's test.
+        drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &color_view, depth_slice: None, resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth_view,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
+            }),
+            timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
+        }));
         let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, arena: &arena, encoder: &mut enc };
         gpu.prepare_layer(layer, &mut uploads, &view(), &fogs(), &samples);
         assert_eq!(gpu.encode_layer_stencil(layer, &ctx.device, &mut enc, &color_view, F::Rgba8Unorm,

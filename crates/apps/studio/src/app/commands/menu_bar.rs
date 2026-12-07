@@ -25,14 +25,13 @@ macro_rules! menu_items {
 
 menu_items! {
     NewMap => ("new-map", "File", "New scenario...", ""),
-    OpenSource => ("open-source", "File", "Open disc or map...", "Cmd+O"),
+    OpenSource => ("open-source", "File", "Open disc or scenario...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
     ExportMap => ("export-map", "File", "Export map...", "Shift+Cmd+S"),
     OpenPackage => ("open-package", "File", "Open package...", ""),
     ExportHud => ("export-hud", "File", "Export map with HUD edits...", ""),
     ImportPng => ("import-png", "File", "Import PNG...", ""),
     ExportPng => ("export-png", "File", "Export PNG...", ""),
-    ImportVariant => ("import-variant", "File", "Import variant...", ""),
     OpenPlaylist => ("open-playlist", "File", "Open playlist file...", ""),
     ExportPlaylist => ("export-playlist", "File", "Export playlist file...", ""),
     CommandBar => ("command-bar", "Edit", "Command bar...", "Cmd+K"),
@@ -43,6 +42,7 @@ menu_items! {
     Local => ("local-axes", "View", "Gizmo in local axes", "X"),
     SnapGrid => ("snap-grid", "View", "Snap to grid", ""),
     SnapAngles => ("snap-angles", "View", "Snap angles", ""),
+    SlideGround => ("slide-ground", "View", "Slide along the ground", ""),
     LightLens => ("light-lens", "View", "Environment", "Shift+Cmd+L"),
     Play => ("play", "View / Game", "Play", "F5"),
     Stop => ("stop", "View / Game", "Stop", "Shift+F5"),
@@ -83,16 +83,22 @@ const fn bar(id: &'static str, menu: &'static str, icon: &'static str, title: &'
 pub(crate) const BAR_ITEMS: &[BarItem] = {
     use crate::theme::icon as i;
     &[
+        bar("maps", "Content", i::MAP, "Maps", "Pick a level to open, or close the open one"),
+        bar("rules-script", "Content", i::TERMINAL, "Game types", "Write a .rules game type script and check it"),
+        bar("playlists", "Content", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
+        bar("text", "Content", i::SCROLL, "Strings", "Search and edit the maps' strings and labels"),
+        bar("games", "Content", i::DISC, "Games", "The discs and games installed in your disc folder"),
+        bar("films", "Content", i::IMAGE, "Films & Screenshots", "Watch recorded games and browse your screenshots"),
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
-        bar("map-tags", "Content", i::LAYERS, "Map tags", "The open level's tags and what uses each one"),
-        bar("text", "Content", i::SCROLL, "Text", "Search and edit the maps' strings and labels"),
+        bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
-        bar("variants", "Game types", i::FLAG, "Variants", "Game variants: score, time, weapons and teams"),
-        bar("rules-script", "Game types", i::TERMINAL, "Rules script", "Write a .rules game type script and check it"),
-        bar("playlists", "Game types", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
-        bar("engine-ui", "Engine", i::MAXIMIZE, "UI screens", "The game's menus and screens, laid out and checked"),
+        bar("engine-ui", "Engine", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked"),
         bar("engine-hud", "Engine", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text"),
+        bar("engine-rendering", "Engine", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each"),
+        bar("engine-simulations", "Engine", i::RUN, "Simulations", "Playtest a level's game types and read its readiness"),
+        bar("engine-benchmarking", "Engine", i::COG, "Benchmarking", "The game's frame timing and render pass groups"),
+        bar("engine-patches", "Engine", i::ALERT, "Patches", "The edits the running engine has not taken yet"),
     ]
 };
 
@@ -158,8 +164,10 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-vr", Action::OpenEngineVr),
         ("engine-ui", Action::SetTool(crate::app::ToolKind::UiScreens)),
         ("engine-hud", Action::SetTool(crate::app::ToolKind::Hud)),
+        ("engine-benchmarking", Action::OpenEngineBench),
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
+        ("films", Action::OpenFilms),
     ] {
         let item = bar_item(id);
         add(id, item.title, item.menu, "", BarTarget::Action(action));
@@ -213,7 +221,7 @@ mod tests {
         assert_eq!(ids.len(), rows.len());
         let row = rows
             .iter()
-            .find(|row| row.label == "Open disc or map...")
+            .find(|row| row.label == "Open disc or scenario...")
             .unwrap();
         assert_eq!(row.shortcut, "Cmd+O");
         let BarTarget::Method { name, params } = &row.target else {

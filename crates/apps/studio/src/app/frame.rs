@@ -46,7 +46,8 @@ impl NodeType {
     pub const PACKAGE: NodeType = nt('K', "Package, patch", "Packages");
     /// A block-out brush: `brush:<package>/<id>` (`app::blockout_bench`).
     pub const BRUSH: NodeType = nt('D', "Brush", "Brush");
-    /// A reference card of the art bible: `reference:<id>` (`app::reference`).
+    /// A reference card of the art bible, `reference:<id>`, or an encyclopedia
+    /// article, `article:<slug>` (`app::reference`).
     pub const REFERENCE: NodeType = nt('V', "Reference card", "Card");
     pub const GAME: NodeType = nt('G', "Game, live object", "Engine");
     /// A raw resource has no row in the concept's table; it opens in Bytes.
@@ -94,7 +95,7 @@ impl NodeType {
                 "screen" => Self::SCREEN,
                 // A package's Plan bench is of the block-out too (blockout.md).
                 "brush" | "plan" => Self::BRUSH,
-                "reference" => Self::REFERENCE,
+                "reference" | "article" => Self::REFERENCE,
                 // The Font editor (`font:Fonts`): fonts are text's.
                 "font" => Self::TEXT,
                 _ => Self::GAME,
@@ -175,6 +176,9 @@ pub fn short_name(a: &Address) -> String {
                 }
             }
             "cine" | "hud" | "screen" | "brush" => rest.rsplit('/').next().unwrap_or(rest).to_owned(),
+            // A film or a screenshot by its file's name; the browser by its title.
+            "film" | "shot" => rest.rsplit(['/', '\\']).next().unwrap_or(rest).to_owned(),
+            "films" => "Films & Screenshots".to_owned(),
             _ => rest.clone(),
         },
     }
@@ -228,8 +232,8 @@ impl Scope {
     /// (docs/apps/studio/tag-editing.md, "The tag sheet").
     pub fn label(&self) -> &'static str {
         match self {
-            Scope::Level(_) => "This map",
-            Scope::Everywhere => "All maps",
+            Scope::Level(_) => "This scenario",
+            Scope::Everywhere => "All scenarios",
         }
     }
 
@@ -414,6 +418,8 @@ pub struct Frame {
     pub widths: Widths,
     /// The Tags home's Map filter and View by (`ui/library.rs`).
     pub tags_home: TagsHome,
+    /// What fills the Tags home beside the tree (`app::tags_side`).
+    pub side: super::tags_side::TagsSide,
 }
 
 /// The Tags home's own filters, shared by its controls and `chain.layout`.
@@ -442,6 +448,9 @@ pub struct Widths {
     pub links: Option<f32>,
     /// The Links panel is folded away.
     pub links_hidden: bool,
+    /// The drawer's height (Jobs, Problems, Console) when it is open; None
+    /// is the default share of the frame.
+    pub drawer: Option<f32>,
 }
 
 impl Widths {
@@ -452,6 +461,7 @@ impl Widths {
             "tags_column": self.tags_column,
             "links": self.links,
             "links_hidden": self.links_hidden,
+            "drawer": self.drawer,
         })
     }
 
@@ -463,6 +473,7 @@ impl Widths {
             tags_column: width("tags_column"),
             links: width("links"),
             links_hidden: value["links_hidden"].as_bool().unwrap_or_default(),
+            drawer: width("drawer"),
         }
     }
 }

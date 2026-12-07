@@ -56,7 +56,7 @@ fn restart(app: &mut App, p: &P) -> Reply {
         }
         "game" => {
             app.pairing.resolver.may_stop().map_err(|why| err(code::REFUSED, why))?;
-            super::game_link::enqueue(app, Request::Stop)?;
+            super::game_link::enqueue(app, Request::EndGame)?;
             super::game_link::enqueue(app, Request::StartOwn)
         }
         other => Err(err(

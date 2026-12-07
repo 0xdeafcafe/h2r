@@ -13,8 +13,12 @@ use dear_imgui_rs::{PopupToken, Ui};
 
 use crate::theme;
 
+mod menu_bar;
+pub use menu_bar::Bar;
 mod visual;
 pub use visual::*;
+mod pane;
+pub use pane::*;
 
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
@@ -476,7 +480,8 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
         Some(width) => theme::field_button(ui, id, text, theme::Trail::Chevron, width),
         None => theme::menu_button(ui, &label, ui.is_popup_open(&list)),
     };
-    if clicked || (!ui.is_popup_open(&list) && drag_over()) {
+    let bar_open = field_width.is_none() && menu_bar::visit(ui, &list, menu_bar::hovered(ui), ui.is_popup_open(&list));
+    if clicked || bar_open || (!ui.is_popup_open(&list) && drag_over()) {
         ui.open_popup(&list);
     }
     if !tip.is_empty() {
@@ -512,6 +517,22 @@ fn anchor_below(ui: &Ui) {
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
             dear_imgui_rs::sys::ImVec2_c { x: x.min(room).max(0.0), y: y + 2.0 },
+            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
+        );
+    }
+}
+
+/// Put the next popup at `at` (screen), its x kept inside the window as
+/// [`anchor_below`] does: for a popup a menu's row opens, which has no
+/// button of its own to sit under.
+pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
+    let wide = NEXT_POPUP_W.with(|w| w.take()).max(420.0);
+    let room = ui.io().display_size()[0] - wide;
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: at[0].min(room).max(0.0), y: at[1] },
             dear_imgui_rs::sys::ImGuiCond_Always as i32,
             dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
         );
@@ -840,9 +861,11 @@ pub(super) fn same_line_with_room(ui: &Ui, width: f32) {
 }
 
 /// The game status opens a list. An idle session has a hollow dot.
-pub(super) fn status_menu(ui: &Ui, tone: crate::play::LinkTone, text: &str, id: &str, open: bool) -> bool {
+pub(super) fn status_menu(ui: &Ui, tone: crate::play::LinkTone, text: &str, id: &str, list: &str) -> bool {
     let label = format!("{text}###{id}");
+    let open = ui.is_popup_open(list);
     let clicked = theme::menu_button_with_dot(ui, &label, open, Some(!matches!(tone, crate::play::LinkTone::Idle)));
+    let clicked = clicked | menu_bar::visit(ui, list, menu_bar::hovered(ui), open);
     record_shown(Kind::Menu, &label, &format!("{text} {CHEVRON}"));
     clicked
 }
@@ -865,6 +888,14 @@ pub fn picker(ui: &Ui, text: &str, id: &str) -> bool {
 }
 
 pub use picker as picker_text;
+
+/// The bar's search: the search glyph and its Cmd+K key cap. It opens the
+/// command bar; an icon, so it records as a tool.
+pub fn search(ui: &Ui, id: &str, tip: &str) -> bool {
+    let clicked = theme::search_button(ui, id, tip);
+    record(Kind::Tool, &format!("{}##{id}", theme::icon::SEARCH));
+    clicked
+}
 
 /// A status read-out: text with no frame. `colour` None is the dim text.
 pub fn readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
@@ -1025,7 +1056,9 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
     // Breadcrumbs and document tabs name assets. Two open tags can share a
     // leaf name, and a document may be named after a fixed control.
     for d in drawn.iter().filter(|d| !matches!(d.kind, Kind::Readout | Kind::Tool | Kind::Breadcrumb)
-        && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)) {
+        && !(d.window == super::document_tabs::WINDOW && d.kind == Kind::Tab)
+        // The Open level picker's game tabs are the games' names, which differ by a number.
+        && !d.label.contains("###here-tabs-")) {
         let n = name(&d.shown);
         if n.is_empty() {
             continue;
@@ -1146,13 +1179,13 @@ mod tests {
     #[test]
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
-            d(Kind::Picker, "Go to\u{2026}###bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Writes to scratch \u{25be}###bar-writes", "##studio-bar"),
+            d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
+            d(Kind::Menu, "Workspace \u{25be}###bar-workspace", "##studio-bar"),
+            d(Kind::Menu, "Content \u{25be}###bar-content", "##studio-bar"),
+            d(Kind::Menu, "Engine \u{25be}###bar-engine", "##studio-bar"),
+            d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),
+            d(Kind::Menu, "Example level \u{25be}###link-pill", "##studio-bar"),
             d(Kind::Tab, "example###document-Map", "##document-tabs"),
-            Drawn {
-                shown: "Open level \u{25be}".into(),
-                ..d(Kind::Menu, "Open level###chain-here-menu", "##document-tabs")
-            },
             d(Kind::Tab, "Fields###lens-primary", "##bench-head"),
             d(Kind::Tab, "Jobs (0)###drawer-jobs", "##drawer-row"),
             d(Kind::Tab, "Patches###lens-patches", "##bench-head"),
@@ -1167,7 +1200,7 @@ mod tests {
         let drawn = [
             d(Kind::Action, "Find...###find", "##studio-bar"),
             d(Kind::Tab, "Packages \u{25be}###tab", "##studio-bar"),
-            d(Kind::Menu, "Writes to###writes", "##studio-bar"),
+            d(Kind::Menu, "Package###package", "##studio-bar"),
             d(Kind::Picker, "Level###level", "##studio-bar"),
             d(Kind::Tab, "Packages###lens", "##bench-head"),
             d(Kind::Menu, "Packages (10 on) \u{25be}###bar-packages", "##studio-bar"),

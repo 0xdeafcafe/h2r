@@ -7,6 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# The one help format (docs/apps/cli/help.md).
+cli-help = { path = "../cli-help" }
 # Disc images: the XDVDFS reader and the Map Pack's layout (`xiso::mappack`).
 xiso.workspace = true
 # default.xbe's certificate (title ID).

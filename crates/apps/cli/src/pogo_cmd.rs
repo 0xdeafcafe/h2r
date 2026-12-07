@@ -7,19 +7,28 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use boot::new_maps::{Disc, IsoDisc};
 use content_kit::Style;
 use content_kit::source::Source;
 use scenario_edit::MapSource;
 
-const USAGE: &str = "usage: h2 pogo kit MAP [--out FILE] [--disc ISO_OR_EXTRACTED_DISC]
-       h2 pogo models [--out DIR]
-  kit adds the pogo stick's three looks to a multiplayer map of the disc, e.g.
-    lockout, as the game does when it serves the map, and prints the weapon
-    tags and the tag memory taken. --out writes the map built (a file of the
-    user's own data: keep it out of any repository).
-  models writes each look's mesh as DIR/pogo_<look>.obj (default: the
-    current directory), to look at in a model viewer.";
+static HELP: Help = Help {
+    name: "h2 pogo",
+    usage: &["h2 pogo kit MAP [--out FILE] [--disc DISC]", "h2 pogo models [--out DIR]"],
+    summary: "Add the pogo stick to a disc multiplayer map, or write its three looks as OBJ files.",
+    commands: &[
+        ("kit MAP", "add the pogo stick's looks to the map; print the weapon tags and tag memory taken"),
+        ("models", "write each look's mesh as DIR/pogo_<look>.obj"),
+    ],
+    options: &[
+        ("--out <PATH>", "kit: write the built map to this file; models: the folder (default .)"),
+        ("--disc <PATH>", "kit: an .iso or extracted disc (default: the repo disc)"),
+    ],
+    sections: &[],
+    examples: &["h2 pogo kit lockout", "h2 pogo kit lockout --out /tmp/lockout.map", "h2 pogo models --out /tmp/pogo"],
+    see: &["content/pogo/README.md"],
+};
 
 #[derive(Debug, PartialEq)]
 enum Args {
@@ -39,7 +48,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
         Some("kit") => "kit",
         Some("models") => "models",
         Some("-h" | "--help") => return Ok(None),
-        _ => bail!("{USAGE}"),
+        _ => return Err(HELP.error("expected `kit` or `models`")),
     };
     let mut map = None;
     let mut out = None;
@@ -59,12 +68,12 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
                 }
                 map = Some(name.to_owned());
             }
-            _ => bail!("unexpected argument {arg:?}\n{USAGE}"),
+            _ => return Err(HELP.unknown(&arg)),
         }
     }
     Ok(Some(match verb {
         "kit" => Args::Kit {
-            map: map.context(USAGE)?,
+            map: map.ok_or_else(|| HELP.error("`kit` needs a MAP"))?,
             out,
             disc,
         },
@@ -76,10 +85,7 @@ fn parse(words: Vec<String>) -> Result<Option<Args>> {
 
 pub fn run(words: Vec<String>) -> Result<()> {
     match parse(words)? {
-        None => {
-            println!("{USAGE}");
-            Ok(())
-        }
+        None => HELP.exit(),
         Some(Args::Kit { map, out, disc }) => kit(&map, out, disc),
         Some(Args::Models { out }) => models(&out),
     }
@@ -129,6 +135,16 @@ fn models(out: &std::path::Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
+    #[test]
+    fn help_snapshot() {
+        cli_help::assert_snapshot(env!("CARGO_MANIFEST_DIR"), "tests/help/pogo.txt", &super::HELP.render());
+    }
+
     use super::*;
 
     fn args(words: &str) -> Result<Option<Args>> {

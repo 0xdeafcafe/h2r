@@ -19,6 +19,7 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use content::manifest::{MANIFEST_FILE, relative};
 use content::{Manifest, MapId};
 use content_hash::Sha256;
@@ -30,58 +31,94 @@ use crate::live_accounts;
 use crate::live_cmd::{Args, Client, accounts_path, call, now, pick_account};
 use crate::live_mod_import::{ImportOptions, extras_in, import};
 
-pub const USAGE: &str = "usage: h2 live maps <command>
-
-  publish DIR [--server URL] [--as GAMERTAG] [--category C] [--source-url URL]
-                          upload a map package (DIR/manifest.toml, its
-                          layers and image) and publish it as yours
-  import FILE [--base MAP] [--disc ISO] [--mappack ISO] [--out DIR]
-              [--name NAME] [--info mod.toml] [--category C] [--no-publish]
-              [--server URL] [--as GAMERTAG]
-                          make a package of a third-party mod (a modded
-                          .map, or a .ppf/.ips/.bps) over your own disc's
-                          map, sharing only the difference, and publish it;
-                          a Map Pack map's base is read from --mappack,
-                          else a mappack.iso beside the disc
-  list [--server URL] [--base MAP] [--author GAMERTAG] [--json]
-                          the packages the server has
-  credit MAP_ID [--author NAME]... [--release NAME] [--released DATE]
-                [--source-url URL] [--notes TEXT] [--clear]
-  credit --file CREDITS.toml [--dry-run]
-                [--server URL] [--as GAMERTAG | --data DIR]
-                          set who made published packages (an admin's
-                          account, or the operator's key with --data);
-                          the file is [[mod]] tables of map_id, authors,
-                          release, released, source_url, notes; packages
-                          already credited so are left alone
-  analyze FILE --base MAP [--disc ISO] [--mappack ISO] [--format F]
-                [--map-id ID] [--out REPORT.toml]
-  analyze --map-id ID [--server URL] [--disc ISO] [--mappack ISO] [--out ..]
-                          what a mod (a modded .map, or a .ppf/.ips/.bps;
-                          or a published package's layer) contains over
-                          your disc's map: tag classes, swaps, stats,
-                          placements; --out writes the report for
-                          details --contents
-  census MAP [--id N] [--file MAP.map] [--disc ISO] [--mappack ISO] [--clear]
-              [--server URL] [--as GAMERTAG | --data DIR]
-                          set a map's census for the hopper gate, as an
-                          admin (or the operator's key with --data): what
-                          the map holds that rules scripts require (labelled
-                          zones, objects and starting locations, and its
-                          tags), read from your own copy of the map: MAP is
-                          a retail map (zanzibar or its id 30), read from
-                          the disc, or --file a modded map under --id. Live
-                          then lists the published hopper entries it
-                          blocks; --clear drops the census
-  details --file DETAILS.toml [--images DIR] [--contents DIR] [--dry-run]
-                [--server URL] [--as GAMERTAG] [--data DIR]
-                          set published packages' descriptions, screenshots
-                          (DIR/<slug>/, uploaded by --as), contents reports
-                          (DIR/<slug>.toml) and map packs, as an admin (or
-                          the operator's key with --data); what already
-                          says so is left alone
-
-  Categories: gameplay, weapons, vehicles, visuals, maps, other.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 live maps",
+    usage: &[
+        "h2 live maps publish DIR [OPTIONS]",
+        "h2 live maps import FILE [OPTIONS]",
+        "h2 live maps list [OPTIONS]",
+        "h2 live maps credit MAP_ID [OPTIONS] | --file CREDITS.toml [OPTIONS]",
+        "h2 live maps analyze FILE --base MAP [OPTIONS] | --map-id ID [OPTIONS]",
+        "h2 live maps census MAP [OPTIONS]",
+        "h2 live maps details --file DETAILS.toml [OPTIONS]",
+    ],
+    summary: "Publish, list and describe custom map packages on a Live server.",
+    commands: &[
+        ("publish DIR", "upload a map package (DIR/manifest.toml, its layers and image) as yours"),
+        ("import FILE", "make a package of a third-party mod over your disc's map, and publish it"),
+        ("list", "list the packages the server has"),
+        ("credit", "set who made published packages (admin)"),
+        ("analyze", "report what a mod changes over your disc's map"),
+        ("census MAP", "set a map's census for the hopper gate (admin)"),
+        ("details", "set packages' descriptions, screenshots, reports and map packs (admin)"),
+    ],
+    options: &[
+        ("--server <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)"),
+        ("--as <GAMERTAG>", "the local account to act as"),
+    ],
+    sections: &[
+        ("PUBLISH OPTIONS", &[
+            ("--category <C>", "gameplay, weapons, vehicles, visuals, maps or other"),
+            ("--source-url <URL>", "where the package came from; mod.toml gives it too"),
+        ]),
+        ("IMPORT OPTIONS", &[
+            ("--base <MAP>", "the disc map the mod is built on"),
+            ("--disc <ISO>", "the retail disc (default: the repo disc)"),
+            ("--mappack <ISO>", "the Map Pack disc (default: mappack.iso beside the disc)"),
+            ("--out <DIR>", "where to write the package"),
+            ("--name <NAME>", "the package's name"),
+            ("--info <FILE>", "a mod.toml with the package's extras"),
+            ("--category <C>", "gameplay, weapons, vehicles, visuals, maps or other"),
+            ("--no-publish", "make the package and stop"),
+        ]),
+        ("LIST OPTIONS", &[
+            ("--base <MAP>", "only packages on this disc map"),
+            ("--author <GAMERTAG>", "only this author's packages"),
+            ("--json", "print JSON"),
+        ]),
+        ("CREDIT OPTIONS", &[
+            ("--author <NAME>", "an author; repeat for each"),
+            ("--release <NAME>", "the release's name"),
+            ("--released <DATE>", "the release's date"),
+            ("--source-url <URL>", "where the release came from"),
+            ("--notes <TEXT>", "notes on the credit"),
+            ("--clear", "drop an admin's credit"),
+            ("--file <CREDITS.toml>", "set many: [[mod]] tables of map_id, authors, release, released, source_url, notes"),
+            ("--dry-run", "with --file: say what would change, change nothing"),
+            ("--data <DIR>", "sign as the operator, with the server key in DIR"),
+        ]),
+        ("ANALYZE OPTIONS", &[
+            ("--base <MAP>", "the disc map FILE is built on"),
+            ("--map-id <ID>", "analyze a published package's layer instead of FILE"),
+            ("--disc <ISO>", "the retail disc (default: the repo disc)"),
+            ("--mappack <ISO>", "the Map Pack disc (default: mappack.iso beside the disc)"),
+            ("--format <F>", "the kind of FILE, when its name does not say"),
+            ("--out <REPORT.toml>", "write the report, for details --contents"),
+        ]),
+        ("CENSUS OPTIONS", &[
+            ("--id <N>", "the map's decimal id, for a map that is not retail's"),
+            ("--file <MAP.map>", "read a modded map instead of the disc's"),
+            ("--disc <ISO>", "the retail disc (default: the repo disc)"),
+            ("--mappack <ISO>", "the Map Pack disc (default: mappack.iso beside the disc)"),
+            ("--clear", "drop the map's census"),
+            ("--data <DIR>", "sign as the operator, with the server key in DIR"),
+        ]),
+        ("DETAILS OPTIONS", &[
+            ("--file <DETAILS.toml>", "the details to set (required)"),
+            ("--images <DIR>", "screenshots, in DIR/<slug>/, uploaded as --as"),
+            ("--contents <DIR>", "contents reports, as DIR/<slug>.toml"),
+            ("--dry-run", "say what would change, change nothing"),
+            ("--data <DIR>", "sign as the operator, with the server key in DIR"),
+        ]),
+    ],
+    examples: &[
+        "h2 live maps publish content/maps/my_map --as Alpha",
+        "h2 live maps import ~/mods/zanzibar_mod.ppf --base zanzibar --no-publish",
+        "h2 live maps list --base zanzibar --json",
+        "h2 live maps analyze ~/mods/zanzibar_mod.ppf --base zanzibar",
+    ],
+    see: &["docs/formats/content/maps.md", "docs/live/live-server/api/live-api.md"],
+};
 
 pub fn run(mut args: Args) -> Result<()> {
     match args.0.first().map(String::as_str) {
@@ -92,9 +129,9 @@ pub fn run(mut args: Args) -> Result<()> {
             let category = args.take("--category")?;
             let source_url = args.take("--source-url")?;
             let [dir] = args
-                .positional_for(USAGE)?
+                .positional_for(&HELP)?
                 .try_into()
-                .map_err(|_| anyhow::anyhow!("publish takes one package directory\n\n{USAGE}"))?;
+                .map_err(|_| HELP.error("publish takes one package directory"))?;
             let client = Client::connect(server)?;
             let answer = publish(
                 &client,
@@ -120,9 +157,9 @@ pub fn run(mut args: Args) -> Result<()> {
             let category = args.take("--category")?;
             let no_publish = args.flag("--no-publish");
             let [file] = args
-                .positional_for(USAGE)?
+                .positional_for(&HELP)?
                 .try_into()
-                .map_err(|_| anyhow::anyhow!("import takes one mod file\n\n{USAGE}"))?;
+                .map_err(|_| HELP.error("import takes one mod file"))?;
             let disc = match disc {
                 Some(d) => std::path::PathBuf::from(d),
                 None => crate::default_disc()?,
@@ -174,8 +211,8 @@ pub fn run(mut args: Args) -> Result<()> {
             let base = args.take("--base")?;
             let author = args.take("--author")?;
             let as_json = args.flag("--json");
-            if !args.positional_for(USAGE)?.is_empty() {
-                bail!("list takes no positional arguments\n\n{USAGE}");
+            if !args.positional_for(&HELP)?.is_empty() {
+                return Err(HELP.error("list takes no positional arguments"));
             }
             let client = Client::connect(server)?;
             let maps = list(&client, base, author)?;
@@ -217,7 +254,7 @@ pub fn run(mut args: Args) -> Result<()> {
                 notes: args.take("--notes")?,
             }
             .tidy();
-            let positional = args.positional_for(USAGE)?;
+            let positional = args.positional_for(&HELP)?;
             let wanted: Vec<CreditEntry> = match (file, positional.as_slice()) {
                 (Some(path), []) => {
                     if !flags.is_empty() || clear {
@@ -237,7 +274,7 @@ pub fn run(mut args: Args) -> Result<()> {
                         credit: flags,
                     }]
                 }
-                _ => bail!("credit takes one MAP_ID or --file\n\n{USAGE}"),
+                _ => return Err(HELP.error("credit takes one MAP_ID or --file")),
             };
             let client = Client::connect(server)?;
             let signer = match data {
@@ -261,10 +298,10 @@ pub fn run(mut args: Args) -> Result<()> {
             let format = args.take("--format")?;
             let map_id = args.take("--map-id")?;
             let out = args.take("--out")?;
-            let file = match args.positional_for(USAGE)?.as_slice() {
+            let file = match args.positional_for(&HELP)?.as_slice() {
                 [] => None,
                 [f] => Some(std::path::PathBuf::from(f)),
-                _ => bail!("analyze takes one mod file\n\n{USAGE}"),
+                _ => return Err(HELP.error("analyze takes one mod file")),
             };
             let client = match &file {
                 Some(_) => None,
@@ -312,9 +349,9 @@ pub fn run(mut args: Args) -> Result<()> {
             let mappack = args.take("--mappack")?;
             let clear = args.flag("--clear");
             let [map] = args
-                .positional_for(USAGE)?
+                .positional_for(&HELP)?
                 .try_into()
-                .map_err(|_| anyhow::anyhow!("census takes one MAP\n\n{USAGE}"))?;
+                .map_err(|_| HELP.error("census takes one MAP"))?;
             let (map_id, stem) = census_map(&map, id.as_deref())?;
             let set = if clear {
                 None
@@ -380,8 +417,8 @@ pub fn run(mut args: Args) -> Result<()> {
             let images = args.take("--images")?.map(std::path::PathBuf::from);
             let contents = args.take("--contents")?.map(std::path::PathBuf::from);
             let dry_run = args.flag("--dry-run");
-            if !args.positional_for(USAGE)?.is_empty() {
-                bail!("details takes no positional arguments\n\n{USAGE}");
+            if !args.positional_for(&HELP)?.is_empty() {
+                return Err(HELP.error("details takes no positional arguments"));
             }
             let text = std::fs::read_to_string(&file).with_context(|| format!("reading {file}"))?;
             let parsed =
@@ -416,7 +453,8 @@ pub fn run(mut args: Args) -> Result<()> {
             }
             Ok(())
         }
-        _ => bail!("{USAGE}"),
+        Some(other) => Err(HELP.error(format!("unknown maps command {other:?}"))),
+        None => Err(HELP.error("name a maps command")),
     }
 }
 
@@ -789,6 +827,11 @@ pub fn write_package_request<T>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
     use crate::live_accounts::LocalAccount;
     use content::manifest::Layer;
 

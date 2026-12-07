@@ -21,6 +21,17 @@ pub struct Ack {
     pub decode_ms: Option<f32>,
     #[serde(default)]
     pub display_ms: Option<f32>,
+    /// What the app says about its own frames when it reports them: the
+    /// rate it decodes at, the display's refresh, and the frames it
+    /// showed and dropped so far (`vr.stream.status` `perf.transport`).
+    #[serde(default)]
+    pub fps: Option<f32>,
+    #[serde(default)]
+    pub display_hz: Option<f32>,
+    #[serde(default)]
+    pub displayed: Option<u64>,
+    #[serde(default)]
+    pub dropped: Option<u64>,
 }
 
 /// One receive window. Count the units this connection actually wrote;
@@ -59,6 +70,14 @@ impl Window {
             return;
         };
         self.outstanding.drain(..=at);
+    }
+
+    /// [`Self::ack`], and how long the acknowledged unit was outstanding
+    /// (`None` when `seq` is not one of the window's).
+    pub fn ack_at(&mut self, seq: u64, now: Instant) -> Option<Duration> {
+        let sent = self.outstanding.iter().find(|&&(written, _)| written == seq).map(|&(_, at)| at);
+        self.ack(seq);
+        sent.map(|at| now.saturating_duration_since(at))
     }
 
     pub fn stalled(&self, now: Instant) -> bool {
@@ -101,6 +120,18 @@ mod tests {
         assert!(!window.idle());
         window.ack(6);
         assert!(window.idle());
+    }
+
+    #[test]
+    fn an_ack_reports_how_long_its_unit_was_out() {
+        let now = Instant::now();
+        let mut window = Window::new();
+        window.sent(1, now);
+        window.sent(2, now + Duration::from_millis(5));
+        let at = now + Duration::from_millis(30);
+        assert_eq!(window.ack_at(2, at), Some(Duration::from_millis(25)));
+        assert!(window.idle());
+        assert_eq!(window.ack_at(2, at), None);
     }
 
     #[test]

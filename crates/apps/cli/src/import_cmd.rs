@@ -19,6 +19,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use boot::finish_stamp::{self, Inputs, Step};
+use cli_help::Help;
 use cmd_import::{Event, Install, Installer, Kind, Scan};
 
 use crate::package_prepare::{self, Opts};
@@ -447,14 +448,27 @@ pub fn run(args: Vec<String>) -> anyhow::Result<()> {
     cmd_import::run(args, default_folder(), &mut picker).map_err(|e| anyhow::anyhow!("{e}"))
 }
 
-const HALO2_USAGE: &str = "usage: h2 import halo2 [halo2.iso] [--data DIR] [--no-mappack]
-
-Brings the Halo 2 tag store up to date with the disc (default: $H2_DISC, else
-disc/halo2.iso): the same extraction as `h2 tags extract --update`, which opens
-no map when nothing moved, and the Xbox Live maps (h2x/) beside the disc. Then
-the Multiplayer Map Pack disc beside it, when there is one, converts if its
-converter or disc changed. Does nothing when both are current. --data is the data
-root, as for `h2 play`; --no-mappack (or H2_MAPPACK=0) leaves the Map Pack out.";
+static HELP_HALO2: Help = Help {
+    name: "h2 import halo2",
+    usage: &["h2 import halo2 [DISC] [--data <PATH>] [--no-mappack]"],
+    summary: "Bring the Halo 2 tag store up to date with the disc and the Xbox Live maps beside it.",
+    commands: &[],
+    options: &[
+        ("--data <PATH>", "the data root (default: the data root of `h2 play`)"),
+        ("--no-mappack", "leave the Map Pack out (or set H2_MAPPACK=0)"),
+    ],
+    sections: &[(
+        "NOTES",
+        &[
+            ("DISC", "the Halo 2 disc (default: $H2_DISC, else disc/halo2.iso)"),
+            ("extraction", "as `h2 tags extract --update`; opens no map when nothing moved"),
+            ("Map Pack", "the Map Pack disc beside it converts when it or its converter changed"),
+            ("current", "does nothing when everything is current"),
+        ],
+    )],
+    examples: &["h2 import halo2", "h2 import halo2 disc/halo2.iso --no-mappack"],
+    see: &["docs/apps/studio/studio-redesign.md"],
+};
 
 /// `h2 import halo2 ...` (the words after `halo2`).
 pub fn run_halo2(args: &[String]) -> anyhow::Result<()> {
@@ -462,15 +476,12 @@ pub fn run_halo2(args: &[String]) -> anyhow::Result<()> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "-h" | "--help" => {
-                println!("{HALO2_USAGE}");
-                return Ok(());
-            }
-            "--data" => data = Some(PathBuf::from(it.next().ok_or_else(|| anyhow::anyhow!("--data needs a folder"))?)),
+            "-h" | "--help" => HELP_HALO2.exit(),
+            "--data" => data = Some(PathBuf::from(it.next().ok_or_else(|| HELP_HALO2.error("--data needs a folder"))?)),
             "--no-mappack" => no_mappack = true,
-            s if s.starts_with("--") => anyhow::bail!("unexpected argument {s}\n\n{HALO2_USAGE}"),
+            s if s.starts_with('-') => return Err(HELP_HALO2.unknown(s)),
             s if disc.is_none() => disc = Some(PathBuf::from(s)),
-            s => anyhow::bail!("unexpected argument {s}\n\n{HALO2_USAGE}"),
+            s => return Err(HELP_HALO2.unknown(s)),
         }
     }
     let disc = disc
@@ -493,6 +504,12 @@ pub fn run_halo2(args: &[String]) -> anyhow::Result<()> {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    #[test]
+    fn help_documents_every_flag() {
+        // --disc is read by `run` for `h2 import`, whose help is in cmd-import.
+        cli_help::assert_help_documented!(super::HELP_HALO2, &["--disc"]);
+    }
 
     /// A fake: each part has a state, and importing makes it current.
     struct Fake {

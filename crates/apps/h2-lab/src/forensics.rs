@@ -70,6 +70,7 @@ impl Summary {
 
 /// Both bulk-download commands take a validated numeric job ID and destination.
 pub(super) fn fetch_args(cmd: &str, args: Vec<String>) -> Result<(String, Option<PathBuf>)> {
+    let help = if cmd == "mem" { &super::client::HELP_MEM } else { &super::client::HELP_FETCH };
     let mut id = None;
     let mut to = None;
     let mut it = args.into_iter();
@@ -86,11 +87,11 @@ pub(super) fn fetch_args(cmd: &str, args: Vec<String>) -> Result<(String, Option
                 proto::check_job_id(value)?;
                 id = Some(arg);
             }
-            _ => bail!("usage: h2 lab {cmd} <id> [--to DIR]"),
+            _ => return Err(help.error(format!("{cmd} takes one job id and an optional --to <DIR>"))),
         }
     }
     let Some(id) = id else {
-        bail!("usage: h2 lab {cmd} <id> [--to DIR]")
+        return Err(help.error(format!("{cmd} needs a job id")));
     };
     Ok((id, to))
 }

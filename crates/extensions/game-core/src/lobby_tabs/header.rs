@@ -20,7 +20,7 @@
 //! retail's panel update writes from the record's game type and the map
 //! slot's name. A game with a mode of its own (Firefight, Siege, a rules
 //! script) plays on the Slayer record and a Firefight map is a kit
-//! package, so retail's line reads "Slayer on Firefight – Lockout". The
+//! package, so retail's line reads "Slayer on Firefight · Lockout". The
 //! update writes the line from the mode and the variant instead
 //! ([`own_mode`], [`title`]): "Firefight: Holdout on Lockout". Any other
 //! game on a kit package keeps retail's game and names the map plainly
@@ -128,7 +128,7 @@ pub fn own_mode(
 /// (`crate::lobby_start::KIT_NAME_PREFIX`). The record's base game type is
 /// never part of it.
 pub fn title(mode: Option<&str>, variant: &str, map: &str) -> String {
-    let map = map.strip_prefix(crate::lobby_start::KIT_NAME_PREFIX).unwrap_or(map).trim();
+    let map = crate::lobby_start::kit_base(map).unwrap_or(map).trim();
     let variant = variant.trim();
     let game = match mode {
         Some(mode) if variant.is_empty() || variant.eq_ignore_ascii_case(mode) => mode.to_owned(),
@@ -154,7 +154,7 @@ pub fn is_game_line(shown: &str, map: &str) -> bool {
 /// game with no mode of its own on a kit map keeps retail's game and
 /// loses only the package's prefix.
 pub fn on_plain_map(shown: &str, map: &str) -> Option<String> {
-    let plain = map.strip_prefix(crate::lobby_start::KIT_NAME_PREFIX)?.trim();
+    let plain = crate::lobby_start::kit_base(map)?;
     let game = shown.trim().strip_suffix(map)?;
     Some(format!("{game}{plain}"))
 }

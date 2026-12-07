@@ -15,7 +15,7 @@ use crate::theme;
 
 pub(super) const WINDOW: &str = "##document-tabs";
 /// The switch's two words: the Map home and the Tags home.
-const MAP_HOME: &str = "Map";
+const MAP_HOME: &str = "Scenario";
 const TAGS_HOME: &str = "Tags";
 /// The gap after the switch, with the divider in its middle.
 const HOME_RULE: f32 = 13.0;
@@ -128,7 +128,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 go_map = true;
             }
             ui.set_item_tooltip(format!(
-                "Map: {} · what it places and the tags it holds · Right-click for Close document",
+                "Scenario: {} · what it places and the tags it holds · Right-click for Close document",
                 doc_label(Doc::Map)
             ));
             if ui.is_item_clicked_with_button(MouseButton::Middle) {
@@ -189,7 +189,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 actions.push(Action::FocusDoc(doc));
             }
             let scope_tip = match chip {
-                Some("This map") => " · Edits apply to this map only",
+                Some("This scenario") => " · Edits apply to this scenario only",
                 Some(_) => " · Edits apply to every map that uses this tag",
                 None => "",
             };
@@ -227,8 +227,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                     .map(|(tab, (glyph, chip))| {
                         let doc = tab.doc;
                         let what = match *chip {
-                            Some("This map") => "Edits apply to this map only".to_owned(),
-                            Some("Map") => "The scenario, what it places and its tags".to_owned(),
+                            Some("This scenario") => "Edits apply to this scenario only".to_owned(),
+                            Some("Scenario") => "The scenario, what it places and its tags".to_owned(),
                             Some(_) => "Edits apply to every map that uses this tag".to_owned(),
                             None => app.doc_title(doc),
                         };
