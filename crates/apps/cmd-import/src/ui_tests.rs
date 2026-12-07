@@ -242,7 +242,9 @@ fn the_install_screen_shows_gauges_and_log() {
     assert!(row("Halo 2 (Xbox disc)").ends_with("100%"), "{s}");
     assert!(s.contains("a10 converted"), "{s}");
     st.finish(Err("boom".into()));
-    assert!(draw(&st, 90, 30).contains("failed: boom"));
+    // `failed: boom` is drawn as the log draws every entry: prefix, then message.
+    let done = draw(&st, 90, 30);
+    assert!(done.lines().any(|l| l.contains("failed") && l.contains("boom")), "{done}");
     assert_eq!(st.key(KeyCode::Char('x')), Action::Quit);
 }
 
