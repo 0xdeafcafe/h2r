@@ -443,6 +443,9 @@ pub struct Widths {
     pub links: Option<f32>,
     /// The Links panel is folded away.
     pub links_hidden: bool,
+    /// The drawer's height (Jobs, Problems, Console) when it is open; None
+    /// is the default share of the frame.
+    pub drawer: Option<f32>,
 }
 
 impl Widths {
@@ -453,6 +456,7 @@ impl Widths {
             "tags_column": self.tags_column,
             "links": self.links,
             "links_hidden": self.links_hidden,
+            "drawer": self.drawer,
         })
     }
 
@@ -464,6 +468,7 @@ impl Widths {
             tags_column: width("tags_column"),
             links: width("links"),
             links_hidden: value["links_hidden"].as_bool().unwrap_or_default(),
+            drawer: width("drawer"),
         }
     }
 }
