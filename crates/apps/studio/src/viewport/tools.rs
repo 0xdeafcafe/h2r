@@ -152,6 +152,9 @@ impl ViewportView {
 
     /// The hint for the armed tool, or `None` for select.
     pub fn tool_hint(&self) -> Option<String> {
+        if let Some(run) = self.modal_hint() {
+            return Some(run);
+        }
         if self.placing_text.is_some() {
             return Some("Click a surface to place map text · Esc cancels".into());
         }
@@ -171,7 +174,7 @@ impl ViewportView {
     }
 
     /// [`Self::level_at`] with the way the surface faces there.
-    fn level_hit(&self, app: &App, pointer: &Pointer) -> Option<super::placing::Hit> {
+    pub(super) fn level_hit(&self, app: &App, pointer: &Pointer) -> Option<super::placing::Hit> {
         if !app.layers.visible(scenario_edit::layers::LayerId::Structure) {
             return None;
         }
@@ -180,6 +183,17 @@ impl ViewportView {
             hit.point = snap_to_grid(hit.point, self.snap.grid_step);
         }
         Some(hit)
+    }
+
+    /// The actions that place a new entry of `kind` (a copy of `like`, when
+    /// given) where the cursor met the level at `hit`: the tool options
+    /// decide where it rests and how it is turned
+    /// ([`super::placing::resolve`]). The armed placing tool and the add
+    /// menu both place through this; the entry is selected by the add.
+    pub(crate) fn place_at_hit(&self, app: &mut App, kind: BlockKind, like: Option<usize>, hit: super::placing::Hit) -> Vec<Action> {
+        let jitter = app.tool_options.jitter();
+        let placed = super::placing::resolve(&app.tool_options, app.session.world().0, app.session.markers(), hit, jitter);
+        super::placing::place_actions(kind, like, placed)
     }
 
     /// The tools' frame on one surface: the armed tool acts on `press` at
@@ -271,17 +285,7 @@ impl ViewportView {
         if let Some((kind, like)) = self.placing {
             match self.level_hit(app, pointer) {
                 Some(hit) => {
-                    // The tool options decide where it rests and how it
-                    // is turned ([`super::placing::resolve`]).
-                    let jitter = app.tool_options.jitter();
-                    let placed = super::placing::resolve(
-                        &app.tool_options,
-                        app.session.world().0,
-                        app.session.markers(),
-                        hit,
-                        jitter,
-                    );
-                    actions.extend(super::placing::place_actions(kind, like, placed));
+                    actions.extend(self.place_at_hit(app, kind, like, hit));
                     self.placing = None;
                 }
                 None => app.error("place it on the level: nothing is under the cursor"),

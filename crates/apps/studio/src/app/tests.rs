@@ -220,6 +220,93 @@ fn delete_duplicate_and_add_act_on_the_selection() {
     assert!(!app.is_dirty());
 }
 
+/// The add menu places through the placing tool's own path
+/// (`ViewportView::place_at_hit`): the new entry is where the cursor met
+/// the level, selected, and one undo step takes it away.
+#[test]
+fn the_add_menu_places_at_the_hit_selects_and_undoes() {
+    let t = Temp::new("addmenu");
+    let p = t.map("example", &fixture::fixture_at_end());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    app.dispatch(Action::SetAllowGrowth(true));
+    let weapons = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
+    let n = weapons(&app);
+    let viewport = crate::viewport::ViewportView::new();
+    let hit = crate::viewport::placing::Hit { point: [4.0, 5.0, 6.0], normal: [0.0, 0.0, 1.0] };
+    for action in viewport.place_at_hit(&mut app, BlockKind::Weapons, None, hit) {
+        app.dispatch(action);
+    }
+    assert_eq!(weapons(&app), n + 1);
+    assert_eq!(app.session.selected(), Some((BlockKind::Weapons, n)));
+    let at = app.session.selected_transform().unwrap().position;
+    assert!((at[0] - 4.0).abs() < 1e-4 && (at[1] - 5.0).abs() < 1e-4, "{at:?}");
+    // A copy of an entry (an object type already in the level) is placed the same way.
+    for action in viewport.place_at_hit(&mut app, BlockKind::Weapons, Some(0), hit) {
+        app.dispatch(action);
+    }
+    assert_eq!(weapons(&app), n + 2);
+    assert_eq!(app.session.selected(), Some((BlockKind::Weapons, n + 1)));
+    // Undo takes each away, whatever turned it after.
+    while weapons(&app) > n {
+        app.dispatch(Action::Undo);
+    }
+    assert!(!app.is_dirty());
+}
+
+/// Shift+D: the copies are one step, the grab that follows another, and a
+/// cancelled grab (`viewport::modal`: end the gesture, undo it, undo the
+/// copies) leaves the level as it was.
+#[test]
+fn a_duplicated_grab_is_two_steps_and_a_cancel_takes_both_away() {
+    let t = Temp::new("dupgrab");
+    let p = t.map("example", &fixture::fixture_at_end());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    app.dispatch(Action::SetAllowGrowth(true));
+    let weapons = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
+    let n = weapons(&app);
+    app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+    app.dispatch(Action::Duplicate);
+    assert_eq!(app.session.selected(), Some((BlockKind::Weapons, n)));
+    let start = app.session.selected_transform().unwrap();
+    // The mouse moves the copy over several frames, then keeps it.
+    for k in 1..=4 {
+        let mut position = start.position;
+        position[0] += k as f32;
+        app.dispatch(Action::GestureSet { position, ypr: start.ypr() });
+    }
+    app.dispatch(Action::EndGesture);
+    assert!((app.session.selected_transform().unwrap().position[0] - (start.position[0] + 4.0)).abs() < 1e-4);
+    // Cancel: the move, then the copies.
+    app.dispatch(Action::Undo);
+    assert_eq!(app.session.selected_transform().unwrap(), start);
+    assert_eq!(weapons(&app), n + 1);
+    app.dispatch(Action::Undo);
+    assert_eq!(weapons(&app), n);
+    assert!(!app.is_dirty());
+}
+
+/// X and Delete delete the selection as one step; Undo brings it back
+/// where it was.
+#[test]
+fn delete_by_key_is_one_step_and_undo_restores_the_placement() {
+    let t = Temp::new("keydel");
+    let p = t.map("example", &fixture::fixture_at_end());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    let weapons = |app: &App| app.session.scenario().unwrap().block(BlockKind::Weapons).len();
+    let n = weapons(&app);
+    app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+    let before = app.session.selected_transform().unwrap();
+    app.dispatch(Action::Delete);
+    assert_eq!(weapons(&app), n - 1);
+    app.dispatch(Action::Undo);
+    assert_eq!(weapons(&app), n);
+    app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+    assert_eq!(app.session.selected_transform().unwrap(), before);
+}
+
 #[test]
 fn a_gizmo_drag_is_one_undo_step() {
     let t = Temp::new("gizmo");

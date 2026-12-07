@@ -391,19 +391,27 @@ fn more_rows(app: &mut App, viewport: &ViewportView, narrow: bool, hidden: &[Too
     let open = app.session.is_open() || app.loaded_halo1().is_some();
     let mut find: Vec<MenuRow<More>> = Vec::new();
     if narrow && open {
-        find.push(MenuItem::new(More::Find, "more-find", icon::SEARCH, "Find placements\u{2026}", "Search the level's placements by name or type").row());
+        find.push(MenuItem::new(More::Find, "more-find", icon::SEARCH, "Find placements\u{2026}", "Search the level's placements by name or type")
+            .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Find))
+            .row());
         if !app.bsp_groups().is_empty() {
-            find.push(MenuItem::new(More::Bsps, "more-bsps", icon::MAP, "BSPs\u{2026}", "Switch BSP or pick an area of geometry").row());
+            find.push(MenuItem::new(More::Bsps, "more-bsps", icon::MAP, "BSPs\u{2026}", "Switch BSP or pick an area of geometry")
+                .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Tool("bsps")))
+                .row());
         }
     }
     if hidden.contains(&Tool::Place) {
         find.push(tool_row(app, viewport, Tool::Place).row());
     }
     if app.session.is_open() && app.loaded_halo1().is_none() {
-        find.push(MenuItem::new(More::MapText, "add-map-text", icon::SCROLL, "Add map text\u{2026}", "Click the level to pin a note of text there").row());
+        find.push(MenuItem::new(More::MapText, "add-map-text", icon::SCROLL, "Add map text\u{2026}", "Click the level to pin a note of text there")
+            .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Tool("map-text")))
+            .row());
     }
     if app.loaded_halo1().is_none() && crate::app::places::here_map(app).is_some() {
-        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New scenario tag\u{2026}", "Make a tag that lives in this scenario only").row());
+        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New scenario tag\u{2026}", "Make a tag that lives in this scenario only")
+            .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Tool("new-tag")))
+            .row());
     }
     let mut rows = Vec::new();
     if !find.is_empty() {
@@ -450,8 +458,127 @@ fn forge_hint(ui: &Ui, hint: &mut Option<String>, why: Option<&str>) {
 /// A tool as a rich row: its icon, name, what it does and its state.
 fn tool_row(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More> {
     let why = forge_off(app, tool);
-    let row = tool_row_base(app, viewport, tool);
+    // The key is the one table's (`app::shortcuts`).
+    let row = tool_row_base(app, viewport, tool).shortcut(key_text(tool));
     if why.is_some() { row.off(why) } else { row }
+}
+
+/// The id a tool's shortcut row carries in the table (`Command::Tool`).
+fn tool_id(tool: Tool) -> &'static str {
+    match tool {
+        Tool::Objects => "objects",
+        Tool::Geometry => "geometry",
+        Tool::Blockout => "blockout",
+        Tool::BlockoutCut => "cut",
+        Tool::BlockoutBrush => "brush",
+        Tool::BlockoutPlan => "plan",
+        Tool::Forge => "forge",
+        Tool::Move => "move",
+        Tool::Rotate => "rotate",
+        Tool::Scale => "scale",
+        Tool::Axes => "axes",
+        Tool::Drop => "drop",
+        Tool::Snap => "snap",
+        Tool::Options => "options",
+        Tool::Place => "place",
+        Tool::Volume => "volume",
+        Tool::Delete => "delete",
+        Tool::Duplicate => "duplicate",
+        Tool::View => "view",
+        Tool::Camera => "camera",
+        Tool::Ground => "ground",
+        Tool::Inspect => "inspect",
+    }
+}
+
+/// The key of a tool, from the table: a gizmo, snap, duplicate and delete
+/// have rows of their own commands, the rest a `Command::Tool` row.
+fn key_text(tool: Tool) -> String {
+    use crate::app::shortcuts::{Command as C, text};
+    match tool {
+        Tool::Move => text(C::GizmoMove),
+        Tool::Rotate => text(C::GizmoRotate),
+        Tool::Scale => text(C::GizmoScale),
+        Tool::Axes => text(C::LocalAxes),
+        Tool::Drop => text(C::SnapToGround),
+        Tool::Duplicate => text(C::Duplicate),
+        Tool::Delete => text(C::Delete),
+        other => text(C::Tool(tool_id(other))),
+    }
+}
+
+/// What a More tool's key does.
+pub(super) enum Keyed {
+    /// It acted, or was refused with the reason in the log.
+    Done,
+    /// It is a list: the viewport opens it at the cursor.
+    List,
+}
+
+/// The tool of a `Command::Tool` id.
+fn tool_of(id: &str) -> Option<Tool> {
+    Tool::ALL.into_iter().find(|t| tool_id(*t) == id)
+}
+
+/// A More row's key: what the row does when picked, run from the keyboard.
+/// A tool that opens a list answers [`Keyed::List`] (the viewport opens it
+/// at the cursor, `ui::viewport_menus`); a tool the Forge or Block-out
+/// state refuses says why, as its row does.
+pub(super) fn keyed(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, asked: &mut Asked, id: &str) -> Keyed {
+    match id {
+        "bsps" => {
+            if app.bsp_groups().is_empty() {
+                app.info("this level has no BSPs to pick");
+            } else {
+                asked.bsps = true;
+            }
+            return Keyed::Done;
+        }
+        "map-text" => {
+            if app.session.is_open() && app.loaded_halo1().is_none() {
+                viewport.arm_map_text(app);
+            }
+            return Keyed::Done;
+        }
+        "new-tag" => {
+            if app.loaded_halo1().is_none()
+                && let Some(map) = crate::app::places::here_map(app)
+            {
+                super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
+            }
+            return Keyed::Done;
+        }
+        _ => {}
+    }
+    let Some(tool) = tool_of(id) else { return Keyed::Done };
+    if let Some(why) = forge_off(app, tool) {
+        app.info(why);
+        return Keyed::Done;
+    }
+    if matches!(tool, Tool::BlockoutBrush | Tool::BlockoutCut | Tool::BlockoutPlan) && !app.blockout.on {
+        app.info("Turn Block-out on first");
+        return Keyed::Done;
+    }
+    if sub_popup(tool).is_some() {
+        return Keyed::List;
+    }
+    run_tool(app, viewport, actions, tool);
+    Keyed::Done
+}
+
+/// The list of a tool a key opened, in the popup `ui::viewport_menus`
+/// began: the body More shows beside its row.
+pub(super) fn keyed_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, id: &str) {
+    let mut hint = None;
+    match tool_of(id) {
+        Some(Tool::Snap) => snap_body(ui, app, viewport, actions, &mut hint),
+        Some(Tool::Options) => super::tool_options::controls(ui, app, viewport),
+        Some(Tool::Place) => place_body(ui, app, viewport),
+        Some(Tool::View) => layers::controls(ui, app, actions),
+        Some(Tool::Camera) => camera_body(ui, app, actions),
+        Some(Tool::BlockoutBrush) => brush_body(ui, app),
+        _ => {}
+    }
 }
 
 fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More> {
@@ -671,12 +798,12 @@ fn draw_tool_base(
         }
         Tool::Move => gizmo(ui, viewport, hint, GizmoOp::Translate, icon::MOVE, "Move (W)"),
         Tool::Rotate => gizmo(ui, viewport, hint, GizmoOp::Rotate, icon::ROTATE, "Rotate (E)"),
-        Tool::Scale => gizmo(ui, viewport, hint, GizmoOp::Scale, icon::MAXIMIZE, "Scale (R)"),
+        Tool::Scale => gizmo(ui, viewport, hint, GizmoOp::Scale, icon::MAXIMIZE, "Scale (Shift+S)"),
         Tool::Axes => {
             let (glyph, name) = if viewport.local {
-                (icon::BOX, "Local axes (X)")
+                (icon::BOX, "Local axes (Alt+X)")
             } else {
-                (icon::CROSSHAIR, "World axes (X)")
+                (icon::CROSSHAIR, "World axes (Alt+X)")
             };
             if button(ui, hint, glyph, name, name, viewport.local) {
                 viewport.local = !viewport.local;
@@ -875,7 +1002,7 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
 }
 
 /// What each placeable block is, on its row.
-fn place_explain(kind: scenario_edit::BlockKind) -> &'static str {
+pub(super) fn place_explain(kind: scenario_edit::BlockKind) -> &'static str {
     use scenario_edit::BlockKind::*;
     match kind {
         StartingLocations => "Where players appear; set its team after",
@@ -1110,6 +1237,44 @@ mod tests {
         assert_eq!(header_menus(117.0, view, camera), [Tool::View].as_slice());
         assert_eq!(header_menus(48.0, view, camera), [Tool::View].as_slice());
         assert!(header_menus(47.0, view, camera).is_empty());
+    }
+
+    /// Every row More lists has a key in the table, and a key that is the
+    /// row's own: no two rows share one, and none is a camera flying key.
+    #[test]
+    fn every_more_row_has_its_own_key() {
+        use crate::app::shortcuts::{Command as C, flies, text};
+        let mut keys: Vec<(String, String)> = Vec::new();
+        for (_, tools) in MORE_GROUPS {
+            for &tool in tools {
+                keys.push((key_text(tool), tool.title().to_owned()));
+            }
+        }
+        for id in ["bsps", "map-text", "new-tag"] {
+            keys.push((text(C::Tool(id)), id.to_owned()));
+        }
+        keys.push((text(C::Find), "find".to_owned()));
+        keys.push((text(C::Tool("place")), "place".to_owned()));
+        for (i, (key, name)) in keys.iter().enumerate() {
+            assert!(!key.is_empty(), "{name} has no key");
+            if let Some((_, other)) = keys[i + 1..].iter().find(|(k, _)| k == key) {
+                // The same row listed twice (Place is in both lists) is fine.
+                assert_eq!(name, other, "{key} is on {name} and {other}");
+            }
+        }
+        for row in crate::app::shortcuts::TABLE {
+            if let crate::app::shortcuts::Run::Shell(C::Tool(id)) = row.run {
+                assert!(!flies(row.chord), "{id} is on a flying key");
+                assert!(tool_of(id).is_some() || matches!(id, "bsps" | "map-text" | "new-tag"), "{id} names no tool");
+            }
+        }
+    }
+
+    #[test]
+    fn a_tool_id_finds_its_tool() {
+        for tool in Tool::ALL {
+            assert_eq!(tool_of(tool_id(tool)), Some(tool));
+        }
     }
 
     #[test]

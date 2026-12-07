@@ -42,6 +42,7 @@ mod font_edit;
 mod films;
 pub(crate) mod reference;
 mod toolbar;
+mod viewport_menus;
 mod blockout;
 pub(crate) mod tool_options;
 mod place_tools;
@@ -124,6 +125,8 @@ use crate::app::commands::menu_bar::WindowItem;
 use crate::app::panel_state::{Fix, Panel};
 use crate::app::shell::Scope;
 use crate::app::shortcuts::{self, Context};
+use crate::viewport::menus::Ask;
+use crate::viewport::modal::Kind as ModalKind;
 use crate::app::{Action, Answer, App, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{GizmoOp, Gpu, ViewportView};
@@ -538,6 +541,8 @@ impl Studio {
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
         self.shortcuts(ui, app, &mut actions);
+        // The add and pie menus and the More lists a key opened, at the cursor.
+        viewport_menus::draw(ui, app, &mut self.viewport, &mut actions);
         if app.rules_view.focus_owner != "editor" && !self.palette.is_open(ui) && !self.console.keyboard_active() {
             self.play.shortcuts(ui);
         }
@@ -800,6 +805,11 @@ impl Studio {
         }
         let context = self.key_context(app);
         interact::set_context(context);
+        // A grab, rotate or scale has every key until it is kept or
+        // cancelled (`viewport::modal`).
+        if self.viewport.modal_active() {
+            return;
+        }
         interact::note_fields_clip(match app.clip() {
             Some(crate::app::interact::Clip::Fields(group)) => Some(group),
             _ => None,
@@ -844,6 +854,10 @@ impl Studio {
             };
             // A text field has the keys but Cmd+P.
             if typing && !matches!(command, C::Palette | C::CommandBar) {
+                continue;
+            }
+            // The right button is held: W, A, S, D, Q and E fly the camera.
+            if self.viewport.looking() && shortcuts::flies(chord) {
                 continue;
             }
             // A menu or a dialog is open: the rows that are live
@@ -981,6 +995,45 @@ impl Studio {
                 C::LocalAxes => self.viewport.local = !self.viewport.local,
                 C::Frame => actions.push(Action::FocusSelected),
                 C::FrameAll => actions.push(Action::FrameAll),
+                C::AddMenu | C::PieMenu => {
+                    if map && app.session.is_open() {
+                        let ask = if command == C::AddMenu { Ask::Add } else { Ask::Pie };
+                        self.viewport.ask_menu(app, ask, io.mouse_pos());
+                    }
+                }
+                C::Grab | C::RotateModal | C::ScaleModal => {
+                    if map && app.session.is_open() {
+                        let kind = match command {
+                            C::Grab => ModalKind::Grab,
+                            C::RotateModal => ModalKind::Rotate,
+                            _ => ModalKind::Scale,
+                        };
+                        self.viewport.begin_modal(ui, app, kind);
+                    }
+                }
+                // Shift+D: the copies are made at once (their own undo
+                // step) and grabbed; a cancel takes them away.
+                C::DuplicateGrab => {
+                    if map && app.session.is_open() {
+                        if app.session.selection().is_empty() {
+                            app.info("select a placement to duplicate");
+                        } else {
+                            app.dispatch(Action::Duplicate);
+                            self.viewport.begin_modal(ui, app, ModalKind::Grab);
+                            if let Some(run) = self.viewport.modal.as_mut() {
+                                run.duplicated = true;
+                            }
+                        }
+                    }
+                }
+                C::Tool(id) => {
+                    if map {
+                        let keyed = toolbar::keyed(app, &mut self.viewport, actions, &mut self.more_asked, id);
+                        if let toolbar::Keyed::List = keyed {
+                            self.viewport.ask_menu(app, Ask::Tool(id), io.mouse_pos());
+                        }
+                    }
+                }
                 C::RowUp | C::RowDown => {
                     let step = if command == C::RowUp { -1 } else { 1 };
                     if app.surface() == Surface::Scene
@@ -1711,7 +1764,7 @@ impl Studio {
                     tool_options::footer(ui, app, &self.fonts, r);
                     if viewport.hovered() || viewport.looking() {
                         self.hint = Some(viewport.tool_hint().unwrap_or_else(|| {
-                            "RMB look and fly · Alt+LMB orbit · MMB pan · Wheel dolly".into()
+                            "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform".into()
                         }));
                     }
                 } else {

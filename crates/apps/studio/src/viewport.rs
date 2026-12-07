@@ -18,7 +18,9 @@ pub(crate) mod blockout;
 pub(crate) mod blockout_textured;
 pub(crate) mod bsp_area;
 pub(crate) mod bsp_whole;
+pub(crate) mod menus;
 pub(crate) mod mirror;
+pub(crate) mod modal;
 pub(crate) mod nav;
 pub(crate) mod placing;
 pub(crate) mod place_tools;
@@ -394,6 +396,12 @@ pub struct ViewportView {
     /// The open sky under the pointer (the sky, or the clouds high up), as
     /// a click there would pick it ([`open_sky`], `app::sky_pick`).
     sky_hover: Option<crate::app::environment::SkyPick>,
+    /// A grab, rotate or scale of the selection in progress
+    /// ([`modal`]): it has the keyboard and the mouse.
+    pub(crate) modal: Option<modal::Modal>,
+    /// The add and pie menus and the More lists the keys open
+    /// ([`menus`], `ui::viewport_menus`).
+    pub(crate) menus: menus::Menus,
     /// The handles on the selected flag's area.
     area: area::AreaHandles,
     /// The sculpt brush over the target in edit mode.
@@ -472,6 +480,8 @@ impl ViewportView {
             hover: None,
             hover_at: None,
             sky_hover: None,
+            modal: None,
+            menus: Default::default(),
             area: Default::default(),
             sculpt: Default::default(),
             whole: Default::default(),
@@ -918,6 +928,18 @@ impl ViewportView {
             uv,
             aspect,
         };
+        // A middle click that does not drag opens the pie menu; a drag pans.
+        self.menus.pointer = hovered.then_some(pointer);
+        if hovered && ui.is_mouse_clicked(MouseButton::Middle) {
+            self.menus.middle = Some(m);
+        }
+        if ui.is_mouse_released(MouseButton::Middle) && self.menus.middle_click(m) && hovered && self.modal.is_none() {
+            self.ask_menu(app, menus::Ask::Pie, m);
+        }
+        // A grab, rotate or scale has the pointer until it is kept or cancelled.
+        if self.modal_input(ui, app, &pointer, actions) {
+            return;
+        }
         let alt_click = ui.is_mouse_released(MouseButton::Left)
             && self.alt_press.take().is_some_and(|at| (m[0] - at[0]).hypot(m[1] - at[1]) < 3.0)
             && hovered
@@ -1104,7 +1126,8 @@ impl ViewportView {
     /// moved camera through `render.view` (`play::camera`).
     pub(crate) fn camera_input(&mut self, ui: &Ui, app: &mut App, at: CameraPointer) {
         let io = ui.io();
-        if at.hovered && !self.whole.ate_right() && ui.is_mouse_clicked(MouseButton::Right) {
+        // A modal transform's right click cancels it, not flies.
+        if at.hovered && !self.whole.ate_right() && self.modal.is_none() && ui.is_mouse_clicked(MouseButton::Right) {
             self.flying = true;
         }
         if !ui.is_mouse_down(MouseButton::Right) {
