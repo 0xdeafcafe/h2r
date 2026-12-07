@@ -339,3 +339,110 @@ fn auto_exposure_holds_the_meter_to_the_bakes() {
     s.step([-1.0, 0.0, 0.0], 0.1, Mode::Live, &mut visible, &ambient);
     assert_eq!(s.auto, 1.0);
 }
+
+/// The SH of a sky whose radiance at `d` is `f(d)` over the upper
+/// hemisphere and nothing below, projected numerically, as
+/// `native_render::atmosphere` projects the model.
+fn hemisphere_sh(f: impl Fn([f32; 3]) -> [f32; 3]) -> [[f32; 3]; 9] {
+    let (nz, nphi) = (32, 64);
+    let mut sh = [[0.0f32; 3]; 9];
+    let dw = 2.0 * std::f32::consts::PI / (nz * nphi) as f32;
+    for i in 0..nz {
+        let z = (i as f32 + 0.5) / nz as f32;
+        let r = (1.0 - z * z).sqrt();
+        for j in 0..nphi {
+            let phi = 2.0 * std::f32::consts::PI * (j as f32 + 0.5) / nphi as f32;
+            let d = [r * phi.cos(), r * phi.sin(), z];
+            let (y, v) = (sh9(d), f(d));
+            for k in 0..9 {
+                for c in 0..3 {
+                    sh[k][c] += v[c] * y[k] * dw;
+                }
+            }
+        }
+    }
+    sh
+}
+
+/// Slice 2's sky shape: the flat shape draws as slice 1 at every texel;
+/// an open floor under the authored sky gathers the fitted sky exactly; a
+/// narrow cone overhead sees more of a sky bright at the zenith than one
+/// towards the horizon; the clouds dim it; no shape is slice 1.
+#[test]
+fn the_sky_shape_keeps_the_authored_floor_and_moves_the_rest() {
+    let flat = SkyShape::flat();
+    for word in [sky_word([0.0, 0.0, 1.0], 1.0), sky_word([1.0, 0.0, 0.0], 0.4), sky_word([0.0; 3], 0.0)] {
+        let s = sky_scale(Some(&flat), word);
+        assert!(s.iter().all(|v| (v - 1.0).abs() < 1e-3), "flat: {s:?} for {word:#x}");
+    }
+    assert_eq!(sky_scale(None, sky_word([1.0, 0.0, 0.0], 0.4)), [1.0; 3], "no shape: slice 1");
+    let blue = [0.2, 0.4, 0.8];
+    let sh = hemisphere_sh(|_| blue);
+    let reference = cone_mean(&sh, [0.0, 0.0, 1.0], 0.0);
+    for c in 0..3 {
+        assert!((reference[c] - blue[c]).abs() < 0.15 * blue[c], "the open mean is near the sky's radiance (order 2 of a hemisphere step): {reference:?}");
+    }
+    let authored = SkyShape { sh, reference, cloud: 0.0, sun: [1.0; 3] };
+    let floor = sky_scale(Some(&authored), sky_word([0.0, 0.0, 1.0], 1.0));
+    assert!(floor.iter().all(|v| (v - 1.0).abs() < 1e-4), "the open floor at the authored sun: {floor:?}");
+    let zenith = hemisphere_sh(|d| [0.2 + 0.4 * d[2]; 3]);
+    let shaped = SkyShape { sh: zenith, reference: cone_mean(&zenith, [0.0, 0.0, 1.0], 0.0), cloud: 0.0, sun: [1.0; 3] };
+    let up = sky_scale(Some(&shaped), sky_word([0.0, 0.0, 1.0], 0.3));
+    let side = sky_scale(Some(&shaped), sky_word([1.0, 0.0, 0.0], 0.3));
+    assert!(up[1] > 1.0 && side[1] < up[1], "overhead sees the bright zenith, the wall the horizon: {up:?} {side:?}");
+    let cloudy = SkyShape { cloud: 0.5, ..authored };
+    let dim = sky_scale(Some(&cloudy), sky_word([0.0, 0.0, 1.0], 1.0));
+    assert!(dim.iter().all(|v| (v - 0.5).abs() < 1e-3), "half cover halves an open floor's sky: {dim:?}");
+    assert!((open_sky(Some(&cloudy)) - 0.5).abs() < 1e-3);
+    let lb = lit_pair();
+    let radiance = [[0.0; 3]; 3];
+    let slice1 = terms(&lb, 0, &radiance, &Knobs::default());
+    let slice2 = terms(&lb, 0, &radiance, &Knobs { shape: Some(flat), ..Knobs::default() });
+    for c in 0..3 {
+        assert!((slice1.sky[c] - slice2.sky[c]).abs() < 1e-4 && (slice1.fill[c] - slice2.fill[c]).abs() < 1e-4, "flat equals slice 1");
+    }
+}
+
+/// The sun's colour change (`k' / k`) scales the sun on the surfels
+/// under Live; Drawn keeps the fitted sun.
+#[test]
+fn the_shapes_sun_tints_the_live_sun_only() {
+    let lb = lit_pair();
+    let up = [0.0, 0.0, 1.0];
+    let plain = Knobs { sky: 0.0, lamps: 0.0, ..Knobs::default() };
+    let tinted = Knobs { shape: Some(SkyShape { sun: [1.0, 0.5, 0.25], ..SkyShape::flat() }), ..plain };
+    let a = lighting(&lb, up, 1.0, &[1.0; 3], Mode::Live, &plain);
+    let b = lighting(&lb, up, 1.0, &[1.0; 3], Mode::Live, &tinted);
+    for i in 0..3 {
+        for (c, t) in [1.0f32, 0.5, 0.25].iter().enumerate() {
+            assert!((b.direct[i][c] - a.direct[i][c] * t).abs() < 1e-6);
+        }
+    }
+    let drawn = lighting(&lb, up, 1.0, &[1.0; 3], Mode::Drawn, &tinted);
+    assert_eq!(drawn.direct, direct(&lb, up, 1.0, &[1.0; 3]));
+}
+
+/// Drifting clouds hold a Live solve in its trickle without a new burst;
+/// a restart bursts again.
+#[test]
+fn drifting_clouds_keep_the_trickle_and_a_restart_bursts() {
+    let baked = [1.0, 0.0, 0.0];
+    let mut s = Schedule::new();
+    while !s.live() {
+        s.next(baked, baked, 1.0, Mode::Live);
+    }
+    let k = Knobs::default();
+    for _ in 0..(k.bounces + TRICKLE_FRAMES + 1) {
+        s.next_with(baked, baked, 1.0, Mode::Live, k);
+    }
+    assert_eq!(s.stage(), Stage::Settled);
+    s.keep_trickling();
+    let w = s.next_with(baked, baked, 1.0, Mode::Live, k);
+    assert_eq!(w.bounce.map(|b| b.0), Some(BOUNCE_SLICES), "a trickle, not a burst");
+    for _ in 0..200 {
+        s.keep_trickling();
+        assert!(!s.next_with(baked, baked, 1.0, Mode::Live, k).is_idle(), "it never settles while the clouds drift");
+    }
+    s.restart();
+    assert_eq!(s.next_with(baked, baked, 1.0, Mode::Live, k).bounce, Some((1, 0)), "a restart bursts");
+}

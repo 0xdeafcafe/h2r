@@ -3,8 +3,9 @@
 // CPU reference is level_packs::live_bounce::Solver).
 //
 //   cs_relight      every surfel: R = rho * (D + I) + M, D the sun through
-//                   the map (live: plus the sky's o * C and the placed
-//                   lights' footprints), M the glow; R.w = ln(lum(D + I))
+//                   the map (live: through the cloud shadow map too, plus
+//                   the sky's o * C * sky_scale and the placed lights'
+//                   footprints), M the glow; R.w = ln(lum(D + I))
 //   cs_bounce       one slice of the surfels: I = sum of w * R[sender]
 //   cs_keep         every surfel: R_ref = R (the reference's end)
 //   cs_meter        each 256 surfels: the sum of their R.w
@@ -28,6 +29,12 @@ struct Params {
     tint: vec4f,    // rgb: the floor's tint; w: 1 with auto exposure on
     table_at: vec4u,// x: meter partials, y: first lamp strength, z: first cluster, w: clusters
     extra_at: vec4u,// x: first lamp word, y: first tap row, z: first tap word, w: first texel info
+    // The live sky (level_packs::live_bounce::SkyShape): its SH (rgb) a
+    // coefficient; the authored open-floor mean (rgb) and w 1 with the
+    // shape on; x: sky.cloud * cover, y: the open sky's change (the fill's).
+    sky_sh: array<vec4f, 9>,
+    sky_ref: vec4f,
+    sky_more: vec4f,
 }
 
 struct Surfel {
@@ -112,6 +119,46 @@ fn openness(word: u32) -> f32 {
     return f32(word >> 24u) / 255.0;
 }
 
+// level_packs::lightmap_bundle::snorm8_unpack of a word's byte at `shift`.
+fn snorm8(word: u32, shift: u32) -> f32 {
+    let b = bitcast<i32>(((word >> shift) & 0xffu) << 24u) >> 24u;
+    return max(f32(b) / 127.0, -1.0);
+}
+
+// level_packs::live_bounce::sky_scale: the live sky's mean through the
+// bent cone of a sky word over the authored open-floor mean, dimmed and
+// greyed by the clouds; 1 with the shape off.
+fn sky_scale(word: u32) -> vec3f {
+    if params.sky_ref.w < 0.5 {
+        return vec3f(1.0);
+    }
+    let o = openness(word);
+    let b = vec3f(snorm8(word, 0u), snorm8(word, 8u), snorm8(word, 16u));
+    let len = length(b);
+    var d = vec3f(0.0, 0.0, 1.0);
+    if len > 1e-3 {
+        d = b / len;
+    }
+    let c = min(sqrt(1.0 - clamp(o, 0.0, 1.0)), 0.999);
+    let pi = 3.14159265;
+    let b0 = 2.0 * pi * (1.0 - c);
+    let b1 = pi * (1.0 - c * c);
+    let b2 = pi * c * (1.0 - c * c);
+    let sh = params.sky_sh;
+    var v = b0 * 0.2820948 * sh[0].rgb;
+    v += b1 * 0.4886025 * (d.y * sh[1].rgb + d.z * sh[2].rgb + d.x * sh[3].rgb);
+    v += b2 * (1.0925484 * d.x * d.y * sh[4].rgb
+        + 1.0925484 * d.y * d.z * sh[5].rgb
+        + 0.31539157 * (3.0 * d.z * d.z - 1.0) * sh[6].rgb
+        + 1.0925484 * d.x * d.z * sh[7].rgb
+        + 0.5462742 * (d.x * d.x - d.y * d.y) * sh[8].rgb);
+    let mean = max(v / max(b0, 1e-6), vec3f(0.0));
+    let r = select(vec3f(0.0), mean / max(params.sky_ref.rgb, vec3f(1e-6)), params.sky_ref.rgb > vec3f(1e-6));
+    let w = clamp(params.sky_more.x, 0.0, 1.0);
+    let grey = luminance(r);
+    return (r + (vec3f(grey) - r) * w) * (1.0 - w);
+}
+
 // A cluster's flat sky (rgb) and key (w); none for no cluster.
 fn cluster_light(c: u32) -> vec4f {
     if c >= params.table_at.w {
@@ -143,12 +190,16 @@ fn cs_relight(@builtin(global_invocation_id) id: vec3u) {
     let f = dot(s.normal.xyz, params.to_sun.xyz);
     if s.position.w > 0.5 && f > 0.0 {
         d = params.k.rgb * f * lit(s.position.xyz + s.normal.xyz * params.map.y);
+        if params.counts.w == MODE_LIVE {
+            d *= xps_cloud_lit(s.position.xyz);
+        }
     }
     var rho = s.rho.rgb;
     var emit = vec3f(0.0);
     if params.counts.w == MODE_LIVE {
         let sky = cluster_light(bitcast<u32>(s.rho.w)).rgb;
-        d += params.live.x * openness(bitcast<u32>(s.normal.w)) * sky;
+        let word = bitcast<u32>(s.normal.w);
+        d += params.live.x * openness(word) * sky * sky_scale(word);
         let a = extra[i];
         let b = extra[i + 1u];
         var lamps = vec3f(0.0);
@@ -262,7 +313,7 @@ fn live_texel(g: u32, bounce: vec3f) -> vec3f {
     let info = params.extra_at.w + 3u * g;
     let o = openness(extra[info]);
     let cl = cluster_light(extra[info + 1u]);
-    let sky = params.live.x * o * cl.rgb;
+    let sky = params.live.x * o * cl.rgb * sky_scale(extra[info]);
     var lamps = vec3f(0.0);
     let a = extra[params.extra_at.y + g];
     let b = extra[params.extra_at.y + g + 1u];
@@ -270,7 +321,7 @@ fn live_texel(g: u32, bounce: vec3f) -> vec3f {
         lamps += lamp_light(extra[params.extra_at.z + t]);
     }
     lamps *= params.live.y;
-    let fill = rgb9e5_unpack(extra[info + 2u]) * params.live.w * (1.0 + (params.live.x - 1.0) * o);
+    let fill = rgb9e5_unpack(extra[info + 2u]) * params.live.w * (1.0 + (params.live.x * params.sky_more.y - 1.0) * o);
     let x = cl.w * table[0].y;
     let term = u32(params.live2.w + 0.5);
     if term == 1u { return sky * x; }

@@ -359,6 +359,9 @@ the named stage builds its uniforms.
 | `gi.bounces`, `gi.bounce.gain` (built) | 3, 1 | under Dynamic, bounce passes a burst runs (at most 8); the bounce colour's scale | `native_render::live_bounce` | nothing |
 | `gi.exposure`, `gi.exposure.auto`, `gi.shoulder` (built) | 1, 1, 0.8 | under Dynamic, the light's exposure, auto exposure on, and where the light rolls off towards 1.5 (0 none) | `native_render::live_bounce`, `xps_lm_expose` | nothing |
 | `gi.view` (built) | 0 | under Dynamic, one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure as grey | `native_render::live_bounce` | nothing |
+| `sky.authored`, `sky.cloud`, `sky.repaint` (built; NaN is the item's) | NaN (0.6, 0.5, 0.5) | under Dynamic, the painted sky's share against the model; how far cloud cover dims and greys the sky light; the dome's tint (read by nothing yet) | `native_render::atmosphere` | the map's `sky-light` item, by **Save to map...** |
+| `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` (built; NaN is the item's) | NaN (1, 1, 0.3, 0.05) | under Dynamic, the model's Rayleigh and Mie scales, the ground albedo, and km of air a world unit | `native_render::atmosphere` | the same |
+| `fog.aerial` (built; NaN is the item's) | NaN (0.5) | under Dynamic, the aerial perspective's share against Halo's fog (for slice 3's apply pass) | `native_render::atmosphere` | the same |
 | `fog.density`, `fog.colour` | 1, tag | the frame's fog item | `native_render::fog`, `fog_gpu.rs` | the `fog ` or `fpch` tag |
 | `glow.scale` | 1 | the post glow | `glow.rs` | nothing |
 | `shadow.darkness` | 1 | object shadows | the object-shadow stage (`frame_graph/shadows.rs`) | nothing |

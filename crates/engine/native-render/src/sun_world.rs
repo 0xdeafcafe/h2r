@@ -249,6 +249,20 @@ impl SunBlock {
         self
     }
 
+    /// The block with the live sun's colour through the atmosphere over the
+    /// fitted one (`k' / k`, docs/engine/native-render/lighting/dynamic-live-gi.md,
+    /// "Sky light"): `info[1].z`, `info[1].w` and `info[2].z`, each less 1,
+    /// which the bundle arm's live sun reads (`shaders::psh`
+    /// `xps_lm_sun_tint`). `None` is the block itself: the fitted colour.
+    pub fn tinted(mut self, tint: Option<[f32; 3]>) -> Self {
+        if let Some(t) = tint.filter(|t| t.iter().all(|v| v.is_finite())) {
+            self.info[1][2] = t[0].max(0.0) - 1.0;
+            self.info[1][3] = t[1].max(0.0) - 1.0;
+            self.info[2][2] = t[2].max(0.0) - 1.0;
+        }
+        self
+    }
+
     /// The block for a multiview pass: this block's eye is view 0, `right`'s
     /// (made for the other eye from the same cascades) view 1. The
     /// cascades, splits and light are this block's.

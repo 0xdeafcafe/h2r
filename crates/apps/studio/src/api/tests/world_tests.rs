@@ -263,6 +263,58 @@ fn clouds_save_writes_the_tuned_layer_into_the_maps_item() {
     assert_eq!(std::fs::read_to_string(sky.join("multiplayer.clouds.yaml")).unwrap(), "format: 1\ncoverage: 0.2\n", "Ascension keeps the shared item");
 }
 
+/// Save to map for the sky light: the plan names the map's `sky-light`
+/// item; written, the set atmosphere dials are in its file; a dial sent
+/// and not yet answered holds the save back; a map with no item gets one.
+#[test]
+fn sky_light_save_writes_the_tuned_atmosphere_into_the_maps_item() {
+    let t = Temp::new("world-sky-light-save");
+    let (mut app, mut api) = ready(&t);
+    let sky = t.0.join("sky");
+    std::fs::create_dir_all(&sky).unwrap();
+    std::fs::write(
+        sky.join("package.toml"),
+        "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n[[item]]\nkind = \"sky-light\"\nsource = \"delta.light.yaml\"\nmaps = [\"05a_deltaapproach\"]\n",
+    )
+    .unwrap();
+    std::fs::write(sky.join("delta.light.yaml"), "# Delta air\nformat: 1\nmie: 1.0 # haze\n").unwrap();
+
+    assert_eq!(code_of(api.call(&mut app, m::SKY_LIGHT_SAVE, json!({}))), code::REFUSED, "no game");
+    game_on(&mut app, "05a_deltaapproach");
+    app.pairing.engine.params = Some(engine::params_of(&tests_stub::params()));
+    let mut layer = tests_stub::clouds();
+    assert_eq!(code_of(api.call(&mut app, m::SKY_LIGHT_SAVE, json!({}))), code::REFUSED, "no layer yet");
+    layer["sky_light"] = json!({
+        "map": "05a_deltaapproach",
+        "package": sky,
+        "in_force": {"format": 1, "mie": 2.5, "rayleigh": 1.0},
+        "overrides": {"atmo.mie": 2.5},
+        "yaml": "format: 1\nmie: 1.0\nrayleigh: 1.0\n",
+    });
+    app.pairing.engine.cloud_layer = Some(layer.clone());
+
+    let plan = call(&mut api, &mut app, m::SKY_LIGHT_SAVE, json!({}));
+    assert_eq!((plan["written"].as_bool(), plan["new_item"].as_bool()), (Some(false), Some(false)), "{plan}");
+    assert_eq!(plan["changes"], json!(["mie: 1.0 -> 2.5"]));
+    assert_eq!(std::fs::read_to_string(sky.join("delta.light.yaml")).unwrap(), "# Delta air\nformat: 1\nmie: 1.0 # haze\n", "a plan writes nothing");
+    call(&mut api, &mut app, m::SKY_LIGHT_SAVE, json!({"write": true}));
+    assert_eq!(std::fs::read_to_string(sky.join("delta.light.yaml")).unwrap(), "# Delta air\nformat: 1\nmie: 2.5 # haze\n");
+
+    // A dial sent and not answered yet: refused until the layer has it.
+    app.pairing.engine.param_sent("atmo.mie");
+    assert_eq!(code_of(api.call(&mut app, m::SKY_LIGHT_SAVE, json!({"write": true}))), code::REFUSED);
+    app.pairing.engine.forget_calls();
+
+    // A map no item takes gets its own file from the item in force.
+    layer["sky_light"]["map"] = json!("headlong");
+    layer["sky_light"]["overrides"] = json!({"atmo.rayleigh": 1.0});
+    app.pairing.engine.cloud_layer = Some(layer);
+    let plan = call(&mut api, &mut app, m::SKY_LIGHT_SAVE, json!({"write": true}));
+    assert_eq!((plan["new_item"].as_bool(), plan["file"].as_str()), (Some(true), sky.join("headlong.light.yaml").to_str()), "{plan}");
+    let manifest = std::fs::read_to_string(sky.join("package.toml")).unwrap();
+    assert!(manifest.ends_with("[[item]]\nkind = \"sky-light\"\nsource = \"headlong.light.yaml\"\nmaps = [\"headlong\"]\n"), "{manifest}");
+}
+
 #[test]
 fn inspect_mode_forwards_the_view_mode_to_the_game_and_reads_it_back() {
     let t = Temp::new("world-inspect-mode");

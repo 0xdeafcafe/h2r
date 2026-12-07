@@ -627,12 +627,120 @@ pub struct Knobs {
     /// `gi.view`: 0 all; one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill,
     /// 5 the texel's exposure (`key * auto`) as grey.
     pub view: u32,
+    /// The live sky's shape (slice 2, "Sky light"): `None` is slice 1's
+    /// flat dome and the fitted sun.
+    pub shape: Option<SkyShape>,
 }
 
 impl Default for Knobs {
     fn default() -> Self {
-        Self { sky: 1.5, lamps: 2.0, glow: 2.0, fill: 1.0, floor: 0.03, gain: 1.0, bounces: 3, auto: true, view: 0 }
+        Self { sky: 1.5, lamps: 2.0, glow: 2.0, fill: 1.0, floor: 0.03, gain: 1.0, bounces: 3, auto: true, view: 0, shape: None }
     }
+}
+
+/// The live sky (dynamic-live-gi.md, "Sky light"): the atmosphere's
+/// radiance as quadratic SH a channel (`native_render::atmosphere`), what
+/// an open floor saw of it at the authored sun, the clouds' dimming and
+/// the sun's colour change. A cluster's fitted sky `C` stays the colour:
+/// the shape only moves it with the sun, the bent direction and the cone.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyShape {
+    /// The live sky's radiance, SH order 2 (9 coefficients, the band
+    /// order of [`sh9`]) a channel: `(1 - a) M + a M_ref * mean(M) /
+    /// mean(M_ref)`, `a` `sky.authored`.
+    pub sh: [[f32; 3]; 9],
+    /// The mean radiance over the upper hemisphere at the authored sun:
+    /// what the fitted sky `C` stands for. An open floor at the authored
+    /// sun gathers `C` exactly.
+    pub reference: [f32; 3],
+    /// `sky.cloud * cover`, 0 to 1: the sky term's dimming, pulled to grey
+    /// by the same share.
+    pub cloud: f32,
+    /// `k' / k`: the sun's colour through the atmosphere at its live
+    /// elevation over that at the authored one, faded out below the
+    /// horizon.
+    pub sun: [f32; 3],
+}
+
+impl SkyShape {
+    /// The shape that draws as slice 1: a uniform sky, no cloud, the
+    /// fitted sun.
+    pub fn flat() -> Self {
+        let mut sh = [[0.0; 3]; 9];
+        sh[0] = [1.0 / SH_Y00; 3];
+        Self { sh, reference: [1.0; 3], cloud: 0.0, sun: [1.0; 3] }
+    }
+}
+
+/// `Y00`, the constant band of the real SH basis.
+pub const SH_Y00: f32 = 0.282_094_8;
+
+/// The real SH basis to order 2 at unit direction `d`: `Y00`, `Y1-1`,
+/// `Y10`, `Y11`, `Y2-2`, `Y2-1`, `Y20`, `Y21`, `Y22` (Ramamoorthi and
+/// Hanrahan's order).
+pub fn sh9(d: [f32; 3]) -> [f32; 9] {
+    let [x, y, z] = d;
+    [
+        SH_Y00,
+        0.488_602_5 * y,
+        0.488_602_5 * z,
+        0.488_602_5 * x,
+        1.092_548_4 * x * y,
+        1.092_548_4 * y * z,
+        0.315_391_57 * (3.0 * z * z - 1.0),
+        1.092_548_4 * x * z,
+        0.546_274_2 * (x * x - y * y),
+    ]
+}
+
+/// The cosine of the half angle of the cone a texel of openness `o` sees
+/// the sky through: the cone whose cosine-weighted share of a hemisphere
+/// is `o` (`sin^2` of the half angle), held off a point so its mean stays
+/// finite.
+pub fn cone_cos(o: f32) -> f32 {
+    (1.0 - o.clamp(0.0, 1.0)).sqrt().min(0.999)
+}
+
+/// The mean of the SH radiance `sh` over the cone of half-angle cosine
+/// `c` round unit direction `d` (Funk-Hecke: band `l` scales by
+/// `2 pi * integral of P_l over c..1`), held at zero or more.
+pub fn cone_mean(sh: &[[f32; 3]; 9], d: [f32; 3], c: f32) -> [f32; 3] {
+    let y = sh9(d);
+    let pi = std::f32::consts::PI;
+    let band = [2.0 * pi * (1.0 - c), pi * (1.0 - c * c), pi * c * (1.0 - c * c)];
+    let solid = 2.0 * pi * (1.0 - c);
+    std::array::from_fn(|ch| {
+        let mut v = 0.0;
+        for (i, yi) in y.iter().enumerate() {
+            let l = if i == 0 { 0 } else if i < 4 { 1 } else { 2 };
+            v += band[l] * sh[i][ch] * yi;
+        }
+        (v / solid.max(1e-6)).max(0.0)
+    })
+}
+
+/// The sky term's scale at a texel or surfel of sky word `word` under
+/// `shape`, a channel: the live sky's mean through the bent cone over the
+/// authored sky's open-floor mean, dimmed and greyed by the clouds. 1 on
+/// an open floor at the authored sun with no cloud; `[1; 3]` with no shape.
+pub fn sky_scale(shape: Option<&SkyShape>, word: u32) -> [f32; 3] {
+    let Some(s) = shape else { return [1.0; 3] };
+    let o = openness(word);
+    let b = bent(word);
+    let len = (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]).sqrt();
+    let d = if len > 1e-3 { b.map(|v| v / len) } else { [0.0, 0.0, 1.0] };
+    let mean = cone_mean(&s.sh, d, cone_cos(o));
+    let r: [f32; 3] = std::array::from_fn(|c| if s.reference[c] > 1e-6 { mean[c] / s.reference[c] } else { 0.0 });
+    let w = s.cloud.clamp(0.0, 1.0);
+    let grey = luminance(r);
+    r.map(|v| (v + (grey - v) * w) * (1.0 - w))
+}
+
+/// The open sky's change, as one number: the luminance of [`sky_scale`]
+/// for an open floor. The fill follows it in the open
+/// (`mix(1, gi.sky * sky_now / sky_ref, o)`); 1 with no shape.
+pub fn open_sky(shape: Option<&SkyShape>) -> f32 {
+    luminance(sky_scale(shape, sky_word([0.0, 0.0, 1.0], 1.0)))
 }
 
 /// One frame's work ([`Schedule::next`]).
@@ -791,6 +899,23 @@ impl Schedule {
         }
     }
 
+    /// Keeps a settled or trickling [`Mode::Live`] solve trickling for
+    /// another [`TRICKLE_FRAMES`] (dynamic-live-gi.md, "Bounces": while
+    /// clouds drift, a lamp flickers or a glow animates), without a new
+    /// burst. Nothing in the reference phase or another mode.
+    pub fn keep_trickling(&mut self) {
+        if self.live() && matches!(self.last, Some((_, _, Mode::Live, _))) {
+            self.since = self.since.min(self.burst());
+        }
+    }
+
+    /// Treats the next frame as a change: a burst under [`Mode::Live`]
+    /// (a lamp's live colour or state changed, or a converged capture
+    /// asked for the fixed point).
+    pub fn restart(&mut self) {
+        self.last = None;
+    }
+
     /// This frame's work for the live sun `to_sun` at strength `scale` in
     /// `mode` with the default dials, the bundle's sun baked towards
     /// `baked`.
@@ -870,8 +995,8 @@ pub struct Lighting {
 }
 
 /// Each surfel's lighting for the sun `to_sun` at `scale`, lit by
-/// `sources`: under [`Mode::Live`] the sun, the sky (`gi.sky * o * C`,
-/// `C` its cluster's flat sky), the placed lights through their footprints
+/// `sources`: under [`Mode::Live`] the sun (times the shape's `k' / k`),
+/// the sky (`gi.sky * o * C * sky_scale`, `C` its cluster's fitted sky), the placed lights through their footprints
 /// (`gi.lamps`) and the glow (`gi.glow`), the bounce colour times
 /// `gi.bounce.gain` under [`MAX_RHO`]; otherwise the sun alone.
 pub fn lighting(lb: &LiveBounce, to_sun: [f32; 3], scale: f32, visible: &[f32], sources: Mode, knobs: &Knobs) -> Lighting {
@@ -880,11 +1005,14 @@ pub fn lighting(lb: &LiveBounce, to_sun: [f32; 3], scale: f32, visible: &[f32], 
     if sources != Mode::Live {
         return Lighting { direct, rho: lb.surfels.iter().map(|s| s.rho).collect(), emit: vec![[0.0; 3]; n] };
     }
+    let shape = knobs.shape.as_ref();
+    let tint = shape.map_or([1.0; 3], |s| s.sun);
     for (i, s) in lb.surfels.iter().enumerate() {
         let o = openness(s.sky) * knobs.sky;
         let c = lb.cluster(s.cluster).sky;
+        let scale = sky_scale(shape, s.sky);
         let mut d = direct[i];
-        (0..3).for_each(|k| d[k] += o * c[k]);
+        (0..3).for_each(|k| d[k] = d[k] * tint[k] + o * c[k] * scale[k]);
         for &w in lb.surfel_lamps(i) {
             let (l, share) = (lb.lamps[lamp_of(w)], lamp_share(w) * knobs.lamps);
             (0..3).for_each(|k| d[k] += share * l[k]);
@@ -901,14 +1029,14 @@ pub fn lighting(lb: &LiveBounce, to_sun: [f32; 3], scale: f32, visible: &[f32], 
 /// One texel's live terms, before the key and auto exposure, page units.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Terms {
-    /// `gi.sky * o * C`.
+    /// `gi.sky * o * C * sky_scale` ([`sky_scale`]).
     pub sky: [f32; 3],
     /// The gather of the surfels' radiance.
     pub bounce: [f32; 3],
     /// `gi.lamps * sum of share * strength` over the lamp taps.
     pub lamps: [f32; 3],
-    /// `F * gi.fill * mix(1, gi.sky, o)`: indoors the fill stays, in the
-    /// open it follows the sky.
+    /// `F * gi.fill * mix(1, gi.sky * open_sky, o)`: indoors the fill
+    /// stays, in the open it follows the live sky ([`open_sky`]).
     pub fill: [f32; 3],
     /// The cluster's key.
     pub key: f32,
@@ -926,7 +1054,9 @@ pub fn terms(lb: &LiveBounce, g: u32, radiance: &[[f32; 3]], knobs: &Knobs) -> T
     let o = lb.texel_sky.get(gi).map_or(0.0, |&w| openness(w));
     let cl = lb.cluster(lb.texel_cluster.get(gi).copied().unwrap_or(NO_CLUSTER));
     let mut t = Terms { key: cl.key, ..Terms::default() };
-    (0..3).for_each(|c| t.sky[c] = knobs.sky * o * cl.sky[c]);
+    let shape = knobs.shape.as_ref();
+    let scale = sky_scale(shape, lb.texel_sky.get(gi).copied().unwrap_or(0));
+    (0..3).for_each(|c| t.sky[c] = knobs.sky * o * cl.sky[c] * scale[c]);
     for &w in lb.gather(g) {
         let (r, s) = (radiance[surfel_of(w)], tap_weight(w));
         (0..3).for_each(|c| t.bounce[c] += s * r[c]);
@@ -936,7 +1066,7 @@ pub fn terms(lb: &LiveBounce, g: u32, radiance: &[[f32; 3]], knobs: &Knobs) -> T
         (0..3).for_each(|c| t.lamps[c] += s * l[c]);
     }
     let f = lb.texel_fill.get(gi).copied().unwrap_or([0.0; 3]);
-    let fw = knobs.fill * (1.0 + (knobs.sky - 1.0) * o);
+    let fw = knobs.fill * (1.0 + (knobs.sky * open_sky(shape) - 1.0) * o);
     (0..3).for_each(|c| t.fill[c] = fw * f[c]);
     t
 }

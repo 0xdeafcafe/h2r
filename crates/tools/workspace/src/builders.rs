@@ -189,6 +189,12 @@ static REGISTRY: [Builder; 29] = [
         check: crate::sky_clouds::check,
     },
     Builder {
+        kind: Kind::SkyLight,
+        name: "sky-light",
+        apply: crate::sky_light::apply,
+        check: crate::sky_light::check,
+    },
+    Builder {
         kind: Kind::Sandbox,
         name: "sandbox",
         apply: crate::sandbox::apply,

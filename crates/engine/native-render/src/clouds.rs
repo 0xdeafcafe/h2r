@@ -1384,6 +1384,10 @@ pub struct Clouds {
     resolve: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
+    /// One band of the cloud shadow map ([`crate::cloud_shadow`]) and its
+    /// block's layout.
+    shadow: wgpu::RenderPipeline,
+    shadow_layout: wgpu::BindGroupLayout,
     tile: wgpu::Sampler,
     edge: wgpu::Sampler,
     sized: Option<Sized>,
@@ -1589,6 +1593,18 @@ impl Clouds {
                 cache: None,
             })
         };
+        let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("Clouds shadow"),
+            entries: &[entry(
+                4,
+                wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: std::num::NonZeroU64::new(std::mem::size_of::<crate::cloud_shadow::DrawBlock>() as u64),
+                },
+            )],
+        });
+        let shadow_pipe_layout = layout("Clouds shadow", &[Some(&inputs), Some(&shadow_layout)]);
         let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
         // Over the scene: scene * transmittance + scattered light; the
         // scene's alpha is kept.
@@ -1627,6 +1643,8 @@ impl Clouds {
                 "fs_composite",
                 &[Some(wgpu::ColorTargetState { format: COLOUR_FORMAT, blend: Some(over), write_mask: wgpu::ColorWrites::ALL })],
             ),
+            shadow: pipe("Clouds shadow", &shadow_pipe_layout, "fs_cloud_shadow", &[plain(crate::cloud_shadow::FORMAT)]),
+            shadow_layout,
             tile: sampler("Clouds tile", wgpu::AddressMode::Repeat),
             edge: sampler("Clouds edge", wgpu::AddressMode::ClampToEdge),
             noise,
@@ -1914,6 +1932,39 @@ impl Clouds {
         sized.prev = Some(camera.view_projection());
         sized.next = last;
         passes += PASSES;
+        // Under Dynamic, a band of the cloud shadow map with the same layer
+        // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Haze and
+        // shafts"): read next frame by the arm's sun, the surfels and the
+        // froxels.
+        crate::cloud_shadow::note_cover(look.coverage * if look.opacity > 0.0 { look.opacity } else { 1.0 });
+        let to_sun = [params.sun[0], params.sun[1], params.sun[2]];
+        if let Some((rows, draw)) = crate::cloud_shadow::due(to_sun, params.layer[0]) {
+            let map = crate::cloud_shadow::registered(device);
+            let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("Clouds shadow block"),
+                contents: bytemuck::bytes_of(&draw),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("Clouds shadow"),
+                layout: &self.shadow_layout,
+                entries: &[wgpu::BindGroupEntry { binding: 4, resource: block.as_entire_binding() }],
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Clouds shadow"),
+                color_attachments: &[attach(&map.view, wgpu::LoadOp::Load)],
+                depth_stencil_attachment: None,
+                timestamp_writes: gfx::timing::pass_stamps("Clouds shadow").render(),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.shadow);
+            pass.set_bind_group(0, &inputs, &[]);
+            pass.set_bind_group(1, &group, &[]);
+            pass.set_scissor_rect(0, rows.start, crate::cloud_shadow::EDGE, rows.end - rows.start);
+            pass.draw(0..3, 0..1);
+            passes += 1;
+        }
         passes
     }
 }

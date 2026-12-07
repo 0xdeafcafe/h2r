@@ -929,7 +929,13 @@ pub fn add_host_methods(agent: &agent::Agent) {
         if p.as_object().is_some_and(|o| !o.is_empty()) {
             return Err(RpcError::new(code::INVALID_PARAMS, "render.clouds takes no params"));
         }
-        Ok(crate::sky_clouds_package::state())
+        // `sky_light`: the map's sky light and atmosphere item in force with
+        // the session's dials, for Studio's Save to map.
+        let mut state = crate::sky_clouds_package::state();
+        if let Some(o) = state.as_object_mut() {
+            o.insert("sky_light".into(), crate::sky_light_package::state());
+        }
+        Ok(state)
     });
     // profile.gpu: the native renderer's timestamp queries (gfx::timing);
     // without one it is listed and refuses.
