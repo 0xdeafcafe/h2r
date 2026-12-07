@@ -527,6 +527,10 @@ impl Studio {
             let _disabled = ui.begin_disabled_with_cond(panels.locked);
             let clicked = ui.invisible_button("##divider", r.size);
             let hot = ui.is_item_hovered() || ui.is_item_active();
+            #[cfg(all(target_os = "macos", feature = "rules-web"))]
+            if ui.is_item_active() {
+                super::rules_slot::obstruct("splitter");
+            }
             if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
                 let vp = ui.main_viewport();
                 let share = (ui.io().mouse_pos()[0] - vp.work_pos()[0]) / vp.work_size()[0].max(1.0);

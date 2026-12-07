@@ -1,0 +1,13 @@
+Microsoft Monaco Editor 0.58.0 (MIT), from the monaco-editor npm package
+https://registry.npmjs.org/monaco-editor/-/monaco-editor-0.58.0.tgz
+SHA-512 (base64) Lj5hlfT4zdM5GSG9VxTHslWnwibGBvO6d9Mq/+9zmb1CkTZnib4+uAZUKl1zg+tMHRgY2OGax6hHKZNBtldR1g==
+
+Includes the prebuilt AMD loader, standalone editor module and editor
+contributions module from min/vs. The standalone stylesheet from
+min/vs/editor references the identical packaged font by filename in
+place of its embedded data URL. See LICENSE and ThirdPartyNotices.txt.
+
+Codicons artwork and font by Microsoft and contributors, distributed
+without modifications under Creative Commons Attribution 4.0.
+https://github.com/microsoft/vscode-codicons
+https://creativecommons.org/licenses/by/4.0/

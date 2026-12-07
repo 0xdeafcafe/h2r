@@ -193,6 +193,19 @@ Notes on some:
   `text` (the printout), `ticks`, `calls` and `label`; a script that
   does not build is `REFUSED`. The VS Code and Zed commands call these
   ([rules-editors.md, "Commands that talk to Studio"](../../../formats/rules/rules-editors.md#commands-that-talk-to-studio)).
+- **Rules web view.** `rules.view {}` reads the disposable editor in the
+  window. `requested_bounds` and `actual_bounds` are separate
+  `[x, y, width, height]` rectangles in logical points from the top left
+  of the window's content area. A missing measurement is null. Compare
+  them after placement settles, using `scale` for the display scale.
+  `enabled`, `visible`, `reason` and `error` describe visibility and
+  failures. Headless Studio reports `no_window` and a window using the
+  native editor reports `disabled`. `focus_owner`, `composing`, `epoch`,
+  `model_version` and `mirror_version` identify the responder and page
+  state. `last_save` records the disposable target, epoch, confirmed
+  version and cumulative Save count. `transitions` retains up to 64
+  changed observations, oldest first, with increasing `seq` numbers.
+  `lsp` is `off`. See the [Rules editor spike](../rules-editor.md#slices).
 - **Tags.** A `tag` param is an id (`"0xe1230045"` or a number), a full
   name, `name.group`, or a group alone when the map has one tag of it
   (`"scnr"`, `"matg"`).

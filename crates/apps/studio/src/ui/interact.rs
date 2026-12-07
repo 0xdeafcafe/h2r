@@ -366,6 +366,8 @@ pub(crate) fn files_overlay(ui: &Ui) {
     if !with(|s| s.files) {
         return;
     }
+    #[cfg(all(target_os = "macos", feature = "rules-web"))]
+    super::rules_slot::obstruct("file drop");
     let size = ui.io().display_size();
     let list = ui.get_foreground_draw_list();
     list.add_rect([3.0, 3.0], [size[0] - 3.0, size[1] - 3.0], theme::ACCENT)
