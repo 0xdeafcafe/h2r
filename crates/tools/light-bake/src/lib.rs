@@ -16,6 +16,7 @@ pub mod denoise;
 pub mod finish;
 pub mod fit;
 pub mod flat;
+pub mod group;
 pub mod gpu;
 pub mod gpu_paths;
 mod gpu_sums;
@@ -35,6 +36,7 @@ pub mod shade;
 pub mod solve;
 pub mod sun;
 pub mod transport;
+pub mod wide;
 
 pub use bsp::{BAKE_VERSION, BspInput, LightBake, PageSpec, SunBake, Tier, bake_bsp, bake_bsp_pages, bake_bsp_progressive};
 pub use memory::Memory;

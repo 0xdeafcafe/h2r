@@ -13,7 +13,7 @@
 
 // The largest frame and rate the game's stream asks of the decoder
 // (`eye_cap` in crates/extensions/game-vr/src/head_pose_server.rs, two eyes;
-// the default stream is 8004x4300).
+// the default, inset-foveated stream is about 4108x1916; warp at its cap is 5160x2880).
 #define PROBE_W 4096
 #define PROBE_H 2304
 #define PROBE_FPS 72

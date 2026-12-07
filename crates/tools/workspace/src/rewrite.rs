@@ -40,7 +40,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use ::game::campaign_cards::MAINMENU;
+use ::game::campaign_cards::{Card, MAINMENU};
 use ::game::icons::Icons;
 use content_hash::Sha256;
 use content::package::{Kind, Maps, Refusal};
@@ -162,6 +162,23 @@ pub struct KitInputs {
     /// `font::patch::Patcher`), added to every font after the marks, in this
     /// order. A game's units are its own, so the order is not a priority.
     pub weapon_glyphs: Vec<Arc<dyn font::patch::Patcher>>,
+    /// The length mainmenu's multiplayer map list grows to
+    /// (`content::map_list::grown_len`: the offers the install made room
+    /// for). Not a kit's input: the rewrite grows the list whether or not
+    /// the set has the `campaign-cards` kit or any card. At most retail's
+    /// length (the default, 0) leaves the list alone.
+    pub map_slots: usize,
+}
+
+impl KitInputs {
+    /// The list length to grow to, 0 for none.
+    fn list_slots(&self) -> usize {
+        if self.map_slots > content::map_list::RETAIL_SLOTS {
+            self.map_slots
+        } else {
+            0
+        }
+    }
 }
 
 /// What the boot does with each font file and the font table as the game
@@ -300,17 +317,28 @@ impl PackageRewrite {
     /// Whether the rewrite has anything to add to any map.
     pub fn is_empty(&self) -> bool {
         self.kits.is_empty()
+            && self.inputs.list_slots() == 0
             && self
                 .packages
                 .iter()
                 .all(|p| p.package.manifest.items.iter().all(|i| !changes_map(i)))
     }
 
-    /// Whether the set's `campaign-cards` kit is for `path`.
+    /// The cards the set's `campaign-cards` kit puts in mainmenu: none
+    /// without the kit.
+    fn kit_cards(&self) -> Option<&Cards> {
+        self.inputs
+            .cards
+            .as_ref()
+            .filter(|_| self.has_kit(Kit::CampaignCards))
+    }
+
+    /// Whether `path` is mainmenu and the rewrite does something to it: the
+    /// kit's cards, or the multiplayer list's growth
+    /// ([`KitInputs::map_slots`]).
     fn cards_for(&self, path: &str) -> bool {
-        self.has_kit(Kit::CampaignCards)
-            && self.inputs.cards.is_some()
-            && path.eq_ignore_ascii_case(MAINMENU)
+        path.eq_ignore_ascii_case(MAINMENU)
+            && (self.kit_cards().is_some() || self.inputs.list_slots() != 0)
     }
 
     /// A font file or the table, as the game reads it: the icon sets, then
@@ -333,37 +361,52 @@ impl PackageRewrite {
         out
     }
 
-    /// Mainmenu with the `campaign-cards` kit's cards in it, the datums
+    /// Mainmenu with the `campaign-cards` kit's cards in it and its
+    /// multiplayer list grown ([`KitInputs::map_slots`]), the cards' datums
     /// handed to the level lists: from the cache when it holds the key
-    /// ([`kits::cards_key`]), else added ([`kits::add_cards`]) and cached.
-    /// `None`, served as it is, when the map holds the cards already
-    /// ([`kits::cards_held`]) or they cannot go in.
+    /// ([`kits::mainmenu_key`]), else added ([`kits::add_cards`]) and
+    /// cached. `None`, served as it is, when the map holds the cards and
+    /// the slots already ([`kits::cards_held`], [`kits::list_held`]) or they
+    /// cannot go in.
     fn carded(&self, original: &[u8]) -> Option<Vec<u8>> {
-        let cards = self.inputs.cards.as_ref()?;
-        if let Some(table) = kits::cards_held(original, &cards.cards) {
-            eprintln!(
-                "campaigns: mainmenu holds its {} level pictures already",
-                table.len()
-            );
-            cards.register_large(original, &table);
-            cards.fill(table);
+        let cards = self.kit_cards();
+        let list: &[Card] = match cards {
+            Some(c) => &c.cards,
+            None => &[],
+        };
+        let slots = self.inputs.list_slots();
+        if let Some(table) = kits::cards_held(original, list)
+            && kits::list_held(original, slots)
+        {
+            if let Some(cards) = cards {
+                eprintln!(
+                    "campaigns: mainmenu holds its {} level pictures already",
+                    table.len()
+                );
+                cards.register_large(original, &table);
+                cards.fill(table);
+            }
             return None;
         }
         let base = Sha256::of(original);
-        let key = kits::cards_key(&base, &cards.cards);
+        let key = kits::mainmenu_key(&base, list, slots);
         if let Some((overlay, receipt, _)) = self.load(&base, &key, original.len() as u64)
-            && receipt.table.len() == cards.cards.len()
+            && receipt.table.len() == list.len()
         {
-            eprintln!(
-                "campaigns: {} level pictures from the packages cache",
-                receipt.table.len()
-            );
-            cards.register_large(original, &receipt.table);
-            cards.fill(receipt.table);
+            if let Some(cards) = cards {
+                eprintln!(
+                    "campaigns: {} level pictures from the packages cache",
+                    receipt.table.len()
+                );
+                cards.register_large(original, &receipt.table);
+                cards.fill(receipt.table);
+            }
             return Some(overlay.materialise(original.to_vec()));
         }
-        let added = kits::add_cards(original, &cards.cards)?;
-        cards.register_large(original, &added.table);
+        let added = kits::add_cards(original, list, slots)?;
+        if let Some(cards) = cards {
+            cards.register_large(original, &added.table);
+        }
         let receipt = Receipt {
             key,
             map: Sha256::of(&[]),
@@ -375,7 +418,9 @@ impl PackageRewrite {
             runs: Vec::new(),
             table: added.table,
         };
-        cards.fill(receipt.table.clone());
+        if let Some(cards) = cards {
+            cards.fill(receipt.table.clone());
+        }
         let overlay = Overlay::replaced(added.map);
         self.store(&base, &key, &overlay, receipt);
         Some(overlay.materialise(Vec::new()))

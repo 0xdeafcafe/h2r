@@ -1342,7 +1342,12 @@ pub(crate) fn walk_eyes(
     // (`crate::immersive::hud_placement`, read by the overlay stage).
     // A wide shot's face draws as the menu's world does: no HUD plane, no
     // reticle or scope, unless the shot asked for the HUD.
-    let main_menu = crate::immersive::drawn_main_menu() || immersive.is_some_and(|pose| crate::wide_face::hides_hud(pose.id));
+    // A flat draw (a menu's panel, a cutscene's theatre screen) is the game's
+    // own picture: no head-placed HUD, reticle, markers, scope, pickup
+    // bracket or HUD layer over it, as in the main menu's world.
+    let main_menu = crate::immersive::drawn_main_menu()
+        || crate::immersive::drawn_cinematic()
+        || immersive.is_some_and(|pose| crate::wide_face::hides_hud(pose.id));
     let mut scopes = [None; 2];
     if main_menu {
         crate::immersive::set_hud([None; 2]);

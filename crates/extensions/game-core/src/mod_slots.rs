@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use content::map_list::SLOT_LEN;
-use tags::ui_levels::MP_PATH;
+use tags::ui_levels::{MP_PATH, MP_SORT};
 
 use crate::layout_glue::Gm;
 use crate::map_select::{Category, category_of};
@@ -26,11 +26,14 @@ pub const CONTENT_SCAN: u32 = 0x0019_c120;
 pub const MP_ARRAY_BUILD: u32 = 0x0019_c7e0;
 pub const MP_ARRAY: u32 = 0x004e_e4e4;
 
+/// The slot's flags byte (`0xc50`).
+const MP_FLAGS: usize = 0xc50;
 /// The slot's bitmap reference (group, datum).
 const BITMAP: usize = 4;
 const FREE: u32 = u32::MAX;
-/// Slots read at most (1.0's list has 50).
-const MAX_SLOTS: u32 = 256;
+/// Slots read at most: the grown list's ceiling
+/// ([`content::map_list::MAX_SLOTS`]; 1.0's list has 50).
+pub const MAX_SLOTS: u32 = content::map_list::MAX_SLOTS as u32;
 
 /// One slot as read: where it is and its bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +48,15 @@ impl Slot {
     }
     pub fn id(&self) -> u32 {
         self.u32(0)
+    }
+    /// The list's sort order (`+0xc4c`, signed).
+    pub fn sort(&self) -> i32 {
+        self.u32(MP_SORT) as i32
+    }
+    /// Whether the slot is locked (bit 0 of `+0xc50`): the array gives its
+    /// element a lock byte.
+    pub fn locks(&self) -> bool {
+        self.bytes[MP_FLAGS] & 1 != 0
     }
     fn bitmap(&self) -> [u32; 2] {
         [self.u32(BITMAP), self.u32(BITMAP + 4)]

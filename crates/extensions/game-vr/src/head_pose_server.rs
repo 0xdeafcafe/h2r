@@ -395,7 +395,7 @@ fn local_pose(pose: &ImmersivePose, fovs: ::xr_projection::EyeFovs) -> native_re
 
 /// The largest eye the stream carries, width by height, at a VR
 /// Resolution of `percent` (`frame_types::vr_resolution`): the VR tuning's
-/// `stream.eye_cap` (3276x3440 by default, 4094x4300 at 125) scaled, both
+/// `stream.eye_cap` (2064x2304 by default, 2580x2880 at 125) scaled, both
 /// sides even. Two eyes side by side must stay inside the headset
 /// decoder's frame (`codec.c`'s `MAX_W` x `MAX_H`, 8192x4608, which the
 /// tuning's bounds and the row's 125 keep it under, as they do HEVC
@@ -432,7 +432,7 @@ pub fn fit_extent(extent: [u32; 2], percent: u32) -> [u32; 2] {
 }
 
 /// The stock overscan projection, the VR tuning's `stream.overscan_deg`
-/// (20 by default). The picture is
+/// (20 by default; inset foveation, the default, keeps the centre sharp at that margin). The picture is
 /// shown 100 to 150 ms after the pose it was drawn from; a head turning at
 /// 80 to 100 degrees a second (a look around, not a flick) moves 8 to 15
 /// degrees in that time, and the margin covers it, so the picture's edge
@@ -1745,23 +1745,23 @@ pub mod tests {
 
     #[test]
     fn the_eye_extent_fits_the_stream() {
-        // The cap is the VR tuning's `stream.eye_cap`, 3276x3440 at 100.
+        // The cap is the VR tuning's `stream.eye_cap`, 2064x2304 at 100.
         let at100 = |e| fit_extent(e, 100);
         assert_eq!(at100([0, 0]), [0, 0]);
         assert_eq!(at100([1680, 1760]), [1680, 1760]);
         // Quest 3's recommended 2064x2208 fits whole; a wider extent scales
         // down to the width cap, aspect kept.
         assert_eq!(at100([2064, 2208]), [2064, 2208]);
-        assert_eq!(at100([4000, 2000]), [3276, 1638]);
-        assert_eq!(at100([1000, 4000]), [860, 3440]);
+        assert_eq!(at100([4000, 2000]), [2064, 1032]);
+        assert_eq!(at100([1000, 4000]), [576, 2304]);
         // The default is 125: the eye and its cap are a quarter wider.
         assert_eq!(eye_extent([0, 0]), [0, 0]);
         assert_eq!(eye_extent([2064, 2208]), [2580, 2760]);
-        assert_eq!(eye_extent([3096, 3312]), [3870, 4140]);
-        assert_eq!(eye_extent([5400, 5800]), [4002, 4300]);
+        assert_eq!(eye_extent([3096, 3312]), [2580, 2760]);
+        assert_eq!(eye_extent([5400, 5800]), [2580, 2770]);
         // The VR Resolution row scales the eye and its cap.
         assert_eq!(fit_extent([2064, 2208], 50), [1032, 1104]);
-        assert_eq!(fit_extent([3096, 3312], 75), [2322, 2484]);
+        assert_eq!(fit_extent([3096, 3312], 75), [1548, 1656]);
         // Two eyes side by side stay inside the headset decoder's frame
         // (`codec.c` MAX_W x MAX_H) at the tuning's largest cap and the
         // row's top choice, 125.

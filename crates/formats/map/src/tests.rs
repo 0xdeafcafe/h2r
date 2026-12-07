@@ -586,9 +586,9 @@ fn sized_multiplayer(len: usize) -> Map<Cursor<Vec<u8>>> {
 }
 
 #[test]
-fn multiplayer_has_the_native_limit_and_the_menu_keeps_retails() {
+fn multiplayer_and_the_menu_have_the_native_limits() {
     use crate::writer::{
-        NATIVE_CAMPAIGN_FILE_LIMIT, NATIVE_MULTIPLAYER_FILE_LIMIT, RETAIL_MULTIPLAYER_FILE_LIMIT,
+        NATIVE_CAMPAIGN_FILE_LIMIT, NATIVE_MAINMENU_FILE_LIMIT, NATIVE_MULTIPLAYER_FILE_LIMIT,
         cache_size_limit,
     };
     assert_eq!(NATIVE_MULTIPLAYER_FILE_LIMIT, 200 << 20);
@@ -598,7 +598,7 @@ fn multiplayer_has_the_native_limit_and_the_menu_keeps_retails() {
     );
     assert_eq!(
         cache_size_limit(CacheType::MainMenu).unwrap(),
-        u64::from(RETAIL_MULTIPLAYER_FILE_LIMIT)
+        u64::from(NATIVE_MAINMENU_FILE_LIMIT)
     );
     assert_eq!(cache_size_limit(CacheType::Campaign).unwrap(), 0x1180_0000);
     assert_eq!(cache_size_limit(CacheType::Shared).unwrap(), 0x0b40_0000);

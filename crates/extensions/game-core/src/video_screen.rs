@@ -200,7 +200,7 @@ pub static DISPLAY_HELP: [(&str, &str); 6] = [
     ),
     (
         "vr.on_headset",
-        "What a VR headset plugged in by USB does. Ask offers to switch to VR, Always switches.",
+        "What a controller press in the h2 Quest app does. Ask offers to switch to VR.",
     ),
 ];
 

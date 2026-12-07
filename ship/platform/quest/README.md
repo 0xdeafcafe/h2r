@@ -18,6 +18,15 @@ It is a plain client of the game's pose server
 - `POST /pose` - `{"dyaw", "dpitch"}` motions (the page's form: the
   window's edge spends them turn by turn) and `{"recenter":true}` on
   either controller's trigger.
+- `POST /knock` to `127.0.0.1:8772` - the app is open and a controller
+  button or trigger was pressed while `/eyes` is not connected
+  (`stream_knock` in `stream.c`, called from the frame loop in `xr.c`): one
+  short request, at most one per 3 s, nothing shown in the headset. With a
+  headset plugged in and VR off, `h2 play` listens on 8772 behind
+  `adb reverse tcp:8772 tcp:8772` and answers by asking "Switch to VR?" on
+  the monitor (`vr.on_headset`); plugging in alone asks nothing. Nobody
+  listening means the request just fails. With `/eyes` live the app does
+  not knock.
 
 Rendering is OpenXR (the vendored Khronos loader in `third_party/openxr`
 finds the Quest's runtime): one projection layer with both eyes drawn

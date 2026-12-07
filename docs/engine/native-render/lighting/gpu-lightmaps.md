@@ -304,20 +304,41 @@ the buffers `flat::Scene` packs from the CPU BVH. The walk and the
 arithmetic are `Bvh::closest`'s: the nearest covered hit in `(0, limit]`,
 both faces, ties to the lower triangle index.
 
-Each node goes to the device with its two children's boxes in it
-(`gpu::wide_nodes`), so a visit reads one node; the stack keeps each
-pushed child's entry distance and passes over a child that starts beyond
-the nearest hit when it is popped. That is the test `flat::Scene::closest`
-makes at the pop on the child's own box (a box's entry does not depend on
-the far end), so the walk visits the same nodes in the same order and
-finds the same hit. `Tracer::record_any` (the `first_hit` entry) stops
+The device walks a 4-wide BVH (`wide.rs`): the binary SAH tree collapsed by
+splitting the largest-area child until a node holds four children (a
+binary leaf of over four triangles becomes two). A node is 64 B and holds
+its children's refs and boxes quantised to 8 bits an axis against its own
+box, `lo + q * step` with a power-of-two step (exact in `f32`), rounded
+outward, so a quantised box holds every triangle under it
+(`wide::tests::every_triangle_is_inside_its_quantised_boxes`). One fetch
+tests four children. The walk sorts the hit children by entry distance
+(a four-key network), pushes them farthest first and keeps each entry's
+distance, passing over an entry that starts beyond the nearest hit when
+it is popped. A looser box only visits more nodes, so the walk finds the
+hit the binary walk finds
+(`wide::tests::the_wide_walk_hits_what_the_binary_walk_hits`; the CPU twin
+is `flat::Scene::closest_wide`, and `flat::Scene::closest` over the binary
+nodes stays the reference). The stacks are in workgroup memory, 64 lanes
+by `Scene::stack` entries (the build bounds it; a node is kept narrow
+where the bound would pass `wide::STACK_BUDGET` or the binary depth);
+`gpu::shader_source` puts them in private memory where they would not fit
+16 KB.
+
+A batch is traced with its rays grouped (`group.rs`, run before the upload
+on the CPU, at least `group::MIN` rays): by the octant of the direction,
+then the Morton code of the origin in the scene's box, so a wave of rays
+starts in one corner and goes one way and shares nodes. The hits are put
+back in the order the rays came in. Rays the paths' wavefront writes on
+the device are not grouped.
+
+`Tracer::record_any` (the `first_hit` entry) stops
 at the first covered hit: the paths' shadow rays, which read only whether
 a ray met anything (`gpu::tests::the_first_hit_walk_meets_what_the_nearest_hit_walk_meets`).
 
 | Buffer | Entry | Holds |
 |---|---|---|
-| nodes | 64 B | inner: its two children and their boxes; leaf: first triangle and count, flag bit 31; one entry past the last holds the root's box |
-| triangles | 48 B | a corner, its two edges, input index, material; in leaf order |
+| nodes | 64 B | four children's refs (a leaf of at most four triangles: flag bit 31, count, first; or a node), their quantised boxes, the corner and the step's exponents |
+| triangles | 48 B | a corner, its two edges (Möller–Trumbore's), input index, material; contiguous in leaf order |
 | UVs | 24 B | the material UV at the three corners |
 | materials | 16 B | `[kind, first bit, width, height]`: solid, empty or mask |
 | masks | 4 B | coverage bits, 32 a word |

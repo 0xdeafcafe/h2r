@@ -56,6 +56,46 @@ const SLOT_SORT: usize = 0xc4c;
 const SLOT_FLAGS: usize = 0xc50;
 const SLOT_TEAMS: usize = 0xc54;
 
+/// Slots retail's list holds (map-pack.md 8.1: 12 on the disc, 38 free).
+pub const RETAIL_SLOTS: usize = 50;
+/// The list grows in steps of this many slots.
+pub const SLOT_STEP: usize = 32;
+/// The most slots a grown list holds. Each costs `0xc64` bytes of
+/// `mainmenu.map`'s tag memory and a picture tag (about 3.4 KiB together),
+/// taken from the 8 MiB the arena has grown past retail's
+/// (`map::arena::GROWTH`): this many are 1.7 MiB of it. The picture's
+/// pixels (`0x2d480` bytes a slot) add to the map file, not to tag memory.
+/// Past this the offers are listed as not shown.
+pub const MAX_SLOTS: usize = 512;
+
+/// The length a list of `len` slots grows to for `offers` new offers: retail's
+/// 50 plus one slot each, rounded up to a multiple of [`SLOT_STEP`], at most
+/// [`MAX_SLOTS`]. A list that is not retail's length, or no offers, leave
+/// it as it is.
+pub fn grown_len(len: usize, offers: usize) -> usize {
+    if len != RETAIL_SLOTS || offers == 0 {
+        return len;
+    }
+    (len + offers).next_multiple_of(SLOT_STEP).min(MAX_SLOTS)
+}
+
+/// `slots` with free slots (map id `-1`) added up to `len`, each a copy of
+/// the list's first free slot (a blank one when it has none).
+pub fn pad_free(slots: &mut Vec<Vec<u8>>, len: usize) {
+    let free = slots
+        .iter()
+        .find(|s| s.get(..4) == Some(&[0xff; 4]))
+        .cloned()
+        .unwrap_or_else(|| {
+            let mut s = vec![0; SLOT_LEN];
+            s[..4].fill(0xff);
+            s
+        });
+    while slots.len() < len {
+        slots.push(free.clone());
+    }
+}
+
 /// Sort order of a new map without `[list] sort`: after the retail maps and
 /// the Map Pack's (whose largest is in the low hundreds).
 pub const DEFAULT_SORT: i32 = 1000;
