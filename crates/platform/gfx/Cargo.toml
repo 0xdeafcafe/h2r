@@ -46,10 +46,12 @@ wgpu = { version = "30", features = ["serde", "fragile-send-sync-non-atomic-wasm
 web-sys = { version = "0.3.107", default-features = false, features = ["OffscreenCanvas"], optional = true }
 
 # The eye stream's zero-copy NV12 (`surface`): an IOSurface's planes as
-# Metal textures, wrapped for wgpu through its Metal HAL.
+# Metal textures, wrapped for wgpu through its Metal HAL. `SharedSurface`
+# (render.picture's surface transport) makes, looks up and locks them.
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
-objc2-io-surface = { version = "0.3.2", default-features = false, features = ["std", "IOSurfaceRef", "objc2"] }
+objc2-io-surface = { version = "0.3.2", default-features = false, features = ["std", "IOSurfaceRef", "IOSurfaceTypes", "libc", "objc2", "objc2-core-foundation"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFDictionary", "CFNumber", "CFString"] }
 objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "objc2-io-surface", "MTLAllocation", "MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes"] }
 
 [lints]

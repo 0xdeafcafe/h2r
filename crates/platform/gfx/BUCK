@@ -60,6 +60,7 @@ workspace_library(
     ] + select({
         "config//os:macos": [
             "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-core-foundation",
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
         ],
@@ -99,6 +100,7 @@ workspace_test(
     ] + select({
         "config//os:macos": [
             "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-core-foundation",
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
         ],
@@ -139,6 +141,7 @@ workspace_test(
     ] + select({
         "config//os:macos": [
             "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-core-foundation",
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
         ],
@@ -179,6 +182,7 @@ workspace_test(
     ] + select({
         "config//os:macos": [
             "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-core-foundation",
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
         ],
@@ -219,6 +223,7 @@ workspace_test(
     ] + select({
         "config//os:macos": [
             "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-core-foundation",
             "//build/third-party/rust:objc2-io-surface",
             "//build/third-party/rust:objc2-metal",
         ],

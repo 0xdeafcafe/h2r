@@ -15821,15 +15821,20 @@ cargo.rust_library(
     },
     features = [
         "IOSurfaceRef",
+        "IOSurfaceTypes",
         "alloc",
         "bitflags",
+        "libc",
         "objc2",
+        "objc2-core-foundation",
         "std",
     ],
     visibility = [],
     deps = [
         ":bitflags-2",
+        ":libc-0.2",
         ":objc2-0.6",
+        ":objc2-core-foundation-0.3",
     ],
 )
 
