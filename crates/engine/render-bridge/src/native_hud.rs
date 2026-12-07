@@ -5,6 +5,7 @@
 
 pub mod definitions;
 pub mod fade;
+pub mod grenades;
 pub mod hud_inputs;
 pub mod hud_overlay;
 pub mod kept;

@@ -69,7 +69,10 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 Each runs on the Halo 2 type nearest its handling, and what that type
 has no field for goes in the engine extension past the retail root
 ([objects.md](../../formats/tags/objects.md), "Engine extension: vehi").
-The native vehicle update applies part of it on top of the type
+The native vehicle update applies part of it on top of the type (the
+Hornet's self-righting, rotor damping and hover on the lift input; the
+Chopper's boost push and gyroscope; the Chopper's magic turning and bank,
+and the Hornet's drag, lift arms and turn gains are ported or stored, not run)
 ([object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
 "Halo 3 behaviours").
 
@@ -143,7 +146,7 @@ hover points.
 - The automated turrets (Last Resort's security camera, Sandtrap's `shrine_defender`, Snowbound's `cov_defender`) have no Halo 2 counterpart and no row: named, not converted ([sandbox-audit.md](sandbox-audit.md)).
 - The Hornet's speeds are derived, not copied: Halo 3 has none. The Hornet's lift arms, propellers, rise target and turn gains, and the Chopper's magic turning and bank, are kept in the extension and not run; each conversion names them.
 - The graph is converted as any `jmad`: a graph whose one animation is over the animation cache (3 MiB, `animation::ANIMATION_CACHE_MIN`) refuses, and the vehicle is stored without animation, named. Resources are packed to `0x8000` bytes (`RESOURCE_TARGET`).
-- A vehicle is placed through the one Halo 2 collection holding its Halo 2 tag alone; the warthog is held by two (`single_vehicles\warthog`, `warthog_gauss`), so a placed warthog is a named error ([scenario.md](scenario.md)).
+- A vehicle is placed through the Halo 2 collection holding its Halo 2 tag alone with the row's variant: the warthog is held by two (`single_vehicles\warthog`, `warthog_gauss` with variant `gauss`), so the chaingun and troop warthogs take the first and the gauss warthog the second ([scenario.md](scenario.md)).
 - Under `halo1`, the owner's pick sends the Banshee to the Ghost; Halo 1's sandbox has a Banshee row of its own, which an alias may not override, so it stays the Halo 1 Banshee.
 
 ## Evidence
