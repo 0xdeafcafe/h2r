@@ -156,7 +156,10 @@ A map's ID is its source and name (`here-h1-beavercreek`, `here-ce-3fa2-mymap`),
 
 **Content → Maps** (`chain_row::maps_popup`, opened by `ui/bar.rs` under the
 Content button) opens the level picker (`ui/chain_row.rs`), built from
-`App::level_catalog` (`app/level_catalog.rs`):
+`App::level_catalog` (`app/level_catalog.rs`). The VR workspace's scene
+control opens the same picker (`chain_row::scene_popup`, `Use::Scene`): the
+Halo 2 tab only, no import cards or shared maps, the chosen level marked, and
+**Content stage** where **Close level** is.
 
 ```text
 +-----------------------------------------------------------------------+

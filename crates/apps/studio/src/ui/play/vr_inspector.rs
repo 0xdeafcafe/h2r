@@ -241,7 +241,9 @@ impl super::PlayUi {
     pub(super) fn vr_controls(&mut self, ui: &Ui) {
         let listening = self.play.editor.keys.listening.clone();
         let width = ui.content_region_avail()[0];
-        let cell_w = (width - LABEL_W - 8.0).max(120.0);
+        // A column at the right holds each changed row's own Reset.
+        let reset_w = 64.0;
+        let cell_w = (width - LABEL_W - 8.0 - reset_w - 6.0).max(120.0);
         ui.dummy([0.0, 4.0]);
         {
             let [x, y] = ui.cursor_screen_pos();
@@ -270,8 +272,14 @@ impl super::PlayUi {
             }
             ui.set_item_tooltip(if waiting { "Press the button on the controller, or click to stop" } else { slot.does });
             if changed {
+                // The dot sits in the gap before the cell, clear of the name.
                 let [_, cy] = ui.item_rect_min();
-                theme::paint().add_circle([x + LABEL_W - 2.0, cy + h * 0.5], 2.5, theme::ACCENT).filled(true).build();
+                theme::paint().add_circle([x + LABEL_W + 3.0, cy + h * 0.5], 2.5, theme::ACCENT).filled(true).build();
+                ui.set_cursor_screen_pos([x + LABEL_W + 8.0 + cell_w + 6.0, y]);
+                if controls::ghost(ui, "Reset", &format!("vr-key-reset-{}", slot.id)) {
+                    self.play.request(R::VrEditor(EditorOp::Keys(KeysOp::Reset(Some(slot.id.to_owned())))));
+                }
+                ui.set_item_tooltip("Put this action back on the headset's own button");
             }
         }
         ui.dummy([0.0, 6.0]);
@@ -453,5 +461,11 @@ impl super::PlayUi {
             self.play.request(R::Vr(VrOp::Pose { yaw_deg: pose.yaw_deg, pitch_deg: pose.pitch_deg, head: pose.head, hands: pose.hands }));
         }
         ui.set_item_tooltip("The game holds a pose for a second: send it again to keep it");
+        ui.same_line();
+        let home = crate::play::vr::Pose::default();
+        if controls::ghost(ui, "Reset", "vr-pose-reset") {
+            self.play.vr.pose = home;
+        }
+        ui.set_item_tooltip("Put the sliders back on a standing head, hands shown (nothing is sent)");
     }
 }

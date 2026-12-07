@@ -1,57 +1,41 @@
 //! The VR workspace's **Scene ▾** and **Start VR test** / **Stop**: a test
 //! scene picked apart from the editor's open scenario.
 use dear_imgui_rs::Ui;
-use editor_core::map_groups::MapGroup;
 
 use crate::App;
 use crate::play::pair::Request;
 use crate::play::vr_scene::Scene;
-use crate::ui::controls;
+use crate::ui::{chain_row, controls};
+use crate::viewport::Gpu;
 
 impl super::PlayUi {
-    /// **Scene ▾**: the content stage, the open scenario and the Halo 2 maps.
-    pub(super) fn vr_scene_menu(&mut self, ui: &Ui, app: &mut App) {
+    /// **Scene…**: the Maps picker's grouped, searchable level cards, with
+    /// the content stage at its top right.
+    pub(super) fn vr_scene_menu(
+        &mut self,
+        ui: &Ui,
+        app: &mut App,
+        gpu: &mut Gpu<'_>,
+        pictures: &mut crate::ui::map_list::MapListUi,
+    ) {
         let root = app.data_root();
         let chosen = self.play.vr_scene.chosen(&root).clone();
         let entries = app.halo2_map_entries();
-        let maps = entries.iter().filter(|e| e.group != MapGroup::SharedAndMenu);
-        let current = app.session.map_name();
-        let choose_current = current.filter(|name| !maps.clone().any(|e| e.stem.eq_ignore_ascii_case(name)));
         let title = match &chosen {
             Scene::ContentStage => "Content stage",
-            Scene::Map(map) => maps.clone().find(|e| e.stem.eq_ignore_ascii_case(map)).map_or(map.as_str(), |e| e.label),
+            Scene::Map(map) => entries.iter().find(|e| e.stem.eq_ignore_ascii_case(map)).map_or(map.as_str(), |e| e.label),
         };
-        let mut change = None;
-        if let Some(_list) = controls::menu(ui, title, "vr-test-scene", "The scene the VR test runs in") {
-            if ui.selectable_config("Content stage").selected(chosen == Scene::ContentStage).build() {
-                change = Some(Scene::ContentStage);
-            }
-            if let Some(map) = choose_current
-                && ui
-                    .selectable_config(format!("{map} · open scenario###vr-scene-current"))
-                    .selected(chosen == Scene::Map(map.into()))
-                    .build()
-            {
-                change = Some(Scene::Map(map.into()));
-            }
-            let mut section = None;
-            for entry in maps.clone() {
-                if section != Some(entry.group) {
-                    section = Some(entry.group);
-                    ui.text_disabled(entry.group.label());
-                }
-                if ui
-                    .selectable_config(format!("{}###vr-scene-{}", entry.label, entry.stem))
-                    .selected(chosen == Scene::Map(entry.stem.into()))
-                    .build()
-                {
-                    change = Some(Scene::Map(entry.stem.into()));
-                }
-            }
-            if choose_current.is_none() && maps.clone().next().is_none() {
-                ui.text_disabled("Open a Halo 2 source to list its maps.");
-            }
+        if controls::picker(ui, title, "vr-test-scene") {
+            ui.open_popup(chain_row::SCENE_POPUP);
         }
+        ui.set_item_tooltip("The scene the VR test runs in");
+        let at = [ui.item_rect_min()[0], ui.item_rect_max()[1] + 4.0];
+        let stem = match &chosen {
+            Scene::Map(map) => Some(map.as_str()),
+            Scene::ContentStage => None,
+        };
+        let change = chain_row::scene_popup(ui, app, &mut self.vr_picker, pictures, gpu, at, stem)
+            .map(|picked| picked.map_or(Scene::ContentStage, |stem| Scene::Map(stem.as_str().into())));
         if let Some(scene) = change
             && let Err(why) = self.play.vr_scene.choose(&root, scene)
         {
@@ -71,6 +55,15 @@ impl super::PlayUi {
             ui.set_item_tooltip("End the VR test and go back to editing");
             return;
         }
+        let (request, off) = self.vr_start_plan(app);
+        if controls::primary_action_off(ui, "Start VR test", "start-vr-test", off) {
+            self.play.request(request);
+        }
+    }
+
+    /// The request that starts the chosen scene, and why it can't now.
+    pub(super) fn vr_start_plan(&mut self, app: &App) -> (Request, Option<&'static str>) {
+        let link = self.play.displayed_link(app);
         let root = app.data_root();
         let chosen = self.play.vr_scene.chosen(&root).clone();
         let current = app.session.map_name();
@@ -89,9 +82,7 @@ impl super::PlayUi {
         } else {
             request.refusal(&link).or_else(|| app.pairing.resolver.may_replace_map().err())
         };
-        if controls::primary_action_off(ui, "Start VR test", "start-vr-test", off) {
-            self.play.request(request);
-        }
+        (request, off)
     }
 
     /// The scene's own line while it is made or fails, for the canvas.

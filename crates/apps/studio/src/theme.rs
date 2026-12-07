@@ -2702,6 +2702,18 @@ pub(crate) fn empty_well(ui: &Ui, icon: &str, title: &str, hint: &str, height: f
     }
 }
 
+/// [`empty_well`] with one secondary button under the hint. Whether it was
+/// pressed.
+pub(crate) fn empty_well_action(ui: &Ui, icon: &str, title: &str, hint: &str, action: &str, height: f32) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let pressed = empty_block(ui, icon, title, hint, Some(action), Some(height), None);
+    if ui.item_rect_max()[1] < y + height {
+        ui.set_cursor_screen_pos([x, y + height]);
+        ui.dummy([0.0, 0.0]);
+    }
+    pressed
+}
+
 /// [`empty_state`] with one secondary button under it. Whether it was
 /// pressed.
 pub fn empty_state_action(ui: &Ui, icon: &str, title: &str, hint: &str, action: &str) -> bool {

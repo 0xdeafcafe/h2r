@@ -50,6 +50,8 @@ pub struct PlayUi {
     world_seen: Source,
     compare: bool,
     wipe: f32,
+    /// The VR workspace's scene picker: its search and tab.
+    vr_picker: super::chain_row::LevelPicker,
 }
 
 impl Default for PlayUi {
@@ -65,6 +67,7 @@ impl Default for PlayUi {
             world_seen: Source::Draft,
             compare: false,
             wipe: 0.5,
+            vr_picker: Default::default(),
         }
     }
 }
@@ -285,8 +288,8 @@ impl PlayUi {
     }
 
     /// The VR editor owns its test scene and uses the same game link as the scenario.
-    pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, fonts: &theme::Fonts) {
-        self.vr_workspace(ui, app, gpu, fonts);
+    pub(super) fn vr_lens(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, fonts: &theme::Fonts, pictures: &mut super::map_list::MapListUi) {
+        self.vr_workspace(ui, app, gpu, fonts, pictures);
     }
 
     #[cfg(test)]

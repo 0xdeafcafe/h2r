@@ -4,7 +4,7 @@ Status: Built to the game's seams. The workspace, the headset stream, the body v
 Code: `crates/apps/studio/src/ui/play/vr_editor.rs` (the workspace: header, canvas, inspector), `ui/play/vr_inspector.rs` (Hold, Body, Controls, Settings, Test pose), `ui/play/vr_perf.rs` (Performance), `ui/play/vr_scene.rs` (Scene and Start), `ui/controls/pane.rs` (its controls), `src/play/vr_editor.rs` (the calls and state), `src/play/vr_keys.rs` (the key map), `src/play/vr_bench.rs` (`Orbit`, the body camera), `src/api/vr_editor.rs` (`vr.editor.*`); `settings.list {screen}` in `crates/extensions/agent/src/menu.rs`. Tests: `studio::play::vr_keys::tests`, `studio::play::vr_editor::tests`, `studio::play::vr_editor_tests`, `studio::headless::frame_shots::the_vr_workspace_shots`, `agent::menu::tests::settings_list_takes_a_screen_and_answers_it_in_menu_order`.
 Switch: none.
 
-**Engine → VR** opens the workspace ([game-view.md](game-view.md#enable-vr) has its parts): a header with the scene, **Start VR test**, the headset's status pill, **● Rec** and **Screenshot**; one picture on the left with its **View**; an inspector on the right with worded tabs and the **Test pose** fold. It sits on the Game panel's pieces: the one game session, the VR bench and the grip inspector. It adds no second way to reach the game.
+**Engine → VR** opens the workspace ([game-view.md](game-view.md#enable-vr) has its parts): a header with the scene (the Maps picker's level cards, with **Content stage** beside the search), **Start VR test**, the headset's status pill, **● Rec** and **Screenshot**; one picture on the left with its **View**; an inspector on the right with worded tabs and the **Test pose** fold. It sits on the Game panel's pieces: the one game session, the VR bench and the grip inspector. It adds no second way to reach the game.
 
 ```
  VR  Scene ▾  [Start VR test]            (● Headset · USB · 72 Hz ▾)  ● Rec ▾  Screenshot ▾
@@ -16,16 +16,16 @@ Switch: none.
  one muted line: what it is, or what is wrong  │ ▸ Test pose
 ```
 
-Every value is a labelled row with its number beside the bar, a switch, a segmented control or a menu, as the other custom editors are ([design-standards.md](design-standards.md#rule-1-no-number-boxes)). With no game paired, the picture and each tab that needs one say so in one line.
+Every value is a labelled row with its number beside the bar, a switch, a segmented control or a menu, as the other custom editors are ([design-standards.md](design-standards.md#rule-1-no-number-boxes)). With no game paired, the picture and each tab that needs one say so in one line; the empty picture offers the step it waits for (**Start VR test**, or **Turn VR on**).
 
 | Part | Shows | Edits | Game calls |
 |---|---|---|---|
 | Headset, Left eye | the left eye, cut to the lens's centre or whole | the Studio preview rate (1 to 10 frames a second) on **Settings** | `vr.capture {view: "eyes"}` after each answer, into one file |
 | Body | the player from outside, in the game's picture | drag to walk round, the wheel to come closer; **Round**, **Away**, **Eye height** and **Reset camera** on the **Body** tab | the body camera's `render.view` ([game-view.md](game-view.md#vr-bench)) |
 | Hold | the weapon in the player's hands | a weapon menu (`content/vr/grips`); the hold's A/B sets and rows; the right hand's contact in centimetres; Undo; Save | `sim.give`, `vr.tuning.set`, `vr.grip.set`, and the grip tag's own file ([game-view.md](game-view.md#the-grip-edit)) |
-| Controls | each action and the Touch input that drives it | click a binding, press the button on the controller; Reset all; Save | `vr.hands` while listening; `vr.bindings.set` when the game offers it |
+| Controls | each action and the Touch input that drives it | click a binding, press the button on the controller; **Reset** on a changed row; Reset all; Save | `vr.hands` while listening; `vr.bindings.set` when the game offers it |
 | Settings | the VR rows of Settings > Video, grouped Picture, Comfort, Input | segments for a few choices, a menu for many, a row for a range (sent when let go) | `settings.list {screen: "video"}`, `settings.set {key, value}` |
-| ● Rec | the game's ring of headset motion, and its saved recordings | **Save the last minutes**, a recording, speed, Replay and Stop | `vr.record.status`, `vr.record.save`, `vr.recordings`, `vr.replay`, `vr.replay.stop` |
+| ● Rec | the game's ring of headset motion, and its saved recordings (read when the list opens; seven rows, then it scrolls) | **Save the last minutes**, a recording, speed, Replay and Stop | `vr.record.status`, `vr.record.save`, `vr.recordings`, `vr.replay`, `vr.replay.stop` |
 
 ## Settings
 
