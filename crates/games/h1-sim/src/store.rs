@@ -25,7 +25,7 @@ use crate::{Step, biped};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST + 1;
 
 /// The section's layout version.
-pub const VERSION: u16 = 3;
+pub const VERSION: u16 = 4;
 
 /// What an object lacks to step ([`H1Store::missing`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -184,6 +184,9 @@ impl H1Store {
         stages: &mut dyn biped::Stages,
         world: &mut dyn World,
     ) -> Option<Step> {
+        if !self.ready(handle) {
+            return None;
+        }
         let object = self.objects.get_mut(&handle)?;
         let read = self.entries.get(&object.entry)?;
         matches!(object.body, Body::Biped(_)).then(|| biped::step(object, read, frame, globals, stages, world))

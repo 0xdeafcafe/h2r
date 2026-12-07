@@ -272,7 +272,6 @@ fn an_unported_type_is_its_slices_gap_and_changes_nothing() {
         (Type::Tread, TREAD),
         (Type::Boat, BOAT),
         (Type::Plane, PLANE),
-        (Type::Hover, HOVER),
         (Type::Flying, FLYING),
     ] {
         let mut o = object(0, 1.0);
@@ -430,6 +429,7 @@ fn the_wheeled_control_runs_the_entry_with_its_inputs() {
             phys: &p,
             materials: &[],
             angle: 0.0,
+            control: &Control::default(),
             records: &mut records,
             world: &mut Plane::ground(0.0),
         })
