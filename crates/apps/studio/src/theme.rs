@@ -3492,3 +3492,26 @@ mod icon_tests {
         assert_eq!(type_glyph::tag(map::FourCC(*b"weap")).0, icon::SWORDS);
     }
 }
+
+/// The model editor's canvas (`ui::model_edit`): Blender-like greys, the
+/// selection orange and the hint yellow.
+pub mod model_canvas {
+    pub const CANVAS: [f32; 4] = [0.098, 0.098, 0.098, 1.0];
+    pub const SURFACE: [f32; 3] = [0.72, 0.72, 0.72];
+    pub const EDGE: [f32; 4] = [0.05, 0.05, 0.05, 0.6];
+    pub const WIRE: [f32; 4] = [0.72, 0.72, 0.72, 0.9];
+    pub const DOT: [f32; 4] = [0.05, 0.05, 0.05, 0.9];
+    pub const SELECTED: [f32; 4] = [1.0, 0.6, 0.1, 1.0];
+    pub const SELECTED_FACE: [f32; 4] = [1.0, 0.6, 0.1, 0.3];
+    pub const BOX: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
+    pub const HINT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
+    pub const LABEL: [f32; 4] = [0.93, 0.93, 0.93, 1.0];
+}
+
+/// The texture editor's transparency checker (`ui::textures`).
+pub const CHECKER_DARK: [f32; 4] = [0.16, 0.16, 0.16, 1.0];
+pub const CHECKER_LIGHT: [f32; 4] = [0.24, 0.24, 0.24, 1.0];
+/// The texture editor's pixel grid (`ui::textures`).
+pub const PIXEL_GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
+/// The texture editor's tiled-view seams (`ui::textures`).
+pub const TILE_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];

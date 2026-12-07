@@ -916,7 +916,7 @@ impl Studio {
         }
         // The whole path is the name's tooltip; the sheet's path row has it
         // with a copy button.
-        ui.set_item_tooltip(format!("{name}\n{}", key.path));
+        ui.set_item_tooltip(format!("{name} · {}", key.path));
         // Then the type chip and the edit scope chip, while they fit.
         let used = glyph_w + ui.item_rect_size()[0];
         let mut room = width - used - asks - 2.0 * pad;

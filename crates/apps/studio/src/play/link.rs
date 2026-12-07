@@ -323,7 +323,12 @@ fn run(
                     }
                 };
                 let result = checked.and_then(|()| c.call(&call.method, call.params));
-                let broke = matches!(&result, Err(e) if lost(e));
+                // A map reload's reply can be lost with the load itself: its
+                // timeout reconnects, and the reconnect checks the map's
+                // identity (`play::reload_tests`). Any other slow call fails
+                // alone and the link stays up.
+                let broke = matches!(&result, Err(e)
+                    if lost(e) || (e.is_timeout() && matches!(call.purpose, Purpose::Reload(_))));
                 if broke {
                     let _ = events.send(Event::Lost(result.unwrap_err().to_string()));
                     return;

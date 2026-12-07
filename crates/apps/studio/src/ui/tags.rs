@@ -671,7 +671,7 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
     const GAP: f32 = 4.0;
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let mut click = None;
-    if super::controls::filter_chip(ui, None, "All", "tag-links-all", st.links_only.is_none()) {
+    if super::controls::filter_chip(ui, None, "All links", "tag-links-all", st.links_only.is_none()) {
         click = Some(None);
     }
     for g in &groups {
@@ -713,7 +713,7 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
                 let keep = ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left);
                 open = Some((i, g.id, beside, keep));
             }
-            ui.set_item_tooltip(format!("{}\nClick to preview · Double-click to keep it open · Cmd/Ctrl-click to open beside", row.tip));
+            ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd-click opens beside", row.tip));
         }
         if g.rows.len() > shown
             && super::controls::ghost(ui, &format!("Show all {}", g.rows.len()), &format!("tag-links-more-{}", g.id))

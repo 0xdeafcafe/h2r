@@ -231,7 +231,7 @@ fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     }
     if off.is_none() {
         ui.set_item_tooltip(
-            "Write the set cloud and sky fields into this map's items in content/sky; shows the change first",
+            "Write the cloud and sky fields to this map's content/sky items; shows the change first",
         );
     }
     if let Some(said) = &st.said {

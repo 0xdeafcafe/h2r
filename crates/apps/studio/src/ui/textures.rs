@@ -259,10 +259,9 @@ const TURNS: [(&str, Turn); 5] = [
 const GRID_FROM: f32 = 8.0;
 /// The checker's square, in screen points.
 const CHECKER: f32 = 8.0;
-const CHECKER_DARK: [f32; 4] = [0.16, 0.16, 0.16, 1.0];
-const CHECKER_LIGHT: [f32; 4] = [0.24, 0.24, 0.24, 1.0];
-const GRID_LINE: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
-const TILE_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];
+use crate::theme::{CHECKER_DARK, CHECKER_LIGHT};
+use crate::theme::PIXEL_GRID as GRID_LINE;
+use crate::theme::TILE_EDGE;
 
 fn channel_label(c: Channel) -> &'static str {
     match c {
@@ -783,7 +782,7 @@ pub fn canvas(
             s.across_x, s.inside_x, s.across_y, s.inside_y
         ));
         ui.set_item_tooltip(
-            "The mean step across each wrapped edge, beside the mean step between neighbouring pixels inside: an edge well above the inside shows as a seam",
+            "Step across each wrapped edge vs. between inner pixels; a much larger edge step is a seam",
         );
     }
     if mip > 0 {
@@ -1310,7 +1309,7 @@ pub fn inspector(
         }
         d.end();
         ui.set_item_tooltip(
-            "Write this image as a PNG into the edit target, with a raw patch that puts it in the bitmap",
+            "Write this image as a PNG into the edit target, with a raw patch into the bitmap",
         );
         ui.same_line();
         ui.text_disabled(format!("into {target}"));

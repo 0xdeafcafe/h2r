@@ -30,16 +30,7 @@ use crate::viewport::mesh_tool::imgui_key;
 
 /// A drag shorter than this, in pixels, is a click.
 const CLICK_SLACK: f32 = 4.0;
-const CANVAS: [f32; 4] = [0.098, 0.098, 0.098, 1.0];
-const SURFACE: [f32; 3] = [0.72, 0.72, 0.72];
-const EDGE: [f32; 4] = [0.05, 0.05, 0.05, 0.6];
-const WIRE: [f32; 4] = [0.72, 0.72, 0.72, 0.9];
-const DOT: [f32; 4] = [0.05, 0.05, 0.05, 0.9];
-const SELECTED: [f32; 4] = [1.0, 0.6, 0.1, 1.0];
-const SELECTED_FACE: [f32; 4] = [1.0, 0.6, 0.1, 0.3];
-const BOX: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
-const HINT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
-const LABEL: [f32; 4] = [0.93, 0.93, 0.93, 1.0];
+use crate::theme::model_canvas::{BOX, CANVAS, DOT, EDGE, HINT, LABEL, SELECTED, SELECTED_FACE, SURFACE, WIRE};
 
 /// How the faces are drawn.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

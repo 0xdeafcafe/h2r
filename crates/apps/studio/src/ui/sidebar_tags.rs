@@ -204,7 +204,7 @@ impl super::Studio {
                     if ui.is_item_hovered() {
                         hovered = Address::parse(&address).ok();
                         ui.set_item_tooltip(format!(
-                            "{} · {} · {size}\nClick to preview · Double-click to keep it open · Cmd/Ctrl-click to open beside",
+                            "{} · {} · {size} · click previews, double-click keeps",
                             t.name,
                             t.group_label()
                         ));

@@ -60,7 +60,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     let mut tool = app.place_tools.scatter.clone();
 
     theme::checkbox(ui, "Show on the level", &mut tool.armed);
-    ui.set_item_tooltip("Draw the area and its points on the level; with Box or Circle, drag on the level to draw the area");
+    ui.set_item_tooltip("Draw the area and its points; with Box or Circle, drag on the level to draw it");
 
     // The item.
     label(ui, "Item", col);
@@ -177,7 +177,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     }
     label(ui, "Ground", col);
     theme::checkbox(ui, "Snap to ground", &mut tool.spec.ground);
-    ui.set_item_tooltip("Each point rests on the first surface below the area's top; a point with none in the area is left out");
+    ui.set_item_tooltip("Each point rests on the first surface below the area's top; points with none are left out");
     let mut avoid = tool.spec.avoid > 0.0;
     ui.same_line();
     if theme::checkbox(ui, "Avoid placements", &mut avoid) {
@@ -274,7 +274,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
             tool.apex = None;
         }
     }
-    ui.set_item_tooltip("Then click the level where the launch should land. Drag the landing marker or the apex handle to change it");
+    ui.set_item_tooltip("Click where the launch should land; drag the landing marker or apex handle to change it");
     label(ui, "Push axis", col);
     let axes = [Axis::Up, Axis::Forward];
     let at = axes.iter().position(|a| *a == tool.axis).unwrap_or(0);
@@ -311,7 +311,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
             ));
             match plan.clearance.blocked {
                 Some((_, at)) => ui.text_colored(
-                    [1.0, 0.45, 0.4, 1.0],
+                    crate::theme::ERROR,
                     format!("The arc hits the level at {:.1}, {:.1}, {:.1}", at[0], at[1], at[2]),
                 ),
                 None => ui.text_disabled("Clear of the level"),

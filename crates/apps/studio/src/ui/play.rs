@@ -996,7 +996,7 @@ pub(super) fn sun_strip(ui: &Ui, app: &mut App) {
     if ui.slider_f32("Time of day###sun-time", &mut time, 0.0, 1.0) {
         sun.set_time(time);
     }
-    ui.set_item_tooltip("Time of day: midnight at the left, noon in the middle; the game moves the sun (and the moon at night) the way the map's world turns");
+    ui.set_item_tooltip("Time of day: midnight at the edges, noon in the middle; sun and moon follow the world");
     if super::controls::switch(ui, "Sweep", "sun-sweep", sun.sweeping) {
         let on = !sun.sweeping;
         sun.set_sweeping(on);

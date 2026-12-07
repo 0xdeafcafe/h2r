@@ -135,11 +135,43 @@ impl PackageStore {
             return Ok(c.clone());
         }
         let here = std::env::current_dir().map_err(|e| e.to_string())?;
-        here.ancestors()
+        let found = here
+            .ancestors()
             .find(|d| d.join(recipe::BUILT_IN).join(MANIFEST_FILE).is_file())
             .map(Path::to_owned)
-            .ok_or_else(|| format!("no checkout above {} holds {}", here.display(), recipe::BUILT_IN))
+            .ok_or_else(|| format!("no checkout above {} holds {}", here.display(), recipe::BUILT_IN))?;
+        // A test never writes the checkout's recipe: it gets a copy.
+        #[cfg(test)]
+        let found = test_checkout(&found)?;
+        Ok(found)
     }
+}
+
+/// A copy of the checkout's `content/lighting` for this test process.
+#[cfg(test)]
+fn test_checkout(real: &Path) -> Result<PathBuf, String> {
+    let to = std::env::temp_dir().join(format!("studio-recipe-checkout-{}", std::process::id()));
+    let src = real.join(recipe::BUILT_IN);
+    let dst = to.join(recipe::BUILT_IN);
+    if !dst.join(MANIFEST_FILE).is_file() {
+        copy_dir(&src, &dst).map_err(|e| format!("{}: {e}", dst.display()))?;
+    }
+    Ok(to)
+}
+
+#[cfg(test)]
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            copy_dir(&path, &to.join(entry.file_name()))?;
+        } else {
+            std::fs::copy(&path, to.join(entry.file_name()))?;
+        }
+    }
+    Ok(())
 }
 
 impl RecipeStore for PackageStore {
