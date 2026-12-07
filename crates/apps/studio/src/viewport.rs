@@ -250,6 +250,21 @@ impl GizmoHolds {
     }
 }
 
+/// Whether a plain click along `ray` lands on open sky: no live object,
+/// placement, volume, navigation pick or collision surface takes it and
+/// no shown surface is under it. The viewport's click and hover and
+/// `view.pick` ask this (`app::sky_pick` says which of the sky).
+pub(crate) fn open_sky(
+    app: &App,
+    ray: &geometry::Ray,
+    linked: &BTreeSet<(BlockKind, usize)>,
+    projected: Option<&Projected>,
+) -> bool {
+    select::viewport_pick(app, ray).is_none()
+        && matches!(pick_action(&app.session, ray, false, &app.layers, linked, projected), Some(Action::Select(None)))
+        && app.session.surface_hit_visible(ray, &app.layers).is_none()
+}
+
 /// A left click at `ray`, on the viewport or the Game panel's picture:
 /// a live object under it first, else what [`pick_action`] picks; with
 /// `extend` (Ctrl/Cmd) it adds to or takes from the selection.
@@ -330,6 +345,9 @@ pub struct ViewportView {
     /// was when it was found (docs/apps/studio/view-gameplay-objects.md, "The states").
     hover: Option<scenario_edit::gameplay_view::Target>,
     hover_at: Option<[f32; 2]>,
+    /// The open sky under the pointer (the sky, or the clouds high up), as
+    /// a click there would pick it ([`open_sky`], `app::sky_pick`).
+    sky_hover: Option<crate::app::environment::SkyPick>,
     /// The handles on the selected flag's area.
     area: area::AreaHandles,
     /// The sculpt brush over the target in edit mode.
@@ -394,6 +412,7 @@ impl ViewportView {
             hovered: false,
             hover: None,
             hover_at: None,
+            sky_hover: None,
             area: Default::default(),
             sculpt: Default::default(),
             mesh: Default::default(),
@@ -738,6 +757,33 @@ impl ViewportView {
                 self.hover = target;
                 crate::perf::keep_drawing("gameplay hover");
             }
+            // Open sky: what a plain click would pick there, in the
+            // objects mode with no tool armed (docs/apps/studio/light-lens.md,
+            // "Sky, clouds and sun in the viewport").
+            let selects = app.areas.mode == crate::app::bsp_areas::AreaMode::Objects
+                && !bsp_area::bsp_tab(app)
+                && !self.tool_armed()
+                && !crate::ui::forge_palette::armed(app)
+                && mesh_tool::mesh_target(app).is_none()
+                && self.placing_text.is_none();
+            let sky = pointer_at
+                .filter(|_| selects && target.is_none() && cluster.is_none())
+                .filter(|_| open_sky(app, &ray, &live.linked, projected))
+                .map(|_| crate::app::sky_pick::open_sky_pick(ray.dir, crate::app::sky_pick::has_clouds(app)));
+            if self.sky_hover != sky {
+                self.sky_hover = sky;
+                crate::perf::keep_drawing("sky hover");
+            }
+        }
+        // The open sky's hover: a thin rule along the picture's edge and
+        // what a click there edits.
+        if let Some(pick) = self.sky_hover.filter(|_| hovered && !over_gizmo && !alt && !self.flying) {
+            let paint = crate::theme::paint();
+            paint
+                .add_rect([origin[0] + 0.5, origin[1] + 0.5], [origin[0] + size[0] - 0.5, origin[1] + size[1] - 0.5], crate::theme::BOX_HOVER)
+                .thickness(1.0)
+                .build();
+            ui.tooltip_text(crate::app::sky_pick::hover_text(pick));
         }
 
         // Camera: right button looks and flies, Alt + left orbits, middle

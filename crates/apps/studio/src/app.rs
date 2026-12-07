@@ -52,6 +52,7 @@ pub mod light_inspect;
 pub mod light_sets;
 pub mod clouds;
 pub mod environment;
+pub mod sky_pick;
 pub mod place_tools;
 pub mod mesh_tool;
 pub mod model_edit;
@@ -1629,12 +1630,21 @@ impl App {
             } => self.move_placement(block, index, position, ypr),
             Action::EditPlaylist(edit) => self.edit_playlist(edit),
             Action::Select(sel) => {
+                // Selecting a placement lets go of a picked sky, clouds or
+                // sun (app::sky_pick); a click on open sky clears the
+                // selection with `Select(None)` and keeps its pick.
+                if sel.is_some() {
+                    self.pairing.environment.picked = None;
+                }
                 let before = self.nav_location();
                 self.session.select(sel);
                 self.record_placement_selection(before);
                 self.set_highlighted_uses(Vec::new());
             }
             Action::SelectVolume(index) => {
+                if index.is_some() {
+                    self.pairing.environment.picked = None;
+                }
                 let count = self.session.volumes().map_or(0, |v| v.triggers.len());
                 if let Some(i) = index.filter(|&i| i >= count) {
                     return self.error(format!("no trigger volume {i} (the map has {count})"));
@@ -1644,6 +1654,9 @@ impl App {
                 self.record_placement_selection(before);
             }
             Action::SelectSurface(index) => {
+                if index.is_some() {
+                    self.pairing.environment.picked = None;
+                }
                 let count = self.session.collision().map_or(0, |c| c.surfaces.len());
                 if let Some(i) = index.filter(|&i| i >= count) {
                     return self.error(format!("no collision surface {i} (the map has {count})"));
@@ -1653,6 +1666,9 @@ impl App {
                 self.record_placement_selection(before);
             }
             Action::SelectNav(pick) => {
+                if pick.is_some() {
+                    self.pairing.environment.picked = None;
+                }
                 if let Some(p) = pick.filter(|&p| !self.session.has_nav(p)) {
                     return self.error(format!("no {} {} on this map", p.kind(), p.index()));
                 }
@@ -1705,6 +1721,7 @@ impl App {
                 }
             }
             Action::ToggleSelect(e) => {
+                self.pairing.environment.picked = None;
                 let before = self.nav_location();
                 self.session.toggle_select(e);
                 self.record_placement_selection(before);

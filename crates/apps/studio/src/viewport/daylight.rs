@@ -24,6 +24,7 @@ use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 use crate::app::App;
 use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, PRESETS, SPEEDS, SkyPick, SunAt};
+use crate::app::sky_pick;
 use crate::theme::{self, Face, Paint, Press};
 
 /// The bar's height and its inset from the picture's edges, points.
@@ -33,8 +34,6 @@ const INSET: f32 = 8.0;
 const CONTROL: f32 = 22.0;
 /// The cover slider's width.
 const COVER_WIDTH: f32 = 84.0;
-/// How near the pointer must come to grab the sun or the moon, points.
-const REACH: f32 = 14.0;
 /// The sun's and the moon's drawn radius, points.
 const SUN_R: f32 = 8.0;
 const MOON_R: f32 = 6.5;
@@ -67,6 +66,18 @@ pub struct Daylight {
 struct Bar {
     a: [f32; 2],
     b: [f32; 2],
+}
+
+/// Whether a picture `size` points across shows the bar (and the handles).
+pub(crate) fn shown(size: [f32; 2]) -> bool {
+    size[0] >= 260.0 && size[1] >= 120.0
+}
+
+/// The bar's top on a picture `height` points high, as a share of the
+/// height: the sun's and the moon's handles stand above it, and a click
+/// below it is the bar's (`view.pick`).
+pub(crate) fn foot(height: f32) -> f32 {
+    1.0 - (HEIGHT + INSET) / height.max(1.0)
 }
 
 fn inside(p: [f32; 2], a: [f32; 2], b: [f32; 2]) -> bool {
@@ -132,7 +143,7 @@ impl Daylight {
     /// either and whether one is being dragged, so picking and the camera
     /// leave the mouse alone. Nothing shows with no level open.
     pub fn run(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], aspect: f32) -> (bool, bool) {
-        if env::ensure(app).is_err() || size[0] < 260.0 || size[1] < 120.0 {
+        if env::ensure(app).is_err() || !shown(size) {
             self.drag = None;
             return (false, false);
         }
@@ -152,32 +163,18 @@ impl Daylight {
 
     /// The sun's handle in the sky, and the moon's at night.
     fn sun_handle(&mut self, ui: &Ui, app: &mut App, origin: [f32; 2], size: [f32; 2], aspect: f32, mouse: [f32; 2]) -> (bool, bool) {
-        let Some((tag, _)) = env::tag_sun(app) else { return (false, false) };
-        let world = env::world(app);
-        let now = Instant::now();
-        let at = app.pairing.environment.sun_at(now);
-        let scripted = app.pairing.environment.draft.kind == CycleKind::Scripted;
-        let sun = env::sun_dir(&world, tag, at);
-        let moon = match at {
-            SunAt::Hour(h) => world.moon_at(tag, h, native_render::day_cycle::night().offset),
-            _ => Some(sun.map(|c| -c)),
-        };
+        // Where the handles stand and which the pointer is on: the shared
+        // test `view.pick` answers with (`app::sky_pick`).
+        let Some(lights) = sky_pick::lights(app, Instant::now()) else { return (false, false) };
+        let scripted = lights.scripted;
         let camera = *app.session.camera();
-        let far = camera.near_far().1 * 0.5;
-        let eye = camera.eye();
-        let px = |d: [f32; 3]| {
-            let p = [eye[0] + d[0] * far, eye[1] + d[1] * far, eye[2] + d[2] * far];
-            camera
-                .project(p, aspect)
-                .map(|uv| [origin[0] + uv[0] * size[0], origin[1] + uv[1] * size[1]])
-                .filter(|p| inside(*p, origin, [origin[0] + size[0], origin[1] + size[1] - HEIGHT - INSET]))
-        };
-        let up = |d: [f32; 3]| d[2] > -0.02;
-        let sun_px = px(sun).filter(|_| up(sun));
-        let moon_px = moon.filter(|m| up(*m) && !up(sun)).and_then(px);
-        let near = |p: Option<[f32; 2]>| p.is_some_and(|p| (p[0] - mouse[0]).hypot(p[1] - mouse[1]) <= REACH);
-        let hover_sun = near(sun_px) && self.drag.is_none() && !scripted;
-        let hover_moon = !hover_sun && near(moon_px) && self.drag.is_none() && !scripted;
+        let handles = sky_pick::handles(&camera, aspect, &lights, foot(size[1]));
+        let px = |uv: Option<[f32; 2]>| uv.map(|uv| [origin[0] + uv[0] * size[0], origin[1] + uv[1] * size[1]]);
+        let (sun_px, moon_px) = (px(handles.sun), px(handles.moon));
+        let mouse_uv = [(mouse[0] - origin[0]) / size[0].max(1.0), (mouse[1] - origin[1]) / size[1].max(1.0)];
+        let on = (self.drag.is_none() && !scripted).then(|| sky_pick::light_at(&handles, mouse_uv, size)).flatten();
+        let hover_sun = on == Some(sky_pick::Light::Sun);
+        let hover_moon = on == Some(sky_pick::Light::Moon);
         if (hover_sun || hover_moon) && ui.is_mouse_clicked(MouseButton::Left) {
             self.drag = Some(Drag::Sun { moon: hover_moon });
             app.pairing.environment.picked = Some(SkyPick::Sun);
