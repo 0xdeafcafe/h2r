@@ -52,6 +52,9 @@ pub enum VrOp {
     Replay(String),
     /// End the replay and read its aim error (`vr.replay.stop`).
     ReplayStop,
+    /// An agent asked for `perf`: keep the Performance window filling for
+    /// the next 30 s with no view open ([`super::vr_perf::Perf::watch`]).
+    PerfWatch,
 }
 
 /// An eye capture the panel shows.
@@ -83,6 +86,9 @@ pub struct State {
     /// The replay's last status: what `vr.replay.stop` answered.
     pub replay: Option<VrReplayStatus>,
     shots: u64,
+    /// The Performance view's rolling window and record
+    /// ([`super::vr_perf`]).
+    pub perf: super::vr_perf::Perf,
     /// The pose was held last poll.
     was_held: bool,
     pending: Option<&'static str>,
@@ -135,6 +141,7 @@ impl State {
             "recordings": self.recordings,
             "picked": self.picked,
             "replay": self.replay,
+            "perf": self.perf.view(),
             "shot": self.shot.as_ref().map(|s| json!({"path": s.path, "size": s.size, "view": s.view})),
         })
     }
@@ -265,6 +272,10 @@ impl Play {
                     "pose",
                 )
             }
+            VrOp::PerfWatch => {
+                self.vr.perf.watch(Instant::now());
+                return;
+            }
             VrOp::Recordings => (method::VR_RECORDINGS, Value::Null, "recordings"),
             VrOp::Replay(file) => {
                 self.vr.picked = Some(file.clone());
@@ -317,6 +328,7 @@ impl Play {
             }
             self.vr.was_held = false;
             self.vr.pending = None;
+            self.vr.perf.stop_recording();
             return;
         }
         if let Some(rx) = &self.vr.adb
@@ -332,7 +344,10 @@ impl Play {
         let wants =
             self.vr.on() || (self.vr.status.is_none() && self.has_method(method::VR_STREAM_STATUS));
         if due && wants && self.vr.pending.is_none() {
-            self.vr.next_poll = Some(now + POLL_EVERY);
+            // Half a second with the Performance view open (or a record
+            // running), else once a second.
+            let every = if self.vr.perf.wants_fast(now) { super::vr_perf::OPEN_POLL } else { POLL_EVERY };
+            self.vr.next_poll = Some(now + every);
             self.vr.pending = Some("poll");
             self.call(method::VR_STREAM_STATUS, Value::Null, Purpose::Vr("poll"));
         }
@@ -406,6 +421,9 @@ impl Play {
                         std::thread::spawn(move || _ = adb_reverse(port, true));
                     }
                     _ => {}
+                }
+                if what == "poll" {
+                    self.vr.perf.push(Instant::now(), &status);
                 }
                 self.vr.status = Some(status);
             }

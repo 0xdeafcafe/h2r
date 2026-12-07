@@ -11,10 +11,12 @@
 //! - [`method`]: the `vr.*` names.
 //! - [`vr_record`]: the headset sample ring and its replays.
 
+mod perf;
 mod vr;
 mod vr_body;
 pub mod vr_record;
 
+pub use perf::*;
 pub use vr::*;
 pub use vr_body::*;
 pub use vr_record::{

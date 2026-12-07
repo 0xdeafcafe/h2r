@@ -938,6 +938,36 @@ presentation ([Agent API](../agent/agent-api-input.md)).
 lived; the game logs `head pose: /eyes ended: <reason>`. A silent
 stream is waited out (up to 45 s, `SILENCE_MAX_MS`) rather than treated as closed.
 
+### Performance profile
+
+`vr.stream.status` carries a `perf` block beside `timing`: what the encoder,
+the wire, the frame cadence and the process did over the last completed
+once-a-second window. Types `VrStreamPerf` and its parts in
+`crates/extensions/agent-proto-vr/src/perf.rs` (every field `#[serde(default)]`,
+a figure nobody can measure is `null`, never zero); the producer is
+`crates/extensions/game-vr/src/stream_perf.rs`, closed once a second by
+`head_eyes::latency::line` and read at each status call.
+
+| Group | Fields | Source |
+|---|---|---|
+| `encoding` | `codec`, `eye_width`/`eye_height` (half the encoded picture's width), `target_mbps` (immersive; the rate the pose server's window set), `actual_mbps`, `bytes_per_frame_p50`/`p95`, `keyframes` (window) and `keyframes_total`, `encoder_queue_depth` (render records waiting for their unit) | `head_eyes::sent` per unit, `head_eyes::target_mbps` |
+| `transport` | `sent_bytes_per_s`, `route` (`usb`: the client is on loopback, as `adb reverse` arrives; `lan`: any other peer), `send_backlog_bytes` (the ring), `send_stalls` (writes of 50 ms or more, window and total), `ack_rtt_ms` p50/p95 (a unit's write to the headset's ack of it), `pose_to_photon_ms`, `client_decode_ms`, `client_display_ms`, `client_fps`, `client_display_hz`, `client_displayed`, `client_dropped` | `send_feedback_eyes`, `Window::ack_at`, the `eyes_ack` body |
+| `frames` | `game_fps` (frames the readback fed the stream), `stream_fps` (units on the socket), `headset_fps` (acks a second, or the headset's own `fps`), `display_hz`, `dropped_per_s` (encoder inbox replaced plus ring drops), `skipped_per_s` (ring skips plus eye frames skipped), `repeated_per_s`, and the interval between units on the socket: `interval_mean_ms`, `interval_stddev_ms`, `interval_p50_ms`, `interval_p99_ms`, `interval_p99_minus_p50_ms` | `IntervalStats` |
+| `process` | `cpu_percent`, `guest_`/`render_`/`encoder_`/`sender_cpu_percent` (threads named `guest`, `render`, `head-eyes-*`/`*encode*`, `head-pose-serve`; `thread_role`), `hot_threads` (the eight busiest), `resident_bytes`, `gpu_ms` (the `gpu` stage's median, not the GPU's busy time) | Mach `thread_info`/`task_info` (`stream_perf/process.rs`), macOS only |
+
+CPU figures are the use since the previous status call, so the first call has
+none, and a status polled at 2 Hz reads half-second averages. `pose_to_photon_ms`
+is an estimate: the `total` median plus the headset's reported decode and
+display times, absent until the app reports them.
+
+The headset can add to its `eyes_ack` body `decode_ms`, `display_ms`, `fps`,
+`display_hz`, `displayed` and `dropped` (all optional; `Ack` in
+`head_pose_server/eye_feedback.rs`). Until the Quest app sends them
+`client_*`, `display_hz` and `repeated_per_s` stay `null`; the game's own
+`ack_rtt_ms` and `headset_fps` (acks a second) stand in for the round trip and
+the headset's rate. Studio's Performance view charts these
+([game-view.md](../../apps/studio/game-view.md#enable-vr)).
+
 ### Eye frames in flight
 
 The GPU holds at most two eye frames at once (`native_render::eye_flight::CAP`).

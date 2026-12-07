@@ -978,7 +978,7 @@ Types `VrScaleReply`, `VrScaleSetParams` in
 the running game (default port 8771, loopback; `lan: true` binds every
 interface) and answers the status. `vr.stream.stop` closes it, releases the
 headset's pose, hands and pad and ends its streams; `vr.stream.status` reads
-`{on, opened_by, port, lan, stereo, pose_held, since_ms, pid, stream, timing}`. `pid` is the
+`{on, opened_by, port, lan, stereo, pose_held, since_ms, pid, stream, timing, perf}`. `pid` is the
 game's process id, the same before and after. `stream` is what the eye
 stream holds, each queue beside its cap, to watch a long session for
 growth: `clients`, `ring_units`/`ring_bytes`/`ring_cap_bytes`,
@@ -999,7 +999,16 @@ GPU: the GPU falling behind), and
 `client_decode_ms`/`client_display_ms`, the headset's own decode and display
 times for its newest acknowledged unit when its app puts `decode_ms` and
 `display_ms` on its `eyes_ack` (null until it does). A stage no frame had a
-stamp for is null. A different port while open,
+stamp for is null. `perf` is the performance profile of the last window:
+`encoding` (codec, per-eye size, target and actual Mbit/s, bytes a frame
+p50/p95, keyframes, encoder queue depth), `transport` (bytes a second, `usb` or
+`lan` route, send backlog, stalls, ack round trip, pose-to-photon estimate, the
+headset's own decode, display and frame figures), `frames` (game, stream and
+headset fps, dropped and skipped a second, the frame interval's stddev and
+p99 minus p50) and `process` (CPU total and by thread role, the hot threads,
+resident bytes, the GPU stage's median); a figure not measured is null
+([vr-head-look.md, "Performance profile"](../game/vr-head-look.md#performance-profile)).
+A different port while open,
 or a port held by another process, is refused by name
 ([vr-head-look.md, "Enabling VR on the running game"](../game/vr-head-look.md#enabling-vr-on-the-running-game)).
 Types `VrStreamStartParams`, `VrStreamStatus` in
