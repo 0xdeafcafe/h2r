@@ -85,6 +85,10 @@ pub struct VehicleState {
     pub flip_ticks: u8,
     /// Object `+0x42b`: no reader in `0x39450`.
     pub spare: u8,
+    /// Object `+0x438`, `+0x43c`: how far the wheels have turned, within
+    /// the wheel circumference: the wheeled control `0x391c0` moves the
+    /// first by the speed (the tread control `0x392e0` keeps both).
+    pub travel: [f32; 2],
     /// One per `phys` mass point, in the tag's order.
     pub points: Vec<PointState>,
 }
@@ -103,6 +107,7 @@ impl VehicleState {
             flip_kind: 0,
             flip_ticks: 0,
             spare: 0,
+            travel: [0.0; 2],
             points: vec![PointState::REST; points],
         }
     }
@@ -221,6 +226,9 @@ impl H1Object {
                 w.u16(v.flags);
                 w.u16(v.rest_ticks as u16);
                 w.bytes(&[v.tail_ticks, v.flip_kind, v.flip_ticks, v.spare]);
+                for f in v.travel {
+                    w.u32(f.to_bits());
+                }
                 w.u16(v.points.len() as u16);
                 for p in &v.points {
                     w.u32(p.flags);
@@ -273,6 +281,7 @@ impl H1Object {
                 let rest_ticks = r.u16()? as i16;
                 let b = r.take(4)?;
                 let (tail_ticks, flip_kind, flip_ticks, spare) = (b[0], b[1], b[2], b[3]);
+                let travel = [f32::from_bits(r.u32()?), f32::from_bits(r.u32()?)];
                 let n = r.u16()?;
                 let points = (0..n)
                     .map(|_| {
@@ -294,6 +303,7 @@ impl H1Object {
                     flip_kind,
                     flip_ticks,
                     spare,
+                    travel,
                     points,
                 })
             }

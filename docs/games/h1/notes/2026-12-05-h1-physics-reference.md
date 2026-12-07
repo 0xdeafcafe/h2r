@@ -81,6 +81,22 @@ disc census of type word against vehicle confirms it).
 | 5 | flying (fighter) | `0x37f80`, with `0x37760` and `0x37ab0` | 12 |
 | 6 | turret | none: `0x84d40` with no powered points | 8 |
 
+Type 1, `0x391c0` (**E**; port `h1_sim::vehicle::wheeled`), called from
+`0x399c5` with the handle and the records on the stack and the powered
+inputs (the update's stack at `+0x90`) in `edi`; `ret 8`:
+
+| Step | What | Routines, cells |
+|---|---|---|
+| Travel | `+0x438 = speed + +0x438`, stored; then `fmod` of it by `vehi +0x310` (the wheel circumference), stored; below 0, one circumference added | `0x391e1..0x39252`; `0x180ada` (the CRT's `fmod`: `fprem`), `0x1f0a68` |
+| Inputs | only when `phys +0x68` (the powered mass point count) is 2: each input's ground friction scale (`+0x00`, `+0x60`) is the speed `+0x42c`; its quaternion (`+0x1c..+0x28`, `+0x7c..+0x88`) is `(0, 0, sin(t), cos(t))` and `(0, 0, -sin(t), cos(t))`, `t = turn +0x434 * 0.5` stored; `fcos` on the register, `fsin` on the stored dword | `0x39256..0x392b3`; `0x1f0aa0` |
+| Entry | `0x84d40 (handle, inputs, records, 0, 0)`, or `(handle, 0, records, 0, 0)` for another count; `eax` its flags | `0x392b5`, `0x392cc` |
+
+The other six scales of each input (`+0x04..+0x18`) are not written: they
+are the update's stack. `0x83970` reads a scale only under its powered
+point's flag bit, and the warthog's two points have the flags `0x1` (the
+ground friction alone, census), so no wheeled vehicle on the disc reads
+them. The second input turns the other way: the warthog steers both axles.
+
 Stage 3d, `0x81b90` (**E**; port `h1_sim::physics::integrate`):
 
 | Step | What | Routines, cells |
@@ -216,7 +232,7 @@ per operation.
 |---|---|---|
 | 1 | `0x83970`, `0x81b90`, `0x81160` | the mass point kernels, one call each |
 | 2 | `0x84d40` | a body falling, tumbling, resting, pushed (the queued cells and the entry's force and torque arguments), driven by scripted powered inputs (`tests/h1_oracle_entry.rs`); floating needs a water answer the rig does not give (the leaf routine answers -1) |
-| 3 | `0x39450` | the whole update with its tail's callees answered and the globals zeroed (`tests/h1_oracle_vehicle.rs`): the turret dropped to rest and righted from its side against `h1_sim::vehicle::step`; the head alone on a driven warthog and scorpion against `h1_sim::vehicle::head`; a driven vehicle of each type as its slice lands |
+| 3 | `0x39450` | the whole update with its tail's callees answered and the globals zeroed (`tests/h1_oracle_vehicle.rs`): the turret dropped to rest and righted from its side, the warthog at rest, at full throttle, braking, turning and righted (slice 9) against `h1_sim::vehicle::step`; the head alone on a driven warthog and scorpion against `h1_sim::vehicle::head`; a driven vehicle of each type as its slice lands |
 | 4 | `0x478d0`, `0x48090`, `0x4b170` | a biped turning, jumping and falling with the move stubbed to a free plane, a limp, a climbing and a flying biped (`tests/h1_oracle_biped.rs`); `0x4b9d0` joins with slice 14 |
 
 ## Parity cases

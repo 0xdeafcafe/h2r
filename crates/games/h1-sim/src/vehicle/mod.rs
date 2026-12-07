@@ -6,7 +6,7 @@
 //! |---|---|---|
 //! | parent | `0x39492..0x394b9`: an attached vehicle's velocities zeroed | [`step`] |
 //! | head | `0x394be..0x39976`: the driver's control bits, the turn angle, flipping, speed, slide and turn, the wake | [`head`] |
-//! | type control | the jump table at `0x39cf8` | [`control`]: type 6 (turret) runs the physics entry with no powered inputs; the others are named gaps (slices 9 to 12) |
+//! | type control | the jump table at `0x39cf8` | [`control`]: type 6 (turret) runs the physics entry with no powered inputs, type 1 is [`wheeled`] (`0x391c0`); the others are named gaps (slices 10 to 12) |
 //! | physics entry | `0x84d40` | [`crate::physics::entry`] |
 //! | common tail | `0x37330`, `0x369f0`, `0x37520`, `0x35630` | named gaps ([`Tail`]) |
 //! | rest and ceiling | `0x39a49..0x39b1b` | [`step`]; the ceiling for types 3 and 5 |
@@ -15,6 +15,7 @@
 //! The update answers `al` 1 on every path (`0x39cca`, `0x39cec`).
 
 pub mod ramp;
+pub mod wheeled;
 
 #[cfg(test)]
 mod tests;
@@ -40,7 +41,6 @@ pub const ENTRY_REFUSED: &str = "the Halo 1 physics entry (0x84d40) refused the 
 /// The type controls not ported yet, one named gap each (the slices of
 /// docs/games/h1/physics.md).
 pub const TREAD: &str = "the Halo 1 tread control (0x392e0) is not ported (docs/games/h1/physics.md, slice 10)";
-pub const WHEELED: &str = "the Halo 1 wheeled control (0x391c0) is not ported (docs/games/h1/physics.md, slice 9)";
 pub const BOAT: &str = "the Halo 1 boat control (0x38e90) is not ported (docs/games/h1/physics.md, slice 12)";
 pub const PLANE: &str = "the Halo 1 plane control (0x38ac0) is not ported (docs/games/h1/physics.md, slice 12)";
 pub const HOVER: &str = "the Halo 1 hover control (0x37ff0) is not ported (docs/games/h1/physics.md, slice 11)";
@@ -341,7 +341,7 @@ pub fn control(kind: Type) -> Result<TypeControl, &'static str> {
     match kind {
         Type::Turret => Ok(turret),
         Type::Tread => Err(TREAD),
-        Type::Wheeled => Err(WHEELED),
+        Type::Wheeled => Ok(wheeled::wheeled),
         Type::Boat => Err(BOAT),
         Type::Plane => Err(PLANE),
         Type::Hover => Err(HOVER),

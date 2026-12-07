@@ -11,8 +11,8 @@
 //!
 //! | Case | Compares |
 //! |---|---|
-//! | turret | `h1_sim::vehicle::step` against the update: the pose (object `+0x0c..+0x48`), the flag bits `0x81b90` owns (`+0x04`) and the vehicle words `+0x424..+0x438` |
-//! | warthog, scorpion | `h1_sim::vehicle::head` against the head of the update, the port re-seeded from the interpreter's object each tick (their type controls are slices 9 and 10): the speed, slide and turn, and the crouch and brake bits |
+//! | turret, warthog | `h1_sim::vehicle::step` against the update: the pose (object `+0x0c..+0x48`), the flag bits `0x81b90` owns (`+0x04`) and the vehicle words `+0x424..+0x440`; the warthog through its wheeled control `0x391c0` (slice 9): at rest, full throttle, braking, turning both ways, righted |
+//! | warthog, scorpion | `h1_sim::vehicle::head` against the head of the update, the port re-seeded from the interpreter's object each tick: the speed, slide and turn, and the crouch and brake bits |
 
 // Each case binary uses part of the rig.
 #[allow(dead_code)]
@@ -35,7 +35,7 @@ const FACING: u32 = 0x1d4;
 const THROTTLE: u32 = 0x228;
 const POWER: u32 = 0x2e8;
 const VEHICLE: u32 = 0x424;
-const VEHICLE_LEN: usize = 0x14;
+const VEHICLE_LEN: usize = 0x1c;
 
 fn port_pose(p: &Pose) -> physics::Pose {
     physics::Pose { position: p.position, velocity: p.velocity, forward: p.forward, up: p.up, angular: p.angular }
@@ -57,13 +57,13 @@ fn fail(tag: &str, tick: usize, what: &str, at: usize, a: u32, b: u32) -> ! {
     )
 }
 
-/// The vehicle words `+0x424..+0x438` as the port holds them.
+/// The vehicle words `+0x424..+0x440` as the port holds them.
 fn vehicle_bytes(v: &VehicleState) -> Vec<u8> {
     let mut b = Vec::with_capacity(VEHICLE_LEN);
     b.extend(v.flags.to_le_bytes());
     b.extend(v.rest_ticks.to_le_bytes());
     b.extend([v.tail_ticks, v.flip_kind, v.flip_ticks, v.spare]);
-    for f in [v.speed, v.slide, v.turn] {
+    for f in [v.speed, v.slide, v.turn, v.travel[0], v.travel[1]] {
         b.extend(f.to_bits().to_le_bytes());
     }
     b
@@ -82,6 +82,7 @@ fn vehicle_from(b: &[u8], points: usize) -> VehicleState {
         speed: f(8),
         slide: f(12),
         turn: f(16),
+        travel: [f(20), f(24)],
         ..VehicleState::at_rest(points)
     }
 }
@@ -156,7 +157,7 @@ fn full(map: &str, tag: &str, start: Pose, seed: impl Fn(&mut VehicleState), tic
         assert_eq!(flags, object.flags & object_flag::MASK, "{tag}: tick {tick}: the object flags (+0x04)");
         let Body::Vehicle(v) = &object.body else { unreachable!() };
         let oracle_words = read_vehicle(&mut scene);
-        assert_eq!(oracle_words, vehicle_bytes(v), "{tag}: tick {tick}: the vehicle words +0x424..+0x438");
+        assert_eq!(oracle_words, vehicle_bytes(v), "{tag}: tick {tick}: the vehicle words +0x424..+0x440");
         rests += usize::from(flags & object_flag::REST != 0);
         if tick % 20 == 0 || tick + 1 == ticks {
             let p = object.pose.unwrap();
@@ -288,4 +289,78 @@ fn h1_oracle_vehicle_scorpion_head() {
         };
         Control { throttle, facing: facing(degrees), ..Control::default() }
     });
+}
+
+/// The warthog dropped from 1 unit with no input: it lands on its wheels
+/// and settles; the travel stays where the speed left it (0).
+#[test]
+#[ignore = "needs the Halo 1 disc (H1_ISO)"]
+fn h1_oracle_vehicle_warthog_rests() {
+    full("b40", WARTHOG, upright(1.0), |_| {}, 150, |_| Control { facing: facing(0.0), ..Control::default() });
+}
+
+/// Full throttle straight ahead: the speed ramps to the top speed by the
+/// acceleration and the two powered points drive the warthog along +x;
+/// the travel wraps at the wheel circumference.
+#[test]
+#[ignore = "needs the Halo 1 disc (H1_ISO)"]
+fn h1_oracle_vehicle_warthog_full_throttle() {
+    full("b40", WARTHOG, upright(1.0), |_| {}, 240, |_| Control {
+        throttle: [1.0, 0.0],
+        facing: facing(0.0),
+        ..Control::default()
+    });
+}
+
+/// Full throttle, then the brake (jump) ramps the speed to 0 by the
+/// deceleration, then throttle against the speed (reverse, the brake by
+/// the definition's flag bit 4), then coasting.
+#[test]
+#[ignore = "needs the Halo 1 disc (H1_ISO)"]
+fn h1_oracle_vehicle_warthog_brakes() {
+    full("b40", WARTHOG, upright(1.0), |_| {}, 240, |tick| {
+        let (throttle, jump) = match tick {
+            0..=89 => (1.0, false),
+            90..=149 => (0.0, true),
+            150..=179 => (-1.0, false),
+            _ => (0.0, false),
+        };
+        Control { throttle: [throttle, 0.0], facing: facing(0.0), jump, ..Control::default() }
+    });
+}
+
+/// Driving while the facing swings left, then right, then behind: the
+/// turn ramps within the turn limits and both powered points steer, the
+/// second the other way (the turning circle).
+#[test]
+#[ignore = "needs the Halo 1 disc (H1_ISO)"]
+fn h1_oracle_vehicle_warthog_turns() {
+    full("b40", WARTHOG, upright(1.0), |_| {}, 240, |tick| {
+        let degrees = match tick {
+            0..=29 => 0.0,
+            30..=109 => 45.0,
+            110..=189 => -70.0,
+            _ => 170.0,
+        };
+        Control { throttle: [1.0, 0.0], facing: facing(degrees), ..Control::default() }
+    });
+}
+
+/// A warthog on its side being righted (flip kind 1: about its forward,
+/// with the lean), then landing on its wheels.
+#[test]
+#[ignore = "needs the Halo 1 disc (H1_ISO)"]
+fn h1_oracle_vehicle_warthog_is_righted() {
+    let side = Pose { up: [0.0, 1.0, 0.0], ..upright(1.0) };
+    full(
+        "b40",
+        WARTHOG,
+        side,
+        |v| {
+            v.flags = vehicle_flag::FLIPPING;
+            v.flip_kind = 1;
+        },
+        120,
+        |_| Control { facing: facing(0.0), ..Control::default() },
+    );
 }

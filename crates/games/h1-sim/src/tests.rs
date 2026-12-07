@@ -121,11 +121,19 @@ fn a_marked_definition_reads_its_entry_and_starts_at_rest() {
     assert_eq!(o.force, [0.0; 3]);
     let Body::Vehicle(v) = &o.body else { panic!("a vehicle entry makes a vehicle") };
     assert!(v.points.is_empty() && v.speed == 0.0);
-    // Type 1, the wheeled control: a named gap until slice 9.
-    assert_eq!(
-        s.step(0x0002_0002, &Input::default(), &mut Plane::ground(0.0)),
-        Some(Outcome::Unported(crate::vehicle::WHEELED))
-    );
+    // Type 1, the wheeled control (slice 9): with the host's pose and no
+    // `phys` the update runs, the physics skipped.
+    s.objects.get_mut(&0x0002_0002).unwrap().pose = Some(Pose {
+        position: [0.0, 0.0, 1.0],
+        velocity: [0.0; 3],
+        forward: [1.0, 0.0, 0.0],
+        up: [0.0, 0.0, 1.0],
+        angular: [0.0; 3],
+    });
+    match s.step(0x0002_0002, &Input::default(), &mut Plane::ground(0.0)) {
+        Some(Outcome::Ran(tail)) => assert!(!tail.physics),
+        other => panic!("the wheeled update runs: {other:?}"),
+    }
 }
 
 #[test]
@@ -175,6 +183,7 @@ fn a_vehicle(handle: u32) -> H1Object {
             flip_kind: 3,
             flip_ticks: 29,
             spare: 7,
+            travel: [0.25, -0.0],
             points: vec![
                 PointState::REST,
                 PointState { flags: 0x8001, depth: 0.03125, material: 31, spin: 6.5 },

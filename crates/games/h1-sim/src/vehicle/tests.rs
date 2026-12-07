@@ -270,7 +270,6 @@ fn a_tank_being_righted_keeps_its_velocity_along_its_forward() {
 fn an_unported_type_is_its_slices_gap_and_changes_nothing() {
     for (kind, gap) in [
         (Type::Tread, TREAD),
-        (Type::Wheeled, WHEELED),
         (Type::Boat, BOAT),
         (Type::Plane, PLANE),
         (Type::Hover, HOVER),
@@ -360,4 +359,105 @@ fn the_ceiling_springs_the_vertical_velocity_back() {
     let mut pose = upright(100.0);
     ceiling(&mut pose, 1.0, (0.0, 0.0));
     assert_eq!(pose.velocity[2], 0.0);
+}
+
+/// A wheeled `phys`: four points at the corners, radius 0.25, the two at
+/// the front powered (ground friction, flags `0x1`, as the warthog's).
+fn wheeled_phys() -> Phys {
+    use h1_contract::physics::phys::PoweredPoint;
+    let corner = |x: f32, y: f32, powered: i16| MassPoint { position: [x, y, 0.0], powered, ..point(0.25) };
+    let wheel = PoweredPoint { name: "w".into(), flags: 1, antigravity: [0.0; 6] };
+    Phys {
+        powered: vec![wheel.clone(), wheel],
+        points: vec![corner(1.0, 0.5, 0), corner(1.0, -0.5, 1), corner(-1.0, 0.5, -1), corner(-1.0, -0.5, -1)],
+        ..phys()
+    }
+}
+
+#[test]
+fn the_travel_wraps_within_the_circumference() {
+    let mut t = 0.75;
+    wheeled::travel(&mut t, 0.5, 1.0);
+    assert_eq!(t, 0.25);
+    // Backward past 0: one circumference added.
+    let mut t = 0.25;
+    wheeled::travel(&mut t, -0.5, 1.0);
+    assert_eq!(t, 0.75);
+    // `fmod` keeps the dividend's sign, so -0 stays -0 and is not below 0.
+    let mut t = 0.5;
+    wheeled::travel(&mut t, -1.5, 1.0);
+    assert_eq!(t.to_bits(), (-0.0f32).to_bits());
+    // The sum is stored before the remainder.
+    let mut t = 0.1;
+    wheeled::travel(&mut t, 2.0, 0.75);
+    assert_eq!(t, (f64::from((f64::from(2.0f32) + f64::from(0.1f32)) as f32) % f64::from(0.75f32)) as f32);
+}
+
+#[test]
+fn the_wheeled_inputs_steer_both_points_by_half_the_turn() {
+    let [a, b] = wheeled::inputs(0.5, 0.0);
+    assert_eq!(a.orientation, [0.0, 0.0, 0.0, 1.0]);
+    assert_eq!(b.orientation.map(f32::to_bits), [0.0f32, 0.0, -0.0, 1.0].map(f32::to_bits));
+    assert_eq!(a.scales, [0.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]);
+    assert_eq!(b.scales, a.scales);
+
+    let [a, b] = wheeled::inputs(-0.25, 0.5);
+    assert_eq!((a.scales[0], b.scales[0]), (-0.25, -0.25));
+    // `sin` and `cos` of 0.25, the second point the other way.
+    assert!((a.orientation[2] - 0.25f32.sin()).abs() < 1e-6 && (a.orientation[3] - 0.25f32.cos()).abs() < 1e-6);
+    assert_eq!(b.orientation[2], -a.orientation[2]);
+    assert_eq!(b.orientation[3], a.orientation[3]);
+    assert_eq!((a.orientation[0], a.orientation[1]), (0.0, 0.0));
+}
+
+/// The wheeled control against the physics entry called by hand with its
+/// inputs: the same pose, records and flags; a `phys` with another powered
+/// point count gets no inputs.
+#[test]
+fn the_wheeled_control_runs_the_entry_with_its_inputs() {
+    for (p, powered) in [(wheeled_phys(), true), (phys(), false)] {
+        let w = words(Type::Wheeled);
+        let mut state = VehicleState::at_rest(p.points.len());
+        (state.speed, state.turn, state.travel) = (0.5, 0.25, [0.75, 0.0]);
+        let (mut pose, mut queued) = (upright(0.2), entry::Queued::default());
+        let mut records = vec![Record::default(); p.points.len()];
+        let flags = wheeled::wheeled(&mut Pieces {
+            handle: 1,
+            pose: &mut pose,
+            queued: &mut queued,
+            state: &mut state,
+            words: &w,
+            phys: &p,
+            materials: &[],
+            angle: 0.0,
+            records: &mut records,
+            world: &mut Plane::ground(0.0),
+        })
+        .unwrap();
+        assert_eq!(state.travel, [0.25, 0.0]);
+
+        let (mut by_hand, mut q) = (upright(0.2), entry::Queued::default());
+        let mut r = vec![Record::default(); p.points.len()];
+        let mut inputs = wheeled::inputs(0.5, 0.25);
+        let args = Inputs { powered: powered.then_some(&mut inputs[..]), ..Inputs::default() };
+        let motion = entry::entry(1, &mut by_hand, &mut q, &p, &[], args, &mut r, &mut Plane::ground(0.0)).unwrap();
+        assert_eq!((pose, records, flags), (by_hand, r, motion.flags));
+    }
+}
+
+#[test]
+fn a_wheeled_vehicle_under_throttle_drives_forward() {
+    let p = wheeled_phys();
+    let mut o = object(p.points.len(), 0.2);
+    let w = Vehicle { flags: def_flag::SPEED_WAKES, ..words(Type::Wheeled) };
+    let input = Input { control: Control { throttle: [1.0, 0.0], facing: [1.0, 0.0, 0.0], ..Control::default() }, attached: false };
+    for _ in 0..30 {
+        let tail = ran(step(&mut o, &w, Some(&p), &[], &input, &mut Plane::ground(0.0)));
+        assert!(tail.physics);
+    }
+    let pose = o.pose.unwrap();
+    assert!(pose.velocity[0] > 0.0 && pose.position[0] > 0.0, "it drives along +x: {pose:?}");
+    assert_eq!(state(&o).speed, 1.0, "the top speed");
+    let t = state(&o).travel[0];
+    assert!((0.0..1.0).contains(&t), "within the circumference: {t}");
 }
