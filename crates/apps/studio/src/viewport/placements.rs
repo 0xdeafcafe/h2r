@@ -140,6 +140,7 @@ impl Placements {
         let view = (*camera, size, hover);
         let pointer_changed = index_changed
             || markers_changed
+            || mask_changed(&[LayerId::Objects, LayerId::Live])
             || self.view.is_none_or(|(c, s, _)| c != *camera || s != size);
         let projection_changed = pointer_changed || palette_changed || self.view != Some(view);
         if projection_changed {

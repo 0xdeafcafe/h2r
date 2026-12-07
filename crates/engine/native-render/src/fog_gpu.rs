@@ -1782,6 +1782,8 @@ impl FogSet {
         let mut running = *cull;
         let mut out = Vec::with_capacity(m.passes.len());
         for (n, (g, state, rigid)) in m.passes.iter().enumerate() {
+            // A retained cut-out may inherit the cull mode of a hidden pass.
+            let pass_cull = running.draw(g.program.inherits_cull, state);
             if !draw_blended
                 && state.blend.is_some_and(|blend| blend.color != wgpu::BlendComponent::REPLACE)
             {
@@ -1789,7 +1791,6 @@ impl FogSet {
             }
             let sample = samples.get(&material).and_then(|p| p.get(n)).and_then(Option::as_ref);
             let textures = m.textures(groups, lightmap, n, sample).map_err(refuse)?;
-            let pass_cull = running.draw(g.program.inherits_cull, state);
             let (pipeline, uniforms, offset) = match owner {
                 Owner::Instance(i) => {
                     let r = rigid.as_ref().ok_or(refuse("a placement's pass has no rigid program"))?;
