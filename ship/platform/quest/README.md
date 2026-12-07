@@ -41,6 +41,18 @@ into a two-eye-wide swapchain, each eye sampling its half of the
 side-by-side frame onto a world-space quad; an `XR_FB_passthrough` layer
 under it puts the screen in the room rather than in a void.
 
+An immersive frame is drawn by its render record (`record.c`), not by
+halves: each eye's rect is un-warped (foveated encoding) and, when the
+record names insets (inset foveation, the game's default), the eye's
+inset is laid over its centre with a feathered edge
+(`record_eye_inset`, `record_inset_weight`, `gl.c`'s `insetWeight`).
+The frame is then an atlas: the two eyes side by side and the two
+insets in a column to their right; the record says where each one is,
+so the layout can change with any frame
+(docs/extensions/game/vr-head-look.md, "Inset foveation").
+`test/record_test.c` pins the record's parsing and the inset's weight
+against the game's fixture.
+
 The periodic `codec:` log reports received units, decoder outputs and
 texture updates. The `wire:` lines say when the eye wire opens and why it
 closed. `shown` counts every XR-loop observation of a record and

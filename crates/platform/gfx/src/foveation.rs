@@ -65,6 +65,100 @@ pub fn gpu_ms_at(encoded: [u32; 2], scale: f32) -> f32 {
     let drawn = 2.0 * encoded[0] as f32 * encoded[1] as f32 * scale * scale / 1.0e6;
     FIXED_GPU_MS + per_megapixel * drawn
 }
+
+/// [`gpu_ms_at`]'s model for an inset frame ([`InsetPlan`]): the fixed
+/// part, the cost per drawn megapixel of both eyes' periphery and inset,
+/// and `extra_walk_ms` for each walk the insets add (one where the device
+/// draws both eyes in one multiview pass, two where each eye walks alone).
+pub fn inset_gpu_ms(plan: &InsetPlan, inset_walks: u32, extra_walk_ms: f32) -> f32 {
+    let per_megapixel = (MEASURED_GPU_MS - FIXED_GPU_MS) / MEASURED_MEGAPIXELS;
+    FIXED_GPU_MS + per_megapixel * plan.drawn_megapixels() + inset_walks as f32 * extra_walk_ms
+}
+
+/// The centre inset's field of view (OpenXR angles, radians: left, right,
+/// up, down) for an eye whose headset field is `own`: `deg` across and up,
+/// centred on the eye's forward axis (tangent 0), cut to `own` so the
+/// inset never reaches past what the lens shows. `own` itself when it does
+/// not hold the forward axis.
+pub fn inset_fov(own: [f32; 4], deg: f32) -> [f32; 4] {
+    let h = (deg * 0.5).to_radians();
+    let fov = [(-h).max(own[0]), h.min(own[1]), h.min(own[2]), (-h).max(own[3])];
+    if fov[1] > fov[0] && fov[2] > fov[3] && fov.iter().all(|v| v.is_finite()) { fov } else { own }
+}
+
+/// Pixels across and up a planar view of `fov` takes to have `ppd` pixels
+/// a degree at its centre (tangent 0), each side a multiple of `align`
+/// (at least one `align`).
+pub fn extent_at_ppd(fov: [f32; 4], ppd: f32, align: u32) -> [u32; 2] {
+    let k = ppd * 180.0 / std::f32::consts::PI;
+    let span = [fov[1].tan() - fov[0].tan(), fov[2].tan() - fov[3].tan()];
+    let align = align.max(1);
+    span.map(|s| ((k * s / align as f32).round().max(1.0) as u32) * align)
+}
+
+/// Pixels a degree at the centre (tangent 0) of a planar view of `fov`
+/// drawn `px` pixels across ([`extent_at_ppd`]'s inverse, x axis).
+pub fn ppd_at_centre(fov: [f32; 4], px: u32) -> f32 {
+    px as f32 / (fov[1].tan() - fov[0].tan()) * std::f32::consts::PI / 180.0
+}
+
+/// The largest texture side the stream's drawn atlas and its encoded frame
+/// may have (the GPU's and the headset decoder's 8192).
+pub const MAX_SIDE: u32 = 8192;
+
+/// One eye's sizes in an inset frame (docs/extensions/game/vr-head-look.md,
+/// "Inset foveation"): the periphery drawn and encoded (warped by the
+/// stock curve between them) and the inset, drawn and encoded alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InsetPlan {
+    pub periphery_drawn: [u32; 2],
+    pub periphery_encoded: [u32; 2],
+    pub inset: [u32; 2],
+}
+
+impl InsetPlan {
+    /// The sizes for a periphery of `wide` (the eye's field and margin)
+    /// and an inset of `inset` ([`inset_fov`]): the inset at `inset_ppd`
+    /// at its centre, the periphery at `periphery_ppd` where the inset
+    /// ends (its nearest edge; the planar view is denser further out), the
+    /// periphery encoded `periphery_scale` times smaller per axis. The
+    /// periphery is shrunk until the drawn atlas and the encoded frame
+    /// ([`Warp::src_size`], [`Warp::out_size`]) are at most [`MAX_SIDE`]
+    /// wide. Inset widths are multiples of four (the NV12 pass writes
+    /// four-pixel words), every side even.
+    pub fn new(wide: [f32; 4], inset: [f32; 4], inset_ppd: f32, periphery_ppd: f32, periphery_scale: f32) -> Self {
+        let mut ins = extent_at_ppd(inset, inset_ppd, 4);
+        ins[0] = ins[0].min(MAX_SIDE / 4 / 4 * 4);
+        let edge = [inset[1].tan(), -inset[0].tan(), inset[2].tan(), -inset[3].tan()]
+            .into_iter()
+            .fold(f32::INFINITY, f32::min)
+            .max(0.0);
+        let mut centre = periphery_ppd / (1.0 + edge * edge);
+        let scale = if periphery_scale.is_finite() && periphery_scale > 1.0 { periphery_scale } else { 1.0 };
+        loop {
+            let drawn = extent_at_ppd(wide, centre, 2);
+            let encoded = drawn.map(|v| (((v as f32 / scale) / 2.0).round() as u32 * 2).clamp(2, v));
+            if 2 * drawn[0] + ins[0] <= MAX_SIDE || centre < 0.5 {
+                return Self { periphery_drawn: drawn, periphery_encoded: encoded, inset: ins };
+            }
+            centre *= 0.97;
+        }
+    }
+
+    /// The warp from the drawn atlas to the encoded frame.
+    pub fn warp(&self) -> Warp {
+        let [rw, rh] = self.periphery_drawn;
+        let [ew, eh] = self.periphery_encoded;
+        Warp::with_inset((rw, rh), (ew, eh), (self.inset[0], self.inset[1]))
+    }
+
+    /// Both eyes' drawn pixels, periphery and inset, in millions.
+    pub fn drawn_megapixels(&self) -> f32 {
+        let px = |s: [u32; 2]| s[0] as f32 * s[1] as f32;
+        2.0 * (px(self.periphery_drawn) + px(self.inset)) / 1.0e6
+    }
+}
+
 /// The linear centre's half-width, a fraction of the eye's half-span in
 /// the drawn picture's (tangent) coordinates: `abs(x) <= CENTRE` keeps
 /// every drawn pixel.
@@ -242,12 +336,25 @@ impl Axis {
 
 /// The two-eye frame's warp: each eye drawn at `render` pixels, side by
 /// side (`2 * render.0` wide), into an encoded frame of two `encoded`
-/// eyes side by side.
+/// eyes side by side. With an `inset` (inset foveation, [`InsetPlan`]) both
+/// frames are atlases: the two insets stand in a column right of the eyes,
+/// the left eye's on top, copied one to one.
+///
+/// ```text
+///  0          render.0    2*render.0      +inset.0
+///  +-----------+-----------+-------------+
+///  | periphery | periphery | inset left  |  inset.1
+///  |   left    |   right   +-------------+
+///  |           |           | inset right |  inset.1
+///  +-----------+-----------+-------------+
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Warp {
     pub render: (u32, u32),
     pub encoded: (u32, u32),
     pub foveation: Foveation,
+    /// Each eye's inset, pixels (drawn and encoded alike); zero is none.
+    pub inset: (u32, u32),
 }
 
 impl Warp {
@@ -255,23 +362,59 @@ impl Warp {
     /// height cropped to even).
     pub fn none(size: (u32, u32)) -> Self {
         let eye = (size.0 / 2, size.1 & !1);
-        Self { render: eye, encoded: eye, foveation: Foveation::NONE }
+        Self { render: eye, encoded: eye, foveation: Foveation::NONE, inset: (0, 0) }
     }
 
     /// The stock warp ([`Foveation::between`]) from eyes drawn at `render`
     /// to eyes of `encoded`.
     pub fn new(render: (u32, u32), encoded: (u32, u32)) -> Self {
-        Self { render, encoded, foveation: Foveation::between([render.0, render.1], [encoded.0, encoded.1]) }
+        Self::with_inset(render, encoded, (0, 0))
     }
 
-    /// The encoded frame, both eyes.
+    /// [`Self::new`] with each eye's `inset` in the atlas's column.
+    pub fn with_inset(render: (u32, u32), encoded: (u32, u32), inset: (u32, u32)) -> Self {
+        let inset = if inset.0 == 0 || inset.1 == 0 { (0, 0) } else { inset };
+        Self { render, encoded, foveation: Foveation::between([render.0, render.1], [encoded.0, encoded.1]), inset }
+    }
+
+    /// Whether the frames carry insets.
+    pub fn has_inset(&self) -> bool {
+        self.inset.0 > 0
+    }
+
+    /// The encoded frame, both eyes (and the inset column).
     pub fn out_size(&self) -> (u32, u32) {
+        if self.has_inset() {
+            return (2 * self.encoded.0 + self.inset.0, self.encoded.1.max(2 * self.inset.1));
+        }
         (2 * self.encoded.0, self.encoded.1)
     }
 
-    /// The drawn frame, both eyes.
+    /// The drawn frame, both eyes (and the inset column).
     pub fn src_size(&self) -> (u32, u32) {
+        if self.has_inset() {
+            return (2 * self.render.0 + self.inset.0, self.render.1.max(2 * self.inset.1));
+        }
         (2 * self.render.0, self.render.1)
+    }
+
+    /// Each eye's periphery in the encoded frame, `[x, y, w, h]`.
+    pub fn eye_rects(&self) -> [[u32; 4]; 2] {
+        let (w, h) = self.encoded;
+        [[0, 0, w, h], [w, 0, w, h]]
+    }
+
+    /// Each eye's inset, `[x, y, w, h]`, in the encoded frame and, offset
+    /// by [`Self::src_inset_x`], the drawn one; `None` without insets.
+    pub fn inset_rects(&self) -> Option<[[u32; 4]; 2]> {
+        let (w, h) = self.inset;
+        let x = 2 * self.encoded.0;
+        self.has_inset().then_some([[x, 0, w, h], [x, h, w, h]])
+    }
+
+    /// The inset column's left edge in the drawn atlas.
+    pub fn src_inset_x(&self) -> u32 {
+        2 * self.render.0
     }
 
     /// Encoded pixel `(ox, oy)`'s source: the drawn frame's left edge of
@@ -290,8 +433,21 @@ impl Warp {
     /// frame, tightly packed rows of [`Self::src_size`]), 0..1 per
     /// channel. Mirrors `nv12.wgsl`'s `fetch`.
     pub fn sample(&self, rgba: &[u8], ox: u32, oy: u32) -> [f32; 3] {
-        let (base, fx, fy) = self.source(ox, oy);
         let stride = self.src_size().0 as usize;
+        let texel = |x: u32, y: u32| {
+            let at = (y as usize * stride + x as usize) * 4;
+            [rgba[at] as f32 / 255.0, rgba[at + 1] as f32 / 255.0, rgba[at + 2] as f32 / 255.0]
+        };
+        // The inset column is copied one to one; what no eye covers is black.
+        let periphery_w = 2 * self.encoded.0;
+        if ox >= periphery_w {
+            let ix = ox - periphery_w;
+            return if ix < self.inset.0 && oy < 2 * self.inset.1 { texel(self.src_inset_x() + ix, oy) } else { [0.0; 3] };
+        }
+        if oy >= self.encoded.1 {
+            return [0.0; 3];
+        }
+        let (base, fx, fy) = self.source(ox, oy);
         let (x0, y0) = (fx.floor(), fy.floor());
         let (wx, wy) = (fx - x0, fy - y0);
         let (x0, y0) = (x0 as u32, y0 as u32);
@@ -306,11 +462,11 @@ impl Warp {
     }
 
     /// The GPU pass's uniform (`nv12.wgsl`'s `Params`): the encoded frame,
-    /// the encoded eye, the drawn eye (u32 each, two padding words), then
-    /// each axis as `scale, centre, edge, ramp` (f32).
+    /// the encoded eye, the drawn eye, the inset (u32 each), then each
+    /// axis as `scale, centre, edge, ramp` (f32).
     pub fn uniform(&self) -> [u8; 64] {
         let (w, h) = self.out_size();
-        let words: [u32; 8] = [w, h, self.encoded.0, self.encoded.1, self.render.0, self.render.1, 0, 0];
+        let words: [u32; 8] = [w, h, self.encoded.0, self.encoded.1, self.render.0, self.render.1, self.inset.0, self.inset.1];
         let [ax, ay] = self.foveation.axes();
         let mut out = [0u8; 64];
         for (i, v) in words.iter().enumerate() {
@@ -452,7 +608,7 @@ mod tests {
     #[test]
     fn the_centre_is_one_to_one_with_the_drawn_eye() {
         let (fov, render) = stock();
-        let warp = Warp { render: (render[0], render[1]), encoded: (ENCODED[0], ENCODED[1]), foveation: fov };
+        let warp = Warp { render: (render[0], render[1]), encoded: (ENCODED[0], ENCODED[1]), foveation: fov, inset: (0, 0) };
         let [ax, _] = fov.axes();
         let offset = (render[0] - ENCODED[0]) / 2;
         // Encoded texels whose centres fall in the linear centre.
@@ -466,6 +622,93 @@ mod tests {
         let (_, a, _) = warp.source(ENCODED[0] - 2, 0);
         let (_, b, _) = warp.source(ENCODED[0] - 1, 0);
         assert!(((b - a) - EDGE_RATIO).abs() < 0.05, "edge step {}", b - a);
+    }
+
+    /// A Quest 3 eye's field (about 110 degrees across) widened by a 20
+    /// degree margin, and the stock inset plan's sizes.
+    const OWN: [f32; 4] = [-0.96, 0.96, 0.96, -0.96];
+
+    fn wide() -> [f32; 4] {
+        let m = 20f32.to_radians();
+        [OWN[0] - m, OWN[1] + m, OWN[2] + m, OWN[3] - m]
+    }
+
+    #[test]
+    fn the_inset_is_centred_on_the_forward_axis_and_cut_to_the_lens() {
+        let f = inset_fov(OWN, 40.0);
+        let h = 20f32.to_radians();
+        assert_eq!(f, [-h, h, h, -h]);
+        // An off-centre lens cuts the inset on its near side only.
+        let f = inset_fov([-0.2, 0.9, 0.9, -0.9], 40.0);
+        assert_eq!(f, [-0.2, h, h, -h]);
+        // A field that misses the forward axis keeps itself.
+        assert_eq!(inset_fov([0.1, 0.9, 0.9, -0.9], 40.0), [0.1, 0.9, 0.9, -0.9]);
+    }
+
+    #[test]
+    fn the_inset_plan_meets_the_densities_it_is_given() {
+        let inset = inset_fov(OWN, 40.0);
+        let plan = InsetPlan::new(wide(), inset, 18.0, 8.0, 1.8);
+        // The inset: 18 pixels a degree at its centre, a four-pixel multiple.
+        assert!(plan.inset[0] % 4 == 0 && plan.inset[1] % 2 == 0);
+        assert!((ppd_at_centre(inset, plan.inset[0]) - 18.0).abs() < 0.2, "{plan:?}");
+        // The periphery: 8 where the inset ends (sec^2 of 20 degrees times its centre's).
+        let centre = ppd_at_centre(wide(), plan.periphery_drawn[0]);
+        let at_edge = centre * (1.0 + 20f32.to_radians().tan().powi(2));
+        assert!((at_edge - 8.0).abs() < 0.05, "{at_edge}");
+        // Encoded 1.8 times smaller, even, and the stock warp closes on it.
+        let warp = plan.warp();
+        assert!(!warp.foveation.is_none());
+        assert!(warp.foveation.axes().iter().all(|a| a.ramp > 0.0));
+        assert!(plan.periphery_encoded.iter().all(|v| v % 2 == 0));
+        let (ow, oh) = warp.out_size();
+        assert!(ow % 4 == 0 && oh % 2 == 0 && ow <= MAX_SIDE && warp.src_size().0 <= MAX_SIDE);
+        // Far fewer pixels than one wide view at the inset's density.
+        let single = extent_at_ppd(wide(), 18.0, 2);
+        assert!(plan.drawn_megapixels() * 3.0 < 2.0 * single[0] as f32 * single[1] as f32 / 1.0e6);
+    }
+
+    #[test]
+    fn a_plan_too_wide_for_the_texture_shrinks_its_periphery() {
+        let plan = InsetPlan::new(wide(), inset_fov(OWN, 40.0), 18.0, 40.0, 1.8);
+        assert!(plan.warp().src_size().0 <= MAX_SIDE, "{plan:?}");
+        assert!((ppd_at_centre(inset_fov(OWN, 40.0), plan.inset[0]) - 18.0).abs() < 0.2, "the inset keeps its density");
+    }
+
+    #[test]
+    fn the_inset_column_is_copied_one_to_one_beside_the_warped_eyes() {
+        let warp = Warp::with_inset((40, 30), (24, 18), (12, 8));
+        assert_eq!(warp.src_size(), (92, 30));
+        assert_eq!(warp.out_size(), (60, 18));
+        assert_eq!(warp.inset_rects(), Some([[48, 0, 12, 8], [48, 8, 12, 8]]));
+        assert_eq!(warp.eye_rects(), [[0, 0, 24, 18], [24, 0, 24, 18]]);
+        let (sw, sh) = warp.src_size();
+        let rgba: Vec<u8> = (0..sw * sh).flat_map(|i| [(i % 251) as u8, (i / 251) as u8, 7, 255]).collect();
+        for oy in 0..16 {
+            for ix in 0..12 {
+                let got = warp.sample(&rgba, 48 + ix, oy);
+                let at = ((oy * sw + 80 + ix) * 4) as usize;
+                assert_eq!(got[0], rgba[at] as f32 / 255.0, "({ix},{oy})");
+                assert_eq!(got[1], rgba[at + 1] as f32 / 255.0);
+            }
+        }
+        // Below the insets: black.
+        assert_eq!(warp.sample(&rgba, 50, 17), [0.0; 3]);
+        // The uniform names the inset.
+        let u = warp.uniform();
+        assert_eq!(u[24..32], [12, 0, 0, 0, 8, 0, 0, 0]);
+        // No inset: the frames are the eyes alone.
+        let plain = Warp::with_inset((40, 30), (24, 18), (0, 8));
+        assert!(!plain.has_inset() && plain.inset_rects().is_none());
+        assert_eq!(plain.out_size(), (48, 18));
+    }
+
+    #[test]
+    fn the_inset_model_adds_the_walks_and_the_pixels() {
+        let plan = InsetPlan::new(wide(), inset_fov(OWN, 40.0), 18.0, 8.0, 1.8);
+        let one = inset_gpu_ms(&plan, 1, 1.0);
+        assert!((inset_gpu_ms(&plan, 2, 1.0) - one - 1.0).abs() < 1e-4);
+        assert!(one > FIXED_GPU_MS && one < 1000.0 / 30.0, "{one} ms");
     }
 
     #[test]

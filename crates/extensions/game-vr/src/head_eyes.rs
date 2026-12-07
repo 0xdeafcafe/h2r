@@ -517,10 +517,10 @@ pub fn frame_in(result: ReadbackResult, nv12: bool, slot: Option<Slot>) {
         return;
     };
     let landed = slot.and_then(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).take());
-    let (size, pixels, foveation) = stream_pixels(size, bytes, nv12, landed);
+    let (size, pixels, layout) = stream_pixels(size, bytes, nv12, landed);
     crate::stream_perf::stream_size(size);
     let (mut record, pose_at, drawn_at) = next_record(size);
-    record.foveation = foveation;
+    set_layout(&mut record, layout, inset_fovs());
     // A layered frame's HUD rides beside the eyes (the readback hands both
     // over); the record says so and the encoder's output stage turns the
     // HUD into the unit's second SEI ([`stamp`]).
@@ -541,34 +541,35 @@ pub fn frame_in(result: ReadbackResult, nv12: bool, slot: Option<Slot>) {
     encoder::encode(size, pixels, record);
 }
 
-/// The frame as the encoder takes it, its size, and the foveation it is
-/// squeezed with (docs/extensions/game/vr-head-look.md, "Foveated
-/// encoding"). The renderer's NV12 is already warped (the answered
-/// draw's `warped`). An immersive frame read as RGBA (a readback
-/// `vr.capture` also asked of) is the eyes as drawn: it is warped here by
-/// the pass's CPU reference (`gfx::nv12::reference_warped`), so the stream
-/// keeps its size. `head.testcard` sends the known card in place of the
-/// eyes at the encoded size, not warped.
-fn stream_pixels(size: (u32, u32), bytes: Vec<u8>, nv12: bool, landed: Option<Landed>) -> ((u32, u32), Pixels, gfx::foveation::Foveation) {
-    use gfx::foveation::Foveation;
+/// The frame as the encoder takes it, its size, and its layout: the warp
+/// it is squeezed with and where its eyes and insets stand
+/// (docs/extensions/game/vr-head-look.md, "Foveated encoding", "Inset
+/// foveation"); `None` is two plain eyes side by side. The renderer's NV12
+/// is already warped (the answered draw's `warped`, its `layout`). An
+/// immersive frame read as RGBA (a readback `vr.capture` also asked of) is
+/// the eyes (and insets) as drawn: it is warped here by the pass's CPU
+/// reference (`gfx::nv12::reference_warped`), so the stream keeps its
+/// size. `head.testcard` sends the known card in place of the eyes at the
+/// encoded eyes' size, not warped.
+fn stream_pixels(size: (u32, u32), bytes: Vec<u8>, nv12: bool, landed: Option<Landed>) -> ((u32, u32), Pixels, Option<gfx::foveation::Warp>) {
     #[cfg(feature = "gpu")]
     let draw = native_render::immersive::answered_draw();
     #[cfg(feature = "gpu")]
     let warp = draw
         .filter(|_| !nv12 && profile() == Profile::Immersive)
-        .map(|d| native_render::immersive::stream_warp(&d.sample, (size.0 / 2, size.1)))
-        .filter(|w| !w.foveation.is_none() && w.src_size() == size);
+        .and_then(|d| d.layout)
+        .filter(|w| (!w.foveation.is_none() || w.has_inset()) && w.src_size() == size);
     #[cfg(not(feature = "gpu"))]
     let warp: Option<gfx::foveation::Warp> = None;
     if crate::head_testcard::on() {
-        let out = warp.map_or(size, |w| w.out_size());
-        return (out, Pixels::Rgba(crate::head_testcard::card(out)), Foveation::NONE);
+        let out = warp.map_or(size, |w| (2 * w.encoded.0, w.encoded.1));
+        return (out, Pixels::Rgba(crate::head_testcard::card(out)), None);
     }
     if nv12 {
         #[cfg(feature = "gpu")]
-        let warped = draw.and_then(|d| d.warped).unwrap_or(Foveation::NONE);
+        let warped = draw.filter(|d| d.warped.is_some()).and_then(|d| d.layout).filter(|w| w.out_size() == size);
         #[cfg(not(feature = "gpu"))]
-        let warped = Foveation::NONE;
+        let warped = None;
         if let Some(landed) = landed {
             return (size, Pixels::Landed(landed), warped);
         }
@@ -576,10 +577,36 @@ fn stream_pixels(size: (u32, u32), bytes: Vec<u8>, nv12: bool, landed: Option<La
     }
     match warp {
         Some(w) if bytes.len() >= (size.0 * size.1 * 4) as usize => {
-            (w.out_size(), Pixels::Nv12(gfx::nv12::reference_warped(&w, &bytes)), w.foveation)
+            (w.out_size(), Pixels::Nv12(gfx::nv12::reference_warped(&w, &bytes)), Some(w))
         }
-        _ => (size, Pixels::Rgba(bytes), Foveation::NONE),
+        _ => (size, Pixels::Rgba(bytes), None),
     }
+}
+
+/// The record's picture layout from `layout` (a frame's warp): its
+/// foveation, each eye's rect, and with insets their rects, the windows
+/// `fovs` they were drawn through and the tuning's feather
+/// (`stream.inset_feather`). `None` leaves the record's two halves.
+fn set_layout(record: &mut crate::render_record::RenderRecord, layout: Option<gfx::foveation::Warp>, fovs: Option<[[f32; 4]; 2]>) {
+    use crate::render_record::{InsetRecord, Rect};
+    let Some(w) = layout else { return };
+    let rect = |[x, y, w, h]: [u32; 4]| Rect { x: x as u16, y: y as u16, w: w as u16, h: h as u16 };
+    record.foveation = w.foveation;
+    record.rects = w.eye_rects().map(rect);
+    record.inset = w.inset_rects().zip(fovs).map(|(rects, fovs)| InsetRecord {
+        rects: rects.map(rect),
+        fovs,
+        feather: vr_tuning::get().stream.inset_feather,
+    });
+}
+
+/// The answered draw's inset windows (inset foveation), in the record's
+/// pose; none in a build without the renderer.
+fn inset_fovs() -> Option<[[f32; 4]; 2]> {
+    #[cfg(feature = "gpu")]
+    return native_render::immersive::answered_draw().and_then(|d| d.sample.inset).map(|i| i.fovs);
+    #[cfg(not(feature = "gpu"))]
+    None
 }
 
 /// How the stream encodes.
@@ -685,6 +712,7 @@ fn next_record(
         hud: false,
         main_menu: immersive && main_menu,
         foveation: gfx::foveation::Foveation::NONE,
+        inset: None,
     };
     (record, pose_at, drawn_at)
 }
@@ -2836,6 +2864,24 @@ mod tests {
         assert_eq!(next_record((8, 8)).0.frame_id, record.frame_id + 1);
     }
 
+    /// An inset atlas's record names the warped eyes' rects, the insets'
+    /// column and their windows; without a layout the halves stay.
+    #[test]
+    fn an_inset_layout_names_the_eyes_and_the_insets() {
+        let (mut record, _, _) = next_record((3108, 1922));
+        let warp = gfx::foveation::Warp::with_inset((3022, 3460), (1678, 1922), (752, 752));
+        let fovs = [[-0.35, 0.35, 0.35, -0.35]; 2];
+        set_layout(&mut record, Some(warp), Some(fovs));
+        assert_eq!((record.rects[1].x, record.rects[1].w, record.rects[1].h), (1678, 1678, 1922));
+        let inset = record.inset.expect("insets");
+        assert_eq!((inset.rects[0].x, inset.rects[0].y, inset.rects[1].y, inset.rects[1].w), (3356, 0, 752, 752));
+        assert_eq!(inset.fovs, fovs);
+        assert!(!record.foveation.is_none());
+        let (mut plain, _, _) = next_record((3840, 1920));
+        set_layout(&mut plain, None, Some(fovs));
+        assert_eq!((plain.rects[1].x, plain.inset), (1920, None));
+    }
+
     /// With no in-process session live there is no pool to write into: the
     /// readback keeps its `Vec`.
     #[cfg(feature = "gpu")]
@@ -2876,14 +2922,14 @@ mod tests {
     /// the renderer's NV12 keeps its size with no foveation named.
     #[test]
     fn a_frame_without_a_draw_is_sent_as_read() {
-        let (size, pixels, foveation) = stream_pixels((8, 4), vec![0; 8 * 4 * 4], false, None);
+        let (size, pixels, layout) = stream_pixels((8, 4), vec![0; 8 * 4 * 4], false, None);
         assert_eq!(size, (8, 4));
         assert!(matches!(pixels, Pixels::Rgba(_)));
-        assert!(foveation.is_none());
-        let (size, pixels, foveation) = stream_pixels((8, 4), vec![0; 48], true, None);
+        assert!(layout.is_none());
+        let (size, pixels, layout) = stream_pixels((8, 4), vec![0; 48], true, None);
         assert_eq!(size, (8, 4));
         assert!(matches!(pixels, Pixels::Nv12(_)));
-        assert!(foveation.is_none());
+        assert!(layout.is_none());
     }
 
     #[test]

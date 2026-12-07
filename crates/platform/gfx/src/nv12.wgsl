@@ -8,7 +8,10 @@
 // `Warp`): the encoded frame is two eyes of `eye` pixels side by side,
 // the source two eyes of `src` pixels, and the pixel's source position is
 // each axis's inverse curve, sampled bilinearly within its eye. The
-// identity warp at equal sizes reads every pixel where it is.
+// identity warp at equal sizes reads every pixel where it is. With an
+// inset (`inset_w` above 0) both frames carry a column right of the eyes
+// holding the two insets, left on top, copied one to one; what no eye
+// covers is black.
 struct Params {
     out_w: u32,
     out_h: u32,
@@ -16,8 +19,8 @@ struct Params {
     eye_h: u32,
     src_w: u32,
     src_h: u32,
-    pad0: u32,
-    pad1: u32,
+    inset_w: u32,
+    inset_h: u32,
     // scale, centre, edge slope, ramp width
     ax: vec4f,
     ay: vec4f,
@@ -67,6 +70,17 @@ fn source(o: u32, n_out: u32, n_src: u32, a: vec4f) -> f32 {
 
 // `Warp::sample`: output pixel (ox, oy), bilinear within its eye.
 fn fetch(ox: u32, oy: u32) -> vec3f {
+    let periphery_w = 2u * p.eye_w;
+    if ox >= periphery_w {
+        let ix = ox - periphery_w;
+        if ix < p.inset_w && oy < 2u * p.inset_h {
+            return textureLoad(src, vec2u(2u * p.src_w + ix, oy), 0).rgb;
+        }
+        return vec3f(0.0);
+    }
+    if oy >= p.eye_h {
+        return vec3f(0.0);
+    }
     let eye = ox / p.eye_w;
     let lx = ox - eye * p.eye_w;
     let fx = clamp(source(lx, p.eye_w, p.src_w, p.ax), 0.0, f32(p.src_w - 1u));

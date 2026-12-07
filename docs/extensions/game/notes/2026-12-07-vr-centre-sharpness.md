@@ -37,3 +37,22 @@ A stronger warp holds the centre with a frame 25 percent smaller on a side (enco
 ## VideoToolbox regions
 
 The macOS SDK's VideoToolbox headers (`VTCompressionProperties.h`) have no region of interest or per-block QP map for HEVC. What exists is frame-wide: `kVTCompressionPropertyKey_MaxAllowedFrameQP` and `MinAllowedFrameQP`, the per-frame option `kVTEncodeFrameOptionKey_BaseFrameQP`, and `kVTCompressionPropertyKey_SpatialAdaptiveQPLevel` (macOS 15; the header says it must be off with low-latency rate control, which the stream uses). Nothing is implemented here.
+
+## Inset foveation
+
+The single view's cost is its width: every degree of margin is drawn at the centre's density in the tangent, so 18 pixels a degree over a 150 degree span is about 8 frames a second (above). Inset foveation ([vr-head-look.md](../vr-head-look.md), "Inset foveation") draws each eye twice from one pose: a periphery over the whole field and margin at low density, warped by the stock curve, and a 40 degree centre inset at high density, sent one to one. The rows below are its model.
+
+Method: the same arithmetic and cost models as above (the 110 degree eye, the eye height from the recommended extent's aspect, 2 ms plus 1.07 ms per drawn megapixel, 2.27 ms of encode per encoded megapixel, 150 Mbit/s), with the sizes from `gfx::foveation::InsetPlan::new` as the game makes them (`head_pose_server::inset_plan`). The periphery's density is set where the inset ends; at its own centre it is that over `1 + tan^2` of the inset's half-angle. Each walk the insets add is taken as 1 ms (the per-walk work the measured model does not split out): one walk where the device draws multiview, two where it does not. Reproduce with the commit's `gfx::foveation` tests or the same sums; nothing here was measured.
+
+| Option | Margin | Inset (deg) | Inset ppd | Periphery ppd at the seam | at its centre | Periphery drawn | encoded | Inset | Frame | Drawn MP | Draw ms | Encode ms | fps | bpp at 30 fps |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| default, multiview (1 inset walk) | 20 | 40 | 18.0 | 8.0 | 7.1 | 3022x3450 | 1678x1916 | 752x752 | 4108x1916 | 22.0 | 27 | 18 | 38 | 0.64 |
+| default, no multiview (2 inset walks) | 20 | 40 | 18.0 | 8.0 | 7.1 | 3022x3450 | 1678x1916 | 752x752 | 4108x1916 | 22.0 | 28 | 18 | 36 | 0.64 |
+| sharper inset | 20 | 40 | 22.0 | 8.0 | 7.1 | 3022x3450 | 1678x1916 | 916x916 | 4272x1916 | 22.5 | 28 | 19 | 35 | 0.61 |
+| wider inset | 20 | 50 | 18.0 | 8.0 | 6.6 | 2810x3208 | 1562x1782 | 960x960 | 4084x1920 | 19.9 | 25 | 18 | 39 | 0.64 |
+| softer periphery | 20 | 40 | 18.0 | 6.0 | 5.3 | 2266x2588 | 1258x1438 | 752x752 | 3268x1504 | 12.9 | 18 | 11 | 56 | 1.02 |
+| margin 30 (texture-limited) | 30 | 40 | 18.0 | 3.2 | 2.8 | 3710x5794 | 2062x3218 | 752x752 | 4876x3218 | 44.1 | 51 | 36 | 19 | 0.32 |
+
+Against the single view at the same 20 degree margin: the centre goes from 16.8 to 18 pixels a degree and the model from about 8 frames a second to 36 to 38, with a frame of 7.9 million pixels against 34.4 (0.64 bits a pixel at 30 against 0.15). The periphery is the draw: 21 of the 22 drawn megapixels. Past the seam the planar periphery gets denser outward (about 12 pixels a degree at 45 degrees, 21 at 55), so the softest ring is the one just outside the inset; `inset_feather` blends across it. A 30 degree margin is out of reach: the vertical field widened by 30 degrees on both sides is 5794 pixels tall at the seam's density, and the drawn atlas's 8192 limit shrinks the periphery to 3 pixels a degree.
+
+What to check in the headset: `vr.stream.status` `timing` (draw, encode) and `frames.stream_fps` against the 36 to 38 modelled, the seam (a soft ring about 20 degrees out, widest on fast detail such as grates and text), and that the inset stays put through a fast head turn (both views share the pose, so the compositor moves them together).

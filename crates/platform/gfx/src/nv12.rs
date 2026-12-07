@@ -344,5 +344,36 @@ mod tests {
         let worst = got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         assert!(worst <= 1, "the GPU's warped NV12 is {worst} codes from the reference");
     }
+
+    /// An inset atlas: the warped eyes and the column of insets copied one
+    /// to one, the GPU within a code of the reference.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_gpu_inset_atlas_matches_the_reference_within_one_code() {
+        let Ok(ctx) = crate::GfxContext::headless() else { return };
+        let warp = Warp::with_inset((72, 64), (40, 36), (24, 20));
+        let rgba = noisy(warp.src_size());
+        let got = gpu_pass(&ctx, warp.src_size(), &rgba, &warp);
+        let want = reference_warped(&warp, &rgba);
+        assert_eq!(want.len(), nv12_len(warp.out_size()));
+        assert_eq!(got.len(), want.len());
+        let worst = got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(worst <= 1, "the GPU's inset NV12 is {worst} codes from the reference");
+    }
+
+    /// The inset column's luma is the drawn inset's, texel for texel.
+    #[test]
+    fn the_reference_copies_the_insets_one_to_one() {
+        let warp = Warp::with_inset((72, 64), (40, 36), (24, 20));
+        let rgba = noisy(warp.src_size());
+        let out = reference_warped(&warp, &rgba);
+        let flat = reference(warp.src_size(), &rgba);
+        let (ow, sw) = (warp.out_size().0 as usize, warp.src_size().0 as usize);
+        for y in 0..40 {
+            for x in 0..24 {
+                assert_eq!(out[y * ow + 80 + x], flat[y * sw + 144 + x], "({x},{y})");
+            }
+        }
+    }
 }
 
