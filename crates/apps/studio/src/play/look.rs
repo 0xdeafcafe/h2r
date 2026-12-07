@@ -219,7 +219,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "gi.bounce" | "gi.bounce.view" | "gi.live" | "gi.exposure.auto" | "vol.on" | "vol.vr" | "clouds.full_res" | "moon.on"
+        "gi.bounce" | "gi.bounce.view" | "gi.exposure.auto" | "vol.on" | "vol.vr" | "clouds.full_res" | "moon.on"
         | "glow.lights" | "emitted.lights" | "flashlight.spot" => return Control::Switch,
         "gi.view" => return Control::Choice(GI_VIEWS),
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
@@ -738,7 +738,6 @@ mod tests {
     fn the_bright_dynamic_dials_have_their_controls() {
         let row = json!({"default": 1.0});
         assert_eq!(Group::of("gi.exposure.auto"), Group::Bounce);
-        assert_eq!(control_of("gi.live", &row, Some(1.0)), Control::Switch);
         assert_eq!(control_of("gi.exposure.auto", &row, Some(1.0)), Control::Switch);
         assert_eq!(control_of("gi.view", &row, Some(0.0)), Control::Choice(GI_VIEWS));
         assert_eq!(control_of("gi.sky", &row, Some(1.0)), Control::Slider { min: 0.0, max: 4.0 });

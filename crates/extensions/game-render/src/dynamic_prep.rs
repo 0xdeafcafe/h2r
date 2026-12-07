@@ -22,6 +22,11 @@ static TRIED: Mutex<BTreeSet<(String, u16)>> = Mutex::new(BTreeSet::new());
 /// Why the last start was refused.
 static REFUSED: Mutex<Option<String>> = Mutex::new(None);
 
+/// Whether the last walk drew Lighting Dynamic.
+pub(crate) fn chosen() -> bool {
+    CHOSEN.load(Ordering::Relaxed)
+}
+
 /// What [`decide`] reads.
 pub(crate) struct Facts {
     pub chosen: bool,

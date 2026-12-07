@@ -76,6 +76,7 @@ pub mod chat;
 mod preview_switch;
 mod sound;
 mod lipsync;
+mod lipsync_face;
 mod music;
 pub(crate) mod sky;
 pub(crate) mod anim;

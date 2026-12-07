@@ -166,6 +166,28 @@ pub fn upload_page(device: &wgpu::Device, queue: &wgpu::Queue, page: &Page) -> [
     [a, r, g, b, s, shade]
 }
 
+/// The sky ambient Dynamic draws in page units while a BSP has no live
+/// bounce (dynamic-live-gi.md, "Before the bounce exists"): one flat
+/// sky-blue light in place of every baked page. A stand-in to be tuned on
+/// the lab against the live sky term.
+pub const FLAT_SKY_AMBIENT: [f32; 3] = [0.28, 0.34, 0.45];
+
+/// The layers Dynamic's arm binds in place of a page's baked ones when the
+/// page has no live ambient: a one-texel flat `ambient` of `rgb` and a
+/// one-texel zero for the vector and sun layers, so no baked texel is read.
+pub struct FlatLayers {
+    pub ambient: wgpu::TextureView,
+    pub zero: wgpu::TextureView,
+}
+
+pub fn flat_layers(device: &wgpu::Device, queue: &wgpu::Queue, rgb: [f32; 3]) -> FlatLayers {
+    let word = level_packs::lightmap_bundle::rgb9e5_pack(rgb).to_le_bytes().to_vec();
+    FlatLayers {
+        ambient: layer_texture(device, queue, 1, 1, wgpu::TextureFormat::Rgb9e5Ufloat, 4, &[word], "dynamic flat ambient"),
+        zero: layer_texture(device, queue, 1, 1, wgpu::TextureFormat::Rgba8Snorm, 4, &[vec![0; 4]], "dynamic flat vector"),
+    }
+}
+
 /// Each device's [`retail`] layers.
 static RETAIL: std::sync::Mutex<Vec<(wgpu::Device, BundleLayers)>> = std::sync::Mutex::new(Vec::new());
 

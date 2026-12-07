@@ -18,12 +18,13 @@
 //! agent API's `sound.read`, `sound.play` and `sound.mouth` use the same
 //! calls.
 //!
-//! Under the track, **Preview on** opens a picker of the map's bipeds; the
-//! picked one draws with its `talk` overlay at the weight the curve gives
-//! at the playhead (the face preview, docs/apps/studio/rich-editors.md, slice
-//! A3, [`crate::app::anim`]'s `face_pose`, which `sound.face` shares).
+//! Above the track, the **Actor** row picks whose face shows; the face
+//! draws beside the track and its keys (under them in a narrow window),
+//! its mouth at the weight the curve gives at the playhead
+//! ([`super::lipsync_face`], docs/apps/studio/rich-editors.md, "Lipsync
+//! face").
 //!
-//! Under the face, the **Lines** pane (`ui::voices::lines::sound_pane`)
+//! Under all that, the **Lines** pane (`ui::voices::lines::sound_pane`)
 //! holds the batch's rows whose target is this sound: **New line** starts
 //! one, said by the voice the sound's path maps to, and the said line's
 //! waveform draws under the sound's own on the same axis.
@@ -48,11 +49,9 @@ use dear_imgui_rs::{MouseButton, Ui};
 use map::TagId;
 use tags::sound::MOUTH_HZ;
 
-use crate::app::anim::{AnimError, FacePose};
 use crate::app::audition::{Clip, SoundError, SoundInfo, SoundRow};
 use crate::app::{Action, App, Doc, ToolKind};
 use crate::theme::{self, icon};
-use crate::ui::anim::{PICTURE, Preview};
 use crate::viewport::Gpu;
 
 /// The map shown and the tag.
@@ -77,7 +76,7 @@ pub struct SoundUi {
     mouth: Option<((Key, (usize, usize)), Result<Option<Arc<[u8]>>, SoundError>)>,
     peaks: Option<((Key, (usize, usize), usize), Vec<[i16; 2]>)>,
     problem: Option<String>,
-    face: Face,
+    face: super::lipsync_face::FaceUi,
     /// The curve being drawn (one stroke), and the last tick the stroke
     /// touched.
     draft: Option<(Vec<u8>, usize)>,
@@ -100,35 +99,6 @@ impl SoundUi {
     /// defaults.
     pub fn new() -> Self {
         Self { gain: 1.0, smoothing: 0.3, keys: super::lipsync::KeysUi::new(), ..Self::default() }
-    }
-}
-
-/// The picker that **Preview on** opens.
-const FACE_PICK: &str = "##face-pick";
-
-/// The face preview: the object picked, and the picture drawn for one
-/// aperture byte (a new byte draws a new one; the same byte keeps it).
-#[derive(Default)]
-struct Face {
-    on: Option<(TagId, String)>,
-    picture: Option<FacePicture>,
-}
-
-/// The sound, the permutation, the object, and the byte (`None`: no
-/// byte, the mouth closed).
-type FaceKey = (Key, (usize, usize), TagId, Option<u8>);
-
-struct FacePicture {
-    key: FaceKey,
-    preview: Option<Preview>,
-    pose: Result<FacePose, AnimError>,
-}
-
-impl Face {
-    fn clear(&mut self, gpu: &mut Gpu<'_>) {
-        if let Some(preview) = self.picture.take().and_then(|p| p.preview) {
-            let _ = gpu.renderer.unregister_external_texture(preview.id);
-        }
     }
 }
 
@@ -325,7 +295,6 @@ fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
 }
 
 fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, key: Key) {
-    let face_key = key.clone();
     if st.info.as_ref().map(|i| &i.0) != Some(&key) {
         st.info = Some((key.clone(), app.sound_info(id)));
         st.rows = Some((key.clone(), app.sound_rows(id)));
@@ -490,6 +459,54 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
     }
     replace_row(ui, app, st, id);
 
+    // The actor, then the mouth track and its keys with the actor's face
+    // beside them, or under them when the window is narrow
+    // (docs/apps/studio/rich-editors.md, "Lipsync face").
+    ui.separator();
+    let actor = super::lipsync_face::actor_row(ui, app, gpu, &mut st.face, id);
+    let column = if actor.is_some() { super::lipsync_face::beside(width) } else { 0.0 };
+    let track_w = if column > 0.0 { width - column - super::lipsync_face::GAP } else { width };
+    let top = ui.cursor_screen_pos();
+    let playhead = here.then_some(state.position_ms);
+    let drawn = mouth(ui, app, st, id, (range, permutation), clip.as_deref(), playhead, track_w);
+    if let Some(p) = &st.problem {
+        crate::ui::states::failed(ui, "The sound was not changed", p);
+    }
+    let Some(actor) = actor else {
+        return;
+    };
+    // An unvoiced permutation's face keeps its mouth closed.
+    let curve = drawn
+        .or_else(|| app.sound_mouth(id, range, permutation).ok().flatten().map(|c| c.to_vec()))
+        .unwrap_or_default();
+    let playing = heard.then_some(state.position_ms);
+    if column > 0.0 {
+        let left_bottom = ui.cursor_screen_pos()[1];
+        ui.set_cursor_screen_pos([top[0] + track_w + super::lipsync_face::GAP, top[1]]);
+        ui.group(|| super::lipsync_face::face(ui, app, gpu, &mut st.face, actor, &curve, playing, column));
+        let right_bottom = ui.item_rect_max()[1];
+        ui.set_cursor_screen_pos([top[0], left_bottom.max(right_bottom)]);
+        ui.dummy([0.0, 0.0]);
+    } else {
+        super::lipsync_face::face(ui, app, gpu, &mut st.face, actor, &curve, playing, width.min(560.0));
+    }
+}
+
+/// The mouth track (one filled column per 30 Hz tick, the playhead over
+/// it, a drag redraws it), its buttons and the lipsync keys, `width` wide.
+/// Gives the curve as drawn this frame when a stroke or a key drag is
+/// under way.
+#[allow(clippy::too_many_arguments)]
+fn mouth(
+    ui: &Ui,
+    app: &mut App,
+    st: &mut SoundUi,
+    id: TagId,
+    (range, permutation): (usize, usize),
+    clip: Option<&Clip>,
+    playhead: Option<u64>,
+    width: f32,
+) -> Option<Vec<u8>> {
     // The mouth track, under the waveform on the same time axis: one
     // filled column per 30 Hz tick, the playhead over it, a drag redraws it.
     // A permutation with no curve leaves it out; it shows even
@@ -498,9 +515,9 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         Some(Ok(m)) => m.clone(),
         Some(Err(e)) => {
             crate::ui::states::failed(ui, "The mouth curve could not be read", e.to_string());
-            return;
+            return None;
         }
-        None => return,
+        None => return None,
     };
     if let Some(curve) = mouth {
         let ticks = curve.len();
@@ -535,6 +552,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
                 Err(e) => st.problem = Some(e.to_string()),
             }
         }
+        let draft = st.draft.as_ref().map(|(d, _)| d.clone());
         let shown: &[u8] = st.draft.as_ref().map_or(&curve[..], |(d, _)| d.as_slice());
         let dl = ui.get_window_draw_list();
         dl.add_rect(
@@ -552,8 +570,10 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
                 .filled(true)
                 .build();
         }
-        if here && span > 0 {
-            let at = origin[0] + (state.position_ms.min(span) as f32 / span as f32) * width;
+        if let Some(position) = playhead
+            && span > 0
+        {
+            let at = origin[0] + (position.min(span) as f32 / span as f32) * width;
             dl.add_rect(
                 [at, origin[1]],
                 [at + 2.0, origin[1] + MOUTH_HEIGHT],
@@ -592,108 +612,12 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
         }
         drop(off);
         let name = app.shown_tags().tag(id).map(|t| t.name.clone()).unwrap_or_default();
-        super::lipsync::keys(ui, app, &mut st.keys, id, &name, (range, permutation), width, tick_w, decoded);
+        let keys = super::lipsync::keys(ui, app, &mut st.keys, id, &name, (range, permutation), width, tick_w, decoded);
+        // The face shows the curve as drawn this frame: a stroke, else a
+        // key being dragged.
+        return draft.or(keys);
     }
-    if let Some(p) = &st.problem {
-        crate::ui::states::failed(ui, "The sound was not changed", p);
-    }
-    let ms = if here { state.position_ms } else { 0 };
-    face(ui, app, gpu, st, id, face_key, ms);
-}
-
-/// The **Preview on** row and the face it draws: the picked biped with its
-/// `talk` overlay at the curve's weight `ms` into the permutation.
-fn face(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, key: Key, ms: u64) {
-    ui.separator();
-    ui.text("Preview on");
-    ui.same_line();
-    let label = st.face.on.as_ref().map_or("None", |(_, name)| name.as_str()).to_owned();
-    if ui.button(format!("{label}##face-on")) {
-        ui.open_popup(FACE_PICK);
-    }
-    if let Some(_popup) = ui.begin_popup(FACE_PICK) {
-        if ui
-            .selectable_config("None##face-none")
-            .selected(st.face.on.is_none())
-            .build()
-        {
-            st.face.on = None;
-            st.face.clear(gpu);
-        }
-        let objects = app.face_objects();
-        if objects.is_empty() {
-            ui.text_disabled("This map has no bipeds.");
-        }
-        for (object, name) in objects {
-            let picked = st.face.on.as_ref().is_some_and(|(o, _)| *o == object);
-            if ui
-                .selectable_config(format!("{name}##face-{:#010x}", object.0))
-                .selected(picked)
-                .build()
-                && !picked
-            {
-                st.face.on = Some((object, name));
-                st.face.clear(gpu);
-            }
-        }
-    }
-    let Some((object, _)) = st.face.on.clone() else {
-        return;
-    };
-    let (range, permutation) = st.pick;
-    let weight = match app.face_weight(id, range, permutation, ms) {
-        Ok(w) => w,
-        Err(e) => {
-            ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
-            return;
-        }
-    };
-    let fk: FaceKey = (key, st.pick, object, weight.and_then(|w| w.byte));
-    if st.face.picture.as_ref().map(|p| &p.key) != Some(&fk) {
-        let pose = app.face_pose(object, weight.map_or(0.0, |w| w.weight), None);
-        let preview = pose
-            .as_ref()
-            .ok()
-            .and_then(|f| f.pose.model.as_ref())
-            .and_then(|m| Preview::render(gpu, m, PICTURE));
-        st.face.clear(gpu);
-        st.face.picture = Some(FacePicture {
-            key: fk,
-            preview,
-            pose,
-        });
-    }
-    let Some(picture) = &st.face.picture else {
-        return;
-    };
-    let face = match &picture.pose {
-        Ok(face) => face,
-        Err(e) => {
-            ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT));
-            return;
-        }
-    };
-    ui.text_disabled(match weight {
-        Some(w) => format!(
-            "{}  weight {:.2}  tick {} of {}",
-            face.talk, face.weight, w.tick, w.ticks
-        ),
-        None => format!("{}  unvoiced: the mouth stays closed", face.talk),
-    });
-    match &picture.preview {
-        Some(preview) => {
-            let width = ui.content_region_avail()[0].max(64.0);
-            ui.image(
-                preview.id.texture_id(),
-                [width, width * PICTURE[1] as f32 / PICTURE[0] as f32],
-            );
-        }
-        None => {
-            for note in &face.pose.notes {
-                ui.text_disabled(note);
-            }
-        }
-    }
+    None
 }
 
 #[cfg(test)]

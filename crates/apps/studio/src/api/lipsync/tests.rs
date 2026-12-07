@@ -113,3 +113,96 @@ fn unvoiced_bad_params_and_unsaid_lines_are_refused() {
     assert_eq!(code_of(&mut api, &mut app, m::LIPSYNC_AUTO, json!({"tag": SND, "line": 99})), code::REFUSED);
     assert_eq!(code_of(&mut api, &mut app, m::LIPSYNC_READ, json!({"tag": SND, "tolerance": 2})), code::INVALID_PARAMS);
 }
+
+const BIPED: &str = r"bipd:invented\stickman";
+
+fn open_stickman(t: &Temp) -> (crate::App, Api) {
+    let (mut app, ..) =
+        tag_tests::app_with_registry(&t.0, crate::api::anim::tests::anim_map(true), tag_tests::registry());
+    app.audition.headless = true;
+    (app, Api::new())
+}
+
+/// The invented sound's map has no bipeds: no actor, none to pick, and a
+/// face with none is refused by name.
+#[test]
+fn a_map_without_bipeds_has_no_actor() {
+    let t = Temp::new("no-actor");
+    let (mut app, mut api) = open(&t);
+    let r = call(&mut api, &mut app, m::LIPSYNC_READ, json!({"tag": SND}));
+    assert_eq!(r["actor"], Value::Null);
+    assert_eq!(r["actors"], json!([]));
+    let e = api
+        .call(&mut app, m::LIPSYNC_FACE, json!({"tag": SND, "tick": 10, "cpu": true}))
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("no actor"), "{}", e.message);
+    // Tag and weight are one or the other.
+    let e = api
+        .call(&mut app, m::LIPSYNC_FACE, json!({"tag": SND, "weight": 0.5}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+/// The stickman is listed and can be chosen for a sound; a tag that is not
+/// a biped is refused.
+#[test]
+fn a_biped_is_an_actor_and_can_be_chosen() {
+    let t = Temp::new("choose");
+    let (mut app, _api) = open_stickman(&t);
+    let actors = app.lipsync_actors();
+    assert_eq!(actors.len(), 1, "{actors:?}");
+    let biped = actors[0].tag;
+    let sound = map::TagId(0x1234_5678);
+    assert_eq!(app.lipsync_actor(sound), None);
+    app.lipsync_choose_actor(sound, Some(biped)).unwrap();
+    assert_eq!(
+        app.lipsync_actor(sound),
+        Some((biped, crate::app::lipsync_face::ActorSource::Chosen))
+    );
+    let graph = app.face_graph(biped).unwrap();
+    assert!(app.lipsync_choose_actor(sound, Some(graph)).unwrap_err().contains("not a biped"));
+    app.lipsync_choose_actor(sound, None).unwrap();
+    assert_eq!(app.lipsync_actor(sound), None);
+}
+
+/// `lipsync.face` draws the actor to a PNG at the asked size from twice
+/// as many pixels. The stickman has no `talk` and no jaw: the face is
+/// drawn unmoved and says so; an overlay named in its place drives it.
+#[test]
+fn the_face_is_drawn_to_a_png() {
+    let t = Temp::new("face");
+    let (mut app, mut api) = open_stickman(&t);
+    let out = t.0.join("still.png");
+    let r = call(
+        &mut api,
+        &mut app,
+        m::LIPSYNC_FACE,
+        json!({"weight": 0.5, "actor": BIPED, "cpu": true, "size": [48, 40], "out": out}),
+    );
+    assert_eq!((r["width"].clone(), r["height"].clone()), (json!(48), json!(40)));
+    assert_eq!(r["drawn"], json!([96, 80]));
+    assert_eq!(r["renderer"], "cpu");
+    assert_eq!(r["drive"]["kind"], "none");
+    assert_eq!(r["drive"]["schematic"], false);
+    assert_eq!(r["actor"]["source"], "given");
+    assert!(r["covered"].as_u64().unwrap() > 0, "{r}");
+    assert!(out.exists());
+    let r = call(
+        &mut api,
+        &mut app,
+        m::LIPSYNC_FACE,
+        json!({"weight": 1, "actor": BIPED, "overlay": "combat:arm_over", "cpu": true, "size": [48, 40], "out": t.0.join("arm.png")}),
+    );
+    assert_eq!(r["drive"]["kind"], "overlay");
+    assert_eq!(r["drive"]["what"], "combat:arm_over");
+    assert_eq!(r["weight"], 1.0);
+    // A weight out of range and a bad zoom are refused.
+    for params in [
+        json!({"weight": 2, "actor": BIPED}),
+        json!({"weight": 0.5, "actor": BIPED, "zoom": 0}),
+    ] {
+        let e = api.call(&mut app, m::LIPSYNC_FACE, params.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{params}");
+    }
+}

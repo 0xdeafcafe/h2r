@@ -144,7 +144,7 @@ vertex-lit surface keep the baked ambient.
 
 `lighting.state` reports it as `live_bounce`: surfels, links, pages,
 `reference` (`solving` or `solved`), `settled`, `mode` (`live` under
-Dynamic with `gi.live` 1, `drawn`, `alone`, `off`), `phase` (`reference`,
+Dynamic, `drawn`, `alone`, `off`), `phase` (`reference`,
 `burst`, `trickle`, `settled`; Evolved's live phase reads `trickle`),
 `passes` (full bounce passes since the install), `lamps`, `lamp_taps`,
 `clusters` and `sun_maps` drawn since the install; null when no BSP holds
