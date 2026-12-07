@@ -194,6 +194,11 @@ fn every_panel_declares_its_fixtures_and_the_workspaces_show_every_panel() {
         app.set_scope(scope);
         shown.extend(app.panels_shown());
     }
+    // The game type script's panel is the Engine bench's with a script open.
+    app.rules.open_starter("slayer").unwrap();
+    app.dispatch(Action::OpenDoc(crate::app::Doc::Rules));
+    app.set_scope(Scope::Engine);
+    shown.extend(app.panels_shown());
     let missing: Vec<_> = Panel::ALL.iter().filter(|p| !shown.contains(p)).collect();
     assert!(missing.is_empty(), "panels no workspace shows: {missing:?}");
     for panel in Panel::ALL {

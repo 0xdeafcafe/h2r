@@ -1069,7 +1069,10 @@ impl super::Play {
                 },
             }
         }
-        if app.live.owed.send && !self.edits.interrupted_write() {
+        // A warm game is not shown: what is owed waits, and the next Play
+        // sends it (`playtest`).
+        let warm = app.pairing.play_state == super::warm::PlayState::Warm;
+        if app.live.owed.send && !warm && !self.edits.interrupted_write() {
             app.live.owed.send = false;
             // An attached game put back in View since the change sends nothing.
             let send = !matches!(target, Target::Attached { edit: false });

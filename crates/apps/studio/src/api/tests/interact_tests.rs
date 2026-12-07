@@ -524,8 +524,11 @@ fn dropped_files_say_what_they_do_or_why_not() {
     let files = |names: &[&str]| json!({"payload": {"files": names}, "target": {"window": {}}});
     let wav = call(&mut api, &mut app, m::DROP_CHECK, files(&["/tmp/boing.wav"]));
     assert_eq!(wav["does"], "import boing.wav as a sound item");
+    // Game types are .rules scripts: a .h2variant is refused, saying so.
     let variant = call(&mut api, &mut app, m::DROP_CHECK, files(&["/tmp/pro.h2variant"]));
-    assert!(variant["does"].as_str().unwrap().contains("game variant"), "{variant}");
+    assert_eq!(variant["ok"], false, "{variant}");
+    let why = refusal(&mut api, &mut app, m::DROP_APPLY, files(&["/tmp/pro.h2variant"]));
+    assert!(why.contains(".rules"), "{why}");
     let map = call(&mut api, &mut app, m::DROP_CHECK, files(&["/tmp/lockout.map"]));
     assert!(map["does"].as_str().unwrap().contains("source"), "{map}");
     for (file, word) in [("/tmp/crate.obj", ".obj"), ("/tmp/walk.glb", "animation"), ("/tmp/a.docx", ".docx")] {

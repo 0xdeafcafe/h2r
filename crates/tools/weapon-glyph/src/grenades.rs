@@ -79,7 +79,7 @@ fn plasma(x: f32, y: f32) -> Ink {
 /// The spike grenade (Halo 3): a short capsule body with three spikes out of
 /// each end's shoulders, the middle band scored.
 fn spike(x: f32, y: f32) -> Ink {
-    let body = ellipse(x, y, 11.0, 11.4, 6.2, 7.6);
+    let body = ellipse(x, y, 11.0, 13.4, 6.2, 8.5);
     // Spikes: thin triangles pointing out left, right and up.
     let tri = |tip: (f32, f32), base: (f32, f32), half: f32| {
         let (dx, dy) = (tip.0 - base.0, tip.1 - base.1);
@@ -89,9 +89,10 @@ fn spike(x: f32, y: f32) -> Ink {
         let across = (px * -dy + py * dx).abs() / len;
         (0.0..=len).contains(&along) && across <= half * (1.0 - along / len)
     };
-    let spiked = tri((0.5, 11.4), (6.0, 11.4), 2.4)
-        || tri((21.5, 11.4), (16.0, 11.4), 2.4)
-        || tri((11.0, 0.5), (11.0, 5.0), 2.4)
+    // The tips reach the glyph's edges: ink on every side.
+    let spiked = tri((0.0, 13.4), (6.0, 13.4), 3.0)
+        || tri((22.0, 13.4), (16.0, 13.4), 3.0)
+        || tri((11.0, 0.0), (11.0, 5.4), 3.0)
         || tri((3.0, 3.0), (7.0, 6.5), 1.8)
         || tri((19.0, 3.0), (15.0, 6.5), 1.8);
     if body > 1.0 && !spiked {
@@ -100,7 +101,7 @@ fn spike(x: f32, y: f32) -> Ink {
     if spiked && body > 1.0 {
         return Ink::Crease;
     }
-    if (y - 11.4).abs() < 0.55 {
+    if (y - 13.4).abs() < 0.55 {
         return Ink::Bright;
     }
     if (0.7..=0.85).contains(&body) {

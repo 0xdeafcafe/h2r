@@ -252,7 +252,9 @@ fn shell_open_of_an_item_leaves_the_windows_tabs() {
         .iter()
         .map(|t| t["doc"].as_str().unwrap())
         .collect();
-    assert_eq!(ids, ["item:items:0", "item:items:1"]);
+    // A script and a variant item both open the one script editor, whose
+    // tab takes the id of the item opened last.
+    assert_eq!(ids, ["item:items:1"]);
     assert_eq!(tabs["front"], "item:items:1");
     assert_eq!(tabs["tabs"][0]["kind"], "rules");
 
@@ -269,7 +271,7 @@ fn shell_open_of_an_item_leaves_the_windows_tabs() {
         &mut api,
         &mut agent,
         m::SHELL_FOCUS,
-        json!({"doc": "item:items:0"}),
+        json!({"doc": "item:items:1"}),
     );
     assert_eq!(agent.front_doc(), Some(Doc::Rules));
 
