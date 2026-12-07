@@ -226,11 +226,10 @@ pub fn element_name(doc: &TagDoc, tag: TagId, at: u32, layout: &Layout) -> Strin
         })
 }
 
-/// The outliner and its search results use the same words. The slot stays
-/// visible to distinguish placements with the same object or script name.
-pub fn placement_label(scenario: &Scenario, kind: BlockKind, index: usize) -> String {
+/// The script name of a placement, from its name index or the names targeting it.
+pub fn placement_name(scenario: &Scenario, kind: BlockKind, index: usize) -> Option<&str> {
     let def = scenario.block(kind).def;
-    let source_name = def
+    def
         .field("name index")
         .and_then(|field| scenario.get(kind, index, field.name).ok())
         .and_then(|v| v.as_int())
@@ -242,7 +241,14 @@ pub fn placement_label(scenario: &Scenario, kind: BlockKind, index: usize) -> St
                 .names_of(kind, index)
                 .into_iter()
                 .find_map(|slot| scenario.names.name(slot).and_then(readable))
-        });
+        })
+}
+
+/// The outliner and its search results use the same words. The slot stays
+/// visible to distinguish placements with the same object or script name.
+pub fn placement_label(scenario: &Scenario, kind: BlockKind, index: usize) -> String {
+    let source_name = placement_name(scenario, kind, index);
+    let def = scenario.block(kind).def;
     let palette = scenario
         .object_tag(kind, index)
         .and_then(|r| scenario.tag_name(r.id))

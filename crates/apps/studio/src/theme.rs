@@ -1066,6 +1066,11 @@ pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()
         .build(ui, body);
 }
 
+/// A short list fits its contents, up to the caller's next-window size constraints.
+pub fn content_height_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
+    ui.child_window(id).child_flags(ChildFlags::AUTO_RESIZE_Y).build(ui, body);
+}
+
 /// [`panel_body`] that leaves `reserve` points of the panel under it (a
 /// chat's input box), never less than four lines for the body itself.
 pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {

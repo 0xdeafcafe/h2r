@@ -179,9 +179,9 @@ pub struct Studio {
     /// The Log shows its `Debug` lines.
     log_debug: bool,
     /// The trigger volume the Scene tab last brought into view.
-    volume_shown: Option<usize>,
+    volume_shown: [Option<usize>; 2],
     /// The block-out brush the Outline last opened its kind for.
-    blockout_shown: Option<String>,
+    blockout_shown: [Option<String>; 2],
     /// Native file dialogs. Off in headless renders and tests.
     pub dialogs: bool,
     /// Hold a slow command back a frame behind a notice ([`Held`]). Off
@@ -358,8 +358,8 @@ impl Studio {
             hint: None,
             log_seen: 0,
             log_debug: false,
-            volume_shown: None,
-            blockout_shown: None,
+            volume_shown: [None, None],
+            blockout_shown: [None, None],
             dialogs: true,
             defer_slow: true,
             held: None,
@@ -1180,14 +1180,14 @@ impl Studio {
             .build(|| textures::inspector(ui, app, st, self.dialogs, actions));
     }
 
-    fn placement_picker(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        interact::panel(ui, interact::Panel::Outliner);
-        theme::section(ui, "Find placements");
+    fn placement_picker(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, hierarchy: bool) {
+        if !hierarchy { interact::panel(ui, interact::Panel::Outliner); }
+        theme::group_header(ui, if hierarchy { "Hierarchy" } else { "Find placements" });
         if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && map_is_visible(app) {
             self.hint = Some("Click to select · Cmd/Ctrl toggles · Shift selects a range".into());
         }
         if let Some(view) = app.halo1_view() {
-            halo1_outliner(ui, app, view, actions);
+            halo1_outliner(ui, app, view, actions, hierarchy);
             return;
         }
         if !states::panel(ui, app, Panel::Scene) {
@@ -1199,32 +1199,34 @@ impl Studio {
             .hint(format!("{} Filter placements", icon::SEARCH))
             .build();
         let sel = app.session.selected();
-        let many = app.session.selection().len() > 1;
-        let (remove, add) = match sel {
-            _ if many => (
-                app.session.remove_selection_refusal(),
-                app.session.duplicate_selection_refusal(),
-            ),
-            Some((kind, _)) => (
-                app.session.remove_refusal(kind),
-                app.session.add_refusal(kind),
-            ),
-            None => (Some("Select a placement"), Some("Select a placement")),
-        };
-        if controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add) {
-            actions.push(Action::Duplicate);
-        }
-        ui.same_line();
-        if controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove) {
-            actions.push(Action::Delete);
-        }
-        if many {
+        if !hierarchy {
+            let many = app.session.selection().len() > 1;
+            let (remove, add) = match sel {
+                _ if many => (
+                    app.session.remove_selection_refusal(),
+                    app.session.duplicate_selection_refusal(),
+                ),
+                Some((kind, _)) => (
+                    app.session.remove_refusal(kind),
+                    app.session.add_refusal(kind),
+                ),
+                None => (Some("Select a placement"), Some("Select a placement")),
+            };
+            if controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add) {
+                actions.push(Action::Duplicate);
+            }
             ui.same_line();
-            ui.text_disabled(format!("{} selected", app.session.selection().len()));
+            if controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove) {
+                actions.push(Action::Delete);
+            }
+            if many {
+                ui.same_line();
+                ui.text_disabled(format!("{} selected", app.session.selection().len()));
+            }
+            ui.separator();
+            areas::picker(ui, app, "outliner", actions);
+            controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty);
         }
-        ui.separator();
-        areas::picker(ui, app, "outliner", actions);
-        controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty);
         let show_empty = self.outline_empty;
         let filter = app.filter.trim().to_owned();
         let ground_state = app.ground_state();
@@ -1237,7 +1239,9 @@ impl Studio {
         let mut place = None;
         let mut label_place = None;
         let mut brush_pick = None;
-        theme::panel_body(ui, "##outliner-body", || {
+        let draw = || {
+            interact::panel(ui, interact::Panel::Outliner);
+            let first_kind = scenario.blocks.iter().find(|b| !b.is_empty()).map(|b| b.def.kind);
             for b in &scenario.blocks {
                 let kind = b.def.kind;
                 let shown: Vec<usize> = (0..b.len())
@@ -1260,6 +1264,9 @@ impl Studio {
                     // A search opens every block with a match.
                     ui.set_next_item_open(true);
                 }
+                if hierarchy && filter.is_empty() && first_kind == Some(kind) {
+                    ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
+                }
                 let node = theme::tree_node_with_glyph(ui, &format!("block-{kind:?}"), &header,
                     dear_imgui_rs::TreeNodeFlags::empty(), Some(theme::type_glyph::placement(kind)));
                 if let Some(_p) = ui.begin_popup_context_item() {
@@ -1270,13 +1277,21 @@ impl Studio {
                 // (docs/apps/studio/frame.md, "Controls"): the tag
                 // type shows on a row only when its block mixes types.
                 let tag_of = |i: usize| scenario.object_tag(kind, i).filter(|r| !r.is_none());
-                let block_type = outliner::common_group(shown.iter().map(|&i| tag_of(i).map(|r| r.group)))
-                    .map(crate::app::kinds::group_id)
-                    .unwrap_or_default();
-                let folds = outliner::folds(&shown, |i| tag_of(i).map(|r| r.id));
+                let block_type = (!hierarchy).then(|| outliner::common_group(
+                    shown.iter().map(|&i| tag_of(i).map(|r| r.group))
+                )).flatten().map(crate::app::kinds::group_id).unwrap_or_default();
                 let draw_row = |i: usize, actions: &mut Vec<Action>, place: &mut Option<_>| {
-                    let label = outliner::label(scenario, kind, i);
-                    if let Some(reference) = tag_of(i) {
+                    if hierarchy {
+                        ui.table_next_row();
+                        ui.table_next_column();
+                    }
+                    let label = if hierarchy {
+                        crate::app::tag_api::placement_name(scenario, kind, i)
+                            .map_or_else(|| format!("#{i}"), |name| format!("{i}: {name}"))
+                    } else {
+                        outliner::label(scenario, kind, i)
+                    };
+                    if !hierarchy && let Some(reference) = tag_of(i) {
                         let chip = crate::app::kinds::group_id(reference.group);
                         if chip != block_type {
                             controls::row_chip(ui, &chip, &block_type);
@@ -1289,11 +1304,18 @@ impl Studio {
                     // there, with the reason when it cannot.
                     let mut dropped = None;
                     if inspector::marked_row(ui, label, issue, |label| {
+                        let name = if hierarchy {
+                            controls::fit_text(ui, &label, ui.content_region_avail()[0])
+                        } else {
+                            label.clone()
+                        };
                         let clicked = ui
-                            .selectable_config(format!("{label}###{kind:?}-{i}"))
+                            .selectable_config(format!("{name}###{kind:?}-{i}"))
+                            .span_all_columns(hierarchy)
                             .selected(session.is_selected((kind, i)))
                             .allow_double_click(true)
                             .build();
+                        if name != label { ui.set_item_tooltip(&label); }
                         interact::drag_source(ui, &label, || {
                             let all = session.selection();
                             crate::app::interact::Payload::Placements(
@@ -1321,7 +1343,7 @@ impl Studio {
                                 outliner::Click::Many(all) => Action::SelectMany(all),
                             },
                         );
-                        if ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
+                        if hierarchy || ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
                             actions.push(Action::FocusSelected);
                         }
                     }
@@ -1329,7 +1351,24 @@ impl Studio {
                     if let Some(_p) = ui.begin_popup_context_item() {
                         *place = entry_menu(ui, session, kind, Some(i), actions).or(*place);
                     }
+                    if hierarchy {
+                        let (ty, team) = outliner::instance_columns(scenario, kind, i);
+                        ui.table_next_column();
+                        ui.text_disabled(&ty);
+                        ui.set_item_tooltip(&ty);
+                        ui.table_next_column();
+                        ui.text_disabled(team);
+                    }
                 };
+                if hierarchy {
+                    if let Some(_table) = outliner::instance_table(ui, shown.len()) {
+                        for row in ListClipper::new(shown.len()).begin(ui).iter() {
+                            draw_row(shown[row], actions, &mut place);
+                        }
+                    }
+                    continue;
+                }
+                let folds = outliner::folds(&shown, |i| tag_of(i).map(|r| r.id));
                 if folds.iter().all(|(_, rows)| rows.len() == 1) {
                     // Only the rows in view are built: a block can
                     // hold hundreds of placements.
@@ -1365,21 +1404,30 @@ impl Studio {
                     }
                 }
             }
-            volume_outliner(ui, session, &filter, show_empty, &mut self.volume_shown, actions);
-            blockout::outline(ui, &app.blockout, &filter, &mut self.blockout_shown, &mut brush_pick);
+            let slot = usize::from(hierarchy);
+            volume_outliner(ui, session, &filter, show_empty, &mut self.volume_shown[slot], actions);
+            blockout::outline(ui, &app.blockout, &filter, &mut self.blockout_shown[slot], &mut brush_pick);
             label_place = ground_outliner(ui, session, &filter, show_empty, ground_state, actions);
-        });
+            if hierarchy && scenario.blocks.iter().all(|b| b.is_empty()) {
+                ui.text_disabled("No placements");
+            }
+        };
+        if hierarchy {
+            outliner::hierarchy_body(ui, sel.is_some(), draw);
+        } else {
+            theme::panel_body(ui, "##outliner-body", draw);
+        }
         if let Some(id) = brush_pick {
             app.blockout_pick(&id);
         }
         if let Some((kind, like)) = place {
             self.viewport.arm_place(kind, like);
-            ui.close_current_popup();
+            if !hierarchy { ui.close_current_popup(); }
         }
         if label_place.is_some() {
             self.viewport.disarm();
             self.viewport.placing_label = label_place;
-            ui.close_current_popup();
+            if !hierarchy { ui.close_current_popup(); }
         }
     }
 
@@ -1391,7 +1439,7 @@ impl Studio {
             } else {
                 let size = [(r.size[0] - 24.0).clamp(240.0, 440.0), (r.size[1] * 0.65).max(130.0)];
                 theme::fixed_pane(ui, "viewport-placement-picker", size, || {
-                    self.placement_picker(ui, app, actions);
+                    self.placement_picker(ui, app, actions, false);
                 });
             }
         }
@@ -2167,15 +2215,17 @@ fn halo1_outliner(
     app: &App,
     view: &h1_view::view::H1View,
     actions: &mut Vec<Action>,
+    hierarchy: bool,
 ) {
     use crate::app::block_of;
     ui.text_colored(theme::WARN, format!("{} Halo 1: read only", icon::EYE));
     ui.separator();
     let sel = app.session.selected();
-    theme::panel_body(ui, "##h1-outliner-body", || {
+    let draw = || {
         for kind in h1_view::view::H1Kind::ALL {
             let block = block_of(kind);
             let n = view.of(kind).count();
+            if hierarchy && n == 0 { continue; }
             let header = format!("{}  ({n})", kind.label());
             let Some(_node) = theme::tree_node_with_glyph(ui, &format!("h1-{kind:?}"), &header, dear_imgui_rs::TreeNodeFlags::empty(), Some(theme::type_glyph::placement(block)))
             else {
@@ -2190,13 +2240,18 @@ fn halo1_outliner(
                     .build()
                 {
                     actions.push(Action::Select(Some((block, p.index))));
-                    if ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
+                    if hierarchy || ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
                         actions.push(Action::FocusSelected);
                     }
                 }
             }
         }
-    });
+    };
+    if hierarchy {
+        outliner::hierarchy_body(ui, sel.is_some(), draw);
+    } else {
+        theme::panel_body(ui, "##h1-outliner-body", draw);
+    }
 }
 
 /// Above a converted map's inspector: where it came from, and whether its
