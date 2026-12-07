@@ -57,7 +57,8 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
     let name = name.context(USAGE)?;
     let out = out.context(USAGE)?;
     let bsp_index = bsp.unwrap_or(0);
-    let (mut map, mut files) = crate::bitmap::open(&name, disc)?;
+    let (mut map, mut files) = crate::bitmap::open(&name, disc.clone())?;
+    let palette = crate::lighting::scene_palette(disc);
     let pairs = bsp_lightmaps(&mut map)?;
     let &(bsp_tag, ltmp) = pairs
         .get(bsp_index)
@@ -65,7 +66,7 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
     let ltmp = ltmp.with_context(|| format!("BSP {bsp_index} has no lightmap"))?;
     let bsp = StructureRender::read(&mut map, bsp_tag)?;
     let started = std::time::Instant::now();
-    let level = disc::load(&mut map, &mut files, bsp_index, &bsp, ltmp)?;
+    let level = disc::load(&mut map, &mut files, bsp_index, &bsp, ltmp, palette.as_ref())?;
     let loaded = started.elapsed();
     let disc::Level {
         tris,

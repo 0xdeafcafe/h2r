@@ -156,6 +156,25 @@ fn palette_words_are_argb_and_alpha_is_retained() {
     assert_eq!(palette_rgba(&p, 0), [0, 0, 0, 0]);
 }
 #[test]
+fn the_scene_palette_is_read_only_behind_the_retail_setup_call() {
+    // An invented executable's memory from address 0: the start-up call's
+    // arguments, the size table's entry and the 256 words at the source.
+    let mut memory = vec![0u8; 0x0046_8848 + 1024];
+    let put = |m: &mut Vec<u8>, va: usize, w: u32| m[va..va + 4].copy_from_slice(&w.to_le_bytes());
+    put(&mut memory, 0x125fa, 0x0048_4dbc);
+    put(&mut memory, 0x125ff, 0x0046_8848);
+    put(&mut memory, 0x12604, 3);
+    put(&mut memory, 0x0043_e8e8 + 12, 256);
+    for i in 0..256 {
+        put(&mut memory, 0x0046_8848 + 4 * i, 0x8000_0000 | i as u32);
+    }
+    let p = scene_palette(|va, len| memory.get(va as usize..va as usize + len)).unwrap();
+    assert_eq!((p[0], p[17], p[255]), (0x8000_0000, 0x8000_0011, 0x8000_00ff));
+    // Another executable's call: refused, not read as colours.
+    put(&mut memory, 0x12604, 2);
+    assert!(scene_palette(|va, len| memory.get(va as usize..va as usize + len)).is_err());
+}
+#[test]
 fn sound_environment_decodes_float_parameters_and_retains_opaque_bits() {
     let mut b = vec![0xff; 0x48];
     for i in 0..12 {

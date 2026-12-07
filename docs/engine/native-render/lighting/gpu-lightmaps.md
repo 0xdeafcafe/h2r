@@ -269,9 +269,12 @@ a ray met anything (`gpu::tests::the_first_hit_walk_meets_what_the_nearest_hit_w
 | rays, hits | 32 B, 16 B | origin, limit, direction; triangle (bit 31 the front face), `t`, barycentrics |
 
 The alpha test reads one texel, nearest, of a mask that repeats every UV
-unit (`mask.rs`). The disc's cutouts run a pixel shader, so the bench
-samples each BSP material's coverage on a 32 by 32 grid; the atlas that
-carries real alpha is step 1's, built with slice 2.
+unit (`mask.rs`). The disc's cutouts run a pixel shader, so the bake and
+the bench sample each BSP material's coverage on its cutout's grid
+(`GiGeometry::sampled`): a cell a texel of its alpha-test image over the
+repeats its texture transform puts in a UV unit, 32 to 256 cells each way.
+Every ray the bake casts takes the test, and a card's back face is lit,
+not a leak ([bake-cutouts.md](bake-cutouts.md)).
 
 | Proof | Test |
 |---|---|

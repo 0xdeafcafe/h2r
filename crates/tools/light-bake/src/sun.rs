@@ -348,6 +348,108 @@ mod tests {
         Some((v, page))
     }
 
+    /// The floor of [`world`] (no wall) under a card at z = 1 over x in
+    /// 0..4 and y in -2..2, of material 1 with coverage `card`. The card's
+    /// UV is half its position, so each texel of a 2 by 2 mask is a metre
+    /// square of it.
+    fn card_world(card: Coverage) -> (Vec<Tri>, Masks, Mesh) {
+        let (mut tris, mesh) = world();
+        tris.truncate(2);
+        let c = |x: f32, y: f32| [x, y, 1.0];
+        let (a, b, e, d) = (c(0.0, -2.0), c(4.0, -2.0), c(4.0, 2.0), c(0.0, 2.0));
+        for p in [[a, b, e], [a, e, d]] {
+            tris.push(Tri {
+                p,
+                uv: p.map(|q| [q[0] / 2.0, q[1] / 2.0]),
+                material: 1,
+                cluster: 0,
+            });
+        }
+        (tris, Masks::new(&[Coverage::Solid, card]), mesh)
+    }
+
+    /// Covered where the metre squares' parities match.
+    fn checker() -> Coverage {
+        Coverage::Mask {
+            width: 2,
+            height: 2,
+            covered: vec![true, false, false, true],
+        }
+    }
+
+    /// Each metre square under the card: its centre and whether
+    /// [`checker`] covers it.
+    fn squares() -> Vec<(f32, f32, bool)> {
+        (0..4i32)
+            .flat_map(|i| (-2..2i32).map(move |j| (i as f32 + 0.5, j as f32 + 0.5, (i - j).rem_euclid(2) == 0)))
+            .collect()
+    }
+
+    /// The floor texel under world `(x, y)`.
+    fn texel_at(x: f32, y: f32) -> usize {
+        let (tx, ty) = (((x + 4.0) / TEXEL) as u32, ((y + 4.0) / TEXEL) as u32);
+        (ty * SIZE[0] + tx) as usize
+    }
+
+    /// `V` on the floor with the sun straight overhead, a point.
+    fn card_visibility(ctx: &gfx::GfxContext, tris: &[Tri], masks: &Masks, mesh: &Mesh) -> Vec<f32> {
+        let bvh = Bvh::new(tris);
+        let scene = Scene::new(tris, &bvh, masks);
+        let tracer = Tracer::new(&ctx.device, &ctx.queue, &scene);
+        let page = Rasteriser::new(&ctx.device, &ctx.queue).rasterise(mesh, SIZE).remove(0);
+        let mut params = SunParams::new([0.0, 0.0, 1.0], STANDARD);
+        params.radius_degrees = 0.0;
+        visibility(&tracer, mesh, &page, &params)
+    }
+
+    /// A card's alpha test is any-hit on every ray: the sun goes through
+    /// its clear texels and stops at its covered ones, on the CPU's walk
+    /// and on the GPU's.
+    #[test]
+    fn a_checkerboard_card_casts_a_checkerboard_of_sun() {
+        let (tris, masks, mesh) = card_world(checker());
+        let world = crate::World::new(tris.clone(), vec![crate::Material::default(); 2], &masks);
+        for (x, y, covered) in squares() {
+            let blocked = world.blocked([x, y, 0.01], [0.0, 0.0, 1.0], f32::INFINITY);
+            assert_eq!(blocked, covered, "CPU at ({x}, {y})");
+        }
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("skipped the GPU: no device");
+            return;
+        };
+        let v = card_visibility(&ctx, &tris, &masks, &mesh);
+        for (x, y, covered) in squares() {
+            let want = if covered { 0.0 } else { 1.0 };
+            assert_eq!(v[texel_at(x, y)], want, "GPU at ({x}, {y})");
+        }
+        assert_eq!(v[texel_at(-2.0, 0.0)], 1.0, "open floor beside the card");
+    }
+
+    /// A card whose mask is clear everywhere, and one of an empty
+    /// material, cast no shadow.
+    #[test]
+    fn a_clear_card_casts_no_shadow() {
+        let clear = Coverage::Mask {
+            width: 2,
+            height: 2,
+            covered: vec![false; 4],
+        };
+        let ctx = gfx::GfxContext::headless().ok();
+        for card in [clear, Coverage::Empty] {
+            let (tris, masks, mesh) = card_world(card);
+            let world = crate::World::new(tris.clone(), vec![crate::Material::default(); 2], &masks);
+            for (x, y, _) in squares() {
+                assert!(!world.blocked([x, y, 0.01], [0.0, 0.0, 1.0], f32::INFINITY), "CPU at ({x}, {y})");
+            }
+            if let Some(ctx) = &ctx {
+                let v = card_visibility(ctx, &tris, &masks, &mesh);
+                for (x, y, _) in squares() {
+                    assert_eq!(v[texel_at(x, y)], 1.0, "GPU at ({x}, {y})");
+                }
+            }
+        }
+    }
+
     /// The mean of `V` down column `x`, over the rows away from the
     /// floor's edges.
     fn column(v: &[f32], x: u32) -> f32 {

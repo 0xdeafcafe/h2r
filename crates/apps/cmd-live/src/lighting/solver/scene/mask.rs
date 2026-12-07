@@ -150,16 +150,23 @@ pub(super) struct Materials {
     seen: HashMap<(TagId, bool, bool), usize>,
     images: HashMap<(TagId, u32), Arc<Level>>,
     library: ShaderLibrary,
+    /// The device's default stage palette (`tags::lighting::scene_palette`),
+    /// which a P8 or P8Bump cutout on stages 0..2 is expanded through.
+    palette: Option<[u32; 256]>,
 }
 
 impl Materials {
-    pub fn new<R: Read + Seek>(map: &mut Map<R>) -> Result<Self> {
+    /// `palette` is the disc executable's scene palette; without it a
+    /// palettised cutout cannot be read and its material casts as
+    /// [`settle`] says.
+    pub fn new<R: Read + Seek>(map: &mut Map<R>, palette: Option<&[u32; 256]>) -> Result<Self> {
         Ok(Self {
             coverage: Vec::new(),
             warnings: Vec::new(),
             seen: HashMap::new(),
             images: HashMap::new(),
             library: ShaderLibrary::read(map)?,
+            palette: palette.copied(),
         })
     }
 
@@ -332,22 +339,12 @@ impl Materials {
                     frame.kind == tags::TextureKind::D2,
                     "alpha-test frame is not a 2D image"
                 );
-                // The tag carries no palette: a P8 or P8Bump image's alpha is
-                // the device's runtime palette, which an offline bake lacks.
-                ensure!(
-                    !matches!(
-                        frame.format,
-                        tags::PixelFormat::P8 | tags::PixelFormat::P8Bump
-                    ),
-                    "alpha-test texture is {:?}, whose palette alpha is runtime device state",
-                    frame.format
-                );
                 let level = assets::decode_image(frame, files)?
                     .levels
                     .into_iter()
                     .find(|l| l.face == 0 && l.level == 0 && l.depth == 1)
                     .context("no 2D bitmap level")?;
-                let level = Arc::new(level);
+                let level = Arc::new(through_palette(level, frame.format, i, self.palette.as_ref())?);
                 self.images.insert(key, level.clone());
                 level
             };
@@ -388,6 +385,72 @@ impl Materials {
             options,
             uniforms,
         })))
+    }
+}
+
+/// A decoded stage level as stage `stage` samples it. The tag carries no
+/// palette, and `assets` decodes a P8 or P8Bump image as its index in every
+/// channel; the device expands it through the palette bound at its stage,
+/// which on stages 0..2 is the scene palette (the bump maps' normals, and
+/// in their alpha the cutout an alpha-tested pass kills by;
+/// native-world-materials.md, "Palettised stage bitmaps"). Stage 3 holds a
+/// lightmap's palette in the structure's draw and is refused, as the
+/// renderer refuses it.
+fn through_palette(
+    mut level: Level,
+    format: tags::PixelFormat,
+    stage: usize,
+    palette: Option<&[u32; 256]>,
+) -> Result<Level> {
+    if !matches!(format, tags::PixelFormat::P8 | tags::PixelFormat::P8Bump) {
+        return Ok(level);
+    }
+    ensure!(
+        stage < 3,
+        "alpha-test texture is {format:?} on stage {stage}, which holds no scene palette"
+    );
+    let palette = palette.with_context(|| {
+        format!("alpha-test texture is {format:?} and the disc executable's scene palette was not read")
+    })?;
+    for texel in level.rgba.chunks_exact_mut(4) {
+        let index = texel[0];
+        texel.copy_from_slice(&tags::lighting::palette_rgba(palette, index));
+    }
+    Ok(level)
+}
+
+/// The coarsest and finest mask grids, cells a UV unit each way.
+const GRID_MIN: u32 = 32;
+const GRID_MAX: u32 = 256;
+
+impl Mask {
+    /// The grid the tracer's mask samples this cutout on, a UV unit each
+    /// way (`light_bake::mask::Coverage::sample`): a texel of its widest
+    /// stage's image a cell, over the repeats its transform puts in a unit,
+    /// held between [`GRID_MIN`] and [`GRID_MAX`].
+    fn grid(&self) -> [u32; 2] {
+        let mut g = [GRID_MIN; 2];
+        for s in self.stages.iter().flatten() {
+            let size = [s.image.width, s.image.height];
+            for k in 0..2 {
+                let cells = size[k] as f32 * s.transform[k].abs();
+                if cells.is_finite() {
+                    g[k] = g[k].max(cells.ceil() as u32);
+                }
+            }
+        }
+        g.map(|c| c.clamp(GRID_MIN, GRID_MAX))
+    }
+}
+
+impl Coverage {
+    /// The grid its mask is sampled on ([`Mask::grid`]); a solid or empty
+    /// material's is the coarsest, which it does not read.
+    pub fn grid(&self) -> [u32; 2] {
+        match self {
+            Self::Mask(m) => m.grid(),
+            _ => [GRID_MIN; 2],
+        }
     }
 }
 
@@ -437,6 +500,54 @@ mod tests {
         assert!(matches!(c, Coverage::Solid));
         assert!(c.covers([0.5, 0.5]));
         assert!(w.contains("ground_sandwet") && w.contains("P8"), "{w}");
+    }
+
+    /// A 2 by 1 P8Bump level as `assets` decodes it: the index in every
+    /// channel.
+    fn indexed(indices: [u8; 2]) -> Level {
+        Level {
+            face: 0,
+            level: 0,
+            width: 2,
+            height: 1,
+            depth: 1,
+            rgba: indices.iter().flat_map(|&i| [i, i, i, 255]).collect(),
+        }
+    }
+
+    #[test]
+    fn a_palettised_cutout_takes_its_alpha_from_the_scene_palette() {
+        // Tree leaves: an alpha-tested pass kills by its P8Bump bump map's
+        // alpha, which is the scene palette entry's, not the index.
+        let mut palette = [0xff80_80ffu32; 256];
+        palette[7] = 0x0080_80ff;
+        let level = through_palette(indexed([7, 9]), tags::PixelFormat::P8Bump, 0, Some(&palette)).unwrap();
+        assert_eq!(level.rgba, [0x80, 0x80, 0xff, 0x00, 0x80, 0x80, 0xff, 0xff]);
+        // Another format keeps its texels.
+        let argb = through_palette(indexed([7, 9]), tags::PixelFormat::Argb8888, 0, None).unwrap();
+        assert_eq!(argb.rgba, indexed([7, 9]).rgba);
+    }
+
+    #[test]
+    fn a_palettised_cutout_without_its_palette_is_named() {
+        let p = [0u32; 256];
+        let e = through_palette(indexed([0, 0]), tags::PixelFormat::P8Bump, 1, None).unwrap_err();
+        assert!(format!("{e:#}").contains("scene palette"), "{e:#}");
+        // Stage 3 holds a lightmap's palette, not the scene's.
+        assert!(through_palette(indexed([0, 0]), tags::PixelFormat::P8, 3, Some(&p)).is_err());
+    }
+
+    #[test]
+    fn a_masks_grid_is_its_images_texels_over_its_repeats() {
+        // A 2 by 1 image once a UV unit: under the coarsest grid.
+        assert_eq!(invented_cutout().grid(), [GRID_MIN; 2]);
+        // 128 by 64, three repeats across: past the finest grid; one down.
+        let Coverage::Mask(mut m) = invented_cutout() else { unreachable!() };
+        let s = m.stages[0].as_mut().unwrap();
+        s.image = Arc::new(Level { width: 128, height: 64, rgba: vec![0; 128 * 64 * 4], ..indexed([0, 0]) });
+        s.transform = [3.0, -1.0, 0.0, 0.0];
+        assert_eq!(m.grid(), [GRID_MAX, 64]);
+        assert_eq!(Coverage::Solid.grid(), [GRID_MIN; 2]);
     }
 
     #[test]

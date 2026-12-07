@@ -54,6 +54,7 @@ impl Scene {
         bsp: &StructureRender,
         bsp_index: usize,
         light: Option<usize>,
+        palette: Option<&[u32; 256]>,
     ) -> Result<Self> {
         let (light, selected_clusters) = match light {
             Some(id) => {
@@ -62,7 +63,7 @@ impl Scene {
             }
             None => (None, vec![true; bsp.clusters.len()]),
         };
-        let mut materials = Materials::new(map)?;
+        let mut materials = Materials::new(map, palette)?;
         let world = world_geometry(map, files, bsp, &mut materials)?;
         let mut scenery = Vec::new();
         let objects = scenery_geometry(map, files, bsp_index, &mut materials, &mut scenery)?;
@@ -583,15 +584,25 @@ impl GiGeometry {
             Some(Coverage::Empty) | None => Some(false),
         }
     }
+
+    /// `material`'s coverage as the tracer's mask holds it: sampled on its
+    /// cutout's grid (`mask::Mask::grid`, a texel of its image a cell).
+    pub fn sampled(&self, material: usize) -> light_bake::mask::Coverage {
+        let [w, h] = self.coverage.get(material).map_or([1, 1], Coverage::grid);
+        light_bake::mask::Coverage::sample(w, h, |uv| self.covers(material, uv))
+    }
 }
 
+/// `palette` is the disc executable's scene palette
+/// (`tags::lighting::scene_palette`), which palettised cutouts read.
 pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     bsp: &StructureRender,
+    palette: Option<&[u32; 256]>,
 ) -> Result<GiGeometry> {
     let shaders = bsp_shaders(map, bsp.tag)?;
-    let mut materials = Materials::new(map)?;
+    let mut materials = Materials::new(map, palette)?;
     let mut tris = Vec::new();
     let mut out = Vec::new();
     let take = |tris: &mut Vec<GiTri>, out: &mut Vec<Triangle>, cluster: Option<usize>| {

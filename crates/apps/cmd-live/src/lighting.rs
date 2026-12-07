@@ -55,6 +55,25 @@ fn disc_maps(disc: Option<PathBuf>) -> Result<Vec<String>> {
         .map(|e| e.path)
         .collect())
 }
+
+/// The disc executable's scene palette (`tags::lighting::scene_palette`),
+/// from `disc` or the default disc: the palette P8 and P8Bump cutouts are
+/// read through (`solver::scene::mask`, `through_palette`), so a tree's
+/// leaves, cut out by their bump map's alpha, let light through. `None`
+/// prints why once; each palettised cutout is then named as it casts
+/// (`mask::settle`).
+fn scene_palette(disc: Option<PathBuf>) -> Option<[u32; 256]> {
+    let read = || -> Result<[u32; 256]> {
+        let disc = disc.map(Ok).unwrap_or_else(super::default_disc)?;
+        let bytes = super::load_xbe(&disc)?;
+        let xbe = xbe::Xbe::parse(&bytes)?;
+        tags::lighting::scene_palette(|va, len| xbe.bytes_at(va, len).ok()).map_err(anyhow::Error::msg)
+    };
+    read()
+        .inspect_err(|e| eprintln!("lighting: no scene palette ({e:#}); palettised cutouts cannot be read"))
+        .ok()
+}
+
 #[derive(Default, Debug)]
 struct Options {
     map: Option<String>,
