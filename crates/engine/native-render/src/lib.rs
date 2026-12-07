@@ -266,6 +266,7 @@ pub mod atmosphere;
 #[cfg(feature = "gpu")]
 pub mod cloud_fog;
 pub mod cloud_shadow;
+pub mod nobake;
 #[cfg(feature = "gpu")]
 pub mod sky_visibility;
 pub mod text;

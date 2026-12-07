@@ -65,15 +65,16 @@ impl engine::sim_lightmap::bundle::PageLight for ObjectLight {
 }
 
 /// The light on a BSP with no bundle of ours under Lighting Dynamic
-/// (`level_light::relight::SkyLight`), as the engine's sample asks it.
-pub(crate) struct SkyLight;
+/// (`level_light::relight::SkyLight`: the sky term and, where the level's
+/// sky names one, the live sun), as the engine's sample asks it.
+pub(crate) struct SkyLight(pub(crate) level_light::relight::SkyLight);
 
 impl engine::sim_lightmap::bundle::PageLight for SkyLight {
     fn light(&self, page: i32, u: f32, v: f32, point: Option<[f32; 3]>) -> Option<[f32; 3]> {
-        level_light::relight::SkyLight.light(page, u, v, point)
+        self.0.light(page, u, v, point)
     }
 
     fn answers(&self) -> bool {
-        level_light::relight::SkyLight.answers()
+        self.0.answers()
     }
 }

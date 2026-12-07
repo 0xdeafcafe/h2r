@@ -1366,8 +1366,9 @@ impl native_render::stage::Stage for WorldPass {
 impl WorldPass {
     /// The Lighting row's Dynamic value: this view's cascades and block,
     /// from the lens the view shows; under any other value only the world's
-    /// sun direction is noted. A level with no sun of ours (no bundle)
-    /// draws the live sky term with no sun, said once. In a stereo run
+    /// sun direction is noted. A level with no bundle draws the no-bake
+    /// path (the sky's own sun and the live sky term); one whose sky names
+    /// no sun either draws the sky term with no sun, said once. In a stereo run
     /// ([`Self::record_stereo`]) the block holds both eyes' rows.
     fn sun_frame(
         &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, view: &ViewInputs,
@@ -1521,10 +1522,47 @@ impl WorldPass {
     }
 }
 
+/// The sun BSP `index`'s sky names (dynamic-live-gi.md, "No bake"): the
+/// sky the scenario's structure entry picks (`+0x40` when `+0x3c` bit 0 is
+/// set, as the bake's `bsp_sky_lights` reads it), else the first of the
+/// scenario's skies with one; its first light with parameters, turned above
+/// the horizon, with its colour. `None` where no sky reads or names one.
+fn level_sky_sun<R: std::io::Read + std::io::Seek>(level: &mut Map<R>, index: usize) -> Option<native_render::nobake::AuthoredSun> {
+    let tag = level.scenario()?.clone();
+    let address = tag.location?.address;
+    let bytes = level.read_tag_bytes(tag.id).ok()?;
+    let view = tags::geometry::TagView::new(&bytes, address);
+    let root = view.at(0, 0x218).ok()?;
+    let skies: Vec<TagId> = view
+        .block(root, 0x8, 8)
+        .ok()?
+        .into_iter()
+        .map(|b| TagId(u32::from_le_bytes([b[4], b[5], b[6], b[7]])))
+        .collect();
+    let bsp_sky = view.block(root, 0x210, 0x44).ok().and_then(|refs| {
+        let e = refs.get(index)?;
+        (e[0x3c] & 1 != 0).then(|| usize::try_from(i16::from_le_bytes([e[0x40], e[0x41]])).ok()).flatten()
+    });
+    let order = bsp_sky.into_iter().chain(0..skies.len());
+    for i in order {
+        let Some(&id) = skies.get(i).filter(|id| **id != TagId::NULL) else { continue };
+        let Ok(sky) = map::sky::Sky::read_from_map(level, id) else { continue };
+        let sun = sky.lights.iter().find_map(|l| {
+            let p = l.params.as_ref()?;
+            let d = sky_light::sun::to_sun(l.yaw, l.pitch);
+            let d = if d[2] < 0.0 { d.map(|c| -c) } else { d };
+            native_render::nobake::AuthoredSun::new(d, Some(p.color))
+        });
+        if sun.is_some() {
+            return sun;
+        }
+    }
+    None
+}
+
 /// Says once for each loaded world that the Dynamic row draws no live sun
-/// there, and why: the level names no sun of ours (no bundle yet: the sky
-/// term alone until its bake installs one), or the view could not be
-/// given the sun.
+/// there, and why: neither a bundle nor the level's sky names a sun (the
+/// sky term alone), or the view could not be given the sun.
 fn note_no_sun(ready: &Arc<Ready>, installed: bool) {
     static NOTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let at = Arc::as_ptr(ready) as usize;
@@ -1532,7 +1570,7 @@ fn note_no_sun(ready: &Arc<Ready>, installed: bool) {
         let why = if installed {
             "the view's clip rows cannot be inverted"
         } else {
-            "the BSP has no bundle of ours naming its sun; the live sky term alone until its bake installs one"
+            "neither a bundle of ours nor the level's sky names a sun; the live sky term alone"
         };
         logging::info!(target: "native_world", "the Dynamic lighting row draws no live sun here: {why}");
     }
@@ -2062,13 +2100,20 @@ fn load_ready(
         // exists"), the world's and the objects' alike, until the BSP's
         // bake (`dynamic_prep`) installs one.
         if !bundle_drawn {
-            match set.install_sky(&device, &queue, &world) {
+            // The no-bake path's sun: the one the level's sky names
+            // (dynamic-live-gi.md, "No bake"); with none, the sky term alone.
+            let sky_sun = level_sky_sun(&mut map, index);
+            if sky_sun.is_none() {
+                logging::info!(target: "native_world", "{} BSP {}: the level's sky names no sun; Dynamic draws the sky term and local lights alone until a bundle names one", key.map, key.index);
+            }
+            match set.install_sky(&device, &queue, &world, sky_sun) {
                 Ok(missing) => {
                     if missing > 0 {
-                        logging::gap!((), "{} BSP {}: {missing} lightmap batches cannot draw the live sky term (no arm, animated frames or no page); they draw retail's page under Dynamic", key.map, key.index);
+                        logging::gap!((), "{} BSP {}: {missing} lightmap batches cannot draw the live sky term (no arm or animated frames); they draw retail's page under Dynamic", key.map, key.index);
                     }
                     if key.current() {
-                        engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::SkyLight)));
+                        let light = level_light::relight::SkyLight { sun: sky_sun.is_some() };
+                        engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::SkyLight(light))));
                     }
                 }
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: Dynamic cannot draw the live sky term ({why}); it draws retail's lightmaps here", key.map, key.index),

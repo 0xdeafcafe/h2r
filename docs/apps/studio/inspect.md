@@ -363,6 +363,7 @@ the named stage builds its uniforms.
 | `gi.exposure`, `gi.exposure.auto`, `gi.shoulder` (built) | 1, 1, 0.8 | under Dynamic, the light's exposure, auto exposure on, and where the light rolls off towards 1.5 (0 none) | `native_render::live_bounce`, `xps_lm_expose` | nothing |
 | `gi.view` (built) | 0 | under Dynamic, one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure as grey | `native_render::live_bounce` | nothing |
 | `gi.attached` (built) | 1 | under Dynamic, the attached lights' (flashlights') strength in the solve, 0 none to 8 | `native_render::live_bounce` | nothing |
+| `nobake.sun`, `nobake.sky` (built) | 0.9, 1.4 | under Dynamic on a BSP with no bundle, the sky sun's strength in page units and the sky term's gain (both **Guess**; [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "No bake") | `native_render::nobake` | nothing |
 | `vol.on`, `vol.vr` (built) | 1, 0 | under Dynamic, the froxel grid's haze and shafts, and the grid in VR ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Haze and shafts") | `native_render::volumes` | nothing |
 | `vol.density`, `vol.g` (built) | 1, 0.7 | under Dynamic, a scale of the haze's base extinction (0 to 16), and the medium's scattering anisotropy (±0.95), sun and lamps alike | `native_render::volumes` | nothing |
 | `vol.height`, `vol.planar` (built) | 40, 1 | under Dynamic, the haze's height scale over the level's floor (world units, 0 even), and the level's planar fog in the air (0 to 16) | `native_render::volumes` | nothing |
