@@ -1070,6 +1070,9 @@ pub(crate) fn run_with_theater(
     // The player's launch bakes the maps with no lightmaps of their state in
     // the background (game_render::auto_rebake); h2 serve and h2 run don't.
     agent_proto::rebake::offer_rebuild();
+    // The converted levels whose own lightmaps the rebuild imports again
+    // (gpu-lightmaps.md, "Rebuild at launch"): each game's side of its seam.
+    h3_convert::rebuild::register();
     let rebake_paths = (opts.disc.clone(), opts.data_root.clone(), out.clone());
     #[cfg(unix)]
     agent_proto::rebake::offer();

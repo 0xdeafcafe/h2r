@@ -625,8 +625,9 @@ not a lab job, which sets `H2_LAB_JOB_ID`), or any game with a `BakeEnv` and
 `lighting.background_rebuild` setting on (the Display page's Rebuild
 Lighting in the Background row, on by default;
 [switches.md](../../../runtime/switches.md#settings)) bakes, in the
-background, every disc map's BSPs that have no bundle of their state. A
-first launch has none; a new `BAKE_VERSION`
+background, every disc map's BSPs that have no bundle of their state, and
+every converted level (a game's own levels, "Converted levels" below) whose
+imported lighting is missing or outdated. A first launch has none; a new `BAKE_VERSION`
 (`crates/formats/level-packs/src/lightmap_recipe.rs`) changes every state
 hash, so every BSP is baked again. When every bundle is current nothing
 runs and nothing is drawn.
@@ -655,7 +656,9 @@ runs and nothing is drawn.
 | Part | How |
 |---|---|
 | What needs a bake | a BSP whose bundle at `path_for(<data>, map, bsp, state hash)` does not read, is of a lower tier than the recipe's bake keeps (Preview keeps the Standard that replaces it), or has no live bounce beside it of its own (`level_light::auto_rebake::keeps`, as `h2 lighting lightmaps --resume` keeps one). A BSP whose state hash can't be taken, or a map that does not open, is skipped with a log line |
-| Order | the map loaded at the scan first; then the multiplayer maps and then the campaign, each in the order of the main menu's levels lists the game shows (`tags::ui_levels::read_mp` by its sort order, `read_campaign` in play order), which also name the maps on the card; a disc map the lists don't name goes after all of them by its file's stem, named by it, with a log line (`auto_rebake::order`, `display_name`). A map the player loads while the rebuild runs has its BSPs baked next (`Run::prefer`) |
+| Converted levels | a game registers a `level_light::auto_rebake::ImportSource` at startup (`h3_convert::rebuild::register`, called by `h2 play`); the engine names no game. The source says which converted levels are installed (`maps`, by the name the game serves them as), whether each one's import bundles are current (`state`), the `h2` arguments that import only its lightmaps (`import_args`) and the state hash of the import our bake is fitted to (`import_hash`). A level whose import is missing or of an older bundle layout (`BundleError::Outdated`) is planned as an Import item, then its BSPs: they are fitted to the import ([Other games](#other-games)), so they are scanned after the import ends and queued behind it (`Run::extend`). A level with a current import is scanned like a disc map, its bundle named by `lightmap_recipe::fitted_state(base, import hash)`; a BSP with no import is left out |
+| Order | the map loaded at the scan first; then the multiplayer maps and then the campaign, each in the order of the main menu's levels lists the game shows (`tags::ui_levels::read_mp` by its sort order, `read_campaign` in play order), which also name the maps on the card; a disc map the lists don't name goes after all of them by its file's stem, named by it, with a log line (`auto_rebake::order`, `display_name`); the converted levels, which the lists never name, go after the disc maps by name (`auto_rebake::with_converted`). A map the player loads while the rebuild runs has its BSPs baked next (`Run::prefer`) |
+| An import | the child `h2 import <game> --map <stem> --lightmaps-only --data --disc` at nice 10 (`game_render::auto_rebake::import_one`): it writes only the level's lightmap bundles and removes the ones they supersede, and opens no tag store ([`h2 import halo3`](../../../games/h3/lighting.md#the-bundle)). It has no progress of its own: the bar holds while it runs, its time stays out of the bake mean (`Run::ended`), and it is not restarted when a level starts. A failure is listed in `failed` with the child's last lines and tried again at the next launch |
 | One BSP at a time | each BSP is one `rebake_job` bake ([Rebake from the game](#rebake-from-the-game)) of `--bsp N --memory low --resume` at nice 10: the BSP draws retail lightmaps until it is baked, and when it is the BSP on screen its world reloads with the new bundle; any other takes its bundle at its next load. A `lighting.rebake` or Dynamic's own bake goes first; the rebuild waits for it |
 | GPU share | taken at each BSP's start from the game's phase (`auto_rebake::share_for`): `full` on the main menu, in a lobby and while a level loads; `low` (paced, [Rebake from the game](#rebake-from-the-game)) while a level is played or in a cutscene. A `full` bake still running when a level starts is stopped and started again at `low` (`Run::restart_due`); a transport the stopped bake had finished tracing is in its cache beside the bundle and is not traced again. A `low` bake carries on into the menus and the next BSP takes `full` |
 | Phase | each frame's start (`At::FrameStart`): a load running (`render_bridge::load_progress`), else the active game's mode (`level_boot::active_mode`: campaign or multiplayer is a level), and in a level the cinematic globals' `+5` |
@@ -684,7 +687,10 @@ track and fill, the body font) in the title-safe bottom right:
 The bar is the BSPs ended and the one baking's part
 (`Run::fraction`); the time left is the baking BSP's own estimate and each
 BSP after it at the mean time the baked ones took (`Run::seconds_left`).
-Paused, the time line reads Paused and the prompt Resume.
+Paused, the time line reads Paused and the prompt Resume. While a
+converted level's import runs the map line adds what is imported: "Map 41
+of 42: Guardian (importing Halo 3 lighting)", the label the source gives
+(`ImportSource::label`).
 
 **In a level.** Bare text in the bottom right, "Updating lighting 34%",
 shown for 4 s (fading over the last second) when a level starts and again

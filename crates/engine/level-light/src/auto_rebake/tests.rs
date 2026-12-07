@@ -9,7 +9,45 @@ fn scanned(map: &str, bsp: u16, bundle: Bundle) -> Scanned {
 }
 
 fn item(map: &str, bsp: u16) -> Item {
-    Item { map: map.into(), bsp }
+    Item::bake(map, bsp)
+}
+
+fn import(map: &str) -> Import {
+    Import { map: map.into(), label: "Invented lighting".into() }
+}
+
+/// An invented game's converted levels: `maps` with their import state.
+struct Invented {
+    name: &'static str,
+    maps: Vec<(&'static str, ImportState)>,
+}
+
+impl ImportSource for Invented {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn label(&self) -> &'static str {
+        "Invented lighting"
+    }
+    fn maps(&self, _: &Path) -> Vec<String> {
+        self.maps.iter().map(|(m, _)| (*m).to_owned()).collect()
+    }
+    fn state(&self, _: &Path, map: &str) -> ImportState {
+        self.maps.iter().find(|(m, _)| *m == map).map_or(ImportState::Missing, |(_, s)| *s)
+    }
+    fn import_args(&self, map: &str, _: &Path, data: &Path) -> Vec<OsString> {
+        vec!["import".into(), "invented".into(), "--map".into(), map.into(), "--lightmaps-only".into(), "--data".into(), data.into()]
+    }
+    fn import_hash(&self, _: &Path, _: u16, _: u32) -> Option<content_hash::Sha256> {
+        None
+    }
+}
+
+fn invented() -> Vec<Arc<dyn ImportSource>> {
+    vec![Arc::new(Invented {
+        name: "invented",
+        maps: vec![("zeta", ImportState::Missing), ("alpha", ImportState::Current), ("mid", ImportState::Missing)],
+    })]
 }
 
 fn disc() -> Vec<Level> {
@@ -103,17 +141,17 @@ fn the_plan_takes_the_missing_bsps_and_nothing_when_all_are_current() {
         scanned("03a_oldmombasa", 0, Bundle::Missing),
         scanned("03a_oldmombasa", 2, Bundle::Current),
     ];
-    assert_eq!(plan(true, &maps, &scan), [item("03a_oldmombasa", 0), item("03a_oldmombasa", 1), item("zanzibar", 0)]);
+    assert_eq!(plan(true, &maps, &scan, &[]), [item("03a_oldmombasa", 0), item("03a_oldmombasa", 1), item("zanzibar", 0)]);
     let fresh = [scanned("ascension", 0, Bundle::Current), scanned("zanzibar", 0, Bundle::Current)];
-    assert!(plan(true, &maps, &fresh).is_empty(), "nothing stale: nothing runs");
-    assert!(plan(true, &maps, &[]).is_empty());
+    assert!(plan(true, &maps, &fresh, &[]).is_empty(), "nothing stale: nothing runs");
+    assert!(plan(true, &maps, &[], &[]).is_empty());
 }
 
 /// The setting off plans nothing, whatever is missing.
 #[test]
 fn the_setting_off_plans_nothing() {
     let maps = vec!["zanzibar".to_owned()];
-    assert!(plan(false, &maps, &[scanned("zanzibar", 0, Bundle::Missing)]).is_empty());
+    assert!(plan(false, &maps, &[scanned("zanzibar", 0, Bundle::Missing)], &[import("zanzibar")]).is_empty());
 }
 
 /// A bundle stands for the recipe's bake when its tier is the bake's or
@@ -206,7 +244,7 @@ fn a_killed_run_resumes_and_a_loaded_map_goes_first() {
         scanned("ascension", 1, held(Some("preview"))),
         scanned("zanzibar", 0, held(None)),
     ];
-    let mut run = Run::new(plan(true, &maps, &scan));
+    let mut run = Run::new(plan(true, &maps, &scan, &[]));
     assert_eq!(run.queue, [item("ascension", 1), item("zanzibar", 0)]);
     run.prefer("ZANZIBAR");
     assert_eq!(run.queue, [item("zanzibar", 0), item("ascension", 1)]);
@@ -280,4 +318,80 @@ fn the_corner_line_comes_and_goes() {
     // Ending in the menus says it there.
     let mut m = Corner::default();
     assert_eq!(m.tick(0.0, Phase::Menu, 100, 2, true).map(|l| l.text), Some("Lighting updated".into()));
+}
+
+/// A converted level whose import is missing or outdated is imported before
+/// its BSPs bake; a current one plans only its own missing bakes, and a
+/// map with nothing stale plans nothing.
+#[test]
+fn a_stale_import_is_planned_before_its_bakes_and_a_current_one_is_not() {
+    let sources = invented();
+    let conv = converted(&sources, Path::new("data"));
+    let maps = with_converted(vec!["zanzibar".to_owned()], &conv);
+    let scan = [
+        scanned("zanzibar", 0, Bundle::Missing),
+        scanned("alpha", 0, Bundle::Missing),
+        scanned("zeta", 0, Bundle::Missing),
+        scanned("zeta", 1, Bundle::Missing),
+    ];
+    let planned = plan(true, &maps, &scan, &imports_needed(&conv));
+    assert_eq!(
+        planned,
+        [
+            item("zanzibar", 0),
+            item("alpha", 0),
+            Item::import("mid", "Invented lighting"),
+            Item::import("zeta", "Invented lighting"),
+            item("zeta", 0),
+            item("zeta", 1),
+        ],
+        "alpha's import is current: only its bake; mid and zeta import first, then bake"
+    );
+    let current = [Converted { state: ImportState::Current, ..conv[0].clone() }];
+    assert!(imports_needed(&current).is_empty());
+    assert!(plan(true, &["alpha".to_owned()], &[scanned("alpha", 0, Bundle::Current)], &imports_needed(&current)).is_empty());
+}
+
+/// Converted levels come after the disc's maps, by name, though the levels
+/// list does not name them, and a disc map of the same name is not doubled.
+#[test]
+fn converted_levels_follow_the_disc_maps_by_name() {
+    let conv = converted(&invented(), Path::new("data"));
+    assert_eq!(conv.iter().map(|c| c.map.as_str()).collect::<Vec<_>>(), ["alpha", "mid", "zeta"]);
+    let maps = with_converted(["zanzibar", "MID"].map(String::from).into(), &conv);
+    assert_eq!(maps, ["zanzibar", "MID", "alpha", "zeta"]);
+}
+
+/// The registry keeps each source once, by name, and hands them back.
+#[test]
+fn the_import_registry_takes_a_source_once() {
+    let before = import_sources().len();
+    register_import_source(Arc::new(Invented { name: "invented-registry", maps: vec![("beta", ImportState::Current)] }));
+    register_import_source(Arc::new(Invented { name: "invented-registry", maps: vec![] }));
+    let all = import_sources();
+    assert_eq!(all.len(), before + 1);
+    let mine = all.iter().find(|s| s.name() == "invented-registry").unwrap();
+    assert_eq!(mine.maps(Path::new("data")), ["beta"]);
+    let args = mine.import_args("beta", Path::new("disc"), Path::new("data"));
+    assert!(args.iter().any(|a| a == "--lightmaps-only"));
+}
+
+/// The card says a level's lighting is importing while its import runs; the
+/// bakes the import finds are queued after it and counted.
+#[test]
+fn the_card_says_importing_and_the_import_adds_its_bakes() {
+    let mut run = Run::new(vec![item("zanzibar", 0), Item::import("guardian", "Halo 3 lighting")]);
+    run.names = vec![listed("guardian", "Guardian", Kind::Multiplayer)];
+    run.next(Phase::Menu, 0.0);
+    run.ended(Outcome::Baked, 1.0);
+    let (it, _) = run.next(Phase::Menu, 1.0).unwrap();
+    assert!(it.is_import());
+    assert_eq!(card(&run).unwrap().map_line, "Map 2 of 2: Guardian (importing Halo 3 lighting)");
+    assert!(!run.restart_due(Phase::Playing), "an import is not restarted for a level");
+    run.extend(vec![item("guardian", 0), item("guardian", 1), item("guardian", 0)]);
+    assert_eq!(run.total, 4, "the duplicate is not counted twice");
+    assert!(!run.ended(Outcome::Baked, 5.0), "the map has its bakes still queued");
+    assert_eq!(run.json()["queued"][0]["import"], false);
+    run.next(Phase::Menu, 5.0);
+    assert_eq!(card(&run).unwrap().map_line, "Map 2 of 2: Guardian");
 }

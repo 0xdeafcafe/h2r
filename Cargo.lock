@@ -4744,6 +4744,7 @@ dependencies = [
  "h3-map",
  "h3-render",
  "h3-tags",
+ "level-light",
  "level-packs",
  "light-bake",
  "map",

@@ -1,6 +1,7 @@
 //! The background rebuild's pure parts (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "Rebuild at launch"): which disc maps' BSPs need a bake ([`order`],
-//! [`plan`], [`keeps`]), how much of the GPU each bake takes by the game's
+//! [`plan`], [`keeps`]) and which converted levels need their own lightmaps
+//! imported again first ([`ImportSource`], [`converted`]), how much of the GPU each bake takes by the game's
 //! phase ([`share_for`]), the run's queue and progress across every BSP
 //! ([`Run`]), and what the main menu's card and the level's corner line say
 //! ([`card`], [`Corner`]). `game-render`'s `auto_rebake` drives them with the
@@ -15,6 +16,9 @@
 //!  all ended ──> "Lighting updated" once
 //! ```
 use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::path::Path;
+use std::sync::{Arc, RwLock};
 
 use level_packs::lightmap_recipe::Tier;
 use serde_json::{Value, json};
@@ -133,22 +137,152 @@ pub struct Scanned {
     pub bundle: Bundle,
 }
 
-/// One BSP to bake.
+/// What one queued item does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Bakes the BSP.
+    Bake,
+    /// Re-imports the converted level's own lightmaps (the map's every BSP;
+    /// `Item::bsp` is 0): `label` names what, for the card ("Halo 3 lighting").
+    Import { label: String },
+}
+
+/// One thing the rebuild does: bake a BSP, or re-import a converted level's lightmaps.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     pub map: String,
     pub bsp: u16,
+    pub step: Step,
 }
 
-/// The BSPs to bake: every [`Bundle::Missing`] one of `maps`, in their
-/// order and then by BSP. Nothing with the setting off (`enabled`), and
-/// nothing when every bundle is current.
-pub fn plan(enabled: bool, maps: &[String], scanned: &[Scanned]) -> Vec<Item> {
+impl Item {
+    pub fn bake(map: &str, bsp: u16) -> Item {
+        Item { map: map.to_owned(), bsp, step: Step::Bake }
+    }
+
+    pub fn import(map: &str, label: &str) -> Item {
+        Item { map: map.to_owned(), bsp: 0, step: Step::Import { label: label.to_owned() } }
+    }
+
+    pub fn is_import(&self) -> bool {
+        matches!(self.step, Step::Import { .. })
+    }
+}
+
+/// A converted level whose import must be redone, before its BSPs bake.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Import {
+    pub map: String,
+    pub label: String,
+}
+
+/// Where a converted level's own lightmap import stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ImportState {
+    /// Every BSP has an import bundle this build reads.
+    Current,
+    /// None, or one of an older layout (`BundleError::Outdated`).
+    Missing,
+}
+
+/// A game's converted levels, whose lightmaps are imported from the game's
+/// own data and which our bake fits to (docs/engine/native-render/lighting/gpu-lightmaps.md,
+/// "Rebuild at launch"). A game crate implements it and registers it at
+/// startup ([`register_import_source`]); the rebuild names no game.
+pub trait ImportSource: Send + Sync {
+    /// Who it is, for the log.
+    fn name(&self) -> &'static str;
+    /// What the import is, for the card ("Halo 3 lighting").
+    fn label(&self) -> &'static str;
+    /// The converted levels installed under `data`, by the name the game serves them as.
+    fn maps(&self, data: &Path) -> Vec<String>;
+    /// Whether `map`'s import under `data` is current.
+    fn state(&self, data: &Path, map: &str) -> ImportState;
+    /// The `h2` arguments that re-import only `map`'s lightmaps.
+    fn import_args(&self, map: &str, disc: &Path, data: &Path) -> Vec<OsString>;
+    /// The state hash of the import our bake of BSP `bsp` (of structure
+    /// checksum `structure_checksum`) is fitted to, `None` with no import:
+    /// the bake's bundle is named by it (`lightmap_recipe::fitted_state`).
+    fn import_hash(&self, data: &Path, bsp: u16, structure_checksum: u32) -> Option<content_hash::Sha256>;
+}
+
+static IMPORT_SOURCES: RwLock<Vec<Arc<dyn ImportSource>>> = RwLock::new(Vec::new());
+
+/// Adds `source` to the ones the rebuild asks. Each game's `register()`
+/// calls this once; a second source of the same name is ignored.
+pub fn register_import_source(source: Arc<dyn ImportSource>) {
+    let mut s = IMPORT_SOURCES.write().unwrap_or_else(|e| e.into_inner());
+    if !s.iter().any(|o| o.name() == source.name()) {
+        s.push(source);
+    }
+}
+
+/// The registered sources, in registration order.
+pub fn import_sources() -> Vec<Arc<dyn ImportSource>> {
+    IMPORT_SOURCES.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// One converted level the sources own.
+#[derive(Clone)]
+pub struct Converted {
+    pub map: String,
+    pub label: &'static str,
+    pub state: ImportState,
+    pub source: Arc<dyn ImportSource>,
+}
+
+/// Every converted level `sources` own under `data`, by name, once each.
+pub fn converted(sources: &[Arc<dyn ImportSource>], data: &Path) -> Vec<Converted> {
+    let mut out: Vec<Converted> = Vec::new();
+    for s in sources {
+        for map in s.maps(data) {
+            if out.iter().any(|c| c.map.eq_ignore_ascii_case(&map)) {
+                continue;
+            }
+            let state = s.state(data, &map);
+            out.push(Converted { map, label: s.label(), state, source: s.clone() });
+        }
+    }
+    out.sort_by_key(|c| c.map.to_ascii_lowercase());
+    out
+}
+
+/// `maps` (the disc's, in their order) and then the converted levels not
+/// among them, by name: a converted level is planned though the main
+/// menu's list does not name it.
+pub fn with_converted(mut maps: Vec<String>, converted: &[Converted]) -> Vec<String> {
+    for c in converted {
+        if !maps.iter().any(|m| m.eq_ignore_ascii_case(&c.map)) {
+            maps.push(c.map.clone());
+        }
+    }
+    maps
+}
+
+/// The converted levels whose import is missing or outdated.
+pub fn imports_needed(converted: &[Converted]) -> Vec<Import> {
+    converted
+        .iter()
+        .filter(|c| c.state == ImportState::Missing)
+        .map(|c| Import { map: c.map.clone(), label: c.label.to_owned() })
+        .collect()
+}
+
+/// The work to do: for each of `maps` in their order, its import first
+/// when `imports` names it, then its [`Bundle::Missing`] BSPs by BSP.
+/// Nothing with the setting off (`enabled`), and nothing when every import
+/// and bundle is current. A level whose import is redone has no scan
+/// before it (its bundles are fitted to the import), so its BSPs are
+/// added when the import ends ([`Run::extend`]).
+pub fn plan(enabled: bool, maps: &[String], scanned: &[Scanned], imports: &[Import]) -> Vec<Item> {
     if !enabled {
         return Vec::new();
     }
     let mut out = Vec::new();
     for map in maps {
+        if let Some(i) = imports.iter().find(|i| i.map.eq_ignore_ascii_case(map)) {
+            out.push(Item::import(map, &i.label));
+        }
         let mut bsps: Vec<u16> = scanned
             .iter()
             .filter(|s| s.map.eq_ignore_ascii_case(map) && s.bundle == Bundle::Missing)
@@ -156,7 +290,7 @@ pub fn plan(enabled: bool, maps: &[String], scanned: &[Scanned]) -> Vec<Item> {
             .collect();
         bsps.sort_unstable();
         bsps.dedup();
-        out.extend(bsps.into_iter().map(|bsp| Item { map: map.clone(), bsp }));
+        out.extend(bsps.into_iter().map(|bsp| Item::bake(map, bsp)));
     }
     out
 }
@@ -300,6 +434,24 @@ impl Run {
         self.current.is_none() && self.queue.is_empty()
     }
 
+    /// Adds `items` (a map's BSPs, found after its import) after the map's
+    /// other queued items, leaving out one queued or running already, and
+    /// counts them.
+    pub fn extend(&mut self, items: Vec<Item>) {
+        for item in items {
+            let same = |i: &Item| i.map.eq_ignore_ascii_case(&item.map) && i.bsp == item.bsp && i.step == item.step;
+            if self.queue.iter().any(same) || self.current.as_ref().is_some_and(|c| same(&c.item)) {
+                continue;
+            }
+            if !self.maps.iter().any(|m| m.eq_ignore_ascii_case(&item.map)) {
+                self.maps.push(item.map.clone());
+            }
+            let at = self.queue.iter().rposition(|i| i.map.eq_ignore_ascii_case(&item.map)).map_or(0, |p| p + 1);
+            self.queue.insert(at, item);
+            self.total += 1;
+        }
+    }
+
     /// The player loaded `map`: its BSPs still queued bake next, in order.
     pub fn prefer(&mut self, map: &str) {
         let (mut mine, rest): (VecDeque<Item>, VecDeque<Item>) = self.queue.drain(..).partition(|i| i.map.eq_ignore_ascii_case(map));
@@ -330,7 +482,7 @@ impl Run {
     /// Whether the current bake must stop to start again at the low
     /// share: it takes all of the GPU and a level is up.
     pub fn restart_due(&self, phase: Phase) -> bool {
-        phase.in_level() && self.current.as_ref().is_some_and(|c| c.share == Share::Full)
+        phase.in_level() && self.current.as_ref().is_some_and(|c| c.share == Share::Full && !c.item.is_import())
     }
 
     /// The current BSP ended as `outcome`. A stopped one is queued first
@@ -343,6 +495,8 @@ impl Run {
                 self.queue.push_front(c.item);
                 return false;
             }
+            // An import's time is not a bake's: it stays out of the estimate.
+            Outcome::Baked if c.item.is_import() => {}
             Outcome::Baked => self.baked_seconds.push((now - c.started).max(0.0)),
             Outcome::Failed(why) => self.failed.push((c.item.clone(), why)),
         }
@@ -424,7 +578,8 @@ impl Run {
             "bsp_percent": c.map(|c| (c.frac * 100.0).floor() as u8),
             "percent": self.percent(),
             "seconds_left": self.seconds_left(),
-            "queued": self.queue.iter().map(|i| json!({"map": i.map, "bsp": i.bsp})).collect::<Vec<_>>(),
+            "importing": c.map(|c| c.item.is_import()),
+            "queued": self.queue.iter().map(|i| json!({"map": i.map, "bsp": i.bsp, "import": i.is_import()})).collect::<Vec<_>>(),
             "failed": self.failed.iter().map(|(i, why)| json!({"map": i.map, "bsp": i.bsp, "error": why})).collect::<Vec<_>>(),
         })
     }
@@ -486,7 +641,13 @@ pub fn card(run: &Run) -> Option<Card> {
         return None;
     }
     let map_line = match run.map_at() {
-        Some((n, map)) => format!("Map {n} of {}: {}", run.maps.len(), display_name(map, &run.names)),
+        Some((n, map)) => {
+            let what = match run.current.as_ref().map(|c| &c.item.step) {
+                Some(Step::Import { label }) => format!(" (importing {label})"),
+                _ => String::new(),
+            };
+            format!("Map {n} of {}: {}{what}", run.maps.len(), display_name(map, &run.names))
+        }
         None => String::new(),
     };
     let time_line = if run.paused { "Paused".to_owned() } else { time_left(run.seconds_left()) };

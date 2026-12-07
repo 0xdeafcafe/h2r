@@ -83,6 +83,7 @@ static HELP: Help = Help {
         ("--disc <ISO>", "the Halo 2 disc (default: $H2_DISC, else beside the Halo 3 disc, else disc/halo2.iso)"),
         ("--force", "convert maps again, even one already imported"),
         ("--dry-run", "say what would be imported; write nothing"),
+        ("--lightmaps-only", "write only each BSP's lightmap bundles; no tag, store or pack is touched"),
     ],
     sections: &[
         ("ARGUMENTS", &[("HALO3_ISO", "the Halo 3 disc (default: disc/halo3.iso)")]),
@@ -96,7 +97,7 @@ static HELP: Help = Help {
         ),
         ("EXIT STATUS", &[("0", "every map imported"), ("1", "a map could not be imported")]),
     ],
-    examples: &["h2 import halo3", "h2 import halo3 --map guardian --dry-run"],
+    examples: &["h2 import halo3", "h2 import halo3 --map guardian --dry-run", "h2 import halo3 --map guardian --lightmaps-only"],
     see: &[],
 };
 
@@ -288,17 +289,20 @@ pub struct Args {
     pub force: bool,
     /// `--dry-run`.
     pub dry_run: bool,
+    /// `--lightmaps-only`: [`import_lightmaps`].
+    pub lightmaps_only: bool,
 }
 
 /// Parses the arguments after `h2 import halo3`.
 pub fn parse(args: &[String]) -> Result<Args, String> {
     let mut a =
-        Args { iso: None, data: None, disc: None, maps: Vec::new(), force: false, dry_run: false };
+        Args { iso: None, data: None, disc: None, maps: Vec::new(), force: false, dry_run: false, lightmaps_only: false };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--force" => a.force = true,
             "--dry-run" => a.dry_run = true,
+            "--lightmaps-only" => a.lightmaps_only = true,
             "--map" => a.maps.push(it.next().ok_or("--map needs a map name")?.to_ascii_lowercase()),
             "--data" => a.data = Some(it.next().ok_or("--data needs a folder")?.into()),
             "--disc" => a.disc = Some(it.next().ok_or("--disc needs a Halo 2 disc")?.into()),
@@ -327,18 +331,26 @@ pub fn run(args: &[String]) -> Result<()> {
             let beside = iso.with_file_name("halo2.iso");
             if beside.is_file() { beside } else { crate::repo_root().join("disc").join("halo2.iso") }
         });
-    let sum = import(
-        &Request {
-            iso: &iso,
-            data: &data,
-            h2_disc: &h2_disc,
-            maps: &maps,
-            content: &content_dir,
-            force: a.force,
-            dry_run: a.dry_run,
-        },
-        &mut |s| println!("{s}"),
-    )?;
+    let req = Request {
+        iso: &iso,
+        data: &data,
+        h2_disc: &h2_disc,
+        maps: &maps,
+        content: &content_dir,
+        force: a.force,
+        dry_run: a.dry_run,
+    };
+    if a.lightmaps_only {
+        let sum = import_lightmaps(&req, &mut |s| println!("{s}"))?;
+        let failed: Vec<String> =
+            sum.maps.iter().filter_map(|m| m.failed.as_ref().map(|why| format!("{}: {why}", m.stem))).collect();
+        println!("{} map(s) had their lightmaps imported", sum.maps.iter().filter(|m| m.failed.is_none()).count());
+        if !failed.is_empty() {
+            return Err(anyhow!("{} map(s) not imported:\n  {}", failed.len(), failed.join("\n  ")));
+        }
+        return Ok(());
+    }
+    let sum = import(&req, &mut |s| println!("{s}"))?;
     let errors: usize = sum.maps.iter().map(|m| m.errors.len() + m.level.unmapped.len()).sum();
     let entered: Vec<&str> =
         sum.maps.iter().filter(|m| m.level.entered).map(|m| m.stem.as_str()).collect();
@@ -402,6 +414,54 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     store.commit().map_err(|e| anyhow!("{e}"))?;
     Ok(sum)
+}
+
+/// `h2 import halo3 --lightmaps-only`: each map's structure BSPs' lighting
+/// as lightmap bundles (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`,
+/// [`lightmaps`]) and nothing else: no tag store, pack or level entry is
+/// opened or written, so a bundle format change is redone without the
+/// conversion (the launch rebuild's re-import, docs/games/h3/lighting.md,
+/// "The bundle"). A bundle that does not write fails its map. `Err` only
+/// when the disc is unreadable.
+pub fn import_lightmaps(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
+    crate::safe_out::protect(r.iso);
+    let open = |stem: &str| {
+        let open_image = || File::open(r.iso).map(BufReader::new);
+        disc::open_set(open_image, stem).with_context(|| format!("opening {stem} and its shared maps from {}", r.iso.display()))
+    };
+    Ok(lightmaps_only(r.maps, r.data, r.dry_run, open, say))
+}
+
+/// [`import_lightmaps`] over `open`, which gives a map's set by stem.
+fn lightmaps_only<R: std::io::Read + std::io::Seek>(
+    maps: &[String],
+    data: &Path,
+    dry_run: bool,
+    mut open: impl FnMut(&str) -> Result<h3_map::resource::MapSet<R>>,
+    say: &mut dyn FnMut(String),
+) -> Summary {
+    if dry_run {
+        for m in maps {
+            say(format!("would import {m}'s lightmaps into {}", data.join(level_packs::lightmap_bundle::DIRECTORY).display()));
+        }
+        return Summary::default();
+    }
+    let maps = each_map(maps, say, |stem, say| {
+        let mut set = open(stem)?;
+        let bsps = structure::bsp_names(&mut set).map_err(|e| anyhow!("{stem}: the structure BSPs do not list: {e}"))?.len();
+        let mut report = MapReport { stem: stem.to_ascii_lowercase(), ..MapReport::default() };
+        lightmaps(data, &report.stem.clone(), &mut set, bsps, &mut report);
+        for l in &report.lightmaps {
+            say(format!("  {l}"));
+        }
+        if !report.errors.is_empty() {
+            let why: Vec<String> = report.errors.iter().map(|(_, why)| why.clone()).collect();
+            return Err(anyhow!("{} of {bsps} BSP(s) not written: {}", why.len(), why.join("; ")));
+        }
+        say(format!("{}: {} lightmap bundle(s) written", report.stem, report.lightmaps.len()));
+        Ok(report)
+    });
+    Summary { maps }
 }
 
 /// Runs `one` for each map in order. A map whose `one` fails or panics is a

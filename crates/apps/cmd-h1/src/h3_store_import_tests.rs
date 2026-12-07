@@ -519,3 +519,39 @@ fn disc_every_multiplayer_map_is_listed_with_its_menu_data() {
         eprintln!("{m}: {}", menu.info.names["en"]);
     }
 }
+
+type NoSet = h3_map::resource::MapSet<std::io::Cursor<Vec<u8>>>;
+
+#[test]
+fn lightmaps_only_is_a_switch_that_reads_no_other_argument() {
+    let a = parse(&s(&["--map", "guardian", "--lightmaps-only"])).unwrap();
+    assert!(a.lightmaps_only && !a.force && !a.dry_run);
+    assert!(!parse(&s(&["--map", "guardian"])).unwrap().lightmaps_only);
+}
+
+/// The lightmaps-only import writes bundles and nothing else: a dry run
+/// writes nothing, and a map whose disc does not open is a named failure
+/// with no store, tag or bundle folder made; the next map still runs.
+#[test]
+fn lightmaps_only_writes_no_store_and_names_a_map_it_cannot_open() {
+    let data = tempfile::tempdir().unwrap();
+    let mut said = Vec::new();
+    let dry = lightmaps_only(&s(&["guardian"]), data.path(), true, |_| -> Result<NoSet> { unreachable!("a dry run opens nothing") }, &mut |l| said.push(l));
+    assert!(dry.maps.is_empty());
+    assert!(said[0].starts_with("would import guardian's lightmaps into"), "{said:?}");
+
+    let mut asked = Vec::new();
+    let sum = lightmaps_only(
+        &s(&["guardian", "riverworld"]),
+        data.path(),
+        false,
+        |stem| -> Result<NoSet> {
+            asked.push(stem.to_owned());
+            Err(anyhow!("no disc"))
+        },
+        &mut |_| {},
+    );
+    assert_eq!(asked, s(&["guardian", "riverworld"]));
+    assert!(sum.maps.iter().all(|m| m.failed.as_deref().is_some_and(|w| w.contains("no disc"))), "{:?}", sum.maps);
+    assert_eq!(std::fs::read_dir(data.path()).unwrap().count(), 0, "nothing was written");
+}
