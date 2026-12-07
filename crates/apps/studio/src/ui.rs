@@ -39,6 +39,7 @@ mod props;
 mod areas;
 mod layers;
 pub mod map_list;
+mod model_edit;
 mod modeling;
 mod uv;
 pub(crate) mod outliner;
@@ -528,6 +529,11 @@ impl Studio {
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
             history::window(ui, app, &mut self.history, &mut actions);
         }
+        {
+            let _t = span("ui.model_edit");
+            // The model editor, while a model section is in edit mode.
+            model_edit::window(ui, app, &mut self.modeling.model_edit, gpu, &mut self.map_list, &mut actions);
+        }
         self.modals(ui, app, &mut actions);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         if scope_changed || !actions.is_empty()
@@ -760,7 +766,11 @@ impl Studio {
                     | C::Home
                     | C::PreviewInGame
             );
-            if popup && !everywhere {
+            // The model editor has the plain keys while the pointer is
+            // over it or its modal runs (Esc cancels the modal, Backspace
+            // edits its number, Home frames the model): only the rows
+            // live everywhere run.
+            if (popup || self.modeling.model_edit.has_keys()) && !everywhere {
                 continue;
             }
             match command {
@@ -885,6 +895,11 @@ impl Studio {
             }
         }
         if typing || !map {
+            return;
+        }
+        // The model editor has them while the pointer is over it or its
+        // modal G, R or S runs (docs/apps/studio/model-editor.md, "Keys").
+        if self.modeling.model_edit.has_keys() {
             return;
         }
         // Edit mode has the keys: the Blender preset on the open mesh

@@ -46,6 +46,9 @@ pub struct ModelingPanel {
     /// The collision box's corners, world units.
     box_lo: [f32; 3],
     box_hi: [f32; 3],
+    /// The model editor window (`ui::model_edit`), open while a model
+    /// section is in edit mode.
+    pub(super) model_edit: super::model_edit::ModelEditor,
 }
 
 impl Default for ModelingPanel {
@@ -60,6 +63,7 @@ impl Default for ModelingPanel {
             delta: [0.0; 3],
             box_lo: [0.0; 3],
             box_hi: [0.0; 3],
+            model_edit: Default::default(),
         }
     }
 }

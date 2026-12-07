@@ -646,6 +646,11 @@ pub mod method {
     pub const MESH_OPS: &str = "mesh.ops";
     pub const MESH_APPLY: &str = "mesh.apply";
     pub const MESH_SCULPT: &str = "mesh.sculpt";
+    // The model editor (docs/apps/studio/model-editor.md, "Agent API").
+    pub const MESH_OPEN: &str = "mesh.open";
+    pub const MESH_OP: &str = "mesh.op";
+    pub const MESH_STATS: &str = "mesh.stats";
+    pub const MESH_SAVE: &str = "mesh.save";
 
     // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";

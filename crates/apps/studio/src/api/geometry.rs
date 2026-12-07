@@ -7,7 +7,7 @@
 
 use agent_proto::RpcError;
 use geometry_edit::Target;
-use geometry_edit::mesh_edit::{Brush, Falloff, MeshOp, SelectHow, SelectMode, Stroke};
+use geometry_edit::mesh_edit::{Brush, Falloff, MeshOp, SelectMode, Stroke};
 use map::TagId;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
@@ -20,6 +20,7 @@ use crate::app::{Action, Refused};
 
 #[path = "mesh.rs"]
 mod mesh;
+mod model_edit;
 mod physics;
 
 /// The Modeling tool's provider.
@@ -51,6 +52,10 @@ const METHODS: &[MethodDef] = &[
     mesh::PROJECT,
     mesh::UNWRAP,
     mesh::RETOPO,
+    model_edit::OPEN,
+    model_edit::OP,
+    model_edit::STATS,
+    model_edit::SAVE,
     physics::SHAPES,
     physics::SET,
     def(
@@ -125,9 +130,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MESH_SELECT,
-        "Select elements of the mode's kind: `ids` with `op` (set, add, remove, toggle; default set), or `all`, `none` or `invert`",
-        r#"{"ids?":"[integer]","op?":"set|add|remove|toggle","all?":"boolean","none?":"boolean","invert?":"boolean","target?":"string"}"#,
-        r#"{"target":"string","selected":"integer"}"#,
+        "Select elements of the mode's kind, as one undo step: `mode` (vert, edge, face) first when given, then `ids` or a world `box` ({min, max}: a vertex inside, an edge or face with every corner inside) with `op` (set, add, remove, toggle; default set), or `grow` (more, less, linked), or `all`, `none` or `invert`",
+        r#"{"mode?":"vert|edge|face","ids?":"[integer]","box?":"{min:[x,y,z],max:[x,y,z]}","grow?":"more|less|linked","op?":"set|add|remove|toggle","all?":"boolean","none?":"boolean","invert?":"boolean","target?":"string"}"#,
+        r#"{"target":"string","mode":"vert|edge|face","selected":"integer","stats":"{verts,edges,faces,triangles,selected_verts,selected_edges,selected_faces}"}"#,
         r#"{"all":true}"#,
     ),
     def(
@@ -242,6 +247,8 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             mesh::call(app, method, p)
         }
         m::MODEL_PHYSICS_SHAPES | m::MODEL_PHYSICS_SET => physics::call(app, method, p),
+        m::MESH_OPEN | m::MESH_OP | m::MESH_STATS | m::MESH_SAVE => model_edit::call(app, method, p),
+        m::MESH_SELECT => model_edit::select(app, p),
         m::GEOMETRY_LIST => {
             let model = match p.opt_str("model")? {
                 Some(s) => Some(parse_tag(s)?),
@@ -475,44 +482,6 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             };
             apply(app, t, vec![MeshOp::Mode { mode }], None)?;
             Ok(json!({ "target": t.id(), "mode": mode_name(mode) }))
-        }
-        m::MESH_SELECT => {
-            let t = open_target(app, p)?;
-            let op = if p.bool("all")? {
-                MeshOp::SelectAll
-            } else if p.bool("none")? {
-                MeshOp::SelectNone
-            } else if p.bool("invert")? {
-                MeshOp::SelectInvert
-            } else {
-                let ids: Vec<u32> = match p.get("ids") {
-                    Some(v) => serde_json::from_value(v.clone())
-                        .map_err(|e| err(code::INVALID_PARAMS, format!("ids: {e}")))?,
-                    None => {
-                        return Err(err(code::INVALID_PARAMS, "give ids, all, none or invert"));
-                    }
-                };
-                let how = match p.opt_str("op")?.unwrap_or("set") {
-                    "set" => SelectHow::Set,
-                    "add" => SelectHow::Add,
-                    "remove" => SelectHow::Remove,
-                    "toggle" => SelectHow::Toggle,
-                    other => {
-                        return Err(err(
-                            code::INVALID_PARAMS,
-                            format!("op: {other:?} is not set, add, remove or toggle"),
-                        ));
-                    }
-                };
-                MeshOp::Select { ids, how }
-            };
-            apply(app, t, vec![op], None)?;
-            let selected = app
-                .modeling
-                .session
-                .mesh(t)
-                .map_or(0, |m| m.selection().len());
-            Ok(json!({ "target": t.id(), "selected": selected }))
         }
         m::MESH_TRANSFORM => {
             let t = open_target(app, p)?;

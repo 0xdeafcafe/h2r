@@ -49,6 +49,7 @@ pub mod inspect;
 pub mod light_inspect;
 pub mod light_sets;
 pub mod mesh_tool;
+pub mod model_edit;
 pub mod modeling;
 pub mod playtest;
 pub mod playtest_shown;

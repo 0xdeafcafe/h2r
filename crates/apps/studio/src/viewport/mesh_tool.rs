@@ -52,7 +52,7 @@ pub(crate) fn mesh_target(app: &App) -> Option<Target> {
 }
 
 /// The ImGui key a chord of the keymap names.
-fn imgui_key(name: &str) -> Option<Key> {
+pub(crate) fn imgui_key(name: &str) -> Option<Key> {
     Some(match name {
         "1" => Key::Key1,
         "2" => Key::Key2,
@@ -67,6 +67,7 @@ fn imgui_key(name: &str) -> Option<Key> {
         "J" => Key::J,
         "L" => Key::L,
         "M" => Key::M,
+        "N" => Key::N,
         "R" => Key::R,
         "S" => Key::S,
         "T" => Key::T,

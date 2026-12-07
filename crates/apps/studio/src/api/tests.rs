@@ -46,6 +46,7 @@ mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
 mod mesh_tool_tests;
+mod model_edit_tests;
 mod areas_tests;
 mod interact_tests;
 mod forge_tests;
@@ -621,6 +622,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::MESH_TRANSFORM
         | m::MESH_OPS
         | m::MESH_APPLY
+        | m::MESH_OPEN
+        | m::MESH_OP
+        | m::MESH_STATS
+        | m::MESH_SAVE
         | m::INSPECT_FACE
         | m::MESH_SCULPT => {
             // The invented textured map: one BSP (e1000004) whose one
@@ -635,10 +640,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             };
             std::fs::write(&map, bytes).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
-            if !matches!(name, m::GEOMETRY_LIST | m::GEOMETRY_OPEN) {
+            if !matches!(name, m::GEOMETRY_LIST | m::GEOMETRY_OPEN | m::MESH_OPEN) {
                 c(m::GEOMETRY_OPEN, json!({"target": "cluster:e1000004:0"}));
             }
-            if matches!(name, m::MESH_TRANSFORM | m::MESH_UV_TRANSFORM | m::MESH_UV_PROJECT | m::MESH_UV_GET) {
+            if matches!(name, m::MESH_TRANSFORM | m::MESH_OP | m::MESH_UV_TRANSFORM | m::MESH_UV_PROJECT | m::MESH_UV_GET) {
                 c(m::MESH_SELECT, json!({"all": true}));
             }
         }
@@ -1795,6 +1800,11 @@ fn every_method_in_methods_has_a_test() {
             // model section that is not open (the refusal of any other
             // target is `use_for_lower_lods_is_for_model_sections`).
             (None, Err(e)) if d.name == m::GEOMETRY_LOWER_LODS && e.code == code::NO_DOCUMENT => {}
+            // The invented map has no render model to open by name, and
+            // nothing is edited to save (api/tests/model_edit_tests.rs
+            // saves an edit and reads it back).
+            (None, Err(e)) if d.name == m::MESH_OPEN && e.code == code::INVALID_PARAMS => {}
+            (None, Err(e)) if d.name == m::MESH_SAVE && e.code == code::NO_DOCUMENT => {}
             // The invented map has no shader to name a slot of: the
             // picker's refusals and the package are `workspace::slot_art`'s
             // own tests.
