@@ -260,7 +260,7 @@ A host film's picture gains effects, sky, transparents and a HUD when the native
 | **Playable** | the build reads the film's track format and the map with the film's digest is installed | from the nearest keyframe (design); the exact path also needs the XBE digest, simulation contract and hook digest to equal this build's, and checks every digest |
 | **Unavailable** | an unknown track format, a missing map, or (exact path) a different contract, hook digest or XBE | the reason: which map to install, or that the film predates a change to the simulation |
 
-`theater.compat` and the film page report the state before Watch (`theater/compatibility.rs`). The contract covers the simulation's results only. A film depends on no scheduler budget, device answer or host call order, so a build that changes those plays it. The game's stats stream opens on the web whatever the film's state.
+`theater.compat` and the film page report the state before Watch (`theater/compatibility.rs`), including a hook digest other than the one this machine's last game ran ([theater.md](theater.md#films-an-update-retired)). The contract covers the simulation's results only. A film depends on no scheduler budget, device answer or host call order, so a build that changes those plays it. The game's stats stream opens on the web whatever the film's state.
 
 ### Kinds of game
 

@@ -654,7 +654,12 @@ fn film_inspector(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapL
     ui.dummy([1.0, 8.0]);
     let off = film.problem.as_deref().map(|_| "This film's header could not be read");
     let width = ui.content_region_avail()[0];
-    {
+    // A film this machine's game cannot replay has no Watch: the reason
+    // stands in its place.
+    if let Some(why) = &film.retired {
+        let _font = ui.push_font(fonts.caption);
+        wrapped(ui, theme::WARN, why);
+    } else {
         let _w = WidthGuard::new(ui, width);
         if controls::primary_action_off(ui, "Watch film", "films-watch", off) {
             app.dispatch(crate::app::Action::OpenFilm(film.path.clone()));

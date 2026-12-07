@@ -1965,6 +1965,12 @@ fn run_configured(
     }
     if let Some(session) = &film {
         session.check_simulation_hooks(&plan, &installed)?;
+        // The hooks this machine's films are recorded with: Theater and
+        // Studio retire the films recorded before a change
+        // (docs/live/theater-state/theater.md, "Films an update retired").
+        if !replaying && !host_light {
+            film::installed::write_hooks(&opts.data_root, &theater::hook_digest(&plan, &installed));
+        }
     }
     for line in plan.startup_text(&installed, verbose_plan).lines() {
         eprintln!("feature plan: {line}");
