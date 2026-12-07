@@ -272,9 +272,10 @@ pub struct Stream {
     /// size and sends it unwarped; above 1 draws larger and squeezes the
     /// edges into the encoded eye (`gfx::foveation`), which raises the
     /// centre's sharpness and the GPU's time by the square of the number
-    /// (1.4 is about twice the pixels). The default is 1.8, the
-    /// largest the stock warp closes at: the centre's sharpness is worth
-    /// the draw time (docs/extensions/game/notes/2026-12-07-vr-centre-sharpness.md;
+    /// (1.4 is about twice the pixels). The default is 1.4, the
+    /// reference scale (`gfx::foveation::RENDER_SCALE`); 1.8 is the most
+    /// the stock warp closes at, and sharper centres cost draw time by
+    /// the square (docs/extensions/game/notes/2026-12-07-vr-centre-sharpness.md;
     /// `gfx::foveation::scale_for_budget` gives the largest that fits a
     /// 72 Hz frame).
     pub render_scale: f32,
@@ -312,7 +313,7 @@ impl Stream {
 
 impl Default for Stream {
     fn default() -> Self {
-        Self { render_scale: 1.8, overscan_deg: 20.0, eye_cap: [3276, 3440] }
+        Self { render_scale: 1.4, overscan_deg: 12.0, eye_cap: [2064, 2304] }
     }
 }
 
@@ -1138,7 +1139,7 @@ mod tests {
     #[test]
     fn the_stream_margin_and_encoded_size_are_tuning_values_with_bounds() {
         let d = Stream::default();
-        assert_eq!((d.overscan_deg, d.eye_cap), (20.0, [3276, 3440]));
+        assert_eq!((d.overscan_deg, d.eye_cap), (12.0, [2064, 2304]));
         let t = VrTuning::parse("stream:\n  overscan_deg: 8\n  eye_cap: [1200, 1400]\n").unwrap();
         assert_eq!((t.stream.overscan_deg, t.stream.eye_cap), (8.0, [1200, 1400]));
         for bad in ["-1", "31", ".nan"] {
@@ -1193,7 +1194,7 @@ mod tests {
         let h = t.haptics;
         assert_eq!((h.min_freq, h.max_freq, h.gate), (60.0, 1000.0, 0.01));
         assert_eq!((h.heavy_freq, h.light_freq, h.rumble_floor), (35.0, 90.0, 0.02));
-        assert_eq!(t.stream.render_scale, 1.8);
+        assert_eq!(t.stream.render_scale, 1.4);
         assert_eq!((t.bench.ipd_m, t.bench.fov), (0.064, [-0.92, 0.92, 0.85, -0.85]));
         assert_eq!((t.chase_look.deadzone_deg, t.chase_look.k), (15.0, 0.3));
         assert_eq!((t.eye_height.below_m, t.eye_height.above_m), (0.67, 0.5));
