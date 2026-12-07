@@ -1610,6 +1610,14 @@ fn tab_colours(document: bool, selected: bool, hovered: bool, held: bool) -> ([f
 
 /// A selected document has blue paper and dark ink. Other tabs keep a neutral underline.
 pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>) -> bool {
+    tab_with_underline(ui, label, selected, document, glyph, DIM)
+}
+
+pub(crate) fn level_tab(ui: &Ui, label: &str, selected: bool) -> bool {
+    tab_with_underline(ui, label, selected, false, None, ACCENT)
+}
+
+fn tab_with_underline(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>, underline: [f32; 4]) -> bool {
     let text = shown(label);
     let tw = ui.calc_text_size(text)[0];
     let glyph_width = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
@@ -1634,7 +1642,7 @@ pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, g
     }
     dl.add_text([tx + glyph_width, text_top(ui, y, control_h())], ink(colour), text);
     if selected && !document {
-        dl.add_rect([tx, y + control_h() - 2.0], [tx + glyph_width + mw, y + control_h()], ink(DIM))
+        dl.add_rect([tx, y + control_h() - 2.0], [tx + glyph_width + mw, y + control_h()], ink(underline))
             .filled(true)
             .build();
     }

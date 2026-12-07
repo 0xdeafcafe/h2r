@@ -16,8 +16,14 @@ pub enum LevelTab {
 
 impl LevelTab {
     pub const ALL: [Self; 8] = [
-        Self::Scenario, Self::Cinematics, Self::Animations, Self::Hud,
-        Self::GameTypes, Self::Bitmaps, Self::Models, Self::Bsp,
+        Self::Scenario,
+        Self::Cinematics,
+        Self::Animations,
+        Self::Hud,
+        Self::GameTypes,
+        Self::Bitmaps,
+        Self::Models,
+        Self::Bsp,
     ];
 
     pub fn label(self) -> &'static str {
@@ -56,10 +62,13 @@ impl App {
     }
 
     pub fn choose_level_tab(&mut self, tab: LevelTab) -> bool {
-        let Some(key) = self.level_tab_key() else { return false };
+        let Some(key) = self.level_tab_key() else {
+            return false;
+        };
         if self.front_doc() != Some(Doc::Map) && self.tabs().iter().any(|t| t.doc == Doc::Map) {
             self.dispatch(Action::FocusDoc(Doc::Map));
         }
+        self.frame.level_lens = 0;
         self.frame.home = false;
         self.frame.repository = false;
         let placement = self.frame.chain.current().is_some_and(|link|

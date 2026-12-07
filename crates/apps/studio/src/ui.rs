@@ -17,6 +17,8 @@ mod forge_thumbnails;
 mod game_view;
 pub mod game_window;
 mod frame;
+mod level_assets;
+mod level_editors;
 mod inspect;
 mod layout;
 pub mod library;
@@ -210,8 +212,7 @@ pub struct Studio {
     /// The Library's query and rows (the drawer's and the Repository's).
     pub library: library::LibraryUi,
     pub(crate) map_tags: library::LibraryUi,
-    /// The level's lens at Here (`frame::LEVEL_LENSES`).
-    level_lens: usize,
+    level_assets: level_assets::Panel,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
     package: package::PackageUi,
@@ -379,7 +380,7 @@ impl Studio {
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
             map_tags: library::LibraryUi::default(),
-            level_lens: 0,
+            level_assets: Default::default(),
             outline_empty: false,
             package: package::PackageUi::default(),
             history: history::HistoryUi::default(),

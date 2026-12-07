@@ -196,3 +196,23 @@ fn an_open_is_fresh_and_a_follow_dedupes_and_the_layout_says_who_set_it() {
     let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
     assert_eq!((g["layout"]["here"].clone(), g["layout"]["here_by"].clone()), (json!(50), json!("kind")));
 }
+
+#[test]
+fn the_layout_selects_the_same_level_tab_as_the_window() {
+    use crate::app::level_tab::LevelTab;
+    let temp = GraphTemp::new("level-tabs");
+    let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
+        &temp.path(""), crate::app::tag_tests::map(), crate::app::shell_tests::registry(),
+    );
+    let mut api = crate::api::Api::new();
+    for tab in LevelTab::ALL {
+        let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": tab.label()}));
+        assert_eq!(v["level_tab"], tab.label());
+        assert_eq!(app.level_tab(), Some(tab));
+    }
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Sky"}))),
+        code::INVALID_PARAMS,
+    );
+    assert_eq!(app.level_tab(), Some(LevelTab::Bsp));
+}
