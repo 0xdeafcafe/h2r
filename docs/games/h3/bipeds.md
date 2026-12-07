@@ -361,7 +361,7 @@ Named gaps (each logs once, never silently neutral):
 
 | Gap | Effect |
 |---|---|
-| root motion with no animation playing | `step_host::animation_root_motion` samples the animation block's first channel through `1cbfd0` (the clip's displacement over the last animation frame, so walk, run and sneak speeds are the converted animations'); a biped whose first channel does not play is driven at `WALK_SPEED` (3 world units a second) times the unit's throttle. The channel the movement clip plays on, and the clip's frame frame-of-reference, are read from retail's layout, not yet checked against a live converted biped |
+| root motion: first channel only | `step_host::animation_root_motion` samples the animation block's first channel through `1cbfd0` (the clip's displacement over the last animation frame, so walk, run and sneak speeds are the converted animations'); a biped whose first channel does not play is driven at `WALK_SPEED` (3 world units a second) times the unit's throttle. The channel the movement clip plays on, and the sample's frame of reference, are read from retail's layout, not yet checked against a live converted biped |
 | Halo 2's physics component is not moved | its position may disagree with the step's |
 | the airborne animation's trigger | `step_host::finish` sets the unit's airborne bit (the biped part's flag bit 2, which [`Motion::unit_airborne`] reads back) when the step leaves no ground and clears it otherwise; that Halo 2's animation state selects its airborne clip from that bit is not yet checked on a running game |
 | the player's traits, the `matg` player information, the difficulty scales | neutral numbers |
