@@ -102,7 +102,7 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
             *said = Some(clouds::add(app).unwrap_or_else(|why| why));
         }
         ui.set_item_tooltip(
-            "Give this map its own clds tag: a content/sky item and its tags/<map>.clds.yaml (the one a Remove left, else the open map's layer or the defaults)",
+            "Give this map its own clds tag, from the one a Remove left, else the open map's layer or the defaults",
         );
     } else {
         let off = clouds::plan_remove(app).err();

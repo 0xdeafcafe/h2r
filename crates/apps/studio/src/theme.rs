@@ -4052,6 +4052,25 @@ pub const BYTES_PAYLOAD: [f32; 4] = [0.48, 0.70, 0.74, 1.0];
 pub const BYTES_PAD: [f32; 4] = [0.45, 0.45, 0.45, 1.0];
 pub const BYTES_UNKNOWN: [f32; 4] = [0.75, 0.72, 0.35, 1.0];
 
+// ---- Canvas colours of the texture and physics editors ----
+
+/// The texture editor's channel keys (red, green, blue, alpha).
+pub const CHANNEL_R: [f32; 4] = [0.91, 0.38, 0.35, 1.0];
+pub const CHANNEL_G: [f32; 4] = [0.45, 0.80, 0.45, 1.0];
+pub const CHANNEL_B: [f32; 4] = [0.42, 0.62, 0.96, 1.0];
+pub const CHANNEL_A: [f32; 4] = [0.80, 0.80, 0.80, 1.0];
+/// Black and white as drawn ink on a canvas (a swatch, a pixel's contrast).
+pub const PURE_BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+pub const PURE_WHITE: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+/// The texture editor's marks (a seam, a selection, a guide).
+pub const MARK_RED: [f32; 4] = [1.0, 0.2, 0.2, 1.0];
+pub const MARK_YELLOW: [f32; 4] = [1.0, 0.9, 0.2, 1.0];
+pub const MARK_GREEN: [f32; 4] = [0.2, 0.85, 0.3, 1.0];
+pub const MARK_CYAN: [f32; 4] = [0.2, 0.85, 0.9, 1.0];
+/// The physics editor's body fill, and lit.
+pub const PHYSICS_BODY: [f32; 4] = [0.62, 0.62, 0.64, 1.0];
+pub const PHYSICS_LIT: [f32; 4] = [0.85, 0.85, 0.88, 1.0];
+
 #[cfg(test)]
 mod visual_tool_tests {
     use super::*;

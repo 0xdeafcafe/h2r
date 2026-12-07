@@ -344,10 +344,10 @@ const ZOOMS: [(&str, Pix, &str); 4] = [
 /// The channels in the order the strip writes them, with their ink.
 const CHANNEL_NAMES: [&str; 4] = ["red", "green", "blue", "alpha"];
 const CHANNEL_INK: [[f32; 4]; 4] = [
-    [0.91, 0.38, 0.35, 1.0],
-    [0.45, 0.80, 0.45, 1.0],
-    [0.42, 0.62, 0.96, 1.0],
-    [0.80, 0.80, 0.80, 1.0],
+    theme::CHANNEL_R,
+    theme::CHANNEL_G,
+    theme::CHANNEL_B,
+    theme::CHANNEL_A,
 ];
 
 /// Screen points a pixel needs before the grid is drawn.
@@ -1822,8 +1822,8 @@ fn adjust_section(
 /// What an adjustment's tile shows: a small picture of what it does.
 fn adjust_picture(dl: &Paint, k: AdjustKind, a: [f32; 2], b: [f32; 2], tint: [f32; 3]) {
     let (w, h) = (b[0] - a[0], b[1] - a[1]);
-    let black = [0.0, 0.0, 0.0, 1.0];
-    let white = [1.0, 1.0, 1.0, 1.0];
+    let black = theme::PURE_BLACK;
+    let white = theme::PURE_WHITE;
     let grey = |v: f32| [v, v, v, 1.0];
     match k {
         AdjustKind::Levels => {
@@ -1835,13 +1835,13 @@ fn adjust_picture(dl: &Paint, k: AdjustKind, a: [f32; 2], b: [f32; 2], tint: [f3
         }
         AdjustKind::Hsv => {
             let hues = [
-                [1.0, 0.2, 0.2, 1.0],
-                [1.0, 0.9, 0.2, 1.0],
-                [0.2, 0.85, 0.3, 1.0],
-                [0.2, 0.85, 0.9, 1.0],
+                theme::MARK_RED,
+                theme::MARK_YELLOW,
+                theme::MARK_GREEN,
+                theme::MARK_CYAN,
                 [0.25, 0.35, 1.0, 1.0],
                 [0.9, 0.3, 0.9, 1.0],
-                [1.0, 0.2, 0.2, 1.0],
+                theme::MARK_RED,
             ];
             for (i, pair) in hues.windows(2).enumerate() {
                 let (x0, x1) = (a[0] + w * i as f32 / 6.0, a[0] + w * (i + 1) as f32 / 6.0);
@@ -2550,7 +2550,7 @@ fn paint_pix(ui: &Ui, dl: &Paint, g: Pix, centre: [f32; 2], colour: [f32; 4], li
                 dl.add_rect(p(-4.5, -4.5), p(4.5, 4.5), hue(CHANNEL_INK[k])).rounding(1.0).filled(true).build();
             }
             View::Alpha => {
-                let (black, white) = (hue([0.0, 0.0, 0.0, 1.0]), hue([1.0, 1.0, 1.0, 1.0]));
+                let (black, white) = (hue(theme::PURE_BLACK), hue(theme::PURE_WHITE));
                 dl.add_gradient(p(-5.0, -5.0), p(5.0, 5.0), [black, white, white, black]);
             }
             View::Checker => {
