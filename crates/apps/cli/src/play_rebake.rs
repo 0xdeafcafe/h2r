@@ -1,6 +1,7 @@
-//! `h2 play`'s side of `lighting.rebake`
-//! (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "Rebake from the
-//! game"): once the window has closed and the run returned, bake each BSP
+//! `h2 play`'s side of `lighting.rebake {restart: true}`, the fallback
+//! that closes the game (docs/engine/native-render/lighting/gpu-lightmaps.md,
+//! "Rebake from the game"; the default bakes beside the running game,
+//! `game_render::rebake_job`): once the window has closed and the run returned, bake each BSP
 //! the game handed over with `h2 lighting lightmaps` in a child process
 //! (its progress on this terminal), then start `h2 play` again on the map.
 //! The game is gone while the bake runs: it never bakes in process.
