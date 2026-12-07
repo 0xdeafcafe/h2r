@@ -230,26 +230,26 @@ The assault rifle's counter (`assault_rifle\shaders\ones` and `tens`: `constant_
 | `overlays[0].input_name` | `primary_ammunition_ones` (`tens`: `primary_ammunition_tens`) | the object function |
 | `overlays[0].animation_function` | `08 34 00 00`, then 0.0, 10.0 | input 0 to 1 onto frames 0 to 10 |
 
-Halo 2 has functions of the same names (`0x000ffb4d`, `0x000ffbbd`): the ones or tens digit of magazine 0's rounds (weapon body `+0x22c`, `i16`, when the `weap` has a magazine at `+0x2c0`) times 0.1. So the frame is the digit.
+Halo 2 has functions of the same names (`0x000ffb4d`, `0x000ffbbd`): the ones or tens digit of magazine 0's rounds (weapon body `+0x22c`, `i16`, when the `weap` has a magazine at `+0x2c0`) times 0.1. The draw reads that function, not the rounds: the frame is its value times ten.
 
 | Step | Rule | Code |
 |---|---|---|
 | Convert | a `frame_index` overlay on `self_illum_map` whose input is one of the two names is stored at `0x1fc`; the bitmap's every image goes in the pack, image `i` under `frame_key(map_key, i)` | `h3_convert::shader::read` (`Params::frames`), `stored` (`Stored::framed`), `textures::pack` |
-| Rounds | the draw's object, when it is a weapon with a magazine: body `+0x22c` | read on the game thread by `setup::view::magazine_rounds`: published as `frame_scene::ObjectRecord::rounds` for the objects' `H3Draws::add`, read directly for `FirstPersonNative::rounds` |
-| Draw | the digit (`FrameInput::frame`) picks the image; its material group is keyed by it; image 0 when the pack lacks the image or the object has no magazine | `h3::objects::map_frame`, `framed`, `H3Objects::material` |
+| Function | the draw's object, when it is a weapon: Halo 2's own object function of the input's name (`primary_ammunition_ones`, `_tens`), evaluated by the evaluator the Halo 2 shaders' animated properties read (`sim_objects::functions`, `ff5f0`), by string ID (`frame_scene::object::PRIMARY_AMMUNITION_ONES` and the rest of `WEAPON_INPUTS`) | read on the game thread by `setup::functions::weapon`: published as `frame_scene::ObjectRecord::functions` for the objects' `H3Draws::add`, read directly for `FirstPersonNative::functions`; a non-weapon has none |
+| Draw | the value times ten, rounded, picks the image; its material group is keyed by it; image 0 when the pack lacks the image or the object has no value | `h3::objects::map_frame`, `framed`, `H3Objects::material` |
 
 The assault rifle's `compass` (`simple_with_alpha_mask`, a `frame_index` overlay of input `compass`) takes its image from the viewer's heading: the heading in turns from the world's +x axis (`h3::objects::heading_of`, the view block's clip-w row `c[3]`, whose xyz is the view's forward), times the images the bitmap has in the pack, floored (`map_frame`). The overlay's own function (`08 34 ..`) is not read, so the heading mapping onto the images and its zero are `S`, from the name alone; a bitmap with one image draws it.
 
 ### Meters
 
-A `meter` material's value follows its scalar overlay (type 0): the first one's `input_name` (`heat` on the plasma rifle and pistol, `ammo` on the carbine's display and switch) is stored as the shader's frame input (`Params::scalar_overlays`, `SelfIllum::frame`, `Glow::Meter`). The object's values come with its record, read on the game thread (`setup::view::weapon_values`, `frame_scene::object_state::WeaponValues`) and kept in 32 steps, one material group each (`h3::objects::metered`):
+A `meter` material's value follows its scalar overlay (type 0): the first one's `input_name` (`heat` on the plasma rifle and pistol, `ammo` on the carbine's display and switch) is stored as the shader's frame input (`Params::scalar_overlays`, `SelfIllum::frame`, `Glow::Meter`). The object's values are Halo 2's object functions of the same names, evaluated like the digits' (`setup::functions::weapon`, `frame_scene::ObjectRecord::functions`), and kept in 32 steps, one material group each (`h3::objects::METER_STEPS`, `metered`):
 
-| Input | Value | Retail read |
-|---|---|---|
-| `ammo` | magazine 0's rounds (body `+0x22c`, `i16`) over its record's `+0x0a` word (definition `+0x2c4`, `0x5c` bytes a record), clamped | `0x000ffaa9`, the import handler's magazine fraction |
-| `heat` | body `+0x180` times definition `+0x164`, clamped | the handler's last arm, `0x000ff785` |
+| Input | Halo 2 function | Value | Retail read |
+|---|---|---|---|
+| `ammo` | `primary_ammunition` (`0x1200056a`) | magazine 0's rounds over its loaded maximum, clamped | `0x000ffa17`..`0x000ffab3`, the import handler's magazine fraction |
+| `heat` | `heat` (`0x04000567`) | body `+0x180`, clamped | `0x000ff7d6` |
 
-The overlay's own function is read as the identity, and its name's handler is not named by a retail string for `heat` and `ammo` (the handler's names are string IDs the code compares): both mappings are `S`. The meters' colour overlays (type 1: `primary_charged`, the colour pulses) are not drawn; the on and off colours are the tag values.
+The overlay's own function is read as the identity, and the Halo 2 function's name is the input's (`ammo` for `primary_ammunition`): both mappings are `S`. The `compass` input alone has no Halo 2 function: it is the view's heading (`h3::objects::heading_of`). The meters' colour overlays (type 1: `primary_charged`, the colour pulses) are not drawn; the on and off colours are the tag values.
 
 Not drawn: a `frame_index` overlay on another map or with another input, and every other overlay type (scrolling, colour and scale animation).
 
