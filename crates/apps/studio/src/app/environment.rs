@@ -570,6 +570,7 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
         let env = &mut app.pairing.environment;
         env.map = Some(map.clone());
         env.cloud_undo.clear();
+        env.picked = None;
         match saved {
             Ok(s) => {
                 env.saved = s.clone();
@@ -875,6 +876,20 @@ pub fn set_speed(app: &mut App, minutes: f32) -> Result<Option<Sent>, String> {
     env.draft.start_hour = hour;
     env.hour = hour;
     env.cycle_from = Some((Instant::now(), hour));
+    if app.pairing.published.is_none() {
+        return Ok(None);
+    }
+    apply(app).map(Some)
+}
+
+/// The sun's strength at full daylight (1: the sky's own), 0 to the Sun
+/// strip's most; on a paired game at once.
+pub fn set_strength(app: &mut App, strength: f32) -> Result<Option<Sent>, String> {
+    let most = crate::play::sun::SCALE_MAX;
+    if !(strength.is_finite() && (0.0..=most).contains(&strength)) {
+        return Err(format!("the sun's strength is 0 to {most}"));
+    }
+    app.pairing.environment.draft.strength = strength;
     if app.pairing.published.is_none() {
         return Ok(None);
     }

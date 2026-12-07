@@ -167,6 +167,62 @@ with no file keeps its own sky; a file that does not read is logged once
 and changes nothing. `render.clouds`' `sky_light` answer carries the doc
 in force as `environment`.
 
+## Sky, clouds and sun in the viewport
+
+Code: `crates/apps/studio/src/app/sky_pick.rs` (`open_sky_pick`, `has_clouds`, `lights`, `handles`, `light_at`), `crates/apps/studio/src/viewport.rs` (`open_sky`, the sky hover in `ViewportView::draw`), `crates/apps/studio/src/viewport/tools.rs` (`tool_input`), `crates/apps/studio/src/ui/inspector/sky.rs` (`draw`, `SKY_FIELDS`), `crates/apps/studio/src/app/clouds.rs` (`fields`), `crates/apps/studio/src/fields.rs` (`panel_only`), `crates/apps/studio/src/api/view.rs` (`pick`). Tests: `app::sky_pick::tests`, `app::clouds::tests`, `api::tests::view_pick_tests`.
+
+Everything in the level viewport's sky is clickable. What a plain left
+click (no Alt, no tool armed, the objects mode) picks, in order:
+
+| Under the pointer | Hover | Click |
+|---|---|---|
+| The time bar | its controls' own | the bar's control |
+| The sun's or the moon's handle (within 14 points, `sky_pick::REACH`) | ring and "Sun · drag to move the sun, click to edit" | picks the **Sun** (a drag moves it, above) |
+| A live object, placement, volume, navigation pick or collision surface | the placement's hover | selects it as ever, and lets go of any sky pick |
+| A shown surface with nothing on it | none | clears the selection and the sky pick |
+| Open sky, at least 12 degrees up (`sky_pick::CLOUDS_ABOVE`) while the map has a cloud layer | a thin rule along the picture's edge and "Clouds · click to edit" | picks the **Clouds** and clears the selection |
+| Open sky lower down, or any open sky with no cloud layer | the rule and "Sky · click to edit" | picks the **Sky** and clears the selection |
+
+Open sky is a ray no pick takes and no shown surface meets
+(`viewport::open_sky`). Studio's viewport draws no volumetric clouds, so
+the clouds are the high band of the open sky, not a shape: a map has a
+cloud layer when its draft sets a cloud field or a paired game lists
+`clouds.*` params (`sky_pick::has_clouds`).
+
+The handles stand where `sky_pick::handles` projects the sun and the
+moon; the viewport and `view.pick` use the same functions. A scripted
+map's handle takes no click: the sky behind it does. Selecting a
+placement, volume, surface or navigation pick lets go of the sky pick
+(`EnvState::picked`).
+
+While something of the sky is picked the inspector shows its panel, with
+**Sky | Clouds | Sun** above so each is one click away:
+
+```text
+ [ Sky | Clouds | Sun ]
+ Time of day                        Clouds                           Sun
+  Hour   h  ───●──────── 14:20       Coverage ─────●─── 0.55           Yaw    °  ──●───────
+         [Play]  24 min a day ▾      Altitude ──●────── 1800           Pitch  °  ────●─────
+  Cycle     [Static|Cycle|Scripted]  Wind x   ─●─────── 7.5            Strength  ───●──────
+         [Save time of day]          …every cloud field                       [Reset]
+ Sky tag  ascension_sky  Open tag    [Undo] [Save clouds]              + Time of day
+  model, rotation, lights, fog_a, fog_b, block_58, clear/fallback/indoor colours
+```
+
+| Panel | Shows | Writes through |
+|---|---|---|
+| Sky | the time of day (hour, Play or Pause, speed, cycle type, Save) and the sky tag's fields that matter up front (`SKY_FIELDS`: the dome model and turn, the sky lights' direction, flare, colour and power, the fogs, the atmosphere and fallback colours), found from the open scenario's skies (`ui::sky::sky_tag`); **Open tag** shows every field | `environment::set_hour`, `set_playing`, `set_speed`, `set_kind`, `save`; the field panel (`fields::panel_only`), so an edit, its undo and its scope are any tag field's |
+| Clouds | every cloud field, coverage first (`clouds::fields`): a paired game's `clouds.*` params in its order, valued from the layer in force; with none, every `sky_clouds::FIELDS` name with the layer's default; the draft's value wins; the range is `play::look::control_of`'s. A set field has the reset mark | each slider drags live (`clouds::set_field`, one `clouds.<field>` param a frame; the drag's first frame begins one undo step); **Undo** (`clouds::undo`), **Save clouds** (`clouds::save`, the cloud store's seam) |
+| Sun | yaw and pitch (the sun's or the path's now), strength, **Reset** for a custom sun, then the time of day | `environment::set_sun`, `set_strength`, `reset_sun` |
+
+Nothing here writes `content/sky/*.clouds.yaml`: cloud fields are kept and
+saved only through `app::clouds::store`.
+
+`view.pick {uv, select?, size?}` answers what a click at `uv` (0 to 1 over
+the picture) would pick, with the same tests in the same order, and with
+`select: true` does what the click does
+([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
+
 ## Bake
 
 The Bake group shows with a level open (or a game paired), game or no game.

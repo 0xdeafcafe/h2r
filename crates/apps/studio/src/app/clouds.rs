@@ -140,6 +140,71 @@ pub fn save(app: &mut App) -> Result<String, String> {
     Ok(s.place(&map))
 }
 
+/// One row of the inspector's Clouds panel (docs/apps/studio/light-lens.md,
+/// "Sky, clouds and sun in the viewport"): a cloud field by its
+/// `sky_clouds::FIELDS` name, the value shown, the control and its range.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    pub field: String,
+    pub label: String,
+    /// The draft's value when set, else the paired game's (the layer in
+    /// force), else the layer's default; `None` while the game has not
+    /// said.
+    pub value: Option<f32>,
+    /// Set over the layer in the draft: Reset puts the layer's back.
+    pub set: bool,
+    pub about: String,
+    pub control: crate::play::look::Control,
+}
+
+/// Every cloud field, coverage first: the paired game's `clouds.*` params
+/// in its order (`play::look::dials`, valued from the layer in force),
+/// else every `sky_clouds::FIELDS` name with the layer's default and the
+/// range `play::look` gives it. The draft's value wins either way.
+pub fn fields(app: &App) -> Vec<Field> {
+    use crate::play::look::{self, Group};
+    let draft = &app.pairing.environment.draft.clouds;
+    let from_game: Vec<Field> = look::dials(&app.pairing.engine)
+        .into_iter()
+        .filter(|d| d.group == Group::Clouds)
+        .filter_map(|d| {
+            let field = d.name.strip_prefix(crate::play::engine::CLOUDS_PREFIX)?.to_owned();
+            let set = draft.get(&field).copied();
+            Some(Field {
+                value: set.or(d.value.map(|v| v as f32)),
+                set: set.is_some(),
+                label: d.label,
+                about: d.about,
+                control: d.control,
+                field,
+            })
+        })
+        .collect();
+    let mut rows = if from_game.is_empty() {
+        let layer = sky_clouds::SkyClouds::default();
+        sky_clouds::FIELDS
+            .iter()
+            .map(|(field, about)| {
+                let set = draft.get(*field).copied();
+                let value = set.or_else(|| layer.field(field));
+                let param = param_of(field);
+                Field {
+                    field: (*field).to_owned(),
+                    label: look::label_of(&param, Group::Clouds),
+                    value,
+                    set: set.is_some(),
+                    about: (*about).to_owned(),
+                    control: look::control_of(&param, &serde_json::Value::Null, value.map(f64::from)),
+                }
+            })
+            .collect()
+    } else {
+        from_game
+    };
+    rows.sort_by_key(|r| r.field != COVERAGE);
+    rows
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -159,5 +224,24 @@ mod tests {
         assert_eq!((doc.hour, doc.cloud_cover()), (Some(18.0), Some(0.75)), "the time of day stays");
         assert!(s.place("ascension").ends_with("ascension.json"));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn with_no_game_the_panel_lists_every_field_coverage_first_with_the_layers_defaults() {
+        let mut app = App::new();
+        app.pairing.environment.draft.clouds.insert("wind.x".to_owned(), 7.5);
+        let rows = fields(&app);
+        assert_eq!(rows.len(), sky_clouds::FIELDS.len());
+        assert_eq!(rows[0].field, COVERAGE, "coverage first");
+        let wind = rows.iter().find(|r| r.field == "wind.x").unwrap();
+        assert_eq!((wind.value, wind.set, wind.label.as_str()), (Some(7.5), true, "Wind x"), "the draft's value wins");
+        let cover = &rows[0];
+        assert!(!cover.set);
+        assert_eq!(cover.value, sky_clouds::SkyClouds::default().field(COVERAGE));
+        assert!(
+            matches!(cover.control, crate::play::look::Control::Slider { min, max } if min == 0.0 && max == 1.0),
+            "{:?}",
+            cover.control
+        );
     }
 }

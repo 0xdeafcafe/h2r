@@ -44,6 +44,7 @@ mod bench_tests;
 mod world_tests;
 mod light_tools_tests;
 mod env_tests;
+mod view_pick_tests;
 mod inspect_tests;
 mod disc_tests;
 mod links_tests;

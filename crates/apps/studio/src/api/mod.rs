@@ -1204,6 +1204,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"level":"bloodgulch","out":"$OUT/card.png","size":[88,83]}"#,
     ),
     def(
+        m::VIEW_PICK,
+        "What a plain left click at `uv` (0..1 over the viewport's picture, x right, y down) would pick, tested in the viewport's order (docs/apps/studio/light-lens.md, \"Sky, clouds and sun in the viewport\"): `bar` (the time-of-day bar along the foot), `sun` or `moon` (their handle, within 14 points), `live` (a live object), `placement` (`block`, `index`), `volume`, `nav` (`nav`, `index`), `surface` (a collision surface's `index`), `none` (a shown surface with nothing on it: `point`), else open sky: `clouds` at 12 degrees up and higher while the map has a cloud layer (cloud fields set, or a paired game listing clouds.*), `sky` below. `select: true` does what the click does: sun, moon, sky and clouds go to the inspector's Sky, Clouds and Sun panels (`picked`), the sky and the clouds clearing the selection; anything else is selected as a click selects it and lets go of the pick. `size` is the picture's in points (default the window's aspect, 540 high). NO_DOCUMENT with no map open; INVALID_PARAMS for a uv outside 0 to 1",
+        r#"{"uv":"[u,v] (0..1)","select?":"boolean","size?":"[w,h] points"}"#,
+        r#"{"kind":"bar|sun|moon|live|placement|volume|nav|surface|none|sky|clouds","uv":"[u,v]","size":"[w,h]","ray":"{origin,dir}","elevation":"number (degrees)","clouds_above":"number","has_clouds":"boolean","sun":"[yaw,pitch]|null","block?":"string","index?":"integer","nav?":"string","point?":"[x,y,z]","live?":"object","selected":"boolean","picked":"sky|clouds|sun|null"}"#,
+        r#"{"uv":[0.5,0.1]}"#,
+    ),
+    def(
         m::VIEW_STATS,
         "What the viewport draws for the open map: lightmap pages and each BSP's lighting, the world's triangles by blend, every material (template, blend, picture), the sky (or why none draws), its sun and fog, and gameplay annotation counts from the last evaluated frame",
         "{}",
@@ -1532,6 +1539,7 @@ impl Api {
             m::VIEW_LAYERS => view::layers(app, p),
             m::VIEW_STATS => view::stats(app, p),
             m::VIEW_LIGHTING => view::lighting(app, p),
+            m::VIEW_PICK => view::pick(app, p),
             m::VIEW_SNAPSHOT => {
                 let gpu = self
                     .gpu

@@ -40,6 +40,18 @@ pub fn live_atmosphere(tags: &TagDoc) -> Option<Atmosphere> {
     )
 }
 
+/// The first of the open scenario's skies the document holds (its `sky `
+/// tag), as [`live_atmosphere`] finds it: what the inspector's Sky panel
+/// edits. `None` when the document is closed or the scenario names none.
+pub fn sky_tag(tags: &TagDoc) -> Option<map::TagId> {
+    let scnr = tags.tags().iter().find(|t| t.group == SCNR && t.size != 0)?;
+    let payload = tags.read(scnr.id, scnr.address, scnr.size)?;
+    scene::skies_in(&payload, scnr.address)
+        .into_iter()
+        .filter(|id| *id != map::TagId::NULL)
+        .find(|id| tags.tag(*id).is_some_and(|t| t.group == SKY && t.size != 0))
+}
+
 /// Draw the viewport with the document's sky: its live atmosphere, else
 /// the scene's. A viewport with no scene draws no sun or fog and keeps
 /// none.
@@ -57,5 +69,6 @@ mod tests {
     fn a_closed_document_has_no_live_atmosphere() {
         let tags = TagDoc::new(crate::app::tag_tests::registry());
         assert_eq!(live_atmosphere(&tags), None);
+        assert_eq!(sky_tag(&tags), None);
     }
 }

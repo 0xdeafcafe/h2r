@@ -6,7 +6,8 @@
 //! [`ViewportView::tool_input`]: select, place an entry or a ground label
 //! where the cursor meets the level, place the armed Forge palette item
 //! there ([`crate::ui::forge_palette::place_at_hit`]), or draw a trigger
-//! volume there. The
+//! volume there. A click on open sky in the viewport picks the sky or
+//! the clouds (`app::sky_pick`). The
 //! edits are actions on the document, so the paired game's sync carries
 //! them live. While a Modeling target is in edit mode the same pointer
 //! selects its vertices, edges and faces instead ([`super::mesh_tool`]).
@@ -301,6 +302,19 @@ impl ViewportView {
         {
             actions.truncate(before);
             actions.push(Action::Area(crate::app::bsp_areas::AreaAction::Edit(target)));
+        }
+        // On the viewport a plain click that picks nothing and meets no
+        // shown surface is on open sky: it picks the sky, or the clouds
+        // high up, for the inspector's Sky panels, and clears the
+        // selection as a click on empty space does. Any other click lets
+        // go of a sky pick (docs/apps/studio/light-lens.md, "Sky, clouds
+        // and sun in the viewport").
+        if surface == GizmoSurface::Viewport && !press.extend {
+            let sky = matches!(&actions[before..], [Action::Select(None)])
+                && app.session.surface_hit_visible(&pointer.ray, &app.layers).is_none();
+            app.pairing.environment.picked = sky.then(|| {
+                crate::app::sky_pick::open_sky_pick(pointer.ray.dir, crate::app::sky_pick::has_clouds(app))
+            });
         }
     }
 

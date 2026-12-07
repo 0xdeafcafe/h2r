@@ -441,6 +441,23 @@ pub(crate) enum PanelRoot<'a> {
     Element,
 }
 
+/// The root of `tag` showing only the root fields named in `only` (by
+/// their definition names, drawn in the layout's order, every other root
+/// field and the Unnamed fields group left out): a tool's panel of the
+/// fields that matter up front, edited as [`panel`] edits (the inspector's
+/// Sky panel, docs/apps/studio/light-lens.md, "Sky, clouds and sun in the
+/// viewport"). A list among them opens its elements whole.
+pub fn panel_only(
+    ui: &Ui,
+    doc: &TagDoc,
+    tag: TagId,
+    only: &'static [&'static str],
+    st: &mut PanelState,
+    actions: &mut Vec<Action>,
+) {
+    panel_inner(ui, doc, tag, &[], st, actions, PanelRoot::Element, &mut |_, _| {}, Some(only));
+}
+
 /// The panel gives its caller each field address just after the widget is drawn.
 pub(crate) fn panel_with_marks(
     ui: &Ui,
@@ -451,6 +468,21 @@ pub(crate) fn panel_with_marks(
     actions: &mut Vec<Action>,
     root: PanelRoot<'_>,
     mark_field: &mut dyn FnMut(TagId, u32),
+) {
+    panel_inner(ui, doc, tag, path, st, actions, root, mark_field, None);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn panel_inner(
+    ui: &Ui,
+    doc: &TagDoc,
+    tag: TagId,
+    path: &[(u32, u32)],
+    st: &mut PanelState,
+    actions: &mut Vec<Action>,
+    root: PanelRoot<'_>,
+    mark_field: &mut dyn FnMut(TagId, u32),
+    only: Option<&'static [&'static str]>,
 ) {
     st.drawn.clear();
     st.expandable = None;
@@ -475,6 +507,7 @@ pub(crate) fn panel_with_marks(
         prefix: element_prefix(doc, tag, path),
         trailing: 0.0,
         form,
+        only,
     };
     let _id = ui.push_id(tag.0 as usize);
     if form {
@@ -523,6 +556,9 @@ struct Cx<'a, 'm> {
     /// Lists are drawn as the form's bars ([`block_bar`]); a reference
     /// row has **Import...**.
     form: bool,
+    /// The root fields drawn, by name ([`panel_only`]); taken by the root
+    /// element, so the elements of a list among them show whole.
+    only: Option<&'static [&'static str]>,
 }
 
 fn key(address: u32) -> u64 {
@@ -658,6 +694,7 @@ impl Cx<'_, '_> {
 
     fn element(&mut self, at: u32, layout: &Arc<Layout>) {
         let ui = self.ui;
+        let only = self.only.take();
         let shown = row::rows(
             self.doc,
             self.tag,
@@ -665,7 +702,11 @@ impl Cx<'_, '_> {
             layout,
             &self.st.context(&self.prefix),
         );
-        let (named, unnamed) = row::split(&shown);
+        let (mut named, mut unnamed) = row::split(&shown);
+        if let Some(only) = only {
+            named.retain(|r| only.contains(&r.field.name.as_str()));
+            unnamed.clear();
+        }
         let mut section = String::new();
         // Lists and folds read as labels: dim, under the section titles.
         let _ink = crate::theme::tree_label_ink(crate::theme::DIM);

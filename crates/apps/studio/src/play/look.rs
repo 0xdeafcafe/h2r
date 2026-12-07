@@ -267,7 +267,7 @@ impl Dial {
 
 /// The name a dial shows: the parameter without its group's prefix, words
 /// spaced, the first capitalised (`clouds.wind.x` is `Wind x`).
-fn label_of(name: &str, group: Group) -> String {
+pub(crate) fn label_of(name: &str, group: Group) -> String {
     let rest = match group {
         Group::Clouds => name.strip_prefix(CLOUDS_PREFIX).unwrap_or(name),
         Group::Lightmaps => name.strip_prefix("lightmap.").unwrap_or(name),
