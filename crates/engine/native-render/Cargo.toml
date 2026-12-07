@@ -44,6 +44,8 @@ font = { path = "../../formats/font" }
 frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 sky-clouds = { path = "../../platform/sky-clouds" }
+# The sun's one angles-to-direction conversion (sun_live.rs, day_cycle.rs).
+sky-light = { path = "../../platform/sky-light" }
 vr-tuning = { path = "../../platform/vr-tuning" }
 scene-extract = { path = "../../engine/scene-extract" }
 # The lightmap bundle (bundle_world.rs, program.rs) and the water pack (water/).

@@ -1412,6 +1412,46 @@ mod tests {
     }
 
     #[test]
+    fn a_vertical_post_casts_its_shadow_away_from_the_sun_at_every_hour() {
+        // The live sun at a clock hour (`sun_live::Live::light_at`, on a
+        // planet and on a ring) is what the cascades fit; the ground point
+        // the cascade's x and y give a post's top, further from the sun in
+        // depth, is its shadow, and it lies on the side away from the sun:
+        // the opposite of where the sun's icon stands.
+        use crate::day_cycle::{Kind, Night, World};
+        let cam = camera();
+        let tag = sky_light::sun::to_sun((-50.0f32).to_radians(), 35.0f32.to_radians());
+        let top = [2.0, 3.0, 10.0];
+        for kind in [Kind::Planet, Kind::Ring] {
+            let world = World::of_kind(kind);
+            for hour in [7.0f32, 8.5, 10.0, 12.0, 14.0, 16.0, 17.0] {
+                if world.sun_at(tag, hour).0[2] < 0.1 {
+                    continue;
+                }
+                let mut live = crate::sun_live::Live::new();
+                live.set_time_at(Some(hour), 0);
+                let light = live.light_at(tag, 0, &world, &Night::default());
+                assert_eq!(light.to_light, light.to_sun, "{kind:?} {hour}: the sun casts by day");
+                assert_eq!(light.to_sun, world.sun_at(tag, hour).0, "{kind:?} {hour}: the clock's sun is the world's");
+                let sun = light.to_light;
+                let c = fit(&cam, sun, 300.0)[0];
+                let at = |row: [f32; 4], p: [f32; 3]| row[0] * p[0] + row[1] * p[1] + row[2] * p[2] + row[3];
+                let w = unit([c.rows[2][0], c.rows[2][1], c.rows[2][2]]).unwrap();
+                let k = -top[2] / w[2];
+                let ground: [f32; 3] = std::array::from_fn(|i| top[i] + w[i] * k);
+                assert!(ground[2].abs() < 1e-3);
+                assert!(k > 0.0, "{kind:?} {hour}: the ground is further from the sun than the post's top");
+                for r in 0..2 {
+                    assert!((at(c.rows[r], ground) - at(c.rows[r], top)).abs() < 1e-3, "{kind:?} {hour}: the shadow is in the top's texel");
+                }
+                assert!(at(c.rows[2], ground) > at(c.rows[2], top), "{kind:?} {hour}: and deeper");
+                let away = (ground[0] - top[0]) * sun[0] + (ground[1] - top[1]) * sun[1];
+                assert!(away < 0.0, "{kind:?} {hour}: the shadow falls away from the sun {sun:?}: {ground:?}");
+            }
+        }
+    }
+
+    #[test]
     fn a_singular_view_draws_no_sun() {
         let cam = camera();
         let mut view = ViewInputs::from_camera(&cam, (640, 480));

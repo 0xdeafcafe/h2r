@@ -18,6 +18,33 @@ sun.time ──> World::sun_at / moon_at ──> light_of: sun (disc fade) or mo
 true sun ──> atmosphere: shape (gi sky, floor), SkyTint ──> painted sky, fog, clouds
 ```
 
+## The convention
+
+Every sun and sky light is a unit vector **towards the sun**, never the way
+its light travels; a shadow falls along its negative. Halo's world is
+right-handed with x forward, y left and z up; a yaw runs counter-clockwise
+about z seen from above, 0 at +x, and a pitch up from the horizontal. One
+function makes it (`sky_light::sun::to_sun`, `[cos p cos y, cos p sin y,
+sin p]`; `yaw_pitch` is its inverse): retail builds the same vector from a
+sky light's `+0x0c` and `+0x10` (`0x0003eec0`, the lens flare's place), and
+the rebaked sun matches retail's pages only for this sign
+([the Coagulation note](../notes/2026-12-07-coagulation-sunlit-dark.md)).
+Delta Approach's light, yaw -50 and pitch 35 degrees, is
+(0.527, -0.628, 0.574).
+
+| Consumer | Takes | Through |
+|---|---|---|
+| The sky light's tag direction, the bake's sun, the solver's rays | the tag's yaw and pitch | `scenario_edit::scene::to_sun` (the solver's `receiver_to_sky`), `scene::sun_direction` (turned above the horizon for the viewport) |
+| Studio's sun handle and time bar, the Sun section's angles, `env.sun` | a direction | `environment::dir_of` and `angles_of` over `sun_live::sun_direction` and `day_cycle::angles` |
+| The time of day | the world's sun at an hour | `World::sun_at(tag, hours)` |
+| Studio's daylight shading | `to_light` | `scenario_edit::render::day_ratio` (a facing term, no shadows) |
+| The live sun, cascades, sun block, atmosphere, clouds, volumes | `Light::to_light` and `to_sun` | `sun_live::light`; the cascades' depth axis is the negative (`sun_world::light_axes`) |
+| The block-out kit's sun (`azimuth`, `elevation` degrees) | degrees | `scenario_edit::scene::to_sun` |
+
+Tests: `sky_light::sun`, `sun_live` (`the_live_sun_is_the_shared_conversion_and_its_clock_the_worlds_sun`),
+`sun_world` (`a_vertical_post_casts_its_shadow_away_from_the_sun_at_every_hour`) and
+Studio's `environment` (`the_icon_the_bar_the_preview_the_game_and_the_cascades_share_one_sun`).
+
 ## How it works
 
 **The world.** Each map's `wrld` tag (`sky_light::world::SkyWorld`,

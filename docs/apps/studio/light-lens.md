@@ -220,7 +220,7 @@ set every ratio is 1 and the picture is the map's.
 
 | | Studio's preview | The paired game |
 |---|---|---|
-| Sun direction, rise and set | the map's world, as the game | the map's world |
+| Sun direction, rise and set | the map's world, as the game; a direction is always towards the sun, one conversion ([day-night.md](../../engine/native-render/lighting/day-night.md), "The convention") | the map's world |
 | Moon | casts at 0.3 of the sun (`PREVIEW_MOON`) so its direction reads | `moon.strength` (1/70) over the night floor and exposure |
 | Shadows | none: a facing term only | cascades |
 | Sky and fog | a tint ratio (night 0.14, `PREVIEW_NIGHT`; warm twilight) | the atmosphere model, `SkyTint`, fog tint |

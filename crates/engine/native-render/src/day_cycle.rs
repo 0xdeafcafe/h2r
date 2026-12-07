@@ -243,11 +243,7 @@ fn normalise(d: [f32; 3]) -> [f32; 3] {
 
 /// The yaw and pitch (radians) of a direction, pitch -pi/2 to pi/2.
 pub fn angles(d: [f32; 3]) -> (f32, f32) {
-    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-    if len < 1e-6 {
-        return (0.0, FRAC_PI_2);
-    }
-    (d[1].atan2(d[0]), (d[2] / len).clamp(-1.0, 1.0).asin())
+    sky_light::sun::yaw_pitch(d)
 }
 
 /// Hermite's smoothstep from `a` to `b`.

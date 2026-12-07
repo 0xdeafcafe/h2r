@@ -234,9 +234,10 @@ pub fn look(particle: Option<&Particle>, dot: &Dot) -> (u32, f32) {
     ((colour & 0x00ff_ffff) | a.min(255) << 24, if size.is_finite() { size.max(0.0) } else { 0.0 })
 }
 
-/// A sky light's direction from its yaw and pitch (radians), +z up.
+/// A sky light's direction (towards it) from its yaw and pitch (radians),
+/// +z up: [`sky_light::sun::to_sun`].
 pub fn sun_direction(yaw: f32, pitch: f32) -> [f32; 3] {
-    [pitch.cos() * yaw.cos(), pitch.cos() * yaw.sin(), pitch.sin()]
+    sky_light::sun::to_sun(yaw, pitch)
 }
 
 /// The preview's orbit camera: a point to the picture's `[0, 1]` square
