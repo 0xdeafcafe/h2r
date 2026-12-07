@@ -59,9 +59,14 @@ pub trait World {
     /// the leaf's cluster word), which `0x83970` records for each mass
     /// point; `(u32::MAX, -1)` outside the structure.
     fn location(&self, point: [f32; 3]) -> (u32, i16);
-    /// The structure's world bounds (the flight ceiling), lower then upper
-    /// corner.
+    /// The structure's world bounds, lower then upper corner.
     fn bounds(&self) -> ([f32; 3], [f32; 3]);
+    /// The structure's vehicle floor and ceiling (Halo 1's `sbsp +0x10`
+    /// and `+0x14`, which the vehicle update reads through the cell
+    /// `0x39be58` for the two flying types, `0x39a7a`); 0 for none.
+    fn vehicle_limits(&self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
 }
 
 /// An analytic world: one ground plane, and a water plane above it or

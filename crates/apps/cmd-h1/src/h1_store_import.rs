@@ -57,7 +57,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 21;
+pub const LEVEL_CONVERTER: u32 = 22;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -600,6 +600,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             for u in &report.unresolved {
                 say(format!("  unresolved: {u}"));
             }
+        }
+        // A protected map's groups and names were put back as it opened;
+        // what was, once.
+        if let Some(p) = opened.h1.protection() {
+            say(format!("{}: {}", s.stem, p.line()));
         }
         // Imported already or not, the map's weapons are drawn if the set lacks them.
         glyphs.draw(&opened.h1, &s.stem, say);

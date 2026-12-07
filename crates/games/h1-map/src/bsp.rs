@@ -20,6 +20,12 @@ pub const SBSP: u32 = u32::from_be_bytes(*b"sbsp");
 pub mod root {
     /// Lightmap bitmap (`bitm` reference).
     pub const LIGHTMAPS_BITMAP: usize = 0x00;
+    /// The vehicle floor and ceiling (`f32`, 0 for none): the vehicle
+    /// update springs a vehicle below the floor up and one above the
+    /// ceiling down (E `0x39a7a..0x39b1b` through `0x39be58`;
+    /// docs/games/h1/physics.md).
+    pub const VEHICLE_FLOOR: usize = 0x10;
+    pub const VEHICLE_CEILING: usize = 0x14;
     /// Collision materials block, [`super::MATERIAL_LEN`] bytes each.
     pub const COLLISION_MATERIALS: usize = 0xa4;
     /// Collision BSP block, [`super::COLLISION_BSP_LEN`] bytes each.
@@ -94,6 +100,11 @@ impl<'a> StructureBsp<'a> {
     /// World bounds: `[x min, x max, y min, y max, z min, z max]`.
     pub fn world_bounds(&self) -> [f32; 6] {
         std::array::from_fn(|i| f32_at(self.root, root::WORLD_BOUNDS + 4 * i))
+    }
+
+    /// The vehicle floor and ceiling, 0 for none.
+    pub fn vehicle_limits(&self) -> (f32, f32) {
+        (f32_at(self.root, root::VEHICLE_FLOOR), f32_at(self.root, root::VEHICLE_CEILING))
     }
 
     /// The lightmap bitmap reference.

@@ -268,6 +268,9 @@ fn print_map(name: &str, m: &H1Map) -> Result<()> {
         i.vertex_data(),
         i.index_data()
     );
+    if let Some(p) = m.protection() {
+        println!("  {}", p.line());
+    }
     match m.structure_bsps() {
         Ok(bsps) => {
             for b in bsps {

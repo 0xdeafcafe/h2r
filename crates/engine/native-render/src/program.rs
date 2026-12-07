@@ -2833,7 +2833,7 @@ struct BundleBatches {
     /// `shade` crop ([`crate::bundle_world::page_block`]).
     pages: HashMap<u16, ([wgpu::TextureView; 6], [wgpu::Buffer; 2])>,
     /// The live `ambient` each page with live bounce gathers draws under
-    /// Dynamic in place of its baked one ([`crate::live_bounce`]).
+    /// Evolved and Dynamic in place of its baked one ([`crate::live_bounce`]).
     live_ambient: HashMap<u16, wgpu::TextureView>,
     /// The live sun's bounce, when the bundle has its file.
     live: Option<std::sync::Arc<crate::live_bounce::LiveBounce>>,
@@ -2842,14 +2842,14 @@ struct BundleBatches {
 }
 
 impl BundleBatches {
-    /// The layers of retail page `page` under arm `n` of `batches`: the
-    /// Dynamic arm (1) binds the page's live `ambient` where it has one.
+    /// The layers of retail page `page` under arm `n` of `batches`: both
+    /// arms bind the page's live `ambient` where it has one, which holds
+    /// Evolved's ambient (the baked one with the sun's bounce moved) or
+    /// Dynamic's, whichever the walk draws (`crate::live_bounce::mode`).
     fn layers(&self, page: u16, n: usize) -> Option<crate::bundle_world::BundleLayers> {
         let (views, blocks) = self.pages.get(&page)?;
         let mut views = views.clone();
-        if n == 1
-            && let Some(live) = self.live_ambient.get(&page)
-        {
+        if let Some(live) = self.live_ambient.get(&page) {
             views[0] = live.clone();
         }
         Some(crate::bundle_world::BundleLayers { views, block: blocks[n].clone() })
@@ -4169,8 +4169,8 @@ impl ProgramSet {
     ///
     /// `live`, the bundle's live sun's bounce (`.h2lb`,
     /// docs/engine/native-render/lighting/live-bounce.md, "The live sun's
-    /// bounce"), gives each page it has gathers on a live `ambient` that the
-    /// Dynamic group binds, which [`crate::live_bounce::LiveBounce`]
+    /// bounce"), gives each page it has gathers on a live `ambient` that both of the
+    /// bundle's groups bind (Evolved and Dynamic), which [`crate::live_bounce::LiveBounce`]
     /// writes. One the bundle cannot take (another state, no sun, no page
     /// drawn) is logged and the bundle draws without it.
     pub fn install_bundle(

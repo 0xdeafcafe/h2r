@@ -7,7 +7,7 @@ license.workspace = true
 publish = false
 
 [package.metadata.h2]
-doc = ["engine/native-render/lighting/gpu-lightmaps.md", "engine/native-render/lighting/gpu-paths.md", "engine/native-render/lighting/live-gi.md", "engine/native-render/lighting/live-bounce.md"]
+doc = ["engine/native-render/lighting/gpu-lightmaps.md", "engine/native-render/lighting/bake-cutouts.md", "engine/native-render/lighting/gpu-paths.md", "engine/native-render/lighting/live-gi.md", "engine/native-render/lighting/live-bounce.md"]
 status = "in progress"
 
 [dependencies]

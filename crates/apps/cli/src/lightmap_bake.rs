@@ -24,6 +24,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let Some(mut a) = LightmapArgs::parse(args)? else {
         return Ok(());
     };
+    // The level sources a converted level bakes through (gpu-lightmaps.md,
+    // "Other games"): each game's side of the bake's level seam.
+    h3_convert::bake::register();
     // The built-in packages (content/lighting's recipe) come from this
     // binary's checkout, as `h2 play`'s do.
     let checkout = cli_common::repo_root();

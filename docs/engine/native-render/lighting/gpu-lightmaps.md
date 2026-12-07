@@ -269,9 +269,12 @@ a ray met anything (`gpu::tests::the_first_hit_walk_meets_what_the_nearest_hit_w
 | rays, hits | 32 B, 16 B | origin, limit, direction; triangle (bit 31 the front face), `t`, barycentrics |
 
 The alpha test reads one texel, nearest, of a mask that repeats every UV
-unit (`mask.rs`). The disc's cutouts run a pixel shader, so the bench
-samples each BSP material's coverage on a 32 by 32 grid; the atlas that
-carries real alpha is step 1's, built with slice 2.
+unit (`mask.rs`). The disc's cutouts run a pixel shader, so the bake and
+the bench sample each BSP material's coverage on its cutout's grid
+(`GiGeometry::sampled`): a cell a texel of its alpha-test image over the
+repeats its texture transform puts in a UV unit, 32 to 256 cells each way.
+Every ray the bake casts takes the test, and a card's back face is lit,
+not a leak ([bake-cutouts.md](bake-cutouts.md)).
 
 | Proof | Test |
 |---|---|
@@ -360,6 +363,17 @@ At BSP load the game takes the first that holds:
 
 A patch that moves the sun changes the hash, so a package from Live makes
 its maps stale on every machine and each re-bakes on its own GPU.
+
+### Other games
+
+A converted level of another game bakes through a seam: `light_bake::level::LevelSource` (`crates/tools/light-bake/src/level.rs`), registered by the game's crate (`h3_convert::bake::register`). The source claims a BSP by its materials and opens it into receivers, materials, suns, a fit target a texel and a bundle writer (`OpenLevel`); `h2 lighting lightmaps` bakes a claimed BSP through it (`cmd_live::lighting::gi::level_bake`) and every other BSP as Halo 2. Halo 3's is in [h3/lighting.md](../../../games/h3/lighting.md), "Our bake".
+
+| Lighting | Draws on a map with its game's own bake |
+|---|---|
+| Retail | the game's own (Halo 3's converted bundle) |
+| Evolved, Dynamic | ours, else the game's own, logged once with the bake command |
+
+Objects never ask which bundle lit the map. Every bundle answers one probe seam in one form, linear SH and a dominant light (`lightmap_bundle::WorldSh`, `Sample::world_sh`): a Halo 2 texel through its tangent frame, a Halo 3 texel as stored. On a Halo 3 level the Halo 1, 2 and 3 object passes read the picked bundle's probes (`h3_render::objects::Level::probes`, through `engine::render::level_light` for Halo 1 and 2 objects).
 
 ## Rebake from the game
 

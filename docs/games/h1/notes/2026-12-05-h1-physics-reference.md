@@ -44,6 +44,29 @@ the vehicle type definition at `0x001fc2d0`.
 | 4 | Common tail: suspension and wheel state, engine and blur values, flipped and stuck timers | `0x37330`, `0x369f0`, `0x37520`, `0x35630` |
 | 5 | Flight ceiling for the two flying types | tail of `0x39450` |
 
+The head and tail of `0x39450` (**E**; port `h1_sim::vehicle`). The object is
+`ebp`, its definition `[esp+0x18]`; the mass point records are the
+update's own stack (`esp+0xc90`, `0x130` each) and the powered inputs
+`esp+0x90`.
+
+| Step | What | Addresses, cells |
+|---|---|---|
+| Parent | `+0xcc` set: velocity and angular velocity zeroed, `+0x04` bit 5 cleared, to the end | `0x39492..0x394b9` |
+| Crouch, brake | unit control `+0x1b8` bit 0 sets `+0x424` bit 2; bit 1 (jump), or vehi flag bit 4 with the throttle `+0x228` against the speed `+0x42c`, sets bit 3 | `0x394be..0x3953a` |
+| Turn angle | `fpatan` of the facing `+0x1d4` along the left (`up x forward`) over it along the forward | `0x39541..0x395b1` |
+| Righting | while `+0x424` bit 4, a kind `+0x429`, `+0x42a` under 30 and up z at most 0.9: angular velocity about forward (kinds 1, 2; leaned by `forward x up` times the forward's fall) or `forward x up` (3, 4), at `up.z * -2` clamped to vehi `+0x340`, `+0x344`, signed 0.3 (kinds 2, 4) or -0.3; a tank keeps its velocity along forward (`0x11180`), a flying vehicle falls at least 0.01; otherwise the bit, kind and ticks are cleared | `0x395b5..0x3977a`; `0x1f1200`, `0x1f1208`, `0x1f0cc4`, `0x1f0ac8`, `0x1f0d80`; `0x11270` |
+| Speed, slide | `0x80e10` toward the throttle (`+0x228`, `+0x22c`) at rate 1 by the words `vehi +0x2f8` and `+0x330`; under the brake the speed toward 0 and the slide stays | `0x3977a..0x397d2` |
+| Turn | tread: `0x80e10` by the speed words toward `clamp(angle * 2/pi, -1, 1) * vehi +0x2f8` at rate 2, toward 0 while the speed is 0; others: the angle (negated backing up) clamped to `vehi +0x30c`, `+0x308` degrees, `0x80e80` (no wrap) at `vehi +0x314` degrees a second over 30 | `0x397d4..0x398ee`; `0x1f1198`, `0x1f0b40`, `0x1f0aac` |
+| Wake | vehi flag bits 0, 1, 2, 3, 5 with a nonzero speed, turn, `+0x2e8`, `+0x2ec`, slide clear `+0x04` bit 5 | `0x398f0..0x39966` |
+| Type control | the jump table at `0x39cf8`; no `phys` (`def +0x8c` -1) or at rest goes to `0x39b9c` | `0x39976..0x39b97` |
+| Common tail | `0x37330 (eax object; inputs, records)`, `0x369f0 (object) -> al`, `0x37520` when it answers 0, `0x35630 (eax object, edi records; inputs)` | `0x39a01..0x39a44` |
+| Rest, ceiling | at rest `+0x426` = 15; unless `+0x04` bit 24, types 3 and 5 spring the vertical velocity toward `[0x39be58] +0x10` (floor) and `+0x14` (ceiling) by 1/64 of the overshoot and 1/16 of the vertical velocity, scaled by `+0x2e8` | `0x39a49..0x39b1b`; `0x1f1138`, `0x1f0f38` |
+| At rest | `+0x426` positive: `0x36870`, `0x369f0` | `0x39b9c..0x39bb1` |
+| Riders | vehi flag bit 6 and a fall past `[[0x39be4c] + 0x18c] + 0x8c`: `0x95680` on each child (`+0xc8`, `+0xc4`) | `0x39bb6..0x39c62` |
+| End | `0x41b40` when `def +0x44` names a graph; the blur bit `+0x424` bit 0 follows `abs(speed) >= vehi +0x318`, `0x8af00 (0x1f7560, -1, bit)` on a change; `al` 1 | `0x39c64..0x39cf4` |
+
+The ramps (**E**; port `h1_sim::vehicle::ramp`): `0x80c10` one tick of signed acceleration by the words' acceleration and deceleration, limited to `|a| * max` or `-(|a| * min)`; `0x80e10` that toward a target, set to it when reached or passed; `0x80bb0` the direction (wrapping past half the range), `0x80d00` a clamped or wrapped step, `0x80e80` a fixed step toward a target.
+
 Type control is selected by the `vehicle` type word through the jump table
 at `0x39cf8` (**E**). The names are the tag definition's order (**S**: a
 disc census of type word against vehicle confirms it).
@@ -57,6 +80,42 @@ disc census of type word against vehicle confirms it).
 | 4 | hover (scout) | `0x37ff0` | 11 |
 | 5 | flying (fighter) | `0x37f80`, with `0x37760` and `0x37ab0` | 12 |
 | 6 | turret | none: `0x84d40` with no powered points | 8 |
+
+Type 1, `0x391c0` (**E**; port `h1_sim::vehicle::wheeled`), called from
+`0x399c5` with the handle and the records on the stack and the powered
+inputs (the update's stack at `+0x90`) in `edi`; `ret 8`:
+
+| Step | What | Routines, cells |
+|---|---|---|
+| Travel | `+0x438 = speed + +0x438`, stored; then `fmod` of it by `vehi +0x310` (the wheel circumference), stored; below 0, one circumference added | `0x391e1..0x39252`; `0x180ada` (the CRT's `fmod`: `fprem`), `0x1f0a68` |
+| Inputs | only when `phys +0x68` (the powered mass point count) is 2: each input's ground friction scale (`+0x00`, `+0x60`) is the speed `+0x42c`; its quaternion (`+0x1c..+0x28`, `+0x7c..+0x88`) is `(0, 0, sin(t), cos(t))` and `(0, 0, -sin(t), cos(t))`, `t = turn +0x434 * 0.5` stored; `fcos` on the register, `fsin` on the stored dword | `0x39256..0x392b3`; `0x1f0aa0` |
+| Entry | `0x84d40 (handle, inputs, records, 0, 0)`, or `(handle, 0, records, 0, 0)` for another count; `eax` its flags | `0x392b5`, `0x392cc` |
+
+The other six scales of each input (`+0x04..+0x18`) are not written: they
+are the update's stack. `0x83970` reads a scale only under its powered
+point's flag bit, and the warthog's two points have the flags `0x1` (the
+ground friction alone, census), so no wheeled vehicle on the disc reads
+them. The second input turns the other way: the warthog steers both axles.
+
+The hover control `0x37ff0` (**E**; port `h1_sim::vehicle::hover`), called
+as (handle, the head's turn angle, the powered inputs, the records), `ret
+0x10`. Object words: `+0x228`, `+0x22c` the throttle, `+0x2e8` the
+driver's power, `+0x424` bit 3 the brake, `+0x428` the tail's count,
+`+0x42b` a count (**S**), `+0x444` the hover word; `F`, `L`, `U` forward,
+`up x forward`, up; `h` the hover word.
+
+| Step | What | Where, cells |
+|---|---|---|
+| Inputs | per powered point (`phys +0x68`): the antigravity scale (`+0x18`) the power, the quaternion `(0, 0, 0, 1)`; the other scales stay the update's stack (an antigravity-only point, every disc hover's, reads none) | `0x38097..0x380c8` |
+| Give up | water depth at the object's location (`0x58020`) 0.5 or more, or `U.z` at most -0.2: the force and torque stay 0 and unscaled | `0x380ca..0x380e9`; `0x1f0aa0`, `0x1f0ef0` |
+| Drive (`h > 0`) | the velocity in the frame (`0xb68b0`, `0xb5cf0`); `d = (top * throttle - v)` in x and y, 0 in z, `top` the top speed (`vehi +0x2f8`, times 0.8 braking); its length limited to the acceleration (`vehi +0x300`, times `1 - min(0.05 * +0x42b, 0.98)` when `+0x42b` is set and the angle is past pi/4; `0x119f0`); force `+= frame(d) * mass * h` | `0x38130..0x3823e`; `0x1f0bcc`, `0x1f0e88`, `0x1f0b0c`, `0x1f0da0` |
+| Yaw (`h > 0`) | target `sqrt(abs(a) * 0.00698) * sign(a)`, or `a / 2` when `a` over it is under 2; the change from the spin about `U` clamped to 0.0035 (0.2 degrees); torque `+= U * change * phys +0x58 * h` | `0x38242..0x38357`; `0x1f11e0`, `0x1f0b04`, `0x1f11d4`, `0x1f11d8` |
+| Air (`h < 1`) | level `F` and `L` flattened (`0x110d0`-shaped); upright: a levelling pitch and roll from their rise along `U` and their spin (times 15), the throttle's tilt `clamp(1 + abs(level) * sign(level * throttle), 0.3, 2.5) * throttle * 0.00155`, plus `(1 - U.z) * 0.00388` of the levelling; upside: `throttle * 0.00155`; torque `+= (L * pitch * phys +0x54 - F * roll * phys +0x50) * (1 - h)` | `0x3835b..0x38707`; `0x1f0b6c`, `0x1f0bc0`, `0x1f0be0`, `0x1f11d0`, `0x1f11cc` |
+| Brake | `r = clamp(F . v / top, 0, 1)`; torque `+= L * phys +0x54 * h * r * -0.00582` (the nose up), force `+= up * mass * h * r * 0.004`; while `+0x428` is set, `n = L x up` normalised (`0x11120`) and `k = clamp(1 - +0x428 / 30, 0, 1)`: force `+= n * 0.002 k (1 - h) mass + up * 0.001 k (1 - h) mass` | `0x3870b..0x38930`; `0x1f11c8`, `0x1f11c4`, `0x1f0aac`, `0x1f11c0`, `0x1f0b10` |
+| Power | force and torque times `+0x2e8` | `0x38932..0x3897f` |
+| Physics | `0x84d40 (handle, inputs, records, force, torque)` | `0x3899e` |
+| Hover word | target `clamp(max(U.z, 0.4) * held / powered, 0, 1)`, `held` the powered mass points whose record has the antigravity hit (bit 4); `h` moves to it, by at most 0.1 | `0x389a3..0x38aa3`; `0x1f0bdc`, `0x1f0ac4`, `0x1f0eb4` |
+| Thrusters | `0x36d20 (handle)`: with a power and `vehi +0x3ec` set, effects at each `hover thrusters` marker (`0x8d650`, `0x112070`); no physics word | `0x38aaa` |
 
 Stage 3d, `0x81b90` (**E**; port `h1_sim::physics::integrate`):
 
@@ -97,20 +156,50 @@ is not written and `0x84c00` does not run.
 ### Biped step
 
 Order is Halo 1's biped update (`0x0004c980`, **E**), the update slot of the
-biped type definition at `0x001fc228`. Roles marked **S** are read from call
-shape and constants; the oracle slice confirms them.
+biped type definition at `0x001fc228`, read instruction by instruction for
+slice 13 (`h2 disasm` on the extracted `default.xbe`). The handle comes in
+`ecx`; both exits answer 1 (`0x4cd19`, `0x4cd29`). Roles still marked **S**
+are read from call shape; their slices confirm them.
 
 | # | Stage | Halo 1 routine |
 |---|---|---|
-| 1 | Airborne and landing timers, hard and soft landing (reads gravity) | `0x4b580` (**S**) |
-| 2 | Seat and parent handling: a seated biped takes its seat's pose and skips 4 to 6 | `0x428f0`, `0x425d0` (**S**) |
-| 3 | Facing and aim from control | `0x478d0` (**S**) |
-| 4 | Movement: throttle, crouch and slope to a wanted velocity; air control | `0x48090` (**S**) |
-| 5 | Physics: picks ground, air or limp handling | `0x4b9d0`, `0x4bc90` |
-| 6 | Move and slide on collision features (reads gravity) | `0x49600`, calls `0x171f10`, `0x864c0` |
-| 7 | Ground fit and the feet-on-surface state | `0x4a9f0`, `0x4dec0`, `0x4d6c0` (**S**) |
-| 8 | Jump; sets the launch velocity from `biped` jump velocity | `0x4b170` (**E**: the only reader of the super jump cheat byte) |
-| 9 | Crouch, landing and stun animation requests, handed to the converted graph | `0x4b000`, `0x4b3a0`, `0x4b410` (**S**) |
+| 1 | Parent branch (`+0xcc` not -1): in a vehicle (the parent's `+0x64` is 1) the seat routine and the seat's own (`+0x1b8` bit 6), then a dismount test; a biped parent sets a flag. Skips 2 to 9 | `0x4b580`, `0x428f0`, `0x425d0` (**E** call order, roles **S**) |
+| 2 | Orientation: forward and up by kind (flying, climbing, limp, upright) | `0x478d0` (**E**, ported) |
+| 3 | The head: desired facing `+0x1d4` flattened unless the biped flies or climbs, the turn mode `+0x42a` from the animation turn byte `+0x253` (table `0x4cd3c`), throttle `+0x228` under 0.1 cleared, the counters `+0x459` and `+0x45a` of `+0x424` bits 0 and 1 | inline (**E**, ported) |
+| 4 | Facing: forward turned toward the desired facing, or the turn request byte (2, 3) for the animation; not for a limp biped (`+0xb6` bit 2) | `0x48090` (**E**, ported; its flying head and `0x3d320` are a gap) |
+| 5 | Physics: the throttle to a velocity, ground, air or limp handling, then move and slide | `0x4b9d0` (its throttle branch at `0x4bc90` reads `+0x228`), `0x49600` (slice 14) |
+| 6 | Ground fit (limp), the airborne stage (`+0x424` bit 0), `+0x460` or `+0x424` bit 1 stages | `0x4a9f0`, `0x48e10`, `0x4b410`, `0x4b3a0` (slice 15) |
+| 7 | Melee timer `+0x45d`, then `0x4b000`, `0x49280`, `0x493e0` | (slice 15) |
+| 8 | The unit animation update; its answer 1 launches the jump | `0x41b40` (**E**), then `0x4b170` (**E**, ported: the only reader of the super jump cheat byte) |
+| 9 | A limp biped at rest (`+0x04` bit 5) counts its ticks in `+0x6c` | inline (**E**, ported) |
+
+`0x478d0` (`eax` the handle; **E**):
+
+| Biped | Forward and up |
+|---|---|
+| flying (`bipd +0x2f4` bit 2), not limp | up made square to forward and the world's up, turned about forward by `+0x468` (the cosine in a register, the sine stored) |
+| climbing (bit 6), not limp | with a surface (`+0x430` not -1), up turned toward the normal `+0x46c` about `up x normal` by 10 degrees (`0x1f0d68`), the normal itself when that passes it, about forward when they are opposite; forward square to it, from the old up when forward is parallel |
+| limp, not airborne | up and forward turned by `acos(up . normal)` about `up x normal` (`0x1d05c`, the CRT's `acos`), unless within `1e-4` |
+| otherwise | forward's z cleared and normalised (the world's forward without length), up the world's |
+
+`0x48090` (stack: handle, the two request bytes; **E**): nothing with the
+animation state `+0x257` at 0. The wanted direction is the desired facing's
+x and y (`0x110d0`), or for a climbing biped `(up x facing) x up`; the sine
+and cosine of the angle to forward pick: turn mode 1 or `bipd` flag bit 0,
+forward turned by `bipd +0x2f0` over 30 and snapped onto the wanted
+direction when the sine changes sign (no turn with control flag bit 8);
+turn mode 0, the request 3 or 2 when the cosine is under `bipd +0x4c8` (0.99
+with control flag bit 5), held back by state 5, unit flag bit 14, control
+flag bit 8 and the unit flag bit 20 of `bipd +0x17c`. A cosine under -0.9
+takes the side from the animation turn byte.
+
+`0x4b170` (stack: handle; **E**): refused when airborne or `+0x460` is 1.
+The speed is `bipd +0x3b4`; a player's (`+0x1c8`) times `1 - [[0x39be4c]
++0x174] +0x84 x +0x3d4`, times 4 under the cheat byte `0x2fab54`. Up times
+the speed less the velocity along up is added when that is positive; an
+actor (`+0x1a8`, else `+0x1a4`) aims it through `0x157fb0` (answers 1 on
+every path); airborne set, `+0x45c` cleared, `+0x430` -1, effect 4 at
+contact points 0 and 1 (`0x4af60`).
 
 Being thrown is not a separate path: an impulse (a blast, a Havok vehicle
 contact) changes the object's velocity, and stages 5 and 6 carry it as
@@ -163,8 +252,8 @@ per operation.
 |---|---|---|
 | 1 | `0x83970`, `0x81b90`, `0x81160` | the mass point kernels, one call each |
 | 2 | `0x84d40` | a body falling, tumbling, resting, pushed (the queued cells and the entry's force and torque arguments), driven by scripted powered inputs (`tests/h1_oracle_entry.rs`); floating needs a water answer the rig does not give (the leaf routine answers -1) |
-| 3 | `0x39450` | a driven vehicle of each type, scripted control |
-| 4 | `0x48090`, `0x4b9d0`, `0x4b170` | a biped walking, jumping, falling |
+| 3 | `0x39450` | the whole update with its tail's callees answered and the globals zeroed (`tests/h1_oracle_vehicle.rs`): the turret dropped to rest and righted from its side, the warthog at rest, at full throttle, braking, turning and righted (slice 9) against `h1_sim::vehicle::step`; the head alone on a driven warthog and scorpion against `h1_sim::vehicle::head`; the ghost (`tests/h1_oracle_vehicle_hover.rs`) hovering at rest, at full throttle and braking, turning, strafing and dropped upside down, against `h1_sim::vehicle::step` with the hover word (slice 11); a driven vehicle of each other type as its slice lands |
+| 4 | `0x478d0`, `0x48090`, `0x4b170` | a biped turning, jumping and falling with the move stubbed to a free plane, a limp, a climbing and a flying biped (`tests/h1_oracle_biped.rs`); `0x4b9d0` joins with slice 14 |
 
 ## Parity cases
 
@@ -210,7 +299,8 @@ All **E** are read with `h2 disasm` and `h2 graph` on Halo 1's `default.xbe`
 | Features in a sphere; feature tests | `0x171f10`; `0x86720`, `0x864c0`, `0x172940`, `0x172bf0` | **S** |
 | BSP leaf at a point | `0x17a8b0` | **E** (ecx the BSP, edx the point) |
 | Unit update; biped update | `0x44ad0`; `0x4c980` | **E** |
-| Biped movement, physics, move and slide; jump | `0x48090`, `0x4b9d0`, `0x4bc90`, `0x49600`; `0x4b170` | **E** (call graph), roles **S** |
+| Biped orientation, facing; physics, move and slide; jump | `0x478d0`, `0x48090`; `0x4b9d0`, `0x49600`; `0x4b170` | **E** (orientation, facing and jump read whole; the rest call graph, roles **S**) |
+| Biped constants: world vectors, tick, thresholds | `0x206f90` to `0x206f9c` (zero, forward, left, up), `0x1f0aac` (1/30), `0x1f0d70` (-0.9), `0x1f0d74` (0.99), `0x1f0d78` (0.01), `0x1f0d68` (10 degrees, a double), `0x1f0b50` (4), `0x1f0af8` (1e-4, a double) | **E** |
 | Biped placement test (seat exit, teleport) | `0x4aa90` | **S** |
 | Turret call: `0x84d40` takes `(handle, 0, mass point state array, 0, 0)`, each state `0x130` bytes, cleared by `0x83970` | `0x39b92` | **E** |
 | Physics frame: handle, `phys` pointer (`vehi +0x8c`), mass point count at `phys +0x74` | `0x81900`, `0x83970` | **E** |

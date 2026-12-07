@@ -8,7 +8,9 @@ use map::{FourCC, TagId};
 
 use super::Converter;
 use crate::Result;
-use crate::particles::{self, H1Contrail, H1Particle, H1ParticleState, H1ParticleType};
+use crate::particles::{
+    self, H1Contrail, H1PartDraw, H1PartPhysics, H1Particle, H1ParticleState, H1ParticleType, PartLook,
+};
 
 impl Converter<'_> {
     pub(super) fn source_point_physics(&mut self, id: h1_map::TagId) -> Result<Option<TagId>> {
@@ -64,11 +66,30 @@ impl Converter<'_> {
             return Ok(Some(*id));
         }
         let p = H1Particle::read(self.h1, tag)?;
-        let got = self.particle_of(tag, &tag.name, &p)?;
+        let look = self.part_look(tag, &p)?;
+        let got = self.particle_of(tag, &tag.name, &p, look)?;
         if let Some(id) = got {
             self.done.insert(tag.id.0, id);
         }
         Ok(got)
+    }
+
+    /// The `prt3` look of `part` `tag` ([`H1PartDraw::look`]): its size
+    /// over the life the emitter gives it, in proportion to its first
+    /// sprites ([`particles::sprite_scale`]), and its death at rest.
+    pub fn part_look(&mut self, tag: &Tag, p: &H1Particle) -> Result<PartLook> {
+        let draw = H1PartDraw::read(self.h1, tag)?;
+        let sprite = match p.bitmap {
+            Some(id) => {
+                let bm = h1_map::bitmap::Bitmap::read(self.h1, self.h1_tag(id)?)?;
+                let widths: Vec<u16> = bm.images.iter().map(|i| i.width).collect();
+                let (first, count) = p.sequence_range();
+                particles::sprite_scale(&bm.sequences, &widths, first, count, draw.pixel_scale)
+            }
+            None => 1.0,
+        };
+        let life = self.particle_life(p)?;
+        Ok(draw.look(life, p.lifespan, sprite))
     }
 
     /// [`particles::sprite_pixels`] of Halo 1 particle `p`: the longest
@@ -80,6 +101,20 @@ impl Converter<'_> {
         let widths: Vec<u16> = bm.images.iter().map(|i| i.width).collect();
         let (first, count) = p.sequence_range();
         Ok(particles::sprite_pixels(&bm.sequences, &widths, first, count))
+    }
+
+    /// [`particles::particle_life`] of Halo 1 particle `p`: the seconds
+    /// Halo 1 shows it, its bitmap's sprite counts read.
+    pub fn particle_life(&mut self, p: &H1Particle) -> Result<f32> {
+        let sprites: Vec<usize> = match p.bitmap {
+            Some(id) => h1_map::bitmap::Bitmap::read(self.h1, self.h1_tag(id)?)?
+                .sequences
+                .iter()
+                .map(|s| s.sprites.len())
+                .collect(),
+            None => Vec::new(),
+        };
+        Ok(particles::particle_life(p, &sprites))
     }
 
     fn particle_bitmap(&mut self, id: h1_map::TagId) -> Result<((TagId, u16, u16), usize)> {
@@ -104,7 +139,13 @@ impl Converter<'_> {
 
     /// The `prt3` of particle `p` (from `tag`: a `part`, or a `pctl` whose
     /// particle state `p` stands for), pushed as `name`. Not cached.
-    pub(super) fn particle_of(&mut self, tag: &Tag, name: &str, p: &H1Particle) -> Result<Option<TagId>> {
+    pub(super) fn particle_of(
+        &mut self,
+        tag: &Tag,
+        name: &str,
+        p: &H1Particle,
+        look: PartLook,
+    ) -> Result<Option<TagId>> {
         if self.particle_shaders.is_none() {
             self.particle_shaders = Some(particles::particle_shaders(self.base)?);
         }
@@ -119,14 +160,18 @@ impl Converter<'_> {
         }
         let rebuilt = glass::ParticleBlend::from_source(p.blend);
         let mut mask = None;
-        let mut orientation = 0;
+        // Halo 2's `prt3 +4` classes are Halo 1's three orientations
+        // (particles.rs, "Particle orientation").
+        let orientation = p.orientation;
+        if orientation > 2 {
+            return Err(fail(format!("unsupported particle orientation {orientation}")).into());
+        }
         if let Some(blend) = rebuilt {
             if p.bitmap.is_none() {
                 return Err(fail(format!("particle blend {} has no primary bitmap", p.blend)).into());
             }
             let m = particles::Mask::read(source, tag)?;
             let data = source.tag_data(tag)?;
-            orientation = u16::from_le_bytes(data[0xac..0xae].try_into().unwrap());
             let fade = u16::from_le_bytes(data[0xdc..0xde].try_into().unwrap());
             if fade != 0 && orientation != 0 {
                 return Err(fail(format!("unsupported particle angular fade {fade}")).into());
@@ -223,10 +268,10 @@ impl Converter<'_> {
         };
         let collision = effect(self, p.collision_effect, &mut rep)?;
         let death = effect(self, p.death_effect, &mut rep)?;
-        rep.no_home.push("Lifespan, fade times, radius, frame animation, physics, contact deterioration and fade sizes belong to the emitter".into());
+        rep.no_home.push("Lifespan, fade times, radius, frame animation, physics, contact deterioration, minimum size and fade sizes belong to the emitter; the radius animation is the size over the life".into());
         if rebuilt.is_none() {
             rep.no_home
-                .push("Particle orientation and secondary map are not carried".into());
+                .push("Particle secondary map is not carried".into());
         }
         let (root, roles) = crate::provenance::capture(|| {
             particles::particle_with_mask(
@@ -237,6 +282,7 @@ impl Converter<'_> {
                 orientation,
                 collision,
                 death,
+                look,
             )
         });
         let root = root?;
@@ -268,14 +314,14 @@ impl Converter<'_> {
         let events = particles::effect_particles(self.h1, tag)?;
         // Halo 1 particle systems (`pctl` parts) per event: tag and location.
         let pctl = h1_map::Group::new(b"pctl");
-        let systems_of: Vec<Vec<(h1_map::TagId, i16)>> = crate::h1::Effect::read(self.h1, tag)?
+        let systems_of: Vec<Vec<(h1_map::TagId, i16, u16)>> = crate::h1::Effect::read(self.h1, tag)?
             .events
             .iter()
             .map(|ev| {
                 ev.parts
                     .iter()
                     .filter(|p| p.group == pctl)
-                    .filter_map(|p| Some((p.reference?, p.location)))
+                    .filter_map(|p| Some((p.reference?, p.location, p.create_in)))
                     .collect()
             })
             .collect();
@@ -320,19 +366,53 @@ impl Converter<'_> {
                         "missing particle definition",
                     )
                 })?;
-                let h = H1Particle::read(self.h1, t)?;
-                systems.push(particles::particle_system(p, &h, id, d)?);
+                let mut h = H1Particle::read(self.h1, t)?;
+                let lifespan = h.lifespan;
+                // Halo 1 shows it until its sprites have played, at most
+                // its lifespan (particles.rs, "Particle life").
+                h.lifespan = [self.particle_life(&h)?; 2];
+                // Halo 1's point physics: drag, buoyancy, collision and
+                // death by medium, the drag radius animated over the life
+                // (particles.rs, `H1PartPhysics`).
+                let physics = H1PartPhysics::read(self.h1, t)?;
+                let movement = match physics.physics {
+                    Some(pphy) => Some(self.point_movement(
+                        pphy,
+                        physics.type_flags(),
+                        physics.radius(p.radius, h.lifespan[0], lifespan),
+                    )?),
+                    None => None,
+                };
+                systems.push(particles::particle_system_with_movement(p, &h, id, d, movement)?);
             }
-            for (id, location) in systems_of.get(k).into_iter().flatten() {
+            for (id, location, create_in) in systems_of.get(k).into_iter().flatten() {
                 let t = self.h1_tag(*id)?;
-                let states = self.particle_system_states(t)?;
-                for (prt3, state, count) in states {
-                    systems.push(particles::particle_system(
-                        &state.as_effect_particle(count, *location),
-                        &state.as_particle(),
-                        prt3,
-                        d,
-                    )?);
+                for (ty, states) in self.particle_types(t)? {
+                    for (prt3, state) in states {
+                        // As the attached systems' states
+                        // ([`Self::attached_particle_system`]).
+                        let movement = match state.physics.or(ty.default_physics) {
+                            Some(pphy) => Some(self.point_movement(
+                                pphy,
+                                ty.flags,
+                                [state.collision_radius_scale * ty.particle_radius; 2],
+                            )?),
+                            None => None,
+                        };
+                        // The part's creation medium as the system's
+                        // environment (D, as `Converter::effect` reads
+                        // Halo 1's 1 as "air only").
+                        let mut effect = state.as_effect_particle(ty.initial_count, *location);
+                        effect.environment = *create_in;
+                        systems.push(particles::particle_system_scaled(
+                            &effect,
+                            &state.as_particle(),
+                            prt3,
+                            d,
+                            movement,
+                            ty.size_scale(),
+                        )?);
+                    }
                 }
             }
             if systems.is_empty() {
@@ -353,7 +433,7 @@ impl Converter<'_> {
             return Ok(root);
         }
         rep.no_home.push(format!(
-            "{made} particles and particle-system states as particle systems (count, lifespan, speed, cone, size, tint and alpha; distribution radius, direction, offset, angular velocity, physics, radius animation, per-sprite size and state sequences not carried)"
+            "{made} particles and particle-system states as particle systems (count, lifespan cut to the sprite animation, speed, cone, size and its animation over the life, first-sprite size, tint, alpha, orientation, direction, offset, environment, death at rest and point physics; distribution radius, angular velocity, sprite animation, minimum and fade sizes and state sequences not carried)"
         ));
         r.set("events", tags::defs::Val::Block(evs)).map_err(inv)?;
         tags::defs::to_built(d, &r, &mut |_| None).map_err(inv)
@@ -381,6 +461,37 @@ impl Converter<'_> {
             .collect())
     }
 
+    /// The `pmov` carrying Halo 1 point physics `pphy` for particles with
+    /// death flags `type_flags` (`h1_tags::attachment::KILL_*`) and drag
+    /// radius `radius` at birth and at the end of the life
+    /// ([`crate::particle_movement::Halo1Physics::movement_over_life`]).
+    /// Named under the `pphy`'s path by its flags and radius bits (and the
+    /// end's when it grows), so one set of values is one tag on every map.
+    /// Converted once.
+    fn point_movement(&mut self, pphy: h1_map::TagId, type_flags: u32, radius: [f32; 2]) -> Result<TagId> {
+        let source = self.h1_tag(pphy)?;
+        let key = (source.id.0, type_flags, radius[0].to_bits(), radius[1].to_bits());
+        if let Some(id) = self.point_movements.get(&key) {
+            return Ok(*id);
+        }
+        let mut name = format!("{}\\movement_{type_flags:x}_{:08x}", source.name, radius[0].to_bits());
+        if radius[1] != radius[0] {
+            name.push_str(&format!("_{:08x}", radius[1].to_bits()));
+        }
+        let root = crate::particle_movement::Halo1Physics::read(self.h1, pphy)?
+            .movement_over_life(type_flags, radius)?;
+        let id = self.tree.push(
+            &name,
+            Converted {
+                group: FourCC(*b"pmov"),
+                root,
+                raw: Vec::new(),
+            },
+        );
+        self.point_movements.insert(key, id);
+        Ok(id)
+    }
+
     fn particle_types(&mut self, tag: &Tag) -> Result<ParticleTypes> {
         if let Some(v) = self.pctl_done.get(&tag.id.0) {
             return Ok(v.clone());
@@ -396,7 +507,7 @@ impl Converter<'_> {
                 .filter(|s| s.lasts() && s.draws())
             {
                 let name = format!("{}\\{}\\{}", tag.name, ty.name, st.name);
-                if let Some(id) = self.particle_of(tag, &name, &st.as_particle())? {
+                if let Some(id) = self.particle_of(tag, &name, &st.as_particle(), PartLook::default())? {
                     states.push((id, st));
                 }
             }

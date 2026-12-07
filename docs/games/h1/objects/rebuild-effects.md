@@ -270,13 +270,208 @@ is `None`), and says so in the effect's report. V: the plasma grenade's
 `flares weapon lens`, a 2D bitmap of one empty sequence, at sequence 3;
 Halo 2 would draw each as a whole-image quad.
 
-Not carried: a sprite smaller than the particle's largest draws at full
-size (Halo 1 draws it in proportion); the radius animation (`part
-+0x74..+0x78`, the radius times its lerp over the life); the minimum size
-in pixels (`+0x68`) and the fade by projected size (`+0x8c`, `+0x90`).
-Proof: `size_tests` in `particles.rs`; on the disc,
+The `prt3`'s size property (`+0x3c`) multiplies the emitter's size
+(`0x00224ca7`). The converter writes there what a `part` adds to its radius
+(`H1PartDraw::look`):
+
+| Halo 1 (E) | `prt3` size written |
+|---|---|
+| a sprite's span is its own pixels times `2 x radius x +0xa8` (`0x0005a27d`, `0x00059090`), so one smaller than the largest draws smaller | times the first sprite's longest side x `+0xa8`, the mean over the sequences picked (`particles::sprite_scale`; D: frames stay on the first sprite, `first_sprite_frame`) |
+| the radius times `+0x74 + (+0x78 - +0x74) x age / lifespan`, each tick (`0x0010dc20`) | birth and end scales over the life written (`particles::radius_scale`): input 0, the particle's age over its life (`0x00248df0`), through the identity onto the two (`particles::life_ramp`) |
+
+A life cut short of the lifespan ([Particle life](#particle-life)) ends the
+animation part way, as in Halo 1.
+
+| Tag (V: Gephyrophobia) | Halo 1 | `prt3` size |
+|---|---|---|
+| `dirt animated kick` | first sprite 21 px on a 128 px sheet, `+0xa8` 1/56 | 0.375 |
+| `plasma electric bolts` | animation 1..1.5, lifespan 1, shown one tick | 1 to 1.0167 |
+
+Not carried (D): the minimum size in pixels `+0x68` (Halo 1 enlarges a
+particle whose projected size is under it, `0x0005a2a1..0x0005a2b6`), the
+cull size `+0x90` (not drawn at or under it, `0x0005a255`) and the fade-in
+and fade-out times `+0x40`, `+0x44` (`0x0005a2ba`). A `prt3` has no
+projected-size test to write them to. Halo 1's particle code never reads
+`+0x8c`.
+
+Proof: `size_tests` and `look_tests` in `particles.rs`; on the disc,
 `every_effect_particle_becomes_a_particle_system` and
 `every_pctl_part_becomes_particle_systems`.
+
+### Dies at rest
+
+`part` flag `0x10` deletes a particle that has come to rest on the ground:
+a ground normal with `z > 0.8` and a speed squared under 0.0625
+(`0x0010e497`). Halo 2's `prt3` flag `0x200` is the same test
+(`0x00247317`, accessor `0x002242f0`); the converter sets it from the
+flag (`PartLook::dies_at_rest`). V: `bubbles` (`0x310`).
+
+### Create in environment
+
+A Halo 1 effect particle's `+0x0` makes it anywhere (0), only out of
+liquid (1), only in liquid (2) or never (3; `0x001128bd`). Halo 2's `effe`
+particle system `+0xe` has the same four modes (`0x00178c80`:
+`sim_effects::particle::walk`); the converter writes it as is. A `pctl` in
+an effect takes the part's `create_in` (D: Halo 1's 1 read as out of
+liquid). V: the assault rifle's `fire bullet` makes `bubbles` with 2, so
+they appear only under water.
+
+### Particle systems' scale
+
+A `pctl` system state's `+0x34` multiplies its particles' size
+(`0x001107f5`), lerped across a transition (`0x0010fbb4`); with type flag
+`0x2000` it is times the attachment's output too (`0x0010fc38`). The
+converter multiplies the emitter's size by the state's multiplier
+(`SizeScale`; a transition's event takes the mean, D) and, with `0x2000`,
+sets the size's output modifier to multiply by selector 9, the effect's
+primary function, as the rate does. V: the flamethrower's `defoliant
+flames` (2.4).
+
+### Particle life
+
+A Halo 1 `part` dies at its lifespan or when its sprite sequences have
+played, whichever comes first (E, `h1_objects::particles::particle_life`).
+The converter writes that as the emitter's lifespan.
+
+```mermaid
+flowchart LR
+  N["new: frame -1<br/>(random with flag bit 2)"] -->|"first step"| F["frame 0"]
+  F -->|"1 / animation rate<br/>(one a tick with flag bit 3)"| G["next sprite"]
+  G -->|"past the last sprite"| P["next phase:<br/>initial, looping, final"]
+  P -->|"none left"| D["deleted"]
+```
+
+| Step | Halo 1 code |
+|---|---|
+| frame -1 at birth, a random one with `part` flag bit 2 | `0x0010eca0`, `0x0010ec5d` |
+| a sprite per `1 / rate` (`part +0x80` bounds); none with rate 0; one a tick with flag bit 3 | `0x0010e6b0`, `0x0010eaba`, `0x0010e6ef` |
+| past the last sprite: next phase, looping only while age < lifespan; nothing left deletes | `0x0010e688`, `0x0010e0a0`, `0x0010e22b` |
+| deleted at its lifespan unless it has final sequences | `0x0010e82f` |
+
+| Sequences (`+0x9a` initial, `+0x9c` looping, `+0x9e` final) | Life written |
+|---|---|
+| rate 0 | the lifespan |
+| looping, no final | the lifespan |
+| initial only | `min(lifespan, sprites / rate)`; `(sprites + 1) / 2 / rate` with a random first frame |
+| final | the initial (or the lifespan, when looping) plus the final's `sprites / rate` |
+
+Sprites are the mean count of the sequences a particle picks from.
+
+V (Gephyrophobia): the plasma grenade's `detonation start` makes 60
+`plasma electric bolts` over its 2 seconds, each one 98 by 32 sprite at
+30 a second with a lifespan of 1 second. Halo 1 shows a bolt one tick
+(0.27 units at its fastest, 8 a second). Written with the lifespan, each
+bolt rose 5 units (the speed bounds' midpoint for a second) in a column
+above the grenade. Muzzle flashes
+(`flash h ar`, `flash c generic`) are one sprite each too.
+
+### Particle orientation
+
+Halo 1's sprite draw lays the quad by `part +0xac` (`0x0005a33c`,
+`0x00059260`); Halo 2's `prt3 +4` classes are the same three
+([native-particles.md](../../../engine/native-render/objects/native-particles.md#orientations)).
+The converter writes it as is.
+
+| `part +0xac` | Halo 1 | `prt3 +4` |
+|---|---|---|
+| 0 screen facing | the view's right and up | 0 |
+| 1 parallel to direction | the sprite's width along the direction, its height across it facing the eye | 1 |
+| 2 perpendicular to direction | the quad across the direction | 2 |
+
+V: 879 of the particles in Gephyrophobia's effects are 1, among them
+`plasma electric bolts`, whose 98-pixel bolt drew across the screen
+rather than along its flight.
+
+Halo 1's direction is the particle's velocity once its speed is 0.25 a
+second or more (`0x0010e474`), else the direction it was made with.
+Halo 2's axis is always the velocity, so an effect particle that is not
+screen facing and has no speed is made at `particles::AXIS_SPEED` (D:
+0.001 a second) in its direction. V: the assault rifle's and shotgun's
+muzzle flashes.
+
+### Direction and offset
+
+Halo 1 makes an effect particle at its location plus the offset `+0x14`
+in the location's frame, moving along `+0x20`, the unit vector of the
+relative direction `+0xc` (yaw, pitch, radians), spread over the cone
+(`0x0011250e`, `0x00111950`, `0x001125d2`). Halo 2's emitter moves by its
+`translational_offset` (`+0x9c`) and turns by `euler(relative_direction)`
+(`+0xa8`), whose forward is `(cos yaw cos pitch, sin yaw cos pitch, sin
+pitch)` (`sim_effects::particle::emitter`). V: all 2,102 of
+Gephyrophobia's effect particles store that vector for their angles; 532
+point other than ahead and 196 have an offset. Both are written as they
+are.
+
+Proof: `life_tests` in `particles.rs`; on the disc,
+`every_effect_particle_becomes_a_particle_system`.
+
+### Particle physics
+
+Halo 1 steps every free effect particle through its point physics
+(`0x00080720`, called at `0x0010e2da`) with the `part`'s `pphy` (`+0x14`).
+`pctl` states (attached, and one-shot in an effect) take the same step with
+the state's or type's `pphy`. The converter writes a `pmov` for each
+(`Converter::point_movement`, one per `pphy`, death flags and radius at
+birth and end, named `<pphy path>\movement_<flags>_<radius bits>`, with
+`_<end bits>` when the radius grows or shrinks), whose collision stage
+carries the values (`h1_tags::attachment::PointPhysics`) that
+`h1_particle_physics` applies each tick
+([objects.md](objects.md), attachments).
+
+```mermaid
+flowchart LR
+  M["mass m (pphy +4) + medium mass"] -->|"x r³, always"| ME["scaled mass"]
+  A["buoyancy (air +0xc, liquid +0x8)<br/>x 0.0035652 x 30²"] -->|"zero with pphy flag 0x20"| V["v.z += a dt"]
+  V --> D["v += (wind - v) x clamp(dt / scaled mass x r² x drag, 0, 1)"]
+  ME --> D
+```
+
+| Step | Halo 1 code |
+|---|---|
+| medium masses: air `0.0011 x 118613.34`, liquid `118613.34` | `0x000806f0` |
+| `(m + medium) x r³` whatever the flags | `0x00080821..0x00080829` |
+| `pphy` flag `0x20`: no buoyancy or gravity | `0x0008081f`, `0x0008083c` |
+| acceleration added, then drag toward the medium's velocity, clamped to 0..1; a zero scaled mass with drag takes the medium's velocity | `0x00080886..0x0008092a` |
+| the medium's velocity in air: the wind at the point, `pphy` flags 0x8 and 0x10 to the wind function's bits 1 and 2 | `0x00080760..0x000807ae`, `0x000571f0` |
+| deleted on contact (`part` flag `0x20`), in liquid (`0x80`), in air (`0x100`) | `0x0010e3c3..0x0010e418` |
+
+The radius `r` is the particle's radius times its radius animation
+(`part +0x74..+0x78` lerped by age, `0x0010dc20`); for a `pctl` state the
+collision radius scale times the type's radius. The converter writes the
+radius at birth and at the end of the life Halo 2 gives the particle
+(`H1PartPhysics::radius`, from the midpoint of the effect particle's
+radius bounds); the end, when it differs, goes in a third collision curve
+(`h1_tags::attachment::end_radius_words`, magic `H1PR`), which the native
+stage never reads (it reads two, `0x002b914b`). Each tick the hook lerps
+between them by the particle's age (`particle +8`, `radius_at`).
+
+The wind is Halo 2's: `0x00211b70` computes what Halo 1's `0x000571f0` does: a
+wind state's velocity (`0x004f9cc0`, 32-byte records, stepped by
+`0x002118c0`) times `1 - amount` (the wind tag's `+0x10`; kept whole with
+bit 1) plus noise from three rows of 64 random vectors picked by the point
+and the tick (`0x00211fd0`), times `1 - the tag's +0x18` with bit 2. The
+hook reads the cluster's wind index (`+0x76`, as the native particle wind
+stage does at `0x002ba2c6`) from the BSP walk that finds the liquid, and
+uses no wind in liquid (`wind_at`, `point_velocity_toward`). Converted
+Halo 1 structures carry no wind palette, so on a Halo 1 level the air is
+still.
+
+V (Gephyrophobia): `smoke c generic` in the plasma grenade's `detonation
+start` has `cold smoke puff` (flags `0x10`, mass 118.61, air buoyancy
+0.0476, air drag 350) at radius 0.325. Each tick takes 14.4% of its speed;
+starting at 2.5 a second it rises 0.44 units in its 0.43-second life
+(1.08 with no drag). `plasma electric bolts` have `vacuum particle` (flag
+`0x20`, no drag): they keep their speed. Halo 1 flags (`h1_flag`) take the
+same step at radius 0.02 (`0x0009a521`).
+
+Proof: `physics_tests` in `particles.rs`;
+`scales_mass_by_radius_cubed_whatever_the_flags`,
+`no_gravity_flag_drops_the_acceleration`, `zero_mass_with_drag_stops`,
+`reads_the_end_radius_curve_beside_the_native_two`,
+`wind_flags_and_velocity_follow_the_wind_function`,
+`reads_the_wind_state_tag_and_noise_rows` and
+`drag_pulls_toward_the_wind` in `h1_particle_physics.rs`; on the disc,
+`every_effect_particle_becomes_a_particle_system`.
 
 ## What's left
 
@@ -295,4 +490,8 @@ Proof: `size_tests` in `particles.rs`; on the disc,
 | Weapons lie detached in the world while their unit is seated | open (live play test 2026-12-05) | weapon attach to the seated unit |
 | `cont` field meanings | named by position only | `cont.txt` |
 | Particle shader lod `+0x6` and pass `+0x2` | vary on retail; nothing reads them | `particle_postprocess` |
+| Particle point physics: radius over the life, wind, death at rest; size over the life, sprite share, creation environment, `pctl` scale | built; not yet seen in a game run | [Particle physics](#particle-physics), [Particle size](#particle-size), `h1_particle_physics` |
+| Water current (`0x00057810`, the medium's velocity in liquid) | not carried: drag in liquid pulls toward rest | `h1_particle_physics` |
+| Halo 1 level wind into the converted structure's wind palette | open: converted structures have none, so Halo 1 levels have still air | `h1-convert` structure |
+| Particle minimum and cull sizes in pixels, fade-in and fade-out times, sprite frame animation | not carried (D) | [Particle size](#particle-size) |
 | Particle explosions, muzzle flashes and impacts in a game run | built (`EMIT_FADE`, `EMIT_LOD`); not yet seen in a game run. Fire the scorpion at the ground and watch the shell explode | `particles::particle_system_at_rate` |

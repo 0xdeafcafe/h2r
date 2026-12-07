@@ -1150,6 +1150,9 @@ pub struct Converter<'a> {
     pctl_done: HashMap<u32, particles_conv::ParticleTypes>,
     /// Looping effects that carry a particle system at a given object marker.
     attached_particles: HashMap<(u32, String), Vec<TagId>>,
+    /// Effect particles' `pmov` per Halo 1 `pphy`, death flags and radius
+    /// bits ([`Self::point_movement`]).
+    point_movements: HashMap<(u32, u32, u32, u32), TagId>,
     /// Per Halo 1 weapon label, the weapon class the map's graphs hold it
     /// under ([`Self::weapon_class`]), computed once.
     weapon_classes: Option<HashMap<String, String>>,
@@ -1198,6 +1201,7 @@ impl<'a> Converter<'a> {
             detonation_effects: HashMap::new(),
             pctl_done: HashMap::new(),
             attached_particles: HashMap::new(),
+            point_movements: HashMap::new(),
             dialogue_bytes: 0,
             weapon_classes: None,
             vehicle_weapons: None,
@@ -3027,8 +3031,23 @@ impl<'a> Converter<'a> {
                 why,
             ))
         };
-        // The Halo 2 vehicle whose drive tuning this one takes.
-        let drive = match crate::rebuild::drive_counterpart(&tag.name) {
+        // The Halo 2 vehicle whose drive tuning this one takes: by its
+        // path, else (a protected map's made-up path, a custom vehicle) by
+        // its type and flags against Halo 1's retail vehicles.
+        let by_path = crate::rebuild::drive_counterpart(&tag.name);
+        let by_data = match by_path {
+            Some(_) => None,
+            None if scripted.is_some()
+                || crate::rebuild::drive_exempt(&tag.name)
+                || matches!(vehicle_type, 3 | 6) =>
+            {
+                None
+            }
+            None => Some(
+                crate::rebuild::drive_counterpart_by_data(vehicle_type, flags).map_err(fail)?,
+            ),
+        };
+        let drive = match by_path.or(by_data.map(|d| d.0)) {
             Some(names) => {
                 let id = names
                     .iter()
@@ -3043,19 +3062,17 @@ impl<'a> Converter<'a> {
             }
             // A prop an animation moves, a scripted set piece, a dropship
             // or a turret has no drive to take.
-            None if scripted.is_some()
-                || crate::rebuild::drive_exempt(&tag.name)
-                || matches!(vehicle_type, 3 | 6) =>
-            {
-                None
-            }
-            None => {
-                return Err(fail(
-                    "no Halo 2 vehicle is its drive counterpart (rebuild::DRIVE_COUNTERPARTS)"
-                        .into(),
-                ));
-            }
+            None => None,
         };
+        match by_data.map(|d| d.1) {
+            Some(crate::rebuild::DriveMatch::Retail(p)) => rep.no_home.push(format!(
+                "vehi: drive counterpart by data: type {vehicle_type} and flags {flags:#x} are retail {p}'s"
+            )),
+            Some(crate::rebuild::DriveMatch::OnlyOfType(p)) => rep.no_home.push(format!(
+                "vehi: drive counterpart by data: flags {flags:#x} are no retail vehicle's; {p} is Halo 1's only type {vehicle_type}"
+            )),
+            None => {}
+        }
         let (root, roles) = crate::provenance::capture(|| {
             crate::rebuild::vehicle_with_tuning(&crate::rebuild::VehicleSpec {
                 source: b,

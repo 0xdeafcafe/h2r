@@ -111,7 +111,7 @@ fn draw_in(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: 
     let world = World { batches: vec![Batch { material: 3, lightmap: None, first_draw: 0, draw_count: 1 }], ..Default::default() };
     let looks = HashMap::from([(3, H3Look { tag: TagId(1), shader })]);
     let mut images = |key: u64| maps.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
-    let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, Camera::at(exposure), fog).expect("a batch of the look");
+    let mut h3 = H3World::new(&ctx.device, &ctx.queue, &world, looks, &mut images, bundle, None, Camera::at(exposure), fog).expect("a batch of the look");
     let (color_format, depth_format) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     assert!(h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
     let half = SIZE as f32 / 2.0;
@@ -846,7 +846,7 @@ fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
     let world = b.finish();
     let mut set = ProgramSet::new(&ctx.device, &ctx.queue, &world, HashMap::new(), &mut |_| None, &mut |_| None);
     let mut images = |key: u64| m.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
-    h3_render::world::install(&mut set, &ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None, LevelFog::Halo2);
+    h3_render::world::install(&mut set, &ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None, None, LevelFog::Halo2);
     let mut gpu = GpuWorld::with_programs(&ctx.device, &ctx.queue, world, set);
     let half = SIZE as f32 / 2.0;
     let mut constants = [[0.0; 4]; VIEW_CONSTANTS];

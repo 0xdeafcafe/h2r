@@ -18,8 +18,8 @@ const USAGE: &str = "usage: h2 lighting rays [--rays N] [--repeats N] [--rooms N
 Times the light bake's GPU tracer: incoherent rays (cosine, from points
 on the front faces) through the BVH with the alpha tests, on invented
 rooms (N by N, default 20; --tiles cuts each wall, default 8) or on a
-BSP's render triangles (its materials' coverage sampled at 32 by 32 a
-UV unit). Checks 100,000 of them against the CPU's Bvh::closest, times
+BSP's render triangles (its materials' coverage sampled a texel of the
+cutout's image a cell, 32 to 256 a UV unit). Checks 100,000 of them against the CPU's Bvh::closest, times
 the CPU on the same, and adds a dated entry, newest first, to
 docs/engine/native-render/notes/gpu-ray-rate.md in this checkout.
 Rays default to 4 M, traced --repeats times (default 8) after a warm-up.";
@@ -212,22 +212,23 @@ fn closest(bvh: &Bvh, tris: &[Tri], masks: &Masks, r: &Ray) -> Option<Hit> {
     bvh.closest(tris, masks, r.origin, r.dir, r.limit)
 }
 
-/// A BSP's render triangles and each material's coverage sampled on a
-/// 32 by 32 grid over one UV unit (the disc's cutouts run a pixel shader
-/// the GPU tracer does not; the atlas that carries them is slice 2's).
+/// A BSP's render triangles and each material's coverage sampled on its
+/// cutout's grid over one UV unit (`GiGeometry::sampled`: the disc's
+/// cutouts run a pixel shader the GPU tracer does not).
 fn disc_level(
     name: &str,
     disc: Option<PathBuf>,
     bsp_index: usize,
 ) -> Result<(Vec<Tri>, Vec<Coverage>)> {
     use tags::{lighting::bsp_lightmaps, structure::StructureRender};
-    let (mut map, mut files) = crate::bitmap::open(name, disc)?;
+    let (mut map, mut files) = crate::bitmap::open(name, disc.clone())?;
+    let palette = crate::lighting::scene_palette(disc);
     let pairs = bsp_lightmaps(&mut map)?;
     let &(bsp_tag, _) = pairs
         .get(bsp_index)
         .with_context(|| format!("BSP {bsp_index} outside {} scenario BSPs", pairs.len()))?;
     let bsp = StructureRender::read(&mut map, bsp_tag)?;
-    let geometry = crate::lighting::solver::gi_geometry(&mut map, &mut files, &bsp)?;
+    let geometry = crate::lighting::solver::gi_geometry(&mut map, &mut files, &bsp, palette.as_ref())?;
     let tris = geometry
         .tris
         .iter()
@@ -238,9 +239,7 @@ fn disc_level(
             cluster: 0,
         })
         .collect();
-    let coverage = (0..geometry.shaders.len())
-        .map(|m| Coverage::sample(32, 32, |uv| geometry.covers(m, uv)))
-        .collect();
+    let coverage = (0..geometry.shaders.len()).map(|m| geometry.sampled(m)).collect();
     Ok((tris, coverage))
 }
 

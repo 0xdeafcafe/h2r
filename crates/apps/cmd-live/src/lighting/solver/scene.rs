@@ -54,6 +54,7 @@ impl Scene {
         bsp: &StructureRender,
         bsp_index: usize,
         light: Option<usize>,
+        palette: Option<&[u32; 256]>,
     ) -> Result<Self> {
         let (light, selected_clusters) = match light {
             Some(id) => {
@@ -62,7 +63,7 @@ impl Scene {
             }
             None => (None, vec![true; bsp.clusters.len()]),
         };
-        let mut materials = Materials::new(map)?;
+        let mut materials = Materials::new(map, palette)?;
         let world = world_geometry(map, files, bsp, &mut materials)?;
         let mut scenery = Vec::new();
         let objects = scenery_geometry(map, files, bsp_index, &mut materials, &mut scenery)?;
@@ -341,6 +342,20 @@ fn add_section<R: Read + Seek>(
             object,
             part.kind == scenario_edit::geometry::PART_TRANSPARENT,
         );
+        if materials.gi && materials.water[material] {
+            // Water takes no part in the trace; its triangles are senders.
+            for tri in s.part_triangles(part) {
+                let indices = tri.map(usize::from);
+                if indices.iter().all(|&i| i < positions.len()) {
+                    materials.water_tris.push(Triangle {
+                        positions: indices.map(|i| positions[i]),
+                        uv: indices.map(|i| v.texcoords.get(i).copied().unwrap_or([0., 0.])),
+                        material,
+                    });
+                }
+            }
+            continue;
+        }
         match &materials.coverage[material] {
             Coverage::Empty => continue,
             Coverage::Mask(_) => ensure!(
@@ -563,6 +578,9 @@ pub(in crate::lighting) struct GiTri {
 /// split's casters are (`world_geometry`), keeping each triangle's cluster.
 pub(in crate::lighting) struct GiGeometry {
     pub tris: Vec<GiTri>,
+    /// The triangles of the world's water materials, which take no part in
+    /// `tris`' trace: the bake's water senders (live-bounce.md, "Water").
+    pub water: Vec<GiTri>,
     /// The shader of each material index.
     pub shaders: Vec<TagId>,
     pub warnings: Vec<String>,
@@ -583,16 +601,27 @@ impl GiGeometry {
             Some(Coverage::Empty) | None => Some(false),
         }
     }
+
+    /// `material`'s coverage as the tracer's mask holds it: sampled on its
+    /// cutout's grid (`mask::Mask::grid`, a texel of its image a cell).
+    pub fn sampled(&self, material: usize) -> light_bake::mask::Coverage {
+        let [w, h] = self.coverage.get(material).map_or([1, 1], Coverage::grid);
+        light_bake::mask::Coverage::sample(w, h, |uv| self.covers(material, uv))
+    }
 }
 
+/// `palette` is the disc executable's scene palette
+/// (`tags::lighting::scene_palette`), which palettised cutouts read.
 pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     bsp: &StructureRender,
+    palette: Option<&[u32; 256]>,
 ) -> Result<GiGeometry> {
     let shaders = bsp_shaders(map, bsp.tag)?;
-    let mut materials = Materials::new(map)?;
+    let mut materials = Materials::for_gi(map, palette)?;
     let mut tris = Vec::new();
+    let mut water = Vec::new();
     let mut out = Vec::new();
     let take = |tris: &mut Vec<GiTri>, out: &mut Vec<Triangle>, cluster: Option<usize>| {
         tris.extend(out.drain(..).map(|t| GiTri { positions: t.positions, uv: t.uv, material: t.material, cluster }));
@@ -602,6 +631,7 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
             let v = section.vertices(None)?;
             add_section(map, files, &mut materials, &section, &v, &shaders, false, &v.positions, &mut out)?;
             take(&mut tris, &mut out, Some(c));
+            take(&mut water, &mut materials.water_tris, Some(c));
         }
     }
     for (i, instance) in bsp.instances.iter().enumerate() {
@@ -612,8 +642,62 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
         let positions = v.positions.iter().map(|&p| placed_position(instance, p)).collect::<Vec<_>>();
         add_section(map, files, &mut materials, &section, &v, &shaders, false, &positions, &mut out)?;
         take(&mut tris, &mut out, None);
+        take(&mut water, &mut materials.water_tris, None);
     }
-    Ok(GiGeometry { tris, shaders: materials.shaders(), warnings: materials.warnings, coverage: materials.coverage })
+    Ok(GiGeometry { tris, water, shaders: materials.shaders(), warnings: materials.warnings, coverage: materials.coverage })
+}
+
+/// The BSP's drawn triangles with their lightmap coordinates, vertex
+/// normals and BSP material index (the index into [`bsp_shaders`], which
+/// is returned beside them), as a converted level's bake reads them
+/// (`light_bake::level`): every drawn part of each cluster's section, then
+/// of each placement's definition (no cluster: the caller looks it up). A
+/// section with no lightmap stream gives none.
+pub(in crate::lighting) fn drawn_tris<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    bsp: &StructureRender,
+) -> Result<(Vec<light_bake::level::DrawnTri>, Vec<TagId>)> {
+    let shaders = bsp_shaders(map, bsp.tag)?;
+    let mut out = Vec::new();
+    let mut take = |section: &Section, v: &Vertices, positions: &[Vec3], normals: Option<Vec<Vec3>>, cluster: Option<u32>| {
+        if v.lightmap_texcoords.len() != positions.len() {
+            return;
+        }
+        let normals = normals.filter(|n| n.len() == positions.len());
+        for part in section.parts.iter().filter(|p| p.is_drawn()) {
+            for tri in section.part_triangles(part) {
+                let i = tri.map(usize::from);
+                if i.iter().any(|&k| k >= positions.len()) {
+                    continue;
+                }
+                out.push(light_bake::level::DrawnTri {
+                    p: i.map(|k| positions[k]),
+                    normal: normals.as_ref().map(|n| i.map(|k| n[k])),
+                    lightmap_uv: i.map(|k| v.lightmap_texcoords[k]),
+                    material: u32::from(part.material),
+                    cluster,
+                });
+            }
+        }
+    };
+    for (c, cluster) in bsp.clusters.iter().enumerate() {
+        if let Some(section) = cluster.geometry.load(&mut Raw(files), Some(shaders.len()))? {
+            let v = section.vertices(None)?;
+            take(&section, &v, &v.positions, Some(v.normals.clone()), Some(c as u32));
+        }
+    }
+    for (i, instance) in bsp.instances.iter().enumerate() {
+        let def = usize::try_from(instance.definition).context("negative placement definition")?;
+        let d = bsp.instance_definitions.get(def).with_context(|| format!("placement {i} has no definition {def}"))?;
+        let Some(section) = d.geometry.load(&mut Raw(files), Some(shaders.len()))? else { continue };
+        let v = section.vertices(None)?;
+        let positions: Vec<Vec3> = v.positions.iter().map(|&p| placed_position(instance, p)).collect();
+        // A placement's normals turn with it.
+        let normals = v.normals.iter().map(|&n| instance.rotate(n)).collect();
+        take(&section, &v, &positions, Some(normals), None);
+    }
+    Ok((out, shaders))
 }
 
 #[cfg(test)]

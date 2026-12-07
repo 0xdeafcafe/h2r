@@ -38,7 +38,8 @@ pub struct Rgba8Image {
 pub fn h2_image(img: &Image) -> Result<tags::Image> {
     // A packed image (see [`packed`]) is sized as a swizzled one: both store
     // each level tightly, one after the other.
-    let flags = if packed(img) && !img.format.is_dxt() { img.flags | FLAG_SWIZZLED } else { img.flags };
+    // DXT first: [`packed`] sizes a DXT image through this function.
+    let flags = if !img.format.is_dxt() && packed(img) { img.flags | FLAG_SWIZZLED } else { img.flags };
     let kind = match img.kind {
         ImageKind::D2 => tags::TextureKind::D2,
         ImageKind::D3 => tags::TextureKind::D3,
@@ -72,8 +73,36 @@ pub fn texture_desc(img: &Image) -> Result<TextureDesc> {
 /// each cube face's whole chain after the one before, with no row pad and no
 /// face alignment (V: all 1467 images of `bitmaps.map`, DXT and not).
 /// Xbox images are swizzled, linear or compressed without the external flag.
+///
+/// A Custom Edition DXT image kept in the map itself (no external flag) is
+/// packed too when its stored pixel size says so ([`stored_tight`]).
 pub fn packed(img: &Image) -> bool {
-    img.flags & FLAG_EXTERNAL != 0 || (!img.format.is_dxt() && !img.swizzled() && !img.linear())
+    img.flags & FLAG_EXTERNAL != 0
+        || (!img.format.is_dxt() && !img.swizzled() && !img.linear())
+        || stored_tight(img)
+}
+
+/// Whether a DXT image without the external flag holds a tight chain: its
+/// stored pixel size is the tight chain's size and neither the Xbox
+/// layout's size nor that rounded up to 128 bytes. Custom Edition's tools
+/// write a DXT image a map keeps inside itself the way `bitmaps.map` holds
+/// one (V, Yoyorast Island V2 tag 2174: a 64x64 DXT1 cube with 6 mips
+/// stores 16464 bytes, six faces of 2744; the Xbox layout is 16808). Every
+/// Xbox image's pixel size is its layout's rounded up to 128
+/// (`tests/real_disc.rs`), so no Xbox image reads as tight.
+pub fn stored_tight(img: &Image) -> bool {
+    if !img.format.is_dxt() || img.flags & FLAG_EXTERNAL != 0 {
+        return false;
+    }
+    let Ok(levels) = packed_levels(img) else { return false };
+    let faces = if img.kind == ImageKind::Cube { 6 } else { 1 };
+    let tight = levels.iter().map(|l| l.4).sum::<usize>() * faces;
+    let Some(xbox) = texture_desc(img).ok().and_then(|d| d.layout().ok()).map(|l| l.total_size)
+    else {
+        return false;
+    };
+    let stored = img.pixel_size as usize;
+    stored == tight && stored != xbox && stored != xbox.next_multiple_of(128)
 }
 
 /// One level of a [packed] image's chain: `(level, width, height, depth,

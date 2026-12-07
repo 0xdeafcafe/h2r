@@ -93,6 +93,9 @@ pub(in crate::lighting) fn shader_params<R: Read + Seek>(
 /// The level as the transport reads it.
 pub(super) struct Level {
     pub tris: Vec<Tri>,
+    /// The world's water triangles, which the trace passes
+    /// (`GiGeometry::water`), each with its cluster.
+    pub water: Vec<Tri>,
     pub materials: Vec<Material>,
     pub geometry: GiGeometry,
     pub sources: Sources,
@@ -129,9 +132,10 @@ pub(super) fn load(
     bsp_index: usize,
     bsp: &StructureRender,
     ltmp: TagId,
+    palette: Option<&[u32; 256]>,
 ) -> Result<Level> {
     let lookup = ClusterLookup::read(map, bsp.tag)?;
-    let geometry = solver::gi_geometry(map, files, bsp)?;
+    let geometry = solver::gi_geometry(map, files, bsp, palette)?;
     let mut warnings = geometry.warnings.clone();
     let cluster_at = |p: V3, n: V3| {
         lookup
@@ -214,6 +218,30 @@ pub(super) fn load(
             "{unplaced} placement triangles lie in no cluster; left out of the transport"
         ));
     }
+    // Water: senders of the live light, not part of the trace.
+    let water: Vec<Tri> = geometry
+        .water
+        .iter()
+        .filter_map(|t| {
+            let tri = Tri {
+                p: t.positions,
+                uv: t.uv,
+                material: t.material as u32,
+                cluster: 0,
+            };
+            let cluster = t.cluster.or_else(|| {
+                let n = tri.normal()?;
+                let c: V3 = std::array::from_fn(|k| {
+                    (t.positions[0][k] + t.positions[1][k] + t.positions[2][k]) / 3.0
+                });
+                cluster_at(c, n)
+            })?;
+            Some(Tri {
+                cluster: cluster as u32,
+                ..tri
+            })
+        })
+        .collect();
 
     // Sources: the clusters' skies, their lights, the baked spheres.
     let bsp_skies = solver::bsp_sky_lights(map, bsp, bsp_index)
@@ -224,38 +252,14 @@ pub(super) fn load(
         cluster_sky,
         skies,
     } = sky_sources(&bsp_skies, &mut warnings);
-    let (_, lamps, refused, notes) = solver::lamp::baked(map, files, bsp_index)?;
-    warnings.extend(notes.into_iter().map(|n| format!("gel: {n}")));
-    warnings.extend(
-        refused
-            .into_iter()
-            .map(|r| format!("not a bake source: {r}")),
-    );
-    let mut definition_of: BTreeMap<u32, u32> = BTreeMap::new();
-    let mut light_names = Vec::new();
-    let lights = lamps
-        .iter()
-        .map(|l| {
-            let next = definition_of.len() as u32;
-            let definition = *definition_of.entry(l.definition.0).or_insert_with(|| {
-                light_names.push(l.name.clone());
-                next
-            });
-            PointLight {
-                position: l.position,
-                radius: l.radius,
-                definition,
-                cone: l.cone.clone(),
-            }
-        })
-        .collect();
+    let (lights, light_names) = placed_lights(map, files, bsp_index, &mut warnings)?;
     let sources = Sources {
         suns,
         cluster_sky,
         skies,
         lights,
         glows: glow_of.len() as u32,
-        definitions: definition_of.len() as u32,
+        definitions: light_names.len() as u32,
     };
 
     // Receivers and their retail values.
@@ -295,6 +299,7 @@ pub(super) fn load(
     }
     Ok(Level {
         tris,
+        water,
         materials,
         geometry,
         sources,
@@ -309,6 +314,40 @@ pub(super) fn load(
         pages: read.pages,
         receiver_level: read.level,
     })
+}
+
+/// The scenario's light fixtures baked into BSP `bsp_index` as the bake's
+/// placed lights, numbered by definition, and each definition's name; what
+/// is refused or noted goes to `warnings`. A served map of any game's
+/// level holds them the same way.
+pub(in crate::lighting) fn placed_lights(
+    map: &mut crate::lighting::Cache,
+    files: &mut ResourceFiles,
+    bsp_index: usize,
+    warnings: &mut Vec<String>,
+) -> Result<(Vec<PointLight>, Vec<String>)> {
+    let (_, lamps, refused, notes) = solver::lamp::baked(map, files, bsp_index)?;
+    warnings.extend(notes.into_iter().map(|n| format!("gel: {n}")));
+    warnings.extend(refused.into_iter().map(|r| format!("not a bake source: {r}")));
+    let mut definition_of: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut light_names = Vec::new();
+    let lights = lamps
+        .iter()
+        .map(|l| {
+            let next = definition_of.len() as u32;
+            let definition = *definition_of.entry(l.definition.0).or_insert_with(|| {
+                light_names.push(l.name.clone());
+                next
+            });
+            PointLight {
+                position: l.position,
+                radius: l.radius,
+                definition,
+                cone: l.cone.clone(),
+            }
+        })
+        .collect();
+    Ok((lights, light_names))
 }
 
 /// The transport's skies and suns: the lighting selector's

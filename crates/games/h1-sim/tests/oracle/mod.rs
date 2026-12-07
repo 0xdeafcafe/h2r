@@ -4,6 +4,7 @@
 //! ignored, disc-only test, to produce reference trajectories. Nothing here
 //! ships and no trajectory is committed.
 
+pub mod biped;
 pub mod rig;
 pub mod tags;
 pub mod world;
@@ -17,6 +18,12 @@ use world::Plane;
 pub mod cell {
     pub const OBJECT_TABLE: u32 = 0x002f_c6ac;
     pub const TAG_INDEX: u32 = 0x0039_ce24;
+    /// The game globals the vehicle update's rider damage reads (`0x39bc3`:
+    /// `[[0x39be4c] + 0x18c] + 0x8c`, the terminal velocity).
+    pub const GAME_GLOBALS: u32 = 0x0039_be4c;
+    /// The active structure the vehicle update's floor and ceiling read
+    /// (`[0x39be58] + 0x10`, `+ 0x14`).
+    pub const STRUCTURE: u32 = 0x0039_be58;
 }
 
 /// Where the hand-built game state lives: free RAM above the image.
@@ -75,6 +82,33 @@ impl Control {
         }
     }
 }
+/// Zeroed blocks the globals cells point at: the update's rider damage and
+/// floor and ceiling read 0 from them.
+pub const GLOBALS: u32 = 0x0200_9000;
+pub const GLOBALS_INNER: u32 = 0x0200_9400;
+pub const STRUCTURE_BLOCK: u32 = 0x0200_9800;
+
+/// Halo 1's vehicle update (`ecx` the handle).
+pub const UPDATE: u32 = 0x0003_9450;
+
+/// The routines the vehicle update calls that the port leaves as named
+/// gaps (`h1_sim::vehicle::gap`), answered here as (entry, `eax`, the bytes
+/// their `ret` pops): the common tail `0x37330` (`ret 8`), `0x369f0`
+/// (`ret 4`, answering 1 so `0x37520` is not reached), `0x37520`,
+/// `0x35630`, the at-rest `0x36870` (each `ret 4`), the animation
+/// `0x41b40` (`ret 4`), the blur `0x8af00` (`ret 0xc`)
+/// and the rider damage `0x95680` (`ret 0x10`).
+pub const TAIL: [(u32, u32, u32); 8] = [
+    (0x0003_7330, 0, 8),
+    (0x0003_69f0, 1, 4),
+    (0x0003_7520, 0, 4),
+    (0x0003_5630, 0, 4),
+    (0x0003_6870, 0, 4),
+    (0x0004_1b40, 0, 4),
+    (0x0008_af00, 0, 0xc),
+    (0x0009_5680, 0, 0x10),
+];
+
 /// The object table slot the vehicle sits in.
 pub const SLOT: u32 = 1;
 /// Its handle: the slot's salt and index.
@@ -184,6 +218,8 @@ pub struct Scene {
     pub calls: Calls,
     /// How many mass points the vehicle's `phys` tag holds (`+0x74`).
     pub points: usize,
+    /// Routines answered before the world's (entry, `eax`, bytes popped).
+    pub stubs: Vec<(u32, u32, u32)>,
 }
 
 const FIELDS: [(&str, u32); 5] = [
@@ -230,6 +266,7 @@ impl Scene {
             radius: 0.0,
             calls: Calls::default(),
             points,
+            stubs: Vec::new(),
         };
         s.machine.mem.watch("object", OBJECT, OBJECT_LEN);
         s.set_pose(pose);
@@ -299,7 +336,12 @@ impl Scene {
         let plane = self.plane;
         let mut radius = self.radius;
         let mut calls = std::mem::take(&mut self.calls);
+        let stubs = self.stubs.clone();
         let res = self.machine.call(entry, args, regs, &mut |pc, cpu, mem| match pc {
+            _ if stubs.iter().any(|s| s.0 == pc) => {
+                let &(_, eax, pop) = stubs.iter().find(|s| s.0 == pc).expect("found");
+                Hook::Answer { eax, pop, st0: None }
+            }
             GATHER => {
                 calls.gathers += 1;
                 let esp = cpu.gpr[4];
@@ -383,6 +425,18 @@ impl Scene {
         self.radius = radius;
         self.calls = calls;
         res
+    }
+
+    /// One call of the vehicle update `0x39450` for the object, its tail's
+    /// callees answered ([`TAIL`]) and the globals it reads zeroed.
+    pub fn update(&mut self) -> Result<(), String> {
+        self.machine.mem.put_u32(cell::GAME_GLOBALS, GLOBALS);
+        self.machine.mem.put_u32(GLOBALS + 0x18c, GLOBALS_INNER);
+        self.machine.mem.put_u32(cell::STRUCTURE, STRUCTURE_BLOCK);
+        self.stubs = TAIL.to_vec();
+        let r = self.run(UPDATE, &[], &[(1, HANDLE)]);
+        self.stubs.clear();
+        r
     }
 
     fn run(&mut self, entry: u32, args: &[u32], regs: &[(usize, u32)]) -> Result<(), String> {

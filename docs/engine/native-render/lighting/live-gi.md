@@ -124,7 +124,7 @@ layout and not the trace keeps the older trace readable: `cache::read`
 gives its transport and no baseline, and `h2 lighting lightmaps` and the
 game's bake fit it again rather than trace it. A change to which sky a
 cluster sends its escaping rays to changes the trace, and moves
-`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace).
+`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace; 13 changes the trace again, water no longer a surface a ray meets, so `TRACE_SINCE` is 13).
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
 It traces the level's render geometry (clusters and placements, each
@@ -154,8 +154,8 @@ compare hits.
 The links are then the CPU's but for a ray Metal's fast math parts at an
 edge (`tests::the_gpu_transport_gives_the_cpus_links`: under 1% of the
 link units). With no device the CPU BVH traces every ray, the same on
-every host. A ray that meets a back face is dark; a ray that leaves the
-level is sky.
+every host. A ray that meets a back face is dark, but a card's (`World::is_card`)
+takes its surfel; a ray that leaves the level is sky.
 
 | Product | What it is | Size (**Design** caps; G0 counts the levels) |
 |---|---|---|
@@ -347,12 +347,12 @@ The fit is in stored units, 0 to 255; the bundle takes its scales over
   draw each chart with the material's own layer-3 pass under a constant
   lightmap and average that.
 - **Alpha-tested materials** let rays through where the map says so.
-  A P8 or P8Bump alpha bitmap has no palette in the tag (the palette is
-  device state), so its cutout cannot be read offline. A material whose
-  coverage cannot be decoded casts as solid on an opaque pass (never
-  empty, so rays do not escape through ground and walls) and as nothing
-  on a transparent one; the bake logs the material, its tag id and the
-  reason once (`scene/mask.rs`, `settle`).
+  A P8 or P8Bump alpha bitmap is read through the device's default
+  palette, from the disc's executable
+  ([bake-cutouts.md](bake-cutouts.md)). A material whose coverage cannot be decoded casts as solid
+  on an opaque pass (never empty, so rays do not escape through ground
+  and walls) and as nothing on a transparent one; the bake logs the
+  material, its tag id and the reason once (`scene/mask.rs`, `settle`).
 - **Normals.** A receiver's shading normal is the structure's vertex
   normal (the tangent-frame stream the renderer draws with, decoded by
   `tags::geometry`) interpolated at the texel and normalised; it sets the

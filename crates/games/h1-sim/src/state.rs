@@ -4,14 +4,18 @@
 //!
 //! Values are `f32` as the executable stores them; the step's chains run
 //! at 53 bits between a load and a store. Which object offset each field
-//! stands for is cited on the field; the widths of the vehicle's control
-//! bytes are **S** until the vehicle shell slice ports `0x39450`'s head.
+//! stands for is cited on the field.
 
 use h1_contract::physics::entry::Read;
 use sim_world::{Reader, RestoreError, Writer};
 
-/// One mass point's state: what `0x83970` leaves in its `0x130`-byte
-/// record that the next tick reads.
+use crate::physics::Pose;
+use crate::physics::record::{Record, flag};
+
+/// One mass point's state: what `0x83970` left in its `0x130`-byte record
+/// on the last tick the physics ran (the record is the vehicle update's
+/// own stack, refilled every tick; these are kept for the common tail and
+/// the agent API).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PointState {
     /// The contact flags (record `+0x00`).
@@ -28,30 +32,141 @@ pub struct PointState {
 impl PointState {
     /// A point touching nothing.
     pub const REST: PointState = PointState { flags: 0, depth: 0.0, material: -1, spin: 0.0 };
+
+    /// What a tick's record leaves: its flags, depth and material; the spin
+    /// is the tail's and stays.
+    pub fn take(&mut self, r: &Record) {
+        self.flags = r.flags;
+        self.depth = r.depth;
+        self.material = r.material;
+    }
+
+    /// Whether the ground probe found the point inside a surface.
+    pub fn grounded(&self) -> bool {
+        self.flags & flag::GROUND != 0
+    }
+}
+
+/// The bits of the vehicle's flag word (object `+0x424`) the vehicle update
+/// `0x39450` reads and writes (**E**; names **S**).
+pub mod vehicle_flag {
+    /// The blur state: the speed is at least the blur speed (`0x39cab`).
+    pub const BLUR: u16 = 1 << 0;
+    /// The driver crouches (the unit control's bit 0, `0x394c4`).
+    pub const CROUCH: u16 = 1 << 2;
+    /// The brake: the driver jumps, or (with the definition's flag bit 4)
+    /// throttles against the speed (`0x394d8` to `0x3953a`).
+    pub const BRAKE: u16 = 1 << 3;
+    /// Righting a flipped vehicle (`0x39557`), set by the common tail.
+    pub const FLIPPING: u16 = 1 << 4;
 }
 
 /// A vehicle's state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VehicleState {
     /// Object `+0x42c`, `+0x430`, `+0x434`: speed, slide and turn, which
-    /// `0x80e10` and `0x80e80` move toward the throttle.
+    /// `0x80e10` and `0x80e80` move toward the driver's throttle and
+    /// facing.
     pub speed: f32,
     pub slide: f32,
     pub turn: f32,
-    /// Object `+0x424..+0x42c`: the vehicle flags, a timer, the flip state
-    /// and its ticks, as `0x39450` leaves them.
-    pub control: [u8; 8],
+    /// Object `+0x424`: [`vehicle_flag`] bits.
+    pub flags: u16,
+    /// Object `+0x426`: set to 15 when the physics leaves the vehicle at
+    /// rest (`0x39a50`); while positive the at-rest path calls `0x36870`
+    /// and `0x369f0` (`0x39b9c`).
+    pub rest_ticks: i16,
+    /// Object `+0x428`: a count `0x35630` raises to 255 (**S**).
+    pub tail_ticks: u8,
+    /// Object `+0x429` and `+0x42a`: how the vehicle is being righted
+    /// (0 not, 1 to 4 the axis and sign, `0x395bb` to `0x3967f`) and the
+    /// ticks it has been (at most 30).
+    pub flip_kind: u8,
+    pub flip_ticks: u8,
+    /// Object `+0x42b`: no reader in `0x39450`; the hover control
+    /// (`0x38160`) cuts its acceleration by 0.05 a count, to 0.98, while
+    /// the driver faces more than 45 degrees off its forward (**S**).
+    pub spare: u8,
+    /// Object `+0x438`, `+0x43c`: how far the wheels have turned, within
+    /// the wheel circumference: the wheeled control `0x391c0` moves the
+    /// first by the speed (the tread control `0x392e0` keeps both).
+    pub travel: [f32; 2],
+    /// Object `+0x444`: how much the hover control holds the vehicle up,
+    /// 0 to 1: the share of its powered mass points whose antigravity ray
+    /// hit, times its up's z (at least 0.4), moved toward by at most 0.1 a
+    /// tick (`0x389a3..0x38aa3`). Only the hover type writes it.
+    pub hover: f32,
     /// One per `phys` mass point, in the tag's order.
     pub points: Vec<PointState>,
 }
 
-/// A biped's airborne and landing state (`0x4b580`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+impl VehicleState {
+    /// A vehicle with no input, no righting and `points` mass points
+    /// touching nothing.
+    pub fn at_rest(points: usize) -> Self {
+        VehicleState {
+            speed: 0.0,
+            slide: 0.0,
+            turn: 0.0,
+            flags: 0,
+            rest_ticks: 0,
+            tail_ticks: 0,
+            flip_kind: 0,
+            flip_ticks: 0,
+            spare: 0,
+            travel: [0.0; 2],
+            hover: 0.0,
+            points: vec![PointState::REST; points],
+        }
+    }
+}
+
+/// The words of a Halo 1 biped object the biped step keeps from tick to
+/// tick (docs/games/h1/physics.md, "Biped step"): the ones the biped
+/// update `0x4c980` and its callees own, not the unit control the host
+/// writes ([`crate::biped::Frame`]). Offsets are object offsets (**E**);
+/// roles marked **S** are read from use, not from a name.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BipedState {
+    /// `+0x424`: bit 0 airborne (the jump `0x4b170` sets it and refuses
+    /// while it is set), bit 1 a second state `0x4c980` counts (**S**).
+    pub flags: u32,
+    /// `+0x42a`: the turn mode `0x4c980` sets from the animation byte
+    /// `+0x253` and the facing `0x48090` reads (1 turns by the moving
+    /// turning speed).
+    pub turn_mode: u8,
+    /// `+0x430`: the surface the biped stands on, -1 for none (the jump
+    /// clears it; the climbing orientation of `0x478d0` reads it) (**S**).
+    pub ground: u32,
+    /// `+0x459`, `+0x45a`: ticks with `flags` bit 0 and bit 1 set, to 127.
     pub airborne_ticks: u8,
-    pub landing_ticks: u8,
-    /// 0 none, 1 soft, 2 hard.
+    pub state_ticks: u8,
+    /// `+0x45c`: cleared by the jump (**S**: a landing counter).
     pub landing: u8,
+    /// `+0x460`: a word whose value 1 refuses the jump (**S**).
+    pub action: u16,
+    /// `+0x468`: the bank angle a flying biped's up is turned by.
+    pub bank: f32,
+    /// `+0x46c`: the surface normal the limp and climbing orientations
+    /// turn up toward.
+    pub normal: [f32; 3],
+}
+
+impl Default for BipedState {
+    /// A biped on no surface, no flags set.
+    fn default() -> Self {
+        BipedState {
+            flags: 0,
+            turn_mode: 0,
+            ground: u32::MAX,
+            airborne_ticks: 0,
+            state_ticks: 0,
+            landing: 0,
+            action: u16::MAX,
+            bank: 0.0,
+            normal: [0.0, 0.0, 1.0],
+        }
+    }
 }
 
 /// Which step, with its own state.
@@ -72,24 +187,26 @@ pub struct H1Object {
     /// added and cleared by the physics entry `0x84d40`.
     pub force: [f32; 3],
     pub torque: [f32; 3],
+    /// The object's flag word (object `+0x04`): the step owns the bits
+    /// `0x81b90` writes (`physics::integrate::object_flag`) and reads bit
+    /// 24 (`0x39a59`); the others stay 0.
+    pub flags: u32,
+    /// Halo 1's pose (object `+0x0c..+0x48`: the centre of mass, per-tick
+    /// velocities), the target the step handed the host last tick; `None`
+    /// until the first tick takes the host's.
+    pub pose: Option<Pose>,
     pub body: Body,
 }
 
 impl H1Object {
     /// An object at rest: no input, no queued force, every mass point
-    /// touching nothing.
+    /// touching nothing, its pose the host's on its first tick.
     pub fn at_rest(handle: u32, entry: u32, read: &Read) -> Self {
         let body = match (&read.vehicle, &read.phys) {
-            (Some(_), phys) => Body::Vehicle(VehicleState {
-                speed: 0.0,
-                slide: 0.0,
-                turn: 0.0,
-                control: [0; 8],
-                points: vec![PointState::REST; phys.as_ref().map_or(0, |p| p.points.len())],
-            }),
+            (Some(_), phys) => Body::Vehicle(VehicleState::at_rest(phys.as_ref().map_or(0, |p| p.points.len()))),
             (None, _) => Body::Biped(BipedState::default()),
         };
-        H1Object { handle, entry, force: [0.0; 3], torque: [0.0; 3], body }
+        H1Object { handle, entry, force: [0.0; 3], torque: [0.0; 3], flags: 0, pose: None, body }
     }
 
     pub(crate) fn write(&self, w: &mut Writer) {
@@ -98,13 +215,29 @@ impl H1Object {
         for v in self.force.iter().chain(&self.torque) {
             w.u32(v.to_bits());
         }
+        w.u32(self.flags);
+        match &self.pose {
+            None => w.u8(0),
+            Some(p) => {
+                w.u8(1);
+                for v in [p.position, p.velocity, p.forward, p.up, p.angular].iter().flatten() {
+                    w.u32(v.to_bits());
+                }
+            }
+        }
         match &self.body {
             Body::Vehicle(v) => {
                 w.u8(0);
                 for f in [v.speed, v.slide, v.turn] {
                     w.u32(f.to_bits());
                 }
-                w.bytes(&v.control);
+                w.u16(v.flags);
+                w.u16(v.rest_ticks as u16);
+                w.bytes(&[v.tail_ticks, v.flip_kind, v.flip_ticks, v.spare]);
+                for f in v.travel {
+                    w.u32(f.to_bits());
+                }
+                w.u32(v.hover.to_bits());
                 w.u16(v.points.len() as u16);
                 for p in &v.points {
                     w.u32(p.flags);
@@ -115,9 +248,16 @@ impl H1Object {
             }
             Body::Biped(b) => {
                 w.u8(1);
+                w.u32(b.flags);
+                w.u8(b.turn_mode);
+                w.u32(b.ground);
                 w.u8(b.airborne_ticks);
-                w.u8(b.landing_ticks);
+                w.u8(b.state_ticks);
                 w.u8(b.landing);
+                w.u16(b.action);
+                for v in std::iter::once(b.bank).chain(b.normal) {
+                    w.u32(v.to_bits());
+                }
             }
         }
     }
@@ -129,12 +269,29 @@ impl H1Object {
         for v in &mut f {
             *v = f32::from_bits(r.u32()?);
         }
+        let flags = r.u32()?;
+        let pose = match r.u8()? {
+            0 => None,
+            1 => {
+                let mut v = [[0f32; 3]; 5];
+                for c in v.iter_mut().flatten() {
+                    *c = f32::from_bits(r.u32()?);
+                }
+                Some(Pose { position: v[0], velocity: v[1], forward: v[2], up: v[3], angular: v[4] })
+            }
+            _ => return Err(RestoreError::Corrupt { kind: crate::store::KIND, what: "a pose marker that is not 0 or 1" }),
+        };
         let body = match r.u8()? {
             0 => {
                 let speed = f32::from_bits(r.u32()?);
                 let slide = f32::from_bits(r.u32()?);
                 let turn = f32::from_bits(r.u32()?);
-                let control = r.take(8)?.try_into().expect("8 bytes");
+                let vflags = r.u16()?;
+                let rest_ticks = r.u16()? as i16;
+                let b = r.take(4)?;
+                let (tail_ticks, flip_kind, flip_ticks, spare) = (b[0], b[1], b[2], b[3]);
+                let travel = [f32::from_bits(r.u32()?), f32::from_bits(r.u32()?)];
+                let hover = f32::from_bits(r.u32()?);
                 let n = r.u16()?;
                 let points = (0..n)
                     .map(|_| {
@@ -146,11 +303,34 @@ impl H1Object {
                         })
                     })
                     .collect::<Result<_, RestoreError>>()?;
-                Body::Vehicle(VehicleState { speed, slide, turn, control, points })
+                Body::Vehicle(VehicleState {
+                    speed,
+                    slide,
+                    turn,
+                    flags: vflags,
+                    rest_ticks,
+                    tail_ticks,
+                    flip_kind,
+                    flip_ticks,
+                    spare,
+                    travel,
+                    hover,
+                    points,
+                })
             }
-            1 => Body::Biped(BipedState { airborne_ticks: r.u8()?, landing_ticks: r.u8()?, landing: r.u8()? }),
+            1 => Body::Biped(BipedState {
+                flags: r.u32()?,
+                turn_mode: r.u8()?,
+                ground: r.u32()?,
+                airborne_ticks: r.u8()?,
+                state_ticks: r.u8()?,
+                landing: r.u8()?,
+                action: r.u16()?,
+                bank: f32::from_bits(r.u32()?),
+                normal: [f32::from_bits(r.u32()?), f32::from_bits(r.u32()?), f32::from_bits(r.u32()?)],
+            }),
             _ => return Err(RestoreError::Corrupt { kind: crate::store::KIND, what: "an object of no step" }),
         };
-        Ok(H1Object { handle, entry, force: [f[0], f[1], f[2]], torque: [f[3], f[4], f[5]], body })
+        Ok(H1Object { handle, entry, force: [f[0], f[1], f[2]], torque: [f[3], f[4], f[5]], flags, pose, body })
     }
 }

@@ -38,7 +38,7 @@ use content_hash::Sha256;
 
 pub mod irradiance;
 pub mod measure;
-pub use irradiance::{Sample, Texel, irradiance};
+pub use irradiance::{Frame, Sample, Texel, WorldSh, irradiance};
 
 /// The first four bytes of a bundle.
 pub const MAGIC: [u8; 4] = *b"H2LM";
@@ -76,6 +76,43 @@ pub fn path_for(data_root: &Path, map: &str, bsp: u16, state_hash: &Sha256) -> P
         .join(DIRECTORY)
         .join(sun_directory(map, bsp))
         .join(format!("{state_hash}.{EXTENSION}"))
+}
+
+/// The tier a game's own lighting carries when an importer converted it
+/// (a Halo 3 level's SH, docs/games/h3/lighting.md): the bake the Lighting
+/// row's Retail draws on that level. Our bakes carry a recipe tier.
+pub const IMPORT_TIER: &str = "import";
+
+/// The bundles of `basis` under `<data_root>/lightmaps/*-bsp<bsp>/` whose
+/// manifest names structure checksum `structure_checksum`, newest first (a
+/// tie in time by the path), with their manifests. A file whose manifest
+/// does not read is skipped. The directory's map name is not read: a
+/// converted level's import and our bake of its served map may name the
+/// map differently.
+pub fn of_structure(data_root: &Path, bsp: u16, structure_checksum: u32, basis: Basis) -> Vec<(PathBuf, Manifest)> {
+    let suffix = format!("-bsp{bsp}");
+    let mut found: Vec<(Option<std::time::SystemTime>, PathBuf)> = Vec::new();
+    let Ok(dirs) = fs::read_dir(data_root.join(DIRECTORY)) else { return Vec::new() };
+    for dir in dirs.flatten() {
+        if !dir.file_name().to_string_lossy().ends_with(&suffix) {
+            continue;
+        }
+        for f in fs::read_dir(dir.path()).into_iter().flatten().flatten() {
+            let path = f.path();
+            if path.extension().is_some_and(|e| e == EXTENSION) {
+                let modified = f.metadata().and_then(|m| m.modified()).ok();
+                found.push((modified, path));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.cmp(a));
+    found
+        .into_iter()
+        .filter_map(|(_, path)| {
+            let m = Bundle::read_manifest(&path).ok()?;
+            (m.basis == basis && m.bsp == bsp && m.structure_checksum == structure_checksum).then_some((path, m))
+        })
+        .collect()
 }
 
 /// What a texel holds, and the frame its normal is in.
@@ -415,6 +452,12 @@ pub struct AltExposure {
 }
 
 impl Manifest {
+    /// The game's own lighting as an importer converted it
+    /// ([`IMPORT_TIER`]), not a bake of ours.
+    pub fn is_import(&self) -> bool {
+        self.tier == IMPORT_TIER
+    }
+
     /// A [`Basis::Halo2`] manifest with no pages yet.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
@@ -1046,8 +1089,10 @@ impl Bundle {
         fs::rename(&tmp, path).map_err(io)
     }
 
-    /// The other bundles in `kept`'s directory of `kept`'s basis, map, BSP
-    /// and structure checksum: the ones writing `kept` replaces. A writer
+    /// The other bundles in `kept`'s directory of `kept`'s basis, origin
+    /// (an import or a bake of ours, [`Manifest::is_import`]), map, BSP and
+    /// structure checksum: the ones writing `kept` replaces. An import never
+    /// removes our bake of the same level, nor our bake the import. A writer
     /// removes them so no reader finds a stale one first (a bundle's name
     /// is its state hash, so a changed import is a new file beside the
     /// old). A file of an older layout ([`BundleError::Outdated`]) is named
@@ -1063,6 +1108,7 @@ impl Bundle {
             .filter(|p| match Self::read_manifest(p) {
                 Ok(m) => {
                     m.basis == mine.basis
+                        && m.is_import() == mine.is_import()
                         && m.bsp == mine.bsp
                         && m.map.eq_ignore_ascii_case(&mine.map)
                         && m.structure_checksum == mine.structure_checksum

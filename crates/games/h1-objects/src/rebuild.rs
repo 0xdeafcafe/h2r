@@ -1745,6 +1745,78 @@ pub fn drive_counterpart(path: &str) -> Option<&'static [&'static str]> {
         .map(|r| r.1)
 }
 
+/// Halo 1's retail vehicles that take a drive counterpart, by what the
+/// engine reads of them: vehicle type (`vehi +0x2f4`), vehicle flags
+/// (`vehi +0x2f0`) and the retail path [`drive_counterpart`] matches. A
+/// name holds one row on every map it is on
+/// (docs/games/h1/notes/2026-12-06-h1-physics-census.md; V, the 6 Halo PC
+/// multiplayer maps: scorpion_mp, mp_warthog, rwarthog, ghost_mp,
+/// banshee_mp). For a vehicle whose path names no row, a protected map's
+/// made-up path above all ([`drive_counterpart_by_data`]).
+pub const RETAIL_DRIVES: &[(u16, u32, &str)] = &[
+    (0, 0x8d1, "vehicles\\scorpion\\scorpion"),
+    (1, 0xcd1, "vehicles\\warthog\\warthog"),
+    (4, 0x29c5, "vehicles\\ghost\\ghost"),
+    (4, 0x28c5, "vehicles\\wraith\\wraith"),
+    (5, 0x1984, "vehicles\\banshee\\banshee"),
+];
+
+/// How [`drive_counterpart_by_data`] matched a vehicle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DriveMatch {
+    /// Its type and flags are this retail vehicle's.
+    Retail(&'static str),
+    /// Its flags are no retail vehicle's, but one retail vehicle has its
+    /// type: Halo 1's only jeep, tank or fighter.
+    OnlyOfType(&'static str),
+}
+
+impl DriveMatch {
+    /// The retail Halo 1 vehicle it matched.
+    pub fn retail(self) -> &'static str {
+        match self {
+            Self::Retail(p) | Self::OnlyOfType(p) => p,
+        }
+    }
+}
+
+/// The Halo 2 tags a Halo 1 vehicle takes drive tuning from, by what it is
+/// rather than its path: its type and flags against Halo 1's retail
+/// vehicles ([`RETAIL_DRIVES`]). The same type and flags as a retail
+/// vehicle take that vehicle's counterpart. Flags no retail vehicle has
+/// take the counterpart of the one retail vehicle of that type; a type
+/// with two (the ghost and the wraith, both type 4) or none is an error
+/// that names them.
+pub fn drive_counterpart_by_data(
+    vehicle_type: u16,
+    flags: u32,
+) -> std::result::Result<(&'static [&'static str], DriveMatch), String> {
+    let counterpart = |p: &'static str| {
+        drive_counterpart(p).unwrap_or_else(|| panic!("RETAIL_DRIVES row {p} has no counterpart"))
+    };
+    if let Some(&(_, _, p)) =
+        RETAIL_DRIVES.iter().find(|r| r.0 == vehicle_type && r.1 == flags)
+    {
+        return Ok((counterpart(p), DriveMatch::Retail(p)));
+    }
+    let of_type: Vec<_> = RETAIL_DRIVES.iter().filter(|r| r.0 == vehicle_type).collect();
+    match of_type.as_slice() {
+        [r] => Ok((counterpart(r.2), DriveMatch::OnlyOfType(r.2))),
+        [] => Err(format!(
+            "no Halo 2 vehicle is its drive counterpart (rebuild::DRIVE_COUNTERPARTS by path, \
+             rebuild::RETAIL_DRIVES by data): no retail Halo 1 vehicle has type {vehicle_type}"
+        )),
+        rows => Err(format!(
+            "no Halo 2 vehicle is its drive counterpart (rebuild::DRIVE_COUNTERPARTS by path, \
+             rebuild::RETAIL_DRIVES by data): type {vehicle_type} flags {flags:#x} are none of {}",
+            rows.iter()
+                .map(|r| format!("{} ({:#x})", r.2, r.1))
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
+    }
+}
+
 /// The `vehi` fields a counterpart gives, each span from its first field
 /// to its last in definition order: the control and speed envelope, the
 /// steering and slide laws, the size class, the damping and engine, the

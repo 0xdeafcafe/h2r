@@ -72,9 +72,10 @@ pub static LIGHTING: Def = row!(
     "Lighting",
     "Retail is the game as it shipped: its own lightmaps, lights and shadows. Evolved draws our own \
      lightmaps where a level has them, lights each pixel with the renderer's 16 best lights (the \
-     first-person set and the flashlight included), sharpens the shadows and shades the ground \
-     under objects: about 2.5 to 3 ms a frame more at 4x on a base M3. Dynamic lights the sun live \
-     over our lightmaps, with its moving shadow and its live bounce, and shades the ground \
+     first-person set and the flashlight included), sharpens the shadows, moves the sun's bounce \
+     with the live sun and shades the ground under objects: about 2.5 to 3 ms a frame more at 4x \
+     on a base M3. Dynamic lights everything live, with no baked light: the sun with its moving \
+     shadow, the sky, the lamps and glowing surfaces, and their bounces, and shades the ground \
      under objects: about 4 to 6 ms (estimates).",
     "H2_LIGHTING",
     Some(lighting_env),

@@ -422,20 +422,23 @@ fn shade(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
         return;
     }
     let tri = h.tri & ~FRONT;
-    // A back face is a leak: dark.
-    if ((h.tri & FRONT) == 0u) {
+    let at = params.tris + tri * 8u;
+    let front = (h.tri & FRONT) != 0u;
+    // A back face is a leak: dark. A card's (word 6, `World::is_card`) is
+    // not: it lights and bounces off the side the ray met.
+    if (!front && (tri >= params.tri_count || blob[at + 6u] == 0u)) {
         if (depth == 0u) {
             p.flags = p.flags | BURIED;
         }
         paths[i] = p;
         return;
     }
-    let at = params.tris + tri * 8u;
     if (tri >= params.tri_count || blob[at + 5u] == 0u) {
         paths[i] = p;
         return;
     }
-    var n = word_v3(at);
+    let own = word_v3(at);
+    var n = own;
     if (dot(n, p.d) > 0.0) {
         n = -n;
     }
@@ -443,7 +446,8 @@ fn shade(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) 
     let cluster = blob[at + 4u];
     let pos = p.o + p.d * h.t;
     if (depth == 2u) {
-        p.sum = p.sum + p.through * tail(cluster, pos, n);
+        // A card's one surfel faces its own normal, whichever side.
+        p.sum = p.sum + p.through * tail(cluster, pos, select(own, n, front));
         paths[i] = p;
         return;
     }

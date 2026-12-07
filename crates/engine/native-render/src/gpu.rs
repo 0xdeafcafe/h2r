@@ -828,6 +828,35 @@ impl GpuWorld {
         crate::glamour::note_world_sun(tag, programs.is_some_and(ProgramSet::sun_is_sky), crate::sun_live::direction)
     }
 
+    /// Under a Lighting value that casts no live sun (Evolved), the live
+    /// bounce's frame alone (docs/engine/native-render/lighting/live-bounce.md,
+    /// "The live sun's bounce"): its plan and passes, no cascade and no sun
+    /// block. `None` where the Lightmaps row draws no bundle, the bundle
+    /// has no live bounce, or the frame has nothing to do.
+    pub fn bounce_frame(&self) -> Option<SunFrame> {
+        if !crate::options::lightmaps_rebaked() {
+            return None;
+        }
+        let sun = self.sun.as_ref()?;
+        let lb = self.programs.as_ref().and_then(ProgramSet::live_bounce)?;
+        let to_sun = self.note_sun()?;
+        let (planned, write) = lb.plan(to_sun, crate::sun_live::scale())?;
+        Some(SunFrame {
+            writes: vec![write],
+            pass: SunPass {
+                shared: sun.shared.clone(),
+                depth_draws: Arc::clone(&sun.depth),
+                geometry: sun.geometry.clone(),
+                casters: Vec::new(),
+                local: None,
+                // Nothing of the cascades is drawn: the pass records the
+                // bounce and stops.
+                cascades_drawn: true,
+                bounce: Some((Arc::clone(lb), planned)),
+            },
+        })
+    }
+
     /// One view's sun: the cascades fitted to `camera` (the lens the view
     /// shows, [`crate::camera::display_camera`]) and the block the
     /// programs read for `view`, with `casters` (the scene's objects,
@@ -856,7 +885,15 @@ impl GpuWorld {
         let cascades = crate::sun_world::fit(camera, to_sun, sun.reach);
         let boost = crate::glamour::sun_boost();
         let strength = crate::sun_live::scale();
-        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength);
+        // Bright Dynamic's exposure and shoulder on the bundle arm's light,
+        // where the bundle draws with its live light
+        // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Staying bright").
+        let exposure = if crate::options::lightmaps_rebaked() && self.programs.as_ref().and_then(ProgramSet::live_bounce).is_some() {
+            crate::live_bounce::exposure()
+        } else {
+            None
+        };
+        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure);
         // A multiview pass (docs/engine/native-render/stereo-single-pass.md):
         // the block holds both eyes' rows, the left's first. The stages
         // after the run that walk the right eye read the block with that
@@ -867,7 +904,7 @@ impl GpuWorld {
         if crate::program::drawing_multiview() {
             let second = crate::stereo::single_pass::second_eye()?;
             let right_view = ViewInputs { constants: second.constants, ..*view };
-            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength);
+            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure);
             let swapped = right.with_right(&block);
             block = block.with_right(&right);
             crate::stereo::single_pass::stash_sun(Some((

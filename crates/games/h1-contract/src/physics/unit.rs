@@ -73,6 +73,7 @@ pub struct Unit {
     pub looking_acceleration_maximum: f32,
     pub powered_seats: usize,
     pub seats: usize,
+    root: Vec<u8>,
 }
 
 impl Unit {
@@ -98,7 +99,13 @@ impl Unit {
             looking_acceleration_maximum: w.f32(LOOKING_ACCELERATION_MAXIMUM),
             powered_seats: count(d, POWERED_SEATS),
             seats: count(d, SEATS),
+            root: d.to_vec(),
         })
+    }
+
+    /// The `f32` at part offset `at`.
+    pub fn word(&self, at: usize) -> Option<f32> {
+        self.root.get(at..at + 4).map(|b| f32::from_le_bytes(b.try_into().expect("4 bytes")))
     }
 }
 

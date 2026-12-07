@@ -21,6 +21,8 @@ thiserror.workspace = true
 # The lightmap bundle a BSP's lighting is written into (lighting.rs).
 content-hash.workspace = true
 level-packs.workspace = true
+# Our bake of a converted level: Halo 3's side of the bake's level seam (bake.rs).
+light-bake.workspace = true
 # The scenario's atmosphere element and its fog (scenario.rs).
 h1-assets = { path = "../h1-assets" }
 # The Halo 1 model types the Halo 2 model writer takes (model.rs).

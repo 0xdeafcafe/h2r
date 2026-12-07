@@ -343,6 +343,8 @@ impl MapBake<'_> {
             (None, true) => (0..pairs.len()).collect(),
             (None, false) => vec![0],
         };
+        // The palette the map's palettised cutouts are read through.
+        let palette = (!a.census).then(|| crate::lighting::scene_palette(a.disc.clone())).flatten();
         let mut failed = Vec::new();
         for bsp_index in indices {
             let &(bsp_tag, ltmp) = pairs
@@ -377,6 +379,7 @@ impl MapBake<'_> {
                 root: self.root,
                 checkout: self.checkout,
                 resume: a.resume,
+                palette: palette.as_ref(),
             };
             let done = bake_one(&mut map, &mut files, &bake, &ctx.device, &ctx.queue);
             let seconds = started.elapsed().as_secs_f64();
@@ -408,30 +411,32 @@ impl MapBake<'_> {
 }
 
 /// One BSP's bake: which, at what tier, and where it is written.
-struct Bake<'a> {
-    name: &'a str,
-    bsp_index: usize,
-    bsp_tag: map::TagId,
-    ltmp: map::TagId,
+pub(super) struct Bake<'a> {
+    pub(super) name: &'a str,
+    pub(super) bsp_index: usize,
+    pub(super) bsp_tag: map::TagId,
+    pub(super) ltmp: map::TagId,
     /// `None`: the recipe's tier.
-    tier: Option<Tier>,
-    memory: Memory,
-    root: &'a Path,
+    pub(super) tier: Option<Tier>,
+    pub(super) memory: Memory,
+    pub(super) root: &'a Path,
     /// Where `content/lighting` is: the checkout's top.
-    checkout: &'a Path,
+    pub(super) checkout: &'a Path,
     /// Keep a bundle of the same tier of this state too (`--resume`).
-    resume: bool,
+    pub(super) resume: bool,
+    /// The disc executable's scene palette, for palettised cutouts.
+    palette: Option<&'a [u32; 256]>,
 }
 
 /// What [`bake_one`] wrote, and the line the verb prints for it.
-struct Done {
-    output: BakeOutput,
-    line: String,
+pub(super) struct Done {
+    pub(super) output: BakeOutput,
+    pub(super) line: String,
 }
 
 /// Whether a bundle of tier `held` of the state stands for a bake at
 /// `tier`: one of a higher tier always, one of the same tier when resuming.
-fn keeps(held: &str, tier: recipe::Tier, resume: bool) -> bool {
+pub(super) fn keeps(held: &str, tier: recipe::Tier, resume: bool) -> bool {
     let (held, asked) = (recipe::Tier::rank(held), recipe::Tier::rank(tier.name()));
     held > asked || (resume && held == asked)
 }
@@ -449,6 +454,14 @@ fn bake_one(
 ) -> Result<Done> {
     let (name, bsp_index) = (b.name, b.bsp_index);
     let bsp = StructureRender::read(map, b.bsp_tag)?;
+    // A level converted from another game bakes through the source that
+    // claims its materials (gpu-lightmaps.md, "Other games").
+    let shaders = scenario_edit::geometry::bsp_shaders(map, bsp.tag)?;
+    let tags = super::level_bake::material_tags(map, &shaders);
+    if let Some(source) = light_bake::level::claiming(&tags) {
+        println!("{name} BSP {bsp_index}: baked as {}", source.name());
+        return super::level_bake::bake(map, files, b, &bsp, source.as_ref(), &tags, device, queue);
+    }
     let started = std::time::Instant::now();
     let map_name = map.header().name.clone();
     let (map_checksum, structure_checksum) = (map.header().checksum, bsp.checksum);
@@ -494,9 +507,10 @@ fn bake_one(
         });
     }
     let input = receivers_mesh::load(map, files, bsp_index, &bsp, b.ltmp)?;
-    let level = disc::load(map, files, bsp_index, &bsp, b.ltmp)?;
+    let level = disc::load(map, files, bsp_index, &bsp, b.ltmp, b.palette)?;
     let disc::Level {
         tris,
+        water,
         materials,
         geometry,
         sources,
@@ -509,9 +523,8 @@ fn bake_one(
         ..
     } = level;
     let mut world = World::new(tris, materials, &geometry);
-    let coverage: Vec<Coverage> = (0..geometry.shaders.len())
-        .map(|m| Coverage::sample(32, 32, |uv| geometry.covers(m, uv)))
-        .collect();
+    world.water = water;
+    let coverage: Vec<Coverage> = (0..geometry.shaders.len()).map(|m| geometry.sampled(m)).collect();
     let masks = Masks::new(&coverage);
     let pages: Vec<PageSpec> = input.pages.iter().map(page_spec).collect();
     let mut suns = suns(&input);
@@ -540,7 +553,7 @@ fn bake_one(
             };
             let prior = prior.map(|(t, _)| t);
             let gpu = Some((device, queue));
-            let t = bake::trace_and_fit(&world, &sources, receivers, &lookup, &targets, &config, prior, gpu)
+            let t = bake::trace_and_fit(&world, &sources, receivers, &|p| lookup.cluster(p).map(|c| c as u32), &targets, &config, prior, gpu)
                 .with_context(|| format!("{name} BSP {bsp_index}: transport and fit"))?;
             write_cache(&dir, &key, &t.transport, &t.baseline)?;
             println!(
@@ -646,6 +659,10 @@ fn bake_one(
     let live = LiveInputs {
         bundle: &path,
         transport: &transport,
+        world: &world,
+        baseline: &baseline,
+        sky_gain: rcp.sky_gain,
+        fill: rcp.fill,
         gain: baseline.gain,
         sun: suns.first(),
         sun_ids: &sun_ids,
@@ -735,7 +752,7 @@ fn page_spec(p: &PageInfo) -> PageSpec {
 /// can pick is fitted. A sun the fit still has none of (a cache whose
 /// suns do not match) is left out of the bake, and its gap is returned to
 /// be logged: its own colour is in the source game's units, not the page's.
-fn fitted_suns(suns: &mut Vec<SunBake>, ids: &[(usize, usize)], fitted: &[light_bake::V3]) -> Vec<String> {
+pub(super) fn fitted_suns(suns: &mut Vec<SunBake>, ids: &[(usize, usize)], fitted: &[light_bake::V3]) -> Vec<String> {
     let mut gaps = Vec::new();
     suns.retain_mut(|s| {
         let id = (s.sky as usize, s.light as usize);
@@ -776,6 +793,14 @@ struct LiveInputs<'a> {
     /// The bundle just written: the file goes beside it.
     bundle: &'a Path,
     transport: &'a Transport,
+    /// The level, for the lamp taps' and the keys' shadow rays.
+    world: &'a World<'a>,
+    /// The fit, whose sky, glows, placed lights, fill and receivers light
+    /// Bright Dynamic (dynamic-live-gi.md, "Bright Dynamic").
+    baseline: &'a cache::Baseline,
+    /// The recipe's `sky_gain` and `fill`, as the bundle takes them.
+    sky_gain: f32,
+    fill: f32,
     /// The fit's albedo gain (`cache::Baseline::gain`).
     gain: f32,
     /// The bundle's first sun, the one the live sun moves.
@@ -815,26 +840,53 @@ fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
         .collect();
     let grid = |page: u32| grids.get(&page).copied();
     let rho = light_bake::solve::reflectance(l.transport, l.gain);
+    // Bright Dynamic's sources in page units (gpu-lightmaps.md, "Units"):
+    // the solve's sky and glow are exitance, over 255 with no pi; the
+    // placed lights' and the fill's are irradiance, over 255.
+    let b = l.baseline;
+    let page = |v: &[light_bake::V3], gain: f32| -> Vec<light_bake::V3> { v.iter().map(|c| c.map(|x| x * gain * cache::PAGE_UNIT)).collect() };
+    let sky = page(&b.sky, l.sky_gain);
+    let glows = page(&b.glows, 1.0);
+    let lamps = page(&b.lights, 1.0);
+    let fill = b.page_fill(l.fill);
+    let target = page(&b.receivers, 1.0);
+    let dynamic = light_bake::live::Dynamic { world: l.world, sources: l.sources, sky: &sky, glows: &glows, lamps: &lamps, fill: &fill, target: &target };
     let made = light_bake::live::make(
         l.transport,
-        &light_bake::live::Inputs { state_hash: l.state_hash, to_sun: sun.direction, k: sun.colour, rho: &rho, lit: &lit, grid: &grid },
+        &light_bake::live::Inputs {
+            state_hash: l.state_hash,
+            to_sun: sun.direction,
+            k: sun.colour,
+            rho: &rho,
+            lit: &lit,
+            grid: &grid,
+            dynamic: Some(dynamic),
+        },
     )
     .map_err(anyhow::Error::msg)?;
     made.write(&path).with_context(|| format!("write {}", path.display()))?;
     let gathers = made.gather_count();
     let on_surfels: f32 = made.gather_words.iter().map(|&w| level_packs::live_bounce::tap_weight(w)).sum();
     let empty = (0..gathers as u32).filter(|&g| made.gather(g).is_empty()).count();
+    let open: f32 = made.texel_sky.iter().map(|&w| level_packs::live_bounce::openness(w)).sum();
+    let keys = made.clusters.iter().map(|c| c.key).fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), k| (lo.min(k), hi.max(k)));
     Ok(Some(format!(
-        "{} surfels, {gathers} texel gathers ({} links, {empty} meet no surfel), {:.0}% of their rays on surfels",
+        "{} surfels, {gathers} texel gathers ({} links, {empty} meet no surfel), {:.0}% of their rays on surfels, {:.0}% on the sky; {} placed lights, {} lamp taps; cluster keys {:.2} to {:.2}, meter {:.2}",
         made.surfels.len(),
         made.gather_words.len(),
-        100.0 * on_surfels / gathers.max(1) as f32
+        100.0 * on_surfels / gathers.max(1) as f32,
+        100.0 * open / gathers.max(1) as f32,
+        made.lamps.len(),
+        made.tap_words.len(),
+        keys.0,
+        keys.1,
+        made.meter_ref
     )))
 }
 
 /// Whether a cached transport was traced for the `receivers` this BSP
 /// loads; a fit on another set would misalign (the reason on stderr).
-fn same_receivers(t: &Transport, receivers: usize, name: &str, bsp: usize) -> bool {
+pub(super) fn same_receivers(t: &Transport, receivers: usize, name: &str, bsp: usize) -> bool {
     let same = t.receivers.len() == receivers;
     if !same {
         eprintln!(
@@ -849,7 +901,7 @@ fn same_receivers(t: &Transport, receivers: usize, name: &str, bsp: usize) -> bo
 /// `transport.h2gi` in `dir`: `None` when there is none, or when it is not
 /// this BSP's (with the reason on stderr). The fit is `None` for a cache
 /// whose trace reads but whose fit does not (`cache::TRACE_SINCE`).
-fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(Transport, Option<cache::Baseline>)> {
+pub(super) fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(Transport, Option<cache::Baseline>)> {
     let path = dir.join(cache::FILE);
     let bytes = match std::fs::read(&path) {
         Ok(b) => b,
@@ -893,7 +945,7 @@ fn load_cache(dir: &Path, key: &cache::Key, name: &str, bsp: usize) -> Option<(T
 }
 
 /// Writes the cache beside the bundle, staged and renamed.
-fn write_cache(dir: &Path, key: &cache::Key, t: &Transport, b: &cache::Baseline) -> Result<()> {
+pub(super) fn write_cache(dir: &Path, key: &cache::Key, t: &Transport, b: &cache::Baseline) -> Result<()> {
     std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
     let path = dir.join(cache::FILE);
     let tmp = path.with_extension("h2gi.tmp");

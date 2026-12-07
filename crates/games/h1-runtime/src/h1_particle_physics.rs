@@ -12,8 +12,9 @@ use hooks::{BuildError, Builder, Feature, Flow, Manifest};
 use runtime::GuestFault;
 use runtime::guest::{Access, FaultReason};
 use h1_tags::attachment::{
-    DIRECTIONAL_BIRTH, KILL_IN_AIR, KILL_IN_LIQUID, KILL_ON_CONTACT, MASS_BY_RADIUS, POINT_PHYSICS,
-    POPULATION_CLOCK, PointPhysics, RADIAL_BIRTH, minimum_population,
+    DIRECTIONAL_BIRTH, KILL_IN_AIR, KILL_IN_LIQUID, KILL_ON_CONTACT, NO_GRAVITY, POINT_PHYSICS,
+    POPULATION_CLOCK, PointPhysics, RADIAL_BIRTH, end_radius_from_words, minimum_population,
+    radius_at,
 };
 
 const EFFECTS: u32 = 0x004e_a93c;
@@ -22,6 +23,14 @@ const EMITTERS: u32 = 0x0051_ec88;
 const PARTICLES: u32 = 0x0051_ec84;
 const STRUCTURE_COLLISION: u32 = 0x004e_033c;
 const STRUCTURE: u32 = 0x004e_0348;
+const TAG_DATA: u32 = 0x004e_3b44;
+/// Halo 2's wind states (`0x002118c0` steps them each tick): the count,
+/// the 32-byte records and the tick the noise follows.
+const WIND_COUNT: u32 = 0x004f_9cbc;
+const WIND_STATES: u32 = 0x004f_9cc0;
+const WIND_TICK: u32 = 0x004f_a0c0;
+/// Three rows of 64 random vectors the wind noise sums (`0x00211fd0`).
+const WIND_NOISE: u32 = 0x004f_93bc;
 
 const EXPIRED: u16 = 1;
 const COLLIDED: u16 = 2;
@@ -60,9 +69,9 @@ impl Feature for H1ParticlePhysics {
             |call| {
                 let (stage, head, stack) = (call.cpu.eax, call.cpu.esi, call.cpu.esp);
                 let mut mem = call.ctx.memory();
-                if let Some(p) = read_physics(&*mem, stage).map_err(fault)? {
+                if let Some((p, end)) = read_physics(&*mem, stage).map_err(fault)? {
                     let dt = GuestMemory::f32(&*mem, stack + 8).map_err(fault)?;
-                    apply_forces(&mut *mem, DatumHandle(head), p, dt).map_err(fault)?;
+                    apply_forces(&mut *mem, DatumHandle(head), p, end, dt).map_err(fault)?;
                 }
                 Ok(Flow::Continue)
             },
@@ -76,7 +85,7 @@ impl Feature for H1ParticlePhysics {
                 let (root, index, head) = (call.cpu.edi, call.cpu.ebx, call.cpu.esi);
                 let mut mem = call.ctx.memory();
                 let stage = GuestMemory::u32(&*mem, root + 0x10).map_err(fault)? + index * 0x14;
-                if let Some(p) = read_physics(&*mem, stage).map_err(fault)?
+                if let Some((p, _)) = read_physics(&*mem, stage).map_err(fault)?
                     && p.particle_type_flags & KILL_ON_CONTACT != 0
                 {
                     for_particles(&mut *mem, DatumHandle(head), |mem, particle, flags| {
@@ -167,8 +176,12 @@ fn apply_birth(m: &mut dyn GuestMemory, particle: u32, emitter: u32) -> Result<(
     Ok(())
 }
 
-fn read_physics(m: &dyn GuestMemory, stage: u32) -> Result<Option<PointPhysics>, MemFault> {
-    if m.u32(stage)? != 1 || m.u32(stage + 4)? != 2 {
+/// The point physics of a marked collision stage and the drag radius at
+/// the end of the life: a third curve's ([`end_radius_from_words`]), else
+/// the birth radius. The native stage reads only the first two curves.
+fn read_physics(m: &dyn GuestMemory, stage: u32) -> Result<Option<(PointPhysics, f32)>, MemFault> {
+    let count = m.u32(stage + 4)?;
+    if m.u32(stage)? != 1 || !(2..=3).contains(&count) {
         return Ok(None);
     }
     let p = m.u32(stage + 8)?;
@@ -191,7 +204,19 @@ fn read_physics(m: &dyn GuestMemory, stage: u32) -> Result<Option<PointPhysics>,
             m.u32(at + 0x18)?,
         ])
     };
-    Ok(PointPhysics::from_words([read(a)?, read(b)?]))
+    let Some(physics) = PointPhysics::from_words([read(a)?, read(b)?]) else {
+        return Ok(None);
+    };
+    let mut end = physics.radius;
+    if count == 3 && m.u32(p + 0x28 + 0xc)? == 0x1c {
+        let c = m.u32(p + 0x28 + 0x10)?;
+        if c != 0
+            && let Some(r) = end_radius_from_words(read(c)?)
+        {
+            end = r;
+        }
+    }
+    Ok(Some((physics, end)))
 }
 
 fn pool(m: &dyn GuestMemory, global: u32) -> Result<DatumArray, MemFault> {
@@ -220,46 +245,147 @@ fn for_particles(
     Ok(())
 }
 
-/// Halo 1's scaled masses from 0x000806f0. The engine combines the particle
-/// and medium mass before scaling by radius cubed if the tag requests it.
+/// Halo 1's medium masses, set at 0x000806f0: air 0.0011 and liquid 1.0
+/// times 118613.34 (`0x001fb650`, `0x001fb64c`, `0x001f0ae0`).
 const MEDIUM_MASS: [f32; 2] = [0.0011 * 118613.34, 118613.34];
 
+/// One step of Halo 1's point physics (0x00080720) on velocity `v` in a
+/// medium at rest: [`point_velocity_toward`] with no wind.
 pub fn point_velocity(p: PointPhysics, v: [f32; 3], liquid: bool, dt: f32) -> [f32; 3] {
+    point_velocity_toward(p, v, liquid, dt, [0.0; 3])
+}
+
+/// One step of Halo 1's point physics (0x00080720) on velocity `v`, the
+/// medium moving at `medium_velocity` (the wind), with no applied force.
+/// The particle and medium mass are always scaled by radius cubed
+/// (0x00080821..0x00080829); `pphy` flag 0x20 ([`NO_GRAVITY`]) zeroes the
+/// medium's acceleration (0x0008083c). The acceleration is added, then the
+/// drag moves the velocity toward the medium's by `dt / mass * r^2 *
+/// drag` of the difference, clamped to 0..1; a zero mass with any drag
+/// takes the medium's velocity (0x000808a7..0x000808ff).
+pub fn point_velocity_toward(
+    p: PointPhysics,
+    v: [f32; 3],
+    liquid: bool,
+    dt: f32,
+    medium_velocity: [f32; 3],
+) -> [f32; 3] {
     let medium = usize::from(liquid);
     let r2 = p.radius * p.radius;
-    let mass = (p.mass + MEDIUM_MASS[medium])
-        * if p.flags & MASS_BY_RADIUS != 0 {
-            r2 * p.radius
-        } else {
-            1.0
-        };
-    let fraction = if mass > 0.0 {
-        (dt * r2 * p.drag[medium] / mass).clamp(0.0, 1.0)
+    let mass = (p.mass + MEDIUM_MASS[medium]) * r2 * p.radius;
+    let drag = r2 * p.drag[medium];
+    let fraction = if mass != 0.0 {
+        (dt / mass * drag).clamp(0.0, 1.0)
+    } else if drag != 0.0 {
+        1.0
     } else {
         0.0
     };
-    [v[0], v[1], v[2] + p.acceleration[medium] * dt].map(|x| x * (1.0 - fraction))
+    let acceleration = if p.flags & NO_GRAVITY != 0 {
+        0.0
+    } else {
+        p.acceleration[medium]
+    };
+    let v = [v[0], v[1], v[2] + acceleration * dt];
+    std::array::from_fn(|i| v[i] * (1.0 - fraction) + medium_velocity[i] * fraction)
 }
 
+/// The flags Halo 1 passes its wind (`0x00080766..0x00080784`): `pphy`
+/// flag 0x8 to bit 1, flag 0x10 to bit 2 ([`wind_velocity`]).
+pub fn wind_flags(pphy_flags: u32) -> u32 {
+    ((pphy_flags >> 3) & 1) | if pphy_flags & 0x10 != 0 { 2 } else { 0 }
+}
+
+/// The wind's velocity from its state `base` (`+0x14`) and noise: Halo 2
+/// `0x00211b70`, the same as Halo 1 `0x000571f0`. The base is scaled by
+/// `1 - amount` (the wind tag's `+0x10`), or kept whole with flag bit 1;
+/// flag bit 2 scales the sum by `1 - damping` (the tag's `+0x18`).
+pub fn wind_velocity(base: [f32; 3], noise: [f32; 3], amount: f32, damping: f32, flags: u32) -> [f32; 3] {
+    let keep = 1.0 - if flags & 1 != 0 { 0.0 } else { amount };
+    let v: [f32; 3] = std::array::from_fn(|i| base[i] * keep + noise[i]);
+    if flags & 2 != 0 { v.map(|x| x * (1.0 - damping)) } else { v }
+}
+
+/// The noise slot for axis `axis` (`0x00211fd0`): the point's axis
+/// drifted by the tick times `0.1`, `0.2` or `0.07` times the wind tag's
+/// rate (`+0x14`), times 8; its absolute value plus 2^23 puts its whole
+/// part in the low mantissa bits, of which the low six pick one of the
+/// axis's row of 64.
+pub fn wind_noise_slot(tick: i32, rate: f32, x: f32, axis: usize) -> u32 {
+    const DRIFT: [f32; 3] = [0.1, 0.2, 0.07];
+    let at = ((tick as f32 * DRIFT[axis] * rate + x) * 8.0).abs() + 8_388_608.0;
+    (at.to_bits() & 0x3f) + 64 * axis as u32
+}
+
+/// The wind velocity at `point` from wind state `index` (a cluster's
+/// `+0x76`), zero for none or an empty state.
+fn wind_at(m: &dyn GuestMemory, index: i16, point: [f32; 3], flags: u32) -> Result<[f32; 3], MemFault> {
+    if index < 0 || index >= m.u16(WIND_COUNT)? as i16 {
+        return Ok([0.0; 3]);
+    }
+    let state = WIND_STATES + index as u32 * 32;
+    if m.u8(state)? == 0 {
+        return Ok([0.0; 3]);
+    }
+    let palette = m.u32(m.u32(STRUCTURE)? + 0x88)?;
+    let handle = m.u32(palette + index as u32 * 0x88 + 0x50)?;
+    let tag = m.u32(m.u32(TAG_DATA)? + (handle & 0xffff) * 16 + 8)?;
+    let amount = m.f32(tag + 0x10)?;
+    let scale = amount * m.f32(state + 0x10)? * (1.0 / 3.0);
+    let (tick, rate) = (m.u32(WIND_TICK)? as i32, m.f32(tag + 0x14)?);
+    let mut noise = [0.0f32; 3];
+    for (axis, x) in point.into_iter().enumerate() {
+        let row = WIND_NOISE + wind_noise_slot(tick, rate, x, axis) * 12;
+        let v = m.vec3(row)?;
+        for i in 0..3 {
+            noise[i] += v[i];
+        }
+    }
+    let base = m.vec3(state + 0x14)?;
+    Ok(wind_velocity(base, noise.map(|x| x * scale), amount, m.f32(tag + 0x18)?, flags))
+}
+
+/// The Halo 1 step on every live particle of the list at `head`: the drag
+/// radius lerped from `p.radius` to `end` by the particle's age (`+8`),
+/// the medium found from the step's start point, and in air the wind of
+/// its cluster.
 fn apply_forces(
     m: &mut dyn GuestMemory,
     head: DatumHandle,
     p: PointPhysics,
+    end: f32,
     dt: f32,
 ) -> Result<(), MemFault> {
     if head.is_none() || !dt.is_finite() || dt <= 0.0 {
         return Ok(());
     }
+    let wind_bits = wind_flags(p.flags);
     for_particles(m, head, |mem, particle, flags| {
         let pos = mem.vec3(particle + 0x1c)?;
         let old = mem.vec3(particle + 0x28)?;
         let start = std::array::from_fn(|i| pos[i] - old[i] * dt);
-        let liquid = in_liquid(mem, start)?;
+        let (liquid, wind) = match cluster_at(mem, start)? {
+            Some(c) => {
+                let liquid = cluster_liquid(mem, c, start)?;
+                let wind = if liquid {
+                    [0.0; 3]
+                } else {
+                    let index = mem.u16(c + 0x76)? as i16;
+                    wind_at(mem, index, start, wind_bits)?
+                };
+                (liquid, wind)
+            }
+            None => (false, [0.0; 3]),
+        };
         let kill = if liquid { KILL_IN_LIQUID } else { KILL_IN_AIR };
         if p.particle_type_flags & kill != 0 {
             return mem.set_u16(particle + 2, flags | EXPIRED);
         }
-        let velocity = point_velocity(p, old, liquid, dt);
+        let mut step = p;
+        if end != p.radius {
+            step.radius = radius_at(p.radius, end, mem.f32(particle + 8)?);
+        }
+        let velocity = point_velocity_toward(step, old, liquid, dt, wind);
         // The native ageing pass has already stepped position with the
         // old velocity. Move it to the endpoint of the Halo 1 step so
         // the native collision sweep starts at the original position.
@@ -277,14 +403,23 @@ fn apply_forces(
 /// Halo 2 finds the cluster with its packed BSP walk (0x0014a280),
 /// then classifies the cluster's liquid plane (0x00178d3b).
 pub fn in_liquid(m: &dyn GuestMemory, point: [f32; 3]) -> Result<bool, MemFault> {
+    match cluster_at(m, point)? {
+        Some(c) => cluster_liquid(m, c, point),
+        None => Ok(false),
+    }
+}
+
+/// The structure cluster record holding `point`, by Halo 2's packed BSP
+/// walk (0x0014a280). `None` outside, with no structure, or when the level
+/// has neither liquid nor wind to look up.
+fn cluster_at(m: &dyn GuestMemory, point: [f32; 3]) -> Result<Option<u32>, MemFault> {
     let bsp = m.u32(STRUCTURE_COLLISION)?;
     let structure = m.u32(STRUCTURE)?;
     if bsp == 0 || structure == 0 {
-        return Ok(false);
+        return Ok(None);
     }
-    let liquid_count = m.u32(structure + 0x64)?;
-    if liquid_count == 0 {
-        return Ok(false);
+    if m.u32(structure + 0x64)? == 0 && m.u16(WIND_COUNT)? as i16 <= 0 {
+        return Ok(None);
     }
     let node_count = m.u32(bsp)?;
     let plane_count = m.u32(bsp + 8)?;
@@ -293,12 +428,12 @@ pub fn in_liquid(m: &dyn GuestMemory, point: [f32; 3]) -> Result<bool, MemFault>
     let mut child = 0;
     for _ in 0..64 {
         if child >= node_count {
-            return Ok(false);
+            return Ok(None);
         }
         let node = nodes + child * 8;
         let plane_index = u32::from(m.u16(node)?);
         if plane_index >= plane_count {
-            return Ok(false);
+            return Ok(None);
         }
         let plane = planes + plane_index * 16;
         let front = signed_distance(m, plane, point)? >= 0.0;
@@ -308,17 +443,23 @@ pub fn in_liquid(m: &dyn GuestMemory, point: [f32; 3]) -> Result<bool, MemFault>
         }
     }
     if child == 0xff_ffff || child & 0x80_0000 == 0 {
-        return Ok(false);
+        return Ok(None);
     }
     let leaf = child & 0x7f_ffff;
     if leaf >= m.u32(structure + 0x2c)? {
-        return Ok(false);
+        return Ok(None);
     }
     let cluster = u32::from(m.u16(m.u32(structure + 0x30)? + leaf * 8)?);
     if cluster >= m.u32(structure + 0x9c)? {
-        return Ok(false);
+        return Ok(None);
     }
-    let c = m.u32(structure + 0xa0)? + cluster * 0xb0;
+    Ok(Some(m.u32(structure + 0xa0)? + cluster * 0xb0))
+}
+
+/// Whether `point` in cluster record `c` is in its liquid (0x00178d3b).
+fn cluster_liquid(m: &dyn GuestMemory, c: u32, point: [f32; 3]) -> Result<bool, MemFault> {
+    let structure = m.u32(STRUCTURE)?;
+    let liquid_count = m.u32(structure + 0x64)?;
     let liquid = m.u8(c + 0x70)?;
     let index = u32::from(liquid & 0x7f);
     if liquid == 0xff || index >= liquid_count {
@@ -517,7 +658,7 @@ mod tests {
         m.set_f32(particle + 0x24, 1.0).unwrap();
         m.set_f32(particle + 0x1c, 1.0).unwrap();
         m.set_f32(particle + 0x28, 1.0).unwrap();
-        apply_forces(&mut m, handle, p, 0.5).unwrap();
+        apply_forces(&mut m, handle, p, 1.0, 0.5).unwrap();
         assert_eq!(m.vec3(particle + 0x28).unwrap(), [1.0, 0.0, 1.5]);
         assert_eq!(m.vec3(particle + 0x1c).unwrap(), [1.0, 0.0, 1.75]);
         m.set_f32(particle + 0x24, -1.0).unwrap();
@@ -528,6 +669,7 @@ mod tests {
                 particle_type_flags: KILL_IN_LIQUID,
                 ..p
             },
+            1.0,
             0.5,
         )
         .unwrap();
@@ -609,7 +751,7 @@ mod tests {
     #[test]
     fn applies_buoyancy_and_medium_drag_to_inherited_velocity() {
         let p = PointPhysics {
-            flags: MASS_BY_RADIUS,
+            flags: 0,
             particle_type_flags: 0,
             mass: 60.0,
             acceleration: [1.2, 3.2],
@@ -622,5 +764,181 @@ mod tests {
         assert!(dry[0] < 2.0 && dry[0] > 1.9);
         assert!(wet[0] < 2.0 && wet[0] > dry[0]);
         assert!(wet[2] > dry[2] && dry[2] > 0.0);
+    }
+
+    /// Gephyrophobia's `effects\point physics\cold smoke puff` (flags
+    /// 0x10, mass 118.61335, air buoyancy 0.047619, air drag 350) on the
+    /// plasma grenade's `smoke c generic` (radius 0.3..0.35, animation 1..1,
+    /// 2..3 a second, life 0.4333). Halo 1 scales the mass by r^3 though
+    /// flag 0x20 is clear: one tick takes 14.4% of the speed, and the smoke
+    /// rises 0.44 units in its life (1.08 with the mass unscaled).
+    #[test]
+    fn scales_mass_by_radius_cubed_whatever_the_flags() {
+        const GRAVITY: f32 = 0.0035651792 * 30.0 * 30.0;
+        let p = PointPhysics {
+            flags: 0x10,
+            particle_type_flags: 0,
+            mass: 118.61335,
+            acceleration: [0.04761902 * GRAVITY, 0.998002 * GRAVITY],
+            drag: [350.0, 17500.0],
+            radius: 0.325,
+        };
+        let dt = 1.0 / 30.0;
+        let v = point_velocity(p, [0.0, 0.0, 2.5], false, dt);
+        assert!((v[2] - 2.14407).abs() < 1e-4, "{v:?}");
+        let (mut v, mut rise) = ([0.0, 0.0, 2.5], 0.0);
+        for _ in 0..13 {
+            v = point_velocity(p, v, false, dt);
+            rise += v[2] * dt;
+        }
+        assert!((rise - 0.4374).abs() < 1e-3, "{rise}");
+        assert!(v[2] < 0.36, "{v:?}");
+    }
+
+    /// Gephyrophobia's `effects\point physics\vacuum particle` (flags
+    /// 0x20, mass 0, buoyancy 1 in both media, no drag) on `plasma electric
+    /// bolts`: flag 0x20 is no gravity, so the bolt keeps its speed.
+    #[test]
+    fn no_gravity_flag_drops_the_acceleration() {
+        const GRAVITY: f32 = 0.0035651792 * 30.0 * 30.0;
+        let p = PointPhysics {
+            flags: NO_GRAVITY,
+            particle_type_flags: 0,
+            mass: 0.0,
+            acceleration: [GRAVITY; 2],
+            drag: [0.0; 2],
+            radius: 0.4,
+        };
+        let v = [3.0, 0.0, 5.0];
+        assert_eq!(point_velocity(p, v, false, 1.0 / 30.0), v);
+        assert_eq!(point_velocity(p, v, true, 1.0 / 30.0), v);
+        let buoyant = point_velocity(PointPhysics { flags: 0, ..p }, v, false, 1.0 / 30.0);
+        assert!(buoyant[2] > v[2]);
+    }
+
+    /// A zero scaled mass with drag stops the point (0x000808ff); with no
+    /// drag it keeps its speed.
+    #[test]
+    fn zero_mass_with_drag_stops() {
+        let p = PointPhysics {
+            flags: NO_GRAVITY,
+            particle_type_flags: 0,
+            mass: 0.0,
+            acceleration: [0.0; 2],
+            drag: [10.0; 2],
+            radius: 0.0,
+        };
+        assert_eq!(point_velocity(p, [1.0, 2.0, 3.0], false, 0.1), [1.0, 2.0, 3.0]);
+        let p = PointPhysics { radius: 1.0, mass: -MEDIUM_MASS[0], ..p };
+        assert_eq!(point_velocity(p, [1.0, 2.0, 3.0], false, 0.1), [0.0; 3]);
+    }
+
+    /// Gephyrophobia's `plasma electric bolts` (radius 0.4, radius
+    /// animation 1..1.5, lifespan 1, shown 1/30 s) on `vacuum particle`:
+    /// the converter's third curve carries the end radius 0.4 * 1.016667,
+    /// and the hook reads it beside the two native curves.
+    #[test]
+    fn reads_the_end_radius_curve_beside_the_native_two() {
+        use h1_tags::attachment::end_radius_words;
+        let mut m = fixture_memory();
+        let (stage, params, data) = (0x0060_0000, 0x0060_0100, 0x0060_0200);
+        let p = PointPhysics {
+            flags: NO_GRAVITY,
+            particle_type_flags: 0,
+            mass: 0.0,
+            acceleration: [0.0; 2],
+            drag: [0.0; 2],
+            radius: 0.4,
+        };
+        let end = 0.4 * (1.0 + 0.5 / 30.0);
+        let [w0, w1] = p.to_words();
+        for (i, words) in [w0, w1, end_radius_words(end)].into_iter().enumerate() {
+            let (param, at) = (params + i as u32 * 0x14, data + i as u32 * 0x20);
+            m.set_u32(param + 0xc, 0x1c).unwrap();
+            m.set_u32(param + 0x10, at).unwrap();
+            for (k, w) in words.into_iter().enumerate() {
+                m.set_u32(at + 0xc + k as u32 * 4, w).unwrap();
+            }
+        }
+        m.set_u32(stage, 1).unwrap();
+        m.set_u32(stage + 8, params).unwrap();
+        m.set_u32(stage + 4, 2).unwrap();
+        assert_eq!(read_physics(&m, stage).unwrap(), Some((p, 0.4)));
+        m.set_u32(stage + 4, 3).unwrap();
+        assert_eq!(read_physics(&m, stage).unwrap(), Some((p, end)));
+        assert!((radius_at(0.4, end, 0.5) - 0.403_333).abs() < 1e-6);
+        m.set_u32(stage + 4, 4).unwrap();
+        assert_eq!(read_physics(&m, stage).unwrap(), None);
+    }
+
+    /// `pphy` flag 0x8 keeps the wind's base whole and 0x10 damps it, as
+    /// Halo 1 builds the flags (`0x00080766..0x00080784`); `cold smoke
+    /// puff` has 0x10.
+    #[test]
+    fn wind_flags_and_velocity_follow_the_wind_function() {
+        assert_eq!(wind_flags(0x10), 2);
+        assert_eq!(wind_flags(0x8), 1);
+        assert_eq!(wind_flags(0x18 | NO_GRAVITY), 3);
+        let (base, noise) = ([2.0, 0.0, -1.0], [0.1, 0.0, 0.0]);
+        let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-6);
+        assert!(close(wind_velocity(base, noise, 0.25, 0.5, 0), [1.6, 0.0, -0.75]));
+        assert!(close(wind_velocity(base, noise, 0.25, 0.5, 1), [2.1, 0.0, -1.0]));
+        assert!(close(wind_velocity(base, noise, 0.25, 0.5, 2), [0.8, 0.0, -0.375]));
+        assert!(close(wind_velocity(base, noise, 0.25, 0.5, 3), [1.05, 0.0, -0.5]));
+        // The slot is the whole part of 8 times the drifted axis, mod 64,
+        // in the axis's row.
+        assert_eq!(wind_noise_slot(0, 0.0, 1.0, 0), 8);
+        assert_eq!(wind_noise_slot(0, 0.0, -2.5, 1), 64 + 20);
+        assert_eq!(wind_noise_slot(30, 1.0, 0.0, 0), 24);
+        assert_eq!(wind_noise_slot(0, 0.0, 8.75, 2), 128 + 6);
+    }
+
+    /// The wind of a cluster's state through guest memory: the noise row
+    /// entries the point picks, scaled by a third of the tag's amount.
+    #[test]
+    fn reads_the_wind_state_tag_and_noise_rows() {
+        let mut m = fixture_memory();
+        let (structure, palette, tags, tag) = (0x0060_1000, 0x0060_2000, 0x0060_3000, 0x0060_4000);
+        for (at, word) in [
+            (STRUCTURE, structure),
+            (structure + 0x88, palette),
+            (palette + 0x50, 0xe100_0002),
+            (TAG_DATA, tags),
+            (tags + 2 * 16 + 8, tag),
+        ] {
+            m.set_u32(at, word).unwrap();
+        }
+        m.set_u16(WIND_COUNT, 1).unwrap();
+        m.set_u8(WIND_STATES, 1).unwrap();
+        m.set_f32(WIND_STATES + 0x10, 1.0).unwrap();
+        m.set_f32(WIND_STATES + 0x14, 2.0).unwrap();
+        m.set_f32(tag + 0x10, 0.25).unwrap();
+        m.set_f32(tag + 0x18, 0.5).unwrap();
+        m.set_f32(WIND_NOISE + 8 * 12, 3.0).unwrap();
+        let v = wind_at(&m, 0, [1.0, 0.0, 0.0], 0).unwrap();
+        assert!((v[0] - 1.75).abs() < 1e-6 && v[1] == 0.0 && v[2] == 0.0, "{v:?}");
+        assert_eq!(wind_at(&m, 1, [1.0, 0.0, 0.0], 0).unwrap(), [0.0; 3]);
+        assert_eq!(wind_at(&m, -1, [1.0, 0.0, 0.0], 0).unwrap(), [0.0; 3]);
+    }
+
+    /// `cold smoke puff` (mass 118.61335, air drag 350) at radius 0.325
+    /// takes 14.4% of the way to the wind's velocity a tick, as it loses
+    /// 14.4% of its own in still air.
+    #[test]
+    fn drag_pulls_toward_the_wind() {
+        let p = PointPhysics {
+            flags: NO_GRAVITY | 0x10,
+            particle_type_flags: 0,
+            mass: 118.61335,
+            acceleration: [0.0; 2],
+            drag: [350.0, 17500.0],
+            radius: 0.325,
+        };
+        let dt = 1.0 / 30.0;
+        let v = point_velocity_toward(p, [0.0; 3], false, dt, [5.0, 0.0, 0.0]);
+        assert!((v[0] - 0.72058).abs() < 1e-4, "{v:?}");
+        let still = point_velocity(p, [5.0, 0.0, 0.0], false, dt);
+        assert!((still[0] - (5.0 - 0.72058)).abs() < 1e-4, "{still:?}");
+        assert_eq!(point_velocity_toward(p, [5.0, 0.0, 0.0], false, dt, [0.0; 3]), still);
     }
 }
