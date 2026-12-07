@@ -925,7 +925,7 @@ mod tests {
         assert_eq!(b.tiles, [0; 4]);
         assert_eq!(&b.sun[..3], &[0.0, 0.6, 0.8]);
         assert_eq!(&b.sun_colour, &[1.0, 0.5, 0.25, 0.0], "k times the strength; no whole-level map");
-        assert_eq!(b.sky, [0.1, 0.2, 0.3, 1.0], "vol.lamps alone scales the lamps");
+        assert_eq!(b.sky, [0.1, 0.2, 0.3, 150.0], "vol.lamps alone scales the lamps");
         assert_eq!(b.haze, [-3.0, 1.0 / 40.0, 0.0, 0.0], "the floor and vol.height; no planar fog");
         assert_eq!(b.roof[3][1], 0.0, "no roof map: the sky is open");
         let held = grid_block(&g, [160, 90, 64], Built { frame: 4, prev: Some(&g), dt: 1.0 / 60.0, tiles: true }, &inputs);
@@ -1014,7 +1014,7 @@ mod tests {
         set_height(-5.0);
         let d = dials();
         assert_eq!((d.g, d.history, d.density, d.lamps, d.height), (0.95, 0.1, 0.0, 256.0, 0.0));
-        set_lamps(1.0);
+        set_lamps(150.0);
         set_height(40.0);
         assert!(runs(Lighting::Dynamic));
         for other in [Lighting::Retail, Lighting::Vibey] {

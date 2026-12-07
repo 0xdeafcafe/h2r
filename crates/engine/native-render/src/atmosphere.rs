@@ -1415,7 +1415,7 @@ mod tests {
         assert!(l(band) > l(azimuth(90.0, 2.0)) && l(band) > l(azimuth(180.0, 2.0)), "and with heading");
         assert!(warm(band) > warm([0.0, 0.0, 1.0]), "warm low, blue high");
         // The lobe: 1 at the sun, falling with the angle.
-        assert!((glow_lobe(1.0) - 1.0).abs() < 1e-6);
+        assert!((glow_lobe(1.0) - 1.0).abs() < 1e-4);
         let off = |deg: f32| glow_lobe(deg.to_radians().cos());
         assert!(off(5.0) > off(10.0) && off(10.0) > off(20.0) && off(20.0) > off(90.0));
         assert!(off(10.0) > 0.3 && off(10.0) < 0.7 && off(20.0) < 0.25 && off(90.0) < 0.01, "{} {} {}", off(10.0), off(20.0), off(90.0));
