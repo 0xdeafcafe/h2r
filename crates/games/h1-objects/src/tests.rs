@@ -2390,10 +2390,11 @@ fn wave_slab() -> tags::effects::function::Tables {
 }
 
 /// Halo 1's value of periodic `f` at `t` seconds with input `input`: the
-/// wave at `t / period` read from `table` (slide waves 6 and 7 wrap
-/// across the seam), times the scale and the input, then bounded.
+/// wave at phase `t / period`, 25.6 table entries a unit (`0x00173f20`),
+/// read from `table` (slide waves 6 and 7 wrap across the seam), times the
+/// scale and the input, then bounded.
 fn h1_periodic_value(f: &crate::h1::Function, t: f32, input: f32, table: &[u8; 1024]) -> f32 {
-    let v = t / f.period * 36.571_43;
+    let v = t / f.period * 25.6;
     let frac = v - v.floor();
     let i = (v.floor() as i64 & 0x3ff) as usize;
     let a = f32::from(table[i]) / 255.0;
@@ -2446,7 +2447,7 @@ fn halo1_periodic_functions_match_halo1_through_halo2s_evaluator() {
     use tags::effects::function::FunctionType;
     let tables = wave_slab();
     let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
-    for kind in 2..=11u16 {
+    for kind in crate::functions::HALO2_WAVES {
         let table = tables.wave_table(kind as u8).unwrap();
         let cases = [
             (h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0), [1.0]),
@@ -2486,7 +2487,7 @@ fn halo1_periodic_functions_match_halo1_through_halo2s_evaluator() {
 fn a_wave_of_two_steps_is_a_square_wave_on_the_same_wave() {
     let tables = wave_slab();
     let inputs = crate::h1::FunctionInputs::default();
-    for kind in 2..=11u16 {
+    for kind in crate::functions::HALO2_WAVES {
         let plain = h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0);
         let stepped = crate::h1::Function { step_count: 2, step_scale: 1.0, ..plain.clone() };
         let convert = |f: &crate::h1::Function| {
@@ -2540,7 +2541,7 @@ fn a_wave_of_many_steps_is_a_chain_of_one_step_exports() {
     let tables = wave_slab();
     let inputs = crate::h1::FunctionInputs::default();
     for (steps, step_scale) in [(11i16, 0.1f32), (6, 0.2), (3, 0.5), (4, 1.0 / 3.0)] {
-        for kind in 2..=11u16 {
+        for kind in crate::functions::HALO2_WAVES {
             let plain = crate::h1::Function { period: 2.0, ..h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0) };
             let stepped = crate::h1::Function { step_count: steps, step_scale, ..plain.clone() };
             let convert = |f: &crate::h1::Function| crate::functions::convert(std::slice::from_ref(f), &inputs, &mut Vec::new());
@@ -2747,7 +2748,7 @@ fn a_source_0_input_imports_zero() {
     let got = crate::functions::convert(&[h1_function(1, 0, [0.0, 1.0])], &inputs, &mut Vec::new());
     assert_eq!(got[0].as_ref().unwrap().import, "zero");
     let tables = wave_slab();
-    let f = h1_periodic(7, 4, 0, [0.0, 1.0], 0.0);
+    let f = h1_periodic(6, 4, 0, [0.0, 1.0], 0.0);
     let got = crate::functions::convert(&[f.clone(), f.clone(), f.clone(), f], &inputs, &mut Vec::new());
     let spec = got[3].as_ref().unwrap();
     assert_eq!(spec.import, "zero");
@@ -2761,10 +2762,10 @@ fn a_source_0_input_imports_zero() {
 #[test]
 fn halo1_periodic_shapes_past_a_blob_are_carried() {
     let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
-    assert_carried(h1_periodic(9, 1, 0, [0.2, 1.0], 0.0), &inputs, "0xbaa27");
-    assert_carried(h1_periodic(9, 1, 0, [0.0, 0.5], 0.0), &inputs, "0xbaa27");
-    assert_carried(h1_periodic(9, 1, 1, [0.0, 0.5], 0.8), &inputs, "0xbaa27");
-    assert_carried(crate::h1::Function { scale_period_by: 2, ..h1_periodic(3, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "period scaled");
+    assert_carried(h1_periodic(10, 1, 0, [0.2, 1.0], 0.0), &inputs, "0xbaa27");
+    assert_carried(h1_periodic(10, 1, 0, [0.0, 0.5], 0.0), &inputs, "0xbaa27");
+    assert_carried(h1_periodic(10, 1, 1, [0.0, 0.5], 0.8), &inputs, "0xbaa27");
+    assert_carried(crate::h1::Function { scale_period_by: 2, ..h1_periodic(4, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "period scaled");
     assert_carried(crate::h1::Function { wobble: true, ..h1_periodic(8, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "wobble");
     assert_carried(crate::h1::Function { flags: 1, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "invert");
     assert_carried(crate::h1::Function { map_to: 2, ..h1_periodic(2, 0, 0, [0.0, 1.0], 0.0) }, &inputs, "map-to 2");
@@ -2772,6 +2773,25 @@ fn halo1_periodic_shapes_past_a_blob_are_carried() {
     let twelve = crate::h1::Function { function: 12, ..h1_function(0, 0, [0.0, 1.0]) };
     let got = crate::functions::convert(&[twelve], &inputs, &mut Vec::new());
     assert!(got[0].as_ref().unwrap_err().contains("function 12"), "{got:?}");
+}
+
+/// Halo 1's waves 3, 5, 7, 9 and 11 are not Halo 2's tables: each is
+/// carried for Halo 1's evaluator, scaled or not; the others convert to a
+/// Halo 2 periodic blob at Halo 1's phase rate, `0.7 / period`.
+#[test]
+fn waves_halo_2_has_not_are_carried_and_the_rest_run_at_halo_1s_rate() {
+    let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], ..Default::default() };
+    for kind in [3u16, 5, 7, 9, 11] {
+        assert_carried(h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0), &inputs, "is not Halo 2's");
+        assert_carried(h1_periodic(kind, 1, 0, [0.0, 1.0], 0.0), &inputs, "is not Halo 2's");
+    }
+    for kind in crate::functions::HALO2_WAVES {
+        let got = crate::functions::convert(&[h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0)], &inputs, &mut Vec::new());
+        let f = tags::effects::function::Function::parse(&got[0].as_ref().unwrap().data).unwrap();
+        let frequency = f32::from_le_bytes(f.payload[0..4].try_into().unwrap());
+        // h1_periodic's period is 2.5.
+        assert!((frequency - 0.28).abs() < 1e-7, "kind {kind}: {frequency}");
+    }
 }
 
 /// An input with no Halo 2 import names its object type and Halo 1

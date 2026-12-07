@@ -28,8 +28,11 @@
 //! for one of them in a tick (an attachment, a light, a colour): one pass
 //! over at most four records, a few dozen double operations and two table
 //! reads each, plus the Halo 2 imports the records read. Later asks in the
-//! tick read the pass's [`State`]. Nothing runs for an object no consumer
-//! reads, and nothing at all for an object without a carried export.
+//! tick read the pass's [`State`]. An object with an accumulator also runs its
+//! pass on ticks nothing reads it (`NativeFunction::every_tick`,
+//! `Library::tick` at the tick's close), from its first read on, as Halo 1
+//! steps it every tick. Nothing else runs for an object no consumer reads,
+//! and nothing at all for an object without a carried export.
 
 use std::cmp::Ordering;
 use std::sync::{Arc, OnceLock};
@@ -409,14 +412,19 @@ pub struct Carried {
     index: usize,
     inputs: [Option<u16>; FUNCTIONS],
     functions: Vec<Source>,
+    /// A carried function accumulates (flags bit 1, `0x0008c06d`): Halo 1
+    /// steps it every tick, read or not.
+    accumulates: bool,
 }
 
 impl From<Program> for Carried {
     fn from(p: Program) -> Carried {
+        let accumulates = p.functions.iter().any(|f| matches!(f, Source::Carried(r) if r.flags & 2 != 0));
         Carried {
             index: usize::from(p.index),
             inputs: p.inputs,
             functions: p.functions,
+            accumulates,
         }
     }
 }
@@ -504,6 +512,12 @@ impl NativeFunction for Carried {
             value: s.outputs[self.index],
             active: s.active >> self.index & 1 != 0,
         })
+    }
+
+    /// An object with an accumulator runs its pass every tick
+    /// (`Library::tick`), as Halo 1's `0x0008bd50` runs every object's.
+    fn every_tick(&self) -> bool {
+        self.accumulates
     }
 }
 

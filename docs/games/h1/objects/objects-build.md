@@ -98,7 +98,9 @@ carried instead (`functions::carry`): its export has flag bit 31 and Halo
 with Halo 1's formulas and tables
 ([native object functions](../../../engine/sim-objects/object-functions-native.md)).
 a50's and d20's small doors (outputs B and C) and a50's holo control sphere
-(output C) convert this way.
+(output C) convert this way, as does every wave whose Halo 1 table Halo 2
+lacks (3, 5, 7, 9, 11). The other waves are Halo 2 periodic blobs at
+frequency `0.7 / period`, Halo 1's phase rate (`functions::frequency`).
 
 The case table (weapon sources 6, 9, 15 to 18, object source 0, two-step waves), the periodic-function mapping and their tests: [reference](notes/2026-12-05-objects-build-reference.md#functions-and-what-they-scale).
 
@@ -190,6 +192,6 @@ and checks Coagulation's trigger and barrel layouts.
 | Weapon source 9 (overheated) | no proven H2 import name, stays an error | `functions::input_import` |
 | Weapon sources 17, 18 (Halo PC's firing on) | import the rate of fire; `haloce.exe`'s gate (rounds, overheat, reload) not carried and its code not checked here | `functions::weapon_import` |
 | Carried functions (small doors, holo sphere) in a game run | needs a game run | `functions::carry`, `h1_sim::functions` |
-| H1's wave tables equal to H2's | not equal: waves 3, 5, 7, 9, 11 differ; converted periodic blobs read H2's, and run about 1.43 times as fast ([note](notes/2026-12-07-h1-function-evaluator.md)) | `functions::periodic`, `halo1_wave_table_is_halo2s` |
+| H1's waves 2, 4, 6, 8, 10 against H2's tables | close; 4, 6 and 10 differ in a few bytes, and H1 offsets each object's time by its handle, which a Halo 2 blob does not ([note](notes/2026-12-07-h1-function-evaluator.md)) | `functions::HALO2_WAVES`, `h1-sim` `h1_wave_tables_disc` |
 | `coll` BSP leading word | node index, engine use unknown | `coll::convert_collision` |
 | Rebuilt shotgun and assault rifle firing in play | needs a game run | `weapon_rebuild_disc` |

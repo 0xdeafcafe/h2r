@@ -299,6 +299,37 @@ pub fn function_answer(m: &impl Memory, env: Env, handle: u32, name: u32) -> Res
     Ok(if answer.al != 0 { f32::from_bits(answer.value) } else { 0.0 })
 }
 
+/// The float state the game's code runs under, as the tick's close
+/// evaluates in it ([`tick`]).
+const TICK_ENV: Env = Env { mxcsr: 0x1fa0, x87_control: 0x027f, x87_ready: true };
+
+/// Guest memory behind the tick driver's seam, as the evaluator reads it.
+struct Read<'a>(&'a dyn guest_layout::memory::GuestMemory);
+
+impl Memory for Read<'_> {
+    fn u32(&self, at: u32) -> Option<u32> {
+        self.0.u32(at).ok()
+    }
+    fn u16(&self, at: u32) -> Option<u16> {
+        self.0.u16(at).ok()
+    }
+    fn u8(&self, at: u32) -> Option<u8> {
+        self.0.u8(at).ok()
+    }
+}
+
+/// Once a tick, at the tick's close (`sim_bridge::tick::WorldSeam`): the
+/// objects whose native exports step every tick (`Library::tick`, Halo 1's
+/// accumulators). Nothing before the map's first function value builds the
+/// library, and nothing when no object asks. Returns the objects evaluated.
+pub fn tick(m: &dyn guest_layout::memory::GuestMemory) -> usize {
+    let mut library = LIBRARY.lock().unwrap_or_else(|e| e.into_inner());
+    match library.as_mut() {
+        Some(Some(library)) => library.tick(&Read(m), TICK_ENV),
+        _ => 0,
+    }
+}
+
 /// The evaluator's answer to the call `cpu` is entering.
 fn predict(cpu: &CpuAbi, guest: &Guest) -> Result<Prediction, Decline> {
     let word = |at: u32| guest.u32(at).map_err(|_| Decline::Fault);

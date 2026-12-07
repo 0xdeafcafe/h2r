@@ -341,6 +341,22 @@ fn an_accumulator_steps_each_tick_and_a_switch_reads_the_named_bit() {
     assert_eq!(sw.value(&mut host).unwrap(), Output { value: 1.0, active: false });
 }
 
+/// An object with an accumulator asks the library to run its pass every
+/// tick (`Library::tick`), as Halo 1 steps it; one without does not, so
+/// it costs nothing on ticks nothing reads it.
+#[test]
+fn only_an_accumulator_asks_for_every_tick() {
+    let p = |functions: Vec<Source>| Program { index: 0, inputs: [Some(4), None, None, None], functions };
+    let acc = Record { flags: 2, ..one_of(1) };
+    let asks = |p: Program| Halo1Functions.decode(&p.encode()).unwrap().every_tick();
+    assert!(asks(p(vec![Source::Carried(acc)])));
+    assert!(asks(p(vec![Source::Carried(one_of(1)), Source::Carried(acc)])));
+    assert!(!asks(p(vec![Source::Carried(one_of(1)), Source::Export(5)])));
+    for index in [1, 2] {
+        assert!(!small_door_export(index).every_tick());
+    }
+}
+
 #[test]
 fn the_export_flag_is_the_engines() {
     assert_eq!(h1_contract::functions::EXPORT_FLAG, sim_objects::functions::native::NATIVE);

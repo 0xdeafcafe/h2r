@@ -417,6 +417,10 @@ pub struct Library {
     states: HashMap<u32, native::State>,
     /// Whether the last call's answer went through a native export.
     native_answered: bool,
+    /// The objects whose native exports ask to step every tick
+    /// ([`native::NativeFunction::every_tick`]), by handle, with the name
+    /// of one such export ([`Self::tick`]).
+    ticking: HashMap<u32, u32>,
 }
 
 /// The synthetic addresses the curve kernel reads the Rust-owned blob and
@@ -446,7 +450,36 @@ impl Library {
             natives,
             states: HashMap::new(),
             native_answered: false,
+            ticking: HashMap::new(),
         }
+    }
+
+    /// Once a tick, at the tick's close: evaluates each object whose native
+    /// exports ask to step every tick ([`native::NativeFunction::every_tick`],
+    /// Halo 1's accumulators), so its state steps on ticks no consumer
+    /// reads it. A game function that keeps one pass a tick in its state
+    /// does no more work for an object read this tick already. An object
+    /// that no longer answers (deleted, its handle stale) leaves the set.
+    /// Everything else costs nothing here. Returns the objects evaluated.
+    pub fn tick(&mut self, m: &impl Memory, env: Env) -> usize {
+        if self.ticking.is_empty() {
+            return 0;
+        }
+        let ticking: Vec<(u32, u32)> = self.ticking.drain().collect();
+        let mut n = 0;
+        for (handle, name) in ticking {
+            // An answer through the export puts the object back
+            // (`Eval::native_export`).
+            if self.value_in(m, env, handle, name, false).is_ok() {
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// The objects [`Self::tick`] evaluates.
+    pub fn ticking(&self) -> usize {
+        self.ticking.len()
     }
 
     /// Whether the last [`Self::value`] or [`Self::value_scripted`] answer
@@ -860,7 +893,7 @@ impl<M: Memory> Eval<'_, M> {
         let mut found = None;
         for export in exports.iter().filter(|e| e.name == name) {
             let (value, al) = match &export.native {
-                Some(native) => self.native_export(handle, body, native, &exports)?,
+                Some(native) => self.native_export(handle, body, export.name, native, &exports)?,
                 None => self.export(handle, body, export)?,
             };
             found = Some(Answer {
@@ -891,7 +924,9 @@ impl<M: Memory> Eval<'_, M> {
     /// A native export ([`super::native`]): the game's function over a
     /// [`Host`](native::Host) that reads this object. The answer is the
     /// game's output and its active bit, as `(value, al)`.
-    fn native_export(&mut self, handle: u32, body: u32, native: &Native, exports: &Arc<[Export]>) -> R<(u32, u8)> {
+    /// One that asks to step every tick is remembered under `name` for
+    /// [`Library::tick`] once it has answered.
+    fn native_export(&mut self, handle: u32, body: u32, name: u32, native: &Native, exports: &Arc<[Export]>) -> R<(u32, u8)> {
         self.native = true;
         let mut host = NativeCall {
             eval: self,
@@ -900,6 +935,9 @@ impl<M: Memory> Eval<'_, M> {
             exports: exports.clone(),
         };
         let out = native.0.value(&mut host)?;
+        if native.0.every_tick() {
+            self.lib.ticking.insert(handle, name);
+        }
         Ok((out.value.to_bits(), u8::from(out.active)))
     }
 
@@ -1264,7 +1302,7 @@ impl<M: Memory> native::Host for NativeCall<'_, '_, M> {
         }
         self.eval.depth += 1;
         let answer = match &e.native {
-            Some(n) => self.eval.native_export(self.handle, self.body, n, &exports),
+            Some(n) => self.eval.native_export(self.handle, self.body, e.name, n, &exports),
             None => self.eval.export(self.handle, self.body, e),
         };
         self.eval.depth -= 1;

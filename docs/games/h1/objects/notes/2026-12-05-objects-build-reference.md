@@ -99,12 +99,13 @@ an invert (H2's time path skips it, `0x000ba95e`), a map-to or threshold on a
 wave, and kind 1 (`functions::periodic`). Tests:
 `halo1_periodic_functions_match_halo1_through_halo2s_evaluator`,
 `periodic_and_input_objects_convert_or_name_their_reason` (needler, crashed
-lifepod, burning flame, monitor). H1's wave tables are built at boot and
-differ from H2's in waves 3 to 11, its wave reads its table at about 0.7 of
-H2's rate, and H1 offsets each object's time by its handle (`0x0008bd50`),
-which H2's periodic blob does not (record flag bit 3 clear): a converted
-periodic blob is close to H1's wave, not equal
-([note](2026-12-07-h1-function-evaluator.md)).
+lifepod, burning flame, monitor). H1's wave tables are built at boot:
+waves 3, 5, 7, 9 and 11 differ from H2's throughout and are carried
+(`functions::HALO2_WAVES`); the others convert at frequency `0.7 / period`,
+since H1 reads its table at 25.6 entries a unit of phase and H2 at 1024 / 28
+(`functions::PHASE_RATE`). H1 also offsets each object's time by its handle
+(`0x0008bd50`), which H2's periodic blob does not (record flag bit 3
+clear) ([note](2026-12-07-h1-function-evaluator.md)).
 
 ### Model chain
 

@@ -2024,4 +2024,58 @@ fn a_marked_export_is_the_registered_games() {
     assert_eq!(value(&mut lib, &ram, OBJECT, E1), Ok(found(0.5, 1)));
     assert_eq!(decodes.load(Relaxed), 1);
     assert_eq!(lib.states[&OBJECT].outputs[0], 2.0);
+    // It does not ask for every tick: the tick's close has nothing to do.
+    assert_eq!((lib.ticking(), lib.tick(&ram, ENV)), (0, 0));
+}
+
+/// A native export that asks to step every tick is evaluated by
+/// `Library::tick` from its first answer on, read or not; an object that
+/// no longer answers leaves the set.
+#[test]
+fn an_every_tick_export_runs_at_each_tick_close() {
+    use crate::functions::native::{self, Host, NativeFunction, NativeFunctions, Natives, Output};
+    use std::sync::Arc;
+
+    /// Counts its calls in the state.
+    struct Step;
+    impl NativeFunction for Step {
+        fn value(&self, host: &mut dyn Host) -> Result<Output, Decline> {
+            let mut s = host.state();
+            s.outputs[0] += 1.0;
+            host.set_state(s);
+            Ok(Output { value: s.outputs[0], active: true })
+        }
+        fn every_tick(&self) -> bool {
+            true
+        }
+    }
+    struct Game;
+    impl NativeFunctions for Game {
+        fn name(&self) -> &'static str {
+            "ticking"
+        }
+        fn decode(&self, data: &[u8]) -> Option<Arc<dyn NativeFunction>> {
+            (data.first() == Some(&0xac)).then(|| Arc::new(Step) as Arc<dyn NativeFunction>)
+        }
+    }
+
+    let (mut ram, mut lib) = world();
+    let mut natives = Natives::default();
+    natives.register(Arc::new(Game));
+    lib.natives = natives;
+    let mark = blob(&mut ram, 1, 0xac, 0, [0, 0], [0.0, 0.0], &[]);
+    exports(&mut ram, DEF, 1);
+    export(&mut ram, RECORDS, 0, native::NATIVE, 40, E1, 0, 0.0, 0, mark);
+    // Not read yet: nothing to step.
+    assert_eq!(lib.tick(&ram, ENV), 0);
+    assert_eq!(value(&mut lib, &ram, OBJECT, E1), Ok(found(1.0, 1)));
+    assert_eq!(lib.ticking(), 1);
+    for n in 2..5 {
+        assert_eq!(lib.tick(&ram, ENV), 1);
+        assert_eq!(lib.states[&OBJECT].outputs[0], n as f32);
+    }
+    // A handle whose slot holds no object declines and is dropped.
+    lib.ticking.insert(0x1234_0005, E1);
+    assert_eq!(lib.tick(&ram, ENV), 1);
+    assert_eq!(lib.ticking(), 1);
 }

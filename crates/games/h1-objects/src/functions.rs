@@ -43,6 +43,24 @@ pub const OUTPUT_NAMES: [&str; 4] = ["a_out", "b_out", "c_out", "d_out"];
 /// name of any object type, as [`OUTPUT_NAMES`] are not.
 pub const INPUT_NAMES: [&str; 4] = ["a_in", "b_in", "c_in", "d_in"];
 
+/// Halo 1's periodic kinds a Halo 2 periodic blob carries ([`periodic`]):
+/// the waves whose Halo 1 table (built at boot, `0x00174350`) is close to
+/// Halo 2's (`0x00468d48`). Waves 3, 5, 7, 9 and 11 differ throughout and
+/// are carried for Halo 1's evaluator ([`carry`];
+/// docs/games/h1/objects/notes/2026-12-07-h1-function-evaluator.md).
+pub const HALO2_WAVES: [u16; 5] = [2, 4, 6, 8, 10];
+
+/// Halo 1's wave phase rate over Halo 2's: Halo 1 reads 25.6 table entries
+/// a unit of phase (`0x00173f20`, `0x001f0c88`), Halo 2 1024 / 28
+/// (`tags::effects::function`, `WAVE_SCALE`), so a Halo 2 blob runs at
+/// `0.7 / period` to read Halo 1's wave at Halo 1's rate.
+pub const PHASE_RATE: f64 = 25.6 * 28.0 / 1024.0;
+
+/// A Halo 2 periodic blob's frequency for Halo 1's period ([`PHASE_RATE`]).
+pub fn frequency(period: f32) -> f32 {
+    (PHASE_RATE / f64::from(period)) as f32
+}
+
 /// Halo 2's import name for Halo 1's `obje` input source (`+0x108`), or
 /// `None` where Halo 2 has none. Halo 1's enum: 0 none, 1 body vitality,
 /// 2 shield vitality, 3 recent body damage, 4 recent shield damage, 5
@@ -831,7 +849,7 @@ pub fn stepped_wave(f: &h1::Function) -> Result<FunctionSpec, String> {
         .zip(&factors)
         .map(|(&edge, &a)| -> Result<FunctionSpec, String> {
             let (min, max) = step_set(edge)?;
-            let set = [f.period.recip(), 0.0, min, max];
+            let set = [frequency(f.period), 0.0, min, max];
             Ok(FunctionSpec {
                 flags: f.flags & 0b100,
                 import: "one".into(),
@@ -916,25 +934,28 @@ pub(crate) fn chain_factors(levels: &[f32]) -> Result<Vec<f32>, String> {
     Ok(factors)
 }
 
-/// Halo 1's periodic functions (kinds 2 to 11: cosine, its variable
-/// period form, diagonal wave and slide with theirs, noise, jitter,
-/// wander, spark) as a Halo 2 periodic blob, wave `kind` in both sets.
-/// Halo 2's wave table has the same twelve slots
-/// (`tags::effects::function::Tables`, `0x00468d48`); that Halo 1's bytes
-/// are the same is `tests/object_functions_disc.rs`
-/// `halo1_wave_table_is_halo2s`. A variable period form is a table of its
-/// own, so it carries as its slot.
+/// Halo 1's periodic functions of the kinds whose tables Halo 2 shares
+/// ([`HALO2_WAVES`]: cosine, diagonal wave, slide, noise, wander) as a
+/// Halo 2 periodic blob, wave `kind` in both sets
+/// (`tags::effects::function::Tables`, `0x00468d48`). The variable period
+/// forms and spark differ and are carried ([`carry`]).
 ///
 /// Halo 2's export evaluator (`0x000ba8c0`) feeds a periodic blob
 /// elapsed game seconds as its argument (`0x000ba9cb`) and 1.0 as its
 /// range input, then multiplies the result, mapped onto the header's
-/// range, by the import (`0x000baa27`). So set 0 is the wave at frequency
-/// `1 / period` with Halo 1's scale and bounds, and the import carries
+/// range, by the import (`0x000baa27`). So set 0 is the wave at
+/// [`frequency`] (`0.7 / period`, Halo 1's phase rate) with Halo 1's
+/// scale and bounds, and the import carries
 /// Halo 1's scale by an input. Halo 1 bounds the product, Halo 2 scales
 /// after the bounds: the two agree when the bounds start at 0 and the
 /// scaled wave never clips, and anything else is refused by name.
 fn periodic(f: &h1::Function, scaled: bool) -> Result<Vec<u8>, String> {
     let kind = f.function;
+    if !HALO2_WAVES.contains(&kind) {
+        return Err(format!(
+            "function {kind}: Halo 1's wave {kind} (0x00174090) is not Halo 2's (0x00468d48)"
+        ));
+    }
     if !(f.period.is_finite() && f.period > 0.0) {
         return Err(format!("function {kind} with period {}", f.period));
     }
@@ -981,7 +1002,7 @@ fn periodic(f: &h1::Function, scaled: bool) -> Result<Vec<u8>, String> {
         m => return Err(format!("bounds mode {m}")),
     };
     let (min, max) = if f.step_count > 1 { two_steps(f, scaled)? } else { (min, max) };
-    let set = [f.period.recip(), 0.0, min, max];
+    let set = [frequency(f.period), 0.0, min, max];
     Ok(Function {
         kind: FunctionType::Periodic,
         flags: 0,

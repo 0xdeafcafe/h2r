@@ -23,6 +23,12 @@
 //! imports and its other exports by index and keeps one [`State`] per object
 //! between calls. A game's function may evaluate its whole set once per tick
 //! and answer later calls in the tick from the state.
+//!
+//! **Every tick, when asked.** A function whose state must step on ticks
+//! nothing reads it (an accumulator, [`NativeFunction::every_tick`]) is
+//! remembered by object once it has answered, and
+//! [`super::evaluator::Library::tick`], called once a tick at the tick's
+//! close, evaluates those objects alone.
 
 use std::fmt;
 use std::sync::{Arc, RwLock};
@@ -75,6 +81,13 @@ pub trait Host {
 /// One marked export, decoded.
 pub trait NativeFunction: Send + Sync {
     fn value(&self, host: &mut dyn Host) -> Result<Output, Decline>;
+    /// Whether the object's state must step every tick, read or not (an
+    /// accumulator): once an object has answered through this export, the
+    /// library evaluates it each tick ([`super::evaluator::Library::tick`]).
+    /// Decided at decode; `false` costs nothing per tick.
+    fn every_tick(&self) -> bool {
+        false
+    }
 }
 
 /// A game's decoder for marked exports.

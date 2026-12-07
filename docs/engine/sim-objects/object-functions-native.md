@@ -37,6 +37,7 @@ sequenceDiagram
 | Decode | `Export::read` hands a marked export's whole data (at most `MAX_DATA`) to `Natives::decode`; the first decoder that claims the bytes by content returns an `Arc<dyn NativeFunction>` | once per definition per map |
 | Evaluate | `Eval::value_at` calls `native_export` for an export whose `native` is `Some` | one `Option` test per export for everything else |
 | Host | `NativeCall`: `tick` (`game_time +8`), `import(i)` (export `i`'s `+4` name through `0x00108d90`, 0 for an unknown name), `export(i)` (export `i` evaluated, inside the depth guard), `state`/`set_state` (one `native::State` per handle in `Library.states`) | per call |
+| Every tick | a function whose `every_tick` is true is remembered by handle once it answers (`Library.ticking`); `Library::tick`, called by `engine::sim_objects::functions::arm::tick` from the tick driver's close (`sim_bridge::tick::WorldSeam::enter`, row `RECORD_AFTER`), evaluates those objects; one that no longer answers leaves the set | one empty-set test a tick; one pass a tick per such object |
 
 The shadow arm (`engine::sim_objects::functions::arm`) answers a call the
 native evaluator routed through a native export (`Library::native_answered`)
@@ -49,7 +50,8 @@ evaluates the header's unknown type to 0.
 |---|---|
 | Converter (`h1_objects::functions::carry`) | each output Halo 2's shapes cannot express, whose inputs have Halo 2 imports and whose kinds Halo 1 has tables for, becomes export `a_out`..`d_out` with `EXPORT_FLAG` and data `h1_contract::functions::Program`: the function's index, the four input exports (`a_in`..`d_in`, an identity blob of the input's import), and the object's four functions (carried record, a Halo 2 export, or none). The note says `carried for Halo 1's evaluator (<why>)` |
 | Record | `h1_contract::functions::Record`: `0x4c` bytes, Halo 1's element `+0x00..+0x3c` and its stored inverses `+0x138..+0x144` |
-| Evaluator (`h1_sim::functions`) | `evaluate` is Halo 1's per-function body (`0x0008bd50`, steps in the table below); `Carried::value` runs the object's carried functions in order once per tick and keeps their outputs and active bits in the state |
+| Evaluator (`h1_sim::functions`) | `evaluate` is Halo 1's per-function body (`0x0008bd50`, steps in the table below); `Carried::value` runs the object's carried functions in order once per tick and keeps their outputs and active bits in the state; an object with an accumulator (flag bit 1) asks for every tick |
+| Waves | Halo 1's waves 3, 5, 7, 9 and 11 differ from Halo 2's tables and are always carried; waves 2, 4, 6, 8 and 10 convert to Halo 2 periodic blobs at frequency `0.7 / period` (`h1_objects::functions::HALO2_WAVES`, `PHASE_RATE`), Halo 1's 25.6 table entries a unit of phase |
 | Tables | Halo 1's twelve waves and six maps, built once at the first decode as Halo 1 builds them at boot (`0x00174350`) |
 | Registration | `h1_sim::register()` (boot's composition root) calls `functions::register()` |
 
@@ -69,8 +71,10 @@ Halo 1's body, in order (H1 XBE addresses):
 ## Rules and limits
 
 - An object's state is per handle and resets with the library (map load).
-- The pass runs on the first read in a tick. An accumulator (additive)
-  steps only on ticks something reads it; Halo 1 steps it every tick.
+- The pass runs on the first read in a tick. An object with an
+  accumulator (additive) also runs it at every tick's close, from its first
+  read on; Halo 1 steps it from the object's creation, so an accumulator
+  first read late starts from 0 there.
 - A carried function reading a Halo 2-converted output reads it at the
   current tick; Halo 1 reads a later function's output from the last tick.
 - A carried pass that declines (an import fault, depth) leaves the state as
@@ -83,7 +87,9 @@ Halo 1's body, in order (H1 XBE addresses):
 - **E** the body and table builders above: H1 XBE, `h2 disasm`.
 - **V** the stored inverses `+0x138..+0x144` are in the map, not computed
   at load: [the note](../../games/h1/objects/notes/2026-12-07-h1-function-evaluator.md).
-- **Test** `a_marked_export_is_the_registered_games`; the `h1_sim::functions`
+- **Test** `a_marked_export_is_the_registered_games`,
+  `an_every_tick_export_runs_at_each_tick_close`,
+  `only_an_accumulator_asks_for_every_tick`; the `h1_sim::functions`
   tests (`small_door_b_is_a_sawtooth_of_the_delay_mapped_by_table_1`,
   `small_door_c_adds_the_position_to_b_and_scales_to_fit`,
   `holo_sphere_c_is_six_steps_of_a_wave_times_the_power`).
