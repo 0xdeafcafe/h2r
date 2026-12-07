@@ -240,38 +240,64 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
     say(app, said);
 }
 
-/// The tool's foot: Save environment and Revert, and what the last
-/// change said.
-pub(super) fn foot(ui: &Ui, app: &mut App) {
-    let Ok(map) = env::ensure(app) else {
+/// The cloud cover as a bar, clear to overcast, live while it drags (a
+/// drag is one undo step).
+pub(super) fn cover(ui: &Ui, app: &mut App) {
+    if env::ensure(app).is_err() {
         return;
-    };
-    ui.separator();
-    let place = env::store(app).place(&map);
+    }
+    let mut v = app.pairing.environment.draft.cloud_cover().unwrap_or(0.0);
+    let width = ui.content_region_avail()[0].clamp(120.0, 320.0);
+    let bar = ValueBar { label: "Cover", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
+    let changed = controls::value_bar(ui, "env-cover", &mut v, width, bar);
+    let begin = ui.is_item_activated();
+    ui.set_item_tooltip("How much of the sky is cloud, clear to overcast");
+    if changed {
+        let said = clouds::set_cover(app, Some(v), begin).err();
+        say(app, said);
+    }
+}
+
+/// Save environment and Revert as icons, on the line of what was drawn
+/// last: greyed with the reason while nothing has changed.
+pub(super) fn save_tools(ui: &Ui, app: &mut App) {
+    if env::ensure(app).is_err() {
+        return;
+    }
     let dirty = app.pairing.environment.dirty();
     let off = (!dirty).then_some("Nothing changed since the last save");
     let mut said = None;
-    if controls::action_off(ui, "Save environment", "env-save", off) {
+    controls::strip_rule(ui);
+    let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "env-save", "Save environment: keep the time, sun and clouds for this map");
+    if controls::icon_tool(ui, &save.off(off)) {
         said = Some(match env::save(app) {
             Ok(place) => format!("Saved to {place}"),
             Err(why) => why,
         });
     }
-    if dirty {
-        ui.set_item_tooltip("Keep the time of day, the sun and the clouds for this map");
-        ui.same_line();
-        if controls::ghost(ui, "Revert", "env-revert") {
-            env::revert(app);
-            if app.pairing.published.is_some() {
-                said = env::apply(app).err();
-            }
+    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+    let revert = ToolItem::new(Mark::Font(theme::icon::UNDO), "env-revert", "Revert to the saved environment");
+    if controls::icon_tool(ui, &revert.off(off)) {
+        env::revert(app);
+        if app.pairing.published.is_some() {
+            said = env::apply(app).err();
         }
     }
     say(app, said);
-    let saved = if app.pairing.environment.saved.is_some() { "Saved" } else { "Not saved" };
+}
+
+/// The tool's foot, one quiet line: what the last change said, else
+/// whether the environment is saved and where it is kept.
+pub(super) fn foot(ui: &Ui, app: &mut App) {
+    let Ok(map) = env::ensure(app) else {
+        return;
+    };
     let line = match &app.pairing.environment.said {
         Some(s) => s.clone(),
-        None => format!("{saved} \u{b7} {place}"),
+        None => {
+            let saved = if app.pairing.environment.saved.is_some() { "Saved" } else { "Not saved" };
+            format!("{saved} \u{b7} {}", env::store(app).place(&map))
+        }
     };
     controls::readout(ui, &line, None);
 }

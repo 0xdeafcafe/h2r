@@ -15,7 +15,7 @@
 //! show, and a section of live dials offers the scenario's run action.
 use dear_imgui_rs::{Ui, WindowFlags};
 
-use super::controls::{self, Mark, ToolItem};
+use super::controls::{self, Mark, Thumb, ToolItem};
 use crate::app::App;
 use crate::play::engine::Lighting;
 use crate::play::look::{self, Control, Dial, Group, SavePlan};
@@ -99,24 +99,24 @@ pub enum Request {
     Start,
 }
 
-/// Draws the tool: the lighting choice, the day's sky and its presets,
-/// the section tabs and the section shown, then Save. `run` is the
-/// scenario's run action's name (`Start round`, `Run mission`) for the
-/// no-game state.
+/// Whether a dial has a value to show: one the game has not said draws
+/// nothing.
+pub(super) fn valued(d: &Dial) -> bool {
+    d.value.is_some_and(f64::is_finite)
+}
+
+/// Draws the tool: the lighting choice with Save and Revert beside it,
+/// the day's sky and its presets, the section tabs and the section
+/// shown. `run` is the scenario's run action's name (`Start round`,
+/// `Run mission`) for the no-game state.
 pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) -> Option<Request> {
     app.pairing.engine.params_wanted = true;
     let paired = app.pairing.published.is_some();
     let live = paired && offered && app.pairing.engine.params.is_some();
     let dials = if live { look::dials(&app.pairing.engine) } else { Vec::new() };
-    let dynamic = app.pairing.engine.lighting == Some(Lighting::Dynamic);
-    let of = |group: Group| dials.iter().filter(|d| d.group == group).collect::<Vec<&Dial>>();
+    let of = |group: Group| dials.iter().filter(|d| d.group == group && valued(d)).collect::<Vec<&Dial>>();
 
-    // The game's lighting mode first: the live sun, day cycle and clouds
-    // need Dynamic; with or without a game, the choice waits for the next.
-    super::play::lighting_menu(ui, app);
-    if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
-        controls::readout(ui, &line, warn.then_some(theme::WARN));
-    }
+    head(ui, app);
 
     // The subject: the day's sky, and the times of day as tiles.
     super::light_env::day(ui, app);
@@ -128,28 +128,29 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     }
     ui.spacing();
 
+    let dynamic = app.pairing.engine.lighting == Some(Lighting::Dynamic);
     let mut asked = None;
     match st.tab {
-        Tab::Sun => {
-            super::light_env::sun(ui, app);
-            if live && !dynamic {
-                live_sun_off(ui, app);
-            }
-        }
+        Tab::Sun => super::light_env::sun(ui, app),
         Tab::Clouds => {
             super::light_env::cloud_presets(ui, app);
+            clouds_editor(ui, app);
+            super::light_env::cover(ui, app);
             if live {
-                clouds_head(ui, app);
-                rows(ui, app, &of(Group::Clouds));
+                // Only what reads at a glance: the layer's colours.
+                for d in of(Group::Clouds) {
+                    if triple(d, &dials).is_some() {
+                        dial_or_colour(ui, app, d, &dials, false);
+                    }
+                }
                 save_row(ui, app, st);
-            } else {
-                asked = needs_game(ui, run, paired, offered);
             }
         }
         Tab::Sky | Tab::Fog | Tab::Bounce => {
             if live {
+                let groups = st.tab.groups();
                 let mut any = false;
-                for group in st.tab.groups() {
+                for group in groups {
                     let list = of(*group);
                     if list.is_empty() {
                         continue;
@@ -161,10 +162,10 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
                     if !dynamic && matches!(group, Group::Volumes | Group::Bounce) {
                         controls::readout(ui, "Drawn under Lighting \u{b7} Dynamic", None);
                     }
-                    rows(ui, app, &list);
+                    rows(ui, app, &list, &dials);
                 }
                 if !any {
-                    theme::empty_inline(ui, "", "Nothing to tune here", "The running game lists no value of this kind.", None);
+                    nothing_listed(ui, dials.iter().any(|d| groups.contains(&d.group)));
                 }
             } else {
                 asked = needs_game(ui, run, paired, offered);
@@ -177,7 +178,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
                 let other = of(Group::Other);
                 if !other.is_empty() {
                     theme::section(ui, Group::Other.label());
-                    rows(ui, app, &other);
+                    rows(ui, app, &other, &dials);
                 }
                 super::light_inspect::draw(ui, app);
             } else {
@@ -197,10 +198,39 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     asked
 }
 
+/// The head row: the lighting as segments, then Save environment and
+/// Revert as icons; under it Dynamic's one status line, when it has one.
+fn head(ui: &Ui, app: &mut App) {
+    let chosen = app.pairing.engine.lighting;
+    app.pairing.engine.dynamic_wanted |= chosen == Some(Lighting::Dynamic);
+    let names: Vec<&str> = Lighting::ALL.iter().map(|l| l.label()).collect();
+    let mut at = chosen.and_then(|c| Lighting::ALL.iter().position(|l| *l == c)).unwrap_or(usize::MAX);
+    if theme::segmented(ui, "light-lighting", &names, &mut at)
+        && let Some(l) = Lighting::ALL.get(at)
+    {
+        app.pairing.engine.choose_lighting(*l);
+    }
+    ui.set_item_tooltip("What kind of lighting the game draws with");
+    super::light_env::save_tools(ui, app);
+    if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
+        controls::readout(ui, &line, warn.then_some(theme::WARN));
+    }
+}
+
+/// A section with no dial to draw: one quiet line while the game has yet
+/// to say its values (`waiting`), else that it lists none of this kind.
+fn nothing_listed(ui: &Ui, waiting: bool) {
+    if waiting {
+        controls::readout(ui, "Waiting for the game's values", None);
+    } else {
+        theme::empty_inline(ui, "", "Nothing to tune here", "The running game lists no value of this kind.", None);
+    }
+}
+
 /// No game to tune: what the live dials need and how to start one.
 fn needs_game(ui: &Ui, run: &str, paired: bool, offered: bool) -> Option<Request> {
     if paired && offered {
-        theme::empty_inline(ui, theme::icon::SLIDERS, "Waiting for the game", "Its values list here as soon as it answers.", None);
+        controls::readout(ui, "Waiting for the game's values", None);
         return None;
     }
     if paired {
@@ -217,34 +247,27 @@ fn needs_game(ui: &Ui, run: &str, paired: bool, offered: bool) -> Option<Request
         ui,
         theme::icon::PLAY,
         "Tune it live",
-        "These are the running game's own values. Start the level and drag them while you look.",
+        "These values come from the running game. Start the level and drag them while you look.",
         Some(&format!("{run}###light-start")),
     );
     start.then_some(Request::Start)
 }
 
-/// While the lighting is not Dynamic: the live sun needs it.
-fn live_sun_off(ui: &Ui, app: &mut App) {
-    controls::readout(ui, "The live sun runs under Lighting \u{b7} Dynamic", None);
-    if controls::action(ui, "Use Dynamic lighting", "light-dynamic") {
-        app.pairing.engine.choose_lighting(Lighting::Dynamic);
+/// The cloud layer as one picture of the sky now under its cover: the
+/// door to the Clouds editor, where every cloud field is edited. A click
+/// picks the map's clouds (`SkyPick::Clouds`), which opens their editor:
+/// the 3D Clouds editor takes this pick over when it lands.
+fn clouds_editor(ui: &Ui, app: &mut App) {
+    let hour = app.pairing.environment.hour_now(std::time::Instant::now());
+    let cover = app.pairing.environment.draft.cloud_cover().unwrap_or(0.3);
+    let width = ui.content_region_avail()[0].clamp(120.0, 320.0);
+    let tile = [Thumb::new("light-clouds-editor", "Clouds editor", "Open the Clouds editor on this map's clouds")];
+    let picked = controls::thumbnail_grid(ui, &tile, None, [width, 120.0], |dl, _, a, b| {
+        controls::sky_thumb(dl, a, b, hour / 24.0, cover);
+    });
+    if picked.is_some() {
+        app.pairing.environment.picked = Some(crate::app::environment::SkyPick::Clouds);
     }
-    ui.set_item_tooltip(Lighting::Dynamic.blurb());
-}
-
-/// The cloud layer's map and the item it came from.
-fn clouds_head(ui: &Ui, app: &App) {
-    let Some(layer) = app.pairing.engine.cloud_layer.as_ref() else {
-        controls::readout(ui, "Waiting for the game's cloud layer", None);
-        return;
-    };
-    let map = layer["map"].as_str().unwrap_or("no map");
-    let from = match (layer["source"].as_str(), layer["path"].as_str()) {
-        (Some("package"), Some(p)) => format!("content/sky/{}", file_name(p)),
-        (Some("level"), Some(p)) => format!("the level's {}", file_name(p)),
-        _ => "no item: this map draws no clouds".to_owned(),
-    };
-    controls::readout(ui, &format!("{map} \u{b7} {from}"), None);
 }
 
 fn file_name(path: &str) -> &str {
@@ -263,28 +286,26 @@ pub(super) fn decimals(min: f64, max: f64) -> usize {
     }
 }
 
-/// The stem of a colour's channel (`clouds.sun_tint` of
-/// `clouds.sun_tint.r`) and which channel it is.
+/// The stem of a colour's channel and which channel it is: the name
+/// ends in `r`, `g` or `b` after a `.`, a `_` or a space
+/// (`clouds.sun_tint.r`, `clouds.ambient_g`, `Lit tone b`).
 pub(super) fn channel(name: &str) -> Option<(&str, usize)> {
-    let (stem, c) = name.rsplit_once('.')?;
-    let at = match c {
-        "r" => 0,
-        "g" => 1,
-        "b" => 2,
+    let at = match name.chars().last()? {
+        'r' => 0,
+        'g' => 1,
+        'b' => 2,
         _ => return None,
     };
-    Some((stem, at))
+    let stem = &name[..name.len() - 1];
+    let stem = stem.strip_suffix(['.', '_', ' '])?;
+    (!stem.is_empty()).then_some((stem, at))
 }
 
-/// The three channel dials of the colour that starts at `list[0]`, when
-/// the list has all three with values.
-fn colour_of<'a>(list: &[&'a Dial]) -> Option<[&'a Dial; 3]> {
-    let (stem, 0) = channel(&list.first()?.name)? else {
-        return None;
-    };
-    let find = |c: usize| {
-        list.iter().copied().find(|d| channel(&d.name) == Some((stem, c)) && d.value.is_some_and(f64::is_finite))
-    };
+/// The three channel dials of the colour `d` is a channel of, when `all`
+/// lists all three.
+pub(super) fn triple<'a>(d: &Dial, all: &'a [Dial]) -> Option<[&'a Dial; 3]> {
+    let (stem, _) = channel(&d.name)?;
+    let find = |c: usize| all.iter().find(|o| o.group == d.group && channel(&o.name) == Some((stem, c)));
     Some([find(0)?, find(1)?, find(2)?])
 }
 
@@ -295,27 +316,38 @@ pub(super) fn swatch_scale(rgb: [f32; 3]) -> ([f32; 3], f32) {
     (rgb.map(|c| (c / most).clamp(0.0, 1.0)), most)
 }
 
-/// A list of dials, one a row; three channel dials of one colour are one
+/// A list of dials, one a row; the three channels of a colour are one
 /// swatch.
-fn rows(ui: &Ui, app: &mut App, list: &[&Dial]) {
-    let mut i = 0;
-    while i < list.len() {
-        if let Some(rgb) = colour_of(&list[i..]) {
-            colour(ui, app, rgb);
-            i += list[i..].iter().filter(|d| rgb.iter().any(|c| c.name == d.name)).count().max(1);
-            continue;
+fn rows(ui: &Ui, app: &mut App, list: &[&Dial], all: &[Dial]) {
+    for d in list {
+        dial_or_colour(ui, app, d, all, false);
+    }
+}
+
+/// One dial of a section or (`quick`) of the Quick row. A channel of a
+/// colour draws the colour's swatch at its red channel and nothing at
+/// the others; a colour with a channel the game has not said draws
+/// nothing. A dial with no value draws nothing.
+pub(super) fn dial_or_colour(ui: &Ui, app: &mut App, d: &Dial, all: &[Dial], quick: bool) {
+    let Some(rgb) = triple(d, all) else {
+        if quick {
+            dial_as(ui, app, d, &format!("quick-{}", d.name), &d.name, false);
+        } else {
+            dial_as(ui, app, d, &format!("dial-{}", d.name), &d.label, true);
         }
-        dial(ui, app, list[i]);
-        i += 1;
+        return;
+    };
+    if rgb[0].name == d.name && rgb.iter().all(|c| valued(c)) {
+        colour(ui, app, rgb, quick);
     }
 }
 
 /// A colour of three channel dials: its swatch, its name, and Reset once
 /// any channel is set.
-fn colour(ui: &Ui, app: &mut App, rgb: [&Dial; 3]) {
+fn colour(ui: &Ui, app: &mut App, rgb: [&Dial; 3], quick: bool) {
     let stem = channel(&rgb[0].name).map_or(rgb[0].name.as_str(), |(s, _)| s);
-    let id = format!("dial-{stem}");
-    let name = rgb[0].label.rsplit_once(' ').map_or(rgb[0].label.as_str(), |(n, _)| n);
+    let id = format!("{}-{stem}", if quick { "quick" } else { "dial" });
+    let name = if quick { stem } else { channel(&rgb[0].label).map_or(rgb[0].label.as_str(), |(n, _)| n) };
     let now = rgb.map(|d| d.value.unwrap_or(0.0) as f32);
     let (mut shown, scale) = swatch_scale(now);
     if controls::swatch(ui, &id, &mut shown, &format!("{name}: click to pick")) {
@@ -325,7 +357,7 @@ fn colour(ui: &Ui, app: &mut App, rgb: [&Dial; 3]) {
     }
     ui.same_line();
     theme::caption_label(ui, name);
-    if rgb.iter().any(|d| d.set) {
+    if !quick && rgb.iter().any(|d| d.set) {
         ui.same_line();
         if controls::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::UNDO), format!("{id}-reset"), "Back to the map's item's value")) {
             for d in rgb {
@@ -335,21 +367,12 @@ fn colour(ui: &Ui, app: &mut App, rgb: [&Dial; 3]) {
     }
 }
 
-/// One dial under its short label: its control, its line as the tooltip,
-/// and Reset once set.
-pub(super) fn dial(ui: &Ui, app: &mut App, d: &Dial) {
-    dial_as(ui, app, d, &format!("dial-{}", d.name), &d.label, true);
-}
-
 /// One dial under `label` with the ID `id`: a slider is a bar dragged
 /// along its fill, a switch a switch, a choice of a few a row of
-/// segments (a menu past four); `reset` offers Reset once it is set.
+/// segments (a menu past four); `reset` offers Reset once it is set. A
+/// dial the game has given no value draws nothing.
 pub(super) fn dial_as(ui: &Ui, app: &mut App, d: &Dial, id: &str, label: &str, reset: bool) {
     let Some(value) = d.value.filter(|v| v.is_finite()) else {
-        controls::readout(ui, &format!("{label}: the game's own"), None);
-        if !d.about.is_empty() {
-            ui.set_item_tooltip(&d.about);
-        }
         return;
     };
     let room = if reset && d.set { theme::control_h() + 8.0 } else { 0.0 };
@@ -413,29 +436,27 @@ pub(super) fn dial_as(ui: &Ui, app: &mut App, d: &Dial, id: &str, label: &str, r
     }
 }
 
-/// **Save to map…**, off with its reason, and the last save's outcome.
+/// **Save to map…** as an icon, off with its reason, beside the cloud
+/// layer's map and the item it came from; then the last save's outcome.
 fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     let off = look::save_off(&app.pairing.engine);
-    // A picker (it opens the save's review), greyed with its reason.
-    let clicked = {
-        let _grey = ui.begin_disabled_with_cond(off.is_some());
-        controls::picker(ui, "Save to map", "light-save")
-    };
-    if let Some(why) = &off
-        && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-    {
-        ui.set_item_tooltip(why);
-    }
-    if clicked && off.is_none() {
+    let tip = "Save to map\u{2026} Writes the clouds and sky to content/sky; shows the change first";
+    let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "light-save", tip).off(off);
+    if controls::icon_tool(ui, &save) {
         let e = &app.pairing.engine;
         st.plan = e.cloud_layer.as_ref().map(|layer| look::plan_save_all(layer, e.sky_dir().as_deref()));
         st.opening = true;
         st.said = None;
     }
-    if off.is_none() {
-        ui.set_item_tooltip(
-            "Write the cloud and sky fields to this map's content/sky items; shows the change first",
-        );
+    if let Some(layer) = app.pairing.engine.cloud_layer.as_ref() {
+        let map = layer["map"].as_str().unwrap_or("no map");
+        let from = match (layer["source"].as_str(), layer["path"].as_str()) {
+            (Some("package"), Some(p)) => format!("content/sky/{}", file_name(p)),
+            (Some("level"), Some(p)) => format!("the level's {}", file_name(p)),
+            _ => "no item: this map draws no clouds".to_owned(),
+        };
+        ui.same_line();
+        controls::readout(ui, &format!("{map} \u{b7} {from}"), None);
     }
     if let Some(said) = &st.said {
         controls::readout(ui, said, None);
@@ -518,8 +539,13 @@ mod tests {
     fn a_channel_names_its_colour_and_place() {
         assert_eq!(channel("clouds.sun_tint.r"), Some(("clouds.sun_tint", 0)));
         assert_eq!(channel("clouds.ambient.b"), Some(("clouds.ambient", 2)));
+        assert_eq!(channel("clouds.ambient_g"), Some(("clouds.ambient", 1)));
+        assert_eq!(channel("Lit tone r"), Some(("Lit tone", 0)));
         assert_eq!(channel("clouds.wind.x"), None);
+        // A name that only ends in the letter is no channel.
         assert_eq!(channel("coverage"), None);
+        assert_eq!(channel("clouds.blur"), None);
+        assert_eq!(channel("r"), None);
     }
 
     #[test]

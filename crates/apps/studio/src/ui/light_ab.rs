@@ -9,7 +9,7 @@ use super::controls;
 use crate::app::App;
 use crate::app::light_sets::{self, Quick, Snapshot, SunDial, Term};
 use crate::play::engine::Lighting;
-use crate::play::look::{self, Dial};
+use crate::play::look;
 use crate::theme;
 
 /// What the rows keep between frames.
@@ -61,18 +61,12 @@ fn quick_row(ui: &Ui, app: &mut App) {
         match q {
             Quick::Param(name) => {
                 if let Some(d) = dials.iter().find(|d| d.name == name) {
-                    quick_dial(ui, app, d);
+                    super::light::dial_or_colour(ui, app, d, &dials, true);
                 }
             }
             Quick::Sun(s) => quick_sun(ui, app, s),
         }
     }
-}
-
-/// One Quick dial: its control under its parameter's name (the sections
-/// show the same dial under its short label), as `ui::light` draws it.
-fn quick_dial(ui: &Ui, app: &mut App, d: &Dial) {
-    super::light::dial_as(ui, app, d, &format!("quick-{}", d.name), &d.name, false);
 }
 
 /// The sun's yaw, pitch and time of day in the Quick row, through the Sun

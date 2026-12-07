@@ -21,39 +21,47 @@ page's subject; every value is dragged, none is typed into a box
 ([design-standards.md](design-standards.md), "Visual tools"):
 
 ```text
- Lighting · Dynamic ▾                                   always: Retail, Evolved or Dynamic
+ [Retail|Evolved|Dynamic] │ (save) (revert)             lighting segments; Save environment and Revert icons
  ┌──────────────────────────────────────────────────┐
  │ night ░▒▓ dawn ▓▓ day ───☀─── day ▓▓ dusk ▓▒░ night │  the day's sky: drag the sun for the hour
  └──────────────────────────────────────────────────┘
  [Dawn] [Noon] [Dusk] [Night] [Sky's own]               tiles, each a picture of that sky
  (☀ Sun) (◠) (☁) (≋) (↘↗) (⚡) (≡)                       section tabs: Sun Sky Clouds Fog Bounce Bake More
- ┌ the section shown ───────────────────────────────┐
- │  ◉ ball   (Yaw) (Pitch)  ↺                        │  Sun
- │           [Strength ▓▓▓░░]                        │
- │           (⟳) [1 min|6 min|24 min|2 h|Real]       │
- │  ╱‾‾‾╲___  the sun's height over the day          │
- └───────────────────────────────────────────────────┘
- [Save environment]  Revert
+ ┌ Sun ───────────────────────────────────────────────┐
+ │  ◉ ball   (Yaw) (Pitch)  ↺                         │
+ │           [Strength ▓▓▓░░]                         │
+ │           (⟳) [1 min|6 min|24 min|2 h|Real]        │
+ │  ╱‾‾‾╲___  the sun's height over the day           │
+ └────────────────────────────────────────────────────┘
+ ┌ Clouds ────────────────────────────────────────────┐
+ │  [Clear] [Scattered] [Broken] [Overcast]           │
+ │  ┌ the sky now under its clouds ┐                  │
+ │  └────── Clouds editor ─────────┘                  │
+ │  [Cover ▓▓░░░]   ■ Ambient   ■ Lit tone            │
+ │  (save to map…)  ascension · content/sky/…         │
+ └────────────────────────────────────────────────────┘
  Saved · <where the map's environment is kept>
 ```
 
 | Part | Shows without a game | Holds |
 |---|---|---|
-| Lighting | yes | the game's lighting mode (`ui::play::lighting_menu`, the World's Lighting menu too); Studio's game starts under Dynamic |
+| Head | yes | the game's lighting mode as segments (`ui::light::head`; the World's Lighting menu sets the same choice, Studio's game starts under Dynamic), then **Save environment** and **Revert** as icons, greyed with the reason while nothing has changed (`ui::light_env::save_tools`) |
 | The day | yes | [The day](#the-day): the sky bar and the time tiles (`ui::light_env::day`) |
 | Sun | yes | the ball, the yaw and pitch dials, the strength, the sweep and its speed, the sun's height over the day (`ui::light_env::sun`) |
 | Sky | no | the sky and atmosphere dials |
-| Clouds | the cover tiles | the cloud covers as tiles (`ui::light_env::cloud_presets`), the cloud layer's fields and **Save to map…** |
+| Clouds | all but the colours and the save | [Clouds](#clouds) |
 | Fog | no | the haze and shafts (`vol.*`) |
 | Bounce | no | the lightmap and live bounce dials |
 | Bake | yes | [Bake](#bake) and [Recipe](#recipe) |
 | More | no | the [Quick row](#quick-row), [A/B](#ab), the [Term views](#term-views), any parameter no group takes, and the [per-light inspector](#per-light-inspector) |
-| Foot | yes | **Save environment**, **Revert**, and what the last change said or where the map's environment is kept (`ui::light_env::foot`) |
+| Foot | yes | one quiet line: what the last change said, else whether the environment is saved and where it is kept (`ui::light_env::foot`) |
 
 A section whose dials are the running game's shows what to do when there
-is none: **Tune it live** and the scenario's run action.
+is none: **Tune it live** and the scenario's run action. A dial the game
+has given no value is not drawn; a section with none to draw says
+**Waiting for the game's values** once.
 
-Under the Lighting menu the tool carries Dynamic's one status line: the
+Under the head row the tool carries Dynamic's one status line: the
 game's bake of the live bounce with its progress, or why Dynamic is not
 live ([game-view.md](game-view.md), "Lighting").
 
@@ -81,10 +89,23 @@ map's script moves the sun.
 | Speed | segments: 1 min, 6 min, 24 min, 2 h, Real | `environment::set_speed` with `SPEEDS` |
 | Height over the day | the sun's elevation from midnight to midnight with the hour marked. Drag along it to scrub the hour | `set_hour` |
 
+### Clouds
+
+The section lists no cloud field as a row. The fields are edited in the
+Clouds editor, which the large tile opens.
+
+| Control | Does | Calls |
+|---|---|---|
+| Clear, Scattered, Broken, Overcast | a tile showing the sky now under that cover | `app::clouds::set_cover` (`ui::light_env::cloud_presets`) |
+| Clouds editor | one wide picture of the sky now under the map's cover. A click picks the map's clouds (`SkyPick::Clouds`), which opens their editor (`ui::light::clouds_editor`) | none |
+| Cover | a bar, clear to overcast, live while it drags | `set_cover` (`ui::light_env::cover`) |
+| The layer's colours | one swatch for each colour the game lists | `Engine::set_param` on its three channels |
+| Save to map… | an icon beside the layer's map and item; shows the change first | `look::plan_save_all`, `look::write` |
+
 ### Dials
 
-`ui::light::dial_as` draws each of the game's parameters by its control
-(`look::Control`):
+`ui::light::dial_or_colour` draws each of the game's parameters by its
+control (`look::Control`):
 
 | Control | Drawn as |
 |---|---|
@@ -92,7 +113,7 @@ map's script moves the sun.
 | Switch | a switch |
 | Choice of up to four | a row of segments, its name after it |
 | Choice of more | a menu |
-| Three channels of one colour (`*.r`, `*.g`, `*.b`) | one swatch; a click opens the picker. A tint past 1 keeps its strength (`ui::light::swatch_scale`) |
+| Three channels of one colour (names ending `r`, `g`, `b` after `.`, `_` or a space) | one swatch at the red channel; a click opens the picker. A tint past 1 keeps its strength (`ui::light::swatch_scale`). A colour with a channel the game has not said is not drawn |
 
 A dial set this session has a Reset icon beside it.
 
@@ -101,7 +122,7 @@ A dial set this session has a Reset icon beside it.
 | Sun | `sun.*`, the Sun strip of the viewport's Lighting menu (`world.sun`, [game-view.md](game-view.md), "Sun"); the tool draws none of them as dials | the sky bar for the time of day (midnight to midnight, noon in the middle: sent as `render.sun`'s `time` in clock hours, so the game moves the sun, and the moon at night, the way the map's world turns, [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"), the ball for yaw and pitch (-90 to 90; either stops the time), the sweep, the strength bar; under Lighting Dynamic, else **Use Dynamic lighting** |
 | Lightmaps | `lightmap.scale`, `lightmap.source`, `lightmap.view` | a bar; segments of the sets (the Lighting row's, Retail, Rebaked); a menu of the view's terms |
 | Live bounce | every `gi.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | `gi.bounce`, `gi.bounce.view`, `gi.exposure.auto` switches; `gi.view` a menu of the terms; the others bars (`gi.sky`, `gi.lamps`, `gi.glow`, `gi.exposure` 0 to 4; `gi.fill`, `gi.bounce.gain`, `gi.water` 0 to 2; `gi.floor` 0 to 0.2; `gi.bounces` 0 to 8; `gi.shoulder` 0 to 1.5) |
-| Clouds | every `clouds.*` field, valued from the layer in force (`render.clouds`) | bars over the ranges the layer's checks allow; the tints swatches; `full_res` a switch |
+| Clouds | every `clouds.*` field, valued from the layer in force (`render.clouds`) | the Clouds section draws the cover and the colours; the rest are edited in the Clouds editor |
 | Other values | any other parameter, the `moon.*` and `night.floor` dials among them | a bar, under **More** (`moon.on` a switch); `shadows.source` and `ao.source` segments or a menu of their values |
 
 ```text
