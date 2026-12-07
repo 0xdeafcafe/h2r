@@ -115,9 +115,9 @@ fn step_of(c: vec3<f32>, a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
         let dy = step_of(c, world_at(p + vec2<i32>(0, 1)), world_at(p - vec2<i32>(0, 1)));
         var n = normalize(cross(dx, dy) + vec3<f32>(0.0, 0.0, 1e-6));
         if (dot(n, d.eye.xyz - c) < 0.0) { n = -n; }
-        let then = d.fog.z + d.fog.w * max(dot(n, d.tag.xyz), 0.0);
-        let now = d.fog.z * d.ambient.rgb + d.fog.w * d.light.rgb * max(dot(n, d.to_light.xyz), 0.0);
-        r = now / then;
+        let baked = d.fog.z + d.fog.w * max(dot(n, d.tag.xyz), 0.0);
+        let live = d.fog.z * d.ambient.rgb + d.fog.w * d.light.rgb * max(dot(n, d.to_light.xyz), 0.0);
+        r = live / baked;
         if (d.fog.y > 0.5) {
             let dist = length(c - d.eye.xyz);
             let t = clamp((dist - d.size.z) / max(d.size.w - d.size.z, 1.0), 0.0, 1.0) * d.fog.x;
