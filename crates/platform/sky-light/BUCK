@@ -40,6 +40,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
         "//build/third-party/rust:serde_yaml_ng",
     ],
 )
@@ -56,6 +57,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
         "//build/third-party/rust:serde_yaml_ng",
     ],
 )
