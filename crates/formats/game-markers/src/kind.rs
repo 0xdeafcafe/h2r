@@ -212,11 +212,24 @@ impl Build {
     fn item_pad(&mut self, class: Item) {
         let radius = if class == Item::Vehicle { 1.0 } else { PAD };
         self.pad(radius, false);
+        // Halo 3 Forge's start-location cone, where the item comes back.
+        self.put(Part::Pad, false, |m, c| shapes::start_cone(m, c));
         match class {
             Item::Weapon => self.facing(PAD, PAD + 0.20, false),
             Item::Vehicle => self.facing(1.0, 1.4, false),
             Item::Equipment => {}
         }
+    }
+
+    /// An objective's pad (a flag stand's, a bomb's, a ball's): [`Build::pad`]
+    /// with its ring in play, and an inner ring in the edit form, the spawn
+    /// disc's concentric language.
+    fn objective_pad(&mut self) {
+        self.pad(PAD, true);
+        self.put(Part::Pad, false, |m, c| {
+            let r = PAD * look::PAD_INNER_FRACTION;
+            shapes::ring(m, [0.0, 0.0, LIFT], r, RING / 2, Plane::Floor, c);
+        });
     }
 
     /// The post reaches the lower edge of the plate.
@@ -478,6 +491,24 @@ impl Kind {
         })
     }
 
+    /// Where the row of team pips lies (`Marker::pips`), on the floor
+    /// behind the body along x; `None` for a kind of one fixed colour,
+    /// which has no team to show.
+    pub fn pip_x(&self) -> Option<f32> {
+        if matches!(self.tint(), Tint::Fixed(_)) {
+            return None;
+        }
+        let behind = match self {
+            Kind::Spawn(_) => look::SPAWN_RADIUS,
+            Kind::Item(Item::Vehicle) => 1.0,
+            Kind::Base => 0.6,
+            Kind::FlagStand | Kind::BombSpawn | Kind::BallSpawn | Kind::Item(_) => PAD,
+            // A zone's pips lie by the stake at its centre.
+            _ => look::STAKE[0],
+        };
+        Some(-(behind + look::PIP_GAP))
+    }
+
     /// Whether the kind's plate carries its flag's number.
     pub fn numbered(&self) -> bool {
         matches!(self, Kind::Hill(_) | Kind::Territory(_) | Kind::Site(_))
@@ -561,18 +592,50 @@ impl Kind {
         let along = [1.0, 0.0, 0.0];
         match self {
             Kind::Spawn(using) => {
+                // Halo 3 Forge's respawn disc: a glowing rim, rings inside
+                // it, a faint centre and a filled chevron out of its front.
                 b.pad(look::SPAWN_RADIUS, false);
+                b.put(Part::Pad, false, |m, c| {
+                    let [middle, inner] = look::SPAWN_RINGS;
+                    shapes::ring(m, floor, middle, RING, Plane::Floor, c);
+                    shapes::ring(m, floor, inner, RING / 2, Plane::Floor, c);
+                    shapes::disc(m, floor, inner, RING / 2, c);
+                });
                 if *using == SpawnUse::Start {
-                    b.put(Part::Pad, false, |m, c| {
-                        shapes::ring(m, floor, 0.28, RING, Plane::Floor, c);
+                    // An initial spawn: plasma rings and a column of light.
+                    b.put(Part::Body, false, |m, c| {
+                        for (z, r) in look::START_RINGS {
+                            shapes::ring(m, [0.0, 0.0, z], r, 24, Plane::Floor, c);
+                        }
+                        let column = shapes::circle(look::START_COLUMN, 16);
+                        let top = look::START_RINGS[look::START_RINGS.len() - 1].0;
+                        shapes::ribbon(
+                            m,
+                            &shapes::level(&column, LIFT),
+                            &shapes::level(&column, top),
+                            c,
+                            look::WALL_LOW,
+                            look::WALL_HIGH,
+                        );
                     });
                 }
                 // The native object pass draws the player biped here.
                 b.mark(Part::Body, false);
-                b.facing(look::SPAWN_RADIUS, 2.0 * look::SPAWN_RADIUS, false);
+                b.put(Part::Facing, false, |m, c| {
+                    let [back, notch, tip] = look::SPAWN_CHEVRON;
+                    let half = look::SPAWN_CHEVRON_HALF;
+                    let chevron = [
+                        [tip, 0.0, LIFT],
+                        [back, half, LIFT],
+                        [notch, 0.0, LIFT],
+                        [back, -half, LIFT],
+                    ];
+                    shapes::path(m, &chevron, true, c);
+                    shapes::glyph(m, &chevron, c);
+                });
             }
             Kind::FlagStand => {
-                b.pad(PAD, true);
+                b.objective_pad();
                 b.put(Part::Body, true, |m, c| {
                     shapes::line(m, floor, [0.0, 0.0, STUB], c);
                 });
@@ -590,7 +653,7 @@ impl Kind {
                 });
             }
             Kind::BombSpawn => {
-                b.pad(PAD, true);
+                b.objective_pad();
                 b.put(Part::Body, false, |m, c| {
                     shapes::diamond(m, [0.0, 0.0, 0.3], 0.15, c);
                 });
@@ -602,19 +665,19 @@ impl Kind {
                 });
             }
             Kind::BallSpawn => {
-                b.pad(PAD, true);
+                b.objective_pad();
                 b.put(Part::Body, false, |m, c| {
                     shapes::ball(m, [0.0, 0.0, 0.3], 0.12, 12, c);
                 });
             }
             Kind::Hill(area) => {
                 b.put(Part::Boundary, true, |m, c| shapes::wall(m, area, c));
-                b.put(Part::Body, false, |m, c| {
-                    shapes::ring(m, floor, 0.15, 8, Plane::Floor, c);
-                });
+                // Halo 3 Forge's ground marker inside the plasma boundary.
+                b.put(Part::Body, false, |m, c| shapes::stake(m, c));
             }
             Kind::Territory(area) | Kind::Site(area) => {
                 b.put(Part::Boundary, true, |m, c| shapes::wall(m, area, c));
+                b.put(Part::Body, false, |m, c| shapes::stake(m, c));
             }
             Kind::TeleporterSender => {
                 Self::portal(&mut b);
@@ -684,6 +747,28 @@ impl Kind {
                         (low + LIFT).min(high)
                     };
                     shapes::ground_grid(&mut b.mesh, &outline, grid_z, c);
+                    // Told apart without hue: a kill volume's top is
+                    // hatched, a BSP switch's carries an arrow.
+                    let top = if matches!(solid, Solid::Sphere { .. }) {
+                        0.0
+                    } else {
+                        high
+                    };
+                    match volume {
+                        Volume::Kill => shapes::hatch(&mut b.mesh, &outline, top, c),
+                        Volume::BspSwitch => {
+                            let reach =
+                                0.5 * outline.iter().fold(0.0_f32, |r, p| r.max(p[0].abs()));
+                            shapes::arrow(
+                                &mut b.mesh,
+                                [-reach, 0.0, top],
+                                [reach, 0.0, top],
+                                [0.0, 1.0, 0.0],
+                                c,
+                            );
+                        }
+                        Volume::Trigger | Volume::Soft => {}
+                    }
                 }
             }
             Kind::Drop => {

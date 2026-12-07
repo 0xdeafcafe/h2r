@@ -1,10 +1,12 @@
 //! The sun's visibility (gpu-lightmaps.md, "The bake", step 4): for each
 //! covered texel, `V` in `0..=1`, the share of its rays that reach the
 //! sky. Each ray starts at one of the texel's 16 footprint positions
-//! (`receivers::footprint_at`), lifted off the surface, and goes to a
-//! point on the sun's disc; the tracer says whether anything covered is
-//! in the way. A ray that leaves below the surface's plane counts as
-//! blocked, so a texel facing away from the sun has `V = 0`.
+//! (`receivers::footprint_at`), lifted off the surface along the
+//! triangle's own normal, and goes to a point on the sun's disc; the
+//! tracer says whether anything covered is in the way. A ray that leaves
+//! below the smooth normal's plane counts as blocked, so a texel facing
+//! away from the sun has `V = 0`. A ray that would start inside a solid
+//! is void and left out of `V` ([`visibility_pages`]).
 //!
 //! Nothing is random. Sample `i` of `n` for a texel is the Hammersley
 //! point `((i + 0.5) / n, radical(i))` turned by two hashes of the texel
@@ -49,7 +51,7 @@ impl SunParams {
 }
 
 /// Two unit vectors that with `d` make a frame.
-fn frame(d: V3) -> (V3, V3) {
+pub(crate) fn frame(d: V3) -> (V3, V3) {
     let a = if d[0].abs() < 0.9 {
         [1.0, 0.0, 0.0]
     } else {
@@ -64,7 +66,9 @@ fn fract(x: f32) -> f32 {
 }
 
 /// Texel `(x, y)`'s rays on `page`: `params.rays` of them, less those that
-/// leave below the surface, which are blocked and so absent.
+/// leave below the smooth normal's plane, which are blocked and so absent,
+/// and those that leave between that plane and the triangle's own, which
+/// are void. Returns how many were void.
 fn texel_rays(
     mesh: &Mesh,
     page: &Page,
@@ -74,7 +78,8 @@ fn texel_rays(
     basis: (V3, V3),
     params: &SunParams,
     out: &mut Vec<Ray>,
-) {
+) -> u32 {
+    let mut void = 0;
     let texel = page.at(x, y);
     let key = page
         .index
@@ -99,13 +104,73 @@ fn texel_rays(
         if dot(dir, texel.normal) <= 0.0 {
             continue;
         }
+        if dot(dir, texel.flat) <= 0.0 {
+            // Facing the sun by the smooth normal but not by the
+            // triangle's plane: the ray would only meet its own surface.
+            void += 1;
+            continue;
+        }
         let k = (i as usize * 7 + shift) % FOOTPRINT;
         let p = receivers::footprint_at(mesh, page, x, y, k);
         out.push(Ray::new(
-            add(p, scale(texel.normal, params.lift)),
+            add(p, scale(texel.flat, params.lift)),
             dir,
             flat::FAR,
         ));
+    }
+    void
+}
+
+/// What one texel's rays found.
+#[derive(Clone, Copy, Default)]
+struct Count {
+    open: u32,
+    void: u32,
+}
+
+/// The farthest a back face can be and still make a ray void, in world
+/// units, whatever a texel's size: a triangle with almost no UV area has
+/// texels metres across.
+pub const MAX_VOID_DISTANCE: f32 = 0.5;
+
+/// Gives each covered texel whose `V` is NaN (every ray void) the mean of
+/// its neighbours of the same chart that have one, spreading inwards until
+/// none is left; a chart with no `V` at all is 0.
+pub fn fill_void(page: &Page, v: &mut [f32]) {
+    let [w, h] = page.size.map(|s| s as usize);
+    loop {
+        let mut write = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let i = y * w + x;
+                if !v[i].is_nan() {
+                    continue;
+                }
+                let (mut sum, mut n) = (0.0f32, 0u32);
+                for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+                    for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                        let j = yy * w + xx;
+                        let t = &page.texels[j];
+                        if t.covered() && t.chart == page.texels[i].chart && !v[j].is_nan() {
+                            sum += v[j];
+                            n += 1;
+                        }
+                    }
+                }
+                if n > 0 {
+                    write.push((i, sum / n as f32));
+                }
+            }
+        }
+        if write.is_empty() {
+            break;
+        }
+        for (i, x) in write {
+            v[i] = x;
+        }
+    }
+    for x in v.iter_mut().filter(|x| x.is_nan()) {
+        *x = 0.0;
     }
 }
 
@@ -121,16 +186,28 @@ pub fn visibility(tracer: &Tracer, mesh: &Mesh, page: &Page, params: &SunParams)
 /// [`visibility`] of several pages, their rays traced together in batches
 /// of up to [`BATCH`]: each texel's rays and answer are the ones it has
 /// alone.
+///
+/// A ray whose first hit is a back face nearer than one texel
+/// ([`receivers::texel_world_size`], at most [`MAX_VOID_DISTANCE`])
+/// started inside a solid: it is void, left out of `V`. A texel all of
+/// whose rays are void takes its chart neighbours' `V` ([`fill_void`]).
 pub fn visibility_pages(tracer: &Tracer, mesh: &Mesh, pages: &[&Page], params: &SunParams) -> Vec<Vec<f32>> {
     assert!(params.rays > 0, "a texel traces at least one ray");
     let d = unit(params.direction).expect("a sun direction");
     let basis = frame(d);
-    let mut open: Vec<Vec<u32>> = pages.iter().map(|p| vec![0u32; p.texels.len()]).collect();
+    let mut counts: Vec<Vec<Count>> = pages.iter().map(|p| vec![Count::default(); p.texels.len()]).collect();
     let mut rays: Vec<Ray> = Vec::new();
-    let mut owner: Vec<(u32, u32)> = Vec::new();
-    let flush = |rays: &mut Vec<Ray>, owner: &mut Vec<(u32, u32)>, open: &mut [Vec<u32>]| {
-        for (rec, &(k, o)) in tracer.trace(rays).iter().zip(owner.iter()) {
-            open[k as usize][o as usize] += rec.hit().is_none() as u32;
+    // Each ray's page, texel, and the distance under which a back face
+    // makes it void.
+    let mut owner: Vec<(u32, u32, f32)> = Vec::new();
+    let flush = |rays: &mut Vec<Ray>, owner: &mut Vec<(u32, u32, f32)>, counts: &mut [Vec<Count>]| {
+        for (rec, &(k, o, near)) in tracer.trace(rays).iter().zip(owner.iter()) {
+            let c = &mut counts[k as usize][o as usize];
+            match rec.hit() {
+                None => c.open += 1,
+                Some(h) if !h.front && h.t < near => c.void += 1,
+                Some(_) => {}
+            }
         }
         rays.clear();
         owner.clear();
@@ -139,21 +216,43 @@ pub fn visibility_pages(tracer: &Tracer, mesh: &Mesh, pages: &[&Page], params: &
         for y in 0..page.size[1] {
             for x in 0..page.size[0] {
                 let at = (y * page.size[0] + x) as usize;
-                if !page.texels[at].covered() {
+                let texel = &page.texels[at];
+                if !texel.covered() {
                     continue;
                 }
                 if rays.len() + params.rays as usize > BATCH {
-                    flush(&mut rays, &mut owner, &mut open);
+                    flush(&mut rays, &mut owner, &mut counts);
                 }
+                let near = receivers::texel_world_size(&mesh.tris[texel.tri as usize], page.size)
+                    .unwrap_or(0.0)
+                    .min(MAX_VOID_DISTANCE);
                 let before = rays.len();
-                texel_rays(mesh, page, x, y, d, basis, params, &mut rays);
-                owner.resize(owner.len() + rays.len() - before, (k as u32, at as u32));
+                counts[k][at].void += texel_rays(mesh, page, x, y, d, basis, params, &mut rays);
+                owner.resize(owner.len() + rays.len() - before, (k as u32, at as u32, near));
             }
         }
     }
-    flush(&mut rays, &mut owner, &mut open);
-    open.into_iter()
-        .map(|o| o.iter().map(|&o| o as f32 / params.rays as f32).collect())
+    flush(&mut rays, &mut owner, &mut counts);
+    pages
+        .iter()
+        .zip(counts)
+        .map(|(page, counts)| {
+            let mut v: Vec<f32> = counts
+                .iter()
+                .zip(&page.texels)
+                .map(|(c, t)| {
+                    if !t.covered() {
+                        0.0
+                    } else if c.void >= params.rays {
+                        f32::NAN
+                    } else {
+                        c.open as f32 / (params.rays - c.void) as f32
+                    }
+                })
+                .collect();
+            fill_void(page, &mut v);
+            v
+        })
         .collect()
 }
 
@@ -302,6 +401,90 @@ mod tests {
             (width - expect).abs() <= 0.15 * expect,
             "penumbra {width} against {expect}"
         );
+    }
+
+    /// The leak proofs' floor (`rooms::walls`) under `extra` geometry, its
+    /// page resolved or not, and `V` with the sun towards `sun`.
+    fn walls_run(extra: Vec<Tri>, sun: V3, resolved: bool) -> Option<(Vec<f32>, Page)> {
+        use crate::rooms::walls;
+        let ctx = gfx::GfxContext::headless().ok()?;
+        let (mut tris, mesh) = walls::floor();
+        tris.extend(extra);
+        let scene = walls::scene(&tris);
+        let tracer = Tracer::new(&ctx.device, &ctx.queue, &scene);
+        let mut page = receivers::reference(&mesh, 0, walls::SIZE);
+        if resolved {
+            receivers::resolve(&mesh, &mut page, &|r: &[Ray]| tracer.trace(r));
+        }
+        let v = visibility(&tracer, &mesh, &page, &SunParams::new(sun, FINAL));
+        Some((v, page))
+    }
+
+    /// "Proofs", No leaks: a floor chart that runs under a thick wall,
+    /// lit from the front low enough that the wall shades all the floor
+    /// behind it. No texel behind the wall is lit over 2 of 255, and none
+    /// in front is darkened, those whose footprints reach under the wall
+    /// included.
+    #[test]
+    fn the_no_leak_room() {
+        use crate::rooms::walls;
+        // The wall's faces fall inside texels 15 and 20 (a quarter unit
+        // each), so both have footprint points under it.
+        let (back, front) = (3.9, 5.1);
+        let wall = walls::open_box([back, -10.0, 0.0], [front, 10.0, 4.0]);
+        let sun = [1.0, 0.0, 0.5];
+        let Some((v, page)) = walls_run(wall.clone(), sun, true) else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let bar = 2.0 / 255.0;
+        let (mut behind, mut ahead) = (0, 0);
+        for (i, t) in page.texels.iter().enumerate() {
+            let x = t.position[0];
+            if x < back {
+                assert!(v[i] <= bar, "texel {i} at x = {x} behind the wall is lit: {}", v[i]);
+                behind += 1;
+            } else if x > front {
+                assert!(v[i] >= 1.0 - bar, "texel {i} at x = {x} in front is darkened: {}", v[i]);
+                ahead += 1;
+            }
+        }
+        assert_eq!((behind, ahead), (16 * 16, 20 * 16));
+    }
+
+    /// "No leaks, no seams", row 3: a ray that starts inside a solid is
+    /// void. A thin slab lies on the floor, under the sun: the floor's
+    /// texels under it start every ray inside it, meet its top's back
+    /// face within a texel, and take their chart neighbours' `V` (lit)
+    /// rather than reading as shadow. Under a box taller than a texel the
+    /// rays are blocked, not void.
+    #[test]
+    fn a_ray_that_starts_inside_a_solid_is_void() {
+        use crate::rooms::walls;
+        let mut extra = walls::open_box([4.0, -1.0, 0.0], [6.0, 1.0, 0.1]);
+        extra.extend(walls::open_box([7.0, -1.0, 0.0], [8.0, 1.0, 2.0]));
+        let sun = [0.0, 0.0, 1.0];
+        let Some((v, page)) = walls_run(extra, sun, false) else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let bar = 2.0 / 255.0;
+        let (mut under_slab, mut under_box) = (0, 0);
+        for (i, t) in page.texels.iter().enumerate() {
+            let [x, y, _] = t.position;
+            if y.abs() > 0.9 {
+                continue;
+            }
+            if (4.0..6.0).contains(&x) {
+                assert!(v[i] >= 1.0 - bar, "under the slab at ({x}, {y}): {}", v[i]);
+                under_slab += 1;
+            }
+            if (7.15..7.85).contains(&x) {
+                assert!(v[i] <= bar, "under the box at ({x}, {y}): {}", v[i]);
+                under_box += 1;
+            }
+        }
+        assert!(under_slab >= 8 * 7 && under_box >= 2 * 7, "{under_slab} {under_box}");
     }
 
     #[test]

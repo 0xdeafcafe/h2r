@@ -20,7 +20,7 @@ use crate::volumes::{VolumeKind, Volumes};
 pub use game_markers;
 
 #[repr(C)]
-#[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+#[derive(Clone, Copy, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
@@ -82,14 +82,24 @@ impl Placed {
         } else {
             self.marker.colour(palette)
         };
+        // The edit form carries the team pips (`Marker::pips`).
+        let pips = || self.marker.pips(colour).placed(&self.place);
         if self.modelled_item {
             return match form {
-                Form::Edit => self.marker.kind.item_pad(colour).placed(&self.place),
+                Form::Edit => {
+                    let mut pad = self.marker.kind.item_pad(colour).placed(&self.place);
+                    pad.extend(pips());
+                    pad
+                }
                 Form::Play => Mesh::default(),
             };
         }
         let number = self.number.and_then(|n| u32::try_from(n).ok());
-        turned(&self.marker.kind, colour, number, form, &self.place, eye, selected)
+        let mut mesh = turned(&self.marker.kind, colour, number, form, &self.place, eye, selected);
+        if form == Form::Edit {
+            mesh.extend(pips());
+        }
+        mesh
     }
 
     /// The box round the placed mesh.
@@ -236,7 +246,7 @@ const VOLUME_LINE: f32 = 0.5;
 /// shows: a volume's or sphere's walls keep their outline lines and a
 /// fraction of their fill, and a volume's floor grid only shows while it
 /// is `selected`.
-fn soften(p: &Placed, selected: bool, faces: &mut Vec<Vertex>, lines: &mut Vec<Vertex>) {
+pub(crate) fn soften(p: &Placed, selected: bool, faces: &mut Vec<Vertex>, lines: &mut Vec<Vertex>) {
     let fill = match &p.marker.kind {
         Kind::Volume(_, Solid::Sphere { .. }) => SPHERE_FILL,
         Kind::Volume(..) => VOLUME_FILL,
@@ -622,7 +632,10 @@ mod tests {
         assert!(item.modelled_item);
         let pad = item.mesh(&Palette::default(), false);
         assert!(!pad.is_empty());
-        assert_eq!(pad, item.marker.kind.item_pad(item.marker.colour(&Palette::default())).placed(&item.place));
+        let colour = item.marker.colour(&Palette::default());
+        let mut want = item.marker.kind.item_pad(colour).placed(&item.place);
+        want.extend(item.marker.pips(colour).placed(&item.place));
+        assert_eq!(pad, want);
         let unread = placed(
             &[flag(0, [0.0; 3])],
             |_| Gameplay {

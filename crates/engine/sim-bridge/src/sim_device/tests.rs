@@ -50,12 +50,12 @@ fn le(v: u32) -> Vec<u8> {
 #[derive(Clone)]
 struct Scene {
     flags: u32,
-    position_group: u32,
-    position: f32,
-    position_rate: f32,
     power_group: u32,
     power: f32,
     power_rate: f32,
+    position_group: u32,
+    position: f32,
+    position_rate: f32,
     delay: u16,
     manager: i16,
     animation_tag: u32,
@@ -65,9 +65,9 @@ struct Scene {
     group: f32,
     dt: f32,
     clamp: u8,
-    /// The blocks the power's and the position's steps move.
-    power_block: [f32; 7],
+    /// The blocks the position's and the power's steps move.
     position_block: [f32; 7],
+    power_block: [f32; 7],
     /// What the valid check answers.
     valid: bool,
 }
@@ -76,12 +76,12 @@ impl Scene {
     fn new() -> Self {
         Scene {
             flags: 0,
-            position_group: NONE,
-            position: 0.25,
-            position_rate: 0.0,
             power_group: NONE,
-            power: 0.5,
+            power: 0.25,
             power_rate: 0.0,
+            position_group: NONE,
+            position: 0.5,
+            position_rate: 0.0,
             delay: 0,
             manager: -1,
             animation_tag: 0x1234_0001,
@@ -91,8 +91,8 @@ impl Scene {
             group: 0.75,
             dt: 0.5,
             clamp: 0,
-            power_block: MOVING,
             position_block: MOVING,
+            power_block: MOVING,
             valid: true,
         }
     }
@@ -101,8 +101,8 @@ impl Scene {
 fn definition(clamp: u8) -> Vec<u8> {
     let mut d = DeviceDefinition::default();
     d.set_clamp(clamp);
-    d.set_position_scale(0.5);
-    d.set_position_limit(0.125);
+    d.set_power_scale(0.5);
+    d.set_power_limit(0.125);
     d.set_rate_one(2.0);
     d.set_ease_one(0.5);
     d.set_rate_zero(4.0);
@@ -119,12 +119,12 @@ fn definition(clamp: u8) -> Vec<u8> {
 fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
     let mut b = DeviceBody::default();
     b.set_flags(s.flags);
-    b.set_position_group(s.position_group);
-    b.set_position(s.position);
-    b.set_position_rate(s.position_rate);
     b.set_power_group(s.power_group);
     b.set_power(s.power);
     b.set_power_rate(s.power_rate);
+    b.set_position_group(s.position_group);
+    b.set_position(s.position);
+    b.set_position_rate(s.position_rate);
     b.set_delay(s.delay);
     let mut a = DeviceAnimation::default();
     a.set_tag(s.animation_tag);
@@ -140,15 +140,15 @@ fn writes(s: &Scene) -> Vec<(u32, Vec<u8>)> {
         (DEFINITION + DEFINITION_FROM, definition(s.clamp)),
         (BODY + 0x12a, (s.manager as u16).to_le_bytes().to_vec()),
         (BODY + at::DEVICE, b.to_retail()),
-        (BODY + at::POWER_ANIMATION, a.to_retail()),
         (BODY + at::POSITION_ANIMATION, a.to_retail()),
+        (BODY + at::POWER_ANIMATION, a.to_retail()),
         (BODY + 0xb3, vec![s.sleep]),
         (points::GAME_TIME.base, le(TIME)),
         (TIME + 4, le(s.dt.to_bits())),
         (DEVICE_GROUPS, le(GROUP_ARRAY)),
         (GROUP_ARRAY + DATA, le(GROUP_DATA)),
-        (BODY + at::POWER_TARGET, block(s.power_block)),
         (BODY + at::POSITION_TARGET, block(s.position_block)),
+        (BODY + at::POWER_TARGET, block(s.power_block)),
         (BODY + 0xc0, vec![0x5a; 0x20]),
         (BODY + 0xc2, vec![0x34, 0x12]),
         (BODY + 0xc4, le(0x3f00_0001)),
@@ -188,84 +188,84 @@ fn entry(cx: Cx) -> EntryFuture {
 
 fn scenes() -> Vec<(&'static str, Scene)> {
     let base = Scene::new;
-    let powered = flags::POWERED;
+    let positioned = flags::POSITIONED;
     vec![
-        ("powered, moved", Scene { flags: powered, ..base() }),
-        ("powered, not moved", Scene { flags: powered, power_block: ARRIVED, position_block: ARRIVED, ..base() }),
-        ("powered with an animation", Scene { flags: powered, manager: 0x130, ..base() }),
-        ("powered, done", Scene { flags: powered | flags::POWER_DONE, ..base() }),
-        ("a stale moving bit", Scene { flags: powered | flags::MOVING | flags::POWER_DONE, ..base() }),
-        ("power at its group", Scene { power_group: 1, power: 0.75, ..base() }),
-        ("power at its group, wake", Scene { power_group: 1, power: 0.75, flags: flags::WAKE, delay: 9, ..base() }),
-        ("power at its group, moving", Scene { power_group: 1, power: 0.75, power_rate: 0.5, ..base() }),
+        ("positioned, moved", Scene { flags: positioned, ..base() }),
+        ("positioned, not moved", Scene { flags: positioned, position_block: ARRIVED, power_block: ARRIVED, ..base() }),
+        ("positioned with an animation", Scene { flags: positioned, manager: 0x130, ..base() }),
+        ("positioned, done", Scene { flags: positioned | flags::POSITION_DONE, ..base() }),
+        ("a stale moving bit", Scene { flags: positioned | flags::MOVING | flags::POSITION_DONE, ..base() }),
+        ("position at its group", Scene { position_group: 1, position: 0.75, ..base() }),
+        ("position at its group, wake", Scene { position_group: 1, position: 0.75, flags: flags::WAKE, delay: 9, ..base() }),
+        ("position at its group, moving", Scene { position_group: 1, position: 0.75, position_rate: 0.5, ..base() }),
         (
             "group differs, long rested",
-            Scene { power_group: 1, delay: 8, power_rate: 100.0, ..base() },
+            Scene { position_group: 1, delay: 8, position_rate: 100.0, ..base() },
         ),
         (
             "group differs, falling rate clipped",
-            Scene { power_group: 1, delay: 8, power_rate: -100.0, ..base() },
+            Scene { position_group: 1, delay: 8, position_rate: -100.0, ..base() },
         ),
         (
             "group differs, limited step stands still",
-            Scene { power_group: 1, delay: 8, power_rate: 0.5, ..base() },
+            Scene { position_group: 1, delay: 8, position_rate: 0.5, ..base() },
         ),
         (
             "rate turns down",
-            Scene { power_group: 1, delay: 8, power_rate: 0.5, ..base() },
+            Scene { position_group: 1, delay: 8, position_rate: 0.5, ..base() },
         ),
         (
-            "group differs with animation, power moves",
+            "group differs with animation, position moves",
             Scene {
-                power_group: 1,
+                position_group: 1,
                 delay: 8,
-                power_rate: 2.0,
+                position_rate: 2.0,
                 manager: 0x130,
                 ..base()
             },
         ),
         (
             "group differs with animation, wake",
-            Scene { power_group: 1, delay: 8, power_rate: 2.0, manager: 0x130, flags: flags::WAKE, ..base() },
+            Scene { position_group: 1, delay: 8, position_rate: 2.0, manager: 0x130, flags: flags::WAKE, ..base() },
         ),
-        ("an unnamed animation", Scene { power_group: 1, delay: 8, manager: 0x130, animation_index: 0xffff, ..base() }),
-        ("a none animation tag", Scene { power_group: 1, delay: 8, manager: 0x130, animation_tag: NONE, ..base() }),
-        ("the delay counts to one", Scene { power_group: 1, power: 0.0, delay: 0, ..base() }),
-        ("the delay counts past one", Scene { power_group: 1, power: 0.0, delay: 3, ..base() }),
-        ("the delay wraps", Scene { power_group: 1, power: 0.0, delay: 0xffff, ..base() }),
-        ("a negative delay", Scene { power_group: 1, power: 0.0, delay: 0xfff0, ..base() }),
-        ("power above the group, rested", Scene { power_group: 1, power: 1.5, delay: 0, ..base() }),
-        ("the clamp bit", Scene { power_group: 1, delay: 8, power_rate: 1.0, clamp: 3, ..base() }),
-        ("position half-way", Scene { power_group: 1, delay: 8, position: 0.5, power_rate: 1.0, ..base() }),
-        ("a nan power", Scene { power_group: 1, delay: 8, power: f32::NAN, ..base() }),
-        ("a nan rate", Scene { power_group: 1, delay: 8, power_rate: f32::NAN, ..base() }),
-        ("positioned", Scene { flags: flags::POSITIONED, ..base() }),
-        ("positioned, not moved", Scene { flags: flags::POSITIONED, power_block: ARRIVED, position_block: ARRIVED, manager: 0x130, ..base() }),
-        ("positioned, done", Scene { flags: flags::POSITIONED | flags::POSITION_DONE, ..base() }),
-        ("powered and positioned", Scene { flags: powered | flags::POSITIONED, ..base() }),
-        ("a position group, moves", Scene { position_group: 2, ..base() }),
+        ("an unnamed animation", Scene { position_group: 1, delay: 8, manager: 0x130, animation_index: 0xffff, ..base() }),
+        ("a none animation tag", Scene { position_group: 1, delay: 8, manager: 0x130, animation_tag: NONE, ..base() }),
+        ("the delay counts to one", Scene { position_group: 1, position: 0.0, delay: 0, ..base() }),
+        ("the delay counts past one", Scene { position_group: 1, position: 0.0, delay: 3, ..base() }),
+        ("the delay wraps", Scene { position_group: 1, position: 0.0, delay: 0xffff, ..base() }),
+        ("a negative delay", Scene { position_group: 1, position: 0.0, delay: 0xfff0, ..base() }),
+        ("position above the group, rested", Scene { position_group: 1, position: 1.5, delay: 0, ..base() }),
+        ("the clamp bit", Scene { position_group: 1, delay: 8, position_rate: 1.0, clamp: 3, ..base() }),
+        ("power half-way", Scene { position_group: 1, delay: 8, power: 0.5, position_rate: 1.0, ..base() }),
+        ("a nan position", Scene { position_group: 1, delay: 8, position: f32::NAN, ..base() }),
+        ("a nan rate", Scene { position_group: 1, delay: 8, position_rate: f32::NAN, ..base() }),
+        ("powered", Scene { flags: flags::POWERED, ..base() }),
+        ("powered, not moved", Scene { flags: flags::POWERED, position_block: ARRIVED, power_block: ARRIVED, manager: 0x130, ..base() }),
+        ("powered, done", Scene { flags: flags::POWERED | flags::POWER_DONE, ..base() }),
+        ("positioned and powered", Scene { flags: positioned | flags::POWERED, ..base() }),
+        ("a power group, moves", Scene { power_group: 2, ..base() }),
         (
-            "a position group with animation",
-            Scene { position_group: 2, manager: 0x130, ..base() },
+            "a power group with animation",
+            Scene { power_group: 2, manager: 0x130, ..base() },
         ),
         (
-            "a position group, animation invalid",
+            "a power group, animation invalid",
             Scene {
-                position_group: 2,
+                power_group: 2,
                 manager: 0x130,
                 valid: false,
                 ..base()
             },
         ),
-        ("a position group at rest", Scene { position_group: 2, group: 0.25, ..base() }),
-        ("a position group at rest, moving", Scene { position_group: 2, group: 0.25, position_rate: 1.0, ..base() }),
-        ("a position group, no change", Scene { position_group: 2, ..base() }),
-        ("a powered device skips the group", Scene { flags: powered | flags::POWER_DONE, position_group: 2, ..base() }),
-        ("wake a machine", Scene { flags: powered | flags::POWER_DONE | flags::WAKE, ..base() }),
-        ("wake a machine, awake", Scene { flags: powered | flags::POWER_DONE | flags::WAKE, sleep: 3, ..base() }),
-        ("wake, another type", Scene { flags: powered | flags::POWER_DONE | flags::WAKE, kind: 9, ..base() }),
-        ("wake, a type past 31", Scene { flags: powered | flags::POWER_DONE | flags::WAKE, kind: 39, ..base() }),
-        ("wake with a power group", Scene { power_group: 1, power: 0.75, flags: flags::WAKE, ..base() }),
+        ("a power group at rest", Scene { power_group: 2, group: 0.25, ..base() }),
+        ("a power group at rest, moving", Scene { power_group: 2, group: 0.25, power_rate: 1.0, ..base() }),
+        ("a power group, no change", Scene { power_group: 2, ..base() }),
+        ("a positioned device skips the group", Scene { flags: positioned | flags::POSITION_DONE, power_group: 2, ..base() }),
+        ("wake a machine", Scene { flags: positioned | flags::POSITION_DONE | flags::WAKE, ..base() }),
+        ("wake a machine, awake", Scene { flags: positioned | flags::POSITION_DONE | flags::WAKE, sleep: 3, ..base() }),
+        ("wake, another type", Scene { flags: positioned | flags::POSITION_DONE | flags::WAKE, kind: 9, ..base() }),
+        ("wake, a type past 31", Scene { flags: positioned | flags::POSITION_DONE | flags::WAKE, kind: 39, ..base() }),
+        ("wake with a position group", Scene { position_group: 1, position: 0.75, flags: flags::WAKE, ..base() }),
         ("wake with neither", Scene { flags: flags::WAKE, ..base() }),
         ("every flag", Scene { flags: 0xffff_ffff, ..base() }),
     ]
@@ -282,7 +282,7 @@ fn the_typed_update_matches_the_lifted_one() {
             regs: Regs { ecx: 0x1111, edx: 0x2222, ..Default::default() },
             stack: &[OBJECT],
             stubs: &st,
-            watch: &[(BODY + at::DEVICE, 0x20), (BODY + at::POWER_TARGET, 0x40)],
+            watch: &[(BODY + at::DEVICE, 0x20), (BODY + at::POSITION_TARGET, 0x40)],
         };
         if !check(name, &case, &entry) {
             return;
@@ -290,13 +290,13 @@ fn the_typed_update_matches_the_lifted_one() {
     }
 }
 
-/// Alone, over fake callees: the power's step is Rust, so only the
+/// Alone, over fake callees: the position's step is Rust, so only the
 /// animation play and the notify are callouts.
 #[test]
-fn the_entry_steps_the_power_in_rust() {
+fn the_entry_steps_the_position_in_rust() {
     use guest_layout::entry::testing;
     use guest_layout::memory::GuestMemory;
-    let s = Scene { flags: flags::POWERED, ..Scene::new() };
+    let s = Scene { flags: flags::POSITIONED, ..Scene::new() };
     let mut g = guest_layout::testing::FakeGuest::new();
     g.map(STACK - 0x800, 0x1000);
     for (at, b) in writes(&s) {
@@ -312,8 +312,8 @@ fn the_entry_steps_the_power_in_rust() {
     // 1.0, and the animation plays there.
     let play = &run.calls[0];
     assert_eq!((play.esi, play.args.clone()), (Some(BODY + 0x18c), vec![1.0f32.to_bits(), 0, CALLBACK, OBJECT]));
-    assert_eq!(run.guest.u32(BODY + at::POWER_TARGET).unwrap(), 1.0f32.to_bits());
-    assert_eq!(run.guest.u32(BODY + at::POWER).unwrap(), 1.0f32.to_bits());
-    assert_ne!(run.guest.u32(BODY + at::DEVICE).unwrap() & flags::POWER_DONE, 0);
+    assert_eq!(run.guest.u32(BODY + at::POSITION_TARGET).unwrap(), 1.0f32.to_bits());
+    assert_eq!(run.guest.u32(BODY + at::POSITION).unwrap(), 1.0f32.to_bits());
+    assert_ne!(run.guest.u32(BODY + at::DEVICE).unwrap() & flags::POSITION_DONE, 0);
     assert_ne!(run.guest.u32(BODY + at::DEVICE).unwrap() & 4, 0);
 }

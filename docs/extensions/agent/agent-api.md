@@ -71,7 +71,7 @@ connection to hold `session.claim`.
 | `render.picture.open`, `render.picture.close` | read | [Picture feed](agent-api-render.md#picture-feed-renderpicture) |
 | `render.coop_look` | read | [`render`](agent-api-render.md#render-the-frame-and-the-pipeline) |
 | `render.compare`, `render.capture`, `render.scene`, `render.object`, `render.particles`, `render.sun_tiles`, `render.pick`, `render.lights.mask`, `render.flares`, `render.effects`, `render.target`, `render.view.current`, `render.head.current`, `sim.hashes` | read | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
-| `render.spawn_view`, `render.view`, `render.head`, `head.testcard` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
+| `render.spawn_view`, `render.view`, `render.flycam`, `render.head`, `head.testcard` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.parity` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.particles.refusals` | read | [`render.particles.refusals`](agent-api-render.md#renderparticlesrefusals) |
 | `render.clouds` | read | [`render.clouds`](agent-api-render.md#renderclouds) |
@@ -80,6 +80,7 @@ connection to hold `session.claim`.
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
 | `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
+| `lighting.rebake` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
@@ -128,6 +129,7 @@ connection to hold `session.claim`.
 | `profile.view` | act | [The player overhead, for profiling](agent-api-sim.md#profileview-the-player-overhead-for-profiling) |
 | `sim.ai.squads`, `sim.ai.place` | read, act | [AI squads](agent-api-sim.md#ai-squads-simaisquads-and-simaiplace) |
 | `sim.bsp.switch` | act | [`sim.bsp.switch`](agent-api-sim.md#the-games-own-functions-teleport-give-spawn) |
+| `sim.bsps` | read | the loaded BSP and the scenario's count ([agent-api-sim.md](agent-api-sim.md)) |
 | `sim.*` | read or act | [`sim`](agent-api-sim.md#sim-simulated-players-and-direct-state) |
 | `forge.status`, `forge.things`, `forge.doc`, `forge.log`, `forge.propose`, `forge.input`, `forge.look`, `forge.look.set`, `forge.status.monitors`, `forge.ground`, `forge.ground.build`, `forge.nav`, `forge.waves`, `forge.waves.test`, `forge.pieces` | read or act | [Local Forge session](agent-api-modes.md#local-forge-session) |
 | `forge.capacity`, `forge.probe` | read, act | [Forge probes](agent-api-modes.md#forge-probes) |
@@ -709,16 +711,25 @@ took at its load ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lig
 "Install"): the bundle of the BSP's state hash, a stale bundle of its
 structure, or the retail lightmap. `game::lightmap_state` answers it. The
 game never bakes: a BSP that is not `bundle` carries `bake_command`, the
-command that bakes it with the game closed.
+command that bakes it with the game closed. `installed` says whether the
+world bound the bundle it took (`ProgramSet::install_bundle`): a refused
+bundle draws nowhere, under any Lightmaps or Lighting value. `drawn`
+counts the last frame walk's world draws of lightmapped parts by the
+light their lightmap stage drew, so a check of the Lightmaps and Lighting
+rows reads what the frame drew, not what the loader took
+([agent-api-render-checks.md](agent-api-render-checks.md#lightmap-source-of-the-world-draws)).
 
 ```json
 {"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",
            "why": "….h2lm was baked for another state (the lights or the recipe changed)",
            "hash": "<state hash>", "hash_error": null, "bundle_hash": "<the drawn bundle's>",
            "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
-           "recipe": {"density": 2, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
+           "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
                       "calibrate": "retail", "tier": "final"},
-           "bake_command": "h2 lighting lightmaps ascension --bsp 0"}]}
+           "bake_command": "h2 lighting lightmaps ascension --bsp 0",
+           "installed": true, "refused": null}],
+ "rebake": {"ok": true, "why": null},
+  "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sun_split": 0, "relight": 0}}
 ```
 
 | Field | Is |
@@ -727,6 +738,17 @@ command that bakes it with the game closed.
 | `hash`, `hash_error` | the BSP's state hash, or why it could not be taken (then a bundle draws as `stale`) |
 | `bundle_hash`, `tier`, `path`, `bytes` | the drawn bundle; null and 0 under `retail` |
 | `bake_command` | for `stale` and `retail`: the command that bakes the BSP with the game closed; null under `bundle` |
+| `installed`, `refused` | whether the world bound the taken bundle, and why not; null with no bundle taken or before the BSP's upload says |
+| `drawn` | the last frame walk's world draws of lightmapped parts by source: `retail` (the page), `bundle` (sun shaded by the baked `V`), `bundle_live` (sun cast by the cascades, Dynamic), `sun_split`, `relight` |
+| `rebake` | `ok` when `lighting.rebake` can close the game, bake and come back (an `h2 play` offered it), else `why` not |
+
+`lighting.rebake` (act, `{all?, bsp?, difficulty?}`) hands the bake of the
+stale and retail BSPs (`all`: every loaded one; `bsp`: that one) to the
+`h2 play` that started the game and closes the window; `h2 play` runs
+`h2 lighting lightmaps` per BSP on its terminal and starts the game again
+on the map ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)).
+It answers `{closing, map, bsps, commands}`, and refuses with the commands
+to run by hand when no `h2 play` offered the loop.
 
 ## Rules and limits
 
@@ -800,10 +822,10 @@ a player's `world.query` row.
 
 | Method | Request and result |
 |---|---|
-| `probe.weapon` | Give the weapon with `sim.give` and wait until it is held. Send `{"player":0,"object":"e1230042","ticks":60,"steps":[{"rt":1,"ticks":55},{"ticks":5}]}`. The initial sample and one row per subsequent tick contain first-magazine loaded/reserve counts, magazine state and heat. Each tick's `shots` lists barrel events and the projectiles launched by each. Each projectile has its datum, definition datum, applied cone in radians, barrel error fraction (`bloom`), direction vector and measured deflection in radians. Two trigger steps separated by a neutral step exercise two presses. A step with `"buttons":["x"]` exercises a reload. |
+| `probe.weapon` | Give the weapon with `sim.give` and wait until it is held. Send `{"player":0,"object":"e1230042","ticks":60,"steps":[{"rt":1,"ticks":55},{"ticks":5}]}`. The initial sample and one row per subsequent tick contain first-magazine loaded/reserve counts, magazine state and heat. Each tick's `shots` lists barrel events and the projectiles launched by each. Each projectile has its datum, definition datum, applied cone in radians, barrel error fraction (`bloom`), direction vector and measured deflection in radians. Two trigger steps separated by a neutral step exercise two presses. A step with `"buttons":["x"]` exercises a reload. Every sample (`initial` and each row) also carries the weapon's trigger-side bytes: `overheated` (body `+0x16c` bit 1), `alt_barrel` (`+0x16e` bit 6) and `barrels`, the first two barrel records' `state`, `flags` (request and latch bits) and `burst` counter (a one-barrel weapon reports the second record as the body holds it); `unit` (the holder's handle) and `grenades` when the player has a unit: `selected` and `wanted` (`-1` none), `counts` (all four slots under the `halo3` movement model, slots 0 and 1 otherwise) and `throwing` (the slot of a throw in flight, `-1` none); and `store` when a game's store holds state, `{"weapon": {...}, "unit": {...}}` keyed by the report's name, read through the report seam (`sim_objects::steps::register_report`) so the engine names no game. A Halo 3 weapon's `store.weapon.h3_weapon` has `triggers`, `charge`, `shots`, `prev`, `edge`, `phase`, `idle`, `locked`, `lock` (the locked target's handle, `-1` none) and `marker`, then per trigger `t<i>_state` (`idle`, `charging`, `charged`, `tracking`, `spew`, `acquiring`, `locked`, `seven`), `t<i>_state_id`, `_hold`, `_min_hold`, `_countdown`, `_flags` and the flag bits `_rearm`, `_lock_pressed`, `_lock_grace`, `_first_shot`, `_second_shot`, `_spewing`, `_held_charge` and `_force_down`; the unit's `store.unit.h3_grenade` has `slot2`, `slot3` and `throwing` (it is absent until the unit has taken a spike or firebomb grenade). New state is added at the end, so read by name. Each row's `commands` lists what the weapon and grenade steps did in the tick for this weapon and its holder: `{"source":"weapon","object":"e1230042","what":"Request { barrel: 0 }"}` for each command a registered weapon step answered (`Request`, `Unlatch`, `ChargeStarted`, `Discharged`, `TrackIndicator`, ...), and `source` `grenade` for each answer of the grenade step (`pick`, `pickup`, `throw start`, `release`, `drops`, `loadout`); grenade rows appear when the host calls the step. The result's `model` and `gaps` are as in `probe.move`; `gaps.unported` also lists the weapon and grenade steps' named answers (`kind` `weapon` or `grenade`). Fire, hold and release with `rt`, switch grenade (`white`) and throw (`lt`) with the pad script's buttons of the default layout. |
 | `probe.animation` | Send `{"unit":"e1230043","path":["combat","rifle","ar","fire_1"],"overlay":false}`. The four strings are mode, class, weapon type and action. Set `overlay` for an overlay lookup. Returns the unit's graph datum/name, requested path, selected mode/class/type string IDs and names, inherited graph index, animation index, selected clip name and frame count. The native selector runs against the unit's current animation manager. This samples the answer to a state request without changing the unit's playing channel. |
 | `probe.hit` | Send `{"projectile":"proj:weapons/assault rifle/bullet","target":"e1230043","from":[3,0,1],"to":[2,0,1],"ticks":12}`. Coordinates are world-space, or target node-local when `node` is supplied. The projectile starts at `from` and travels in the direction of `to` with the projectile definition's velocity and range. Optional `shield` sets the target's shield fraction at launch. Returns the first collision of this projectile, including kind, position, object datum, region, node and global material index. Object hits include vitality `before` and `after` as [body, shield]. `damage` contains the game's damage reports for the specified victim during that projectile's impact. A wall or a different victim is a reportable hit. A miss through the entire window is an error. Damage and shield preparation affect the world. |
-| `probe.move` | Send `{"player":0,"ticks":90,"steps":[{"left":[0,1],"ticks":60},{"buttons":["a"],"ticks":1}]}`. Drives the player's biped (it needs a local controller and a unit) with the pad script through `input.pad`; steps are whole ticks and fit in `ticks` (1-290), and ticks after the script read a neutral pad. Returns `initial` and one row per tick: `tick`, `position`, `velocity`, `speed` (horizontal), `mode` (the physics mode byte), `airborne` (biped flag bit 0), `airborne_ticks`, and `ground_normal` (the ground support's normal, `null` with no support). Rows are read at the tick boundary, so a run under the `halo2` and the `halo3` movement models compare row for row. Fails if the biped is gone mid-capture. Moves the biped. |
+| `probe.move` | Send `{"player":0,"ticks":90,"steps":[{"left":[0,1],"ticks":60},{"buttons":["a"],"ticks":1}]}`. Drives the player's biped (it needs a local controller and a unit) with the pad script through `input.pad`; steps are whole ticks and fit in `ticks` (1-290), and ticks after the script read a neutral pad. Returns `initial` and one row per tick: `tick`, `position`, `velocity`, `speed` (horizontal), `mode` (the physics mode byte), `airborne` (biped flag bit 0), `airborne_ticks`, and `ground_normal` (the ground support's normal, `null` with no support). Rows are read at the tick boundary, so a run under the `halo1`, `halo2` and `halo3` movement models compare row for row. Each row (and `initial`) also carries `store` when a game's store holds state for the biped (absent under Halo 2's update): an object keyed by the store's name, `{"h3": {...}}` for a Halo 3 biped, read through the engine's report seam (`sim_objects::steps::register_report`) so the engine names no game. The `h3` fields are `mode` (`ground`, `airborne`, `dead`), `grounded`, `crouching`, `airborne_ticks`, `landing` and `landing_ticks`, `landing_kind` (`none`, `soft`, `hard`), `since_jump`, `no_ground_ticks`, `crouch_ticks`, `lunge_ticks`, `stun_ticks`, `recharge_ticks` and `shields` (`full`, `stunned`, `recharging`); new state is added at the end, so read by name. The result's `model` is the match's movement model (`halo1`, `halo2`, `halo3`), and `gaps` is read after the last tick: `gaps.definition` lists the definitions that lack the model's data (`model`, `kind`, `definition`), and `gaps.unported` the named `Unported` answers the steps have given since game start (`model`, `kind`, `reason`). Fails if the biped is gone mid-capture. Moves the biped. |
 | `probe.round` | Send `{}`. Returns the engine's round-start tick, per-player first applied control and first movement/fire ticks, and any observation error. Capture starts at map activation, so callers can ask after the countdown. Join player indices to `sim.player.list.clankers` to identify bots. |
 
 Weapon, hit and move captures share one slot. Their window is 1–290 ticks. A

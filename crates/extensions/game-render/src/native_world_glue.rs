@@ -1827,9 +1827,13 @@ fn load_ready(
         }
     }
     if !key.current() { return Ok(()); }
-    let missed_lit_parts = if relight_requested || sun_bake.is_some() || bundle.is_some() {
-        world.draws.iter().filter(|d| d.lightmap.is_some() && !accepts(d)).count()
-    } else { 0 };
+    // The relit pages, the sun split and the bundle bind every batch that
+    // samples a lightmap page, so each page the world samples must have
+    // decoded. A part with no native program (unowned) or in a section
+    // that did not read draws nothing under any source, so it holds none
+    // of them back: it is the gap `draw_scene` names
+    // (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3 draws").
+    let unread_pages = (!rejected_pages.is_empty()).then(|| format!("{} lightmap pages did not decode", rejected_pages.len()));
     let mut missing_opaque = HashMap::<Owner, Vec<u8>>::new();
     for draw in world.draws.iter().filter(|d| !accepts(d) && !absent_opaque.contains(&d.material)) {
         missing_opaque.entry(draw.owner).or_default().push(draw.part);
@@ -1900,8 +1904,8 @@ fn load_ready(
             let loaded = crate::relight::load(&header.name, key.index, checksum, header.checksum, &lightmaps)
                 .and_then(|pages| {
                     let Some(pages) = pages else { return Ok(false) };
-                    if failed_sections != 0 || missed_lit_parts != 0 || !rejected_pages.is_empty() {
-                        return Err(format!("{failed_sections} unread sections, {missed_lit_parts} unowned page-lit parts, {} unread pages", rejected_pages.len()));
+                    if let Some(why) = &unread_pages {
+                        return Err(why.clone());
                     }
                     set.install_relight(&device, &queue, &world, &pages).map_err(str::to_owned)?;
                     Ok(true)
@@ -1913,10 +1917,8 @@ fn load_ready(
             }
         }
         if let Some(bake) = &sun_bake {
-            // The same gate as the lamp's: every lit part draws natively,
-            // so no part keeps the baked sun the pages took out.
-            let installed = if failed_sections != 0 || missed_lit_parts != 0 || !rejected_pages.is_empty() {
-                Err(format!("{failed_sections} unread sections, {missed_lit_parts} unowned page-lit parts, {} unread pages", rejected_pages.len()))
+            let installed = if let Some(why) = &unread_pages {
+                Err(why.clone())
             } else {
                 set.install_sun(&device, &queue, &world, &bake.pages, bake.direction).map_err(str::to_owned)
             };
@@ -1926,15 +1928,17 @@ fn load_ready(
             }
         }
         if let Some(bundle) = &bundle {
-            // The sun's gate: every lit part draws natively, so no part
-            // keeps the retail page beside the bundle's light.
             let sun = bundle.manifest.suns.first();
-            let installed = if failed_sections != 0 || missed_lit_parts != 0 || !rejected_pages.is_empty() {
-                Err(format!("{failed_sections} unread sections, {missed_lit_parts} unowned page-lit parts, {} unread pages", rejected_pages.len()))
+            let installed = if let Some(why) = &unread_pages {
+                Err(why.clone())
             } else {
                 set.install_bundle(&device, &queue, &world, bundle, sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction))
                     .map_err(str::to_owned)
             };
+            // `lighting.state` says whether the bundle it names is bound.
+            if key.current() {
+                crate::lightmap_state::installed(&map.header().name, key.index, installed.clone());
+            }
             match installed {
                 Ok(()) => {
                     logging::info!(target: "native_world", "{} BSP {}: lightmap bundle {} ready for the Lightmaps row", key.map, key.index, bundle.manifest.state_hash);
@@ -1944,7 +1948,7 @@ fn load_ready(
                         engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::ObjectLight::new(Arc::clone(bundle)))));
                     }
                 }
-                Err(why) => logging::info!(target: "native_world", "{} BSP {}: using retail lightmaps, the bundle is refused ({why})", key.map, key.index),
+                Err(why) => logging::warn!(target: "native_world", "{} BSP {}: using retail lightmaps, the bundle is refused ({why}); the Lightmaps row changes nothing here", key.map, key.index),
             }
         }
         let rejections = top_rejections(&refused);

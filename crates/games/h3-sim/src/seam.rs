@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::damage::Halo3Damage;
 
 use sim_objects::damage_steps::{self, DamageSteps};
+use sim_objects::grenade_steps::{self, GrenadeSteps};
 use sim_objects::vehicle_behaviour::{self, Motion, Tick, VehicleBehaviour, VehicleBehaviours};
 use sim_objects::weapon_steps::{self, WeaponSteps};
 use sim_objects::movement::{Kind, MovementModel};
@@ -92,14 +93,21 @@ impl VehicleBehaviour for Halo3Vehicle {
 /// registries ([`sim_objects::steps::register`],
 /// [`sim_objects::damage_steps::register`],
 /// [`sim_objects::weapon_steps::register`],
+/// [`sim_objects::grenade_steps::register`],
+/// [`sim_objects::machine_rules::register`],
 /// [`sim_objects::vehicle_behaviour::register`]).
 pub fn register() {
     // The store the step holds in the world (`sim_objects::steps`: the
     // process holds it, the world saves and hashes it through a proxy).
     steps::register_store(crate::store::KIND, || Box::new(crate::H3Store::new()));
+    steps::register_report(crate::store::KIND, crate::report::NAME, crate::report::read);
+    steps::register_report(crate::store::KIND, crate::report_weapon::WEAPON, crate::report_weapon::read_weapon);
+    steps::register_report(crate::store::KIND, crate::report_weapon::GRENADE, crate::report_weapon::read_grenade);
     steps::register(Arc::new(Halo3Movement));
     damage_steps::register(Arc::new(Halo3Damage));
     weapon_steps::register(Arc::new(crate::weapon::Halo3Weapon));
+    grenade_steps::register(Arc::new(crate::grenade::Halo3Grenade));
+    sim_objects::machine_rules::register(crate::machine::rules());
     vehicle_behaviour::register(Arc::new(Halo3Vehicle));
 }
 
@@ -121,4 +129,14 @@ pub fn register_vehicle_in(behaviours: &mut VehicleBehaviours) {
 /// Registers Halo 3's weapons in a registry the host holds.
 pub fn register_weapons_in(steps: &mut WeaponSteps) {
     steps.register(Arc::new(crate::weapon::Halo3Weapon));
+}
+
+/// Registers Halo 3's grenades in a registry the host holds.
+pub fn register_grenades_in(steps: &mut GrenadeSteps) {
+    steps.register(Arc::new(crate::grenade::Halo3Grenade));
+}
+
+/// Registers Halo 3's machine rules in a registry the host holds.
+pub fn register_machines_in(rules: &mut sim_objects::machine_rules::MachineRulesSet) {
+    rules.register(crate::machine::rules());
 }

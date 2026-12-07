@@ -42,6 +42,8 @@ pub const PARAMS_LEN: usize = 0x28;
 pub const BITMAP_LAYER_LEN: usize = 0xc;
 /// Bytes per gradient element (root blocks `+0x48` and `+0x50`).
 pub const GRADIENT_LEN: usize = 0x18;
+/// Bytes per tint element (root block `+0x58`).
+pub const TINT_LEN: usize = 0x10;
 
 /// Root field offsets.
 pub mod layout {
@@ -66,6 +68,8 @@ pub mod layout {
     pub const GRADIENT_A: usize = 0x48;
     /// Second gradient block.
     pub const GRADIENT_B: usize = 0x50;
+    /// The third fog block, `block_58` (engine: `0x00131030`).
+    pub const TINT: usize = 0x58;
     /// Sky lights block (engine: `0x0003eec0`, `0x000d1a30`).
     pub const LIGHTS: usize = 0x78;
     /// Rotation angle, radians (engine: `0x0003ebd0`).
@@ -160,6 +164,18 @@ pub struct Gradient {
     pub tail: [f32; 2],
 }
 
+/// An element of the third fog block (root block `+0x58`, `block_58` in
+/// `crates/formats/tags/src/defs/sky_.txt`): E `0x00131030` blends
+/// element 0's colour and scalar into the view's fog block
+/// (`+0x4c..+0x58`), its screen fog's tint.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tint {
+    /// The colour.
+    pub color: [f32; 3],
+    /// The scalar.
+    pub scalar: f32,
+}
+
 /// A sky light's parameters, the `0x28`-byte element of its child block.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LightParams {
@@ -221,6 +237,8 @@ pub struct Sky {
     pub gradients_a: Vec<Gradient>,
     /// Second gradient block's elements.
     pub gradients_b: Vec<Gradient>,
+    /// The third fog block's elements.
+    pub tints: Vec<Tint>,
     /// Sky lights.
     pub lights: Vec<SkyLight>,
     /// Rotation angle, radians.
@@ -279,6 +297,13 @@ impl Sky {
             .into_iter()
             .map(|e| gradient(&e))
             .collect();
+        let tints = elements(layout::TINT, TINT_LEN)?
+            .into_iter()
+            .map(|e| Tint {
+                color: rgb(&e, 0),
+                scalar: f32(&e, 0xc),
+            })
+            .collect();
         let lights = elements(layout::LIGHTS, LIGHT_LEN)?
             .into_iter()
             .map(|e| {
@@ -331,6 +356,7 @@ impl Sky {
             word_44: f32(payload, layout::WORD_44),
             gradients_a,
             gradients_b,
+            tints,
             lights,
             rotation: f32(payload, layout::ROTATION),
         })

@@ -100,7 +100,7 @@ flowchart LR
 | object layer 8 | built (`march_scope`, `probe_scope`) | built; the probe answers because the level has one |
 | world layer 3 (`lightmap_env` on an `senv`) | `probe3_scope` where the world compiles layer 3 (`look::selected_bsp_pass_sampled`, `program::material_gpu`) | the same |
 | sorted layer 15, `one_alpha_env` | `march_scope` extended to a sorted pass with a marked cube on a Halo 1 level | `xps_ssr_fetch_probe` under the late rows: march at Full, the probe, the cube |
-| `water_pool` | built (`program::lake_scope`, `pool_scope`) | built; a part that is not flat (`world::WATER_FLAT`) reads the probe along `xps_ssr_pool_r` before its cube |
+| `water_pool` | built (`program::lake_scope`, `pool_scope`) | built; a cube on the bump stage (`swat`) is read along the view's reflection off the water (`xps_ssr_pool_r`), after the march at Full; the lake mirror is not read for it |
 
 The scope is set by the level's claim, so a level no game claims compiles the text it always did (`psh::ssr::WGSL` unchanged, as `wgsl_lake` and `wgsl_probe` add to it). A marked pass binds group 2 (`psh::ssr::GROUP`); where the frame plans no probe it binds `reflections::no_march` with `reflections::no_probe`, whose rows read the cube.
 

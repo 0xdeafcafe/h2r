@@ -20,7 +20,9 @@ use std::sync::Arc;
 
 use super::*;
 use crate::movement::MovementModel;
-use crate::weapon_steps::{BarrelNow, Cmd, Facts, HeatRule, Pressed, Route, TriggerTick, WeaponStepHost};
+use crate::weapon_steps::{
+    BarrelNow, Cmd, Facts, HeatRule, Lock, LockFacts, Pressed, Route, TargetNow, TriggerTick, WeaponStepHost,
+};
 
 /// Body offset of the first barrel's record, and a record's size.
 const BARREL_BASE: u32 = 0x1a4;
@@ -84,6 +86,52 @@ async fn barrels_now<H: WeaponHost>(
     barrels
 }
 
+/// What a game's lock-on states read from the world, answered by Halo 2's
+/// own lock-on (docs/games/h3/weapon-sim.md, "Lock-on"): Halo 2's rocket
+/// launcher tracks the same way, through the two callees its trigger
+/// states 3, 5 and 6 already call. The unit's shot-assist target (body
+/// `+1c8`, its index `+1cc`, its score `+1e4`, written by the aim assist)
+/// is the target the game's `0x82351028` reads from the unit's own block,
+/// and the weapon's link (`+194`, marker `+177`, stamp `+24c`) is the lock
+/// its `0x82351120` reads.
+///
+/// | Fact | Halo 2's callee |
+/// |---|---|
+/// | [`LockFacts::fresh`], [`LockFacts::current`] | `106280` ([`WeaponHost::owner_test`]): the stamp is under a second old and the link names a live object |
+/// | [`LockFacts::from_holder`], [`LockFacts::from_owner`] | `1061c0` ([`WeaponHost::owner_link`]) on the weapon's holder: the shot-assist target when its score reaches one and its marker is a lock-on marker |
+///
+/// Only a player's weapon runs the lock-on states, so a weapon in an AI's
+/// hands, or none, asks the host for nothing. The callees run on a copy of
+/// the frame, so no byte of Halo 2's loop's own scratch changes. `notifiable`
+/// and `dead` stay off: Halo 2 has no warning to the target to send, and
+/// its test of a live object is the same one that names the target.
+async fn lock_facts<H: WeaponHost>(
+    host: &mut H,
+    body: &mut ObjectRecord,
+    frame: &Frame,
+    object: u32,
+    player: bool,
+) -> LockFacts {
+    if !player {
+        return LockFacts::default();
+    }
+    let mut scratch = frame.clone();
+    let held = host.owner_test(body, &mut scratch, object, triggers::WORD_OWNER, triggers::OUT_BYTE).await;
+    let holder = if body.b8(body::FLAGS_12C) & 1 != 0 { body.b32(body::CHARGE_HANDLE) } else { NONE };
+    let acquired = host.owner_link(body, &mut scratch, holder).await.then(|| Lock {
+        handle: scratch.word(triggers::WORD_LINK),
+        marker: scratch.get(triggers::OUT_FLAG),
+        target: TargetNow { exists: true, ..Default::default() },
+    });
+    LockFacts {
+        player: true,
+        fresh: held,
+        current: TargetNow { exists: held, ..Default::default() },
+        from_holder: acquired,
+        from_owner: acquired,
+    }
+}
+
 /// The registered step's trigger loop in place of Halo 2's: `true` when it
 /// ran (the frame's result byte is set from its answer), `false` when
 /// Halo 2's loop is to run.
@@ -104,6 +152,7 @@ pub(super) async fn triggers<H: WeaponHost>(
         *p = Pressed { down: frame.get(0x1c + k) != 0, held: frame.get(0x20 + k) != 0 };
     }
     let facts: Facts = host.step_facts(object);
+    let lock = lock_facts(host, body, frame, object, holder != NONE).await;
     let asked = inputs.iter().any(|p| p.down || p.held) || facts.presses != 0;
     let barrels = barrels_now(host, body, object, def, asked).await;
     let tick = TriggerTick {
@@ -115,6 +164,7 @@ pub(super) async fn triggers<H: WeaponHost>(
         alt_barrel: body.b8(body::FLAGS_16E) >> 6 & 1 != 0,
         overheated: body.b8(body::FLAGS_16C) >> 1 & 1 != 0,
         facts,
+        lock: Some(lock),
     };
     let steps = host.weapon_steps();
     let Some(step) = steps.for_model(model) else {
@@ -125,6 +175,7 @@ pub(super) async fn triggers<H: WeaponHost>(
         return false;
     };
     for cmd in out.commands {
+        crate::steps::trace("weapon", object, || format!("{cmd:?}"));
         match cmd {
             Cmd::Request { barrel } => {
                 let at = triggers::barrel_mark(barrel as u16);

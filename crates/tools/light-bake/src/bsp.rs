@@ -12,7 +12,13 @@
 //!
 //! The bundle is named by the state hash the caller gives
 //! ([`BspInput::state_hash`], `content::lightmap_recipe::state_hash`), and
-//! the recipe sets Final's density and the sun disc's radius.
+//! the recipe sets Final's density, the sun disc's radius and the cap on
+//! the shade layers' density.
+//!
+//! Each page's `shade` layers ([`crate::shade`]) are baked from its sun
+//! visibility as its group's pages go through; once every page is in,
+//! [`settle_shades`] drops the pages with the least edge a byte until the
+//! bundle fits [`shade::BYTE_LIMIT`].
 //!
 //! [`bake_bsp`] runs the paths on the GPU ([`crate::gpu_paths`]) when the
 //! input carries the sky as a table ([`BspInput::sky_table`]); a page the
@@ -26,14 +32,15 @@ use crate::gpu::Tracer;
 use crate::gpu_paths::{self, PathTracer, SkyTable};
 use crate::mask::Masks;
 use crate::paths::{self, Dark, Lights, Look, Plan, Scene, SolvedTail, Tail};
-use crate::receivers::{Mesh, Rasteriser};
+use crate::receivers::{self, Mesh, Rasteriser};
+use crate::shade;
 use crate::solve::Solved;
 use crate::sun::{self, SunParams};
 use crate::transport::Transport;
 use crate::{Sources, SunLight, V3, World};
 use anyhow::{Result, ensure};
 use content::Sha256;
-use content::lightmap_bundle::{Bundle, Manifest, Sun, Transfer};
+use content::lightmap_bundle::{self, Basis, Bundle, Manifest, Sun, Transfer};
 use content::lightmap_recipe::{self as recipe, Recipe};
 use std::time::Instant;
 
@@ -193,6 +200,12 @@ pub struct Baked {
     /// triangle (`receivers::footprint_scale`): triangles with almost no
     /// UV area for their size in the world.
     pub held_footprints: u64,
+    /// Texels no triangle's UV covers at their centre that one overlaps,
+    /// given a receiver at its nearest point (`receivers::edge_receivers`);
+    /// counted in `texels`.
+    pub edge_texels: u64,
+    /// The bytes the pages' `shade` layers hold ([`settle_shades`]).
+    pub shade_bytes: u64,
 }
 
 /// The most a group of pages may hold while its paths run
@@ -201,17 +214,36 @@ pub struct Baked {
 pub const GROUP_BYTES: usize = 384 << 20;
 
 /// What a group of pages with `texels` texels, `covered` of them covered,
-/// holds at most while its paths run, with `suns` suns: per texel its
-/// receiver, its sums, its finished layers and each sun's visibility and
-/// layer; per covered texel the GPU's input, its place and its pick.
+/// holds at most from its paths to its last page's finish, with `suns`
+/// suns. Held throughout: per texel its receiver, its footprint and each
+/// sun's `V`. On top, the most of four steps, which never overlap:
+///
+/// - the GPU's paths: the covered texels' sums, their inputs on the
+///   device, their places and picks, and the larger of an input block
+///   being written and a chunk's samples read back;
+/// - the finish: the sums and every page's baked layers as `bake_pages`
+///   hands them over, and a page's sun layers;
+/// - the CPU's paths (a page the GPU cannot take): its sums, its active
+///   texels and their samples, and the baked layers;
+/// - a page's shade step: the baked layers and one strip
+///   (`shade::WORK_BYTES`, whatever the page's size).
+///
+/// The layers a page's steps make (its bundle page and shade layers) are
+/// the BSP's, held to the end, and not in this bound.
 pub fn group_bytes(texels: usize, covered: usize, suns: usize) -> usize {
-    let finished = std::mem::size_of::<[f32; 3]>() + 4 * std::mem::size_of::<[f32; 4]>() + 4;
-    let texel = std::mem::size_of::<crate::receivers::Texel>()
-        + crate::accumulate::SUMS_BYTES
-        + finished
-        + suns * (4 + std::mem::size_of::<[f32; 4]>());
-    let covered_bytes = gpu_paths::TEXEL_IN_BYTES + 2 * std::mem::size_of::<usize>() + 4;
-    texels * texel + covered * covered_bytes
+    let baked = std::mem::size_of::<[f32; 3]>() + 4 * std::mem::size_of::<[f32; 4]>() + 4;
+    let held = texels * (std::mem::size_of::<crate::receivers::Texel>() + suns * 4)
+        + crate::receivers::Footprints::bytes(texels, covered);
+    let sums = crate::accumulate::Accumulator::covered_bytes(texels, covered);
+    let gpu = sums
+        + covered * (gpu_paths::TEXEL_IN_BYTES + 2 * std::mem::size_of::<usize>() + 4)
+        + gpu_paths::UPLOAD_BYTES.max(gpu_paths::READ_BACK_BYTES);
+    let finish = sums + texels * (baked + suns * std::mem::size_of::<[f32; 4]>());
+    let cpu = sums
+        + covered * (std::mem::size_of::<usize>() + std::mem::size_of::<Option<crate::paths::Sample>>())
+        + texels * baked;
+    let shading = texels * baked + shade::WORK_BYTES;
+    held + gpu.max(finish).max(cpu).max(shading)
 }
 
 /// Whether a page of `texels` texels, `covered` covered, joins a group
@@ -334,49 +366,35 @@ fn bake(
     };
     let density = tier.density(input.recipe);
     let (mut texels, mut samples, mut gpu_pages) = (0u64, 0u64, 0usize);
-    let mut held_footprints = 0u64;
+    let (mut held_footprints, mut edge_texels) = (0u64, 0u64);
     let mut pages = Vec::new();
     // Pages wait in a group until their covered texels would pass one
     // chunk of paths (or their texels a bound on the memory they hold),
     // so the GPU's passes take many small pages a submission.
     let mut group: Vec<Pending> = Vec::new();
     let (mut group_covered, mut group_texels) = (0usize, 0usize);
-    let mut flush = |group: &mut Vec<Pending>, pages: &mut Vec<_>| {
+    let sun_params: Vec<SunParams> = input
+        .suns
+        .iter()
+        .map(|s| SunParams {
+            radius_degrees: input.recipe.sun_radius_deg,
+            ..SunParams::new(s.direction, tier.sun_rays())
+        })
+        .collect();
+    let shade_cap = u32::from(input.recipe.shade_density);
+    // Each page's shade as baked, beside `pages`: the picker weighs them
+    // once every page is in.
+    let mut wants: Vec<Option<shade::Want>> = Vec::new();
+    let mut flush = |group: &mut Vec<Pending>, pages: &mut Vec<lightmap_bundle::Page>| {
         let refs: Vec<&crate::receivers::Page> = group.iter().map(|w| &w.page).collect();
-        // Each sun's visibility over the group's pages in shared batches,
-        // then each page's layer per sun.
-        let visible: Vec<Vec<Vec<f32>>> = input
-            .suns
+        // Each sun's visibility over the group's pages in shared batches.
+        let visible: Vec<Vec<Vec<f32>>> = sun_params
             .iter()
-            .map(|s| {
-                let params = SunParams {
-                    radius_degrees: input.recipe.sun_radius_deg,
-                    ..SunParams::new(s.direction, tier.sun_rays())
-                };
-                sun::visibility_pages(&tracer, input.mesh, &refs, &params)
-            })
+            .map(|params| sun::visibility_pages(&tracer, input.mesh, &refs, params))
             .collect();
-        let layers: Vec<Vec<Vec<[f32; 4]>>> = refs
-            .iter()
-            .enumerate()
-            .map(|(k, page)| {
-                input
-                    .suns
-                    .iter()
-                    .zip(&visible)
-                    .map(|(s, v)| {
-                        sun_layer(
-                            page,
-                            SunInput {
-                                direction: s.direction,
-                                visibility: &v[k],
-                            },
-                        )
-                    })
-                    .collect()
-            })
-            .collect();
-        drop(visible);
+        // The sun layers and the shade wait for the paths, a page at a
+        // time after them, so the paths' window holds only `V`
+        // ([`group_bytes`]).
         let baked: Vec<Option<crate::accumulate::BakedPage>> = match &path_tracer {
             Some(p) if !group.is_empty() => {
                 match p.bake_pages(input.mesh, &refs, tier.plan()) {
@@ -401,17 +419,42 @@ fn bake(
             _ => group.iter().map(|_| None).collect(),
         };
         drop(refs);
-        for ((w, on_gpu), layers) in group.drain(..).zip(baked).zip(layers) {
+        let trace = |rays: &[flat::Ray]| tracer.trace(rays);
+        for (k, (w, on_gpu)) in group.drain(..).zip(baked).enumerate() {
             gpu_pages += usize::from(on_gpu.is_some());
             let baked = on_gpu
                 .unwrap_or_else(|| paths::bake_page(&scene, input.mesh, &w.page, tier.plan(), None));
             samples += baked.samples;
-            pages.push(finish::finish(&w.page, &baked, &layers, Options::default()));
+            let v: Vec<&[f32]> = visible.iter().map(|s| s[k].as_slice()).collect();
+            let shaded = shade::bake_page(&trace, input.mesh, &w.page, &v, &sun_params, shade_cap);
+            let layers: Vec<Vec<[f32; 4]>> = input
+                .suns
+                .iter()
+                .zip(&v)
+                .map(|(s, &visibility)| {
+                    sun_layer(
+                        &w.page,
+                        SunInput {
+                            direction: s.direction,
+                            visibility,
+                        },
+                    )
+                })
+                .collect();
+            let mut page = finish::finish(&w.page, &baked, &layers, Options::default());
+            wants.push(shaded.as_ref().map(|s| shade::Want {
+                crop: s.shade.crop,
+                density: s.density,
+                edge: s.edge,
+            }));
+            page.shade = shaded.map(|s| s.shade);
+            pages.push(page);
         }
     };
     for spec in input.pages {
         let size = spec.size.map(|s| s * density);
-        let page = rasteriser.page(input.mesh, spec.index, size);
+        let mut page = rasteriser.page(input.mesh, spec.index, size);
+        edge_texels += receivers::resolve(input.mesh, &mut page, &|rays: &[flat::Ray]| tracer.trace(rays)) as u64;
         let covered = page.covered();
         texels += covered as u64;
         held_footprints += crate::receivers::held_footprints(input.mesh, &page) as u64;
@@ -434,6 +477,7 @@ fn bake(
     }
     flush(&mut group, &mut pages);
     drop(flush);
+    let shade_bytes = settle_shades(&mut pages, &wants, input.suns.len(), shade::BYTE_LIMIT);
     let scale = density as u8;
     let state_hash = input.state_hash;
     let mut manifest = Manifest::new(
@@ -466,5 +510,43 @@ fn bake(
         tail: tail_name,
         gpu_pages,
         held_footprints,
+        edge_texels,
+        shade_bytes,
     })
+}
+
+/// The bytes a page's base layers hold, every mip, with `suns` suns.
+fn base_bytes(page: &lightmap_bundle::Page, suns: usize) -> u64 {
+    let per = Basis::Halo2.texel_bytes() * (4 + suns as u64);
+    page.mips.iter().map(|l| l.ambient.len() as u64 * per).sum()
+}
+
+/// "Density per page", rule 3, over the baked pages: the shade layers'
+/// densities [`shade::pick`] settles so the bundle stays within `limit`
+/// bytes, each dropped page's layer halved to its density
+/// ([`shade::halve`]), then every layer's mips. `wants` is each page's
+/// shade as baked, in page order. Returns the shade layers' bytes.
+pub fn settle_shades(
+    pages: &mut [lightmap_bundle::Page],
+    wants: &[Option<shade::Want>],
+    suns: usize,
+    limit: u64,
+) -> u64 {
+    let base: u64 = pages.iter().map(|p| base_bytes(p, suns)).sum();
+    let held: Vec<usize> = (0..pages.len()).filter(|&i| wants.get(i).is_some_and(Option::is_some)).collect();
+    let list: Vec<shade::Want> = held.iter().filter_map(|&i| wants[i]).collect();
+    let picked = shade::pick(&list, suns, limit.saturating_sub(base));
+    let mut bytes = 0;
+    for ((&i, want), density) in held.iter().zip(&list).zip(picked) {
+        if let Some(s) = pages[i].shade.as_mut() {
+            let mut d = want.density;
+            while d > density.max(1) {
+                shade::halve(s);
+                d /= 2;
+            }
+            shade::with_mips(s);
+            bytes += s.bytes();
+        }
+    }
+    bytes
 }

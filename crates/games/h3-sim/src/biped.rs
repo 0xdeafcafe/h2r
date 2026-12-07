@@ -135,17 +135,37 @@ fn ground_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts
     Step::Ran
 }
 
-fn step_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: Option<&Contacts>) -> Step {
-    let n = Numbers::of(bipd);
-    // The `biped_stun` count runs down once a tick in the object update
-    // (`0x820e5950`), before the motor builds the movement input, which
-    // damps the ground change by the count's fraction of the stun
-    // duration (`0x8236df68`). The order against the motor update is
-    // **S**: the object update's body does not show the motor call.
+/// The timers of the tick, before the motor builds its movement input.
+///
+/// The `biped_stun` count runs down once a tick in the object update
+/// (`0x820e5950`), and the ground change is damped by its fraction of the
+/// stun duration (`0x8236df68`). A player's hit stun counts down in the unit
+/// update (`0x82323978`, from `0x820d7830`: the ticks `+0x394` lose one and
+/// the term `+0x390` is cleared when they reach 0); its term is what the
+/// speed scale reads. Both countdowns run before the motor's tick here;
+/// their order against it is **S**: the dispatch that calls the two updates
+/// and the motor is not traced.
+fn timers(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd) {
     object.stun_ticks = stun::count_down(object.stun_ticks);
     if let Some(damping) = stun::damping(object.stun_ticks, bipd.stun_duration) {
         motion.lateral_damping = Some(damping);
     }
+    let held = stun::decay(stun::Hit { term: object.stun_term(), ticks: object.hit_stun_ticks });
+    object.set_stun_term(held.term);
+    object.hit_stun_ticks = held.ticks;
+    // A hit's term and the penalty it read replace the host's neutral ones
+    // (the host does not read the globals' player information yet).
+    if motion.player && held.term > 0.0 {
+        motion.stun = held.term;
+        if motion.stun_penalty == 0.0 {
+            motion.stun_penalty = f32::from_bits(object.stun_penalty_bits);
+        }
+    }
+}
+
+fn step_mode(object: &mut H3Object, motion: &mut Motion, bipd: &Bipd, contacts: Option<&Contacts>) -> Step {
+    let n = Numbers::of(bipd);
+    timers(object, motion, bipd);
     match object.mode {
         Mode::Ground => ground_mode(object, motion, bipd, contacts),
         Mode::Airborne => {

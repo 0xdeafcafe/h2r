@@ -700,6 +700,7 @@ impl Shell {
                     g.surface.config.format,
                     size,
                     viewport,
+                    crate::overlay::notice_bottom(self.config.banner.as_ref().and_then(|b| b.visible()).as_ref()),
                 );
             }
         } else if let Some(wm) = &self.config.watermark
@@ -719,6 +720,7 @@ impl Shell {
                     g.surface.config.format,
                     size,
                     viewport,
+                    0,
                 );
             }
         }

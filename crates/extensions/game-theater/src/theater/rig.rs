@@ -81,15 +81,7 @@ impl ReplayCamera {
         match self.mode {
             CameraMode::Free => {
                 if let Some(pose) = &mut self.pose {
-                    pose.rotate(request.look);
-                    let (forward, _) = pose.axes();
-                    let (sy, cy) = pose.yaw.sin_cos();
-                    let right = [sy, -cy, 0.0];
-                    for (i, coordinate) in pose.position.iter_mut().enumerate() {
-                        *coordinate +=
-                            right[i] * request.movement[0] + forward[i] * request.movement[1];
-                    }
-                    pose.position[2] += request.movement[2];
+                    pose.fly(request.look, request.movement);
                 }
             }
             CameraMode::Orbit => {
@@ -192,5 +184,33 @@ impl ReplayCamera {
             fov: self.fov.unwrap_or(self.lens),
             radius: self.radius,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Theater's free camera and the live flycam move by the same step:
+    /// `Pose::fly` (docs/extensions/agent/agent-api-render-checks.md,
+    /// "`render.flycam`").
+    #[test]
+    fn the_free_camera_moves_by_the_shared_pose_step() {
+        let start = Pose { position: [4.0, -2.0, 1.5], yaw: 0.7, pitch: -0.2 };
+        let mut rig = ReplayCamera { pose: Some(start), ..ReplayCamera::default() };
+        let request = Camera {
+            mode: CameraMode::Free,
+            seat: None,
+            player: None,
+            look: [0.1, 0.05],
+            movement: [0.5, 1.5, -0.25],
+            zoom: 0.0,
+            fov: None,
+        };
+        rig.control(request, None).unwrap();
+        let mut expected = start;
+        expected.fly([0.1, 0.05], [0.5, 1.5, -0.25]);
+        assert_eq!(rig.pose, Some(expected));
+        assert_ne!(rig.pose, Some(start));
     }
 }

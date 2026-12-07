@@ -9,7 +9,8 @@
 //! blend mode's factors and operation. The shader is the particle draw's
 //! module (`particle_draw.wgsl`, its strip entry points). A weather plate
 //! is a vertex format of the same pipeline ([`PLATE_STRIDE`]) with its own
-//! entry points, three layer textures and `Less` depth test.
+//! entry points, three layer textures, the scene's depth words and `Less`
+//! depth test.
 
 use frame_scene::effect::{Billboard, EffectMaterial};
 
@@ -123,16 +124,23 @@ pub fn draw_uniform(material: &EffectMaterial, flare: Option<f32>) -> [u32; 8] {
 
 /// The plate uniform (`PlateDraw`) of `placed` drawn into `viewport`
 /// (target pixels: x, y, width, height): the window, each layer's
-/// coordinates at the centre and half span, the tint and W-buffer value,
-/// then the viewport the fragment places itself in.
-pub fn plate_uniform(placed: &crate::weather_scene::Placed, viewport: [f32; 4]) -> [f32; 24] {
-    let mut u = [0.0; 24];
+/// coordinates at the centre and half span, the layers' tints and the
+/// W-buffer value, the viewport the fragment places itself in, then the
+/// combiner's values ([`crate::weather_fade::PlateCombiner`]): the fill,
+/// the near end's bytes and stage 6's slope, and the multipliers of
+/// stages 4 to 6.
+pub fn plate_uniform(placed: &crate::weather_scene::Placed, viewport: [f32; 4]) -> [f32; 36] {
+    let c = &placed.combiner;
+    let mut u = [0.0; 36];
     u[..4].copy_from_slice(&placed.window);
     for (i, l) in placed.layers.iter().enumerate() {
         u[4 + 4 * i..8 + 4 * i].copy_from_slice(l);
     }
-    u[16..20].copy_from_slice(&[placed.tint[0], placed.tint[1], placed.tint[2], placed.w]);
-    u[20..].copy_from_slice(&viewport);
+    u[16..20].copy_from_slice(&[c.tint[0], c.tint[1], c.tint[2], placed.w]);
+    u[20..24].copy_from_slice(&viewport);
+    u[24..27].copy_from_slice(&c.fill);
+    u[28..32].copy_from_slice(&[c.near[0], c.near[1], c.slope[0], c.slope[1]]);
+    u[32..35].copy_from_slice(&c.scale);
     u
 }
 
@@ -298,8 +306,11 @@ impl RibbonDraw {
     }
 
     /// The bindings of one plate draw (a [`PLATE_STRIDE`] pipeline): the
-    /// view uniform, the three layers' textures, one sampler and the plate
-    /// uniform (`PlateDraw`), a range of a buffer the stage's draws share.
+    /// view uniform, the three layers' textures, one sampler, the plate
+    /// uniform (`PlateDraw`), a range of a buffer the stage's draws share,
+    /// and the scene's depth as the guest's target 3 reads it
+    /// (`crate::fog_quad::DepthWords`: an `Rgba8Unorm` texel per pixel,
+    /// `a` depth bits 23..16, `r` 15..8, `g` 7..0).
     pub fn bind_plate(
         &self,
         device: &wgpu::Device,
@@ -307,6 +318,7 @@ impl RibbonDraw {
         plate: wgpu::BufferBinding<'_>,
         layers: [&wgpu::TextureView; 3],
         sampler: &wgpu::Sampler,
+        depth_words: &wgpu::TextureView,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("weather plate"),
@@ -318,6 +330,7 @@ impl RibbonDraw {
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Buffer(plate) },
                 wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(layers[1]) },
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(layers[2]) },
+                wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(depth_words) },
             ],
         })
     }

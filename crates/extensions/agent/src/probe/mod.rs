@@ -1,6 +1,7 @@
 //! Tick-boundary measurements with scoped capture of transient engine events.
 pub(crate) mod animation;
 mod hooks;
+mod weapon;
 use crate::{
     Access, Agent,
     sim::{SimHandle, calls, state},
@@ -67,10 +68,37 @@ fn weapon_state(m: &dyn GuestMemory, object: u32) -> Result<Value, RpcError> {
     )
 }
 
+/// A `probe.weapon` sample: the weapon's magazine and heat, its trigger and
+/// barrel bytes, the holder's handle (`unit`) and grenade slots (`grenades`,
+/// when the player has a unit) and `store`, each game store's reading of the weapon (`weapon`)
+/// and of the unit (`unit`; absent when no store holds either).
+fn weapon_sample(m: &dyn GuestMemory, player: u32, object: u32) -> Result<Value, RpcError> {
+    let mut row = weapon_state(m, object)?;
+    let Some((_, w)) = objects::get(m, DatumHandle(object)).map_err(fault)? else {
+        return Err(unavailable("the measured weapon no longer exists"));
+    };
+    if let (Value::Object(row), Value::Object(extra)) = (&mut row, weapon::barrel_state(m, w.addr)?) {
+        row.extend(extra);
+    }
+    let unit = state::unit(m, state::player(m, player)?)?;
+    let handle = state::unit_handle(m, player).ok();
+    if let (Some(unit), Some(handle)) = (unit, handle) {
+        row["unit"] = json!(format!("{handle:08x}"));
+        row["grenades"] = weapon::grenade_state(m, unit.addr, handle)?;
+    }
+    let stores = weapon::stores_json(object, handle.unwrap_or(0));
+    if stores.as_object().is_some_and(|o| !o.is_empty()) {
+        row["store"] = stores;
+    }
+    Ok(row)
+}
+
 /// A biped's movement state at a tick boundary: position, velocity,
 /// horizontal speed, the physics mode byte, the airborne flag and counter,
-/// and the ground support (its normal, `null` while nothing supports it).
-fn move_state(m: &dyn GuestMemory, body: u32) -> Result<Value, RpcError> {
+/// the ground support (its normal, `null` while nothing supports it), and
+/// `store`: each game store's reading of the object by name
+/// ([`store_json`]; absent when no store holds it).
+fn move_state(m: &dyn GuestMemory, body: u32, handle: u32) -> Result<Value, RpcError> {
     let position = m.vec3(body + l::BODY_POSITION).map_err(fault)?;
     let velocity = m.vec3(body + l::BODY_VELOCITY).map_err(fault)?;
     let normal = m.vec3(body + l::BIPED_SUPPORT_NORMAL).map_err(fault)?;
@@ -80,7 +108,7 @@ fn move_state(m: &dyn GuestMemory, body: u32) -> Result<Value, RpcError> {
     let flags = m.u16(body + l::BIPED_FLAGS).map_err(fault)?;
     let supported = m.u8(body + l::BIPED_SUPPORT_FLAGS).map_err(fault)? & l::BIPED_SUPPORT_COPIED != 0
         && normal.iter().all(|v| v.is_finite());
-    Ok(json!({
+    let mut row = json!({
         "position": position,
         "velocity": velocity,
         "speed": (velocity[0] * velocity[0] + velocity[1] * velocity[1]).sqrt(),
@@ -88,7 +116,70 @@ fn move_state(m: &dyn GuestMemory, body: u32) -> Result<Value, RpcError> {
         "airborne": flags & 1 != 0,
         "airborne_ticks": m.u8(body + l::BIPED_AIRBORNE_TICKS).map_err(fault)? as i8,
         "ground_normal": supported.then_some(normal),
-    }))
+    });
+    if let Some(store) = store_json(handle) {
+        row["store"] = store;
+    }
+    Ok(row)
+}
+
+/// A field of a game store's report as JSON.
+fn field_json(f: &sim_objects::steps::Field) -> Value {
+    use sim_objects::steps::Field;
+    match f {
+        Field::Bool(b) => json!(b),
+        Field::Int(i) => json!(i),
+        Field::Float(x) => json!(x),
+        Field::Text(t) => json!(t),
+    }
+}
+
+/// A report's fields as a JSON object, in order.
+fn fields_json(fields: &[(&'static str, sim_objects::steps::Field)]) -> Value {
+    Value::Object(fields.iter().map(|(k, v)| ((*k).to_owned(), field_json(v))).collect())
+}
+
+/// Every game store's reading of the object `handle`, an object keyed by
+/// the report's name (`{"h3": {"mode": "ground", ...}}`); `None` when no
+/// store holds state for it (an object under Halo 2's update). Read
+/// through the engine's report seam, so no game is named here.
+fn store_json(handle: u32) -> Option<Value> {
+    let reports = sim_objects::steps::store_reports(handle);
+    if reports.is_empty() {
+        return None;
+    }
+    Some(Value::Object(reports.iter().map(|(name, fields)| ((*name).to_owned(), fields_json(fields))).collect()))
+}
+
+/// `probe.move`'s `model` and `gaps`: the match's movement model and the
+/// named gaps hit so far, the definitions that lack the model's data
+/// (`definition`) and the steps' `Unported` answers (`unported`).
+fn model_json() -> Value {
+    use sim_objects::{movement, steps};
+    json!({
+        "model": movement::model().to_string(),
+        "gaps": {
+            "definition": movement::gaps().iter().map(|g| json!({
+                "model": g.model.to_string(),
+                "kind": g.kind.word(),
+                "definition": format!("{:08x}", g.definition),
+            })).collect::<Vec<_>>(),
+            "unported": steps::unported().iter().map(|g| json!({
+                "model": g.model.to_string(),
+                "kind": g.kind,
+                "reason": g.reason,
+            })).collect::<Vec<_>>(),
+        },
+    })
+}
+
+/// `probe.move`'s result: the model and gaps (read at the end), `initial`
+/// and one row per tick.
+fn move_result(initial: Value, rows: Vec<Value>) -> Value {
+    let mut out = model_json();
+    out["initial"] = initial;
+    out["ticks"] = Value::Array(rows);
+    out
 }
 
 /// A `probe.move` script: each step a whole positive tick count, valid
@@ -177,6 +268,7 @@ impl Probes {
             let p: Weapon = params(p)?;
             let weapon = datum(&p.object)?;
             let capture = probes.begin(p.ticks, Some(weapon))?;
+            let trace = weapon::TraceGuard::begin();
             let (initial, port) = ctx.with_guest(|m| {
                 if state::held_object(m, p.player).as_deref() != Some(&p.object) {
                     return Err(unavailable(
@@ -188,7 +280,7 @@ impl Probes {
                 if !(0..4).contains(&port) {
                     return Err(invalid("weapon probe needs a local controller"));
                 }
-                Ok((weapon_state(m, weapon)?, port))
+                Ok((weapon_sample(m, p.player, weapon)?, port))
             })?;
             let mut duration = 0;
             for step in &p.steps {
@@ -220,6 +312,7 @@ impl Probes {
                     if ctx.at.boundary != Boundary::Tick {
                         return None;
                     }
+                    let _hold = &trace;
                     let sample = (|| {
                         let tick = ctx
                             .at
@@ -232,7 +325,7 @@ impl Probes {
                             if state::held_object(m, p.player).as_deref() != Some(&p.object) {
                                 return Err(unavailable("weapon changed during capture"));
                             }
-                            weapon_state(m, weapon)
+                            weapon_sample(m, p.player, weapon)
                         })?;
                         let mut c = lock(&capture);
                         if let Some(e) = c.error.take() {
@@ -240,6 +333,8 @@ impl Probes {
                         }
                         row["tick"] = json!(tick);
                         row["shots"] = json!(std::mem::take(&mut c.shots));
+                        let unit = row["unit"].as_str().and_then(|u| u32::from_str_radix(u, 16).ok());
+                        row["commands"] = weapon::commands_json(sim_objects::steps::trace_take(), weapon, unit);
                         rows.push(row);
                         Ok(())
                     })();
@@ -247,7 +342,7 @@ impl Probes {
                         return Some(Err(e));
                     }
                     (rows.len() as u64 == p.ticks)
-                        .then(|| Ok(json!({"initial":initial,"ticks":rows})))
+                        .then(|| Ok(weapon::result(initial.clone(), std::mem::take(&mut rows))))
                 }),
             );
             Ok(Value::Null)
@@ -267,7 +362,8 @@ impl Probes {
                 }
                 let body = state::unit(m, player)?
                     .ok_or_else(|| unavailable("the player has no unit now"))?;
-                Ok((move_state(m, body.addr)?, port))
+                let handle = state::unit_handle(m, p.player)?;
+                Ok((move_state(m, body.addr, handle)?, port))
             })?;
             let start = ctx
                 .at
@@ -295,7 +391,8 @@ impl Probes {
                             let player = state::player(m, p.player)?;
                             let body = state::unit(m, player)?
                                 .ok_or_else(|| unavailable("the biped is gone during capture"))?;
-                            move_state(m, body.addr)
+                            let handle = state::unit_handle(m, p.player)?;
+                            move_state(m, body.addr, handle)
                         })?;
                         row["tick"] = json!(tick);
                         rows.push(row);
@@ -305,7 +402,7 @@ impl Probes {
                         return Some(Err(e));
                     }
                     (rows.len() as u64 == p.ticks)
-                        .then(|| Ok(json!({"initial":initial,"ticks":rows})))
+                        .then(|| Ok(move_result(initial.clone(), std::mem::take(&mut rows))))
                 }),
             );
             Ok(Value::Null)
@@ -542,7 +639,7 @@ mod tests {
             .put_u16(at + l::BIPED_FLAGS, 0)
             .put_f32(at + l::BIPED_SUPPORT_NORMAL + 8, 1.)
             .put_u8(at + l::BIPED_SUPPORT_FLAGS, l::BIPED_SUPPORT_COPIED);
-        let v = move_state(&m, at).unwrap();
+        let v = move_state(&m, at, 0x0a0b_0001).unwrap();
         assert_eq!(v["position"], json!([1., 2., 3.]));
         assert_eq!(v["velocity"], json!([3., 4., -1.]));
         assert_eq!(v["speed"], json!(5.));
@@ -560,7 +657,7 @@ mod tests {
             .put_u16(at + l::BIPED_FLAGS, 1)
             .put_u8(at + l::BIPED_AIRBORNE_TICKS, 7)
             .put_u8(at + l::BIPED_SUPPORT_FLAGS, 0);
-        let v = move_state(&m, at).unwrap();
+        let v = move_state(&m, at, 0x0a0b_0001).unwrap();
         assert_eq!(v["airborne"], json!(true));
         assert_eq!(v["airborne_ticks"], json!(7));
         assert_eq!(v["mode"], json!(2));
@@ -572,8 +669,39 @@ mod tests {
         let mut m = guest_layout::testing::FakeGuest::new();
         m.map(0x4000, 0x600);
         m.put_f32(0x4000 + l::BODY_VELOCITY, f32::NAN);
-        assert!(move_state(&m, 0x4000).is_err());
-        assert!(move_state(&m, 0x9000).is_err());
+        assert!(move_state(&m, 0x4000, 0x0a0b_0001).is_err());
+        assert!(move_state(&m, 0x9000, 0x0a0b_0001).is_err());
+    }
+
+    #[test]
+    fn move_state_has_no_store_key_for_an_object_no_store_holds() {
+        let mut m = guest_layout::testing::FakeGuest::new();
+        m.map(0x4000, 0x600);
+        // A handle no registered report answers for.
+        let v = move_state(&m, 0x4000, 0xdead_0001).unwrap();
+        assert!(v.get("store").is_none());
+    }
+
+    #[test]
+    fn store_fields_become_a_json_object() {
+        use sim_objects::steps::Field;
+        let v = fields_json(&[
+            ("mode", Field::Text("airborne")),
+            ("landing", Field::Bool(true)),
+            ("since_jump", Field::Int(12)),
+            ("scale", Field::Float(0.5)),
+        ]);
+        assert_eq!(v, json!({"mode":"airborne","landing":true,"since_jump":12,"scale":0.5}));
+    }
+
+    #[test]
+    fn move_result_carries_the_model_the_gaps_and_the_rows() {
+        let r = move_result(json!({"mode": 1}), vec![json!({"tick": 5})]);
+        assert_eq!(r["initial"], json!({"mode": 1}));
+        assert_eq!(r["ticks"], json!([{"tick": 5}]));
+        assert!(r["model"].is_string());
+        assert!(r["gaps"]["definition"].is_array());
+        assert!(r["gaps"]["unported"].is_array());
     }
 
     #[test]

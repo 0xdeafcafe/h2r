@@ -148,11 +148,32 @@ fn halo2_sample() -> Bundle {
             let n = (mip_dim(w, m) * mip_dim(h, m)) as usize;
             mips.push(halo2_level(&mut rng, n, 2));
         }
+        // Page 0 has shade layers over its 3 by 2 crop at density 2, with
+        // two mips; page 3 has none.
+        let mut shade = None;
+        if index == 0 {
+            let mut shade_mips: Vec<Vec<Vec<[u8; 2]>>> = Vec::new();
+            for n in [24usize, 6] {
+                let mut level = Vec::new();
+                for _ in 0..2 {
+                    let layer: Vec<[u8; 2]> = (0..n).map(|_| [rng.next() as u8, rng.next() as u8]).collect();
+                    level.push(layer);
+                }
+                shade_mips.push(level);
+            }
+            shade = Some(Shade {
+                crop: [1, 0, 3, 2],
+                width: 6,
+                height: 4,
+                mips: shade_mips,
+            });
+        }
         pages.push(Page {
             index,
             width: w,
             height: h,
             mips,
+            shade,
         });
     }
     Bundle::halo2(manifest, pages)
@@ -243,8 +264,21 @@ fn bundle_round_trips_through_a_file() {
     assert_eq!(back.manifest.basis, Basis::Halo2);
     assert_eq!(back.manifest.suns, b.manifest.suns);
     assert_eq!(back.manifest.state_hash, b.manifest.state_hash);
-    assert_eq!(back.manifest.layers.len(), 2 * 2 * (4 + 2));
+    // Two pages of two mips of six layers, and page 0's two mips of two
+    // shade layers.
+    assert_eq!(back.manifest.layers.len(), 2 * 2 * (4 + 2) + 2 * 2);
     assert_eq!(back.manifest.pages.len(), 2);
+    assert_eq!(back.pages, b.pages);
+    assert_eq!(
+        back.manifest.pages[0].shade,
+        Some(ShadeShape {
+            crop: [1, 0, 3, 2],
+            width: 6,
+            height: 4,
+            mips: 2
+        })
+    );
+    assert_eq!(back.manifest.pages[1].shade, None);
     assert!(back.sh_pages.is_empty() && back.streams.is_empty());
     fs::remove_dir_all(&dir).unwrap();
 }
@@ -345,7 +379,83 @@ fn halo2_bundle_round_trips_a_vertex_stream() {
     let back = Bundle::from_bytes(&b.to_bytes().unwrap()).unwrap();
     assert_eq!(back.streams, b.streams);
     assert_eq!(back.pages, b.pages);
-    assert_eq!(back.manifest.layers.len(), 2 * 2 * 6 + 6);
+    assert_eq!(back.manifest.layers.len(), 2 * 2 * 6 + 2 * 2 + 6);
+}
+
+/// A page's shade layers follow its base mips, mip by mip, a sun each,
+/// at two bytes a texel.
+#[test]
+fn shade_layers_follow_their_page_and_are_named() {
+    let b = Bundle::from_bytes(&halo2_sample().to_bytes().unwrap()).unwrap();
+    let names: Vec<(&str, u64)> = b.manifest.layers[12..16]
+        .iter()
+        .map(|l| (l.name.as_str(), l.bytes))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("p0.m0.shade0", 48),
+            ("p0.m0.shade1", 48),
+            ("p0.m1.shade0", 12),
+            ("p0.m1.shade1", 12)
+        ]
+    );
+    assert_eq!(b.manifest.layers[16].name, "p3.m0.ambient");
+    assert_eq!(b.pages[0].shade.as_ref().unwrap().bytes(), 2 * (48 + 12));
+}
+
+/// A shade layer must sit inside its page at a density the arm knows, or
+/// be one texel; a Halo 3 page has none.
+#[test]
+fn a_shade_layer_of_the_wrong_shape_is_refused() {
+    let shaped = |crop: [u32; 4], width: u32, height: u32| {
+        let mut b = halo2_sample();
+        let s = b.pages[0].shade.as_mut().unwrap();
+        s.crop = crop;
+        s.width = width;
+        s.height = height;
+        let n = (width * height) as usize;
+        let m = ((width >> 1).max(1) * (height >> 1).max(1)) as usize;
+        s.mips = vec![vec![vec![[0; 2]; n]; 2], vec![vec![[0; 2]; m]; 2]];
+        b.to_bytes()
+    };
+    assert!(shaped([1, 0, 3, 2], 6, 4).is_ok());
+    assert!(shaped([0, 0, 4, 2], 32, 16).is_ok());
+    assert!(shaped([1, 0, 3, 2], 1, 1).is_ok(), "one texel");
+    assert!(matches!(shaped([2, 0, 3, 2], 6, 4), Err(BundleError::BadSize(_))), "past the page");
+    assert!(matches!(shaped([1, 0, 3, 2], 9, 6), Err(BundleError::BadSize(_))), "density 3");
+    assert!(matches!(shaped([1, 0, 3, 2], 6, 6), Err(BundleError::BadSize(_))), "not square");
+    assert!(matches!(shaped([1, 0, 3, 2], 48, 32), Err(BundleError::BadSize(_))), "density 16");
+    let mut b = halo2_sample();
+    b.pages[0].shade.as_mut().unwrap().mips[1].pop();
+    assert!(matches!(b.to_bytes(), Err(BundleError::BadSize(_))), "a sun short");
+}
+
+/// "Density per page": a version 2 bundle, written before the shade layer,
+/// is refused by name, and its reason says to bake it again, which the
+/// game's log carries with the bake command (`relight::load_bundle`).
+#[test]
+fn a_version_2_bundle_is_refused_by_name() {
+    let dir = tmp("outdated");
+    let b = halo2_sample();
+    let mut bytes = b.to_bytes().unwrap();
+    bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
+    let err = Bundle::from_bytes(&bytes).unwrap_err();
+    assert!(matches!(err, BundleError::Outdated { found: 2 }), "{err:?}");
+    let text = err.to_string();
+    assert!(text.contains("version 2") && text.contains("bake it again"), "{text}");
+    let path = path_for(&dir, "bloodgulch", 1, &b.manifest.state_hash);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, &bytes).unwrap();
+    assert!(matches!(Bundle::read_manifest(&path), Err(BundleError::Outdated { found: 2 })));
+    assert!(matches!(Bundle::read(&path), Err(BundleError::Outdated { found: 2 })));
+    // A bake of the current layout beside it supersedes it.
+    let mut new = b.clone();
+    new.manifest.state_hash = Sha256::of(b"rebaked");
+    let new_path = path_for(&dir, "bloodgulch", 1, &new.manifest.state_hash);
+    new.write(&new_path).unwrap();
+    assert_eq!(Bundle::superseded(&new_path).unwrap(), vec![path]);
+    fs::remove_dir_all(&dir).unwrap();
 }
 
 #[test]
@@ -428,7 +538,7 @@ fn wrong_magic_version_and_size_are_named() {
     bad[4..8].copy_from_slice(&1u32.to_le_bytes());
     assert!(matches!(
         Bundle::from_bytes(&bad),
-        Err(BundleError::BadVersion { found: 1 })
+        Err(BundleError::Outdated { found: 1 })
     ));
     assert!(matches!(
         Bundle::from_bytes(&bytes[..bytes.len() - 1]),
@@ -484,8 +594,49 @@ fn halo2_texel(ambient: [f32; 3], vectors: [[f32; 3]; 3], sun: [f32; 4]) -> Bund
                 sh: vectors.map(|v| vec![s(v, 0.0)]),
                 suns: vec![vec![s([sun[0], sun[1], sun[2]], sun[3])]],
             }],
+            shade: None,
         }],
     )
+}
+
+/// The arm's shade on the CPU: on the edge one half, a soft texel gives
+/// its `V` back, a page with no shade layer draws `sun.w`, and the filter
+/// between two texels finds an edge between them.
+#[test]
+fn the_drawn_shade_is_rebuilt_from_d_and_p() {
+    use irradiance::{inverse_smoothstep, shade_of, smoothstep, soft_texel, unorm_pack, unorm_pair};
+    assert_eq!(shade_of([0.5, 0.0], 1.0, 0.0), 0.5);
+    assert_eq!(shade_of([0.75, 0.0], 1.0, 0.0), 1.0);
+    assert_eq!(shade_of([0.25, 0.0], 1.0, 0.0), 0.0);
+    // a pixel floor of one shade texel: two shade texels in, half lit
+    let sd = 1.0 / (2.0 * SHADE_SPREAD);
+    assert!((shade_of([0.5 + sd, 0.0], 1.0, 1.0) - 1.0).abs() < 1e-6);
+    assert!((shade_of([0.5 + sd * 0.5, 0.0], 1.0, 1.0) - smoothstep(-1.0, 1.0, 0.5)).abs() < 1e-6);
+    for v in [0.0f32, 0.1, 0.37, 0.5, 0.8, 1.0] {
+        assert!((smoothstep(0.0, 1.0, inverse_smoothstep(v)) - v).abs() < 1e-5, "{v}");
+        assert!((shade_of(soft_texel(v), 1.0, 0.0) - v).abs() < 1e-5, "{v}");
+        let stored = shade_of(unorm_pair(unorm_pack(soft_texel(v))), 1.0, 0.0);
+        assert!((stored - v).abs() < 0.01, "{v}: {stored}");
+    }
+    let mut b = halo2_texel([0.0; 3], [[0.0; 3]; 3], [0.0, 0.0, 1.0, 0.5]);
+    let half = b.drawn_shade(5, 0, [0.5, 0.5], 1.0, 0.0).unwrap();
+    assert!((half - snorm8_unpack(snorm8_pack(0.5))).abs() < 1e-6, "{half}");
+    assert_eq!(b.drawn_shade(5, 1, [0.5, 0.5], 1.0, 0.0), None);
+    // Two shade texels at density 2 over the page's one texel's left
+    // half... the crop is the whole one-texel page: shade texel 0 lit two
+    // shade texels from the edge, texel 1 shaded two from it.
+    let (lit, dark) = (0.5 + 2.0 * sd, 0.5 - 2.0 * sd);
+    b.pages[0].shade = Some(Shade {
+        crop: [0, 0, 1, 1],
+        width: 2,
+        height: 2,
+        mips: vec![vec![vec![unorm_pack([lit, 0.0]), unorm_pack([dark, 0.0]), unorm_pack([lit, 0.0]), unorm_pack([dark, 0.0])]]],
+    });
+    let b = Bundle::from_bytes(&b.to_bytes().unwrap()).unwrap();
+    let at = |u: f32| b.drawn_shade(5, 0, [u, 0.5], 1.0, 0.0).unwrap();
+    assert_eq!((at(0.1), at(0.9)), (1.0, 0.0));
+    assert_eq!(at(0.45), 1.0);
+    assert_eq!(at(0.55), 0.0);
 }
 
 const AT5: Texel = Texel {

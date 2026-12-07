@@ -234,6 +234,10 @@ fn trigger_to_u8(v: f32, deadzone: f32) -> u8 {
     (((v - dz) / (1.0 - dz)) * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
+/// An analog face button counts as pressed from this pressure (XInput's
+/// trigger threshold).
+pub const ANALOG_PRESSED: u8 = 30;
+
 impl HostPadState {
     /// An already calibrated Xbox report, for virtual/composite backends.
     /// Round-trips the full signed axis range without a second deadzone.
@@ -250,6 +254,20 @@ impl HostPadState {
             (HostButton::RightStick, Buttons::RIGHT_THUMB),
         ] {
             state.buttons.set(host, g.buttons.contains(xbox));
+        }
+        // The face buttons and bumpers as digital bits too, from their
+        // pressure: a gate reading `buttons` (the debug menu's A and B, the
+        // free camera's boost) sees a merged or virtual pad as it sees a
+        // physical one (docs/extensions/debug-menu/debug-menu.md).
+        for (host, analog) in [
+            (HostButton::South, AnalogButton::A),
+            (HostButton::East, AnalogButton::B),
+            (HostButton::West, AnalogButton::X),
+            (HostButton::North, AnalogButton::Y),
+            (HostButton::RightBumper, AnalogButton::Black),
+            (HostButton::LeftBumper, AnalogButton::White),
+        ] {
+            state.buttons.set(host, g.analog[analog.index()] >= ANALOG_PRESSED);
         }
         let pressure = g.analog.map(|v| f32::from(v) / 255.0);
         state.analog_buttons = Some(pressure[..6].try_into().expect("six pressures"));
@@ -388,6 +406,22 @@ mod tests {
             };
             assert_eq!(HostPadState::from_gamepad(g).to_gamepad(&cfg(), true), g);
         }
+    }
+
+    #[test]
+    fn a_calibrated_report_carries_its_face_buttons_and_bumpers_as_bits() {
+        let mut g = Gamepad::default();
+        g.analog[AnalogButton::A.index()] = 255;
+        g.analog[AnalogButton::B.index()] = ANALOG_PRESSED;
+        g.analog[AnalogButton::Y.index()] = ANALOG_PRESSED - 1;
+        g.analog[AnalogButton::White.index()] = 200;
+        let s = HostPadState::from_gamepad(g);
+        assert!(s.buttons.contains(HostButton::South), "A");
+        assert!(s.buttons.contains(HostButton::East), "B at the threshold");
+        assert!(!s.buttons.contains(HostButton::North), "Y under it");
+        assert!(s.buttons.contains(HostButton::LeftBumper), "White is the left bumper");
+        assert!(!s.buttons.contains(HostButton::RightBumper));
+        assert_eq!(s.to_gamepad(&cfg(), true), g, "the pressure still wins");
     }
 
     #[test]

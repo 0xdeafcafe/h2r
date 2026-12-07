@@ -1,5 +1,10 @@
 //! World: make a vehicle or an object a few steps in front of the local
-//! player.
+//! player, switch the structure BSP, and the AI cheats (AI off, Hidden
+//! from AI).
+//!
+//! Switch BSP lists the scenario's structure BSPs (`sim.bsps`) and
+//! switches to the pick as HaloScript's `switch_bsp` does
+//! (`sim.bsp.switch`): a host write, refused in a co-op session.
 //!
 //! Each picker lists the loaded map's tags of a group (`edit.tags`) and
 //! spawns the pick (`sim.spawn`) ahead of the player, found from
@@ -13,9 +18,12 @@
 
 use serde_json::json;
 
-use super::method::{EDIT_TAGS, SIM_SESSION, SIM_SPAWN, SIM_VIEW};
-use super::{get, local_player, nothing, problem, tag_entries, tag_toast, writes_blocked};
-use crate::model::{Answer, Call, Row, Section};
+use super::method::{CHEAT_LIST, EDIT_TAGS, SIM_BSP_SWITCH, SIM_BSPS, SIM_SESSION, SIM_SPAWN, SIM_VIEW, STATUS};
+use super::{at_menu, cheats, get, local_player, nothing, problem, tag_entries, tag_toast, writes_blocked};
+use crate::model::{Answer, Call, Row, Section, text};
+
+/// The cheats on this page, not the Player page's.
+pub(super) const AI_CHEATS: [&str; 2] = ["ai_off", "hidden"];
 
 /// World units ahead of the player: a vehicle needs room.
 const VEHICLE_AHEAD: f64 = 5.0;
@@ -39,14 +47,20 @@ pub fn section() -> Section {
     Section {
         id: "world".into(),
         title: "World".into(),
-        about: "spawn vehicles and objects in front of you".into(),
-        calls: vec![Call::bare(SIM_SESSION)],
+        about: "spawn vehicles and objects, switch the BSP, AI off".into(),
+        calls: vec![Call::bare(SIM_SESSION), Call::bare(CHEAT_LIST), Call::bare(STATUS)],
         rows: world_rows,
     }
 }
 
 pub fn pages() -> Vec<Section> {
     let mut out = vec![Section {
+        id: "world/bsp".into(),
+        title: "Switch BSP".into(),
+        about: "the scenario's structure BSPs; select one to load it".into(),
+        calls: vec![Call::bare(SIM_BSPS), Call::bare(SIM_SESSION)],
+        rows: bsp_rows,
+    }, Section {
         id: "world/objects".into(),
         title: "Spawn object".into(),
         about: "weapons, equipment, scenery, crates, machines, creatures".into(),
@@ -82,11 +96,45 @@ fn world_rows(a: &[Answer]) -> Vec<Row> {
     let off = writes_blocked(a, 0);
     let mut vehicles = Row::open("Spawn vehicle", KINDS[0].0);
     let mut objects = Row::open("Spawn object", "world/objects");
-    if let Some(why) = off {
+    let mut bsp = Row::open("Switch BSP", "world/bsp");
+    let menu = at_menu(a, 2);
+    if let Some(why) = off.or_else(|| menu.clone()) {
         vehicles = vehicles.disabled(why.clone());
-        objects = objects.disabled(why);
+        objects = objects.disabled(why.clone());
+        bsp = bsp.disabled(why);
     }
-    vec![vehicles, objects]
+    let mut out = vec![vehicles, objects, bsp];
+    match get(a, 1) {
+        Ok(v) => out.extend(cheats::rows(&v, &AI_CHEATS, menu.as_deref())),
+        Err(e) => out.push(problem("AI", e)),
+    }
+    out
+}
+
+/// Each structure BSP of the scenario, the loaded one marked.
+fn bsp_rows(a: &[Answer]) -> Vec<Row> {
+    let v = match get(a, 0) {
+        Ok(v) => v,
+        Err(e) => return vec![problem("BSPs", e)],
+    };
+    let off = writes_blocked(a, 1);
+    let count = v["count"].as_i64().unwrap_or(0);
+    if count <= 0 {
+        return nothing("No BSPs", "start a level first");
+    }
+    let loaded = v["loaded"].as_i64().unwrap_or(-1);
+    (0..count)
+        .map(|i| {
+            let label = if i == loaded { format!("BSP {i} (loaded)") } else { format!("BSP {i}") };
+            let row = Row::action(label, Call::new(SIM_BSP_SWITCH, json!({ "bsp": i })))
+                .on_ok(|v| format!("switched to BSP {}", text(&v["to"])))
+                .about("loads it as the script's switch_bsp does; the game switches at its next switch point");
+            match &off {
+                Some(why) => row.disabled(why.clone()),
+                None => row,
+            }
+        })
+        .collect()
 }
 
 fn object_rows(a: &[Answer]) -> Vec<Row> {
@@ -160,12 +208,29 @@ mod tests {
         let rows = page(&mut g, "world");
         assert_eq!(rows[0].edit, Edit::Open("world/vehicles".into()));
         assert_eq!(rows[1].edit, Edit::Open("world/objects".into()));
+        assert_eq!(rows[2].edit, Edit::Open("world/bsp".into()));
+        let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["Spawn vehicle", "Spawn object", "Switch BSP", "AI off", "Hidden from AI"]);
         let objs = page(&mut g, "world/objects");
         let labels: Vec<_> = objs.iter().map(|r| r.label.as_str()).collect();
         assert_eq!(
             labels,
             ["Weapons", "Equipment", "Scenery", "Crates", "Machines", "Creatures"]
         );
+    }
+
+    #[test]
+    fn switch_bsp_lists_each_bsp_and_marks_the_loaded_one() {
+        let mut g = Game::default();
+        let rows = page(&mut g, "world/bsp");
+        let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["BSP 0", "BSP 1 (loaded)", "BSP 2"]);
+        let Edit::Action(call) = &rows[2].edit else { panic!("an action") };
+        assert_eq!(*call, Call::new("sim.bsp.switch", json!({"bsp": 2})));
+        let result = g.call(call).unwrap();
+        assert_eq!((rows[2].on_ok.unwrap().0)(&result), "switched to BSP 2");
+        let mut g = Game { kind: "coop_host", ..Game::default() };
+        assert!(page(&mut g, "world/bsp").iter().all(|r| r.disabled.is_some()));
     }
 
     #[test]
