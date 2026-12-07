@@ -2018,6 +2018,20 @@ fn number_field(ui: &Ui, id: &str, width: f32, drag: impl FnOnce(&str) -> bool, 
 /// A float field: drag to change by `speed` a point, or type; the value
 /// left-aligned with `decimals` places.
 pub fn number_f32(ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decimals: usize) -> bool {
+    number_f32_shown(ui, id, v, width, speed, decimals, None)
+}
+
+/// [`number_f32`] that shows `shown` at rest in place of the number (a
+/// multi-selection's "Mixed"); typing or dragging edits the number.
+pub fn number_f32_shown(
+    ui: &Ui,
+    id: &str,
+    v: &mut f32,
+    width: f32,
+    speed: f32,
+    decimals: usize,
+    shown: Option<&str>,
+) -> bool {
     let format = format!("%.{decimals}f");
     let cell = std::cell::RefCell::new(v);
     number_field(
@@ -2032,7 +2046,7 @@ pub fn number_f32(ui: &Ui, id: &str, v: &mut f32, width: f32, speed: f32, decima
                 Err(_) => drag.build(ui, &mut **v),
             }
         },
-        || format!("{:.*}", decimals, **cell.borrow()),
+        || shown.map_or_else(|| format!("{:.*}", decimals, **cell.borrow()), str::to_owned),
     )
 }
 

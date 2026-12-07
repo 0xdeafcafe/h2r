@@ -32,6 +32,7 @@ mod toolbar;
 mod blockout;
 pub(crate) mod tool_options;
 pub(crate) mod inspector;
+mod props;
 mod areas;
 mod layers;
 pub mod map_list;
