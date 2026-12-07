@@ -1063,6 +1063,14 @@ impl Play {
         }
     }
 
+    /// The game is over (Stop, or it ended on its own): the World draws the
+    /// map again and the input goes back to Studio
+    /// (docs/apps/studio/game-view.md, "In the viewport").
+    pub(crate) fn back_to_map(app: &mut App) {
+        app.frame.world.asked = crate::app::world::Source::Draft;
+        app.pairing.input.request_release();
+    }
+
     /// End the game this editor started.
     pub fn stop_game(&mut self, app: &mut App) {
         if let Some(mut c) = self.child.take() {
@@ -1176,6 +1184,7 @@ impl Play {
             }
             self.child = None;
             self.child_gone(app);
+            Self::back_to_map(app);
         }
         self.announce_own_game(app);
         self.reconnect(app, now);
@@ -1297,7 +1306,10 @@ impl Play {
                         app.error(why);
                     }
                 }
-                Request::Stop => self.stop_game(app),
+                Request::Stop => {
+                    self.stop_game(app);
+                    Self::back_to_map(app);
+                }
                 Request::StartPackage(preview) => {
                     let launch = self.prepare_launch(app, None, Some(&preview));
                     if let Err(why) = launch.and_then(|launch| self.run_preview(app, launch, Some(preview))) {

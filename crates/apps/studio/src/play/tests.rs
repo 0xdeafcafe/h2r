@@ -1917,3 +1917,34 @@ fn a_loading_game_still_reports_its_load_and_refusals_stay_quiet() {
         "a load refusal is not a problem: {said:?}"
     );
 }
+
+/// **End test** and the Stop request give the World back to the map: the
+/// live view is off, the picture is no longer shown and the input is
+/// Studio's (docs/apps/studio/game-view.md, "In the viewport").
+#[test]
+fn stop_returns_the_world_to_the_map() {
+    use crate::app::world::Source;
+    let (_t, _game, mut app, mut play) = paired("stop-to-map", "example", SessionKind::Local);
+    app.frame.world.asked = Source::Game;
+    app.pairing.input.request_capture();
+    play.request(Request::Stop);
+    play.update(&mut app);
+    assert_eq!(app.frame.world.asked, Source::Draft);
+    assert_eq!(app.world_shown().source, Source::Draft);
+    assert!(!app.pairing.input.captured(), "the input goes back to Studio");
+}
+
+/// Run mission and Start round start Studio's own game: with a game someone
+/// else started connected they refuse, and never take it over.
+#[test]
+fn run_mission_never_attaches_to_a_strangers_game() {
+    let (_t, game, mut app, mut play) = paired("no-stranger", "example", SessionKind::Local);
+    let stranger = Endpoint::Unix(game.path.clone());
+    let kept = app.pairing.resolver.current().cloned();
+    play.request(Request::StartOwn);
+    play.update(&mut app);
+    assert!(play.child.is_none(), "no game of Studio's was started");
+    assert_eq!(play.endpoint(), Some(&stranger));
+    assert_eq!(app.pairing.resolver.current(), kept.as_ref());
+    assert!(app.pairing.resolver.may_stop().is_err(), "Studio may not end a game it did not start");
+}
