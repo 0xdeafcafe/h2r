@@ -1237,39 +1237,3 @@ fn level_sandbox_mix_has_its_own_image_id_and_builds_each_axis_from_its_sandbox(
     let b = fx.assemble("a10", &mixed("bb", "bb", "bb", "aa", "aa", "bb")).unwrap();
     assert_eq!(b.entry.unwrap().health, "halo2");
 }
-
-/// A retail level's image under any sandbox carries the native map's header
-/// checksum, so the bundle's state hash is the same under native and a mix
-/// (`level_packs::lightmap_recipe::state_hash` takes the header checksum).
-#[test]
-fn level_sandbox_an_image_takes_the_native_maps_header_checksum() {
-    use level_packs::lightmap_recipe::{self as recipe, StateInputs};
-    let mut native = vec![0u8; 0x800];
-    native[0x2d0..0x2d4].copy_from_slice(&0xfeed_beef_u32.to_le_bytes());
-    let word = |i: &[u8]| u32::from_le_bytes(i[0x2d0..0x2d4].try_into().unwrap());
-    let recipe_ = recipe::Recipe::default();
-    let hash = |image: &[u8]| {
-        recipe::state_hash(&StateInputs {
-            recipe: &recipe_,
-            map_checksum: word(image),
-            structure_checksum: 7,
-            lights: &[],
-            version: recipe::BAKE_VERSION,
-        })
-    };
-    // Two images of the same level, each with its own content checksum.
-    let mut under_native = vec![0u8; 0x900];
-    under_native[0x2d0] = 1;
-    let mut under_mix = vec![0u8; 0x900];
-    under_mix[0x2d0] = 2;
-    assert_ne!(hash(&under_native), hash(&under_mix));
-    stamp_native_checksum(&mut under_native, Some(&native));
-    stamp_native_checksum(&mut under_mix, Some(&native));
-    assert_eq!(word(&under_mix), 0xfeed_beef);
-    assert_eq!(hash(&under_native), hash(&under_mix));
-    // No native header: the image keeps its own.
-    let mut own = vec![0u8; 0x900];
-    own[0x2d0] = 3;
-    stamp_native_checksum(&mut own, None);
-    assert_eq!(word(&own), 3);
-}

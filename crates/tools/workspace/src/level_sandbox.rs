@@ -74,7 +74,7 @@ pub use vfs::level_map::NATIVE;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 9;
+pub const SANDBOX_BUILD_VERSION: u32 = 8;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -595,9 +595,6 @@ pub fn build_file(
             return Err(fail(&"patching the locale descriptor moved the raw resources"));
         }
     }
-    if level.halo1.is_none() {
-        stamp_native_checksum(&mut bytes, level.header.as_deref());
-    }
     let bound = map::writer::max_metadata_size(level.cache_type).map_err(|e| fail(&e))?;
     if layout.memory_size > bound {
         return Err(fail(&format!(
@@ -626,25 +623,6 @@ pub fn build_file(
         formats,
         homes,
     })
-}
-
-/// Where a map's header holds its checksum.
-const HEADER_CHECKSUM: usize = 0x2d0;
-
-/// Gives a retail Halo 2 level's image the checksum of the native map
-/// (`native`, the header the store kept of it): a level's identity for the
-/// lightmap bundles is its native map's header checksum, so a bake under
-/// one sandbox and a game under another take the same bundle
-/// (docs/engine/native-render/lighting/gpu-lightmaps.md, "Install"). The
-/// image's own content checksum is not the identity; nothing validates it
-/// on load.
-pub fn stamp_native_checksum(image: &mut [u8], native: Option<&[u8]>) {
-    let Some(word) = native.and_then(|h| h.get(HEADER_CHECKSUM..HEADER_CHECKSUM + 4)) else {
-        return;
-    };
-    if let Some(at) = image.get_mut(HEADER_CHECKSUM..HEADER_CHECKSUM + 4) {
-        at.copy_from_slice(word);
-    }
 }
 
 /// What [`settle`] made.
