@@ -841,6 +841,20 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::MODEL_GRIP_DRAFT => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
+        // The sweep's invented kit (a biped, four weapons), as court.map;
+        // the result's example reads sweep 1.
+        m::CHECK_SWEEP | m::CHECK_SWEEP_RESULT => {
+            super::sweep::tests::open_sweep_map(app, &t.path("court.map"));
+            if name == m::CHECK_SWEEP_RESULT {
+                let out = t.path("out/first");
+                call(
+                    api,
+                    app,
+                    m::CHECK_SWEEP,
+                    json!({"kind": "held-weapons", "subject": "chief", "tier": "draft", "map": "court", "out": out.display().to_string()}),
+                );
+            }
+        }
         // The invented two-bone model and its graph, as pose.map; the
         // face preview's example poses its biped.
         m::ANIM_LIST | m::ANIM_POSE | m::SOUND_FACE => {

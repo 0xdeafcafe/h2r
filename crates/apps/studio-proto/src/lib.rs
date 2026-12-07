@@ -364,6 +364,10 @@ pub mod method {
 
     // Every content check in one list (api/checks.rs).
     pub const CHECK_RUN: &str = "check.run";
+    // One check over many items, as a job (api/sweep.rs).
+    pub const CHECK_SWEEP: &str = "check.sweep";
+    pub const CHECK_SWEEP_RESULT: &str = "check.sweep.result";
+    pub const CHECK_SWEEP_KINDS: &str = "check.sweep.kinds";
 
     pub const SCENARIO_BLOCKS: &str = "scenario.blocks";
     pub const SCENARIO_LIST: &str = "scenario.list";
