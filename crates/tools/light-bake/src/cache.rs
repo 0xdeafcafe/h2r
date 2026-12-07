@@ -12,9 +12,11 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 /// [`TRACE_SINCE`] is refused by name and traced again. Version 10 added
 /// the fit's albedo gain ([`Baseline::gain`]), which the live sun's bounce
 /// file takes its bounce colours from (`live`); version 11 the fill alone
-/// ([`Baseline::fill`]), which the bake adds to its pages. A version 9 or
-/// 10 cache keeps its trace and is fitted again.
-pub const VERSION: u32 = 11;
+/// ([`Baseline::fill`]), which the bake adds to its pages; version 12 the
+/// placed lights' fitted scales ([`Baseline::lights`]), which the bake
+/// lights its texels with. A version 9 to 11 cache keeps its trace and is
+/// fitted again.
+pub const VERSION: u32 = 12;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
@@ -57,6 +59,10 @@ pub struct Baseline {
     /// fitted sources leave under retail, with its bounce. Part of
     /// `receivers`; the bake adds it to its pages ([`Baseline::page_fill`]).
     pub fill: Vec<V3>,
+    /// The fitted scale of each placed light definition (`Group::Light`,
+    /// `Sources::definitions`' order): its direct light on a surface facing
+    /// it at a share of 1 (`transport::light_share`).
+    pub lights: Vec<V3>,
 }
 
 impl Baseline {
@@ -74,16 +80,31 @@ impl Baseline {
         (s, g)
     }
 
+    /// The fitted scale of each of `definitions` placed light definitions,
+    /// from the fit's `scales`: zero for one the fit has none of.
+    pub fn light_scales(scales: &[(crate::Group, V3)], definitions: usize) -> Vec<V3> {
+        let mut l = vec![[0.0; 3]; definitions];
+        for &(group, v) in scales {
+            if let crate::Group::Light(k) = group
+                && let Some(o) = l.get_mut(k as usize)
+            {
+                *o = v;
+            }
+        }
+        l
+    }
+
     /// The light the bake's paths take, in page units (gpu-lightmaps.md,
     /// "Units"): the fitted sky times `sky_gain`, the surfels and the glows
-    /// over `255 pi`, the suns over 255, and the fit's transfer.
+    /// over `255 pi`, the suns and the placed lights over 255, and the
+    /// fit's transfer.
     ///
     /// The solve's sky, surfels and emission are exitance: a receiver's
     /// light is its links' weighted sum, the weights summing to 1, so a
     /// receiver open to a sky of value `S` gathers `S`. A path's are
     /// radiance, a texel's irradiance `pi` times their mean
-    /// (`accumulate`), so they take the solve's over `pi`. A sun's scale
-    /// is irradiance on a surface facing it, in both.
+    /// (`accumulate`), so they take the solve's over `pi`. A sun's and a
+    /// placed light's scale is irradiance on a surface facing it, in both.
     pub fn page_light(&self, sky_gain: f32) -> PageLight {
         let units = |v: &[V3], gain: f32| -> Vec<V3> { v.iter().map(|c| c.map(|x| x * gain * PAGE_UNIT)).collect() };
         let radiance = 1.0 / std::f32::consts::PI;
@@ -92,6 +113,7 @@ impl Baseline {
             surfels: units(&self.surfels, radiance),
             suns: units(&self.suns, 1.0),
             glows: units(&self.glows, radiance),
+            lights: units(&self.lights, 1.0),
             transfer: if self.transfer_gamma { Transfer::Gamma22 } else { Transfer::Linear },
         }
     }
@@ -117,6 +139,8 @@ pub struct PageLight {
     pub surfels: Vec<V3>,
     pub suns: Vec<V3>,
     pub glows: Vec<V3>,
+    /// Each placed light definition's strength (`Baseline::lights`).
+    pub lights: Vec<V3>,
     pub transfer: Transfer,
 }
 
@@ -222,6 +246,8 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
     w.f32(b.gain);
     w.u32(b.fill.len() as u32);
     b.fill.iter().for_each(|v| w.v3(*v));
+    w.u32(b.lights.len() as u32);
+    b.lights.iter().for_each(|v| w.v3(*v));
     w.0
 }
 
@@ -345,17 +371,20 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
         sky: r.many(|r| r.v3())?,
         ..Baseline::default()
     };
-    // Version 9 ends after its glows, version 10 after its gain: neither
-    // kept the fill apart, so their fit runs again on the trace.
+    // Version 9 ends after its glows, version 10 after its gain, version
+    // 11 after its fill: none kept the placed lights' scales, so their fit
+    // runs again on the trace.
     let suns = r.many(|r| r.v3())?;
     let glows = r.many(|r| r.v3())?;
     let gain = if version >= 10 { r.f32()? } else { 1.0 };
+    let fill = if version >= 11 { r.many(|r| r.v3())? } else { Vec::new() };
     let baseline = if version == VERSION {
         Some(Baseline {
             suns,
             glows,
             gain,
-            fill: r.many(|r| r.v3())?,
+            fill,
+            lights: r.many(|r| r.v3())?,
             ..baseline
         })
     } else {

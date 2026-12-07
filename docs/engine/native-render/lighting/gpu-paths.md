@@ -19,7 +19,7 @@ submission:
 | Kernel | Does |
 |---|---|
 | `generate` | a path a texel: the footprint point, the R2 point and the stream of `paths::sample`, from the texel's key (`paths::texel_key`) |
-| trace, `shade` (three rounds) | the hit's glow and albedo (`Look`), a shadow ray to each sun's disc and to one chosen light with the light it would bring held aside, the bounce; a miss takes the sky's bin, the third hit the surfel tail |
+| trace, `shade` (three rounds) | the hit's glow and albedo (`Look`), a shadow ray to each sun's disc and to one chosen placed light (its gel left out: the blob carries none) with the light it would bring held aside, the bounce; a miss takes the sky's bin, the third hit the surfel tail |
 | trace, `resolve` (the first two rounds) | adds the held light of each shadow ray that met nothing |
 | `emit` | each path's direction in the tangent frame, radiance and buried flag, read back |
 
@@ -145,8 +145,9 @@ its own submission.
 
 `bsp::Phases` times each step and `h2 lighting lightmaps` prints them
 after each BSP (`phases, memory <profile>: setup …, raster …, receivers …,
-sun …, paths …, cpu paths …, shade …, finish …, waited …, settle …; N
-groups`). Above `low`, shade, CPU paths and finish run beside the next
+sun …, paths …, cpu paths …, placed …, shade …, finish …, waited …, settle …; N
+groups`; `placed` is the placed lights' direct light at the texels,
+`placed::apply`). Above `low`, shade, CPU paths, placed lights and finish run beside the next
 group, so the steps sum past the bake's seconds and `waited` is what the
 next group stood waiting for them.
 
