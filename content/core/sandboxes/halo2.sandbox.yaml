@@ -59,6 +59,9 @@ roles:
   equipment.regenerator:     none
   # Halo 3's Elephant, a mobile base: nothing like it here.
   vehicle.elephant:          none
+  # Halo 3's detached turrets: Halo 2 has no detach.
+  weapon.turret.machinegun:  none
+  weapon.turret.plasma:      none
 characters:
   # Campaign casts: the biped and, where Halo 2 has one, the char it fights
   # as. The char's behaviour is Halo 2's in every sandbox.
@@ -91,6 +94,7 @@ aliases:
   # Halo 3 weapons and grenades with no counterpart here, sent to the
   # nearest by role (halo3.sandbox.yaml).
   weapon.missile.pod:        weapon.rocket.launcher
+  weapon.smg:                weapon.rifle.automatic
   weapon.mauler:             weapon.shotgun
   weapon.spiker:             weapon.plasma.rifle
   weapon.gravity.hammer:     weapon.energy.sword

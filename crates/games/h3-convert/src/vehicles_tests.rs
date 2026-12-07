@@ -546,6 +546,45 @@ fn a_vehicle_of_another_type_has_the_extension_at_its_defaults() {
     assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
 }
 
+/// Fields Halo 3 has under the same name and unit are carried into the
+/// root; one it lacks keeps the template's.
+#[test]
+fn the_shared_vehicle_fields_carry_when_halo_3_has_them() {
+    let mut src = source();
+    src.root.extend(fields(VEHICLE_FIELDS, &[("maximum_flipping_angular_velocity", num(4.5)), ("blur_speed", num(7.0))]));
+    src.root.remove("crouch_transition_time");
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(float(&r, "maximum_flipping_angular_velocity"), 4.5);
+    assert_eq!(float(&r, "blur_speed"), 7.0);
+}
+
+/// A drive number Halo 2 stands still or divides on, at zero in Halo 3's
+/// block, is named and left at the template's; a good one is not.
+#[test]
+fn a_drive_that_could_not_move_is_named_and_keeps_the_template() {
+    let jeep = DRIVE_FIELDS.iter().find(|(b, _)| *b == "human_jeep_type").unwrap().1;
+    let good = fields(jeep, &[
+        ("engine_moment", num(2000.0)),
+        ("engine_maximum_angular_velocity", num(6.0)),
+        ("wheel_circumferance", num(5.0)),
+    ]);
+    assert!(drive_problems("human_jeep_type", &good).is_empty());
+    let mut bad = good.clone();
+    bad.insert("wheel_circumferance".into(), num(0.0));
+    assert_eq!(drive_problems("human_jeep_type", &bad), vec!["wheel_circumferance"]);
+    assert!(drive_problems("turret_type", &bad).is_empty(), "a turret does not drive");
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let mut src = source();
+    src.drive = bad;
+    let (_, losses) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    assert!(losses.iter().any(|l| l.contains("wheel_circumferance is not above zero")), "{losses:?}");
+    src.gears = Vec::new();
+    let (_, losses) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    assert!(losses.iter().any(|l| l.contains("has no gears")), "{losses:?}");
+}
+
 // ---- the disc -------------------------------------------------------------------
 
 /// A Halo 2 template of each vehicle type, made from the definition (the
