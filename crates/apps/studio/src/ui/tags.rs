@@ -365,7 +365,9 @@ fn path_row(
     ui.same_line();
     ui.align_text_to_frame_padding();
     ui.text_disabled(&facts);
-    let editor = app.browsing().is_none();
+    // A browsed map's tags open read-only, so their own editors stay shut;
+    // its scenario still opens, as the map itself (`dedicated_editor`).
+    let editor = app.browsing().is_none() || t.group.0 == *b"scnr";
     tag_actions(ui, app, st, t, address, editor, dialogs, actions);
 }
 
@@ -497,8 +499,14 @@ fn dedicated_editor(
     enabled: bool,
     actions: &mut Vec<Action>,
 ) {
-    let _off = ui.begin_disabled_with_cond(!enabled);
-    if !ui.button(label) {
+    let clicked = {
+        let _off = ui.begin_disabled_with_cond(!enabled);
+        ui.button(label)
+    };
+    if !enabled {
+        ui.set_item_tooltip("This map is open to browse its tags: open it as a map to edit here");
+    }
+    if !clicked {
         return;
     }
     if matches!(address, Address::Tag { key, .. } if key.group.0 == *b"scnr")
