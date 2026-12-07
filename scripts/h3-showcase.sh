@@ -34,8 +34,12 @@ for phase in $phases; do
         : "${H2_DISC:?path to the Halo 2 disc}" "${H2_IMAGE:?prebuilt image directory}"
         sock="$out/$phase.sock"
         rm -f "$sock"
+        # The preset alone leaves the six axes unlocked at native: write them all.
+        sd="$out/settings"; mkdir -p "$sd"
+        { printf '[game]\nsandbox = "halo3"\n'
+          for a in hud weapons vehicles bipeds gameplay campaign; do printf '"sandbox.%s" = "halo3"\n' "$a"; done; } >"$sd/settings.toml"
         H2_OPT=${H2_OPT:-2} H2_LEVEL=$phase "$h2bin" serve "$H2_DISC" --out "$H2_IMAGE" \
-            ${H2_DATA:+--data "$H2_DATA"} --set game.sandbox=halo3 --socket "$sock" \
+            ${H2_DATA:+--data "$H2_DATA"} --settings "$sd" --socket "$sock" \
             >"$out/$phase-serve.log" 2>&1 &
         pid=$!
     fi
