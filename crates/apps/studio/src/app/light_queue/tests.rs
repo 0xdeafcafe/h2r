@@ -267,6 +267,30 @@ fn cancelling_the_queue_stops_the_job_and_drops_the_rest() {
     assert!(!app.light_bake.queue.active());
 }
 
+/// The lens's Cancel names the running item's job: it cancels the whole
+/// queue, and nothing starts again however often the frame pumps.
+#[cfg(unix)]
+#[test]
+fn cancelling_the_running_job_of_a_queue_starts_nothing_again() {
+    let t = tempfile::tempdir().unwrap();
+    let mut app = app_with(t.path(), "echo \"lightmaps: $3 BSP 0: baking at standard\"\nsleep 30");
+    app.light_queue_start(plan(&["a", "b", "c"])).unwrap();
+    let job = app.light_bake.queue.items[0].job.unwrap();
+    app.light_bake_cancel(job).unwrap();
+    for _ in 0..40 {
+        app.light_queue_tick();
+        app.light_bake_auto_tick(1_000_000);
+        app.light_bake_settle();
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let q = &app.light_bake.queue;
+    assert!(!q.active());
+    assert!(q.items.iter().all(|i| i.state == ItemState::Cancelled), "{:?}", q.items);
+    assert!(!app.light_bake_running(), "no job is running");
+    let args = std::fs::read_to_string(t.path().join("args")).unwrap();
+    assert_eq!(args.matches("--\n").count(), 1, "one child was ever started: {args}");
+}
+
 #[cfg(unix)]
 #[test]
 fn the_queue_waits_for_a_bake_that_is_running_and_the_background_bake_waits_for_the_queue() {

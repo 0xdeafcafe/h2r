@@ -159,7 +159,7 @@ impl Runner for JobRunner<'_> {
     }
 
     fn cancel(&mut self, run: u64) {
-        let _ = self.0.light_bake_cancel(run);
+        let _ = self.0.light_bake_stop(run);
     }
 }
 
