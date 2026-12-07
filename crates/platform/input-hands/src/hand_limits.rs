@@ -10,10 +10,10 @@
 
 use crate::hand_aim::rotate;
 
-/// The limits in force (`frame_types::vr_tuning`; the defaults are the values
+/// The limits in force (`vr_tuning`; the defaults are the values
 /// this file held as constants).
-fn tune() -> frame_types::vr_tuning::Limits {
-    frame_types::vr_tuning::get().limits
+fn tune() -> vr_tuning::Limits {
+    vr_tuning::get().limits
 }
 
 /// `x` clamped from above at `limit` with an easing knee: `x` for

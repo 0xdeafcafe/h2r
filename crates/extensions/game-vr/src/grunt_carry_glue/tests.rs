@@ -2,8 +2,8 @@
 //! and the real authority and carry machine.
 
 use super::*;
-use input::hand_admit::{Admission, Sample};
-use input::hands::{Hand, Pose};
+use input_hands::hand_admit::{Admission, Sample};
+use input_hands::hands::{Hand, Pose};
 
 const GRUNT: u32 = 0x0042_0007;
 const MARINE: u32 = 0x0043_0008;
@@ -367,7 +367,7 @@ fn outside_a_campaign_the_grab_is_refused() {
             .authority
             .log()
             .iter()
-            .any(|l| l.outcome == Outcome::Rejected(input::hand_command::Reason::Illegal))
+            .any(|l| l.outcome == Outcome::Rejected(input_hands::hand_command::Reason::Illegal))
     );
 }
 

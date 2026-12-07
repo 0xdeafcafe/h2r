@@ -40,15 +40,15 @@ use gfx::renderer::RenderScale;
 /// `frame_types::world_scale`.
 pub const WORLD_UNIT_M: f32 = frame_types::world_scale::BASE_UNIT_M;
 
-/// The HUD plane in force (`frame_types::vr_tuning`, set by `content/vr`; the
+/// The HUD plane in force (`vr_tuning`, set by `content/vr`; the
 /// defaults are the values this file held as constants).
-fn hud_t() -> frame_types::vr_tuning::Hud {
-    frame_types::vr_tuning::get().hud
+fn hud_t() -> vr_tuning::Hud {
+    vr_tuning::get().hud
 }
 
-/// The scope look in force (`frame_types::vr_tuning`).
-fn scope_t() -> frame_types::vr_tuning::Scope {
-    frame_types::vr_tuning::get().scope
+/// The scope look in force (`vr_tuning`).
+fn scope_t() -> vr_tuning::Scope {
+    vr_tuning::get().scope
 }
 
 /// The unzoomed vertical field of view the zoom level is read against:
@@ -479,8 +479,8 @@ pub fn latch() -> Option<ImmersivePose> {
 pub(crate) fn latch_for_draw(menu_up: bool, main_menu_scene: bool) -> Option<Drawn> {
     let mut state = lock();
     // The main menu is a panel like Pause unless the tuning turns that off
-    // (`frame_types::vr_tuning::Menu::panel`).
-    let main_menu = state.sample.is_some() && main_menu_scene && !frame_types::vr_tuning::get().menu.panel;
+    // (`vr_tuning::Menu::panel`).
+    let main_menu = state.sample.is_some() && main_menu_scene && !vr_tuning::get().menu.panel;
     // The retail menu runs its director with the cinematic bit set. Its
     // world view owns immersion, while UI-only menu scenes stay floating.
     let cinematic = !main_menu && (state.cinematic || state.menu || menu_up);
@@ -844,7 +844,7 @@ impl HeadSpeed {
 /// side: the head's angular `speed` (radians a second) over the headset's
 /// reprojection latency, within the tuning's floor and ceiling
 /// (`vr_tuning::Cull`).
-pub fn reprojection_margin(speed: f32, cull: &frame_types::vr_tuning::Cull) -> f32 {
+pub fn reprojection_margin(speed: f32, cull: &vr_tuning::Cull) -> f32 {
     let (lo, hi) = (cull.floor_deg.to_radians(), cull.ceiling_deg.to_radians());
     let m = if speed.is_finite() { speed.max(0.0) * cull.latency_ms * 1e-3 } else { hi };
     m.max(lo).min(hi.max(lo))
@@ -857,7 +857,7 @@ pub fn head_angular_speed() -> f32 {
 
 /// [`reprojection_margin`] for the head's speed now and the tuning in force.
 pub fn current_margin() -> f32 {
-    reprojection_margin(head_angular_speed(), &frame_types::vr_tuning::get().cull)
+    reprojection_margin(head_angular_speed(), &vr_tuning::get().cull)
 }
 
 /// One camera whose frustum holds both eyes' frusta: looking along the
@@ -1330,7 +1330,7 @@ pub fn begin_eye_draw(eyes: [RenderCamera; 2], immersive: bool) -> u64 {
     let margin = current_margin();
     let cull = immersive.then(|| crate::camera::margin_camera_clamped(cover, margin));
     if immersive {
-        crate::vr_cull::note_draw(crate::vr_cull::over_ceiling(head_angular_speed(), &frame_types::vr_tuning::get().cull));
+        crate::vr_cull::note_draw(crate::vr_cull::over_ceiling(head_angular_speed(), &vr_tuning::get().cull));
     }
     let mut s = lock();
     s.eye_draws += 1;
@@ -2402,11 +2402,11 @@ mod tests {
         assert!(main_menu(), "the world scene must carry the menu stamp");
         let panel = latch_for_draw(true, true).unwrap();
         assert!(!panel.main_menu && panel.cinematic, "the main menu is a panel, drawn flat, by default");
-        let mut tuning = frame_types::vr_tuning::VrTuning::default();
+        let mut tuning = vr_tuning::VrTuning::default();
         tuning.menu.panel = false;
-        frame_types::vr_tuning::set(tuning);
+        vr_tuning::set(tuning);
         let drawn = latch_for_draw(true, true).unwrap();
-        frame_types::vr_tuning::reset();
+        vr_tuning::reset();
         assert!(drawn.main_menu, "the menu owns the pointer and draws immersive");
         assert!(!drawn.cinematic);
         let camera = RenderCamera { forward: [0.8, 0.0, 0.6], up: [-0.6, 0.0, 0.8], ..retail() };
@@ -2567,7 +2567,7 @@ mod tests {
     /// from the head's turn between samples and held at its peak.
     #[test]
     fn the_margin_grows_with_angular_speed_within_its_floor_and_ceiling() {
-        let t = frame_types::vr_tuning::Cull { latency_ms: 100.0, floor_deg: 2.0, ceiling_deg: 25.0 };
+        let t = vr_tuning::Cull { latency_ms: 100.0, floor_deg: 2.0, ceiling_deg: 25.0 };
         let deg = |m: f32| m.to_degrees();
         assert!((deg(reprojection_margin(0.0, &t)) - 2.0).abs() < 1e-3, "at rest the floor");
         // 100 deg/s over 100 ms is 10 degrees.
@@ -2580,7 +2580,7 @@ mod tests {
         assert!(a < b && b < c, "grows with speed");
         assert!((deg(reprojection_margin(1000f32.to_radians(), &t)) - 25.0).abs() < 1e-3, "clamped");
         assert!((deg(reprojection_margin(f32::NAN, &t)) - 25.0).abs() < 1e-3, "an unreadable speed takes the ceiling");
-        let slow = frame_types::vr_tuning::Cull { latency_ms: 50.0, ..t };
+        let slow = vr_tuning::Cull { latency_ms: 50.0, ..t };
         assert!(reprojection_margin(100f32.to_radians(), &slow) < reprojection_margin(100f32.to_radians(), &t));
 
         let turn = |deg: f32| {

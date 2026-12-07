@@ -14,7 +14,7 @@ use crate::{Error, Result};
 
 /// The file in a level's folder ([`level_dir`]) holding the volumetric
 /// cloud layer the import converted from the level's sky: a `sky-clouds`
-/// document (`frame_types::sky_clouds::SkyClouds`), absent when the sky has
+/// document (`sky_clouds::SkyClouds`), absent when the sky has
 /// no cloud layer (docs/games/h1/assets/sky.md, "Clouds").
 pub const CLOUDS_FILE: &str = "clouds.yaml";
 

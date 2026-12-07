@@ -1,11 +1,11 @@
-//! A `vr-tuning` value set with `frame_types::vr_tuning::set` reaches the
+//! A `vr-tuning` value set with `vr_tuning::set` reaches the
 //! hand-aim, soft-snap and haptics readers at their next call
 //! (docs/extensions/game/vr-head-look.md, "Tuning is content"). One test, so
 //! nothing else in this binary reads the global while it is changed.
 
-use frame_types::vr_tuning::{self, VrTuning};
-use input::hand_aim::{Frame, HandAim, zoom_gain};
-use input::hand_snap::pull;
+use vr_tuning::{self, VrTuning};
+use input_hands::hand_aim::{Frame, HandAim, zoom_gain};
+use input_hands::hand_snap::pull;
 
 fn frame(rx: f32) -> Frame {
     Frame {

@@ -8,7 +8,7 @@
 //! guest made, before the placement's `x` moves it to the hand.
 
 use frame_scene::NodeMatrix;
-use frame_types::vr_tuning::ArmIk;
+use vr_tuning::ArmIk;
 
 use super::{cross, frame, inverse, norm, Placement, Side};
 

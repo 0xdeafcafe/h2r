@@ -63,10 +63,10 @@ pub struct LevelContent {
     /// `fallback_color`.
     pub sky_fallback: [f32; 3],
     /// The level's volumetric cloud layer, `[clouds]`: a `sky-clouds`
-    /// document's fields (`frame_types::sky_clouds::SkyClouds`), a field
+    /// document's fields (`sky_clouds::SkyClouds`), a field
     /// left out keeping its default; `None` without one (no clouds). Its
     /// sun is the sky's ([`clouds_document`]).
-    pub clouds: Option<frame_types::sky_clouds::SkyClouds>,
+    pub clouds: Option<sky_clouds::SkyClouds>,
 }
 
 /// The content of level `stem` from the checkout's `content` folder.
@@ -163,7 +163,7 @@ pub fn parse_content(text: &str) -> Result<LevelContent, String> {
     let clouds = match t.get("clouds") {
         None => None,
         Some(v) => {
-            let c: frame_types::sky_clouds::SkyClouds = v.clone().try_into().map_err(|e: toml::de::Error| format!("[clouds]: {e}"))?;
+            let c: sky_clouds::SkyClouds = v.clone().try_into().map_err(|e: toml::de::Error| format!("[clouds]: {e}"))?;
             c.check().map_err(|e| format!("[clouds]: {e}"))?;
             Some(c)
         }
@@ -179,7 +179,7 @@ pub fn parse_content(text: &str) -> Result<LevelContent, String> {
 /// clouds by that sun itself whenever the level's bundle names it; the
 /// fallback holds the same direction for a game without one. `None` when
 /// the level has no `[clouds]`.
-pub fn clouds_document(clouds: Option<frame_types::sky_clouds::SkyClouds>, sky_sun: Option<[f32; 3]>) -> Option<String> {
+pub fn clouds_document(clouds: Option<sky_clouds::SkyClouds>, sky_sun: Option<[f32; 3]>) -> Option<String> {
     let mut c = clouds?;
     if let Some([x, y, z]) = sky_sun {
         c.sun_azimuth_deg = y.atan2(x).to_degrees().rem_euclid(360.0);

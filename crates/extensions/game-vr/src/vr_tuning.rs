@@ -1,7 +1,7 @@
 //! `vr.tuning` and `vr.tuning.set`: the VR tuning in force, and its live edit
 //! (docs/extensions/agent/agent-api-input.md, "vr.tuning").
 //!
-//! The values live in `frame_types::vr_tuning`; the map loader installs the
+//! The values live in `vr_tuning`; the map loader installs the
 //! `content/vr` package's item there (`game::vr_tuning_package`), and a call
 //! here replaces it while the game runs, so the next frame or tick reads it.
 //! An edit is refused outside a solo game for the same reason a grip edit is
@@ -10,7 +10,7 @@
 
 use agent_proto::{RpcError, code};
 use agent_proto_vr::method;
-use frame_types::vr_tuning::{self, VrTuning};
+use ::vr_tuning::{self, VrTuning};
 use serde::Deserialize;
 use serde_json::{Value, json};
 

@@ -2,9 +2,9 @@
 //! (docs/extensions/game/vr-head-look.md, "Tuning is content").
 //!
 //! A `vr-tuning` item adds no tag and changes no map. The source must read as
-//! a [`frame_types::vr_tuning::VrTuning`] (every field known, by YAML path)
+//! a [`vr_tuning::VrTuning`] (every field known, by YAML path)
 //! and pass its checks; the game installs it at a map load.
-use frame_types::vr_tuning::VrTuning;
+use ::vr_tuning::VrTuning;
 
 use crate::build::{Cx, Failure};
 use crate::builders::Job;

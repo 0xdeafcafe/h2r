@@ -307,7 +307,7 @@ pub fn left_point(mem: &mut runtime::ffi::MemoryGuard<'_>, user: u32) -> Option<
 /// each eye sees it with the parallax of that ray's point at that range, and
 /// never on the retail camera's ray.
 pub fn landing(cast: Option<f32>) -> f32 {
-    cast.unwrap_or_else(|| frame_types::vr_tuning::get().hud.aim_stub)
+    cast.unwrap_or_else(|| vr_tuning::get().hud.aim_stub)
 }
 
 /// The hit distance of `ray` (infinity for a miss), cast read-only through
@@ -353,7 +353,7 @@ mod tests {
 
     #[test]
     fn a_declined_cast_stands_the_reticle_at_the_stub_and_a_cast_at_its_own_distance() {
-        let stub = frame_types::vr_tuning::get().hud.aim_stub;
+        let stub = vr_tuning::get().hud.aim_stub;
         assert_eq!(landing(None), stub);
         assert_eq!(landing(Some(12.5)), 12.5);
         assert_eq!(landing(Some(f32::INFINITY)), f32::INFINITY, "a miss is the direction alone");
@@ -397,7 +397,7 @@ mod tests {
         // ray passes through the point hand aim chose.
         let eye = [10.0, -4.0, 1.5];
         for point in [[30.0, -4.0, 1.5], [2.0, 20.0, 9.0], [-5.0, -30.0, -2.0], [10.0, -4.0, 40.0]] {
-            let (yaw, pitch) = input::hand_aim::angles(eye, point);
+            let (yaw, pitch) = input_hands::hand_aim::angles(eye, point);
             let want = unit([0, 1, 2].map(|i| point[i] - eye[i])).unwrap();
             assert!(near(facing_dir(yaw, pitch), want), "{point:?}");
         }

@@ -138,7 +138,7 @@ pub fn lift_alpha(alpha: f32, gain: f32) -> f32 {
 pub fn place_hud(overlay: &mut Overlay, fit: Fit, shift: [f32; 2], marker: &dyn Fn([f32; 2]) -> Option<[f32; 2]>) {
     let size = overlay.size.map(|v| v as f32);
     let lift = prompt_lift(overlay);
-    let gain = frame_types::vr_tuning::get().hud.alpha_gain;
+    let gain = vr_tuning::get().hud.alpha_gain;
     for item in overlay.items.iter_mut().filter(|i| i.slot == frame_scene::ViewSlot::Hud) {
         // Retail's colours at full strength: the art's alpha, lifted by the
         // tuned gain and held at 1 (a gain of 1 leaves it as retail draws it).

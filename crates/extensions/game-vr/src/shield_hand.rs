@@ -6,9 +6,9 @@
 //! depletes and recharges by the section's values.
 //!
 //! Everything here is a function of the admitted inputs
-//! ([`input::hand_admit::Admitted`]) and a [`Scene`] the game's glue reads
+//! ([`input_hands::hand_admit::Admitted`]) and a [`Scene`] the game's glue reads
 //! from the sim: no clock, no renderer, integers for the energy. The hold is
-//! `input::hand_command::Owner::Shield`, which the grip and a lost hand do
+//! `input_hands::hand_command::Owner::Shield`, which the grip and a lost hand do
 //! not end (a drop does).
 //!
 //! The tag's numbers: the Jackal's `shield` damage section authors no
@@ -19,8 +19,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use input::hand_admit::Admitted;
-use input::hand_command::{
+use input_hands::hand_admit::Admitted;
+use input_hands::hand_command::{
     Authority, Cause, Commands, Outcome, Owner, QPose, Reach, Record, Side, Target, World,
 };
 use serde::{Deserialize, Serialize};
@@ -319,7 +319,7 @@ pub struct Scene {
 
 impl Scene {
     fn hand_world(&self, hand: [f32; 3]) -> [f32; 3] {
-        let (offset, _, _) = input::hand_aim::gun_frame_at_scale(
+        let (offset, _, _) = input_hands::hand_aim::gun_frame_at_scale(
             self.rig,
             hand,
             [0.0, 0.0, 0.0, 1.0],
@@ -461,7 +461,7 @@ impl State {
 
     /// Whether the worn field stands now.
     pub fn field_up(&self) -> bool {
-        self.authority.lost_ticks(SEAT, Side::Left) <= input::hand_command::FREEZE_TICKS
+        self.authority.lost_ticks(SEAT, Side::Left) <= input_hands::hand_command::FREEZE_TICKS
             && self
                 .worn
                 .and_then(|w| self.items.get(&w.datum))
@@ -642,10 +642,10 @@ mod tests {
         assert_eq!(Section::parse(&e[..0xc]), None);
     }
 
-    use input::hand_admit::Admission;
-    use input::hand_admit::Sample;
-    use input::hand_command::FREEZE_TICKS;
-    use input::hands::{Hand, Pose};
+    use input_hands::hand_admit::Admission;
+    use input_hands::hand_admit::Sample;
+    use input_hands::hand_command::FREEZE_TICKS;
+    use input_hands::hands::{Hand, Pose};
 
     const UNIT_M: f32 = 3.048;
     const VALUES: Values = Values {
@@ -858,7 +858,7 @@ mod tests {
             assert!(r.st.worn().is_none());
             assert!(out.records.iter().any(|x| matches!(
                 x.outcome,
-                Outcome::Rejected(input::hand_command::Reason::Illegal)
+                Outcome::Rejected(input_hands::hand_command::Reason::Illegal)
             )));
         }
     }

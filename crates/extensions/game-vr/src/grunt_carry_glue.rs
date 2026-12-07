@@ -1,6 +1,6 @@
 //! The Grunt carry's game side (docs/extensions/game/vr-grunt-carry.md):
 //! the right hand catches a living hostile Grunt by its harness, carries it
-//! and throws it. The pure parts are `input::hand_command` (who holds
+//! and throws it. The pure parts are `input_hands::hand_command` (who holds
 //! what, from the admitted inputs) and `sim_objects::biped::carry` (where
 //! the body goes); this module asks the sim and applies the answers.
 //!
@@ -34,9 +34,9 @@ use std::sync::{Arc, Mutex};
 
 use guest_layout::{DatumHandle, GuestMemory, MemFault};
 use hooks::{Builder, Feature, Manifest, Registry};
-use input::hand_admit::Admitted;
-use input::hand_command::{Authority, Cause, Commands, Outcome, Owner, Reach, Side, Target, World};
-use frame_types::vr_tuning::GruntThrow;
+use input_hands::hand_admit::Admitted;
+use input_hands::hand_command::{Authority, Cause, Commands, Outcome, Owner, Reach, Side, Target, World};
+use ::vr_tuning::GruntThrow;
 use sim_objects::biped::carry::{self, Carries, Contact, Effect, Life, Space, Throw, V};
 
 /// The feature's name (`H2_FEATURES=-grunt-carry` turns it off).
@@ -130,7 +130,7 @@ pub fn admit(a: Admit) {
 /// A LOCAL point (recentred metres) in the world: the camera plus the
 /// rig-turned offset at the gameplay scale.
 pub fn hand_world(rig: f32, camera: V, local: [f32; 3]) -> V {
-    let w = input::hand_aim::to_world(rig, local);
+    let w = input_hands::hand_aim::to_world(rig, local);
     [0, 1, 2].map(|i| camera[i] + w[i] / carry::METRES_PER_UNIT)
 }
 
@@ -315,8 +315,8 @@ fn tick_once(
                 gentle,
                 target,
             } => {
-                let hand = input::hand_aim::to_world(world.rig, velocity);
-                let spin = input::hand_aim::to_world(world.rig, spin);
+                let hand = input_hands::hand_aim::to_world(world.rig, velocity);
+                let spin = input_hands::hand_aim::to_world(world.rig, spin);
                 let held = target.map(|t| t.datum);
                 // Hostile bodies the assist may lean toward, in datum order.
                 let mut aims: Vec<(u32, V)> = world
@@ -642,7 +642,7 @@ const GUEST_CALLS: &[u32] = &[OBJECT_SET_POSITION, guest_layout::points::GAME_TI
 fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     let mut g = STATE.lock().unwrap_or_else(|e| e.into_inner());
     let s = g.get_or_insert_with(State::default);
-    let pad = input::backend::headset::Headset::global();
+    let pad = input_hands::headset::Headset::global();
     let Some(tick) = crate::coop_players::game_tick(&**m).map(u64::from) else {
         pad.set_grunt_hand(false, false);
         if !s.carries.is_empty() || s.ran.is_some() {
@@ -707,7 +707,7 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     });
     let (rig, camera) = (admit.rig.unwrap_or(0.0), admit.camera.unwrap_or([0.0; 3]));
     let keep: BTreeSet<u32> = s.carries.iter().map(|c| c.biped).collect();
-    let tune = frame_types::vr_tuning::get().grunt_throw;
+    let tune = vr_tuning::get().grunt_throw;
     let radius = tune.assist_range_m.max(2.0);
     let cands = candidates(&**m, &mut s.names, camera, radius, &keep);
     let space = SimSpace {

@@ -1,0 +1,19 @@
+[package]
+name = "input-hands"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "The headset's hands for h2recomp: the controller poses, hand aim, admission, commands, gestures, the headset pad backend (docs/platform/input/input.md)"
+
+[lints]
+workspace = true
+
+[package.metadata.h2]
+doc = ["platform/input/input.md"]
+
+[dependencies]
+# The gamepad model, the host pad and the `HostBackend` trait the headset pad implements.
+input = { path = "../input", default-features = false }
+frame-types = { path = "../frame-types" }
+vr-tuning = { path = "../vr-tuning" }
+serde = { version = "1", features = ["derive"] }
