@@ -100,7 +100,7 @@ effect updater skips slot 0, `0x00179610`).
 
 | Case | Result |
 |---|---|
-| source function lacks a supported curve or engine input | stays unconverted, reason in the report; H1's additive flag (`0x8c06d..0x8c088`) and a turn-off by an unconverted function (`0x8c050..0x8c06b`) are such cases |
+| source function lacks a supported curve or engine input | stays unconverted, reason in the report; H1's additive flag (`0x8c06d..0x8c088`) and a turn-off by a function whose active bit no Halo 2 handler answers (`0x8c050..0x8c06b`, `functions::turn_off_import`) are such cases |
 | scale names an output with no converted function, or none | the conversion fails with attachment, marker, output and reason (`functions::primary_scale`): an empty Halo 2 scale would run it at one |
 | input with no Halo 2 import | fails naming object type and source (`input 3 (unit source 7) has no Halo 2 import`, `functions::input_source`); a device change colour bound to it fails the same way |
 | `pctl` attachment | Halo 2 does not dispatch it: each emitting type becomes an attached `effe` (source marker as location, optional burst, native emitter events). H1 reads emission rate per second (`pctl` state `+0x58`, E `0x0010f6a5`), H2 per tick (`0x00247100`); durations, transitions and loop mode are H1's, evaluated over native event time |

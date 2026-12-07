@@ -319,22 +319,12 @@ pub fn convert(
         }
         values.push(value.ok());
     }
-    let exports: Vec<Option<String>> = out.iter().map(|s| s.as_ref().ok().map(|s| s.export.clone())).collect();
     for (slot, f) in out.iter_mut().zip(functions) {
         let Ok(i) = usize::try_from(f.turn_off_with) else { continue };
-        // H1 0x8c050..0x8c06b: the function is off unless function `i`'s
-        // active bit is set. One with no converted function `i` cannot
-        // carry that switch.
-        if slot.is_err() {
-            continue;
-        }
-        match exports.get(i).cloned().flatten() {
-            Some(export) => {
-                if let Ok(s) = slot {
-                    s.turn_off_with = export;
-                }
-            }
-            None => *slot = Err(format!("turns off with function {i}, which has no converted output")),
+        let Ok(s) = slot else { continue };
+        match turn_off_import(functions, i, inputs) {
+            Ok(name) => s.turn_off_with = name,
+            Err(why) => *slot = Err(format!("turns off with function {i}: {why}")),
         }
     }
     for (k, s) in out.iter().enumerate() {
@@ -343,6 +333,84 @@ pub fn convert(
         }
     }
     out
+}
+
+/// Halo 2's turn-off name (`obje +0x64` element `+0xc`) for a Halo 1
+/// function that turns off with function `i`: empty when function `i` is
+/// always active, else the import whose active flag is function `i`'s.
+///
+/// Halo 1 (0x0008c050..0x0008c06b): the function's active bit is cleared
+/// unless function `i`'s (object `+0xd3`, bit `i`) is set. Function
+/// `i`'s bit is set from the start (0x0008bddf) and, when its value is at
+/// or below its lower bound plus 1e-4 (0x0008c001..0x0008c021), is its
+/// always-active flag (bit 2); its own turn-off can clear it. Attachments
+/// read the bit (0x0008aeb0) and are on only while it is set
+/// (0x001102d5).
+///
+/// Halo 2 (0x000baaa4..0x000baaf9): a function with a turn-off name, once
+/// active, evaluates the name through the object's type handlers alone
+/// (0x00108d90), not its functions block, and is 0 and inactive unless the
+/// handler answers it active. An export name such as `a_out` no handler
+/// knows, so a function that turns off with one is always 0: the Ghost's
+/// and the Warthog's engine loops never played.
+///
+/// So function `i` must be one whose active bit a handler's active flag
+/// is: "one" scaled by a unit or weapon input (the unit handler
+/// 0x000c6b90 answers every name it knows active when its value, clamped
+/// to 0 to 1, is above 0, at 0x000c6c80; the weapon handler 0x000ff5f0
+/// likewise at 0x000ffc28), with nothing past the bounds, a lower bound
+/// of 0, and no turn-off of its own. Halo 1's bit is then the input above
+/// 1e-4, Halo 2's the input above 0: they differ only for an input in
+/// (0, 1e-4].
+/// Anything else is `Err` with the reason.
+pub fn turn_off_import(
+    functions: &[h1::Function],
+    i: usize,
+    inputs: &h1::FunctionInputs,
+) -> Result<String, String> {
+    let g = functions.get(i).filter(|_| i < 4).ok_or_else(|| "Halo 1 holds no such output".to_string())?;
+    if g.turn_off_with != -1 {
+        return Err(format!("which itself turns off with function {}", g.turn_off_with));
+    }
+    if g.flags & 4 != 0 {
+        // Always active: the switch never turns anything off.
+        return Ok(String::new());
+    }
+    let plain = g.function == 0
+        && !g.wobble
+        && g.flags & 3 == 0
+        && g.square_threshold == 0.0
+        && g.step_count <= 1
+        && g.sawtooth_count <= 1
+        && g.add == 0
+        && g.scale_result_by == 0
+        && g.map_to == 0
+        && (g.result_scale <= 0.0 || g.result_scale == 1.0)
+        && matches!(g.bounds_mode, 0 | 1)
+        && g.bounds[0] == 0.0
+        && g.bounds[1] > 0.0;
+    if !plain {
+        return Err("its active bit is not its input's: only \"one\" scaled by an input, bounded from 0, is carried".into());
+    }
+    let slot = match g.scale_function_by {
+        k @ 1..=4 => usize::from(k - 1),
+        k => return Err(format!("it is scaled by {k}, not an input")),
+    };
+    // `one` is no handler's name (0x000baba9 answers it before the
+    // handlers), so as a turn-off it would always be off.
+    let name = match input_source(inputs, slot) {
+        ("unit", n) => unit_import(n),
+        ("weapon", n) => weapon_import(n).filter(|&name| name != "one"),
+        (kind, n) => {
+            return Err(format!(
+                "its input is {kind} source {n}: only the unit and weapon handlers' active flags are proven to be their values above 0"
+            ));
+        }
+    };
+    name.map(str::to_string).ok_or_else(|| {
+        let (kind, n) = input_source(inputs, slot);
+        format!("{kind} source {n} has no Halo 2 handler name")
+    })
 }
 
 /// What of Halo 1's function is past what a blob of one import holds, named

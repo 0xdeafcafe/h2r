@@ -258,6 +258,10 @@ fn converted_vehicles_scale_attachments_by_their_functions() {
             for f in &fs {
                 let i = text(f, "import_name", &[]);
                 assert!(known.contains(&i), "{level} {}: import {i}", t.name);
+                // Halo 2 looks a turn-off name up in the handlers alone
+                // (0x000baac7): an export there would hold the function at 0.
+                let off = text(f, "turn_off_with", &[]);
+                assert!(off.is_empty() || known.contains(&off), "{level} {}: turns off with {off}", t.name);
                 let data = match f.at("default_function") {
                     Some(Val::Data(d)) => d.clone(),
                     x => panic!("{x:?}"),

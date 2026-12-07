@@ -2235,7 +2235,8 @@ fn h1_function(k: u16, bounds_mode: u16, bounds: [f32; 2]) -> crate::h1::Functio
 
 /// The warthog's functions: its inputs from the unit (A, driver's seat
 /// power) and the vehicle (B jump, C engine hack); each output is its
-/// input through Halo 1's bounds, and the engine turns off with A.
+/// input through Halo 1's bounds, and the engine turns off with A's
+/// input, which Halo 2's handlers answer (an export name they don't).
 #[test]
 fn halo1_functions_become_halo2_functions_by_their_inputs() {
     use crate::functions::*;
@@ -2268,7 +2269,7 @@ fn halo1_functions_become_halo2_functions_by_their_inputs() {
         [
             ("driver_seat_power", "a_out", "", 0),
             ("jump", "b_out", "", 0),
-            ("engine_hack", "c_out", "a_out", 4),
+            ("engine_hack", "c_out", "driver_seat_power", 4),
             ("zero", "d_out", "", 0),
         ]
     );
@@ -2320,8 +2321,9 @@ fn device_power_gain_follows_threshold_and_precedes_bounds() {
 }
 
 /// Halo 1's additive accumulator has no Halo 2 blob, and a function that
-/// turns off with an unconverted one cannot carry the switch: both stay
-/// unconverted with their reason, so a consumer of either fails.
+/// turns off with one whose active bit is not its input's cannot carry
+/// the switch: both stay unconverted with their reason, so a consumer of
+/// either fails.
 #[test]
 fn additive_and_orphaned_switch_functions_do_not_convert() {
     let inputs = crate::h1::FunctionInputs { unit: [1, 1, 0, 0], ..Default::default() };
@@ -2339,7 +2341,66 @@ fn additive_and_orphaned_switch_functions_do_not_convert() {
     );
     assert_eq!(
         crate::functions::primary_scale(2, &got).unwrap_err(),
-        "output 2's function did not convert: turns off with function 0, which has no converted output"
+        "output 2's function did not convert: turns off with function 0: its active bit is not its input's: only \"one\" scaled by an input, bounded from 0, is carried"
+    );
+}
+
+/// The Ghost's engine loop: Halo 1's engine output (B, the vehicle's
+/// engine hack) turns off with A (the driver's seat power). Halo 2 looks
+/// a turn-off name up in the type handlers only (0x000baac7 calls
+/// 0x00108d90), so the converted name is A's import, never an export:
+/// with `a_out` the engine function was always 0 and the loop silent.
+#[test]
+fn engine_turns_off_with_the_driver_seat_power_not_an_export() {
+    use crate::functions::{OUTPUT_NAMES, convert, primary_scale, turn_off_import};
+    let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], vehicle: [0, 35, 0, 0], ..Default::default() };
+    let seat = h1_function(1, 0, [0.0, 1.0]);
+    let mut engine = h1_function(2, 0, [0.0, 1.0]);
+    engine.flags = 4;
+    engine.turn_off_with = 0;
+    let mut notes = Vec::new();
+    let got = convert(&[seat.clone(), engine.clone()], &inputs, &mut notes);
+    assert!(notes.is_empty(), "{notes:?}");
+    let b = got[1].as_ref().unwrap();
+    assert_eq!((b.import.as_str(), b.turn_off_with.as_str()), ("engine_hack", "driver_seat_power"));
+    assert!(!OUTPUT_NAMES.contains(&b.turn_off_with.as_str()));
+    assert_eq!(primary_scale(2, &got).unwrap(), "b_out");
+
+    // Normalised bounds from 0 keep the input's active flag.
+    let mut normalised = seat.clone();
+    normalised.bounds_mode = 1;
+    assert_eq!(turn_off_import(&[normalised], 0, &inputs).unwrap(), "driver_seat_power");
+    // An always-active function never turns anything off: no switch.
+    let mut always = seat.clone();
+    always.flags = 4;
+    assert_eq!(turn_off_import(&[always], 0, &inputs).unwrap(), "");
+
+    // What Halo 2 can't carry is refused with the reason.
+    let refused = |f: crate::h1::Function, inputs: &crate::h1::FunctionInputs| {
+        turn_off_import(&[f], 0, inputs).unwrap_err()
+    };
+    let mut raised = seat.clone();
+    raised.bounds = [0.25, 1.0];
+    assert!(refused(raised, &inputs).contains("not its input's"));
+    let mut inverted = seat.clone();
+    inverted.flags = 1;
+    assert!(refused(inverted, &inputs).contains("not its input's"));
+    let mut chained = seat.clone();
+    chained.turn_off_with = 1;
+    assert_eq!(refused(chained, &inputs), "which itself turns off with function 1");
+    let vehicle = crate::h1::FunctionInputs { vehicle: [35, 0, 0, 0], ..Default::default() };
+    assert!(refused(seat.clone(), &vehicle).starts_with("its input is vehicle source 35"));
+    // A weapon input's handler name carries; Halo 1's "ready" (`one`) is
+    // no handler's name.
+    let weapon = |source| crate::h1::FunctionInputs { weapon: [source, 0, 0, 0], ..Default::default() };
+    assert_eq!(turn_off_import(&[seat.clone()], 0, &weapon(4)).unwrap(), "primary_rate_of_fire");
+    assert_eq!(refused(seat.clone(), &weapon(6)), "weapon source 6 has no Halo 2 handler name");
+    assert_eq!(turn_off_import(&[seat], 4, &inputs).unwrap_err(), "Halo 1 holds no such output");
+    // The engine itself turning off with a refused function is unconverted.
+    let got = convert(&[engine.clone(), engine], &inputs, &mut Vec::new());
+    assert_eq!(
+        primary_scale(1, &got).unwrap_err(),
+        "output 1's function did not convert: turns off with function 0: which itself turns off with function 0"
     );
 }
 
@@ -2784,7 +2845,7 @@ fn rebuilt_vehicle_holds_its_functions_and_primary_scales() {
         flags: 4,
         import: "engine_hack".into(),
         export: "c_out".into(),
-        turn_off_with: "a_out".into(),
+        turn_off_with: "driver_seat_power".into(),
         data: vec![0; 0x14],
         scale_by: "d_out".into(),
         ..Default::default()
@@ -2804,7 +2865,7 @@ fn rebuilt_vehicle_holds_its_functions_and_primary_scales() {
     let r = defs::from_built(d, &defs::to_built(d, &r, &mut |_| None).unwrap()).unwrap();
     assert_eq!(r.at("unit.obje.functions[0].import_name"), Some(&Val::text("engine_hack")));
     assert_eq!(r.at("unit.obje.functions[0].output"), Some(&Val::text("c_out")));
-    assert_eq!(r.at("unit.obje.functions[0].turn_off_with"), Some(&Val::text("a_out")));
+    assert_eq!(r.at("unit.obje.functions[0].turn_off_with"), Some(&Val::text("driver_seat_power")));
     assert_eq!(r.at("unit.obje.functions[0].default_function"), Some(&Val::Data(vec![0; 0x14])));
     assert_eq!(r.at("unit.obje.functions[0].scale_by"), Some(&Val::text("d_out")));
     assert_eq!(r.at("unit.obje.attachments[0].primary_scale"), Some(&Val::text("c_out")));
