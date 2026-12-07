@@ -1473,7 +1473,7 @@ fn the_snapshot_follows_a_painted_base_map() {
         &mut api,
         &mut app,
         m::VIEW_LIGHTING,
-        json!({"mode": "flat"}),
+        json!({"view": "edit", "mode": "flat"}),
     );
     let shot = |api: &mut Api, app: &mut App, name: &str| -> Option<Vec<u8>> {
         let out = t.path(name);
