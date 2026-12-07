@@ -115,6 +115,9 @@ fn frame_start(mem: &dyn GuestMemory) {
         return;
     }
     let Some(env) = agent_proto::rebake::env() else { return };
+    if !opted_in() {
+        return;
+    }
     STARTED.store(true, Ordering::SeqCst);
     let spawned = std::thread::Builder::new().name("rebuild".into()).spawn(move || rebuild(env));
     if let Err(e) = spawned {
@@ -143,8 +146,12 @@ fn rebuild(env: BakeEnv) {
             name: l.name,
         })
         .collect();
+    let listed = levels_list();
     let playing = crate::native_map::running_name();
-    let maps = auto::order(&levels, playing.as_deref());
+    let (maps, unlisted) = auto::order(&levels, &listed, playing.as_deref());
+    for map in &unlisted {
+        logging::info!(target: "native_world", "lighting rebuild: {map} is not in the main menu's levels list; baked last, named by its file");
+    }
     with(|a| a.status = Status::Scanning { read: 0, total: maps.len() });
     let checkout = crate::native_map::checkout();
     let mut scanned = Vec::new();
@@ -161,7 +168,8 @@ fn rebuild(env: BakeEnv) {
         with(|a| a.status = Status::Current);
         return;
     }
-    let run = Run::new(items);
+    let mut run = Run::new(items);
+    run.names = listed;
     logging::info!(
         target: "native_world",
         "lighting rebuild: {} BSPs of {} maps have no lightmaps of their state; baking them in the background",
@@ -170,6 +178,49 @@ fn rebuild(env: BakeEnv) {
     );
     with(|a| a.status = Status::Running(run));
     drive(&env);
+}
+
+/// Whether this launch rebuilds (`auto_rebake::opted_in`): `h2 play`
+/// offers it (`agent_proto::rebake::offer_rebuild`) unless it is a lab job
+/// (`H2_LAB_JOB_ID`); `H2_LIGHTING_BACKGROUND_REBUILD=on` turns it on anywhere.
+fn opted_in() -> bool {
+    let env = std::env::var(ENV).ok();
+    auto::opted_in(agent_proto::rebake::rebuild_offered(), std::env::var_os("H2_LAB_JOB_ID").is_some(), env.as_deref())
+}
+
+/// The setting's variable, read again here for the opt-in.
+const ENV: &str = "H2_LIGHTING_BACKGROUND_REBUILD";
+
+/// The main menu's levels lists as the game shows them (`tags::ui_levels`):
+/// the multiplayer list by its sort order, then the campaign's level
+/// select in play order. A list that does not read is logged, and every
+/// map is then baked by its stem after the listed ones.
+fn levels_list() -> Vec<auto::Listed> {
+    let (mut menu, _files) = match crate::native_map::open("mainmenu") {
+        Ok(m) => m,
+        Err(e) => {
+            logging::info!(target: "native_world", "lighting rebuild: the main menu map does not open ({e}); maps are ordered and named by their files");
+            return Vec::new();
+        }
+    };
+    let mut out = Vec::new();
+    match tags::ui_levels::read_mp(&mut menu) {
+        Ok(mut mp) => {
+            // A stable sort: the list's own order breaks a tie.
+            mp.sort_by_key(|l| l.sort);
+            out.extend(mp.iter().filter_map(|l| {
+                Some(auto::Listed { map: l.stem()?.to_owned(), name: l.name.clone(), kind: Kind::Multiplayer })
+            }));
+        }
+        Err(e) => logging::info!(target: "native_world", "lighting rebuild: the multiplayer list does not read ({e}); those maps are named by their files"),
+    }
+    match tags::ui_levels::read_campaign(&mut menu) {
+        Ok(campaign) => out.extend(campaign.iter().filter_map(|l| {
+            Some(auto::Listed { map: l.stem()?.to_owned(), name: l.name.clone(), kind: Kind::Campaign })
+        })),
+        Err(e) => logging::info!(target: "native_world", "lighting rebuild: the campaign list does not read ({e}); those levels are named by their files"),
+    }
+    out
 }
 
 /// `map`'s BSPs with a lightmap and whether each has the bundle of its
@@ -314,6 +365,8 @@ pub fn state() -> Value {
             Status::Idle => {
                 let s = if !env {
                     "no_env"
+                } else if !opted_in() {
+                    "not_offered"
                 } else if !enabled {
                     "off"
                 } else {

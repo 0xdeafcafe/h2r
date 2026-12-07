@@ -539,7 +539,10 @@ Code: `crates/engine/level-light/src/rebake_job.rs` (`Job`,
 
 ## Rebuild at launch
 
-A game started with a `BakeEnv` (`h2 play`, `h2 run`, `h2 serve`) and the
+The player's launch (`h2 play`, which calls `agent_proto::rebake::offer_rebuild`;
+not a lab job, which sets `H2_LAB_JOB_ID`), or any game with a `BakeEnv` and
+`H2_LIGHTING_BACKGROUND_REBUILD=on` (`h2 serve`, `h2 run`;
+`auto_rebake::opted_in`), with the
 `lighting.background_rebuild` setting on (the Display page's Rebuild
 Lighting in the Background row, on by default;
 [switches.md](../../../runtime/switches.md#settings)) bakes, in the
@@ -573,7 +576,7 @@ runs and nothing is drawn.
 | Part | How |
 |---|---|
 | What needs a bake | a BSP whose bundle at `path_for(<data>, map, bsp, state hash)` does not read, is of a lower tier than the recipe's bake keeps (Preview keeps the Standard that replaces it), or has no live bounce beside it of its own (`level_light::auto_rebake::keeps`, as `h2 lighting lightmaps --resume` keeps one). A BSP whose state hash can't be taken, or a map that does not open, is skipped with a log line |
-| Order | the map loaded at the scan first; then the multiplayer maps and then the campaign, each in the levels list's order (`auto_rebake::MULTIPLAYER`, `CAMPAIGN`), a map neither lists after them by name (`auto_rebake::order`). A map the player loads while the rebuild runs has its BSPs baked next (`Run::prefer`) |
+| Order | the map loaded at the scan first; then the multiplayer maps and then the campaign, each in the order of the main menu's levels lists the game shows (`tags::ui_levels::read_mp` by its sort order, `read_campaign` in play order), which also name the maps on the card; a disc map the lists don't name goes after all of them by its file's stem, named by it, with a log line (`auto_rebake::order`, `display_name`). A map the player loads while the rebuild runs has its BSPs baked next (`Run::prefer`) |
 | One BSP at a time | each BSP is one `rebake_job` bake ([Rebake from the game](#rebake-from-the-game)) of `--bsp N --memory low --resume` at nice 10: the BSP draws retail lightmaps until it is baked, and when it is the BSP on screen its world reloads with the new bundle; any other takes its bundle at its next load. A `lighting.rebake` or Dynamic's own bake goes first; the rebuild waits for it |
 | GPU share | taken at each BSP's start from the game's phase (`auto_rebake::share_for`): `full` on the main menu, in a lobby and while a level loads; `low` (paced, [Rebake from the game](#rebake-from-the-game)) while a level is played or in a cutscene. A `full` bake still running when a level starts is stopped and started again at `low` (`Run::restart_due`); a transport the stopped bake had finished tracing is in its cache beside the bundle and is not traced again. A `low` bake carries on into the menus and the next BSP takes `full` |
 | Phase | each frame's start (`At::FrameStart`): a load running (`render_bridge::load_progress`), else the active game's mode (`level_boot::active_mode`: campaign or multiplayer is a level), and in a level the cinematic globals' `+5` |
@@ -611,18 +614,18 @@ when it ends). When every BSP has ended, "Lighting updated" shows once,
 in a level or on a plate on the main menu, then nothing
 (`auto_rebake::Corner`).
 
-**`lighting.state`'s `rebuild`.** `state`: `no_env`, `off`, `idle`,
+**`lighting.state`'s `rebuild`.** `state`: `no_env`, `not_offered` (not the player's launch), `off`, `idle`,
 `scanning` (`maps_read`, `maps_total`), `current`, `running`, `paused`,
 `done` or `failed` (`error`); while it runs `bsps_done`, `bsps_total`,
 `maps_done`, `maps_total`, the BSP baking (`map`, `map_name`, `bsp`,
 `share`, `bsp_percent`), `percent`, `seconds_left`, `queued` and
 `failed`; and `enabled`, `phase` and `why` (the card's reason).
 
-Code: `crates/engine/level-light/src/auto_rebake.rs` (`order`, `plan`,
-`keeps`, `share_for`, `Run`, `card`, `Corner`),
-`crates/extensions/game-render/src/auto_rebake.rs` (the scan, the thread,
+Code: `crates/engine/level-light/src/auto_rebake.rs` (`order`, `Listed`,
+`display_name`, `opted_in`, `plan`, `keeps`, `share_for`, `Run`, `card`,
+`Corner`), `crates/extensions/game-render/src/auto_rebake.rs` (the levels list, the scan, the thread,
 the draw, `LightingRebuild`), `crates/extensions/game-render/src/rebake_job.rs`
-(`start_with`, `Opts`), `crates/extensions/game-core/src/setting_defs.rs`
+(`start_with`, `Opts`), `crates/extensions/agent-proto/src/rebake.rs` (`offer_rebuild`), `crates/extensions/game-core/src/setting_defs.rs`
 (`BACKGROUND_REBUILD`). Tests: `level_light::auto_rebake::tests`,
 `game_render::rebake_job::tests`, `agent_proto::rebake::tests`.
 

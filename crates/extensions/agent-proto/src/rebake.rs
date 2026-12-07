@@ -53,6 +53,20 @@ pub const REBAKE_CANCEL: &str = "lighting.rebake.cancel";
 /// `rebuild`. An act.
 pub const REBUILD: &str = "lighting.rebuild";
 
+static REBUILD_OFFERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// `h2 play` offers the rebuild at launch: the player's own launch bakes
+/// the maps that need it. `h2 serve`, `h2 run` and lab jobs don't, unless
+/// `H2_LIGHTING_BACKGROUND_REBUILD=on` (`level_light::auto_rebake::opted_in`).
+pub fn offer_rebuild() {
+    REBUILD_OFFERED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether `h2 play` [`offer_rebuild`]ed.
+pub fn rebuild_offered() -> bool {
+    REBUILD_OFFERED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// `lighting.rebake`'s params.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

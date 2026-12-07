@@ -28,23 +28,66 @@ fn disc() -> Vec<Level> {
     ]
 }
 
+fn listed(map: &str, name: &str, kind: Kind) -> Listed {
+    Listed { map: map.into(), name: name.into(), kind }
+}
+
+/// An invented levels list, in its own order (not by name): a map it names
+/// that the disc lacks is never planned.
+fn list() -> Vec<Listed> {
+    vec![
+        listed("cyclotron", "Ivory Tower", Kind::Multiplayer),
+        listed("ascension", "Ascension", Kind::Multiplayer),
+        listed("zanzibar", "Zanzibar", Kind::Multiplayer),
+        listed("lockout", "Lockout", Kind::Multiplayer),
+        listed("01a_tutorial", "The Armory", Kind::Campaign),
+        listed("03a_oldmombasa", "Outskirts", Kind::Campaign),
+        listed("08a_deltacliffs", "Uprising", Kind::Campaign),
+        listed("07b_forerunnership", "High Charity", Kind::Campaign),
+        listed("08b_deltacontrol", "The Great Journey", Kind::Campaign),
+    ]
+}
+
 /// The loaded map first, then multiplayer, then the campaign, each in the
-/// levels list's order and an unlisted map after by name; the shared maps
-/// are never taken.
+/// levels list's order; a map the list does not name after all of them by
+/// stem, and returned to be logged; the shared maps are never taken.
 #[test]
 fn the_order_is_the_loaded_map_then_multiplayer_then_campaign() {
+    let mut d = disc();
+    d.push(level("b_custom", Kind::Campaign));
+    let (maps, unlisted) = order(&d, &list(), None);
     assert_eq!(
-        order(&disc(), None),
-        ["ascension", "cyclotron", "zanzibar", "my_map", "01a_tutorial", "03a_oldmombasa", "08a_deltacliffs", "07b_forerunnership"]
+        maps,
+        [
+            "cyclotron", "ascension", "zanzibar", "01a_tutorial", "03a_oldmombasa", "08a_deltacliffs", "07b_forerunnership", "b_custom",
+            "my_map"
+        ]
     );
-    assert_eq!(
-        order(&disc(), Some("03A_OldMombasa")),
-        ["03a_oldmombasa", "ascension", "cyclotron", "zanzibar", "my_map", "01a_tutorial", "08a_deltacliffs", "07b_forerunnership"]
-    );
-    assert_eq!(order(&disc(), Some("mainmenu")), order(&disc(), None), "the menu's map is not a level");
+    assert_eq!(unlisted, ["b_custom", "my_map"]);
+    let (playing, _) = order(&d, &list(), Some("03A_OldMombasa"));
+    assert_eq!(playing[..2], ["03a_oldmombasa", "cyclotron"]);
+    assert_eq!(playing.len(), maps.len());
+    assert_eq!(order(&d, &list(), Some("mainmenu")), order(&d, &list(), None), "the menu's map is not a level");
     let mut twice = disc();
     twice.push(level("ASCENSION", Kind::Multiplayer));
-    assert_eq!(order(&twice, None).iter().filter(|m| m.eq_ignore_ascii_case("ascension")).count(), 1);
+    assert_eq!(order(&twice, &list(), None).0.iter().filter(|m| m.eq_ignore_ascii_case("ascension")).count(), 1);
+    // No list read: every map is unlisted, by stem.
+    let (bare, unlisted) = order(&disc(), &[], None);
+    assert_eq!(bare, unlisted);
+    assert_eq!(bare[0], "01a_tutorial");
+}
+
+/// Only the player's `h2 play` rebuilds on its own; the variable turns it
+/// on or off anywhere.
+#[test]
+fn only_the_players_launch_rebuilds_unless_asked() {
+    assert!(opted_in(true, false, None));
+    assert!(!opted_in(false, false, None), "h2 serve, h2 run");
+    assert!(!opted_in(true, true, None), "a lab job");
+    assert!(opted_in(false, false, Some("on")));
+    assert!(opted_in(true, true, Some(" ON ")));
+    assert!(!opted_in(true, false, Some("off")));
+    assert!(!opted_in(false, false, Some("")));
 }
 
 /// Only the missing BSPs are planned, in the maps' order and then by BSP;
@@ -116,6 +159,7 @@ fn the_share_follows_the_game_phase() {
 #[test]
 fn progress_adds_up_across_the_bsps() {
     let mut run = Run::new(vec![item("lockout", 0), item("ascension", 0), item("ascension", 1), item("zanzibar", 0)]);
+    run.names = list();
     assert_eq!((run.total, run.maps.len(), run.percent()), (4, 3, 0));
     assert_eq!(run.seconds_left(), None, "nothing said yet");
     run.next(Phase::Menu, 0.0);
@@ -178,6 +222,7 @@ fn a_killed_run_resumes_and_a_loaded_map_goes_first() {
 #[test]
 fn the_card_says_why_where_and_how_long() {
     let mut run = Run::new(vec![item("03a_oldmombasa", 0), item("zanzibar", 0)]);
+    run.names = list();
     run.next(Phase::Menu, 0.0);
     run.progress(0.5, Some(200));
     let c = card(&run).unwrap();
@@ -200,8 +245,8 @@ fn the_card_says_why_where_and_how_long() {
     assert_eq!(time_left(Some(61)), "About 2 minutes left");
     assert_eq!(time_left(Some(3 * 3600)), "About 3 hours left");
     assert_eq!(time_left(None), "Working out the time left");
-    assert_eq!(display_name("cyclotron"), "Ivory Tower");
-    assert_eq!(display_name("my_map"), "my_map");
+    assert_eq!(display_name("cyclotron", &list()), "Ivory Tower");
+    assert_eq!(display_name("my_map", &list()), "my_map", "unlisted: its stem");
 }
 
 /// The corner line: shown when a level starts and when a map finishes,

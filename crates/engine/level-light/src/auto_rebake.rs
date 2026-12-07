@@ -35,62 +35,35 @@ pub const DONE: &str = "Lighting updated";
 pub const SHOW_SECONDS: f64 = 4.0;
 pub const FADE_SECONDS: f64 = 1.0;
 
-/// The multiplayer maps in the levels list's order, with the names the
-/// menus give them. A disc map not listed goes after these, by name.
-pub const MULTIPLAYER: [(&str, &str); 25] = [
-    ("ascension", "Ascension"),
-    ("beavercreek", "Beaver Creek"),
-    ("burial_mounds", "Burial Mounds"),
-    ("coagulation", "Coagulation"),
-    ("colossus", "Colossus"),
-    ("foundation", "Foundation"),
-    ("headlong", "Headlong"),
-    ("cyclotron", "Ivory Tower"),
-    ("lockout", "Lockout"),
-    ("midship", "Midship"),
-    ("waterworks", "Waterworks"),
-    ("zanzibar", "Zanzibar"),
-    ("backwash", "Backwash"),
-    ("containment", "Containment"),
-    ("derelict", "Desolation"),
-    ("street_sweeper", "District"),
-    ("elongation", "Elongation"),
-    ("gemini", "Gemini"),
-    ("dune", "Relic"),
-    ("deltatap", "Sanctuary"),
-    ("triplicate", "Terminal"),
-    ("highplains", "Tombstone"),
-    ("turf", "Turf"),
-    ("needle", "Uplift"),
-    ("warlock", "Warlock"),
-];
+/// One level of the main menu's levels lists (`tags::ui_levels`: the
+/// multiplayer list by its sort order, the campaign's level select in play
+/// order), as the game shows it: the map's stem and its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listed {
+    pub map: String,
+    pub name: String,
+    pub kind: Kind,
+}
 
-/// The campaign's levels in play order, with their names.
-pub const CAMPAIGN: [(&str, &str); 15] = [
-    ("00a_introduction", "The Heretic"),
-    ("01a_tutorial", "The Armory"),
-    ("01b_spacestation", "Cairo Station"),
-    ("03a_oldmombasa", "Outskirts"),
-    ("03b_newmombasa", "Metropolis"),
-    ("04a_gasgiant", "The Arbiter"),
-    ("04b_floodlab", "The Oracle"),
-    ("05a_deltaapproach", "Delta Halo"),
-    ("05b_deltatowers", "Regret"),
-    ("06a_sentinelwalls", "Sacred Icon"),
-    ("06b_floodzone", "Quarantine Zone"),
-    ("07a_highcharity", "Gravemind"),
-    ("08a_deltacliffs", "Uprising"),
-    ("07b_forerunnership", "High Charity"),
-    ("08b_deltacontrol", "The Great Journey"),
-];
-
-/// The name the menus give `map` (`03a_oldmombasa` is Outskirts), else the map's own.
-pub fn display_name(map: &str) -> String {
-    MULTIPLAYER
+/// The name the levels list gives `map` (`03a_oldmombasa` is Outskirts),
+/// else the map's stem.
+pub fn display_name(map: &str, listed: &[Listed]) -> String {
+    listed
         .iter()
-        .chain(CAMPAIGN.iter())
-        .find(|(m, _)| m.eq_ignore_ascii_case(map))
-        .map_or_else(|| map.to_owned(), |(_, name)| (*name).to_owned())
+        .find(|l| l.map.eq_ignore_ascii_case(map))
+        .map_or_else(|| map.to_owned(), |l| l.name.clone())
+}
+
+/// Whether this launch rebuilds: `h2 play` offers it (`play`) unless it
+/// runs as a lab job (`lab`); `H2_LIGHTING_BACKGROUND_REBUILD` (`env`) set
+/// to on turns it on anywhere (`h2 serve`, `h2 run`, a lab job), set to off
+/// turns it off.
+pub fn opted_in(play: bool, lab: bool, env: Option<&str>) -> bool {
+    match env.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+        Some("on" | "1" | "true") => true,
+        Some("off" | "0" | "false") => false,
+        _ => play && !lab,
+    }
 }
 
 /// Which list a disc map is on.
@@ -107,29 +80,31 @@ pub struct Level {
     pub kind: Kind,
 }
 
-/// The maps a rebuild bakes, in the order it bakes them: `playing` (the
-/// map loaded now) first, then the multiplayer maps, then the campaign, each
-/// in the levels list's order ([`MULTIPLAYER`], [`CAMPAIGN`]) and a map
-/// neither lists after them by name. The shared maps are never taken, and a
-/// map is taken once.
-pub fn order(levels: &[Level], playing: Option<&str>) -> Vec<String> {
-    let listed = |map: &str, list: &[(&str, &str)]| list.iter().position(|(m, _)| m.eq_ignore_ascii_case(map)).unwrap_or(usize::MAX);
-    let mut keyed: Vec<((u8, usize, String), String)> = levels
-        .iter()
-        .filter(|l| !SHARED_MAPS.iter().any(|s| l.name.eq_ignore_ascii_case(s)))
-        .map(|l| {
-            let lower = l.name.to_ascii_lowercase();
-            let key = if playing.is_some_and(|p| p.eq_ignore_ascii_case(&l.name)) {
-                (0, 0, lower)
-            } else {
-                match l.kind {
-                    Kind::Multiplayer => (1, listed(&l.name, &MULTIPLAYER), lower),
-                    Kind::Campaign => (2, listed(&l.name, &CAMPAIGN), lower),
-                }
-            };
-            (key, l.name.clone())
-        })
-        .collect();
+/// The maps a rebuild bakes, in the order it bakes them, and the disc maps
+/// the levels list does not name: `playing` (the map loaded now) first,
+/// then the multiplayer maps, then the campaign, each in `listed`'s order;
+/// a map the list does not name after all of them, by stem (the caller logs
+/// each). The shared maps are never taken, and a map is taken once.
+pub fn order(levels: &[Level], listed: &[Listed], playing: Option<&str>) -> (Vec<String>, Vec<String>) {
+    let mut keyed: Vec<((u8, usize, String), String)> = Vec::new();
+    let mut unlisted = Vec::new();
+    for l in levels.iter().filter(|l| !SHARED_MAPS.iter().any(|s| l.name.eq_ignore_ascii_case(s))) {
+        let lower = l.name.to_ascii_lowercase();
+        let at = listed.iter().position(|e| e.map.eq_ignore_ascii_case(&l.name));
+        if at.is_none() && !unlisted.iter().any(|u: &String| u.eq_ignore_ascii_case(&l.name)) {
+            unlisted.push(l.name.clone());
+        }
+        let key = if playing.is_some_and(|p| p.eq_ignore_ascii_case(&l.name)) {
+            (0, 0, lower)
+        } else {
+            match at {
+                Some(i) if listed[i].kind == Kind::Multiplayer => (1, i, lower),
+                Some(i) => (2, i, lower),
+                None => (3, 0, lower),
+            }
+        };
+        keyed.push((key, l.name.clone()));
+    }
     keyed.sort();
     let mut out: Vec<String> = Vec::new();
     for (_, name) in keyed {
@@ -137,7 +112,8 @@ pub fn order(levels: &[Level], playing: Option<&str>) -> Vec<String> {
             out.push(name);
         }
     }
-    out
+    unlisted.sort_by_key(|u| u.to_ascii_lowercase());
+    (out, unlisted)
 }
 
 /// Where a BSP's bundle for its state stands (`game-render`'s scan).
@@ -293,6 +269,8 @@ pub struct Run {
     /// The maps whose every BSP has ended.
     pub maps_finished: u32,
     pub paused: bool,
+    /// The levels list the map line names maps by ([`display_name`]).
+    pub names: Vec<Listed>,
 }
 
 impl Run {
@@ -313,6 +291,7 @@ impl Run {
             failed: Vec::new(),
             maps_finished: 0,
             paused: false,
+            names: Vec::new(),
         }
     }
 
@@ -439,7 +418,7 @@ impl Run {
             "maps_done": self.maps_finished,
             "maps_total": self.maps.len(),
             "map": c.map(|c| &c.item.map),
-            "map_name": c.map(|c| display_name(&c.item.map)),
+            "map_name": c.map(|c| display_name(&c.item.map, &self.names)),
             "bsp": c.map(|c| c.item.bsp),
             "share": c.map(|c| c.share.name()),
             "bsp_percent": c.map(|c| (c.frac * 100.0).floor() as u8),
@@ -507,7 +486,7 @@ pub fn card(run: &Run) -> Option<Card> {
         return None;
     }
     let map_line = match run.map_at() {
-        Some((n, map)) => format!("Map {n} of {}: {}", run.maps.len(), display_name(map)),
+        Some((n, map)) => format!("Map {n} of {}: {}", run.maps.len(), display_name(map, &run.names)),
         None => String::new(),
     };
     let time_line = if run.paused { "Paused".to_owned() } else { time_left(run.seconds_left()) };
