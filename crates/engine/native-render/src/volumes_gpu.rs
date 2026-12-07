@@ -432,7 +432,17 @@ impl Volumes {
             let lights: Vec<VolLight> = w
                 .lights
                 .iter()
-                .filter_map(|(handle, light)| volumes::light_of(light, local.as_ref().and_then(|p| p.slot(*handle))))
+                .filter_map(|(handle, light)| {
+                    let record = local.as_ref().and_then(|p| p.slot(*handle));
+                    if record.is_none() {
+                        logging::warn_once!(
+                            target: "native_render",
+                            key: "volumes unshadowed lamp",
+                            "volumes: a chosen light has no local shadow, so it lights no air: unshadowed it would light the air through walls (light {handle:#x}, the first so left out)"
+                        );
+                    }
+                    volumes::light_of(light, record)
+                })
                 .take(volumes::MAX_LIGHTS)
                 .collect();
             let cloud = volumes::cloud_shadow(device);

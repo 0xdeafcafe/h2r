@@ -360,11 +360,14 @@ fn lamp(l: VolLight, p: vec3f, v: vec3f) -> vec3f {
     } else {
         shape = lamp_sphere_window(dist / reach);
     }
-    var lit = 1.0;
+    // No shadow, no light in the air: nothing else here tells the air
+    // behind a wall from the air in front of it (volumes::light_of leaves
+    // such a lamp out; this holds if the binding is missing).
     let record = u32(l.info.y);
-    if record > 0u && grid.flags.y != 0u {
-        lit = xps_local_lit(record - 1u, p, vec3f(0.0));
+    if record == 0u || grid.flags.y == 0u {
+        return vec3f(0.0);
     }
+    let lit = xps_local_lit(record - 1u, p, vec3f(0.0));
     return l.colour_kind.rgb * shape * lit * phase(dot(d / dist, -v));
 }
 
@@ -416,7 +419,11 @@ struct Medium {
     lamps: vec3f,
 }
 
-fn sample_at(f: vec3u, k: u32, mask: u32) -> Medium {
+// `seen` is the column's own farthest scene depth (OPEN with no tiles):
+// a lamp lights no sample past it. Air behind every surface the column
+// shows cannot reach the eye, and a slice that straddles a wall would
+// otherwise carry the lit air inside a base onto the wall's outer face.
+fn sample_at(f: vec3u, k: u32, mask: u32, seen: f32) -> Medium {
     let o = froxel_offset(f, k);
     let p = froxel_world(f, o);
     let v = normalize(p - grid.eye.xyz);
@@ -424,7 +431,8 @@ fn sample_at(f: vec3u, k: u32, mask: u32) -> Medium {
     m.sigma = density(p);
     m.vis = vec2f(sun_lit(p), sky_open(p, o.x + o.y));
     var lamps = vec3f(0.0);
-    var bits = mask;
+    let behind = slice_depth((f32(f.z) + o.z) / f32(grid.size.z)) > seen;
+    var bits = select(mask, 0u, behind);
     while bits != 0u {
         let i = firstTrailingBit(bits);
         bits &= bits - 1u;
@@ -444,6 +452,11 @@ fn cs_froxels(@builtin(global_invocation_id) id: vec3u) {
     // The slices the column marches: through the one holding its reach,
     // and one more for the apply's trilinear read.
     let last = min(u32(clamp(depth_slice(reach), 0.0, 1.0) * f32(n)) + 2u, n);
+    // The column's own farthest depth: lamps light no air behind it.
+    var seen = OPEN;
+    if grid.tiles.x != 0u {
+        seen = tile_far[id.y * grid.size.x + id.x];
+    }
 
     // The column's lamps: each light whose sphere meets the column's
     // cone, and the slices it spans (binned once a column, not a froxel).
@@ -494,9 +507,9 @@ fn cs_froxels(@builtin(global_invocation_id) id: vec3u) {
         // samples (Unreal's HistoryMissSupersampleCount).
         let miss = held.b < 0.99;
         let samples = select(1u, 4u, miss);
-        var m = sample_at(f, 0u, here);
+        var m = sample_at(f, 0u, here, seen);
         for (var j = 1u; j < samples; j++) {
-            let more = sample_at(f, j, here);
+            let more = sample_at(f, j, here, seen);
             m.sigma += more.sigma;
             m.vis += more.vis;
             m.lamps += more.lamps;
