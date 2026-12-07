@@ -403,6 +403,7 @@ fn hosted(
         film_capture: None,
         host_light: false,
         levels_native: false,
+        levels_only: false,
         host_bots: false,
         gfx: Some(gfx),
         presenter: Some(presenter),

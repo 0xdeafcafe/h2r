@@ -82,6 +82,7 @@ fn the_host_paces_feeds_and_stops_the_run() {
         presenter: None,
         host_light: false,
         levels_native: false,
+        levels_only: false,
         host_bots: false,
         voice_io: None,
         audio_sink: Some(Box::new({

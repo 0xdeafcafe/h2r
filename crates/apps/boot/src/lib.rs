@@ -750,7 +750,10 @@ fn run_configured(
     let mods_not_shown = timeline::launch::timed("map list install", || new_maps::install_at_boot(&opts.data_root, &opts.disc));
     // The map select by category (docs/extensions/game/map-select.md), from the list
     // the main menu will build: the disc's maps and those packages.
-    let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown));
+    // A host that only reads levels (`Host::levels_only`) has no menu to list them in.
+    if !host.levels_only {
+        let _ = timeline::launch::timed("map select", || map_select::prepare_at_boot(&opts.data_root, &opts.disc, mods_not_shown));
+    }
     // The sandbox levels load in starts as the settings say; the "Sandbox"
     // rows and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
@@ -804,7 +807,8 @@ fn run_configured(
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/games/h1-runtime/campaign-picker.md, "Pictures").
-    let cards = campaigns.as_ref().and_then(|s| {
+    // A levels-only host draws no menu, so it reads no pictures.
+    let cards = campaigns.as_ref().filter(|_| !host.levels_only).and_then(|s| {
         let levels: Vec<(String, String)> = s
             .built
             .iter()
@@ -828,9 +832,11 @@ fn run_configured(
     let font_icons = icons.clone();
     #[cfg(not(feature = "desktop-runtime"))]
     let font_icons = None;
-    let content_packages = packages::at_boot(
-        &opts.data_root,
-        content_set,
+    // The kits' inputs change fonts and mainmenu, not a level: a
+    // levels-only host gives them none (the maps' items still lay over).
+    let kit_inputs = if host.levels_only {
+        workspace::KitInputs::default()
+    } else {
         workspace::KitInputs {
             cards,
             // The multiplayer list grown for the offers installed above.
@@ -845,9 +851,11 @@ fn run_configured(
             .into_iter()
             .flatten()
             .collect(),
-        },
-        cfg.store_maps.as_deref(),
-    );
+        }
+    };
+    let content_packages = timeline::launch::timed("package rewrite", || {
+        packages::at_boot(&opts.data_root, content_set, kit_inputs, cfg.store_maps.as_deref())
+    });
     // With `store-maps`, a level the set lays items over is served from its
     // image under <data>/store/images (docs/tools/workspace/asset-store.md,
     // "Runtime assembly").
