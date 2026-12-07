@@ -1272,21 +1272,6 @@ pub(crate) fn upload_placements(
         volumes,
         |m| session.marker_area(m),
     );
-    let handled: BTreeSet<(BlockKind, usize)> =
-        placed.iter().flat_map(|p| p.members.iter().copied()).collect();
-    let markers: Vec<_> = shown
-        .iter()
-        .copied()
-        .filter(|m| !handled.contains(&(m.block, m.index)))
-        .collect();
-    let style = |m: &geometry::Marker| {
-        let data = gameplay(m);
-        (crate::theme::placement_color(m.block, data.team), data.flag_type)
-    };
-    let modelled = |m: &geometry::Marker| {
-        !linked.contains(&(m.block, m.index)) && session.has_placement_model(m)
-    };
-    vp.set_markers(device, &render::glyph_vertices_styled(&markers, &selected, modelled, style));
     if let Some(scene) = session.scene() {
         vp.set_linked_models(device, scene, &shown, &selected, linked);
     }

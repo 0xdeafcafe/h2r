@@ -31,7 +31,9 @@ fn markers_list_gives_each_placement_block_its_kind_and_team() {
         assert_eq!(r["layer"], "spawn_points");
         assert_eq!(r["team"], 1);
         assert_eq!(r["area"], Value::Null);
-        assert!(r["lines"].as_u64().unwrap() > 0 && r["triangles"].as_u64().unwrap() > 0);
+        // The API counts the floor arrow and its facing tick at rest.
+        assert_eq!(r["lines"], 1);
+        assert_eq!(r["triangles"], 1);
         // The placed mesh's box holds the placement.
         let at: Vec<f64> = r["position"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
         for k in 0..3 {
@@ -48,9 +50,15 @@ fn markers_list_gives_each_placement_block_its_kind_and_team() {
     assert_eq!(kinds(&flag), ["bomb_spawn"]);
     assert_eq!(flag["markers"][0]["id"], "netgame_flags[0]");
     assert_eq!(flag["markers"][0]["team"], 1);
+    // One solid pennant for the bomb spawn.
+    assert_eq!(flag["markers"][0]["lines"], 0);
+    assert_eq!(flag["markers"][0]["triangles"], 1);
     let items = call(&mut api, &mut app, m::MARKERS_LIST, json!({"layer": "netgame_items"}));
     assert_eq!(kinds(&items), ["weapon_spawn"]);
     assert_eq!(items["markers"][0]["team"], Value::Null);
+    // A single wire ring under the item.
+    assert_eq!(items["markers"][0]["lines"], 16);
+    assert_eq!(items["markers"][0]["triangles"], 0);
     assert_eq!(
         kinds(&call(&mut api, &mut app, m::MARKERS_LIST, json!({"kind": "hill"}))),
         Vec::<String>::new()
@@ -79,10 +87,13 @@ fn markers_list_has_a_box_a_layer_each_volume_kind() {
     assert_eq!(rows("bsp_switches").len(), 1);
     let kill = rows("kill_volumes")[0].clone();
     assert_eq!((kill["id"].clone(), kill["kind"].clone()), (json!("volume[1]"), json!("kill_volume")));
-    // The box is as long as the volume, along the turned axis.
+    // Only the four floor edges of the rotated volume draw at rest.
+    assert_eq!(kill["lines"], 4);
+    assert_eq!(kill["triangles"], 0);
     let (lo, hi) = (&kill["bounds"]["min"], &kill["bounds"]["max"]);
     assert!((hi[1].as_f64().unwrap() - lo[1].as_f64().unwrap() - 6.0).abs() < 1e-3);
     assert!((hi[0].as_f64().unwrap() - lo[0].as_f64().unwrap() - 2.0).abs() < 1e-3);
+    assert_eq!(lo[2], hi[2]);
 }
 
 #[test]
@@ -108,7 +119,10 @@ fn a_hills_corners_list_as_one_hill() {
     let hill = &rows[0];
     assert_eq!(hill["members"], json!(["netgame_flags[0]", "netgame_flags[1]", "netgame_flags[2]"]));
     assert_eq!(hill["area_from"], "corners");
-    assert!(hill["area"]["path"]["points"].as_array().unwrap().len() >= 3);
+    // Three corners contribute three edges of one footprint.
+    assert_eq!(hill["area"]["path"]["points"].as_array().unwrap().len(), 3);
+    assert_eq!(hill["lines"], 3);
+    assert_eq!(hill["triangles"], 0);
     assert_eq!(hill["number"], 1);
 }
 
@@ -527,10 +541,10 @@ fn a_spawn_changes_the_snapshot_where_its_mesh_projects() {
     let t = Temp::new("markers-snapshot");
     let mut app = app(&t);
     let mut api = Api::new();
-    let size = [128u32, 96];
+    let size = [256u32, 192];
     let params = json!({
         "out": t.path("view.png"), "size": size,
-        "camera": {"target": [-0.5, -1.5, -2.5], "distance": 6, "yaw": 40, "pitch": 35}
+        "camera": {"target": [-0.5, -1.5, -2.5], "distance": 6, "yaw": -45, "pitch": 55}
     });
     call(&mut api, &mut app, m::VIEW_LAYERS, json!({"preset": "gameplay"}));
     match api.call(&mut app, m::VIEW_SNAPSHOT, params.clone()) {
@@ -542,17 +556,18 @@ fn a_spawn_changes_the_snapshot_where_its_mesh_projects() {
     call(&mut api, &mut app, m::VIEW_LAYERS, json!({"set": {"spawn_points": false}}));
     call(&mut api, &mut app, m::VIEW_SNAPSHOT, params);
     let hidden = png_pixels(&t.path("view.png"));
-    // The screen box of both spawns' meshes, from `markers.list`'s bounds.
+    // Project each compact arrow separately so a missing spawn or an extra post fails.
     let camera = scenario_edit::geometry::Camera {
         target: [-0.5, -1.5, -2.5],
         distance: 6.0,
-        yaw: 40f32.to_radians(),
-        pitch: 35f32.to_radians(),
+        yaw: (-45f32).to_radians(),
+        pitch: 55f32.to_radians(),
         ..Default::default()
     };
     let list = call(&mut api, &mut app, m::MARKERS_LIST, json!({"kind": "spawn"}));
-    let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
+    let mut boxes = Vec::new();
     for r in list["markers"].as_array().unwrap() {
+        let (mut lo, mut hi) = ([f32::MAX; 2], [f32::MIN; 2]);
         let (min, max) = (&r["bounds"]["min"], &r["bounds"]["max"]);
         for corner in 0..8 {
             let p = std::array::from_fn(|k| {
@@ -565,20 +580,21 @@ fn a_spawn_changes_the_snapshot_where_its_mesh_projects() {
                 hi[k] = hi[k].max(s);
             }
         }
+        boxes.push((lo, hi));
     }
-    let mut changed = 0;
+    assert_eq!(boxes.len(), 2);
+    let mut changed = [0; 2];
     for y in 0..size[1] as usize {
         for x in 0..size[0] as usize {
             let at = (y * size[0] as usize + x) * 4;
             if shown[at..at + 3] != hidden[at..at + 3] {
-                changed += 1;
                 let (fx, fy) = (x as f32, y as f32);
-                assert!(
-                    fx >= lo[0] - 2.0 && fx <= hi[0] + 2.0 && fy >= lo[1] - 2.0 && fy <= hi[1] + 2.0,
-                    "pixel {x},{y} changed outside the spawns' box {lo:?} {hi:?}"
-                );
+                let spawn = boxes.iter().position(|(lo, hi)| {
+                    fx >= lo[0] - 2.0 && fx <= hi[0] + 2.0 && fy >= lo[1] - 2.0 && fy <= hi[1] + 2.0
+                }).unwrap_or_else(|| panic!("pixel {x},{y} outside both spawn glyphs {boxes:?}"));
+                changed[spawn] += 1;
             }
         }
     }
-    assert!(changed > 20, "the spawns drew {changed} pixels");
+    assert!(changed.iter().all(|&n| n >= 4), "visible pixels per arrow: {changed:?}");
 }

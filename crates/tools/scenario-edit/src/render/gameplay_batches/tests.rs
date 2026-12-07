@@ -113,8 +113,8 @@ fn in_front(cam: &Camera) -> Batches {
     }
 }
 
-/// A hovered model box behind the wall, round the lower quarter's centre.
-fn behind(cam: &Camera) -> Batches {
+/// A model box behind the wall, round the lower quarter's centre.
+fn behind(cam: &Camera, state: gv::State) -> Batches {
     let m = Marker {
         block: BlockKind::Scenery,
         index: 0,
@@ -128,7 +128,7 @@ fn behind(cam: &Camera) -> Batches {
         max: [1.0; 3],
     };
     let index = gv::index(Vec::new(), &[(m, local)], &Layers::default());
-    gv::pack(&index, &Default::default(), None, |_| gv::State::Hover)
+    gv::pack(&index, &Default::default(), None, |_| state)
 }
 
 /// The same camera with the annotations off and on: on keeps the scene's
@@ -145,7 +145,7 @@ fn annotations_keep_the_scene_and_show_hidden_strokes_only_with_xray() {
     assert_eq!(vp.gameplay_stats().draws, 0);
 
     let mut all = in_front(&cam);
-    all.extend(behind(&cam));
+    all.extend(behind(&cam, gv::State::Hover));
     assert_eq!(all.classes(), 3);
     vp.set_gameplay(&device, &queue, &all);
     vp.render(&device, &queue, &cam, SIZE);
@@ -165,31 +165,22 @@ fn annotations_keep_the_scene_and_show_hidden_strokes_only_with_xray() {
     assert!(same_rows(&seen, &off, 23..36), "between them the scene is untouched");
     vp.set_layers(&Layers::default());
 
-    // One, two, three and no classes.
+    // A resting box needs only wires. A resting pennant alongside it adds
+    // the glyph class, while a focused marker can use all three classes.
     let front = in_front(&cam);
     let allocations = vp.gameplay_stats().allocations;
-    for (batches, draws) in [
-        (
-            Batches {
-                fills: front.fills.clone(),
-                ..Batches::default()
-            },
-            1,
-        ),
-        (
-            Batches {
-                fills: front.fills.clone(),
-                wires: front.wires.clone(),
-                ..Batches::default()
-            },
-            2,
-        ),
-        (front.clone(), 3),
-        (Batches::default(), 0),
-    ] {
+    let box_only = behind(&cam, gv::State::Rest);
+    assert_eq!(box_only.wires.len(), 12);
+    let mut box_and_glyph = box_only.clone();
+    box_and_glyph.glyphs = front.glyphs.clone();
+    for (batches, draws) in [(box_only, 1), (box_and_glyph, 2), (front, 3), (Batches::default(), 0)] {
         vp.set_gameplay(&device, &queue, &batches);
         vp.render(&device, &queue, &cam, SIZE);
-        assert_eq!(vp.gameplay_stats().draws, draws, "{batches:?}");
+        let stats = vp.gameplay_stats();
+        assert_eq!(stats.draws, draws, "{batches:?}");
+        assert_eq!(stats.fill_vertices as usize, batches.fills.len());
+        assert_eq!(stats.wires as usize, batches.wires.len());
+        assert_eq!(stats.glyph_vertices as usize, batches.glyphs.len());
     }
     assert_eq!(pixels(&device, &queue, &vp), off, "no annotations, the scene alone");
     let stats = vp.gameplay_stats();

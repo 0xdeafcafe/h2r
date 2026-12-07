@@ -9,7 +9,8 @@ use crate::area::Area;
 /// Which of a marker's forms to draw.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Form {
-    /// What an author sees: every part.
+    /// The detailed editing form in Forge, on the Studio form sheet and
+    /// on a focused Studio placement. The level overview uses [`crate::Kind::rest_mesh`].
     #[default]
     Edit,
     /// What a match draws: the parts a player walks into.

@@ -64,6 +64,18 @@ pub enum Solid {
     Sphere { radius: f32 },
 }
 
+impl Solid {
+    /// The box footprint, cylinder base or sphere equator in local coordinates.
+    fn outline(self) -> Vec<[f32; 2]> {
+        match self {
+            Self::Box { half: [x, y, _] } => shapes::rectangle([x, y]).to_vec(),
+            Self::Cylinder { radius, .. } | Self::Sphere { radius } => {
+                shapes::circle(radius, crate::area::SEGMENTS)
+            }
+        }
+    }
+}
+
 /// A marker.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
@@ -536,6 +548,63 @@ impl Kind {
         b.mesh
     }
 
+    /// One compact glyph or ground outline in the marker's own space for
+    /// Studio's resting edit view. Focused markers use the full edit mesh.
+    pub fn rest_mesh(&self, colour: [f32; 3]) -> Mesh {
+        let mut mesh = Mesh::default();
+        let r = look::REST_RADIUS;
+        match self {
+            Self::Spawn(_) | Self::Drop | Self::Cover => {
+                let tip = [r, 0.0, LIFT];
+                let arrow = [tip, [-r, 0.65 * r, LIFT], [-r, -0.65 * r, LIFT]];
+                shapes::glyph(&mut mesh, &arrow, colour);
+                let end = [r + look::REST_FACING_TICK, 0.0, LIFT];
+                shapes::line(&mut mesh, tip, end, colour);
+            }
+            Self::FlagStand | Self::BombSpawn | Self::BallSpawn | Self::Base | Self::Line => {
+                // A little rake lets the pennant read from above as well as from the side.
+                let pennant = [
+                    [r, 0.5 * r, LIFT + 1.5 * r],
+                    [-r, 0.0, LIFT + 0.75 * r],
+                    [r, -0.5 * r, LIFT],
+                ];
+                shapes::glyph(&mut mesh, &pennant, colour);
+            }
+            Self::TeleporterSender | Self::TeleporterReceiver => {
+                let (base, tip) = if matches!(self, Self::TeleporterSender) {
+                    (0.0, 1.5 * r)
+                } else {
+                    (1.5 * r, 0.0)
+                };
+                let arrow = [
+                    [-r, 0.5 * base, LIFT + base],
+                    [r, 0.5 * base, LIFT + base],
+                    [0.0, 0.5 * tip, LIFT + tip],
+                ];
+                shapes::glyph(&mut mesh, &arrow, colour);
+            }
+            Self::Item(Item::Vehicle) => {
+                let footprint = shapes::rectangle([1.5 * r, r]);
+                shapes::ground_outline(&mut mesh, &footprint, LIFT, colour);
+            }
+            Self::Item(Item::Weapon | Item::Equipment) => {
+                shapes::ring(&mut mesh, [0.0, 0.0, LIFT], r, RING / 2, Plane::Floor, colour);
+            }
+            Self::FlagReturn(area) | Self::BombGoal(area) | Self::Hill(area)
+            | Self::Territory(area) | Self::Site(area) | Self::Goal(area) => {
+                shapes::ground_outline(&mut mesh, &area.outline(), LIFT, colour);
+            }
+            Self::Volume(_, solid) => {
+                let floor = match *solid {
+                    Solid::Box { half: [_, _, z] } => -z,
+                    Solid::Cylinder { .. } | Solid::Sphere { .. } => 0.0,
+                };
+                shapes::ground_outline(&mut mesh, &solid.outline(), floor + LIFT, colour);
+            }
+        }
+        mesh
+    }
+
     /// The kind's lines and faces in `form`, in the marker's own space,
     /// in `c`, without the plate ([`Kind::plate`]). Every piece of the
     /// play form is a piece of the edit form, at the same place.
@@ -711,22 +780,11 @@ impl Kind {
             }
             Kind::Volume(volume, solid) => {
                 let play = *volume == Volume::Soft;
-                let (outline, low, high, step) = match *solid {
-                    Solid::Box { half: [x, y, z] } => {
-                        (vec![[-x, -y], [x, -y], [x, y], [-x, y]], -z, z, 1)
-                    }
-                    Solid::Cylinder { radius, height } => (
-                        shapes::circle(radius, crate::area::SEGMENTS),
-                        0.0,
-                        height,
-                        look::ROUND_POST_STEP,
-                    ),
-                    Solid::Sphere { radius } => (
-                        shapes::circle(radius, crate::area::SEGMENTS),
-                        -radius,
-                        radius,
-                        look::ROUND_POST_STEP,
-                    ),
+                let outline = solid.outline();
+                let (low, high, step) = match *solid {
+                    Solid::Box { half: [_, _, z] } => (-z, z, 1),
+                    Solid::Cylinder { height, .. } => (0.0, height, look::ROUND_POST_STEP),
+                    Solid::Sphere { radius } => (-radius, radius, look::ROUND_POST_STEP),
                 };
                 b.put(Part::Body, play, |m, c| {
                     if let Solid::Sphere { radius } = *solid {

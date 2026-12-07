@@ -5,15 +5,15 @@
 use std::collections::BTreeSet;
 
 use scenario_edit::gameplay_view::{self, Annotation, Target};
+use scenario_edit::layers::LayerId;
 use scenario_edit::marker_view::{Placed, game_markers::Palette};
 use scenario_edit::render::Viewport;
 use scenario_edit::{BlockKind, Session, geometry};
 
 use crate::app::App;
 
-/// The index of `placed` and the boxes of the shown placements' models;
-/// a live-linked placement's model is the stream's, at the object, so it
-/// has no box here.
+/// Known markers, model bounds and a location glyph for each remaining row.
+/// Live-linked placements keep a location glyph at their authored position.
 pub(crate) fn index(
     app: &App,
     placed: Vec<Placed>,
@@ -26,7 +26,21 @@ pub(crate) fn index(
         .filter(|m| !linked.contains(&(m.block, m.index)))
         .filter_map(|m| Some((*m, session.placement_bounds(m)?)))
         .collect();
-    gameplay_view::index(placed, &bounds, &app.layers)
+    let mut index = gameplay_view::index(placed, &bounds, &app.layers);
+    if app.layers.visible(LayerId::Markers) {
+        let handled: BTreeSet<_> = index.iter().flat_map(|a| a.members.iter().copied()).collect();
+        for m in shown {
+            let row = (m.block, m.index);
+            if handled.contains(&row) {
+                continue;
+            }
+            let team = geometry::Gameplay::of(session.scenario(), m)
+                .team
+                .and_then(|t| t.try_into().ok());
+            index.push(Annotation::fallback(*m, team));
+        }
+    }
+    index
 }
 
 /// Pack `index` in its states (the selection, the selected volume, the

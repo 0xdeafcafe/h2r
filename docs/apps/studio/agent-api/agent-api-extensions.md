@@ -613,8 +613,7 @@ hill), item spawners and trigger volumes, all from the shared
   has none. `icon` names the drawing on the marker's plate
   (`respawn`, `crown`, ...; `null` for a volume) and `use` is a spawn's
   `respawn` or `start` (`null` for any other kind); `bounds`, `lines`
-  and `triangles` are of the edit form with its plate facing the
-  marker's front. `id` is the placement as `scenario.*` names it
+  and `triangles` describe the compact resting mesh in world space. `id` is the placement as `scenario.*` names it
   (`netgame_flags[3]`), or `volume[2]` for a trigger volume (one row a
   kind it draws as: trigger, kill, BSP switch); a hill of three or more
   corner flags is one row, `id` its first corner, `members` all of them,
