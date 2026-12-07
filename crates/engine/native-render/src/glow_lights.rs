@@ -96,6 +96,13 @@ pub fn spot_enabled() -> bool {
     SPOT.load(Ordering::Relaxed)
 }
 
+/// Whether the frame step makes the flashlight's spot: the param is on and
+/// the last walk drew a Lighting that emits glow. Otherwise the light host
+/// draws the flashlight as retail's program alone.
+pub fn spot_active() -> bool {
+    spot_enabled() && LAST_EMITS.load(Ordering::Relaxed)
+}
+
 /// The frame graph's walk notes the Lighting it draws under.
 pub fn note_lighting(lighting: Lighting) {
     LAST_EMITS.store(emits(lighting), Ordering::Relaxed);
@@ -153,6 +160,20 @@ mod tests {
         assert!(!spot_enabled());
         set_spot_enabled(f32::NAN);
         assert!(spot_enabled(), "NaN is not 0 or less: on");
+        // Every light the renderer makes beyond the game's (glow, emitted,
+        // spot) is off under Retail and on under Evolved and Dynamic.
+        set_enabled(1.0);
+        set_emitted_enabled(1.0);
+        set_spot_enabled(1.0);
+        for lighting in [Lighting::Retail, Lighting::RelightOn, Lighting::RelightOff] {
+            note_lighting(lighting);
+            assert!(!active() && !emitted_active() && !spot_active(), "{lighting:?} makes none");
+        }
+        for lighting in [Lighting::Vibey, Lighting::Dynamic] {
+            note_lighting(lighting);
+            assert!(active() && emitted_active() && spot_active(), "{lighting:?} makes all");
+        }
+        note_lighting(Lighting::Retail);
         mark(4_000_001);
         assert!(is_glow(4_000_001) && !is_glow(4_000_002));
     }

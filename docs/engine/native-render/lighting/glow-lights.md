@@ -39,6 +39,7 @@ flowchart LR
 | Rank and fade | per view and region (an object and the index of its region) the 8 highest scores (`CAP`; the light's radius over its distance from the camera, times its luminance: retail's projected-size rank), each gaining 0.125 of weight a frame; a light that leaves fades out where it last was, at most 4 (`FADING_CAP`) | `glow::choose` |
 | Draw | a host light: no datum, no `ligh` tag, no specular colour, no shadow; its constants from `native_lights::host::constants`, its layer 12 (no colour B, so no layer 13) the materials' own passes over the structure, placements and objects its sphere meets, so bump maps light per pixel. The object's own parts are lit too | `native_lights_glue/host.rs`, `RunPass::glow` |
 | Which frames | a stage of Evolved and Dynamic frames alone (`Stage::glow_light`, `glow_lights::skips`); a Retail frame, a capture under Retail included, skips it. The frame step makes none while the last walk drew Retail (`glow_lights::active`) | `frame_graph.rs`, `stereo_run.rs` |
+| Other renderer-made lights | one gate for all: `glow_lights::skips` on a stage the game did not make (`Draws::beyond_the_game`: glow, emitted, spot and the host's own, the Forge monitors' bodies, `Draws::Host`); the frame step makes the emitted lights and the spot only while `glow_lights::emitted_active` and `spot_active` (the last walk drew Evolved or Dynamic). Lighting Retail, and the Retail graphics preset, draw only the lights the game made | `glow_lights.rs`, `native_lights_glue.rs` |
 
 ## Interfaces
 
