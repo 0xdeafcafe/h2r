@@ -301,7 +301,7 @@ pub use frame_owner::FrameOwner;
 #[cfg(feature = "gpu")]
 pub use page::PageFrames;
 #[cfg(feature = "gpu")]
-pub use renderer::Renderer;
+pub use renderer::{HostedFrame, Renderer};
 #[cfg(feature = "gpu")]
 pub use stage::{
     EyeFormat, Frame, FrameBuilder, FrameOp, Readback, ReadbackResult, Stage, StageWork, frame_builder,
