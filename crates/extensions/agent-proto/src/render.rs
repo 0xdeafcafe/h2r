@@ -163,6 +163,60 @@ impl CurrentViewParams {
     }
 }
 
+/// `render.flycam`: turn the local player's view into a free camera the
+/// player's own input flies, or give the view back. `{}` reads the state.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct FlycamParams {
+    /// On starts the camera at the current view; off returns the view to
+    /// the player. Omit to read the state (and set `speed`, if given).
+    pub on: Option<bool>,
+    /// The flight speed as a multiple of Theater's free camera, `0.05..=50`
+    /// (default 1).
+    pub speed: Option<f32>,
+}
+
+/// A checked [`FlycamParams`].
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FlycamRequest {
+    pub on: Option<bool>,
+    pub speed: Option<f32>,
+}
+
+impl FlycamParams {
+    /// The speed multiple range.
+    pub const SPEED: std::ops::RangeInclusive<f32> = 0.05..=50.0;
+
+    pub fn check(&self) -> Result<FlycamRequest, String> {
+        if let Some(speed) = self.speed
+            && !(speed.is_finite() && Self::SPEED.contains(&speed))
+        {
+            return Err(format!(
+                "speed must be {}..={} times Theater's free camera",
+                Self::SPEED.start(),
+                Self::SPEED.end()
+            ));
+        }
+        Ok(FlycamRequest { on: self.on, speed: self.speed })
+    }
+}
+
+/// `render.flycam`'s reply: whether it is on, its speed, and while on the
+/// pose in `render.view`'s conventions (as `render.view.current` gives it).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FlycamReply {
+    pub on: bool,
+    pub speed: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub eye: Option<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yaw: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fov: Option<f32>,
+}
+
 /// `render.view.current`'s reply: a pose in the conventions of
 /// [`ViewParams`], so `render.view` takes its `eye`, `yaw`, `pitch` and
 /// `fov` as they are.
@@ -2714,6 +2768,21 @@ mod tests {
         assert_eq!(v["probes"][0]["faces_drawn"], 8);
         assert_eq!(v["marked_draws"]["probe"], 5);
         assert_eq!(serde_json::from_value::<ReflectionStats>(v).unwrap(), stats);
+    }
+
+    #[test]
+    fn flycam_params_parse_and_check_the_speed() {
+        let parse = |v: Value| serde_json::from_value::<FlycamParams>(v);
+        let on = parse(serde_json::json!({"on": true, "speed": 2.5})).unwrap().check().unwrap();
+        assert_eq!((on.on, on.speed), (Some(true), Some(2.5)));
+        let read = parse(serde_json::json!({})).unwrap().check().unwrap();
+        assert_eq!((read.on, read.speed), (None, None));
+        assert!(parse(serde_json::json!({"on": false})).unwrap().check().is_ok());
+        for speed in [0.0, -1.0, 51.0] {
+            assert!(parse(serde_json::json!({"speed": speed})).unwrap().check().is_err(), "{speed}");
+        }
+        assert!(parse(serde_json::json!({"on": "yes"})).is_err());
+        assert!(parse(serde_json::json!({"fast": true})).is_err());
     }
 
     #[test]

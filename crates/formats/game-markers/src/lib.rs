@@ -64,14 +64,37 @@ impl Marker {
     }
 
     /// The marker's lines and faces in its own space, in its colour:
-    /// the edit form with its plate facing the marker's front.
+    /// the edit form with its plate facing the marker's front, and its
+    /// team pips.
     pub fn mesh(&self, palette: &Palette) -> Mesh {
-        self.kind.mesh(self.colour(palette))
+        let c = self.colour(palette);
+        let mut m = self.kind.mesh(c);
+        m.extend(self.pips(c));
+        m
     }
 
-    /// The marker's lines and faces in `form`, without the plate.
+    /// The marker's lines and faces in `form`, without the plate; the
+    /// edit form with its team pips.
     pub fn mesh_in(&self, form: Form, palette: &Palette) -> Mesh {
-        self.kind.mesh_in(form, self.colour(palette))
+        let c = self.colour(palette);
+        let mut m = self.kind.mesh_in(form, c);
+        if form == Form::Edit {
+            m.extend(self.pips(c));
+        }
+        m
+    }
+
+    /// The team pips in `c`, in the edit form only
+    /// (docs/apps/studio/view-gameplay-objects.md, "Colour"): team n draws
+    /// n + 1 opaque diamonds in a row on the floor behind the body
+    /// ([`Kind::pip_x`]), so a team reads without its hue. None for a
+    /// neutral marker, a team past 7 or a kind of one fixed colour.
+    pub fn pips(&self, c: [f32; 3]) -> Mesh {
+        let mut m = Mesh::default();
+        if let (Some(team), Some(x)) = (self.team.filter(|t| *t < 8), self.kind.pip_x()) {
+            shapes::pips(&mut m, x, usize::from(team) + 1, c);
+        }
+        m
     }
 
     /// The marker's plate and icon in the plate's own space, with

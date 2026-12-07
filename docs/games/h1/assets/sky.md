@@ -44,7 +44,7 @@ Clusters naming no Halo 1 sky get `+0x6f` 0, the rest `0xff`. Multiplayer levels
 
 ### Halo 2's sky fog (`+0x48`, `+0x50`, `+0x58`)
 
-`0x00131030` adds element 0 of each of the three blocks, weighted by view coverage, into accumulators that `0x0012fb1b` divides and writes as the view atmosphere state. The shader that consumes the state is not traced. Layouts: [Halo 2's sky fog (`+0x48`, `+0x50`, `+0x58`)](notes/2026-12-05-sky-reference.md#halo-2s-sky-fog-0x48-0x50-0x58).
+`0x00131030` adds element 0 of each of the three blocks, weighted by view coverage, into accumulators that `0x0012fb1b` divides and writes as the view atmosphere state. The view's fog ramps `c[12..17]` (`0x00025a10`) and the screen fog pass (`0x00025d50`) read it; `h2::Sky` decodes all three blocks (`gradients_a`, `gradients_b`, `tints`), and the Studio viewport builds the state from them ([editor-scenario.md](../../../apps/studio/editor-scenario.md), "The screen fog"). Layouts: [Halo 2's sky fog (`+0x48`, `+0x50`, `+0x58`)](notes/2026-12-05-sky-reference.md#halo-2s-sky-fog-0x48-0x50-0x58).
 
 ### The sky light record (`0x74` bytes)
 

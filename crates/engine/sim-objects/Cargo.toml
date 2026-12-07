@@ -21,9 +21,6 @@ sim-world.workspace = true
 # The pill and the hulls a registered step's biped is moved through
 # (`biped::step_host`).
 sim-collision.workspace = true
-# The Halo 1 movement step the vehicle and biped updates branch to
-# (docs/games/h1/physics.md).
-h1-sim = { path = "../../games/h1-sim" }
 # The x87 model: the movement's trig and double-rounded sums and the
 # projectile step's `fsin` and `fcos`.
 x87.workspace = true

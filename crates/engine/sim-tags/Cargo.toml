@@ -7,7 +7,7 @@ description = "The simulation's typed tag store: Rust structs generated from the
 
 [package.metadata.h2]
 status = "in progress"
-doc = ["rewrites/sim-tags/tag-store.md"]
+doc = ["engine/sim-tags/tag-store.md"]
 
 [dependencies]
 # The epoch the store drops everything on.

@@ -72,7 +72,7 @@ crates = [
 about = "Features we add to the game: menus and settings screens, skulls, the campaign picker, Live and bots in game, theater, the agent API, the debug menu"
 uses = ["formats", "runtime", "platform", "hooking", "engine", "live"]
 crates = [
-    "agent", "agent-proto", "bot-glue", "debug-menu", "game", "game-core", "game-forge", "game-h1", "game-render", "game-rules", "game-superbounce", "game-theater", "game-vr", "hot-tags", "lockstep", "net-glue", "theater", "ui-kit",
+    "agent", "agent-proto", "bot-glue", "debug-menu", "game", "game-core", "game-forge", "game-render", "game-rules", "game-superbounce", "game-theater", "game-vr", "hot-tags", "lockstep", "net-glue", "theater", "ui-kit",
 ]
 # Crates here that the Live owner's session owns.
 live_owned = ["bot-glue", "net-glue", "theater"]
@@ -351,28 +351,8 @@ until = "firefight-kit reaches h1-convert through an engine seam instead (docs/d
 
 [[exception]]
 from = "game"
-to = "h1-contract"
-until = "game reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "game"
 to = "h1-runtime"
 until = "game reaches h1-runtime through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "game-core"
-to = "h1-contract"
-until = "game-core reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "game-h1"
-to = "h1-contract"
-until = "game-h1 reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "game-render"
-to = "h1-contract"
-until = "game-render reaches h1-contract through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
 [[exception]]
 from = "hud-edit"
@@ -403,11 +383,6 @@ until = "native-render reaches h1-contract through an engine seam instead (docs/
 from = "scenario-edit"
 to = "h1-assets"
 until = "scenario-edit reaches h1-assets through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
-
-[[exception]]
-from = "sim-objects"
-to = "h1-sim"
-until = "sim-objects reaches h1-sim through an engine seam instead (docs/dev/multi-game.md, \"Known gaps\")"
 
 [[exception]]
 from = "workspace"

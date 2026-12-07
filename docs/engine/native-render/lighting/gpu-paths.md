@@ -32,12 +32,28 @@ a submission and its read back serve many small pages. A path's numbers
 come from its texel's key and the pass alone, so each page's layers are
 the ones `bake_page` gives it alone. `bake_bsp` groups pages in order
 until the next would take the group's covered texels past one `CHUNK`,
-or what the group holds while its paths run (`bsp::group_bytes`: per
-texel its receiver, sums, finished layers and sun layers; per covered
-texel the GPU's input) past `bsp::GROUP_BYTES` (384 MiB; a group of
+or what the group holds from its paths to its last finish
+(`bsp::group_bytes`) past `bsp::GROUP_BYTES` (384 MiB; a group of
 half-covered pages still fills a chunk, `tests::a_page_group_is_bounded_by_bytes`),
 and traces the
 group's sun visibility in shared batches too (`sun::visibility_pages`).
+
+| Held | Bytes | When |
+|---|---|---|
+| receiver, footprint index, each sun's `V` | 64 + 4 a sun, a texel | the whole group |
+| resolved footprint | 192, a covered texel | the whole group |
+| sums (`Accumulator::covered`) | 4 a texel, 72 a covered texel | paths and finish |
+| GPU input (`TexelIn` and footprint) | 256, a covered texel, on the device only | paths |
+| input block being written, or a chunk's samples read back | 20 MiB, or 14 MiB | paths |
+| baked layers, then a page's sun layers | 80 + 16 a sun, a texel | finish |
+| baked layers and one shade strip (`shade::WORK_BYTES`) | 80 a texel, and 112 MiB | a page's shade step |
+
+The steps' peaks don't overlap: the CPU writes the GPU's input a block of
+16,384 texels at a time and drops it, and reads a chunk's samples in
+place; a page's sun layers and shade step run after the group's paths,
+a page at a time, the shade a strip of rows at a time. At two chunks'
+texels, one covered, and 4 suns the group holds 374 MiB, the paths'
+step the largest (the shade step's is 368 MiB).
 At Standard a disc BSP of 400 small pages is one group: 64 submissions,
 where a page at a time was 25,600 (01a_tutorial BSP 0, 47.4 s for its
 GPU step on the lab Mac, job 0030, most of it waiting on each round

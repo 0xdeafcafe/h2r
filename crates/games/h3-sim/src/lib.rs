@@ -3,7 +3,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
-//! | [`seam`] | [`register`]: the `MovementStep` this crate gives `sim-objects` |
+//! | [`seam`] | [`register`]: the movement, damage, weapon and vehicle behaviour seams this crate gives `sim-objects` |
 //! | [`lookup`] | the marker lookup at object creation: a definition in Halo 3's format has Halo 3's data |
 //! | [`state`] | the per-biped state and its saved layout |
 //! | [`report`] | the biped's state as named values for `probe.move`, registered with the store |
@@ -19,6 +19,7 @@
 //! | [`dash`] | the melee dash's start, speed, tick budget, end test and end limit (formulas only; Halo 3's tracker and steering are not ported, the lunge is Halo 2's) |
 //! | [`grenade`] | the four grenade slots (docs/games/h3/weapon-sim.md, slice 6): the cycle, pickup, throw, release, drop and loadout, and the grenade step registered |
 //! | [`machine`] | Halo 3's machine rules (docs/engine/sim-objects/devices.md, slice 6): the door obstacle test, its crossing question and the pathfinding-mobile class, registered as the machine rules |
+//! | [`vehicle`] | the `vehi` extension's behaviours (the Hornet's self-righting, the Chopper's boost and gyroscope), and the vehicle behaviour registered |
 //! | [`weapon`] | the weapon system (docs/games/h3/weapon-sim.md): the trigger loop, the charge, the type-7 heat latch, and the weapon step registered |
 //!
 //! Float rules are `sim-core`'s: `clippy.toml` bans `mul_add`, except in
@@ -41,6 +42,7 @@ pub mod seam;
 pub mod stun;
 pub mod state;
 pub mod store;
+pub mod vehicle;
 pub mod weapon;
 
 #[cfg(test)]

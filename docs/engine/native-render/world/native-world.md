@@ -365,8 +365,9 @@ and these constants (hardware numbering, D3D register + 96):
 - `c[0..3]` is the view-projection rows scaled by `zs / far` (so `w` is the W-buffer's, "The W scale" in [occlusion-culling.md](../../engine/occlusion-culling.md)) with the z row equal to the w row.
 - `c[5].w` is 0.5, and `c[10]` and `c[11]` are the game view's for the viewport `(0, 0, size)`, from the same builder (`program::viewport_constants`): the scale, the depth scale 16777215 and the half pixel.
 - The clip range is the game's `[near / far, 1] · zs`.
+- `c[12..17]` are the fog ramps `0x00025a10` makes, from the fog block one sky covering the whole view gives (`frame_scene::ViewFog::of_sky`: element 0 of the sky's `fog_a` and `fog_b` after `0x0012fb1b`'s blend and `0x001301c0`'s check, no planar fog) and the camera (`ViewInputs::with_view_fog`). With the editor's Fog layer off the block is `ViewFog::NONE`, a fogless view's.
 
-The other registers and components (`c[4]`, `c[5].xyz`, `c[6]`, `c[7..9]`) are not given on a camera alone (`program::CAMERA_GIVEN`). The editor loads the layers with that mask (`layers_load::load_with`) and refuses a pass whose vertex program reads a component outside it, by any lane of a swizzle or by a relative read based in the block, named with the register (`program::ungiven_view_read`).
+The other registers and components (`c[4]`, `c[5].xyz`, `c[6]`, `c[7..9]`) are not given on a camera alone (`program::CAMERA_GIVEN`; with the ramps, `program::CAMERA_FOG_GIVEN`). The editor loads the layers with `CAMERA_FOG_GIVEN` (`layers_load::load_with`) and refuses a pass whose vertex program reads a component outside it, by any lane of a swizzle or by a relative read based in the block, named with the register (`program::ungiven_view_read`).
 
 **What each stage is given.** Every stage that translates a vertex program states the view mask it draws with (`program::PassParts::view`, a `program::ViewGiven`). A program reading a component outside it panics at load, naming the stage and the component (`ViewGiven::check`), never drawing from a zero:
 

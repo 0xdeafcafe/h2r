@@ -318,9 +318,13 @@ impl Preset {
                 id,
                 Structure | Sky | Objects | Fog | Placement(_) | NetgameItems
             ),
+            // The game-lit scene, sky and fog included, under the
+            // gameplay annotations (docs/apps/studio/view-gameplay-objects.md).
             Self::Gameplay => matches!(
                 id,
                 Structure
+                    | Sky
+                    | Fog
                     | Objects
                     | Markers
                     | Placement(_)
@@ -425,7 +429,7 @@ mod tests {
         assert!(!layers.visible(LayerId::Markers));
         layers.apply(Preset::Gameplay);
         assert!(layers.visible(LayerId::Markers));
-        assert!(!layers.visible(LayerId::Fog));
+        assert!(layers.visible(LayerId::Fog) && layers.visible(LayerId::Sky));
         assert!(layers.visible(LayerId::Volume(VolumeKind::Trigger)));
         assert!(!layers.visible(LayerId::CollisionOnly));
         layers.apply(Preset::Collision);

@@ -3,6 +3,7 @@
 //!
 //! | Module | Holds |
 //! |---|---|
+//! | [`seam`] | [`register`]: the `MovementStep` this crate gives `sim-objects` |
 //! | [`lookup`] | the `h1mv` lookup a definition's mark leads to |
 //! | [`state`] | the per-object state and its saved layout |
 //! | [`store`] | [`H1Store`], the world's `H1` section |
@@ -21,6 +22,7 @@ pub mod biped;
 pub mod features;
 pub mod lookup;
 pub mod physics;
+pub mod seam;
 pub mod state;
 pub mod store;
 pub mod structure;
@@ -30,15 +32,10 @@ pub mod world;
 #[cfg(test)]
 mod tests;
 
+pub use seam::register;
 pub use store::H1Store;
 
-/// What a step did this tick.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Step {
-    /// The Halo 1 step moved the object: Halo 2's update does not run.
-    Ran,
-    /// The step is not ported: a named gap (`logging::gap!`), which the
-    /// caller logs before Halo 2's update runs. Each step's slice deletes
-    /// this answer for its object kind.
-    Unported(&'static str),
-}
+/// What a step did this tick: `Ran` moved the object (Halo 2's update does
+/// not run); `Unported` is a named gap the caller logs before Halo 2's
+/// update runs. Each step's slice deletes the answer for its object kind.
+pub use sim_objects::steps::Step;

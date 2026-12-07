@@ -395,8 +395,8 @@ mod tests {
     use sim_tags::{Decode, Fault, TagBytes, TagLoc};
 
     use super::super::fake::{Fake, block_on};
-    use super::super::part;
     use super::*;
+    use crate::biped::part;
     use crate::steps::Step;
 
     /// Tag bytes of zeros: a `bipd` of zeros decodes from them.

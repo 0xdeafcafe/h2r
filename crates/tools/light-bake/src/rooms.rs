@@ -283,3 +283,85 @@ mod tests {
         assert_eq!(an.len(), bn.len());
     }
 }
+
+/// A floor chart and the walls and slabs that stand on it, for the leak
+/// proofs (lighting-tiers.md, "Proofs": "No leaks").
+#[cfg(test)]
+pub(crate) mod walls {
+    use crate::bvh::Bvh;
+    use crate::flat::{Ray, Record, Scene};
+    use crate::mask::{Coverage, Masks};
+    use crate::receivers::{Mesh, MeshTri, Vertex};
+    use crate::{Tri, V3};
+
+    fn tri(p: [V3; 3]) -> Tri {
+        Tri {
+            p,
+            uv: [[0.0; 2]; 3],
+            material: 0,
+            cluster: 0,
+        }
+    }
+
+    /// A quad as two triangles, `p` counter-clockwise from its front.
+    pub fn quad(p: [V3; 4]) -> [Tri; 2] {
+        [tri([p[0], p[1], p[2]]), tri([p[0], p[2], p[3]])]
+    }
+
+    /// A box from `lo` to `hi`, its faces out, with no bottom: it stands
+    /// on a floor at `lo[2]`.
+    pub fn open_box(lo: V3, hi: V3) -> Vec<Tri> {
+        let ([x0, y0, z0], [x1, y1, z1]) = (lo, hi);
+        [
+            [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]],
+            [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]],
+            [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]],
+            [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]],
+            [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]],
+        ]
+        .into_iter()
+        .flat_map(quad)
+        .collect()
+    }
+
+    /// The page size [`floor`] is drawn at: a texel is a quarter unit.
+    pub const SIZE: [u32; 2] = [40, 16];
+
+    /// A floor at `z = 0` over x in `0..10` and y in `-2..2`, one chart
+    /// whose UVs fill the page. Returns its tracer triangles and its
+    /// receivers.
+    pub fn floor() -> (Vec<Tri>, Mesh) {
+        let p = [[0.0, -2.0, 0.0], [10.0, -2.0, 0.0], [10.0, 2.0, 0.0], [0.0, 2.0, 0.0]];
+        let v = |p: V3| Vertex {
+            position: p,
+            normal: [0.0, 0.0, 1.0],
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            uv: [p[0] / 10.0, (p[1] + 2.0) / 4.0],
+        };
+        let mesh = Mesh {
+            tris: vec![
+                MeshTri {
+                    v: [v(p[0]), v(p[1]), v(p[2])],
+                    page: 0,
+                    chart: 0,
+                },
+                MeshTri {
+                    v: [v(p[0]), v(p[2]), v(p[3])],
+                    page: 0,
+                    chart: 0,
+                },
+            ],
+        };
+        (quad(p).to_vec(), mesh)
+    }
+
+    /// `tris` as the flat scene the tracer and the CPU's trace read.
+    pub fn scene(tris: &[Tri]) -> Scene {
+        Scene::new(tris, &Bvh::new(tris), &Masks::new(&[Coverage::Solid]))
+    }
+
+    /// Traces `rays` in `scene` on the CPU, as `gpu::Tracer::trace` does.
+    pub fn cpu_trace(scene: &Scene, rays: &[Ray]) -> Vec<Record> {
+        rays.iter().map(|r| scene.closest(r)).collect()
+    }
+}

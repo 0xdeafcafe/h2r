@@ -30,7 +30,7 @@ pub use arm::{ArmDot, BumpDot, bump_dot, bump_offset};
 pub use disasm::disassemble;
 pub use interp::Uniforms as PixelUniforms;
 pub use wgsl::{
-    AlphaFunc, BICUBIC_WGSL, COUNT_DEPTH_ENTRY, LIGHTMAP_ARM_BINDINGS, LIGHTMAP_WGSL, LightmapArm, LightmapArmBlock, bicubic_taps, PixelOptions, PixelShader, SUN_BINDINGS, SUN_CASCADES, SUN_RECEIVE_BINDINGS, SUN_RECEIVE_GROUP, SUN_WGSL, LOCAL_RECEIVE_BINDINGS, LOCAL_SHADOW_BINDINGS, LOCAL_SHADOW_WGSL, local_receive_wgsl, local_shadow_wgsl, local_shadow_wgsl_at, sun_receive_wgsl,
+    AlphaFunc, BICUBIC_WGSL, COUNT_DEPTH_ENTRY, LIGHTMAP_ARM_BINDINGS, LIGHTMAP_WGSL, LightmapArm, LightmapArmBlock, SHADE_SPREAD, bicubic_taps, PixelOptions, PixelShader, SUN_BINDINGS, SUN_CASCADES, SUN_RECEIVE_BINDINGS, SUN_RECEIVE_GROUP, SUN_WGSL, LOCAL_RECEIVE_BINDINGS, LOCAL_SHADOW_BINDINGS, LOCAL_SHADOW_WGSL, local_receive_wgsl, local_shadow_wgsl, local_shadow_wgsl_at, sun_receive_wgsl,
     translate,
     translate_with_default_final_uniform,
 };

@@ -165,6 +165,21 @@ pub fn set_lightmap_filtering(value: LightmapFiltering) {
     LIGHTMAP_BICUBIC.store(value == LightmapFiltering::Bicubic, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The live `lightmap.scale` render param, as f32 bits (1.0).
+static LIGHTMAP_SCALE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x3f80_0000);
+
+/// Sets the lightmap page multiplier (`lightmap.scale`); not finite or
+/// negative: 1.
+pub fn set_lightmap_scale(scale: f32) {
+    let scale = if scale.is_finite() && scale >= 0.0 { scale } else { 1.0 };
+    LIGHTMAP_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The lightmap page multiplier (1: retail's page).
+pub fn lightmap_scale() -> f32 {
+    f32::from_bits(LIGHTMAP_SCALE.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// 1 when the row now drawing is Bicubic, else 0.
 pub fn lightmap_bicubic() -> u8 {
     u8::from(LIGHTMAP_BICUBIC.load(std::sync::atomic::Ordering::Relaxed))

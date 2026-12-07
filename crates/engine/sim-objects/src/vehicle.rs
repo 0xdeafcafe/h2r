@@ -168,9 +168,6 @@ pub struct Definition {
     pub contacts: i32,
     /// The block at `+2f4`, `+2f0` elements.
     pub blocks: Vec<Block>,
-    /// The `h1mv` entry the mark at `+a4` names (`+a8`), for a converted
-    /// Halo 1 vehicle ([`crate::h1`]); `None` for every Halo 2 vehicle.
-    pub h1mv: Option<u32>,
 }
 
 /// One element of the definition block at `+2f4` (stride `4c`): the word
@@ -304,11 +301,11 @@ pub trait VehicleHost {
     ) -> impl Future<Output = ()> + Send;
     fn f6010(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     fn f6bd0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
-    /// The `vehi` engine extension's Halo 3 behaviours after the type's
-    /// physics ([`crate::vehicle_physics::h3_extension::step`]), for a
-    /// definition in Halo 3's format (`sim_tags::formats`). Not a retail
+    /// A game's vehicle behaviours after the type's physics
+    /// ([`crate::vehicle_behaviour`]), for a definition whose format a
+    /// registered behaviour claims (`sim_tags::formats`). Not a retail
     /// call: the default does nothing, as for every retail vehicle.
-    fn h3_extension(
+    fn game_behaviour(
         &mut self,
         _body: &mut ObjectRecord,
         _object: u32,
@@ -340,14 +337,6 @@ pub trait VehicleHost {
     /// `b9ef0(object, body + 3d0)`: its `eax`, the out block. The live host runs
     /// [`crate::object_position::root_position`] and calls `b9dd0` for a root with no node.
     fn b9ef0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = u32> + Send;
-
-    /// The Halo 1 vehicle step (`h1_sim::vehicle::step`, Halo 1's
-    /// `0x39450`) for a vehicle whose definition names the `h1mv` entry
-    /// `entry`. A host with no `H1` store answers [`crate::h1::NO_STORE`].
-    fn h1_step(&mut self, body: &mut ObjectRecord, object: u32, entry: u32) -> crate::h1::Step {
-        let _ = (body, object, entry);
-        crate::h1::Step::Unported(crate::h1::NO_STORE)
-    }
 
     /// The movement steps games registered ([`crate::steps`]); the
     /// process's registry unless a host holds its own.
@@ -422,21 +411,13 @@ fn flag(v: u32, bit: u32) -> bool {
 pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, object: u32) -> u32 {
     let k = host.constants();
     let def = host.definition(body.field(ObjectCore::DEFINITION));
-    // A converted Halo 1 vehicle moves by Halo 1's step, which answers
-    // `true` for the update (**S**: what `0x39450` returns is read by the
-    // slice that ports its tail).
+    // A registered step moves the vehicle and answers `true` for the update
     // (the shared dispatch, docs/games/h1/physics.md, "Which objects").
     let datum = body.field(ObjectCore::DEFINITION).raw();
     let model = host.movement_model();
     let steps = host.movement_steps();
     let claim = steps.claim(model, crate::movement::Kind::Vehicle, sim_tags::formats::of(datum));
-    match crate::movement::route(model, crate::movement::Kind::Vehicle, crate::movement::Data { h1: def.h1mv.is_some(), claim }) {
-        crate::movement::Route::Halo1 => {
-            let entry = def.h1mv.expect("the route has the mark");
-            if crate::h1::ran(host.h1_step(body, object, entry), "vehicle", entry) {
-                return 1;
-            }
-        }
+    match crate::movement::route(model, crate::movement::Kind::Vehicle, crate::movement::Data { claim }) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
             if crate::steps::ran(steps.step(model, crate::movement::Kind::Vehicle, object, &mut crate::steps::NoHost), model, "vehicle", datum) {
@@ -554,7 +535,7 @@ async fn ground_path<H: VehicleHost>(
     host.f6010(body, object).await;
     host.f6670(body, object, 1).await;
     host.f6bd0(body, object).await;
-    host.h3_extension(body, object, def).await;
+    host.game_behaviour(body, object, def).await;
 
     let mut sum = 0.0f32;
     if def.contacts > 0 {

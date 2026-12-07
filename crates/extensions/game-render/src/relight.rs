@@ -498,7 +498,7 @@ mod tests {
             sh: [vec![[0; 4]; 2], vec![[0; 4]; 2], vec![[0; 4]; 2]],
             suns: vec![vec![[0, 0, 127, 127]; 2]],
         };
-        let page = Page { index: 4, width: 2, height: 1, mips: vec![level] };
+        let page = Page { index: 4, width: 2, height: 1, mips: vec![level], shade: None };
         let path = dir.join(name);
         Bundle::halo2(manifest, vec![page]).write(&path).unwrap();
         path
@@ -527,7 +527,7 @@ mod tests {
             sh: [vec![[30, -20, 10, 0]; 2], vec![[0; 4]; 2], vec![[0; 4]; 2]],
             suns: vec![sun.to_vec(), vec![[0, 0, 127, 127]; 2]],
         };
-        let page = Page { index: 4, width: 2, height: 1, mips: vec![level] };
+        let page = Page { index: 4, width: 2, height: 1, mips: vec![level], shade: None };
         let mut gamma = Bundle::halo2(manifest.clone(), vec![page.clone()]);
         gamma.manifest.transfer = Some(lightmap_bundle::Transfer::Gamma22);
         let gamma = ObjectLight::new(std::sync::Arc::new(gamma));
@@ -577,6 +577,21 @@ mod tests {
         let Err(why) = read_bundle(&dir.0, "invented", 1, 89, 71, None) else { panic!("an old bundle was taken") };
         let why = why.to_string();
         assert!(why.contains("old.h2lm: baked before page units"), "{why}");
+    }
+
+    /// A version 2 bundle (no `shade` layers) is refused by name, with the
+    /// words that say to bake it again: the BSP draws retail
+    /// (lighting-tiers.md, "Density per page").
+    #[test]
+    fn a_version_2_bundle_is_refused_by_name_and_the_bsp_draws_retail() {
+        let dir = Temp::new();
+        let path = write_bundle(&dir.0, "v2.h2lm", 89);
+        let mut bytes = std::fs::read(&path).unwrap();
+        bytes[4..8].copy_from_slice(&2u32.to_le_bytes());
+        std::fs::write(&path, bytes).unwrap();
+        let Err(why) = read_bundle(&dir.0, "invented", 1, 89, 71, None) else { panic!("a version 2 bundle was taken") };
+        let why = format!("{why:#}");
+        assert!(why.contains("v2.h2lm") && why.contains("version 2") && why.contains("bake it again"), "{why}");
     }
 
     /// A bundle of the same structure for another state is taken, stale;
