@@ -1,0 +1,1172 @@
+//! The Model tab of `hlmt`, `mode`, `bipd`, `vehi` and `weap` tags
+//! (docs/apps/studio/model-tab.md): the model drawn with one permutation
+//! per region, the `hlmt`'s variants read and written, and the model's
+//! animations played on it. The window (`fields::model_view`) and the
+//! agent API (`model.setup.*`, `anim.play`, `anim.sample`) share the
+//! state here ([`ModelView`]), so what one sets the other shows.
+//!
+//! - **Reading.** The tag resolves to its render model, `hlmt` and graph
+//!   ([`Target`]); the render model is read once ([`Pickable`]) and drawn
+//!   again only for a changed pick. Variants are read from the Tags tool's
+//!   document, edits included, so a saved variant shows at once.
+//! - **Picks.** A region draws, in order: the permutation the user chose
+//!   (or nothing, when hidden), else the shown variant's likeliest
+//!   permutation that the render model has, else its first, as the game
+//!   draws a region its variant leaves out. Hiding is the preview's only:
+//!   a variant has no way to say "none".
+//! - **Writing.** Save, New, Delete and Rename change the `hlmt`'s
+//!   `variants` block through the tag editor's own commands
+//!   ([`tag_api::set_field`], [`tag_api::block`]) as one undo step
+//!   ([`App::tag_step`]). Save writes each region's pick as the variant's
+//!   one permutation at probability 1, adding the variant region (and its
+//!   `region_map` entry) when the variant lacks it.
+//! - **Posing.** [`App::model_view_pose`] samples the chosen animation
+//!   ([`player::Chain`]), adds an overlay at a weight with the engine's
+//!   scaled-add rule, pins the root nodes when root motion is off, and
+//!   composes the nodes up the render model's tree
+//!   ([`scenario_edit::native_view::posed_nodes`]).
+//! - **Drawing.** Textured is the native object renderer
+//!   ([`preview::render_posed`]); Shaded and Wireframe are drawn on the CPU
+//!   ([`raster`]) from the skinned vertices, so they draw on any machine;
+//!   bones and markers are overlays from the posed node matrices.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use map::{FourCC, TagId};
+use scenario_edit::geometry::{self, Camera};
+use scenario_edit::native_view::posed_nodes;
+use scenario_edit::native_view::preview::{self, Matrix, ModelMarker, ModelRegion, Pickable, Piece};
+use serde_json::{Value, json};
+use tags::anim_sample::{NodeDefault, Pose};
+use tags::object::Context;
+
+use super::anim::player::{self, Chain, Entry};
+use super::anim::{GraphKey, Transport};
+use super::tag_doc::{BlockOp, TagDoc};
+use super::{App, tag_api};
+
+pub mod raster;
+
+/// The groups the Model tab is a view of.
+pub const GROUPS: [FourCC; 5] = [
+    FourCC(*b"hlmt"),
+    FourCC(*b"mode"),
+    FourCC(*b"bipd"),
+    FourCC(*b"vehi"),
+    FourCC(*b"weap"),
+];
+
+/// How the model's surface is drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Shading {
+    /// The native object renderer with the base maps.
+    #[default]
+    Textured,
+    /// Grey faces lit from the eye, drawn on the CPU.
+    Shaded,
+    /// The triangles' edges, drawn on the CPU.
+    Wireframe,
+}
+
+impl Shading {
+    pub const ALL: [Self; 3] = [Self::Textured, Self::Shaded, Self::Wireframe];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Textured => "textured",
+            Self::Shaded => "shaded",
+            Self::Wireframe => "wireframe",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Textured => "Textured",
+            Self::Shaded => "Shaded",
+            Self::Wireframe => "Wireframe",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.id() == id)
+    }
+}
+
+/// The camera's preset views. The model faces +x, +z is up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Preset {
+    ThreeQuarter,
+    Front,
+    Back,
+    Left,
+    Right,
+    Top,
+}
+
+impl Preset {
+    pub const ALL: [Self; 6] = [Self::ThreeQuarter, Self::Front, Self::Back, Self::Left, Self::Right, Self::Top];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::ThreeQuarter => "three_quarter",
+            Self::Front => "front",
+            Self::Back => "back",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Top => "top",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ThreeQuarter => "Three-quarter",
+            Self::Front => "Front",
+            Self::Back => "Back",
+            Self::Left => "Left",
+            Self::Right => "Right",
+            Self::Top => "Top",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.id() == id)
+    }
+
+    /// Yaw and pitch, radians: yaw 0 looks along -x (at the model's
+    /// front), a positive pitch looks down.
+    pub fn angles(self) -> (f32, f32) {
+        use std::f32::consts::{FRAC_PI_2, PI};
+        match self {
+            Self::ThreeQuarter => (0.8, 0.35),
+            Self::Front => (0.0, 0.08),
+            Self::Back => (PI, 0.08),
+            Self::Left => (FRAC_PI_2, 0.08),
+            Self::Right => (-FRAC_PI_2, 0.08),
+            Self::Top => (0.0, 1.45),
+        }
+    }
+}
+
+/// The orbit the picture is seen from: a preset's angles moved by drags,
+/// and a zoom on the framing distance.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Orbit {
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Times the distance that frames the model (1 fits it).
+    pub zoom: f32,
+}
+
+impl Default for Orbit {
+    fn default() -> Self {
+        Self::from(Preset::ThreeQuarter)
+    }
+}
+
+impl From<Preset> for Orbit {
+    fn from(p: Preset) -> Self {
+        let (yaw, pitch) = p.angles();
+        Self { yaw, pitch, zoom: 1.0 }
+    }
+}
+
+impl Orbit {
+    /// The camera for a picture of `size` framing `bounds` (the model's
+    /// rest bounds, so a playing animation does not move the camera).
+    pub fn camera(&self, bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {
+        let mut camera = preview::framing_fill(bounds, self.yaw, self.pitch.clamp(-1.5, 1.5), size, 0.8);
+        camera.distance *= self.zoom.clamp(0.05, 20.0);
+        camera
+    }
+}
+
+/// What the tab shows of one tag: shared by the window and the API.
+#[derive(Clone, Debug)]
+pub struct ViewState {
+    /// The tag it is for; another tag starts over (keeping the look).
+    pub tag: Option<TagId>,
+    /// The variant shown (an index into the `hlmt`'s variants); `None` is
+    /// the tag's default (an object's `default_variant`, else 0).
+    pub variant: Option<usize>,
+    /// Region name to the permutation chosen over the variant's; `None`
+    /// hides the region.
+    pub overrides: BTreeMap<String, Option<String>>,
+    pub shading: Shading,
+    pub bones: bool,
+    pub markers: bool,
+    pub orbit: Orbit,
+    /// The animation playing (its name in the list), none for the rest pose.
+    pub animation: Option<String>,
+    /// An overlay laid over it at a weight (0 to 1).
+    pub overlay: Option<(String, f32)>,
+    pub transport: Transport,
+    /// Off pins the root nodes (no parent) at their rest translation.
+    pub root_motion: bool,
+}
+
+impl Default for ViewState {
+    fn default() -> Self {
+        Self {
+            tag: None,
+            variant: None,
+            overrides: BTreeMap::new(),
+            shading: Shading::Textured,
+            bones: false,
+            markers: false,
+            orbit: Orbit::default(),
+            animation: None,
+            overlay: None,
+            transport: Transport {
+                looping: true,
+                ..Transport::default()
+            },
+            root_motion: true,
+        }
+    }
+}
+
+/// The tag's model, resolved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Target {
+    pub tag: TagId,
+    pub group: FourCC,
+    pub hlmt: Option<TagId>,
+    pub mode: TagId,
+    pub graph: Option<TagId>,
+    /// The variant the game starts the object with (an object's
+    /// `default_variant`; 0 for an `hlmt`).
+    pub default_variant: Option<usize>,
+}
+
+/// One permutation a variant region lists.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VariantPermutation {
+    pub name: String,
+    pub probability: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct VariantRegion {
+    pub region: String,
+    pub model_region: i64,
+    pub permutations: Vec<VariantPermutation>,
+}
+
+/// One of the `hlmt`'s variants, as the Tags tool's document holds it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Variant {
+    pub index: usize,
+    pub name: String,
+    pub regions: Vec<VariantRegion>,
+}
+
+impl Variant {
+    /// The permutation the variant draws for `region` when `has` it: the
+    /// likeliest (the first of equals) the render model has.
+    fn likeliest(&self, region: &str, has: &[String]) -> Option<&str> {
+        let r = self.regions.iter().find(|r| r.region == region)?;
+        r.permutations
+            .iter()
+            .filter(|p| has.contains(&p.name))
+            .fold(None, |best: Option<&VariantPermutation>, p| match best {
+                Some(b) if b.probability >= p.probability => Some(b),
+                _ => Some(p),
+            })
+            .map(|p| p.name.as_str())
+    }
+}
+
+/// One region row of the setup.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegionRow {
+    pub name: String,
+    pub permutations: Vec<String>,
+    /// The permutation drawn; `None` when hidden.
+    pub picked: Option<String>,
+    /// The permutation the shown variant gives it (what Reset goes back to).
+    pub variant: Option<String>,
+    /// Chosen by the user over the variant.
+    pub overridden: bool,
+}
+
+/// The tag's model setup: `model.setup.read`'s answer, the Model Setup
+/// panel's rows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setup {
+    pub target: Target,
+    pub variants: Vec<Variant>,
+    /// The variant shown, when the model has any.
+    pub variant: Option<usize>,
+    pub regions: Vec<RegionRow>,
+    pub nodes: usize,
+    /// The `hlmt`'s own regions, in its order (what Save writes by).
+    hlmt_regions: Vec<String>,
+}
+
+impl Setup {
+    /// The picks to draw: every region, its row's permutation or none.
+    pub fn picks(&self) -> Vec<(String, Option<String>)> {
+        self.regions.iter().map(|r| (r.name.clone(), r.picked.clone())).collect()
+    }
+}
+
+/// A variant or pick change (`model.setup.set`, the Model Setup panel).
+#[derive(Clone, Debug, PartialEq)]
+pub enum SetupEdit {
+    /// Show variant `index` (none: the default) and drop the overrides.
+    Select(Option<usize>),
+    /// Draw `permutation` for `region` (none hides it).
+    Pick { region: String, permutation: Option<String> },
+    /// Show or hide `region`, keeping its pick.
+    Show { region: String, visible: bool },
+    /// Drop every override: the variant's picks again.
+    Reset,
+    /// Write the picks into variant `index`, one undo step.
+    Save { index: usize },
+    /// Add a variant named `name` (one undo step), then write the picks
+    /// into it (a second one, when the tag document lets its regions grow).
+    New { name: String },
+    Delete { index: usize },
+    Rename { index: usize, name: String },
+}
+
+/// The posed model the tab draws.
+pub struct Posed {
+    pub piece: Arc<Piece>,
+    /// Node matrices in model space, model node order.
+    pub nodes: Vec<Matrix>,
+    pub parents: Vec<i16>,
+    /// The rest pose's bounds: the framing.
+    pub bounds: ([f32; 3], [f32; 3]),
+    pub sphere: ([f32; 3], f32),
+    pub markers: Vec<(String, Matrix)>,
+    /// The animation sampled, and the frame.
+    pub entry: Option<Entry>,
+    pub frame: f32,
+    pub notes: Vec<String>,
+}
+
+/// What was read for the tag, kept between frames.
+struct Source {
+    key: GraphKey,
+    target: Target,
+    pickable: Pickable,
+    regions: Vec<ModelRegion>,
+    markers: Vec<ModelMarker>,
+    /// The graph chain, and how many session documents it listed.
+    chain: Option<(usize, Result<Chain, String>)>,
+    /// The piece last built and the picks it was built with.
+    built: Option<(Vec<(String, Option<String>)>, Result<Arc<Piece>, String>)>,
+}
+
+/// The tab's state and caches (`App::model_view`).
+#[derive(Default)]
+pub struct ModelView {
+    pub state: ViewState,
+    source: Option<Source>,
+    setup: Option<((GraphKey, u64, Option<usize>), Result<Setup, String>)>,
+}
+
+impl ModelView {
+    /// The state for `tag`: another tag's starts over, keeping the look.
+    pub fn state_for(&mut self, tag: TagId) -> &mut ViewState {
+        if self.state.tag != Some(tag) {
+            let keep = (self.state.shading, self.state.bones, self.state.markers, self.state.orbit);
+            self.state = ViewState {
+                tag: Some(tag),
+                shading: keep.0,
+                bones: keep.1,
+                markers: keep.2,
+                orbit: keep.3,
+                ..ViewState::default()
+            };
+        }
+        &mut self.state
+    }
+}
+
+fn text(v: &Value) -> String {
+    v.as_str().unwrap_or_default().to_owned()
+}
+
+/// The `hlmt`'s variants and region names from the Tags tool's document.
+fn read_variants(doc: &TagDoc, hlmt: TagId) -> Result<(Vec<Variant>, Vec<String>), String> {
+    let tag = tag_api::read_tag(doc, hlmt)?;
+    let fields = &tag["fields"];
+    let rows = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let regions = rows(&fields["regions"]).iter().map(|r| text(&r["name"])).collect();
+    let variants = rows(&fields["variants"])
+        .iter()
+        .enumerate()
+        .map(|(index, v)| Variant {
+            index,
+            name: text(&v["name"]),
+            regions: rows(&v["regions"])
+                .iter()
+                .map(|r| VariantRegion {
+                    region: text(&r["region"]),
+                    model_region: r["model_region"].as_i64().unwrap_or(-1),
+                    permutations: rows(&r["permutations"])
+                        .iter()
+                        .map(|p| VariantPermutation {
+                            name: text(&p["permutation"]),
+                            probability: p["probability"].as_f64().unwrap_or(0.0) as f32,
+                        })
+                        .collect(),
+                })
+                .collect(),
+        })
+        .collect();
+    Ok((variants, regions))
+}
+
+/// `tag`'s model: an object's through its `hlmt` (a collection's first
+/// entry), an `hlmt`'s own, a `mode` with the first `hlmt` that draws it.
+fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
+    let group = ctx.catalog.get(tag).ok_or("no such tag")?.group;
+    let from_hlmt = |hlmt: TagId, default_variant: Option<usize>| -> Result<Target, String> {
+        let r = ctx
+            .resolve_model(hlmt, tags::StringId(0))
+            .map_err(|e| e.to_string())?;
+        let mode = r.render_model.ok_or("the hlmt names no render model")?.id;
+        Ok(Target {
+            tag,
+            group,
+            hlmt: Some(hlmt),
+            mode,
+            graph: r.animation.map(|a| a.id),
+            default_variant: default_variant.or(r.variant.index()),
+        })
+    };
+    match &group.0 {
+        b"hlmt" => from_hlmt(tag, None),
+        b"mode" => {
+            let user = ctx
+                .catalog
+                .tags
+                .values()
+                .filter(|t| t.group.0 == *b"hlmt")
+                .filter_map(|t| {
+                    let r = ctx.resolve_model(t.id, tags::StringId(0)).ok()?;
+                    (r.render_model.as_ref()?.id == tag).then_some((t.name.clone(), t.id, r.animation.map(|a| a.id)))
+                })
+                .min_by(|a, b| a.0.cmp(&b.0));
+            Ok(Target {
+                tag,
+                group,
+                hlmt: None,
+                mode: tag,
+                graph: user.and_then(|u| u.2),
+                default_variant: None,
+            })
+        }
+        _ => {
+            let (_, model) = scenario_edit::object_collision::resolve(ctx, tag)?;
+            let model = model.ok_or("the object names no model (obje.model is null)")?;
+            from_hlmt(model.id, model.variant.index())
+        }
+    }
+}
+
+fn defaults(piece: &Piece) -> Vec<NodeDefault> {
+    piece
+        .skeleton
+        .iter()
+        .map(|n| NodeDefault {
+            parent: n.parent,
+            rotation: n.rotation,
+            translation: n.translation,
+            scale: n.scale,
+        })
+        .collect()
+}
+
+impl App {
+    /// Reads `tag`'s model once per map: the render model, its regions and
+    /// markers.
+    fn model_view_source(&mut self, tag: TagId) -> Result<(), String> {
+        let key = self.anim_graph_key(tag);
+        if self.model_view.source.as_ref().is_some_and(|s| s.key == key) {
+            return Ok(());
+        }
+        self.model_view.source = None;
+        let mut map = self.open_shown_map()?;
+        let mut files = self.shown_raw_files()?;
+        let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
+        let target = resolve(&ctx, tag)?;
+        let pickable = Pickable::read(&mut map, &mut files, target.mode)?;
+        let markers = preview::markers(&ctx, target.mode).unwrap_or_default();
+        self.model_view.source = Some(Source {
+            key,
+            target,
+            regions: pickable.regions(),
+            pickable,
+            markers,
+            chain: None,
+            built: None,
+        });
+        Ok(())
+    }
+
+    /// A number that changes when a session document of the model's graph
+    /// changes (a key, a port): the window draws the pose again.
+    pub fn model_view_revision(&self) -> u64 {
+        let Some(graph) = self.model_view.source.as_ref().and_then(|s| s.target.graph) else {
+            return 0;
+        };
+        self.anim_docs(graph)
+            .into_iter()
+            .filter_map(|d| self.anim_doc(d).ok().map(|doc| (d, doc.revision())))
+            .fold(0u64, |h, (d, r)| h.wrapping_mul(1_000_003).wrapping_add(d.wrapping_mul(31).wrapping_add(r)))
+    }
+
+    /// The animation graph `tag` names: a `jmad` itself, else its model's
+    /// (an `hlmt`, a render model's first `hlmt`, an object's).
+    pub fn model_graph(&mut self, tag: TagId) -> Result<TagId, String> {
+        if self.shown_tags().tag(tag).is_some_and(|t| t.group == FourCC(*b"jmad")) {
+            return Ok(tag);
+        }
+        let mut map = self.open_shown_map()?;
+        let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
+        resolve(&ctx, tag)?
+            .graph
+            .ok_or_else(|| "the model names no animation graph".to_owned())
+    }
+
+    /// `tag`'s model setup: its variants (edits included), the variant
+    /// shown and each region's pick (`model.setup.read`).
+    pub fn model_setup(&mut self, tag: TagId) -> Result<Setup, String> {
+        self.model_view_source(tag)?;
+        let variant = self.model_view.state_for(tag).variant;
+        let key = (self.anim_graph_key(tag), self.shown_tags().rev(), variant);
+        let read = match &self.model_view.setup {
+            Some((k, r)) if *k == key => r.clone(),
+            _ => {
+                let r = self.read_setup(variant);
+                self.model_view.setup = Some((key, r.clone()));
+                r
+            }
+        };
+        let mut setup = read?;
+        // The overrides change every click; they are laid over the read.
+        let state = &self.model_view.state;
+        for row in &mut setup.regions {
+            if let Some(o) = state.overrides.get(&row.name) {
+                row.picked = o.clone();
+                row.overridden = true;
+            }
+        }
+        Ok(setup)
+    }
+
+    fn read_setup(&self, variant: Option<usize>) -> Result<Setup, String> {
+        let source = self.model_view.source.as_ref().ok_or("no model read")?;
+        let target = source.target.clone();
+        let (variants, hlmt_regions) = match target.hlmt {
+            Some(hlmt) if self.shown_tags().tag(hlmt).is_some() => read_variants(self.shown_tags(), hlmt)?,
+            _ => (Vec::new(), Vec::new()),
+        };
+        let shown = (!variants.is_empty())
+            .then(|| variant.or(target.default_variant).unwrap_or(0).min(variants.len() - 1));
+        let regions = source
+            .regions
+            .iter()
+            .map(|r| {
+                let from_variant = shown
+                    .and_then(|v| variants[v].likeliest(&r.name, &r.permutations))
+                    .map(str::to_owned);
+                let picked = from_variant.clone().or_else(|| r.permutations.first().cloned());
+                RegionRow {
+                    name: r.name.clone(),
+                    permutations: r.permutations.clone(),
+                    variant: from_variant.or_else(|| r.permutations.first().cloned()),
+                    picked,
+                    overridden: false,
+                }
+            })
+            .collect();
+        Ok(Setup {
+            target,
+            variants,
+            variant: shown,
+            regions,
+            nodes: source.pickable.nodes(),
+            hlmt_regions,
+        })
+    }
+
+    /// The model drawn with `picks` (built again only when they change).
+    fn model_view_piece(&mut self, picks: &[(String, Option<String>)]) -> Result<Arc<Piece>, String> {
+        let source = self.model_view.source.as_ref().ok_or("no model read")?;
+        if let Some((built, piece)) = &source.built
+            && built == picks
+        {
+            return piece.clone();
+        }
+        let mut map = self.open_shown_map()?;
+        let mut files = self.shown_raw_files()?;
+        let source = self.model_view.source.as_mut().expect("read above");
+        let key = source.target.tag;
+        let piece = source.pickable.piece(&mut map, &mut files, key, picks).map(Arc::new);
+        source.built = Some((picks.to_vec(), piece.clone()));
+        piece
+    }
+
+    /// The model's graph chain, read again when its documents change.
+    fn model_view_chain(&mut self) -> Option<&mut Result<Chain, String>> {
+        let graph = self.model_view.source.as_ref()?.target.graph?;
+        let docs = self.anim_docs(graph).len();
+        let stale = self
+            .model_view
+            .source
+            .as_ref()
+            .is_none_or(|s| s.chain.as_ref().is_none_or(|(n, _)| *n != docs));
+        if stale {
+            let chain = Chain::read(self, graph).map_err(|e| e.to_string());
+            if let Some(s) = self.model_view.source.as_mut() {
+                s.chain = Some((docs, chain));
+            }
+        }
+        self.model_view.source.as_mut()?.chain.as_mut().map(|(_, c)| c)
+    }
+
+    /// Runs `f` on the model's graph chain, taken out of the cache while it
+    /// runs so `f` can read the app (a session document's keys).
+    fn with_chain<T>(&mut self, f: impl FnOnce(&App, &mut Chain) -> Result<T, String>) -> Result<T, String> {
+        self.model_view_chain();
+        let taken = self.model_view.source.as_mut().and_then(|s| s.chain.take());
+        let Some((docs, chain)) = taken else {
+            return Err("the model has no animation graph".into());
+        };
+        let (out, chain) = match chain {
+            Ok(mut c) => {
+                let out = f(self, &mut c);
+                (out, Ok(c))
+            }
+            Err(e) => (Err(e.clone()), Err(e)),
+        };
+        if let Some(s) = self.model_view.source.as_mut() {
+            s.chain = Some((docs, chain));
+        }
+        out
+    }
+
+    /// The animations `tag`'s model can play, its graph's and inherited
+    /// ones, then session documents; empty with no graph.
+    pub fn model_view_animations(&mut self, tag: TagId) -> Result<Vec<Entry>, String> {
+        self.model_view_source(tag)?;
+        match self.model_view_chain() {
+            None => Ok(Vec::new()),
+            Some(Ok(chain)) => Ok(chain.animations.clone()),
+            Some(Err(e)) => Err(e.clone()),
+        }
+    }
+
+    /// The notes of the chain read (a parent that did not read).
+    pub fn model_view_chain_notes(&mut self, tag: TagId) -> Vec<String> {
+        if self.model_view_source(tag).is_err() {
+            return Vec::new();
+        }
+        match self.model_view_chain() {
+            Some(Ok(chain)) => chain.notes.clone(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// `tag`'s model posed as its [`ViewState`] says: the picks, the
+    /// animation at the transport's frame, the overlay, root motion.
+    pub fn model_view_pose(&mut self, tag: TagId) -> Result<Posed, String> {
+        let setup = self.model_setup(tag)?;
+        let piece = self.model_view_piece(&setup.picks())?;
+        let state = self.model_view.state.clone();
+        let rest = defaults(&piece);
+        let parents: Vec<i16> = rest.iter().map(|n| n.parent).collect();
+        let names = piece.node_names.clone();
+        let mut notes = Vec::new();
+        let mut entry = None;
+        let frame = state.transport.frame;
+        let mut pose = player::rest(rest.len());
+        if let Some(name) = state.animation.as_deref() {
+            let mut files = self.shown_raw_files()?;
+            let overlay = state.overlay.clone();
+            let (sampled, a, over) = self.with_chain(|app, chain| {
+                let index = chain.find(name).ok_or_else(|| format!("the model has no animation {name:?}"))?;
+                let sampled = chain.sample(app, &mut files, index, frame, &names).map_err(|e| e.to_string())?;
+                let over = match &overlay {
+                    Some((over, weight)) => {
+                        let at = chain.find(over).ok_or_else(|| format!("the model has no overlay {over:?}"))?;
+                        let o = chain.sample(app, &mut files, at, frame, &names).map_err(|e| e.to_string())?;
+                        Some((o, weight.clamp(0.0, 1.0)))
+                    }
+                    None => None,
+                };
+                Ok((sampled, chain.animations[index].clone(), over))
+            })?;
+            let mut composed = if a.kind == "overlay" {
+                let mut base = pose.merged(&rest).map_err(|e| e.to_string())?;
+                base.add_overlay(&sampled, 1.0).map_err(|e| e.to_string())?;
+                base
+            } else {
+                sampled.merged(&rest).map_err(|e| e.to_string())?
+            };
+            if let Some((o, weight)) = &over {
+                composed.add_overlay(o, *weight).map_err(|e| e.to_string())?;
+            }
+            if a.inherited {
+                notes.push(format!("{} is inherited from {}", a.name, a.graph_name));
+            }
+            pose = composed;
+            entry = Some(a);
+        }
+        if !state.root_motion {
+            for (node, rest) in pose.nodes.iter_mut().zip(&rest) {
+                if rest.parent < 0 {
+                    node.translation = rest.translation;
+                    node.has_translation = true;
+                }
+            }
+        }
+        let nodes = posed_nodes(&piece.skeleton, &pose, &Matrix::IDENTITY)?;
+        let bounds = piece.bounds().ok_or("the model has no visible bounds")?;
+        let posed_bounds = preview::posed_bounds(&piece, &nodes);
+        let source = self.model_view.source.as_ref().expect("read above");
+        let markers = source
+            .markers
+            .iter()
+            .map(|m| (m.name.clone(), preview::posed_marker_frame(m, &nodes)))
+            .collect();
+        Ok(Posed {
+            sphere: super::anim::sphere_of(posed_bounds.or(Some(bounds))),
+            piece,
+            nodes,
+            parents,
+            bounds,
+            markers,
+            entry,
+            frame,
+            notes,
+        })
+    }
+
+    /// Applies a setup change to `tag`'s model; the writes are one undo
+    /// step of the Tags tool. Answers what was done, for the status line.
+    pub fn model_setup_edit(&mut self, tag: TagId, edit: SetupEdit) -> Result<String, String> {
+        let setup = self.model_setup(tag)?;
+        let state = self.model_view.state_for(tag);
+        let region = |name: &str| {
+            setup
+                .regions
+                .iter()
+                .find(|r| r.name == name)
+                .ok_or_else(|| format!("the model has no region {name:?}"))
+        };
+        match edit {
+            SetupEdit::Select(variant) => {
+                if let Some(v) = variant.filter(|&v| v >= setup.variants.len()) {
+                    return Err(format!("the model has {} variants, no {v}", setup.variants.len()));
+                }
+                state.variant = variant;
+                state.overrides.clear();
+                Ok(match variant.and_then(|v| setup.variants.get(v)) {
+                    Some(v) => format!("showing variant {}", v.name),
+                    None => "showing the default variant".to_owned(),
+                })
+            }
+            SetupEdit::Pick { region: name, permutation } => {
+                let row = region(&name)?;
+                if let Some(p) = &permutation
+                    && !row.permutations.contains(p)
+                {
+                    return Err(format!("region {name} has no permutation {p:?}"));
+                }
+                let said = format!("{name}: {}", permutation.as_deref().unwrap_or("hidden"));
+                state.overrides.insert(name, permutation);
+                Ok(said)
+            }
+            SetupEdit::Show { region: name, visible } => {
+                let row = region(&name)?;
+                let pick = if visible {
+                    row.picked.clone().or_else(|| row.variant.clone())
+                } else {
+                    None
+                };
+                state.overrides.insert(name.clone(), pick);
+                Ok(format!("{name} {}", if visible { "shown" } else { "hidden" }))
+            }
+            SetupEdit::Reset => {
+                state.overrides.clear();
+                Ok("the variant's picks again".to_owned())
+            }
+            SetupEdit::Save { index } => {
+                let hlmt = self.writable_hlmt(&setup)?;
+                let v = setup.variants.get(index).ok_or_else(|| format!("no variant {index}"))?;
+                let label = format!("save variant {}", v.name);
+                let notes = self.write_variant(hlmt, index, &setup, label.clone())?;
+                self.model_view.state.overrides.clear();
+                self.model_view.state.variant = Some(index);
+                Ok(said(label, notes))
+            }
+            SetupEdit::New { name } => {
+                let hlmt = self.writable_hlmt(&setup)?;
+                let name = name.trim().to_owned();
+                if name.is_empty() {
+                    return Err("a variant needs a name".into());
+                }
+                if setup.variants.iter().any(|v| v.name == name) {
+                    return Err(format!("the model already has a variant {name:?}"));
+                }
+                let index = setup.variants.len();
+                let label = format!("new variant {name}");
+                self.tag_step(label.clone(), |app| {
+                    block(app, hlmt, "variants", BlockOp::Add)?;
+                    // A blank variant lists no region: every map entry is none.
+                    set(app, hlmt, &format!("variants[{index}].region_map"), json!(vec![-1i64; 16]))?;
+                    set(app, hlmt, &format!("variants[{index}].name"), json!(name))
+                })?;
+                self.model_view.state.variant = Some(index);
+                // The picks are a second step: a variant added past the
+                // block's room is grown, and its regions cannot grow until
+                // the map is saved and opened again (`NESTED_GROWTH`).
+                let picks = self.write_variant(hlmt, index, &setup, format!("save variant {name}"));
+                self.model_view.state.overrides.clear();
+                Ok(match picks {
+                    Ok(notes) => said(format!("{label} with the picks"), notes),
+                    Err(why) => format!("{label}; its picks are not written: {why}"),
+                })
+            }
+            SetupEdit::Delete { index } => {
+                let hlmt = self.writable_hlmt(&setup)?;
+                let v = setup.variants.get(index).ok_or_else(|| format!("no variant {index}"))?;
+                let label = format!("delete variant {}", v.name);
+                self.tag_step(label.clone(), |app| block(app, hlmt, "variants", BlockOp::Remove(index as u32)))?;
+                self.model_view.state.variant = None;
+                self.model_view.state.overrides.clear();
+                Ok(label)
+            }
+            SetupEdit::Rename { index, name } => {
+                let hlmt = self.writable_hlmt(&setup)?;
+                let name = name.trim().to_owned();
+                if name.is_empty() {
+                    return Err("a variant needs a name".into());
+                }
+                setup.variants.get(index).ok_or_else(|| format!("no variant {index}"))?;
+                let label = format!("rename variant {index} to {name}");
+                self.tag_step(label.clone(), |app| set(app, hlmt, &format!("variants[{index}].name"), json!(name)))?;
+                Ok(label)
+            }
+        }
+    }
+
+    /// The `hlmt` a variant edit writes: refused for a render model alone
+    /// and for a map the Tags tool only browses.
+    fn writable_hlmt(&self, setup: &Setup) -> Result<TagId, String> {
+        if self.browsing().is_some() {
+            return Err("this map is browsed read-only: open it to edit its variants".into());
+        }
+        setup
+            .target
+            .hlmt
+            .ok_or_else(|| "a render model alone has no variants: open its hlmt or object".into())
+    }
+
+    fn write_variant(&mut self, hlmt: TagId, index: usize, setup: &Setup, label: String) -> Result<Vec<String>, String> {
+        let mut notes = Vec::new();
+        self.tag_step(label, |app| {
+            notes = write_picks(app, hlmt, index, setup)?;
+            Ok(())
+        })?;
+        Ok(notes)
+    }
+}
+
+fn said(label: String, notes: Vec<String>) -> String {
+    if notes.is_empty() {
+        label
+    } else {
+        format!("{label} ({})", notes.join("; "))
+    }
+}
+
+fn set(app: &mut App, hlmt: TagId, path: &str, value: Value) -> Result<(), String> {
+    let action = tag_api::set_field(&app.tags, hlmt, path, &value).map_err(|e| format!("{path}: {e}"))?;
+    app.tag_edit(action)
+}
+
+fn block(app: &mut App, hlmt: TagId, path: &str, op: BlockOp) -> Result<(), String> {
+    let action = tag_api::block(&app.tags, hlmt, path, op).map_err(|e| format!("{path}: {e}"))?;
+    app.tag_edit(action)
+}
+
+/// The variant `index` as the document holds it now.
+fn variant_now(app: &App, hlmt: TagId, index: usize) -> Result<Value, String> {
+    let tag = tag_api::read_tag(&app.tags, hlmt)?;
+    tag["fields"]["variants"]
+        .get(index)
+        .cloned()
+        .ok_or_else(|| format!("no variant {index}"))
+}
+
+/// Writes each shown region's pick into variant `index` as its one
+/// permutation at probability 1. A hidden region is left as the variant
+/// has it (a note says so); a region the `hlmt` lacks is skipped.
+fn write_picks(app: &mut App, hlmt: TagId, index: usize, setup: &Setup) -> Result<Vec<String>, String> {
+    let mut notes = Vec::new();
+    let base = format!("variants[{index}]");
+    for row in &setup.regions {
+        let Some(perm) = &row.picked else {
+            notes.push(format!("{} is hidden in the preview only: the variant keeps its own", row.name));
+            continue;
+        };
+        let Some(r) = setup.hlmt_regions.iter().position(|n| *n == row.name) else {
+            notes.push(format!("the hlmt has no region {}", row.name));
+            continue;
+        };
+        let v = variant_now(app, hlmt, index)?;
+        let regions = v["regions"].as_array().cloned().unwrap_or_default();
+        let mut map: Vec<i64> = v["region_map"]
+            .as_array()
+            .map(|a| a.iter().map(|x| x.as_i64().unwrap_or(-1)).collect())
+            .unwrap_or_default();
+        let listed = map
+            .get(r)
+            .copied()
+            .filter(|&k| k >= 0 && (k as usize) < regions.len())
+            .map(|k| k as usize)
+            .filter(|&k| regions[k]["model_region"].as_i64() == Some(r as i64))
+            .or_else(|| regions.iter().position(|x| x["region"].as_str() == Some(row.name.as_str())));
+        let vr = match listed {
+            Some(k) => k,
+            None => {
+                if r >= map.len() {
+                    notes.push(format!("{}: the region map has no entry for region {r}", row.name));
+                    continue;
+                }
+                block(app, hlmt, &format!("{base}.regions"), BlockOp::Add)?;
+                let k = regions.len();
+                set(app, hlmt, &format!("{base}.regions[{k}].region"), json!(row.name))?;
+                set(app, hlmt, &format!("{base}.regions[{k}].model_region"), json!(r))?;
+                k
+            }
+        };
+        if map.get(r).is_some_and(|&k| k != vr as i64) {
+            map[r] = vr as i64;
+            set(app, hlmt, &format!("{base}.region_map"), json!(map))?;
+        }
+        let perms = format!("{base}.regions[{vr}].permutations");
+        let count = variant_now(app, hlmt, index)?["regions"][vr]["permutations"]
+            .as_array()
+            .map_or(0, Vec::len);
+        if count == 0 {
+            block(app, hlmt, &perms, BlockOp::Add)?;
+        }
+        for k in (1..count).rev() {
+            block(app, hlmt, &perms, BlockOp::Remove(k as u32))?;
+        }
+        set(app, hlmt, &format!("{perms}[0].permutation"), json!(perm))?;
+        set(app, hlmt, &format!("{perms}[0].probability"), json!(1.0))?;
+    }
+    Ok(notes)
+}
+
+/// Where a point lands in a picture: 0..1 across and down, and its
+/// distance along the view (none behind the eye).
+pub fn project(camera: &Camera, aspect: f32, p: [f32; 3]) -> Option<([f32; 2], f32)> {
+    let uv = camera.project(p, aspect)?;
+    let depth = geometry::dot(geometry::sub(p, camera.eye()), camera.forward());
+    Some((uv, depth))
+}
+
+/// The bones of `posed`: each node's segment to its parent, 0..1 picture
+/// coordinates, for the overlay.
+pub fn bones(posed: &Posed, camera: &Camera, aspect: f32) -> Vec<([f32; 2], [f32; 2])> {
+    posed
+        .parents
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &p)| {
+            let parent = posed.nodes.get(usize::try_from(p).ok()?)?;
+            let (a, _) = project(camera, aspect, posed.nodes[i].position)?;
+            let (b, _) = project(camera, aspect, parent.position)?;
+            Some((a, b))
+        })
+        .collect()
+}
+
+/// The joints of `posed`, 0..1 picture coordinates.
+pub fn joints(posed: &Posed, camera: &Camera, aspect: f32) -> Vec<[f32; 2]> {
+    posed
+        .nodes
+        .iter()
+        .filter_map(|n| project(camera, aspect, n.position).map(|(uv, _)| uv))
+        .collect()
+}
+
+/// The markers of `posed` with their names, 0..1 picture coordinates.
+pub fn marker_points(posed: &Posed, camera: &Camera, aspect: f32) -> Vec<(String, [f32; 2])> {
+    posed
+        .markers
+        .iter()
+        .filter_map(|(name, at)| project(camera, aspect, at.position).map(|(uv, _)| (name.clone(), uv)))
+        .collect()
+}
+
+/// The background every picture of the tab clears to (the Animation
+/// window's, so the two read alike).
+pub const BACKGROUND: [f64; 3] = super::anim::BACKGROUND;
+
+/// The camera of a `size` picture of `posed` from `orbit`: it frames the
+/// rest bounds, so a playing animation does not move it.
+pub fn camera_for(posed: &Posed, orbit: &Orbit, size: [u32; 2]) -> Camera {
+    orbit.camera(posed.bounds, size)
+}
+
+/// Textured: the posed model by the native object renderer.
+pub fn textured(device: &wgpu::Device, queue: &wgpu::Queue, posed: &Posed, camera: &Camera, size: [u32; 2]) -> wgpu::Texture {
+    preview::render_posed(
+        device,
+        queue,
+        &[preview::Posed {
+            piece: &posed.piece,
+            nodes: &posed.nodes,
+            sphere: posed.sphere,
+        }],
+        camera,
+        size,
+        BACKGROUND,
+    )
+}
+
+/// The picture of `posed` as `state` shows it, as RGBA (`anim.sample`,
+/// the window's Shaded and Wireframe): Textured on `gpu` when there is one
+/// (else Shaded, and a note says so), the overlays drawn in.
+pub fn picture(
+    posed: &Posed,
+    state: &ViewState,
+    size: [u32; 2],
+    gpu: Option<(&wgpu::Device, &wgpu::Queue)>,
+    notes: &mut Vec<String>,
+) -> raster::Canvas {
+    let camera = camera_for(posed, &state.orbit, size);
+    let mut canvas = match (state.shading, gpu) {
+        (Shading::Textured, Some((device, queue))) => {
+            let texture = textured(device, queue, posed, &camera, size);
+            match crate::headless::read_texture(device, queue, &texture) {
+                Ok(rgba) => raster::Canvas::over([texture.width(), texture.height()], rgba),
+                Err(e) => {
+                    notes.push(format!("the textured picture did not read back ({e:#}): drawn shaded"));
+                    shaded(posed, &camera, size, false)
+                }
+            }
+        }
+        (Shading::Textured, None) => {
+            notes.push("no renderer here: drawn shaded".into());
+            shaded(posed, &camera, size, false)
+        }
+        (Shading::Shaded, _) => shaded(posed, &camera, size, false),
+        (Shading::Wireframe, _) => shaded(posed, &camera, size, true),
+    };
+    raster::overlays(&mut canvas, posed, &camera, state.bones, state.markers);
+    canvas
+}
+
+/// Shaded or Wireframe on the CPU.
+pub fn shaded(posed: &Posed, camera: &Camera, size: [u32; 2], wire: bool) -> raster::Canvas {
+    let mut canvas = raster::Canvas::new(size, BACKGROUND);
+    raster::surface(&mut canvas, posed, camera, wire);
+    canvas
+}
+
+/// The JSON of a setup (`model.setup.read`).
+pub fn setup_json(app: &App, setup: &Setup) -> Value {
+    let name = |id: Option<TagId>| {
+        id.and_then(|id| app.shown_tags().tag(id)).map(|t| {
+            format!("{}:{}", tags::defs::fourcc_text(t.group), t.name)
+        })
+    };
+    json!({
+        "tag": name(Some(setup.target.tag)),
+        "hlmt": name(setup.target.hlmt),
+        "mode": name(Some(setup.target.mode)),
+        "graph": name(setup.target.graph),
+        "variant": setup.variant,
+        "default_variant": setup.target.default_variant,
+        "variants": setup.variants.iter().map(|v| json!({
+            "index": v.index,
+            "name": v.name,
+            "regions": v.regions.iter().map(|r| json!({
+                "region": r.region,
+                "permutations": r.permutations.iter().map(|p| json!({"name": p.name, "probability": p.probability})).collect::<Vec<_>>(),
+            })).collect::<Vec<_>>(),
+        })).collect::<Vec<_>>(),
+        "regions": setup.regions.iter().map(|r| json!({
+            "name": r.name,
+            "permutations": r.permutations,
+            "picked": r.picked,
+            "visible": r.picked.is_some(),
+            "variant": r.variant,
+            "overridden": r.overridden,
+        })).collect::<Vec<_>>(),
+        "nodes": setup.nodes,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn variant(regions: &[(&str, &[(&str, f32)])]) -> Variant {
+        Variant {
+            index: 0,
+            name: "default".into(),
+            regions: regions
+                .iter()
+                .enumerate()
+                .map(|(i, (r, perms))| VariantRegion {
+                    region: (*r).into(),
+                    model_region: i as i64,
+                    permutations: perms
+                        .iter()
+                        .map(|(n, p)| VariantPermutation { name: (*n).into(), probability: *p })
+                        .collect(),
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_region_draws_the_likeliest_permutation_the_model_has() {
+        let v = variant(&[("body", &[("base", 0.5), ("legacy", 2.0), ("gone", 9.0)])]);
+        let has = vec!["base".to_owned(), "legacy".to_owned()];
+        assert_eq!(v.likeliest("body", &has), Some("legacy"));
+        assert_eq!(v.likeliest("arms", &has), None);
+    }
+
+    #[test]
+    fn presets_look_at_the_models_front_back_and_sides() {
+        let bounds = ([-0.5; 3], [0.5; 3]);
+        let eye = |p: Preset| Orbit::from(p).camera(bounds, [400, 300]).eye();
+        assert!(eye(Preset::Front)[0] > 1.0, "front looks from +x");
+        assert!(eye(Preset::Back)[0] < -1.0);
+        assert!(eye(Preset::Left)[1] > 1.0, "left looks from +y");
+        assert!(eye(Preset::Right)[1] < -1.0);
+        assert!(eye(Preset::Top)[2] > 1.0);
+        for p in Preset::ALL {
+            assert_eq!(Preset::parse(p.id()), Some(p));
+        }
+        for s in Shading::ALL {
+            assert_eq!(Shading::parse(s.id()), Some(s));
+        }
+    }
+
+    #[test]
+    fn another_tag_starts_over_but_keeps_the_look() {
+        let mut view = ModelView::default();
+        let a = view.state_for(TagId(1));
+        a.shading = Shading::Wireframe;
+        a.animation = Some("combat:idle".into());
+        let b = view.state_for(TagId(2));
+        assert_eq!(b.shading, Shading::Wireframe);
+        assert_eq!(b.animation, None);
+    }
+}

@@ -100,6 +100,14 @@ pub const TAG_VIEWS: &[TagView] = &[
         groups: &[crate::app::fx::LIGH],
         draw: super::fx::look::draw_light,
     },
+    // The Model tab (docs/apps/studio/model-tab.md): ui/tags.rs draws it
+    // with the app mutable, as it reads and caches the model.
+    TagView {
+        id: super::model_view::ID,
+        label: "Model",
+        groups: &crate::app::model_view::GROUPS,
+        draw: super::model_view::placeholder,
+    },
 ];
 
 /// One tab of a tag's panel.

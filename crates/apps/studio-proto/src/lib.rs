@@ -797,6 +797,14 @@ pub mod method {
     pub const ANIM_SAVE: &str = "anim.save";
     pub const ANIM_RETARGET: &str = "anim.retarget";
     pub const ANIM_IMPORT: &str = "anim.import";
+    // The Model tab (docs/apps/studio/model-tab.md): a model's variants
+    // and picks, its animations (inherited ones too) played on it, and
+    // clips ported from another graph.
+    pub const MODEL_SETUP_READ: &str = "model.setup.read";
+    pub const MODEL_SETUP_SET: &str = "model.setup.set";
+    pub const ANIM_PLAY: &str = "anim.play";
+    pub const ANIM_SAMPLE: &str = "anim.sample";
+    pub const ANIM_PORT: &str = "anim.port";
 
     // Planned namespaces: listed by `session.methods` with status
     // "planned"; a call answers NOT_YET until its lane registers it.

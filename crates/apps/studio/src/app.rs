@@ -56,6 +56,7 @@ pub mod environment;
 pub mod place_tools;
 pub mod mesh_tool;
 pub mod model_edit;
+pub mod model_view;
 pub mod modeling;
 pub mod playtest;
 pub mod playtest_shown;
@@ -951,6 +952,9 @@ pub struct App {
     pub audition: audition::Audition,
     /// Model poses: the graph read, its clips and the models that use it.
     pub anim: anim::Anim,
+    /// The Model tab's state (`model_view`), shared with `model.setup.*`
+    /// and `anim.play`.
+    pub model_view: model_view::ModelView,
     /// The Announcer: its voice source and the last line made.
     pub announcer: announcer::Announcer,
     /// Voices: the clone's datasets, jobs and sidecar (`voices`).
@@ -1096,6 +1100,7 @@ impl App {
             last_tag_import: None,
             audition: Default::default(),
             anim: Default::default(),
+            model_view: Default::default(),
             announcer: Default::default(),
             voices: Default::default(),
             package_document: Default::default(),

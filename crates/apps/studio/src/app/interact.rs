@@ -677,7 +677,7 @@ impl App {
     }
 
     /// Run tag edits as one undo step named `label`: all of them, or none.
-    fn tag_step(
+    pub(crate) fn tag_step(
         &mut self,
         label: String,
         edit: impl FnOnce(&mut Self) -> Result<(), String>,
@@ -697,7 +697,7 @@ impl App {
         Ok(())
     }
 
-    fn tag_edit(&mut self, action: TagAction) -> Result<(), String> {
+    pub(crate) fn tag_edit(&mut self, action: TagAction) -> Result<(), String> {
         match action {
             TagAction::Write(w) => self.tags.write(w),
             TagAction::Block { tag, pair, layout, op } => self.tags.block_op(tag, pair, &layout, &op),
