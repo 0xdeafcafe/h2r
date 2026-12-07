@@ -1,24 +1,25 @@
 //! The Modeling section of the map inspector (docs/tools/mesh-edit/modeling.md):
 //! pick a cluster or instanced definition, open it in edit mode, and add
 //! a collision box to its structure's level collision. In edit mode it is
-//! the tool panel (`tools`): the selection mode, every op with its
-//! parameters and its key, the overlays, and the last op to apply again
-//! with other parameters. A button applies what its key does in the
-//! viewport (`app::mesh_tool::key_ops`). The controls share Modeling and
+//! the tool panel (`tools`): the selection mode and the geometry's kind,
+//! every op as an icon, the overlays, and the last op's card of visual
+//! controls. A tool applies what its key does in the viewport
+//! (`app::mesh_tool::key_ops`). The controls share Modeling and
 //! tag commands with the agent API. Undo and Redo use the map document.
 
 use dear_imgui_rs::Ui;
 use geometry_edit::{Target, TargetInfo, TargetKind};
-use geometry_edit::mesh_edit::{Brush, Falloff, MeshOp};
+use geometry_edit::mesh_edit::{Brush, Falloff};
 
+use super::controls::{self, Mark, ToolItem};
 use crate::App;
-use crate::theme;
+use crate::theme::{self, ValueBar};
 use crate::app::Action;
 use crate::app::Doc;
-use crate::app::modeling::{self as model, BrushSettings, ModelAction};
+use crate::app::modeling::{BrushSettings, ModelAction};
 
 mod physics;
-mod tools;
+pub(super) mod tools;
 
 pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport::ViewportView, actions: &mut Vec<Action>) {
     let Some(target) = crate::viewport::mesh_tool::mesh_target(app) else {
@@ -27,7 +28,7 @@ pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport:
     let Some(mesh) = app.modeling.session.mesh(target) else {
         return;
     };
-    if let Some(key) = tools::viewport_row(ui, mesh) {
+    if let Some(key) = tools::viewport_row(ui, mesh, app.geometry_kind(target)) {
         viewport.mesh_command(app, target, key, actions);
     }
 }
@@ -42,10 +43,6 @@ pub struct ModelingPanel {
     physics: physics::Panel,
     uv: super::uv::Panel,
     collision_source: Option<Target>,
-    delta: [f32; 3],
-    /// The collision box's corners, world units.
-    box_lo: [f32; 3],
-    box_hi: [f32; 3],
     /// The model editor window (`ui::model_edit`), open while a model
     /// section is in edit mode.
     pub(super) model_edit: super::model_edit::ModelEditor,
@@ -60,9 +57,6 @@ impl Default for ModelingPanel {
             physics: physics::Panel::default(),
             uv: Default::default(),
             collision_source: None,
-            delta: [0.0; 3],
-            box_lo: [0.0; 3],
-            box_hi: [0.0; 3],
             model_edit: Default::default(),
         }
     }
@@ -153,28 +147,42 @@ fn target_picker(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate
 /// The controls for a target chosen from the source picker or the docked BSP tree.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Target, local: bool, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
-    if matches!(t.kind, TargetKind::Cluster | TargetKind::InstanceDef) {
-        collision_box(ui, app, st, t.tag, actions);
-    }
+    let kind = app.geometry_kind(t);
+    let (can_undo, can_redo) = app.doc_can(Doc::Map);
     let g = &app.modeling.session;
     let editing = g.active == Some(t);
     if !editing {
-        if ui.button("Edit mode##modeling-open") {
+        if controls::action(ui, "Edit mode", "modeling-open") {
             actions.push(Action::Model(ModelAction::Open(t)));
         }
+        ui.same_line();
+        tools::kind_badge(ui, kind);
         if !local {
-            ui.same_line();
-            ui.text_disabled("In a shared cache: shown, not saved.");
+            controls::readout(ui, "In a shared cache: shown, not saved", None);
         }
         return;
     }
-    if ui.button("Leave edit mode##modeling-close") {
+    if controls::action(ui, "Leave edit mode", "modeling-close") {
         actions.push(Action::Model(ModelAction::Close(t)));
     }
+    ui.set_item_tooltip("Leave edit mode (Tab)");
+    controls::strip_rule(ui);
+    // The map document's own stack, as Cmd+Z takes it in edit mode: every
+    // editor's steps are steps of its document (docs/apps/studio/studio-flow.md,
+    // "Shared patterns").
+    let history = [
+        ToolItem::new(Mark::Font(theme::icon::UNDO), "modeling-undo", "Undo").off((!can_undo).then_some("Nothing to undo")),
+        ToolItem::new(Mark::Font(theme::icon::REDO), "modeling-redo", "Redo").off((!can_redo).then_some("Nothing to redo")),
+    ];
+    match controls::icon_toolbar(ui, &[history.as_slice()]) {
+        Some((_, 0)) => actions.push(Action::UndoDoc(Doc::Map)),
+        Some(_) => actions.push(Action::RedoDoc(Doc::Map)),
+        None => {}
+    }
     if t.kind == TargetKind::ModeSection {
-        let mut on = g.uses_for_lower_lods(t);
-        if theme::checkbox(ui, "Use for lower LODs##modeling-lower-lods", &mut on) {
-            actions.push(Action::Model(ModelAction::UseForLowerLods { target: t, on }));
+        let on = g.uses_for_lower_lods(t);
+        if controls::switch(ui, "Use for lower LODs", "modeling-lower-lods", on) {
+            actions.push(Action::Model(ModelAction::UseForLowerLods { target: t, on: !on }));
         }
     }
     if t.kind == TargetKind::Coll {
@@ -193,72 +201,33 @@ pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Tar
                 }
             }
         }
-        let _disabled = ui.begin_disabled_with_cond(source.is_none());
-        if ui.button("From render##collision-from-render") {
-            if let Some(render) = source {
-                actions.push(Action::Model(ModelAction::CollisionFromRender {
-                    render,
-                    target: t,
-                    materials: Vec::new(),
-                }));
-            }
+        let off = source.is_none().then_some("Choose the open render section to build the collision from");
+        if controls::action_off(ui, "From render", "collision-from-render", off)
+            && let Some(render) = source
+        {
+            actions.push(Action::Model(ModelAction::CollisionFromRender {
+                render,
+                target: t,
+                materials: Vec::new(),
+            }));
         }
     }
     if t.kind != TargetKind::Coll {
         st.uv.draw(ui, app, t, gpu, pictures, actions);
     }
-    let selected = g.mesh(t).map_or(0, |m| m.selection().len());
-    ui.text(format!("{selected} selected"));
     if let Some(mesh) = g.mesh(t) {
-        tools::panel(ui, &mut app.modeling.tool, mesh, t, g.rev(), actions);
+        tools::panel(ui, &mut app.modeling.tool, mesh, t, g.rev(), kind, actions);
     }
-    ui.separator();
-    for (axis, name) in ["x", "y", "z"].iter().enumerate() {
-        let mut v = st.delta[axis];
-        if ui.input_float(format!("Move {name}##modeling-delta-{name}"), &mut v) && v.is_finite() {
-            st.delta[axis] = v;
-        }
+    if matches!(t.kind, TargetKind::Cluster | TargetKind::InstanceDef) {
+        collision_box(ui, app, t.tag, g.mesh(t).map(|m| &**m), actions);
     }
-    let finite = st.delta.iter().all(|v| v.is_finite());
-    if ui.button("Move selection##modeling-move") && finite && selected > 0 {
-        let d = st.delta;
-        actions.extend(model::step(
-            t,
-            vec![MeshOp::Transform {
-                matrix: [
-                    [1.0, 0.0, 0.0, d[0]],
-                    [0.0, 1.0, 0.0, d[1]],
-                    [0.0, 0.0, 1.0, d[2]],
-                ],
-                pivot: None,
-            }],
-        ));
-    }
-    ui.separator();
     sculpt(ui, &mut app.modeling.brush, t.kind);
-    ui.separator();
-    // The map document's own stack, as Cmd+Z takes it in edit mode: every
-    // editor's steps are steps of its document (docs/apps/studio/studio-flow.md,
-    // "Shared patterns").
-    let (can_undo, can_redo) = app.doc_can(Doc::Map);
-    let off = ui.begin_disabled_with_cond(!can_undo);
-    if ui.button("Undo##modeling-undo") {
-        actions.push(Action::UndoDoc(Doc::Map));
-    }
-    drop(off);
-    ui.same_line();
-    let off = ui.begin_disabled_with_cond(!can_redo);
-    if ui.button("Redo##modeling-redo") {
-        actions.push(Action::RedoDoc(Doc::Map));
-    }
-    drop(off);
     for c in g.check(Some(t)) {
-        ui.text(format!(
-            "{} moved, {} faces' lightmaps stale: {}",
-            c.moved,
-            c.lightmap_stale,
-            c.class.name().replace('_', " ")
-        ));
+        controls::readout(
+            ui,
+            &format!("{} moved \u{b7} {} faces' lightmaps stale \u{b7} {}", c.moved, c.lightmap_stale, c.class.name().replace('_', " ")),
+            None,
+        );
         if let Some(why) = &c.refused {
             crate::ui::states::failed(ui, "The edit was refused", why);
         }
@@ -268,106 +237,171 @@ pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Tar
     }
 }
 
-/// The structure's level collision: a box solid between two corners
-/// added to it (`ModelAction::AddCollisionBox`), and the edit cleared.
-/// A paired game gets each change live (docs/apps/studio/realtime-edits.md,
-/// "Collision").
-fn collision_box(ui: &Ui, app: &App, st: &mut ModelingPanel, structure: map::TagId, actions: &mut Vec<Action>) {
-    ui.separator();
-    ui.text("Level collision");
-    for (name, corner) in [("From", &mut st.box_lo), ("To", &mut st.box_hi)] {
-        for (axis, a) in ["x", "y", "z"].iter().enumerate() {
-            let mut v = corner[axis];
-            if ui.input_float(format!("{name} {a}##modeling-box-{name}-{a}"), &mut v) && v.is_finite() {
-                corner[axis] = v;
-            }
+/// The thinnest a collision box round a selection is on any axis, world
+/// units: a flat selection still makes a solid.
+const BOX_MIN: f32 = 0.1;
+
+/// The box that wraps `points`, each axis at least [`BOX_MIN`] thick
+/// about its middle. `None` for no points.
+fn wrap_box(points: impl IntoIterator<Item = [f32; 3]>) -> Option<([f32; 3], [f32; 3])> {
+    let mut lo = [f32::MAX; 3];
+    let mut hi = [f32::MIN; 3];
+    let mut any = false;
+    for p in points {
+        any = true;
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
         }
     }
-    let (lo, hi) = (st.box_lo, st.box_hi);
-    let solid = (0..3).all(|i| hi[i] > lo[i]);
-    if ui.button("Add collision box##modeling-box-add") && solid {
-        actions.push(Action::Model(ModelAction::AddCollisionBox {
-            structure,
-            lo,
-            hi,
-            material: 0,
-        }));
+    if !any {
+        return None;
     }
-    if !solid {
-        ui.same_line();
-        ui.text_disabled("Each To must be above its From.");
+    for k in 0..3 {
+        if hi[k] - lo[k] < BOX_MIN {
+            let mid = (hi[k] + lo[k]) * 0.5;
+            lo[k] = mid - BOX_MIN * 0.5;
+            hi[k] = mid + BOX_MIN * 0.5;
+        }
+    }
+    Some((lo, hi))
+}
+
+/// The structure's level collision: a box solid that wraps the selection
+/// added to it (`ModelAction::AddCollisionBox`), and the edit cleared. The
+/// selection is the box: there are no corners to type. A paired game gets
+/// each change live (docs/apps/studio/realtime-edits.md, "Collision").
+fn collision_box(ui: &Ui, app: &App, structure: map::TagId, mesh: Option<&geometry_edit::mesh_edit::Mesh>, actions: &mut Vec<Action>) {
+    theme::section_gap(ui);
+    let wrap = mesh.and_then(|m| wrap_box(m.selection().verts().filter(|&v| m.is_vert(v)).map(|v| m.position(v))));
+    let off = wrap.is_none().then_some("Select the geometry the box should wrap");
+    if controls::action_off(ui, "Collision box round selection", "modeling-box-add", off)
+        && let Some((lo, hi)) = wrap
+    {
+        actions.push(Action::Model(ModelAction::AddCollisionBox { structure, lo, hi, material: 0 }));
+    }
+    if off.is_none() {
+        ui.set_item_tooltip("Add a collision box that wraps the selection to the level's collision");
     }
     if let Some(edit) = app.modeling.level_collision.get(&structure) {
-        ui.text(format!(
-            "{} collision surfaces ({} in the file)",
+        ui.same_line();
+        if controls::ghost(ui, "Clear boxes", "modeling-box-clear") {
+            actions.push(Action::Model(ModelAction::ClearCollision { structure }));
+        }
+        ui.set_item_tooltip(format!(
+            "{} collision surfaces ({} in the file): back to the file's",
             edit.added.level.bsp.surfaces.len(),
             edit.source.level.bsp.surfaces.len()
         ));
-        if ui.button("Clear collision boxes##modeling-box-clear") {
-            actions.push(Action::Model(ModelAction::ClearCollision { structure }));
-        }
     }
-    ui.separator();
 }
 
-/// The sculpt brush's settings (docs/tools/mesh-edit/modeling.md, "Sculpting"):
-/// on, it turns a left drag in the viewport into a stroke
-/// (`viewport::sculpt`). Brush and falloff are pickers.
+/// How much of a brush's strength reaches `x` of the way from its centre
+/// to its rim, as the falloff's tile draws it.
+fn falloff_curve(falloff: Falloff, x: f32) -> f32 {
+    let x = x.clamp(0.0, 1.0);
+    match falloff {
+        Falloff::Smooth => {
+            let t = 1.0 - x;
+            t * t * (3.0 - 2.0 * t)
+        }
+        Falloff::Linear => 1.0 - x,
+        Falloff::Sphere => (1.0 - x * x).sqrt(),
+        Falloff::Constant => 1.0,
+    }
+}
+
+/// The sculpt brush (docs/tools/mesh-edit/modeling.md, "Sculpting"): on,
+/// it turns a left drag in the viewport into a stroke (`viewport::sculpt`).
+/// Its options show only while it is on: the brush as segments, the
+/// radius, strength and detail as bars, the falloff as tiles of its curve.
 fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
-    ui.text("Sculpt");
-    theme::checkbox(ui, "Brush in the viewport##sculpt-on", &mut b.on);
-    if b.on && kind != TargetKind::Cluster {
-        ui.text_disabled("The viewport brush draws on structure clusters only");
+    theme::section_gap(ui);
+    controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut b.on);
+    ui.set_item_tooltip("Drag over the mesh: the stroke applies when the button lifts, one undo step");
+    if !b.on {
+        return;
     }
-    ui.text("Brush");
-    ui.same_line();
-    if let Some(_c) = theme::combo(ui, "##sculpt-brush", &b.brush.name(), 160.0) {
-        for brush in Brush::ALL {
-            if ui.selectable_config(brush.name()).selected(brush == b.brush).build() {
-                b.brush = brush;
-                if brush.fractional() {
-                    b.strength = b.strength.min(1.0);
-                }
-            }
+    if kind != TargetKind::Cluster {
+        controls::readout(ui, "The viewport brush draws on structure clusters only", None);
+    }
+    let names: Vec<String> = Brush::ALL.iter().map(|x| x.name().to_string()).collect();
+    let shown: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut at = Brush::ALL.iter().position(|x| *x == b.brush).unwrap_or(0);
+    if theme::segmented(ui, "sculpt-brush", &shown, &mut at) {
+        b.brush = Brush::ALL[at];
+        if b.brush.fractional() {
+            b.strength = b.strength.min(1.0);
         }
     }
-    let mut radius = b.radius;
-    if ui.input_float("Radius##sculpt-radius", &mut radius) && radius.is_finite() && radius > 0.0 {
-        b.radius = radius;
-    }
+    let width = ui.content_region_avail()[0].min(200.0);
+    let bar = ValueBar { label: "Radius", lo: 0.05, hi: 8.0f32.max(b.radius), decimals: 2, unit: "wu" };
+    controls::value_bar(ui, "sculpt-radius", &mut b.radius, width, bar);
     if b.brush != Brush::Cut {
-        let label = if b.brush.fractional() { "Strength (0 to 1)##sculpt-strength" } else { "Strength (world units)##sculpt-strength" };
-        let mut strength = b.strength;
-        if ui.input_float(label, &mut strength) && strength.is_finite() && strength > 0.0 {
-            b.strength = if b.brush.fractional() { strength.min(1.0) } else { strength };
-        }
+        let (hi, unit) = if b.brush.fractional() { (1.0, "") } else { (2.0f32.max(b.strength), "wu") };
+        let bar = ValueBar { label: "Strength", lo: 0.01, hi, decimals: 2, unit };
+        controls::value_bar(ui, "sculpt-strength", &mut b.strength, width, bar);
     }
-    ui.text("Falloff");
-    ui.same_line();
-    if let Some(_c) = theme::combo(ui, "##sculpt-falloff", &b.falloff.name(), 160.0) {
-        for falloff in Falloff::ALL {
-            if ui.selectable_config(falloff.name()).selected(falloff == b.falloff).build() {
-                b.falloff = falloff;
-            }
-        }
+    let tiles: Vec<controls::Thumb> = Falloff::ALL
+        .iter()
+        .map(|f| controls::Thumb::new(format!("sculpt-falloff-{}", f.name()), f.name().to_string(), format!("Falloff: {}", f.name())))
+        .collect();
+    let now = Falloff::ALL.iter().position(|f| *f == b.falloff);
+    let picked = controls::thumbnail_grid(ui, &tiles, now, [44.0, 28.0], |dl, i, a, c| {
+        dl.add_rect(a, c, theme::INPUT).filled(true).build();
+        let points: Vec<[f32; 2]> = (0..=16)
+            .map(|k| {
+                let x = k as f32 / 16.0;
+                [a[0] + 4.0 + (c[0] - a[0] - 8.0) * x, c[1] - 4.0 - (c[1] - a[1] - 8.0) * falloff_curve(Falloff::ALL[i], x)]
+            })
+            .collect();
+        dl.add_polyline(points, theme::DIM).thickness(1.5).build();
+    });
+    if let Some(i) = picked {
+        b.falloff = Falloff::ALL[i];
     }
     if b.brush == Brush::Flatten {
         let mut set = b.height.is_some();
-        if theme::checkbox(ui, "Flatten to a set height##sculpt-height-on", &mut set) {
+        if controls::toggle(ui, "To a set height", "sculpt-height-on", &mut set) {
             b.height = set.then_some(0.0);
         }
+        ui.set_item_tooltip("Off: the stroke's first point sets the height");
         if let Some(h) = &mut b.height {
-            let mut v = *h;
-            if ui.input_float("Height##sculpt-height", &mut v) && v.is_finite() {
-                *h = v;
-            }
-        } else {
-            ui.text_disabled("The stroke's first point sets the height.");
+            let reach = 20.0f32.max(h.abs() * 2.0);
+            let bar = ValueBar { label: "Height", lo: -reach, hi: reach, decimals: 2, unit: "wu" };
+            controls::value_bar(ui, "sculpt-height", h, width, bar);
         }
     }
     let mut detail = b.detail.unwrap_or(b.radius / 4.0);
-    if ui.input_float("Detail (longest edge)##sculpt-detail", &mut detail) && detail.is_finite() && detail > 0.0 {
+    let bar = ValueBar { label: "Detail", lo: 0.01, hi: b.radius.max(detail).max(0.02), decimals: 2, unit: "wu" };
+    if controls::value_bar(ui, "sculpt-detail", &mut detail, width, bar) {
         b.detail = Some(detail);
     }
-    ui.text_disabled("Drag over the mesh: the stroke applies when the button lifts, one undo step.");
+    ui.set_item_tooltip("The longest edge a stroke leaves");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_box_wraps_the_selection_and_is_never_flat() {
+        assert_eq!(wrap_box([]), None);
+        let (lo, hi) = wrap_box([[0.0, 0.0, 1.0], [2.0, 4.0, 1.0]]).unwrap();
+        assert_eq!((lo[0], hi[0], lo[1], hi[1]), (0.0, 2.0, 0.0, 4.0));
+        // Flat in z: a solid about the plane.
+        assert!((hi[2] - lo[2] - BOX_MIN).abs() < 1e-6 && lo[2] < 1.0 && hi[2] > 1.0);
+        assert!((0..3).all(|k| hi[k] > lo[k]));
+    }
+
+    #[test]
+    fn each_falloff_is_full_at_the_centre_and_draws_its_own_curve() {
+        for f in Falloff::ALL {
+            assert!((falloff_curve(f, 0.0) - 1.0).abs() < 1e-6, "{f:?}");
+        }
+        assert_eq!(falloff_curve(Falloff::Linear, 0.5), 0.5);
+        assert_eq!(falloff_curve(Falloff::Constant, 1.0), 1.0);
+        assert!(falloff_curve(Falloff::Smooth, 1.0).abs() < 1e-6);
+        assert!(falloff_curve(Falloff::Sphere, 0.5) > falloff_curve(Falloff::Linear, 0.5));
+    }
 }
