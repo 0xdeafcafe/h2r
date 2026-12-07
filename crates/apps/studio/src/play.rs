@@ -38,6 +38,7 @@ pub mod sync;
 pub mod tag_sync;
 pub mod world_cut;
 mod capabilities;
+pub mod notes;
 mod edits;
 mod feedback;
 mod forge;
@@ -233,7 +234,12 @@ pub struct LinkView {
     pub tone: LinkTone,
     pub text: String,
     pub why: Option<String>,
+    /// The agent API's raw reasons (`link.unavailable`), method names and all.
     pub unavailable: Vec<String>,
+    /// What the pill menu says about them, in the editor's words.
+    pub notes: notes::Notes,
+    /// The engine build streams live objects.
+    pub can_sample: bool,
     pub issues: std::sync::Arc<issues::IssueIndex>,
     pub can_play: bool,
     pub playtest_busy: bool,
@@ -641,6 +647,8 @@ impl Play {
             text,
             why,
             unavailable,
+            notes: self.notes(),
+            can_sample: self.can_sample(),
             can_play: app.loaded_map().is_some()
                 && self.waiting == Waiting::Idle
                 && !matches!(self.conn, Conn::Connecting | Conn::Reconnecting { .. }),
