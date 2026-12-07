@@ -83,11 +83,22 @@ pub struct Ask {
     /// Characters of text, 1 to [`BUDGET_MAX`].
     pub budget: usize,
     pub allow_proposed: bool,
+    /// Encyclopedia articles whose `## Look` rules follow the cards.
+    pub articles: Vec<Look>,
+}
+
+/// An encyclopedia article asked for a brief: its `## Look` rules as the
+/// text a brief carries, or why there are none (no such article, no Look
+/// section).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Look {
+    pub slug: String,
+    pub text: Result<String, String>,
 }
 
 impl Ask {
     pub fn new(for_: For) -> Ask {
-        Ask { for_, cards: None, uses: Vec::new(), faction: None, budget: BUDGET_MAX, allow_proposed: false }
+        Ask { for_, cards: None, uses: Vec::new(), faction: None, budget: BUDGET_MAX, allow_proposed: false, articles: Vec::new() }
     }
 }
 
@@ -113,6 +124,10 @@ pub struct Brief {
     pub cards: Vec<String>,
     /// Those of them still `proposed`.
     pub proposed: Vec<String>,
+    /// The encyclopedia articles whose `## Look` rules are in the text, in
+    /// order, after the cards.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub articles: Vec<String>,
     /// The prompt's first part: each card's feels, rules and avoid.
     pub text: String,
     /// Card to role to material id (`starter/<name>`, `shad:<path>`); none
@@ -321,6 +336,7 @@ pub fn cut(loaded: &Loaded, rows: &dyn Fn(&str) -> Option<Vec<Row>>, ask: &Ask) 
         budget,
         cards: Vec::new(),
         proposed: Vec::new(),
+        articles: Vec::new(),
         text: String::new(),
         bindings: BTreeMap::new(),
         params: BTreeMap::new(),
@@ -359,6 +375,34 @@ pub fn cut(loaded: &Loaded, rows: &dyn Fn(&str) -> Option<Vec<Row>>, ask: &Ask) 
         if ask.for_ == For::Plan && !params.is_empty() {
             brief.params.insert(card.id.clone(), params);
         }
+    }
+    for look in &ask.articles {
+        let id = format!("article:{}", look.slug);
+        if brief.articles.contains(&look.slug) || dropped.iter().any(|d| d.id == id) {
+            continue;
+        }
+        let part = match &look.text {
+            Ok(t) => t,
+            Err(why) => {
+                refuse(&mut dropped, &id, why.clone());
+                continue;
+            }
+        };
+        if let Some(what) = leak(part) {
+            refuse(&mut dropped, &id, format!("would carry {what}"));
+            continue;
+        }
+        let sep = if text.is_empty() { 0 } else { 2 };
+        let need = text.chars().count() + sep + part.chars().count();
+        if need > budget {
+            refuse(&mut dropped, &id, format!("over the budget: {need} of {budget} characters"));
+            continue;
+        }
+        if sep > 0 {
+            text.push_str("\n\n");
+        }
+        text.push_str(part);
+        brief.articles.push(look.slug.clone());
     }
     brief.text = text;
     brief.dropped = dropped;

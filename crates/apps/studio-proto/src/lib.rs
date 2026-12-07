@@ -760,6 +760,10 @@ pub mod method {
     pub const REFERENCE_MEASURE: &str = "reference.measure";
     pub const REFERENCE_BRIEF: &str = "reference.brief";
     pub const REFERENCE_SOURCES: &str = "reference.sources";
+    // The encyclopedia of Halo design (api/reference/encyclopedia.rs).
+    pub const REFERENCE_ARTICLES: &str = "reference.articles";
+    pub const REFERENCE_ARTICLE: &str = "reference.article";
+    pub const REFERENCE_ARTICLES_CHECK: &str = "reference.articles.check";
     /// Each material's surface area, for the visual bible (api/reference.rs).
     pub const GEOMETRY_SURVEY: &str = "geometry.survey";
 

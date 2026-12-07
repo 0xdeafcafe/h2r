@@ -46,7 +46,8 @@ impl NodeType {
     pub const PACKAGE: NodeType = nt('K', "Package, patch", "Packages");
     /// A block-out brush: `brush:<package>/<id>` (`app::blockout_bench`).
     pub const BRUSH: NodeType = nt('D', "Brush", "Brush");
-    /// A reference card of the art bible: `reference:<id>` (`app::reference`).
+    /// A reference card of the art bible, `reference:<id>`, or an encyclopedia
+    /// article, `article:<slug>` (`app::reference`).
     pub const REFERENCE: NodeType = nt('V', "Reference card", "Card");
     pub const GAME: NodeType = nt('G', "Game, live object", "Engine");
     /// A raw resource has no row in the concept's table; it opens in Bytes.
@@ -94,7 +95,7 @@ impl NodeType {
                 "screen" => Self::SCREEN,
                 // A package's Plan bench is of the block-out too (blockout.md).
                 "brush" | "plan" => Self::BRUSH,
-                "reference" => Self::REFERENCE,
+                "reference" | "article" => Self::REFERENCE,
                 // The Font editor (`font:Fonts`): fonts are text's.
                 "font" => Self::TEXT,
                 _ => Self::GAME,
