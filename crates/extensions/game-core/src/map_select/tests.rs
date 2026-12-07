@@ -222,7 +222,7 @@ fn strings_have_ids_in_the_family_one_a_map() {
         let id = cat.label_id(m.id).unwrap();
         assert_eq!(s.iter().find(|(i, _)| *i == id).unwrap().1, m.name);
     }
-    // The list's slots bound the ids: 7 fixed, 50 maps, in 0x40.
+    // The list's slots bound the ids: 7 fixed and a label a map.
     assert!(7 + MAX_MAPS as u32 <= IDS.len);
 }
 

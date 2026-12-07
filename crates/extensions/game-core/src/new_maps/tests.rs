@@ -1000,6 +1000,56 @@ fn slot_overflow_keeps_all_sources_and_only_registers_the_offers_that_fit() {
     assert_ne!(next.installed, r.installed);
 }
 
+/// Retail's 50-slot list: the two used slots of [`disc`], the rest free.
+fn retail_disc() -> FakeDisc {
+    let mut d = disc();
+    let free = d.slots[2].clone();
+    d.slots.resize(map_list::RETAIL_SLOTS, free);
+    d
+}
+
+#[test]
+fn more_offers_than_retail_has_free_slots_all_install_in_a_grown_list() {
+    let t = Temp::new("grown");
+    let data = &t.0;
+    let mut d = retail_disc();
+    let free = d.slots.iter().filter(|s| s[..4] == [0xff; 4]).count();
+    // Beyond the free slots of the list as retail has it, and past the 29
+    // that remain beside the Map Pack's nine.
+    let count = free + 7;
+    assert!(count > 29);
+    for i in 0..count {
+        let mut b = body(3);
+        b[..4].copy_from_slice(&(i as u32).to_le_bytes());
+        let name = format!("level{i:03}");
+        package(data, &name, &name, &b, "");
+    }
+    let before = d.slots.clone();
+    let r = install(data, &mut d).unwrap();
+    assert_eq!(r.installed.len(), count, "{:?}", r.skipped);
+    assert_eq!(r.overflow, 0);
+    assert!(r.line().is_none_or(|l| !l.contains("list full")));
+    // The list grows by one slot an offer, in steps, and the map ids are
+    // all different.
+    assert_eq!(r.list_slots, map_list::grown_len(map_list::RETAIL_SLOTS, count));
+    assert!(r.list_slots >= map_list::RETAIL_SLOTS + count);
+    assert_eq!(r.list_slots % map_list::SLOT_STEP, 0);
+    let ids: BTreeSet<u32> = r.installed.iter().map(|(_, _, id)| *id).collect();
+    assert_eq!(ids.len(), count);
+    assert_eq!(d.slots, before, "the disc's own list is not touched");
+}
+
+#[test]
+fn a_list_the_disc_gives_short_is_not_grown() {
+    let t = Temp::new("not-grown");
+    let data = &t.0;
+    let mut d = disc();
+    package(data, "one", "one", &body(3), "");
+    let r = install(data, &mut d).unwrap();
+    assert_eq!(r.installed.len(), 1);
+    assert_eq!(r.list_slots, 0, "only retail's 50 slots grow");
+}
+
 #[test]
 fn a_studio_map_is_marked_custom_and_lists_under_custom_maps() {
     use crate::map_select::Category;

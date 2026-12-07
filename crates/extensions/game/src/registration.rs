@@ -325,6 +325,12 @@ pub fn register_core_film(
     features
         .add(&crate::tag_arena::TagArena)
         .map_err(|e| anyhow::anyhow!("tag-arena: {e}"))?;
+    // The multiplayer map list's guest arrays hold a list grown past
+    // retail's 50 (docs/extensions/game/map-select.md, "The slot list"):
+    // every boot, since the list grows for every offer.
+    features
+        .add(&crate::list_slots::ListSlots)
+        .map_err(|e| anyhow::anyhow!("map-list-slots: {e}"))?;
     let creature_probe = features
         .add(&crate::actor_net::creature::CreatureProbe)
         .map_err(|e| anyhow::anyhow!("creature-probe: {e}"))?;
