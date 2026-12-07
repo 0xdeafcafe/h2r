@@ -76,6 +76,23 @@ casters, so the game and Studio both give solid ones with a bundle.
 - What a host with no game refuses, by cause, in the BSP's
   `parts_refused` (`layer 3: ...`): a material whose pass does not compile,
   a part its program does not take, a batch that cannot take the sky term.
+- One material that cannot draw leaves out its own parts, never the
+  world. `GameWorldDraw::encoded` asks `GpuWorld::unready_materials` for
+  the selected materials with no program in the `ProgramSet` (why its
+  upload failed: `ProgramSet::dropped`, the stage image that did not load
+  or the shader module) or whose pipeline the device refuses, drops their
+  parts (`GpuWorld::without_materials`), logs each once as a gap and
+  draws the rest. Studio counts each as `layer 3: material M draws nothing
+  (why)` with its part count. `layer 3: the game's world draws nothing
+  (why)` is left for a selection nothing of which can draw (`why` names
+  the material: `material M's pipeline: ...`) or a refusal past the
+  pipelines (a batch's binding, the texaccum target, a part's vertex
+  binding).
+- One `StageDecoder` serves the cutouts and the programs, each with its own
+  image map: an expansion of a palettized image made into one map is made
+  again into the other (`StageDecoder::take`). `GameWorld::read` reads the
+  cutouts first, so without that the programs' stage found the expansion
+  recorded and no image, and the material had no program.
 - A bundle that does not bind, or a BSP whose lightmap pages are unread,
   draws the no-bake path and names why in `parts_refused` (`our bake is
   refused, the no-bake path draws (...)`); `view.stats` gives each BSP's

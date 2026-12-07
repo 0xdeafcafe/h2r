@@ -175,8 +175,9 @@ impl LevelLayer for GameStage {
         let stencil = PassStencil::from_device(&native_render::object_state::structure_stencil(0), t.depth_format);
         let draw = GameWorldDraw { parts: &self.parts, camera, stencil, time: None };
         let on = On { uploads: &t.uploads, device: &t.device, queue: &t.queue, color: &t.color, depth: &t.depth, depth_format: t.depth_format, size: t.size };
-        let encoded = draw.encoded(&mut self.gpu, &on, (t.color_format, t.depth_format), t.lighting, view, None).expect("the game's world draws");
-        Some(StageWork::Encoded(encoded))
+        let drawn = draw.encoded(&mut self.gpu, &on, (t.color_format, t.depth_format), t.lighting, view, None).expect("the game's world draws");
+        assert!(drawn.dropped.is_empty(), "{:?}", drawn.dropped);
+        Some(StageWork::Encoded(drawn.encoded))
     }
 }
 
