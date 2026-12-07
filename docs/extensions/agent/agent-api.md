@@ -112,6 +112,8 @@ connection to hold `session.claim`.
 | `recording.play` | act | [`recording.play`](agent-api-input.md#recordingplay) |
 | `cinematic.list` | read | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
 | `cinematic.play`, `cinematic.stop`, `cinematic.skip`, `cinematic.point.set` | act | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
+| `unit.capture.status` | read | [`unit`](agent-api-input.md#unit-possess-and-capture) |
+| `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop` | act | [`unit`](agent-api-input.md#unit-possess-and-capture) |
 | `hs.threads`, `hs.globals`, `hs.player_actions` | read | [HaloScript state](agent-api-input.md#haloscript-state) |
 | `hs.calls` | read | [`hs.calls`](agent-api-input.md#hscalls) |
 | `hs.eval` | read | [`hs.eval`](agent-api-input.md#hseval) |

@@ -11,6 +11,8 @@
 #   scripts/campaign-sweep [out-dir] [level ...]
 #       CAMPAIGN_SECONDS (default 240) wall seconds per level
 #       CAMPAIGN_SAMPLE (default 10) seconds between progress samples
+#       H2_DATA: the data root whose store the levels load (default the
+#       game's own); point it at a fresh `h2 import halo1` for halo1
 #       CAMPAIGN_SET (default halo2): the levels with none named:
 #       `halo2`, `halo1` (the converted a10 .. d40) or `all`
 #       CAMPAIGN_TIER (default clang, at H2_OPT=2 with the shared object
@@ -98,7 +100,7 @@ for level in $levels; do
   prog=$out/$level.progress.tsv
   print -r -- $'secs\tmap_ticks\ton\tindex\treached\ttotal\tskipped\treplans\tdeaths\tstuck_ticks\ttarget\tdistance' > $prog
   rm -f $H2_AGENT
-  $h2 play $iso --tier $H2_TIER --out $image --level $level --unpaced >$log 2>&1 &
+  $h2 play $iso --tier $H2_TIER --out $image --level $level ${H2_DATA:+--data $H2_DATA} --unpaced >$log 2>&1 &
   pid=$!
   state=no-player
   for _ in $(seq 1 120); do

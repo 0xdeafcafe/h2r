@@ -966,7 +966,7 @@ fn views_switch(ui: &Ui, app: &mut App) {
 /// each with its one line; each changes the game live. The choice
 /// is the session's (`Engine::choose_lighting`), applied to each game
 /// Studio starts.
-fn lighting_menu(ui: &Ui, app: &mut App) {
+pub(super) fn lighting_menu(ui: &Ui, app: &mut App) {
     use crate::play::engine::Lighting;
     let chosen = app.pairing.engine.lighting;
     let text = chosen.map_or("Lighting".to_owned(), |l| format!("Lighting · {}", l.label()));

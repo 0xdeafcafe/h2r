@@ -64,6 +64,10 @@
 //!   moves the body with `object_set_position`. Leave gives the player the
 //!   kept biped again, places it at the body's position with the co-op
 //!   placement and deletes the body.
+//! - **Possess** gives a player another unit with the same
+//!   `player_set_unit_index` and reads the player's unit back
+//!   (`unit.possess`, `unit.release`; `crate::possess`). The unit's actor,
+//!   if it has one, is left as it is.
 //! - **Placement edit** is `world.placement.edit`: one transaction on a
 //!   scenario placement block (`placement::edit`). It deletes the occupants
 //!   of removed entries, renumbers the occupants of moved ones, writes the
@@ -444,6 +448,10 @@ pub enum Call {
         player: u32,
         step: BodyStep,
     },
+    /// Make `unit` player `player`'s unit (`unit.possess` and
+    /// `unit.release`, `crate::possess`): `player_set_unit_index`, then the
+    /// player's unit read back. Answers `{"unit", "was"}`.
+    Possess { player: u32, unit: u32 },
     /// Build game options with `steps` and queue them: a new game loads
     /// at the game's next transition.
     QueueGame { steps: Vec<GameStep> },
@@ -1940,6 +1948,23 @@ async fn run_call(
             step,
         } => run_body(cx, scratch, guard, player, step).await,
         Call::ReactivateStructure => reactivate_structure(cx).await,
+        Call::Possess { player, unit } => {
+            if cx.read(|m| body_of(m, unit)).is_none() {
+                return Ok(Err(unavailable("the unit is gone (it died?)")));
+            }
+            let was = match cx.read(|m| player_unit(m, player)) {
+                Ok(u) => u.map(|(handle, _, _)| handle),
+                Err(e) => return Ok(Err(unavailable(e))),
+            };
+            match set_forge_unit(cx, player, unit).await? {
+                Ok(true) => Ok(Ok(json!({
+                    "unit": hex(unit),
+                    "was": was.map(hex),
+                }))),
+                Ok(false) => Ok(Err(refused("the player did not take control of the unit"))),
+                Err(why) => Ok(Err(why)),
+            }
+        }
         Call::QueueGame { ref steps } => {
             let options = scratch + SCRATCH_OPTIONS;
             let mut out = serde_json::Map::new();

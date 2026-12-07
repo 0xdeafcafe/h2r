@@ -835,3 +835,122 @@ fn without_the_scripts_the_set_piece_says_why() {
     let e = api.call(&mut app, m::CINE_READ, json!({})).unwrap_err();
     assert_eq!(e.code, code::REFUSED, "{e}");
 }
+
+/// The timeline's tracks read, and its edits (a cut style, a travel, a
+/// moved call) land as source edits the next read shows.
+#[test]
+fn the_timeline_reads_tracks_and_edits_styles_travel_and_calls() {
+    let t = Temp::new("cine-timeline");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::CINE_READ, json!({}));
+    let kinds: Vec<_> = v["tracks"].as_array().unwrap().iter().map(|t| t["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["camera", "dialogue", "sound", "points", "calls"]);
+    let styles: Vec<_> = v["shots"].as_array().unwrap().iter().map(|s| s["style"].as_str().unwrap()).collect();
+    assert_eq!(styles, ["cut", "ease"]);
+    assert_eq!(v["tracks"][0]["items"][1]["target"], json!({"shot": 1, "point": "cam_b"}));
+    assert_eq!(v["studio"]["playing"], false);
+
+    let v = call(&mut api, &mut app, m::CINE_SET, json!({"style": {"shot": 1, "style": "travel"}}));
+    assert_eq!(v["piece"]["shots"][1]["style"], "travel", "{v}");
+    assert_eq!(v["piece"]["shots"][1]["travel"], 90);
+    let v = call(&mut api, &mut app, m::CINE_SET, json!({"travel": {"shot": 0, "ticks": 10}}));
+    assert_eq!(v["piece"]["shots"][0]["style"], "ease");
+
+    let place = v["piece"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["call"] == "invented_place")
+        .unwrap()
+        .clone();
+    assert_eq!(place["tick"], 30);
+    let v = call(&mut api, &mut app, m::CINE_SET, json!({"move": {"span": place["span"], "tick": 12}}));
+    let moved = v["piece"]["calls"].as_array().unwrap().iter().find(|c| c["call"] == "invented_place").unwrap();
+    assert_eq!(moved["tick"], 12);
+    assert_eq!(v["piece"]["ticks"], 120, "every other tick stays");
+
+    for params in [
+        json!({"style": {"shot": 0, "style": "wipe"}}),
+        json!({"move": {"span": [0, 1], "tick": 3}}),
+        json!({"travel": {"shot": 0}}),
+        json!({"record": "pause"}),
+        json!({"preview": true, "follow": true}),
+    ] {
+        let e = api.call(&mut app, m::CINE_SET, params.clone()).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{params}: {e}");
+    }
+}
+
+/// Studio's own play moves the playhead in real time; follow and pinned
+/// props are the panel's state; possession needs a paired game and an
+/// actor the cutscene names.
+#[test]
+fn preview_follow_props_and_possession_are_the_panels_state() {
+    let t = Temp::new("cine-preview");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let v = call(&mut api, &mut app, m::CINE_SET, json!({"preview": true}));
+    assert_eq!(v["piece"]["studio"]["playing"], true);
+    let (started, from) = app.cinematics.preview.unwrap();
+    assert_eq!(from, 0);
+    app.cinematic_preview_tick(started + std::time::Duration::from_secs(1));
+    assert_eq!(app.cinematics.playhead, 30);
+    // A static cutscene stops at its end.
+    app.cinematic_preview_tick(started + std::time::Duration::from_secs(60));
+    assert_eq!(app.cinematics.playhead, 120);
+    assert!(app.cinematics.preview.is_none());
+
+    let v = call(&mut api, &mut app, m::CINE_SET, json!({"follow": true}));
+    assert_eq!(v["piece"]["studio"]["follow"], true);
+    // Following, the Scene viewport looks through the playhead's camera.
+    call(&mut api, &mut app, m::CINEMATIC_SCRUB, json!({"tick": 0}));
+    assert_eq!(app.session.camera().eye(), points()[0].position);
+
+    let e = api.call(&mut app, m::CINE_SET, json!({"possess": "chief"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    let e = api.call(&mut app, m::CINE_SET, json!({"release": true})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    let e = api.call(&mut app, m::CINE_SET, json!({"prop": {"block": "scenery", "index": 999}})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+    if let Some(mark) = app.session.markers().first().copied() {
+        let at = json!({"prop": {"block": mark.block.name(), "index": mark.index}});
+        let v = call(&mut api, &mut app, m::CINE_SET, at);
+        assert_eq!(v["piece"]["studio"]["props"][0]["index"], mark.index);
+    }
+}
+
+/// Without mainmenu.map in the map list the menu is refused with why.
+#[test]
+fn the_main_menu_needs_its_map() {
+    let t = Temp::new("cine-menu");
+    let mut app = open(cutscene_source(&t.0, true), &t);
+    let mut api = Api::new();
+    let e = api.call(&mut app, m::CINE_SET, json!({"menu": true})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED, "{e}");
+    assert!(e.message.contains("mainmenu"), "{e}");
+}
+
+/// The disc's main menu: its flythrough on the timeline, a camera track
+/// of travel shots through ui_path_01..12, and its scene's scenery.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC) opened as the source"]
+fn disc_main_menu_flythrough_on_the_timeline() {
+    let iso = std::env::var_os("H2_DISC")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+    let t = Temp::new("cine-menu-disc");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(iso));
+    app.cinematic_open_menu().unwrap();
+    let piece = app.cinematics.piece().unwrap();
+    assert_eq!(piece.name, MENU_SCRIPT);
+    let styles: Vec<_> = piece.shots.iter().map(|s| set_piece::edit::CutStyle::of(s).name()).collect();
+    eprintln!("menu shots: {styles:?}");
+    assert_eq!(styles.first(), Some(&"cut"));
+    assert!(styles.iter().filter(|s| **s == "travel").count() >= 10);
+    for (block, index, name) in app.cinematic_menu_props() {
+        eprintln!("menu prop {block:?} {index}: {name}");
+    }
+}
