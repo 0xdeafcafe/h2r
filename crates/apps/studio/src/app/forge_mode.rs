@@ -41,26 +41,27 @@ pub struct ForgeMode {
     /// ends), and the ones an Undo took off.
     shown: Vec<usize>,
     unshown: Vec<usize>,
-    /// The variant's added entries drawn in the scenario, by the op that
-    /// added each and the placement that shows it.
-    added: Vec<(OpId, BlockKind, usize)>,
-    /// The entries a delete took out of the scenario's lists, so a base
-    /// entry's index is known whatever came out before it; and the ones an
-    /// Undo put back.
-    removed: Vec<Removal>,
-    unremoved: Vec<Removal>,
+    /// The entries of each block's list in the scenario, in the order the
+    /// list holds them: the map's own by their index in the map file
+    /// (`Endpoint::base`), the variant's by the op that added them. A
+    /// delete swaps the last entry into the slot, as the list does.
+    slots: Vec<(BlockKind, Vec<Endpoint>)>,
+    /// The display steps that changed a list, by the variant op count they
+    /// belong to, and the ones an Undo took off.
+    steps: Vec<(usize, Shape)>,
+    undone: Vec<(usize, Shape)>,
+    /// The map's own bytes of each base entry a delete took out, for a
+    /// `Reset` to put back.
+    gone: Vec<(Endpoint, Vec<u8>)>,
 }
 
-/// One entry the display took out of a block, by the variant op count its
-/// step belongs to.
+/// What a display step did to a block's list.
 #[derive(Clone, Debug, PartialEq)]
-struct Removal {
-    mark: usize,
-    block: BlockKind,
-    /// The entry's index in the scenario's list when it went.
-    at: usize,
-    /// The base map's index, for an entry of the map's own.
-    base: Option<u32>,
+enum Shape {
+    /// An entry appended.
+    Added { block: BlockKind, who: Endpoint },
+    /// The entry at `at` swap-removed.
+    Removed { block: BlockKind, at: usize, who: Endpoint },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -332,7 +333,7 @@ impl App {
                 self.forge_run_shown(place);
                 return None;
             }
-            Action::Forge(edit @ (ForgeAction::Move { .. } | ForgeAction::Rotate { .. } | ForgeAction::Delete { .. })) => {
+            Action::Forge(edit @ (ForgeAction::Move { .. } | ForgeAction::Rotate { .. } | ForgeAction::Delete { .. } | ForgeAction::Reset { .. })) => {
                 // A move, a turn or a delete from the panel or the API is
                 // shown as a drag is.
                 let edit = edit.clone();
@@ -371,18 +372,7 @@ impl App {
     fn forge_gesture_end(&mut self) {
         let Some(g) = self.forge_mode.gesture.take() else { return };
         let Some(t) = self.session.selected_transform() else { return };
-        let added = self.forge_variants.open.as_ref().and_then(|o| {
-            self.forge_mode
-                .added
-                .iter()
-                .rev()
-                .find(|(id, b, i)| (*b, *i) == (g.block, g.index) && o.doc.ops.iter().any(|op| op.id == *id))
-                .map(|(id, ..)| *id)
-        });
-        let target = target_text(match added {
-            Some(id) => Endpoint::Added(id),
-            None => Endpoint::base(g.block, self.forge_base_index(g.block, g.index)),
-        });
+        let target = target_text(self.forge_slots(g.block).get(g.index).copied().unwrap_or(Endpoint::base(g.block, g.index as u32)));
         let before = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
         if t.position != g.position {
             self.run_forge(ForgeAction::Move { target, at: t.position });
@@ -393,8 +383,7 @@ impl App {
         }
         let after = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
         if after > before {
-            self.forge_mode.shown.push(after);
-            self.forge_mode.unshown.clear();
+            self.forge_step(after, None);
         } else {
             self.session.undo();
         }
@@ -408,79 +397,77 @@ impl App {
                 self.session.undo();
                 let mark = self.forge_mode.shown.pop().unwrap_or(now);
                 self.forge_mode.unshown.push(mark);
-                // A delete put back: the entries after it move up again.
-                while let Some(at) = self.forge_mode.removed.iter().rposition(|r| r.mark == mark) {
-                    let r = self.forge_mode.removed.remove(at);
-                    for (_, b, i) in &mut self.forge_mode.added {
-                        if *b == r.block && *i >= r.at {
-                            *i += 1;
+                if let Some(at) = self.forge_mode.steps.iter().rposition(|(m, _)| *m == mark) {
+                    let (m, shape) = self.forge_mode.steps.remove(at);
+                    match &shape {
+                        Shape::Added { block, .. } => {
+                            self.forge_slots(*block).pop();
+                        }
+                        Shape::Removed { block, at, who } => {
+                            let list = self.forge_slots(*block);
+                            if *at >= list.len() {
+                                list.push(*who);
+                            } else {
+                                let last = std::mem::replace(&mut list[*at], *who);
+                                list.push(last);
+                            }
                         }
                     }
-                    self.forge_mode.unremoved.push(r);
+                    self.forge_mode.undone.push((m, shape));
                 }
             }
         } else if self.forge_mode.unshown.last() == Some(&(now + 1)) {
             self.session.redo();
             let mark = self.forge_mode.unshown.pop().unwrap_or(now + 1);
             self.forge_mode.shown.push(mark);
-            while let Some(at) = self.forge_mode.unremoved.iter().rposition(|r| r.mark == mark) {
-                let r = self.forge_mode.unremoved.remove(at);
-                for (_, b, i) in &mut self.forge_mode.added {
-                    if *b == r.block && *i > r.at {
-                        *i -= 1;
+            if let Some(at) = self.forge_mode.undone.iter().rposition(|(m, _)| *m == mark) {
+                let (m, shape) = self.forge_mode.undone.remove(at);
+                match &shape {
+                    Shape::Added { block, who } => self.forge_slots(*block).push(*who),
+                    Shape::Removed { block, at, .. } => {
+                        self.forge_slots(*block).swap_remove(*at);
                     }
                 }
-                self.forge_mode.removed.push(r);
+                self.forge_mode.steps.push((m, shape));
             }
         }
     }
 
-    /// The base map's index of the scenario list's entry `index` of
-    /// `block`: the display took some entries out before it.
-    fn forge_base_index(&self, block: BlockKind, index: usize) -> u32 {
-        let mut gone: Vec<u32> = self
-            .forge_mode
-            .removed
-            .iter()
-            .filter(|r| r.block == block)
-            .filter_map(|r| r.base)
-            .collect();
-        gone.sort_unstable();
-        let mut base = index as u32;
-        for g in gone {
-            if g <= base {
-                base += 1;
-            }
+    /// The entries of `block`'s list in the scenario, in order.
+    fn forge_slots(&mut self, block: BlockKind) -> &mut Vec<Endpoint> {
+        if !self.forge_mode.slots.iter().any(|(b, _)| *b == block) {
+            let n = self.session.scenario().map_or(0, |s| s.block(block).len());
+            let list = (0..n as u32).map(|i| Endpoint::base(block, i)).collect();
+            self.forge_mode.slots.push((block, list));
         }
-        base
+        let at = self.forge_mode.slots.iter().position(|(b, _)| *b == block).unwrap_or(0);
+        &mut self.forge_mode.slots[at].1
     }
 
     /// Where the display holds `target`: its block and its index in the
     /// scenario's list. `None` for an entry the display took out, or does
     /// not hold.
-    fn forge_session_index(&self, target: Endpoint) -> Option<(BlockKind, usize)> {
-        match target.identity() {
-            Endpoint::Added(id) => self
-                .forge_mode
-                .added
-                .iter()
-                .rev()
-                .find(|(i, ..)| *i == id)
-                .map(|(_, b, i)| (*b, *i)),
-            Endpoint::Base { block, index, .. } => {
-                let gone = |r: &&Removal| r.block == block && r.base.is_some();
-                if self.forge_mode.removed.iter().filter(gone).any(|r| r.base == Some(index)) {
-                    return None;
-                }
-                let before = self
-                    .forge_mode
-                    .removed
-                    .iter()
-                    .filter(gone)
-                    .filter(|r| r.base.is_some_and(|b| b < index))
-                    .count();
-                Some((block, (index as usize).checked_sub(before)?))
+    fn forge_session_index(&mut self, target: Endpoint) -> Option<(BlockKind, usize)> {
+        let who = target.identity();
+        let block = match who {
+            Endpoint::Base { block, .. } => block,
+            Endpoint::Added(id) => {
+                let known = self.forge_mode.slots.iter().find_map(|(b, l)| l.contains(&who).then_some(*b));
+                let _ = id;
+                known?
             }
+        };
+        let at = self.forge_slots(block).iter().position(|e| *e == who)?;
+        Some((block, at))
+    }
+
+    /// Record a display step: its mark, and the change it made to a list.
+    fn forge_step(&mut self, mark: usize, shape: Option<Shape>) {
+        self.forge_mode.shown.push(mark);
+        self.forge_mode.unshown.clear();
+        self.forge_mode.undone.clear();
+        if let Some(shape) = shape {
+            self.forge_mode.steps.push((mark, shape));
         }
     }
 
@@ -540,11 +527,12 @@ impl App {
     /// Show the variant's op number `i` in the scenario, through the
     /// session's own placements (`add_entry_with`, `Command::set`,
     /// `remove_entry`), the input the World draws and picks from: an entry
-    /// added, a field written, an entry deleted. Each is one undo step of
-    /// the session, taken back with the variant's Undo and with the mode
-    /// (its mark is the variant's op count). What the map cannot show (a
-    /// tag its palette lacks, a block with no room, a delete the engine
-    /// refuses) stays in the variant only.
+    /// added, a field written, an entry deleted, an entry reset to the
+    /// map's own values or put back. Each is one undo step of the session,
+    /// taken back with the variant's Undo and with the mode (its mark is
+    /// the variant's op count). What the map cannot show (a tag its
+    /// palette lacks, a block with no room, a delete the engine refuses)
+    /// stays in the variant only.
     fn forge_show_op(&mut self, i: usize) {
         let Some(open) = &self.forge_variants.open else { return };
         let Some(op) = open.doc.ops.get(i).cloned() else { return };
@@ -561,8 +549,7 @@ impl App {
                         let mut command = scenario_edit::Command::set(block, index, name, value);
                         command.label = format!("variant {} of {block:?} {index}", write.field);
                         if self.session.apply(command).is_ok() {
-                            self.forge_mode.shown.push(mark);
-                            self.forge_mode.unshown.clear();
+                            self.forge_step(mark, None);
                         }
                     }
                     Some(None) => {}
@@ -570,28 +557,66 @@ impl App {
                 }
             }
             Edit::Entry(forge_doc::EntryOp::Remove { target }) => {
-                let Some((block, index)) = self.forge_session_index(*target) else { return };
+                let who = target.identity();
+                let Some((block, index)) = self.forge_session_index(who) else { return };
+                // The map's own bytes of the entry, for a Reset.
+                let bytes = self.session.scenario().and_then(|s| {
+                    let b = s.block(block);
+                    match b.placement_id(index) {
+                        Some(scenario_edit::scenario::PlacementId::Source(at)) => b.source_entries().get(at).cloned(),
+                        _ => b.entry(index).map(<[u8]>::to_vec),
+                    }
+                });
                 if let Err(e) = self.session.remove_entry(block, index) {
                     return self.info(format!("Forge mode: a delete is not drawn: {e}"));
                 }
-                // The entries after it move up.
-                for (_, b, i) in &mut self.forge_mode.added {
-                    if *b == block && *i > index {
-                        *i -= 1;
-                    }
+                self.forge_slots(block).swap_remove(index);
+                if let (Endpoint::Base { .. }, Some(bytes)) = (who, bytes) {
+                    self.forge_mode.gone.push((who, bytes));
                 }
-                let base = match target.identity() {
-                    Endpoint::Base { index, .. } => Some(index),
-                    Endpoint::Added(id) => {
-                        self.forge_mode.added.retain(|(i, ..)| *i != id);
-                        None
-                    }
-                };
-                self.forge_mode.removed.push(Removal { mark, block, at: index, base });
-                self.forge_mode.shown.push(mark);
-                self.forge_mode.unshown.clear();
+                self.forge_step(mark, Some(Shape::Removed { block, at: index, who }));
             }
+            Edit::Entry(forge_doc::EntryOp::Reset { target }) => self.forge_show_reset(target.identity(), mark),
             _ => {}
+        }
+    }
+
+    /// A reset of the map's own entry `who`: its fields back to the map
+    /// file's values, or, when the display deleted it, the entry put back
+    /// as the map file has it.
+    fn forge_show_reset(&mut self, who: Endpoint, mark: usize) {
+        let Endpoint::Base { block, .. } = who else { return };
+        if let Some((block, index)) = self.forge_session_index(who) {
+            let Some(s) = self.session.scenario() else { return };
+            let ops: Vec<_> = layout::block(block)
+                .fields
+                .iter()
+                .filter_map(|f| {
+                    let shipped = s.shipped(block, index, f.name)?;
+                    (s.get(block, index, f.name).ok()? != shipped).then(|| {
+                        scenario_edit::edit::Op::Set(scenario_edit::SetField {
+                            block,
+                            index,
+                            field: f.name,
+                            value: shipped,
+                        })
+                    })
+                })
+                .collect();
+            if ops.is_empty() {
+                return;
+            }
+            let command = scenario_edit::Command { label: format!("variant reset of {block:?} {index}"), ops, merge: None };
+            if self.session.apply(command).is_ok() {
+                self.forge_step(mark, None);
+            }
+        } else if let Some(bytes) = self.forge_mode.gone.iter().rev().find(|(w, _)| *w == who).map(|(_, b)| b.clone()) {
+            let mut command = scenario_edit::Command::add(block, bytes);
+            command.label = format!("variant puts back {block:?}");
+            if self.session.apply(command).is_ok() {
+                self.forge_slots(block).push(who);
+                self.forge_step(mark, Some(Shape::Added { block, who }));
+            }
         }
     }
 
@@ -616,11 +641,12 @@ impl App {
                 }
             }
         }
+        self.forge_slots(thing.block);
         match self.session.add_entry_with(thing.block, at, &fields) {
-            Ok(index) => {
-                self.forge_mode.added.push((id, thing.block, index));
-                self.forge_mode.shown.push(mark);
-                self.forge_mode.unshown.clear();
+            Ok(_) => {
+                let who = Endpoint::Added(id);
+                self.forge_slots(thing.block).push(who);
+                self.forge_step(mark, Some(Shape::Added { block: thing.block, who }));
             }
             Err(e) => self.info(format!("Forge mode: an entry is not drawn: {e}")),
         }
@@ -641,6 +667,7 @@ impl App {
             ForgeAction::Move { target, .. }
             | ForgeAction::Rotate { target, .. }
             | ForgeAction::Delete { target }
+            | ForgeAction::Reset { target }
             | ForgeAction::SetProperty { target, .. } => target,
             _ => return Vec::new(),
         };
@@ -678,9 +705,10 @@ impl App {
             self.forge_mode.on = false;
             self.forge_mode.gesture = None;
             self.forge_mode.unshown.clear();
-            self.forge_mode.added.clear();
-            self.forge_mode.removed.clear();
-            self.forge_mode.unremoved.clear();
+            self.forge_mode.slots.clear();
+            self.forge_mode.steps.clear();
+            self.forge_mode.undone.clear();
+            self.forge_mode.gone.clear();
             while self.forge_mode.shown.pop().is_some() {
                 self.session.undo();
             }

@@ -316,9 +316,15 @@ starts (or a saved variant opens) its ops are replayed in the order they were
 made as the same display steps (`forge_show_op`): the entries it added, the
 moves and turns of the map's own entries and of added ones, and its deletes
 (`Session::remove_entry`), so the World shows the variant as it is. A base
-entry is found by its map index whatever the display took out before it
-(`forge_session_index`). Undo, Redo and turning the mode off take back and
-give back the replayed steps as they do the others.
+entry is found by its map index (`forge_session_index`) through a record of
+each list's order (`ForgeMode.slots`) that follows the list's swap-remove: a
+delete moves the block's last entry into the slot. A `Reset` of an entry the
+display moved or turned writes the map file's values back
+(`Scenario::shipped`); of one the display deleted, appends the map file's
+bytes of it again, at the end of the list. Each is one display step. Undo,
+Redo and turning the mode off take back and give back the replayed steps as
+they do the others. `ForgeAction::Reset` makes the op; a variant file may
+also hold one.
 
 **The budget.** The readout lists each block the engine limits with what is
 left, from `forge::budget_of`, the function the game's `Session::budget_for`

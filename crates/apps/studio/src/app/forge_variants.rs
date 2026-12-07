@@ -670,6 +670,14 @@ pub fn delete(doc: &mut ForgeDoc, live: Option<&[Value]>, target: Endpoint) -> R
     append(doc, op)
 }
 
+/// Put the base entry `target` back as the map has it: an entry op that
+/// covers its earlier ops.
+pub fn reset(doc: &mut ForgeDoc, live: Option<&[Value]>, target: Endpoint) -> Result<Op, String> {
+    let target = printed(doc, live, target)?;
+    let op = Op { id: next_op_id(doc), edit: Edit::Entry(EntryOp::Reset { target }) };
+    append(doc, op)
+}
+
 /// How many things of the document place the tag `key`: a tag value among
 /// their fields, or a block-out definition of that name.
 pub fn places(doc: &ForgeDoc, key: &TagKey) -> usize {
@@ -957,6 +965,9 @@ pub enum ForgeAction {
     SetProperty { target: String, property: forge_doc::Property },
     /// Delete an entry: an entry op removing it, sent as Place is.
     Delete { target: String },
+    /// Put a base entry back as the map has it: an entry op that covers
+    /// the entry's earlier ops.
+    Reset { target: String },
     /// Write the variant file to a path (`App::forge_export`).
     Export(PathBuf),
     /// Ask the own game in Forge for its things again (`forge.things`).
@@ -1251,7 +1262,8 @@ impl App {
             | ForgeAction::Rotate { .. }
             | ForgeAction::PlaceMarker { .. }
             | ForgeAction::SetProperty { .. }
-            | ForgeAction::Delete { .. }) => {
+            | ForgeAction::Delete { .. }
+            | ForgeAction::Reset { .. }) => {
                 let before = open.doc.clone();
                 let made = match edit {
                     ForgeAction::Place { block, item, at } => place(&mut open.doc, block, item, at),
@@ -1264,6 +1276,8 @@ impl App {
                         .and_then(|t| set_property(&mut open.doc, live.as_deref(), t, property)),
                     ForgeAction::Delete { target } => parse_target(&target)
                         .and_then(|t| delete(&mut open.doc, live.as_deref(), t)),
+                    ForgeAction::Reset { target } => parse_target(&target)
+                        .and_then(|t| reset(&mut open.doc, live.as_deref(), t)),
                     _ => Err("not a Forge edit".into()),
                 };
                 match made {
