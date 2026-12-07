@@ -1061,7 +1061,8 @@ mod tests {
         assert_eq!(pick(&gauge(FrameInput::Heat), weapon(Some(1)), None, 1), (None, Some(8)));
         assert_eq!(pick(&gauge(FrameInput::Ammo), weapon(Some(1)), None, 1), (None, Some(16)));
         assert_eq!(pick(&gauge(FrameInput::Ammo), None, None, 1), (None, None), "no weapon");
-        let set = metered(&gauge(FrameInput::Ammo), Some(8));
+        let ammo_gauge = gauge(FrameInput::Ammo);
+        let set = metered(&ammo_gauge, Some(8));
         assert_eq!(set.self_illum.as_ref().unwrap().scalars[0], 0.25);
         assert!(matches!(metered(&plain, Some(8)), std::borrow::Cow::Borrowed(_)), "only a meter takes a value");
         let all = |_: u64| true;
