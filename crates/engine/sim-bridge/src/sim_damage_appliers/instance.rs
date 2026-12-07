@@ -168,6 +168,17 @@ impl InstanceHost for InstanceCalls {
         crate::tag_store::h3_damage_flags(&self.cx, tag)
     }
 
+    fn strike_scales(&mut self, body_at: u32) -> sim_objects::damage_steps::Scales {
+        // A player's unit (the unit part's player handle, body `+0x13c`)
+        // takes the game variant's traits; any other victim the neutral
+        // ones. Multiplayer plays on normal: the difficulty scales are 1.
+        let player = self.read_u32(body_at.wrapping_add(0x13c)) != u32::MAX;
+        if !player {
+            return sim_objects::damage_steps::Scales::default();
+        }
+        self.cx.read(|m| sim_objects::player_traits::variant(m)).scales()
+    }
+
     fn strike_aftermath(&mut self, victim: Datum, record: u32, damage: u32, step: &dyn sim_objects::damage_steps::DamageStep) {
         let header = self.header(victim);
         let body_at = self.read_u32(header.wrapping_add(8));

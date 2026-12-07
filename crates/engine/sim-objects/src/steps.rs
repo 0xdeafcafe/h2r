@@ -113,6 +113,9 @@ pub struct Motion {
     /// What the ground carry cap reads (`h3_sim::ground::carry_cap`);
     /// `None` leaves the velocity alone.
     pub ground_carry: Option<GroundCarry>,
+    /// A player's gravity scale (its traits' gravity, `0x820f0748`); `None`
+    /// for an object without a player, whose scale is its definition's.
+    pub player_gravity: Option<f32>,
 }
 
 /// What the ground carry cap reads (`0x820e81e4`), the vectors of the
@@ -166,6 +169,7 @@ impl Default for Motion {
             physics_ground: true,
             world_gravity: None,
             ground_carry: None,
+            player_gravity: None,
         }
     }
 }

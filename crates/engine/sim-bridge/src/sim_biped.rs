@@ -162,6 +162,16 @@ const NONE: u32 = u32::MAX;
 /// The first float of the record `[0x51e9c4]` points to: the world's gravity,
 /// in world units a second squared (4.1712594 standard).
 const GRAVITY: u32 = 0x0051_e9c4;
+/// A player record's movement multiplier (`+0x19c`): Halo 2's per-player
+/// speed, which the game variant's speed option scales.
+const PLAYER_SPEED: u32 = 0x19c;
+/// The player information's `run_forward`, `airborne_acceleration`,
+/// `stun_movement_penalty` and `stun_jumping_penalty` in the converted
+/// `matg`'s extension area (`tag-defs-data/defs/matg.txt`).
+const MATG_RUN_FORWARD: u32 = 0x28c;
+const MATG_AIRBORNE_ACCELERATION: u32 = 0x2ac;
+const MATG_STUN_MOVEMENT_PENALTY: u32 = 0x2b0;
+const MATG_STUN_JUMPING_PENALTY: u32 = 0x2b8;
 /// The `imm32` of the `push` at `e323d`: the flags of the collision query
 /// the ground probe `e30c0` makes down from a biped.
 const RAY_FLAGS: u32 = 0x000e_323e;
@@ -659,7 +669,7 @@ impl BipedHost for BipedCalls {
     fn step_collides(&self) -> bool {
         logging::gap!(
             (),
-            "a registered movement step runs on neutral numbers where the host reads none: the globals' player information (air acceleration, stun and jump penalties, full-speed ramp), a player's jump cooldown and the unit's airborne bit (docs/games/h3/bipeds.md, \"The engine host\")"
+            "a registered movement step runs on neutral numbers where the host reads none: the full-speed ramp, a player's jump cooldown, the difficulty scales (multiplayer plays on normal, 1) and a `matg` with no player information (docs/games/h3/bipeds.md, \"The engine host\")"
         );
         true
     }
@@ -725,6 +735,36 @@ impl BipedHost for BipedCalls {
 
     fn step_gravity(&self) -> Option<f32> {
         Some(f32::from_bits(self.read32(self.read32(GRAVITY))))
+    }
+
+    fn step_player_info(&self) -> Option<sim_objects::player_traits::PlayerInfo> {
+        // The Halo 3 `matg` the converter writes carries the player
+        // information in its extension area; a map with none has none.
+        let matg = crate::tag_store::h3_globals(&self.cx)?;
+        let f = |off: u32| f32::from_bits(self.read32(matg + off));
+        Some(sim_objects::player_traits::PlayerInfo {
+            run_forward: f(MATG_RUN_FORWARD),
+            airborne_acceleration: f(MATG_AIRBORNE_ACCELERATION),
+            stun_movement_penalty: f(MATG_STUN_MOVEMENT_PENALTY),
+            stun_jumping_penalty: f(MATG_STUN_JUMPING_PENALTY),
+        })
+    }
+
+    fn step_player_traits(&self, player: u32) -> sim_objects::player_traits::PlayerTraits {
+        // The game variant's damage, shield and health options through the
+        // registered source, and Halo 2's own speed multiplier (the player
+        // record's `+0x19c`, which the variant's speed already scales).
+        // Gravity is the world's, which the variant already scales.
+        let mut traits = self.cx.read(|m| sim_objects::player_traits::variant(m));
+        let speed = self.cx.read(|m| -> Option<f32> {
+            let array = guest_layout::global::PLAYERS.pointer(m).ok().flatten()?;
+            let data = guest_layout::DatumArray::at(array).data(m).ok()?;
+            let at = data.wrapping_add((player & 0xffff).wrapping_mul(sim_players::PLAYER_SIZE)).wrapping_add(PLAYER_SPEED);
+            m.u32(at).ok().map(f32::from_bits)
+        });
+        traits.speed = speed.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(1.0);
+        traits.gravity = 1.0;
+        traits
     }
 
     async fn step_ground_velocity(&mut self, object: u32) -> Option<[f32; 3]> {

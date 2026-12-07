@@ -32,6 +32,7 @@ pub mod device_slots;
 pub mod device_use;
 pub mod events;
 pub mod functions;
+pub mod player_traits;
 pub mod steps;
 pub mod vehicle_behaviour;
 pub mod melee_hook;
