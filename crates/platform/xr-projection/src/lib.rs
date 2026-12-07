@@ -4,7 +4,7 @@
 use std::f32::consts::PI;
 
 pub type EyeFovs = [[f32; 4]; 2];
-pub const OVERSCAN_DEGREES: f32 = 12.0;
+pub const OVERSCAN_DEGREES: f32 = 20.0;
 pub const MAX_OVERSCAN_DEGREES: f32 = 30.0;
 pub const FOV_LIMIT: f32 = 85.0 * PI / 180.0;
 

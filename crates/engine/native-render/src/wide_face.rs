@@ -235,6 +235,8 @@ pub fn draw_sample(sample: Sample, id: SceneId) -> Sample {
     Sample {
         draw_pose: face_pose(sample.draw_pose, a, spec),
         local_pose: face_pose(sample.local_pose, a, spec),
+        // A face is the eyes alone: no inset (inset foveation) in its read.
+        inset: None,
         ..sample
     }
 }
@@ -296,7 +298,7 @@ mod tests {
 
     fn sample() -> Sample {
         let now = std::time::Instant::now();
-        Sample { draw_pose: real(), local_pose: real(), extent: (64, 64), encoded: (64, 64), generation: 1, overscan_degrees: 0.0, received_at: now }
+        Sample { draw_pose: real(), local_pose: real(), extent: (64, 64), encoded: (64, 64), generation: 1, overscan_degrees: 0.0, received_at: now, inset: None }
     }
 
     fn scene(tick: u32) -> SceneId {

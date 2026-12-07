@@ -3,7 +3,7 @@
 // render_record_fixture.hex, is pasted below and pinned by a Rust
 // test) and checks every field.
 //
-// The record (version 4) and the HUD layer's SEI (record.h, "the HUD layer") are
+// The record (version 5) and the HUD layer's SEI (record.h, "the HUD layer") are
 // built by the helpers below; `record_test dump` prints the HUD key
 // unit's SEI as hex, the fixture the Mac side's tests can pin.
 //
@@ -17,7 +17,7 @@
 #include <string.h>
 
 static const char *FIXTURE =
-    "000000014e0105cc68327265636f6d702d72656e6465720404010100030000030006050403020100004d00000300000300000300cb04fb711f010000030000803f0000c03f000080bf0000030000030000030000030000030000030000803f00000300400000204000000300c00000030000030000030000030000030000030000803f666666bfcdcc4c3f9a99593f333373bf0000404000006040000040c00000030000030000030000030000030000030000803fcdcc4cbf6666663f9a99593f333373bf00000300008007800780070000800780073333b33f85ebb13fcdcccc3e0000804000008c429a99193f80";
+    "000000014e0105ff0168327265636f6d702d72656e6465720505010100030000030006050403020100004d00000300000300000300cb04fb711f010000030000803f0000c03f000080bf0000030000030000030000030000030000030000803f00000300400000204000000300c00000030000030000030000030000030000030000803f666666bfcdcc4c3f9a99593f333373bf0000404000006040000040c00000030000030000030000030000030000030000803fcdcc4cbf6666663f9a99593f333373bf00000300008007800780070000800780073333b33f85ebb13fcdcccc3e0000804000008c429a99193f000f0000f002f002000ff002f002f0023333b3be3333b33e7b14ae3eec51b8bec3f5a8be3333b33e7b14ae3eec51b8be9a99193e80";
 
 static int fail(const char *what) {
     printf("FAIL: %s\n", what);
@@ -59,12 +59,12 @@ static void u32le(uint8_t *p, uint32_t v) {
     for (int i = 0; i < 4; i++) p[i] = (uint8_t)(v >> (8 * i));
 }
 
-/// A record SEI (UUID version 4, body version 4) with these flags.
+/// A record SEI (UUID version 5, body version 5) with these flags.
 static size_t v3_record_nal(uint8_t *out, uint16_t flags, uint32_t frame_id) {
     uint8_t pl[16 + RECORD_BODY_LEN] = {'h', '2', 'r', 'e', 'c', 'o', 'm', 'p',
-                                        '-', 'r', 'e', 'n', 'd', 'e', 'r', 4};
+                                        '-', 'r', 'e', 'n', 'd', 'e', 'r', 5};
     uint8_t *b = pl + 16;
-    b[0] = 4, b[1] = 1, b[2] = (uint8_t)flags, b[3] = (uint8_t)(flags >> 8);
+    b[0] = 5, b[1] = 1, b[2] = (uint8_t)flags, b[3] = (uint8_t)(flags >> 8);
     u32le(b + 4, 3);
     u32le(b + 8, frame_id);
     return put_nal(out, pl, sizeof pl);
@@ -251,7 +251,7 @@ static int hud_tests(int dump) {
     n = 0;
     memcpy(old, head, sizeof head), n += sizeof head;
     size_t on = v3_record_nal(old + n, 0, 5);
-    old[n + 8 + 15] = 2; // the UUID's version byte
+    old[n + 9 + 15] = 2; // the UUID's version byte (after a two-byte size)
     if (record_parse(old, n + on, &r)) return fail("a version 2 record is not read");
 
     // QOI ops: RGB, run, diff, luma
@@ -304,6 +304,54 @@ static int fov_tests(void) {
     return 0;
 }
 
+/// Inset foveation: the record's inset stands where its window falls in
+/// the eye's field (both planar, one pose), and its weight is 1 inside,
+/// 0 outside and eases over the feather band (the shader's insetWeight).
+static int inset_tests(const struct render_record *r) {
+    if (r->inset_rect[0][0] != 3840 || r->inset_rect[0][2] != 752 || r->inset_rect[1][1] != 752 ||
+        r->inset_rect[1][3] != 752)
+        return fail("inset rects");
+    if (r->inset_fov[0][0] != -0.35f || r->inset_fov[1][0] != -0.33f || r->inset_fov[0][3] != -0.36f)
+        return fail("inset fovs");
+    if (r->inset_feather != 0.15f) return fail("inset feather");
+    struct eye_inset in;
+    record_eye_inset(r, 0, 4592, 1922, &in);
+    if (!in.on) return fail("the fixture's left eye has an inset");
+    float l = tanf(-0.9f), rt = tanf(0.8f), u = tanf(0.85f), d = tanf(-0.95f);
+    if (fabsf(in.win[0] - (tanf(-0.35f) - l) / (rt - l)) > 1e-6f ||
+        fabsf(in.win[1] - (tanf(0.35f) - l) / (rt - l)) > 1e-6f ||
+        fabsf(in.win[2] - (u - tanf(0.34f)) / (u - d)) > 1e-6f ||
+        fabsf(in.win[3] - (u - tanf(-0.36f)) / (u - d)) > 1e-6f)
+        return fail("inset window in the eye");
+    if (fabsf(in.rect[0] - 3840.0f / 4592.0f) > 1e-6f || fabsf(in.rect[3] - 752.0f / 1922.0f) > 1e-6f)
+        return fail("inset rect in the picture");
+    float cu = 0.5f * (in.win[0] + in.win[1]), cv = 0.5f * (in.win[2] + in.win[3]);
+    if (record_inset_weight(&in, cu, cv) != 1.0f) return fail("the inset's centre is the inset");
+    if (record_inset_weight(&in, in.win[0] - 0.01f, cv) != 0.0f) return fail("outside it is the periphery");
+    if (record_inset_weight(&in, in.win[0], cv) != 0.0f) return fail("its edge fades to nothing");
+    // inside the feather band (0.15 of the half-width) the weight rises
+    float hw = 0.5f * (in.win[1] - in.win[0]), last = 0.0f;
+    for (int i = 1; i <= 20; i++) {
+        float w = record_inset_weight(&in, in.win[0] + hw * 0.15f * (float)i / 20.0f, cv);
+        if (w < last) return fail("the feather rises inward");
+        last = w;
+    }
+    if (fabsf(last - 1.0f) > 1e-5f) return fail("full weight past the feather");
+    // the right eye's own window; a record without insets has none
+    record_eye_inset(r, 1, 4592, 1922, &in);
+    if (!in.on || fabsf(in.rect[2] - 752.0f / 1922.0f) > 1e-6f) return fail("the right eye's inset");
+    struct render_record plain = *r;
+    memset(plain.inset_rect, 0, sizeof plain.inset_rect);
+    record_eye_inset(&plain, 0, 4592, 1922, &in);
+    if (in.on || record_inset_weight(&in, cu, cv) != 0.0f) return fail("no inset: periphery only");
+    // no feather: a hard edge
+    plain = *r;
+    plain.inset_feather = 0.0f;
+    record_eye_inset(&plain, 0, 4592, 1922, &in);
+    if (record_inset_weight(&in, in.win[0] + 1e-4f, cv) != 1.0f) return fail("no feather: a hard edge");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     (void)argv;
     if (argc > 1) return hud_tests(1);
@@ -339,12 +387,13 @@ int main(int argc, char **argv) {
         r.fov_edge_ratio != 4.0f)
         return fail("foveation");
     if (fov_tests()) return 1;
+    if (inset_tests(&r)) return 1;
 
     // no record: the unit without its SEI
     if (record_parse(slice, sizeof slice, &r)) return fail("slice only");
     if (record_parse(head, sizeof head, &r)) return fail("sets only");
     // another UUID
-    sei[8] ^= 0xff;
+    sei[9] ^= 0xff;
     n = 0;
     memcpy(au, head, sizeof head), n += sizeof head;
     memcpy(au + n, sei, sn), n += sn;
