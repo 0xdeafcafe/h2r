@@ -101,6 +101,9 @@ pub struct World {
     /// The view before a mode that needs Studio's own frame moved the
     /// picker to Edit ([`App::world_mode_sync`]); given back when it ends.
     pub before_mode: Option<WorldView>,
+    /// The picture as last drawn: the pane's pixels against the frame's
+    /// (`view.stats`' `picture`).
+    pub drawn: Option<crate::play::pane_size::Drawn>,
 }
 
 use super::world_view::WorldView;

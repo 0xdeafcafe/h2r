@@ -846,6 +846,9 @@ impl ViewportView {
         let hit = (hovered && app.tool_options.readout)
             .then(|| app.session.surface_hit_visible(&ray, &app.layers))
             .flatten();
+        // Studio's frame is drawn at the pane's own pixels: its shape.
+        let frame = self.vp.as_ref().and_then(|vp| vp.color_texture()).map_or(px, |t| [t.width(), t.height()]);
+        app.frame.world.drawn = Some(crate::play::pane_size::Drawn::of(px, frame));
         app.tool_options.shown = Some(placing::ViewportSample {
             pixels: px,
             eye: Some(app.session.camera().eye()),

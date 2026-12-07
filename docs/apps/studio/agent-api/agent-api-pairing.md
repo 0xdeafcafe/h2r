@@ -648,7 +648,13 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   new game frame comes, and `exited {code, signal, why, log, restarts}`
   (null until the own game exits without Studio ending it) with
   `restarts`, as `game.status` gives them
-  ([game-view.md](../game-view.md#when-the-game-exits)).
+  ([game-view.md](../game-view.md#when-the-game-exits)). `picture` is the
+  World's picture as last drawn, in pixels: the `pane`, the `frame` drawn
+  in it (Studio's target in Edit, the game's frame in Render), the
+  `shown` rectangle, `pane_aspect`, `frame_aspect` and `letterboxed` (a
+  frame of another shape, such as the old size during a resize, is
+  letterboxed, never stretched); null until a frame is drawn
+  ([game-view.md](../game-view.md#the-pictures-size)).
 - **Lighting.** `view.lighting {}` returns `{view, mode, views, modes,
   debug_modes}`. `view` is `render` (the default: the game's frame
   alone) or `edit` (the same frame with the editor's overlays). `mode` is

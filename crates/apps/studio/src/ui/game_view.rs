@@ -126,7 +126,9 @@ impl GameViewUi {
             // The game renders at the pane's pixels; until a frame of that
             // size arrives the old one is letterboxed, never stretched.
             let scale = ui.io().display_framebuffer_scale();
-            app.pairing.pane.want(Some([(room[0] * scale[0]) as u32, (room[1] * scale[1]) as u32]), now);
+            let pane_px = [(room[0] * scale[0]) as u32, (room[1] * scale[1]) as u32];
+            app.pairing.pane.want(Some(pane_px), now);
+            app.frame.world.drawn = Some(crate::play::pane_size::Drawn::of(pane_px, [w, h]));
             let size = crate::play::pane_size::letterbox(room, [w, h]);
             let wide = size[0];
             let mut origin = ui.cursor_screen_pos();

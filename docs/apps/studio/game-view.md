@@ -546,16 +546,20 @@ first (`game.disconnect`, `game.stop`).
 
 ### The picture's size
 
-The panel never stretches the picture: it draws the newest frame at the
-frame's own aspect, letterboxed in the pane (`play::pane_size::letterbox`).
-For a game Studio started, the game renders at the pane's pixel size. The
-panel reports the pixels it has each frame (`Pairing.pane`,
-`play::pane_size::Fit`); once the size has held for 300 ms, `Play::drive_pane_size`
-sends `host.window.resize {width, height}` (clamped to 64..16384), once per
-size and game. Until a frame of the new size arrives, the old one stays
-letterboxed. A paused game, or one kept warm, shows its last frame with no
-line under it: no size, no rate, no "no new frame" (`ui::game_view::line`,
-`still`).
+Neither picture is ever stretched: each is drawn at the World pane's
+pixels (its points times the display scale), and a frame of another shape
+is letterboxed at its own aspect (`play::pane_size::letterbox`).
+
+| Picture | Drawn at | Lens |
+|---|---|---|
+| Edit (Studio's frame) | the pane's pixels, every frame (`viewport::target_px`) | the editor's vertical lens kept, wider panes show more at the sides (`level_frame::fit_aspect`) |
+| Render (the game's frame) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one stays letterboxed | the game is Hor+: the same vertical lens at any aspect |
+
+`view.stats`' `picture` gives the pane's pixels against the frame's
+(`pane`, `frame`, `shown`, both aspects and `letterboxed`;
+`pane_size::Drawn`). A paused game, or one kept warm, shows its last frame
+with no line under it: no size, no rate, no "no new frame"
+(`ui::game_view::line`, `still`).
 
 ### Input
 

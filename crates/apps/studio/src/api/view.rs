@@ -750,6 +750,7 @@ pub fn stats(app: &mut App, _p: &P) -> Reply {
     out["halo1"] = super::h1_shaders::stats(app);
     out["render_view"] = render_view_stats(app, std::time::Instant::now());
     out["world"] = world_stats(app);
+    out["picture"] = app.frame.world.drawn.map_or(Value::Null, |d| d.json());
     Ok(out)
 }
 
