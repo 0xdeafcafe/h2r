@@ -36,6 +36,7 @@ impl App {
             "split": self.bench_share.json(),
             "level_tabs": self.frame.level_tabs.iter().map(|(key, tab)| (key.clone(), json!(tab.id()))).collect::<serde_json::Map<_, _>>(),
             "panels": self.frame.panels.map(PanelLayout::snapshot),
+            "widths": self.frame.widths.snapshot(),
             "home": self.frame.home,
             "repository": self.frame.repository,
             "drawer": self.frame.drawer.map(Drawer::id),
@@ -87,6 +88,12 @@ impl App {
             .collect();
         self.frame.drawer = snap["drawer"].as_str().and_then(Drawer::parse);
         self.frame.panels = std::array::from_fn(|i| PanelLayout::restore(&snap["panels"][i]));
+        self.frame.widths = super::frame::Widths::restore(&snap["widths"]);
+        // A session from before the tool panel had a width of its own kept
+        // the World's share from a divider click: the panel's default stands.
+        if snap["widths"].is_null() {
+            self.bench_share.user[super::bench_share::BenchClass::World.index()] = None;
+        }
         self.frame.home = snap["home"].as_bool().unwrap_or_default();
         self.frame.repository = snap["repository"].as_bool().unwrap_or_default();
         self.game_window.restore(&snap["game_window"]);
@@ -171,6 +178,9 @@ mod tests {
         app.frame.drawer = Some(Drawer::Problems);
         app.frame.panels[1].browser_on_right = true;
         app.frame.panels[1].locked = true;
+        app.frame.widths.map_panel = Some(372.0);
+        app.frame.widths.map_panel_collapsed = true;
+        app.frame.widths.links = Some(240.0);
         app.frame.home = true;
         app.save_session_snapshot().unwrap();
 
@@ -182,6 +192,7 @@ mod tests {
         assert_eq!(crate::app::bench_share::split(&next), Split::Narrow);
         assert_eq!(next.frame.drawer, Some(Drawer::Problems));
         assert_eq!(next.frame.panels, app.frame.panels);
+        assert_eq!(next.frame.widths, app.frame.widths);
         assert_eq!(next.frame.level_tabs, app.frame.level_tabs);
         assert!(next.frame.home);
     }

@@ -409,6 +409,48 @@ pub struct Frame {
     pub tab_open: TabOpen,
     /// The Map tags column beside a level's tag is hidden (Cmd+L shows it).
     pub tags_column_hidden: bool,
+    /// The widths the user dragged (the Map home's tool panel, the Map
+    /// tags column, the tag sheet's Links), kept by the session.
+    pub widths: Widths,
+}
+
+/// The dragged widths of the frame's side panels, points; `None` follows
+/// the window (docs/apps/studio/frame.md, "The window").
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Widths {
+    /// The Map home's tool panel, without its rail.
+    pub map_panel: Option<f32>,
+    /// The tool panel is folded to its rail of icons.
+    pub map_panel_collapsed: bool,
+    /// The Map tags column beside a tag on the Bench.
+    pub tags_column: Option<f32>,
+    /// The tag sheet's Links panel.
+    pub links: Option<f32>,
+    /// The Links panel is folded away.
+    pub links_hidden: bool,
+}
+
+impl Widths {
+    pub fn snapshot(self) -> Value {
+        json!({
+            "map_panel": self.map_panel,
+            "map_panel_collapsed": self.map_panel_collapsed,
+            "tags_column": self.tags_column,
+            "links": self.links,
+            "links_hidden": self.links_hidden,
+        })
+    }
+
+    pub fn restore(value: &Value) -> Self {
+        let width = |key: &str| value[key].as_f64().map(|w| w as f32).filter(|w| w.is_finite() && *w > 0.0);
+        Self {
+            map_panel: width("map_panel"),
+            map_panel_collapsed: value["map_panel_collapsed"].as_bool().unwrap_or_default(),
+            tags_column: width("tags_column"),
+            links: width("links"),
+            links_hidden: value["links_hidden"].as_bool().unwrap_or_default(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

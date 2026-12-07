@@ -713,7 +713,10 @@ impl App {
                     bench: None,
                     preview: false,
                 });
-                if focus_new {
+                // A map opened to show one of its tags (Open in a map, the
+                // edit line's map pick) leaves that tag's tab in front.
+                let for_tag = doc == Doc::Map && matches!(self.tabs.front, Some(Doc::Tag(_)));
+                if focus_new && !for_tag {
                     self.tabs.front = Some(doc);
                     if doc == Doc::Rules {
                         self.set_tool(ToolKind::Variants);

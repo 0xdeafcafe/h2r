@@ -1612,6 +1612,29 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
     clicked
 }
 
+/// One icon of a vertical rail (the Map home's tools): a `size` square
+/// under `label` (its words before `###` are the tooltip's, not drawn),
+/// the glyph in its own colour, and a 2 pt accent bar at the left edge
+/// while it is the one shown.
+pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): type_glyph::Glyph, size: f32, selected: bool) -> bool {
+    let (clicked, hovered, held) = press_box(ui, label, [size, size]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected, hovered, held });
+    {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        let w = ui.calc_text_size(glyph)[0];
+        let ink_colour = if selected || hovered || held { colour } else { faded(colour, 0.7) };
+        dl.add_text([x + ((size - w) * 0.5).round(), text_top(ui, y, size)], ink(ink_colour), glyph);
+    }
+    if selected {
+        dl.add_rect([x, y + 4.0], [x + 2.0, y + size - 4.0], ink(ACCENT)).filled(true).build();
+    }
+    drop(dl);
+    nav_ring(ui);
+    clicked
+}
+
 /// Caption-size text in [`DIM`] on the current line.
 pub fn caption_label(ui: &Ui, text: &str) {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
@@ -1707,14 +1730,6 @@ fn tab_colours(document: bool, selected: bool, hovered: bool, held: bool) -> ([f
 /// A selected document has blue paper and dark ink. Other tabs keep a neutral underline.
 pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>) -> bool {
     tab_with_underline(ui, label, selected, document, glyph, DIM)
-}
-
-pub(crate) fn level_tab(ui: &Ui, label: &str, selected: bool, glyph: Option<type_glyph::Glyph>) -> bool {
-    tab_with_underline(ui, label, selected, false, glyph, ACCENT)
-}
-
-pub(crate) fn tab_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>) -> f32 {
-    tab_metrics(ui, text, glyph).0
 }
 
 fn tab_metrics(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>) -> (f32, f32) {
