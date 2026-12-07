@@ -236,7 +236,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [lighting-tiers.md](engine/native-render/lighting/lighting-tiers.md): design for the next step of the Retail, Vibey and Dynamic lighting tiers: a `shade` layer for sharp sun edges under a byte limit, leak and seam fixes in the bake, Vibey's look terms, Dynamic's candidates ranked by look for cost, the slices, and the in-game bake as an open decision ([bundle sizes](engine/native-render/notes/2026-12-06-bundle-sizes.md))
 - [graphics-options.md](engine/native-render/post/graphics-options.md): design for the Graphics page's rows (Lighting: Retail, Evolved, Dynamic, which sets lightmaps, lights, shadows and contact shade; Reflections, Anti-Aliasing, Texture Filtering, a preset): techniques, stages, costs on an M3 at 4x, slices
 - [glamour.md](engine/native-render/post/glamour.md): the Glamour row: a post layer of bloom, sun glare, a highlight shoulder and a mild grade, per eye, on by default
-- [clouds.md](engine/native-render/post/clouds.md): the Clouds row (an experiment): a raymarched volumetric cloud layer over open skies, per map from a `sky-clouds` content item, the same in both eyes, with its cost at 4K per eye
+- [clouds.md](engine/native-render/post/clouds.md): the Clouds row (an experiment): a raymarched volumetric cloud layer over open skies, per map from its `clds` tag (with the `wrld` world tag), the same in both eyes, with its cost at 4K per eye
 
 ## Audio and movies (`audio/`)
 

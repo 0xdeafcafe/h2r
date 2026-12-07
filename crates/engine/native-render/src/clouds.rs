@@ -2,8 +2,9 @@
 //! of volumetric cloud over the open sky, in the post slot after the last
 //! game view's last op, before Edge anti-aliasing and Glamour, so both
 //! smooth and bloom it. The Graphics row Clouds turns it on; a map draws
-//! clouds only when its content names a `sky-clouds` item
-//! ([`sky_clouds`]).
+//! clouds only when it has a `clds` tag (or, for a converted store level,
+//! its own `clouds.yaml`), which the game puts in force through
+//! [`sky_clouds`].
 //!
 //! The technique is the one Horizon Zero Dawn and Frostbite describe: a
 //! weather map (coverage and cloud type), a shape volume (Perlin-Worley and
@@ -2729,16 +2730,16 @@ mod tests {
     #[test]
     fn a_fine_step_keeps_a_full_clouds_depth_under_half() {
         for text in [
-            include_str!("../../../../content/sky/delta.clouds.yaml"),
-            include_str!("../../../../content/sky/ascension.clouds.yaml"),
-            include_str!("../../../../content/sky/multiplayer.clouds.yaml"),
-            include_str!("../../../../content/sky/earth.clouds.yaml"),
-            include_str!("../../../../content/sky/zanzibar.clouds.yaml"),
-            include_str!("../../../../content/sky/headlong.clouds.yaml"),
-            include_str!("../../../../content/sky/burial_mounds.clouds.yaml"),
-            include_str!("../../../../content/sky/containment.clouds.yaml"),
+            include_str!("../../../../content/sky/tags/delta.clds.yaml"),
+            include_str!("../../../../content/sky/tags/ascension.clds.yaml"),
+            include_str!("../../../../content/sky/tags/multiplayer.clds.yaml"),
+            include_str!("../../../../content/sky/tags/earth.clds.yaml"),
+            include_str!("../../../../content/sky/tags/zanzibar.clds.yaml"),
+            include_str!("../../../../content/sky/tags/headlong.clds.yaml"),
+            include_str!("../../../../content/sky/tags/burial_mounds.clds.yaml"),
+            include_str!("../../../../content/sky/tags/containment.clds.yaml"),
         ] {
-            let look = SkyClouds::parse(text).unwrap();
+            let look = sky_clouds::tag::read_source(text).unwrap().0;
             let dt = fine_step(&look);
             let density = density_of(&look);
             assert!(dt * density <= STEP_OD + 1e-6, "{dt} at density {density}");
@@ -3038,7 +3039,7 @@ mod tests {
     /// cumulus's contrast).
     #[test]
     fn a_belly_is_a_soft_grey_not_heavy() {
-        let delta = SkyClouds::parse(include_str!("../../../../content/sky/delta.clouds.yaml")).unwrap();
+        let delta = sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/delta.clds.yaml")).unwrap().0;
         let belly = ambient_share(0.0, 0.0, delta.ambient_bottom);
         assert!((0.25..=0.5).contains(&belly), "{belly}");
         assert!(bounce(0.0, delta.bounce) > 0.2 && bounce(1.0, delta.bounce) == 0.0);
@@ -3067,13 +3068,13 @@ mod tests {
     /// Coagulation's, Zanzibar's, Headlong's, Burial Mounds' and
     /// Containment's.
     fn veils() -> [(&'static str, SkyClouds); 5] {
-        let parse = |text: &str| SkyClouds::parse(text).unwrap();
+        let parse = |text: &str| sky_clouds::tag::read_source(text).unwrap().0;
         [
-            ("multiplayer", parse(include_str!("../../../../content/sky/multiplayer.clouds.yaml"))),
-            ("zanzibar", parse(include_str!("../../../../content/sky/zanzibar.clouds.yaml"))),
-            ("headlong", parse(include_str!("../../../../content/sky/headlong.clouds.yaml"))),
-            ("burial_mounds", parse(include_str!("../../../../content/sky/burial_mounds.clouds.yaml"))),
-            ("containment", parse(include_str!("../../../../content/sky/containment.clouds.yaml"))),
+            ("multiplayer", parse(include_str!("../../../../content/sky/tags/multiplayer.clds.yaml"))),
+            ("zanzibar", parse(include_str!("../../../../content/sky/tags/zanzibar.clds.yaml"))),
+            ("headlong", parse(include_str!("../../../../content/sky/tags/headlong.clds.yaml"))),
+            ("burial_mounds", parse(include_str!("../../../../content/sky/tags/burial_mounds.clds.yaml"))),
+            ("containment", parse(include_str!("../../../../content/sky/tags/containment.clds.yaml"))),
         ]
     }
 
@@ -3085,7 +3086,7 @@ mod tests {
     /// thicker than the same layer as towers.
     #[test]
     fn decks_and_towers_leave_gaps_and_a_deck_covers_more() {
-        let decks = SkyClouds::parse(include_str!("../../../../content/sky/delta.clouds.yaml")).unwrap();
+        let decks = sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/delta.clds.yaml")).unwrap().0;
         let (delta_clear, delta_depth) = sky(&decks, 24);
         assert!(delta_clear > 0.3 && delta_clear < 0.97, "Delta's clear share {delta_clear}");
         assert!(delta_depth > 0.0);
@@ -3126,7 +3127,7 @@ mod tests {
     /// warms the lit tone and the far side cools the shadow tone.
     #[test]
     fn the_grade_ramps_the_painted_tones_and_squeezes_the_light() {
-        let coag = SkyClouds::parse(include_str!("../../../../content/sky/multiplayer.clouds.yaml")).unwrap();
+        let coag = sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/multiplayer.clds.yaml")).unwrap().0;
         let (shadow, mid, lit) = (coag.shadow_tone, coag.mid_tone, coag.lit_tone);
         assert_eq!(ramp(0.0, shadow, mid, lit), shadow);
         assert_eq!(ramp(0.5, shadow, mid, lit), mid);

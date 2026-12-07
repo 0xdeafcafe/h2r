@@ -1,6 +1,6 @@
 [package]
 name = "sky-clouds"
-description = "A map's volumetric cloud layer as data a content package's sky-clouds item sets (docs/engine/native-render/post/clouds.md)"
+description = "A map's volumetric cloud layer, as its clds tag holds it (docs/engine/native-render/post/clouds.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -14,3 +14,8 @@ doc = ["engine/native-render/post/clouds.md"]
 [dependencies]
 serde.workspace = true
 serde_yaml_ng.workspace = true
+
+[dev-dependencies]
+# The `clds` definition file against `tag::LAYOUT` (tag.rs tests).
+tags.workspace = true
+tag-defs-data.workspace = true

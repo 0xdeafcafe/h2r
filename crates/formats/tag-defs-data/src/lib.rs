@@ -75,6 +75,10 @@ pub static FILES: &[(&str, &str)] = &[
     ("hudg.txt", include_str!("../defs/hudg.txt")),
     ("DECR.txt", include_str!("../defs/DECR.txt")),
     ("PRTM.txt", include_str!("../defs/PRTM.txt")),
+    // Our own groups: no retail tag has them
+    // (docs/engine/native-render/post/clouds.md, "The cloud tag").
+    ("clds.txt", include_str!("../defs/clds.txt")),
+    ("wrld.txt", include_str!("../defs/wrld.txt")),
 ];
 
 /// Installs [`FILES`] into `tags` before a test binary's tests run, so no

@@ -1,0 +1,42 @@
+# Outskirts and Metropolis (docs/engine/native-render/post/clouds.md,
+# "Levels"): hazy streaks high over the city, mostly wisps with a few soft
+# fragments, warm in the late sun.
+# The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): every field by its definition name, a field left out at its
+# default.
+fields:
+  coverage: 0.35
+  altitude: 550.0
+  thickness: 390.0
+  density: 0.0196
+  wind: [3.0, 0.8]
+  detail: 0.75
+  cloud_type: 0.2
+  style: 1.0
+  stretch: 3.0
+  curl: 1.0
+  shape_size: 3500.0
+  detail_size: 450.0
+  weather_size: 24000.0
+  sun_tint: [1.0, 0.86, 0.68]
+  sun_strength: 0.7
+  ambient: [0.5, 0.48, 0.46]
+  ambient_bottom: 0.75
+  sun_azimuth_deg: 300.0
+  sun_elevation_deg: 25.0
+  max_distance: 20000.0
+  horizon_fade_deg: 8.0
+  shafts: 0.5
+  edge: 1.0
+  edge_size: 0.35
+  streak: 5.6
+  thin: 0.7
+  powder: 0.25
+  multi: 0.75
+  bounce: 0.35
+  silver: 0.5
+  sky_strength: 3.0
+  cirrus: 0.6
+  cirrus_altitude: 4000.0
+  cirrus_size: 12000.0
+  cirrus_stretch: 8.0

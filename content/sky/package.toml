@@ -2,101 +2,119 @@
 format = 1
 id = "sky"
 name = "Sky"
-description = "Volumetric cloud layers over the open skies of Halo 2's levels, drawn when the Graphics row Clouds is On, the sky light and world, and per-material looks."
+description = "Volumetric cloud layers over the open skies of Halo 2's levels, drawn when the Graphics row Clouds is On, each map's world for the day cycle, and per-material looks."
 
 [credit]
 authors = ["Alexander Forbes-Reed"]
 notes = "Tuned by eye per level; an experiment (docs/engine/native-render/post/clouds.md)."
 
-# A map takes the last item whose `maps` name it; a map no item takes draws
-# no clouds. Each file is a `sky-clouds` document
-# (sky_clouds::SkyClouds); its `painted_clouds` names the sky
-# model's painted cloud layers it replaces (clouds.md, "The painted clouds").
-# Delta Tap is in none: its clouds are painted into the dome picture itself
-# (`sanc_sky`, `overhead`), so they cannot be hidden and the painted sky
-# keeps them alone.
+# Each map's cloud layer is a `clds` tag at `sky\clouds`, and its world a
+# `wrld` tag at `sky\world` (clouds.md, "The cloud tag"). A map has at most
+# one of each, so a map is in at most one item of each group (a tag path
+# the map already has stops the build). A map with no `clds` tag draws no
+# clouds; one with no `wrld` tag is a planet whose noon sun is the sky
+# tag's. Delta Tap has no clouds: they are painted into the dome picture
+# itself (`sanc_sky`, `overhead`), so they cannot be hidden and the painted
+# sky keeps them alone.
 
-# Open multiplayer skies: a high, very thin deck in place of the painted
-# cloud cover (Coagulation and Beaver Creek share the sky model). Halo 3's
-# Valhalla (`riverworld`) takes it too: its cloud meshes are not Halo 2's
-# painted layers, so the procedural weather draws there beside them.
-# Halo 1's Blood Gulch takes its own, converted at import.
+# Open multiplayer skies: a high, very thin deck over the painted cloud
+# cover. Coagulation and Beaver Creek share the sky model, whose painted
+# layer the edits item below lists. Halo 3's Valhalla (`riverworld`) takes
+# it too: its cloud meshes are not Halo 2's painted layers, so the
+# procedural weather draws there beside them.
 [[item]]
-kind = "sky-clouds"
-source = "multiplayer.clouds.yaml"
-maps = ["ascension", "coagulation", "burial_mounds", "zanzibar", "headlong", "beavercreek", "dune", "containment", "terminal", "riverworld"]
+kind = "tag"
+source = "tags/multiplayer.clds.yaml"
+tag = 'sky\clouds'
+maps = ["coagulation", "beavercreek", "terminal", "riverworld"]
+
+[[item]]
+kind = "edits"
+source = "edits/coagulation.yaml"
+maps = ["coagulation", "beavercreek"]
 
 # Each map whose painted clouds differ: its own thin deck in their place.
 [[item]]
-kind = "sky-clouds"
-source = "zanzibar.clouds.yaml"
+kind = "tag"
+source = "tags/zanzibar.clds.yaml"
+tag = 'sky\clouds'
 maps = ["zanzibar", "dune"]
 
 [[item]]
-kind = "sky-clouds"
-source = "headlong.clouds.yaml"
+kind = "tag"
+source = "tags/headlong.clds.yaml"
+tag = 'sky\clouds'
 maps = ["headlong"]
 
 [[item]]
-kind = "sky-clouds"
-source = "burial_mounds.clouds.yaml"
+kind = "tag"
+source = "tags/burial_mounds.clds.yaml"
+tag = 'sky\clouds'
 maps = ["burial_mounds"]
 
 [[item]]
-kind = "sky-clouds"
-source = "containment.clouds.yaml"
+kind = "tag"
+source = "tags/containment.clds.yaml"
+tag = 'sky\clouds'
 maps = ["containment"]
 
 # Ascension stands on a tower in the sky: the layer sits under and around it.
 [[item]]
-kind = "sky-clouds"
-source = "ascension.clouds.yaml"
+kind = "tag"
+source = "tags/ascension.clds.yaml"
+tag = 'sky\clouds'
 maps = ["ascension"]
 
 # Earth's cities: hazy, flatter cloud over Outskirts and Metropolis.
 [[item]]
-kind = "sky-clouds"
-source = "earth.clouds.yaml"
+kind = "tag"
+source = "tags/earth.clds.yaml"
+tag = 'sky\clouds'
 maps = ["03a_oldmombasa", "03b_newmombasa"]
 
 # Delta Halo: towering cumulus over the lake and the cliffs.
 [[item]]
-kind = "sky-clouds"
-source = "delta.clouds.yaml"
+kind = "tag"
+source = "tags/delta.clds.yaml"
+tag = 'sky\clouds'
 maps = ["05a_deltaapproach", "05b_deltatowers", "06b_floodzone", "08a_deltacliffs", "08b_deltacontrol"]
 
-# Each map's world (`sky-world`, sky_light::world::SkyWorld): what the day
-# cycle moves the sun by under Lighting Dynamic
-# (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and night").
-# A map no item takes is a planet whose noon sun is the tag's.
+# Each map's world (`wrld`): what the day cycle moves the sun by under
+# Lighting Dynamic (docs/engine/native-render/lighting/day-night.md).
 [[item]]
-kind = "sky-world"
-source = "delta.world.yaml"
+kind = "tag"
+source = "tags/delta.wrld.yaml"
+tag = 'sky\world'
 maps = ["coagulation", "05a_deltaapproach", "05b_deltatowers", "06a_sentinelwalls", "06b_floodzone", "08a_deltacliffs", "08b_deltacontrol"]
 
 [[item]]
-kind = "sky-world"
-source = "alpha.world.yaml"
+kind = "tag"
+source = "tags/alpha.wrld.yaml"
+tag = 'sky\world'
 maps = ["a30", "a50", "b30", "b40", "c10", "c40", "bloodgulch", "sidewinder", "dangercanyon", "deathisland", "icefields", "gephyrophobia", "infinity", "timberland", "h1_bloodgulch"]
 
 [[item]]
-kind = "sky-world"
-source = "earth.world.yaml"
+kind = "tag"
+source = "tags/earth.wrld.yaml"
+tag = 'sky\world'
 maps = ["03a_oldmombasa", "03b_newmombasa", "headlong", "terminal", "turf"]
 
 [[item]]
-kind = "sky-world"
-source = "zanzibar.world.yaml"
+kind = "tag"
+source = "tags/zanzibar.wrld.yaml"
+tag = 'sky\world'
 maps = ["zanzibar"]
 
 [[item]]
-kind = "sky-world"
-source = "valhalla.world.yaml"
+kind = "tag"
+source = "tags/valhalla.wrld.yaml"
+tag = 'sky\world'
 maps = ["riverworld"]
 
 [[item]]
-kind = "sky-world"
-source = "fixed.world.yaml"
+kind = "tag"
+source = "tags/fixed.wrld.yaml"
+tag = 'sky\world'
 maps = ["01a_tutorial", "01b_spacestation", "04a_gasgiant", "04b_floodlab", "07a_highcharity", "07b_forerunnership", "a10", "c20", "d20", "d40"]
 
 # Per-material looks (docs/engine/native-render/material-look.md): how much

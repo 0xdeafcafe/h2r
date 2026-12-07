@@ -1,0 +1,10 @@
+# Earth at Old and New Mombasa (docs/engine/native-render/lighting/dynamic-live-gi.md,
+# "Day and night"): about 4 degrees south, the solar position by day of
+# the year (the spring equinox's when left out). North is set from the
+# tag's sun's side, so the noon sun keeps its heading.
+# The `wrld` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): a value counts only with its `own_` bit in flags.
+fields:
+  kind: planet
+  flags: [own_latitude]
+  latitude: -4.0

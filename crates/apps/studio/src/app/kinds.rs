@@ -291,6 +291,8 @@ pub fn extension_known(group: FourCC) -> Option<&'static str> {
         b"bloc" => "crate",
         b"bsdt" => "breakable_surface",
         b"char" => "character",
+        // Our own groups (docs/engine/native-render/post/clouds.md, "The cloud tag").
+        b"clds" => "clouds",
         b"clwd" => "cloth",
         b"coll" => "collision_model",
         b"colo" => "color_table",
@@ -365,6 +367,7 @@ pub fn extension_known(group: FourCC) -> Option<&'static str> {
         b"wgit" => "user_interface_shared_globals_definition",
         b"wgtz" => "user_interface_globals_definition",
         b"wigl" => "user_interface_list_skin_definition",
+        b"wrld" => "world",
         b"<fx>" => "effect_collection",
         _ => return None,
     })

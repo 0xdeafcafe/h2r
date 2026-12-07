@@ -215,7 +215,7 @@ pub mod method {
     // `render.param` parameters, read and set live.
     pub const CLOUDS_PARAMS: &str = "clouds.params";
     pub const CLOUDS_SET: &str = "clouds.set";
-    // The tuned cloud layer written into the map's `content/sky` item.
+    // The cloud layer's save, refused: the layer is the map's `clds` tag.
     pub const CLOUDS_SAVE: &str = "clouds.save";
     // The tuned sky light and atmosphere written into the map's `sky-light` item.
     pub const SKY_LIGHT_SAVE: &str = "sky_light.save";
