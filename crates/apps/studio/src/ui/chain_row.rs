@@ -157,11 +157,7 @@ pub(super) fn maps_popup(
 
 /// The action that opens a level.
 pub(super) fn open_action(open: OpenWith) -> crate::app::Action {
-    match open {
-        OpenWith::Content { kind, path, map } => crate::app::Action::OpenContent { kind, path, map },
-        OpenWith::SelectHalo1(stem) => crate::app::Action::SelectHalo1Map(stem),
-        OpenWith::Select(stem) => crate::app::Action::SelectMap(stem),
-    }
+    open.action()
 }
 
 /// What the picker asks for.
@@ -298,11 +294,7 @@ fn card(ui: &Ui, e: &Entry<'_>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> 
         current: e.current,
     };
     let clicked = theme::map_card(ui, &format!("{}###{}", e.title, e.id), &look);
-    let tip = match &e.what {
-        What::Locked(why) | What::Unsupported(why) => Some((*why).to_owned()),
-        _ => e.tip.clone(),
-    };
-    if let Some(tip) = tip {
+    if let Some(tip) = e.tooltip() {
         ui.set_item_tooltip(controls::tooltip(&tip));
     }
     if clicked { entry_pick(e) } else { None }
