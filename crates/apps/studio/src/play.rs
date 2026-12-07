@@ -91,8 +91,13 @@ use sync::Baseline;
 /// How long a launched game may take to open its socket (`h2 play` may
 /// build the game image first).
 pub const LAUNCH_WAIT: Duration = Duration::from_secs(20 * 60);
-/// How often edits are looked for and sent while paired.
+/// How often edits are looked for and sent while paired, when no write
+/// sent them sooner (each frame's fan-out sends what changed that frame).
 pub const PUSH_EVERY: Duration = Duration::from_millis(200);
+/// The least time between two moves of one live object during a drag:
+/// about a frame, so the object follows the drag. One object call is in
+/// flight at a time, so the game's replies pace it further.
+pub const MOVE_EVERY: Duration = Duration::from_millis(16);
 /// A pause holds this long at most before the game resumes by itself
 /// (the agent's limit; docs/extensions/agent/agent-api.md "Control").
 pub const PAUSE_MAX_MS: u64 = 600_000;
