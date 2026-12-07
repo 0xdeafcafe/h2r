@@ -3,6 +3,7 @@
 
 use dear_imgui_rs::{SliderFlags, Ui};
 
+use super::controls::{MenuItem, MenuRow};
 use super::{controls, layers};
 use crate::app::blockout_tools;
 use crate::app::bsp_areas::{AreaAction, AreaMode};
@@ -260,37 +261,40 @@ pub(super) fn draw(
     } else {
         ui.set_cursor_screen_pos([at, ui.cursor_screen_pos()[1]]);
     }
-    if let Some(_popup) = controls::drop_menu(ui, "More", "toolbar-more", "Additional viewport tools", || {
+    if let Some(_popup) = controls::drop_menu(ui, "More", "toolbar-more", "The viewport's other tools, by what they do", || {
         !menus.contains(&Tool::View) && layers::placement_drag_over(ui)
     }) {
-        if narrow {
-            if (app.session.is_open() || app.loaded_halo1().is_some()) && ui.menu_item("Find placements…###more-find") {
-                asked.find = true;
+        let hidden: Vec<Tool> = Tool::ALL
+            .into_iter()
+            .filter(|t| !common.contains(t) && !extra.contains(t) && !menus.contains(t))
+            .collect();
+        let rows = more_rows(app, viewport, narrow, &hidden);
+        match controls::rich_rows(ui, &rows, false) {
+            Some(More::Find) => asked.find = true,
+            Some(More::Bsps) => asked.bsps = true,
+            Some(More::MapText) => viewport.arm_map_text(app),
+            Some(More::NewTag) => {
+                if let Some(map) = crate::app::places::here_map(app) {
+                    super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
+                }
             }
-            if (app.session.is_open() || app.loaded_halo1().is_some())
-                && !app.bsp_groups().is_empty()
-                && ui.menu_item("BSPs…###more-bsps")
-            {
-                asked.bsps = true;
-            }
+            Some(More::Tool(tool)) => match sub_popup(tool) {
+                Some(id) => ui.open_popup(id),
+                None => run_tool(app, viewport, actions, tool),
+            },
+            None => {}
         }
-        if app.session.is_open()
-            && app.loaded_halo1().is_none()
-            && ui.menu_item("Add map text…###add-map-text")
-        {
-            viewport.arm_map_text(app);
-        }
-        if app.loaded_halo1().is_none()
-            && let Some(map) = crate::app::places::here_map(app)
-            && ui.menu_item("New map tag…###new-map-tag")
-        {
-            super::new_tag::open(app, crate::app::assets::NewTagScope::Map(map));
-        }
-        for tool in Tool::ALL.into_iter().filter(|t| !common.contains(t) && !extra.contains(t) && !menus.contains(t)) {
-            draw_tool(ui, app, viewport, actions, hint, tool);
-            if !matches!(tool, Tool::Place | Tool::View | Tool::Camera | Tool::Blockout | Tool::BlockoutBrush | Tool::BlockoutCut | Tool::BlockoutPlan) {
-                ui.same_line();
-                ui.text(tool.title());
+        // The lists a row opens, over More.
+        for tool in hidden.iter().copied().filter(|t| sub_popup(*t).is_some()) {
+            let Some(_sub) = begin_sub(ui, sub_popup(tool).unwrap_or_default()) else { continue };
+            match tool {
+                Tool::Snap => snap_body(ui, viewport, hint),
+                Tool::Options => super::tool_options::controls(ui, app, viewport),
+                Tool::Place => place_body(ui, app, viewport),
+                Tool::View => layers::controls(ui, app, actions),
+                Tool::Camera => camera_body(ui, app, actions),
+                Tool::BlockoutBrush => brush_body(ui, app),
+                _ => {}
             }
         }
     }
@@ -306,6 +310,207 @@ fn brush_label(tool: &str) -> String {
     chars.next().map_or_else(|| "Brush".to_owned(), |first| {
         format!("Brush · {}{}", first.to_uppercase(), chars.as_str())
     })
+}
+
+/// What a row of More asks for.
+#[derive(Clone, Copy)]
+enum More {
+    Find,
+    Bsps,
+    MapText,
+    NewTag,
+    Tool(Tool),
+}
+
+/// The list a tool's row in More opens, by its popup ID; None for a
+/// tool that acts at once.
+fn sub_popup(tool: Tool) -> Option<&'static str> {
+    Some(match tool {
+        Tool::Snap => "##more-snap",
+        Tool::Options => "##more-options",
+        Tool::Place => "##more-place",
+        Tool::View => "##more-view",
+        Tool::Camera => "##more-camera",
+        Tool::BlockoutBrush => "##more-brush",
+        _ => return None,
+    })
+}
+
+/// A list a row opened, in the popups' look.
+fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<dear_imgui_rs::PopupToken<'ui>> {
+    let _style = theme::popup_style(ui);
+    ui.begin_popup(id)
+}
+
+/// The groups More lists, in order, and the tools under each.
+const MORE_GROUPS: [(&str, &[Tool]); 5] = [
+    ("Block-out", &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan]),
+    ("Select and transform", &[Tool::Objects, Tool::Geometry, Tool::Move, Tool::Rotate, Tool::Scale, Tool::Axes]),
+    ("Precision", &[Tool::Snap, Tool::Options]),
+    ("Edit", &[Tool::Volume, Tool::Duplicate, Tool::Delete]),
+    ("View", &[Tool::View, Tool::Camera, Tool::Inspect, Tool::Ground]),
+];
+
+/// More's rows: finding and adding first, then each group of the tools
+/// the strip had no room for.
+fn more_rows(app: &mut App, viewport: &ViewportView, narrow: bool, hidden: &[Tool]) -> Vec<MenuRow<More>> {
+    let open = app.session.is_open() || app.loaded_halo1().is_some();
+    let mut find: Vec<MenuRow<More>> = Vec::new();
+    if narrow && open {
+        find.push(MenuItem::new(More::Find, "more-find", icon::SEARCH, "Find placements\u{2026}", "Search the level's placements by name or type").row());
+        if !app.bsp_groups().is_empty() {
+            find.push(MenuItem::new(More::Bsps, "more-bsps", icon::MAP, "BSPs\u{2026}", "Switch BSP or pick an area of geometry").row());
+        }
+    }
+    if hidden.contains(&Tool::Place) {
+        find.push(tool_row(app, viewport, Tool::Place).row());
+    }
+    if app.session.is_open() && app.loaded_halo1().is_none() {
+        find.push(MenuItem::new(More::MapText, "add-map-text", icon::SCROLL, "Add map text\u{2026}", "Click the level to pin a note of text there").row());
+    }
+    if app.loaded_halo1().is_none() && crate::app::places::here_map(app).is_some() {
+        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New map tag\u{2026}", "Make a tag that lives in this map only").row());
+    }
+    let mut rows = Vec::new();
+    if !find.is_empty() {
+        rows.push(MenuRow::group("Find and add"));
+        rows.extend(find);
+    }
+    for (group, tools) in MORE_GROUPS {
+        let here: Vec<Tool> = tools.iter().copied().filter(|t| hidden.contains(t)).collect();
+        if here.is_empty() {
+            continue;
+        }
+        rows.push(MenuRow::group(group));
+        rows.extend(here.into_iter().map(|t| tool_row(app, viewport, t).row()));
+    }
+    rows
+}
+
+/// A tool as a rich row: its icon, name, what it does and its state.
+fn tool_row(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More> {
+    let item = |id: &str, glyph: &'static str, title: &str, explain: &str| {
+        MenuItem::new(More::Tool(tool), id, glyph, title, explain)
+    };
+    let blockout_off = (!app.blockout.on).then_some("Turn Block-out on first");
+    let nothing = app.session.selection().is_empty();
+    match tool {
+        Tool::Objects => item("more-objects", icon::CROSSHAIR, "Select objects", "Click picks a placement; the gizmo moves it")
+            .current(app.areas.mode == AreaMode::Objects),
+        Tool::Geometry => item("more-geometry", icon::BOX, "Edit area geometry", "Click picks a BSP area and opens it to edit")
+            .current(app.areas.mode == AreaMode::Geometry),
+        Tool::Blockout => item("more-blockout", icon::PENCIL_RULER, "Block-out", "Lay brushes on a grid to sketch the level")
+            .switch(app.blockout.on),
+        Tool::BlockoutBrush => item("more-brush", icon::BOX, "Brush", "The shape the next drag on the grid draws")
+            .value(capitalised(&app.blockout.tool))
+            .off(blockout_off),
+        Tool::BlockoutCut => item("more-cut", icon::DIFF, "Cut brush", "New brushes cut a hole in the geometry")
+            .switch(app.blockout.new_cut)
+            .off(blockout_off),
+        Tool::BlockoutPlan => item("more-plan", icon::MAP_PLUS, "Plan", "Draw regions, paths and points on the top view")
+            .switch(app.plan.tool.kind.is_some())
+            .off(blockout_off),
+        Tool::Move => item("more-move", icon::MOVE, "Move", "Drag the selection along its axes")
+            .shortcut("W")
+            .current(viewport.op == GizmoOp::Translate),
+        Tool::Rotate => item("more-rotate", icon::ROTATE, "Rotate", "Turn the selection about its axes")
+            .shortcut("E")
+            .current(viewport.op == GizmoOp::Rotate),
+        Tool::Scale => item("more-scale", icon::MAXIMIZE, "Scale", "Grow or shrink the selection")
+            .shortcut("R")
+            .current(viewport.op == GizmoOp::Scale),
+        Tool::Axes => item("more-axes", icon::BOX, "Local axes", "The gizmo follows the placement, not the world")
+            .shortcut("X")
+            .switch(viewport.local),
+        Tool::Snap => {
+            let snap = &viewport.snap;
+            let value = match (snap.grid, snap.angle) {
+                (false, false) => "Off".to_owned(),
+                (true, false) => format!("{} u", snap.grid_step),
+                (false, true) => format!("{}\u{b0}", snap.angle_step),
+                (true, true) => format!("{} u, {}\u{b0}", snap.grid_step, snap.angle_step),
+            };
+            // `Snap` keeps the script target the strip's button had.
+            item("Snap", icon::FOCUS, "Snap", "Round moves to the grid and turns to an angle").value(value)
+        }
+        Tool::Options => item("more-options", icon::SLIDERS, "Tool options", "Nudge steps, gravity, snaps and random turns").keep_open(),
+        Tool::Place => {
+            let armed = viewport.placing.and_then(|(kind, _)| PLACEABLE.iter().find(|(k, _)| *k == kind)).map_or("", |(_, name)| *name);
+            item("more-place", icon::PLUS, "Add placement", "A spawn, flag, weapon or object at the next click")
+                .value(if armed.is_empty() { "Choose" } else { armed })
+        }
+        Tool::Volume => item("more-volume", icon::BOX, "Trigger volume", "Drag on the level to draw a trigger box")
+            .checked(viewport.drawing_volume)
+            .off(app.session.volume_add_refusal(scenario_edit::volumes::VolumeKind::Trigger)),
+        Tool::Delete => item("more-delete", icon::TRASH, "Delete", "Remove the selected placements or volume")
+            .shortcut("Del")
+            .off((nothing && app.session.selected_volume().is_none()).then_some("Select something first")),
+        Tool::Duplicate => item("more-duplicate", icon::COPY, "Duplicate", "Copy the selection in place")
+            .shortcut("Cmd+D")
+            .off(nothing.then_some("Select a placement first")),
+        Tool::View => item("more-view", icon::EYE, "View", "Shading, layers and what the viewport draws").value(app.lighting.name()),
+        Tool::Camera => item("more-camera", icon::FOCUS, "Camera", "Frame the level, fly speed and camera mode")
+            .value(app.pairing.camera.mode.label()),
+        Tool::Ground => item("more-ground", icon::FLAG, "Build AI ground", "Bake where the AI can walk in this level")
+            .current(app.ground_state() == crate::app::ground::GroundState::Building),
+        Tool::Inspect => item("more-inspect", icon::EYE, "Inspect", "A click on the picture picks what is under it")
+            .switch(app.pairing.inspect.on),
+    }
+}
+
+/// What a tool's row in More does when it acts at once.
+fn run_tool(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, tool: Tool) {
+    match tool {
+        Tool::Objects => actions.push(Action::Area(AreaAction::Mode(AreaMode::Objects))),
+        Tool::Geometry => actions.push(Action::Area(AreaAction::Mode(AreaMode::Geometry))),
+        Tool::Blockout => {
+            if let Err(e) = app.blockout_set_mode(!app.blockout.on, None) {
+                app.info(format!("block-out: {}", e.message));
+            }
+        }
+        Tool::BlockoutCut => app.blockout.new_cut = !app.blockout.new_cut,
+        Tool::BlockoutPlan => {
+            let kind = if app.plan.tool.kind.is_some() { None } else { Some(plan_gen::Section::Regions) };
+            app.plan_tool(kind);
+        }
+        Tool::Move => viewport.op = GizmoOp::Translate,
+        Tool::Rotate => viewport.op = GizmoOp::Rotate,
+        Tool::Scale => viewport.op = GizmoOp::Scale,
+        Tool::Axes => viewport.local = !viewport.local,
+        Tool::Volume => {
+            if viewport.drawing_volume {
+                viewport.disarm();
+            } else {
+                viewport.arm_volume();
+            }
+        }
+        Tool::Delete => actions.push(Action::Delete),
+        Tool::Duplicate => actions.push(Action::Duplicate),
+        Tool::Ground => actions.push(Action::BuildGround),
+        Tool::Inspect => app.pairing.inspect.on = !app.pairing.inspect.on,
+        Tool::BlockoutBrush | Tool::Snap | Tool::Options | Tool::Place | Tool::View | Tool::Camera => {}
+    }
+}
+
+/// `name` with its first letter in capitals (a brush tool's name).
+fn capitalised(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or_else(String::new, |first| format!("{}{}", first.to_uppercase(), chars.as_str()))
+}
+
+/// The brush shapes, as rich rows; a pick sets the brush tool.
+fn brush_body(ui: &Ui, app: &mut App) {
+    let rows: Vec<MenuRow<&'static str>> = blockout_tools::TOOLS
+        .iter()
+        .map(|&name| {
+            MenuItem::new(name, format!("brush-tool-{name}"), icon::BOX, capitalised(name), "Drag on the grid to draw it")
+                .current(app.blockout.tool == name)
+                .row()
+        })
+        .collect();
+    if let Some(name) = controls::rich_rows(ui, &rows, false) {
+        app.blockout.tool = name.to_owned();
+    }
 }
 
 fn draw_tool(
@@ -355,12 +560,7 @@ fn draw_tool(
         Tool::BlockoutBrush => {
             let _off = ui.begin_disabled_with_cond(!app.blockout.on);
             if let Some(_popup) = controls::menu(ui, &brush_label(&app.blockout.tool), "blockout-brush", "Choose a brush shape") {
-                for name in blockout_tools::TOOLS {
-                    if ui.selectable_config(name).selected(app.blockout.tool == name).build() {
-                        app.blockout.tool = name.to_owned();
-                        ui.close_current_popup();
-                    }
-                }
+                brush_body(ui, app);
             }
         }
         Tool::Move => gizmo(ui, viewport, hint, GizmoOp::Translate, icon::MOVE, "Move (W)"),
@@ -480,18 +680,41 @@ fn snap(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
     if list_button(ui, hint, "# ", "Snap", &tip, snap.grid || snap.angle) {
         ui.open_popup("##toolbar-snap");
     }
-    if let Some(_popup) = ui.begin_popup("##toolbar-snap") {
-        controls::toggle(ui, "Grid", "Toggle grid snapping", &mut snap.grid);
-        ui.same_line_with_pos(theme::TOOL_POPOVER_LABEL);
-        if step(ui, hint, "Grid step", "", &mut snap.grid_step, &GRID_STEPS) {
-            snap.grid = true;
-        }
-        controls::toggle(ui, "Angle", "Toggle angle snapping", &mut snap.angle);
-        ui.same_line_with_pos(theme::TOOL_POPOVER_LABEL);
-        if step(ui, hint, "Angle step", "°", &mut snap.angle_step, &ANGLE_STEPS) {
-            snap.angle = true;
-        }
+    if let Some(_popup) = begin_sub(ui, "##toolbar-snap") {
+        snap_body(ui, viewport, hint);
     }
+}
+
+/// Grid and angle snapping: a switch row each, with its step under it.
+fn snap_body(ui: &Ui, viewport: &mut ViewportView, hint: &mut Option<String>) {
+    let snap = &mut viewport.snap;
+    let grid = MenuItem::new((), "Toggle grid snapping", icon::MAP, "Snap to grid", "Moves land on grid steps").switch(snap.grid);
+    let angle = MenuItem::new((), "Toggle angle snapping", icon::ROTATE, "Snap angles", "Turns land on angle steps").switch(snap.angle);
+    let width = controls::rich_width(ui, &[grid.clone().row(), angle.clone().row()]);
+    if controls::rich_row(ui, &grid, width) {
+        snap.grid = !snap.grid;
+    }
+    step_row(ui, width);
+    if step(ui, hint, "Grid step", "", &mut snap.grid_step, &GRID_STEPS) {
+        snap.grid = true;
+    }
+    if controls::rich_row(ui, &angle, width) {
+        snap.angle = !snap.angle;
+    }
+    step_row(ui, width);
+    if step(ui, hint, "Angle step", "\u{b0}", &mut snap.angle_step, &ANGLE_STEPS) {
+        snap.angle = true;
+    }
+}
+
+/// The "Step" caption a setting row's step list sits after, aligned with
+/// the rows' titles.
+fn step_row(ui: &Ui, width: f32) {
+    let x = ui.cursor_pos()[0];
+    ui.set_cursor_pos([x + theme::MENU_PAD_X + theme::MENU_ICON_COL, ui.cursor_pos()[1]]);
+    ui.align_text_to_frame_padding();
+    ui.text_colored(theme::DIM, "Step");
+    ui.same_line_with_pos(x + width - 72.0);
 }
 
 /// The Add placement button: its list arms placing a new entry of a block (a
@@ -510,18 +733,45 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
         ui.open_popup("##toolbar-place");
     }
     describe(ui, hint, &tip);
-    if let Some(_popup) = ui.begin_popup("##toolbar-place") {
-        for (kind, name) in PLACEABLE {
-            let refusal = app.session.add_refusal(kind);
-            let off = ui.begin_disabled_with_cond(refusal.is_some());
-            if ui.selectable_config(name).selected(armed == Some(kind)).build() {
-                viewport.arm_place(kind, None);
-            }
-            drop(off);
-            if let Some(why) = refusal {
-                ui.set_item_tooltip(why);
-            }
-        }
+    if let Some(_popup) = begin_sub(ui, "##toolbar-place") {
+        place_body(ui, app, viewport);
+    }
+}
+
+/// What each placeable block is, on its row.
+fn place_explain(kind: scenario_edit::BlockKind) -> &'static str {
+    use scenario_edit::BlockKind::*;
+    match kind {
+        StartingLocations => "Where players appear; set its team after",
+        NetgameFlags => "A game type's spot: flag, hill, base or ball",
+        NetgameEquipment => "A weapon or item that respawns on a timer",
+        Weapons => "A weapon lying in the level from the start",
+        Equipment => "A grenade, powerup or other pickup",
+        Vehicles => "A vehicle from the level's palette",
+        Scenery => "Rocks, trees and props that stay put",
+        Machines => "Doors, lifts and other moving devices",
+        Crates => "Props that can be knocked around",
+        _ => "An entry of this block",
+    }
+}
+
+/// The placeable blocks as icon tiles, each its type glyph in its colour;
+/// a pick arms it for the next click on the level.
+fn place_body(ui: &Ui, app: &App, viewport: &mut ViewportView) {
+    let armed = viewport.placing.map(|(kind, _)| kind);
+    let tiles: Vec<MenuItem<scenario_edit::BlockKind>> = PLACEABLE
+        .iter()
+        .map(|&(kind, name)| {
+            let (glyph, colour) = theme::type_glyph::placement(kind);
+            MenuItem::new(kind, format!("place-{name}"), glyph, name, place_explain(kind))
+                .colour(colour)
+                .current(armed == Some(kind))
+                .off(app.session.add_refusal(kind))
+        })
+        .collect();
+    theme::menu_group(ui, "Add at the next click", 3.0 * theme::MENU_TILE_W + 2.0 * theme::MENU_TILE_GAP);
+    if let Some(kind) = controls::rich_tiles(ui, &tiles, 3) {
+        viewport.arm_place(kind, None);
     }
 }
 
@@ -529,39 +779,66 @@ fn camera_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let mode = app.pairing.camera.mode;
     let tip = format!("Camera mode: {}", mode.label());
     if let Some(_popup) = controls::menu(ui, "Camera", "Camera mode", &tip) {
-        if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-            ui.close_current_popup();
-            return;
-        }
-        if ui.menu_item("Frame map (Home)") {
-            actions.push(Action::FrameAll);
-        }
-        if ui.menu_item("Frame selection (F)") {
-            actions.push(Action::FocusSelected);
-        }
-        let mut speed = app.fly_speed();
-        ui.set_next_item_width(theme::TOOL_POPOVER_SLIDER);
-        if ui
-            .slider_config("Fly speed", MIN_SPEED, MAX_SPEED)
-            .display_format(
-                dear_imgui_rs::NumericFormat::new("%.1f u/s").expect("a valid float format"),
-            )
-            .flags(SliderFlags::LOGARITHMIC | SliderFlags::ALWAYS_CLAMP)
-            .build(&mut speed)
-        {
-            actions.push(Action::SetFlySpeed(speed));
-        }
-        ui.separator();
-        for choice in CameraMode::ALL {
-            if ui
-                .selectable_config(choice.label())
-                .selected(choice == mode)
-                .build()
-                && let Err(why) = Play::set_camera_mode(app, choice)
-            {
-                app.error(why);
-            }
-        }
+        camera_body(ui, app, actions);
+    }
+}
+
+/// The Camera list: the framing commands with their keys, the fly speed
+/// as a bar, and the camera modes as one segmented row.
+fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        ui.close_current_popup();
+        return;
+    }
+    #[derive(Clone, Copy)]
+    enum Frame {
+        Map,
+        Selection,
+    }
+    let rows: Vec<MenuRow<Frame>> = vec![
+        MenuRow::group("Frame"),
+        MenuItem::new(Frame::Map, "camera-frame-map", icon::MAP, "Frame map", "Fit the whole level in the view").shortcut("Home").row(),
+        MenuItem::new(Frame::Selection, "camera-frame-selection", icon::FOCUS, "Frame selection", "Fit the selection in the view")
+            .shortcut("F")
+            .row(),
+    ];
+    let labels: Vec<String> = CameraMode::ALL.iter().map(|m| format!("{} {}", camera_glyph(*m), m.label())).collect();
+    let width = controls::rich_width(ui, &rows).max(controls::segmented_width(ui, &labels));
+    match controls::rich_rows(ui, &rows, false) {
+        Some(Frame::Map) => actions.push(Action::FrameAll),
+        Some(Frame::Selection) => actions.push(Action::FocusSelected),
+        None => {}
+    }
+    theme::menu_group(ui, "Fly speed", width);
+    let mut speed = app.fly_speed();
+    ui.set_next_item_width(width);
+    if ui
+        .slider_config("##fly-speed", MIN_SPEED, MAX_SPEED)
+        .display_format(dear_imgui_rs::NumericFormat::new("%.1f u/s").expect("a valid float format"))
+        .flags(SliderFlags::LOGARITHMIC | SliderFlags::ALWAYS_CLAMP)
+        .build(&mut speed)
+    {
+        actions.push(Action::SetFlySpeed(speed));
+    }
+    ui.set_item_tooltip("How fast the free camera flies, in world units a second");
+    theme::menu_group(ui, "Mode", width);
+    let mode = app.pairing.camera.mode;
+    let at = CameraMode::ALL.iter().position(|m| *m == mode).unwrap_or(0);
+    let options: Vec<&str> = labels.iter().map(String::as_str).collect();
+    if let Some(i) = controls::segmented(ui, &options, "camera-mode", at)
+        && let Err(why) = Play::set_camera_mode(app, CameraMode::ALL[i])
+    {
+        app.error(why);
+    }
+}
+
+/// A camera mode's glyph on its segment.
+fn camera_glyph(mode: CameraMode) -> &'static str {
+    match mode {
+        CameraMode::Free => icon::MOVE,
+        CameraMode::Follow => icon::USERS,
+        CameraMode::Eyes => icon::EYE,
+        CameraMode::Game => icon::PLAY,
     }
 }
 

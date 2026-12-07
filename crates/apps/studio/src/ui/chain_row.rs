@@ -193,6 +193,7 @@ enum Tab {
     All,
     Campaign,
     Multiplayer,
+    Packages,
     Halo1,
     Shared,
 }
@@ -203,9 +204,15 @@ impl Tab {
             Self::All => "All",
             Self::Campaign => "Campaign",
             Self::Multiplayer => "Multiplayer",
+            Self::Packages => "Packages",
             Self::Halo1 => "Halo 1",
             Self::Shared => "Shared / UI",
         }
+    }
+
+    /// Whether the segment lists the packages under `<data>/maps`.
+    fn packages(self) -> bool {
+        matches!(self, Self::All | Self::Packages)
     }
 
     fn holds(self, section: Section) -> bool {
@@ -213,6 +220,7 @@ impl Tab {
             Self::All => true,
             Self::Campaign => section == Section::Halo2Campaign,
             Self::Multiplayer => section == Section::Halo2Multiplayer,
+            Self::Packages => false,
             Self::Halo1 => matches!(section, Section::Halo1Campaign | Section::Halo1Multiplayer),
             Self::Shared => section == Section::Shared,
         }
@@ -243,6 +251,10 @@ pub(super) fn level_picker(ui: &Ui, app: &mut App, state: &mut LevelPicker, pict
             let first = app.scenario_link();
             app.frame.chain.restore(first);
         }
+        Some(Pick::Package(key)) => {
+            app.frame.chain.restore(None);
+            app.dispatch(crate::app::Action::OpenPackageEntry(key));
+        }
         Some(Pick::Level(stem, halo1)) => {
             app.frame.chain.restore(None);
             app.dispatch(if halo1 {
@@ -261,6 +273,8 @@ enum Pick {
     Content,
     Back,
     Level(String, bool),
+    /// A package under `<data>/maps`, by its key.
+    Package(String),
 }
 
 /// The picker's search, segments and cards in the open popup.
@@ -276,9 +290,12 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     }
     theme::search(ui, "here-search", "Search levels", &mut state.query, 220.0);
     let entered = ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Enter);
-    let tabs: Vec<Tab> = [Tab::All, Tab::Campaign, Tab::Multiplayer, Tab::Halo1, Tab::Shared]
+    let packages = app.packages();
+    let tabs: Vec<Tab> = [Tab::All, Tab::Campaign, Tab::Multiplayer, Tab::Packages, Tab::Halo1, Tab::Shared]
         .into_iter()
-        .filter(|t| *t == Tab::All || rows.iter().any(|(s, _)| t.holds(*s)))
+        .filter(|t| {
+            *t == Tab::All || rows.iter().any(|(s, _)| t.holds(*s)) || (*t == Tab::Packages && !packages.is_empty())
+        })
         .collect();
     state.tab = state.tab.min(tabs.len().saturating_sub(1));
     if tabs.len() > 2 {
@@ -297,7 +314,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
         }
         ui.set_item_tooltip("Close the level and work on tags and packages in Content");
     }
-    if rows.is_empty() {
+    if rows.is_empty() && packages.is_empty() {
         ui.dummy([0.0, 8.0]);
         theme::empty_state(ui, theme::icon::DISC, "No levels yet", "Open a disc or a map to stand in a level");
         if pick.is_some() {
@@ -313,7 +330,17 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
                 && (query.is_empty() || m.label.to_lowercase().contains(&query) || m.stem.to_lowercase().contains(&query))
         })
         .collect();
-    if shown.is_empty() {
+    let shown_packages: Vec<_> = packages
+        .iter()
+        .filter(|p| {
+            tab.packages()
+                && (query.is_empty()
+                    || p.label().to_lowercase().contains(&query)
+                    || p.map.to_lowercase().contains(&query)
+                    || p.dir.to_lowercase().contains(&query))
+        })
+        .collect();
+    if shown.is_empty() && shown_packages.is_empty() {
         ui.dummy([0.0, 8.0]);
         theme::empty_state(ui, theme::icon::SEARCH, "No level matches", "Try another name or file name");
     }
@@ -360,11 +387,53 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
             ui.set_item_tooltip(controls::tooltip(&card.description));
         }
     }
-    if entered
-        && pick.is_none()
-        && let Some((_, m)) = shown.first()
-    {
-        pick = Some(Pick::Level(m.stem.to_owned(), m.halo1));
+    // Packages last, under their own label in All.
+    let opened = app.opened_package();
+    for (i, p) in shown_packages.iter().enumerate() {
+        if i == 0 && tab == Tab::All {
+            theme::menu_group(ui, "Packages", width);
+            column = 0;
+        }
+        if column > 0 {
+            ui.same_line();
+        }
+        column = (column + 1) % columns;
+        let key = p.key();
+        let on = opened == Some(key.as_str());
+        let id = format!("here-package-{key}");
+        let picture = app.package_picture(&p.dir).and_then(|pic| {
+            let texture = pictures.picture(gpu, &format!("level-picker-{id}"), pic)?;
+            Some((texture, crop(pic.width, pic.height)))
+        });
+        let kind = if p.halo1.is_some() {
+            "Converted Halo 1 map"
+        } else if p.derived {
+            "New map"
+        } else {
+            "Edit of a disc map"
+        };
+        let line = format!("{}.map \u{b7} {kind}", p.map);
+        let label = p.label();
+        let look = theme::MapCardLook {
+            picture: picture.map(|(t, (uv0, uv1))| (t, uv0, uv1)),
+            glyph: (theme::icon::PACKAGE, theme::level_tint(false, false)),
+            title: &label,
+            line: &line,
+            current: on,
+        };
+        if theme::map_card(ui, &format!("{label}###{id}"), &look) {
+            pick = Some(Pick::Package(key));
+        }
+        if let Some(description) = p.description.as_deref().filter(|d| !d.is_empty()) {
+            ui.set_item_tooltip(controls::tooltip(description));
+        }
+    }
+    if entered && pick.is_none() {
+        if let Some((_, m)) = shown.first() {
+            pick = Some(Pick::Level(m.stem.to_owned(), m.halo1));
+        } else if let Some(p) = shown_packages.first() {
+            pick = Some(Pick::Package(p.key()));
+        }
     }
     if pick.is_some() {
         ui.close_current_popup();

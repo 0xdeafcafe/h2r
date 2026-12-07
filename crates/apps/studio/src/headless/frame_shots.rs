@@ -282,10 +282,10 @@ fn the_frame_screens_render_with_one_shape() {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
         }
         h.step(&mut app, &Step::Click("###Camera mode".into(), Button::Left)).unwrap();
-        assert!(h.scene.find("Follow player").is_ok());
-        assert!(h.scene.find("Frame selection (F)").is_ok());
+        assert!(h.scene.find("###camera-mode-1").is_ok(), "Camera lists its modes as segments");
+        assert!(h.scene.find("###camera-frame-selection").is_ok());
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
-        assert!(h.scene.find("Frame selection (F)").is_err(), "Escape closes Camera");
+        assert!(h.scene.find("###camera-frame-selection").is_err(), "Escape closes Camera");
         h.step(&mut app, &Step::Click("###viewport-overlays".into(), Button::Left)).unwrap();
         assert!(app.layers.blockout_edges);
         for enabled in [false, true] {

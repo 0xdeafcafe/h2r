@@ -726,10 +726,6 @@ pub fn density(ui: &Ui, d: Density) -> DensityGuard {
 }
 /// The room kept clear at a tab strip's ends (the level's tab rows).
 pub const STRIP_EDGE: f32 = 6.0;
-/// A tool's popover: where its controls start after their labels, and how
-/// wide a slider is.
-pub const TOOL_POPOVER_LABEL: f32 = 90.0;
-pub const TOOL_POPOVER_SLIDER: f32 = 180.0;
 
 #[cfg(feature = "native")]
 pub fn link_colour(tone: LinkTone) -> [f32; 4] {
@@ -2800,6 +2796,9 @@ pub(crate) const MENU_ICON_COL: f32 = 28.0;
 pub(crate) const MENU_ICON_SIZE: f32 = 16.0;
 /// The room between a row's title and its shortcut or check.
 pub(crate) const MENU_GAP: f32 = 24.0;
+/// A setting row's switch.
+pub(crate) const MENU_SWITCH_W: f32 = 28.0;
+pub(crate) const MENU_SWITCH_H: f32 = 16.0;
 /// The widest a rich menu grows, popup padding included.
 pub(crate) const MENU_MAX_W: f32 = 420.0;
 /// The narrowest rich menu row.
@@ -2817,6 +2816,12 @@ pub(crate) struct MenuRowLook<'a> {
     pub current: bool,
     /// A toggle that is on: the check at the right.
     pub checked: bool,
+    /// The icon's ink (a type glyph's colour); dim at rest when None.
+    pub colour: Option<[f32; 4]>,
+    /// A setting's switch at the right, on or off.
+    pub switch: Option<bool>,
+    /// An option's value at the right, before a chevron ("" for none).
+    pub value: &'a str,
 }
 
 /// The line height of the caption font.
@@ -2833,10 +2838,13 @@ pub(crate) fn fit_caption(ui: &Ui, text: &str, max: f32) -> String {
 
 /// The room a rich row's right side takes: its shortcut and its check,
 /// with the gap before them.
-pub(crate) fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool) -> f32 {
+pub(crate) fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool, switch: bool) -> f32 {
     let mut w = 0.0;
     if !shortcut.is_empty() {
         w += caption_width(ui, shortcut);
+    }
+    if switch {
+        w += MENU_SWITCH_W + if shortcut.is_empty() { 0.0 } else { 8.0 };
     }
     if checked {
         w += ui.calc_text_size(icon::CHECK)[0] + if shortcut.is_empty() { 0.0 } else { 8.0 };
@@ -2862,10 +2870,15 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
     {
         let _icon = icon_size(ui, MENU_ICON_SIZE);
         let top = y + ((h - MENU_ICON_SIZE) * 0.5).round();
-        dl.add_text([x + MENU_PAD_X, top], ink(if strong { TEXT } else { DIM }), row.icon);
+        let colour = row.colour.unwrap_or(if strong { TEXT } else { DIM });
+        dl.add_text([x + MENU_PAD_X, top], ink(colour), row.icon);
     }
     let left = x + MENU_PAD_X + MENU_ICON_COL;
-    let trail = menu_row_trail(ui, row.shortcut, row.checked);
+    let trail = if row.value.is_empty() {
+        menu_row_trail(ui, row.shortcut, row.checked, row.switch.is_some())
+    } else {
+        ui.calc_text_size(row.value)[0] + 18.0 + MENU_GAP
+    };
     let room = (x + width - MENU_PAD_X - left).max(0.0);
     let line = ui.text_line_height();
     let cap = caption_line(ui);
@@ -2889,7 +2902,24 @@ pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) 
         dl.add_text([right, title_y], ink(ACCENT), icon::CHECK);
         right -= 8.0;
     }
-    if !row.shortcut.is_empty() {
+    if let Some(on) = row.switch {
+        right -= MENU_SWITCH_W;
+        let top = y + ((h - MENU_SWITCH_H) * 0.5).round();
+        let (a, b) = ([right, top], [right + MENU_SWITCH_W, top + MENU_SWITCH_H]);
+        let r = MENU_SWITCH_H * 0.5;
+        dl.add_rect(a, b, ink(if on { SELECT_HOVER } else { INPUT })).rounding(r).filled(true).build();
+        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(if hovered { BOX_HOVER } else { RULE_STRONG }))
+            .rounding(r)
+            .build();
+        let knob = [if on { b[0] - r } else { a[0] + r }, a[1] + r];
+        dl.add_circle(knob, r - 3.0, ink(if on { TEXT } else { DIM })).filled(true).build();
+        right -= 8.0;
+    }
+    if !row.value.is_empty() {
+        let w = ui.calc_text_size(row.value)[0];
+        chevron_on(&dl, [right - 5.0, text_top(ui, y, h) + line * 0.5], Chevron::Down, 8.0, DIM);
+        dl.add_text([right - 18.0 - w, text_top(ui, y, h)], ink(TEXT), row.value);
+    } else if !row.shortcut.is_empty() {
         let w = caption_width(ui, row.shortcut);
         caption_text(ui, &dl, [right - w, title_y + ((line - cap) * 0.5).round()], ink(FAINT), row.shortcut);
     }
@@ -2979,6 +3009,35 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     drop(dl);
     nav_ring(ui);
     clicked
+}
+
+/// An icon tile of a tile menu (`ui::controls::rich_tiles`): its size.
+pub(crate) const MENU_TILE_W: f32 = 104.0;
+pub(crate) const MENU_TILE_H: f32 = 76.0;
+pub(crate) const MENU_TILE_GAP: f32 = 6.0;
+
+/// An icon tile at the cursor: a large glyph in its ink over the title,
+/// the selected fill and an accent border when `current`. `label` is its
+/// ID. Whether it was clicked, and whether the title was cut to fit.
+pub(crate) fn menu_tile(ui: &Ui, label: &str, glyph: (&str, [f32; 4]), title: &str, current: bool) -> (bool, bool) {
+    let (w, h) = (MENU_TILE_W, MENU_TILE_H);
+    let (clicked, hovered, held) = press_box(ui, label, [w, h]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + w, y + h], Face::Bare, Press { selected: current, hovered, held });
+    let border = if current { ACCENT } else if hovered { CONTROL_BORDER_HOVER } else { CONTROL_BORDER };
+    dl.add_rect([x + 0.5, y + 0.5], [x + w - 0.5, y + h - 0.5], ink(border)).rounding(CONTROL_R).build();
+    {
+        let _icon = icon_size(ui, 24.0);
+        let size = ui.calc_text_size(glyph.0);
+        dl.add_text([(x + (w - size[0]) * 0.5).round(), y + 12.0], ink(glyph.1), glyph.0);
+    }
+    let shown = fit(ui, title, w - 12.0);
+    let tw = ui.calc_text_size(&shown)[0];
+    dl.add_text([(x + (w - tw) * 0.5).round(), y + h - 12.0 - ui.text_line_height()], ink(TEXT), &shown);
+    drop(dl);
+    nav_ring(ui);
+    (clicked, shown != title)
 }
 
 /// A title: SemiBold 16.

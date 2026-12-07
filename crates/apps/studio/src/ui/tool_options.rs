@@ -24,7 +24,11 @@ pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> boo
     }
     let hovered = ui.is_item_hovered();
     ui.set_item_tooltip("Tool options: nudge steps, gravity, snaps and random turns");
-    if let Some(_popup) = ui.begin_popup("tool-options") {
+    let popup = {
+        let _style = theme::popup_style(ui);
+        ui.begin_popup("tool-options")
+    };
+    if let Some(_popup) = popup {
         controls(ui, app, viewport);
     }
     hovered
@@ -47,71 +51,123 @@ pub(super) fn placement_group(ui: &Ui, app: &mut App, viewport: &mut ViewportVie
     }
 }
 
-fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
-    let o = &mut app.tool_options;
-    let _density = theme::density(ui, theme::Density::Compact);
-    let col = ui.cursor_pos()[0] + 108.0;
-    ui.align_text_to_frame_padding();
-    ui.text("Nudge");
-    ui.set_item_tooltip("Arrows move, PgUp and PgDn raise or lower. Hold Shift to turn");
-    ui.same_line_with_pos(col);
-    step_combo(ui, "nudge", " wu", &mut o.nudge, &NUDGE_STEPS);
-    ui.set_item_tooltip("Translation step");
-    ui.same_line();
-    step_combo(ui, "angle-nudge", "°", &mut o.angle_nudge, &ANGLE_NUDGE_STEPS);
-    ui.set_item_tooltip("Rotation step");
+/// A switch of the Options list.
+#[derive(Clone, Copy)]
+enum Flip {
+    Local,
+    Grid,
+    Angle,
+    Gravity,
+    Markers,
+    Normal,
+    Readout,
+    Transparent,
+}
 
-    ui.align_text_to_frame_padding();
-    ui.text("Handles");
-    ui.same_line_with_pos(col);
+/// The Options list (docs/apps/studio/design-standards.md, "Menus"): the nudge steps
+/// and the gizmo's handles, then every switch as a rich setting row under
+/// its group, the slope limit and the random turns last.
+pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
+    use super::controls::{MenuItem, MenuRow, rich_row, rich_width};
+    let switch = |key: Flip, id: &str, glyph: &'static str, title: &str, explain: &str, on: bool| {
+        MenuItem::new(key, id, glyph, title, explain).switch(on).row()
+    };
+    let o = &app.tool_options;
+    let placing: Vec<MenuRow<Flip>> = vec![
+        MenuRow::group("Placing"),
+        switch(Flip::Local, "options-local", icon::BOX, "Local axes", "The gizmo follows the placement, not the world", viewport.local),
+        switch(Flip::Grid, "options-grid-snap", icon::MAP, "Grid snap", "Moves land on grid steps", viewport.snap.grid),
+        switch(Flip::Angle, "options-angle-snap", icon::ROTATE, "Angle snap", "Turns land on angle steps", viewport.snap.angle),
+        switch(Flip::Gravity, "options-gravity", icon::MOVE, "Gravity", "A new or nudged entry rests on the surface below", o.gravity),
+    ];
+    let snapping: Vec<MenuRow<Flip>> = vec![
+        MenuRow::group("Snap new entries to"),
+        switch(Flip::Markers, "options-snap-markers", icon::CROSSHAIR, "Markers", "Near a placement's marker, it goes onto it", o.snap_markers),
+        switch(Flip::Normal, "options-snap-normal", icon::FOCUS, "Surface normal", "It tilts to the surface it lands on", o.snap_normal),
+    ];
+    let display: Vec<MenuRow<Flip>> = vec![
+        MenuRow::group("Display"),
+        switch(Flip::Readout, "options-readout", icon::SCROLL, "Viewport status line", "The pointer, camera and speed under the picture", o.readout),
+        switch(
+            Flip::Transparent,
+            "options-transparent",
+            icon::LAYERS,
+            "Transparent geometry",
+            "Draw glass, water and other blended surfaces",
+            app.layers.transparent_geometry,
+        ),
+    ];
+    let width = rich_width(ui, &placing).max(rich_width(ui, &snapping)).max(rich_width(ui, &display));
+    let _density = theme::density(ui, theme::Density::Compact);
+    let col = ui.cursor_pos()[0] + theme::MENU_PAD_X + theme::MENU_ICON_COL;
+
+    theme::menu_group(ui, "Nudge", width);
+    ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
+    step_combo(ui, "nudge", " wu", &mut app.tool_options.nudge, &NUDGE_STEPS);
+    ui.set_item_tooltip("Arrows move, PgUp and PgDn raise or lower: the translation step");
+    ui.same_line();
+    step_combo(ui, "angle-nudge", "\u{b0}", &mut app.tool_options.angle_nudge, &ANGLE_NUDGE_STEPS);
+    ui.set_item_tooltip("Shift turns: the rotation step");
+
+    theme::menu_group(ui, "Handles", width);
+    ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     let ops = [GizmoOp::Translate, GizmoOp::Rotate, GizmoOp::Scale];
     let active = ops.iter().position(|op| *op == viewport.op).unwrap_or(0);
     if let Some(i) = super::controls::segmented(ui, &["Move", "Rotate", "Scale"], "placement-gizmo", active) {
         viewport.op = ops[i];
     }
-    theme::checkbox(ui, "Local axes", &mut viewport.local);
-    ui.same_line_with_pos(col);
-    theme::checkbox(ui, "Grid snap", &mut viewport.snap.grid);
-    ui.same_line();
-    theme::checkbox(ui, "Angle snap", &mut viewport.snap.angle);
 
-    theme::checkbox(ui, "Gravity", &mut o.gravity);
-    ui.set_item_tooltip("A new entry, and a nudged one, rests on the surface below it");
-    ui.same_line_with_pos(col);
-    ui.align_text_to_frame_padding();
-    ui.text("Max slope");
-    ui.same_line();
+    let mut flips = Vec::new();
+    {
+        let spacing = ui.clone_style().item_spacing()[0];
+        let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 1.0]));
+        for row in placing.iter().chain(&snapping).chain(&display) {
+            match row {
+                MenuRow::Group(label) => theme::menu_group(ui, label, width),
+                MenuRow::Rule => theme::menu_rule(ui, width),
+                MenuRow::Item(item) => {
+                    if rich_row(ui, item, width) {
+                        flips.push(item.key);
+                    }
+                }
+            }
+        }
+    }
+    for flip in flips {
+        let o = &mut app.tool_options;
+        match flip {
+            Flip::Local => viewport.local = !viewport.local,
+            Flip::Grid => viewport.snap.grid = !viewport.snap.grid,
+            Flip::Angle => viewport.snap.angle = !viewport.snap.angle,
+            Flip::Gravity => o.gravity = !o.gravity,
+            Flip::Markers => o.snap_markers = !o.snap_markers,
+            Flip::Normal => o.snap_normal = !o.snap_normal,
+            Flip::Readout => o.readout = !o.readout,
+            Flip::Transparent => {
+                let mut layers = app.layers.clone();
+                layers.transparent_geometry = !layers.transparent_geometry;
+                app.dispatch(Action::SetLayers(layers));
+            }
+        }
+    }
+
+    theme::menu_group(ui, "Gravity's slope limit", width);
+    ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
+    let o = &mut app.tool_options;
     if theme::number_f32(ui, "max-nudge-slope", &mut o.max_slope, 48.0, 0.5, 1) {
         o.max_slope = if o.max_slope.is_finite() { o.max_slope.clamp(0.0, 90.0) } else { 45.0 };
     }
     ui.set_item_tooltip("With gravity, a nudge onto a surface steeper than this is refused");
     ui.same_line();
-    ui.text_disabled("°");
+    ui.text_disabled("\u{b0}");
 
-    ui.align_text_to_frame_padding();
-    ui.text("Snap to");
-    ui.same_line_with_pos(col);
-    theme::checkbox(ui, "Markers", &mut o.snap_markers);
-    ui.set_item_tooltip("A new entry near a placement's marker goes onto it");
-    ui.same_line();
-    theme::checkbox(ui, "Normal", &mut o.snap_normal);
-    ui.set_item_tooltip("A new entry tilts to the surface's normal");
-
-    ui.align_text_to_frame_padding();
-    ui.text("Random on create");
-    ui.same_line_with_pos(col);
+    theme::menu_group(ui, "Random turn on create", width);
+    ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     for (axis, name) in ["Yaw", "Pitch", "Roll"].into_iter().enumerate() {
         if axis != 0 {
             ui.same_line();
         }
         theme::checkbox(ui, &format!("{name}##random-{axis}"), &mut o.random[axis]);
-    }
-    theme::checkbox(ui, "Viewport status line", &mut o.readout);
-    let mut transparent = app.layers.transparent_geometry;
-    if theme::checkbox(ui, "Transparent geometry", &mut transparent) {
-        let mut layers = app.layers.clone();
-        layers.transparent_geometry = transparent;
-        app.dispatch(Action::SetLayers(layers));
     }
 }
 

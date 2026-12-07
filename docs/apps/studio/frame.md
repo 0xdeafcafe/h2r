@@ -112,6 +112,7 @@ Bar controls use one helper per kind. The standard specifies their colours, stat
 | Breadcrumb, tab, segmented control | Follow the editor path, switch documents or choose a view | `breadcrumb`, `crumb_separator`, `document_tab`, `tab`, `segmented` |
 | Action | Perform the named verb immediately | `ghost` on bars, `primary_action_off` for the scenario run command, `action` in forms |
 | Menu | Open a list | `menu`, `status_menu`, `field_menu` for inspector values |
+| Rich menu | A menu of commands, settings and options, each row with its icon, title, explainer and shortcut ([Menus](design-standards.md#menus)) | `rich_menu`, `rich_rows`, `rich_row`, `rich_tiles` |
 | Picker | Open a dialog or placement chooser | `picker` |
 | Status | Read the current state | `readout` |
 | Toggle | Turn a setting on or off | `toggle`, `switch` |
@@ -149,24 +150,50 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its game and name (`here-h1-beavercreek`), as two games share names.
 
-**Open level** (`ui/document_tabs.rs`) opens the grouped level picker
-(`ui/chain_row.rs`) from the end of the document strip. The menu lists
-**Content** followed by the available levels.
+**Open level** (`ui/document_tabs.rs`) opens the level picker
+(`ui/chain_row.rs` `level_picker`) from the end of the document strip:
 
-It groups the levels under Halo 2
-campaign (in play order), Halo 2 multiplayer, Halo 1 campaign, Halo 1
-multiplayer and Shared / UI, the title as the text and the file name dimmed. It
-is 420 points wide and as tall as its rows need, up to 80 % of the window, then
-scrolls. A click on the open level goes back to its scenario. Picking
-another level opens it and selects its scenario, the root of the level,
-in the tag tree.
+```text
++-----------------------------------------------------------------------+
+| [Search levels]  All  Campaign  Multiplayer  Packages  Halo 1  Shared |
+|                                                        Close level    |
+| HALO 2 CAMPAIGN                                                       |
+| +-----------+ +-----------+ +-----------+ +-----------+               |
+| | picture   | | picture   | | picture   | | glyph     |               |
+| | Armory    | | Cairo     | | Outskirts | | Metropolis|               |
+| | 01a.map · | | 01b.map · | | 03a.map · | | 03b.map · |               |
+| +-----------+ +-----------+ +-----------+ +-----------+               |
++-----------------------------------------------------------------------+
+```
+
+| Part | What it does |
+|---|---|
+| Search | filters by title and file name (a package's name, map and directory); Enter opens the first card shown |
+| Segments | **All**, **Campaign** and **Multiplayer** (Halo 2), **Packages** (the packages under `<data>/maps`, yours and converted Halo 1 maps), **Halo 1** and **Shared / UI**; a segment with nothing in it is not drawn. **All** lists each group under its label, packages last |
+| Cards | 168 pt wide, four to a line: the map's picture from its card (a package's `[package] image`) or its kind's tinted glyph, its name, then its file and kind. The open level or package has the accent border. A description is the card's tooltip |
+| Close level | closes the level and stands in Content |
+
+Campaigns sort in play order, the rest by title. A click on the open level
+goes back to its scenario; another card opens its level (or its package,
+`Action::OpenPackageEntry`) and selects its scenario in the tag tree. The
+picker is as tall as its cards need, up to 80 % of the window, then scrolls.
 
 ## Opening a level
 
 The scenario viewport frames the open map and takes the full height of its pane.
 The initial split gives it 75 percent of the editing width.
 
-Select, Move, Rotate and Add placement share its toolbar. Camera opens the camera controls and View opens the layer list. More holds secondary tools and overflow.
+Select, Move, Rotate and Add placement share its toolbar. The menus at its
+right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
+`ui/layers.rs`):
+
+| Menu | Holds |
+|---|---|
+| **Camera** | Frame map (Home) and Frame selection (F); the fly speed; the mode (Free, Follow player, Player's eyes, Game camera) as segments |
+| **View** | Shading as segments; the layer presets; Block-out settings (construction grid, edges, scale guides, plan, grid step) while Block-out is on; X-ray and All labels; then every layer as a switch row in its type's ink with its count, by group. Right-click a placement or volume layer to Solo it; a placement dragged onto a layer's row moves it there |
+| **More** | Find and add (Find placements and BSPs in a narrow pane, Add placement, Add map text, New map tag), then the tools the strip had no room for under Block-out, Select and transform, Precision, Edit and View. A tool's row shows its state (its key, a switch, or its value); Snap, Tool options, Add placement, View, Camera and Brush open their lists over More |
+| **Add placement** | a tile menu of the placeable kinds in their type glyphs; a refused kind fades with its reason |
+| **Snap** and **Options** | switch rows for grid and angle snap with their steps; Options' nudge steps, handles, placing and display switches, slope limit and random turns |
 
 **Run mission** or **Start round** starts the test from the scenario. The session
 menu in the global bar carries pause, resume and stop controls across tabs.
@@ -217,8 +244,10 @@ picture runs flush to the pane's left, right and bottom edges under a 34 pt
 strip (8 pt in, 4 pt above and below its row).
 
 **Find placements** or Cmd/Ctrl+F opens the searchable list of placements and
-volumes over the viewport. Use **Switch BSP** in the BSP menu to frame another
-BSP. Double-click a BSP row or a surface to enter geometry editing.
+volumes over the viewport, in the menus' popup look. The BSP menu lists each
+BSP as a rich row under **Switch BSP** (its clusters and faces, the open one
+current) and **Draw BSP switch volume…**, then the area picker. Double-click
+a BSP row or a surface to enter geometry editing.
 
 **New tag…** in the Tags home creates a tag source scoped to all maps.
 **New map tag…** in the viewport’s **More** menu scopes it to the open Halo 2
