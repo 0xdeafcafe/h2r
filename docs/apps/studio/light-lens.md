@@ -181,8 +181,8 @@ Under the game's Lighting with a native world the viewport draws the time of
 day through the game's frame graph (`viewport/level.rs`, [frame.md](frame.md),
 "One World"): the sun at the hour or angles, the moon, the atmosphere, the
 clouds and the volumes are the game's passes, with the Lighting the Environment
-chose. The one-pass preview below remains the picture of the editor's Flat,
-Lightmap only and Collision views and of a map with no native world.
+chose. The one-pass preview below remains the picture of a map with no
+native world and of a window with no device context.
 
 Studio's older preview draws the time of day on the level, with no game:
 the sun on the map's world (`day_cycle::World::sun_at`, the world from the

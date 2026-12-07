@@ -68,6 +68,7 @@ pub mod clouds_style;
 pub mod clouds_view;
 pub mod sky_tags;
 pub mod world_tag;
+pub mod world_view;
 pub mod environment;
 pub mod environment_undo;
 pub mod sky3d;
@@ -308,8 +309,12 @@ pub enum Action {
     SetLayers(Layers),
     /// Block-out mode's grid, in units (the View menu's).
     BlockoutGrid(u16),
-    /// The viewport's Lighting mode (docs/apps/studio/editor.md).
+    /// The viewport's Lighting mode (docs/apps/studio/editor.md). A debug
+    /// look is refused in the render view ([`world_view::WorldView::allows`]).
     SetLighting(scenario_edit::native_view::Lighting),
+    /// The World's view: Render (the game's renderer only) or Edit
+    /// (docs/apps/studio/frame.md, "One World"). Render shows the Game look.
+    SetWorldView(world_view::WorldView),
     /// File > New map: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -864,8 +869,12 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
-    /// What the viewport's level shows: the Lighting menu's mode.
+    /// What the viewport's level shows: the Lighting menu's mode. Always
+    /// Game in the render view.
     pub lighting: scenario_edit::native_view::Lighting,
+    /// The World's view: Render (the game's renderer only, the default)
+    /// or Edit (the debug looks; `app::world_view`).
+    pub world_view: world_view::WorldView,
     /// The placements `tag.uses highlight` outlines in the viewport
     /// (a square on the ground each), until the next highlight or
     /// selection.
@@ -1101,6 +1110,7 @@ impl App {
             tool_options: Default::default(),
             place_tools: Default::default(),
             lighting: Default::default(),
+            world_view: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,
             new_map: None,
@@ -1636,7 +1646,14 @@ impl App {
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
-            Action::SetLighting(lighting) => self.lighting = lighting,
+            Action::SetLighting(lighting) => match self.world_view.allows(lighting) {
+                Ok(()) => self.lighting = lighting,
+                Err(why) => self.error(why),
+            },
+            Action::SetWorldView(view) => {
+                self.world_view = view;
+                self.lighting = view.shown(self.lighting);
+            }
             Action::NewMap { title, kind, template } => {
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)
