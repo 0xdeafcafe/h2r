@@ -123,6 +123,7 @@ dependencies = [
  "sim-objects",
  "sim-state",
  "snapshot",
+ "tag-defs-data",
  "tags",
  "timeline",
  "tracing",
@@ -838,6 +839,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
 ]
@@ -917,6 +919,7 @@ dependencies = [
  "sim-bridge",
  "sim-state",
  "snapshot",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "timeline",
@@ -1348,6 +1351,7 @@ dependencies = [
  "studio-proto",
  "symbols",
  "syn 2.0.119",
+ "tag-defs-data",
  "tags",
  "tempfile",
  "time",
@@ -1493,6 +1497,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sim-bench",
+ "tag-defs-data",
  "tags",
  "time",
  "toml 0.9.12+spec-1.1.0",
@@ -1560,6 +1565,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "studio-proto",
+ "tag-defs-data",
  "tags",
  "tempfile",
  "timeline",
@@ -1591,6 +1597,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "sim-bench",
+ "tag-defs-data",
  "tags",
  "ureq",
  "vfs",
@@ -1631,7 +1638,9 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "shaders",
+ "tag-defs-data",
  "tags",
+ "tags-material",
  "time",
  "tokio",
  "toml 0.9.12+spec-1.1.0",
@@ -1789,6 +1798,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
@@ -3046,6 +3056,7 @@ dependencies = [
  "pathfind",
  "scenario-edit",
  "serde",
+ "tag-defs-data",
  "tags",
  "vfs",
 ]
@@ -3187,6 +3198,7 @@ dependencies = [
  "game-markers",
  "map",
  "scenario-edit",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
 ]
@@ -3646,6 +3658,7 @@ dependencies = [
  "sim-bridge",
  "sim-state",
  "tags",
+ "tags-material",
  "timeline",
  "variants",
  "vfs",
@@ -3690,6 +3703,7 @@ dependencies = [
  "sim-state",
  "sim-world",
  "superbounce",
+ "tag-defs-data",
  "tags",
  "timeline",
  "variants",
@@ -3727,6 +3741,7 @@ dependencies = [
  "settings",
  "sim-bench",
  "superbounce",
+ "tag-defs-data",
  "tags",
  "timeline",
  "variants",
@@ -4127,6 +4142,7 @@ dependencies = [
  "lewton",
  "map",
  "png",
+ "tag-defs-data",
  "tags",
  "tempfile",
  "thiserror 2.0.21",
@@ -4151,6 +4167,7 @@ dependencies = [
  "pathfind",
  "scenario-edit",
  "sim-script",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "xbe",
@@ -4185,7 +4202,9 @@ dependencies = [
  "serde",
  "serde_yaml_ng",
  "shaders",
+ "tag-defs-data",
  "tags",
+ "tags-material",
  "tempfile",
  "thiserror 2.0.21",
  "xbe",
@@ -4222,7 +4241,9 @@ dependencies = [
  "mopp",
  "scenario-edit",
  "sha2 0.10.9",
+ "tag-defs-data",
  "tags",
+ "tags-material",
  "tempfile",
  "thiserror 2.0.21",
  "variants",
@@ -4246,6 +4267,7 @@ dependencies = [
  "naga",
  "native-render",
  "tags",
+ "tags-material",
  "wgpu",
 ]
 
@@ -4273,6 +4295,7 @@ dependencies = [
  "runtime",
  "sim-bridge",
  "sim-world",
+ "tag-defs-data",
  "tags",
 ]
 
@@ -4304,6 +4327,7 @@ dependencies = [
  "map",
  "serde",
  "sha2 0.10.9",
+ "tag-defs-data",
  "tags",
  "tempfile",
  "thiserror 2.0.21",
@@ -4329,6 +4353,8 @@ dependencies = [
  "h1-assets",
  "h1-contract",
  "h1-map",
+ "tag-defs-data",
+ "tags",
  "xiso",
 ]
 
@@ -4377,6 +4403,8 @@ dependencies = [
  "sha2 0.10.9",
  "sim-bench",
  "subtle",
+ "tag-defs-data",
+ "tags",
  "toml 0.9.12+spec-1.1.0",
 ]
 
@@ -4409,7 +4437,9 @@ dependencies = [
  "sound-clips",
  "studio-proto",
  "superbounce",
+ "tag-defs-data",
  "tags",
+ "tags-material",
  "ureq",
  "variants",
  "vfs",
@@ -4430,6 +4460,7 @@ dependencies = [
  "serde",
  "serde_json",
  "studio-proto",
+ "tag-defs-data",
  "tags",
  "xbe",
  "xiso",
@@ -4465,6 +4496,7 @@ dependencies = [
  "h1-store",
  "h3-map",
  "map",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "xma",
@@ -4490,6 +4522,7 @@ dependencies = [
  "mopp",
  "native-render",
  "png",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "wgpu",
@@ -4708,6 +4741,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tag-defs-data",
+ "tags",
  "thiserror 2.0.21",
  "ureq",
  "vfs",
@@ -4758,6 +4793,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sim-collision",
+ "tag-defs-data",
  "tags",
 ]
 
@@ -4844,6 +4880,7 @@ dependencies = [
  "map",
  "png",
  "scenario-edit",
+ "tag-defs-data",
  "tags",
  "xiso",
 ]
@@ -4859,6 +4896,7 @@ dependencies = [
  "map",
  "scenario-edit",
  "serde_json",
+ "tag-defs-data",
  "tags",
  "xbe",
  "xiso",
@@ -4873,7 +4911,9 @@ dependencies = [
  "map",
  "serde",
  "serde_yaml_ng",
+ "tag-defs-data",
  "tags",
+ "tags-material",
 ]
 
 [[package]]
@@ -6302,6 +6342,7 @@ dependencies = [
  "serde_yaml_ng",
  "shaders",
  "tags",
+ "tags-material",
  "timeline",
  "wgpu",
  "xbe",
@@ -8146,6 +8187,7 @@ dependencies = [
  "sim-objects",
  "sim-players",
  "tags",
+ "tags-material",
  "timeline",
  "ui-prim",
  "xiso",
@@ -8668,6 +8710,7 @@ dependencies = [
  "serde_json",
  "shaders",
  "tags",
+ "tags-material",
  "thiserror 2.0.21",
  "timeline",
  "toml 0.9.12+spec-1.1.0",
@@ -9299,6 +9342,7 @@ name = "sim-tags"
 version = "0.1.0"
 dependencies = [
  "sim-core",
+ "tag-defs-data",
  "tags",
 ]
 
@@ -9724,6 +9768,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
 ]
@@ -9922,7 +9967,9 @@ dependencies = [
  "starter-map",
  "studio-proto",
  "superbounce",
+ "tag-defs-data",
  "tags",
+ "tags-material",
  "tempfile",
  "term-core",
  "term-keys",
@@ -9956,6 +10003,8 @@ version = "0.1.0"
 dependencies = [
  "dear-imgui-rs",
  "studio",
+ "tag-defs-data",
+ "tags",
  "wasm-bindgen",
 ]
 
@@ -10046,10 +10095,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tag-defs-data"
+version = "0.1.0"
+
+[[package]]
 name = "tag-names"
 version = "0.1.0"
 dependencies = [
  "quick-xml 0.41.0",
+ "tag-defs-data",
  "tags",
 ]
 
@@ -10061,8 +10115,17 @@ dependencies = [
  "flate2",
  "map",
  "sha2 0.10.9",
+ "tag-defs-data",
  "thiserror 2.0.21",
  "xiso",
+]
+
+[[package]]
+name = "tags-material"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tags",
 ]
 
 [[package]]
@@ -11410,6 +11473,8 @@ dependencies = [
  "runtime",
  "serde_json",
  "settings",
+ "tag-defs-data",
+ "tags",
  "timeline",
  "vfs",
  "wasm-bindgen",
@@ -12243,6 +12308,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sound-edit",
+ "tag-defs-data",
  "tags",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",

@@ -56,6 +56,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:quick-xml",
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
     ],
 )

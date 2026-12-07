@@ -108,6 +108,7 @@ workspace_test(
         "//crates/formats/map:map",
         "//crates/formats/pogo:pogo",
         "//crates/formats/settings:settings",
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
         "//crates/formats/variants:variants",
         "//crates/hooking/guest-layout:guest-layout",
