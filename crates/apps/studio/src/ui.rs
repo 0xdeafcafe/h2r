@@ -32,6 +32,7 @@ mod light_sky;
 pub(crate) mod clouds_editor;
 pub mod library;
 pub mod tag_tree;
+mod tags_side;
 mod source_view;
 mod new_tag;
 mod text;

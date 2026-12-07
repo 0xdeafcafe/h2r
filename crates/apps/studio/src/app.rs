@@ -126,6 +126,7 @@ pub mod sound_edit;
 pub mod sound_import;
 pub mod bitmap_import;
 pub mod tag_tree;
+pub mod tags_side;
 pub mod textures;
 pub mod texture_editor;
 pub mod ui_screens;
@@ -998,6 +999,11 @@ pub struct App {
     /// The bitmap preview of the open map's document (the browsed map's
     /// is its own): the tag and the picture, or why there is none.
     tag_preview: Option<(map::TagId, Result<std::sync::Arc<map_pack::Picture>, String>)>,
+    /// The levels last opened, for the Tags home's Continue (`app::tags_side`).
+    recent_levels: tags_side::RecentLevels,
+    /// A level is being opened by [`Action::OpenContent`], whose own `SelectMap`
+    /// is not a second one to remember.
+    recent_nested: bool,
     /// What the last tag export and import did, for the agent API.
     pub(crate) last_tag_export: Option<(PathBuf, tag_bundle::ExportReport)>,
     pub(crate) last_tag_import: Option<tag_bundle::ImportReport>,
@@ -1159,6 +1165,8 @@ impl App {
             nav: NavHistory::default(),
             doc_trail: Default::default(),
             tag_preview: None,
+            recent_levels: Default::default(),
+            recent_nested: false,
             last_tag_export: None,
             last_tag_import: None,
             audition: Default::default(),
@@ -1586,7 +1594,16 @@ impl App {
         }
         match action {
             Action::OpenSource(path) => self.open_source(&path),
-            Action::OpenContent { kind, path, map } => self.open_content(kind, &path, &map),
+            Action::OpenContent { kind, path, map } => {
+                self.remember_level(tags_side::Opened::of(&level_catalog::OpenWith::Content {
+                    kind,
+                    path: path.clone(),
+                    map: map.clone(),
+                }));
+                self.recent_nested = true;
+                self.open_content(kind, &path, &map);
+                self.recent_nested = false;
+            }
             Action::InstallContent(id) => {
                 if let Err(e) = self.content_install(&id) {
                     self.error(format!("install: {e}"));
@@ -1596,7 +1613,12 @@ impl App {
             Action::SelectMap(name)
                 if self.loaded.as_deref() == Some(name.as_str())
                     && self.opened_package.is_none() => {}
-            Action::SelectMap(name) => self.select_map(&name),
+            Action::SelectMap(name) => {
+                if !tag_browse::opens_as_tags(&name) {
+                    self.remember_level(tags_side::Opened::Select(name.clone()));
+                }
+                self.select_map(&name)
+            }
             Action::Save => {
                 self.push_bitmap_changes();
                 self.save_map();
@@ -1622,7 +1644,10 @@ impl App {
             Action::PickEditTarget => self.edits.open_picker(),
             Action::OpenPackageEntry(key) => self.open_package_entry(&key),
             Action::OpenMapPack(key) => self.open_pack_map(&key),
-            Action::SelectHalo1Map(name) => self.select_halo1_map(&name),
+            Action::SelectHalo1Map(name) => {
+                self.remember_level(tags_side::Opened::Halo1(name.clone()));
+                self.select_halo1_map(&name)
+            }
             Action::SetOverlay(on) => self.layers.set(LayerId::Halo1, on),
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),

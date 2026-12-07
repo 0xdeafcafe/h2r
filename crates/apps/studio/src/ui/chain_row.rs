@@ -148,14 +148,19 @@ pub(super) fn maps_popup(
         }
         Some(Pick::Level(open)) => {
             app.frame.chain.restore(None);
-            app.dispatch(match open {
-                OpenWith::Content { kind, path, map } => crate::app::Action::OpenContent { kind, path, map },
-                OpenWith::SelectHalo1(stem) => crate::app::Action::SelectHalo1Map(stem),
-                OpenWith::Select(stem) => crate::app::Action::SelectMap(stem),
-            });
+            app.dispatch(open_action(open));
         }
         Some(Pick::Import(id)) => app.dispatch(crate::app::Action::InstallContent(id)),
         None => {}
+    }
+}
+
+/// The action that opens a level.
+pub(super) fn open_action(open: OpenWith) -> crate::app::Action {
+    match open {
+        OpenWith::Content { kind, path, map } => crate::app::Action::OpenContent { kind, path, map },
+        OpenWith::SelectHalo1(stem) => crate::app::Action::SelectHalo1Map(stem),
+        OpenWith::Select(stem) => crate::app::Action::SelectMap(stem),
     }
 }
 
@@ -251,6 +256,20 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     pick
 }
 
+/// The glyph and tint a level card shows when it has no picture.
+pub(super) fn entry_glyph(e: &Entry<'_>) -> (&'static str, [f32; 4]) {
+    match &e.what {
+        What::Import { .. } => (theme::icon::PLUS, theme::ACCENT),
+        What::Package(_) => (theme::icon::PACKAGE, theme::level_tint(false, false)),
+        What::Unsupported(_) | What::Locked(_) => (theme::icon::DISC, theme::level_tint(false, false)),
+        What::Open(_) => match e.mode {
+            level_sources::Mode::Campaign => (theme::icon::MAP, theme::level_tint(true, false)),
+            level_sources::Mode::Multiplayer => (theme::icon::SWORDS, theme::level_tint(false, true)),
+            level_sources::Mode::Shared => (theme::icon::LAYERS, theme::level_tint(false, false)),
+        },
+    }
+}
+
 /// What a click on `e` asks for.
 fn entry_pick(e: &Entry<'_>) -> Option<Pick> {
     match &e.what {
@@ -268,16 +287,7 @@ fn card(ui: &Ui, e: &Entry<'_>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> 
         let texture = pictures.picture(gpu, &format!("level-picker-{}", e.id), pic)?;
         Some((texture, crop(pic.width, pic.height)))
     });
-    let (glyph, tint) = match &e.what {
-        What::Import { .. } => (theme::icon::PLUS, theme::ACCENT),
-        What::Package(_) => (theme::icon::PACKAGE, theme::level_tint(false, false)),
-        What::Unsupported(_) | What::Locked(_) => (theme::icon::DISC, theme::level_tint(false, false)),
-        What::Open(_) => match e.mode {
-            level_sources::Mode::Campaign => (theme::icon::MAP, theme::level_tint(true, false)),
-            level_sources::Mode::Multiplayer => (theme::icon::SWORDS, theme::level_tint(false, true)),
-            level_sources::Mode::Shared => (theme::icon::LAYERS, theme::level_tint(false, false)),
-        },
-    };
+    let (glyph, tint) = entry_glyph(e);
     let off = matches!(e.what, What::Locked(_) | What::Unsupported(_));
     let _off = ui.begin_disabled_with_cond(off);
     let look = theme::MapCardLook {
@@ -300,7 +310,7 @@ fn card(ui: &Ui, e: &Entry<'_>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> 
 
 /// The UVs that crop a `w` by `h` picture to the card's thumbnail,
 /// centred.
-fn crop(w: u32, h: u32) -> ([f32; 2], [f32; 2]) {
+pub(super) fn crop(w: u32, h: u32) -> ([f32; 2], [f32; 2]) {
     let want = (theme::MAP_CARD_W - 8.0) / (theme::MAP_CARD_THUMB_H - 4.0);
     let have = w.max(1) as f32 / h.max(1) as f32;
     if have > want {
