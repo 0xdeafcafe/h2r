@@ -121,7 +121,7 @@ pub(super) fn draw(
             ui.same_line();
             game_types_menu(ui, app, actions);
             ui.same_line();
-            engine_menu(ui, actions);
+            engine_menu(ui, app, actions);
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
             let crumbs = if app.frame.home {
                 Vec::new()
@@ -165,10 +165,10 @@ pub(super) fn draw(
                 ui.set_cursor_pos([link_start, ((theme::BAR - height) * 0.5).round()]);
                 controls::status_menu(ui, view.tone, label, "link-pill", LINK_POPUP)
             };
-            // The session menu holds pairing, the Engine bench and waiting patches.
+            // The session menu holds the engine controls; the bench and patches are in the Engine menu.
             match &view.why {
                 Some(why) => ui.set_item_tooltip(controls::tooltip(why)),
-                None => ui.set_item_tooltip("Engine: pairing, the Engine bench and waiting patches"),
+                None => ui.set_item_tooltip("The engine link: controls, aim selection and sending edits"),
             }
             play.session_menu(ui, app, &view, clicked);
         });
@@ -209,14 +209,28 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
 }
 
-fn engine_menu(ui: &Ui, actions: &mut Vec<Action>) {
-    let picked = controls::rich_menu(ui, "Engine", "bar-engine", "VR, UI screens and the HUD: the game's own parts", || {
-        vec![bar_row("engine-vr").row(), bar_row("engine-ui").row(), bar_row("engine-hud").row()]
+fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let picked = controls::rich_menu(ui, "Engine", "bar-engine", "The engine's parts, its bench and its waiting patches", || {
+        let no_level = (!app.session.is_open()).then_some("Open a level first: the engine shows that level");
+        vec![
+            MenuRow::group("Parts"),
+            bar_row("engine-vr").row(),
+            bar_row("engine-ui").row(),
+            bar_row("engine-hud").row(),
+            MenuRow::group("Running engine"),
+            bar_row("engine-bench").off(no_level).row(),
+            bar_row("engine-patches").off(no_level).row(),
+        ]
     });
     match picked {
         Some("engine-vr") => actions.push(Action::OpenEngineVr),
         Some("engine-ui") => actions.push(Action::SetTool(crate::app::ToolKind::UiScreens)),
         Some("engine-hud") => actions.push(Action::SetTool(crate::app::ToolKind::Hud)),
+        Some("engine-bench") => actions.push(Action::OpenEngineBench),
+        Some("engine-patches") => {
+            app.pairing.open_pending = true;
+            super::open_panel(app, "patches");
+        }
         _ => {}
     }
 }

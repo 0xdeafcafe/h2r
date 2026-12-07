@@ -475,6 +475,8 @@ pub enum Action {
     /// Show another tool.
     SetTool(ToolKind),
     OpenEngineVr,
+    /// The Engine bench (render passes and frame timing), from the Engine menu.
+    OpenEngineBench,
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -1573,7 +1575,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1916,6 +1918,15 @@ impl App {
                 self.frame.peek = None;
                 self.frame.chain.open(frame::Link {
                     address: graph::Address::Other { kind: "game".into(), rest: "vr".into() },
+                    lens: "primary".into(),
+                    selection: None,
+                    scope: frame::Scope::Everywhere,
+                });
+            }
+            Action::OpenEngineBench => {
+                self.frame.peek = None;
+                self.frame.chain.open(frame::Link {
+                    address: graph::Address::Other { kind: "game".into(), rest: "session".into() },
                     lens: "primary".into(),
                     selection: None,
                     scope: frame::Scope::Everywhere,
