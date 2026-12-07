@@ -199,13 +199,13 @@ fn a_vehicle_takes_halo_3_seats_drive_and_points_over_the_template() {
     let Some(Val::Block(seats)) = r.at("seats") else { panic!("seats") };
     assert_eq!(seats.len(), 2);
     assert!(matches!(seats[0].get("label"), Some(Val::String(Str::Text(m))) if m == "mongoose_d"));
-    assert_eq!(seats[0].get("flags"), Some(&Val::Flags(1 << 2)));
-    assert_eq!(seats[1].get("flags"), Some(&Val::Flags(0)));
+    assert_eq!(seats[0].get("flags"), Some(&Val::Flags(1 << 2 | 1 << 30)), "the driver carries prevents weapon stowing, no allows weapons");
+    assert_eq!(seats[1].get("flags"), Some(&Val::Flags(1 << 25)));
     assert!(matches!(seats[0].get("unit_hud_interface"), Some(Val::Block(b)) if b.len() == 1), "the driver keeps the HUD");
     assert!(matches!(seats[1].get("unit_hud_interface"), Some(Val::Block(b)) if b.is_empty()));
     assert_eq!(seats[0].get("invisible_seat_region_index"), Some(&Val::Int(2)));
     assert_eq!(seats[1].get("invisible_seat_region_index"), Some(&Val::Int(-1)));
-    assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d)") && l.contains("prevents weapon stowing")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d)") && l.contains("prevents weapon stowing") && l.contains("carried")), "{losses:?}");
     assert!(losses.iter().any(|l| l.contains("seat 1 (mongoose_p)") && l.contains("closes early opens late")), "{losses:?}");
     // Friction point: material and region by name.
     assert_eq!(r.at("friction_points[0].collision_material_index"), Some(&Val::Int(1)));
@@ -774,14 +774,26 @@ fn disc_riverworld_hornet_and_chopper_convert_with_the_extension() {
 }
 
 #[test]
-fn seat_flags_keep_bits_0_to_18_and_name_the_rest() {
+fn seat_flags_keep_bits_0_to_18_and_carry_the_rest() {
     // Driver, gunner, allow-AI-noncombatants and boarding are kept as they are.
     let kept = (1 << 2) | (1 << 3) | (1 << 10) | (1 << 11) | (1 << 18);
-    assert_eq!(seat_flags(kept | 1 << 22 | 1 << 24, -1), (kept, vec!["allows exit and detach", "exits to ground"]));
+    assert_eq!(
+        seat_flags(kept | 1 << 22 | 1 << 24, -1),
+        (kept | 1 << 22 | 1 << 24, vec!["allows exit and detach", "exits to ground"])
+    );
     // A seat naming a boarding target is a boarding seat.
     assert_eq!(seat_flags(1 << 2, 1), (1 << 2 | SEAT_BOARDING, vec![]));
     assert_eq!(seat_flags(0, 0).0, SEAT_BOARDING);
     assert_eq!(seat_flags(0, -1), (0, vec![]));
+}
+
+#[test]
+fn a_passenger_that_prevents_stowing_allows_weapons_and_a_driver_does_not() {
+    let (passenger, names) = seat_flags(1 << 30 | 1 << 20, -1);
+    assert_eq!(passenger, 1 << 30 | 1 << 20 | SEAT_ALLOWS_WEAPONS);
+    assert_eq!(names, vec!["melee instant killable", "prevents weapon stowing"]);
+    assert_eq!(seat_flags(1 << 30 | 1 << 2, -1).0 & SEAT_ALLOWS_WEAPONS, 0, "driver");
+    assert_eq!(seat_flags(1 << 30 | 1 << 3, -1).0 & SEAT_ALLOWS_WEAPONS, 0, "gunner");
 }
 
 #[test]

@@ -226,16 +226,19 @@ pub const SEAT_FIELDS: &[Pair] = &[
 /// `0x1070`, `0x1810`, `0x5810`), and Halo 1's import reads bits 2, 3, 9,
 /// 11, 15 to 18 of Halo 2's seat as Halo 3's plugin names them (driver,
 /// gunner, not valid without driver, boarding, open and close, not for
-/// players, not for others, player gunner). A set bit above is a named
-/// loss.
+/// players, not for others, player gunner). A set bit above is carried
+/// ([`SEAT_FLAGS_CARRIED`]).
 pub const SEAT_FLAGS_KEPT: u32 = (1 << 19) - 1;
 
 /// Halo 2's seat flag the engine's enter-seat search reads to enter a
 /// seat only to take the seat `boarding_seat_index` names (bit 11).
 pub const SEAT_BOARDING: u32 = 1 << 11;
 
-/// Halo 3's seat flags above Halo 2's range, by bit: the loss names them.
-const SEAT_FLAGS_LOST: &[(u32, &str)] = &[
+/// Halo 3's seat flags above Halo 2's range, by bit. Halo 2's seat flags
+/// word defines none of them and its code tests none (the engine extension:
+/// the bits ride in the same word, bits 19 to 30), so the sim reads them
+/// through `sim_objects::seat_ext`.
+const SEAT_FLAGS_CARRIED_NAMES: &[(u32, &str)] = &[
     (19, "invisible under major damage"),
     (20, "melee instant killable"),
     (21, "leader preference"),
@@ -250,18 +253,35 @@ const SEAT_FLAGS_LOST: &[(u32, &str)] = &[
     (30, "prevents weapon stowing"),
 ];
 
+/// Halo 3's seat flag bits 19 to 30, carried in Halo 2's seat flags word.
+pub const SEAT_FLAGS_CARRIED: u32 = ((1 << 31) - 1) & !SEAT_FLAGS_KEPT;
+
+/// Halo 2's `allows weapons` seat flag (bit 5), the one Halo 3 flag with a
+/// Halo 2 counterpart past bit 18: Halo 3's `prevents weapon stowing` (bit
+/// 30) keeps the rider's weapon in hand, which Halo 2 does for a seat that
+/// allows weapons.
+pub const SEAT_ALLOWS_WEAPONS: u32 = 1 << 5;
+const SEAT_DRIVER: u32 = 1 << 2;
+const SEAT_GUNNER: u32 = 1 << 3;
+const SEAT_PREVENTS_STOWING: u32 = 1 << 30;
+
 /// A Halo 3 seat's flags as Halo 2's: bits 0 to 18 as they are (driver,
-/// gunner, boarding, allow AI noncombatants, the player gunner), and the
-/// boarding bit set on a seat that names a boarding target, so Halo 2's
-/// enter-seat search enters it as Halo 3's does. Returns the flags and
-/// the names of the bits left out.
+/// gunner, boarding, allow AI noncombatants, the player gunner), bits 19 to
+/// 30 carried in the same word (`SEAT_FLAGS_CARRIED`), the boarding bit set
+/// on a seat that names a boarding target, so Halo 2's enter-seat search
+/// enters it as Halo 3's does, and `allows weapons` set on a passenger seat
+/// (neither driver nor gunner) that prevents weapon stowing. Returns the
+/// flags and the names of the carried bits.
 pub fn seat_flags(h3: u32, boarding_target: i64) -> (u32, Vec<&'static str>) {
-    let mut h2 = h3 & SEAT_FLAGS_KEPT;
+    let mut h2 = h3 & (SEAT_FLAGS_KEPT | SEAT_FLAGS_CARRIED);
     if boarding_target >= 0 {
         h2 |= SEAT_BOARDING;
     }
-    let lost = SEAT_FLAGS_LOST.iter().filter(|(b, _)| h3 & (1 << b) != 0).map(|(_, n)| *n).collect();
-    (h2, lost)
+    if h3 & SEAT_PREVENTS_STOWING != 0 && h3 & (SEAT_DRIVER | SEAT_GUNNER) == 0 {
+        h2 |= SEAT_ALLOWS_WEAPONS;
+    }
+    let carried = SEAT_FLAGS_CARRIED_NAMES.iter().filter(|(b, _)| h3 & (1 << b) != 0).map(|(_, n)| *n).collect();
+    (h2, carried)
 }
 
 /// A seat marker of a Halo 3 seat as Halo 2 finds it on the converted
@@ -950,7 +970,10 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         let (flags2, lost) = seat_flags(flags as u32, int_of(f, "boarding_seat_index"));
         set(&mut e, "flags", Val::Flags(flags2))?;
         if !lost.is_empty() {
-            losses.push(format!("seat {i} ({label}): flags {} have no Halo 2 bit", lost.join(", ")));
+            losses.push(format!("seat {i} ({label}): flags {} are carried in the seat's flags word; Halo 2 runs none of them", lost.join(", ")));
+        }
+        if flags as u32 & SEAT_ALLOWS_WEAPONS == 0 && flags2 & SEAT_ALLOWS_WEAPONS != 0 {
+            losses.push(format!("seat {i} ({label}): prevents weapon stowing, so Halo 2's allows weapons flag is set"));
         }
         if flags as u32 & SEAT_BOARDING == 0 && flags2 & SEAT_BOARDING != 0 {
             losses.push(format!("seat {i} ({label}): names a boarding target, so the boarding flag is set"));
