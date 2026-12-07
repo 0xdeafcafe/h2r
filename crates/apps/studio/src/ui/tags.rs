@@ -64,6 +64,9 @@ pub struct TagsUi {
     pub fx: fields::fx::FxUi,
     /// The Model tab's window state (`fields::model_view`).
     pub model: fields::model_view::ModelUi,
+    /// The Clouds editor's state: the `clds` tab's and its window's
+    /// (`super::clouds_editor`).
+    pub clouds: super::clouds_editor::CloudsEditorUi,
     visual: preview::Visual,
     sound: preview::Sound,
     links: Option<(Address, Option<Value>)>,
@@ -851,6 +854,12 @@ fn tag_fields(
     if let Some(view) = fields::rich::tag_view(t.group, shown) {
         if view.id == fields::model_view::ID {
             fields::model_view::draw(ui, app, id, gpu, pictures, &mut st.model);
+            st.panel.store(app);
+            return;
+        }
+        // The Clouds tab draws with the app mutable: it edits the tag.
+        if view.id == super::clouds_editor::TAB {
+            super::clouds_editor::tab(ui, app, id, &mut st.clouds, gpu);
             st.panel.store(app);
             return;
         }

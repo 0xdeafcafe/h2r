@@ -27,6 +27,9 @@ mod light_bake;
 mod light_ab;
 mod light_inspect;
 mod light_env;
+mod light_sky;
+/// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
+pub(crate) mod clouds_editor;
 pub mod library;
 pub mod tag_tree;
 mod source_view;
@@ -563,6 +566,11 @@ impl Studio {
             let _t = span("ui.model_edit");
             // The model editor, while a model section is in edit mode.
             model_edit::window(ui, app, &mut self.modeling.model_edit, gpu, &mut self.map_list, &mut actions);
+        }
+        {
+            let _t = span("ui.clouds_editor");
+            // The Clouds editor's window, its state the Tags tab's too.
+            clouds_editor::window(ui, app, &mut self.tags.clouds, gpu);
         }
         self.modals(ui, app, &mut actions);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);

@@ -108,11 +108,13 @@ pub fn entries_of(read: Read<'_>, index: u32, entries: u32) -> Result<(Option<En
 /// The `clds` tag at `tag`: its layer, checked, and its painted layers'
 /// shader datums.
 pub fn read_clouds(read: Read<'_>, tag: Entry) -> Result<Clouds, String> {
-    use sky_clouds::tag::{PAINTED_ELEMENT, SIZE, painted_block, read_root};
-    if (tag.size as usize) < SIZE {
+    use sky_clouds::tag::{MIN_SIZE, PAINTED_ELEMENT, SIZE, painted_block, read_root};
+    if (tag.size as usize) < MIN_SIZE {
         return Err(format!("clds {:#010x} is {:#x} bytes, not {SIZE:#x}", tag.datum, tag.size));
     }
-    let mut root = vec![0u8; SIZE];
+    // A tag built before the root's last fields reads them at their
+    // defaults (`read_root`).
+    let mut root = vec![0u8; (tag.size as usize).min(SIZE)];
     if !read(tag.address, &mut root) {
         return Err(format!("clds {:#010x} does not read", tag.datum));
     }

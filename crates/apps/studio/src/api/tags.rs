@@ -1111,7 +1111,7 @@ mod tests {
         let sky = api
             .call(&mut app, m::TAG_KINDS, json!({"group": "sky"}))
             .unwrap();
-        assert_eq!((sky["group"].clone(), sky["kind"].clone()), (json!("sky"), json!("Sky and fog")));
+        assert_eq!((sky["group"].clone(), sky["kind"].clone()), (json!("sky"), json!("Sky, fog, clouds and world")));
         let unknown = api
             .call(&mut app, m::TAG_KINDS, json!({"group": "zzzz"}))
             .unwrap();

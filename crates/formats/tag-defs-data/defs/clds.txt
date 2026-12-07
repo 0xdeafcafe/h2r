@@ -5,7 +5,7 @@
 # is docs/engine/native-render/post/clouds.md, "The cloud tag". Lengths are
 # world units, angles degrees as stored (not radians).
 # applies=frame: the game rereads the tag when an edit writes it (game_core::sky_tag_store).
-group clds 0x11c align 4 title="Clouds" applies=frame
+group clds 0x124 align 4 title="Clouds" applies=frame
   0x0 f32 coverage default=0.35 unit=fraction doc="The share of the sky that is cloud, 0 (clear) to 1 (overcast)." -- D
   0x4 f32 altitude default=600 unit=world_units doc="The layer's base, world z." -- D
   0x8 f32 thickness default=450 unit=world_units doc="The layer's depth above its base, above 0." -- D
@@ -24,11 +24,11 @@ group clds 0x11c align 4 title="Clouds" applies=frame
   0x40 f32[3] sun_tint default=1,0.96,0.9 view=hdr_rgb doc="The sun's tint on the clouds, linear, 0 or more." -- D linear colour, not clamped
   0x4c f32 sun_strength default=1 doc="The sun's strength on the clouds, 0 or more." -- D
   0x50 f32[3] ambient default=0.5,0.56,0.66 view=hdr_rgb doc="The sky's light on the clouds where no sky cube is drawn, linear." -- D linear colour, not clamped
-  0x5c f32 ambient_bottom default=0.4 unit=fraction doc="The share of the sky's light at a cloud's base, 0 to 1." -- D
-  0x60 f32 sun_azimuth_deg default=45 doc="The fallback sun's azimuth, degrees from +x towards +y." -- D degrees as stored
-  0x64 f32 sun_elevation_deg default=40 doc="The fallback sun's elevation, degrees, -90 to 90." -- D degrees as stored
-  0x68 f32 max_distance default=8000 unit=world_units doc="How far the march reaches, above 0." -- D
-  0x6c f32 horizon_fade_deg default=5 doc="The elevation below which the layer fades into the sky, degrees, 0 to 90." -- D degrees as stored
+  0x5c f32 ambient_bottom label="Ambient at the base" default=0.4 unit=fraction doc="The share of the sky's light at a cloud's base, 0 to 1." -- D
+  0x60 f32 sun_azimuth_deg label="Sun azimuth" default=45 doc="The fallback sun's azimuth, degrees from +x towards +y." -- D degrees as stored
+  0x64 f32 sun_elevation_deg label="Sun elevation" default=40 doc="The fallback sun's elevation, degrees, -90 to 90." -- D degrees as stored
+  0x68 f32 max_distance label="Reach" default=8000 unit=world_units doc="How far the march reaches, above 0." -- D
+  0x6c f32 horizon_fade_deg label="Horizon fade" default=5 doc="The elevation below which the layer fades into the sky, degrees, 0 to 90." -- D degrees as stored
   0x70 f32 sky_depth default=0.999 doc="The stored depth that counts as sky, above 0 to 1." -- D
   0x74 f32 shafts default=1 doc="The sun's shafts through the gaps, 0 to 4." -- D
   0x78 f32 edge default=0.5 unit=fraction doc="The edge erosion fraying thin rims and bases, 0 to 1." -- D
@@ -52,8 +52,8 @@ group clds 0x11c align 4 title="Clouds" applies=frame
   0xc0 f32[3] shadow_tone default=0.6,0.62,0.66 view=rgb doc="The painted shadow tone, a display colour, 0 to 1." -- D display colour in 0..1
   0xcc f32[3] mid_tone default=0.76,0.78,0.8 view=rgb doc="The painted middle tone, a display colour, 0 to 1." -- D display colour in 0..1
   0xd8 f32[3] lit_tone default=0.88,0.9,0.91 view=rgb doc="The painted lit tone, a display colour, 0 to 1." -- D display colour in 0..1
-  0xe4 f32 blend_low_deg default=15 doc="The painted layer alone below this elevation, degrees, 0 to 90, below blend_high_deg." -- D degrees as stored
-  0xe8 f32 blend_high_deg default=30 doc="The volumetric layer alone above this elevation, degrees, 0 to 90." -- D degrees as stored
+  0xe4 f32 blend_low_deg label="Painted only below" default=15 doc="The painted layer alone below this elevation, degrees, 0 to 90, below blend_high_deg." -- D degrees as stored
+  0xe8 f32 blend_high_deg label="Volume only above" default=30 doc="The volumetric layer alone above this elevation, degrees, 0 to 90." -- D degrees as stored
   0xec f32 paint_shape default=0 unit=fraction doc="The shape from the painted cloud layers (1) or the procedural weather (0)." -- D
   0xf0 f32 paint_mean default=0.35 doc="A typical painted cloud's opacity, 0.02 to 0.95." -- D
   0xf4 f32 paint_spread default=1 unit=fraction doc="The opacity's spread from the mean, 0 to 1." -- D
@@ -66,3 +66,4 @@ group clds 0x11c align 4 title="Clouds" applies=frame
   0x110 f32 paint_grain default=0 doc="The painting's full-resolution grain at the composite, 0 (off) to 2." -- D
   0x114 block painted_clouds 0x8 align 4 title=shader doc="The sky model's painted cloud layers the volumetric layer crossfades with." -- D matched to the sky model's parts by datum (sky_clouds::lists_painted)
     0x0 tagref shader groups=shad doc="A painted cloud layer's shader." -- D
+  0x11c f32[2] offset default=0,0 axes=x|y unit=world_units doc="Where the weather stands at time 0: the layer slid across the ground; the wind's drift adds to it." -- D
