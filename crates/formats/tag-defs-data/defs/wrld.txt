@@ -6,7 +6,7 @@
 # docs/engine/native-render/lighting/day-night.md, "How it works". A value
 # counts only with its `own_` bit set; without it the kind's default or the
 # sky tag's sun gives it. Angles are degrees as stored (not radians).
-# applies=frame: the game rereads the tag when an edit writes it (game_core::sky_tags).
+# applies=frame: the game rereads the tag when an edit writes it (game_core::sky_tag_store).
 group wrld 0x20 align 4 title="World" applies=frame
   0x0 enum32 kind values=planet|ring|fixed doc="What the map stands on: a planet (the solar position), a Halo ring (its spin) or fixed (the sky tag's sun at every hour)." -- D
   0x4 flags32 flags bits=ring_shadow|own_latitude|own_tilt|own_day|own_day_length|own_axis|own_ring_width doc="ring_shadow: the ring's far side eclipses the sun. own_<field>: the field below is the world's; clear, the kind's default or the sky tag's sun." -- D
