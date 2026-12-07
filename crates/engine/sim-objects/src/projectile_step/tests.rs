@@ -28,6 +28,9 @@ pub(crate) struct Fake {
     position_set: Option<Vec3>,
     deleted: bool,
     stored: bool,
+    pub(crate) drag: Option<Drag>,
+    pub(crate) stick: Option<Stick>,
+    pub(crate) detonation: Option<Detonation>,
 }
 
 impl Fake {
@@ -52,6 +55,9 @@ impl Fake {
             position_set: None,
             deleted: false,
             stored: false,
+            drag: None,
+            stick: None,
+            detonation: None,
         }
     }
     fn note(&mut self, what: &'static str) {
@@ -78,6 +84,15 @@ impl StepHost for Fake {
     }
     fn network_mode(&self) -> u8 {
         self.mode
+    }
+    fn drag(&mut self, _: &ObjectRecord, _: &Flight) -> Option<Drag> {
+        self.drag
+    }
+    fn stick(&mut self, _: &ObjectRecord, _: Vec3, _: &Collision) -> Option<Stick> {
+        self.stick
+    }
+    fn detonation(&mut self, _: &ObjectRecord, _: &Collision) -> Option<Detonation> {
+        self.detonation
     }
     async fn attachment(&mut self, _: &mut ObjectRecord) -> u32 {
         self.note("attachment");
@@ -316,4 +331,43 @@ fn a_bolt_with_no_damage_range_ends_on_its_first_tick() {
     h.body.set_projectile_field(P::ARM_DISTANCE, 0.0);
     block_on(step(&mut h, OBJECT, 0));
     assert_eq!(h.body.projectile_field(P::STATE), 2);
+}
+
+/// The drag hook's velocity is the sub-step's: the projectile moves by it.
+#[test]
+fn a_game_drag_replaces_the_velocity_the_sub_step_moves_by() {
+    let mut h = Fake::new();
+    h.drag = Some(Drag { velocity: [4.0, 0.0, 0.0], turn: 0.0, spin: 0.0 });
+    block_on(step(&mut h, OBJECT, 0));
+    assert_eq!(h.position_set, Some([2.0, 0.0, 0.0]));
+}
+
+/// A sticking hit zeroes the velocity and holds the projectile (flags bit 3).
+#[test]
+fn a_game_stick_holds_the_projectile_where_the_hit_left_it() {
+    let mut h = Fake::new();
+    h.hit = true;
+    h.stick = Some(Stick { spin: 0.0 });
+    block_on(step(&mut h, OBJECT, 0));
+    assert_ne!(h.body.projectile_field(P::FLAGS) & flags::ARMING_ON, 0);
+    assert!(h.log.contains(&"set_velocity"));
+    // Without the answer the hit leaves it free.
+    let mut f = Fake::new();
+    f.hit = true;
+    block_on(step(&mut f, OBJECT, 0));
+    assert_eq!(f.body.projectile_field(P::FLAGS) & flags::ARMING_ON, 0);
+}
+
+/// The end-state detonation plays from the game's origin.
+#[test]
+fn a_game_detonation_moves_the_projectile_before_halo_2s_runs() {
+    let mut h = Fake::new();
+    h.detonation = Some(Detonation { origin: [7.0, 8.0, 9.0] });
+    h.body.set_projectile_field(P::STATE, 1);
+    h.body.set_projectile_field(P::AGE_STEP, 0.5);
+    h.body.set_projectile_field(P::AGE, 2.0);
+    block_on(step(&mut h, OBJECT, 0));
+    assert_eq!(h.position_set, Some([7.0, 8.0, 9.0]));
+    let i = |n: &str| h.log.iter().position(|x| *x == n).expect(n);
+    assert!(i("set_transform") < i("detonate_none_hit"));
 }

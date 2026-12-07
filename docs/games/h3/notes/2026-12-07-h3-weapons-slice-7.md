@@ -16,7 +16,7 @@ Marks: every formula is D (this port's reading of the `brute_grenade` and `fire_
 
 ## Gaps
 
-- The bridge's `StepHost` (`sim-bridge` `sim_projectile/step.rs`) does not yet answer `drag`, `stick` or `detonation`: it must look up the `proj` record, read the collision's normal and surface response (`surface_attaches`, `protected`), and call `projectile_steps::registered()`. Until then every grenade runs Halo 2's step.
+- The bridge's `StepHost` (`sim-bridge` `sim_projectile/step.rs`) answers `drag`, `stick` and `detonation` through `projectile_steps::registered()` for a definition whose format and the match's movement model are the game's. `stick` reads the hit's material (`Collision::material`, record `+0x24`) against the `proj` material-response rows (own row, else the default row; response word 3 is attach); `protected` is always false (the rules' player protection is not read). Written, not compiled or run.
 - `Drag::turn` and `Drag::spin` and `Stick::spin`, and `Spike::settle`, are computed and tested but not applied: the Halo 2 step keeps its own orientation (flags bit 0 aligns to the velocity), and no per-projectile Halo 3 state exists.
-- The detonation offset has no normal until the host decodes the collision record; it falls back to the velocity.
+- The detonation's normal is the last hit's record (`Collision::normal`, `+0x28`); a projectile that never hit has a zero normal and the offset falls back to the velocity.
 - Not ported: the spike's `detonation_max_time_if_attached` and "timer starts at rest" flags (Halo 2's fields handle what they can), the firebomb's "timer after first bounce" and `minimum_velocity`, material responses other than `attach`, the sibling projectiles' own effects (the `effe` was not read).

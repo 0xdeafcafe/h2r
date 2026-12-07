@@ -139,6 +139,14 @@ impl Collision {
     pub fn surface(&self) -> u32 {
         u32::decode(&self.0[0x40..0x44])
     }
+    /// The hit surface's material word (`+0x24`; all ones before a hit).
+    pub fn material(&self) -> u16 {
+        u16::decode(&self.0[0x24..0x26])
+    }
+    /// The hit surface's normal (`+0x28`); zero before a hit.
+    pub fn normal(&self) -> Vec3 {
+        [0x28, 0x2c, 0x30].map(|o| f32::decode(&self.0[o..o + 4]))
+    }
     fn reset_marker(&mut self) {
         self.0[0x24..0x26].copy_from_slice(&[0xff, 0xff]);
     }
