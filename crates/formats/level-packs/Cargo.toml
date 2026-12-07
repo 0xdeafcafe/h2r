@@ -9,8 +9,10 @@ license.workspace = true
 doc = ["engine/native-render/lighting/gpu-lightmaps.md", "games/h3/materials.md"]
 
 [dependencies]
+content.workspace = true
 content-hash.workspace = true
 serde.workspace = true
+serde_yaml_ng.workspace = true
 thiserror.workspace = true
 toml = { workspace = true }
 

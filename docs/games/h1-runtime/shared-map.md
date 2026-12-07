@@ -53,7 +53,7 @@ Chosen: G (done), then B. Not A, C, E or F.
 | Resource paging | Appendix raw pages as Halo 2's shared raw does, on demand from slot 0. Nothing new is resident. |
 | Load time | Slot 0 is copied once, when invalid: about 209 MiB in place of 175. A level image copies less than today's. |
 | Peers | `MapId`s must match ([maps.md](../../formats/content/maps.md), "Identity: `MapId`"). The pack, appendix and layers build to the same bytes from the same disc and converter version on every machine. |
-| Tools | Everything that resolves a shared raw pointer learns one rule (an offset at or past the appendix base is in the appendix): `crates/tools/editor-core/src/source.rs`, `crates/apps/studio/src/app/shared_refs.rs`, `crates/apps/cmd/src/bitmap.rs`, `crates/apps/h2-tools/src/sound.rs`, `crates/extensions/game-core/src/pad_speaker.rs`, `crates/formats/tags/src/repo/extract.rs`, the viewers, `h2 live assets extract`. |
+| Tools | Everything that resolves a shared raw pointer learns one rule (an offset at or past the appendix base is in the appendix): `crates/tools/editor-core/src/source.rs`, `crates/apps/studio/src/app/shared_refs.rs`, `crates/apps/cmd/src/bitmap.rs`, `crates/apps/h2-tools/src/sound.rs`, `crates/extensions/game-core/src/pad_speaker.rs`, `crates/formats/tag-repo-build/src/extract.rs`, the viewers, `h2 live assets extract`. |
 
 Campaign levels repeat 94 to 98% of their raw between the two asset variants (1.57 GiB over ten levels) and 634 MiB among the ten Halo 1 levels ([note](notes/shared-map.md)). Campaign raw goes to the appendix only for what fits in the 345 MiB the absolute limit leaves above `shared.map`.
 

@@ -2,8 +2,9 @@
 //! pictures cut out of each copy's own map region,
 //! laid into the build's, offsets rewritten; a picture no region holds is
 //! a named error; a retail rebuild with its own region keeps its bytes.
-use super::build::{BuildOptions, LOW_DETAIL_ALIGN, to_tag_set};
-use super::*;
+use crate::build::{BuildOptions, LOW_DETAIL_ALIGN, to_tag_set};
+use std::collections::HashMap;
+use tags::repo::*;
 use map::build::{FixupKind, TagPayload, TagSet};
 use map::{CacheType, FourCC};
 
@@ -127,7 +128,7 @@ fn options(low_detail: Option<Vec<u8>>) -> BuildOptions {
     }
 }
 
-fn build(src: &mut Regions, opts: &BuildOptions) -> Result<(TagSet, super::build::BuildReport)> {
+fn build(src: &mut Regions, opts: &BuildOptions) -> Result<(TagSet, crate::build::BuildReport)> {
     let tags = src.tags.clone();
     to_tag_set(src, &tags, opts)
 }

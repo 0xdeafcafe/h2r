@@ -196,11 +196,12 @@ can make guest execution slower; it is not the default.
 
 An optimised build compiles only hot code at `H2_OPT`. With `H2_OPT` at
 `2` or `3` and `H2_OPT_COLD` unset, every source that holds none of the
-hot guest addresses compiles at `-O1`; the hot list is
+hot guest addresses compiles at `-Oz`, the smallest code
+([notes/2026-12-07-cold-oz.md](notes/2026-12-07-cold-oz.md)); the hot list is
 `crates/recompiler/emit/src/compile/hot.txt`, guest function entries from
 the profiles in docs/perf (`emit::compile::Tiers::from_settings`). At the
 default `H2_OPT=1` and below, tiers are off. `H2_OPT_COLD=<level>` (`0`,
-`1`, `g`, `s` or `2`) names another cold level and turns tiers on at any
+`1`, `g`, `s`, `z` or `2`) names another cold level and turns tiers on at any
 `H2_OPT`; `H2_OPT_COLD=off` turns them off. `H2_HOT=<file>` replaces the
 shipped list; giving it while tiers are off is an error. A source is hot
 when it holds the instruction marker (`/* 0x0001234 */`) of any listed

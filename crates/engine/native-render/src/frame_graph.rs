@@ -672,7 +672,7 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// `sun_elevation_deg`; [`crate::clouds::Sun`], never the sky cube's
     /// lobe), and is noted for `render.clouds` with the frame's noted sun
     /// ([`crate::clouds::note_sun`]).
-    fn clouds(&mut self, view: u8, camera: &RenderCamera, look: &frame_types::sky_clouds::SkyClouds) {
+    fn clouds(&mut self, view: u8, camera: &RenderCamera, look: &sky_clouds::SkyClouds) {
         let Some(rect) = guest_rect(camera) else { return };
         let (Some(scene), Some(depth)) = (self.target(TargetRef::SceneColour), self.target(TargetRef::SceneDepth)) else {
             return;
@@ -1542,7 +1542,7 @@ fn draw_scope(
         let shade = gfx::blit::BlitOptions {
             dst_rect: Some([0, 0, dst.size.0, dst.size.1]),
             ring: Some(ellipse),
-            shade: Some((1.0 - frame_types::vr_tuning::get().scope.dim, frame_types::vr_tuning::get().scope.feather)),
+            shade: Some((1.0 - vr_tuning::get().scope.dim, vr_tuning::get().scope.feather)),
             ..Default::default()
         };
         gear.blitter.blit_on(gpu.device, &mut encoder, &src.view, &dst.view, dst.format, shade);
@@ -1584,7 +1584,7 @@ struct Stepped<'a, 'g> {
     smooth_after: Option<usize>,
     grade_after: Option<usize>,
     /// The map's cloud layer, and the game views it draws over (by their last op).
-    clouds: Option<frame_types::sky_clouds::SkyClouds>,
+    clouds: Option<sky_clouds::SkyClouds>,
     cloud_views: Vec<(usize, u8)>,
     /// The frame is a cut (a load, a revert, a BSP switch): the clouds'
     /// sky cube is drawn again.
@@ -1678,11 +1678,11 @@ impl<'a, 'g> Stepped<'a, 'g> {
             .flatten();
         // Clouds draw over each game view after its last op, before Edge and
         // Glamour take them in, on a map whose content names a layer.
-        let clouds = (options.clouds == Clouds::On).then(frame_types::sky_clouds::get).flatten();
+        let clouds = (options.clouds == Clouds::On).then(sky_clouds::get).flatten();
         // The sky's painted cloud layers draw nothing while this layer
         // draws (`sky_clouds::hides_now`, read where the next frame's sky
         // records its parts).
-        frame_types::sky_clouds::note_drawn(clouds.is_some());
+        sky_clouds::note_drawn(clouds.is_some());
         let cloud_views = if clouds.is_some() { last_stages(ops, Slot::in_game_view) } else { Vec::new() };
         // Glamour grades the scene after that, at the same place.
         let grade_after = (options.glamour == Glamour::On)

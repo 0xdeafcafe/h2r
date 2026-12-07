@@ -17,9 +17,9 @@ use frame_scene::{Camera, NodeMatrix, Row};
 /// Where the grip is taken to sit in the retail camera frame when the
 /// first person holds no weapon root ([`retail_grip`]'s fallback): forward,
 /// left and up, world units (10 ft), with the camera's own axes
-/// (`hand_pose.grip_in_camera` of `frame_types::vr_tuning`).
+/// (`hand_pose.grip_in_camera` of `vr_tuning`).
 fn grip_in_camera() -> [f32; 3] {
-    frame_types::vr_tuning::get().hand_pose.grip_in_camera
+    vr_tuning::get().hand_pose.grip_in_camera
 }
 
 /// The right hand as the gun sees it: its grip's offset from the retail
@@ -220,7 +220,7 @@ fn finite(h: &GunHand) -> bool {
 
 /// Registers the draw-time source of the hand's frame: the game side builds
 /// it from the newest hand sample extrapolated to now and the rig heading
-/// (`input::hands::at`), as native-render does not see `input`. While hand
+/// (`input_hands::hands::at`), as native-render does not see `input`. While hand
 /// aim holds a published hand, each extract asks it, so the gun moves with
 /// every frame instead of once a tick; a `None` answer keeps the tick's.
 pub fn set_provider(provider: Option<Provider>) {
@@ -315,7 +315,7 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
         layers.dt = layers.at.map_or(0.0, |at| now.duration_since(at).as_secs_f32());
         layers.at = Some(now);
         // The body heading lags the head and leans toward the hands.
-        let t = frame_types::vr_tuning::get().arm_ik;
+        let t = vr_tuning::get().arm_ik;
         let head = head.and_then(|h| hand_frame(camera, &h)).or_else(|| camera_frame(camera));
         let hands = [hand, left].map(|h| h.and_then(|h| hand_frame(camera, &h)).map(|f| f.position));
         layers.anchor = head.and_then(|head| {
@@ -369,7 +369,7 @@ pub fn current_left_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip
 /// (`vr.grip.set`) is not a motion of the gun: it draws at once and a reset
 /// leaves no trace.
 fn layered(camera: &Camera, weapon_root: Option<&NodeMatrix>, p: &Placement, layer: &mut arms::Layer, dt: f32) -> Placement {
-    let t = frame_types::vr_tuning::get().arm_ik;
+    let t = vr_tuning::get().arm_ik;
     let (Some(c), Some(root)) = (camera_frame(camera).filter(|_| t.enabled), retail_grip(camera, weapon_root)) else { return *p };
     let (_, motion) = layer.step(&inverse(&c).compose(&root), dt, t.gun_layer, &t);
     let motion = arms::limit_turn(&motion, t.gun_layer_max_deg.to_radians());
@@ -385,7 +385,7 @@ fn layered(camera: &Camera, weapon_root: Option<&NodeMatrix>, p: &Placement, lay
 /// ([`arms::pose_with`]), and marks `placement`'s posed sides so their upper
 /// arms draw. Call after [`current_grip`], once an extract.
 pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMatrix], sides: &[Option<Side>], dual: bool, shoulders: [Option<[f32; 3]>; 2]) -> arms::Posed {
-    let t = frame_types::vr_tuning::get().arm_ik;
+    let t = vr_tuning::get().arm_ik;
     let (left, head, right, engaged, blocked) = {
         let s = lock();
         (s.applied_left, s.applied_head, s.applied.or(s.hand), s.support_engaged, s.support_blocked)
@@ -801,7 +801,7 @@ mod tests {
         assert_eq!(anchor.head, head);
         let body = frame(anchor.heading, [0.0, 0.0, 1.0], head.position).unwrap();
         assert!(anchor.heading[1] < 0.0, "toward the right hand: {:?}", anchor.heading);
-        let shoulder = arms::shoulder(&head, &body, false, &frame_types::vr_tuning::get().arm_ik).unwrap();
+        let shoulder = arms::shoulder(&head, &body, false, &vr_tuning::get().arm_ik).unwrap();
         assert!(near(w(1), shoulder) && shoulder[0] < 0.0 && shoulder[2] < 1.0);
         set_gun_hand(None);
     }

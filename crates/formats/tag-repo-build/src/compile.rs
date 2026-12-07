@@ -23,12 +23,12 @@
 //! first copied to `<store>/reextract/`, which a stopped run leaves for the
 //! next one and a finished run removes. A map the store has no skeleton for
 //! needs the disc, and the error says so.
-use super::catalogue;
-use super::extract::{self, Layouts, MapWork, Plan, SharedFiles, Updated};
-use super::skeleton::{Extents, Skeleton, StoreFile};
-use super::store::{MapSet, PutReport, is_shared_cache, write_atomic};
-use super::{Error, Result, TagRepo};
-use crate::schema::Schema;
+use crate::catalogue;
+use crate::extract::{self, Layouts, MapWork, Plan, SharedFiles, Updated};
+use tags::repo::skeleton::{Extents, Skeleton, StoreFile};
+use tags::repo::store::{MapSet, PutReport, is_shared_cache, write_atomic};
+use tags::repo::{Error, Result, TagRepo};
+use tags::schema::Schema;
 use map::{Map, ResourceFile};
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -290,7 +290,7 @@ fn store_identity(root: &Path) -> Result<Vec<(String, String)>> {
 
 /// Copy each map's skeleton and extent table aside, skeleton first, so a
 /// map is in the stash only when both are. A map already there is kept.
-pub(super) fn stash(root: &Path, stems: &[String]) -> Result<()> {
+pub(crate) fn stash(root: &Path, stems: &[String]) -> Result<()> {
     fs::create_dir_all(root.join(STASH_DIR))?;
     for s in stems {
         if stash_path(root, s, "extents").is_file() {

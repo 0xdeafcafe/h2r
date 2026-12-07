@@ -1,7 +1,7 @@
 # Lighting tiers: what Retail, Vibey and Dynamic draw next
 
 Status: Design. Slice 1, leak-free receivers, is built and has tests written but not yet run, nor a lab bake: the first three rows and the mip row of "No leaks, no seams", and the receivers' smooth normals ("Smooth normals"), in `receivers.rs`, `sun.rs`, `paths.rs`, `gpu_paths.rs` and `finish.rs`. Slice 2, the shade layer baked, is built with its tests written but not yet run, nor a lab bake: "The bake's steps", "Density per page" and the shade layer's crop in `shade.rs` and `bsp.rs`, bundle version 3 in `lightmap_bundle.rs`. Row 10's first piece, the live sun's bounce ([live-bounce.md](live-bounce.md)), is built with tests written but not yet run. `BAKE_VERSION` is 13 (7: a texel's sky looked up off its surface; 8: a texel above the play space takes the main sky, [gpu-paths.md](gpu-paths.md); 9: the live bounce file beside each bundle; 10: the bake draws the fit's fill, [gpu-lightmaps.md](gpu-lightmaps.md), "Units"; 11: the live bounce's taps cross facing cells; 12: the placed lights bake at their fitted strengths, at the paths' hits and directly at each texel, [gpu-lightmaps.md](gpu-lightmaps.md), "The bake", step 5b; 13: each texel gathers over its own receiver's links, [live-bounce.md](live-bounce.md), "Gathers"). The other slices are not built.
-Code: `crates/tools/light-bake/src/` (`receivers.rs`, `sun.rs`, `shade.rs`, `finish.rs`, `bsp.rs`), `crates/formats/level-packs/src/lightmap_bundle.rs` (and `lightmap_bundle/irradiance.rs`, the arm's shade on the CPU), `crates/formats/content/src/lightmap_recipe.rs`, `crates/formats/shaders/src/psh/wgsl.rs` (`lightmap_arm`, `xps_sun_lit`, `LightmapArmBlock`), `crates/engine/native-render/src/` (`bundle_world.rs`, `sun_world.rs`, `contact_ao.rs`), `crates/extensions/game-render/src/lightmap_state.rs`.
+Code: `crates/tools/light-bake/src/` (`receivers.rs`, `sun.rs`, `shade.rs`, `finish.rs`, `bsp.rs`), `crates/formats/level-packs/src/lightmap_bundle.rs` (and `lightmap_bundle/irradiance.rs`, the arm's shade on the CPU), `crates/formats/level-packs/src/lightmap_recipe.rs`, `crates/formats/shaders/src/psh/wgsl.rs` (`lightmap_arm`, `xps_sun_lit`, `LightmapArmBlock`), `crates/engine/native-render/src/` (`bundle_world.rs`, `sun_world.rs`, `contact_ao.rs`), `crates/extensions/game-render/src/lightmap_state.rs`.
 Switch: none of its own. The Lighting row ([graphics-options.md](../post/graphics-options.md), "Lighting"), listed in [switches.md](../../../runtime/switches.md), and the `lightmap.source` render param ("Internal knobs").
 
 | Tier | Rows | Must read as | Gets its difference from |
@@ -272,7 +272,7 @@ E       = E * pow(max(luma(E), 1e-4) / pivot, contrast - 1)
 | `contrast`, `pivot` | a power curve on the lightmap term about `pivot`, in page units; base maps are not touched | 1, 0.5 | 1.2, 0.5 |
 
 The defaults are a starting point for the owner's eye (**Design**). They
-live in the recipe's `look` block (`content::lightmap_recipe`), outside the
+live in the recipe's `look` block (`level_packs::lightmap_recipe`), outside the
 state hash, so tuning one stales no bake and a map's item can carry its
 own. `lighting.look {tier?, term, value}` (new, act) sets a term on the
 running game and `lighting.look` with no params reads them, so a look is

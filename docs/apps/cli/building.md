@@ -187,7 +187,7 @@ cargo run --release -p cli --features perf -- profile hot-loop/memory --seconds 
 ## The store
 
 `h2 build` extracts the disc into the asset store after it has built the
-image: `tags::repo::compile::prepare` on `<data>/tags`, with progress on
+image: `tag_repo_build::compile::prepare` on `<data>/tags`, with progress on
 stderr, then the disc's files that are not maps copied to `<data>/disc/`
 once per image (`crates/apps/cmd-dev/src/store_prepare.rs`). `h2 package prepare` runs it too, before the packages' convert items.
 `h2 play`, `h2 run` and `h2 serve` only look before they boot

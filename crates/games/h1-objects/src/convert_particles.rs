@@ -71,6 +71,17 @@ impl Converter<'_> {
         Ok(got)
     }
 
+    /// [`particles::sprite_pixels`] of Halo 1 particle `p`: the longest
+    /// side of the largest sprite among the sequences it picks, `None`
+    /// when Halo 1 draws it not at all (no bitmap, or no sprite there).
+    pub fn particle_sprite_pixels(&mut self, p: &H1Particle) -> Result<Option<f32>> {
+        let Some(id) = p.bitmap else { return Ok(None) };
+        let bm = h1_map::bitmap::Bitmap::read(self.h1, self.h1_tag(id)?)?;
+        let widths: Vec<u16> = bm.images.iter().map(|i| i.width).collect();
+        let (first, count) = p.sequence_range();
+        Ok(particles::sprite_pixels(&bm.sequences, &widths, first, count))
+    }
+
     fn particle_bitmap(&mut self, id: h1_map::TagId) -> Result<((TagId, u16, u16), usize)> {
         let t = self.h1_tag(id)?;
         let bm = h1_map::bitmap::Bitmap::read(self.h1, t)?;
@@ -282,6 +293,7 @@ impl Converter<'_> {
             return Ok(root);
         };
         let mut made = 0usize;
+        let mut spriteless = 0usize;
         for (k, (duration, list)) in events.iter().enumerate() {
             let ev = evs.get_mut(k).ok_or_else(|| {
                 h1_convert::Error::no_rebuild(
@@ -295,6 +307,12 @@ impl Converter<'_> {
             for p in list {
                 let Some(source) = p.particle else { continue };
                 let t = self.h1_tag(source)?;
+                // Halo 1 draws a particle with no sprite not at all
+                // (particles.rs, "A particle with no sprite draws nothing").
+                if self.particle_sprite_pixels(&H1Particle::read(self.h1, t)?)?.is_none() {
+                    spriteless += 1;
+                    continue;
+                }
                 let id = self.particle(t)?.ok_or_else(|| {
                     h1_convert::Error::no_rebuild(
                         &self.h1.header().name,
@@ -326,11 +344,16 @@ impl Converter<'_> {
                 ev.set("duration_bounds", tags::defs::Val::floats(&[particles::TICK; 2])).map_err(inv)?;
             }
         }
+        if spriteless != 0 {
+            rep.no_home.push(format!(
+                "{spriteless} particles left out: their bitmap has no sprite in their sequences, so Halo 1 draws them not at all"
+            ));
+        }
         if made == 0 {
             return Ok(root);
         }
         rep.no_home.push(format!(
-            "{made} particles and particle-system states as particle systems (count, lifespan, speed, cone, size, tint and alpha; distribution radius, direction, offset, angular velocity, physics and state sequences not carried)"
+            "{made} particles and particle-system states as particle systems (count, lifespan, speed, cone, size, tint and alpha; distribution radius, direction, offset, angular velocity, physics, radius animation, per-sprite size and state sequences not carried)"
         ));
         r.set("events", tags::defs::Val::Block(evs)).map_err(inv)?;
         tags::defs::to_built(d, &r, &mut |_| None).map_err(inv)
@@ -340,8 +363,9 @@ impl Converter<'_> {
 pub(super) type ParticleTypes = Vec<(H1ParticleType, Vec<(TagId, H1ParticleState)>)>;
 
 impl Converter<'_> {
-    /// A Halo 1 `pctl`'s lasting particle states, with their converted
-    /// `prt3` and the type's initial count. Used by one-shot effects.
+    /// A Halo 1 `pctl`'s lasting particle states that draw a sprite, with
+    /// their converted `prt3` and the type's initial count. Used by
+    /// one-shot effects.
     pub fn particle_system_states(
         &mut self,
         tag: &Tag,
@@ -364,9 +388,12 @@ impl Converter<'_> {
         let mut out = Vec::new();
         for mut ty in particles::particle_system_types(self.h1, tag)? {
             let mut states = Vec::new();
+            // A state that draws no sprite is left out, as Halo 1 draws
+            // it not at all (particles.rs, "A particle with no sprite
+            // draws nothing").
             for st in std::mem::take(&mut ty.states)
                 .into_iter()
-                .filter(H1ParticleState::lasts)
+                .filter(|s| s.lasts() && s.draws())
             {
                 let name = format!("{}\\{}\\{}", tag.name, ty.name, st.name);
                 if let Some(id) = self.particle_of(tag, &name, &st.as_particle())? {

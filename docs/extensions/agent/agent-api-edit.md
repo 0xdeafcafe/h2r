@@ -172,7 +172,7 @@ h2 agent render toggle light.skip3 off
 |---|---|---|
 | `clouds.hide_painted` | while the volumetric clouds draw, the sky's painted cloud layers the map's item lists draw nothing, in the view, the clouds' sky cube and the live probe | both sets draw, for an A/B |
 
-The switch is `frame_types::sky_clouds::set_hide_painted`, read where the
+The switch is `sky_clouds::set_hide_painted`, read where the
 sky records its draws (`native_objects_glue/sky.rs`, `drawn_parts`); the
 toggle is declared in `crates/extensions/game-core/src/hot_glue.rs`
 ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)).

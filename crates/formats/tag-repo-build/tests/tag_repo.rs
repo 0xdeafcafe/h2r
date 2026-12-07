@@ -10,9 +10,10 @@
 use map::Map;
 use std::fs::File;
 use std::io::{BufReader, Read, Seek, SeekFrom};
-use tags::repo::extract::{Layouts, MapWork, SharedFiles, compare, file_hash, update};
+use tag_repo_build::extract::{Layouts, MapWork, SharedFiles, compare, file_hash, update};
 use tags::repo::store::PutReport;
-use tags::repo::{MapSource, TagRepo, TagSource};
+use tag_repo_build::MapSource;
+use tags::repo::{TagRepo, TagSource};
 use tags::schema::Schema;
 
 type Res<T> = Result<T, Box<dyn std::error::Error>>;
@@ -136,7 +137,7 @@ fn run(
     }
     println!("hashed {} map files in {:?}", disc.len(), started.elapsed());
     let layouts = Layouts::new(schema);
-    let extract = tags::repo::plan(repo, &layouts, &disc, true)?;
+    let extract = tag_repo_build::plan(repo, &layouts, &disc, true)?;
     let mut lossy = Vec::new();
     let mut t = std::time::Instant::now();
     let mut opener = |stem: &str| -> tags::repo::Result<DiscMap> {
@@ -194,7 +195,7 @@ fn run(
     }
     // Acceptance for `h2 tags extract --update`: the same disc under the
     // same build plans nothing.
-    let again = tags::repo::plan(repo, &layouts, &disc, false)?;
+    let again = tag_repo_build::plan(repo, &layouts, &disc, false)?;
     assert!(again.is_empty(), "--update after an extraction: {again:?}");
     // Every map is given back byte for byte by its skeleton and extents
     // (docs/tools/workspace/asset-store.md, AS1; `update` checked each as it went).
@@ -249,7 +250,7 @@ fn run(
         };
         let t = std::time::Instant::now();
         let (set, report, closure) =
-            tags::repo::build::from_repo(&dir, &scenario.path, Some(stem))?;
+            tag_repo_build::build::from_repo(&dir, &scenario.path, Some(stem))?;
         let (bytes, layout) = set.build()?;
         let built = Map::from_reader(std::io::Cursor::new(bytes))?;
         let mut none = SharedFiles::default();
@@ -303,7 +304,7 @@ fn run(
         // The same tags onto the disc map's own file (BSP regions and
         // lossy tags pinned).
         let mut r = TagRepo::for_map(&dir, stem)?;
-        let (set, onto) = tags::repo::build::onto_retail(schema, open(*base, *size)?, &mut r)?;
+        let (set, onto) = tag_repo_build::build::onto_retail(schema, open(*base, *size)?, &mut r)?;
         let (bytes, layout) = set.build()?;
         let built = Map::from_reader(std::io::Cursor::new(bytes))?;
         let mut none = SharedFiles::default();
@@ -344,7 +345,7 @@ fn run(
             copy_of,
             new: new.clone(),
         };
-        let (set, added) = tags::repo::build::onto_retail_adding(
+        let (set, added) = tag_repo_build::build::onto_retail_adding(
             schema,
             open(*base, *size)?,
             &mut src,

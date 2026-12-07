@@ -110,10 +110,10 @@ pub struct ImmersivePose {
     /// Both controllers' poses, left first (docs/extensions/game/vr-head-look.md,
     /// "Hands and pad"); absent from a headset with no controllers.
     #[serde(default)]
-    pub hands: Option<[input::hands::Hand; 2]>,
+    pub hands: Option<[input_hands::hands::Hand; 2]>,
     /// The Touch buttons, sticks and triggers.
     #[serde(default)]
-    pub pad: Option<input::backend::headset::PadSample>,
+    pub pad: Option<input_hands::headset::PadSample>,
 }
 
 /// The body of `POST /pose {"mode":"immersive", ...}`.
@@ -132,7 +132,7 @@ struct ImmersiveBody {
 struct MotionEvidence {
     id: u64,
     time: i64,
-    hands: [input::hands::Hand; 2],
+    hands: [input_hands::hands::Hand; 2],
     left_grip: bool,
 }
 
@@ -155,7 +155,7 @@ impl ImmersivePose {
             && self.head.p.iter().all(|v| v.is_finite())
             && self.origin.yaw.is_finite()
             && self.origin.p.iter().all(|v| v.is_finite())
-            && self.hands.is_none_or(|h| h.iter().all(input::hands::Hand::valid))
+            && self.hands.is_none_or(|h| h.iter().all(input_hands::hands::Hand::valid))
             && self.pad.is_none_or(|p| p.valid())
             && self.eyes.iter().all(|e| {
                 quat(&e.q) && e.p.iter().all(|v| v.is_finite()) && fov(&e.fov)
@@ -176,7 +176,7 @@ fn parse_immersive_body(body: &[u8]) -> Option<ImmersiveBody> {
     let mut parsed = serde_json::from_slice::<ImmersiveBody>(body).ok()?;
     if let Some(hands) = parsed.pose.hands.as_mut() {
         for h in hands.iter_mut().filter(|h| !h.valid()) {
-            *h = input::hands::Hand::untracked();
+            *h = input_hands::hands::Hand::untracked();
         }
     }
     if parsed.motion.len() > MOTION_SAMPLES
@@ -185,7 +185,7 @@ fn parse_immersive_body(body: &[u8]) -> Option<ImmersiveBody> {
         || !parsed.motion.iter().all(|m| {
             m.id < parsed.pose.id && m.time <= parsed.pose.time
                 && parsed.pose.time.saturating_sub(m.time) <= MOTION_WINDOW_NS
-                && m.hands.iter().all(input::hands::Hand::valid)
+                && m.hands.iter().all(input_hands::hands::Hand::valid)
         })
         || !parsed.motion.windows(2).all(|p| p[0].id < p[1].id && p[0].time <= p[1].time)
     {
@@ -233,7 +233,7 @@ pub fn immersive_pose() -> Option<ImmersivePose> {
 /// silent this long has gone (the app restarted, or another poster),
 /// and whatever posts next is taken whatever its epoch and id, or a
 /// restarted app's id 0 would lose to the old one's forever.
-pub const HELD_FOR: std::time::Duration = input::hands::HELD_FOR;
+pub const HELD_FOR: std::time::Duration = input_hands::hands::HELD_FOR;
 
 pub fn apply_immersive(next: ImmersivePose) -> bool {
     apply_immersive_sample(next, &[])
@@ -256,7 +256,7 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
     let took = latch(&mut state.held, next);
     if let Some(pad) = next.pad {
         // A stale sample's taps are still real; its held state is not.
-        input::backend::headset::Headset::global().push(pad, now, took);
+        input_hands::headset::Headset::global().push(pad, now, took);
     }
     if took {
         state.last_taken = Some(state.last_taken.map_or(now, |last| last.max(now)));
@@ -273,27 +273,27 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
             next.pad.map_or([0.0; 2], |p| [p.lt, p.rt]),
         ));
         // Hands, head and right stick go to the sim as one admitted sample
-        // (`input::hand_admit`); the hands latch below is the renderer's
+        // (`input_hands::hand_admit`); the hands latch below is the renderer's
         // (the gun's drawn prediction) and the agent's read, nothing aims
         // from it.
         let lift = rig_lift(&next.origin, next.head.p);
         let head = lifted(unorigin(&next.origin, next.head.q, next.head.p), lift);
         let hands = next.hands.map(|h| lift_hands(recentred_hands(&next.origin, h), lift));
         if let Some(hands) = hands {
-            input::hands::set_at(hands, now);
+            input_hands::hands::set_at(hands, now);
         }
-        let current = input::hand_admit::Sample {
+        let current = input_hands::hand_admit::Sample {
             epoch: next.epoch, id: next.id, head: Some(head), hands,
-            left_grip: next.pad.is_some_and(|p| (p.b | p.edge) & input::backend::headset::bit::LEFT_GRIP != 0),
-            right_grip: next.pad.is_some_and(|p| (p.b | p.edge) & input::backend::headset::bit::RIGHT_GRIP != 0),
+            left_grip: next.pad.is_some_and(|p| (p.b | p.edge) & input_hands::headset::bit::LEFT_GRIP != 0),
+            right_grip: next.pad.is_some_and(|p| (p.b | p.edge) & input_hands::headset::bit::RIGHT_GRIP != 0),
             rx: next.pad.map(|p| p.rx),
         };
         if motion.is_empty() {
-            input::hand_admit::submit(0, current);
+            input_hands::hand_admit::submit(0, current);
         } else {
             let mut batch = [current; MOTION_SAMPLES + 1];
             for (slot, m) in batch.iter_mut().zip(motion) {
-                *slot = input::hand_admit::Sample {
+                *slot = input_hands::hand_admit::Sample {
                     epoch: next.epoch,
                     id: m.id,
                     head: None,
@@ -303,7 +303,7 @@ fn apply_immersive_sample(next: ImmersivePose, motion: &[MotionEvidence]) -> boo
                     rx: None,
                 };
             }
-            input::hand_admit::submit_batch(0, &batch[..=motion.len()]);
+            input_hands::hand_admit::submit_batch(0, &batch[..=motion.len()]);
         }
         #[cfg(feature = "gpu")]
         {
@@ -336,7 +336,7 @@ fn draw_sample(
         local_pose: local_pose(next, fovs),
         // Each eye is drawn larger than it is encoded and squeezed into
         // the stream's eye (foveated encoding, `gfx::foveation`).
-        extent: { let [rw, rh] = gfx::foveation::render_extent_at([w, h], frame_types::vr_tuning::get().stream.render_scale); (rw, rh) },
+        extent: { let [rw, rh] = gfx::foveation::render_extent_at([w, h], vr_tuning::get().stream.render_scale); (rw, rh) },
         encoded: (w, h),
         generation,
         overscan_degrees,
@@ -427,14 +427,14 @@ pub fn overscan_extent([w, h]: [u32; 2], fov: [f32; 4]) -> [u32; 2] {
 
 
 /// The eye separation a bench sample derives its eyes with, metres
-/// (`bench.ipd_m` of `frame_types::vr_tuning`).
+/// (`bench.ipd_m` of `vr_tuning`).
 pub fn bench_ipd() -> f32 {
-    frame_types::vr_tuning::get().bench.ipd_m
+    vr_tuning::get().bench.ipd_m
 }
 /// The field of view a bench sample's eyes take: `[left, right, up, down]`
 /// radians, a Quest 3's order of size (a guess, not measured; `bench.fov`).
 pub fn bench_fov() -> [f32; 4] {
-    frame_types::vr_tuning::get().bench.fov
+    vr_tuning::get().bench.fov
 }
 /// The per-eye pixels a bench sample asks for: half a Quest 3 eye.
 pub const BENCH_EXTENT: [u32; 2] = [1032, 1104];
@@ -448,8 +448,8 @@ pub struct BenchSample {
     pub ipd: Option<f32>,
     pub fov: Option<[f32; 4]>,
     pub extent: Option<[u32; 2]>,
-    pub hands: Option<[input::hands::Hand; 2]>,
-    pub pad: Option<input::backend::headset::PadSample>,
+    pub hands: Option<[input_hands::hands::Hand; 2]>,
+    pub pad: Option<input_hands::headset::PadSample>,
 }
 
 /// `v` rotated by the quaternion `q` (`[x, y, z, w]`, normalised first).
@@ -511,11 +511,11 @@ pub fn clear_immersive() {
     // A projection that began before this clear must not republish.
     state.last_taken = None;
     state.cleared_at = Some(std::time::Instant::now());
-    input::hands::clear();
+    input_hands::hands::clear();
     input::pointer::global().set_hand_samples(Default::default());
     crate::menu_panel::reset();
-    input::hand_admit::clear();
-    input::backend::headset::Headset::global().clear();
+    input_hands::hand_admit::clear();
+    input_hands::headset::Headset::global().clear();
     #[cfg(feature = "gpu")]
     {
         native_render::immersive::set_sample(None);
@@ -524,13 +524,13 @@ pub fn clear_immersive() {
 }
 
 /// The head yaw beyond which a chase camera starts to swing, radians
-/// (`chase_look.deadzone_deg` of `frame_types::vr_tuning`).
+/// (`chase_look.deadzone_deg` of `vr_tuning`).
 pub fn chase_look_deadzone() -> f32 {
-    frame_types::vr_tuning::get().chase_look.deadzone_deg * std::f32::consts::PI / 180.0
+    vr_tuning::get().chase_look.deadzone_deg * std::f32::consts::PI / 180.0
 }
 /// The chase camera's swing per radian of head yaw past the deadzone (`chase_look.k`).
 pub fn chase_look_k() -> f32 {
-    frame_types::vr_tuning::get().chase_look.k
+    vr_tuning::get().chase_look.k
 }
 
 /// The look offset for a recentred head `yaw` (+ left) in a chase camera:
@@ -627,7 +627,7 @@ fn unorigin(o: &Origin, q: [f32; 4], p: [f32; 3]) -> ([f32; 4], [f32; 3]) {
 /// What to add to a recentred height `y` (metres over the camera) so the
 /// eye stays within `limits`: no lower than `below_m` under the camera (a
 /// crouched unit's eye height) and no higher than `above_m` over it.
-pub fn eye_lift_for(y: f32, limits: &frame_types::vr_tuning::EyeHeight) -> f32 {
+pub fn eye_lift_for(y: f32, limits: &vr_tuning::EyeHeight) -> f32 {
     if !y.is_finite() {
         return 0.0;
     }
@@ -638,7 +638,7 @@ pub fn eye_lift_for(y: f32, limits: &frame_types::vr_tuning::EyeHeight) -> f32 {
 /// `head_p` under the recentre origin `o`: the whole rig, head, eyes and
 /// hands, moves by it, so what the hands do against the head is unchanged.
 fn rig_lift(o: &Origin, head_p: [f32; 3]) -> f32 {
-    eye_lift_for(head_p[1] - o.p[1], &frame_types::vr_tuning::get().eye_height)
+    eye_lift_for(head_p[1] - o.p[1], &vr_tuning::get().eye_height)
 }
 
 fn lifted((q, mut p): ([f32; 4], [f32; 3]), lift: f32) -> ([f32; 4], [f32; 3]) {
@@ -646,7 +646,7 @@ fn lifted((q, mut p): ([f32; 4], [f32; 3]), lift: f32) -> ([f32; 4], [f32; 3]) {
     (q, p)
 }
 
-fn lift_hands(mut hands: [input::hands::Hand; 2], lift: f32) -> [input::hands::Hand; 2] {
+fn lift_hands(mut hands: [input_hands::hands::Hand; 2], lift: f32) -> [input_hands::hands::Hand; 2] {
     for h in &mut hands {
         h.grip.p[1] += lift;
         h.aim.p[1] += lift;
@@ -657,15 +657,15 @@ fn lift_hands(mut hands: [input::hands::Hand; 2], lift: f32) -> [input::hands::H
 /// Both hands in the recentred frame: positions and orientations through
 /// [`unorigin`], and the velocities turned by the same yaw (they are
 /// directions, so the origin's position does not move them).
-pub fn recentred_hands(o: &Origin, hands: [input::hands::Hand; 2]) -> [input::hands::Hand; 2] {
+pub fn recentred_hands(o: &Origin, hands: [input_hands::hands::Hand; 2]) -> [input_hands::hands::Hand; 2] {
     let (s, c) = (-o.yaw).sin_cos();
     let dir = |v: [f32; 3]| [v[0] * c + v[2] * s, v[1], -v[0] * s + v[2] * c];
     hands.map(|h| {
-        let pose = |p: input::hands::Pose| {
+        let pose = |p: input_hands::hands::Pose| {
             let (q, p) = unorigin(o, p.q, p.p);
-            input::hands::Pose { q, p }
+            input_hands::hands::Pose { q, p }
         };
-        input::hands::Hand { grip: pose(h.grip), aim: pose(h.aim), v: dir(h.v), w: dir(h.w), ok: h.ok }
+        input_hands::hands::Hand { grip: pose(h.grip), aim: pose(h.aim), v: dir(h.v), w: dir(h.w), ok: h.ok }
     })
 }
 
@@ -935,7 +935,7 @@ fn serve(mut stream: TcpStream) {
         let rumble = if request.method == "POST" && request.path == "/pose" && is_immersive(&request.body) {
             // The menu panel's placement rides the same answer
             // (`x-h2-panel`, absent unless a menu is up or a cutscene plays now).
-            rumble_header(input::backend::headset::Headset::global().rumble()) + &crate::menu_panel::header()
+            rumble_header(input_hands::headset::Headset::global().rumble()) + &crate::menu_panel::header()
         } else {
             String::new()
         };
@@ -1411,7 +1411,7 @@ pub mod tests {
 
     #[test]
     fn a_menu_is_a_panel_and_the_dominant_ray_on_it_is_the_pointer() {
-        use input::hands::{Hand, Pose};
+        use input_hands::hands::{Hand, Pose};
         use input::pointer::{self, PointerId};
         let _guard = IMMERSIVE_TEST.lock().unwrap();
         clear_immersive();
@@ -1419,7 +1419,7 @@ pub mod tests {
         let aim = |p: [f32; 3]| Hand { aim: Pose { q: [0.0, 0.0, 0.0, 1.0], p }, ok: 3, ..Hand::untracked() };
         let with = |id, epoch, rt: f32, right: [f32; 3]| ImmersivePose {
             hands: Some([aim([-0.2, 1.2, 0.0]), aim(right)]),
-            pad: Some(input::backend::headset::PadSample { rt, ..Default::default() }),
+            pad: Some(input_hands::headset::PadSample { rt, ..Default::default() }),
             ..sample(id, epoch)
         };
         // The panel is placed 2 m ahead of the head (1.6 m up) on the first
@@ -1486,19 +1486,19 @@ pub mod tests {
     fn a_latched_post_stores_recentred_hands_and_feeds_the_pad() {
         let _g = IMMERSIVE_TEST.lock().unwrap_or_else(|e| e.into_inner());
         clear_immersive();
-        let headset = input::backend::headset::Headset::global();
+        let headset = input_hands::headset::Headset::global();
         let mut pose = sample(1, 0);
         // Recentred at the head's height, so the eye-height clamp lifts nothing.
         pose.origin = Origin { yaw: std::f32::consts::FRAC_PI_2, p: [1.0, 1.6, 0.0] };
         let hand = |p: [f32; 3], v: [f32; 3]| {
-            let at = input::hands::Pose { q: [0.0, 0.0, 0.0, 1.0], p };
-            input::hands::Hand { grip: at, aim: at, v, w: [0.0; 3], ok: 3 }
+            let at = input_hands::hands::Pose { q: [0.0, 0.0, 0.0, 1.0], p };
+            input_hands::hands::Hand { grip: at, aim: at, v, w: [0.0; 3], ok: 3 }
         };
         // A hand at the origin's position, moving along LOCAL -Z.
         pose.hands = Some([hand([1.0, 1.6, 0.0], [0.0, 0.0, -1.0]); 2]);
-        pose.pad = Some(input::backend::headset::PadSample { b: 1, edge: 2, rt: 1.0, ..Default::default() });
+        pose.pad = Some(input_hands::headset::PadSample { b: 1, edge: 2, rt: 1.0, ..Default::default() });
         assert!(apply_immersive(pose));
-        let stored = input::hands::current().expect("hands stored");
+        let stored = input_hands::hands::current().expect("hands stored");
         let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);
         assert!(near(&stored[0].grip.p, &[0.0, 0.0, 0.0]), "at the recentre origin: {:?}", stored[0].grip.p);
         // Undoing a 90 degree yaw about +Y turns -Z to -X or +X: the speed stays, the heading turns.
@@ -1508,11 +1508,11 @@ pub mod tests {
         // A stale sample (same id) neither moves the hands nor loses its taps.
         let mut stale = pose;
         stale.hands = Some([hand([5.0, 5.0, 5.0], [0.0; 3]); 2]);
-        stale.pad = Some(input::backend::headset::PadSample { edge: 4, ..Default::default() });
+        stale.pad = Some(input_hands::headset::PadSample { edge: 4, ..Default::default() });
         assert!(!apply_immersive(stale));
-        assert_eq!(input::hands::current().unwrap()[0].grip.p, stored[0].grip.p);
+        assert_eq!(input_hands::hands::current().unwrap()[0].grip.p, stored[0].grip.p);
         clear_immersive();
-        assert!(input::hands::current().is_none(), "stopped: hands gone");
+        assert!(input_hands::hands::current().is_none(), "stopped: hands gone");
         assert!(!headset.spoken());
     }
 
@@ -1654,7 +1654,7 @@ pub mod tests {
 
     #[test]
     fn the_eye_stays_between_the_crouch_and_half_a_metre_over_the_camera() {
-        let limits = frame_types::vr_tuning::EyeHeight { below_m: 0.67, above_m: 0.5 };
+        let limits = vr_tuning::EyeHeight { below_m: 0.67, above_m: 0.5 };
         let height = |y: f32| y + eye_lift_for(y, &limits);
         assert_eq!(height(0.0), 0.0, "the camera stays the camera");
         assert_eq!(height(0.3), 0.3);
@@ -1666,7 +1666,7 @@ pub mod tests {
 
     #[test]
     fn a_recentre_taken_high_then_a_lowered_head_keeps_the_eye_at_or_above_crouch() {
-        let limits = frame_types::vr_tuning::EyeHeight::default();
+        let limits = vr_tuning::EyeHeight::default();
         // Recentred with the head 1.6 m up: the origin is up there.
         let high = Origin { yaw: 0.0, p: [0.0, 1.6, 0.0] };
         for head_y in [1.6, 1.2, 0.6, 0.0, -0.5] {
@@ -1684,7 +1684,7 @@ pub mod tests {
 
     #[test]
     fn the_lift_moves_the_hands_with_the_head() {
-        let hand = input::hands::Hand::default();
+        let hand = input_hands::hands::Hand::default();
         let moved = lift_hands([hand, hand], 0.25);
         assert_eq!(moved[0].grip.p[1], hand.grip.p[1] + 0.25);
         assert_eq!(moved[1].aim.p[1], hand.aim.p[1] + 0.25);

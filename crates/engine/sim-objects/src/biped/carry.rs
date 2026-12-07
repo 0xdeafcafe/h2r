@@ -1,6 +1,6 @@
 //! A living biped held and thrown by a hand (docs/extensions/game/vr-grunt-carry.md):
 //! the carried and airborne state of one live actor, driven only by the
-//! hand commands the input authority admitted (`input::hand_command`).
+//! hand commands the input authority admitted (`input_hands::hand_command`).
 //!
 //! | Phase | Each tick | Ends |
 //! |---|---|---|
@@ -154,7 +154,7 @@ fn length(a: V) -> f32 {
 }
 
 /// How a release becomes a flight: the tunables of
-/// `frame_types::vr_tuning::GruntThrow`, as plain numbers.
+/// `vr_tuning::GruntThrow`, as plain numbers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Throw {
     /// The fastest the hand's part of a throw is, m/s.

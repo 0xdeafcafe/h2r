@@ -1,5 +1,5 @@
 //! The stage as a map: a `fresh` build over a [`TagSource`] (the disc map
-//! through `tags::repo::MapSource`, or the extracted tag tree), nothing
+//! through `tag_repo_build::MapSource`, or the extracted tag tree), nothing
 //! pinned, and its package.
 //!
 //! [`build`] in order:
@@ -20,7 +20,7 @@
 //!    placeholders for the `sbsp` and `ltmp`, and hides the base's
 //!    scenario and level. Closure from the globals, the scenario and the
 //!    base's kept groups and prefixes (`h1_convert::fresh::KEEP_GROUPS`,
-//!    `KEEP_PREFIXES`), then `tags::repo::to_tag_set`. A missing tag, a
+//!    `KEEP_PREFIXES`), then `tag_repo_build::to_tag_set`. A missing tag, a
 //!    lossy tag or a dangling reference is an error naming it.
 //! 4. [`kit::install`] adds the stage's tags (the sky among them, named by
 //!    the scenario's skies block) and writes the structure into the
@@ -43,10 +43,8 @@ use map::build::{BspField, FixupKind, TagPayload, TagSet};
 use map::scenario_layout::{self, BlockKind};
 use map::{CacheType, FourCC};
 use serde::{Deserialize, Serialize};
-use tags::repo::{
-    Body, BuildOptions, LooseTag, MapSource, Node, RawRes, Region, TagKey, TagRepo, TagSource,
-    Tree, Value, closure, to_tag_set,
-};
+use tags::repo::{Body, LooseTag, Node, RawRes, Region, TagKey, TagRepo, TagSource, Tree, Value, closure};
+use tag_repo_build::{BuildOptions, MapSource, to_tag_set};
 
 use crate::stage::kit::{self, Facts, Keys, LTMP, SBSP};
 use crate::stage::layout::Layout;

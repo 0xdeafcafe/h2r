@@ -74,7 +74,7 @@ pub fn note_draw(over: bool) {
 
 /// Whether the head's `speed` (radians a second) over the cull's latency
 /// is past its ceiling ([`crate::immersive::reprojection_margin`] clamps it).
-pub fn over_ceiling(speed: f32, cull: &frame_types::vr_tuning::Cull) -> bool {
+pub fn over_ceiling(speed: f32, cull: &vr_tuning::Cull) -> bool {
     !speed.is_finite() || speed.max(0.0) * cull.latency_ms * 1e-3 > cull.ceiling_deg.to_radians()
 }
 
@@ -116,7 +116,7 @@ mod tests {
 
     #[test]
     fn the_ceiling_is_the_head_motion_over_the_latency() {
-        let cull = frame_types::vr_tuning::Cull { latency_ms: 100.0, floor_deg: 2.0, ceiling_deg: 25.0 };
+        let cull = vr_tuning::Cull { latency_ms: 100.0, floor_deg: 2.0, ceiling_deg: 25.0 };
         assert!(!over_ceiling(100f32.to_radians(), &cull), "10 degrees of motion");
         assert!(over_ceiling(300f32.to_radians(), &cull), "30 degrees of motion");
         assert!(over_ceiling(f32::NAN, &cull));

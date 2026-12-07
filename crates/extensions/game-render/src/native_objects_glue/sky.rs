@@ -37,7 +37,7 @@ pub(super) struct Section {
     /// Each of [`Self::parts`]' shader tag's name, in its order: a part
     /// whose shader the map's cloud item lists as a painted cloud layer
     /// draws nothing while the volumetric layer draws
-    /// (`frame_types::sky_clouds::hides_now`; docs/engine/native-render/
+    /// (`sky_clouds::hides_now`; docs/engine/native-render/
     /// post/clouds.md, "The painted clouds").
     shader_names: Vec<String>,
     /// The section's parts whose material is a stored Halo 3 shader: they
@@ -275,7 +275,7 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
                 return;
             }
         };
-        for &(part, shader, passes) in drawn_parts(section, frame_types::sky_clouds::hides_now) {
+        for &(part, shader, passes) in drawn_parts(section, sky_clouds::hides_now) {
             for pass in 0..passes {
                 builder.push_layer_item(LayerItem {
                     slot, owner: LayerOwner::Object(InstanceKey(mode.0)),
@@ -451,11 +451,11 @@ mod tests {
             h3: Vec::new(),
         };
         let painted = vec![format!("{root}coag_cloudcover")];
-        let drawn: Vec<u8> = drawn_parts(&section, |n| frame_types::sky_clouds::hides(true, true, &painted, n)).map(|p| p.0).collect();
+        let drawn: Vec<u8> = drawn_parts(&section, |n| sky_clouds::hides(true, true, &painted, n)).map(|p| p.0).collect();
         assert_eq!(drawn, [0, 1, 2, 4], "the cloud cover alone is left out");
-        let both: Vec<u8> = drawn_parts(&section, |n| frame_types::sky_clouds::hides(true, false, &painted, n)).map(|p| p.0).collect();
+        let both: Vec<u8> = drawn_parts(&section, |n| sky_clouds::hides(true, false, &painted, n)).map(|p| p.0).collect();
         assert_eq!(both, [0, 1, 2, 3, 4], "toggle off: both sets draw");
-        let none: Vec<u8> = drawn_parts(&section, |n| frame_types::sky_clouds::hides(false, true, &painted, n)).map(|p| p.0).collect();
+        let none: Vec<u8> = drawn_parts(&section, |n| sky_clouds::hides(false, true, &painted, n)).map(|p| p.0).collect();
         assert_eq!(none, [0, 1, 2, 3, 4], "no volumetric layer: the painted clouds draw");
     }
 

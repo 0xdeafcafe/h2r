@@ -10,7 +10,7 @@ use std::io::Cursor;
 
 use content_hash::Sha256;
 use map::{Map, ResourceFile};
-use tags::repo::{MapSource, SharedFiles};
+use tag_repo_build::{MapSource, SharedFiles};
 use tags::schema::Schema;
 use crate::{BaseMaps, Fresh, FreshJob};
 

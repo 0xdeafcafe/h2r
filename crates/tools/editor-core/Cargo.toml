@@ -10,6 +10,7 @@ publish = false
 anyhow.workspace = true
 map.workspace = true
 tags.workspace = true
+tag-repo-build.workspace = true
 xiso.workspace = true
 xbe.workspace = true
 # The runtime's default data root (variant saves live under it).

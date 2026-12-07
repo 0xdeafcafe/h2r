@@ -15,7 +15,7 @@ A store's variants by group as files are the whole-disc extraction of
 `h2 tags catalogue --repo <data>/tags` on a store `h2 build` made prints
 it, one line per group that has variants.
 
-The invented store of `crates/formats/tags/src/repo/tests.rs`
+The invented store of `crates/formats/tag-repo-build/src/tests.rs`
 (`the_catalogue_lists_each_asset_by_hash_and_is_rebuilt_to_the_same`):
 three maps; two of them hold the same two sounds the other way round, the
 third the first sound with another sample; each map a gestalt, a globals

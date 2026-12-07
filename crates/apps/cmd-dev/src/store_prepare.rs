@@ -3,7 +3,7 @@
 //! is built, and `h2 play`, `h2 run` and `h2 serve` run [`before_boot`]
 //! beside `package_prepare::before_boot`.
 //!
-//! Both call `tags::repo::compile::prepare` on the store at `<data>/tags`.
+//! Both call `tag_repo_build::compile::prepare` on the store at `<data>/tags`.
 //! With the disc image there, a store with nothing stale opens no map: each
 //! map file's recorded hash is trusted while its size and modification time
 //! match. Without the image the maps are read from the store itself, which
@@ -20,9 +20,9 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, Result};
-use tags::repo::catalogue;
-use tags::repo::compile::{self, DiscMap, Input, Options, Prepared};
-use tags::repo::extract::{MapWork, Plan, Why};
+use tag_repo_build::catalogue;
+use tag_repo_build::compile::{self, DiscMap, Input, Options, Prepared};
+use tag_repo_build::extract::{MapWork, Plan, Why};
 use tags::repo::store::MapSet;
 use tags::schema::Schema;
 

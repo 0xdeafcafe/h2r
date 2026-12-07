@@ -349,6 +349,7 @@ dependencies = [
  "font8x8",
  "gfx",
  "input",
+ "input-hands",
  "libc",
  "lockstep",
  "objc2 0.6.5",
@@ -1539,6 +1540,7 @@ dependencies = [
  "sha2 0.10.9",
  "sim-bench",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "time",
  "toml 0.9.12+spec-1.1.0",
@@ -1590,7 +1592,6 @@ dependencies = [
  "cmd",
  "content",
  "content-hash",
- "frame-types",
  "h1-assets",
  "h1-campaign",
  "h1-convert",
@@ -1607,6 +1608,7 @@ dependencies = [
  "map",
  "serde_json",
  "sha2 0.10.9",
+ "sky-clouds",
  "studio-proto",
  "tag-defs-data",
  "tags",
@@ -1815,7 +1817,6 @@ dependencies = [
  "png",
  "serde",
  "serde_json",
- "serde_yaml_ng",
  "thiserror 2.0.21",
  "timeline",
  "toml 0.9.12+spec-1.1.0",
@@ -1856,6 +1857,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
@@ -2921,6 +2923,7 @@ dependencies = [
  "map",
  "serde",
  "serde_json",
+ "tag-repo-build",
  "tags",
  "toml 0.9.12+spec-1.1.0",
  "variants",
@@ -3201,6 +3204,7 @@ dependencies = [
  "scenario-edit",
  "serde",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "vfs",
 ]
@@ -3662,6 +3666,7 @@ dependencies = [
  "hud-kit-core",
  "indexmap",
  "input",
+ "input-hands",
  "kernel",
  "level-packs",
  "libc",
@@ -3693,6 +3698,7 @@ dependencies = [
  "sim-objects",
  "sim-sound",
  "sim-world",
+ "sky-clouds",
  "snapshot",
  "sound-clips",
  "superbounce",
@@ -3812,12 +3818,14 @@ dependencies = [
  "shaders",
  "sim-bridge",
  "sim-state",
+ "sky-clouds",
  "tag-defs-data",
  "tags",
  "tags-material",
  "timeline",
  "variants",
  "vfs",
+ "vr-tuning",
  "wgpu",
  "xiso",
 ]
@@ -3980,6 +3988,7 @@ dependencies = [
  "guest-layout",
  "hooks",
  "input",
+ "input-hands",
  "libloading",
  "live-proto",
  "live-telemetry",
@@ -3997,6 +4006,7 @@ dependencies = [
  "sim-collision",
  "sim-objects",
  "vr-grip",
+ "vr-tuning",
  "xr-projection",
 ]
 
@@ -4087,10 +4097,10 @@ dependencies = [
  "pollster",
  "serde",
  "serde_json",
- "shaders",
  "smallvec",
  "thiserror 2.0.21",
  "timeline",
+ "vr-tuning",
  "web-sys",
  "wgpu",
 ]
@@ -4304,6 +4314,7 @@ dependencies = [
  "map",
  "png",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "tempfile",
  "thiserror 2.0.21",
@@ -4351,7 +4362,6 @@ dependencies = [
  "assets",
  "collision-build",
  "content-hash",
- "frame-types",
  "h1-assets",
  "h1-contract",
  "h1-map",
@@ -4363,7 +4373,9 @@ dependencies = [
  "serde",
  "serde_yaml_ng",
  "shaders",
+ "sky-clouds",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "tags-material",
  "tempfile",
@@ -4403,6 +4415,7 @@ dependencies = [
  "scenario-edit",
  "sha2 0.10.9",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "tags-material",
  "tempfile",
@@ -4489,6 +4502,7 @@ dependencies = [
  "serde",
  "sha2 0.10.9",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "tempfile",
  "thiserror 2.0.21",
@@ -4601,6 +4615,7 @@ dependencies = [
  "studio-proto",
  "superbounce",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "tags-material",
  "ureq",
@@ -5437,7 +5452,6 @@ version = "0.1.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
- "frame-types",
  "gilrs",
  "mem-watch",
  "objc2 0.6.5",
@@ -5450,6 +5464,17 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "toml 0.9.12+spec-1.1.0",
+ "vr-tuning",
+]
+
+[[package]]
+name = "input-hands"
+version = "0.1.0"
+dependencies = [
+ "frame-types",
+ "input",
+ "serde",
+ "vr-tuning",
 ]
 
 [[package]]
@@ -5776,8 +5801,10 @@ checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 name = "level-packs"
 version = "0.1.0"
 dependencies = [
+ "content",
  "content-hash",
  "serde",
+ "serde_yaml_ng",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
 ]
@@ -6561,10 +6588,12 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "shaders",
+ "sky-clouds",
  "tags",
  "tags-material",
  "timeline",
  "vr-grip",
+ "vr-tuning",
  "wgpu",
  "xbe",
  "xiso",
@@ -8510,6 +8539,7 @@ dependencies = [
  "tags-material",
  "timeline",
  "ui-prim",
+ "vr-tuning",
  "xiso",
 ]
 
@@ -9739,6 +9769,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
+name = "sky-clouds"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_yaml_ng",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10119,6 +10157,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "thiserror 2.0.21",
 ]
@@ -10346,6 +10385,7 @@ dependencies = [
  "studio-proto",
  "superbounce",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "tags-material",
  "tempfile",
@@ -10485,6 +10525,17 @@ dependencies = [
  "quick-xml 0.41.0",
  "tag-defs-data",
  "tags",
+]
+
+[[package]]
+name = "tag-repo-build"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "sha2 0.10.9",
+ "tag-defs-data",
+ "tags",
+ "xiso",
 ]
 
 [[package]]
@@ -11482,6 +11533,14 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "vr-tuning"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_yaml_ng",
 ]
 
 [[package]]
@@ -12820,7 +12879,6 @@ dependencies = [
  "font",
  "forge",
  "forge-doc",
- "frame-types",
  "game",
  "game-core",
  "gfx",
@@ -12830,6 +12888,7 @@ dependencies = [
  "h1-tags",
  "hud-kit-core",
  "indexmap",
+ "level-packs",
  "live-proto",
  "logging",
  "map",
@@ -12838,8 +12897,10 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sky-clouds",
  "sound-edit",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
@@ -12847,6 +12908,7 @@ dependencies = [
  "variants",
  "vfs",
  "vr-grip",
+ "vr-tuning",
 ]
 
 [[package]]

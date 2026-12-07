@@ -24,18 +24,18 @@
 //! version is this build's ([`Catalogue::is_current`]). [`update`] writes
 //! it when it is not, and after every extraction; `compile::prepare` calls
 //! that.
-use super::normal;
-use super::store::{
+use crate::normal;
+use tags::repo::store::{
     Manifest, TagRepo, esc, extraction_order, group_ext, parse_key, unesc, write_atomic,
 };
-use super::{Error, Result, TagKey, TagSource, hex, sha256};
-use crate::schema::Schema;
+use tags::repo::{Error, Result, TagKey, TagSource, hex, sha256};
+use tags::schema::Schema;
 use map::FourCC;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-/// File name of the catalogue.
-pub const CATALOGUE_FILE: &str = "assets.idx";
+/// File name of the catalogue (defined in `tags` so a store reset can name it).
+pub use tags::repo::store::CATALOGUE_FILE;
 
 const MAGIC: &str = "h2 asset catalogue 1";
 const SOUND: FourCC = FourCC(*b"snd!");
@@ -204,13 +204,6 @@ impl Catalogue {
     }
 }
 
-impl TagRepo {
-    /// The store's catalogue, `None` when it has none.
-    pub fn catalogue(&self) -> Result<Option<Catalogue>> {
-        read(self.root())
-    }
-}
-
 /// What a catalogue is built from: each manifest under `maps/`, by the
 /// SHA-256 of its text, and the SHA-256 of `extract.toml`.
 fn stamps(root: &Path) -> Result<(BTreeMap<String, String>, Option<String>)> {
@@ -222,7 +215,7 @@ fn stamps(root: &Path) -> Result<(BTreeMap<String, String>, Option<String>)> {
             maps.insert(stem.to_owned(), hex(&sha256(&std::fs::read(e.path())?)));
         }
     }
-    let record = match std::fs::read(root.join(super::store::EXTRACT_FILE)) {
+    let record = match std::fs::read(root.join(tags::repo::store::EXTRACT_FILE)) {
         Ok(b) => Some(hex(&sha256(&b))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),

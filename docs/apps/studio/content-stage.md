@@ -81,7 +81,7 @@ adds its own. `content_kit::stage::map::package` writes the package and
 `report.json`.
 
 With no tree extracted yet, the build reads the base map straight from
-the disc (`tags::repo::MapSource`, the same `TagSource`), so the stage
+the disc (`tag_repo_build::MapSource`, the same `TagSource`), so the stage
 does not wait for a full extraction.
 
 ### Content goes in the way it goes into a retail map

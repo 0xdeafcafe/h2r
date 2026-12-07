@@ -196,6 +196,8 @@ pub mod debug_mode;
 pub mod structure_toggles;
 pub mod world_pick;
 #[cfg(feature = "gpu")]
+pub mod guest_shader;
+#[cfg(feature = "gpu")]
 pub mod pass_state;
 #[cfg(feature = "gpu")]
 pub mod pipelines;

@@ -8,12 +8,11 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use map::{FourCC, Map, ResourceFile};
-use tags::repo::catalogue::{self, Variants};
-use tags::repo::extract::MapWork;
+use tag_repo_build::catalogue::{self, Variants};
+use tag_repo_build::extract::MapWork;
 use tags::repo::store::{EXTRACT_FILE, PutReport};
-use tags::repo::{
-    EXTRACT_VERSION, Layouts, MapSet, MapSource, SharedFiles, TagRepo, compare, plan_sets, update,
-};
+use tags::repo::{MapSet, TagRepo};
+use tag_repo_build::{EXTRACT_VERSION, Layouts, MapSource, SharedFiles, compare, plan_sets, update};
 use tags::schema::Schema;
 
 use crate::safe_out::{self, OutDir};
@@ -116,7 +115,7 @@ impl Source {
         use std::io::{Read, Seek, SeekFrom};
         let mut f = File::open(&self.path)?;
         f.seek(SeekFrom::Start(self.base))?;
-        tags::repo::extract::file_hash(f.take(self.len))
+        tag_repo_build::extract::file_hash(f.take(self.len))
             .with_context(|| format!("hashing {}", self.stem))
     }
 }
@@ -560,7 +559,7 @@ fn build(args: &[String]) -> Result<()> {
     if let Some(disc) = onto {
         return build_onto(repo_dir, scenario, map, &disc, &out, force);
     }
-    let (set, report, closure) = tags::repo::build::from_repo(repo_dir, scenario, map.as_deref())?;
+    let (set, report, closure) = tag_repo_build::build::from_repo(repo_dir, scenario, map.as_deref())?;
     let (bytes, layout) = set.build().context("laying out the map")?;
     let name = out
         .file_name()
@@ -672,7 +671,7 @@ fn build(args: &[String]) -> Result<()> {
 }
 
 /// `--onto`: the disc map's file with every tag the repository has exactly
-/// rebuilt from it (`tags::repo::build::onto_retail`).
+/// rebuilt from it (`tag_repo_build::build::onto_retail`).
 fn build_onto(
     repo_dir: &Path,
     scenario: &str,
@@ -695,7 +694,7 @@ fn build_onto(
         .with_context(|| format!("{stem}.map is not on the disc"))?;
     let mut repo = TagRepo::for_map(repo_dir, &stem)?;
     let schema = Schema::builtin();
-    let (set, report) = tags::repo::build::onto_retail(schema, src.open()?, &mut repo)?;
+    let (set, report) = tag_repo_build::build::onto_retail(schema, src.open()?, &mut repo)?;
     let (bytes, layout) = set.build().context("laying out the map")?;
     let name = out
         .file_name()
@@ -979,7 +978,7 @@ fn reassemble(args: &[String]) -> Result<()> {
             continue;
         }
         let mut f = repo.store_file(map)?;
-        let hash = match tags::repo::extract::file_hash(&mut f) {
+        let hash = match tag_repo_build::extract::file_hash(&mut f) {
             Ok(h) => h,
             Err(e) => {
                 println!("{map:<24} does not read back: {e}");

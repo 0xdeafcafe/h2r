@@ -42,10 +42,9 @@ use content::package::Kind;
 use map::FourCC;
 use map::build::{TagPayload, TagSet};
 use serde::Serialize;
-use tags::repo::build::onto_retail_adding;
-use tags::repo::{
-    BuildOptions, LooseTag, RawRes, TagKey, TagRepo, TagSource, closure, to_tag_set_reusing,
-};
+use tag_repo_build::build::onto_retail_adding;
+use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource, closure};
+use tag_repo_build::{BuildOptions, to_tag_set_reusing};
 
 use crate::build::Target;
 use crate::cache::{BuildCache, Kept, KeptKit, kits_identity};

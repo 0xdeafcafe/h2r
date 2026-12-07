@@ -5,7 +5,7 @@
 use super::*;
 use assets::{Region, ResourceFiles};
 use frame_scene::NodeMatrix;
-use frame_types::vr_tuning::OwnBody;
+use vr_tuning::OwnBody;
 use map::{Map, ResourceFile};
 use native_render::hand_pose::BodyAnchor;
 use native_render::hand_pose::body::{self, BodyPart, BodyRig};
@@ -517,7 +517,7 @@ fn the_first_person_arms_root_at_the_bodys_shoulder_sockets() {
     let fp_rest: Vec<NodeMatrix> = fp_inverse.iter().map(inverse).collect();
     let fp_rig = BodyRig::new(&names, &parents, &fp_inverse, fp.sections.iter().flat_map(section_skin));
     let node_of = |want: Side| sides.iter().position(|s| *s == Some(want)).expect("an arm bone");
-    let ik = frame_types::vr_tuning::ArmIk { enabled: true, ..Default::default() };
+    let ik = vr_tuning::ArmIk { enabled: true, ..Default::default() };
     let heading = [0.0, 1.0, 0.0];
     for pitch in [60.0f32, 80.0] {
         let (s, c) = pitch.to_radians().sin_cos();

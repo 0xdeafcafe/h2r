@@ -8,9 +8,9 @@
 //! exactly (distance 20.0 on a hit tick, the 1/d low-pass only on a miss,
 //! tick 10) set the distance column.
 
-use input::gestures::Gestures;
-use input::hand_aim::{Frame, HandAim};
-use input::hands::{Hand, Pose};
+use input_hands::gestures::Gestures;
+use input_hands::hand_aim::{Frame, HandAim};
+use input_hands::hands::{Hand, Pose};
 
 const TICK: f32 = 1.0 / 30.0;
 

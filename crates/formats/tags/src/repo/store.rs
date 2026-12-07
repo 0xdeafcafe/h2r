@@ -143,13 +143,13 @@ fn parse_group(s: &str) -> Option<FourCC> {
 }
 
 /// Escape a string for one line of a text file.
-pub(super) fn esc(s: &str) -> String {
+pub fn esc(s: &str) -> String {
     s.replace('\\', "\\\\")
         .replace('\n', "\\n")
         .replace('\t', "\\t")
 }
 
-pub(super) fn unesc(s: &str) -> String {
+pub fn unesc(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut it = s.chars();
     while let Some(c) = it.next() {
@@ -171,7 +171,7 @@ fn key_line(k: &TagKey) -> String {
     format!("{}\t{}", group_ext(k.group), esc(&k.path))
 }
 
-pub(super) fn parse_key(g: &str, p: &str) -> Result<TagKey> {
+pub fn parse_key(g: &str, p: &str) -> Result<TagKey> {
     let group = parse_group(g).ok_or_else(|| Error::Invalid(format!("bad group {g:?}")))?;
     Ok(TagKey::new(group, unesc(p)))
 }
@@ -259,6 +259,9 @@ impl Manifest {
 /// File name of the extraction record.
 pub const EXTRACT_FILE: &str = "extract.toml";
 
+/// File name of the asset catalogue (`tag_repo_build::catalogue`).
+pub const CATALOGUE_FILE: &str = "assets.idx";
+
 /// Whether `stem` is one of the shared caches.
 pub fn is_shared_cache(stem: &str) -> bool {
     matches!(stem, "mainmenu" | "shared" | "single_player_shared")
@@ -280,7 +283,7 @@ pub fn extraction_key(set: MapSet, stem: &str) -> (MapSet, bool, String) {
 /// (`<repo>/extract.toml`). Written by the extractor only.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExtractRecord {
-    /// [`super::extract::EXTRACT_VERSION`] the tree was extracted with.
+    /// `tag_repo_build::EXTRACT_VERSION` the tree was extracted with.
     pub extractor: u32,
     /// [`super::format::VERSION`] of its tag files.
     pub format: u16,
@@ -805,7 +808,7 @@ impl TagRepo {
             "groups.txt",
             "strings.txt",
             "conflicts.txt",
-            super::catalogue::CATALOGUE_FILE,
+            CATALOGUE_FILE,
         ] {
             match fs::remove_file(self.root.join(f)) {
                 Ok(()) => {}
@@ -1087,7 +1090,7 @@ impl TagRepo {
     }
 }
 
-pub(super) fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(d) = path.parent() {
         fs::create_dir_all(d)?;
     }
@@ -1154,6 +1157,6 @@ pub struct PutReport {
     /// Raw resources new to the store, and their bytes.
     pub raw_new: (usize, u64),
     /// The map's skeleton and extent table, when the whole map was taken
-    /// ([`super::extract::store_skeleton`]).
+    /// (`tag_repo_build::extract::store_skeleton`).
     pub skeleton: Option<super::skeleton::SkeletonReport>,
 }

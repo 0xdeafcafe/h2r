@@ -15,8 +15,6 @@
 //! - [`playlist`]: a hopper fragment, what a `playlist` item holds.
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
 //!   take as their base.
-//! - [`lightmap_recipe`]: a `lightmap` item's recipe, resolved over the
-//!   package stack, and the state hash a bundle is named by ("Install").
 //! - [`patch_lvl`] and [`map_list`]: 1.0's multiplayer map list entries,
 //!   read from the Map Pack and built for new maps.
 //!
@@ -27,7 +25,6 @@ pub mod campaign_list;
 mod canonical;
 pub mod forge;
 mod id;
-pub mod lightmap_recipe;
 pub mod manifest;
 pub mod map_list;
 pub mod map_pack;

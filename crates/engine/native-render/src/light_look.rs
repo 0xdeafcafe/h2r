@@ -451,11 +451,11 @@ impl LightProgram {
     /// The fog unit and colour this pass draws with: its own fog words
     /// over the device's (`device[i]` at `FOG_WORD_SLOTS[i]`,
     /// [`FogWords::resolve`]) through D3D's translation to the fog unit
-    /// (`gfx::guest_program::d3d_fog`). `None` when a word is neither the
+    /// (`crate::guest_shader::d3d_fog`). `None` when a word is neither the
     /// pass's nor the device's.
     pub fn fog_unit(&self, device: &[Option<u32>; 7]) -> Option<(shaders::psh::fog::Fog, [f32; 4])> {
         let w = self.fog.resolve(device)?;
-        let fog = gfx::guest_program::d3d_fog(w[0] != 0, w[1], w[2], w[3], w[4], w[5] != 0).fog;
+        let fog = crate::guest_shader::d3d_fog(w[0] != 0, w[1], w[2], w[3], w[4], w[5] != 0).fog;
         Some((fog, shaders::psh::argb(w[6])))
     }
 
@@ -609,7 +609,7 @@ fn compile(
     }
     // The pass's polygon offset is its fragments' (`frame_pixel` keeps it).
     let mut pixel = t.pixel;
-    crate::pass_state::DepthOffset::apply(look.state.depth_offset, &mut pixel);
+    crate::pass_state::DepthOffset::apply(look.state.depth_offset, &mut pixel.depth);
     let words = microcode[4..4 + 16 * vs.instructions.len()]
         .chunks_exact(4)
         .map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
