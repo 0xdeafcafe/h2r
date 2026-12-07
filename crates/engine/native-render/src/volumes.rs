@@ -478,6 +478,10 @@ pub struct ApplyBlock {
     /// colour (rgb, `atmosphere::sun_disc` before the profile) and radius
     /// in radians (w).
     pub sky: [[f32; 4]; 11],
+    /// The 3D sky's bodies (`sky_bodies::rows`, read by `fs_sky_bodies`
+    /// and `fs_sun_disc`): count 0 under the original sky. [`apply_block`]
+    /// leaves it empty; the frame sets it (`volumes_gpu`).
+    pub bodies: [[f32; 4]; crate::sky_bodies::ROWS],
 }
 
 /// The view's block: `camera` the view's lens (each eye's own in a
@@ -509,6 +513,7 @@ pub fn apply_block(
         depth: [far, SKY_DEPTH, aerial.map_or(1.0, |a| a.reach), (frame % 4096) as f32],
         aerial: [0.0, 0.0, if aerial.is_some() { 1.0 } else { 0.0 }, aerial.map_or(0.0, |a| a.share.clamp(0.0, 1.0))],
         sky,
+        bodies: [[0.0; 4]; crate::sky_bodies::ROWS],
     }
 }
 
@@ -913,7 +918,7 @@ mod tests {
     fn the_blocks_are_the_shaders_sizes() {
         assert_eq!(std::mem::size_of::<VolLight>(), 96);
         assert_eq!(std::mem::size_of::<GridBlock>(), 16 * (31 + 6 * MAX_LIGHTS));
-        assert_eq!(std::mem::size_of::<ApplyBlock>(), 16 * 19);
+        assert_eq!(std::mem::size_of::<ApplyBlock>(), 16 * (19 + crate::sky_bodies::ROWS));
         assert_eq!(std::mem::size_of::<crate::sun_world::SunBlock>(), 16 * 27, "VolSun mirrors the sun block");
         assert_eq!(crate::sun_world::CASCADES, 3, "VolSun reads three cascades");
     }

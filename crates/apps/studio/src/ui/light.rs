@@ -1,7 +1,9 @@
 //! The Map home's Environment tool (docs/apps/studio/light-lens.md). The
 //! sky is the page's subject: the day as a bar of sky with the sun on its
 //! arc, the times of day as tiles, then one section at a time behind icon
-//! tabs (Sun, Sky, Clouds, World, Fog, Bounce, Bake, More). Clouds is the
+//! tabs (Sun, Sky, Clouds, World, Fog, Bounce, Bake, More). Sky leads
+//! with the map's **Original sky | 3D sky** choice and the 3D sky's bodies
+//! (`ui::light_sky3d`). Clouds is the
 //! Clouds editor inline (`ui::clouds_editor::inline`). Every value
 //! is set by dragging something that looks like it
 //! (docs/apps/studio/design-standards.md, "Visual tools"): a bar's fill, a
@@ -171,6 +173,13 @@ pub fn draw(
             }
         }
         Tab::Sky | Tab::Fog | Tab::Bounce => {
+            // The Sky section leads with the map's sky: the original, or
+            // the 3D sky and its bodies.
+            if st.tab == Tab::Sky
+                && let Some(said) = super::light_sky3d::draw(ui, app)
+            {
+                st.said = Some(said);
+            }
             let groups = st.tab.groups();
             let mut any = false;
             for group in groups {

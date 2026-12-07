@@ -234,6 +234,8 @@ pub struct Volumes {
     sky_tints: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The sun disc's, by format (`fs_sun_disc`).
     sun_discs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// The 3D sky's bodies', by format (`fs_sky_bodies`).
+    sky_bodies: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The sky passes' one layout: the apply block and the scene's depth.
     sky_layout: wgpu::BindGroupLayout,
     linear: wgpu::Sampler,
@@ -340,6 +342,7 @@ impl Volumes {
             applies: Vec::new(),
             sky_tints: Vec::new(),
             sun_discs: Vec::new(),
+            sky_bodies: Vec::new(),
             sky_layout: sky_layout(device),
             linear,
             compare,
@@ -389,6 +392,17 @@ impl Volumes {
         }
         let pipeline = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Tint);
         self.sky_tints.push((format, pipeline.clone()));
+        pipeline
+    }
+
+    /// The 3D sky's bodies (`fs_sky_bodies`): over the scene's colour,
+    /// premultiplied.
+    fn sky_bodies_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        if let Some((_, p)) = self.sky_bodies.iter().find(|(f, _)| *f == format) {
+            return p.clone();
+        }
+        let pipeline = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Bodies);
+        self.sky_bodies.push((format, pipeline.clone()));
         pipeline
     }
 
@@ -449,6 +463,9 @@ impl Volumes {
         let tint = crate::atmosphere::noted_tint();
         let sky_tint = tint.map(|_| self.sky_tint_pipeline(device, w.format));
         let sun_disc = tint.map(|_| self.sun_disc_pipeline(device, w.format));
+        // The 3D sky's bodies: none under the original sky.
+        let bodies = crate::sky_bodies::drawn();
+        let body_pipe = tint.filter(|_| !bodies.is_empty()).map(|_| self.sky_bodies_pipeline(device, w.format));
         // A two-eye draw's second walk reads the grid the first built.
         let built = w.draw.is_some() && self.grids[at].1.draw == w.draw && self.grids[at].1.builds > 0;
         // A flat view's grid is its own lens: the tile pass's early out.
@@ -603,7 +620,10 @@ impl Volumes {
         let noise = &self.noise;
         let grid = &mut self.grids[at].1;
         let frame = grid.builds;
-        let apply_block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, aerial.as_ref(), frame, tint.as_ref());
+        let mut apply_block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, aerial.as_ref(), frame, tint.as_ref());
+        if let Some(t) = &tint {
+            apply_block.bodies = crate::sky_bodies::rows(&bodies, t.light);
+        }
         let bytes = bytemuck::bytes_of(&apply_block);
         let (src, src_at) = stage(bytes);
         let apply_copy: Staged = (src, src_at, grid.apply.clone(), bytes.len() as u64);
@@ -687,7 +707,12 @@ impl Volumes {
                 pass.set_pipeline(pipe);
                 pass.set_bind_group(0, group, &[]);
                 pass.draw(0..3, 0..1);
-                // The sun's disc on the tinted sky.
+                // The 3D sky's bodies over it, then the sun's disc, which
+                // they hide.
+                if let Some(bodies) = &body_pipe {
+                    pass.set_pipeline(bodies);
+                    pass.draw(0..3, 0..1);
+                }
                 if let Some(disc) = &sun_disc {
                     pass.set_pipeline(disc);
                     pass.draw(0..3, 0..1);
@@ -708,6 +733,8 @@ enum SkyPass {
     Tint,
     /// `fs_sun_disc`: the source's colour added.
     Disc,
+    /// `fs_sky_bodies`: premultiplied over the scene.
+    Bodies,
 }
 
 /// The sky passes' layout: the apply block (11) and the scene's depth (12).
@@ -742,6 +769,7 @@ fn sky_pipeline(
     let (entry, src, dst, label) = match pass {
         SkyPass::Tint => ("fs_sky_tint", F::Zero, F::Src, "volumes sky tint"),
         SkyPass::Disc => ("fs_sun_disc", F::One, F::One, "volumes sun disc"),
+        SkyPass::Bodies => ("fs_sky_bodies", F::One, F::OneMinusSrcAlpha, "volumes sky bodies"),
     };
     let colour = wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: wgpu::BlendOperation::Add };
     let alpha = wgpu::BlendComponent { src_factor: F::Zero, dst_factor: F::One, operation: wgpu::BlendOperation::Add };
@@ -798,7 +826,7 @@ mod tests {
     fn the_passes_are_in_the_module() {
         let (module, _) = shaders::validate(&source()).expect("volumes WGSL");
         let entries: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
-        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint", "fs_sun_disc"] {
+        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint", "fs_sun_disc", "fs_sky_bodies"] {
             assert!(entries.contains(&name), "{name} in {entries:?}");
         }
         assert!(!entries.contains(&"cs_inject") && !entries.contains(&"cs_integrate"), "no separate inject: the lit result is never kept");
@@ -812,6 +840,11 @@ mod tests {
     /// the sun stands `elevation` degrees up on that bearing. The pixels
     /// (rgb8) with the sun's disc drawn or not. `None` without an adapter.
     fn sky_frame(elevation: f32, disc: bool) -> Option<Vec<[u8; 3]>> {
+        sky_frame_with(elevation, disc, &[])
+    }
+
+    /// [`sky_frame`] under the 3D sky's `bodies`.
+    fn sky_frame_with(elevation: f32, disc: bool, bodies: &[crate::sky_bodies::Placed]) -> Option<Vec<[u8; 3]>> {
         let ctx = gfx::GfxContext::headless().ok()?;
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -834,7 +867,8 @@ mod tests {
             near: 0.1,
             far: 1000.0,
         };
-        let block = volumes::apply_block(&camera, 1000.0, [0.0, 0.0, EDGE as f32, EDGE as f32], None, 0, Some(&tint));
+        let mut block = volumes::apply_block(&camera, 1000.0, [0.0, 0.0, EDGE as f32, EDGE as f32], None, 0, Some(&tint));
+        block.bodies = crate::sky_bodies::rows(bodies, tint.light);
         let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("volumes test block"),
             contents: bytemuck::bytes_of(&block),
@@ -864,6 +898,7 @@ mod tests {
         });
         let tint_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Tint);
         let disc_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Disc);
+        let body_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Bodies);
         let mut encoder = device.create_command_encoder(&Default::default());
         // Depth cleared to the far plane: every pixel is sky.
         drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -895,6 +930,10 @@ mod tests {
             pass.set_bind_group(0, &group, &[]);
             pass.set_pipeline(&tint_pipe);
             pass.draw(0..3, 0..1);
+            if !bodies.is_empty() {
+                pass.set_pipeline(&body_pipe);
+                pass.draw(0..3, 0..1);
+            }
             if disc {
                 pass.set_pipeline(&disc_pipe);
                 pass.draw(0..3, 0..1);
@@ -995,5 +1034,30 @@ mod tests {
         assert!(lit(radius as i32 / 2) < 0.01, "the lower half is under the horizon: {}", lit(radius as i32 / 2));
         let (with, without) = (sky_frame(-1.0, true).unwrap(), sky_frame(-1.0, false).unwrap());
         assert!(with == without, "a sun a degree below the horizon draws nothing");
+    }
+
+    /// Under the 3D sky a planet in front of the sun hides its disc, and a
+    /// planet under a high sun is lit on the sun's side and dark away from
+    /// it; with no bodies the frame is the original sky's, bit for bit.
+    #[test]
+    fn a_planet_hides_the_sun_and_is_lit_on_its_side() {
+        use sky_light::sky3d::{Body, BodyKind};
+        let Some(plain) = sky_frame(10.0, true) else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        assert!(sky_frame_with(10.0, true, &[]).unwrap() == plain, "no bodies: the original sky");
+        let y = row_of(10.0);
+        // In front of the sun: the disc's pixel takes nothing from the disc.
+        let front = [crate::sky_bodies::Placed::of(&Body { yaw: 0.0, pitch: 10.0, size: 4.0, ..Body::of(BodyKind::Planet) })];
+        let (with, without) = (sky_frame_with(10.0, true, &front).unwrap(), sky_frame_with(10.0, false, &front).unwrap());
+        assert_eq!(at_pixel(&with, EDGE / 2, y), at_pixel(&without, EDGE / 2, y), "the sun is behind the planet");
+        assert!(luma(at_pixel(&plain, EDGE / 2, y)) > luma(at_pixel(&with, EDGE / 2, y)) + 0.1, "and its night side is dark");
+        // The sun high (80 degrees, off the picture) over a planet ahead:
+        // its upper limb, towards the sun, is lit, its lower one dark.
+        let ahead = [crate::sky_bodies::Placed::of(&Body { yaw: 0.0, pitch: 10.0, size: 6.0, colour: [0.8; 3], ..Body::of(BodyKind::Planet) })];
+        let f = sky_frame_with(80.0, false, &ahead).unwrap();
+        let (toward, away) = (at_pixel(&f, EDGE / 2, row_of(14.0)), at_pixel(&f, EDGE / 2, row_of(6.0)));
+        assert!(luma(toward) > luma(away) + 0.05, "lit towards the sun: {toward:?} away {away:?}");
     }
 }
