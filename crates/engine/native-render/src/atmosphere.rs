@@ -10,7 +10,7 @@
 //! | The sky SH, `k' / k` and the cloud dimming the solve reads | [`shape`] (`level_packs::live_bounce::SkyShape`) |
 //! | The LUTs on the GPU: transmittance, multiple scattering, sky-view, aerial perspective | [`Atmosphere`], `atmosphere.wgsl` |
 //! | The aerial perspective's seam for the fog and the froxels | [`AerialLut`], [`aerial_wgsl`]; the froxels through [`offer_to_volumes`] |
-//! | The painted sky's, the fog's and the clouds' tint for the live sun, and the night's floor | [`SkyTint`], [`tint`], [`note_tint`], [`noted_tint`], [`fog_tint`] |
+//! | The painted sky's, the fog's and the clouds' tint for the live sun (sunrise and sunset: glow, twilight band, Earth's shadow), the sun through the air at a height, and the night's floor | [`SkyTint`], [`tint`], [`note_tint`], [`noted_tint`], [`fog_tint`], [`sun_ratio`], [`cloud_sun`] |
 //!
 //! The model gives the change with the sun; the map gives the colour. The
 //! sky the solve reads is `(1 - a) M + a M_ref * mean(M) / mean(M_ref)`
@@ -493,13 +493,7 @@ pub fn sky_shape(tables: &model::Tables, look: &Look, to_sun: [f32; 3], authored
             sh[0][c] += (want - open[c]) / level_packs::live_bounce::SH_Y00;
         }
     }
-    let (sun, sun_ref) = (tables.sun(to_sun), tables.sun(authored));
-    SkyShape {
-        sh,
-        reference: reference_mean,
-        cloud: (look.cloud * cover).clamp(0.0, 1.0),
-        sun: std::array::from_fn(|c| if sun_ref[c] > 1e-6 { sun[c] / sun_ref[c] } else { 0.0 }),
-    }
+    SkyShape { sh, reference: reference_mean, cloud: (look.cloud * cover).clamp(0.0, 1.0), sun: sun_ratio(tables, to_sun, authored) }
 }
 
 /// What [`shape`] keeps between frames: the tables for the look's air,
@@ -553,27 +547,52 @@ pub fn shape(to_sun: [f32; 3], authored: [f32; 3]) -> SkyShape {
 }
 
 /// The most the painted sky's tint brightens a channel by (a sun higher
-/// than the authored one, or the glow round a low one); a brighter tint
-/// is scaled down whole, keeping its hue.
+/// than the authored one); a brighter tint is scaled down whole, keeping
+/// its hue.
 pub const TINT_MAX: f32 = 2.0;
-/// The elevation, degrees, the tint's horizon directions read the model at.
-pub const TINT_HORIZON_DEGREES: f32 = 6.0;
+/// The most the glow round the sun brightens a channel by: round a low
+/// sun the model's forward (Mie) scattering is many times what the
+/// authored sky has there.
+pub const GLOW_MAX: f32 = 3.0;
+/// The elevations, degrees, each side's horizon row reads the model at:
+/// the band on the horizon (the twilight's band towards the sun, the
+/// Earth's shadow away from it), the horizon, and over it (where the Belt
+/// of Venus stands after sunset).
+pub const TINT_ELEVATIONS: [f32; 3] = [1.5, 6.0, 16.0];
+/// How far, degrees, over the sun (or over the horizon at the sun's
+/// heading, once it has set) the glow is read: off the disc, inside the
+/// lobe.
+pub const GLOW_OFFSET_DEGREES: f32 = 3.0;
 
 /// What the live sun does to the painted sky
-/// (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and
-/// night"): the model's radiance at the live sun over that at the
-/// authored one a channel, at the zenith and at the horizon towards and
-/// away from the sun, never under the night's floor. The volumes' sky
-/// pass multiplies sky pixels by [`Self::at`] (`fs_sky_tint`); the fog
-/// and the clouds take [`Self::mean`]. At the authored sun every term is
-/// 1, so the sky is the map's own.
+/// (docs/engine/native-render/lighting/day-night.md, "Sunrise and
+/// sunset"): the model's radiance at the live sun over that at the
+/// authored one a channel, at the zenith, along each side's horizon at
+/// [`TINT_ELEVATIONS`] and round the sun, never under the night's floor.
+/// The volumes' sky pass multiplies sky pixels by [`Self::at`]
+/// (`fs_sky_tint`); the fog takes [`Self::haze`], the clouds
+/// [`Self::mean`] and [`cloud_sun`]. At the authored sun every term is 1,
+/// so the sky is the map's own.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SkyTint {
     pub zenith: [f32; 3],
-    pub toward: [f32; 3],
-    pub away: [f32; 3],
-    /// The level direction towards the live sun (x, y), unit.
-    pub sun: [f32; 2],
+    /// The horizon's rows towards the sun, at [`TINT_ELEVATIONS`].
+    pub toward: [[f32; 3]; 3],
+    /// The same away from the sun.
+    pub away: [[f32; 3]; 3],
+    /// Round the sun, read [`GLOW_OFFSET_DEGREES`] over it and spread by
+    /// [`glow_lobe`].
+    pub glow: [f32; 3],
+    /// Towards the live (true) sun, unit.
+    pub to_sun: [f32; 3],
+    /// Towards the sun the map was lit for.
+    pub authored: [f32; 3],
+    /// The sun's light at the eye through the air over the authored sun's
+    /// ([`sun_ratio`], `SkyShape::sun`): redder and dimmer down a low
+    /// sun's long path.
+    pub light: [f32; 3],
+    /// The fog's multiplier ([`Self::haze_of`], kept).
+    pub haze: [f32; 3],
     /// The night's floor, a channel (`day_cycle::Night::floor_colour`).
     pub floor: [f32; 3],
     /// `sky.repaint`: how far the painted sky's colour follows the model;
@@ -583,25 +602,64 @@ pub struct SkyTint {
 
 impl SkyTint {
     /// No change: the painted sky as it is.
-    pub const NONE: Self = Self { zenith: [1.0; 3], toward: [1.0; 3], away: [1.0; 3], sun: [1.0, 0.0], floor: [0.0; 3], repaint: 1.0 };
+    pub const NONE: Self = Self {
+        zenith: [1.0; 3],
+        toward: [[1.0; 3]; 3],
+        away: [[1.0; 3]; 3],
+        glow: [1.0; 3],
+        to_sun: [1.0, 0.0, 0.0],
+        authored: [1.0, 0.0, 0.0],
+        light: [1.0; 3],
+        haze: [1.0; 3],
+        floor: [0.0; 3],
+        repaint: 1.0,
+    };
 
     /// The tint towards unit direction `d` (`volumes.wgsl`'s `sky_tint`):
-    /// the horizon's from away to towards the sun by the level direction,
-    /// to the zenith's by the square root of the elevation.
+    /// each side's horizon row by the elevation's sine, from away to
+    /// towards the sun by the level direction, on to the zenith's over the
+    /// top row by the square root of the sine, then to the glow by
+    /// [`glow_lobe`] of the angle to the sun.
     pub fn at(&self, d: [f32; 3]) -> [f32; 3] {
+        let sun = level_of(self.to_sun);
         let h = (d[0] * d[0] + d[1] * d[1]).sqrt();
-        let side = if h > 1e-4 { (d[0] * self.sun[0] + d[1] * self.sun[1]) / h * 0.5 + 0.5 } else { 0.5 };
-        let up = d[2].clamp(0.0, 1.0).sqrt();
+        let side = if h > 1e-4 { (d[0] * sun[0] + d[1] * sun[1]) / h * 0.5 + 0.5 } else { 0.5 };
+        let z = d[2].clamp(-1.0, 1.0);
+        let (toward, away) = (tint_row(&self.toward, z), tint_row(&self.away, z));
+        let top = TINT_ELEVATIONS[2].to_radians().sin().sqrt();
+        let up = ((z.max(0.0).sqrt() - top) / (1.0 - top)).clamp(0.0, 1.0);
+        let lobe = glow_lobe(d[0] * self.to_sun[0] + d[1] * self.to_sun[1] + d[2] * self.to_sun[2]);
         let t: [f32; 3] = std::array::from_fn(|c| {
-            let horizon = self.away[c] + (self.toward[c] - self.away[c]) * side;
-            horizon + (self.zenith[c] - horizon) * up
+            let horizon = away[c] + (toward[c] - away[c]) * side;
+            let base = horizon + (self.zenith[c] - horizon) * up;
+            base + (self.glow[c] - base) * lobe
         });
         self.finish(t)
     }
 
-    /// The tint over the sky as a whole: the mean of its three terms.
+    /// The tint over the sky as a whole: the mean of the zenith's and the
+    /// horizon's either side (the clouds' ambient, a family's sky texel).
     pub fn mean(&self) -> [f32; 3] {
-        self.finish(std::array::from_fn(|c| (self.zenith[c] + self.toward[c] + self.away[c]) / 3.0))
+        self.finish(std::array::from_fn(|c| (self.zenith[c] + self.toward[1][c] + self.away[1][c]) / 3.0))
+    }
+
+    /// The fog's tint: [`Self::at`] round the low sky where the fog lies
+    /// (16 headings at the bottom two rows' elevations), so it takes the
+    /// glow's in-scattering towards the sun and the Earth's shadow's grey
+    /// at their share of the horizon.
+    pub fn haze_of(&self) -> [f32; 3] {
+        let mut sum = [0.0f32; 3];
+        let mut n = 0.0;
+        for e in &TINT_ELEVATIONS[..2] {
+            let (s, c) = e.to_radians().sin_cos();
+            for i in 0..16 {
+                let a = std::f32::consts::TAU * (i as f32 + 0.5) / 16.0;
+                let v = self.at([c * a.cos(), c * a.sin(), s]);
+                (0..3).for_each(|k| sum[k] += v[k]);
+                n += 1.0;
+            }
+        }
+        sum.map(|v| v / n)
     }
 
     /// Brightness whole, colour at the repaint's share, over the floor.
@@ -615,26 +673,132 @@ impl SkyTint {
     }
 }
 
+/// The level direction (x, y) towards `d`, unit; +x straight up or down.
+fn level_of(d: [f32; 3]) -> [f32; 2] {
+    let h = (d[0] * d[0] + d[1] * d[1]).sqrt();
+    if h > 1e-4 { [d[0] / h, d[1] / h] } else { [1.0, 0.0] }
+}
+
+/// A horizon row at elevation sine `z`: its first under the first
+/// elevation, its last over the last, linear between.
+fn tint_row(rows: &[[f32; 3]; 3], z: f32) -> [f32; 3] {
+    let s = TINT_ELEVATIONS.map(|e| e.to_radians().sin());
+    if z <= s[0] {
+        return rows[0];
+    }
+    if z >= s[2] {
+        return rows[2];
+    }
+    let (i, t) = if z < s[1] { (0, (z - s[0]) / (s[1] - s[0])) } else { (1, (z - s[1]) / (s[2] - s[1])) };
+    std::array::from_fn(|c| rows[i][c] + (rows[i + 1][c] - rows[i][c]) * t)
+}
+
+/// The glow's share at cosine `c` of the angle to the sun: the Mie
+/// phase's shape (Henyey-Greenstein's, `g` [`model::MIE_G`]) over its
+/// peak, 1 at the sun, a half about 10 degrees off, a sixth at 20.
+pub fn glow_lobe(c: f32) -> f32 {
+    let g = model::MIE_G;
+    ((1.0 - g) * (1.0 - g) / (1.0 + g * g - 2.0 * g * c.clamp(-1.0, 1.0)).max(1e-6)).powf(1.5)
+}
+
+/// The tint's constants for `volumes.wgsl` (`volumes_gpu::source`): the
+/// rows' elevation sines and the glow's `g`.
+pub fn tint_wgsl() -> String {
+    let s = TINT_ELEVATIONS.map(|e| e.to_radians().sin());
+    format!("const TINT_Z = vec3f({:?}, {:?}, {:?});\nconst GLOW_G: f32 = {:?};\n", s[0], s[1], s[2], model::MIE_G)
+}
+
 fn lum(c: [f32; 3]) -> f32 {
     level_packs::live_bounce::luminance(c)
+}
+
+/// The sun's light at the eye towards `to_sun` over that towards
+/// `authored` a channel (`k' / k`, [`model::Tables::sun`]): the long path
+/// of a low sun reddens it (Rayleigh's blue goes first, ozone takes some
+/// green) and dims it. 0 where the authored sun gives none.
+pub fn sun_ratio(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3]) -> [f32; 3] {
+    let (sun, sun_ref) = (tables.sun(to_sun), tables.sun(authored));
+    std::array::from_fn(|c| if sun_ref[c] > 1e-6 { sun[c] / sun_ref[c] } else { 0.0 })
+}
+
+/// The sun's light at height `h` km over the ground towards `to_sun`, per
+/// unit of its light above the air: the transmittance along it, which
+/// grazes ever lower air as the sun sinks under that height's own horizon
+/// (`acos(R / (R + h))` below level), and none once its disc is under it
+/// (faded over the disc's width, `day_cycle::DISC_DEGREES`). So a cloud
+/// at 3 km keeps a red sun about 1.7 degrees after the ground's sunset.
+pub fn sun_at_height(air: &model::Air, to_sun: [f32; 3], h: f32) -> [f32; 3] {
+    let h = h.clamp(0.0, model::TOP - model::BOTTOM - 1e-3);
+    let r = model::BOTTOM + h;
+    let mu_h = -(1.0 - (model::BOTTOM / r).powi(2)).max(0.0).sqrt();
+    let len = (to_sun[0] * to_sun[0] + to_sun[1] * to_sun[1] + to_sun[2] * to_sun[2]).sqrt();
+    if len < 1e-6 {
+        return [0.0; 3];
+    }
+    let mu = (to_sun[2] / len).clamp(-1.0, 1.0);
+    let past = (mu.asin() - mu_h.asin()).to_degrees();
+    let fade = crate::day_cycle::smoothstep(-crate::day_cycle::DISC_DEGREES, crate::day_cycle::DISC_DEGREES, past);
+    if fade <= 0.0 {
+        return [0.0; 3];
+    }
+    model::transmittance(air, h, mu.max(mu_h + 1e-4)).map(|v| v * fade)
+}
+
+/// The sun's light on a cloud layer at height `h` km towards `to_sun`
+/// over the authored sun's there, a channel ([`sun_at_height`]): 1 at the
+/// authored sun, orange to red as the sun sinks, and still lit for a
+/// while after the ground's sunset, from below the layer's base.
+pub fn cloud_light(air: &model::Air, to_sun: [f32; 3], authored: [f32; 3], h: f32) -> [f32; 3] {
+    let (live, reference) = (sun_at_height(air, to_sun, h), sun_at_height(air, authored, h));
+    std::array::from_fn(|c| if reference[c] > 1e-6 { live[c] / reference[c] } else { 0.0 })
+}
+
+/// [`cloud_light`] for the tint's suns under the look in force.
+pub fn cloud_sun(tint: &SkyTint, h: f32) -> [f32; 3] {
+    let (_, tables) = tables();
+    cloud_light(&tables.air, tint.to_sun, tint.authored, h)
+}
+
+/// A layer at world z `layer` over an eye at world z `eye`, as km over
+/// the ground: the eye at [`model::EYE_ALTITUDE`], world units at their
+/// true size (`immersive::WORLD_UNIT_M`), not `atmo.scale`'s haze scale.
+pub fn cloud_height_km(layer: f32, eye: f32) -> f32 {
+    model::EYE_ALTITUDE + (layer - eye).max(0.0) * crate::immersive::WORLD_UNIT_M / 1000.0
 }
 
 /// The painted sky's tint from `tables` for the live sun towards `to_sun`,
 /// the map authored towards `authored`, `repaint` the colour's share and
 /// `floor` the night's ([`SkyTint`]).
 pub fn sky_tint(tables: &model::Tables, to_sun: [f32; 3], authored: [f32; 3], repaint: f32, floor: [f32; 3]) -> SkyTint {
-    let h = (to_sun[0] * to_sun[0] + to_sun[1] * to_sun[1]).sqrt();
-    let sun = if h > 1e-4 { [to_sun[0] / h, to_sun[1] / h] } else { [1.0, 0.0] };
-    let e = TINT_HORIZON_DEGREES.to_radians();
-    let level = |s: f32| [s * sun[0] * e.cos(), s * sun[1] * e.cos(), e.sin()];
-    let ratio = |d: [f32; 3]| -> [f32; 3] {
+    let sun = level_of(to_sun);
+    let toward_at = |s: f32, e_deg: f32| {
+        let (se, ce) = e_deg.to_radians().sin_cos();
+        [s * sun[0] * ce, s * sun[1] * ce, se]
+    };
+    let ratio = |d: [f32; 3], cap: f32| -> [f32; 3] {
         let (live, reference) = (tables.radiance(d, to_sun), tables.radiance(d, authored));
         let raw: [f32; 3] = std::array::from_fn(|c| if reference[c] > 1e-9 { (live[c] / reference[c]).max(0.0) } else { 1.0 });
-        // Held to TINT_MAX as a whole, so a bright glow keeps its hue.
+        // Held to the cap as a whole, so a bright glow keeps its hue.
         let top = raw[0].max(raw[1]).max(raw[2]);
-        if top > TINT_MAX { raw.map(|v| v * TINT_MAX / top) } else { raw }
+        if top > cap { raw.map(|v| v * cap / top) } else { raw }
     };
-    SkyTint { zenith: ratio([0.0, 0.0, 1.0]), toward: ratio(level(1.0)), away: ratio(level(-1.0)), sun, floor, repaint }
+    let row = |s: f32| TINT_ELEVATIONS.map(|e| ratio(toward_at(s, e), TINT_MAX));
+    let elevation = crate::day_cycle::angles(to_sun).1.to_degrees();
+    let glow = ratio(toward_at(1.0, elevation.max(0.0) + GLOW_OFFSET_DEGREES), GLOW_MAX);
+    let mut t = SkyTint {
+        zenith: ratio([0.0, 0.0, 1.0], TINT_MAX),
+        toward: row(1.0),
+        away: row(-1.0),
+        glow,
+        to_sun,
+        authored,
+        light: sun_ratio(tables, to_sun, authored),
+        haze: [1.0; 3],
+        floor,
+        repaint,
+    };
+    t.haze = t.haze_of();
+    t
 }
 
 /// [`sky_tint`] for the live sun under the look and the night in force,
@@ -670,9 +834,15 @@ pub fn noted_tint() -> Option<SkyTint> {
     *TINT.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The fog's colour's multiplier: the sky's mean tint, 1 outside the live
-/// light (`game_render::native_fog_glue::fog_of`).
+/// The fog's colour's multiplier: the low sky's tint ([`SkyTint::haze`]),
+/// 1 outside the live light (`game_render::native_fog_glue::fog_of`).
 pub fn fog_tint() -> [f32; 3] {
+    noted_tint().map_or([1.0; 3], |t| t.haze)
+}
+
+/// The sky's mean tint ([`SkyTint::mean`]), 1 outside the live light (a
+/// family's sky texel, `h3_render::day`).
+pub fn sky_mean_tint() -> [f32; 3] {
     noted_tint().map_or([1.0; 3], |t| t.mean())
 }
 
@@ -1181,11 +1351,114 @@ mod tests {
             e += 2.0;
         }
         let dusk = sky_tint(&t, at(3.0), authored, 1.0, floor);
-        assert!(dusk.toward[0] > dusk.toward[2], "a warm horizon at a low sun: {:?}", dusk.toward);
+        assert!(dusk.toward[1][0] > dusk.toward[1][2], "a warm horizon at a low sun: {:?}", dusk.toward);
         let deep = sky_tint(&t, at(-30.0), authored, 1.0, floor);
         let v = deep.at([0.0, 0.0, 1.0]);
         assert!(v.iter().zip(floor).all(|(a, b)| (a - b).abs() < 1e-4), "the floor at night: {v:?}");
         assert_eq!(SkyTint::NONE.at([0.3, 0.2, 0.9]), [1.0; 3]);
+        // The new terms are 1 at the authored sun too.
+        for v in [same.glow, same.light, same.haze, same.toward[0], same.away[2]] {
+            assert!(v.iter().all(|c| (c - 1.0).abs() < 1e-4), "{v:?}");
+        }
+    }
+
+    fn azimuth(az_deg: f32, elevation_deg: f32) -> [f32; 3] {
+        let (a, e) = (az_deg.to_radians(), elevation_deg.to_radians());
+        [e.cos() * a.cos(), e.cos() * a.sin(), e.sin()]
+    }
+
+    /// The sun's light through the air: dimmer and redder the lower the
+    /// sun, all the way to the horizon.
+    #[test]
+    fn the_suns_light_reddens_and_dims_to_the_horizon() {
+        let t = model::Tables::new(model::Air::of(&Look::default()));
+        let authored = at(50.0);
+        let mut last: Option<[f32; 3]> = None;
+        for e in [60.0, 30.0, 15.0, 8.0, 4.0, 2.0, 0.5] {
+            let k = sun_ratio(&t, at(e), authored);
+            if let Some(l) = last {
+                assert!(lum(k) < lum(l), "dimmer at {e}: {l:?} -> {k:?}");
+                assert!(k[0] / k[2] > l[0] / l[2], "redder at {e}: {l:?} -> {k:?}");
+            }
+            last = Some(k);
+        }
+        let low = last.unwrap();
+        assert!(low[0] > low[1] && low[1] > low[2], "orange to red at the horizon: {low:?}");
+        assert!(lum(low) < 0.2, "and dim: {low:?}");
+        assert_eq!(sun_ratio(&t, at(-6.0), authored), [0.0; 3], "set");
+    }
+
+    /// The ozone's Chappuis band takes red and green out of the twilight's
+    /// zenith: the blue hour.
+    #[test]
+    fn ozone_makes_the_blue_hour() {
+        let air = model::Air::of(&Look::default());
+        let with = model::Tables::new(air).radiance([0.0, 0.0, 1.0], at(-4.0));
+        let without = model::Tables::new(model::Air { ozone: [0.0; 3], ..air }).radiance([0.0, 0.0, 1.0], at(-4.0));
+        assert!(with[2] / with[0] > without[2] / without[0], "{with:?} {without:?}");
+    }
+
+    /// Just after sunset the model's sky is brightest and warmest low
+    /// towards the sun, and the band falls off with height and heading;
+    /// the tint's glow is its lobe round the sun.
+    #[test]
+    fn the_twilight_band_falls_off() {
+        let t = model::Tables::new(model::Air::of(&Look::default()));
+        let sun = azimuth(0.0, -2.0);
+        let l = |d: [f32; 3]| lum(t.radiance(d, sun));
+        let warm = |d: [f32; 3]| {
+            let r = t.radiance(d, sun);
+            r[0] / r[2].max(1e-9)
+        };
+        let band = azimuth(0.0, 2.0);
+        assert!(l(band) > l(azimuth(0.0, 16.0)) && l(azimuth(0.0, 16.0)) > l([0.0, 0.0, 1.0]), "falls off with height");
+        assert!(l(band) > l(azimuth(90.0, 2.0)) && l(band) > l(azimuth(180.0, 2.0)), "and with heading");
+        assert!(warm(band) > warm([0.0, 0.0, 1.0]), "warm low, blue high");
+        // The lobe: 1 at the sun, falling with the angle.
+        assert!((glow_lobe(1.0) - 1.0).abs() < 1e-6);
+        let off = |deg: f32| glow_lobe(deg.to_radians().cos());
+        assert!(off(5.0) > off(10.0) && off(10.0) > off(20.0) && off(20.0) > off(90.0));
+        assert!(off(10.0) > 0.3 && off(10.0) < 0.7 && off(20.0) < 0.25 && off(90.0) < 0.01, "{} {} {}", off(10.0), off(20.0), off(90.0));
+        let dusk = sky_tint(&t, sun, at(50.0), 1.0, [0.0; 3]);
+        let towards = dusk.at(sun);
+        let glow = dusk.finish(dusk.glow);
+        assert!(towards.iter().zip(glow).all(|(a, b)| (a - b).abs() < 1e-4), "the glow at the sun: {towards:?} {glow:?}");
+        assert!(dusk.glow.iter().all(|&c| c <= GLOW_MAX + 1e-4));
+        assert!(tint_wgsl().contains("const TINT_Z = vec3f(") && tint_wgsl().contains("const GLOW_G: f32 = 0.8"));
+    }
+
+    /// A cloud layer keeps the sun after the ground has lost it, lit from
+    /// under its base by a red sun, until the sun sets for the layer too;
+    /// at the authored sun its light is the item's own.
+    #[test]
+    fn a_cloud_base_is_underlit_only_after_the_grounds_sunset() {
+        let air = model::Air::of(&Look::default());
+        let authored = at(50.0);
+        let ground = model::EYE_ALTITUDE;
+        let base = cloud_height_km(984.0, 0.0);
+        assert!((base - 3.2).abs() < 0.05, "984 world units over the eye is 3 km: {base}");
+        assert!(cloud_light(&air, authored, authored, base).iter().all(|c| (c - 1.0).abs() < 1e-5));
+        // Over the horizon both have the sun, from above.
+        let day = cloud_light(&air, at(5.0), authored, base);
+        assert!(day.iter().all(|&c| c > 0.0) && cloud_light(&air, at(5.0), authored, ground).iter().all(|&c| c > 0.0));
+        // A degree under: the ground's sun has set, the base's has not, and
+        // it comes from below the base, red.
+        let under = cloud_light(&air, at(-1.0), authored, base);
+        assert_eq!(cloud_light(&air, at(-1.0), authored, ground), [0.0; 3], "the ground's sun has set");
+        assert!(under[0] > 1e-3 && under[0] > 10.0 * under[2], "the base glows red: {under:?}");
+        // Three degrees under, past a 3 km layer's horizon: none.
+        assert_eq!(cloud_light(&air, at(-3.0), authored, base), [0.0; 3]);
+        // A layer under the eye is at the eye's height: no twilight of its own.
+        assert_eq!(cloud_height_km(-500.0, 0.0), ground);
+        // No step at the layer's own sunset.
+        let mut last = cloud_light(&air, at(-1.5), authored, base)[0];
+        let mut e = -1.5f32;
+        while e > -2.5 {
+            e -= 0.01;
+            let v = cloud_light(&air, at(e), authored, base)[0];
+            assert!((v - last).abs() < 0.02, "a step at {e}: {last} -> {v}");
+            last = v;
+        }
     }
 
     #[test]
