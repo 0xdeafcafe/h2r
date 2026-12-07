@@ -94,7 +94,7 @@ pub(super) fn draw(
             };
             let spacing = ui.clone_style().item_spacing()[0];
             let nav_width = controls::button_width(ui, &format!("{GO_TO}{}", controls::ELLIPSIS))
-                + controls::menu_width(ui, &super::chain_row::level_label(app))
+                + controls::menu_width(ui, &super::chain_row::level_label_fit(ui, app))
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
                 + controls::menu_width(ui, GAME_TYPES)

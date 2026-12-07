@@ -2163,7 +2163,8 @@ mod tests {
                 .any(|i| i.window.contains("bench-scenario") && i.label.ends_with(" Frame")),
             "the inspector shows the volume"
         );
-        let corner = format!("{},{}", rect[0] + rect[2] - 12.0, rect[1] + rect[3] - 12.0);
+        // The right edge, mid-height: the bottom corners hold the Daylight bar.
+        let corner = format!("{},{}", rect[0] + rect[2] - 12.0, rect[1] + rect[3] * 0.5);
         h.step(&mut app, &Step::Click(corner, Button::Left))
             .unwrap();
         assert_eq!(app.session.selected_volume(), None);

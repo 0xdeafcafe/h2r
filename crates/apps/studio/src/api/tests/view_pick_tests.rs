@@ -38,6 +38,8 @@ fn ground(app: &mut App) {
 
 /// The sky's sun as the tag document would give it, or none.
 fn tag_sun(app: &mut App, sun: Option<[f32; 3]>) {
+    // The tag document loads before the key is read, as a call would load it.
+    app.sync_tags();
     app.pairing.environment.tag_sun = Some(((app.tags.rev(), app.session.world_rev()), sun.map(|d| (d, [1.0; 3]))));
 }
 

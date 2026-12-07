@@ -1898,7 +1898,7 @@ fn a_loading_game_still_reports_its_load_and_refusals_stay_quiet() {
     // The game's thread reaches no boundary from here, as in a load.
     thread::sleep(Duration::from_millis(300));
     // A read that waits for the game's thread, ahead of every status poll.
-    play.call(agent_proto::method::WORLD_COUNT, Value::Null, Purpose::Other);
+    play.call(agent_proto::method::PROFILE_COUNTERS, Value::Null, Purpose::Other);
     until(&mut play, &mut app, "the load's stage in the status", |p, _| {
         p.game_load().is_some_and(|l| l.stage == "activate")
     });

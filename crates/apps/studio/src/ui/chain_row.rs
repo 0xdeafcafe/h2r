@@ -185,6 +185,15 @@ pub(super) fn level_label(app: &App) -> String {
     app.loaded_map().or_else(|| app.loaded_halo1()).map_or_else(|| OPEN_LEVEL.to_owned(), str::to_owned)
 }
 
+/// The widest the bar's level menu grows: a long level name is cut in the
+/// middle so the menus after it stay on the bar.
+const LEVEL_MENU_MAX: f32 = 240.0;
+
+/// [`level_label`] as the bar's menu shows it.
+pub(super) fn level_label_fit(ui: &Ui, app: &App) -> String {
+    theme::fit_middle(ui, &level_label(app), LEVEL_MENU_MAX)
+}
+
 /// The Open level picker's own state: the search and the group shown.
 #[derive(Default)]
 pub struct LevelPicker {
@@ -241,7 +250,7 @@ pub(super) fn level_picker(ui: &Ui, app: &mut App, state: &mut LevelPicker, pict
     let h = ui.main_viewport().work_size()[1] * 0.8;
     controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(240.0)]);
     let picked = {
-        let label = level_label(app);
+        let label = level_label_fit(ui, app);
         let Some(_menu) = controls::menu(ui, &label, "chain-here-menu", "Change level, or close it and stand in Content") else {
             return;
         };
