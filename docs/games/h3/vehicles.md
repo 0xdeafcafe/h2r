@@ -71,8 +71,9 @@ has no field for goes in the engine extension past the retail root
 ([objects.md](../../formats/tags/objects.md), "Engine extension: vehi").
 The native vehicle update applies part of it on top of the type (the
 Hornet's self-righting, rotor damping and hover on the lift input; the
-Chopper's boost push and gyroscope; the Chopper's magic turning and bank,
-and the Hornet's drag, lift arms and turn gains are ported or stored, not run)
+Chopper's boost push, gyroscope, magic turning and bank; the Hornet's yaw
+toward the driver's aim) on top of the type, and the Hornet's drag and lift
+arms are ported or stored, not run)
 ([object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
 "Halo 3 behaviours").
 

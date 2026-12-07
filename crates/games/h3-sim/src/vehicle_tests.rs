@@ -20,6 +20,8 @@ fn hornet() -> Extension {
         up_acceleration: [0.5, 19.0],
         drag: 0.075,
         constant_deceleration: 1.0,
+        turn_acceleration_limit: 6.0,
+        turn_gain: 10.0,
         rotor_damping: 2.25,
         righting_exponent: 1.15,
         righting_scale: 15.0,
@@ -31,6 +33,12 @@ fn hornet() -> Extension {
 fn chopper() -> Extension {
     Extension {
         behaviours: CHOPPER,
+        bank_slide_ratio: 6.0,
+        bank_slide_exponent: 1.2,
+        bank_turn_ratio: 3.1416,
+        bank_turn_exponent: 1.1,
+        bank_fraction: 0.65,
+        bank_rate: 12.0,
         turning_scale: 0.7,
         turning_acceleration: 12.0,
         turning_maximum_velocity: 3.0,
@@ -165,7 +173,7 @@ fn the_chopper_boost_and_gyroscope() {
 #[test]
 fn the_step_applies_each_vehicle_s_behaviours() {
     let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
-    let tick = Tick { dt: DT, power: 1.0, boost: None, rise: None };
+    let tick = Tick { dt: DT, power: 1.0, boost: None, rise: None, aim: None };
     assert_eq!(step(&hornet(), level, tick), level);
     let a = 0.1f32;
     let tipped = Motion { up: [0.0, -a.sin(), a.cos()], ..level };
@@ -207,9 +215,64 @@ fn the_hornet_hovers_and_rises_on_input() {
 fn the_step_hovers_a_vtol_with_a_rise_only() {
     let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
     let rise = Rise { input: 1.0, height: 10.0, gravity: -4.0 };
-    let tick = Tick { dt: DT, power: 1.0, boost: None, rise: Some(rise) };
+    let tick = Tick { dt: DT, power: 1.0, boost: None, rise: Some(rise), aim: None };
     let out = step(&hornet(), level, tick);
     assert!(near(out.linear[2], 15.0 * DT), "{out:?}");
     assert_eq!(step(&hornet(), level, Tick { rise: None, ..tick }), level);
     assert_eq!(step(&chopper(), level, tick).linear[2], 0.0);
+}
+
+#[test]
+fn the_hornet_turns_toward_the_aim_within_its_limit() {
+    // 0.1 rad off at rest wants 1 rad/s, reached over 6 /s^2 in steps.
+    assert!(near(hornet_yaw(0.1, 0.0, 10.0, 6.0, 1.0 / 30.0), 0.2));
+    assert!(near(hornet_yaw(-0.1, 0.0, 10.0, 6.0, 1.0 / 30.0), -0.2));
+    // Already at the wanted rate: no change; past it, a brake.
+    assert!(near(hornet_yaw(0.1, 1.0, 10.0, 6.0, 1.0 / 30.0), 0.0));
+    assert!(near(hornet_yaw(0.0, 1.0, 10.0, 6.0, 1.0 / 30.0), -0.2));
+    let level = Motion { forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], ..Motion::default() };
+    let tick = Tick { dt: 1.0 / 30.0, power: 1.0, aim: Some(Aim { yaw_error: 0.1 }), ..Tick::default() };
+    let out = step(&hornet(), level, tick);
+    assert!(out.angular[2] > 0.19 && out.angular[0].abs() < 1.0e-6);
+    // No aim, no turn.
+    assert_eq!(step(&hornet(), level, Tick { aim: None, ..tick }).angular[2], 0.0);
+}
+
+#[test]
+fn the_chopper_turns_by_magic_and_banks_into_the_turn() {
+    let level = Motion { linear: [5.0, 0.0, 0.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], ..Motion::default() };
+    let tick = Tick { dt: 1.0 / 30.0, power: 1.0, aim: Some(Aim { yaw_error: 0.3 }), ..Tick::default() };
+    let out = step(&chopper(), level, tick);
+    // Aim to the left: yaw left (positive about up), lean left (negative roll).
+    assert!(out.angular[2] > 0.0);
+    assert!(out.angular[0] < 0.0);
+    let right = step(&chopper(), level, Tick { aim: Some(Aim { yaw_error: -0.3 }), ..tick });
+    assert!(near(right.angular[2], -out.angular[2]) && near(right.angular[0], -out.angular[0]));
+    // On the aim and upright: nothing.
+    let on = step(&chopper(), level, Tick { aim: Some(Aim { yaw_error: 0.0 }), ..tick });
+    assert!(on.angular.iter().all(|w| w.abs() < 1.0e-6));
+}
+
+#[test]
+fn the_bank_target_takes_the_larger_of_slide_and_turn() {
+    let ext = chopper();
+    // Turn only: 3.1416 * 0.1^1.1 = 0.25 of 0.65, into the turn (left).
+    let t = bank_target(0.0, 10.0, 0.1, &ext);
+    assert!(t < 0.0 && (t.abs() - 0.65 * 3.1416 * 0.1_f32.powf(1.1)).abs() < 1.0e-4);
+    // A big slide to the right beats a small turn, and leans right.
+    assert!(bank_target(5.0, 10.0, 0.01, &ext) > 0.0);
+    // The most it leans is the fraction.
+    assert!(near(bank_target(0.0, 10.0, 3.0, &ext), -0.65));
+}
+
+#[test]
+fn the_aim_error_is_the_signed_yaw_between_forward_and_the_aim() {
+    use sim_objects::vehicle_behaviour::aim_error;
+    let (f, up) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    // Aim to +y is to the left of +x; pitch in the aim does not count.
+    let e = aim_error([0.0, 1.0, 0.7], f, up).unwrap().yaw_error;
+    assert!(near(e, std::f32::consts::FRAC_PI_2));
+    assert!(near(aim_error([1.0, -1.0, 0.0], f, up).unwrap().yaw_error, -std::f32::consts::FRAC_PI_4));
+    // Straight up has no heading.
+    assert!(aim_error([0.0, 0.0, 1.0], f, up).is_none());
 }

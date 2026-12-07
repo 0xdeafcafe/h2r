@@ -637,6 +637,10 @@ impl VehicleHost for VehicleCalls {
             power: 1.0,
             boost: boosting.then_some(1.0),
             rise: Some(rise),
+            // The unit's desired aim: a vehicle body carries the unit part.
+            aim: (body.body.len() >= sim_objects::unit_part::BODY_OFFSET + sim_objects::UnitPart::SIZE)
+                .then(|| body.unit_field(sim_objects::UnitPart::DESIRED_AIM))
+                .and_then(|aim| vehicle_behaviour::aim_error(aim, before.forward, before.up)),
         };
         let after = behaviour.step(&word, before, tick);
         if after == before {
