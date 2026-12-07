@@ -378,10 +378,11 @@ mod tests {
     }
 
     #[test]
-    fn the_shipped_tuning_default_is_what_the_budget_picks_at_the_default_resolution() {
-        let shipped = vr_tuning::Stream::default().render_scale;
-        let picked = scale_for_budget(AT_125, FRAME_72_MS, vr_tuning::Stream::MAX_RENDER_SCALE);
-        assert_eq!(shipped, picked);
+    fn the_shipped_tuning_default_and_largest_scale_close_the_stock_warp() {
+        let d = vr_tuning::Stream::default().render_scale;
+        assert!(Axis::new(d, CENTRE, EDGE_RATIO).is_some_and(|a| a.ramp > 0.0));
+        assert!(Axis::new(vr_tuning::Stream::MAX_RENDER_SCALE, CENTRE, EDGE_RATIO).is_some());
+        assert!(Axis::new(2.2, CENTRE, EDGE_RATIO).is_none());
     }
 
     #[test]

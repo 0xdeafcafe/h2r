@@ -147,8 +147,11 @@ struct au {
     size_t n;
 };
 
-#define MAX_W 4128
-#define MAX_H 2304
+// The two eyes side by side at the tuning's largest `stream.eye_cap`
+// (3276x3600 an eye at VR Resolution 100, 125 percent at most; the
+// c2.qti.hevc.decoder takes up to 8192x8192).
+#define MAX_W 8192
+#define MAX_H 4608
 
 #define START_CODE_AT(b, i) \
     ((b)[(i)] == 0 && (b)[(i) + 1] == 0 && (b)[(i) + 2] == 0 && (b)[(i) + 3] == 1)
@@ -240,7 +243,7 @@ static int configure(const uint8_t *csd, size_t csd_len) {
     // stream's SPS carries the real one, this only has to cover it.
     AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_WIDTH, 4096);
     AMediaFormat_setInt32(g_format, AMEDIAFORMAT_KEY_HEIGHT, 2304);
-    // The largest frame the server sends (EYE_CAP, two eyes: MAX_W x
+    // The largest frame the server sends (`eye_cap`, two eyes: MAX_W x
     // MAX_H); a smaller one changes the size in place.
     AMediaFormat_setInt32(g_format, "max-width", MAX_W);
     AMediaFormat_setInt32(g_format, "max-height", MAX_H);
