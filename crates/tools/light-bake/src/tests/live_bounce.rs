@@ -2,7 +2,7 @@
 //! made from an invented shaft's transport, and its CPU reference
 //! (`content::live_bounce::Solver`) with the sun turned and dragged.
 use super::{GREY, bake, room, sky};
-use crate::transport::{self, At, Receiver, Transport, sender};
+use crate::transport::{self, At, Cell, Links, Receiver, Surfel, Transport, sender};
 use crate::{Solid, V3, World, dot, live, solve, unit};
 use content::live_bounce::{LiveBounce, Mode, REFERENCE_PASSES, REFERENCE_PER_FRAME, SETTLE_FRAMES, Solver, surfel_of, tap_weight};
 
@@ -159,4 +159,93 @@ fn a_sun_moved_every_frame_settles_where_one_set_there_does() {
     for p in 0..4 {
         assert!((on_wall(&moved, p, true) - on_wall(&set, p, true)).abs() <= 1e-4 * top, "page {p}");
     }
+}
+
+/// Coagulation's faceted cliffs: two triangles of one wall meet at a crease
+/// of 12°, one's face normal leaning to +x (the +x facing cell), the
+/// other's to +y. Each surfel of the +x facing is given a bounce of 1 and
+/// each of the +y facing 0, as two facings that see different light do.
+/// The two texels either side of the shared edge, with the edge's one
+/// smooth shading normal, read nearly the same bounce: neither triangle's
+/// face normal picks its taps.
+#[test]
+fn texels_either_side_of_a_triangle_edge_read_the_same_bounce() {
+    const SIZE: f32 = 0.5;
+    let (n_a, n_b) = (unit([1.0, 0.8, 0.0]).unwrap(), unit([0.8, 1.0, 0.0]).unwrap());
+    let (t_a, t_b) = (unit([-0.8, 1.0, 0.0]).unwrap(), unit([-1.0, 0.8, 0.0]).unwrap());
+    let on = |s: f32, z: f32| -> (V3, V3) {
+        if s >= 0.0 { ([s * t_a[0], s * t_a[1], z], n_a) } else { ([s * t_b[0], s * t_b[1], z], n_b) }
+    };
+    let mut cells: std::collections::BTreeMap<Cell, (V3, V3, f32)> = std::collections::BTreeMap::new();
+    for i in 0..80 {
+        for j in 0..40 {
+            let (p, n) = on(-2.0 + 0.05 * (i as f32 + 0.5), 0.05 * (j as f32 + 0.5));
+            let a = cells.entry(Cell::of(0, n, p, SIZE)).or_insert(([0.0; 3], [0.0; 3], 0.0));
+            for c in 0..3 {
+                a.0[c] += p[c];
+                a.1[c] += n[c];
+            }
+            a.2 += 1.0;
+        }
+    }
+    let surfels: Vec<Surfel> = cells
+        .into_iter()
+        .map(|(cell, (p, n, count))| Surfel {
+            position: p.map(|x| x / count),
+            normal: unit(n).unwrap(),
+            area: count,
+            albedo: [0.5; 3],
+            emission: [0.0; 3],
+            glow: None,
+            cluster: 0,
+            cell,
+        })
+        .collect();
+    let bounce: Vec<f32> = surfels.iter().map(|s| if s.cell.facing == 0 { 1.0 } else { 0.0 }).collect();
+    assert!(bounce.contains(&1.0) && bounce.contains(&0.0), "both facings hold surfels");
+    let shading = unit([n_a[0] + n_b[0], n_a[1] + n_b[1], 0.0]).unwrap();
+    let receivers = [(0u16, 0.005f32), (1, -0.005)]
+        .map(|(x, s)| {
+            let (p, geometric) = on(s, 1.1);
+            Receiver { position: p, normal: shading, geometric, cluster: 0, chart: 0, at: At::Texel { page: 0, x, y: 0 } }
+        })
+        .to_vec();
+    let n = surfels.len();
+    let t = Transport {
+        surfels,
+        surfel_links: Links { offsets: vec![0; n + 1], packed: Vec::new() },
+        receivers,
+        receiver_links: Links::default(),
+        probes: Vec::new(),
+        probe_links: Links::default(),
+        probe_dirs: Vec::new(),
+        skies: 0,
+        sky_dirs: Vec::new(),
+        footprints: Vec::new(),
+        back_rays: 0,
+        back_by_origin: [0; 3],
+        lost_rays: 0,
+        cell: SIZE,
+    };
+    let rho = vec![[0.5; 3]; n];
+    let lb = live::make(
+        &t,
+        &live::Inputs {
+            state_hash: content::Sha256([1; 32]),
+            to_sun: [0.0, 0.0, 1.0],
+            k: [1.0; 3],
+            rho: &rho,
+            lit: &|_| true,
+            grid: &|_| Some([2, 1]),
+        },
+    )
+    .unwrap();
+    let read = |x: u32| -> f32 {
+        let taps = lb.pages[0].taps_at(x, 0).expect("the texel has taps");
+        let sum: f32 = taps.iter().map(|&w| tap_weight(w)).sum();
+        assert!((sum - 1.0).abs() <= 4.0 / 4095.0, "texel {x}: weights sum to {sum}");
+        taps.iter().map(|&w| tap_weight(w) * bounce[surfel_of(w)]).sum()
+    };
+    let (a, b) = (read(0), read(1));
+    assert!((a - b).abs() < 0.05, "a step at the triangle edge: {a} on the +x leaning side, {b} on the +y");
 }
