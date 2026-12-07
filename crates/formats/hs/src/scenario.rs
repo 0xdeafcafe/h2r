@@ -318,10 +318,9 @@ impl Scenario {
             if name.is_empty() {
                 return Err(invalid("empty builtin name"));
             }
-            if name == crate::h1_ai_slots::CONTROL_TOKEN
-                && crate::h1_ai_slots::Operation::from_marker(head.data)
-                    .is_some_and(|operation| operation.slot() == n.opcode)
-            {
+            if crate::marked::find(&name).is_some_and(|marked| {
+                marked.operation(head.data).is_some_and(|operation| operation.slot == n.opcode)
+            }) {
                 // A converted operation names its dispatch protocol. The
                 // unmarked retail call supplies the descriptor's name.
                 continue;
@@ -397,15 +396,14 @@ impl Scenario {
                     if function.flags & 2 == 0 {
                         let head = self.node(Datum(n.data))?;
                         let mut argument = head.next;
-                        let parameters = if matches!(
-                            n.opcode,
-                            crate::h1_ai_slots::CONTROL | crate::h1_ai_slots::VEHICLE_COUNT
-                        ) && self.string(head.string_offset)? == crate::h1_ai_slots::CONTROL_TOKEN
-                        {
-                            let operation = crate::h1_ai_slots::Operation::from_marker(head.data)
-                                .filter(|op| op.slot() == n.opcode)
-                                .ok_or_else(|| invalid(format!("node {i}: unknown Halo 1 AI operation")))?;
-                            operation.parameters()
+                        let marked = crate::marked::find(&self.string(head.string_offset)?)
+                            .filter(|marked| marked.claims_slot(n.opcode));
+                        let parameters = if let Some(marked) = marked {
+                            let operation = marked
+                                .operation(head.data)
+                                .filter(|op| op.slot == n.opcode)
+                                .ok_or_else(|| invalid(format!("node {i}: unknown marked operation")))?;
+                            operation.parameters
                         } else {
                             function.parameters()
                         };

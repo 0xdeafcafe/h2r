@@ -177,9 +177,9 @@ impl Target {
         }
         crate::scripts::identified::name_unnamed(&mut builtins, c);
         crate::scripts::aicontrol::bind(&mut builtins, c);
-        for (name, index) in hs::h1_conversation::BUILTINS {
+        for (name, index) in h1_tags::conversation::BUILTINS {
             if let Ok(f) = c.function(index)
-                && f.evaluate() == hs::h1_conversation::EVALUATE
+                && f.evaluate() == h1_tags::conversation::EVALUATE
                 && f.return_type() == 4
                 && f.parameters() == [8; 4]
                 && f.flags() & 2 == 0
@@ -316,7 +316,7 @@ impl Table {
                     return Translation {
                         name: f.name.clone(),
                         kind: Kind::Adapter,
-                        target: Some((hs::h1_ai_slots::CONTROL_TOKEN.to_owned(), b.clone())),
+                        target: Some((h1_tags::ai_slots::CONTROL_TOKEN.to_owned(), b.clone())),
                         adapter: Some(Adapter::AiRuntime),
                         reason: None,
                     };

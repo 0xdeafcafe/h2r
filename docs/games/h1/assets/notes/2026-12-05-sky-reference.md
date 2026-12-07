@@ -123,7 +123,7 @@ not traced.
 
 ## The Halo 2 `sky ` tag
 
-Root `0xac` bytes; block elements follow. Read by `h1_assets::sky::h2`.
+Root `0xac` bytes; block elements follow. Read by `map::sky`.
 
 | Offset | Field | Evidence |
 |---|---|---|

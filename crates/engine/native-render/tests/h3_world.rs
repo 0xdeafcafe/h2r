@@ -14,7 +14,7 @@ use map::TagId;
 use native_render::gpu::Image;
 use native_render::h3::reference::{self, Pixel, PixelAlbedo, PixelLayer, PixelSelfIllum};
 use native_render::h3::world::{Camera, H3Look, H3World, LevelFog, mean_texel};
-use tags::h3_shader::{Albedo, Family, Halo3Shader, Layer, SelfIllum};
+use h3_tags::shader::{Albedo, Family, Halo3Shader, Layer, SelfIllum};
 
 #[test]
 fn h3_world_wgsl_validates() {
@@ -278,7 +278,7 @@ fn h3_world_a_lit_part_draws_the_reference() {
 /// A surface under an atmosphere whose path is clamped to its thickness
 /// (bias and thickness 1000, every vertex at the eye's height, the sun
 /// overhead): extinction and inscatter are the same at every vertex.
-fn flat_haze() -> tags::h3_shader::Atmosphere {
+fn flat_haze() -> h3_tags::shader::Atmosphere {
     [
         [0.0, 0.0, 1.0, 1000.0],
         [0.2, 0.3, 0.4, 1000.0],
@@ -568,7 +568,7 @@ fn h3_world_the_uniform_block_carries_the_material() {
     // plasma, 3-channel and multilayer: z 3, 4, 5; the extra colours and
     // scalars after the atmosphere; the plasma's detail slot is its second
     // noise map's, the multiply map's transform layer 2's bump slot's.
-    use tags::h3_shader::Glow;
+    use h3_tags::shader::Glow;
     for (glow, z) in [(Glow::Plasma, 3.0), (Glow::ThreeChannel, 4.0), (Glow::Multilayer, 5.0)] {
         let shader = Halo3Shader {
             self_illum: Some(SelfIllum {
@@ -599,7 +599,7 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!((DECAL, ATMOSPHERE), (128, 132), "the decal, then the atmosphere");
     // No atmosphere until a level's is put: c234.w -1, the vertex stage's
     // skip (`setp_ge`), every other lane 0.
-    let off: Vec<f32> = tags::h3_shader::ATMOSPHERE_OFF.iter().flatten().copied().collect();
+    let off: Vec<f32> = h3_tags::shader::ATMOSPHERE_OFF.iter().flatten().copied().collect();
     assert_eq!(&u[ATMOSPHERE..GLOW], &off[..]);
     assert_eq!(u[ATMOSPHERE + 7], -1.0);
     // The albedo option: its colours, the option and the alpha test.
@@ -958,7 +958,7 @@ fn h3_world_halogram_wgsl_validates() {
 #[test]
 fn h3_world_each_blend_mode_takes_retails_blend_state() {
     use native_render::h3::world::blend_state;
-    use tags::h3_shader::BlendMode;
+    use h3_tags::shader::BlendMode;
     use wgpu::BlendFactor as F;
     use wgpu::BlendOperation as Op;
     let table = [
@@ -990,10 +990,10 @@ fn h3_world_each_blend_mode_takes_retails_blend_state() {
 #[test]
 fn h3_world_the_batch_block_carries_the_blend_values() {
     use native_render::h3::world::batch_uniform;
-    use tags::h3_shader::{BlendMode, EdgeFade};
-    let curves = [[Curve::Linear; 2]; tags::h3_shader::LAYERS];
+    use h3_tags::shader::{BlendMode, EdgeFade};
+    let curves = [[Curve::Linear; 2]; h3_tags::shader::LAYERS];
     let glass = Halo3Shader { blend_mode: BlendMode::PRE_MULTIPLIED_ALPHA, fresnel: Some([0.1, 5.0, 0.05]), layers: vec![standard(true, 1.0, [None; 3])], ..Default::default() };
-    let u = batch_uniform(&glass, false, curves, [false; tags::h3_shader::LAYERS]);
+    let u = batch_uniform(&glass, false, curves, [false; h3_tags::shader::LAYERS]);
     assert_eq!((u[86], u[87]), (5.0, 0.0));
     assert_eq!(&u[88..92], &[0.1, 5.0, 0.05, 1.0]);
     assert_eq!(u[99], 0.0, "no edge fade");
@@ -1004,7 +1004,7 @@ fn h3_world_the_batch_block_carries_the_blend_values() {
         layers: vec![standard(false, 1.0, [None; 3])],
         ..Default::default()
     };
-    let u = batch_uniform(&halogram, false, curves, [false; tags::h3_shader::LAYERS]);
+    let u = batch_uniform(&halogram, false, curves, [false; h3_tags::shader::LAYERS]);
     assert_eq!((u[86], u[87], u[91]), (1.0, 1.0, 0.0));
     assert_eq!(&u[92..96], &[0.0, 0.1, 0.2, 2.0]);
     assert_eq!(&u[96..100], &[1.0, 0.9, 0.8, 1.0]);

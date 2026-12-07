@@ -2,7 +2,7 @@
 //! score still establishes whether a perceived object is a candidate.
 
 use guest_layout::{DatumHandle, datum::DatumArray, entry::Cx, memory::{GuestMemory, MemFault}};
-use hs::h1_ai_slots::{Operation, Registry};
+use h1_tags::ai_slots::{Operation, Registry};
 
 use super::{NONE, actors, state};
 
@@ -130,7 +130,7 @@ mod tests {
             .put_u32(SCNR + 0x1c4, DEFINITIONS)
             .put(
                 DEFINITIONS + WORDS * 40,
-                hs::h1_ai_slots::HOOK_STATE.as_bytes(),
+                h1_tags::ai_slots::HOOK_STATE.as_bytes(),
             )
             .put_u32(0x004f_9380, GLOBAL_POOL)
             .put_u32(GLOBAL_POOL + layout::DATA, DATA)

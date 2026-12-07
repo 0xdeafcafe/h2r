@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-use hs::h1_conversation::ACTOR_CAPACITY;
+use h1_tags::conversation::ACTOR_CAPACITY;
 use runtime::guest::{Access, FaultReason};
 
 use super::{cast, voices, *};
@@ -222,7 +222,7 @@ pub fn install(b: &mut Builder, pending: u32) {
             let squad = m.u16(esp + 4).map_err(guest_fault)?;
             let bank = match r.squad(m, squad).map_err(guest_fault)? {
                 Some(squad) => r.spawn_bank(m, squad, start).map_err(guest_fault)?,
-                None => hs::h1_conversation::spawn::NO_BANK,
+                None => h1_tags::conversation::spawn::NO_BANK,
             };
             let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
             let mut voice = 0;

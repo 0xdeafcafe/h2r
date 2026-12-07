@@ -28,6 +28,7 @@ h1-store = { path = "../h1-store" }
 sha2.workspace = true
 # The `h1mv` entry beside a converted unit (docs/games/h1/physics.md).
 h1-contract.workspace = true
+h1-tags.workspace = true
 
 [dev-dependencies]
 xiso.workspace = true

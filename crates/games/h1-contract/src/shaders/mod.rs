@@ -18,7 +18,7 @@
 //! converter ([`h1_convert::h1_shaders`], `crates/games/h1-convert`), the
 //! renderer and Studio read it here and nowhere else: the offsets the old
 //! conversion kept in `shad`, `sky_shaders`, `textures` and Studio's
-//! `halo1_art` are this module's.
+//! `h1_view::art` are this module's.
 //!
 //! Every reader works on bytes: the root (its length is the group's
 //! [`Group::root_len`]), and for a block's elements a `resolve` closure the

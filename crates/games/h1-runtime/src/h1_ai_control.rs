@@ -6,7 +6,7 @@ use guest_layout::DatumHandle;
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
 use hooks::{BuildError, Builder, Flow, Manifest, points};
-use hs::h1_ai_slots::{self, Operation};
+use h1_tags::ai_slots::{self, Operation};
 
 pub mod actors;
 pub mod auto_migration;
@@ -38,8 +38,8 @@ const NONE: u32 = u32::MAX;
 const AI_GROUP: u32 = 0x4000_0000;
 const AI_KIND: u32 = 0xc000_0000;
 
-const MAGICALLY_SEE_PLAYERS: u16 = h1_ai_slots::CONTROL;
-const MAGICALLY_SEE_OBJECT: u16 = h1_ai_slots::SEE_OBJECT;
+const MAGICALLY_SEE_PLAYERS: u16 = ai_slots::CONTROL;
+const MAGICALLY_SEE_OBJECT: u16 = ai_slots::SEE_OBJECT;
 const BUILTIN_TABLE: u32 = 0x0047_44e0;
 const EVAL_ARGUMENTS: u32 = 0x0020_9d50;
 const EVAL_RETURN: u32 = 0x0020_9ae0;
@@ -92,12 +92,12 @@ impl hooks::Feature for AiControl {
             &points::HS_UNIT_GRENADE_COUNT,
             "count actors trying to enter a Halo 1 vehicle",
             |call| {
-                if call.arg_u32("opcode") != Some(u32::from(h1_ai_slots::VEHICLE_COUNT))
+                if call.arg_u32("opcode") != Some(u32::from(ai_slots::VEHICLE_COUNT))
                     || !is_converted_campaign(call)
                 {
                     return Ok(Flow::Continue);
                 }
-                let Some(operation) = call_operation(call, h1_ai_slots::VEHICLE_COUNT) else {
+                let Some(operation) = call_operation(call, ai_slots::VEHICLE_COUNT) else {
                     return Ok(Flow::Continue);
                 };
                 call.answer_async(move |cx| Box::pin(dispatch(cx, operation)))
@@ -462,7 +462,7 @@ async fn dispatch(cx: Cx, op: Operation) -> Result<Ret, EntryError> {
                 vehicles::enter_if_unassigned(&cx, args[0], args[1], args[2]).await?;
             }
             Operation::VehicleCount => value = cx.read(|m| vehicles::count(m, args[0]))?,
-            operation if operation.registry() == Some(hs::h1_ai_slots::Registry::Vehicles) => {
+            operation if operation.registry() == Some(h1_tags::ai_slots::Registry::Vehicles) => {
                 vehicles::configure(&cx, operation, &args)?;
                 if operation == Operation::VehicleEncounter {
                     vehicles::assign(&cx, args[0], args[1]).await?;

@@ -159,7 +159,7 @@ pub fn to_halo2_light(rgba: &mut [u8]) {
     }
 }
 
-/// Builds the art of `map`'s structure BSPs from what [`crate::halo1::view`]
+/// Builds the art of `map`'s structure BSPs from what [`crate::view::view`]
 /// read: per BSP its render surfaces, lightmaps and lightmap bitmap.
 pub struct ArtBuilder<'m> {
     map: &'m H1Map,
@@ -412,7 +412,7 @@ mod tests {
     #[test]
     #[ignore = "needs the owner's Halo 1 disc or maps"]
     fn disc_multiplayer_maps_are_textured_and_lightmapped() {
-        use crate::halo1::{H1Source, default_source, view};
+        use crate::view::{H1Source, default_source, view};
         let Some(path) = default_source() else {
             eprintln!("no Halo 1 source: set H1_ISO or H1_MAP_DIR");
             return;

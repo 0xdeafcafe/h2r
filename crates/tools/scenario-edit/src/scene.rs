@@ -1442,7 +1442,7 @@ pub fn skies_in(bytes: &[u8], address: u32) -> Vec<TagId> {
 /// What a decoded `sky ` says about light and fog: its first light with
 /// parameters is the sun, its first `fog_a` element ([`fog_of`]) the fog.
 /// `name` is the tag's path; the atmosphere keeps its file name.
-pub fn atmosphere_of(sky: &h1_assets::sky::h2::Sky, name: &str) -> Atmosphere {
+pub fn atmosphere_of(sky: &map::sky::Sky, name: &str) -> Atmosphere {
     let sun = sky.lights.iter().find_map(|l| {
         let p = l.params.as_ref()?;
         Some(Sun {
@@ -1492,8 +1492,8 @@ pub fn atmosphere_in_doc(
         let Some((name, address, payload)) = sky(id) else {
             continue;
         };
-        let decoded = h1_assets::sky::h2::Sky::decode(&payload, address, &mut |at, n| {
-            read(id, at, n).ok_or_else(|| h1_assets::sky::Error::Invalid("sky block unread".into()))
+        let decoded = map::sky::Sky::decode(&payload, address, &mut |at, n| {
+            read(id, at, n).ok_or_else(|| map::sky::Error::Invalid("sky block unread".into()))
         });
         if let Ok(decoded) = decoded {
             return Some(atmosphere_of(&decoded, &name));
@@ -1651,7 +1651,7 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
     }
 
     /// The sun and fog of the first of the scenario's skies that reads
-    /// (`h1_assets::sky::h2`, the Halo 2 `sky ` reader): its first light
+    /// (`map::sky`, the Halo 2 `sky ` reader): its first light
     /// with parameters is the sun of surfaces no lightmap lights, its
     /// first `fog_a` element ([`fog_of`]) the fog over the level.
     pub fn atmosphere(&mut self) {
@@ -1659,7 +1659,7 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
             if id == TagId::NULL {
                 continue;
             }
-            let Ok(sky) = h1_assets::sky::h2::Sky::read_from_map(self.map, id) else {
+            let Ok(sky) = map::sky::Sky::read_from_map(self.map, id) else {
                 continue;
             };
             let name = self
@@ -1702,7 +1702,7 @@ impl<'a, R: Read + Seek> SceneBuilder<'a, R> {
                         Ok(_) => "not a sky".to_owned(),
                         Err(e) => e.to_string(),
                     };
-                    match h1_assets::sky::h2::Sky::read_from_map(self.map, id) {
+                    match map::sky::Sky::read_from_map(self.map, id) {
                         Ok(sky) => (sky.model.id, [0.0; 3]),
                         Err(e) => {
                             gaps.push(format!("{name}: the sky tag does not read ({first}; {e})"));
@@ -2666,7 +2666,7 @@ mod tests {
     /// parameters) and one fog gradient, the elements after the root.
     fn invented_sky(base: u32, yaw: f32, pitch: f32, fog_density: f32) -> Vec<u8> {
         use crate::fixture::{put, putf};
-        use h1_assets::sky::h2::{GRADIENT_LEN, LIGHT_LEN, PARAMS_LEN, ROOT_LEN, layout, light, params};
+        use map::sky::{GRADIENT_LEN, LIGHT_LEN, PARAMS_LEN, ROOT_LEN, layout, light, params};
         let light_at = ROOT_LEN;
         let params_at = light_at + LIGHT_LEN;
         let gradient_at = params_at + PARAMS_LEN;

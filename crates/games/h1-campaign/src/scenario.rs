@@ -1034,7 +1034,7 @@ pub fn write(
     }
     if opts.scripts.is_some_and(|scripts| {
         scripts.target.builtins.get("ai_magically_see_players")
-            .is_some_and(|builtin| builtin.index == hs::h1_ai_slots::CONTROL)
+            .is_some_and(|builtin| builtin.index == h1_tags::ai_slots::CONTROL)
     }) {
         for &squad in ai_control.combat_timers.keys() {
             plan.ai.squads[usize::from(squad)].delay = 0.0;
@@ -2198,7 +2198,7 @@ mod script_sound_tests {
     fn atom(token: &str) -> Hook {
         Hook {
             slot: 0,
-            h2_type: hs::h1_conversation::SOUND,
+            h2_type: h1_tags::conversation::SOUND,
             type_name: "sound".to_owned(),
             h1_type: "sound".to_owned(),
             token: token.to_owned(),

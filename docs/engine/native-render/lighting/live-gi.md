@@ -129,18 +129,18 @@ cluster sends its escaping rays to changes the trace, and moves
 
 It traces the level's render geometry (clusters and placements, each
 material's alpha test applied at the hit). With a GPU device
-(`transport::Inputs::gpu`: `h2 lighting lightmaps`, the game's bake, and
-`h2 lighting bake` when one opens) the rays go through the compute tracer
-(`gpu::Tracer`) a million at a time, through one set of device buffers: a
-material whose cutout is the same
-everywhere is traced there as solid or empty (`Cutout::uniform`), one
-whose cutout varies as solid, and a ray whose nearest hit is on such a
-material is traced again with the CPU BVH and the cutout itself.
-
-On either tracer the points go 4,096 at a time (`transport::GATHER_RUN`),
-each run's sender maps folded into links before the next: the trace holds
-under 64 MiB of maps (`transport::gathered_run_bytes`), not a few kilobytes
-for each of a capped BSP's 650,000 points.
+(`transport::Inputs::gpu`) the rays go through the compute tracer
+(`gpu::Tracer`) a million at a time, one batch in flight (`submit`,
+`collect`): the CPU folds run `r` and readies run `r + 2` while the device
+traces `r + 1`. A run's rays go sorted by direction (8 by 8 octahedral
+bins, stable), which changes no ray. A material whose cutout is uniform is
+traced as solid or empty (`Cutout::uniform`), one whose cutout varies as
+solid; the CPU tests a hit on it with the cutout, and a ray let through is
+sent on past the hit on the device (`flat::Ray::after`, up to
+`transport::SEND_ON_ROUNDS`), then on the CPU BVH. The points go 4,096 at a
+time (`transport::GATHER_RUN`), each folded into links by its worker: under
+128 MiB held (`transport::run_bytes`). `transport::Phases` (from
+`build_timed`) is printed after each BSP's transport line.
 
 `Bvh::new` cuts each node by the surface area heuristic (16 centroid bins on
 each axis, a traversal costed as one triangle test, leaves of up to 8) and

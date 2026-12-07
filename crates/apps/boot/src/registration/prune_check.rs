@@ -78,15 +78,15 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 /// (`light_gather` module docs). Their guest names are not Rust calls of the
 /// game.
 const DIFFERENTIAL_ONLY: &[&str] = &[
-    "rewrites/engine/src/render/light_gather/frame.rs",
-    "rewrites/engine/src/render/light_gather/items.rs",
-    "rewrites/engine/src/render/light_gather/passes.rs",
-    "rewrites/engine/src/render/light_gather/first_person.rs",
-    "rewrites/engine/src/render/light_gather/object_shadows.rs",
-    "rewrites/engine/src/render/light_gather/object_shadows/",
+    "engine/engine/src/render/light_gather/frame.rs",
+    "engine/engine/src/render/light_gather/items.rs",
+    "engine/engine/src/render/light_gather/passes.rs",
+    "engine/engine/src/render/light_gather/first_person.rs",
+    "engine/engine/src/render/light_gather/object_shadows.rs",
+    "engine/engine/src/render/light_gather/object_shadows/",
     // The Havok closest-query port is an oracle (`sim_physics::ORACLES`),
     // never installed; its guest calls run under the differential tests.
-    "rewrites/engine/src/sim_physics/support.rs",
+    "engine/engine/src/sim_physics/support.rs",
 ];
 
 /// Test, bench and example sources, and this file: what runs in a test
@@ -815,9 +815,9 @@ mod scanner {
 
     #[test]
     fn differential_only_bodies_are_not_scanned_but_exist() {
-        assert!(is_test_file("rewrites/engine/src/render/light_gather/object_shadows/caster.rs"));
-        assert!(is_test_file("rewrites/engine/src/render/light_gather/frame.rs"));
-        assert!(!is_test_file("rewrites/engine/src/render/light_gather/first_person_effects.rs"));
+        assert!(is_test_file("engine/engine/src/render/light_gather/object_shadows/caster.rs"));
+        assert!(is_test_file("engine/engine/src/render/light_gather/frame.rs"));
+        assert!(!is_test_file("engine/engine/src/render/light_gather/first_person_effects.rs"));
         for p in DIFFERENTIAL_ONLY {
             assert!(crates_dir().join(p.trim_end_matches('/')).exists(), "{p}");
         }
@@ -845,9 +845,9 @@ mod scanner {
 
     #[test]
     fn test_files_are_recognised() {
-        assert!(is_test_file("rewrites/engine/tests/common/mod.rs"));
+        assert!(is_test_file("engine/engine/tests/common/mod.rs"));
         assert!(is_test_file("apps/boot/src/registration/tests.rs"));
-        assert!(is_test_file("rewrites/sim-bridge/src/x_tests.rs"));
-        assert!(!is_test_file("rewrites/sim-bridge/src/sim_damage_update.rs"));
+        assert!(is_test_file("engine/sim-bridge/src/x_tests.rs"));
+        assert!(!is_test_file("engine/sim-bridge/src/sim_damage_update.rs"));
     }
 }

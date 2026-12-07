@@ -52,6 +52,7 @@ mod colours;
 mod command;
 pub(crate) mod command_methods;
 mod shader;
+mod h1_look;
 mod h1_shaders;
 mod curves;
 mod docs;

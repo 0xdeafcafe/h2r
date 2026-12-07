@@ -2,7 +2,7 @@
 //! the ordinary compiler's node and string allocation.
 
 use hs::Datum;
-use hs::h1_conversation::{BUILTINS, Op};
+use h1_tags::conversation::{BUILTINS, Op};
 
 use super::{AI, CALL, Compiler, GLOBAL, Hook, NONE, New, Result, SCRIPT_CALL, h2t, invalid};
 

@@ -295,7 +295,7 @@ mod tests {
             .put(STRINGS, table.as_bytes())
             .put_u32(SCENARIO + 0x1c0, 1)
             .put_u32(SCENARIO + 0x1c4, DECLARATIONS)
-            .put(DECLARATIONS, hs::h1_ai_slots::PERCEPTION_STATE.as_bytes())
+            .put(DECLARATIONS, h1_tags::ai_slots::PERCEPTION_STATE.as_bytes())
             .put_u32(SCENARIO + 0x1c8, 1)
             .put_u32(SCENARIO + 0x1cc, REFS)
             .put_u32(REFS, WEAP)

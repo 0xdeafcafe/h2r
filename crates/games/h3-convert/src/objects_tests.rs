@@ -499,7 +499,7 @@ fn disc_the_pines_leaves_have_a_native_family() {
     let leaves: Vec<_> = set.main.tags_of_group(h3_map::FourCc::new("rmfl").unwrap());
     assert!(!leaves.is_empty());
     for id in leaves {
-        assert_eq!(crate::shader::family_of(&mut set.main, id), Ok(tags::h3_shader::Family::Standard), "{:?}", set.main.tag_name(id));
+        assert_eq!(crate::shader::family_of(&mut set.main, id), Ok(h3_tags::shader::Family::Standard), "{:?}", set.main.tag_name(id));
     }
 }
 

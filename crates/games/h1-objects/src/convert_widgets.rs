@@ -361,7 +361,7 @@ impl Converter<'_> {
                 "glow needs a square, full-image sprite".into(),
             ));
         }
-        let profile = tags::effects::h1_glow::Glow {
+        let profile = h1_tags::glow::Glow {
             speed: real(b, 0x74),
             twist: real(b, 0x64),
             orbit: [real(b, 0x84), real(b, 0x88)],
@@ -402,7 +402,7 @@ fn short(b: &[u8], at: usize) -> u16 {
 }
 
 fn lightning(b: &[u8], markers: &[&[u8]], shader: &[u8], bitmap: TagId) -> Result<Block> {
-    use tags::effects::h1_lightning::{Endpoint, MAGIC};
+    use h1_tags::lightning::{Endpoint, MAGIC};
     let bolts = short(b, 2);
     if !(1..=3).contains(&bolts)
         || !(2..=64).contains(&markers.len())
@@ -518,7 +518,7 @@ struct FlagGrid {
     width: usize,
     height: usize,
     spacing: [f32; 2],
-    physics: tags::effects::h1_attachment::PointPhysics,
+    physics: h1_tags::attachment::PointPhysics,
     contact: [f32; 2],
 }
 
@@ -790,7 +790,7 @@ mod tests {
     }
     #[test]
     fn lightning_passes_keep_each_bolts_endpoint_styles() {
-        use tags::effects::h1_lightning::{Endpoint, HEADER, STRIDE};
+        use h1_tags::lightning::{Endpoint, HEADER, STRIDE};
         let mut root = [0; 0x108];
         root[2] = 2;
         let mut a = [0; 0xe4];
@@ -834,7 +834,7 @@ mod tests {
             height: 13,
             spacing: [0.025, 0.025],
             contact: [0.5, 0.75],
-            physics: tags::effects::h1_attachment::PointPhysics {
+            physics: h1_tags::attachment::PointPhysics {
                 flags: 0,
                 particle_type_flags: 0,
                 mass: 1.,

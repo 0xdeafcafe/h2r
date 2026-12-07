@@ -252,7 +252,8 @@ pub fn install_from(
             strips: false,
         },
     )
-    .and_then(|c| c.install(set, tag_path))
+    .map_err(|e| anyhow!("mode: {e}"))?
+    .install(set, tag_path)
     .map_err(|e| anyhow!("mode: {e}"))?;
 
     let sphere = manifest().physics();

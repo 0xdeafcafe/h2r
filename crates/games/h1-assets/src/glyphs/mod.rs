@@ -20,9 +20,9 @@
 //!    clamped into retail's height and width range, so a pistol is not as
 //!    tall as the sniper rifle.
 //!
-//! The grenades are not drawn from a model: `font::h1_weapons::grenade`.
-pub use font::h1_weapons::{Glyph, Set};
-use font::h1_weapons;
+//! The grenades are not drawn from a model: `h1_tags::weapons::grenade`.
+pub use h1_tags::weapons::{Glyph, Set};
+use h1_tags::weapons;
 use h1_map::{Group, H1Map, TagRef};
 
 use crate::models::h1::Model;
@@ -198,13 +198,13 @@ pub fn orient(wp: &Weapon) -> Result<View> {
 /// The glyph's size in pixels for a model `eu` wide and `ev` tall (model
 /// units): [`PX_PER_UNIT`], held to retail's ranges.
 pub fn scale(eu: f32, ev: f32) -> (usize, usize) {
-    let mut ppu = PX_PER_UNIT.min(h1_weapons::MAX_HEIGHT as f32 / ev);
-    ppu = ppu.min(h1_weapons::MAX_WIDTH as f32 / eu);
-    let w = (eu * ppu).round().clamp(2.0, h1_weapons::MAX_WIDTH as f32) as usize;
+    let mut ppu = PX_PER_UNIT.min(weapons::MAX_HEIGHT as f32 / ev);
+    ppu = ppu.min(weapons::MAX_WIDTH as f32 / eu);
+    let w = (eu * ppu).round().clamp(2.0, weapons::MAX_WIDTH as f32) as usize;
     // A long, low weapon is held to retail's lowest height by drawing it
     // a little squeezed, not wider than retail's widest.
-    let h = (ev * ppu.max(h1_weapons::MIN_HEIGHT as f32 / ev)).round() as usize;
-    (w, h.clamp(h1_weapons::MIN_HEIGHT, h1_weapons::MAX_HEIGHT))
+    let h = (ev * ppu.max(weapons::MIN_HEIGHT as f32 / ev)).round() as usize;
+    (w, h.clamp(weapons::MIN_HEIGHT, weapons::MAX_HEIGHT))
 }
 
 /// The glyph of `wp`, and a line that says how it was drawn.
@@ -264,8 +264,8 @@ pub fn load(map: &H1Map, group: &[u8; 4], name: &str) -> Result<Weapon> {
         return Err(Error::Empty(name.into()));
     }
     Ok(Weapon {
-        label: h1_weapons::slot_of_tag(group, name)
-            .map_or(name, |s| h1_weapons::SLOTS[s].label)
+        label: weapons::slot_of_tag(group, name)
+            .map_or(name, |s| weapons::SLOTS[s].label)
             .into(),
         tris,
         markers,
@@ -316,8 +316,8 @@ fn triangles(m: &Model) -> Vec<Tri> {
 /// The slot of the weapon `name` of `map` when it has a glyph to draw: its
 /// model reads and says which way its barrel points. Cheap: nothing is drawn.
 pub fn drawable(map: &H1Map, group: &[u8; 4], name: &str) -> Option<usize> {
-    let slot = h1_weapons::slot_of_tag(group, name)?;
-    if h1_weapons::SLOTS[slot].grenade {
+    let slot = weapons::slot_of_tag(group, name)?;
+    if weapons::SLOTS[slot].grenade {
         return Some(slot);
     }
     let wp = load(map, group, name).ok()?;
@@ -334,7 +334,7 @@ pub struct Drawn {
 /// A weapon that cannot be drawn is named in the result, not skipped.
 pub fn add_to(set: &mut Set, map: &H1Map) -> Vec<Drawn> {
     let mut out = vec![];
-    for (slot, s) in h1_weapons::SLOTS.iter().enumerate() {
+    for (slot, s) in weapons::SLOTS.iter().enumerate() {
         if s.grenade || set.get(slot).is_some() || map.find(Group::new(&s.group), s.tag).is_none() {
             continue;
         }
@@ -349,9 +349,9 @@ pub fn add_to(set: &mut Set, map: &H1Map) -> Vec<Drawn> {
 
 /// The set with the two grenades in it.
 pub fn with_grenades(mut set: Set) -> Set {
-    for (slot, s) in h1_weapons::SLOTS.iter().enumerate() {
+    for (slot, s) in weapons::SLOTS.iter().enumerate() {
         if s.grenade {
-            set.put(slot, h1_weapons::grenade(s.tag.contains("plasma")));
+            set.put(slot, weapons::grenade(s.tag.contains("plasma")));
         }
     }
     set

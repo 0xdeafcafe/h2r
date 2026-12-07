@@ -521,6 +521,9 @@ fn bake_one(
                 t.fit.as_secs_f64(),
                 dir.display()
             );
+            if let Some(phases) = &t.phases {
+                println!("{name} BSP {bsp_index}: transport phases: {phases}");
+            }
             (t.transport, t.baseline)
         }
     };

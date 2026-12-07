@@ -3,7 +3,7 @@
 //!
 //! Halo 3 fogs a surface in its vertex shader from seven constants
 //! (`c233`..`c238`, `c15`) built from one `skya` atmosphere setting. The
-//! stored shader carries them ([`tags::h3_shader::Halo3Shader::atmosphere`])
+//! stored shader carries them ([`h3_tags::shader::Halo3Shader::atmosphere`])
 //! and the sky's parts draw under them; Halo 2's fog stays the level's.
 //!
 //! | Retail (XEX) | Here |
@@ -17,7 +17,7 @@ use std::io::{Read, Seek};
 
 use h3_map::tag::Struct;
 use h3_map::{FourCc, H3Map, TagId};
-use tags::h3_shader::Atmosphere;
+use h3_tags::shader::Atmosphere;
 
 use crate::{Result, invalid};
 

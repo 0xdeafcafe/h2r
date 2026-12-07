@@ -1925,7 +1925,7 @@ impl H1Shader {
     }
 }
 
-/// `senv` flags (`+0x28`), bit 0 alpha-tested (`editor_core::halo1_art`).
+/// `senv` flags (`+0x28`), bit 0 alpha-tested (`h1_view::art`).
 pub const SENV_FLAGS: usize = environment::FLAGS;
 /// `soso` flags (`+0x28`, as [`SENV_FLAGS`]): bit 1 two-sided, bit 2
 /// not alpha-tested, bit 3 alpha-blended decal (S, the field's order in

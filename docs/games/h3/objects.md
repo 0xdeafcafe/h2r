@@ -103,7 +103,7 @@ Simple lights are not drawn. The clouds' albedo options (`detail_blend`, `two_de
 
 ### The sky's atmosphere
 
-Halo 3 fogs a surface in its vertex shader from seven constants, `v_atmosphere_constant_0..5` (`c233`..`c238`) and `v_atmosphere_constant_extra` (`c15`), built from one or more `skya` settings. The stored shader carries them (`tags::h3_shader::Halo3Shader::atmosphere`, `h3_convert::atmosphere::of`), every level and object material's as well as the sky's. The sky stage always draws them; the level's surfaces and object parts draw them only on a level whose content authors no Halo 2 fog ([materials.md](materials.md), "The atmosphere").
+Halo 3 fogs a surface in its vertex shader from seven constants, `v_atmosphere_constant_0..5` (`c233`..`c238`) and `v_atmosphere_constant_extra` (`c15`), built from one or more `skya` settings. The stored shader carries them (`h3_tags::shader::Halo3Shader::atmosphere`, `h3_convert::atmosphere::of`), every level and object material's as well as the sky's. The sky stage always draws them; the level's surfaces and object parts draw them only on a level whose content authors no Halo 2 fog ([materials.md](materials.md), "The atmosphere").
 
 | `shader_flags` (`0x82171968`) | Setting |
 |---|---|

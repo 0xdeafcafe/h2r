@@ -2,7 +2,9 @@
 // ray an invocation through the flattened BVH (crate::flat), Möller–Trumbore
 // on both faces, the materials' coverage masks as the alpha test. The
 // same walk and arithmetic as flat::Scene::closest and bvh::Bvh::closest:
-// the nearest covered hit in (0, limit], ties to the lower input index.
+// the nearest covered hit in (after, limit], ties to the lower input index.
+// `after` is 0 for a ray from its origin; the transport sets it to a hit
+// the CPU's cutout let through, to go on past it (flat::Ray::after).
 
 struct Params {
     count: u32,
@@ -37,7 +39,7 @@ struct Ray {
     origin: vec3<f32>,
     limit: f32,
     dir: vec3<f32>,
-    pad: u32,
+    after: f32,
 }
 
 struct Hit {
@@ -126,6 +128,8 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
     let inv = vec3<f32>(1.0) / select(d, vec3<f32>(1.0), d == vec3<f32>(0.0));
     var best = MISS;
     var far = ray.limit;
+    // 0.0 has the bits of the 0u a ray from its origin carries.
+    let after = max(ray.after, 0.0);
     var best_uv = vec2<f32>(0.0);
     var front = false;
     var stack: array<u32, STACK>;
@@ -161,7 +165,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
                     continue;
                 }
                 let t = dot(tri.f, q) * r;
-                if (t <= 0.0 || t > far) {
+                if (t <= after || t > far) {
                     continue;
                 }
                 // `best` is MISS, above every index, until a hit.

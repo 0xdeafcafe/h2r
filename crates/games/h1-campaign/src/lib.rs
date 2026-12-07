@@ -94,6 +94,8 @@ impl Scripting {
     /// From Halo 1's XBE, Halo 2's, and every Halo 2 scenario (for the
     /// builtin names and external globals Halo 2's table leaves unnamed).
     pub fn new(h1_xbe: &[u8], h2_xbe: &[u8], h2_scenarios: &[hs::Scenario]) -> Result<Self> {
+        // The converted scripts' marked calls validate through `hs`.
+        h1_tags::register();
         let parse = |b| xbe::Xbe::parse(b).map_err(|e| invalid(format!("xbe: {e}")));
         let catalog = crate::scripts::Catalog::from_xbe(&parse(h1_xbe)?)
             .map_err(|e| invalid(format!("Halo 1 builtins: {e}")))?;

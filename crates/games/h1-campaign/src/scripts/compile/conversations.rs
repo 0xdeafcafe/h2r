@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::ai::conversations::{Conversation, Participant, SpeakerScopes};
-use hs::h1_conversation::Op;
+use h1_tags::conversation::Op;
 use std::collections::HashSet;
 
 mod emit;

@@ -2,11 +2,11 @@ use super::*;
 
 /// A font of one blank record every unit maps to, ascent 18.
 fn blank_font() -> Vec<u8> {
-    let mut data = vec![0; crate::RECORDS_OFFSET + crate::RECORD_LEN];
+    let mut data = vec![0; font::RECORDS_OFFSET + font::RECORD_LEN];
     let put = |data: &mut Vec<u8>, at: usize, n: u32| data[at..at + 4].copy_from_slice(&n.to_le_bytes());
-    put(&mut data, crate::HEADER_OFFSET, crate::MAGIC);
-    put(&mut data, crate::HEADER_OFFSET + 4, 18);
-    put(&mut data, crate::HEADER_OFFSET + 0xc, 1);
+    put(&mut data, font::HEADER_OFFSET, font::MAGIC);
+    put(&mut data, font::HEADER_OFFSET + 4, 18);
+    put(&mut data, font::HEADER_OFFSET + 0xc, 1);
     data
 }
 

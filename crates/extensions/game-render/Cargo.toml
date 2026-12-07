@@ -66,6 +66,7 @@ tags.workspace = true
 hs.workspace = true
 sim-state.workspace = true
 map.workspace = true
+h3-tags.workspace = true
 anyhow.workspace = true
 # The HUD kit's model, templates and record compiler (hud_kit,
 # superbounce_hud; docs/tools/hud-kit/hud-kit.md).
@@ -90,6 +91,8 @@ rules = ["game-core/rules", "dep:rules"]
 [dev-dependencies]
 # Core's shared test helpers for the render modules' tests.
 game-core = { path = "../game-core", default-features = false, features = ["testing"] }
+# The Halo 1 AI slot names the cinematics test reads.
+h1-tags.workspace = true
 
 [lints]
 workspace = true

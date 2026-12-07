@@ -3,7 +3,7 @@
 //! pack").
 //!
 //! A stored Halo 3 shader names its maps by a 64-bit key
-//! (`tags::h3_shader::map_key`); the pack holds each map's pixels under
+//! (`h3_tags::shader::map_key`); the pack holds each map's pixels under
 //! that key. The game reads it beside the map, so the map's cache budget
 //! carries none of them.
 //!
