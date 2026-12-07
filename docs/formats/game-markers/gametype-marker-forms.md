@@ -200,6 +200,49 @@ draws over it unchanged. Without the hill look (no disc map, or a map
 with no hill shader) no strip draws and every state looks as the table
 says.
 
+## Zone states
+
+A zone (a trigger volume, a kill volume, a soft kill or soft ceiling, a
+BSP switch, an invisible barrier) draws as a lit shell, never as a solid
+block (`volume_look::zone`, `crates/formats/game-markers/src/volume_look.rs`).
+It has three pieces:
+
+- **Edges.** A box's twelve edges, a cylinder's two rims and four posts,
+  a ball's equator and two fainter rings at 45 degrees.
+- **Face rims.** Each face glows from its edges to nothing a band in
+  (`look::ZONE_BAND`, held to `look::ZONE_BAND_MAX` 0.3 of the face's
+  shorter side), so the middle of every face stays clear.
+- **Hatch.** A kill zone alone carries diagonal lines on its top and
+  sides, `volume_look::hatch_step` apart (0.5 units, wider on a face
+  longer than 24 units). A BSP switch adds an arrow across its top.
+
+| State | Edges (alpha, colour) | Face rim alpha | Hatch alpha | Where |
+|---|---|---|---|---|
+| Rest | 0.45, the tint | 0.07 | 0.1 | Studio, across the level |
+| Filtered | 0.8, the tint | 0.1 | 0.14 | Studio, a row the outliner's filter names |
+| Hover | 1, the tint 35 % toward white | 0.14 | 0.2 | Studio, under the pointer |
+| Selected | 1, white | 0.16 | 0.2 | Studio, the selected volume |
+
+The numbers are `look::ZONE_EDGE`, `ZONE_LIFT`, `ZONE_FACE` and
+`ZONE_HATCH`. No face passes `look::ZONE_FACE_MAX` (0.25) in any state.
+A kill zone draws its faces, hatch and unselected edges at
+`look::ZONE_KILL_MUTE` (0.8) of these, so it reads as danger without
+shouting.
+
+| Zone | Tint | Told apart without hue by |
+|---|---|---|
+| Trigger | `look::TRIGGER`, sky blue (information) | plain faces |
+| Kill | `look::KILL`, vermilion (danger), muted | the hatch |
+| Soft kill, soft ceiling | `look::SOFT`, orange (a warning) | its tint |
+| BSP switch | `look::BSP_SWITCH`, sky blue (a trigger) | the arrow on its top |
+| Invisible barrier | `look::BARRIER`, a cool grey outside the set | faint faces on collision surfaces |
+
+The drawer draws the edges' hidden part too, dashed at
+`look::ZONE_HIDDEN` (0.35) of their alpha (`look::ZONE_DASH`, 4.5 of
+every 8 pixels), so a zone inside the level still reads. Studio's
+level view draws zones (docs/apps/studio/view-gameplay-objects.md,
+"Zones"). Forge draws no zone yet; when it does, it draws these meshes.
+
 ## The retail hill strip
 
 Halo 2's King of the Hill boundary is a strip of the shader
@@ -322,7 +365,7 @@ plant-area or territory shader is in the map's tags.
 
 | Where | Draws |
 |---|---|
-| Studio's viewport and `view.snapshot` | one compact glyph or ground outline per resting marker on a visible layer (`Kind::rest_mesh`). A row the outliner's filter names draws filtered in, a live area active ("Area states"). Hover or selection shows its detailed edit mesh, including team pips where applicable. |
+| Studio's viewport and `view.snapshot` | one compact glyph or ground outline per resting marker on a visible layer (`Kind::rest_mesh`), and a volume's zone in its state ("Zone states"). A row the outliner's filter names draws filtered in, a live area active ("Area states"). Hover or selection shows its detailed edit mesh, including team pips where applicable. |
 | Studio's `markers.render` | the detailed edit and play forms. The `form` parameter picks one form for the reference sheet. |
 | Forge, monitor on | the edit form of every thing of the game type the tool shows, the play form's parts inside it at full strength and the edit-only parts at `form::EDIT_ALPHA` (0.6) of it, so the part players will see stands out |
 | Forge, playing in the session (D-pad Up) | exactly what a match draws |

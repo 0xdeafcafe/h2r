@@ -526,6 +526,47 @@ fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
     drop(turn);
 }
 
+/// The gizmo on a selected flag (editor-scenario.md, "The gizmo"): its
+/// label sits beside the flag's bracket and clear of the gizmo, in Move
+/// and in Rotate; two weapons share one bracket and a count. Screenshots
+/// go in [`out_dir`].
+#[test]
+fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
+    use crate::viewport::{GizmoOp, gizmo_look};
+    use scenario_edit::BlockKind::{NetgameFlags, Weapons};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::play::testing::Temp::new("gizmo-shots");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(t.map("example")));
+    app.dispatch(Action::Select(Some((NetgameFlags, 0))));
+    app.dispatch(Action::FocusSelected);
+    for (op, name) in [(GizmoOp::Translate, "12-gizmo-flag-move"), (GizmoOp::Rotate, "12-gizmo-flag-rotate")] {
+        h.studio.viewport.op = op;
+        shot(&mut h, &mut app, &dir, name);
+        let (disc, chip) = h.studio.viewport.gizmo_widgets();
+        let disc = disc.unwrap_or_else(|| panic!("{name}: no gizmo on the selected flag"));
+        let (r, text) = chip.unwrap_or_else(|| panic!("{name}: no label on the selected flag"));
+        assert!(!text.is_empty(), "{name}: the label names the flag");
+        assert!(
+            !gizmo_look::label_meets_disc([r[0], r[1]], [r[2] - r[0], r[3] - r[1]], disc),
+            "{name}: the label {r:?} is on the gizmo {disc:?}"
+        );
+    }
+    h.studio.viewport.op = GizmoOp::Translate;
+    app.dispatch(Action::SelectMany(vec![(Weapons, 0), (Weapons, 1)]));
+    app.dispatch(Action::FocusSelected);
+    shot(&mut h, &mut app, &dir, "12-gizmo-two-weapons");
+    let (_, chip) = h.studio.viewport.gizmo_widgets();
+    assert_eq!(chip.map(|(_, text)| text.as_str()), Some("2 selected"), "one combined label");
+    drop(turn);
+}
+
 /// Open level on the document strip opens the grouped picker, keyed by game
 /// and map name (both games have `beavercreek`). The bar's Writes to menu
 /// can still be opened between picker visits. Screenshots go in [`out_dir`].

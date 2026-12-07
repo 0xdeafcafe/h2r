@@ -75,6 +75,7 @@ connection to hold `session.claim`.
 | `render.parity` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.particles.refusals` | read | [`render.particles.refusals`](agent-api-render.md#renderparticlesrefusals) |
 | `render.clouds` | read | [`render.clouds`](agent-api-render.md#renderclouds) |
+| `render.settled` | read | [Settled](agent-api-edit.md#settled) |
 | `render.overrides`, `render.programs` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.reload`, `render.dump`, `render.param`, `render.toggle` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |

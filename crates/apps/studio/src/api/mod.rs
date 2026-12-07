@@ -94,6 +94,7 @@ mod perf;
 mod update;
 pub(crate) mod packages;
 mod preview;
+mod tune;
 mod playlists;
 mod playtest;
 mod scenario;

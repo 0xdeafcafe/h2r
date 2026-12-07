@@ -138,6 +138,30 @@ impl Placed {
         Some(mesh.placed(&self.place))
     }
 
+    /// A volume's zone in `state` ([`game_markers::volume_look`]) in world
+    /// space, in its kind's tint. `None` for anything but a volume.
+    pub fn zone_mesh(
+        &self,
+        palette: &Palette,
+        state: game_markers::ZoneState,
+    ) -> Option<game_markers::volume_look::ZoneMesh> {
+        let Kind::Volume(volume, solid) = &self.marker.kind else {
+            return None;
+        };
+        let zone = game_markers::Zone::from(*volume);
+        let mesh = game_markers::volume_look::zone(zone, *solid, state, self.rest_colour(palette));
+        Some(mesh.placed(&self.place))
+    }
+
+    /// Where a volume's caption sits: the top centre of its zone. `None`
+    /// for anything but a volume.
+    pub fn zone_top(&self) -> Option<Vec3> {
+        let Kind::Volume(_, solid) = &self.marker.kind else {
+            return None;
+        };
+        Some(self.place.point([0.0, 0.0, game_markers::volume_look::top(*solid)]))
+    }
+
     /// A hill's retail strip in `state` ([`game_markers::hill_strip`]) in
     /// world space, as a triangle list: round its shown area's outline, in
     /// its rest colour at the state's intensity, every column whole (an
@@ -335,6 +359,12 @@ pub fn volume_of(kind: VolumeKind) -> Volume {
         VolumeKind::Kill => Volume::Kill,
         VolumeKind::BspSwitch => Volume::BspSwitch,
     }
+}
+
+/// The zone a trigger volume draws as in the level view
+/// ([`game_markers::volume_look`]): its kind, tint and caption title.
+pub fn zone_of(kind: VolumeKind) -> game_markers::Zone {
+    volume_of(kind).into()
 }
 
 fn team(raw: Option<i64>) -> Option<u8> {

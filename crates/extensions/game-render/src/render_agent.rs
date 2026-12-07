@@ -1330,8 +1330,24 @@ pub fn census_reply(c: &engine::read_census::Census, live_reads: u64) -> agent_p
     }
 }
 
+/// The native consumers with live edits still queued, by name.
+fn settle_pending() -> Vec<String> {
+    use render_bridge::native_edits::{Consumer, pending};
+    [
+        (Consumer::World, "world"),
+        (Consumer::Objects, "objects"),
+        (Consumer::FirstPerson, "first_person"),
+        (Consumer::Lights, "lights"),
+        (Consumer::Decorators, "decorators"),
+    ]
+    .into_iter()
+    .filter(|&(c, _)| pending(c))
+    .map(|(_, name)| name.to_owned())
+    .collect()
+}
+
 /// Adds `render.compare`, `render.capture` (over `capture`), and
-/// `render.scene` and `render.parity` (over `hosted`).
+/// `render.scene`, `render.settled` and `render.parity` (over `hosted`).
 pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: &'static Hosted) {
     let invalid = |e: serde_json::Error| RpcError::new(code::INVALID_PARAMS, e.to_string());
     let reply = |v: Result<Value, serde_json::Error>| {
@@ -1365,6 +1381,23 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
             serde_json::from_value(v).map_err(invalid)?
         };
         reply(serde_json::to_value(hosted.scene(p.dump)?))
+    });
+    // Whether a live edit taken at `since_tick` shows: no native refresh
+    // queued and a tick and sealed scene past it (Studio's `live.apply`
+    // waits on it; docs/extensions/agent/agent-api-edit.md, "Settled").
+    agent.add_game_method(method::RENDER_SETTLED, Access::Read, move |v, ctx| {
+        let p: agent_proto_render::SettledParams = serde_json::from_value(v).map_err(invalid)?;
+        let scene_tick = hosted
+            .scene_source()
+            .and_then(|f| f(false).ok())
+            .filter(|s| s.sealed)
+            .map(|s| u64::from(s.tick));
+        reply(serde_json::to_value(agent_proto_render::SettledReply::of(
+            p.since_tick,
+            ctx.at.tick,
+            scene_tick,
+            settle_pending(),
+        )))
     });
     agent.add_method(method::RENDER_CENSUS, Access::Read, move |v| {
         let p: agent_proto_render::RenderCensusParams = if v.is_null() {
@@ -2547,6 +2580,7 @@ mod frame_scene_tests {
             method::RENDER_COMPARE,
             method::RENDER_CAPTURE,
             method::RENDER_SCENE,
+            method::RENDER_SETTLED,
             method::RENDER_PARITY,
         ] {
             assert!(m["result"].as_array().unwrap().contains(&json!(name)), "{name}");

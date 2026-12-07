@@ -193,6 +193,9 @@ pub fn register(api: &mut Api) {
     // game.preview, game.audio, game.result: content shown in the paired
     // game and read back (api::preview).
     api.register(Box::new(super::preview::Preview::default()));
+    // tune.*: typed tag edits sent to the paired game with the refresh
+    // each needs, waited on (api::tune).
+    api.register(Box::new(super::tune::Tune::default()));
     // The game type script editor: open, check, save and reload a .rules
     // script (app::rules_edit).
     api.register(Box::new(super::game_script::GameScript));
