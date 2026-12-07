@@ -46,7 +46,9 @@ pub fn service_input<S: Storage>(
   The host then calls `Xapi::take_launch_request` outside every guard: the
   web runtime ends its machine with it (`WebMachine::step`,
   [web-runtime.md](../../runtime/web-runtime/web-runtime.md#how-it-works));
-  the native boot does not take it, and its run ends on the stop. (The runtime has no HLE-specific event yet. Use `ctx.report(id)` to
+  the native boot sets `Xapi::on_dashboard`, which answers a null-path
+  (dashboard) request in place with a failure return, and does not take the
+  rest, so a request that names an image ends its run on the stop. (The runtime has no HLE-specific event yet. Use `ctx.report(id)` to
   render the stop.)
 - **Last error.** The adapters that can set it (XInitDevices,
   XGetDeviceChanges, XPeekDevices, XInputOpen, XInputClose, Mount/Format,
