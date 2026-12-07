@@ -585,6 +585,35 @@ the full chain.
 
 The chain row's links are the chips Space reaches today (`Frame::hovered`).
 
+## Command bar
+
+Cmd/Ctrl+K opens Go to anything (`ui::palette`; its rows come from
+`command.list`, see [studio-redesign.md](studio-redesign.md)): a
+modal panel centred a little above the middle of the window, no title bar,
+at most 980 by 540 points.
+
+```
++----------------------------------------------------------+
+| (search) big field                                       |
++------------------------------+---------------------------+
+| TAGS                      3  | [glyph] Scenario          |
+| [g] name  dim path  [Shader] | full\path\of\the\tag      |
+| COMMANDS                  2  | Size  1.2 MB              |
+| [z] name  detail      [Cmd+S]| Used by  a, b, c          |
+|                              | [ picture / waveform ]    |
++------------------------------+---------------------------+
+| Up/Down move  Enter open  Esc close  Tab section         |
++----------------------------------------------------------+
+```
+
+| Part | Is |
+|---|---|
+| Keys | The field has keyboard focus from the frame the bar opens (the request repeats until the field is active, because a window that is still sizing drops one), and again after a click or Tab. Esc closes from anywhere in the bar (in an argument form it steps back to the list); Cmd/Ctrl+K again closes; a click outside closes. Up, Down, Page Up, Page Down, Home and End move; Enter opens; Tab jumps a section. `verdict` and `Focus` hold the rules |
+| Rows | 30 high: the type glyph in its colour (`theme::type_glyph`), the name with the matched letters in the accent colour, the dim path, and at the right a chip with the type in words (`type_name`: a tag group's name as `kinds::group_word` writes it, else the Guerilla name, else the four letters; a level, project or place says so) or, for a command, its shortcut on a key cap. The selected row is filled |
+| Sections | A small dim header with the row count: Fields, Commands, Tags, Levels and projects, Places, Objects. A section next to others shows five rows and an `N more` row |
+| Footer | Key hints (`theme::key_hint`) for move, open, close and section, then the prefix characters (`>` commands, `#` tags, `@` objects, `:` places, `=` values, `?` ask) |
+| Preview | The right 42% of the panel, for the selected row, read once the selection has held 0.15 s so typing and arrowing never wait on it. A tag: its type in words, full path, size, the maps that use it (`Index::reach`), and a picture where `tag_preview::Visual` draws one (bitmaps, render models, objects) or the sound's play toggle and waveform (`tag_preview::Sound`, which shows its length). A level: its card's thumbnail and description. A command: its description and shortcut. The tag's size and sound need the tag open in the shown map; a tag of another map shows its path, type and users |
+
 ## The test, read-only
 
 Placements, cutscenes and live objects are nodes beside tags
