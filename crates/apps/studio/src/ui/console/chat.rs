@@ -1,12 +1,17 @@
-//! The Rush chat: the user's Rush session shown in the Console as the real
-//! Rush view, `rush open <id> --hosted` in its own PTY with the Shell's
-//! Decline backend and painting (docs/apps/studio/studio-rush-chat.md).
+//! The Chat: the user's Rush session shown in the Console as the real
+//! Rush view, `rush open <id> --hosted --bare` in its own PTY with the
+//! Shell's Decline backend and painting (docs/apps/studio/studio-chat.md).
 //!
-//! Opening it makes sure Rush has the stored session (`rush session info`,
-//! else `rush session start` with this window's binding) on a thread, then
-//! runs the view. Closing it drops the PTY, which ends `rush open` only:
-//! the session's host runs in its own process session and keeps going.
-//! Nothing here builds `rush session stop`.
+//! Opening it asks Rush on a thread whether Claude or Codex is signed in
+//! (`rush spawn claude auth status --json`, `rush spawn codex login
+//! status`). With neither, the pane is one card whose buttons run Rush's
+//! sign-in in the PTY; with no `rush`, the card links its install. Signed
+//! in, it makes sure Rush has the stored session (`rush session info`, else
+//! `rush session start` with this window's binding and the Studio agent
+//! skill as its first message), then runs the view. Closing it drops the
+//! PTY, which ends `rush open` only: the session's host runs in its own
+//! process session and keeps going. Nothing here builds `rush session
+//! stop`, and Studio keeps no key.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,7 +22,9 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use dear_imgui_rs::Ui;
 
 use super::terminal::{Program, Terminal};
-use crate::app::{App, rush_chat};
+use crate::app::chat_session::{self, Accounts, Harness};
+use crate::app::App;
+use crate::theme::{self, ButtonKind, Fonts};
 
 /// One `rush` run before the view opens.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,7 +40,7 @@ pub(super) type Runner = Arc<dyn Fn(&Invocation) -> io::Result<(bool, String)> +
 fn system_runner() -> Runner {
     Arc::new(|inv: &Invocation| {
         let mut cmd = std::process::Command::new(&inv.program);
-        for k in rush_chat::inherited_agent_env() {
+        for k in chat_session::inherited_agent_env() {
             cmd.env_remove(k);
         }
         let out = cmd
@@ -58,10 +65,12 @@ pub(super) struct Plan {
     /// A new chat: start it without asking Rush first.
     pub fresh: bool,
     pub cwd: PathBuf,
-    /// The session's `--env` binding (`rush_chat::Binding::env`).
+    /// The session's `--env` binding (`chat_session::Binding::env`).
     pub session_env: Vec<(String, String)>,
     /// What the `rush` children themselves get (PATH with rush's folder).
     pub env: Vec<(String, String)>,
+    /// Where the first message is written for `--prompt-file`.
+    pub prompt: PathBuf,
 }
 
 impl Plan {
@@ -71,31 +80,76 @@ impl Plan {
 
     /// The PTY's program: the hosted view of the session.
     pub fn view(&self) -> Program {
-        Program::Command {
-            program: self.rush.clone(),
-            args: rush_chat::open_args(&self.id),
-            env: self.env.clone(),
-            cwd: self.cwd.clone(),
-        }
+        self.command(chat_session::open_args(&self.id))
     }
+
+    /// The PTY's program for a sign-in: Rush runs the agent's own.
+    pub fn sign_in(&self, h: Harness) -> Program {
+        self.command(h.sign_in_args())
+    }
+
+    fn command(&self, args: Vec<String>) -> Program {
+        Program::Command { program: self.rush.clone(), args, env: self.env.clone(), cwd: self.cwd.clone() }
+    }
+}
+
+/// Which agents Rush has signed in, one `rush spawn ... status` each.
+pub(super) fn accounts(run: &Runner, plan: &Plan) -> Accounts {
+    let mut accounts = Accounts::default();
+    for h in Harness::ALL {
+        let signed = match run(&plan.invocation(h.status_args())) {
+            Ok((ok, out)) => h.signed_in(ok, &out),
+            Err(_) => false,
+        };
+        accounts.set(h, signed);
+    }
+    accounts
 }
 
 /// Make sure Rush has the session: a stored one Rush knows is opened as it
 /// is (stopped or not, `rush open` resumes it with the next message); a new
-/// one, or one Rush has forgotten, is started under the same id.
-pub(super) fn prepare(run: &Runner, plan: &Plan) -> Result<(), String> {
+/// one, or one Rush has forgotten, is started under the same id on the
+/// signed-in agent, its first message the Studio agent skill.
+pub(super) fn prepare(run: &Runner, plan: &Plan, agent: Option<Harness>) -> Result<(), String> {
     if !plan.fresh {
-        match run(&plan.invocation(rush_chat::info_args(&plan.id))) {
+        match run(&plan.invocation(chat_session::info_args(&plan.id))) {
             Ok((true, _)) => return Ok(()),
             Ok((false, _)) => {}
             Err(e) => return Err(format!("rush session info: {e}")),
         }
     }
-    let start = plan.invocation(rush_chat::start_args(&plan.id, &plan.cwd, &plan.session_env));
-    match run(&start) {
+    if let Some(dir) = plan.prompt.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    }
+    std::fs::write(&plan.prompt, chat_session::start_prompt())
+        .map_err(|e| format!("{}: {e}", plan.prompt.display()))?;
+    let args = chat_session::start_args(&plan.id, &plan.cwd, &plan.session_env, agent, Some(&plan.prompt));
+    match run(&plan.invocation(args)) {
         Ok((true, _)) => Ok(()),
         Ok((false, out)) => Err(format!("rush session start: {out}")),
         Err(e) => Err(format!("rush session start: {e}")),
+    }
+}
+
+/// What the check on the thread found.
+#[derive(Debug, PartialEq)]
+pub(super) enum Outcome {
+    /// Signed in, the session is there: the view to run.
+    Ready(Program),
+    /// Neither Claude nor Codex is signed in to Rush.
+    SignIn(Accounts),
+    Failed(String),
+}
+
+/// The thread's work: the sign-ins, then the session.
+pub(super) fn check(run: &Runner, plan: &Plan) -> Outcome {
+    let accounts = accounts(run, plan);
+    if !accounts.any() {
+        return Outcome::SignIn(accounts);
+    }
+    match prepare(run, plan, accounts.agent()) {
+        Ok(()) => Outcome::Ready(plan.view()),
+        Err(e) => Outcome::Failed(e),
     }
 }
 
@@ -113,7 +167,7 @@ fn find_rush() -> Result<PathBuf, String> {
     dirs.into_iter()
         .map(|d| d.join(&name))
         .find(|p| p.is_file())
-        .ok_or_else(|| "rush is not installed: no rush on PATH, in /opt/homebrew/bin or /usr/local/bin".to_owned())
+        .ok_or_else(|| "no rush on PATH, in /opt/homebrew/bin, /usr/local/bin, ~/.local/bin or ~/.cargo/bin".to_owned())
 }
 
 /// PATH with rush's folder first, so rush finds its agents as the shell would.
@@ -132,14 +186,23 @@ fn path_env(rush: &Path) -> Vec<(String, String)> {
 }
 
 enum Phase {
-    /// Nothing runs; opening starts the preparation.
+    /// Nothing runs; opening starts the check.
     Idle,
-    Preparing(Receiver<Result<Program, String>>),
+    Checking(Receiver<Outcome>, Plan),
+    /// No `rush`: the card with its install link.
+    NoRush(String),
+    /// Rush has neither agent signed in: the card.
+    SignIn(Accounts, Plan),
+    /// Rush's sign-in for one agent runs in the PTY.
+    SigningIn(Terminal, Harness),
     Running(Terminal),
     Failed(String),
 }
 
-/// The chat's view in the Console. Closed until View > Rush chat opens it.
+/// The card's title, with no rush or no sign-in alike.
+pub(super) const SIGN_IN_TITLE: &str = "Sign in to Claude or Codex in Rush";
+
+/// The chat's view in the Console. Closed until View > Chat opens it.
 pub(super) struct Chat {
     open: bool,
     fresh: bool,
@@ -177,29 +240,32 @@ impl Chat {
     /// Start a new conversation: a new id, kept in the workspace, started
     /// when the view next draws. The old session is left running.
     pub fn new_chat(&mut self, app: &mut App) {
-        app.set_rush_chat_session(Some(rush_chat::new_session_id()));
+        app.set_chat_session(Some(chat_session::new_session_id()));
         self.fresh = true;
         self.phase = Phase::Idle;
         self.open = true;
     }
 
     pub fn focused(&self) -> bool {
-        matches!(&self.phase, Phase::Running(t) if t.focused())
+        match &self.phase {
+            Phase::Running(t) | Phase::SigningIn(t, _) => t.focused(),
+            _ => false,
+        }
     }
 
     pub fn end_hidden_drag(&mut self, ui: &Ui) {
-        if let Phase::Running(t) = &mut self.phase {
+        if let Phase::Running(t) | Phase::SigningIn(t, _) = &mut self.phase {
             t.end_hidden_drag(ui);
         }
     }
 
     fn plan(&mut self, app: &mut App) -> Result<Plan, String> {
         let rush = find_rush()?;
-        let id = match app.rush_chat_session() {
+        let id = match app.chat_session() {
             Some(id) => id.to_owned(),
             None => {
-                let id = rush_chat::new_session_id();
-                app.set_rush_chat_session(Some(id.clone()));
+                let id = chat_session::new_session_id();
+                app.set_chat_session(Some(id.clone()));
                 self.fresh = true;
                 id
             }
@@ -209,57 +275,92 @@ impl Chat {
             rush,
             id,
             fresh: self.fresh,
-            cwd: app.rush_chat_cwd(),
-            session_env: app.rush_chat_binding().env(),
+            cwd: app.chat_cwd(),
+            session_env: app.chat_binding().env(),
             env,
+            prompt: app.chat_prompt_path(),
         })
     }
 
-    /// Prepare the session on a thread; the view opens when it is done.
+    /// Check the sign-ins and prepare the session on a thread; the view
+    /// opens when it is done.
     pub(super) fn begin(&mut self, plan: Plan) {
-        self.fresh = false;
         let (tx, rx) = mpsc::channel();
         let run = self.run.clone();
-        let spawned = std::thread::Builder::new().name("studio-rush-chat".into()).spawn(move || {
-            let _ = tx.send(prepare(&run, &plan).map(|()| plan.view()));
+        let theirs = plan.clone();
+        let spawned = std::thread::Builder::new().name("studio-chat".into()).spawn(move || {
+            let _ = tx.send(check(&run, &theirs));
         });
         self.phase = match spawned {
-            Ok(_) => Phase::Preparing(rx),
+            Ok(_) => Phase::Checking(rx, plan),
             Err(e) => Phase::Failed(format!("could not start a thread: {e}")),
         };
     }
 
-    /// Take the preparation's answer, if it came.
+    /// Take the check's answer, if it came.
     pub(super) fn poll(&mut self) {
-        let Phase::Preparing(rx) = &self.phase else {
+        let Phase::Checking(rx, plan) = &self.phase else {
             return;
         };
         self.phase = match rx.try_recv() {
-            Ok(Ok(program)) => Phase::Running(Terminal::new(program)),
-            Ok(Err(e)) => Phase::Failed(e),
+            Ok(Outcome::Ready(program)) => {
+                // Started: a later open asks Rush (`rush session info`).
+                self.fresh = false;
+                Phase::Running(Terminal::new(program))
+            }
+            Ok(Outcome::SignIn(accounts)) => Phase::SignIn(accounts, plan.clone()),
+            Ok(Outcome::Failed(e)) => Phase::Failed(e),
             Err(TryRecvError::Empty) => return,
             Err(TryRecvError::Disconnected) => Phase::Failed("the Rush session check stopped".into()),
         };
     }
 
-    pub fn draw(&mut self, ui: &Ui, app: &mut App) {
+    pub fn draw(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts) {
         if matches!(self.phase, Phase::Idle) {
             match self.plan(app) {
                 Ok(plan) => self.begin(plan),
-                Err(e) => self.phase = Phase::Failed(e),
+                Err(e) => self.phase = Phase::NoRush(e),
             }
         }
         self.poll();
+        let mut next = None;
         match &mut self.phase {
             Phase::Idle => {}
-            Phase::Preparing(_) => crate::ui::states::loading_step(ui, "Opening the Rush session"),
-            Phase::Running(terminal) => terminal.draw(ui, app),
-            Phase::Failed(e) => {
-                let failure = crate::app::panel_state::Failure::new("The Rush chat did not open", e);
-                if crate::ui::states::error_action(ui, &failure, "Try again") {
-                    self.phase = Phase::Idle;
+            Phase::Checking(..) => crate::ui::states::loading_step(ui, "Checking your Rush sign-in"),
+            Phase::NoRush(why) => {
+                if no_rush_card(ui, fonts, why) {
+                    next = Some(Phase::Idle);
                 }
             }
+            Phase::SignIn(accounts, plan) => match sign_in_card(ui, fonts, *accounts) {
+                Some(Pressed::SignIn(h)) => next = Some(Phase::SigningIn(Terminal::new(plan.sign_in(h)), h)),
+                Some(Pressed::Again) => next = Some(Phase::Idle),
+                None => {}
+            },
+            Phase::SigningIn(terminal, h) => {
+                ui.text(format!("Signing in to {} in Rush.", h.label()));
+                ui.same_line();
+                let done = crate::ui::controls::ghost(ui, "Done", "console-chat-signed-in");
+                let _font = ui.push_font(fonts.terminal);
+                terminal.draw(ui, app);
+                // The sign-in ended, or the user is done: check again.
+                if done || terminal.exited() {
+                    next = Some(Phase::Idle);
+                }
+            }
+            Phase::Running(terminal) => {
+                let _font = ui.push_font(fonts.terminal);
+                terminal.draw(ui, app);
+            }
+            Phase::Failed(e) => {
+                let failure = crate::app::panel_state::Failure::new("The Chat did not open", e);
+                if crate::ui::states::error_action(ui, &failure, "Try again") {
+                    next = Some(Phase::Idle);
+                }
+            }
+        }
+        if let Some(phase) = next {
+            self.phase = phase;
         }
     }
 
@@ -272,6 +373,67 @@ impl Chat {
     }
 }
 
+/// A button the sign-in card's owner pressed.
+enum Pressed {
+    SignIn(Harness),
+    Again,
+}
+
+/// The card's title and why, over its buttons.
+fn card_head(ui: &Ui, fonts: &Fonts, why: &str) {
+    ui.dummy([0.0, 8.0]);
+    theme::bold_text(ui, fonts, SIGN_IN_TITLE);
+    let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+    ui.text_wrapped(why);
+}
+
+/// Neither agent is signed in: a sign-in button each, run by Rush in the
+/// PTY, and Check again.
+fn sign_in_card(ui: &Ui, fonts: &Fonts, accounts: Accounts) -> Option<Pressed> {
+    card_head(
+        ui,
+        fonts,
+        "The Chat runs on your own Claude or Codex account, signed in through Rush, and drives \
+         Studio for you. Studio keeps no key.",
+    );
+    let mut pressed = None;
+    for h in Harness::ALL {
+        let signed = match h {
+            Harness::Claude => accounts.claude,
+            Harness::Codex => accounts.codex,
+        };
+        let kind = if h == Harness::Claude { ButtonKind::Primary } else { ButtonKind::Secondary };
+        if theme::button(ui, &format!("Sign in to {}##console-chat-sign-in-{}", h.label(), h.id()), kind) {
+            pressed = Some(Pressed::SignIn(h));
+        }
+        if ui.is_item_hovered() {
+            let state = if signed { "signed in" } else { "not signed in" };
+            ui.tooltip_text(format!("{}: {state}. Runs `rush {}` here", h.label(), h.sign_in_args().join(" ")));
+        }
+        ui.same_line();
+    }
+    if crate::ui::controls::ghost(ui, "Check again", "console-chat-check") {
+        pressed = Some(Pressed::Again);
+    }
+    pressed
+}
+
+/// No `rush`: where to get it, and Check again.
+fn no_rush_card(ui: &Ui, fonts: &Fonts, why: &str) -> bool {
+    card_head(
+        ui,
+        fonts,
+        &format!("The Chat runs in Rush, on your own Claude or Codex account, and Rush is not installed ({why})."),
+    );
+    ui.text_link_open_url("Install Rush", chat_session::INSTALL_URL);
+    ui.same_line();
+    {
+        let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
+        ui.text("or brew install 0xdeafcafe/tap/rush");
+    }
+    crate::ui::controls::ghost(ui, "Check again", "console-chat-check")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,51 +442,98 @@ mod tests {
 
     const ID: &str = "0f1e2d3c-4b5a-4697-8877-665544332211";
 
-    fn plan(fresh: bool) -> Plan {
+    fn plan(fresh: bool, dir: &Path) -> Plan {
         Plan {
             rush: "/opt/homebrew/bin/rush".into(),
             id: ID.into(),
             fresh,
             cwd: "/repo".into(),
-            session_env: vec![("H2_STUDIO".into(), "/tmp/studio.sock".into())],
+            session_env: vec![("H2_STUDIO".into(), "/tmp/studio-chat.sock".into())],
             env: vec![("PATH".into(), "/opt/homebrew/bin".into())],
+            prompt: dir.join("chat/start.md"),
         }
     }
 
-    /// A runner that records each run and answers `info` with `known`.
-    fn recording(known: bool) -> (Runner, Arc<Mutex<Vec<Vec<String>>>>) {
+    type Log = Arc<Mutex<Vec<Vec<String>>>>;
+
+    /// A runner that records each run, answers `info` with `known` and
+    /// the sign-in checks with `signed`.
+    fn recording(known: bool, signed: Accounts) -> (Runner, Log) {
         let log = Arc::new(Mutex::new(Vec::new()));
         let seen = log.clone();
         let run: Runner = Arc::new(move |inv: &Invocation| {
             seen.lock().unwrap().push(inv.args.clone());
-            Ok((inv.args[1] != "info" || known, String::new()))
+            Ok(match (inv.args[0].as_str(), inv.args[1].as_str()) {
+                ("spawn", "claude") => (true, format!("{{\"loggedIn\": {}}}", signed.claude)),
+                ("spawn", "codex") if signed.codex => (true, "Logged in using ChatGPT".into()),
+                ("spawn", "codex") => (false, "Not logged in".into()),
+                (_, "info") => (known, String::new()),
+                _ => (true, String::new()),
+            })
         });
         (run, log)
     }
 
-    #[test]
-    fn rush_chat_known_session_opens_without_a_start() {
-        let (run, log) = recording(true);
-        prepare(&run, &plan(false)).unwrap();
-        assert_eq!(*log.lock().unwrap(), vec![rush_chat::info_args(ID)]);
+    const BOTH: Accounts = Accounts { claude: true, codex: true };
+
+    fn statuses() -> Vec<Vec<String>> {
+        Harness::ALL.iter().map(|h| h.status_args()).collect()
     }
 
     #[test]
-    fn rush_chat_forgotten_or_new_session_is_started_under_its_id() {
-        let (run, log) = recording(false);
-        prepare(&run, &plan(false)).unwrap();
-        let start = rush_chat::start_args(ID, Path::new("/repo"), &plan(false).session_env);
-        assert_eq!(*log.lock().unwrap(), vec![rush_chat::info_args(ID), start.clone()]);
-
-        let (run, log) = recording(true);
-        prepare(&run, &plan(true)).unwrap();
-        assert_eq!(*log.lock().unwrap(), vec![start]);
+    fn chat_known_session_opens_without_a_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let (run, log) = recording(true, BOTH);
+        assert_eq!(check(&run, &plan(false, dir.path())), Outcome::Ready(plan(false, dir.path()).view()));
+        let mut want = statuses();
+        want.push(chat_session::info_args(ID));
+        assert_eq!(*log.lock().unwrap(), want);
+        assert!(!dir.path().join("chat/start.md").exists());
     }
 
     #[test]
-    fn rush_chat_view_is_rush_open_hosted() {
+    fn chat_forgotten_or_new_session_is_started_under_its_id_with_the_skill() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = plan(false, dir.path());
+        let (run, log) = recording(false, BOTH);
+        prepare(&run, &p, None).unwrap();
+        let start = chat_session::start_args(ID, Path::new("/repo"), &p.session_env, None, Some(&p.prompt));
+        assert_eq!(*log.lock().unwrap(), vec![chat_session::info_args(ID), start.clone()]);
+        assert!(start.windows(2).any(|w| w[0] == "--prompt-file" && Path::new(&w[1]) == p.prompt));
+        assert_eq!(std::fs::read_to_string(&p.prompt).unwrap(), chat_session::start_prompt());
+
+        // Only Codex signed in: the session runs on Codex.
+        let (run, log) = recording(true, Accounts { claude: false, codex: true });
+        assert!(matches!(check(&run, &plan(true, dir.path())), Outcome::Ready(_)));
+        let start = chat_session::start_args(ID, Path::new("/repo"), &p.session_env, Some(Harness::Codex), Some(&p.prompt));
+        let mut want = statuses();
+        want.push(start);
+        assert_eq!(*log.lock().unwrap(), want);
+    }
+
+    #[test]
+    fn chat_with_no_sign_in_asks_for_one_and_starts_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (run, log) = recording(false, Accounts::default());
+        assert_eq!(check(&run, &plan(true, dir.path())), Outcome::SignIn(Accounts::default()));
+        assert_eq!(*log.lock().unwrap(), statuses());
+        // A sign-in button runs Rush's sign-in for that agent in the PTY.
         assert_eq!(
-            plan(false).view(),
+            plan(true, dir.path()).sign_in(Harness::Claude),
+            Program::Command {
+                program: "/opt/homebrew/bin/rush".into(),
+                args: ["spawn", "claude", "auth", "login"].map(str::to_owned).into(),
+                env: vec![("PATH".into(), "/opt/homebrew/bin".into())],
+                cwd: "/repo".into(),
+            }
+        );
+    }
+
+    #[test]
+    fn chat_view_is_rush_open_hosted() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(
+            plan(false, dir.path()).view(),
             Program::Command {
                 program: "/opt/homebrew/bin/rush".into(),
                 args: vec!["open".into(), "0f1e2d3c".into(), "--hosted".into(), "--bare".into()],
@@ -335,36 +544,37 @@ mod tests {
     }
 
     #[test]
-    fn rush_chat_closing_the_dock_never_stops_the_session() {
-        let (run, log) = recording(false);
+    fn chat_closing_the_dock_never_stops_the_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let (run, log) = recording(false, BOTH);
         let mut chat = Chat::with_runner(run);
         chat.open();
-        chat.begin(plan(false));
+        chat.begin(plan(false, dir.path()));
         let deadline = Instant::now() + Duration::from_secs(5);
         while chat.running().is_none() {
-            assert!(Instant::now() < deadline, "the preparation did not finish");
+            assert!(Instant::now() < deadline, "the check did not finish");
             chat.poll();
             std::thread::yield_now();
         }
-        assert_eq!(chat.running(), Some(&plan(false).view()));
+        assert_eq!(chat.running(), Some(&plan(false, dir.path()).view()));
         chat.close();
         assert!(!chat.is_open());
         assert!(chat.running().is_none());
         let runs = log.lock().unwrap();
-        assert_eq!(runs.len(), 2, "{runs:?}");
+        assert_eq!(runs.len(), 4, "{runs:?}");
         assert!(runs.iter().all(|args| !args.iter().any(|a| a == "stop")), "{runs:?}");
     }
 
     #[test]
-    fn rush_chat_new_chat_keeps_a_new_id_in_the_workspace() {
+    fn chat_new_chat_keeps_a_new_id_in_the_workspace() {
         let mut app = App::new();
-        app.set_rush_chat_session(Some(ID.into()));
-        let (run, log) = recording(true);
+        app.set_chat_session(Some(ID.into()));
+        let (run, log) = recording(true, BOTH);
         let mut chat = Chat::with_runner(run);
         chat.new_chat(&mut app);
-        let id = app.rush_chat_session().unwrap().to_owned();
+        let id = app.chat_session().unwrap().to_owned();
         assert_ne!(id, ID);
-        assert!(rush_chat::is_uuid(&id));
+        assert!(chat_session::is_uuid(&id));
         assert!(chat.is_open() && chat.fresh);
         assert!(log.lock().unwrap().is_empty());
     }

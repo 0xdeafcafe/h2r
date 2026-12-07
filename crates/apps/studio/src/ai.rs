@@ -4,24 +4,20 @@
 //! privacy class, keys read from the Keychain at send time ([`keys`]), a
 //! policy gate ([`policy`]), jobs with progress and cancel ([`jobs::Hub`]),
 //! a cache ([`cache`]), a provenance record on each output
-//! ([`provenance`]) and a monthly budget ([`budget`]). [`chat`] is the same
-//! idea for a chat model that calls tools, and [`tools`] turns the agent
-//! API's method table into those tools.
+//! ([`provenance`]) and a monthly budget ([`budget`]). [`chat`] is the text
+//! model behind the script editor's Ask AI edit.
 //!
 //! The `ai.*` agent API over it is `api/ai.rs`.
 
 pub mod budget;
 pub mod cache;
 pub mod chat;
-pub mod guide;
 pub mod jobs;
 pub mod keys;
 pub mod policy;
 pub mod provenance;
 pub mod provider;
 pub mod providers;
-pub mod session;
-pub mod tools;
 
 pub use jobs::{Hub, JobInfo, JobState};
 pub use provider::{Cost, Ctx, Input, Kind, Media, Origin, Output, Privacy, Provider, Request};

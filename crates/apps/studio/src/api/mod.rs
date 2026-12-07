@@ -46,7 +46,6 @@ mod problems;
 pub(crate) mod reference;
 mod projects;
 mod review;
-mod chat;
 mod stage;
 mod stage_act;
 pub(crate) mod stage_checks;
@@ -742,8 +741,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_CAPTURE,
-        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `rush_chat` (milliseconds) opens the Rush chat in the Console first and draws for that long in real time, so its `rush open` view has painted. The same state the UI quality gate renders its fixtures in. REFUSED in the window (a second Dear ImGui context cannot run beside its own): use h2-editor --serve; NO_GPU with no renderer",
-        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","rush_chat?":"integer (ms, 100..20000)"}"#,
+        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. The same state the UI quality gate renders its fixtures in. REFUSED in the window (a second Dear ImGui context cannot run beside its own): use h2-editor --serve; NO_GPU with no renderer",
+        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)"}"#,
         r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","windows":"[{name,rect,docked,transient}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
@@ -1097,7 +1096,7 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"queued":"string"}"#,
         r#"{"item":"snap-grid"}"#,
     ),
-    planned(m::AI_ASK, "Ask the Studio chat panel", r#"{"prompt":"string"}"#, "Studio chat"),
+    planned(m::AI_ASK, "Ask a model about pictures or text, for a bench's read", r#"{"prompt":"string"}"#, "bench reads"),
     def(
         m::UI_PALETTE,
         "Search maps, tags, assets, placements and editor commands, or run an entry by its zero-based index",
@@ -1725,6 +1724,12 @@ impl Api {
                 Err(e) => Response::err(id, e),
             }));
         }
+        // The Chat's call: the owner's API, but never an owner's verdict.
+        if matches!(inc.actor, scope::Actor::Chat)
+            && let Some(e) = scope::chat_refusal(&inc.request.method)
+        {
+            return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
+        }
         if inc.request.method != m::REVIEW_WAIT || inc.request.id.is_none() {
             let r = self.handle(app, inc.request.clone());
             let Some(inc) = self.hold_for_load(app, generation, inc) else {
@@ -1748,11 +1753,10 @@ impl Api {
     }
 
     /// Answers the parked `review.wait` calls whose verdict is in or whose
-    /// time is up, then drives the chat (`api/chat.rs`). The window runs this between frames and
+    /// time is up, then steps the sweeps. The window runs this between frames and
     /// `h2-editor --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
     pub fn settle_waits(&mut self, app: &mut App) {
         self.waits.retain(|parked| !parked.settle(app));
-        self.step_chat(app);
         self.step_sweeps(app);
     }
 

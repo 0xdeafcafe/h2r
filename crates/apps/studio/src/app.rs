@@ -117,7 +117,7 @@ pub mod preview_switch;
 pub mod problems;
 pub mod reference;
 pub mod review;
-pub mod rush_chat;
+pub mod chat_session;
 pub mod jobs;
 pub mod light_bake;
 pub mod light_bake_auto;
@@ -806,8 +806,11 @@ pub struct App {
     fly_speed: f32,
     /// The socket the window's agent API listens on, when it does.
     agent_socket: Option<PathBuf>,
-    /// The Rush chat's session id, kept in the workspace (`app::rush_chat`).
-    rush_chat: Option<String>,
+    /// The Chat's listener beside it, the socket the Chat's session is
+    /// given (`app::chat_session`).
+    chat_socket: Option<PathBuf>,
+    /// The Chat's session id, kept in the workspace (`app::chat_session`).
+    chat_session: Option<String>,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -980,9 +983,6 @@ pub struct App {
     pub reviews: review::Reviews,
     /// The art bible's cards and picks (`app::reference`).
     pub reference: reference::Reference,
-    /// The Chat panel's session: history, the turn running, the approval
-    /// asked (`ai::session`, `api/chat.rs`).
-    pub chat: crate::ai::session::ChatSession,
     /// How the field panel shows unnamed fields, saved with the layout
     /// (`fields::Settings`).
     pub tag_fields: crate::fields::Settings,
@@ -1073,7 +1073,8 @@ impl App {
             bench_stage: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             agent_socket: None,
-            rush_chat: None,
+            chat_socket: None,
+            chat_session: None,
             session: Session::new(),
             loads: Default::default(),
             pending: None,
@@ -1157,7 +1158,6 @@ impl App {
             image_panel: Default::default(),
             reviews: Default::default(),
             reference: Default::default(),
-            chat: Default::default(),
             tag_fields: Default::default(),
             tag_homes: Default::default(),
             tag_browse: None,
@@ -1355,6 +1355,9 @@ impl App {
     }
     pub fn set_agent_socket(&mut self, socket: Option<PathBuf>) {
         self.agent_socket = socket;
+    }
+    pub fn set_chat_socket(&mut self, socket: Option<PathBuf>) {
+        self.chat_socket = socket;
     }
     pub fn fly_speed(&self) -> f32 {
         self.fly_speed
