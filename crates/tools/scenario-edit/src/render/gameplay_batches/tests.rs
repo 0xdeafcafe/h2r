@@ -234,17 +234,11 @@ fn a_zone_edge_behind_the_scene_draws_dashed_without_xray() {
     assert!(same_rows(&seen, &off, 0..40), "the scene above is untouched");
 }
 
-/// The native depth path: a fill over the native floor draws over it, one
-/// under it only with x-ray.
+/// The depth path: a fill over a floor in the picture's depth draws over
+/// it, one under it only with x-ray.
 #[test]
-fn annotations_test_depth_against_the_native_floor() {
+fn annotations_test_depth_against_the_floor() {
     let Some((device, queue)) = device() else { return };
-    let bytes = crate::fixture::fixture_with_textured_bsp();
-    let mut files = assets::ResourceFiles::new();
-    files.set_bytes(map::ResourceFile::Local, bytes.clone().into());
-    let mut map = map::Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
-    let (loads, errors) = crate::native_view::read_all(&mut map, &mut files);
-    assert!(errors.is_empty(), "{errors:?}");
     let f = crate::fixture::TEX_FLOOR;
     let cam = Camera {
         target: [f / 2.0, f / 2.0, 0.0],
@@ -262,7 +256,9 @@ fn annotations_test_depth_against_the_native_floor() {
         }
     };
     let mut vp = Viewport::new(&device);
-    vp.set_native(&device, &queue, &loads);
+    let n = [0.0, 0.0, 1.0];
+    let (a, b, c, d) = ([0.0, 0.0, 0.0], [f, 0.0, 0.0], [f, f, 0.0], [0.0, f, 0.0]);
+    vp.set_world(&device, &[Tri { p: [a, b, c], n }, Tri { p: [a, c, d], n }]);
     let centre = |vp: &mut Viewport| {
         vp.render(&device, &queue, &cam, SIZE);
         pixels(&device, &queue, vp)[32 * 64 + 32]

@@ -16,9 +16,6 @@ use map::TagId;
 /// The section a native world draws for a cluster or a placement
 /// ([`Viewport::set_native_section`]).
 pub use native_render::world::Owner as SectionOwner;
-/// The retail image's constants the screen fog pass reads
-/// ([`Viewport::set_fog_image`]).
-pub use scene_extract::fog_screen::Image as FogImage;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::{Arc, Mutex};
@@ -29,342 +26,6 @@ use wgpu::util::DeviceExt;
 pub type SharedWorlds = Arc<Mutex<Vec<crate::native_view::NativeWorld>>>;
 /// The placed objects' native models, shared the same way.
 pub type SharedObjects = Arc<Mutex<Option<crate::native_view::NativeObjects>>>;
-
-/// The painted sky model as a draw a host records on a frame's attachments:
-/// the viewport's own sky pass, with the pipelines and buffers it needs held
-/// by clone ([`Viewport::sky_draw`]).
-pub struct SkyDraw {
-    bind: wgpu::BindGroup,
-    gradient: wgpu::RenderPipeline,
-    pipelines: [wgpu::RenderPipeline; 6],
-    identity: wgpu::Buffer,
-    vertices: wgpu::Buffer,
-    indices: wgpu::Buffer,
-    batches: Vec<(Range<u32>, wgpu::BindGroup, Blend)>,
-    transparent: bool,
-    /// The sky camera's group layout: a stage draw binds a camera of its
-    /// view's own ([`SkyDraw::stage`]).
-    layout: wgpu::BindGroupLayout,
-    /// The sky's uniforms but for the camera (its clear colour, the
-    /// backdrop), which a stage draw's camera is put into.
-    base: Uniforms,
-    /// The stage draw's own targets and the composite's pipelines, kept
-    /// across frames by the viewport.
-    stage: Arc<Mutex<SkyStage>>,
-}
-
-/// What the sky's stage draw keeps between frames ([`SkyDraw::stage`]):
-/// a colour and depth of its own a size, and the composite's pipelines by
-/// the attachments' formats.
-#[derive(Default)]
-pub struct SkyStage {
-    targets: HashMap<(u32, u32), SkyTarget>,
-    composite: Option<(wgpu::ShaderModule, wgpu::BindGroupLayout, wgpu::PipelineLayout)>,
-    pipelines: HashMap<(wgpu::TextureFormat, wgpu::TextureFormat), wgpu::RenderPipeline>,
-}
-
-struct SkyTarget {
-    /// [`COLOR_FORMAT`]: the sky's pipelines draw it.
-    draw: wgpu::TextureView,
-    /// The same texels without the sRGB decode, for a gamma target.
-    raw: wgpu::TextureView,
-    depth: wgpu::TextureView,
-}
-
-/// The composite of the sky's own picture onto a frame: a triangle over
-/// the view at the far plane, depth-tested against the frame's depth with
-/// no write, so it lands only where nothing nearer was drawn (the game's
-/// sky draws there under its depth clamp, `native_objects_glue::sky`).
-const SKY_COMPOSITE: &str = r#"
-@group(0) @binding(0) var sky: texture_2d<f32>;
-@vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
-    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
-    return vec4<f32>(p, 1.0, 1.0);
-}
-@fragment fn fs(@builtin(position) q: vec4<f32>) -> @location(0) vec4<f32> {
-    return textureLoad(sky, vec2<i32>(q.xy), 0);
-}
-"#;
-
-/// The sky camera of a view the frame graph gives a stage
-/// ([`native_render::program::ViewInputs`]: its view-projection rows
-/// `c[0]`, `c[1]` and `c[3]`), as [`Camera::sky_view_proj`] makes one for
-/// the editor's camera: the rows without their translation (the sky is
-/// about the eye), the depth `1 - SKY_NEAR / d` of the view depth `d`, and
-/// the gradient's rays (`right`, `up`, `forward` with `lens` 1, 1: the
-/// ray through a point of the view is `forward + right x + up y`). `None`
-/// for rows that do not invert.
-pub fn sky_camera(view: &native_render::program::ViewInputs) -> Option<(crate::geometry::Mat4, [[f32; 4]; 3])> {
-    let c = &view.constants;
-    let row = |i: usize| [c[i][0], c[i][1], c[i][2]];
-    let (x, y, w) = (row(0), row(1), row(3));
-    let cross = |a: [f32; 3], b: [f32; 3]| [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let det = dot(x, cross(y, w));
-    if !det.is_finite() || det.abs() < 1e-12 {
-        return None;
-    }
-    // The inverse of the rows x, y, w has the columns y×w, w×x, x×y over
-    // the determinant: a point (ndc x, ndc y, 1) of the view goes back to
-    // its direction.
-    let col = |v: [f32; 3]| [v[0] / det, v[1] / det, v[2] / det, 0.0];
-    let rays = [col(cross(y, w)), col(cross(w, x)), col(cross(x, y))];
-    // The view depth's scale in the w row's units.
-    let scale = dot(w, w).sqrt();
-    let rows = [
-        [x[0], x[1], x[2], 0.0],
-        [y[0], y[1], y[2], 0.0],
-        [w[0], w[1], w[2], -crate::geometry::SKY_NEAR * scale],
-        [w[0], w[1], w[2], 0.0],
-    ];
-    let view_proj = std::array::from_fn(|col| std::array::from_fn(|r| rows[r][col]));
-    Some((view_proj, rays))
-}
-
-impl SkyDraw {
-    /// Draws the sky as a stage of the game's frame, where the game draws
-    /// it (its objects' late run, `Pass::Sky`: after the world's layers,
-    /// before the transparents): the backdrop and the model into a colour
-    /// and depth of its own from `view`'s camera ([`sky_camera`]), then
-    /// that picture over `color` where `depth` holds the far plane alone.
-    /// The same draw serves the frame's mirrors and the clouds' sky cube
-    /// faces, each with its own view. Returns how many draws it made.
-    #[allow(clippy::too_many_arguments)]
-    pub fn stage(
-        &self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
-        color: &wgpu::TextureView,
-        color_format: wgpu::TextureFormat,
-        depth: &wgpu::TextureView,
-        depth_format: wgpu::TextureFormat,
-        size: (u32, u32),
-        view: &native_render::program::ViewInputs,
-    ) -> usize {
-        let Some((view_proj, [right, up, forward])) = sky_camera(view) else { return 0 };
-        if size.0 == 0 || size.1 == 0 {
-            return 0;
-        }
-        let uniforms = Uniforms { view_proj, right, up, forward, lens: [1.0, 1.0, 0.0, 0.0], ..self.base };
-        let buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("scenario viewport sky stage camera"),
-            contents: bytemuck::bytes_of(&uniforms),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scenario viewport sky stage camera"),
-            layout: &self.layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }],
-        });
-        let mut stage = lock(&self.stage);
-        let stage = &mut *stage;
-        // A view of another size (a cube face, a mirror) keeps its own.
-        if stage.targets.len() > 4 && !stage.targets.contains_key(&size) {
-            stage.targets.clear();
-        }
-        let target = stage.targets.entry(size).or_insert_with(|| {
-            let extent = wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 };
-            let raw_format = COLOR_FORMAT.remove_srgb_suffix();
-            let colour = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("scenario viewport sky stage"),
-                size: extent,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: COLOR_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[raw_format],
-            });
-            let depth = device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("scenario viewport sky stage depth"),
-                size: extent,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: DEPTH_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            SkyTarget {
-                draw: colour.create_view(&Default::default()),
-                raw: colour.create_view(&wgpu::TextureViewDescriptor { format: Some(raw_format), ..Default::default() }),
-                depth: depth.create_view(&Default::default()),
-            }
-        });
-        self.encode_with(encoder, &target.draw, &target.depth, wgpu::LoadOp::Clear(wgpu::Color::BLACK), false, &bind);
-        let (module, bgl, layout) = stage.composite.get_or_insert_with(|| {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("scenario viewport sky composite"),
-                source: wgpu::ShaderSource::Wgsl(SKY_COMPOSITE.into()),
-            });
-            let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("scenario viewport sky composite"),
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
-                    count: None,
-                }],
-            });
-            let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("scenario viewport sky composite"),
-                bind_group_layouts: &[Some(&bgl)],
-                immediate_size: 0,
-            });
-            (module, bgl, layout)
-        });
-        let pipeline = stage.pipelines.entry((color_format, depth_format)).or_insert_with(|| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("scenario viewport sky composite"),
-                layout: Some(layout),
-                vertex: wgpu::VertexState { module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
-                    format: depth_format,
-                    depth_write_enabled: Some(false),
-                    depth_compare: Some(wgpu::CompareFunction::LessEqual),
-                    stencil: Default::default(),
-                    bias: Default::default(),
-                }),
-                multisample: Default::default(),
-                fragment: Some(wgpu::FragmentState {
-                    module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(color_format.into())],
-                }),
-                multiview_mask: None,
-                cache: None,
-            })
-        });
-        // A gamma target takes the encoded texels as they are; an sRGB one
-        // the decoded, which it encodes again.
-        let source = if color_format.is_srgb() { &target.draw } else { &target.raw };
-        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scenario viewport sky composite"),
-            layout: bgl,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(source) }],
-        });
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scenario viewport sky composite"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: color,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-                    stencil_ops: depth_format
-                        .has_stencil_aspect()
-                        .then_some(wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }),
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(0, &group, &[]);
-            pass.draw(0..3, 0..1);
-        }
-        1 + self.batches.len()
-    }
-
-    /// Draws the sky over `color`, in a pass of its own whose depth is its
-    /// own (the model at infinity). With `keep_depth` the depth is cleared
-    /// again for the level and stored (a frame the host owns); without it
-    /// the pass discards its depth. The model is drawn over `load`'s clear
-    /// colour (black unless the tag sets one), not the gradient: its added
-    /// layers add onto what is behind them, as in the game.
-    pub fn encode(
-        &self,
-        enc: &mut wgpu::CommandEncoder,
-        color: &wgpu::TextureView,
-        depth: &wgpu::TextureView,
-        load: wgpu::LoadOp<wgpu::Color>,
-        keep_depth: bool,
-    ) {
-        self.encode_with(enc, color, depth, load, keep_depth, &self.bind);
-    }
-
-    /// [`Self::encode`] with the sky camera's group `bind`.
-    fn encode_with(
-        &self,
-        enc: &mut wgpu::CommandEncoder,
-        color: &wgpu::TextureView,
-        depth: &wgpu::TextureView,
-        load: wgpu::LoadOp<wgpu::Color>,
-        keep_depth: bool,
-        bind: &wgpu::BindGroup,
-    ) {
-        let attachments = [Some(wgpu::RenderPassColorAttachment {
-            view: color,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
-        })];
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scenario viewport sky"),
-                color_attachments: &attachments,
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_bind_group(0, bind, &[]);
-            // The editor's backdrop with the tag's colour above the
-            // horizon, under the model.
-            pass.set_pipeline(&self.gradient);
-            pass.draw(0..3, 0..1);
-            pass.set_vertex_buffer(0, self.vertices.slice(..));
-            pass.set_vertex_buffer(1, self.identity.slice(..));
-            pass.set_index_buffer(self.indices.slice(..), wgpu::IndexFormat::Uint32);
-            // Batches come solid first, see-through last in part order
-            // (`Mesh::draw_sequence`).
-            for (indices, bind, blend) in &self.batches {
-                if blend.see_through() && !self.transparent {
-                    continue;
-                }
-                let [opaque, mask, blended, add, multiply, double] = &self.pipelines;
-                pass.set_pipeline(match blend {
-                    Blend::Translucent | Blend::Alpha => blended,
-                    Blend::Additive => add,
-                    Blend::Multiply => multiply,
-                    Blend::Double => double,
-                    Blend::Opaque => opaque,
-                    Blend::Mask => mask,
-                });
-                pass.set_bind_group(1, bind, &[]);
-                pass.draw_indexed(indices.clone(), 0, 0..1);
-            }
-        }
-        if keep_depth {
-            drop(enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scenario viewport sky depth"),
-                color_attachments: &[],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth,
-                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
-                    stencil_ops: None,
-                }),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            }));
-        }
-    }
-}
 
 /// The shared state's guard; a stage that panicked left it usable.
 pub fn lock<T>(shared: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -605,92 +266,6 @@ impl AtmosphereUniforms {
         out
     }
 }
-
-/// `0x00025d50` for `screen` (`scene_extract::fog_screen::screen_fog`)
-/// as the native renderer's draw, or why it cannot be.
-fn screen_draw(
-    image: &FogImage,
-    screen: &scene_extract::fog_screen::ScreenView,
-) -> Result<native_render::fog_screen::ScreenFog, String> {
-    use native_render::fog_screen::ScreenFog;
-    use scene_extract::fog_screen::ScreenFan;
-    let (_, fan) = scene_extract::fog_screen::screen_fog(image, screen)?;
-    match fan {
-        ScreenFan::Nothing(why) => Ok(ScreenFog::Nothing(why)),
-        ScreenFan::Quad { combiner, positions } => ScreenFog::quad(combiner, positions),
-        ScreenFan::Other { combiner, positions, coordinates, depth_test, plate } => {
-            ScreenFog::other(combiner, positions, coordinates, depth_test, plate)
-        }
-    }
-    .map_err(str::to_owned)
-}
-
-/// [`Viewport::screen_fog_drawn`]'s name of a draw, `culled` when the
-/// W clip culled its fan (`drew` false).
-fn screen_fog_name(draw: &native_render::fog_screen::ScreenFog, drew: bool) -> String {
-    use native_render::fog_screen::ScreenFog;
-    match draw {
-        ScreenFog::Nothing(why) => (*why).to_owned(),
-        _ if !drew => "culled".to_owned(),
-        ScreenFog::Quad(_) => "quad".to_owned(),
-        ScreenFog::Other(d) if d.plate => "plate".to_owned(),
-        ScreenFog::Other(_) => "strip".to_owned(),
-    }
-}
-
-/// The editor's backdrop behind a map with no sky of its own: a gradient
-/// from [`CLEAR`] at the zenith to a faint horizon (x 1.6), darker below
-/// it (x 0.8), along each pixel's view ray. A map with fog ([`backdrop`])
-/// has its fog colour at and below the horizon instead, deepening to
-/// half of it at the zenith; behind a sky model, the fog colour below the
-/// horizon in place of the dark ground.
-const SKY_SHADER: &str = r#"
-struct U {
-    view_proj: mat4x4<f32>, eye: vec4<f32>,
-    right: vec4<f32>, up: vec4<f32>, forward: vec4<f32>, lens: vec4<f32>,
-    sun: vec4<f32>, sun_color: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>,
-    backdrop: vec4<f32>,
-};
-@group(0) @binding(0) var<uniform> u: U;
-struct V { @builtin(position) clip: vec4<f32>, @location(0) ndc: vec2<f32> };
-@vertex fn vs(@builtin(vertex_index) i: u32) -> V {
-    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u)) * 2.0 - 1.0;
-    var o: V;
-    o.clip = vec4<f32>(p, 1.0, 1.0);
-    o.ndc = p;
-    return o;
-}
-@fragment fn fs(v: V) -> @location(0) vec4<f32> {
-    let t = u.lens.x;
-    let d = normalize(u.forward.xyz + u.right.xyz * v.ndc.x * t * u.lens.y + u.up.xyz * v.ndc.y * t);
-    // The editor's backdrop (linear): the clear at the zenith, a faint
-    // horizon, a little darker below. A level with no sky tag reads as
-    // the dark viewport, not a pale grey.
-    var zenith = vec3<f32>(0.0103, 0.0110, 0.0137);
-    var horizon = vec3<f32>(0.01648, 0.0176, 0.02192);
-    var ground = vec3<f32>(0.00824, 0.0088, 0.01096);
-    // The map's fog (backdrop.w 1): its colour at and below the horizon,
-    // half of it at the zenith, so the air around the level is the map's.
-    if (u.backdrop.w > 0.5) {
-        horizon = u.backdrop.xyz;
-        ground = u.backdrop.xyz;
-        zenith = u.backdrop.xyz * 0.5;
-    }
-    var c: vec3<f32>;
-    if (d.z >= 0.0) {
-        c = mix(horizon, zenith, pow(d.z, 0.6));
-    } else {
-        c = mix(horizon, ground, pow(-d.z, 0.4));
-    }
-    // Behind a sky model (fog_range.w 1, the sky's own colour in fog_color):
-    // the tag's clear colour above the horizon, the ground below it (the
-    // map's fog when it has some, else dark).
-    if (u.fog_range.w > 0.5) {
-        c = mix(ground, u.fog_color.xyz, smoothstep(-0.05, 0.0, d.z));
-    }
-    return vec4<f32>(c, 1.0);
-}
-"#;
 
 const SHADER: &str = r#"
 struct U {
@@ -1117,10 +692,9 @@ struct BatchParams {
 /// A [`Scene`] uploaded: the world and the models, each batch bound to its
 /// textures.
 struct GpuScene {
-    world: Option<GpuMesh>,
-    sky: Option<GpuMesh>,
-    /// Linear RGB behind the sky model ([`crate::scene::SceneSky::clear`]).
-    sky_clear: [f32; 3],
+    /// Whether the scene has a sky model (the game's renderer draws none
+    /// in Studio: a named gap).
+    sky: bool,
     models: Vec<Option<GpuMesh>>,
     /// Streamed definitions mapped to bare meshes. An absent model is
     /// cached too, so effect-only objects cost no repeated map reads.
@@ -1280,20 +854,6 @@ pub struct Viewport {
     overlay_faces: OverlayPipelines,
     overlay_lines: OverlayPipelines,
     blockout_lines: wgpu::RenderPipeline,
-    sky: wgpu::RenderPipeline,
-    /// The sky model: solid, then see-through batches, alpha-blended or
-    /// added ([`Blend::Additive`]).
-    sky_opaque: wgpu::RenderPipeline,
-    sky_mask: wgpu::RenderPipeline,
-    sky_blend: wgpu::RenderPipeline,
-    sky_add: wgpu::RenderPipeline,
-    /// The sky's camera ([`Camera::sky_view_proj`]) and its bind group.
-    sky_uniforms: wgpu::Buffer,
-    sky_bind: wgpu::BindGroup,
-    /// The sky camera's group layout and the sky stage's kept targets
-    /// ([`SkyDraw::stage`]).
-    sky_layout: wgpu::BindGroupLayout,
-    sky_stage: Arc<Mutex<SkyStage>>,
     opaque: wgpu::RenderPipeline,
     mask: wgpu::RenderPipeline,
     translucent: wgpu::RenderPipeline,
@@ -1324,15 +884,13 @@ pub struct Viewport {
     brushed: Option<GpuMesh>,
     layers: Layers,
     scene: Option<GpuScene>,
-    /// Each BSP of the open map on the native renderer
-    /// ([`crate::native_view`]). While there are any, they draw the level
-    /// (the scene's world and the grey world are not drawn) and the other
-    /// passes load their colour and depth.
+    /// Each BSP of the open map on the game's renderer
+    /// ([`crate::native_view`]), shared with the host that draws them as
+    /// stages of the game's frame ([`Self::native_shared`]).
     native: SharedWorlds,
     lighting: crate::native_view::Lighting,
-    /// The placed objects' models on the native renderer, drawn while
-    /// there is a native world. The scene draws only the placements these
-    /// have no model for.
+    /// The placed objects' models on the game's model pass, shared with the
+    /// host the same way. A placement with no model is not drawn.
     native_models: std::sync::Arc<crate::native_view::NativeModels>,
     native_objects: SharedObjects,
     /// The uploaded world's bounds (`Scene::world`), for the frame's cloud
@@ -1344,26 +902,19 @@ pub struct Viewport {
     native_selected: Vec<(crate::BlockKind, usize)>,
     edge_antialiasing: Option<native_render::smaa::Smaa>,
     target: Option<Target>,
-    /// The screen fog pass (docs/apps/studio/editor-scenario.md, "The
-    /// screen fog"): the retail image's constants it reads
-    /// ([`Self::set_fog_image`]), its programs and ramp, its uploads, and
-    /// what the last frame drew ([`Self::screen_fog_drawn`]).
-    fog_image: Option<std::sync::Arc<FogImage>>,
-    screen_fog: native_render::fog_screen::ScreenFogGpu,
-    screen_fog_pool: gfx::ring::UploadPool,
-    screen_fog_drawn: Option<String>,
-    /// The time of day Studio previews over the native world
-    /// ([`Self::set_day`]); `None`: the bake's own light.
+    /// The time of day Studio previews ([`Self::set_day`]); `None`: the
+    /// bake's own light. The game's frame draws it; the block-out's
+    /// brushes are shaded by its sun.
     day: Option<DayLight>,
-    day_pass: Option<day_light::DayPass>,
-    /// Whether the last frame drew [`Self::day`].
-    day_drawn: bool,
     /// The hills' retail strips' pass with the open map's hill look
     /// ([`Self::set_hill_look`]); none draws no strips, and the hills keep
     /// their plain look.
     hill: Option<native_render::markers_hill::HillPass>,
     /// The clock the strips scroll and animate by.
     hill_clock: timeline::host_clock::Instant,
+    /// Whether the editor's glyphs, brushes and overlays are drawn
+    /// ([`Self::set_overlays`]): Studio's edit view, not its render view.
+    overlays_on: bool,
 }
 
 impl Viewport {
@@ -1621,57 +1172,6 @@ impl Viewport {
                 cache: None,
             })
         };
-        let sky_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("scenario viewport sky"),
-            source: wgpu::ShaderSource::Wgsl(SKY_SHADER.into()),
-        });
-        let sky = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("scenario viewport sky"),
-            layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &sky_module,
-                entry_point: Some("vs"),
-                compilation_options: Default::default(),
-                buffers: &[],
-            },
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: Some(wgpu::DepthStencilState {
-                format: DEPTH_FORMAT,
-                depth_write_enabled: Some(false),
-                depth_compare: Some(wgpu::CompareFunction::Always),
-                stencil: Default::default(),
-                bias: Default::default(),
-            }),
-            multisample: Default::default(),
-            fragment: Some(wgpu::FragmentState {
-                module: &sky_module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(COLOR_FORMAT.into())],
-            }),
-            multiview_mask: None,
-            cache: None,
-        });
-        let sky_opaque = scene_pipeline("fs_sky", None, true);
-        let sky_mask = scene_pipeline("fs_sky_mask", None, true);
-        let sky_blend = scene_pipeline(
-            "fs_sky_blend",
-            Some(wgpu::BlendState::ALPHA_BLENDING),
-            false,
-        );
-        let add = wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        };
-        let sky_add = scene_pipeline(
-            "fs_sky_add",
-            Some(wgpu::BlendState {
-                color: add,
-                alpha: add,
-            }),
-            false,
-        );
         let opaque = scene_pipeline("fs_opaque", None, true);
         let mask = scene_pipeline("fs_mask", None, true);
         let translucent = scene_pipeline(
@@ -1721,20 +1221,6 @@ impl Viewport {
                 resource: uniforms.as_entire_binding(),
             }],
         });
-        let sky_uniforms = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("scenario viewport sky camera"),
-            size: std::mem::size_of::<Uniforms>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
-        });
-        let sky_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("scenario viewport sky camera"),
-            layout: &bgl,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: sky_uniforms.as_entire_binding(),
-            }],
-        });
         let identity = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("scenario viewport identity"),
             contents: bytemuck::bytes_of(&Instance::IDENTITY),
@@ -1745,15 +1231,6 @@ impl Viewport {
             overlay_faces: overlays(wgpu::PrimitiveTopology::TriangleList),
             overlay_lines: overlays(wgpu::PrimitiveTopology::LineList),
             blockout_lines: overlay_pipeline(wgpu::PrimitiveTopology::LineList, wgpu::CompareFunction::LessEqual, "fs_blockout_edge"),
-            sky,
-            sky_opaque,
-            sky_mask,
-            sky_blend,
-            sky_add,
-            sky_uniforms,
-            sky_bind,
-            sky_layout: bgl.clone(),
-            sky_stage: Default::default(),
             opaque,
             mask,
             translucent,
@@ -1786,15 +1263,10 @@ impl Viewport {
             native_selected: Vec::new(),
             edge_antialiasing: None,
             target: None,
-            fog_image: None,
-            screen_fog: Default::default(),
-            screen_fog_pool: Default::default(),
-            screen_fog_drawn: None,
             day: None,
-            day_pass: None,
-            day_drawn: false,
             hill: None,
             hill_clock: timeline::host_clock::Instant::now(),
+            overlays_on: true,
         }
     }
 
@@ -1856,9 +1328,9 @@ impl Viewport {
             (buffer, v.len() as u32)
         })
     }
-    /// Draw the level through the native renderer: one world per load, in
-    /// the current Lighting mode. An empty list draws the scene's world
-    /// (or the grey one) again.
+    /// The level's worlds for the game's renderer: one world per load, in
+    /// the current Lighting look ([`Self::native_shared`] hands them to the
+    /// host's frame). An empty list draws no level.
     pub fn set_native(
         &mut self,
         device: &wgpu::Device,
@@ -1869,50 +1341,21 @@ impl Viewport {
             .iter()
             .map(|l| crate::native_view::NativeWorld::new(device, queue, l, self.lighting))
             .collect();
-        // The ramp is the map's (its globals' rasterizer data): the first
-        // world's layers decoded it.
-        let ramp = loads
-            .iter()
-            .find_map(|l| l.layers())
-            .map_or_else(|| Err("ramp_unread".to_owned()), |l| l.fog_ramp());
-        self.screen_fog.set_ramp(device, queue, ramp);
     }
 
-    /// The retail image whose constants the screen fog pass reads
-    /// (`default.xbe` of the disc, [`FogImage::read`]). Without one the
-    /// pass is not drawn ([`Self::screen_fog_drawn`] says so).
-    pub fn set_fog_image(&mut self, image: Option<std::sync::Arc<FogImage>>) {
-        self.fog_image = image;
-    }
-
-    /// What the last frame's screen fog pass did: `plate`, `strip`,
-    /// `quad`, `culled`, the setup's `none` or `skipped`, the quad's
-    /// `quad_gate`, `off` (the Fog layer hidden, no sky or no native
-    /// world), `no image`, or `gap: <cause>` (logged once). `None` before
-    /// a frame.
-    pub fn screen_fog_drawn(&self) -> Option<&str> {
-        self.screen_fog_drawn.as_deref()
-    }
-
-    /// The Lighting mode the native worlds draw in.
+    /// The Lighting look the native worlds draw in.
     pub fn lighting(&self) -> crate::native_view::Lighting {
         self.lighting
     }
 
-    /// Change the Lighting mode: the worlds of `loads` are uploaded again
-    /// with that mode's images.
-    pub fn set_lighting(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        loads: &[crate::native_view::NativeLoad],
-        lighting: crate::native_view::Lighting,
-    ) {
-        if lighting != self.lighting || lock(&self.native).len() != loads.len() {
-            self.lighting = lighting;
-            self.set_native(device, queue, loads);
-            let models = self.native_models.clone();
-            self.set_native_models(device, queue, models);
+    /// Change the Lighting look: the worlds draw it from the next frame,
+    /// with nothing uploaded again (one upload serves every look,
+    /// [`crate::native_view::NativeWorld::set_lighting`]). The host sets
+    /// the frame's debug mode to [`crate::native_view::Lighting::debug_mode`].
+    pub fn set_lighting(&mut self, lighting: crate::native_view::Lighting) {
+        self.lighting = lighting;
+        for world in lock(&self.native).iter_mut() {
+            world.set_lighting(lighting);
         }
     }
 
@@ -1958,10 +1401,9 @@ impl Viewport {
         !lock(&self.native).is_empty()
     }
 
-    /// Draw the placed objects through the native renderer while there is
-    /// a native world ([`Self::set_native`]): `models` holds each object
-    /// tag's model, uploaded in the current Lighting mode. Call it before
-    /// the placements are uploaded.
+    /// The placed objects for the game's model pass while there is a
+    /// native world ([`Self::set_native`]): `models` holds each object
+    /// tag's model. Call it before the placements are uploaded.
     pub fn set_native_models(
         &mut self,
         device: &wgpu::Device,
@@ -1970,7 +1412,7 @@ impl Viewport {
     ) {
         *lock(&self.native_objects) = (!models.is_empty()).then(|| {
             let mut objects =
-                crate::native_view::NativeObjects::new(device, queue, &models, self.lighting);
+                crate::native_view::NativeObjects::new(device, queue, &models);
             objects.place(&models, &self.native_placed, &self.native_selected);
             objects
         });
@@ -1995,7 +1437,9 @@ impl Viewport {
             && m.object.is_some_and(|o| self.native_models.of(o).is_some())
     }
 
-    /// Draw the world as grey slope-shaded triangles (no scene).
+    /// A tool picture's geometry as grey slope-shaded triangles (no
+    /// scene): a marker sheet's floor. Not the level, which is the game
+    /// renderer's; an empty list draws none.
     pub fn set_world(&mut self, device: &wgpu::Device, tris: &[Tri]) {
         self.world = Self::upload(device, &world_vertices(tris));
         self.scene = None;
@@ -2042,23 +1486,18 @@ impl Viewport {
         }
     }
 
-    /// Upload a map's textured world and models (replacing the grey world
-    /// and any earlier scene). Placements are set with
+    /// Upload a map's scene: its bounds, atmosphere and models (replacing
+    /// the grey world and any earlier scene); the level itself is the game
+    /// renderer's. Placements are set with
     /// [`Self::set_placements`].
     pub fn set_scene(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scene: &Scene) {
         let b = scene.world.bounds;
         self.world_bounds = (b.min.iter().chain(b.max.iter()).all(|v| v.is_finite()) && (0..3).all(|i| b.min[i] <= b.max[i])).then_some([b.min, b.max]);
-        let (world, sky, models) = self.with_textures(device, queue, scene, false, |ctx| (
-            ctx.mesh(&scene.world),
-            scene.sky.as_ref().and_then(|s| ctx.mesh(&s.mesh)),
-            scene.models.iter().map(|m| ctx.mesh(m)).collect(),
-        ));
+        let models = self.with_textures(device, queue, scene, false, |ctx| scene.models.iter().map(|m| ctx.mesh(m)).collect());
         self.world = None;
         self.atmosphere = AtmosphereUniforms::of(&scene.atmosphere);
         self.scene = Some(GpuScene {
-            world,
-            sky,
-            sky_clear: scene.sky.as_ref().map_or([0.0; 3], |s| s.clear),
+            sky: scene.sky.is_some(),
             models,
             live_models: scene.objects.iter()
                 .filter(|(tag, _)| !scene.composite_objects.contains(*tag))
@@ -2324,7 +1763,9 @@ impl Viewport {
         true
     }
 
-    /// Draw into the offscreen target (resized to `size`). Returns whether
+    /// Draw the editor's glyphs and overlays into the offscreen target
+    /// (resized to `size`) over the background, with no level: the level
+    /// is the game renderer's ([`Self::render_over`]). Returns whether
     /// the target was recreated (its UI texture registration must be
     /// refreshed with the new [`Self::color_view`]).
     pub fn render(
@@ -2343,11 +1784,11 @@ impl Viewport {
         [size[0].clamp(1, 8192), size[1].clamp(1, 8192)]
     }
 
-    /// [`Self::render`] over a picture another renderer drew
-    /// ([`HostedBase`]): the base stands in for the sky, the native world
-    /// and objects, the screen fog and the day preview (the game's frame
-    /// drew them), and the glyphs, markers, overlays and edge smoothing go
-    /// over it. A base of another size than the target is not used.
+    /// [`Self::render`] over the game's frame ([`HostedBase`]: the level,
+    /// its sky, objects, fog, time of day and post, drawn by the game's
+    /// renderer): the glyphs, markers, block-out brushes, overlays and edge
+    /// smoothing go over it. Without a base (or one of another size than
+    /// the target) they go over the background, and no level is drawn.
     pub fn render_over(
         &mut self,
         device: &wgpu::Device,
@@ -2411,48 +1852,14 @@ impl Viewport {
                 backdrop: backdrop(&self.atmosphere, self.layers.visible(LayerId::Fog)),
             }),
         );
-        queue.write_buffer(
-            &self.sky_uniforms,
-            0,
-            bytemuck::bytes_of(&Uniforms {
-                view_proj: camera.sky_view_proj(aspect),
-                right: w(r),
-                up: w(u),
-                forward: w(f),
-                lens: [(camera.fov_y * 0.5).tan(), aspect, 0.0, 0.0],
-                ..self.sky_base()
-            }),
-        );
-    }
-
-    /// The sky's uniforms but for its camera: no eye (the sky is about
-    /// it), no fog or sun (it is its own light), the clear colour the
-    /// backdrop draws behind the model.
-    fn sky_base(&self) -> Uniforms {
-        Uniforms {
-            view_proj: [[0.0; 4]; 4],
-            eye: [0.0, 0.0, 0.0, 1.0],
-            right: [0.0; 4],
-            up: [0.0; 4],
-            forward: [0.0; 4],
-            lens: [0.0; 4],
-            // The sky is not fogged or sunlit: it is its own light.
-            sun: AtmosphereUniforms::NONE.sun,
-            sun_color: AtmosphereUniforms::NONE.sun_color,
-            // The backdrop drawn behind the sky model reads its colour
-            // here (fog_range.w 1); the sky shaders do not fog.
-            fog_color: {
-                let c = self.scene.as_ref().map_or([0.0; 3], |s| s.sky_clear);
-                [c[0], c[1], c[2], 0.0]
-            },
-            fog_range: [0.0, 0.0, 0.0, 1.0],
-            // Below the horizon: the map's fog, not the dark ground.
-            backdrop: backdrop(&self.atmosphere, self.layers.visible(LayerId::Fog)),
-        }
     }
 
     /// The viewport's passes over the target, on `enc` (which holds the
-    /// hosted base's copies when `based`).
+    /// hosted base's copies when `based`): the editor's glyphs, the
+    /// block-out's brushes and the overlays, over the game's frame or, with
+    /// none, over the background. The level itself is the game renderer's
+    /// alone (docs/apps/studio/frame.md, "One World"): nothing here draws
+    /// it.
     fn passes(
         &mut self,
         device: &wgpu::Device,
@@ -2488,22 +1895,6 @@ impl Viewport {
                 stencil_ops: None,
             })
         };
-        // The sky first, in a pass of its own: its depth is its own (the
-        // model at infinity) and is cleared again for the level. The
-        // model is drawn over its clear colour (black unless the tag sets
-        // one), not the gradient: its added layers add onto what is
-        // behind them, as in the game.
-        let show_sky = self.layers.visible(LayerId::Sky);
-        let sky = self
-            .scene
-            .as_ref()
-            .filter(|_| show_sky)
-            .and_then(|s| s.sky.as_ref());
-        let drawn_sky = (!based).then(|| self.sky_draw()).flatten().filter(|_| sky.is_some());
-        if let Some(draw) = &drawn_sky {
-            draw.encode(&mut enc, &target.color_view, &target.depth_view, background, false);
-        }
-        let sky = sky.filter(|_| !based);
         let grid = self.construction_grid.as_ref().filter(|_| self.layers.construction_grid);
         // The hills' retail strips, by the native depth rule the overlays
         // write (`lens.z` 1 / far).
@@ -2519,159 +1910,19 @@ impl Viewport {
             };
             pass.prepare(device, &frame, self.gameplay.hill())
         });
-        let has_overlays = grid.is_some()
-            || self.overlays.keys().any(|&id| self.layers.visible(id))
-            || self.gameplay.drawable()
-            || hill.is_some();
+        let has_overlays = self.overlays_on
+            && (grid.is_some()
+                || self.overlays.keys().any(|&id| self.layers.visible(id))
+                || self.gameplay.drawable()
+                || hill.is_some());
         self.gameplay.prepare(queue, target.size, self.layers.xray);
-        let have_native = !lock(&self.native).is_empty();
-        let native_world = self.layers.visible(LayerId::Structure) && have_native;
-        let objects_native = self.layers.visible(LayerId::Objects)
-            && have_native
-            && self.native_object_count() > 0;
-        // A hosted base is the frame graph's picture of the level: the
-        // native passes, the screen fog and the day preview are in it.
-        let native = (native_world || objects_native) && !based;
-        let gradient = self.scene.is_some() && sky.is_none() && !based;
-        // The native world writes its own depth, so the gradient goes
-        // behind it in a pass of its own.
-        if native && gradient {
-            let color = color_attachment(background);
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("scenario viewport gradient"),
-                color_attachments: &color,
-                depth_stencil_attachment: depth_attachment(
-                    wgpu::LoadOp::Clear(1.0),
-                    wgpu::StoreOp::Discard,
-                ),
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_bind_group(0, &self.bind, &[]);
-            pass.set_pipeline(&self.sky);
-            pass.draw(0..3, 0..1);
-        }
-        if native {
-            // What is behind the level goes first: the native worlds
-            // submit their own commands.
-            queue.submit([std::mem::replace(
-                &mut enc,
-                device.create_command_encoder(&Default::default()),
-            )
-            .finish()]);
-            let behind = sky.is_some() || gradient;
-            // Cleared through the plain view: the background encoded.
-            let mut clear = crate::native_view::Clear {
-                color: (!behind).then_some(CLEAR.map(encode_srgb)),
-                depth: true,
-            };
-            // The sky's fog block with the Fog layer on, a fogless view's
-            // with it off: the translated passes' fog ramps.
-            let view_fog = if self.layers.visible(LayerId::Fog) {
-                self.atmosphere.view_fog
-            } else {
-                native_render::program::ViewFog::NONE
-            };
-            // The native passes shade in gamma space: they write the
-            // target's plain view ([`Shading::Gamma`]).
-            if native_world {
-                let mut worlds = lock(&self.native);
-                for world in worlds.iter_mut() {
-                    world.set_view_fog(view_fog);
-                    world.set_transparent_geometry(self.layers.transparent_geometry);
-                }
-                crate::native_view::NativeWorld::render_all(
-                    &mut worlds,
-                    device,
-                    queue,
-                    &target.ui_view,
-                    UI_FORMAT,
-                    &target.depth_view,
-                    DEPTH_FORMAT,
-                    target.size,
-                    camera,
-                    std::mem::replace(&mut clear, crate::native_view::Clear::NONE),
-                );
-            }
-            // The placed objects test against the level's depth.
-            if let Some(objects) = lock(&self.native_objects).as_mut().filter(|_| objects_native) {
-                objects.render(
-                    device,
-                    queue,
-                    &target.ui_view,
-                    UI_FORMAT,
-                    &target.depth_view,
-                    DEPTH_FORMAT,
-                    target.size,
-                    camera,
-                    clear,
-                );
-            }
-        }
-        // The game's screen fog over the world and objects, in the same
-        // gamma space.
-        let screen_sky = self
-            .atmosphere
-            .screen_sky
-            .filter(|_| native_world && !based && self.layers.visible(LayerId::Fog));
-        self.screen_fog_drawn = Some(match (screen_sky, self.fog_image.clone()) {
-            (None, _) => "off".to_owned(),
-            (Some(_), None) => "no image".to_owned(),
-            (Some(sky), Some(image)) => {
-                let view = crate::native_view::render_camera(camera, target.size);
-                let size = (target.size[0], target.size[1]);
-                let screen = scene_extract::fog_screen::ScreenView { sky, near: view.near, far: view.far, size };
-                let drawn = screen_draw(&image, &screen).and_then(|draw| {
-                    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                        label: Some("scenario viewport screen fog"),
-                    });
-                    let arena = self.screen_fog_pool.begin();
-                    let recorded = self.screen_fog.record(
-                        device,
-                        queue,
-                        &arena,
-                        &mut encoder,
-                        &target.ui_view,
-                        UI_FORMAT,
-                        &target.depth_view,
-                        &view,
-                        size,
-                        &draw,
-                    );
-                    let patches = arena.upload_commands(queue);
-                    queue.submit(patches.into_iter().chain([encoder.finish()]));
-                    queue.on_submitted_work_done(move || drop(arena));
-                    recorded.map(|drew| screen_fog_name(&draw, drew))
-                });
-                drawn.unwrap_or_else(|why| {
-                    scene_extract::fog_screen::gap(&why);
-                    format!("gap: {why}")
-                })
-            }
-        });
-        // The previewed time of day over the native world and the sky
-        // behind it, before the glyphs and overlays.
-        self.day_drawn = false;
-        if let Some(day) = self.day.filter(|_| native_world && !based) {
-            let fog = (self.layers.visible(LayerId::Fog) && self.atmosphere.fog_range[2] > 0.5).then(|| {
-                [self.atmosphere.fog_range[0], self.atmosphere.fog_range[1], self.atmosphere.fog_color[3]]
-            });
-            let pass = self.day_pass.get_or_insert_with(|| day_light::DayPass::new(device, UI_FORMAT));
-            pass.encode(device, queue, &mut enc, &target.ui_view, &target.depth_view, camera, target.size, &day, fog);
-            self.day_drawn = true;
-        }
         {
-            let color = color_attachment(if sky.is_some() || native || based {
-                wgpu::LoadOp::Load
-            } else {
-                background
-            });
+            let color = color_attachment(if based { wgpu::LoadOp::Load } else { background });
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("scenario viewport"),
                 color_attachments: &color,
                 depth_stencil_attachment: depth_attachment(
-                    if native || based {
+                    if based {
                         wgpu::LoadOp::Load
                     } else {
                         wgpu::LoadOp::Clear(1.0)
@@ -2687,30 +1938,22 @@ impl Viewport {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.bind, &[]);
-            if gradient && !native {
-                pass.set_pipeline(&self.sky);
-                pass.draw(0..3, 0..1);
-            }
-            // Solid and cut-out scene batches, then the glyphs, then the
-            // see-through batches over them.
-            self.draw_scene(&mut pass, false, native_world);
-            pass.set_pipeline(&self.pipeline);
-            for (id, geometry) in [
-                (LayerId::Structure, &self.world),
-                (LayerId::Markers, &self.markers),
-            ] {
-                if native_world && id == LayerId::Structure {
-                    continue;
+            // The block-out's solid and cut-out brushes, then the glyphs,
+            // then its see-through brushes over them.
+            if self.overlays_on {
+                self.draw_brushes(&mut pass, false);
+                pass.set_pipeline(&self.pipeline);
+                // A tool picture's own geometry ([`Self::set_world_vertices`]:
+                // a block-out piece, a marker sheet's floor), then the glyphs.
+                for (id, geometry) in [(LayerId::Structure, &self.world), (LayerId::Markers, &self.markers)] {
+                    if let Some((buffer, count)) = geometry.as_ref().filter(|_| self.layers.visible(id)) {
+                        pass.set_vertex_buffer(0, buffer.slice(..));
+                        pass.draw(0..*count, 0..1);
+                    }
                 }
-                let Some((buffer, count)) = geometry.as_ref().filter(|_| self.layers.visible(id))
-                else {
-                    continue;
-                };
-                pass.set_vertex_buffer(0, buffer.slice(..));
-                pass.draw(0..*count, 0..1);
-            }
-            if self.layers.transparent_geometry {
-                self.draw_scene(&mut pass, true, native_world);
+                if self.layers.transparent_geometry {
+                    self.draw_brushes(&mut pass, true);
+                }
             }
         }
         if has_overlays {
@@ -2744,7 +1987,7 @@ impl Viewport {
         if let Some(edge_antialiasing) = &mut self.edge_antialiasing {
             edge_antialiasing.apply_to(device, &mut enc, &target.color, &target.ui_view);
         }
-        if (native || based) && self.lighting == crate::native_view::Lighting::Game {
+        if based && self.lighting == crate::native_view::Lighting::Game {
             // Retail materials use framebuffer alpha as data (lightmap_env
             // writes zero). ImGui and PNG readers use it as opacity.
             native_render::masked_clear::encode(
@@ -2788,91 +2031,33 @@ impl Viewport {
         }
     }
 
-    /// The scene's batches: solid and cut-out ones, or the see-through ones.
-    /// The world's are left out when the native renderer draws the level
-    /// (`native`).
-    fn draw_scene(&self, pass: &mut wgpu::RenderPass<'_>, translucent: bool, native: bool) {
-        let mut draw = |mesh: &GpuMesh, instances: &wgpu::Buffer, range: Range<u32>| {
-            pass.set_vertex_buffer(0, mesh.vertices.slice(..));
-            pass.set_vertex_buffer(1, instances.slice(..));
-            pass.set_index_buffer(mesh.indices.slice(..), wgpu::IndexFormat::Uint32);
-            for (indices, bind, blend) in &mesh.batches {
-                if blend.see_through() != translucent {
-                    continue;
-                }
-                pass.set_pipeline(match blend {
-                    Blend::Opaque => &self.opaque,
-                    Blend::Mask => &self.mask,
-                    Blend::Translucent => &self.translucent,
-                    Blend::Alpha => &self.alpha,
-                    Blend::Additive => &self.additive,
-                    Blend::Multiply => &self.multiply,
-                    Blend::Double => &self.double,
-                });
-                pass.set_bind_group(1, bind, &[]);
-                pass.draw_indexed(indices.clone(), 0, range.clone());
-            }
-        };
-        if let Some(brushed) = self.brushed.as_ref().filter(|_| self.layers.visible(LayerId::Blockout)) {
-            draw(brushed, &self.identity, 0..1);
-        }
-        let Some(scene) = &self.scene else {
+    /// The block-out's built brushes ([`Self::set_brushed`]): solid and
+    /// cut-out batches, or the see-through ones. An edit overlay of the
+    /// block-out being built, not the level: the level is the game
+    /// renderer's.
+    fn draw_brushes(&self, pass: &mut wgpu::RenderPass<'_>, translucent: bool) {
+        let Some(brushed) = self.brushed.as_ref().filter(|_| self.layers.visible(LayerId::Blockout)) else {
             return;
         };
-        if let Some(world) = scene
-            .world
-            .as_ref()
-            .filter(|_| !native && self.layers.visible(LayerId::Structure))
-        {
-            draw(world, &self.identity, 0..1);
-        }
-        for (id, buffer, ranges) in [
-            (LayerId::Objects, &scene.instances, &scene.ranges),
-            (LayerId::Live, &scene.live_instances, &scene.live_ranges),
-        ] {
-            let Some(instances) = buffer.as_ref().filter(|_| self.layers.visible(id)) else {
+        pass.set_vertex_buffer(0, brushed.vertices.slice(..));
+        pass.set_vertex_buffer(1, self.identity.slice(..));
+        pass.set_index_buffer(brushed.indices.slice(..), wgpu::IndexFormat::Uint32);
+        for (indices, bind, blend) in &brushed.batches {
+            if blend.see_through() != translucent {
                 continue;
-            };
-            for (model, range) in ranges {
-                if let Some(Some(mesh)) = scene.models.get(*model) {
-                    draw(mesh, instances, range.clone());
-                }
             }
+            pass.set_pipeline(match blend {
+                Blend::Opaque => &self.opaque,
+                Blend::Mask => &self.mask,
+                Blend::Translucent => &self.translucent,
+                Blend::Alpha => &self.alpha,
+                Blend::Additive => &self.additive,
+                Blend::Multiply => &self.multiply,
+                Blend::Double => &self.double,
+            });
+            pass.set_bind_group(1, bind, &[]);
+            pass.draw_indexed(indices.clone(), 0, 0..1);
         }
-    }
-
-    /// The painted sky as a draw, with the Sky layer on and the scene's sky
-    /// model uploaded; its uniforms are those the last [`Self::render_over`]
-    /// or [`Self::prepare_sky`] wrote.
-    pub fn sky_draw(&self) -> Option<SkyDraw> {
-        let sky = self.scene.as_ref().filter(|_| self.layers.visible(LayerId::Sky))?.sky.as_ref()?;
-        Some(SkyDraw {
-            bind: self.sky_bind.clone(),
-            gradient: self.sky.clone(),
-            pipelines: [
-                self.sky_opaque.clone(),
-                self.sky_mask.clone(),
-                self.sky_blend.clone(),
-                self.sky_add.clone(),
-                self.multiply.clone(),
-                self.double.clone(),
-            ],
-            identity: self.identity.clone(),
-            vertices: sky.vertices.clone(),
-            indices: sky.indices.clone(),
-            batches: sky.batches.clone(),
-            transparent: self.layers.transparent_geometry,
-            layout: self.sky_layout.clone(),
-            base: self.sky_base(),
-            stage: Arc::clone(&self.sky_stage),
-        })
-    }
-
-    /// Writes the uniforms the sky draw reads for `camera` at `size`, for a
-    /// host that draws it on a frame of its own ([`Self::sky_draw`]).
-    pub fn prepare_sky(&self, queue: &wgpu::Queue, camera: &Camera, size: [u32; 2]) {
-        let size = Self::target_size(size);
-        self.write_uniforms(queue, camera, size[0] as f32 / size[1] as f32);
     }
 
     /// The map's native worlds and the placed objects' models, shared with
@@ -2935,10 +2120,16 @@ impl Viewport {
         self.day = day;
     }
 
-    /// The time of day previewed, and whether the last frame drew it
-    /// (only over a native world).
-    pub fn day(&self) -> (Option<DayLight>, bool) {
-        (self.day, self.day_drawn)
+    /// Draw the editor's glyphs, brushes and overlays over the picture
+    /// (the edit view, the default), or nothing over it (the render view:
+    /// the game's frame alone).
+    pub fn set_overlays(&mut self, on: bool) {
+        self.overlays_on = on;
+    }
+
+    /// The time of day previewed.
+    pub fn day(&self) -> Option<DayLight> {
+        self.day
     }
 
     /// The sun and fog words the scene shader draws with.
@@ -2948,7 +2139,7 @@ impl Viewport {
 
     /// Whether the scene uploaded has a sky model to draw.
     pub fn has_sky(&self) -> bool {
-        self.scene.as_ref().is_some_and(|s| s.sky.is_some())
+        self.scene.as_ref().is_some_and(|s| s.sky)
     }
 
     /// The current target size in pixels.
@@ -2973,7 +2164,6 @@ mod backdrop_tests {
         assert_eq!(backdrop(&fogged, true), [0.2, 0.3, 0.4, 1.0]);
         assert_eq!(backdrop(&fogged, false)[3], 0.0, "the Fog layer hidden");
         assert_eq!(backdrop(&AtmosphereUniforms::NONE, true)[3], 0.0, "no fog");
-        assert!(super::SKY_SHADER.contains("u.backdrop.w > 0.5"));
     }
 }
 

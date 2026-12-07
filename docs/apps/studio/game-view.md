@@ -242,7 +242,7 @@ unheld (`Request::StartOwn`) and the level plays at once.
 
 The toggle starts the game held with `--editor-hold`: `App::world_live_wanted`
 queues that launch once per level, and the host records whether it is held.
-The viewport keeps drawing Studio's own picture while a matching game frame is
+The viewport keeps drawing its own frame (the game's renderer, no game) while a matching game frame is
 prepared. **Run mission** or **Start round** on a held game calls
 `App::world_release` to resume it; nothing else does. The launch's own finish
 (`Play::finish_playtest`) resumes only a launch that is not held: a held

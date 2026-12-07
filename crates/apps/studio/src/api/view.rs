@@ -447,18 +447,17 @@ pub(super) fn draw_with(
 
 /// What a snapshot's level frame drew (`picture` in `view.snapshot`):
 /// `game` when the level came from the game's renderer (the viewport's
-/// own path, `viewport::level::LevelView`), its stages in order, whether
-/// the sky stage ran and whether the worlds drew the game's world
-/// programs.
+/// own path, `viewport::level::LevelView`), its stages in order, the
+/// Lighting look it drew, whether the worlds drew the game's world
+/// programs and the named gaps.
 fn picture_json(drawn: Option<&crate::viewport::level::Drawn>) -> Value {
     match drawn {
         None => json!({ "game": false }),
         Some(d) => json!({
             "game": true,
             "stages": d.names,
-            "sky": d.names.contains(&"sky"),
             "game_world": d.game_world,
-            "view": if d.game_only { "render" } else { "edit" },
+            "look": d.look.id(),
             "gaps": d.gaps,
             "graph_stages": d.stages,
             "draws": d.draws,
@@ -491,12 +490,12 @@ fn draw_framed(
     vp.set_layers(&app.layers);
     match session.scene() {
         Some(scene) => vp.set_scene(&gpu.device, &gpu.queue, scene),
-        None => vp.set_world(&gpu.device, session.world().0),
+        None => vp.set_world(&gpu.device, &[]),
     }
     let native = session.native_world().map_or(&[][..], |n| n.as_slice());
-    vp.set_lighting(&gpu.device, &gpu.queue, native, app.lighting);
+    vp.set_lighting(app.lighting);
     vp.set_native(&gpu.device, &gpu.queue, native);
-    vp.set_fog_image(crate::viewport::fog_image(app));
+    vp.set_overlays(app.world_view.overlays());
     crate::viewport::follow_paint(&mut vp, &gpu.queue, app);
     let models = session.native_models().cloned().unwrap_or_default();
     vp.set_native_models(&gpu.device, &gpu.queue, models);
@@ -504,12 +503,12 @@ fn draw_framed(
     placements.sync(&mut vp, &gpu.device, &gpu.queue, app, &live.linked, &cam, size, None, true);
     crate::viewport::upload_overlays(&mut vp, &gpu.device, app);
     vp.set_live_instances(&gpu.device, &gpu.queue, session.source(), &live.instances);
-    // The level as the viewport draws it: the game's frame, then the
-    // overlays over it; a map with no native world draws Studio's own.
+    // The level as the viewport draws it: the game's frame, then the edit
+    // view's overlays over it; a map with no native world draws no level.
     let mut level = crate::viewport::level::LevelView::default();
     let drawn = if crate::viewport::level::LevelView::applies(&vp) {
         let inputs = crate::viewport::level::Inputs::of(app, std::time::Instant::now());
-        level.draw(&gpu.ctx, &vp, &app.layers, &inputs, &cam, size).map(|b| {
+        level.draw(&gpu.ctx, &vp, &app.layers, &inputs, &cam, size, app.session.collision()).map(|b| {
             let base = scenario_edit::render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };
             vp.render_over(&gpu.device, &gpu.queue, &cam, size, Some(&base));
         })
@@ -526,7 +525,7 @@ fn draw_framed(
         .ok_or_else(|| err(code::FAILED, "the viewport drew nothing"))?;
     let mut rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, texture)
         .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-    if marks {
+    if marks && app.world_view.overlays() {
         crate::viewport::mirror::snapshot_labels(&mut rgba, size, &cam, &placements.labels);
         live.snapshot(&mut rgba, size, &cam);
     }
@@ -553,11 +552,12 @@ fn draw_bar(rgba: &mut [u8], width: u32, height: u32, length: u32) {
     }
 }
 
-/// `view.lighting`: the World's view (`view`: `render`, the game's
-/// renderer only, or `edit`; `app::world_view`) and its Lighting mode
-/// (`mode`, an id of [`Lighting`]), each set when given, the view first.
-/// The render view refuses a debug look (`flat`, `lightmap`, `collision`)
-/// with REFUSED and keeps `game`; `debug_modes` lists them.
+/// `view.lighting`: the World's view (`view`: `render`, the game's frame
+/// alone, or `edit`, the same frame with the editor's overlays;
+/// `app::world_view`) and its Lighting look (`mode`, an id of
+/// [`Lighting`]), each set when given. Every look is the game renderer's
+/// and draws in both views; `debug_modes` lists the renderer's debug views
+/// (`flat`, `lightmap`, `collision`).
 pub fn lighting(app: &mut App, p: &P) -> Reply {
     use crate::app::world_view::WorldView;
     let _ = m::VIEW_LIGHTING;
@@ -575,10 +575,6 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
         })?),
         None => None,
     };
-    // Checked before anything changes: a refused look leaves the view too.
-    if let Some(mode) = mode {
-        view.unwrap_or(app.world_view).allows(mode).map_err(|why| err(code::REFUSED, why))?;
-    }
     if let Some(view) = view.filter(|v| *v != app.world_view) {
         app.perform(Action::SetWorldView(view), false).map_err(super::scenario::refused)?;
     }
@@ -592,18 +588,6 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
         "modes": Lighting::ALL.map(Lighting::id),
         "debug_modes": Lighting::ALL.into_iter().filter(|l| l.is_debug()).map(Lighting::id).collect::<Vec<_>>(),
     }))
-}
-
-/// Sets the edit view while a capture draws the debug look `lighting`, and
-/// answers the view to put back after it (`None`: nothing changed). The
-/// reference tool's and the cards' recipes that name a debug look use it.
-pub(crate) fn edit_view_for(app: &mut App, lighting: Lighting) -> Option<crate::app::world_view::WorldView> {
-    use crate::app::world_view::WorldView;
-    let before = app.world_view;
-    (lighting.is_debug() && before.game_only()).then(|| {
-        app.world_view = WorldView::Edit;
-        before
-    })
 }
 
 /// `view.pick`: what a plain left click at `uv` (0..1 over the viewport's
@@ -763,7 +747,7 @@ pub fn native_stats(app: &App) -> Value {
         .unwrap_or_default()
         .iter()
         .map(|l| {
-            let s = l.stats(app.lighting);
+            let s = l.stats();
             json!({
                 "bsp": l.bsp.0,
                 "draws": s.draws,
@@ -776,7 +760,6 @@ pub fn native_stats(app: &App) -> Value {
                 "parts_refused": l.parts_refused(),
                 "gap": l.render_gap(),
                 "lightmap_error": l.lightmap_error,
-                "base_look": base_look_stats(l),
                 "bake": bake_stats(l),
                 "layers": layer_stats(l),
             })
@@ -802,13 +785,18 @@ pub fn native_stats(app: &App) -> Value {
             .collect();
         json!({ "models": models.len(), "placed": placed, "errors": refused })
     });
-    // The render view's gaps: what the game's renderer draws nothing of
-    // (no stand-in look is drawn there). The edit view has none.
-    let gaps: Vec<Value> = if app.world_view.game_only() {
-        bsps.iter().filter_map(|b| b["gap"].as_str().map(|g| json!(g))).collect()
-    } else {
-        Vec::new()
-    };
+    // The gaps: what the game's renderer draws nothing of in this look,
+    // with nothing standing in (`viewport::level::gaps`), in both views.
+    let bsp_gaps = session
+        .native_world()
+        .map(|n| n.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|l| l.render_gap());
+    let gaps: Vec<Value> = crate::viewport::level::gaps(app.lighting, bsp_gaps, objects.is_some())
+        .into_iter()
+        .map(|g| json!(g))
+        .collect();
     json!({
         "view": app.world_view.id(),
         "lighting": app.lighting.id(),
@@ -817,16 +805,6 @@ pub fn native_stats(app: &App) -> Value {
         "errors": errors,
         "objects": objects,
     })
-}
-
-/// How a BSP's base look draws: as its translated pass, or with
-/// `world.wgsl` for the named reason, and then with its world layers off
-/// (`NativeLoad::base_fallback`).
-fn base_look_stats(load: &scenario_edit::native_view::NativeLoad) -> Value {
-    match load.base_fallback() {
-        None => json!({ "translated": true, "fallback": null, "layers_off": false }),
-        Some(why) => json!({ "translated": false, "fallback": why, "layers_off": true }),
-    }
 }
 
 /// Our bake of a BSP as the Game mode binds it (`NativeLoad::take_bake`,

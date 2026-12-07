@@ -120,11 +120,10 @@ the cover slider) puts the edited layer in the process-global cloud state
 (`clouds::publish`, `sky_clouds::set`) in the same call, with no engine
 process.
 
-The World viewport reads that state: under the level frame the graph's own
-clouds pass draws the layer in force (`Look::clouds`, `sky_clouds::get`); on the
-older path, after it draws the level it runs the game's cloud march over its colour and depth
-(`clouds_render::Overlay::over`, `Viewport::depth_texture`), lit by the
-map's sun at the hour, and draws on while the picture settles. A map's
+The World viewport reads that state: the level frame's graph draws the
+layer in force with its own clouds pass (`Look::clouds`,
+`sky_clouds::get`). With no native world no level frame is drawn, and no
+clouds with it. A map's
 `clds` tag is put in force when the map or its tags change
 (`clouds::sync`).
 

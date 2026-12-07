@@ -745,42 +745,53 @@ window waits the same way (`App::patches_write`).
 
 ## One World
 
-The scenario viewport draws the open map with Studio's own render (Draft,
-the `world.source` default). Studio starts no game for it: opening a map or
-changing tabs queues no start. Play asks for the game's frames
-(`world.source` `game` does the same); the viewport keeps Studio's own picture
-until they match this scenario, and Stop gives it back at once while the game
+The scenario viewport draws the open map with the game's renderer on
+Studio's device (Draft, the `world.source` default). Studio starts no game
+for it: opening a map or changing tabs queues no start. Play asks for the
+running game's frames (`world.source` `game` does the same); the viewport
+keeps its own frame until they match this scenario, and Stop gives it back at once while the game
 stays loaded, paused ([game-view.md](game-view.md), "Play and the warm game"). Opening geometry
 or entering Block-out brings the local editor forward while the test keeps
 running. **Play here** in Block-out brings the test forward at the camera's
 ground point.
 
 The World has two views, chosen in the View menu (`app/world_view.rs`,
-`view.lighting`'s `view`):
+`view.lighting`'s `view`). Both draw the level through the game's
+renderer; Edit only adds the editor's overlays over that frame:
 
-| View | What draws | A BSP the game's world cannot draw | Lighting looks |
-|---|---|---|---|
-| **Render** (the default) | the game's renderer only | nothing; the gap is named over the picture and in `view.stats` (`native.gaps`, each BSP's `gap`) | Game only; `flat`, `lightmap` and `collision` are refused |
-| **Edit** | the same frame | the base look stands in (`base_look.fallback`) | Game, and the debug looks Flat, Lightmap only and Collision |
+| View | The level | Over it |
+|---|---|---|
+| **Render** (the default) | the game's renderer | nothing |
+| **Edit** | the same frame | gizmos, selection, markers, labels, layer overlays, block-out brushes (`Viewport::set_overlays`) |
+
+The Lighting looks are the game renderer's own views, pickable in both
+views (`scenario_edit::native_view::Lighting::debug_mode`, put in force
+for the frame by `level_frame::Look::debug`):
+
+| Look | What draws the level | Debug mode |
+|---|---|---|
+| **Game** | the world's programs, layers 1, 5, 7, 8, 15, 20 | `lit` |
+| **Flat** | the same world, base colour unlit (`world.wgsl`, `level_world::encode_debug`) | `flat` |
+| **Lightmap only** | the same world, lightmap alone | `lightmap` |
+| **Collision** | the collision BSP (`level_frame::collision::CollisionStage`, the game's model pass) in place of the world | `lit` |
 
 Neither view runs the simulation: the level, its placements and objects
 stand at rest, with no AI, physics or scripts, until Play
 ([game-view.md](game-view.md), "Play and the warm game").
 
-The picture is the game's own renderer's: with a native world, the sky
-model, the world and the placed objects are stages of a
+The picture is the game's own renderer's: with a native world, the world,
+the collision and the placed objects are stages of a
 `level_frame::LevelFrame`, which `native_render::Renderer` draws on the UI's
 own `wgpu` device (`viewport/level.rs`, `LevelView::applies`): layer 1 and
-the world in the Opaque slot, the objects after them, the later layers (5,
-8, 20, 7, 15) in AfterLights, the sky model last in AfterLights as the
-game's sky is (`viewport/level.rs`, `SkyStage`: `Pass::Sky`, mirrored into
-the clouds' sky cube; it draws in its own target and composites where the
-depth is the far plane), and the graph's sun, clouds, volumes, shadows and
-post around them. In the Game value the world is the game's own layer 3:
-its material programs compiled as the game compiles them, our lightmap
-bundle and its live bounce when the BSP has one (else the sky groups with
-the sun the level's sky names), the cascades with the structure's cutout
-casters ([level-world.md](../../engine/native-render/world/level-world.md)).
+the world (or the collision) in the Opaque slot, the objects after them,
+the later layers (5, 8, 20, 7, 15) in AfterLights, and the graph's sun,
+clouds, volumes, sky bodies, shadows and post around them. In the Game
+look the world is the game's own layer 3: its material programs compiled
+as the game compiles them, our lightmap bundle and its live bounce when
+the BSP has one (else the sky groups with the sun the level's sky names),
+the cascades with the structure's cutout casters
+([level-world.md](../../engine/native-render/world/level-world.md)). One
+upload serves every look: a look change uploads nothing.
 
 The bake is the game's choice for the BSP (`level_light::relight::level_bake`
 from the store's checkout and the data root); a finished background bake
@@ -789,11 +800,16 @@ game's no-bake fade. `view.stats` gives each BSP's `bake`. A BSP with no
 bake of ours draws the no-bake path (the sky's own sun, live) at once, with
 no wait on a bake.
 
-In the render view a world the game cannot draw records nothing
-(`NativeWorld::set_game_only`, `NativeWorld::gap`), and `viewport/level.rs`
-(`gap_overlay`) writes the gap over the picture. In the edit view Flat,
-Lightmap only and Collision swap the images the base look draws, in the
-same frame.
+Nothing else draws the level. What the game's renderer cannot draw is a
+gap, named over the picture (`viewport/level.rs`, `gap_overlay`) and in
+`view.stats` (`native.gaps`, each BSP's `gap`), never a stand-in:
+
+| Gap | Why | What is missing |
+|---|---|---|
+| a BSP in the Game look | the game's world compiles no material of it (`NativeWorld::gap`) | the material's templates |
+| the sky model | the game's sky stage (game-render `native_objects_glue::sky`) draws the sky object from the running game's object walk | a host input to the sky stage: the sky object's model and programs with no guest |
+| objects | the game's object stage (game-render `native_objects_glue`: lit object programs, shadows cast and received) reads nodes and the scene walk from the running game | a host-fed object input (`FrameScene` instances at rest, lit programs from the tags); meanwhile they draw through the game's model pass (`model_gpu::GpuModels`, the bodies stage's) at rest, unshadowed |
+| collision | the level's collision BSP did not read | |
 
 The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles` off
 the day's path), read each frame, so dragging the sun or the time of day
@@ -808,8 +824,8 @@ as well as a moved one
 
 The picture stays in the renderer's targets
 (`Renderer::draw_hosted`) and `Viewport::render_over` copies its colour and
-depth, GPU to GPU, under the glyphs, markers, selection, overlays and gizmos,
-which stay Studio's.
+depth, GPU to GPU, under the edit view's glyphs, markers, selection,
+overlays and gizmos.
 
 The camera flies (right mouse, WASD) and the sun's
 handle drags over this picture in every state: there is one view, Studio's
@@ -817,11 +833,11 @@ own, and Play is not needed for either. It is drawn at the pane's pixel size
 (the pane's points times the display scale), the lens fitted to that aspect
 (`level_frame::fit_aspect`), so nothing stretches.
 
-What stays on Studio's older path: a map with no native world, and a window with no
-`gfx::GfxContext` (the popped-out Game window). Objects are not yet scene
-instances (no shadows cast or received), and lights, decals, decorators,
-water and the HUD-side post are not drawn: the spike's table of what remains
-is in [the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
+A map with no native world draws no level, only the edit view's overlays.
+The popped-out Game window draws through the main window's
+`gfx::GfxContext`, the same frame. Lights, decals, decorators, water and the
+HUD-side post are not drawn: the spike's table of what remains is in
+[the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
 
 Studio's picture beside the game's at one camera, by the agent API:
 

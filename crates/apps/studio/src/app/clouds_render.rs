@@ -53,31 +53,9 @@ pub fn sun_for(lights_sun: Option<[f32; 3]>, layer: &SkyClouds) -> Sun {
     lights_sun.map_or_else(|| Sun::Fallback(layer.fallback_sun()), Sun::Fixed)
 }
 
-/// The game's render camera for the World viewport's orbit camera at `size`
-/// pixels; `None` for an orthographic view (the march is perspective).
-pub fn render_camera(cam: &scenario_edit::geometry::Camera, size: [u32; 2]) -> Option<RenderCamera> {
-    if cam.ortho.is_some() {
-        return None;
-    }
-    let [forward, _, up] = cam.basis();
-    let (near, far) = cam.near_far();
-    let clamp = |v: u32| i16::try_from(v.max(1)).unwrap_or(i16::MAX);
-    Some(RenderCamera {
-        position: cam.eye(),
-        forward,
-        up,
-        fov: cam.fov_y,
-        projection_xy: None,
-        viewport: [0, 0, clamp(size[1]), clamp(size[0])],
-        near,
-        far,
-    })
-}
-
 /// The march drawn over a scene's colour and depth, kept between frames
 /// (the noise is made once, the history carries): the game's own cloud
-/// pass, for the editor's picture ([`CloudPreview`]) and the World
-/// viewport's ([`Overlay::over`]).
+/// pass, for the editor's picture ([`CloudPreview`]).
 pub struct Overlay {
     clouds: Clouds,
     pool: gfx::ring::UploadPool,

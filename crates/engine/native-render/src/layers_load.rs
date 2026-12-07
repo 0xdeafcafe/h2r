@@ -1045,6 +1045,24 @@ pub fn upload_static(
     lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
 ) -> Option<StaticSet> {
     let data = view.layers.get(&layer)?;
+    upload_static_data(data, view, plan, images, device, queue, world, lightmap)
+}
+
+/// [`upload_static`] of a layer's compiled `data` held beside `view`
+/// rather than in it: layer 3's own passes ([`load_layer3`]'s
+/// `Layer3::data`, planned by [`plan_layer3`]), for a host with no game
+/// world (the Shader tab's preview).
+#[allow(clippy::too_many_arguments)]
+pub fn upload_static_data(
+    data: &LayerData,
+    view: &LayersView,
+    plan: &StaticLayer,
+    images: &StageImages,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    world: &World,
+    lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
+) -> Option<StaticSet> {
     if plan.parts.is_empty() {
         return None;
     }

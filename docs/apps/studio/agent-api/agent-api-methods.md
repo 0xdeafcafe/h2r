@@ -292,7 +292,7 @@ Notes on some:
   draws the shader alone on a sphere (the default), a flat square
   (`quad`) or an object tag's model, unlit, to a PNG outside Git; it
   answers `passes_drawn`, each left-out layer in `refusals` with its pass
-  count and reason, `base` when the base look does not draw, and
+  count and reason, `base` when layer 3 draws nothing, and
   `covered`. `time` (0 to 86400 seconds, default 0) is the preview
   clock: the answer repeats it and lists each animated property's value
   there in `animation`. The drawn layer passes use the pixel constants,

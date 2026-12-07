@@ -11,11 +11,8 @@
 //!
 //! must give the same picture: an unlit floor, a lightmapped floor under
 //! Retail (the retail page) and under Dynamic with our bake bound
-//! (`level_world::install_light`, the bundle's arm), and the sky: Studio's
-//! painted sky model as the game's sky stage (after the world, `Pass::Sky`,
-//! `scenario_edit::render::SkyDraw::stage`) keeps its pixels through
-//! Dynamic's sky passes, behind the floor. No retail data: the level, its
-//! programs, its bake and its colours are invented here.
+//! (`level_world::install_light`, the bundle's arm). No retail data: the
+//! level, its programs, its bake and its colours are invented here.
 //!
 //! Not covered yet: an object casting a shadow (Studio's objects are not
 //! scene instances; docs/engine/native-render/world/level-world.md,
@@ -271,92 +268,4 @@ fn a_lightmapped_floor_is_the_games_under_retail_and_our_bake() {
     assert!(px[2] > px[0], "Dynamic draws our bake, not the retail page: {px:?}");
     let off = differing(&a, &b);
     assert!(off <= total / 1000, "Dynamic with our bake: Studio's view and the game's frame differ in {off} of {total} pixels");
-}
-
-/// Studio's painted sky as the game's sky stage
-/// (`studio::viewport::level::SkyStage`): `Pass::Sky`, mirrored, drawn by
-/// `SkyDraw::stage` where the depth is the far plane.
-struct SkyLayer(scenario_edit::render::SkyDraw);
-
-impl LevelLayer for SkyLayer {
-    fn name(&self) -> &'static str {
-        "sky"
-    }
-
-    fn pass(&self) -> Option<native_render::passes::Pass> {
-        Some(native_render::passes::Pass::Sky)
-    }
-
-    fn mirrors(&self) -> bool {
-        true
-    }
-
-    fn draw(&mut self, on: &Attached, encoder: &mut wgpu::CommandEncoder, _: &RenderCamera, view: &ViewInputs) -> usize {
-        self.0.stage(&on.device, encoder, &on.color, on.color_format, &on.depth, on.depth_format, on.size, view)
-    }
-}
-
-/// An invented sky model: a red box about the eye (drawn at infinity).
-fn red_sky(ctx: &GfxContext) -> scenario_edit::render::Viewport {
-    use scenario_edit::scene::{Blend, Image as SceneImage, Look as SceneLook, Mesh, Scene, SceneSky};
-    let half = 5.0;
-    let mut part = scenario_edit::geometry::WorldPart::default();
-    for z in [-half, half] {
-        for y in [-half, half] {
-            for x in [-half, half] {
-                part.positions.push([x, y, z]);
-                part.normals.push([0.0, 0.0, 1.0]);
-                part.uvs.push([0.5, 0.5]);
-            }
-        }
-    }
-    for [a, b, c, d] in [[0, 1, 3, 2], [4, 5, 7, 6], [0, 1, 5, 4], [2, 3, 7, 6], [0, 2, 6, 4], [1, 3, 7, 5]] {
-        part.tris.push([a, b, c]);
-        part.tris.push([a, c, d]);
-    }
-    let mut mesh = Mesh::default();
-    mesh.push_look(&SceneLook::plain(Some(0)), None, Blend::Opaque, &part);
-    let scene = Scene {
-        textures: vec![SceneImage { width: 1, height: 1, rgba: vec![230, 10, 10, 255] }],
-        lifts: vec![1.0],
-        sky: Some(SceneSky { name: "parity sky".into(), mesh, clear: [0.0; 3], parts: Vec::new() }),
-        ..Scene::default()
-    };
-    let mut vp = scenario_edit::render::Viewport::new(&ctx.device);
-    vp.set_scene(&ctx.device, &ctx.queue, &scene);
-    vp
-}
-
-/// The owner's report (12-07: no ring or planet in Studio on coagulation):
-/// the sky model must survive Lighting Dynamic's frame. Drawn where the
-/// game draws it, after the world's layers, the invented red sky holds the
-/// frame's top (over the floor's horizon) through the sun, the volumes'
-/// sky tint and haze, and the floor still covers it at the centre.
-#[test]
-fn the_sky_models_pixels_survive_dynamic() {
-    let Ok(ctx) = GfxContext::headless() else { return };
-    let game = invented_world();
-    let mut renderer = Renderer::new(ctx.clone(), (640, 480));
-    let size = (640, 480);
-    let world = Arc::new(Mutex::new(vec![NativeWorld::from_game(&ctx.device, &ctx.queue, &game, None)]));
-    let vp = red_sky(&ctx);
-    let sky = vp.sky_draw().expect("the scene's sky model, the Sky layer on");
-    // The authored sun: the sky's tint is 1 there, the sky as painted.
-    let dynamic = Look { sun: Sun::Own, ..look() };
-    assert_eq!(dynamic.lighting, native_render::Lighting::Dynamic);
-    let frame = LevelFrame {
-        camera: camera(),
-        opaque: vec![share(StudioStage(Arc::clone(&world)))],
-        after_lights: vec![share(SkyLayer(sky))],
-        look: dynamic,
-    };
-    let a = frame.capture(&mut renderer, size, 1);
-    let red = |p: &[u8]| p[0] > 120 && p[0] > p[1].saturating_add(60) && p[0] > p[2].saturating_add(60);
-    // The top tenth of the frame looks over the floor's far edge at the sky.
-    let top = &a.rgba[..(size.0 * size.1 / 10 * 4) as usize];
-    let kept = top.chunks_exact(4).filter(|p| red(p)).count();
-    let n = top.len() / 4;
-    assert!(kept > n * 9 / 10, "the sky model's red survives Dynamic in {kept} of {n} pixels at the top: {:?}", &top[..4]);
-    let px = centre(&a.rgba);
-    assert!(!red(&px), "the floor covers the sky: {px:?}");
 }

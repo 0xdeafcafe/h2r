@@ -400,7 +400,14 @@ pub struct GpuWorld {
     decorator_cull: Option<crate::cull_gpu::DecoratorCull>,
     frame: wgpu::Buffer,
     frame_group: wgpu::BindGroup,
+    /// The fixed pass's batch groups (base map, lightmap page), one a
+    /// batch: a world with no programs always has them, a program world
+    /// only when made with [`GpuWorld::with_programs_and_debug_maps`]
+    /// (the debug views draw the fixed pass, `debug_mode`).
     batch_groups: Vec<wgpu::BindGroup>,
+    /// The base maps the batch groups bind, by material, for
+    /// [`GpuWorld::rewrite_debug_base`].
+    debug_bases: HashMap<u16, wgpu::TextureView>,
     fixed: WorldPipelines,
     /// The fixed pass's overdraw variant (every write counted: additive,
     /// no depth test), drawn in [`DebugMode::Overdraw`].
@@ -1143,7 +1150,45 @@ impl GpuWorld {
 
     /// Program worlds never bind the fixed-function batch groups.
     pub fn with_programs(device: &wgpu::Device, queue: &wgpu::Queue, world: World, programs: ProgramSet) -> Self {
-        Self::upload(device, queue, world, &mut |_| None, &mut |_| None, Some(programs))
+        Self::upload_with(device, queue, world, &mut |_| None, &mut |_| None, Some(programs), false)
+    }
+
+    /// [`Self::with_programs`] with the fixed pass's batch groups too
+    /// (each batch's base map and lightmap page): the world's debug views
+    /// (`debug_mode`: flat, lightmap, normals, ...) draw it in place of
+    /// the programs ([`Self::has_debug_maps`]).
+    pub fn with_programs_and_debug_maps(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: World,
+        programs: ProgramSet,
+        base_map: &mut dyn FnMut(u16) -> Option<Image>,
+        lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
+    ) -> Self {
+        Self::upload_with(device, queue, world, base_map, lightmap, Some(programs), true)
+    }
+
+    /// Whether the fixed pass can draw every batch: the debug views'
+    /// pass ([`DebugMode::replaces_programs`]).
+    pub fn has_debug_maps(&self) -> bool {
+        self.batch_groups.len() == self.world.batches.len()
+    }
+
+    /// Writes `image` over material `material`'s base map in the fixed
+    /// pass's batch groups (the debug views' base colour): the editor's
+    /// painted pixels. Returns how many textures were written; a texture of
+    /// another size or level count, or a compressed one, is left as drawn.
+    pub fn rewrite_debug_base(&self, queue: &wgpu::Queue, material: u16, image: &Image) -> usize {
+        let Some(view) = self.debug_bases.get(&material) else { return 0 };
+        let t = view.texture();
+        let fits = t.format() == wgpu::TextureFormat::Rgba8Unorm
+            && (t.width(), t.height()) == (image.width.max(1), image.height.max(1))
+            && t.mip_level_count() == 1 + image.mips.len() as u32;
+        if !fits {
+            return 0;
+        }
+        write_rgba_levels(queue, t, image);
+        1
     }
 
     fn upload(
@@ -1153,6 +1198,19 @@ impl GpuWorld {
         base_map: &mut dyn FnMut(u16) -> Option<Image>,
         lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
         programs: Option<ProgramSet>,
+    ) -> Self {
+        let fixed_maps = programs.is_none();
+        Self::upload_with(device, queue, world, base_map, lightmap, programs, fixed_maps)
+    }
+
+    fn upload_with(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: World,
+        base_map: &mut dyn FnMut(u16) -> Option<Image>,
+        lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
+        programs: Option<ProgramSet>,
+        fixed_maps: bool,
     ) -> Self {
         let init = |label, contents: &[u8], usage| {
             gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
@@ -1246,7 +1304,7 @@ impl GpuWorld {
         let white = texture(device, queue, &Image::solid([255; 4]), "native world white");
         let mut bases: HashMap<u16, wgpu::TextureView> = HashMap::new();
         let mut pages: HashMap<LightmapKey, wgpu::TextureView> = HashMap::new();
-        let fixed_batches = if programs.is_none() { &world.batches[..] } else { &[] };
+        let fixed_batches = if fixed_maps { &world.batches[..] } else { &[] };
         let mut batch_groups = Vec::with_capacity(fixed_batches.len());
         for b in fixed_batches {
             let base = bases
@@ -1330,6 +1388,7 @@ impl GpuWorld {
             frame,
             frame_group,
             batch_groups,
+            debug_bases: bases,
             fixed,
             fixed_overdraw,
             programs,
@@ -3144,11 +3203,17 @@ impl GpuWorld {
                     pass.set_pipeline(pipeline);
                     pass.set_bind_group(0, &self.frame_group, &[]);
                 }
+                // A program world made without the fixed pass's groups
+                // draws no batch here (`has_debug_maps`): counted, not drawn.
+                let Some(group) = self.batch_groups.get(i) else {
+                    unbound += 1;
+                    continue;
+                };
                 own = Some(false);
                 if let Some(previous) = pending_indices.take() {
                     pass.draw_indexed(previous, 0, 0..1);
                 }
-                pass.set_bind_group(1, &self.batch_groups[i], &[]);
+                pass.set_bind_group(1, group, &[]);
             }
             issue(&mut pass, &mut pending_indices, first, last);
             recorded += last - first;

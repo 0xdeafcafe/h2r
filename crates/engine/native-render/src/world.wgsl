@@ -7,7 +7,7 @@ struct Frame {
     // x: the depth format's full scale, y: 1 / far, z: 1 to floor to the
     // format's step, w: the debug mode (`debug_mode::DebugMode::code`):
     // 0 lit, 1 wireframe, 2 normals, 3 depth, 4 overdraw, 5 lightmap,
-    // 6 lightmap density.
+    // 6 lightmap density, 7 flat (the base colour, unlit).
     depth: vec4<f32>,
 };
 
@@ -121,7 +121,9 @@ fn fs_main(v: V) -> Out {
     }
     var color = base.rgb * light;
     let mode = frame.depth.w;
-    if (mode > 0.5) {
+    if (mode > 6.5) {
+        color = base.rgb;
+    } else if (mode > 0.5) {
         color = debug_color(mode, v, color, has_lightmap);
     }
     return Out(vec4<f32>(color, 1.0), w_depth(v.position));

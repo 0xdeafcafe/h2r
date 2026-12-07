@@ -831,7 +831,7 @@ impl Win {
             return;
         };
         let _t = studio::perf::span("game_window.frame");
-        if let Err(e) = game.draw(&mut self.ctx, &self.device, &self.queue, app, &mut self.studio) {
+        if let Err(e) = game.draw(&mut self.ctx, &self.device, &self.queue, &self.gfx, app, &mut self.studio) {
             eprintln!("h2-editor: the Game window: {e:#}");
         }
     }
@@ -1145,6 +1145,7 @@ impl GameWin {
         main: &mut Option<Context>,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
+        gfx: &gfx::GfxContext,
         app: &mut App,
         studio: &mut Studio,
     ) -> Result<()> {
@@ -1171,7 +1172,9 @@ impl GameWin {
                     device,
                     queue,
                     renderer: &mut *renderer,
-                    ctx: None,
+                    // The main window's device context: a viewport here
+                    // draws the level through the game's renderer too.
+                    ctx: Some(gfx),
                 };
                 game_ui.frame(ui, app, studio, &mut gpu);
             }
