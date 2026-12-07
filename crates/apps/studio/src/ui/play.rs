@@ -91,11 +91,11 @@ impl PlayUi {
             };
             let (message, yes, no, alternative) = match prompt.ask {
                 play::playtest::Ask::Send => (
-                    "Send your edits to this game?", "Send edits".into(), "Cancel".into(), "cancel",
+                    "Send your edits to the live view?", "Send edits".into(), "Cancel".into(), "cancel",
                 ),
                 play::playtest::Ask::Load => (
-                    "The game is running another map.",
-                    format!("Load {} in the game", app.loaded_map().unwrap_or("map")),
+                    "The engine is running another map.",
+                    format!("Load {} in the live view", app.loaded_map().unwrap_or("map")),
                     format!("Open {} here", self.play.map().unwrap_or("map")),
                     "open",
                 ),
@@ -136,7 +136,7 @@ impl PlayUi {
         // The session's own controls first: End and Pause or Resume.
         if view.can_stop {
             let (title, explain) = if held {
-                ("Stop preview", "Let go of the held preview and stop the game")
+                ("Stop preview", "Let go of the held preview and close the live view")
             } else {
                 ("End", "Stop the game and go back to editing")
             };
@@ -155,12 +155,13 @@ impl PlayUi {
                 MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
             );
         }
-        if view.paired {
+        // An engine build that cannot stream live objects has no aim row to grey.
+        if view.paired && view.can_sample {
             let can_aim = crate::play::Play::can_aim_select(app);
             rows.push(
-                MenuItem::new(Session::Aim, "session-aim", icon::CROSSHAIR, "Select what the player aims at", "A click in the game picks what the crosshair is on")
+                MenuItem::new(Session::Aim, "session-aim", icon::CROSSHAIR, "Select what the player aims at", "A click in the live view picks what the crosshair is on")
                     .checked(app.pairing.selection.enabled)
-                    .off((!can_aim).then_some("Needs a live sample of the open map"))
+                    .off((!can_aim).then_some("Waits for the live view of this map"))
                     .row(),
             );
         }
@@ -200,8 +201,16 @@ impl PlayUi {
             _ => {}
         }
 
-        for reason in &view.unavailable {
-            ui.text_wrapped(reason);
+        for note in view.notes.iter() {
+            ui.text_wrapped(&note.line);
+            if let Some(tip) = &note.tip
+                && ui.is_item_hovered()
+            {
+                ui.tooltip_text(tip);
+            }
+            if note.kind == play::notes::NoteKind::Timeout && ui.small_button("Retry") {
+                self.play.retry_presence();
+            }
         }
     }
 
@@ -214,7 +223,7 @@ impl PlayUi {
         ui.set_item_tooltip(if on {
             "Return to View mode"
         } else {
-            "Send tag and placement edits to the paired game"
+            "Send tag and placement edits to the live view"
         });
     }
 
