@@ -431,9 +431,20 @@ pub const CHOPPER_EXTENSION: &[Pair] = &[
     ("chopper_gyroscopic_damping", "gyroscopic_damping", Same),
 ];
 
-/// The boost (`vehi` root, both games): Halo 2's cycle words from
-/// Halo 3's, for the Chopper. The push along the heading has no Halo 2
-/// field: `chopper_boost_push` holds Halo 3's peak power again.
+/// The Banshee's trick numbers (`alien_fighter_type`): Halo 2 has no
+/// field for them, so they go in the extension's vtol words, which a
+/// fighter does not use: the least seconds between tricks, a loop's and a
+/// roll's seconds (`+0x348`, `+0x34c`, `+0x350`).
+pub const FIGHTER_EXTENSION: &[Pair] = &[
+    ("vtol_maximum_turn_acceleration", "maximum_trick_frequency", Same),
+    ("vtol_turn_acceleration_gain", "loop_trick_duration", Same),
+    ("vtol_drag_coefficient", "roll_trick_duration", Same),
+];
+
+/// The boost (`vehi` root, every vehicle that has one): Halo 2's cycle
+/// words from Halo 3's. Halo 2's own boost (the Ghost's and the Banshee's)
+/// runs on them. The push along the heading has no Halo 2 field:
+/// `chopper_boost_push` holds Halo 3's peak power again, for the Chopper.
 pub const BOOST_FIELDS: &[Pair] = &[
     ("boost_peak", "boost_peak_power", Same),
     ("boost_rise_power", "boost_rise_power", Same),
@@ -446,6 +457,7 @@ pub const BOOST_FIELDS: &[Pair] = &[
 /// The extension's behaviour bits (`vehi +0x304`, `h3_behaviours`).
 pub const BEHAVIOUR_VTOL: u32 = 1 << 0;
 pub const BEHAVIOUR_CHOPPER: u32 = 1 << 1;
+pub const BEHAVIOUR_FIGHTER: u32 = 1 << 2;
 
 /// Halo 3's tick rate, the drag's clamp scale (`*(short *)(clock + 4)`,
 /// 30 on Halo 3).
@@ -1008,7 +1020,19 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
                 "magic turning and bank are kept in the engine extension; the native update runs the boost push and gyroscope, type 1 the rest".into(),
             );
         }
+        "alien_fighter_type" => {
+            copy_present(&mut r, "", &src.drive, FIGHTER_EXTENSION)?;
+            set(&mut r, "h3_behaviours", Val::Flags(BEHAVIOUR_FIGHTER))?;
+            losses.push(
+                "the trick's frequency and durations are kept in the engine extension; the native update rolls or loops the body on the jump button".into(),
+            );
+        }
         _ => {}
+    }
+    if src.type_block != "chopper_type" {
+        // Every other vehicle's boost (Ghost, Banshee, Mongoose, ...): Halo 2's
+        // cycle words from Halo 3's, those it has.
+        copy_present(&mut r, "", &src.root, &BOOST_FIELDS[..5])?;
     }
     copy_pairs(&mut r, "", &src.root, GROUND_FIELDS)?;
     copy_present(&mut r, "", &src.root, VEHICLE_FIELDS)?;

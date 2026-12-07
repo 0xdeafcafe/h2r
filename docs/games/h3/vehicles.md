@@ -111,6 +111,46 @@ hover points.
 | `boost_peak_power`, `_rise_power`, `_peak_time`, `_fall_power`, `_dead_time` | `boost_peak`, `boost_rise_power`, `boost_peak_duration`, `boost_fall_power`, `boost_recovery_time` (`BOOST_FIELDS`) | as they are |
 | magic turning, bank, wheel acceleration, gyroscope, the boost's push (`boost_peak_power` again) | extension `chopper_*` | as they are |
 
+### The Banshee's trick and every vehicle's boost
+
+**Boost.** Halo 2 boosts its Ghost and Banshee itself (the `vehi` boost
+words `boost_peak`, `boost_rise_power`, `boost_peak_duration`,
+`boost_fall_power`, `boost_recovery_time`, driven by the boost bit of the
+body state). Every vehicle whose Halo 3 root has the numbers (`boost_peak_power`,
+`_rise_power`, `_peak_time`, `_fall_power`, `_dead_time`: Ghost, Banshee,
+Mongoose, Chopper, ...) writes them there (`BOOST_FIELDS`), so Halo 2's
+boost runs on Halo 3's speed and recharge. A type Halo 2 gives no boost
+(the Mongoose's jeep type) carries the numbers and runs none: V for the
+fields, S for what Halo 2's types do with them (not read per type). The
+Chopper's extra push is its own ([The Hornet and the Chopper](#the-hornet-and-the-chopper)).
+
+**Trick.** The Banshee's `alien_fighter_type` holds `maximum_trick_frequency`,
+`loop_trick_duration` and `roll_trick_duration`. Halo 2 has no trick, so the
+three go in the extension's vtol words a fighter does not use
+(`FIGHTER_EXTENSION`: `+0x348`, `+0x34c`, `+0x350`) with bit 2 of
+`h3_behaviours` (`BEHAVIOUR_FIGHTER`). `h3_sim::vehicle::fighter_step` runs
+through the vehicle behaviour seam after the type's physics: on the press of
+the trick button, with no trick running and `maximum_trick_frequency` seconds
+since the last, the stick picks a roll (sideways, that way; neutral rolls
+right) or a loop (back lifts the nose, forward drops it), and while it runs
+the body's angular velocity about the heading (roll) or its right (loop) is a
+whole turn over the trick's duration. The host (`sim_bridge::sim_vehicle`)
+reads the button and stick from the vehicle's unit part: the control flags'
+jump bit (bit 1, the A button) and the throttle's forward and left.
+
+| Choice | Value | Evidence |
+|---|---|---|
+| The button | A (jump, control flags bit 1): a Banshee driver has no jump, so the bit is free | S: Halo 3's button is not read from its input code; Halo 2's manual has the roll and loop on A with the stick (the bots doc's guess) |
+| Roll or loop by stick | sideways rolls, back loops nose up | S |
+| Frequency | the least seconds between two starts | S: the field's name |
+| The trick's state | a table in `h3_sim::vehicle` by object, not in the world: a save or rollback mid-trick drops it | the seam gives a behaviour no per-object word |
+
+Tests: `h3_sim::vehicle_tests` (`a_press_rolls_the_banshee_a_whole_turn`,
+`a_loop_lifts_the_nose_and_tricks_are_spaced`,
+`the_fighter_step_keeps_a_trick_per_vehicle`, ...) and
+`h3_convert::vehicles_tests` (`the_banshee_carries_its_trick_and_its_boost`,
+`the_ghost_boosts_on_halo_3_s_numbers`).
+
 ### Moving parts
 
 Halo 3 and Halo 2 move a wheel, tread, rotor, flap or barrel the same way: an object overlay of the graph plays an animation at an object function's value, and the function reads an import name of the vehicle's handlers (`left_tread_position`, `front_left_tire_velocity`, `engine_rpm`, `thrust`, `hover`, `barrel_spin`, `aiming_change`, `engine_power`, `speed_absolute`, `ground_speed_rear`). V: Halo 3's string table and Derelict's both hold every one of these names, so an import carries as its name. A suspension entry plays an overlay at the compression of the mass point at its marker.

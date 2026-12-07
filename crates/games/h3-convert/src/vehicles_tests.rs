@@ -1004,3 +1004,73 @@ fn a_vehicle_tag_writes_the_overlay_functions() {
     let Some(Val::Block(fs)) = r.at("unit.obje.functions") else { panic!("functions") };
     assert!(fs.iter().any(|e| matches!(e.get("output"), Some(Val::String(Str::Text(t))) if t == "wheel_fl")));
 }
+
+/// A Halo 2 template of vehicle type `ty` with no seats.
+fn bare_template(ty: u32) -> LooseTag {
+    let d = vehi_def();
+    let mut r = defs::default_record(d);
+    r.set("vehicle_type", Val::Enum(ty)).unwrap();
+    defs::encode(d, k(b"vehi", "objects\\vehicles\\banshee\\banshee"), &r, Region::Metadata).unwrap()
+}
+
+/// The Banshee over type 5: its trick numbers in the extension's words
+/// (`+0x348`, `+0x34c`, `+0x350`), the fighter bit, and Halo 3's boost in
+/// Halo 2's boost words (not the Chopper's push).
+#[test]
+fn the_banshee_carries_its_trick_and_its_boost() {
+    let mut src = source();
+    src.type_block = "alien_fighter_type".into();
+    src.vehicle_type = 5;
+    src.gears = Vec::new();
+    src.friction = Vec::new();
+    let fighter = DRIVE_FIELDS.iter().find(|(b, _)| *b == "alien_fighter_type").unwrap().1;
+    let mut drive = fields(fighter, &[("maximum_forward_speed", num(24.0)), ("speed_acceleration", num(8.0))]);
+    drive.extend(fields(FIGHTER_EXTENSION, &[
+        ("maximum_trick_frequency", num(1.5)),
+        ("loop_trick_duration", num(1.2)),
+        ("roll_trick_duration", num(0.8)),
+    ]));
+    src.drive = drive;
+    src.root.extend(fields(BOOST_FIELDS, &[
+        ("boost_peak_power", num(2.0)),
+        ("boost_peak_time", num(1.5)),
+        ("boost_dead_time", num(4.0)),
+    ]));
+    let (tag, _) = vehicle_tag(&bare_template(5), &src, &names(&["default_material"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(BEHAVIOUR_FIGHTER)));
+    assert_eq!(float(&r, "vtol_maximum_turn_acceleration"), 1.5, "+0x348: the frequency");
+    assert_eq!(float(&r, "vtol_turn_acceleration_gain"), 1.2, "+0x34c: a loop's seconds");
+    assert_eq!(float(&r, "vtol_drag_coefficient"), 0.8, "+0x350: a roll's seconds");
+    assert_eq!(float(&r, "boost_peak"), 2.0);
+    assert_eq!(float(&r, "boost_peak_duration"), 1.5);
+    assert_eq!(float(&r, "boost_recovery_time"), 4.0);
+    assert_eq!(float(&r, "chopper_boost_push"), 0.0, "the push is the Chopper's");
+}
+
+/// A Ghost gets Halo 3's boost numbers and no behaviour bit.
+#[test]
+fn the_ghost_boosts_on_halo_3_s_numbers() {
+    let mut src = source();
+    src.type_block = "alien_scout_type".into();
+    src.vehicle_type = 4;
+    src.gears = Vec::new();
+    src.friction = Vec::new();
+    let scout = DRIVE_FIELDS.iter().find(|(b, _)| *b == "alien_scout_type").unwrap().1;
+    src.drive = fields(scout, &[("maximum_forward_speed", num(20.0)), ("speed_acceleration", num(6.0))]);
+    src.root.extend(fields(BOOST_FIELDS, &[
+        ("boost_peak_power", num(1.8)),
+        ("boost_rise_power", num(0.05)),
+        ("boost_peak_time", num(2.0)),
+        ("boost_fall_power", num(0.1)),
+        ("boost_dead_time", num(5.0)),
+    ]));
+    let (tag, _) = vehicle_tag(&bare_template(4), &src, &names(&["default_material"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(float(&r, "boost_peak"), 1.8);
+    assert_eq!(float(&r, "boost_rise_power"), 0.05);
+    assert_eq!(float(&r, "boost_peak_duration"), 2.0);
+    assert_eq!(float(&r, "boost_fall_power"), 0.1);
+    assert_eq!(float(&r, "boost_recovery_time"), 5.0);
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
+}

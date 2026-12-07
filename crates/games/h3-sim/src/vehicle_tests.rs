@@ -173,7 +173,7 @@ fn the_chopper_boost_and_gyroscope() {
 #[test]
 fn the_step_applies_each_vehicle_s_behaviours() {
     let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
-    let tick = Tick { dt: DT, power: 1.0, boost: None, rise: None, aim: None };
+    let tick = Tick { dt: DT, power: 1.0, ..Tick::default() };
     assert_eq!(step(&hornet(), level, tick), level);
     let a = 0.1f32;
     let tipped = Motion { up: [0.0, -a.sin(), a.cos()], ..level };
@@ -215,7 +215,7 @@ fn the_hornet_hovers_and_rises_on_input() {
 fn the_step_hovers_a_vtol_with_a_rise_only() {
     let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
     let rise = Rise { input: 1.0, height: 10.0, gravity: -4.0 };
-    let tick = Tick { dt: DT, power: 1.0, boost: None, rise: Some(rise), aim: None };
+    let tick = Tick { dt: DT, power: 1.0, rise: Some(rise), ..Tick::default() };
     let out = step(&hornet(), level, tick);
     assert!(near(out.linear[2], 15.0 * DT), "{out:?}");
     assert_eq!(step(&hornet(), level, Tick { rise: None, ..tick }), level);
@@ -294,4 +294,117 @@ fn a_leaning_chopper_loses_friction_and_drifts_to_the_lean() {
     assert!(out.linear[1] < 0.0, "{out:?}");
     let upright = Motion { up: [0.0, 0.0, 1.0], ..leaning };
     assert!(near(step(&chopper(), upright, tick).linear[1], 0.0));
+}
+
+fn banshee() -> Extension {
+    Extension { behaviours: FIGHTER, trick_frequency: 2.0, loop_trick_duration: 1.0, roll_trick_duration: 0.5, ..Extension::default() }
+}
+
+fn level() -> Motion {
+    Motion { linear: [20.0, 0.0, 0.0], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }
+}
+
+fn press(forward: f32, left: f32) -> TrickInput {
+    TrickInput { pressed: true, forward, left }
+}
+
+/// The extension reads a fighter's trick numbers from `+0x348..+0x350`.
+#[test]
+fn the_extension_reads_the_trick_numbers() {
+    use sim_tags::formats::TagFormat;
+    let e = Extension::read(TagFormat::Halo3, |at| match at {
+        0x304 => FIGHTER,
+        0x348 => 1.5f32.to_bits(),
+        0x34c => 1.2f32.to_bits(),
+        0x350 => 0.8f32.to_bits(),
+        _ => 0,
+    })
+    .unwrap();
+    assert_eq!((e.behaviours, e.trick_frequency, e.loop_trick_duration, e.roll_trick_duration), (FIGHTER, 1.5, 1.2, 0.8));
+}
+
+/// The stick picks the trick: sideways rolls that way, back loops nose up,
+/// forward loops nose down, neutral rolls right.
+#[test]
+fn the_stick_picks_the_trick() {
+    assert_eq!(trick_choice(press(0.0, 1.0)), (TrickKind::Roll, -1.0), "left rolls left");
+    assert_eq!(trick_choice(press(0.0, -1.0)), (TrickKind::Roll, 1.0));
+    assert_eq!(trick_choice(press(-1.0, 0.0)), (TrickKind::Loop, 1.0), "back: nose up");
+    assert_eq!(trick_choice(press(1.0, 0.0)), (TrickKind::Loop, -1.0));
+    assert_eq!(trick_choice(press(0.0, 0.0)), (TrickKind::Roll, 1.0));
+}
+
+/// A press starts a roll: a whole turn about the heading over the roll's
+/// seconds, until they pass; held through, it does not start another.
+#[test]
+fn a_press_rolls_the_banshee_a_whole_turn() {
+    let m = level();
+    let (s, a) = trick(None, &banshee(), press(0.0, -1.0), m, DT);
+    assert!(near(a[0], std::f32::consts::TAU / 0.5), "{a:?}");
+    assert!(near(a[1], 0.0) && near(a[2], 0.0));
+    let mut s = s;
+    let mut ticks = 1;
+    // The button stays down: the roll ends after its 0.5 s and is not restarted.
+    while let (Some(next), a) = trick(s, &banshee(), press(0.0, -1.0), m, DT) {
+        s = Some(next);
+        ticks += 1;
+        if next.kind.is_none() {
+            assert_eq!(a, [0.0; 3]);
+            break;
+        }
+        assert!(ticks < 40);
+    }
+    assert!((14..=18).contains(&ticks), "0.5 s at 30 Hz: {ticks}");
+}
+
+/// A loop spins about the right (nose up for the back stick), and the
+/// frequency limit holds a second press off until its seconds pass.
+#[test]
+fn a_loop_lifts_the_nose_and_tricks_are_spaced() {
+    let m = level();
+    let (s, a) = trick(None, &banshee(), press(-1.0, 0.0), m, DT);
+    // The right of forward x, up z is -y; nose up is a turn about it.
+    assert!(near(a[1], -std::f32::consts::TAU), "{a:?}");
+    // Release and the loop runs out; a press inside the 2 s limit starts nothing.
+    let mut s = s;
+    for _ in 0..31 {
+        s = trick(s, &banshee(), TrickInput::default(), m, DT).0;
+    }
+    assert_eq!(s.and_then(|s| s.kind), None);
+    let (s2, a) = trick(s, &banshee(), press(0.0, 1.0), m, DT);
+    assert_eq!(a, [0.0; 3], "inside the frequency limit");
+    assert_eq!(s2.and_then(|s| s.kind), None);
+    let mut s = s2;
+    for _ in 0..31 {
+        s = trick(s, &banshee(), TrickInput::default(), m, DT).0;
+    }
+    let (_, a) = trick(s, &banshee(), press(0.0, 1.0), m, DT);
+    assert!(a[0] < 0.0, "left rolls left once the seconds pass: {a:?}");
+}
+
+/// No duration, no trick; the state is dropped when idle.
+#[test]
+fn a_tag_without_the_trick_does_nothing() {
+    let none = Extension { behaviours: FIGHTER, ..Extension::default() };
+    let (s, a) = trick(None, &none, press(0.0, 1.0), level(), DT);
+    assert_eq!(a, [0.0; 3]);
+    assert!(s.is_some_and(|s| s.kind.is_none()), "the press is remembered, nothing runs");
+    let (s, _) = trick(s, &none, TrickInput::default(), level(), DT);
+    assert_eq!(s, None);
+}
+
+/// The step keeps each vehicle's trick by its object; a vehicle without the
+/// bit, or without a driver, is left alone.
+#[test]
+fn the_fighter_step_keeps_a_trick_per_vehicle() {
+    let t = |object, input| Tick { dt: DT, power: 1.0, object, trick: input, ..Tick::default() };
+    let m = level();
+    let out = fighter_step(&banshee(), m, t(0xb4_0001, Some(press(0.0, -1.0))));
+    assert!(out.angular[0] > 1.0, "{out:?}");
+    let other = fighter_step(&banshee(), m, t(0xb4_0002, Some(TrickInput::default())));
+    assert_eq!(other, m, "another vehicle's tick");
+    let on = fighter_step(&banshee(), m, t(0xb4_0001, Some(TrickInput::default())));
+    assert!(on.angular[0] > 1.0, "the roll runs on after the release: {on:?}");
+    assert_eq!(fighter_step(&banshee(), m, t(0xb4_0001, None)), m, "no driver");
+    assert_eq!(fighter_step(&chopper(), m, t(0xb4_0003, Some(press(0.0, -1.0)))), m, "no fighter bit");
 }

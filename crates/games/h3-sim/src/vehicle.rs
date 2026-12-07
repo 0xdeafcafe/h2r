@@ -14,13 +14,15 @@
 //! tested on the tags' numbers. [`crate::seam::Halo3Vehicle`] gives them to
 //! `sim-objects`'s `VehicleBehaviour` seam.
 
-pub use sim_objects::vehicle_behaviour::{Aim, Motion, Rise, Tick};
+pub use sim_objects::vehicle_behaviour::{Aim, Motion, Rise, Tick, TrickInput};
 
 /// Where the extension starts: the retail root's size.
 pub const RETAIL: u32 = 0x300;
 /// `h3_behaviours` (`+0x304`) bits.
 pub const VTOL: u32 = 1 << 0;
 pub const CHOPPER: u32 = 1 << 1;
+/// The Banshee's trick (`alien_fighter_type`).
+pub const FIGHTER: u32 = 1 << 2;
 
 /// The `1e-4` Halo 3's maths treats as zero (`0x8202490c`).
 const EPSILON: f32 = 1.0e-4;
@@ -64,6 +66,12 @@ pub struct Extension {
     pub wheel_acceleration: f32,
     pub gyroscopic_damping: f32,
     pub boost_push: f32,
+    /// A fighter's trick numbers, in the vtol words it has no use for:
+    /// `+0x348` the least seconds between tricks, `+0x34c` a loop's and
+    /// `+0x350` a roll's seconds.
+    pub trick_frequency: f32,
+    pub loop_trick_duration: f32,
+    pub roll_trick_duration: f32,
     /// Retail `+0x20c`, `+0x264`.
     pub wheel_circumference: f32,
     pub engine_maximum_angular_velocity: f32,
@@ -104,6 +112,9 @@ impl Extension {
             wheel_acceleration: f(0x394),
             gyroscopic_damping: f(0x398),
             boost_push: f(0x39c),
+            trick_frequency: f(0x348),
+            loop_trick_duration: f(0x34c),
+            roll_trick_duration: f(0x350),
             wheel_circumference: f(0x20c),
             engine_maximum_angular_velocity: f(0x264),
         })
@@ -335,6 +346,121 @@ pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
         }
     }
     out
+}
+
+/// Which trick the Banshee is doing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TrickKind {
+    /// A barrel roll about the heading.
+    Roll,
+    /// A loop (flip) about the body's right.
+    Loop,
+}
+
+/// One vehicle's trick state: the running trick, the time since the last
+/// one started (the frequency limit's clock) and whether the button was
+/// held last tick (a trick starts on the press).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TrickState {
+    pub kind: Option<TrickKind>,
+    /// +1 rolls right or loops nose up, -1 the other way.
+    pub sign: f32,
+    /// Seconds since the trick (or the last one) started.
+    pub age: f32,
+    pub held: bool,
+}
+
+impl TrickState {
+    /// A vehicle that has never tricked: the frequency limit is long past.
+    pub const FRESH: TrickState = TrickState { kind: None, sign: 1.0, age: f32::INFINITY, held: false };
+}
+
+/// The trick a press and stick ask for, close enough to Halo 3's (the
+/// numbers are the tag's; the choice of stick is not read from the game):
+/// the stick sideways rolls that way, forward or back loops (back, nose
+/// up), neutral rolls right.
+pub fn trick_choice(input: TrickInput) -> (TrickKind, f32) {
+    const DEAD: f32 = 0.2;
+    if input.left.abs() >= input.forward.abs() || input.forward.abs() < DEAD {
+        let sign = if input.left > DEAD { -1.0 } else { 1.0 };
+        (TrickKind::Roll, sign)
+    } else {
+        (TrickKind::Loop, if input.forward < 0.0 { 1.0 } else { -1.0 })
+    }
+}
+
+/// One tick of the Banshee's trick: the new state (`None` when it holds
+/// nothing worth keeping) and the angular velocity. A press that comes
+/// when none runs and `trick_frequency` seconds have passed since the last
+/// start begins a roll or loop; while it runs, the angular velocity about
+/// its axis (the heading, or the body's right) is a whole turn over the
+/// trick's duration, the rest left to the type's physics. A duration of
+/// zero or less means the tag has no such trick.
+pub fn trick(state: Option<TrickState>, ext: &Extension, input: TrickInput, m: Motion, dt: f32) -> (Option<TrickState>, [f32; 3]) {
+    let mut s = state.unwrap_or(TrickState::FRESH);
+    s.age += dt;
+    let edge = input.pressed && !s.held;
+    s.held = input.pressed;
+    let duration = |kind| match kind {
+        TrickKind::Roll => ext.roll_trick_duration,
+        TrickKind::Loop => ext.loop_trick_duration,
+    };
+    if let Some(kind) = s.kind {
+        if s.age >= duration(kind) {
+            s.kind = None;
+        }
+    }
+    if s.kind.is_none() && edge && s.age >= ext.trick_frequency {
+        let (kind, sign) = trick_choice(input);
+        if duration(kind) > EPSILON {
+            s = TrickState { kind: Some(kind), sign, age: 0.0, held: true };
+        }
+    }
+    let mut angular = m.angular;
+    if let Some(kind) = s.kind {
+        let axis = match kind {
+            TrickKind::Roll => m.forward,
+            // The right is forward cross up; a turn about it lifts the nose.
+            TrickKind::Loop => [
+                m.forward[1] * m.up[2] - m.forward[2] * m.up[1],
+                m.forward[2] * m.up[0] - m.forward[0] * m.up[2],
+                m.forward[0] * m.up[1] - m.forward[1] * m.up[0],
+            ],
+        };
+        let rate = std::f32::consts::TAU / duration(kind) * s.sign;
+        angular = plus(angular, scaled(axis, rate - dot(angular, axis)));
+    }
+    let idle = s.kind.is_none() && !s.held && s.age >= ext.trick_frequency;
+    (if idle { None } else { Some(s) }, angular)
+}
+
+/// The tricks of every vehicle, by object datum. They live here, not in
+/// the world: a save or a rollback drops a trick in flight and nothing
+/// else.
+static TRICKS: std::sync::Mutex<Option<std::collections::HashMap<u32, TrickState>>> = std::sync::Mutex::new(None);
+
+/// The Banshee's trick on top of the motion `m` the other behaviours left
+/// ([`trick`], with the state kept for `t.object`). A vehicle without the
+/// [`FIGHTER`] bit, or with no driver (`t.trick` none), is `m` untouched.
+pub fn fighter_step(ext: &Extension, m: Motion, t: Tick) -> Motion {
+    if ext.behaviours & FIGHTER == 0 {
+        return m;
+    }
+    let mut guard = TRICKS.lock().unwrap_or_else(|e| e.into_inner());
+    let all = guard.get_or_insert_with(Default::default);
+    let Some(input) = t.trick else {
+        all.remove(&t.object);
+        return m;
+    };
+    if all.len() > 512 {
+        all.clear();
+    }
+    let (state, angular) = trick(all.get(&t.object).copied(), ext, input, m, t.dt);
+    match state {
+        Some(s) => all.insert(t.object, s),
+        None => all.remove(&t.object),
+    };
+    Motion { angular, ..m }
 }
 
 #[cfg(test)]
