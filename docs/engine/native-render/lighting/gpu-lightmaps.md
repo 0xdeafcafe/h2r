@@ -80,7 +80,7 @@ bundle keeps what makes a page findable and replaces what it stores:
 | Layer, per page and mip | Format | Holds | Bytes a texel |
 |---|---|---|---:|
 | `ambient` | `Rgb9e5Ufloat` | irradiance on the texel's normal (its triangle's vertex normals interpolated, `receivers::smooth_normal`) from everything but the suns' direct light: sky, every bounce, glow, baked fixtures, the fill | 4 |
-| `red`, `green`, `blue` | `Rgba8Snorm` x 3 | that channel's linear SH over its `ambient`, in the texel's tangent frame; `w` spare | 12 |
+| `red`, `green`, `blue` | `Rgba8Snorm` x 3 | that channel's irradiance gradient over its `ambient`, in the texel's tangent frame: `E(n) = ambient (1 + s dot(vec, n - z))`, so the mean over the sphere is `ambient (1 - s vec_z)` (the arm's L0); `w` spare | 12 |
 | `sun n`, one per sky light that lights the BSP | `Rgba8Snorm` | `xyz` the direction to the sun in the tangent frame, `w` its baked visibility `V` | 4 |
 | vertex streams, `v<n>.<layer>` | the page layers' formats, one texel a vertex in the mesh's vertex order | the same layers for geometry lit per vertex; the loader turns them into what the pass reads | as the layers |
 | manifest | text | basis, map and structure checksums, BSP, state hash, tier, the transfer ("Units"), each sun's sky and light index, direction and `k` (`colour`), the pages, streams and charts, digests | |
@@ -193,9 +193,33 @@ returns irradiance `E`.
 A Halo 2 pass puts `E` where it read the lightmap colour; a Halo 3 family
 divides by pi, as Halo 3's shader does. The CPU reference is
 `level_packs::lightmap_bundle::irradiance(bundle, texel, normal, sun_colours)`
-(`Sample::irradiance`); `crates/formats/shaders/tests/lightmap.rs` runs
-the WGSL on the GPU against it for both bases. The layer-3 arm calls it
-with basis 0.
+(`Sample::irradiance`, and `Sample::irradiance_look` with the look's
+`soft`); `crates/formats/shaders/tests/lightmap.rs` runs
+the WGSL on the GPU against it for both bases, and for Halo 2's two
+evaluators. The layer-3 arm calls it with basis 0.
+
+**Halo 2's vectors, two evaluators.** The arm block's `s.x`
+(`LightmapArmBlock::with_look`) chooses, per arm of `ProgramSet::install_bundle`:
+
+| Arm | Lighting | Vectors | `ambient` fetch |
+|---|---|---|---|
+| `ARM_RETAIL` | Retail (the Lightmaps row's Rebaked) | linear: `ambient (1 + s dot(vec, n - z))` | one bilinear tap |
+| `ARM_EVOLVED` | Evolved | Hazel's non-linear L1 | four taps, a cubic B-spline (`xps_bicubic`) |
+| `ARM_DYNAMIC` | Dynamic | Hazel's non-linear L1 | as Evolved |
+
+Each channel's linear form is `E(n) = r0 + g . n` with `g = ambient s vec`
+and the mean `r0 = ambient - g_z`: the bundle stores `E(z)` and the
+vector's `z`, so it holds no L0 of its own. Hazel's evaluator
+(`xps_lightmap_halo2_soft`, CPU `lightmap_bundle::irradiance::halo2_soft`)
+takes `r1 = g / 2` and gives
+`r0 (a + (1 - a)(p + 1) q^p)`, `q = (1 + r1hat . n) / 2`,
+`p = 1 + 2 rho`, `a = (1 - rho) / (1 + rho)`, `rho = min(|r1| / r0, 1)`.
+It is never negative, its mean over the sphere is `r0` (the linear form's),
+at `r1 = 0` it is `r0`, and its slope at small `rho` is the linear form's.
+With `r0 <= 0` (a field the linear form takes negative everywhere) the arm
+draws the linear form clamped at zero. The four-tap `ambient` is off where
+the stereo draw runs (`stereo::active()` at install, `BICUBIC_AMBIENT`);
+the other layers stay one bilinear tap.
 
 ## The bake
 
@@ -207,7 +231,7 @@ with basis 0.
 | 4 Sun (built, `sun.rs`) | compute | `sun.xyz` from the frame; `V` from rays over the footprint and the sun's disc, lifted along the flat normal, from the footprint point on the triangle when the ray is above the triangle's plane (`receivers::facet_point`). A ray below the smooth normal's plane is blocked; one between that plane and the triangle's is void, and so is one whose first hit is a back face nearer than a texel (it started inside a solid): void rays are left out of `V`, and a texel over half of whose rays are void takes its chart neighbours' `V` (`sun::fill_void`). A ray between the two planes from a footprint point on the smooth surface above a convex facet is traced, not void (lighting-tiers.md, "Smooth normals") | 1 (draft), 16, 64 a texel |
 | 5 Paths (built: `gpu_paths.rs` on the GPU, `paths.rs` on the CPU) | one sample a texel a pass | a cosine ray about the smooth normal from a footprint point on the triangle (`receivers::facet_point`), lifted along the flat normal, mirrored in front of the triangle's plane where it would leave behind it (`paths::above`); at each of two hits, a ray to each sun (a point of the disc) and one chosen placed light, the material's albedo and glow (a per-material table for now); a bounce; then the surfel solve's radiance at the third hit (`Tail`) or the sky ends the path. The sun's direct light at the texel is not added: the arm lights it live. The GPU's paths light a placed light's bounce without its gel, with one line naming how many have one. On the GPU a wavefront around the tracer ([gpu-paths.md](gpu-paths.md)); the CPU's `paths::bake_page` is its oracle and the fallback | 7 a sample |
 | 5b Placed lights (built, `placed.rs`) | CPU, per page, after its paths | each covered texel takes the direct light of every placed light whose reach meets the page: the mean over its 16 footprint points of the light's strength times its share (facing the smooth normal, the sphere's linear falloff or the frustum's fade and gel, and a shadow ray from the point lifted along the flat normal). Exact, not sampled, so every tier bakes the same value; it adds to `ambient` and its gradient `E l / max(l.z, COSINE_FLOOR)` to the vectors. Retail's lightmapper baked these lights into the page and nothing draws them live, so without it a room lit only by fixtures (Coagulation's bases) took their light only after three bounces ([notes/2026-12-07-coagulation-interiors-dark.md](../notes/2026-12-07-coagulation-interiors-dark.md)) | at most 16 a texel a light in reach |
-| 6 Accumulate (built, `accumulate.rs`; `gpu_sums.rs` on the device) | f32: on the device at a fixed sample count, on the CPU under the noise bar | per texel and channel, `ambient` (pi times the mean radiance) and the linear SH's gradient over it in the tangent frame, stored over `SH_SCALE`; the luminance's variance and standard error, and `done` when it is under the bar. `BakedPage` holds `ambient`, `sh`, `sun` and the variance as the bundle's writers take them | |
+| 6 Accumulate (built, `accumulate.rs`; `gpu_sums.rs` on the device) | f32: on the device at a fixed sample count, on the CPU under the noise bar | per texel and channel, `ambient` (pi times the mean radiance) and the gradient over it in the tangent frame, stored over `SH_SCALE`. The CPU sums the radiance as L2 SH over the upper hemisphere (9 coefficients a channel in f32, `Sums::sh`, each sample weighted `pi Y_k(w) / max(w.z, FLOOR)`); `Accumulator::finish` convolves them with the clamped cosine and projects the irradiance by least squares onto `e0 + g . n` over the hemisphere (`accumulate::project`), then scales the fit to the exact `ambient`. Where the fit is negative somewhere on the hemisphere, bands 1 and 2 of all three channels take one Sloan window `1 / (1 + lambda l^2 (l + 1)^2)`, the smallest `lambda` that leaves none negative; elsewhere none. The device's sums (`gpu_sums.wgsl`) still take the gradient from the linear first moment. The luminance's variance and standard error, and `done` when it is under the bar. `BakedPage` holds `ambient`, `sh`, `sun` and the variance as the bundle's writers take them | |
 | 6b Denoise (built, `denoise.rs`; `gpu_sums.wgsl` on the device) | after the paths, before the placed lights | an edge-stopping à-trous filter within a chart, as Frostbite's preview runs it: 4 passes of a 5 by 5 B3-spline kernel, taps 1, 2, 4 and 8 texels apart, each tap stopped by its chart, the smooth normals' cosine to the 16th, its distance off the texel's plane, a world distance past twice the expected (a chart torn in the world), and its luminance against the larger of the two texels' standard errors (4 of them), each texel's variance first pooled over its 3 by 3 chart neighbours (`denoise::prefilter`, as SVGF does), so a texel that missed a rare bright path does not refuse the neighbour that found it and leave it a round blotch. It filters `ambient` and each channel's gradient, so the vectors are the filtered gradient over the filtered `ambient`. A buried texel gives and takes nothing. The placed lights' exact direct light and the fill are added after it, unfiltered | |
 | 6c Fill (built, `page_fill.rs`) | CPU, per page | the fit's fill joins `ambient` ("Units") | |
 | 7 Finish (built, `finish.rs`, on the CPU) | per page beside its group's shade: on one thread beside the next group's steps, on every core for the last group (`bsp::finish_workers`, [gpu-paths.md](gpu-paths.md#memory-profiles)) | the denoiser where the layers come unfiltered (`finish::Options::denoise`, for callers outside the bake); fill a texel with over half of its rays on back faces (the rest leave such rays out of their mean) from its valid neighbours in the chart, and a gutter of 4 texels around each chart; stitch each UV seam's two sides (`ambient` and each sun's `V`) to their mean at points along it (`receivers::seams`); box mips over the texels that hold data, each mip with a gutter of its own from the same fill, the chain ending where a page's shorter edge is 8 texels (`finish::MIP_FLOOR`); encode `rgb9e5` and `snorm8`. Sampling on where a texel is over the noise bar is the path loop's `done` | |
