@@ -816,3 +816,46 @@ fn a_seat_is_aliased_and_its_markers_mended_in_the_tag() {
     assert!(matches!(seats[1].get("flags"), Some(Val::Flags(f)) if f & SEAT_BOARDING != 0));
     assert!(losses.iter().any(|l| l.contains("seat 1") && l.contains("warthog_p")), "{losses:?}");
 }
+
+/// A vehicle's `hlmt` takes Halo 3's damage information through the
+/// biped path: body vitality and every section with its name and health.
+#[test]
+fn vehicle_hlmt_carries_its_own_damage() {
+    use h3_map::biped::{DamageInformation, DamageSection};
+    let section = |vitality: f32| DamageSection {
+        name: 0,
+        flags: 0,
+        vitality_percentage: vitality,
+        stun_time: 0.0,
+        recharge_time: 0.0,
+        runtime_recharge_velocity: 0.0,
+        instant_responses: 0,
+    };
+    let info = DamageInformation {
+        flags: 0,
+        maximum_vitality: 350.0,
+        minimum_stun_damage: 0.0,
+        stun_time: 0.0,
+        recharge_time: 0.0,
+        recharge_fraction: 0.0,
+        maximum_shield_vitality: 0.0,
+        shield_minimum_stun_damage: 0.0,
+        shield_stun_time: 0.0,
+        shield_recharge_time: 0.0,
+        shield_damaged_threshold: 0.0,
+        shield_recharge_velocity: 0.0,
+        health_recharge_velocity: 0.0,
+        sections: vec![section(0.5), section(1.0)],
+    };
+    let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+    let mut r = defs::default_record(d);
+    let names = vec!["tire_lf".to_owned(), "hull".to_owned()];
+    crate::characters::damage_information(&mut r, &info, &names).unwrap();
+    let Some(Val::Block(b)) = r.at("new_damage_info") else { panic!("damage block") };
+    assert!(matches!(b[0].at("maximum_vitality"), Some(Val::Float(v)) if *v == 350.0));
+    let Some(Val::Block(s)) = b[0].at("damage_sections") else { panic!("sections") };
+    assert_eq!(s.len(), 2);
+    assert!(matches!(s[0].at("name"), Some(Val::String(Str::Text(n))) if n == "tire_lf"));
+    assert!(matches!(s[0].at("vitality_percentage"), Some(Val::Float(v)) if *v == 0.5));
+    assert!(matches!(s[1].at("name"), Some(Val::String(Str::Text(n))) if n == "hull"));
+}

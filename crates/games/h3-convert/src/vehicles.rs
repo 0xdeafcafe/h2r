@@ -38,9 +38,9 @@ use tags::defs::{self, Defs, Record, Str, Target, Val};
 use tags::repo::{LooseTag, TagFormat, TagKey};
 
 use crate::arsenal::{self, ItemKind, Num};
-use crate::characters::{collision_globals, graph_out_modes, hlmt_materials};
+use crate::characters::{collision_globals, damage_information, graph_out_modes, hlmt_materials};
 use crate::objects::{
-    Collision, Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_variants, mode_out, read_collision,
+    Collision, Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_edited, mode_out, read_collision,
     render_model,
 };
 use crate::{Error, Result, invalid, model};
@@ -1414,14 +1414,26 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let coll_id = hlmt_refs.id(&coll_key);
         let phmo_id = hlmt_refs.id(&phmo_key);
         let graph_id = graph.as_ref().map(|g| hlmt_refs.id(g));
-        let hlmt_root = hlmt_root_variants(
+        let (info, section_names) = model_damage(&mut self.set.main, hlmt)?;
+        let mut damage_losses = Vec::new();
+        let hlmt_root = hlmt_root_edited(
             &h1,
             mode_id,
             Some((coll_id, &col, globals.as_slice())),
             Some(phmo_id),
             graph_id,
             &variants,
+            &mut |r| {
+                if let Some(i) = &info {
+                    damage_losses = damage_information(r, i, &section_names)?;
+                }
+                Ok(())
+            },
         )?;
+        if info.is_none() {
+            damage_losses.push("no damage information: the vehicle has no body or shield vitality".to_owned());
+        }
+        self.losses.extend(damage_losses.into_iter().map(|l| (hlmt_key.clone(), l)));
 
         // The unit weapons.
         let mut weapons = Vec::new();
@@ -1480,6 +1492,17 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         self.vehicles.push(tag);
         Ok(key)
     }
+}
+
+/// The Halo 3 `hlmt` `id`'s damage information and its damage sections'
+/// names, in order (the biped path's reader, `characters::damage_information`
+/// writes it).
+pub fn model_damage<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<(Option<DamageInformation>, Vec<String>)> {
+    let info = h3_map::biped::read_damage_information(m, id)?;
+    let names = info.as_ref().map_or_else(Vec::new, |i| {
+        i.sections.iter().map(|x| m.string_id(x.name).unwrap_or("").to_owned()).collect()
+    });
+    Ok((info, names))
 }
 
 /// The volume of the pieces [`vehicle_physics`] builds (mass of a vehicle
