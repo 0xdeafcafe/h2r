@@ -23,6 +23,101 @@ pub struct BotParams {
     /// `wild`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub style: Option<String>,
+    /// In a campaign level: the waypoints the brain walks between fights,
+    /// in order (with `on: true`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<Vec<Waypoint>>,
+    /// Start the route again after its last waypoint (default false).
+    #[serde(default, rename = "loop", skip_serializing_if = "Option::is_none")]
+    pub looped: Option<bool>,
+    /// How near a point waypoint counts as reached, in world units
+    /// (default [`WITHIN`]); a trigger volume is reached inside it too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub within: Option<f32>,
+    /// Seconds without getting nearer before the brain replans, and as
+    /// many again before it skips the waypoint (default [`STUCK_SECONDS`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stuck_seconds: Option<u32>,
+}
+
+/// The default reach tolerance, world units.
+pub const WITHIN: f32 = 1.5;
+/// The default stuck window, seconds.
+pub const STUCK_SECONDS: u32 = 20;
+
+/// A waypoint: a point `[x, y, z]`, a trigger volume `{"trigger": name}`
+/// (its centre; `{"trigger": index}` by block index) or a cutscene flag
+/// `{"flag": name}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Waypoint {
+    Point([f32; 3]),
+    Trigger(TriggerWaypoint),
+    Flag(FlagWaypoint),
+}
+
+/// `{"trigger": name}` or `{"trigger": index}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TriggerWaypoint {
+    pub trigger: NameOrIndex,
+}
+
+/// `{"flag": name}`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FlagWaypoint {
+    pub flag: String,
+}
+
+/// A scenario block entry by name or index.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum NameOrIndex {
+    Index(u16),
+    Name(String),
+}
+
+/// How the route stands, in every reply while one is set.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RouteStatus {
+    /// The waypoint the brain heads for (`total` once done).
+    pub index: u32,
+    /// Waypoints reached, over all laps.
+    pub reached: u32,
+    pub total: u32,
+    /// Ticks without getting nearer the current waypoint.
+    pub stuck_ticks: u32,
+    /// The game tick the last waypoint was reached at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_reached_tick: Option<u32>,
+    /// Waypoints given up on.
+    #[serde(default)]
+    pub skipped: u32,
+    /// Replans asked for.
+    #[serde(default)]
+    pub replans: u32,
+    /// Laps finished (with `loop`).
+    #[serde(default)]
+    pub laps: u32,
+    /// Times `player.0` lost its unit while the route ran.
+    #[serde(default)]
+    pub deaths: u32,
+    /// The last waypoint was reached or skipped and `loop` is off.
+    #[serde(default)]
+    pub done: bool,
+    /// What the current waypoint is (`trigger tv_x`, `flag f`, `point`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// Where it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<[f32; 3]>,
+    /// Its distance from `player.0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub distance: Option<f32>,
+    /// The latest skips and replans, oldest first (at most 16).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
 
 /// Where the seat stands, the reply to every call.
@@ -31,7 +126,7 @@ pub struct BotStatus {
     /// The brain has the seat (it may still wait for a game).
     pub on: bool,
     /// The brain's pad went to the game at the last pad read: a
-    /// multiplayer game with `player.0` in it.
+    /// multiplayer or campaign game with `player.0` in it.
     #[serde(default)]
     pub driving: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -50,6 +145,12 @@ pub struct BotStatus {
     /// the seat could not be played.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub off: Option<String>,
+    /// The game at the last pad read: `multiplayer` or `campaign`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub game: Option<String>,
+    /// The route, when one was given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub route: Option<RouteStatus>,
 }
 
 #[cfg(test)]
@@ -70,6 +171,43 @@ mod tests {
         assert!(serde_json::from_value::<BotParams>(json!({"on": 1})).is_err());
         assert!(serde_json::from_value::<BotParams>(json!({"seat": 1})).is_err());
         assert_eq!(ALL, [BOT]);
+    }
+
+    #[test]
+    fn a_route_takes_points_triggers_and_flags() {
+        let p: BotParams = serde_json::from_value(json!({
+            "on": true,
+            "route": [[1.0, 2.0, 3.0], {"trigger": "tv_bridge"}, {"trigger": 4}, {"flag": "f_end"}],
+            "loop": true,
+            "within": 2.0,
+        }))
+        .unwrap();
+        assert_eq!(
+            p.route.unwrap(),
+            [
+                Waypoint::Point([1.0, 2.0, 3.0]),
+                Waypoint::Trigger(TriggerWaypoint {
+                    trigger: NameOrIndex::Name("tv_bridge".into())
+                }),
+                Waypoint::Trigger(TriggerWaypoint {
+                    trigger: NameOrIndex::Index(4)
+                }),
+                Waypoint::Flag(FlagWaypoint {
+                    flag: "f_end".into()
+                }),
+            ]
+        );
+        assert_eq!((p.looped, p.within), (Some(true), Some(2.0)));
+        for bad in [
+            json!([1.0, 2.0]),
+            json!({"volume": "x"}),
+            json!({"flag": "a", "x": 1}),
+        ] {
+            assert!(
+                serde_json::from_value::<BotParams>(json!({"on": true, "route": [bad]})).is_err(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

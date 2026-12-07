@@ -13,8 +13,11 @@
 //! the tap calls [`pad_read`], which finds the seat on that port in a
 //! multiplayer game, samples the brain once per game tick (its view read
 //! from guest memory by the seat's machine id, as a phantom's is) and
-//! gives the game the brain's pad in place of the one held. Outside a
-//! multiplayer game the real pad goes through. A real press while the
+//! gives the game the brain's pad in place of the one held. In a
+//! campaign level the brain fights the level's AI (`bots::coop`'s actor
+//! read, the seat played alone: [`bots::coop::set_solo`]) and, with a
+//! route, walks its waypoints between fights ([`route`]). Outside a
+//! multiplayer or campaign game the real pad goes through. A real press while the
 //! brain plays hands the seat back at once; so does `on: false`, or the
 //! `player.bot` setting turned off. The map's nav mesh is asked for as
 //! `player.goto` asks for it ([`crate::player_goto::nav_for`]), so the
@@ -24,8 +27,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use agent::{Access, GameCtx};
-use agent_proto::player_bot::{self as wire, BotParams, BotStatus};
+use agent_proto::player_bot::{self as wire, BotParams, BotStatus, Waypoint};
 use agent_proto::{RpcError, code};
+use bots::brain::Order;
 use bots::mind::Skill;
 use bots::pad_source::{Frame, PadSource};
 use guest_layout::memory::GuestMemory;
@@ -127,19 +131,25 @@ pub struct View {
     pub name: String,
     /// The loaded map, for its nav mesh.
     pub map: Option<String>,
+    /// A campaign game (else a multiplayer one).
+    pub campaign: bool,
+    /// The seat's unit's position; `None` with no living unit.
+    pub position: Option<[f32; 3]>,
 }
 
 /// The name a seat with none plays under.
 pub const NO_NAME: &str = "Player";
 
-/// The seat on [`PORT`] in a multiplayer game: `Ok(None)` with no such
-/// game or seat (menus, a load, campaign), `Err` when the brain can't play
-/// it: another listed player shares its machine (split screen), and the
-/// brain, which finds itself by machine, can't tell them apart.
+/// The seat on [`PORT`] in a multiplayer or campaign game: `Ok(None)`
+/// with no such game or seat (menus, a load), `Err` when the brain can't
+/// play it: another listed player shares its machine (split screen), and
+/// the brain, which finds itself by machine, can't tell them apart.
 pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
-    if bots::guest::game_mode(m) != Some(bots::guest::MODE_MULTIPLAYER) {
-        return Ok(None);
-    }
+    let campaign = match bots::guest::game_mode(m) {
+        Some(bots::guest::MODE_MULTIPLAYER) => false,
+        Some(bots::guest::MODE_CAMPAIGN) => true,
+        _ => return Ok(None),
+    };
     let Some(tick) = bots::guest::game_tick(m) else {
         return Ok(None);
     };
@@ -181,11 +191,14 @@ pub fn view(m: &dyn GuestMemory) -> Result<Option<View>, String> {
             let map = crate::health::loaded_map_name(m)
                 .ok()
                 .filter(|n| !n.is_empty());
+            let position = crate::superbounce_verify::read_seat(m, PORT).and_then(|(r, _)| r.pos);
             Ok(Some(View {
                 tick,
                 machine,
                 name,
                 map,
+                campaign,
+                position,
             }))
         }
         Ok(None) | Err(_) => Ok(None),
@@ -226,6 +239,12 @@ struct Seat {
     ask: Ask,
     hooks: Hooks,
     source: Option<Box<dyn PadSource>>,
+    /// The waypoints to walk between fights.
+    route: Option<route::Route>,
+    /// The goal last given the brain as an order.
+    issued: Option<[f32; 3]>,
+    /// The game at the last read: `campaign` or `multiplayer`.
+    game: Option<&'static str>,
     name: Option<String>,
     map: Option<String>,
     nav: bool,
@@ -243,6 +262,9 @@ impl Seat {
             ask,
             hooks,
             source: None,
+            route: None,
+            issued: None,
+            game: None,
             name: None,
             map: None,
             nav: false,
@@ -255,6 +277,7 @@ impl Seat {
 
     /// Out of a game: the brain's input stream ends.
     fn idle(&mut self) {
+        solo(None);
         if std::mem::take(&mut self.driving)
             && let Some(s) = &mut self.source
         {
@@ -287,8 +310,31 @@ impl Seat {
             self.name = Some(v.name.clone());
             self.source = None;
         }
+        self.game = Some(if v.campaign {
+            "campaign"
+        } else {
+            "multiplayer"
+        });
+        solo(v.campaign.then_some(v.machine));
         let (ask, make) = (self.ask, self.hooks.make);
+        if self.source.is_none() {
+            // A new brain has no order yet.
+            self.issued = None;
+        }
         let source = self.source.get_or_insert_with(|| make(ask, &v.name));
+        if let Some(r) = &mut self.route {
+            let firing =
+                self.pad.analog(input::gamepad::AnalogButton::RightTrigger) >= BUTTON_PRESS;
+            let cinematic = CINEMATIC.load(Ordering::Relaxed);
+            let cmd = r.step(v.tick, v.position, firing, cinematic);
+            if cmd.goal != self.issued {
+                source.order(cmd.goal.map(Order::Go));
+                self.issued = cmd.goal;
+            }
+            if cmd.replan {
+                source.replan();
+            }
+        }
         let host = source.pad(&Frame {
             frame: self.frame,
             tick: v.tick,
@@ -309,12 +355,15 @@ struct Books {
     off: Option<String>,
     /// The last ask, for the status once off.
     last: Ask,
+    /// The route as it stood when the seat was handed back.
+    last_route: Option<wire::RouteStatus>,
 }
 
 static BOOKS: Mutex<Books> = Mutex::new(Books {
     seat: None,
     ticks: 0,
     off: None,
+    last_route: None,
     last: Ask {
         skill: Skill::Normal,
         style: Style::Normal,
@@ -322,27 +371,53 @@ static BOOKS: Mutex<Books> = Mutex::new(Books {
 });
 /// The brain has the seat: the tap's one check when it hasn't.
 static ON: AtomicBool = AtomicBool::new(false);
+/// A cutscene holds the player (`cinematic_start` to `cinematic_stop`,
+/// `engine::hs_runtime::on_cinematic`): the route counts no stall.
+static CINEMATIC: AtomicBool = AtomicBool::new(false);
 
 /// Whether the brain has `player.0`'s pad.
 pub fn active() -> bool {
     ON.load(Ordering::Relaxed)
 }
 
-fn turn_on_with(ask: Ask, hooks: Hooks) {
+fn turn_on_with(ask: Ask, hooks: Hooks, route: Option<route::Route>) {
     let mut b = lock(&BOOKS);
     let same = b.seat.as_ref().is_some_and(|s| s.ask == ask);
     if !same {
         b.seat = Some(Seat::new(ask, hooks));
         b.ticks = 0;
     }
+    if let (Some(r), Some(seat)) = (route, b.seat.as_mut()) {
+        seat.route = Some(r);
+        // The new route's first goal is given at the next sample.
+        seat.issued = None;
+        if let Some(s) = &mut seat.source {
+            s.order(None);
+        }
+    }
     b.last = ask;
     b.off = None;
+    b.last_route = None;
     ON.store(true, Ordering::Relaxed);
 }
 
 /// Hands the seat to the brain (a new ask starts a new brain).
 pub fn turn_on(ask: Ask) {
-    turn_on_with(ask, GAME);
+    turn_on_with(ask, GAME, None);
+}
+
+/// Hands the seat to the brain with a route to walk (it replaces the
+/// one it walks, if any).
+pub fn turn_on_route(ask: Ask, route: route::Route) {
+    turn_on_with(ask, GAME, Some(route));
+}
+
+/// Tells the bots which campaign seat a brain plays alone, when that
+/// changes.
+fn solo(machine: Option<[u8; 6]>) {
+    if bots::coop::solo() != machine {
+        bots::coop::set_solo(machine);
+    }
 }
 
 /// Hands the seat back, saying why.
@@ -352,9 +427,11 @@ pub fn turn_off(why: &str) {
 }
 
 fn off(b: &mut Books, why: &str) {
-    if b.seat.take().is_some() {
+    if let Some(seat) = b.seat.take() {
         b.off = Some(why.to_owned());
+        b.last_route = seat.route.as_ref().map(route::Route::status);
     }
+    solo(None);
     ON.store(false, Ordering::Relaxed);
 }
 
@@ -370,13 +447,18 @@ pub fn status() -> BotStatus {
         name: b.seat.as_ref().and_then(|s| s.name.clone()),
         ticks: b.ticks,
         off: b.off.clone(),
+        game: b.seat.as_ref().and_then(|s| s.game).map(str::to_owned),
+        route: match &b.seat {
+            Some(s) => s.route.as_ref().map(route::Route::status),
+            None => b.last_route.clone(),
+        },
     }
 }
 
 /// At a read of [`PORT`]'s pad (the tap): `real` is what the player
 /// holds. The pad to give the game in its place, or `None` to let the
-/// real one through: the brain is off, there is no multiplayer game, or
-/// the press in `real` has just handed the seat back.
+/// real one through: the brain is off, there is no multiplayer or
+/// campaign game, or the press in `real` has just handed the seat back.
 pub fn pad_read(real: &Gamepad, m: &dyn GuestMemory) -> Option<Gamepad> {
     if !active() {
         return None;
@@ -434,20 +516,66 @@ fn unavailable(msg: impl Into<String>) -> RpcError {
 }
 
 /// What a call asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Want {
     /// No `on`: the state only.
     Read,
     Off,
-    On(Ask),
+    On(Ask, Option<RouteAsk>),
+}
+
+/// A route as asked for, its waypoints not yet found in the scenario.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RouteAsk {
+    pub ways: Vec<Waypoint>,
+    pub looped: bool,
+    pub within: f32,
+    /// Ticks without progress before a replan.
+    pub window: u32,
+}
+
+/// Game ticks a second.
+const TICKS_PER_SECOND: u32 = 30;
+
+fn route_ask(p: &BotParams) -> Result<Option<RouteAsk>, String> {
+    let Some(ways) = &p.route else {
+        if p.looped.is_some() || p.within.is_some() || p.stuck_seconds.is_some() {
+            return Err("loop, within and stuck_seconds go with a route".into());
+        }
+        return Ok(None);
+    };
+    if ways.is_empty() {
+        return Err("route is empty".into());
+    }
+    let within = p.within.unwrap_or(wire::WITHIN);
+    if !(within.is_finite() && within > 0.0) {
+        return Err(format!("within {within}: a distance over 0"));
+    }
+    let secs = p.stuck_seconds.unwrap_or(wire::STUCK_SECONDS);
+    if secs == 0 || secs > 3_600 {
+        return Err(format!("stuck_seconds {secs}: 1 to 3600"));
+    }
+    Ok(Some(RouteAsk {
+        ways: ways.clone(),
+        looped: p.looped.unwrap_or(false),
+        within,
+        window: secs * TICKS_PER_SECOND,
+    }))
 }
 
 /// What `p` asks for.
 pub fn want(p: &BotParams) -> Result<Want, String> {
     match p.on {
-        Some(true) => ask_for(p).map(Want::On),
+        Some(true) => Ok(Want::On(ask_for(p)?, route_ask(p)?)),
         _ if p.difficulty.is_some() || p.style.is_some() => {
             Err("difficulty and style go with on: true".into())
+        }
+        _ if p.route.is_some()
+            || p.looped.is_some()
+            || p.within.is_some()
+            || p.stuck_seconds.is_some() =>
+        {
+            Err("route, loop, within and stuck_seconds go with on: true".into())
         }
         Some(false) => Ok(Want::Off),
         None => Ok(Want::Read),
@@ -468,7 +596,7 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
                 turn_off("agent");
             }
         }
-        Want::On(ask) => {
+        Want::On(ask, route_ask) => {
             if !crate::superbounce_assist::tapped() {
                 return Err(unavailable(
                     "the pad tap is not in place (the superbounce-assist feature is off), so \
@@ -486,15 +614,30 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
                 ));
             }
             ctx.read_guest(view)?.map_err(unavailable)?;
-            turn_on(ask);
+            match route_ask {
+                None => turn_on(ask),
+                Some(r) => {
+                    let legs = ctx
+                        .read_guest(|m| agent::campaign_route::resolve(m, &r.ways))?
+                        .map_err(|e| invalid(format!("{}: {e}", wire::BOT)))?;
+                    let legs = legs.into_iter().map(route::Leg::from_resolved).collect();
+                    turn_on_route(ask, route::Route::new(legs, r.looped, r.within, r.window));
+                }
+            }
         }
     }
     Ok(serde_json::to_value(status()).expect("player.bot serialises"))
 }
 
+pub mod route;
+
 /// Adds the method to `agent`.
 pub fn install(agent: &agent::Agent) {
     agent.add_game_method(wire::BOT, Access::Act, bot);
+    engine::hs_runtime::on_cinematic(
+        "player.bot",
+        std::sync::Arc::new(|on| CINEMATIC.store(on, Ordering::Relaxed)),
+    );
 }
 
 #[cfg(test)]

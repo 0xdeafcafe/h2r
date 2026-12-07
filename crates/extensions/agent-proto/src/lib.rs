@@ -23,6 +23,7 @@ pub mod local_socket;
 pub const HOST_TCP_ENV: &str = "H2_HOST_AGENT_TCP";
 pub mod bot_bounce;
 pub mod bot_seats;
+pub mod campaign;
 pub mod cinematic;
 pub mod collision;
 pub mod debug;

@@ -222,6 +222,14 @@ by its XBE, never the game disc or `mappack.iso`) and `h1_store_import_tests`;
 | Shader stems | which `stem` templates in the shared maps cover Halo 1's shader types |
 | Pathfinding | generating pathfinding Halo 2's AI accepts |
 
+## Playing a level through
+
+`CAMPAIGN_SET=halo1 scripts/campaign-sweep` plays each converted level
+with a Clanker brain on the player's seat that fights the level's AI and
+walks the trigger volumes its scripts wait on (`campaign.route` into
+`player.bot`), and reports waypoints reached, skips, deaths, map ticks
+and gaps per level ([parity.md](../../h1-runtime/parity.md#campaign-sweep)).
+
 ## What's left
 
 | Item | State | Where |

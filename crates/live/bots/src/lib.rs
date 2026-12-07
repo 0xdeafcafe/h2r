@@ -594,6 +594,11 @@ impl pad_source::PadSource for Brain {
         true
     }
 
+    fn replan(&mut self) -> bool {
+        self.mind.invalidate_routes();
+        true
+    }
+
     fn order_view(&self) -> Option<mind::OrderView> {
         Some(self.mind.order_view())
     }
@@ -723,8 +728,9 @@ impl Brain {
         self.mind.set_firefight(ff);
         // A co-op campaign (crate::coop): the campaign's actors join the
         // others as enemies, the players' friends left out, and every
-        // player is a teammate. A fault reading actors leaves none.
-        let co = coop::current();
+        // player is a teammate. A fault reading actors leaves none. A
+        // campaign seat played alone (`coop::solo`) holds an empty one.
+        let co = coop::context_for(f.machine);
         if let (Some(_), Some(team)) = (&co, observation.perception.me.map(|me| me.team)) {
             let p = &mut observation.perception;
             if coop::read_enemies(f.guest, &mut p.others).is_err() {
