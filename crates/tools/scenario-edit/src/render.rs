@@ -31,6 +31,26 @@ pub const COLOR_FORMAT: wgpu::TextureFormat = Shading::Linear.target_format();
 /// the view the native passes draw through ([`Shading::Gamma`]).
 pub const UI_FORMAT: wgpu::TextureFormat = Shading::Gamma.target_format();
 
+/// The anisotropy clamp of the viewport's world samplers: the most wgpu
+/// takes, so a floor seen at a grazing angle keeps its detail.
+pub const SCENE_ANISOTROPY: u16 = 16;
+
+/// The viewport's world sampler: linear magnification, minification and
+/// mips (wgpu needs all three linear for anisotropy), `address` on both
+/// axes, [`SCENE_ANISOTROPY`].
+pub fn scene_sampler(label: &str, address: wgpu::AddressMode) -> wgpu::SamplerDescriptor<'_> {
+    wgpu::SamplerDescriptor {
+        label: Some(label),
+        address_mode_u: address,
+        address_mode_v: address,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: SCENE_ANISOTROPY,
+        ..Default::default()
+    }
+}
+
 /// A linear channel value as its sRGB encoding (for colours written
 /// through the plain view, [`Shading::Gamma`]).
 pub fn encode_srgb(c: f64) -> f64 {
@@ -1304,28 +1324,11 @@ impl Viewport {
         let additive = scene_pipeline("fs_additive", colour(F::One, F::One), false);
         let multiply = scene_pipeline("fs_multiply", colour(F::Dst, F::Zero), false);
         let double = scene_pipeline("fs_double", colour(F::Dst, F::Src), false);
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("scenario viewport"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
-            ..Default::default()
-        });
+        let sampler = device.create_sampler(&scene_sampler("scenario viewport", wgpu::AddressMode::Repeat));
         // The sky's horizon gradients are drawn clamped (their template
         // says so): repeated, their solid edge covers the whole dome.
-        let clamp_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("scenario viewport clamped"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
-            ..Default::default()
-        });
+        let clamp_sampler =
+            device.create_sampler(&scene_sampler("scenario viewport clamped", wgpu::AddressMode::ClampToEdge));
 
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -2469,6 +2472,25 @@ mod depth_tests {
         for shader in [super::SHADER, super::SCENE_SHADER] {
             assert!(shader.contains(&d24), "{d24}");
             assert!(shader.contains("floor((1.0 / clip.w) * (D24 * u.lens.z)) / D24"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod sampler_tests {
+    use super::*;
+
+    /// The world samplers are anisotropic, with the linear filters wgpu
+    /// requires for it, repeating or clamped as asked.
+    #[test]
+    fn the_scene_sampler_is_anisotropic_and_linear() {
+        for mode in [wgpu::AddressMode::Repeat, wgpu::AddressMode::ClampToEdge] {
+            let d = scene_sampler("t", mode);
+            assert_eq!(d.anisotropy_clamp, 16);
+            assert_eq!(d.mag_filter, wgpu::FilterMode::Linear);
+            assert_eq!(d.min_filter, wgpu::FilterMode::Linear);
+            assert_eq!(d.mipmap_filter, wgpu::MipmapFilterMode::Linear);
+            assert_eq!((d.address_mode_u, d.address_mode_v), (mode, mode));
         }
     }
 }

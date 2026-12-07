@@ -7,8 +7,9 @@
 //!   postprocess whose tag name reads as diffuse ([`bitmap_role`]), the
 //!   same rule as `cli::live_models` and `cli::live_looks` for the Live
 //!   site's level art (docs/live/live-server/art/live-art.md, "Textures").
-//! - Bitmaps are decoded by `assets::decode_image`, once each, shrunk to at
-//!   most [`MAX_TEXTURE`] a side, with a box-filtered mip chain.
+//! - Bitmaps are decoded by `assets::decode_image`, once each, at their own
+//!   size (shrunk only past [`MAX_TEXTURE`] a side, the device guard), with
+//!   a box-filtered mip chain.
 //! - Objects resolve through `tags::object` (object → `hlmt` → `mode`) and
 //!   draw each region's first permutation at its best LOD
 //!   (`RenderModelGeometry::default_sections`), in model space; the
@@ -86,8 +87,10 @@ pub fn shader_looks(
     Ok((builder.finish(), looks))
 }
 
-/// The largest side of an uploaded texture.
-pub const MAX_TEXTURE: u32 = 512;
+/// The largest side of an uploaded texture: a guard for the device's
+/// limit (wgpu's default is 8192), not a quality cap. Retail bitmaps are
+/// at most 1024 a side, so every one uploads at its own size.
+pub const MAX_TEXTURE: u32 = 4096;
 /// The mean linear brightness [`Image::lift_factor`] raises dark textures to.
 pub const LIFT_TARGET: f32 = 0.16;
 /// The most [`Image::lift_factor`] multiplies a texture by.
@@ -2922,6 +2925,11 @@ mod tests {
         assert_eq!(&h.rgba, &[0, 0, 0, 255, 200, 100, 50, 255]);
         let fit = image(1024, 256, |_, _| [1; 4]).fit(512);
         assert_eq!((fit.width, fit.height), (512, 128));
+        // The upload cap is a device guard: a texture above 512 keeps its size.
+        let big = image(2048, 1024, |_, _| [1; 4]).fit(MAX_TEXTURE);
+        assert_eq!((big.width, big.height), (2048, 1024));
+        let huge = image(8192, 2048, |_, _| [1; 4]).fit(MAX_TEXTURE);
+        assert_eq!((huge.width, huge.height), (4096, 1024));
         let chain = img.mip_chain();
         let sizes: Vec<_> = chain.iter().map(|i| (i.width, i.height)).collect();
         assert_eq!(sizes, [(4, 2), (2, 1), (1, 1)]);

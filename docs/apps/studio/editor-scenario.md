@@ -359,7 +359,8 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   converted map, is read from its bytes, never from the disc map its
   source names; a converted map's source names `shared`, whose bytes
   drew as noise, `app::tests::disc_converted_textures_decode_as_their_bases`),
-  shrunk to 512 a side, given a mip chain and
+  uploaded at their own size (shrunk only past `scene::MAX_TEXTURE`, 4096,
+  the device guard), given a mip chain and
   lifted when very dark (the game draws them under detail maps and
   lightmaps) where no lightmap lights them.
 - **Lightmaps.** A BSP is lit by its lightmap's **first** group when that
