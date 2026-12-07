@@ -733,9 +733,9 @@ mod tests {
         let own = bipd();
         let table = MovementTable::from_floats([1.0; 16]);
         let mut prepared = Prepared { bipd: Some(own.clone()), ..Prepared::default() };
-        assert_eq!(StepView::new(&mut f, &prepared).biped(o).unwrap().jump_velocity, own.jump_velocity, "its own, by default");
+        assert_eq!(StepView::new(&mut f, &prepared, MovementModel::Halo3, 0x1234).biped(o).unwrap().jump_velocity, own.jump_velocity, "its own, by default");
         prepared.numbers = Some(Arc::new(table.applied_to(&own)));
-        let read = StepView::new(&mut f, &prepared).biped(o).unwrap();
+        let read = StepView::new(&mut f, &prepared, MovementModel::Halo3, 0x1234).biped(o).unwrap();
         assert_eq!((read.jump_velocity, read.gravity_scale, read.stun_duration), (1.0, 1.0, 1.0));
         assert_eq!((read.radius, read.height_standing), (own.radius, own.height_standing), "the object's shape stays");
     }
@@ -1214,7 +1214,7 @@ mod tests {
         let (mut f, o) = standing(5.0);
         let mut steps = MovementSteps::default();
         steps.register(Arc::new(Placer));
-        assert!(block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234)));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234, None)));
         let p = core(&f, o, ObjectCore::POSITION);
         near(p[2], 7.0, 1e-6);
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 0.0, 60.0]);
@@ -1307,7 +1307,7 @@ mod tests {
         let (mut f, o) = standing(5.0);
         let mut steps = MovementSteps::default();
         steps.register(Arc::new(Asker { answer: Step::Ran }));
-        assert!(block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234)));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234, None)));
         assert_eq!(f.placed.len(), 1);
         let carried: Vec<_> = ASKED.iter().map(|r| (o, *r, 1)).collect();
         assert_eq!(f.requested, carried, "each once, in the order asked, after the one place");
@@ -1319,7 +1319,7 @@ mod tests {
         let (mut f, o) = standing(5.0);
         let mut steps = MovementSteps::default();
         steps.register(Arc::new(Asker { answer: Step::Unported("asked, then gave up") }));
-        assert!(!block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234)));
+        assert!(!block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234, None)));
         assert!(f.requested.is_empty() && f.placed.is_empty());
         assert!(!take_stepped(o));
     }

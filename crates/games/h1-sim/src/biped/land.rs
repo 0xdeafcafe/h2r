@@ -242,7 +242,7 @@ mod tests {
     #[test]
     fn a_fall_past_the_harmful_depth_hurts_by_how_far_past() {
         let mut b = biped();
-        let def = Definition { flags: 0, unit_flags: 0, moving_turning_speed: 0.0, stationary_turning: 0.0, jump_velocity: 0.0 };
+        let def = Definition { flags: 0, unit_flags: 0, moving_turning_speed: 0.0, stationary_turning: 0.0, jump_velocity: 0.0, flight: [0.0; 4], angular_maximum: [0.0; 2] };
         let g = Globals { falling: Some(Falling { terminal: 2.0, harmful: [0.2, 0.4] }), ..Globals::default() };
         let mut h = Hurt(Vec::new());
         fall(&mut b, &def, &g, 0.1, &mut h);
