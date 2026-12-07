@@ -16,10 +16,13 @@
 //!
 //! The move is a slide of a pill ([`sim_collision::pill`]) over two worlds:
 //! the convex hulls the collision world holds ([`BipedHost::step_hulls`]),
-//! swept exactly along their faces, and the level's structure and objects,
-//! which a host answers by rays only ([`BipedHost::step_ray`]): a ray from
-//! each sphere's centre along the move, a ray down from the lower one for
-//! the ground. A ray is not a sweep, so an edge or a corner the rays miss is
+//! swept exactly along their faces, and the level's structure and objects.
+//! A host that can ([`BipedHost::step_sweeps`]) has each sphere swept
+//! against them ([`sweep_sphere`], by conservative advancement on
+//! [`BipedHost::step_surface_near`]), so an edge or a corner is met. A host
+//! that cannot has rays only ([`BipedHost::step_ray`]): a ray from each
+//! sphere's centre along the move, a ray down from the lower one for the
+//! ground. A ray is not a sweep, so an edge or a corner the rays miss is
 //! missed (a named loss, not a fall back to Halo 2's physics).
 //!
 //! Halo 2's character physics does not run for an object the step moved:
@@ -32,7 +35,7 @@ use sim_collision::hulls::Hull;
 use sim_collision::pill::{self, Hit, Pill};
 use sim_tags::generated::Bipd;
 
-use super::{BipedHost, NONE, core, set_core, set_part, set_unit, unit};
+use super::{BipedHost, NONE, core, part, set_core, set_part, set_unit, unit};
 use crate::kinds::biped::tail;
 use crate::movement::{Kind, MovementModel};
 use crate::steps::{Contact, Contacts, Motion, MovementSteps, StepHost};
@@ -61,6 +64,47 @@ pub struct RayHit {
     pub normal: [f32; 3],
 }
 
+/// The speed, in world units a second, a full stick walks a biped when the
+/// host reads no animation root motion. Close to a Halo 2 run; the animation's
+/// own speed replaces it when a host reads one.
+pub const WALK_SPEED: f32 = 3.0;
+
+/// `[45dc6c]`: a frame's seconds (1/30), the sampler's step and the one
+/// speed that makes its answer a displacement per animation frame.
+const SECONDS_PER_FRAME: u32 = 0x0045_dc6c;
+
+/// The biped part's flag bit the unit's airborne state is (the animation
+/// reads it; [`Motion::unit_airborne`]).
+const UNIT_AIRBORNE: u8 = 1 << 2;
+
+/// `object`'s root motion for this tick, read from the animation Halo 2's
+/// own update left playing: the first channel of the animation block when it
+/// plays ([`Channel::plays`]), sampled by `1cbfd0` at its current frame.
+/// The answer is the displacement over the last animation frame (forward,
+/// left, up), the unit [`Motion::root_motion`] holds, so the walk, run and
+/// sneak speeds are the converted animations'. `None` when no animation
+/// plays (or the host cannot sample), and the caller falls back to
+/// [`WALK_SPEED`].
+pub async fn animation_root_motion<H: BipedHost + ?Sized>(host: &mut H, object: u32) -> Option<[f32; 3]> {
+    use crate::anim_channels::{Channel, block};
+    let offset = usize::try_from(core(host, object, ObjectCore::ANIMATION_MANAGER)).ok()?;
+    let channel = Channel(offset + block::CHANNELS[0]);
+    let (clip, frame) = {
+        let r = host.rec(object);
+        if !channel.plays(r) {
+            return None;
+        }
+        (r.body_u32(channel.0 + 4), f32::from_bits(r.body_u32(channel.0 + 0x1c)))
+    };
+    let frame_seconds = host.read32(SECONDS_PER_FRAME);
+    if frame_seconds == 0 {
+        return None;
+    }
+    let manager = host.body_addr(object).wrapping_add(offset as u32);
+    let time = (frame * f32::from_bits(frame_seconds)).to_bits();
+    host.root_sample(manager, clip, time, frame_seconds).await.map(|v| v.map(f32::from_bits))
+}
+
 /// Everything one tick of a step needs that is read asynchronously, read
 /// before the step runs.
 #[derive(Clone, Default)]
@@ -75,6 +119,9 @@ pub struct Prepared {
     pub root_motion: Option<[f32; 3]>,
     /// The world's gravity.
     pub gravity: Option<f32>,
+    /// The velocity of the ground object under the feet; `None` on static
+    /// ground.
+    pub ground_velocity: Option<[f32; 3]>,
 }
 
 fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -106,6 +153,65 @@ pub fn pill_of(bipd: &Bipd, origin: [f32; 3], crouch: f32) -> Pill {
     Pill::upright(origin, height, bipd.radius)
 }
 
+/// How far past a sphere's surface the sweep looks for the level, and so
+/// the most it advances through open space in one round.
+const LOOK: f32 = 0.25;
+/// The gap at which a sphere counts as touching what it swept into.
+const TOUCH: f32 = 2e-3;
+/// The least a sweep advances along or away from a surface it touches.
+const MIN_ADVANCE: f32 = 0.05;
+/// The rounds a sweep takes before it stops advancing (a move of a metre
+/// and a half along a surface it touches).
+const ROUNDS: usize = 32;
+
+/// A sphere of `radius` at `start` swept by `delta` against the level's
+/// structure and objects: where its centre stops (`fraction` of `delta`) and
+/// the unit normal of the surface it touches. It advances by the gap to the
+/// nearest surface ([`BipedHost::step_surface_near`] within `radius + LOOK`)
+/// until the gap closes, so the surface a ray along the centre misses (an
+/// edge, a corner) stops it. A sphere that touches a surface it is not
+/// moving into goes on. `None` for a clear move.
+pub async fn sweep_sphere<H: BipedHost>(host: &mut H, start: [f32; 3], delta: [f32; 3], radius: f32) -> Option<RayHit> {
+    let len = length(delta);
+    if len == 0.0 {
+        return None;
+    }
+    let dir = scale(delta, 1.0 / len);
+    let mut t = 0.0_f32;
+    let mut approaching = None;
+    for _ in 0..ROUNDS {
+        let center = add(start, scale(dir, t));
+        let Some(point) = host.step_surface_near(center, radius + LOOK).await else {
+            approaching = None;
+            if t >= len {
+                return None;
+            }
+            t = (t + LOOK).min(len);
+            continue;
+        };
+        let off = sub(center, point);
+        let dist = length(off);
+        if dist < 1e-6 {
+            // The centre is on the surface: no side to push to but back.
+            return Some(RayHit { fraction: t / len, normal: scale(dir, -1.0) });
+        }
+        let normal = scale(off, 1.0 / dist);
+        let gap = dist - radius;
+        let into = dot(dir, normal) < 0.0;
+        if into && gap <= TOUCH {
+            return Some(RayHit { fraction: t / len, normal });
+        }
+        approaching = into.then_some(normal);
+        if t >= len {
+            return None;
+        }
+        let step = if into { gap } else { gap.clamp(MIN_ADVANCE, LOOK) };
+        t = (t + step).min(len);
+    }
+    // Out of rounds while closing on a surface at a graze: it stops there.
+    approaching.map(|normal| RayHit { fraction: (t / len).min(1.0), normal })
+}
+
 /// The hulls' and the world's contacts of `pill` within `margin`: each hull
 /// face the pill touches, and the surface a ray down from the lower
 /// sphere's centre finds within the sphere's radius.
@@ -122,6 +228,17 @@ pub async fn contacts_of<H: BipedHost>(host: &mut H, pill: &Pill, margin: f32) -
             out.push(pill::Contact { point, normal: hit.normal, gap });
         }
     }
+    if out.is_empty() && host.step_sweeps() {
+        // The ray under the foot missed: the sphere may still rest on an
+        // edge or a corner.
+        if let Some(point) = host.step_surface_near(pill.bottom, reach).await {
+            let off = sub(pill.bottom, point);
+            let dist = length(off);
+            if dist > 1e-6 && dist - pill.radius <= margin {
+                out.push(pill::Contact { point, normal: scale(off, 1.0 / dist), gap: dist - pill.radius });
+            }
+        }
+    }
     out
 }
 
@@ -136,6 +253,16 @@ async fn nearest<H: BipedHost>(host: &mut H, hulls: Option<&[Hull]>, pill: &Pill
     let dir = scale(left, 1.0 / len);
     let reach = len + pill.radius;
     let from = if pill.bottom == pill.top { vec![pill.bottom] } else { vec![pill.bottom, pill.top] };
+    if host.step_sweeps() {
+        // Each sphere swept, not a ray from its centre.
+        for start in from {
+            let Some(hit) = sweep_sphere(host, start, left, pill.radius).await else { continue };
+            if best.is_none_or(|b| hit.fraction < b.fraction) {
+                best = Some(Hit { fraction: hit.fraction, normal: hit.normal });
+            }
+        }
+        return best;
+    }
     for start in from {
         let Some(hit) = host.step_ray(start, scale(dir, reach)).await else { continue };
         // A face the move runs into: the sphere's centre stops where its
@@ -211,9 +338,20 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
         }
         None => None,
     };
-    let root_motion = host.step_root_motion(object).await;
+    // A host that reads no animation walks the biped at `WALK_SPEED` times
+    // the stick (the unit's throttle: forward, left).
+    let root_motion = match host.step_root_motion(object).await {
+        some @ Some(_) => some,
+        None => {
+            let t = unit(host, object, UnitPart::THROTTLE);
+            Some([t[0] * WALK_SPEED / 30.0, t[1] * WALK_SPEED / 30.0, 0.0])
+        }
+    };
     let gravity = host.step_gravity();
-    Some(Prepared { bipd, pill, contacts, root_motion, gravity })
+    // A biped standing on something that moves is carried with it: the step
+    // adds the ground's velocity to the biped's.
+    let ground_velocity = host.step_ground_velocity(object).await.filter(|v| *v != [0.0; 3]);
+    Some(Prepared { bipd, pill, contacts, root_motion, gravity, ground_velocity })
 }
 
 /// The object's [`Motion`]: what the step reads of the body.
@@ -225,8 +363,7 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
 /// [`prepare`]. Left at the neutral value the match's globals would set,
 /// each a stated gap ([`crate::steps`] names the fields): the player's
 /// stun, full-speed and jump penalty and the air acceleration (`matg
-/// player_information`), the ground object's velocity, a player's jump
-/// cooldown, the unit's airborne bit.
+/// player_information`), a player's jump cooldown.
 pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motion {
     let flags = unit(host, object, UnitPart::FLAGS);
     let control = unit(host, object, UnitPart::CONTROL_FLAGS);
@@ -239,6 +376,7 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         up: core(host, object, ObjectCore::UP),
         ground_normal: kept_normal(host, object),
         root_motion: prepared.root_motion.unwrap_or([0.0; 3]),
+        unit_airborne: part(host, object, BipedPart::FLAGS) & UNIT_AIRBORNE != 0,
         crouch,
         crouch_held: flags & CROUCH_REQUEST != 0,
         crouching: crouch > 0.0,
@@ -247,6 +385,7 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         jump_hook: player,
         landing_speed: (landing > 0.0).then_some(landing),
         world_gravity: prepared.gravity,
+        ground_velocity: prepared.ground_velocity.unwrap_or([0.0; 3]),
         ..Motion::default()
     }
 }
@@ -266,13 +405,25 @@ pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared
     if before.landing_speed.is_some() {
         set_core(host, object, tail::SPEED, 0.0);
     }
+    // Halo 2's animation plays its airborne state while the unit's airborne
+    // bit is set: the biped is airborne when the step left it no ground.
+    if prepared.pill.is_some() {
+        let flags = part(host, object, BipedPart::FLAGS);
+        let flags = if after.ground_normal.is_none() { flags | UNIT_AIRBORNE } else { flags & !UNIT_AIRBORNE };
+        set_part(host, object, BipedPart::FLAGS, flags);
+    }
     let mut velocity = after.velocity;
     if let Some(pill) = prepared.pill {
         let delta = scale(velocity, TICK);
         let moved = slide(host, &pill, delta).await;
         let position = core(host, object, ObjectCore::POSITION);
         let travelled = sub(moved.pill.bottom, pill.bottom);
-        set_core(host, object, ObjectCore::POSITION, add(position, travelled));
+        let placed = add(position, travelled);
+        set_core(host, object, ObjectCore::POSITION, placed);
+        // Halo 2's character physics component follows the body, so its
+        // position never disagrees with the step's.
+        let (forward, up) = (core(host, object, ObjectCore::FORWARD), core(host, object, ObjectCore::UP));
+        host.step_place(object, placed, forward, up).await;
         if !moved.hits.is_empty() {
             velocity = scale(travelled, 1.0 / TICK);
         }
@@ -472,6 +623,68 @@ mod tests {
     }
 
     #[test]
+    fn a_host_with_no_root_motion_walks_the_biped_by_the_stick() {
+        let (mut f, o) = standing(0.0);
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let m = motion(&f, o, &p);
+        near(m.root_motion[0], WALK_SPEED / 30.0, 1e-6);
+        assert_eq!(m.root_motion[1], 0.0);
+        // No stick, no drive.
+        set_unit(&mut f, o, UnitPart::THROTTLE, [0.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        assert_eq!(motion(&f, o, &p).root_motion, [0.0; 3]);
+    }
+
+    /// A biped whose first animation channel plays a clip at a frame.
+    fn playing(frame: f32) -> (Fake, u32) {
+        let (mut f, o) = standing(0.0);
+        set_core(&mut f, o, ObjectCore::ANIMATION_MANAGER, 0x300);
+        f.write32(SECONDS_PER_FRAME, (1.0f32 / 30.0).to_bits());
+        let r = f.rec_mut(o);
+        r.set_body_u32(0x300, 0x1234_0001);
+        r.set_body_u32(0x304, 0x0003_0002);
+        r.set_body_u8(0x312, 1);
+        r.set_body_u32(0x31c, frame.to_bits());
+        (f, o)
+    }
+
+    #[test]
+    fn the_root_motion_is_the_playing_animations_sample() {
+        let (mut f, o) = playing(15.0);
+        f.sample = Some([0.05f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
+        let m = block_on(animation_root_motion(&mut f, o)).expect("a clip plays");
+        assert_eq!(m, [0.05, 0.0, 0.0]);
+        let call = f.sampled[0];
+        assert_eq!(call[0], f.body_addr(o) + 0x300);
+        assert_eq!(call[1], 0x0003_0002);
+        near(f32::from_bits(call[2]), 0.5, 1e-6);
+        assert_eq!(call[3], (1.0f32 / 30.0).to_bits());
+        // The tick's root motion is the sample, not the stick's walk.
+        f.root = None;
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        let channel_idle = {
+            f.rec_mut(o).set_body_u8(0x312, 0);
+            block_on(animation_root_motion(&mut f, o))
+        };
+        assert_eq!(channel_idle, None, "a channel that does not play carries no motion");
+    }
+
+    #[test]
+    fn a_step_that_leaves_no_ground_sets_the_airborne_bit_and_landing_clears_it() {
+        let (mut f, o) = standing(0.0);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let before = motion(&f, o, &p);
+        let up = Motion { ground_normal: None, ..before };
+        block_on(finish(&mut f, o, &p, &before, &up));
+        assert_eq!(part(&f, o, BipedPart::FLAGS) & UNIT_AIRBORNE, UNIT_AIRBORNE);
+        assert!(motion(&f, o, &p).unit_airborne);
+        let down = Motion { ground_normal: Some([0.0, 0.0, 1.0]), ..before };
+        block_on(finish(&mut f, o, &p, &before, &down));
+        assert_eq!(part(&f, o, BipedPart::FLAGS) & UNIT_AIRBORNE, 0);
+    }
+
+    #[test]
     fn a_host_with_no_world_prepares_nothing() {
         let mut f = Fake::default();
         let o = f.biped();
@@ -580,6 +793,69 @@ mod tests {
         assert!(f.rays.iter().all(|(_, d)| d[2] < 0.0), "every ray went down");
     }
 
+    /// A pill (feet at `origin`, 1.5 tall) moved by `delta` over the fake's
+    /// boxes, with the sphere sweep on or off.
+    fn slid_over(boxes: Vec<([f32; 3], [f32; 3])>, sweeps: bool, origin: [f32; 3], delta: [f32; 3]) -> pill::Moved {
+        let mut f = Fake::default();
+        // A floor far below, so the rays run and miss.
+        f.floor = Some(-100.0);
+        f.boxes = sweeps.then_some(boxes);
+        block_on(slide(&mut f, &Pill::upright(origin, 1.5, RADIUS), delta))
+    }
+
+    #[test]
+    fn a_sweep_stops_at_a_corner_the_rays_miss() {
+        // A wall from x = 1, its face from y = 0.2 on: the rays from the
+        // spheres' centres along +x (y = 0) pass it by; the sphere's
+        // surface (radius 0.3) meets its corner edge.
+        let wall = vec![([1.0, 0.2, -5.0], [2.0, 5.0, 5.0])];
+        let rays = slid_over(wall.clone(), false, [0.0; 3], [1.5, 0.0, 0.0]);
+        assert!(rays.hits.is_empty(), "the rays miss the corner");
+        near(rays.pill.bottom[0], 1.5, 1e-5);
+
+        let swept = slid_over(wall, true, [0.0; 3], [1.5, 0.0, 0.0]);
+        assert!(!swept.hits.is_empty(), "the sphere meets the corner");
+        let n = swept.hits[0].normal;
+        assert!(n[0] < -0.5 && n[1] < 0.0, "pushed back and off the wall: {n:?}");
+        assert!(swept.pill.bottom[0] < 1.0, "it stopped short of the wall's plane: {}", swept.pill.bottom[0]);
+        assert!(swept.pill.bottom[0] > 0.6, "and not far short: {}", swept.pill.bottom[0]);
+    }
+
+    #[test]
+    fn a_sweep_lands_on_a_ledge_edge_the_ray_down_misses() {
+        // A ledge whose top (z = 0) ends at x = 1; the pill is 0.1 past the
+        // edge, over nothing the ray below its centre can find.
+        let ledge = vec![([-5.0, -5.0, -1.0], [1.0, 5.0, 0.0])];
+        let rays = slid_over(ledge.clone(), false, [1.1, 0.0, 0.1], [0.0, 0.0, -0.3]);
+        assert!(rays.hits.is_empty());
+        near(rays.pill.bottom[2], 0.1 + RADIUS - 0.3, 1e-5);
+
+        let swept = slid_over(ledge, true, [1.1, 0.0, 0.1], [0.0, 0.0, -0.3]);
+        assert!(!swept.hits.is_empty(), "the sphere lands on the edge");
+        let n = swept.hits[0].normal;
+        assert!(n[2] > 0.8 && n[0] > 0.1, "a normal up and out from the edge: {n:?}");
+        assert!(swept.pill.bottom[2] > 0.2, "it did not fall through: {}", swept.pill.bottom[2]);
+    }
+
+    #[test]
+    fn a_sweep_does_not_stop_a_pill_walking_along_a_floor_it_touches() {
+        let floor = vec![([-5.0, -5.0, -1.0], [5.0, 5.0, 0.0])];
+        let moved = slid_over(floor, true, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]);
+        assert!(moved.hits.is_empty(), "{:?}", moved.hits);
+        near(moved.pill.bottom[0], 1.0, 1e-5);
+    }
+
+    #[test]
+    fn a_host_that_sweeps_finds_a_ground_contact_under_an_edge() {
+        let mut f = Fake::default();
+        f.floor = Some(-100.0);
+        f.boxes = Some(vec![([-5.0, -5.0, -1.0], [1.0, 5.0, 0.0])]);
+        let pill = Pill::upright([1.1, 0.0, 0.0], 1.5, RADIUS);
+        let contacts = block_on(contacts_of(&mut f, &pill, 0.05));
+        assert_eq!(contacts.len(), 1);
+        assert!(contacts[0].normal[2] > 0.8, "{:?}", contacts[0].normal);
+    }
+
     /// A step that reads the motion, walks forward at 1 a second and writes
     /// it back.
     struct Walker;
@@ -615,5 +891,67 @@ mod tests {
         assert_eq!(core(&f, o, ObjectCore::VELOCITY), [0.0, 1.0, 0.0]);
         assert!(take_stepped(o), "the post update is told");
         assert!(!take_stepped(o), "and only once");
+    }
+
+    /// A step that stands the biped still on its ground: its velocity is the
+    /// ground's.
+    struct Rider;
+
+    impl crate::steps::MovementStep for Rider {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo3
+        }
+        fn serves(&self, kind: Kind) -> bool {
+            kind == Kind::Biped
+        }
+        fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+            true
+        }
+        fn step(&self, _: Kind, object: u32, host: &mut dyn StepHost) -> Step {
+            let Some(mut m) = host.motion(object) else { return Step::Unported("no motion") };
+            m.velocity = m.ground_velocity;
+            host.set_motion(object, &m);
+            Step::Ran
+        }
+    }
+
+    #[test]
+    fn a_biped_on_a_moving_object_is_carried_by_its_velocity() {
+        let (mut f, o) = standing(5.0);
+        f.ground = Some([3.0, 0.0, 0.0]);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        assert_eq!(prepared.ground_velocity, Some([3.0, 0.0, 0.0]));
+        assert_eq!(motion(&f, o, &prepared).ground_velocity, [3.0, 0.0, 0.0]);
+
+        let mut steps = MovementSteps::default();
+        steps.register(Arc::new(Rider));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo3, o, 0x1234)));
+        let p = core(&f, o, ObjectCore::POSITION);
+        near(p[0], 3.0 / 30.0, 1e-6);
+        near(p[2], 5.0, 1e-6);
+        assert_eq!(core(&f, o, ObjectCore::VELOCITY), [3.0, 0.0, 0.0]);
+        take_stepped(o);
+    }
+
+    #[test]
+    fn static_ground_and_a_zero_velocity_carry_nothing() {
+        let (mut f, o) = standing(5.0);
+        assert_eq!(block_on(prepare(&mut f, o)).unwrap().ground_velocity, None);
+        f.ground = Some([0.0; 3]);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        assert_eq!(prepared.ground_velocity, None);
+        assert_eq!(motion(&f, o, &prepared).ground_velocity, [0.0; 3]);
+    }
+
+    #[test]
+    fn halo_2s_physics_component_is_moved_to_where_the_step_left_the_biped() {
+        let (mut f, o) = standing(5.0);
+        let prepared = block_on(prepare(&mut f, o)).unwrap();
+        let before = motion(&f, o, &prepared);
+        let after = Motion { velocity: [3.0, 0.0, -3.0], ..before };
+        block_on(finish(&mut f, o, &prepared, &before, &after));
+        let p = core(&f, o, ObjectCore::POSITION);
+        assert_eq!(f.placed, vec![(o, p)], "once, at the position the body now has");
+        near(p[0], 0.1, 1e-6);
     }
 }

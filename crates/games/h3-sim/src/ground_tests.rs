@@ -191,11 +191,24 @@ fn gravity_pulls_only_a_cut_change_and_lateral_damping_scales_the_horizontal() {
 }
 
 #[test]
-fn the_steep_case_and_moving_ground_are_not_ported() {
+fn the_steep_case_is_not_ported() {
     let m = motion([0.05, 0.0, 0.0], [0.0; 3]);
     assert_eq!(solve(&numbers(), &m, [1.5, 0.0, 0.0], 1.0, [1.0, 0.0, 0.0]), Err(STEEP));
-    let mut moving = Motion { ground_velocity: [1.0, 0.0, 0.0], ..m };
-    assert_eq!(tick(&numbers(), &mut moving, UP), Err(MOVING_GROUND));
+}
+
+#[test]
+fn a_biped_on_moving_ground_is_carried_with_it() {
+    let n = numbers();
+    // Walking on moving ground, the biped moving with it: the velocity
+    // relative to the ground is what the static solve gives, plus the
+    // ground's.
+    let ground = [3.0, -1.0, 0.0];
+    let walk = [0.05, 0.0, 0.0];
+    let mut from_rest = Motion { ground_velocity: ground, ..motion(walk, ground) };
+    let mut free = motion(walk, [0.0; 3]);
+    tick(&n, &mut from_rest, UP).unwrap();
+    tick(&n, &mut free, UP).unwrap();
+    near3(from_rest.velocity, [0, 1, 2].map(|i| free.velocity[i] + ground[i]), 1e-5);
 }
 
 #[test]

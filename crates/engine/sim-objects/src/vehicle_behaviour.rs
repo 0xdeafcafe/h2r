@@ -39,6 +39,51 @@ pub struct Tick {
     pub power: f32,
     /// The boost's fraction while boosting, `None` otherwise.
     pub boost: Option<f32>,
+    /// The vertical control of a vehicle that rises on input (the pilot's
+    /// lift input, `body +0x1b8`), `None` for one that does not.
+    pub rise: Option<Rise>,
+    /// Where the driver aims, `None` when nothing drives or the aim is
+    /// degenerate.
+    pub aim: Option<Aim>,
+}
+
+/// The driver's aim against the body.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Aim {
+    /// Radians about the body's up from its forward to the driver's
+    /// desired aim (the unit's `desired_aim`), positive turning left.
+    pub yaw_error: f32,
+}
+
+/// A rising vehicle's vertical state for a tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rise {
+    /// The lift input, -1..1.
+    pub input: f32,
+    /// The body's height: the world z of its root.
+    pub height: f32,
+    /// Gravity's acceleration along z, negative (world units a second squared).
+    pub gravity: f32,
+}
+
+/// The [`Aim`] of a desired aim vector against a body's `forward` and `up`:
+/// both are flattened onto the plane across `up`, and the error is the signed
+/// angle between them (positive turning left). `None` when either is too
+/// short to have a direction there.
+pub fn aim_error(aim: [f32; 3], forward: [f32; 3], up: [f32; 3]) -> Option<Aim> {
+    fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+        a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+    }
+    fn flat(v: [f32; 3], up: [f32; 3]) -> [f32; 3] {
+        let k = dot(v, up);
+        [v[0] - up[0] * k, v[1] - up[1] * k, v[2] - up[2] * k]
+    }
+    let (a, f) = (flat(aim, up), flat(forward, up));
+    if dot(a, a) < 1.0e-6 || dot(f, f) < 1.0e-6 {
+        return None;
+    }
+    let cross = [f[1] * a[2] - f[2] * a[1], f[2] * a[0] - f[0] * a[2], f[0] * a[1] - f[1] * a[0]];
+    Some(Aim { yaw_error: dot(cross, up).atan2(dot(f, a)) })
 }
 
 /// A game's behaviours for the vehicles whose definitions it claims.

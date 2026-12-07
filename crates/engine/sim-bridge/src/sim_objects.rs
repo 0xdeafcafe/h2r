@@ -79,6 +79,7 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let machine = crate::sim_machine::REPLACED.iter().map(|p| (p.base, crate::sim_machine::LABEL));
     let slots = crate::sim_device_slots::REPLACED.iter().map(|p| (p.base, crate::sim_device_slots::LABEL));
     let device_use = crate::sim_device_use::REPLACED.iter().map(|p| (p.base, crate::sim_device_use::LABEL));
+    let grenade = crate::sim_grenade::REPLACED.iter().map(|p| (p.base, crate::sim_grenade::LABEL));
     let mover = crate::sim_mover_record::REPLACED.iter().map(|p| (p.base, crate::sim_mover_record::LABEL));
     let units = crate::sim_units::REPLACED.iter().map(|p| (p.base, crate::sim_units::LABEL));
     let unit_leaves = crate::sim_units::leaves::REPLACED.iter().map(|p| (p.base, crate::sim_units::leaves::LABEL));
@@ -95,7 +96,7 @@ pub fn typed(entry: u32) -> Option<&'static str> {
     let projectile_leaves = crate::sim_projectile_leaves::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_leaves::LABEL));
     let projectile_tree = crate::sim_projectile_tree::REPLACED.iter().map(|p| (p.base, crate::sim_projectile_tree::LABEL));
     let weapon_fire = crate::sim_weapon_fire::REPLACED.iter().map(|p| (p.base, crate::sim_weapon_fire::LABEL));
-    projectile.chain(units).chain(unit_leaves).chain(after_root).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(slots).chain(device_use).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).chain(weapon_fire).find(|&(base, _)| base == entry).map(|(_, label)| label)
+    projectile.chain(units).chain(unit_leaves).chain(after_root).chain(leaves).chain(biped).chain(creature).chain(vehicle).chain(item).chain(weapon).chain(scenery).chain(device).chain(machine).chain(slots).chain(device_use).chain(grenade).chain(mover).chain(damage).chain(weapon_leaves).chain(damage_leaves).chain(walks).chain(weapon_writers).chain(damage_appliers).chain(projectile_leaves).chain(projectile_tree).chain(weapon_fire).find(|&(base, _)| base == entry).map(|(_, label)| label)
 }
 
 /// Whether a body owns `addr`, so the per-function port there stands down.
@@ -124,6 +125,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_machine::install(b);
     crate::sim_device_slots::install(b);
     crate::sim_device_use::install(b);
+    crate::sim_grenade::install(b);
     crate::sim_ai_entries::install(b);
     crate::sim_mover_record::install(b);
     crate::sim_damage_update::install(b);
@@ -135,6 +137,7 @@ pub(crate) fn install(b: &mut Builder) {
     crate::sim_projectile_leaves::install(b);
     crate::sim_projectile_tree::install(b);
     crate::sim_weapon_fire::install(b);
+    crate::sim_melee::install(b);
     install_events(b);
     install_curve_arm(b);
     // The arms' data and counters are the map's: a new map starts over.
@@ -593,6 +596,7 @@ mod tests {
             .chain(&crate::sim_machine::REPLACED)
             .chain(&crate::sim_device_slots::REPLACED)
             .chain(&crate::sim_device_use::REPLACED)
+            .chain(&crate::sim_grenade::REPLACED)
             .chain(&crate::sim_mover_record::REPLACED)
             .chain(&crate::sim_damage_update::REPLACED)
             .chain(&crate::sim_weapon_leaves::REPLACED)
