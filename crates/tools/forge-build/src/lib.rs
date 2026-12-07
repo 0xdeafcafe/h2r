@@ -4,6 +4,10 @@
 //! through scenario-edit's writer.
 #![forbid(unsafe_code)]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 mod areas;
 pub mod blockout;
 pub mod bodies;

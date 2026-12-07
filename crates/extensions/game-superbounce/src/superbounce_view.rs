@@ -210,7 +210,7 @@ pub const TRACKER_RADIUS: f32 = 41.5;
 pub const BLIP_RADIUS: f32 = 35.0;
 pub const RIM_RADIUS: f32 = 38.5;
 /// `hudg +0x290`: the motion sensor's range, world units
-/// (`crates/formats/tags/src/defs/hudg.txt`, as the bots' radar reads it).
+/// (`crates/formats/tag-defs-data/defs/hudg.txt`, as the bots' radar reads it).
 pub const HUDG_RADAR_RANGE: u32 = 0x290;
 /// The range when the `hudg` cannot be read: 25 m.
 pub const TRACKER_RANGE_FALLBACK: f32 = 25.0 / METRES_PER_UNIT;

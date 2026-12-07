@@ -62,6 +62,8 @@ workspace_test(
     deps = [
         "//build/third-party/rust:anyhow",
         "//crates/formats/content-hash:content-hash",
+        "//crates/formats/tag-defs-data:tag-defs-data",
+        "//crates/formats/tags:tags",
         "//crates/formats/xiso:xiso",
         "//crates/games/h1-assets:h1-assets",
         "//crates/games/h1-contract:h1-contract",

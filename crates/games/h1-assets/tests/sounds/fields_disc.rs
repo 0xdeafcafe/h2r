@@ -7,6 +7,9 @@
 //!     cargo test -p h1sounds --release --test fields_disc -- --ignored --nocapture
 //! ```
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use tags::bytes::i16_at;
 use std::collections::BTreeMap;
 use std::io::{BufReader, Cursor};

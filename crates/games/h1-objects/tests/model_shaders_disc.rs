@@ -737,7 +737,7 @@ fn bloodgulch_assault_rifle_counter_shows_the_rounds_loaded() {
 fn bloodgulch_leaves_cut_their_depth_out_by_the_leaf_alpha() {
     use std::collections::HashSet;
     use tags::defs::{Target, Val};
-    use tags::material::{ShaderLibrary, TextureSource};
+    use tags_material::{ShaderLibrary, TextureSource};
     let h1 = h1_map("bloodgulch");
     let mut base_map = h2_map("coagulation");
 

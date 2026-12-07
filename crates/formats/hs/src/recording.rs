@@ -250,7 +250,7 @@ pub fn walk(game: Game, control_version: u8, stream: &[u8]) -> Result<Walk, Walk
 /// The scenario field holding the recordings block (count, address).
 const BLOCK: usize = 0x110;
 /// The bytes of a `recorded_animation` element
-/// (`tags/src/defs/recorded_animation.txt`).
+/// (`tag-defs-data/defs/recorded_animation.txt`).
 pub const ELEMENT: usize = 0x34;
 /// Most recordings a block may claim. A sanity bound, not an engine limit.
 pub const MAX_RECORDINGS: usize = 1024;

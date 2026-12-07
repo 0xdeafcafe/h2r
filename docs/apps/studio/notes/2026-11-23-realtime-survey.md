@@ -17,7 +17,7 @@ list is every `group` line of `crates/formats/tags/src/schema/layouts.txt`
 
 ```sh
 rg '^group' crates/formats/tags/src/schema/layouts.txt | awk '{print $2}'
-rg -c 'applies=' crates/formats/tags/src/defs/*.txt        # only shad.txt: 3
+rg -c 'applies=' crates/formats/tag-defs-data/defs/*.txt        # only shad.txt: 3
 rg -n 'ShaderLibrary::read' crates/extensions/game/src     # 9 native loaders, all from the file
 rg -n 'native_edits' crates/extensions/game/src -l         # hot_glue, world and objects glue only
 rg -n 'world_rev \+= 1' crates/tools/scenario-edit/src/session.rs
@@ -44,7 +44,7 @@ engine contracts across several subsystems.
    `native_map::open_resolved` reads the `Map` from the plain file
    (`crates/extensions/game-core/src/native_map.rs:181-190`) and puts the raw
    overlay only on the `ResourceFiles` (`:191-199`). Every native loader
-   reads shaders through `tags::material::ShaderLibrary::read(map)`
+   reads shaders through `tags_material::ShaderLibrary::read(map)`
    (world `native_world_glue.rs:1300`, materials
    `native_world_materials.rs:89`, objects `native_objects_glue.rs:1084`,
    first person `native_first_person_load.rs:228`, fog

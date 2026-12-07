@@ -1,6 +1,6 @@
 //! The animated pixel-constant writer at `0x000176a0`.
 
-use tags::material::{engine_scalar, ResolvedImplementation, BYTE_SCALE, CHANNEL_MASKS};
+use tags_material::{engine_scalar, ResolvedImplementation, BYTE_SCALE, CHANNEL_MASKS};
 
 /// Merge the animation after the instance and engine colour writes. The
 /// fragment selector and offset have already been resolved in the material.

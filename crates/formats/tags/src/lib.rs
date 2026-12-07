@@ -56,8 +56,6 @@ pub mod anim_sample;
 pub mod anim_write;
 /// Object family (`obje` subtypes, `hlmt`, `itmc`, `vehc`); see `docs/formats/tags/objects.md`.
 pub mod object;
-/// Materials resolved from `shad` tags into ordered, ready-to-draw passes.
-pub mod material;
 /// Shader instances, templates and passes (`shad`, `stem`, `spas`); see
 /// `docs/formats/tags/shader-instances.md`.
 pub mod shader;

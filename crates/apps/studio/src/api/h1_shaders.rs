@@ -8,7 +8,7 @@
 use map::{FourCC, TagId};
 use super::h1_look::{self, Summary};
 use serde_json::{Value, json};
-use tags::material::H1Group;
+use tags_material::H1Group;
 
 use super::checks::{Finding, Severity};
 use crate::App;

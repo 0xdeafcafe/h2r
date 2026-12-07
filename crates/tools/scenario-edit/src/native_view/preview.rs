@@ -228,14 +228,14 @@ pub const NOTHING_TO_DRAW: &str = "This model has no parts the preview can draw.
 /// zero, ignoring engine defaults and palettised normal maps, as Live's
 /// model exporter does in `live_basemap::base_map`.
 fn bound_base_map<R: Read + Seek>(
-    map: &mut Map<R>, library: &mut tags::material::ShaderLibrary, shader: TagId,
+    map: &mut Map<R>, library: &mut tags_material::ShaderLibrary, shader: TagId,
 ) -> Option<(TagId, usize)> {
     let material = library.material(shader, None).ok()?;
     material.layers.iter().filter(|l| l.lod == 0)
         .flat_map(|l| &l.passes)
         .filter_map(|p| p.implementations.first()?.textures[0])
         .find_map(|stage| {
-            let tags::material::TextureSource::Bitmap { bitmap, image, .. } = stage.source else {
+            let tags_material::TextureSource::Bitmap { bitmap, image, .. } = stage.source else {
                 return None;
             };
             let name = map.tag(bitmap).ok()?.name.as_deref()?;
@@ -271,7 +271,7 @@ fn finish<R: Read + Seek>(
         let picture = geo.materials.get(usize::from(m)).and_then(|material| {
             let shader = material.shader.id;
             let surface = load::base_map(map, shader).map(|id| (id, 0)).or_else(|| {
-                let lib = library.get_or_insert_with(|| tags::material::ShaderLibrary::read(map).ok());
+                let lib = library.get_or_insert_with(|| tags_material::ShaderLibrary::read(map).ok());
                 bound_base_map(map, lib.as_mut()?, shader)
             })?;
             load::decode_image(map, files, surface.0, surface.1)

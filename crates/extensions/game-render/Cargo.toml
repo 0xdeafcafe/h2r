@@ -70,6 +70,7 @@ level-packs.workspace = true
 content.workspace = true
 # The controller-speaker sound index reads the player's map files (pad_speaker).
 tags.workspace = true
+tags-material.workspace = true
 hs.workspace = true
 sim-state.workspace = true
 map.workspace = true

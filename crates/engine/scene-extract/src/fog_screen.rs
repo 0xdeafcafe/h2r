@@ -182,7 +182,7 @@ impl GuestMemory for ScreenMemory<'_> {
 }
 
 /// Element 0 of a `sky `'s third fog block (`+0x58`, stride `0x10`,
-/// `block_58` in `crates/formats/tags/src/defs/sky_.txt`): a colour and a
+/// `block_58` in `crates/formats/tag-defs-data/defs/sky_.txt`): a colour and a
 /// scalar, as the tag stores them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct SkyTint {

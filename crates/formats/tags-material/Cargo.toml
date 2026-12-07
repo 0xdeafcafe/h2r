@@ -1,0 +1,18 @@
+[package]
+name = "tags-material"
+description = "Materials resolved from `shad` tags into ordered, ready-to-draw passes"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["formats/tags/shader-instances.md"]
+status = "done"
+
+[dependencies]
+map.workspace = true
+tags.workspace = true
+
+[lints]
+workspace = true

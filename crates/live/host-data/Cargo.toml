@@ -33,6 +33,8 @@ default = ["firefight"]
 firefight = ["dep:firefight-kit"]
 
 [dev-dependencies]
+tag-defs-data.workspace = true
+tags.workspace = true
 # An invented map the kit builds on.
 firefight-kit = { path = "../../tools/firefight-kit", features = ["testkit"] }
 

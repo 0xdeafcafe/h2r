@@ -71,7 +71,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let materials: Vec<u16> = world.transparents.iter().map(|t| t.material).collect::<BTreeSet<_>>().into_iter().collect();
     let mut pools = BTreeSet::new();
     if !materials.is_empty() {
-        if let Ok(mut lib) = tags::material::ShaderLibrary::read(map) {
+        if let Ok(mut lib) = tags_material::ShaderLibrary::read(map) {
             let rasterizer = map.tags().iter().find(|tag| tag.group.0 == *b"matg")
                 .and_then(|tag| tag.location)
                 .and_then(|loc| crate::native_lights_glue::matg_rasterizer_bitmap(

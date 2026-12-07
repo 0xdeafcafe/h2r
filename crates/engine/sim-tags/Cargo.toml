@@ -17,5 +17,8 @@ sim-core.workspace = true
 # (`tags::rustgen`).
 tags.workspace = true
 
+[dev-dependencies]
+tag-defs-data.workspace = true
+
 [lints]
 workspace = true

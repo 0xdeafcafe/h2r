@@ -122,6 +122,7 @@ workspace_test(
         "//crates/formats/host-dirs:host-dirs",
         "//crates/formats/map:map",
         "//crates/formats/movies:movies",
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
         "//crates/formats/xiso:xiso",
         "//crates/games/h1-assets:h1-assets",

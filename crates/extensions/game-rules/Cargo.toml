@@ -60,6 +60,7 @@ gpu = ["game-core/gpu", "desktop-runtime"]
 rules = ["game-core/rules", "dep:rules"]
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # Core's shared test helpers for the rules modules' tests.
 game-core = { path = "../game-core", default-features = false, features = ["testing"] }
 

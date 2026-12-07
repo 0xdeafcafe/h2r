@@ -23,6 +23,7 @@ tags.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # The invented map the block-out pieces build on.
 content-kit = { path = "../content-kit", features = ["fixture"] }
 # The bots' teleporter reader, to check a link is one the generator pairs.

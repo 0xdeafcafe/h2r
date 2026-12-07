@@ -816,11 +816,11 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
 
 /// Whether shader `shader` is built from one of the `edited` tags (matched
 /// by index): it is one, or its material uses one
-/// (`tags::material::Material::uses`). A shader that no longer resolves
+/// (`tags_material::Material::uses`). A shader that no longer resolves
 /// counts as built from them: the edit may be what broke it. Each answer
 /// is kept in `known`.
 pub(crate) fn shader_edited(
-    lib: &mut tags::material::ShaderLibrary,
+    lib: &mut tags_material::ShaderLibrary,
     known: &mut HashMap<TagId, bool>,
     edited: &[TagId],
     shader: TagId,
@@ -860,7 +860,7 @@ fn edited_materials(shaders: &[TagId], edited: &mut dyn FnMut(TagId) -> bool) ->
 fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), String> {
     let Some((device, queue)) = ready.upload_device.as_ref() else { return Ok(()) };
     let (mut map, mut files) = crate::native_map::open(&key.map).map_err(|e| format!("the map does not open: {e}"))?;
-    let mut lib = tags::material::ShaderLibrary::read(&mut map).map_err(|e| format!("the shader tags do not read ({e})"))?;
+    let mut lib = tags_material::ShaderLibrary::read(&mut map).map_err(|e| format!("the shader tags do not read ({e})"))?;
     let edited: Vec<TagId> = tags.iter().map(|&t| TagId(t)).collect();
     let mut known = HashMap::new();
     let affected = edited_materials(&ready.layer3.shaders, &mut |s| shader_edited(&mut lib, &mut known, &edited, s));
@@ -2191,7 +2191,7 @@ fn sun_cutouts<R: std::io::Read + std::io::Seek>(
     world: &World,
 ) -> HashMap<u16, Arc<native_render::sun_casters::Cutout>> {
     let mut out = HashMap::new();
-    let mut lib = match tags::material::ShaderLibrary::read(map) {
+    let mut lib = match tags_material::ShaderLibrary::read(map) {
         Ok(lib) => lib,
         Err(e) => {
             logging::gap!((), "sun cascades: the shader tags do not read ({e}); the structure casts solid");
@@ -2454,15 +2454,15 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
     if let Some(only) = only {
         materials.retain(|m| only.contains(m));
     }
-    let mut lib = match tags::material::ShaderLibrary::read(map) {
+    let mut lib = match tags_material::ShaderLibrary::read(map) {
         Ok(l) => l,
         Err(e) => {
             refused.insert(format!("the shader tags do not read ({e})"), materials);
             return out;
         }
     };
-    let normalization = lib.rasterizer_datum(tags::material::RASTERIZER_NORMALIZATION);
-    let default_texture = lib.rasterizer_datum(tags::material::RASTERIZER_DEFAULT);
+    let normalization = lib.rasterizer_datum(tags_material::RASTERIZER_NORMALIZATION);
+    let default_texture = lib.rasterizer_datum(tags_material::RASTERIZER_DEFAULT);
     let mut dimensions = HashMap::new();
     // Each material at level 0, then at each later shader level whose
     // layer mask draws layer 3 (queued from level 0's template read): a
@@ -2482,7 +2482,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         // draws through the look in the world pass (`h1_render::world::install`);
         // a placement of it and a part the look cannot read stay on the
         // guest, said by name.
-        if let Ok(tags::material::Drawn::Halo1 { group, tag }) = lib.drawn(shader) {
+        if let Ok(tags_material::Drawn::Halo1 { group, tag }) = lib.drawn(shader) {
             let look = h1_render::look::placeholder(group, tag, h1_render::look::Origin::World, false);
             let mut any = false;
             let mut reasons = BTreeMap::<String, usize>::new();
@@ -2588,7 +2588,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         let slot = native_render::world::level_material(m, level).unwrap_or(m);
         let properties = native_render::layer_pass::instance_properties(&lib, shader);
         let implementation = layer3.implementations[usize::from(m)];
-        let selection = tags::material::PassSelection { lod: level.into(), layer: look::LIGHTMAP_LAYER, pass: 0, implementation };
+        let selection = tags_material::PassSelection { lod: level.into(), layer: look::LIGHTMAP_LAYER, pass: 0, implementation };
         let pass = lib.shader(shader).map_err(|e| format!("material: {e}"))
             .and_then(|s| {
                 // The flagged draw skips the bucket bind and runs the sorted
@@ -2596,7 +2596,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 if implementation == 1 && s.raw[0x16] & 1 != 0 {
                     return Err("vertex-lit shader requires sorted BSP parameter setup".to_owned());
                 }
-                let inputs = tags::material::EngineInputs::for_shader(&s);
+                let inputs = tags_material::EngineInputs::for_shader(&s);
                 let pass = lib.selected_implementation(shader, selection, Some(&inputs), None)
                     .map_err(|e| format!("material: {e}"))?;
                 look::selected_bsp_pass_sampled(&pass, &inputs, normalization, default_texture, &properties, true)

@@ -82,6 +82,7 @@ workspace_test(
         "//crates/formats/hs:hs",
         "//crates/formats/map:map",
         "//crates/formats/pathfind:pathfind",
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
         "//crates/games/h1-assets:h1-assets",
         "//crates/games/h1-campaign:h1-campaign",

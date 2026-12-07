@@ -1,5 +1,5 @@
 //! An implementation's engine-driven render and texture-stage states
-//! (`tags::material::EngineState`, docs/formats/tags/shader-instances.md) as
+//! (`tags_material::EngineState`, docs/formats/tags/shader-instances.md) as
 //! the native pass's state, for one draw's engine inputs.
 //!
 //! The draw sets the implementation's render states on entry
@@ -36,7 +36,7 @@
 use gfx::state::RenderStateType;
 use gfx::xdk::{HALO2_BUILD, RenderStateTable};
 use std::collections::HashMap;
-use tags::material::{
+use tags_material::{
     EngineInputs, EngineState, EngineStateKind, EngineStateSource, INSTANCE_SCALARS, ResolvedImplementation, engine_states,
 };
 use tags::shader::{RenderStateValue, StageStates};
@@ -164,7 +164,7 @@ fn fog_on(states: &[RenderStateValue]) -> bool {
 pub(crate) mod tests {
     use super::*;
     use map::TagId;
-    use tags::material::{InputReads, Origin, Register};
+    use tags_material::{InputReads, Origin, Register};
     use tags::shader::ExternalBinding;
 
     /// A synthetic implementation with `render` static states and

@@ -28,7 +28,9 @@ crate needs another it depends on it directly (`tags` on `map`, `asf` on
 | [rules](rules/) | Scripted game types: the rules language, verified IR, capabilities and VM |
 | [settings](settings/) | Host settings as a schema, one store, one writer for `settings.toml` |
 | [shaders](shaders/) | NV2A vertex microcode and register combiners to WGSL |
+| [tag-defs-data](tag-defs-data/) | The checked-in tag definition files, installed into `tags` at startup |
 | [tags](tags/) | Tag definitions, codecs, repository and owned domain types |
+| [tags-material](tags-material/) | Materials resolved from `shad` tags into ready-to-draw passes |
 | [ui-raster](ui-raster/) | The UI preview's canvas and dialog blur |
 | [variants](variants/) | Game variants: the 0x130-byte record, schema, saved files, editor state |
 | [vr-grip](vr-grip/) | The VR grip document and the `vr.grip` calls' wire types |

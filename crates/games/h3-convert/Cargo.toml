@@ -30,6 +30,7 @@ h1-map = { path = "../h1-map" }
 h1-objects = { path = "../h1-objects" }
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # The disc tier's offline picture of Guardian through the Halo 3 family
 # (render_tests.rs).
 native-render = { path = "../../engine/native-render" }

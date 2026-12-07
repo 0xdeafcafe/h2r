@@ -1422,7 +1422,7 @@ mod tests {
         let mut unused = copy.clone();
         unused.dims[0] = None;
         assert_eq!(check_order([(&unused, into, none)]), Ok(()));
-        unused.constants.vertex.push((tags::material::EngineVertexConstant {
+        unused.constants.vertex.push((tags_material::EngineVertexConstant {
             bank: 0, reg: 2, mode: 5, stage: 1, source: 0,
         }, 1));
         assert_eq!(check_order([(&unused, into, none)]), Err(ScreenRefused::Attachment(0)));
@@ -1709,7 +1709,7 @@ mod tests {
     /// sizes into the vertex constants that read a stage's size.
     #[test]
     fn a_calls_values_and_its_targets_sizes_go_in() {
-        use tags::material::{EngineVertexConstant, VectorBinding, VectorTarget};
+        use tags_material::{EngineVertexConstant, VectorBinding, VectorTarget};
         let mut p = program([ScreenStage::Engine(5), ScreenStage::Engine(3), E, E]);
         let drawn = Drawn { target1: Some((320, 240)), ..Default::default() };
         assert_eq!(stage_sizes(&p, (640, 480), &drawn), [(640, 480), (320, 240), (0, 0), (0, 0)]);

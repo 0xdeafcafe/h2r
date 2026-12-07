@@ -124,7 +124,7 @@ such as the bolt bodies of the plasma pistol, needler, Covenant turrets
 and Sentinel Enforcer rockets, and the Pelican, Phantom, Spectre and
 Wraith thrusters and vents, binds the rasterizer data's glow
 (`[[0x00485a80] + 0x34]`, `rasterizer\glow`,
-`tags::material::RASTERIZER_GLOW`) through `0x00014480`. Both wrap the
+`tags_material::RASTERIZER_GLOW`) through `0x00014480`. Both wrap the
 image (word 2) by the bitmap's image count (`bitm +0x44`, `idiv`, so the
 remainder keeps the image's sign). Tests: `native_billboards::tests`
 (`a_layer_with_no_bitmap_draws_the_rasterizers_glow`,

@@ -17,7 +17,7 @@ use native_render::look;
 use native_render::screen_look::{
     SCREEN_CLASSIFICATION, ScreenProgram, ScreenStage, TEMPLATE_LAYER, compile_screen, screen_look,
 };
-use tags::material::{EngineVertexConstant, Material, ShaderLibrary, engine_vertex_constants};
+use tags_material::{EngineVertexConstant, Material, ShaderLibrary, engine_vertex_constants};
 
 use crate::native_world_glue::decode_image;
 
@@ -192,7 +192,7 @@ pub fn load<R: std::io::Read + std::io::Seek>(map: &mut Map<R>, files: &mut asse
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tags::material::{EngineInputs, InputReads, ResolvedImplementation, ResolvedLayer, ResolvedPass};
+    use tags_material::{EngineInputs, InputReads, ResolvedImplementation, ResolvedLayer, ResolvedPass};
 
     fn implementation(index: usize) -> ResolvedImplementation {
         ResolvedImplementation {

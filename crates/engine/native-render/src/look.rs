@@ -1,6 +1,6 @@
 //! A world material's layer-3 pass as the game draws it: the pass
 //! implementation, its vertex program and pixel shader definition, stage
-//! textures, sampler states and instance constants, from `tags::material`
+//! textures, sampler states and instance constants, from `tags_material`
 //! (docs/formats/tags/shader-instances.md). The native pass runs these through
 //! `shaders` instead of a program of ours (docs/engine/native-render/world/native-world.md,
 //! "What a world pass reads"). A material that does not fit the rules here
@@ -9,7 +9,7 @@
 use std::io::{Read, Seek};
 
 use map::{Map, TagId};
-use tags::material::{EngineInputs, Material, Origin, Register, ResolvedImplementation, TextureSource};
+use tags_material::{EngineInputs, Material, Origin, Register, ResolvedImplementation, TextureSource};
 use tags::shader::{Metadata, PSDEF_SIZE, StageStates};
 
 use crate::engine_states::{EngineStateRefusal, apply_static};
@@ -137,7 +137,7 @@ pub struct WorldPass {
     pub look: PassLook,
     pub state: PassState,
     /// Effective writes that take their dimensions from target 1.
-    pub texaccum_dimensions: Vec<(tags::material::EngineVertexConstant, u8)>,
+    pub texaccum_dimensions: Vec<(tags_material::EngineVertexConstant, u8)>,
     /// The implementation does not set `CULLMODE`: the pass culls as the
     /// device does when layer 3 is drawn (`crate::program::InheritedCull`),
     /// and nothing where that is not known (`state`'s cull is `None`).
@@ -195,7 +195,7 @@ fn sampled(
 /// `inputs` are those `pass` was resolved with (the instance's,
 /// `EngineInputs::for_shader`, when the resolve was given none).
 pub fn unlit_bsp_pass(
-    pass: &tags::material::SelectedImplementation, inputs: &EngineInputs, normalization: Option<TagId>,
+    pass: &tags_material::SelectedImplementation, inputs: &EngineInputs, normalization: Option<TagId>,
 ) -> Result<WorldPass, Refusal> {
     let imp = unlit_bsp_implementation(pass)?;
     let look = world_implementation_look(pass.pass, imp, normalization, None)?;
@@ -205,7 +205,7 @@ pub fn unlit_bsp_pass(
 /// [`unlit_bsp_pass`] for a pass whose constants animate, as
 /// [`layer3_pass_sampled`].
 pub fn unlit_bsp_pass_sampled(
-    pass: &tags::material::SelectedImplementation, inputs: &EngineInputs, normalization: Option<TagId>,
+    pass: &tags_material::SelectedImplementation, inputs: &EngineInputs, normalization: Option<TagId>,
     properties: &[tags::shader::AnimatedProperty],
 ) -> Result<(WorldPass, Option<crate::layer_pass::PassAnimation>), Refusal> {
     unlit_bsp_implementation(pass)?;
@@ -214,13 +214,13 @@ pub fn unlit_bsp_pass_sampled(
 
 /// Compile the implementation selected by the structure render record.
 /// `default_texture`: the rasterizer data's default bitmap
-/// (`tags::material::RASTERIZER_DEFAULT`), which engine texture 18 binds
+/// (`tags_material::RASTERIZER_DEFAULT`), which engine texture 18 binds
 /// in the world pass ([`look_with_engine`]). `frames`: the caller binds the image an animated bitmap frame selects
 /// (the world's frame groups, `ProgramSet`); else a moving frame refuses.
 /// The part mask covers every pass in the layer, so a batched material
 /// must still have exactly one pass.
 pub fn selected_bsp_pass_sampled(
-    pass: &tags::material::SelectedImplementation, inputs: &EngineInputs, normalization: Option<TagId>,
+    pass: &tags_material::SelectedImplementation, inputs: &EngineInputs, normalization: Option<TagId>,
     default_texture: Option<TagId>, properties: &[tags::shader::AnimatedProperty], frames: bool,
 ) -> Result<(WorldPass, Option<crate::layer_pass::PassAnimation>), Refusal> {
     if pass.layer_passes != 1 { return Err(Refusal::Passes(pass.layer_passes)); }
@@ -229,7 +229,7 @@ pub fn selected_bsp_pass_sampled(
     Ok((world_pass(look, &imp, inputs)?, animation))
 }
 
-fn unlit_bsp_implementation(pass: &tags::material::SelectedImplementation) -> Result<&ResolvedImplementation, Refusal> {
+fn unlit_bsp_implementation(pass: &tags_material::SelectedImplementation) -> Result<&ResolvedImplementation, Refusal> {
     if pass.layer_passes != 1 { return Err(Refusal::Passes(pass.layer_passes)); }
     let imp = &pass.implementation;
     if imp.index != UNLIT_BSP_IMPLEMENTATION {
@@ -337,7 +337,7 @@ pub fn implementation_look_with_rasterizer(
 
 /// [`implementation_look_with_rasterizer`] with the globals' vector
 /// normalization cube (engine texture 1, the rasterizer data's `+0xc`,
-/// `tags::material::RASTERIZER_NORMALIZATION`) resolved to
+/// `tags_material::RASTERIZER_NORMALIZATION`) resolved to
 /// `normalization`: a stage naming it samples the cube's image 0. `None`
 /// refuses it ([`Refusal::EngineTexture`]).
 pub fn implementation_look_with_engine(
@@ -349,8 +349,8 @@ pub fn implementation_look_with_engine(
 /// Target 1 is a live render texture. Its size bindings can share a row
 /// with instance data, another dimension binding or a scalar input.
 /// Keep only lanes for which target 1 is the final engine write.
-fn texaccum_dimensions(imp: &ResolvedImplementation) -> Vec<(tags::material::EngineVertexConstant, u8)> {
-    use tags::material::VectorTarget;
+fn texaccum_dimensions(imp: &ResolvedImplementation) -> Vec<(tags_material::EngineVertexConstant, u8)> {
+    use tags_material::VectorTarget;
     let mut covered = [[0u8; 16]; 2];
     for b in imp.scalar_bindings.iter().chain(&imp.vector_bindings) {
         if let VectorTarget::Vertex { bank, reg, components } = b.target {
@@ -413,7 +413,7 @@ fn look_with_engine(
             Some(TextureSource::Engine(18)) if world_accumulation && default_texture.is_some() => {
                 use crate::screen_look::{Bound, EngineWords, bound};
                 match bound(18, &EngineWords::LAYER) {
-                    Bound::Bitmap { offset: tags::material::RASTERIZER_DEFAULT, image } => {
+                    Bound::Bitmap { offset: tags_material::RASTERIZER_DEFAULT, image } => {
                         Stage::Bitmap { bitmap: default_texture.ok_or(Refusal::EngineTexture(18))?, image }
                     }
                     _ => return Err(Refusal::EngineTexture(18)),
@@ -536,7 +536,7 @@ pub fn rigid_program<R: Read + Seek>(map: &mut Map<R>, meta: &Metadata, vrtx: Ta
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tags::material::{EngineInputs, ResolvedLayer, ResolvedPass, StageTexture};
+    use tags_material::{EngineInputs, ResolvedLayer, ResolvedPass, StageTexture};
     use tags::shader::{ExternalBinding, RenderStateValue};
 
     fn texture(source: TextureSource) -> Option<StageTexture> {
@@ -631,7 +631,7 @@ mod tests {
 
     #[test]
     fn a_bsp_without_a_lightmap_selects_the_dynamic_program_and_cube() {
-        let mut selected = tags::material::SelectedImplementation {
+        let mut selected = tags_material::SelectedImplementation {
             pass: TagId(13), layer_passes: 1, render_writes: Vec::new(), implementation: opaque(implementation(3, false), &[]),
         };
         let cube = TagId(17);
@@ -653,7 +653,7 @@ mod tests {
     fn engine_texture_18_is_the_rasterizer_default_in_the_world_pass() {
         let mut imp = opaque(implementation(0, true), &[]);
         imp.textures[2] = texture(TextureSource::Engine(18));
-        let selected = tags::material::SelectedImplementation {
+        let selected = tags_material::SelectedImplementation {
             pass: TagId(13), layer_passes: 1, render_writes: Vec::new(), implementation: imp,
         };
         let default = TagId(0xe000_0064);
@@ -848,7 +848,7 @@ mod tests {
         // Every layer-3 refusal still applies.
         let mut texaccum = opaque(implementation(0, true), &[]);
         texaccum.textures[0] = texture(TextureSource::Engine(3));
-        let mut binding = tags::material::EngineVertexConstant { bank: 1, reg: 1, mode: 9, stage: 1, source: 0 };
+        let mut binding = tags_material::EngineVertexConstant { bank: 1, reg: 1, mode: 9, stage: 1, source: 0 };
         texaccum.vertex_constants[0].origin = Origin::Engine;
         texaccum.dimension_bindings.push(binding);
         // Stage 1's later width occupies x of the same row.

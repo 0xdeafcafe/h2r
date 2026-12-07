@@ -2,6 +2,9 @@
 //! graph's walk played by the test.
 #![cfg(unix)]
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;

@@ -2,7 +2,7 @@
 //! (docs/engine/sim-objects/devices.md).
 //!
 //! `mach` and `ctrl` keep Halo 2's layout for every game's devices
-//! (`crates/formats/tags/src/defs/devi.txt`). A tag in Halo 3's format
+//! (`crates/formats/tag-defs-data/defs/devi.txt`). A tag in Halo 3's format
 //! ([`TagBytes::format_at`]) also has the engine extension past the retail
 //! root, and Halo 3's machine flag bits 3 to 5 in the retail flag word;
 //! any other tag has neither: the bytes past a retail root are another

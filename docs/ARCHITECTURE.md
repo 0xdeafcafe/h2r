@@ -166,8 +166,10 @@ the workspace checks are in
 | `rules` | formats | Scripted game types: the rules language, verified IR, capabilities and VM |  |  |
 | `settings` | formats | Our host settings as a schema: definitions, one store, atomic handles, one writer for settings.toml | [feature-engine.md](hooking/hooks/feature-engine.md) | done |
 | `shaders` | formats | Xbox (NV2A) vertex microcode and register-combiner translation to WGSL | [shaders.md](formats/shaders/shaders.md) | done |
+| `tag-defs-data` | formats | The checked-in tag definition files, which binaries install into `tags` at startup | [tag-definitions.md](formats/tags/tag-definitions.md) | done |
 | `tag-names` | formats | Developer comparison of retail plugin layouts against the checked-in tag definitions |  |  |
 | `tags` | formats | Reviewed tag definitions, fixed-record codecs and owned domain types, including sound ([sound.md](formats/tags/sound.md)), localized text ([localization.md](formats/tags/localization.md)) and the effects family ([effects.md](formats/tags/effects.md)) † | [sound.md](formats/tags/sound.md), [localization.md](formats/tags/localization.md), [effects.md](formats/tags/effects.md) | done |
+| `tags-material` | formats | Materials resolved from `shad` tags into ordered, ready-to-draw passes | [shader-instances.md](formats/tags/shader-instances.md) | done |
 | `ui-raster` | formats | The software canvas the UI preview draws on: fills, blending, bitmap images, text runs and the dialog backdrop's blur | [ui-screens.md](extensions/game/ui-screens.md) | done |
 | `variants` | formats | Halo 2 game variants: the 0x130-byte record, the settings schema, saved-variant files and the editor panel (docs/formats/variants/variants.md) | [variants.md](formats/variants/variants.md) | in progress |
 | `vr-grip` | formats | The VR grip document (the `vr-grip` content item) and the vr.grip calls' wire types | [vr-head-look.md](extensions/game/vr-head-look.md), [agent-api-input.md](extensions/agent/agent-api-input.md) |  |

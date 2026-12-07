@@ -50,6 +50,8 @@ default = ["desktop"]
 desktop = ["dep:tags", "dep:map", "dep:firefight-kit", "dep:h1-campaign", "dep:sha2", "dep:sha2", "host-data/firefight", "dep:cli-common", "cmd/desktop"]
 
 [dev-dependencies]
+tag-defs-data.workspace = true
+tags.workspace = true
 # `strip_keeps_squads_and_sectors`: a kit map to strip.
 firefight-kit = { path = "../../tools/firefight-kit", features = ["testkit"] }
 

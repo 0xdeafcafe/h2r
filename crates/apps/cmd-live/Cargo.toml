@@ -19,6 +19,7 @@ level-packs.workspace = true
 content.workspace = true
 hs = { workspace = true, optional = true }
 tags = { workspace = true, optional = true }
+tags-material = { workspace = true, optional = true }
 shaders = { path = "../../formats/shaders", optional = true }
 font = { path = "../../formats/font", optional = true }
 assets = { workspace = true, optional = true }
@@ -72,9 +73,11 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:hs", "dep:tags", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop"]
+desktop = ["dep:hs", "dep:tags", "dep:tags-material", "dep:shaders", "dep:font", "dep:assets", "dep:map", "dep:xiso", "dep:gfx", "dep:light-bake", "dep:scenario-edit", "dep:forge", "dep:forge-doc", "dep:h1-assets", "dep:h1-objects", "dep:xbe", "dep:sha2", "dep:kernel", "dep:input", "dep:live-hle", "dep:flate2", "dep:sha2", "dep:cli-common", "cmd/desktop", "cmd-h1/desktop"]
 
 [dev-dependencies]
+tag-defs-data.workspace = true
+tags.workspace = true
 # The game's map store and campaigns, for the tests that read what an import installed.
 boot = { path = "../boot", default-features = false, features = ["gpu", "rules"] }
 time = "0.3"

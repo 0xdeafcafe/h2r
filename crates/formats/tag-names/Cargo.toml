@@ -9,5 +9,8 @@ description = "Developer comparison of retail plugin layouts against the checked
 tags.workspace = true
 quick-xml = "0.41"
 
+[dev-dependencies]
+tag-defs-data.workspace = true
+
 [lints]
 workspace = true

@@ -5,8 +5,8 @@ pub use frame_scene::transparent::{SortedGeometryPart, Source};
 /// The layer-15 passes in the order the resident world set draws them.
 #[cfg(feature = "gpu")]
 pub fn world_implementations(
-    material: &tags::material::Material,
-) -> Option<Vec<&tags::material::ResolvedImplementation>> {
+    material: &tags_material::Material,
+) -> Option<Vec<&tags_material::ResolvedImplementation>> {
     let layer = material.layers.iter().find(|l| {
         l.lod == 0 && l.layer == usize::from(crate::layers_load::TRANSPARENT_LAYER)
     })?;

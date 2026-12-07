@@ -465,7 +465,7 @@ struct Opened {
     /// Cube and volume stage bitmaps, decoded whole (`MapStageSource`).
     layered: LayeredImages,
     metadata: tags::object::Metadata,
-    lib: tags::material::ShaderLibrary,
+    lib: tags_material::ShaderLibrary,
     normalization: Option<Option<Arc<StaticLightTexture>>>,
     formats: Option<StreamFormats>,
     lightmap: Option<Result<Image, String>>,
@@ -481,7 +481,7 @@ fn open(
 ) -> Result<Opened, load::Error> {
     let (mut map, files) = native_map::open(name)?;
     let metadata = tags::object::Metadata::read(&mut map)?;
-    let lib = tags::material::ShaderLibrary::with_metadata(&map, metadata.shader_view());
+    let lib = tags_material::ShaderLibrary::with_metadata(&map, metadata.shader_view());
     Ok(Opened {
         map,
         raw: Raw(files),
@@ -541,7 +541,7 @@ fn overlay_materials(opened: &mut Opened) -> Vec<HashMap<u16, LitMaterial>> {
 /// person's sorted pass `0x00040870`.
 const OVERLAY_LAYER: u8 = 15;
 
-fn material(opened: &mut Opened, shader: TagId) -> Option<tags::material::Material> {
+fn material(opened: &mut Opened, shader: TagId) -> Option<tags_material::Material> {
     opened.lib.material(shader, None).ok()
 }
 

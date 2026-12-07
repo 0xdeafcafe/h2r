@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 use h1_contract::shaders::plasma::{Params, Plasma};
 use map::TagId;
-use tags::material::H1Group;
+use tags_material::H1Group;
 
 use super::blend::{self, Blend, FadeMode};
 use super::look::{Family, H1Look, Origin, Role, Uniforms};

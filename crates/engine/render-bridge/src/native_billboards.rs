@@ -112,7 +112,7 @@ pub fn sprites(mem: &dyn GuestMemory, call: &SpriteCall) -> Result<Vec<Billboard
 
 /// `[0x00485a80]`: the globals' first rasterizer data element (zero when
 /// the block is empty), whose glow bitmap
-/// ([`tags::material::RASTERIZER_GLOW`]) the leaf binds for a call with
+/// ([`tags_material::RASTERIZER_GLOW`]) the leaf binds for a call with
 /// no bitmap.
 pub const RASTERIZER: u32 = 0x0048_5a80;
 
@@ -144,7 +144,7 @@ pub fn material(mem: &dyn GuestMemory, call: &SpriteCall) -> Result<EffectMateri
             return Err("default_bitmap_no_rasterizer");
         }
         let glow = mem
-            .u32(element.wrapping_add(tags::material::RASTERIZER_GLOW))
+            .u32(element.wrapping_add(tags_material::RASTERIZER_GLOW))
             .map_err(|_| "rasterizer_unread")?;
         if glow == u32::MAX {
             return Err("default_bitmap_unset");
@@ -524,7 +524,7 @@ mod tests {
         let mut m = FlatMemory::new(BASE, 0x0040_0000);
         m.set_u32(engine::particle_walk::TAGS, TABLE).unwrap();
         m.set_u32(RASTERIZER, ELEMENT).unwrap();
-        m.set_u32(ELEMENT + tags::material::RASTERIZER_GLOW, GLOW).unwrap();
+        m.set_u32(ELEMENT + tags_material::RASTERIZER_GLOW, GLOW).unwrap();
         for (index, data, count) in [(2, BASE + 0xb00, layer), (5, BASE + 0xc00, glow)] {
             m.set_u32(TABLE + index * 16 + 8, data).unwrap();
             m.set_u32(data + 0x44, count).unwrap();
@@ -589,7 +589,7 @@ mod tests {
         assert_eq!(call(&m, LAYER), Err("bitmap_no_images"));
         m.set_u32(ESP + 4 + 8, 0xffff).unwrap();
         assert_eq!(call(&m, u32::MAX), Err("image_negative"), "-1 % 4 is -1");
-        m.set_u32(ELEMENT + tags::material::RASTERIZER_GLOW, u32::MAX).unwrap();
+        m.set_u32(ELEMENT + tags_material::RASTERIZER_GLOW, u32::MAX).unwrap();
         assert_eq!(call(&m, u32::MAX), Err("default_bitmap_unset"));
         m.set_u32(RASTERIZER, 0).unwrap();
         assert_eq!(call(&m, u32::MAX), Err("default_bitmap_no_rasterizer"));

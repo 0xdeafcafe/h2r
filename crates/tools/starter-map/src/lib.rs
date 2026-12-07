@@ -37,6 +37,10 @@
 //! `content_kit::stage::map::Over::roots`.
 #![forbid(unsafe_code)]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod ai;
 pub mod build;
 pub mod coverage;

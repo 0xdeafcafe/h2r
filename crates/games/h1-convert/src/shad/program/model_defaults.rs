@@ -203,7 +203,7 @@ impl Library {
             .stem(&TEX_BUMP)
             .ok_or(Error::Invalid("missing model lighting stem"))?;
         let mut lib =
-            tags::material::ShaderLibrary::read(map).map_err(|e| Error::Textures(e.to_string()))?;
+            tags_material::ShaderLibrary::read(map).map_err(|e| Error::Textures(e.to_string()))?;
         let graph = lib
             .template(id)
             .and_then(|s| s.compiled())

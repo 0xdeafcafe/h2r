@@ -1,5 +1,5 @@
 //! Halo 1 particles and contrails as Halo 2 `prt3` and `cont`, written
-//! from the definitions (`crates/formats/tags/src/defs/prt3.txt`, `cont.txt`).
+//! from the definitions (`crates/formats/tag-defs-data/defs/prt3.txt`, `cont.txt`).
 //!
 //! **Contrails.** Halo 2's `cont` is Halo 1's with its two tag references
 //! shortened (16 bytes to 8) and the padding between the root's halves

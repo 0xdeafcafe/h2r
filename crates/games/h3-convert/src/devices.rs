@@ -5,7 +5,7 @@
 //! holds Halo 2's device fields with the same meaning and units, 16-byte
 //! tag references and a longer object header. Each number goes to the
 //! retail byte of the same meaning; what Halo 2 has no byte for goes to the
-//! extension past the retail root (`crates/formats/tags/src/defs/devi.txt`):
+//! extension past the retail root (`crates/formats/tag-defs-data/defs/devi.txt`):
 //!
 //! | Halo 3 | Halo 2 |
 //! |---|---|

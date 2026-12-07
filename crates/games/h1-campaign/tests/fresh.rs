@@ -3,6 +3,9 @@
 //! discs (`$H1_ISO`, `$H2_DISC`); nothing is written to disk, counts go to
 //! stdout.
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::fs::File;
 use std::io::{BufReader, Cursor};
 

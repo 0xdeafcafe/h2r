@@ -19,5 +19,8 @@ xma.workspace = true
 # Xbox ADPCM encoding and resampling of decoded sounds.
 audio = { path = "../../platform/audio", default-features = false }
 
+[dev-dependencies]
+tag-defs-data.workspace = true
+
 [lints]
 workspace = true

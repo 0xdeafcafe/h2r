@@ -8,7 +8,7 @@
 //!
 //! The filled views are read once by [`AiTags::load`] from a [`TagBytes`]
 //! source (the guest's tag index, or a `.map` reader), with the offsets of
-//! `crates/formats/tags/src/defs/*.txt`. A read retail does without a bounds
+//! `crates/formats/tag-defs-data/defs/*.txt`. A read retail does without a bounds
 //! check (an index past a block) stops by name where retail reads whatever
 //! lies there.
 

@@ -30,6 +30,7 @@ tags.workspace = true
 content.workspace = true
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # The pieces' collision compiled as the kit compiles it, and the invented
 # map the placement tests build on.
 content-kit = { path = "../content-kit", features = ["fixture"] }

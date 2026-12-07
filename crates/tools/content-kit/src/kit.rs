@@ -144,7 +144,7 @@ pub struct FirstPerson {
 }
 
 /// A `weap`'s class and name (string IDs) and its first-person block
-/// (`crates/formats/tags/src/defs/item.txt`).
+/// (`crates/formats/tag-defs-data/defs/item.txt`).
 const WEAPON_CLASS: usize = 0x288;
 const WEAPON_NAME: usize = 0x28c;
 const WEAPON_FIRST_PERSON: usize = 0x2a8;

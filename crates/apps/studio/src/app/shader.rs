@@ -7,7 +7,7 @@
 //! Everything reads the shown map with the document's edits laid over it
 //! ([`App::open_shown_map_edited`]), so the tab, `shader.read` and
 //! `shader.preview` see an edit the moment it is made; the decodes are the
-//! game's own (`tags::material::ShaderLibrary`, `tags::shader`). A slot is
+//! game's own (`tags_material::ShaderLibrary`, `tags::shader`). A slot is
 //! written by `tag.set` at its path (`shader.set` is that call), so undo,
 //! save and the Pending tab see an ordinary field edit.
 //!
@@ -22,7 +22,7 @@ use scenario_edit::native_view::animate;
 use scenario_edit::native_view::code::{self, PassCode};
 use scenario_edit::native_view::preview::{self, MaterialDraws, MaterialPreview, Shape};
 use serde_json::{Value, json};
-use tags::material::{AnimationKind, ShaderLibrary};
+use tags_material::{AnimationKind, ShaderLibrary};
 use tags::shader::{
     AnimatedProperty, IndexRange, PassPostprocess, ShaderPostprocess, TemplatePostprocess,
 };
@@ -269,7 +269,7 @@ fn stage_reads(spas: Option<&PassPostprocess>, imp: usize, slot: u8) -> String {
     }
 }
 
-/// What a colour binding word writes (`tags::material::apply_color`):
+/// What a colour binding word writes (`tags_material::apply_color`):
 /// the final combiner's constant, or a combiner stage's.
 fn colour_reads(word: u16) -> String {
     let c = if word & 0x400 != 0 { "c1" } else { "c0" };

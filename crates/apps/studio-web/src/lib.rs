@@ -18,5 +18,7 @@ static ALLOCATOR: dear_imgui_rs::sys::WasmProviderAllocator = dear_imgui_rs::sys
 /// Called by the module's `init`: starts Studio on the page's canvas.
 #[wasm_bindgen(start)]
 pub fn start() {
+    // The tag definitions, before the tag document reads one.
+    tags::defs::install(tag_defs_data::FILES);
     studio::web::start();
 }

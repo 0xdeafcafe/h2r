@@ -36,7 +36,7 @@ use gfx::pipeline::{ShaderId, ShaderProgram};
 use gfx::vertex::OwnedVertexBufferLayout;
 use shaders::psh::PixelUniforms;
 use shaders::vsh::VertexUniforms;
-use tags::material::{Material, ResolvedImplementation, TextureSource};
+use tags_material::{Material, ResolvedImplementation, TextureSource};
 use tags::shader::AnimatedProperty;
 
 use crate::gpu::{Image, texture};
@@ -150,7 +150,7 @@ pub fn stride(stream: &[StreamElement]) -> usize {
 
 /// The ocean's layer-3 pass 0 and its implementation 0, or why not: what
 /// the load reads the vertex shader and bitmaps of, and [`compile`] takes.
-pub fn implementation(material: &Material) -> Result<(&tags::material::ResolvedPass, &ResolvedImplementation), String> {
+pub fn implementation(material: &Material) -> Result<(&tags_material::ResolvedPass, &ResolvedImplementation), String> {
     let layer = material
         .layers
         .iter()
@@ -768,7 +768,7 @@ impl OceanChoice {
 mod tests {
     use super::*;
     use crate::object_streams::Attribute;
-    use tags::material::StageTexture;
+    use tags_material::StageTexture;
 
     fn stage(source: TextureSource) -> Option<StageTexture> {
         Some(StageTexture { source, size: None, stage_size: None })
@@ -920,8 +920,8 @@ mod tests {
         let (a, b) = (map::TagId(0xe000_0002), map::TagId(0xe000_0003));
         imp.textures[0] = stage(TextureSource::Bitmap { bitmap: a, image: 0, lod_offset: 0.0 });
         imp.textures[2] = stage(TextureSource::Bitmap { bitmap: b, image: 1, lod_offset: 0.0 });
-        let mut target = animated(tags::material::AnimationKind::Bitmap, &[(0, 0)]);
-        target.stages = vec![tags::material::FrameStage { stage: 0, images: 3 }];
+        let mut target = animated(tags_material::AnimationKind::Bitmap, &[(0, 0)]);
+        target.stages = vec![tags_material::FrameStage { stage: 0, images: 3 }];
         imp.animated = vec![target];
         let images = stage_bitmaps(&imp).unwrap_or_else(|e| panic!("{e}"));
         let want: Vec<_> = (0..3)

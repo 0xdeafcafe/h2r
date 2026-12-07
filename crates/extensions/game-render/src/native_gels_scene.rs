@@ -21,7 +21,7 @@ use native_render::layer_pass::{PassAnimation, instance_properties};
 use native_render::look;
 use native_render::screen_gpu::{Dest, PostRaster, ScreenDraw, ScreenSet, ScreenTarget, StripVertex};
 use native_render::screen_look::{SCREEN_CLASSIFICATION, ScreenProgram, ScreenStage, compile_screen, template_look};
-use tags::material::{Material, ShaderLibrary};
+use tags_material::{Material, ShaderLibrary};
 
 use crate::native_world_glue::decode_image;
 

@@ -1,6 +1,6 @@
 # Shader instances, templates and passes
 
-Status: Built. Code: `crates/formats/tags/src/shader.rs`. Tests: `crates/formats/tags/src/shader_tests.rs`. Switch: none.
+Status: Built. Code: `crates/formats/tags/src/shader.rs` (the records), `crates/formats/tags-material/src/lib.rs` (the resolve). Tests: `crates/formats/tags-material/src/shader_tests.rs`. Switch: none.
 
 `crates/formats/tags` decodes the three tag groups that make up a Halo 2 material:
 
@@ -12,7 +12,7 @@ Status: Built. Code: `crates/formats/tags/src/shader.rs`. Tests: `crates/formats
   and sampler state, the pixel shader definition and the vertex shader
   reference.
 
-`tags::shader` has the records and `tags::material` turns a `shad` into the
+`tags::shader` has the records and `tags_material` turns a `shad` into the
 ordered passes, ready for the D3D/WGSL layer. The pixel shader definition and
 the vertex microcode are translated by `crates/formats/shaders` (see
 [shaders.md](../shaders/shaders.md)).
@@ -54,7 +54,7 @@ four root fields into engine inputs, for any other tag it zeroes them, then
 calls `0x00016b90(state 0x485b48, shad, lod, layer, pass, implementation, size)`.
 A particle draw passes a `prt3`, whose compiled postprocess is its own
 `+0x8c` block, or a `PRTM`, whose `shad` is at `+0x1c`
-(`tags::material::ShaderLibrary::drawn_shader`).
+(`tags_material::ShaderLibrary::drawn_shader`).
 That function walks the compiled postprocess records:
 
 ```text
@@ -369,7 +369,7 @@ and the transform (`0x0001b7bd`: `+0x1c..+0x34`). No displacement
 `0x358`/`0x35c` or `0x1358`/`0x135c` from the context occurs in `.text`.
 The sampler skips them (`layer_pass::animation::UNREAD_COMPONENTS`).
 
-`tags::material::AnimatedTarget::stages` lists the stages a bitmap
+`tags_material::AnimatedTarget::stages` lists the stages a bitmap
 target's slot reaches in its implementation, each with the image count
 of the bitmap bound there. Native objects preload every image of such a
 stage (`object_program_gpu::frame_images`, at most `MAX_FRAME_IMAGES`)

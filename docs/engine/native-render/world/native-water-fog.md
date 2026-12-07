@@ -69,7 +69,7 @@ Every id of the table (`screen_look::engine_texture`, chosen per draw by `screen
 | 14, 15 | rasterizer `+0x14`, image 0 and 1 | bitmap (`Selection::rasterizer`) | bitmap |
 | 16 | the widget's bitmap `[0x004e6978]`, image `[0x004e697c]` (`0x00019817` into `0x000143c0`, which takes datum -1 as the default `+0x64`, image 0) | engine stage; the frame reads the datum: -1 binds the default texture as 18 and 27 do, another bitmap panics by name (no frame-time decoder for a widget's bitmap) | HUD (`hud_material`) |
 | 18 | target `0x14` or `0x12` when live (`0x00025960`) and `[0x00485607]` is clear; else the default `+0x64`, image 0 | engine stage; the frame's words choose the target (`native_layers_glue::frame::engine_words`), or the default texture the set holds (`FogSet::set_default_texture`, decoded by `layers_load`) | refused |
-| 26 | the drawn shader's bitmap parameter (`0x00019a68`) | resolved to a bitmap by `tags::material` | resolved by `tags::material` |
+| 26 | the drawn shader's bitmap parameter (`0x00019a68`) | resolved to a bitmap by `tags_material` | resolved by `tags_material` |
 | 24, 25 | the target the word `[0x00485a18 + 4 id]` names (`0x00019a33`) | engine stage; the slot's word names the target | screen effects |
 | 27 | target `0x10` when the fog byte `0x00485a76` is set; else the default `+0x64`, image 0 (`0x00019ad5`) | engine stage; as 18 | refused |
 | 0, above 27 | past the table | panic | refused |

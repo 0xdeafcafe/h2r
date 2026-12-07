@@ -5,6 +5,9 @@
 //! H1_ISO=disc/halo1.iso cargo test -p h1bitmaps --release -- --ignored --nocapture
 //! ```
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::collections::BTreeMap;
 use std::io::Cursor;
 

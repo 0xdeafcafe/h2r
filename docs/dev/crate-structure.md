@@ -198,6 +198,16 @@ Features declare their hooks through `hooks::Feature` and
 `Registry::build` checks the plan, and the chain orders operations at
 their named hook points. See [the feature engine](../hooking/hooks/feature-engine.md).
 
+## Data a binary installs
+
+Data that changes often and that a crate low in the graph reads stays out
+of that crate, so an edit to it does not rebuild everything above. The tag
+definition files are the case: they live in `tag-defs-data` (no
+dependencies), and binaries hand them to `tags` at startup
+(`tags::defs::install`); test binaries use
+`tag_defs_data::install_for_tests!()`. See
+[tag-definitions.md](../formats/tags/tag-definitions.md#installing-the-files).
+
 ## Gates
 
 `crates/tools/xtask` owns the local check and test workflow.

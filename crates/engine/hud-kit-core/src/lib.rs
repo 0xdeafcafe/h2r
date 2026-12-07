@@ -19,6 +19,10 @@
 //! Guest-free: no guest memory, no hook. The game extension reads and
 //! writes the guest; this crate only computes.
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod data;
 pub mod flash;
 pub mod views;

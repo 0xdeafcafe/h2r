@@ -15,6 +15,10 @@
 //!
 //! Nothing here holds game data: maps come from the user's own disc.
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod checks;
 #[cfg(feature = "fixture")]
 pub mod fixture;

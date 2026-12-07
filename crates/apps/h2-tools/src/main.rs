@@ -3,6 +3,10 @@
 //! binary with the same words
 //! (crates/apps/cli/src/tools.rs, docs/apps/h2-tools/cli-tools.md).
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 use anyhow::{Result, bail};
 use cli_common::{default_disc, load_xbe, open_iso, safe_out};
 
@@ -104,6 +108,8 @@ sits beside h2 (docs/apps/h2-tools/cli-tools.md).
 tools use $H2_DISC, then the Halo 2 .iso in the repo's disc/ folder.";
 
 fn main() -> Result<()> {
+    // The tag definitions, before any command reads one.
+    tags::defs::install(tag_defs_data::FILES);
     let mut args = std::env::args().skip(1);
     let Some(cmd) = args.next() else {
         bail!("{USAGE}")

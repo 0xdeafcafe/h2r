@@ -21,6 +21,10 @@
 //! (`game::hud_kit`) hands the compiled records to the game's HUD. No
 //! pixels, strings or colour values from the disc are in this crate.
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod check;
 pub mod compile;
 pub mod hudg;

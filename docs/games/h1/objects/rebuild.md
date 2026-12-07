@@ -85,7 +85,7 @@ Moved to [Rebuilt Halo 1 objects: vehicles and bipeds](rebuild-vehicles.md#biped
 
 ## Devices (`mach`, `ctrl`; `h1_objects::rebuild::device`)
 
-`crates/formats/tags/src/defs/devi.txt`: `struct devi` (`0..0x11c`, object
+`crates/formats/tag-defs-data/defs/devi.txt`: `struct devi` (`0..0x11c`, object
 header plus device layer) and the `mach` (`0x134`) and `ctrl` (`0x140`)
 roots. All 135 retail machines and 14 controls round-trip byte-identical.
 The disc has no `lifi` tags, so no `lifi` definition. Fields the

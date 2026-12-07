@@ -1,5 +1,9 @@
 //! The writers must never clobber the disc, a disc image or an existing file.
 //! Synthetic files only, in a private temp dir.
+
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

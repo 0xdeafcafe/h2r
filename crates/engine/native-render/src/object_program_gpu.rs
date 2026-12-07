@@ -471,7 +471,7 @@ pub const OBJECT_LAYERS: [u8; 11] = [
 /// reads a program of per section classification: layer 3 at every shader
 /// level (an item draws the level its `+0x15` names) and the world layers
 /// [`OBJECT_LAYERS`], at every level too.
-pub fn object_vertex_shaders(material: &tags::material::Material) -> impl Iterator<Item = map::TagId> + '_ {
+pub fn object_vertex_shaders(material: &tags_material::Material) -> impl Iterator<Item = map::TagId> + '_ {
     material
         .layers
         .iter()
@@ -3194,7 +3194,7 @@ impl<'a> PartInputs<'a> {
 /// `passes` (`None`: a pass whose program is not known) makes the frame's
 /// structure target copy: a shader with flag bit 0 before the copy
 /// ([`PartFlags::TARGET_UNCOPIED`]) calls `0x0003bea0` for a program with
-/// flag bit 20 ([`tags::material::ResolvedImplementation::copies_target`]),
+/// flag bit 20 ([`tags_material::ResolvedImplementation::copies_target`]),
 /// which clears the shader cache and, with a structure parameter block,
 /// copies and binds the structure's target. The world layers' glue draws
 /// such an item ahead of every kept item and sets the frame's flag, with a
@@ -3608,7 +3608,7 @@ pub fn lit_listed(indices: &[u16], part: &tags::geometry::Part) -> Option<Vec<[u
 /// instance's animated properties (`shad +0x3c`, what its passes'
 /// animated constants read; [`crate::layer_pass::instance_properties`]).
 pub struct LitMaterial {
-    pub material: tags::material::Material,
+    pub material: tags_material::Material,
     pub shader: ShaderValues,
     pub properties: Vec<tags::shader::AnimatedProperty>,
 }
@@ -3617,8 +3617,8 @@ pub struct LitMaterial {
 /// compiling its section variants. The effective writes stay on the pass
 /// for the live device-state checks at the layer call.
 fn instance_states<'a>(
-    imp: &'a tags::material::ResolvedImplementation, inputs: &tags::material::EngineInputs,
-) -> Result<std::borrow::Cow<'a, tags::material::ResolvedImplementation>, String> {
+    imp: &'a tags_material::ResolvedImplementation, inputs: &tags_material::EngineInputs,
+) -> Result<std::borrow::Cow<'a, tags_material::ResolvedImplementation>, String> {
     if imp.engine_render_states.is_empty() && imp.engine_stage_states.is_empty() {
         return Ok(std::borrow::Cow::Borrowed(imp));
     }
@@ -3633,8 +3633,8 @@ fn instance_states<'a>(
 
 /// The camouflage pass writes its blend colour from the object's engine inputs.
 fn layer_instance_states<'a>(
-    layer: u8, imp: &'a tags::material::ResolvedImplementation, inputs: &tags::material::EngineInputs,
-) -> Result<(std::borrow::Cow<'a, tags::material::ResolvedImplementation>, Option<Arc<object_state::LayerBlendColor>>), String> {
+    layer: u8, imp: &'a tags_material::ResolvedImplementation, inputs: &tags_material::EngineInputs,
+) -> Result<(std::borrow::Cow<'a, tags_material::ResolvedImplementation>, Option<Arc<object_state::LayerBlendColor>>), String> {
     if layer != CAMO_LAYER || imp.engine_render_states.is_empty() {
         return Ok((instance_states(imp, inputs)?, None));
     }
@@ -4170,7 +4170,7 @@ fn material_parts<'s, 'a>(
 fn compile_layer_sections(
     prt: Option<&[StreamElement]>,
     pass: map::TagId,
-    imp: &tags::material::ResolvedImplementation,
+    imp: &tags_material::ResolvedImplementation,
     properties: &[tags::shader::AnimatedProperty],
     secs: &[&LitSection<'_>],
     formats: &StreamFormats,
@@ -4512,7 +4512,7 @@ mod tests {
         imp.input_reads.scalars = 1 << 21;
         imp.engine_render_states.push(ExternalBinding { bytes: [2, 1, 0, 21] });
         imp.engine_stage_states.push(ExternalBinding { bytes: [0, 0, 1, 21] });
-        let mut inputs = tags::material::EngineInputs::default();
+        let mut inputs = tags_material::EngineInputs::default();
         inputs.scalars[21] = 3.0;
         let resolved = instance_states(&imp, &inputs).unwrap();
         assert_eq!(resolved.render_states.last(), Some(&state(RenderStateType::AlphaRef, 3)));
@@ -4575,8 +4575,8 @@ mod tests {
         };
         let mut imp = lit();
         imp.render_states = vec![state(RenderStateType::AlphaBlendEnable, 0), state(RenderStateType::ZWriteEnable, 1)];
-        imp.textures[3] = Some(tags::material::StageTexture {
-            source: tags::material::TextureSource::Lightmap,
+        imp.textures[3] = Some(tags_material::StageTexture {
+            source: tags_material::TextureSource::Lightmap,
             size: None,
             stage_size: None,
         });
@@ -4635,8 +4635,8 @@ mod tests {
         };
         let mut imp = lit();
         imp.render_states = vec![state(RenderStateType::AlphaBlendEnable, 0), state(RenderStateType::ZWriteEnable, 1)];
-        imp.textures[2] = Some(tags::material::StageTexture {
-            source: tags::material::TextureSource::Engine(TEXACCUM_TEXTURE),
+        imp.textures[2] = Some(tags_material::StageTexture {
+            source: tags_material::TextureSource::Engine(TEXACCUM_TEXTURE),
             size: None,
             stage_size: None,
         });
@@ -4678,15 +4678,15 @@ mod tests {
         tags::shader::RenderStateValue { state: slot, value }
     }
 
-    fn material(implementations: Vec<tags::material::ResolvedImplementation>) -> tags::material::Material {
-        tags::material::Material {
+    fn material(implementations: Vec<tags_material::ResolvedImplementation>) -> tags_material::Material {
+        tags_material::Material {
             shader: map::TagId(0xe000_0010),
             template: map::TagId(0xe000_0011),
             inputs: Default::default(),
-            layers: vec![tags::material::ResolvedLayer {
+            layers: vec![tags_material::ResolvedLayer {
                 lod: 0,
                 layer: crate::look::LIGHTMAP_LAYER,
-                passes: vec![tags::material::ResolvedPass {
+                passes: vec![tags_material::ResolvedPass {
                     index: 0,
                     pass: map::TagId(0xe000_0001),
                     implementations,
@@ -5604,7 +5604,7 @@ mod tests {
 
     /// An additive implementation `index` of the lit fixture (One, One,
     /// no depth writes), as a world layer's pass compiles it.
-    fn additive(index: usize) -> tags::material::ResolvedImplementation {
+    fn additive(index: usize) -> tags_material::ResolvedImplementation {
         use crate::object_program::tests::lit;
         let mut imp = lit();
         imp.index = index;
@@ -5622,13 +5622,13 @@ mod tests {
     #[test]
     fn the_vertex_shaders_read_cover_every_levels_layer_3() {
         use crate::object_program::tests::lit;
-        use tags::material::{ResolvedLayer, ResolvedPass};
+        use tags_material::{ResolvedLayer, ResolvedPass};
         let layer = |lod, layer, vs| {
             let mut imp = lit();
             imp.vertex_shader = Some(map::TagId(vs));
             ResolvedLayer { lod, layer, passes: vec![ResolvedPass { index: 0, pass: map::TagId(1), implementations: vec![imp] }] }
         };
-        let material = tags::material::Material {
+        let material = tags_material::Material {
             shader: map::TagId(2), template: map::TagId(3), inputs: Default::default(),
             layers: vec![layer(0, 3, 0xe000_0100), layer(1, 3, 0xe000_0101), layer(2, 3, 0xe000_0102), layer(1, 16, 0xe000_0199)],
         };
@@ -5642,7 +5642,7 @@ mod tests {
     #[test]
     fn layer_3_compiles_a_part_for_each_level_whose_pass_differs() {
         use crate::object_program::tests::{lit, rigid_program};
-        use tags::material::{ResolvedLayer, ResolvedPass};
+        use tags_material::{ResolvedLayer, ResolvedPass};
         let mut bytes = Vec::new();
         for k in 0..3 {
             for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
@@ -5672,7 +5672,7 @@ mod tests {
         own.render_states = vec![state(RenderStateType::AlphaBlendEnable, 0), state(RenderStateType::ZWriteEnable, 1)];
         let pass = |imp| ResolvedPass { index: 0, pass: map::TagId(0xe000_0001), implementations: vec![imp] };
         let layer3 = |lod, imp| ResolvedLayer { lod, layer: crate::look::LIGHTMAP_LAYER, passes: vec![pass(imp)] };
-        let material = tags::material::Material {
+        let material = tags_material::Material {
             shader: map::TagId(0xe000_0010),
             template: map::TagId(0xe000_0011),
             inputs: Default::default(),
@@ -5702,7 +5702,7 @@ mod tests {
     #[test]
     fn a_materials_world_layer_passes_compile_over_its_layer_3_buffers() {
         use crate::object_program::tests::{lit, rigid_program};
-        use tags::material::{ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
+        use tags_material::{ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
         let mut bytes = Vec::new();
         for k in 0..3 {
             for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
@@ -5732,7 +5732,7 @@ mod tests {
         lightmapped.textures[3] = Some(StageTexture { source: TextureSource::Lightmap, size: None, stage_size: None });
         lightmapped.pixel_shader = shaders::PixelShaderDef { texture_modes: 1 << 15, ..Default::default() }.to_bytes();
         let pass = |index: usize, implementations| ResolvedPass { index, pass: map::TagId(0xe000_0001), implementations };
-        let material = tags::material::Material {
+        let material = tags_material::Material {
             shader: map::TagId(0xe000_0010),
             template: map::TagId(0xe000_0011),
             inputs: Default::default(),
@@ -5773,7 +5773,7 @@ mod tests {
     #[test]
     fn a_material_with_only_overlay_parts_compiles_without_a_base_pass() {
         use crate::object_program::tests::{lit, rigid_program};
-        use tags::material::{ResolvedLayer, ResolvedPass};
+        use tags_material::{ResolvedLayer, ResolvedPass};
         let mut bytes = Vec::new();
         for k in 0..3 {
             for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
@@ -5800,7 +5800,7 @@ mod tests {
             state(RenderStateType::ZWriteEnable, 0),
         ];
         let pass = |implementations| ResolvedPass { index: 0, pass: map::TagId(0xe000_0001), implementations };
-        let material = tags::material::Material {
+        let material = tags_material::Material {
             shader: map::TagId(0xe000_0020),
             template: map::TagId(0xe000_0021),
             inputs: Default::default(),
@@ -5830,7 +5830,7 @@ mod tests {
     fn a_camouflage_pass_binds_the_scene_copy_in_the_sorted_handlers_layers_only() {
         use crate::object_program::SCENE_COPY_TEXTURE;
         use crate::object_program::tests::rigid_program;
-        use tags::material::{ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
+        use tags_material::{ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
         let mut bytes = Vec::new();
         for k in 0..3 {
             for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
@@ -5856,7 +5856,7 @@ mod tests {
         camo.pixel_shader = shaders::PixelShaderDef { texture_modes: 1 << 5, ..Default::default() }.to_bytes();
         let pass = |implementations| ResolvedPass { index: 0, pass: map::TagId(0xe000_0001), implementations };
         let shader = map::TagId(0xe000_0020);
-        let camouflage = tags::material::Material {
+        let camouflage = tags_material::Material {
             shader,
             template: map::TagId(0xe000_0021),
             inputs: Default::default(),
@@ -5915,7 +5915,7 @@ mod tests {
     fn an_override_shaders_camouflage_passes_compile_over_every_part_after_the_models_own() {
         use crate::object_program::VIEW_TEXTURE;
         use crate::object_program::tests::{lit, rigid_program};
-        use tags::material::{ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
+        use tags_material::{ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
         let mut bytes = Vec::new();
         for k in 0..3 {
             for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
@@ -5953,7 +5953,7 @@ mod tests {
         let mut driven = camo.clone();
         driven.render_states.push(state(RenderStateType::BlendColor, 0x6d12_3456));
         driven.engine_render_states.push(tags::shader::ExternalBinding { bytes: [1, 0, 0, 40] });
-        let camouflage = tags::material::Material {
+        let camouflage = tags_material::Material {
             shader,
             template: map::TagId(0xe000_0021),
             inputs: Default::default(),
@@ -6055,7 +6055,7 @@ mod tests {
     #[test]
     fn layer_5_compiles_a_prt_variant_whose_stream_feeds_its_registers() {
         use crate::object_program::tests::rigid_program;
-        use tags::material::{ResolvedLayer, ResolvedPass};
+        use tags_material::{ResolvedLayer, ResolvedPass};
         let mut bytes = Vec::new();
         for k in 0..3 {
             for v in [k as f32, 0.0, 0.0, 0.5, 0.5, 0.0, 0.0, 1.0] {
@@ -6076,7 +6076,7 @@ mod tests {
         let mut opaque = crate::object_program::tests::lit();
         opaque.render_states = vec![state(RenderStateType::AlphaBlendEnable, 0), state(RenderStateType::ZWriteEnable, 1)];
         let pass = |implementations| ResolvedPass { index: 0, pass: map::TagId(0xe000_0001), implementations };
-        let material = tags::material::Material {
+        let material = tags_material::Material {
             shader: map::TagId(0xe000_0010),
             template: map::TagId(0xe000_0011),
             inputs: Default::default(),
@@ -6535,7 +6535,7 @@ mod tests {
         reader.implementation.vertex_constants.retain(|r| r.index != 18);
         assert!(MaterialConstant18::new(hardware, Some(other), Some(true)).apply(&reader, &mut drawn).is_err());
 
-        writer.implementation.dimension_bindings.push(tags::material::EngineVertexConstant {
+        writer.implementation.dimension_bindings.push(tags_material::EngineVertexConstant {
             bank: 1, reg: 0, mode: 9, stage: 2, source: 0,
         });
         writer.texaccum[1] = true;
@@ -6551,7 +6551,7 @@ mod tests {
         use crate::object_program::tests::{lit, rigid_program};
         use frame_scene::InstanceKey;
         use scene_extract::{layout::layer_inputs, testing::Mem};
-        use tags::material::{InputReads, VectorBinding, VectorTarget};
+        use tags_material::{InputReads, VectorBinding, VectorTarget};
 
         let mut imp = lit();
         imp.input_reads = InputReads { vectors: 1 << 41, scalars: 1 << 39, ints: 0 };

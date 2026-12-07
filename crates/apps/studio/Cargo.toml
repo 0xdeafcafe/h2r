@@ -119,6 +119,7 @@ sound-clips = { path = "../../platform/sound-clips", optional = true }
 # The tag editor's field registry (schema structure + definition names),
 # and the tags tree the workspace keeps (src/app/workspace.rs).
 tags.workspace = true
+tags-material.workspace = true
 # Sparse animation documents and edit history (docs/apps/studio/studio-redesign.md).
 anim-edit = { workspace = true, optional = true }
 # Waveform edits and the permutation list of a package sound (api/sound_edit.rs).
@@ -233,6 +234,7 @@ h1-assets = { path = "../../games/h1-assets" }
 agent = { path = "../../extensions/agent" }
 # Invented script tables and an invented executable for the Scripts tool.
 hs = { workspace = true, features = ["fixture"] }
+tag-defs-data.workspace = true
 
 [lints]
 workspace = true

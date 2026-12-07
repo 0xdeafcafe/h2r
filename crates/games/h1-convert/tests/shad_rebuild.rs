@@ -39,7 +39,7 @@ use h1_map::H1Map;
 use map::build::{Block, FixupKind};
 use map::{FourCC, Map, TagId};
 use tags::defs::{self, Target, Val};
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 use tags::shader::SHAD;
 use tags::{DecodedTag, TagData, TextureKind};
 
@@ -528,7 +528,7 @@ fn detail_blend_is_halo1s_rule() {
         // The role each stage samples.
         let mut roles = [None; 4];
         for (stage, t) in imp.textures.iter().enumerate() {
-            let Some(tags::material::TextureSource::Bitmap { bitmap, .. }) = t.map(|t| t.source) else {
+            let Some(tags_material::TextureSource::Bitmap { bitmap, .. }) = t.map(|t| t.source) else {
                 panic!("{name}: stage {stage} isn't a bitmap");
             };
             let ks: Vec<usize> = (0..p.bitmaps.len()).filter(|&k| p.bitmaps[k].bitmap == bitmap).collect();
@@ -627,7 +627,7 @@ fn env_reflection_is_halo1s_rule() {
         let imp = &l.passes[0].implementations[0];
         // Stage 1 the cube map, stage 2 the bump: the layout's roles.
         for (stage, role) in [(1, Role::Cube), (2, Role::Bump)] {
-            let Some(tags::material::TextureSource::Bitmap { bitmap, .. }) = imp.textures[stage].map(|t| t.source)
+            let Some(tags_material::TextureSource::Bitmap { bitmap, .. }) = imp.textures[stage].map(|t| t.source)
             else {
                 panic!("{name}: stage {stage} isn't a bitmap");
             };
@@ -1664,7 +1664,7 @@ fn terrain_detail_modes_are_read_and_installed() {
 fn every_cloud_layer_draws_on_a_base_without_the_retail_stem() {
     use h1_convert::sky_shaders::{Recipe, recipe, sky_templates};
     use map::build::TagSet;
-    use tags::material::TextureSource;
+    use tags_material::TextureSource;
 
     let h1_iso = std::env::var("H1_ISO").expect("set H1_ISO");
     let h2_disc = std::env::var("H2_DISC").expect("set H2_DISC");

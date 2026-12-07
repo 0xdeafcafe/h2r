@@ -38,6 +38,7 @@ content-hash.workspace = true
 content.workspace = true
 # The controller-speaker sound index reads the player's map files (pad_speaker).
 tags.workspace = true
+tag-defs-data.workspace = true
 hs.workspace = true
 # The game's content packages and their one rewrite (packages.rs).
 workspace = { path = "../../tools/workspace" }

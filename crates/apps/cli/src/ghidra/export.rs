@@ -270,7 +270,7 @@ pub fn collect_static(repo: &Path) -> Knowledge {
     for (group, d) in &defs.groups {
         let g = group.to_string();
         let name = format!("tag_{}", g.trim_end_matches('_').replace(|c: char| !c.is_ascii_alphanumeric(), "_"));
-        tag_structs(&name, &format!("crates/formats/tags/src/defs/{g}.txt"), d, &mut k.tags);
+        tag_structs(&name, &format!("crates/formats/tag-defs-data/defs/{g}.txt"), d, &mut k.tags);
     }
     k.docs = scan::scan_docs(repo);
     finish(&mut k);
