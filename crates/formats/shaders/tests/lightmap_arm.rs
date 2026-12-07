@@ -319,7 +319,7 @@ fn draw_pass_view(
     lightmap: LightmapArm,
     arm: LightmapArmBlock,
     live: bool,
-    view: f32,
+    lm_view: f32,
 ) -> Vec<[f32; 4]> {
     use wgpu::util::DeviceExt;
     let d = &gpu.device;
@@ -355,7 +355,7 @@ fn draw_pass_view(
     });
     let buffer = |contents: &[u8], usage| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
     let pixel = buffer(
-        &PixelUniforms { alpha_ref: [0.0, 0.0, 0.0, view], ..Default::default() }.to_bytes(),
+        &PixelUniforms { alpha_ref: [0.0, 0.0, 0.0, lm_view], ..Default::default() }.to_bytes(),
         wgpu::BufferUsages::UNIFORM,
     );
     let sun_buf = buffer(&sun_block(live), wgpu::BufferUsages::UNIFORM);
