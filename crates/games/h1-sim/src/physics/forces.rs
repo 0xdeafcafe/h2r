@@ -6,7 +6,7 @@
 use std::fmt;
 
 use h1_contract::physics::materials::Terrain;
-use h1_contract::physics::phys::{MassPoint, Phys};
+use h1_contract::physics::phys::{MassPoint, Phys, PoweredPoint};
 
 use super::frame::Frame;
 use super::ground;
@@ -53,7 +53,7 @@ mod powered {
 /// (`0x1f1054`).
 const HEAVY: f32 = 7500.0;
 /// A point slower than this, squared, is [`flag::SLOW`] (`0x1f0c18`).
-const SLOW_SQUARED: f32 = f32::from_bits(0x3a91_a2b4);
+pub(super) const SLOW_SQUARED: f32 = f32::from_bits(0x3a91_a2b4);
 /// The antigravity ray's direction (the vector `0x206fa8` points at).
 const DOWN: [f32; 3] = [0.0, 0.0, -1.0];
 /// A water depth `0x58020` answers where there is no water (`0x1f0af4`).
@@ -87,16 +87,7 @@ pub fn forces(
     let mut sums = Sums { force: [0.0, 0.0, st(-(g * ld(phys.mass)))], torque: [0.0; 3] };
     for (i, (point, r)) in phys.points.iter().zip(records.iter_mut()).enumerate() {
         *r = Record::default();
-        let input = match (point.powered, powered) {
-            (-1, _) | (_, None) => None,
-            (p, Some(inputs)) => {
-                let at = usize::try_from(p).ok();
-                match at.and_then(|at| Some((phys.powered.get(at)?, inputs.get(at)?))) {
-                    Some(pi) => Some(pi),
-                    None => return Err(Error::Powered { point: i, powered: p }),
-                }
-            }
-        };
+        let input = powered_input(phys, point, powered).map_err(|p| Error::Powered { point: i, powered: p })?;
         point_forces(frame, pose, phys, materials, point, input, gravity, r, world);
         for k in 0..3 {
             sums.force[k] = st(ld(sums.force[k]) + ld(r.force[k]));
@@ -106,6 +97,37 @@ pub fn forces(
         }
     }
     Ok(sums)
+}
+
+/// A mass point's powered mass point and input: none for a point that
+/// names none (`-1`) or a call with no inputs; `Err` with the index when
+/// the tag or the inputs hold no such powered point.
+pub(super) fn powered_input<'a>(
+    phys: &'a Phys,
+    point: &MassPoint,
+    powered: Option<&'a [Powered]>,
+) -> Result<Option<(&'a PoweredPoint, &'a Powered)>, i16> {
+    match (point.powered, powered) {
+        (-1, _) | (_, None) => Ok(None),
+        (p, Some(inputs)) => {
+            let at = usize::try_from(p).ok();
+            at.and_then(|at| Some((phys.powered.get(at)?, inputs.get(at)?))).map(Some).ok_or(p)
+        }
+    }
+}
+
+/// The point's offset from the centre of mass and its velocity,
+/// `angular x offset + velocity` (`0x83970` and `0x824b0` alike).
+pub(super) fn point_motion(r: &mut Record, pose: &Pose) {
+    for k in 0..3 {
+        r.offset[k] = st(ld(r.position[k]) - ld(pose.position[k]));
+    }
+    let w = pose.angular.map(ld);
+    let o = r.offset.map(ld);
+    let spin = [st(w[1] * o[2] - w[2] * o[1]), st(o[0] * w[2] - w[0] * o[2]), st(w[0] * o[1] - o[0] * w[1])];
+    for k in 0..3 {
+        r.velocity[k] = st(ld(spin[k]) + ld(pose.velocity[k]));
+    }
 }
 
 /// The body of `0x83970`'s loop (`0x83a10` to `0x846af`) for one point.
@@ -132,17 +154,7 @@ fn point_forces(
     r.up = axes.rotate(point.up);
     (r.leaf, r.cluster) = world.location(r.position);
 
-    // Its offset from the centre of mass and its velocity,
-    // `angular x offset + velocity`.
-    for k in 0..3 {
-        r.offset[k] = st(ld(r.position[k]) - ld(pose.position[k]));
-    }
-    let w = pose.angular.map(ld);
-    let o = r.offset.map(ld);
-    let spin = [st(w[1] * o[2] - w[2] * o[1]), st(o[0] * w[2] - w[0] * o[2]), st(w[0] * o[1] - o[0] * w[1])];
-    for k in 0..3 {
-        r.velocity[k] = st(ld(spin[k]) + ld(pose.velocity[k]));
-    }
+    point_motion(r, pose);
 
     ground::probe(r, point, world);
     r.water_depth = world.water_depth(r.position).unwrap_or(NO_WATER);
@@ -191,8 +203,8 @@ fn point_forces(
             let s = ld(inp.scales[5]) * ld(phys.mass);
             push(&mut r.powered, s, &r.forward);
         }
-        if pp.flags & powered::ANTIGRAVITY != 0 {
-            antigravity(phys, point, pp, inp, r, world);
+        if pp.flags & powered::ANTIGRAVITY != 0 && antigravity(phys, point, pp, inp, r, world) {
+            r.flags |= flag::HOVER;
         }
     }
 
@@ -265,43 +277,54 @@ fn ground_forces(
     if let Some((_, inp)) =
         input.filter(|(pp, inp)| pp.flags & powered::GROUND_FRICTION != 0 && cmp::ne(ld(inp.scales[0]), 0.0))
     {
-        let t = ramp(n[2], ld(k0), ld(k1));
-        let u = r.up.map(ld);
-        let mut c = (u[2] * n[2] + u[1] * n[1]) + u[0] * n[0];
-        if cmp::lt(c, 0.0) {
-            c = 0.0;
-        } else if cmp::gt(c, 1.0) {
-            c = 1.0;
-        }
-        let g = (t * ((c * c) * t)) * ld(fr);
-        let a = -ld(inp.scales[0]);
-        let f = r.forward.map(ld);
-        let px0 = a * f[0];
-        let py0 = st(a * f[1]);
-        let pz64 = a * f[2];
-        let pz0 = st(pz64);
-        let into = -((pz64 * n[2] + ld(py0) * n[1]) + px0 * n[0]);
-        let into32 = st(into);
-        // The push along the forward, less its part into the plane.
-        let px = px0 + into * n[0];
-        let py = ld(into32) * n[1] + ld(py0);
-        let pz = st(ld(into32) * n[2] + ld(pz0));
-        r.tangent[0] = st(px + ld(r.tangent[0]));
-        r.tangent[1] = st(py + ld(r.tangent[1]));
-        r.tangent[2] = st(ld(pz) + ld(r.tangent[2]));
-        let fo = &mut r.ground_friction.force;
-        fo[0] = st(px * g + ld(fo[0]));
-        fo[1] = st(py * g + ld(fo[1]));
-        fo[2] = st(ld(pz) * g + ld(fo[2]));
+        powered_ground(r, k0, k1, fr, inp.scales[0]);
     }
     friction(&mut r.ground_friction, point, &r.forward, &r.up);
+}
+
+/// A powered point's ground friction input `scale` (`0x83e81` on in
+/// `0x83970`, `0x82b3b` to `0x82c6e` in `0x824b0`): a push along the
+/// point's forward, less its part into the ground plane (`r.plane`), added
+/// to the velocity along the plane and, scaled by how upright the plane is
+/// (`ramp(n.z, k0, k1)`) and how square the point stands on it, to the
+/// ground friction as `fr` times it.
+pub(super) fn powered_ground(r: &mut Record, k0: f32, k1: f32, fr: f32, scale: f32) {
+    let n = [r.plane[0], r.plane[1], r.plane[2]].map(ld);
+    let t = ramp(n[2], ld(k0), ld(k1));
+    let u = r.up.map(ld);
+    let mut c = (u[2] * n[2] + u[1] * n[1]) + u[0] * n[0];
+    if cmp::lt(c, 0.0) {
+        c = 0.0;
+    } else if cmp::gt(c, 1.0) {
+        c = 1.0;
+    }
+    let g = (t * ((c * c) * t)) * ld(fr);
+    let a = -ld(scale);
+    let f = r.forward.map(ld);
+    let px0 = a * f[0];
+    let py0 = st(a * f[1]);
+    let pz64 = a * f[2];
+    let pz0 = st(pz64);
+    let into = -((pz64 * n[2] + ld(py0) * n[1]) + px0 * n[0]);
+    let into32 = st(into);
+    // The push along the forward, less its part into the plane.
+    let px = px0 + into * n[0];
+    let py = ld(into32) * n[1] + ld(py0);
+    let pz = st(ld(into32) * n[2] + ld(pz0));
+    r.tangent[0] = st(px + ld(r.tangent[0]));
+    r.tangent[1] = st(py + ld(r.tangent[1]));
+    r.tangent[2] = st(ld(pz) + ld(r.tangent[2]));
+    let fo = &mut r.ground_friction.force;
+    fo[0] = st(px * g + ld(fo[0]));
+    fo[1] = st(py * g + ld(fo[1]));
+    fo[2] = st(ld(pz) * g + ld(fo[2]));
 }
 
 /// The water or air drag before `0x80f80` (`0x8403c`, `0x8417c`):
 /// `-(mass * friction)` times the point's velocity, or, with a powered
 /// input `s`, times the velocity less `s` along the point's forward. Which
 /// products the routine keeps on the stack is kept term by term.
-fn drag(mass: f32, friction: f32, input: Option<f32>, forward: &[f32; 3], velocity: &[f32; 3]) -> [f32; 3] {
+pub(super) fn drag(mass: f32, friction: f32, input: Option<f32>, forward: &[f32; 3], velocity: &[f32; 3]) -> [f32; 3] {
     let m = -(ld(mass) * ld(friction));
     match input {
         None => velocity.map(|c| st(m * ld(c))),
@@ -317,13 +340,13 @@ fn drag(mass: f32, friction: f32, input: Option<f32>, forward: &[f32; 3], veloci
 }
 
 /// `push * axis` added to the powered force, a component at a time.
-fn push(acc: &mut [f32; 3], s: f64, axis: &[f32; 3]) {
+pub(super) fn push(acc: &mut [f32; 3], s: f64, axis: &[f32; 3]) {
     for k in 0..3 {
         acc[k] = st(s * ld(axis[k]) + ld(acc[k]));
     }
 }
 
-fn set(flags: &mut u32, bit: u32, on: bool) {
+pub(super) fn set(flags: &mut u32, bit: u32, on: bool) {
     if on {
         *flags |= bit;
     } else {
@@ -336,7 +359,9 @@ fn set(flags: &mut u32, bit: u32, on: bool) {
 /// point's height plus the point's radius; on a hit, a spring along the
 /// surface's normal that fades with the height, damped by the velocity
 /// into the surface, scaled by the input and by how upright the point is.
-fn antigravity(
+/// Whether the ray hit: `0x83970` then sets [`flag::HOVER`], `0x824b0`
+/// sets nothing.
+pub(super) fn antigravity(
     phys: &Phys,
     point: &MassPoint,
     pp: &h1_contract::physics::phys::PoweredPoint,
@@ -347,7 +372,7 @@ fn antigravity(
     let [strength, _offset, height, damp, k1, k0] = pp.antigravity;
     let reach = ld(height) + ld(point.radius);
     let delta = DOWN.map(|c| st(reach * ld(c)));
-    let Some(hit) = world.ray(r.position, delta) else { return };
+    let Some(hit) = world.ray(r.position, delta) else { return false };
     let above = st(((ld(height) + ld(point.radius)) * ld(hit.t)) - ld(point.radius));
     let upright = ramp(ld(r.up[2]), ld(k0), ld(k1));
     let fade = if cmp::gt(ld(above), 0.0) { 1.0 - ld(above) / ld(height) } else { 1.0 };
@@ -359,7 +384,7 @@ fn antigravity(
     for k in 0..3 {
         r.powered[k] = st(n[k] * s + ld(r.powered[k]));
     }
-    r.flags |= flag::HOVER;
+    true
 }
 
 /// `0x80f80`: the friction `fr.force` split along the point's friction
@@ -368,7 +393,21 @@ fn antigravity(
 /// so both parts stay cleared), each part scaled by the point's parallel
 /// and perpendicular scales, and the force their sum.
 fn friction(fr: &mut Friction, point: &MassPoint, forward: &[f32; 3], up: &[f32; 3]) {
-    let axis = match point.friction_type as i16 {
+    let (parallel, perpendicular) = (point.friction_parallel_scale, point.friction_perpendicular_scale);
+    friction_scaled(fr, point.friction_type, parallel, perpendicular, forward, up);
+}
+
+/// `0x80f80` with its arguments as the executable passes them: the
+/// friction type and the two scales (`0x824b0` scales them on ice).
+pub(super) fn friction_scaled(
+    fr: &mut Friction,
+    kind: u16,
+    parallel: f32,
+    perpendicular: f32,
+    forward: &[f32; 3],
+    up: &[f32; 3],
+) {
+    let axis = match kind as i16 {
         0 => {
             fr.parallel = fr.force;
             fr.perpendicular = [0.0; 3];
@@ -386,10 +425,10 @@ fn friction(fr: &mut Friction, point: &MassPoint, forward: &[f32; 3], up: &[f32;
         split(&fr.force, &a, &mut fr.parallel, &mut fr.perpendicular);
     }
     for k in 0..3 {
-        fr.parallel[k] = st(ld(point.friction_parallel_scale) * ld(fr.parallel[k]));
+        fr.parallel[k] = st(ld(parallel) * ld(fr.parallel[k]));
     }
     for k in 0..3 {
-        fr.perpendicular[k] = st(ld(point.friction_perpendicular_scale) * ld(fr.perpendicular[k]));
+        fr.perpendicular[k] = st(ld(perpendicular) * ld(fr.perpendicular[k]));
     }
     for k in 0..3 {
         fr.force[k] = st(ld(fr.parallel[k]) + ld(fr.perpendicular[k]));

@@ -3841,7 +3841,7 @@ impl<'a> Converter<'a> {
     /// "Data kept from Halo 1"), added to the tree under the unit's own
     /// name and named by the converted unit `id` through the mark at
     /// `obje +0xa4` (`h1_contract::physics::entry`). A tag the Halo 1 step
-    /// cannot run (a positive `phys` radius, an unknown type word) gets no
+    /// cannot run (an unknown type word) gets no
     /// entry and no mark: its error is kept in [`Tree::movement_errors`]
     /// for the store to record against the entry's key.
     fn movement_entry(&mut self, tag: &Tag, id: TagId) -> Result<()> {

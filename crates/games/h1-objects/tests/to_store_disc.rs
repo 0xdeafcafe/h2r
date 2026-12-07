@@ -158,6 +158,7 @@ fn xbox_units_name_their_h1mv_entry_and_it_keeps_halo_1s_bytes() {
     let mut store = Store::open(dir.path()).unwrap();
     let mut entries = 0;
     let mut refused = Vec::new();
+    let mut pelican = false;
     for stem in ["bloodgulch", "b30", "c10"] {
         let h1 = disc_map(stem);
         let src = source(SourceKind::Disc, stem);
@@ -215,10 +216,13 @@ fn xbox_units_name_their_h1mv_entry_and_it_keeps_halo_1s_bytes() {
             };
             assert_eq!(back, entry::from_halo1(kind, &s, &resolve).unwrap(), "{mv}");
             entries += 1;
+            pelican |= t.name.contains("pelican");
         }
     }
     println!("{entries} units with an entry; refused: {refused:#?}");
     assert!(entries > 0);
-    // The census's positive-radius vehicles (every type 3) are refused by name.
-    assert!(refused.iter().any(|r| r.contains("pelican") && r.contains("0x824b0")), "{refused:#?}");
+    // The census's positive-radius vehicles (every type 3) run 0x824b0, so
+    // they have an entry like any other.
+    assert!(pelican, "a pelican has an entry; refused: {refused:#?}");
+    assert!(!refused.iter().any(|r| r.contains("pelican")), "{refused:#?}");
 }

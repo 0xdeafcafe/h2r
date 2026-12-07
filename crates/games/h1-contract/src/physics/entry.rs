@@ -92,8 +92,7 @@ pub struct Read {
 
 impl Entry {
     /// Every part through its reader. This is the converter's check: a
-    /// positive `phys` radius ([`Error::PositiveRadius`]) and a type word
-    /// past 6 ([`Error::UnknownType`]) are errors.
+    /// type word past 6 ([`Error::UnknownType`]) is an error.
     pub fn read(&self) -> Result<Read> {
         let (vehicle, biped) = match self.kind {
             Kind::Vehicle => (Some(vehicle::Vehicle::read(&self.words)?), None),
