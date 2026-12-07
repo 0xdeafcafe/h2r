@@ -36,6 +36,7 @@ mod source_view;
 mod new_tag;
 mod text;
 mod font_edit;
+mod films;
 pub(crate) mod reference;
 mod toolbar;
 mod blockout;
@@ -217,6 +218,8 @@ pub struct Studio {
     text: text::TextUi,
     reference: reference::CardUi,
     article: reference::ArticleUi,
+    /// Films & Screenshots' pictures and the viewer's drag (`ui::films`).
+    films: films::FilmsUi,
     pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
     /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
@@ -412,6 +415,7 @@ impl Studio {
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
+            films: films::FilmsUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
             stage_image: Default::default(),
@@ -498,6 +502,9 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.poll_jobs();
+        // Films & Screenshots: a finished scan, and a camera waiting for
+        // the level a screenshot opened.
+        app.films_tick();
         // The disc folder's sources and an install's end, for Home.
         app.poll_content();
         // An outside editor's saves of the game type script, before the

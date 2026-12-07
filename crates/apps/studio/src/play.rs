@@ -42,6 +42,7 @@ pub mod notes;
 mod edits;
 mod feedback;
 mod forge;
+pub(crate) mod film;
 pub mod grip;
 pub mod vr;
 pub mod vr_perf;
@@ -394,6 +395,11 @@ pub struct Play {
     pub(crate) vr_scene: vr_scene::State,
     /// The Render Passes panel's tree and switches (`play::render_passes`).
     pub render_passes: render_passes::State,
+    /// The film the launched game replays (`play::film`): the session is a
+    /// film player, not an editor game.
+    film: Option<PathBuf>,
+    /// When the film's state is read next.
+    film_poll: Option<Instant>,
 }
 
 impl Default for Play {
@@ -471,6 +477,8 @@ impl Play {
             editor: Default::default(),
             vr_scene: Default::default(),
             render_passes: Default::default(),
+            film: None,
+            film_poll: None,
         }
     }
 
@@ -964,6 +972,7 @@ impl Play {
             size: self.world_size,
             hold: std::mem::take(&mut app.pairing.hold_next),
             walkthrough: false,
+            film: None,
         })
     }
 
@@ -978,7 +987,8 @@ impl Play {
             .resolver
             .check(session::Origin::Launched, &Endpoint::Unix(l.socket.clone()), None)
             .map_err(|why| why.to_string())?;
-        let document = package.is_none() && !stage::is_stage(&l.level);
+        // A stage or a film is no document's game: nothing is spawned or sent.
+        let document = package.is_none() && !stage::is_stage(&l.level) && l.film.is_none();
         let spawn = if document { self.destination(app) } else { None };
         std::fs::create_dir_all(launch::scratch()).map_err(|e| format!("creating the launch log directory: {e}"))?;
         self.stop_game(app);
@@ -1052,6 +1062,11 @@ impl Play {
     /// nothing starts on its own (docs/apps/studio/game-view.md, "Follow
     /// the open map").
     fn follow_open_map(&mut self, app: &mut App) {
+        // A film's game goes through its menu when a jump starts it again;
+        // the film player follows it, not the open map (`play::film`).
+        if self.film.is_some() {
+            return;
+        }
         let Some(level) = self.own_game.as_ref().map(|(level, _)| level.clone()) else { return };
         if self.child.is_none() || !self.is_paired() || self.endpoint() != self.child_endpoint.as_ref() {
             return;
@@ -1118,6 +1133,7 @@ impl Play {
     }
 
     fn child_gone(&mut self, app: &mut App) {
+        self.film_gone(app);
         self.launched_h2 = None;
         app.pairing.walkthrough = false;
         app.update.set_game_stale(false);
@@ -1210,6 +1226,7 @@ impl Play {
             self.on_event(app, e);
         }
         self.follow_open_map(app);
+        self.film_tick(app, now);
         if let Some(stream) = app.pairing.mirror.clone() {
             let previous_epoch = app.pairing.shown.as_ref().map(|sample| sample.epoch);
             app.pairing.display.refresh(
@@ -1398,6 +1415,7 @@ impl Play {
                     }
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
+                Request::Film(op) => self.film_request(app, op),
                 Request::PlayerMoveRefused(scope, why) => {
                     if scope == self.move_context(app) {
                         self.game_refusal(app, why);
@@ -1767,6 +1785,7 @@ impl Play {
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
+            (Purpose::Film(what), result) => self.film_answer(app, what, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}
             (Purpose::Other, Ok(v)) if method == agent_proto::method::MAPS_RESCAN => {
                 app.info(custom_maps_line(&v));

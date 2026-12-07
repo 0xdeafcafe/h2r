@@ -147,6 +147,17 @@ the window and the API stay one path.
   edits are source edits compiled through `script.compile`'s path, or held
   as pending source where the scripts do not compile
   ([cinematics.md](../cinematics.md), "Set pieces").
+- **Films & Screenshots.** `api/films.rs` registers `Films` for
+  `films.list`, `screenshots.list`, `film.open` and `film.control`, over
+  `app/films.rs` ([films.md](../films.md), "Interfaces"). The lists read
+  every data root that exists (or the one `root` names) and take `search`
+  and `sort`. `film.open {path}` starts the theater player as Studio's game
+  session (`pair::Request::Film`) and is `REFUSED` without the window or
+  `--serve`. `film.control {op}` takes `play`, `pause`, `seek {tick |
+  seconds}`, `speed {speed}` (0.25 to 8), `step {ticks?}`, `camera {mode,
+  player?, look?, movement?}`, `screenshot`, `state` and `close`, and
+  answers with the player: phase, tick, length, speed, camera and, while a
+  jump back restarts the film's game, `seeking {target, progress, line}`.
 - **Main menu.** `api/menu.rs` registers `Menu` for `menu.read` and
   `menu.set` over `app/ui_screens/menu.rs` ([main-menu.md](../main-menu.md),
   "Interfaces"): a retail screen of `mainmenu.map` as elements, model

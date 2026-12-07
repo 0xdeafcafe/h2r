@@ -60,6 +60,7 @@ mod h1_shaders;
 mod curves;
 mod fx;
 mod fonts;
+mod films;
 mod docs;
 mod content;
 mod disc;

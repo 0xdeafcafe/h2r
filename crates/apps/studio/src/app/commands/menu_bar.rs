@@ -90,6 +90,7 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("playlists", "Content", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
         bar("text", "Content", i::SCROLL, "Strings", "Search and edit the maps' strings and labels"),
         bar("games", "Content", i::DISC, "Games", "The discs and games installed in your disc folder"),
+        bar("films", "Content", i::IMAGE, "Films & Screenshots", "Watch recorded games and browse your screenshots"),
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
         bar("map-tags", "Content", i::LAYERS, "Map tags", "The open level's tags and what uses each one"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
@@ -168,6 +169,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-bench", Action::OpenEngineBench),
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
+        ("films", Action::OpenFilms),
     ] {
         let item = bar_item(id);
         add(id, item.title, item.menu, "", BarTarget::Action(action));
