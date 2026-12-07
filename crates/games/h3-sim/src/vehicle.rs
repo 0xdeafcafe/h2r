@@ -14,7 +14,7 @@
 //! tested on the tags' numbers. [`crate::seam::Halo3Vehicle`] gives them to
 //! `sim-objects`'s `VehicleBehaviour` seam.
 
-pub use sim_objects::vehicle_behaviour::{Motion, Tick};
+pub use sim_objects::vehicle_behaviour::{Motion, Rise, Tick};
 
 /// Where the extension starts: the retail root's size.
 pub const RETAIL: u32 = 0x300;
@@ -192,10 +192,27 @@ pub fn gyroscopic_scale(engine: f32, maximum: f32, damping: f32, dt: f32) -> f32
     (1.0 - engine.abs() * (dt / maximum) * damping).clamp(0.0, 1.0)
 }
 
+/// The Hornet's vertical correction for a tick: the rise target is the
+/// body's height held within the lag, or reached by the input
+/// ([`rise_target`], stateless: the target a tick ago is the height, so a
+/// released stick brakes to a hover where it is), the wanted up
+/// acceleration toward it ([`up_acceleration`]) is a thrust, and what the
+/// type's own lift leaves of it past gravity is a change of the vertical
+/// speed. At rest on its target the thrust is gravity's and the change nil.
+pub fn hover(vz: f32, rise: Rise, ext: &Extension, dt: f32) -> f32 {
+    if dt <= EPSILON * 0.01 || ext.up_acceleration[1] <= 0.0 {
+        return 0.0;
+    }
+    let target = rise_target(rise.height, rise.height, rise.input, ext.rise_target_lag);
+    let thrust = up_acceleration(vz, rise.gravity, ext.up_acceleration[0], ext.up_acceleration[1], target - rise.height, dt);
+    (thrust + rise.gravity) * dt
+}
+
 /// The behaviours the native update applies after the type physics:
 /// for a vtol the self-righting and the rotor damping, for a chopper the
 /// boost push and the gyroscope (the engine's speed taken from the
-/// forward speed over the wheel). The drag, rise, lift arms and magic
+/// forward speed over the wheel). A vtol with a [`Rise`] also holds and
+/// reaches its rise target ([`hover`]). The drag, lift arms and magic
 /// turning are left to the type routine (type 3 already flies at the
 /// derived speeds and lifts on its own rate).
 pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
@@ -203,6 +220,9 @@ pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
     if ext.behaviours & VTOL != 0 {
         let a = righting(m.up, t.power, ext.righting_exponent, ext.righting_scale, ext.righting_k);
         out.angular = plus(out.angular, scaled(a, t.dt));
+        if let Some(rise) = t.rise {
+            out.linear[2] += hover(m.linear[2], rise, ext, t.dt);
+        }
         out.angular = rotor_damping(out.angular, ext.rotor_damping, t.power, t.dt);
     }
     if ext.behaviours & CHOPPER != 0 {

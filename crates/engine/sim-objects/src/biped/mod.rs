@@ -321,6 +321,17 @@ pub trait BipedHost {
     fn step_gravity(&self) -> Option<f32> {
         None
     }
+
+    /// `1cbfd0`, Halo 2's root-motion sample: `ebx` the out vector, stack:
+    /// the animation manager (a guest address), the clip reference, the time
+    /// in seconds, the speed (floats' bits), 1 (`ret 14`). The vector is the
+    /// clip's root displacement between `time - 1/30` and `time`, times
+    /// `speed * 30`, in the clip's frame; `None` for a host that cannot call
+    /// it.
+    async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
+        let _ = (manager, clip, time, speed);
+        None
+    }
 }
 
 #[cfg(test)]
@@ -364,6 +375,10 @@ pub(crate) mod fake {
         /// The root motion and the gravity the fake answers a step.
         pub(crate) root: Option<[f32; 3]>,
         pub(crate) gravity: Option<f32>,
+        /// What the fake's `1cbfd0` answers (the bits), and the calls it took
+        /// as `[manager, clip, time, speed]`.
+        pub(crate) sample: Option<[u32; 3]>,
+        pub(crate) sampled: Vec<[u32; 4]>,
         /// The stores the fake holds for a registered step.
         pub(crate) stores: crate::steps::HeldStores,
         /// The rays asked of `step_ray`.
@@ -643,6 +658,10 @@ pub(crate) mod fake {
         }
         fn step_gravity(&self) -> Option<f32> {
             self.gravity
+        }
+        async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
+            self.sampled.push([manager, clip, time, speed]);
+            self.sample
         }
     }
 
