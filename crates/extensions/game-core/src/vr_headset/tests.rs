@@ -40,7 +40,7 @@ fn a_button_held_from_before_the_dialog_opened_is_dropped_until_pressed_again() 
     let pad = |held: u16| pads.lock().unwrap().read(held);
     // Jumping, and holding down on the d-pad, as the headset attaches.
     pad(Input::A.bit() | Input::Down.bit());
-    o.attach("2G0YC1");
+    o.knock("2G0YC1");
     o.latch.arm((o.pads)());
     shown(&o);
     let page = o.page();
@@ -72,7 +72,7 @@ fn ask_shows_the_dialog_always_switches_never_ignores() {
 }
 
 #[test]
-fn an_attach_does_nothing_with_vr_on_a_headset_switched_or_a_question_up() {
+fn a_knock_does_nothing_with_vr_on_a_headset_switched_or_a_question_up() {
     for on in [OnHeadset::Ask, OnHeadset::Always] {
         for run in [
             Run {
@@ -110,35 +110,35 @@ fn each_answer_saves_what_it_says_and_switches_when_it_says() {
 }
 
 #[test]
-fn a_second_attach_after_not_now_asks_again() {
+fn a_second_knock_after_not_now_asks_again() {
     let o = offer();
-    assert_eq!(o.attach("2G0YC1"), Action::Ask);
+    assert_eq!(o.knock("2G0YC1"), Action::Ask);
     // A second attach while the question waits asks nothing more.
-    assert_eq!(o.attach("2G0YC1"), Action::Ignore);
+    assert_eq!(o.knock("2G0YC1"), Action::Ignore);
     shown(&o);
     assert!(o.answer(Some(Choice::NotNow)));
     assert!(o.close(42).is_none());
-    assert_eq!(o.attach("2G0YC1"), Action::Ask);
+    assert_eq!(o.knock("2G0YC1"), Action::Ask);
     assert_eq!(OnHeadset::of(&o.store), OnHeadset::Ask);
 }
 
 #[test]
-fn after_dont_ask_again_an_attach_asks_nothing() {
+fn after_dont_ask_again_a_knock_asks_nothing() {
     let o = offer();
-    assert_eq!(o.attach("2G0YC1"), Action::Ask);
+    assert_eq!(o.knock("2G0YC1"), Action::Ask);
     shown(&o);
     assert!(o.answer(Some(Choice::Never)));
     o.close(42);
     assert_eq!(OnHeadset::of(&o.store), OnHeadset::Never);
-    assert_eq!(o.attach("2G0YC1"), Action::Ignore);
-    assert_eq!(o.attach("OTHER"), Action::Ignore);
+    assert_eq!(o.knock("2G0YC1"), Action::Ignore);
+    assert_eq!(o.knock("OTHER"), Action::Ignore);
     assert_eq!(o.reply().setting, "never");
 }
 
 #[test]
 fn always_switch_automatically_saves_always() {
     let o = offer();
-    assert_eq!(o.attach("2G0YC1"), Action::Ask);
+    assert_eq!(o.knock("2G0YC1"), Action::Ask);
     shown(&o);
     assert!(o.answer(Some(Choice::Always)));
     o.close(42);
@@ -150,14 +150,14 @@ fn always_switch_automatically_saves_always() {
 #[test]
 fn b_closes_the_question_as_not_now() {
     let o = offer();
-    o.attach("2G0YC1");
+    o.knock("2G0YC1");
     shown(&o);
     o.close(42);
     let reply = o.reply();
     assert_eq!(reply.dialog.state, DialogState::None);
     assert_eq!(reply.dialog.answer, None);
     assert_eq!(reply.setting, "ask");
-    assert_eq!(o.attach("2G0YC1"), Action::Ask);
+    assert_eq!(o.knock("2G0YC1"), Action::Ask);
     assert_eq!(o.reply().dialog.state, DialogState::Queued);
 }
 
@@ -220,7 +220,7 @@ fn the_dialog_has_four_answers_and_fits() {
         (vec![Input::B], None),
     ] {
         let o = offer();
-        o.attach("2G0YC1");
+        o.knock("2G0YC1");
         shown(&o);
         let page = o.page();
         let mut focus = Focus::default();
@@ -331,8 +331,83 @@ fn the_no_adb_body_fits_the_dialog_width() {
 }
 
 #[test]
-fn an_attach_without_adb_asks_with_its_own_body() {
+fn a_knock_without_adb_asks_with_its_own_body() {
     let o = offer();
-    assert_eq!(o.attach_via("usb-1", false), Action::Ask);
+    assert_eq!(o.knock_via("usb-1", false), Action::Ask);
     assert!(!o.state().question.as_ref().unwrap().adb);
+}
+
+#[test]
+fn a_knock_is_for_the_first_headset_adb_sees_ready() {
+    let mut usb = device("usb-1", "device");
+    usb.adb = false;
+    assert_eq!(knock_target(&[]), None);
+    assert_eq!(knock_target(&[device("A", "unauthorized"), usb.clone()]), None);
+    assert_eq!(
+        knock_target(&[device("A", "unauthorized"), usb, device("B", "device")]),
+        Some("B".into())
+    );
+}
+
+#[test]
+fn only_a_post_to_knock_is_a_knock() {
+    assert!(is_knock("POST /knock HTTP/1.1\r\nHost: 127.0.0.1:8772\r\n\r\n"));
+    assert!(!is_knock("GET /knock HTTP/1.1\r\n\r\n"));
+    assert!(!is_knock("POST /other HTTP/1.1\r\n\r\n"));
+    assert!(!is_knock(""));
+}
+
+#[test]
+fn the_listener_answers_a_knock_and_ignores_anything_else() {
+    use std::sync::atomic::AtomicUsize;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let stop = Arc::new(AtomicBool::new(false));
+    let knocks = Arc::new(AtomicUsize::new(0));
+    let (flag, count) = (Arc::clone(&stop), Arc::clone(&knocks));
+    let server = std::thread::spawn(move || {
+        serve_knocks(listener, &flag, || {
+            count.fetch_add(1, Ordering::SeqCst);
+        })
+    });
+    let send = |request: &str| {
+        let mut c = TcpStream::connect((Ipv4Addr::LOCALHOST, port)).unwrap();
+        c.write_all(request.as_bytes()).unwrap();
+        let mut reply = String::new();
+        c.read_to_string(&mut reply).unwrap();
+        reply
+    };
+    assert!(send("GET / HTTP/1.1\r\n\r\n").starts_with("HTTP/1.1 400"));
+    assert_eq!(knocks.load(Ordering::SeqCst), 0);
+    assert!(send("POST /knock HTTP/1.1\r\nContent-Length: 0\r\n\r\n").starts_with("HTTP/1.1 204"));
+    assert_eq!(knocks.load(Ordering::SeqCst), 1);
+    stop.store(true, Ordering::SeqCst);
+    server.join().unwrap();
+}
+
+/// Plugging a headset in is not a knock: the devices list changes and no
+/// question is queued.
+#[test]
+fn plugging_a_headset_in_asks_nothing_until_it_knocks() {
+    let o = offer();
+    o.state().devices = vec![device("2G0YC1", "device")];
+    assert_eq!(o.reply().dialog.state, DialogState::None);
+    assert!(o.state().question.is_none());
+    assert_eq!(knock_target(&o.state().devices), Some("2G0YC1".into()));
+    assert_eq!(o.knock("2G0YC1"), Action::Ask);
+    assert_eq!(o.reply().dialog.state, DialogState::Queued);
+}
+
+#[test]
+fn a_knock_with_always_switches_and_with_never_does_nothing() {
+    let o = offer();
+    o.store
+        .set(VR_ON_HEADSET.key, SettingValue::Int(VR_ON_HEADSET_NEVER))
+        .unwrap();
+    assert_eq!(o.knock("2G0YC1"), Action::Ignore);
+    assert!(o.state().question.is_none());
+    o.store
+        .set(VR_ON_HEADSET.key, SettingValue::Int(VR_ON_HEADSET_ALWAYS))
+        .unwrap();
+    assert_eq!(o.knock("2G0YC1"), Action::Switch);
 }

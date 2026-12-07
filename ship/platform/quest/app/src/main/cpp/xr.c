@@ -1052,6 +1052,10 @@ int xr_run(void) {
                 recentre = read_pad((int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec,
                                     &pad);
                 apply_rumble();
+                // Not connected: any button or trigger press knocks.
+                if (pad.b || pad.lt > 0.6f || pad.rt > 0.6f || pad.lg > 0.6f ||
+                    pad.rg > 0.6f)
+                    stream_knock();
                 if (recentre) {
                     stream_send_recenter();
                     screen_ahead(&views[0].pose, 2.4f);
