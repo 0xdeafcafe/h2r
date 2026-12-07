@@ -19,6 +19,8 @@ crate_tree(
     files = [
         ":src",
         "//:content",
+        "//:docs",
+        "//crates/extensions/game:src",
     ],
 )
 
@@ -27,6 +29,8 @@ crate_tree(
     files = [
         ":all",
         "//:content",
+        "//:docs",
+        "//crates/extensions/game:src",
     ],
 )
 
@@ -92,6 +96,7 @@ workspace_library(
         "//crates/platform/gfx:gfx",
         "//crates/platform/input:input",
         "//crates/platform/sky-clouds:sky-clouds",
+        "//crates/platform/sky-light:sky-light",
         "//crates/platform/vr-tuning:vr-tuning",
         "//crates/runtime/background:background",
         "//crates/runtime/kernel:kernel",
@@ -169,6 +174,7 @@ workspace_test(
         "//crates/platform/gfx:gfx",
         "//crates/platform/input:input",
         "//crates/platform/sky-clouds:sky-clouds",
+        "//crates/platform/sky-light:sky-light",
         "//crates/platform/vr-tuning:vr-tuning",
         "//crates/runtime/background:background",
         "//crates/runtime/kernel:kernel",
@@ -246,6 +252,7 @@ workspace_test(
         "//crates/platform/gfx:gfx",
         "//crates/platform/input:input",
         "//crates/platform/sky-clouds:sky-clouds",
+        "//crates/platform/sky-light:sky-light",
         "//crates/platform/vr-tuning:vr-tuning",
         "//crates/runtime/background:background",
         "//crates/runtime/kernel:kernel",

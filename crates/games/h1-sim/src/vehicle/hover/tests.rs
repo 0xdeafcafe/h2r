@@ -102,7 +102,7 @@ fn ghost(z: f32, hover: f32) -> H1Object {
 fn driving(throttle: [f32; 2], degrees: f32, jump: bool) -> Input {
     let r = degrees.to_radians();
     Input {
-        control: Control { throttle, facing: [r.cos(), r.sin(), 0.0], power: [1.0, 0.0], jump, crouch: false },
+        control: Control { throttle, facing: [r.cos(), r.sin(), 0.0], power: [1.0, 0.0], jump, ..Control::default() },
         ..Input::default()
     }
 }

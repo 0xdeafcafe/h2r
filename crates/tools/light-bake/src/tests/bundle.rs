@@ -165,7 +165,9 @@ fn fill_page() -> (Page, BakedPage, Vec<Vec<[f32; 4]>>) {
         sh: std::array::from_fn(|_| vec![[0.0; 4]; W * H]),
         sun: vec![[0.0; 4]; W * H],
         buried: vec![0.0; W * H],
+        variance: vec![-1.0; W * H],
         samples: 0,
+        denoised: false,
     };
     baked.ambient[W + 4] = [99.0; 3];
     baked.buried[W + 4] = 1.0;
@@ -253,7 +255,9 @@ fn texels_either_side_of_a_uv_seam_match_after_the_stitch() {
         sh: std::array::from_fn(|_| vec![[0.0; 4]; w * h]),
         sun: vec![[0.0; 4]; w * h],
         buried: vec![0.0; w * h],
+        variance: vec![-1.0; w * h],
         samples: 0,
+        denoised: false,
     };
     let stitches = crate::receivers::seams(&mesh, 0, size);
     assert!(!stitches.is_empty());
@@ -330,7 +334,9 @@ fn every_mip_has_a_gutter_and_the_chain_ends_at_eight_texels() {
         sh: std::array::from_fn(|_| vec![[0.0; 4]; w * h]),
         sun: vec![[0.0; 4]; w * h],
         buried: vec![0.0; w * h],
+        variance: vec![-1.0; w * h],
         samples: 0,
+        denoised: false,
     };
     let sun = vec![(0..w * h).map(|i| if covered[i] { [0.0, 0.0, 1.0, 1.0] } else { [0.0; 4] }).collect()];
     let page = Page {
@@ -467,6 +473,7 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
         sky: &dark_sky,
         sky_table: None,
         fill: None,
+        receivers_cache: None,
     };
     let tail = Const([RADIANCE; 3]);
     let baked = bsp::bake_with_tail(&input, Tier::Draft, &ctx.device, &ctx.queue, &tail, "test").unwrap();
@@ -566,6 +573,7 @@ fn a_closed_room_lit_only_by_a_placed_light_bakes_its_direct_light() {
             sky: &dark_sky,
             sky_table: None,
             fill: None,
+            receivers_cache: None,
         };
         bsp::bake_with_tail(&input, Tier::Draft, &ctx.device, &ctx.queue, &paths::Dark, "dark").unwrap()
     };

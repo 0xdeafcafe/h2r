@@ -109,7 +109,8 @@ convert (`Converter::unit`). So the `vehi` holds no drive of its own:
 
 | Field | Written |
 |---|---|
-| Speeds, accelerations, steering, engine, ground and gravity words | the definition's defaults |
+| Maximum forward and reverse speed, wheel circumference | Halo 1's (`+0x2f8`, `+0x2fc` times 30, `+0x310`; `rebuild::VEHI_POSE_WORDS`): the divisors Halo 2's vehicle pose weighs the step's pose words by ([physics.md](../physics.md#outputs-to-animation-and-effects)); they drive nothing |
+| Accelerations, steering, engine, ground and gravity words | the definition's defaults |
 | Friction points (`+0x2f0`), hover points (`+0x2e8`), powered seats (`unit +0x1b8`), control | none |
 | Physics elements (`+0x2f8`) | one, the turret's role (`TURRET_PHYSICS_ROLE`): flags 0, no phantom box or spheres |
 | Gears | two coasting gears for a wheeled or tread vehicle (types 0 and 1): Halo 2's update reads gear 0 or 1 (`0xef40d`, `0xf152c`) when the type control is a named gap ([physics.md](../physics.md#whats-left)) |

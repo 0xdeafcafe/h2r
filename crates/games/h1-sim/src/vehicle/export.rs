@@ -140,7 +140,7 @@ pub fn export(state: &VehicleState, pose: &Pose, flags: u32, words: &Vehicle, pr
                 (l * l, true)
             }
             33 => (ld(state.hover), true),
-            34 => (ld(state.thrust), true),
+            34 => (ld(state.flight), true),
             35 => {
                 let a = along(pose.velocity, pose.forward).abs() / s14;
                 let b = speed.abs() / s18;
@@ -148,7 +148,7 @@ pub fn export(state: &VehicleState, pose: &Pose, flags: u32, words: &Vehicle, pr
                 (a * (1.0 - c) + c * b, true)
             }
             36 => {
-                let x = (length(pose.velocity) / ld(words.maximum_forward_speed)) * ld(state.thrust);
+                let x = (length(pose.velocity) / ld(words.maximum_forward_speed)) * ld(state.flight);
                 ((x - ld(THRUST_OFFSET)) * ld(THRUST_SCALE), true)
             }
             _ => (0.0, false),

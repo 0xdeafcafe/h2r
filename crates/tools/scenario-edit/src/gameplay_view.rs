@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::BlockKind;
 use crate::geometry::{Bounds, Marker, Vec3, add, scale, sub};
 use crate::layers::{LayerId, Layers};
-use crate::marker_view::game_markers::{AreaState, Palette, look};
+use crate::marker_view::game_markers::{AreaState, Line, Palette, ZoneState, look};
 use crate::marker_view::{self, Placed, Vertex};
 use crate::volumes::VolumeKind;
 
@@ -146,7 +146,9 @@ impl Annotation {
         let mut bounds = Bounds::EMPTY;
         let model = match &shape {
             Shape::Marker { placed, model_bounds } => {
-                push_marker(&mut rest, placed, &palette, None, State::Rest);
+                if !push_zone(&mut rest, placed, &palette, State::Rest) {
+                    push_marker(&mut rest, placed, &palette, None, State::Rest);
+                }
                 if let Some((min, max)) = placed.bounds() {
                     bounds.add(min);
                     bounds.add(max);
@@ -203,9 +205,13 @@ impl Annotation {
         }
     }
 
-    /// Append the cached compact geometry at this view's opacity.
+    /// Append the cached compact geometry at this view's opacity: a
+    /// zone's faint face rims, then glyphs and wires.
     fn push_rest(&self, out: &mut Batches, palette: &Palette, opacity: f32) {
         let color = self.rest_colour(palette);
+        out.fills.extend(self.rest.fills.iter().map(|v| Vertex {
+            color, alpha: v.alpha * opacity, ..*v
+        }));
         out.glyphs.extend(self.rest.glyphs.iter().map(|v| Vertex {
             color, alpha: v.alpha * opacity, ..*v
         }));
@@ -315,6 +321,20 @@ impl Wire {
     pub fn width(&self) -> f32 {
         self.a[3]
     }
+
+    /// The same wire, its part behind the scene drawn too, dashed and
+    /// dim, whether or not x-ray is on: a zone's edge
+    /// ([`look::ZONE_HIDDEN`], [`look::ZONE_DASH`]).
+    /// The mark is `b`'s w.
+    pub fn seen_through(mut self) -> Self {
+        self.b[3] = 1.0;
+        self
+    }
+
+    /// Whether its hidden part draws dashed ([`Wire::seen_through`]).
+    pub fn is_seen_through(&self) -> bool {
+        self.b[3] > 0.5
+    }
 }
 
 /// The three batch classes in draw order: translucent fills, wires and glyphs.
@@ -341,8 +361,11 @@ impl Batches {
     }
 
     /// The draw calls they take: one per nonempty class, two with x-ray.
+    /// Without x-ray, the wires take a second draw for the hidden parts of
+    /// zone edges ([`Wire::seen_through`]) when there are any.
     pub fn draws(&self, xray: bool) -> u32 {
-        self.classes() * if xray { 2 } else { 1 }
+        let hidden = !xray && self.wires.iter().any(Wire::is_seen_through);
+        self.classes() * if xray { 2 } else { 1 } + u32::from(hidden)
     }
 
     pub fn extend(&mut self, other: Batches) {
@@ -444,7 +467,9 @@ fn push_annotation(out: &mut Batches, a: &Annotation, palette: &Palette, eye: Op
     }
     match &a.shape {
         Shape::Marker { placed, model_bounds } => {
-            push_marker(out, placed, palette, eye, s);
+            if !push_zone(out, placed, palette, s) {
+                push_marker(out, placed, palette, eye, s);
+            }
             if let Some((marker, local)) = model_bounds {
                 push_bounds(out, marker, local, family_of_block(marker.block), s);
             }
@@ -483,6 +508,11 @@ fn selection_state(a: &Annotation, selected: &[(BlockKind, usize)], volume: Opti
 /// the active floor. Anything else draws its rest geometry with its wires
 /// at full strength and [`MARKED_WIDTH`]: only an area goes live.
 fn push_marked(out: &mut Batches, a: &Annotation, palette: &Palette, s: State) {
+    if let Shape::Marker { placed, .. } = &a.shape
+        && push_zone(out, placed, palette, s)
+    {
+        return;
+    }
     let state = if s == State::Active {
         AreaState::Active
     } else {
@@ -508,6 +538,47 @@ fn push_marked(out: &mut Batches, a: &Annotation, palette: &Palette, s: State) {
         }
     }
     out.extend(rest);
+}
+
+/// The zone state (`game_markers::volume_look`) of annotation state `s`:
+/// an active volume (none goes live yet) draws as filtered in.
+pub fn zone_state(s: State) -> ZoneState {
+    match s {
+        State::Rest => ZoneState::Rest,
+        State::Filtered | State::Active => ZoneState::Filtered,
+        State::Hover => ZoneState::Hover,
+        State::Selected => ZoneState::Selected,
+    }
+}
+
+/// A zone's edge width in pixels in state `s`.
+fn zone_width(s: State) -> f32 {
+    match s {
+        State::Rest => REST_WIDTH,
+        State::Filtered | State::Active => MARKED_WIDTH,
+        State::Hover | State::Selected => HOVER_WIDTH,
+    }
+}
+
+/// A volume's zone in state `s` (docs/apps/studio/view-gameplay-objects.md,
+/// "Zones"): its face rims as fills, its edges as wires whose hidden
+/// part draws dashed ([`Wire::seen_through`]), hovered or selected over
+/// their fringes, and a kill zone's hatch as hairlines. False, drawing
+/// nothing, for anything but a volume.
+fn push_zone(out: &mut Batches, p: &Placed, palette: &Palette, s: State) -> bool {
+    let Some(zone) = p.zone_mesh(palette, zone_state(s)) else {
+        return false;
+    };
+    out.fills.extend(marker_view::face_vertices(&zone.faces));
+    let width = zone_width(s);
+    let wire = |l: &Line, width: f32| {
+        let [r, g, b, alpha] = l.colour;
+        Wire::new(l.a, l.b, [r, g, b], alpha, width)
+    };
+    let edges = zone.edges.lines.iter().map(|l| wire(l, width).seen_through()).collect();
+    push_wires(out, edges, s);
+    out.wires.extend(zone.hatch.lines.iter().map(|l| wire(l, REST_WIDTH)));
+    true
 }
 
 fn lift(c: [f32; 3], by: f32) -> [f32; 3] {
@@ -593,23 +664,54 @@ pub fn box_edges() -> impl Iterator<Item = (usize, usize)> {
     })
 }
 
-/// At rest a model has a compact grey wire box. Hover and selection
-/// show its full extent in family colour or white.
+/// The share of each box edge a corner bracket covers from each end.
+pub const BRACKET: f32 = 0.22;
+/// The opacity of the hairline box under a selected model's brackets.
+pub const SELECTED_OUTLINE_ALPHA: f32 = 0.3;
+
+/// The corner brackets of a box of [`box_corners`]: from each end of
+/// each edge, the `share` of it nearest that corner (at most half), so
+/// each corner has three short strokes along its edges. 24 segments.
+pub fn bracket_edges(c: &[Vec3; 8], share: f32) -> Vec<(Vec3, Vec3)> {
+    let share = share.clamp(0.0, 0.5);
+    box_edges()
+        .flat_map(|(i, j)| {
+            let d = scale(sub(c[j], c[i]), share);
+            [(c[i], add(c[i], d)), (c[j], sub(c[j], d))]
+        })
+        .collect()
+}
+
+/// At rest a model has a compact grey wire box. Hover draws its full
+/// extent's corner brackets in the family colour, lifted; selection the
+/// same brackets in white, wider, over a hairline of the whole box.
 fn push_bounds(out: &mut Batches, marker: &Marker, local: &Bounds, family: Family, s: State) {
-    let (color, alpha, width) = match s {
-        State::Rest | State::Filtered | State::Active => (BOUNDS_REST, BOUNDS_REST_ALPHA, REST_WIDTH),
-        State::Hover => (family.colour(), 1.0, HOVER_WIDTH),
-        State::Selected => (marker_view::SELECTED, 1.0, HOVER_WIDTH),
-    };
     let mut c = box_corners(marker, local);
-    if s == State::Rest {
-        let centre = crate::scene::model_to_world(marker, local.center());
-        for point in &mut c {
-            *point = add(centre, scale(sub(*point, centre), BOUNDS_REST_SCALE));
+    let (color, width) = match s {
+        State::Rest | State::Filtered | State::Active => {
+            if s == State::Rest {
+                let centre = crate::scene::model_to_world(marker, local.center());
+                for point in &mut c {
+                    *point = add(centre, scale(sub(*point, centre), BOUNDS_REST_SCALE));
+                }
+            }
+            let wires = box_edges()
+                .map(|(i, j)| Wire::new(c[i], c[j], BOUNDS_REST, BOUNDS_REST_ALPHA, REST_WIDTH))
+                .collect();
+            push_wires(out, wires, s);
+            return;
         }
-    }
-    let wires = box_edges()
-        .map(|(i, j)| Wire::new(c[i], c[j], color, alpha, width))
+        State::Hover => (lift(family.colour(), HOVER_LIFT), MARKED_WIDTH),
+        State::Selected => {
+            out.wires.extend(box_edges().map(|(i, j)| {
+                Wire::new(c[i], c[j], marker_view::SELECTED, SELECTED_OUTLINE_ALPHA, REST_WIDTH)
+            }));
+            (marker_view::SELECTED, HOVER_WIDTH)
+        }
+    };
+    let wires = bracket_edges(&c, BRACKET)
+        .into_iter()
+        .map(|(a, b)| Wire::new(a, b, color, 1.0, width))
         .collect();
     push_wires(out, wires, s);
 }

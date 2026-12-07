@@ -71,6 +71,10 @@ pub mod method {
     pub const RENDER_CAPTURE_CLIP_STATUS: &str = "render.capture_clip.status";
     /// The last sealed `FrameScene`'s counts ([`crate::SceneParams`]).
     pub const RENDER_SCENE: &str = "render.scene";
+    /// Whether the game has shown what was written at a tick: no native
+    /// refresh queued and a frame past it ([`crate::SettledParams`],
+    /// [`crate::SettledReply`]).
+    pub const RENDER_SETTLED: &str = "render.settled";
     /// The frame step's guest reads outside its `FrameWorld` snapshot, by
     /// frame-ledger step and region ([`crate::RenderCensusParams`],
     /// [`crate::RenderCensus`]).

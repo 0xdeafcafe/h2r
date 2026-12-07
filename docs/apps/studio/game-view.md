@@ -517,10 +517,10 @@ The settings apply to the current editor session.
 
 | Control | Kind | Does |
 |---|---|---|
-| Time | slider, 0 to 1 | the time of day: the yaw runs from 0 to 180 degrees and the pitch from -10 (the horizon: the game holds the pitch to 0 to 90) up to 90 at the middle and back (`sun::time_to_sun`); sends `yaw` and `pitch` |
-| Sweep | switch | advances the time each frame, wrapping at a day's end; the yaw or pitch slider stops it |
+| Time | slider, 0 to 1 | the time of day, midnight to midnight with noon in the middle; sends `time` in clock hours (`sun::time_to_hours`), and the game puts the sun, and the moon at night, where the map's world has it ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"). Yaw and Pitch then show the game's answer |
+| Sweep | switch | advances the time each frame, wrapping at midnight; the yaw or pitch slider stops it |
 | A day ▾ | menu | how long a sweep's day takes: 30 s, 2 min or 10 min |
-| Yaw, Pitch | sliders, degrees | the sun's direction (pitch -10 to 90; the game sits a pitch below 0 on the horizon); sends `yaw` or `pitch` |
+| Yaw, Pitch | sliders, degrees | the sun's direction by hand (pitch -90 to 90; below the horizon the sun sets and the moon takes over); sends `yaw` or `pitch`, which stops the time |
 | Strength | slider, 0 to 2 | the direct light's multiplier; sends `scale` |
 | Reset | action | the sky tag's sun at strength 1 (`render.sun` `reset`) |
 
@@ -529,7 +529,7 @@ once, and its `tag` fills Yaw and Pitch until one is set here. A frame's
 changes go as one `render.sun` call (`Play::sun_pump`, `engine::sun_params`),
 however many sliders moved. What was set here is sent again to each game
 Studio starts. It is a private render override: no package, tag or sim state
-changes. `world.sun {yaw?, pitch?, scale?, sweep?, reset?}` does the same for
+changes. `world.sun {time?, yaw?, pitch?, scale?, sweep?, reset?}` does the same for
 agents ([agent API](agent-api/agent-api-workspace.md), "One World").
 
 ## Interfaces

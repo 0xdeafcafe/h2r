@@ -80,6 +80,19 @@ E_dyn = max(E + π · 0.281 · I_dom · max(0, n · d) · share · (lit · stren
 
 `lit` is the cascades' lit fraction at the fragment, `strength` the live sun's scale. With `lit · strength` 1 the texel is retail's; in shadow the sun's share of the dominant light goes. `ProgramSet::has_sun` counts the sky's sun, so `attach_sun` gives Halo 3 levels the cascades and local shadow maps.
 
+### Day and night
+
+Under the engine's day ([day-night.md](../../engine/native-render/lighting/day-night.md), "Other games") the sky's sun is the tag's: the live sun moves it, the cascades take the sun or the moon. The light list's header carries the day (`h3_render::day::Day::words`: the tag's sun with `w` 1 when live, the true sun now, the sky's mean tint), written live by `lights_write` and by each object draw; a sky's parts take the turn and a tint of 1, since the sky's tint pass dims them.
+
+```
+share  = smoothstep(0.80, 0.95, d · from)          from: the tag's sun
+d'     = turn(d, from → to_light)                  Rodrigues; d itself at the tag
+E_day  = (E − π·0.281·I_dom·max(0, n·d)·share) · tint
+       + π·0.281·I_dom·max(0, n·d')·share · lit · strength · colour
+```
+
+The atmosphere (`h3_scatter`) turns `c233.xyz` from the tag's sun to the true sun and multiplies `c234.rgb` by the tint. With the day at the tag's sun the turn is the identity and the tint 1: `E_day` is `E_dyn` above. `colour` is the sun block's tint words (the moon's colour at night).
+
 ### Object probes
 
 An h3 object is lit by one SH probe ([materials.md](materials.md), "Object lighting"). `Probes::at_sphere` casts retail's first ray (**X**, `0x8215cee8`): from the sphere centre plus `(0, 0, max(R, 0.05))` straight down `10 · max(R, 0.4)`, the first lightmapped BSP hit taken.
@@ -90,7 +103,7 @@ Not taken: the extra rays along −up of types 0 and 6 and the 2- and 9-ray vari
 
 | Binding (group 0) | Resource | From |
 |---|---|---|
-| 4 | `H3Lights` storage, `H3_LIGHTS` bytes, 64 lights | `lights::bytes` |
+| 4 | `H3Lights` storage, `H3_LIGHTS` bytes: a 64-byte header (count, live, the day's three words) and 64 lights; read by the vertex stage too (the atmosphere's day) | `lights::bytes` |
 | 5, 6, 7 | sun block, cascades, comparison sampler | `sun_world::registered` or `Fallback` |
 | 8, 9, 10, 11 | local lights, faces, map, comparison sampler | `local_shadows::published` or `Fallback` |
 
@@ -109,6 +122,7 @@ Not taken: the extra rays along −up of types 0 and 6 and the 2- and 9-ray vari
 
 - Brightness of a light on a Halo 3 wall next to a Halo 2 one; the falloff fit against a retail capture.
 - That `frame_light_items` runs on Halo 3 levels and offers the flashlight.
+- Valhalla through a day: the turned baked sun against the cascades' shadows, the night's dimmed texels and haze.
 - That the bake's brightest dominant lights agree with the sky's sun on both levels (the disc test asserts a cosine above 0.9 and prints it).
 - The shadow's look on Guardian and Valhalla under Dynamic.
 

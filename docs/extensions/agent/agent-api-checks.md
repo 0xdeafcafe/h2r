@@ -109,13 +109,14 @@ the world's lights store). Code: `crates/extensions/game-render/src/lights_agent
 | `count`, `lights` | the guest's live lights in slot order |
 | `store_count` | the lights the sim's table holds |
 | `store_only` | handles the table holds and the guest's array does not |
-| `glow_count`, `glow` | the glow lights the last frames drew, each view's: lights the renderer adds for glowing objects under Lighting Evolved and Dynamic ([glow-lights.md](../../engine/native-render/lighting/glow-lights.md)); empty under Retail and with `glow.lights` 0. Each: `source` (`glow`), `view`, `object` (its handle), `definition`, `model`, `position`, `radius`, `colour` (linear, full weight), `strength`, `weight` (its fade) |
+| `glow_count`, `glow` | the lights the renderer made in the last frames, each view's, under Lighting Evolved and Dynamic; empty under Retail. First the glow lights of glowing objects ([glow-lights.md](../../engine/native-render/lighting/glow-lights.md); none with `glow.lights` 0), each: `source` (`glow`), `view`, `object` (its handle), `definition`, `model`, `region` (which of its model's glowing regions), `position` (the region's centre on its node's pose), `radius`, `area` (the region's glowing area, world units squared), `colour` (linear, full weight), `strength`, `weight` (its fade). Then the emitted lights ([emitted-lights.md](../../engine/native-render/lighting/emitted-lights.md); none with `emitted.lights` 0), each: `source` (`plasma` for a bolt in flight, `shield_hit`, `shield_pop`), `view`, `object` (the bolt or the shielded unit), `definition`, `position`, `radius`, `colour`, `weight` |
 
 Each light: `handle`, `slot`, `flags` with `active` (bit 1), `linked`
 (bit 3, in the cluster lists) and `timed` (bit 4, faded over the
 definition's lifetime), `definition` (the `ligh` datum), `created_tick`,
 `owner` (`+0x4c`) and `parent` (`+0x58`, the marker parent) with
-`marker`, `position` (`+0x84`), `bounds_centre` and `bounds_radius`,
+`marker`, `position` (`+0x84`), `forward` (the world axis it points
+along, `LightRecord::forward`), `bounds_centre` and `bounds_radius`,
 `radius` (`+0xec`), `intensity` (`+0xc4`), `weight` (`+0xd0`), the two
 colours, `shadow` (`+0xf8`), `visible_weight` (`+0x100`), `stamp`
 (`+0x0c`, the gather pass that last listed it), `cluster` (`+0x48`, the

@@ -220,6 +220,9 @@ pub fn make(t: &Transport, inputs: &Inputs) -> Result<LiveBounce, String> {
     let (tap_rows, tap_words) = rows(taps);
     let texel_cluster: Vec<u32> = owners.iter().map(|&r| t.receivers[r].cluster).collect();
     let texel_fill: Vec<V3> = owners.iter().map(|&r| dynamic.and_then(|d| d.fill.get(r).copied()).unwrap_or([0.0; 3])).collect();
+    // The smooth shading normal the bake's tangent frame is about, which
+    // the arm lights the live sun's facing on (live-sun-facing.md).
+    let texel_normal: Vec<u32> = owners.iter().map(|&r| live_bounce::normal_word(t.receivers[r].normal)).collect();
     // Water: the patches, and each surfel's and each gather's taps to them.
     let (water, water_rows, water_words, water_dirs) = match dynamic {
         Some(d) if !d.world.water.is_empty() => water_senders(t, d.world, inputs.lit, owners),
@@ -272,6 +275,7 @@ pub fn make(t: &Transport, inputs: &Inputs) -> Result<LiveBounce, String> {
         texel_sky: made.sky,
         texel_cluster,
         texel_fill,
+        texel_normal,
         clusters,
         water,
         water_rows,

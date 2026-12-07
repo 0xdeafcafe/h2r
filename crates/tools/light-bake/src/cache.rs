@@ -14,8 +14,12 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 /// file takes its bounce colours from (`live`); version 11 the fill alone
 /// ([`Baseline::fill`]), which the bake adds to its pages; version 12 the
 /// placed lights' fitted scales ([`Baseline::lights`]), which the bake
-/// lights its texels with; version 13 the cards' and water's trace ([`TRACE_SINCE`]).
-pub const VERSION: u32 = 13;
+/// lights its texels with; version 13 the cards' and water's trace
+/// ([`TRACE_SINCE`]); version 14 the fit's tints (`fit::Unknowns`): a
+/// placed light definition's scale is one strength in its `ligh` tag's
+/// colour and a glow's one strength on its emission, so 13's fit runs again
+/// on its transport; version 15 the smooth-surface trace ([`TRACE_SINCE`]).
+pub const VERSION: u32 = 15;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
@@ -31,7 +35,14 @@ pub const VERSION: u32 = 13;
 /// which it gathers about, and a water surface is no surface a ray meets
 /// (`World::water`), so the bed under it is lit and seen through it and
 /// the transport has no surfel on water; 12's traces are refused.
-pub const TRACE_SINCE: u32 = 13;
+/// Version 15 changed it again: receivers' and surfels' rays leave the
+/// smooth surface over their facets, a texel receiver's spread over its
+/// footprint, and a ray below the facet is dropped and drawn again, not
+/// mirrored; a surfel's cell faces by its smoothed normal and its position
+/// is on that surface; a surfel most of whose rays meet back faces takes
+/// its neighbours' links. 13's and 14's traces are refused.
+pub const TRACE_SINCE: u32 = 15;
+
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -382,18 +393,17 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
     let glows = r.many(|r| r.v3())?;
     let gain = r.f32()?;
     let fill = r.many(|r| r.v3())?;
-    let baseline = if version == VERSION {
-        Some(Baseline {
-            suns,
-            glows,
-            gain,
-            fill,
-            lights: r.many(|r| r.v3())?,
-            ..baseline
-        })
-    } else {
-        None
-    };
+    // Every readable version has the lights; one before [`VERSION`] has
+    // them from a fit this build does not make.
+    let lights = r.many(|r| r.v3())?;
+    let baseline = (version == VERSION).then(|| Baseline {
+        suns,
+        glows,
+        gain,
+        fill,
+        lights,
+        ..baseline
+    });
     ensure!(
         r.at == bytes.len(),
         "{} trailing bytes in the transport cache",

@@ -2093,7 +2093,7 @@ impl Viewport {
             || self.overlays.keys().any(|&id| self.layers.visible(id))
             || self.gameplay.drawable()
             || hill.is_some();
-        self.gameplay.prepare(queue, target.size);
+        self.gameplay.prepare(queue, target.size, self.layers.xray);
         let native_world = self.layers.visible(LayerId::Structure) && !self.native.is_empty();
         let objects_native = self.layers.visible(LayerId::Objects)
             && !self.native.is_empty()

@@ -506,6 +506,8 @@ fn a_kind_with_no_builder_stops_by_name() {
             Kind::VrGrip,
             Kind::VrTuning,
             Kind::SkyClouds,
+            Kind::SkyLight,
+            Kind::SkyWorld,
             Kind::Sandbox,
             Kind::Card,
             Kind::Lightmap,

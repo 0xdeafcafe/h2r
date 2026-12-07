@@ -297,6 +297,25 @@ fn a_weapon_with_a_first_person_model_passes_and_draws() {
 }
 
 #[test]
+fn first_person_pose_requires_a_graph_and_checks_a_standalone_mode() {
+    let (d, mut app, mut api) = court("fp-graph", &with_first_person());
+    let weapon = call(&mut api, &mut app, m::MODEL_READ, json!({"tag": "pogo_unsc", "map": "court"}));
+    let mode = format!("mode:{}", weapon["first_person"][0]["model"].as_str().unwrap());
+    let checked = call(&mut api, &mut app, m::MODEL_CHECK, json!({"tag": mode}));
+    assert_eq!(checked["group"], "mode");
+    assert_eq!(checked["counts"]["error"], 0, "{checked}");
+
+    let file = d.path("missing-animation.png");
+    let (code, data) = refusal(api.call(&mut app, m::MODEL_RENDER, json!({
+        "tag": "pogo_unsc", "view": "first_person", "hands": false,
+        "animation": "first_person:idle", "out": file.display().to_string(),
+    })));
+    assert_eq!(code, code::REFUSED);
+    assert_eq!(data["reason"], "no_animation_graph");
+    assert!(!file.exists());
+}
+
+#[test]
 fn pogo_on_a_map_the_kit_cannot_go_into_is_refused_by_name() {
     // The bare invented map has no player animation graphs to take the
     // weapon class from.

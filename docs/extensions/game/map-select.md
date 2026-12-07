@@ -5,8 +5,8 @@ Code: `crates/extensions/game-core/src/map_select.rs` (`map_select::MapSelect`, 
 Switch: none.
 
 Game Setup's **Change Map** uses the game's Select Map dialog to show
-categories (Halo 2, Map Pack, Custom Maps, Mods, and one a game of the tag
-store). Choose a category with **A**, then choose a map. **B** or
+categories (Halo: CE, Halo 2, Halo 3, Mods, Custom Maps; a category with no
+maps is left out). Choose a category with **A**, then choose a map. **B** or
 **Back** in a map list returns to the categories with the opened category
 focused. From the categories, **B** or **Back** closes the picker.
 **A** on a map applies the selection and dismisses the picker; on a map
@@ -14,27 +14,27 @@ with saved map variants it opens [the map's page](#a-map-with-variants).
 
 ```text
 Select Map            Halo 2                 Lockout
-  Halo 2      (A) ->    Lockout     (A) ->     Lockout
-  Map Pack              Midship                Castle Keep
-  Custom Maps           Ascension              Lockout Towers
+  Halo: CE    (A) ->    Lockout     (A) ->     Lockout
+  Halo 2                Midship                Castle Keep
+  Halo 3                Ascension              Lockout Towers
   Mods
+  Custom Maps
         (B) <-                (B) <-
 ```
 
 | Category | Maps | Order |
 |---|---|---|
-| Halo 2 | Maps from the Halo 2 disc | The game's order |
-| Map Pack | Maps installed by `h2 import-mappack` | The game's order |
-| Custom Maps | Maps made in Studio on this machine, and the tag store's community Halo 1 levels (imported from community Custom Edition maps) ([the rule](#custom-maps)) | Name, then list ID |
-| Mods | Community packages, downloads and imports, including mods based on disc and Map Pack maps | Name, then list ID |
 | Halo: CE | The tag store's official Halo 1 multiplayer levels: the Xbox disc's and Halo PC's six ([asset-store.md](../../games/h1/asset-store.md), "Sources and dedup") | Name, then list ID |
+| Halo 2 | Maps from the Halo 2 disc, then the Multiplayer Map Pack's (installed by `h2 import-mappack`; `map_select::is_map_pack` tells them apart for the Live browser's own Map Pack filter) | The game's order |
 | Halo 3 | The tag store's Halo 3 multiplayer levels (`h2 import halo3`) | Name, then list ID |
+| Mods | Community packages, downloads and imports, including mods based on disc and Map Pack maps | Name, then list ID |
+| Custom Maps | Maps made in Studio on this machine (`[package] tool = "studio"`), and the tag store's community Halo 1 levels (imported from community Custom Edition maps) ([the rule](#custom-maps)) | Name, then list ID |
 
 A store level's category is its game's (`map_select::Category::of_game`): `category_of` asks `sandbox::level_paths` for the level behind the offer's path (`halo3/zanzibar`) and takes the game from that. A game the store holds needs its row in `of_game`.
 
 A store level's map file is its game and stem (`halo3_zanzibar`, `halo1_beavercreek`; a campaign level's too, `halo1_a30`), so it is listed beside a Halo 2 map of the same name. The lobby, saves, films and the Live lists see that name ([asset-store.md](../../games/h1/asset-store.md#map-names)).
 
-Its row reads the name its entry holds, its pane the description, and its picture is the level's (`new_maps::store_packages`; Halo 3's come from the disc: [level-info.md](../../games/h3/level-info.md)). A level with none is listed by its stem. Its team counts per game type are the converted scenario's.
+Its row reads the name its entry holds, its pane the description, and its picture is the level's (`new_maps::store_packages`; Halo 3's come from the disc: [level-info.md](../../games/h3/level-info.md); Halo 1's name and description are `ui.map`'s, written by `h2 import halo1` from the Xbox disc, `h1_store_import::menu_cards`, and its picture is its rendered card, [level-cards.md](../../games/h1/level-cards.md)). A Halo 2 or Map Pack map reads its slot's own name, description and picture. A level with none is listed by its stem. Its team counts per game type are the converted scenario's.
 
 The pregame picker opens the catalogue even with a single category. A full
 Mods category can show an overflow notice even when no mod fits.
@@ -157,7 +157,7 @@ under **Halo 2**. The same rule applies to mods based on Map Pack maps.
 
 A fully installed Live pack appears as a folder under **Mod Downloader**. The
 folder lists its base maps. Pick one to play that member and use the
-pack for later map choices. In **Halo 2** and **Map Pack**, a covered
+pack for later map choices. In **Halo 2** (disc and Map Pack maps), a covered
 base shows its name followed by the pack name. Its row selects the
 member's exact offer. Uncovered maps
 keep their original slots. Choose **Mod Downloader** → **Use original maps**
@@ -248,7 +248,7 @@ Host methods registered by
 
 | Method | Access | Params and result |
 |---|---|---|
-| `maps.list` | read | `{}` → `{generation, categories: [{category, label, maps: [{id, name, map, path, map_id}]}]}`. Categories in the screen's order, empty ones left out: `halo2`, `mappack`, `custom` (Custom Maps: Studio's maps and community Halo 1 levels), `mods`, `halo1`. `map_id` is the package's full hash (`maps.load`'s) for a package, `null` for a disc or Map Pack map. `generation` goes up with each refresh. UNAVAILABLE before the boot read the list |
+| `maps.list` | read | `{}` → `{generation, categories: [{category, label, maps: [{id, name, map, path, map_id}]}]}`. Categories in the screen's order, empty ones left out: `halo1`, `halo2` (disc and Map Pack), `halo3`, `mods`, `custom` (Custom Maps: Studio's maps and community Halo 1 levels). `map_id` is the package's full hash (`maps.load`'s) for a package, `null` for a disc or Map Pack map. `generation` goes up with each refresh. UNAVAILABLE before the boot read the list |
 | `maps.rescan` | act | `{}` → as `maps.list`, after `<data>/maps` is read again: the offers installed again, the list refreshed, the VFS's map packages reloaded (`map_select::publish_packages`). The watcher does the same within two seconds of a write; this is for a caller that just wrote (Studio). UNAVAILABLE before the boot prepared the list and the VFS |
 
 Check a map Studio made: `h2 studio maps.custom` names it with its
@@ -421,7 +421,7 @@ Open items:
   row's place; a variant picked on a map other than the lobby's is still
   held once the retail press has set the map (`map_variant::sync`).
 
-- All nine Map Pack maps appear under **Map Pack**. The dialog has 14 row
+- All nine Map Pack maps appear under **Halo 2**, after the disc's. The dialog has 14 row
   widgets; if a map is missing, compare the catalogue's IDs with the
   loaded list. The map-select log names rows whose IDs have no loaded slot.
 - Two mods of the same base, one with an image and one using the base

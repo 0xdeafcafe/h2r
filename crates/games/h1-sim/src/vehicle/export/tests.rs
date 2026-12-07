@@ -36,7 +36,7 @@ fn state() -> VehicleState {
     let mut s = VehicleState::at_rest(0);
     (s.speed, s.slide, s.turn) = (0.5, 0.75, 0.25);
     s.travel = [0.25, 0.5, 0.75];
-    (s.hover, s.thrust) = (0.75, 0.5);
+    (s.hover, s.flight) = (0.75, 0.5);
     s
 }
 
@@ -118,9 +118,9 @@ fn the_travel_hover_and_thrust_sources() {
     assert_eq!(one(21, &s, &p, 0), 0.75);
     assert_eq!(one(33, &s, &p, 0), 0.75);
     assert_eq!(one(34, &s, &p, 0), 0.5);
-    s.thrust = 1.5;
+    s.flight = 1.5;
     assert_eq!(one(34, &s, &p, 0), 1.0, "clamped");
-    s.thrust = -0.5;
+    s.flight = -0.5;
     assert_eq!(one(34, &s, &p, 0), 0.0, "clamped");
 }
 

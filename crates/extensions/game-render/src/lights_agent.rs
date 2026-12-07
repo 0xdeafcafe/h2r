@@ -115,6 +115,7 @@ fn light_json(l: &GuestLight, in_store: Option<bool>) -> Value {
         "parent": handle(r.parent_object.0),
         "marker": r.parent_marker,
         "position": r.position,
+        "forward": r.forward,
         "bounds_centre": r.bounds_centre,
         "bounds_radius": r.bounds_radius,
         "radius": f(b, RADIUS),
@@ -200,8 +201,9 @@ pub fn guest_lights(m: &dyn GuestMemory) -> Option<Vec<GuestLight>> {
 }
 
 /// One glow light as `sim.lights`' `glow` row: source `glow`, the object
-/// that glows, where the light is, how far it reaches, its colour at full
-/// weight and its fade weight (docs/engine/native-render/lighting/glow-lights.md).
+/// that glows and which of its model's glowing regions, where the light
+/// is, how far it reaches, the region's area, its colour at full weight and
+/// its fade weight (docs/engine/native-render/lighting/glow-lights.md).
 #[cfg(feature = "desktop-runtime")]
 fn glow_json(view: u8, g: &render_bridge::native_lights::glow::Glow) -> Value {
     json!({
@@ -210,19 +212,45 @@ fn glow_json(view: u8, g: &render_bridge::native_lights::glow::Glow) -> Value {
         "object": format!("{:#010x}", g.handle),
         "definition": handle(g.definition),
         "model": handle(g.model),
+        "region": g.region,
         "position": g.origin,
         "radius": g.radius,
+        "area": g.area,
         "colour": g.colour,
         "strength": g.strength,
         "weight": g.weight,
     })
 }
 
-/// The glow lights the last frames drew, as `sim.lights`' `glow` rows:
-/// none under Retail or with `glow.lights` off.
+/// One emitted light as a `sim.lights` `glow` row: source `plasma`,
+/// `shield_hit` or `shield_pop`, the object (the bolt or the shielded
+/// unit), where the light is, its reach, colour at full weight and fade
+/// weight (docs/engine/native-render/lighting/emitted-lights.md).
+#[cfg(feature = "desktop-runtime")]
+fn emitted_json(view: u8, e: &render_bridge::native_lights::emitters::Emitted) -> Value {
+    json!({
+        "source": e.kind.name(),
+        "view": view,
+        "object": format!("{:#010x}", e.handle),
+        "definition": handle(e.definition),
+        "position": e.origin,
+        "radius": e.radius,
+        "colour": e.colour,
+        "weight": e.weight,
+    })
+}
+
+/// The renderer-made lights the last frames drew, as `sim.lights`' `glow`
+/// rows: the glow lights, then the emitted lights. None under Retail;
+/// none of a kind with its param (`glow.lights`, `emitted.lights`) off.
 #[cfg(feature = "desktop-runtime")]
 pub fn glow_rows() -> Vec<Value> {
-    render_bridge::native_lights::glow::published().iter().map(|(view, g)| glow_json(*view, g)).collect()
+    let glow = render_bridge::native_lights::glow::published();
+    let emitted = render_bridge::native_lights::emitters::published();
+    glow.iter()
+        .map(|(view, g)| glow_json(*view, g))
+        .chain(emitted.iter().map(|(view, e)| emitted_json(*view, e)))
+        .collect()
 }
 
 /// No renderer, no glow lights.
@@ -351,8 +379,10 @@ mod tests {
             handle: 0xe1a0_0012,
             definition: 0xe200_0100,
             model: 0xe300_0200,
+            region: 0,
             origin: [106.0, -108.0, 2.0],
             radius: 1.8,
+            area: 0.12,
             colour: [0.2, 0.45, 1.0],
             strength: 0.4,
             weight: 1.0,
@@ -364,5 +394,29 @@ mod tests {
         assert_eq!(row["object"], "0xe1a00012");
         assert_eq!(row["position"], json!([106.0, -108.0, 2.0]));
         assert_eq!(row["colour"][2], 1.0);
+        assert_eq!((row["region"].as_u64(), row["area"].as_f64().map(|a| (a * 100.0).round())), (Some(0), Some(12.0)));
+    }
+
+    #[cfg(feature = "desktop-runtime")]
+    #[test]
+    fn an_emitted_light_lists_with_its_kind_as_source() {
+        use render_bridge::native_lights::emitters::{Emitted, Kind};
+        let bolt = Emitted {
+            kind: Kind::Plasma,
+            handle: 0xe1b0_0040,
+            definition: 0xe200_0300,
+            origin: [1.0, 2.0, 3.0],
+            radius: 1.5,
+            colour: [0.08, 1.0, 0.06],
+            weight: 1.0,
+        };
+        let pop = Emitted { kind: Kind::ShieldPop, weight: 0.5, ..bolt };
+        let v = answer(&Value::Null, Some(Vec::new()), None, None, vec![emitted_json(0, &bolt), emitted_json(1, &pop)]).unwrap();
+        assert_eq!(v["glow_count"], 2);
+        assert_eq!(v["glow"][0]["source"], "plasma");
+        assert_eq!(v["glow"][0]["object"], "0xe1b00040");
+        assert_eq!(v["glow"][1]["source"], "shield_pop");
+        assert_eq!(v["glow"][1]["view"], 1);
+        assert_eq!(v["glow"][1]["weight"], 0.5);
     }
 }

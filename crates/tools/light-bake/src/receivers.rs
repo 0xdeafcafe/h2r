@@ -91,7 +91,8 @@ impl Mesh {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 pub struct Texel {
     /// Index into [`Mesh::tris`], or [`NONE`].
     pub tri: u32,
@@ -137,11 +138,11 @@ pub struct Page {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Footprints {
     /// Per texel, row-major, its row of `points`, or [`NONE`].
-    index: Vec<u32>,
-    points: Vec<[V3; FOOTPRINT]>,
+    pub(crate) index: Vec<u32>,
+    pub(crate) points: Vec<[V3; FOOTPRINT]>,
     /// Per row, bit `k` set where point `k` sits on the smooth surface
     /// above its triangle ([`smooth_point`]).
-    lifted: Vec<u16>,
+    pub(crate) lifted: Vec<u16>,
 }
 
 impl Footprints {
@@ -697,14 +698,20 @@ pub const PUSH_BIAS: f32 = 2.0 * SEGMENT_LIFT;
 /// face, the centre was inside whatever that face bounds: it moves along
 /// the nearest such ray to [`PUSH_BIAS`] past the face, staying in its
 /// plane. A front face first is a wall the texel stands beside, and
-/// leaves it. Returns how many texels moved.
-fn push_out(mesh: &Mesh, page: &mut Page, trace: &dyn Fn(&[Ray]) -> Vec<Record>) -> usize {
-    let covered: Vec<usize> = (0..page.texels.len()).filter(|&i| page.texels[i].covered()).collect();
+/// leaves it. `covered` lists the covered texels of `pages` as (page,
+/// texel). Returns how many texels moved.
+fn push_out(
+    mesh: &Mesh,
+    pages: &mut [&mut Page],
+    covered: &[(usize, usize)],
+    trace: &dyn Fn(&[Ray]) -> Vec<Record>,
+) -> usize {
     let mut moved = 0;
     for block in covered.chunks((SEGMENT_BLOCK / PUSH_RAYS).max(1)) {
         let mut rays = Vec::with_capacity(block.len() * PUSH_RAYS);
         let mut whom = Vec::with_capacity(block.len() * PUSH_RAYS);
-        for &i in block {
+        for (b, &(p, i)) in block.iter().enumerate() {
+            let page = &*pages[p];
             let t = &page.texels[i];
             let Some(size) = texel_world_size(&mesh.tris[t.tri as usize], page.size) else {
                 continue;
@@ -719,22 +726,24 @@ fn push_out(mesh: &Mesh, page: &mut Page, trace: &dyn Fn(&[Ray]) -> Vec<Record>)
                 let a = std::f32::consts::TAU * r as f32 / PUSH_RAYS as f32;
                 let d = add(scale(e1, a.cos()), scale(e2, a.sin()));
                 rays.push(Ray::new(from, d, reach));
-                whom.push((i, d));
+                whom.push((b, d));
             }
         }
-        let mut nearest_back: std::collections::HashMap<usize, (f32, V3)> = std::collections::HashMap::new();
-        for (rec, &(i, d)) in trace(&rays).iter().zip(&whom) {
+        let mut nearest_back: Vec<Option<(f32, V3)>> = vec![None; block.len()];
+        for (rec, &(b, d)) in trace(&rays).iter().zip(&whom) {
             if let Some(hit) = rec.hit().filter(|h| !h.front) {
-                let e = nearest_back.entry(i).or_insert((hit.t, d));
-                if hit.t < e.0 {
-                    *e = (hit.t, d);
+                let e = &mut nearest_back[b];
+                if e.is_none_or(|(t, _)| hit.t < t) {
+                    *e = Some((hit.t, d));
                 }
             }
         }
-        for (i, (t, d)) in nearest_back {
-            let texel = &mut page.texels[i];
-            texel.position = add(texel.position, scale(d, t + PUSH_BIAS));
-            moved += 1;
+        for (&(p, i), back) in block.iter().zip(nearest_back) {
+            if let Some((t, d)) = back {
+                let texel = &mut pages[p].texels[i];
+                texel.position = add(texel.position, scale(d, t + PUSH_BIAS));
+                moved += 1;
+            }
         }
     }
     moved
@@ -755,93 +764,128 @@ fn push_out(mesh: &Mesh, page: &mut Page, trace: &dyn Fn(&[Ray]) -> Vec<Record>)
 /// `trace` traces rays as [`crate::gpu::Tracer::trace`] does. Returns how
 /// many edge texels it gave a receiver.
 pub fn resolve(mesh: &Mesh, page: &mut Page, trace: &dyn Fn(&[Ray]) -> Vec<Record>) -> usize {
-    let index = UvIndex::new(mesh, page.index, page.size);
-    let edges = edge_receivers_in(mesh, page, &index);
-    push_out(mesh, page, trace);
-    let w = page.size[0] as usize;
-    let covered: Vec<usize> = (0..page.texels.len()).filter(|&i| page.texels[i].covered()).collect();
-    let found: Vec<[(V3, Option<(usize, [f32; 3])>); FOOTPRINT]> = crate::transport::par_map(covered.len(), |c| {
-        let i = covered[c];
-        let (x, y) = ((i % w) as u32, (i / w) as u32);
-        std::array::from_fn(|k| footprint_point(mesh, page, &index, x, y, k))
-    });
-    let mut points: Vec<[V3; FOOTPRINT]> = found.iter().map(|f| f.map(|(p, _)| p)).collect();
-    // Points whose segment met nothing: they lie on their triangle.
-    let mut whole: Vec<u16> = vec![0; covered.len()];
-    for first in (0..covered.len()).step_by(SEGMENT_BLOCK) {
-        let mut rays = Vec::new();
-        let mut whom = Vec::new();
-        for c in first..(first + SEGMENT_BLOCK).min(covered.len()) {
-            let t = &page.texels[covered[c]];
-            let from = add(t.position, scale(t.flat, SEGMENT_LIFT));
-            for (k, p) in points[c].iter().enumerate() {
-                let d = sub(add(*p, scale(t.flat, SEGMENT_LIFT)), from);
-                let len = length(d);
-                if !(len > SEGMENT_LIFT) {
-                    whole[c] |= 1 << k;
-                    continue;
-                }
-                rays.push(Ray::new(from, scale(d, 1.0 / len), len));
-                whom.push((c, k, len));
-            }
-        }
-        for (rec, &(c, k, len)) in trace(&rays).iter().zip(&whom) {
-            match rec.hit() {
-                Some(hit) => {
-                    let centre = page.texels[covered[c]].position;
-                    let s = ((hit.t - SEGMENT_LIFT).max(0.0) / len).min(1.0);
-                    points[c][k] = add(centre, scale(sub(points[c][k], centre), s));
-                }
-                None => whole[c] |= 1 << k,
-            }
-        }
-    }
-    let mut lifted: Vec<u16> = vec![0; covered.len()];
-    for first in (0..covered.len()).step_by(SEGMENT_BLOCK) {
-        let mut rays = Vec::new();
-        let mut whom = Vec::new();
-        for c in first..(first + SEGMENT_BLOCK).min(covered.len()) {
-            for k in 0..FOOTPRINT {
-                let (p, Some((j, b))) = found[c][k] else {
-                    continue;
-                };
-                if whole[c] & (1 << k) == 0 {
-                    continue;
-                }
-                let t = &mesh.tris[j];
-                let (Some(q), Some(flat)) = (smooth_point(t, b), t.flat_normal()) else {
-                    continue;
-                };
-                if !(dot(sub(q, p), flat) > SEGMENT_LIFT) {
-                    continue;
-                }
-                let from = add(p, scale(flat, SEGMENT_LIFT));
-                let d = sub(q, from);
-                let len = length(d);
-                if !(len > 0.0) {
-                    continue;
-                }
-                rays.push(Ray::new(from, scale(d, 1.0 / len), len));
-                whom.push((c, k, q));
-            }
-        }
-        for (rec, &(c, k, q)) in trace(&rays).iter().zip(&whom) {
-            if rec.hit().is_none() {
-                points[c][k] = q;
-                lifted[c] |= 1 << k;
-            }
-        }
-    }
-    let mut at = vec![NONE; page.texels.len()];
-    for (c, &i) in covered.iter().enumerate() {
-        at[i] = c as u32;
-    }
-    page.footprints = Some(Footprints {
-        index: at,
-        points,
-        lifted,
-    });
+    let edges = edge_receivers(mesh, page);
+    resolve_traced(mesh, &mut [page], trace);
     edges
+}
+
+/// Steps 2 to 4 of [`resolve`] over several pages whose edge receivers
+/// are in ([`edge_receivers`]), their rays traced together: a group's
+/// pages take three round trips to the tracer a block of
+/// [`SEGMENT_BLOCK`] texels, not three a page. Each page ends as
+/// [`resolve`] leaves it alone.
+pub fn resolve_traced(mesh: &Mesh, pages: &mut [&mut Page], trace: &dyn Fn(&[Ray]) -> Vec<Record>) {
+    let covered: Vec<(usize, usize)> = pages
+        .iter()
+        .enumerate()
+        .flat_map(|(p, page)| {
+            (0..page.texels.len())
+                .filter(|&i| page.texels[i].covered())
+                .map(move |i| (p, i))
+        })
+        .collect();
+    push_out(mesh, pages, &covered, trace);
+    let made = {
+        let pages: &[&mut Page] = pages;
+        let indices: Vec<UvIndex> =
+            crate::transport::par_each(pages.len(), |p| UvIndex::new(mesh, pages[p].index, pages[p].size));
+        let found: Vec<[(V3, Option<(usize, [f32; 3])>); FOOTPRINT]> =
+            crate::transport::par_map(covered.len(), |c| {
+                let (p, i) = covered[c];
+                let page = &*pages[p];
+                let w = page.size[0] as usize;
+                let (x, y) = ((i % w) as u32, (i / w) as u32);
+                std::array::from_fn(|k| footprint_point(mesh, page, &indices[p], x, y, k))
+            });
+        let mut points: Vec<[V3; FOOTPRINT]> = found.iter().map(|f| f.map(|(p, _)| p)).collect();
+        // Points whose segment met nothing: they lie on their triangle.
+        let mut whole: Vec<u16> = vec![0; covered.len()];
+        for first in (0..covered.len()).step_by(SEGMENT_BLOCK) {
+            let mut rays = Vec::new();
+            let mut whom = Vec::new();
+            for c in first..(first + SEGMENT_BLOCK).min(covered.len()) {
+                let (p, i) = covered[c];
+                let t = &pages[p].texels[i];
+                let from = add(t.position, scale(t.flat, SEGMENT_LIFT));
+                for (k, q) in points[c].iter().enumerate() {
+                    let d = sub(add(*q, scale(t.flat, SEGMENT_LIFT)), from);
+                    let len = length(d);
+                    if !(len > SEGMENT_LIFT) {
+                        whole[c] |= 1 << k;
+                        continue;
+                    }
+                    rays.push(Ray::new(from, scale(d, 1.0 / len), len));
+                    whom.push((c, k, len));
+                }
+            }
+            for (rec, &(c, k, len)) in trace(&rays).iter().zip(&whom) {
+                match rec.hit() {
+                    Some(hit) => {
+                        let (p, i) = covered[c];
+                        let centre = pages[p].texels[i].position;
+                        let s = ((hit.t - SEGMENT_LIFT).max(0.0) / len).min(1.0);
+                        points[c][k] = add(centre, scale(sub(points[c][k], centre), s));
+                    }
+                    None => whole[c] |= 1 << k,
+                }
+            }
+        }
+        let mut lifted: Vec<u16> = vec![0; covered.len()];
+        for first in (0..covered.len()).step_by(SEGMENT_BLOCK) {
+            let mut rays = Vec::new();
+            let mut whom = Vec::new();
+            for c in first..(first + SEGMENT_BLOCK).min(covered.len()) {
+                for k in 0..FOOTPRINT {
+                    let (p, Some((j, b))) = found[c][k] else {
+                        continue;
+                    };
+                    if whole[c] & (1 << k) == 0 {
+                        continue;
+                    }
+                    let t = &mesh.tris[j];
+                    let (Some(q), Some(flat)) = (smooth_point(t, b), t.flat_normal()) else {
+                        continue;
+                    };
+                    if !(dot(sub(q, p), flat) > SEGMENT_LIFT) {
+                        continue;
+                    }
+                    let from = add(p, scale(flat, SEGMENT_LIFT));
+                    let d = sub(q, from);
+                    let len = length(d);
+                    if !(len > 0.0) {
+                        continue;
+                    }
+                    rays.push(Ray::new(from, scale(d, 1.0 / len), len));
+                    whom.push((c, k, q));
+                }
+            }
+            for (rec, &(c, k, q)) in trace(&rays).iter().zip(&whom) {
+                if rec.hit().is_none() {
+                    points[c][k] = q;
+                    lifted[c] |= 1 << k;
+                }
+            }
+        }
+        // Each page's rows, in its covered texels' order.
+        let mut made: Vec<Footprints> = pages
+            .iter()
+            .map(|page| Footprints {
+                index: vec![NONE; page.texels.len()],
+                points: Vec::new(),
+                lifted: Vec::new(),
+            })
+            .collect();
+        for (c, &(p, i)) in covered.iter().enumerate() {
+            let f = &mut made[p];
+            f.index[i] = f.points.len() as u32;
+            f.points.push(points[c]);
+            f.lifted.push(lifted[c]);
+        }
+        made
+    };
+    for (page, f) in pages.iter_mut().zip(made) {
+        page.footprints = Some(f);
+    }
 }
 
 /// One stitch point of a seam: a point of a world edge that two triangles
@@ -1274,7 +1318,45 @@ pub(crate) mod fixtures {
         tris.extend(half(4.0, 0.6, 1));
         Mesh { tris }
     }
+
+    /// A faceted shallow curve: a cylinder of `radius` about the y axis
+    /// (its top at the origin), cut into `facets` flat strips from normal
+    /// angle `from` to `to` degrees (the normal `(sin a, 0, cos a)`, so a
+    /// positive angle leans to +x), each strip two triangles from y = 0 to
+    /// 8. Its vertex normals are the cylinder's, shared along each edge;
+    /// one chart, u along the arc and v along y.
+    pub fn arc(radius: f32, from: f32, to: f32, facets: usize) -> Mesh {
+        let at = |i: usize| from + (to - from) * i as f32 / facets as f32;
+        let normal = |a: f32| [a.to_radians().sin(), 0.0, a.to_radians().cos()];
+        let point = |a: f32, y: f32| {
+            let n = normal(a);
+            [radius * n[0], y, radius * (n[2] - 1.0)]
+        };
+        let uv = |i: usize, y: f32| [i as f32 / facets as f32 * 0.98 + 0.0101, y / 8.0 * 0.98 + 0.0101];
+        let v = |i: usize, y: f32| Vertex {
+            position: point(at(i), y),
+            normal: normal(at(i)),
+            tangent: [1.0, 0.0, 0.0, 1.0],
+            uv: uv(i, y),
+        };
+        let mut tris = Vec::new();
+        for i in 0..facets {
+            let (a0, a1, b0, b1) = (v(i, 0.0), v(i + 1, 0.0), v(i, 8.0), v(i + 1, 8.0));
+            tris.push(MeshTri {
+                v: [a0, a1, b1],
+                page: 0,
+                chart: 0,
+            });
+            tris.push(MeshTri {
+                v: [a0, b1, b0],
+                page: 0,
+                chart: 0,
+            });
+        }
+        Mesh { tris }
+    }
 }
+
 
 #[cfg(test)]
 mod tests {

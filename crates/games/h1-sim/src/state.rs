@@ -95,12 +95,14 @@ pub struct VehicleState {
     /// Object `+0x444`: how much the hover control holds the vehicle up,
     /// 0 to 1: the share of its powered mass points whose antigravity ray
     /// hit, times its up's z (at least 0.4), moved toward by at most 0.1 a
-    /// tick (`0x389a3..0x38aa3`). Only the hover type writes it.
+    /// tick (`0x389a3..0x38aa3`). The plane control keeps its lift word
+    /// here (`0x38ba1..0x38bef`); no other type writes it.
     pub hover: f32,
-    /// Object `+0x448`: the flying types' thrust, which the function
-    /// export reads (sources 34 and 36, `0x35a70`); the flying controls
-    /// write it.
-    pub thrust: f32,
+    /// Object `+0x448`: the plane's thrust word, the speed's share of its
+    /// top speed squared times the driver's power (`0x38c13`), or the
+    /// staged fighter's turn word, its spin over its turn rate, eased
+    /// (`0x37ee4`). Only those write it; the function export reads it (sources 34 and 36, `0x35a70`).
+    pub flight: f32,
     /// Object `+0x44c..+0x453`: each suspension animation's compression,
     /// 0 to 255 for 0 to 1 (`0x369f0`), in the graph's order.
     pub suspension: [u8; 8],
@@ -128,7 +130,7 @@ impl VehicleState {
             ground_ticks: 0,
             travel: [0.0; 3],
             hover: 0.0,
-            thrust: 0.0,
+            flight: 0.0,
             suspension: [0; 8],
             seed: 0,
             points: vec![PointState::REST; points],
@@ -256,7 +258,7 @@ impl H1Object {
                     w.u32(f.to_bits());
                 }
                 w.u32(v.hover.to_bits());
-                w.u32(v.thrust.to_bits());
+                w.u32(v.flight.to_bits());
                 w.bytes(&v.suspension);
                 w.u32(v.seed);
                 w.u16(v.points.len() as u16);
@@ -312,7 +314,7 @@ impl H1Object {
                 let (air_ticks, flip_kind, flip_ticks, ground_ticks) = (b[0], b[1], b[2], b[3]);
                 let travel = [f32::from_bits(r.u32()?), f32::from_bits(r.u32()?), f32::from_bits(r.u32()?)];
                 let hover = f32::from_bits(r.u32()?);
-                let thrust = f32::from_bits(r.u32()?);
+                let flight = f32::from_bits(r.u32()?);
                 let mut suspension = [0u8; 8];
                 suspension.copy_from_slice(r.take(8)?);
                 let seed = r.u32()?;
@@ -338,7 +340,7 @@ impl H1Object {
                     ground_ticks,
                     travel,
                     hover,
-                    thrust,
+                    flight,
                     suspension,
                     seed,
                     points,

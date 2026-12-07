@@ -923,13 +923,23 @@ pub fn add_host_methods(agent: &agent::Agent) {
     // the game itself never bakes (agent_proto::rebake).
     #[cfg(feature = "gpu")]
     agent.add_method(agent_proto::rebake::REBAKE, Access::Act, crate::lightmap_state::rebake);
+    // lighting.reload: rereads <data>/lightmaps after a bake with the game
+    // open; the active BSP's world reloads, the map stays.
+    #[cfg(feature = "gpu")]
+    agent.add_method(method::LIGHTING_RELOAD, Access::Act, crate::lightmap_state::reload);
     // render.clouds (docs/extensions/agent/agent-api-render.md,
     // "render.clouds"): the map's cloud layer and where it came from.
     agent.add_method(agent_proto_render::method::RENDER_CLOUDS, Access::Read, |p| {
         if p.as_object().is_some_and(|o| !o.is_empty()) {
             return Err(RpcError::new(code::INVALID_PARAMS, "render.clouds takes no params"));
         }
-        Ok(crate::sky_clouds_package::state())
+        // `sky_light`: the map's sky light and atmosphere item in force with
+        // the session's dials, for Studio's Save to map.
+        let mut state = crate::sky_clouds_package::state();
+        if let Some(o) = state.as_object_mut() {
+            o.insert("sky_light".into(), crate::sky_light_package::state());
+        }
+        Ok(state)
     });
     // profile.gpu: the native renderer's timestamp queries (gfx::timing);
     // without one it is listed and refuses.

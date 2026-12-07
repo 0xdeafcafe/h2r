@@ -50,9 +50,11 @@ pub mod engine;
 pub mod look;
 pub mod sun;
 pub mod inspect;
+pub mod light_tools;
 pub mod stage;
 pub mod stage_act;
 mod subject;
+mod light_reload;
 pub use edits::Apply;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -1136,6 +1138,7 @@ impl Play {
         self.take_requests(app, now);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
+        self.send_lighting_reload(app);
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
@@ -1144,6 +1147,8 @@ impl Play {
         self.drive_overlays(app);
         self.drive_input(app);
         self.engine_pump(app, now);
+        // Before Inspect's pump: an armed light pick reads its click.
+        self.light_tools_pump(app, now);
         self.inspect_pump(app);
         self.vr_tick(now);
         self.bench_tick(app, now);
@@ -1620,6 +1625,7 @@ impl Play {
                 app.info(format!("game: {what}"));
             }
             (Purpose::Rules, result) => self.rules_answer(app, result),
+            (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::ShaderOverride(program), result) => {
                 let result = result.map_err(|e| e.message);
                 let line = match &result {
@@ -1638,6 +1644,7 @@ impl Play {
             (Purpose::RenderPasses, result) => self.render_passes_answer(app, method, result),
             (Purpose::Engine, result) => self.engine_answer(app, method, result),
             (Purpose::Inspect, result) => self.inspect_answer(app, method, result),
+            (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}

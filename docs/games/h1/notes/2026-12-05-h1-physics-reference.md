@@ -83,6 +83,7 @@ above 1, NaN kept.
 | `0xb5350` | `seed = seed * 0x19660d + 0x3c6ef35f`; `v` the table entry `(seed >> 16) * count >> 16`; the axis `forward x v` normalised; when positive, a second draw `u = (seed >> 16) / 65535` and the forward turned (`0xb11a0`) by the angle `u (hi - lo) + lo`, unconverted (radians) | `0x277698`, `0x27769c`, `0x1f0adc` |
 | `0xb5460` | at start: the seed from the clock; the table the vertices of `0xb8840(16)`, the octahedron (`0x1eaf48`, faces `0x1eaf90`) split 16 ways (`0xb8680`, `0xb8580`, `0xb84b0`, `0xb8410`): 1026 unit vectors | |
 | `0x35a70` export | not called by the update (the type definition's export slot): each of `vehi +0x31c`'s four sources writes object `+0xd4 + 4i`; source 0 keeps it; the jump table `0x35f20` (source - 1, 36 entries) | `0x1f0d40`, `0x1f0a9c`, `0x1f0b0c`, `0x1f0d64` |
+| `0x36500` vehicle pose | not called by the update (`ecx` the handle): with a graph (`def +0x44`) and a vehicles element (`antr +0x24`, `+0x28`), slot 0 (`+0x60` word 0) through the steering screen `0xa39b0` at the turn `+0x434`; slot 1 the velocity across the body (`0x116f0` over `+0x18`, `+0x24`, `+0x30`) over `vehi +0x2f8`, plus 1, halved, clamped; slot 2 the speed `+0x42c` over `+0x2f8` (above 0) or `0.5 - speed / +0x2fc * 0.5`; slot 3 the forward velocity clamped to 0..1, over `\|+0x2f8\|`, clamped; slot 4 not read; slot 5 the travel `+0x438` over `+0x310` (0 when that is not above 0); each suspension entry `i` with an animation, the byte `+0x44c + i` over 255 (`ff` 1.0); each frame at the weight times the frame count less 1 (`0xa43d0`) | `0x1f0a68` (0), `0x1f0a78` (1), `0x1f0aa0` (0.5), `0x1f0a98` (1/255) |
 
 The ramps (**E**; port `h1_sim::vehicle::ramp`): `0x80c10` one tick of signed acceleration by the words' acceleration and deceleration, limited to `|a| * max` or `-(|a| * min)`; `0x80e10` that toward a target, set to it when reached or passed; `0x80bb0` the direction (wrapping past half the range), `0x80d00` a clamped or wrapped step, `0x80e80` a fixed step toward a target.
 
@@ -307,7 +308,7 @@ All **E** are read with `h2 disasm` and `h2 graph` on Halo 1's `default.xbe`
 | Vehicle update; type switch and table | `0x39450`; `0x399a3`, `0x39cf8` | **E** |
 | Type control routines | `0x392e0`, `0x391c0`, `0x38e90`, `0x38ac0`, `0x37ff0`, `0x37f80` | **E** (table targets), names **S** |
 | Fighter helpers | `0x37760`, `0x37ab0`, `0x36d20` | **E** (callees of `0x37f80`) |
-| Vehicle common tail; function export | `0x37330`, `0x369f0`, `0x37520`, `0x35630`, `0x36870`; `0x35a70` | **E** (call order and roles, from their bodies); the tag fields' names **S** |
+| Vehicle common tail; function export; vehicle pose | `0x37330`, `0x369f0`, `0x37520`, `0x35630`, `0x36870`; `0x35a70`; `0x36500` | **E** (call order and roles, from their bodies); the tag fields' names **S** |
 | Physics entry and its branch on `phys +0x00`; single-routine path | `0x84d40`; `0x824b0` | **E** |
 | Staged path | `0x81900`, `0x83970`, `0x81b90`, `0x84c00`, `0x81160`, `0x846e0` | **E** (call order), roles **S** |
 | Mass point ground probe | `0x82380` | **E** (calls `0x171f10` then `0x86720`) |

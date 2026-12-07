@@ -4284,3 +4284,29 @@ fn a_unit_the_movement_step_cannot_run_is_its_own_error() {
     assert_eq!(errors, vec![("vehicles\\ghost\\ghost".to_string(), "other".to_string())]);
     assert_eq!(refused_movement(&mut errors, "vehicles\\odd\\odd"), None);
 }
+
+/// The pose's words come from Halo 1's `vehi`: the speeds a tick's times
+/// 30, the wheel circumference as it is; a source too short for them
+/// leaves the defaults.
+#[test]
+fn a_vehicles_pose_words_are_halo_1s() {
+    use crate::rebuild::{VEHI_POSE_WORDS, pose_words};
+    use tags::defs::{self, Defs};
+    let def = Defs::builtin().group(map::FourCC(*b"vehi")).unwrap();
+    let mut source = vec![0u8; 0x314];
+    for (at, value) in [(0x2f8, 0.5f32), (0x2fc, 0.25), (0x310, 2.0)] {
+        source[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    let mut r = defs::default_record(def);
+    pose_words(&mut r, &source).unwrap();
+    let want = [15.0f32, 7.5, 2.0];
+    for (&(field, _, _), want) in VEHI_POSE_WORDS.iter().zip(want) {
+        assert_eq!(r.bytes(field, 4), Some(want.to_le_bytes().to_vec()), "{field}");
+    }
+    let mut short = defs::default_record(def);
+    pose_words(&mut short, &source[..0x2f8]).unwrap();
+    let fresh = defs::default_record(def);
+    for &(field, _, _) in VEHI_POSE_WORDS {
+        assert_eq!(short.bytes(field, 4), fresh.bytes(field, 4), "{field}");
+    }
+}

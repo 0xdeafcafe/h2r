@@ -82,7 +82,7 @@ fn vehicle_bytes(v: &VehicleState) -> Vec<u8> {
     b.extend(v.flags.to_le_bytes());
     b.extend(v.rest_ticks.to_le_bytes());
     b.extend([v.air_ticks, v.flip_kind, v.flip_ticks, v.ground_ticks]);
-    for f in [v.speed, v.slide, v.turn, v.travel[0], v.travel[1], v.travel[2], v.hover, v.thrust] {
+    for f in [v.speed, v.slide, v.turn, v.travel[0], v.travel[1], v.travel[2], v.hover, v.flight] {
         b.extend(f.to_bits().to_le_bytes());
     }
     b.extend(v.suspension);

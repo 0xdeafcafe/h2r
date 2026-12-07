@@ -30,7 +30,6 @@ use std::sync::{Arc, Mutex};
 
 use bytemuck::{Pod, Zeroable};
 use frame_scene::{Light, LightVolume};
-use wgpu::util::DeviceExt;
 
 use crate::cone_shadows::Cone;
 use crate::sun_tiles_gpu::SunMesh;
@@ -44,10 +43,10 @@ pub const FORMAT: wgpu::TextureFormat = crate::sun_world::FORMAT;
 pub const CUBE_FACES: usize = 6;
 /// The most layers the depth array is made with, whatever the device offers.
 pub const LAYER_CEILING: u32 = 1024;
-/// The most memory the depth array may take: 512 MiB, 128 faces at
+/// The most memory the depth array may take: 2 GiB, 512 faces at
 /// [`EDGE`] ([`face_budget`]), so a crowd of sphere lights cannot grow it
 /// to the gigabytes the device's layer limit alone would allow.
-pub const BYTE_BUDGET: u64 = 512 << 20;
+pub const BYTE_BUDGET: u64 = 2 << 30;
 /// Frames the plan must need at most a quarter of the array's layers before
 /// [`LocalShadowMaps::prepare`] gives the rest back (about ten seconds at 60).
 pub const SHRINK_AFTER: u32 = 600;
@@ -117,6 +116,13 @@ impl Source {
 /// its own texels. The lookup picks the face by the largest axis of the
 /// offset from the light, in this order.
 pub fn cube_face(position: [f32; 3], radius: f32, k: usize) -> Cone {
+    cube_face_at(position, radius, k, EDGE)
+}
+
+/// [`cube_face`] for a face `edge` texels a side: the face is a texel
+/// wider than 90 degrees at that edge (the live solve's attached lights
+/// draw 128-texel cubes, `live_bounce::attached`).
+pub fn cube_face_at(position: [f32; 3], radius: f32, k: usize, edge: u32) -> Cone {
     const AXES: [([f32; 3], [f32; 3]); CUBE_FACES] = [
         ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
         ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
@@ -131,7 +137,7 @@ pub fn cube_face(position: [f32; 3], radius: f32, k: usize) -> Cone {
         axis[2] * up[0] - axis[0] * up[2],
         axis[0] * up[1] - axis[1] * up[0],
     ];
-    let slope = 1.0 + 2.0 / EDGE as f32;
+    let slope = 1.0 + 2.0 / edge.max(1) as f32;
     Cone {
         apex: position,
         axis,
@@ -304,7 +310,8 @@ impl LocalPass {
     }
 
     /// Draws the faces: the world, then `casters`, each layer cleared to
-    /// far first.
+    /// far first; a face whose layer holds its depth already is not drawn
+    /// again (`SunDepth::record_faces`). Returns the faces drawn.
     pub fn record(
         &self,
         device: &wgpu::Device,
@@ -312,10 +319,10 @@ impl LocalPass {
         depth: &SunDepth,
         world: &SunGeometry,
         casters: &[SunMesh],
-    ) {
+    ) -> usize {
         let faces: Vec<(&wgpu::TextureView, [[f32; 4]; 4])> =
             self.plan.faces.iter().zip(self.layers.iter()).map(|(f, view)| (view, f.rows)).collect();
-        depth.record_faces(device, encoder, &faces, world, casters);
+        depth.record_faces(device, encoder, &faces, world, casters)
     }
 }
 
@@ -325,8 +332,9 @@ impl LocalPass {
 /// [`shaders::psh::LOCAL_RECEIVE_BINDINGS`].
 #[derive(Clone)]
 pub struct Published {
-    /// Differs for each publication, so a pass keeps its group for the one it
-    /// was made with.
+    /// Differs for each set of buffers and depth array
+    /// ([`LocalShadowMaps::prepare`]), so a pass keeps its group while
+    /// they stay; their contents change each frame in place.
     pub generation: u64,
     pub lights: wgpu::Buffer,
     pub faces: wgpu::Buffer,
@@ -431,8 +439,7 @@ static GENERATION: AtomicU64 = AtomicU64::new(1);
 /// Makes `published` the frame the light passes on `device` look up, until
 /// the next view's. The world stage publishes when it records its view,
 /// and the view's light stages record after it.
-pub fn publish(device: &wgpu::Device, mut published: Published) {
-    published.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+pub fn publish(device: &wgpu::Device, published: Published) {
     let mut all = PUBLISHED.lock().unwrap_or_else(|e| e.into_inner());
     match all.iter_mut().find(|(d, _)| d == device) {
         Some((_, p)) => *p = published,
@@ -470,6 +477,8 @@ pub struct LocalShadowMaps {
     capacity: u32,
     /// Frames in a row the plan needed a quarter of `capacity` or less.
     quiet: u32,
+    /// The [`Published::generation`] of the array and buffers held now.
+    generation: u64,
 }
 
 impl LocalShadowMaps {
@@ -485,11 +494,12 @@ impl LocalShadowMaps {
             ..Default::default()
         });
         let (lights, faces) = Self::buffers(device, &Plan::default());
-        Self { texture, map, layers: Arc::new(layers), compare, lights, faces, capacity: 1, quiet: 0 }
+        let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        Self { texture, map, layers: Arc::new(layers), compare, lights, faces, capacity: 1, quiet: 0, generation }
     }
 
     fn array(device: &wgpu::Device, layers: u32) -> (wgpu::Texture, wgpu::TextureView, Vec<wgpu::TextureView>) {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = gfx::churn::create_texture(device, &wgpu::TextureDescriptor {
             label: Some("local shadow faces"),
             size: wgpu::Extent3d { width: EDGE, height: EDGE, depth_or_array_layers: layers },
             mip_level_count: 1,
@@ -518,33 +528,37 @@ impl LocalShadowMaps {
         (texture, map, views)
     }
 
+    /// `plan`'s records and faces as the buffers hold them: never empty,
+    /// one zeroed record standing in (a light with no faces, which reads
+    /// as lit).
+    fn rows(plan: &Plan) -> (Vec<u8>, Vec<u8>) {
+        let (no_light, no_face) = ([GpuLight::default()], [GpuFace::default()]);
+        let lights: &[GpuLight] = if plan.lights.is_empty() { &no_light } else { &plan.lights };
+        let faces: &[GpuFace] = if plan.faces.is_empty() { &no_face } else { &plan.faces };
+        (bytemuck::cast_slice(lights).to_vec(), bytemuck::cast_slice(faces).to_vec())
+    }
+
     fn buffers(device: &wgpu::Device, plan: &Plan) -> (wgpu::Buffer, wgpu::Buffer) {
-        // A storage buffer is never empty: one zeroed record stands in, a
-        // light with no faces, which reads as lit.
-        let mut lights = plan.lights.clone();
-        if lights.is_empty() {
-            lights.push(GpuLight::default());
-        }
-        let mut faces = plan.faces.clone();
-        if faces.is_empty() {
-            faces.push(GpuFace::default());
-        }
-        let make = |label, bytes: &[u8]| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents: bytes,
-                usage: wgpu::BufferUsages::STORAGE,
-            })
-        };
-        (make("local shadow lights", bytemuck::cast_slice(&lights)), make("local shadow faces", bytemuck::cast_slice(&faces)))
+        let (lights, faces) = Self::rows(plan);
+        let mut none = Vec::new();
+        let usage = wgpu::BufferUsages::STORAGE;
+        (
+            crate::sun_tiles_gpu::held_or_new(device, None, "local shadow lights", lights, usage, &mut none),
+            crate::sun_tiles_gpu::held_or_new(device, None, "local shadow faces", faces, usage, &mut none),
+        )
     }
 
     /// Makes the depth array and buffers fit `plan`. The array grows by
     /// doubling (capped at [`max_layers`]) and is given back when the plan
     /// has needed a quarter of it or less for [`SHRINK_AFTER`] frames.
-    /// Returns whether the array was replaced; the buffers are always new,
-    /// so the caller makes its bind group after this each frame.
-    pub fn prepare(&mut self, device: &wgpu::Device, plan: &Plan) -> bool {
+    /// The light and face buffers are kept and grown to fit
+    /// (`sun_tiles_gpu::room`): `plan`'s rows go into them as writes pushed
+    /// to `writes`, run ahead of the passes that read them in their
+    /// submission. The [`Published::generation`] changes only when the
+    /// array or a buffer is replaced, so a light pass keeps its texture
+    /// group across frames (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+    /// Returns whether the array was replaced.
+    pub fn prepare(&mut self, device: &wgpu::Device, plan: &Plan, writes: &mut Vec<crate::sun_tiles_gpu::BufferWrite>) -> bool {
         let need = plan.layers().max(1);
         let device_layers = device.limits().max_texture_array_layers;
         self.quiet = if need.saturating_mul(4) <= self.capacity { self.quiet + 1 } else { 0 };
@@ -558,14 +572,21 @@ impl LocalShadowMaps {
             self.capacity = capacity;
             self.quiet = 0;
         }
-        let (lights, faces) = Self::buffers(device, plan);
+        let (lights, faces) = Self::rows(plan);
+        let usage = wgpu::BufferUsages::STORAGE;
+        let lights = crate::sun_tiles_gpu::held_or_new(device, Some(&self.lights), "local shadow lights", lights, usage, writes);
+        let faces = crate::sun_tiles_gpu::held_or_new(device, Some(&self.faces), "local shadow faces", faces, usage, writes);
+        if resized || lights != self.lights || faces != self.faces {
+            self.generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        }
         self.lights = lights;
         self.faces = faces;
         resized
     }
 
     /// Draws `plan`'s faces: the world, then `casters`, each layer cleared
-    /// to far first. Run after [`Self::prepare`].
+    /// to far first, as [`LocalPass::record`]. Run after [`Self::prepare`].
+    /// Returns the faces drawn.
     pub fn record(
         &self,
         device: &wgpu::Device,
@@ -574,10 +595,10 @@ impl LocalShadowMaps {
         plan: &Plan,
         world: &SunGeometry,
         casters: &[SunMesh],
-    ) {
+    ) -> usize {
         let faces: Vec<(&wgpu::TextureView, [[f32; 4]; 4])> =
             plan.faces.iter().zip(self.layers.iter()).map(|(f, view)| (view, f.rows)).collect();
-        depth.record_faces(device, encoder, &faces, world, casters);
+        depth.record_faces(device, encoder, &faces, world, casters)
     }
 
     /// The bind group layout entries of the lookup in a group of its own
@@ -635,7 +656,7 @@ impl LocalShadowMaps {
     /// [`slots`].
     pub fn published(&self, slots: HashMap<u32, u32>) -> Published {
         Published {
-            generation: 0,
+            generation: self.generation,
             lights: self.lights.clone(),
             faces: self.faces.clone(),
             map: self.map.clone(),
@@ -659,11 +680,12 @@ mod tests {
     /// it stays until the next tick's offer replaces it.
     #[test]
     fn the_array_stays_within_the_limit_and_the_budget() {
-        assert_eq!(face_budget(), 128);
-        assert_eq!(layers_allowed(2048), 128, "the byte budget caps a roomy device");
+        assert_eq!(face_budget(), 512);
+        assert_eq!(layers_allowed(2048), 512, "the byte budget caps a roomy device");
         assert_eq!(layers_allowed(100), 100, "the device's limit caps a small one");
         assert_eq!(layers_allowed(0), 1);
         assert_eq!(grown(70, 2048), 128);
+        assert_eq!(grown(300, 2048), 512, "doubling stops at the budget");
         assert_eq!(grown(65, 100), 100, "doubling never passes the device limit");
         assert_eq!(grown(30, 2048), 32);
         assert_eq!(grown(1, 2048), 1);

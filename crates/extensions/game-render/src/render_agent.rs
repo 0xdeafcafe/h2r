@@ -828,6 +828,21 @@ fn capture_interrupted() -> RpcError {
     RpcError::new(code::INTERRUPTED, "a later render.capture or a renderer reset replaced this one")
 }
 
+/// Asks Lighting Dynamic's live bounce for its fixed point
+/// (`render.capture {gi: "converged"}`).
+fn gi_request_converged() {
+    #[cfg(feature = "gpu")]
+    native_render::live_bounce::request_converged();
+}
+
+/// Whether the live bounce has no request pending; true without a renderer.
+fn gi_converged() -> bool {
+    #[cfg(feature = "gpu")]
+    return native_render::live_bounce::converged();
+    #[cfg(not(feature = "gpu"))]
+    true
+}
+
 /// `render.capture`'s state: the frame of a tick, by tick. One per process
 /// ([`CAPTURE`]); tests make their own.
 ///
@@ -871,6 +886,10 @@ struct CaptureJob {
     probe_seq: Option<u64>,
     /// The tick and present it became.
     bound: Option<(u64, u64)>,
+    /// `gi: "converged"`: the presents still to wait for the live bounce.
+    gi_wait: Option<u32>,
+    /// The timeout's answer.
+    gi_error: Option<String>,
     scene_hash: Option<String>,
     path: PathBuf,
     source: Option<CaptureSourceJob>,
@@ -973,6 +992,9 @@ impl FrameCapture {
                 "game_id must be a valid Live id and can only accompany a whole-frame capture",
             ));
         }
+        if p.gi.is_some() && p.is_private() {
+            return Err(RpcError::new(code::INVALID_PARAMS, "gi captures the displayed frame and cannot be combined with lighting or options"));
+        }
         if p.is_private() {
             if p.pass.is_some() {
                 return Err(RpcError::new(code::INVALID_PARAMS, "lighting and options select a whole scene and cannot be combined with pass"));
@@ -1032,6 +1054,8 @@ impl FrameCapture {
             pass: p.pass,
             probe_seq: None,
             bound: None,
+            gi_wait: p.gi.map(|_| FrameCaptureParams::GI_WAIT_PRESENTS),
+            gi_error: None,
             scene_hash: None,
             path: dir.join(match target {
                 Some(tick) => format!("capture-{}-{seq}-tick-{tick}.png", std::process::id()),
@@ -1047,6 +1071,9 @@ impl FrameCapture {
         self.probe.cancel_capture_pass(s.job.as_ref());
         s.private.active = None;
         s.job = Some(job);
+        if p.gi.is_some() {
+            gi_request_converged();
+        }
         self.want.store(0, Ordering::Relaxed);
         self.source_armed.store(p.game_id.is_some(), Ordering::Relaxed);
         self.pending.store(true, Ordering::Relaxed);
@@ -1090,6 +1117,12 @@ impl FrameCapture {
     }
 
     fn bind(&self, n: u64, sealed: bool) {
+        self.bind_gi(n, sealed, gi_converged);
+    }
+
+    /// [`bind`](Self::bind) with the live bounce's answer to "converged?"
+    /// given, so a test can hold it.
+    fn bind_gi(&self, n: u64, sealed: bool, converged: impl Fn() -> bool) {
         if !self.pending.load(Ordering::Relaxed) {
             return;
         }
@@ -1110,6 +1143,23 @@ impl FrameCapture {
             }
             let tick = last.unwrap_or(0);
             if j.source.is_some() && drawn.is_none() {
+                return;
+            }
+            // `gi: "converged"`: this present waits while the bounce's burst
+            // is pending, up to the limit.
+            if let Some(left) = j.gi_wait
+                && !converged()
+            {
+                if left == 0 {
+                    j.gi_error = Some(format!(
+                        "gi converged: the live bounce had not converged after {} presents (is Lighting Dynamic's live mode drawing?)",
+                        FrameCaptureParams::GI_WAIT_PRESENTS
+                    ));
+                    self.pending.store(false, Ordering::Relaxed);
+                    self.source_armed.store(false, Ordering::Relaxed);
+                } else {
+                    j.gi_wait = Some(left - 1);
+                }
                 return;
             }
             j.bound = Some((tick, n));
@@ -1191,9 +1241,13 @@ impl FrameCapture {
             let Some(j) = s.job.as_ref().filter(|j| j.seq == seq) else {
                 return Some(Err(capture_interrupted()));
             };
-            match j.pass {
-                None => self.frame_outcome(j)?,
-                Some(pass) => self.pass_outcome(j, pass)?,
+            if let Some(e) = &j.gi_error {
+                Err(RpcError::new(code::UNAVAILABLE, e.clone()))
+            } else {
+                match j.pass {
+                    None => self.frame_outcome(j)?,
+                    Some(pass) => self.pass_outcome(j, pass)?,
+                }
             }
         };
         s.job = None;
@@ -1330,8 +1384,24 @@ pub fn census_reply(c: &engine::read_census::Census, live_reads: u64) -> agent_p
     }
 }
 
+/// The native consumers with live edits still queued, by name.
+fn settle_pending() -> Vec<String> {
+    use render_bridge::native_edits::{Consumer, pending};
+    [
+        (Consumer::World, "world"),
+        (Consumer::Objects, "objects"),
+        (Consumer::FirstPerson, "first_person"),
+        (Consumer::Lights, "lights"),
+        (Consumer::Decorators, "decorators"),
+    ]
+    .into_iter()
+    .filter(|&(c, _)| pending(c))
+    .map(|(_, name)| name.to_owned())
+    .collect()
+}
+
 /// Adds `render.compare`, `render.capture` (over `capture`), and
-/// `render.scene` and `render.parity` (over `hosted`).
+/// `render.scene`, `render.settled` and `render.parity` (over `hosted`).
 pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: &'static Hosted) {
     let invalid = |e: serde_json::Error| RpcError::new(code::INVALID_PARAMS, e.to_string());
     let reply = |v: Result<Value, serde_json::Error>| {
@@ -1365,6 +1435,23 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
             serde_json::from_value(v).map_err(invalid)?
         };
         reply(serde_json::to_value(hosted.scene(p.dump)?))
+    });
+    // Whether a live edit taken at `since_tick` shows: no native refresh
+    // queued and a tick and sealed scene past it (Studio's `live.apply`
+    // waits on it; docs/extensions/agent/agent-api-edit.md, "Settled").
+    agent.add_game_method(method::RENDER_SETTLED, Access::Read, move |v, ctx| {
+        let p: agent_proto_render::SettledParams = serde_json::from_value(v).map_err(invalid)?;
+        let scene_tick = hosted
+            .scene_source()
+            .and_then(|f| f(false).ok())
+            .filter(|s| s.sealed)
+            .map(|s| u64::from(s.tick));
+        reply(serde_json::to_value(agent_proto_render::SettledReply::of(
+            p.since_tick,
+            ctx.at.tick,
+            scene_tick,
+            settle_pending(),
+        )))
     });
     agent.add_method(method::RENDER_CENSUS, Access::Read, move |v| {
         let p: agent_proto_render::RenderCensusParams = if v.is_null() {
@@ -1784,6 +1871,35 @@ mod frame_scene_tests {
             forward: [1.0, 0.0, 0.0],
             up: [0.0, 0.0, 1.0],
         }
+    }
+
+    #[test]
+    fn a_converged_capture_waits_for_the_bounce_then_times_out() {
+        let (_, _, c) = rigs();
+        let dir = Path::new(DIR);
+        c.tick_ended(10);
+        c.set_writer();
+        let gi = FrameCaptureParams { gi: Some(agent_proto_render::CaptureGi::Converged), ..whole(11) };
+        let seq = c.arm(&gi, dir).unwrap();
+        c.tick_ended(11);
+        c.bind_gi(40, false, || false);
+        assert_eq!(c.wanted(40), None, "the bounce is still running");
+        c.bind_gi(41, false, || true);
+        assert!(c.wanted(41).is_some(), "converged: this present is the frame");
+        c.written(41, Ok(None));
+        assert_eq!(c.finish(seq).unwrap().unwrap().present, 41);
+        // Never converging: an error naming the wait, after the limit.
+        let seq = c.arm(&FrameCaptureParams { tick: Some(12), ..gi.clone() }, dir).unwrap();
+        c.tick_ended(12);
+        for n in 50..=(50 + u64::from(FrameCaptureParams::GI_WAIT_PRESENTS)) {
+            assert_eq!(c.finish(seq), None);
+            c.bind_gi(n, false, || false);
+        }
+        let e = c.finish(seq).unwrap().unwrap_err();
+        assert!(e.message.contains("gi converged") && e.message.contains("120"), "{}", e.message);
+        // gi is for the displayed frame.
+        let private = FrameCaptureParams { lighting: Some(CaptureLighting::Dynamic), ..gi };
+        assert_eq!(c.arm(&private, dir).unwrap_err().code, code::INVALID_PARAMS);
     }
 
     #[test]
@@ -2547,6 +2663,7 @@ mod frame_scene_tests {
             method::RENDER_COMPARE,
             method::RENDER_CAPTURE,
             method::RENDER_SCENE,
+            method::RENDER_SETTLED,
             method::RENDER_PARITY,
         ] {
             assert!(m["result"].as_array().unwrap().contains(&json!(name)), "{name}");

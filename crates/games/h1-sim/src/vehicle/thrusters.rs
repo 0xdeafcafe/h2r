@@ -13,6 +13,9 @@
 //! | the scale | `0x36e22..0x36e7d` | `-forward.z (1 - t)` times the power, at most 1; none at 0 or below |
 //! | the effect | `0x112070` (the host's) | at the hit; Halo 1's effect places its `incident`, `normal`, `reflected` and `midpoint` locations from the hit, the surface normal, the reflected direction and the midpoint, the event carries the hit and the normal |
 //!
+//! The plane's thrusters (`0x37080`, [`plane`]) take the same draws at
+//! its `hover thrusters` and `jet thrusters` markers.
+//!
 //! The random directions draw on Halo 1's linear congruential generator
 //! (`seed * 0x19660d + 0x3c6ef35f`, [`next`]) and on the table of 1026
 //! unit vectors `0xb5460` fills at start from a geodesic sphere
@@ -229,6 +232,58 @@ pub fn thrusters(
         let scale = if x > 1.0 { 1.0 } else { st(x) };
         events.push(StepEvent::Effect { position: hit.point, forward: hit.surface.normal, scale });
     }
+}
+
+/// `0x37098..0x37103`: the plane's markers, its `hover thrusters` (at
+/// most 15) and then its `jet thrusters` (at most 16 less those).
+pub const PLANE_MOST: usize = 16;
+/// `0x3713a`: the angle range of the plane's directions, 0 to 15 degrees
+/// in radians (`0x3e860a92`).
+const PLANE_HIGH: f32 = f32::from_bits(0x3e86_0a92);
+/// `0x1f0b58`, `0x1f0b04`: the ray's length, `word * 6 + 2`.
+const PLANE_REACH: f32 = f32::from_bits(0x40c0_0000);
+const PLANE_BASE: f32 = f32::from_bits(0x4000_0000);
+
+/// `0x37080` (**E**): the plane's thrusters' effects, called by the plane
+/// control at `0x38e7a`. For a definition that names an effect (`vehi
+/// +0x3ec`), each `hover thrusters` marker (`hover` of them, at most 15)
+/// and then each `jet thrusters` marker (at most 16 in all) casts a ray
+/// along its forward turned by up to 15 degrees ([`random_direction`]),
+/// `word * 6 + 2` long, `word` the lift word `+0x444` for a hover marker
+/// and the thrust word `+0x448` for a jet; a hit plays the effect there at
+/// `1 - t` (`0x372d3`, stored), with no power test and no clamp.
+#[allow(clippy::too_many_arguments)]
+pub fn plane(
+    effect: bool,
+    hover: &[Marker],
+    jet: &[Marker],
+    lift: f32,
+    thrust: f32,
+    seed: &mut u32,
+    world: &dyn World,
+    events: &mut Vec<StepEvent>,
+) {
+    if !effect {
+        return;
+    }
+    let hover = &hover[..hover.len().min(MOST)];
+    let jet = &jet[..jet.len().min(PLANE_MOST - hover.len())];
+    for (i, m) in hover.iter().chain(jet).enumerate() {
+        let direction = random_direction(m.forward, seed, LOW, PLANE_HIGH);
+        // `0x37156..0x37188`: the word by the marker's group, on the stack.
+        let word = if i < hover.len() { lift } else { thrust };
+        let reach = ld(word) * ld(PLANE_REACH) + ld(PLANE_BASE);
+        let delta = direction.map(|c| st(ld(c) * reach));
+        let Some(hit) = world.ray(m.position, delta) else { continue };
+        let scale = st(1.0 - ld(hit.t));
+        events.push(StepEvent::Effect { position: hit.point, forward: hit.surface.normal, scale });
+    }
+}
+
+/// [`plane`] with the plane control's pieces.
+pub fn run_plane(p: &mut Pieces<'_>) {
+    let (lift, thrust) = (p.state.hover, p.state.flight);
+    plane(p.tail.effect, p.markers, p.jet_markers, lift, thrust, &mut p.state.seed, &*p.world, &mut *p.events);
 }
 
 /// [`thrusters`] with a type control's pieces: the definition's effect,

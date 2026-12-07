@@ -954,8 +954,9 @@ pub fn vehicle(v: &VehicleSpec) -> Result<Block> {
 /// tuning (`flight`). The vehicle moves by Halo 1's physics (its `h1mv`
 /// entry, docs/games/h1/physics.md): its `vehi` holds no drive, no
 /// friction or hover points, and the one physics element every vehicle
-/// has, as a turret's ([`TURRET_PHYSICS_ROLE`]). Halo 1's physics and
-/// ground-contact data are not read here.
+/// has, as a turret's ([`TURRET_PHYSICS_ROLE`]), and Halo 1's speeds and
+/// wheel circumference only for the pose ([`VEHI_POSE_WORDS`]). Halo 1's
+/// physics and ground-contact data are not read here.
 pub(crate) fn vehicle_with_counterpart(
     v: &VehicleSpec,
     flight: Option<[f32; 11]>,
@@ -971,6 +972,7 @@ pub(crate) fn vehicle_with_counterpart(
             set(&mut r, path, Val::Bytes(bytes.to_vec()))?;
         }
     }
+    pose_words(&mut r, v.source)?;
     if let Some(flight) = flight {
         scripted_flight(&mut r, flight)?;
     }
@@ -1095,6 +1097,30 @@ pub(crate) fn vehicle_with_counterpart(
         set(&mut r, VEHI_GEARS, Val::Block(coasting))?;
     }
     built(d, &r)
+}
+
+/// The words Halo 2's vehicle pose `f0760` divides the step's pose words
+/// by (`StepEvent::Pose`, docs/games/h1/physics.md, "Outputs to animation and effects"),
+/// from Halo 1's `vehi` (`source`, the tag's bytes): its maximum forward
+/// and reverse speeds (`+0x2f8`, `+0x2fc`, a tick's, so times 30) as
+/// Halo 2's `+1f4`, `+1f8` (a second's), and its wheel circumference
+/// (`+0x310`) as Halo 2's `+20c`. Halo 1's vehicle pose `0x36500` divides
+/// the same three. They drive nothing: the vehicle moves by Halo 1's step.
+/// A source too short for them leaves the definition's defaults.
+pub const VEHI_POSE_WORDS: &[(&str, usize, f32)] = &[
+    ("maximum_forward_speed", 0x2f8, 30.0),
+    ("maximum_reverse_speed", 0x2fc, 30.0),
+    ("wheel_circumference", 0x310, 1.0),
+];
+
+pub(crate) fn pose_words(r: &mut Record, source: &[u8]) -> Result<()> {
+    for &(field, at, scale) in VEHI_POSE_WORDS {
+        if let Some(b) = source.get(at..at + 4) {
+            let value = f32::from_le_bytes([b[0], b[1], b[2], b[3]]) * scale;
+            set(r, field, Val::Bytes(value.to_le_bytes().to_vec()))?;
+        }
+    }
+    Ok(())
 }
 
 /// A scripted flier's flight tuning ([`crate::scripted_props`]): its

@@ -1,10 +1,16 @@
 //! The live sun (docs/engine/native-render/lighting/dynamic-lighting.md,
 //! "Code:"): a render-only override of the sun's direction and strength that
 //! `gpu::GpuWorld::sun_frame` reads every frame. The `sun.yaw`,
-//! `sun.pitch` and `sun.scale` render params and `render.sun`
+//! `sun.pitch`, `sun.scale`, `sun.time`, `sun.time.speed` and
+//! `sun.time.real` render params and `render.sun`
 //! (docs/extensions/agent/agent-api-render-passes.md) write it. It changes
 //! the sun block the programs read and nothing the sim reads, a tag or the
 //! scene; [`reset`] gives the tag's sun back.
+//!
+//! A time of day (`sun.time`, clock hours) puts the sun where the map's
+//! world has it at that hour ([`crate::day_cycle::World::sun_at`]) and the
+//! moon on its far side; [`light`] says which of the two lights the world
+//! (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and night").
 //!
 //! Angles are radians here (the sky light record's `+0x0c`, `+0x10`), z up,
 //! yaw about z from +x: [`sun_direction`] is the viewport's conversion
@@ -19,11 +25,11 @@ use serde_json::{Value, json};
 pub const TICKS_PER_SECOND: f32 = 30.0;
 
 /// The direction toward a sun from its yaw and pitch (radians): z up, yaw
-/// about z from +x. The pitch is held to the horizon and the zenith
-/// (0 to pi/2): a sun below the horizon sits on it, so a pitch that crosses
-/// 0 stops there rather than jumping to the far side of the sky.
+/// about z from +x. The pitch is held to the nadir and the zenith (-pi/2
+/// to pi/2): a sun below the horizon goes on down, and [`light`] fades its
+/// light out over its disc.
 pub fn sun_direction(yaw: f32, pitch: f32) -> [f32; 3] {
-    let pitch = pitch.clamp(0.0, std::f32::consts::FRAC_PI_2);
+    let pitch = pitch.clamp(-std::f32::consts::FRAC_PI_2, std::f32::consts::FRAC_PI_2);
     let d = [
         pitch.cos() * yaw.cos(),
         pitch.cos() * yaw.sin(),
@@ -38,17 +44,33 @@ pub fn sun_direction(yaw: f32, pitch: f32) -> [f32; 3] {
 }
 
 /// The yaw and pitch (radians) of a direction toward the sun: the inverse
-/// of [`sun_direction`] for a direction above the horizon; a direction below
-/// it reads as pitch 0, the nearest sun [`sun_direction`] makes.
+/// of [`sun_direction`], pitch -pi/2 to pi/2.
 pub fn yaw_pitch(to_sun: [f32; 3]) -> (f32, f32) {
-    let len = (to_sun[0] * to_sun[0] + to_sun[1] * to_sun[1] + to_sun[2] * to_sun[2]).sqrt();
-    if len < 1e-6 {
-        return (0.0, std::f32::consts::FRAC_PI_2);
+    crate::day_cycle::angles(to_sun)
+}
+
+/// A running clock: `base` clock hours at game tick `start`, moving
+/// `speed` clock hours a game second. It counts game ticks, so a pause
+/// stops it and a replay runs it the same.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Clock {
+    pub base: f32,
+    pub start: u32,
+    pub speed: f32,
+}
+
+impl Clock {
+    /// The clock hour at tick `now`, 0 to 24.
+    pub fn hours_at(&self, now: u32) -> f32 {
+        let seconds = now.saturating_sub(self.start) as f32 / TICKS_PER_SECOND;
+        (self.base + self.speed * seconds).rem_euclid(24.0)
     }
-    (
-        to_sun[1].atan2(to_sun[0]),
-        (to_sun[2] / len).clamp(0.0, 1.0).asin(),
-    )
+}
+
+/// `sun.time.real`'s speed: clock hours a game second for a day of
+/// `day_length_hours` real hours.
+pub fn real_speed(day_length_hours: f32) -> f32 {
+    if day_length_hours.is_finite() && day_length_hours > 0.0 { 24.0 / (day_length_hours * 3600.0) } else { 0.0 }
 }
 
 /// A yaw sweep: linear from `from` to `to` over `ticks` game ticks, then held
@@ -80,8 +102,8 @@ impl Sweep {
     }
 }
 
-/// What the API shows: the tag's sun, the sun drawn, the scale and whether
-/// a sweep runs.
+/// What the API shows: the tag's sun, the sun drawn, the scale, whether
+/// a sweep runs, the time of day and the light that casts.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Snapshot {
     /// The tag's sun (radians), once a frame has noted it.
@@ -90,6 +112,14 @@ pub struct Snapshot {
     pub live: Option<(f32, f32)>,
     pub scale: f32,
     pub sweeping: bool,
+    /// The clock hour (`None`: no time set) and its speed (clock hours a
+    /// game second).
+    pub time: Option<f32>,
+    pub speed: f32,
+    /// The world the time runs on.
+    pub world: crate::day_cycle::World,
+    /// What casts now, once a frame has noted the tag's sun.
+    pub light: Option<crate::day_cycle::Light>,
 }
 
 /// The live sun's state; the process has one ([`set`], [`direction`]).
@@ -100,6 +130,13 @@ pub struct Live {
     scale: f32,
     sweep: Option<Sweep>,
     tag: Option<[f32; 3]>,
+    /// The time of day, when one is set.
+    clock: Option<Clock>,
+    /// The clock's speed (clock hours a game second), kept while no time
+    /// is set.
+    speed: f32,
+    /// `sun.time.real`: the clock runs at the world's day length.
+    real: bool,
 }
 
 impl Default for Live {
@@ -116,18 +153,73 @@ impl Live {
             scale: 1.0,
             sweep: None,
             tag: None,
+            clock: None,
+            speed: 0.0,
+            real: false,
         }
     }
 
-    /// Sets the yaw override (`None` or not finite: the tag's); stops a sweep.
+    /// Sets the yaw override (`None` or not finite: the tag's); stops a
+    /// sweep, and a set yaw stops the time of day.
     pub fn set_yaw(&mut self, yaw: Option<f32>) {
         self.yaw = yaw.filter(|v| v.is_finite());
         self.sweep = None;
+        if self.yaw.is_some() {
+            self.clock = None;
+        }
     }
 
-    /// Sets the pitch override (`None` or not finite: the tag's).
+    /// Sets the pitch override (`None` or not finite: the tag's); a set
+    /// pitch stops the time of day.
     pub fn set_pitch(&mut self, pitch: Option<f32>) {
         self.pitch = pitch.filter(|v| v.is_finite());
+        if self.pitch.is_some() {
+            self.clock = None;
+        }
+    }
+
+    /// Sets the time of day at tick `now` (clock hours; `None` or not
+    /// finite: no time, so the tag's sun or the angles set). A time drops
+    /// the yaw and pitch overrides and a sweep.
+    pub fn set_time_at(&mut self, hours: Option<f32>, now: u32) {
+        match hours.filter(|h| h.is_finite()) {
+            Some(h) => {
+                self.yaw = None;
+                self.pitch = None;
+                self.sweep = None;
+                self.clock = Some(Clock { base: h.rem_euclid(24.0), start: now, speed: self.speed_now() });
+            }
+            None => self.clock = None,
+        }
+    }
+
+    /// Sets the clock's speed (clock hours a game second; not finite: 0)
+    /// at tick `now`, from the hour it has reached.
+    pub fn set_speed_at(&mut self, speed: f32, now: u32) {
+        self.speed = if speed.is_finite() { speed } else { 0.0 };
+        self.rebase(now);
+    }
+
+    /// `sun.time.real`: the clock runs at the world's own day length.
+    pub fn set_real_at(&mut self, real: bool, now: u32) {
+        self.real = real;
+        self.rebase(now);
+    }
+
+    fn rebase(&mut self, now: u32) {
+        let speed = self.speed_now();
+        if let Some(c) = self.clock {
+            self.clock = Some(Clock { base: c.hours_at(now), start: now, speed });
+        }
+    }
+
+    fn speed_now(&self) -> f32 {
+        if self.real { real_speed(crate::day_cycle::world().day_length_hours) } else { self.speed }
+    }
+
+    /// The clock hour at tick `now`, when a time is set.
+    pub fn hours_at(&self, now: u32) -> Option<f32> {
+        self.clock.map(|c| c.hours_at(now))
     }
 
     /// Sets the strength multiplier; not finite or negative: 1.
@@ -139,8 +231,10 @@ impl Live {
         };
     }
 
-    /// Starts a yaw sweep of `seconds` of game time at tick `now`.
+    /// Starts a yaw sweep of `seconds` of game time at tick `now`; it stops
+    /// the time of day.
     pub fn sweep_at(&mut self, from: f32, to: f32, seconds: f32, now: u32) {
+        self.clock = None;
         let ticks = (seconds.max(0.0) * TICKS_PER_SECOND).round().min(u32::MAX as f32) as u32;
         self.sweep = Some(Sweep {
             from,
@@ -162,20 +256,46 @@ impl Live {
         self.sweep.map(|s| s.yaw_at(now)).or(self.yaw)
     }
 
-    /// The direction toward the sun at game tick `now` for the tag's `tag_to_sun`: the
-    /// tag's own unless the yaw or pitch is overridden or a sweep runs.
+    /// The direction toward the sun at game tick `now` for the tag's
+    /// `tag_to_sun`: the tag's own unless the yaw or pitch is overridden, a
+    /// sweep runs or a time of day is set (here on the default world; the
+    /// frame's is [`light`]'s, on the map's).
     pub fn direction_at(&self, tag_to_sun: [f32; 3], now: u32) -> [f32; 3] {
+        self.sun_on(tag_to_sun, now, &crate::day_cycle::World::default()).0
+    }
+
+    /// The sun on `world` and how much of its disc the world leaves.
+    fn sun_on(&self, tag_to_sun: [f32; 3], now: u32, world: &crate::day_cycle::World) -> ([f32; 3], f32) {
         let yaw = self.yaw_now(now);
         if yaw.is_none() && self.pitch.is_none() {
-            return tag_to_sun;
+            return match self.hours_at(now) {
+                Some(h) => world.sun_at(tag_to_sun, h),
+                None => (tag_to_sun, 1.0),
+            };
         }
         let (tag_yaw, tag_pitch) = yaw_pitch(tag_to_sun);
-        sun_direction(yaw.unwrap_or(tag_yaw), self.pitch.unwrap_or(tag_pitch))
+        (sun_direction(yaw.unwrap_or(tag_yaw), self.pitch.unwrap_or(tag_pitch)), 1.0)
+    }
+
+    /// What lights the world at tick `now` on `world` under `night`: the
+    /// sun, or once it has set the moon (the world's at the time of day;
+    /// the sun's opposite for angles set by hand).
+    pub fn light_at(
+        &self, tag_to_sun: [f32; 3], now: u32, world: &crate::day_cycle::World, night: &crate::day_cycle::Night,
+    ) -> crate::day_cycle::Light {
+        let (sun, visible) = self.sun_on(tag_to_sun, now, world);
+        let by_time = self.yaw_now(now).is_none() && self.pitch.is_none();
+        let moon = match self.hours_at(now).filter(|_| by_time) {
+            Some(h) => world.moon_at(tag_to_sun, h, night.offset),
+            None => Some(sun.map(|c| -c)),
+        };
+        crate::day_cycle::light_of(sun, visible, moon, night, night.strength_on(world))
     }
 
     pub fn snapshot_at(&self, now: u32) -> Snapshot {
+        let world = crate::day_cycle::world();
         let live = match self.tag {
-            Some(tag) => Some(yaw_pitch(self.direction_at(tag, now))),
+            Some(tag) => Some(yaw_pitch(self.sun_on(tag, now, &world).0)),
             None => match (self.yaw_now(now), self.pitch) {
                 (None, None) => None,
                 (y, p) => Some((y.unwrap_or(0.0), p.unwrap_or(std::f32::consts::FRAC_PI_2))),
@@ -186,6 +306,10 @@ impl Live {
             live,
             scale: self.scale,
             sweeping: self.sweep.is_some_and(|s| s.running_at(now)),
+            time: self.hours_at(now),
+            speed: self.speed_now(),
+            world,
+            light: self.tag.map(|tag| self.light_at(tag, now, &world, &crate::day_cycle::night())),
         }
     }
 
@@ -197,7 +321,7 @@ impl Live {
                 Some(Value::Null) => Ok(Some(None)),
                 Some(v) => match v.as_f64() {
                     Some(f) if f.is_finite() => Ok(Some(Some(f as f32))),
-                    _ => Err(format!("{name} is a number of degrees or null")),
+                    _ => Err(format!("{name} is a number or null")),
                 },
             }
         };
@@ -225,6 +349,16 @@ impl Live {
                 Some((from as f32, to as f32, seconds as f32))
             }
         };
+        let time = number("time")?;
+        let speed = match params.get("speed") {
+            None => None,
+            Some(v) => Some(v.as_f64().filter(|f| f.is_finite()).ok_or("speed is clock hours a game second")? as f32),
+        };
+        let real = match params.get("real") {
+            None => None,
+            Some(v) => Some(v.as_bool().ok_or("real is true or false")?),
+        };
+        let night_edit = NightEdit::read(params)?;
         if params.get("reset").and_then(Value::as_bool) == Some(true) {
             self.reset();
         }
@@ -240,7 +374,93 @@ impl Live {
         if let Some((from, to, seconds)) = sweep {
             self.sweep_at(from.to_radians(), to.to_radians(), seconds, now);
         }
+        if let Some(speed) = speed {
+            self.set_speed_at(speed, now);
+        }
+        if let Some(real) = real {
+            self.set_real_at(real, now);
+        }
+        if let Some(time) = time {
+            self.set_time_at(time, now);
+        }
+        if let Some(edit) = night_edit {
+            crate::day_cycle::set_night(|n| edit.apply(n));
+        }
         Ok(answer(&self.snapshot_at(now)))
+    }
+}
+
+/// `render.sun`'s `moon` and `night` objects: the fields given.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct NightEdit {
+    on: Option<bool>,
+    strength: Option<Option<f32>>,
+    colour: Option<[f32; 3]>,
+    offset: Option<f32>,
+    floor: Option<f32>,
+}
+
+impl NightEdit {
+    fn read(params: &Value) -> Result<Option<Self>, String> {
+        let moon = params.get("moon").filter(|v| !v.is_null());
+        let night = params.get("night").filter(|v| !v.is_null());
+        if moon.is_none() && night.is_none() {
+            return Ok(None);
+        }
+        let num = |o: &Value, n: &str, min: f64| -> Result<Option<f32>, String> {
+            match o.get(n) {
+                None => Ok(None),
+                Some(v) => v
+                    .as_f64()
+                    .filter(|f| f.is_finite() && *f >= min)
+                    .map(|f| Some(f as f32))
+                    .ok_or_else(|| format!("{n} is a number of at least {min}")),
+            }
+        };
+        let mut e = Self::default();
+        if let Some(m) = moon {
+            if let Some(v) = m.get("on") {
+                e.on = Some(v.as_bool().ok_or("moon.on is true or false")?);
+            }
+            e.strength = match m.get("strength") {
+                None => None,
+                Some(Value::Null) => Some(None),
+                Some(_) => Some(num(m, "strength", 0.0)?),
+            };
+            if let Some(c) = m.get("colour") {
+                let rgb: Vec<f32> = c
+                    .as_array()
+                    .map(|a| a.iter().filter_map(Value::as_f64).filter(|f| f.is_finite() && *f >= 0.0).map(|f| f as f32).collect())
+                    .unwrap_or_default();
+                let [r, g, b] = rgb[..] else {
+                    return Err("moon.colour is [r, g, b], each at least 0".into());
+                };
+                e.colour = Some([r, g, b]);
+            }
+            e.offset = num(m, "offset", f64::MIN)?;
+        }
+        if let Some(n) = night {
+            e.floor = num(n, "floor", 0.0)?;
+        }
+        Ok(Some(e))
+    }
+
+    fn apply(&self, n: &mut crate::day_cycle::Night) {
+        if let Some(on) = self.on {
+            n.moon = on;
+        }
+        if let Some(s) = self.strength {
+            n.strength = s;
+        }
+        if let Some(c) = self.colour {
+            n.colour = c;
+        }
+        if let Some(o) = self.offset {
+            n.offset = o;
+        }
+        if let Some(f) = self.floor {
+            n.floor = f;
+        }
     }
 }
 
@@ -252,16 +472,48 @@ fn degrees(angles: Option<(f32, f32)>) -> Value {
 }
 
 /// `render.sun`'s answer: `{tag: {yaw, pitch} | null, live: {yaw, pitch,
-/// scale, sweeping}}`, angles in degrees (`live.yaw` and `pitch` are null
-/// until a frame has noted the tag's sun or an angle is set).
+/// scale, sweeping, time, speed, light}, world, night}`, angles in degrees
+/// (`live.yaw` and `pitch` are null until a frame has noted the tag's sun
+/// or an angle is set; `time` null with no time of day; `light` null until
+/// a frame has noted the tag's sun).
 pub fn answer(s: &Snapshot) -> Value {
     let (yaw, pitch) = match s.live {
         Some((y, p)) => (json!(y.to_degrees()), json!(p.to_degrees())),
         None => (Value::Null, Value::Null),
     };
+    let light = s.light.map_or(Value::Null, |l| {
+        let (y, p) = yaw_pitch(l.to_light);
+        json!({
+            "by": if l.moon.is_some() { "moon" } else { "sun" },
+            "yaw": y.to_degrees(),
+            "pitch": p.to_degrees(),
+            "weight": l.weight,
+        })
+    });
+    let w = &s.world;
+    let n = crate::day_cycle::night();
     json!({
         "tag": degrees(s.tag),
-        "live": {"yaw": yaw, "pitch": pitch, "scale": s.scale, "sweeping": s.sweeping},
+        "live": {
+            "yaw": yaw, "pitch": pitch, "scale": s.scale, "sweeping": s.sweeping,
+            "time": s.time, "speed": s.speed, "light": light,
+        },
+        "world": {
+            "kind": w.kind.word(),
+            "latitude": w.latitude,
+            "tilt": w.tilt,
+            "day": w.day,
+            "day_length_hours": w.day_length_hours,
+            "axis": w.axis,
+            "ring_shadow": w.ring_shadow,
+        },
+        "night": {
+            "moon": n.moon,
+            "strength": n.strength_on(w),
+            "colour": n.colour,
+            "offset": n.offset,
+            "floor": n.floor,
+        },
     })
 }
 
@@ -286,6 +538,21 @@ pub fn set_yaw(yaw: Option<f32>) {
 /// Overrides the pitch alone (radians; `None`: the tag's).
 pub fn set_pitch(pitch: Option<f32>) {
     live().set_pitch(pitch);
+}
+
+/// Sets the time of day (clock hours, noon 12; NaN: none).
+pub fn set_time(hours: f32) {
+    live().set_time_at(Some(hours), tick());
+}
+
+/// Sets the clock's speed: clock hours a game second (0 holds it).
+pub fn set_speed(speed: f32) {
+    live().set_speed_at(speed, tick());
+}
+
+/// Runs the clock at the world's own day length (`sun.time.real`).
+pub fn set_real(real: bool) {
+    live().set_real_at(real, tick());
 }
 
 /// Multiplies the sun's strength (default 1).
@@ -330,9 +597,42 @@ pub fn note_tag(to_sun: [f32; 3]) {
     live().tag = Some(to_sun);
 }
 
-/// The direction toward the sun to draw for the tag's `tag_to_sun`.
+/// The tag's sun [`note_tag`] last noted: what a game's family turns its
+/// own sun-facing terms from, to [`noted_light`]'s
+/// (docs/engine/native-render/lighting/day-night.md, "Other games").
+pub fn noted_tag() -> Option<[f32; 3]> {
+    live().tag
+}
+
+/// The direction toward the sun to draw for the tag's `tag_to_sun`, on
+/// the map's world.
 pub fn direction(tag_to_sun: [f32; 3]) -> [f32; 3] {
-    live().direction_at(tag_to_sun, tick())
+    light(tag_to_sun).to_sun
+}
+
+/// What lights the world for the tag's `tag_to_sun`: the sun or the moon
+/// ([`crate::day_cycle::light_of`]). A fixed world with a time set keeps
+/// the tag's sun and says so once.
+pub fn light(tag_to_sun: [f32; 3]) -> crate::day_cycle::Light {
+    let world = crate::day_cycle::world();
+    let l = live();
+    if world.kind == crate::day_cycle::Kind::Fixed && l.clock.is_some() {
+        logging::gap!((), "sun.time: this map's world is fixed (a station, a ship or an interior); its sun stays the tag's");
+    }
+    l.light_at(tag_to_sun, tick(), &world, &crate::day_cycle::night())
+}
+
+static NOTED: Mutex<Option<crate::day_cycle::Light>> = Mutex::new(None);
+
+/// Notes the light the frame drawing now casts with (`GpuWorld::note_sun`).
+pub fn note_light(light: Option<crate::day_cycle::Light>) {
+    *NOTED.lock().unwrap_or_else(|e| e.into_inner()) = light;
+}
+
+/// The light the frame drawing now casts with, which the volumes' sun and
+/// the glare's gate read.
+pub fn noted_light() -> Option<crate::day_cycle::Light> {
+    *NOTED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The strength multiplier (1: the tag's).
@@ -371,11 +671,9 @@ mod tests {
             sun_direction(0.0, std::f32::consts::FRAC_PI_2),
             [0.0, 0.0, 1.0]
         ));
-        assert!(
-            near(sun_direction(0.0, -0.5), [1.0, 0.0, 0.0]),
-            "a sun below the horizon sits on it"
-        );
+        assert!(sun_direction(0.0, -0.5)[2] < -0.47, "a sun below the horizon goes below it");
         assert!(near(sun_direction(0.0, 3.0), [0.0, 0.0, 1.0]), "past the zenith holds there");
+        assert!(near(sun_direction(0.0, -3.0), [0.0, 0.0, -1.0]), "past the nadir holds there");
     }
 
     #[test]
@@ -399,11 +697,66 @@ mod tests {
             let d = sun_direction(0.4, p);
             let step: f32 = (0..3).map(|i| (d[i] - last[i]).powi(2)).sum::<f32>().sqrt();
             assert!(step < 0.02, "pitch {p}: a step of {step}");
-            assert!(d[2] >= 0.0);
             last = d;
         }
         let (y, pitch) = yaw_pitch(sun_direction(0.4, -0.2));
-        assert!((y - 0.4).abs() < 1e-4 && pitch.abs() < 1e-4, "{y} {pitch}");
+        assert!((y - 0.4).abs() < 1e-4 && (pitch + 0.2).abs() < 1e-4, "{y} {pitch}");
+    }
+
+    #[test]
+    fn a_negative_pitch_sets_the_sun_and_the_moon_takes_over() {
+        use crate::day_cycle::{Night, World};
+        let tag = sun_direction(0.0, 0.6);
+        let (world, night) = (World::default(), Night::default());
+        let mut l = Live::new();
+        l.set_pitch(Some(-0.5));
+        let light = l.light_at(tag, 0, &world, &night);
+        assert!(light.moon.is_some(), "the moon casts with the sun 28 degrees down");
+        assert!(light.to_light[2] > 0.4, "from the sun's opposite: {:?}", light.to_light);
+        assert!(light.to_sun[2] < -0.4);
+        l.set_pitch(Some(0.3));
+        let light = l.light_at(tag, 0, &world, &night);
+        assert_eq!((light.moon, light.weight), (None, 1.0));
+    }
+
+    #[test]
+    fn the_time_of_day_runs_on_game_ticks_and_angles_stop_it() {
+        use crate::day_cycle::{Night, World};
+        let tag = sun_direction(0.5, 0.7);
+        let (world, night) = (World::default(), Night::default());
+        let mut l = Live::new();
+        l.set_speed_at(1.0, 0);
+        l.set_time_at(Some(12.0), 100);
+        // Noon is the tag's sun on the default world.
+        let (y, p) = yaw_pitch(l.light_at(tag, 100, &world, &night).to_sun);
+        assert!((y - 0.5).abs() < 1e-3 && (p - 0.7).abs() < 1e-3, "{y} {p}");
+        // An hour a game second: 30 ticks later it is 13:00; 12 s on it wraps.
+        assert!((l.hours_at(130).unwrap() - 13.0).abs() < 1e-4);
+        assert!((l.hours_at(100 + 30 * 13).unwrap() - 1.0).abs() < 1e-3);
+        // Midnight: the sun is down and the moon casts.
+        l.set_speed_at(0.0, 0);
+        l.set_time_at(Some(0.0), 0);
+        let night_light = l.light_at(tag, 500, &world, &night);
+        assert!(night_light.to_sun[2] < 0.0 && night_light.moon.is_some());
+        // A yaw set by hand stops the clock.
+        l.set_yaw(Some(1.0));
+        assert_eq!(l.hours_at(0), None);
+        // A time clears the angles.
+        l.set_time_at(Some(9.0), 0);
+        assert_eq!((l.yaw, l.pitch), (None, None));
+        assert_eq!(l.hours_at(0), Some(9.0));
+        l.set_time_at(Some(f32::NAN), 0);
+        assert_eq!(l.hours_at(0), None);
+    }
+
+    #[test]
+    fn a_fixed_world_keeps_the_tags_sun_at_every_hour() {
+        use crate::day_cycle::{Kind, Night, World};
+        let tag = sun_direction(0.5, 0.7);
+        let mut l = Live::new();
+        l.set_time_at(Some(0.0), 0);
+        let light = l.light_at(tag, 0, &World::of_kind(Kind::Fixed), &Night::default());
+        assert_eq!(light, crate::day_cycle::Light::sun(tag));
     }
 
     #[test]
@@ -516,6 +869,13 @@ mod tests {
         );
         assert!(l.apply(&json!({"yaw": "x"}), t0).is_err());
         assert!(l.apply(&json!({"scale": -1.0}), t0).is_err());
+        let a = l.apply(&json!({"time": 6.5, "speed": 0.5}), t0).unwrap();
+        assert_eq!((a["live"]["time"].as_f64(), a["live"]["speed"].as_f64()), (Some(6.5), Some(0.5)));
+        assert!(l.apply(&json!({"time": "noon"}), t0).is_err());
+        assert!(l.apply(&json!({"moon": {"colour": [1.0, 2.0]}}), t0).is_err());
+        assert!(l.apply(&json!({"moon": {"strength": -1.0}}), t0).is_err());
+        let a = l.apply(&json!({"time": null}), t0).unwrap();
+        assert!(a["live"]["time"].is_null());
         let a = l.apply(&json!({"reset": true}), t0).unwrap();
         assert_eq!(
             (a["live"]["scale"].as_f64(), a["live"]["sweeping"].as_bool()),

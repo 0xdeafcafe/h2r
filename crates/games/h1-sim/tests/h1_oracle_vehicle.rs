@@ -276,7 +276,7 @@ fn h1_oracle_vehicle_warthog_head() {
             75..=99 => ([-1.0, -0.25], 170.0, false),
             _ => ([-0.5, 0.0], -120.0, false),
         };
-        Control { throttle, facing: facing(degrees), jump, crouch: tick % 30 == 0, power: [0.0; 2] }
+        Control { throttle, facing: facing(degrees), jump, crouch: tick % 30 == 0, ..Control::default() }
     });
 }
 

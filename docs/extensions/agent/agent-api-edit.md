@@ -20,6 +20,7 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 | `edit.set` | act | `{tag, group?, path, value, epoch?, confirm_peers?}` | writes the field now, journalled; returns the change |
 | `edit.changes` | read | none | the current epoch’s journal, including original `was_bytes`, `new_bytes` and current `holds` as hex |
 | `edit.revert` | act | `{id?,epoch?,confirm_peers?}` | restores a change or batch, or the whole journal in reverse order. `reverted[]` gives `id,at,tag,path,value,holds_bytes` for each restored field. `dropped[]` gives `id,at,tag,path,why,holds_bytes` for each field left alone. Addresses are numeric. Observed bytes are hex, or null when the field belongs to another map. |
+| `render.settled` | read | `{since_tick}` | `{settled, tick, scene_tick, pending}`: whether an edit taken at `since_tick` (the `at.tick` of `edit.batch`'s answer) shows ([Settled](#settled)) |
 | `render.overrides` | read | none | the override directory, what is loaded and how each fared |
 | `render.reload` | act | `{dir?}` | reads the directory again (`dir` moves it) |
 | `render.programs` | read | `{vertex?, limit?}` | the translated programs, by id |
@@ -72,6 +73,26 @@ host region, a rewrite's bytes, or a store level's image
 host file and names every tag by its store path
 (`halo1\weapons\assault rifle\assault rifle`). `edit.tags` answers
 `names: true` when the table is read ([`world`](agent-api-world.md#world-what-is-in-the-level)).
+
+### Settled
+
+`render.settled {since_tick}` says whether the game has shown what it
+took at tick `since_tick`: `settled` is true once a tick has ended past
+it, no native consumer has a live-edit refresh queued
+(`render_bridge::native_edits::pending`), and, where the native renderer
+seals scenes, the last sealed scene's tick (`scene_tick`) is past it too.
+`pending` names the consumers still queued: `world`, `objects`,
+`first_person`, `lights`, `decorators`. With no renderer the tick alone
+counts. A paused game does not settle until it steps.
+
+The method is in
+`crates/extensions/game-render/src/render_agent.rs`, the rule in
+`agent_proto_render::SettledReply::of`. Studio's `tune.apply` polls it
+([agent-api-live.md](../../apps/studio/agent-api/agent-api-live.md)).
+
+```sh
+h2 agent render.settled '{"since_tick":1200}'
+```
 
 ### Pass toggles
 
@@ -152,7 +173,10 @@ fault. All draw at start; nothing is saved.
 
 A light is numbered in the order its origin (the frame's first three
 words) was first drawn; the game logs `light N at (x, y, z)` (target
-`native_lights`) on that first draw. A moving light has a new origin
+`native_lights`) on that first draw. An origin within
+`light_toggles::TOLERANCE` (0.01 world units) on every axis of a
+numbered one is that light, so a light the game recomputes each frame a
+few low bits apart keeps its number. A moving light has a new origin
 each frame, so the numbers stop at `light_toggles::NUMBERED` (4096)
 origins: a light at a later new origin has no number, which a warning
 names once. `light.skip<N>` is made by the first
@@ -170,7 +194,7 @@ h2 agent render toggle light.skip3 off
 
 | Toggle | On (the default) | Off |
 |---|---|---|
-| `clouds.crossfade` | while the volumetric clouds draw, the sky's painted cloud layers the map's item lists fade out over the item's blend band (`blend_low_deg` to `blend_high_deg` of elevation) as the volume fades in, in the view, the clouds' sky cube and the live probe | both draw whole at every elevation, for an A/B |
+| `clouds.crossfade` | while the volumetric clouds draw, the sky's painted cloud layers the map's item lists fade out over the item's blend band (`blend_low_deg` to `blend_high_deg` of elevation) as the volume fades in, in the view, the clouds' sky cube and the live probe | both draw whole at every elevation, for an A/B; the painted shape has no painting to take its shape from, so the procedural weather draws ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-shape)) |
 
 The switch is `sky_clouds::set_crossfade`, read where the
 sky records its draws (`native_objects_glue/sky.rs`, `faded_parts`); the

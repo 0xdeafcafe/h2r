@@ -9,7 +9,7 @@ multiplayer package's `preview.png`) is rendered from the level itself: the
 level built from the tag store under its native sandbox, drawn by Studio's
 offscreen renderer from a camera kept as content. Halo 1's own menu art
 (`ui.map`'s 139x113 corner of each list image) is not used; `ui.map` gives
-only the name and description (`h1_convert::ui`). A level with no GPU
+only the name and description (`h1_convert::ui`), which `h2 import halo1` writes into each level's entry from the Xbox disc (`h1_store_import::menu_cards`, English) so the map list names it; a level the disc's lists lack (Halo PC's own) is listed by its stem. A level with no GPU
 adapter is a named error; nothing stands in for its picture.
 
 ## How it works

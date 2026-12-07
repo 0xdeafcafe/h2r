@@ -1,7 +1,7 @@
 # The live sun's bounce
 
 Status: Built, with tests written but not yet run, and no cost measured. Water (see "Water") is built the same way: no tests run, no map baked.
-Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`; `water_patches`, `water_taps`), `crates/apps/cmd-live/src/lighting/solver/scene.rs` and `scene/mask.rs` (`GiGeometry::water`, `Materials::for_gi`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`, `bounce_frame`), `game-render/src/native_world_glue.rs` (`WorldPass::sun_frame`: the bounce alone under Evolved). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; a texel over a surfel that gathers nothing draws its receiver's gather; texels of two facets with one shading normal draw the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
+Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`; `water_patches`, `water_taps`), `crates/apps/cmd-live/src/lighting/solver/scene.rs` and `scene/mask.rs` (`GiGeometry::water`, `Materials::for_gi`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`, `bounce_frame`), `game-render/src/native_world_glue.rs` (`WorldPass::sun_frame`: the bounce alone under Evolved). Tests: `level-packs/src/live_bounce/tests.rs` (`a_bundle_texel_blends_the_grid_texels_about_it` among them); `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; a texel over a surfel that gathers nothing draws its receiver's gather; texels of two facets with one shading normal draw the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
 Switch: `render.param gi.bounce` (1) and `gi.bounce.view` (0), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 The first runtime piece of [live-gi.md](live-gi.md), ahead of its G2 to
@@ -24,14 +24,14 @@ frame  sun_live --> sun map --> relight --> bounce (1/4) --> receive (1/8 pages)
 ## How it works
 
 **The file.** `h2 lighting lightmaps` writes
-`<bundle>.h2lb` (`level_packs::live_bounce`, version 4) beside each bundle:
+`<bundle>.h2lb` (`level_packs::live_bounce`, version 5) beside each bundle:
 the transport's surfels (position, normal, reflectance from the fitted
 gain, and whether the first sun's sky lights the cluster), their links
 without the sky senders, the sun's direction and `k` as baked, each
 receiver-grid texel's gather ("Gathers"), and per page which gather each
 texel reads, dilated 2 texels and cropped to the texels with one. It
 carries the bundle's state hash and is refused when that differs. The
-cache's `Baseline::gain` is what makes it. Each bake writes the file with these gathers and Dynamic's fields (sky visibility, lamps, glow, fill, clusters; [dynamic-live-gi.md](dynamic-live-gi.md), "Interfaces").
+cache's `Baseline::gain` is what makes it. Each bake writes the file with these gathers and Dynamic's fields (sky visibility, lamps, glow, fill, clusters; [dynamic-live-gi.md](dynamic-live-gi.md), "Interfaces"), and each gather's smooth shading normal, which Dynamic's arm lights the live sun's facing on ([live-sun-facing.md](live-sun-facing.md), "The smooth normal").
 
 **Gathers** (`light_bake::live::gather`). A texel's light is its own
 receiver's gather: the transport's links of the texel receiver, traced
@@ -49,18 +49,30 @@ agrees with its own by 0.9:
 A texel draws `E = sum of share * R[surfel]` at the live sun, so its
 bounce follows its smooth shading normal across a faceted cliff as the
 bundle's `ambient` does, and a texel whose nearest surfels gather nothing
-still draws what its receiver sees. Surfels are not read at a texel:
-a surfel gathers from its cell's mean point, lifted 1 mm, and a surfel
-whose mean sits under a bump or a convex crease meets back faces with
-every ray and gathers nothing
-([notes/2026-12-07-coagulation-bounce-alone.md](../notes/2026-12-07-coagulation-bounce-alone.md)).
-Surfels still carry the bounce between themselves. A surfel's normal is
-the mean over its area of the smoothed shading normal
+still draws what its receiver sees. A receiver's rays leave the smooth
+surface over its facet, spread over its texel's footprint, and a
+direction below the facet is dropped and drawn again rather than
+mirrored ([live-gi.md](live-gi.md), "Normals"), so the receivers of two facets of one
+smooth surface gather alike and a texel's sky openness and bent direction ([dynamic-live-gi.md](dynamic-live-gi.md)) and its shares do not
+step at a facet edge.
+
+Surfels are not read at a texel; they carry the
+bounce between themselves. A surfel's normal, and the facing that keys
+its cell, is the mean over its area of the smoothed shading normal
 (`transport::smooth_normals`: at each corner, the area-weighted face
 normals of the cluster's triangles that share the point and face within
 60 degrees), so the facets of a cliff take the sun, gather and send as one
-smooth surface and its bounce paints no triangles on what it lights; a
-wall meeting a floor keeps its edge.
+smooth surface, a cell of a cliff near 45 degrees is one surfel rather
+than one a triangle, and its bounce paints no triangles on what it
+lights; a wall meeting a floor keeps its edge. A surfel stands on the
+surface: on the smooth surface over its cell's sub-centroid nearest the
+cell's mean, from where it gathers and the sun map tests it (the mean
+itself sits under a bump or a convex crease,
+[notes/2026-12-07-coagulation-bounce-alone.md](../notes/2026-12-07-coagulation-bounce-alone.md)).
+One over half of whose rays still meet back faces takes the mean of its
+cell neighbours' links (`transport::mend_buried`), so it is no dark
+sender.
+
 
 **The units.** In page units (stored / 255), a surfel's direct light is
 `D = k · scale · max(0, n·l) · vis`, its radiance `R = rho · (D + I)`,
@@ -101,8 +113,14 @@ their texture is clear. A surfel reads a 3×3 block
 **The pages.** Each page with gathers gets a live ambient texture
 (`Rgb9e5Ufloat`, the bundle page's size, one mip) that replaces the
 bundle's `ambient` view in its layers; `cs_receive` writes the cropped
-rectangle through a staging buffer, each bundle texel reading its grid
-texel's gather. One storage buffer holds the gathers' rows, their words
+rectangle through a staging buffer. Each bundle texel blends the
+gathers of the four grid texels about its centre, bilinear
+(`Page::grid_taps`, the shader's `gather_at` and `texel_light`): on a grid
+the page's size that is its own grid texel alone, on a level-1 grid a
+ramp, never a 2 by 2 step. A tap with no gather drops out and the rest
+carry the whole.
+
+One storage buffer holds the gathers' rows, their words
 and every page's texels. A page with no gathers, an object and a
 vertex-lit surface keep the baked ambient.
 
@@ -157,7 +175,8 @@ through it are not drawn into the light).
 
 **Cost** (**Estimate**, M1 Max, unmeasured): a working frame relights
 every surfel (9 depth loads each), reads a quarter of the links, writes
-an eighth of the pages, each texel reading up to 32 surfels, and draws
+an eighth of the pages, each texel reading up to 32 surfels from each of
+up to four gathers (one where the grid is the page's size), and draws
 the sun map when the sun moved; a settled frame costs nothing. On a BSP
 of 150,000 surfels, 7 million links and 300,000 gathers that is about 0.2
 to 0.5 ms. Memory: the surfels and links once more on the GPU, the

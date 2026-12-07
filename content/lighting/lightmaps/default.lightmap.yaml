@@ -18,6 +18,8 @@ sky_gain: 1.0
 fill: 1.0
 # retail: fit the sources to the retail lightmap first; none: authored values.
 calibrate: retail
-# The tier `h2 lighting lightmaps` bakes at with no --tier. A player's first
-# bake is Standard; the game's queue then bakes Final.
+# The tier `h2 lighting lightmaps` bakes at with no --tier: draft, preview
+# (progressive: an 8-sample Preview written at once, then Standard over it),
+# standard or final. A player's first bake is Standard; the game's queue
+# then bakes Final.
 tier: final

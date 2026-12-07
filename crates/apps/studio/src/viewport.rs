@@ -9,6 +9,7 @@
 pub(crate) mod area;
 pub(crate) mod cinematics;
 pub(crate) mod gameplay;
+pub(crate) mod gizmo_look;
 pub(crate) mod blockout;
 pub(crate) mod blockout_textured;
 pub(crate) mod bsp_area;
@@ -27,7 +28,7 @@ pub use tools::{Pointer, Press};
 use std::collections::BTreeSet;
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::{ExternalTextureId, WgpuRenderer};
-use dear_imguizmo::{GuizmoExt, Mode, Operation};
+use dear_imguizmo::{GizmoUi, GuizmoExt, Mode, MoveType, Operation};
 use scenario_edit::gameplay_view::Projected;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::render::{self, Viewport};
@@ -110,11 +111,7 @@ pub const ANGLE_STEPS: [f32; 4] = [5.0, 15.0, 45.0, 90.0];
 
 /// `p` with x and y on the grid (z is left where the surface put it).
 pub fn snap_to_grid(p: [f32; 3], step: f32) -> [f32; 3] {
-    if step <= 0.0 {
-        return p;
-    }
-    let r = |x: f32| (x / step).round() * step;
-    [r(p[0]), r(p[1]), p[2]]
+    [gizmo_look::round_to(p[0], step), gizmo_look::round_to(p[1], step), p[2]]
 }
 
 /// What the gizmo moves the primary selection by when snapping: ImGuizmo's
@@ -339,6 +336,15 @@ pub struct ViewportView {
     shown: Option<[f32; 4]>,
     /// Which of the viewport and the Game panel's picture hold a drag.
     holds: GizmoHolds,
+    /// Each surface's gizmo drag: where it started, for the readout.
+    drag: [Option<gizmo_look::Drag>; 2],
+    /// Each surface's handle under the pointer last frame (or dragged):
+    /// it draws in its axis colour lifted toward white.
+    handle: [MoveType; 2],
+    /// The viewport gizmo's screen disc this frame (centre, radius).
+    gizmo_disc: Option<([f32; 2], f32)>,
+    /// The selection's label this frame (x0, y0, x1, y1) and its text.
+    selection_chip: Option<([f32; 4], String)>,
 }
 
 impl Default for ViewportView {
@@ -385,6 +391,10 @@ impl ViewportView {
             mesh: Default::default(),
             shown: None,
             holds: GizmoHolds::default(),
+            drag: [None; 2],
+            handle: [MoveType::NONE; 2],
+            gizmo_disc: None,
+            selection_chip: None,
         }
     }
 
@@ -635,18 +645,23 @@ impl ViewportView {
         }));
         let rect = [origin[0], origin[1], size[0], size[1]];
         self.shown = Some(rect);
-        {
+        let labelled = labels_selection(app);
+        let captions = {
             let _t = crate::perf::span("viewport.labels");
-            mirror::draw_labels(ui, app.session.camera(), rect, &self.placements.labels);
+            let captions = mirror::draw_labels(ui, app.session.camera(), rect, &self.placements.labels, labelled);
             live.overlay(ui, app.session.camera(), rect);
             cinematics::overlay(ui, app, app.session.camera(), rect);
-        }
+            captions
+        };
         let hovered = ui.is_item_hovered();
         self.hovered = hovered;
         let aspect = size[0] / size[1].max(1.0);
         app.frame.picture_aspect = Some(aspect);
 
         let (over_gizmo, using_gizmo) = self.gizmo(ui, app, origin, size, aspect, &live.linked);
+        // The selection's brackets and label, clear of the gizmo and the
+        // captions.
+        self.selection_widget(ui, app, rect, labelled, &captions);
         // The area's handles, on the selected netgame flag.
         let (over_area, using_area) = self.area.run(ui, app, origin, size, aspect);
         // The sculpt brush, while Modeling's brush is on.
@@ -886,6 +901,7 @@ impl ViewportView {
         linked: &BTreeSet<(BlockKind, usize)>,
     ) -> (bool, bool) {
         let camera = *app.session.camera();
+        self.gizmo_disc = None;
         // The Cinematics panel's picked camera point takes the gizmo: a
         // placement selected under it gets none while the point is picked.
         let view = geometry::flat(&camera.view());
@@ -952,7 +968,9 @@ impl ViewportView {
         gizmo.set_drawlist_window();
         gizmo.set_rect(at.origin[0], at.origin[1], at.size[0], at.size[1]);
         gizmo.set_orthographic(false);
+        gizmo_look::begin(&gizmo, at.size, self.handle[at.surface.index()]);
         let mode = if self.local { Mode::Local } else { Mode::World };
+        let snap = self.snap_now(ui);
         // Edit mode: the same gizmo, on the selected vertices' centre. A
         // drag keeps its matrix on its surface, and each frame's change of
         // it is one `MeshOp::Transform` of a merged step, sealed when no
@@ -972,11 +990,12 @@ impl ViewportView {
                     .manipulate_config(&view, &proj, &mut model)
                     .operation(volume_gizmo_operation(self.op))
                     .mode(mode);
-                if let Some(snap) = gizmo_snap(self.op, &self.snap) {
+                if let Some(snap) = gizmo_snap(self.op, &snap) {
                     config = config.snap(snap);
                 }
                 let changed = config.build();
                 (over, using) = (gizmo.is_over(), gizmo.is_using());
+                self.decorate(ui, &gizmo, at, &before, &model, volume_gizmo_operation(self.op), &snap);
                 if changed && let Some(delta) = crate::app::mesh_tool::gizmo_delta(&before, &model) {
                     app.dispatch(Action::Model(crate::app::modeling::ModelAction::Apply {
                         target,
@@ -990,6 +1009,9 @@ impl ViewportView {
                 self.mesh.gizmo[slot] = None;
             }
             self.holds.set(at.surface, using);
+            if !using {
+                self.drag[slot] = None;
+            }
             if !self.holds.any() && self.mesh.dragging {
                 self.mesh.dragging = false;
                 app.dispatch(Action::Model(crate::app::modeling::ModelAction::Seal));
@@ -1008,15 +1030,17 @@ impl ViewportView {
             })
             && let Some(mut model) = before.matrix()
         {
+            let start = model;
             let mut config = gizmo
                 .manipulate_config(&view, &proj, &mut model)
                 .operation(volume_gizmo_operation(self.op))
                 .mode(mode);
-            if let Some(snap) = gizmo_snap(self.op, &self.snap) {
+            if let Some(snap) = gizmo_snap(self.op, &snap) {
                 config = config.snap(snap);
             }
             let changed = config.build();
             (over, using) = (gizmo.is_over(), gizmo.is_using());
+            self.decorate(ui, &gizmo, at, &start, &model, volume_gizmo_operation(self.op), &snap);
             if changed && let Some(frame) = volume_gizmo_frame(self.op, &before, &model) {
                 // Through the command layer, as the agent API's edits.
                 app.dispatch(Action::VolumeGesture(frame));
@@ -1033,22 +1057,27 @@ impl ViewportView {
                 }
             }
             let op = gizmo_operation(self.op, &t, scale.is_some());
+            let start = model;
             let mut config = gizmo
                 .manipulate_config(&view, &proj, &mut model)
                 .operation(op)
                 .mode(mode);
-            if let Some(snap) = gizmo_snap(self.op, &self.snap) {
+            if let Some(snap) = gizmo_snap(self.op, &snap) {
                 config = config.snap(snap);
             }
             let changed = config.build();
             over = gizmo.is_over();
             using = gizmo.is_using();
+            self.decorate(ui, &gizmo, at, &start, &model, op, &snap);
             if changed {
                 // Through the command layer, as the agent API's edits.
                 app.dispatch(gizmo_action(self.op, &t, op, &model));
             }
         }
         self.holds.set(at.surface, using);
+        if !using {
+            self.drag[at.surface.index()] = None;
+        }
         if !self.holds.any() && app.session.in_gesture() {
             app.dispatch(Action::EndGesture);
             let what = selection_label(app);
@@ -1064,6 +1093,127 @@ impl ViewportView {
             }
         }
         (over, using)
+    }
+
+    /// The selection's in-view widget (docs/apps/studio/editor-scenario.md,
+    /// "The gizmo"): one 2D bracket round a multi-selection, or round a
+    /// lone placement without a model box (a model's box draws its own
+    /// corner brackets, `gameplay_view::bracket_edges`), and a label
+    /// (type glyph and name, or the count) beside it, clear of the
+    /// gizmo's disc and of the captions drawn.
+    fn selection_widget(&mut self, ui: &Ui, app: &App, rect: [f32; 4], labelled: bool, captions: &[[f32; 4]]) {
+        self.selection_chip = None;
+        if !labelled {
+            return;
+        }
+        let selection: Vec<_> = app
+            .session
+            .selection()
+            .into_iter()
+            .filter(|(kind, _)| app.layers.placement(*kind))
+            .collect();
+        let Some(&first) = selection.first() else {
+            return;
+        };
+        let (origin, size) = ([rect[0], rect[1]], [rect[2], rect[3]]);
+        let view = [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]];
+        let picture = gizmo_look::Picture::new(app.session.camera(), origin, size);
+        let glyph_box = geometry::Bounds { min: [-0.3, -0.3, 0.0], max: [0.3, 0.3, 0.6] };
+        let mut union: Option<[f32; 4]> = None;
+        let mut boxed = true;
+        for &(kind, i) in &selection {
+            let Some(m) = app.session.markers().iter().find(|m| (m.block, m.index) == (kind, i)) else {
+                continue;
+            };
+            let bounds = app.session.placement_bounds(m);
+            boxed &= bounds.is_some();
+            let local = bounds.unwrap_or(glyph_box);
+            for corner in scenario_edit::gameplay_view::box_corners(m, &local) {
+                if let Some(p) = picture.at(corner) {
+                    let r = union.get_or_insert([p[0], p[1], p[0], p[1]]);
+                    *r = [r[0].min(p[0]), r[1].min(p[1]), r[2].max(p[0]), r[3].max(p[1])];
+                }
+            }
+        }
+        let Some(target) = union.map(|r| gizmo_look::at_least(r, 18.0)) else {
+            return;
+        };
+        if target[2] < view[0] || target[0] > view[2] || target[3] < view[1] || target[1] > view[3] {
+            return;
+        }
+        let many = selection.len() > 1;
+        let list = ui.get_window_draw_list();
+        let _clip = list.push_clip_rect(origin, [view[2], view[3]], true);
+        if many || !boxed {
+            gizmo_look::draw_bracket(&list, target, crate::theme::TEXT, 1.5);
+        }
+        let (kind, i) = app.session.selected().filter(|p| selection.contains(p)).unwrap_or(first);
+        let glyph = crate::theme::type_glyph::placement(kind);
+        let text = if many {
+            format!("{} selected", selection.len())
+        } else {
+            mirror::selected_caption(&self.placements.labels, kind, i)
+                .or_else(|| app.session.scenario().map(|s| s.label(kind, i)))
+                .unwrap_or_else(|| format!("{kind:?} {i}"))
+        };
+        let chip = gizmo_look::chip_size(ui, Some(glyph.0), &text);
+        let at = gizmo_look::label_spot(target, chip, self.gizmo_disc, captions, view);
+        gizmo_look::chip(ui, &list, at, chip, Some(glyph), &text);
+        self.selection_chip = Some(([at[0], at[1], at[0] + chip[0], at[1] + chip[1]], text));
+    }
+
+    /// The snapping a drag uses this frame: the toolbar's, each turned
+    /// the other way while Ctrl or Cmd is held
+    /// ([`gizmo_look::snap_now`]).
+    fn snap_now(&self, ui: &Ui) -> Snap {
+        let io = ui.io();
+        gizmo_look::snap_now(self.snap, io.key_ctrl() || io.key_super())
+    }
+
+    /// After one `Manipulate` on `at`: note the drag's start and the
+    /// handle under the pointer, and draw the gizmo's own marks round it
+    /// ([`gizmo_look::decorate`]): the back rings, the free-move ring, the
+    /// hovered handle's name or the readout while dragging.
+    #[allow(clippy::too_many_arguments)]
+    fn decorate(
+        &mut self,
+        ui: &Ui,
+        gizmo: &GizmoUi<'_>,
+        at: &GizmoAt,
+        start: &[f32; 16],
+        model: &[f32; 16],
+        operation: Operation,
+        snap: &Snap,
+    ) {
+        let slot = at.surface.index();
+        let using = gizmo.is_using();
+        let hovered = if using { gizmo.active_move_type() } else { gizmo.hovered_move_type() };
+        self.handle[slot] = hovered;
+        let drag = if using {
+            Some(*self.drag[slot].get_or_insert(gizmo_look::Drag { start: *start, handle: hovered }))
+        } else {
+            None
+        };
+        let readout = drag.map(|d| {
+            let delta = gizmo_look::delta(self.op, &d, self.local, model);
+            gizmo_look::readout(&delta, gizmo_look::step_for(&delta, snap))
+        });
+        let picture = gizmo_look::Picture::new(&at.camera, at.origin, at.size);
+        let disc = gizmo_look::decorate(
+            ui,
+            &picture,
+            &gizmo_look::Decor { model, operation, local: self.local, hovered, using, readout },
+        );
+        if at.surface == GizmoSurface::Viewport && disc.is_some() {
+            self.gizmo_disc = disc;
+        }
+    }
+
+    /// The viewport gizmo's screen disc this frame (centre, radius), and
+    /// the selection's label (x0, y0, x1, y1, and its text): the headless
+    /// tests check the label keeps off the gizmo.
+    pub(crate) fn gizmo_widgets(&self) -> (Option<([f32; 2], f32)>, Option<&([f32; 4], String)>) {
+        (self.gizmo_disc, self.selection_chip.as_ref())
     }
 
     /// The gizmo on the camera point picked in the Cinematics panel
@@ -1086,21 +1236,36 @@ impl ViewportView {
         }
         let before = app.cinematics.level()?.points.get(index)?.clone();
         let mut model = cinematics::matrix(before.position, before.orientation);
+        let start = model;
         let gizmo = ui.guizmo();
         gizmo.set_drawlist_window();
         gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
         gizmo.set_orthographic(false);
+        let slot = GizmoSurface::Viewport.index();
+        gizmo_look::begin(&gizmo, size, self.handle[slot]);
         let op = match self.op {
             GizmoOp::Rotate => Operation::ROTATE,
             GizmoOp::Translate | GizmoOp::Scale => Operation::TRANSLATE,
         };
         let mode = if self.local { Mode::Local } else { Mode::World };
+        let snap = self.snap_now(ui);
         let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
-        if let Some(snap) = gizmo_snap(self.op, &self.snap) {
+        if let Some(snap) = gizmo_snap(self.op, &snap) {
             config = config.snap(snap);
         }
         let changed = config.build();
         let r = (gizmo.is_over(), gizmo.is_using());
+        let at = GizmoAt {
+            surface: GizmoSurface::Viewport,
+            camera: *app.session.camera(),
+            origin,
+            size,
+            aspect: size[0] / size[1].max(1.0),
+        };
+        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
+        if !r.1 {
+            self.drag[slot] = None;
+        }
         if changed {
             let (position, orientation) =
                 cinematics::moved(self.op, before.position, before.orientation, &model);
@@ -1217,6 +1382,16 @@ pub(crate) fn pick_action(
     Some(Action::Select(hit))
 }
 
+/// Whether the viewport's selection label names the selection, in place
+/// of its caption: placements selected, in the objects mode, outside
+/// edit mode and with no camera point picked.
+fn labels_selection(app: &App) -> bool {
+    app.areas.mode == crate::app::bsp_areas::AreaMode::Objects
+        && mesh_tool::mesh_target(app).is_none()
+        && app.cinematics.point.is_none()
+        && app.session.selected().is_some()
+}
+
 fn selection_label(app: &App) -> String {
     let n = app.session.selection().len();
     if let (Some(i), Some(v)) = (app.session.selected_volume(), app.session.volumes()) {
@@ -1256,6 +1431,9 @@ thread_local! {
 /// collision shapes as wire under Object collision. A hidden layer uploads
 /// nothing, so a large map's collision costs nothing until it is shown.
 fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
+    use scenario_edit::marker_view::game_markers::{ZoneState, look};
+    const BARRIER_FACE: f32 = look::BARRIER_FACE;
+    const BARRIER_EDGE: f32 = ZoneState::Rest.look().edge;
     #[cfg(test)]
     COLLISION_UPLOADS.with(|n| n.set(n.get() + 1));
     use scenario_edit::collision_view::{CollisionSurface, SurfaceClass};
@@ -1269,6 +1447,10 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
     ];
     for (id, keep) in layers {
         let (mut faces, mut lines) = (Vec::new(), Vec::new());
+        // The invisible walls draw as a barrier zone does
+        // (`game_markers::volume_look`): faint faces under quiet edges, the
+        // selected surface's edges white and full.
+        let barrier = id == LayerId::CollisionOnly;
         if let Some(c) = app.session.collision().filter(|_| app.layers.visible(id)) {
             let color = crate::theme::layer_color(id);
             for (i, s) in c.surfaces.iter().enumerate() {
@@ -1281,15 +1463,23 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
                     .into_iter()
                     .map(|p| geometry::Tri { p, n })
                     .collect();
+                let start = faces.len();
                 faces.extend(render::overlay_vertices(&tris, color));
-                let edge = if selected == Some(i) {
+                if barrier {
+                    for v in &mut faces[start..] {
+                        v.alpha = BARRIER_FACE;
+                    }
+                }
+                let picked = selected == Some(i);
+                let edge = if picked {
                     crate::theme::VOLUME_SELECTED
                 } else {
                     color
                 };
+                let alpha = if barrier && !picked { BARRIER_EDGE } else { 1.0 };
                 for position in s.edges().into_iter().flatten() {
                     lines.push(render::Vertex {
-                        alpha: 1.0,
+                        alpha,
                         position,
                         center: position,
                         normal: n,

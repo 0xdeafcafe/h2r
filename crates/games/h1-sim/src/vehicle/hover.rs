@@ -118,7 +118,7 @@ fn into_frame(m: &Matrix, v: [f32; 3]) -> [f32; 3] {
 
 /// `0x119f0` (**E**): `v` scaled down to the length `most` when it is
 /// longer; whether it was.
-fn limit(v: &mut [f32; 3], most: f32) -> bool {
+pub(super) fn limit(v: &mut [f32; 3], most: f32) -> bool {
     let [x, y, z] = v.map(ld);
     let length2 = (x * x + y * y) + z * z;
     let m = ld(most);

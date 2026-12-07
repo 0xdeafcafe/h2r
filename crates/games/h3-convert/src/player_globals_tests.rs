@@ -15,7 +15,7 @@ fn sheet() -> (Record, Refs) {
     let effects: [Option<TagKey>; 6] = [None, Some(jump), None, None, None, None];
     let mut refs = Refs::new();
     let name = |id: u32| format!("name{id}");
-    let r = sheet_record(&g, &effects, &grenade_table(), &mut refs, &name).unwrap();
+    let r = sheet_record(&g, &effects, &grenade_table(), None, &mut refs, &name).unwrap();
     (r, refs)
 }
 
@@ -61,8 +61,30 @@ fn the_extension_carries_the_rest_in_halo_3_s_format() {
     assert!(matches!(r.at("h3_jumping_damage"), Some(Val::Ref { .. })), "{:?}", r.at("h3_jumping_damage"));
     let d = matg();
     let root = defs::to_built_as(d, &r, TagFormat::Halo3, &mut |_| None).unwrap();
-    assert_eq!(root.bytes.len(), 0x2fc, "the whole root, extension included");
+    assert_eq!(root.bytes.len(), 0x304, "the whole root, extension included; no movement table without a Spartan");
     assert_eq!(&root.bytes[0x284..0x288], &tags::defs::EXTENSION_SIGNATURE.to_le_bytes());
+}
+
+/// The Spartan's movement numbers land in the `h3_biped_movement` block,
+/// one element, each under its `bipd` field's name; the whole root is
+/// then 8 bytes longer (the block's descriptor).
+#[test]
+fn the_spartans_movement_numbers_are_the_matchs_table() {
+    let g = matg_globals();
+    let effects: [Option<TagKey>; 6] = Default::default();
+    let mut refs = Refs::new();
+    let name = |id: u32| format!("name{id}");
+    let b = crate::characters_tests::h3_biped();
+    let r = sheet_record(&g, &effects, &grenade_table(), Some(&b), &mut refs, &name).unwrap();
+    let Some(Val::Block(e)) = r.at("h3_biped_movement") else { panic!("the movement table") };
+    assert_eq!(e.len(), 1);
+    for (path, want) in movement(&b) {
+        assert_eq!(float_at(&e[0], path), want, "{path}");
+    }
+    assert_eq!(float_at(&e[0], "jump_velocity"), 3.08);
+    assert_eq!(float_at(&e[0], "gravity_scale"), 2.0);
+    let root = defs::to_built_as(matg(), &r, TagFormat::Halo3, &mut |_| None).unwrap();
+    assert_eq!(root.bytes.len(), 0x304, "the root with the movement block's descriptor");
 }
 
 /// The four slots of Halo 3's grenade table, invented: converted keys the

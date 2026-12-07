@@ -45,7 +45,7 @@ use crate::anim_channels::block;
 use crate::biped_leaves::{self, KIND_ADDRESSES, KindIds};
 use crate::kinds::biped::{LATCH, tail};
 use crate::{BipedPart, ObjectCore, UnitPart, unit_part};
-use crate::movement::{Data, Kind, Route, route};
+use crate::movement::{Claim, Data, Kind, MovementModel, Route, route};
 use guest_layout::points;
 
 /// `dd360`'s locals.
@@ -116,7 +116,14 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
     let datum = core(host, object, ObjectCore::DEFINITION).raw();
     let model = host.movement_model();
     let steps = host.movement_steps();
-    let data = Data { claim: steps.claim(model, Kind::Biped, host.format_of(datum)) };
+    let claim = steps.claim(model, Kind::Biped, host.format_of(datum));
+    // "The object's numbers, else the match's": a biped lacking the model's
+    // data takes the movement table the match's globals carry for it.
+    let table = match (claim, steps.for_model(model)) {
+        (Claim::Lacks, Some(step)) if model != MovementModel::Halo2 => host.step_match_movement(&|f| step.claims(f)),
+        _ => None,
+    };
+    let data = Data { claim, globals: table.is_some() };
     // A registered step moves the biped in place of Halo 2's movement input,
     // movement step and mode moves (below); its facing, look, animation and
     // post update stay Halo 2's (docs/games/h3/bipeds.md, "How it works").
@@ -229,7 +236,7 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         let did = host.facing_update(object, record).await;
         result |= did;
         let stepped = match registered {
-            Some(model) => super::step_host::run(host, &steps, model, object, datum).await,
+            Some(model) => super::step_host::run(host, &steps, model, object, datum, table).await,
             None => false,
         };
         if stepped {
@@ -386,6 +393,31 @@ mod tests {
             f.registered = Some(crate::steps::Step::Ran);
             assert!(block_on(update(&mut f, o)));
             assert!(f.step_log.lock().unwrap().is_empty(), "{model}");
+        }
+    }
+
+    #[test]
+    fn a_biped_lacking_the_models_data_takes_the_matchs_table_when_the_globals_carry_it() {
+        use crate::steps::MovementTable;
+        // A Halo 2 definition under the Halo 3 model, the globals carrying the table: the step runs.
+        let (mut f, o) = biped();
+        f.model = MovementModel::Halo3;
+        f.format = TagFormat::Halo2;
+        f.registered = Some(crate::steps::Step::Ran);
+        f.match_table = Some(MovementTable::default());
+        assert!(block_on(update(&mut f, o)));
+        assert_eq!(*f.step_log.lock().unwrap(), [format!("step({o:#x})")]);
+        let calls: Vec<&str> = f.log.iter().map(|l| l.split('(').next().unwrap()).collect();
+        assert!(!calls.contains(&"movement_input"), "Halo 2's movement does not run");
+        // Under Halo 2's model, or with no table in the globals, it does not.
+        for (model, table) in [(MovementModel::Halo2, Some(MovementTable::default())), (MovementModel::Halo3, None)] {
+            let (mut f, o) = biped();
+            f.model = model;
+            f.format = TagFormat::Halo2;
+            f.registered = Some(crate::steps::Step::Ran);
+            f.match_table = table;
+            assert!(block_on(update(&mut f, o)));
+            assert!(f.step_log.lock().unwrap().is_empty(), "{model} {table:?}");
         }
     }
 

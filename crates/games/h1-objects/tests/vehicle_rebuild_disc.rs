@@ -1137,7 +1137,8 @@ fn retail_jeep_gear_decodes_as_inline_torque_and_shift_parameters() {
 
 /// Each Halo 1 vehicle of Blood Gulch is converted on both bases with no
 /// drive of its Halo 2 counterpart: the drive fields are the definition's
-/// defaults, no friction or hover points, and Halo 1's seats.
+/// defaults but the pose's speeds and wheel circumference, which are Halo
+/// 1's, no friction or hover points, and Halo 1's seats.
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
 fn blood_gulch_vehicles_take_no_drive_on_both_bases() {
@@ -1165,7 +1166,6 @@ fn blood_gulch_vehicles_take_no_drive_on_both_bases() {
             let r = read_back(local(&converter.tree, id).unwrap(), name);
             for field in [
                 "control",
-                "maximum_forward_speed",
                 "steering_scale",
                 "engine_moment",
                 "ground_friction",
@@ -1174,6 +1174,12 @@ fn blood_gulch_vehicles_take_no_drive_on_both_bases() {
                 "vehicle_physics_radius",
             ] {
                 assert_eq!(r.at(field), fresh.at(field), "{base_name} {name}: {field}");
+            }
+            // The pose's words are Halo 1's (`rebuild::VEHI_POSE_WORDS`).
+            let data = level.tag_data(source).unwrap();
+            for &(field, at, scale) in h1_objects::rebuild::VEHI_POSE_WORDS {
+                let want = f32_at(data, at) * scale;
+                assert_eq!(r.bytes(field, 4), Some(want.to_le_bytes().to_vec()), "{base_name} {name}: {field}");
             }
             for block in ["friction_points", "anti_gravity_points", "unit.powered_seats"] {
                 assert!(

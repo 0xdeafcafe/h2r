@@ -5,36 +5,32 @@
 //! override, docs/extensions/agent/agent-api-render-passes.md, "The live
 //! sun"); nothing here is a tag, scene or sim edit.
 //!
-//! The time of day is Studio's: one slider maps to a yaw along a fixed arc
-//! and a pitch that rises over the day, and a sweep advances it each frame.
-//! The game sees only `yaw`, `pitch` and `scale`.
+//! The time of day is the game's (`render.sun`'s `time`, clock hours,
+//! docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and night"):
+//! the slider is a whole day, midnight to midnight with noon in the middle,
+//! and the game puts the sun (and past sunset the moon) where the map's
+//! world has it at that hour. A sweep advances the slider each frame. The
+//! yaw and pitch sliders set the angles by hand, which stops the time.
 use std::time::Instant;
 
 use serde_json::{Value, json};
 
-/// The sun's lowest pitch, at dawn and dusk (degrees).
-pub const PITCH_MIN: f32 = -10.0;
-/// The sun's highest pitch, at noon (degrees).
+/// The pitch slider's least (degrees): the nadir.
+pub const PITCH_MIN: f32 = -90.0;
+/// The pitch slider's most (degrees): the zenith.
 pub const PITCH_MAX: f32 = 90.0;
-/// The yaw at dawn (degrees, about z from +x).
-pub const YAW_RISE: f32 = 0.0;
-/// The yaw at dusk (degrees).
-pub const YAW_SET: f32 = 180.0;
 /// The strength slider's top.
 pub const SCALE_MAX: f32 = 2.0;
+/// The slider at noon.
+pub const NOON: f32 = 0.5;
 
 /// The sweep's speeds: the menu's label and the seconds one day takes.
 pub const DAYS: [(&str, f32); 3] = [("30 s", 30.0), ("2 min", 120.0), ("10 min", 600.0)];
 
-/// The (yaw, pitch) in degrees of `time`, a fraction of the day from 0
-/// (dawn) through 0.5 (noon) to 1 (dusk). The yaw runs linearly from
-/// [`YAW_RISE`] to [`YAW_SET`]; the pitch is a half sine from [`PITCH_MIN`]
-/// up to [`PITCH_MAX`] and back.
-pub fn time_to_sun(time: f32) -> (f32, f32) {
-    let t = time.clamp(0.0, 1.0);
-    let yaw = YAW_RISE + (YAW_SET - YAW_RISE) * t;
-    let pitch = PITCH_MIN + (PITCH_MAX - PITCH_MIN) * (std::f32::consts::PI * t).sin();
-    (yaw, pitch)
+/// The clock hour `render.sun` takes for `time`, a fraction of the day
+/// (0 midnight, 0.5 noon, 1 midnight again).
+pub fn time_to_hours(time: f32) -> f32 {
+    time.clamp(0.0, 1.0) * 24.0
 }
 
 /// The sun as the strip holds it.
@@ -42,8 +38,11 @@ pub fn time_to_sun(time: f32) -> (f32, f32) {
 pub struct Sun {
     /// The sky's own sun (yaw, pitch in degrees) as the game last said it.
     pub tag: Option<[f32; 2]>,
-    /// The time slider, a fraction of the day.
+    /// The time slider, a fraction of the day (0.5 noon).
     pub time: f32,
+    /// The time of day drives the sun (the yaw and pitch shown are the
+    /// game's answer); off once an angle is set by hand.
+    pub by_time: bool,
     pub yaw: f32,
     pub pitch: f32,
     pub scale: f32,
@@ -63,12 +62,12 @@ pub struct Sun {
 
 impl Default for Sun {
     fn default() -> Self {
-        let (yaw, pitch) = time_to_sun(0.5);
         Self {
             tag: None,
-            time: 0.5,
-            yaw,
-            pitch,
+            time: NOON,
+            by_time: false,
+            yaw: 0.0,
+            pitch: 45.0,
             scale: 1.0,
             sweeping: false,
             day: 1,
@@ -126,21 +125,20 @@ impl Sun {
         self.last_tick = None;
     }
 
-    fn aim(&mut self) {
-        self.touched = true;
-        self.queue(super::engine::sun_params(Some(self.yaw), Some(self.pitch), None, false));
-    }
-
-    /// The time slider: yaw and pitch follow the arc.
+    /// The time slider: the game moves the sun to the hour on the map's
+    /// world.
     pub fn set_time(&mut self, time: f32) {
         self.time = time.clamp(0.0, 1.0);
-        (self.yaw, self.pitch) = time_to_sun(self.time);
-        self.aim();
+        self.by_time = true;
+        self.touched = true;
+        self.queue(json!({"time": time_to_hours(self.time)}));
     }
 
-    /// The yaw slider (stops a sweep, as the game's own yaw does).
+    /// The yaw slider (stops a sweep and the time of day, as the game's
+    /// own yaw does).
     pub fn set_yaw(&mut self, yaw: f32) {
         self.sweeping = false;
+        self.by_time = false;
         self.yaw = yaw;
         self.touched = true;
         self.queue(super::engine::sun_params(Some(yaw), None, None, false));
@@ -148,6 +146,7 @@ impl Sun {
 
     pub fn set_pitch(&mut self, pitch: f32) {
         self.sweeping = false;
+        self.by_time = false;
         self.pitch = pitch.clamp(PITCH_MIN, PITCH_MAX);
         self.touched = true;
         self.queue(super::engine::sun_params(None, Some(self.pitch), None, false));
@@ -172,15 +171,17 @@ impl Sun {
     pub fn reset(&mut self) {
         self.touched = false;
         self.sweeping = false;
+        self.by_time = false;
         self.scale = 1.0;
-        self.time = 0.5;
+        self.time = NOON;
         if let Some([yaw, pitch]) = self.tag {
             (self.yaw, self.pitch) = (yaw, pitch);
         }
         self.queue(super::engine::sun_params(None, None, None, true));
     }
 
-    /// Once a frame: a sweep moves the time on by the frame's share of a day.
+    /// Once a frame: a sweep moves the time on by the frame's share of a
+    /// day, from midnight round to midnight.
     pub fn advance(&mut self, now: Instant) {
         if !self.sweeping {
             self.last_tick = None;
@@ -195,13 +196,22 @@ impl Sun {
     /// A new game takes what was set here once.
     pub fn resend(&mut self) {
         if self.touched {
-            self.queue(super::engine::sun_params(Some(self.yaw), Some(self.pitch), Some(self.scale), false));
+            if self.by_time {
+                self.queue(json!({"time": time_to_hours(self.time), "scale": self.scale}));
+            } else {
+                self.queue(super::engine::sun_params(Some(self.yaw), Some(self.pitch), Some(self.scale), false));
+            }
         }
     }
 
     /// The game's `render.sun` answer: the tag's sun fills the sliders until
-    /// one is set here.
+    /// one is set here; while the time drives the sun, the angles it gives.
     pub fn answered(&mut self, answer: &Value) {
+        if self.by_time
+            && let (Some(yaw), Some(pitch)) = (answer["live"]["yaw"].as_f64(), answer["live"]["pitch"].as_f64())
+        {
+            (self.yaw, self.pitch) = (yaw as f32, pitch as f32);
+        }
         let tag = &answer["tag"];
         let (Some(yaw), Some(pitch)) = (tag["yaw"].as_f64(), tag["pitch"].as_f64()) else {
             return;
@@ -217,6 +227,8 @@ impl Sun {
         json!({
             "tag": self.tag.map(|[yaw, pitch]| json!({"yaw": yaw, "pitch": pitch})),
             "time": self.time,
+            "hours": time_to_hours(self.time),
+            "by_time": self.by_time,
             "yaw": self.yaw,
             "pitch": self.pitch,
             "scale": self.scale,
@@ -233,21 +245,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_day_runs_dawn_noon_dusk_along_the_arc() {
-        let (y, p) = time_to_sun(0.0);
-        assert_eq!((y, p), (YAW_RISE, PITCH_MIN));
-        let (y, p) = time_to_sun(0.5);
-        assert_eq!(y, 90.0);
-        assert!((p - PITCH_MAX).abs() < 1e-4, "{p}");
-        let (y, p) = time_to_sun(1.0);
-        assert_eq!(y, YAW_SET);
-        assert!((p - PITCH_MIN).abs() < 1e-4, "{p}");
-        // Out of range clamps; the pitch stays in -10..90 all day.
-        assert_eq!(time_to_sun(-3.0), time_to_sun(0.0));
-        for i in 0..=100 {
-            let (_, p) = time_to_sun(i as f32 / 100.0);
-            assert!((PITCH_MIN - 1e-4..=PITCH_MAX + 1e-4).contains(&p));
-        }
+    fn the_slider_is_a_whole_day_in_clock_hours() {
+        assert_eq!(time_to_hours(0.0), 0.0);
+        assert_eq!(time_to_hours(NOON), 12.0);
+        assert_eq!(time_to_hours(0.75), 18.0);
+        assert_eq!(time_to_hours(-3.0), 0.0);
+        assert_eq!(time_to_hours(3.0), 24.0);
     }
 
     #[test]
@@ -256,9 +259,21 @@ mod tests {
         s.set_time(0.25);
         s.set_scale(1.5);
         let call = s.take().unwrap();
-        assert_eq!(call["scale"], 1.5);
-        assert!(call["yaw"].is_number() && call["pitch"].is_number());
+        assert_eq!(call, json!({"time": 6.0, "scale": 1.5}));
         assert!(s.take().is_none());
+    }
+
+    #[test]
+    fn the_time_shows_the_games_angles_until_an_angle_is_set() {
+        let mut s = Sun::default();
+        s.set_time(0.8);
+        s.answered(&json!({"tag": {"yaw": 40.0, "pitch": 30.0}, "live": {"yaw": 200.0, "pitch": -12.0}}));
+        assert_eq!((s.yaw, s.pitch), (200.0, -12.0));
+        s.set_pitch(-30.0);
+        assert!(!s.by_time);
+        assert_eq!(s.pitch, -30.0, "below the horizon is allowed");
+        s.answered(&json!({"tag": {"yaw": 40.0, "pitch": 30.0}, "live": {"yaw": 1.0, "pitch": 2.0}}));
+        assert_eq!(s.pitch, -30.0);
     }
 
     #[test]
@@ -268,6 +283,7 @@ mod tests {
         assert_eq!((s.yaw, s.pitch), (40.0, 30.0));
         s.set_time(0.1);
         s.reset();
+        assert!(!s.by_time);
         assert_eq!(s.take().unwrap(), json!({"reset": true}));
         assert_eq!((s.yaw, s.pitch, s.scale, s.touched), (40.0, 30.0, 1.0, false));
     }

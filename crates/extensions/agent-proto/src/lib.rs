@@ -363,6 +363,10 @@ pub mod method {
     /// `retail`, with why), its state hash, tier and bytes, and the bake
     /// queue (docs/extensions/agent/agent-api.md, "lighting").
     pub const LIGHTING_STATE: &str = "lighting.state";
+    /// Rereads `<data>/lightmaps` for the loaded BSPs: the active BSP's
+    /// world reloads (no map reload) and takes the newest bundle of its
+    /// state (docs/extensions/agent/agent-api.md, "lighting").
+    pub const LIGHTING_RELOAD: &str = "lighting.reload";
     /// Active mixer voices, bin gains and distance-dependent path parameters.
     pub const AUDIO_VOICES: &str = "audio.voices";
     /// Active guest listeners and their local-user mappings.

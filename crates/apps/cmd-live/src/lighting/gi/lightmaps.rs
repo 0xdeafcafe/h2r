@@ -22,7 +22,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use tags::{lighting::bsp_lightmaps, structure::StructureRender};
 
-const USAGE: &str = "usage: h2 lighting lightmaps <map>... [--bsp N | --all] [--tier draft|standard|final]
+const USAGE: &str = "usage: h2 lighting lightmaps <map>... [--bsp N | --all] [--tier draft|preview|standard|final]
            [--memory low|balanced|high] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
        h2 lighting lightmaps --all [--tier T] [--memory M] [--resume] [--summary FILE] [--data DIR] [--out DIR] [--disc ISO]
        h2 lighting lightmaps <map> [--bsp N | --all] --census [--disc ISO]
@@ -36,8 +36,10 @@ it starts and one with its tier, status, seconds and bytes as it ends.
 The recipe is every `lightmap` item that takes the map, over content/lighting
 and the packages under the data root; the state hash is the recipe, the
 scenario's skies and light fixtures, the checksums and the bake's version.
-The tier sets the page density (1x, 1x, the recipe's), the sun's rays a
-texel and the path samples; the default is the recipe's tier. --memory is
+The tier sets the page density (1x, 1x, 1x, the recipe's), the sun's rays a
+texel and the path samples; the default is the recipe's tier. preview is
+progressive: its bundle (8 samples, filtered) is written in about a second,
+then the standard bake of the state is written over it. --memory is
 how much a bake holds at once: low keeps one 384 MiB page group and runs its
 steps in turn, balanced (the default, or the lighting.bake_memory setting)
 and high hold larger groups and run a group's shade and finish beside the
@@ -109,10 +111,10 @@ impl LightmapArgs {
                     o.bsp = Some(value("N")?.parse::<usize>().context("--bsp needs N")?)
                 }
                 "--tier" if o.tier.is_none() => {
-                    let t = value("draft, standard or final")?;
+                    let t = value("draft, preview, standard or final")?;
                     o.tier = Some(
                         Tier::parse(&t)
-                            .with_context(|| format!("--tier {t}: draft, standard or final"))?,
+                            .with_context(|| format!("--tier {t}: draft, preview, standard or final"))?,
                     );
                 }
                 "--memory" if o.memory.is_none() => {
@@ -471,7 +473,12 @@ fn bake_one(
         eprintln!("{name} BSP {bsp_index}: recipe: {problem}; skipped");
     }
     let rcp = resolved.recipe;
-    let tier = b.tier.unwrap_or_else(|| rcp.tier.into());
+    // Preview is progressive: its bake is written at once, then the
+    // Standard bake of the state replaces it (gpu-lightmaps.md,
+    // "Progressive bakes"). What is kept and reported is the Standard.
+    let asked = b.tier.unwrap_or_else(|| rcp.tier.into());
+    let progressive = asked == Tier::Preview;
+    let tier = if progressive { Tier::Standard } else { asked };
     let lights = tags::bake_lights::read(map).context("the scenario's skies and light fixtures")?;
     let state_hash = recipe::state_hash(&recipe::StateInputs {
         recipe: &rcp,
@@ -647,9 +654,23 @@ fn bake_one(
             texel_sky: &texel_sky,
         }),
         fill: Some(&fill),
+        receivers_cache: Some(&dir),
     };
-    let baked = light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, Some((&transport, &solved)))
-        .with_context(|| format!("{name} BSP {bsp_index}"))?;
+    let cache = Some((&transport, &solved));
+    let baked = if progressive {
+        light_bake::bake_bsp_progressive(&bake_input, b.memory, device, queue, cache, |preview| {
+            preview.bundle.write(&path).with_context(|| format!("write {}", path.display()))?;
+            println!(
+                "{name} BSP {bsp_index}: preview {:.1} s, written; refining to standard
+  phases, memory {}: {}",
+                preview.seconds, preview.memory, preview.phases
+            );
+            Ok(())
+        })
+    } else {
+        light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, cache)
+    }
+    .with_context(|| format!("{name} BSP {bsp_index}"))?;
     // `Bundle::write` stages the file beside its target and renames it.
     baked
         .bundle

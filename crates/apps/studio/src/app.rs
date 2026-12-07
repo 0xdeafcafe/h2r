@@ -46,6 +46,8 @@ pub mod bsp_areas;
 pub mod concepts;
 pub mod look;
 pub mod inspect;
+pub mod light_inspect;
+pub mod light_sets;
 pub mod mesh_tool;
 pub mod modeling;
 pub mod playtest;
@@ -90,6 +92,8 @@ pub mod reference;
 pub mod review;
 pub mod rush_chat;
 pub mod jobs;
+pub mod light_bake;
+pub mod light_recipe;
 pub mod sound_edit;
 pub mod sound_import;
 pub mod bitmap_import;
@@ -848,6 +852,8 @@ pub struct App {
     /// The Problems list as last read (`app::problems`).
     pub problems: problems::Problems,
     pub jobs: jobs::Jobs,
+    /// The Light lens's bakes, the game's reload and the recipe editor (`light_bake`).
+    pub light_bake: light_bake::LightBake,
     /// The playtest result the layers draw and the Playtest panel lists
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
@@ -965,6 +971,7 @@ impl App {
             tool: ToolKind::Scenario,
             problems: Default::default(),
             jobs: Default::default(),
+            light_bake: Default::default(),
             playtest: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),

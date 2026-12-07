@@ -13,7 +13,7 @@
 //! | the body | [`StepHost::body`], [`StepHost::control`] | the rigid body and the driver's control |
 //! | reconcile | | [`reconcile::reconcile`] |
 //! | the step | [`StepHost::with_structure`] | [`crate::vehicle::step`] over [`Structure`] |
-//! | the markers | [`StepHost::markers`] | the `hover thrusters` markers, for a definition that names a thruster effect ([`crate::vehicle::thrusters`]) |
+//! | the markers | [`StepHost::markers`] | the `hover thrusters` markers (and a plane's `jet thrusters`), for a definition that names a thruster effect ([`crate::vehicle::thrusters`]) |
 //! | the hand-off | [`StepHost::set_body`] | [`reconcile::hand_off`] |
 //! | the events | [`StepHost::event`] | each sound, damage, effect, blur change and animation update the step hands back, in order |
 //! | the outputs | | the function export ([`crate::vehicle::export`]) and the suspension, travel and blur, published by handle ([`crate::outputs`]) |
@@ -187,6 +187,9 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
     // `0x36d20` looks the markers up only for a definition with a thruster
     // effect.
     let markers = if read.tail.effect { host.markers(object, THRUSTERS).unwrap_or_default() } else { Vec::new() };
+    // `0x37080`, the plane's, also asks for its jet thrusters (`0x1f7578`).
+    let is_plane = read.vehicle.as_ref().is_some_and(|v| v.kind == h1_contract::physics::vehicle::Type::Plane);
+    let jet = if read.tail.effect && is_plane { host.markers(object, JET_THRUSTERS).unwrap_or_default() } else { Vec::new() };
 
     let mut answer = None;
     let mut errors = Vec::new();
@@ -197,7 +200,7 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
             Structure::new(view.bsp, &memory, view.structure, view.leaf_clusters, &materials, view.world_bounds);
         world.intact = view.intact;
         world.vehicle_limits = view.vehicle_limits;
-        answer = Some(tick(&mut h1o, &read, &head, &control, &markers, &mut world));
+        answer = Some(tick(&mut h1o, &read, &head, &control, &markers, &jet, &mut world));
         if let Some(e) = world.take_error() {
             errors.push(match e {
                 Error::Gap(why) => why,
@@ -226,6 +229,8 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
 
 /// The marker name `0x36d20` asks for (`0x1f75a8`).
 pub const THRUSTERS: &str = "hover thrusters";
+/// The second marker name `0x37080` asks for (`0x1f7578`).
+pub const JET_THRUSTERS: &str = "jet thrusters";
 
 /// One tick of the vehicle `h1o`, whose entry is `read`, over `world`:
 /// the host's body `head` reconciled with its pose, the step with the
@@ -238,6 +243,7 @@ pub fn tick(
     head: &steps::Body,
     control: &steps::Control,
     markers: &[Marker],
+    jet: &[Marker],
     world: &mut dyn World,
 ) -> (Outcome, Option<steps::Body>) {
     let phys = read.phys.as_ref();
@@ -255,9 +261,11 @@ pub fn tick(
             // The driver's and gunner's power (object `+0x2e8`, `+0x2ec`):
             // Halo 2's unit carries no such words; full power.
             power: [1.0, 1.0],
+            ai: control.ai,
         },
         attached: head.attached,
         markers: markers.to_vec(),
+        jet_markers: jet.to_vec(),
     };
     let outcome = run(h1o, read, &input, world);
     if let Outcome::Ran(_) = outcome {

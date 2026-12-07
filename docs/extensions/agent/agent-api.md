@@ -75,12 +75,14 @@ connection to hold `session.claim`.
 | `render.parity` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
 | `render.particles.refusals` | read | [`render.particles.refusals`](agent-api-render.md#renderparticlesrefusals) |
 | `render.clouds` | read | [`render.clouds`](agent-api-render.md#renderclouds) |
+| `render.settled` | read | [Settled](agent-api-edit.md#settled) |
 | `render.overrides`, `render.programs` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.reload`, `render.dump`, `render.param`, `render.toggle` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
 | `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `lighting.rebake` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
+| `lighting.reload` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
@@ -778,7 +780,9 @@ rows reads what the frame drew, not what the loader took
   "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sun_split": 0, "relight": 0},
   "live_bounce": {"surfels": 151000, "links": 7200000, "pages": 12, "reference": "solved",
                   "settled": true, "mode": "live", "phase": "settled", "passes": 51,
-                  "lamps": 14, "lamp_taps": 88000, "clusters": 40, "sun_maps": 3}}
+                  "lamps": 14, "lamp_taps": 88000, "clusters": 40, "sun_maps": 3, "attached": 1},
+  "volumes": {"grid": [160, 90, 64], "grids": 1, "lights": 6, "history": true, "sun": true,
+              "far_map": true, "aerial": false, "cloud_shadow": false, "vr": false}}
 ```
 
 | Field | Is |
@@ -789,7 +793,8 @@ rows reads what the frame drew, not what the loader took
 | `bake_command` | for `stale` and `retail`: the command that bakes the BSP with the game closed; null under `bundle` |
 | `installed`, `refused` | whether the world bound the taken bundle, and why not; null with no bundle taken or before the BSP's upload says |
 | `drawn` | the last frame walk's world draws of lightmapped parts by source: `retail` (the page), `bundle` (sun shaded by the baked `V`), `bundle_live` (sun cast by the cascades, Dynamic), `sun_split`, `relight` |
-| `live_bounce` | the live solve of the drawn BSP under Lighting Evolved and Dynamic ([live-bounce.md](../../engine/native-render/lighting/live-bounce.md), [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md)): its surfels, links and pages, `reference` (`solving` or `solved`), `settled` (no passes for a still sun and dials), `mode` (`live` under Dynamic with `gi.live` 1, else `drawn`, `alone` or `off`, from `gi.bounce` and `gi.bounce.view`), `phase` (`reference`, `burst`, `trickle` or `settled`: wait for `settled` before a Dynamic capture), `passes` (full bounce passes since the install), the file's `lamps`, `lamp_taps` and `clusters`, and `sun_maps` drawn since the install; null when no BSP holds one or before its first Evolved or Dynamic frame |
+| `live_bounce` | the live solve of the drawn BSP under Lighting Evolved and Dynamic ([live-bounce.md](../../engine/native-render/lighting/live-bounce.md), [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md)): its surfels, links and pages, `reference` (`solving` or `solved`), `settled` (no passes for a still sun and dials), `mode` (`live` under Dynamic with `gi.live` 1, else `drawn`, `alone` or `off`, from `gi.bounce` and `gi.bounce.view`), `phase` (`reference`, `burst`, `trickle` or `settled`: wait for `settled` before a Dynamic capture), `passes` (full bounce passes since the install), the file's `lamps`, `lamp_taps` and `clusters`, and `sun_maps` drawn since the install, `attached` (the flashlights lit into the solve, at most 4); null when no BSP holds one or before its first Evolved or Dynamic frame |
+| `volumes` | Dynamic's froxel grid in the last frame walk ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md#haze-and-shafts)): `grid` (columns, rows, slices), `grids` built, `lights` in the last grid, `history` (last frame's grid blended in), `sun` (the cascades bound), `far_map` (the live solve's whole-level sun map bound), `aerial` and `cloud_shadow` (the atmosphere's aerial-perspective volume and cloud shadow map bound, else neutral), `vr` (the last grid was a two-eye draw's); null before the BSP's first grid (Dynamic with `vol.on` 1 draws one) |
 | `rebake` | `ok` when `lighting.rebake` can close the game, bake and come back (an `h2 play` offered it), else `why` not |
 
 `lighting.rebake` (act, `{all?, bsp?, difficulty?}`) hands the bake of the
@@ -799,6 +804,18 @@ stale and retail BSPs (`all`: every loaded one; `bsp`: that one) to the
 on the map ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)).
 It answers `{closing, map, bsps, commands}`, and refuses with the commands
 to run by hand when no `h2 play` offered the loop.
+
+`lighting.reload` (act, no params) rereads `<data>/lightmaps` after a bake
+run beside the open game (Studio's Light lens bakes that way,
+[light-lens.md](../../apps/studio/light-lens.md#bake)). The active BSP's
+world reloads as a BSP switch does (`native_map_work::reload_bsp`): the
+map stays loaded and the game keeps running, and the load takes the BSP's
+state hash again, the recipe as it is now, and the bundle of it.
+
+It answers `lighting.state` as it was when asked, with `reloading: true`; the
+BSP's new record (`hash`, `bundle_hash`, `source`) replaces it once its
+world publishes, so read `lighting.state` again to see the new bundle. It
+refuses (`UNAVAILABLE`) with no BSP loaded. The game bakes nothing.
 
 ## Rules and limits
 

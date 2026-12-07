@@ -10,18 +10,27 @@ group sbsp 0x23c align 16
     0x0 word word_0
     0x4 word word_4
   0x14 block collision_bsp 0x40 align 4 -- V one element: the coll BSP's eight blocks without the leading word (pathfinding.md:33; collision.rs:620, Bsp::decode_structure)
-    0x0 data nodes_3d align 8 -- E 3D nodes, 8 bytes each, as coll (collision.rs:624 BSP_STRIDES; collision.md BSP element table)
-    0x8 data planes align 16 -- E planes, 0x10 bytes each (collision.rs:624)
-    0x10 data leaves align 16 -- E leaves, 4 bytes each (collision.rs:624)
-    0x18 data references_2d align 4 -- E 2D references, 4 bytes each (collision.rs:624)
-    0x20 data nodes_2d align 16 -- E 2D nodes, 0x10 bytes each (collision.rs:624)
-    0x28 data surfaces align 8 -- E surfaces, 8 bytes each (collision.rs:624)
-    0x30 data edges align 8 -- E edges, 0xc bytes each (collision.rs:624)
-    0x38 data vertices align 16 -- E vertices, 0x10 bytes each (collision.rs:624)
+    0x0 block nodes_3d 0x8 align 8 -- E 3D nodes, as coll (collision.rs:624 BSP_STRIDES; collision.md BSP element table); a block: the first word is the element count, not a byte length
+      0x0 unknown 0x8
+    0x8 block planes 0x10 align 16 -- E planes (collision.rs:624)
+      0x0 unknown 0x10
+    0x10 block leaves 0x4 align 16 -- E leaves (collision.rs:624)
+      0x0 unknown 0x4
+    0x18 block references_2d 0x4 align 4 -- E 2D references (collision.rs:624)
+      0x0 unknown 0x4
+    0x20 block nodes_2d 0x10 align 16 -- E 2D nodes (collision.rs:624)
+      0x0 unknown 0x10
+    0x28 block surfaces 0x8 align 8 -- E surfaces (collision.rs:624)
+      0x0 unknown 0x8
+    0x30 block edges 0xc align 8 -- E edges (collision.rs:624)
+      0x0 unknown 0xc
+    0x38 block vertices 0x10 align 16 -- E vertices (collision.rs:624)
+      0x0 unknown 0x10
   0x1c f32 vehicle_lower_z doc="Lower height limit for vehicles in this structure."
   0x20 f32 vehicle_upper_z doc="Upper height limit for vehicles in this structure."
   0x24 unknown 0x8
-  0x2c data structure_leaves align 16 -- E 0x0018d730..: the ambience pass takes the listener's cluster from its leaf's i16 at +0 (structure-bsp.md:82)
+  0x2c block structure_leaves 0x8 align 16 -- E 0x0018d730..: the ambience pass takes the listener's cluster from its leaf's i16 at +0 (structure-bsp.md:82); sbsp+0x2c is a count, +0x30 the rows (step_structure.rs)
+    0x0 unknown 0x8
   0x34 f32[2] x_bounds doc="Minimum and maximum world coordinates along the X axis."
   0x3c f32[2] y_bounds doc="Minimum and maximum world coordinates along the Y axis."
   0x44 f32[2] z_bounds doc="Minimum and maximum world coordinates along the Z axis."
@@ -74,13 +83,17 @@ group sbsp 0x23c align 16
     0xc f32[3] conveyor_v doc="Second surface-coordinate direction for the conveyor."
   0xbc unknown 0x8
   0xc4 block pathfinding_data 0x74 align 4 -- V count 0 or 1, element 0x74 (pathfinding.md:34; pathfinding.rs:13)
-    0x0 data sectors align 4 -- V 8-byte sectors (pathfinding.md:47; pathfinding.rs:152)
-    0x8 data links align 4 -- V 0x10-byte links (pathfinding.md:48; pathfinding.rs:161)
-    0x10 data surface_refs align 4 -- V one u32 per collision surface: sector, or 2D BSP node with bit 31 (pathfinding.md:49; pathfinding.rs:175)
-    0x18 block bsp2d_nodes 0x3 align 4 -- V 0x14-byte 2D BSP nodes (pathfinding.md:50; pathfinding.rs:180); schema element size is an inference artefact
-      0x0 unknown 0x3
+    0x0 block sectors 0x8 align 4 -- V 8-byte sectors (pathfinding.md:47; pathfinding.rs:152)
+      0x0 unknown 0x8
+    0x8 block links 0x10 align 4 -- V 0x10-byte links (pathfinding.md:48; pathfinding.rs:161)
+      0x0 unknown 0x10
+    0x10 block surface_refs 0x4 align 4 -- V one u32 per collision surface: sector, or 2D BSP node with bit 31 (pathfinding.md:49; pathfinding.rs:175)
+      0x0 unknown 0x4
+    0x18 block bsp2d_nodes 0x14 align 4 -- V 0x14-byte 2D BSP nodes (pathfinding.md:50; pathfinding.rs:180)
+      0x0 unknown 0x14
     0x20 unknown 0x8
-    0x28 data vertices align 4 -- V f32 x,y,z points (pathfinding.md:52; pathfinding.rs:192)
+    0x28 block vertices 0xc align 4 -- V f32 x,y,z points (pathfinding.md:52; pathfinding.rs:192)
+      0x0 unknown 0xc
     0x30 block block_30 0x1c align 4
       0x0 flags16 object_nav_flags doc="Options for the object's pathfinding entry."
       0x2 unknown 0x2
@@ -98,7 +111,8 @@ group sbsp 0x23c align 16
         0x3 flags8 projection_sign_flags doc="Encodes the orientation of the projection."
     0x38 block block_38 0x2 align 4
       0x0 unknown 0x2
-    0x40 data instance_refs align 4 -- V one u32 per instanced-geometry placement (pathfinding.md:55; pathfinding.rs:207)
+    0x40 block instance_refs 0x4 align 4 -- V one u32 per instanced-geometry placement (pathfinding.md:55; pathfinding.rs:207)
+      0x0 unknown 0x4
     0x48 u32 structure_checksum -- V equals sbsp+0x08 on every BSP (pathfinding.md:56; pathfinding.rs:230)
     0x4c unknown 0x20
     0x6c block block_6c 0x48 align 4

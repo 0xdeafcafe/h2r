@@ -6,7 +6,7 @@
 //! |---|---|---|
 //! | parent | `0x39492..0x394b9`: an attached vehicle's velocities zeroed | [`step`] |
 //! | head | `0x394be..0x39976`: the driver's control bits, the turn angle, flipping, speed, slide and turn, the wake | [`head`] |
-//! | type control | the jump table at `0x39cf8` | [`control`]: type 6 (turret) runs the physics entry with no powered inputs, type 1 is [`wheeled`] (`0x391c0`), type 4 is [`hover`] (`0x37ff0`), type 0 is [`tread`] (`0x392e0`); the others are named gaps (slice 12) |
+//! | type control | the jump table at `0x39cf8` | [`control`]: type 6 (turret) runs the physics entry with no powered inputs, type 0 is [`tread`] (`0x392e0`), type 1 is [`wheeled`] (`0x391c0`), type 3 is [`plane`] (`0x38ac0`), type 4 is [`hover`] (`0x37ff0`), type 5 is [`flying`] (`0x37f80`); boat (`0x38e90`) is a named gap: no disc vehicle has type 2 |
 //! | physics entry | `0x84d40` | [`crate::physics::entry`] |
 //! | common tail | `0x39a01..0x39a44`: `0x37330`, `0x369f0`, then `0x37520` when it answers 0, `0x35630` | [`tail`] |
 //! | rest and ceiling | `0x39a49..0x39b1b` | [`step`]; the ceiling for types 3 and 5 |
@@ -21,7 +21,10 @@
 //! The update answers `al` 1 on every path (`0x39cca`, `0x39cec`).
 
 pub mod export;
+pub mod flight;
+pub mod flying;
 pub mod hover;
+pub mod plane;
 pub mod ramp;
 pub mod tail;
 pub mod thrusters;
@@ -33,7 +36,7 @@ mod tests;
 
 use h1_contract::physics::materials::Terrain;
 use h1_contract::physics::phys::Phys;
-use h1_contract::physics::tail::TailWords;
+use h1_contract::physics::tail::{Suspension, TailWords};
 use h1_contract::physics::vehicle::{Type, Vehicle};
 use sim_core::det::X87;
 use sim_objects::steps::{Marker, StepEvent};
@@ -53,9 +56,9 @@ pub const ENTRY_REFUSED: &str = "the Halo 1 physics entry (0x84d40) refused the 
 
 /// The type controls not ported yet, one named gap each (the slices of
 /// docs/games/h1/physics.md).
-pub const BOAT: &str = "the Halo 1 boat control (0x38e90) is not ported (docs/games/h1/physics.md, slice 12)";
-pub const PLANE: &str = "the Halo 1 plane control (0x38ac0) is not ported (docs/games/h1/physics.md, slice 12)";
-pub const FLYING: &str = "the Halo 1 flying control (0x37f80) is not ported (docs/games/h1/physics.md, slice 12)";
+/// Type 2 has no vehicle on the disc (census note), so its routine is
+/// not ported.
+pub const BOAT: &str = "the Halo 1 boat control (0x38e90) is not ported: no disc vehicle has type 2 (docs/games/h1/physics.md, slice 12)";
 
 /// `0x1f0b40`: degrees to radians.
 const DEGREES: f32 = f32::from_bits(0x3c8e_fa35);
@@ -115,6 +118,10 @@ pub struct Control {
     pub throttle: [f32; 2],
     /// Object `+0x2e8`, `+0x2ec`: the driver's and the gunner's power.
     pub power: [f32; 2],
+    /// The driver (object `+0x2d4`, else the vehicle) has an actor
+    /// (`+0x1a4` not -1), as `0x3a580` answers: an AI flies a staged
+    /// fighter without the fixed gun pitch (`0x37c53..0x37c7e`).
+    pub ai: bool,
 }
 
 /// One tick's input beyond the object's own state.
@@ -127,6 +134,9 @@ pub struct Input {
     /// the thrusters read (`0x8d650`, [`thrusters`]); none when the host
     /// has none.
     pub markers: Vec<Marker>,
+    /// The `jet thrusters` markers the plane's thrusters also read
+    /// (`0x37080`, [`thrusters::plane`]).
+    pub jet_markers: Vec<Marker>,
 }
 
 /// What the step did.
@@ -342,21 +352,25 @@ pub fn control(kind: Type) -> Result<TypeControl, &'static str> {
         Type::Tread => Ok(tread::tread),
         Type::Wheeled => Ok(wheeled::wheeled),
         Type::Boat => Err(BOAT),
-        Type::Plane => Err(PLANE),
+        Type::Plane => Ok(plane::plane),
         Type::Hover => Ok(hover::hover),
-        Type::Flying => Err(FLYING),
+        Type::Flying => Ok(flying::flying),
     }
 }
 
 /// What a type control routine is handed (`0x399aa..0x39b97`): the
-/// vehicle's handle and state, its definition's words, the turn angle the
-/// head worked out, the driver's control (the hover control reads the
-/// throttle and power words itself), and the tick's mass point records,
-/// which the routine passes to the physics entry; the thrusters'
-/// markers, the definition's tail words and the tick's events, for the
-/// controls that call [`thrusters::run`].
+/// vehicle's handle, its object flag word and state, its definition's
+/// words, the turn angle the head worked out, the driver's control (the
+/// hover and flying controls read the throttle, facing and power words
+/// themselves), and the tick's mass point records, which the routine
+/// passes to the physics entry; the thrusters' markers, the definition's
+/// tail words and the tick's events, for the controls that call
+/// [`thrusters::run`].
 pub struct Pieces<'a> {
     pub handle: u32,
+    /// The object flag word (`+0x04`) as the head left it: a held plane
+    /// runs no physics and answers its own bits.
+    pub flags: u32,
     pub pose: &'a mut Pose,
     pub queued: &'a mut Queued,
     pub state: &'a mut VehicleState,
@@ -368,6 +382,7 @@ pub struct Pieces<'a> {
     pub records: &'a mut [Record],
     pub world: &'a mut dyn World,
     pub markers: &'a [Marker],
+    pub jet_markers: &'a [Marker],
     pub tail: &'a TailWords,
     pub events: &'a mut Vec<StepEvent>,
 }
@@ -425,7 +440,7 @@ pub fn step(
         pose.angular = [0.0; 3];
         pose.velocity = [0.0; 3];
         *flags &= !object_flag::REST;
-        end(state, words, tail_words, &mut out);
+        end(state, words, tail_words, phys, &mut out);
         return Outcome::Ran(out);
     }
 
@@ -440,6 +455,7 @@ pub fn step(
             let mut queued = Queued { force: *force, torque: *torque };
             let mut pieces = Pieces {
                 handle: *handle,
+                flags: *flags,
                 pose: &mut *pose,
                 queued: &mut queued,
                 state: &mut *state,
@@ -451,6 +467,7 @@ pub fn step(
                 records: &mut records,
                 world: &mut *world,
                 markers: &input.markers,
+                jet_markers: &input.jet_markers,
                 tail: tail_words,
                 events: &mut out.events,
             };
@@ -461,7 +478,8 @@ pub fn step(
             *force = queued.force;
             *torque = queued.torque;
             *flags = (*flags & !object_flag::MASK) | owned;
-            out.physics = true;
+            // A held plane calls no physics entry (`0x38b36`).
+            out.physics = !(words.kind == Type::Plane && state.flags & plane::HELD != 0);
             for (p, r) in state.points.iter_mut().zip(&records) {
                 p.take(r);
             }
@@ -496,7 +514,7 @@ pub fn step(
     {
         out.events.push(StepEvent::RiderDamage);
     }
-    end(state, words, tail_words, &mut out);
+    end(state, words, tail_words, phys, &mut out);
     Outcome::Ran(out)
 }
 
@@ -520,9 +538,11 @@ fn ceiling(pose: &mut Pose, power: f32, limits: (f32, f32)) {
 /// `0x39c64..0x39cf4` (**E**): the animation update (`0x41b40`, when the
 /// definition names a graph) and the blur bit, which follows whether the
 /// speed is at least the blur speed; a change turns the `~blur`
-/// permutation on or off (`0x8af00`).
-fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, out: &mut Tail) {
+/// permutation on or off (`0x8af00`). With a graph the step hands the host
+/// the words Halo 1's vehicle pose reads ([`pose`]) before the update.
+fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, out: &mut Tail) {
     if tail_words.graph {
+        out.events.push(pose(state, tail_words, phys));
         out.events.push(StepEvent::Animate);
     }
     let blur = ld(state.speed).abs() >= ld(words.blur_speed);
@@ -534,4 +554,50 @@ fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, out: &
             state.flags &= !vehicle_flag::BLUR;
         }
     }
+}
+
+/// The words Halo 1's vehicle pose `0x36500` (**E**) weighs the graph's
+/// vehicle slots and suspension by, as [`StepEvent::Pose`] for the
+/// converted graph:
+///
+/// | `0x36500` | Reads | `Pose` |
+/// |---|---|---|
+/// | slot 0 steering (`0x36587`, the screen `0xa39b0`) | the turn `+0x434` | `steering` |
+/// | slot 2 throttle (`0x3664d`) | the speed `+0x42c` over `vehi +0x2f8` or `+0x2fc` | `speed`, times 30 (a second's) |
+/// | slot 5 ground speed (`0x3678e`) | the travel `+0x438` over `vehi +0x310` (0 when that is not above 0) | `thrust` |
+/// | suspension entry `i` (`0x367f0`) | the byte `+0x44c + i`, `ff` full | `suspension` |
+///
+/// Slot 1 (roll) and slot 3 (velocity) are worked out from the body's
+/// velocity, as Halo 2's `f0760` does from the host's; slot 4 (braking)
+/// is not read. Halo 2's sixth channel (`ground_speed_rear`, the brake
+/// word) has no Halo 1 slot, so `brake` is 0. Halo 2 divides by the
+/// converter's copies of Halo 1's divisors (`h1_objects::rebuild::VEHI_POSE_WORDS`;
+/// docs/games/h1/physics.md, "Outputs to animation and effects").
+///
+/// The suspension bytes follow the converted graph's suspension block,
+/// which keeps Halo 1's entries in order but those with no animation
+/// (`h1_assets::models::jmad`'s `vehicle_plan`) or whose mass point is
+/// not a powered one (no marker to name; the converter refuses such a
+/// vehicle). An entry whose animation index passes the graph's count is
+/// dropped there too; the step cannot see the count and keeps it (**S**:
+/// no retail Halo 1 graph has one).
+/// Ticks a second: Halo 1's speed is a tick's, Halo 2's a second's.
+const TICKS: f32 = 30.0;
+
+fn pose(state: &VehicleState, tail_words: &TailWords, phys: Option<&Phys>) -> StepEvent {
+    let kept = |s: &&Suspension| {
+        s.animation >= 0
+            && usize::try_from(s.point)
+                .ok()
+                .and_then(|i| phys?.points.get(i))
+                .is_some_and(|m| m.powered >= 0)
+    };
+    let suspension = tail_words
+        .suspension
+        .iter()
+        .zip(state.suspension)
+        .filter(|(s, _)| kept(s))
+        .map(|(_, level)| level)
+        .collect();
+    StepEvent::Pose { steering: state.turn, speed: state.speed * TICKS, thrust: state.travel[0], brake: 0.0, suspension }
 }

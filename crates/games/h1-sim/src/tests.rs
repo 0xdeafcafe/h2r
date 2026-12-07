@@ -187,7 +187,7 @@ fn a_vehicle(handle: u32) -> H1Object {
             ground_ticks: 7,
             travel: [0.25, -0.0, 0.5],
             hover: 0.375,
-            thrust: -0.625,
+            flight: -0.625,
             suspension: [0, 1, 0x7f, 0x80, 0xfe, 0xff, 3, 9],
             seed: 0x8000_0001,
             points: vec![PointState::REST, PointState { flags: 0x8001, depth: 0.03125, material: 31 }],
@@ -439,7 +439,7 @@ fn a_turret_tick_takes_the_hosts_body_and_hands_it_back() {
     let mut o = H1Object::at_rest(0x000d_0001, 0xe900_0010, &read);
     let head = Host::new(VEHI).body;
     let control = sim_objects::steps::Control::default();
-    let (outcome, placed) = crate::seam::tick(&mut o, &read, &head, &control, &[], &mut Plane::ground(0.0));
+    let (outcome, placed) = crate::seam::tick(&mut o, &read, &head, &control, &[], &[], &mut Plane::ground(0.0));
     // No `phys`: the physics does not run; no graph, no animation; the
     // blur turns on (a blur speed of 0 is reached at rest).
     let tail = crate::vehicle::Tail { events: vec![StepEvent::Blur { on: true }], physics: false };
@@ -454,7 +454,7 @@ fn a_turret_tick_takes_the_hosts_body_and_hands_it_back() {
 
     // An attached vehicle is its parent's to place.
     let attached = sim_objects::steps::Body { attached: true, ..head };
-    let (_, placed) = crate::seam::tick(&mut o, &read, &attached, &control, &[], &mut Plane::ground(0.0));
+    let (_, placed) = crate::seam::tick(&mut o, &read, &attached, &control, &[], &[], &mut Plane::ground(0.0));
     assert!(placed.is_none());
 }
 

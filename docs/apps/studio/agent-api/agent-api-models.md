@@ -91,7 +91,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   not. The answer has `path`, `width`, `height`, `model_pixels` (pixels off
   the background before the marks), `pieces`, `cameras` and `notes`.
   `bench.stage {tool: "vr_grip"}` calls it for the open grip.
-- `model.render {tag, view?, variant?, character?, biped?, hands?, hands_model?,
+- `model.render {tag, view?, variant?, character?, biped?, pose?, hands?, hands_model?,
   animation?, frame?, size?, camera?, out?}`: the model drawn offscreen through the
   viewport's native object renderer
   (`scenario_edit::native_view::preview`, wgpu headless) to a PNG under
@@ -102,8 +102,14 @@ several tags is `INVALID_PARAMS` with the candidates.
     `target`).
   - `third_person`: on a player biped (the globals' player
     representation `character`, default 0, or `biped`), the weapon at the
-    biped's right-hand marker (`unit right_hand_node`), both in their
-    rest pose.
+    biped's right-hand marker (`unit right_hand_node`). `pose` is `rest`
+    (the default: both unanimated) or `hold`: the biped at frame 0 of its
+    graph's idle for the weapon, mode `combat`, the weapon's class
+    (`weap +0x288`) and type (`weap +0x28c`), each exact and then `any`,
+    as the game looks one up when a unit takes a weapon
+    (`api/models/hold.rs`), and the weapon at the posed marker. The notes
+    name the action used. `check.sweep`'s `held-weapons` draws this over
+    every weapon ([agent-api-sweep.md](agent-api-sweep.md)).
   - `first_person`: the `weap`'s `first_person[character].model` and the
     globals' first-person hands for that character (`hands: false` leaves
     them out), seen from the first-person camera: the eye at the
@@ -111,26 +117,46 @@ several tags is `INVALID_PARAMS` with the candidates.
     default 70 degrees across (`camera.fov`). Omit `animation` for the
     rest pose. Set it to the exact base clip name and `frame` to a
     zero-based frame number (default 0) to sample the weapon entry's
-    graph. Studio composes the graph hierarchy, then selects the world
-    matrix for each weapon and hand node by name. A missing model node,
-    unavailable clip or out-of-range frame refuses the render.
-    `hands_model` accepts a `mode` tag to preview a replacement pair
-    of hands. Set `camera.yaw` or `camera.pitch` to orbit the assembled
-    pose and inspect areas hidden from the player's eye. `camera.node`
-    centres the orbit on a named joint at that frame. Use `camera.distance`
-    to bring the joint into close-up.
+    graph (`api/models/fp_pose.rs`). Studio composes the graph hierarchy,
+    hand-to-weapon parent links included, then gives each weapon and hand
+    node the world matrix of the first graph node with its name, as the
+    engine binds them (`0x001dd4c0`). A missing model node, unavailable
+    clip, out-of-range frame, or an ancestor of a drawn node that neither
+    model nor clip gives rotation and translation refuses the render with
+    `first_person_pose_fails`; an entry without a graph is
+    `no_animation_graph`. `hands_model` accepts a `mode` tag to preview a
+    replacement pair of hands (`hands_model_fails` when it does not load).
+    Set `camera.yaw` or `camera.pitch` to orbit the assembled pose and
+    inspect areas hidden from the player's eye. `camera.node` centres the
+    orbit on a named joint at that frame. Use `camera.distance` to bring
+    the joint into close-up.
+
+    Each posed piece reports `deformation`: `nonfinite_vertices`, `edges`,
+    and `edge_ratio_p99` and `edge_ratio_max`, the 99th percentile and
+    maximum of posed/rest triangle edge length. An edge shared by two
+    triangles counts twice; coincident rest endpoints have no ratio. A
+    ratio far from 1 marks a node bound to the wrong graph row.
 
   A view that cannot be drawn is `REFUSED` with `data.reason` and no
   picture: `no_first_person` (the `weap` has no `first_person` entry,
   `data.path: "first_person"`), `first_person_no_model` (the entry's
   model is null), `first_person_model_fails`, `not_a_weapon`,
-  `no_player_biped`, `biped_fails`, `hand_marker_missing`, `model_fails`.
-  A material whose shader names no base map the renderer decodes is drawn
-  grey (`untextured` in the piece). The answer gives `covered`, how many
+  `no_player_biped`, `biped_fails`, `hand_marker_missing`, `model_fails`;
+  with `pose: "hold"`, also `not_a_weapon`, `no_animation_graph` (the
+  biped's model names no graph), `no_animation_for_weapon_class` (no idle
+  for the weapon's class and type, or the weapon names no class;
+  `data.label` is the label asked for) and `pose_fails` (the clip does not
+  pose the biped).
+  When no bitmap name identifies a material's base map, the preview takes
+  the diffuse texture bound at stage zero of the shader's first LOD, with
+  its image index, skipping engine default bitmaps and palettised bump
+  maps (`bound_base_map` in `native_view/preview.rs`). A material with no
+  base map the renderer decodes is drawn grey (`untextured` in the piece). The answer gives `covered`, how many
   pixels differ from the background, and `notes`; a first-person picture
   with nothing in view says so.
 - `model.check {tag, variant?}`: the content's findings. A standalone
-  `mode` checks geometry decoding and material base maps here and in
+  `mode` checks geometry decoding, skin node indices (`skin_nodes`) and
+  material base maps here and in
   `check.run {what: "models", target: "mode:<path>"}`. Each finding is
   `{code, severity, message, tag, path}`: `severity` is `error`,
   `warning` or `note`, `tag` the tag to edit as `group:name`, and `path`

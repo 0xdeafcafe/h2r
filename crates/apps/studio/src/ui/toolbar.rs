@@ -152,7 +152,7 @@ pub(super) fn draw(
     narrow: bool,
 ) -> Asked {
     let mut asked = Asked::default();
-    const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Place];
+    const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Axes, Tool::Place];
     const BLOCKOUT: &[Tool] = &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan];
     let spacing = ui.clone_style().item_spacing()[0];
     let more = controls::menu_width(ui, "More") - spacing;
@@ -183,11 +183,11 @@ pub(super) fn draw(
     let shown = if narrow {
         ((room / (theme::control_h() + spacing)).floor() as usize).min(3)
     } else {
-        ["Select", "Move", "Rotate", "Add placement…"].into_iter()
+        ["Select", "Move", "Rotate", "World", "Add placement…"].into_iter()
             .enumerate()
             .take_while(|(i, label)| {
                 room -= controls::button_width(ui, label);
-                if matches!(*i, 1 | 3) {
+                if matches!(*i, 1 | 4) {
                     room -= rule_extra;
                 }
                 room >= 0.0
@@ -198,7 +198,7 @@ pub(super) fn draw(
     // The editing tools run left to right with a rule between groups.
     let group_of = |tool: Tool| match tool {
         Tool::Objects => 0,
-        Tool::Move | Tool::Rotate => 1,
+        Tool::Move | Tool::Rotate | Tool::Axes => 1,
         _ => 2,
     };
     let mut drawn = false;
@@ -215,7 +215,7 @@ pub(super) fn draw(
         last_group = group_of(tool);
         match tool {
             Tool::Objects if narrow => draw_tool(ui, app, viewport, actions, hint, Tool::Objects),
-            Tool::Move | Tool::Rotate if narrow => draw_tool(ui, app, viewport, actions, hint, tool),
+            Tool::Move | Tool::Rotate | Tool::Axes if narrow => draw_tool(ui, app, viewport, actions, hint, tool),
             Tool::Objects => {
                 if controls::named_tool(ui, "Select", "area-objects", app.areas.mode == AreaMode::Objects) {
                     actions.push(Action::Area(AreaAction::Mode(AreaMode::Objects)));
@@ -232,6 +232,14 @@ pub(super) fn draw(
                     viewport.op = op;
                 }
                 describe(ui, hint, tip);
+            }
+            // The gizmo's axes, named: World or Local (X toggles).
+            Tool::Axes => {
+                let label = if viewport.local { "Local" } else { "World" };
+                if controls::named_tool(ui, label, "toolbar-axes", viewport.local) {
+                    viewport.local = !viewport.local;
+                }
+                describe(ui, hint, "Gizmo axes: World or the placement's Local (X)");
             }
             _ => draw_tool(ui, app, viewport, actions, hint, tool),
         }

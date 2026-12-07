@@ -710,7 +710,7 @@ fn drawn_over(
         ramp.create_view(&Default::default())
     });
     let binding =
-        draw.bind_frame(&ctx.device, &s, &view, &white.create_view(&Default::default()), &sampler, frame.as_ref());
+        draw.bind_frame(&ctx.device, &s, &view, &white.create_view(&Default::default()), &sampler, frame.as_ref(), None);
     let mut enc = ctx.device.create_command_encoder(&Default::default());
     s.mirror(&compute, &ctx.queue, &mut enc);
     {
@@ -984,7 +984,7 @@ fn drawn_against_depth(blend: Blend, early: bool) -> Option<Picture> {
     let draw = ParticleDraw::w_buffered(&ctx.device, rgba, wgpu::TextureFormat::Depth32Float, blend);
     let frame = blend.plan().frame().then(|| white.create_view(&Default::default()));
     let binding =
-        draw.bind_frame(&ctx.device, &s, &view, &white.create_view(&Default::default()), &sampler, frame.as_ref());
+        draw.bind_frame(&ctx.device, &s, &view, &white.create_view(&Default::default()), &sampler, frame.as_ref(), None);
     let mut enc = ctx.device.create_command_encoder(&Default::default());
     s.mirror(&compute, &ctx.queue, &mut enc);
     {
