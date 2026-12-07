@@ -112,12 +112,12 @@ mod tests {
             .iter()
             .map(|c| c["category"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["halo2", "custom", "mods"]);
-        let custom = &v["categories"][1];
+        assert_eq!(names, ["halo2", "mods", "custom"]);
+        let custom = &v["categories"][2];
         assert_eq!(custom["label"], "Custom Maps");
         assert_eq!(custom["maps"][0]["map"], "yard");
         assert_eq!(custom["maps"][0]["map_id"], yard.to_string());
-        assert_eq!(v["categories"][2]["maps"][0]["map_id"], Value::Null);
+        assert_eq!(v["categories"][1]["maps"][0]["map_id"], Value::Null);
         assert_eq!(v["categories"][0]["maps"][0]["name"], "Lockout");
     }
 }

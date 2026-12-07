@@ -872,7 +872,7 @@ sandbox_axis!(
     GAME_SANDBOX_GAMEPLAY,
     "game.sandbox.gameplay",
     "Gameplay",
-    "Which game's health model a level plays with: Halo 1's (no body regeneration, health packs, a health meter) or shields with recharging health.",
+    "Whose movement, physics, damage and health rules a level plays with: Halo 1's (health has no body regeneration, with health packs and a health meter), Halo 2's or Halo 3's (shields with recharging health).",
     "a game's Sandbox page"
 );
 sandbox_axis!(
@@ -903,42 +903,6 @@ pub static SANDBOX_ALL: [&Def; 6] = [
     &GAME_SANDBOX_GAMEPLAY,
     &GAME_SANDBOX_CAMPAIGN,
 ];
-
-/// [`GAME_PHYSICS`]'s values.
-pub const PHYSICS_NATIVE: i64 = 0;
-pub const PHYSICS_HALO2: i64 = 1;
-
-/// Whose update moves the objects: `native` (each object its own game's
-/// physics) or `halo2` (everything on Halo 2's). Nothing reads it yet:
-/// `crate::physics` holds it for the sim to read later.
-pub static GAME_PHYSICS: Def = Def {
-    key: "game.physics",
-    label: "Physics",
-    help: "Whose physics moves the objects of a mixed sandbox: each object's own \
-           game's (native), or everything on Halo 2's. Nothing reads it yet; it is \
-           held for the sim (docs/games/h1/asset-store.md).",
-    kind: Kind::Choice(&[
-        Choice {
-            value: PHYSICS_NATIVE,
-            name: "native",
-            label: "Native",
-        },
-        Choice {
-            value: PHYSICS_HALO2,
-            name: "halo2",
-            label: "Halo 2",
-        },
-    ]),
-    default: Value::Int(PHYSICS_NATIVE),
-    env: None,
-    flag: None,
-    aliases: &[],
-    parse_env: None,
-    apply: Apply::Live,
-    scope: Scope::Sim,
-    tier: Tier::User,
-    menu: None,
-};
 
 fn choice_name(def: &Def, store: &Store) -> &'static str {
     let Kind::Choice(choices) = def.kind else {
@@ -976,11 +940,6 @@ pub fn sandbox_mix(store: &Store) -> vfs::level_map::Mix {
 /// a mix id (`vfs::level_map::Mix::id`).
 pub fn sandbox_id(store: &Store) -> String {
     sandbox_mix(store).id()
-}
-
-/// The physics [`GAME_PHYSICS`] names in `store`: `native` or `halo2`.
-pub fn game_physics(store: &Store) -> &'static str {
-    choice_name(&GAME_PHYSICS, store)
 }
 
 /// Whether the superbounce HUD's tutorial steps have been seen
@@ -1191,7 +1150,6 @@ pub static ALL: &[&Def] = &[
     &GAME_SANDBOX_BIPEDS,
     &GAME_SANDBOX_GAMEPLAY,
     &GAME_SANDBOX_CAMPAIGN,
-    &GAME_PHYSICS,
     &SUPERBOUNCE_TUTORIAL_SEEN,
     &SUPERBOUNCE_FALL_ASSIST,
     &PLAYER_BOT,
@@ -1814,7 +1772,6 @@ mod tests {
         let (s, p) = with_env(&data, &[]);
         assert!(p.is_empty(), "{p:?}");
         assert_eq!(sandbox_id(&s), "native");
-        assert_eq!(game_physics(&s), "native");
         for d in SANDBOX_ALL {
             assert_eq!(d.default, Value::Int(SANDBOX_NATIVE), "{}", d.key);
             assert_eq!(d.apply, Apply::Live, "{}", d.key);
@@ -1835,8 +1792,6 @@ mod tests {
         assert_eq!(SANDBOX_AXES.len(), 5, "the preset covers all but the campaign");
         assert_eq!(GAME_SANDBOX.parse("custom").unwrap(), Value::Int(SANDBOX_CUSTOM));
         assert!(GAME_SANDBOX_HUD.parse("custom").is_err(), "an axis has no custom");
-        assert_eq!(GAME_PHYSICS.parse("halo2").unwrap(), Value::Int(PHYSICS_HALO2));
-        assert!(GAME_PHYSICS.help.contains("Nothing reads it yet"));
         // The axes are saved in the file and read back (their keys have a
         // second dot, which the file keeps inside the `game` table's key).
         s.set(GAME_SANDBOX_HUD.key, Value::Int(SANDBOX_HALO1)).unwrap();

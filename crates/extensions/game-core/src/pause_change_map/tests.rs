@@ -134,7 +134,7 @@ fn change_map_opens_what_game_setups_change_map_opens() {
     assert_eq!(opening(Mode::Firefight, &cat), Some(Opening::Categories), "one list in every mode");
     assert_eq!(
         categories(&cat),
-        [Category::Halo2, Category::MapPack, Category::Mods, Category::Halo1]
+        [Category::Halo1, Category::Halo2, Category::Mods]
     );
     let names: Vec<String> = maps(&cat, Category::Halo2).into_iter().map(|m| m.name).collect();
     assert_eq!(names[0], "Lockout", "the game's order");

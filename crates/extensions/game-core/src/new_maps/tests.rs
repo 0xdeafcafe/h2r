@@ -812,8 +812,9 @@ fn legacy_choices_migrate_to_independent_disc_and_map_pack_mods() {
             .name,
         "Level"
     );
-    assert_eq!(cat.maps(Category::MapPack)[0].name, "Turf");
-    assert_eq!(cat.maps(Category::MapPack)[0].id, 0x3e8);
+    let turf_map = cat.maps(Category::Halo2).iter().find(|m| m.id == 0x3e8).unwrap();
+    assert_eq!(turf_map.name, "Turf");
+    assert!(map_select::is_map_pack(&turf_map.path));
     assert_eq!(
         cat.maps(Category::Mods)
             .iter()

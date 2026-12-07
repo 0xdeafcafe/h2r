@@ -37,7 +37,7 @@ const GROUPS: [(&str, &str, &[&str]); 9] = [
     (
         "sandbox",
         "Sandbox",
-        &["game.sandbox", "game.physics", "halo1."],
+        &["game.sandbox", "halo1."],
     ),
     (
         "modes",

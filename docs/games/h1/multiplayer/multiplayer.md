@@ -194,7 +194,7 @@ changed.
 
 - **Rows:** `game.sandbox` (the preset: `native` / `halo1` / `halo2` /
   `halo3` / `custom`), `game.sandbox.hud`, `.weapons`, `.vehicles`,
-  `.bipeds` and `.gameplay` (each `native` / `halo1` / `halo2` / `halo3`) and `game.physics`,
+  `.bipeds` and `.gameplay` (each `native` / `halo1` / `halo2` / `halo3`),
   each a `settings::Def` in `game_core::setting_defs`, on the "Sandbox" page
   the Game Setup dialog opens ([asset-store.md](../asset-store.md), "Settings").
 - **Packaging:** `game_core::new_maps` registers one content offer per

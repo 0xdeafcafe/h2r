@@ -19,7 +19,7 @@ use crate::read::{extended, i16_at, i32_at, u32_at};
 use crate::{AnyGroup, Fault, TagBytes, TagRef};
 
 /// Bytes of a `matg` root in Halo 3's format, and of a retail one.
-pub const GLOBALS_SIZE: u32 = 0x2fc;
+pub const GLOBALS_SIZE: u32 = 0x304;
 pub const GLOBALS_RETAIL: u32 = 0x284;
 /// `matg +0x2f4`: the `h3_grenades` block (count, then address): slots 2
 /// and 3.

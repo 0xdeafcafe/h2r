@@ -14,18 +14,23 @@ use settings::Store;
 
 use crate::{clankers, coop_probe, layout_glue::Gm, map_select};
 
-fn map_category(selected: map_select::Category, packaged: bool) -> Option<MapCategory> {
+fn map_category(
+    selected: map_select::Category,
+    map_pack: bool,
+    packaged: bool,
+) -> Option<MapCategory> {
     use map_select::Category;
     match (selected, packaged) {
         (Category::Halo1, _) => Some(MapCategory::HaloCe),
         // The browser has no Custom Maps: another console sees a mod.
         // Nor a Halo 3 category: a converted Halo 3 map is a mod to it.
         (Category::Custom | Category::Mods | Category::Halo3, _) => Some(MapCategory::Mods),
+        // The picker lists the Map Pack under Halo 2; the browser keeps it.
+        (Category::Halo2, false) if map_pack => Some(MapCategory::MapPack),
         (Category::Halo2, false) => Some(MapCategory::Halo2),
-        (Category::MapPack, false) => Some(MapCategory::MapPack),
         // A package over a retail slot may consist of the base alone.
         // Live can classify its MapId from the manifest in its catalogue.
-        (Category::Halo2 | Category::MapPack, true) => None,
+        (Category::Halo2, true) => None,
     }
 }
 
@@ -70,11 +75,12 @@ fn metadata(guest: &impl Gm, packaged: bool, with_clankers: bool) -> Option<Brow
         game_type,
         variant,
         map_category: map_select::selected_category(session.map)
+            .zip(map_select::selected_is_map_pack(session.map))
             .or_else(|| {
                 crate::mod_slots::selected_path(guest, session.map)
-                    .map(|path| map_select::category_of(&path))
+                    .map(|path| (map_select::category_of(&path), map_select::is_map_pack(&path)))
             })
-            .and_then(|category| map_category(category, packaged)),
+            .and_then(|(category, map_pack)| map_category(category, map_pack, packaged)),
     })
 }
 
@@ -182,18 +188,18 @@ mod tests {
     fn the_host_leaves_packaged_retail_slots_for_live_to_classify() {
         use map_select::Category;
         assert_eq!(
-            map_category(Category::Halo2, false),
+            map_category(Category::Halo2, false, false),
             Some(MapCategory::Halo2)
         );
         assert_eq!(
-            map_category(Category::MapPack, false),
+            map_category(Category::Halo2, true, false),
             Some(MapCategory::MapPack)
         );
-        assert_eq!(map_category(Category::Halo2, true), None);
-        assert_eq!(map_category(Category::MapPack, true), None);
-        assert_eq!(map_category(Category::Mods, true), Some(MapCategory::Mods));
+        assert_eq!(map_category(Category::Halo2, false, true), None);
+        assert_eq!(map_category(Category::Halo2, true, true), None);
+        assert_eq!(map_category(Category::Mods, false, true), Some(MapCategory::Mods));
         assert_eq!(
-            map_category(Category::Halo1, true),
+            map_category(Category::Halo1, false, true),
             Some(MapCategory::HaloCe)
         );
     }

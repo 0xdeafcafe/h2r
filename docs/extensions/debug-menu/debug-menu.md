@@ -221,7 +221,7 @@ its own words.
 | View > Render passes | `render.toggle`, `render.param` | the renderer's switches and parameters (a parameter steps by a tenth of its default; the all-overrides switch is under Dev) |
 | Perf | `perf.overlay`, `profile.counters`, `profile.capture` | Overlay (F3), FPS, frame time p50 and p99 (ms), slowest frame, the five biggest phases by name (frame pacing left out), and Capture 10 s (`profile.capture {ms: 10000}`, which says how many frames it saw and the p99) |
 | Settings | `settings.list {}` | every setting, grouped by prefix into Video, Controls, Co-op, Skulls, Theater, Superbounce, Sandbox, Game modes, Appearance and Other (a key no group owns), each a sub-page `settings/<group>` that keeps its own keys. A setting that applies after a restart is greyed with "takes effect on restart"; one locked for this run by a flag or env var says what locked it. |
-| Settings > Sandbox | `settings.list {}`, `sim.session`, `session.status`, `session.methods`, `sandbox.apply` | Apply to this game (reloads the level) (confirm), then the sandbox settings (`game.sandbox`, its axes, `game.physics`, `halo1.*`). See [Sandbox](#sandbox). |
+| Settings > Sandbox | `settings.list {}`, `sim.session`, `session.status`, `session.methods`, `sandbox.apply` | Apply to this game (reloads the level) (confirm), then the sandbox settings (`game.sandbox`, its axes, `halo1.*`). See [Sandbox](#sandbox). |
 | Dev | `edit.changes` | Shader overrides >, Tag edits >, Features >, Render stats > |
 | Dev > Shader overrides | `render.overrides`, `render.reload`, `render.toggle {name: "overrides"}` | the all-overrides switch, Reload, the directory, each override by file name and its state; a rejected one is greyed with its error |
 | Dev > Tag edits | `edit.changes`, `edit.revert` | each live tag edit (tag, field, old -> new); select one to revert it, or Revert all (confirm) |
@@ -295,7 +295,7 @@ sandbox of the game in play:
 Settings > Sandbox
   Apply to this game (reloads the level)   <- sandbox.apply {} (confirm)
   Sandbox     Native | Halo 1 | Halo 2 | Halo 3 | Custom
-  HUD, Weapons, Vehicles, Bipeds, Gameplay, Sandbox (campaign), Physics, halo1.*
+  HUD, Weapons, Vehicles, Bipeds, Gameplay, Sandbox (campaign), halo1.*
 ```
 
 | Step | What happens |

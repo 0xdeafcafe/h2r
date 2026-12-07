@@ -178,10 +178,15 @@ impl Gm for WriteGm<'_> {
 /// until it has a package image.
 pub fn pictures(slots: &[Slot]) -> BTreeMap<String, u32> {
     let mut out = BTreeMap::new();
-    for want in [Category::Halo2, Category::MapPack] {
+    for pack in [false, true] {
         for s in slots {
             let datum = s.bitmap()[1];
-            if s.id() != FREE && datum != FREE && category_of(&s.path()) == want {
+            let path = s.path();
+            if s.id() != FREE
+                && datum != FREE
+                && category_of(&path) == Category::Halo2
+                && crate::map_select::is_map_pack(&path) == pack
+            {
                 out.entry(s.file()).or_insert(datum);
             }
         }

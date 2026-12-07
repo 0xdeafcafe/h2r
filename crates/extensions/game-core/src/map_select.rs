@@ -89,10 +89,9 @@ const TITLE_TEXT: &str = "Select Map";
 /// Where a map comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Category {
-    /// On the Halo 2 disc.
+    /// On the Halo 2 disc, or the Multiplayer Map Pack
+    /// (`h2 import-mappack`, [`is_map_pack`]).
     Halo2,
-    /// The Multiplayer Map Pack (`h2 import-mappack`).
-    MapPack,
     /// The user's own maps: new map packages Studio made or saved on this
     /// machine (`[package] tool = "studio"`, kept in the offer's marker,
     /// [`crate::new_maps::is_custom`]).
@@ -108,13 +107,12 @@ pub enum Category {
 
 impl Category {
     /// The categories' order on the screen.
-    pub const ALL: [Category; 6] = [
-        Category::Halo2,
-        Category::MapPack,
-        Category::Custom,
-        Category::Mods,
+    pub const ALL: [Category; 5] = [
         Category::Halo1,
+        Category::Halo2,
         Category::Halo3,
+        Category::Mods,
+        Category::Custom,
     ];
 
     /// The category of the levels imported from `game`
@@ -130,7 +128,6 @@ impl Category {
     pub fn label(self) -> &'static str {
         match self {
             Category::Halo2 => "Halo 2",
-            Category::MapPack => "Map Pack",
             Category::Custom => "Custom Maps",
             Category::Mods => "Mods",
             Category::Halo1 => "Halo: CE",
@@ -145,8 +142,24 @@ impl Category {
     /// Whether the maps keep the game's own order (the list's sort
     /// order, as `0x19c7e0` sorts them); otherwise by name.
     pub fn game_order(self) -> bool {
-        matches!(self, Category::Halo2 | Category::MapPack)
+        self == Category::Halo2
     }
+}
+
+/// Whether the map the game loads from `path` is a Map Pack map: a
+/// `t:\\$C\\<offer>\\<map>` path whose offer is in [`MAP_PACK_OFFERS`]. The
+/// picker lists it under Halo 2; the Live browser's advertisement keeps
+/// the difference.
+pub fn is_map_pack(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let Some(rest) = lower.strip_prefix("t:\\$c\\") else {
+        return false;
+    };
+    rest.split('\\')
+        .next()
+        .filter(|o| o.len() == 16)
+        .and_then(|o| u64::from_str_radix(o, 16).ok())
+        .is_some_and(|o| MAP_PACK_OFFERS.contains(&(o as u32)))
 }
 
 /// The Map Pack import's offers (docs/formats/content/map-pack.md §5): `…0101` to
@@ -160,7 +173,7 @@ pub const HALO1_PREFIX: &str = "h1_";
 ///
 /// - not under `t:\`: the disc's (`d:\maps\<name>.map`, `0x214db0`): Halo 2;
 /// - `t:\$C\<offer ID>\<map>`, the low half of the offer in the Map Pack's
-///   range: the Map Pack;
+///   range: Halo 2 too ([`is_map_pack`] tells them apart);
 /// - a new map's offer ([`content::map_list::is_new_map_offer`]) that is a
 ///   store level's (`crate::sandbox::level_paths`, docs/games/h1/asset-store.md):
 ///   the category of the game its entry is in ([`Category::of_game`]); or
@@ -188,7 +201,7 @@ pub fn category_of(path: &str) -> Category {
         Some(h1_store::key::split_qualified(&level).map(|(g, _)| g).unwrap_or_default())
     });
     match offer.map(|o| o as u32) {
-        Some(low) if MAP_PACK_OFFERS.contains(&low) => Category::MapPack,
+        Some(low) if MAP_PACK_OFFERS.contains(&low) => Category::Halo2,
         Some(low) if content::map_list::is_new_map_offer(low) && store_game.is_some() => {
             Category::of_game(store_game.unwrap_or_default())
         }
@@ -1895,6 +1908,12 @@ pub fn opened_map_name(id: u32) -> Option<String> {
     Some(named.name.clone())
 }
 
+/// Whether the selected map is a Map Pack map ([`is_map_pack`]).
+pub fn selected_is_map_pack(id: u32) -> Option<bool> {
+    let cat = PREPARED.get()?.catalogue();
+    Some(is_map_pack(&cat.all().find(|map| map.id == id)?.path))
+}
+
 /// The category of the selected map, using the catalogue kept at boot
 /// and refreshed as content packages change.
 pub fn selected_category(id: u32) -> Option<Category> {
@@ -2152,7 +2171,6 @@ pub fn page(sel: &Arc<Selection>) -> StackPage {
 fn slug(c: Category) -> &'static str {
     match c {
         Category::Halo2 => "halo2",
-        Category::MapPack => "mappack",
         Category::Custom => "custom",
         Category::Mods => "mods",
         Category::Halo1 => "halo1",
