@@ -912,6 +912,7 @@ impl<'a, 'g> Walk<'a, 'g> {
     ) {
         if stage.lighting_only().is_some_and(|m| m != self.options.lighting)
             || crate::glow_lights::skips(stage.glow_light(), self.options.lighting)
+            || crate::glow_lights::skips_replaced(stage.evolved_replaced(), self.options.lighting)
         {
             return;
         }

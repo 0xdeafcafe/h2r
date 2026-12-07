@@ -225,6 +225,23 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "the glowing objects' lights under Evolved and Dynamic (1 on, 0 off)",
         native_render::glow_lights::set_enabled,
     );
+    // The plasma bolts' and shield flashes' lights under Evolved and Dynamic
+    // (docs/engine/native-render/lighting/emitted-lights.md), and the
+    // flashlight drawn as a spot there
+    // (docs/engine/native-render/lighting/flashlight-spot.md): on or off
+    // for an A/B.
+    hub.declare_param_with(
+        "emitted.lights",
+        1.0,
+        "plasma bolts' and shield flashes' lights under Evolved and Dynamic (1 on, 0 off)",
+        native_render::glow_lights::set_emitted_enabled,
+    );
+    hub.declare_param_with(
+        "flashlight.spot",
+        1.0,
+        "the flashlight as a gelled spot under Evolved and Dynamic (1 on, 0 off: retail's program)",
+        native_render::glow_lights::set_spot_enabled,
+    );
     hub.declare_param_with(
         "glow.lights.scale",
         2.0,

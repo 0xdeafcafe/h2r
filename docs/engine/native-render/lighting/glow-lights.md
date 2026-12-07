@@ -42,6 +42,8 @@ The frame step calls the source once a game view, after the view's
 candidates are in the scene (`scene_step::set_glow_lights`,
 `native_lights::view::draw_view`), and hands the lights to the host
 beside the ranked and host lights (`Host::draw_view_lights`, `glow`).
+The same source adds the emitted lights, plasma bolts and shield
+flashes, which draw as glow lights do ([emitted-lights.md](emitted-lights.md)).
 
 ## Checks
 

@@ -163,7 +163,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "gi.bounce" | "gi.bounce.view" | "gi.live" | "gi.exposure.auto" | "clouds.full_res" | "glow.lights" => return Control::Switch,
+        "gi.bounce" | "gi.bounce.view" | "gi.live" | "gi.exposure.auto" | "clouds.full_res" | "glow.lights" | "emitted.lights" | "flashlight.spot" => return Control::Switch,
         "gi.view" => return Control::Choice(GI_VIEWS),
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
         "lightmap.source" => return Control::Choice(LIGHTMAP_SOURCES),
