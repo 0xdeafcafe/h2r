@@ -766,7 +766,7 @@ fn the_level_sidebar_lists_the_maps_tags_by_type() {
     h.step(&mut app, &click("###level-sidebar-1")).unwrap();
     assert_eq!(app.frame.map_tags.sidebar, Sidebar::Tags);
     shot(&mut h, &mut app, &dir, "0g-level-sidebar-tags");
-    assert!(h.scene.find("###sidebar-tags-filter").is_ok());
+    assert!(h.scene.find("##sidebar-tags-filter").is_ok());
     assert!(h.scene.find("###sidebar-tags-type-weapon").is_ok(), "a chip for a type the map holds");
     assert!(h.scene.find("###sidebar-tags-type-vehicle").is_err(), "none for a type it lacks");
 

@@ -164,7 +164,7 @@ impl super::Studio {
                     );
                     if ui.is_item_hovered() {
                         app.frame.hovered = Address::parse(&address).ok();
-                        ui.set_item_tooltip(format!("{}\n{} · {size}", t.name, t.group_label()));
+                        ui.set_item_tooltip(format!("{} · {} · {size}", t.name, t.group_label()));
                     }
                     if clicked {
                         pick = Some(Pick::Open(address.clone()));
