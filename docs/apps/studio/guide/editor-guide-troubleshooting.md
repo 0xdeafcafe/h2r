@@ -34,9 +34,11 @@ map, the active one wins, else the directory name that sorts last. A
 package for another version of the map (a different disc) is skipped
 with a warning on the game's console, and the disc's map is used.
 
-**"no XBE found (set H2_XBE): saved variants can be edited, but not
-created".** Put `default.xbe` next to your disc image, or set `H2_XBE`
-to its path, and restart the editor.
+**"no default.xbe in the disc or beside its maps (or set H2_XBE): saved
+variants can be edited, but not created".** The editor reads `default.xbe`
+from inside the disc image, or beside a folder of maps
+(`editor_core::variant_sources::xbe_bytes`). Open the full disc image, or
+set `H2_XBE` to the file, and restart the editor.
 
 **"no disc: using the built-in setting model".** The Game variants tool
 couldn't read your disc. Open one with **File > Open disc or map...**.
