@@ -90,13 +90,31 @@ fn definition(entry: Option<u32>) -> Vec<u8> {
 const ENTRY: u32 = 0xe100_0007;
 const VEHI: u32 = 0xe200_0008;
 const HALO2: u32 = 0xe300_0009;
+const BIPD_ENTRY: u32 = 0xe400_000a;
+const BIPD: u32 = 0xe500_000b;
 
 fn tags() -> Tags {
     let mut t = Tags::default();
     t.entry(ENTRY, 0x10_0000, &vehicle_entry(1));
     t.tag(VEHI, *b"vehi", 0x20_0000, definition(Some(ENTRY)));
     t.tag(HALO2, *b"vehi", 0x30_0000, definition(None));
+    t.entry(BIPD_ENTRY, 0x40_0000, &biped_entry());
+    t.tag(BIPD, *b"bipd", 0x50_0000, definition(Some(BIPD_ENTRY)));
     t
+}
+
+/// A biped entry: every word zero, no contact points, and no `player`
+/// part (an entry written before the converter kept it).
+fn biped_entry() -> Entry {
+    Entry {
+        kind: Kind::Biped,
+        phys: Vec::new(),
+        words: vec![0u8; h1_contract::physics::biped::ROOT_LEN],
+        unit: vec![0u8; unit::LEN],
+        materials: vec![0u8; materials::TYPES * materials::WORDS_LEN],
+        nodes: Vec::new(),
+        player: Vec::new(),
+    }
 }
 
 fn loc(t: &Tags, datum: u32) -> TagLoc {
@@ -291,6 +309,8 @@ struct Host {
     placed: Option<sim_objects::steps::Body>,
     gaps: Vec<&'static str>,
     structure: Option<Lent>,
+    motion: Option<sim_objects::steps::Motion>,
+    moved: Option<sim_objects::steps::Motion>,
 }
 
 /// A structure a host lends: a BSP with no records in a made-up image,
@@ -345,6 +365,8 @@ impl Host {
             placed: None,
             gaps: Vec::new(),
             structure: None,
+            motion: None,
+            moved: None,
         }
     }
 }
@@ -357,9 +379,11 @@ impl sim_objects::steps::StepHost for Host {
         self.store.as_mut().map(|s| s as &mut dyn sim_world::Store)
     }
     fn motion(&mut self, _: u32) -> Option<sim_objects::steps::Motion> {
-        None
+        self.motion
     }
-    fn set_motion(&mut self, _: u32, _: &sim_objects::steps::Motion) {}
+    fn set_motion(&mut self, _: u32, m: &sim_objects::steps::Motion) {
+        self.moved = Some(*m);
+    }
     fn biped(&mut self, _: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
         None
     }
@@ -420,6 +444,23 @@ fn the_seam_reads_a_vehicle_it_meets_first_into_the_hosts_store() {
     assert!(host.store.as_ref().unwrap().get(0x000c_0001).is_some());
     // Halo 1's biped turns itself; its vehicles do not take the host's facing.
     assert!(step.owns_facing(Kind::Biped) && !step.owns_facing(Kind::Vehicle));
+}
+
+#[test]
+fn a_players_biped_whose_entry_holds_no_player_information_is_its_gap() {
+    use sim_objects::movement::Kind;
+    use sim_objects::steps::{Motion, MovementStep, Step};
+    let step = crate::seam::Halo1Movement;
+    let mut host = Host::new(BIPD);
+    host.motion = Some(Motion { position: [0.0, 0.0, 1.0], player: true, ..Motion::default() });
+    // No structure lent: the step stops there, the biped back in the store.
+    assert_eq!(step.step(Kind::Biped, 0x000f_0001, &mut host), Step::Unported(crate::seam::NO_STRUCTURE));
+    let o = host.store.as_ref().unwrap().get(0x000f_0001).expect("the store holds the biped");
+    assert_eq!(o.entry, BIPD_ENTRY);
+    // With the structure, a player's biped needs the matg's player words.
+    host.structure = Some(lent(&[Some("hard_terrain_stone")], 0));
+    assert_eq!(step.step(Kind::Biped, 0x000f_0001, &mut host), Step::Unported(crate::host::NO_PLAYER_INFORMATION));
+    assert!(host.moved.is_none(), "a step that did not run writes nothing back");
 }
 
 #[test]
