@@ -12,11 +12,11 @@
 use std::collections::{BTreeMap, HashMap};
 
 use level_packs::live_bounce::{
-    self, ClusterLight, Knobs, LiveBounce, NO_CLUSTER, NO_GATHER, Page, Surfel, lamp, sky_word, tap, tap_weight,
+    self, ClusterLight, Knobs, LiveBounce, NO_CLUSTER, NO_GATHER, Page, Surfel, WaterPatch, lamp, sky_word, tap, tap_weight,
 };
 
 use super::transport::{self, At, Transport, light_share, par_map, sender, sun_share};
-use super::{Sources, V3, World, dot, length, sub};
+use super::{Sources, V3, World, add, cross, dot, length, scale, sub};
 
 /// Gutter texels a page's gathers reach past the texels with receivers, so
 /// a filtered fetch at a chart's edge reads the edge's light, not the
@@ -29,6 +29,17 @@ const MERGE_AGREE: f32 = 0.9;
 pub const MAX_GATHER: usize = 32;
 /// Full passes of the CPU solve that gives the keys and the meter.
 const KEY_PASSES: u32 = 24;
+/// The longest edge of a piece of water surface (world units, about 4.6
+/// m); the pieces of a cell and facing form a patch.
+const WATER_PIECE: f32 = 1.5;
+/// The farthest a receiver sees a water patch (world units, about 90 m).
+const WATER_RANGE: f32 = 30.0;
+/// The least form factor a water tap keeps.
+const WATER_MIN_SHARE: f32 = 5.0e-4;
+/// The most form factors visibility is traced for, a receiver's best.
+const WATER_TRACED: usize = 12;
+/// A receiver's ray leaves its surface this far (`transport::LIFT`).
+const WATER_LIFT: f32 = 1.0e-3;
 
 /// What the file is made from beside the transport.
 pub struct Inputs<'a> {
@@ -209,6 +220,11 @@ pub fn make(t: &Transport, inputs: &Inputs) -> Result<LiveBounce, String> {
     let (tap_rows, tap_words) = rows(taps);
     let texel_cluster: Vec<u32> = owners.iter().map(|&r| t.receivers[r].cluster).collect();
     let texel_fill: Vec<V3> = owners.iter().map(|&r| dynamic.and_then(|d| d.fill.get(r).copied()).unwrap_or([0.0; 3])).collect();
+    // Water: the patches, and each surfel's and each gather's taps to them.
+    let (water, water_rows, water_words, water_dirs) = match dynamic {
+        Some(d) if !d.world.water.is_empty() => water_senders(t, d.world, inputs.lit, owners),
+        _ => (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+    };
     // The clusters' flat skies; keys come after the file's solve.
     let count = t
         .surfels
@@ -257,6 +273,10 @@ pub fn make(t: &Transport, inputs: &Inputs) -> Result<LiveBounce, String> {
         texel_cluster,
         texel_fill,
         clusters,
+        water,
+        water_rows,
+        water_words,
+        water_dirs,
         tint,
         meter_ref: 0.0,
     };
@@ -279,7 +299,8 @@ fn key(lb: &mut LiveBounce, d: &Dynamic, owners: &[usize]) {
         let s = &lb.surfels[i];
         if sun_share(d.world, to_sun, s.position, s.normal) > 0.0 { 1.0 } else { 0.0 }
     });
-    let knobs = Knobs::default();
+    // The keys match the fitted light, which has no water.
+    let knobs = Knobs { water: 0.0, ..Knobs::default() };
     let (radiance, e) = live_bounce::converge(lb, to_sun, &visible, &knobs, KEY_PASSES);
     lb.meter_ref = live_bounce::meter(&e);
     let mut sums: Vec<(f64, u32)> = vec![(0.0, 0); lb.clusters.len()];
@@ -324,6 +345,178 @@ fn lamp_taps(d: &Dynamic, lamps: &[V3], r: &transport::Receiver) -> Vec<u32> {
     found.truncate(live_bounce::MAX_TAPS);
     found.sort_unstable_by_key(|f| f.0);
     found.into_iter().map(|(j, share, _)| lamp(j, share)).collect()
+}
+
+/// A piece of water surface, area and all.
+struct Piece {
+    p: [V3; 3],
+    cluster: u32,
+}
+
+/// `tri` cut at the midpoint of its longest edge until none is over
+/// `edge`, into `out`.
+fn split(tri: [V3; 3], edge: f32, cluster: u32, out: &mut Vec<Piece>) {
+    let lens = [length(sub(tri[1], tri[0])), length(sub(tri[2], tri[1])), length(sub(tri[0], tri[2]))];
+    let (k, &longest) = lens.iter().enumerate().max_by(|a, b| a.1.total_cmp(b.1)).expect("three edges");
+    if longest <= edge || out.len() > live_bounce::MAX_WATER * 16 {
+        out.push(Piece { p: tri, cluster });
+        return;
+    }
+    let (a, b, c) = (tri[k], tri[(k + 1) % 3], tri[(k + 2) % 3]);
+    let m = scale(add(a, b), 0.5);
+    split([a, m, c], edge, cluster, out);
+    split([m, b, c], edge, cluster, out);
+}
+
+/// A water patch with the area it stands for.
+struct Patch {
+    patch: WaterPatch,
+    area: f32,
+}
+
+/// The water patches of `world`: its surface cut into pieces of at most
+/// [`WATER_PIECE`], the pieces of one cell (by position and by which way
+/// they face) joined into a patch at their area-weighted mean, facing up.
+/// At most [`live_bounce::MAX_WATER`], the largest kept.
+fn water_patches(world: &World, lit: &dyn Fn(u32) -> bool) -> Vec<Patch> {
+    let mut pieces = Vec::new();
+    for t in &world.water {
+        split(t.p, WATER_PIECE, t.cluster, &mut pieces);
+    }
+    // Cell -> (area, area * position, area * normal, cluster).
+    let mut cells: BTreeMap<[i32; 4], (f32, V3, V3, u32)> = BTreeMap::new();
+    for piece in &pieces {
+        let c = cross(sub(piece.p[1], piece.p[0]), sub(piece.p[2], piece.p[0]));
+        let area = 0.5 * length(c);
+        if !(area > 1.0e-6) {
+            continue;
+        }
+        let Some(mut n) = super::unit(c) else { continue };
+        if n[2] < 0.0 {
+            n = scale(n, -1.0);
+        }
+        let mid = scale(add(add(piece.p[0], piece.p[1]), piece.p[2]), 1.0 / 3.0);
+        let key = [
+            (mid[0] / WATER_PIECE).floor() as i32,
+            (mid[1] / WATER_PIECE).floor() as i32,
+            (mid[2] / WATER_PIECE).floor() as i32,
+            // Level water and a bank's tilted water stay apart.
+            (n[2] * 8.0).round() as i32,
+        ];
+        let e = cells.entry(key).or_insert((0.0, [0.0; 3], [0.0; 3], piece.cluster));
+        e.0 += area;
+        e.1 = add(e.1, scale(mid, area));
+        e.2 = add(e.2, scale(n, area));
+    }
+    let mut patches: Vec<Patch> = cells
+        .into_values()
+        .filter_map(|(area, p, n, cluster)| {
+            let normal = super::unit(n)?;
+            Some(Patch { patch: WaterPatch { position: scale(p, 1.0 / area), normal, lit: lit(cluster), cluster }, area })
+        })
+        .collect();
+    if patches.len() > live_bounce::MAX_WATER {
+        patches.sort_by(|a, b| b.area.total_cmp(&a.area));
+        patches.truncate(live_bounce::MAX_WATER);
+    }
+    patches
+}
+
+/// A receiver's water taps (live-bounce.md, "Water"): the patches it faces
+/// and that face it within [`WATER_RANGE`], by form factor
+/// (`cos at the receiver * cos at the patch * area / (pi * d^2)`), the
+/// [`WATER_TRACED`] largest traced for a clear line (water is no part of
+/// the world's rays), the [`live_bounce::MAX_WATER_TAPS`] largest of those
+/// kept in patch order. Each tap is a [`lamp`] word of the patch and its
+/// form factor and a [`sky_word`] of the direction from the patch to the
+/// receiver.
+fn water_taps(
+    world: &World,
+    patches: &[Patch],
+    near: &HashMap<[i32; 3], Vec<u32>>,
+    position: V3,
+    normal: V3,
+) -> Vec<(u32, u32)> {
+    let o = add(position, scale(normal, WATER_LIFT));
+    let cell = [
+        (o[0] / WATER_RANGE).floor() as i32,
+        (o[1] / WATER_RANGE).floor() as i32,
+        (o[2] / WATER_RANGE).floor() as i32,
+    ];
+    let mut found: Vec<(u32, f32, V3, f32)> = Vec::new();
+    for dx in -1..=1 {
+        for dy in -1..=1 {
+            for dz in -1..=1 {
+                let Some(list) = near.get(&[cell[0] + dx, cell[1] + dy, cell[2] + dz]) else { continue };
+                for &j in list {
+                    let w = &patches[j as usize];
+                    let d = sub(w.patch.position, o);
+                    let distance = length(d);
+                    if !(distance > 1.0e-3 && distance < WATER_RANGE) {
+                        continue;
+                    }
+                    let l = scale(d, 1.0 / distance);
+                    let (at_receiver, at_patch) = (dot(normal, l), -dot(w.patch.normal, l));
+                    if at_receiver <= 0.0 || at_patch <= 0.0 {
+                        continue;
+                    }
+                    let share = (at_receiver * at_patch * w.area / (std::f32::consts::PI * distance * distance)).min(0.5);
+                    if share >= WATER_MIN_SHARE {
+                        found.push((j, share, l, distance));
+                    }
+                }
+            }
+        }
+    }
+    found.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    found.truncate(WATER_TRACED);
+    let mut seen: Vec<(u32, f32, V3)> = found
+        .into_iter()
+        .filter(|&(_, _, l, distance)| !world.blocked(o, l, distance * 0.99))
+        .map(|(j, share, l, _)| (j, share, l))
+        .collect();
+    seen.truncate(live_bounce::MAX_WATER_TAPS);
+    seen.sort_unstable_by_key(|f| f.0);
+    seen.into_iter().map(|(j, share, l)| (lamp(j, share), sky_word(scale(l, -1.0), 1.0))).collect()
+}
+
+/// The water of `world`: its patches, and compressed rows of taps over the
+/// surfels, then over the gathers' owners ([`water_taps`]); the rows, the
+/// words and the directions beside them.
+fn water_senders(
+    t: &Transport,
+    world: &World,
+    lit: &dyn Fn(u32) -> bool,
+    owners: &[usize],
+) -> (Vec<WaterPatch>, Vec<u32>, Vec<u32>, Vec<u32>) {
+    let patches = water_patches(world, lit);
+    if patches.is_empty() {
+        return (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    }
+    let mut near: HashMap<[i32; 3], Vec<u32>> = HashMap::new();
+    for (j, w) in patches.iter().enumerate() {
+        let p = w.patch.position;
+        near.entry([
+            (p[0] / WATER_RANGE).floor() as i32,
+            (p[1] / WATER_RANGE).floor() as i32,
+            (p[2] / WATER_RANGE).floor() as i32,
+        ])
+        .or_default()
+        .push(j as u32);
+    }
+    let n = t.surfels.len();
+    let taps = par_map(n + owners.len(), |i| {
+        if i < n {
+            let s = &t.surfels[i];
+            water_taps(world, &patches, &near, s.position, s.normal)
+        } else {
+            let r = &t.receivers[owners[i - n]];
+            water_taps(world, &patches, &near, r.position, r.normal)
+        }
+    });
+    let (rows_a, words) = rows(taps.iter().map(|r| r.iter().map(|x| x.0).collect()).collect());
+    let (_, dirs) = rows(taps.iter().map(|r| r.iter().map(|x| x.1).collect()).collect());
+    (patches.into_iter().map(|p| p.patch).collect(), rows_a, words, dirs)
 }
 
 /// Rows of words as compressed rows: the offsets and the words.
@@ -477,4 +670,84 @@ fn spread(mut held: HashMap<(u32, u32), u32>, grid: [u32; 2]) -> HashMap<(u32, u
         held.extend(add);
     }
     held
+}
+
+#[cfg(test)]
+mod water_tests {
+    use super::*;
+    use crate::{Material, Solid, Tri};
+
+    fn tri(p: [V3; 3]) -> Tri {
+        Tri { p, uv: [[0.0; 2]; 3], material: 0, cluster: 0 }
+    }
+
+    /// A level of one wall far from a 6 by 6 sheet of water at z = 0.
+    fn lake() -> World<'static> {
+        let wall = tri([[20.0, -1.0, 0.0], [20.0, 1.0, 0.0], [20.0, 0.0, 1.0]]);
+        let mut world = World::new(vec![wall], vec![Material { albedo: [0.5; 3], emission: [0.0; 3], glow: None }], &Solid);
+        world.water = vec![
+            tri([[0.0, 0.0, 0.0], [6.0, 0.0, 0.0], [6.0, 6.0, 0.0]]),
+            tri([[0.0, 0.0, 0.0], [6.0, 6.0, 0.0], [0.0, 6.0, 0.0]]),
+        ];
+        world
+    }
+
+    fn index(patches: &[Patch]) -> HashMap<[i32; 3], Vec<u32>> {
+        let mut near: HashMap<[i32; 3], Vec<u32>> = HashMap::new();
+        for (j, w) in patches.iter().enumerate() {
+            let p = w.patch.position;
+            near.entry([(p[0] / WATER_RANGE).floor() as i32, (p[1] / WATER_RANGE).floor() as i32, (p[2] / WATER_RANGE).floor() as i32])
+                .or_default()
+                .push(j as u32);
+        }
+        near
+    }
+
+    #[test]
+    fn a_sheet_of_water_becomes_patches_of_its_whole_area_facing_up() {
+        let world = lake();
+        let patches = water_patches(&world, &|_| true);
+        let area: f32 = patches.iter().map(|p| p.area).sum();
+        assert!((area - 36.0).abs() < 1e-2, "the patches hold {area}");
+        assert!(patches.len() >= 16, "cut to cells: {}", patches.len());
+        assert!(patches.iter().all(|p| p.patch.normal[2] > 0.99 && p.patch.lit));
+        let mut pieces = Vec::new();
+        split(world.water[0].p, WATER_PIECE, 0, &mut pieces);
+        assert!(pieces.iter().all(|p| (0..3).all(|k| length(sub(p.p[(k + 1) % 3], p.p[k])) <= WATER_PIECE * 1.5)));
+    }
+
+    #[test]
+    fn what_faces_the_water_gets_taps_and_what_looks_away_or_lies_under_it_gets_none() {
+        let world = lake();
+        let patches = water_patches(&world, &|_| true);
+        let near = index(&patches);
+        // An underside over the water, facing it.
+        let under = water_taps(&world, &patches, &near, [3.0, 3.0, 2.0], [0.0, 0.0, -1.0]);
+        assert!(!under.is_empty() && under.len() <= live_bounce::MAX_WATER_TAPS);
+        for &(w, d) in &under {
+            assert!(live_bounce::lamp_of(w) < patches.len() && live_bounce::lamp_share(w) > 0.0);
+            assert!(live_bounce::bent(d)[2] > 0.0, "the direction runs from the water up to the receiver");
+        }
+        let words: Vec<u32> = under.iter().map(|x| x.0).collect();
+        assert!(words.windows(2).all(|w| live_bounce::lamp_of(w[0]) < live_bounce::lamp_of(w[1])), "in patch order");
+        // The top of a roof over it faces away.
+        assert!(water_taps(&world, &patches, &near, [3.0, 3.0, 2.0], [0.0, 0.0, 1.0]).is_empty());
+        // The bed under it is lit through the water by the sun, not by its reflection.
+        assert!(water_taps(&world, &patches, &near, [3.0, 3.0, -1.0], [0.0, 0.0, 1.0]).is_empty());
+        // Out of range.
+        assert!(water_taps(&world, &patches, &near, [3.0, 3.0, 2.0 + 2.0 * WATER_RANGE], [0.0, 0.0, -1.0]).is_empty());
+    }
+
+    #[test]
+    fn a_wall_between_a_receiver_and_the_water_takes_the_taps() {
+        let mut world = lake();
+        // A roof over the whole sheet at z = 1.
+        let big = 100.0;
+        world.tris = vec![tri([[-big, -big, 1.0], [big, -big, 1.0], [0.0, big, 1.0]])];
+        world.bvh = crate::bvh::Bvh::new(&world.tris);
+        let patches = water_patches(&world, &|_| true);
+        let near = index(&patches);
+        assert!(water_taps(&world, &patches, &near, [3.0, 3.0, 2.0], [0.0, 0.0, -1.0]).is_empty(), "the roof is in the way");
+        assert!(!water_taps(&world, &patches, &near, [3.0, 3.0, 0.5], [0.0, 0.0, -1.0]).is_empty(), "under the roof it sees the water");
+    }
 }

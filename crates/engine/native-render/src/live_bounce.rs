@@ -45,7 +45,7 @@ const METER_GROUP: u32 = 256;
 /// The receive pass's workgroup edge.
 const TILE: u32 = 8;
 /// The params block's bytes (`Params` in `live_bounce.wgsl`).
-const PARAMS_BYTES: u64 = 208;
+const PARAMS_BYTES: u64 = 224;
 /// A page block's bytes (`Page`).
 const PAGE_BYTES: u64 = 64;
 
@@ -94,6 +94,7 @@ static AUTO: Dial = Dial::new(1.0);
 static TERM: Dial = Dial::new(0.0);
 static EXPOSURE: Dial = Dial::new(1.0);
 static SHOULDER: Dial = Dial::new(0.8);
+static WATER: Dial = Dial::new(1.0);
 
 /// `gi.bounce`: 0 or less off, anything else on.
 pub fn set_enabled(v: f32) {
@@ -177,6 +178,11 @@ pub fn set_shoulder(v: f32) {
     SHOULDER.set(v, 0.0, 1.5);
 }
 
+/// `gi.water`: the light water reflects onto its surroundings, 0 to 4.
+pub fn set_water(v: f32) {
+    WATER.set(v, 0.0, 4.0);
+}
+
 /// The dials now.
 pub fn knobs() -> Knobs {
     Knobs {
@@ -189,6 +195,7 @@ pub fn knobs() -> Knobs {
         bounces: BOUNCES.get() as u32,
         auto: AUTO.get() >= 0.5,
         view: TERM.get() as u32,
+        water: WATER.get(),
     }
 }
 
@@ -336,6 +343,11 @@ pub struct Layout {
     pub table_at: [u32; 4],
     /// First lamp word, first tap row, first tap word, first texel info.
     pub extra_at: [u32; 4],
+    /// First water row, first water word, first water direction, first
+    /// water patch (8 words each); all zero for a file with no water.
+    pub water_at: [u32; 4],
+    /// The file has water taps and patches to read.
+    pub water: bool,
 }
 
 impl Layout {
@@ -350,11 +362,18 @@ impl Layout {
         let tap_rows_at = words_at + lb.lamp_words.len() as u32;
         let taps_at = tap_rows_at + lb.tap_rows.len() as u32;
         let info_at = taps_at + lb.tap_words.len() as u32;
+        let water = !lb.water.is_empty() && !lb.water_rows.is_empty();
+        let rows_at = info_at + 3 * lb.gather_count() as u32;
+        let water_words_at = rows_at + lb.water_rows.len() as u32;
+        let dirs_at = water_words_at + lb.water_words.len() as u32;
+        let patches_at = dirs_at + lb.water_dirs.len() as u32;
         Self {
             meter_ref: lb.meter_ref,
             tint: lb.tint,
             table_at: [partials, lamps_at, clusters_at, lb.clusters.len() as u32],
             extra_at: [words_at, tap_rows_at, taps_at, info_at],
+            water_at: if water { [rows_at, water_words_at, dirs_at, patches_at] } else { [0; 4] },
+            water,
         }
     }
 
@@ -370,13 +389,24 @@ impl Layout {
     }
 
     /// The extra words: lamp rows and words, tap rows and words, then a
-    /// sky word, a cluster and a fill (`rgb9e5`) a gather.
+    /// sky word, a cluster and a fill (`rgb9e5`) a gather, then the water
+    /// rows, words and directions and the patches (position, cluster,
+    /// normal and lit, 8 words each).
     pub fn extra(lb: &file::LiveBounce) -> Vec<u32> {
         let mut e: Vec<u32> = lb.lamp_rows.iter().chain(&lb.lamp_words).chain(&lb.tap_rows).chain(&lb.tap_words).copied().collect();
         for g in 0..lb.gather_count() {
             e.push(lb.texel_sky[g]);
             e.push(lb.texel_cluster[g]);
             e.push(level_packs::lightmap_bundle::rgb9e5_pack(lb.texel_fill[g]));
+        }
+        if !lb.water.is_empty() && !lb.water_rows.is_empty() {
+            e.extend(lb.water_rows.iter().chain(&lb.water_words).chain(&lb.water_dirs));
+            for p in &lb.water {
+                e.extend(p.position.iter().map(|v| v.to_bits()));
+                e.push(p.cluster);
+                e.extend(p.normal.iter().map(|v| v.to_bits()));
+                e.push(u32::from(p.lit));
+            }
         }
         e
     }
@@ -407,9 +437,12 @@ fn params_bytes(work: &Work, k: [f32; 3], rows: &[[f32; 4]; 4], radius: f32, sur
         [t[0], t[1], t[2], if kn.auto { 1.0 } else { 0.0 }],
     ];
     out.extend(g.iter().flatten().flat_map(|x| x.to_le_bytes()));
-    for c in layout.table_at.iter().chain(&layout.extra_at) {
+    for c in layout.table_at.iter().chain(&layout.extra_at).chain(&layout.water_at) {
         out.extend_from_slice(&c.to_le_bytes());
     }
+    // gi.water; the reference's passes are the sun's bounce alone.
+    let water = if layout.water && work.full_passes == 0 { kn.water } else { 0.0 };
+    out.extend([water, 0.0, 0.0, 0.0].iter().flat_map(|x| x.to_le_bytes()));
     debug_assert_eq!(out.len() as u64, PARAMS_BYTES);
     out
 }
@@ -849,7 +882,7 @@ mod tests {
     fn the_params_block_is_the_shaders_size_and_reads_the_slice() {
         let work = Work { to_sun: [0.0, 0.0, 1.0], scale: 0.5, bounce: Some((4, 3)), mode: Mode::Alone, ..Work::default() };
         let rows = map_rows([0.0, 0.0, 1.0], [0.0; 3], 10.0);
-        let layout = Layout { meter_ref: -2.0, tint: [0.5, 0.75, 1.0], table_at: [3, 4, 5, 6], extra_at: [7, 8, 9, 10] };
+        let layout = Layout { meter_ref: -2.0, tint: [0.5, 0.75, 1.0], table_at: [3, 4, 5, 6], extra_at: [7, 8, 9, 10], water_at: [11, 12, 13, 14], water: true };
         let b = params_bytes(&work, [2.0, 4.0, 6.0], &rows, 10.0, 99, &layout);
         assert_eq!(b.len() as u64, PARAMS_BYTES);
         let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
@@ -861,10 +894,13 @@ mod tests {
         assert_eq!([f(32), f(33), f(34), f(35)], [k.floor, k.gain, -2.0, 0.0]);
         assert_eq!([f(36), f(37), f(38), f(39)], [0.5, 0.75, 1.0, 1.0], "the tint, and auto on");
         assert_eq!((40..48).map(u).collect::<Vec<_>>(), vec![3, 4, 5, 6, 7, 8, 9, 10]);
+        assert_eq!((48..52).map(u).collect::<Vec<_>>(), vec![11, 12, 13, 14], "where the water starts");
+        assert_eq!((52..56).map(f).collect::<Vec<_>>(), vec![Knobs::default().water, 0.0, 0.0, 0.0], "gi.water");
         let reference = Work { full_passes: 4, bounce: Some((4, 3)), mode: Mode::Live, ..work };
         let b = params_bytes(&reference, [1.0; 3], &rows, 10.0, 99, &layout);
         let u = |i: usize| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
         assert_eq!([u(25), u(26), u(27)], [1, 0, Mode::Drawn.word()], "the reference bounces every surfel, lit by the sun alone");
+        assert_eq!(f(52), 0.0, "and without water");
     }
 
     /// The table and the extra words land where the layout says, as the
@@ -891,6 +927,10 @@ mod tests {
             texel_cluster: vec![0],
             texel_fill: vec![[0.5; 3]],
             clusters: vec![file::ClusterLight { sky: [0.1, 0.2, 0.3], key: 1.5 }],
+            water: vec![file::WaterPatch { position: [1.0, 2.0, 3.0], normal: [0.0, 0.0, 1.0], lit: true, cluster: 0 }],
+            water_rows: vec![0, 1, 1, 1],
+            water_words: vec![file::lamp(0, 0.5)],
+            water_dirs: vec![file::sky_word([0.0, 0.0, 1.0], 1.0)],
             tint: [1.0; 3],
             meter_ref: -1.0,
         };
@@ -909,7 +949,18 @@ mod tests {
         assert_eq!(extra[info], lb.texel_sky[0]);
         assert_eq!(extra[info + 1], 0);
         assert_eq!(level_packs::lightmap_bundle::rgb9e5_unpack(extra[info + 2]), [0.5; 3]);
-        assert_eq!(extra.len(), info + 3);
+        let [rows, words, dirs, patches] = layout.water_at.map(|a| a as usize);
+        assert_eq!(rows, info + 3, "the water follows the texels");
+        assert_eq!(&extra[rows..rows + 4], &[0, 1, 1, 1]);
+        assert_eq!(extra[words], file::lamp(0, 0.5));
+        assert_eq!(extra[dirs], lb.water_dirs[0]);
+        assert_eq!(f32::from_bits(extra[patches + 2]), 3.0);
+        assert_eq!(&extra[patches + 3..patches + 4], &[0], "its cluster");
+        assert_eq!(extra[patches + 7], 1, "lit");
+        assert_eq!(extra.len(), patches + 8);
+        let no_water = file::LiveBounce { water: Vec::new(), water_rows: Vec::new(), water_words: Vec::new(), water_dirs: Vec::new(), ..lb.clone() };
+        assert_eq!(Layout::of(&no_water).water_at, [0; 4]);
+        assert_eq!(Layout::extra(&no_water).len(), info + 3, "a file with no water adds no words");
     }
 
     #[test]

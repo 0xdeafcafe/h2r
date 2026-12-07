@@ -29,8 +29,9 @@ use content_hash::Sha256;
 pub const MAGIC: [u8; 4] = *b"H2LB";
 /// The layout this code writes and reads. Version 3: Bright Dynamic's sky
 /// visibility, lamp taps and footprints, glow, fill and cluster keys;
+/// version 4: the water patches and each surfel's and gather's water taps;
 /// version 2's gathers alone are refused.
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 /// The file's extension, beside the bundle's (`lightmap_bundle::EXTENSION`).
 pub const EXTENSION: &str = "h2lb";
 /// [`Page::texels`]' word for a texel with no gather.
@@ -47,6 +48,15 @@ pub const LINK_STEPS: f32 = 256.0;
 pub const MAX_LAMPS: usize = 1 << 16;
 /// The most lamp taps a texel keeps.
 pub const MAX_TAPS: usize = 8;
+/// The most water patches a file holds (a water word's low 16 bits).
+pub const MAX_WATER: usize = 1 << 16;
+/// The most water taps a surfel or a texel keeps.
+pub const MAX_WATER_TAPS: usize = 6;
+/// Water's reflectance looking straight down (about 2%).
+pub const WATER_F0: f32 = 0.02;
+/// The exponent of the sun's glint on water: the lobe of the reflected
+/// sun, `(N + 1) / 2 * cos^N` as an exitance.
+pub const WATER_SHARPNESS: f32 = 48.0;
 /// Every frame bounces one of this many interleaved slices of the surfels.
 pub const BOUNCE_SLICES: u32 = 4;
 /// Every frame receives one of this many slices of the pages.
@@ -95,6 +105,19 @@ pub struct Surfel {
     /// The light it emits, page units (exitance): its material's glow at
     /// the fitted scale of its glow group.
     pub glow: [f32; 3],
+}
+
+/// A piece of water surface that sends the sun's and the sky's reflection
+/// to what sees it (live-bounce.md, "Water").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WaterPatch {
+    pub position: [f32; 3],
+    /// Unit, facing up out of the water.
+    pub normal: [f32; 3],
+    /// Its cluster is lit by the first sun, as [`Surfel::lit`].
+    pub lit: bool,
+    /// Its cluster: an index into [`LiveBounce::clusters`], or [`NO_CLUSTER`].
+    pub cluster: u32,
 }
 
 /// One retail page's texels: for each texel of `crop` (row-major), the
@@ -187,6 +210,17 @@ pub struct LiveBounce {
     pub texel_cluster: Vec<u32>,
     pub texel_fill: Vec<[f32; 3]>,
     pub clusters: Vec<ClusterLight>,
+    /// The water patches ([`WaterPatch`]).
+    pub water: Vec<WaterPatch>,
+    /// Water taps in compressed rows over the surfels, then the gathers
+    /// (row `n + g` is gather `g`'s); empty for a file with no water.
+    /// Each word is a [`lamp`] word naming a patch and its share (the
+    /// receiver's form factor to it, shadow ray and all); `water_dirs`
+    /// holds beside each a [`sky_word`] of the unit direction from the
+    /// patch to the receiver.
+    pub water_rows: Vec<u32>,
+    pub water_words: Vec<u32>,
+    pub water_dirs: Vec<u32>,
     /// The floor's colour: the mean of the clusters' skies with its largest
     /// channel 1 (white with no sky).
     pub tint: [f32; 3],
@@ -359,6 +393,15 @@ impl LiveBounce {
             c.sky.iter().for_each(|&v| f32s(&mut w, v));
             f32s(&mut w, c.key);
         }
+        u32s(&mut w, self.water.len() as u32);
+        for p in &self.water {
+            p.position.iter().chain(&p.normal).for_each(|&v| f32s(&mut w, v));
+            w.push(u8::from(p.lit));
+            u32s(&mut w, p.cluster);
+        }
+        words(&mut w, &self.water_rows);
+        words(&mut w, &self.water_words);
+        words(&mut w, &self.water_dirs);
         self.tint.iter().for_each(|&v| f32s(&mut w, v));
         f32s(&mut w, self.meter_ref);
         w
@@ -407,6 +450,10 @@ impl LiveBounce {
         let texel_cluster = r.many(Reader::u32)?;
         let texel_fill = r.many(Reader::v3)?;
         let clusters = r.many(|r| Ok(ClusterLight { sky: r.v3()?, key: r.f32()? }))?;
+        let water = r.many(|r| Ok(WaterPatch { position: r.v3()?, normal: r.v3()?, lit: r.take(1)?[0] != 0, cluster: r.u32()? }))?;
+        let water_rows = r.many(Reader::u32)?;
+        let water_words = r.many(Reader::u32)?;
+        let water_dirs = r.many(Reader::u32)?;
         let tint = r.v3()?;
         let meter_ref = r.f32()?;
         if r.at != bytes.len() {
@@ -431,6 +478,10 @@ impl LiveBounce {
             texel_cluster,
             texel_fill,
             clusters,
+            water,
+            water_rows,
+            water_words,
+            water_dirs,
             tint,
             meter_ref,
         };
@@ -482,8 +533,23 @@ impl LiveBounce {
         if self.texel_sky.len() != count || self.texel_cluster.len() != count || self.texel_fill.len() != count {
             return Err(LiveBounceError::Malformed("the texels' sky, cluster or fill disagree with the gathers"));
         }
+        if self.water.len() > MAX_WATER {
+            return Err(LiveBounceError::Malformed("more water patches than a word names"));
+        }
+        if self.water_dirs.len() != self.water_words.len()
+            || (self.water_rows.is_empty() && !self.water_words.is_empty())
+            || (!self.water_rows.is_empty() && !rows_ok(&self.water_rows, n + count, self.water_words.len()))
+        {
+            return Err(LiveBounceError::Malformed("water rows disagree with the surfels, the gathers or the words"));
+        }
+        if self.water_words.iter().any(|&w| lamp_of(w) >= self.water.len()) {
+            return Err(LiveBounceError::Malformed("a water word names a patch outside the file"));
+        }
         let clusters = self.clusters.len();
         let named = |c: u32| c == NO_CLUSTER || (c as usize) < clusters;
+        if !self.water.iter().all(|p| named(p.cluster)) {
+            return Err(LiveBounceError::Malformed("a water patch's cluster outside the file"));
+        }
         if !self.surfels.iter().all(|s| named(s.cluster)) || !self.texel_cluster.iter().all(|&c| named(c)) {
             return Err(LiveBounceError::Malformed("a cluster outside the file"));
         }
@@ -509,6 +575,12 @@ impl LiveBounce {
     /// Gather `g`'s lamp taps, each [`lamp`].
     pub fn taps(&self, g: u32) -> &[u32] {
         row(&self.tap_rows, &self.tap_words, g as usize)
+    }
+
+    /// Row `row` of the water taps (surfel `i` is row `i`, gather `g` row
+    /// `surfels + g`): the words ([`lamp`]) and the directions beside them.
+    pub fn water_taps(&self, row: usize) -> (&[u32], &[u32]) {
+        (row(&self.water_rows, &self.water_words, row), row(&self.water_rows, &self.water_dirs, row))
     }
 
     /// Cluster `c`'s light; none (no sky, key 1) for no cluster.
@@ -627,11 +699,14 @@ pub struct Knobs {
     /// `gi.view`: 0 all; one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill,
     /// 5 the texel's exposure (`key * auto`) as grey.
     pub view: u32,
+    /// `gi.water`: the light water reflects onto its surroundings (the
+    /// sun's glint and the sky's mirror image), 0 off.
+    pub water: f32,
 }
 
 impl Default for Knobs {
     fn default() -> Self {
-        Self { sky: 1.5, lamps: 2.0, glow: 2.0, fill: 1.0, floor: 0.03, gain: 1.0, bounces: 3, auto: true, view: 0 }
+        Self { sky: 1.5, lamps: 2.0, glow: 2.0, fill: 1.0, floor: 0.03, gain: 1.0, bounces: 3, auto: true, view: 0, water: 1.0 }
     }
 }
 
@@ -815,6 +890,7 @@ impl Schedule {
         let said = match mode {
             Mode::Off => ([0.0; 3], 0.0, mode, Knobs::default()),
             Mode::Live => (to_sun, scale, mode, knobs),
+            Mode::Drawn => (to_sun, scale, mode, Knobs { water: knobs.water, ..Knobs::default() }),
             _ => (to_sun, scale, mode, Knobs::default()),
         };
         if self.last != Some(said) {
@@ -858,6 +934,66 @@ pub fn direct(lb: &LiveBounce, to_sun: [f32; 3], scale: f32, visible: &[f32]) ->
         .collect()
 }
 
+/// Water's reflectance at the cosine `c` of the angle to its normal
+/// (Schlick: [`WATER_F0`] head on, 1 at grazing).
+pub fn water_fresnel(c: f32) -> f32 {
+    let m = 1.0 - c.clamp(0.0, 1.0);
+    WATER_F0 + (1.0 - WATER_F0) * m * m * m * m * m
+}
+
+/// What `patch` sends along the unit direction `v` (patch to receiver), as
+/// an exitance (pi times the radiance, so a receiver's form factor to the
+/// patch weighs it as it weighs a surface's `R`): the sun's glint, a lobe
+/// of [`WATER_SHARPNESS`] about the mirror direction of the sun, from
+/// the irradiance `sun` on the patch (the sun's `k * scale` times its lit
+/// fraction) with Fresnel at the sun's angle; and, with `sky` (its flat
+/// colour times `gi.sky`), the sky's mirror image with Fresnel at the
+/// view's angle. The same arithmetic as `patch_light` in `live_bounce.wgsl`.
+pub fn water_radiance(patch: &WaterPatch, to_sun: [f32; 3], sun: [f32; 3], sky: Option<[f32; 3]>, v: [f32; 3]) -> [f32; 3] {
+    let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let n = patch.normal;
+    let f = dot(n, to_sun);
+    let mut out = [0.0f32; 3];
+    if patch.lit && f > 0.0 {
+        let r: [f32; 3] = std::array::from_fn(|c| 2.0 * f * n[c] - to_sun[c]);
+        let t = dot(r, v).max(0.0);
+        let glint = water_fresnel(f) * f * (WATER_SHARPNESS + 1.0) * 0.5 * t.powf(WATER_SHARPNESS);
+        (0..3).for_each(|c| out[c] += glint * sun[c]);
+    }
+    if let Some(sky) = sky {
+        let fv = water_fresnel(dot(n, v).max(0.0));
+        (0..3).for_each(|c| out[c] += fv * sky[c]);
+    }
+    out
+}
+
+/// The light water sends to row `row` (a surfel's `i`, a gather's
+/// `surfels + g`): the sum over its water taps of the share times what the
+/// patch sends along the tap's direction ([`water_radiance`]), times
+/// `gi.water`. `lit` holds each patch's lit fraction (1 past its end);
+/// `sky` adds the sky's mirror image (`gi.sky` times the cluster's flat
+/// sky), which only Lighting Dynamic draws.
+pub fn water_in(lb: &LiveBounce, row: usize, to_sun: [f32; 3], scale: f32, lit: &[f32], sky: bool, knobs: &Knobs) -> [f32; 3] {
+    let mut sum = [0.0f32; 3];
+    if knobs.water <= 0.0 {
+        return sum;
+    }
+    let (words, dirs) = lb.water_taps(row);
+    for (&w, &d) in words.iter().zip(dirs) {
+        let p = lamp_of(w);
+        let Some(patch) = lb.water.get(p) else { continue };
+        let vis = lit.get(p).copied().unwrap_or(1.0);
+        let sun = lb.k.map(|k| k * scale * vis);
+        let s = sky.then(|| lb.cluster(patch.cluster).sky.map(|c| c * knobs.sky));
+        let b = bent(d);
+        let len = (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]).sqrt().max(1e-6);
+        let r = water_radiance(patch, to_sun, sun, s, b.map(|x| x / len));
+        let share = lamp_share(w) * knobs.water;
+        (0..3).for_each(|c| sum[c] += share * r[c]);
+    }
+    sum
+}
+
 /// What lights each surfel in a relight.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Lighting {
@@ -867,6 +1003,9 @@ pub struct Lighting {
     pub rho: Vec<[f32; 3]>,
     /// Light emitted, page units.
     pub emit: Vec<[f32; 3]>,
+    /// The light water sends each surfel ([`water_in`]), page units; the
+    /// meter leaves it out. Empty: none.
+    pub water: Vec<[f32; 3]>,
 }
 
 /// Each surfel's lighting for the sun `to_sun` at `scale`, lit by
@@ -877,8 +1016,14 @@ pub struct Lighting {
 pub fn lighting(lb: &LiveBounce, to_sun: [f32; 3], scale: f32, visible: &[f32], sources: Mode, knobs: &Knobs) -> Lighting {
     let mut direct = direct(lb, to_sun, scale, visible);
     let n = lb.surfels.len();
+    let lit = visible.get(n..).unwrap_or(&[]);
+    let water = if lb.water.is_empty() || knobs.water <= 0.0 {
+        Vec::new()
+    } else {
+        (0..n).map(|i| water_in(lb, i, to_sun, scale, lit, sources == Mode::Live, knobs)).collect()
+    };
     if sources != Mode::Live {
-        return Lighting { direct, rho: lb.surfels.iter().map(|s| s.rho).collect(), emit: vec![[0.0; 3]; n] };
+        return Lighting { direct, rho: lb.surfels.iter().map(|s| s.rho).collect(), emit: vec![[0.0; 3]; n], water };
     }
     for (i, s) in lb.surfels.iter().enumerate() {
         let o = openness(s.sky) * knobs.sky;
@@ -895,6 +1040,7 @@ pub fn lighting(lb: &LiveBounce, to_sun: [f32; 3], scale: f32, visible: &[f32], 
         direct,
         rho: lb.surfels.iter().map(|s| s.rho.map(|r| (r * knobs.gain).clamp(0.0, MAX_RHO))).collect(),
         emit: lb.surfels.iter().map(|s| s.glow.map(|g| g * knobs.glow)).collect(),
+        water,
     }
 }
 
@@ -910,13 +1056,16 @@ pub struct Terms {
     /// `F * gi.fill * mix(1, gi.sky, o)`: indoors the fill stays, in the
     /// open it follows the sky.
     pub fill: [f32; 3],
+    /// The light water sends the texel ([`water_in`]); [`terms`] leaves it
+    /// zero, [`live_texel_water`] sets it.
+    pub water: [f32; 3],
     /// The cluster's key.
     pub key: f32,
 }
 
 impl Terms {
     pub fn sum(&self) -> [f32; 3] {
-        std::array::from_fn(|c| self.sky[c] + self.bounce[c] + self.lamps[c] + self.fill[c])
+        std::array::from_fn(|c| self.sky[c] + self.bounce[c] + self.lamps[c] + self.fill[c] + self.water[c])
     }
 }
 
@@ -945,9 +1094,16 @@ pub fn terms(lb: &LiveBounce, g: u32, radiance: &[[f32; 3]], knobs: &Knobs) -> T
 /// `max(floor, key * auto * sum)`, or one term alone under `gi.view`; a
 /// texel with no gather draws the floor.
 pub fn live_texel(lb: &LiveBounce, g: Option<u32>, radiance: &[[f32; 3]], knobs: &Knobs, auto: f32) -> [f32; 3] {
+    live_texel_water(lb, g, radiance, knobs, auto, [0.0; 3])
+}
+
+/// [`live_texel`] with the light water sends the texel (`water`, from
+/// [`water_in`]) in its sum, exposed like the other terms.
+pub fn live_texel_water(lb: &LiveBounce, g: Option<u32>, radiance: &[[f32; 3]], knobs: &Knobs, auto: f32, water: [f32; 3]) -> [f32; 3] {
     let floor = lb.tint.map(|t| t * knobs.floor);
     let Some(g) = g else { return floor };
-    let t = terms(lb, g, radiance, knobs);
+    let mut t = terms(lb, g, radiance, knobs);
+    t.water = water;
     let a = t.key * auto;
     let scaled = |v: [f32; 3]| v.map(|x| x * a);
     match knobs.view {
@@ -981,9 +1137,10 @@ pub fn converge(lb: &LiveBounce, to_sun: [f32; 3], visible: &[f32], knobs: &Knob
     let n = lb.surfels.len();
     let mut indirect = vec![[0.0f32; 3]; n];
     let mut radiance = vec![[0.0f32; 3]; n];
+    let water = |i: usize| l.water.get(i).copied().unwrap_or([0.0; 3]);
     for _ in 0..passes.max(1) {
         for i in 0..n {
-            radiance[i] = std::array::from_fn(|c| l.rho[i][c] * (l.direct[i][c] + indirect[i][c]) + l.emit[i][c]);
+            radiance[i] = std::array::from_fn(|c| l.rho[i][c] * (l.direct[i][c] + indirect[i][c] + water(i)[c]) + l.emit[i][c]);
         }
         for i in 0..n {
             let (a, b) = (lb.offsets[i] as usize, lb.offsets[i + 1] as usize);
@@ -996,7 +1153,7 @@ pub fn converge(lb: &LiveBounce, to_sun: [f32; 3], visible: &[f32], knobs: &Knob
         }
     }
     for i in 0..n {
-        radiance[i] = std::array::from_fn(|c| l.rho[i][c] * (l.direct[i][c] + indirect[i][c]) + l.emit[i][c]);
+        radiance[i] = std::array::from_fn(|c| l.rho[i][c] * (l.direct[i][c] + indirect[i][c] + water(i)[c]) + l.emit[i][c]);
     }
     let e = (0..n).map(|i| std::array::from_fn(|c| l.direct[i][c] + indirect[i][c])).collect();
     (radiance, e)
@@ -1023,6 +1180,10 @@ pub struct Solver<'a> {
     /// The meter at the last live relight, and the auto exposure it gave.
     pub meter: f32,
     pub auto: f32,
+    /// The sun and strength of the last relight, and each water patch's lit
+    /// fraction then: what a texel's water taps read.
+    pub sun: ([f32; 3], f32),
+    pub water_lit: Vec<f32>,
     /// The mode each page was last received in, and its texels then
     /// (`None`: never received, the bundle's own).
     pub received: Vec<Option<(Mode, Vec<[f32; 3]>)>>,
@@ -1041,13 +1202,16 @@ impl<'a> Solver<'a> {
             reference_radiance: vec![[0.0; 3]; n],
             meter: lb.meter_ref,
             auto: 1.0,
+            sun: (lb.to_sun, 1.0),
+            water_lit: Vec::new(),
             received: vec![None; lb.pages.len()],
         }
     }
 
     fn relight(&mut self, l: &Lighting) {
         for i in 0..self.lb.surfels.len() {
-            self.radiance[i] = std::array::from_fn(|c| l.rho[i][c] * (l.direct[i][c] + self.indirect[i][c]) + l.emit[i][c]);
+            let w = l.water.get(i).copied().unwrap_or([0.0; 3]);
+            self.radiance[i] = std::array::from_fn(|c| l.rho[i][c] * (l.direct[i][c] + self.indirect[i][c] + w[c]) + l.emit[i][c]);
         }
     }
 
@@ -1076,6 +1240,17 @@ impl<'a> Solver<'a> {
         sum
     }
 
+    /// The light water sends gather `g`'s receiver ([`water_in`]) at the last
+    /// relight's sun, the sky's mirror image too under `sky`.
+    fn water_for(&self, g: Option<u32>, sky: bool) -> [f32; 3] {
+        match g {
+            Some(g) if !self.lb.water.is_empty() => {
+                water_in(self.lb, self.lb.surfels.len() + g as usize, self.sun.0, self.sun.1, &self.water_lit, sky, &self.knobs)
+            }
+            _ => [0.0; 3],
+        }
+    }
+
     /// Texel `(gx, gy)`'s value on page `p` (an index over the file's
     /// pages) in `mode`, over the bundle's `ambient` there.
     pub fn texel(&self, p: usize, gx: u32, gy: u32, ambient: [f32; 3], mode: Mode) -> [f32; 3] {
@@ -1085,9 +1260,10 @@ impl<'a> Solver<'a> {
             Mode::Alone => self.gathered(g, &self.radiance),
             Mode::Drawn => {
                 let (live, base) = (self.gathered(g, &self.radiance), self.gathered(g, &self.reference_radiance));
-                std::array::from_fn(|c| (ambient[c] + live[c] - base[c]).max(0.0))
+                let water = self.water_for(g, false);
+                std::array::from_fn(|c| (ambient[c] + live[c] - base[c] + water[c]).max(0.0))
             }
-            Mode::Live => live_texel(self.lb, g, &self.radiance, &self.knobs, self.auto),
+            Mode::Live => live_texel_water(self.lb, g, &self.radiance, &self.knobs, self.auto, self.water_for(g, true)),
         }
     }
 
@@ -1112,7 +1288,19 @@ impl<'a> Solver<'a> {
     ) -> Work {
         let w = self.schedule.next_with(self.lb.to_sun, to_sun, scale, mode, self.knobs);
         let need = w.full_passes > 0 || w.bounce.is_some();
-        let l = if need { lighting(self.lb, w.to_sun, w.scale, &visible(w.to_sun), w.sources(), &w.knobs) } else { Lighting::default() };
+        // The reference is the sun's bounce alone: water joins the live
+        // light, so `E_live - E_ref` carries it whole.
+        let knobs = if w.full_passes > 0 { Knobs { water: 0.0, ..w.knobs } } else { w.knobs };
+        let l = if need {
+            let seen = visible(w.to_sun);
+            if w.full_passes == 0 {
+                self.sun = (w.to_sun, w.scale);
+                self.water_lit = seen.get(self.lb.surfels.len()..).unwrap_or(&[]).to_vec();
+            }
+            lighting(self.lb, w.to_sun, w.scale, &seen, w.sources(), &knobs)
+        } else {
+            Lighting::default()
+        };
         for _ in 0..w.full_passes {
             self.relight(&l);
             self.bounce(1, 0);

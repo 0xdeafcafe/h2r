@@ -497,6 +497,7 @@ fn bake_one(
     let level = disc::load(map, files, bsp_index, &bsp, b.ltmp)?;
     let disc::Level {
         tris,
+        water,
         materials,
         geometry,
         sources,
@@ -509,6 +510,7 @@ fn bake_one(
         ..
     } = level;
     let mut world = World::new(tris, materials, &geometry);
+    world.water = water;
     let coverage: Vec<Coverage> = (0..geometry.shaders.len())
         .map(|m| Coverage::sample(32, 32, |uv| geometry.covers(m, uv)))
         .collect();

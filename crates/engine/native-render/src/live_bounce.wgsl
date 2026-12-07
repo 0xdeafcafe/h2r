@@ -13,7 +13,12 @@
 //                   mode 0 the bundle's ambient + (E - E_ref) over its
 //                   gather, 1 the live bounce E alone, 2 the bundle's
 //                   ambient, 3 (live) max(floor, key * auto * (E_sky + E +
-//                   E_lamps + F)) or one term alone (gi.view)
+//                   E_lamps + F + E_water)) or one term alone (gi.view)
+//
+// Water (docs/engine/native-render/lighting/live-bounce.md, "Water"): every
+// surfel's and every gather's water taps name a patch of water surface and
+// a direction; `patch_light` gives what the patch sends along it, from the
+// live sun through the sun map and, under Dynamic, the sky.
 
 struct Params {
     to_sun: vec4f,  // xyz towards the sun
@@ -28,6 +33,8 @@ struct Params {
     tint: vec4f,    // rgb: the floor's tint; w: 1 with auto exposure on
     table_at: vec4u,// x: meter partials, y: first lamp strength, z: first cluster, w: clusters
     extra_at: vec4u,// x: first lamp word, y: first tap row, z: first tap word, w: first texel info
+    water_at: vec4u,// x: first water row, y: first water word, z: first water direction, w: first patch
+    live3: vec4f,   // x: gi.water (0 when the file has none, and in the reference's passes)
 }
 
 struct Surfel {
@@ -63,7 +70,9 @@ struct Page {
 @group(0) @binding(8) var<storage, read_write> table: array<vec4f>;
 // The surfels' lamp rows (n + 1), their lamp words, the gathers' tap rows
 // (count + 1), their tap words, then three words a gather: sky word,
-// cluster, fill (rgb9e5).
+// cluster, fill (rgb9e5); then the water rows (n + count + 1: the surfels',
+// then the gathers'), words and directions, and the patches, eight words
+// each: position, cluster, normal, lit.
 @group(0) @binding(9) var<storage, read> extra: array<u32>;
 
 @group(1) @binding(0) var<uniform> page: Page;
@@ -78,6 +87,9 @@ const METER_FLOOR: f32 = 0.001;
 const AUTO_LO: f32 = 0.7;
 const AUTO_HI: f32 = 2.5;
 const METER_GROUP: u32 = 256u;
+// level_packs::live_bounce::{WATER_F0, WATER_SHARPNESS}
+const WATER_F0: f32 = 0.02;
+const WATER_SHARPNESS: f32 = 48.0;
 
 var<workgroup> part: array<f32, 256>;
 
@@ -132,6 +144,56 @@ fn rgb9e5_unpack(w: u32) -> vec3f {
     return vec3f(f32(w & 0x1ffu), f32((w >> 9u) & 0x1ffu), f32((w >> 18u) & 0x1ffu)) * d;
 }
 
+// level_packs::live_bounce::water_fresnel
+fn water_fresnel(c: f32) -> f32 {
+    let m = 1.0 - clamp(c, 0.0, 1.0);
+    return WATER_F0 + (1.0 - WATER_F0) * m * m * m * m * m;
+}
+
+// level_packs::live_bounce::water_radiance: what patch `p` sends along the
+// unit direction v (patch to receiver), as an exitance: the sun's glint, a
+// lobe about the mirror direction of the sun with Fresnel at the sun's
+// angle, and, live, the sky's mirror image with Fresnel at the view's.
+fn patch_light(p: u32, v: vec3f) -> vec3f {
+    let b = params.water_at.w + 8u * p;
+    let pos = vec3f(bitcast<f32>(extra[b]), bitcast<f32>(extra[b + 1u]), bitcast<f32>(extra[b + 2u]));
+    let nrm = vec3f(bitcast<f32>(extra[b + 4u]), bitcast<f32>(extra[b + 5u]), bitcast<f32>(extra[b + 6u]));
+    let f = dot(nrm, params.to_sun.xyz);
+    var out = vec3f(0.0);
+    if extra[b + 7u] != 0u && f > 0.0 {
+        let r = 2.0 * f * nrm - params.to_sun.xyz;
+        let t = max(dot(r, v), 0.0);
+        // Past 0.5 the lobe is under 1e-14: not worth the sun map's nine reads.
+        if t > 0.5 {
+            let glint = water_fresnel(f) * f * (WATER_SHARPNESS + 1.0) * 0.5 * pow(t, WATER_SHARPNESS);
+            out += params.k.rgb * (glint * lit(pos + nrm * params.map.y));
+        }
+    }
+    if params.counts.w == MODE_LIVE {
+        out += water_fresnel(max(dot(nrm, v), 0.0)) * params.live.x * cluster_light(extra[b + 3u]).rgb;
+    }
+    return out;
+}
+
+// The light water sends row `row` (a surfel's, or a gather's after the
+// surfels): level_packs::live_bounce::water_in.
+fn water_in(row: u32) -> vec3f {
+    let g = params.live3.x;
+    if g <= 0.0 {
+        return vec3f(0.0);
+    }
+    let a = extra[params.water_at.x + row];
+    let b = extra[params.water_at.x + row + 1u];
+    var sum = vec3f(0.0);
+    for (var t = a; t < b; t++) {
+        let word = extra[params.water_at.y + t];
+        let d = unpack4x8snorm(extra[params.water_at.z + t]).xyz;
+        let share = f32(word >> 16u) / 65535.0;
+        sum += share * patch_light(word & 0xffffu, d / max(length(d), 1e-6));
+    }
+    return sum * g;
+}
+
 @compute @workgroup_size(64)
 fn cs_relight(@builtin(global_invocation_id) id: vec3u) {
     let i = id.x;
@@ -160,7 +222,8 @@ fn cs_relight(@builtin(global_invocation_id) id: vec3u) {
         emit = params.live.z * s.glow.rgb;
     }
     let e = d + indirect[i].rgb;
-    radiance[i] = vec4f(rho * e + emit, log(max(luminance(e), METER_FLOOR)));
+    // The meter reads D + I; the light water sends joins the radiance only.
+    radiance[i] = vec4f(rho * (e + water_in(i)) + emit, log(max(luminance(e), METER_FLOOR)));
 }
 
 @compute @workgroup_size(64)
@@ -254,7 +317,7 @@ fn rgb9e5(value: vec3f) -> u32 {
 
 // Bright Dynamic's texel (level_packs::live_bounce::live_texel): gather
 // `g` (or NO_GATHER) whose surfels' gather is `bounce`.
-fn live_texel(g: u32, bounce: vec3f) -> vec3f {
+fn live_texel(g: u32, bounce: vec3f, water: vec3f) -> vec3f {
     let least = params.live2.x * params.tint.rgb;
     if g == NO_GATHER {
         return least;
@@ -278,7 +341,7 @@ fn live_texel(g: u32, bounce: vec3f) -> vec3f {
     if term == 3u { return lamps * x; }
     if term == 4u { return fill * x; }
     if term == 5u { return vec3f(0.25 * x); }
-    return max(least, (sky + bounce + lamps + fill) * x);
+    return max(least, (sky + bounce + lamps + fill + water) * x);
 }
 
 @compute @workgroup_size(8, 8)
@@ -295,6 +358,7 @@ fn cs_receive(@builtin(global_invocation_id) id: vec3u) {
     let c = page.crop;
     var live = vec3f(0.0);
     var reference = vec3f(0.0);
+    var water = vec3f(0.0);
     var g = NO_GATHER;
     if gx >= c.x && gy >= c.y && gx < c.x + c.z && gy < c.y + c.w {
         g = gathers[page.at.x + (gy - c.y) * c.z + (gx - c.x)];
@@ -308,15 +372,16 @@ fn cs_receive(@builtin(global_invocation_id) id: vec3u) {
                 live += radiance[s].rgb * w;
                 reference += indirect[n + s].rgb * w;
             }
+            water = water_in(n + g);
         }
     }
     var drawn = base;
     if params.counts.w == 0u {
-        drawn = max(base + live - reference, vec3f(0.0));
+        drawn = max(base + live - reference + water, vec3f(0.0));
     } else if params.counts.w == 1u {
         drawn = live;
     } else if params.counts.w == MODE_LIVE {
-        drawn = live_texel(g, live);
+        drawn = live_texel(g, live, water);
     }
     words[page.at.y + id.y * page.at.z + id.x] = rgb9e5(drawn);
 }

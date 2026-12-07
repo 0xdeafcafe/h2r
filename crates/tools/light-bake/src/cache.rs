@@ -15,16 +15,20 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 /// ([`Baseline::fill`]), which the bake adds to its pages; version 12 the
 /// placed lights' fitted scales ([`Baseline::lights`]), which the bake
 /// lights its texels with. A version 9 to 11 cache keeps its trace and is
-/// fitted again.
-pub const VERSION: u32 = 12;
+/// fitted again. Version 13 changed the trace: a water surface is no
+/// surface a ray meets (`World::water`), so the bed under it is lit and
+/// seen through it and the transport has no surfel on water; 12's traces
+/// are refused.
+pub const VERSION: u32 = 13;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
 /// and gigabytes of heap: the reason a running game never bakes, `game::lightmap_state`).
 /// Version 9 changed the trace: a cluster's sky, and so its sky senders
 /// and its rays' links, comes from the lighting selector (0x00130f60), as
-/// the receivers' does, not the drawn sky; 8's traces are refused.
-pub const TRACE_SINCE: u32 = 9;
+/// the receivers' does, not the drawn sky; 8's traces are refused. Version
+/// 13 changed it again (see [`VERSION`]).
+pub const TRACE_SINCE: u32 = 13;
 pub const FILE: &str = "transport.h2gi";
 
 #[derive(Clone, Debug, PartialEq)]

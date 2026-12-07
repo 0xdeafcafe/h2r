@@ -147,6 +147,15 @@ fn settle(
 pub(super) struct Materials {
     pub coverage: Vec<Coverage>,
     pub warnings: Vec<String>,
+    /// Live GI's reading (`Materials::for_gi`): a world water material
+    /// casts and blocks nothing, and its triangles are kept apart in
+    /// `water_tris` for the water senders (live-bounce.md, "Water").
+    pub gi: bool,
+    /// Per material: its template lives in a `water` folder.
+    pub water: Vec<bool>,
+    /// The water triangles of the section being read (GI only); the caller
+    /// drains them with the section's cluster.
+    pub water_tris: Vec<super::Triangle>,
     seen: HashMap<(TagId, bool, bool), usize>,
     images: HashMap<(TagId, u32), Arc<Level>>,
     library: ShaderLibrary,
@@ -157,10 +166,29 @@ impl Materials {
         Ok(Self {
             coverage: Vec::new(),
             warnings: Vec::new(),
+            gi: false,
+            water: Vec::new(),
+            water_tris: Vec::new(),
             seen: HashMap::new(),
             images: HashMap::new(),
             library: ShaderLibrary::read(map)?,
         })
+    }
+
+    /// The materials as live GI reads them: water takes no part in the
+    /// trace (a ray passes it, so the bed under it is lit and seen through
+    /// it) and is kept apart as senders.
+    pub fn for_gi<R: Read + Seek>(map: &mut Map<R>) -> Result<Self> {
+        Ok(Self { gi: true, ..Self::new(map)? })
+    }
+
+    /// Whether `shader`'s template lives in a `water` folder.
+    fn is_water<R: Read + Seek>(&self, map: &mut Map<R>, shader: TagId) -> bool {
+        let Ok(instance) = self.library.shader(shader) else { return false };
+        map.tag(instance.template.id)
+            .ok()
+            .and_then(|t| t.name.as_deref())
+            .is_some_and(scenario_edit::scene::is_water_template)
     }
 
     /// The shader of each material index, as [`Self::index`] numbered them.
@@ -197,8 +225,11 @@ impl Materials {
                 coverage
             }
         };
+        let water = !object && self.is_water(map, shader);
+        let coverage = if water && self.gi { Coverage::Empty } else { coverage };
         let idx = self.coverage.len();
         self.coverage.push(coverage);
+        self.water.push(water);
         self.seen.insert(key, idx);
         idx
     }

@@ -33,6 +33,10 @@ fn pair() -> LiveBounce {
         texel_cluster: vec![0; 2],
         texel_fill: vec![[0.0; 3]; 2],
         clusters: vec![ClusterLight { sky: [0.2, 0.3, 0.5], key: 1.0 }],
+        water: Vec::new(),
+        water_rows: Vec::new(),
+        water_words: Vec::new(),
+        water_dirs: Vec::new(),
         tint: [0.4, 0.6, 1.0],
         meter_ref: 0.0,
     }
@@ -338,4 +342,80 @@ fn auto_exposure_holds_the_meter_to_the_bakes() {
     s.knobs.auto = false;
     s.step([-1.0, 0.0, 0.0], 0.1, Mode::Live, &mut visible, &ambient);
     assert_eq!(s.auto, 1.0);
+}
+
+/// [`pair`] with a sheet of water below its middle: one patch facing up,
+/// seen by surfel 0 (row 0) and by gather 1 (row 4, after the three
+/// surfels and gather 0), each along the mirror direction of a sun at 45
+/// degrees towards +x.
+fn wet_pair() -> LiveBounce {
+    let h = std::f32::consts::FRAC_1_SQRT_2;
+    let mut lb = pair();
+    lb.water = vec![WaterPatch { position: [1.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], lit: true, cluster: 0 }];
+    lb.water_rows = vec![0, 1, 1, 1, 1, 2];
+    lb.water_words = vec![lamp(0, 0.25), lamp(0, 0.5)];
+    lb.water_dirs = vec![sky_word([-h, 0.0, h], 1.0); 2];
+    lb
+}
+
+#[test]
+fn water_round_trips_and_a_bad_patch_or_row_is_refused() {
+    let lb = wet_pair();
+    assert_eq!(LiveBounce::from_bytes(&lb.to_bytes()).unwrap(), lb);
+    assert_eq!(lb.water_taps(0).0.len(), 1);
+    assert_eq!(lb.water_taps(1).0.len(), 0);
+    assert_eq!(lb.water_taps(4).0.len(), 1);
+    assert!(pair().water_taps(0).0.is_empty(), "a file with no water has no taps");
+    let mut patch = lb.clone();
+    patch.water_words[0] = lamp(1, 0.5);
+    assert!(LiveBounce::from_bytes(&patch.to_bytes()).is_err(), "a tap names a patch outside the file");
+    let mut rows = lb.clone();
+    rows.water_rows.pop();
+    assert!(LiveBounce::from_bytes(&rows.to_bytes()).is_err(), "rows not one a surfel and a gather");
+    let mut dirs = lb.clone();
+    dirs.water_dirs.pop();
+    assert!(LiveBounce::from_bytes(&dirs.to_bytes()).is_err(), "a direction a tap");
+    let mut cluster = lb;
+    cluster.water[0].cluster = 5;
+    assert!(LiveBounce::from_bytes(&cluster.to_bytes()).is_err(), "a patch's cluster outside the file");
+}
+
+#[test]
+fn water_reflects_more_at_grazing_and_sends_the_sun_along_the_mirror_direction() {
+    assert!((water_fresnel(1.0) - WATER_F0).abs() < 1e-6);
+    assert!((water_fresnel(0.0) - 1.0).abs() < 1e-6);
+    assert!(water_fresnel(0.2) > water_fresnel(0.8));
+    let h = std::f32::consts::FRAC_1_SQRT_2;
+    let patch = WaterPatch { position: [1.0, 0.0, 0.0], normal: [0.0, 0.0, 1.0], lit: true, cluster: 0 };
+    let sun = [h, 0.0, h];
+    let along = water_radiance(&patch, sun, [1.0; 3], None, [-h, 0.0, h]);
+    let off = water_radiance(&patch, sun, [1.0; 3], None, [0.0, 0.0, 1.0]);
+    assert!(along[0] > 0.3, "the glint is {}", along[0]);
+    assert!(off[0] < 0.01, "away from the mirror direction it is {}", off[0]);
+    let shaded = water_radiance(&WaterPatch { lit: false, ..patch }, sun, [1.0; 3], None, [-h, 0.0, h]);
+    assert_eq!(shaded, [0.0; 3], "a patch the sun does not light glints nothing");
+    let sky = water_radiance(&WaterPatch { lit: false, ..patch }, sun, [1.0; 3], Some([0.2, 0.3, 0.5]), [0.0, 0.0, 1.0]);
+    assert!((sky[2] - 0.5 * WATER_F0).abs() < 1e-5, "the sky's mirror image head on is {}", sky[2]);
+}
+
+#[test]
+fn water_lights_what_sees_it_and_the_dial_and_the_shadow_turn_it_off() {
+    let lb = wet_pair();
+    let h = std::f32::consts::FRAC_1_SQRT_2;
+    let sun = [h, 0.0, h];
+    let knobs = Knobs::default();
+    let sunlit = [1.0; 4];
+    let l = lighting(&lb, sun, 1.0, &sunlit, Mode::Drawn, &knobs);
+    // The share 0.25 of the glint (0.383) at k.x = 2.
+    assert!((l.water[0][0] - 0.25 * 2.0 * 0.383).abs() < 0.02, "surfel 0 gets {:?}", l.water[0]);
+    assert_eq!(l.water[1], [0.0; 3], "a surfel with no tap gets none");
+    let off = lighting(&lb, sun, 1.0, &sunlit, Mode::Drawn, &Knobs { water: 0.0, ..knobs });
+    assert!(off.water.is_empty(), "gi.water 0 draws no water");
+    let shadow = lighting(&lb, sun, 1.0, &[1.0, 1.0, 1.0, 0.0], Mode::Drawn, &knobs);
+    assert_eq!(shadow.water[0], [0.0; 3], "a patch in shadow glints nothing");
+    let dark = lighting(&lb, sun, 1.0, &sunlit[..3], Mode::Drawn, &knobs);
+    assert!(dark.water[0][0] > 0.0, "a patch past the visibility is lit");
+    // A gather's row follows the surfels'.
+    let g = water_in(&lb, lb.surfels.len() + 1, sun, 1.0, &sunlit[3..], false, &knobs);
+    assert!((g[0] - 0.5 * 2.0 * 0.383).abs() < 0.04, "gather 1 gets {g:?}");
 }

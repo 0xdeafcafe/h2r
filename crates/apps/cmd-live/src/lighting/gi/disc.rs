@@ -93,6 +93,9 @@ pub(in crate::lighting) fn shader_params<R: Read + Seek>(
 /// The level as the transport reads it.
 pub(super) struct Level {
     pub tris: Vec<Tri>,
+    /// The world's water triangles, which the trace passes
+    /// (`GiGeometry::water`), each with its cluster.
+    pub water: Vec<Tri>,
     pub materials: Vec<Material>,
     pub geometry: GiGeometry,
     pub sources: Sources,
@@ -214,6 +217,30 @@ pub(super) fn load(
             "{unplaced} placement triangles lie in no cluster; left out of the transport"
         ));
     }
+    // Water: senders of the live light, not part of the trace.
+    let water: Vec<Tri> = geometry
+        .water
+        .iter()
+        .filter_map(|t| {
+            let tri = Tri {
+                p: t.positions,
+                uv: t.uv,
+                material: t.material as u32,
+                cluster: 0,
+            };
+            let cluster = t.cluster.or_else(|| {
+                let n = tri.normal()?;
+                let c: V3 = std::array::from_fn(|k| {
+                    (t.positions[0][k] + t.positions[1][k] + t.positions[2][k]) / 3.0
+                });
+                cluster_at(c, n)
+            })?;
+            Some(Tri {
+                cluster: cluster as u32,
+                ..tri
+            })
+        })
+        .collect();
 
     // Sources: the clusters' skies, their lights, the baked spheres.
     let bsp_skies = solver::bsp_sky_lights(map, bsp, bsp_index)
@@ -295,6 +322,7 @@ pub(super) fn load(
     }
     Ok(Level {
         tris,
+        water,
         materials,
         geometry,
         sources,

@@ -341,6 +341,20 @@ fn add_section<R: Read + Seek>(
             object,
             part.kind == scenario_edit::geometry::PART_TRANSPARENT,
         );
+        if materials.gi && materials.water[material] {
+            // Water takes no part in the trace; its triangles are senders.
+            for tri in s.part_triangles(part) {
+                let indices = tri.map(usize::from);
+                if indices.iter().all(|&i| i < positions.len()) {
+                    materials.water_tris.push(Triangle {
+                        positions: indices.map(|i| positions[i]),
+                        uv: indices.map(|i| v.texcoords.get(i).copied().unwrap_or([0., 0.])),
+                        material,
+                    });
+                }
+            }
+            continue;
+        }
         match &materials.coverage[material] {
             Coverage::Empty => continue,
             Coverage::Mask(_) => ensure!(
@@ -563,6 +577,9 @@ pub(in crate::lighting) struct GiTri {
 /// split's casters are (`world_geometry`), keeping each triangle's cluster.
 pub(in crate::lighting) struct GiGeometry {
     pub tris: Vec<GiTri>,
+    /// The triangles of the world's water materials, which take no part in
+    /// `tris`' trace: the bake's water senders (live-bounce.md, "Water").
+    pub water: Vec<GiTri>,
     /// The shader of each material index.
     pub shaders: Vec<TagId>,
     pub warnings: Vec<String>,
@@ -591,8 +608,9 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
     bsp: &StructureRender,
 ) -> Result<GiGeometry> {
     let shaders = bsp_shaders(map, bsp.tag)?;
-    let mut materials = Materials::new(map)?;
+    let mut materials = Materials::for_gi(map)?;
     let mut tris = Vec::new();
+    let mut water = Vec::new();
     let mut out = Vec::new();
     let take = |tris: &mut Vec<GiTri>, out: &mut Vec<Triangle>, cluster: Option<usize>| {
         tris.extend(out.drain(..).map(|t| GiTri { positions: t.positions, uv: t.uv, material: t.material, cluster }));
@@ -602,6 +620,7 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
             let v = section.vertices(None)?;
             add_section(map, files, &mut materials, &section, &v, &shaders, false, &v.positions, &mut out)?;
             take(&mut tris, &mut out, Some(c));
+            take(&mut water, &mut materials.water_tris, Some(c));
         }
     }
     for (i, instance) in bsp.instances.iter().enumerate() {
@@ -612,8 +631,9 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
         let positions = v.positions.iter().map(|&p| placed_position(instance, p)).collect::<Vec<_>>();
         add_section(map, files, &mut materials, &section, &v, &shaders, false, &positions, &mut out)?;
         take(&mut tris, &mut out, None);
+        take(&mut water, &mut materials.water_tris, None);
     }
-    Ok(GiGeometry { tris, shaders: materials.shaders(), warnings: materials.warnings, coverage: materials.coverage })
+    Ok(GiGeometry { tris, water, shaders: materials.shaders(), warnings: materials.warnings, coverage: materials.coverage })
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 # The live sun's bounce
 
-Status: Built, with tests written but not yet run, and no cost measured.
-Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`, `bounce_frame`), `game-render/src/native_world_glue.rs` (`WorldPass::sun_frame`: the bounce alone under Evolved). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; a texel over a surfel that gathers nothing draws its receiver's gather; texels of two facets with one shading normal draw the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
+Status: Built, with tests written but not yet run, and no cost measured. Water (see "Water") is built the same way: no tests run, no map baked.
+Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`; `water_patches`, `water_taps`), `crates/apps/cmd-live/src/lighting/solver/scene.rs` and `scene/mask.rs` (`GiGeometry::water`, `Materials::for_gi`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`, `bounce_frame`), `game-render/src/native_world_glue.rs` (`WorldPass::sun_frame`: the bounce alone under Evolved). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; a texel over a surfel that gathers nothing draws its receiver's gather; texels of two facets with one shading normal draw the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
 Switch: `render.param gi.bounce` (1) and `gi.bounce.view` (0), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 The first runtime piece of [live-gi.md](live-gi.md), ahead of its G2 to
@@ -24,7 +24,7 @@ frame  sun_live --> sun map --> relight --> bounce (1/4) --> receive (1/8 pages)
 ## How it works
 
 **The file.** `h2 lighting lightmaps` writes
-`<bundle>.h2lb` (`level_packs::live_bounce`, version 3) beside each bundle:
+`<bundle>.h2lb` (`level_packs::live_bounce`, version 4) beside each bundle:
 the transport's surfels (position, normal, reflectance from the fitted
 gain, and whether the first sun's sky lights the cluster), their links
 without the sky senders, the sun's direction and `k` as baked, each
@@ -109,6 +109,7 @@ vertex-lit surface keep the baked ambient.
 | `gi.bounce` | 1 (default) | the live bounce in `ambient` |
 | `gi.bounce` | 0 | the baked `ambient`, after one sweep that puts it back |
 | `gi.bounce.view` | 1 | the live first-sun bounce alone in `ambient`; with `lightmap.view 5` it is the whole picture |
+| `gi.water` | 1 (default) | the light water reflects onto its surroundings, under Evolved and Dynamic; 0 none ("Water") |
 
 `lighting.state` reports it as `live_bounce`: surfels, links, pages,
 `reference` (`solving` or `solved`), `settled`, `mode` (`live` under
@@ -117,6 +118,34 @@ Dynamic with `gi.live` 1, `drawn`, `alone`, `off`), `phase` (`reference`,
 `passes` (full bounce passes since the install), `lamps`, `lamp_taps`,
 `clusters` and `sun_maps` drawn since the install; null when no BSP holds
 one.
+
+## Water
+
+Water takes part in the lighting two ways: it lets light through, and it
+sends the sun's and the sky's reflection to what sees it. A water
+material is one whose shader template sits in a `water` folder
+(`scenario_edit::scene::is_water_template`).
+
+| Part | Rule |
+|---|---|
+| In the trace | water is no surface a ray meets: `solver::Materials::for_gi` gives it no coverage and `GiGeometry::water` keeps its triangles apart. The bed under a river or a lake is lit by the sun and the sky and seen through the water; the transport has no surfel on water (`cache::VERSION` 13) |
+| Patches | `light_bake::live::water_patches` cuts the surface into pieces of at most 1.5 world units, joins the pieces of one cell and facing into a patch at their area-weighted mean, normal up, at most `MAX_WATER` (65,536), the largest kept |
+| Taps | each surfel and each gather (the receiver it comes from) keeps up to `MAX_WATER_TAPS` (6) taps to the patches that face it and that it faces, within 30 world units, by form factor `cos_r * cos_w * A / (pi d^2)`; a clear line is traced for the 12 largest (water blocks nothing). A tap is a `lamp` word (patch, form factor) and a `sky_word` direction from the patch to the receiver. A bed under the water, or a surface facing away, gets none |
+| Light | `water_radiance`: the sun's glint, a lobe `(N + 1) / 2 * cos^N` (`N` 48) about the mirror direction of the sun, from the sun's irradiance on the patch (through the sun map) times Fresnel `0.02 + 0.98 (1 - cos)^5` at the sun's angle; and, under Dynamic, the sky's mirror image, the patch's cluster's flat sky times `gi.sky` times Fresnel at the view's angle |
+| Where it lands | a surfel adds it to the light it reflects (`R = rho * (D + I + water) + M`), so it bounces on; the meter reads `D + I` and leaves it out. A texel adds it to its sum before the key and exposure (Dynamic), or to `ambient + E_live - E_ref` (Evolved) |
+
+The reference's passes leave water out, so `E_ref` is the baked light and
+Evolved's `E_live - E_ref` carries the water whole: with the sun at its baked
+place a texel by water draws the bundle plus what the water adds; the
+bundle's pages are not re-baked. `gi.water` (1) scales it, 0 draws none
+and a map with no water draws as before. The CPU reference is
+`level_packs::live_bounce::water_in` and the shader's `patch_light` and
+`water_in`; the tap's direction is 8 bits an axis.
+
+Water blurs by the lobe alone: a tap's direction is fixed at the bake and
+the patch is flat and still, so waves and ripples do not move the glint, and
+the patches have no colour of their own (the look's tint and the bed seen
+through it are not drawn into the light).
 
 ## Rules and limits
 
