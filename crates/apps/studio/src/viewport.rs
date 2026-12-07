@@ -857,7 +857,7 @@ impl ViewportView {
                 actions.push(Action::FocusSelected);
             }
             None => {
-                if let Some(volume) = app.session.pick_volume(&ray, &app.layers) {
+                if let Some(volume) = gameplay::pick_volume(&app.session, &ray, &app.layers, projected) {
                     actions.push(Action::SelectVolume(Some(volume)));
                     actions.push(Action::FocusSelected);
                 } else if let Some(pick) = app.session.pick_nav(&ray, &app.layers) {
@@ -1200,7 +1200,7 @@ pub(crate) fn pick_action(
     }
     // Placements sit inside volumes, so a placement under the cursor wins.
     if hit.is_none()
-        && let Some(volume) = session.pick_volume(ray, layers)
+        && let Some(volume) = gameplay::pick_volume(session, ray, layers, projected)
     {
         return Some(Action::SelectVolume(Some(volume)));
     }

@@ -84,6 +84,17 @@ pub(super) fn pick(
     })
 }
 
+pub(super) fn pick_volume(
+    session: &Session,
+    ray: &geometry::Ray,
+    layers: &Layers,
+    projected: Option<&gameplay_view::Projected>,
+) -> Option<usize> {
+    session.pick_filtered_volume(ray, layers, |i| {
+        projected.is_none_or(|p| p.glyph_visible(Target::Volume(i)))
+    })
+}
+
 /// What the pointer's ray names: the placement the viewport would pick,
 /// else the trigger volume.
 pub(crate) fn hover_target(
@@ -96,7 +107,7 @@ pub(crate) fn hover_target(
     if let Some((block, index)) = pick(session, ray, layers, linked, projected) {
         return Some(Target::Placement(block, index));
     }
-    session.pick_volume(ray, layers).map(Target::Volume)
+    pick_volume(session, ray, layers, projected).map(Target::Volume)
 }
 
 /// The globals' reference to the multiplayer globals (`matg` +0x16c, the
