@@ -273,6 +273,13 @@ pub trait InstanceHost {
         let _ = tag;
         0
     }
+    /// The traits and difficulty scales of the victim whose body is at
+    /// `body_at` ([`Strike::scales`]): its player's traits, the match's
+    /// difficulty. Neutral unless the host sets them.
+    fn strike_scales(&mut self, body_at: u32) -> damage_steps::Scales {
+        let _ = body_at;
+        damage_steps::Scales::default()
+    }
     /// What the hit leaves behind once the registered step has taken it: the
     /// host builds the [`damage_steps::Aftermath`] from the object, the
     /// record and the game's options and calls the step's `aftermath` with
@@ -370,7 +377,7 @@ async fn strike<H: InstanceHost>(
         alt_table: false,
         section,
         ticks: 30.0,
-        scales: Default::default(),
+        scales: host.strike_scales(body_at),
     };
     let step = steps.for_model(*model)?;
     let answer = match host.strike_tags() {

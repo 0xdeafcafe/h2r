@@ -337,6 +337,20 @@ pub trait BipedHost {
         None
     }
 
+    /// The globals' player information (the converted `matg`'s); `None`
+    /// when the host reads none (the step then runs on neutral numbers).
+    fn step_player_info(&self) -> Option<crate::player_traits::PlayerInfo> {
+        None
+    }
+
+    /// The traits of `object`'s player `player` (the handle; Halo 2's
+    /// variant options and the player record's speed); neutral for a host
+    /// that reads none.
+    fn step_player_traits(&self, player: u32) -> crate::player_traits::PlayerTraits {
+        let _ = player;
+        Default::default()
+    }
+
     /// The velocity of the ground object `object` stands on (Halo 2's
     /// support velocity, `109e00`, the one the jump reads); `None` on static
     /// ground or for a host that does not know it.
@@ -406,6 +420,9 @@ pub(crate) mod fake {
         /// The root motion and the gravity the fake answers a step.
         pub(crate) root: Option<[f32; 3]>,
         pub(crate) gravity: Option<f32>,
+        /// The player information and traits the fake answers a step.
+        pub(crate) player_info: Option<crate::player_traits::PlayerInfo>,
+        pub(crate) player_traits: crate::player_traits::PlayerTraits,
         /// The velocity the fake's ground object has, and the places the
         /// step asked the physics component moved to.
         pub(crate) ground: Option<[f32; 3]>,
@@ -710,6 +727,12 @@ pub(crate) mod fake {
         }
         fn step_gravity(&self) -> Option<f32> {
             self.gravity
+        }
+        fn step_player_info(&self) -> Option<crate::player_traits::PlayerInfo> {
+            self.player_info
+        }
+        fn step_player_traits(&self, _: u32) -> crate::player_traits::PlayerTraits {
+            self.player_traits
         }
         async fn step_ground_velocity(&mut self, _: u32) -> Option<[f32; 3]> {
             self.ground

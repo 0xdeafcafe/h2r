@@ -38,6 +38,7 @@ use sim_tags::generated::Bipd;
 use super::{BipedHost, NONE, core, part, set_core, set_part, set_unit, unit};
 use crate::kinds::biped::tail;
 use crate::movement::{Kind, MovementModel};
+use crate::player_traits::{PlayerInfo, PlayerTraits};
 use crate::steps::{Contact, Contacts, Motion, MovementSteps, StepHost};
 use crate::{BipedPart, ObjectCore, UnitPart};
 
@@ -122,6 +123,11 @@ pub struct Prepared {
     /// The velocity of the ground object under the feet; `None` on static
     /// ground.
     pub ground_velocity: Option<[f32; 3]>,
+    /// The globals' player information ([`BipedHost::step_player_info`]).
+    pub info: Option<PlayerInfo>,
+    /// The player's traits ([`BipedHost::step_player_traits`]); neutral for
+    /// an object without a player.
+    pub traits: PlayerTraits,
 }
 
 fn add(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -340,18 +346,23 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
     };
     // A host that reads no animation walks the biped at `WALK_SPEED` times
     // the stick (the unit's throttle: forward, left).
+    let info = host.step_player_info();
+    let walk = info.map_or(WALK_SPEED, |i| i.run_forward).max(0.0);
+    let walk = if walk > 0.0 { walk } else { WALK_SPEED };
     let root_motion = match host.step_root_motion(object).await {
         some @ Some(_) => some,
         None => {
             let t = unit(host, object, UnitPart::THROTTLE);
-            Some([t[0] * WALK_SPEED / 30.0, t[1] * WALK_SPEED / 30.0, 0.0])
+            Some([t[0] * walk / 30.0, t[1] * walk / 30.0, 0.0])
         }
     };
+    let handle = unit(host, object, UnitPart::PLAYER).raw();
+    let traits = if handle != NONE { host.step_player_traits(handle) } else { PlayerTraits::default() };
     let gravity = host.step_gravity();
     // A biped standing on something that moves is carried with it: the step
     // adds the ground's velocity to the biped's.
     let ground_velocity = host.step_ground_velocity(object).await.filter(|v| *v != [0.0; 3]);
-    Some(Prepared { bipd, pill, contacts, root_motion, gravity, ground_velocity })
+    Some(Prepared { bipd, pill, contacts, root_motion, gravity, ground_velocity, info, traits })
 }
 
 /// The object's [`Motion`]: what the step reads of the body.
@@ -360,10 +371,12 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
 /// fraction and request, the jump request, whether a player drives it, the
 /// kept ground normal, the landing the last move left (the speed word of the
 /// body, which [`finish`] clears), the root motion and the gravity of
-/// [`prepare`]. Left at the neutral value the match's globals would set,
-/// each a stated gap ([`crate::steps`] names the fields): the player's
-/// stun, full-speed and jump penalty and the air acceleration (`matg
-/// player_information`), a player's jump cooldown.
+/// [`prepare`]; and, from the globals' player information and the player's
+/// traits, the air acceleration, a player's stun and jump penalties, its
+/// full-speed factor (the speed trait) and its gravity scale. Left at the
+/// neutral value, each a stated gap ([`crate::steps`] names the fields): the
+/// full-speed ramp (taken as 0, so the factor is the speed trait alone) and
+/// a player's jump cooldown.
 pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motion {
     let flags = unit(host, object, UnitPart::FLAGS);
     let control = unit(host, object, UnitPart::CONTROL_FLAGS);
@@ -386,6 +399,12 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         landing_speed: (landing > 0.0).then_some(landing),
         world_gravity: prepared.gravity,
         ground_velocity: prepared.ground_velocity.unwrap_or([0.0; 3]),
+        // A player's numbers: the globals' player information and its traits.
+        full_speed: prepared.traits.speed,
+        player_gravity: player.then_some(prepared.traits.gravity),
+        air_acceleration: prepared.info.map_or(0.0, |i| i.airborne_acceleration),
+        stun_penalty: prepared.info.filter(|_| player).map_or(0.0, |i| i.stun_movement_penalty),
+        jump_penalty: prepared.info.filter(|_| player).map(|i| i.stun_jumping_penalty),
         ..Motion::default()
     }
 }
@@ -620,6 +639,54 @@ mod tests {
         set_core(&mut f, o, tail::SPEED, 0.0);
         let m = motion(&f, o, &Prepared::default());
         assert_eq!((m.ground_normal, m.landing_speed, m.root_motion, m.world_gravity), (None, None, [0.0; 3], None));
+    }
+
+    const INFO: PlayerInfo =
+        PlayerInfo { run_forward: 6.0, airborne_acceleration: 2.5, stun_movement_penalty: 0.4, stun_jumping_penalty: 0.7 };
+
+    #[test]
+    fn a_players_motion_carries_its_traits_and_the_globals_player_information() {
+        let (mut f, o) = standing(0.0);
+        set_unit(&mut f, o, UnitPart::PLAYER, Datum(0xe100_0003));
+        f.player_info = Some(INFO);
+        f.player_traits = PlayerTraits { speed: 1.5, gravity: 0.5, ..PlayerTraits::default() };
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let m = motion(&f, o, &p);
+        assert!(m.player);
+        assert_eq!((m.full_speed, m.player_gravity), (1.5, Some(0.5)));
+        assert_eq!((m.air_acceleration, m.stun_penalty, m.jump_penalty), (2.5, 0.4, Some(0.7)));
+    }
+
+    #[test]
+    fn a_biped_without_a_player_takes_no_trait_and_no_penalty() {
+        let (mut f, o) = standing(0.0);
+        f.player_info = Some(INFO);
+        f.player_traits = PlayerTraits { speed: 1.5, gravity: 0.5, ..PlayerTraits::default() };
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let m = motion(&f, o, &p);
+        assert!(!m.player);
+        assert_eq!((m.full_speed, m.player_gravity), (1.0, None));
+        // The air acceleration is the globals' for any biped; the penalties are a player's.
+        assert_eq!((m.air_acceleration, m.stun_penalty, m.jump_penalty), (2.5, 0.0, None));
+    }
+
+    #[test]
+    fn a_host_with_no_player_information_runs_neutral() {
+        let (mut f, o) = standing(0.0);
+        set_unit(&mut f, o, UnitPart::PLAYER, Datum(0xe100_0003));
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let m = motion(&f, o, &p);
+        assert_eq!((m.full_speed, m.player_gravity), (1.0, Some(1.0)));
+        assert_eq!((m.air_acceleration, m.stun_penalty, m.jump_penalty), (0.0, 0.0, None));
+    }
+
+    #[test]
+    fn the_globals_run_speed_walks_a_biped_that_plays_no_animation() {
+        let (mut f, o) = standing(0.0);
+        f.player_info = Some(INFO);
+        set_unit(&mut f, o, UnitPart::THROTTLE, [1.0, 0.0, 0.0]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        near(motion(&f, o, &p).root_motion[0], 6.0 / 30.0, 1e-6);
     }
 
     #[test]

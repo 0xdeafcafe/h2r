@@ -110,6 +110,9 @@ pub struct Motion {
     /// host reads it; `None` when it has none. The game's step applies its
     /// own gravity scale to it (a biped's `gravity_scale`).
     pub world_gravity: Option<f32>,
+    /// A player's gravity scale (its traits' gravity, `0x820f0748`); `None`
+    /// for an object without a player, whose scale is its definition's.
+    pub player_gravity: Option<f32>,
 }
 
 impl Default for Motion {
@@ -144,6 +147,7 @@ impl Default for Motion {
             fixed_velocity: false,
             physics_ground: true,
             world_gravity: None,
+            player_gravity: None,
         }
     }
 }

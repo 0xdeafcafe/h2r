@@ -310,6 +310,28 @@ fn the_registered_step_stays_unported_for_the_dead_mode_no_gravity_no_contact_an
 }
 
 #[test]
+fn a_players_gravity_is_its_traits_and_the_worlds_is_scaled_by_it() {
+    let fall = |player_gravity| {
+        let air = Motion {
+            velocity: [0.0, 0.0, 1.0],
+            air_acceleration: 4.8,
+            world_gravity: Some(3.0),
+            player_gravity,
+            ..Motion::default()
+        };
+        let mut h = host(Some(air));
+        h.store.objects.get_mut(&7).unwrap().mode = Mode::Airborne;
+        h.store.objects.get_mut(&7).unwrap().grounded = false;
+        assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Ran);
+        h.written.unwrap().velocity[2]
+    };
+    near(fall(Some(0.5)), 1.0 - 1.5 / 30.0, 1e-5);
+    near(fall(Some(2.0)), 1.0 - 6.0 / 30.0, 1e-5);
+    // No trait (a biped that is no player's): the definition's scale, 1 for the test `bipd`.
+    near(fall(None), 1.0 - 3.0 / 30.0, 1e-5);
+}
+
+#[test]
 fn the_registered_step_runs_the_airborne_mode_and_lands_on_the_ground() {
     let air = Motion { velocity: [2.0, 0.0, 1.0], air_acceleration: 4.8, gravity: Some(3.2087), ..Motion::default() };
     let mut h = host(Some(air));
