@@ -1272,11 +1272,21 @@ fn the_vr_workspace_shots() {
     super::tests::browser_tree(&t.0.join("data"));
     let (mut app, _, _) =
         crate::app::tag_tests::opened_with_registry(&t.0, crate::app::tag_tests::map(), crate::app::shell_tests::registry());
-    app.dispatch(Action::OpenEngineVr);
+    app.start_index();
+    app.wait_index();
+    h.frames(&mut app, 4).unwrap();
+    // Engine → VR's bench, opened as the Engine shot opens its own.
+    let open_vr = |app: &mut App| {
+        app.frame.drawer = None;
+        app.frame.chain.restore(None);
+        hop(app, Address::Other { kind: "game".into(), rest: "vr".into() }, "primary", Scope::Everywhere);
+    };
+    open_vr(&mut app);
 
     show(View::Headset, Tab::Performance);
     shot(&mut h, &mut app, &dir, "vr-0-no-game");
-    assert!(rect(&h, "engine-vr").is_some(), "the VR workspace is the bench");
+    let on_vr = |h: &Headless| h.scene.find("###vr-status").is_ok() && h.scene.find("###start-vr-test").is_ok();
+    assert!(on_vr(&h), "the VR workspace is the bench: {:?}", h.scene.windows.iter().map(|w| &w.name).collect::<Vec<_>>());
 
     // A game with VR on and a headset on USB.
     let (eye_w, eye_h) = (640u32, 672u32);
@@ -1315,6 +1325,8 @@ fn the_vr_workspace_shots() {
         game.agent.add_method(name, Access::Act, |_| Ok(json!({})));
     }
     fake::pair_for_view(&mut h.studio.play.play, &mut app, &game);
+    // Pairing may move the frame to the game's level: come back to VR.
+    open_vr(&mut app);
     {
         let play = &mut h.studio.play.play;
         let history: Vec<_> = (0..121).map(vr_status).collect();
@@ -1351,6 +1363,7 @@ fn the_vr_workspace_shots() {
     h.frames(&mut app, 4).unwrap();
     fake::until(&mut h.studio.play.play, &mut app, "the eyes", |p, _| p.vr.shot.is_some());
     shot(&mut h, &mut app, &dir, "vr-1-headset-performance");
+    assert!(on_vr(&h), "still on the VR workspace after pairing");
     show(View::LeftEye, Tab::Hold);
     shot(&mut h, &mut app, &dir, "vr-2-left-eye-hold");
     app.pairing.picture = Some(still(&body));
