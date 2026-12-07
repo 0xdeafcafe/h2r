@@ -279,7 +279,9 @@ pub(super) fn draw(
                 }
             }
             Some(More::Tool(tool)) => match sub_popup(tool) {
-                Some(id) => ui.open_popup(id),
+                Some(id) => {
+                    ui.open_popup(id);
+                }
                 None => run_tool(app, viewport, actions, tool),
             },
             None => {}

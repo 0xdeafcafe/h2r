@@ -3877,12 +3877,6 @@ impl Drop for PaintClip<'_> {
 }
 
 impl Paint {
-    /// A filled triangle.
-    pub(crate) fn add_triangle(&self, a: [f32; 2], b: [f32; 2], c: [f32; 2], colour: [f32; 4]) {
-        // SAFETY: draws on the frame's live draw list.
-        unsafe { dear_imgui_rs::sys::ImDrawList_AddTriangleFilled(self.0, v2(a), v2(b), v2(c), u32_colour(colour)) };
-    }
-
     /// A filled convex shape.
     pub(crate) fn add_poly(&self, points: &[[f32; 2]], colour: [f32; 4]) {
         let pts: Vec<_> = points.iter().map(|&p| v2(p)).collect();

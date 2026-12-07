@@ -475,11 +475,6 @@ pub fn ghost(ui: &Ui, text: &str, id: &str) -> bool {
     verb(ui, text, id, theme::ButtonKind::Ghost, None)
 }
 
-/// A toolbar command that can be unavailable, with the reason on hover.
-pub(super) fn ghost_off(ui: &Ui, text: &str, id: &str, off: Option<&str>) -> bool {
-    verb(ui, text, id, theme::ButtonKind::Ghost, off)
-}
-
 /// A menu or dropdown ending in ▾ that opens a list. The
 /// list's body is drawn while the returned token lives. `tip` is its
 /// tooltip ("" for none).
@@ -564,9 +559,9 @@ pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
     }
 }
 
-/// What a [`MenuItem`] marks.
+/// What a [`MenuItem`] marks (an icon control's glyph is a [`Mark`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Mark {
+pub enum MenuMark {
     #[default]
     None,
     /// The place or choice in effect (the level open, where edits go):
@@ -591,7 +586,7 @@ pub struct MenuItem<K> {
     pub title: String,
     pub explain: String,
     pub shortcut: String,
-    pub mark: Mark,
+    pub mark: MenuMark,
     /// The icon's colour (a type glyph's); the dim ink when None.
     pub colour: Option<[f32; 4]>,
     /// An option's value at the right, with a chevron ("" for none): the
@@ -613,7 +608,7 @@ impl<K> MenuItem<K> {
             title: title.into(),
             explain: explain.into(),
             shortcut: String::new(),
-            mark: Mark::None,
+            mark: MenuMark::None,
             colour: None,
             value: String::new(),
             keep_open: false,
@@ -629,7 +624,7 @@ impl<K> MenuItem<K> {
 
     /// A switch at the right showing `on`.
     pub fn switch(mut self, on: bool) -> Self {
-        self.mark = Mark::Switch(on);
+        self.mark = MenuMark::Switch(on);
         self
     }
 
@@ -654,7 +649,7 @@ impl<K> MenuItem<K> {
     /// Marked as the one in effect when `on`.
     pub fn current(mut self, on: bool) -> Self {
         if on {
-            self.mark = Mark::Current;
+            self.mark = MenuMark::Current;
         }
         self
     }
@@ -662,7 +657,7 @@ impl<K> MenuItem<K> {
     /// Checked when `on` (a toggle).
     pub fn checked(mut self, on: bool) -> Self {
         if on {
-            self.mark = Mark::Checked;
+            self.mark = MenuMark::Checked;
         }
         self
     }
@@ -728,7 +723,7 @@ pub fn rich_width<K>(ui: &Ui, rows: &[MenuRow<K>]) -> f32 {
     let mut text = 0.0f32;
     for row in rows {
         let MenuRow::Item(item) = row else { continue };
-        let trail = theme::menu_row_trail(ui, &trail_text(item), item.mark == Mark::Checked, switch_of(item).is_some());
+        let trail = theme::menu_row_trail(ui, &trail_text(item), item.mark == MenuMark::Checked, switch_of(item).is_some());
         text = text
             .max(ui.calc_text_size(&item.title)[0] + trail)
             .max(theme::caption_width(ui, item.line()));
@@ -777,8 +772,8 @@ pub fn rich_row<K>(ui: &Ui, item: &MenuItem<K>, width: f32) -> bool {
         title: &item.title,
         explain: item.line(),
         shortcut: &item.shortcut,
-        current: item.mark == Mark::Current,
-        checked: item.mark == Mark::Checked,
+        current: item.mark == MenuMark::Current,
+        checked: item.mark == MenuMark::Checked,
         colour: item.colour,
         switch: switch_of(item),
         value: &item.value,
@@ -807,7 +802,7 @@ pub fn rich_tiles<K: Clone>(ui: &Ui, items: &[MenuItem<K>], columns: usize) -> O
         let colour = item.colour.unwrap_or(theme::DIM);
         let (clicked, _cut) = {
             let _off = ui.begin_disabled_with_cond(item.off.is_some());
-            theme::menu_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == Mark::Current)
+            theme::menu_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == MenuMark::Current)
         };
         if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
             ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
@@ -825,7 +820,7 @@ pub fn rich_tiles<K: Clone>(ui: &Ui, items: &[MenuItem<K>], columns: usize) -> O
 /// A row's switch, when it is a setting.
 fn switch_of<K>(item: &MenuItem<K>) -> Option<bool> {
     match item.mark {
-        Mark::Switch(on) => Some(on),
+        MenuMark::Switch(on) => Some(on),
         _ => None,
     }
 }
