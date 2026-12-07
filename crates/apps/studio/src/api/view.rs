@@ -749,7 +749,23 @@ pub fn stats(app: &mut App, _p: &P) -> Reply {
     out["native"] = native_stats(app);
     out["halo1"] = super::h1_shaders::stats(app);
     out["render_view"] = render_view_stats(app, std::time::Instant::now());
+    out["world"] = world_stats(app);
+    out["picture"] = app.frame.world.drawn.map_or(Value::Null, |d| d.json());
     Ok(out)
+}
+
+/// `view.stats`' `world`: the World's view, what it draws (`game` or
+/// `draft`) and why no new game frame comes, and how the own game last
+/// exited with the restarts after it (`play::exit`).
+pub fn world_stats(app: &App) -> Value {
+    let shown = app.world_shown();
+    json!({
+        "view": app.world_view.id(),
+        "source": shown.source.name(),
+        "why": shown.why,
+        "exited": app.pairing.exited.as_ref().map(|e| e.json(app.pairing.restarts)),
+        "restarts": app.pairing.restarts,
+    })
 }
 
 /// `view.stats`' `render_view`: where the Render view's picture of the

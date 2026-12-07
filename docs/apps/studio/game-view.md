@@ -18,14 +18,14 @@ map and edit it from the first frame. Someone else started it, so Studio
 watches it, edits it only under the pairing's existing consent
 ([live-mirror.md](../live-mirror/live-mirror.md)) and never ends it.
 
-#On campaign maps, **Test mode** offers **Full mission** and **Campaign walkthrough**. The walkthrough runs mission scripts with AI and cinematic presentation suppressed. A script that waits for those systems may stop advancing.
+**Walk here** and **Launch** ([editor-play.md](editor-play.md), "Walk here and Launch") are the World's two ways to play the level.
 
 ## The one session
 
 | Part | Contract |
 |---|---|
 | Resolver | `play::session::Resolver`, on the app's bridge. One `Session {origin, endpoint, pid, nonce}` or none. `game.start`, `game.connect` (agents only) and F5 begin it; a disconnect, a lost link that cannot reconnect or the game's exit end it. Everything that acts on "the game" reads it from here |
-| Launch or connect | The scenario viewport starts a held preview once per open level. Run mission or Start round releases it, or starts a test if a preview is unavailable. An active test keeps running as Studio switches tabs. Launch failures appear alongside the run action. The agent API offers `game.start`, `game.list`, `game.connect`, `game.disconnect` and `game.stop`. |
+| Launch or connect | The scenario viewport starts a held preview once per open level. Walk here mounts it; Launch starts the level afresh as a normal game. An active test keeps running as Studio switches tabs. Launch failures appear alongside the run action. The agent API offers `game.start`, `game.list`, `game.connect`, `game.disconnect` and `game.stop`. |
 | Lifecycle rights | `Rights {stop, replace_map, edit_at_start}`: all true for a launched game, all false for a connected one. `game.stop` ends only a launched game. Stage and a map switch use the map authority of a launched game; a connected game keeps its map, and the user opens its map in Studio or ends the connection and starts a managed game. Closing Studio follows the same rule: it stops what it launched and releases what it connected to |
 | Instance | the `nonce` names one process lifetime in this Studio. A new link is a new nonce; a reconnect of the dropped link keeps it only when the process behind the socket is the same (`Resolver::same_process`: the pid from `<pid>.sock` or the child Studio holds). A socket answering from another process ends the session |
 | Stamps | work queued for a session (a preview job, pending writes) carries a `Stamp {nonce}`; `Resolver::admits` refuses it once the session ended or became another. A reconnect to a different process therefore cannot retarget what was queued for the old one |
@@ -264,17 +264,17 @@ sealed scene at a tick, not whatever was last presented.
 
 Studio starts no game to show the open map: the World draws it with Studio's
 own render (Draft) from the moment a map opens, and opening a map or changing
-tabs queues no start. A game starts only on an explicit action: **Run
-mission**, **Start round**, **Run scenario**, bots, a package preview, `game.start`,
+tabs queues no start. A game starts only on an explicit action: **Walk
+here**, **Launch**, bots, a package preview, `game.start`,
 or the **Live view (starts a game)** toggle in the World's bar (`world.source`
-`game` asks the same). **Run mission** and **Start round** start the game
-unheld (`Request::StartOwn`) and the level plays at once.
+`game` asks the same). **Launch** starts the game
+unheld (`Request::Launch`) and the level plays at once.
 
 The toggle starts the game held with `--editor-hold`: `App::world_live_wanted`
 queues that launch once per level, and the host records whether it is held.
 The viewport keeps drawing its own frame (the game's renderer, no game) while a matching game frame is
-prepared. **Run mission** or **Start round** on a held game calls
-`App::world_release` to resume it; nothing else does. The launch's own finish
+prepared. **Walk here** on a held game resumes it (`Play::walk_here`); nothing
+else does. The launch's own finish
 (`Play::finish_playtest`) resumes only a launch that is not held: a held
 multiplayer level resumed there played its round to the end, and the engine
 went to its main menu. View and lighting changes leave it held. Active
@@ -315,13 +315,35 @@ the panel shows "Preparing the live view of <level>…" while the level loads. T
 straight in (no main menu, attract or sign-in, above). The game's agent
 `game.load` resolves names the same way.
 
-**Cameras.** The panel's toolbar picks one:
+**Cameras.** The panel's toolbar picks one. **Editor** is the default,
+and outside Play (the simulation unmounted) the Render view is always on
+it: choosing Render, Stop and a game at rest leave Player for Editor
+(`Sync::editor_at_rest`), so the camera moves the game's picture. During
+Play the Spartan's camera (Player) is the default, and Free and Editor
+stay pickable.
 
-- **Player**: the game's own first-person view, with the HUD.
+- **Player**: the game's own first-person view, with the HUD and the
+  game's own lens.
+
+**Out of his head.** The frame the World stops showing the Spartan's view
+(Stop, the Edit view, Free or Editor picked while playing), the editor
+camera is put in his eye with his lens, and flies back and up to a spot
+3 m behind and 1.5 m above, looking at him, brought in short of the
+first surface between (`play::fly_out`, `Play::drive_fly_out`):
+
+| t | Eye | Lens |
+|---|---|---|
+| 0 | the Spartan's (the game's first view of the first player, else the unit's eye along its aim) | his |
+| 0 to 1 over 0.6 s, eased | straight back and up, only away from him | blended |
+| 1 | behind and above, looking at him | the editor's (70 by default) |
+
+Any camera input ends the flight where it is. The camera ends there, so
+Edit and Render both start from it; the flight back into his eye is not
+drawn.
 - **Free**: a private world view (`render.view`,
   [content-stage.md](content-stage.md), S4), placed once at the viewport's
-  eye, or at the `eye` `game.camera` gives, and left there. The player
-  stays where it is. Captured input does not fly it: capture switches the camera to Player ([Input](#input)).
+  eye, or at the `eye` `game.camera` gives, and left there; it takes the
+  editor's lens when that changes. The player stays where it is. Captured input does not fly it: capture switches the camera to Player ([Input](#input)).
 - **Editor**: the free view driven by Studio's viewport camera every
   frame, so the viewport and the Game panel show the same eye. The eye
   is sent at most once a frame, and only when it changed. Choosing
@@ -368,8 +390,8 @@ mode nothing waits in Pending for a click.
 #### No loading screens
 
 A Studio start goes from Studio's own frame of the level straight to the
-game's render, in every mode: the toggle's held start (fly cam), Player, **Run
-mission**, **Start round**, a script mode, the walkthrough, Forge, bots,
+game's render, in every mode: the toggle's held start (fly cam), Player, **Walk
+here**, **Launch**, a script mode, Forge, bots,
 a package preview and a map reload. No Halo 2 menu, movie or loading
 screen is drawn in the World.
 
@@ -422,7 +444,8 @@ booted.
 | Step | What happens |
 |---|---|
 | Open a map | the game starts at rest; the Render view shows `Preparing the live view of <level>…`, then the game's picture |
-| The game cannot start | the Render view shows one line, the reason, and **Retry** (`Play::retry_rest`) |
+| The game cannot start | the Render view shows one line, the reason, and **Restart** (`Play::retry_rest`) |
+| The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot |
 | **Stop** | `sim.mount {mounted: false}`: the picture goes on, on the Editor camera, and the state is `warm` |
 
@@ -434,6 +457,25 @@ The picture reaches Studio through the game's shared GPU surfaces, drawn
 with no copy at the game's own size and rate, else through the
 shared-memory ring, one CPU copy a frame ([Frames](#frames)).
 `view.stats`' `render_view` reads which, and the frames a second.
+
+### When the game exits
+
+An own game that exits without Studio ending it (`Play::child_exited`,
+`play/exit.rs`):
+
+```
+exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
+  at rest, not restarted yet ─> started again after 2 s (restarts = 1)
+  at rest, restarted already  ─> stop: the reason and Restart
+  playing (simulation mounted) ─> stop: the reason and Restart
+```
+
+| Part | What |
+|---|---|
+| The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines |
+| The Render view | the game's last frame of the level, greyed, under the reason (`<reason>. Restarting…` while the restart is due); never Studio's own frame ([frame.md](frame.md#one-world)) |
+| The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart** clears the count |
+| The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts}` and `restarts` |
 
 ### Play and the warm game
 
@@ -520,16 +562,20 @@ first (`game.disconnect`, `game.stop`).
 
 ### The picture's size
 
-The panel never stretches the picture: it draws the newest frame at the
-frame's own aspect, letterboxed in the pane (`play::pane_size::letterbox`).
-For a game Studio started, the game renders at the pane's pixel size. The
-panel reports the pixels it has each frame (`Pairing.pane`,
-`play::pane_size::Fit`); once the size has held for 300 ms, `Play::drive_pane_size`
-sends `host.window.resize {width, height}` (clamped to 64..16384), once per
-size and game. Until a frame of the new size arrives, the old one stays
-letterboxed. A paused game, or one kept warm, shows its last frame with no
-line under it: no size, no rate, no "no new frame" (`ui::game_view::line`,
-`still`).
+Neither picture is ever stretched: each is drawn at the World pane's
+pixels (its points times the display scale), and a frame of another shape
+is letterboxed at its own aspect (`play::pane_size::letterbox`).
+
+| Picture | Drawn at | Lens |
+|---|---|---|
+| Edit (Studio's frame) | the pane's pixels, every frame (`viewport::target_px`) | the editor's vertical lens kept, wider panes show more at the sides (`level_frame::fit_aspect`) |
+| Render (the game's frame) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one stays letterboxed | the game is Hor+: the same vertical lens at any aspect |
+
+`view.stats`' `picture` gives the pane's pixels against the frame's
+(`pane`, `frame`, `shown`, both aspects and `letterboxed`;
+`pane_size::Drawn`). A paused game, or one kept warm, shows its last frame
+with no line under it: no size, no rate, no "no new frame"
+(`ui::game_view::line`, `still`).
 
 ### Input
 
@@ -626,7 +672,7 @@ the one the Edit view already trusts. It does not see objects that move
 
 ### In the viewport
 
-Run mission and Start round show the game in the World's own surface, where
+Walk here and Launch show the game in the World's own surface, where
 the map is: Studio owns the game process and embeds its picture, so there
 is no game window, Dock icon, menu bar, loading screen or Game panel to go
 to. Until the game's first frame in the level the World keeps Studio's frame
@@ -638,7 +684,7 @@ and a quiet line (`Preparing the live view of <level>…`, "No loading screens")
 | It never attaches to a stranger's game: a start with a connected game refuses | `Resolver::may_launch`; test `run_mission_never_attaches_to_a_strangers_game` |
 | No window, Dock icon or menu bar | `AppConfig::hidden`, `shell::owned_policy`; tests `an_embedded_launch_has_no_window_and_boots_the_level`, `an_embedded_game_has_no_dock_icon_and_no_menu`; the pad gate `NoStart` hides Start |
 | Its picture is the World's | `PlayUi::show_engine_picture`; test `the_game_picture_fills_the_world_and_stop_returns_the_map` |
-| **End test** and Stop return the World to the map, and the input to Studio; so does the game ending on its own | `Play::back_to_map`; test `stop_returns_the_world_to_the_map` |
+| Stop returns the World to the map, and the input to Studio; so does the game ending on its own | `Play::back_to_map`; test `stop_returns_the_world_to_the_map` |
 | Input goes to the game while the viewport holds it; Escape gives it back | ["Input"](#input) |
 
 The World's bar has no **Pop out**. The Game window below is reached only

@@ -24,9 +24,10 @@ fn the_world_source_follows_where_the_game_is() {
     assert!(v["game"].is_null());
     assert!(app.pairing.requests.is_empty(), "opening a map starts nothing");
 
-    // The live view asked for with no game shows the Draft and says nothing.
+    // The live view asked for with no game stays the game and says why:
+    // never the Draft in its place.
     let v = call(&mut api, &mut app, m::WORLD_SOURCE, json!({"source": "game"}));
-    assert_eq!((v["source"].as_str(), v["why"].is_null()), (Some("draft"), true), "{v}");
+    assert_eq!((v["source"].as_str(), v["why"].as_str()), (Some("game"), Some(crate::app::world::NO_GAME)), "{v}");
 
     game_on(&mut app, "example");
     let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
@@ -35,7 +36,7 @@ fn the_world_source_follows_where_the_game_is() {
 
     game_on(&mut app, "other");
     let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
-    assert_eq!(v["source"], "draft");
+    assert_eq!(v["source"], "game");
     assert_eq!(v["why"], "The live view is on other");
     // The game here was not started by this editor, so it is not brought.
     assert_eq!(v["bring"], false);

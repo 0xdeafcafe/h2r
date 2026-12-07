@@ -55,6 +55,16 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   A successful move or a change of scope clears the issue.
   A clear link reports
   an empty array. The pill shows the largest count. During reconnect, `link.elapsed_ms` counts from the drop.
+- **Walk here and Launch.** `game.play {mode: "walk", at?: [x,y,z]}` is
+  **Walk here**: the Spartan in the game at rest at `at` (default the
+  camera's ground point), facing the camera, the simulation mounted. It is
+  `REFUSED` until the game at rest is on this level. `game.play {mode:
+  "launch", variant?}` is **Launch**: a fresh start as a normal game. A
+  campaign mission takes no `variant`; any other level takes a game type's
+  or script's key or a `.h2variant` path, default the last chosen, else
+  Slayer. Both reply `{mode, requested}`, walk with `at` and launch with
+  the mode id in `variant` ([editor-play.md](../editor-play.md), "Walk here
+  and Launch").
 - **Playtest.** `game.play {}` queues F5 and reports the step for the
   window's published state: `launch`, `pair` (use the game running),
   `resume`, `reload` or `ask`. With a connected or reconnecting session F5
@@ -259,7 +269,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   and the window sends the view at its next frame. `eye`, `yaw` and
   `pitch` are `INVALID_PARAMS` for any mode but `free`, and so is a pitch
   beyond `render.view`'s limit; it is `REFUSED` while the editor has no
-  game of its own. `game.status` reports the choice as `camera`.
+  game of its own. `game.status` reports the choice as `camera`. Editor
+  is the default; outside Play the Render view takes Player back to
+  Editor at the next frame ([game-view.md](../game-view.md), "Cameras").
   `game.placement {to: "docked" | "window"}` pops the Game panel's
   picture out into Studio's Game window or snaps it back
   ([game-view.md](../game-view.md), "Pop out"). It answers
@@ -640,7 +652,19 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   second), `frames`, `dropped`, `size` and `fell_back` (why the surfaces
   are not used: the game's refusal or the surface Studio could not open;
   null on the surfaces) ([game-view.md](../game-view.md#frames)).
-  Reading it takes the newest frame, as `game.status` does.
+  Reading it takes the newest frame, as `game.status` does. `world` is
+  the World's `view` (`render` or `edit`), its `source` (`game` in the
+  Render view whatever happened to the game; `draft` in Edit), `why` no
+  new game frame comes, and `exited {code, signal, why, log, restarts}`
+  (null until the own game exits without Studio ending it) with
+  `restarts`, as `game.status` gives them
+  ([game-view.md](../game-view.md#when-the-game-exits)). `picture` is the
+  World's picture as last drawn, in pixels: the `pane`, the `frame` drawn
+  in it (Studio's target in Edit, the game's frame in Render), the
+  `shown` rectangle, `pane_aspect`, `frame_aspect` and `letterboxed` (a
+  frame of another shape, such as the old size during a resize, is
+  letterboxed, never stretched); null until a frame is drawn
+  ([game-view.md](../game-view.md#the-pictures-size)).
 - **Lighting.** `view.lighting {}` returns `{view, mode, views, modes,
   debug_modes}`. `view` is `render` (the default: the game's frame
   alone) or `edit` (the same frame with the editor's overlays). `mode` is

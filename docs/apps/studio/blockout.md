@@ -69,7 +69,7 @@ rows. Open **Face overrides** or **Checks** for per-face edits or measurements.
 
 ```text
 ┌ Viewport ───────────────────────────┬ Brush ──────────────────┐
-│ Start round  Find placements  More ▾│ Ramp                    │
+│ Walk here    Find placements  More ▾│ Ramp                    │
 │ Blockout   Brush · Box ▾   Cut brush│ Form        Solid       │
 │                                     │ Size        512 × 256   │
 │     Grid          Ramp and handles │ Material    Floor       │

@@ -64,9 +64,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_PLAY,
-        "Play the open document in the game (F5). With a session, focus or resume it; while it is starting or reconnecting the press is absorbed; with none, start this document's game or use the one running. A confirmation answers the current playtest prompt. Needs the window or --serve",
-        r#"{"confirm?":"send|cancel|load|open","prompt?":"integer"}"#,
-        r#"{"step":"launch|pair|resume|reload|ask","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
+        "Play the open level. mode walk is Walk here: the Spartan in the game at rest at at (default the camera's ground point), facing the camera, the simulation mounted; Stop returns to the editor camera behind him. mode launch is Launch: a fresh start of the level as a normal game, a campaign mission from its start, any other level in variant (a game type's or script's key or a .h2variant path; default the last chosen, else Slayer). With no mode: F5, focus or resume the session, or start this document's game; a confirmation answers the current playtest prompt. Needs the window or --serve",
+        r#"{"mode?":"walk|launch","at?":"[x,y,z] (walk)","variant?":"string (launch)","confirm?":"send|cancel|load|open","prompt?":"integer"}"#,
+        r#"{"mode?":"walk|launch","at?":"[x,y,z]|null","variant?":"string|null (the mode id launched)","requested?":"boolean","step?":"launch|pair|resume|reload|ask","ask?":"send|load","prompt?":"integer","place?":"{pos,yaw,pitch}","why?":"string","answer?":"cancel|open"}"#,
         "null",
     ),
     def(
@@ -194,6 +194,14 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(json!({ "requested": true }))
         }
         m::GAME_PLAY => {
+            match p.opt_str("mode")? {
+                Some("walk") => return walk(app, p),
+                Some("launch") => return launch(app, p),
+                Some(other) => {
+                    return Err(err(code::INVALID_PARAMS, format!("mode is walk or launch, not {other}")));
+                }
+                None => {}
+            }
             let (_, link) = need_window(app)?;
             if let Some(why) = Request::Play.refusal(link) {
                 return Err(err(code::REFUSED, why));
@@ -414,6 +422,52 @@ pub(super) fn link_status(app: &App) -> Result<Value, RpcError> {
         status["link"]["elapsed_ms"] = json!(since.elapsed().as_millis());
     }
     Ok(status)
+}
+
+/// `game.play {mode: "walk", at?}`: **Walk here**, the Spartan in the game
+/// at rest at `at` (else the camera's ground point), facing the camera.
+fn walk(app: &mut App, p: &P) -> Reply {
+    let at = p.opt_vec3("at")?;
+    if !matches!(app.game_at(), crate::app::world::GameAt::Here) {
+        return Err(err(code::REFUSED, "wait until the live view of the level is ready"));
+    }
+    enqueue(app, Request::WalkHere(at))?;
+    Ok(json!({"mode": "walk", "at": at, "requested": true}))
+}
+
+/// The level's kind, from its header: campaign, multiplayer or neither.
+fn level_kind(app: &App) -> Option<map::CacheType> {
+    app.session.source().and_then(|source| source.open().ok()).map(|map| map.header().cache_type)
+}
+
+/// `game.play {mode: "launch", variant?}`: **Launch**, a fresh start of the
+/// level as a normal game. A campaign mission starts from its start and
+/// takes no variant; any other level starts in `variant` (a game type's or
+/// script's key, or a `.h2variant` path), else the last one chosen, else
+/// Slayer, which the document keeps.
+fn launch(app: &mut App, p: &P) -> Reply {
+    use crate::play::mode::Mode;
+    let variant = p.opt_str("variant")?;
+    let document = app.session.map_name().map(str::to_owned)
+        .ok_or_else(|| err(code::REFUSED, "open a scenario first"))?;
+    if level_kind(app) == Some(map::CacheType::Campaign) {
+        if variant.is_some() {
+            return Err(err(code::INVALID_PARAMS, "a campaign mission starts from its start and takes no variant"));
+        }
+        enqueue(app, Request::Launch(None))?;
+        return Ok(json!({"mode": "launch", "variant": null, "requested": true}));
+    }
+    let mode = match variant {
+        Some(v) if v.to_ascii_lowercase().ends_with(".h2variant") => Mode::Variant(v.into()),
+        Some(v) => Mode::from_params(None, Some(v), None)
+            .map_err(|why| err(code::INVALID_PARAMS, why))?
+            .unwrap_or_default(),
+        None => app.pairing.modes.launch_mode(&document),
+    };
+    let text = mode.variant_text().map_err(|why| err(code::REFUSED, why))?;
+    enqueue(app, Request::Launch(text))?;
+    app.pairing.modes.set(&document, mode.clone());
+    Ok(json!({"mode": "launch", "variant": mode.id(), "requested": true}))
 }
 
 pub(super) fn enqueue(app: &mut App, req: Request) -> Reply {

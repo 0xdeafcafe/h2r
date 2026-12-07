@@ -893,6 +893,7 @@ pub struct App {
     pub level_gaps: Vec<String>,
     /// The World's view: Render (the game's frame alone, the default) or
     /// Edit (the same frame with the editor's overlays; `app::world_view`).
+    /// Set through [`Self::set_world_view`] only.
     pub world_view: world_view::WorldView,
     /// The placements `tag.uses highlight` outlines in the viewport
     /// (a square on the ground each), until the next highlight or
@@ -1397,6 +1398,10 @@ impl App {
     /// Puts the lens setting on the World camera (once a frame, so a pose
     /// an agent or a framing gave keeps the editor's lens).
     pub(crate) fn apply_camera_lens(&mut self) {
+        // The flight out of the Spartan's head blends its own lens.
+        if self.pairing.flight.is_some() {
+            return;
+        }
         let fov = self.camera_fov;
         crate::camera::apply_lens(self.session.camera_mut(), fov);
     }
@@ -1516,6 +1521,7 @@ impl App {
             return;
         }
         self.run(action);
+        self.world_mode_sync();
     }
 
     /// Answer the unsaved-changes prompt. With the edits saved or
@@ -1692,14 +1698,9 @@ impl App {
                     self.error(why);
                 }
             }
-            Action::SetWorldView(view) => {
-                self.world_view = view;
-                // Render is the running game's picture, Edit Studio's
-                // own: the switch is instant, the game stays booted.
-                if !self.pairing.input.captured() {
-                    self.frame.world.asked = world::Source::of_view(view, self.pairing.live_world);
-                }
-            }
+            // Render is the running game's picture, Edit Studio's own: the
+            // switch is instant, the game stays booted.
+            Action::SetWorldView(view) => self.set_world_view(view),
             Action::NewMap { title, kind, template } => {
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)

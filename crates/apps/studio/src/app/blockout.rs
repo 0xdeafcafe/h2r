@@ -862,10 +862,10 @@ impl App {
         } else {
             self.blockout.drag = None;
         }
-        if self.blockout.on != on {
-            self.frame.world.asked = if on { super::world::Source::Draft } else { super::world::Source::Game };
-        }
         self.blockout.on = on;
+        // Block-out's drafts are Studio's own frame: the picker goes to
+        // Edit, and back when it ends.
+        self.world_mode_sync();
         Ok(())
     }
 
