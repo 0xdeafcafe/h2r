@@ -25,7 +25,7 @@ use level_packs::lightmap_bundle::{
 };
 use level_packs::texture_pack::{self as tp, Curve, Pack};
 use light_bake::level::{DrawnTri, LevelKey, LevelReceivers, LevelSource, LevelSun, MaterialTag, OpenLevel, WorldPage};
-use light_bake::receivers::{Mesh, MeshTri, Vertex};
+use light_bake::receivers::{MeshTri, Vertex};
 use light_bake::{Material, PageSpec, V3};
 
 /// Half a per-vertex quad's side, world units: a quad stands for its
