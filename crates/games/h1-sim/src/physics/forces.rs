@@ -368,7 +368,7 @@ pub(super) fn antigravity(
     inp: &Powered,
     r: &mut Record,
     world: &mut dyn World,
-) {
+) -> bool {
     let [strength, _offset, height, damp, k1, k0] = pp.antigravity;
     let reach = ld(height) + ld(point.radius);
     let delta = DOWN.map(|c| st(reach * ld(c)));
