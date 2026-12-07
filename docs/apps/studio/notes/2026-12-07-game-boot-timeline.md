@@ -126,7 +126,7 @@ before them 1 to 2 s; this is the number still to measure there with the
   first frame, for the table above (the lab, `h2 lab run --serve`).
 - Store-levels finishing runs intermittently on this machine's data
   (stamp pending after a run that did not finish it); worth its own look.
-- `lighting rebuild: 88 steps ... running in the background` starts right
+- `lighting rebuild: 88 steps ... running in the background` started right
   after the level loads in every run, and `halo3_*` imports come "imported
   first" with it. It competes with the first frames the same way the nav
   worker did; deferring it to the first Lighting edit is the next candidate.

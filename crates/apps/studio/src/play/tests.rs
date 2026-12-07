@@ -516,6 +516,30 @@ fn waiting_for_a_missing_local_player_expires() {
     assert!(game.calls(agent_proto::editor::method::FOCUS).is_empty());
 }
 
+/// A level still loading is not a player that never came: the wait counts
+/// from gameplay, and its expiry leaves the game running and says so.
+#[test]
+fn the_spawn_wait_does_not_run_while_the_level_loads() {
+    let (_t, game, mut app, mut play) = paired("spawn-loading", "example", SessionKind::Local);
+    until(&mut play, &mut app, "a status", |p, _| p.status.is_some());
+    app.pairing.shown = None;
+    play.waiting = Waiting::Launch;
+    play.pending_spawn = Some(Destination::Position([4.0, 5.0, 6.0]));
+    play.status.as_mut().unwrap().at.phase = Phase::Loading;
+    play.spawn_deadline = Some(Instant::now());
+    play.maybe_spawn(&mut app);
+    assert_eq!(play.waiting, Waiting::Launch, "a loading level expired the wait");
+    assert!(play.pending_spawn.is_some());
+    assert!(play.spawn_deadline.unwrap() > Instant::now());
+    assert!(game.calls(agent_proto::sim::method::STATE_SET).is_empty());
+    play.status.as_mut().unwrap().at.phase = Phase::Gameplay;
+    play.spawn_deadline = Some(Instant::now());
+    play.maybe_spawn(&mut app);
+    assert_eq!(play.waiting, Waiting::Idle);
+    assert!(app.status().unwrap().text().contains("the game keeps running"));
+    assert!(play.is_paired(), "a timeout ended the link");
+}
+
 #[test]
 fn pause_step_and_resume_hold_control_only_while_needed() {
     let (_t, game, mut app, mut play) = paired("pause", "example", SessionKind::Local);

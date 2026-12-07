@@ -1012,6 +1012,7 @@ impl Play {
             size: self.world_size,
             hold: std::mem::take(&mut app.pairing.hold_next),
             walkthrough: false,
+            audio: app.pairing.game_audio,
             film: None,
         })
     }
@@ -1159,6 +1160,27 @@ impl Play {
     fn mount(&mut self, app: &mut App, on: bool) {
         app.pairing.held = !on;
         self.call(SIM_MOUNT, json!({"mounted": on}), Purpose::Control("mount"));
+    }
+
+    /// The "Game audio" setting (the Game menu's, `game.settings
+    /// {game_audio}`): whether the own game opens the audio device. The
+    /// device is opened at boot, so a game at rest (or kept warm) is ended
+    /// and starts again on the open map with the new flag; a game being
+    /// played, or still booting, keeps its sound until the next start.
+    pub fn set_game_audio(&mut self, app: &mut App, on: bool) {
+        if app.pairing.game_audio == on {
+            return;
+        }
+        app.pairing.game_audio = on;
+        let state = if on { "on" } else { "off" };
+        let resting = self.child.is_some() && matches!(app.pairing.play_state, PlayState::Idle | PlayState::Warm);
+        if resting {
+            app.info(format!("Game audio {state}: the live view starts again"));
+            self.release_game(app, WarmEvent::Release);
+            self.rest_tried = None;
+        } else {
+            app.info(format!("Game audio {state}: from the next start of the game"));
+        }
     }
 
     /// Once a frame: the open map's game boots at rest in the background, so
@@ -1612,6 +1634,7 @@ impl Play {
                         }
                     }
                 }
+                Request::GameAudio(on) => self.set_game_audio(app, on),
                 Request::StartOwn | Request::StartWalkthrough | Request::StartOwnVariant(_) => {
                     app.pairing.hold_next = false;
                     let started = match &r {
@@ -2262,13 +2285,20 @@ impl Play {
         if self.waiting == Waiting::Reload || !self.is_paired() {
             return;
         }
+        // The wait counts from the level's gameplay: a level still loading
+        // (the first load of a map outlasts the wait) is not a player that
+        // never came.
+        let loaded = self.status.as_ref().is_some_and(|s| s.at.phase == Phase::Gameplay);
+        if !loaded {
+            self.spawn_deadline = Some(Instant::now() + SPAWN_WAIT);
+        }
         let deadline = *self
             .spawn_deadline
             .get_or_insert_with(|| Instant::now() + SPAWN_WAIT);
         if Instant::now() >= deadline {
             self.abandon_spawn(
                 app,
-                "timed out waiting for the local player to reach the chosen spawn",
+                "timed out waiting for the local player to reach the chosen spawn; the game keeps running",
             );
             return;
         }
@@ -2287,10 +2317,14 @@ impl Play {
             self.abandon_spawn(app, &format!("moving the local player needs {missing}"));
             return;
         }
+        let at_rest = app.pairing.held;
         let Some(s) = &self.status else { return };
+        // A game at rest (the simulation unmounted) ticks no more: the tick
+        // gates would wait for a count that never comes. The move needs the
+        // local player, which the gates below check.
+        let ticked = at_rest || (s.at.map_ticks >= SPAWN_AFTER_TICKS && s.at.ticks >= self.spawn_after_tick);
         if s.at.phase != Phase::Gameplay
-            || s.at.map_ticks < SPAWN_AFTER_TICKS
-            || s.at.ticks < self.spawn_after_tick
+            || !ticked
             || self.session.is_none()
             || !self.edits.journal_ready
             || self.map_match(app) != MapMatch::Same

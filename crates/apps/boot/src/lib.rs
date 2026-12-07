@@ -1105,6 +1105,10 @@ fn run_configured(
     // bots, which the unmounted simulation does not run, and the worker
     // starved the level's own load (docs/apps/studio/notes/2026-12-07-game-boot-timeline.md).
     let nav_at_mount = game::sim_mount::defers_bot_nav(game::level_boot::editor(), game::level_boot::hold_requested(), editor_request.is_some());
+    if nav_at_mount {
+        // The lighting rebuild's scan and bakes wait for Play the same way.
+        game::auto_rebake::wait_for_play();
+    }
     let _nav_worker = if let (true, Some(vfs), None) = (core.bots_on, k.vfs(), &sim_mode) {
         if nav_at_mount {
             let (data_root, first) = (opts.data_root.clone(), level_name.clone());
