@@ -50,6 +50,22 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 pub struct DepthBits {
     pipeline: wgpu::ComputePipeline,
     layout: wgpu::BindGroupLayout,
+    /// The words buffer, params and group of the last [`KEPT`] conversions
+    /// by depth texture and region, newest last: a light's shadow map
+    /// frozen each frame from the same target makes none again.
+    kept: std::sync::Mutex<Vec<Kept>>,
+}
+
+/// Conversions [`DepthBits`] keeps the buffers and group of.
+pub const KEPT: usize = 8;
+
+/// One kept conversion: its key (the depth texture and the region's size)
+/// and what it binds. The params are the key's alone, written once.
+struct Kept {
+    depth: wgpu::Texture,
+    size: (u32, u32),
+    words: wgpu::Buffer,
+    bind: wgpu::BindGroup,
 }
 
 impl DepthBits {
@@ -120,7 +136,7 @@ impl DepthBits {
             compilation_options: Default::default(),
             cache: None,
         });
-        Self { pipeline, layout }
+        Self { pipeline, layout, kept: std::sync::Mutex::new(Vec::new()) }
     }
 
     /// Records into `encoder` the conversion of `depth` (a single-sample
@@ -189,6 +205,50 @@ impl DepthBits {
         let size = (out.width(), out.height());
         let (w, h) = (size.0.max(1), size.1.max(1));
         let row_bytes = (w * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let (words, bind) = {
+            let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+            let k = match kept.iter().position(|k| &k.depth == depth && k.size == (w, h)) {
+                Some(at) => kept.remove(at),
+                None => {
+                    let (words, bind) = self.made(device, queue, depth, (w, h), row_bytes);
+                    if kept.len() == KEPT {
+                        kept.remove(0);
+                    }
+                    Kept { depth: depth.clone(), size: (w, h), words, bind }
+                }
+            };
+            let pair = (k.words.clone(), k.bind.clone());
+            kept.push(k);
+            pair
+        };
+        {
+            crate::churn::side_pass();
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("gfx depth bits"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&self.pipeline);
+            pass.set_bind_group(0, &bind, &[]);
+            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
+        }
+        self.copy_out(encoder, &words, out, (w, h), row_bytes);
+    }
+
+    /// Conversions kept ([`KEPT`] at most).
+    pub fn kept(&self) -> usize {
+        self.kept.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
+    /// The words buffer and group of a conversion of `depth`'s top-left
+    /// `w` by `h`, its params written.
+    fn made(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        depth: &wgpu::Texture,
+        (w, h): (u32, u32),
+        row_bytes: u32,
+    ) -> (wgpu::Buffer, wgpu::BindGroup) {
         let words = crate::churn::create_buffer(
             device,
             &wgpu::BufferDescriptor {
@@ -241,7 +301,7 @@ impl DepthBits {
             });
             dummy.create_view(&Default::default())
         };
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind = crate::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
             label: Some("gfx depth bits"),
             layout: &self.layout,
             entries: &[
@@ -263,19 +323,15 @@ impl DepthBits {
                 },
             ],
         });
-        {
-            crate::churn::side_pass();
-            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("gfx depth bits"),
-                timestamp_writes: None,
-            });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_bind_group(0, &bind, &[]);
-            pass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
-        }
+        (words, bind)
+    }
+
+    /// Copies the converted `words` (`row_bytes` a row) into `out`'s
+    /// top-left `w` by `h`.
+    fn copy_out(&self, encoder: &mut wgpu::CommandEncoder, words: &wgpu::Buffer, out: &wgpu::Texture, (w, h): (u32, u32), row_bytes: u32) {
         encoder.copy_buffer_to_texture(
             wgpu::TexelCopyBufferInfo {
-                buffer: &words,
+                buffer: words,
                 layout: wgpu::TexelCopyBufferLayout {
                     offset: 0,
                     bytes_per_row: Some(row_bytes),

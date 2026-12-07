@@ -149,7 +149,8 @@ pub(super) fn bake(
     let laid = open.receivers(&drawn, tags);
     warnings.extend(laid.notes.iter().cloned());
     let level_suns = open.suns();
-    let (placed_lights, light_names) = disc::placed_lights(map, files, bsp_index, &mut warnings)?;
+    let disc::Placed { lights: placed_lights, names: light_names, colours: light_colours } =
+        disc::placed_lights(map, files, bsp_index, &mut warnings)?;
     let sources = Sources {
         suns: level_suns.iter().map(|s| SunLight { direction: s.direction, sky: 0 }).collect(),
         cluster_sky: vec![Some(0); bsp.clusters.len()],
@@ -157,6 +158,7 @@ pub(super) fn bake(
         lights: placed_lights,
         glows,
         definitions: light_names.len() as u32,
+        light_colours,
     };
     let sun_ids: Vec<(usize, usize)> = (0..level_suns.len()).map(|k| (0, k)).collect();
     let target = |page: u32, uv: [f32; 2], n: super::V3| open.target(page, uv, n);
@@ -242,6 +244,7 @@ pub(super) fn bake(
             texel_sky: &texel_sky,
         }),
         fill: Some(&fill),
+        receivers_cache: Some(&dir),
     };
     let baked = light_bake::bake_bsp(&bake_input, tier, b.memory, device, queue, Some((&transport, &solved)))
         .with_context(|| format!("{name} BSP {bsp_index}"))?;

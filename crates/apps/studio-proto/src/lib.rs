@@ -211,6 +211,8 @@ pub mod method {
     pub const CLOUDS_SET: &str = "clouds.set";
     // The tuned cloud layer written into the map's `content/sky` item.
     pub const CLOUDS_SAVE: &str = "clouds.save";
+    // The tuned sky light and atmosphere written into the map's `sky-light` item.
+    pub const SKY_LIGHT_SAVE: &str = "sky_light.save";
     // The Light lens's dials (api/world.rs; docs/apps/studio/light-lens.md): every
     // `render.param` of the paired game, grouped, read and set live.
     pub const LIGHT_PARAMS: &str = "light.params";

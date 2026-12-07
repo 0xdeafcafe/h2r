@@ -43,9 +43,15 @@ impl EyeViews {
     /// The block's size in bytes.
     pub const SIZE: u64 = (2 * VIEW_CONSTANTS * 16) as u64;
 
-    /// The eyes' view registers as each eye's walk would have given them.
+    /// The eyes' view registers as each eye's walk would have given them
+    /// (`program::frame_vertex`: the screen-texel mapping moved by the
+    /// eye's half-pixel shift, `program::shift_screen_texels`).
     pub fn of(eyes: [&ViewInputs; 2]) -> Self {
-        Self([eyes[0].constants, eyes[1].constants])
+        Self(eyes.map(|v| {
+            let mut c = v.constants;
+            crate::program::shift_screen_texels(&mut c, crate::program::target_shift(v.guest_size, v.size));
+            c
+        }))
     }
 
     /// The uniform's bytes: the WGSL layout (`array<array<vec4f, 18>, 2>`)

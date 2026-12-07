@@ -170,6 +170,47 @@ pub struct SkyClouds {
     /// Read only for an item that lists painted layers.
     pub blend_low_deg: f32,
     pub blend_high_deg: f32,
+    /// The shape from the painted layer, 0 to 1: the share of the cloud
+    /// that is the sky's painted cloud layers (the ones
+    /// [`PAINTED_KEY`] lists, captured into the clouds' paint cube) extruded
+    /// up the slab, against the procedural weather's. Over a sky whose
+    /// painted layers draw nothing this frame the procedural weather stays
+    /// (docs/engine/native-render/post/clouds.md, "The painted shape").
+    pub paint_shape: f32,
+    /// A typical painted cloud's opacity, 0.02 to 0.95: the column opacity
+    /// where the painted value is the painting's mean over its cloud.
+    pub paint_mean: f32,
+    /// How far the opacity spreads from [`Self::paint_mean`], 0 to 1: at 1
+    /// the brightest painted patches are opaque and the thin edges run to
+    /// nothing; at 0 every painted cloud is the mean.
+    pub paint_spread: f32,
+    /// The painted value's gain before the opacity, 0.1 to 4: above 1 more
+    /// of the painting reads dense.
+    pub paint_gain: f32,
+    /// How much the painting's own fine texture (its value over its blurred
+    /// value) carves the edges and the insides, 0 to 2.
+    pub paint_detail: f32,
+    /// How much a column's top follows its opacity, 0 to 1: at 0 every
+    /// painted column fills the slab; at 1 a thin one rises to 0.3 of it
+    /// and a dense one to all of it. The blurred painting's opacity sets
+    /// it, so the tops are domed banks, not the fine texture's needles.
+    pub paint_height: f32,
+    /// How much the painted density follows the elevation's sine from the
+    /// map's origin, 0 to 1: at 1 the painting's opacity holds at every
+    /// elevation (a slant ray's longer path through the slab taken out);
+    /// at 0 the slab's own depth, denser towards the horizon.
+    pub paint_slant: f32,
+    /// The share of the painting's cloud, its faintest, that is clear, 0
+    /// to 0.3 (times [`Self::paint_spread`]): gaps inside the painted
+    /// banks, whatever the painting's own histogram.
+    pub paint_clear_share: f32,
+    /// The share of the painting's cloud, its brightest, that is opaque, 0
+    /// to 0.3 (times [`Self::paint_spread`]).
+    pub paint_opaque_share: f32,
+    /// The painting's full-resolution grain over the half-resolution
+    /// cloud at the composite, 0 to 2: the cloud's opacity times the
+    /// painting's value over its blurred value to this power. 0 is off.
+    pub paint_grain: f32,
 }
 
 impl Default for SkyClouds {
@@ -224,6 +265,16 @@ impl Default for SkyClouds {
             lit_tone: [0.88, 0.9, 0.91],
             blend_low_deg: 15.0,
             blend_high_deg: 30.0,
+            paint_shape: 0.0,
+            paint_mean: 0.35,
+            paint_spread: 1.0,
+            paint_gain: 1.0,
+            paint_detail: 0.5,
+            paint_height: 0.6,
+            paint_slant: 1.0,
+            paint_clear_share: 0.1,
+            paint_opaque_share: 0.05,
+            paint_grain: 0.0,
         }
     }
 }
@@ -278,6 +329,10 @@ impl SkyClouds {
             ("contrast", self.contrast),
             ("paint", self.paint),
             ("side", self.side),
+            ("paint_shape", self.paint_shape),
+            ("paint_spread", self.paint_spread),
+            ("paint_height", self.paint_height),
+            ("paint_slant", self.paint_slant),
         ];
         for (name, v) in unit {
             if !(0.0..=1.0).contains(&v) {
@@ -299,6 +354,12 @@ impl SkyClouds {
             ("opacity", self.opacity, 0.0, 0.95),
             ("blend_low_deg", self.blend_low_deg, 0.0, 90.0),
             ("blend_high_deg", self.blend_high_deg, 0.0, 90.0),
+            ("paint_mean", self.paint_mean, 0.02, 0.95),
+            ("paint_gain", self.paint_gain, 0.1, 4.0),
+            ("paint_detail", self.paint_detail, 0.0, 2.0),
+            ("paint_clear_share", self.paint_clear_share, 0.0, 0.3),
+            ("paint_opaque_share", self.paint_opaque_share, 0.0, 0.3),
+            ("paint_grain", self.paint_grain, 0.0, 2.0),
         ];
         for (name, v, lo, hi) in ranged {
             if !(lo..=hi).contains(&v) {
@@ -424,6 +485,16 @@ impl SkyClouds {
             "lit_tone.b" => &mut self.lit_tone[2],
             "blend_low_deg" => &mut self.blend_low_deg,
             "blend_high_deg" => &mut self.blend_high_deg,
+            "paint_shape" => &mut self.paint_shape,
+            "paint_mean" => &mut self.paint_mean,
+            "paint_spread" => &mut self.paint_spread,
+            "paint_gain" => &mut self.paint_gain,
+            "paint_detail" => &mut self.paint_detail,
+            "paint_height" => &mut self.paint_height,
+            "paint_slant" => &mut self.paint_slant,
+            "paint_clear_share" => &mut self.paint_clear_share,
+            "paint_opaque_share" => &mut self.paint_opaque_share,
+            "paint_grain" => &mut self.paint_grain,
             _ => return None,
         })
     }
@@ -505,6 +576,16 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("lit_tone.b", "the painted lit tone, blue"),
     ("blend_low_deg", "the painted layer alone below this elevation, degrees"),
     ("blend_high_deg", "the volumetric layer alone above this elevation, degrees"),
+    ("paint_shape", "the shape from the painted cloud layers (1) or the procedural weather (0)"),
+    ("paint_mean", "a typical painted cloud's opacity, 0.02 to 0.95"),
+    ("paint_spread", "the opacity's spread from the mean: opaque cores, clear edges, 0 to 1"),
+    ("paint_gain", "the painted value's gain before the opacity, 0.1 to 4"),
+    ("paint_detail", "the painting's fine texture carving the cloud, 0 to 2"),
+    ("paint_height", "how much a painted column's top follows its opacity, 0 to 1"),
+    ("paint_slant", "how much the painted density follows the elevation's sine (opacity held at every angle), 0 to 1"),
+    ("paint_clear_share", "the faintest share of the painted cloud that is clear, 0 to 0.3"),
+    ("paint_opaque_share", "the brightest share of the painted cloud that is opaque, 0 to 0.3"),
+    ("paint_grain", "the painting's full-resolution grain at the composite, 0 (off) to 2"),
 ];
 
 /// The layer of the map loaded now; `None`: the map has no clouds.
@@ -840,6 +921,33 @@ mod tests {
         assert!(SkyClouds::parse("blend_low_deg: 40\n").unwrap_err().contains("blend_low_deg"));
         let c = SkyClouds::parse("softness: 0.9\nopacity: 0.3\npaint: 1\nblend_low_deg: 10\nblend_high_deg: 25\n").unwrap();
         assert_eq!((c.softness, c.opacity, c.paint, c.blend_low_deg, c.blend_high_deg), (0.9, 0.3, 1.0, 10.0, 25.0));
+    }
+
+    /// The painted shape's fields: off by default, each refused by name
+    /// out of its range, and read from an item.
+    #[test]
+    fn the_painted_shape_fields_are_checked() {
+        let d = SkyClouds::default();
+        assert_eq!((d.paint_shape, d.paint_mean, d.paint_spread), (0.0, 0.35, 1.0), "off by default; a veil 65% clear");
+        assert_eq!((d.paint_slant, d.paint_clear_share, d.paint_opaque_share, d.paint_grain), (1.0, 0.1, 0.05, 0.0), "opacity held at every angle; grain off");
+        for bad in [
+            "paint_shape: 1.2",
+            "paint_mean: 0.0",
+            "paint_mean: 0.99",
+            "paint_spread: -0.1",
+            "paint_gain: 0.0",
+            "paint_detail: 3",
+            "paint_height: 2",
+            "paint_slant: 1.5",
+            "paint_clear_share: 0.4",
+            "paint_opaque_share: -0.1",
+            "paint_grain: 3",
+        ] {
+            let name = bad.split(':').next().unwrap();
+            assert!(SkyClouds::parse(&format!("{bad}\n")).unwrap_err().contains(name), "{bad}");
+        }
+        let c = SkyClouds::parse("paint_shape: 1\npaint_mean: 0.3\npaint_gain: 1.5\npaint_height: 0.8\n").unwrap();
+        assert_eq!((c.paint_shape, c.paint_gain, c.paint_height), (1.0, 1.5, 0.8));
     }
 
     #[test]
