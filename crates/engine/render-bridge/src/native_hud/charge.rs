@@ -1,5 +1,5 @@
 //! The HUD's weapon charge meter for games whose weapons charge
-//! (docs/games/h3/hud.md, "The laser"): the Spartan laser's charge amount,
+//! (docs/games/h3/hud.md, "Meters"): the Spartan laser's charge amount,
 //! answered through the walk's seam ([`super::seam`]) from the unit's held
 //! weapon ([`sim_objects::hud_aux::charge_of`]). The engine names no game: a
 //! converted HUD asks for it by one input byte Halo 2's own HUD never uses.
