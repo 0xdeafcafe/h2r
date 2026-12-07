@@ -265,6 +265,10 @@ blocks, with Goals counting the netgame flags block. Starting points and
 Goals show their counts alone. A failed read shows **Unavailable** in its
 row. Each opening takes the latest published counts.
 
+Studio's Forge mode shows the same numbers: `forge::budget_of` is the function
+`Session::budget_for` calls, and Studio calls it over the open map's block
+counts (the object pool is the running game's).
+
 The budget is a count, as Halo 3's is a counter
 ([forge-editing.md](forge-editing.md), "The object menu"). Moving,
 turning and setting a field of an own entry costs nothing; removing

@@ -23,6 +23,7 @@ mod things;
 pub mod tool;
 
 pub use budget::{Binds, Budget, noun};
+pub use session::budget::{block_count, budget_of};
 pub use files::load_prefabs;
 pub use forge_doc::{BlockKind, Endpoint, OpId, TagKey, Value};
 pub use forge_doc::{GroundClass, GroundLabel, GroundRecipe, Label, MIN_GROUP_MEMBERS, Prefab};

@@ -64,3 +64,108 @@ fn the_mode_edits_the_variant_never_the_scenario_and_save_and_export_read_back()
     call(&mut api, &mut app, m::SCENARIO_DELETE, json!({ "block": "starting_locations", "index": 1 }));
     assert!(app.session.is_dirty());
 }
+
+fn ops(app: &App) -> Vec<forge_doc::Op> {
+    app.forge_variants.open.as_ref().unwrap().doc.ops.clone()
+}
+
+#[test]
+fn a_drag_of_a_base_entry_is_a_move_with_its_print_and_is_taken_back_with_the_mode() {
+    let t = Temp::new("forge-mode-gizmo");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    app.session.select(Some((BlockKind::StartingLocations, 0)));
+    let start = app.session.selected_transform().unwrap();
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    let to = [start.position[0] + 5.0, start.position[1], start.position[2]];
+    app.dispatch(Action::GestureSet { position: to, ypr: start.ypr() });
+    app.dispatch(Action::EndGesture);
+    // The variant holds a move of the base entry, with a print the map's own
+    // data gave; the drag stays shown over the map.
+    let made = ops(&app);
+    assert_eq!(made.len(), 1);
+    let forge_doc::Edit::Entry(forge_doc::EntryOp::Set { target, write }) = &made[0].edit else {
+        panic!("{:?}", made[0].edit)
+    };
+    assert_eq!(target.identity(), forge_doc::Endpoint::base(BlockKind::StartingLocations, 0));
+    assert!(target.print().is_some());
+    assert_eq!(write.field, "position");
+    assert_eq!(app.session.selected_transform().unwrap().position, to);
+    // Undo takes the display back with the variant, and Redo returns both.
+    app.dispatch(Action::Undo);
+    assert!(ops(&app).is_empty());
+    assert_eq!(app.session.selected_transform().unwrap().position, start.position);
+    app.dispatch(Action::Redo);
+    assert_eq!(ops(&app).len(), 1);
+    assert_eq!(app.session.selected_transform().unwrap().position, to);
+    // Off, the scenario is as it was; the variant keeps the move.
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": false }));
+    assert_eq!(app.session.selected_transform().unwrap().position, start.position);
+    assert!(!app.session.is_dirty());
+    assert_eq!(ops(&app).len(), 1);
+}
+
+#[test]
+fn spawns_and_goals_are_entries_of_the_variant_and_a_property_is_checked_by_its_block() {
+    use crate::app::forge_variants::{ForgeAction, props};
+    use forge_doc::{Endpoint, OpId, Property, SpawnWeight};
+    let t = Temp::new("forge-mode-markers");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    let goals = call(&mut api, &mut app, m::FORGE_PALETTE, json!({ "category": "goals" }));
+    let keys: Vec<&str> = goals["rows"].as_array().unwrap().iter().filter_map(|r| r["marker"].as_str()).collect();
+    for want in ["flag-spawn", "bomb-spawn", "hill", "territory", "oddball-spawn"] {
+        assert!(keys.contains(&want), "{want} in {keys:?}");
+    }
+    let spawns = call(&mut api, &mut app, m::FORGE_PALETTE, json!({ "category": "spawns" }));
+    assert_eq!(spawns["rows"][0]["marker"], "spawn");
+    for (marker, at) in [("spawn", [1, 2, 3]), ("oddball-spawn", [4, 5, 6]), ("territory", [7, 8, 9])] {
+        call(&mut api, &mut app, m::FORGE_VARIANT_PLACE, json!({ "marker": marker, "at": at }));
+    }
+    let state = call(&mut api, &mut app, m::FORGE_MODE, json!({}));
+    assert_eq!((state["budget"]["spawns"].as_u64(), state["budget"]["goals"].as_u64()), (Some(1), Some(2)));
+    let read = call(&mut api, &mut app, m::FORGE_VARIANT_READ, json!({}));
+    assert_eq!(read["things"][1]["block"], "netgame_flags");
+    let kind = read["things"][1]["fields"].as_array().unwrap().iter().find(|f| f["field"] == "type").unwrap();
+    assert_eq!(kind["value"], 4, "the oddball spawn's flag type");
+    // A weight is a starting point's: the spawn takes it, a goal refuses it.
+    let set = |app: &mut App, target: &str, property| {
+        app.perform(Action::Forge(ForgeAction::SetProperty { target: target.into(), property }), true)
+    };
+    let high = Property::Weight(Some(SpawnWeight::High));
+    set(&mut app, "added:1", high).unwrap();
+    let doc = app.forge_variants.open.as_ref().unwrap().doc.clone();
+    assert_eq!(props(&doc, Endpoint::Added(OpId(1))).weight, Some(SpawnWeight::High));
+    assert!(set(&mut app, "added:2", high).is_err(), "a goal has no spawn weight");
+    assert_eq!(ops(&app).len(), doc.ops.len(), "a refused property adds no op");
+    // A base entry's property needs the print the map's own data gives.
+    set(&mut app, "base:starting_locations:0", Property::Weight(Some(SpawnWeight::Low))).unwrap();
+    assert!(matches!(
+        &ops(&app).last().unwrap().edit,
+        forge_doc::Edit::Entry(forge_doc::EntryOp::Property { target, .. }) if target.print().is_some()
+    ));
+}
+
+#[test]
+fn the_budget_is_the_games_per_block_count_over_the_maps_own_blocks() {
+    let t = Temp::new("forge-mode-budget");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let on = call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    let before = on["blocks"].as_array().unwrap().iter().find(|b| b["block"] == "netgame_equipment").cloned().unwrap();
+    assert_eq!(before["limit"], 255, "the engine's count, as Session::budget_for has it");
+    let base = app.session.scenario().unwrap().block(BlockKind::NetgameEquipment).len() as u64;
+    assert_eq!(before["left"].as_u64(), Some(255 - base));
+    // The same function answers for the document the game's session holds,
+    // and a pool smaller than the block's room binds.
+    let open = app.forge_variants.open.as_ref().unwrap();
+    let mut limits = forge_doc::Limits::default();
+    limits.base_counts.insert(BlockKind::NetgameEquipment, base as u32);
+    let left = forge::budget_of(&open.doc, &limits, BlockKind::NetgameEquipment, None).unwrap();
+    assert_eq!(u64::from(left.left), before["left"].as_u64().unwrap());
+    let pooled = forge::budget_of(&open.doc, &limits, BlockKind::NetgameEquipment, Some((4, 0))).unwrap();
+    assert_eq!(pooled.limit, 255, "an item spawner has no object palette, so no pool binds it");
+    let crates = forge::budget_of(&open.doc, &limits, BlockKind::Crates, Some((4, 0))).unwrap();
+    assert_eq!((crates.left, crates.binds), (4, forge::Binds::Session));
+}

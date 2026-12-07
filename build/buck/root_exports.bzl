@@ -134,6 +134,7 @@ def root_exports():
             "content/halo1/cards/sidewinder.card.yaml",
             "content/halo1/cards/timberland.card.yaml",
             "content/halo1/cards/wizard.card.yaml",
+            "content/halo1/cards/yoyorast_island_v2.card.yaml",
             "content/halo1/convert/halo1.convert.toml",
             "content/halo1/kits/campaign-cards.kit.yaml",
             "content/halo1/package.toml",
