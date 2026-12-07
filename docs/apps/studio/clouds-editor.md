@@ -63,7 +63,7 @@ double-click on it types an exact one
 |---|---|
 | The Environment tool's Clouds section | drawn inline, stacked for the column (`ui::clouds_editor::inline`): the styles wrap, the picture is the column's width, the side's bars, the wind and the light follow; **Open in a window** opens the window |
 | The inspector's Clouds panel | **Open the Clouds editor** (`ui::light_sky::editor_button`) |
-| A click on the clouds in the viewport | `viewport/tools.rs`: a pick of `SkyPick::Clouds` calls `clouds::open_editor`. `view.pick {select: true}` on the clouds does the same |
+| A double-click on the clouds in the viewport | `ViewportView::focus_at` calls `clouds::open_editor`. A single click, and `view.pick {select: true}`, only pick the clouds for the inspector and leave the editor and the open tool alone |
 | A `clds` tag in Tags | its **Clouds** tab (`fields::rich::TAG_VIEWS`, drawn by `ui::clouds_editor::tab`). The tab edits only the open map's own tag |
 
 The window, the tab and the Environment section share one state,

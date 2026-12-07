@@ -507,6 +507,8 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
         }
     };
     let select = p.bool("select")?;
+    // Alt-click, or a click again on the same spot: the thing that many behind.
+    let cycle = p.get("cycle").and_then(Value::as_u64).unwrap_or(0) as usize;
     let aspect = size[0] / size[1].max(1.0);
     // The map's saved time of day, read once a map, places the sun.
     let _ = crate::app::environment::ensure(app);
@@ -534,7 +536,7 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
         out["live"] = hit.json();
         "live"
     } else {
-        match crate::viewport::pick_action(&app.session, &ray, false, &app.layers, &empty, None) {
+        match Some(crate::viewport::pick_action_at(&app.session, &ray, &app.layers, &empty, None, cycle)) {
             Some(Action::Select(Some((block, index)))) => {
                 out["block"] = json!(super::params::block_name(block));
                 out["index"] = json!(index);
@@ -570,9 +572,6 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
             "sky" | "clouds" => {
                 app.dispatch(Action::Select(None));
                 app.pairing.environment.picked = Some(sky_pick::open_sky_pick(ray.dir, sky_pick::has_clouds(app)));
-                if app.pairing.environment.picked == Some(crate::app::environment::SkyPick::Clouds) {
-                    crate::app::clouds::open_editor(app);
-                }
             }
             "none" => {
                 app.dispatch(Action::Select(None));
@@ -580,7 +579,7 @@ pub fn pick(app: &mut App, p: &P) -> Reply {
             }
             _ => {
                 let mut actions = Vec::new();
-                crate::viewport::pick_click(app, &ray, false, &empty, None, &mut actions);
+                crate::viewport::pick_click(app, &ray, false, cycle, &empty, None, &mut actions);
                 app.pairing.environment.picked = None;
                 for a in actions {
                     app.dispatch(a);

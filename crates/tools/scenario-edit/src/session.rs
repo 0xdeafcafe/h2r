@@ -768,8 +768,18 @@ impl Session {
         layers: &Layers,
         accepts: impl Fn(usize) -> bool,
     ) -> Option<usize> {
+        self.pick_filtered_volume_t(ray, layers, accepts).map(|(_, i)| i)
+    }
+
+    /// As [`Self::pick_filtered_volume`], with how far along the ray it is entered.
+    pub fn pick_filtered_volume_t(
+        &self,
+        ray: &Ray,
+        layers: &Layers,
+        accepts: impl Fn(usize) -> bool,
+    ) -> Option<(f32, usize)> {
         let shown = |kind: VolumeKind| layers.visible(LayerId::Volume(kind));
-        self.volumes()?.pick_filtered(ray, shown, accepts).map(|(_, i)| i)
+        self.volumes()?.pick_filtered(ray, shown, accepts)
     }
 
     /// The placement under a camera ray, if any.
@@ -805,6 +815,18 @@ impl Session {
         linked: &BTreeSet<(BlockKind, usize)>,
         glyph_visible: impl Fn(BlockKind, usize) -> bool,
     ) -> Option<(BlockKind, usize)> {
+        self.pick_filtered_linked_t(ray, layers, linked, glyph_visible).map(|(_, b, i)| (b, i))
+    }
+
+    /// As [`Self::pick_filtered_linked`], with how far along the ray the
+    /// hit is, to test it against what stands in front of it.
+    pub fn pick_filtered_linked_t(
+        &self,
+        ray: &Ray,
+        layers: &Layers,
+        linked: &BTreeSet<(BlockKind, usize)>,
+        glyph_visible: impl Fn(BlockKind, usize) -> bool,
+    ) -> Option<(f32, BlockKind, usize)> {
         if let Some(scene) = self.scene() {
             return scene.pick_visible(&self.markers, ray, layers, &self.selection(), linked, glyph_visible);
         }
@@ -813,7 +835,7 @@ impl Session {
         }
         let markers = self.markers.iter()
             .filter(|m| layers.placement(m.block) && glyph_visible(m.block, m.index));
-        geometry::pick_glyph(markers, ray).map(|(_, block, index)| (block, index))
+        geometry::pick_glyph(markers, ray)
     }
 
     /// Edits since the last save (undoing back to the saved state clears it).
