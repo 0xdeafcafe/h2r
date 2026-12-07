@@ -2226,16 +2226,16 @@ mod tests {
         (clear as f32 / all, depth / all)
     }
 
-    /// Delta Halo's broken deck item and the multiplayer maps' cumulus one
-    /// both leave gaps: over 30% of the columns have no cloud (the GPU test
-    /// holds the same on the GPU's textures). A deck layer covers more of
-    /// the sky and is thicker than the same layer as towers.
+    /// Delta Halo's broken deck item and the multiplayer maps' thin high
+    /// sheet both leave gaps: over 30% of the columns have no cloud (the
+    /// GPU test holds the same on the GPU's textures). A deck layer covers
+    /// more of the sky and is thicker than the same layer as towers.
     #[test]
     fn decks_and_towers_leave_gaps_and_a_deck_covers_more() {
         let decks = SkyClouds::parse(include_str!("../../../../content/sky/delta.clouds.yaml")).unwrap();
-        let towers = SkyClouds::parse(include_str!("../../../../content/sky/multiplayer.clouds.yaml")).unwrap();
-        assert!(decks.deck > 0.0 && towers.deck == 0.0);
-        for look in [&decks, &towers] {
+        let sheet = SkyClouds::parse(include_str!("../../../../content/sky/multiplayer.clouds.yaml")).unwrap();
+        assert!(decks.deck > 0.0 && sheet.deck > 0.0);
+        for look in [&decks, &sheet] {
             let (clear, depth) = sky(look, 24);
             assert!(clear > 0.3 && clear < 0.97, "clear share {clear} at deck {}", look.deck);
             assert!(depth > 0.0);

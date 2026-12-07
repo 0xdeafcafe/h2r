@@ -993,7 +993,7 @@ impl<'a> Occluders<'a> {
         Self { tris, boxes }
     }
     /// Where the segment from `from` to `to` crosses a triangle, as
-    /// distances from `from`, unsorted.
+    /// distances from `from`, unsorted. Both faces block the segment.
     pub fn hits(&self, from: Vec3, to: Vec3) -> Vec<f32> {
         let d = sub(to, from);
         let len = dot(d, d).sqrt();
@@ -1068,6 +1068,8 @@ pub const PLAY_EYE_CLEAR: f32 = 0.6;
 /// How far in front of a surface a brought-in eye stands, and how near a
 /// placement a hit may be and still let it be seen, in world units.
 pub const PLAY_EYE_MARGIN: f32 = 0.5;
+/// How far above the play bounds the automatic opening view can stand.
+pub const PLAY_EYE_HEADROOM: f32 = 10.0;
 /// The most placements the opening view tests its sight to.
 pub const PLAY_LOOKS: usize = 24;
 
@@ -1237,39 +1239,103 @@ impl Camera {
         let base = if wide_x { std::f32::consts::FRAC_PI_2 } else { 0.0 };
         Self::fit_view(bounds, aspect, base + PLAY_YAW_OFF, PLAY_PITCH, PLAY_FILL)
     }
-    /// [`Self::frame_play`] from open air: the first view, stepping up
-    /// through [`PLAY_PITCHES`] and round the four quarters at each (the
-    /// opposite side first), whose eye stands in open air and sees
-    /// [`PLAY_SEEN`] of `looks` (the placements; [`Self::sight`]) past
-    /// `world`. With none, the one that sees most, its eye brought in past
-    /// what stands in front of it ([`Self::clear_eye`]). With no world,
-    /// [`Self::frame_play`].
+    /// [`Self::frame_play`] from open air, below the play bounds' ceiling
+    /// plus [`PLAY_EYE_HEADROOM`]. Try the four quarters at each of
+    /// [`PLAY_PITCHES`], preferring the first view that sees [`PLAY_SEEN`]
+    /// of the sampled placements. A view needs a two-sided line of sight
+    /// to the play space, or the eye is moved inside the enclosing shell.
     pub fn frame_play_clear(bounds: &Bounds, aspect: f32, world: &[Tri], looks: &[Vec3]) -> Self {
         let first = Self::frame_play(bounds, aspect);
         if world.is_empty() || bounds.is_empty() {
             return first;
         }
         let occluders = Occluders::new(world);
-        let looks = spread(looks, PLAY_LOOKS);
-        let mut best = (f32::NEG_INFINITY, first);
+        let inside: Vec<_> = looks
+            .iter()
+            .copied()
+            .filter(|p| (0..3).all(|axis| (bounds.min[axis]..=bounds.max[axis]).contains(&p[axis])))
+            .collect();
+        let sampled = spread(looks, PLAY_LOOKS);
+        let usable = |camera: Self| {
+            camera.eye_clear(&occluders)
+                && if inside.is_empty() {
+                    occluders.first_hit(camera.eye(), camera.target).is_none()
+                } else {
+                    inside.iter().any(|&p| {
+                        let to = add(p, [0.0, 0.0, PLAY_LOOK_LIFT]);
+                        camera.project(to, aspect).is_some_and(|uv| {
+                            uv.into_iter().all(|v| (0.0..=1.0).contains(&v))
+                                && occluders.first_hit(camera.eye(), to).is_none()
+                        })
+                    })
+                }
+        };
+        let mut best: Option<(f32, Self)> = None;
+        let mut blocked = Vec::new();
         for (i, &pitch) in PLAY_PITCHES.iter().enumerate() {
             for turn in [0.0f32, 2.0, 1.0, 3.0] {
+                let yaw = first.yaw + turn * std::f32::consts::FRAC_PI_2;
                 let c = if i == 0 && turn == 0.0 {
                     first
                 } else {
-                    let yaw = first.yaw + turn * std::f32::consts::FRAC_PI_2;
                     Self::fit_view(bounds, aspect, yaw, pitch, PLAY_FILL)
-                };
-                let seen = c.sight(&occluders, &looks);
+                }
+                .below_opening_ceiling(bounds);
+                if !usable(c) {
+                    blocked.push(c);
+                    continue;
+                }
+                let seen = c.sight(&occluders, &sampled);
                 if seen >= PLAY_SEEN {
                     return c;
                 }
-                if seen > best.0 {
-                    best = (seen, c);
+                if best.is_none_or(|(most, _)| seen > most) {
+                    best = Some((seen, c));
                 }
             }
         }
-        best.1.clear_eye(&occluders)
+        if let Some((_, camera)) = best {
+            return camera;
+        }
+
+        // The shell can be farther down the ray than eye_clear checks.
+        // Step across surfaces in order and recheck from the new eye.
+        for fit in blocked {
+            let mut crossings = occluders.hits(fit.eye(), fit.target);
+            crossings.sort_unstable_by(f32::total_cmp);
+            for hit in crossings {
+                let distance = fit.distance - hit - PLAY_EYE_MARGIN;
+                let c = Self { distance, ..fit };
+                if distance >= 1.0 && usable(c) {
+                    return c;
+                }
+            }
+        }
+
+        // If every orbit crosses structure, start from within the play
+        // space, just above the placement nearest its centre.
+        let nearest = inside.into_iter().min_by(|&a, &b| {
+            let a = sub(a, first.target);
+            let b = sub(b, first.target);
+            dot(a, a).total_cmp(&dot(b, b))
+        });
+        let eye = nearest.map_or(first.target, |p| add(p, [0.0, 0.0, PLAY_LOOK_LIFT]));
+        Self {
+            target: add(eye, first.forward()),
+            distance: 1.0,
+            ..first
+        }
+    }
+
+    fn below_opening_ceiling(mut self, bounds: &Bounds) -> Self {
+        let ceiling = bounds.max[2] + PLAY_EYE_HEADROOM;
+        if self.eye()[2] > ceiling {
+            let run = self.distance * self.pitch.cos();
+            let rise = ceiling - self.target[2];
+            self.pitch = rise.atan2(run);
+            self.distance = run.hypot(rise);
+        }
+        self
     }
     /// Whether the eye stands in open air: nothing crosses the first
     /// [`PLAY_EYE_CLEAR`] of the line from it to the target (an eye inside

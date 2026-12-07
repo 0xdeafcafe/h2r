@@ -35,12 +35,11 @@
 #[cfg(feature = "gpu")]
 pub mod base_look;
 pub mod bodies;
-/// Halo 1's shader family (docs/engine/native-render/h1-shaders.md).
+/// The seam a game's shader family plugs into the world pass through, and
+/// the view block every family program shares (docs/dev/multi-game.md,
+/// "Seams"; docs/engine/native-render/h1-shaders.md).
 #[cfg(feature = "gpu")]
-pub mod h1;
-/// Halo 3's material families (docs/games/h3/materials.md).
-#[cfg(feature = "gpu")]
-pub mod h3;
+pub mod family;
 /// Water surfaces, tessellated and displaced (docs/engine/native-render/water.md).
 #[cfg(feature = "gpu")]
 pub mod water;

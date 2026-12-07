@@ -893,6 +893,7 @@ dependencies = [
  "h1-runtime",
  "h1-sim",
  "h1-tags",
+ "h3-render",
  "h3-sim",
  "hooks",
  "hot-render",
@@ -3725,7 +3726,9 @@ dependencies = [
  "game-markers",
  "gfx",
  "guest-layout",
+ "h1-render",
  "h1-tags",
+ "h3-render",
  "h3-tags",
  "hooks",
  "hs",
@@ -4336,9 +4339,19 @@ dependencies = [
 name = "h1-render"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "engine",
- "game-render",
+ "frame-scene",
+ "frame-types",
+ "gfx",
  "guest-layout",
+ "h1-contract",
+ "logging",
+ "map",
+ "naga",
+ "native-render",
+ "tags",
+ "wgpu",
 ]
 
 [[package]]
@@ -4576,6 +4589,7 @@ dependencies = [
  "h1-objects",
  "h1-store",
  "h3-map",
+ "h3-render",
  "h3-tags",
  "map",
  "mopp",
@@ -4595,6 +4609,25 @@ dependencies = [
  "thiserror 2.0.21",
  "xenos-ucode",
  "xiso",
+]
+
+[[package]]
+name = "h3-render"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "content",
+ "frame-scene",
+ "frame-types",
+ "gfx",
+ "h3-tags",
+ "logging",
+ "map",
+ "naga",
+ "native-render",
+ "shaders",
+ "tags",
+ "wgpu",
 ]
 
 [[package]]
@@ -6399,15 +6432,12 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
- "h1-contract",
- "h3-tags",
  "ir",
  "lift",
  "lifted",
  "logging",
  "map",
  "mem-watch",
- "naga",
  "pollster",
  "scene-extract",
  "serde",
@@ -10151,6 +10181,7 @@ dependencies = [
  "h1-convert",
  "h1-map",
  "h1-objects",
+ "h1-render",
  "h1-view",
  "h2-web",
  "hopper-edit",

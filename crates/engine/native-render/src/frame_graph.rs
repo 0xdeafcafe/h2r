@@ -5,8 +5,7 @@
 //! graph adds its own stages: the object shadows after each game view's
 //! last opaque op ([`shadows`]), and after each game view's last op the GPU
 //! particles ([`particles`]), the contrails and effect quads ([`ribbons`]), the Forge monitors' bodies ([`bodies`]),
-//! Halo 3's luminance measure (first view only, [`h3_exposure`]) and
-//! the marker skin ([`markers`]).
+//! the stages a game crate adds ([`game_stages`]) and the marker skin ([`markers`]).
 //!
 //! A display frame between ticks ([`display_rate`]) is the newer frame
 //! drawn again with each view's camera blended from the frame before.
@@ -15,7 +14,7 @@ pub mod display_rate;
 pub mod observe;
 mod bodies;
 mod contact;
-mod h3_exposure;
+pub mod game_stages;
 pub mod lake;
 mod markers;
 pub mod mirror;
@@ -293,7 +292,7 @@ pub(crate) fn guest_rect(camera: &RenderCamera) -> Option<(u32, u32, u32, u32)> 
 }
 
 /// `rect` in the game's pixels as a viewport on a target of `size`.
-pub(crate) fn texel_viewport(rect: (u32, u32, u32, u32), size: (u32, u32)) -> [f32; 4] {
+pub fn texel_viewport(rect: (u32, u32, u32, u32), size: (u32, u32)) -> [f32; 4] {
     let (kx, ky) = (size.0 as f32 / GUEST.0 as f32, size.1 as f32 / GUEST.1 as f32);
     let (x, y, w, h) = rect;
     [x as f32 * kx, y as f32 * ky, w as f32 * kx, h as f32 * ky]
@@ -348,13 +347,13 @@ fn graph_stages(
     add(particles::plan(frame, cameras));
     add(ribbons::plan(ops, cameras, scene));
     add(bodies::plan(ops, cameras));
-    add(h3_exposure::plan(ops, cameras));
+    add(game_stages::plan(ops, cameras));
     add(markers::plan(ops, cameras));
     after
 }
 
 /// The work of a graph stage with nothing to draw this frame.
-pub(crate) fn nothing() -> gfx::external::ExternalEncoded {
+pub fn nothing() -> gfx::external::ExternalEncoded {
     gfx::external::ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) }
 }
 
@@ -1678,6 +1677,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // Clouds draw over each game view after its last op, before Edge and
         // Glamour take them in, on a map whose content names a layer.
         let clouds = (options.clouds == Clouds::On).then(frame_types::sky_clouds::get).flatten();
+        // The sky's painted cloud layers draw nothing while this layer
+        // draws (`sky_clouds::hides_now`, read where the next frame's sky
+        // records its parts).
+        frame_types::sky_clouds::note_drawn(clouds.is_some());
         let cloud_views = if clouds.is_some() { last_stages(ops, Slot::in_game_view) } else { Vec::new() };
         // Glamour grades the scene after that, at the same place.
         let grade_after = (options.glamour == Glamour::On)

@@ -65,6 +65,9 @@ pub struct Loaded {
     pub clouds: Option<SkyClouds>,
     /// The file [`Self::clouds`] was read from.
     pub source: Source,
+    /// The sky model's painted cloud layers the layer replaces: the `shad`
+    /// tag names the item lists (`sky_clouds::painted_clouds`).
+    pub painted: Vec<String>,
     /// Why the package or an item did not read.
     pub problems: Vec<String>,
 }
@@ -119,10 +122,11 @@ pub fn load_dir(dir: &Path, map: &str) -> Loaded {
         let path = dir.join(source);
         let read = std::fs::read_to_string(&path)
             .map_err(|e| e.to_string())
-            .and_then(|text| SkyClouds::parse(&text));
+            .and_then(|text| Ok((SkyClouds::parse(&text)?, sky_clouds::painted_clouds(&text)?)));
         match read {
-            Ok(clouds) => {
+            Ok((clouds, painted)) => {
                 out.clouds = Some(clouds);
+                out.painted = painted;
                 out.source = Source::Package(path);
             }
             Err(e) => out.problems.push(format!("{}: {e}", path.display())),
@@ -145,9 +149,10 @@ pub fn load(dir: &Path, map: &str, level: Option<&Path>) -> Loaded {
         return loaded;
     };
     match std::fs::read_to_string(path) {
-        Ok(text) => match SkyClouds::parse(&text) {
-            Ok(c) => {
+        Ok(text) => match SkyClouds::parse(&text).and_then(|c| Ok((c, sky_clouds::painted_clouds(&text)?))) {
+            Ok((c, painted)) => {
                 loaded.clouds = Some(c);
+                loaded.painted = painted;
                 loaded.source = Source::Level(path.to_path_buf());
             }
             Err(e) => loaded.problems.push(format!("{}: {e}", path.display())),
@@ -166,6 +171,7 @@ pub fn install(dir: &Path, map: &str, level: Option<&Path>) -> Loaded {
         logging::gap!((), "sky clouds package: {problem}; {map} draws no clouds");
     }
     sky_clouds::set(loaded.clouds);
+    sky_clouds::set_painted(loaded.painted.clone());
     loaded
 }
 
@@ -328,10 +334,19 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>) -> Val
     let yaml = in_force.map(|c| c.to_yaml());
     let overrides: serde_json::Map<String, Value> =
         sky_clouds::overrides().into_iter().map(|(name, v)| (name.to_owned(), json!(v))).collect();
+    // The painted cloud layers: whether the sky leaves them out this frame
+    // (the last frame drew the volumetric layer and `clouds.hide_painted`
+    // is on) and the toggle.
+    let painted = json!({
+        "hidden": sky_clouds::drawn() && sky_clouds::hide_painted(),
+        "drawn_volumetric": sky_clouds::drawn(),
+        "hide_painted": sky_clouds::hide_painted(),
+    });
     let Some(i) = installed else {
         return json!({
             "map": null,
             "in_force": layer,
+            "painted": painted,
             "yaml": yaml,
             "overrides": overrides,
             "source": "none",
@@ -345,6 +360,8 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>) -> Val
         "map": i.map,
         "generation": i.generation,
         "in_force": layer,
+        "painted": painted,
+        "painted_listed": i.loaded.painted,
         "yaml": yaml,
         "overrides": overrides,
         "source": i.loaded.source.kind(),
@@ -373,6 +390,47 @@ mod tests {
         for map in ["lockout", "midship", "01b_spacestation", "mainmenu"] {
             let loaded = load_dir(&repo(), map);
             assert_eq!((loaded.clouds, loaded.problems), (None, Vec::new()), "{map}");
+        }
+    }
+
+    /// Each multiplayer map whose sky model draws its painted clouds as
+    /// their own shader lists them (read from the disc's tags: the
+    /// `two_alpha_clouds` and `sky_two_alpha_clouds` layers over each dome,
+    /// clouds.md "The painted clouds"); Ascension keeps its painted cover,
+    /// which is its sky's colour; Delta Tap, whose clouds are in the dome
+    /// picture, draws no volumetric layer.
+    #[test]
+    fn each_open_map_lists_the_painted_clouds_it_replaces() {
+        let sky = r"scenarios\skies\";
+        let cases: [(&str, &[&str]); 8] = [
+            ("coagulation", &[r"multi\halo\coagulation\shaders\coag_cloudcover"]),
+            ("beavercreek", &[r"multi\halo\coagulation\shaders\coag_cloudcover"]),
+            ("zanzibar", &[r"multi\zanzibar\shaders\clouds_low"]),
+            ("dune", &[r"multi\zanzibar\shaders\clouds_low"]),
+            ("headlong", &[r"solo\earthcity\shaders\nm_clouds_low", r"solo\earthcity\shaders\ec_misty"]),
+            ("burial_mounds", &[r"multi\burial_mounds\shaders\moon_clouds"]),
+            ("containment", &[r"multi\containment\shaders\sky_shq_stormcloud_noon"]),
+            ("ascension", &[]),
+        ];
+        for (map, painted) in cases {
+            let loaded = load_dir(&repo(), map);
+            assert_eq!(loaded.problems, Vec::<String>::new(), "{map}");
+            assert!(loaded.clouds.is_some(), "{map} has clouds");
+            let want: Vec<String> = painted.iter().map(|p| format!("{sky}{p}")).collect();
+            assert_eq!(loaded.painted, want, "{map}");
+        }
+        let tap = load_dir(&repo(), "deltatap");
+        assert_eq!((tap.clouds, tap.painted), (None, Vec::new()), "delta tap keeps its painted sky alone");
+    }
+
+    /// The open maps' layers are high, very thin sheets: a base far above
+    /// the play space, about a hundred units deep, decks with no towers.
+    #[test]
+    fn the_open_maps_layers_are_high_thin_decks() {
+        for map in ["coagulation", "zanzibar", "headlong", "burial_mounds", "containment"] {
+            let c = load_dir(&repo(), map).clouds.unwrap();
+            assert!(c.altitude >= 2000.0 && c.thickness <= 200.0 && c.deck >= 0.9, "{map}: {c:?}");
+            assert!(c.style >= 0.8 && c.cloud_type <= 0.3, "{map}: wispy stratus, not billows");
         }
     }
 
@@ -451,7 +509,12 @@ mod tests {
                 built_for: Some("halo1".into()),
                 file: Some(file.clone()),
             },
-            loaded: Loaded { clouds: Some(layer), source: Source::Level(file.clone()), problems: Vec::new() },
+            loaded: Loaded {
+                clouds: Some(layer),
+                source: Source::Level(file.clone()),
+                painted: vec![r"a\shaders\a_cloudcover".into()],
+                problems: Vec::new(),
+            },
         };
         let r = report(Some(&installed), Some(layer));
         assert_eq!(r["map"], "bloodgulch");
@@ -465,6 +528,8 @@ mod tests {
         assert_eq!(r["level"]["built_for"], "halo1");
         assert_eq!(r["level"]["missing"], Value::Null);
         assert_eq!(r["level"]["file_exists"], false);
+        assert_eq!(r["painted_listed"], json!([r"a\shaders\a_cloudcover"]));
+        assert!(r["painted"]["hide_painted"].is_boolean() && r["painted"]["hidden"].is_boolean());
         // A map whose layer did not install reads none in force.
         let r = report(Some(&installed), None);
         assert_eq!(r["in_force"], Value::Null);

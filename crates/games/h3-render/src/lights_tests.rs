@@ -272,7 +272,7 @@ fn the_live_sun_closes_on_retail_and_removes_the_shadowed_sun() {
 /// world's and the objects' (whose fragment stage is the world's).
 #[test]
 fn the_family_with_its_lights_is_valid_wgsl() {
-    for source in [crate::h3::world::source(h3_tags::shader::Family::Standard), crate::h3::objects::source()] {
+    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source()] {
         let module = wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
             .validate(&module)

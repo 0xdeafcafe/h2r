@@ -155,9 +155,11 @@ Select, Move, Rotate and Add placement share its toolbar. Camera opens the camer
 **Run mission** or **Start round** starts the test from the scenario. The session
 menu in the global bar carries pause, resume and stop controls across tabs.
 
-The camera opens on the level's play space, framed tight from open air,
-as Sapien's game window does (`Session::opening_bounds`,
-`Camera::frame_play_clear`):
+A multiplayer level with authored [camera points](cinematics.md#camera-points)
+opens on the first point's pose (`cinematics::opening_camera`). The viewport
+keeps the authored pose on resize and switches to free controls on camera input.
+Other levels open on the play space (`Session::opening_bounds`,
+`Camera::frame_play_clear`).
 
 | | Opening a level | **Frame all**, **Frame map** (Home) |
 |---|---|---|
@@ -165,12 +167,26 @@ as Sapien's game window does (`Session::opening_bounds`,
 | Fewer than 4 placements | the structure's vertices less the 1 % at each end of each axis | the placements' |
 | Angle | 25 degrees down (the top of the picture is 5 degrees above the horizon, so the sky shows), looking along the shorter side turned 15 degrees: the longer side runs across the picture | yaw 45 degrees, 35 degrees down |
 | Fill | the box's side corners to 1.5 of the half-width (past the edges), its height to the half-height, whichever first | its corners to 0.92 of the picture |
-| Open air | the first of 25, 37, 49 and 61 degrees down, each from the four sides (the opposite side first), whose eye has nothing across the first 60 % of its line to the target and sees 3 in 4 of the placements (up to 24, each looked at 0.4 units up); else the one that sees most, its eye brought in to 0.5 units in front of what blocks it (`Camera::sight`, `Camera::clear_eye`, against the structure's triangles) | none |
 | Code | `App::fit_level_camera` | `App::frame_level_camera`, `camera::fit_bounds` |
 
-Both are `Camera::fit_view`, which bisects the distance. The opening view fits again when the
-structure arrives after the placements and when the picture changes
-shape, until the camera is moved. Around the level the backdrop is the
+Both fits use `Camera::fit_view`, which bisects the distance. The automatic
+opening view tries four sides at each of 25, 37, 49 and 61 degrees down. It
+lowers eyes above the play bounds' top plus 10 units.
+
+A candidate needs a clear eye and an unobstructed view of an in-bounds
+placement in the picture.
+A level without in-bounds placements uses the centre of the bounds instead.
+
+Both faces of structure triangles block rays. The view takes the first
+candidate that sees 3 in 4 of up to 24 sampled placements, or the candidate
+with the best coverage.
+
+When the enclosing structure blocks every candidate, the search steps across
+surfaces towards the centre and checks again. If every orbit is blocked, the
+eye starts above the placement nearest the centre of the play bounds.
+
+The automatic opening view fits again when the structure arrives after the
+placements and when the picture changes shape, until the camera is moved. Around the level the backdrop is the
 map's fog colour when it has fog ([editor-scenario.md](editor-scenario.md),
 "The map's sun and fog"). The
 picture runs flush to the pane's left, right and bottom edges under a 34 pt

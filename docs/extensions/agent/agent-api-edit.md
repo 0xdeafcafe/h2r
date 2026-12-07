@@ -25,7 +25,7 @@ is `$H2_RENDER_OVERRIDES`, else `render-overrides` in the cache directory.
 | `render.programs` | read | `{vertex?, limit?}` | the translated programs, by id |
 | `render.dump` | act | `{program?, to?}` | writes translated WGSL, the start of an override |
 | `render.param` | act | none, `{name}`, `{name, value}` | lists, reads, sets (`value: null` resets) a parameter: an override's, `sun.*` ([the live sun](agent-api-render-passes.md)), and `clouds.<field>`, one per field of the map's cloud layer (`clouds.coverage`, `clouds.wind.x`, `clouds.sun_tint.r`; NaN, the default, is the map's item's), set over the loaded layer live ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live"; `render.clouds` dumps the layer in force as YAML) |
-| `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, one `pass.*` per native pass ([Pass toggles](#pass-toggles)), `structure.*` for structure layers and parts ([Structure toggles](#structure-toggles)), and `light.*` for light layers and single lights ([Light toggles](#light-toggles)) |
+| `render.toggle` | act | none, `{name, on}` | lists, sets (`on: null` resets) a toggle: `overrides`, one `pass.*` per native pass ([Pass toggles](#pass-toggles)), `structure.*` for structure layers and parts ([Structure toggles](#structure-toggles)), `light.*` for light layers and single lights ([Light toggles](#light-toggles)), and `clouds.hide_painted` ([Cloud toggles](#cloud-toggles)) |
 
 All three edit writes check the session at the game boundary. Co-op, clients,
 matchmade or other-hosted Live games, film playback and unknown sessions
@@ -164,6 +164,23 @@ are `crates/engine/native-render/src/light_toggles.rs`, read in
 ```sh
 h2 agent render toggle light.layer13 off
 h2 agent render toggle light.skip3 off
+```
+
+### Cloud toggles
+
+| Toggle | On (the default) | Off |
+|---|---|---|
+| `clouds.hide_painted` | while the volumetric clouds draw, the sky's painted cloud layers the map's item lists draw nothing, in the view, the clouds' sky cube and the live probe | both sets draw, for an A/B |
+
+The switch is `frame_types::sky_clouds::set_hide_painted`, read where the
+sky records its draws (`native_objects_glue/sky.rs`, `drawn_parts`); the
+toggle is declared in `crates/extensions/game-core/src/hot_glue.rs`
+([clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)).
+`render.clouds`'s `painted` says whether the list is hidden now.
+
+```sh
+h2 agent render toggle clouds.hide_painted off
+h2 agent render toggle clouds.hide_painted reset
 ```
 
 ### Raw edits
