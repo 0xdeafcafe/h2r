@@ -826,10 +826,9 @@ impl Session {
     pub fn opening_bounds(&self) -> Bounds {
         opening_bounds(self.world().0, &self.markers)
     }
-    /// Put the camera on the view a level opens on: [`opening_bounds`]
-    /// filling a picture of `aspect` from low and three-quarter, from open
-    /// air with the placements ([`opening_points`]) in sight past the
-    /// structure ([`Camera::frame_play_clear`]).
+    /// Frame the play space ([`opening_bounds`]) from open air. A low
+    /// three-quarter view gives way to a view across the level when the
+    /// structure hides its placements ([`Camera::frame_play_clear`]).
     pub fn frame_play(&mut self, aspect: f32) {
         let world = self.world().0;
         let camera = Camera::frame_play_clear(
