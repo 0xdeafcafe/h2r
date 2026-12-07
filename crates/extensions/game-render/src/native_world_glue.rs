@@ -420,11 +420,12 @@ impl Host for Glue {
         if map.is_empty() {
             return false;
         }
-        // The map's cloud layer (docs/engine/native-render/post/clouds.md,
-        // "The content item"), once per map load, at its first BSP: a
-        // converted level's own when no package item names the map.
-        crate::sky_clouds_package::ensure(&map, generation);
-        // Its sky light and atmosphere item, from the same package.
+        // The map's cloud layer and world, its `clds` and `wrld` tags
+        // (docs/engine/native-render/post/clouds.md, "The cloud tag"), once
+        // per map load, at its first BSP: a converted level's own layer when
+        // the map has no `clds` tag.
+        crate::sky_tags::ensure(mem, &map, generation);
+        // Its sky light and atmosphere item, from the `content/sky` package.
         crate::sky_light_package::ensure(&map, generation);
         // And its material looks (docs/engine/native-render/material-look.md).
         crate::material_look_package::ensure(&map, generation);
@@ -1373,6 +1374,7 @@ impl WorldPass {
         // and the clouds read it); only Dynamic casts its shadows. Evolved
         // still runs the live bounce, which moves its baked ambient's sun
         // bounce with the live sun (live-bounce.md).
+        crate::dynamic_prep::frame(t.lighting == gfx::external::Lighting::Dynamic);
         if t.lighting != gfx::external::Lighting::Dynamic {
             gpu.note_sun();
             return gpu.bounce_frame();

@@ -640,9 +640,9 @@ fn gathers(t: &Transport, grid: &dyn Fn(u32) -> Option<[u32; 2]>, fine: Option<&
 /// about its shading normal from the surface itself, with those of the
 /// receivers beside it on the grid in the same chart whose shading normal
 /// agrees with its own by [`MERGE_AGREE`]; each surfel's share is the mean
-/// over them. The [`MAX_GATHER`] largest shares are kept, scaled to the
-/// whole's sum, so the gather holds the share of the rays that met a
-/// surfel. The same receivers' links to the sky fold into the texel's sky
+/// over them. The [`MAX_GATHER`] largest shares are kept, each dropped
+/// one added to the kept surfel nearest it, so the gather holds the share
+/// of the rays that met a surfel, from about where they met it. The same receivers' links to the sky fold into the texel's sky
 /// visibility (dynamic-live-gi.md, "Sky light"), the second value.
 fn gather(t: &Transport, at: &HashMap<(u32, u32, u32), usize>, page: u32, x: u32, y: u32) -> (Vec<u32>, u32) {
     let n = t.surfels.len();
@@ -677,7 +677,22 @@ fn gather(t: &Transport, at: &HashMap<(u32, u32, u32), usize>, page: u32, x: u32
     let total: f32 = share.values().sum::<f32>() / members;
     let mut kept: Vec<(u32, f32)> = share.into_iter().map(|(s, w)| (s, w / members)).collect();
     kept.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
-    kept.truncate(MAX_GATHER);
+    let dropped = kept.split_off(kept.len().min(MAX_GATHER));
+    // Each dropped share goes to the kept surfel nearest it, so the light
+    // still comes from where it was met. Scaled over all the kept, it went
+    // to the near, strong surfels: a far wall's many small shares fell to
+    // the walls beside the texel.
+    for (s, w) in dropped {
+        let p = t.surfels[s as usize].position;
+        let near = kept
+            .iter_mut()
+            .min_by(|a, b| {
+                let d = |k: u32| length(sub(t.surfels[k as usize].position, p));
+                d(a.0).total_cmp(&d(b.0)).then(a.0.cmp(&b.0))
+            })
+            .expect("a gather keeps a surfel when it drops one");
+        near.1 += w;
+    }
     let kept_sum: f32 = kept.iter().map(|k| k.1).sum();
     let scale = if kept_sum > 0.0 { total / kept_sum } else { 0.0 };
     kept.sort_unstable_by_key(|k| k.0);

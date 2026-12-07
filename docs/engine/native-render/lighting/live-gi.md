@@ -112,19 +112,19 @@ choices"; the rest is the design, in the present tense.
 
 `h2 lighting bake <map> --bsp N --out DIR` reads the owner's disc and
 writes one transport cache per BSP (`transport.h2gi`, keyed by map, map
-checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 16),
+checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 17),
 with `fit.json` and `report.md`, to a directory outside Git; slice G3
 installs it into the cache directory.
 
 A change to the fit alone needs no trace: `--from DIR` reads an earlier
 run's `transport.h2gi` (refused when its key or receiver count differ, or
-its version is older than `cache::TRACE_SINCE`, 16) and runs the solve and fit,
+its version is older than `cache::TRACE_SINCE`, 17) and runs the solve and fit,
 about a minute against four. A cache version that changes the fit's
 layout and not the trace keeps the older trace readable: `cache::read`
 gives its transport and no baseline, and `h2 lighting lightmaps` and the
 game's bake fit it again rather than trace it. A change to which sky a
 cluster sends its escaping rays to changes the trace, and moves
-`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace; 13 changes the trace again, water no longer a surface a ray meets; 14 the fit's tints on 13's trace; 15 changes the trace again, rays from the smooth surface; 16 changes it again, rays from the facet, so `TRACE_SINCE` is 16).
+`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace; 13 changes the trace again, water no longer a surface a ray meets; 14 the fit's tints on 13's trace; 15 changes the trace again, rays from the smooth surface; 16 changes it again, rays from the facet; 17 changes the links, a dropped sender folded by direction, so `TRACE_SINCE` is 17).
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
 It traces the level's render geometry (clusters and placements, each
@@ -182,7 +182,7 @@ does not do yet:
 | Part | Choice | Not done |
 |---|---|---|
 | Rays | 256 a point, Hammersley, turned by a hash of the point's index: no random number, the same on every host. Cosine-weighted for surfels and receivers, uniform for probes. A surfel's and a receiver's rays leave the smooth surface over their facet; a texel receiver's spread over 16 footprint points; a direction below the facet is dropped and the next candidate drawn ("Normals") | |
-| Links | merged by sender, the strongest 48 kept; the dropped rays' weight is shared over the kept links by largest remainder, so a point's weights still sum to the rays that found a sender | |
+| Links | merged by sender, the strongest 48 kept (`MAX_LINKS`); each dropped sender's rays go to the kept sender of its kind (surfel or sky) nearest it in direction (`Gathered::links`), so a point's weights still sum to the rays that found a sender and a far wall's light stays on it | |
 | Bounce colour | each material's base map mean, from its smallest 2D level, luminance held in 0.05 to 0.85 | the mean over each surfel's footprint, and the tint of a pass that multiplies one |
 | Emission | `shad +0x0c`: colour times the self-illumination map's mean, times `scalar_1c` when set | |
 | Sky senders | 32 per sky at unit radiance; the fit gives each sky one colour | the sky model's map |

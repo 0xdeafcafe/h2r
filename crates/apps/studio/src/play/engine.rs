@@ -296,6 +296,14 @@ pub struct Engine {
     /// (and a set), taken by the next pump: the game is asked again for its
     /// parameters and its cloud layer.
     pub params_wanted: bool,
+    /// The game's last `lighting.state` `dynamic` answer: whether Dynamic
+    /// draws its live bounce, the bake that makes it and why not
+    /// ([`Self::dynamic_line`]).
+    pub dynamic: Option<Value>,
+    /// Set by a draw of the Lighting menu or the Environment tool under
+    /// Dynamic, taken by the next pump, which reads `lighting.state`.
+    pub dynamic_wanted: bool,
+    dynamic_last: Option<Instant>,
     params_last: Option<Instant>,
     /// The sets sent and not yet answered, by parameter: a list answer
     /// keeps the row Studio wrote for each.
@@ -483,6 +491,30 @@ impl Engine {
         self.params_last = None;
         self.params = None;
         self.cloud_layer = None;
+        self.dynamic = None;
+        self.dynamic_last = None;
+    }
+
+    /// The one line Dynamic's state gets in the Lighting menu and the
+    /// Environment tool, and whether it is a warning: the game's bake of the
+    /// live bounce with its progress, or why Dynamic is not live. `None`
+    /// when Dynamic is not chosen or draws live.
+    pub fn dynamic_line(&self) -> Option<(String, bool)> {
+        if self.lighting != Some(Lighting::Dynamic) {
+            return None;
+        }
+        let d = self.dynamic.as_ref()?;
+        let why = d["why"].as_str().unwrap_or("");
+        match d["state"].as_str()? {
+            "preparing" => {
+                let map = d["map"].as_str().unwrap_or("the map");
+                let pct = d["percent"].as_u64().map(|n| format!(" {n}%")).unwrap_or_default();
+                Some((format!("Preparing Dynamic lighting for {map}\u{2026}{pct}"), false))
+            }
+            "unavailable" => Some((format!("Dynamic lighting is not live: {why}"), true)),
+            "waiting" | "loading" => Some((format!("Dynamic lighting is not live yet: {why}"), false)),
+            _ => None,
+        }
     }
 
     /// Whether the held cloud layer was read after every cloud set: its
@@ -582,6 +614,11 @@ impl Play {
     /// moment after.
     fn params_pump(&mut self, app: &mut App, now: Instant) {
         let e = &mut app.pairing.engine;
+        if std::mem::take(&mut e.dynamic_wanted) && e.dynamic_last.is_none_or(|t| now.duration_since(t) >= EVERY) {
+            e.dynamic_last = Some(now);
+            self.call(agent_proto::method::LIGHTING_STATE, Value::Null, Purpose::Engine);
+        }
+        let e = &mut app.pairing.engine;
         let wanted = std::mem::take(&mut e.params_wanted);
         if wanted && e.params_last.is_none_or(|t| now.duration_since(t) >= EVERY) {
             e.params_last = Some(now);
@@ -647,6 +684,8 @@ impl Play {
                 e.sun.answered(&v);
             }
             (method::RENDER_SUN, Err(why)) => e.note = Some(why.message),
+            (agent_proto::method::LIGHTING_STATE, Ok(v)) => e.dynamic = Some(v["dynamic"].clone()),
+            (agent_proto::method::LIGHTING_STATE, Err(_)) => e.dynamic = None,
             (method::RENDER_PARAM, Ok(v)) => e.param_answered(v),
             (agent_proto_render::method::RENDER_CLOUDS, result) => e.layer_answered(result.map_err(|why| why.message)),
             (method::RENDER_PARAM, Err(why)) => {
@@ -696,7 +735,8 @@ pub mod tests_stub {
     pub fn clouds() -> Value {
         json!({
             "map": "05a_deltaapproach",
-            "source": "package",
+            "source": "tag",
+            "tag": "0xe1a00012",
             "in_force": {"coverage": 0.8, "wind": [4.0, -2.0], "sun_tint": [0.85, 0.75, 0.9], "full_res": false},
             "overrides": {"coverage": 0.8},
             "yaml": "coverage: 0.8\n",

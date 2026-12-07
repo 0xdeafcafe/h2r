@@ -2884,6 +2884,10 @@ struct BundleBatches {
     live: Option<std::sync::Arc<crate::live_bounce::LiveBounce>>,
     /// The unit vector towards the bundle's sun, when it has one.
     to_sun: Option<[f32; 3]>,
+    /// Dynamic's arm binds these in place of the baked layers of a page that
+    /// has no live ambient ([`Self::layers`]): under Dynamic nothing of a
+    /// baked page draws (dynamic-live-gi.md, "What Dynamic draws").
+    flat: crate::bundle_world::FlatLayers,
 }
 
 impl BundleBatches {
@@ -2898,6 +2902,14 @@ impl BundleBatches {
         let mut views = views.clone();
         if let Some(live) = self.live_ambient.get(&page) {
             views[0] = live.clone();
+        }
+        if n == 1 && !self.live_ambient.contains_key(&page) {
+            // No live bounce for this page yet: the live sun and the sky's
+            // ambient with no bounce, from no baked texel.
+            views[0] = self.flat.ambient.clone();
+            for v in &mut views[1..=4] {
+                *v = self.flat.zero.clone();
+            }
         }
         if n == 1
             && let Some(normal) = self.live_normal.get(&page)
@@ -4313,6 +4325,7 @@ impl ProgramSet {
             live_normal: HashMap::new(),
             live: None,
             to_sun,
+            flat: crate::bundle_world::flat_layers(device, queue, crate::bundle_world::FLAT_SKY_AMBIENT),
         };
         // Each page with gathers: its live `ambient` and what the passes read.
         let mut live_inputs: Vec<(u16, wgpu::Texture, [u32; 2])> = Vec::new();

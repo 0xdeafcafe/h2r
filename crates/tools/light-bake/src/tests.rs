@@ -544,9 +544,9 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
     assert!(cache::read(&bytes[..bytes.len() - 1]).is_err());
 }
 
-/// Version 16's trace leaves the facets again (15's left the smooth
-/// surface over them), so a cache before it (13 to 15 among them) is
-/// refused and traced again. Version 16 reads back whole.
+/// Version 17's links fold a dropped sender by direction (16's shared it
+/// over the kept), so a cache before it (13 to 16 among them) is refused
+/// and traced again. Version 17 reads back whole.
 #[test]
 fn a_cache_before_the_facet_trace_is_traced_again() {
     let (_, _, a) = courtyard();
@@ -564,14 +564,14 @@ fn a_cache_before_the_facet_trace_is_traced_again() {
         lights: vec![[3.0; 3]],
         ..cache::Baseline::default()
     };
-    assert_eq!((cache::VERSION, cache::TRACE_SINCE), (16, 16));
-    let v16 = cache::write(&key, &a, &base);
-    let (k, t, fit) = cache::read(&v16).expect("version 16 reads");
+    assert_eq!((cache::VERSION, cache::TRACE_SINCE), (17, 17));
+    let v17 = cache::write(&key, &a, &base);
+    let (k, t, fit) = cache::read(&v17).expect("version 17 reads");
     assert_eq!((k, t, fit), (key, a, Some(base)));
-    assert!(cache::read(&v16[..v16.len() - 4]).is_err(), "version 16 needs its lights");
-    assert!(cache::read(&[&v16[..], &[0; 4]].concat()).is_err(), "trailing bytes");
-    for old in [8u32, 9, 11, 12, 13, 14, 15] {
-        let mut v = v16.clone();
+    assert!(cache::read(&v17[..v17.len() - 4]).is_err(), "version 17 needs its lights");
+    assert!(cache::read(&[&v17[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    for old in [8u32, 9, 11, 12, 13, 14, 15, 16] {
+        let mut v = v17.clone();
         v[4..8].copy_from_slice(&old.to_le_bytes());
         assert!(cache::read(&v).unwrap_err().to_string().contains("bake it again"), "version {old}");
     }
@@ -699,8 +699,10 @@ fn the_bake_draws_the_fill_that_closes_the_fit_to_retail() {
         ..cache::Baseline::default()
     };
     let light = base.page_light(1.0);
+    // Huber's weights let the trees' texels pull the sun down only so far:
+    // about two thirds of retail's.
     assert!(
-        light.suns[0][1] < 0.6 * ks[1] / 255.0,
+        light.suns[0][1] < 0.75 * ks[1] / 255.0,
         "the fit's sun sits under retail's: {:?}",
         light.suns
     );
@@ -891,7 +893,9 @@ fn links_apart(a: &Links, b: &Links) -> (usize, u64) {
 /// panels. A hit on a grate or leaves is tested with the cutout on the
 /// CPU and a ray it lets through sent on past it on the device, and the
 /// ghosts are empty on both, so only a ray the device's fast math parts
-/// at an edge differs: under 1% of the rays. Skips with no GPU device.
+/// at an edge differs: the light the links carry is the CPU's within 1%,
+/// and the back and lost rays are within 1% of the rays. Skips with no
+/// GPU device.
 #[test]
 fn the_gpu_transport_gives_the_cpus_links() {
     let Some(ctx) = gfx::GfxContext::headless().ok() else {
@@ -931,8 +935,21 @@ fn the_gpu_transport_gives_the_cpus_links() {
     ] {
         let (rows, units) = links_apart(a, b);
         eprintln!("{what} links: {rows} of {} rows differ, {units} units", a.len());
-        assert!(units * 100 <= rays(&cpu), "{what} links part by {units} units");
     }
+    // A parted ray moves a unit off one sender and onto another, and a
+    // row's [`transport::MAX_LINKS`] cut can then keep another sender and
+    // fold the dropped one's units elsewhere: the units apart are several
+    // a parted ray. What the links carry is the light: each receiver's
+    // sky light, bounce and all, within 1% of the CPU's over the floor.
+    let light = |t: &Transport| solved(&world, t, &sources, Group::Sky(0), 1.0);
+    let (a, b) = (light(&gpu), light(&cpu));
+    let (mut apart, mut whole) = (0.0f32, 0.0f32);
+    for i in 0..cpu.receivers.len() {
+        apart += (luminance(a.receiver(i)) - luminance(b.receiver(i))).abs();
+        whole += luminance(b.receiver(i));
+    }
+    eprintln!("receivers' sky light apart: {:.4} of {whole:.3}", apart / whole);
+    assert!(whole > 0.0 && apart <= 0.01 * whole, "the receivers' sky light parts by {apart} of {whole}");
     // Every ray the grates and leaves stop or pass is the CPU's: on the
     // device as solid, they would stop every ray that meets them.
     let parted = |a: u64, b: u64| a.abs_diff(b) * 100 <= rays(&cpu);

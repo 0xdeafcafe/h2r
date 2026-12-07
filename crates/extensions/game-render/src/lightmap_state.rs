@@ -299,6 +299,8 @@ pub fn state() -> Value {
     let drawn = native_render::bundle_world::DRAWN.drawn();
     let mut v = with(|l| l.json_with(&drawn));
     mark_baking(&mut v, crate::rebake_job::holds_retail);
+    // Whether Dynamic draws its live bounce, and why not (`dynamic_prep`).
+    v["dynamic"] = crate::dynamic_prep::status();
     v
 }
 
@@ -329,6 +331,26 @@ fn mark_baking(v: &mut Value, holds: impl Fn(&str, u16) -> bool) {
             b["why"] = json!(crate::rebake_job::BAKING_WHY);
         }
     }
+}
+
+/// The active BSP and whether its bundle has a live bounce file beside it
+/// (`dynamic_prep`).
+pub(crate) struct ActiveLive {
+    pub map: String,
+    pub bsp: u16,
+    pub file: bool,
+}
+
+pub(crate) fn active_live() -> Option<ActiveLive> {
+    with(|l| {
+        let k = l.active.clone()?;
+        let file = l
+            .bsps
+            .get(&k)
+            .and_then(|e| e.path.as_deref())
+            .is_some_and(|p| level_packs::live_bounce::LiveBounce::path_beside(p).is_file());
+        Some(ActiveLive { map: recipe::bare_map(&k.0), bsp: k.1, file })
+    })
 }
 
 /// The BSP the world draws: the one loaded last.

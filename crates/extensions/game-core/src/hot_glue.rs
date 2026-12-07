@@ -278,8 +278,7 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
     // Bright Dynamic, Lighting Dynamic's live light
     // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Dials"):
     // every one a dial of the Studio Environment tool's Live bounce group.
-    let dials: [(&str, f32, &str, fn(f32)); 13] = [
-        ("gi.live", 1.0, "Dynamic's light solved live (1), or Evolved's baked ambient with the sun's bounce moved (0), for an A/B", native_render::live_bounce::set_live),
+    let dials: [(&str, f32, &str, fn(f32)); 12] = [
         ("gi.sky", 1.5, "Dynamic: the sky light's strength", native_render::live_bounce::set_sky),
         ("gi.lamps", 2.0, "Dynamic: the placed lights' strength", native_render::live_bounce::set_lamps),
         ("gi.glow", 2.0, "Dynamic: the glowing materials' strength", native_render::live_bounce::set_glow),
@@ -667,7 +666,10 @@ const BITM: u32 = u32::from_be_bytes(*b"bitm");
 /// * `weap`, `matg`: aim assist adopts the edited fields as retail;
 /// * `sbsp`: the bots' data is marked stale;
 /// * `sbsp`, `ltmp`, `bitm`: the lightmap store (`engine::sim_lightmap`)
-///   loads again at its next sample.
+///   loads again at its next sample;
+/// * `clds`, `wrld`: the map's cloud layer and world are read again and put
+///   in force (`crate::sky_tag_store::written`, docs/engine/native-render/post/
+///   clouds.md, "The cloud tag").
 fn tag_written(g: &mut runtime::Guest, n: &hot_tags::TagWrite) {
     let group = n.group.as_u32();
     render_bridge::native_edits::push(render_bridge::native_edits::Edit::Tag { group, tag: n.tag });
@@ -692,6 +694,10 @@ fn tag_written(g: &mut runtime::Guest, n: &hot_tags::TagWrite) {
             engine::sim_lightmap::invalidate();
         }
         LTMP | BITM => engine::sim_lightmap::invalidate(),
+        crate::sky_tag_store::CLDS | crate::sky_tag_store::WRLD => {
+            let read = |at: u32, out: &mut [u8]| g.read_bytes(at, out, 1).is_ok();
+            crate::sky_tag_store::written(&read, group, n.tag, n.address, n.size);
+        }
         _ => {}
     }
 }

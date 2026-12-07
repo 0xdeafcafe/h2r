@@ -43,7 +43,7 @@ agrees with its own by 0.9:
 | Step | Rule |
 |---|---|
 | Join | each surfel's share is the mean, over the texel and its joined neighbours, of their links' weights to it; sky senders are left out |
-| Keep | the 32 largest shares (`MAX_GATHER`), scaled to the whole's sum |
+| Keep | the 32 largest shares (`MAX_GATHER`); each dropped share added to the kept surfel nearest it, so the gather still sums to the whole and a far wall's light stays on it |
 | Store | each a surfel and its share in 12 bits (`live_bounce::tap`) |
 
 A texel draws `E = sum of share * R[surfel]` at the live sun, so its
@@ -144,7 +144,7 @@ vertex-lit surface keep the baked ambient.
 
 `lighting.state` reports it as `live_bounce`: surfels, links, pages,
 `reference` (`solving` or `solved`), `settled`, `mode` (`live` under
-Dynamic with `gi.live` 1, `drawn`, `alone`, `off`), `phase` (`reference`,
+Dynamic, `drawn`, `alone`, `off`), `phase` (`reference`,
 `burst`, `trickle`, `settled`; Evolved's live phase reads `trickle`),
 `passes` (full bounce passes since the install), `lamps`, `lamp_taps`,
 `clusters` and `sun_maps` drawn since the install; null when no BSP holds

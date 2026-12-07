@@ -215,7 +215,7 @@ pub mod method {
     // `render.param` parameters, read and set live.
     pub const CLOUDS_PARAMS: &str = "clouds.params";
     pub const CLOUDS_SET: &str = "clouds.set";
-    // The tuned cloud layer written into the map's `content/sky` item.
+    // The cloud layer's save, refused: the layer is the map's `clds` tag.
     pub const CLOUDS_SAVE: &str = "clouds.save";
     // The tuned sky light and atmosphere written into the map's `sky-light` item.
     pub const SKY_LIGHT_SAVE: &str = "sky_light.save";
@@ -370,6 +370,9 @@ pub mod method {
     pub const LIPSYNC_READ: &str = "lipsync.read";
     pub const LIPSYNC_SET: &str = "lipsync.set";
     pub const LIPSYNC_AUTO: &str = "lipsync.auto";
+    // The lipsync face: the actor's head by the curve (api/lipsync.rs,
+    // app/lipsync_face.rs).
+    pub const LIPSYNC_FACE: &str = "lipsync.face";
     // The face preview: a model's talk overlay by a mouth curve (api/anim.rs).
     pub const SOUND_FACE: &str = "sound.face";
     // Waveform edits and permutations of a package sound (api/sound_edit.rs).

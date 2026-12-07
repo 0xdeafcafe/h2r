@@ -56,6 +56,7 @@ fn glyph(shape: Shape) -> f32 {
 /// The key track, the glyph strip and **Auto from audio**, for
 /// permutation `(range, permutation)` of `id` (`name` its path), `width`
 /// wide with `tick_w` pixels a tick, the curve's own audio `decoded`.
+/// Gives the curve the keys draw while one is dragged, for the face.
 #[allow(clippy::too_many_arguments)]
 pub fn keys(
     ui: &Ui,
@@ -67,14 +68,11 @@ pub fn keys(
     width: f32,
     tick_w: f32,
     decoded: bool,
-) {
-    let l = match app.lipsync_read(id, range, permutation, None) {
-        Ok(l) => l,
-        Err(_) => return,
-    };
+) -> Option<Vec<u8>> {
+    let l = app.lipsync_read(id, range, permutation, None).ok()?;
     let ticks = l.curve.len();
     if ticks == 0 {
-        return;
+        return None;
     }
     ui.text_disabled(format!("keys  {}  (click adds, drag moves, right click removes)", l.keys.len()));
     let origin = ui.cursor_screen_pos();
@@ -127,6 +125,11 @@ pub fn keys(
         shown.sort_by_key(|k| k.tick);
         dragged = shown.iter().position(|s| *s == k);
     }
+    let dragging = st
+        .drag
+        .is_some()
+        .then(|| sound_edit::lipsync::curve_from_keys(&shown, ticks).ok())
+        .flatten();
     let dl = ui.get_window_draw_list();
     dl.add_rect(origin, [origin[0] + width, origin[1] + KEYS_HEIGHT], theme::RAISED)
         .filled(true)
@@ -202,4 +205,5 @@ pub fn keys(
     if let Some(p) = &st.problem {
         crate::ui::states::failed(ui, "The keys were not written", p);
     }
+    dragging
 }

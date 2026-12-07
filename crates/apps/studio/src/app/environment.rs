@@ -10,7 +10,7 @@
 //!
 //! The day's shape is the game's own: the sun where the map's world has it
 //! at the hour (`native_render::day_cycle::World::sun_at`, the world from
-//! the map's `sky-world` item, [`world_of_map`]) and the moon after it
+//! the map's `wrld` tag source in `content/sky`, [`world_of_map`]) and the moon after it
 //! sets (`day_cycle::light_of`). A static hour goes out as `sun.time`
 //! (or, on a game without it, the Sun strip's `render.sun` pose of
 //! `sun_cycle::pose`); a cycle as `sun.time` and `sun.time.speed`, which
@@ -339,10 +339,11 @@ pub fn degrees_between(a: [f32; 3], b: [f32; 3]) -> f32 {
     (dot / (len(a) * len(b))).clamp(-1.0, 1.0).acos().to_degrees()
 }
 
-/// The map's world from the `content/sky` package's `sky-world` items, as
-/// the game's map load reads it (`game_render::sky_light_package`): the
-/// last item that takes the map, else a planet whose noon sun is the
-/// tag's.
+/// The map's world from the `content/sky` package's `wrld` tag item that
+/// takes the map (its source, `sky_light::world::tag::read_source`), the
+/// tag the game's map load puts in force (`game_core::sky_tag_store`; a live
+/// edit of it on the game is not seen here): else a planet whose noon sun
+/// is the sky tag's.
 pub fn world_of_map(map: &str) -> World {
     let Some(dir) = crate::play::look::sky_dir_here() else { return World::default() };
     let Ok(text) = std::fs::read_to_string(dir.join(content::package::MANIFEST_FILE)) else {
@@ -354,13 +355,17 @@ pub fn world_of_map(map: &str) -> World {
     for item in manifest
         .items
         .iter()
-        .filter(|i| i.kind == content::package::Kind::SkyWorld && crate::play::look::takes(&i.maps, &map))
+        .filter(|i| {
+            i.kind == content::package::Kind::Tag
+                && i.source.as_deref().is_some_and(|s| s.ends_with(".wrld.yaml"))
+                && crate::play::look::takes(&i.maps, &map)
+        })
     {
         let read = item
             .source
             .as_deref()
             .and_then(|s| std::fs::read_to_string(dir.join(s)).ok())
-            .and_then(|t| sky_light::world::SkyWorld::parse(&t).ok());
+            .and_then(|t| sky_light::world::tag::read_source(&t).ok());
         if let Some(w) = read {
             world = Some(w);
         }
@@ -368,7 +373,7 @@ pub fn world_of_map(map: &str) -> World {
     world.map_or_else(World::default, |w| world_of(&w))
 }
 
-/// The renderer's world for an item (`game_render::sky_light_package::world_of`).
+/// The renderer's world for a `wrld` tag's world (`game_core::sky_tag_store::world_of`).
 pub fn world_of(s: &sky_light::world::SkyWorld) -> World {
     use day_cycle::Kind as K;
     let kind = match s.kind {

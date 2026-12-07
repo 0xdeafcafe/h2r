@@ -25,6 +25,7 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
+        "//:content",
     ],
 )
 
@@ -32,7 +33,7 @@ workspace_library(
     name = "sky-clouds",
     crate = "sky_clouds",
     crate_root = "crates/platform/sky-clouds/src/lib.rs",
-    description = "A map's volumetric cloud layer as data a content package's sky-clouds item sets (docs/engine/native-render/post/clouds.md)",
+    description = "A map's volumetric cloud layer, as its clds tag holds it (docs/engine/native-render/post/clouds.md)",
     features = [],
     manifest = "crates/platform/sky-clouds",
     package = "sky-clouds",
@@ -48,7 +49,7 @@ workspace_test(
     name = "unit-tests",
     crate = "sky_clouds",
     crate_root = "crates/platform/sky-clouds/src/lib.rs",
-    description = "A map's volumetric cloud layer as data a content package's sky-clouds item sets (docs/engine/native-render/post/clouds.md)",
+    description = "A map's volumetric cloud layer, as its clds tag holds it (docs/engine/native-render/post/clouds.md)",
     features = [],
     manifest = "crates/platform/sky-clouds",
     package = "sky-clouds",
@@ -57,5 +58,26 @@ workspace_test(
     deps = [
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_yaml_ng",
+        "//crates/formats/tag-defs-data:tag-defs-data",
+        "//crates/formats/tags:tags",
+    ],
+)
+
+workspace_test(
+    name = "converted",
+    crate = "converted",
+    crate_root = "crates/platform/sky-clouds/tests/converted.rs",
+    description = "A map's volumetric cloud layer, as its clds tag holds it (docs/engine/native-render/post/clouds.md)",
+    features = [],
+    manifest = "crates/platform/sky-clouds",
+    package = "sky-clouds",
+    tree = ":test-tree",
+    version = "0.1.0",
+    deps = [
+        "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_yaml_ng",
+        "//crates/formats/tag-defs-data:tag-defs-data",
+        "//crates/formats/tags:tags",
+        ":sky-clouds",
     ],
 )

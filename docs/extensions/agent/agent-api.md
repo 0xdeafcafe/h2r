@@ -112,6 +112,8 @@ connection to hold `session.claim`.
 | `recording.play` | act | [`recording.play`](agent-api-input.md#recordingplay) |
 | `cinematic.list` | read | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
 | `cinematic.play`, `cinematic.stop`, `cinematic.skip`, `cinematic.point.set` | act | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
+| `unit.capture.status` | read | [`unit`](agent-api-input.md#unit-possess-and-capture) |
+| `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop` | act | [`unit`](agent-api-input.md#unit-possess-and-capture) |
 | `hs.threads`, `hs.globals`, `hs.player_actions` | read | [HaloScript state](agent-api-input.md#haloscript-state) |
 | `hs.calls` | read | [`hs.calls`](agent-api-input.md#hscalls) |
 | `hs.eval` | read | [`hs.eval`](agent-api-input.md#hseval) |
@@ -769,6 +771,16 @@ counts the last frame walk's world draws of lightmapped parts by the
 light their lightmap stage drew, so a check of the Lightmaps and Lighting
 rows reads what the frame drew, not what the loader took
 ([agent-api-render-checks.md](agent-api-render-checks.md#lightmap-source-of-the-world-draws)).
+
+`dynamic` says whether Lighting Dynamic draws its live bounce and, if not,
+why (`game_render::dynamic_prep`): `state` is `off` (Lighting is not
+Dynamic), `preparing` (the bake of the live bounce file runs beside the
+game; `percent` is its progress), `waiting`, `loading` (the file is there,
+the world is taking it), `live`, or `unavailable` (`why`: no `h2` to bake
+with, the bake failed, or the bundle has no sun). Under Dynamic the game
+starts that bake itself, once a BSP, when the active BSP has no `.h2lb`
+beside its bundle (the `lighting.rebake` path, so the world reloads in
+place when it ends); there is no step to run.
 
 ```json
 {"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",

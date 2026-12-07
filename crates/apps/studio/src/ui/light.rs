@@ -5,6 +5,9 @@
 //! **Lighting and bake**: the lighting choice, the lightmap and bounce
 //! dials, Bake and Recipe. **Power tools**, folded: the Quick row, A/B,
 //! the term views, any other parameter and the per-light inspector.
+//! The cloud layer is the map's `clds` tag, saved as a tag edit
+//! (docs/engine/native-render/post/clouds.md, "The cloud tag"); Save to
+//! map writes the sky light.
 //!
 //! Each dial is a control of its kind (`play::look::Control`), with
 //! **Reset** once set. A dial moved is one `render.param` a frame
@@ -22,7 +25,7 @@ use crate::play::engine::Lighting;
 use crate::play::look::{self, Control, Dial, Group, SavePlan};
 use crate::theme;
 
-const SAVE_TITLE: &str = "Save clouds to map###light-save-review";
+const SAVE_TITLE: &str = "Save sky light to map###light-save-review";
 
 /// What the tool keeps between frames.
 #[derive(Default)]
@@ -53,6 +56,13 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     let dynamic = app.pairing.engine.lighting == Some(Lighting::Dynamic);
     let of = |group: Group| dials.iter().filter(|d| d.group == group).collect::<Vec<&Dial>>();
 
+    // The game's lighting mode first: the live sun, day cycle and clouds
+    // need Dynamic; with or without a game, the choice waits for the next.
+    theme::section(ui, "Lighting");
+    super::play::lighting_menu(ui, app);
+    if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
+        controls::readout(ui, &line, warn.then_some(theme::WARN));
+    }
     theme::section(ui, "Time and weather");
     super::light_env::time(ui, app);
     let asked = if !paired || !offered {
@@ -160,7 +170,8 @@ fn live_sun_off(ui: &Ui, app: &mut App) {
     ui.set_item_tooltip(Lighting::Dynamic.blurb());
 }
 
-/// The cloud layer's map and the item it came from.
+/// The cloud layer's map and where it came from: the map's `clds` tag, a
+/// converted level's file, or nothing.
 fn clouds_head(ui: &Ui, app: &App) {
     let Some(layer) = app.pairing.engine.cloud_layer.as_ref() else {
         controls::readout(ui, "Waiting for the game's cloud layer", None);
@@ -168,9 +179,9 @@ fn clouds_head(ui: &Ui, app: &App) {
     };
     let map = layer["map"].as_str().unwrap_or("no map");
     let from = match (layer["source"].as_str(), layer["path"].as_str()) {
-        (Some("package"), Some(p)) => format!("content/sky/{}", file_name(p)),
+        (Some("tag"), _) => format!("clds tag {}", layer["tag"].as_str().unwrap_or("?")),
         (Some("level"), Some(p)) => format!("the level's {}", file_name(p)),
-        _ => "no item: this map draws no clouds".to_owned(),
+        _ => "no clds tag: this map draws no clouds".to_owned(),
     };
     controls::readout(ui, &format!("{map} \u{b7} {from}"), None);
 }
@@ -255,7 +266,7 @@ fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     }
     if off.is_none() {
         ui.set_item_tooltip(
-            "Write the cloud and sky fields to this map's content/sky items; shows the change first",
+            "Write the sky and atmosphere fields to this map's content/sky item; shows the change first",
         );
     }
     if let Some(said) = &st.said {

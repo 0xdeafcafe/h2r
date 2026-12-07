@@ -30,6 +30,9 @@
 //! `cine.read`, until the compile goes through.
 
 pub mod set_piece;
+pub mod take;
+pub mod timeline;
+pub mod timeline_edit;
 
 use std::collections::BTreeMap;
 
@@ -42,6 +45,13 @@ use crate::play::camera::{Mode, Pose};
 
 /// The panel's sentence for a map none of whose scripts is a cutscene.
 pub const NONE: &str = "None of this map's scripts takes the camera.";
+
+/// The main menu's background flythrough: `mainmenu.map`'s continuous
+/// script that walks the camera through `ui_path_01` to `ui_path_12`
+/// (docs/apps/studio/cinematics.md, "The main menu").
+pub const MENU_SCRIPT: &str = "mainmenu_flythrough";
+/// The map that holds it, as the disc's map list names it.
+pub const MENU_MAP: &str = "mainmenu";
 
 /// One script that is a cutscene.
 #[derive(Clone, Debug)]
@@ -199,6 +209,45 @@ pub enum CinematicAction {
     },
     /// Undo the last shot edit.
     ShotUndo,
+    /// Give shot `shot` of the shown cutscene `travel` ticks of travel.
+    SetTravel { shot: usize, travel: u32 },
+    /// Give shot `shot` a cut style (cut, ease, travel).
+    SetStyle {
+        shot: usize,
+        style: set_piece::edit::CutStyle,
+    },
+    /// Move the call at `span` (on the script's own sequence) to `tick`.
+    MoveCall { span: (usize, usize), tick: u32 },
+    /// Pick a timeline item for the side panel (`None` clears it) and
+    /// focus it in the viewport.
+    Pick(Option<timeline::Target>),
+    /// Zoom, pan or snap the timeline.
+    View(timeline::View),
+    /// Possess actor `name` in the paired game: the player's input drives
+    /// it and its camera follows it.
+    Possess(String),
+    /// Give the player its own unit back (Esc while possessed).
+    Release,
+    /// Start capturing the possessed actor's control as a take, cued at
+    /// the playhead.
+    RecordStart,
+    /// Stop the take: save it as a recording and cue it on the timeline.
+    RecordStop,
+    /// Play the shown cutscene in Studio from the playhead (the playhead
+    /// moves in real time), or stop.
+    Preview(bool),
+    /// Move a playing preview's playhead to now (the panel, each frame).
+    Tick,
+    /// Have the Scene viewport look through the playhead's camera.
+    Follow(bool),
+    /// Open the main menu's map and show its flythrough.
+    OpenMenu,
+    /// Put a placement on the timeline as a prop track, or take it off.
+    Prop {
+        block: scenario_edit::BlockKind,
+        index: usize,
+        on: bool,
+    },
 }
 
 /// A source edit that did not compile into the map: what the cutscene's
@@ -265,6 +314,24 @@ pub struct CinematicsTool {
     /// The world revision the tool was read at: a re-read at the same one
     /// (a compile) keeps the selection, the playhead and the shot edits.
     read_rev: Option<u64>,
+    /// The timeline's zoom, pan and snap.
+    pub view: timeline::View,
+    /// The item the side panel edits.
+    pub picked: Option<timeline::Target>,
+    /// The actor possessed in the paired game, kept across re-reads (it
+    /// is the game's state).
+    pub possessed: Option<take::Possession>,
+    /// The take being captured.
+    pub take: Option<take::Take>,
+    /// Studio's own play of the shown cutscene: when it started and from
+    /// which tick.
+    pub preview: Option<(std::time::Instant, u32)>,
+    /// The Scene viewport looks through the playhead's camera.
+    pub follow: bool,
+    /// Placements shown as prop tracks (the main menu's scenery).
+    pub props: Vec<(scenario_edit::BlockKind, usize)>,
+    /// The cutscene to show once the map being opened reads.
+    pub want: Option<String>,
 }
 
 impl CinematicsTool {
@@ -501,9 +568,16 @@ pub(super) fn opening_camera(source: &scenario_edit::MapSource) -> Option<Camera
     }
     let level = read(&mut map).ok()?;
     let point = level.points.first()?;
-    if !point.position.iter().chain(&point.orientation).all(|x| x.is_finite()) {
+    camera_at(point.position, point.orientation)
+}
+
+/// The Scene viewport's camera exactly at `position`, looking along
+/// `orientation` (yaw, pitch, roll), with the editor's default lens.
+pub(crate) fn camera_at(position: Vec3, orientation: Vec3) -> Option<Camera> {
+    if !position.iter().chain(&orientation).all(|x| x.is_finite()) {
         return None;
     }
+    let point = Placed { position, orientation };
     let [forward, _, up] = geometry::rotation(point.orientation);
     let horizontal = forward[0].hypot(forward[1]);
     let mut camera = Camera {
@@ -550,14 +624,24 @@ impl super::App {
                 t.playhead,
                 std::mem::take(&mut t.pending),
                 std::mem::take(&mut t.shot_undo),
+                (t.view, t.picked.take(), std::mem::take(&mut t.props), t.preview.take()),
             )
         });
+        // The game's state and the open request outlive any map.
+        let (possessed, take, follow, want) = {
+            let t = &mut self.cinematics;
+            (t.possessed.take(), t.take.take(), t.follow, t.want.take())
+        };
         self.cinematics = CinematicsTool {
             for_rev: Some(rev),
             read_rev: rev,
+            possessed,
+            take,
+            follow,
             ..CinematicsTool::default()
         };
         if rev.is_none() {
+            self.cinematics.want = want;
             return;
         }
         let level = self
@@ -586,17 +670,29 @@ impl super::App {
             Ok((rows, unread)) => (Ok(rows), unread),
             Err(why) => (Err(why), Vec::new()),
         };
-        self.cinematics.selected = rows
-            .as_ref()
-            .ok()
-            .and_then(|r| r.first())
-            .map(|r| r.name.clone());
+        // The asked cutscene, else the main menu's flythrough, else the
+        // first.
+        let pick = |name: &str| {
+            rows.as_ref()
+                .ok()
+                .and_then(|r| r.iter().find(|r| r.name.eq_ignore_ascii_case(name)))
+                .map(|r| r.name.clone())
+        };
+        self.cinematics.selected = want
+            .as_deref()
+            .and_then(pick)
+            .or_else(|| pick(MENU_SCRIPT))
+            .or_else(|| rows.as_ref().ok().and_then(|r| r.first()).map(|r| r.name.clone()));
         self.cinematics.rows = Some(rows);
         self.cinematics.unread = unread;
         self.cinematics.level = Some(level);
-        if let Some((selected, playhead, pending, shot_undo)) = kept {
+        if let Some((selected, playhead, pending, shot_undo, (view, picked, props, preview))) = kept {
             self.cinematics.pending = pending;
             self.cinematics.shot_undo = shot_undo;
+            self.cinematics.view = view;
+            self.cinematics.picked = picked;
+            self.cinematics.props = props;
+            self.cinematics.preview = preview;
             let names: Vec<String> = self.cinematics.pending.keys().cloned().collect();
             for name in names {
                 self.cinematic_pending_timeline(&name);
@@ -793,8 +889,15 @@ impl super::App {
             .is_some_and(|l| l.own.is_some())
     }
 
-    /// With look-through on, have the Game panel draw from the camera.
-    fn cinematic_show(&mut self) {
+    /// With look-through on, have the Game panel draw from the camera;
+    /// with follow on, the Scene viewport too.
+    pub(crate) fn cinematic_show(&mut self) {
+        if self.cinematics.follow
+            && let Some(placed) = self.cinematics.camera()
+            && let Some(camera) = camera_at(placed.position, placed.orientation)
+        {
+            *self.session.camera_mut() = camera;
+        }
         if !self.cinematics.look_through || !self.cinematic_can_look() {
             return;
         }
@@ -917,6 +1020,42 @@ impl super::App {
                 .and_then(|name| self.cinematic_add_shot(&name, after, &point, ticks, travel))
                 .map(|landed| self.cinematic_landed(landed)),
             CinematicAction::ShotUndo => self.cinematic_shot_undo().map(|_| ()),
+            CinematicAction::SetTravel { shot, travel } => self
+                .cinematic_selected_name()
+                .and_then(|name| self.cinematic_set_travel(&name, shot, travel))
+                .map(|landed| self.cinematic_landed(landed)),
+            CinematicAction::SetStyle { shot, style } => self
+                .cinematic_selected_name()
+                .and_then(|name| self.cinematic_set_style(&name, shot, style))
+                .map(|landed| self.cinematic_landed(landed)),
+            CinematicAction::MoveCall { span, tick } => self
+                .cinematic_selected_name()
+                .and_then(|name| self.cinematic_move_call(&name, span, tick))
+                .map(|landed| self.cinematic_landed(landed)),
+            CinematicAction::Pick(target) => {
+                self.cinematic_pick(target);
+                Ok(())
+            }
+            CinematicAction::View(view) => {
+                self.cinematics.view = view;
+                Ok(())
+            }
+            CinematicAction::Possess(actor) => self.cinematic_possess(&actor).map(|_| ()),
+            CinematicAction::Release => self.cinematic_release().map(|_| ()),
+            CinematicAction::RecordStart => self.cinematic_record_start().map(|_| ()),
+            CinematicAction::RecordStop => self.cinematic_record_stop().map(|_| ()),
+            CinematicAction::Preview(on) => self.cinematic_preview(on),
+            CinematicAction::Tick => {
+                self.cinematic_preview_tick(std::time::Instant::now());
+                Ok(())
+            }
+            CinematicAction::Follow(on) => {
+                self.cinematics.follow = on;
+                self.cinematic_show();
+                Ok(())
+            }
+            CinematicAction::OpenMenu => self.cinematic_open_menu(),
+            CinematicAction::Prop { block, index, on } => self.cinematic_prop(block, index, on),
             CinematicAction::Stop => {
                 let said = crate::api::cinematics::stop_on(self, None);
                 self.cinematics.game = Some(match said {

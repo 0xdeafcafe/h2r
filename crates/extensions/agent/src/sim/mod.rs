@@ -53,6 +53,7 @@ pub mod ledger;
 pub mod objects;
 pub mod overhead;
 pub mod parity;
+pub mod possess;
 pub mod pause;
 pub mod recording;
 pub mod quit;
@@ -271,6 +272,8 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     window::install(agent, agent_proto::host_window::hub());
     // The cutscene methods share the host-write rule (`cinematic.rs`).
     crate::cinematic::install(agent, h.clone());
+    // Possession and capture, for Studio's cutscene takes (`possess.rs`).
+    possess::install(agent, h.clone());
     h
 }
 
