@@ -81,8 +81,8 @@ pub const FINE_STEPS_ACROSS: f32 = 28.0;
 /// cloud reads as a flat card rather than a volume.
 pub const STEP_OD: f32 = 0.5;
 
-/// Passes a frame records: march, resolve, shafts, composite.
-pub const PASSES: u64 = 4;
+/// Passes a frame records: march, resolve, shaft source, shafts, composite.
+pub const PASSES: u64 = 5;
 /// Passes the noise is made with, once: shape, detail, weather, and the
 /// shape's and the detail's mip levels.
 pub const NOISE_PASSES: u64 = 5;
@@ -1886,6 +1886,8 @@ pub struct Clouds {
     pair: wgpu::BindGroupLayout,
     march: wgpu::RenderPipeline,
     resolve: wgpu::RenderPipeline,
+    /// The shafts' source into the march's colour (`fs_shaft_source`).
+    shaft_source: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
     /// One band of the cloud shadow map ([`crate::cloud_shadow`]).
@@ -2178,6 +2180,7 @@ impl Clouds {
         Self {
             march: pipe("Clouds march", &march_layout, "fs_march", &[plain(CLOUD_FORMAT), plain(FRONT_FORMAT)]),
             resolve: pipe("Clouds resolve", &pair_layout, "fs_resolve", &[plain(CLOUD_FORMAT)]),
+            shaft_source: pipe("Clouds shaft source", &pair_layout, "fs_shaft_source", &[plain(CLOUD_FORMAT)]),
             shafts: pipe("Clouds shafts", &pair_layout, "fs_shafts", &[plain(SHAFT_FORMAT)]),
             composite: pipe(
                 "Clouds composite",
@@ -2501,6 +2504,26 @@ impl Clouds {
             pass.draw(0..3, 0..1);
         }
         {
+            // The shafts' source into the march's colour, which the resolve
+            // has read: under the composite's pair, which binds the new
+            // history as `tex_a` and not the colour.
+            let group = composite_group;
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Clouds shaft source"),
+                color_attachments: &[attach(&sized.colour, clear)],
+                depth_stencil_attachment: None,
+                timestamp_writes: gfx::timing::pass_stamps("Clouds shaft source").render(),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.shaft_source);
+            pass.set_bind_group(0, &inputs, &[]);
+            pass.set_bind_group(1, group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        {
+            // The shafts' pair binds the source (the march's colour) as
+            // `shaft_tex`.
             let group = shafts_group;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds shafts"),

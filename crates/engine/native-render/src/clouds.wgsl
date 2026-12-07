@@ -1507,47 +1507,89 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 
 // ---------------------------------------------------------------- shafts
 
-// The sun's shafts at a march texel (Mitchell, "Volumetric light
-// scattering as a post-process", GPU Gems 3): the clear sky round the sun
-// (the resolved transmittance over sky texels, brightest at the sun)
-// blurred along the line to the sun's place on the screen, so the gaps of
-// a deck and the notches of a ridge throw rays of light. `tex_a` is the
-// resolved history. None when the sun is behind the eye or below the
-// horizon, or the item's `shafts` is 0. The sun is `to_sun`'s.
-@fragment
-fn fs_shafts(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let q = vec2i(floor(pos.xy));
-    let px = vec2f(q) * cp.march.x + 0.5 * cp.march.x;
+// Where the sun's shafts are on the screen, from the march texel's centre
+// toward the sun: the fade, the step between taps and the first tap. A
+// zero fade: none.
+struct ShaftLine {
+    fade: f32,
+    sun_dir: vec3f,
+    sun_px: vec2f,
+}
+
+fn shaft_line() -> ShaftLine {
     let forward = cp.ray0.xyz / max(length(cp.ray0.xyz), 1e-6);
     let sun_dir = to_sun();
     let facing = dot(sun_dir, forward);
     let fade = smoothstep(0.1, 0.5, facing) * smoothstep(-0.02, 0.06, sun_dir.z) * cp.extra.x;
     if fade <= 0.0 {
-        return vec4f(0.0);
+        return ShaftLine(0.0, sun_dir, vec2f(0.0));
     }
     // The sun's place: its direction scaled to a unit component along
     // forward, less the centre ray, in ndc along the per-ndc rays.
     let s = sun_dir / facing - cp.ray0.xyz;
     let ndc = vec2f(dot(s, cp.ray_x.xyz) / dot(cp.ray_x.xyz, cp.ray_x.xyz), dot(s, cp.ray_y.xyz) / dot(cp.ray_y.xyz, cp.ray_y.xyz));
     let sun_px = vec2f(cp.rect.x + (ndc.x * 0.5 + 0.5) * cp.rect.z, cp.rect.y + (0.5 - ndc.y * 0.5) * cp.rect.w);
-    let step = (sun_px - px) * (SHAFT_SPAN / f32(SHAFT_TAPS));
+    return ShaftLine(fade, sun_dir, sun_px);
+}
+
+// The shafts' source at a march texel, once (into the march's colour,
+// free after the resolve): the clear sky (the resolved transmittance) by
+// the share of the texel's scene pixels that are sky, by the glow round
+// the sun. The shafts' taps read it filtered, one fetch each, rather than
+// the history, a full-resolution depth and the glow at every tap
+// (docs/engine/native-render/post/clouds.md, "Shafts").
+@fragment
+fn fs_shaft_source(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let line = shaft_line();
+    if line.fade <= 0.0 {
+        return vec4f(0.0);
+    }
+    let q = vec2i(floor(pos.xy));
+    let k = i32(cp.march.x);
+    let px = vec2f(q) * cp.march.x + 0.5 * cp.march.x;
+    let clear = textureLoad(tex_a, q, 0).a;
     let last = vec2i(textureDimensions(scene_depth)) - 1;
+    var open = 0.0;
+    for (var j = 0; j < k; j++) {
+        for (var i = 0; i < k; i++) {
+            open += select(0.0, 1.0, textureLoad(scene_depth, min(q * k + vec2i(i, j), last), 0) >= cp.depth.y);
+        }
+    }
+    open /= f32(k * k);
+    let glow = pow(max(dot(normalize(ray_at(px)), line.sun_dir), 0.0), SHAFT_FOCUS);
+    return vec4f(clear * open * glow, 0.0, 0.0, 0.0);
+}
+
+// The sun's shafts at a march texel (Mitchell, "Volumetric light
+// scattering as a post-process", GPU Gems 3): the clear sky round the sun
+// (the resolved transmittance over sky texels, brightest at the sun)
+// blurred along the line to the sun's place on the screen, so the gaps of
+// a deck and the notches of a ridge throw rays of light. `shaft_tex` is
+// the source (`fs_shaft_source`: clear sky by sky pixels by glow). None
+// when the sun is behind the eye or below the horizon, or the item's
+// `shafts` is 0. The sun is `to_sun`'s.
+@fragment
+fn fs_shafts(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let line = shaft_line();
+    if line.fade <= 0.0 {
+        return vec4f(0.0);
+    }
+    let q = vec2i(floor(pos.xy));
+    let px = vec2f(q) * cp.march.x + 0.5 * cp.march.x;
+    let step = (line.sun_px - px) * (SHAFT_SPAN / f32(SHAFT_TAPS));
     let lo = cp.rect.xy;
     let hi = cp.rect.xy + cp.rect.zw - 1.0;
+    let to_uv = 1.0 / (cp.march.x * cp.sizes.xy);
     // A fixed dither of the first tap: no banding, and nothing to flicker.
     var at = px + step * direction_hash(normalize(ray_at(px)), 11u);
     var sum = 0.0;
     var weight = 1.0;
     for (var i = 0; i < SHAFT_TAPS; i++) {
-        let p = clamp(at, lo, hi);
-        let clear = textureSampleLevel(tex_a, edge_smp, p / (cp.march.x * cp.sizes.xy), 0.0).a;
-        let open = select(0.0, 1.0, textureLoad(scene_depth, clamp(vec2i(p), vec2i(0), last), 0) >= cp.depth.y);
-        let glow = pow(max(dot(normalize(ray_at(p)), sun_dir), 0.0), SHAFT_FOCUS);
-        sum += clear * open * glow * weight;
+        sum += textureSampleLevel(shaft_tex, edge_smp, clamp(at, lo, hi) * to_uv, 0.0).r * weight;
         weight *= SHAFT_DECAY;
         at += step;
     }
-    return vec4f(sum / f32(SHAFT_TAPS) * SHAFT_GAIN * fade, 0.0, 0.0, 0.0);
+    return vec4f(sum / f32(SHAFT_TAPS) * SHAFT_GAIN * line.fade, 0.0, 0.0, 0.0);
 }
 
 // ---------------------------------------------------------------- composite

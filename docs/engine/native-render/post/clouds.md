@@ -30,7 +30,8 @@ After each game view's last op and its graph stages (`walk_with`, `cloud_views`)
 | Noise | the first frame a target set draws clouds | five compute passes: shape 128³, detail 64³, weather 256² (`Rgba8Unorm`), then each volume's mip chain, each level the mean of the one above | `Clouds::make_noise`, `clouds_make.wgsl` (`cs_down`) |
 | March | every frame, half width by half height (full size with `full_res`) | each texel's ray through the layer's slab: coarse steps in clear sky, fine steps in cloud, at most 192 samples; 6 towards the sun at a step in cloud; reads the sky cube's numbers and its blurred texel along the ray; then the cirrus behind what the layer lets by. At `paint_shape` 1, 16 jittered steps across the slab and 2 towards the sun ([The painted shape](#the-painted-shape)) | `fs_march`, `march`, `march_layer`, `march_painted`, `cirrus` |
 | Resolve | same size | the march blended with last frame's result reprojected, clamped to the march's 3x3 neighbourhood in YCoCg | `fs_resolve` |
-| Shafts | same size | 24 taps from each texel towards the sun's place on the screen over the resolved clear sky round it (one channel, `R16Float`) | `fs_shafts` |
+| Shaft source | same size, into the march's colour (free after the resolve) | each texel's clear sky (the resolved transmittance) by the share of its scene pixels that are sky by the glow round the sun | `fs_shaft_source`, `shaft_line` |
+| Shafts | same size | 24 filtered taps of the source from each texel towards the sun's place on the screen (one channel, `R16Float`) | `fs_shafts` |
 | Composite | full size, scissored to the view | the result upsampled over the scene, `scene * transmittance + light`, its opacity carved by the painting's full-resolution grain with `paint_grain` over 0, plus the shafts in the sun's colour | `fs_composite`, `grained`, the blend state |
 
 ### The sky cube
@@ -150,7 +151,7 @@ The dither is keyed by the ray's world direction in cells of a march texel's ang
 
 ### The shafts
 
-The sun's shafts are a radial blur (Mitchell, "Volumetric light scattering as a post-process", GPU Gems 3): from each march texel, 24 taps over 0.6 of the way to the sun's place on the screen, each weighing the clear sky there (the resolved transmittance, over sky texels of the scene's depth only) by `cos^24` of its angle to the sun and 0.94 of the last tap's weight. A deck's gaps and a ridge's notches throw rays; a sky with no cloud near the sun gives an even glow.
+The sun's shafts are a radial blur (Mitchell, "Volumetric light scattering as a post-process", GPU Gems 3): from each march texel, 24 taps over 0.6 of the way to the sun's place on the screen, each weighing the clear sky there (the resolved transmittance, over sky texels of the scene's depth only) by `cos^24` of its angle to the sun and 0.94 of the last tap's weight. That product is the shaft source, made once a march texel (`fs_shaft_source`: the transmittance, the share of the texel's 2x2 scene pixels that are sky, the glow) into the march's colour target, which the resolve has read; each tap is then one filtered fetch of it. Reading the history, a full-resolution depth and the glow at each of the 24 taps cost 13.9 ms on the lab Mac at Coagulation ([the note](../notes/2026-12-07-dynamic-optimisation-pass.md)). A deck's gaps and a ridge's notches throw rays; a sky with no cloud near the sun gives an even glow.
 
 The sum's mean times 0.4 (`SHAFT_GAIN`) and the item's `shafts` is added in the sun's colour over everything in the view, the terrain too. None when the sun is behind the eye (faded in from 84 to 60 degrees off the view's forward) or below the horizon. The first tap is dithered by a fixed hash of the direction, so the rays have no bands and do not flicker.
 
@@ -356,13 +357,14 @@ CLOUDS_PREVIEW_OUT=$TMPDIR/clouds CLOUDS_PREVIEW_ITEM=content/sky/delta.clouds.y
 
 ## Cost
 
-Estimate, **S** (verify with `profile.gpu` on the lab Mac: the stage is `clouds`, its passes `Clouds march`, `Clouds resolve`, `Clouds shafts`, `Clouds composite`), per eye at 3840x2160 on an M1 Max-class GPU:
+Estimate, **S** (verify with `profile.gpu` on the lab Mac: the stage is `clouds`, its passes `Clouds march`, `Clouds resolve`, `Clouds shaft source`, `Clouds shafts`, `Clouds composite`), per eye at 3840x2160 on an M1 Max-class GPU:
 
 | Pass | Work | Estimate |
 |---|---|---|
 | March | 2.07 M rays; coarse samples of 1 or 2 fetches across clear sky and the empty slab round a deck, and at a fine step in cloud 6 fetches (the edge noise one of them) and 6 light samples of 1, the first two of 2 (14 fetches, and a few dozen ALU ops for the four octaves); 4 fetches a ray for the depth footprint, 2 of the sky cube and 3 of the cirrus where it is. Delta Halo's denser cloud (0.06) takes fine steps of 8 units against 22 near the eye, and ends its rays sooner in cloud; neither is counted yet. The first decks pass counted 28 to 56 fetches a texel, at most 0.12 G a frame ([the note](../notes/2026-12-06-clouds-decks.md)); the deeper layer, shorter steps and larger sample are not counted yet; the estimate allows 0.31 G | 2.5 to 4 ms |
 | Resolve | 2.07 M texels, 11 fetches | 0.1 to 0.2 ms |
-| Shafts | 2.07 M texels, 24 taps of 2 fetches | 0.3 to 0.5 ms |
+| Shaft source | 2.07 M texels, 1 fetch and 4 depth loads | 0.1 to 0.2 ms |
+| Shafts | 2.07 M texels, 24 filtered taps of 1 fetch | 0.3 to 0.5 ms |
 | Composite | 8.3 M pixels, 4 fetches and a blend | 0.2 to 0.3 ms |
 | **Frame** | | **about 3 to 5 ms per eye; 6 to 10 ms a headset frame** |
 
