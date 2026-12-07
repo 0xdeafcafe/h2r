@@ -244,6 +244,7 @@ pub mod method {
     // paired game's `lighting.reload`, and the map's lightmap recipe.
     pub const LIGHTING_BAKE: &str = "lighting.bake";
     pub const LIGHTING_BAKE_RESULT: &str = "lighting.bake.result";
+    pub const LIGHTING_STATUS: &str = "lighting.status";
     pub const LIGHTING_BAKE_CANCEL: &str = "lighting.bake.cancel";
     pub const LIGHTING_BAKE_QUEUE: &str = "lighting.bake.queue";
     pub const LIGHTING_BAKE_RELOAD: &str = "lighting.bake.reload";
@@ -617,6 +618,7 @@ pub mod method {
     pub const VR_EDITOR_WEAPON: &str = "vr.editor.weapon";
     pub const VR_EDITOR_KEYS: &str = "vr.editor.keys";
     pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
+    pub const VR_EDITOR_PAUSE_MENU: &str = "vr.editor.pause_menu";
     pub const GAME_SETTINGS: &str = "game.settings";
     pub const PLAY_STATE: &str = "play.state";
     pub const GAME_PREVIEW: &str = "game.preview";

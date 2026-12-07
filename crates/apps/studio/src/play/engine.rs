@@ -208,6 +208,19 @@ impl Lighting {
     }
 }
 
+impl Lighting {
+    /// The lighting a game starts under with nothing chosen: what the game
+    /// itself reads (`native_render::lighting::lighting`, the Lighting row's
+    /// default, Retail). Read from the game's own code, not typed here.
+    pub fn game_default() -> Self {
+        match native_render::lighting::lighting() {
+            Ok(native_render::Lighting::Vibey) => Self::Evolved,
+            Ok(native_render::Lighting::Dynamic) => Self::Dynamic,
+            _ => Self::Retail,
+        }
+    }
+}
+
 /// The `settings.set` params that put `choice` on the running game: every
 /// lighting, Dynamic too, is the Lighting row's value.
 pub fn lighting_params(choice: Lighting) -> Value {
@@ -268,8 +281,9 @@ pub struct Engine {
     /// The view's mode as the game last answered it (`render.mode`); `None`
     /// is `lit`.
     pub mode: Option<String>,
-    /// The lighting chosen in this Studio session (`None`: the game's own
-    /// setting); applied to each game Studio starts.
+    /// The lighting chosen in this Studio session (`None`: the game's own,
+    /// [`Lighting::game_default`], sent to no game); applied to each game
+    /// Studio starts.
     pub lighting: Option<Lighting>,
     /// The launch the chosen live lighting was last sent for.
     pub lighting_sent: u32,
@@ -335,6 +349,26 @@ impl Engine {
         self.asks.push(Ask::Lighting(mode));
     }
 
+    /// The lighting in force: the choice, else the game's own.
+    pub fn lighting_shown(&self) -> Lighting {
+        self.lighting.unwrap_or_else(Lighting::game_default)
+    }
+
+    /// Reset to game: every renderer dial back at its default, the sun at
+    /// the tag's, the lighting at the game's own, in this process and on the
+    /// game Studio started (each reset is sent as the change it is).
+    pub fn reset_to_game(&mut self) {
+        let set: Vec<String> =
+            super::local::hub().params().iter().filter(|p| p.set).map(|p| p.name.clone()).collect();
+        for name in set {
+            self.set_param(&name, None);
+        }
+        self.sun.reset_game();
+        if self.lighting.take().is_some() {
+            self.asks.push(Ask::Lighting(Lighting::game_default()));
+        }
+    }
+
     pub fn toggles(&self) -> Vec<Toggle> {
         self.passes.as_ref().map(toggles).unwrap_or_default()
     }
@@ -388,11 +422,16 @@ impl Engine {
     /// process's renderer state, which the next frame draws. The row says
     /// the new value at once. A name nothing declares leaves a note.
     pub fn set_param(&mut self, name: &str, value: Option<f64>) {
+        let was_set = super::local::hub().params().iter().any(|p| p.name == name && p.set);
         match super::local::set(name, value) {
             Ok(row) => {
                 self.note = None;
-                // The game's picture takes it at its next frame.
-                self.game_out.push((method::RENDER_PARAM, json!({"name": name, "value": value})));
+                // The game's picture takes it at its next frame. A dial put
+                // back at its default is no change unless it was set: the
+                // game is sent only what was set, and the reset of what was.
+                if value.is_some() || was_set {
+                    self.game_out.push((method::RENDER_PARAM, json!({"name": name, "value": value})));
+                }
                 let list = self.params.get_or_insert_with(super::local::rows);
                 match list.iter_mut().find(|p| p["name"].as_str() == Some(name)) {
                     Some(p) => *p = row,
@@ -415,7 +454,7 @@ impl Engine {
             return;
         }
         self.params_last = Some(now);
-        self.params = Some(super::local::rows());
+        self.params = Some(crate::play::local::rows());
         self.cloud_layer = Some(super::local::layer());
     }
 
@@ -464,7 +503,7 @@ impl Engine {
     /// say nothing. `None` when Dynamic is not chosen or there is nothing
     /// to say.
     pub fn dynamic_line(&self) -> Option<DynamicLine> {
-        if self.lighting != Some(Lighting::Dynamic) {
+        if self.lighting_shown() != Lighting::Dynamic {
             return None;
         }
         let d = self.dynamic.as_ref()?;
@@ -610,7 +649,7 @@ impl Play {
         if e.live_sent_for != self.launches {
             e.live_sent_for = self.launches;
             e.game_out.clear();
-            for p in live_params(&super::local::rows()) {
+            for p in live_params(&crate::play::local::rows()) {
                 e.game_out.push((method::RENDER_PARAM, p));
             }
             e.sun.resend();
@@ -751,6 +790,39 @@ mod tests {
         e.set_param("sun.time", None);
         e.sun.reset();
         e.pump_sun(Instant::now());
+    }
+
+    /// A fresh Studio sends the game nothing: no dial, no sun, no lighting.
+    /// One change sends only that one, and its reset only its reset.
+    #[test]
+    fn a_fresh_pairing_sends_nothing_and_a_change_sends_only_itself() {
+        let mut e = Engine::default();
+        assert_eq!(e.lighting, None, "the game's own lighting until one is chosen");
+        // What a map's open puts in force with nothing saved.
+        e.set_param("gi.floor", None);
+        e.sun.reset();
+        e.pump_sun(Instant::now());
+        assert!(e.game_out.is_empty(), "{:?}", e.game_out);
+        assert!(live_params(&crate::play::local::rows()).iter().all(|p| p["name"] != "gi.floor"));
+
+        e.set_param("gi.floor", Some(0.2));
+        assert_eq!(e.game_out, [(method::RENDER_PARAM, json!({"name": "gi.floor", "value": 0.2}))]);
+        e.game_out.clear();
+        e.set_param("gi.floor", None);
+        assert_eq!(e.game_out, [(method::RENDER_PARAM, json!({"name": "gi.floor", "value": null}))]);
+    }
+
+    /// What Studio shows by default is the game's answer: the lighting is
+    /// the game's own and each dial not set reads its default.
+    #[test]
+    fn the_defaults_shown_are_the_games_own() {
+        let e = Engine::default();
+        assert_eq!(e.lighting_shown(), Lighting::game_default());
+        for r in crate::play::local::rows().iter().filter(|r| r["set"] == false) {
+            if !r["default"].is_null() {
+                assert_eq!(r["value"], r["default"], "{}", r["name"]);
+            }
+        }
     }
 
     #[test]

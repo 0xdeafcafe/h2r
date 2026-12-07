@@ -164,6 +164,9 @@ pub struct DefaultModel {
     pub model: Model,
     pub sections: Vec<usize>,
     pub lod_sections: Vec<usize>,
+    /// The detail level `sections` are drawn at ([`drawn_lod`]), whose
+    /// blend group the model's compound nodes are; `None` with no section.
+    pub lod: Option<u8>,
 }
 
 /// The model of the definition whose `hlmt` is `resolved`, from its render
@@ -260,6 +263,7 @@ pub fn variant_model_any(geo: &RenderModelGeometry, variant: &[VariantRegion<'_>
         model,
         sections,
         lod_sections,
+        lod,
     })
 }
 

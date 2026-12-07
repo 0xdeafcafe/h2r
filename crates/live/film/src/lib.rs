@@ -3,6 +3,7 @@ pub mod blam;
 pub mod columns;
 pub mod file;
 pub mod image;
+pub mod installed;
 mod library;
 pub mod presentation;
 pub mod range;

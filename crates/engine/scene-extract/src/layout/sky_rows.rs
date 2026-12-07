@@ -339,16 +339,20 @@ impl SkyConstants {
     }
 }
 
-/// A sky model as its tags give it, for a host with no guest (Studio's
-/// Edit view): what [`rows_of`] reads from the guest's model, rest pose
-/// and globals (docs/engine/native-render/objects/native-objects-sky-host.md).
+/// A model at rest under one matrix as its tags give it, for a host with
+/// no guest (Studio's Edit view): what [`rows_of`] reads from the guest's
+/// model, rest pose and globals for the sky
+/// (docs/engine/native-render/objects/native-objects-sky-host.md), and
+/// the node rows a placed object at rest uploads (`0x001376c0`,
+/// `0x00137800`; docs/engine/native-render/objects/native-objects-host.md).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct TagSky {
-    /// The sky's matrix: [`sky_matrix`] of the `sky ` tag's `+0x14`,
-    /// `+0x18` and `+0x80`, the executable's elevation and up, and the
-    /// camera.
+pub struct TagPose {
+    /// The model's matrix: for the sky, [`sky_matrix`] of the `sky `
+    /// tag's `+0x14`, `+0x18` and `+0x80`, the executable's elevation and
+    /// up, and the camera; for an object, its placement.
     pub matrix: Matrix,
-    /// The per-node offset (`[0x004687a4]`).
+    /// The per-node offset (`[0x004687a4]`, the sky's; zero for an
+    /// object).
     pub offset: [f32; 3],
     /// Each node's rest matrix, in node order (`0x0003ea60`'s).
     pub rest: Vec<Matrix>,
@@ -362,7 +366,7 @@ pub struct TagSky {
     pub blends: Option<Vec<([u8; 4], [f32; 3])>>,
 }
 
-impl TagSky {
+impl TagPose {
     /// The rows of a section drawn by `node` (`SECTION_NODE`; -1 for a
     /// palette section, whose node map is `node_map`), as [`rows_of`]
     /// makes them from the guest, with its refusals.
@@ -595,7 +599,7 @@ mod tests {
     /// blend row and palette as the guest test above.
     #[test]
     fn the_tag_sky_makes_the_guests_rows() {
-        let sky = TagSky {
+        let sky = TagPose {
             matrix: sky_matrix(2.0, 1.0, 0.0, 0.0, [0.0, 0.0, 1.0], [10.0, 20.0, 30.0]),
             offset: [0.0; 3],
             rest: vec![
@@ -612,8 +616,8 @@ mod tests {
         assert_eq!(sky.rows(-1, &[2, 0]), Ok([blend, node0].concat()));
         assert_eq!(sky.rows(-1, &[3]), Err("map"), "past the matrices made");
         assert_eq!(sky.rows(2, &[]), Err("node"));
-        assert_eq!(TagSky { blends: None, ..sky.clone() }.rows(-1, &[0]), Err("blend"));
-        assert_eq!(TagSky { one_matrix: true, ..sky }.rows(-1, &[0]), Err("palette"));
+        assert_eq!(TagPose { blends: None, ..sky.clone() }.rows(-1, &[0]), Err("blend"));
+        assert_eq!(TagPose { one_matrix: true, ..sky }.rows(-1, &[0]), Err("palette"));
     }
 
     /// The executable's constants read through its pointers; an up that is

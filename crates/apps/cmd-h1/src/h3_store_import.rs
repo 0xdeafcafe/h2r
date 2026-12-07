@@ -55,10 +55,11 @@ use tags::repo::TagKey;
 
 use crate::h3_store_glyphs::WeaponGlyphs;
 use crate::h3_store_level::{self, LevelInputs, LevelStep};
+use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 91;
+pub const CONVERTER: u32 = 92;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -83,6 +84,7 @@ static HELP: Help = Help {
         ("--disc <ISO>", "the Halo 2 disc (default: $H2_DISC, else beside the Halo 3 disc, else disc/halo2.iso)"),
         ("--force", "convert maps again, even one already imported"),
         ("--dry-run", "say what would be imported; write nothing"),
+        ("--verbose", "print every conversion loss, tag by tag (default: a summary; the list is in <data>/tags/halo3/losses.txt)"),
         ("--lightmaps-only", "write only each BSP's lightmap bundles; no tag, store or pack is touched"),
     ],
     sections: &[
@@ -119,6 +121,9 @@ pub struct Request<'a> {
     pub force: bool,
     /// Say what would be imported; write nothing.
     pub dry_run: bool,
+    /// Print every conversion loss, tag by tag, as the import goes; else
+    /// only the summary (`h3_store_losses`).
+    pub verbose: bool,
 }
 
 /// What the store did with the keys of one step.
@@ -176,6 +181,9 @@ pub struct MapReport {
     pub hud: crate::h3_store_hud::HudStep,
     /// The level step: the scenario, its unmapped entries, the entry.
     pub level: LevelStep,
+    /// Every named loss of the map (the structures', the HUD's, the
+    /// level's): summarised and listed in `losses.txt`, not errors.
+    pub losses: Vec<Loss>,
 }
 
 impl MapReport {
@@ -291,18 +299,21 @@ pub struct Args {
     pub dry_run: bool,
     /// `--lightmaps-only`: [`import_lightmaps`].
     pub lightmaps_only: bool,
+    /// `--verbose`.
+    pub verbose: bool,
 }
 
 /// Parses the arguments after `h2 import halo3`.
 pub fn parse(args: &[String]) -> Result<Args, String> {
     let mut a =
-        Args { iso: None, data: None, disc: None, maps: Vec::new(), force: false, dry_run: false, lightmaps_only: false };
+        Args { iso: None, data: None, disc: None, maps: Vec::new(), force: false, dry_run: false, lightmaps_only: false, verbose: false };
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         match arg.as_str() {
             "--force" => a.force = true,
             "--dry-run" => a.dry_run = true,
             "--lightmaps-only" => a.lightmaps_only = true,
+            "--verbose" => a.verbose = true,
             "--map" => a.maps.push(it.next().ok_or("--map needs a map name")?.to_ascii_lowercase()),
             "--data" => a.data = Some(it.next().ok_or("--data needs a folder")?.into()),
             "--disc" => a.disc = Some(it.next().ok_or("--disc needs a Halo 2 disc")?.into()),
@@ -339,6 +350,7 @@ pub fn run(args: &[String]) -> Result<()> {
         content: &content_dir,
         force: a.force,
         dry_run: a.dry_run,
+        verbose: a.verbose,
     };
     if a.lightmaps_only {
         let sum = import_lightmaps(&req, &mut |s| println!("{s}"))?;
@@ -403,6 +415,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     let maps = each_map(r.maps, say, |stem, say| import_map(r, &shared, &mut store, &mut glyphs, stem, say));
     glyphs.finish(say)?;
+    say_losses(&root, &maps, say);
     for m in &maps {
         if let Some(why) = &m.failed {
             // Listed by `h2 h1 store errors` under the map's scenario key.
@@ -609,11 +622,14 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         say(format!("  {note}"));
     }
     say(format!("  {}", report.hud.line()));
-    for l in &report.hud.losses {
-        say(format!("  hud {l}"));
-    }
-    for line in &report.structure_losses {
-        say(format!("  {line}"));
+    report.losses = map_losses(&report);
+    if r.verbose {
+        for l in &report.hud.losses {
+            say(format!("  hud {l}"));
+        }
+        for line in &report.structure_losses {
+            say(format!("  {line}"));
+        }
     }
     for line in &report.lightmaps {
         say(format!("  {line}"));
@@ -621,8 +637,10 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
     for line in &report.level.rows {
         say(format!("  row {line}"));
     }
-    for (key, why) in &report.level.unmapped {
-        say(format!("  {key}: {why}"));
+    if r.verbose {
+        for (key, why) in &report.level.unmapped {
+            say(format!("  {key}: {why}"));
+        }
     }
     for why in &report.level.refused {
         say(format!("  {why}"));
@@ -631,6 +649,51 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
         .add_source(&source, &file, &sha, std::slice::from_ref(&source.stem))
         .map_err(|e| anyhow!("{e}"))?;
     Ok(report)
+}
+
+/// The map's losses, one each: its level step's, its structures' and its
+/// HUD's (`h3_store_losses`).
+fn map_losses(report: &MapReport) -> Vec<Loss> {
+    let level = &report.stem;
+    let mut v: Vec<Loss> = report
+        .level
+        .losses
+        .iter()
+        .map(|(k, why)| Loss { level: level.clone(), tag: k.to_string(), why: why.clone() })
+        .collect();
+    for line in &report.structure_losses {
+        // `<key>: <why>`; a key's text has no `: `.
+        let (tag, why) = line.split_once(": ").unwrap_or(("", line));
+        v.push(Loss { level: level.clone(), tag: tag.to_owned(), why: why.to_owned() });
+    }
+    for l in &report.hud.losses {
+        v.push(Loss { level: level.clone(), tag: String::new(), why: format!("hud: {l}") });
+    }
+    v
+}
+
+/// After the maps: the losses summary on the console and the full list in
+/// `<store>/halo3/losses.txt` (a write that fails is said, not an error).
+fn say_losses(root: &Path, maps: &[MapReport], say: &mut dyn FnMut(String)) {
+    let done: Vec<&MapReport> = maps.iter().filter(|m| !m.skipped && m.failed.is_none()).collect();
+    if done.is_empty() {
+        return;
+    }
+    let losses: Vec<Loss> = done.iter().flat_map(|m| m.losses.iter().cloned()).collect();
+    let file = root.join(Game::Halo3.dir()).join("losses.txt");
+    let levels: Vec<String> = done.iter().map(|m| m.stem.clone()).collect();
+    let text = h3_store_losses::merge_file(std::fs::read_to_string(&file).ok().as_deref(), &levels, &losses);
+    let written = std::fs::create_dir_all(root.join(Game::Halo3.dir())).and_then(|()| std::fs::write(&file, text));
+    if let Err(e) = written {
+        say(format!("{}: not written: {e}", file.display()));
+    }
+    if losses.is_empty() {
+        return;
+    }
+    for line in h3_store_losses::summary(&losses) {
+        say(line);
+    }
+    say(format!("{} conversion loss(es) in all; every one, tag by tag, is in {} (--verbose prints them)", losses.len(), file.display()));
 }
 
 /// Every `bitm` of the map, through `h3_assets::store::to_store`.

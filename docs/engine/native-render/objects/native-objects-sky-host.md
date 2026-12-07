@@ -1,7 +1,7 @@
 # The sky model with no guest
 
 Status: Built. Halo 3 skies' family parts are not drawn with no game.
-Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostSky`), `crates/engine/scene-extract/src/layout/sky_rows.rs` (`TagSky`, `SkyConstants`), `crates/engine/level-frame/src/lib.rs` (`SceneLayer`). Tests: `sky_rows::tests`, `level_frame::tests`, `crates/apps/studio/src/viewport/level.rs` (`tests`).
+Code: `crates/extensions/game-render/src/native_objects_glue/host.rs` (`HostSky`), `crates/engine/scene-extract/src/layout/sky_rows.rs` (`TagPose`, `SkyConstants`), `crates/engine/level-frame/src/lib.rs` (`SceneLayer`). Tests: `sky_rows::tests`, `level_frame::tests`, `crates/apps/studio/src/viewport/level.rs` (`tests`).
 Switch: none.
 
 A host with no game (Studio's Edit view) draws the sky model with the walk's
@@ -9,15 +9,15 @@ own code: `native_objects_glue::host::HostSky` loads the scenario's first
 `sky `'s render model through the walk's loader (`sky::load`), and plans it
 through the walk's planner (`sky::plan`) into the objects' late run
 (`ObjectsPass`, `ViewSlot::Late`). Only the rows change source: the guest's
-sky (`sky_rows::rows_of`) or the tags (`sky_rows::TagSky::rows`).
+sky (`sky_rows::rows_of`) or the tags (`sky_rows::TagPose::rows`).
 
 ```text
  game walk:   guest sky, rest pose, globals --rows_of--+
                                                         +--> sky::plan --> ObjectsPass (late)
- host:        sky tag, mode nodes, executable --TagSky-+
+ host:        sky tag, mode nodes, executable --TagPose-+
 ```
 
-| Input | Guest (`rows_of`) | Tags and executable (`TagSky`, `SkyConstants`) |
+| Input | Guest (`rows_of`) | Tags and executable (`TagPose`, `SkyConstants`) |
 |---|---|---|
 | sky's scale, camera share, turn | `sky +0x14`, `+0x18`, `+0x80` | the same words of the `sky ` tag |
 | elevation, up, node offset | `0x0045dbe0`, `[0x004687b0]`, `[0x004687a4]` | the same addresses in `default.xbe` (`SkyConstants::read`) |
@@ -32,7 +32,7 @@ layers as in the game. A Halo 3 sky's family parts are a named gap there
 frame's scene before it is sealed and returns the stage, so the frame graph
 hands it the sealed rows (`Stage::set_model_rows`) as it does the game's.
 The sky's pipelines publish at a frame's end (`HostSky::stage` answers
-`SkyStage::Warming` until then): Studio keeps drawing until they have, and
+`HostStage::Warming` until then): Studio keeps drawing until they have, and
 `view.snapshot` draws up to `viewport::level::WARM_FRAMES` frames first.
 
 Tests: `sky_rows::tests::the_tag_sky_makes_the_guests_rows`, `level_frame::tests::a_scene_layers_stage_draws_after_its_slots_layers_with_its_rows_sealed`,

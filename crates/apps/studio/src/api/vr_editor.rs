@@ -84,6 +84,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"requested":"boolean"}"#,
         r#"{"op":"save","name":"walk-and-shoot"}"#,
     ),
+    def(
+        m::VR_EDITOR_PAUSE_MENU,
+        "Open the game's own pause menu on the running game (`editor.pause_menu`): the headset has no debug menu and a game Studio holds hides Start from its guest, so this is the one Start press the game's pad gate lets through. The menu opens on the headset's picture as it does on a pad; open it again (or press B on a controller) to close it. `status.line` says what the game answered",
+        "{}",
+        r#"{"requested":"boolean"}"#,
+        "{}",
+    ),
 ];
 
 impl Provider for VrEditor {
@@ -145,6 +152,10 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 _ => return Err(invalid("key and value go together: both to set a row, neither to read")),
             };
             vec![Request::VrEditor(EditorOp::Graphics(change))]
+        }
+        m::VR_EDITOR_PAUSE_MENU => {
+            needs_game(app)?;
+            vec![Request::VrEditor(EditorOp::PauseMenu)]
         }
         m::VR_EDITOR_STREAM => {
             needs_game(app)?;

@@ -602,3 +602,19 @@ fn render_capture_leaves_expiry_to_the_tick() {
     rig.agent.on_tick(&mut rig.game);
     assert_eq!(rig.link.0.marks_generation.load(Ordering::Acquire), 0);
 }
+
+#[test]
+fn pause_menu_asks_the_pad_gate_for_one_start_press() {
+    use agent_proto::editor::pause_menu;
+    let agent = Agent::new();
+    install(&agent, None);
+    let (conn, rx) = connect(&agent);
+    assert!(!pause_menu::take(), "nothing asked yet");
+    let reply = call(&agent, conn, &rx, method::PAUSE_MENU, Value::Null);
+    assert_eq!(reply["result"]["asked"], true, "{reply}");
+    let polls = (0..10).filter(|_| pause_menu::take()).count();
+    assert_eq!(polls, usize::from(pause_menu::POLLS));
+    let bad = call(&agent, conn, &rx, method::PAUSE_MENU, json!({"x": 1}));
+    assert_eq!(bad["error"]["code"], code::INVALID_PARAMS, "{bad}");
+    assert!(!pause_menu::take(), "a refused call asks for nothing");
+}

@@ -198,8 +198,8 @@ view**, never a game, a test or a launch it was not asked for. Code:
 
 The agent API keeps its method and param names (`map.*`, `map`, `maps`).
 
-The verbs the owner chose keep their names: **Run mission**, **Start
-round**, **End test** and **Stop preview** are the owner's own starts.
+The verbs the owner chose keep their names: **Walk here**, **Launch**,
+**Stop** and **Stop preview** are the owner's own starts.
 
 ## Geometry
 

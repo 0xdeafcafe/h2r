@@ -39,7 +39,7 @@ goes on, in the nearest-hit walk and in `first_hit`, on both devices:
 | path rays and their shadow rays | `paths.rs` through `Bvh::closest`; `gpu_paths.wgsl` through `trace.wgsl` |
 | placed lights' shadow rays | `placed.rs`, `transport::light_share` (`Bvh::closest`) |
 | receivers' push-out and footprints | `receivers::resolve` through the tracer |
-| transport links | the device as solid, then the CPU's cutout and the ray sent on past ([live-gi.md](live-gi.md)) |
+| transport links | `gpu::Tracer` with the cutout's grid (`Cutout::sampled`); a cutout that gives none is traced as solid, then tested on the CPU and the ray sent on past ([live-gi.md](live-gi.md)) |
 | the live bounce's sun map | `SunDepth`'s `world_cut` pipeline ([live-bounce.md](live-bounce.md)) |
 
 **Cards.** A cutout that varies is a card (`World::is_card`). A ray that

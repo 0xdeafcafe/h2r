@@ -960,6 +960,69 @@ fn the_gpu_transport_gives_the_cpus_links() {
     assert_eq!(build(Some((&ctx.device, &ctx.queue))).receiver_links, gpu.receiver_links);
 }
 
+/// A cutout that gives the CPU's test and no grid: the device traces its
+/// varying materials as solid and the CPU tests each hit (the send-on path).
+struct NoGrid<'a>(&'a mask::Masks);
+impl Cutout for NoGrid<'_> {
+    fn covers(&self, material: u32, uv: [f32; 2]) -> bool {
+        self.0.covers(material, uv)
+    }
+    fn uniform(&self, material: u32) -> Option<bool> {
+        self.0.uniform(material)
+    }
+}
+
+/// The alpha test run in the device's trace (`Cutout::sampled`) gives the
+/// links the CPU's test at each hit and the rays sent on give, on the
+/// rooms level with grates and leaves, and sends no ray on. Skips with no
+/// GPU device.
+#[test]
+fn the_device_alpha_test_gives_the_send_on_links() {
+    let Some(ctx) = gfx::GfxContext::headless().ok() else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let level = rooms::level([2, 2], 2, 7);
+    let tris: Vec<Tri> = level
+        .tris
+        .iter()
+        .filter(|t| !t.p.iter().all(|p| p[2] == 3.0))
+        .copied()
+        .collect();
+    let masks = mask::Masks::new(&level.coverage);
+    let sent_on = NoGrid(&masks);
+    let sources = sky(1);
+    let receivers = floor([0.1, 0.1], [7.9, 7.9], 0.0, 24, 0);
+    let run = |cutout: &dyn Cutout| {
+        let world = World::new(tris.clone(), vec![GREY; 4], cutout);
+        let (t, phases) = transport::build_timed(Inputs {
+            world: &world,
+            sources: &sources,
+            receivers: receivers.clone(),
+            cluster_of: None,
+            gpu: Some((&ctx.device, &ctx.queue)),
+        })
+        .unwrap();
+        let light = solved(&world, &t, &sources, Group::Sky(0), 1.0);
+        let lum: Vec<f32> = (0..t.receivers.len()).map(|i| luminance(light.receiver(i))).collect();
+        (t, phases, lum)
+    };
+    let (old, old_phases, old_light) = run(&sent_on);
+    let (new, new_phases, new_light) = run(&masks);
+    assert!(old_phases.sent_on > 0, "the masks were met");
+    assert_eq!(new_phases.sent_on, 0);
+    assert_eq!(new_phases.rounds, 0);
+    let (apart, whole) = old_light
+        .iter()
+        .zip(&new_light)
+        .fold((0.0f32, 0.0f32), |(a, w), (o, n)| (a + (o - n).abs(), w + o));
+    eprintln!("sky light apart: {:.4} of {whole:.3}", apart / whole);
+    assert!(whole > 0.0 && apart <= 0.01 * whole, "{apart} of {whole}");
+    let rays = (old.surfels.len() + old.receivers.len() + old.probes.len()) as u64 * u64::from(transport::RAYS);
+    assert!(new.back_rays.abs_diff(old.back_rays) * 100 <= rays);
+    assert!(new.lost_rays.abs_diff(old.lost_rays) * 100 <= rays);
+}
+
 /// `par_map` and `par_each` give `f(0..n)` in order, whatever worker made
 /// each.
 #[test]

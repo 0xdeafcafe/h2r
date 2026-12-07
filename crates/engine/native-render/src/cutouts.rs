@@ -51,6 +51,13 @@ pub fn world_cutouts<R: std::io::Read + std::io::Seek>(
     out
 }
 
+/// Whether `shader` names a tag that is not a Halo 2 `shad`: another game's
+/// shader (an expected case, not a gap) whose caster alpha test
+/// [`pass_cutout`] does not read.
+pub fn other_game_shader(lib: &tags_material::ShaderLibrary, shader: TagId) -> bool {
+    lib.group_of(shader).is_some_and(|g| g != tags::shader::SHAD)
+}
+
 /// The alpha test of `shader`'s shadow pass, as the sun's casters draw it
 /// (docs/engine/native-render/lighting/native-shadows.md, "Cutout
 /// casters"): its layer-10 pass at the first LOD that has one, the model
@@ -86,9 +93,16 @@ pub fn pass_cutout<R: std::io::Read + std::io::Seek>(
     if lib.group_of(shader).is_none() {
         return Ok(None);
     }
+    // A shader of another game's family (a Halo 3 `rmsh`) is not a Halo 2
+    // `shad`: its alpha test is the family's to give, and no family gives
+    // one yet. It casts solid; [`other_game_shader`] lets a caller count
+    // those and name them in one summary.
+    if other_game_shader(lib, shader) {
+        return Ok(None);
+    }
     let instance = lib.shader(shader).map_err(|e| e.to_string())?;
     // The same for a shader whose template names no tag.
-    if lib.group_of(instance.template.id).is_none() {
+    if lib.group_of(instance.template.id).is_none_or(|g| g != tags::shader::STEM) {
         return Ok(None);
     }
     let (layer, lod, implementation) = {
@@ -205,4 +219,21 @@ fn tested_stage(
     let modes = def.decode().texture_modes;
     let candidates = std::array::from_fn(|i| modes[i] == TexMode::Project2d && bitmap(i));
     Ok(crate::sun_casters::alpha_source(&def, &options, &uniforms, candidates))
+}
+
+#[cfg(test)]
+mod other_game_tests {
+    use super::*;
+    use map::FourCC;
+
+    /// A Halo 3 `rmsh` is another game's shader: it casts solid with no error.
+    #[test]
+    fn a_shader_of_another_games_group_casts_solid_without_a_gap() {
+        let (rmsh, shad, none) = (TagId(1), TagId(2), TagId(3));
+        let tags = [(rmsh, FourCC(*b"rmsh"), 0), (shad, tags::shader::SHAD, 0)];
+        let lib = tags_material::ShaderLibrary::new(tags::shader::Metadata::new(0x1000, vec![0; 16]), tags);
+        assert!(other_game_shader(&lib, rmsh));
+        assert!(!other_game_shader(&lib, shad));
+        assert!(!other_game_shader(&lib, none), "a missing tag is not another game's");
+    }
 }

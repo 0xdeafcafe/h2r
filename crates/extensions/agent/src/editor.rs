@@ -184,7 +184,7 @@ fn install_with_clock(
 ) {
     // The game's thread answers these; a map load holds it, so they are
     // refused at once then (`code::LOADING`) and the editor asks again.
-    for name in [method::LINK, method::FOCUS, method::MARKS] {
+    for name in [method::LINK, method::FOCUS, method::MARKS, method::PAUSE_MENU] {
         agent.refuse_while_loading(name);
     }
     let link = window.clone();
@@ -204,6 +204,13 @@ fn install_with_clock(
             }
         };
         Ok(serde_json::to_value(result).expect("link result is JSON"))
+    });
+    agent.add_method(method::PAUSE_MENU, Access::Act, move |params| {
+        if !params.is_null() && !params.as_object().is_some_and(|p| p.is_empty()) {
+            return Err(invalid("editor.pause_menu takes no parameters"));
+        }
+        agent_proto::editor::pause_menu::ask();
+        Ok(serde_json::json!({"asked": true}))
     });
     agent.add_method(method::FOCUS, Access::Act, move |params| {
         if !params.is_null() && !params.as_object().is_some_and(|p| p.is_empty()) {

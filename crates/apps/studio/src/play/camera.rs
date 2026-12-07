@@ -1,11 +1,15 @@
 //! The Game panel's cameras on the own game's `render.view`
 //! (docs/apps/studio/game-view.md, "Own mode", "Cameras").
 //!
-//! * **Player**: the game's own first-person view; `render.view` is reset.
+//! * **Editor** (the default): the free view driven by the viewport's eye.
+//!   The eye is sent once a frame at most, and only when it changed since
+//!   the last send. Outside Play (the simulation unmounted) the Render view
+//!   is always on it ([`Sync::editor_at_rest`]).
+//! * **Player**: the game's own first-person view, with the game's own
+//!   lens; `render.view` is reset. Play's camera.
 //! * **Free**: a private world view, placed once (at the viewport's eye, or
-//!   where `game.camera` says) and then left where it is.
-//! * **Editor**: the free view driven by the viewport's eye. The eye is sent
-//!   once a frame at most, and only when it changed since the last send.
+//!   where `game.camera` says) and then left where it is; it takes the
+//!   editor's lens when that changes.
 //!
 //! Every pose carries its lens (`fov`, horizontal degrees across the
 //! guest's 4:3 view, the game's measure: the game keeps that vertical
@@ -30,9 +34,9 @@ use crate::App;
 /// The panel's camera.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
-    #[default]
     Player,
     Free,
+    #[default]
     Editor,
 }
 
@@ -194,6 +198,15 @@ impl Sync {
         self.sent = None;
     }
 
+    /// Outside Play (`state` not playing) the Render view moves the game's
+    /// picture with the viewport's camera: Player is left for Editor. Free
+    /// (a cinematic's camera, `game.camera`) is a choice and stays.
+    pub fn editor_at_rest(&mut self, state: super::warm::PlayState) {
+        if state != super::warm::PlayState::Playing && self.mode == Mode::Player {
+            self.choose(Mode::Editor, None);
+        }
+    }
+
     /// The game was not there this frame (or is a new one): whatever it
     /// drew from is gone, so Editor sends again when it is back.
     pub fn forget(&mut self) {
@@ -225,6 +238,16 @@ impl Sync {
                 return Err(why);
             }
             self.sent = pose;
+            return Ok(true);
+        }
+        // Free stays where it was placed, with the editor's lens.
+        if self.mode == Mode::Free
+            && let (Some(sent), Some(eye)) = (self.sent, eye)
+            && sent.fov != eye.fov
+        {
+            let pose = Pose { fov: eye.fov, ..sent };
+            game.call(method::RENDER_VIEW, pose.params())?;
+            self.sent = Some(pose);
             return Ok(true);
         }
         let Some(pose) = eye.filter(|_| self.mode == Mode::Editor) else {
@@ -272,6 +295,11 @@ impl Play {
         if !up {
             app.pairing.view.forget();
             return;
+        }
+        // At rest (the simulation unmounted) there is no Spartan to look
+        // through: the picture follows the viewport's camera.
+        if app.pairing.held && !app.pairing.input.captured() {
+            app.pairing.view.editor_at_rest(app.pairing.play_state);
         }
         let eye = Pose::of(app.session.camera(), picture_aspect(app));
         if let Err(why) = app.pairing.view.step(&mut Queued(self), eye) {

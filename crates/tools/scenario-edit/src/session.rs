@@ -198,6 +198,12 @@ pub struct Session {
     /// not read.
     #[cfg(feature = "native-preview")]
     pub sky_constants: std::result::Result<scene_extract::layout::sky_rows::SkyConstants, String>,
+    /// The source executable's object input defaults
+    /// (`scene_extract::layout::object_lighting::defaults_from_image`),
+    /// which the placed objects' lit programs fall back on; `None` when
+    /// they do not read.
+    #[cfg(feature = "native-preview")]
+    pub object_defaults: Option<scene_extract::layout::object_lighting::Defaults>,
     /// Where the game's loader finds our bakes: the checkout (the recipe
     /// stack's built-in layer) and the data root (`<data>/lightmaps`). The
     /// native worlds take their BSPs' bakes from it as the game does
@@ -267,6 +273,8 @@ impl Session {
             stream_formats: None,
             #[cfg(feature = "native-preview")]
             sky_constants: Err("no source executable was read".into()),
+            #[cfg(feature = "native-preview")]
+            object_defaults: None,
             #[cfg(feature = "native-preview")]
             bake_roots: None,
             #[cfg(feature = "native-preview")]

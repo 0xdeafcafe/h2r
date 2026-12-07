@@ -78,6 +78,10 @@ pub struct FilmRow {
     pub bytes: u64,
     /// Why the header could not be read; the row still lists.
     pub problem: Option<String>,
+    /// Why this machine's game cannot replay the film: it was recorded
+    /// before the simulation hooks the last game on its root ran
+    /// (`film::installed`). The row lists, with no Watch.
+    pub retired: Option<String>,
 }
 
 impl FilmRow {
@@ -113,6 +117,7 @@ impl FilmRow {
             "players": self.players.iter().map(|p| json!({"name": p.name, "team": p.team, "score": p.score})).collect::<Vec<_>>(),
             "bytes": self.bytes,
             "problem": self.problem,
+            "retired": self.retired,
         })
     }
 }
@@ -413,6 +418,14 @@ fn size_of(path: &Path) -> u64 {
 
 /// The film file `path`'s row: its header and its stats' summary, read
 /// without inflating a tick. An unreadable film still lists, with why.
+/// Why the game on `root` cannot replay `entry`: it was recorded before
+/// the simulation hooks the last game there ran (`film::installed`).
+fn retired(entry: &film::LibraryEntry, root: &Path) -> Option<String> {
+    film::installed::read_hooks(root)
+        .filter(|hooks| entry.predates(hooks))
+        .map(|_| film::installed::OLDER_HOOKS.to_owned())
+}
+
 pub fn read_film(path: &Path, root: &Path) -> FilmRow {
     let bytes = size_of(path) + size_of(&path.with_extension("h2stats"));
     let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
@@ -429,9 +442,11 @@ pub fn read_film(path: &Path, root: &Path) -> FilmRow {
         players: Vec::new(),
         bytes,
         problem: None,
+        retired: None,
     };
     match film::LibraryEntry::read(path) {
         Ok(entry) => {
+            row.retired = retired(&entry, root);
             let summary = entry.summary.clone();
             let meta = entry.meta;
             row.id = meta.id;
@@ -1175,6 +1190,15 @@ impl crate::app::App {
         let root = path.parent().and_then(Path::parent).unwrap_or(Path::new("")).to_owned();
         let row = self.films.film(path).cloned().unwrap_or_else(|| read_film(path, &root));
         self.films.selected = Some(path.to_owned());
+        // A film this machine's game cannot replay is not started (a
+        // double-click, a dropped file, the command line): the browser
+        // shows it selected, with the reason.
+        if let Some(why) = &row.retired {
+            self.films.notice = Some(why.clone());
+            self.open_films();
+            self.films.selected = Some(path.to_owned());
+            return;
+        }
         let player = &mut self.films.player;
         *player = Player { view_size: player.view_size, ..Player::default() };
         player.film = Some(row);

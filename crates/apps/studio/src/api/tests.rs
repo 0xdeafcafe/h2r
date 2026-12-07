@@ -854,7 +854,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::VR_BENCH_GIVE | m::VR_BENCH_MIRROR | m::VR_BENCH_SOURCE | m::VR_BENCH_REPLAY
         | m::VR_BENCH_HOLD | m::VR_BENCH_SAVE | m::VR_BENCH_AB | m::VR_BENCH_VERDICT
         | m::VR_EDITOR_STATUS | m::VR_EDITOR_GRAPHICS | m::VR_EDITOR_STREAM | m::VR_EDITOR_ORBIT
-        | m::VR_EDITOR_WEAPON | m::VR_EDITOR_KEYS | m::VR_EDITOR_RECORD
+        | m::VR_EDITOR_WEAPON | m::VR_EDITOR_KEYS | m::VR_EDITOR_RECORD | m::VR_EDITOR_PAUSE_MENU
         | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS | m::BENCH_STAGE => {
             crate::play::Play::new().update(app);
         }
@@ -1772,6 +1772,30 @@ fn view_camera_then_shell_capture_draws_the_new_pose() {
     assert!(close(shown, eye), "drawn from {shown:?}, asked {eye:?}");
 }
 
+/// A window far from 4:3 gives the World a pane of another shape, and
+/// Studio's frame is drawn at that pane's pixels: `view.stats`' `picture`
+/// has the pane's aspect, not stretched or letterboxed. Skipped (NO_GPU)
+/// with no renderer.
+#[test]
+fn a_wide_pane_draws_a_frame_of_its_own_aspect() {
+    let temp = Temp::new("wide-pane");
+    let mut app = app(&temp);
+    let mut api = Api::new();
+    let out = temp.path("wide.png");
+    match api.call(&mut app, m::SHELL_CAPTURE, json!({"size": [1800, 600], "out": out.display().to_string()})) {
+        Ok(_) => {}
+        Err(e) if e.code == code::NO_GPU => return,
+        Err(e) => panic!("{e}"),
+    }
+    let stats = call(&mut api, &mut app, m::VIEW_STATS, json!({}));
+    let picture = &stats["picture"];
+    assert_eq!(picture["frame"], picture["pane"], "{picture}");
+    assert_eq!(picture["letterboxed"], false, "{picture}");
+    let aspect = picture["pane_aspect"].as_f64().unwrap();
+    assert!((aspect - 4.0 / 3.0).abs() > 0.1, "the pane is not 4:3: {picture}");
+    assert!((picture["frame_aspect"].as_f64().unwrap() - aspect).abs() < 1e-9);
+}
+
 #[test]
 fn every_method_in_methods_has_a_test() {
     // Each method runs its own example from the table on a fresh app:
@@ -1823,6 +1847,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::VR_EDITOR_ORBIT
                         | m::VR_EDITOR_WEAPON
                         | m::VR_EDITOR_RECORD
+                        | m::VR_EDITOR_PAUSE_MENU
                         | m::MIRROR_APPLY
                         | m::MIRROR_PLAYER
                         | m::MIRROR_CONTROL
@@ -2030,7 +2055,7 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
             // No bake ran in this session, so its example id names none
             // (`light_bake_tests` runs one).
-            (None, Err(e)) if matches!(d.name, m::LIGHTING_BAKE_RESULT | m::LIGHTING_BAKE_CANCEL | m::LIGHTING_BAKE_RELOAD) && e.code == code::REFUSED => {}
+            (None, Err(e)) if matches!(d.name, m::LIGHTING_BAKE_RESULT | m::LIGHTING_STATUS | m::LIGHTING_BAKE_CANCEL | m::LIGHTING_BAKE_RELOAD) && e.code == code::REFUSED => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(
@@ -2108,6 +2133,39 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
     assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
+}
+
+/// `game.play`'s two ways in: **Walk here** needs the level's game at rest;
+/// **Launch** starts a multiplayer level in the game type given, else the
+/// last one chosen, else Slayer, and a campaign mission from its start.
+#[test]
+fn game_play_walks_here_or_launches() {
+    use crate::play::pair::Request;
+    let t = Temp::new("play-walk-launch");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    crate::play::Play::new().update(&mut app);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "walk"}))), code::REFUSED, "no game at rest");
+    assert_eq!(code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "fly"}))), code::INVALID_PARAMS);
+    if crate::play::Play::walkthrough_available(&app) {
+        let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
+        assert_eq!(v["variant"], Value::Null);
+        assert_eq!(app.pairing.requests.last(), Some(&Request::Launch(None)));
+        assert_eq!(code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "koth"}))), code::INVALID_PARAMS);
+        return;
+    }
+    let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
+    assert_eq!(v["variant"], "type:slayer", "Slayer when none was chosen: {v}");
+    assert!(matches!(app.pairing.requests.last(), Some(Request::Launch(Some(_)))));
+    let v = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "koth"}));
+    let koth = v["variant"].as_str().unwrap().to_owned();
+    assert!(koth.ends_with(":koth"), "{v}");
+    let again = call(&mut api, &mut app, m::GAME_PLAY, json!({"mode": "launch"}));
+    assert_eq!(again["variant"], koth.as_str(), "the last one chosen");
+    assert_eq!(
+        code_of(api.call(&mut app, m::GAME_PLAY, json!({"mode": "launch", "variant": "no-such-type"}))),
+        code::INVALID_PARAMS
+    );
 }
 
 #[cfg(unix)]

@@ -419,9 +419,10 @@ pub struct Inputs<'a, 'w> {
 }
 
 /// Traces the transport. On a device the rays go in batches through
-/// `gpu::Tracer`, a material whose cutout varies traced there as solid; a
-/// ray whose hit on one the cutout lets through is sent on past it, on the
-/// device, so both give the CPU's links but for a ray the device's float
+/// `gpu::Tracer`, a material whose cutout varies traced there with the
+/// grid the cutout gives (`Cutout::sampled`), or as solid when it gives none:
+/// a ray whose hit on one the cutout lets through is sent on past it, on the
+/// device. Both give the CPU's links but for a ray the device's float
 /// rounding parts at an edge.
 pub fn build(inputs: Inputs<'_, '_>) -> Result<Transport> {
     build_timed(inputs).map(|(t, _)| t)
@@ -1123,14 +1124,16 @@ const CANDIDATES: u32 = 4 * RAYS;
 /// `receivers::FOOTPRINT`).
 const FOOT_POINTS: usize = 16;
 
-/// The transport's rays on the GPU (`gpu::Tracer`): every material whose
-/// cutout is the same everywhere is traced there, one that varies as solid.
-/// A hit on such a material is tested with the cutout itself on the CPU,
-/// and a ray it lets through is sent on past the hit on the device
+/// The transport's rays on the GPU (`gpu::Tracer`): every material is
+/// traced there with its coverage, a cutout that varies as the grid the
+/// cutout gives (`Cutout::sampled`), so the device's alpha test lets a ray
+/// through in the trace itself. A material whose cutout varies and gives no
+/// grid is traced as solid, and a hit on it is tested with the cutout on
+/// the CPU, a ray it lets through sent on past the hit on the device
 /// ([`Tracer::resolve`]), so the answer is the CPU's.
 struct Device {
     tracer: crate::gpu::Tracer,
-    /// Per material: its cutout depends on the point.
+    /// Per material: its cutout depends on the point and gave no grid.
     varies: Vec<bool>,
 }
 
@@ -1143,21 +1146,26 @@ impl Device {
             .max()
             .unwrap_or(0)
             .max(world.materials.len());
-        let kinds: Vec<Option<bool>> = (0..materials)
-            .map(|m| world.cutout.uniform(m as u32))
-            .collect();
-        let coverage: Vec<crate::mask::Coverage> = kinds
-            .iter()
-            .map(|k| match k {
+        // A material whose cutout varies is traced with its own grid on
+        // the device when the cutout gives one (`Cutout::sampled`, the
+        // grid the main bake's tracer tests); without one it is traced as
+        // solid and tested on the CPU at each hit ([`Tracer::resolve`]).
+        let mut varies = vec![false; materials];
+        let coverage: Vec<crate::mask::Coverage> = (0..materials)
+            .map(|m| match world.cutout.uniform(m as u32) {
                 Some(false) => crate::mask::Coverage::Empty,
-                Some(true) | None => crate::mask::Coverage::Solid,
+                Some(true) => crate::mask::Coverage::Solid,
+                None => world.cutout.sampled(m as u32).unwrap_or_else(|| {
+                    varies[m] = true;
+                    crate::mask::Coverage::Solid
+                }),
             })
             .collect();
         let masks = crate::mask::Masks::new(&coverage);
         let scene = crate::flat::Scene::new(&world.tris, &world.bvh, &masks);
         Self {
             tracer: crate::gpu::Tracer::new(device, queue, &scene),
-            varies: kinds.iter().map(Option::is_none).collect(),
+            varies,
         }
     }
 }

@@ -8,14 +8,15 @@
 
 #include <stdlib.h>
 
-enum app_op { APP_PAUSE, APP_RESUME, APP_QUALITY, APP_FLAT, APP_STATUS };
+enum app_op { APP_PAUSE, APP_RESUME, APP_QUALITY, APP_FLAT, APP_STATUS, APP_MENU };
 
 /// The request body for `op`; `why` goes to the game's log. Returns its
 /// length, -1 when it does not fit.
 static inline int app_request_json(enum app_op op, enum ui_quality q, const char *why,
                                    char *out, size_t cap) {
     const char *name = op == APP_PAUSE ? "pause" : op == APP_RESUME ? "resume"
-                     : op == APP_QUALITY ? "quality" : op == APP_FLAT ? "flat" : "status";
+                     : op == APP_QUALITY ? "quality" : op == APP_FLAT ? "flat"
+                     : op == APP_MENU ? "menu" : "status";
     int n;
     if (op == APP_QUALITY)
         n = snprintf(out, cap, "{\"op\":\"quality\",\"quality\":\"%s\",\"why\":\"%s\"}",

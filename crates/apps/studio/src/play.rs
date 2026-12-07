@@ -17,6 +17,8 @@ pub mod auto;
 mod blockout_live;
 pub mod camera;
 pub(crate) mod display;
+pub mod exit;
+pub mod fly_out;
 pub mod input;
 pub mod issues;
 pub mod launch;
@@ -347,6 +349,14 @@ pub struct Play {
     own_game: Option<(String, bool)>,
     /// The map whose game at rest was last asked for (`drive_rest`).
     rest_tried: Option<String>,
+    /// When the game at rest that exited is started again (`play::exit`).
+    rest_due: Option<Instant>,
+    /// The Spartan's eye while the World shows it (`play::fly_out`): the
+    /// flight out of his head starts there.
+    spartan: Option<camera::Pose>,
+    /// When the launched game was spawned: one that ran [`exit::STEADY`]
+    /// has its restart owed again.
+    spawned_at: Option<Instant>,
     /// "Halo 2 running on {level}" has been printed for the launched game.
     own_announced: bool,
     /// The launched game boots in Forge (`h2 play --forge`).
@@ -485,6 +495,9 @@ impl Play {
             pause_on_return: false,
             launches: 0,
             rest_tried: None,
+            rest_due: None,
+            spartan: None,
+            spawned_at: None,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -1028,6 +1041,7 @@ impl Play {
         match l.spawn(&log) {
             Ok(child) => {
                 self.child = Some(child);
+                self.spawned_at = Some(Instant::now());
                 self.log_path = Some(log.clone());
                 self.last_command = Some(line.clone());
                 let endpoint = Endpoint::Unix(l.socket.clone());
@@ -1150,13 +1164,19 @@ impl Play {
     /// Once per map: a failure stays said (with Retry) until Retry or
     /// another map; a connected game, a game of Studio's already running or
     /// booting, or `live_world` off starts nothing.
-    fn drive_rest(&mut self, app: &mut App) {
+    fn drive_rest(&mut self, app: &mut App, now: Instant) {
         if !app.pairing.live_world || self.child.is_some() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
             return;
         }
         let Some(map) = app.session.map_name().map(str::to_owned) else { return };
-        if self.rest_tried.as_deref() == Some(map.as_str()) || app.blockout.on {
+        if self.rest_due.is_some_and(|due| now < due) || self.rest_tried.as_deref() == Some(map.as_str()) {
             return;
+        }
+        // A start of its own, not the restart after an exit: the last
+        // exit and its count are another game's.
+        if self.rest_due.take().is_none() {
+            app.pairing.exited = None;
+            app.pairing.restarts = 0;
         }
         self.rest_tried = Some(map);
         app.pairing.requests.push(Request::StartAtRest);
@@ -1164,9 +1184,79 @@ impl Play {
         app.frame.world.asked = crate::app::world::Source::of_view(app.world_view, true);
     }
 
+    /// The own game exited without Studio ending it: the Log and
+    /// `session.log` say how (`play::exit`), the Render view keeps its
+    /// last frame with the reason, and a game at rest is started again
+    /// once, after [`exit::BACKOFF`]. A game that was playing, or a second
+    /// exit in a row, waits for **Restart**.
+    fn child_exited(&mut self, app: &mut App, exited: exit::Exited, now: Instant) {
+        let mut lines = exited.log_lines().into_iter();
+        if let Some(head) = lines.next() {
+            app.error(head);
+        }
+        for line in lines {
+            app.log_only(line);
+        }
+        let at_rest = app.pairing.held && app.pairing.play_state != PlayState::Playing;
+        if self.spawned_at.is_some_and(|t| now.saturating_duration_since(t) >= exit::STEADY) {
+            app.pairing.restarts = 0;
+        }
+        let level = self.own_game.as_ref().map(|(level, _)| level.clone());
+        match exit::after(at_rest && app.pairing.live_world, app.pairing.restarts) {
+            exit::After::Restart(delay) => {
+                app.pairing.restarts += 1;
+                app.pairing.start_failure = None;
+                self.rest_due = Some(now + delay);
+                self.rest_tried = None;
+            }
+            exit::After::Stop => {
+                self.rest_due = None;
+                app.pairing.start_failure = Some(match (&level, self.is_paired()) {
+                    (Some(level), false) => format!("The live view closed before it showed {level}. {}", exited.why),
+                    _ => exited.why.clone(),
+                });
+            }
+        }
+        app.pairing.exited = Some(exited);
+        self.child = None;
+        self.spawned_at = None;
+        self.child_gone(app);
+        Self::back_to_map(app);
+    }
+
+    /// Once a frame: while the World shows the Spartan's view (the game's
+    /// picture on Player) his eye is kept; the frame it stops (Stop, the
+    /// Edit view, Free or Editor picked) the editor camera is put in his
+    /// eye with his lens and flies out behind him (`play::fly_out`).
+    fn drive_fly_out(&mut self, app: &mut App) {
+        let shows = self.is_paired()
+            && app.frame.world.asked == crate::app::world::Source::Game
+            && app.pairing.view.mode() == camera::Mode::Player;
+        if shows {
+            if let Some(eye) = spartan_eye(app) {
+                self.spartan = Some(eye);
+            }
+            return;
+        }
+        let Some(from) = self.spartan.take() else { return };
+        let fov = app.camera_fov();
+        let to = fly_out::third_person(from.eye, from.yaw, fov, |ray| app.session.surface_hit(ray));
+        let flight = fly_out::Flight::new(from, to);
+        *app.session.camera_mut() = flight.camera();
+        app.pairing.flight = Some(flight);
+    }
+
+    /// Whether the game at rest that exited is to be started again.
+    pub fn restarting(&self) -> bool {
+        self.rest_due.is_some()
+    }
+
     /// The Render view's Retry: boot the open map's game again.
     pub fn retry_rest(&mut self, app: &mut App) {
         self.rest_tried = None;
+        self.rest_due = None;
+        app.pairing.restarts = 0;
+        app.pairing.exited = None;
         app.pairing.start_failure = None;
     }
 
@@ -1353,27 +1443,10 @@ impl Play {
             app.update.set_game_stale(true);
         }
         if let Some(c) = &mut self.child
-            && let Ok(Some(code)) = c.try_wait()
+            && let Ok(Some(status)) = c.try_wait()
         {
-            app.log_debug(format!(
-                "the live view's engine exited ({code}){}",
-                self.log_path
-                    .as_ref()
-                    .map(|p| format!("; its log: {}", p.display()))
-                    .unwrap_or_default()
-            ));
-            // Gone before the link came up: the World says so, in the
-            // editor's words; the log path stays in the Log.
-            if !self.is_paired()
-                && let Some((level, _)) = &self.own_game
-            {
-                app.pairing.start_failure = Some(format!(
-                    "The live view closed before it showed {level} ({code})."
-                ));
-            }
-            self.child = None;
-            self.child_gone(app);
-            Self::back_to_map(app);
+            let exited = exit::Exited::of(&status, self.log_path.as_deref());
+            self.child_exited(app, exited, now);
         }
         self.announce_own_game(app);
         self.warm_upkeep(app, now);
@@ -1418,8 +1491,10 @@ impl Play {
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
+        app.world_mode_sync();
+        self.drive_fly_out(app);
         app.apply_camera_lens();
-        self.drive_rest(app);
+        self.drive_rest(app, now);
         self.drive_camera(app);
         self.drive_blockout(app);
         self.drive_overlays(app);
@@ -1481,7 +1556,7 @@ impl Play {
                 if matches!(r, Request::Stop) {
                     Self::back_to_map(app);
                 }
-                if matches!(r, Request::StartOwn | Request::StartWalkthrough) {
+                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::Launch(_)) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
                 app.error(why);
@@ -1594,6 +1669,17 @@ impl Play {
                     }
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
+                Request::WalkHere(at) => self.walk_here(app, at),
+                Request::Launch(variant) => {
+                    app.pairing.hold_next = false;
+                    app.pairing.start_failure = None;
+                    app.pairing.view.choose(camera::Mode::Player, None);
+                    app.frame.world.asked = crate::app::world::Source::Game;
+                    if let Err(why) = self.start_own_variant(app, variant.as_deref()) {
+                        app.error(format!("Launch: {why}"));
+                        app.pairing.start_failure = Some(why);
+                    }
+                }
                 Request::Film(op) => self.film_request(app, op),
                 Request::PlayerMoveRefused(scope, why) => {
                     if scope == self.move_context(app) {
@@ -1935,7 +2021,8 @@ impl Play {
                         self.camera_refused = None;
                         return;
                     }
-                    "overlays" => return,
+                    // The pad and keys a held game is driven with: many a second.
+                    "overlays" | "input" => return,
                     _ => {}
                 }
                 app.info(format!("game: {what}"));
@@ -2271,6 +2358,21 @@ impl Play {
         self.player_here(app, pos, false);
     }
 
+    /// **Walk here**: the game at rest mounts its simulation in place and
+    /// the Spartan stands at `at` (else the ground under the camera's
+    /// focus), facing the camera's heading; the World shows his view. Stop
+    /// unmounts it and the editor camera flies out of his head where he
+    /// stands (`play::fly_out`).
+    pub fn walk_here(&mut self, app: &mut App, at: Option<Vec3>) {
+        let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
+        if std::mem::take(&mut app.pairing.held) {
+            self.resume();
+        }
+        app.pairing.view.choose(camera::Mode::Player, None);
+        app.frame.world.asked = crate::app::world::Source::Game;
+        self.player_here(app, pos, true);
+    }
+
     /// Move the player to the ground under the camera's focus.
     pub fn teleport_to_camera(&mut self, app: &mut App) {
         let p = ground(app, app.session.camera().target);
@@ -2331,6 +2433,27 @@ impl Play {
 /// The one quiet line while Studio's engine prepares the live view of
 /// `level`: the World's pill, the bar's link and the Game panel say the
 /// same (docs/apps/studio/design-standards.md, "Editor words").
+/// The Spartan's eye in the displayed sample: the game's first view of the
+/// first player (`render.view`'s conventions, the lens in the game's
+/// measure), else the player's unit at eye height along its aim.
+fn spartan_eye(app: &App) -> Option<camera::Pose> {
+    let shown = app.pairing.shown.as_ref()?;
+    let view = shown.cameras.iter().find(|v| v.key >> 16 == 0 && (v.key >> 8) & 0xff == 0);
+    let pose = match view {
+        Some(v) => {
+            let f = geometry::normalize(v.forward);
+            camera::Pose { eye: v.position, yaw: f[1].atan2(f[0]), pitch: f[2].clamp(-1.0, 1.0).asin(), fov: crate::camera::lens_of(v.fov) }
+        }
+        None => {
+            let (player, object) = app.pairing.player()?;
+            let a = player.aim;
+            let eye = [object.position[0], object.position[1], object.position[2] + 0.62];
+            camera::Pose { eye, yaw: a[1].atan2(a[0]), pitch: a[2].clamp(-1.0, 1.0).asin(), fov: app.camera_fov() }
+        }
+    };
+    (pose.eye.iter().all(|v| v.is_finite()) && pose.yaw.is_finite() && pose.pitch.is_finite() && pose.fov.is_finite()).then_some(pose)
+}
+
 pub fn preparing(level: &str) -> String {
     format!("Preparing the live view of {level}\u{2026}")
 }
