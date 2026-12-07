@@ -13,6 +13,7 @@
 //! * [`headset`]: the Touch controllers as a host pad (an `input::HostBackend`).
 
 pub mod gestures;
+pub mod grip_role;
 pub mod gun_aim;
 pub mod hand_admit;
 pub mod hand_aim;

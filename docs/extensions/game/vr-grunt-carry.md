@@ -9,10 +9,12 @@ its harness, carries it and throws it. The Grunt stays one live biped
 throughout: its health, scripts, damage and any plasma stuck to it are
 retail's, and a stuck plasma goes off on its own fuse in the hand or in
 the air. Who holds what comes only from the admitted hand commands
-([Hand interactions](vr-head-look.md#hand-interactions)). The game
-reserves the right grip (the fire trigger) while the harness is in reach. A grip squeeze
-claimed by the Grunt stays consumed until release. While carrying it,
-fire reads released.
+([Hand interactions](vr-head-look.md#hand-interactions)). A right
+grip squeeze that starts with the harness in reach is a grab, not fire
+(`Headset::set_near(Source::Grunt, Hand::Right, ..)`,
+[Grips](../../platform/input/input.md#grips-grab-or-trigger)): it reads released to the
+game until it is let go, and the carry reads it. A squeeze that starts away is fire and
+never takes the Grunt, even if the hand reaches one.
 
 ## How it works
 

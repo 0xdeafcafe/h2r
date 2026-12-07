@@ -258,10 +258,10 @@ The Touch buttons map onto the Xbox pad through `headset::state_with`, from the 
 |---|---|---|
 | A | A | jump |
 | B | X | reload, use or pick up |
-| Right grip | right trigger | fire |
+| Right grip | right trigger | fire; a grab instead when the hand is within reach of a Grunt |
 | Right trigger | B | melee |
 | Right stick click | right stick click | zoom |
-| Left grip | left trigger | throw grenade or fire the left weapon while dual wielding |
+| Left grip | left trigger | throw grenade or fire the left weapon while dual wielding; a grab instead when the hand is within reach of a weapon, shield or Grunt |
 | Left trigger | Y | switch weapons, hold to pick up a second weapon or take a shield |
 | X | White | flashlight or active camo in campaign |
 | Y | Black | change grenade type |
@@ -269,9 +269,31 @@ The Touch buttons map onto the Xbox pad through `headset::state_with`, from the 
 | Menu tap | Start | pause |
 | Left grip then Menu | Back | Back |
 
-In campaign, the right grip takes a [reachable Grunt](../../extensions/game/vr-grunt-carry.md):
-fire (the right grip) reads released while the Grunt is reachable or held. Motion
-detections from `gestures.rs` are reported in diagnostics.
+### Grips: grab or trigger
+
+A grip squeeze is a grab or a trigger, decided once at the press and kept until
+the release (`grip_role::Squeeze::decide`, the one function for both hands). A
+squeeze that starts while its hand is within reach of something it can grab is a
+grab: the grip reads released to the game (no fire, grenade or left weapon) and
+the grab paths see it (`Headset::grabs`). One that starts away is the trigger and
+the grab paths do not see it. A hand walking into reach mid-fire keeps firing; one
+that leaves reach mid-grab keeps grabbing. A squeeze starts when the pressed bit
+is set or the analog level passes 0.1 and ends when both fall (the analog under
+0.05), so the choice is made as soon as the trigger moves.
+
+Reach comes from the grab paths, each tick, through `Headset::set_near(source, hand,
+near)`; any source near makes the hand near:
+
+| Source | Hand | Near when |
+|---|---|---|
+| `Pickup` | left | the marked weapon is within `hand_interact::NEAR_M` (35 cm) of the grip |
+| `Grunt` | right | a [Grunt](../../extensions/game/vr-grunt-carry.md) is reachable or held |
+| `Shield` | left | reserved for the shield pickup, which is not yet driven |
+
+The sim reads the squeeze at the tick: `hand_aim_glue` clears `Admitted::left_grip`
+and `left_tap` unless the left squeeze is a grab, and `grunt_carry_glue::admit` does
+the same for the right. The right grip a toss holds ahead of a swap stays raw.
+Motion detections from `gestures.rs` are reported in diagnostics.
 
 A press that fits between two samples arrives in `edge`, and is held until
 the game has read the pad once (`state_read`). The sim's grips follow the
