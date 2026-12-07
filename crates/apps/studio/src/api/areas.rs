@@ -13,6 +13,8 @@ use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::Action;
 use crate::app::bsp_areas::{AreaAction, AreaMode};
+use crate::app::bsp_edit::BspAction;
+use crate::app::geometry_kind::CollisionView;
 
 /// The area picker's provider.
 #[derive(Default)]
@@ -37,20 +39,20 @@ impl Provider for Areas {
                 m::AREA_LIST,
                 "The open map's BSP areas as the Outliner's and the Inspector's picker lists them: each structure BSP (tag, name, `label` like `BSP foundation_a`, faces) with its clusters and instanced geometry (`target`, `name` like `Cluster 12`, `label` like `Cluster 12 · 340 faces`, faces, whether selected or hovered), the click mode, and the selected and hovered area with its one-line chip",
                 "{}",
-                r#"{"mode":"objects|geometry","selected":"string|null","hover":"string|null","chip":"string|null (the hovered area's, else the selected one's)","bsps":"[{tag,name,label,faces,clusters:[{target,name,label,faces,selected,hover}],instances:[same]}]"}"#,
+                r#"{"mode":"objects|geometry","selected":"string|null","hover":"string|null","geometry":"render|collision|both|null (the selected area's kind)","hover_geometry":"render|collision|both|null","collision_view":"off|over|alone","chip":"string|null (the hovered area's, else the selected one's)","bsps":"[{tag,name,label,faces,clusters:[{target,name,label,faces,geometry,selected,hover}],instances:[same]}]"}"#,
                 "{}",
             ),
             def(
                 m::AREA_SELECT,
                 "Select a BSP area (`target` like `cluster:e1000004:0`; none clears the selection) and frame the camera on it. In geometry mode the area also goes into edit mode (the one open before leaves it, its edits stay); with none, edit mode is left. REFUSED for a target that is not a cluster or instanced geometry of the open map",
                 r#"{"target?":"string"}"#,
-                r#"{"mode":"objects|geometry","selected":"string|null","hover":"string|null","open":"string|null (the target in edit mode)","framed":"boolean (the camera went to the area's bounds)"}"#,
+                r#"{"mode":"objects|geometry","selected":"string|null","hover":"string|null","geometry":"render|collision|both|null (the selected area's kind)","hover_geometry":"render|collision|both|null","collision_view":"off|over|alone","open":"string|null (the target in edit mode)","framed":"boolean (the camera went to the area's bounds)"}"#,
                 r#"{"target":"cluster:e1000004:0"}"#,
             ),
             def(
                 m::AREA_MODE,
-                "What a viewport click does: `objects` picks and moves placements; `geometry` picks the BSP area under the cursor and opens it for editing. Setting `geometry` opens the selected area; setting `objects` leaves edit mode. Without `mode`, only reads",
-                r#"{"mode?":"objects|geometry"}"#,
+                "What a viewport click does: `objects` picks and moves placements; `geometry` picks the BSP area under the cursor and opens it for editing. Setting `geometry` opens the selected area; setting `objects` leaves edit mode. `collision_view` draws the level's collision `over` the render mesh, `alone`, or not (`off`), by switching the Structure, Level collision and Instance collision layers. With neither, only reads",
+                r#"{"mode?":"objects|geometry","collision_view?":"off|over|alone"}"#,
                 r#"{"mode":"objects|geometry","label":"string (the toolbar button)","selected":"string|null","hover":"string|null","open":"string|null"}"#,
                 r#"{"mode":"geometry"}"#,
             ),
@@ -58,7 +60,7 @@ impl Provider for Areas {
                 m::AREA_HOVER,
                 "The area under a ray, as the viewport's hover picks it (the nearest cluster triangle either side): it becomes the hover the viewport outlines, with its chip. A ray that meets none clears the hover",
                 r#"{"origin":"[x,y,z]","dir":"[x,y,z]"}"#,
-                r#"{"target":"string|null","chip":"string|null (`Cluster 12 · BSP foundation_a`)","distance":"number|null"}"#,
+                r#"{"target":"string|null","geometry":"render|collision|both|null","chip":"string|null (`Cluster 12 · BSP foundation_a`)","label":"string|null (the viewport's hover label, the kind first)","distance":"number|null"}"#,
                 r#"{"origin":[2,1,5],"dir":[0,0,-1]}"#,
             ),
         ]
@@ -80,11 +82,20 @@ fn id(t: Option<Target>) -> Value {
     t.map_or(Value::Null, |t| json!(t.id()))
 }
 
+/// A target's geometry kind as the API spells it (`render`, `collision`,
+/// `both`); null with no target.
+fn geometry(app: &App, t: Option<Target>) -> Value {
+    t.map_or(Value::Null, |t| json!(app.geometry_kind(t).name()))
+}
+
 fn state(app: &App) -> Value {
     json!({
         "mode": app.areas.mode.name(),
         "selected": id(app.areas.selected),
         "hover": id(app.areas.hover),
+        "geometry": geometry(app, app.areas.selected),
+        "hover_geometry": geometry(app, app.areas.hover),
+        "collision_view": app.collision_view().name(),
     })
 }
 
@@ -92,9 +103,15 @@ fn list(app: &mut App) -> Value {
     app.sync_modeling();
     let groups = app.bsp_groups();
     let (selected, hover) = (app.areas.selected, app.areas.hover);
+    let kinds: Vec<(Target, &'static str)> = groups
+        .iter()
+        .flat_map(|g| g.clusters.iter().chain(&g.instances))
+        .map(|r| (r.target, app.geometry_kind(r.target).name()))
+        .collect();
     let row = |r: &geometry_edit::areas::AreaRow| {
         json!({
             "target": r.target.id(),
+            "geometry": kinds.iter().find(|(t, _)| *t == r.target).map(|(_, k)| *k),
             "name": r.name,
             "label": r.label,
             "faces": r.faces,
@@ -149,6 +166,12 @@ fn mode(app: &mut App, p: &P) -> Reply {
         })?;
         app.perform(Action::Area(AreaAction::Mode(mode)), false).map_err(refused)?;
     }
+    if let Some(name) = p.opt_str("collision_view")? {
+        let view = CollisionView::from_name(name).ok_or_else(|| {
+            err(code::INVALID_PARAMS, format!("collision_view: {name:?} is not off, over or alone"))
+        })?;
+        app.perform(Action::Bsp(BspAction::CollisionView(view)), false).map_err(refused)?;
+    }
     let mut out = state(app);
     out["label"] = json!(app.areas.mode.label());
     out["open"] = id(app.modeling.session.active);
@@ -162,9 +185,13 @@ fn hover(app: &mut App, p: &P) -> Reply {
     let (origin, dir) = (p.vec3("origin")?, p.vec3("dir")?);
     let hit = app.hover_area(origin, dir);
     let chip = hit.map(|(t, _)| app.area_chip(t));
+    let kind = hit.map(|(t, _)| app.geometry_kind(t));
+    let label = kind.zip(chip.as_deref()).map(|(k, c)| k.hover_label(c));
     Ok(json!({
         "target": id(hit.map(|h| h.0)),
+        "geometry": kind.map(|k| k.name()),
         "chip": chip,
+        "label": label,
         "distance": hit.map(|h| h.1),
     }))
 }

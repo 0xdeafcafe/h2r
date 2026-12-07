@@ -1,7 +1,7 @@
 # Editing the level's geometry in the Geometry tool
 
 Status: Partly built. Tested on the invented level map only; no game run has loaded a saved geometry patch.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`). Tests: `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`.
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`). Tests: `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`.
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
 The Map home's Geometry tool edits the structure BSP's own render geometry in
@@ -35,6 +35,7 @@ Save ─► App::save_bsp ─► file / map package: Action::Save
 | Select coplanar | `BspAction::SelectCoplanar` | `bsp.mesh.select {coplanar}` |
 | Modeling keys, gizmo | Modeling ops | `bsp.mesh.op` |
 | Keep collision in step | `BspAction::KeepCollision` | state `keep_collision` |
+| Collision view (three icons) | `BspAction::CollisionView` | `area.mode {collision_view}` |
 | Bake in Environment | opens the Environment tool | `lighting.bake` |
 | Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
@@ -42,7 +43,39 @@ Save ─► App::save_bsp ─► file / map package: Action::Save
 An area picked in the tab but not open shows **Edit geometry**
 (`ui::bsp_edit::closed`). Once open, the rows above the Modeling tools
 show the mode, the counts, the collision line, the rebake note and Save
-with why a save is refused.
+with why a save is refused. Both lead with the kind badge and the
+collision view.
+
+### Visual or collision
+
+Every piece of geometry that is hovered, selected or edited says which
+kind it is (`app::geometry_kind::GeometryKind`, the colours in
+`theme::geo`), the same way everywhere:
+
+| Kind | API `geometry` | What it is | Glyph | Outline |
+|---|---|---|---|---|
+| Visual | `render` | a model's section; a BSP section edited with collision left alone; instanced geometry | eye | orange |
+| Collision | `collision` | a `coll` tag's BSP; a level collision surface | brackets | purple |
+| Visual + collision | `both` | a cluster in step: its edit rebuilds the level collision; every sculpt stroke | layers | orange, purple round it |
+
+| Where | What shows the kind |
+|---|---|
+| World, an area hovered | thin outline in the kind's colour; chip at the cursor: kind dots, `Visual + collision · Cluster 12 · BSP foundation_a` |
+| World, an area selected | solid outline (a wider purple one under it for both); the line along the bottom leads with the kind |
+| World, edit mode (`mesh_overlay`) | selected faces, edges and vertices in the kind's colour (purple under orange for both); a label at the top left |
+| World, sculpt brush | orange rim with a purple ring round it; `Visual + collision · Sculpt` at the cursor |
+| World, a collision surface selected | its edges purple |
+| Geometry tool, area picker, surface inspector | the kind badge (glyph and word); its tooltip says what an edit changes |
+
+The collision view is three icons beside the badge. It switches the
+Layers list's own rows, so the two never disagree
+(`App::set_collision_view`, `App::collision_view`):
+
+| View | Structure | Level collision, Instance collision |
+|---|---|---|
+| Off (eye) | shown | hidden |
+| Over (two squares) | shown | shown, over the render mesh |
+| Alone (brackets) | hidden | shown |
 
 ### Select coplanar
 
@@ -111,9 +144,20 @@ geometry this way.
 | `bsp.mesh.undo` | `redo?` | the map's undo |
 | `bsp.mesh.save` | `package?` | as Save |
 
-Each answers the state: `target, area, mode, selected, verts, faces, ops,
-collision, keep_collision, lightmap_stale, needs_rebake, class,
-save_refusal`.
+Each answers the state: `target, geometry, area, mode, selected, verts,
+faces, ops, collision, keep_collision, lightmap_stale, needs_rebake,
+class, save_refusal`. `geometry` is `both` while Keep collision in step
+is on for a cluster, else `render`, and null with no area open.
+
+| Answer | `geometry` |
+|---|---|
+| `area.list`, `area.select`, `area.mode` | the selected area's; `hover_geometry` the hovered one's; each row of `area.list` its own; `collision_view` |
+| `area.hover` | the hit area's, with `label`, the World's hover label |
+| `geometry.list` rows, `geometry.open`, `mesh.open`, `mesh.stats`, `mesh.select`, and every answer with `class` and `moved` | the target's |
+| `collision.surfaces`, `collision.at`, `collision.select` | `collision` on each surface row; top level `collision` while a surface is selected, else null |
+
+`area.mode {collision_view: off | over | alone}` sets the collision
+view; without it the call reads it.
 
 ## Rules and limits
 

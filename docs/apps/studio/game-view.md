@@ -523,26 +523,34 @@ lighting is not live: <why>" (`Engine::dynamic_line`). The game starts the
 bake itself; nothing is pressed.
 
 With Dynamic selected, the viewport's **Lighting** menu shows **Sun**
-(`ui::play::sun_strip`), the one place the sun's yaw and pitch are set by
-number; the map's time of day is the viewport's time bar and the
-**Environment** tool ([light-lens.md](light-lens.md)).
+(`ui::play::sun_strip`); the map's time of day is the viewport's time bar
+and the **Environment** tool ([light-lens.md](light-lens.md)).
 The controls drive the game's live sun through
 [`render.sun`](../../extensions/agent/agent-api-render-passes.md#the-live-sun).
-The settings apply to the current editor session.
+The settings apply to the current editor session. Each value is dragged
+([design-standards.md](design-standards.md), "Visual tools"):
+
+```text
+ ┌ night ░▒▓ day ──☀── day ▓▒░ night ┐   sky bar: drag the sun for the time
+ └────────────────────────────────────┘
+  ◉ ball    [Strength ▓▓▓░░]
+            (⟳) [30 s|2 min|10 min]
+            ↺
+```
 
 | Control | Kind | Does |
 |---|---|---|
-| Time | slider, 0 to 1 | the time of day, midnight to midnight with noon in the middle; sends `time` in clock hours (`sun::time_to_hours`), and the game puts the sun, and the moon at night, where the map's world has it ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"). Yaw and Pitch then show the game's answer |
-| Sweep | switch | advances the time each frame, wrapping at midnight; the yaw or pitch slider stops it |
-| A day ▾ | menu | how long a sweep's day takes: 30 s, 2 min or 10 min |
-| Yaw, Pitch | sliders, degrees | the sun's direction by hand (pitch -90 to 90; below the horizon the sun sets and the moon takes over); sends `yaw` or `pitch`, which stops the time |
-| Strength | slider, 0 to 2 | the direct light's multiplier; sends `scale` |
-| Reset | action | the sky tag's sun at strength 1 (`render.sun` `reset`) |
+| Time | sky bar | the time of day, midnight to midnight with noon in the middle; sends `time` in clock hours (`sun::time_to_hours`), and the game puts the sun, and the moon at night, where the map's world has it ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"). The ball then shows the game's answer |
+| Ball | drag the sun round the sky seen from above | the sun's direction by hand (pitch -90 to 90; past the rim the sun is below the horizon, where it sets and the moon takes over); sends `yaw` and `pitch`, which stops the time |
+| Strength | bar, 0 to 2 | the direct light's multiplier; sends `scale` |
+| Sweep | icon switch | advances the time each frame, wrapping at midnight; a drag on the ball stops it |
+| A day | segments | how long a sweep's day takes: 30 s, 2 min or 10 min |
+| Reset | icon | the sky tag's sun at strength 1 (`render.sun` `reset`) |
 
-The sliders start from the tag's sun: each new game is asked `render.sun`
-once, and its `tag` fills Yaw and Pitch until one is set here. A frame's
+The ball starts from the tag's sun: each new game is asked `render.sun`
+once, and its `tag` fills the yaw and pitch until one is set here. A frame's
 changes go as one `render.sun` call (`Play::sun_pump`, `engine::sun_params`),
-however many sliders moved. What was set here is sent again to each game
+however many controls moved. What was set here is sent again to each game
 Studio starts. It is a private render override: no package, tag or sim state
 changes. `world.sun {time?, yaw?, pitch?, scale?, sweep?, reset?}` does the same for
 agents ([agent API](agent-api/agent-api-workspace.md), "One World").

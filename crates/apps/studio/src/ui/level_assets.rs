@@ -163,7 +163,7 @@ impl Studio {
             // Not in edit mode: the verb that opens it, in step as the tab
             // has it (docs/apps/studio/bsp-editing.md).
             if app.modeling.session.active != Some(row.target) {
-                super::bsp_edit::closed(ui, row.target, row.local, actions);
+                super::bsp_edit::closed(ui, app, row.target, row.local, actions);
                 return;
             }
             super::bsp_edit::rows(ui, app, actions);

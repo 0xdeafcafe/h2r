@@ -61,6 +61,9 @@ pub enum BspAction {
     KeepCollision(bool),
     /// Put the edits in `package` (the edit target by default).
     Save { package: Option<String> },
+    /// Draw the level's collision over the render mesh, alone, or not at
+    /// all (`App::set_collision_view`).
+    CollisionView(super::geometry_kind::CollisionView),
 }
 
 /// Where the open area stands, for the tab and `bsp.mesh.state`.
@@ -83,6 +86,14 @@ pub struct BspStatus {
     pub class: &'static str,
     /// Why a save would be refused now, if it would.
     pub save_refusal: Option<String>,
+}
+
+impl BspStatus {
+    /// The open area's geometry kind: visual, or both while its edits
+    /// rebuild the level's collision.
+    pub fn geometry(&self) -> super::geometry_kind::GeometryKind {
+        super::geometry_kind::kind_of(self.target.kind, self.keep_collision)
+    }
 }
 
 /// What [`App::save_bsp`] wrote.
@@ -124,6 +135,10 @@ impl App {
                 } else {
                     "level collision is left as it is until a sculpt stroke"
                 });
+                Ok(())
+            }
+            BspAction::CollisionView(view) => {
+                self.set_collision_view(view);
                 Ok(())
             }
             BspAction::Save { package } => self.save_bsp(package.as_deref()).map(|saved| {

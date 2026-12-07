@@ -112,12 +112,28 @@ impl GeometryKind {
 }
 
 /// The kind of a target of `kind` whose structure keeps its collision in
-/// step with render edits or not.
+/// step with render edits or not. Only a cluster's edit rebuilds the
+/// level's collision (`GeometrySession::follows`): instanced geometry's
+/// collision is its own, so its render section is visual alone.
 pub const fn kind_of(kind: TargetKind, keeps_collision: bool) -> GeometryKind {
     match kind {
         TargetKind::Coll => GeometryKind::Collision,
-        TargetKind::Cluster | TargetKind::InstanceDef if keeps_collision => GeometryKind::Both,
+        TargetKind::Cluster if keeps_collision => GeometryKind::Both,
         TargetKind::Cluster | TargetKind::InstanceDef | TargetKind::ModeSection => GeometryKind::Render,
+    }
+}
+
+/// A sculpt stroke's kind: it moves a cluster's surface and always
+/// rebuilds the level's collision under it, in step or not.
+pub const SCULPT: GeometryKind = GeometryKind::Both;
+
+/// The collision view the layer switches show: the structure drawn or
+/// not, and the level's and the instances' collision drawn or not.
+pub const fn collision_view_of(structure: bool, collision: bool) -> CollisionView {
+    match (structure, collision) {
+        (_, false) => CollisionView::Off,
+        (true, true) => CollisionView::Over,
+        (false, true) => CollisionView::Alone,
     }
 }
 
@@ -183,7 +199,27 @@ impl App {
     pub fn geometry_kind(&self, t: Target) -> GeometryKind {
         let session = &self.modeling.session;
         let keeps = if session.is_open(t) { session.keeps_collision(t.tag) } else { self.bsp.keep_collision };
-        kind_of(t.kind, keeps && matches!(t.kind, TargetKind::Cluster | TargetKind::InstanceDef))
+        kind_of(t.kind, keeps)
+    }
+
+    /// What the World draws of the level's collision: read from the
+    /// layer switches, so the Layers list and this toggle never disagree.
+    pub fn collision_view(&self) -> CollisionView {
+        use scenario_edit::layers::LayerId;
+        collision_view_of(
+            self.layers.visible(LayerId::Structure),
+            self.layers.visible(LayerId::LevelCollision) || self.layers.visible(LayerId::InstanceCollision),
+        )
+    }
+
+    /// Show the level's collision over the render mesh, alone, or not at
+    /// all: the Structure, Level collision and Instance collision layers
+    /// switched to match.
+    pub fn set_collision_view(&mut self, view: CollisionView) {
+        use scenario_edit::layers::LayerId;
+        self.layers.set(LayerId::Structure, view.shows_render());
+        self.layers.set(LayerId::LevelCollision, view.shows_collision());
+        self.layers.set(LayerId::InstanceCollision, view.shows_collision());
     }
 }
 
@@ -200,7 +236,35 @@ mod tests {
         assert_eq!(kind_of(TargetKind::Coll, true), GeometryKind::Collision);
         assert_eq!(kind_of(TargetKind::Cluster, true), GeometryKind::Both);
         assert_eq!(kind_of(TargetKind::Cluster, false), GeometryKind::Render);
-        assert_eq!(kind_of(TargetKind::InstanceDef, true), GeometryKind::Both);
+        // Instanced geometry's collision is its own: no edit of its
+        // render section rebuilds the level's.
+        assert_eq!(kind_of(TargetKind::InstanceDef, true), GeometryKind::Render);
+        assert_eq!(SCULPT, GeometryKind::Both);
+    }
+
+    #[test]
+    fn the_layer_switches_read_as_a_collision_view() {
+        assert_eq!(collision_view_of(true, false), CollisionView::Off);
+        assert_eq!(collision_view_of(false, false), CollisionView::Off);
+        assert_eq!(collision_view_of(true, true), CollisionView::Over);
+        assert_eq!(collision_view_of(false, true), CollisionView::Alone);
+    }
+
+    #[test]
+    fn setting_a_collision_view_switches_the_layers_and_reads_back() {
+        use scenario_edit::layers::LayerId;
+        let mut app = App::new();
+        for view in [CollisionView::Over, CollisionView::Alone, CollisionView::Off] {
+            app.set_collision_view(view);
+            assert_eq!(app.layers.visible(LayerId::Structure), view.shows_render(), "{view:?}");
+            assert_eq!(app.layers.visible(LayerId::LevelCollision), view.shows_collision(), "{view:?}");
+            assert_eq!(app.layers.visible(LayerId::InstanceCollision), view.shows_collision(), "{view:?}");
+        }
+        // Off leaves the structure drawn, so it reads back as Off; so do the others.
+        for view in CollisionView::ALL {
+            app.set_collision_view(view);
+            assert_eq!(app.collision_view(), view);
+        }
     }
 
     #[test]

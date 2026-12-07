@@ -9,7 +9,7 @@ use super::controls;
 use crate::app::App;
 use crate::app::light_sets::{self, Quick, Snapshot, SunDial, Term};
 use crate::play::engine::Lighting;
-use crate::play::look::{self, Control, Dial};
+use crate::play::look::{self, Dial};
 use crate::theme;
 
 /// What the rows keep between frames.
@@ -69,72 +69,40 @@ fn quick_row(ui: &Ui, app: &mut App) {
     }
 }
 
-/// One Quick dial: its control under its parameter's name (the groups
-/// below show the same dial under its short label).
+/// One Quick dial: its control under its parameter's name (the sections
+/// show the same dial under its short label), as `ui::light` draws it.
 fn quick_dial(ui: &Ui, app: &mut App, d: &Dial) {
-    let id = format!("quick-{}", d.name);
-    let Some(value) = d.value.filter(|v| v.is_finite()) else {
-        controls::readout(ui, &format!("{}: the game's own", d.name), None);
-        return;
-    };
-    let mut set = None;
-    match &d.control {
-        Control::Slider { min, max } => {
-            ui.set_next_item_width(180.0);
-            let mut v = value as f32;
-            if ui.slider_f32(format!("{}###{id}", d.name), &mut v, *min as f32, *max as f32) {
-                set = Some(f64::from(v));
-            }
-        }
-        Control::Switch => {
-            if controls::switch(ui, &d.name, &id, value >= 0.5) {
-                set = Some(if value >= 0.5 { 0.0 } else { 1.0 });
-            }
-        }
-        Control::Choice(choices) => {
-            let now = choices.iter().find(|(v, _)| (*v - value).abs() < 0.5).map_or("?", |(_, l)| *l);
-            if let Some(_list) = controls::menu(ui, &format!("{}: {now}", d.name), &id, &d.about) {
-                for (v, label) in choices.iter() {
-                    if ui.selectable_config(label).selected(*label == now).build() {
-                        set = Some(*v);
-                    }
-                }
-            }
-        }
-    }
-    if !d.about.is_empty() && !matches!(d.control, Control::Choice(_)) {
-        ui.set_item_tooltip(&d.about);
-    }
-    if let Some(v) = set {
-        app.pairing.engine.set_param(&d.name, Some(v));
-    }
+    super::light::dial_as(ui, app, d, &format!("quick-{}", d.name), &d.name, false);
 }
 
 /// The sun's yaw, pitch and time of day in the Quick row, through the Sun
-/// strip's `render.sun` (sent under Lighting Dynamic).
+/// strip's `render.sun` (sent under Lighting Dynamic): the yaw a compass
+/// dial, the pitch a knob, the time a narrow bar of the day's sky.
 fn quick_sun(ui: &Ui, app: &mut App, s: SunDial) {
     use crate::play::sun::{PITCH_MAX, PITCH_MIN};
     let sun = &mut app.pairing.engine.sun;
-    ui.set_next_item_width(180.0);
     match s {
         SunDial::Yaw => {
-            let mut v = sun.yaw;
-            if ui.slider_f32("sun.yaw###quick-sun-yaw", &mut v, -180.0, 360.0) {
+            let mut v = sun.yaw.rem_euclid(360.0);
+            let turn = controls::Dial { label: "sun.yaw", lo: 0.0, hi: 360.0, unit: "\u{b0}", decimals: 0, compass: true };
+            if controls::dial(ui, "quick-sun-yaw", &mut v, turn) {
                 sun.set_yaw(v);
             }
         }
         SunDial::Pitch => {
             let mut v = sun.pitch;
-            if ui.slider_f32("sun.pitch###quick-sun-pitch", &mut v, PITCH_MIN, PITCH_MAX) {
+            let tilt =
+                controls::Dial { label: "sun.pitch", lo: PITCH_MIN, hi: PITCH_MAX, unit: "\u{b0}", decimals: 0, compass: false };
+            if controls::dial(ui, "quick-sun-pitch", &mut v, tilt) {
                 sun.set_pitch(v);
             }
         }
         SunDial::Time => {
             let mut v = sun.time;
-            if ui.slider_f32("sun time###quick-sun-time", &mut v, 0.0, 1.0) {
+            let width = ui.content_region_avail()[0].clamp(120.0, 220.0);
+            if controls::sky_bar(ui, "quick-sun-time", &mut v, [width, 30.0]) {
                 sun.set_time(v);
             }
-            ui.set_item_tooltip("Time of day: dawn at the left, noon in the middle, dusk at the right");
         }
     }
 }

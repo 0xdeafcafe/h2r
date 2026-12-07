@@ -991,56 +991,49 @@ pub(super) fn lighting_menu(ui: &Ui, app: &mut App) {
 }
 
 /// The sun controls in the viewport's Lighting menu when the choice is
-/// Dynamic (docs/apps/studio/game-view.md, "Sun"): the time of day, a sweep
-/// and its speed, the yaw, pitch and strength, and Reset. Each change is
-/// left on `Engine::sun`; the pump sends one `render.sun` a frame.
+/// Dynamic (docs/apps/studio/game-view.md, "Sun"): the day as a bar of sky
+/// (drag the sun for the time), the ball (drag the sun round for its yaw
+/// and pitch), the strength, the sweep and its speed, and Reset. Each
+/// change is left on `Engine::sun`; the pump sends one `render.sun` a
+/// frame.
 pub(super) fn sun_strip(ui: &Ui, app: &mut App) {
-    use crate::play::sun::{DAYS, PITCH_MAX, PITCH_MIN, SCALE_MAX};
+    use super::controls::{self, Mark, ToolItem};
+    use crate::play::sun::{DAYS, PITCH_MIN, SCALE_MAX};
+    use crate::theme::tool_glyph::ToolGlyph;
     let sun = &mut app.pairing.engine.sun;
-    ui.set_next_item_width(120.0);
     let mut time = sun.time;
-    if ui.slider_f32("Time of day###sun-time", &mut time, 0.0, 1.0) {
+    if controls::sky_bar(ui, "sun-time", &mut time, [260.0, 44.0]) {
         sun.set_time(time);
     }
-    ui.set_item_tooltip("Time of day: midnight at the edges, noon in the middle; sun and moon follow the world");
-    if super::controls::switch(ui, "Sweep", "sun-sweep", sun.sweeping) {
-        let on = !sun.sweeping;
-        sun.set_sweeping(on);
-    }
-    ui.set_item_tooltip("Run the day round and round");
-    ui.same_line();
-    let day = if sun.day_seconds() == DAYS[sun.day.min(DAYS.len() - 1)].1 {
-        DAYS[sun.day.min(DAYS.len() - 1)].0.to_owned()
-    } else {
-        format!("{} s", sun.day_seconds())
-    };
-    if let Some(_list) = super::controls::menu(ui, &format!("A day: {day}"), "sun-day", "How long the sweep takes for one day") {
-        let chosen = sun.day;
-        for (i, (label, _)) in DAYS.iter().enumerate() {
-            if ui.selectable_config(label).selected(i == chosen).build() {
-                sun.choose_day(i);
-            }
-        }
-    }
-    ui.set_next_item_width(120.0);
-    let mut yaw = sun.yaw;
-    if ui.slider_f32("Yaw (degrees)###sun-yaw", &mut yaw, -180.0, 360.0) {
+    let (mut yaw, mut pitch) = (sun.yaw.rem_euclid(360.0), sun.pitch);
+    if controls::direction_ball(ui, "sun-ball", &mut yaw, &mut pitch, 84.0, PITCH_MIN) {
         sun.set_yaw(yaw);
-    }
-    ui.set_next_item_width(120.0);
-    let mut pitch = sun.pitch;
-    if ui.slider_f32("Pitch (degrees)###sun-pitch", &mut pitch, PITCH_MIN, PITCH_MAX) {
         sun.set_pitch(pitch);
     }
-    ui.set_next_item_width(120.0);
-    let mut scale = sun.scale;
-    if ui.slider_f32("Strength###sun-strength", &mut scale, 0.0, SCALE_MAX) {
-        sun.set_scale(scale);
-    }
-    if super::controls::action(ui, "Reset sun", "sun-reset") {
-        sun.reset();
-    }
-    ui.set_item_tooltip("Back to the sky tag's own sun");
+    ui.same_line();
+    ui.group(|| {
+        let mut scale = sun.scale;
+        let bar = theme::ValueBar { label: "Strength", lo: 0.0, hi: SCALE_MAX, decimals: 2, unit: "" };
+        if controls::value_bar(ui, "sun-strength", &mut scale, 160.0, bar) {
+            sun.set_scale(scale);
+        }
+        let mut sweeping = sun.sweeping;
+        if controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Sweep), "sun-sweep", "Run the day round and round", &mut sweeping) {
+            sun.set_sweeping(sweeping);
+        }
+        ui.same_line();
+        let names: Vec<&str> = DAYS.iter().map(|(label, _)| *label).collect();
+        let listed = sun.day.min(DAYS.len() - 1);
+        let mut day = if sun.day_seconds() == DAYS[listed].1 { listed } else { usize::MAX };
+        if theme::segmented(ui, "sun-day", &names, &mut day) {
+            sun.choose_day(day);
+        }
+        ui.set_item_tooltip("How long the sweep takes for one day");
+        let back = ToolItem::new(Mark::Font(theme::icon::UNDO), "sun-reset", "Back to the sky tag's own sun");
+        if controls::icon_tool(ui, &back) {
+            sun.reset();
+        }
+    });
 }
 
 fn camera_picker(ui: &Ui, app: &mut App) {

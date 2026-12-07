@@ -22,11 +22,19 @@ const CLICK_SLACK: f32 = 0.008;
 
 const WIRE: [f32; 4] = [0.05, 0.05, 0.05, 0.55];
 const DOT: [f32; 4] = [0.05, 0.05, 0.05, 0.9];
-const SELECTED: [f32; 4] = [1.0, 0.6, 0.1, 1.0];
-const SELECTED_FACE: [f32; 4] = [1.0, 0.6, 0.1, 0.3];
 const NORMAL: [f32; 4] = [0.2, 0.85, 0.95, 0.9];
 const BOX: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
 const HINT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
+use super::bsp_area::{CHIP_FILL as LABEL_FILL, CHIP_TEXT as LABEL_TEXT};
+
+/// What the edit-mode label names: the area's chip for a BSP area, else
+/// the target's name.
+fn target_name(app: &App, target: Target) -> String {
+    app.areas
+        .chip(target)
+        .or_else(|| app.modeling.session.name(target).map(str::to_owned))
+        .unwrap_or_else(|| target.id())
+}
 
 /// What edit mode keeps between frames.
 #[derive(Debug, Default)]
@@ -229,6 +237,9 @@ impl ViewportView {
             return;
         };
         let aspect = size[0] / size[1].max(1.0);
+        // The selection wears its geometry kind's look (`app::geometry_kind`).
+        let kind = app.geometry_kind(target);
+        let (outline, face_fill) = (kind.outline(), kind.face());
         let o = mesh_tool::overlay(mesh, &app.modeling.tool.overlays);
         let px = |p: [f32; 3]| {
             camera
@@ -251,18 +262,32 @@ impl ViewportView {
             let corners: Option<Vec<[f32; 2]>> = face.iter().map(|p| px(*p)).collect();
             if let Some(c) = corners {
                 for k in 1..c.len().saturating_sub(1) {
-                    list.add_triangle(c[0], c[k], c[k + 1], SELECTED_FACE).filled(true).build();
+                    list.add_triangle(c[0], c[k], c[k + 1], face_fill).filled(true).build();
+                }
+            }
+        }
+        // An edit that touches both kinds: collision's line under the
+        // visual one.
+        if let Some(second) = kind.second_outline() {
+            for [a, b] in &o.edges {
+                if let (Some(a), Some(b)) = (px(*a), px(*b)) {
+                    list.add_line(a, b, second).thickness(5.0).build();
+                }
+            }
+            for p in &o.verts {
+                if let Some(p) = px(*p) {
+                    list.add_circle(p, 5.5, second).filled(true).build();
                 }
             }
         }
         for [a, b] in &o.edges {
             if let (Some(a), Some(b)) = (px(*a), px(*b)) {
-                list.add_line(a, b, SELECTED).thickness(2.0).build();
+                list.add_line(a, b, outline).thickness(2.0).build();
             }
         }
         for p in &o.verts {
             if let Some(p) = px(*p) {
-                list.add_circle(p, 3.5, SELECTED).filled(true).build();
+                list.add_circle(p, 3.5, outline).filled(true).build();
             }
         }
         for [a, b] in &o.normals {
@@ -284,5 +309,22 @@ impl ViewportView {
         if let Some(hint) = &self.mesh.hint {
             list.add_text([origin[0] + 8.0, origin[1] + 8.0], HINT, hint);
         }
+        // Which geometry is being edited, under the hint: the kind's dot
+        // (two for both) and its name with the target's.
+        let text = kind.hover_label(&target_name(app, target));
+        let [w, h] = ui.calc_text_size(&text);
+        let dots = if kind.second_outline().is_some() { 2.0 } else { 1.0 };
+        let lead = 6.0 + dots * 10.0;
+        let at = [origin[0] + 8.0, origin[1] + if self.mesh.hint.is_some() { 30.0 } else { 8.0 }];
+        list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + lead + w + 5.0, at[1] + h + 3.0], LABEL_FILL)
+            .filled(true)
+            .rounding(4.0)
+            .build();
+        list.add_circle([at[0] + 5.0, at[1] + h * 0.5], 4.0, outline).filled(true).build();
+        if let Some(second) = kind.second_outline() {
+            list.add_circle([at[0] + 15.0, at[1] + h * 0.5], 4.0, second).filled(true).build();
+        }
+        list.add_text([at[0] + lead, at[1]], LABEL_TEXT, &text);
+        crate::ui::controls::record_overlay(&text, [at[0] + lead, at[1]], [w, h]);
     }
 }

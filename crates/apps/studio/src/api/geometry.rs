@@ -62,14 +62,14 @@ const METHODS: &[MethodDef] = &[
         m::GEOMETRY_LIST,
         "The open map's editable geometry: every structure BSP's clusters and instanced definitions, and a render model's sections when `model` names one (its tag id), with counts, whether the raw data is the map's own and whether it is open",
         r#"{"model?":"string"}"#,
-        r#"[{"target":"string","kind":"cluster|instance_def|mode_section|coll_bsp","tag":"string","name":"string","vertices":"integer","triangles":"integer","parts":"integer","local":"boolean","open":"boolean"}]"#,
+        r#"[{"target":"string","kind":"cluster|instance_def|mode_section|coll_bsp","geometry":"render|collision|both","tag":"string","name":"string","vertices":"integer","triangles":"integer","parts":"integer","local":"boolean","open":"boolean"}]"#,
         r#"{}"#,
     ),
     def(
         m::GEOMETRY_OPEN,
         "Enter edit mode on a target: its section is read as a mesh (coincident vertices welded) and the map's undo becomes its undo",
         r#"{"target":"string"}"#,
-        r#"{"target":"string","verts":"integer","edges":"integer","faces":"integer","welded":"integer","passthrough":"integer"}"#,
+        r#"{"target":"string","geometry":"render|collision|both","verts":"integer","edges":"integer","faces":"integer","welded":"integer","passthrough":"integer"}"#,
         r#"{"target":"cluster:e1000004:0"}"#,
     ),
     def(
@@ -132,14 +132,14 @@ const METHODS: &[MethodDef] = &[
         m::MESH_SELECT,
         "Select elements of the mode's kind, as one undo step: `mode` (vert, edge, face) first when given, then `ids` or a world `box` ({min, max}: a vertex inside, an edge or face with every corner inside) with `op` (set, add, remove, toggle; default set), or `grow` (more, less, linked), or `all`, `none` or `invert`",
         r#"{"mode?":"vert|edge|face","ids?":"[integer]","box?":"{min:[x,y,z],max:[x,y,z]}","grow?":"more|less|linked","op?":"set|add|remove|toggle","all?":"boolean","none?":"boolean","invert?":"boolean","target?":"string"}"#,
-        r#"{"target":"string","mode":"vert|edge|face","selected":"integer","stats":"{verts,edges,faces,triangles,selected_verts,selected_edges,selected_faces}"}"#,
+        r#"{"target":"string","geometry":"render|collision|both","mode":"vert|edge|face","selected":"integer","stats":"{verts,edges,faces,triangles,selected_verts,selected_edges,selected_faces}"}"#,
         r#"{"all":true}"#,
     ),
     def(
         m::MESH_TRANSFORM,
         "Move the selection by `translate`, or by a 3 by 4 affine `matrix` ([L|t] rows) about `pivot` (default the selection's centre); `merge` (a key) joins a drag's steps into one until a call without it",
         r#"{"translate?":"[x,y,z]","matrix?":"[[number;4];3]","pivot?":"[x,y,z]","merge?":"integer","target?":"string"}"#,
-        r#"{"target":"string","class":"string","moved":"integer"}"#,
+        r#"{"target":"string","geometry":"render|collision|both","class":"string","moved":"integer"}"#,
         r#"{"translate":[0,0,0.5]}"#,
     ),
     def(
@@ -160,7 +160,7 @@ const METHODS: &[MethodDef] = &[
         m::MESH_SCULPT,
         "One sculpt brush stroke on the target in edit mode, as one undo step and one `sculpt` op in the log: `brush` raise, lower, smooth, flatten or cut; `centre` for one dab or `points` for a stroke's path; `radius` (world units across `axis`, default +z); `strength` (world units for raise and lower, a fraction 0 to 1 for smooth and flatten; default 1); `falloff` smooth, linear, sphere or constant; flatten's `height` (default the first centre's); `detail`, the longest edge the stroke leaves (default radius / 4). Faces the brush reaches are subdivided first. The stroke goes through the collision compiler (a coll BSP as its save compiles it, a structure section as its level collision would be) and one it refuses is refused with the reason",
         r#"{"brush":"raise|lower|smooth|flatten|cut","centre?":"[x,y,z]","points?":"[[x,y,z]]","radius":"number","strength?":"number","falloff?":"smooth|linear|sphere|constant","height?":"number","axis?":"[x,y,z]","detail?":"number","target?":"string"}"#,
-        r#"{"target":"string","class":"string","moved":"integer","verts":"integer","faces":"integer"}"#,
+        r#"{"target":"string","geometry":"render|collision|both","class":"string","moved":"integer","verts":"integer","faces":"integer"}"#,
         r#"{"brush":"raise","centre":[2,2,0],"radius":1.5,"strength":0.5}"#,
     ),
 ];
@@ -237,7 +237,7 @@ fn summary(app: &App, t: Target) -> Value {
     let (class, moved) = c
         .first()
         .map_or(("unchanged", 0), |c| (c.class.name(), c.moved));
-    json!({ "target": t.id(), "class": class, "moved": moved })
+    json!({ "target": t.id(), "geometry": app.geometry_kind(t).name(), "class": class, "moved": moved })
 }
 
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
@@ -264,6 +264,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                         json!({
                             "target": t.target.id(),
                             "kind": t.target.kind.name(),
+                            "geometry": app.geometry_kind(t.target).name(),
                             "tag": format!("{:#010x}", t.target.tag.0),
                             "name": t.tag_name,
                             "vertices": t.vertices,
@@ -292,6 +293,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             });
             Ok(json!({
                 "target": t.id(),
+                "geometry": app.geometry_kind(t).name(),
                 "verts": verts,
                 "edges": edges,
                 "faces": faces,

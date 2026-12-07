@@ -16,7 +16,7 @@ use crate::app::{Action, App};
 const SEGMENTS: usize = 48;
 /// The falloff rings: where the weight is each of these.
 const RINGS: [f32; 3] = [0.75, 0.5, 0.25];
-const RIM: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
+use super::bsp_area::{CHIP_FILL as LABEL_FILL, CHIP_TEXT as LABEL_TEXT};
 const PATH: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
 
 /// The stroke being dragged.
@@ -101,14 +101,30 @@ impl SculptBrush {
                 list.add_line(a, b, PATH).thickness(2.0).build();
             }
         }
+        // A stroke moves the visual surface and rebuilds the level's
+        // collision under it: the brush wears both kinds' colours and
+        // says so at the cursor (`app::geometry_kind`).
+        let kind = crate::app::geometry_kind::SCULPT;
+        let rim = kind.outline();
         if let Some(c) = hit {
-            ring(c, settings.radius, RIM, 2.0);
+            if let Some(second) = kind.second_outline() {
+                ring(c, settings.radius * 1.04, second, 2.0);
+            }
+            ring(c, settings.radius, rim, 2.0);
             for w in RINGS {
                 let r = settings.radius * settings.falloff.radius_at(w);
-                ring(c, r, [RIM[0], RIM[1], RIM[2], 0.25 + 0.6 * w], 1.0);
+                ring(c, r, [rim[0], rim[1], rim[2], 0.25 + 0.6 * w], 1.0);
             }
             if let Some(p) = px(c) {
-                list.add_circle(p, 2.5, RIM).filled(true).build();
+                list.add_circle(p, 2.5, rim).filled(true).build();
+                let text = kind.hover_label("Sculpt");
+                let [w, h] = ui.calc_text_size(&text);
+                let at = [p[0] + 14.0, p[1] + 16.0];
+                list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], LABEL_FILL)
+                    .filled(true)
+                    .rounding(4.0)
+                    .build();
+                list.add_text(at, LABEL_TEXT, &text);
             }
         }
         (inside && hit.is_some(), self.drawing)

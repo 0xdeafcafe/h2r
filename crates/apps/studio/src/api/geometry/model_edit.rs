@@ -18,21 +18,21 @@ pub(super) const OPEN: MethodDef = def(
     m::MESH_OPEN,
     "Open a render model (`mode`) of the open map in the model editor: `tag` is its id, its path or a unique part of the path (`warthog`); `section` picks a section, else the one with the most triangles. Enters edit mode on it (as geometry.open) and lists the model's sections",
     r#"{"tag":"string","section?":"integer"}"#,
-    r#"{"target":"string","model":"string","name":"string","sections":"[{target,index,vertices,triangles,local,open}]","stats":"{verts,edges,faces,triangles,selected_verts,selected_edges,selected_faces}"}"#,
+    r#"{"target":"string","geometry":"render|collision|both","model":"string","name":"string","sections":"[{target,index,vertices,triangles,local,open}]","stats":"{verts,edges,faces,triangles,selected_verts,selected_edges,selected_faces}"}"#,
     r#"{"tag":"warthog"}"#,
 );
 pub(super) const OP: MethodDef = def(
     m::MESH_OP,
     "One edit of the selection by name, one undo step: move {by:[x,y,z]}; rotate {axis:x|y|z|[x,y,z], degrees, pivot?}; scale {by:number|[x,y,z], pivot?} (the pivot defaults to the selection's centre); extrude {distance?|offset?} (along the selection's normal, default the tool panel's distance; faces in face mode, else edges); delete {what?:verts|edges|faces|only_faces} (default the mode's kind); merge {at?:center|first|last, cursor?:[x,y,z]}; flip; normals (recalculate outward)",
     r#"{"op":"move|rotate|scale|extrude|delete|merge|flip|normals","by?":"[x,y,z]|number","axis?":"x|y|z|[x,y,z]","degrees?":"number","pivot?":"[x,y,z]","distance?":"number","offset?":"[x,y,z]","what?":"string","at?":"string","cursor?":"[x,y,z]","target?":"string"}"#,
-    r#"{"target":"string","class":"string","moved":"integer","stats":"{verts,edges,faces,triangles,selected_verts,selected_edges,selected_faces}"}"#,
+    r#"{"target":"string","geometry":"render|collision|both","class":"string","moved":"integer","stats":"{verts,edges,faces,triangles,selected_verts,selected_edges,selected_faces}"}"#,
     r#"{"op":"move","by":[0,0,0.25]}"#,
 );
 pub(super) const STATS: MethodDef = def(
     m::MESH_STATS,
     "The open mesh's live counts (triangles as the export draws them) and its selection's by kind, the select mode, the write class, and why a save would be refused now",
     r#"{"target?":"string"}"#,
-    r#"{"target":"string","mode":"vert|edge|face","verts":"integer","edges":"integer","faces":"integer","triangles":"integer","selected_verts":"integer","selected_edges":"integer","selected_faces":"integer","class":"string","moved":"integer","save_refusal":"string|null"}"#,
+    r#"{"target":"string","geometry":"render|collision|both","mode":"vert|edge|face","verts":"integer","edges":"integer","faces":"integer","triangles":"integer","selected_verts":"integer","selected_edges":"integer","selected_faces":"integer","class":"string","moved":"integer","save_refusal":"string|null"}"#,
     r#"{}"#,
 );
 pub(super) const SAVE: MethodDef = def(
@@ -120,6 +120,7 @@ pub(super) fn select(app: &mut App, p: &P) -> Reply {
     let mesh = app.modeling.session.mesh(t).expect("open");
     Ok(json!({
         "target": t.id(),
+        "geometry": app.geometry_kind(t).name(),
         "mode": mode_name(mesh.selection().mode()),
         "selected": mesh.selection().len(),
         "stats": stats_json(app, t),
@@ -239,6 +240,7 @@ pub(super) fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let name = list.first().map_or_else(String::new, |s| s.tag_name.clone());
             Ok(json!({
                 "target": t.id(),
+                "geometry": app.geometry_kind(t).name(),
                 "model": format!("{:#010x}", model.0),
                 "name": name,
                 "sections": sections,
@@ -259,6 +261,7 @@ pub(super) fn call(app: &mut App, method: &str, p: &P) -> Reply {
             let mode = app.modeling.session.mesh(t).map_or(SelectMode::Vert, |m| m.selection().mode());
             let s = summary(app, t);
             v["target"] = s["target"].clone();
+            v["geometry"] = s["geometry"].clone();
             v["mode"] = json!(mode_name(mode));
             v["class"] = s["class"].clone();
             v["moved"] = s["moved"].clone();

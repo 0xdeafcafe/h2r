@@ -71,6 +71,13 @@ pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>
         return;
     }
     let selected = app.areas.selected;
+    // The selected area's geometry kind leads its chip.
+    if let Some(t) = selected {
+        let kind = app.geometry_kind(t);
+        super::controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
+        ui.set_item_tooltip(kind.about());
+        ui.same_line();
+    }
     ui.text_disabled(match selected.and_then(|t| app.areas.chip(t)) {
         Some(chip) => format!("{} · {chip}", app.areas.mode.label()),
         None => format!("{} · pick an area below or click one in the viewport", app.areas.mode.label()),

@@ -13,6 +13,7 @@ use scenario_edit::geometry::Camera;
 use super::{Pointer, Press, ViewportView};
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::bsp_edit::BspAction;
+use crate::app::geometry_kind::GeometryKind;
 use crate::app::level_tab::LevelTab;
 use crate::app::{Action, App};
 
@@ -22,12 +23,12 @@ pub(crate) fn bsp_tab(app: &App) -> bool {
     app.level_tab() == Some(LevelTab::Geometry)
 }
 
-/// The hovered area's outline: thin and light.
-const HOVER: [f32; 4] = [1.0, 1.0, 1.0, 0.85];
-/// The selected area's outline: solid, in the accent.
-const SELECTED: [f32; 4] = [0.30, 0.62, 1.0, 1.0];
-const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
-const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
+/// How much of its kind's colour the hovered area's thin outline keeps.
+const HOVER_ALPHA: f32 = 0.85;
+/// A chip on the picture: the hover and selection chips here, and the
+/// kind labels of edit mode and the sculpt brush.
+pub(super) const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
+pub(super) const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
 /// The most vertices one outline projects; a bigger area is sampled.
 const OUTLINE_POINTS: usize = 3000;
 
@@ -88,31 +89,50 @@ impl ViewportView {
                 list.add_line(hull[k], hull[(k + 1) % hull.len()], colour).thickness(width).build();
             }
         };
-        let chip = |at: [f32; 2], text: &str| {
+        // A chip leads with its geometry kind's dot (two for both).
+        let chip = |at: [f32; 2], text: &str, kind: Option<GeometryKind>| {
             let [w, h] = ui.calc_text_size(text);
-            list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], CHIP_FILL)
+            let dots = kind.map_or(0.0, |k| if k.second_outline().is_some() { 2.0 } else { 1.0 });
+            let lead = if dots > 0.0 { 6.0 + dots * 10.0 } else { 0.0 };
+            list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + lead + w + 5.0, at[1] + h + 3.0], CHIP_FILL)
                 .filled(true)
                 .rounding(4.0)
                 .build();
-            list.add_text(at, CHIP_TEXT, text);
+            if let Some(k) = kind {
+                list.add_circle([at[0] + 5.0, at[1] + h * 0.5], 4.0, k.outline()).filled(true).build();
+                if let Some(second) = k.second_outline() {
+                    list.add_circle([at[0] + 15.0, at[1] + h * 0.5], 4.0, second).filled(true).build();
+                }
+            }
+            list.add_text([at[0] + lead, at[1]], CHIP_TEXT, text);
         };
+        // Each area wears its kind's colours (`app::geometry_kind`): the
+        // selected one solid, with collision's line round it when an edit
+        // rebuilds collision too; the hovered one thin.
         if let Some(t) = app.areas.selected {
-            outline(t, SELECTED, 2.5);
+            let kind = app.geometry_kind(t);
+            if let Some(second) = kind.second_outline() {
+                outline(t, second, 5.0);
+            }
+            outline(t, kind.outline(), 2.5);
         }
         if let Some(t) = app.areas.hover.filter(|t| Some(*t) != app.areas.selected) {
-            outline(t, HOVER, 1.0);
+            let [r, g, b, a] = app.geometry_kind(t).outline();
+            outline(t, [r, g, b, a * HOVER_ALPHA], 1.0);
         }
         // What a click picks, at the cursor.
-        if let Some(text) = app.areas.hover.and_then(|t| app.areas.chip(t)) {
+        if let Some((t, text)) = app.areas.hover.and_then(|t| Some((t, app.areas.chip(t)?))) {
+            let kind = app.geometry_kind(t);
             let m = ui.io().mouse_pos();
-            chip([m[0] + 14.0, m[1] + 16.0], &text);
+            chip([m[0] + 14.0, m[1] + 16.0], &kind.hover_label(&text), Some(kind));
         }
         // What is selected, and what to do, along the bottom.
-        let text = match app.areas.selected.and_then(|t| app.areas.chip(t)) {
-            Some(chip) => format!("Selected: {chip}"),
-            None => "Edit geometry: click an area to pick it".to_owned(),
+        let selected = app.areas.selected.and_then(|t| Some((app.geometry_kind(t), app.areas.chip(t)?)));
+        let (text, kind) = match selected {
+            Some((kind, chip)) => (format!("Selected: {}", kind.hover_label(&chip)), Some(kind)),
+            None => ("Edit geometry: click an area to pick it".to_owned(), None),
         };
-        chip([origin[0] + 10.0, origin[1] + size[1] - 26.0], &text);
+        chip([origin[0] + 10.0, origin[1] + size[1] - 26.0], &text, kind);
     }
 }
 
