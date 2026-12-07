@@ -133,6 +133,7 @@ pub mod rush_bin;
 pub mod jobs;
 pub mod light_bake;
 pub mod light_bake_auto;
+pub mod light_queue;
 pub mod light_recipe;
 pub mod sound_edit;
 pub mod sound_import;
