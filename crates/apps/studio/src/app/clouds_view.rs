@@ -390,6 +390,109 @@ pub fn grid(layer: &SkyClouds) -> Vec<([f32; 3], [f32; 3])> {
     out
 }
 
+/// What the editor draws over the picture, as the colour it is drawn in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ink {
+    Grid,
+    Edge,
+    /// The wind's arrow, hot while the pointer is on it.
+    Wind(bool),
+    /// A handle's disc, hot while the pointer is on it.
+    Handle(bool),
+}
+
+/// One thing drawn over the picture, in screen points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Prim {
+    Line { a: [f32; 2], b: [f32; 2], ink: Ink, width: f32 },
+    Disc { at: [f32; 2], radius: f32, ink: Ink },
+    Head { tip: [f32; 2], back: [[f32; 2]; 2], ink: Ink },
+}
+
+/// The part of segment `a`..`b` inside the rectangle `min`..`max`
+/// (Liang-Barsky); `None` when none of it is.
+pub fn clip_segment(a: [f32; 2], b: [f32; 2], min: [f32; 2], max: [f32; 2]) -> Option<([f32; 2], [f32; 2])> {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let (mut t0, mut t1) = (0.0f32, 1.0f32);
+    for (p, q) in [(-d[0], a[0] - min[0]), (d[0], max[0] - a[0]), (-d[1], a[1] - min[1]), (d[1], max[1] - a[1])] {
+        if p == 0.0 {
+            if q < 0.0 {
+                return None;
+            }
+        } else {
+            let r = q / p;
+            if p < 0.0 {
+                t0 = t0.max(r);
+            } else {
+                t1 = t1.min(r);
+            }
+        }
+    }
+    (t0 <= t1).then(|| ([a[0] + d[0] * t0, a[1] + d[1] * t0], [a[0] + d[0] * t1, a[1] + d[1] * t1]))
+}
+
+/// The ground grid, the volume's edges, the wind's arrow and the handles
+/// on a picture at `origin` of `size` points, every piece inside it: a
+/// line is cut at the rectangle's edge (the grid reaches far behind and
+/// beside the volume), a disc or an arrow's head is kept only where its
+/// centre or tip is inside. `framed` is the layer the camera was framed
+/// by (a drag keeps its first), `over` the handle under the pointer.
+pub fn overlay(cam: &RenderCamera, framed: &SkyClouds, layer: &SkyClouds, origin: [f32; 2], size: [f32; 2], over: Option<Grab>) -> Vec<Prim> {
+    let max = [origin[0] + size[0], origin[1] + size[1]];
+    let at = |p: [f32; 3]| project(cam, p).map(|uv| [origin[0] + uv[0] * size[0], origin[1] + uv[1] * size[1]]);
+    let inside = |p: [f32; 2]| p[0] >= origin[0] && p[0] <= max[0] && p[1] >= origin[1] && p[1] <= max[1];
+    let mut out = Vec::new();
+    // In short pieces so a line half behind the camera still draws its front.
+    let mut line = |a: [f32; 3], b: [f32; 3], ink: Ink, width: f32, pieces: usize| {
+        for k in 0..pieces {
+            let (s0, s1) = (k as f32 / pieces as f32, (k + 1) as f32 / pieces as f32);
+            let p = |s: f32| [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + (b[2] - a[2]) * s];
+            if let (Some(x), Some(y)) = (at(p(s0)), at(p(s1)))
+                && let Some((x, y)) = clip_segment(x, y, origin, max)
+            {
+                out.push(Prim::Line { a: x, b: y, ink, width });
+            }
+        }
+    };
+    for (a, b) in grid(framed) {
+        line(a, b, Ink::Grid, 1.0, 16);
+    }
+    let gz = Gizmo::of(layer);
+    for (a, b) in gz.edges() {
+        line(a, b, Ink::Edge, 1.0, 4);
+    }
+    let hot = over == Some(Grab::Wind);
+    if let (Some(a), Some(b)) = (at(gz.handle(layer, Grab::Top)), at(gz.handle(layer, Grab::Wind))) {
+        if let Some((x, y)) = clip_segment(a, b, origin, max) {
+            out.push(Prim::Line { a: x, b: y, ink: Ink::Wind(hot), width: 2.0 });
+        }
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = dx.hypot(dy).max(1e-3);
+        let (ux, uy) = (dx / l, dy / l);
+        let head = 9.0;
+        let back = [[b[0] - ux * head - uy * head * 0.5, b[1] - uy * head + ux * head * 0.5], [b[0] - ux * head + uy * head * 0.5, b[1] - uy * head - ux * head * 0.5]];
+        if inside(b) && back.iter().all(|p| inside(*p)) {
+            out.push(Prim::Head { tip: b, back, ink: Ink::Wind(hot) });
+        }
+    }
+    for h in [Grab::Top, Grab::Bottom, Grab::Extent, Grab::Stretch] {
+        if let Some(p) = at(gz.handle(layer, h)).filter(|p| inside(*p)) {
+            out.push(Prim::Disc { at: p, radius: if over == Some(h) { 7.0 } else { 5.5 }, ink: Ink::Handle(over == Some(h)) });
+        }
+    }
+    out
+}
+
+/// Whether `prim` lies wholly inside the rectangle `min`..`max`.
+pub fn within(prim: &Prim, min: [f32; 2], max: [f32; 2]) -> bool {
+    let inside = |p: [f32; 2]| p[0] >= min[0] - 1e-3 && p[0] <= max[0] + 1e-3 && p[1] >= min[1] - 1e-3 && p[1] <= max[1] + 1e-3;
+    match prim {
+        Prim::Line { a, b, .. } => inside(*a) && inside(*b),
+        Prim::Disc { at, radius, .. } => inside([at[0] - radius, at[1] - radius]) && inside([at[0] + radius, at[1] + radius]),
+        Prim::Head { tip, back, .. } => inside(*tip) && back.iter().all(|p| inside(*p)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -515,5 +618,40 @@ mod tests {
         let d = Drag { grab: Grab::Stretch, start: layer, from: project(&c, g.handle(&layer, Grab::Stretch)).unwrap(), vertical: false };
         let set = drag(&c, &d, PX, project(&c, longer).unwrap());
         assert!(near(set[0].1, 3.0, 0.02), "{set:?}");
+    }
+
+    /// Nothing the editor draws over the picture lies outside its rectangle,
+    /// from any side, at any zoom, however far the grid and the arrow reach.
+    #[test]
+    fn nothing_drawn_over_the_picture_lies_outside_it() {
+        let layer = SkyClouds::default();
+        let (origin, size) = ([40.0, 300.0], [320.0, 200.0]);
+        let max = [origin[0] + size[0], origin[1] + size[1]];
+        let mut lines = 0;
+        for yaw in [-3.0, -1.2, 0.0, 0.8, 2.4] {
+            for pitch in [-0.3, 0.05, 0.5, 1.4] {
+                for zoom in [0.15, 0.6, 1.0, 2.5, 4.0] {
+                    let framed = camera(&layer, &Orbit { yaw, pitch, zoom }, [320, 200]);
+                    for over in [None, Some(Grab::Wind), Some(Grab::Top)] {
+                        for prim in overlay(&framed, &layer, &layer, origin, size, over) {
+                            assert!(within(&prim, [origin[0], origin[1]], max) || matches!(prim, Prim::Disc { .. }), "{prim:?} left {origin:?}..{max:?} at {yaw} {pitch} {zoom}");
+                            if let Prim::Disc { at, .. } = prim {
+                                assert!(at[0] >= origin[0] && at[0] <= max[0] && at[1] >= origin[1] && at[1] <= max[1], "a handle's centre {at:?}");
+                            }
+                            lines += usize::from(matches!(prim, Prim::Line { .. }));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(lines > 500, "the test draws the grid ({lines} lines)");
+    }
+
+    #[test]
+    fn a_segment_is_cut_at_the_rectangle() {
+        let (min, max) = ([0.0, 0.0], [10.0, 10.0]);
+        assert_eq!(clip_segment([-10.0, 5.0], [20.0, 5.0], min, max), Some(([0.0, 5.0], [10.0, 5.0])));
+        assert_eq!(clip_segment([-5.0, -5.0], [-1.0, 20.0], min, max), None);
+        assert_eq!(clip_segment([2.0, 2.0], [3.0, 3.0], min, max), Some(([2.0, 2.0], [3.0, 3.0])));
     }
 }

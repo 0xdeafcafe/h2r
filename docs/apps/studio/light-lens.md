@@ -107,7 +107,9 @@ tag's line it draws only for a map with a cloud layer. Its body is the
 [Clouds editor](clouds-editor.md) itself, stacked for the column
 (`ui::clouds_editor::inline`): no row of channels or vector parts, each
 value a tile, a bar, a dial or a swatch
-([design-standards.md](design-standards.md), "Visual tools").
+([design-standards.md](design-standards.md), "Visual tools"). Every edit
+shows in the World viewport's clouds the same frame
+([clouds-editor.md](clouds-editor.md), "In the viewport").
 
 | Control | Does | Calls |
 |---|---|---|

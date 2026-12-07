@@ -76,10 +76,15 @@ rather than drawing the editor a second time.
 `app::clouds_render::CloudPreview` holds a `native_render::clouds::Clouds`
 and its offscreen targets. Each frame it clears the colour to a plain sky
 and the depth to the far plane, then runs `Clouds::apply` for the editor's
-camera, the layer now and `Sun::Fixed(sun)`.
+camera, the layer in force and the sun, as the game's frame graph does.
 
-- **The sun** comes from `sky_pick::lights`: the map's sky sun at the hour,
-  or the layer's own fallback sun.
+- **The layer** is `sky_clouds::get()`, the state the game's cloud pass
+  reads (the loaded layer with the session's overrides over it). The tag's
+  value is put there first (`clouds::sync`), so the picture, the viewport
+  and the game's pass read one layer.
+- **The sun** comes from `sky_pick::lights`: the map's sky sun at the hour
+  as `Sun::Fixed`, else the layer's own `fallback_sun` as `Sun::Fallback`
+  (`clouds_render::sun_for`), the two the game's pass tells apart.
 - **The sky colour** comes from `sky_colour`, from the sun's height.
 - **The sky's light** is the layer's own `ambient`. The map's painted sky
   is not drawn here, so the clouds take their sky light the way the game
@@ -94,12 +99,37 @@ the picture back and writes it as a PNG.
 **Play wind** advances the march's clock, so the weather drifts with the
 layer's `wind`.
 
+Everything drawn over the picture (the ground grid, the volume's edges,
+the wind's arrow, the handles) is built by `clouds_view::overlay` inside
+the picture's rectangle: lines are cut at its edge, a handle or an arrow's
+head outside it is dropped, and the draw list's clip rectangle is the
+picture's, inline and in the window. `nothing_drawn_over_the_picture_lies_outside_it`
+tests it from every side and zoom.
+
 The camera (`clouds_view::camera`) is the game's own `RenderCamera`. It
 orbits the middle of the slab above the map's origin at `framing` (the
 slab's depth or the clouds' size, times 2.8, inside the march's reach).
 Right-drag or middle-drag turns it and the wheel zooms. During a drag the
 camera keeps the layer it started from, so the handle stays under the
 pointer.
+
+## In the viewport
+
+Every cloud edit (`clouds::put`: a drag, a bar, a tile, undo, `clouds.style`,
+the cover slider) puts the edited layer in the process-global cloud state
+(`clouds::publish`, `sky_clouds::set`) in the same call, with no engine
+process.
+
+The World viewport reads that state: after it draws the level it
+runs the game's cloud march over its colour and depth
+(`clouds_render::Overlay::over`, `Viewport::depth_texture`), lit by the
+map's sun at the hour, and draws on while the picture settles. A map's
+`clds` tag is put in force when the map or its tags change
+(`clouds::sync`).
+
+The level-frame viewport reads the same state through the frame graph's
+clouds pass: its `Look::put_in_force` writes `sky_clouds::set`, so its host
+puts `sky_clouds::get()` in `Look::clouds`.
 
 ## Handles
 
@@ -173,7 +203,9 @@ painted block.
   was built before the field existed is not read (`sky_clouds::tag::read_root`,
   `app::clouds::find`): the editor says to build the map again.
 - The picture has no painted sky, terrain or sky cube. It shows the layer's
-  shape and its light, not the map's whole frame.
+  shape and its light, not the map's whole frame. The viewport's clouds
+  test against the viewport's depth, which is the native world's depth
+  rule only where the level is drawn by the native pass.
 - `clouds.render` answers `NO_GPU` with no adapter.
 
 ## Not verified
@@ -182,7 +214,9 @@ painted block.
   pointer, the tiles and the bars.
 - The march on Studio's UI device, which is not the game's.
 - That the picture matches the game's own frame for the same layer and
-  sun.
+  sun (the sky cube's light is not drawn in the picture).
+- The viewport's clouds in a window: their look and the settle over a
+  camera move.
 
 ## Related
 
