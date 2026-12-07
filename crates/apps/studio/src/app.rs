@@ -64,6 +64,7 @@ pub mod clouds_view;
 pub mod sky_tags;
 pub mod world_tag;
 pub mod environment;
+pub mod environment_undo;
 pub mod sky_pick;
 pub mod place_tools;
 pub mod mesh_tool;
@@ -1279,6 +1280,9 @@ impl App {
         if let Some(doc) = self.undo_target() {
             return self.doc_can(doc).0;
         }
+        if self.environment_takes_undo() && self.environment_can_undo(true) {
+            return true;
+        }
         if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
             return self.blockout.can_undo();
         }
@@ -1627,10 +1631,12 @@ impl App {
             }
             Action::Undo => match self.undo_target() {
                 Some(doc) => self.undo_redo_doc(doc, true),
+                None if self.environment_takes_undo() && self.environment_undo_redo(true) => {}
                 None => self.undo_redo(self.tool, true),
             },
             Action::Redo => match self.undo_target() {
                 Some(doc) => self.undo_redo_doc(doc, false),
+                None if self.environment_takes_undo() && self.environment_undo_redo(false) => {}
                 None => self.undo_redo(self.tool, false),
             },
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),

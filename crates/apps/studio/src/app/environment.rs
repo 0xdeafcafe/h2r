@@ -2,11 +2,11 @@
 //! the hour, the cycle type and its speed, a sun dragged off the day's
 //! path, kept per map through one store ([`EnvironmentStore`], picked by
 //! [`store`]), previewed by Studio's own viewport ([`preview`]) and put on
-//! the paired game live. The viewport's time-of-day bar and sun handle
+//! the renderer's own state live. The viewport's time-of-day bar and sun handle
 //! (`viewport::daylight`), the Environment tool's section (`ui::light_env`) and
 //! `env.get` / `env.set` / `env.sun` (`api::environment`) call the same
 //! functions here. The saved doc is `sky_light::environment::EnvDoc`,
-//! which the game puts in force at every map load.
+//! which the renderer takes at every map load.
 //!
 //! The day's shape is the game's own: the sun where the map's world has it
 //! at the hour (`native_render::day_cycle::World::sun_at`, the world from
@@ -28,10 +28,11 @@ use crate::app::App;
 use crate::app::light_sets;
 use crate::play::engine::Lighting;
 
-/// The game's cycle params (`game_core::hot_glue::declare_cycle_params`).
-/// The game's clock speed, in clock hours a game second (0: the time stands).
+/// The renderer's cycle params (`native_render::hot_params`), written in
+/// this process (`play::local`).
+/// The clock's speed, in clock hours a second (0: the time stands).
 pub const PERIOD_PARAM: &str = "sun.time.speed";
-/// The game's time of day in clock hours (NaN: the tag's sun).
+/// The time of day in clock hours (NaN: the tag's sun).
 pub const START_PARAM: &str = "sun.time";
 
 /// The time bar's presets: a name and its hour.
@@ -192,6 +193,9 @@ pub struct EnvState {
     /// The cloud layer before each cloud edit, newest last
     /// (`app::clouds::undo`).
     pub cloud_undo: Vec<sky_clouds::SkyClouds>,
+    /// The tool's edits in the order made, for Cmd+Z
+    /// (`app::environment_undo`).
+    pub history: crate::app::environment_undo::History,
     /// The map's `clds` tag as `app::clouds::find` last read it.
     pub clouds_tag: Option<crate::app::clouds::CloudTag>,
     /// The map's `wrld` tag as `app::world_tag::find` last read it.
@@ -205,7 +209,7 @@ pub struct EnvState {
     /// The Clouds editor's window is open (`ui::clouds_editor`; opened by
     /// `app::clouds::open_editor`).
     pub clouds_editor: bool,
-    /// The `clouds.<field>` overrides Studio sent a paired game for cloud
+    /// The `clouds.<field>` overrides Studio wrote to the renderer's cloud state for
     /// edits kept in the draft (`app::clouds::mirror`), reset when the map
     /// changes.
     pub cloud_live: Vec<String>,
@@ -400,6 +404,21 @@ pub fn world(app: &mut App) -> World {
     w
 }
 
+/// Puts the map's world in force in the renderer (`day_cycle::set_world`),
+/// when it is not already: the sun, the moon and the stars turn on it at
+/// the next frame, with no game. Called once a frame and by each edit of
+/// the world ([`world_tag::set`](crate::app::world_tag::set)). Nothing
+/// is put in force while no map holds the environment.
+pub fn sync_world(app: &mut App) {
+    if app.pairing.environment.map.is_none() {
+        return;
+    }
+    let w = world(app);
+    if day_cycle::world() != w {
+        day_cycle::set_world(Some(w));
+    }
+}
+
 /// The time bar's day lengths: [`SPEEDS`], with Real time the map's world's
 /// day (`wrld` `day_length_hours`, or its kind's), at most [`PERIOD_MAX`].
 pub fn speeds(app: &mut App) -> [(&'static str, f32); 5] {
@@ -570,8 +589,10 @@ pub fn preview_now(app: &mut App, now: Instant) -> Option<Preview> {
     preview(&w, &day_cycle::night(), tag, at, strength, cover)
 }
 
-/// The map the environment is kept for (the paired game's, else the level
-/// Here), with its saved doc read once it changes.
+/// The map the environment is kept for (the open level, else the paired
+/// game's), with its saved doc read once it changes. A new map seeds the
+/// renderer's state: its `sky-light` item (the atmosphere's look), its
+/// saved time of day and its world.
 pub fn ensure(app: &mut App) -> Result<String, String> {
     let map = light_sets::map_of(app).ok_or("no level open and no game paired: the environment is kept per map")?;
     if app.pairing.environment.map.as_deref() != Some(map.as_str()) {
@@ -583,6 +604,7 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
         let env = &mut app.pairing.environment;
         env.map = Some(map.clone());
         env.cloud_undo.clear();
+        env.history.clear();
         env.clouds_tag = None;
         env.world_tag = None;
         env.world_draft = None;
@@ -600,24 +622,22 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
                 env.said = Some(why);
             }
         }
+        seed(app, &map);
     }
     Ok(map)
 }
 
-/// Whether the paired game declares the cycle params.
-pub fn cycle_declared(app: &App) -> bool {
-    app.pairing.engine.param(PERIOD_PARAM).is_some() && app.pairing.engine.param(START_PARAM).is_some()
-}
-
-/// Why the draft cannot go on the game now, if it cannot.
-pub fn apply_off(app: &App) -> Option<&'static str> {
-    if app.pairing.published.is_none() {
-        return Some("no game is paired (game.status says why)");
+/// Puts a newly opened map's own values in force in the renderer: the
+/// sky-light item that takes it (`level_light::sky_light_package`), its
+/// draft's time of day and its world.
+fn seed(app: &mut App, map: &str) {
+    static LOADS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    if let Some(dir) = crate::play::look::sky_dir_here() {
+        let generation = LOADS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        level_light::sky_light_package::ensure_in(map, generation, dir);
     }
-    if app.pairing.environment.draft.kind == CycleKind::Cycle && !cycle_declared(app) {
-        return Some("this game lists no sun.time.speed: it has no day/night cycle");
-    }
-    None
+    put(app);
+    sync_world(app);
 }
 
 /// What [`apply`] sent: the params and the sun call, by name.
@@ -631,23 +651,18 @@ pub struct Sent {
 }
 
 impl Sent {
-    /// Sets the game's parameter `name` and notes it.
+    /// Sets the renderer's parameter `name` and notes it.
     fn param(&mut self, e: &mut crate::play::engine::Engine, name: &str, v: Option<f64>) {
         e.set_param(name, v);
         self.params.push((name.to_owned(), v));
     }
 
-    /// The Sun strip's pose at `hour`: yaw, pitch and the strength times
-    /// the hour's daylight.
-    fn pose(&mut self, e: &mut crate::play::engine::Engine, hour: f32, strength: f32) {
-        let p = sun_cycle::pose(hour);
-        e.sun.set_yaw(p.yaw);
-        e.sun.set_pitch(p.pitch);
-        e.sun.set_scale(strength * p.light);
-        if let Some(t) = strip_time(hour) {
-            e.sun.time = t;
+    /// The sun's strength, when it differs from the strip's.
+    fn strength(&mut self, e: &mut crate::play::engine::Engine, strength: f32) {
+        if (e.sun.scale - strength).abs() > 1e-6 {
+            e.sun.set_scale(strength);
+            self.sun = Some(json!({"scale": strength}));
         }
-        self.sun = Some(json!({"yaw": e.sun.yaw, "pitch": e.sun.pitch, "scale": e.sun.scale}));
     }
 
     /// A dragged sun: the Sun strip's yaw and pitch (which stop the game's
@@ -676,75 +691,64 @@ impl Sent {
     }
 }
 
-/// Puts the draft on the paired game: a static hour as the Sun strip's
-/// pose (the sky's own sun when none), a cycle as its two params, a
-/// scripted map's cycle off with the sun left alone. The sun and the cycle
-/// draw under Lighting Dynamic, which is chosen when it is not.
+/// Puts the draft in force on the renderer's own state: a static hour as
+/// the clock's time (the sky's own sun when none), a cycle as its two
+/// params, a scripted map's cycle off with the sun left alone. The sun and
+/// the cycle draw under Lighting Dynamic, which is chosen when it is not.
 pub fn apply(app: &mut App) -> Result<Sent, String> {
-    if let Some(why) = apply_off(app) {
-        return Err(why.to_owned());
+    let mut sent = put(app);
+    if app.pairing.environment.draft.kind != CycleKind::Scripted {
+        sent.dynamic(&mut app.pairing.engine);
     }
-    let doc = app.pairing.environment.draft.clone();
-    let declared = cycle_declared(app);
-    let mut sent = Sent::default();
-    let e = &mut app.pairing.engine;
-    match doc.kind {
-        CycleKind::Static => {
-            if declared {
-                sent.param(e, PERIOD_PARAM, None);
-            }
-            match doc.hour {
-                _ if doc.sun.is_some() => {
-                    let [yaw, pitch] = doc.sun.unwrap_or_default();
-                    sent.angles(e, yaw, pitch, doc.strength);
-                }
-                Some(h) if declared => {
-                    sent.param(e, START_PARAM, Some(f64::from(h)));
-                    if (e.sun.scale - doc.strength).abs() > 1e-6 {
-                        e.sun.set_scale(doc.strength);
-                        sent.sun = Some(json!({"scale": doc.strength}));
-                    }
-                }
-                Some(h) => sent.pose(e, h, doc.strength),
-                None => {
-                    if declared {
-                        sent.param(e, START_PARAM, None);
-                    }
-                    e.sun.reset();
-                    sent.sun = Some(json!({"reset": true}));
-                }
-            }
-        }
-        CycleKind::Cycle => {
-            sent.param(e, START_PARAM, Some(f64::from(doc.start_hour)));
-            sent.param(e, PERIOD_PARAM, Some(speed_of(doc.period_minutes)));
-            if (e.sun.scale - doc.strength).abs() > 1e-6 {
-                e.sun.set_scale(doc.strength);
-                sent.sun = Some(json!({"scale": doc.strength}));
-            }
-        }
-        CycleKind::Scripted => {
-            if declared {
-                sent.param(e, PERIOD_PARAM, None);
-            }
-        }
-    }
-    if doc.kind != CycleKind::Scripted {
-        sent.dynamic(e);
-    }
-    let env = &mut app.pairing.environment;
-    env.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), doc.start_hour));
     Ok(sent)
 }
 
+/// [`apply`] without choosing the lighting: what a map's open puts in
+/// force from its saved environment.
+fn put(app: &mut App) -> Sent {
+    let doc = app.pairing.environment.draft.clone();
+    let mut sent = Sent::default();
+    let e = &mut app.pairing.engine;
+    match doc.kind {
+        CycleKind::Static => match doc.hour {
+            _ if doc.sun.is_some() => {
+                let [yaw, pitch] = doc.sun.unwrap_or_default();
+                sent.param(e, PERIOD_PARAM, None);
+                sent.angles(e, yaw, pitch, doc.strength);
+            }
+            Some(h) => {
+                sent.param(e, PERIOD_PARAM, None);
+                sent.param(e, START_PARAM, Some(f64::from(h)));
+                sent.strength(e, doc.strength);
+            }
+            None => {
+                sent.param(e, PERIOD_PARAM, None);
+                sent.param(e, START_PARAM, None);
+                e.sun.reset();
+                sent.sun = Some(json!({"reset": true}));
+            }
+        },
+        CycleKind::Cycle => {
+            sent.param(e, START_PARAM, Some(f64::from(doc.start_hour)));
+            sent.param(e, PERIOD_PARAM, Some(speed_of(doc.period_minutes)));
+            sent.strength(e, doc.strength);
+        }
+        CycleKind::Scripted => sent.param(e, PERIOD_PARAM, None),
+    }
+    let env = &mut app.pairing.environment;
+    env.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), doc.start_hour));
+    sent
+}
+
 /// Moves the timeline to `hour`: a static map's sun stands there, a
-/// cycle carries on from there. Live when a game is paired (only the sun's
-/// pose, or the cycle's start, goes out: a drag sends one a frame).
-/// Refused for a scripted map, whose sun is its script's.
+/// cycle carries on from there. Live in the renderer's state at once (only
+/// the clock's time goes out: a drag sends one a frame). Refused for a
+/// scripted map, whose sun is its script's.
 pub fn set_hour(app: &mut App, hour: f32) -> Result<Option<Sent>, String> {
     let hour = hour.clamp(0.0, 24.0);
-    let paired = app.pairing.published.is_some();
-    let declared = cycle_declared(app);
+    if app.pairing.environment.draft.kind != CycleKind::Scripted {
+        super::environment_undo::note_draft(app);
+    }
     let env = &mut app.pairing.environment;
     let kind = env.draft.kind;
     match kind {
@@ -757,29 +761,16 @@ pub fn set_hour(app: &mut App, hour: f32) -> Result<Option<Sent>, String> {
     }
     env.draft.sun = None;
     env.hour = hour;
-    if !paired {
-        return Ok(None);
-    }
-    let strength = env.draft.strength;
     let mut sent = Sent::default();
     let e = &mut app.pairing.engine;
-    if kind == CycleKind::Cycle {
-        if !declared {
-            return Err("this game lists no sun.time.speed: it has no day/night cycle".into());
-        }
-        sent.param(e, START_PARAM, Some(f64::from(hour)));
-        app.pairing.environment.cycle_from = Some((Instant::now(), hour));
-    } else if declared {
-        sent.param(e, START_PARAM, Some(f64::from(hour)));
-    } else {
-        sent.pose(e, hour, strength);
-    }
-    sent.dynamic(&mut app.pairing.engine);
+    sent.param(e, START_PARAM, Some(f64::from(hour)));
+    sent.dynamic(e);
     Ok(Some(sent))
 }
 
 /// The cycle type, kept in the draft and put on the game.
 pub fn set_kind(app: &mut App, kind: CycleKind) -> Result<Option<Sent>, String> {
+    super::environment_undo::note_draft(app);
     let env = &mut app.pairing.environment;
     env.draft.kind = kind;
     env.hour = match kind {
@@ -787,9 +778,6 @@ pub fn set_kind(app: &mut App, kind: CycleKind) -> Result<Option<Sent>, String> 
         _ => env.draft.hour.unwrap_or(env.hour),
     };
     env.cycle_from = (kind == CycleKind::Cycle).then(|| (Instant::now(), env.hour));
-    if app.pairing.published.is_none() {
-        return Ok(None);
-    }
     apply(app).map(Some)
 }
 
@@ -814,6 +802,7 @@ pub fn set_sun(app: &mut App, yaw: f32, pitch: f32) -> Result<Dragged, String> {
         return Err("yaw and pitch are degrees".into());
     }
     let pitch = pitch.clamp(-90.0, 90.0);
+    super::environment_undo::note_draft(app);
     let dir = dir_of([yaw, pitch]);
     let w = world(app);
     if let Some((tag, _)) = tag_sun(app)
@@ -830,16 +819,10 @@ pub fn set_sun(app: &mut App, yaw: f32, pitch: f32) -> Result<Dragged, String> {
         env.cycle_from = None;
     }
     env.draft.sun = Some([yaw.rem_euclid(360.0), pitch]);
-    if app.pairing.published.is_none() {
-        return Ok(Dragged::default());
-    }
-    let declared = cycle_declared(app);
     let strength = app.pairing.environment.draft.strength;
     let mut sent = Sent::default();
     let e = &mut app.pairing.engine;
-    if declared {
-        sent.param(e, PERIOD_PARAM, None);
-    }
+    sent.param(e, PERIOD_PARAM, None);
     sent.angles(e, yaw.rem_euclid(360.0), pitch, strength);
     sent.dynamic(e);
     Ok(Dragged { hour: None, sent: Some(sent) })
@@ -864,6 +847,8 @@ pub fn set_playing(app: &mut App, on: bool) -> Result<Option<Sent>, String> {
         return Err("this map's sun is its script's (cycle scripted)".into());
     }
     let hour = env.hour_now(Instant::now());
+    super::environment_undo::note_draft(app);
+    let env = &mut app.pairing.environment;
     env.draft.sun = None;
     if on {
         env.draft.start_hour = hour;
@@ -883,6 +868,8 @@ pub fn set_speed(app: &mut App, minutes: f32) -> Result<Option<Sent>, String> {
     let env = &mut app.pairing.environment;
     let running = env.draft.kind == CycleKind::Cycle;
     let hour = env.hour_now(Instant::now());
+    super::environment_undo::note_draft(app);
+    let env = &mut app.pairing.environment;
     env.draft.period_minutes = minutes;
     if !running {
         return Ok(None);
@@ -890,23 +877,18 @@ pub fn set_speed(app: &mut App, minutes: f32) -> Result<Option<Sent>, String> {
     env.draft.start_hour = hour;
     env.hour = hour;
     env.cycle_from = Some((Instant::now(), hour));
-    if app.pairing.published.is_none() {
-        return Ok(None);
-    }
     apply(app).map(Some)
 }
 
 /// The sun's strength at full daylight (1: the sky's own), 0 to the Sun
-/// strip's most; on a paired game at once.
+/// strip's most; in the renderer's state at once.
 pub fn set_strength(app: &mut App, strength: f32) -> Result<Option<Sent>, String> {
     let most = crate::play::sun::SCALE_MAX;
     if !(strength.is_finite() && (0.0..=most).contains(&strength)) {
         return Err(format!("the sun's strength is 0 to {most}"));
     }
+    super::environment_undo::note_draft(app);
     app.pairing.environment.draft.strength = strength;
-    if app.pairing.published.is_none() {
-        return Ok(None);
-    }
     apply(app).map(Some)
 }
 
@@ -922,6 +904,7 @@ pub fn save(app: &mut App) -> Result<String, String> {
 
 /// The draft back to what is saved (the default when nothing is).
 pub fn revert(app: &mut App) {
+    super::environment_undo::note_draft(app);
     let env = &mut app.pairing.environment;
     let doc = EnvDoc { clouds: env.draft.clouds.clone(), ..env.saved.clone().unwrap_or_default() };
     env.take(doc);
@@ -931,7 +914,7 @@ pub fn revert(app: &mut App) {
 pub fn json(app: &mut App, now: Instant) -> Value {
     let map = ensure(app).ok();
     let place = map.as_deref().map(|m| store(app).place(m));
-    let declared = cycle_declared(app);
+    app.pairing.engine.refresh(now);
     let params = app.pairing.engine.params.clone().unwrap_or_default();
     let panels: Vec<Value> = PANELS
         .iter()
@@ -971,8 +954,6 @@ pub fn json(app: &mut App, now: Instant) -> Value {
     json!({
         "map": map,
         "place": place,
-        "paired": app.pairing.published.is_some(),
-        "cycle_declared": declared,
         "lighting": app.pairing.engine.lighting.map(Lighting::name),
         "saved": env.saved.as_ref().map(EnvDoc::json),
         "draft": env.draft.json(),

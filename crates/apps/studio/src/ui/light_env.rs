@@ -15,7 +15,6 @@ use super::controls::{self, Dial, Mark, Thumb, ToolItem};
 use crate::app::App;
 use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, SunAt};
-use crate::play::engine::Lighting;
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
 
@@ -112,13 +111,11 @@ fn sky_own(app: &mut App) -> Option<String> {
     {
         return Some(why);
     }
+    crate::app::environment_undo::note_draft(app);
     let draft = &mut app.pairing.environment.draft;
     draft.hour = None;
     draft.sun = None;
-    if app.pairing.published.is_some() {
-        return env::apply(app).err();
-    }
-    None
+    env::apply(app).err()
 }
 
 /// The cloud covers as tiles, each the sky now under that much cloud.
@@ -179,7 +176,6 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
         );
         return;
     }
-    let paired = app.pairing.published.is_some();
     let [mut yaw, mut pitch] = sun_angles(app, now);
     let mut strength = app.pairing.environment.draft.strength;
     let mut playing = app.pairing.environment.playing();
@@ -234,9 +230,6 @@ pub(super) fn sun(ui: &Ui, app: &mut App) {
         said = env::set_hour(app, at * 24.0).err();
     }
     ui.set_item_tooltip("The sun's height over the day: drag along it to scrub the hour");
-    if paired && app.pairing.engine.lighting != Some(Lighting::Dynamic) {
-        controls::readout(ui, "The sun draws under Lighting \u{b7} Dynamic: a change here chooses it", None);
-    }
     say(app, said);
 }
 
@@ -261,9 +254,7 @@ pub(super) fn save_tools(ui: &Ui, app: &mut App) {
     let revert = ToolItem::new(Mark::Font(theme::icon::UNDO), "env-revert", "Revert to the saved environment");
     if controls::icon_tool(ui, &revert.off(off)) {
         env::revert(app);
-        if app.pairing.published.is_some() {
-            said = env::apply(app).err();
-        }
+        said = env::apply(app).err();
     }
     say(app, said);
 }

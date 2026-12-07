@@ -33,7 +33,7 @@ native = [
     "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:firefight-kit",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:studio-proto", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:frame-types",
+    "dep:studio-proto", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "dep:level-light", "dep:frame-types",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -114,6 +114,10 @@ h1-view = { path = "../../games/h1-view", optional = true }
 # the renderer they come from.
 h1-render = { path = "../../games/h1-render", optional = true }
 native-render = { path = "../../engine/native-render", optional = true }
+# The renderer's parameters Studio holds itself, the Environment tool's values
+# (src/play/engine.rs, `Engine::set_param`), and the map's sky light put in force.
+hot-render = { path = "../../platform/hot-render", optional = true }
+level-light = { path = "../../engine/level-light", optional = true }
 # A map's saved time of day and its world (src/app/environment.rs).
 sky-light = { path = "../../platform/sky-light", optional = true }
 # The cloud layer's fields and their defaults, for the inspector's Clouds
