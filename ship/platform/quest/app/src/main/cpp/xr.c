@@ -761,32 +761,8 @@ static bool panel_laser(const struct h2_hand *hand, const float spos[3],
                         float b[3], float hit[3], bool *on_panel) {
     *on_panel = false;
     if (hand->ok != 3) return false;
-    mat4 aim, scr;
-    xm_pose_model(hand->aim_p, hand->aim_q, aim);
-    xm_pose_model(spos, squat, scr);
-    float d[3] = {-aim[8], -aim[9], -aim[10]};
-    float n[3] = {scr[8], scr[9], scr[10]};
-    float denom = d[0] * n[0] + d[1] * n[1] + d[2] * n[2];
-    float len = 1.5f;
-    if (denom < -1e-6f) {
-        float numer = 0;
-        for (int i = 0; i < 3; i++) numer += (spos[i] - hand->aim_p[i]) * n[i];
-        float t = numer / denom;
-        if (isfinite(t) && t > 0) {
-            len = t < 6.0f ? t : 6.0f;
-            float x = 0, y = 0;
-            for (int i = 0; i < 3; i++) {
-                hit[i] = hand->aim_p[i] + d[i] * t;
-                x += (hit[i] - spos[i]) * scr[i];
-                y += (hit[i] - spos[i]) * scr[4 + i];
-            }
-            *on_panel = fabsf(x) <= w * 0.5f && fabsf(y) <= h * 0.5f;
-        }
-    }
-    for (int i = 0; i < 3; i++) {
-        a[i] = hand->aim_p[i];
-        b[i] = hand->aim_p[i] + d[i] * len;
-    }
+    float uv[2];
+    xm_panel_ray(hand->aim_p, hand->aim_q, spos, squat, w, h, a, b, hit, on_panel, uv);
     return true;
 }
 
