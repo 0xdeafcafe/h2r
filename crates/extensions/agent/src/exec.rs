@@ -1333,6 +1333,7 @@ impl State {
             loads,
             current,
             no_frame_stats: self.loads.no_frame_stats || totals.is_none(),
+            launch: Some(crate::loads::launch_timeline()),
         })
     }
 

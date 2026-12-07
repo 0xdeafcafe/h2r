@@ -449,6 +449,17 @@ booted.
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot |
 | **Stop** | `sim.mount {mounted: false}`: the picture goes on, on the Editor camera, and the state is `warm` |
 
+The start is short because the held game does only what a held game
+needs ([the boot timeline](notes/2026-12-07-game-boot-timeline.md)): it
+boots straight into the level (no intro or menu), with no audio device, no
+Live, no Theater film and no telemetry, on the map's bytes Studio wrote
+(`H2_MAP_DIR`), and without the bots' nav worker. `--editor-hold` with no
+`--bots` leaves that worker for the first mount: `sim.mount {mounted: true}`
+starts it for the level (`sim_mount::defers_bot_nav`, `on_next_mount`).
+Its visibility grids were the single largest cost of the level's load, and
+a game at rest runs no bot. `load.timeline`'s `launch` reads the boot phase
+by phase, up to `first level frame`.
+
 `game.settings {live_world}` turns the start at rest off (on by default,
 off under tests). A game that does not offer `sim.mount` plays and stops
 as a paused warm game does ([Play and the warm game](#play-and-the-warm-game)).

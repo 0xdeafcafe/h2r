@@ -1189,6 +1189,7 @@ impl hooks::Feature for LoadedMark {
                 Some((mode, path)) if is_wanted(req.as_deref(), mode, &path) => {
                     let n = crate::presents::presents();
                     LOADED_AT.store(n, Ordering::Relaxed);
+                    timeline::launch::mark("level loaded");
                     let holder = HOLDER.lock().unwrap_or_else(|e| e.into_inner()).clone();
                     if hold_loaded(hold_requested(), holder.as_ref()) {
                         logging::info!(target: "level_boot", "editor hold: paused at present {n}");
@@ -1234,6 +1235,7 @@ fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>) -> Resu
     let ret_pc = mem.u32(cpu.esp)?;
     let reason = mem.u32(cpu.esp.wrapping_add(4))?;
     drop(mem);
+    timeline::launch::mark("level requested");
     logging::info!(
         target: "level_boot", "requesting {} {} (scenario {}, campaign {}, map {}; in place of the main menu, reason {reason})",
         req.name,

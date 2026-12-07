@@ -11,6 +11,7 @@ use timeline::host_clock::Instant;
 
 static PRESENTS: AtomicU64 = AtomicU64::new(0);
 static KEEP_HISTORY: AtomicBool = AtomicBool::new(true);
+static LEVEL_FRAME: AtomicBool = AtomicBool::new(false);
 static TIMES: Mutex<History> = Mutex::new(History { recorded: 0, times: VecDeque::new() });
 
 const HISTORY_LIMIT: usize = 65_536;
@@ -49,6 +50,15 @@ pub fn presents() -> u64 {
 /// One present: counted, timed, and handed to what keys on it.
 pub fn present() {
     let n = PRESENTS.fetch_add(1, Ordering::Relaxed) + 1;
+    if n == 1 {
+        timeline::launch::mark("first present");
+    }
+    // The first present after the requested level loaded: the first frame
+    // of the level (the launch timeline's last step, docs/apps/studio/game-view.md,
+    // "The game at rest").
+    if crate::level_boot::loaded_at().is_some() && !LEVEL_FRAME.swap(true, Ordering::Relaxed) {
+        timeline::launch::mark("first level frame");
+    }
     if KEEP_HISTORY.load(Ordering::Relaxed) {
         let mut times = TIMES.lock().unwrap_or_else(|e| e.into_inner());
         let now = Instant::now();

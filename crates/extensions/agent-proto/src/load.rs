@@ -32,6 +32,22 @@ pub struct Loads {
     /// Frame stats were off: segments have times but no counts.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_frame_stats: bool,
+    /// The launch so far: every timed step and mark since the process's
+    /// start, whether or not the game has ticked. A game held at rest
+    /// (`--editor-hold`) never ticks, so its `boot` load never closes and
+    /// this is where its launch reads (docs/apps/studio/game-view.md, "The
+    /// game at rest").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<LaunchTimeline>,
+}
+
+/// The launch's steps up to now (`timeline::launch`).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct LaunchTimeline {
+    /// Ms from the process's start to this answer.
+    pub now_ms: f64,
+    /// Steps and marks, in the order they began. A mark has `ms` 0.
+    pub steps: Vec<LaunchStep>,
 }
 
 /// One load: the game stopped ticking (or changed map or BSP), then ticked
