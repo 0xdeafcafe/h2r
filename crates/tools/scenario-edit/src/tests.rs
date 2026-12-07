@@ -1230,6 +1230,49 @@ fn the_opening_view_steps_round_a_cliff_in_front_of_it() {
     assert!(c.pitch >= low.pitch, "never under the low view");
 }
 
+#[test]
+fn the_opening_view_sees_both_levels_inside_tall_walls() {
+    let aspect = 16.0 / 9.0;
+    let mut bounds = geometry::Bounds::EMPTY;
+    bounds.add([-14.0, -14.0, -1.0]);
+    bounds.add([14.0, 14.0, 13.0]);
+
+    let mut world = square([0.0, 0.0, -0.01], [0.0, 0.0, 1.0], 12.0).to_vec();
+    for (axis, sign) in [(0, 1.0), (0, -1.0), (1, 1.0), (1, -1.0)] {
+        let mut centre = [0.0, 0.0, 17.0];
+        centre[axis] = sign * 12.0;
+        let mut normal = [0.0; 3];
+        normal[axis] = -sign;
+        world.extend(square(centre, normal, 19.0));
+    }
+    // The raised deck covers just the east half of the courtyard.
+    for y in [-6.0, 6.0] {
+        world.extend(square([6.0, y, 12.0], [0.0, 0.0, 1.0], 6.0));
+    }
+    let mut looks = Vec::new();
+    for x in [-10.0, -6.0, -2.0, 2.0, 6.0, 10.0] {
+        for y in [-10.0, -6.0, -2.0, 2.0, 6.0, 10.0] {
+            looks.push([x, y, if x < 0.0 { 0.0 } else { 12.0 }]);
+        }
+    }
+    let occluders = geometry::Occluders::new(&world);
+    let low = Camera::frame_play(&bounds, aspect);
+    assert!(low.sight(&occluders, &looks) < 0.5, "the walls hide the placements from {low:?}");
+
+    let c = Camera::frame_play_clear(&bounds, aspect, &world, &looks);
+    assert_eq!(c.target, bounds.center());
+    assert!(c.eye_clear(&occluders), "{c:?}");
+    assert!(c.eye()[2] > 13.0, "the eye is above both levels: {c:?}");
+    assert!(c.sight(&occluders, &looks) >= geometry::PLAY_SEEN, "{c:?}");
+    assert!(
+        looks.iter().all(|&p| {
+            let p = geometry::add(p, [0.0, 0.0, geometry::PLAY_LOOK_LIFT]);
+            c.project(p, aspect).is_some_and(|uv| uv.into_iter().all(|v| (0.0..=1.0).contains(&v)))
+        }),
+        "both levels fit in the picture: {c:?}"
+    );
+}
+
 /// An eye inside a rock (a closed box round it) is not in open air; when
 /// no view clears, the eye is brought in past the rock's far face.
 #[test]
