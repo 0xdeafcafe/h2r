@@ -323,15 +323,15 @@ fn a_crate_stands_on_one_fixed_body_cut_from_its_collision() {
 
 #[test]
 fn a_crate_with_no_collision_model_becomes_scenery() {
-    // Before, a crate with no collision model was not placed ("a crate with
-    // no collision model"): Guardian's man cannons, lift, holy light and
-    // holograms have their shape only in their Halo 3 physics model.
+    // A crate whose model names a collision model or a physics model
+    // (`collision`) has a shape to collide with; with neither it is
+    // scenery.
     assert_eq!(halo2_group(b"bloc", true), Some(b"bloc"));
     assert_eq!(halo2_group(b"bloc", false), Some(b"scen"));
     assert_eq!(halo2_group(b"scen", false), Some(b"scen"));
     assert_eq!(halo2_group(b"ctrl", true), Some(b"mach"));
     assert_eq!(halo2_group(b"weap", true), None);
-    assert!(CRATE_NO_COLLISION.starts_with("no collision: its shape is only in its Halo 3 physics model"));
+    assert!(CRATE_NO_COLLISION.contains("neither a collision model nor a physics model"));
 }
 
 #[test]
