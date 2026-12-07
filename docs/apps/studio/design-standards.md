@@ -70,6 +70,100 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 | Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |
 | Colour | Type colours belong to glyphs. Axes and meters can use data colours. Labels, field wells and block outlines stay neutral |
 
+## Visual tools
+
+Every tool and editor page is built from the controls below
+(`ui/controls/visual.rs`, re-exported from `ui::controls`; the painting in
+`theme.rs` and `theme/tool_glyph.rs`).
+
+### Rule 1: no number boxes
+
+| Rule | Meaning |
+|---|---|
+| 1. A value is set by direct manipulation | Drag the thing itself in the viewport (a face to extrude it, an edge to bevel it, the sun on its ball), or a visual control (a bar's fill, a dial, a swatch, the sky bar), or pick a preset tile |
+| No number input box | No `input_float`, `input_int` or labelled slider as a page's control |
+| No `label: 0.500` readout | A number is a hint: faint, under the pointer or while dragging |
+| Typing is secondary | A double-click on the control types an exact value in place. There is no separate field for it |
+| No row for a value that is not there | A control with no value is not drawn. A section with none shows one quiet line, or waits |
+| A colour is one swatch | A red, green and blue triple is never three rows |
+
+**Exception: the Fields page.** A tag's raw **Fields** view keeps its
+dense rows of name and typed value with number boxes, as Guerilla and
+Bonobo lay tags out. Rule 1 covers every other page.
+
+### The controls
+
+| Value or choice | Control | `ui::controls` |
+|---|---|---|
+| A command | Icon in a grouped toolbar; its name and key are its tooltip: `Extrude (E)` | `icon_toolbar`, `icon_tool`, `ToolItem` |
+| A mode (vertex, edge, face) | Icons in one well, the current one raised | `icon_modes`, `icon_segmented` |
+| A page's sections | Icon tabs; the current one shows its name and the accent underline | `icon_tabs` |
+| A boolean | Icon toggle, or a switch where it needs its words | `icon_toggle`, `switch` |
+| A small enum | Text segments, or tiles where the choice has a look | `theme::segmented`, `thumbnail_grid` |
+| A length, strength or ratio | A bar: the fill is the value, the short label sits inside | `value_bar`, `count_bar` |
+| An angle | A dial: a compass for a heading, a knob over 270 degrees otherwise | `dial` |
+| A direction | A ball seen from above: zenith in the middle, horizon on the rim | `direction_ball` |
+| A range | One bar, two handles | `range_bar` |
+| A curve | A mini graph; dragging along it scrubs | `mini_curve` |
+| A colour | A swatch that opens its picker | `swatch` |
+| A time of day | The day's sky as a bar with the sun on its arc | `sky_bar` |
+| A choice that changes the look | Tiles that show it (sky, time, clouds, falloff) | `thumbnail_grid`, `sky_thumb` |
+| The last operation's options | A card by the viewport, shown only while there is one | `last_op`, `last_op_head` |
+| A kind or state | A filled badge: glyph and one word | `mark_badge` |
+
+```
+ icon_modes   icon_toolbar (groups, hairline between)      mark_badge
+ [• | / | ▣]  (↥)(◰)(◣)(┃)(▦) │ (→←)(⊙)(▨)(⧉) │ (🗑)(⌫)     [👁 Visual]
+
+ value_bar               dial        direction_ball   sky_bar
+ [Width ▓▓▓▓▓░░░░ 0.25]   ( ◜◝ )       (  ·☀  )        [night ╱ dawn ☀ noon ╲ dusk night]
+        ^ number only      Sharp        drag the         drag the sun along the day
+          on hover/drag                 light round
+```
+
+| Property | Value |
+|---|---|
+| Icon | 16 pt in a `control_h` square. Lucide where the cut has the shape; a drawn `ToolGlyph` where it has not (mesh, sky, weather). One glyph, one meaning |
+| Bar | `control_h` high, 120 to 220 wide, never the pane's width. Label 6 pt in from the left; the number right, faint, only on hover or drag |
+| Fill | `#3E3E3E`, `#4A4A4A` under the pointer, the accent at 42 % while dragged, with a 2 pt handle at the value |
+| Dial | 40 pt face, caption under it, the number in its middle on hover or drag |
+| Density | Labels one or two words. Sections are icon tabs, not a scrolling form. Options show after or while a tool is used, never before |
+| Tooltip | One line, 90 characters at most: the name, then the key in brackets |
+
+### Custom editors
+
+A custom editor (mesh tools, Environment, sound, music, lipsync,
+cinematics, fonts, effects, encounters, model setup, main menu, HUD) is
+designed for its subject. A lane's report carries the page's ASCII mockup
+and the page matches it.
+
+| Bar | Meaning |
+|---|---|
+| The subject is the centre | Geometry, a sky, a waveform, a face, a timeline, a glyph, an effect graph takes the middle of the page and is edited directly |
+| Controls sit round it | Compact, grouped and iconic: a rail or strip of tools, the options in a card by the subject |
+| A deliberate layout | One mockup a page, kept in the page's doc. No form that scrolls |
+| Polish | Hover and press states on everything, even spacing and alignment, visible feedback while dragging |
+| An empty state | With nothing to edit the page shows what to do, and the one action that starts it |
+| Number boxes | None. Only the raw Fields page has them |
+
+### Geometry kinds
+
+Wherever geometry is hovered, selected or edited it shows which kind it
+is (`app/geometry_kind.rs`, colours in `theme::geo`): on the selection's
+outline, the viewport's hover label, the badge on the selection chip and
+in the mode toolbar, and the agent API's `geometry` field.
+
+| Kind | `geometry` | Badge | Glyph | Outline |
+|---|---|---|---|---|
+| Visual: what is drawn | `render` | **Visual** | Eye | `#FF991A` |
+| Collision: what is touched | `collision` | **Collision** | Focus brackets | `#CC79A7` |
+| Visual whose edit also rebuilds collision | `both` | **Visual + collision** | Layers | `#FF991A` with a `#CC79A7` line round it |
+
+The last-operation card says **Also rebuilds collision** when the edit
+touches both. The collision view (visual alone, collision over it,
+collision alone) is an icon switch beside the badge
+([bsp-editing.md](bsp-editing.md#visual-or-collision)).
+
 ## Geometry
 
 | Element | Logical points |
@@ -101,4 +195,4 @@ shows the hand.
 Keyboard focus adds the 2 pt accent ring on any of them. Text inputs and
 number fields keep the well and take the ring while editing.
 
-Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs` and `ui/controls.rs`. [Frame controls](frame.md#controls)
+Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs`, `theme/tool_glyph.rs`, `ui/controls.rs` and `ui/controls/visual.rs`. [Frame controls](frame.md#controls)
