@@ -10,7 +10,7 @@
 //! | `fixed` | none: a station, a ship, an interior keeps the tag's sun | none |
 //!
 //! An angle left out comes from the sky tag's sun, so that sun stands at
-//! noon. The loader (`game_core::sky_tags`) hands the map's `wrld` tag to
+//! noon. The loader (`game_core::sky_tag_store`) hands the map's `wrld` tag to
 //! the renderer (`native_render::day_cycle::set_world`) at the map's load
 //! and whenever a live edit writes it; a map with no `wrld` tag is a
 //! planet whose noon sun is the sky tag's. [`tag`] is the group's layout.

@@ -669,7 +669,7 @@ const BITM: u32 = u32::from_be_bytes(*b"bitm");
 /// * `sbsp`, `ltmp`, `bitm`: the lightmap store (`engine::sim_lightmap`)
 ///   loads again at its next sample;
 /// * `clds`, `wrld`: the map's cloud layer and world are read again and put
-///   in force (`crate::sky_tags::written`, docs/engine/native-render/post/
+///   in force (`crate::sky_tag_store::written`, docs/engine/native-render/post/
 ///   clouds.md, "The cloud tag").
 fn tag_written(g: &mut runtime::Guest, n: &hot_tags::TagWrite) {
     let group = n.group.as_u32();
@@ -695,9 +695,9 @@ fn tag_written(g: &mut runtime::Guest, n: &hot_tags::TagWrite) {
             engine::sim_lightmap::invalidate();
         }
         LTMP | BITM => engine::sim_lightmap::invalidate(),
-        crate::sky_tags::CLDS | crate::sky_tags::WRLD => {
+        crate::sky_tag_store::CLDS | crate::sky_tag_store::WRLD => {
             let read = |at: u32, out: &mut [u8]| g.read_bytes(at, out, 1).is_ok();
-            crate::sky_tags::written(&read, group, n.tag, n.address, n.size);
+            crate::sky_tag_store::written(&read, group, n.tag, n.address, n.size);
         }
         _ => {}
     }

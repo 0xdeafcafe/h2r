@@ -1096,7 +1096,7 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 Before any map load, `map` and `level` are `null`. A layer is put in force
 once per map load, at its first BSP (`game_render::sky_tags::ensure`, called
 from `native_world_glue`'s `load_bsp`), and again at each live edit of the
-`clds` or `wrld` tag (`game_core::sky_tags::written`). The method is the game's
+`clds` or `wrld` tag (`game_core::sky_tag_store::written`). The method is the game's
 (`crates/extensions/game-render/src/sky_tags.rs`, `state` and
 `sky_json` over `native_render::clouds::sky_report`; the name is
 `agent_proto::method::RENDER_CLOUDS`). `sky` is `null` in a build without

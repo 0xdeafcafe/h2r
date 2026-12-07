@@ -4,7 +4,7 @@
 //! A map with no `clds` tag has no clouds: [`get`] is `None` and the
 //! renderer's cloud passes draw nothing even with the Graphics row on. Every
 //! field shapes what one player sees, none is read by the simulation. The
-//! loader (`game_core::sky_tags`) installs the map's tag with [`set`] at a
+//! loader (`game_core::sky_tag_store`) installs the map's tag with [`set`] at a
 //! map load and again whenever a live edit writes the tag; the renderer
 //! reads [`get`] once a frame, so a changed value reaches it at its next
 //! frame. A tuning session sets single fields over it with

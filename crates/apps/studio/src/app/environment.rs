@@ -341,7 +341,7 @@ pub fn degrees_between(a: [f32; 3], b: [f32; 3]) -> f32 {
 
 /// The map's world from the `content/sky` package's `wrld` tag item that
 /// takes the map (its source, `sky_light::world::tag::read_source`), the
-/// tag the game's map load puts in force (`game_core::sky_tags`; a live
+/// tag the game's map load puts in force (`game_core::sky_tag_store`; a live
 /// edit of it on the game is not seen here): else a planet whose noon sun
 /// is the sky tag's.
 pub fn world_of_map(map: &str) -> World {
@@ -373,7 +373,7 @@ pub fn world_of_map(map: &str) -> World {
     world.map_or_else(World::default, |w| world_of(&w))
 }
 
-/// The renderer's world for a `wrld` tag's world (`game_core::sky_tags::world_of`).
+/// The renderer's world for a `wrld` tag's world (`game_core::sky_tag_store::world_of`).
 pub fn world_of(s: &sky_light::world::SkyWorld) -> World {
     use day_cycle::Kind as K;
     let kind = match s.kind {

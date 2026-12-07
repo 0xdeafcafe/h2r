@@ -24,7 +24,7 @@ true sun ──> atmosphere: shape (gi sky, floor), SkyTint ──> painted sky,
 `day_cycle::World`) says what it stands on: its kind, and each value its
 `own_` flag bit sets ([clouds.md](../post/clouds.md), "The cloud tag",
 has the layout). The game takes the map's first `wrld` tag at the map's
-first BSP (`game_core::sky_tags::find`). A map with none is a planet whose
+first BSP (`game_core::sky_tag_store::find`). A map with none is a planet whose
 noon sun is the sky tag's. `content/sky` writes one at `sky\world` from
 `tags/<name>.wrld.yaml` for the maps below.
 

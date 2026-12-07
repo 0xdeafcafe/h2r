@@ -3,15 +3,15 @@
 //! `render.clouds`.
 //!
 //! [`ensure`] reads both tags from the guest's tag index once per map load
-//! (`game_core::sky_tags::find`) and puts them in force
-//! (`game_core::sky_tags::install`): the cloud layer and its painted
+//! (`game_core::sky_tag_store::find`) and puts them in force
+//! (`game_core::sky_tag_store::install`): the cloud layer and its painted
 //! layers, and the world the day cycle moves the sun by. A map with no
 //! `clds` tag takes the layer its store level was converted with (its
 //! `clouds.yaml`, [`LevelLink`]), else draws no clouds. The native world's
 //! BSP load calls it (`native_world_glue`'s `load_bsp`), so every map with
 //! a structure takes its tags at its first frame, whether or not anything
 //! else draws. A live edit of either tag is put in force by the hot-edit
-//! glue (`game_core::sky_tags::written`), not here.
+//! glue (`game_core::sky_tag_store::written`), not here.
 //!
 //! `render.clouds` on the agent reads [`state`]: the layer in force, where
 //! it came from and what did not read, the world in force, and the
@@ -138,7 +138,7 @@ pub fn ensure(mem: &dyn GuestMemory, map: &str, generation: u64) {
         }
     }
     let read = |at: u32, out: &mut [u8]| mem.read(at, out).is_ok();
-    let mut found = game_core::sky_tags::find(&read).unwrap_or_else(|why| game_core::sky_tags::Found {
+    let mut found = game_core::sky_tag_store::find(&read).unwrap_or_else(|why| game_core::sky_tag_store::Found {
         problems: vec![why],
         ..Default::default()
     });
@@ -154,7 +154,7 @@ pub fn ensure(mem: &dyn GuestMemory, map: &str, generation: u64) {
             }
         }
     };
-    game_core::sky_tags::install(map, &found, fallback);
+    game_core::sky_tag_store::install(map, &found, fallback);
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(Installed { map: map.to_owned(), generation, source, level });
 }
@@ -164,7 +164,7 @@ pub fn ensure(mem: &dyn GuestMemory, map: &str, generation: u64) {
 /// (`sky`, [`sky_json`]; null without the GPU renderer).
 pub fn state() -> Value {
     let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let mut r = report(installed.as_ref(), sky_clouds::get(), &game_core::sky_tags::in_force());
+    let mut r = report(installed.as_ref(), sky_clouds::get(), &game_core::sky_tag_store::in_force());
     #[cfg(feature = "gpu")]
     let sky = sky_json(&native_render::clouds::sky_report());
     #[cfg(not(feature = "gpu"))]
@@ -225,7 +225,7 @@ fn hex(datum: u32) -> String {
 /// `tags` what the map's tags put in force: also the session's `clouds.*`
 /// overrides over the tag's values (`sky_clouds::overrides`), the layer in
 /// force as YAML, the painted layers (shader datums) and the world.
-pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>, tags: &game_core::sky_tags::InForce) -> Value {
+pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>, tags: &game_core::sky_tag_store::InForce) -> Value {
     let layer = in_force.map(|c| serde_json::to_value(c).unwrap_or(Value::Null));
     let yaml = in_force.map(|c| c.to_yaml());
     let overrides: serde_json::Map<String, Value> =
@@ -467,7 +467,7 @@ mod tests {
     /// the world, and every link.
     #[test]
     fn the_report_names_the_layer_its_source_and_the_links() {
-        let none = report(None, None, &game_core::sky_tags::InForce::default());
+        let none = report(None, None, &game_core::sky_tag_store::InForce::default());
         assert_eq!((none["map"].clone(), none["source"].clone(), none["in_force"].clone()), (Value::Null, json!("none"), Value::Null));
         let layer = SkyClouds { coverage: 0.05, ..SkyClouds::default() };
         let world = SkyWorld::of(sky_light::world::WorldKind::Ring);
@@ -477,7 +477,7 @@ mod tests {
             source: Source::Tag(0xe100_0002),
             level: LevelLink { data_root: Some("/data".into()), built_for: None, file: None },
         };
-        let tags = game_core::sky_tags::InForce {
+        let tags = game_core::sky_tag_store::InForce {
             clouds: Some(0xe100_0002),
             painted: vec![0xe1a4_0010],
             world: Some((0xe100_0003, world)),
