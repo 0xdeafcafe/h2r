@@ -11,6 +11,9 @@ pub mod announcer;
 pub mod anim;
 pub mod audition;
 pub mod sound_mouth;
+pub mod lipsync;
+pub mod music;
+pub mod sound_replace;
 pub mod bot_nav;
 pub mod ground;
 pub mod commands;
@@ -895,7 +898,7 @@ pub struct App {
     pub jobs: jobs::Jobs,
     /// The disc folder's sources for Home (`content_sources`).
     content: content_sources::ContentSources,
-    /// The Light lens's bakes, the game's reload and the recipe editor (`light_bake`).
+    /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
     /// The playtest result the layers draw and the Playtest panel lists
     /// (`app::playtest_shown`).

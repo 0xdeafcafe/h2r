@@ -477,7 +477,7 @@ h2 agent render.param '{"name":"clouds.coverage","value":0.7}'
 h2 agent render.clouds          # in_force, overrides, yaml, sky (cube numbers, sun)
 ```
 
-Studio's level **Light** lens draws every field as a dial on the paired game, live, with **Reset** to the tag's value ([light-lens.md](../../../apps/studio/light-lens.md)). Its **Save to map…** saves the sky light only; `clouds.save` is refused, since the layer is the `clds` tag, which a tag edit saves. Its API is `clouds.params`, `clouds.set {name, value}`, `light.params` and `light.set` ([agent-api-workspace.md](../../../apps/studio/agent-api/agent-api-workspace.md)).
+Studio's level **Environment** tool draws every field as a dial on the paired game, live, with **Reset** to the tag's value ([light-lens.md](../../../apps/studio/light-lens.md)). Its **Save to map…** saves the sky light only; `clouds.save` is refused, since the layer is the `clds` tag, which a tag edit saves. Its API is `clouds.params`, `clouds.set {name, value}`, `light.params` and `light.set` ([agent-api-workspace.md](../../../apps/studio/agent-api/agent-api-workspace.md)).
 
 ## Levels
 

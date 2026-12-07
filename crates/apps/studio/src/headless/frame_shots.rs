@@ -123,17 +123,22 @@ fn the_frame_screens_render_with_one_shape() {
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
     let strip = rect(&h, "level-tabs").unwrap();
     assert_eq!(strip[2] - strip[0], 440.0, "the default level column");
-    let jobs = crate::app::level_tab::LevelTab::ALL;
+    use crate::app::level_tab::LevelTab;
+    let jobs = LevelTab::ALL;
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    // The level's views are a visible tab row under the level tabs,
-    // Light among them.
-    shot(&mut h, &mut app, &dir, "0-level-views-row");
-    assert!(h.scene.find("##scenario-view>###scenario-view-option-Light").is_ok(), "Light is a visible view");
-    h.step(&mut app, &click("##scenario-view>###scenario-view-option-Scripts")).unwrap();
-    assert_eq!(app.frame.chain.current().unwrap().lens, "scripts");
-    assert!(rect(&h, "scripts").is_some());
-    h.step(&mut app, &click("##scenario-view>###scenario-view-option-Overview")).unwrap();
-    assert_eq!(app.frame.chain.current().unwrap().lens, "primary");
+    // The Map home has one row of tools, Map tags and Environment among
+    // them, and no second row of views under it.
+    shot(&mut h, &mut app, &dir, "0-map-tools-row");
+    assert!(h.scene.find("##level-tabs>###level-tab-Map tags").is_ok(), "the map's tags are a tool of the Map home");
+    assert!(h.scene.find("##level-tabs>###level-tab-Environment").is_ok(), "Environment is a visible tool");
+    assert!(rect(&h, "scenario-view").is_none(), "one row of tools");
+    h.step(&mut app, &click("##level-tabs>###level-tab-Environment")).unwrap();
+    assert_eq!(app.level_tab(), Some(LevelTab::Environment));
+    assert_eq!(app.frame.chain.current().unwrap().lens, "primary", "a tool is not a lens of the scenario tag");
+    assert!(rect(&h, "level-light").is_some());
+    shot(&mut h, &mut app, &dir, "0b-environment-tool");
+    h.step(&mut app, &click("##level-tabs>###level-tab-Outliner")).unwrap();
+    assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
 
     // With the user's wide World, the column stays at 360 pt and the
     // last jobs open from the overflow. The fixture has a typed flag
@@ -147,7 +152,7 @@ fn the_frame_screens_render_with_one_shape() {
     let overflow = "##level-tabs>###level-tabs-overflow";
     h.step(&mut app, &click(overflow)).unwrap();
     shot(&mut h, &mut app, &dir, "0a-level-tabs-overflow");
-    assert!(h.scene.find("BSP###level-tab-BSP").is_ok());
+    assert!(h.scene.find("Cinematics###level-tab-Cinematics").is_ok());
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     app.filter = "blaster".into();
     h.frames(&mut app, 4).unwrap();
@@ -162,8 +167,16 @@ fn the_frame_screens_render_with_one_shape() {
         }
         h.step(&mut app, &click(&id)).unwrap();
         assert_eq!(app.level_tab(), Some(job));
-        let body = if job == jobs[0] { "bench-scenario".to_owned() } else { format!("level-editor-{name}") };
-        let pane = rect(&h, &body).unwrap_or_else(|| panic!("missing editor body for {name}"));
+        let body = match job {
+            LevelTab::Outliner => "bench-scenario",
+            LevelTab::Tags => "level-map-tags",
+            LevelTab::Environment => "level-light",
+            LevelTab::Geometry => "level-geometry",
+            LevelTab::Playtest => "playtest",
+            LevelTab::Scripts => "scripts",
+            LevelTab::Cinematics => "cinematics",
+        };
+        let pane = rect(&h, body).unwrap_or_else(|| panic!("missing tool body for {name}"));
         let viewport = rect(&h, "viewport").expect("the level stays visible while switching jobs");
         assert!(viewport[2] <= pane[0] && pane[2] > pane[0], "{name} sits beside the map");
     }
@@ -417,14 +430,29 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.frame.chain.links.len(), 4);
     assert_eq!(app.frame.chain.cursor, Some(2));
 
-    // Library in the drawer.
-    app.frame.drawer = Some(Drawer::Library);
-    shot(&mut h, &mut app, &dir, "6-library-drawer");
-    assert!(rect(&h, "drawer-library").is_some());
-    assert!(!h.studio.library.shown().is_empty(), "the Library lists the tree");
+    // The Tags home: every tag of every map in Here's place, the level
+    // still open behind it; no drawer lists tags.
+    let kept = app.frame.chain.cursor;
+    app.frame.repository = true;
+    app.frame.chain.restore(None);
+    shot(&mut h, &mut app, &dir, "6-tags-home");
+    assert!(rect(&h, "here-library").is_some());
+    assert!(rect(&h, "drawer-library").is_none() && rect(&h, "drawer-map-tags").is_none());
+    assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
+    assert_eq!(app.loaded_map(), Some("example"));
+    let footer: Vec<_> = h.controls.iter()
+        .filter(|d| d.window == "##drawer-row")
+        .map(|d| crate::ui::controls::visible(&d.label).to_owned())
+        .collect();
+    assert!(
+        footer.iter().all(|label| ["Console", "Problems", "Jobs"].iter().any(|tab| label.starts_with(tab))),
+        "the footer is the console, problems and jobs: {footer:?}"
+    );
+    app.frame.repository = false;
+    app.frame.chain.restore(kept);
 
     // Packages: the [K] bench.
-    app.frame.drawer = Some(Drawer::Patches);
+    app.frame.drawer = Some(Drawer::Jobs);
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
@@ -453,10 +481,11 @@ fn the_frame_screens_render_with_one_shape() {
     shot(&mut h, &mut app, &dir, "8-engine");
     assert!(rect(&h, "bench").is_some());
 
-    // Generate in the drawer, at Here on the level.
+    // The Jobs drawer, at Here on the level: the edits waiting for the
+    // game beside the generation jobs.
     app.frame.chain.restore(None);
-    app.frame.drawer = Some(Drawer::Generate);
-    shot(&mut h, &mut app, &dir, "9-generate-drawer");
+    app.frame.drawer = Some(Drawer::Jobs);
+    shot(&mut h, &mut app, &dir, "9-jobs-drawer");
     assert!(rect(&h, "drawer-generate").is_some());
 
     // The Face lens (inspect.md, "A face"): a pick's face explained from an
@@ -637,7 +666,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     assert_eq!(names.len(), 1, "level name in {names:?}");
     assert_eq!(names[0].window, "##document-tabs");
     assert!(names[0].label.ends_with("###document-Map"));
-    assert!(h.controls.iter().any(|d| d.window == "##level-tabs" && d.shown == "Scenario"));
+    assert!(h.controls.iter().any(|d| d.window == "##level-tabs" && d.shown == "Outliner"));
 
     let opener = "##document-tabs>Open level###chain-here-menu";
     let (tab, _) = h.scene.find("##document-tabs>###document-Map").unwrap();
@@ -848,13 +877,12 @@ fn disc_the_block_out_draws_with_each_sets_real_shaders() {
     drop(turn);
 }
 
-/// The level sidebar's Tags list (frame.md, "Level sidebar"): the switch
-/// in the Hierarchy's place, the map's tags by type, the chips and the
-/// path filter, a selected placement's tag, Find uses and a click that
-/// opens the tag.
+/// The Map home's Map tags tool (frame.md, "Map tags"): the map's tags by
+/// type with the scenario's among them, the chips and the path filter, a
+/// selected placement's tag, Find uses and a click that opens the tag.
 #[test]
-fn the_level_sidebar_lists_the_maps_tags_by_type() {
-    use crate::app::map_tags::Sidebar;
+fn the_map_home_lists_the_maps_tags_by_type() {
+    use crate::app::level_tab::LevelTab;
     use scenario_edit::BlockKind;
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
@@ -882,11 +910,13 @@ fn the_level_sidebar_lists_the_maps_tags_by_type() {
             .collect()
     };
 
-    // The switch stands where the Hierarchy's header was.
-    assert!(h.scene.find("Hierarchy###level-sidebar-0").is_ok());
-    h.step(&mut app, &click("###level-sidebar-1")).unwrap();
-    assert_eq!(app.frame.map_tags.sidebar, Sidebar::Tags);
-    shot(&mut h, &mut app, &dir, "0g-level-sidebar-tags");
+    // Map tags is a tool of the Map home, beside the Outliner; the
+    // Outliner has no switch to a second list.
+    assert!(h.scene.find("###level-sidebar-0").is_err());
+    h.step(&mut app, &click("##level-tabs>###level-tab-Map tags")).unwrap();
+    assert_eq!(app.level_tab(), Some(LevelTab::Tags));
+    shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
+    assert!(rect(&h, "level-map-tags").is_some());
     assert!(h.scene.find("##sidebar-tags-filter").is_ok());
     assert!(h.scene.find("###sidebar-tags-type-weapon").is_ok(), "a chip for a type the map holds");
     assert!(h.scene.find("###sidebar-tags-type-vehicle").is_err(), "none for a type it lacks");
@@ -907,14 +937,14 @@ fn the_level_sidebar_lists_the_maps_tags_by_type() {
 
     // A placement selected in the view opens and marks its tag's group.
     app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-    shot(&mut h, &mut app, &dir, "0h-level-sidebar-tags-selected");
+    shot(&mut h, &mut app, &dir, "0h-map-tags-selected");
     assert!(rows(&h).iter().any(|r| r == "blaster"), "{:?}", rows(&h));
 
     // Find uses from the row's menu lists the referrers and outlines the
     // placements; Show all tags lists every tag again.
     let row = format!("###sidebar-tag-{:08x}", crate::app::tag_tests::weap_id().0);
     h.step(&mut app, &Step::Click(row.clone(), Button::Right)).unwrap();
-    assert!(h.scene.find("Copy path").is_ok() && h.scene.find("Reveal in Library").is_ok());
+    assert!(h.scene.find("Copy path").is_ok() && h.scene.find("Open in Tags").is_ok());
     h.step(&mut app, &click("Find uses")).unwrap();
     assert_eq!(app.frame.map_tags.uses_of, Some(crate::app::tag_tests::weap_id()));
     assert!(app.highlighted.contains(&(BlockKind::Weapons, 0)));
@@ -953,4 +983,78 @@ fn the_level_sidebar_lists_the_maps_tags_by_type() {
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
     assert!(!app.tabs().iter().any(|t| t.doc == weap), "the kit took the weapon's preview tab");
     shot(&mut h, &mut app, &dir, "0j-level-tag-preview-replaced");
+}
+
+/// The World through a level's life: a source open with no level picked
+/// (the panel ready, nothing on show), a level open, a second level's
+/// open in flight (the viewport waits on it under the strip) and that
+/// open landed. Every frame ends the World's window on an item: a cursor
+/// set under the strip with nothing after it makes Dear ImGui abort at
+/// the window's end ("Code uses SetCursorPos()/SetCursorScreenPos() to
+/// extend window/parent boundaries").
+#[test]
+fn the_world_draws_through_a_load_in_flight() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let t = crate::play::testing::Temp::new("world-load-in-flight");
+    t.map("alpha");
+    t.map("beta");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.loads.background = true;
+    app.dispatch(Action::OpenSource(t.0.clone()));
+    h.frames(&mut app, 3).unwrap();
+    assert!(!app.session.is_open(), "no level picked yet");
+
+    app.dispatch(Action::SelectMap("alpha".into()));
+    h.frames(&mut app, 2).unwrap();
+    app.wait_loads();
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.session.is_open(), "alpha is open");
+    assert!(rect(&h, "viewport").is_some(), "the World draws the level");
+
+    app.dispatch(Action::SelectMap("beta".into()));
+    assert!(app.loading().is_some(), "beta's open is in flight");
+    h.frames(&mut app, 3).unwrap();
+    assert!(rect(&h, "viewport").is_some(), "the World draws while beta loads");
+    app.wait_loads();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.loaded_map(), Some("beta"));
+    drop(turn);
+}
+
+/// [`crate::theme::settle_cursor`] ends a window whose last call set the
+/// cursor past its content on a zero-size item, and adds nothing after an
+/// item.
+#[test]
+fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
+    use dear_imgui_rs::{Condition, WindowFlags};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else {
+        return;
+    };
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        h.draw(|ui| {
+            ui.window("Settle###settle")
+                .size([240.0, 200.0], Condition::Always)
+                .position([20.0, 20.0], Condition::Always)
+                .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SAVED_SETTINGS)
+                .build(|| {
+                    ui.button("Strip");
+                    ui.set_cursor_pos([0.0, 120.0]);
+                    let set = crate::theme::cursor_set_last(ui);
+                    crate::theme::settle_cursor(ui);
+                    seen.push((set, crate::theme::cursor_set_last(ui)));
+                    let before = ui.cursor_pos();
+                    crate::theme::settle_cursor(ui);
+                    assert_eq!(ui.cursor_pos(), before, "after an item it adds nothing");
+                });
+        })
+        .unwrap();
+    }
+    assert_eq!(seen, [(true, false), (true, false)]);
+    drop(turn);
 }

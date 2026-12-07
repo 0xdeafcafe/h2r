@@ -383,7 +383,7 @@ after the attached lights' 10 to 12.
 ### Dials
 
 Each is a `render.param` (`game-core/src/hot_glue.rs`), so the Studio
-Light lens lists it ([light-lens.md](../../../apps/studio/light-lens.md):
+Environment tool lists it ([light-lens.md](../../../apps/studio/light-lens.md):
 "the lens lists every parameter the game lists"); `studio/src/play/look.rs`
 gives `gi.live`, `gi.exposure.auto`, `vol.on` and `vol.vr` a switch and
 `gi.view` a choice, and draws the `vol.*` dials as the Volumetrics group

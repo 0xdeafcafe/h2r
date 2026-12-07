@@ -401,7 +401,7 @@ pub(crate) mod fake {
                 }
                 Ok(
                     json!({"name":state.map.as_ref().unwrap_or(&loaded),"file":"invented.map","checksum":checksum,"epoch":fixture_epoch(ctx),
-                    "scenario":SCNR,"session":session}),
+                    "scenario":SCNR,"session":session,"bsp":0}),
                 )
             });
             let state = edits.clone();

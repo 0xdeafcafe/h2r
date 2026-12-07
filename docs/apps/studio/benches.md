@@ -12,7 +12,7 @@ Switch: none.
 | 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Animation window (`ui/anim/`), `ui/modeling/physics.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
 | 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Sound window's mouth track and face (`ui/sound.rs`), Voices (`ui/voices/`) | the speaker in the level, saying the line |
 | 6 | [Effect](#6-effect) | `F`, Effect | `effe`, `prt3`, `PRTM`, `pmov`, `cont`, `deca`, `lens`, `MGS2`, `tdtl`, `egor` | the field panel's groups, the curve and colour editors | the effect where the level fires it |
-| 7 | [Light](#7-light) | `L`, the Light lens | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
+| 7 | [Light](#7-light) | `L`, the Environment tool | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
 
 Mockups use invented names, counts and values.
 
@@ -530,7 +530,7 @@ is a job; its result is a Review item with captures from the level's saved camer
 Accept writes the recipe. Here's views are the game's own (`render.toggle` `light.*`,
 `render.lights.mask`), and the cost row is `render.stats` and `profile.gpu`.
 
-Built: the level's **Light** lens, the game's sun, lightmap, live bounce and
+Built: the level's **Environment** tool, the game's sun, lightmap, live bounce and
 cloud values as live dials with **Save to map…** for the clouds
 ([light-lens.md](light-lens.md)).
 
@@ -553,7 +553,7 @@ cloud values as live dials with **Save to map…** for the clouds
 | G2 | Placed lights: pick, gizmo, the `ligh` fields, `sim.lights` in the Live rows | a moved fixture is one level-local patch. On a game: `sim.lights` has it |
 | G3 | Here's views from the game | each view is one set of `render.toggle` values, reset on leaving |
 | G4 | Bake: the job, before and after, the recipe, `out of date` | the lightmap page's own proofs; here, a moved source changes the recipe's hash and Accept writes one patch |
-| G5 | Clouds: the sky's layer shaders; the volumetric panel listing what `render.param` lists; the cost row. Built: the Light lens's dials and Save to map | fake game: the lens has the game's parameters and no others, a dial move is one set, a save writes the right map's item (`play::look::tests`, `api::tests::world_tests`) |
+| G5 | Clouds: the sky's layer shaders; the volumetric panel listing what `render.param` lists; the cost row. Built: the Environment tool's dials and Save to map | fake game: the lens has the game's parameters and no others, a dial move is one set, a save writes the right map's item (`play::look::tests`, `api::tests::world_tests`) |
 | G6 | Mood and placement | fake provider: pending until Accept |
 
 ## Build order

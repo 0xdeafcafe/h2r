@@ -219,11 +219,11 @@ pub mod method {
     pub const CLOUDS_SAVE: &str = "clouds.save";
     // The tuned sky light and atmosphere written into the map's `sky-light` item.
     pub const SKY_LIGHT_SAVE: &str = "sky_light.save";
-    // The Light lens's dials (api/world.rs; docs/apps/studio/light-lens.md): every
+    // The Environment tool's dials (api/world.rs; docs/apps/studio/light-lens.md): every
     // `render.param` of the paired game, grouped, read and set live.
     pub const LIGHT_PARAMS: &str = "light.params";
     pub const LIGHT_SET: &str = "light.set";
-    // The Light lens's bake (api/light_bake.rs; docs/apps/studio/light-lens.md,
+    // The Environment tool's bake (api/light_bake.rs; docs/apps/studio/light-lens.md,
     // "Bake"): `h2 lighting lightmaps` as a console job, its phases, the
     // paired game's `lighting.reload`, and the map's lightmap recipe.
     pub const LIGHTING_BAKE: &str = "lighting.bake";
@@ -232,12 +232,12 @@ pub mod method {
     pub const LIGHTING_BAKE_RELOAD: &str = "lighting.bake.reload";
     pub const LIGHTING_RECIPE: &str = "lighting.recipe";
     pub const LIGHTING_RECIPE_SET: &str = "lighting.recipe.set";
-    // The Light lens's power tools (api/light_tools.rs; docs/apps/studio/light-lens.md):
+    // The Environment tool's power tools (api/light_tools.rs; docs/apps/studio/light-lens.md):
     // named dial sets with the A|B flip, term views and the per-light inspector.
     pub const LIGHT_SETS: &str = "light.sets";
     pub const LIGHT_VIEW: &str = "light.view";
     pub const LIGHT_INSPECT: &str = "light.inspect";
-    // The Light lens's Environment section (api/environment.rs;
+    // The Environment tool's time of day (api/environment.rs;
     // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
     pub const ENV_GET: &str = "env.get";
@@ -358,6 +358,18 @@ pub mod method {
     pub const SOUND_STOP: &str = "sound.stop";
     pub const SOUND_MOUTH: &str = "sound.mouth";
     pub const SOUND_MEASURE: &str = "sound.measure";
+    // A permutation replaced from a WAV or FLAC file as a package patch
+    // (api/sound.rs, app/sound_replace.rs).
+    pub const SOUND_REPLACE: &str = "sound.replace";
+    // The music editor over looping sounds (api/lsnd.rs, app/music.rs).
+    pub const LSND_READ: &str = "lsnd.read";
+    pub const LSND_SET: &str = "lsnd.set";
+    pub const LSND_PLAY: &str = "lsnd.play";
+    pub const LSND_SAVE: &str = "lsnd.save";
+    // Mouth keys over a permutation's curve (api/lipsync.rs, app/lipsync.rs).
+    pub const LIPSYNC_READ: &str = "lipsync.read";
+    pub const LIPSYNC_SET: &str = "lipsync.set";
+    pub const LIPSYNC_AUTO: &str = "lipsync.auto";
     // The face preview: a model's talk overlay by a mouth curve (api/anim.rs).
     pub const SOUND_FACE: &str = "sound.face";
     // Waveform edits and permutations of a package sound (api/sound_edit.rs).

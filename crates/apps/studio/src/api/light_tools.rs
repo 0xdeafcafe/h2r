@@ -1,5 +1,5 @@
 //! `light.sets`, `light.view` and `light.inspect` (docs/apps/studio/light-lens.md,
-//! "A/B", "Term views" and "Per-light inspector"): the Light lens's power
+//! "A/B", "Term views" and "Per-light inspector"): the Environment tool's power
 //! tools as socket calls, the same functions its rows call
 //! (`app::light_sets`, `app::light_inspect`). A set or a view is
 //! `render.param` sets the Engine pump sends at the next frame; a pick or a
@@ -15,7 +15,7 @@ use crate::play::engine::Lighting;
 
 const SETS: MethodDef = def(
     m::LIGHT_SETS,
-    "The Light lens's named dial sets and its A|B flip (docs/apps/studio/light-lens.md, \"A/B\"). Sets are kept per map (the paired game's, else the level Here) through one store (`place` says where). `action` is `list` (the default), `save {name}` (every dial set now, the lighting chosen and the Sun strip's pose, replacing a set of that name), `apply {name | lighting}` (a set's dials on the game, every other set dial back to its default, and its lighting and sun; or a lighting alone), `delete {name}`, `slot {slot, name | lighting}` (what A or B flips to) and `flip` (the other slot on, applied). Dials are matched by name: a dial of the set the game no longer lists is named in `applied.missing`. The sets go out as `render.param` at the next frame. REFUSED with no game paired for save, a set's apply and a flip onto a set; INVALID_PARAMS for an unknown set, action, slot or lighting",
+    "The Environment tool's named dial sets and its A|B flip (docs/apps/studio/light-lens.md, \"A/B\"). Sets are kept per map (the paired game's, else the level Here) through one store (`place` says where). `action` is `list` (the default), `save {name}` (every dial set now, the lighting chosen and the Sun strip's pose, replacing a set of that name), `apply {name | lighting}` (a set's dials on the game, every other set dial back to its default, and its lighting and sun; or a lighting alone), `delete {name}`, `slot {slot, name | lighting}` (what A or B flips to) and `flip` (the other slot on, applied). Dials are matched by name: a dial of the set the game no longer lists is named in `applied.missing`. The sets go out as `render.param` at the next frame. REFUSED with no game paired for save, a set's apply and a flip onto a set; INVALID_PARAMS for an unknown set, action, slot or lighting",
     r#"{"action?":"list|save|apply|delete|slot|flip","name?":"string","lighting?":"retail|evolved|dynamic","slot?":"a|b"}"#,
     r#"{"map":"string|null","place":"string|null","sets":"[{name,lighting,values,sun}]","ab":"{a,b,on}","applied?":"{params:[{name,value}],missing,lighting,sun}","saved?":"{name,lighting,values,sun}"}"#,
     r#"{"action":"list"}"#,
@@ -23,7 +23,7 @@ const SETS: MethodDef = def(
 
 const VIEW: MethodDef = def(
     m::LIGHT_VIEW,
-    "The Light lens's term views (docs/apps/studio/light-lens.md, \"Term views\"): `dynamic` (every term: `lightmap.view` and `gi.view` back to the game's default), `ambient` (`lightmap.view` 5), `sky` (`gi.view` 1) or `bounce` (`gi.view` 2), each the other view dial back to its default and Lighting Dynamic chosen. With no `term` it reads the term the view dials show (null when they show another) and each term's `off` reason. REFUSED with no game paired or when the game lists no view dial for the term; INVALID_PARAMS for an unknown term",
+    "The Environment tool's term views (docs/apps/studio/light-lens.md, \"Term views\"): `dynamic` (every term: `lightmap.view` and `gi.view` back to the game's default), `ambient` (`lightmap.view` 5), `sky` (`gi.view` 1) or `bounce` (`gi.view` 2), each the other view dial back to its default and Lighting Dynamic chosen. With no `term` it reads the term the view dials show (null when they show another) and each term's `off` reason. REFUSED with no game paired or when the game lists no view dial for the term; INVALID_PARAMS for an unknown term",
     r#"{"term?":"dynamic|ambient|sky|bounce"}"#,
     r#"{"paired":"boolean","term":"string|null","lighting":"string|null","sets?":"[{name,value}]","terms":"[{name,label,off}]"}"#,
     r#"{"term":"ambient"}"#,
@@ -31,7 +31,7 @@ const VIEW: MethodDef = def(
 
 const INSPECT: MethodDef = def(
     m::LIGHT_INSPECT,
-    "The Light lens's per-light inspector (docs/apps/studio/light-lens.md, \"Per-light inspector\"): the game's live lights (`sim.lights`' lights, then its glow lights) as `lights`, each `{index, handle, source, definition, position, radius, intensity, colour, colour_b, forward, cone, drawn}` (`cone` null until the game gives one), and the light shown (`light`). `pick` `[x, y]` (fractions of the World's picture) asks `render.pick {lights: true}` there and shows its strongest light, matched to the list by position; `index` shows the list's row; `frame` brings the World's camera round to it (at once, or when the pick or list answers). The calls go out at the next frame: `pending` is true until they answer, and a read asks the list again about every two seconds. REFUSED with no game paired for a pick or an index, and for `frame` with no light shown",
+    "The Environment tool's per-light inspector (docs/apps/studio/light-lens.md, \"Per-light inspector\"): the game's live lights (`sim.lights`' lights, then its glow lights) as `lights`, each `{index, handle, source, definition, position, radius, intensity, colour, colour_b, forward, cone, drawn}` (`cone` null until the game gives one), and the light shown (`light`). `pick` `[x, y]` (fractions of the World's picture) asks `render.pick {lights: true}` there and shows its strongest light, matched to the list by position; `index` shows the list's row; `frame` brings the World's camera round to it (at once, or when the pick or list answers). The calls go out at the next frame: `pending` is true until they answer, and a read asks the list again about every two seconds. REFUSED with no game paired for a pick or an index, and for `frame` with no light shown",
     r#"{"pick?":"[number,number]","index?":"integer","frame?":"boolean"}"#,
     r#"{"paired":"boolean","count":"integer|null","lights":"[object]|null","picked":"{at,lights}|null","chosen":"{index}|{pick}|null","light":"object|null","pending":"boolean","note":"string|null"}"#,
     r#"{"index":0,"frame":true}"#,

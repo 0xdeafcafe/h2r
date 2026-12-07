@@ -266,3 +266,39 @@ fn a_hud_or_screen_bench_keeps_its_link_when_its_tool_comes_forward() {
     assert!(!brought_by(&at("tag:weap:objects\\test\\blaster"), Doc::Hud));
     assert!(!brought_by(&at("tag:wgit:ui\\screens\\main_menu"), Doc::Variant));
 }
+
+/// A tag link restored at start, before the Index is in, waits for it:
+/// nothing logged and the link tried again each frame, then shown (here,
+/// with no source to read it from, the browse's own refusal) once the
+/// Index is built. A tag no map holds is an error only then.
+#[test]
+fn a_restored_tag_link_waits_for_the_index() {
+    let t = Temp::new("frame-restore-waits");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    tree(&app.tags_root());
+    let errors = |app: &App| -> Vec<String> {
+        app.log()
+            .iter()
+            .filter(|l| matches!(l.status, editor_core::Status::Error(_)))
+            .map(|l| l.status.text().to_owned())
+            .collect()
+    };
+    app.hold_index_building();
+    app.frame.chain.hop(link("tag:weap:objects\\weapons\\rifle", Scope::Everywhere));
+    for _ in 0..3 {
+        app.sync_bench();
+        assert_eq!(errors(&app), Vec::<String>::new(), "nothing is logged while the Index builds");
+        assert_eq!(app.frame.synced, None, "the link is tried again next frame");
+    }
+    app.invalidate_index();
+    app.start_index();
+    app.wait_index();
+    app.sync_bench();
+    assert_eq!(app.frame.synced, Some(tag("tag:weap:objects\\weapons\\rifle")), "shown once the Index is in");
+    assert!(!errors(&app).iter().any(|e| e.contains("no map holds it")), "{:?}", errors(&app));
+
+    app.frame.chain.hop(link("tag:weap:objects\\weapons\\nope", Scope::Everywhere));
+    app.sync_bench();
+    assert!(errors(&app).iter().any(|e| e.contains("no map holds it")), "{:?}", errors(&app));
+}

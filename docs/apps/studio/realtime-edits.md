@@ -195,8 +195,9 @@ load drops what is queued:
   native world and objects redraw after the refresh, the same frame or the
   next. The guest's visibility walk reads the cluster bounds and placement
   spheres from the tag (`engine::render_loop::world_walk`), which the same
-  batch wrote. The editor sends a drag at its push interval (one batch per
-  200 ms, `play/sync.rs`) and the released state last. **Shows: next
+  batch wrote. The editor sends a drag on each frame no write waits for
+  an answer (`Play::edit_in_flight`), each batch the diff of everything
+  changed since the last answer, and the released state last. **Shows: next
   frame.**
 - **A compression box that grew** requantises every section of the model:
   one batch with a `raw` entry per section. Same path, larger batch.
@@ -413,8 +414,8 @@ that contains the level, a `raw` entry with owner `pixels`.
   water and layer stage images, the objects', the first-person models',
   the light passes' stage textures and gels, and the decorators' stage
   textures (see "The native refresh").
-- During a stroke the editor sends mip 0's changed bytes at the push
-  interval, and the rebuilt mips at the stroke's end. A request line is at
+- During a stroke the editor sends mip 0's changed bytes as the stroke
+  goes, one request in flight at a time, and the rebuilt mips at the stroke's end. A request line is at
   most 1 MiB (`MAX_LINE`, `crates/extensions/agent/src/server.rs`), so
   the editor splits a larger plan into batches of at most 256 KiB of raw
   bytes (`raw_sync::BATCH_RAW_BYTES`); each raw entry stands alone, so a
@@ -482,15 +483,20 @@ the written ones. These are raw runs, so they refuse snapshots as any
 raw run does ("Rules and limits").
 
 Studio learns the loaded BSP from `edit.map`'s `bsp`
-(`play::Edits::bsp`). `tag_sync::diff_live` turns each changed region of
-another BSP into a `tag_sync::RegionWrite` (the runs that differ from
-what the game holds, each with the file's or the game's bytes as `was`),
-sent as `raw` entries in the same `edit.batch` as the field writes, with
-a pending row **Next use** ("read when the game switches to this BSP").
-When the game takes it, the baseline holds the region's patches
-(`TagBaseline::took_bsp`). The loaded BSP's region, a region of no
-descriptor and a region the game refused wait under **After reload**
-with the reason; a switch clears the refusals.
+(`play::Edits::bsp`). `tag_sync::diff_live` turns each changed BSP region
+into a `tag_sync::RegionWrite` (the runs that differ from what the game
+holds, each with the file's or the game's bytes as `was`):
+
+| Region | Sent as | Row | The game |
+|---|---|---|---|
+| the loaded BSP (`RegionWrite::loaded`) | `writes` by guest address, the region's virtual base plus the run's offset (`RegionWrite::writes`), in the same `edit.batch` as the field writes | **Now** ("written to the loaded BSP; the level's native copy rebuilds for a moment") | writes guest memory at the tick; the tag-write notice puts the bytes in the metadata overlay and rebuilds the BSP's native world ("The native refresh") |
+| another BSP | `raw` entries with a `{bsp: {index}}` owner (`RegionWrite::wire`) | **Next use** ("read when the game switches to this BSP") | overlay only; the switch reads it |
+
+When the game takes a region, the baseline holds its patches
+(`TagBaseline::took_bsp`). A region while the loaded BSP is not known, a
+region of no descriptor, a region the game refused and a loaded BSP's
+run the game answers `MISMATCH` for wait under **After reload** with the
+reason; a switch clears the refusals.
 
 ### The tick boundary and the session
 
@@ -595,8 +601,19 @@ the lot and the texture keeps its pixels until the map reloads, with a log
 line. The screen effects slot of `native_post_glue` is keyed by the map's
 name and its load generation (`EffectsSlot`), so a map opened again loads
 its effects again. Plain integers keep `render-bridge` free of the agent's
-types. The world and objects glue drain `Tag` and change nothing for it:
-no part of their copies follows another group's metadata field live.
+types.
+
+A `Tag` is sorted by its group (`native_edits::Edit::normalized`):
+
+| Group | Queued as | What follows it |
+|---|---|---|
+| `shad`, `stem`, `spas`, `vrtx` | `Shader` | the programs compiled from it (below) |
+| `mode` | `Model` | every copy of the model loads it again: objects, first person, light models, decorators |
+| `sbsp` of the world's BSP, `ltmp` | `Tag` | the world rebuilds (`native_map_work::reload_bsp`) from the overlaid metadata, since its load reads instances, materials, fog and lightmap records from it; skipped when the same drain replaces a section of that BSP, whose in-place refresh recomputes the bounds the write carried (`native_world_glue::refresh_plan`) |
+| any other | `Tag` | nothing: those copies read no other group's metadata, or (`bitm` headers, `sky `) take it at the next load |
+
+A world rebuild builds the native copy of the loaded BSP on a worker,
+as a BSP switch does: the map, the simulation and every object stay.
 
 A `Shader` edit refreshes what was compiled from the shader, read again
 through the metadata overlay ("The edit overlay"). A material is built
@@ -640,9 +657,17 @@ reads the new bytes and writes its own copy at the same boundary.
 
 - `play::tag_sync::Effect` keeps its five chips. Geometry in place, same-size
   pixels, an added or removed placement of a supported shape, and `append`
-  collision are `now`; grown geometry and `rebuild` collision are
-  `now` with a note in Pending ("the level rebuilds for a moment");
-  everything under a "Not live" bullet stays `reload`.
+  collision are `now`; grown geometry, `rebuild` collision and a field of
+  the loaded BSP are `now` with a note in Pending ("the level rebuilds for
+  a moment"); a `coll` or `phmo` field with no recorded timing is
+  `next_spawn`; what "What is live and what is not" names with no live
+  path stays `reload`.
+- Edits go on the frame they are made when no field batch, raw plan or
+  collision step waits for the game's answer (`Play::edit_in_flight`);
+  otherwise the next goes on the answer. Each batch is the diff of the
+  documents against what the game holds, so a drag's intermediate states
+  coalesce. With no document change the diff runs every `PUSH_EVERY`
+  (200 ms).
 - `play/sync.rs` computes a block whose layout revision differs from the
   loaded one as a `world.placement.edit` (`Baseline::transaction`)
   instead of putting its fields behind reload, and advances the loaded
@@ -667,8 +692,8 @@ reads the new bytes and writes its own copy at the same boundary.
   `evict` naming the section. A block appended this map is reused while
   the same block is wanted; undoing the growth writes the file's pointer
   word back and evicts again.
-- Raw requests go when no field batch is waiting, one at a time, at the
-  push interval. During a stroke only mip 0's bytes go; the other levels
+- Raw requests go when no field batch is waiting, one at a time, on the
+  frame the documents change. During a stroke only mip 0's bytes go; the other levels
   go at the stroke's end. A plan larger than 256 KiB of raw bytes goes as
   several batches, the tag writes and evictions with the last.
 - A refusal or `MISMATCH` holds every geometry and pixel row in Pending
@@ -728,7 +753,10 @@ reads the new bytes and writes its own copy at the same boundary.
 | Move vertices of a cluster, definition or `mode` section | `raw` + bounds `writes` | next frame | none needed |
 | Change a section's topology | append, `writes`, `evict` | a few frames | reload when the section is bucket-lit or a sky |
 | New material, section, cluster, tag | none, or `moves` for a material | | reload |
-| Instance placement, marker | `writes` | next frame; the native world after its refresh | |
+| Instance placement, marker, any other field of the loaded BSP or its lightmap | `writes` | next frame; the native world after its rebuild | |
+| A field of another BSP | `raw` with a `{bsp}` owner | at the switch | |
+| A render model's field | `writes` | next frame; every native copy of the model after its reload | |
+| A `coll` or `phmo` field | `writes` | collision queries next tick; physics on respawn | |
 | Add or remove a placement | `world.placement.edit` | next tick | reload for the shapes creation refuses |
 | Add a spawn point, netgame equipment | `world.placement.edit` | next spawn | |
 | Netgame flag | `world.placement.edit` | next game | |
@@ -758,7 +786,9 @@ What decides coverage beyond geometry, placements, collision and pixels
   pass or vertex shader edit refreshes the world's material programs in
   place and reloads the objects' models, the viewmodels, and the world
   when its fog, water, layers, lights, decorators or opaque pass draw it
-  ("The native refresh"). Other groups' field edits reach the native
+  ("The native refresh"). A render model's field edit loads that model
+  again in every copy of it; a loaded BSP's or lightmap's rebuilds the
+  BSP's native world. A bitmap header's and a sky's reach the native
   copies at their next load.
 - **The native refresh carries raw edits and shader edits** (`Section`,
   `Model`, `Image`, `Shader`), drained by the world, objects, first
@@ -800,7 +830,7 @@ string IDs touch every cache keyed by tag index (XL, not sliced).
 | **R14** Block growth from Studio (M; built, live check not run) | `TagDoc::block_op` add, and the removal or copy of the last element, become one `edit.batch` of `moves` (the whole block as the document holds it, into the arena, `was` the pair the game holds); an operation that shifts later elements, which other blocks may index, a block inside another changed block, one over 64 KiB, a play copy's grown block and a path the definition cannot name stay **After reload** with the reason | `crates/apps/studio/src/play/tag_sync.rs` (`block_moves`, `BlockMove`, `MoveRefusals`), `crates/apps/studio/src/app/tag_doc.rs` (`BlockEdit`, `live_blocks`), `crates/apps/studio/src/play/edits.rs` | `tag_sync::tests::block_operations_are_moves_when_no_index_shifts`, `a_removal_that_shifts_elements_stays_under_reload`, `a_refused_move_is_held_until_the_block_changes`; fake game `an_added_element_is_one_batch_with_a_move` (one batch with one move, no reload; undo is a second move of the source's elements whose `was` is the first's answer) | add a colour to a shader's postprocess block in Studio; `edit.arena` lists the move and the colour draws | R4, R13 |
 | **R15** Studio's own viewport follows tags (M; built for base maps, live check not run) | an open bitmap of the Textures tool whose pixels changed is drawn again as the base map of every material of the level that took it (image 0 of the bitmap the shader names as its base map), in the live viewport and in `view.snapshot`; the copy has the upload's size and level count, a box-filtered chain, and goes through the Lighting mode's transform (Lightmap only keeps white); an image of another size is refused whole and stays as drawn; a bitmap whose edits are dropped uploads the level again. Open: a material's constants or programs follow a shader document (the viewport's base look compiles no shader tag, so R10's refresh has nothing to feed there; its layer passes would), and the placed objects' models and textures | `crates/apps/studio/src/viewport/paint.rs` (`Painted::sync`), `crates/apps/studio/src/viewport.rs` (`follow_paint`), `crates/tools/scenario-edit/src/native_view.rs` (`NativeWorld::repaint_base`, `box_chain`), `crates/tools/scenario-edit/src/render.rs` (`Viewport::set_native_base_map`), `crates/engine/native-render/src/gpu.rs` (`GpuWorld::rewrite_base_map`) | `native_view::tests::a_repainted_base_map_changes_the_drawn_world` (the centre pixel takes the new colour; another size writes nothing; Lightmap only writes nothing), `a_box_chain_averages_two_by_two_blocks`; `api::tests::bitmaps_tests::the_snapshot_follows_a_painted_base_map` (a fill changes the flat snapshot to the colour and undo restores it) | `bitmap.fill` on a base map, then `view.snapshot` differs; in the window, paint on the Textures canvas and the viewport floor follows | R10, R11 |
 | **R16** Sound samples (L; built, live check not run) | a raw owner for a `snd!` permutation's sample data and its eviction from the guest's sound cache; field edits stay `next_use` | `crates/extensions/hot-tags/src/raw.rs`, `crates/extensions/agent/src/hot.rs` | fake game: a permutation write takes the overlay; an eviction clears the cache entry (`crates/extensions/hot-tags/src/raw/tests.rs`, the `sound` tests) | replace a footstep's samples; the next step plays them | R1; the sound cache's handles read with `h2 disasm` |
-| **R17** Inactive BSPs (S; built, live check not run) | Studio sends edits of a BSP that is not active as overlay entries at its region's file offsets; the next switch reads them | `crates/extensions/hot-tags/src/raw.rs`, `crates/apps/studio/src/play/tag_sync.rs` | a write to an inactive BSP's region is held by the overlay and not written to guest memory | edit a second BSP's cluster record, switch to it, `edit.get` reads the edit | R9 |
+| **R17** Inactive BSPs (S; built, live check not run) | Studio sends edits of a BSP that is not active as overlay entries at its region's file offsets; the next switch reads them. The loaded BSP's edits go as `writes` by guest address and rebuild its native world (`tag_sync::tests::a_bsp_change_is_a_region_write_and_the_loaded_one_goes_as_writes`, fake game `fan_out_tests::a_loaded_bsp_field_is_a_batch_not_a_reload`, `native_world_glue::tests::a_structure_field_write_rebuilds_the_world_unless_a_section_carries_it`) | `crates/extensions/hot-tags/src/raw.rs`, `crates/apps/studio/src/play/tag_sync.rs` | a write to an inactive BSP's region is held by the overlay and not written to guest memory | edit a second BSP's cluster record, switch to it, `edit.get` reads the edit | R9 |
 
 ## Rules and limits
 

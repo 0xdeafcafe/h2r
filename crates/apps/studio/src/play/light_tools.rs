@@ -1,4 +1,4 @@
-//! The Light lens inspector's calls on the paired game
+//! The Environment tool inspector's calls on the paired game
 //! (docs/apps/studio/light-lens.md, "Per-light inspector"): `sim.lights` for
 //! the list and `render.pick {lights: true}` for a light picked in the view.
 //! Asks are left by the lens and `light.inspect` (`app::light_inspect`) and

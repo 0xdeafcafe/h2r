@@ -138,9 +138,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::bench::Bench));
     // The World's source, a gizmo move as a level patch, and the Engine bench.
     api.register(Box::new(super::world::WorldApi));
-    // The Light lens's dial sets and A|B, term views and light inspector.
+    // The Environment tool's dial sets and A|B, term views and light inspector.
     api.register(Box::new(super::light_tools::LightToolsApi));
-    // The Light lens's Environment section: time of day and cycle type.
+    // The Environment tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
     // Scatter and launchers: the Scenario lens's placement power tools.
     api.register(Box::new(super::place::PlaceApi));
@@ -166,6 +166,10 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::tag_io::TagIo));
     // Sound audition: decode, play and the waveform of a snd! tag.
     api.register(Box::new(super::sound::Sound));
+    // The music editor (looping sounds) and the lipsync keys over a
+    // permutation's mouth curve (docs/apps/studio/rich-editors.md).
+    api.register(Box::new(super::lsnd::Lsnd));
+    api.register(Box::new(super::lipsync::Lipsync));
     api.register(Box::new(super::tags::TagGraph));
     // The Recordings tool (read): recording.list and recording.read.
     api.register(Box::new(super::recordings::Recordings));
@@ -283,7 +287,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::concepts::ConceptApi));
     // Chosen concept to look (docs/apps/studio/concepts.md, "Flow 3").
     api.register(Box::new(super::look::LookApi));
-    // The Light lens's bake, the paired game's lightmap reload and the
+    // The Environment tool's bake, the paired game's lightmap reload and the
     // map's lightmap recipe (docs/apps/studio/light-lens.md, "Bake").
     api.register(Box::new(super::light_bake::LightBakeApi));
     // anim.*: a jmad's animations listed and one posed on the model that

@@ -423,6 +423,27 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
             app.audition.headless = true;
         }
+        m::SOUND_REPLACE => {
+            // The sound map and a half-second WAV to put in its place.
+            let map = t.path("sound.map");
+            std::fs::write(&map, super::sound::tests::sound_map()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            super::lsnd::tests::wav(&t.path("out/line.wav"), 500);
+        }
+        m::LSND_READ | m::LSND_SET | m::LSND_PLAY | m::LSND_SAVE => {
+            // The sound map with an invented looping sound over its sound.
+            let map = t.path("music.map");
+            std::fs::write(&map, super::lsnd::tests::music_map()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+            app.audition.headless = true;
+        }
+        m::LIPSYNC_READ | m::LIPSYNC_SET | m::LIPSYNC_AUTO => {
+            // The voiced sound: permutation 0 has a mouth curve.
+            let map = t.path("mouth.map");
+            std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
         m::SOUND_MOUTH => {
             // The same sound with a mouth curve on permutation 0.
             let map = t.path("mouth.map");
@@ -1811,7 +1832,7 @@ fn every_method_in_methods_has_a_test() {
                         | m::INSPECT_TIME
                         // A cloud parameter goes to a game (api/tests/world_tests.rs).
                         | m::CLOUDS_SET
-                        // So does a Light lens dial, and a save reads the game's layer.
+                        // So does a Environment tool dial, and a save reads the game's layer.
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
                         | m::SKY_LIGHT_SAVE

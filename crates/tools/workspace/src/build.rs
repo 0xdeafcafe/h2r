@@ -554,6 +554,27 @@ impl Cx<'_> {
         Ok(id)
     }
 
+    /// The base's tag a `sound` item writes its own samples over in place
+    /// (`replace: true` in its sidecar, [`crate::import::replace`]): the
+    /// map holds it (else the build stops, naming it), no item added it,
+    /// and no earlier package overrides it whole (else off, naming both).
+    /// Call [`Self::note_replaced`] once it is written, so a later package
+    /// that replaces it too is refused the same way.
+    pub fn replace_in_place(&mut self, key: &TagKey) -> Result<TagId, String> {
+        if let Some((by, hash)) = self.state.overridden.get(key).cloned() {
+            return Err(self.refuse(format!(
+                "it replaces {key}, which package {by:?} already overrides (the asset is {hash} now)"
+            )));
+        }
+        if let Some(by) = self.state.added.get(key).cloned() {
+            return Err(self.refuse(format!(
+                "it replaces {key}, which {by} adds: change that item instead"
+            )));
+        }
+        self.find(key)
+            .ok_or_else(|| format!("the map has no tag {key} to replace"))
+    }
+
     /// Note that this package overrode `key` whole and left the asset
     /// hashing `hash` (its asset hash, [`Self::asset_hash_of`]; else its
     /// own): a later patch of the asset names that hash, and the fields an

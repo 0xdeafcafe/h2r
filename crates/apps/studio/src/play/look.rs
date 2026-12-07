@@ -1,4 +1,4 @@
-//! The Light lens's dials (docs/apps/studio/light-lens.md; benches.md, G5): the
+//! The Environment tool's dials (docs/apps/studio/light-lens.md; benches.md, G5): the
 //! paired game's `render.param` parameters grouped as the lens draws them,
 //! each with its control and range, and **Save to map**, which writes the
 //! tuned sky light and atmosphere into the map's `sky-light` item of
@@ -373,8 +373,8 @@ pub fn light_off(e: &Engine) -> Option<String> {
     None
 }
 
-/// Why the lens's **Save to map** cannot run now, or `None` when it can: it
-/// saves the sky light ([`light_off`]).
+/// Why the tool's **Save to map** cannot run now, or `None` when it can: it
+/// saves the sky light ([`light_off`]); the cloud layer is the `clds` tag.
 pub fn save_off(e: &Engine) -> Option<String> {
     light_off(e)
 }
@@ -634,7 +634,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
                     None => ("the layer in force".to_owned(), state["yaml"].as_str().unwrap_or_default().to_owned()),
                 },
             };
-            let header = format!("# {map}'s own {}, saved from Studio's Light lens over {from}.\n", spec.noun);
+            let header = format!("# {map}'s own {}, saved from Studio's Environment tool over {from}.\n", spec.noun);
             (dir.join(free_name(&dir, &map, spec.suffix)), None, header + &text, true)
         }
     };
@@ -658,7 +658,7 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
             text.push('\n');
         }
         text.push_str(&format!(
-            "\n# {map}: its own {}, tuned in Studio (Light lens, Save to map).\n[[item]]\nkind = \"{}\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n",
+            "\n# {map}: its own {}, tuned in Studio (Environment tool, Save to map).\n[[item]]\nkind = \"{}\"\nsource = \"{name}\"\nmaps = [\"{map}\"]\n",
             spec.noun, spec.word
         ));
         Manifest::from_toml(&text).map_err(|e| format!("the manifest would not read: {e}"))?;

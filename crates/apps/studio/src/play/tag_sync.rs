@@ -207,14 +207,19 @@ pub struct BspLive {
     pub refused: BTreeMap<u64, String>,
 }
 
-/// One region's changes of a structure BSP the game has not loaded, sent
-/// as `edit.batch` `raw` entries with a `{bsp: {index}}` owner: the game
-/// puts them in its overlay and reads them when it switches to the BSP.
+/// One region's changes of a structure BSP. The loaded BSP's region is
+/// guest memory at the region's own addresses, so its changes go as
+/// `edit.batch` `writes` by address, applied in memory at the next tick
+/// like any field. A BSP the game has not loaded takes them as `raw`
+/// entries with a `{bsp: {index}}` owner: the game puts them in its
+/// overlay and reads them when it switches to the BSP.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionWrite {
     pub space: AddressSpace,
     /// In the scenario's structure BSP block.
     pub index: usize,
+    /// Whether this is the BSP the game has loaded: its runs are `writes`.
+    pub loaded: bool,
     /// `(offset from the region's start, bytes, was)` per changed run.
     pub runs: Vec<(u32, Vec<u8>, Vec<u8>)>,
     /// The document's patches of the region, the baseline's once taken.
@@ -222,17 +227,27 @@ pub struct RegionWrite {
 }
 
 impl RegionWrite {
+    /// The runs as `raw` entries of a BSP the game has not loaded; none
+    /// for the loaded one ([`Self::writes`]).
     pub fn wire(&self) -> impl Iterator<Item = Value> + '_ {
-        self.runs.iter().map(|(offset, bytes, was)| {
+        self.runs.iter().filter(|_| !self.loaded).map(|(offset, bytes, was)| {
             json!({"owner": {"bsp": {"index": self.index}}, "offset": offset,
                 "bytes": encode_base64(bytes), "was": encode_base64(was)})
+        })
+    }
+
+    /// The runs as `writes` by guest address, for the loaded BSP; none
+    /// for another ([`Self::wire`]).
+    pub fn writes(&self) -> impl Iterator<Item = Value> + '_ {
+        self.runs.iter().filter(|_| self.loaded).map(|(offset, bytes, was)| {
+            json!({"at": self.space.virtual_base + offset, "value": sync::hex(bytes), "was": sync::hex(was)})
         })
     }
 }
 
 /// A changed BSP region as a [`RegionWrite`], or why it waits for a
-/// reload: the game's loaded BSP is not known or is this one (its region
-/// is guest memory, built at map load), or the game refused it.
+/// reload: the game's loaded BSP is not known, or the game refused it.
+/// The loaded BSP's region is guest memory: its runs go as writes.
 fn region_write(
     doc: &TagDoc,
     space: AddressSpace,
@@ -240,17 +255,14 @@ fn region_write(
     was: &[&BspPatch],
     live: &BspLive,
 ) -> Result<Option<RegionWrite>, String> {
-    const BUILT: &str = "geometry or collision is built at map load";
     if let Some(why) = live.refused.get(&space.file_offset) {
         return Err(why.clone());
     }
-    let loaded = live.loaded.ok_or(BUILT)?;
+    let loaded = live.loaded.ok_or("the game's loaded BSP is not known yet")?;
     let index = doc
         .bsp_index(space)
         .ok_or("the region is not in the scenario's structure BSP block")?;
-    if usize::try_from(loaded).ok() == Some(index) {
-        return Err(BUILT.into());
-    }
+    let loaded = usize::try_from(loaded).ok() == Some(index);
     let mut want = BTreeMap::new();
     for p in now {
         want.extend((p.address..).zip(p.bytes.iter().copied()));
@@ -285,6 +297,7 @@ fn region_write(
     Ok((!runs.is_empty()).then(|| RegionWrite {
         space,
         index,
+        loaded,
         runs,
         patches: now.to_vec(),
     }))
@@ -326,14 +339,22 @@ pub fn set_effect(row: &mut Value, effect: Effect) {
     row["text"] = json!(effect.sentence());
 }
 
+/// A field of the loaded structure BSP: written in guest memory at the
+/// next tick, and the game's native copy of the level rebuilds from it
+/// (docs/apps/studio/realtime-edits.md, "The native refresh").
+pub const LOADED_BSP_NOTE: &str = "written to the loaded BSP; the level's native copy rebuilds for a moment";
+
 pub fn effect(doc: &TagDoc, tag: TagId, at: u32, field: &Field) -> (Effect, &'static str) {
     let reload = |why| (Effect::Reload, why);
     let Some(entry) = doc.tag(tag) else {
         return reload("tag is absent");
     };
-    if entry.bsp.is_some() || matches!(&entry.group.0, b"sbsp" | b"ltmp" | b"coll" | b"phmo") {
-        return reload("geometry or collision is built at map load");
+    if entry.bsp.is_some() || matches!(&entry.group.0, b"sbsp" | b"ltmp") {
+        return (Effect::Now, LOADED_BSP_NOTE);
     }
+    // A collision model or physics model is read in place by collision
+    // queries and copied into an object's physics when it is made.
+    let creation = matches!(&entry.group.0, b"coll" | b"phmo");
     if doc.is_grown_room(at) {
         return reload("the block grew beyond its loaded address");
     }
@@ -364,7 +385,10 @@ pub fn effect(doc: &TagDoc, tag: TagId, at: u32, field: &Field) -> (Effect, &'st
         }
         _ => {}
     }
-    let effect = Effect::of_applies(field.applies);
+    let effect = match Effect::of_applies(field.applies) {
+        Effect::NotKnown if creation => Effect::NextSpawn,
+        e => e,
+    };
     let why = match effect {
         Effect::Now => "read on the next frame",
         Effect::NextUse => "read on the next use",
@@ -495,13 +519,11 @@ pub fn diff_live(
         match region_write(doc, space, &now, &was, live) {
             Ok(None) => {}
             Ok(Some(w)) => {
-                rows.push(row(
-                    "tags",
-                    Value::Null,
-                    &path,
-                    Effect::NextUse,
-                    "read when the game switches to this BSP",
-                ));
+                rows.push(if w.loaded {
+                    row("tags", Value::Null, &path, Effect::Now, LOADED_BSP_NOTE)
+                } else {
+                    row("tags", Value::Null, &path, Effect::NextUse, "read when the game switches to this BSP")
+                });
                 regions.push(w);
             }
             Err(why) => rows.push(row("tags", Value::Null, &path, Effect::Reload, &why)),
@@ -1023,11 +1045,13 @@ impl super::Play {
             }
             match d.route {
                 Route::Reread | Route::Pending => {}
-                // An attached game in Edit takes these by its own push.
-                Route::EditBatch | Route::RawEdit if target == Target::Own => {
+                // The own game, and an attached game in Edit (the only
+                // targets these routes are given for), take them on this
+                // frame: a drag reaches the game as it goes, one send in
+                // flight at a time.
+                Route::EditBatch | Route::RawEdit => {
                     app.live.owed.send = true;
                 }
-                Route::EditBatch | Route::RawEdit => {}
                 Route::BuildLoad => {
                     app.live.owed.send = true;
                     app.live.owed.build = true;
@@ -1047,7 +1071,9 @@ impl super::Play {
         }
         if app.live.owed.send && !self.edits.interrupted_write() {
             app.live.owed.send = false;
-            self.refresh_pending(app, true);
+            // An attached game put back in View since the change sends nothing.
+            let send = !matches!(target, Target::Attached { edit: false });
+            self.refresh_pending(app, send);
         }
         if app.live.owed.build && !app.live.owed.send && !self.edits.interrupted_write() {
             app.live.owed.build = false;
@@ -1300,12 +1326,13 @@ mod tests {
     /// Slice R17 (docs/apps/studio/realtime-edits.md, "Inactive BSPs"): a
     /// change to a BSP the game has not loaded is a region write for its
     /// index, at its offset in the region, checked against the file's
-    /// bytes; the loaded BSP's change waits for a reload; once the game
-    /// takes the write nothing is left, and undo sends the file's bytes
-    /// back over what the game holds. A refused region waits for a reload
-    /// with the game's reason.
+    /// bytes; the loaded BSP's change is a region write too, sent as
+    /// `writes` by guest address and applied in memory (no reload); once
+    /// the game takes the writes nothing is left, and undo sends the
+    /// file's bytes back over what the game holds. A refused region waits
+    /// for a reload with the game's reason.
     #[test]
-    fn an_inactive_bsp_change_is_a_region_write_and_the_loaded_one_waits_for_reload() {
+    fn a_bsp_change_is_a_region_write_and_the_loaded_one_goes_as_writes() {
         use crate::app::Action;
         let t = crate::play::testing::Temp::new("tag-sync-region");
         let (bytes, [first, second, _]) = tag_tests::bsp_fixture();
@@ -1313,6 +1340,7 @@ mod tests {
             tag_tests::app_with_registry(&t.0, bytes, tags::registry::Registry::builtin());
         let a = app.tags.tag(first).unwrap().clone();
         let space = app.tags.tag(second).unwrap().bsp.unwrap().space;
+        let loaded_space = a.bsp.unwrap().space;
         let radius = app.tags.pair(first, a.address + 0x8c).unwrap().1 + 0xc;
         for (id, n) in [(first, 9.0f32), (second, 19.0)] {
             app.dispatch(crate::fields::write_action(
@@ -1326,8 +1354,17 @@ mod tests {
         let mut base = TagBaseline::default();
         let (writes, regions, rows) = diff_live(&base, &app.tags, &live);
         assert!(writes.is_empty());
-        assert_eq!(regions.len(), 1);
-        let w = &regions[0];
+        assert_eq!(regions.len(), 2);
+        let ours = regions.iter().find(|r| r.loaded).expect("the loaded BSP's region");
+        assert_eq!((ours.index, ours.space), (0, loaded_space));
+        assert_eq!(ours.wire().count(), 0, "the loaded BSP sends no raw entries");
+        let field: Vec<Value> = ours.writes().collect();
+        assert_eq!(field.len(), ours.runs.len());
+        assert_eq!(field[0]["at"], json!(loaded_space.virtual_base + ours.runs[0].0));
+        assert_eq!(field[0]["value"], json!(sync::hex(&ours.runs[0].1)));
+        assert_eq!(field[0]["was"], json!(sync::hex(&ours.runs[0].2)));
+        let w = regions.iter().find(|r| !r.loaded).expect("the other BSP's region");
+        assert_eq!(w.writes().count(), 0);
         assert_eq!((w.index, w.space), (1, space));
         let start = radius - space.virtual_base;
         let mut held = app.tags.read_bsp_source(space, radius, 4).unwrap().to_vec();
@@ -1342,22 +1379,25 @@ mod tests {
                 .find(|r| r["path"] == format!("BSP region at file offset {at:#x}"))
                 .and_then(Effect::of_row)
         };
-        let loaded = a.bsp.unwrap().space.file_offset;
+        let loaded = loaded_space.file_offset;
         assert_eq!(rows.len(), 2);
-        assert_eq!(of(&rows, loaded), Some(Effect::Reload));
+        assert_eq!(of(&rows, loaded), Some(Effect::Now));
         assert_eq!(of(&rows, space.file_offset), Some(Effect::NextUse));
+        assert!(!rows.iter().any(Effect::is_reload), "{rows:?}");
 
-        // The game took it: only the loaded BSP's row is left.
-        base.took_bsp(space, w.patches.clone());
+        // The game took both: nothing is left.
+        for r in &regions {
+            base.took_bsp(r.space, r.patches.clone());
+        }
         let (_, regions, rows) = diff_live(&base, &app.tags, &live);
         assert!(regions.is_empty());
-        assert_eq!(rows.len(), 1);
-        assert_eq!(of(&rows, loaded), Some(Effect::Reload));
+        assert!(rows.is_empty(), "{rows:?}");
 
         // Undo: the file's bytes go back over the game's.
         app.dispatch(Action::Undo);
         let (_, regions, _) = diff_live(&base, &app.tags, &live);
         assert_eq!(regions.len(), 1);
+        assert!(!regions[0].loaded);
         apply_runs(&mut held, start, &regions[0].runs);
         assert_eq!(held, 17.0f32.to_le_bytes());
 
@@ -1508,6 +1548,50 @@ mod fan_out_tests {
         assert_eq!(delivered(&app, View::Preview, Class::Field), vec![Route::Reread]);
     }
 
+    /// A field of the BSP the game has loaded goes to the own game as one
+    /// `edit.batch` of `writes` by guest address, applied in memory: no
+    /// `raw` entries and no `map.reload`
+    /// (docs/apps/studio/realtime-edits.md, "Inactive BSPs").
+    #[test]
+    fn a_loaded_bsp_field_is_a_batch_not_a_reload() {
+        let t = Temp::new("fan-loaded-bsp");
+        let game = Game::start("fan-loaded-bsp", "regions", SessionKind::Local);
+        let (bytes, [first, _, _]) = tag_tests::bsp_fixture();
+        let (mut app, _, _) =
+            tag_tests::app_with_registry(&t.0, bytes, tags::registry::Registry::builtin());
+        let mut play = Play::new();
+        play.pair(&mut app, Endpoint::Unix(game.path.clone()));
+        until(&mut play, &mut app, "game identity, journal and loaded BSP", |p, a| {
+            p.edits.journal_ready && p.edit_refusal(a).is_none() && p.edits.bsp.loaded == Some(0)
+        });
+        play.child_endpoint = play.endpoint().cloned();
+        let a = app.tags.tag(first).unwrap().clone();
+        let space = a.bsp.unwrap().space;
+        let radius = app.tags.pair(first, a.address + 0x8c).unwrap().1 + 0xc;
+        app.dispatch(crate::fields::write_action(
+            first,
+            radius,
+            9.0f32.to_le_bytes().to_vec(),
+            "bounding_sphere_radius",
+        ));
+        until(&mut play, &mut app, "the BSP field's batch", |p, _| {
+            game.calls("edit.batch").len() == 1 && p.edits.sent.is_none()
+        });
+        frames(&mut play, &mut app, 20);
+        assert_eq!(game.calls("edit.batch").len(), 1, "the game took it: nothing more to send");
+        let batch = &game.calls("edit.batch")[0];
+        assert!(batch.get("raw").is_none(), "{batch}");
+        let at = batch["writes"][0]["at"].as_u64().unwrap();
+        let region = u64::from(space.virtual_base)..u64::from(space.virtual_base) + u64::from(space.size);
+        assert!(region.contains(&at), "{at:#x} in the loaded BSP's region");
+        assert!(game.calls(MAP_RELOAD).is_empty());
+        assert!(
+            !app.pairing.pending.iter().any(|r| r["doc"] == "tags"),
+            "{:?}",
+            app.pairing.pending
+        );
+    }
+
     /// The same write to an attached game in View is a Pending row of
     /// class `field`, and nothing is sent.
     #[test]
@@ -1523,6 +1607,27 @@ mod fan_out_tests {
         assert_eq!(row["class"], "field");
         assert_eq!(delivered(&app, View::Attached, Class::Field), vec![Route::Pending]);
         assert!(delivered(&app, View::Game, Class::Field).is_empty());
+    }
+
+    /// An attached game in Edit takes a field write from the fan-out, on
+    /// the frame it is made, with no push interval coming due: a drag
+    /// reaches it as it goes.
+    #[test]
+    fn a_field_write_goes_at_once_to_an_attached_game_in_edit() {
+        use std::time::{Duration, Instant};
+        let (_t, game, mut app, mut play, _) = paired("fan-field-attached-edit", false);
+        play.live_edits = true;
+        speed(&mut app);
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while game.calls("edit.batch").is_empty() || play.edits.sent.is_some() {
+            assert!(Instant::now() < deadline, "waiting for the field's batch");
+            // Hold the pairing's own push off: only the fan-out may send.
+            play.next_push = Some(Instant::now() + Duration::from_secs(60));
+            play.update(&mut app);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(game.calls("edit.batch").len(), 1);
+        assert_eq!(delivered(&app, View::Attached, Class::Field), vec![Route::EditBatch]);
     }
 
     /// A Host change is one reload call in the own game; in an attached

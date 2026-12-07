@@ -117,7 +117,7 @@ pub enum Ask {
     /// The World's Lighting menu or `world.lighting`: the choice, already
     /// held in [`Engine::lighting`]; [`Play::engine_pump`] applies it.
     Lighting(Lighting),
-    /// `light.set`, `clouds.set` or a Light lens dial: `render.param` on
+    /// `light.set`, `clouds.set` or a Environment tool dial: `render.param` on
     /// one of the game's parameters, `value` a number or null (its default;
     /// a `clouds.*` one's is the map's item's). [`Engine::set_param`] leaves
     /// one per parameter until the pump sends it.
@@ -292,7 +292,7 @@ pub struct Engine {
     /// The game's last `render.clouds` answer: the layer in force, its
     /// overrides and its YAML.
     pub cloud_layer: Option<Value>,
-    /// Set by a read of the Light lens, `light.params` or `clouds.params`
+    /// Set by a read of the Environment tool, `light.params` or `clouds.params`
     /// (and a set), taken by the next pump: the game is asked again for its
     /// parameters and its cloud layer.
     pub params_wanted: bool,
@@ -576,7 +576,7 @@ impl Play {
         self.call("profile.capture", json!({"ticks": WINDOW_TICKS}), Purpose::Engine);
     }
 
-    /// The Light lens's reads, when it was read (`params_wanted`) and the
+    /// The Environment tool's reads, when it was read (`params_wanted`) and the
     /// last read is old: the game's parameters and its cloud layer. A cloud
     /// set the held layer does not have yet has the layer read again a
     /// moment after.

@@ -44,7 +44,7 @@ menu_items! {
     SnapGrid => ("snap-grid", "View", "Snap to grid", ""),
     SnapAngles => ("snap-angles", "View", "Snap angles", ""),
     GameWindow => ("game-window", "View", "Game in its own window", ""),
-    LightLens => ("light-lens", "View", "Light, sky & atmosphere", "Shift+Cmd+L"),
+    LightLens => ("light-lens", "View", "Environment", "Shift+Cmd+L"),
     Play => ("play", "View / Game", "Play", "F5"),
     Stop => ("stop", "View / Game", "Stop", "Shift+F5"),
     PauseEditing => ("pause-while-editing", "View / Game", "Pause the game while I edit", ""),

@@ -47,6 +47,9 @@ pub(crate) struct WaterItem {
     pub uniforms: wgpu::BindGroup,
     pub offset: Option<u32>,
     pub textures: wgpu::BindGroup,
+    /// The march's group 2 for a program that marches
+    /// ([`crate::frame_graph::reflections::no_march`]), else `None`.
+    pub march: Option<wgpu::BindGroup>,
     pub blend: wgpu::Color,
     pub first: u32,
     pub count: u32,
@@ -83,7 +86,9 @@ pub(crate) fn item_packets(
                 vec![(vertices.clone(), 0, vertices.size())],
                 (indices.clone(), u64::from(it.first) * 4, u64::from(it.count) * 4),
                 it.count,
-                vec![BoundGroup { index: 0, group: it.uniforms.clone(), offsets: it.offset.into_iter().collect() }, BoundGroup::new(1, it.textures.clone())],
+                [BoundGroup { index: 0, group: it.uniforms.clone(), offsets: it.offset.into_iter().collect() }, BoundGroup::new(1, it.textures.clone())]
+                    .into_iter()
+                    .chain(crate::frame_graph::reflections::bound(it.march.as_ref())),
                 &render,
                 target_size,
                 scissor,
@@ -432,6 +437,7 @@ impl WaterSet {
                     uniforms: uniforms.clone(),
                     offset,
                     textures: textures.clone(),
+                    march: g.march.clone(),
                     blend: state.blend_constant,
                     first,
                     count,
@@ -493,6 +499,9 @@ impl WaterSet {
             pass.set_pipeline(&it.pipeline);
             pass.set_bind_group(0, &it.uniforms, it.offset.as_slice());
             pass.set_bind_group(1, &it.textures, &[]);
+            if let Some(march) = &it.march {
+                pass.set_bind_group(shaders::psh::ssr::GROUP, march, &[]);
+            }
             pass.set_blend_constant(it.blend);
             pass.draw_indexed(it.first..it.first + it.count, 0, 0..1);
         }

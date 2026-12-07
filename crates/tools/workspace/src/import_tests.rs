@@ -366,3 +366,92 @@ fn a_sidecars_edit_list_is_rendered_before_the_encode() {
     let found = check_package(&bad);
     assert!(found[0].what.contains("edit 0"), "{found:?}");
 }
+
+/// A sidecar's `replace: true`: the item writes over the base's `snd!` in
+/// place. The tag keeps its datum, flags and class and copies its playback
+/// row; the WAV and the sidecar's permutation are its two permutations, the
+/// second with its gain and a mouth curve.
+#[test]
+fn a_replace_sidecar_writes_over_the_maps_sound_in_place() {
+    let boom = "invented\\snd\\boom";
+    let first = sines(1, 22_050, 640);
+    let second = sines(2, 44_100, 900);
+    let (w1, w2) = (wav_of(&first), wav_of(&second));
+    let yaml = "replace: true\npermutations:\n  - file: sounds/b.wav\n    gain_db: -6\n    mouth: [0, 128, 255]\n";
+    let pkg = pkg(
+        "s",
+        &[],
+        &[
+            ("sound", "sounds/a.wav", Some(boom), "all"),
+            ("data", "sounds/a.sound.yaml", None, "all"),
+            ("sound", "sounds/b.wav", None, "all"),
+        ],
+        &[
+            ("sounds/a.wav", w1.as_slice()),
+            ("sounds/a.sound.yaml", yaml.as_bytes()),
+            ("sounds/b.wav", w2.as_slice()),
+        ],
+    );
+    assert_eq!(check_package(&pkg), vec![]);
+    let mut set = base_with_gestalt();
+    let id = set.find(SND, boom).unwrap();
+    if let Some(TagPayload::Built(b)) = set.tag_mut(id).map(|t| &mut t.payload) {
+        b.bytes[0..2].copy_from_slice(&0x1c00u16.to_le_bytes());
+        b.bytes[2] = 4;
+    }
+    let report = build(&mut set, &[pkg], &target(), None).unwrap();
+    assert!(report.added.is_empty(), "{:?}", report.added);
+    assert!(report.changed.contains(&TagKey::new(SND, boom)));
+    assert_eq!(report.replaced.len(), 1);
+    assert_eq!(set.find(SND, boom), Some(id), "the sound keeps its datum");
+
+    let h = header_of(&set, boom);
+    assert_eq!((h.flags, h.class), (0x1c00, 4), "flags and class are kept");
+    // One rate and channel count for both: the faster part's, stereo.
+    assert_eq!(h.sample_rate, SampleRate::Hz44100);
+    assert_eq!(h.encoding, Encoding::Stereo);
+    assert_eq!(h.compression, Compression::XboxAdpcm);
+    // The longest part: the first, 640 frames at 22,050 Hz (29 ms).
+    assert!((28..=30).contains(&h.max_play_time), "{}", h.max_play_time);
+    assert_ne!(h.extra_info, 0xffff, "the second permutation is voiced");
+    let g = SoundGestalt::from_set(&set).unwrap();
+    // The old rows stay; the new range and its two permutations follow.
+    assert_eq!(g.count(blocks::PITCH_RANGES), 2);
+    assert_eq!(h.first_pitch_range, 1);
+    assert_eq!(g.count(blocks::PERMUTATIONS), 3);
+    assert_eq!(g.element(blocks::PLAYBACKS, h.playback_index as usize), &[7; 0x38]);
+    let second_perm = &g.flat[blocks::PERMUTATIONS][32..48];
+    assert_eq!(second_perm[4] as i8, -6);
+    let back = adpcm::decode(&adpcm_of(&set, &g, 2), 2).unwrap();
+    assert!(back.len() >= 900 * 2);
+}
+
+/// `replace: true` names a sound the map must have, and a second package
+/// replacing the same sound is refused naming the first.
+#[test]
+fn a_replace_of_a_missing_or_replaced_sound_is_refused() {
+    let wav = wav_of(&sines(1, 22_050, 200));
+    let with = |id: &str, tag: &str| {
+        pkg(
+            id,
+            &[],
+            &[
+                ("sound", "sounds/a.wav", Some(tag), "all"),
+                ("data", "sounds/a.sound.yaml", None, "all"),
+            ],
+            &[("sounds/a.wav", wav.as_slice()), ("sounds/a.sound.yaml", &b"replace: true\n"[..])],
+        )
+    };
+    let err = build(&mut base_with_gestalt(), &[with("s", "invented\\snd\\nope")], &target(), None)
+        .unwrap_err();
+    assert!(err.why.contains("no tag"), "{err}");
+    // `build` stops at a refusal (a set build would turn the second off).
+    let err = build(
+        &mut base_with_gestalt(),
+        &[with("first", "invented\\snd\\boom"), with("second", "invented\\snd\\boom")],
+        &target(),
+        None,
+    )
+    .unwrap_err();
+    assert!(err.why.contains("already overrides"), "{err}");
+}

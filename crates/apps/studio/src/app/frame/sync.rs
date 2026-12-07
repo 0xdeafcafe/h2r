@@ -112,7 +112,6 @@ impl App {
         if level != self.frame.level_seen {
             self.frame.peek = None;
             self.frame.level_seen = level.clone();
-            self.frame.level_lens = 0;
             self.frame.level_started = None;
             self.frame.level_framed = false;
             self.frame.level_fit = None;
@@ -203,6 +202,15 @@ impl App {
                 selection: None,
                 scope: self.loaded_map().map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned())),
             });
+        }
+        // The level's tab shows the level: its scenario as a tag (Fields,
+        // Bytes, Live, Patches) is the tag editor's, asked for from a tag list.
+        if matches!(doc, Doc::Map)
+            && let Some(i) = self.frame.chain.cursor
+            && let Some(link) = self.frame.chain.links.get_mut(i)
+            && super::TAG_LENSES.contains(&link.lens.as_str())
+        {
+            link.lens = "primary".into();
         }
     }
 
@@ -311,7 +319,12 @@ impl App {
         self.frame.synced = current.clone();
         match current {
             Some(Address::Tag { key, .. }) => {
-                self.show_tag(&key);
+                if !self.show_tag(&key) {
+                    // A restored tag link waits for the level in flight or
+                    // the Index still building: tried again next frame.
+                    self.frame.synced = None;
+                    return;
+                }
                 // The HUD and the Screen benches' tools show what the bench does.
                 match fourcc_text(key.group).as_str() {
                     "nhdt" | "hudg" => self.show_hud(&key),
@@ -375,29 +388,39 @@ impl App {
     }
 
     /// Show a tag in the field panel: the open level's own copy when it
-    /// holds one, else the first map's that does, read only.
-    pub(crate) fn show_tag(&mut self, key: &TagKey) {
+    /// holds one, else the first map's that does, read only. `false` while
+    /// what would find it is not in yet (a level's open in flight, the
+    /// Index still building): nothing is shown or logged, and the caller
+    /// asks again. A tag no map holds once both are in is an error.
+    pub(crate) fn show_tag(&mut self, key: &TagKey) -> bool {
         let text = format!("{}:{}", fourcc_text(key.group), key.path);
         if self.session.is_open() {
             self.sync_tags();
             if let Some(id) = tag_api::find_tag(&self.tags, &text) {
                 self.tag_browse = None;
                 if let Err(e) = self.navigate(NavAction::Open(vec![id])) {
-                    return self.error(e);
+                    self.error(e);
+                    return true;
                 }
                 self.frame.front_seen = Some(Doc::Tag(id));
                 self.open_doc(Doc::Tag(id));
                 self.frame.front_seen = self.front_doc();
-                return;
+                return true;
             }
         }
-        let map = self
-            .index()
-            .ok()
-            .and_then(|ix| ix.reach(&Address::tag(key)))
-            .and_then(|maps| maps.into_iter().next());
+        // The level on its way in may hold it (Studio restores its tabs
+        // while the last level reopens).
+        if self.loading().is_some() {
+            return false;
+        }
+        let map = match self.index() {
+            Ok(ix) => ix.reach(&Address::tag(key)).and_then(|maps| maps.into_iter().next()),
+            Err(not_ready) if not_ready.0["state"] == "building" => return false,
+            Err(_) => None,
+        };
         let Some(map) = map else {
-            return self.error(format!("{text}: no map holds it (or the Index is still building)"));
+            self.error(format!("{text}: no map holds it"));
+            return true;
         };
         match self.open_browse(&map) {
             Ok(mut b) => {
@@ -406,5 +429,6 @@ impl App {
             }
             Err(e) => self.error(format!("tags: {e}")),
         }
+        true
     }
 }

@@ -1818,6 +1818,16 @@ pub(crate) fn document_tab_marked(
     clicked
 }
 
+/// After a home's tab on the document strip: the rule under it in the
+/// home's accent, drawn while that home is the one shown.
+pub(crate) fn home_rule(ui: &Ui, colour: [f32; 4]) {
+    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
+    paint()
+        .add_rect([min[0] + 2.0, max[1] - 2.0], [max[0] - 2.0, max[1]], ink(colour))
+        .filled(true)
+        .build();
+}
+
 /// The width [`document_tab_marked`] takes, without the spacing after it.
 pub(crate) fn document_tab_marked_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>, chip: Option<&str>) -> f32 {
     let glyph_w = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
@@ -2092,6 +2102,29 @@ fn focus_ring(ui: &Ui) {
 pub(crate) fn nav_ring(ui: &Ui) {
     if keyboard_focus(ui) {
         focus_ring(ui);
+    }
+}
+
+/// Ends the current window's layout on an item when the last cursor call
+/// was a `set_cursor_pos` / `set_cursor_screen_pos` with no item after it:
+/// a zero-size dummy there, as Dear ImGui asks ("Please submit an item
+/// e.g. Dummy() afterwards"), else its window end asserts. Nothing
+/// otherwise, so a window whose last call drew an item keeps its content
+/// size.
+pub(crate) fn settle_cursor(ui: &Ui) {
+    if cursor_set_last(ui) {
+        ui.dummy([0.0, 0.0]);
+    }
+}
+
+/// Whether the current window's cursor was set with no item since
+/// (`ImGuiWindowTempData::IsSetPos`).
+pub(crate) fn cursor_set_last(_ui: &Ui) -> bool {
+    // SAFETY: reads the current window on the UI thread, inside a frame
+    // (`_ui` borrows it); null outside a window.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        !window.is_null() && (*window).DC.IsSetPos
     }
 }
 

@@ -1,7 +1,7 @@
-//! The paired game's `lighting.reload` after a Light lens bake
-//! (docs/apps/studio/light-lens.md, "Bake"): a finished bake or the lens's
+//! The paired game's `lighting.reload` after a Environment tool bake
+//! (docs/apps/studio/light-lens.md, "Bake"): a finished bake or the tool's
 //! **Reload game** sets `app.light_bake.reload_outbox`; the pump sends it
-//! once the game's methods are in, and the answer is the lens's reload
+//! once the game's methods are in, and the answer is the tool's reload
 //! line (`app::light_bake::Reload`).
 use serde_json::Value;
 

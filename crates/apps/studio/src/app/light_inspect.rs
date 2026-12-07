@@ -1,4 +1,4 @@
-//! The Light lens's per-light inspector (docs/apps/studio/light-lens.md,
+//! The Environment tool's per-light inspector (docs/apps/studio/light-lens.md,
 //! "Per-light inspector"): the game's live lights (`sim.lights`, its
 //! `lights` and its `glow` rows) as one list, a light chosen from it or
 //! picked in the view (`render.pick {lights: true}`), and what the lens

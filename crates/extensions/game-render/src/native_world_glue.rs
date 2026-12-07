@@ -607,14 +607,26 @@ struct RefreshPlan {
 /// replaced in place, or reloads the world when its counts grew (or its
 /// kind is unknown); another BSP's section waits for that BSP's own load,
 /// which reads the edited file; an image is rewritten; an edited shader
-/// refreshes the programs built from it. Tags match by index, as
+/// refreshes the programs built from it. A field write to this BSP's
+/// `sbsp`, or to the loaded `ltmp`, rebuilds the world from the overlaid
+/// metadata (the load reads instances, materials, fog and lightmap
+/// records from it), unless the same drain replaces a section of this
+/// BSP: then the write is that section's record and bounds, which the
+/// in-place refresh recomputes. Tags match by index, as
 /// `native_map::tag_of` does.
 fn refresh_plan(bsp: Option<TagId>, edits: &[render_bridge::native_edits::Edit]) -> RefreshPlan {
-    use render_bridge::native_edits::{Edit, KIND_CLUSTER, KIND_INSTANCE_DEF};
+    use render_bridge::native_edits::{Edit, KIND_CLUSTER, KIND_INSTANCE_DEF, LTMP, SBSP};
     let ours = |tag: u32| bsp.is_some_and(|b| b.0 & 0xffff == tag & 0xffff);
     let mut plan = RefreshPlan::default();
+    let mut structure = None;
     for &edit in edits {
         match edit {
+            Edit::Tag { group: SBSP, tag } if ours(tag) => {
+                structure.get_or_insert("a field of the structure BSP changed");
+            }
+            Edit::Tag { group: LTMP, .. } if bsp.is_some() => {
+                structure.get_or_insert("a field of the BSP's lightmap changed");
+            }
             Edit::Section { bsp, .. } if !ours(bsp) => {}
             Edit::Section { kind, index, grown: true, .. } => {
                 plan.reload.get_or_insert(format!("section {kind}:{index} changed its counts"));
@@ -632,6 +644,11 @@ fn refresh_plan(bsp: Option<TagId>, edits: &[render_bridge::native_edits::Edit])
             // changes nothing this copy reads from metadata live.
             Edit::Model { .. } | Edit::Tag { .. } => {}
         }
+    }
+    if let Some(why) = structure
+        && plan.sections.is_empty()
+    {
+        plan.reload.get_or_insert_with(|| why.to_owned());
     }
     plan
 }
@@ -2925,6 +2942,24 @@ mod tests {
         assert!(unknown.reload.is_some());
         assert_eq!(refresh_plan(None, &[section(0xe2b4_0012, KIND_CLUSTER, 4, true)]), RefreshPlan::default(),
             "no world loaded from a BSP: nothing of it to refresh");
+    }
+
+    /// A field write to the loaded BSP rebuilds its world, since the load
+    /// reads its instances and records from metadata; with a section of
+    /// it in the same drain the write is that section's bounds, which the
+    /// in-place refresh recomputes; another BSP's write waits for its load.
+    #[test]
+    fn a_structure_field_write_rebuilds_the_world_unless_a_section_carries_it() {
+        use render_bridge::native_edits::{Edit, KIND_CLUSTER, LTMP, SBSP};
+        let bsp = Some(TagId(0xe2b4_0012));
+        let ours = Edit::Tag { group: SBSP, tag: 0xe2b4_0012 };
+        assert!(refresh_plan(bsp, &[ours]).reload.is_some());
+        assert!(refresh_plan(bsp, &[Edit::Tag { group: LTMP, tag: 0xe2b5_0013 }]).reload.is_some());
+        let with_section = refresh_plan(bsp, &[ours, Edit::Section { bsp: 0xe2b4_0012, kind: KIND_CLUSTER, index: 1, grown: false }]);
+        assert_eq!(with_section.reload, None);
+        assert_eq!(with_section.sections, vec![load::SectionOwner::Cluster(1)]);
+        assert_eq!(refresh_plan(bsp, &[Edit::Tag { group: SBSP, tag: 0xe2b4_0014 }]), RefreshPlan::default());
+        assert_eq!(refresh_plan(None, &[ours]), RefreshPlan::default());
     }
 
     /// A template edit picks every world material whose shader is built

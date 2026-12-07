@@ -5,7 +5,8 @@
 //! the batch applies: a raw owner's ([`Edit::Section`], [`Edit::Model`],
 //! [`Edit::Image`]) and, from the tag-write notice, each tag whose
 //! metadata changed ([`Edit::Tag`]; a shader's, template's, pass's or
-//! vertex shader's is queued as [`Edit::Shader`]). Each native glue that
+//! vertex shader's is queued as [`Edit::Shader`], a render model's as
+//! [`Edit::Model`]). Each native glue that
 //! holds a copy of tag data (the world, the objects, first person, the
 //! lights and the decorators) drains its own share ([`Consumer`]) at a
 //! frame boundary,
@@ -52,6 +53,19 @@ pub enum Edit {
     Shader { tag: u32 },
 }
 
+/// `mode`: a render model's [`Edit::Tag`] is queued as [`Edit::Model`], so
+/// every copy of the model (objects, first person, light models,
+/// decorators) loads that model again from the overlaid metadata.
+pub const MODE: u32 = u32::from_be_bytes(*b"mode");
+/// `sbsp`: a structure BSP's field write. The world's copy of the loaded
+/// BSP rebuilds from the overlaid metadata unless the same drain carries
+/// a section of it, whose in-place refresh recomputes what the write
+/// changed (the section's bounds).
+pub const SBSP: u32 = u32::from_be_bytes(*b"sbsp");
+/// `ltmp`: the loaded BSP's lightmap tag; its field write rebuilds the
+/// world's copy as [`SBSP`]'s does.
+pub const LTMP: u32 = u32::from_be_bytes(*b"ltmp");
+
 /// The groups whose [`Edit::Tag`] is queued as [`Edit::Shader`].
 pub const SHADER_GROUPS: [u32; 4] = [
     u32::from_be_bytes(*b"shad"),
@@ -66,6 +80,7 @@ impl Edit {
         match self {
             Edit::Section { bsp, kind: KIND_MODE, .. } => Edit::Model { tag: bsp },
             Edit::Tag { group, tag } if SHADER_GROUPS.contains(&group) => Edit::Shader { tag },
+            Edit::Tag { group: MODE, tag } => Edit::Model { tag },
             other => other,
         }
     }
@@ -291,6 +306,17 @@ mod tests {
         for consumer in [Consumer::World, Consumer::Objects, Consumer::FirstPerson] {
             assert_eq!(q.drain(1, consumer), want, "{consumer:?}");
         }
+    }
+
+    #[test]
+    fn a_render_models_field_write_is_a_model_edit() {
+        let mut q = Queue::new();
+        q.push(1, Edit::Tag { group: MODE, tag: 0xe000_0009 });
+        let model = Edit::Model { tag: 0xe000_0009 };
+        for consumer in [Consumer::Objects, Consumer::FirstPerson, Consumer::Lights, Consumer::Decorators] {
+            assert_eq!(q.drain(1, consumer), vec![model], "{consumer:?}");
+        }
+        assert!(q.drain(1, Consumer::World).is_empty());
     }
 
     #[test]

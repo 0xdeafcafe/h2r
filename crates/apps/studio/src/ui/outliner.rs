@@ -1,4 +1,5 @@
-//! The Scenario panel and the placement outliner shared with Find placements.
+//! The Map home's Outliner (the scenario's placements, then the
+//! selection's Properties) and the placement list shared with Find placements.
 use scenario_edit::{BlockKind, Scenario};
 
 pub(super) use crate::app::{commands::placement_matches as matches, tag_api::placement_label as label};
@@ -9,7 +10,7 @@ use crate::theme;
 use crate::viewport::Gpu;
 
 impl super::Studio {
-    /// The Scenario tab keeps the same scene selection and field transactions as the viewport.
+    /// The Outliner keeps the same scene selection and field transactions as the viewport.
     pub(super) fn scenario_panel(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
         let _compact = theme::density(ui, theme::Density::Compact);
         if app.halo1_view().is_some() {
@@ -31,10 +32,7 @@ impl super::Studio {
         if selected {
             super::interact::panel(ui, super::interact::Panel::Fields);
         }
-        match super::sidebar_tags::switch(ui, app) {
-            crate::app::map_tags::Sidebar::Hierarchy => self.placement_picker(ui, app, actions, true),
-            crate::app::map_tags::Sidebar::Tags => self.sidebar_tag_list(ui, app),
-        }
+        self.placement_picker(ui, app, actions, true);
         if selected {
             theme::group_header(ui, "Properties");
             super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
@@ -77,7 +75,7 @@ pub(super) fn hierarchy_body(ui: &Ui, selected: bool, body: impl FnOnce()) {
     bounded_body(ui, "##placement-hierarchy", selected, body);
 }
 
-/// The level sidebar's list pane `id` (the Hierarchy, the Tags list): it
+/// The Outliner's list pane `id`: it
 /// fits a short list and scrolls a long one, a third of the panel while
 /// something is selected so its Properties stay close.
 pub(super) fn bounded_body(ui: &Ui, id: &str, selected: bool, body: impl FnOnce()) {

@@ -152,8 +152,8 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
 global, layout}`: `layout` includes the viewport share (`here`), its source
-(`here_by`), the drawer, the remembered editor tab for the open level (`level_tab`),
-the level sidebar (`sidebar`: `hierarchy` or `tags`) and the Tags list (`tags`).
+(`here_by`), the home shown (`home`: `map` or `tags`), the drawer, the Map
+home's tool for the open level (`level_tab`) and the Map tags list (`tags`).
 With no level open, `level_tab` is null.
 
 Each link has its `chip`, `lens`, `selection` and `scope`; chips
@@ -164,16 +164,22 @@ is one hop from the bench in front (`REFUSED` for an address not in the tree,
 one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
 Here; `chain.forward` returns along the links a hop has not dropped.
 
-`chain.layout {here?, drawer?, level_tab?, sidebar?, tags?}` sets the viewport share (75, 50 or 20),
-opens or closes the drawer, or opens an editor beside the level preview.
-The tab labels are Scenario, Encounters, Cinematics, Animations, HUD, Bitmaps, Models
-and BSP. Game types are not a level tab: their editors open from the bar's
-**Game types** menu. A tab requires an open level. An empty drawer string closes the drawer.
+`chain.layout {here?, home?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
+shows a home, opens or closes the drawer, or picks the Map home's tool
+([studio-redesign.md](../studio-redesign.md#two-homes)).
 
-`sidebar` switches the Scenario editor's list between the placements
-Hierarchy and the open map's Tags ([frame.md](../frame.md#level-sidebar)).
-`tags` sets the Tags list's filters, applied whether or not the list is
-shown:
+| Field | Values |
+|---|---|
+| `home` | `map` (the open level; `REFUSED` with none open) or `tags` (the global repository) |
+| `level_tab` | The tool's id or its label: `outliner`, `tags` (Map tags), `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. It requires an open level and shows the Map home. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
+| `drawer` | `console`, `problems` or `jobs`; an empty string closes the drawer |
+
+Game types are not a tool: their editors open from the bar's **Game
+types** menu. `chain.open` of the scenario with the lens `light`,
+`environment`, `playtest`, `scripts` or `cinematics` shows that tool.
+
+`tags` sets the Map tags list's filters ([frame.md](../frame.md#map-tags)),
+applied whether or not the list is shown:
 
 | Field | Meaning |
 |---|---|
@@ -182,14 +188,15 @@ shown:
 | `uses` | Find uses: a tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
 
 The answer's `tags` is `{types, text, uses, groups, shown, total}`. With a
-level open, `groups` lists `{group, label, count, first}` in the sidebar's
+level open, `groups` lists `{group, label, count, first}` in the list's
 order, `shown` counts the listed tags and `total` the map's.
 
 ```sh
 h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","lens":"bytes"}'
 h2 studio chain.back '{}'
-h2 studio chain.layout '{"level_tab":"Models","here":50}'
-h2 studio chain.layout '{"level_tab":"Scenario","sidebar":"tags","tags":{"types":["bitmap","shader"],"text":"rifle"}}'
+h2 studio chain.layout '{"level_tab":"environment","here":50}'
+h2 studio chain.layout '{"level_tab":"tags","tags":{"types":["bitmap","shader"],"text":"rifle"}}'
+h2 studio chain.layout '{"home":"tags","drawer":"jobs"}'
 h2 studio node.peek '{"address":"tag:weap:objects\\weapons\\rifle","from":"repository"}'
 ```
 
@@ -226,18 +233,18 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `clouds.set {name, value}` | one cloud parameter for the paired game, sent as `render.param` on `clouds.<field>` once a frame: `name` a field (`coverage`, `wind.x`) or its `clouds.` name, `value` a number or null (the map's item's). The game holds it over the loaded layer across map loads until reset. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list ([clouds.md](../../../engine/native-render/post/clouds.md), "Tuning live") |
 | `clouds.save {write?}` | Refused, always, naming why: the map's cloud layer is its `clds` tag, which a tag edit saves (`edit.set`, `edit.batch` on `clds:sky\clouds`; [clouds.md](../../../engine/native-render/post/clouds.md), "The cloud tag"), not a `content/sky` item |
 | `sky_light.save {write?}` | **Save to map** for the sky light: the atmosphere dials set this session (`sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale`, `fog.aerial`), at their values in force (`render.clouds`' `sky_light`), into the map's `sky-light` item of `content/sky`, by the rules of `clouds.save`; a new file is `<map>.light.yaml`. Without `write` it answers the plan; `write: true` writes it, refused when a file changed since. REFUSED with no game, before the game's item has every set in it, with no dial set or with no package ([light-lens.md](../light-lens.md)) |
-| `light.params {}` | the Light lens's dials: every parameter the paired game's `render.param` lists and no others, in `groups` (`sun`, drawn as the Sun strip; `lightmaps`, `bounce`, `clouds`, `other`), each `{name, label, value, set, about, control}` with `control` `{kind: slider, min, max}`, `switch` or `choice` (`choices`). Also `sun` (as `world.sun`), `lighting`, and `clouds` `{map, source, path, save}` (`save` why Save to map cannot run, null when it can). Read about every two seconds while it is read; empty with no game (`paired` false) |
+| `light.params {}` | the Environment tool's dials: every parameter the paired game's `render.param` lists and no others, in `groups` (`sun`, drawn as the Sun strip; `lightmaps`, `bounce`, `clouds`, `other`), each `{name, label, value, set, about, control}` with `control` `{kind: slider, min, max}`, `switch` or `choice` (`choices`). Also `sun` (as `world.sun`), `lighting`, and `clouds` `{map, source, path, save}` (`save` why Save to map cannot run, null when it can). Read about every two seconds while it is read; empty with no game (`paired` false) |
 | `light.set {name, value}` | any parameter the paired game lists (`lightmap.scale`, `gi.bounce`, `clouds.coverage`), as a dial sets it: `render.param` at the next frame, `value` a number or null (its default; a cloud field's is the map's item's). A second set before the frame replaces the first. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list |
-| `lighting.bake {map?, bsp?, all?, tier?}` | the Light lens's **Bake**: `h2 lighting lightmaps <map> [--bsp N \| --all] --tier T --data <data root>` as the console job `bake-lightmaps`, answered at once with its `id`. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` `draft`, `standard` (default) or `final`. When it succeeds Studio sends `lighting.reload` to the paired game, if one is paired. REFUSED while another bake runs ([light-lens.md](../light-lens.md#bake)) |
+| `lighting.bake {map?, bsp?, all?, tier?}` | the Environment tool's **Bake**: `h2 lighting lightmaps <map> [--bsp N \| --all] --tier T --data <data root>` as the console job `bake-lightmaps`, answered at once with its `id`. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` `draft`, `standard` (default) or `final`. When it succeeds Studio sends `lighting.reload` to the paired game, if one is paired. REFUSED while another bake runs ([light-lens.md](../light-lens.md#bake)) |
 | `lighting.bake.result {id?, wait_ms?}` | a bake read from its log: `state` (`running`, `success`, `failed`, `stopped`), `done`, `failed`, `error`, `seconds`, `outputs` (the `.h2lm` written) and `bsps`, each `{bsp, state, tier, seconds, bytes, memory, phases: [{name, seconds}], phases_line, transport_phases, bundle, live_bounce, error}` from its "baking at", "phases, memory" and "baked in" lines; `reload` is the paired game's (`idle`, `sending`, `done` with each BSP's `hash` and `bundle_hash`, `refused` with `why`). `id` defaults to the last bake; `wait_ms` (at most 60000) holds the call until it ends, and the window does not draw meanwhile |
 | `lighting.bake.cancel {id?}` | stops the bake's process (`job.stop`); it reads `stopped`, and a BSP already written stays written |
 | `lighting.bake.reload {}` | the lens's **Reload game**: `lighting.reload` on the paired game at the next frame (the active BSP's world reloads, the map stays); the answer is the reload's state. REFUSED with no game paired |
 | `lighting.recipe {map?}` | the map's lightmap recipe as the bake resolves it: `values` (`sun_radius_deg`, `shade_density`, `sky_gain`, `fill`), every field in `recipe`, the `file` a save writes and its `package` (the last `lightmap` item that takes the map; `shared` when that item takes other maps too), `from`, and `rebake_needed` |
 | `lighting.recipe.set {map?, values}` | writes the named fields into that file: only their lines change, comments stay, a field the file lacks is added; checked as the bake checks them. Answers as `lighting.recipe` with `written`, and `rebake_needed` until a bake started after it succeeds. INVALID_PARAMS for an unknown field, REFUSED for a value out of range or a file changed since it was read |
-| `light.sets {action?, name?, lighting?, slot?}` | the Light lens's named dial sets and A\|B ([light-lens.md](../light-lens.md), "A/B"), kept per map (the paired game's, else the level Here) through one store (`place`). `action`: `list` (default), `save {name}` (every dial set now, the lighting and the Sun strip's pose), `apply {name \| lighting}` (the set's dials, every other set dial back to its default, its lighting and sun), `delete {name}`, `slot {slot: a\|b, name \| lighting}`, `flip` (the other slot on, applied). Answers `map`, `place`, `sets`, `ab {a, b, on}`, and `applied {params, missing, lighting, sun}` or `saved`. Dials match by name; `missing` names the set's dials the game no longer lists. REFUSED with no game for save, a set's apply and a flip onto a set |
+| `light.sets {action?, name?, lighting?, slot?}` | the Environment tool's named dial sets and A\|B ([light-lens.md](../light-lens.md), "A/B"), kept per map (the paired game's, else the level Here) through one store (`place`). `action`: `list` (default), `save {name}` (every dial set now, the lighting and the Sun strip's pose), `apply {name \| lighting}` (the set's dials, every other set dial back to its default, its lighting and sun), `delete {name}`, `slot {slot: a\|b, name \| lighting}`, `flip` (the other slot on, applied). Answers `map`, `place`, `sets`, `ab {a, b, on}`, and `applied {params, missing, lighting, sun}` or `saved`. Dials match by name; `missing` names the set's dials the game no longer lists. REFUSED with no game for save, a set's apply and a flip onto a set |
 | `light.view {term?}` | a term view ([light-lens.md](../light-lens.md), "Term views"): `dynamic`, `ambient` (`lightmap.view` 5), `sky` (`gi.view` 1) or `bounce` (`gi.view` 2), the other view dial back to its default and Lighting Dynamic chosen. None reads the `term` the dials show (null for another) and each term's `off`. REFUSED with no game or when the game lists no view dial for the term |
 | `light.inspect {pick?, index?, frame?}` | the per-light inspector ([light-lens.md](../light-lens.md), "Per-light inspector"): `lights` (`sim.lights`' lights then its glow lights: `index`, `handle`, `source`, `definition`, `position`, `radius`, `intensity`, `colour`, `colour_b`, `forward`, `cone`, `drawn`) and the `light` shown. `pick [x, y]` (fractions) asks `render.pick {lights: true}` and shows the strongest light, matched to the list by position; `index` shows a row; `frame` brings the World's camera round to it. Calls go out at the next frame (`pending`). REFUSED with no game for a pick or an index |
-| `env.get` | the map's time of day ([light-lens.md](../light-lens.md), "Time of day"), the viewport's time bar and the Light lens's Environment section: `draft` (`cycle` static, cycle or scripted; `hour`, null for the sky's own sun; `sun`, a dragged sun's `{yaw, pitch}`; `period_minutes`; `start_hour`; `strength`; `clouds`, the cloud fields set over the layer), `saved`, `dirty`, `place`, the `hour` now with its `clock` and the Sun strip's `sun` pose (`yaw`, `pitch`, `light`), the map's `world` and `day_sun` (`yaw`, `pitch`, `on_path`, the `moon` when it casts, the viewport preview's `light` and `ambient` ratios; null with no sky sun), `custom_sun`, `playing`, `cloud_cover`, `presets`, `speeds`, `cycle_declared`, each sub-panel's dials (`panels`) and the live `lights` count |
+| `env.get` | the map's time of day ([light-lens.md](../light-lens.md), "Time of day"), the viewport's time bar and the Environment tool's Time and weather rows: `draft` (`cycle` static, cycle or scripted; `hour`, null for the sky's own sun; `sun`, a dragged sun's `{yaw, pitch}`; `period_minutes`; `start_hour`; `strength`; `clouds`, the cloud fields set over the layer), `saved`, `dirty`, `place`, the `hour` now with its `clock` and the Sun strip's `sun` pose (`yaw`, `pitch`, `light`), the map's `world` and `day_sun` (`yaw`, `pitch`, `on_path`, the `moon` when it casts, the viewport preview's `light` and `ambient` ratios; null with no sky sun), `custom_sun`, `playing`, `cloud_cover`, `presets`, `speeds`, `cycle_declared`, each sub-panel's dials (`panels`) and the live `lights` count |
 | `env.set {time?, cycle?, period_minutes?, start_hour?, strength?, cloud_cover?, own_sun?, revert?, save?}` | changes the time of day; Studio's viewport previews it at once and a paired game gets it at the next frame (`sent`: the `sun.time`, `sun.time.speed` and `clouds.coverage` params, the Sun strip's `render.sun`, Lighting Dynamic when chosen; null with no game); `time` is a static sun's hour or a cycle's start, in hours, a clock (`18:30`, `6pm`) or a word (`env::TIME_WORDS`: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0), and drops a custom sun; `cloud_cover` 0 clear to 1 overcast, null the map's layer; `own_sun` the sky's own sun; `save` keeps it through the stores (`saved_to`), and the game loads the map at it. REFUSED with no map, for `time` on a scripted map and for a cycle on a game with no `sun.time.speed`; INVALID_PARAMS out of range |
 | `env.sun {yaw, pitch}` | the viewport's sun drag: on the map's day path (within 3 degrees) the bar takes the hour there (`path_hour`); off it the sun stands as a custom sun, the cycle paused. Answers as `env.get` with `path_hour` and `sent` (`sun.time`, or the Sun strip's yaw and pitch). REFUSED with no map and on a scripted map; INVALID_PARAMS without both angles or a pitch outside -90 to 90 |
 | `view.pick {uv, select?, size?}` | what a plain left click at `uv` (0 to 1 over the viewport's picture, x right, y down) picks ([light-lens.md](../light-lens.md), "Sky, clouds and sun in the viewport"), tested in the viewport's order: `bar` (the time bar), `sun` or `moon` (their handle within 14 points; not on a scripted map), `live`, `placement` (`block`, `index`), `volume`, `nav` (`nav`, `index`), `surface` (`index`), `none` (a shown surface with nothing on it: `point`), else open sky: `clouds` at 12 degrees up and higher while the map has a cloud layer (`has_clouds`), `sky` below. Also `ray`, `elevation`, `sun` (`[yaw, pitch]`, null with no sky sun) and `picked`. `select: true` does what the click does: sun, moon, sky and clouds set `picked` (the inspector's Sky, Clouds and Sun panels), the sky and the clouds clearing the selection; anything else is selected as a click selects it. `size` is the picture in points (default the window's aspect, 540 high). NO_DOCUMENT with no map open; INVALID_PARAMS for a `uv` outside 0 to 1 |
