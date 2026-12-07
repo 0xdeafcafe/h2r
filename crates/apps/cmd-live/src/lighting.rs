@@ -8,6 +8,7 @@ mod split;
 use crate::safe_out::OutDir;
 use solver::Raw;
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use assets::ResourceFiles;
 use map::{FourCC, Map, TagId};
 use std::{
@@ -27,20 +28,45 @@ use tags::{
 };
 
 const LTMP: FourCC = FourCC(*b"ltmp");
-const USAGE: &str = "usage: h2 lighting <map> [--bsp N] [--disc ISO]
-       h2 lighting <map> --bsp N --page N [--group N] [--palette N] --out DIR [--force] [--disc ISO]
-       h2 lighting --all [<map>] [--disc ISO]
-       h2 lighting split --help
-       h2 lighting bake --help
-       h2 lighting rays --help
-       h2 lighting lightmaps --help
-Summary only by default. --all validates reviewed metadata, references, bitmap
-pages and bucket resources, and reports page sizes, world texel density,
-cluster skies, sky light flags and incident-vector alignment per scenario BSP,
-and live GI's census (triangles, lit vertices, texels, area, glowing materials,
-light placements).
---page exports one palette-coloured P8 page as PNG; ambiguous palette choices
-require --palette. A page is not the final shaded material.";
+static HELP: Help = Help {
+    name: "h2 lighting",
+    usage: &[
+        "h2 lighting MAP [--bsp N] [--disc ISO]",
+        "h2 lighting MAP --bsp N --page N --out DIR [--group N] [--palette N] [--force] [--disc ISO]",
+        "h2 lighting --all [MAP] [--disc ISO]",
+        "h2 lighting COMMAND [ARGS]",
+    ],
+    summary: "Inspect a map's lighting data, export a lightmap page as PNG, or bake and measure lightmaps.",
+    commands: &[
+        ("measure", "count the populated texels of baked lightmap bundles"),
+        ("split", "compare one light's baked share with the retail lightmap"),
+        ("bake", "trace and fit live GI's light transport for one BSP"),
+        ("rays", "time the light bake's GPU ray tracer"),
+        ("lightmaps", "bake the lightmaps of a map's BSPs into bundles"),
+    ],
+    options: &[
+        ("--bsp <N>", "scenario BSP, counted from zero (default: all)"),
+        ("--all", "validate every map on the disc, or just MAP, and report totals"),
+        ("--page <N>", "export one palette-coloured P8 page as PNG; needs --bsp and --out"),
+        ("--group <N>", "page export: the lightmap group (default 0)"),
+        ("--palette <N>", "page export: the palette, when more than one fits"),
+        ("--out <DIR>", "page export: the folder the PNG goes in"),
+        ("--force", "page export: replace an existing PNG"),
+        ("--disc <ISO>", "the disc to read (default: the repo disc)"),
+    ],
+    sections: &[("NOTES", &[
+        ("summary", "with a MAP and no other option, prints the BSP count and each lightmap's sizes"),
+        ("--all", "checks metadata, references, bitmap pages and bucket resources; reports page sizes, texel density, skies and light alignment"),
+        ("--page", "an exported page is not the final shaded material"),
+    ])],
+    examples: &[
+        "h2 lighting lockout",
+        "h2 lighting lockout --bsp 0 --page 3 --out /tmp/pages",
+        "h2 lighting --all",
+        "h2 lighting lightmaps --help",
+    ],
+    see: &["docs/engine/native-render/lighting/lighting-tiers.md"],
+};
 
 type Cache = Map<BufReader<File>>;
 
@@ -114,17 +140,18 @@ impl Options {
                 "--all" if !o.all => o.all = true,
                 "--force" if !o.force => o.force = true,
                 "--help" | "-h" => o.help = true,
-                s if s.starts_with('-') => bail!("unknown or repeated option {s}\n{USAGE}"),
+                s if HELP.flags().contains(s) => return Err(HELP.error(format!("{s} given twice"))),
+                s if s.starts_with('-') => return Err(HELP.unknown(s)),
                 _ if o.map.is_none() => o.map = Some(arg),
-                _ => bail!("{USAGE}"),
+                _ => return Err(HELP.unknown(&arg)),
             }
         }
         if !o.help {
             if !o.all && o.map.is_none() {
-                bail!("{USAGE}");
+                return Err(HELP.error("name a MAP, a COMMAND or pass --all"));
             }
             if o.all && (o.bsp.is_some() || o.page.is_some() || o.out.is_some()) {
-                bail!("--all cannot select a BSP or export\n{USAGE}");
+                return Err(HELP.error("--all cannot select a BSP or export"));
             }
             if o.page.is_some() != o.out.is_some() {
                 bail!("--page and --out are required together");
@@ -226,8 +253,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
     }
     let o = Options::parse(args)?;
     if o.help {
-        println!("{USAGE}");
-        return Ok(());
+        HELP.exit();
     }
     let mut stats = Stats::default();
     if o.all {
@@ -249,7 +275,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
             );
         }
     } else {
-        inspect(o.map.as_deref().context(USAGE)?, &o, &mut stats)?;
+        inspect(o.map.as_deref().ok_or_else(|| HELP.error("name a MAP"))?, &o, &mut stats)?;
     }
     Ok(())
 }
@@ -514,6 +540,12 @@ fn select_palette(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     fn parse(args: &[&str]) -> Result<Options> {
         Options::parse(args.iter().map(|s| (*s).into()).collect())
     }

@@ -1335,6 +1335,7 @@ dependencies = [
  "boot",
  "bots",
  "cli-common",
+ "cli-help",
  "cloud-saves",
  "cmd",
  "cmd-dev",
@@ -1438,6 +1439,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cli-help"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+]
+
+[[package]]
 name = "clif"
 version = "0.1.0"
 dependencies = [
@@ -1493,6 +1501,7 @@ dependencies = [
  "app",
  "assets",
  "cli-common",
+ "cli-help",
  "host-dirs",
  "libc",
  "live-proto",
@@ -1518,6 +1527,7 @@ dependencies = [
  "app",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-drive",
  "cmd-h1",
@@ -1563,6 +1573,7 @@ dependencies = [
  "boot",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-h1",
  "cmd-live",
@@ -1593,6 +1604,7 @@ dependencies = [
  "assets",
  "boot",
  "cli-common",
+ "cli-help",
  "cmd",
  "content",
  "content-hash",
@@ -1633,6 +1645,7 @@ dependencies = [
  "anyhow",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "film",
  "firefight-kit",
@@ -1656,6 +1669,7 @@ dependencies = [
 name = "cmd-import"
 version = "0.1.0"
 dependencies = [
+ "cli-help",
  "h1-map",
  "map",
  "ratatui",
@@ -1674,6 +1688,7 @@ dependencies = [
  "assets",
  "boot",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-h1",
  "content",
@@ -4589,6 +4604,7 @@ dependencies = [
  "app",
  "bots",
  "cli-common",
+ "cli-help",
  "cmd",
  "cmd-dev",
  "cmd-drive",
@@ -4620,6 +4636,7 @@ dependencies = [
  "asf",
  "audio",
  "cli-common",
+ "cli-help",
  "content",
  "content-hash",
  "content-kit",
@@ -10526,6 +10543,7 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "anyhow",
+ "cli-help",
  "serde_json",
 ]
 

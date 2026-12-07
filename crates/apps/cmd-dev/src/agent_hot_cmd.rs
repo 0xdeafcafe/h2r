@@ -5,20 +5,6 @@ use agent_proto::hot::method;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
-pub const USAGE: &str =
-    "  edit tags [group] [name]   edit.tags: the loaded map's tags (names need the map file)
-  edit get <tag> [path]      edit.get: a field, or an element's fields; tag is a datum
-                         (0xe1230045) or a name, path like postprocess[0].colors[1].color
-  edit set <tag> <path> <value>  edit.set: write it now, journalled (value is JSON or text)
-  edit changes           edit.changes: what was changed, still live or not
-  edit revert [id]       edit.revert: put one change (or all) back
-  render overrides       render.overrides (hot WGSL overrides; bare `render` is render.stats): the override directory and each override's state
-  render reload [dir]    render.reload: read the directory again (dir moves it)
-  render programs [microcode|pretransformed]  render.programs: translated program ids
-  render dump [id|all] [dir]  render.dump: write translated WGSL to start an override from
-  render param [name [value|reset]]   render.param: list, read, set or reset a parameter
-  render toggle [name [on|off|reset]] render.toggle: list, read, set or reset a toggle";
-
 /// A JSON word as itself, anything else as a string.
 fn value(word: &str) -> Value {
     serde_json::from_str(word).unwrap_or_else(|_| Value::String(word.to_owned()))
@@ -156,7 +142,7 @@ fn parse_hot(domain: &str, w: &[String]) -> Result<(String, Value)> {
             };
             (method::RENDER_TOGGLE, p)
         }
-        _ => bail!("{domain} {verb}: not a short form\n\n{USAGE}"),
+        _ => return Err(crate::agent_cmd::HELP.error(format!("{domain} {verb}: not a short form"))),
     };
     Ok((m.into(), p))
 }

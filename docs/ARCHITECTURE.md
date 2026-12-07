@@ -335,6 +335,7 @@ the workspace checks are in
 | `boot` | apps | The composition root: a built module run on the runtime with the kernel HLE, the hooks and every feature attached | [BOOT.md](runtime/boot.md) | done |
 | `cli` (bin `h2`) | apps | `h2` binary: `build`, `run`, `play`, `info`, `ls`, `extract`, `analyze`, `symbols`, `lift`, `emit`, the tag decoders and more (`cargo h2` lists them) † |  | done |
 | `cli-common` | apps | What the h2 and h2-tools binaries share: the default disc, opening it and its maps, and no-clobber exporter output (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |
+| `cli-help` | apps | The one help format of the h2 and h2-tools commands: sections rendered uniformly, closest-flag suggestions, and the test that a command's help names every flag its parser reads (docs/apps/cli/help.md) | [help.md](apps/cli/help.md) |  |
 | `cmd` | apps | The shared h2 command modules: bitmap export, play sessions, the tunnel, the web build and the Live account store (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-dev` | apps | H2's developer commands: the agent client, emit, films, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `cmd-drive` | apps | H2's driven-game commands: the bots and co-op tests, their drives and verdicts, follow and watch (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |

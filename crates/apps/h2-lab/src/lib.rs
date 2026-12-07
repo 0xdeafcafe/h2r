@@ -27,132 +27,165 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use agent_proto::takeover::MAX_TIMEOUT_SECONDS;
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
+use cli_help::Help;
 
 const DEFAULT_MAX_JOBS: usize = 1;
 
-const USAGE: &str = "usage:
-  h2 lab host [install] [--root DIR] [--socket PATH] [--repo DIR] [--disc ISO]
-              [--h2 PATH] [--out DIR] [--data DIR] [--cargo PATH]
-              [--obj-cache-limit SIZE] [--target-limit SIZE] [--disk-floor SIZE]
-              [--listen IP:PORT] [--name NAME] [--max-jobs 1]
-              [--takeover-timeout SECONDS] [--takeover-cooldown SECONDS]
-                          serve on the private Unix socket; --listen enables LAN
-                          install starts an Aqua LaunchAgent with LAN enabled
-                          (default 0.0.0.0:29422) and prints a pairing code
-                          one build or run at a time; later jobs queue
-  h2 lab host status | update | uninstall
-                          inspect, update or remove the local LaunchAgent
-  h2 lab host watch [--root DIR]
-                          follow jobs and LaunchAgent logs on the host
-  h2 lab host pair-code | unpair [--root DIR]
-                          issue a fresh code or revoke the paired driver
-  h2 lab pair HOST CODE   pair with a Bonjour name, IP, or IP:port
-  h2 lab record --name TEXT --level MAP [--difficulty D] [--record KEY] [-- play flags]
-                          play with your input recorded into recordings/NAME
-                          (through the host when it runs, else directly)
+pub(crate) static HELP: Help = Help {
+    name: "h2 lab",
+    usage: &["h2 lab <COMMAND> [OPTIONS]", "h2 lab <COMMAND> --help"],
+    summary: "Run games on another Mac over the LAN, replay input recordings and bring back stats, profiles and logs.",
+    commands: &[
+        ("host", "serve the lab on the Mac that plays, or install, update and watch it"),
+        ("pair HOST CODE", "pair this driver with a host"),
+        ("record", "play a level with your input recorded"),
+        ("status", "the host, its checkout and active jobs"),
+        ("update", "pull, build and restart an idle installed host"),
+        ("run", "start a game, a dedicated host or a bot game"),
+        ("agent", "one `h2 agent` call against a run's game"),
+        ("bench", "capture a level's frame times and print one summary line"),
+        ("sim", "benchmark `h2 sim run` or `h2 sim batch`"),
+        ("buildtime", "time Rust edit-loop builds, one arm per revision"),
+        ("bake", "bake lightmaps on the host"),
+        ("build", "build a commit's image without running it"),
+        ("wait <ID>", "wait for a job to finish"),
+        ("stop <ID>", "stop a job (SIGTERM, then SIGKILL after 5 s)"),
+        ("clean", "free the host's disk"),
+        ("runs", "list recent jobs"),
+        ("mem <ID>", "fetch memory evidence and print its largest growers"),
+        ("logs <ID|current>", "show a job's recent output"),
+        ("player-data", "fetch the player's newest `h2 play` sessions"),
+        ("games", "list the games the player started on the host"),
+        ("fetch <ID>", "copy a job's runs/<id> folder here"),
+        ("put FILE", "upload an input recording or PGO profile"),
+        ("recordings", "list the host's recordings"),
+        ("sync", "send branches to the host's checkout"),
+    ],
+    options: &[
+        ("--host <NAME|IP[:PORT]|local>", "the lab host (default: $H2_LAB_HOST); LAN commands need pairing"),
+        ("--socket <PATH>", "with --host local, the host's socket (default: $H2_LAB_SOCKET)"),
+    ],
+    sections: &[(
+        "ENVIRONMENT",
+        &[
+            ("H2_LAB_HOST", "the host every client command uses without --host"),
+            ("H2_LAB_SOCKET", "the host's private Unix socket (default: lab.sock in the cache folder)"),
+            ("RUSH_KEEP", "where fetch, mem and player-data copy to, in lab/ (default: ./lab)"),
+        ],
+    )],
+    examples: &[
+        "h2 lab host install",
+        "h2 lab run --host my-mac --name smoke --level lockout --frames 600 --wait",
+        "h2 lab bench --host my-mac --name base --level lockout",
+        "h2 lab run --help",
+    ],
+    see: &["docs/apps/cli/lab.md", "docs/apps/cli/lab-runs.md"],
+};
 
-  h2 lab <command> --host NAME|IP[:PORT]|local [--socket PATH for local]
-    status                the host, its checkout and active jobs
-    update                pull, build and restart an idle installed host
-    run --name TEXT [--level MAP] [--difficulty D] [--frames N] [--stats-from N] [--no-stats]
-        [--replay NAME | --record NAME] [--film NAME] [--perf] [--env KEY=VALUE]...
-        [--branch NAME | --rev REV | --current] [--no-sync] [--feature F]...
-        [--build-env KEY=VALUE]... [--fresh-data | --own-data] [--note TEXT]
-        [--mem-limit SIZE] [--serve] [--wait [--to DIR]] [-- play flags]
-                          start a run (building its image first unless cached);
-                          prints the job id; --wait waits and fetches it;
-                          --serve: no frame limit, driven by `agent` until `stop`;
-                          --film NAME: record a film into the host's film library
-                          (and runs/<id>/NAME.h2film for `fetch`)
-    run --name TEXT --dedicated [--host-bots] [--map MAP [--variant NAME] [--max-players N]]
-        [--base-port PORT] [--env KEY=VALUE]... [--branch NAME | --rev REV | --current]
-        [--no-sync] [--feature F]... [--build-env KEY=VALUE]... [--mem-limit SIZE] [--note TEXT]
-                          a dedicated System Link host: headless `h2 serve --system-link
-                          --host-light` on the host's LAN IPv4 (the job's system_link),
-                          until `stop`; --map opens its lobby; XNet base 3174 unless
-                          --base-port (never the player's 3074-3080); driven by
-                          `agent` like --serve
-    run --name TEXT --bots N --map MAP [--frames F --stats-from S | --serve] [--env KEY=VALUE]...
-        [--branch NAME | --rev REV | --current] [--no-sync] [--note TEXT] [--wait [--to DIR]]
-                          a rendered Clankers custom game on the host: `h2 bots test --count N
-                          --map MAP` there (embedded Live server, scripted menus), with the
-                          run's frames.csv, agent socket and artifacts, plus bots/bots.log
-                          and bots/progress.json; --serve keeps the game after the verdict
-    agent <id> <method> [json-params] [--timeout S]
-                          one `h2 agent` call against that run's game, run on the
-                          host; its output and exit code come back unchanged
-                          (`-` reads a script from stdin)
-    bench --name TEXT --level MAP [--difficulty D] [--scale N] [--ticks N] [--env KEY=VALUE]...
-          [--branch NAME | --rev REV | --current] [--no-sync] [--feature F]...
-          [--build-env KEY=VALUE]... [--timeout S] [--to DIR] [-- play flags]
-                          a --serve run: wait for gameplay, capture N ticks (600),
-                          render.stats and profile.counters, stop, fetch, and print
-                          one summary line (fps, busy p50/p95, phase means)
-    sim <match.toml|batch.toml> [--repeat N] [--arm NAME=H2_FEATURES]... [--parallel N]
-        [--env KEY=VALUE]... [--name TEXT] [--branch NAME | --rev REV | --current] [--no-sync]
-        [--feature F]... [--build-env KEY=VALUE]... [--mem-limit SIZE] [--note TEXT]
-        [--data DIR] [--wait [--to DIR]]
-                          benchmark `h2 sim run|batch` on the host's image: the file and
-                          the tuning files it names are uploaded, every arm runs N times
-                          (interleaved, one at a time), reports and logs stay in runs/<id>;
-                          --wait fetches them and prints per-arm median/min/max speed-up and
-                          ms per tick, and whether every run's state hashes agree
-    buildtime --name TEXT (--branch NAME | --rev REV)... [--profile play] [--no-sync]
-        [--case NAME:FILE[;FILE]...:ANCHOR]... [--note TEXT] [--wait [--to DIR]]
-                          time Rust edit-loop builds on the host, one arm per revision, in
-                          order: switch to the commit, settle build (untimed), a timed no-op
-                          build, then per case a one-line edit after ANCHOR in FILE (the first
-                          FILE that exists), a timed build, restore, settle. Each build is
-                          `cargo build -p cli --bin h2 --features perf --profile P --timings`
-                          at nice +15; runs/<id> gets buildtime.tsv (label, case, profile,
-                          seconds, exit, load1, crates compiled) and each cargo-timing HTML
-    bake --name TEXT (--map MAP... | --all) [--tier standard|final] [--memory low|balanced|high] [--branch NAME | --rev REV | --current]
-        [--no-sync] [--feature F]... [--build-env KEY=VALUE]... [--mem-limit SIZE] [--note TEXT]
-        [--wait [--to DIR]]
-                          bake lightmaps on the host into its own data root (where its
-                          h2 play reads lightmaps/): `h2 lighting lightmaps` every BSP
-                          of the maps, one at a time, at the tier (default the recipe's);
-                          a BSP whose bundle of that tier and state is there is kept, so
-                          the job run again carries on; progress in run.log, a row a BSP
-                          in bake.tsv (map, bsp, tier, seconds, bytes, status)
-    build [--branch NAME | --rev REV] [--feature F]... [--build-env KEY=VALUE]... [--wait]
-    wait <id> [--timeout SECONDS]
-    stop <id>             SIGTERM, then SIGKILL after 5 s
-    clean [--all]         free the host's disk: old job runs, unused image work
-                          directories, the object cache to half its budget and the
-                          Cargo target; --all also empties the rest and the checkout.
-                          Never touches a running job's files. Prints bytes freed per
-                          category and the free disk before and after
-    runs [--limit N] [--json]
-    mem <id> [--to DIR]   fetch memory evidence and print its largest growers
-    logs <id|current> [--follow]
-                          show recent output for one job or the active job
-    player-data [--last N] [--to DIR]
-                          the player's own newest N (3) `h2 play` sessions on the host:
-                          log, summary and memory files, no consent; to DIR (default
-                          $RUSH_KEEP/lab/player, else ./lab/player); prints each headline
-    fetch <id> [--to DIR] copy runs/<id> here (default $RUSH_KEEP/lab, else ./lab)
-    put <file> [--as NAME] [--level MAP] [--difficulty D] [--commit SHA] [--pgo]
-                          upload an input recording (or with --pgo a PGO profile)
-    recordings
-    sync [--branch NAME]...
-                          send branches (default: the current one) to the
-                          host's checkout as lab/<name>
+pub(crate) static HELP_HOST: Help = Help {
+    name: "h2 lab host",
+    usage: &[
+        "h2 lab host [OPTIONS]",
+        "h2 lab host install [OPTIONS]",
+        "h2 lab host status|update|uninstall",
+        "h2 lab host watch [--root <DIR>]",
+        "h2 lab host pair-code|unpair [--root <DIR>]",
+    ],
+    summary: "Serve the lab on the Mac that plays, in this terminal or as a LaunchAgent.",
+    commands: &[
+        ("install", "start an Aqua LaunchAgent with the LAN on and print a pairing code"),
+        ("status", "inspect the local LaunchAgent"),
+        ("update", "update an idle installed host"),
+        ("uninstall", "remove the LaunchAgent"),
+        ("watch", "follow jobs and LaunchAgent logs on this Mac"),
+        ("pair-code", "issue a fresh pairing code"),
+        ("unpair", "revoke the paired driver"),
+    ],
+    options: &[
+        ("--root <DIR>", "the lab root (default: lab in the cache folder)"),
+        ("--socket <PATH>", "the private Unix socket (default: $H2_LAB_SOCKET, else lab.sock)"),
+        ("--repo <DIR>", "the checkout it builds from (default: the one the CLI was built from)"),
+        ("--disc <ISO>", "the disc (default: $H2_DISC, else the checkout's disc/halo2.iso)"),
+        ("--h2 <PATH>", "the h2 that plays (default: the one beside h2-lab)"),
+        ("--out <DIR>", "the image folder for --current runs (default: the usual h2 play image)"),
+        ("--data <DIR>", "the persistent data root (default: <root>/data)"),
+        ("--cargo <PATH>", "the cargo to build with (default: cargo)"),
+        ("--obj-cache-limit <SIZE>", "object cache budget (default 8 GiB)"),
+        ("--target-limit <SIZE>", "Cargo target budget (default 32 GiB)"),
+        ("--disk-floor <SIZE>", "free disk the host keeps before queueing builds (default 20 GiB)"),
+        ("--listen <IP:PORT>", "also serve the LAN here (install: 0.0.0.0:29422)"),
+        ("--name <NAME>", "the Bonjour service name (needs --listen)"),
+        ("--max-jobs <N>", "only 1 is accepted: one job runs at a time, later ones queue (default 1)"),
+        ("--takeover-timeout <SECONDS>", "how long the player has to answer a consent prompt, 1 to 3600 (default 60)"),
+        ("--takeover-cooldown <SECONDS>", "after a decline, how long before asking again; 0 asks every time (default 1800)"),
+        ("--local-only", "serve on the private socket only; refuses --listen, --name and install"),
+    ],
+    sections: &[],
+    examples: &[
+        "h2 lab host install",
+        "h2 lab host --listen 0.0.0.0:29422 --name laptop",
+        "h2 lab host pair-code",
+        "h2 lab host watch",
+    ],
+    see: &["docs/apps/cli/lab.md"],
+};
 
---host defaults to $H2_LAB_HOST. LAN commands require pairing.
---own-data plays on the host Mac's own data root, Live accounts and settings,
-as `h2 play` there would, instead of the lab's data/ (not with --fresh-data).
-A run builds the commit its branch points at (--branch, default this
-checkout's current branch, synced first unless --no-sync), with its features
-and build variables (H2_OPT, H2_PGO=use:NAME, ...), cached per commit and
-build; --current runs the host's own h2 and image as they are.";
+pub(crate) static HELP_PAIR: Help = Help {
+    name: "h2 lab pair",
+    usage: &["h2 lab pair <HOST> <CODE>"],
+    summary: "Pair this driver with a lab host, by Bonjour name, IP or IP:port.",
+    commands: &[],
+    options: &[],
+    sections: &[],
+    examples: &["h2 lab pair my-mac \"$(ssh my-mac h2 lab host pair-code)\""],
+    see: &["docs/apps/cli/lab.md"],
+};
+
+/// The help of `verb`, when it has flags of its own.
+fn verb_help(verb: &str) -> Option<&'static Help> {
+    Some(match verb {
+        "host" => &HELP_HOST,
+        "pair" => &HELP_PAIR,
+        "record" => &client::HELP_RECORD,
+        "run" => &client::HELP_RUN,
+        "agent" => &client::HELP_AGENT,
+        "bench" => &client::HELP_BENCH,
+        "sim" => &simbench::HELP_SIM,
+        "buildtime" => &buildtime::HELP_BUILDTIME,
+        "bake" => &bake::HELP_BAKE,
+        "build" => &client::HELP_BUILD,
+        "wait" => &client::HELP_WAIT,
+        "clean" => &client::HELP_CLEAN,
+        "runs" => &client::HELP_RUNS,
+        "logs" => &client::HELP_LOGS,
+        "fetch" => &client::HELP_FETCH,
+        "mem" => &client::HELP_MEM,
+        "player-data" => &client::HELP_PLAYER_DATA,
+        "put" => &client::HELP_PUT,
+        "sync" => &client::HELP_SYNC,
+        _ => return None,
+    })
+}
+
+/// Whether `args` ask for help before any `--` that starts play flags.
+fn wants_help(args: &[String]) -> bool {
+    args.iter()
+        .take_while(|a| *a != "--")
+        .any(|a| a == "-h" || a == "--help")
+}
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let Some(cmd) = args.first().cloned() else {
-        bail!("{USAGE}")
+        return Err(HELP.error("expected a command"));
     };
     let rest = args[1..].to_vec();
+    if matches!(cmd.as_str(), "-h" | "--help" | "help") {
+        rest.first().and_then(|v| verb_help(v)).unwrap_or(&HELP).exit()
+    }
+    if wants_help(&rest) {
+        verb_help(&cmd).unwrap_or(&HELP).exit()
+    }
     match cmd.as_str() {
         "host" => match rest.first().map(String::as_str) {
             Some("watch") => watch::local(&rest[1..]),
@@ -161,25 +194,18 @@ pub fn run(args: Vec<String>) -> Result<()> {
                 op @ ("install" | "uninstall" | "status" | "update" | "pair-code" | "unpair"
                 | "service-abi"),
             ) => service::command(op, &rest[1..]),
-            Some("-h" | "--help" | "help") => {
-                println!("{USAGE}");
-                Ok(())
-            }
+            Some("help") => HELP_HOST.exit(),
             _ => host::serve(host_config(&rest)?),
         },
         "pair" => {
             let [host, code] = rest.as_slice() else {
-                bail!("usage: h2 lab pair HOST CODE");
+                return Err(HELP_PAIR.error("pair needs a HOST and a CODE"));
             };
             lan::pair(host, discovery::resolve(host)?, code)?;
             println!("Paired with {host}");
             Ok(())
         }
         "record" => client::record(rest),
-        "-h" | "--help" | "help" => {
-            println!("{USAGE}");
-            Ok(())
-        }
         _ => client::run(&cmd, rest),
     }
 }
@@ -325,7 +351,7 @@ fn parse_host_config(
                     .parse()?;
             }
             "--local-only" => local_only = true,
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP_HOST.unknown(a)),
         }
     }
     ensure!(
@@ -380,6 +406,12 @@ fn parse_host_config(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // --host is the client commands' flag, read in client.rs; the umbrella help lists it.
+        cli_help::assert_help_documented!([super::HELP, super::HELP_HOST, super::HELP_PAIR], &["--host"]);
+    }
+
     use super::*;
 
     #[test]

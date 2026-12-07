@@ -4,6 +4,7 @@ use crate::live_cmd::{self, Args, Client};
 use crate::live_query::path_part;
 use crate::live_recovery::Signer;
 use anyhow::{Context, Result, bail, ensure};
+use cli_help::Help;
 use live_proto::Page;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use sha2::{Digest, Sha256};
@@ -16,8 +17,44 @@ use std::{
 };
 
 const ROOT: &str = "/admin/replay-archives";
-const USAGE: &str = "h2 live frames migrate --dry-run|--apply|--verify [--server URL] [--as GAMERTAG | --data DIR] [--checkpoint FILE] [--delay-ms N]";
-const ROLLBACK: &str = "h2 live frames rollback GAME --archive-sha256 HASH --backup-sha256 HASH [--server URL] [--as GAMERTAG | --data DIR]";
+pub(crate) static HELP: Help = Help {
+    name: "h2 live frames",
+    usage: &[
+        "h2 live frames migrate <--dry-run|--apply|--verify> [OPTIONS]",
+        "h2 live frames status GAME [OPTIONS]",
+        "h2 live frames rollback GAME --archive-sha256 HASH --backup-sha256 HASH [OPTIONS]",
+    ],
+    summary: "Plan, publish and verify the replay archives of finished games on a Live server, as an admin.",
+    commands: &[
+        ("migrate", "plan, publish or verify the archives of every finished game"),
+        ("status GAME", "show a game's archive progress and its current rollback digests"),
+        ("rollback GAME", "restore the original replay index of a game"),
+    ],
+    options: &[
+        ("--server <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)"),
+        ("--data <DIR>", "sign as the operator, with the server key in DIR"),
+        ("--as <GAMERTAG>", "sign as this admin account instead of --data"),
+        ("--delay-ms <N>", "pause between requests (default 250)"),
+    ],
+    sections: &[
+        ("MIGRATE OPTIONS", &[
+            ("--dry-run", "plan only; changes nothing on the server"),
+            ("--apply", "publish the archives"),
+            ("--verify", "check the published archives against the plan"),
+            ("--checkpoint <FILE>", "where progress is kept (default: a file per server in live/migration)"),
+        ]),
+        ("ROLLBACK OPTIONS", &[
+            ("--archive-sha256 <HASH>", "SHA-256 of the published archive, 64 hex digits"),
+            ("--backup-sha256 <HASH>", "SHA-256 of the original index backup, 64 hex digits"),
+        ]),
+    ],
+    examples: &[
+        "h2 live frames migrate --dry-run --as Alpha",
+        "h2 live frames status 3f9c1e --as Alpha",
+        "h2 live frames rollback 3f9c1e --archive-sha256 HASH --backup-sha256 HASH --as Alpha",
+    ],
+    see: &[],
+};
 
 #[derive(Debug, Copy, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -34,8 +71,12 @@ impl Mode {
             (args.flag("--verify"), Self::Verify),
         ];
         let mut modes = chosen.into_iter().filter_map(|(b, m)| b.then_some(m));
-        let first = modes.next().context(USAGE)?;
-        ensure!(modes.next().is_none(), "{USAGE}");
+        let first = modes
+            .next()
+            .ok_or_else(|| HELP.error("migrate needs --dry-run, --apply or --verify"))?;
+        if modes.next().is_some() {
+            return Err(HELP.error("choose one of --dry-run, --apply and --verify"));
+        }
         Ok(first)
     }
 }
@@ -315,7 +356,9 @@ pub fn migrate(mut args: Args) -> Result<()> {
     let mode = Mode::read(&mut args)?;
     let path = args.take("--checkpoint")?;
     let mut remote = Remote::from_args(&mut args)?;
-    ensure!(args.positional_for(USAGE)?.is_empty(), "{USAGE}");
+    if !args.positional_for(&HELP)?.is_empty() {
+        return Err(HELP.error("migrate takes no arguments"));
+    }
     let path = match path {
         Some(p) => PathBuf::from(p),
         None => {
@@ -427,12 +470,11 @@ fn detail(remote: &mut Remote, id: &str) -> Result<serde_json::Value> {
 /// Read the digests even when the original apply receipt was lost, or a
 /// background job published the archive.
 pub fn status(mut args: Args) -> Result<()> {
-    const STATUS: &str = "h2 live frames status GAME [--server URL] [--as GAMERTAG | --data DIR]";
     let mut remote = Remote::from_args(&mut args)?;
     let [id]: [String; 1] = args
-        .positional_for(STATUS)?
+        .positional_for(&HELP)?
         .try_into()
-        .map_err(|_| anyhow::anyhow!(STATUS))?;
+        .map_err(|_| HELP.error("status takes one GAME"))?;
     println!(
         "{}",
         serde_json::to_string_pretty(&detail(&mut remote, &id)?)?
@@ -441,17 +483,17 @@ pub fn status(mut args: Args) -> Result<()> {
 }
 
 pub fn rollback(mut args: Args) -> Result<()> {
-    let archive = args.take("--archive-sha256")?.context(ROLLBACK)?;
-    let backup = args.take("--backup-sha256")?.context(ROLLBACK)?;
+    let archive = args.take("--archive-sha256")?.ok_or_else(|| HELP.error("rollback needs --archive-sha256 and --backup-sha256"))?;
+    let backup = args.take("--backup-sha256")?.ok_or_else(|| HELP.error("rollback needs --archive-sha256 and --backup-sha256"))?;
     ensure!(
         valid_digest(Some(&archive)) && valid_digest(Some(&backup)),
         "both SHA-256 digests must have 64 hex digits"
     );
     let mut remote = Remote::from_args(&mut args)?;
     let [game]: [String; 1] = args
-        .positional_for(ROLLBACK)?
+        .positional_for(&HELP)?
         .try_into()
-        .map_err(|_| anyhow::anyhow!(ROLLBACK))?;
+        .map_err(|_| HELP.error("rollback takes one GAME"))?;
     let reply: serde_json::Value = remote.post(
         &game,
         "rollback",
@@ -464,6 +506,12 @@ pub fn rollback(mut args: Args) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        // --data and --as are read by `Signer::from_args` in live_recovery.rs.
+        cli_help::assert_help_documented!(super::HELP, &["--data", "--as"]);
+    }
     fn state(mode: Mode) -> Checkpoint {
         let mut s = Checkpoint::new("http://localhost".into(), "server".into(), mode);
         let items = ["published", "raw", "live", "empty"]

@@ -11,18 +11,6 @@ use agent_proto::{CallError, Client, method};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-pub const USAGE: &str = "  maps [list [NAME]]     maps.test.list: the built-in recipes, and the test
-                         maps built (state, slot, what was placed where)
-  maps create <RECIPE|FILE> [base=MAP] [replace] [nowait]
-                         maps.test.create: a built-in recipe by name, or a
-                         recipe file (.toml or .json) read here; base= builds
-                         it on another disc map. Waits for the build (up to
-                         5 min) unless nowait
-  maps load <NAME> [nowait]  maps.test.load: queue it as the next game (a
-                         local Slayer game, one player), then wait until it
-                         is in gameplay (up to 2 min) unless nowait
-  maps remove <NAME>     maps.test.remove: delete its package";
-
 /// How long `create` waits for a build, and `load` for the map.
 const BUILD_WAIT: Duration = Duration::from_secs(300);
 const LOAD_WAIT: Duration = Duration::from_secs(120);

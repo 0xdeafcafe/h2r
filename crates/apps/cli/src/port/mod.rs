@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use cli_common::repo_root;
+use cli_help::Help;
 use guest_layout::points::{self, Sig};
 use serde_json::json;
 
@@ -25,14 +26,23 @@ use crate::graph::{brief, build};
 pub mod layout;
 pub mod rewrite;
 
-#[cfg(test)]
-mod tests;
-
 use rewrite::{Ctx, Names, PointInfo, Row};
 
-const USAGE: &str = "usage:
-  h2 port plumb <cluster id> [--check] [--json] [--db <file>] [--ports <dir>]
-rewrites the cluster's port module in place; --check changes nothing and exits 1 when a rewrite is pending";
+static HELP: Help = Help {
+    name: "h2 port",
+    usage: &["h2 port plumb CLUSTER [OPTIONS]"],
+    summary: "Rewrite a draft port's plumbing into the form lifted code expects.",
+    commands: &[("plumb <cluster>", "rewrite the cluster's port module in place and write its registration rows")],
+    options: &[
+        ("--check", "change nothing; exit 1 when a rewrite is pending"),
+        ("--json", "print the report as JSON"),
+        ("--db <FILE>", "the graph database (default: the one `h2 graph build` writes)"),
+        ("--ports <DIR>", "the folder with clusters.toml and names.toml (default: ports/)"),
+    ],
+    sections: &[],
+    examples: &["h2 port plumb 12", "h2 port plumb 12 --check --json"],
+    see: &["docs/apps/cli/translated-tier.md"],
+};
 
 /// One `[[cluster]]` of `ports/clusters.toml`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -237,9 +247,14 @@ fn report_json(rows: &[Row], pending: bool) -> serde_json::Value {
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut it = args.into_iter();
-    let Some(cmd) = it.next() else { bail!("{USAGE}") };
+    let Some(cmd) = it.next() else {
+        return Err(HELP.error("expected a command"));
+    };
+    if matches!(cmd.as_str(), "-h" | "--help") {
+        HELP.exit();
+    }
     if cmd != "plumb" {
-        bail!("unknown port command {cmd}\n{USAGE}");
+        return Err(HELP.error(format!("unknown port command {cmd}")));
     }
     let (mut check, mut json_out, mut db, mut ports, mut pos) = (false, false, None, None, Vec::new());
     while let Some(a) = it.next() {
@@ -248,11 +263,12 @@ pub fn run(args: Vec<String>) -> Result<()> {
             "--json" => json_out = true,
             "--db" => db = Some(PathBuf::from(it.next().context("--db needs a file")?)),
             "--ports" => ports = Some(PathBuf::from(it.next().context("--ports needs a directory")?)),
-            f if f.starts_with("--") => bail!("unknown option {f}\n{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
+            f if f.starts_with("--") => return Err(HELP.unknown(f)),
             _ => pos.push(a),
         }
     }
-    let spec = pos.first().with_context(|| format!("plumb needs a cluster id\n{USAGE}"))?;
+    let spec = pos.first().ok_or_else(|| HELP.error("plumb needs a cluster id"))?;
     let root = repo_root();
     let ports = ports.unwrap_or_else(|| root.join("ports"));
     let m = Model::load(&db.unwrap_or_else(build::default_db))?;
@@ -315,4 +331,15 @@ pub fn run(args: Vec<String>) -> Result<()> {
         std::fs::write(&reg_path, reg_text)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 }

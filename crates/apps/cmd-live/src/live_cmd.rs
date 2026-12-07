@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use live_proto::motd::Motd;
 use live_proto::sign::{AccountRequest, EventBody, KeyPair, issue_token};
 use live_proto::{
@@ -30,166 +31,353 @@ use crate::live_accounts::{self, LocalAccount};
 pub use crate::live_accounts::{LIVE_DIR_ENV, accounts_path, live_dir};
 use crate::live_query::path_part;
 
-const USAGE: &str = "usage: h2 live <command> [options]
+const SERVER_ROW: (&str, &str) = ("--server <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)");
+const AS_ROW: (&str, &str) = ("--as <GAMERTAG>", "the local account to act as (needed when you have several)");
 
-  serve [--db URL] [--blobs LOC] [--public-blobs LOC --public-blobs-url URL]
-        [--listen ADDR] [--data DIR] [--id HOST]
-        [--private] [--invite-only] [--admin GAMERTAG]... [--game-art DIR] [--share-game-art]
-        [--tls-cert PEM --tls-key PEM | --insecure-http]
-        [--content-layer-mib N] [--content-map-mib N] [--content-quota-mib N]
-        [--tunnel | --tunnel-name NAME [--hostname HOST] [--no-tunnel-setup]
-         | --public-url URL [--behind-cloudflared]]
-                          run the service. --db defaults to $H2_LIVE_DB or
-                          sqlite://DIR/live.db in --data (a server with a log
-                          in postgres://localhost/h2live and no live.db keeps
-                          using it, with a notice); --blobs (content, cloud
-                          saves) to --data, or s3://BUCKET for R2, and
-                          --public-blobs publishes shared game art to a
-                          public bucket (docs/live/live-server/live-hosting.md, Free
-                          hosting). --listen defaults to
-                          127.0.0.1:8074; a non-loopback address needs TLS or
-                          --insecure-http. --id (fixed on first start) names
-                          the server in tokens and author ids. Game art
-                          (--game-art, default --data's game-art/ if
-                          extracted) is served at /art/game/ to this machine
-                          only, unless --share-game-art. --tunnel publishes
-                          the server through a cloudflared quick tunnel (a new
-                          https://*.trycloudflare.com URL each run);
-                          --tunnel-name runs a named tunnel at https://HOST,
-                          first logging in to Cloudflare, creating the tunnel
-                          and routing HOST to it if needed (not with
-                          --no-tunnel-setup; docs/live/live-server/live-hosting.md).
-                          --public-url names the URL
-                          a proxy of your own serves it at; with
-                          --behind-cloudflared that proxy is a cloudflared
-                          you run (CF-Connecting-IP trusted from loopback,
-                          the URL's host the id on first start)
-  account create <gamertag> [--server URL] [--invite CODE] [--operator-data DIR]
-                          make a key, register it, keep both in accounts.json;
-                          prints the recovery code and authenticator key
-  account code [--as GAMERTAG] [--server URL]
-                          the current recovery code, to type on a new device
-  account recovery [--reset] [--as GAMERTAG] [--server URL]
-                          the authenticator key and otpauth URI (sets recovery
-                          up on an older account; --reset replaces it)
-  account recover <gamertag> [--code CODE] [--server URL]
-                          a new key here for an account made elsewhere, added
-                          with a current code (asked for if not given)
-  account import <file> [--server URL]
-                          add an account the web app made (its downloaded
-                          {xuid, gamertag, server, key}) to accounts.json,
-                          once the server confirms the key is the account's
-  account list [--server URL]
-  account export <gamertag> [--file PATH] [--server URL]
-  admin grant|revoke <gamertag> [--server URL] [--data DIR]
-  hopper import <file> [--title ID] [--server URL] [--data DIR]
-  hopper defaults --out FILE [--raw] [--force]
-                          write the built-in playlists (what a server with
-                          no hopper file serves): the download file, or with
-                          --raw the image a console caches
-  team create <name> [--as GAMERTAG] [--server URL]
-  team edit <id> [--name NAME] [--description TEXT] [--motto TEXT] [--url URL]
-  team delete|accept|decline|leave|show <id> [--as GAMERTAG] [--server URL]
-  team recruit|remove <id> <gamertag> [--privileges MASK] [--as GAMERTAG]
-  team member <id> <gamertag> --privileges MASK [--as GAMERTAG]
-  team list [--as GAMERTAG] [--server URL]
-                          signed team events, permissions and membership
-  friend add <gamertag> [--as GAMERTAG] [--server URL]
-  friend accept <gamertag> [--as GAMERTAG] [--server URL]
-  friend decline <gamertag> [--as GAMERTAG] [--server URL]
-  friend remove <gamertag> [--as GAMERTAG] [--server URL]
-                          befriend other accounts as a local one: a signed
-                          friend event on your account stream (the server
-                          checks the request is yours to send or answer)
-  friend list [--as GAMERTAG] [--server URL]
-                          your friends with their presence, and pending
-                          requests in and out
-  motd set <line>... [--header TEXT] [--server URL] [--data DIR]
-  motd set --file PATH [--server URL] [--data DIR]
-                          publish Halo 2's message_of_the_day.dat, built from
-                          up to 32 lines (or a prebuilt file), signed with the
-                          server key in --data
-  invite create [--days N] [--code TEXT] [--as GAMERTAG] [--server URL] [--data DIR]
-                          print an invite code for an --invite-only server:
-                          25 characters, or TEXT (4 to 32, any case); signed
-                          with the server key in --data, or with --as by an
-                          permitted account
-  invite grant <gamertag> [--open-cap N] [--server URL] [--data DIR]
-  invite ungrant <gamertag> [--server URL] [--data DIR]
-  invite list [--as GAMERTAG] [--server URL] [--data DIR]
-  invite revoke <jti> --as GAMERTAG [--server URL]
-  frames migrate --dry-run|--apply|--verify [--checkpoint FILE] [--delay-ms N]
-                 [--server URL] [--data DIR | --as GAMERTAG]
-                          plan, publish or verify finished-game replay archives
-  frames status GAME [--server URL] [--data DIR | --as GAMERTAG]
-                          show archive progress and the current rollback digests
-  frames rollback GAME --archive-sha256 HASH --backup-sha256 HASH
-                 [--server URL] [--data DIR | --as GAMERTAG]
-                          restore the matching original replay index
-  store copy [--from DB --to DB] [--from-blobs LOC --to-blobs LOC] [--data DIR]
-                          move the event log (sqlite://, postgres://, file:)
-                          and the blobs (a directory, s3://BUCKET) between
-                          backends; idempotent and resumable
-  store check --blobs s3://BUCKET[/PREFIX] [--public] [--public-url URL] [--quick]
-                          try a bucket with real credentials: write, read,
-                          list, range read, conditional write, multipart
-                          upload and delete in a scratch prefix, pass or fail
-                          for each (docs/live/live-server/live-hosting.md)
-  assets extract [--disc PATH] [--out DIR] [--mappack ISO] [--installed DATA]
-                 [--halo1 ISO]
-                          decode the stats site's art (emblems, ranks, game
-                          types, weapons, map previews) from your own disc to
-                          PNGs and a manifest.json; --out defaults to
-                          game-art/ in the server directory; Halo 1 maps
-                          converted under DATA are drawn too (--halo1
-                          converts what is missing first), and so are the
-                          mods installed there (DATA/maps), each from its
-                          patched map, keyed by its MapId
-  assets check [--out DIR]
-                          exit 0 when DIR holds art from this h2's extractor,
-                          1 when it is missing or from an older one (then
-                          extract again: the viewer's animated models and
-                          materials need the current extractor)
-  assets publish --to s3://BUCKET[/PREFIX] --url URL [--out DIR]
-                          share the art: upload it to a public bucket that
-                          anyone reads at URL (its custom domain or r2.dev
-                          address), then print the address the Worker's
-                          H2_LIVE_GAME_ART_URL takes (docs/live/live-worker/live-worker.md)
-  mods import DIR_OR_ARCHIVE --pack NAME --author NAME ... --source-url URL
-              [--year YYYY] [--cheating-pack | --not-for-online]
-              [--description TEXT] [--version VERSION] [--disc ISO] [--mappack ISO]
-              [--server URL] [--as GAMERTAG]
-                          import the release over your own retail maps and publish its pack
-  mods capture PACK_ID|MAP_ID [--server URL] [--as GAMERTAG] [--disc ISO] [--out IMAGE_DIR]
-                          capture modded maps and upload their screenshots
-  maps publish DIR [--server URL] [--as GAMERTAG]
-                          upload a map package and publish it (docs/formats/content/maps.md §5)
-  maps list [--server URL] [--base MAP] [--author GAMERTAG] [--json]
-                          the map packages the server has
-  hosts start --map MAP [--variant VARIANT] [--max-players N] [--bots N]
-                 [--class small|large] [--region R] [--transport udp|tunnel]
-                 [--no-launch] [--live URL] [--data DIR | --as GAMERTAG]
-                          start a custom dedicated host as an admin
-                          (docs/live/live-server/dedicated-host/dedicated-host.md): launched on the
-                          server's provider, or with --no-launch print
-                          H2_LEASE, H2_HOST_LEASE_JSON, H2_TOKEN and H2_LIVE
-                          lines to eval before a manual docker run;
-                          --bots N seats N phantom bots (at most
-                          --max-players minus one)
-  hosts list [--live URL] [--data DIR | --as GAMERTAG]
-                          running and recent dedicated hosts with costs (JSON)
-  hosts stop LEASE [--live URL] [--data DIR | --as GAMERTAG]
-                          stop one dedicated host
-  q <what> [--server URL] [--json|--jsonl]
-                          query the service; `h2 live q --help` lists what
+pub(crate) static HELP: Help = Help {
+    name: "h2 live",
+    usage: &["h2 live COMMAND [ARGS] [OPTIONS]"],
+    summary: "Run the Live service that replaces Xbox Live, and manage its accounts, maps and mods.",
+    commands: &[
+        ("serve", "run the Live server"),
+        ("account", "make, import, list, recover and export local accounts"),
+        ("admin", "make an account an admin, or end that"),
+        ("friend", "send, answer and list friend requests as a local account"),
+        ("team", "make and manage teams"),
+        ("invite", "make, grant, list and revoke invite codes"),
+        ("motd", "publish the message of the day"),
+        ("hopper", "publish the matchmaking playlists, or write the defaults"),
+        ("hosts", "start, list and stop dedicated game hosts"),
+        ("maps", "publish, list and describe custom map packages"),
+        ("mods", "import a community map release, or capture its screenshots"),
+        ("assets", "extract the stats site's art from your disc, check it and publish it"),
+        ("frames", "plan, publish and verify replay archives"),
+        ("store", "copy the server's log and blobs between backends, or test a bucket"),
+        ("q", "query a server's accounts, games, presence, sessions and event log"),
+    ],
+    options: &[],
+    sections: &[
+        ("COMMON OPTIONS", &[
+            ("--server <URL>", "the Live server (default: $H2_LIVE_SERVER, then http://127.0.0.1:8074)"),
+            ("--as <GAMERTAG>", "the local account to act as"),
+            ("--data <DIR>", "the server's data folder, for the operator's signing key (default: live/server)"),
+        ]),
+        ("ENVIRONMENT", &[
+            ("H2_LIVE_SERVER", "the server to talk to, when --server is not given"),
+            ("H2_LIVE_DIR", "where local accounts and the server data live (default: the app data's live folder)"),
+        ]),
+    ],
+    examples: &[
+        "h2 live serve",
+        "h2 live account create Alpha",
+        "h2 live q games --live",
+        "h2 live maps --help",
+    ],
+    see: &["docs/live/live.md", "docs/live/live-security.md"],
+};
 
---server defaults to $H2_LIVE_SERVER or http://127.0.0.1:8074; --data to
-the live/server directory in h2recomp application data.";
+static HELP_SERVE: Help = Help {
+    name: "h2 live serve",
+    usage: &["h2 live serve [OPTIONS]"],
+    summary: "Run the Live server.",
+    commands: &[],
+    options: &[
+        ("--listen <ADDR>", "address to listen on (default 127.0.0.1:8074); a non-loopback one needs TLS or --insecure-http"),
+        ("--data <DIR>", "the server data folder (default: live/server in the app data)"),
+        ("--id <HOST>", "the server's name in tokens and author ids; fixed on first start"),
+        ("--db <URL>", "the event log: sqlite://, postgres:// or file: (default: $H2_LIVE_DB, then live.db in --data)"),
+        ("--blobs <LOC>", "where content and cloud saves go: a folder or s3://BUCKET (default: --data)"),
+        ("--public-blobs <LOC>", "a public bucket for shared game art; goes with --public-blobs-url"),
+        ("--public-blobs-url <URL>", "the address that bucket is read at"),
+        ("--private", "reads need a token too"),
+        ("--invite-only", "account creation needs a server-signed invite"),
+        ("--admin <GAMERTAG>", "an admin account; repeat for each (also $H2_LIVE_ADMINS)"),
+        ("--game-art <DIR>", "extracted game art to serve (default: game-art/ in --data, if extracted)"),
+        ("--share-game-art", "serve game art to everyone, not only this machine"),
+        ("--content-layer-mib <N>", "largest patch, pack or image upload, in MiB"),
+        ("--content-map-mib <N>", "largest whole map upload, in MiB"),
+        ("--content-quota-mib <N>", "most one account may store, in MiB"),
+        ("--tls-cert <PEM>", "serve HTTPS with this certificate; goes with --tls-key"),
+        ("--tls-key <PEM>", "the certificate's private key"),
+        ("--insecure-http", "allow plain HTTP on a non-loopback address"),
+    ],
+    sections: &[
+        ("PUBLISHING", &[
+            ("--tunnel", "publish through a cloudflared quick tunnel (a new trycloudflare.com URL each run)"),
+            ("--tunnel-name <NAME>", "run a named tunnel at https://HOST, logging in and routing it first if needed"),
+            ("--hostname <HOST>", "with --tunnel-name: the host name to route"),
+            ("--no-tunnel-setup", "with --tunnel-name: skip the login and routing"),
+            ("--public-url <URL>", "the URL a proxy of your own serves this server at"),
+            ("--behind-cloudflared", "with --public-url: the proxy is a cloudflared you run"),
+        ]),
+        ("ENVIRONMENT", &[
+            ("H2_LIVE_DB", "the event log, when --db is not given"),
+            ("H2_LIVE_BLOBS", "the blob store, when --blobs is not given"),
+            ("H2_LIVE_PUBLIC_BLOBS", "the public bucket, when --public-blobs is not given"),
+            ("H2_LIVE_PUBLIC_BLOBS_URL", "its address, when --public-blobs-url is not given"),
+            ("H2_LIVE_ADMINS", "admin gamertags, comma separated"),
+        ]),
+    ],
+    examples: &["h2 live serve", "h2 live serve --listen 0.0.0.0:8074 --tunnel", "h2 live serve --private --invite-only --admin Alpha"],
+    see: &["docs/live/live-server/live-hosting.md"],
+};
+
+static HELP_ACCOUNT: Help = Help {
+    name: "h2 live account",
+    usage: &[
+        "h2 live account create GAMERTAG [--server URL] [--invite CODE] [--operator-data DIR]",
+        "h2 live account import FILE [--server URL]",
+        "h2 live account list [--server URL]",
+        "h2 live account code [--as GAMERTAG] [--server URL]",
+        "h2 live account recovery [--reset] [--as GAMERTAG] [--server URL]",
+        "h2 live account recover GAMERTAG [--code CODE] [--server URL]",
+        "h2 live account export GAMERTAG [--file PATH] [--server URL]",
+    ],
+    summary: "Make, import, list, recover and export the accounts kept in this machine's accounts file.",
+    commands: &[
+        ("create GAMERTAG", "make a key, register it, keep both; prints the recovery code and authenticator key"),
+        ("import FILE", "add an account the web app made, once the server confirms its key"),
+        ("list", "list the server's accounts"),
+        ("code", "print the current recovery code, to type on a new device"),
+        ("recovery", "print the authenticator key and otpauth URI; sets recovery up on an older account"),
+        ("recover GAMERTAG", "make a new key here for an account made elsewhere, with a current code"),
+        ("export GAMERTAG", "write an account's entry for the web app to import (own --help)"),
+    ],
+    options: &[
+        SERVER_ROW,
+        ("--invite <CODE>", "create: the invite code an invite-only server asks for"),
+        ("--operator-data <DIR>", "create: sign the signup with the operator key in DIR"),
+        AS_ROW,
+        ("--reset", "recovery: replace the authenticator key"),
+        ("--code <CODE>", "recover: a current recovery code (asked for if not given)"),
+    ],
+    sections: &[],
+    examples: &["h2 live account create Alpha", "h2 live account import ~/Downloads/account.json", "h2 live account code --as Alpha"],
+    see: &["docs/live/live.md"],
+};
+
+static HELP_FRIEND: Help = Help {
+    name: "h2 live friend",
+    usage: &["h2 live friend <add|accept|decline|remove> GAMERTAG [OPTIONS]", "h2 live friend list [OPTIONS]"],
+    summary: "Send, answer and list friend requests as a local account.",
+    commands: &[
+        ("add GAMERTAG", "send a friend request"),
+        ("accept GAMERTAG", "accept a request"),
+        ("decline GAMERTAG", "decline a request"),
+        ("remove GAMERTAG", "remove a friend"),
+        ("list", "your friends with their presence, and requests in and out"),
+    ],
+    options: &[AS_ROW, SERVER_ROW],
+    sections: &[],
+    examples: &["h2 live friend add Bravo --as Alpha", "h2 live friend list --as Alpha"],
+    see: &["docs/live/live.md"],
+};
+
+static HELP_TEAM: Help = Help {
+    name: "h2 live team",
+    usage: &[
+        "h2 live team create NAME [OPTIONS]",
+        "h2 live team edit ID [--name NAME] [--description TEXT] [--motto TEXT] [--url URL]",
+        "h2 live team <delete|accept|decline|leave|show> ID [OPTIONS]",
+        "h2 live team <recruit|remove> ID GAMERTAG [--privileges MASK]",
+        "h2 live team member ID GAMERTAG --privileges MASK",
+        "h2 live team list [OPTIONS]",
+    ],
+    summary: "Make and manage teams as a local account, with signed team events.",
+    commands: &[
+        ("create NAME", "make a team"),
+        ("edit ID", "change a team's name, description, motto or URL"),
+        ("delete ID", "delete a team"),
+        ("accept ID", "accept a recruit invitation"),
+        ("decline ID", "decline a recruit invitation"),
+        ("leave ID", "leave a team"),
+        ("show ID", "show one team"),
+        ("recruit ID GAMERTAG", "invite an account to the team"),
+        ("remove ID GAMERTAG", "remove a member"),
+        ("member ID GAMERTAG", "set a member's privileges"),
+        ("list", "list your teams"),
+    ],
+    options: &[AS_ROW, SERVER_ROW],
+    sections: &[("TEAM OPTIONS", &[
+        ("--name <NAME>", "edit: the team's name"),
+        ("--description <TEXT>", "edit: the team's description"),
+        ("--motto <TEXT>", "edit: the team's motto"),
+        ("--url <URL>", "edit: the team's web address"),
+        ("--privileges <MASK>", "recruit, member: a number or 0x mask of member privileges"),
+    ])],
+    examples: &["h2 live team create Clan --as Alpha", "h2 live team recruit 12 Bravo --privileges 0x1c", "h2 live team list"],
+    see: &["docs/live/live.md"],
+};
+
+static HELP_INVITE: Help = Help {
+    name: "h2 live invite",
+    usage: &[
+        "h2 live invite create [--days N] [--code TEXT] [--as GAMERTAG | --data DIR] [--server URL]",
+        "h2 live invite <grant|ungrant> GAMERTAG [--server URL] [--data DIR]",
+        "h2 live invite list [--as GAMERTAG | --data DIR] [--server URL]",
+        "h2 live invite revoke JTI --as GAMERTAG [--server URL]",
+    ],
+    summary: "Make, grant, list and revoke the invite codes of an invite-only server.",
+    commands: &[
+        ("create", "print an invite code: 25 characters, or TEXT (4 to 32, any case)"),
+        ("grant GAMERTAG", "let an account make invites (own --help)"),
+        ("ungrant GAMERTAG", "end an account's invite permission"),
+        ("list", "list the invites"),
+        ("revoke JTI", "revoke an invite, by the id `invite list` shows"),
+    ],
+    options: &[
+        ("--days <N>", "create: how long the invite lasts (default 7)"),
+        ("--code <TEXT>", "create: use this text as the code"),
+        ("--as <GAMERTAG>", "sign as this account, which must be permitted to invite"),
+        ("--data <DIR>", "sign as the operator, with the server key in DIR"),
+        SERVER_ROW,
+    ],
+    sections: &[],
+    examples: &["h2 live invite create --days 3", "h2 live invite list --as Alpha", "h2 live invite grant Bravo --open-cap 5"],
+    see: &["docs/live/live-server/admin/live-admin.md"],
+};
+
+static HELP_MOTD: Help = Help {
+    name: "h2 live motd",
+    usage: &["h2 live motd set LINE... [--header TEXT] [OPTIONS]", "h2 live motd set --file PATH [OPTIONS]"],
+    summary: "Publish Halo 2's message of the day, signed with the server key.",
+    commands: &[("set", "publish up to 32 lines, or a prebuilt message_of_the_day.dat")],
+    options: &[
+        ("--header <TEXT>", "the message's header; not with --file"),
+        ("--file <PATH>", "publish this prebuilt file instead of lines"),
+        SERVER_ROW,
+        ("--data <DIR>", "the server data folder holding the signing key (default: live/server)"),
+    ],
+    sections: &[],
+    examples: &["h2 live motd set \"Welcome\" \"Be nice\" --header News", "h2 live motd set --file message_of_the_day.dat"],
+    see: &[],
+};
+
+static HELP_ASSETS: Help = Help {
+    name: "h2 live assets",
+    usage: &[
+        "h2 live assets extract [--disc PATH] [--out DIR] [--mappack ISO] [--installed DATA] [--halo1 ISO]",
+        "h2 live assets check [--out DIR]",
+        "h2 live assets publish --to s3://BUCKET[/PREFIX] --url URL [--out DIR]",
+    ],
+    summary: "Extract the stats site's art from your own disc, check it is current, or share it from a public bucket.",
+    commands: &[
+        ("extract", "decode emblems, ranks, game types, weapons and map previews to PNGs and a manifest.json"),
+        ("check", "exit 0 when the art is current, 1 when it is missing or from an older extractor"),
+        ("publish", "upload the art to a public bucket and print the address the Worker takes"),
+    ],
+    options: &[("--out <DIR>", "the art folder (default: game-art/ in the server data folder)")],
+    sections: &[
+        ("EXTRACT OPTIONS", &[
+            ("--disc <PATH>", "the disc to read (default: the repo disc)"),
+            ("--mappack <ISO>", "the Map Pack disc, to draw its maps too"),
+            ("--installed <DATA>", "a data root whose converted Halo 1 maps and installed mods are drawn too (default: the game's)"),
+            ("--halo1 <ISO>", "a Halo 1 disc; converts the maps not yet converted first"),
+        ]),
+        ("PUBLISH OPTIONS", &[
+            ("--to <s3://BUCKET[/PREFIX]>", "the bucket to upload to"),
+            ("--url <URL>", "the address the bucket is read at: its custom domain or r2.dev address"),
+        ]),
+    ],
+    examples: &["h2 live assets extract", "h2 live assets check", "h2 live assets publish --to s3://h2-art --url https://art.example.com"],
+    see: &["docs/live/live-worker/live-worker.md"],
+};
+
+static HELP_STORE: Help = Help {
+    name: "h2 live store",
+    usage: &[
+        "h2 live store copy [--from DB --to DB] [--from-blobs LOC --to-blobs LOC] [OPTIONS]",
+        "h2 live store check [--blobs LOC] [--public] [--public-url URL] [--quick]",
+    ],
+    summary: "Copy the server's event log and blobs between backends, or test a blob bucket with real credentials.",
+    commands: &[
+        ("copy", "move the log and the blobs between backends; safe to run again, stop the server first"),
+        ("check", "try a bucket: write, read, list, range read, conditional write, multipart upload and delete"),
+    ],
+    options: &[],
+    sections: &[
+        ("COPY OPTIONS", &[
+            ("--from <DB>", "the log to read: sqlite://PATH, postgres://..., file:DIR or https://HOST; goes with --to"),
+            ("--to <DB>", "the log to write; the same kinds, but not file:"),
+            ("--from-blobs <LOC>", "the blobs to read: a folder or s3://BUCKET[/PREFIX]; goes with --to-blobs"),
+            ("--to-blobs <LOC>", "the blobs to write"),
+            ("--data <DIR>", "where a sqlite path with no folder goes, and the default for --from-blobs"),
+            ("--operator <DIR>", "an https:// end's operator identity, which signs the requests (default: --data)"),
+            ("--release", "with --to https://: let that server write again once the copy has caught up"),
+        ]),
+        ("CHECK OPTIONS", &[
+            ("--blobs <LOC>", "the store to try: s3://BUCKET[/PREFIX] or a folder (default: $H2_LIVE_BLOBS)"),
+            ("--public", "try it as the public store"),
+            ("--public-url <URL>", "also fetch the test object, without credentials, from URL/<key>"),
+            ("--quick", "skip the 12 MiB multipart upload"),
+        ]),
+        ("ENVIRONMENT", &[
+            ("H2_LIVE_S3_ENDPOINT", "the S3 endpoint"),
+            ("H2_LIVE_S3_ACCESS_KEY_ID", "the S3 access key"),
+            ("H2_LIVE_S3_SECRET_ACCESS_KEY", "the S3 secret key"),
+            ("H2_LIVE_S3_REGION", "check: the region (default auto)"),
+        ]),
+    ],
+    examples: &["h2 live store copy --from sqlite:///a.db --to postgres://localhost/h2live", "h2 live store check --blobs s3://h2-blobs --quick"],
+    see: &["docs/live/live-server/live-hosting.md"],
+};
+
+static HELP_MODS: Help = Help {
+    name: "h2 live mods",
+    usage: &["h2 live mods import DIR_OR_ARCHIVE [OPTIONS]", "h2 live mods capture PACK_ID|MAP_ID [OPTIONS]"],
+    summary: "Import a community map release as a mod pack, or capture screenshots of a pack's maps.",
+    commands: &[
+        ("import", "import a release over your own retail maps and publish its pack"),
+        ("capture", "capture screenshots of modded maps in the game and upload them"),
+    ],
+    options: &[],
+    sections: &[],
+    examples: &["h2 live mods import --help", "h2 live mods capture --help"],
+    see: &[],
+};
+
+/// The help of what `h2 live SUB VERB` runs, for `--help`.
+fn help_for(sub: &str, verb: Option<&str>) -> Option<&'static Help> {
+    use crate::{live_admin, live_frames, live_hosts, live_maps, live_mod_capture, live_pack_import, live_query};
+    Some(match (sub, verb) {
+        ("serve", _) => &HELP_SERVE,
+        ("account", Some("export")) => &live_admin::HELP_ACCOUNT_EXPORT,
+        ("account", _) => &HELP_ACCOUNT,
+        ("admin", _) => &live_admin::HELP_ADMIN,
+        ("hopper", _) => &live_admin::HELP_HOPPER,
+        ("friend", _) => &HELP_FRIEND,
+        ("team", _) => &HELP_TEAM,
+        ("invite", Some("grant" | "ungrant")) => &live_admin::HELP_INVITE_GRANT,
+        ("invite", _) => &HELP_INVITE,
+        ("motd", _) => &HELP_MOTD,
+        ("mods", Some("import")) => &live_pack_import::HELP,
+        ("mods", Some("capture")) => &live_mod_capture::HELP,
+        ("mods", _) => &HELP_MODS,
+        ("maps", _) => &live_maps::HELP,
+        ("hosts", Some("start")) => &live_hosts::HELP_START,
+        ("hosts", Some("list")) => &live_hosts::HELP_LIST,
+        ("hosts", Some("stop")) => &live_hosts::HELP_STOP,
+        ("hosts", _) => &live_hosts::HELP,
+        ("q", _) => &live_query::HELP,
+        ("assets", _) => &HELP_ASSETS,
+        ("frames", _) => &live_frames::HELP,
+        ("store", _) => &HELP_STORE,
+        _ => return None,
+    })
+}
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let Some((sub, rest)) = args.split_first() else {
-        bail!("{USAGE}")
+        return Err(HELP.error("name a command"));
     };
+    if matches!(sub.as_str(), "-h" | "--help") {
+        HELP.exit();
+    }
+    if rest.iter().any(|a| a == "-h" || a == "--help")
+        && let Some(help) = help_for(sub, rest.first().map(String::as_str))
+    {
+        help.exit();
+    }
     let rest = Args(rest.to_vec());
     match (sub.as_str(), rest.0.first().map(String::as_str)) {
         ("serve", _) => serve(rest),
@@ -212,7 +400,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         ("team", _) => team_command(rest),
         ("mods", Some("import")) => crate::live_pack_import::run(rest.shift()),
         ("mods", Some("capture")) => crate::live_mod_capture::run(rest.shift()),
-        ("mods", _) => bail!("{USAGE}"),
+        ("mods", _) => Err(HELP_MODS.error("expected `import` or `capture`")),
         ("maps", _) => crate::live_maps::run(rest),
         ("hosts", Some("start")) => crate::live_hosts::start(rest.shift()),
         ("hosts", Some("list")) => crate::live_hosts::list(rest.shift()),
@@ -232,8 +420,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
         ("frames", Some("rollback")) => crate::live_frames::rollback(rest.shift()),
         ("store", Some("copy")) => store_copy(rest.shift()),
         ("store", Some("check")) => store_check(rest.shift()),
-        ("-h" | "--help", _) => bail!("{USAGE}"),
-        _ => bail!("unknown h2 live command {:?}\n\n{USAGE}", args.join(" ")),
+        _ => {
+            let help = help_for(sub, None).unwrap_or(&HELP);
+            Err(help.error(format!("unknown command {:?}", args.join(" "))))
+        }
     }
 }
 
@@ -265,15 +455,15 @@ impl Args {
     }
 
     pub fn positional(self) -> Result<Vec<String>> {
-        self.positional_for(USAGE)
+        self.positional_for(&HELP)
     }
 
-    pub fn positional_for(self, usage: &str) -> Result<Vec<String>> {
+    pub fn positional_for(self, help: &Help) -> Result<Vec<String>> {
         if let Some(bad) = self.0.iter().find(|a| a.starts_with("--")) {
             if bad == "--help" {
-                bail!("{usage}");
+                help.exit();
             }
-            bail!("unexpected {bad}\n\n{usage}");
+            return Err(help.unknown(bad));
         }
         Ok(self.0)
     }
@@ -361,8 +551,8 @@ fn serve(mut args: Args) -> Result<()> {
     }
     let public_url = args.take("--public-url")?;
     let behind_cloudflared = args.flag("--behind-cloudflared");
-    if !args.positional()?.is_empty() {
-        bail!("serve takes no positional arguments\n\n{USAGE}");
+    if !args.positional_for(&HELP_SERVE)?.is_empty() {
+        return Err(HELP_SERVE.error("serve takes no positional arguments"));
     }
     if behind_cloudflared && public_url.is_none() {
         bail!("--behind-cloudflared needs --public-url https://HOST (the tunnel's host name)");
@@ -484,7 +674,7 @@ fn assets_extract(mut args: Args) -> Result<()> {
     // Halo 1 maps `h2 import halo1` converted there are read too; with
     // --halo1, the import runs first.
     let halo1 = args.take("--halo1")?.map(PathBuf::from);
-    args.positional()?;
+    args.positional_for(&HELP_ASSETS)?;
     let disc = disc.map_or_else(crate::default_disc, Ok)?;
     let out = out.map_or_else(
         || Ok(game_art_dir(&data_dir(None)?)),
@@ -498,7 +688,7 @@ fn assets_publish(mut args: Args) -> Result<()> {
     let to = args.take("--to")?;
     let url = args.take("--url")?;
     let out = args.take("--out")?.map(PathBuf::from);
-    args.positional()?;
+    args.positional_for(&HELP_ASSETS)?;
     let (Some(to), Some(url)) = (to, url) else {
         bail!("assets publish needs --to s3://BUCKET and --url (the bucket's public address)")
     };
@@ -523,7 +713,7 @@ fn assets_publish(mut args: Args) -> Result<()> {
 
 fn assets_check(mut args: Args) -> Result<()> {
     let out = args.take("--out")?.map(PathBuf::from);
-    args.positional()?;
+    args.positional_for(&HELP_ASSETS)?;
     let out = out.map_or_else(
         || Ok(game_art_dir(&data_dir(None)?)),
         Ok::<_, anyhow::Error>,
@@ -741,8 +931,8 @@ fn account_create(mut args: Args) -> Result<()> {
     let operator_data = args.take("--operator-data")?;
     let server = args.take("--server")?;
     let invite = args.take("--invite")?;
-    let [gamertag] = args.positional()?.try_into().map_err(|_| {
-        anyhow::anyhow!("account create takes one gamertag (quote it if it has spaces)\n\n{USAGE}")
+    let [gamertag] = args.positional_for(&HELP_ACCOUNT)?.try_into().map_err(|_| {
+        HELP_ACCOUNT.error("account create takes one gamertag (quote it if it has spaces)")
     })?;
     let tag = Gamertag::new(&gamertag)
         .with_context(|| format!("{gamertag:?} is not a valid gamertag"))?;
@@ -787,9 +977,9 @@ fn store(path: &Path, account: LocalAccount) -> Result<()> {
 fn account_import(mut args: Args) -> Result<()> {
     let server = args.take("--server")?;
     let [file] = args
-        .positional()?
+        .positional_for(&HELP_ACCOUNT)?
         .try_into()
-        .map_err(|_| anyhow::anyhow!("account import takes one file\n\n{USAGE}"))?;
+        .map_err(|_| HELP_ACCOUNT.error("account import takes one file"))?;
     let path = accounts_path()?;
     for account in import(Path::new(&file), server, &path)? {
         println!(
@@ -828,7 +1018,7 @@ pub fn import(
 
 fn account_list(mut args: Args) -> Result<()> {
     let client = Client::connect(args.take("--server")?)?;
-    args.positional()?;
+    args.positional_for(&HELP_ACCOUNT)?;
     let mut cursor: Option<String> = None;
     let mut first = true;
     loop {
@@ -895,18 +1085,18 @@ fn friend(mut args: Args, action: FriendAction) -> Result<()> {
     let as_tag = args.take("--as")?;
     let target = match action {
         FriendAction::List => {
-            let rest = args.positional()?;
+            let rest = args.positional_for(&HELP_FRIEND)?;
             if !rest.is_empty() {
-                bail!("friend list takes no gamertag\n\n{USAGE}");
+                return Err(HELP_FRIEND.error("friend list takes no gamertag"));
             }
             None
         }
         _ => {
-            let [tag] = args.positional()?.try_into().map_err(|_| {
-                anyhow::anyhow!(
-                    "friend {} takes one gamertag (quote it if it has spaces)\n\n{USAGE}",
+            let [tag] = args.positional_for(&HELP_FRIEND)?.try_into().map_err(|_| {
+                HELP_FRIEND.error(format!(
+                    "friend {} takes one gamertag (quote it if it has spaces)",
                     action.word()
-                )
+                ))
             })?;
             Some(tag)
         }
@@ -1050,9 +1240,9 @@ fn parse_team(mut args: Args) -> Result<TeamCommand> {
         })
         .transpose()
         .context("privileges must be a u32 or 0x mask")?;
-    let mut args = args.positional()?;
+    let mut args = args.positional_for(&HELP_TEAM)?;
     if args.is_empty() {
-        bail!("team needs a command\n{USAGE}")
+        return Err(HELP_TEAM.error("team needs a command"))
     }
     let verb = args.remove(0);
     let expected = match verb.as_str() {
@@ -1331,7 +1521,7 @@ fn motd_set(mut args: Args) -> Result<()> {
     let data = args.take("--data")?;
     let header = args.take("--header")?;
     let file = args.take("--file")?;
-    let lines = args.positional()?;
+    let lines = args.positional_for(&HELP_MOTD)?;
     let bytes = match (file, lines.is_empty()) {
         (Some(path), true) => {
             if header.is_some() {
@@ -1355,7 +1545,9 @@ fn motd_set(mut args: Args) -> Result<()> {
             messages: lines,
         }
         .build()?,
-        _ => bail!("motd set takes message lines or --file, not both or neither\n\n{USAGE}"),
+        _ => {
+            return Err(HELP_MOTD.error("motd set takes message lines or --file, not both or neither"));
+        }
     };
     if bytes.len() > live_server::MAX_TITLE_FILE {
         bail!(
@@ -1382,6 +1574,30 @@ fn motd_set(mut args: Args) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        // Read by other files: recovery codes and invites in live_recovery.rs,
+        // store in live_server::copy and live_server::check.
+        cli_help::assert_help_documented!(
+            [
+                super::HELP,
+                super::HELP_SERVE,
+                super::HELP_ACCOUNT,
+                super::HELP_FRIEND,
+                super::HELP_TEAM,
+                super::HELP_INVITE,
+                super::HELP_MOTD,
+                super::HELP_ASSETS,
+                super::HELP_STORE,
+                super::HELP_MODS,
+            ],
+            &[
+                "--reset", "--code", "--days", "--from", "--from-blobs", "--to-blobs", "--operator", "--release",
+                "--public", "--quick",
+            ]
+        );
+    }
 
     fn args(s: &[&str]) -> Args {
         Args(s.iter().map(|s| s.to_string()).collect())

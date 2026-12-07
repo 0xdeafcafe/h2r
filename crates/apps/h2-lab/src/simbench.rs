@@ -10,7 +10,8 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, ensure};
+use cli_help::Help;
 use serde::Serialize;
 use serde_json::Value;
 use sim_bench::diff::{self, Verdict};
@@ -23,6 +24,37 @@ pub const SUMMARY_TEXT: &str = "sim-summary.txt";
 pub const SUMMARY_JSON: &str = "sim-summary.json";
 
 // ---- the command line ----
+
+pub(crate) static HELP_SIM: Help = Help {
+    name: "h2 lab sim",
+    usage: &["h2 lab sim <FILE> [OPTIONS]"],
+    summary: "Benchmark `h2 sim run` or `h2 sim batch` on the host's image, one run after another.",
+    commands: &[],
+    options: &[
+        ("--name <TEXT>", "the job's label (default: sim and the file's name)"),
+        ("--repeat <N>", "runs per arm (default 1)"),
+        ("--arm <NAME=FEATURES>", "an arm with its H2_FEATURES; empty keeps the default (repeatable)"),
+        ("--parallel <N>", "batch matches run at once, 1 to 64 (default 1; batch files only)"),
+        ("--env <KEY=VALUE>", "an environment variable for every run (repeatable)"),
+        ("--mem-limit <SIZE>", "cap the sim process's memory footprint (default: the host's)"),
+        ("--note <TEXT>", "a note kept in the run's metadata"),
+        ("--data <DIR>", "the data root whose bots/ is uploaded (default: this Mac's)"),
+        ("--wait", "wait, fetch the reports and print per-arm speed-up and ms per tick"),
+        ("--to <DIR>", "with --wait, where to fetch (default: $RUSH_KEEP/lab, else ./lab)"),
+    ],
+    sections: &[
+        ("ARGUMENTS", &[("<FILE>", "a match.toml or batch.toml; the tuning files it names are uploaded too")]),
+        ("BUILD SOURCE", crate::client::SOURCE),
+        ("BUILD", crate::client::BUILD),
+        ("CONNECTION", crate::client::CONNECT),
+    ],
+    examples: &[
+        "h2 lab sim --host mac match.toml --wait",
+        "h2 lab sim --host mac batch.toml --repeat 5 --arm base= --arm fast=sim_fast --wait",
+    ],
+    see: &["docs/apps/cli/lab.md"],
+};
+
 
 /// What `h2 lab sim` was given, before its build is resolved.
 #[derive(Debug)]
@@ -91,10 +123,10 @@ pub fn parse_args(args: Vec<String>) -> Result<Parsed> {
             "--to" => to = Some(PathBuf::from(val()?)),
             "--data" => data = Some(PathBuf::from(val()?)),
             _ if path.is_none() && !a.starts_with('-') => path = Some(PathBuf::from(a)),
-            _ => bail!("unexpected {a}\n\n{}", super::USAGE),
+            _ => return Err(HELP_SIM.unknown(&a)),
         }
     }
-    let path = path.context("usage: h2 lab sim <match.toml|batch.toml> [options]")?;
+    let path = path.ok_or_else(|| HELP_SIM.error("sim needs a match or batch FILE"))?;
     if req.arms.is_empty() {
         req.arms.push(SimArm {
             name: "default".into(),
@@ -766,6 +798,22 @@ impl Summary {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // --branch, --rev, --current and --no-sync are read by client.rs (`Source`); --host and --socket by `remote`.
+        cli_help::assert_help_documented!(
+            super::HELP_SIM,
+            &[
+            "--branch",
+            "--current",
+            "--no-sync",
+            "--rev",
+            "--host",
+            "--socket",
+            ],
+        );
+    }
+
     use super::*;
     use sim_bench::metrics::{End, Finish, Tally, TickHash};
 

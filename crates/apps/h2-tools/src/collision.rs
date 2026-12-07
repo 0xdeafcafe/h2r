@@ -2,12 +2,35 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use map::{FourCC, TagId};
 use tags::collision::{COLL, Collision, PHMO, PhysicsModel};
 
 use crate::safe_out::OutDir;
 
-const USAGE: &str = "usage: h2 collision <map-name-or-file> <tag name> [--group coll|phmo] [--obj FILE] [--force] [--disc disc.iso]\n       h2 collision --all <map-name-or-file|all> [--disc disc.iso]\n\nWith a tag name, prints a structural summary and validation result of the\ncoll and/or phmo tag with that name (--group picks one when both exist).\n--obj writes a Wavefront OBJ to FILE (never overwriting without --force,\nrefusing symlinked directories); it needs a single group, so pass --group when\nthe name exists as both. With --all, validates every coll and phmo tag in the\nmap (or in every map on the disc) and exits non-zero if any fails.";
+pub(crate) static HELP: Help = Help {
+    name: "h2 collision",
+    usage: &[
+        "h2 collision MAP TAG [--group <coll|phmo>] [--obj <FILE>] [--force] [--disc <ISO>]",
+        "h2 collision --all <MAP|all> [--disc <ISO>]",
+    ],
+    summary: "Print and check a coll or phmo tag, or check every one in a map.",
+    commands: &[],
+    options: &[
+        ("--group <coll|phmo>", "pick one when the name exists as both"),
+        ("--obj <FILE>", "write the geometry as a Wavefront OBJ (needs one group)"),
+        ("--force", "replace an existing --obj file"),
+        ("--all", "check every coll and phmo tag in MAP, or in every disc map with all; exit 1 if any fails"),
+        ("--disc <ISO>", "the disc to read (default: $H2_DISC, else disc/*.iso)"),
+    ],
+    sections: &[],
+    examples: &[
+        "h2 collision lockout 'objects\\weapons\\rifle\\battle_rifle\\battle_rifle'",
+        "h2 collision lockout 'objects\\weapons\\rifle\\battle_rifle\\battle_rifle' --group phmo --obj /tmp/wh.obj",
+        "h2 collision --all all",
+    ],
+    see: &["docs/formats/tags/collision.md"],
+};
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
@@ -37,17 +60,16 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
                 ))
             }
             "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit()
             }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
     match (all, positional.as_slice()) {
         (true, [map]) if obj.is_none() => validate_all(map, disc),
         (false, [map, tag]) => one(map, tag, group, obj, force, disc),
-        _ => bail!("{USAGE}"),
+        _ => Err(HELP.error("expected MAP and TAG, or --all <MAP|all> (without --obj)")),
     }
 }
 
@@ -323,6 +345,11 @@ fn validate_all(name: &str, disc: Option<PathBuf>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::run;
 
     #[test]

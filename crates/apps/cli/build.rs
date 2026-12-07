@@ -72,6 +72,104 @@ fn usage(text: &str, fragment: Option<&str>, forms: &mut Forms) {
     }
 }
 
+/// The strings of `&["a", "b"]`.
+fn strings(expr: &Expr) -> Vec<String> {
+    let Expr::Reference(r) = expr else {
+        return Vec::new();
+    };
+    let Expr::Array(a) = &*r.expr else {
+        return Vec::new();
+    };
+    a.elems.iter().filter_map(literal).collect()
+}
+
+/// The first strings of the rows of `&[("a", "b"), ...]`.
+fn first_of_rows(expr: &Expr) -> Vec<String> {
+    let Expr::Reference(r) = expr else {
+        return Vec::new();
+    };
+    let Expr::Array(a) = &*r.expr else {
+        return Vec::new();
+    };
+    a.elems
+        .iter()
+        .filter_map(|e| match e {
+            Expr::Tuple(t) => t.elems.first().and_then(literal),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A usage line without its `[OPTIONS]`-style placeholders (brackets that
+/// hold only capital words): the flags come from the parser's own arms.
+fn without_placeholders(line: &str) -> String {
+    let mut out = String::new();
+    let mut rest = line;
+    while let Some(open) = rest.find('[') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open..];
+        match after.find(']') {
+            Some(close)
+                if after[1..close]
+                    .chars()
+                    .all(|c| c.is_ascii_uppercase() || c == ' ') =>
+            {
+                rest = &after[close + 1..];
+            }
+            _ => {
+                out.push('[');
+                rest = &after[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The forms of a `static HELP: Help = Help { .. }`: its usage lines, and
+/// `<name> <verb>` for each verb of its `commands` rows.
+fn help_forms(expr: &Expr, forms: &mut Forms) {
+    let Expr::Struct(st) = expr else { return };
+    let field = |name: &str| {
+        st.fields.iter().find_map(|f| match &f.member {
+            syn::Member::Named(n) if n == name => Some(&f.expr),
+            _ => None,
+        })
+    };
+    let mut text = String::new();
+    for line in field("usage").map(strings).unwrap_or_default() {
+        text.push_str(&without_placeholders(&line));
+        text.push('\n');
+    }
+    if let Some(name) = field("name").and_then(literal) {
+        // The `commands` rows and the rows of the other tables that start
+        // with a lowercase word are `<name> <row>` forms (`agent edit set <TAG>`).
+        let mut rows = field("commands").map(first_of_rows).unwrap_or_default();
+        if let Some(Expr::Reference(r)) = field("sections")
+            && let Expr::Array(tables) = &*r.expr
+        {
+            for table in &tables.elems {
+                if let Expr::Tuple(t) = table
+                    && let Some(rows_expr) = t.elems.get(1)
+                {
+                    rows.extend(first_of_rows(rows_expr));
+                }
+            }
+        }
+        for row in rows {
+            let verb = row.split_whitespace().next().unwrap_or("").trim_end_matches(',');
+            let is_verb = verb.starts_with(|c: char| c.is_ascii_lowercase())
+                && verb
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_".contains(c));
+            if is_verb {
+                text.push_str(&format!("{name} {}\n", row.trim_end_matches(',')));
+            }
+        }
+    }
+    usage(&text, None, forms);
+}
+
 fn items(path: &Path, list: &[Item], forms: &mut Forms, method_group: Option<&str>) {
     for item in list {
         match item {
@@ -84,6 +182,11 @@ fn items(path: &Path, list: &[Item], forms: &mut Forms, method_group: Option<&st
                         .map(|_| "agent");
                     usage(&s, fragment, forms);
                 }
+            }
+            Item::Static(st)
+                if matches!(&*st.ty, syn::Type::Path(t) if t.path.is_ident("Help")) =>
+            {
+                help_forms(&st.expr, forms);
             }
             Item::Const(c) if c.ident == "FORMS" || c.ident == "TOOLS" => {
                 let Expr::Reference(r) = &*c.expr else {
@@ -132,7 +235,7 @@ fn read(path: &Path, forms: &mut Forms, method_group: Option<&str>) {
         return;
     }
     let source = fs::read_to_string(path).unwrap();
-    if !["USAGE", "const FORMS:", "const TOOLS:", "pub mod method"]
+    if !["USAGE", ": Help = Help", "const FORMS:", "const TOOLS:", "pub mod method"]
         .iter()
         .any(|s| source.contains(s))
     {
@@ -174,6 +277,8 @@ fn main() {
             read(&path, &mut forms, None);
         }
     }
+    // `h2 lab` runs the h2-lab binary; its verbs' help tables hold the forms.
+    read(Path::new("../h2-lab/src"), &mut forms, None);
     read(Path::new("../../tools/perf-cli/src/usage.rs"), &mut forms, None);
     read(
         Path::new("../studio-proto/src/lib.rs"),
@@ -189,6 +294,8 @@ fn main() {
     let ast = syn::parse_file(&fs::read_to_string("src/main.rs").unwrap()).unwrap();
     let mut roots = completion_dispatch::roots(&ast);
     read(Path::new("src/tools.rs"), &mut roots, None);
+    // `h2 lab` is forwarded to h2-lab (tools.rs `LAB`); its forms come from that crate.
+    roots.insert("lab".to_owned());
     forms.retain(|form| {
         form.split_whitespace()
             .next()

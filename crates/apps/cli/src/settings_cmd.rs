@@ -6,22 +6,40 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use boot::setting_defs::defs;
+use cli_help::Help;
 use settings::{Apply, Def, Flag, Kind, Store, Tier};
 
-const USAGE: &str = "usage:
-  h2 settings [--data DIR] list [--all]
-  h2 settings [--data DIR] get KEY
-  h2 settings [--data DIR] set KEY VALUE   (or KEY=VALUE)
-
-Our settings (not the game's own), saved in <data>/settings.toml; --data
-defaults to the data root, as for `h2 play`. `list` shows each value
-in effect for an `h2 play` started from this shell and where it comes from:
-flag, environment, settings file or default. --all adds advanced and
-diagnostic settings. `set` validates and writes the file, keeping every
-other key; a variable set in this environment still wins at launch, and
-`h2 play --set KEY=VALUE` sets one for a single run.";
+static HELP: Help = Help {
+    name: "h2 settings",
+    usage: &[
+        "h2 settings [--data <PATH>] list [--all]",
+        "h2 settings [--data <PATH>] get KEY",
+        "h2 settings [--data <PATH>] set KEY VALUE",
+        "h2 settings [--data <PATH>] set KEY=VALUE",
+    ],
+    summary: "List, read and write our settings, saved in <data>/settings.toml.",
+    commands: &[
+        ("list", "each value in effect for `h2 play` from this shell, and where it comes from"),
+        ("get KEY", "one setting: its value, help, accepted values and environment variable"),
+        ("set KEY VALUE", "validate and write the value, keeping every other key"),
+    ],
+    options: &[
+        ("--data <PATH>", "the data root (default: the data root of `h2 play`)"),
+        ("--all", "list: add advanced and diagnostic settings"),
+    ],
+    sections: &[(
+        "NOTES",
+        &[
+            ("sources", "a value comes from a flag, the environment, the settings file or its default"),
+            ("environment", "a variable set in this shell still wins at launch after `set`"),
+            ("one run", "`h2 play --set KEY=VALUE` sets one for a single run"),
+        ],
+    )],
+    examples: &["h2 settings list", "h2 settings get graphics.fov", "h2 settings set graphics.fov 90", "h2 settings list --all"],
+    see: &["docs/formats/settings/settings-menu.md"],
+};
 
 /// `--set KEY=VALUE` from `h2 play`: refused when the key is not one of
 /// ours or the value is not one it can hold.
@@ -50,8 +68,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let mut it = args.into_iter();
     while let Some(a) = it.next() {
         match a.as_str() {
-            "--data" => data = PathBuf::from(it.next().context("--data needs a value")?),
-            "-h" | "--help" => bail!("{USAGE}"),
+            "--data" => data = PathBuf::from(it.next().ok_or_else(|| HELP.error("--data needs a value"))?),
+            "-h" | "--help" => HELP.exit(),
             _ => rest.push(a),
         }
     }
@@ -101,7 +119,8 @@ fn command(data: &Path, args: &[String], env: &dyn Fn(&str) -> Option<String>) -
             let (key, text) = kv.split_once('=').unwrap_or((kv, ""));
             set(&path, key, text, env, &mut out)?
         }
-        _ => bail!("{USAGE}"),
+        [flag, ..] if flag.starts_with('-') => return Err(HELP.unknown(flag)),
+        _ => return Err(HELP.error("expected `list`, `get KEY` or `set KEY VALUE`")),
     }
     Ok(out)
 }
@@ -172,6 +191,11 @@ fn values(def: &Def) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 
     /// Every `--set` the bots test passes the game, for a plain run and a
     /// clankermatch, is a setting the game accepts.

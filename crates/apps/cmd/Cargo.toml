@@ -7,6 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# The one help format (docs/apps/cli/help.md).
+cli-help = { path = "../cli-help" }
 # The default disc, opening it and its maps, and no-clobber output: `crate::default_disc` and its siblings.
 cli-common = { path = "../cli-common", optional = true }
 mem-watch.workspace = true

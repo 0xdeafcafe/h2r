@@ -20,31 +20,48 @@ use std::time::{Duration, Instant};
 
 use agent_proto::{CallError, Client};
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use h1_map::H1Map;
 use serde_json::{Value, json};
 use studio_proto::method as m;
 use workspace::card::{self, CardCamera, LevelKind, Spawn};
 
-pub const USAGE: &str = "usage: h2 h1 cards [--only LEVEL]... [--data DIR] [--socket PATH]
-       h2 h1 cards --init <halo1.iso | map.map>... [--to DIR] [--force]
-
-Renders each Halo 1 level's menu picture from its card camera
-(content/halo1/cards/<level>.card.yaml, docs/games/h1/level-cards.md):
-Studio builds the level from the tag store (<data>/tags) under its native
-sandbox and draws the camera at 880x828, the level alone. The picture goes
-to <data>/campaigns/halo1/cards/<level>.png for a campaign level, and for
-a multiplayer map to preview.png in its store level's folder
-(<data>/tags/halo1/levels/<map>/), which the map list shows. A level the store lacks is skipped and said.
-
-Studio runs headless (h2-editor --serve, beside this h2 or on PATH) unless
---socket names a running one. With no GPU adapter the run fails naming it:
-nothing else stands in for the picture. `h2 import halo1` runs this after
-it imports.
-
---init writes a card for each level of the sources (a Halo 1 disc, or
-.map files) that has none in --to (default content/halo1/cards of this
-checkout), from its player spawns and BSP bounds; --force writes every
-one again.";
+pub static HELP: Help = Help {
+    name: "h2 h1 cards",
+    usage: &[
+        "h2 h1 cards [--only LEVEL]... [--data DIR] [--socket PATH]",
+        "h2 h1 cards --init ISO|MAP... [--to DIR] [--force]",
+    ],
+    summary: "Render each Halo 1 level's menu picture from its card camera.",
+    commands: &[],
+    options: &[
+        ("--only <LEVEL>", "render only this level; repeatable"),
+        ("--data <DIR>", "the data root holding the tag store (default: h2's)"),
+        ("--socket <PATH>", "use a running Studio instead of starting one headless"),
+        ("--init", "write the cards the given levels lack, from their spawns and BSP bounds"),
+        ("--to <DIR>", "with --init: where the cards go (default: content/halo1/cards)"),
+        ("--force", "with --init: write every card again"),
+    ],
+    sections: &[
+        (
+            "WHERE PICTURES GO",
+            &[
+                ("campaign level", "<data>/campaigns/halo1/cards/<level>.png"),
+                ("multiplayer map", "preview.png in its folder under <data>/tags/halo1/levels/"),
+            ],
+        ),
+        (
+            "NOTES",
+            &[
+                ("size", "880x828, the level alone"),
+                ("no GPU", "the run fails naming it; no other picture stands in"),
+                ("missing level", "a level the store lacks is skipped and said"),
+            ],
+        ),
+    ],
+    examples: &["h2 h1 cards", "h2 h1 cards --only a30", "h2 h1 cards --init disc/halo1.iso"],
+    see: &["docs/games/h1/level-cards.md"],
+};
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Args {
@@ -86,10 +103,9 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
 /// `h2 h1 cards ...`.
 pub fn run(args: &[String]) -> Result<()> {
     if args.iter().any(|a| a == "-h" || a == "--help") {
-        println!("{USAGE}");
-        return Ok(());
+        HELP.exit();
     }
-    let a = parse(args).map_err(|e| anyhow::anyhow!("{e}\n\n{USAGE}"))?;
+    let a = parse(args).map_err(|e| crate::h1_cmd::parse_failed(&HELP, e))?;
     if !a.init.is_empty() {
         let to = a
             .to
@@ -343,6 +359,12 @@ pub fn init(sources_: &[PathBuf], to: &Path, force: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // --serve starts the editor binary the cards talk to; it is not a flag of this command.
+        cli_help::assert_help_documented!(super::HELP, &["--serve"]);
+    }
+
     use super::*;
 
     fn words(s: &str) -> Vec<String> {

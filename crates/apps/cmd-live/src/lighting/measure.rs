@@ -4,15 +4,22 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use level_packs::lightmap_bundle::{Bundle, EXTENSION, measure};
 
-const USAGE: &str = "usage: h2 lighting measure [PATH...] [--pages] [--tsv FILE]
-
-Reads each .h2lm bundle under the PATHs (a file, or a directory searched
-below), prints its populated texels, the rectangle that holds them, and the
-sun's share of the flat-normal light. It writes nothing but --tsv's file.
-With no PATH, the lightmaps directory of the game's data root. --pages adds
-a line a page.";
+static HELP: Help = Help {
+    name: "h2 lighting measure",
+    usage: &["h2 lighting measure [PATH...] [--pages] [--tsv FILE]"],
+    summary: "Print the populated texels and sun share of each baked lightmap bundle, read-only.",
+    commands: &[],
+    options: &[
+        ("--pages", "add a line for each page"),
+        ("--tsv <FILE>", "also write the counts as a TSV table"),
+    ],
+    sections: &[("ARGUMENTS", &[("PATH", "a .h2lm file or a folder (default: the data root's lightmaps)")])],
+    examples: &["h2 lighting measure", "h2 lighting measure --pages ~/lightmaps/lockout.h2lm", "h2 lighting measure --tsv /tmp/measure.tsv"],
+    see: &["docs/engine/native-render/lighting/lighting-tiers.md"],
+};
 
 /// Every `.h2lm` file under `path`, sorted.
 fn bundles(path: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
@@ -39,12 +46,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--help" | "-h" => {
-                println!("{USAGE}");
-                return Ok(());
+                HELP.exit();
             }
             "--pages" => pages = true,
-            "--tsv" => tsv = Some(args.next().context(USAGE)?.into()),
-            _ if a.starts_with("--") => bail!("unknown option {a}\n{USAGE}"),
+            "--tsv" => tsv = Some(args.next().ok_or_else(|| HELP.error("--tsv needs a file"))?.into()),
+            _ if a.starts_with('-') => return Err(HELP.unknown(&a)),
             _ => paths.push(PathBuf::from(a)),
         }
     }
@@ -75,4 +81,12 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         std::fs::write(&t, rows.join("\n") + "\n").with_context(|| format!("writing {}", t.display()))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
 }

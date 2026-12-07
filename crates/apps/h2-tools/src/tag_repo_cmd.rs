@@ -7,6 +7,7 @@ use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use map::{FourCC, Map, ResourceFile};
 use tag_repo_build::catalogue::{self, Variants};
 use tag_repo_build::extract::MapWork;
@@ -17,60 +18,135 @@ use tags::schema::Schema;
 
 use crate::safe_out::{self, OutDir};
 
-const USAGE: &str = "usage:
-  h2 tags extract [disc.iso|file.map|MAPPACK_DIR ...] [--out REPO] [--mappack mappack.iso|DIR] [--h2x DIR|--no-h2x] [--maps a,b] [--verify] [--update]
-      every tag of every map into REPO (one file per tag, raw by hash);
-      identical tags are stored once, others as variants (see the report).
-      A folder is the Halo 2 Multiplayer Map Pack (an extracted disc, or its
-      dlc folder), as is --mappack's image or folder: its maps go into the
-      same REPO after the disc's, each with its own manifest and marked
-      `mappack` in REPO/extract.toml, and read the disc's shared caches.
-      The Xbox-format maps in a folder (--h2x DIR; by default `h2x/` beside
-      the disc image, or $H2_H2X_DIR; --no-h2x or H2_H2X=0 leaves them out)
-      go in the same way, marked `h2x`
-      REPO/extract.toml records the map files, the extractor version and
-      each group's layout hash; --update extracts only what moved (a new
-      or changed map, a map an interrupted run did not finish, the groups
-      whose layout changed) and does nothing when nothing did
-  h2 tags build REPO SCENARIO --out FILE.map [--map NAME] [--compare disc.iso] [--onto disc.iso] [--sandbox ID [--sandboxes DIR]] [--force]
-      the map of SCENARIO (e.g. scenarios\\multi\\lockout\\lockout) from REPO
-      alone, by closure from the scenario and the globals; header values,
-      variants and the low-detail region come from map NAME's manifest
-      (default: the map whose scenario it is); --compare reads the result
-      back and compares every tag with the disc's map; --onto keeps the
-      disc map's file, BSP regions and the tags the repository cannot give
-      exactly, and builds every other tag from REPO (a safer load test);
-      --sandbox ID builds the level for that sandbox from REPO's store (a
-      Halo 1 level from its entry; `native` is the level's own game):
-      objects, characters, the player and the globals' lists swap to the
-      sandbox's rows, and the sound gestalt, locale and sky scale are made
-      for the build; --sandboxes DIR holds the *.sandbox.yaml files (default:
-      content/core/sandboxes and content/halo1/sandboxes found upward)
-  h2 tags reassemble [--repo REPO] MAP --out FILE.map [--force]
-      the map file from REPO's skeleton and extent table, byte for byte
-  h2 tags reassemble [--repo REPO] --all [--compare disc.iso]
-      every map REPO records: reassembled and its SHA-256 checked against
-      REPO/extract.toml and, with --compare, against the disc's own file;
-      then the store's size by part. Fails when a map differs, has no
-      skeleton, or (with --compare) a disc map is not in REPO.
-  h2 tags catalogue [--repo REPO] [--force]
-      REPO's asset catalogue (assets.idx): built from the manifests and
-      written when missing or stale (--force: always), then one line per
-      group that has variants: the keys, the files and the variant
-      readings as the store keeps them, and the assets by asset hash
-      after the normal forms (docs/tools/workspace/asset-store.md, 'Normal forms')
-  h2 tags import FILE --into PACKAGE|TREE [--tag PATH] [--class CLASS] [--json]
-      a WAV (as a snd!) or a PNG (as a bitm) into a package, by the
-      importer its extension names (docs/tools/workspace/tag-workspace.md,
-      'Authoring and importing'): the file is checked as the build will
-      read it, copied under sounds/ or bitmaps/, and added as a package
-      item that writes the tag, the lock following. PACKAGE is a package
-      directory, or the id of one under <data>/packages/; a tag repository
-      is refused by name: these tags have no loose form (a sound's rows
-      join the map's gestalt, a bitmap's pixels are raw resources) so the
-      package's build writes them. --tag defaults to sounds\\<name> or
-      bitmaps\\<name>; --class is a sound class name or number (default ui)
-  REPO defaults to <data>/tags (extract's --out too)";
+pub(crate) static HELP_EXTRACT: Help = Help {
+    name: "h2 tags extract",
+    usage: &["h2 tags extract [INPUT...] [--out <REPO>] [OPTIONS]"],
+    summary: "Write every tag of every map into a tag repository, one file per tag.",
+    commands: &[],
+    options: &[
+        ("--out <REPO>", "the repository to write (default: <data>/tags)"),
+        ("--mappack <PATH>", "also extract the Map Pack, an image or a folder; repeats"),
+        ("--h2x <DIR>", "also extract the Xbox-format maps in DIR; repeats"),
+        ("--no-h2x", "leave out the Xbox-format maps"),
+        ("--maps <A,B>", "only these maps"),
+        ("--update", "extract only what moved; do nothing if nothing did"),
+        ("--verify", "read each stored tag back and compare it"),
+    ],
+    sections: &[
+        (
+            "INPUT",
+            &[
+                ("disc.iso, file.map", "the disc or a map to extract (default: the default disc)"),
+                ("MAPPACK_DIR", "a folder is the Halo 2 Multiplayer Map Pack"),
+            ],
+        ),
+        (
+            "ENVIRONMENT",
+            &[
+                ("H2_H2X_DIR", "the Xbox-format maps (default: h2x/ beside the disc image)"),
+                ("H2_H2X=0", "leave out the Xbox-format maps"),
+            ],
+        ),
+    ],
+    examples: &[
+        "h2 tags extract",
+        "h2 tags extract disc/halo2.iso --out /tmp/tags --maps lockout,zanzibar",
+        "h2 tags extract --update",
+    ],
+    see: &["docs/formats/tags/tag-repo.md"],
+};
+
+pub(crate) static HELP_BUILD: Help = Help {
+    name: "h2 tags build",
+    usage: &[
+        "h2 tags build REPO SCENARIO --out <FILE> [OPTIONS]",
+        "h2 tags build --project <FILE> [OPTIONS]",
+    ],
+    summary: "Build a map file from a tag repository alone, by closure from its scenario.",
+    commands: &[],
+    options: &[
+        ("--out <FILE>", "the map to write (required)"),
+        ("--map <NAME>", "the map whose manifest gives the header values (default: the scenario's own)"),
+        ("--compare <DISC>", "read the result back and compare every tag with the disc's map"),
+        ("--onto <DISC>", "keep the disc map's file, BSP regions and inexact tags; build the rest"),
+        ("--sandbox <ID>", "build the level for that sandbox from the store (`native`: its own game)"),
+        ("--sandboxes <DIR>", "the *.sandbox.yaml files (default: found upward from here)"),
+        ("--force", "overwrite an existing output"),
+        ("--project <FILE>", "build a map.toml instead (see h2 tags build --project --help)"),
+    ],
+    sections: &[],
+    examples: &[
+        r"h2 tags build /tmp/tags scenarios\multi\lockout\lockout --out /tmp/lockout.map",
+        r"h2 tags build /tmp/tags scenarios\multi\lockout\lockout --out /tmp/l.map --compare disc/halo2.iso",
+    ],
+    see: &["docs/formats/tags/tag-repo.md"],
+};
+
+pub(crate) static HELP_BUILD_PROJECT: Help = Help {
+    name: "h2 tags build --project",
+    usage: &["h2 tags build --project <FILE> [--disc <ISO> | --repo <DIR>] [OPTIONS]"],
+    summary: "Build the map a map.toml names over its base map and write it as a map package.",
+    commands: &[],
+    options: &[
+        ("--project <FILE>", "the map.toml (e.g. content/stage/map.toml) (required)"),
+        ("--disc <ISO>", "read the base map from this disc (default: the default disc)"),
+        ("--repo <DIR>", "read the base map from a tag tree `h2 tags extract` wrote"),
+        ("--data <DIR>", "where the map package <data>/maps/<name>/ goes (default: the data folder)"),
+        ("--out <FILE>", "also write the map alone"),
+        ("--report <FILE>", "write the build report as JSON"),
+        ("--force", "overwrite existing output"),
+    ],
+    sections: &[],
+    examples: &["h2 tags build --project content/stage/map.toml", "h2 tags build --project content/stage/map.toml --out /tmp/stage.map"],
+    see: &["docs/apps/studio/content-stage.md"],
+};
+
+pub(crate) static HELP_REASSEMBLE: Help = Help {
+    name: "h2 tags reassemble",
+    usage: &["h2 tags reassemble [--repo <REPO>] MAP --out <FILE>", "h2 tags reassemble [--repo <REPO>] --all [--compare <DISC>]"],
+    summary: "Rebuild a map file from the repository, byte for byte, or check every map.",
+    commands: &[],
+    options: &[
+        ("--repo <REPO>", "the repository (default: <data>/tags)"),
+        ("-o, --out <FILE>", "the map to write (one map only)"),
+        ("--all", "reassemble every map the repository records and check its SHA-256"),
+        ("--compare <DISC>", "with --all, also check against the disc's own files"),
+        ("--force", "overwrite an existing output"),
+    ],
+    sections: &[("EXIT STATUS", &[("1", "a map differs, has no skeleton, or (--compare) is not in the repository")])],
+    examples: &["h2 tags reassemble lockout --out /tmp/lockout.map", "h2 tags reassemble --all --compare disc/halo2.iso"],
+    see: &["docs/formats/tags/tag-repo.md"],
+};
+
+pub(crate) static HELP_CATALOGUE: Help = Help {
+    name: "h2 tags catalogue",
+    usage: &["h2 tags catalogue [--repo <REPO>] [--force]"],
+    summary: "Build the repository's asset catalogue and list each group that has variants.",
+    commands: &[],
+    options: &[
+        ("--repo <REPO>", "the repository (default: <data>/tags)"),
+        ("--force", "rebuild assets.idx even when it is current"),
+    ],
+    sections: &[],
+    examples: &["h2 tags catalogue", "h2 tags catalogue --repo /tmp/tags --force"],
+    see: &["docs/tools/workspace/asset-store.md"],
+};
+
+pub(crate) static HELP_IMPORT: Help = Help {
+    name: "h2 tags import",
+    usage: &["h2 tags import FILE --into <PACKAGE> [--tag <PATH>] [--class <CLASS>] [--json]"],
+    summary: "Import a WAV (as a snd!) or a PNG (as a bitm) into a package as an item that writes the tag.",
+    commands: &[],
+    options: &[
+        ("--into <PACKAGE>", "a package folder, or the id of one under <data>/packages/ (required)"),
+        ("--tag <PATH>", "the tag path (default: sounds\\<name> or bitmaps\\<name>)"),
+        ("--class <CLASS>", "a sound's class name or number (default ui)"),
+        ("--json", "print the result as JSON"),
+    ],
+    sections: &[],
+    examples: &["h2 tags import beep.wav --into content/mypack", "h2 tags import logo.png --into mypack --tag bitmaps\\logo"],
+    see: &["docs/tools/workspace/tag-workspace.md"],
+};
 
 type DiscMap = Map<BufReader<File>>;
 
@@ -89,7 +165,7 @@ pub(crate) fn run(args: Vec<String>) -> Result<()> {
         Some("reassemble") => reassemble(&args[1..]),
         Some("catalogue") => catalogue_cmd(&args[1..]),
         Some("import") => import_cmd(&args[1..]),
-        _ => bail!("{USAGE}"),
+        _ => Err(crate::maps::HELP_TAGS.error("expected a tags command")),
     }
 }
 
@@ -302,10 +378,10 @@ fn extract(args: &[String]) -> Result<()> {
             "--verify" => verify = true,
             "--update" => only_moved = true,
             "-h" | "--help" => {
-                println!("{USAGE}");
+                print!("{}", HELP_EXTRACT.render());
                 return Ok(());
             }
-            a if a.starts_with('-') => bail!("unknown option {a}\n{USAGE}"),
+            a if a.starts_with('-') => return Err(HELP_EXTRACT.unknown(a)),
             // A folder is the Map Pack (the disc's own inputs are images and
             // map files); its maps read the disc's shared caches.
             a if Path::new(a).is_dir() => packs.push(PathBuf::from(a)),
@@ -545,17 +621,17 @@ fn build(args: &[String]) -> Result<()> {
             "--onto" => onto = Some(PathBuf::from(it.next().context("--onto needs a disc")?)),
             "--force" => force = true,
             "-h" | "--help" => {
-                println!("{USAGE}");
+                print!("{}", HELP_BUILD.render());
                 return Ok(());
             }
-            a if a.starts_with('-') => bail!("unknown option {a}\n{USAGE}"),
+            a if a.starts_with('-') => return Err(HELP_BUILD.unknown(a)),
             a => positional.push(a.to_owned()),
         }
     }
     let [repo_dir, scenario] = positional.as_slice() else {
-        bail!("{USAGE}");
+        return Err(HELP_BUILD.error("expected a REPO and a SCENARIO"));
     };
-    let out = out.context(format!("--out is required\n{USAGE}"))?;
+    let out = out.ok_or_else(|| HELP_BUILD.error("--out is required"))?;
     let repo_dir = Path::new(repo_dir);
     let started = std::time::Instant::now();
     if let Some(id) = sandbox {
@@ -748,15 +824,6 @@ fn build_onto(
     Ok(())
 }
 
-const PROJECT_USAGE: &str = "usage:
-  h2 tags build --project FILE [--disc ISO | --repo DIR] [--data DIR] [--out FILE.map] [--report FILE.json] [--force]
-      the map a map.toml names (content/stage/map.toml: the content
-      stage, docs/apps/studio/content-stage.md), built fresh over its base map,
-      read from the disc (default: the default disc) or from a tag tree
-      `h2 tags extract` wrote (--repo); written as the map package
-      <data>/maps/<name>/ (default <data>: the user's data directory),
-      with --out also as a lone map and --report the build report";
-
 /// `--project`: the content stage over its base (`content_kit::stage::map`).
 fn build_project(args: &[String]) -> Result<()> {
     let mut project = None;
@@ -782,15 +849,15 @@ fn build_project(args: &[String]) -> Result<()> {
             "--report" => report = Some(path("a file")?),
             "--force" => force = true,
             "-h" | "--help" => {
-                println!("{PROJECT_USAGE}");
+                print!("{}", HELP_BUILD_PROJECT.render());
                 return Ok(());
             }
-            a => bail!("unknown argument {a}\n{PROJECT_USAGE}"),
+            a => return Err(HELP_BUILD_PROJECT.unknown(a)),
         }
     }
-    let project_path = project.context(format!("--project needs a file\n{PROJECT_USAGE}"))?;
+    let project_path = project.ok_or_else(|| HELP_BUILD_PROJECT.error("--project needs a file"))?;
     if disc.is_some() && repo_dir.is_some() {
-        bail!("give --disc or --repo, not both\n{PROJECT_USAGE}");
+        return Err(HELP_BUILD_PROJECT.error("give --disc or --repo, not both"));
     }
     let text = std::fs::read_to_string(&project_path)
         .with_context(|| format!("reading {}", project_path.display()))?;
@@ -908,10 +975,10 @@ fn reassemble(args: &[String]) -> Result<()> {
             "--all" => all = true,
             "--force" => force = true,
             "-h" | "--help" => {
-                println!("{USAGE}");
+                print!("{}", HELP_REASSEMBLE.render());
                 return Ok(());
             }
-            a if a.starts_with('-') => bail!("unknown option {a}\n{USAGE}"),
+            a if a.starts_with('-') => return Err(HELP_REASSEMBLE.unknown(a)),
             a => maps.push(a.trim_end_matches(".map").to_owned()),
         }
     }
@@ -920,9 +987,9 @@ fn reassemble(args: &[String]) -> Result<()> {
     let record = repo.extract_record()?;
     if !all {
         let [map] = maps.as_slice() else {
-            bail!("name one map, or --all\n{USAGE}");
+            return Err(HELP_REASSEMBLE.error("name one map, or --all"));
         };
-        let out = out.context(format!("--out is required for one map\n{USAGE}"))?;
+        let out = out.ok_or_else(|| HELP_REASSEMBLE.error("--out is required for one map"))?;
         let mut bytes = Vec::new();
         let hash = repo.reassemble(map, &mut bytes)?;
         let name = out
@@ -952,7 +1019,7 @@ fn reassemble(args: &[String]) -> Result<()> {
         return Ok(());
     }
     if out.is_some() || !maps.is_empty() {
-        bail!("--all takes no map and no --out\n{USAGE}");
+        return Err(HELP_REASSEMBLE.error("--all takes no map and no --out"));
     }
     let record = record.context(format!(
         "{} has no {EXTRACT_FILE}: extract first",
@@ -1068,11 +1135,11 @@ fn catalogue_cmd(args: &[String]) -> Result<()> {
             }
             "--force" => force = true,
             "-h" | "--help" => {
-                println!("{USAGE}");
+                print!("{}", HELP_CATALOGUE.render());
                 return Ok(());
             }
-            a if a.starts_with('-') => bail!("unknown option {a}\n{USAGE}"),
-            a => bail!("catalogue takes no map name ({a})\n{USAGE}"),
+            a if a.starts_with('-') => return Err(HELP_CATALOGUE.unknown(a)),
+            a => return Err(HELP_CATALOGUE.error(format!("catalogue takes no map name ({a})"))),
         }
     }
     let repo_dir = repo_dir.unwrap_or_else(|| content::store::default_data_root().join("tags"));
@@ -1163,16 +1230,16 @@ fn import_cmd(args: &[String]) -> Result<()> {
             "--class" => class = Some(it.next().context("--class needs a sound class")?.clone()),
             "--json" => json = true,
             "-h" | "--help" => {
-                println!("{USAGE}");
+                print!("{}", HELP_IMPORT.render());
                 return Ok(());
             }
-            a if a.starts_with('-') => bail!("unknown option {a}\n{USAGE}"),
+            a if a.starts_with('-') => return Err(HELP_IMPORT.unknown(a)),
             a if file.is_none() => file = Some(PathBuf::from(a)),
-            a => bail!("import takes one file ({a} is a second)\n{USAGE}"),
+            a => return Err(HELP_IMPORT.error(format!("import takes one file ({a} is a second)"))),
         }
     }
-    let file = file.with_context(|| format!("import needs a file\n{USAGE}"))?;
-    let into = into.with_context(|| format!("import needs --into\n{USAGE}"))?;
+    let file = file.ok_or_else(|| HELP_IMPORT.error("import needs a file"))?;
+    let into = into.ok_or_else(|| HELP_IMPORT.error("import needs --into"))?;
     let importer = importer::importer_for(&file).with_context(|| {
         format!(
             "{}: no importer reads this kind of file (a .wav or a .png)",
@@ -1235,6 +1302,11 @@ fn import_cmd(args: &[String]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!([super::HELP_EXTRACT, super::HELP_BUILD, super::HELP_BUILD_PROJECT, super::HELP_REASSEMBLE, super::HELP_CATALOGUE, super::HELP_IMPORT], &[]);
+    }
+
     use super::*;
 
     #[test]
@@ -1245,9 +1317,8 @@ mod tests {
             out_or_default(None),
             content::store::default_data_root().join("tags")
         );
-        // The usage no longer calls --out required.
-        assert!(!USAGE.contains("--out is required"));
-        assert!(USAGE.contains("[--out REPO]"));
+        // --out is optional for extract.
+        assert!(HELP_EXTRACT.usage[0].contains("[--out <REPO>]"));
     }
 
     fn tmp(tag: &str) -> PathBuf {

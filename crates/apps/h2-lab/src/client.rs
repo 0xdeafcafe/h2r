@@ -8,11 +8,326 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context, Result, bail, ensure};
+use cli_help::{Help, Row};
 use serde_json::{Value, json};
 
 use super::proto::{self, BuildSpec, RunReq, SimReq};
 use super::transfer::Artifacts;
-use super::{USAGE, buildtime, default_socket, discovery, forensics, lan, simbench, transfer, watch};
+use super::{HELP, buildtime, default_socket, discovery, forensics, lan, simbench, transfer, watch};
+
+/// The flags every client command takes (see `remote`).
+pub(crate) const CONNECT: &[Row] = &[
+    ("--host <NAME|IP[:PORT]|local>", "the lab host: a Bonjour name, an address, or this Mac (default: $H2_LAB_HOST)"),
+    ("--socket <PATH>", "with --host local, the host's socket (default: $H2_LAB_SOCKET, else the cache's lab.sock)"),
+];
+
+/// Which commit a run or build uses (see `Source`).
+pub(crate) const SOURCE: &[Row] = &[
+    ("--branch <NAME>", "build this branch, synced first (default: this checkout's branch)"),
+    ("--rev <REV>", "build this commit, which the host already has"),
+    ("--current", "run the host's own h2 and image as they are"),
+    ("--no-sync", "use the host's last synced lab/<branch> without syncing"),
+];
+
+/// What a build is made with.
+pub(crate) const BUILD: &[Row] = &[
+    ("--feature <F>", "a cargo feature to build with (repeatable)"),
+    ("--build-env <KEY=VALUE>", "a build variable such as H2_OPT=2 (repeatable)"),
+];
+
+const PLAY: &[Row] = &[
+    ("--no-audio", "no sound"),
+    ("--no-gamepads", "ignore gamepads"),
+    ("--no-vsync", "do not wait for vertical sync"),
+    ("--unpaced", "run as fast as possible"),
+    ("--fullscreen", "fullscreen window"),
+    ("--nearest", "nearest-neighbour scaling"),
+    ("--no-watermark", "hide the development watermark"),
+    ("--no-mappack", "skip installing the map pack"),
+    ("--no-halo1", "skip Halo 1"),
+    ("--status", "print frame rates once a second"),
+    ("--offline", "no Live"),
+    ("--fps <N>", "frame rate: 30, 60, 120 or uncapped"),
+    ("--aspect <A>", "source, 4:3 or 16:9"),
+    ("--scaling <S>", "fit, integer or stretch"),
+    ("--icons <SET>", "button icons: auto, xbox, xbox360, playstation, keyboard or remote"),
+    ("--slices <N>", "stop after N slices"),
+    ("--transfers <N>", "transfers per slice"),
+    ("--set <KEY=VALUE>", "a setting for this run (repeatable)"),
+];
+
+pub(crate) static HELP_RUN: Help = Help {
+    name: "h2 lab run",
+    usage: &[
+        "h2 lab run --name <TEXT> [OPTIONS] [-- PLAY FLAGS]",
+        "h2 lab run --name <TEXT> --dedicated [OPTIONS]",
+        "h2 lab run --name <TEXT> --bots <N> --map <MAP> [OPTIONS]",
+    ],
+    summary: "Start a game on the lab host, building its image first unless cached, and print the job id.",
+    commands: &[],
+    options: &[
+        ("--name <TEXT>", "the job's label, up to 60 characters (required)"),
+        ("--level <MAP>", "the map to start"),
+        ("--difficulty <D>", "easy, normal, heroic or legendary"),
+        ("--frames <N>", "stop after N presents"),
+        ("--stats-from <N>", "report frame stats from present N"),
+        ("--no-stats", "do not write frames.csv"),
+        ("--replay <NAME>", "replay this recording's input"),
+        ("--record <NAME>", "record input into this recording"),
+        ("--film <NAME>", "record a film into the host's film library"),
+        ("--perf", "profile into the run's profile/ (builds with feature perf)"),
+        ("--env <KEY=VALUE>", "an environment variable for the game (repeatable)"),
+        ("--fresh-data", "an empty data folder for this run only"),
+        ("--own-data", "the host Mac's own data root, accounts and settings"),
+        ("--mem-limit <SIZE>", "cap the game's memory footprint (default: the host's)"),
+        ("--note <TEXT>", "a note kept in the run's metadata"),
+        ("--serve", "no frame limit; drive it with agent until stop (not with --wait)"),
+        ("--wait", "wait for the job, fetch it and print where it went"),
+        ("--to <DIR>", "with --wait, where to fetch (default: $RUSH_KEEP/lab, else ./lab)"),
+    ],
+    sections: &[
+        ("BUILD SOURCE", SOURCE),
+        ("BUILD", BUILD),
+        (
+            "DEDICATED HOST",
+            &[
+                ("--dedicated", "a headless System Link host until stop, driven by agent (not with --wait)"),
+                ("--host-bots", "let the host accept phantom bots"),
+                ("--map <MAP>", "open a lobby on this map"),
+                ("--variant <NAME>", "the lobby's game variant (needs --map; default Slayer)"),
+                ("--max-players <N>", "the lobby's player limit, 1 to 16 (default 8)"),
+                ("--base-port <PORT>", "XNet base UDP port (default 3174; never 3074-3080)"),
+            ],
+        ),
+        (
+            "BOT GAME",
+            &[
+                ("--bots <N>", "a rendered Clankers custom game with N bots, 1 to 15"),
+                ("--map <MAP>", "the map it plays (required)"),
+            ],
+        ),
+        ("PLAY FLAGS (after --)", PLAY),
+        ("CONNECTION", CONNECT),
+    ],
+    examples: &[
+        "h2 lab run --host mac --name smoke --level lockout --frames 600 --wait",
+        "h2 lab run --host mac --name film --level lockout --film demo --wait",
+        "h2 lab run --host mac --name lobby --dedicated --map lockout",
+        "h2 lab run --host mac --name bots --bots 7 --map lockout --serve",
+    ],
+    see: &["docs/apps/cli/lab-runs.md"],
+};
+
+pub(crate) static HELP_AGENT: Help = Help {
+    name: "h2 lab agent",
+    usage: &["h2 lab agent <ID|player> <METHOD> [JSON-PARAMS] [--timeout <S>] [--pid <N>] [--act]"],
+    summary: "Make one `h2 agent` call against a run's game, on the host.",
+    commands: &[],
+    options: &[
+        ("--timeout <S>", "seconds the call may take"),
+        ("--pid <N>", "with player, which game when several are open"),
+        ("--act", "with player, allow calls that claim or change the game"),
+    ],
+    sections: &[(
+        "ARGUMENTS",
+        &[
+            ("<ID|player>", "a run's job id, or player for the game the player started"),
+            ("<METHOD>", "an agent API method (`session.methods` lists them); `-` reads a script from stdin"),
+        ],
+    ), ("CONNECTION", CONNECT)],
+    examples: &[
+        "h2 lab agent --host mac 0003 session.methods",
+        "h2 lab agent --host mac player session.methods --pid 4242",
+    ],
+    see: &["docs/apps/cli/lab-runs.md"],
+};
+
+pub(crate) static HELP_BENCH: Help = Help {
+    name: "h2 lab bench",
+    usage: &["h2 lab bench --name <TEXT> --level <MAP> [OPTIONS] [-- PLAY FLAGS]"],
+    summary: "Run a level on the host, capture its ticks and print one summary line of the frame times.",
+    commands: &[],
+    options: &[
+        ("--name <TEXT>", "the job's label (required)"),
+        ("--level <MAP>", "the map to play (required)"),
+        ("--difficulty <D>", "easy, normal, heroic or legendary"),
+        ("--scale <N>", "render scale (sets H2_RENDER_SCALE)"),
+        ("--ticks <N>", "ticks to capture, 1 to 36000 (default 600)"),
+        ("--timeout <S>", "seconds to wait for gameplay (default 600)"),
+        ("--env <KEY=VALUE>", "an environment variable for the game (repeatable)"),
+        ("--fresh-data", "an empty data folder for this run only"),
+        ("--note <TEXT>", "a note kept in the run's metadata"),
+        ("--to <DIR>", "where to fetch the run (default: $RUSH_KEEP/lab, else ./lab)"),
+    ],
+    sections: &[
+        ("BUILD SOURCE", SOURCE),
+        ("BUILD", BUILD),
+        ("PLAY FLAGS (after --)", PLAY),
+        ("CONNECTION", CONNECT),
+    ],
+    examples: &[
+        "h2 lab bench --host mac --name base --level lockout",
+        "h2 lab bench --host mac --name scale2 --level lockout --scale 2 --ticks 1200",
+    ],
+    see: &["docs/apps/cli/lab-runs.md"],
+};
+
+pub(crate) static HELP_RECORD: Help = Help {
+    name: "h2 lab record",
+    usage: &["h2 lab record --name <TEXT> --level <MAP> [OPTIONS] [-- PLAY FLAGS]"],
+    summary: "Play a level with your input recorded, through the host when it runs, else directly.",
+    commands: &[],
+    options: &[
+        ("--name <TEXT>", "the job's label (required)"),
+        ("--level <MAP>", "the map to play (required)"),
+        ("--difficulty <D>", "easy, normal, heroic or legendary"),
+        ("--record <NAME>", "the recording's name (default: the job name)"),
+        ("--socket <PATH>", "the host's socket (default: $H2_LAB_SOCKET, else the cache's lab.sock)"),
+    ],
+    sections: &[
+        (
+            "WITH NO HOST RUNNING",
+            &[
+                ("--root <DIR>", "the lab root"),
+                ("--repo <DIR>", "the checkout to build from"),
+                ("--disc <ISO>", "the disc to play"),
+                ("--h2 <PATH>", "the h2 to play with"),
+                ("--out <DIR>", "the image folder"),
+                ("--data <DIR>", "the data root"),
+            ],
+        ),
+        ("PLAY FLAGS (after --)", PLAY),
+    ],
+    examples: &["h2 lab record --name lap --level lockout", "h2 lab record --name lap --level lockout --record lockout-lap"],
+    see: &["docs/apps/cli/lab-runs.md"],
+};
+
+pub(crate) static HELP_BUILD: Help = Help {
+    name: "h2 lab build",
+    usage: &["h2 lab build [--branch <NAME> | --rev <REV>] [OPTIONS]"],
+    summary: "Build a commit's image on the host without running it.",
+    commands: &[],
+    options: &[
+        ("--branch <NAME>", "build this branch, synced first (default: this checkout's branch)"),
+        ("--rev <REV>", "build this commit, which the host already has"),
+        ("--no-sync", "use the host's last synced lab/<branch> without syncing"),
+        ("--wait", "wait for the build to finish"),
+    ],
+    sections: &[("BUILD", BUILD), ("CONNECTION", CONNECT)],
+    examples: &["h2 lab build --host mac --wait", "h2 lab build --host mac --branch lane/x --feature perf"],
+    see: &["docs/apps/cli/lab.md"],
+};
+
+pub(crate) static HELP_WAIT: Help = Help {
+    name: "h2 lab wait",
+    usage: &["h2 lab wait <ID> [--timeout <SECONDS>]"],
+    summary: "Wait for a job to finish and print its state.",
+    commands: &[],
+    options: &[("--timeout <SECONDS>", "stop waiting after this long")],
+    sections: &[
+        ("EXIT STATUS", &[("0", "done or skipped"), ("1", "failed or stopped"), ("3", "still running")]),
+        ("CONNECTION", CONNECT),
+    ],
+    examples: &["h2 lab wait --host mac 0003", "h2 lab wait --host mac 0003 --timeout 600"],
+    see: &["docs/apps/cli/lab.md"],
+};
+
+pub(crate) static HELP_CLEAN: Help = Help {
+    name: "h2 lab clean",
+    usage: &["h2 lab clean [--all]"],
+    summary: "Free the host's disk: old runs, unused image folders, the object cache and the Cargo target.",
+    commands: &[],
+    options: &[("--all", "also empty the rest and the checkout")],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab clean --host mac", "h2 lab clean --host mac --all"],
+    see: &["docs/apps/cli/lab.md"],
+};
+
+pub(crate) static HELP_RUNS: Help = Help {
+    name: "h2 lab runs",
+    usage: &["h2 lab runs [--limit <N>] [--json]"],
+    summary: "List the host's recent jobs.",
+    commands: &[],
+    options: &[("--limit <N>", "how many jobs to list"), ("--json", "print the host's answer as JSON")],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab runs --host mac", "h2 lab runs --host mac --limit 5 --json"],
+    see: &["docs/apps/cli/lab.md"],
+};
+
+pub(crate) static HELP_LOGS: Help = Help {
+    name: "h2 lab logs",
+    usage: &["h2 lab logs <ID|current> [--follow]"],
+    summary: "Show recent output of one job or of the active job.",
+    commands: &[],
+    options: &[("--follow", "keep printing as the job writes")],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab logs --host mac current --follow", "h2 lab logs --host mac 0003"],
+    see: &["docs/apps/cli/lab.md"],
+};
+
+pub(crate) static HELP_FETCH: Help = Help {
+    name: "h2 lab fetch",
+    usage: &["h2 lab fetch <ID> [--to <DIR>]"],
+    summary: "Copy a job's runs/<id> folder here and print where it went.",
+    commands: &[],
+    options: &[("--to <DIR>", "where to copy (default: $RUSH_KEEP/lab, else ./lab)")],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab fetch --host mac 0003", "h2 lab fetch --host mac 0003 --to /tmp/lab"],
+    see: &["docs/apps/cli/lab.md"],
+};
+
+pub(crate) static HELP_MEM: Help = Help {
+    name: "h2 lab mem",
+    usage: &["h2 lab mem <ID> [--to <DIR>]"],
+    summary: "Fetch a job's memory evidence and print its largest growers.",
+    commands: &[],
+    options: &[("--to <DIR>", "where to copy (default: $RUSH_KEEP/lab, else ./lab)")],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab mem --host mac 0003"],
+    see: &["docs/apps/cli/lab.md"],
+};
+
+pub(crate) static HELP_PLAYER_DATA: Help = Help {
+    name: "h2 lab player-data",
+    usage: &["h2 lab player-data [--last <N>] [--to <DIR>]"],
+    summary: "Fetch the player's newest `h2 play` sessions from the host, with no consent, and print each headline.",
+    commands: &[],
+    options: &[
+        ("--last <N>", "how many sessions (default 3)"),
+        ("--to <DIR>", "where to copy (default: $RUSH_KEEP/lab/player, else ./lab/player)"),
+    ],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab player-data --host mac", "h2 lab player-data --host mac --last 1 --to /tmp/player"],
+    see: &["docs/apps/cli/lab-runs.md"],
+};
+
+pub(crate) static HELP_PUT: Help = Help {
+    name: "h2 lab put",
+    usage: &["h2 lab put <FILE> [--as <NAME>] [--level <MAP>] [--difficulty <D>] [--commit <SHA>] [--pgo]"],
+    summary: "Upload an input recording, or a PGO profile, to the host.",
+    commands: &[],
+    options: &[
+        ("--as <NAME>", "the name on the host (default: the file's name)"),
+        ("--level <MAP>", "the map the recording plays"),
+        ("--difficulty <D>", "the difficulty it plays"),
+        ("--commit <SHA>", "the commit it was recorded on"),
+        ("--pgo", "upload a PGO profile instead of a recording"),
+    ],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab put --host mac lap.bin --as lap --level lockout"],
+    see: &["docs/apps/cli/lab-runs.md"],
+};
+
+pub(crate) static HELP_SYNC: Help = Help {
+    name: "h2 lab sync",
+    usage: &["h2 lab sync [--branch <NAME>]..."],
+    summary: "Send branches to the host's checkout as lab/<name>.",
+    commands: &[],
+    options: &[("--branch <NAME>", "a branch to send (repeatable; default: this checkout's branch)")],
+    sections: &[("CONNECTION", CONNECT)],
+    examples: &["h2 lab sync --host mac", "h2 lab sync --host mac --branch lane/a --branch lane/b"],
+    see: &["docs/apps/cli/lab.md"],
+};
 
 enum Remote {
     Local(PathBuf),
@@ -182,7 +497,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         }
         "stop" => {
             let [id] = args.as_slice() else {
-                bail!("usage: h2 lab stop <id>")
+                return Err(HELP.error("stop needs one job id"))
             };
             print(&r.connect()?.call(json!({"cmd": "stop", "id": id}))?)
         }
@@ -190,7 +505,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             let all = match args.as_slice() {
                 [] => false,
                 [flag] if flag == "--all" => true,
-                _ => bail!("usage: h2 lab clean [--all]"),
+                _ => return Err(HELP_CLEAN.error("clean takes only --all")),
             };
             print(&r.connect()?.call(json!({"cmd": "clean", "all": all}))?)
         }
@@ -219,7 +534,7 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             while let Some(a) = it.next() {
                 match a.as_str() {
                     "--branch" => branches.push(it.next().context("--branch needs a name")?),
-                    _ => bail!("unexpected {a}\n\n{USAGE}"),
+                    _ => return Err(HELP_SYNC.unknown(&a)),
                 }
             }
             if branches.is_empty() {
@@ -230,13 +545,15 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
             }
             Ok(())
         }
-        _ => bail!("unknown lab command {cmd:?}\n\n{USAGE}"),
+        _ => Err(HELP.error(format!("unknown lab command {cmd:?}"))),
     }
 }
 
 fn no_more(args: &[String]) -> Result<()> {
-    ensure!(args.is_empty(), "unexpected {}\n\n{USAGE}", args.join(" "));
-    Ok(())
+    match args.first() {
+        None => Ok(()),
+        Some(arg) => Err(HELP.unknown(arg)),
+    }
 }
 
 fn print(v: &Value) -> Result<()> {
@@ -262,11 +579,11 @@ fn id_and_timeout(args: &[String]) -> Result<(String, Option<f64>)> {
                 )
             }
             _ if id.is_none() => id = Some(a.clone()),
-            _ => bail!("unexpected {a}"),
+            _ => return Err(HELP_WAIT.unknown(a)),
         }
     }
     Ok((
-        id.context("usage: h2 lab wait <id> [--timeout SECONDS]")?,
+        id.ok_or_else(|| HELP_WAIT.error("wait needs a job id"))?,
         timeout,
     ))
 }
@@ -430,7 +747,7 @@ fn parse_run_args(args: Vec<String>) -> Result<RunArgs> {
             "--wait" => wait = true,
             "--to" => to = Some(PathBuf::from(val()?)),
             "--" => req.args.extend(it.by_ref()),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP_RUN.unknown(&a)),
         }
     }
     ensure!(
@@ -685,7 +1002,7 @@ fn build_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
                 spec.env.insert(k, v);
             }
             "--wait" => wait = true,
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP_BUILD.unknown(&a)),
         }
     }
     ensure!(
@@ -754,7 +1071,7 @@ fn player_data_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
         match a.as_str() {
             "--last" => last = it.next().context("--last needs a count")?.parse()?,
             "--to" => to = Some(PathBuf::from(it.next().context("--to needs a directory")?)),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP_PLAYER_DATA.unknown(&a)),
         }
     }
     proto::validate(&proto::Request::PlayerData { last: Some(last) })?;
@@ -789,10 +1106,10 @@ fn logs_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
         match arg.as_str() {
             "--follow" if !follow => follow = true,
             _ if id.is_none() && !arg.starts_with('-') => id = Some(arg),
-            _ => bail!("unexpected {arg}\n\n{USAGE}"),
+            _ => return Err(HELP_LOGS.unknown(&arg)),
         }
     }
-    let id = id.context("usage: h2 lab logs <id|current> [--follow] --host NAME")?;
+    let id = id.ok_or_else(|| HELP_LOGS.error("logs needs a job id or `current`"))?;
     proto::check_log_id(&id)?;
 
     let mut conn = r.connect()?;
@@ -831,7 +1148,7 @@ fn runs_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
                 )
             }
             "--json" => as_json = true,
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP_RUNS.unknown(&a)),
         }
     }
     let v = r.connect()?.call(json!({"cmd": "runs", "limit": limit}))?;
@@ -899,10 +1216,10 @@ fn put_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
             "--commit" => commit = Some(val()?),
             "--pgo" => pgo = true,
             _ if file.is_none() && !a.starts_with('-') => file = Some(PathBuf::from(a)),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP_PUT.unknown(&a)),
         }
     }
-    let file = file.context("usage: h2 lab put <file> [--as NAME]")?;
+    let file = file.ok_or_else(|| HELP_PUT.error("put needs a FILE"))?;
     let name = match name {
         Some(n) => n,
         None => file
@@ -1024,7 +1341,7 @@ pub fn record(args: Vec<String>) -> Result<()> {
                 host_args.push(val()?);
             }
             "--" => req.args.extend(it.by_ref()),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP_RECORD.unknown(&a)),
         }
     }
     proto::job_name(&req.name)?;
@@ -1136,12 +1453,10 @@ fn agent_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
             _ => call.push(a),
         }
     }
-    let id =
-        id.context("usage: h2 lab agent --host H <id> <method> [json-params] [--timeout S]")?;
-    ensure!(
-        !call.is_empty(),
-        "which call? h2 lab agent <id> <method> [json-params]"
-    );
+    let id = id.ok_or_else(|| HELP_AGENT.error("agent needs a job id (or `player`) and a method"))?;
+    if call.is_empty() {
+        return Err(HELP_AGENT.error("which call? agent needs a method after the job id"));
+    }
     let player = id == "player";
     if !player {
         proto::check_name("id", &id)?;
@@ -1229,7 +1544,7 @@ fn bench_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
             "--note" => req.note = Some(val()?),
             "--to" => to = Some(PathBuf::from(val()?)),
             "--" => req.args.extend(it.by_ref()),
-            _ => bail!("unexpected {a}\n\n{USAGE}"),
+            _ => return Err(HELP_BENCH.unknown(&a)),
         }
     }
     proto::job_name(&req.name)?;
@@ -1402,6 +1717,26 @@ pub fn bench_summary(cap: &Value, level: &str, tag: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        // --abbrev-ref and --porcelain are arguments to git.
+        // The other flags are the play flags a run passes on after `--`; proto.rs checks them.
+        cli_help::assert_help_documented!(
+            [super::HELP_RUN, super::HELP_AGENT, super::HELP_BENCH, super::HELP_RECORD, super::HELP_BUILD, super::HELP_WAIT, super::HELP_CLEAN, super::HELP_RUNS, super::HELP_LOGS, super::HELP_FETCH, super::HELP_MEM, super::HELP_PLAYER_DATA, super::HELP_PUT, super::HELP_SYNC],
+            &[
+            "--abbrev-ref",
+            "--porcelain",
+            "--aspect",
+            "--fps",
+            "--icons",
+            "--scaling",
+            "--set",
+            "--slices",
+            "--transfers",
+            ],
+        );
+    }
+
     use super::*;
 
     #[test]

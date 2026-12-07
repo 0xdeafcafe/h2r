@@ -12,6 +12,8 @@ path = "src/main.rs"
 
 # Map, tag, script and disc tools. See docs/apps/h2-tools/cli-tools.md.
 [dependencies]
+# The one help format (docs/apps/cli/help.md).
+cli-help = { path = "../cli-help" }
 anyhow.workspace = true
 # The default disc, disc maps and no-clobber output, shared with h2.
 cli-common = { path = "../cli-common" }

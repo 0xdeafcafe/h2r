@@ -6,18 +6,27 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use game::render_census::{self, MapCensus};
 
-const USAGE: &str = "usage: h2 render-census <map|all> [--disc disc.iso] [--out report.txt] [--jobs N]
-       h2 render-census --all <map|all> [--disc disc.iso] [--out report.txt] [--jobs N]
-
-Runs the native renderer's own acceptance over every BSP part (layer 3 and
-fog), and every particle system of the map: the content it would leave to
-the guest or refuse by name. Needs no game and no GPU device. Prints, per
-map, the items asked and refused by class and each reason; then one list of
-`count  class  reason  tag  maps`, most frequent first, which --out also
-writes to a file. Exits non-zero when anything is refused or a step fails.
-`all` is every map of the disc (or of --disc, e.g. mappack.iso).";
+static HELP: Help = Help {
+    name: "h2 render-census",
+    usage: &["h2 render-census MAP|all [--disc ISO] [--out FILE] [--jobs N]"],
+    summary: "List every content item of a map that the native renderer would refuse.",
+    commands: &[],
+    options: &[
+        ("--disc <ISO>", "the disc to read, e.g. mappack.iso (default: the repo disc)"),
+        ("--out <FILE>", "also write the ranked list of refusals to FILE"),
+        ("--jobs <N>", "maps checked at once (default: half the cores)"),
+        ("--all", "accepted and ignored; `all` as the target means every map"),
+    ],
+    sections: &[(
+        "EXIT STATUS",
+        &[("0", "nothing refused"), ("1", "something was refused or a step failed")],
+    )],
+    examples: &["h2 render-census lockout", "h2 render-census all --out /tmp/census.txt --jobs 4"],
+    see: &["docs/engine/native-render/world/render-census.md"],
+};
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     let mut args = args.into_iter();
@@ -28,15 +37,14 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
             "--disc" => disc = Some(PathBuf::from(args.next().context("--disc needs an ISO path")?)),
             "--out" => out = Some(PathBuf::from(args.next().context("--out needs a file")?)),
             "--jobs" => jobs = Some(args.next().context("--jobs needs N")?.parse::<usize>()?),
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
-            }
-            s if s.starts_with('-') => bail!("unknown option {s}\n{USAGE}"),
+            "-h" | "--help" => HELP.exit(),
+            s if s.starts_with('-') => return Err(HELP.unknown(s)),
             _ => positional.push(a),
         }
     }
-    let [target] = positional.as_slice() else { bail!("{USAGE}") };
+    let [target] = positional.as_slice() else {
+        return Err(HELP.error("expected one MAP, or `all`"));
+    };
     let names: Vec<String> = if target == "all" {
         let path = disc.clone().map(Ok).unwrap_or_else(super::default_disc)?;
         let mut iso = super::open_iso(&path)?;
@@ -166,6 +174,11 @@ fn report(done: &[MapCensus]) -> (String, usize) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
     use render_census::Finding;
 

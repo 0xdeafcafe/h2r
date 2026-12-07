@@ -6,21 +6,51 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 
-const USAGE: &str = "usage: h2 testmap <source.map> <script.json | -> --out <new.map> [--force]
-  runs a JSON edit script over the source's placements, through the
-  editor's own checks, and saves a new map:
-    {\"ops\": [
-      {\"op\": \"clear\", \"blocks\": \"all\"},
-      {\"op\": \"keep\", \"block\": \"starting_locations\", \"indices\": [0]},
-      {\"op\": \"add\", \"block\": \"weapons\", \"like\": 0, \"set\": {\"position\": [1, 2, 0.5]}},
-      {\"op\": \"set\", \"block\": \"starting_locations\", \"index\": 0, \"set\": {\"facing\": 1.57}},
-      {\"op\": \"remove\", \"block\": \"scenery\", \"index\": 3}],
-     \"allow_growth\": false}
-  blocks: scenery vehicles equipment weapons machines sound_scenery crates
-  starting_locations netgame_flags netgame_equipment starting_equipment.
-  Load the result with H2_MAP_DIR=<its folder> (the user or coordinator
-  runs the game; docs/formats/map/map-builder.md).";
+pub(crate) static HELP: Help = Help {
+    name: "h2 testmap",
+    usage: &["h2 testmap SOURCE.map SCRIPT.json --out <NEW.map> [--force]"],
+    summary: "Run a JSON edit script over a map's placements and save the result as a new map.",
+    commands: &[],
+    options: &[
+        ("--out <PATH>", "the new map to write (required)"),
+        ("--force", "replace the new map if it exists"),
+    ],
+    sections: &[
+        (
+            "ARGUMENTS",
+            &[
+                ("SOURCE.map", "the map to start from; never changed"),
+                ("SCRIPT.json", "the edit script; `-` reads it from standard input"),
+            ],
+        ),
+        (
+            "EDIT SCRIPT OPS",
+            &[
+                ("clear", r#"{"op": "clear", "blocks": "all"}"#),
+                ("keep", r#"{"op": "keep", "block": "starting_locations", "indices": [0]}"#),
+                ("add", r#"{"op": "add", "block": "weapons", "like": 0, "set": {"position": [1, 2, 0.5]}}"#),
+                ("set", r#"{"op": "set", "block": "starting_locations", "index": 0, "set": {"facing": 1.57}}"#),
+                ("remove", r#"{"op": "remove", "block": "scenery", "index": 3}"#),
+                ("allow_growth", r#"top level, after "ops": true or false (default false)"#),
+            ],
+        ),
+        (
+            "BLOCKS",
+            &[
+                ("scenery, vehicles", "placements"),
+                ("equipment, weapons", "placements"),
+                ("machines, sound_scenery, crates", "placements"),
+                ("starting_locations, netgame_flags", "multiplayer rows"),
+                ("netgame_equipment, starting_equipment", "multiplayer rows"),
+            ],
+        ),
+        ("ENVIRONMENT", &[("H2_MAP_DIR", "set it to the new map's folder to load the result in the game")]),
+    ],
+    examples: &["h2 testmap lockout.map edits.json --out /tmp/maps/lockout.map", "cat edits.json | h2 testmap lockout.map - --out /tmp/maps/lockout.map"],
+    see: &["docs/formats/map/map-builder.md"],
+};
 
 #[derive(Debug, PartialEq)]
 struct Args {
@@ -37,20 +67,25 @@ fn parse(args: &[String]) -> Result<Args> {
         match a.as_str() {
             "--out" => out = Some(PathBuf::from(it.next().context("--out needs a path")?)),
             "--force" => force = true,
-            "-h" | "--help" => bail!("{USAGE}"),
+            a if a.starts_with('-') && a != "-" => return Err(HELP.unknown(a)),
             _ => pos.push(a.clone()),
         }
     }
-    let [source, script] = <[String; 2]>::try_from(pos).map_err(|_| anyhow::anyhow!("{USAGE}"))?;
+    let [source, script] = <[String; 2]>::try_from(pos)
+        .map_err(|_| HELP.error("expected a SOURCE.map and a SCRIPT.json"))?;
     Ok(Args {
         source: source.into(),
         script,
-        out: out.context(USAGE)?,
+        out: out.ok_or_else(|| HELP.error("--out is required"))?,
         force,
     })
 }
 
 pub fn run(args: Vec<String>) -> Result<()> {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        print!("{}", HELP.render());
+        return Ok(());
+    }
     let a = parse(&args)?;
     let text = if a.script == "-" {
         std::io::read_to_string(std::io::stdin())?
@@ -72,6 +107,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
     use super::*;
 
     fn w(s: &str) -> Vec<String> {

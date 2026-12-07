@@ -10,34 +10,65 @@ use std::time::Duration;
 
 use agent_proto::{CallError, Client, RpcError};
 use anyhow::{Context, Result, bail};
+use cli_help::Help;
 use serde_json::Value;
 
-/// The usage text, `prog` being how the user ran it (`h2 studio`).
-pub fn usage(prog: &str) -> String {
-    let mut s = format!(
-        "usage:
-  {prog} <call> [args] [--socket PATH] [--timeout SECONDS]
-  {prog} - [--socket PATH]     calls from stdin, one per line, on one connection
+/// The help of `h2 studio` and `h2-editor call`. The command rows are the
+/// short forms ([`crate::short::FORMS`]).
+pub static HELP: Help = Help {
+    name: "h2 studio",
+    usage: &[
+        "h2 studio CALL [ARGS] [--socket PATH] [--timeout SECONDS]",
+        "h2 studio - [--socket PATH]",
+    ],
+    summary: "Call a method of a running h2-editor, the window or `h2-editor --serve`.",
+    commands: crate::short::FORMS,
+    options: &[
+        ("--socket <PATH>", "the studio's socket (default: $H2_STUDIO, else studio.sock in the cache folder)"),
+        ("--timeout <SECONDS>", "how long to wait for an answer; 0 waits for ever (default 120)"),
+    ],
+    sections: &[
+        (
+            "CALLS",
+            &[
+                ("<method> [JSON]", "a method and its JSON params, e.g. scenario.get '{\"block\":\"vehicles\",\"index\":0}'"),
+                ("<short form>", "one of the commands above, which calls the method it names"),
+                ("-", "read calls from stdin, one per line, on one connection"),
+            ],
+        ),
+        (
+            "ENVIRONMENT",
+            &[
+                ("H2_STUDIO", "the socket to use (with a grant: the agent socket)"),
+                ("H2_STUDIO_AGENT", "an agent session's grant; the call binds first, and the ordinary socket is never tried"),
+            ],
+        ),
+        (
+            "OUTPUT",
+            &[
+                ("result", "JSON on stdout, one per line in a script"),
+                ("error", "JSON on stderr and exit status 1; a script stops at its first error"),
+            ],
+        ),
+    ],
+    examples: &[
+        "h2 studio status",
+        "h2 studio methods",
+        "h2 studio set vehicles:0 position [1,2,3]",
+        "echo 'docs' | h2 studio -",
+    ],
+    see: &["docs/apps/studio/agent-api/agent-api.md"],
+};
 
-Talks to a running h2-editor: the window (which listens while it is open)
-or `h2-editor --serve` (headless, no window). A call is a method and JSON
-params (`scenario.set '{{\"block\":\"vehicles\",\"index\":0,\"field\":\"position\",\"value\":[1,2,3]}}'`)
-or a short form:
-"
-    );
-    for (form, what) in crate::short::FORMS {
-        s.push_str(&format!("  {form:<32} {what}\n"));
-    }
-    s.push_str(
-        "
-The socket is --socket, else $H2_STUDIO, else studio.sock in the cache
-directory (beside the game's agent.sock). With $H2_STUDIO_AGENT set (an
-agent session's grant), the call binds on the agent socket $H2_STUDIO names
-and never tries the cache directory's. Results print as JSON, one per line
-in scripts; an error prints to stderr and exits 1 (a script stops at its
-first error). docs/apps/studio/agent-api/agent-api.md has every method.",
-    );
-    s
+/// The help text, `prog` being how the user ran it (`h2 studio` or
+/// `h2-editor call`).
+pub fn usage(prog: &str) -> String {
+    HELP.render().replace(HELP.name, prog)
+}
+
+/// A usage error in `prog`'s words.
+fn failure(prog: &str, e: anyhow::Error) -> anyhow::Error {
+    anyhow::anyhow!("{}", e.to_string().replace(HELP.name, prog))
 }
 
 /// What the client takes from its environment: the socket `$H2_STUDIO`
@@ -111,14 +142,15 @@ pub fn exec(
                 timeout = Duration::try_from_secs_f64(s).ok().filter(|d| !d.is_zero());
             }
             "-h" | "--help" => {
-                writeln!(out, "{}", usage(prog))?;
+                out.write_all(usage(prog).as_bytes())?;
                 return Ok(Ok(()));
             }
+            f if f.starts_with("--") => return Err(failure(prog, HELP.unknown(f))),
             _ => rest.push(a),
         }
     }
     if rest.is_empty() {
-        bail!("{}", usage(prog));
+        return Err(failure(prog, HELP.error("expected a call")));
     }
     let path = match (socket, &env.grant) {
         (Some(p), _) => p,
@@ -200,4 +232,19 @@ fn script(
         }
     }
     Ok(Ok(()))
+}
+
+#[cfg(test)]
+mod help_tests {
+    #[test]
+    fn help_documents_every_flag() {
+        cli_help::assert_help_documented!(super::HELP, &[]);
+    }
+
+    #[test]
+    fn the_help_speaks_in_the_programs_name() {
+        let text = super::usage("h2-editor call");
+        assert!(text.contains("h2-editor call CALL"), "{text}");
+        assert!(!text.contains("h2 studio"), "{text}");
+    }
 }
