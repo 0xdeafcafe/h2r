@@ -44,6 +44,7 @@ A **map package** is the manifest that lists those, plus display data:
 [package]
 format = 1
 name = "Lockout Snipers"
+mode = "firefight"           # optional: a variant of [base] map for a mode ("Mode variants")
 author = "…"                 # Live account id when published
 description = "…"
 image = "preview.png"        # optional, PNG/JPEG ≤ 512 KB
@@ -93,6 +94,21 @@ viewer can use the base's.
 A user-made map with no retail base has `[base]` naming the map it was
 derived from, if any, with `derived = true`, and the map file itself as
 its one layer.
+
+### Mode variants
+
+A package whose `[package] mode` is set is a **mode variant**: the base
+map played in a mode, such as Firefight's kit, and not a map of its own.
+`[package] name` is the base map's name, `[base] map` names the original,
+and every screen shows `<Mode> · <map>` (`content::manifest::variant_name`,
+`Manifest::display_name`), the mode first and nothing after the map. The
+list record's names are made the same way from the base map's own list
+name (`map_list::Entry::for_manifest`, `BaseEntry::name`). The mode is
+display data, not part of the `MapId`; its layers are, as for any package.
+`h2 firefight kit` writes them ([firefight.md](../firefight/firefight.md),
+"The kit"); the map picker lists one under its original map
+([map-select.md](../../extensions/game/map-select.md)). The manifest
+refuses a mode that is not a lower-case word and a derived base.
 
 ### Identity: `MapId`
 

@@ -12,11 +12,13 @@
 //!
 //! **Maps.** Forge opens on an original map: the catalogue's Halo 2
 //! category ([`forge_maps`]). Firefight needs a map that carries the kit,
-//! which `h2 firefight kit` installs as a package named `Firefight – <map>`
-//! (`firefight-kit`'s `build_package`): the catalogue lists it by that
-//! name ([`is_kit_map`]); the map list tags its original map as supporting
-//! Firefight ([`crate::map_modes`]). A map the kit's probe
-//! recipe made is named `Firefight Probe – <map>` and is not offered.
+//! which `h2 firefight kit` installs as the map's Firefight variant: a package
+//! whose `[package] mode` is `firefight` and whose `[base] map` is the
+//! original (`firefight-kit`'s `build_package`). The list names it mode then
+//! map, `Firefight · <map>` ([`kit_name`], [`is_kit_map`]); the map list
+//! shows it under its original map, which it tags as supporting Firefight
+//! ([`crate::map_modes`]). A map the kit's probe recipe made is named
+//! `Firefight Probe · <map>` and is not offered.
 //!
 //! **The guest-call queue** the Forge session submits its game calls to
 //! is found at boot ([`install_queue`]).
@@ -29,21 +31,40 @@ use crate::map_select::{Catalogue, Map};
 #[cfg(test)]
 use crate::map_select::Category;
 
-/// A kit package's name in the catalogue: `firefight-kit`'s package name
-/// for its regular mode (`Firefight – <map>`, with an en dash).
-pub const KIT_NAME_PREFIX: &str = "Firefight \u{2013} ";
+/// A Firefight map variant's name in the catalogue: the mode, then its base
+/// map (`Firefight · <map>`), as the list names a package whose
+/// `[package] mode` is `firefight` (`content::manifest::variant_name`).
+pub const KIT_NAME_PREFIX: &str = "Firefight \u{b7} ";
 
-/// Whether `map` carries the Firefight kit.
+/// The base map's name a Firefight variant's list name carries
+/// (`Firefight · Lockout` is `Lockout`); `None` for any other name,
+/// including the probe's.
+pub fn kit_base(name: &str) -> Option<&str> {
+    name.strip_prefix(KIT_NAME_PREFIX).map(str::trim).filter(|b| !b.is_empty())
+}
+
+/// The name a Firefight variant of the map called `base` is listed under.
+pub fn kit_name(base: &str) -> String {
+    content::manifest::variant_name(content::manifest::MODE_FIREFIGHT, base)
+}
+
+/// Whether `a` and `b` name the same map (`Beaver Creek`, `beavercreek`):
+/// [`::firefight::builtin::same_map`].
+pub fn same_map(a: &str, b: &str) -> bool {
+    ::firefight::builtin::same_map(a, b)
+}
+
+/// Whether `map` is a map's Firefight variant: it carries the kit.
 pub fn is_kit_map(map: &Map) -> bool {
-    map.name.starts_with(KIT_NAME_PREFIX)
+    kit_base(&map.name).is_some()
 }
 
 /// Kit packages on which a variant's director has a wave set. Map Waves
 /// ([`::firefight::builtin::MAP_WAVES`]) is on none: a kit package holds
 /// no wave set of its own.
 pub fn supports_wave(map: &Map, prefix: [u8; 8]) -> bool {
-    is_kit_map(map) && ::firefight::builtin::variant(prefix).is_some_and(|wave|
-        wave.map.is_none_or(|base| map.short_name().eq_ignore_ascii_case(base)))
+    kit_base(&map.name).is_some_and(|name| ::firefight::builtin::variant(prefix).is_some_and(|wave|
+        wave.map.is_none_or(|base| same_map(name, base))))
 }
 
 /// Whether a map variant with AI ground on `map` can play the wave set
@@ -55,7 +76,7 @@ pub fn supports_ground_wave(map: &Map, wave: Option<[u8; 8]>) -> bool {
     wave.is_none_or(|prefix| {
         prefix == ::firefight::builtin::MAP_WAVES
             || ::firefight::builtin::variant(prefix).is_some_and(|set|
-            set.map.is_none_or(|base| map.short_name().eq_ignore_ascii_case(base)))
+            set.map.is_none_or(|base| same_map(&map.name, base) || same_map(&map.short_name(), base)))
     })
 }
 
@@ -87,8 +108,7 @@ pub const BUILTIN_KIT_MAPS: [&str; 2] = ["Coagulation", "Zanzibar"];
 /// [`BUILTIN_KIT_MAPS`] order that `kit` has, else its first.
 pub fn preferred_kit_map(kit: &[Map]) -> Option<&Map> {
     let rank = |m: &Map| {
-        m.name
-            .strip_prefix(KIT_NAME_PREFIX)
+        kit_base(&m.name)
             .and_then(|n| BUILTIN_KIT_MAPS.iter().position(|b| b.eq_ignore_ascii_case(n)))
             .unwrap_or(BUILTIN_KIT_MAPS.len())
     };
@@ -478,15 +498,15 @@ pub fn set_kit_map(map: Option<String>) {
 }
 
 /// The lobby map's base name now (`beavercreek`), when it carries the
-/// kit: the lobby's map in the catalogue, named `Firefight – <map>`
-/// ([`KIT_NAME_PREFIX`]). `None` when the list is not read, there is no
-/// lobby map, or it is not a kit map (the probe's `Firefight Probe –
-/// <map>` is not one).
+/// kit: the lobby's map in the catalogue, named `Firefight · <map>`
+/// ([`KIT_NAME_PREFIX`]), with the base map's name as the list shows it.
+/// `None` when the list is not read, there is no lobby map, or it is not a
+/// kit map (the probe's `Firefight Probe · <map>` is not one).
 pub fn kit_map_name(m: &dyn guest_layout::memory::GuestMemory) -> Option<String> {
     let id = m.u32(crate::h1_options_row::LOBBY_MAP).ok()?;
     let catalogue = crate::map_select::current()?;
     let map = catalogue.all().find(|map| map.id == id)?;
-    map.name.strip_prefix(KIT_NAME_PREFIX).map(str::to_owned)
+    kit_base(&map.name).map(str::to_owned)
 }
 
 /// The lobby as a snapshot held it.
@@ -556,12 +576,12 @@ mod tests {
     fn only_the_kit_packages_carry_the_kit() {
         assert!(is_kit_map(&map(
             1,
-            "Firefight \u{2013} Coagulation",
+            "Firefight \u{b7} Coagulation",
             r"t:\$C\1\coagulation"
         )));
         assert!(!is_kit_map(&map(
             2,
-            "Firefight Probe \u{2013} Coagulation",
+            "Firefight Probe \u{b7} Coagulation",
             ""
         )));
         assert!(!is_kit_map(&map(3, "Coagulation", r"d:\maps\coagulation")));
@@ -571,12 +591,40 @@ mod tests {
         );
     }
 
+    /// A kit's name is the mode then the base map, as the package's
+    /// manifest and the list make it; it reads back to the base map, which
+    /// a map's own name finds whatever its spacing.
+    #[test]
+    fn a_firefight_variant_is_named_mode_then_map_and_found_by_its_base_map() {
+        assert_eq!(kit_name("Lockout"), "Firefight \u{b7} Lockout");
+        assert_eq!(kit_base(&kit_name("Beaver Creek")), Some("Beaver Creek"));
+        assert_eq!(kit_base("Lockout"), None);
+        assert_eq!(kit_base("Firefight \u{b7} "), None);
+        assert_eq!(kit_base("Firefight Probe \u{b7} Lockout"), None);
+        // Never a suffix on the map: the name says Firefight once.
+        let said = kit_name("Lockout");
+        assert!(said.starts_with("Firefight") && !said.to_lowercase().ends_with("firefight"), "{said}");
+        let cat = Catalogue::new([
+            map(1, "Beaver Creek", r"d:\maps\beavercreek"),
+            map(2, "Firefight \u{b7} Beaver Creek", r"t:\$C\1\m-00000002-abcdef"),
+        ]);
+        let base = cat.all().find(|m| m.id == 1).unwrap();
+        assert_eq!(crate::map_modes::kit_package_of(&cat, base).map(|k| k.id), Some(2));
+        // A map-specific wave set takes its base map by the base's name,
+        // not by the variant's file stem (an alias).
+        let basin = ::firefight::builtin::variants().iter().find(|v| v.map == Some("beavercreek")).unwrap();
+        assert!(supports_wave(cat.all().find(|m| m.id == 2).unwrap(), basin.prefix));
+        let other = map(3, "Firefight \u{b7} Lockout", r"t:\$C\1\m-00000003-abcdef");
+        assert!(!supports_wave(&other, basin.prefix), "a set made for another map");
+        assert_eq!(landing_map(&cat, None), Some(2));
+    }
+
     #[test]
     fn forge_lists_the_discs_maps_and_firefight_the_kit_packages() {
         let cat = Catalogue::new([
             map(10, "Lockout", r"d:\maps\lockout"),
             map(11, "Ascension", r"d:\maps\ascension"),
-            map(12, "Firefight \u{2013} Lockout", r"t:\$C\12345678\lockout"),
+            map(12, "Firefight \u{b7} Lockout", r"t:\$C\12345678\lockout"),
             map(13, "Some Mod", r"t:\$C\22345678\midship"),
         ]);
         let forge: Vec<_> = forge_maps(&cat).into_iter().map(|m| m.id).collect();
@@ -595,7 +643,7 @@ mod tests {
     fn kit_maps_say_whether_the_lobby_and_the_install_can_play_firefight() {
         let cat = Catalogue::new([
             map(10, "Lockout", r"d:\maps\lockout"),
-            map(12, "Firefight \u{2013} Lockout", r"t:\$C\12345678\lockout"),
+            map(12, "Firefight \u{b7} Lockout", r"t:\$C\12345678\lockout"),
         ]);
         let bare = Catalogue::new([map(10, "Lockout", r"d:\maps\lockout")]);
         assert_eq!(
@@ -615,7 +663,7 @@ mod tests {
         Catalogue::new([
             map(10, "Lockout", r"d:\maps\lockout"),
             map(11, "Beaver Creek", r"d:\maps\beavercreek"),
-            map(12, "Firefight \u{2013} Lockout", r"t:\$C\12345678\lockout"),
+            map(12, "Firefight \u{b7} Lockout", r"t:\$C\12345678\lockout"),
         ])
     }
 

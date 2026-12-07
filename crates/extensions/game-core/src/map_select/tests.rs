@@ -854,13 +854,13 @@ fn the_lobbys_mode_picks_what_change_map_opens() {
     use crate::lobby_start::Mode;
     let kit = map(
         0x2_0003,
-        "Firefight \u{2013} Lockout",
+        "Firefight \u{b7} Lockout",
         1000,
         &new_map_path(0x2_0003, "lockout"),
     );
     let probe = map(
         0x2_0004,
-        "Firefight Probe \u{2013} Lockout",
+        "Firefight Probe \u{b7} Lockout",
         1000,
         &new_map_path(0x2_0004, "lockout"),
     );
@@ -899,8 +899,8 @@ fn a_firefight_variant_keeps_every_map_in_the_one_list() {
     use crate::lobby_start::Mode;
     let catalogue = Catalogue::new([
         map(1, "Lockout", 1, r"d:\maps\lockout"),
-        map(2, "Firefight – Lockout", 2, &new_map_path(2, "lockout")),
-        map(3, "Firefight – Beaver Creek", 3, &new_map_path(3, "beavercreek")),
+        map(2, "Firefight · Lockout", 2, &new_map_path(2, "lockout")),
+        map(3, "Firefight · Beaver Creek", 3, &new_map_path(3, "beavercreek")),
         map(4, "Community Midship", 4, &new_map_path(4, "midship")),
     ]);
     let holdout = &listed_named("Holdout").unwrap().record;

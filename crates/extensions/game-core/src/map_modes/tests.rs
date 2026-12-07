@@ -11,8 +11,8 @@ fn cat() -> Catalogue {
         map(2, "Lockout", r"d:\maps\lockout"),
         map(3, "Beaver Creek", r"d:\maps\beavercreek"),
         map(4, "Midship", r"d:\maps\midship"),
-        map(10, "Firefight \u{2013} Lockout", r"t:\$C\4d53006400020010\lockout"),
-        map(11, "Firefight \u{2013} Orphan", r"t:\$C\4d53006400020011\orphan"),
+        map(10, "Firefight \u{b7} Lockout", r"t:\$C\4d53006400020010\lockout"),
+        map(11, "Firefight \u{b7} Orphan", r"t:\$C\4d53006400020011\orphan"),
     ])
 }
 
@@ -24,7 +24,7 @@ fn by_name(c: &Catalogue, name: &str) -> Map {
 fn firefight_is_a_kit_package_an_installed_or_built_in_kit_or_ground() {
     let c = cat();
     // A kit package.
-    assert!(firefight_support(&c, &by_name(&c, "Firefight \u{2013} Lockout"), false, None));
+    assert!(firefight_support(&c, &by_name(&c, "Firefight \u{b7} Lockout"), false, None));
     // An original map an installed kit package names.
     assert!(firefight_support(&c, &by_name(&c, "Lockout"), false, None));
     // A map the game builds a kit for, before its package is installed.
@@ -154,7 +154,7 @@ fn a_page_lists_no_more_variants_than_it_has_rows_for() {
     let v = analyse(&c, Played::Other, None, &|_| false, &many);
     let midship = by_name(&c, "Midship");
     assert_eq!(v.page(midship.id, "Midship").len(), 1 + PAGE_VARIANTS);
-    let kit = by_name(&c, "Firefight \u{2013} Orphan");
+    let kit = by_name(&c, "Firefight \u{b7} Orphan");
     assert!(v.variants(kit.id).is_empty(), "a kit package has no variants of its own");
 }
 
@@ -217,9 +217,9 @@ fn the_sample_opens_on_the_groups_and_lists_maps_inside_one() {
 fn a_kit_package_hides_under_its_original_map_which_takes_its_id_in_firefight() {
     let (c, v) = view(Played::Firefight);
     let lockout = by_name(&c, "Lockout");
-    let kit = by_name(&c, "Firefight \u{2013} Lockout");
+    let kit = by_name(&c, "Firefight \u{b7} Lockout");
     assert!(v.hides(kit.id));
-    assert!(!v.hides(by_name(&c, "Firefight \u{2013} Orphan").id), "a kit with no original stays");
+    assert!(!v.hides(by_name(&c, "Firefight \u{b7} Orphan").id), "a kit with no original stays");
     assert_eq!(v.row_id(lockout.id), kit.id);
     let (_, other) = view(Played::Other);
     assert_eq!(other.row_id(lockout.id), lockout.id);

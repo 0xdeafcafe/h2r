@@ -191,7 +191,7 @@ pub fn installed(
                 size,
                 head,
                 info: ModInfo {
-                    name: p.manifest.package.name.clone(),
+                    name: p.manifest.display_name(),
                     map_id: p.id,
                     base: p.manifest.base.map.to_ascii_lowercase(),
                     sha256,

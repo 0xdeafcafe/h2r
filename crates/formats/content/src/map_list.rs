@@ -10,7 +10,7 @@
 //! | scenario path | `scenarios\multi\<map>\<map>`; 1.0 uses only the basename, and opens `<content dir>\<map>.map` |
 //! | map id | [`list_ids`]: from the `MapId`, in [`LIST_ID_FIRST`]..=[`LIST_ID_LAST`] |
 //! | `+0x110` | `-1`, as in every shipped record; 1.0 never reads it |
-//! | names | `[list] name.<lang>`, else `[package] name`, in all nine languages |
+//! | names | `[list] name.<lang>`, else `[package] name` (a map variant of a mode: the mode, then its base map's list name, `Firefight · Lockout`), in all nine languages |
 //! | descriptions | `[list] description.<lang>`, else `[package] description`, else empty |
 //! | sort order | `[list] sort`, else [`DEFAULT_SORT`] (after every retail and Map Pack map) |
 //! | flags, team counts | the `[list] base` map's own entry in `mainmenu.map`; else the installer passes the list's first retail entry (lowest sort order); with no entry at all, [`DEFAULT_FLAGS`] and [`DEFAULT_TEAMS`] |
@@ -50,6 +50,7 @@ const _: () = assert!(PREVIEW + PREVIEW_LEN == V2_LEN);
 /// One element of `mainmenu.map`'s multiplayer level list (globals `+0x178`,
 /// element 0, block at `+0x10`).
 pub const SLOT_LEN: usize = 0xc64;
+const SLOT_NAME: usize = 0xc;
 const SLOT_PATH: usize = 0xb4c;
 const SLOT_SORT: usize = 0xc4c;
 const SLOT_FLAGS: usize = 0xc50;
@@ -120,6 +121,9 @@ pub struct BaseEntry {
     pub map_id: u32,
     /// The basename of its scenario path: the map's name.
     pub map: String,
+    /// Its English name as the list shows it (`Lockout`); a map variant
+    /// of it is named from this ([`Entry::for_manifest`]).
+    pub name: String,
     pub sort: i32,
     pub flags: u8,
     pub teams: [u8; 16],
@@ -145,6 +149,7 @@ impl BaseEntry {
         Some(Self {
             map_id,
             map,
+            name: utf16_from(&slot[SLOT_NAME..SLOT_NAME + NAME_UNITS * 2]),
             sort: u32_at(slot, SLOT_SORT) as i32,
             flags: slot[SLOT_FLAGS],
             teams: slot[SLOT_TEAMS..SLOT_TEAMS + 16].try_into().unwrap(),
@@ -182,6 +187,15 @@ impl Entry {
             |own: &std::collections::BTreeMap<String, String>, fallback: &str| -> [String; 9] {
                 LANGUAGES.map(|l| own.get(l).cloned().unwrap_or_else(|| fallback.to_owned()))
             };
+        // A map variant of a mode is named mode then map: the base map's
+        // own name when the list has it, else the package's.
+        let shown = match (&manifest.package.mode, base) {
+            (Some(mode), Some(b)) if b.map.eq_ignore_ascii_case(map) && !b.name.is_empty() => {
+                crate::manifest::variant_name(mode, &b.name)
+            }
+            (Some(mode), _) => crate::manifest::variant_name(mode, &manifest.package.name),
+            (None, _) => manifest.package.name.clone(),
+        };
         let ListInfo {
             sort,
             name,
@@ -191,7 +205,7 @@ impl Entry {
         Self {
             scenario: format!("scenarios\\multi\\{map}\\{map}"),
             map_id,
-            names: text(name, &manifest.package.name),
+            names: text(name, &shown),
             descriptions: text(
                 description,
                 manifest.package.description.as_deref().unwrap_or(""),

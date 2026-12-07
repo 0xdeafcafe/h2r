@@ -266,7 +266,7 @@ player kill scores the set's own points or `builtin::PLAYER_KILL_POINTS`
 A set can be tied to a kit map. Its file lives in the `modes` package at
 `content/modes/firefight/maps/<map>/<set>.firefight.json`, where `<map>`
 is the base map's name, the same name the kit package is built from
-(`Firefight – <map>`), and it is listed as a `rules` item like any set,
+(`Firefight · <map>`), and it is listed as a `rules` item like any set,
 so `h2 package check` reads it the same way.
 `firefight::builtin::MAP_SETS` embeds them, and `builtin::map_sets(map)`
 gives a map's own. Beaver Creek's is **Basin**: the map's tight bowl
@@ -693,6 +693,23 @@ them offline, on each machine, from that machine's own disc:
 ([maps.md](../content/maps.md)). The base map hash and kit version yield the same
 package id on every machine with matching inputs. Session data names
 that id, and each machine loads its own build.
+
+**A variant of the map, not a map.** The package is the base map's
+Firefight variant: `[base] map` is the original (`lockout`),
+`[package] mode = "firefight"` says what the layer is, and `[package] name`
+is the map's own name. The game never lists a map called "Lockout
+firefight"; every screen (the map list, the lobby's game line, the
+pickers, Studio, Live's mod lists) names it mode then map, `Firefight ·
+Lockout` (`content::manifest::variant_name`, `Manifest::display_name`;
+the list record's name is built from the base map's own list name,
+`content::map_list::Entry::for_manifest`). The catalogue shows it under its
+original map ([The lobby](#the-lobby)) and finds it by its base map's name
+(`lobby_start::kit_base`, `lobby_start::same_map`, which ignores spacing and
+case: `Beaver Creek` is `beavercreek`), never by a suffix. The mode is
+display data and is not part of the package id. The probe is `mode =
+"firefight-probe"`, `Firefight Probe · Lockout`. Wave sets and the HUD
+kit stay content of the `modes` package; a map-specific set names its base
+map by the folder it lives in (`firefight/maps/<map>/`), as the kit does.
 
 | Part | Built with | Notes |
 |---|---|---|
@@ -1394,7 +1411,7 @@ not hold (the Multiplayer Map Pack's) is left to the user's own kit.
 
 | Tool | Command or screen | Output |
 | --- | --- | --- |
-| `h2 firefight kit` | `h2 firefight kit MAP [--home red\|blue] [--disc ISO] [--data DIR] [--replace]` | `<data>/maps/firefight-MAP`, a map package |
+| `h2 firefight kit` | `h2 firefight kit MAP [--home red\|blue] [--disc ISO] [--data DIR] [--replace]` | `<data>/maps/firefight-MAP`, a map package that is MAP's Firefight variant |
 | Studio | the map's ground: `ground.build`, then `ground.save {name?}` ([editor agent API](../../apps/studio/agent-api/agent-api.md)) | `maps/<name>/map.toml` and `ground.yaml` in the edit target, and the built ground |
 | Forge | place drops, bases and cover, then save the map variant ([forge-firefight.md](../../extensions/forge/forge-firefight.md)) | a map variant with a ground recipe, which Change Map lists for Firefight |
 
@@ -1476,8 +1493,9 @@ team red, no layout). No one runs `h2 firefight kit` for them. At the start of `
 over the disc's maps and the tag tree (`<data>/tags`) the Elite's rows are
 read from (once, when a kit is built).
 A package is current when its manifest is on disk and the stamp beside it
-(`<data>/maps/.firefight-kit-<map>.stamp`) names the kit version and the
-layout's hash; a package with no stamp, such as one `h2 firefight kit`
+(`<data>/maps/.firefight-kit-<map>.stamp`) names the kit version, the
+layout's hash and the `variant` shape (a kit built as a map named
+`Firefight – <map>` before the variant shape is stale and replaced); a package with no stamp, such as one `h2 firefight kit`
 built, is replaced. Nothing is built, and the disc is not read, when both
 are current. The kits carry the Elite only (no classes), and a map that
 does not fit its tag headroom takes the fit steps of "The kit" before it is
