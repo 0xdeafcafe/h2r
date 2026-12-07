@@ -1,35 +1,46 @@
 //! Halo 3's luminance measure in the frame graph (docs/games/h3/materials.md,
 //! "Exposure"): while a level of Halo 3 materials is drawn
-//! ([`crate::h3::exposure::live`]), the first game view gets one stage
+//! ([`crate::exposure::live`]), the first game view gets one stage
 //! after its last, past the transparents and before the overlay (the
 //! HUD), as retail measures its frame before the HUD (0x82184298 runs the
 //! measure from the bloom's downsample). The stage reads back what the
 //! GPU finished, then reduces the view's part of the frame to the grid
-//! of mean luminance ([`crate::h3::exposure::Reducer`]).
+//! of mean luminance ([`crate::exposure::Reducer`]).
+//!
+//! It plugs into the frame graph as a `native_render::frame_graph::game_stages::FrameStage`
+//! ([`register`](super::register) adds it).
 
 use std::sync::Arc;
 
 use frame_types::{Slot, SlotAt};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
+use native_render::frame_graph::game_stages::{FramePlan, FrameStage};
+use native_render::frame_graph::{nothing, texel_viewport};
+use native_render::program::ViewInputs;
+use native_render::stage::{Stage, StageWork};
 
-use super::{Cameras, guest_rect, last_stages, nothing, texel_viewport};
-use crate::h3::exposure::Live;
-use crate::program::ViewInputs;
-use crate::stage::{FrameOp, Stage, StageWork};
+use crate::exposure::Live;
 
-/// The measure stage of the frame's first game view, by the index of the
-/// op it follows; empty while no H3 level draws.
-pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
-    let Some(live) = crate::h3::exposure::live() else {
-        return Vec::new();
-    };
-    let Some((i, view)) = last_stages(ops, Slot::in_game_view).into_iter().next() else {
-        return Vec::new();
-    };
-    let Some(rect) = cameras.get(view).and_then(|c| guest_rect(&c)) else {
-        return Vec::new();
-    };
-    vec![(i, SlotAt { slot: Slot::AfterPost, view }, Box::new(MeasureStage { live, rect }) as Box<dyn Stage>)]
+/// The measure of the frame's first game view; it plans no stage while no
+/// Halo 3 level draws.
+pub struct Measure;
+
+impl FrameStage for Measure {
+    fn name(&self) -> &'static str {
+        "halo 3 exposure"
+    }
+
+    /// The measure stage of the frame's first game view, by the index of
+    /// the op it follows; empty while no H3 level draws.
+    fn plan(&self, frame: &FramePlan<'_>) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
+        let Some(live) = crate::exposure::live() else {
+            return Vec::new();
+        };
+        let Some((i, view, rect)) = frame.first_game_view() else {
+            return Vec::new();
+        };
+        vec![(i, SlotAt { slot: Slot::AfterPost, view }, Box::new(MeasureStage { live, rect }) as Box<dyn Stage>)]
+    }
 }
 
 /// One frame's measure.
@@ -53,7 +64,7 @@ impl MeasureStage {
     fn encode_on(&self, t: &ExternalAttachments) -> Option<ExternalEncoded> {
         // A layered (stereo) frame is not measured: the reduction reads a
         // 2D view.
-        if crate::program::drawing_multiview() {
+        if native_render::program::drawing_multiview() {
             return None;
         }
         let [x, y, w, h] = texel_viewport(self.rect, t.size);

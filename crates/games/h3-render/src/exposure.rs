@@ -7,7 +7,7 @@
 //!   the frame's mean luminance, weighted by `auto_exposure_weight`.
 //! - [`Reducer`]: the frame's grid on the GPU (`exposure.wgsl`), read back
 //!   a few frames late as retail reads its half a frame late.
-//! - [`Live`]: what the H3 world ([`crate::h3::world::H3World`]) and the
+//! - [`Live`]: what the H3 world ([`crate::world::H3World`]) and the
 //!   frame graph's measure stage (`frame_graph::h3_exposure`) share.
 
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use content::lightmap_bundle::{Bundle, Exposure, ExposureWeights, Feedback};
 
-use crate::h3::world::{Camera, alt_exposure_of_stops, clamp_stops, exposure_of_stops};
+use crate::world::{Camera, alt_exposure_of_stops, clamp_stops, exposure_of_stops};
 
 /// The targets 0x8216b4b8 keeps, one a frame (`state + 0x14`, the index
 /// at `+0x104` wraps at 0x3c).
@@ -272,7 +272,7 @@ impl Driver {
 
     /// The camera at the law's stops.
     pub fn camera(&self) -> Camera {
-        let alt = self.alt.as_ref().map_or(crate::h3::reference::ALT_EXPOSURE, |a| alt_exposure_of_stops(self.law.stops, a));
+        let alt = self.alt.as_ref().map_or(crate::reference::ALT_EXPOSURE, |a| alt_exposure_of_stops(self.law.stops, a));
         Camera { exposure: exposure_of_stops(self.law.stops), alt_exposure: alt }
     }
 

@@ -5,9 +5,9 @@
 //! pipeline cache builds once per key. Invented tags only, no game data.
 
 use map::{FourCC, TagId};
-use native_render::h1::blend::{self, Blend, FadeMode};
-use native_render::h1::look::{self, Family, Origin, SortClass};
-use native_render::h1::pipeline::{PipelineCache, PipelineKey};
+use h1_render::blend::{self, Blend, FadeMode};
+use h1_render::look::{self, Family, Origin, SortClass};
+use h1_render::pipeline::{PipelineCache, PipelineKey};
 use tags::material::{Drawn, H1Group, ShaderLibrary};
 use tags::shader::Metadata;
 
@@ -157,13 +157,13 @@ fn h1_foundation_fade_goes_where_each_blend_needs() {
 
 #[test]
 fn h1_foundation_wgsl_validates() {
-    let source = native_render::h1::source(native_render::h1::PLACEHOLDER);
+    let source = h1_render::source(h1_render::PLACEHOLDER);
     let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)
         .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
     // common.wgsl alone is a module of functions: it validates too.
-    let common = naga::front::wgsl::parse_str(native_render::h1::COMMON).unwrap();
+    let common = naga::front::wgsl::parse_str(h1_render::COMMON).unwrap();
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&common)
         .unwrap();
@@ -188,12 +188,12 @@ fn h1_foundation_pipeline_builds_on_a_device() {
         eprintln!("no wgpu adapter; skipping");
         return;
     };
-    let layouts = native_render::h1::pipeline::Layouts::new(&ctx.device);
+    let layouts = h1_render::pipeline::Layouts::new(&ctx.device);
     let mut cache = PipelineCache::default();
     for g in [H1Group::Senv, H1Group::Schi] {
         let l = look::look(g, TagId(1), Origin::World, false);
         cache.get_or_build(l.key, |k| {
-            native_render::h1::pipeline::build(
+            h1_render::pipeline::build(
                 &ctx.device,
                 &layouts,
                 k,

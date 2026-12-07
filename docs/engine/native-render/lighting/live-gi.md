@@ -1,6 +1,6 @@
 # Live GI: the bounce computed every frame
 
-Status: Partly built. G0's census and G1 (the offline transport, CPU solve, fit, fill and report) have implementations and unit tests on invented rooms, and its first disc run (03a BSP 0) explains 61.8% with a 41.9% median held-out error ([note](../notes/2026-12-05-gi-checkpoint-03a.md)); `gilab` and G0's M3 numbers are not built, and no runtime slice (G2 on) is. The checkpoint is met on explained share and not on error.
+Status: Partly built. G0's census and G1 (the offline transport, CPU solve, fit, fill and report) have implementations and unit tests on invented rooms, and its first disc run (03a BSP 0) explains 61.8% with a 41.9% median held-out error ([note](../notes/2026-12-05-gi-checkpoint-03a.md)); `gilab` and G0's M3 numbers are not built, and no runtime slice (G2 on) is. The live sun's bounce ([live-bounce.md](live-bounce.md)) is built, with tests written but not yet run nor measured. The checkpoint is met on explained share and not on error.
 Code: `crates/tools/light-bake/src/` (`transport.rs` the trace and products, `bvh.rs`, `solve.rs` the CPU solve, `fit.rs` calibration and fill, `cache.rs` the file), `crates/apps/cmd-live/src/lighting/gi/` (`disc.rs` the BSP's inputs, `bake.rs` the verb), `crates/apps/cmd-live/src/lighting/solver/gi_inputs.rs` (receivers), `solver/scene.rs` (`gi_geometry`), `solver/lamp.rs` (`baked`), the census in `crates/apps/cmd-live/src/lighting/census.rs`. Tests: `light-bake/src/tests.rs`, and the unit tests in `light-bake/src/bvh.rs`, `light-bake/src/transport.rs`, `gi/disc.rs` and `census.rs`.
 Switch: none. It is what the `dynamic` value of the Lighting row (`H2_LIGHTING`, listed in [switches.md](../../../runtime/switches.md)) computes for indirect light.
 
@@ -112,7 +112,7 @@ choices"; the rest is the design, in the present tense.
 
 `h2 lighting bake <map> --bsp N --out DIR` reads the owner's disc and
 writes one transport cache per BSP (`transport.h2gi`, keyed by map, map
-checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 10),
+checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 11),
 with `fit.json` and `report.md`, to a directory outside Git; slice G3
 installs it into the cache directory.
 
@@ -120,11 +120,11 @@ A change to the fit alone needs no trace: `--from DIR` reads an earlier
 run's `transport.h2gi` (refused when its key or receiver count differ, or
 its version is older than `cache::TRACE_SINCE`, 9) and runs the solve and fit,
 about a minute against four. A cache version that changes the fit's
-layout and not the trace (version 10: the fill kept apart, `Baseline::fill`)
-keeps the older trace readable: `cache::read` gives its transport and no
-baseline, and `h2 lighting lightmaps` and the game's bake fit it again. A
-change to which sky a cluster sends its escaping rays to changes the trace,
-and moves `TRACE_SINCE` with `VERSION` (version 9: the lighting selector).
+layout and not the trace keeps the older trace readable: `cache::read`
+gives its transport and no baseline, and `h2 lighting lightmaps` and the
+game's bake fit it again rather than trace it. A change to which sky a
+cluster sends its escaping rays to changes the trace, and moves
+`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline and 11 the fill kept apart, `Baseline::fill`, both keeping 9's trace).
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
 It traces the level's render geometry (clusters and placements, each
@@ -565,7 +565,7 @@ Risks, largest first:
 | Vibey lighting | a tuning of this engine; its own passes | a tuning, at G8 |
 | Indirect light between ticks | hold; blend two pages | hold |
 | What objects contribute | their lights only; a screen-space contact pass as well | their lights only |
-| A moving sun | not designed; designed | not designed, and the level sun map leaves it open |
+| A moving sun | not designed; designed | designed for the first sun's bounce ([live-bounce.md](live-bounce.md)), with its own sun map |
 
 ## Not verified
 

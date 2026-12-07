@@ -9,9 +9,12 @@ use content::lightmap_bundle::Transfer;
 
 pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache older than
-/// [`TRACE_SINCE`] is refused by name and traced again. Version 10 adds
-/// the fill alone ([`Baseline::fill`]), which the bake adds to its pages.
-pub const VERSION: u32 = 10;
+/// [`TRACE_SINCE`] is refused by name and traced again. Version 10 added
+/// the fit's albedo gain ([`Baseline::gain`]), which the live sun's bounce
+/// file takes its bounce colours from (`live`); version 11 the fill alone
+/// ([`Baseline::fill`]), which the bake adds to its pages. A version 9 or
+/// 10 cache keeps its trace and is fitted again.
+pub const VERSION: u32 = 11;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
@@ -47,6 +50,9 @@ pub struct Baseline {
     /// The fitted scale of each glow group (`Group::Glow`), on the
     /// materials' emission at unit strength.
     pub glows: Vec<V3>,
+    /// The fit's gain on every albedo (`fit::Report::gain`): the surfels'
+    /// bounce colour is `solve::reflectance` at it.
+    pub gain: f32,
     /// Per receiver, the fill alone (`fit::Fitted::fill`): the light the
     /// fitted sources leave under retail, with its bounce. Part of
     /// `receivers`; the bake adds it to its pages ([`Baseline::page_fill`]).
@@ -213,6 +219,7 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
     b.suns.iter().for_each(|v| w.v3(*v));
     w.u32(b.glows.len() as u32);
     b.glows.iter().for_each(|v| w.v3(*v));
+    w.f32(b.gain);
     w.u32(b.fill.len() as u32);
     b.fill.iter().for_each(|v| w.v3(*v));
     w.0
@@ -338,15 +345,16 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
         sky: r.many(|r| r.v3())?,
         ..Baseline::default()
     };
-    let baseline = Baseline {
-        suns: r.many(|r| r.v3())?,
-        glows: r.many(|r| r.v3())?,
-        ..baseline
-    };
-    // Version 9 ends here: its fit kept no fill apart, so it runs again on
-    // the trace.
+    // Version 9 ends after its glows, version 10 after its gain: neither
+    // kept the fill apart, so their fit runs again on the trace.
+    let suns = r.many(|r| r.v3())?;
+    let glows = r.many(|r| r.v3())?;
+    let gain = if version >= 10 { r.f32()? } else { 1.0 };
     let baseline = if version == VERSION {
         Some(Baseline {
+            suns,
+            glows,
+            gain,
             fill: r.many(|r| r.v3())?,
             ..baseline
         })

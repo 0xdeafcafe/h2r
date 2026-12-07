@@ -38,7 +38,7 @@ struct CpuModel {
     normalization: Option<Arc<StaticLightTexture>>,
     /// The parts whose material is a stored Halo 3 shader, for the
     /// family's object pass (docs/games/h3/materials.md, "Object materials").
-    h3: Vec<native_render::h3::objects::PartInput>,
+    h3: Vec<h3_render::objects::PartInput>,
 }
 
 #[derive(Default)]
@@ -46,9 +46,9 @@ pub struct Models {
     retire: OnceLock<native_map::RetireQueue>,
     pub lit: Mutex<Option<LitObjects>>,
     /// The Halo 3 family's object pass, its parts keyed by definition
-    /// (`native_render::h3::objects`): the first person's native parts
+    /// (`h3_render::objects`): the first person's native parts
     /// draw through it.
-    pub h3: native_render::h3::objects::Shared,
+    pub h3: h3_render::objects::Shared,
     /// Upload-side sharing tables, separate from the render-side lock.
     uploads: Mutex<Option<LitObjects>>,
     pub palettes: Mutex<StagePalettes>,
@@ -275,7 +275,7 @@ pub fn spawn_worker(
                         objects.remove_model(definition);
                     }
                     if !cpu.h3.is_empty() {
-                        let objects = h3.get_or_insert_with(|| native_render::h3::objects::H3Objects::new(&device, &queue));
+                        let objects = h3.get_or_insert_with(|| h3_render::objects::H3Objects::new(&device, &queue));
                         for why in objects.add_model(&queue, definition, cpu.h3) {
                             logging::warn!(target: "native_first_person", "{name}: mode {definition:#010x}: halo 3 part not drawn: {why}");
                         }

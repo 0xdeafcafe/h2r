@@ -1026,7 +1026,11 @@ fn run_configured(
         ..Default::default()
     };
     // Each game's side of the engine's seams (docs/dev/multi-game.md, "Seams").
-    h1_render::register();
+    #[cfg(feature = "gpu")]
+    {
+        h1_render::register();
+        h3_render::register();
+    }
     let registering = timeline::launch::step("feature registration");
     let core = registration::register_core_film(
         &mut features,

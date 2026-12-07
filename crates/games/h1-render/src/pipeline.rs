@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use super::blend::Blend;
 use super::look::Family;
-use crate::pass_state::PassState;
+use native_render::pass_state::PassState;
 
 /// What a pipeline is cached by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -125,10 +125,10 @@ impl Layouts {
     }
 }
 
-/// The vertex attributes of [`crate::world::WorldVertex`] the family
+/// The vertex attributes of [`native_render::world::WorldVertex`] the family
 /// reads: position, base UV, lightmap UV and the packed normal word.
 pub fn vertex_attributes() -> [wgpu::VertexAttribute; 4] {
-    use crate::world::WorldVertex as W;
+    use native_render::world::WorldVertex as W;
     [
         wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x3, offset: std::mem::offset_of!(W, position) as u64, shader_location: 0 },
         wgpu::VertexAttribute { format: wgpu::VertexFormat::Float32x2, offset: std::mem::offset_of!(W, uv) as u64, shader_location: 1 },
@@ -180,7 +180,7 @@ pub fn described(
 ) -> gfx::pipeline::PipelineKey {
     let (primitive, depth_stencil, color_target) = states(key, color, Some(depth), stencil);
     gfx::pipeline::PipelineKey {
-        shader: crate::program::WORLD_FAMILY_PROGRAM,
+        shader: native_render::program::WORLD_FAMILY_PROGRAM,
         vertex_buffers: Vec::new(),
         primitive,
         depth_stencil,
@@ -227,7 +227,7 @@ pub fn build_with(
             entry_point: Some("vs_main"),
             compilation_options: Default::default(),
             buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<crate::world::WorldVertex>() as u64,
+                array_stride: std::mem::size_of::<native_render::world::WorldVertex>() as u64,
                 step_mode: wgpu::VertexStepMode::Vertex,
                 attributes: &attributes,
             })],

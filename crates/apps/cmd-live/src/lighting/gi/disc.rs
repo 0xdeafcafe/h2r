@@ -110,7 +110,7 @@ pub(super) struct Level {
     pub glow_names: Vec<String>,
     pub light_names: Vec<String>,
     pub pages: usize,
-    /// The page level the texel receivers read (`GiReceivers::level`).
+    /// The page level of the texel receivers (`GiReceivers::level`).
     pub receiver_level: u32,
 }
 

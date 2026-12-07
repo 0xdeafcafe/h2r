@@ -14,7 +14,7 @@
 //! (`game-render`'s `native_layers_glue`).
 //!
 //! Nothing here reads guest memory or a shader tag: the looks come from
-//! `object_program::h1_look`. A part that does not upload is refused by
+//! `look::object_look`. A part that does not upload is refused by
 //! name and draws nothing; a pass that cannot draw logs once.
 
 use std::collections::HashMap;
@@ -27,11 +27,11 @@ use super::object::{self, ObjectVertex, Part};
 use super::pipeline::{self, PipelineKey};
 use super::plasma;
 use super::reference::plasma::Object;
-use crate::gpu::Image;
-use crate::light_gpu::TextureDim;
-use crate::program::ViewInputs;
-use crate::stage::{Stage, StageWork};
-use crate::stage_images::StageSource;
+use native_render::gpu::Image;
+use native_render::light_gpu::TextureDim;
+use native_render::program::ViewInputs;
+use native_render::stage::{Stage, StageWork};
+use native_render::stage_images::StageSource;
 
 /// A part by model tag, section and part index.
 pub type PartKey = (u32, u16, u8);
@@ -118,7 +118,7 @@ impl H1Objects {
             placeholder: HashMap::new(),
             module: None,
             sampler,
-            white: crate::gpu::texture(device, queue, &Image::solid([255; 4]), "h1 object white"),
+            white: native_render::gpu::texture(device, queue, &Image::solid([255; 4]), "h1 object white"),
         }
     }
 
@@ -188,7 +188,7 @@ impl H1Objects {
                     if image.dim != TextureDim::D3 {
                         return Err(format!("its {role:?} map {tag:?} is a {:?}, not a volume", image.dim));
                     }
-                    Ok(crate::light_gpu::layered_texture(&self.device, queue, &image, "h1 plasma noise"))
+                    Ok(native_render::light_gpu::layered_texture(&self.device, queue, &image, "h1 plasma noise"))
                 };
                 let (a, b) = (volume(Role::NoiseA)?, volume(Role::NoiseB)?);
                 Ok(plasma::material_group(&self.device, &self.plasma.layouts, &a, &b, &self.plasma_sampler))
@@ -197,7 +197,7 @@ impl H1Objects {
                 let base = match bitmap(Role::Base) {
                     Some(tag) => {
                         let image = images.image(0, tag, 0).ok_or_else(|| format!("its base map {tag:?} does not decode"))?;
-                        crate::gpu::texture(&self.device, queue, &image, "h1 object base")
+                        native_render::gpu::texture(&self.device, queue, &image, "h1 object base")
                     }
                     None => self.white.clone(),
                 };
@@ -301,7 +301,7 @@ impl H1Objects {
         view: &ViewInputs,
         draws: &[Draw],
     ) -> Encoded {
-        let frame_bytes = super::world::frame_bytes(view);
+        let frame_bytes = native_render::family::frame_bytes(view);
         let frame_buffer = self.buffer(queue, "h1 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&frame_bytes));
         let frame_group = |layout: &wgpu::BindGroupLayout| {
             self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -406,7 +406,7 @@ pub struct ObjectStage {
     pub objects: Shared,
     pub draws: Vec<Draw>,
     /// The `render.toggle` pass the draws belong to.
-    pub pass: crate::passes::Pass,
+    pub pass: native_render::passes::Pass,
 }
 
 impl Stage for ObjectStage {
@@ -414,16 +414,16 @@ impl Stage for ObjectStage {
         "h1 objects"
     }
 
-    fn pass(&self) -> Option<crate::passes::Pass> {
+    fn pass(&self) -> Option<native_render::passes::Pass> {
         Some(self.pass)
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
-        if !crate::passes::drawn(self.pass) || self.draws.is_empty() {
+        if !native_render::passes::drawn(self.pass) || self.draws.is_empty() {
             return nothing();
         }
-        if crate::program::drawing_multiview() {
+        if native_render::program::drawing_multiview() {
             logging::warn_once!(target: "native_render", "halo 1 object parts are not drawn in a multiview pass yet");
             return nothing();
         }

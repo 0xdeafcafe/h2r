@@ -8,11 +8,11 @@
 use h1_contract::shaders::plasma::{Noise, Params};
 use map::TagId;
 use native_render::gpu::Image;
-use native_render::h1::look::{self, Origin};
-use native_render::h1::object::ObjectVertex;
-use native_render::h1::objects::{Draw, H1Objects, PartInput};
-use native_render::h1::plasma;
-use native_render::h1::reference::plasma as reference;
+use h1_render::look::{self, Origin};
+use h1_render::object::ObjectVertex;
+use h1_render::objects::{Draw, H1Objects, PartInput};
+use h1_render::plasma;
+use h1_render::reference::plasma as reference;
 use native_render::light_gpu::LayeredImage;
 use native_render::stage_images::StageSource;
 use tags::material::H1Group;
@@ -211,7 +211,7 @@ fn h1_objects_parts_that_cannot_draw_are_refused_by_name() {
 
 #[test]
 fn h1_objects_the_placeholder_object_stage_validates() {
-    let source = native_render::h1::source(native_render::h1::PLACEHOLDER);
+    let source = h1_render::source(h1_render::PLACEHOLDER);
     let module = naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)

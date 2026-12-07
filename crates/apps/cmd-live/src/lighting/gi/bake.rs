@@ -320,6 +320,7 @@ pub(super) fn trace_and_fit(
         sky: fitted.baseline_sky.clone(),
         suns,
         glows,
+        gain: fitted.report.gain,
         fill: fitted.fill.clone(),
     };
     Ok(Traced {
