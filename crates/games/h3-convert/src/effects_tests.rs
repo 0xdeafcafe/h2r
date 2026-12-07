@@ -96,11 +96,11 @@ fn h2_record(e: &Effect) -> Record {
     defs::from_built(h2_def(), &e.root).unwrap()
 }
 
-/// A sound and a damage part are kept as Halo 2 parts of their groups,
-/// naming the keys the caller gives; the light and the particle system are
-/// named losses; the event's timing and the location's marker carry.
+/// A sound, a damage and a light part are kept as Halo 2 parts of their
+/// groups, naming the keys the caller gives; the particle system is a
+/// named loss; the event's timing and the location's marker carry.
 #[test]
-fn sound_and_damage_parts_are_kept_lights_and_particles_named() {
+fn sound_damage_and_light_parts_are_kept_particles_named() {
     let s = invented(&[(b"snd!", 1), (b"jpt!", 2), (b"ligh", 3)]);
     let key = |g: &[u8; 4], p: &str| TagKey::new(FourCC(*g), p);
     let mut asked = Vec::new();
@@ -108,25 +108,26 @@ fn sound_and_damage_parts_are_kept_lights_and_particles_named() {
         asked.push((group.to_string(), datum.index()));
         match group.to_string().as_str() {
             "snd!" => Part::Kept(FourCC(*b"snd!"), key(b"snd!", "halo3\\sound\\fire")),
+            "ligh" => Part::Kept(FourCC(*b"ligh"), key(b"ligh", "halo3\\fx\\flash")),
             _ => Part::Kept(FourCC(*b"jpt!"), key(b"jpt!", "halo3\\damage\\kick")),
         }
     })
     .unwrap();
-    assert_eq!(asked, vec![("snd!".to_owned(), 1), ("jpt!".to_owned(), 2)], "the light is not asked for");
-    assert_eq!(e.parts, 2);
+    assert_eq!(asked, vec![("snd!".to_owned(), 1), ("jpt!".to_owned(), 2), ("ligh".to_owned(), 3)]);
+    assert_eq!(e.parts, 3);
     let r = h2_record(&e);
     let Some(Val::Block(locations)) = r.at("locations") else { panic!("locations") };
     assert_eq!(locations[0].at("marker"), Some(&Val::text("primary_trigger")));
     let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
     assert_eq!(events[0].at("skip_fraction"), Some(&Val::Float(0.25)));
     let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
-    assert_eq!(parts.len(), 2);
+    assert_eq!(parts.len(), 3);
+    assert_eq!(parts[2].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"ligh").into())));
     assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"snd!").into())));
     assert_eq!(parts[1].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"jpt!").into())));
     assert_eq!(parts[0].at("create_in"), Some(&Val::Int(1)));
     let named: Vec<&TagKey> = (0xfc00_0000u32..).map_while(|i| e.refs.key(map::TagId(i))).collect();
-    assert_eq!(named, vec![&key(b"snd!", "halo3\\sound\\fire"), &key(b"jpt!", "halo3\\damage\\kick")]);
-    assert!(e.losses.iter().any(|l| l.contains("1 light parts")), "{:?}", e.losses);
+    assert_eq!(named, vec![&key(b"snd!", "halo3\\sound\\fire"), &key(b"jpt!", "halo3\\damage\\kick"), &key(b"ligh", "halo3\\fx\\flash")]);
     assert!(e.losses.iter().any(|l| l.contains("1 particle systems")), "{:?}", e.losses);
 }
 
@@ -139,4 +140,50 @@ fn an_effect_with_nothing_halo_2_plays_has_no_parts() {
     assert_eq!(e.parts, 0);
     assert!(e.losses.iter().any(|l| l.contains("part snd!: not stored")), "{:?}", e.losses);
     assert!(e.losses.iter().any(|l| l.contains("part cntl left out")), "{:?}", e.losses);
+}
+
+/// A colour function's first colour word is the light's colour; no word or
+/// black is none.
+#[test]
+fn a_function_colour_reads_its_first_word() {
+    assert_eq!(function_colour(&[1, 0, 0, 0, 0xff, 255, 0, 51]), Some([1.0, 0.0, 0.2]));
+    assert_eq!(function_colour(&[1, 0, 0, 0, 0xff, 0, 0, 0]), None);
+    assert_eq!(function_colour(&[1, 0, 0]), None);
+}
+
+/// A Halo 3 light on invented memory: reach, type, colour function and
+/// destroy-after time.
+fn invented_light(frustum: bool, function: &[u8]) -> Struct {
+    const FN_DATA: u32 = 0x4000_5000;
+    let g = h3_map::def::group(FourCc::new("ligh").unwrap()).expect("a Halo 3 ligh definition");
+    let mut mem = Mem::default();
+    let mut root = vec![0u8; g.root.size as usize];
+    let f = |name: &str| at(&g.root, name);
+    root[f("type")..][..2].copy_from_slice(&u16::from(frustum).to_be_bytes());
+    put32(&mut root, f("maximum_distance"), 6.0f32.to_bits());
+    put32(&mut root, f("destroy_light_after"), 0.1f32.to_bits());
+    put32(&mut root, f("function"), function.len() as u32);
+    put32(&mut root, f("function") + 16, FN_DATA);
+    mem.0.insert(FN_DATA, function.to_vec());
+    mem.0.insert(ROOT, root);
+    read_root(&mut mem, H3Id::new(0, 0), ROOT, g).unwrap().root
+}
+
+/// A sphere light becomes a Halo 2 sphere of the same reach, colour and
+/// duration; a frustum becomes the projected cone; an unreadable colour is
+/// a named loss.
+#[test]
+fn a_light_converts_to_halo_2_s_ligh() {
+    let d = Defs::builtin().group(FourCC(*b"ligh")).unwrap();
+    let l = light(&invented_light(false, &[1, 0, 0, 0, 0xff, 255, 128, 0])).unwrap();
+    let r = defs::from_built(d, &l.root).unwrap();
+    assert_eq!(r.at("radius"), Some(&Val::Float(6.0)));
+    assert_eq!(r.at("duration"), Some(&Val::Float(0.1)));
+    assert_eq!(r.at("diffuse_colour_lower"), Some(&Val::floats(&[1.0, 128.0 / 255.0, 0.0])));
+    assert!(l.losses.is_empty(), "{:?}", l.losses);
+    let l = light(&invented_light(true, &[])).unwrap();
+    let r = defs::from_built(d, &l.root).unwrap();
+    assert_eq!(r.at("cutoff_distance"), Some(&Val::Float(6.0)));
+    assert_eq!(r.at("diffuse_colour_upper"), Some(&Val::floats(&DEFAULT_LIGHT_COLOUR)));
+    assert!(l.losses.iter().any(|x| x.contains("colour function")), "{:?}", l.losses);
 }

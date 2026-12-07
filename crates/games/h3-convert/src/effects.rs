@@ -10,8 +10,9 @@
 //! | a part naming a `snd!` | a part of type `snd!` naming the stored sound ([`Part::Kept`]) |
 //! | a part naming a `jpt!` | a part of type `jpt!` naming the converted damage effect |
 //! | part environment, location, velocity, cone, angular velocity, radius modifier, scale bits | the same fields |
+//! | a part naming a `ligh` | a part of type `ligh` naming the converted light ([`light`]) |
 //!
-//! Left out, named: parts of other kinds (lights, decals, contrails,
+//! Left out, named: parts of other kinds (decals, contrails,
 //! particles' objects, light volumes, beams, screen effects, shield
 //! impacts, water ripples, lens flares), particle systems (Halo 3's
 //! `prt3` is not Halo 2's), accelerations (they move particles only), the
@@ -49,15 +50,15 @@ pub struct Effect {
     pub losses: Vec<String>,
 }
 
-/// The Halo 2 groups a Halo 3 part may keep: a sound and a damage effect.
-/// Every other kind is a named loss ([`lost_kind`]).
-pub const KEPT_GROUPS: [&str; 2] = ["snd!", "jpt!"];
+/// The Halo 2 groups a Halo 3 part may keep: a sound, a damage effect and a
+/// light. Every other kind is a named loss ([`lost_kind`]).
+pub const KEPT_GROUPS: [&str; 3] = ["snd!", "jpt!", "ligh"];
 
 /// Why a Halo 3 part of `group` is left out.
 pub fn lost_kind(group: &str) -> String {
     let what = match group {
-        "ligh" => "a light: Halo 3's light layout is not Halo 2's",
-        "decs" => "a decal system: Halo 2 decals are deca",
+        "ligh" => "a light",
+        "decs" => "a decal system: Halo 2's deca needs a bitmap the weapon import does not store yet",
         "cntl" => "a contrail system: Halo 3's is not Halo 2's cont",
         "ltvl" => "a light volume system",
         "beam" => "a beam system",
@@ -106,7 +107,6 @@ pub fn convert(s: &Struct, markers: &[String], part: &mut dyn FnMut(FourCc, H3Id
     let mut events = Vec::new();
     let mut kept = 0;
     let mut particles = 0;
-    let mut lights = 0;
     for (i, e) in s.block("events").unwrap_or_default().iter().enumerate() {
         let mut x = defs::default_record(ed);
         set(&mut x, "skip_fraction", Val::Float(e.float("skip_fraction").unwrap_or(0.0)))?;
@@ -117,11 +117,7 @@ pub fn convert(s: &Struct, markers: &[String], part: &mut dyn FnMut(FourCc, H3Id
             let Some(t) = p.tag_ref("type").filter(|t| !t.datum.is_none()) else { continue };
             let group = t.group.to_string();
             if !KEPT_GROUPS.contains(&group.as_str()) {
-                if group == "ligh" {
-                    lights += 1;
-                } else {
-                    losses.push(format!("event {i}: {}", lost_kind(&group)));
-                }
+                losses.push(format!("event {i}: {}", lost_kind(&group)));
                 continue;
             }
             let (g, key) = match part(t.group, t.datum) {
@@ -150,9 +146,6 @@ pub fn convert(s: &Struct, markers: &[String], part: &mut dyn FnMut(FourCc, H3Id
         set(&mut x, "parts", Val::Block(parts))?;
         events.push(x);
     }
-    if lights > 0 {
-        losses.push(format!("{lights} light parts left out: Halo 3's light layout is not Halo 2's (no muzzle flash light)"));
-    }
     if particles > 0 {
         losses.push(format!("{particles} particle systems left out: Halo 3's prt3 is not Halo 2's (no smoke, sparks or flash sprites)"));
     }
@@ -165,6 +158,73 @@ pub fn convert(s: &Struct, markers: &[String], part: &mut dyn FnMut(FourCc, H3Id
     set(&mut r, "events", Val::Block(events))?;
     let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
     Ok(Effect { root, refs, parts: kept, losses })
+}
+
+/// Halo 3 colour function bytes as a colour: the function's first colour
+/// word (`+4`, alpha red green blue), or `None` when it is absent or black.
+/// Not verified against a retail light (docs/games/h3/weapons.md, "Not verified").
+pub fn function_colour(bytes: &[u8]) -> Option<[f32; 3]> {
+    let w = bytes.get(4..8)?;
+    let c = [w[1], w[2], w[3]];
+    (c != [0, 0, 0]).then(|| c.map(|x| f32::from(x) / 255.0))
+}
+
+/// The colour a light with no readable colour function takes: a warm white.
+pub const DEFAULT_LIGHT_COLOUR: [f32; 3] = [1.0, 0.85, 0.6];
+
+/// A converted light.
+#[derive(Debug, Clone)]
+pub struct Light {
+    pub root: Block,
+    pub losses: Vec<String>,
+}
+
+/// Converts the Halo 3 light `s` (its typed root) to a Halo 2 `ligh`: its
+/// shape (sphere, or a frustum as Halo 2's projected cone), reach as the
+/// radius, the colour function's colour as both diffuse colours and the
+/// specular ones, and the destroy-after time as the duration. The gel,
+/// the lens flare and the intensity function are named losses.
+pub fn light(s: &Struct) -> Result<Light> {
+    let d = Defs::builtin().group(FourCC(*b"ligh")).expect("a Halo 2 ligh definition");
+    let mut r = defs::default_record(d);
+    let mut losses = Vec::new();
+    let reach = s.float("maximum_distance").unwrap_or(0.0);
+    let frustum = s.int("type").unwrap_or(0) == 1;
+    let kind = if frustum { 2 } else { 0 };
+    let kind = match r.at("kind") {
+        Some(Val::Enum(_)) => Val::Enum(kind),
+        _ => Val::Int(kind.into()),
+    };
+    set(&mut r, "kind", kind)?;
+    set(&mut r, "radius", Val::Float(reach))?;
+    set(&mut r, "specular_radius", Val::Float(reach))?;
+    if frustum {
+        set(&mut r, "near_width", Val::Float(s.float("frustum_near_width").unwrap_or(0.0)))?;
+        set(&mut r, "height_stretch", Val::Float(s.float("frustum_height_scale").unwrap_or(0.0)))?;
+        set(&mut r, "field_of_view", Val::Float(s.float("frustum_field_of_view").unwrap_or(0.0)))?;
+        set(&mut r, "cutoff_distance", Val::Float(reach))?;
+    }
+    let colour = s.data("function").and_then(|f| function_colour(&f.data));
+    if colour.is_none() {
+        losses.push("light colour function not readable: a warm white".to_owned());
+    }
+    let c = colour.unwrap_or(DEFAULT_LIGHT_COLOUR);
+    for name in ["diffuse_colour_lower", "diffuse_colour_upper", "specular_colour_lower", "specular_colour_upper"] {
+        set(&mut r, name, Val::floats(&c))?;
+    }
+    set(&mut r, "brightness", Val::floats(&[1.0, 1.0]))?;
+    set(&mut r, "duration", Val::Float(s.float("destroy_light_after").unwrap_or(0.0)))?;
+    if s.tag_ref("gel_bitmap").is_some_and(|t| !t.datum.is_none()) {
+        losses.push("gel bitmap left out".into());
+    }
+    if s.tag_ref("lens_flare").is_some_and(|t| !t.datum.is_none()) {
+        losses.push("lens flare left out".into());
+    }
+    if s.data("intensity_function").is_some_and(|f| !f.data.is_empty()) {
+        losses.push("intensity function left out: constant brightness 1".into());
+    }
+    let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
+    Ok(Light { root, losses })
 }
 
 #[cfg(test)]
