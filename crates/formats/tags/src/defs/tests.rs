@@ -1129,10 +1129,10 @@ fn the_hlmt_extension_is_past_every_retail_byte() {
     check_h3_extension(b"hlmt", 0xfc, 0x104, ("animation_group", Val::Int(7)), ("h3_damage_flags", Val::Flags(0x5)));
 }
 
-/// `matg`'s Halo 3 extension, `0x284..0x2fc`.
+/// `matg`'s Halo 3 extension, `0x284..0x304`.
 #[test]
 fn the_matg_extension_is_past_every_retail_byte() {
-    check_h3_extension(b"matg", 0x284, 0x2fc, ("english_index_count", Val::Int(5)), ("h3_stun_movement_penalty", Val::Float(0.8)));
+    check_h3_extension(b"matg", 0x284, 0x304, ("english_index_count", Val::Int(5)), ("h3_stun_movement_penalty", Val::Float(0.8)));
 }
 
 /// `weap`'s Halo 3 extension, `0x31c..0x364` (docs/games/h3/weapon-sim.md,

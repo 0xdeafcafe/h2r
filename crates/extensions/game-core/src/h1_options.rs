@@ -95,10 +95,9 @@ pub static GAMEPLAY: OptionRow = OptionRow {
     def: &GAME_SANDBOX_GAMEPLAY,
     label: "Gameplay",
     means: &["its own game's rules.", "Halo 1's rules.", "Halo 2's rules.", "Halo 3's rules."],
-    explain: "Whose movement, physics, damage and health rules this level plays \
-              with. Halo 1's health has no body regeneration, health packs and a \
-              health meter; Halo 2 and 3 have shields with recharging health. \
-              Movement follows it too, for every unit. From the next load.",
+    explain: "Whose movement, physics, damage and health this level plays with. \
+              Halo 1: no health regeneration, health packs and a meter. Halo 2 \
+              and 3: shields over recharging health. From the next load.",
 };
 
 /// The campaign's own Sandbox row, independent of the multiplayer preset:

@@ -14,7 +14,7 @@
 # distances and damage table are Halo 2's own fields (`player_control`,
 # `harmful_falling_distance`, `maximum_falling_distance`, `damage_table`); the
 # fall speeds are the floats at block_140 +0x5c. A Halo 2 matg ends at 0x284.
-group matg 0x2fc align 16 retail=0x284
+group matg 0x304 align 16 retail=0x284
   0x0 unknown 0xb0
   0xb0 block block_b0 0x8 align 4
     0x0 unknown 0x8
