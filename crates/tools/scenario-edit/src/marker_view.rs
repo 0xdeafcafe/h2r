@@ -58,7 +58,9 @@ pub struct Placed {
     /// The flag's identifier: the hill's number.
     pub number: Option<i64>,
     /// Where the flags of a hill made of flags stand, in block order:
-    /// each draws a [`CORNER_MARK`] point. Empty for anything else.
+    /// each draws a [`CORNER_MARK`] point in the edit form (hovered or
+    /// selected); the rest form stays the area's quiet outline. Empty for
+    /// anything else.
     pub corners: Vec<Vec3>,
 }
 
@@ -112,10 +114,7 @@ impl Placed {
             (Kind::FlagReturn(_) | Kind::BombGoal(_), Some("default")) => &Kind::FlagStand,
             (kind, _) => kind,
         };
-        let colour = self.rest_colour(palette);
-        let mut mesh = kind.rest_mesh(colour).placed(&self.place);
-        self.push_corners(&mut mesh, colour);
-        mesh
+        kind.rest_mesh(self.rest_colour(palette)).placed(&self.place)
     }
 
     /// A [`CORNER_MARK`] point at each of a hill's flags ([`Placed::corners`]).
@@ -872,14 +871,16 @@ mod tests {
         assert!(matches!(&area.shape, game_markers::Shape::Path(p) if p.len() == 32));
         assert_eq!(hill.members.len(), 8);
         assert_eq!(hill.corners, at.to_vec());
-        // A point at each flag: an octahedron's eight faces each.
+        // A point at each flag in the edit form, an octahedron's eight
+        // faces each; the rest form is the outline alone.
         let palette = Palette::default();
         let mut bare = hill.clone();
         bare.corners.clear();
         assert_eq!(
-            hill.rest_mesh(&palette).tris.len(),
-            bare.rest_mesh(&palette).tris.len() + 8 * 8
+            hill.mesh(&palette, false).tris.len(),
+            bare.mesh(&palette, false).tris.len() + 8 * 8
         );
+        assert_eq!(hill.rest_mesh(&palette), bare.rest_mesh(&palette));
         let strip = hill.hill_strip(&palette, AreaState::Rest).unwrap();
         assert_eq!(strip.len(), 3 * (2 * 33 - 2));
     }
