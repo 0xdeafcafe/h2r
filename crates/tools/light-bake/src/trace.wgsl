@@ -1,17 +1,20 @@
 // The light bake's closest-hit tracer (gpu-lightmaps.md, slice 1): one
-// ray an invocation through the flattened BVH (crate::flat), Möller–Trumbore
+// ray an invocation through the 4-wide BVH (crate::wide), Möller–Trumbore
 // on both faces, the materials' coverage masks as the alpha test. The
-// same walk and arithmetic as flat::Scene::closest and bvh::Bvh::closest:
-// the nearest covered hit in (after, limit], ties to the lower input index.
+// same arithmetic as flat::Scene::closest and bvh::Bvh::closest: the
+// nearest covered hit in (after, limit], ties to the lower input index.
 // `after` is 0 for a ray from its origin; the transport sets it to a hit
 // the CPU's cutout let through, to go on past it (flat::Ray::after).
 //
-// Each node holds its two children's boxes (gpu::wide_nodes), so a visit
-// reads one node; the stack keeps each pushed child's entry distance, and
-// a child is passed over when it is popped beyond the nearest hit so far.
-// That is the test flat::Scene::closest makes on the child's own box at
-// the pop (its entry does not depend on the far end), so the walk visits
-// the same nodes in the same order and finds the same hit.
+// A node holds its four children's boxes quantised to 8 bits against its
+// own, rounded outward (wide.rs), so one fetch tests four children. The
+// hit children go on the stack farthest first, so the nearest is walked
+// first, and each entry keeps its entry distance: it is passed over when
+// it is popped beyond the nearest hit so far. A looser box only visits
+// more nodes, so the walk finds the hit flat::Scene::closest_wide finds.
+// The stacks are in workgroup memory, a lane's slice of 64; wide.rs holds
+// the walk within STACK entries, and gpu.rs sets the constant to the
+// tree's.
 //
 // `first_hit` (gpu::Tracer::record_any) stops at the first covered hit: for
 // shadow rays, which read only whether the ray met anything. It meets
@@ -24,18 +27,15 @@ struct Params {
     materials: u32,
 }
 
-// An inner node: its children `a` and `b` and their boxes. A leaf: `a`
-// its first triangle, `b` the count with LEAF set. The entry past the last
-// node holds the root's box in `alo`, `ahi`.
-struct Wide {
-    alo: vec3<f32>,
-    a: u32,
-    ahi: vec3<f32>,
-    b: u32,
-    blo: vec3<f32>,
-    pad0: u32,
-    bhi: vec3<f32>,
-    pad1: u32,
+// Four children: refs (a leaf: LEAF, the count in bits 28 to 30, the first
+// triangle in the low 28; a node: its index; EMPTY: none) and their boxes,
+// corners in steps of 2^(e - 127) from `lo`, e a byte of `scale` an axis.
+struct Node4 {
+    lo: vec3<f32>,
+    scale: u32,
+    child: vec4<u32>,
+    qlo: vec4<u32>,
+    qhi: vec4<u32>,
 }
 
 struct Triangle {
@@ -67,7 +67,7 @@ struct Hit {
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
-@group(0) @binding(1) var<storage, read> nodes: array<Wide>;
+@group(0) @binding(1) var<storage, read> nodes: array<Node4>;
 @group(0) @binding(2) var<storage, read> tris: array<Triangle>;
 @group(0) @binding(3) var<storage, read> uvs: array<Uvs>;
 @group(0) @binding(4) var<storage, read> materials: array<vec4<u32>>;
@@ -76,14 +76,19 @@ struct Hit {
 @group(0) @binding(7) var<storage, read_write> hits: array<Hit>;
 
 const LEAF: u32 = 0x80000000u;
+const EMPTY: u32 = 0xffffffffu;
 const FRONT: u32 = 0x80000000u;
 const MISS: u32 = 0xffffffffu;
 const SOLID: u32 = 0u;
 const MASK: u32 = 2u;
-// The build keeps every leaf within 52 levels of the root (bvh.rs,
-// MAX_DEPTH: SAH splits to 24 deep, median splits below); the walk holds
-// at most one node a level and one more.
-const STACK: u32 = 64u;
+// Past every distance a ray's entry into a box takes (the limit is under 1e30).
+const NONE: f32 = 3.0e38;
+// Lanes sharing the stacks, and the entries each holds (gpu.rs sets STACK).
+const LANES: u32 = 64u;
+const STACK: u32 = 24u;
+
+var<workgroup> wstack: array<u32, LANES * STACK>;
+var<workgroup> wnear: array<f32, LANES * STACK>;
 
 // One axis of the slab test on the span (near, far); a missed box comes
 // back with near > far. A ray parallel to the axis keeps the box only when
@@ -131,7 +136,31 @@ fn covers(material: u32, uv: vec2<f32>) -> bool {
     return (words[bit >> 5u] & (1u << (bit & 31u))) != 0u;
 }
 
-fn walk(i: u32, stop_at_first: bool) {
+// A corner in steps, a byte an axis.
+fn unpack(q: u32) -> vec3<f32> {
+    return vec3<f32>(f32(q & 0xffu), f32((q >> 8u) & 0xffu), f32((q >> 16u) & 0xffu));
+}
+
+// A child's entry distance, or -1 when its box is missed or beyond `far`.
+// The box is rebuilt as lo + q * step, the arithmetic wide.rs rounded
+// outward in (a step is a power of two: the product is exact).
+fn child_near(n: Node4, stp: vec3<f32>, qlo: u32, qhi: u32, o: vec3<f32>, d: vec3<f32>, inv: vec3<f32>, far: f32) -> f32 {
+    return slab(n.lo + unpack(qlo) * stp, n.lo + unpack(qhi) * stp, o, d, inv, far);
+}
+
+// Puts (kb, rb) before (ka, ra) when its key is lower.
+fn sort_pair(ka: ptr<function, f32>, ra: ptr<function, u32>, kb: ptr<function, f32>, rb: ptr<function, u32>) {
+    if (*kb < *ka) {
+        let tk = *ka;
+        *ka = *kb;
+        *kb = tk;
+        let tr = *ra;
+        *ra = *rb;
+        *rb = tr;
+    }
+}
+
+fn walk(i: u32, li: u32, stop_at_first: bool) {
     let ray = rays[i];
     let o = ray.origin;
     let d = ray.dir;
@@ -143,48 +172,44 @@ fn walk(i: u32, stop_at_first: bool) {
     let after = max(ray.after, 0.0);
     var best_uv = vec2<f32>(0.0);
     var front = false;
-    var stack: array<u32, STACK>;
-    var near: array<f32, STACK>;
+    let base = (li % LANES) * STACK;
     var sp = 0u;
     if (params.nodes > 0u) {
-        let root = nodes[params.nodes];
-        let e = slab(root.alo, root.ahi, o, d, inv, far);
-        if (e >= 0.0) {
-            stack[0] = 0u;
-            near[0] = e;
-            sp = 1u;
-        }
+        wstack[base] = 0u;
+        wnear[base] = 0.0;
+        sp = 1u;
     }
     var found = false;
     while (sp > 0u && !found) {
         sp = sp - 1u;
-        // Its box starts past the nearest hit: the miss the pop's slab
-        // test gives it.
-        if (near[sp] > far) {
+        // Its box starts past the nearest hit: the miss the test at its
+        // parent would give it now.
+        if (wnear[base + sp] > far) {
             continue;
         }
-        let n = nodes[stack[sp]];
-        if ((n.b & LEAF) != 0u) {
-            let end = n.a + (n.b & ~LEAF);
-            for (var k = n.a; k < end; k = k + 1u) {
+        let r = wstack[base + sp];
+        if ((r & LEAF) != 0u) {
+            let first = r & 0x0fffffffu;
+            let end = first + ((r >> 28u) & 7u);
+            for (var k = first; k < end; k = k + 1u) {
                 let tri = tris[k];
                 let p = cross(d, tri.f);
                 let det = dot(tri.e, p);
                 if (abs(det) < 1e-12) {
                     continue;
                 }
-                let r = 1.0 / det;
+                let rd = 1.0 / det;
                 let s = o - tri.a;
-                let u = dot(s, p) * r;
+                let u = dot(s, p) * rd;
                 if (u < 0.0 || u > 1.0) {
                     continue;
                 }
                 let q = cross(s, tri.e);
-                let v = dot(d, q) * r;
+                let v = dot(d, q) * rd;
                 if (v < 0.0 || u + v > 1.0) {
                     continue;
                 }
-                let t = dot(tri.f, q) * r;
+                let t = dot(tri.f, q) * rd;
                 if (t <= after || t > far) {
                     continue;
                 }
@@ -208,29 +233,70 @@ fn walk(i: u32, stop_at_first: bool) {
                 }
             }
         } else {
-            let ta = slab(n.alo, n.ahi, o, d, inv, far);
-            let tb = slab(n.blo, n.bhi, o, d, inv, far);
-            // The farther goes on first, so the nearer is walked first.
-            if (ta >= 0.0 && tb >= 0.0) {
-                if (ta <= tb) {
-                    stack[sp] = n.b;
-                    near[sp] = tb;
-                    stack[sp + 1u] = n.a;
-                    near[sp + 1u] = ta;
-                } else {
-                    stack[sp] = n.a;
-                    near[sp] = ta;
-                    stack[sp + 1u] = n.b;
-                    near[sp + 1u] = tb;
+            let n = nodes[r];
+            let e = vec3<u32>(n.scale & 0xffu, (n.scale >> 8u) & 0xffu, (n.scale >> 16u) & 0xffu);
+            let stp = bitcast<vec3<f32>>(e << vec3<u32>(23u));
+            var k0 = NONE;
+            var k1 = NONE;
+            var k2 = NONE;
+            var k3 = NONE;
+            var r0 = EMPTY;
+            var r1 = EMPTY;
+            var r2 = EMPTY;
+            var r3 = EMPTY;
+            if (n.child.x != EMPTY) {
+                let t = child_near(n, stp, n.qlo.x, n.qhi.x, o, d, inv, far);
+                if (t >= 0.0) {
+                    k0 = t;
+                    r0 = n.child.x;
                 }
-                sp = sp + 2u;
-            } else if (ta >= 0.0) {
-                stack[sp] = n.a;
-                near[sp] = ta;
+            }
+            if (n.child.y != EMPTY) {
+                let t = child_near(n, stp, n.qlo.y, n.qhi.y, o, d, inv, far);
+                if (t >= 0.0) {
+                    k1 = t;
+                    r1 = n.child.y;
+                }
+            }
+            if (n.child.z != EMPTY) {
+                let t = child_near(n, stp, n.qlo.z, n.qhi.z, o, d, inv, far);
+                if (t >= 0.0) {
+                    k2 = t;
+                    r2 = n.child.z;
+                }
+            }
+            if (n.child.w != EMPTY) {
+                let t = child_near(n, stp, n.qlo.w, n.qhi.w, o, d, inv, far);
+                if (t >= 0.0) {
+                    k3 = t;
+                    r3 = n.child.w;
+                }
+            }
+            // Nearest first (a four-key network); the farthest goes on
+            // first, so the nearest is walked first.
+            sort_pair(&k0, &r0, &k1, &r1);
+            sort_pair(&k2, &r2, &k3, &r3);
+            sort_pair(&k0, &r0, &k2, &r2);
+            sort_pair(&k1, &r1, &k3, &r3);
+            sort_pair(&k1, &r1, &k2, &r2);
+            if (k3 != NONE) {
+                wstack[base + sp] = r3;
+                wnear[base + sp] = k3;
                 sp = sp + 1u;
-            } else if (tb >= 0.0) {
-                stack[sp] = n.b;
-                near[sp] = tb;
+            }
+            if (k2 != NONE) {
+                wstack[base + sp] = r2;
+                wnear[base + sp] = k2;
+                sp = sp + 1u;
+            }
+            if (k1 != NONE) {
+                wstack[base + sp] = r1;
+                wnear[base + sp] = k1;
+                sp = sp + 1u;
+            }
+            if (k0 != NONE) {
+                wstack[base + sp] = r0;
+                wnear[base + sp] = k0;
                 sp = sp + 1u;
             }
         }
@@ -258,7 +324,7 @@ fn main(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_index) l
     if (i >= params.count) {
         return;
     }
-    walk(i, false);
+    walk(i, li, false);
 }
 
 // The first covered hit met: whether the ray meets anything.
@@ -268,5 +334,5 @@ fn first_hit(@builtin(workgroup_id) wg: vec3<u32>, @builtin(local_invocation_ind
     if (i >= params.count) {
         return;
     }
-    walk(i, true);
+    walk(i, li, true);
 }
