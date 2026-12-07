@@ -399,9 +399,8 @@ fn launch_stops_with_the_frame_intact() {
 fn a_dashboard_launch_returns_to_the_caller_when_the_host_answers_it() {
     let mut w = world();
     w.xapi.lock().unwrap().on_dashboard(|_| {});
-    let t = w.call(0x002d_07f2, &[0, 0]);
-    assert_ne!(t.kind, abi::STOP, "no stop: the game keeps running");
-    assert_eq!(w.cpu.eax, xapi::DASHBOARD_REFUSED);
+    // It returns to its caller (the harness's exit), not a launch stop.
+    assert_eq!(w.returns(0x002d_07f2, &[0, 0]), xapi::DASHBOARD_REFUSED);
     assert!(w.xapi.lock().unwrap().take_launch_request().is_none());
 }
 
