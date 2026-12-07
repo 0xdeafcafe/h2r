@@ -22,9 +22,13 @@ pub(crate) enum Outcome {
     Declined(Option<Box<dyn RowSink>>),
 }
 
-/// A surface could not be wrapped or written once: the route is off for
-/// the process.
-static FAILED: AtomicBool = AtomicBool::new(false);
+/// A surface of a depth (NV12, P010) could not be wrapped or written once:
+/// the route is off for that depth for the process.
+static FAILED: [AtomicBool; 2] = [AtomicBool::new(false), AtomicBool::new(false)];
+
+fn failed_at(depth: gfx::nv12::Depth) -> &'static AtomicBool {
+    &FAILED[usize::from(depth == gfx::nv12::Depth::Ten)]
+}
 
 /// `H2_VR_EYE_READBACK=1` keeps the readback (the A/B switch).
 fn forced_off() -> bool {
@@ -38,7 +42,7 @@ fn off_by(value: Option<&str>) -> bool {
 
 /// Whether the zero-copy route was taken for any frame and is still on.
 pub fn active() -> bool {
-    !FAILED.load(Ordering::Relaxed) && !forced_off()
+    !FAILED.iter().all(|f| f.load(Ordering::Relaxed)) && !forced_off()
 }
 
 /// The route's decision for one read: with the route `off`, or a sink
@@ -48,6 +52,7 @@ pub fn active() -> bool {
 pub(crate) fn route(
     sink: Option<Box<dyn RowSink>>,
     size: (u32, u32),
+    depth: gfx::nv12::Depth,
     off: bool,
     write: impl FnOnce(IoSurface) -> Result<(), String>,
 ) -> (Outcome, Option<String>) {
@@ -55,7 +60,7 @@ pub(crate) fn route(
     if off {
         return (Outcome::Declined(Some(sink)), None);
     }
-    let Some(surface) = sink.surface(size) else { return (Outcome::Declined(Some(sink)), None) };
+    let Some(surface) = sink.surface(size, depth) else { return (Outcome::Declined(Some(sink)), None) };
     match write(surface) {
         Ok(()) => (Outcome::Submitted(sink), None),
         Err(why) => {
@@ -74,19 +79,20 @@ pub(crate) fn convert(
     src: &wgpu::Texture,
     warp: &gfx::foveation::Warp,
     size: (u32, u32),
+    depth: gfx::nv12::Depth,
     sink: Option<Box<dyn RowSink>>,
 ) -> Outcome {
-    let off = FAILED.load(Ordering::Relaxed) || forced_off();
-    let (outcome, failed) = route(sink, size, off, |surface| {
+    let off = failed_at(depth).load(Ordering::Relaxed) || forced_off();
+    let (outcome, failed) = route(sink, size, depth, off, |surface| {
         // SAFETY: the sink keeps the surface's picture until it is told
         // `written` (after this submission is done) or `unwritten`.
-        let planes = unsafe { gfx::surface::nv12_planes(&ctx.device, surface, size) }?;
+        let planes = unsafe { gfx::surface::nv12_planes(&ctx.device, surface, size, depth) }?;
         pass.convert_into(ctx, src, warp, &planes)
     });
     if let Some(why) = failed
-        && !FAILED.swap(true, Ordering::Relaxed)
+        && !failed_at(depth).swap(true, Ordering::Relaxed)
     {
-        eprintln!("head eyes: zero-copy NV12 off ({why}); the eyes are read back");
+        eprintln!("head eyes: zero-copy {depth:?} off ({why}); the eyes are read back");
     }
     outcome
 }
@@ -106,7 +112,7 @@ mod tests {
             false
         }
 
-        fn surface(&mut self, _: (u32, u32)) -> Option<IoSurface> {
+        fn surface(&mut self, _: (u32, u32), _: gfx::nv12::Depth) -> Option<IoSurface> {
             self.calls.lock().unwrap().push("surface");
             self.lends.then(|| IoSurface(std::ptr::NonNull::dangling()))
         }
@@ -124,7 +130,7 @@ mod tests {
     #[test]
     fn a_lent_surface_written_is_submitted() {
         let (s, calls) = sink(true);
-        let (outcome, failed) = route(s, (8, 4), false, |_| Ok(()));
+        let (outcome, failed) = route(s, (8, 4), gfx::nv12::Depth::Eight, false, |_| Ok(()));
         assert!(matches!(outcome, Outcome::Submitted(_)));
         assert_eq!(failed, None);
         assert_eq!(*calls.lock().unwrap(), ["surface"]);
@@ -133,21 +139,21 @@ mod tests {
     #[test]
     fn the_readback_takes_what_the_route_does_not() {
         // No sink: nothing to write into.
-        assert!(matches!(route(None, (8, 4), false, |_| unreachable!()).0, Outcome::Declined(None)));
+        assert!(matches!(route(None, (8, 4), gfx::nv12::Depth::Eight, false, |_| unreachable!()).0, Outcome::Declined(None)));
         // Off: the sink is not even asked for a surface.
         let (s, calls) = sink(true);
-        assert!(matches!(route(s, (8, 4), true, |_| unreachable!()).0, Outcome::Declined(Some(_))));
+        assert!(matches!(route(s, (8, 4), gfx::nv12::Depth::Eight, true, |_| unreachable!()).0, Outcome::Declined(Some(_))));
         assert!(calls.lock().unwrap().is_empty());
         // A sink that lends none (another size, an empty pool).
         let (s, calls) = sink(false);
-        assert!(matches!(route(s, (8, 4), false, |_| unreachable!()).0, Outcome::Declined(Some(_))));
+        assert!(matches!(route(s, (8, 4), gfx::nv12::Depth::Eight, false, |_| unreachable!()).0, Outcome::Declined(Some(_))));
         assert_eq!(*calls.lock().unwrap(), ["surface"]);
     }
 
     #[test]
     fn a_failed_write_gives_the_surface_back_and_says_why() {
         let (s, calls) = sink(true);
-        let (outcome, failed) = route(s, (8, 4), false, |_| Err("no Metal".into()));
+        let (outcome, failed) = route(s, (8, 4), gfx::nv12::Depth::Eight, false, |_| Err("no Metal".into()));
         assert!(matches!(outcome, Outcome::Declined(Some(_))));
         assert_eq!(failed.as_deref(), Some("no Metal"));
         assert_eq!(*calls.lock().unwrap(), ["surface", "unwritten"]);

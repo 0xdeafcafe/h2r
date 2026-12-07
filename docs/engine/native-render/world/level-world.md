@@ -72,7 +72,9 @@ casters, so the game and Studio both give solid ones with a bundle.
   base look (`native_view::base_set`) draws only the editor's Flat,
   Lightmap only and Collision values, and the Game value of a world none of
   whose materials compile (an invented level with no templates), named in
-  `view.stats` (`base_look.fallback`).
+  `view.stats` (`base_look.fallback`). Studio's render view draws neither:
+  `NativeWorld::set_game_only` makes such a world record nothing, and
+  `NativeWorld::gap` (`NativeLoad::render_gap` for `view.stats`) names it.
 - What a host with no game refuses, by cause, in the BSP's
   `parts_refused` (`layer 3: ...`): a material whose pass does not compile,
   a part its program does not take, a batch that cannot take the sky term.

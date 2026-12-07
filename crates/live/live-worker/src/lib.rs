@@ -22,6 +22,9 @@ mod variant_scripts_parity;
 #[cfg(test)]
 #[path = "../../live-server/tests/support/packages.rs"]
 mod packages_parity;
+#[cfg(test)]
+#[path = "../../live-server/tests/support/map_variants.rs"]
+mod map_variants_parity;
 pub mod settings;
 pub mod site;
 pub mod siteblob;

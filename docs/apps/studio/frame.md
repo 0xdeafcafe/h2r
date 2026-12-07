@@ -755,30 +755,56 @@ or entering Block-out brings the local editor forward while the test keeps
 running. **Play here** in Block-out brings the test forward at the camera's
 ground point.
 
-The picture is the game's own renderer's, whatever the Lighting menu
-says: with a native world, the sky model, the world and the placed objects
-are stages of a `level_frame::LevelFrame`, which `native_render::Renderer`
-draws on the UI's own `wgpu` device (`viewport/level.rs`, `LevelView::applies`):
-layer 1 and the world in the Opaque slot, the objects after them, the later
-layers (5, 8, 20, 7, 15) in AfterLights, the sky model last in AfterLights as
-the game's sky is (`viewport/level.rs`, `SkyStage`: `Pass::Sky`, mirrored into
+The World has two views, chosen in the View menu (`app/world_view.rs`,
+`view.lighting`'s `view`):
+
+| View | What draws | A BSP the game's world cannot draw | Lighting looks |
+|---|---|---|---|
+| **Render** (the default) | the game's renderer only | nothing; the gap is named over the picture and in `view.stats` (`native.gaps`, each BSP's `gap`) | Game only; `flat`, `lightmap` and `collision` are refused |
+| **Edit** | the same frame | the base look stands in (`base_look.fallback`) | Game, and the debug looks Flat, Lightmap only and Collision |
+
+Neither view runs the simulation: the level, its placements and objects
+stand at rest, with no AI, physics or scripts, until Play
+([game-view.md](game-view.md), "Play and the warm game").
+
+The picture is the game's own renderer's: with a native world, the sky
+model, the world and the placed objects are stages of a
+`level_frame::LevelFrame`, which `native_render::Renderer` draws on the UI's
+own `wgpu` device (`viewport/level.rs`, `LevelView::applies`): layer 1 and
+the world in the Opaque slot, the objects after them, the later layers (5,
+8, 20, 7, 15) in AfterLights, the sky model last in AfterLights as the
+game's sky is (`viewport/level.rs`, `SkyStage`: `Pass::Sky`, mirrored into
 the clouds' sky cube; it draws in its own target and composites where the
 depth is the far plane), and the graph's sun, clouds, volumes, shadows and
-post around them. In the Game value the world is
-the game's own layer 3: its material programs compiled as the game compiles
-them, our lightmap bundle and its live bounce when the BSP has one (else the sky
-groups with the sun the level's sky names), the cascades with the
-structure's cutout casters
-([level-world.md](../../engine/native-render/world/level-world.md)). The
-bake is the game's choice for the BSP (`level_light::relight::level_bake`
+post around them. In the Game value the world is the game's own layer 3:
+its material programs compiled as the game compiles them, our lightmap
+bundle and its live bounce when the BSP has one (else the sky groups with
+the sun the level's sky names), the cascades with the structure's cutout
+casters ([level-world.md](../../engine/native-render/world/level-world.md)).
+
+The bake is the game's choice for the BSP (`level_light::relight::level_bake`
 from the store's checkout and the data root); a finished background bake
 re-reads it (`Session::retake_bakes`) and the world uploads again, with the
-game's no-bake fade. `view.stats` gives each BSP's `bake`; Flat,
-Lightmap only and Collision swap the images the base look draws, in the same
-frame. The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles`
-off the day's path), the clouds the layer in force (`sky_clouds::get`), the
-Lighting the paired game's choice (Studio's default Dynamic), the fog the sky
-tag's.
+game's no-bake fade. `view.stats` gives each BSP's `bake`. A BSP with no
+bake of ours draws the no-bake path (the sky's own sun, live) at once, with
+no wait on a bake.
+
+In the render view a world the game cannot draw records nothing
+(`NativeWorld::set_game_only`, `NativeWorld::gap`), and `viewport/level.rs`
+(`gap_overlay`) writes the gap over the picture. In the edit view Flat,
+Lightmap only and Collision swap the images the base look draws, in the
+same frame.
+
+The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles` off
+the day's path), read each frame, so dragging the sun or the time of day
+moves the light, the sky and the clouds on the next frame. The clouds are
+the layer in force (`sky_clouds::get`), the Lighting the paired game's
+choice (Studio's default Dynamic), the fog the sky tag's. The map's sky
+choice (**Original sky** or **3D sky**, the Environment tool) is in force in
+the same process (`app::sky3d::put`), so the 3D sky's ring, planet and moon
+draw in this frame under Dynamic, lit by the live sun, at the authored sun
+as well as a moved one
+([the 3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md)).
 
 The picture stays in the renderer's targets
 (`Renderer::draw_hosted`) and `Viewport::render_over` copies its colour and
@@ -801,7 +827,7 @@ Studio's picture beside the game's at one camera, by the agent API:
 
 ```sh
 h2-editor call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
-h2-editor call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky
+h2-editor call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky, picture.view, picture.gaps
 h2-editor call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
 h2-editor call game.snapshot '{"out": "/tmp/game.png"}'
 h2-editor call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'

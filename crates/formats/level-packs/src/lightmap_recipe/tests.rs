@@ -81,7 +81,7 @@ fn a_recipe_knows_every_field_by_name() {
     assert!(RecipeDoc::parse("sky_gain: -1\n").unwrap_err().contains("sky_gain"));
     assert!(RecipeDoc::parse("sun_radius_deg: 0\n").unwrap_err().contains("sun_radius_deg"));
     assert!(RecipeDoc::parse("tier: best\n").is_err());
-    assert_eq!(Recipe::default().shade_density, 4);
+    assert_eq!(Recipe::default().shade_density, 1);
     assert_eq!(RecipeDoc::parse("shade_density: 8\n").unwrap().over(Recipe::default()).shade_density, 8);
     assert!(RecipeDoc::parse("shade_density: 3\n").unwrap_err().contains("shade_density"));
 }
@@ -153,6 +153,21 @@ fn tiers_rank_and_take_their_density() {
     let r = Recipe { density: 4, ..Recipe::default() };
     assert_eq!((Tier::Standard.density(&r), Tier::Final.density(&r)), (1, 4));
     assert_eq!(Tier::Preview.density(&r), 1);
+}
+
+#[test]
+fn texels_per_metre_reads_hashes_and_scales_by_tier() {
+    let doc = RecipeDoc::parse("texels_per_metre: 24").unwrap();
+    let r = doc.over(Recipe::default());
+    assert_eq!(r.texels_per_metre, Some(24.0));
+    assert!(RecipeDoc::parse("texels_per_metre: 0").is_err());
+    assert!(RecipeDoc::parse("texels_per_metre: -3").is_err());
+    let base = hash(&Recipe::default(), &lights(0.5), 9);
+    assert_ne!(base, hash(&r, &lights(0.5), 9), "a target is a state");
+    // Final's density is 2: Standard's pages are half as wide, so half the texels a metre.
+    assert_eq!(r.texels_per_metre_at(Tier::Final), Some(24.0));
+    assert_eq!(r.texels_per_metre_at(Tier::Standard), Some(12.0));
+    assert_eq!(Recipe::default().texels_per_metre_at(Tier::Final), None, "the default fills the pages");
 }
 
 #[test]

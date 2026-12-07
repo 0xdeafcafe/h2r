@@ -34,6 +34,18 @@ into a two-eye-wide swapchain, each eye sampling its half of the
 side-by-side frame onto a world-space quad; an `XR_FB_passthrough` layer
 under it puts the screen in the room rather than in a void.
 
+An immersive frame is drawn by its render record (`record.c`), not by
+halves: each eye's rect is un-warped (foveated encoding) and, when the
+record names insets (inset foveation, the game's default), the eye's
+inset is laid over its centre with a feathered edge
+(`record_eye_inset`, `record_inset_weight`, `gl.c`'s `insetWeight`).
+The frame is then an atlas: the two eyes side by side and the two
+insets in a column to their right; the record says where each one is,
+so the layout can change with any frame
+(docs/extensions/game/vr-head-look.md, "Inset foveation").
+`test/record_test.c` pins the record's parsing and the inset's weight
+against the game's fixture.
+
 The periodic `codec:` log reports received units, decoder outputs and
 texture updates. `shown` counts every XR-loop observation of a record and
 can include repeats of the retained image. `fresh texture PTS` counts
@@ -41,6 +53,18 @@ new SurfaceTexture timestamps per elapsed second. Its `last` and
 `max complete` gaps measure completed intervals between fresh textures.
 `current` measures the time since the latest one. These timings end
 when the texture updates, before the XR frame submission.
+
+The stream is HEVC Main10 by default (the game's VR tuning
+`stream.ten_bit`). `codec.c` reads the profile from each key unit's SPS
+and configures `video/hevc` with `profile` 2 for Main10, rebuilding the
+decoder when the profile changes mid-stream. Log lines to look for:
+`decoder ...: HEVC Main10 listed` (limits probe at start),
+`codec: running HEVC Main10 (10-bit, P010 decode)`, and
+`codec: output colour-format ... profile 2 (HEVC Main10)`. When the device
+lists no Main10 decoder, or configure, start or the input queue fails on a
+Main10 stream, the app logs `codec: HEVC Main10 cannot be decoded here`
+and reconnects with `/eyes?profile=immersive&feedback=1&ten=0`, which the
+game answers with 8-bit Main until a headset connects without it.
 
 ## Building
 

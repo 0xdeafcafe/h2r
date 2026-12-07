@@ -59,6 +59,9 @@ pub enum Pixels {
     /// NV12 of the even top-left part of `size` (the luma plane, then the
     /// interleaved chroma), as `gfx::nv12` writes it.
     Nv12(Vec<u8>),
+    /// P010 of the same part (ten bits a sample, two bytes each), the
+    /// Main10 session's input (`gfx::nv12::Depth::Ten`).
+    P010(Vec<u8>),
     /// NV12 the readback already wrote into an encoder pool buffer
     /// ([`landing`]); the encoder takes it without a copy.
     Landed(Landed),
@@ -72,6 +75,18 @@ pub struct Landed(vt::Picture);
 /// No in-process encoder on this platform, so nothing lands.
 #[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
 pub enum Landed {}
+
+impl Landed {
+    /// The picture is P010 (a Main10 session's pool buffer).
+    pub fn ten_bit(&self) -> bool {
+        #[cfg(all(feature = "head-eyes", target_os = "macos"))]
+        {
+            self.0.ten_bit
+        }
+        #[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
+        match *self {}
+    }
+}
 
 /// Where the readback leaves a [`Landed`] picture for the frame's answer.
 pub type Slot = std::sync::Arc<Mutex<Option<Landed>>>;
@@ -102,11 +117,13 @@ fn withdraw(lender: &std::sync::Arc<vt::Lender>) {
     }
 }
 
-/// Writes the mapped NV12 into a pool buffer of the live session.
+/// Writes the mapped NV12 (P010) into a pool buffer of the live session.
 #[cfg(all(feature = "head-eyes", target_os = "macos"))]
 struct Landing {
     lender: std::sync::Arc<vt::Lender>,
     slot: Slot,
+    /// The depth the readback wrote: a pool of the other depth takes none of it.
+    ten_bit: bool,
     /// The pool buffer whose IOSurface the GPU is writing (the zero-copy
     /// route, [`gfx::readback::RowSink::surface`]), until it is written.
     lent: Option<vt::Picture>,
@@ -115,7 +132,7 @@ struct Landing {
 #[cfg(all(feature = "head-eyes", target_os = "macos"))]
 impl gfx::readback::RowSink for Landing {
     fn take(&mut self, mapped: &[u8], size: (u32, u32)) -> bool {
-        if size != self.lender.size {
+        if size != self.lender.size || self.ten_bit != self.lender.ten_bit {
             return false;
         }
         let Ok(picture) = self.lender.borrow() else { return false };
@@ -126,8 +143,9 @@ impl gfx::readback::RowSink for Landing {
         true
     }
 
-    fn surface(&mut self, size: (u32, u32)) -> Option<gfx::readback::IoSurface> {
-        if size != self.lender.size {
+    fn surface(&mut self, size: (u32, u32), depth: gfx::nv12::Depth) -> Option<gfx::readback::IoSurface> {
+        let ten_bit = depth == gfx::nv12::Depth::Ten;
+        if size != self.lender.size || ten_bit != self.ten_bit || ten_bit != self.lender.ten_bit {
             return None;
         }
         let picture = self.lender.borrow().ok()?;
@@ -167,7 +185,7 @@ static ZERO_COPY: AtomicU64 = AtomicU64::new(0);
 /// buffers ([`frame_in`] takes the picture from the slot). `None` on the
 /// ffmpeg sidecar's path, which gets the rows in a `Vec`.
 #[cfg(feature = "gpu")]
-pub fn landing() -> Option<(Box<dyn gfx::readback::RowSink>, Slot)> {
+pub fn landing(ten_bit: bool) -> Option<(Box<dyn gfx::readback::RowSink>, Slot)> {
     #[cfg(all(feature = "head-eyes", target_os = "macos"))]
     {
         if profile() != Profile::Immersive {
@@ -175,7 +193,7 @@ pub fn landing() -> Option<(Box<dyn gfx::readback::RowSink>, Slot)> {
         }
         let lender = LENDER.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
         let slot = Slot::default();
-        Some((Box::new(Landing { lender, slot: slot.clone(), lent: None }), slot))
+        Some((Box::new(Landing { lender, slot: slot.clone(), ten_bit, lent: None }), slot))
     }
     #[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
     None
@@ -186,6 +204,42 @@ pub fn landing() -> Option<(Box<dyn gfx::readback::RowSink>, Slot)> {
 /// readback `vr.capture` also asks of stays RGBA ([`crate::frame_writer`]).
 pub fn wants_nv12() -> bool {
     profile() == Profile::Immersive
+}
+
+/// Set once VideoToolbox refused a Main10 session on this Mac: the stream
+/// is eight-bit from then on.
+#[cfg(all(feature = "head-eyes", target_os = "macos"))]
+static TEN_REFUSED: AtomicBool = AtomicBool::new(false);
+
+/// The headset asked for 8-bit (`/eyes?...&ten=0`: its decoder could not
+/// run Main10), set at each immersive connection.
+static CLIENT_EIGHT_BIT: AtomicBool = AtomicBool::new(false);
+
+/// Records what the connecting headset's request said about Main10.
+pub fn set_client_eight_bit(eight: bool) {
+    if CLIENT_EIGHT_BIT.swap(eight, Ordering::Relaxed) != eight {
+        eprintln!("head eyes: the headset {} Main10; the stream is {}", if eight { "cannot decode" } else { "decodes" }, if eight { "8-bit Main" } else { "10-bit when the tuning says" });
+    }
+}
+
+/// Whether the next frame's readback should be P010 (ten bits a sample,
+/// `native_render::EyeFormat::P010`) for the Main10 session: the VR
+/// tuning's `stream.ten_bit` (read live, so `vr.tuning.set` switches it on
+/// the next frame and the encoder is remade), with the in-process encoder
+/// running and not refusing Main10 ([`hevc_units::stream_depth`]).
+pub fn wants_ten_bit() -> bool {
+    #[cfg(all(feature = "head-eyes", target_os = "macos"))]
+    {
+        wants_nv12()
+            && hevc_units::stream_depth(
+                ::vr_tuning::get().stream.ten_bit,
+                !encoder::direct_off(),
+                TEN_REFUSED.load(Ordering::Relaxed) || CLIENT_EIGHT_BIT.load(Ordering::Relaxed),
+            )
+                == gfx::nv12::Depth::Ten
+    }
+    #[cfg(not(all(feature = "head-eyes", target_os = "macos")))]
+    false
 }
 
 /// One encoded access unit in the ring: the entry's place in the
@@ -478,6 +532,11 @@ pub fn frame(result: ReadbackResult, nv12: bool) {
 /// `slot`'s pool buffer ([`landing`]): the answer's bytes are then empty
 /// and the picture is in the slot.
 pub fn frame_in(result: ReadbackResult, nv12: bool, slot: Option<Slot>) {
+    frame_in_depth(result, nv12.then_some(gfx::nv12::Depth::Eight), slot);
+}
+
+/// [`frame_in`] for rows of `planar`'s depth (NV12 or P010), none for RGBA.
+pub fn frame_in_depth(result: ReadbackResult, planar: Option<gfx::nv12::Depth>, slot: Option<Slot>) {
     if !wants() {
         return;
     }
@@ -488,10 +547,10 @@ pub fn frame_in(result: ReadbackResult, nv12: bool, slot: Option<Slot>) {
         return;
     };
     let landed = slot.and_then(|slot| slot.lock().unwrap_or_else(|e| e.into_inner()).take());
-    let (size, pixels, foveation) = stream_pixels(size, bytes, nv12, landed);
+    let (size, pixels, layout) = stream_pixels(size, bytes, planar, landed);
     crate::stream_perf::stream_size(size);
     let (mut record, pose_at, drawn_at) = next_record(size);
-    record.foveation = foveation;
+    set_layout(&mut record, layout, inset_fovs());
     // A layered frame's HUD rides beside the eyes (the readback hands both
     // over); the record says so and the encoder's output stage turns the
     // HUD into the unit's second SEI ([`stamp`]).
@@ -512,45 +571,89 @@ pub fn frame_in(result: ReadbackResult, nv12: bool, slot: Option<Slot>) {
     encoder::encode(size, pixels, record);
 }
 
-/// The frame as the encoder takes it, its size, and the foveation it is
-/// squeezed with (docs/extensions/game/vr-head-look.md, "Foveated
-/// encoding"). The renderer's NV12 is already warped (the answered
-/// draw's `warped`). An immersive frame read as RGBA (a readback
-/// `vr.capture` also asked of) is the eyes as drawn: it is warped here by
-/// the pass's CPU reference (`gfx::nv12::reference_warped`), so the stream
-/// keeps its size. `head.testcard` sends the known card in place of the
-/// eyes at the encoded size, not warped.
-fn stream_pixels(size: (u32, u32), bytes: Vec<u8>, nv12: bool, landed: Option<Landed>) -> ((u32, u32), Pixels, gfx::foveation::Foveation) {
-    use gfx::foveation::Foveation;
+/// The depth the CPU reference converts an RGBA immersive frame to
+/// (`vr.capture`'s read, a size the compute pass cannot take): the one
+/// the stream wants now, so the session is not remade for it.
+fn rgba_depth() -> gfx::nv12::Depth {
+    if wants_ten_bit() { gfx::nv12::Depth::Ten } else { gfx::nv12::Depth::Eight }
+}
+
+/// `rows` of `depth` as the encoder's pixels.
+fn planar_rows(rows: Vec<u8>, depth: gfx::nv12::Depth) -> Pixels {
+    match depth {
+        gfx::nv12::Depth::Eight => Pixels::Nv12(rows),
+        gfx::nv12::Depth::Ten => Pixels::P010(rows),
+    }
+}
+
+/// The frame as the encoder takes it, its size, and its layout: the warp
+/// it is squeezed with and where its eyes and insets stand
+/// (docs/extensions/game/vr-head-look.md, "Foveated encoding", "Inset
+/// foveation"); `None` is two plain eyes side by side. The renderer's NV12
+/// (or P010) is already warped (the answered draw's `warped`, its `layout`). An
+/// immersive frame read as RGBA (a readback `vr.capture` also asked of) is
+/// the eyes (and insets) as drawn: it is warped here by the pass's CPU
+/// reference (`gfx::nv12::reference_warped`), so the stream keeps its
+/// size. `head.testcard` sends the known card in place of the eyes at the
+/// encoded eyes' size, not warped.
+fn stream_pixels(size: (u32, u32), bytes: Vec<u8>, planar: Option<gfx::nv12::Depth>, landed: Option<Landed>) -> ((u32, u32), Pixels, Option<gfx::foveation::Warp>) {
     #[cfg(feature = "gpu")]
     let draw = native_render::immersive::answered_draw();
     #[cfg(feature = "gpu")]
     let warp = draw
-        .filter(|_| !nv12 && profile() == Profile::Immersive)
-        .map(|d| native_render::immersive::stream_warp(&d.sample, (size.0 / 2, size.1)))
-        .filter(|w| !w.foveation.is_none() && w.src_size() == size);
+        .filter(|_| planar.is_none() && profile() == Profile::Immersive)
+        .and_then(|d| d.layout)
+        .filter(|w| (!w.foveation.is_none() || w.has_inset()) && w.src_size() == size);
     #[cfg(not(feature = "gpu"))]
     let warp: Option<gfx::foveation::Warp> = None;
     if crate::head_testcard::on() {
-        let out = warp.map_or(size, |w| w.out_size());
-        return (out, Pixels::Rgba(crate::head_testcard::card(out)), Foveation::NONE);
+        let out = warp.map_or(size, |w| (2 * w.encoded.0, w.encoded.1));
+        return (out, Pixels::Rgba(crate::head_testcard::card(out)), None);
     }
-    if nv12 {
+    if let Some(depth) = planar {
         #[cfg(feature = "gpu")]
-        let warped = draw.and_then(|d| d.warped).unwrap_or(Foveation::NONE);
+        let warped = draw.filter(|d| d.warped.is_some()).and_then(|d| d.layout).filter(|w| w.out_size() == size);
         #[cfg(not(feature = "gpu"))]
-        let warped = Foveation::NONE;
+        let warped = None;
         if let Some(landed) = landed {
             return (size, Pixels::Landed(landed), warped);
         }
-        return (size, Pixels::Nv12(bytes), warped);
+        let rows = if depth == gfx::nv12::Depth::Ten { Pixels::P010(bytes) } else { Pixels::Nv12(bytes) };
+        return (size, rows, warped);
     }
     match warp {
         Some(w) if bytes.len() >= (size.0 * size.1 * 4) as usize => {
-            (w.out_size(), Pixels::Nv12(gfx::nv12::reference_warped(&w, &bytes)), w.foveation)
+            let depth = rgba_depth();
+            (w.out_size(), planar_rows(gfx::nv12::reference_warped_at(&w, &bytes, depth), depth), Some(w))
         }
-        _ => (size, Pixels::Rgba(bytes), Foveation::NONE),
+        _ => (size, Pixels::Rgba(bytes), None),
     }
+}
+
+/// The record's picture layout from `layout` (a frame's warp): its
+/// foveation, each eye's rect, and with insets their rects, the windows
+/// `fovs` they were drawn through and the tuning's feather
+/// (`stream.inset_feather`). `None` leaves the record's two halves.
+fn set_layout(record: &mut crate::render_record::RenderRecord, layout: Option<gfx::foveation::Warp>, fovs: Option<[[f32; 4]; 2]>) {
+    use crate::render_record::{InsetRecord, Rect};
+    let Some(w) = layout else { return };
+    let rect = |[x, y, w, h]: [u32; 4]| Rect { x: x as u16, y: y as u16, w: w as u16, h: h as u16 };
+    record.foveation = w.foveation;
+    record.rects = w.eye_rects().map(rect);
+    record.inset = w.inset_rects().zip(fovs).map(|(rects, fovs)| InsetRecord {
+        rects: rects.map(rect),
+        fovs,
+        feather: vr_tuning::get().stream.inset_feather,
+    });
+}
+
+/// The answered draw's inset windows (inset foveation), in the record's
+/// pose; none in a build without the renderer.
+fn inset_fovs() -> Option<[[f32; 4]; 2]> {
+    #[cfg(feature = "gpu")]
+    return native_render::immersive::answered_draw().and_then(|d| d.sample.inset).map(|i| i.fovs);
+    #[cfg(not(feature = "gpu"))]
+    None
 }
 
 /// How the stream encodes.
@@ -656,6 +759,7 @@ fn next_record(
         hud: false,
         main_menu: immersive && main_menu,
         foveation: gfx::foveation::Foveation::NONE,
+        inset: None,
     };
     (record, pose_at, drawn_at)
 }
@@ -1580,8 +1684,10 @@ mod encoder {
         profile: Profile,
         record: RenderRecord,
         /// The sidecar's input rows: NV12 under the immersive profile,
-        /// RGBA under the preview's.
+        /// RGBA under the preview's (P010 when `ten_bit`).
         pixels: Vec<u8>,
+        /// The rows (or the landed picture) are P010 for a Main10 session.
+        ten_bit: bool,
         /// The immersive picture the readback already wrote into a pool
         /// buffer of the in-process session, in place of `pixels` (empty).
         landed: Option<super::Landed>,
@@ -1862,6 +1968,7 @@ mod encoder {
         let short = match &pixels {
             Pixels::Rgba(rgba) => rgba.len() < width * height * 4,
             Pixels::Nv12(nv12) => nv12.len() < nv12_bytes,
+            Pixels::P010(p010) => p010.len() < nv12_bytes * 2,
             Pixels::Landed(_) => false,
         };
         if width == 0 || height == 0 || short {
@@ -1896,15 +2003,21 @@ mod encoder {
         use super::Pixels;
         let (width, height) = (size.0 as usize, size.1 as usize);
         let nv12_bytes = gfx::nv12::nv12_len((size.0 & !1, size.1 & !1));
+        let depth = super::rgba_depth();
         Some(match (profile, pixels) {
             // The renderer's NV12, whole.
             (Profile::Immersive, Pixels::Nv12(mut nv12)) => {
                 nv12.truncate(nv12_bytes);
-                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: nv12, landed: None, gap }
+                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: nv12, ten_bit: false, landed: None, gap }
+            }
+            // The renderer's P010, whole.
+            (Profile::Immersive, Pixels::P010(mut p010)) => {
+                p010.truncate(nv12_bytes * 2);
+                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: p010, ten_bit: true, landed: None, gap }
             }
             // The readback's own write into the session's pool buffer.
             (Profile::Immersive, Pixels::Landed(landed)) => {
-                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: Vec::new(), landed: Some(landed), gap }
+                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: Vec::new(), ten_bit: landed.ten_bit(), landed: Some(landed), gap }
             }
             // An RGBA frame under the immersive profile (`vr.capture`'s
             // readback, `head.testcard`, a size the compute pass cannot
@@ -1914,7 +2027,8 @@ mod encoder {
                 size: (size.0 & !1, size.1 & !1),
                 profile: Profile::Immersive,
                 record,
-                pixels: gfx::nv12::reference(size, &rgba),
+                pixels: gfx::nv12::reference_at(size, &rgba, depth),
+                ten_bit: depth == gfx::nv12::Depth::Ten,
                 landed: None,
                 gap,
             },
@@ -1923,12 +2037,13 @@ mod encoder {
                 profile: Profile::Preview,
                 record,
                 pixels: halved(width, height, &rgba),
+                ten_bit: false,
                 landed: None,
                 gap,
             },
             // NV12 for a preview the profile changed to after the read
             // was asked: the next frame is asked in RGBA.
-            (Profile::Preview, Pixels::Nv12(_) | Pixels::Landed(_)) => return None,
+            (Profile::Preview, Pixels::Nv12(_) | Pixels::P010(_) | Pixels::Landed(_)) => return None,
         })
     }
 
@@ -1962,7 +2077,7 @@ mod encoder {
         #[cfg(target_os = "macos")]
         let mut direct: Option<super::vt::Session> = None;
         loop {
-            let Some(Job { size, profile, record, pixels, landed, gap }) = INBOX.take() else {
+            let Some(Job { size, profile, record, pixels, ten_bit, landed, gap }) = INBOX.take() else {
                 // Nobody is watching: no process, no session, no pool.
                 stop_sidecar(&mut sidecar);
                 #[cfg(target_os = "macos")]
@@ -1980,7 +2095,7 @@ mod encoder {
                 if profile != Profile::Immersive {
                     direct = None;
                 } else if !DIRECT_OFF.load(Ordering::Relaxed) {
-                    match feed_direct(&mut direct, size, settings, gap, &pixels, landed, record) {
+                    match feed_direct(&mut direct, size, settings, gap, &pixels, ten_bit, landed, record) {
                         Ok(()) => {
                             // The session has the stream: a sidecar left
                             // from a preview or an earlier fallback is an
@@ -1998,6 +2113,11 @@ mod encoder {
                         }
                     }
                 }
+            }
+            // P010 rows are for the in-process Main10 session; the sidecar
+            // takes NV12, and the next frame is read as that.
+            if ten_bit {
+                continue;
             }
             // A picture the readback wrote into a pool buffer has no rows
             // for the sidecar: the frame is lost with the session.
@@ -2045,6 +2165,13 @@ mod encoder {
     #[cfg(target_os = "macos")]
     static DIRECT_OFF: AtomicBool = AtomicBool::new(false);
 
+    /// The in-process session is not the encoder (it failed, so the ffmpeg
+    /// sidecar is): the stream is NV12 ([`super::wants_ten_bit`]).
+    #[cfg(target_os = "macos")]
+    pub fn direct_off() -> bool {
+        DIRECT_OFF.load(Ordering::Relaxed)
+    }
+
     /// One immersive frame through the in-process session, made (or
     /// remade, for a new size or bitrate) as needed. A feed that went
     /// quiet for [`GAP`] gets a key picture, as a fresh sidecar's first
@@ -2057,6 +2184,7 @@ mod encoder {
         settings: ImmersiveSettings,
         gap: Duration,
         pixels: &[u8],
+        ten_bit: bool,
         landed: Option<super::Landed>,
         record: RenderRecord,
     ) -> Result<(), String> {
@@ -2066,7 +2194,7 @@ mod encoder {
         if let Some(landed) = landed {
             let fits = direct
                 .as_ref()
-                .is_some_and(|live| landed_fits((live.size, live.mbps, live.epoch), (size, settings.mbps, settings.epoch)));
+                .is_some_and(|live| live.ten_bit == ten_bit && landed_fits((live.size, live.mbps, live.epoch), (size, settings.mbps, settings.epoch)));
             if !fits {
                 // A new client or rate bumped the epoch (or the session is
                 // gone) while the readback went on writing into the old
@@ -2089,7 +2217,7 @@ mod encoder {
         let mut force_key = gap > GAP;
         let stale = direct
             .as_ref()
-            .is_some_and(|live| live.size != size || live.mbps != settings.mbps || live.epoch != settings.epoch);
+            .is_some_and(|live| live.size != size || live.mbps != settings.mbps || live.epoch != settings.epoch || live.ten_bit != ten_bit);
         if stale {
             *direct = None;
         }
@@ -2098,15 +2226,30 @@ mod encoder {
             PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
             // Its units carry this epoch, so a later epoch (a new client)
             // gets a session of its own, whose first picture is a key.
-            let mut made = super::vt::Session::new(
+            let made = super::vt::Session::new(
                 size,
                 settings.mbps,
+                ten_bit,
                 Box::new(move |unit| {
                     let record = PENDING.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
                     let unit = stamp_packet(unit, record, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()), Codec::Hevc);
                     push_as(unit, Codec::Hevc, epoch);
                 }),
-            )?;
+            );
+            let mut made = match made {
+                Ok(made) => made,
+                Err(why) if ten_bit => {
+                    // The one named fallback for Main10: this Mac's
+                    // VideoToolbox refused it, so the stream is eight-bit
+                    // from the next frame (the rows of this one are P010,
+                    // which an eight-bit session cannot take).
+                    eprintln!("head eyes: VideoToolbox refused HEVC Main10 ({why}); streaming 8-bit Main");
+                    super::TEN_REFUSED.store(true, Ordering::Relaxed);
+                    super::unlend();
+                    return Ok(());
+                }
+                Err(why) => return Err(why),
+            };
             made.epoch = epoch;
             *direct = Some(made);
             force_key = false;
@@ -2251,12 +2394,28 @@ mod encoder {
         }
 
         #[test]
+        fn a_p010_frame_is_a_ten_bit_job_and_never_goes_to_the_preview() {
+            let size = (8u32, 4u32);
+            let rgba: Vec<u8> = (0..size.0 * size.1).flat_map(|i| [i as u8 * 7, 200, 255 - i as u8, 255]).collect();
+            let ten = gfx::nv12::reference_at(size, &rgba, gfx::nv12::Depth::Ten);
+            assert_eq!(ten.len(), gfx::nv12::frame_len(size, gfx::nv12::Depth::Ten));
+            let job = |profile, pixels| job_for(profile, size, pixels, Default::default(), Duration::ZERO);
+            let from_gpu = job(Profile::Immersive, crate::head_eyes::Pixels::P010(ten.clone())).expect("a job");
+            assert!(from_gpu.ten_bit, "the session is remade at ten bits for it");
+            assert_eq!((from_gpu.size, from_gpu.pixels.as_slice()), (size, ten.as_slice()));
+            let eight = job(Profile::Immersive, crate::head_eyes::Pixels::Nv12(gfx::nv12::reference(size, &rgba))).expect("a job");
+            assert!(!eight.ten_bit);
+            assert!(job(Profile::Preview, crate::head_eyes::Pixels::P010(ten)).is_none());
+        }
+
+        #[test]
         fn the_inbox_hands_the_encoder_the_newest_frame() {
             let job = |n: u32| Job {
                 size: (n, n),
                 profile: Profile::Immersive,
                 record: Default::default(),
                 pixels: Vec::new(),
+                ten_bit: false,
                 landed: None,
                 gap: Duration::ZERO,
             };
@@ -2297,6 +2456,7 @@ mod encoder {
                     profile: Profile::Immersive,
                     record: Default::default(),
                     pixels: vec![0; 6],
+                    ten_bit: false,
                     landed: None,
                     gap: Duration::ZERO,
                 });
@@ -2710,12 +2870,30 @@ mod tests {
         assert_eq!(next_record((8, 8)).0.frame_id, record.frame_id + 1);
     }
 
+    /// An inset atlas's record names the warped eyes' rects, the insets'
+    /// column and their windows; without a layout the halves stay.
+    #[test]
+    fn an_inset_layout_names_the_eyes_and_the_insets() {
+        let (mut record, _, _) = next_record((3108, 1922));
+        let warp = gfx::foveation::Warp::with_inset((3022, 3460), (1678, 1922), (752, 752));
+        let fovs = [[-0.35, 0.35, 0.35, -0.35]; 2];
+        set_layout(&mut record, Some(warp), Some(fovs));
+        assert_eq!((record.rects[1].x, record.rects[1].w, record.rects[1].h), (1678, 1678, 1922));
+        let inset = record.inset.expect("insets");
+        assert_eq!((inset.rects[0].x, inset.rects[0].y, inset.rects[1].y, inset.rects[1].w), (3356, 0, 752, 752));
+        assert_eq!(inset.fovs, fovs);
+        assert!(!record.foveation.is_none());
+        let (mut plain, _, _) = next_record((3840, 1920));
+        set_layout(&mut plain, None, Some(fovs));
+        assert_eq!((plain.rects[1].x, plain.inset), (1920, None));
+    }
+
     /// With no in-process session live there is no pool to write into: the
     /// readback keeps its `Vec`.
     #[cfg(feature = "gpu")]
     #[test]
     fn no_session_lends_no_landing() {
-        assert!(landing().is_none());
+        assert!(landing(false).is_none());
     }
 
     /// The readback's sink writes the mapped NV12 into a pool buffer of
@@ -2727,10 +2905,10 @@ mod tests {
     fn a_readback_lands_in_the_sessions_pool_buffer_and_encodes() {
         use gfx::readback::RowSink;
         let size = (256u32, 128u32);
-        let Ok(mut session) = vt::Session::new(size, 10, Box::new(|_| {})) else { return };
+        let Ok(mut session) = vt::Session::new(size, 10, false, Box::new(|_| {})) else { return };
         let Ok(lender) = session.lend() else { return };
         let slot = Slot::default();
-        let mut sink = Landing { lender, slot: slot.clone(), lent: None };
+        let mut sink = Landing { lender, slot: slot.clone(), ten_bit: false, lent: None };
         let nv12 = vec![0x80u8; (size.0 * size.1 * 3 / 2) as usize];
         assert!(!sink.take(&nv12, (128, 128)), "a size the session is not for");
         assert!(!sink.take(&nv12[..10], size), "too few bytes");
@@ -2738,7 +2916,7 @@ mod tests {
         assert!(sink.take(&nv12, size));
         let landed = slot.lock().unwrap().take().expect("the picture is in the slot");
         session.encode_picture(landed.0, true).expect("a pool buffer encodes as it is");
-        let other = vt::Session::new((128, 128), 10, Box::new(|_| {}));
+        let other = vt::Session::new((128, 128), 10, false, Box::new(|_| {}));
         if let Ok(mut other) = other {
             assert!(sink.take(&nv12, size));
             let landed = slot.lock().unwrap().take().expect("a picture");
@@ -2746,66 +2924,69 @@ mod tests {
         }
     }
 
-    /// The zero-copy route end to end: the sink lends a pool buffer's
-    /// IOSurface, the GPU's NV12 pass writes its planes, `written` leaves
-    /// the picture in the slot and the session encodes it; the picture's
-    /// luma is the pass's. A size the session is not for lends nothing,
-    /// and `unwritten` drops the lent buffer. Skips where VideoToolbox
-    /// makes no session or there is no GPU.
+    /// The zero-copy route end to end, NV12 (Main) and P010 (Main10): the
+    /// sink lends a pool buffer's IOSurface, the GPU's pass writes its
+    /// planes at the session's depth, `written` leaves the picture in the
+    /// slot and the session encodes it. A size or depth the session is not
+    /// for lends nothing, and `unwritten` drops the lent buffer. Skips where
+    /// VideoToolbox makes no session of that depth or there is no GPU.
     #[cfg(all(feature = "gpu", target_os = "macos"))]
     #[test]
     fn the_gpu_writes_a_pool_buffer_and_the_session_encodes_it() {
+        use gfx::nv12::Depth;
         use gfx::readback::RowSink;
         let size = (256u32, 128u32);
         let Ok(ctx) = gfx::GfxContext::headless() else { return };
-        let Ok(mut session) = vt::Session::new(size, 10, Box::new(|_| {})) else { return };
-        let Ok(lender) = session.lend() else { return };
-        let slot = Slot::default();
-        let mut sink = Landing { lender, slot: slot.clone(), lent: None };
-        assert!(sink.surface((128, 128)).is_none(), "a size the session is not for");
-        let surface = sink.surface(size).expect("the pool's buffers are IOSurface NV12");
-        sink.unwritten();
-        assert!(!sink.written(), "nothing lent after unwritten");
-        let surface2 = sink.surface(size).expect("lends again");
-        let _ = surface;
-        let Ok(planes) = (unsafe { gfx::surface::nv12_planes(&ctx.device, surface2, size) }) else { return };
-        let grey = vec![0x80u8; (size.0 * size.1 * 4) as usize];
-        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("zero-copy test"),
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        ctx.queue.write_texture(
-            texture.as_image_copy(),
-            &grey,
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: Some(size.1) },
-            wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-        );
-        let mut pass = gfx::nv12::Nv12Pass::new(&ctx.device);
-        pass.convert_into(&ctx, &texture, &gfx::foveation::Warp::none(size), &planes).expect("converts into the surface");
-        ctx.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
-        assert!(sink.written());
-        let landed = slot.lock().unwrap().take().expect("the picture is in the slot");
-        session.encode_picture(landed.0, true).expect("the GPU-written buffer encodes");
+        for (ten_bit, depth, other) in [(false, Depth::Eight, Depth::Ten), (true, Depth::Ten, Depth::Eight)] {
+            let Ok(mut session) = vt::Session::new(size, 10, ten_bit, Box::new(|_| {})) else { continue };
+            let Ok(lender) = session.lend() else { continue };
+            let slot = Slot::default();
+            let mut sink = Landing { lender, slot: slot.clone(), ten_bit, lent: None };
+            assert!(sink.surface((128, 128), depth).is_none(), "a size the session is not for");
+            assert!(sink.surface(size, other).is_none(), "a depth the session is not for");
+            sink.surface(size, depth).expect("the pool's buffers are IOSurface NV12 or P010");
+            sink.unwritten();
+            assert!(!sink.written(), "nothing lent after unwritten");
+            let surface = sink.surface(size, depth).expect("lends again");
+            let Ok(planes) = (unsafe { gfx::surface::nv12_planes(&ctx.device, surface, size, depth) }) else { continue };
+            let grey = vec![0x80u8; (size.0 * size.1 * 4) as usize];
+            let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("zero-copy test"),
+                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            ctx.queue.write_texture(
+                texture.as_image_copy(),
+                &grey,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(size.0 * 4), rows_per_image: Some(size.1) },
+                wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+            );
+            let mut pass = gfx::nv12::Nv12Pass::new(&ctx.device);
+            pass.convert_into(&ctx, &texture, &gfx::foveation::Warp::none(size), &planes).expect("converts into the surface");
+            ctx.device.poll(wgpu::PollType::wait_indefinitely()).expect("poll");
+            assert!(sink.written());
+            let landed = slot.lock().unwrap().take().expect("the picture is in the slot");
+            session.encode_picture(landed.0, true).expect("the GPU-written buffer encodes");
+        }
     }
 
     /// Off an answered draw nothing is warped: the rows go as read, and
     /// the renderer's NV12 keeps its size with no foveation named.
     #[test]
     fn a_frame_without_a_draw_is_sent_as_read() {
-        let (size, pixels, foveation) = stream_pixels((8, 4), vec![0; 8 * 4 * 4], false, None);
+        let (size, pixels, layout) = stream_pixels((8, 4), vec![0; 8 * 4 * 4], None, None);
         assert_eq!(size, (8, 4));
         assert!(matches!(pixels, Pixels::Rgba(_)));
-        assert!(foveation.is_none());
-        let (size, pixels, foveation) = stream_pixels((8, 4), vec![0; 48], true, None);
+        assert!(layout.is_none());
+        let (size, pixels, layout) = stream_pixels((8, 4), vec![0; 48], Some(gfx::nv12::Depth::Eight), None);
         assert_eq!(size, (8, 4));
         assert!(matches!(pixels, Pixels::Nv12(_)));
-        assert!(foveation.is_none());
+        assert!(layout.is_none());
     }
 
     #[test]

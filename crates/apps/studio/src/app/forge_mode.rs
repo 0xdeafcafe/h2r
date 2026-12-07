@@ -1,0 +1,553 @@
+//! Forge mode: the open scenario edited as a map variant
+//! (docs/apps/studio/studio-flow.md, "Forge mode").
+//!
+//! With the mode on, the World offers what a map variant can hold: the
+//! palette's items, spawns and goals placed, the map's own placements and
+//! the variant's items moved and turned with the gizmo, the fields and
+//! properties the variant writes, and the budget readout. Every edit goes
+//! into the variant document (`app::forge_variants`); an action that would
+//! edit the scenario is refused with a one-line reason ([`refusal`]).
+//!
+//! The gizmo drags the scenario's placement on screen, as it does outside
+//! the mode, and each finished drag is written to the variant as a move or
+//! a turn of the base entry (its print read from the map's own data,
+//! `forge_build::base_print`). Those drags are a display of the variant
+//! over the map: they are taken back when the mode ends, so the scenario
+//! is as it was, and Undo and Redo move the display with the variant. Save writes the `map-variant` item of
+//! the edit target and Export writes the variant file to a path, both
+//! through `forge_doc`'s variant checks. Turning the mode off leaves the
+//! scenario as it was and the variant open as a document.
+
+use std::path::{Path, PathBuf};
+
+use forge::files::variants as store;
+use forge_doc::{BlockKind, Edit, Endpoint, ForgeDoc, Limits, Placement, Sha256};
+use serde_json::{Value, json};
+
+use super::forge_variants::{ForgeAction, Open, Origin, parse_target, target_text, things};
+use super::game_setup::variant_doc;
+use super::{Action, App, Doc};
+use crate::app::bsp_areas::{AreaAction, AreaMode};
+
+/// Forge mode's state.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ForgeMode {
+    pub on: bool,
+    /// The gizmo drag in progress: the placement and where it started.
+    gesture: Option<Gesture>,
+    /// The variant's op counts after each finished drag that is shown in
+    /// the scenario (undone with the variant, taken back when the mode
+    /// ends), and the ones an Undo took off.
+    shown: Vec<usize>,
+    unshown: Vec<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Gesture {
+    block: BlockKind,
+    index: usize,
+    position: [f32; 3],
+    ypr: [f32; 3],
+}
+
+/// What an area of the editor is called in the mode's answer, with the
+/// one-line reason it is not offered.
+pub const HIDDEN: &[(&str, &str)] = &[
+    ("geometry", "A map variant holds no BSP or geometry"),
+    ("lighting", "A map variant holds no lighting"),
+    ("tag fields", "A map variant holds no tag fields"),
+    ("scripts", "A map variant holds no scripts"),
+    ("ai", "A map variant holds no AI or encounters"),
+    ("placements", "A map variant moves and turns the map's placements, nothing more"),
+    ("volumes", "A map variant holds no trigger volumes"),
+];
+
+pub const PLACEMENTS: &str = HIDDEN[5].1;
+pub const GEOMETRY: &str = HIDDEN[0].1;
+pub const VOLUMES: &str = HIDDEN[6].1;
+pub const AI: &str = HIDDEN[4].1;
+/// Why the World's own gizmo and placement tools are off in the mode.
+pub const USE_PANEL: &str = "Forge mode adds items from the Forge palette";
+pub const NO_BLOCKOUT: &str = "A map variant holds no block-out";
+
+/// Why `action` is not done in Forge mode: it would edit the scenario or
+/// something a map variant does not hold. `None` for what the mode keeps.
+pub fn refusal(action: &Action) -> Option<&'static str> {
+    Some(match action {
+        Action::SetField { .. }
+        | Action::SetArea { .. }
+        | Action::ConvertHill(_)
+        | Action::SnapToGround { .. }
+        | Action::FacePoint(_)
+        | Action::EditSelection { .. }
+        | Action::GestureScale(_)
+        | Action::MovePlacement { .. }
+        | Action::PlaceAt(..)
+        | Action::PlaceLabelAt { .. }
+        | Action::PlaceMapTextAt(_)
+        | Action::Delete
+        | Action::Duplicate
+        | Action::Add(_)
+        | Action::DeleteEntry(..)
+        | Action::DuplicateEntry(..) => PLACEMENTS,
+        Action::VolumeGesture(_)
+        | Action::SetVolumeFrame { .. }
+        | Action::AddVolume { .. }
+        | Action::LinkBsp(_)
+        | Action::RemoveVolume(..) => HIDDEN[6].1,
+        Action::BuildGround | Action::Encounter(_) => HIDDEN[4].1,
+        Action::Script(_) | Action::Cinematic(_) => HIDDEN[3].1,
+        Action::Bsp(_) | Action::Model(_) | Action::SetAllowUnverifiedGeometry(_) | Action::SetAllowGrowth(_) => GEOMETRY,
+        Action::Area(AreaAction::Mode(AreaMode::Geometry) | AreaAction::Edit(_)) => GEOMETRY,
+        Action::Look(_) | Action::ShaderOverride(_) | Action::Bitmap(_) | Action::Image(_) => HIDDEN[1].1,
+        Action::Tag(_) | Action::InspectorTag(_) | Action::TagImport { .. } => HIDDEN[2].1,
+        Action::SaveMapAs(_) => "Forge mode exports the variant, not the map",
+        Action::OpenSource(_)
+        | Action::SelectMap(_)
+        | Action::SelectHalo1Map(_)
+        | Action::OpenMapPack(_)
+        | Action::OpenContent { .. }
+        | Action::OpenPackageEntry(_)
+        | Action::NewMap { .. } => "Turn Forge mode off before opening another map",
+        _ => return None,
+    })
+}
+
+/// Why the API method `method` is not offered in Forge mode: it edits the
+/// scenario, its BSP, its blocks, its tags or its scripts. `None` for a
+/// read and for what the mode keeps.
+pub fn method_refusal(method: &str) -> Option<&'static str> {
+    const PLACEMENTS_M: &[&str] = &[
+        "scenario.set", "scenario.add", "scenario.move", "scenario.delete", "scenario.duplicate",
+        "scenario.group", "tool.nudge", "tool.drop", "tool.face", "tool.place", "place.scatter",
+        "place.launcher", "place.slide", "clipboard.cut", "clipboard.paste", "clipboard.duplicate",
+    ];
+    const BSP_READS: &[&str] = &[".state", ".pick", ".select", ".sealed", ".materials", ".open", ".close"];
+    const BLOCKOUT_READS: &[&str] =
+        &["blockout.render", "blockout.describe", "blockout.gauges", "blockout.measure", "blockout.get"];
+    if PLACEMENTS_M.contains(&method) {
+        return Some(PLACEMENTS);
+    }
+    if method.starts_with("bsp.") && !BSP_READS.iter().any(|r| method.ends_with(r)) {
+        return Some(GEOMETRY);
+    }
+    if method.starts_with("blockout.") && !BLOCKOUT_READS.contains(&method) {
+        return Some(GEOMETRY);
+    }
+    if matches!(method, "volume.set" | "volume.add" | "volume.link_bsp" | "volume.remove") {
+        return Some(HIDDEN[6].1);
+    }
+    if matches!(method, "ground.build" | "ground.save") {
+        return Some(HIDDEN[4].1);
+    }
+    if matches!(method, "script.compile" | "script.undo") {
+        return Some(HIDDEN[3].1);
+    }
+    if matches!(method, "tag.set" | "tag.reset" | "tag.take" | "tag.import" | "tag.new_from")
+        || method.starts_with("tag.block.")
+    {
+        return Some(HIDDEN[2].1);
+    }
+    None
+}
+
+/// A document's counts against what a map variant may hold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Budget {
+    /// Ops the document holds, and the most a document may hold.
+    pub ops: usize,
+    pub max_ops: usize,
+    /// Entries the variant adds, and the most it may add.
+    pub adds: usize,
+    pub max_adds: usize,
+    /// Spawn points and goals (netgame flags) the variant adds or edits.
+    pub spawns: usize,
+    pub goals: usize,
+    /// Entries of the map the variant removes.
+    pub removed: usize,
+}
+
+/// The budget readout of `doc`.
+pub fn budget(doc: &ForgeDoc) -> Budget {
+    let limits = Limits::default();
+    let rows = things(doc);
+    let count = |block: BlockKind| rows.iter().filter(|t| t.block == block && !t.removed).count();
+    Budget {
+        ops: doc.ops.len(),
+        max_ops: limits.max_ops,
+        adds: doc
+            .ops
+            .iter()
+            .filter(|op| matches!(op.edit, Edit::Placement(Placement::Add { .. })))
+            .count(),
+        max_adds: limits.max_adds,
+        spawns: count(BlockKind::StartingLocations),
+        goals: count(BlockKind::NetgameFlags),
+        removed: rows.iter().filter(|t| t.removed).count(),
+    }
+}
+
+impl Budget {
+    pub fn json(&self) -> Value {
+        json!({
+            "ops": self.ops, "max_ops": self.max_ops,
+            "adds": self.adds, "max_adds": self.max_adds,
+            "spawns": self.spawns, "goals": self.goals, "removed": self.removed,
+        })
+    }
+
+    /// The readout's one line.
+    pub fn line(&self) -> String {
+        format!(
+            "{} of {} ops, {} added, {} spawns, {} goals",
+            self.ops, self.max_ops, self.adds, self.spawns, self.goals
+        )
+    }
+}
+
+impl App {
+    /// Whether Forge mode is on.
+    pub fn forge_mode_on(&self) -> bool {
+        self.forge_mode.on
+    }
+
+    /// The gate every action passes: in Forge mode a scenario edit is
+    /// refused with its reason, a gizmo drag is shown and written to the
+    /// variant, a placement past the budget is refused as the game refuses
+    /// it, Save writes the variant and Undo and Redo act on it.
+    pub(super) fn forge_mode_gate(&mut self, action: Action) -> Option<Action> {
+        if !self.forge_mode.on {
+            return Some(action);
+        }
+        if let Some(why) = refusal(&action) {
+            self.error(format!("Forge mode: {why}"));
+            return None;
+        }
+        match &action {
+            Action::GestureSet { .. } | Action::GestureSlide { .. } => {
+                return self.forge_gesture_begin().then_some(action);
+            }
+            Action::EndGesture => {
+                self.session.end_gesture();
+                self.forge_gesture_end();
+                return None;
+            }
+            Action::Forge(ForgeAction::Place { block, .. }) => {
+                if let Some(full) = self.forge_full(*block) {
+                    self.error(full);
+                    return None;
+                }
+            }
+            Action::Forge(ForgeAction::PlaceMarker { marker, .. }) => {
+                if let Some(m) = super::forge_variants::marker(marker)
+                    && let Some(full) = self.forge_full(m.block)
+                {
+                    self.error(full);
+                    return None;
+                }
+            }
+            Action::Undo | Action::UndoDoc(Doc::Forge) => self.forge_mirror(true),
+            Action::Redo | Action::RedoDoc(Doc::Forge) => self.forge_mirror(false),
+            _ => {}
+        }
+        Some(match action {
+            Action::Save => Action::Forge(ForgeAction::Save),
+            Action::Undo => Action::UndoDoc(Doc::Forge),
+            Action::Redo => Action::RedoDoc(Doc::Forge),
+            other => other,
+        })
+    }
+
+    /// The first move of a gizmo drag: the selected placement and where it
+    /// stands. False when nothing is selected to drag.
+    fn forge_gesture_begin(&mut self) -> bool {
+        if self.forge_mode.gesture.is_some() {
+            return true;
+        }
+        let (Some((block, index)), Some(t)) = (self.session.selected(), self.session.selected_transform()) else {
+            self.error("Forge mode: select a placement to move or turn");
+            return false;
+        };
+        self.forge_mode.gesture = Some(Gesture { block, index, position: t.position, ypr: t.ypr() });
+        true
+    }
+
+    /// The end of a drag: a move or a turn of the base entry goes into the
+    /// variant, and the drag stays shown over the map. A drag the variant
+    /// refuses is taken back.
+    fn forge_gesture_end(&mut self) {
+        let Some(g) = self.forge_mode.gesture.take() else { return };
+        let Some(t) = self.session.selected_transform() else { return };
+        let target = target_text(Endpoint::base(g.block, g.index as u32));
+        let before = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
+        if t.position != g.position {
+            self.run(Action::Forge(ForgeAction::Move { target, at: t.position }));
+        } else if t.ypr() != g.ypr {
+            self.run(Action::Forge(ForgeAction::Rotate { target, ypr: t.ypr() }));
+        } else {
+            return;
+        }
+        let after = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
+        if after > before {
+            self.forge_mode.shown.push(after);
+            self.forge_mode.unshown.clear();
+        } else {
+            self.session.undo();
+        }
+    }
+
+    /// Undo or redo of the variant moves the display with it.
+    fn forge_mirror(&mut self, undo: bool) {
+        let now = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
+        if undo {
+            if self.forge_mode.shown.last() == Some(&now) {
+                self.session.undo();
+                let mark = self.forge_mode.shown.pop().unwrap_or(now);
+                self.forge_mode.unshown.push(mark);
+            }
+        } else if self.forge_mode.unshown.last() == Some(&(now + 1)) {
+            self.session.redo();
+            let mark = self.forge_mode.unshown.pop().unwrap_or(now + 1);
+            self.forge_mode.shown.push(mark);
+        }
+    }
+
+    /// The entry counts of the open map's blocks, as the game's session has
+    /// them at its start.
+    fn forge_limits(&self) -> Limits {
+        let mut limits = Limits::default();
+        if let Some(s) = self.session.scenario() {
+            for def in map::scenario_layout::BLOCKS {
+                limits.base_counts.insert(def.kind, s.block(def.kind).len() as u32);
+            }
+        }
+        limits
+    }
+
+    /// What is left to add to each block the engine limits, over the open
+    /// variant: `forge::budget_of`, the function the game's session refuses
+    /// by. The object pool is the running game's, so only the blocks'
+    /// own counts bind here.
+    pub fn forge_blocks(&self) -> Vec<(BlockKind, forge::Budget)> {
+        let Some(open) = &self.forge_variants.open else { return Vec::new() };
+        let limits = self.forge_limits();
+        map::scenario_layout::BLOCKS
+            .iter()
+            .filter_map(|def| Some((def.kind, forge::budget_of(&open.doc, &limits, def.kind, None)?)))
+            .collect()
+    }
+
+    /// The game's refusal sentence for an add to `block`, when it is full.
+    fn forge_full(&self, block: BlockKind) -> Option<String> {
+        let open = self.forge_variants.open.as_ref()?;
+        let budget = forge::budget_of(&open.doc, &self.forge_limits(), block, None)?;
+        (budget.left == 0).then(|| budget.full())
+    }
+
+    /// The base entries `action` names, with the prints the map's own data
+    /// gives them, as the rows `forge.things` would answer: a move, a turn
+    /// or a property of a base entry needs one, with no game running.
+    pub(super) fn forge_map_prints(&self, action: &ForgeAction) -> Vec<Value> {
+        let target = match action {
+            ForgeAction::Move { target, .. }
+            | ForgeAction::Rotate { target, .. }
+            | ForgeAction::Delete { target }
+            | ForgeAction::SetProperty { target, .. } => target,
+            _ => return Vec::new(),
+        };
+        let Some(open) = &self.forge_variants.open else { return Vec::new() };
+        let Ok(Endpoint::Base { block, index, .. }) = parse_target(target).map(Endpoint::identity) else {
+            return Vec::new();
+        };
+        if self.session.map_name() != Some(open.map.as_str()) {
+            return Vec::new();
+        }
+        match self.base_print(block, index) {
+            Ok(print) => {
+                let id = Endpoint::Base { block, index, print: Some(print) };
+                vec![json!({ "id": id })]
+            }
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// The print of the open map's entry `index` of `block`, as the map has
+    /// it on disk (`forge_build::base_print`).
+    pub fn base_print(&self, block: BlockKind, index: u32) -> Result<forge_doc::Print, String> {
+        let source = self.session.source().ok_or("no map is open")?;
+        let scenario = self.session.scenario().ok_or("no map is open")?;
+        let bytes = source.read_base().map_err(|e| format!("reading the open map: {e}"))?;
+        let map = map::Map::from_reader(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+        forge_build::base_print(&map, scenario, block, index).map_err(|e| e.to_string())
+    }
+
+    /// Turn the mode on or off for the open scenario. On makes (or keeps)
+    /// the map variant the edits go into; off takes back what the gizmo
+    /// showed and leaves the scenario and the variant document as they are.
+    pub fn forge_mode_set(&mut self, on: bool) -> Result<(), String> {
+        if !on {
+            self.forge_mode.on = false;
+            self.forge_mode.gesture = None;
+            self.forge_mode.unshown.clear();
+            while self.forge_mode.shown.pop().is_some() {
+                self.session.undo();
+            }
+            self.info("Forge mode off");
+            return Ok(());
+        }
+        let map = self.session.map_name().ok_or("Forge mode needs a scenario open")?.to_owned();
+        let sha = variant_doc::base_hash(self)?;
+        self.forge_mode_begin(&map, sha)
+    }
+
+    /// [`Self::forge_mode_set`] on for the map `map`, whose file hashes to
+    /// `sha`.
+    pub(crate) fn forge_mode_begin(&mut self, map: &str, sha: Sha256) -> Result<(), String> {
+        if self.forge_mode.on {
+            return Ok(());
+        }
+        if self.blockout.on {
+            return Err("Turn Block-out off before Forge mode".into());
+        }
+        match &self.forge_variants.open {
+            Some(open) if open.map == map => {}
+            Some(open) if open.dirty() => {
+                return Err(format!(
+                    "{} has unsaved edits: save it, or undo them, before Forge mode opens another variant",
+                    open.doc.title
+                ));
+            }
+            _ => {
+                let title = variant_doc::title("Forge", map);
+                let doc = variant_doc::compose(map, sha, &title, "Made in Studio's Forge mode.", &Default::default())?;
+                let file = super::edit_target::slug_of(&title);
+                self.forge_variants.open = Some(Open::new(&file, Origin::Store, doc));
+            }
+        }
+        self.forge_mode.on = true;
+        self.open_doc(Doc::Forge);
+        self.info(format!("Forge mode on: edits go into the variant of {map}"));
+        Ok(())
+    }
+
+    /// Write the open variant to `path` as a variant file. The document
+    /// must pass the variant checks and read back from the bytes written.
+    pub fn forge_export(&mut self, path: &Path) -> Result<PathBuf, String> {
+        let open = self.forge_variants.open.as_ref().ok_or("no Forge variant is open")?;
+        let play = forge_doc::play_form(&open.doc);
+        play.check_variant().map_err(|e| e.to_string())?;
+        let bytes = play.canonical_json().map_err(|e| e.to_string())?;
+        ::workspace::read_map_variant(bytes.as_bytes()).map_err(|e| e.to_string())?;
+        let mut path = path.to_path_buf();
+        if path.extension().is_none() {
+            path.set_extension(store::VARIANT_EXT);
+        }
+        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        }
+        std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+        self.info(format!("exported {}", path.display()));
+        Ok(path)
+    }
+
+    /// The mode as the API and the window state it.
+    pub fn forge_mode_json(&self) -> Value {
+        let open = self.forge_variants.open.as_ref();
+        json!({
+            "on": self.forge_mode.on,
+            "map": open.map(|o| o.map.clone()),
+            "asset": open.map(|o| o.asset()),
+            "dirty": open.is_some_and(|o| o.dirty()),
+            "budget": open.map(|o| budget(&o.doc).json()),
+            "blocks": self.forge_blocks().iter().map(|(block, b)| json!({
+                "block": block.name(), "left": b.left, "limit": b.limit,
+                "binds": match b.binds {
+                    forge::Binds::Session => "pool".to_owned(),
+                    forge::Binds::Block(k) => k.name().to_owned(),
+                },
+            })).collect::<Vec<_>>(),
+            "hidden": HIDDEN.iter().map(|(area, why)| json!({"area": area, "reason": why})).collect::<Vec<_>>(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::forge_variants::ForgeAction;
+    use crate::app::shell_tests::{self, Temp};
+    use forge_doc::TagKey;
+
+    fn on(t: &Temp) -> App {
+        let mut app = shell_tests::app(&t.0);
+        app.set_data_root(t.0.join("data"));
+        app.forge_mode_begin("fixture", Sha256::of(b"an invented map")).unwrap();
+        app
+    }
+
+    fn crate_at(at: [f32; 3]) -> Action {
+        Action::Forge(ForgeAction::Place {
+            block: BlockKind::Weapons,
+            item: TagKey { group: "weap".into(), path: "objects\\invented\\crate".into() },
+            at,
+        })
+    }
+
+    #[test]
+    fn the_mode_refuses_a_non_variant_edit() {
+        let t = Temp::new("forge-mode-refuse");
+        let mut app = on(&t);
+        for action in [
+            Action::Delete,
+            Action::Duplicate,
+            Action::BuildGround,
+            Action::GestureScale(2.0),
+            Action::SaveMapAs(t.0.join("x.map")),
+        ] {
+            let e = app.perform(action.clone(), true).unwrap_err();
+            assert!(e.to_string().starts_with("Forge mode: "), "{action:?}: {e}");
+        }
+        assert!(!app.session.is_dirty() && !app.session.can_undo());
+        assert!(refusal(&crate_at([0.0; 3])).is_none());
+        assert!(refusal(&Action::Forge(ForgeAction::Save)).is_none());
+        // Every refusal is one line.
+        assert!(HIDDEN.iter().all(|(_, why)| !why.contains('\n') && !why.ends_with('.')));
+    }
+
+    #[test]
+    fn an_edit_lands_in_the_variant_and_not_the_scenario() {
+        let t = Temp::new("forge-mode-lands");
+        let mut app = on(&t);
+        app.perform(crate_at([1.0, 2.0, 3.0]), true).unwrap();
+        app.perform(
+            Action::Forge(ForgeAction::Rotate { target: "added:1".into(), ypr: [0.5, 0.0, 0.0] }),
+            true,
+        )
+        .unwrap();
+        let open = app.forge_variants.open.as_ref().unwrap();
+        assert_eq!(open.doc.ops.len(), 2);
+        assert!(!app.session.is_dirty() && !app.session.can_undo(), "the scenario is as it was");
+        assert_eq!(budget(&open.doc).adds, 1);
+        // Undo acts on the variant.
+        app.perform(Action::Undo, true).unwrap();
+        assert_eq!(app.forge_variants.open.as_ref().unwrap().doc.ops.len(), 1);
+        // Off, the scenario is untouched and the variant stays open.
+        app.forge_mode_set(false).unwrap();
+        assert!(!app.forge_mode_on() && app.forge_variants.open.is_some());
+        assert!(!app.session.is_dirty());
+    }
+
+    #[test]
+    fn export_round_trips_through_the_validator() {
+        let t = Temp::new("forge-mode-export");
+        let mut app = on(&t);
+        app.perform(crate_at([1.0, 2.0, 3.0]), true).unwrap();
+        let path = app.forge_export(&t.0.join("out/castle")).unwrap();
+        assert_eq!(path.extension().and_then(|e| e.to_str()), Some(store::VARIANT_EXT));
+        let read = ::workspace::read_map_variant(&std::fs::read(&path).unwrap()).unwrap();
+        forge_doc::validate(&read, &Limits::default()).unwrap();
+        assert_eq!(read.base.map, "fixture");
+        assert_eq!(things(&read).len(), 1);
+        read.check_variant().unwrap();
+    }
+}

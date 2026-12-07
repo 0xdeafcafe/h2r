@@ -829,10 +829,12 @@ The pose server serves the presented frame as one Annex-B stream (HEVC for the h
 ring in `crates/extensions/game-vr/src/head_eyes.rs`. The stream is the
 stereo pair as the window composes it, whether or not `H2_HEAD_STEREO`
 is on. With a headset pose held (`native_render::immersive::present()`)
-the stream is the two eye targets side by side at their own size,
-`2 * eye_w` by `eye_h` (about 2580x2760 an eye by default, from the tuning's `stream.eye_cap`), left
-eye at x = 0 and right at x = `eye_w`, each its target squeezed to the
-stream's eye ("Foveated encoding"); the
+the stream is the two eye targets side by side, left eye at x = 0 and
+right at x = `eye_w`, each its target squeezed to the stream's eye; with
+`stream.foveation: inset` (the default) each eye is a wide periphery and
+the two centre insets ride in a column right of the eyes (about 4108x1916 at the default 20 degree margin;
+"Inset foveation"); with `warp` the frame is the two eyes alone (about
+2580x2760 an eye, from `stream.eye_cap`; "Foveated encoding"). The
 window keeps showing what it shows. Without a pose it is the window's
 frame.
 
@@ -919,7 +921,7 @@ game's rate (50 ms at 20 fps), so the design keeps none in a queue.
 |---|---|---|
 | Pose to the next draw | the renderer latches the pose at the start of each draw for the draw's mode (`native_render::immersive::latch_for_draw`), then latches again just before the eye passes are recorded (`immersive::relatch`): the newest sample of the same extent, encoded eye, projection generation and overscan replaces the first, and a wide shot's face keeps its own. The draw carries the pose it drew, so the render record and the timewarp read it. A post that lands mid-draw waits for the next | up to one draw, average half |
 | Eyes first | the render thread queues the eye stream's compose, NV12 pass and read straight after the eye walk (`frame_owner::FrameOwner::read_eyes`), before the window's present; the mirror's drawable wait and blit come after, on the CPU and on the GPU queue | 0 |
-| Zero copy (macOS) | when the in-process encoder's sink lends a pool buffer's IOSurface (`RowSink::surface`, an IOSurface-backed `'420v'` buffer), the NV12 pass writes rows at the copy pitch and the same submission copies them into the surface's two planes, wrapped as Metal textures (`gfx::surface::nv12_planes`, `Nv12Pass::convert_into`). The read is done when that submission is (`PipelinedReader::start_surface`): no staging copy, map or CPU row copy, and the same ring, tag order and stamps as a mapped read. A sink that lends none, a device that cannot wrap one (not Metal, no unified memory: off for the process, said once in the log) or `H2_VR_EYE_READBACK=1` takes the readback below (`native_render::zero_copy`) | 0 |
+| Zero copy (macOS) | when the in-process encoder's sink lends a pool buffer's IOSurface (`RowSink::surface`, an IOSurface-backed `'420v'` NV12 buffer, or `'x420'` P010 for the Main10 session), the NV12 pass writes rows at the copy pitch and the same submission copies them into the surface's two planes, wrapped as Metal textures (R8 and RG8 unorm for NV12, R16 and RG16 uint for P010: the copy moves the samples' bytes) (`gfx::surface::nv12_planes`, `Nv12Pass::convert_into`). The read is done when that submission is (`PipelinedReader::start_surface`): no staging copy, map or CPU row copy, and the same ring, tag order and stamps as a mapped read. A sink that lends none, a device that cannot wrap one (not Metal, no unified memory: off for that depth for the process, said once in the log) or `H2_VR_EYE_READBACK=1` takes the readback below (`native_render::zero_copy`) | 0 |
 | Readback | `Renderer::read_eyes_async` queues the copy behind the draw and tags it with the draw's pose id. An NV12 read given a `RowSink` (the in-process encoder's pool buffer, [the in-process encoder](#the-in-process-encoder)) has the worker write the mapped rows into it with no `Vec`; otherwise the worker copies them unpadded into one. A `gfx-readback` worker (`gfx::readback::PipelinedReader`, 3 staging buffers, bookkeeping in `gfx::inflight::Ring`) watches every read in flight: a read whose mapping is ready is handed over without waiting for an older one, and a read with an older pose id than one already handed over is answered with an error (dropped as stale). A pose id below the newest seen starts a new run of ids (a reconnected headset, `vr.replay`, `vr.pose.set`), so the order restarts there and the reads still in flight from the old run go untagged. Answers run on a `gfx-readback-answer` thread, so the pack and encoder hand-off never delay the next mapping. When all staging buffers are busy, the renderer drops the read before composing the eyes or converting to NV12 | 0 (the render thread does not stall) |
 | Thread priority | the render thread, the `gfx-readback` worker and its answer thread, `head-eyes-encode`, `head-eyes-read` and the `head-pose-serve` threads that write the stream run at `QOS_CLASS_USER_INTERACTIVE` (`background::raise_current`); none is lowered | 0 |
 | Encoder inbox | one slot (`head_eyes::encoder::Inbox`): a frame the encoder thread has not taken yet is replaced by the newer one, never queued behind it | 0 (the newest wins) |
@@ -1755,7 +1757,7 @@ runs unchanged.
 | `arm_ik` | the arms' IK: the shoulders, the body heading's dead zone, rate, lag and lean, the elbow pole, its hand-place terms, bias and smoothing, reach and stretch, the shoulder's reach shift, the forearm twist, the upper arm's fade, the two-handed span and fore-grip reach, the free wrist, the retail layers' weights, settle time and travel ([Arms from the hands](#arms-from-the-hands)) | `native_render::hand_pose::arms` |
 | `own_body` | the own body: on or off, the neck under and behind the eye, how much height it follows, the near-eye radius and a node's reach ([The own body](#the-own-body)) | `native_render::hand_pose::body` |
 | `menu` | the menu panel's distance, width, drop, the laser's hand, thickness and dot, the trigger's click levels, whether the main menu is a panel, how a panel follows the gaze, a cutscene's screen | `game_vr::menu_panel`, `native_render::immersive::latch_for_draw` ([vr-menu-panel.md](vr-menu-panel.md#tuning)) |
-| `stream` | `render_scale`: the eye's drawn size over its encoded size ("Frame budget"); `overscan_deg`: the margin drawn past the headset's fov (12); `eye_cap`: the largest encoded eye at VR Resolution 100 (1568x1840) | `game_vr::head_pose_server::draw_sample` |
+| `stream` | `foveation`: `inset` (default) or `warp` ("Inset foveation"); `overscan_deg`: the margin drawn past the headset's fov (20; `warp` is sized for 12); for `warp`, `render_scale` (the eye's drawn size over its encoded size, "Frame budget") and `eye_cap` (the largest encoded eye at VR Resolution 100, 2064x2304); for `inset`, `inset_deg` (40), `inset_ppd` (18), `periphery_ppd` (8), `periphery_scale` (1.8) and `inset_feather` (0.15); `ten_bit`: the stream is HEVC Main10 (true, "Ten-bit stream") | `game_vr::head_pose_server::draw_sample` |
 | `grunt_throw` | a thrown Grunt's speed cap and gain, its spin, the throw assist's cone, share, maximum and range, the hand's pulses | `game::grunt_carry_glue` ([vr-grunt-carry.md](vr-grunt-carry.md#throw)) |
 
 Each reader calls `vr_tuning::get()` where it uses a value, so a change reaches
@@ -1782,7 +1784,7 @@ carry Grunts shares one package.
 
 The headset's HUD layer takes its size and distance from the render record, not
 a constant of the app: `hud.layer_fov_deg` and `hud.layer_distance_m` are the
-last two floats of the record body (version 4, 188 bytes), and the app sizes
+floats at offset 180 of the record body (version 5, 240 bytes), and the app sizes
 the quad from the record of the picture it shows (`hud_quad_valid`, then
 `hud_width_m`, `hud_height_m` in `hud_layer.h`). A record whose pair cannot
 size a quad shows no HUD layer.
@@ -1849,7 +1851,7 @@ replaced by a new size is dropped, not encoded.
 
 | Setting | Value (`head_eyes/hevc_units.rs::properties`) |
 |---|---|
-| Codec, profile | HEVC, Main, level chosen by the encoder |
+| Codec, profile | HEVC, Main10 over P010 by default (`stream.ten_bit`, "Ten-bit stream"), Main over NV12 when it is off; level chosen by the encoder |
 | Encoder specification | hardware encoder enabled, low-latency rate control |
 | Real time, reordering, delay | RealTime true, AllowFrameReordering false, MaxFrameDelayCount 0 (best effort), and `VTCompressionSessionCompleteFrames` for each submitted frame, called from the session's `vt-complete` thread, so a frame is out when its encode is done and not when the next one arrives, and the encoder thread is free to submit the next one meanwhile |
 | Frames inside | one: `VTCompressionSessionCompleteFrames` runs on the encoder thread right after each submit (`hevc_units::InFlight`, whose depth of 2 is built only for its tests). The serial encode bounds the stream near 31 frames a second at the stream's size |
@@ -1918,6 +1920,34 @@ test card and the window's frame all come as RGBA, and the encoder converts
 those on the CPU with `gfx::nv12::reference`, the version the pass is
 tested against (within one code value), so the sidecar's input stays NV12.
 
+#### Ten-bit stream
+
+The in-process encoder streams HEVC Main10 by default, the VR tuning's
+`stream.ten_bit` (read live: `vr.tuning.set` switches it on the next
+frame, the session is remade at the other depth and its first picture is a
+key). Eight-bit limited range has 219 luma codes, and the foveation warp's
+bilinear squeeze lands between them, so a dark scene or a sky ramp bands;
+ten bits has four times the steps (Y 64 to 940, Cb and Cr 64 to 960), the
+same BT.709, sRGB-transfer, limited-range tags.
+
+| Step | What |
+|---|---|
+| Choice | `head_eyes::wants_ten_bit`: `ten_bit` on, the in-process session is the encoder (the sidecar takes NV12, so it stays 8-bit), VideoToolbox has not refused Main10, and the headset has not asked for 8-bit (`hevc_units::stream_depth`) |
+| Read | `native_render::EyeFormat::P010`: `Nv12Pass::convert(.., Depth::Ten)` writes each sample as a little-endian `u16` holding its 10-bit code shifted left six (`nv12.wgsl`, `Params.ten`), 3 bytes a pixel; the CPU version is `gfx::nv12::reference_at(.., Depth::Ten)` (within two codes) |
+| Land | `Picture::fill` writes the rows into a `kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange` pool buffer (`gfx::readback::copy_p010`); a pool of the other depth takes none of a read, which then arrives as a `Vec` and remakes the session |
+| Encode | `vt::Session::new(.., ten_bit)` asks `kVTProfileLevel_HEVC_Main10_AutoLevel`; the SPS's `general_profile_idc` is 2 |
+| Mac refuses Main10 | the log says `head eyes: VideoToolbox refused HEVC Main10 (...); streaming 8-bit Main` once, the frame is lost and the stream is 8-bit from the next |
+| Headset cannot decode it | the app logs `codec: HEVC Main10 cannot be decoded here` and reconnects with `/eyes?profile=immersive&feedback=1&ten=0`; the server reads that at each connection (`head_eyes::set_client_eight_bit`), so it stays 8-bit until a headset connects without it |
+
+On the headset `codec.c` reads the SPS's profile from each key unit: a
+unit whose profile differs from the running decoder's rebuilds the decoder
+(a change of bit depth is not followed in place), and Main10 is configured
+with `profile` 2. `limits.c` logs whether any hevc decoder lists Main10
+(`decoder ...: HEVC Main10 listed`); one that lists none makes the app ask
+for 8-bit at once. The decoder writes a 10-bit surface that the external
+OES sampler converts to RGB at full precision, so the 10-bit steps reach
+the eye with no 8-bit step in between.
+
 An immersive frame read as RGBA (`vr.capture` asked the same frame) is the
 eyes as drawn; `head_eyes::stream_pixels` warps it with
 `gfx::nv12::reference_warped`, so the stream keeps its size.
@@ -1931,11 +1961,12 @@ starts a new one, so the first unit after a gap is an IDR.
 Every access unit, keyframes included, carries the frame's render
 record as a UUID SEI NAL ahead of its first slice
 (`crates/extensions/game-vr/src/render_record.rs`): the NAL is an HEVC prefix
-SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 4)
-and a 188-byte little-endian body (version 4, mode, flags (bit 0: HUD layer,
+SEI (type 39, header `0x4e 0x01`), payload type 5, a 16-byte UUID (`h2recomp-render` and a version byte, 5)
+and a 240-byte little-endian body (version 5, mode, flags (bit 0: HUD layer,
 bit 1: immersive main menu), epoch, frame id, pose
 id, XrTime in ns, the head pose, both eyes' poses and four fov angles,
-both eye rectangles, the foveation's four parameters, the HUD layer quad's field of view and distance; the offsets are on `render_record::encode_body`),
+both eye rectangles, the foveation's four parameters, the HUD layer quad's field of view and distance,
+both insets' rectangles (zero: no inset) and windows and the feather ("Inset foveation"); the offsets are on `render_record::encode_body`),
 emulation-prevented like any NAL. The sidecar emits one unit per frame
 fed and no B-frames reorder them, so the units take the records of the
 frames fed, in order (`head_eyes::stamp`). The headset reads it with
@@ -1956,7 +1987,7 @@ by its mode:
 
 | Record | Submission |
 |---|---|
-| mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The fragment shader un-warps the rect with the record's foveation ("Foveated encoding"). The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
+| mode 1, epoch equal to the app's | `gl_blit_eye` (`gl.c`) draws each eye's record rect over that eye's half of the swapchain image: a full-viewport quad, no screen in the world. The fragment shader un-warps the rect with the record's foveation ("Foveated encoding") and lays the eye's inset over its centre ("Inset foveation"). The two `XrCompositionLayerProjectionView`s carry that record's eye poses and fovs, in LOCAL space |
 | mode 1, another epoch | the picture is dropped, once-logged; the frame ends with no layer: black |
 | mode 0, or no record | the floating screen: a world-locked quad per eye, placed 2.4 m along the view's level OpenXR forward axis when it appears or recentres (`xrmath.c`, `xm_screen_ahead`) |
 | mode 1 with the record's `hud` flag (flags bit 0, record v2) | the projection layer as above, then one `XrCompositionLayerQuad` after it: VIEW space (`g_view`), pose (0, 0, -`rec.hud_distance_m`) m (`hud.layer_distance_m`, 0.6 m shipped, the owner's pick; 1.2 m was the first pick, past arm's reach, and 0.6 and 0.9 m were felt as too close with a quad sized in metres: the quad is sized by angle now, `hud.layer_fov_deg`, so a nearer quad is a smaller one), `hud_width_m(rec.hud_fov_deg, rec.hud_distance_m)` x `hud_height_m(...)` (`hud_layer.h`: the width that spans `hud.layer_fov_deg`, the game camera's 70 degrees horizontal shipped, at that distance, 1.68 x 1.26 m, the canvas's 4:3; both numbers ride in the render record, and a record whose pair cannot size a quad (`hud_quad_valid`) shows no HUD; the headset's field is about 100 degrees, so the corners stay in view), both eyes, flags `HUD_LAYER_FLAGS` (`BLEND_TEXTURE_SOURCE_ALPHA`, not `UNPREMULTIPLIED_ALPHA`: the compositor makes `src + dst * (1 - alpha)`). It reads the HUD swapchain, a 1280x960 `GL_SRGB8_ALPHA8` image set. Without the flag, or in a floating or dropped frame, no quad is submitted |
@@ -1993,7 +2024,7 @@ QOI, canvas, the quad's angle, the layer flags, the swapchain format and the pix
 A picture is shown 100 to 150 ms after the pose it was drawn from, so a
 head turn moves the view past the picture's edge. The stock policy in
 `crates/platform/xr-projection/src/lib.rs` widens the headset's field of
-view by 12 degrees per side (the VR tuning's `stream.overscan_deg`, live through `vr.tuning.set`) and caps the angles at 85 degrees.
+view by 20 degrees per side (the VR tuning's `stream.overscan_deg`, live through `vr.tuning.set`) and caps the angles at 85 degrees.
 
 The pose server publishes one stereo sample with the recentred eye
 cameras, LOCAL-space stream pose, extent and projection generation. The
@@ -2060,7 +2091,7 @@ Colour is one chain, each link named and tested:
 | Link | Value | Where |
 |---|---|---|
 | Game readback | sRGB-encoded RGBA8 (`Rgba8Unorm` sink, the same values the flat window shows) | `gfx::presenter::SINK_FORMAT` |
-| RGB to YUV | the compute pass: full-range input used as it is, BT.709 matrix (Kr 0.2126, Kb 0.0722), limited range (Y 16 to 235, Cb and Cr 16 to 240), chroma from each 2x2 block's mean; the sidecar's `-pix_fmt nv12` runs no filter | `gfx::nv12` (`Nv12Pass`, `reference`) |
+| RGB to YUV | the compute pass: full-range input used as it is, BT.709 matrix (Kr 0.2126, Kb 0.0722), limited range (Y 16 to 235, Cb and Cr 16 to 240; four times that at ten bits, "Ten-bit stream"), chroma from each 2x2 block's mean; the sidecar's `-pix_fmt nv12` runs no filter | `gfx::nv12` (`Nv12Pass`, `reference`) |
 | Encoder tags | `-colorspace bt709 -color_primaries bt709 -color_trc iec61966-2-1 -color_range tv` | `immersive_args` |
 | SPS VUI | `hevc_metadata` writes `colour_primaries=1 transfer_characteristics=13 matrix_coefficients=1 video_full_range_flag=0`, whatever the encoder wrote | `IMMERSIVE_BSF` |
 | Decoder | `color-standard` 1 (BT.709) and `color-range` 2 (limited) in the MediaFormat, so a decoder that ignores the VUI converts the same way | `codec.c` |
@@ -2123,7 +2154,8 @@ tangent span of the widened fov. For a 110 degree eye (tangent span 2.86)
 the headset's own recommended 2064 pixels are about 12.6 per degree at the
 centre; widened by 12 degrees a side (span 4.71), the stream's 2580 pixels
 leave about 9.6, and the foveated eye, drawn at 3612, keeps about 13.4 (below;
-[the sweep](notes/2026-12-07-vr-centre-sharpness.md)).
+[the sweep](notes/2026-12-07-vr-centre-sharpness.md)); inset foveation
+keeps 18 in the centre at a 20 degree margin ("Inset foveation").
 The headset panel's quoted 25 per degree is its optical centre, which the
 recommended render does not reach either. Past the cap more pixels need a
 faster encode (10-bit Main10 is the other open step), not another decoder.
@@ -2147,7 +2179,8 @@ encoder restart. 125 is the bench's 150 Mbit/s case.
 
 ### Foveated encoding
 
-A rectilinear eye spends its pixels evenly in the tangent, so the wide
+The `warp` mode (`stream.foveation: warp`), and the periphery of the
+`inset` mode ("Inset foveation"). A rectilinear eye spends its pixels evenly in the tangent, so the wide
 overscanned edges get far more pixels per degree than the centre (about
 6.5 times as many at 67 degrees). The stream moves them to the centre, as
 ALVR and Virtual Desktop do: each eye is drawn larger than the stream's
@@ -2185,7 +2218,8 @@ there is no seam, and the ramp's quadratic inverts in closed form.
 | Carriage | the render record's last 16 bytes: scale x, scale y, centre, edge ratio (f32), so the headset always un-warps with the frame's own parameters; a scale of 1 or less is no warp |
 | Un-warp | `record_fov_axis` and `record_fov_forward` (`record.c`); `gl.c`'s fragment shader samples the rect at `F(t)` (`fovForward`, uniforms `uFovX`, `uFovY`); the floating screen passes the identity |
 
-At the centre of a 110 degree eye widened by the margin (12 degrees a side,
+At the centre of a 110 degree eye widened by a 12 degree margin (what
+`warp` is sized for; the default margin, 20, is inset foveation's; 12 degrees a side,
 tangent span 4.71; the stream's eye is 2580 wide at VR Resolution 125),
 pixels per degree are the drawn extent over the span, and the edge's are the
 centre's times `1 + tan^2` of the edge angle (67 degrees):
@@ -2215,6 +2249,80 @@ identity), `nv12::tests` (`the_warped_reference_keeps_the_centre_one_to_one`,
 `ship/platform/quest/test/record_test.c` (`fov_tests`: the same knots, `F(1) = 1`,
 a ramp value, monotonic, the identity cases).
 
+### Inset foveation
+
+The default (`stream.foveation: inset`). One planar view per eye at the
+centre's density costs its square across the whole widened field: a 20
+degree margin and 18 pixels a degree is about 8 frames a second
+([the sweep](notes/2026-12-07-vr-centre-sharpness.md)). Inset foveation
+draws each eye twice from the same pose: a periphery over the headset's
+field and margin at low density, and a centre inset at high density.
+
+| View | Field | Density | Drawn | Encoded |
+|---|---|---|---|---|
+| Periphery | the eye's fov widened by `overscan_deg` (the draw pose's) | `periphery_ppd` (8) where the inset ends, so 7.1 at its centre and more further out | 3022x3450 at the default 20 degree margin, 1908x2086 at 12 | squeezed by the stock warp at `periphery_scale` (1.8) to 1678x1916, 1060x1158 at 12 |
+| Inset | `inset_deg` (40) across and up about the eye's forward axis, cut to the headset's own fov (`gfx::foveation::inset_fov`) | `inset_ppd` (18) at its centre | 752x752 | one to one |
+
+Sizes at VR Resolution 125, a 110 degree eye; the densities are the
+tuning's at the default row (125) and scale with the row. `eye_cap` and
+`render_scale` are `warp`'s and do not apply here. Both views are planar
+through one pose, so the inset is a sub-window of its eye's view: the
+headset lays it over the eye's centre by the tangents alone, and the
+projection layer is submitted with the eye's own pose and fov, so the
+compositor's timewarp moves both as one picture.
+
+```text
+ drawn atlas (stream texture)            encoded frame (4108x1916)
+ +---------+---------+-------+           +------+------+-------+
+ | left    | right   | inset |  752      | left | right| inset |
+ | 3022x   | 3022x   | left  |    ->     | warp | warp | left  |
+ | 3450    | 3450    +-------+           |      |      +-------+
+ |         |         | inset |  752      |      |      | inset |
+ |         |         | right |           |      |      | right |
+ +---------+---------+-------+           +------+------+-------+
+```
+
+| Piece | Where |
+|---|---|
+| Sizes | `head_pose_server::inset_plan`: `gfx::foveation::InsetPlan::new` from the drawn fov, the inset window and the tuning; the periphery shrinks until the drawn atlas is at most 8192 wide (`MAX_SIDE`) |
+| Draw | `Sample::inset` (`native_render::immersive::InsetViews`: both windows and the inset size). `frame_graph::walk_insets` runs after the eyes' walks inside the same two-eye draw: the eyes' pose with each fov replaced by the window (`ImmersivePose::with_eye_fovs`), the HUD placements, reticle, markers, pickup and scope placed through the inset's lens, the eyes' probe cubes shared, the cull narrowed to the insets (`immersive::narrow_eye_cull`), the HUD layer left to the eye's walk (`immersive::set_inset_walk`). Where the device draws multiview both insets are one `stereo_run` walk, otherwise one walk each |
+| Pack | `Renderer::compose_eyes` blits the eyes and the inset column into the stream texture; `gfx::foveation::Warp` (`with_inset`) and `nv12.wgsl` warp the eyes and copy the insets one to one in the same NV12 pass |
+| Carriage | render record v5: each inset's rect in the picture, its window (radians) and `inset_feather` (`render_record::InsetRecord`), set from the frame's layout (`head_eyes::set_layout`); the layout can change live, frame by frame |
+| Compose | `record_eye_inset` (`record.c`) turns the windows into the eye's 0..1 coordinates; `gl.c`'s shader samples the periphery through the un-warp, then blends the inset over it by `insetWeight` (`record_inset_weight`): 1 inside, a smoothstep over the outer `inset_feather` of its half-width, 0 outside; each sample is clamped half a texel inside its rect |
+
+What the insets cost: one more pass over every stage at the inset's size
+(752x752 is 0.57 million pixels an eye, about 1.2 ms by the 1.07 ms per
+megapixel model), plus each extra walk's per-walk work, which the
+measured model does not split out (taken as 1 ms a walk). Plans made once
+per two-eye draw (sun tiles, cascades, volume grids) are not made again,
+and the probe cubes are the eyes'. With multiview the insets add one
+walk, without it two. The default (20 degree margin) models at 27 to 28
+ms of GPU time and 18 ms of encode, 36 to 38 frames a second, where
+`warp` at that margin gives 8 for a 16.8 pixel-a-degree centre; at a 12
+degree margin, 13 to 14 ms and 10 ms
+([the sweep](notes/2026-12-07-vr-centre-sharpness.md), "Inset foveation").
+`foveation: warp` wants `overscan_deg: 12` with it (the stream it was
+sized for).
+
+`vr.capture` crops an inset frame's eyes (the periphery) out of the
+atlas; the test card goes out at the encoded eyes' size with no inset.
+A wide shot's faces draw no insets.
+
+Tests: `gfx` `foveation::tests` (`the_inset_is_centred_on_the_forward_axis_and_cut_to_the_lens`,
+`the_inset_plan_meets_the_densities_it_is_given`,
+`a_plan_too_wide_for_the_texture_shrinks_its_periphery`,
+`the_inset_column_is_copied_one_to_one_beside_the_warped_eyes`,
+`the_inset_model_adds_the_walks_and_the_pixels`), `nv12::tests`
+(`the_reference_copies_the_insets_one_to_one`,
+`the_gpu_inset_atlas_matches_the_reference_within_one_code`), `game-vr`
+`render_record::tests::the_inset_round_trips_through_the_sei`,
+`head_eyes::tests::an_inset_layout_names_the_eyes_and_the_insets`,
+`vr_capture::tests::a_view_names_its_half_of_the_side_by_side_frame`,
+`vr_tuning` `the_stream_foveation_is_inset_by_default_and_warp_stays_a_choice`,
+and `ship/platform/quest/test/record_test.c` (`inset_tests`: the fixture's
+insets, the window in the eye, the weight inside, outside and across the
+feather).
+
 ### Frame budget
 
 The stream's rate is the slowest of three stages that now overlap across
@@ -2226,8 +2334,10 @@ frames: the GPU draw, the readback, and the encoder.
 | Readback | `gfx-readback` and `gfx-readback-answer` threads | the map and the row copy, 1 to 2 ms | yes, 3 reads in flight |
 | Encode | `vt::Session` | the hardware's latency for a 2580x2688 eye pair, about 30 ms | one frame inside, so the rate bound is the latency (31 frames a second) |
 
-`stream.render_scale` (`vr_tuning::Stream`, default 1.4; 1.8 is the most the stock warp closes at) sets the
-GPU row. `gfx::foveation::scale_for_budget` is the model's pick for a frame
+In `warp` mode `stream.render_scale` (`vr_tuning::Stream`, default 1.4; 1.8 is the most the stock warp closes at) sets the
+GPU row; in `inset` mode the drawn pixels are the periphery's and the
+insets' (`gfx::foveation::inset_gpu_ms`, "Inset foveation").
+`gfx::foveation::scale_for_budget` is the model's pick for a frame
 budget; at 72 Hz (13.9 ms) it is 1 at VR Resolution 125 (the encoded size
 alone is about 17 ms) and about 1.1 at 100. A raised scale buys centre
 sharpness (see [the sweep](notes/2026-12-07-vr-centre-sharpness.md)) at the square of the

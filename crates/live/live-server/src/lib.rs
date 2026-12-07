@@ -80,6 +80,7 @@ pub mod reports;
 mod replay_archive;
 pub mod rule_scripts;
 pub mod game_variants;
+pub mod map_variants;
 pub mod rt;
 pub mod screenshot_classifier;
 mod sessions;

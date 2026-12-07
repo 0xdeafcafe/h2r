@@ -70,12 +70,52 @@ pub fn dominant_direction(sh: &[[f32; 3]; 4]) -> Option<[f32; 3]> {
     (len > 0.0 && len.is_finite()).then(|| d.map(|v| v / len))
 }
 
+/// Hazel's non-linear L1 (docs/engine/native-render/notes/2026-12-07-research-directional-lightmaps.md,
+/// C6): the linear `r0 + 2 r1 . n` rebuilt as
+/// `r0 (a + (1 - a) (p + 1) q^p)` with `q = (1 + r1hat . n) / 2`,
+/// `p = 1 + 2 rho`, `a = (1 - rho) / (1 + rho)` and `rho = |r1| / r0` held
+/// to 1. Never negative; its mean over the sphere is `r0`, the linear
+/// form's; at small `rho` its slope is the linear form's. A mean at or
+/// under zero has no ratio: the clamped linear form.
+/// `xps_lm_hazel` in `shaders::psh::LIGHTMAP_WGSL` is the same function.
+pub fn hazel(r0: f32, r1: [f32; 3], n: [f32; 3]) -> f32 {
+    let l = dot(r1, r1).sqrt();
+    if r0 <= 1e-6 {
+        return (r0 + 2.0 * dot(r1, n)).max(0.0);
+    }
+    if l < 1e-6 {
+        return r0;
+    }
+    let rho = (l / r0).min(1.0);
+    let p = 1.0 + 2.0 * rho;
+    let a = (1.0 - rho) / (1.0 + rho);
+    let q = (0.5 + 0.5 * dot(r1, n) / l).clamp(0.0, 1.0);
+    r0 * (a + (1.0 - a) * (p + 1.0) * q.powf(p))
+}
+
+/// A Halo 2 channel's irradiance in Hazel's form: its linear form is
+/// `A + g . (n - z)` with `A` the `ambient` (`E(z)`) and `g = A s vec`, so
+/// the mean `r0 = A - g_z` and `r1 = g / 2` (the bundle stores no L0 of
+/// its own).
+pub fn halo2_soft(ambient: f32, vector: [f32; 3], n: [f32; 3]) -> f32 {
+    let g = vector.map(|v| ambient * HALO2_VECTOR_SCALE * v);
+    hazel(ambient - g[2], g.map(|v| 0.5 * v), n)
+}
+
 impl Sample {
     /// The irradiance on unit `normal` (the basis's frame: tangent for
     /// Halo 2, world for Halo 3). `sun_colours[i]` is sun `i`'s colour
     /// times power (`k`), the scene's; a sun past the slice adds nothing.
-    /// Halo 2's suns are shaded by their baked `V` (Retail).
+    /// Halo 2's suns are shaded by their baked `V` (Retail). Halo 2's
+    /// vectors are linear: [`Sample::irradiance_look`] with `soft` false.
     pub fn irradiance(&self, normal: [f32; 3], sun_colours: &[[f32; 3]]) -> [f32; 3] {
+        self.irradiance_look(normal, sun_colours, false)
+    }
+
+    /// [`Sample::irradiance`], with Halo 2's vectors as Hazel's non-linear
+    /// L1 ([`halo2_soft`]) where `soft` (Evolved and Dynamic); Retail is
+    /// linear. Not read for Halo 3.
+    pub fn irradiance_look(&self, normal: [f32; 3], sun_colours: &[[f32; 3]], soft: bool) -> [f32; 3] {
         match self {
             Self::Halo2 {
                 ambient,
@@ -86,7 +126,11 @@ impl Sample {
                 //            + k_c max(0, dot(sun, n)) V
                 let off = [normal[0], normal[1], normal[2] - 1.0];
                 let mut e: [f32; 3] = std::array::from_fn(|c| {
-                    ambient[c] * (1.0 + HALO2_VECTOR_SCALE * dot(vectors[c], off))
+                    if soft {
+                        halo2_soft(ambient[c], vectors[c], normal)
+                    } else {
+                        ambient[c] * (1.0 + HALO2_VECTOR_SCALE * dot(vectors[c], off))
+                    }
                 });
                 for (sun, k) in suns.iter().zip(sun_colours) {
                     let cos = dot([sun[0], sun[1], sun[2]], normal).max(0.0);
@@ -450,6 +494,67 @@ impl Sample {
 fn unit_of(v: [f32; 3]) -> Option<[f32; 3]> {
     let l = dot(v, v).sqrt();
     (l > 1e-6 && l.is_finite()).then(|| v.map(|c| c / l))
+}
+
+#[cfg(test)]
+mod hazel_tests {
+    use super::*;
+
+    fn sphere() -> Vec<[f32; 3]> {
+        // A Fibonacci sphere: near-uniform.
+        let n = 4000;
+        (0..n)
+            .map(|i| {
+                let z = 1.0 - 2.0 * (i as f32 + 0.5) / n as f32;
+                let r = (1.0 - z * z).sqrt();
+                let phi = i as f32 * 2.399_963;
+                [r * phi.cos(), r * phi.sin(), z]
+            })
+            .collect()
+    }
+
+    /// Never negative, whatever the ratio (even past the linear form's
+    /// limit), and its mean over the sphere is `r0`.
+    #[test]
+    fn hazel_is_never_negative_and_keeps_the_energy() {
+        for (r0, r1) in [(1.0, [0.0, 0.0, 0.0]), (1.0, [0.3, 0.2, -0.4]), (1.0, [0.0, 0.0, 0.9]), (2.0, [0.0, 1.9, 0.6]), (0.5, [3.0, 0.0, 0.0])] {
+            let (mut sum, mut min) = (0.0, f32::MAX);
+            for n in sphere() {
+                let e = hazel(r0, r1, n);
+                sum += e;
+                min = min.min(e);
+            }
+            assert!(min >= 0.0, "r0 {r0} r1 {r1:?}: min {min}");
+            let rho = (dot(r1, r1).sqrt() / r0).min(1.0);
+            // The mean is r0 (the held ratio does not change it).
+            let mean = sum / sphere().len() as f32;
+            assert!((mean - r0).abs() < 0.01 * r0, "r0 {r0} r1 {r1:?} rho {rho}: mean {mean}");
+        }
+    }
+
+    /// With no vector it is the flat ambient, the linear form's; a small
+    /// vector agrees with the linear form to first order.
+    #[test]
+    fn hazel_matches_linear_where_the_vector_is_small_or_zero() {
+        for n in sphere().into_iter().step_by(97) {
+            assert_eq!(hazel(1.7, [0.0; 3], n), 1.7);
+            let r1 = [0.002, -0.001, 0.003];
+            let linear = 1.7 + 2.0 * dot(r1, n);
+            assert!((hazel(1.7, r1, n) - linear).abs() < 1e-4, "{n:?}");
+        }
+    }
+
+    /// Retail's vectors stay linear; Evolved's and Dynamic's are Hazel's,
+    /// and a vector the linear form takes negative is not.
+    #[test]
+    fn the_look_picks_the_evaluator() {
+        let s = Sample::Halo2 { ambient: [1.0; 3], vectors: [[0.5, 0.0, 0.0]; 3], suns: Vec::new() };
+        let n = [-1.0, 0.0, 0.0];
+        assert!(s.irradiance(n, &[])[0] < 0.0, "the linear form rings negative");
+        assert_eq!(s.irradiance(n, &[]), s.irradiance_look(n, &[], false));
+        let soft = s.irradiance_look(n, &[], true);
+        assert!(soft.iter().all(|e| *e >= 0.0), "{soft:?}");
+    }
 }
 
 #[cfg(test)]

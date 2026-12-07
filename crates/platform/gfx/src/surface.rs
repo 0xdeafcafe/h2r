@@ -10,20 +10,22 @@
 //! silicon): a managed texture on a discrete GPU would need a blit to the
 //! surface, which is what the readback already is.
 
-use crate::nv12::Nv12Planes;
+use crate::nv12::{Depth, Nv12Planes};
 use crate::readback::IoSurface;
 
-/// `surface`'s two NV12 planes, `size` pixels (even sides), as textures
-/// the queue can copy into. An error (and the caller keeps the readback)
-/// when the device is not Metal with unified memory, or Metal refuses a
-/// plane.
+/// `surface`'s two planes, `size` pixels (even sides) at `depth`, as
+/// textures the queue can copy into: `R8Unorm` and `Rg8Unorm` for NV12,
+/// `R16Uint` and `Rg16Uint` for P010 (the copy moves the samples' bytes as
+/// they are, so a uint view needs no 16-bit norm feature). An error (and
+/// the caller keeps the readback) when the device is not Metal with
+/// unified memory, or Metal refuses a plane.
 ///
 /// # Safety
 ///
-/// `surface` is a live IOSurfaceRef of a two-plane 8-bit 4:2:0 picture
-/// (NV12, `'420v'` or `'420f'`) of `size`, kept alive by the caller until
-/// the GPU work that writes the textures is done.
-pub unsafe fn nv12_planes(device: &wgpu::Device, surface: IoSurface, size: (u32, u32)) -> Result<Nv12Planes, String> {
+/// `surface` is a live IOSurfaceRef of a two-plane 4:2:0 picture of `size`
+/// at `depth` (NV12 `'420v'` for eight bits, P010 `'x420'` for ten), kept
+/// alive by the caller until the GPU work that writes the textures is done.
+pub unsafe fn nv12_planes(device: &wgpu::Device, surface: IoSurface, size: (u32, u32), depth: Depth) -> Result<Nv12Planes, String> {
     use objc2_metal::{MTLDevice, MTLPixelFormat, MTLStorageMode, MTLTextureDescriptor, MTLTextureType, MTLTextureUsage};
     let (w, h) = size;
     if w == 0 || h == 0 || w % 2 != 0 || h % 2 != 0 {
@@ -75,7 +77,11 @@ pub unsafe fn nv12_planes(device: &wgpu::Device, surface: IoSurface, size: (u32,
         // truth for wgpu's tracker (the copy writes it whole).
         Ok(unsafe { device.create_texture_from_hal::<wgpu::hal::api::Metal>(hal_texture, &desc, wgpu::TextureUses::UNINITIALIZED) })
     };
-    let luma = plane(MTLPixelFormat::R8Unorm, wgpu::TextureFormat::R8Unorm, 0, (w, h))?;
-    let chroma = plane(MTLPixelFormat::RG8Unorm, wgpu::TextureFormat::Rg8Unorm, 1, (w / 2, h / 2))?;
-    Ok(Nv12Planes { luma, chroma, size })
+    let [(luma_mtl, luma_wgpu), (chroma_mtl, chroma_wgpu)] = match depth {
+        Depth::Eight => [(MTLPixelFormat::R8Unorm, wgpu::TextureFormat::R8Unorm), (MTLPixelFormat::RG8Unorm, wgpu::TextureFormat::Rg8Unorm)],
+        Depth::Ten => [(MTLPixelFormat::R16Uint, wgpu::TextureFormat::R16Uint), (MTLPixelFormat::RG16Uint, wgpu::TextureFormat::Rg16Uint)],
+    };
+    let luma = plane(luma_mtl, luma_wgpu, 0, (w, h))?;
+    let chroma = plane(chroma_mtl, chroma_wgpu, 1, (w / 2, h / 2))?;
+    Ok(Nv12Planes { luma, chroma, size, depth })
 }

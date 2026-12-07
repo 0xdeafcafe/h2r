@@ -257,7 +257,8 @@ fn normal_words_carry_a_unit_vector_and_none_is_zero() {
 #[test]
 fn sky_and_lamp_words_carry_their_values() {
     let w = sky_word([0.6, 0.0, 0.8], 0.5);
-    assert!((openness(w) - 0.5).abs() <= 0.5 / 255.0);
+    // 127.5 rounds to 128: half a step off, which f32 puts a hair over.
+    assert!((openness(w) - 0.5).abs() <= 0.5 / 255.0 + 1e-6);
     let b = bent(w);
     assert!((b[0] - 0.6).abs() < 1.0 / 127.0 && b[1] == 0.0 && (b[2] - 0.8).abs() < 1.0 / 127.0, "{b:?}");
     assert_eq!(openness(sky_word([0.0; 3], 2.0)), 1.0, "held at 1");
@@ -316,14 +317,14 @@ fn a_live_texel_sums_its_terms_over_the_floor() {
     let radiance = [[0.0; 3], [0.2, 0.2, 0.2], [0.0; 3]];
     let k = Knobs::default();
     let t = terms(&lb, 0, &radiance, &k);
-    let sky = lb.clusters[0].sky.map(|c| c * openness(lb.texel_sky[0]));
+    let sky = lb.clusters[0].sky.map(|c| k.sky * c * openness(lb.texel_sky[0]));
     for c in 0..3 {
         assert!((t.sky[c] - sky[c]).abs() < 1e-6);
         assert!((t.bounce[c] - 0.5 * 0.2).abs() < 1e-3, "half of the second wall");
     }
     assert_eq!((t.lamps, t.fill), ([0.0; 3], [0.0; 3]));
     let t1 = terms(&lb, 1, &radiance, &k);
-    assert!((t1.lamps[2] - 0.25 * 2.0).abs() < 1e-4 && t1.lamps[0] == 0.0);
+    assert!((t1.lamps[2] - k.lamps * 0.25 * 2.0).abs() < 1e-4 && t1.lamps[0] == 0.0);
     assert_eq!(t1.fill, [0.05; 3], "a closed texel keeps its fill");
     let drawn = live_texel(&lb, Some(0), &radiance, &k, 1.0);
     for c in 0..3 {
@@ -345,10 +346,10 @@ fn live_lighting_adds_sky_lamps_and_glow_to_the_sun() {
     let l = lighting(&lb, [0.0, 0.0, -1.0], 1.0, &[1.0; 3], Mode::Live, &k);
     let o = openness(lb.surfels[2].sky);
     for c in 0..3 {
-        assert!((l.direct[2][c] - o * lb.clusters[0].sky[c]).abs() < 1e-6, "the floor's sky: {:?}", l.direct[2]);
+        assert!((l.direct[2][c] - k.sky * o * lb.clusters[0].sky[c]).abs() < 1e-6, "the floor's sky: {:?}", l.direct[2]);
     }
-    assert!((l.direct[1][2] - 0.5 * 2.0).abs() < 1e-4, "the wall's lamp: {:?}", l.direct[1]);
-    assert_eq!(l.emit[2], [0.1, 0.0, 0.0]);
+    assert!((l.direct[1][2] - k.lamps * 0.5 * 2.0).abs() < 1e-4, "the wall's lamp: {:?}", l.direct[1]);
+    assert_eq!(l.emit[2], [0.1 * k.glow, 0.0, 0.0]);
     let strong = lighting(&lb, [0.0, 0.0, -1.0], 1.0, &[1.0; 3], Mode::Live, &Knobs { gain: 4.0, ..k });
     assert_eq!(strong.rho[0], [MAX_RHO; 3], "held under the ceiling");
     let sun = lighting(&lb, [0.0, 0.0, -1.0], 1.0, &[1.0; 3], Mode::Drawn, &k);
@@ -594,4 +595,24 @@ fn drifting_clouds_keep_the_trickle_and_a_restart_bursts() {
     }
     s.restart();
     assert_eq!(s.next_with(baked, baked, 1.0, Mode::Live, k).bounce, Some((1, 0)), "a restart bursts");
+}
+
+#[test]
+fn a_repacked_page_reads_each_texel_from_its_charts_retail_point() {
+    use crate::lightmap_bundle::ChartRemap;
+    // An 8 by 4 grid on an 8 by 4 retail page, gather y * 8 + x; the
+    // bundle page is 16 by 8 and retail texels 0..2 by 0..2 are drawn
+    // doubled at (10, 4): grid texels 5..7 by 2..4.
+    let page = Page { page: 2, grid: [8, 4], crop: [0, 0, 8, 4], texels: (0..32).collect() };
+    let chart = ChartRemap { page: 2, rect: [0, 0, 2, 2], at: [10, 4], scale: 2.0 };
+    let out = page.repacked(&[chart], [8, 4], [16, 8]);
+    assert_eq!(out.grid, [8, 4]);
+    assert_eq!(out.gather_at(5, 2), Some(0));
+    assert_eq!(out.gather_at(6, 2), Some(1));
+    assert_eq!(out.gather_at(5, 3), Some(8));
+    assert_eq!(out.gather_at(6, 3), Some(9));
+    // The gutter beside the chart takes its edge; far from it, nothing.
+    assert_eq!(out.gather_at(4, 2), Some(0));
+    assert_eq!(out.gather_at(0, 0), None);
+    assert_eq!(page.repacked(&[], [8, 4], [16, 8]), page, "no charts: as it is");
 }

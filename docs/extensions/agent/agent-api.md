@@ -81,7 +81,7 @@ connection to hold `session.claim`.
 | `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
 | `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun` | act | [Render pass tree](agent-api-render-passes.md) |
 | `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
-| `lighting.rebake`, `lighting.rebake.cancel` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
+| `lighting.rebake`, `lighting.rebake.cancel`, `lighting.rebuild` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `lighting.reload` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
 | `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
 | `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
@@ -793,7 +793,7 @@ coming; the no-bake path stays) or `off`.
            "hash": "<state hash>", "hash_error": null, "bundle_hash": "<the drawn bundle's>",
            "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
            "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
-                      "calibrate": "retail", "tier": "final"},
+                      "calibrate": "retail", "tier": "final", "texels_per_metre": null},
            "bake_command": "h2 lighting lightmaps ascension --bsp 0",
            "installed": true, "refused": null, "live_bounce_refused": null}],
  "rebake": {"ok": true, "why": null, "restart": {"ok": true, "why": null},
@@ -843,6 +843,14 @@ come back on); it answers `{closing: true, ...}` and refuses when no
 process is killed and its BSPs go back to what they drew before. It
 answers `lighting.state`'s `rebake` with `cancelling: true`, and refuses
 (`UNAVAILABLE`) when no bake runs.
+
+`lighting.rebuild` (act, `{pause?}`) pauses (`true`) or resumes (`false`)
+the rebuild at launch, the background bake of every disc map with no
+lightmaps of its state; with no params it only reads. It answers
+`lighting.state`'s `rebuild` (its state, the BSPs done of all, the map and
+BSP baking, the percent and the seconds left) and refuses
+(`UNAVAILABLE`) when no rebuild runs
+([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebuild-at-launch)).
 
 `lighting.reload` (act, `{bsp?, bsps?}`) rereads `<data>/lightmaps` after
 a bake run beside the open game (`lighting.rebake` calls it when its bake

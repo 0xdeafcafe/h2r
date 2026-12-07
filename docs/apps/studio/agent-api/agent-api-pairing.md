@@ -630,11 +630,15 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   each tag left to the scene's model with why (`errors`, `tag` and
   `error`). What each field means is in [editor.md](../editor.md),
   "What the viewport shows".
-- **Lighting.** `view.lighting {}` returns `{mode, modes}`;
-  `view.lighting {"mode":"flat"}` sets it for the window and
-  `view.snapshot`: `game` (base map times lightmap), `flat` (no
-  lightmap), `lightmap` (the lightmap on white), `collision` (flat at a
-  third). Another mode is `INVALID_PARAMS`. To check a
+- **Lighting.** `view.lighting {}` returns `{view, mode, views, modes,
+  debug_modes}`. `view` is `render` (the default: the game's renderer
+  only, a BSP it cannot draw a named gap in `view.stats`' `native.gaps`)
+  or `edit`. `mode` is `game`, or a debug look of the edit view: `flat`
+  (no lightmap), `lightmap` (the lightmap on white), `collision` (flat at
+  a third). `view.lighting {"view":"edit","mode":"flat"}` sets both for
+  the window and `view.snapshot`; a debug look in the render view is
+  `REFUSED`, and `{"view":"render"}` shows `game` again. Another view or
+  mode is `INVALID_PARAMS`. To check a
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
 

@@ -768,6 +768,8 @@ fn registry_over(
         crate::render_rng::install(&mut features).unwrap();
         crate::render_scratch::install(&mut features).unwrap();
         crate::flare_store::install(&mut features).unwrap();
+        #[cfg(feature = "gpu")]
+        crate::auto_rebake::install(&mut features).unwrap();
         crate::frame_items::install(&mut features).unwrap();
     }
     let lockstep = lockstep_glue::Config {

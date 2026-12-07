@@ -35,5 +35,5 @@ Total expected: about 3 to 13 ms off pose to encoder input at p50, against about
 ## Risks
 
 - The IOSurface textures are made per frame through wgpu's Metal HAL (`Device::texture_from_raw`, `create_texture_from_hal`); a driver that refuses them turns the route off for the process.
-- The pool's buffers must be IOSurface-backed `'420v'` NV12 (`vt::Picture::io_surface` checks); a 10-bit format declines the route and the readback takes the frame.
+- The pool's buffers must be IOSurface-backed `'420v'` NV12 or, for the Main10 session (`stream.ten_bit`, the default), `'x420'` P010 (`vt::Picture::io_surface` checks the format against the session's depth). P010's planes are wrapped as `R16Uint`/`RG16Uint` (the copy moves the pass's u16 samples as bytes, so wgpu's 16-bit norm feature is not needed). A buffer of another format declines the route and the readback takes the frame.
 - The relatch's pose is newer than the one the game's gather used for the cull; the cull margin (`cull.latency_ms`) covers the head's turn over the extra time, as it did for the draw-start latch.

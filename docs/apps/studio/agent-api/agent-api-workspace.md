@@ -281,3 +281,22 @@ The Pixels bench's document and its 3D preview ([pixels.md](../pixels.md)). Code
 | `pixels.mips {size?, format?, level?}` | the composite's mip chain; `size` and `format` resize or reformat first (the patch reloads the map) |
 | `pixels.save {package?, maps?}` | the flattened PNG, the layers and one `raw` patch into a local package |
 | `bitmap.preview {tag?, subject?, yaw?, pitch?, zoom?, size?, out?}` | the bench's **On an object** picture: the document, edits included, wrapped on an object of the shown map that draws the bitmap, or on a shape. `subject`: a user's tag (`group:path`), `sphere`, `cube`, `plane`, or `first` (the first user, else the sphere; the default). The pick is the bench's too. `yaw` and `pitch` in radians, `zoom` times the framing distance, `size` `[w, h]` from 16 to 2048 (default `[480, 360]`), `out` a PNG path, refused inside a Git checkout. Answers `subject`, `users` (`{tag, group, name, materials, shaders}`, at most 64), `shapes`, `width`, `height`, `triangles`, `painted` (triangles showing the bitmap), `covered` (pixels the subject covers), `notes` and `sha` (FNV-1a of the pixels). Drawn on the CPU: no GPU needed. NO_DOCUMENT with no document; INVALID_PARAMS for a subject that is not a user or a shape, or a size out of range |
+
+## Forge variants and items
+
+The Browser's two Forge kinds, the map variant document and Forge mode
+([studio-flow.md](../studio-flow.md), "Forge variants and items" and "Forge mode").
+Code: `api/forge_variants.rs`.
+
+| Method | Kind | Does |
+|---|---|---|
+| `forge.variant.list {query?, limit?}`, `forge.variant.read {asset?}` | read | the variants of every map, and one variant's things with the fields it writes |
+| `forge.variant.set {target, field, value}` | act | a field the variant writes; one undo step |
+| `forge.variant.place {block, item, at}` or `{marker, at}` (a spawn or a goal), `forge.variant.move {target, at}`, `forge.variant.rotate {target, ypr}`, `forge.variant.delete {target}` | act | an op of the open variant; one undo step, sent to the own game in Forge |
+| `forge.variant.save {package?}` | act | the open variant as a `map-variant` item of a package |
+| `forge.mode {on?}` | act | the open scenario edited as a map variant. `on` true starts it (the open variant of that map, else a new one); false ends it with the scenario as it was; no `on` reads `{on, map, asset, dirty, budget, blocks, hidden}` (`blocks` is each limited block's `left` and `limit`, as the game's budget gives them). While on, a call that edits the scenario, its BSP, blocks, tags or scripts is refused `REFUSED` with `Forge mode: <reason>`; `hidden` lists each area with its reason |
+| `forge.export {path}` | act | the open variant as a variant file at `path` (`.h2mapvariant` added to a path with no extension), after the variant checks and a read back |
+| `forge.palette {category?, query?}`, `forge.items {query?, map?, custom?, limit?}` | read | the placeable items |
+| `forge.prefab.place {name, at}`, `forge.prefab.save {name}` | act | a saved group of items |
+
+`session.methods` gives each method's params and result.
