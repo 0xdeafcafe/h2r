@@ -67,6 +67,17 @@ impl Mesh {
         Ok((piece, foot, hole))
     }
 
+    /// The selected piece's rim by end points: its foot (edges with one
+    /// piece face) and the hole it would leave (edges with one face
+    /// outside it). What a refused snip draws.
+    pub fn snip_rim(&self) -> Result<(Vec<[Vec3; 2]>, Vec<[Vec3; 2]>), MeshError> {
+        let (_, foot, hole) = self.rim()?;
+        let ends = |edges: Vec<EdgeId>| -> Vec<[Vec3; 2]> {
+            edges.into_iter().map(|e| self.edge_verts(e).map(|v| self.position(v))).collect()
+        };
+        Ok((ends(foot), ends(hole)))
+    }
+
     /// `edges` as closed vert cycles, or why they are not: `what` names
     /// them in the refusal.
     pub(crate) fn edge_cycles(&self, edges: &[EdgeId], what: &str) -> Result<Vec<Vec<VertId>>, MeshError> {

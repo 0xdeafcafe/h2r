@@ -1,0 +1,201 @@
+//! BSP surgery on the invented textured level
+//! (`scenario_edit::fixture::fixture_with_textured_level`: cluster 0 is a
+//! 4 by 4 floor of two triangles at z = 0 under a collision room, a portal
+//! across it at x = 2). A tree is grown on it first with the collision
+//! left alone (an inset square moved to x 0.5 to 1.5, y 1.5 to 2.5, and
+//! raised 1), then cut with the structure in step.
+use std::io::Cursor;
+
+use collision_build::query;
+use map::{Map, RawPointer, ResourceFile, TagId};
+use mesh_edit::{MeshOp, SelectHow, SelectMode};
+use scenario_edit::fixture;
+use tags::geometry::RawSource;
+
+use super::*;
+use crate::{CollisionState, Error, GeometrySession};
+
+struct Local(Vec<u8>);
+impl RawSource for Local {
+    fn read_raw(&mut self, p: RawPointer, size: u32) -> tags::Result<Vec<u8>> {
+        if p.file != ResourceFile::Local {
+            return Err(tags::Error::MissingResource(p.file));
+        }
+        let at = p.offset as usize;
+        self.0.get(at..at + size as usize).map(<[u8]>::to_vec).ok_or(tags::Error::Invalid("raw read past the file"))
+    }
+}
+
+fn structure() -> TagId {
+    fixture::id(4)
+}
+
+fn cluster() -> Target {
+    Target::new(TargetKind::Cluster, structure(), 0)
+}
+
+fn translate(t: [f32; 3]) -> [[f32; 4]; 3] {
+    move_matrix(t, 0.0)
+}
+
+/// The cluster open with a tree on its floor, its structure then kept in
+/// step; and the tree's faces.
+fn with_tree() -> (GeometrySession, Vec<u32>) {
+    let bytes = fixture::fixture_with_textured_level();
+    let mut s = GeometrySession::new();
+    let mut map = Map::from_reader(Cursor::new(bytes.clone())).unwrap();
+    s.open(&mut map, &mut Local(bytes), cluster()).unwrap();
+    let grow = [
+        MeshOp::Mode { mode: SelectMode::Face },
+        MeshOp::SelectAll,
+        MeshOp::Inset { thickness: 1.5, depth: 0.0, individual: false },
+        MeshOp::Transform { matrix: translate([-1.0, 0.0, 0.0]), pivot: None },
+        MeshOp::ExtrudeFaces { offset: [0.0, 0.0, 1.0] },
+        MeshOp::SelectNone,
+    ];
+    s.apply(cluster(), &grow, None).unwrap();
+    s.keep_collision(structure(), true);
+    let mesh = s.mesh(cluster()).unwrap();
+    let tree: Vec<u32> = mesh.face_ids().filter(|&f| mesh.face_center(f)[2] > 0.0).map(|f| f.0).collect();
+    assert_eq!(tree.len(), 6, "a top of two triangles and four sides");
+    (s, tree)
+}
+
+fn select(s: &mut GeometrySession, ids: Vec<u32>) {
+    s.apply(cluster(), &[MeshOp::Select { ids, how: SelectHow::Set }], None).unwrap();
+}
+
+fn faces(s: &GeometrySession) -> usize {
+    s.mesh(cluster()).unwrap().face_count()
+}
+
+/// Where a ray down from `(x, y, 2)` meets the rebuilt level.
+fn floor_at(s: &GeometrySession, x: f32, y: f32) -> Option<f32> {
+    let bsp = &s.level_change(structure()).expect("the surgery rebuilt the level").rebuilt.level.bsp;
+    let (a, b) = ([x, y, 2.0], [x, y, -1.0]);
+    query::vector(bsp, a, b).hit.map(|h| a[2] + h.t * (b[2] - a[2]))
+}
+
+fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+    (0..3).all(|k| (a[k] - b[k]).abs() < 1e-4)
+}
+
+#[test]
+fn the_seal_checker_counts_the_floors_open_border() {
+    let (s, _) = with_tree();
+    let seal = s.sealed(structure());
+    // The floor's four outer edges are open, as the file has them; the
+    // tree stands on it with every edge shared by two faces.
+    assert_eq!((seal.open.len(), seal.non_manifold.len()), (4, 0));
+    assert!(seal.open.iter().all(|e| e.iter().all(|p| p[2] == 0.0)));
+}
+
+#[test]
+fn a_tree_snipped_to_an_instance_leaves_the_structure_sealed() {
+    let (mut s, tree) = with_tree();
+    let before = s.sealed(structure());
+    select(&mut s, tree);
+    let got = s.snip(cluster(), SnipKind::Instance, Affine::IDENTITY.rows).unwrap();
+    assert_eq!(got, Snip::Instance { definition: 0, placement: 0 });
+    // The hole is capped: the floor is as open as before, no more.
+    assert!(s.sealed(structure()).added_since(&before, 0).is_sealed());
+    assert_eq!(s.sealed(structure()), before);
+    assert_eq!(faces(&s), 10 - 6 + 1);
+    // The definition is the tree closed at its foot, about the foot's centre.
+    let d = &s.snipped()[0];
+    assert_eq!((d.structure, d.from), (structure(), cluster()));
+    assert_eq!(d.mesh.face_count(), 7);
+    assert!(mesh_edit::seal::seal(&[&d.mesh]).is_sealed());
+    assert!(near(d.placements[0].position, [1.0, 2.0, 0.0]), "{:?}", d.placements[0].position);
+    // The level was rebuilt with it: the trunk is out of the collision.
+    assert!(matches!(s.collision_state(cluster()), CollisionState::InStep { .. }));
+    assert!(floor_at(&s, 1.0, 2.0).expect("the floor").abs() < 1e-3);
+    // A save says it cannot write the instance yet, by name.
+    let check = s.check(Some(cluster())).remove(0);
+    assert_eq!(check.refused.as_deref(), Some(SNIPPED_SAVE_REFUSAL));
+    assert!(matches!(s.changes(), Err(Error::Refused { .. })));
+}
+
+#[test]
+fn a_copy_places_a_second_instance_and_undo_takes_each_back() {
+    let (mut s, tree) = with_tree();
+    select(&mut s, tree);
+    s.snip(cluster(), SnipKind::Instance, Affine::IDENTITY.rows).unwrap();
+    assert_eq!(s.place(0, 0, translate([0.0, 1.0, 0.0]), true).unwrap(), 1);
+    let p = &s.snipped()[0].placements;
+    assert_eq!(p.len(), 2);
+    assert!(near(p[1].position, [1.0, 3.0, 0.0]));
+    assert!(near(p[0].position, [1.0, 2.0, 0.0]), "the first stays");
+    // A quarter turn about up turns forward to the left.
+    s.place(0, 1, move_matrix([0.0; 3], 90.0), false).unwrap();
+    assert!(near(s.snipped()[0].placements[1].basis[0], [0.0, 1.0, 0.0]));
+    assert!(near(s.snipped()[0].placements[1].apply([1.0, 0.0, 0.0]), [1.0, 4.0, 0.0]));
+    // A stretch along one axis is not a placement.
+    let stretch = [[2.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]];
+    assert!(matches!(s.place(0, 0, stretch, false), Err(Error::Refused { .. })));
+    // Undo: the turn, the copy, then the snip with its cap.
+    assert!(s.undo() && s.undo());
+    assert_eq!(s.snipped()[0].placements.len(), 1);
+    assert!(s.undo());
+    assert!(s.snipped().is_empty());
+    assert_eq!(faces(&s), 10);
+}
+
+#[test]
+fn a_tree_moved_within_the_structure_stays_sealed_and_collides_where_it_went() {
+    let (mut s, tree) = with_tree();
+    let before = s.sealed(structure());
+    select(&mut s, tree);
+    let got = s.snip(cluster(), SnipKind::Structure { copy: false }, translate([0.0, 0.0, 0.5])).unwrap();
+    assert_eq!(got, Snip::Structure);
+    assert_eq!(s.sealed(structure()), before);
+    // The tree, its foot cap, and the cap over where it stood.
+    assert_eq!(faces(&s), 12);
+    let top = floor_at(&s, 1.0, 2.0).expect("the moved top");
+    assert!((top - 1.5).abs() < 1e-3, "{top}");
+    assert!(floor_at(&s, 3.0, 2.0).expect("the floor").abs() < 1e-3);
+}
+
+#[test]
+fn a_copy_within_the_structure_is_stitched_into_the_floor() {
+    let (mut s, tree) = with_tree();
+    let before = s.sealed(structure());
+    select(&mut s, tree);
+    // Its foot lands inside the floor's lower ring face, clear of its edges.
+    s.snip(cluster(), SnipKind::Structure { copy: true }, translate([0.0, -1.3, 0.0])).unwrap();
+    assert_eq!(s.sealed(structure()), before);
+    // The ring face gave way to 4 + 4 triangles round the copy's foot.
+    assert_eq!(faces(&s), 10 + 6 - 1 + 8);
+    let mesh = s.mesh(cluster()).unwrap();
+    assert!(!mesh.face_ids().any(|f| mesh.face_normal(f)[2] < -0.99), "no cap is left under a foot");
+}
+
+#[test]
+fn a_copy_in_place_cannot_seal_and_is_refused_with_its_edges() {
+    let (mut s, tree) = with_tree();
+    select(&mut s, tree);
+    let (ops, count) = (s.ops(cluster()).len(), faces(&s));
+    let e = s.snip(cluster(), SnipKind::Structure { copy: true }, Affine::IDENTITY.rows).unwrap_err();
+    let Error::Refused { reason, .. } = &e else { panic!("{e}") };
+    assert!(reason.contains("non-manifold") && reason.contains("nothing changed"), "{reason}");
+    assert!(!s.surgery_refusal().unwrap().non_manifold.is_empty(), "the edges to draw");
+    assert_eq!((s.ops(cluster()).len(), faces(&s)), (ops, count));
+    assert!(s.level_change(structure()).is_none());
+}
+
+#[test]
+fn a_move_whose_hole_runs_to_the_border_is_refused_with_nothing_changed() {
+    let (mut s, mut tree) = with_tree();
+    // The tree and the thin floor face beside it, which reaches the
+    // floor's open border: the hole would not close.
+    let mesh = s.mesh(cluster()).unwrap();
+    let left = mesh.face_ids().find(|&f| mesh.face_center(f)[0] < 0.3).unwrap();
+    tree.push(left.0);
+    select(&mut s, tree);
+    let (ops, count) = (s.ops(cluster()).len(), faces(&s));
+    let e = s.snip(cluster(), SnipKind::Structure { copy: false }, translate([0.0, 0.0, 0.5])).unwrap_err();
+    assert!(e.to_string().contains("not a closed loop"), "{e}");
+    assert!(!s.surgery_refusal().unwrap().open.is_empty(), "the rim to draw");
+    assert_eq!((s.ops(cluster()).len(), faces(&s)), (ops, count));
+    assert!(s.level_change(structure()).is_none());
+}
