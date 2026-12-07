@@ -125,13 +125,14 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(strip[2] - strip[0], 440.0, "the default level column");
     let jobs = crate::app::level_tab::LevelTab::ALL;
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    let picker = "##scenario-view>###scenario-view";
-    h.step(&mut app, &click(picker)).unwrap();
-    h.step(&mut app, &click("###scenario-view-option-Scripts")).unwrap();
+    // The level's views are a visible tab row under the level tabs,
+    // Light among them.
+    shot(&mut h, &mut app, &dir, "0b-level-views-row");
+    assert!(h.scene.find("##scenario-view>###scenario-view-option-Light").is_ok(), "Light is a visible view");
+    h.step(&mut app, &click("##scenario-view>###scenario-view-option-Scripts")).unwrap();
     assert_eq!(app.frame.chain.current().unwrap().lens, "scripts");
     assert!(rect(&h, "scripts").is_some());
-    h.step(&mut app, &click(picker)).unwrap();
-    h.step(&mut app, &click("###scenario-view-option-Overview")).unwrap();
+    h.step(&mut app, &click("##scenario-view>###scenario-view-option-Overview")).unwrap();
     assert_eq!(app.frame.chain.current().unwrap().lens, "primary");
 
     // With the user's wide World, the column stays at 360 pt and the

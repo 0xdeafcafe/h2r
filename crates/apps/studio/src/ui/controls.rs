@@ -261,15 +261,41 @@ pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
 pub(super) const LEVEL_OVERFLOW: &str = "»";
 
 pub(super) fn level_overflow(ui: &Ui, active_inside: bool) -> Option<PopupToken<'_>> {
-    let label = format!("{LEVEL_OVERFLOW}###level-tabs-overflow");
-    let popup = "##level-tabs-overflow-list";
-    if theme::level_tab(ui, &label, active_inside, None) {
-        ui.open_popup(popup);
+    overflow(ui, "level-tabs-overflow", "More level editors", active_inside, true)
+}
+
+/// A view of the level (a lens) in the row under the level tabs: its
+/// glyph, its name and the neutral underline while it is the one shown.
+pub(super) fn lens_tab(ui: &Ui, text: &str, glyph: &str, selected: bool) -> bool {
+    let label = format!("{text}###scenario-view-option-{text}");
+    let clicked = theme::tab_button(ui, &label, selected, false, Some((glyph, theme::DIM)));
+    record(Kind::Tab, &label);
+    ui.set_item_tooltip(format!("{text} view"));
+    clicked
+}
+
+/// The lens row's » for the lenses that do not fit.
+pub(super) fn lens_overflow(ui: &Ui, active_inside: bool) -> Option<PopupToken<'_>> {
+    overflow(ui, "scenario-view-overflow", "More level views", active_inside, false)
+}
+
+/// A tab row's trailing » that lists the tabs that did not fit; `level`
+/// takes the level tabs' blue underline, else the neutral one.
+fn overflow<'ui>(ui: &'ui Ui, id: &str, tip: &str, active_inside: bool, level: bool) -> Option<PopupToken<'ui>> {
+    let label = format!("{LEVEL_OVERFLOW}###{id}");
+    let popup = format!("##{id}-list");
+    let clicked = if level {
+        theme::level_tab(ui, &label, active_inside, None)
+    } else {
+        theme::tab_button(ui, &label, active_inside, false, None)
+    };
+    if clicked {
+        ui.open_popup(&popup);
     }
     record(Kind::Menu, &label);
-    ui.set_item_tooltip("More level editors");
+    ui.set_item_tooltip(tip);
     let _style = theme::popup_style(ui);
-    let menu = ui.begin_popup(popup)?;
+    let menu = ui.begin_popup(&popup)?;
     // Dear ImGui's Escape dismissal requires keyboard navigation.
     if ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Escape, false) {
         ui.close_current_popup();
