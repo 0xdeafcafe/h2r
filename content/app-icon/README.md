@@ -46,6 +46,7 @@ between.
 | iOS, iPadOS | `ship/platform/ios/H2iOS/Assets.xcassets/AppIcon.appiconset`: one 1024 universal image, plus dark (transparent space) and tinted (grayscale) appearances | `ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon` in `ship/platform/ios/project.yml` |
 | tvOS | `ship/platform/tvos/H2TV/Assets.xcassets/App Icon & Top Shelf Image.brandassets`: the App Icon stack (400x240 @1x/@2x) and App Store stack (1280x768), each Front, Middle and Back; Top Shelf Image (1920x720 @1x/@2x) and Top Shelf Image Wide (2320x720 @1x/@2x) | `ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"` in `ship/platform/tvos/project.yml` |
 | macOS windows | `crates/apps/app-icon/assets/AppIcon-512.png`, the plated Mac icon | `app_icon::set_dock_icon()`: the Dock icon of `h2 play` (`crates/apps/app`) and `h2-editor` (`crates/apps/studio`), and the Finder icon in the macOS app bundle |
+| Quest | `ship/platform/quest/app/src/main/res/mipmap-*/ic_launcher.png`: the iOS universal 1024 image at 48, 72, 96, 144 and 192 (`sips -z`) | `android:icon` in `ship/platform/quest/app/src/main/AndroidManifest.xml` |
 | Xbox (UWP) | `ship/platform/xbox/Assets/` on the `xbox` branch | the AppxManifest that `uwp-host`'s `package` example writes (docs/runtime/xbox.md) |
 
 The tvOS layers sit Front over Middle over Back on one registered canvas:
