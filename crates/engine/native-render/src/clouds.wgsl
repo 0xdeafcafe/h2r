@@ -1335,7 +1335,7 @@ fn fs_cloud_shadow(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     var od = 0.0;
     for (var i = 0; i < SHADOW_STEPS; i++) {
         let w = start + s * (span.x + (f32(i) + 0.5) * len);
-        od += cloud_in(w, weather_at(w), large_at(w, len), SHADE, len, 0.0).x * len;
+        od += cloud_in(w, weather_at(w, len), large_at(w, len), SHADE, len, 0.0).x * len;
     }
     return vec4f(od * cp.layer.w, 0.0, 0.0, 0.0);
 }
