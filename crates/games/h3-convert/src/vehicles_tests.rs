@@ -158,6 +158,8 @@ fn source() -> VehicleSource {
         regions: names(&["hull", "lf_wheel", "seat"]),
         markers: names(&["fx_headlight", "driver"]),
         graph_modes: Vec::new(),
+        functions: Vec::new(),
+        overlay_functions: Vec::new(),
     }
 }
 
@@ -815,4 +817,112 @@ fn a_seat_is_aliased_and_its_markers_mended_in_the_tag() {
     assert!(matches!(seats[1].get("entry_marker_name"), Some(Val::String(Str::Text(m))) if m.is_empty()));
     assert!(matches!(seats[1].get("flags"), Some(Val::Flags(f)) if f & SEAT_BOARDING != 0));
     assert!(losses.iter().any(|l| l.contains("seat 1") && l.contains("warthog_p")), "{losses:?}");
+}
+
+// ---------------------------------------------------------------------------
+// Moving parts: object functions beside the graph's object overlays.
+
+fn function(export: &str, import: &str, scale_by: &str, data: Vec<u8>) -> FunctionSource {
+    FunctionSource {
+        flags: 0x1,
+        import: import.into(),
+        export: export.into(),
+        turn_off_with: String::new(),
+        minimum: 0.5,
+        data,
+        scale_by: scale_by.into(),
+    }
+}
+
+/// A Halo 2 linear function and the same bytes as Halo 3 stores them: the
+/// range and every word of the sets big-endian.
+fn linear_pair() -> (Vec<u8>, Vec<u8>) {
+    use tags::effects::function::{Function, FunctionType, HEADER_LEN};
+    let len = FunctionType::Linear.blob_len().unwrap();
+    let mut payload = vec![0u8; len - HEADER_LEN];
+    for (i, w) in payload.chunks_mut(4).enumerate() {
+        w.copy_from_slice(&(i as f32 + 0.25).to_le_bytes());
+    }
+    let h2 = Function {
+        kind: FunctionType::Linear,
+        flags: 0,
+        sub_types: [0, 0],
+        range: [2.0, 5.0],
+        unknown_0c: [0; 8],
+        payload,
+    }
+    .to_bytes();
+    let mut h3 = h2.clone();
+    for w in (4..0xc).step_by(4).chain((HEADER_LEN..h3.len()).step_by(4)) {
+        h3[w..w + 4].reverse();
+    }
+    (h2, h3)
+}
+
+#[test]
+fn halo_3_mapping_bytes_swap_to_a_halo_2_blob() {
+    let (h2, h3) = linear_pair();
+    assert_ne!(h2, h3);
+    assert_eq!(vehicle_functions::blob(&h3), Some(h2));
+    assert_eq!(vehicle_functions::blob(&[1, 2, 3]), None, "shorter than a header");
+    assert_eq!(vehicle_functions::blob(&h3[..h3.len() - 4]), None, "a length its type does not have");
+    let identity = vehicle_functions::identity();
+    assert!(tags::effects::function::Function::parse(&identity).is_ok());
+}
+
+#[test]
+fn the_overlays_functions_and_what_they_scale_by_are_wanted() {
+    let all = vec![
+        function("wheel_fl", "front_left_tire_velocity", "wheel_scale", vec![]),
+        function("wheel_scale", "speed_absolute", "", vec![]),
+        function("unused", "thrust", "", vec![]),
+        function("barrel", "barrel_spin", "", vec![]),
+    ];
+    let got: Vec<&str> = vehicle_functions::wanted(&all, &names(&["wheel_fl", "absent", ""])).iter().map(|f| f.export.as_str()).collect();
+    assert_eq!(got, ["wheel_fl", "wheel_scale"]);
+}
+
+#[test]
+fn a_vehicle_carries_the_functions_its_overlays_name_after_the_templates() {
+    let d = vehi_def();
+    let ed = d.child("unit.obje.functions").unwrap();
+    let mut r = defs::default_record(d);
+    let mut have = defs::default_record(ed);
+    have.set("output", Val::text("kept")).unwrap();
+    r.set("unit.obje.functions", Val::Block(vec![have])).unwrap();
+    let (h2, h3) = linear_pair();
+    let all = vec![
+        function("wheel_fl", "front_left_tire_velocity", "wheel_scale", h3),
+        function("wheel_scale", "speed_absolute", "", vec![1, 2, 3]),
+        function("kept", "thrust", "", vec![]),
+    ];
+    let mut losses = Vec::new();
+    vehicle_functions::records(&mut r, ed, "unit.obje.functions", &all, &names(&["wheel_fl", "kept"]), &mut losses).unwrap();
+    let Some(Val::Block(fs)) = r.at("unit.obje.functions") else { panic!("functions") };
+    assert_eq!(fs.len(), 3, "the template's, then the two new");
+    let text = |e: &Record, n: &str| match e.get(n) {
+        Some(Val::String(Str::Text(t))) => t.clone(),
+        other => panic!("{n}: {other:?}"),
+    };
+    assert_eq!(text(&fs[1], "output"), "wheel_fl");
+    assert_eq!(text(&fs[1], "import_name"), "front_left_tire_velocity");
+    assert_eq!(text(&fs[1], "scale_by"), "wheel_scale");
+    assert_eq!(fs[1].get("default_function"), Some(&Val::Data(h2)));
+    assert_eq!(fs[1].get("flags"), Some(&Val::Flags(1)));
+    assert_eq!(text(&fs[2], "output"), "wheel_scale");
+    assert_eq!(fs[2].get("default_function"), Some(&Val::Data(vehicle_functions::identity())));
+    assert!(losses.iter().any(|l| l.contains("wheel_scale") && l.contains("identity")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("kept") && l.contains("template")), "{losses:?}");
+}
+
+#[test]
+fn a_vehicle_tag_writes_the_overlay_functions() {
+    let mut src = source();
+    src.functions = vec![function("wheel_fl", "front_left_tire_velocity", "", linear_pair().1)];
+    src.overlay_functions = names(&["wheel_fl"]);
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    let Some(Val::Block(fs)) = r.at("unit.obje.functions") else { panic!("functions") };
+    assert!(fs.iter().any(|e| matches!(e.get("output"), Some(Val::String(Str::Text(t))) if t == "wheel_fl")));
 }

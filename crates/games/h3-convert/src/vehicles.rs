@@ -38,6 +38,7 @@ use tags::defs::{self, Defs, Record, Str, Target, Val};
 use tags::repo::{LooseTag, TagFormat, TagKey};
 
 use crate::arsenal::{self, ItemKind, Num};
+use crate::vehicle_functions::{self, FunctionSource};
 use crate::characters::{collision_globals, graph_out_modes, hlmt_materials};
 use crate::objects::{
     Collision, Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_variants, mode_out, read_collision,
@@ -785,6 +786,10 @@ pub struct VehicleSource {
     /// The mode labels of the vehicle's converted graph; empty when it has
     /// none (every seat label is then kept).
     pub graph_modes: Vec<String>,
+    /// The vehicle's own object functions and the ones its graph's object
+    /// overlays name ([`crate::vehicle_functions`]).
+    pub functions: Vec<FunctionSource>,
+    pub overlay_functions: Vec<String>,
 }
 
 /// The `vehi` of `src`: Halo 2's `template` with what [`VehicleSource`]
@@ -834,6 +839,10 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         losses.push(format!("the template's {} widgets are dropped (Halo 2's, on its model)", w.len()));
         set(&mut r, "unit.obje.widgets", Val::Block(Vec::new()))?;
     }
+
+    // The moving parts: the object functions the graph's overlays name.
+    let fd = d.child("unit.obje.functions").expect("vehi functions");
+    vehicle_functions::records(&mut r, fd, "unit.obje.functions", &src.functions, &src.overlay_functions, &mut losses)?;
 
     // The unit.
     copy_pairs(&mut r, "unit.", &src.root, UNIT_FIELDS)?;
@@ -1301,6 +1310,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let drive = fields_of(drive_el, &strings);
         let gears = drive_el.block("gears").map_or_else(Vec::new, |g| g.iter().map(|e| fields_of(e, &strings)).collect());
         let root = fields_of(s, &strings);
+        let functions = vehicle_functions::read(s, &strings);
         let each = |name: &str| -> Vec<Fields> {
             s.block(name).map_or_else(Vec::new, |b| b.iter().map(|e| fields_of(e, &strings)).collect())
         };
@@ -1355,10 +1365,12 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let phmo_key = TagKey::new(FourCC(*b"phmo"), coll_key.path.clone());
 
         let mut graph_modes = Vec::new();
+        let mut overlay_functions = Vec::new();
         let graph = match refs3.animation {
             Some(g) => match graph_out_modes(self.set, g, prefix) {
-                Ok((out, lost, modes)) => {
+                Ok((out, lost, modes, functions)) => {
                     graph_modes = modes;
+                    overlay_functions = functions;
                     let k = out.key.clone();
                     self.losses.extend(lost.into_iter().map(|l| (k.clone(), l)));
                     self.tags.push(out);
@@ -1469,6 +1481,8 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             regions: h1.regions.iter().map(|g| g.name.clone()).collect(),
             markers: m.markers.iter().map(|g| g.name.clone()).collect(),
             graph_modes,
+            functions,
+            overlay_functions,
         };
         let (tag, lost) = vehicle_tag(&template, &src, self.halo2)?;
         self.losses.extend(lost.into_iter().map(|l| (key.clone(), format!("{l} ({template_key})"))));
