@@ -50,6 +50,7 @@ pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
 pub mod bsp_edit;
+pub mod geometry_kind;
 pub mod concepts;
 pub mod look;
 pub mod inspect;
