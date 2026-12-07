@@ -152,6 +152,8 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
     memset(out, 0, sizeof *out);
     st->lgrip = pad_hysteresis(st->lgrip, in->lg);
     st->rgrip = pad_hysteresis(st->rgrip, in->rg);
+    st->ltrig = pad_hysteresis(st->ltrig, in->lt);
+    st->rtrig = pad_hysteresis(st->rtrig, in->rt);
 
     uint32_t b = 0, pulse = 0;
     if (in->a) b |= PAD_A;
@@ -161,6 +163,8 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
     if (in->lclick) b |= PAD_LCLICK;
     if (in->rclick) b |= PAD_RCLICK;
     if (st->rgrip) b |= PAD_RIGHT_GRIP;
+    if (st->ltrig) b |= PAD_LTRIGGER;
+    if (st->rtrig) b |= PAD_RTRIGGER;
     if (!st->lgrip)
         st->left_grip_spent = false;
     if (st->lgrip) b |= PAD_LEFT_GRIP;
@@ -199,6 +203,8 @@ bool pad_step(struct pad_state *st, const struct pad_in *in, int64_t now,
     st->prev = b & ~PAD_START;
     out->lx = in->lx; out->ly = in->ly; out->rx = in->rx; out->ry = in->ry;
     out->lt = in->lt; out->rt = in->rt; out->lg = in->lg; out->rg = in->rg;
+    if (st->left_grip_spent)
+        out->lg = 0; // the chord's grip is not also the left trigger
     return recentre;
 }
 

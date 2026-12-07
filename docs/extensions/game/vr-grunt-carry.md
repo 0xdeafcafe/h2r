@@ -10,9 +10,9 @@ throughout: its health, scripts, damage and any plasma stuck to it are
 retail's, and a stuck plasma goes off on its own fuse in the hand or in
 the air. Who holds what comes only from the admitted hand commands
 ([Hand interactions](vr-head-look.md#hand-interactions)). The game
-reserves the right grip while the harness is in reach. A grip squeeze
+reserves the right grip (the fire trigger) while the harness is in reach. A grip squeeze
 claimed by the Grunt stays consumed until release. While carrying it,
-the right trigger reads released.
+fire reads released.
 
 ## How it works
 
