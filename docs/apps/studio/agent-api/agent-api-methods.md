@@ -24,7 +24,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `edits` | `list`, `check {project}`, `set {file, tag, path, value, project?}`: edit files over the tree ([Projects and edit files](agent-api-workspace.md#projects-and-edit-files)) |
 | `doc` | `list`, `open {map \| path \| package \| variant \| playlists}` (`variant` is `{builtin}`, `{saved}`, `{new}` or `{script}`), `save`, `save_as {path}`, `diff`, `undo`, `redo`, `close` (`undo`, `redo` and `close` also take a tag tab's id) |
 | `shell` | `tabs`, `open {tag?, map?, discard?}`, `focus {doc}`, `close {doc, discard?}`: the document tabs ([Document tabs](agent-api.md#document-tabs)) |
-| `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `follow {tag, ref}`, `set {tag, path, value}`, `block.add`, `block.remove`, `block.duplicate` |
+| `tag` | `list {group, name, query, path, limit, homes}`, `browse {map}`, `resources {tag}`, `export {tag, out, dependencies, resources}`, `import {path, tag, skip_missing}`, `read {tag, depth, elements, hex}`, `fields {tag, path?}`, `tree {root?, depth?}`, `refs {tag, limit?}`, `kinds {group?}`, `follow {tag, ref}`, `set {tag, path, value}`, `block.add`, `block.remove`, `block.duplicate`; `search {query, game?, type?, placeable?, limit?}`: tags by plain words across every game ([Finding content by name](#finding-content-by-name)) |
 | `sound` | `read {tag, range?, permutation?, bins?}`, `play {tag, range?, permutation?, from_ms?}`, `stop`, `measure {tag \| clip \| path, range?, permutation?, class?, limit?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `scenario` | `blocks`, `list {block}`, `get` (with `shipped`: the map's own values, null for an added placement), `group {block: netgame_flags, index, select?}` (the flags sharing its type and identifier, what the identifier means, the next free one; `select` selects them: the Properties panel's Select all and Next free), `set {block, index, field, value}`, `add {block, like, position}` (or `add {block: "label", label, position, facing?, team?, phase?}`: a ground label, [AI ground](agent-api-extensions.md#ai-ground)), `move {block, index, position, ypr}`, `delete`, `duplicate`, `select` |
 | `clipboard` | `get`, `copy {what, placements?, tag?, path?, names?, text?}` (`what: fields` copies `names` of the element at `path`), `cut {what, ...}`, `paste {to?, at?, tag?, path?, text?, review?}` (`to: fields` pastes copied fields onto the element at `path`; `review` edits nothing and returns the changes and skips), `duplicate {what, ...}`, `clear`: the one clipboard of placements, list elements, lists, field values, tag paths and text ([Interaction](../studio-redesign.md#interaction)) |
@@ -37,7 +37,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `tool` | `face {at?}`: turns every selected placement to face `at` (default: the camera's eye) across the level's plane, as one undo step (Face camera); answers how many turned and the primary's yaw. `REFUSED` when none can turn |
 | `tool` | `place {block, ray? \| at?, like?}`: places a new entry as a click on the level would, with the options applied; answers where it went and how it is turned |
 | `tool` | `readout {}`: the footer’s surface hit under the pointer, camera eye, fly speed, selection count and displayed viewport size in physical pixels. A missed hit, unavailable game camera or hidden viewport has a null value for that field |
-| `place` | `scatter {item, area, count? \| density?, spacing?, yaw?, align?, scale_jitter?, ground?, avoid?, seed?, preview?}`: many entries of one palette item over a box, circle, trigger volume or flag area, Poisson-spaced and resting on the ground, as one undo step; `preview` answers the points only. `launcher {block?, index, target, apex?, axis?, gravity?, preview?}`: solves the launch from a launcher to `target`, answers the arc and what it hits, and turns the launcher and writes its phantom's speed ([Scatter](../editor-scenario.md#scatter), [Launchers](../editor-scenario.md#launchers)) |
+| `place` | `scatter {item, area, count? \| density?, spacing?, yaw?, align?, scale_jitter?, ground?, avoid?, seed?, preview?}`: many entries of one palette item (`item: {block, palette?}`, or `{tag}`: the palette entry that lists the tag) over a box, circle, trigger volume or flag area, Poisson-spaced and resting on the ground, as one undo step; `preview` answers the points only. `launcher {block?, index, target, apex?, axis?, gravity?, preview?}`: solves the launch from a launcher to `target`, answers the arc and what it hits, and turns the launcher and writes its phantom's speed ([Scatter](../editor-scenario.md#scatter), [Launchers](../editor-scenario.md#launchers)) |
 | `collision` | `surfaces {class?, bsp?, offset?, limit?}`, `at {origin, dir}` or `at {point, within?}` (with `select?`), `select {index?, focus?}`, `objects {block?, index?}` |
 | `markers` | `list {kind?, layer?}`, `render {kind?, team?, area?, view?, size?, out?}`, `area.set {id, area}`, `area.convert {id}`: the game type markers of the open map, their areas, and the marker shapes drawn on a grid ([Game type markers](agent-api-extensions.md#game-type-markers)) |
 | `nav` | `status`, `back`, `forward`, `go` (the inspector's history); `pathfinding {bsp?, offset?, limit?}`, `bots {wait?, polys?, links?, spots?, offset?, limit?}`, `pick {origin, dir}` or `pick {point, within?}` (with `layer?`, `shown?`, `select?`) or `pick {kind, index, focus?}` (the Navigation layers) |
@@ -50,7 +50,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
 | `tune` | `plan {edits}`, `apply {edits, refresh?, wait?, label?, file?, project?}`, `keep {id?, all?, file, project?}`, `drop {id?}` ([Live edits in one call](agent-api-live.md)) |
 | `mirror` | `status`, `objects {kind?, near?, limit?, at_tick?}`, `pick {from? \| ray?}`, `aim_select {enabled?}`, `camera {mode?, target?}`, `player {to, facing?}`, `pending`, `apply {what, at?, peers?}` |
-| `view` | `camera {yaw, pitch, distance, target, focus, all, fly_speed}`, `snapshot {out, size, camera, projection?, axis?, span?, clip?, scale_bar?}`, `stats`, `layers {set?, preset?, solo?, transparent_geometry?, xray?, all_labels?, filter?, diff?}` ([Viewport layers and render stats](agent-api-pairing.md)) |
+| `view` | `camera {yaw, pitch, distance, target, focus, all, fly_speed}`, `aim` (where the owner looks: [Where the owner looks](#where-the-owner-looks)), `snapshot {out, size, camera, projection?, axis?, span?, clip?, scale_bar?}`, `stats`, `layers {set?, preset?, solo?, transparent_geometry?, xray?, all_labels?, filter?, diff?}` ([Viewport layers and render stats](agent-api-pairing.md)) |
 | `card` | `list {store?}`, `render {level, camera?, out?, size?, store?, discard?}`: Halo 1 levels' menu pictures, built from the tag store and drawn from their card cameras at 880x828; `NO_GPU` with no renderer ([level-cards.md](../../../games/h1/level-cards.md)) |
 | `script` | `list {filter?}`, `source {name?}`, `follow {name?, link}`, `uses {kind, name}`, `builtins {filter?, unnamed?}`, `doc {path}` ([rich-editors.md](../rich-editors.md#scripts)) |
 | `recording` | `list`, `read {name, limit?, offset?}`: the open map's recorded animations and each stream, typed ([rich-editors.md](../rich-editors.md#recordings)) |
@@ -722,3 +722,43 @@ Notes on some:
   reference `{"id": "0x..."}` (or `null` for none). The scenario checks it
   first: read-only fields, integer ranges, finite floats, palette indices,
   tag groups. `scenario.add` and `.duplicate` are refused where the block
+
+## Where the owner looks
+
+`view.aim` (`api/aim.rs`) reads where the viewport looks, changing
+nothing. The Chat panel puts its answer in the model's context every
+step ([Chat](agent-api-media.md#chat)).
+
+| Field | What it is |
+|---|---|
+| `map` | The open level |
+| `camera` | `eye`, the unit `forward` it looks along, `heading` (degrees round +z from +x), `pitch` (degrees, positive looking down), and `view.camera`'s `yaw`, `distance` and `target` |
+| `aim` | `point` and `normal` where the ray through the view's centre meets the level (`on: surface`); with none, the ground under the orbit target (`ground`); with none, the target (`target`). `distance` from the eye |
+| `selection` | `count`, and `items`: the first 16 selected placements with `block`, `index`, `label` and `position` |
+
+## Finding content by name
+
+`tag.search {query, game?, type?, placeable?, limit?}`
+(`api/tag_search.rs`) finds tags by plain words across every game
+Studio holds: the open level's tags, every mounted map's (the Disc
+index) and the tags tree, whose imported Halo 1 and Halo 3 tags sit
+under `halo1\` and `halo3\`.
+
+| Word | Read as |
+|---|---|
+| `halo 1`, `h1`, `ce`, `halo 2`, `h2`, `halo 3`, `h3` | The game (`game` says the same) |
+| biped, weapon, gun, vehicle, scenery, equipment, powerup, machine, device, sound, bitmap, texture, shader, model, effect (and plurals) | The group (`type` says the same, or names a group: `bipd`) |
+| Numbers, and place, put, add, some, around, here and the like | Nothing |
+| Any other | A term: each must match the tag's last path part, a whole part of its path or any of it, best in that order; a plural matches its singular |
+
+Hits rank by their terms, then objects (bipeds, weapons, vehicles,
+scenery, equipment, machines) above models, bitmaps and sounds, then a
+tag the open level places now, then the shorter path. Each hit is
+`{tag, group, path, name, game, maps, map_count, here, palette, score}`:
+`tag` is `tag:<group>:<path>`, what `place.scatter`'s `item.tag`,
+`drop.apply` and `doc.open` take; `here` says the open level holds it;
+`palette` is `{block, index}`, the palette entry that places it
+(`App::palette_slot`), or null when this level cannot place it yet.
+`placeable` keeps only hits with a palette. `limit` defaults to 10, at
+most 50. A source that cannot be read (no tags tree) is a line in
+`problems`, not a refusal. Tests: `api::tag_search::tests`.

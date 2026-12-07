@@ -543,7 +543,7 @@ impl Studio {
         {
             let _t = span("ui.review");
             self.review_window(ui, app, &mut actions, gpu);
-            self.chat_window(ui, app);
+            self.chat_window(ui, app, gpu);
         }
         {
             let _t = span("ui.image_gen");
@@ -1707,7 +1707,7 @@ impl Studio {
     }
 
     /// The Chat panel (`ui/chat.rs`): a floating window View shows.
-    fn chat_window(&mut self, ui: &Ui, app: &mut App) {
+    fn chat_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         if !self.show_chat {
             return;
         }
@@ -1717,7 +1717,7 @@ impl Studio {
         ui.window(&key)
             .opened(&mut open)
             .size([480.0, 420.0], Condition::FirstUseEver)
-            .build(|| chat::draw(ui, app, &mut st));
+            .build(|| chat::draw(ui, app, &mut st, gpu));
         self.show_chat = open;
         self.chat = st;
     }

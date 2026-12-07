@@ -26,6 +26,7 @@ use studio_proto::{code, method as m};
 use crate::App;
 
 mod ai;
+mod aim;
 mod anim;
 mod areas;
 mod bsp_mesh;
@@ -118,6 +119,7 @@ pub(crate) mod sound_measure;
 mod tag_fields;
 mod tag_io;
 mod tag_names;
+mod tag_search;
 mod tags;
 mod ui_check;
 mod ui_kit;

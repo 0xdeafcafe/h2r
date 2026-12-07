@@ -22,8 +22,8 @@ const GET: MethodDef = def(
 
 const SET: MethodDef = def(
     m::ENV_SET,
-    "Changes the map's environment (docs/apps/studio/light-lens.md, \"Environment\"): `time` (hours 0 to 24: a static sun stands there, a cycle starts there), `cycle` (static|cycle|scripted), `period_minutes` (above 0, at most 1440), `start_hour`, `strength` (0 to 2), `own_sun` (true: a static map draws the sky's own sun), `revert` (back to what is saved, first) and `save` (keep it for the map through the store, last). The change goes on the paired game at the next frame and `sent` says what: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun` and Lighting Dynamic when it was chosen. REFUSED with no level open and no game paired, with no game paired unless `save` (then it is only saved), for `time` on a scripted map, and for `cycle: cycle` when the game lists no `sun.time.speed`; INVALID_PARAMS for a value out of range",
-    r#"{"time?":"number","cycle?":"static|cycle|scripted","period_minutes?":"number","start_hour?":"number","strength?":"number","own_sun?":"boolean","revert?":"boolean","save?":"boolean"}"#,
+    "Changes the map's environment (docs/apps/studio/light-lens.md, \"Environment\"): `time` (hours 0 to 24, a clock such as \"18:30\" or \"6pm\", or a word: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0; a static sun stands there, a cycle starts there), `cycle` (static|cycle|scripted), `period_minutes` (above 0, at most 1440), `start_hour`, `strength` (0 to 2), `own_sun` (true: a static map draws the sky's own sun), `revert` (back to what is saved, first) and `save` (keep it for the map through the store, last). The change goes on the paired game at the next frame and `sent` says what: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun` and Lighting Dynamic when it was chosen. REFUSED with no level open and no game paired, with no game paired unless `save` (then it is only saved), for `time` on a scripted map, and for `cycle: cycle` when the game lists no `sun.time.speed`; INVALID_PARAMS for a value out of range",
+    r#"{"time?":"hours (0 to 24), a clock (18:30, 6pm) or a word (dawn, noon, evening, night)","cycle?":"static|cycle|scripted","period_minutes?":"number","start_hour?":"number","strength?":"number","own_sun?":"boolean","revert?":"boolean","save?":"boolean"}"#,
     r#"{"...":"env.get's answer","sent":"{params:[{name,value}],sun,lighting}|null","saved_to":"string|null"}"#,
     r#"{"time":17.5,"cycle":"static"}"#,
 );
@@ -46,6 +46,22 @@ impl Provider for EnvApi {
 
 fn refused(why: impl Into<String>) -> agent_proto::RpcError {
     err(code::REFUSED, why)
+}
+
+/// `time`: hours, or a word or clock `env::hour_of` reads ("evening" is
+/// 18.5, "6pm" 18).
+fn time_of(p: &P) -> Result<Option<f32>, agent_proto::RpcError> {
+    match p.get("time") {
+        None => Ok(None),
+        Some(Value::String(text)) => env::hour_of(text).map(Some).ok_or_else(|| {
+            let words: Vec<&str> = env::TIME_WORDS.iter().map(|(w, _)| *w).collect();
+            err(
+                code::INVALID_PARAMS,
+                format!("time: hours 0 to 24, a clock (18:30, 6pm) or one of {}, not {text:?}", words.join(", ")),
+            )
+        }),
+        Some(_) => p.opt_f32("time"),
+    }
 }
 
 fn set(app: &mut App, p: &P) -> Reply {
@@ -76,7 +92,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     if p.bool("own_sun")? {
         doc.hour = None;
     }
-    let time = p.opt_f32("time")?;
+    let time = time_of(p)?;
     if let Some(t) = time {
         match doc.kind {
             CycleKind::Scripted => return Err(refused("this map's sun is its script's (cycle scripted): no time to set")),
