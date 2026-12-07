@@ -1,0 +1,250 @@
+//! The hand-off between the Halo 1 step and the host's rigid body
+//! (docs/games/h1/physics.md, "Havok interplay").
+//!
+//! Halo 1 keeps its own pose (the centre of mass, per-tick velocities,
+//! [`Pose`]); the host keeps the model's origin and velocities a second.
+//! Each tick:
+//!
+//! | Step | Here |
+//! |---|---|
+//! | reconcile | [`reconcile`]: the host's body against the target the step handed it last tick; within [`POSITION`] and [`FACING`] the Halo 1 pose stays exact, otherwise the host's is adopted (a collision moved it) and the rest bit cleared |
+//! | step | `crate::vehicle::step` on the Halo 1 pose |
+//! | hand-off | [`hand_off`]: the new pose as the host's origin, and the velocities that carry the host's body from where it is to it in one tick |
+//!
+//! The origin is the centre of mass moved by the centre of mass negated
+//! through the body's frame, as `0x81900` places the model
+//! ([`Frame::new`]).
+
+use h1_contract::physics::phys::Phys;
+use sim_objects::steps::Body;
+
+use crate::physics::frame::Frame;
+use crate::physics::integrate::object_flag;
+use crate::physics::matrix::Matrix;
+use crate::physics::{Pose, ld, st};
+
+/// Halo 1's ticks a second: its velocities are per tick, the host's per
+/// second.
+pub const TICKS: f32 = 30.0;
+
+/// How far (each axis, world units) the host's origin may be from the
+/// target and the Halo 1 pose still stand: a tick of the host's gravity
+/// (about 0.005) is inside it, a contact's push is not.
+pub const POSITION: f32 = 1.0 / 64.0;
+
+/// The least dot of the host's forward and up with the target's for the
+/// Halo 1 pose to stand (about 1.1 degrees).
+pub const FACING: f32 = 0.9998;
+
+/// What [`reconcile`] did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reconciled {
+    /// The object had no Halo 1 pose: it took the host's.
+    First,
+    /// The host's body is where the step left it: the Halo 1 pose stands.
+    Kept,
+    /// The host moved the body: its pose was adopted and the rest bit
+    /// cleared.
+    Adopted,
+}
+
+/// `up x forward`, as `0x81900` builds the left vector.
+fn left(forward: [f32; 3], up: [f32; 3]) -> [f32; 3] {
+    let (f, u) = (forward.map(ld), up.map(ld));
+    [st(u[1] * f[2] - u[2] * f[1]), st(f[0] * u[2] - f[2] * u[0]), st(f[1] * u[0] - f[0] * u[1])]
+}
+
+/// The model's origin of a Halo 1 pose: its position for an object with
+/// no `phys`.
+pub fn origin(pose: &Pose, phys: Option<&Phys>) -> [f32; 3] {
+    match phys {
+        Some(p) => Frame::new(0, pose, p).matrix.position,
+        None => pose.position,
+    }
+}
+
+/// The Halo 1 pose of the host's body: the centre of mass through the
+/// body's frame, the velocities a tick.
+pub fn pose_of(body: &Body, phys: Option<&Phys>) -> Pose {
+    let l = left(body.forward, body.up);
+    let m = Matrix {
+        scale: 1.0,
+        rotation: [
+            body.forward[0],
+            body.forward[1],
+            body.forward[2],
+            l[0],
+            l[1],
+            l[2],
+            body.up[0],
+            body.up[1],
+            body.up[2],
+        ],
+        position: body.position,
+    };
+    let position = match phys {
+        Some(p) => m.transform(p.center_of_mass),
+        None => body.position,
+    };
+    Pose {
+        position,
+        velocity: body.velocity.map(|v| v / TICKS),
+        forward: body.forward,
+        up: body.up,
+        angular: body.angular.map(|v| v / TICKS),
+    }
+}
+
+fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// Whether the host's body is where `target` put it.
+pub fn holds(target: &Pose, body: &Body, phys: Option<&Phys>) -> bool {
+    let o = origin(target, phys);
+    let near = (0..3).all(|i| (o[i] - body.position[i]).abs() <= POSITION);
+    near && dot(target.forward, body.forward) >= FACING && dot(target.up, body.up) >= FACING
+}
+
+/// Squares the Halo 1 pose with the host's body at the head of a tick.
+pub fn reconcile(pose: &mut Option<Pose>, flags: &mut u32, body: &Body, phys: Option<&Phys>) -> Reconciled {
+    match pose {
+        None => {
+            *pose = Some(pose_of(body, phys));
+            Reconciled::First
+        }
+        Some(p) if holds(p, body, phys) => Reconciled::Kept,
+        Some(_) => {
+            *pose = Some(pose_of(body, phys));
+            *flags &= !object_flag::REST;
+            Reconciled::Adopted
+        }
+    }
+}
+
+/// The body the host is handed for `target`: its origin and axes, and the
+/// velocities a second that move the host's body from `head` (where it is
+/// now) to it in one tick. The angular velocity is the small-angle
+/// rotation from the head's axes to the target's, half the sum of the
+/// axes' cross products.
+pub fn hand_off(head: &Body, target: &Pose, phys: Option<&Phys>) -> Body {
+    let position = origin(target, phys);
+    let velocity = std::array::from_fn(|i| (position[i] - head.position[i]) * TICKS);
+    let h = [head.forward, left(head.forward, head.up), head.up];
+    let t = [target.forward, left(target.forward, target.up), target.up];
+    let mut angular = [0f32; 3];
+    for (a, b) in h.iter().zip(&t) {
+        let c = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        for i in 0..3 {
+            angular[i] += c[i] * 0.5 * TICKS;
+        }
+    }
+    Body { position, forward: target.forward, up: target.up, velocity, angular, attached: head.attached }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn body(position: [f32; 3]) -> Body {
+        Body { position, forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], velocity: [3.0, 0.0, -6.0], angular: [0.0, 0.0, 1.5], attached: false }
+    }
+
+    /// A `phys` whose centre of mass is `com`; the frame reads nothing else.
+    fn phys(com: [f32; 3]) -> Phys {
+        Phys {
+            radius: -1.0,
+            moment_scale: 1.0,
+            mass: 20.0,
+            center_of_mass: com,
+            density: 1.0,
+            gravity_scale: 1.0,
+            ground_friction: 0.2,
+            ground_depth: 0.02,
+            ground_damp_fraction: 0.05,
+            ground_normal_k1: 0.7,
+            ground_normal_k0: 0.5,
+            water_friction: 0.05,
+            water_depth: 0.25,
+            water_density: 1.0,
+            air_friction: 0.005,
+            moments: [1.0; 3],
+            inertial_matrices: Vec::new(),
+            powered: Vec::new(),
+            points: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_first_tick_takes_the_hosts_body_at_the_centre_of_mass() {
+        let p = phys([0.5, 0.0, 0.25]);
+        let mut pose = None;
+        let mut flags = object_flag::REST;
+        let b = body([1.0, 2.0, 3.0]);
+        assert_eq!(reconcile(&mut pose, &mut flags, &b, Some(&p)), Reconciled::First);
+        let pose = pose.unwrap();
+        assert_eq!(pose.position, [1.5, 2.0, 3.25]);
+        assert_eq!(pose.velocity, [0.1, 0.0, -0.2]);
+        assert_eq!(pose.angular, [0.0, 0.0, 0.05]);
+        assert_eq!(origin(&pose, Some(&p)), [1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn a_body_within_the_tolerance_keeps_the_halo_1_pose() {
+        let p = phys([0.5, 0.0, 0.25]);
+        let mut b = body([1.0, 2.0, 3.0]);
+        let target = pose_of(&b, Some(&p));
+        let mut kept = Some(Pose { velocity: [0.25, 0.0, 0.0], ..target });
+        b.position[2] -= 0.005;
+        let mut flags = object_flag::REST;
+        assert_eq!(reconcile(&mut kept, &mut flags, &b, Some(&p)), Reconciled::Kept);
+        assert_eq!(kept.unwrap().velocity, [0.25, 0.0, 0.0]);
+        assert_eq!(flags, object_flag::REST);
+    }
+
+    #[test]
+    fn a_body_the_host_moved_is_adopted_and_woken() {
+        let mut b = body([1.0, 2.0, 3.0]);
+        let target = pose_of(&b, None);
+        let mut pose = Some(target);
+        b.position[0] += 0.5;
+        let mut flags = object_flag::REST | object_flag::GROUND;
+        assert_eq!(reconcile(&mut pose, &mut flags, &b, None), Reconciled::Adopted);
+        assert_eq!(pose.unwrap().position, [1.5, 2.0, 3.0]);
+        assert_eq!(flags, object_flag::GROUND);
+
+        // A turn past the facing tolerance is adopted too.
+        let mut b = body([1.0, 2.0, 3.0]);
+        let mut pose = Some(pose_of(&b, None));
+        b.forward = [0.99, 0.141, 0.0];
+        assert_eq!(reconcile(&mut pose, &mut flags, &b, None), Reconciled::Adopted);
+    }
+
+    #[test]
+    fn the_hand_off_moves_the_body_to_the_target_in_a_tick() {
+        let head = body([1.0, 2.0, 3.0]);
+        let mut target = pose_of(&head, None);
+        target.position = [1.1, 2.0, 2.9];
+        // A small turn about z: forward leans toward +y.
+        let a: f32 = 0.01;
+        target.forward = [a.cos(), a.sin(), 0.0];
+        let out = hand_off(&head, &target, None);
+        assert_eq!(out.position, [1.1, 2.0, 2.9]);
+        assert!((out.velocity[0] - 3.0).abs() < 1e-4 && (out.velocity[2] + 3.0).abs() < 1e-4);
+        // About z at 0.01 a tick: 0.3 a second.
+        assert!(out.angular[0].abs() < 1e-5 && out.angular[1].abs() < 1e-5);
+        assert!((out.angular[2] - a * TICKS).abs() < 1e-3, "{:?}", out.angular);
+        assert_eq!(out.forward, target.forward);
+    }
+
+    #[test]
+    fn a_still_target_hands_off_no_motion() {
+        let head = body([1.0, 2.0, 3.0]);
+        let p = phys([0.5, 0.0, 0.25]);
+        let target = pose_of(&head, Some(&p));
+        let out = hand_off(&head, &target, Some(&p));
+        assert_eq!(out.position, head.position);
+        assert_eq!(out.velocity, [0.0; 3]);
+        assert_eq!(out.angular, [0.0; 3]);
+    }
+}

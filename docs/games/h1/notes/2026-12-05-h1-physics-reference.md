@@ -44,6 +44,29 @@ the vehicle type definition at `0x001fc2d0`.
 | 4 | Common tail: suspension and wheel state, engine and blur values, flipped and stuck timers | `0x37330`, `0x369f0`, `0x37520`, `0x35630` |
 | 5 | Flight ceiling for the two flying types | tail of `0x39450` |
 
+The head and tail of `0x39450` (**E**; port `h1_sim::vehicle`). The object is
+`ebp`, its definition `[esp+0x18]`; the mass point records are the
+update's own stack (`esp+0xc90`, `0x130` each) and the powered inputs
+`esp+0x90`.
+
+| Step | What | Addresses, cells |
+|---|---|---|
+| Parent | `+0xcc` set: velocity and angular velocity zeroed, `+0x04` bit 5 cleared, to the end | `0x39492..0x394b9` |
+| Crouch, brake | unit control `+0x1b8` bit 0 sets `+0x424` bit 2; bit 1 (jump), or vehi flag bit 4 with the throttle `+0x228` against the speed `+0x42c`, sets bit 3 | `0x394be..0x3953a` |
+| Turn angle | `fpatan` of the facing `+0x1d4` along the left (`up x forward`) over it along the forward | `0x39541..0x395b1` |
+| Righting | while `+0x424` bit 4, a kind `+0x429`, `+0x42a` under 30 and up z at most 0.9: angular velocity about forward (kinds 1, 2; leaned by `forward x up` times the forward's fall) or `forward x up` (3, 4), at `up.z * -2` clamped to vehi `+0x340`, `+0x344`, signed 0.3 (kinds 2, 4) or -0.3; a tank keeps its velocity along forward (`0x11180`), a flying vehicle falls at least 0.01; otherwise the bit, kind and ticks are cleared | `0x395b5..0x3977a`; `0x1f1200`, `0x1f1208`, `0x1f0cc4`, `0x1f0ac8`, `0x1f0d80`; `0x11270` |
+| Speed, slide | `0x80e10` toward the throttle (`+0x228`, `+0x22c`) at rate 1 by the words `vehi +0x2f8` and `+0x330`; under the brake the speed toward 0 and the slide stays | `0x3977a..0x397d2` |
+| Turn | tread: `0x80e10` by the speed words toward `clamp(angle * 2/pi, -1, 1) * vehi +0x2f8` at rate 2, toward 0 while the speed is 0; others: the angle (negated backing up) clamped to `vehi +0x30c`, `+0x308` degrees, `0x80e80` (no wrap) at `vehi +0x314` degrees a second over 30 | `0x397d4..0x398ee`; `0x1f1198`, `0x1f0b40`, `0x1f0aac` |
+| Wake | vehi flag bits 0, 1, 2, 3, 5 with a nonzero speed, turn, `+0x2e8`, `+0x2ec`, slide clear `+0x04` bit 5 | `0x398f0..0x39966` |
+| Type control | the jump table at `0x39cf8`; no `phys` (`def +0x8c` -1) or at rest goes to `0x39b9c` | `0x39976..0x39b97` |
+| Common tail | `0x37330 (eax object; inputs, records)`, `0x369f0 (object) -> al`, `0x37520` when it answers 0, `0x35630 (eax object, edi records; inputs)` | `0x39a01..0x39a44` |
+| Rest, ceiling | at rest `+0x426` = 15; unless `+0x04` bit 24, types 3 and 5 spring the vertical velocity toward `[0x39be58] +0x10` (floor) and `+0x14` (ceiling) by 1/64 of the overshoot and 1/16 of the vertical velocity, scaled by `+0x2e8` | `0x39a49..0x39b1b`; `0x1f1138`, `0x1f0f38` |
+| At rest | `+0x426` positive: `0x36870`, `0x369f0` | `0x39b9c..0x39bb1` |
+| Riders | vehi flag bit 6 and a fall past `[[0x39be4c] + 0x18c] + 0x8c`: `0x95680` on each child (`+0xc8`, `+0xc4`) | `0x39bb6..0x39c62` |
+| End | `0x41b40` when `def +0x44` names a graph; the blur bit `+0x424` bit 0 follows `abs(speed) >= vehi +0x318`, `0x8af00 (0x1f7560, -1, bit)` on a change; `al` 1 | `0x39c64..0x39cf4` |
+
+The ramps (**E**; port `h1_sim::vehicle::ramp`): `0x80c10` one tick of signed acceleration by the words' acceleration and deceleration, limited to `|a| * max` or `-(|a| * min)`; `0x80e10` that toward a target, set to it when reached or passed; `0x80bb0` the direction (wrapping past half the range), `0x80d00` a clamped or wrapped step, `0x80e80` a fixed step toward a target.
+
 Type control is selected by the `vehicle` type word through the jump table
 at `0x39cf8` (**E**). The names are the tag definition's order (**S**: a
 disc census of type word against vehicle confirms it).
@@ -163,7 +186,7 @@ per operation.
 |---|---|---|
 | 1 | `0x83970`, `0x81b90`, `0x81160` | the mass point kernels, one call each |
 | 2 | `0x84d40` | a body falling, tumbling, resting, pushed (the queued cells and the entry's force and torque arguments), driven by scripted powered inputs (`tests/h1_oracle_entry.rs`); floating needs a water answer the rig does not give (the leaf routine answers -1) |
-| 3 | `0x39450` | a driven vehicle of each type, scripted control |
+| 3 | `0x39450` | the whole update with its tail's callees answered and the globals zeroed (`tests/h1_oracle_vehicle.rs`): the turret dropped to rest and righted from its side against `h1_sim::vehicle::step`; the head alone on a driven warthog and scorpion against `h1_sim::vehicle::head`; a driven vehicle of each type as its slice lands |
 | 4 | `0x48090`, `0x4b9d0`, `0x4b170` | a biped walking, jumping, falling |
 
 ## Parity cases

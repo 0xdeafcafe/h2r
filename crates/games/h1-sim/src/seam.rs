@@ -1,22 +1,61 @@
 //! The movement seam (docs/dev/multi-game.md, "Seams"): the step
 //! `sim-objects` dispatches to under the `halo1` movement key, claimed by
 //! the definition's format (a converted Halo 1 tag, `TagFormat::Halo1`).
-//! The composition root calls [`register`] once at startup.
+//! The composition root calls [`register`] once at startup: it registers
+//! the step and the world's `H1` store ([`H1Store`]), which the process
+//! holds for the hosts and the world saves as its `H1` section.
 //!
-//! The step serves both kinds. It reaches the world's `H1` store through
-//! the host ([`StepHost::store`]); no host holds that store yet (the
-//! store is not registered with `sim_objects::steps::register_store`, so a
-//! world saves no `H1` section), so the step answers the named gap
-//! [`NO_STORE`] and Halo 2's update carries the object, as before.
+//! A vehicle's tick through the host ([`StepHost`]):
+//!
+//! | Step | Host call | Here |
+//! |---|---|---|
+//! | the store | [`StepHost::store`] | the `H1` store; an object it meets first is read from the tags ([`StepHost::with_tags`]) by its definition's mark |
+//! | the body | [`StepHost::body`], [`StepHost::control`] | the rigid body and the driver's control |
+//! | reconcile | | [`reconcile::reconcile`] |
+//! | the step | [`StepHost::with_structure`] | [`crate::vehicle::step`] over [`Structure`] |
+//! | the hand-off | [`StepHost::set_body`] | [`reconcile::hand_off`] |
+//! | the tail's gaps | [`StepHost::note_gap`] | each callee the step skipped |
+//!
+//! Every refusal is a named gap ([`Step::Unported`]) and Halo 2's update
+//! carries the object that tick. A biped is [`biped::UNPORTED`].
 
 use std::sync::Arc;
 
+use h1_contract::physics::entry::Read;
+use h1_contract::physics::h2_materials;
+use sim_collision::{Fault, GuestRead};
 use sim_objects::movement::{Kind, MovementModel};
-use sim_objects::steps::{self, MovementStep, MovementSteps, Step, StepHost};
+use sim_objects::steps::{self, MovementStep, MovementSteps, Step, StepHost, StructureView};
+use sim_tags::TagBytes;
 use sim_tags::formats::TagFormat;
 
-/// A host's answer while no `H1` store is attached to it.
-pub const NO_STORE: &str = "the host holds no H1 store (docs/games/h1/physics.md, slice 8 attaches it)";
+use crate::features::Error;
+use crate::lookup::{self, LookupError};
+use crate::reconcile;
+use crate::state::{Body, H1Object};
+use crate::store::{self, Missing, run};
+use crate::structure::Structure;
+use crate::vehicle::{Control, Input, Outcome};
+use crate::world::World;
+use crate::{H1Store, biped};
+
+/// The host holds no `H1` store: the composition root did not register it.
+pub const NO_STORE: &str =
+    "the host holds no H1 store (h1_sim::register registers it; docs/games/h1/physics.md, \"Havok interplay\")";
+/// The host names no definition for the object.
+pub const NO_DEFINITION: &str = "the host names no definition for the Halo 1 object (docs/games/h1/physics.md, \"Which objects\")";
+/// The host lends no tags to read the object's entry from.
+pub const NO_TAGS: &str = "the host lends no tags to read the Halo 1 entry from (VehicleHost::step_tags; docs/games/h1/physics.md, \"Which objects\")";
+/// The definition carries no `h1mv` mark, or its entry does not read.
+pub const NO_ENTRY: &str =
+    "the Halo 1 definition's h1mv entry does not read (docs/games/h1/physics.md, \"Which objects\")";
+/// The host reads no body for the object.
+pub const NO_BODY: &str = "the host reads no body for the Halo 1 object (docs/games/h1/physics.md, \"Havok interplay\")";
+/// The host lends no structure for the step's queries.
+pub const NO_STRUCTURE: &str = "the host lends no structure for the Halo 1 step (VehicleHost::step_structure; docs/games/h1/physics.md, \"What's left\")";
+/// A structure query could not read the collision data.
+pub const STRUCTURE_READ: &str =
+    "a Halo 1 structure query could not read the collision data (docs/games/h1/physics.md, \"Collision queries\")";
 
 /// Halo 1's movement: the vehicle step (`0x39450`) and the biped step
 /// (`0x4c980`) of a definition that names an `h1mv` entry.
@@ -35,18 +74,186 @@ impl MovementStep for Halo1Movement {
         format == TagFormat::Halo1
     }
 
-    fn step(&self, _: Kind, _: u32, _: &mut dyn StepHost) -> Step {
-        // The step needs the world's `H1` store and the structure's `World`
-        // through the host; no host offers them until slice 8, so every
-        // object is a named gap and Halo 2's update carries it.
-        Step::Unported(NO_STORE)
+    fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step {
+        match kind {
+            Kind::Biped => Step::Unported(biped::UNPORTED),
+            Kind::Vehicle => match vehicle_tick(object, host) {
+                Ok(()) => Step::Ran,
+                Err(why) => Step::Unported(why),
+            },
+        }
     }
 }
 
-/// Registers Halo 1's movement in the process's registry
-/// ([`sim_objects::steps::register`]).
+/// The host's `H1` store.
+fn h1(host: &mut dyn StepHost) -> Option<&mut H1Store> {
+    host.store(store::KIND)?.as_any_mut()?.downcast_mut::<H1Store>()
+}
+
+/// The entry `object` needs, read from the host's tags: by the datum the
+/// store names, or by the mark of the object's definition.
+fn read_entry(host: &mut dyn StepHost, object: u32, missing: Missing) -> Result<Option<(u32, Read)>, &'static str> {
+    let datum = match missing {
+        Missing::Nothing => return Ok(None),
+        Missing::Entry(datum) => Some(datum),
+        Missing::Object => None,
+    };
+    let definition = match datum {
+        Some(_) => 0,
+        None => host.definition(object).ok_or(NO_DEFINITION)?,
+    };
+    let mut found: Option<Result<(u32, Read), LookupError>> = None;
+    let lent = host.with_tags(&mut |tags: &dyn TagBytes| {
+        found = Some(entry_from(tags, datum, definition));
+    });
+    if !lent {
+        return Err(NO_TAGS);
+    }
+    match found {
+        Some(Ok(r)) => Ok(Some(r)),
+        _ => Err(NO_ENTRY),
+    }
+}
+
+/// `datum`'s entry, or the one the definition `definition` (a full datum)
+/// marks.
+fn entry_from(tags: &dyn TagBytes, datum: Option<u32>, definition: u32) -> Result<(u32, Read), LookupError> {
+    let datum = match datum {
+        Some(d) => d,
+        None => {
+            let loc = tags
+                .locate(definition as u16)?
+                .filter(|l| l.datum == definition)
+                .ok_or(LookupError::NoTag { datum: definition })?;
+            lookup::marked(tags, loc.address)?.ok_or(LookupError::NoTag { datum: definition })?
+        }
+    };
+    let (_, read) = lookup::entry(tags, datum)?;
+    Ok((datum, read))
+}
+
+/// The structure's memory as a sized reader for [`Structure`].
+struct Memory<'a>(&'a dyn GuestRead);
+
+impl GuestRead for Memory<'_> {
+    fn memory_revision(&self) -> (u64, u64) {
+        self.0.memory_revision()
+    }
+    fn read(&self, addr: u32, dst: &mut [u8]) -> Result<(), Fault> {
+        self.0.read(addr, dst)
+    }
+}
+
+/// One tick of the vehicle `object`, or the named gap that stops it.
+fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> {
+    // The store, and the entry of an object it meets first.
+    let missing = h1(host).ok_or(NO_STORE)?.missing(object);
+    if let Some((datum, read)) = read_entry(host, object, missing)? {
+        h1(host).ok_or(NO_STORE)?.fill(object, datum, read);
+    }
+    let head = host.body(object).ok_or(NO_BODY)?;
+    let control = host.control(object).unwrap_or_default();
+    let (mut h1o, read) = h1(host).ok_or(NO_STORE)?.take(object).ok_or(NO_ENTRY)?;
+
+    let mut answer = None;
+    let mut errors = Vec::new();
+    let lent = host.with_structure(&mut |view: &StructureView<'_>| {
+        let materials: Vec<Option<u16>> = view.materials.iter().map(|m| h2_materials::h1_type(m)).collect();
+        let memory = Memory(view.memory);
+        let mut world =
+            Structure::new(view.bsp, &memory, view.structure, view.leaf_clusters, &materials, view.world_bounds);
+        world.intact = view.intact;
+        world.vehicle_limits = view.vehicle_limits;
+        answer = Some(tick(&mut h1o, &read, &head, &control, &mut world));
+        if let Some(e) = world.take_error() {
+            errors.push(match e {
+                Error::Gap(why) => why,
+                Error::Collision(_) => STRUCTURE_READ,
+            });
+        }
+    });
+    // The state goes back whatever the step answered.
+    h1(host).ok_or(NO_STORE)?.put(h1o);
+    let (tail, placed) = match (lent, answer) {
+        (false, _) | (true, None) => return Err(NO_STRUCTURE),
+        (true, Some((Outcome::Unported(why), _))) => return Err(why),
+        (true, Some((Outcome::Ran(tail), placed))) => (tail, placed),
+    };
+    for why in errors.into_iter().chain(tail.gaps) {
+        host.note_gap(why);
+    }
+    if let Some(b) = placed {
+        host.set_body(object, &b);
+    }
+    Ok(())
+}
+
+/// One tick of the vehicle `h1o`, whose entry is `read`, over `world`:
+/// the host's body `head` reconciled with its pose, the step with the
+/// driver's `control`, and the body the host is handed (`None` for an
+/// attached vehicle, whose parent places it).
+pub fn tick(
+    h1o: &mut H1Object,
+    read: &Read,
+    head: &steps::Body,
+    control: &steps::Control,
+    world: &mut dyn World,
+) -> (Outcome, Option<steps::Body>) {
+    let phys = read.phys.as_ref();
+    if !head.attached {
+        reconcile::reconcile(&mut h1o.pose, &mut h1o.flags, head, phys);
+    } else if h1o.pose.is_none() {
+        h1o.pose = Some(reconcile::pose_of(head, phys));
+    }
+    let input = Input {
+        control: Control {
+            crouch: control.crouch,
+            jump: control.jump,
+            facing: control.facing,
+            throttle: [control.throttle[0], control.throttle[1]],
+            // The driver's and gunner's power (object `+0x2e8`, `+0x2ec`):
+            // Halo 2's unit carries no such words; full power.
+            power: [1.0, 1.0],
+        },
+        attached: head.attached,
+    };
+    let outcome = run(h1o, read, &input, world);
+    let placed = match (&outcome, h1o.pose, head.attached) {
+        (Outcome::Ran(_), Some(target), false) => Some(reconcile::hand_off(head, &target, phys)),
+        _ => None,
+    };
+    (outcome, placed)
+}
+
+/// The agent API's reading of a Halo 1 object (`h1`): its vehicle state.
+fn report(store: &dyn std::any::Any, handle: u32) -> Option<Vec<(&'static str, steps::Field)>> {
+    use steps::Field::{Float, Int};
+    let o = store.downcast_ref::<H1Store>()?.get(handle)?;
+    let mut fields = vec![("entry", Int(i64::from(o.entry))), ("flags", Int(i64::from(o.flags)))];
+    if let Body::Vehicle(v) = &o.body {
+        fields.extend([
+            ("speed", Float(f64::from(v.speed))),
+            ("slide", Float(f64::from(v.slide))),
+            ("turn", Float(f64::from(v.turn))),
+            ("vehicle_flags", Int(i64::from(v.flags))),
+            ("rest_ticks", Int(i64::from(v.rest_ticks))),
+            ("flip_kind", Int(i64::from(v.flip_kind))),
+            ("flip_ticks", Int(i64::from(v.flip_ticks))),
+        ]);
+    }
+    Some(fields)
+}
+
+/// The report's name ([`steps::register_report`]).
+pub const REPORT: &str = "h1";
+
+/// Registers Halo 1's movement, its `H1` store and its report in the
+/// process's registries ([`sim_objects::steps::register`],
+/// [`steps::register_store`], [`steps::register_report`]).
 pub fn register() {
     steps::register(Arc::new(Halo1Movement));
+    steps::register_store(store::KIND, || Box::new(H1Store::new()));
+    steps::register_report(store::KIND, REPORT, report);
 }
 
 /// Registers Halo 1's movement in a registry the host holds.

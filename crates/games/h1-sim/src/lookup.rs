@@ -56,7 +56,7 @@ impl From<Fault> for LookupError {
 
 /// The entry datum the definition at `definition` (its data address)
 /// names, when it carries the mark.
-pub fn marked(tags: &impl TagBytes, definition: u32) -> Result<Option<u32>, Fault> {
+pub fn marked(tags: &(impl TagBytes + ?Sized), definition: u32) -> Result<Option<u32>, Fault> {
     let mut b = [0u8; 8];
     tags.read(definition.wrapping_add(entry::MARK_AT as u32), &mut b)?;
     let [mark, datum] = [0, 4].map(|at| u32::from_le_bytes(b[at..at + 4].try_into().expect("4 bytes")));
@@ -64,7 +64,7 @@ pub fn marked(tags: &impl TagBytes, definition: u32) -> Result<Option<u32>, Faul
 }
 
 /// The entry `datum` names, read and checked.
-pub fn entry(tags: &impl TagBytes, datum: u32) -> Result<(Entry, Read), LookupError> {
+pub fn entry(tags: &(impl TagBytes + ?Sized), datum: u32) -> Result<(Entry, Read), LookupError> {
     let loc = tags
         .locate(datum as u16)?
         .filter(|l| l.datum == datum)

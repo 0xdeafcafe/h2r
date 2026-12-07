@@ -8,6 +8,7 @@
 
 use std::any::Any;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use h1_contract::physics::entry::Read;
 use sim_tags::{TagBytes, TagLoc};
@@ -15,15 +16,26 @@ use sim_world::{Reader, RestoreError, Store, Writer};
 
 use crate::lookup::{self, LookupError};
 use crate::state::{Body, H1Object};
+use crate::vehicle::{self, Input, Outcome};
 use crate::world::World;
-use crate::{Step, biped, vehicle};
+use crate::{Step, biped};
 
 /// The section's kind: the second of `sim-world`'s game kinds
 /// (`sim_world::kind::GAME_FIRST`; `h3-sim` takes the first).
 pub const KIND: u16 = sim_world::kind::GAME_FIRST + 1;
 
 /// The section's layout version.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
+
+/// What an object lacks to step ([`H1Store::missing`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Missing {
+    Nothing,
+    /// The entry of this datum is not read in this map epoch.
+    Entry(u32),
+    /// The store holds no state for the object.
+    Object,
+}
 
 /// The Halo 1 objects' state, and the entries they name.
 #[derive(Debug, Default)]
@@ -31,7 +43,7 @@ pub struct H1Store {
     pub(crate) objects: BTreeMap<u32, H1Object>,
     /// Derived: the entries read at creation, by datum, for the map epoch
     /// in `epoch`.
-    entries: BTreeMap<u32, Read>,
+    entries: BTreeMap<u32, Arc<Read>>,
     epoch: u64,
 }
 
@@ -50,26 +62,81 @@ impl H1Store {
         self.objects.values()
     }
 
-    /// The lookup at object creation: when the definition `definition`
-    /// carries the mark, its entry is read and the object starts at rest;
-    /// `Ok(false)` for a definition with no mark (a Halo 2 object). A mark
-    /// whose entry does not read is the error.
-    pub fn create(&mut self, tags: &impl TagBytes, handle: u32, definition: TagLoc) -> Result<bool, LookupError> {
-        let Some(datum) = lookup::marked(tags, definition.address)? else {
-            return Ok(false);
-        };
+    /// Drops the entries of an earlier map epoch.
+    fn this_epoch(&mut self) {
         let epoch = sim_world::map_epoch();
         if self.epoch != epoch {
             self.entries.clear();
             self.epoch = epoch;
         }
+    }
+
+    /// The lookup at object creation: when the definition `definition`
+    /// carries the mark, its entry is read and the object starts at rest;
+    /// `Ok(false)` for a definition with no mark (a Halo 2 object). A mark
+    /// whose entry does not read is the error.
+    pub fn create(
+        &mut self,
+        tags: &(impl TagBytes + ?Sized),
+        handle: u32,
+        definition: TagLoc,
+    ) -> Result<bool, LookupError> {
+        let Some(datum) = lookup::marked(tags, definition.address)? else {
+            return Ok(false);
+        };
+        self.this_epoch();
         if !self.entries.contains_key(&datum) {
             let (_, read) = lookup::entry(tags, datum)?;
-            self.entries.insert(datum, read);
+            self.entries.insert(datum, Arc::new(read));
         }
         let object = H1Object::at_rest(handle, datum, &self.entries[&datum]);
         self.objects.insert(handle, object);
         Ok(true)
+    }
+
+    /// Whether `handle` steps now: the store holds it and its entry is
+    /// read in this map epoch. A restored world's objects, and an object
+    /// the step meets first, are read through [`H1Store::create`] or
+    /// [`H1Store::adopt`].
+    pub fn ready(&mut self, handle: u32) -> bool {
+        self.this_epoch();
+        self.objects.get(&handle).is_some_and(|o| self.entries.contains_key(&o.entry))
+    }
+
+    /// Reads `handle`'s entry again for an object the store holds (a
+    /// restored world's): its state stays.
+    pub fn adopt(&mut self, tags: &(impl TagBytes + ?Sized), handle: u32) -> Result<bool, LookupError> {
+        let Some(datum) = self.objects.get(&handle).map(|o| o.entry) else {
+            return Ok(false);
+        };
+        self.this_epoch();
+        if !self.entries.contains_key(&datum) {
+            let (_, read) = lookup::entry(tags, datum)?;
+            self.entries.insert(datum, Arc::new(read));
+        }
+        Ok(true)
+    }
+
+    /// What `handle` lacks to step: nothing, its entry (a restored
+    /// object's, or one of an earlier map epoch: the datum), or the object
+    /// itself (one the step meets first).
+    pub fn missing(&mut self, handle: u32) -> Missing {
+        self.this_epoch();
+        match self.objects.get(&handle) {
+            None => Missing::Object,
+            Some(o) if self.entries.contains_key(&o.entry) => Missing::Nothing,
+            Some(o) => Missing::Entry(o.entry),
+        }
+    }
+
+    /// Gives the store what [`H1Store::missing`] named, read by the caller
+    /// (a host lends its tags only while the store is not borrowed):
+    /// `datum`'s entry, and `handle` at rest when the store does not hold
+    /// it.
+    pub fn fill(&mut self, handle: u32, datum: u32, read: Read) {
+        self.this_epoch();
+        let read = self.entries.entry(datum).or_insert_with(|| Arc::new(read)).clone();
+        self.objects.entry(handle).or_insert_with(|| H1Object::at_rest(handle, datum, &read));
     }
 
     /// The object `handle` is deleted.
@@ -77,16 +144,32 @@ impl H1Store {
         self.objects.remove(&handle);
     }
 
+    /// `handle`'s state and entry, out of the store for a step that also
+    /// borrows its host; [`H1Store::put`] gives the state back. `None`
+    /// when [`H1Store::ready`] is not.
+    pub fn take(&mut self, handle: u32) -> Option<(H1Object, Arc<Read>)> {
+        if !self.ready(handle) {
+            return None;
+        }
+        let object = self.objects.remove(&handle)?;
+        let read = self.entries[&object.entry].clone();
+        Some((object, read))
+    }
+
+    /// Gives back what [`H1Store::take`] took.
+    pub fn put(&mut self, object: H1Object) {
+        self.objects.insert(object.handle, object);
+    }
+
     /// One tick of `handle`'s step over `world`; `None` when `handle` is
     /// not a Halo 1 object, or its entry is not read in this map epoch
-    /// (a restored world reads it again through [`H1Store::create`]).
-    pub fn step(&mut self, handle: u32, world: &mut dyn World) -> Option<Step> {
-        let object = self.objects.get_mut(&handle)?;
-        let read = self.entries.get(&object.entry)?;
-        Some(match object.body {
-            Body::Vehicle(_) => vehicle::step(object, read, world),
-            Body::Biped(_) => biped::step(object, read, world),
-        })
+    /// (a restored world reads it again through [`H1Store::adopt`]). A
+    /// vehicle's pose must be set ([`H1Object::pose`]).
+    pub fn step(&mut self, handle: u32, input: &Input, world: &mut dyn World) -> Option<Outcome> {
+        let (mut object, read) = self.take(handle)?;
+        let outcome = run(&mut object, &read, input, world);
+        self.put(object);
+        Some(outcome)
     }
 
     fn encode_objects(objects: &BTreeMap<u32, H1Object>) -> Vec<u8> {
@@ -136,5 +219,18 @@ impl Store for H1Store {
     }
     fn as_any_mut(&mut self) -> Option<&mut dyn Any> {
         Some(self)
+    }
+}
+
+/// One tick of `object`, whose entry is `read`, over `world`.
+pub fn run(object: &mut H1Object, read: &Read, input: &Input, world: &mut dyn World) -> Outcome {
+    let is_vehicle = matches!(object.body, Body::Vehicle(_));
+    match (is_vehicle, &read.vehicle) {
+        (true, Some(words)) => vehicle::step(object, words, read.phys.as_ref(), &read.materials, input, world),
+        (false, _) => match biped::step(object, read, world) {
+            Step::Ran => Outcome::Ran(Default::default()),
+            Step::Unported(why) => Outcome::Unported(why),
+        },
+        (true, None) => Outcome::Unported(vehicle::NOT_A_VEHICLE),
     }
 }
