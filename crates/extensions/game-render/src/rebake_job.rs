@@ -370,8 +370,14 @@ impl Job {
     }
 
     /// Whether `map`'s BSP `bsp` draws retail lightmaps for this bake.
+    /// Never under Dynamic, which draws no baked page: it keeps drawing the
+    /// live sun and sky while the bake runs (`holds_in`).
     pub(crate) fn holds(&self, map: &str, bsp: u16) -> bool {
-        self.state == State::Running && self.held.contains(&bsp) && recipe::bare_map(map) == self.map
+        self.holds_in(map, bsp, crate::dynamic_prep::chosen())
+    }
+
+    pub(crate) fn holds_in(&self, map: &str, bsp: u16, dynamic: bool) -> bool {
+        !dynamic && self.state == State::Running && self.held.contains(&bsp) && recipe::bare_map(map) == self.map
     }
 
     /// The whole bake's progress, 0 to 100.
@@ -486,7 +492,8 @@ pub(crate) fn start(plan: Handoff, env: BakeEnv, hooks: Hooks) -> Result<(), Str
     // The game's pace before the bake, which the bake holds to.
     *BASELINE.lock().unwrap_or_else(|e| e.into_inner()) = agent_proto::rebake::frame_times().1;
     let map = recipe::bare_map(&plan.map);
-    if (hooks.active)().is_some_and(|(m, b)| recipe::bare_map(&m) == map && plan.bsps.contains(&b)) {
+    // The world reloads to hold retail lightmaps, which Dynamic never draws.
+    if !crate::dynamic_prep::chosen() && (hooks.active)().is_some_and(|(m, b)| recipe::bare_map(&m) == map && plan.bsps.contains(&b)) {
         (hooks.reload)();
     }
     logging::info!(target: "native_world", "rebake: baking {} BSP {:?} beside the game; retail lightmaps until done", map, plan.bsps);

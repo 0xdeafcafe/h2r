@@ -345,8 +345,9 @@ fn the_emitted_light_and_spot_params_switch_them() {
 }
 
 /// Bright Dynamic's dials (dynamic-live-gi.md, "Dials") are `render.param`s
-/// at the defaults the solve's `Knobs` start from; `gi.live 0` draws
-/// Evolved's ambient under Dynamic, and a set dial reaches the solve.
+/// at the defaults the solve's `Knobs` start from, there is no `gi.live`
+/// (Dynamic draws no baked ambient whatever a param says), and a set dial
+/// reaches the solve.
 #[cfg(feature = "gpu")]
 #[test]
 fn the_bright_dynamic_dials_are_params_at_the_knobs_defaults() {
@@ -356,12 +357,12 @@ fn the_bright_dynamic_dials_are_params_at_the_knobs_defaults() {
     declare_lightmap_params(&hub);
     let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
     let k = Knobs::default();
-    assert_eq!(default("gi.live"), 1.0);
+    assert!(hub.params().iter().all(|p| p.name != "gi.live"), "no param puts a baked ambient under Dynamic");
     assert_eq!([default("gi.sky"), default("gi.lamps"), default("gi.glow"), default("gi.fill")], [k.sky, k.lamps, k.glow, k.fill]);
     assert_eq!([default("gi.floor"), default("gi.bounce.gain"), default("gi.bounces")], [k.floor, k.gain, k.bounces as f32]);
     assert_eq!([default("gi.exposure"), default("gi.exposure.auto"), default("gi.shoulder"), default("gi.view")], [1.0, 1.0, 0.8, 0.0]);
     assert_eq!(default("gi.water"), k.water);
-    // The mode under Dynamic and `gi.live` is `native_render::live_bounce`'s
+    // The mode under Dynamic is `native_render::live_bounce`'s
     // own test: the Lighting value is a global the test above reads too.
     hub.set_param("gi.sky", Some(2.5)).unwrap();
     assert_eq!(knobs().sky, 2.5);
