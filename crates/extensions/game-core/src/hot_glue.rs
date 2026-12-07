@@ -180,6 +180,27 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "the lightmap page's multiplier (1: retail's page)",
         native_render::options::set_lightmap_scale,
     );
+    // The knobs the Lighting row sets, forced over it
+    // (docs/engine/native-render/post/graphics-options.md, "Internal
+    // knobs"): an A/B of one knob under one lighting on a running game.
+    hub.declare_param_with(
+        "lightmap.source",
+        0.0,
+        "the lightmap set (0 the Lighting row's, 1 retail, 2 rebaked)",
+        native_render::options::set_lightmap_source,
+    );
+    hub.declare_param_with(
+        "shadows.source",
+        0.0,
+        "the shadows (0 the Lighting row's, 1 retail, 2 high, 3 ultra, 4 off)",
+        native_render::options::set_shadows_source,
+    );
+    hub.declare_param_with(
+        "ao.source",
+        0.0,
+        "the ambient occlusion (0 the Lighting row's, 1 off, 2 contact)",
+        native_render::options::set_ao_source,
+    );
     hub.declare_param_with(
         "lightmap.view",
         0.0,

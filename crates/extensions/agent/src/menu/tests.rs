@@ -54,8 +54,8 @@ static LIGHTING: Def = Def {
         },
         Choice {
             value: 1,
-            name: "vibey",
-            label: "Vibey",
+            name: "evolved",
+            label: "Evolved",
         },
     ]),
     default: settings::Value::Int(0),
@@ -264,7 +264,7 @@ fn settings_methods_check_what_they_are_given() {
         json!({"value": 90, "label": "90"})
     );
     assert_eq!(l["settings"][1]["apply"], json!("restart"));
-    assert_eq!(l["settings"][1]["choices"][1]["label"], json!("Vibey"));
+    assert_eq!(l["settings"][1]["choices"][1]["label"], json!("Evolved"));
     let set = call("settings.set", json!({"key": "graphics.fov", "value": 110})).unwrap();
     assert_eq!(
         (set["value"].clone(), set["changed"].clone()),
@@ -279,13 +279,13 @@ fn settings_methods_check_what_they_are_given() {
         .is_err()
     );
     assert!(call("settings.set", json!({"key": "nope", "value": 1})).is_err());
-    let vibey = call(
+    let evolved = call(
         "settings.set",
-        json!({"key": "graphics.lighting", "value": "vibey"}),
+        json!({"key": "graphics.lighting", "value": "evolved"}),
     )
     .unwrap();
     assert_eq!(
-        (vibey["value"].clone(), vibey["pending"].clone()),
+        (evolved["value"].clone(), evolved["pending"].clone()),
         (json!(1), json!(true))
     );
     assert_eq!(answer(r#"{"jsonrpc":"2.0","method":"event"}"#), None);

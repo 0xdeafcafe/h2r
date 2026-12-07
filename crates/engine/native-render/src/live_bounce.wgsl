@@ -3,10 +3,11 @@
 //
 //   cs_relight  every surfel: R = rho * (D + I), D the sun through the map
 //   cs_bounce   one slice of the surfels: I = sum of w * R[sender]
-//   cs_keep     every surfel: I_ref = I (the reference's end)
+//   cs_keep     every surfel: R_ref = R (the reference's end)
 //   cs_receive  one page: each bundle texel of its crop, as rgb9e5, the
-//               bundle's ambient + (I - I_ref) at its taps (mode 0), the
-//               live bounce alone (1) or the bundle's ambient (2)
+//               bundle's ambient + (E - E_ref) over its gather (mode 0),
+//               E = sum of w * R[surfel]; the live bounce E alone (1) or
+//               the bundle's ambient (2)
 
 struct Params {
     to_sun: vec4f,  // xyz towards the sun
@@ -27,8 +28,9 @@ struct Surfel {
 struct Page {
     bundle: vec4u,  // the bundle texels written: x, y, w, h
     size: vec4u,    // the bundle page's w, h; the grid's w, h
-    crop: vec4u,    // the taps' rectangle in grid texels: x, y, w, h
-    at: vec4u,      // x: first tap, y: first word out, z: words a row
+    crop: vec4u,    // the gathers' rectangle in grid texels: x, y, w, h
+    at: vec4u,      // x: first texel in `gathers`, y: first word out,
+                    // z: words a row, w: first gather word in `gathers`
 }
 
 @group(0) @binding(0) var<uniform> params: Params;
@@ -36,9 +38,12 @@ struct Page {
 // Surfel i's links are graph[n + 1 + graph[i]] .. graph[n + 1 + graph[i + 1]].
 @group(0) @binding(2) var<storage, read> graph: array<u32>;
 @group(0) @binding(3) var<storage, read_write> radiance: array<vec4f>;
-// The live solve's light at each surfel, then the reference's.
+// The live solve's light at each surfel, then each surfel's radiance at
+// the reference.
 @group(0) @binding(4) var<storage, read_write> indirect: array<vec4f>;
-@group(0) @binding(5) var<storage, read> taps: array<vec4u>;
+// The gathers' rows (count + 1 offsets), their words, then every page's
+// texels, each a gather's index or NO_GATHER.
+@group(0) @binding(5) var<storage, read> gathers: array<u32>;
 @group(0) @binding(6) var<storage, read_write> words: array<u32>;
 @group(0) @binding(7) var sun_map: texture_depth_2d;
 
@@ -46,6 +51,7 @@ struct Page {
 @group(1) @binding(1) var baked: texture_2d<f32>;
 
 const SURFEL_MASK: u32 = 0xfffffu;
+const NO_GATHER: u32 = 0xffffffffu;
 
 // The share of a 3 by 3 block of the sun map that sees the sun from p;
 // outside the map, lit.
@@ -108,7 +114,7 @@ fn cs_keep(@builtin(global_invocation_id) id: vec3u) {
     if id.x >= n {
         return;
     }
-    indirect[n + id.x] = indirect[id.x];
+    indirect[n + id.x] = radiance[id.x];
 }
 
 // content::lightmap_bundle::rgb9e5_pack: shared exponent, red in the low
@@ -145,13 +151,15 @@ fn cs_receive(@builtin(global_invocation_id) id: vec3u) {
     var live = vec3f(0.0);
     var reference = vec3f(0.0);
     if gx >= c.x && gy >= c.y && gx < c.x + c.z && gy < c.y + c.w {
-        let t = taps[page.at.x + (gy - c.y) * c.z + (gx - c.x)];
-        for (var k = 0u; k < 4u; k++) {
-            let word = t[k];
-            let w = f32(word >> 20u) / 4095.0;
-            if w > 0.0 {
+        let g = gathers[page.at.x + (gy - c.y) * c.z + (gx - c.x)];
+        if g != NO_GATHER {
+            let a = gathers[g];
+            let b = gathers[g + 1u];
+            for (var k = a; k < b; k++) {
+                let word = gathers[page.at.w + k];
+                let w = f32(word >> 20u) / 4095.0;
                 let s = word & SURFEL_MASK;
-                live += indirect[s].rgb * w;
+                live += radiance[s].rgb * w;
                 reference += indirect[n + s].rgb * w;
             }
         }

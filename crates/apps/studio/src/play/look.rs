@@ -101,6 +101,14 @@ const LIGHTMAP_VIEWS: &[(f64, &str)] = &[
     (5.0, "Ambient"),
 ];
 
+/// The `*.source` params' values (`native_render::options::set_lightmap_source`,
+/// `set_shadows_source`, `set_ao_source`): the Lighting row's, or one
+/// forced over it for an A/B.
+const LIGHTMAP_SOURCES: &[(f64, &str)] = &[(0.0, "Lighting row's"), (1.0, "Retail"), (2.0, "Rebaked")];
+const SHADOWS_SOURCES: &[(f64, &str)] =
+    &[(0.0, "Lighting row's"), (1.0, "Retail"), (2.0, "High"), (3.0, "Ultra"), (4.0, "Off")];
+const AO_SOURCES: &[(f64, &str)] = &[(0.0, "Lighting row's"), (1.0, "Off"), (2.0, "Contact")];
+
 /// The range a slider drags over, by parameter. The clouds' bounds are the
 /// layer's checks where it has them, else a span the levels' items sit in.
 fn range(name: &str) -> Option<(f64, f64)> {
@@ -142,6 +150,9 @@ pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
         "gi.bounce" | "gi.bounce.view" | "clouds.full_res" => return Control::Switch,
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
+        "lightmap.source" => return Control::Choice(LIGHTMAP_SOURCES),
+        "shadows.source" => return Control::Choice(SHADOWS_SOURCES),
+        "ao.source" => return Control::Choice(AO_SOURCES),
         _ => {}
     }
     let (mut min, mut max) = match (row["min"].as_f64(), row["max"].as_f64()) {
