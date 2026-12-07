@@ -172,6 +172,11 @@ const MATG_RUN_FORWARD: u32 = 0x28c;
 const MATG_AIRBORNE_ACCELERATION: u32 = 0x2ac;
 const MATG_STUN_MOVEMENT_PENALTY: u32 = 0x2b0;
 const MATG_STUN_JUMPING_PENALTY: u32 = 0x2b8;
+/// Halo 2's `player_control` block of the `matg` (`+0xf0`: a count and the
+/// elements' address) and its `full_speed_multiplier` (`+0x2c` of an
+/// element).
+const MATG_PLAYER_CONTROL: u32 = 0xf0;
+const PLAYER_CONTROL_FULL_SPEED: u32 = 0x2c;
 /// The `imm32` of the `push` at `e323d`: the flags of the collision query
 /// the ground probe `e30c0` makes down from a biped.
 const RAY_FLAGS: u32 = 0x000e_323e;
@@ -747,7 +752,20 @@ impl BipedHost for BipedCalls {
             airborne_acceleration: f(MATG_AIRBORNE_ACCELERATION),
             stun_movement_penalty: f(MATG_STUN_MOVEMENT_PENALTY),
             stun_jumping_penalty: f(MATG_STUN_JUMPING_PENALTY),
+            // Halo 2's `player_control` block (count at `+0xf0`, elements
+            // at the word after); its first element's multiplier, retail 1.
+            full_speed_multiplier: {
+                let (count, block) = (self.read32(matg + MATG_PLAYER_CONTROL), self.read32(matg + MATG_PLAYER_CONTROL + 4));
+                let multiplier = (count != 0 && block != 0).then(|| f32::from_bits(self.read32(block + PLAYER_CONTROL_FULL_SPEED)));
+                multiplier.filter(|m| m.is_finite() && *m > 0.0).unwrap_or(1.0)
+            },
         })
+    }
+
+    fn step_tick(&self) -> Option<u32> {
+        // The game time record's tick (`+8`), as `sim_melee` reads it.
+        let time = self.read32(points::GAME_TIME.base);
+        (time != 0).then(|| self.read32(time.wrapping_add(8)))
     }
 
     fn step_player_traits(&self, player: u32) -> sim_objects::player_traits::PlayerTraits {

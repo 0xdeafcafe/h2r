@@ -247,6 +247,18 @@ fn a_tick_applies_the_carry_cap_after_the_solve() {
 }
 
 #[test]
+fn the_speed_scale_adds_the_full_speed_ramp_to_the_traits_for_a_player() {
+    let base = Motion { player: true, full_speed: 1.5, ..Motion::default() };
+    // Retail's multiplier is 1: the ramp adds nothing.
+    near(speed_scale(&Motion { full_speed_ramp: 1.0, ..base }), 1.5, 0.0);
+    // A multiplier of 1.25 at the ramp's end adds a quarter; at its start, nothing.
+    near(speed_scale(&Motion { full_speed_multiplier: 1.25, full_speed_ramp: 1.0, ..base }), 1.75, 1e-6);
+    near(speed_scale(&Motion { full_speed_multiplier: 1.25, full_speed_ramp: 0.0, ..base }), 1.5, 0.0);
+    // Not a player: always 1.
+    near(speed_scale(&Motion { player: false, full_speed_multiplier: 1.25, full_speed_ramp: 1.0, ..base }), 1.0, 0.0);
+}
+
+#[test]
 fn crouch_moves_dt_times_the_velocity_toward_its_target() {
     let n = numbers();
     near(crouch_step(&n, 0.2, true), 5.0 / 30.0, 1e-6);

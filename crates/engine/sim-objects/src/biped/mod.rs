@@ -351,6 +351,13 @@ pub trait BipedHost {
         Default::default()
     }
 
+    /// The game's tick number, which the ground carry cap compares with the
+    /// tick its kept anchor was stored on; `None` when the host has no clock
+    /// (the cap then never applies).
+    fn step_tick(&self) -> Option<u32> {
+        None
+    }
+
     /// The velocity of the ground object `object` stands on (Halo 2's
     /// support velocity, `109e00`, the one the jump reads); `None` on static
     /// ground or for a host that does not know it.
@@ -426,6 +433,8 @@ pub(crate) mod fake {
         /// The velocity the fake's ground object has, and the places the
         /// step asked the physics component moved to.
         pub(crate) ground: Option<[f32; 3]>,
+        /// The tick the fake's clock reads.
+        pub(crate) tick: Option<u32>,
         pub(crate) placed: Vec<(u32, [f32; 3])>,
         /// What the fake's `1cbfd0` answers (the bits), and the calls it took
         /// as `[manager, clip, time, speed]`.
@@ -735,6 +744,9 @@ pub(crate) mod fake {
         }
         fn step_player_traits(&self, _: u32) -> crate::player_traits::PlayerTraits {
             self.player_traits
+        }
+        fn step_tick(&self) -> Option<u32> {
+            self.tick
         }
         async fn step_ground_velocity(&mut self, _: u32) -> Option<[f32; 3]> {
             self.ground

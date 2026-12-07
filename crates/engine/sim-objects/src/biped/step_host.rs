@@ -39,7 +39,7 @@ use super::{BipedHost, NONE, core, part, set_core, set_part, set_unit, unit};
 use crate::kinds::biped::tail;
 use crate::movement::{Kind, MovementModel};
 use crate::player_traits::{PlayerInfo, PlayerTraits};
-use crate::steps::{Contact, Contacts, Motion, MovementSteps, StepHost};
+use crate::steps::{Contact, Contacts, GroundCarry, Motion, MovementSteps, StepHost};
 use crate::{BipedPart, ObjectCore, UnitPart};
 
 /// The tick the step's numbers are per ([`Motion`]: 30 Hz).
@@ -403,10 +403,10 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
 /// body, which [`finish`] clears), the root motion and the gravity of
 /// [`prepare`]; and, from the globals' player information and the player's
 /// traits, the air acceleration, a player's stun and jump penalties, its
-/// full-speed factor (the speed trait) and its gravity scale. Left at the
-/// neutral value, each a stated gap ([`crate::steps`] names the fields): the
-/// full-speed ramp (taken as 0, so the factor is the speed trait alone) and
-/// a player's jump cooldown.
+/// full-speed factor (the speed trait, the globals' multiplier, the ramp
+/// taken as reached), its jump cooldown request and its gravity scale; and
+/// the carry cap's start and carried positions with the game tick. The
+/// ramp's timing is a stated gap ([`crate::steps`] names the fields).
 pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motion {
     let flags = unit(host, object, UnitPart::FLAGS);
     let control = unit(host, object, UnitPart::CONTROL_FLAGS);
@@ -435,6 +435,23 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         air_acceleration: prepared.info.map_or(0.0, |i| i.airborne_acceleration),
         stun_penalty: prepared.info.filter(|_| player).map_or(0.0, |i| i.stun_movement_penalty),
         jump_penalty: prepared.info.filter(|_| player).map(|i| i.stun_jumping_penalty),
+        // A player has a jump cooldown (the step keeps its count). The
+        // full-speed ramp is taken as reached (1): its timing, the globals'
+        // seconds to start and to full speed and the decay rate, is a named
+        // gap, so the factor is `(multiplier - 1) + speed`.
+        jump_cooldown: player.then_some(0),
+        full_speed_multiplier: prepared.info.map_or(1.0, |i| i.full_speed_multiplier),
+        full_speed_ramp: 1.0,
+        tick: host.step_tick().unwrap_or(0),
+        // The carry cap's input (`0x820e81e4`): the position the move starts
+        // from, and where the ground carries the biped in the tick (its
+        // velocity over the tick, since this step runs before the move). The
+        // animation vector and the kept one are the step's to add.
+        ground_carry: prepared.pill.map(|_| {
+            let origin = core(host, object, ObjectCore::POSITION);
+            let carried = scale(prepared.ground_velocity.unwrap_or([0.0; 3]), TICK);
+            GroundCarry { origin, moved_to: add(origin, carried), ..GroundCarry::default() }
+        }),
         ..Motion::default()
     }
 }
@@ -672,7 +689,13 @@ mod tests {
     }
 
     const INFO: PlayerInfo =
-        PlayerInfo { run_forward: 6.0, airborne_acceleration: 2.5, stun_movement_penalty: 0.4, stun_jumping_penalty: 0.7 };
+        PlayerInfo {
+            run_forward: 6.0,
+            airborne_acceleration: 2.5,
+            stun_movement_penalty: 0.4,
+            stun_jumping_penalty: 0.7,
+            full_speed_multiplier: 1.25,
+        };
 
     #[test]
     fn a_players_motion_carries_its_traits_and_the_globals_player_information() {
@@ -685,6 +708,45 @@ mod tests {
         assert!(m.player);
         assert_eq!((m.full_speed, m.player_gravity), (1.5, Some(0.5)));
         assert_eq!((m.air_acceleration, m.stun_penalty, m.jump_penalty), (2.5, 0.4, Some(0.7)));
+    }
+
+    #[test]
+    fn a_player_has_a_jump_cooldown_and_the_globals_full_speed_multiplier_at_the_ramps_end() {
+        let (mut f, o) = standing(0.0);
+        set_unit(&mut f, o, UnitPart::PLAYER, Datum(0xe100_0003));
+        f.player_info = Some(INFO);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let m = motion(&f, o, &p);
+        assert_eq!(m.jump_cooldown, Some(0));
+        assert_eq!((m.full_speed_multiplier, m.full_speed_ramp), (1.25, 1.0));
+        // Another biped has no cooldown; with no globals the multiplier is retail's 1.
+        let (mut f, o) = standing(0.0);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let m = motion(&f, o, &p);
+        assert_eq!((m.jump_cooldown, m.full_speed_multiplier), (None, 1.0));
+    }
+
+    #[test]
+    fn the_motion_asks_for_the_carry_cap_from_where_the_biped_starts_and_the_ground_carries_it() {
+        let (mut f, o) = standing(0.0);
+        f.ground = Some([3.0, 0.0, 0.0]);
+        f.tick = Some(40);
+        set_core(&mut f, o, ObjectCore::POSITION, [1.0, 2.0, 0.5]);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let m = motion(&f, o, &p);
+        assert_eq!(m.tick, 40);
+        let c = m.ground_carry.expect("the host asks for the cap");
+        assert_eq!(c.origin, [1.0, 2.0, 0.5]);
+        near(c.moved_to[0], 1.0 + 3.0 / 30.0, 1e-6);
+        assert_eq!((c.moved_to[1], c.moved_to[2]), (2.0, 0.5));
+        // The step adds the animation vector and the kept one itself.
+        assert_eq!((c.anchor, c.anchor_last), ([0.0; 3], [0.0; 3]));
+        // On static ground the move ends where it starts; a host with no clock reads tick 0.
+        let (mut f, o) = standing(0.0);
+        let p = block_on(prepare(&mut f, o)).expect("the fake runs a move");
+        let m = motion(&f, o, &p);
+        let c = m.ground_carry.expect("asked on static ground too");
+        assert_eq!((c.moved_to, m.tick), (c.origin, 0));
     }
 
     #[test]

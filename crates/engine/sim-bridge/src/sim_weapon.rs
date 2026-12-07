@@ -81,6 +81,12 @@ const C103F60: u32 = 0x0010_3f60;
 const C103DD0: u32 = 0x0010_3dd0;
 const C103E60: u32 = 0x0010_3e60;
 const OVERHEAT_EFFECT: u32 = 0x000b_a7f0;
+/// The effect spawn from a descriptor, and the chain point it reads
+/// (`sim_objects::projectile_detonate`'s `SPAWN` and `CHAIN_POINT`): the
+/// melee clang's effect ([`WeaponHost::step_effect_at`]).
+const EFFECT_SPAWN: u32 = 0x0017_5fa0;
+const CHAIN_POINT: u32 = 0x0017_63a0;
+const ONE_BITS: u32 = 0x3f80_0000;
 
 /// Every guest function the typed entry calls that stays lifted. `FIRST`, `OWNER`,
 /// `VALUE_STARTED`, `OVERHEAT_OWNER`, `EFFECT_NEW`, `CHARGE`, `PLAYING`, `STOPPED`, `FLAGGED`, `CAN_FIRE`, `OWNER_FIRE`, `OWNER_SPARE`, `C103B70`, `C102D60`, `C102E10`, `C102F10`, `C103DD0`, `OWNER_SET` and `C1023D0`, `OVERHEAT_STATE`, `STOP`, `FIRE`, `OWNER_TEST`, `OWNER_LINK`, `C103F60`, `C103E60`, `READY`, `DETACHED`, `START`, `ENTRY`, `INPUTS`, `C102100`, `C102FB0` and `OVERHEAT_EFFECT` are typed entries
@@ -90,6 +96,8 @@ pub const GUEST_CALLS: &[u32] = &[
     ANIMATE,
     OVERHEAT_NOTIFY,
     OVERHEAT_TICKS,
+    EFFECT_SPAWN,
+    CHAIN_POINT,
 ];
 
 /// The live host.
@@ -307,6 +315,37 @@ impl WeaponHost for WeaponCalls {
 
     async fn effect_new(&mut self, body: &mut ObjectRecord, object: u32, effect: u32) -> u32 {
         self.0.on(body, "weapon effect new 103a60", GuestCall::new(EFFECT_NEW).eax(object).esi(effect)).await.eax
+    }
+
+    async fn step_effect_at(&mut self, body: &mut ObjectRecord, effect: u32, position: [f32; 3], forward: [f32; 3]) {
+        // The projectile's effect descriptor (`sim_objects::projectile_detonate::sounds`'
+        // chain-point loop): the chain point `1763a0` made from the position
+        // and the forward, then the `0x60`-byte descriptor `175fa0` spawns
+        // from: flags 0 (the effect is not the surface's), the effect at
+        // `+4`, no object, marker or node, the chain point at `+1c`, the
+        // two colours, full intensity and lift. Scratch above the frame
+        // and the callees' own.
+        let (chain, vectors, descriptor) = (self.s(0x400), self.s(0x500), self.s(0x600));
+        let words: Vec<u32> = position.iter().chain(&forward).map(|v| v.to_bits()).collect();
+        self.0.put(vectors, &words);
+        let call = GuestCall::new(CHAIN_POINT).eax(chain).ecx(vectors).edx(vectors + 12).args([0]);
+        self.0.on(body, "weapon clang chain point 1763a0", call).await;
+        let mut d = [0u32; 0x18];
+        d[1] = effect;
+        d[2] = NONE;
+        d[3] = NONE;
+        d[4] = NONE;
+        // `+14` and `+18` are halfwords, both `0xffff`.
+        d[5] = 0x0000_ffff;
+        d[6] = 0x0000_ffff;
+        d[7] = chain;
+        d[8] = 6;
+        d[0x10] = ONE_BITS;
+        d[0x11] = ONE_BITS;
+        d[0x15] = 0xff80_8080;
+        d[0x16] = 0xff80_8080;
+        self.0.put(descriptor, &d);
+        self.0.on(body, "weapon clang effect 175fa0", GuestCall::new(EFFECT_SPAWN).args([descriptor])).await;
     }
 
     async fn effect_stop(&mut self, body: &mut ObjectRecord, effect: u32) {

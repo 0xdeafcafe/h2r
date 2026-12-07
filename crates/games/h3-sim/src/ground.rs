@@ -118,7 +118,11 @@ pub fn full_speed(multiplier: f32, ramp: f32, traits: f32) -> f32 {
 /// multiply): a player's biped takes `(1 − stun × penalty) × full_speed`,
 /// any other 1.
 pub fn speed_scale(m: &Motion) -> f32 {
-    if m.player { (-m.stun).mul_add(m.stun_penalty, 1.0) * m.full_speed } else { 1.0 }
+    if m.player {
+        (-m.stun).mul_add(m.stun_penalty, 1.0) * full_speed(m.full_speed_multiplier, m.full_speed_ramp, m.full_speed)
+    } else {
+        1.0
+    }
 }
 
 /// The slope scale of a direction whose vertical part is `z`

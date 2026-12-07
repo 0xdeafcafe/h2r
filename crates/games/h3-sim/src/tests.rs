@@ -24,6 +24,10 @@ fn damaged(handle: u32) -> H3Object {
         stun_term_bits: 0.25f32.to_bits(),
         hit_stun_ticks: 9,
         stun_penalty_bits: 0.8f32.to_bits(),
+        carry_anchor_bits: [0.5f32.to_bits(), 0, 0.25f32.to_bits()],
+        carry_tick: 77,
+        carry_kept: true,
+        jump_cooldown: 5,
     }
 }
 

@@ -41,11 +41,14 @@ pub struct PlayerTraits {
     pub shield: f32,
     /// Health.
     pub health: f32,
+    /// Shield recharge rate (Halo 3's trait; Halo 2's game variant has no
+    /// such option, so no source sets it and it stays 1).
+    pub recharge_rate: f32,
 }
 
 impl Default for PlayerTraits {
     fn default() -> Self {
-        PlayerTraits { speed: 1.0, gravity: 1.0, damage: 1.0, shield: 1.0, health: 1.0 }
+        PlayerTraits { speed: 1.0, gravity: 1.0, damage: 1.0, shield: 1.0, health: 1.0, recharge_rate: 1.0 }
     }
 }
 
@@ -60,6 +63,7 @@ impl PlayerTraits {
         Scales {
             resistance: (resistance.is_finite() && resistance != 1.0).then_some(resistance),
             shield_cap: (self.shield.is_finite() && self.shield != 1.0).then_some(self.shield),
+            recharge_rate: (self.recharge_rate.is_finite() && self.recharge_rate != 1.0).then_some(self.recharge_rate),
             shield: DIFFICULTY,
             body: DIFFICULTY,
             recharge: DIFFICULTY,
@@ -86,6 +90,9 @@ pub struct PlayerInfo {
     pub stun_movement_penalty: f32,
     /// `stun_jumping_penalty`: `Motion::jump_penalty`.
     pub stun_jumping_penalty: f32,
+    /// `player_control`'s `full_speed_multiplier` (Halo 2's block of the
+    /// same name; retail 1): `Motion::full_speed_multiplier`.
+    pub full_speed_multiplier: f32,
 }
 
 /// Reads the traits of the running game.
@@ -113,6 +120,14 @@ mod tests {
         let s = PlayerTraits::default().scales();
         assert_eq!((s.resistance, s.shield_cap), (None, None));
         assert_eq!((s.shield, s.body, s.recharge), (1.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn a_recharge_rate_trait_reaches_the_scales_and_neutral_does_not() {
+        let t = PlayerTraits { recharge_rate: 2.0, ..PlayerTraits::default() };
+        assert_eq!(t.scales().recharge_rate, Some(2.0));
+        assert_eq!(PlayerTraits::default().scales().recharge_rate, None);
+        assert_eq!(PlayerTraits { recharge_rate: f32::NAN, ..PlayerTraits::default() }.scales().recharge_rate, None);
     }
 
     #[test]

@@ -22,7 +22,7 @@ use crate::{Step, biped, lookup};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST;
 
 /// The section's layout version.
-pub const VERSION: u16 = 5;
+pub const VERSION: u16 = 6;
 
 /// The Halo 3 bipeds', weapons' and units' grenade state.
 #[derive(Debug, Default)]
