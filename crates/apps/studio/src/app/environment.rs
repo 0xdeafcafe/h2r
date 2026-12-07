@@ -456,7 +456,7 @@ pub fn tag_sun(app: &mut App) -> Option<([f32; 3], [f32; 3])> {
 pub fn sun_dir(world: &World, tag: [f32; 3], at: SunAt) -> [f32; 3] {
     match at {
         SunAt::Own => tag,
-        SunAt::Hour(h) => world.sun_at(tag, h).0,
+        SunAt::Hour(h) => native_render::sky_bodies::sun_at(world, tag, h).0,
         SunAt::Angles(a) => dir_of(a),
     }
 }
@@ -465,7 +465,7 @@ pub fn sun_dir(world: &World, tag: [f32; 3], at: SunAt) -> [f32; 3] {
 /// that is within [`PATH_SNAP_DEGREES`]; `None` off the day's path (and
 /// on a fixed world, whose sun never moves, for any sun but the tag's).
 pub fn hour_on_path(world: &World, tag: [f32; 3], dir: [f32; 3]) -> Option<f32> {
-    let off = |h: f32| degrees_between(world.sun_at(tag, h).0, dir);
+    let off = |h: f32| degrees_between(native_render::sky_bodies::sun_at(world, tag, h).0, dir);
     // Every five minutes, then a third of a minute about the best.
     let mut best = (0.0f32, f32::MAX);
     for i in 0..288 {
@@ -549,18 +549,20 @@ pub fn preview(world: &World, night: &Night, tag: [f32; 3], at: SunAt, strength:
     if at == SunAt::Own && cover.is_none() && (strength - 1.0).abs() < 1e-6 {
         return None;
     }
-    let (sun, visible, moon) = match at {
-        SunAt::Own => (tag, 1.0, None),
+    // Under the 3D sky with a ring, the ring's day carries the sun and turns
+    // the bodies (`sky_bodies::sun_at`), as in game.
+    let (sun, visible, moon, hours) = match at {
+        SunAt::Own => (tag, 1.0, None, None),
         SunAt::Hour(h) => {
-            let (s, v) = world.sun_at(tag, h);
-            (s, v, world.moon_at(tag, h, night.offset))
+            let (s, v) = native_render::sky_bodies::sun_at(world, tag, h);
+            (s, v, native_render::sky_bodies::moon_at(world, tag, h, night.offset), Some(h))
         }
         SunAt::Angles(a) => {
             let s = dir_of(a);
-            (s, 1.0, Some(s.map(|c| -c)))
+            (s, 1.0, Some(s.map(|c| -c)), None)
         }
     };
-    let visible = native_render::sky_bodies::eclipse(sun, visible);
+    let visible = native_render::sky_bodies::eclipse(sun, visible, hours);
     let light = day_cycle::light_of(sun, visible, moon, night, night.strength_on(world));
     let elevation = day_cycle::angles(sun).1.to_degrees();
     let tag_elevation = day_cycle::angles(tag).1.to_degrees();

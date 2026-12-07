@@ -134,7 +134,7 @@ pub fn json(app: &App) -> Value {
             let (size, dist, tilt) = b.ranges();
             let mut v = b.json();
             v["index"] = json!(i);
-            v["ranges"] = json!({"size": size, "distance_km": dist, "tilt": tilt});
+            v["ranges"] = json!({"size": size, "distance_km": dist, "radius_km": b.radius_range(), "tilt": tilt});
             v
         })
         .collect();
