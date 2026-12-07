@@ -34,6 +34,12 @@ pub(super) struct Section {
     /// guest's `0x0003e380` that would load it does not run.
     node_map: Vec<u8>,
     parts: Vec<(u8, u32, u8)>,
+    /// Each of [`Self::parts`]' shader tag's name, in its order: a part
+    /// whose shader the map's cloud item lists as a painted cloud layer
+    /// draws nothing while the volumetric layer draws
+    /// (`frame_types::sky_clouds::hides_now`; docs/engine/native-render/
+    /// post/clouds.md, "The painted clouds").
+    shader_names: Vec<String>,
     /// The section's parts whose material is a stored Halo 3 shader: they
     /// draw through the family's sky stage (`native_render::h3::objects::
     /// SkyStage`; docs/games/h3/objects.md, "The sky"), not layer 15.
@@ -97,6 +103,19 @@ fn sky_part(p: &tags::geometry::Part) -> bool {
     p.kind == SKY_PART_KIND && p.material != u16::MAX && p.index_count != 0
 }
 
+/// The name of tag `id` in `map` (matched by tag index, the datum's low
+/// half, as `tags::material::Material::uses` does), empty when the map
+/// names it not.
+fn tag_name(map: &NativeMap, id: TagId) -> String {
+    map.tags().iter().find(|t| t.id.0 & 0xffff == id.0 & 0xffff).and_then(|t| t.name.clone()).unwrap_or_default()
+}
+
+/// The parts of `section` the sky draws this frame: each but those whose
+/// shader `hidden` names (a painted cloud layer under the volumetric one).
+fn drawn_parts<'s>(section: &'s Section, hidden: impl Fn(&str) -> bool) -> impl Iterator<Item = &'s (u8, u32, u8)> {
+    section.parts.iter().zip(&section.shader_names).filter(move |(_, name)| !hidden(name.as_str())).map(|(part, _)| part)
+}
+
 pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queue: &wgpu::Queue,
     lit: &mut Option<LitObjects>, h3: &mut Option<native_render::h3::objects::H3Objects>) -> Result<Vec<Section>, String> {
     let (mut cpu, _, geo) = load_model(opened, mode).map_err(|e| e.to_string())?;
@@ -107,6 +126,7 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
         let loaded = geo.sections.get(section).ok_or("sky section outside model")?;
         let geometry = &loaded.geometry;
         let mut parts = Vec::new();
+        let mut shader_names = Vec::new();
         for (i, p) in geometry.parts.iter().enumerate() {
             if !sky_part(p) { continue; }
             let shader = geo.materials.get(usize::from(p.material)).ok_or("sky part material")?.shader.id;
@@ -117,12 +137,13 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
             let Some(layer) = material.layers.iter().find(|l| l.lod == 0 && l.layer == usize::from(LAYER)) else { continue };
             parts.push((u8::try_from(i).map_err(|_| "sky part index")?, shader.0,
                 u8::try_from(layer.passes.len()).map_err(|_| "sky pass count")?));
+            shader_names.push(tag_name(&opened.map, shader));
         }
         let index = u16::try_from(section).map_err(|_| "sky section index")?;
         let h3_parts: Vec<u8> = cpu.h3.iter().filter(|p| p.section == index).map(|p| p.part).collect();
         drawn_h3.extend(h3_parts.iter().map(|&p| (index, p)));
         if !parts.is_empty() || !h3_parts.is_empty() {
-            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, h3: h3_parts });
+            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, shader_names, h3: h3_parts });
         }
     }
     // The Halo 3 parts of the sections drawn, uploaded to the family's
@@ -254,7 +275,7 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
                 return;
             }
         };
-        for &(part, shader, passes) in &section.parts {
+        for &(part, shader, passes) in drawn_parts(section, frame_types::sky_clouds::hides_now) {
             for pass in 0..passes {
                 builder.push_layer_item(LayerItem {
                     slot, owner: LayerOwner::Object(InstanceKey(mode.0)),
@@ -412,6 +433,30 @@ mod tests {
         assert!(halo1_sky(Some(r"halo3\levels\multi\guardian\sky\guardian")), "halo 3 draws its sky under its own atmosphere");
         assert!(!halo1_sky(Some("halo1")));
         assert!(!halo1_sky(None));
+    }
+
+    /// A part whose shader is hidden draws nothing; the others draw in
+    /// their order. Coagulation's sky (`h2 tags coagulation`): the cloud
+    /// cover is its own `two_alpha_clouds` shader beside the stars dome,
+    /// the ring, the fog band, the glow and the moons.
+    #[test]
+    fn a_hidden_painted_cloud_part_is_left_out_of_the_skys_draws() {
+        let root = r"scenarios\skies\multi\halo\coagulation\shaders\";
+        let names = ["coag_ring", "coag_fogband", "coag_stars", "coag_cloudcover", "coag_moon"];
+        let section = Section {
+            index: 0,
+            node_map: Vec::new(),
+            parts: (0..5u8).map(|i| (i, 0xe000_0000 | u32::from(i), 1)).collect(),
+            shader_names: names.iter().map(|n| format!("{root}{n}")).collect(),
+            h3: Vec::new(),
+        };
+        let painted = vec![format!("{root}coag_cloudcover")];
+        let drawn: Vec<u8> = drawn_parts(&section, |n| frame_types::sky_clouds::hides(true, true, &painted, n)).map(|p| p.0).collect();
+        assert_eq!(drawn, [0, 1, 2, 4], "the cloud cover alone is left out");
+        let both: Vec<u8> = drawn_parts(&section, |n| frame_types::sky_clouds::hides(true, false, &painted, n)).map(|p| p.0).collect();
+        assert_eq!(both, [0, 1, 2, 3, 4], "toggle off: both sets draw");
+        let none: Vec<u8> = drawn_parts(&section, |n| frame_types::sky_clouds::hides(false, true, &painted, n)).map(|p| p.0).collect();
+        assert_eq!(none, [0, 1, 2, 3, 4], "no volumetric layer: the painted clouds draw");
     }
 
     /// `0x0004c690` draws a sky's transparent parts alone: kinds 0, 1 and

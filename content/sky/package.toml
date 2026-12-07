@@ -10,13 +10,39 @@ notes = "Tuned by eye per level; an experiment (docs/engine/native-render/post/c
 
 # A map takes the last item whose `maps` name it; a map no item takes draws
 # no clouds. Each file is a `sky-clouds` document
-# (frame_types::sky_clouds::SkyClouds).
+# (frame_types::sky_clouds::SkyClouds); its `painted_clouds` names the sky
+# model's painted cloud layers it replaces (clouds.md, "The painted clouds").
+# Delta Tap is in none: its clouds are painted into the dome picture itself
+# (`sanc_sky`, `overhead`), so they cannot be hidden and the painted sky
+# keeps them alone.
 
-# Open multiplayer skies: fair-weather cumulus well above the play space.
+# Open multiplayer skies: a high, very thin deck in place of the painted
+# cloud cover (Coagulation and Beaver Creek share the sky model).
 [[item]]
 kind = "sky-clouds"
 source = "multiplayer.clouds.yaml"
-maps = ["ascension", "coagulation", "burial_mounds", "zanzibar", "headlong", "beavercreek", "dune", "deltatap", "containment", "terminal"]
+maps = ["ascension", "coagulation", "burial_mounds", "zanzibar", "headlong", "beavercreek", "dune", "containment", "terminal"]
+
+# Each map whose painted clouds differ: its own thin deck in their place.
+[[item]]
+kind = "sky-clouds"
+source = "zanzibar.clouds.yaml"
+maps = ["zanzibar", "dune"]
+
+[[item]]
+kind = "sky-clouds"
+source = "headlong.clouds.yaml"
+maps = ["headlong"]
+
+[[item]]
+kind = "sky-clouds"
+source = "burial_mounds.clouds.yaml"
+maps = ["burial_mounds"]
+
+[[item]]
+kind = "sky-clouds"
+source = "containment.clouds.yaml"
+maps = ["containment"]
 
 # Ascension stands on a tower in the sky: the layer sits under and around it.
 [[item]]
