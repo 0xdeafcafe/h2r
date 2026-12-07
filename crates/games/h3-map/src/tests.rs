@@ -332,3 +332,30 @@ fn disc_every_guardian_page_decompresses_to_its_recorded_size() {
     eprintln!("{} pages, {deflated} deflated", play.pages.len());
     assert!(deflated > 0);
 }
+
+#[test]
+fn only_the_maps_whose_header_says_multiplayer_are_multiplayer() {
+    let m = |stem: &str, kind: std::result::Result<MapType, String>| disc::DiscMap { stem: stem.into(), kind };
+    let maps = [
+        m("010_jungle", Ok(MapType::Campaign)),
+        m("campaign", Ok(MapType::SinglePlayerShared)),
+        m("chill", Ok(MapType::Multiplayer)),
+        m("broken", Err("no head/foot tags".into())),
+        m("guardian", Ok(MapType::Multiplayer)),
+        m("mainmenu", Ok(MapType::MainMenu)),
+        m("shared", Ok(MapType::Shared)),
+    ];
+    assert_eq!(disc::multiplayer(&maps), ["chill", "guardian"]);
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_has_the_eleven_multiplayer_maps() {
+    let Some(img) = image() else { return };
+    let maps = disc::multiplayer_maps(img).unwrap();
+    let want = [
+        "chill", "construct", "cyberdyne", "deadlock", "guardian", "isolation", "riverworld", "salvation", "shrine",
+        "snowbound", "zanzibar",
+    ];
+    assert_eq!(maps, want);
+}
