@@ -472,6 +472,7 @@ pub fn stats(app: &mut App, _p: &P) -> Reply {
         Some(scene) => scene_stats(scene),
         None => json!({ "scene": false }),
     };
+    out["gameplay_overlay"] = app.gameplay_frame_stats().unwrap_or(Value::Null);
     out["native"] = native_stats(app);
     out["halo1"] = super::h1_shaders::stats(app);
     Ok(out)
