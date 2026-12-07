@@ -436,7 +436,11 @@ impl Play {
     }
 
     pub(super) fn finish_playtest(&mut self, app: &mut App) {
-        if self.paused {
+        // The live view's held start stays held: only Run mission or Start
+        // round (`App::world_release`) runs it. Resumed here, a
+        // multiplayer level ran its round to the end and the engine went
+        // to the main menu (docs/apps/studio/game-view.md, "Held until Full").
+        if self.paused && !app.pairing.held {
             if let Some(why) = self.controls().resume {
                 self.waiting = Waiting::Idle;
                 app.error(why);

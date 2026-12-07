@@ -609,12 +609,12 @@ impl App {
                 if !self.link_paired()
                     && let Some(why) = self.pairing.start_failure.as_deref()
                 {
-                    return State::Error(Failure::new("The game did not start", why).fix(Fix::StartGame));
+                    return State::Error(Failure::new("The live view did not start", why).fix(Fix::StartGame));
                 }
                 if let Some(own) = self.pairing.link.as_deref().and_then(|l| l.own.as_ref())
                     && !own.running
                 {
-                    return State::Loading(Loading::step(format!("Starting {}\u{2026}", own.level)));
+                    return State::Loading(Loading::step(crate::play::preparing(&own.level)));
                 }
                 match self.pairing.link.as_deref().map(|l| &l.state) {
                     Some(crate::play::LinkState::Connecting) => {

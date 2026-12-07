@@ -69,8 +69,8 @@ pub fn shown(asked: Source, at: &GameAt, own: bool) -> Shown {
     match (asked, at) {
         (Source::Draft, _) => draft(None, false),
         (Source::Game, GameAt::Here) => Shown { source: Source::Game, why: None, bring: false },
-        (Source::Game, GameAt::Nowhere) => draft(Some("No game is paired".into()), false),
-        (Source::Game, GameAt::Elsewhere(map)) => draft(Some(format!("Game is on {map}")), own),
+        (Source::Game, GameAt::Nowhere) => draft(Some("No live view".into()), false),
+        (Source::Game, GameAt::Elsewhere(map)) => draft(Some(format!("The live view is on {map}")), own),
     }
 }
 
@@ -110,6 +110,15 @@ impl super::App {
         if (paired && !own) || (own && (!ours || !self.pairing.held)) {
             return;
         }
+        self.world_live_restart();
+    }
+
+    /// Start the live view of the open level again, held: **Start again**
+    /// after a failure, and the follow when Studio's own engine left the
+    /// level for its main menu (`Play::follow_open_map`). One start per
+    /// call; nothing calls it again on its own after a start that fails.
+    pub fn world_live_restart(&mut self) {
+        let Some(map) = self.session.map_name().map(str::to_owned) else { return };
         self.pairing.auto_live = Some(map);
         self.pairing.hold_next = true;
         self.pairing.start_failure = None;
@@ -201,7 +210,7 @@ mod tests {
         let there = GameAt::Elsewhere("ascension".into());
         let own = shown(Source::Game, &there, true);
         assert_eq!((own.source, own.bring), (Source::Draft, true));
-        assert_eq!(own.why.as_deref(), Some("Game is on ascension"));
+        assert_eq!(own.why.as_deref(), Some("The live view is on ascension"));
         assert!(!shown(Source::Game, &there, false).bring, "a game Studio did not start is not moved");
     }
 

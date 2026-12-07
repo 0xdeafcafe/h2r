@@ -37,7 +37,7 @@ fn live_with_no_game_starts_the_own_game_once_and_shows_it_starting() {
     app.world_live_wanted();
     assert!(app.pairing.requests.is_empty());
     let state = app.panel_state(Panel::Game);
-    assert_eq!((state.kind(), state.text()), (Kind::Loading, format!("Starting {level}\u{2026}").as_str()));
+    assert_eq!((state.kind(), state.text()), (Kind::Loading, format!("Preparing the live view of {level}\u{2026}").as_str()));
 
     // A failure shows its reason, and is not retried until the level changes.
     view.own = None;
@@ -46,7 +46,7 @@ fn live_with_no_game_starts_the_own_game_once_and_shows_it_starting() {
     app.world_live_wanted();
     assert!(app.pairing.requests.is_empty());
     let state = app.panel_state(Panel::Game);
-    assert_eq!((state.kind(), state.text()), (Kind::Error, "The game did not start"));
+    assert_eq!((state.kind(), state.text()), (Kind::Error, "The live view did not start"));
 
     // A held preview may switch maps; a test stays where it is running.
     app.pairing.held = true;
