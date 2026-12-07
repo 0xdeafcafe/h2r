@@ -573,7 +573,7 @@ the settled frames, and the written frame can be cropped and annotated:
 A target (`studio::script`) is a point `x,y`, a window `win:<name>`
 (`win:###inspector`, `win:##Menu`, `win:##Tooltip`, `win:##Combo`,
 `win:##Popup`), or a widget by label, `[<window>>]<label>[#n]` (`View`,
-`Rotate (E)`, `##setting-2`, `###playlists-entries>Edit#0`), each optionally
+`Rotate (E)`, `##setting-2`, `###playlists-entries>###playlist-entry-edit#0`), each optionally
 `@dx,dy` from its top left rather than its centre. Widgets are found by
 label through Dear ImGui's test-engine hooks (`studio::probe`; the
 `test-engine` feature of `dear-imgui-rs`): `ItemAdd` gives each item's

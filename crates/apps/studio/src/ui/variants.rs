@@ -2,8 +2,13 @@
 //! outliner's place), the open variant's settings pages (the centre) and
 //! its actions, findings and changes from the defaults (the inspector).
 //! Everything goes back to [`App`] as [`Action`]s.
+//!
+//! The variants are painted rows, the settings pages are one row of tabs
+//! with one page under it, a setting is the control its kind asks for (a
+//! switch, a bar over its span, segments for a short choice, a list for
+//! a long one) and the commands are icons.
 
-use crate::ui::controls;
+use crate::ui::controls::{self, Mark, ToolItem};
 use std::path::PathBuf;
 
 use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, Ui};
@@ -16,7 +21,7 @@ use variants::{GameType, GameVariant, SettingId, VariantEditor};
 use crate::app::{Action, App, rules_edit};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
-use crate::theme::{self, Fonts, icon};
+use crate::theme::{self, Fonts, ValueBar, icon};
 
 /// Which script a record names, and the editor's open script it may be:
 /// what [`VariantsUi::script`] is looked up for.
@@ -46,6 +51,8 @@ pub struct VariantsUi {
     /// Open only the settings pages whose title contains this, once (the
     /// headless screenshots' `--page`).
     pub only_page: Option<String>,
+    /// The settings page shown, an index into the open type's pages.
+    page: usize,
 }
 
 impl Default for VariantsUi {
@@ -60,6 +67,7 @@ impl Default for VariantsUi {
             suggest: Vec::new(),
             suggest_for: None,
             only_page: None,
+            page: 0,
         }
     }
 }
@@ -84,8 +92,110 @@ impl VariantsUi {
     }
 }
 
-fn label_of(v: &GameVariant) -> String {
-    format!("{}  ({})", strip_icon(&v.name()), v.game_type().label())
+/// One variant as a painted row: its glyph, its name and its game type
+/// at the right. Whether it was clicked.
+fn variant_row(ui: &Ui, glyph: &'static str, v: &GameVariant, id: &str, on: bool) -> bool {
+    let width = ui.content_region_avail()[0];
+    let height = theme::control_h();
+    let (clicked, hovered, held) = theme::press_box(ui, &format!("###{id}"), [width, height]);
+    let [x, y] = ui.item_rect_min();
+    let dl = theme::paint();
+    theme::paint_face(&dl, [x, y], [x + width, y + height], theme::Face::Bare, theme::Press { selected: on, hovered, held });
+    controls::paint_mark(ui, &dl, Mark::Font(glyph), [x + 16.0, y + height * 0.5], theme::DIM);
+    let kind = v.game_type().label();
+    let kw = theme::caption_width(ui, &kind);
+    theme::caption_text(
+        ui,
+        &dl,
+        [x + width - 8.0 - kw, y + ((height - theme::CAPTION_SIZE) * 0.5).round()],
+        theme::DIM,
+        &kind,
+    );
+    let name = theme::fit(ui, &strip_icon(&v.name()), (width - 32.0 - 16.0 - kw).max(16.0));
+    dl.add_text([x + 32.0, y + ((height - ui.text_line_height()) * 0.5).round()], theme::TEXT, &name);
+    drop(dl);
+    theme::nav_ring(ui);
+    clicked
+}
+
+/// Where each line of tabs `widths` wide breaks within `avail`, a line
+/// of one taking a tab from the line before it (a lone tab has no bar).
+fn wrap_lines(widths: &[f32], avail: f32, gap: f32) -> Vec<std::ops::Range<usize>> {
+    let mut lines = Vec::new();
+    let (mut start, mut used) = (0, 0.0);
+    for (i, w) in widths.iter().enumerate() {
+        let next = if i == start { *w } else { used + gap + *w };
+        if i > start && next > avail {
+            lines.push(start..i);
+            start = i;
+            used = *w;
+        } else {
+            used = next;
+        }
+    }
+    if start < widths.len() {
+        lines.push(start..widths.len());
+    }
+    if let [.., prev, last] = lines.as_mut_slice()
+        && last.len() == 1
+        && prev.len() > 2
+    {
+        prev.end -= 1;
+        last.start -= 1;
+    }
+    lines
+}
+
+/// The settings pages as rows of tabs; the page picked.
+fn page_tabs(ui: &Ui, titles: &[String], selected: usize) -> Option<usize> {
+    let widths: Vec<f32> = titles.iter().map(|t| theme::tab_width(ui, t, None)).collect();
+    let mut picked = None;
+    for (n, line) in wrap_lines(&widths, ui.content_region_avail()[0], theme::SEGMENT_GAP).into_iter().enumerate() {
+        let shown: Vec<&str> = titles[line.clone()].iter().map(String::as_str).collect();
+        let at = if line.contains(&selected) { selected - line.start } else { usize::MAX };
+        if let Some(i) = controls::segmented(ui, &shown, &format!("variant-page-{n}"), at) {
+            picked = Some(line.start + i);
+        }
+    }
+    picked
+}
+
+/// Whether a choice reads as segments: a few short names. A longer one is
+/// a list.
+fn use_segments(labels: &[String]) -> bool {
+    (2..=8).contains(&labels.len()) && labels.iter().map(|l| l.chars().count()).sum::<usize>() <= 36
+}
+
+/// The span a whole-number setting's bar runs over: its kind's own for a
+/// byte, else from nothing to a generous top (four times the default, at
+/// least 1000) that moves only when the value is already past it.
+fn bar_span(kind: Kind, value: i32, default: i32) -> (i32, i32) {
+    let (kind_lo, kind_hi) = match kind {
+        Kind::U8 => return (0, 255),
+        Kind::I16 => (i32::from(i16::MIN), i32::from(i16::MAX)),
+        _ => (i32::MIN, i32::MAX),
+    };
+    let hi = default.saturating_abs().saturating_mul(4).max(1000).max(value);
+    let lo = value.min(default).min(0);
+    (lo.max(kind_lo), hi.min(kind_hi))
+}
+
+/// A choice of short names as segments, else a list: the index picked.
+fn choice(ui: &Ui, id: &str, labels: &[String], at: Option<usize>, width: f32) -> Option<usize> {
+    if use_segments(labels) {
+        let shown: Vec<&str> = labels.iter().map(String::as_str).collect();
+        return controls::segmented(ui, &shown, id, at.unwrap_or(usize::MAX));
+    }
+    let preview = at.map_or("not offered", |i| labels[i].as_str());
+    let mut out = None;
+    if let Some(_c) = theme::combo(ui, &format!("##{id}"), preview, width) {
+        for (i, label) in labels.iter().enumerate() {
+            if ui.selectable_config(label).selected(at == Some(i)).build() && at != Some(i) {
+                out = Some(i);
+            }
+        }
+    }
+    out
 }
 
 /// The list: New, then the saves, then the built-ins.
@@ -108,10 +218,10 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
         }
     }
     ui.same_line();
-    if ui.button(format!("{} New", icon::PLUS)) {
+    let new = ToolItem::new(Mark::Font(icon::PLUS), "variant-new", "A new variant of this game type with its defaults");
+    if controls::icon_tool(ui, &new) {
         actions.push(Action::NewVariant(st.new_type));
     }
-    ui.set_item_tooltip("A new variant of this game type with its defaults");
     if let Some(_c) = theme::combo(ui, "##new-script", &format!("{} New from script...", icon::PLUS), ui.content_region_avail()[0]) {
         for (label, source) in rules_edit::starters() {
             if ui.selectable(&label) {
@@ -138,12 +248,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
         for (i, s) in e.saved().iter().enumerate() {
             let origin = Origin::Saved(s.dir.clone());
             let on = open.as_ref() == Some(&origin);
-            let text = format!(
-                "{}  {}##saved-{i}",
-                icon::FILE,
-                label_of(&s.contents.variant)
-            );
-            if ui.selectable_config(text).selected(on).build() && !on {
+            if variant_row(ui, icon::FILE, &s.contents.variant, &format!("saved-{i}"), on) && !on {
                 actions.push(Action::OpenVariant(origin));
             }
             ui.set_item_tooltip(&s.save_name);
@@ -156,8 +261,7 @@ pub fn list(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions: &mu
         for (i, v) in e.builtins().iter().enumerate() {
             let origin = Origin::Builtin(i);
             let on = open.as_ref() == Some(&origin);
-            let text = format!("{}  {}##builtin-{i}", icon::DISC, label_of(v));
-            if ui.selectable_config(text).selected(on).build() && !on {
+            if variant_row(ui, icon::DISC, v, &format!("builtin-{i}"), on) && !on {
                 actions.push(Action::OpenVariant(origin));
             }
             ui.set_item_tooltip("Built-in: read-only; copy it to edit");
@@ -204,7 +308,8 @@ pub fn settings(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions:
             .build();
         clip_name(&mut st.copy_name);
         ui.same_line();
-        if ui.button(format!("{} Copy", icon::COPY)) {
+        let copy = ToolItem::new(Mark::Font(icon::COPY), "variant-copy", "Copy it under the name typed, to edit the copy");
+        if controls::icon_tool(ui, &copy) {
             actions.push(Action::CopyBuiltin(st.copy_name.clone()));
         }
     } else {
@@ -221,6 +326,19 @@ pub fn settings(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions:
     ui.separator();
 
     let defaults = e.schema().new_variant(ty);
+    // The pages as tabs, outside the read-only grey so a built-in can be
+    // read page by page.
+    let pages = e.schema().pages_for(ty);
+    if let Some(only) = st.only_page.take()
+        && let Some(i) = pages.iter().position(|p| p.title.contains(only.as_str()))
+    {
+        st.page = i;
+    }
+    st.page = st.page.min(pages.len().saturating_sub(1));
+    let titles: Vec<String> = pages.iter().map(|p| p.title.clone()).collect();
+    if let Some(i) = page_tabs(ui, &titles, st.page) {
+        st.page = i;
+    }
     // The script the record names, when this editor has it.
     let prefix = e.script_prefix();
     let script = prefix.and_then(|p| st.script_for(app, p).map(|ir| script_view(ir, v)));
@@ -228,39 +346,30 @@ pub fn settings(ui: &Ui, app: &App, st: &mut VariantsUi, fonts: &Fonts, actions:
         .as_ref()
         .map_or(&[], |s| s.marked_settings.as_slice());
     let disabled = ui.begin_disabled_with_cond(read_only);
-    let only = st.only_page.take();
     {
         if let Some(prefix) = prefix {
             script_section(ui, prefix, script.as_ref(), actions);
         }
-        for page in e.schema().pages_for(ty) {
-            if let Some(only) = &only {
-                ui.set_next_item_open(page.title.contains(only.as_str()));
-            }
-            if !theme::fold(ui, format!("{}##page-{}", page.title, page.id), true) {
-                continue;
-            }
+        if let Some(page) = pages.get(st.page) {
             let flags = TableFlags::ROW_BG | TableFlags::BORDERS_INNER_V;
-            let Some(_t) = ui.begin_table_with_flags(format!("##page-table-{}", page.id), 2, flags)
-            else {
-                continue;
-            };
-            ui.table_setup_column(
-                "Setting",
-                TableColumnFlags::NONE,
-                Some(TableColumnWidth::Fixed(230.0)),
-            );
-            ui.table_setup_column(
-                "Value",
-                TableColumnFlags::NONE,
-                Some(TableColumnWidth::Stretch(1.0)),
-            );
-            for id in &page.settings {
-                ui.table_next_row();
-                ui.table_next_column();
-                let quick = marked.contains(id);
-                if let Some(x) = setting_row(ui, e, *id, v, &defaults, fonts, quick) {
-                    actions.push(Action::SetSetting(*id, x));
+            if let Some(_t) = ui.begin_table_with_flags(format!("##page-table-{}", page.id), 2, flags) {
+                ui.table_setup_column(
+                    "Setting",
+                    TableColumnFlags::NONE,
+                    Some(TableColumnWidth::Fixed(230.0)),
+                );
+                ui.table_setup_column(
+                    "Value",
+                    TableColumnFlags::NONE,
+                    Some(TableColumnWidth::Stretch(1.0)),
+                );
+                for id in &page.settings {
+                    ui.table_next_row();
+                    ui.table_next_column();
+                    let quick = marked.contains(id);
+                    if let Some(x) = setting_row(ui, e, *id, v, &defaults, fonts, quick) {
+                        actions.push(Action::SetSetting(*id, x));
+                    }
                 }
             }
         }
@@ -354,34 +463,24 @@ fn script_section(ui: &Ui, prefix: [u8; 8], view: Option<&ScriptView>, actions: 
 
 /// One option's widget; the new value when the user changed it.
 fn option_row(ui: &Ui, o: &OptionView) -> Option<i32> {
-    ui.set_next_item_width(-1.0);
-    let wid = format!("##script-option-{}", o.index);
+    let sid = format!("script-option-{}", o.index);
     match &o.kind {
         OptionKind::Bool => {
-            let mut on = o.value != 0;
-            theme::checkbox(ui, &wid, &mut on).then_some(i32::from(on))
+            let on = o.value != 0;
+            controls::switch(ui, "", &sid, on).then_some(i32::from(!on))
         }
         OptionKind::Int { lo, hi } => {
-            let mut x = o.value;
-            ui.slider_i32(&wid, &mut x, *lo, *hi)
-                .then_some(x.clamp(*lo, *hi))
+            let mut x = o.value as f32;
+            let bar = ValueBar { label: "", lo: *lo as f32, hi: *hi as f32, decimals: 0, unit: "" };
+            let width = ui.content_region_avail()[0].clamp(120.0, 220.0);
+            controls::value_bar(ui, &format!("##{sid}"), &mut x, width, bar)
+                .then(|| (x.round() as i32).clamp(*lo, *hi))
+                .filter(|n| *n != o.value)
         }
         OptionKind::Enum { lo, values } => {
-            let mut out = None;
-            if let Some(_c) = theme::combo(ui, &wid, &o.text(o.value), ui.content_region_avail()[0]) {
-                for (i, name) in values.iter().enumerate() {
-                    let value = lo + i as i32;
-                    if ui
-                        .selectable_config(name)
-                        .selected(value == o.value)
-                        .build()
-                        && value != o.value
-                    {
-                        out = Some(value);
-                    }
-                }
-            }
-            out
+            let at = usize::try_from(o.value - lo).ok().filter(|i| *i < values.len());
+            let width = ui.content_region_avail()[0];
+            choice(ui, &sid, values, at, width).map(|i| lo + i as i32).filter(|v| *v != o.value)
         }
     }
 }
@@ -479,11 +578,13 @@ fn more_options(ui: &Ui, v: &GameVariant) -> Option<Action> {
         ui.text(label);
         ui.set_item_tooltip(tip);
         ui.table_next_column();
-        ui.set_next_item_width(-1.0);
-        let mut x = value;
-        if ui.slider_i32(id, &mut x, i32::from(range.0), i32::from(range.1)) {
-            let x = x.clamp(range.0.into(), range.1.into());
-            out = Some(Action::SetVariantRow(row.into(), x));
+        let mut x = value as f32;
+        let bar = ValueBar { label: "", lo: f32::from(range.0), hi: f32::from(range.1), decimals: 0, unit: "%" };
+        if controls::value_bar(ui, id, &mut x, 200.0, bar) {
+            let x = (x.round() as i32).clamp(range.0.into(), range.1.into());
+            if x != value {
+                out = Some(Action::SetVariantRow(row.into(), x));
+            }
         }
     }
     ui.table_next_row();
@@ -494,11 +595,11 @@ fn more_options(ui: &Ui, v: &GameVariant) -> Option<Action> {
         "Grenades never run out: everyone keeps at least four of each",
     );
     ui.table_next_column();
-    let mut on = now.unlimited_grenades;
-    if theme::checkbox(ui, "##ext-grenades", &mut on) {
+    let on = now.unlimited_grenades;
+    if controls::switch(ui, "", "ext-grenades", on) {
         out = Some(Action::SetVariantRow(
             "unlimited_grenades".into(),
-            i32::from(on),
+            i32::from(!on),
         ));
     }
     let teams = team_count_row(ui, v);
@@ -569,21 +670,16 @@ fn team_count_row(ui: &Ui, v: &GameVariant) -> Option<i32> {
         "How many teams a team game makes, at most the map's",
     );
     ui.table_next_column();
-    ui.set_next_item_width(-1.0);
     let now = v.get(record::TEAM_COUNT).unwrap_or(0);
-    let label = |t: i32| match t {
-        0 => "Map default".to_string(),
-        t => t.to_string(),
-    };
-    let mut out = None;
-    if let Some(_c) = theme::combo(ui, "##team-count", &label(now), 160.0) {
-        for t in record::TEAM_COUNTS {
-            if ui.selectable_config(label(t)).selected(t == now).build() && t != now {
-                out = Some(t);
-            }
-        }
-    }
-    out
+    let labels: Vec<String> = record::TEAM_COUNTS
+        .iter()
+        .map(|t| if *t == 0 { "Map default".to_owned() } else { t.to_string() })
+        .collect();
+    let at = record::TEAM_COUNTS.iter().position(|t| *t == now);
+    let width = ui.content_region_avail()[0];
+    choice(ui, "team-count", &labels, at, width)
+        .map(|i| record::TEAM_COUNTS[i])
+        .filter(|t| *t != now)
 }
 
 /// Keeps a typed name within the record's limit.
@@ -638,50 +734,38 @@ fn setting_row(
         ui.set_item_tooltip("Marked by the script: shown in the lobby's Quick Options");
     }
     ui.table_next_column();
-    ui.set_next_item_width(-1.0);
-    let wid = format!("##setting-{}", id.0);
+    let sid = format!("setting-{}", id.0);
     match def.filter(|d| !d.choices.is_empty()) {
         Some(d) => {
-            let shown = if d.choices.iter().any(|c| c.value == value) {
-                e.value_text(id, value)
-            } else {
-                format!("{value} (not offered)")
-            };
-            let mut out = None;
-            if let Some(_c) = theme::combo(ui, &wid, &shown, ui.content_region_avail()[0]) {
-                for c in &d.choices {
-                    // Ours: the game plays it; its own editor shows it too
-                    // under h2recomp (docs/extensions/game/game-options.md).
-                    let label = if c.ours {
-                        format!("{}  (h2recomp)", c.label)
-                    } else {
-                        c.label.clone()
-                    };
-                    if ui
-                        .selectable_config(&label)
-                        .selected(c.value == value)
-                        .build()
-                        && c.value != value
-                    {
-                        out = Some(c.value);
-                    }
-                }
+            // Ours: the game plays it; its own editor shows it too under
+            // h2recomp (docs/extensions/game/game-options.md).
+            let labels: Vec<String> = d
+                .choices
+                .iter()
+                .map(|c| if c.ours { format!("{}  (h2recomp)", c.label) } else { c.label.clone() })
+                .collect();
+            let at = d.choices.iter().position(|c| c.value == value);
+            let width = ui.content_region_avail()[0];
+            let picked = choice(ui, &sid, &labels, at, width);
+            if at.is_none() {
+                ui.same_line();
+                ui.text_colored(theme::WARN, format!("{value} (not offered)"));
             }
-            out
+            picked.map(|i| d.choices[i].value).filter(|v| *v != value)
         }
         None => {
             let kind = record::field(id)?.kind;
             if matches!(kind, Kind::Bit16(_) | Kind::Bit32(_) | Kind::Bool8) {
-                let mut on = value != 0;
-                theme::checkbox(ui, &wid, &mut on).then_some(i32::from(on))
+                let on = value != 0;
+                controls::switch(ui, "", &sid, on).then_some(i32::from(!on))
             } else {
-                let (lo, hi) = match kind {
-                    Kind::U8 => (0, 255),
-                    Kind::I16 => (i16::MIN.into(), i16::MAX.into()),
-                    _ => (i32::MIN, i32::MAX),
-                };
-                let mut x = value;
-                (ui.input_int(&wid, &mut x) && x.clamp(lo, hi) != value).then_some(x.clamp(lo, hi))
+                let (lo, hi) = bar_span(kind, value, defaults.get(id).unwrap_or(0));
+                let mut x = value as f32;
+                let bar = ValueBar { label: "", lo: lo as f32, hi: hi as f32, decimals: 0, unit: "" };
+                let width = ui.content_region_avail()[0].clamp(120.0, 220.0);
+                controls::value_bar(ui, &format!("##{sid}"), &mut x, width, bar)
+                    .then(|| (x.round() as i32).clamp(lo, hi))
+                    .filter(|n| *n != value)
             }
         }
     }
@@ -705,43 +789,28 @@ pub fn inspector(
     };
     let current = e.current();
     let saved = matches!(e.origin(), Some(Origin::Saved(_)));
-    let button = |label: String, enabled: bool, tip: &str| -> bool {
-        let d = ui.begin_disabled_with_cond(!enabled);
-        let clicked = ui.button(label);
-        d.end();
-        ui.set_item_tooltip(tip);
-        clicked
-    };
-    if button(
-        format!("{} Revert", icon::UNDO),
-        e.has_changes(),
-        "Back to the last save",
-    ) {
-        actions.push(Action::RevertVariant);
+    let revert = ToolItem::new(Mark::Font(icon::UNDO), "variant-revert", "Back to the last save")
+        .off((!e.has_changes()).then_some("Nothing changed since the last save"));
+    let delete = ToolItem::new(Mark::Font(icon::TRASH), "variant-delete", "Delete this saved variant")
+        .off((!saved).then_some("Only a saved variant can be deleted"));
+    let export = ToolItem::new(Mark::Font(icon::PACKAGE), "variant-export", "Write it as a portable .h2variant file to share")
+        .off(current.is_none().then_some("No variant is open"));
+    let import = ToolItem::new(Mark::Font(icon::PACKAGE_OPEN), "variant-import", "Open a .h2variant file as a new, unsaved variant");
+    match controls::icon_toolbar(ui, &[[revert, delete].as_slice(), [export, import].as_slice()]) {
+        Some((0, 0)) => actions.push(Action::RevertVariant),
+        Some((0, _)) => actions.push(Action::DeleteVariant),
+        Some((1, 0)) => {
+            if let Some(p) = export_dialog(dialogs, current) {
+                actions.push(export_action(p, &st.suggest, st.suggestable.as_deref().unwrap_or_default()));
+            }
+        }
+        Some((1, _)) => {
+            if let Some(p) = import_dialog(dialogs) {
+                actions.push(Action::ImportVariantFile(p));
+            }
+        }
+        _ => {}
     }
-    ui.same_line();
-    if button(
-        format!("{} Delete", icon::TRASH),
-        saved,
-        "Delete this saved variant",
-    ) {
-        actions.push(Action::DeleteVariant);
-    }
-    if button(
-        format!("{} Export...", icon::PACKAGE),
-        current.is_some(),
-        "Write it as a portable .h2variant file to share",
-    ) && let Some(p) = export_dialog(dialogs, current)
-    {
-        actions.push(export_action(p, &st.suggest, st.suggestable.as_deref().unwrap_or_default()));
-    }
-    ui.same_line();
-    if ui.button(format!("{} Import...", icon::PACKAGE_OPEN))
-        && let Some(p) = import_dialog(dialogs)
-    {
-        actions.push(Action::ImportVariantFile(p));
-    }
-    ui.set_item_tooltip("Open a .h2variant file as a new, unsaved variant");
     suggest_section(ui, app, st);
     ui.separator();
 
@@ -793,13 +862,13 @@ pub fn inspector(
     if theme::fold(ui, "Paste a portable variant", false) {
         ui.input_text_multiline("##import-text", &mut st.import_text, [-1.0, 90.0])
             .build();
-        let d = ui.begin_disabled_with_cond(st.import_text.trim().is_empty());
-        if ui.button("Import the pasted text") {
+        let paste = ToolItem::new(Mark::Font(icon::PACKAGE_OPEN), "variant-import-text", "Import the pasted text as a new variant")
+            .off(st.import_text.trim().is_empty().then_some("Paste a portable variant above first"));
+        if controls::icon_tool(ui, &paste) {
             actions.push(Action::ImportVariantText(std::mem::take(
                 &mut st.import_text,
             )));
         }
-        d.end();
     }
 }
 
@@ -862,7 +931,8 @@ fn suggest_section(ui: &Ui, app: &App, st: &mut VariantsUi) {
     if !theme::fold(ui, "Suggest map variants", false) {
         return;
     };
-    if st.suggestable.is_none() || controls::ghost(ui, "Refresh", "suggest") {
+    let refresh = ToolItem::new(Mark::Font(icon::ROTATE), "variant-suggest-refresh", "Read the map variants on this machine again");
+    if st.suggestable.is_none() || controls::icon_tool(ui, &refresh) {
         let data = app.data_root();
         let set = crate::app::assets::read_set(&data);
         st.suggestable = Some(
@@ -880,16 +950,22 @@ fn suggest_section(ui: &Ui, app: &App, st: &mut VariantsUi) {
     if known.is_empty() {
         ui.text_disabled("No saved map variants on this machine.");
     }
-    for s in &known {
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    for (k, s) in known.iter().enumerate() {
         let id = s.id.to_string();
-        let mut on = st.suggest.contains(&id);
+        let on = st.suggest.contains(&id);
         let full = st.suggest.len() >= variants::portable::MAX_MAPS && !on;
+        let text = format!("{} ({})", s.name, s.map);
+        let width = controls::filter_chip_width(ui, None, &text);
+        if k > 0 && ui.item_rect_max()[0] + 6.0 + width <= right {
+            ui.same_line_with_spacing(0.0, 6.0);
+        }
         let d = ui.begin_disabled_with_cond(full);
-        if theme::checkbox(ui, &format!("{} ({})##map-{id}", s.name, s.map), &mut on) {
+        if controls::filter_chip(ui, None, &text, &format!("map-{id}"), on) {
             if on {
-                st.suggest.push(id.clone());
-            } else {
                 st.suggest.retain(|x| *x != id);
+            } else {
+                st.suggest.push(id.clone());
             }
         }
         d.end();
@@ -933,5 +1009,35 @@ mod tests {
         // A tick whose map variant has gone from the list is dropped.
         let gone = [Sha256::of(b"gone").to_string()];
         assert!(matches!(export_action(path, &gone, &all), Action::ExportVariant(_)));
+    }
+
+    #[test]
+    fn tabs_wrap_and_never_leave_one_alone() {
+        // Four tabs of 40 fit two to a line in 100.
+        assert_eq!(wrap_lines(&[40.0; 4], 100.0, 2.0), vec![0..2, 2..4]);
+        // Five would leave a lone tab: the line before gives one up.
+        assert_eq!(wrap_lines(&[40.0; 5], 170.0, 2.0), vec![0..3, 3..5]);
+        assert_eq!(wrap_lines(&[40.0; 3], 500.0, 2.0), vec![0..3]);
+        assert!(wrap_lines(&[], 100.0, 2.0).is_empty());
+    }
+
+    #[test]
+    fn a_short_choice_is_segments_and_a_long_one_a_list() {
+        let few: Vec<String> = ["Off", "On", "Auto"].iter().map(|s| s.to_string()).collect();
+        assert!(use_segments(&few));
+        assert!(!use_segments(&few[..1]));
+        let many: Vec<String> = (0..12).map(|i| i.to_string()).collect();
+        assert!(!use_segments(&many));
+        let long: Vec<String> = vec!["A rather long name".into(), "Another long name here".into()];
+        assert!(!use_segments(&long));
+    }
+
+    #[test]
+    fn a_bar_spans_the_kind_and_grows_only_past_a_value_beyond_it() {
+        assert_eq!(bar_span(Kind::U8, 7, 3), (0, 255));
+        assert_eq!(bar_span(Kind::I32, 50, 10), (0, 1000));
+        assert_eq!(bar_span(Kind::I32, 5000, 10), (0, 5000));
+        assert_eq!(bar_span(Kind::I32, -20, 0), (-20, 1000));
+        assert_eq!(bar_span(Kind::I16, 40, 1_000_000), (0, i32::from(i16::MAX)));
     }
 }

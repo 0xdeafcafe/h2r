@@ -1,13 +1,13 @@
 //! The Properties panel's field controls (docs/apps/studio/editor-scenario.md,
 //! "Properties"), one set for every placement kind: the label column
-//! with its unit, help and reset mark; axis-striped X, Y, Z numbers; the
+//! with its unit, help and reset mark; axis-striped X, Y, Z bars; the
 //! facing dial; and the searchable value menu with swatches or glyphs.
 //! The words come from [`crate::app::props`]; the inspector
 //! (`ui/inspector.rs`) lays the rows out and dispatches their edits.
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use crate::app::props;
-use crate::theme::{self, icon};
+use crate::theme::{self, ValueBar, icon};
 
 /// The label column's width: label, unit and reset mark.
 pub(super) const LABEL: f32 = 104.0;
@@ -121,20 +121,49 @@ pub(super) struct Edited {
     pub menu: bool,
 }
 
-/// Three number fields across the value column, 4 pt apart, each with its
-/// axis colour as a 2 pt stripe at the left and its letter at the right.
-/// A mixed axis reads "Mixed" until it is dragged or typed.
+/// The half width of the span a bar over an unbounded value runs (so
+/// the bar reads -half to +half): `base`, widened fourfold until it holds
+/// `v` with room to spare. A typed value past the span is held to it.
+pub(super) fn window(v: f32, base: f32) -> f32 {
+    let mut half = if base.is_finite() { base.max(1e-3) } else { 1.0 };
+    let need = if v.is_finite() { v.abs() * 1.25 } else { 0.0 };
+    while half < need && half < 1e9 {
+        half *= 4.0;
+    }
+    half
+}
+
+/// The span of a bar over a whole number held to `lo..=hi`: from the low
+/// end (or minus the half width, for a range with negatives) to the high
+/// end (or the half width, for a range that runs far).
+fn whole_window(value: i64, lo: i64, hi: i64) -> (f32, f32) {
+    let half = window(value as f32, 16.0);
+    let low = (lo as f32).max(-half);
+    let high = (hi as f32).min(half);
+    if high > low { (low, high) } else { (low, low + 1.0) }
+}
+
+/// Bars this wide: three side by side, or one across the value column.
+const AXIS_BAR_MAX: f32 = 72.0;
+const NUMBER_BAR_MAX: f32 = 220.0;
+
+/// Three bars across the value column, 4 pt apart, each with its axis
+/// colour as a 2 pt stripe at the left and its letter inside (a mixed axis
+/// reads "Mixed" there). Their span is the one that holds the largest of
+/// the three, the finest being 60 steps of `speed` each side of zero; a
+/// double-click types an exact value.
 pub(super) fn axes(ui: &Ui, axes: &[Axis; 3], speed: f32, decimals: usize) -> Edited {
     let gap = 4.0;
-    let width = ((ui.content_region_avail()[0] - 2.0 * gap) / 3.0).max(24.0);
+    let width = ((ui.content_region_avail()[0] - 2.0 * gap) / 3.0).clamp(24.0, AXIS_BAR_MAX);
+    let half = axes.iter().map(|a| window(a.value, speed * 60.0)).fold(0.0, f32::max);
     let mut out = Edited::default();
     for (i, a) in axes.iter().enumerate() {
         if i > 0 {
             ui.same_line_with_spacing(0.0, gap);
         }
         let mut v = a.value;
-        let shown = a.mixed.then_some("Mixed");
-        if theme::number_f32_shown(ui, &a.id, &mut v, width, speed, decimals, shown) {
+        let bar = ValueBar { label: if a.mixed { "Mixed" } else { a.letter }, lo: -half, hi: half, decimals, unit: "" };
+        if theme::value_bar(ui, &a.id, &mut v, width, bar) {
             out.changed = Some((i, v));
         }
         out.done |= ui.is_item_deactivated_after_edit();
@@ -143,25 +172,21 @@ pub(super) fn axes(ui: &Ui, axes: &[Axis; 3], speed: f32, decimals: usize) -> Ed
             ui.set_item_tooltip(a.tip);
         }
         let [x0, y0] = ui.item_rect_min();
-        let [x1, y1] = ui.item_rect_max();
-        let colour = theme::AXES[i.min(3)];
-        let paint = theme::paint();
-        paint.add_rect([x0 + 1.0, y0 + 4.0], [x0 + 3.0, y1 - 4.0], colour).filled(true).build();
-        let lw = ui.calc_text_size(a.letter)[0];
-        if x1 - x0 > lw + 48.0 {
-            paint.add_text([x1 - lw - 7.0, y0 + (y1 - y0 - ui.text_line_height()) * 0.5], colour, a.letter);
-        }
+        let [_, y1] = ui.item_rect_max();
+        theme::paint().add_rect([x0 + 1.0, y0 + 4.0], [x0 + 3.0, y1 - 4.0], theme::AXES[i.min(3)]).filled(true).build();
     }
     out
 }
 
-/// A single number field across the rest of the value column, reading
-/// "Mixed" when the selection differs.
+/// A single bar across the value column (`width` wide, or 0 or less for
+/// the column up to 220 pt), reading "Mixed" when the selection differs.
 pub(super) fn number(ui: &Ui, id: &str, value: f32, mixed: bool, width: f32, speed: f32, decimals: usize) -> Edited {
     let mut v = value;
     let mut out = Edited::default();
-    let w = if width > 0.0 { width } else { ui.content_region_avail()[0] };
-    if theme::number_f32_shown(ui, id, &mut v, w, speed, decimals, mixed.then_some("Mixed")) {
+    let w = if width > 0.0 { width } else { ui.content_region_avail()[0].min(NUMBER_BAR_MAX) };
+    let half = window(value, speed * 60.0);
+    let bar = ValueBar { label: if mixed { "Mixed" } else { "" }, lo: -half, hi: half, decimals, unit: "" };
+    if theme::value_bar(ui, id, &mut v, w, bar) {
         out.changed = Some((0, v));
     }
     out.done |= ui.is_item_deactivated_after_edit();
@@ -169,20 +194,23 @@ pub(super) fn number(ui: &Ui, id: &str, value: f32, mixed: bool, width: f32, spe
     out
 }
 
-/// An integer field `width` wide (0 or less: the rest of the column)
-/// between `lo` and `hi`, reading "Mixed" by its tooltip when the
-/// selection differs.
+/// A whole-number bar `width` wide (0 or less: the column up to 220 pt)
+/// between `lo` and `hi`, reading "Mixed" inside when the selection
+/// differs.
 pub(super) fn integer(ui: &Ui, id: &str, value: i64, mixed: bool, width: f32, (lo, hi): (i64, i64)) -> (Option<i64>, Edited) {
-    let mut v = value;
+    let mut x = value as f32;
     let mut out = Edited::default();
-    let w = if width > 0.0 { width } else { ui.content_region_avail()[0] };
-    let changed = theme::number_i64(ui, id, &mut v, w, 0.1, lo, hi);
+    let w = if width > 0.0 { width } else { ui.content_region_avail()[0].min(NUMBER_BAR_MAX) };
+    let (low, high) = whole_window(value, lo, hi);
+    let bar = ValueBar { label: if mixed { "Mixed" } else { "" }, lo: low, hi: high, decimals: 0, unit: "" };
+    let changed = theme::value_bar(ui, id, &mut x, w, bar);
     out.done |= ui.is_item_deactivated_after_edit();
     out.menu |= right_clicked(ui);
     if mixed {
         ui.set_item_tooltip("Mixed: the first selected placement's value is shown");
     }
-    (changed.then_some(v), out)
+    let n = (x.round() as i64).clamp(lo, hi.max(lo));
+    ((changed && n != value).then_some(n), out)
 }
 
 /// The facing dial: a ring `size` across with a needle at `degrees`
@@ -371,6 +399,27 @@ mod tests {
 
     fn choice(value: i64, text: &str, group: &str) -> Choice {
         Choice { value, text: text.into(), note: value.to_string(), group: group.into(), mark: Mark::None }
+    }
+
+    #[test]
+    fn a_bar_over_a_free_value_widens_until_it_holds_it() {
+        assert_eq!(window(0.0, 15.0), 15.0);
+        assert_eq!(window(10.0, 15.0), 15.0);
+        assert_eq!(window(14.0, 15.0), 60.0);
+        assert_eq!(window(-100.0, 15.0), 240.0);
+        assert_eq!(window(f32::NAN, 15.0), 15.0);
+        assert!(window(1e30, 15.0) >= 1e9);
+    }
+
+    #[test]
+    fn a_bar_over_a_whole_number_keeps_the_range_it_has() {
+        assert_eq!(whole_window(3, 0, 255), (0.0, 16.0));
+        assert_eq!(whole_window(200, 0, 255), (0.0, 255.0));
+        assert_eq!(whole_window(-5, -0x8000, 0x7fff), (-16.0, 16.0));
+        assert_eq!(whole_window(0, 0, 0xffff_ffff), (0.0, 16.0));
+        // A value outside its range still leaves a bar to draw.
+        let (lo, hi) = whole_window(500, 0, 100);
+        assert!(hi > lo);
     }
 
     #[test]

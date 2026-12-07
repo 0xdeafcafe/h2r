@@ -13,6 +13,7 @@ use geometry_edit::mesh_edit::{Brush, Falloff};
 
 use super::controls::{self, Mark, ToolItem};
 use crate::App;
+use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
 use crate::app::Action;
 use crate::app::Doc;
@@ -162,23 +163,32 @@ pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Tar
         }
         return;
     }
-    if controls::action(ui, "Leave edit mode", "modeling-close") {
-        actions.push(Action::Model(ModelAction::Close(t)));
-    }
-    ui.set_item_tooltip("Leave edit mode (Tab)");
-    controls::strip_rule(ui);
     // The map document's own stack, as Cmd+Z takes it in edit mode: every
     // editor's steps are steps of its document (docs/apps/studio/studio-flow.md,
     // "Shared patterns").
+    let leave = [ToolItem::new(Mark::Font(theme::icon::CHECK), "modeling-close", controls::tip_with_key("Done editing", Some("Tab")))];
     let history = [
         ToolItem::new(Mark::Font(theme::icon::UNDO), "modeling-undo", "Undo").off((!can_undo).then_some("Nothing to undo")),
         ToolItem::new(Mark::Font(theme::icon::REDO), "modeling-redo", "Redo").off((!can_redo).then_some("Nothing to redo")),
     ];
-    match controls::icon_toolbar(ui, &[history.as_slice()]) {
+    match controls::icon_toolbar(ui, &[leave.as_slice(), history.as_slice()]) {
+        Some((0, _)) => actions.push(Action::Model(ModelAction::Close(t))),
         Some((_, 0)) => actions.push(Action::UndoDoc(Doc::Map)),
         Some(_) => actions.push(Action::RedoDoc(Doc::Map)),
         None => {}
     }
+    edit_body(ui, app, st, t, gpu, pictures, actions);
+}
+
+/// The tools of the target in edit mode, under its strip (this section's
+/// Leave, Undo and Redo, or the Geometry tool's `bsp_edit::rows`): what
+/// its kind adds, the tool panel, the collision box, then the UV layout
+/// and the sculpt brush, each closed until it is used.
+pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Target, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
+    let kind = app.geometry_kind(t);
+    let now = ui.frame_count();
+    let mut preview = None;
+    let g = &app.modeling.session;
     if t.kind == TargetKind::ModeSection {
         let on = g.uses_for_lower_lods(t);
         if controls::switch(ui, "Use for lower LODs", "modeling-lower-lods", on) {
@@ -212,14 +222,14 @@ pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Tar
             }));
         }
     }
-    if t.kind != TargetKind::Coll {
-        st.uv.draw(ui, app, t, gpu, pictures, actions);
-    }
     if let Some(mesh) = g.mesh(t) {
         tools::panel(ui, &mut app.modeling.tool, mesh, t, g.rev(), kind, actions);
     }
     if matches!(t.kind, TargetKind::Cluster | TargetKind::InstanceDef) {
-        collision_box(ui, app, t.tag, g.mesh(t).map(|m| &**m), actions);
+        preview = collision_box(ui, app, t.tag, g.mesh(t).map(|m| &**m), actions);
+    }
+    if t.kind != TargetKind::Coll {
+        st.uv.draw(ui, app, t, gpu, pictures, actions);
     }
     sculpt(ui, &mut app.modeling.brush, t.kind);
     for c in g.check(Some(t)) {
@@ -234,6 +244,10 @@ pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Tar
     }
     if let Some(why) = app.geometry_save_refusal() {
         ui.text_wrapped(format!("Save refused: {why}"));
+    }
+    // The hovered collision box tool shows its box in the World.
+    if let Some((lo, hi)) = preview {
+        app.areas.box_preview = Some((lo, hi, now));
     }
 }
 
@@ -267,33 +281,44 @@ fn wrap_box(points: impl IntoIterator<Item = [f32; 3]>) -> Option<([f32; 3], [f3
     Some((lo, hi))
 }
 
-/// The structure's level collision: a box solid that wraps the selection
-/// added to it (`ModelAction::AddCollisionBox`), and the edit cleared. The
-/// selection is the box: there are no corners to type. A paired game gets
-/// each change live (docs/apps/studio/realtime-edits.md, "Collision").
-fn collision_box(ui: &Ui, app: &App, structure: map::TagId, mesh: Option<&geometry_edit::mesh_edit::Mesh>, actions: &mut Vec<Action>) {
-    theme::section_gap(ui);
+/// The structure's level collision as two icon tools: a box solid that
+/// wraps the selection added to it (`ModelAction::AddCollisionBox`), and
+/// the edit cleared, shown only while there are added boxes. The
+/// selection is the box: there are no corners to type, and pointing at
+/// the tool draws the box it would add in the World (the returned
+/// corners, `BspAreas::box_preview`). A paired game gets each change
+/// live (docs/apps/studio/realtime-edits.md, "Collision").
+fn collision_box(
+    ui: &Ui,
+    app: &App,
+    structure: map::TagId,
+    mesh: Option<&geometry_edit::mesh_edit::Mesh>,
+    actions: &mut Vec<Action>,
+) -> Option<([f32; 3], [f32; 3])> {
     let wrap = mesh.and_then(|m| wrap_box(m.selection().verts().filter(|&v| m.is_vert(v)).map(|v| m.position(v))));
-    let off = wrap.is_none().then_some("Select the geometry the box should wrap");
-    if controls::action_off(ui, "Collision box round selection", "modeling-box-add", off)
+    let off = wrap.is_none().then_some("Select the geometry the collision box should wrap");
+    let add = ToolItem::new(Mark::Drawn(ToolGlyph::CollisionBox), "modeling-box-add", "Collision box round the selection").off(off);
+    let mut preview = None;
+    if controls::icon_tool(ui, &add)
         && let Some((lo, hi)) = wrap
     {
         actions.push(Action::Model(ModelAction::AddCollisionBox { structure, lo, hi, material: 0 }));
     }
-    if off.is_none() {
-        ui.set_item_tooltip("Add a collision box that wraps the selection to the level's collision");
+    if ui.is_item_hovered() {
+        preview = wrap;
     }
     if let Some(edit) = app.modeling.level_collision.get(&structure) {
-        ui.same_line();
-        if controls::ghost(ui, "Clear boxes", "modeling-box-clear") {
-            actions.push(Action::Model(ModelAction::ClearCollision { structure }));
-        }
-        ui.set_item_tooltip(format!(
-            "{} collision surfaces ({} in the file): back to the file's",
+        ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+        let tip = format!(
+            "Clear the added boxes: {} surfaces back to the file's {}",
             edit.added.level.bsp.surfaces.len(),
             edit.source.level.bsp.surfaces.len()
-        ));
+        );
+        if controls::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::TRASH), "modeling-box-clear", tip)) {
+            actions.push(Action::Model(ModelAction::ClearCollision { structure }));
+        }
     }
+    preview
 }
 
 /// How much of a brush's strength reaches `x` of the way from its centre
