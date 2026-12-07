@@ -236,6 +236,7 @@ pub mod method {
     // cycle type, kept per map.
     pub const ENV_GET: &str = "env.get";
     pub const ENV_SET: &str = "env.set";
+    pub const ENV_SUN: &str = "env.sun";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";

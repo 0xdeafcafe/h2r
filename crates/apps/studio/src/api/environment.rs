@@ -14,31 +14,40 @@ use crate::app::environment::{self as env, CycleKind};
 
 const GET: MethodDef = def(
     m::ENV_GET,
-    "The Light lens's Environment section (docs/apps/studio/light-lens.md, \"Environment\") for the map (the paired game's, else the level Here): `draft` (what the section shows and the game has: `cycle` static|cycle|scripted, `hour` (static; null: the sky's own sun), `period_minutes`, `start_hour`, `strength`), `saved` (null when nothing is saved) and `dirty`, `place` (where the store keeps it), the `hour` the sun stands at now with its `clock` and `sun` pose (`yaw`, `pitch` degrees, `light` 0 to 1), the `presets`, `cycle_declared` (the game lists `sun.time.speed`), each sub-panel's game dials by name (`panels`) and the count of live `lights`. `map` is null with no level open and no game paired",
+    "The Light lens's Environment section (docs/apps/studio/light-lens.md, \"Environment\") for the map (the paired game's, else the level Here): `draft` (what the section shows and the game has: `cycle` static|cycle|scripted, `hour` (static; null: the sky's own sun), `period_minutes`, `start_hour`, `strength`), `saved` (null when nothing is saved) and `dirty`, `place` (where the store keeps it), the `hour` the sun stands at now with its `clock` and `sun` pose (`yaw`, `pitch` degrees, `light` 0 to 1), the map's `world` (planet|ring|fixed) and `day_sun` (where the sun stands on it: `yaw`, `pitch`, `on_path`, the `moon` when it casts, the viewport preview's `light` and `ambient` ratios; null with no sky sun), `custom_sun` (a sun dragged off the day's path), `playing`, `cloud_cover` (0 to 1, null: the map's layer), the `presets` and cycle `speeds`, `cycle_declared` (the game lists `sun.time.speed`), each sub-panel's game dials by name (`panels`) and the count of live `lights`. `map` is null with no level open and no game paired",
     "{}",
-    r#"{"map":"string|null","place":"string|null","paired":"boolean","cycle_declared":"boolean","lighting":"string|null","saved":"object|null","draft":"{cycle,hour,period_minutes,start_hour,strength}","dirty":"boolean","hour":"number","clock":"string","sun":"{yaw,pitch,light}","presets":"[{name,hour}]","panels":"[{panel,params}]","lights":"integer|null","said":"string|null"}"#,
+    r#"{"map":"string|null","place":"string|null","paired":"boolean","cycle_declared":"boolean","world":"string","day_sun":"{yaw,pitch,on_path,moon,light,ambient}|null","custom_sun":"{yaw,pitch}|null","playing":"boolean","cloud_cover":"number|null","speeds":"[{name,period_minutes}]","lighting":"string|null","saved":"object|null","draft":"{cycle,hour,period_minutes,start_hour,strength}","dirty":"boolean","hour":"number","clock":"string","sun":"{yaw,pitch,light}","presets":"[{name,hour}]","panels":"[{panel,params}]","lights":"integer|null","said":"string|null"}"#,
     "{}",
 );
 
 const SET: MethodDef = def(
     m::ENV_SET,
-    "Changes the map's environment (docs/apps/studio/light-lens.md, \"Environment\"): `time` (hours 0 to 24: a static sun stands there, a cycle starts there), `cycle` (static|cycle|scripted), `period_minutes` (above 0, at most 1440), `start_hour`, `strength` (0 to 2), `own_sun` (true: a static map draws the sky's own sun), `revert` (back to what is saved, first) and `save` (keep it for the map through the store, last). The change goes on the paired game at the next frame and `sent` says what: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun` and Lighting Dynamic when it was chosen. REFUSED with no level open and no game paired, with no game paired unless `save` (then it is only saved), for `time` on a scripted map, and for `cycle: cycle` when the game lists no `sun.time.speed`; INVALID_PARAMS for a value out of range",
-    r#"{"time?":"number","cycle?":"static|cycle|scripted","period_minutes?":"number","start_hour?":"number","strength?":"number","own_sun?":"boolean","revert?":"boolean","save?":"boolean"}"#,
+    "Changes the map's environment (docs/apps/studio/light-lens.md, \"Environment\"): `time` (hours 0 to 24: a static sun stands there, a cycle starts there), `cycle` (static|cycle|scripted), `period_minutes` (above 0, at most 1440), `start_hour`, `strength` (0 to 2), `cloud_cover` (0 clear to 1 overcast; null: the map's layer), `own_sun` (true: a static map draws the sky's own sun; drops a custom sun), `revert` (back to what is saved, first) and `save` (keep it for the map through the store, last). Studio's viewport previews the change at once; on a paired game it goes out at the next frame and `sent` says what: the `sun.time`, `sun.time.speed` and `clouds.coverage` params, the Sun strip's `render.sun` and Lighting Dynamic when it was chosen (null with no game). REFUSED with no level open and no game paired, for `time` on a scripted map, and for `cycle: cycle` when the game lists no `sun.time.speed`; INVALID_PARAMS for a value out of range",
+    r#"{"time?":"number","cycle?":"static|cycle|scripted","period_minutes?":"number","start_hour?":"number","strength?":"number","cloud_cover?":"number|null","own_sun?":"boolean","revert?":"boolean","save?":"boolean"}"#,
     r#"{"...":"env.get's answer","sent":"{params:[{name,value}],sun,lighting}|null","saved_to":"string|null"}"#,
     r#"{"time":17.5,"cycle":"static"}"#,
+);
+
+const SUN: MethodDef = def(
+    m::ENV_SUN,
+    "Moves the sun as dragging its handle in the viewport does (docs/apps/studio/light-lens.md, \"Time of day\"): `yaw` (degrees about z from +x) and `pitch` (-90 to 90). On the map's day path (within 3 degrees) the time bar takes the hour there (`path_hour`); off it the sun stands there as a custom sun, the cycle paused, until `env.set {own_sun: true}` or `{time}`. Studio's viewport previews it; a paired game gets the `sun.time` or the Sun strip's yaw and pitch (`sent`). REFUSED with no level open and no game paired, and on a scripted map; INVALID_PARAMS without both angles",
+    r#"{"yaw":"number","pitch":"number"}"#,
+    r#"{"...":"env.get's answer","path_hour":"number|null (on the path)","sent":"{params,sun,lighting}|null"}"#,
+    r#"{"yaw":200.0,"pitch":15.0}"#,
 );
 
 pub struct EnvApi;
 
 impl Provider for EnvApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![GET, SET]
+        vec![GET, SET, SUN]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         match method {
             m::ENV_GET => Some(Ok(env::json(app, Instant::now()))),
             m::ENV_SET => Some(set(app, &P(params))),
+            m::ENV_SUN => Some(sun(app, &P(params))),
             _ => None,
         }
     }
@@ -52,10 +61,6 @@ fn set(app: &mut App, p: &P) -> Reply {
     env::ensure(app).map_err(refused)?;
     let save = p.bool("save")?;
     let paired = app.pairing.published.is_some();
-    let changes = ["time", "cycle", "period_minutes", "start_hour", "strength", "own_sun", "revert"];
-    if !paired && !save && changes.iter().any(|k| p.has(k)) {
-        return Err(refused("no game is paired (game.status says why); add save: true to only save it"));
-    }
 
     // The new draft, checked whole before anything changes.
     let state = &app.pairing.environment;
@@ -75,6 +80,14 @@ fn set(app: &mut App, p: &P) -> Reply {
     }
     if p.bool("own_sun")? {
         doc.hour = None;
+        doc.sun = None;
+    }
+    // `cloud_cover: null` gives the map's layer back.
+    if p.0.get("cloud_cover").is_some() {
+        match p.opt_f32("cloud_cover")? {
+            None => doc.clouds.remove(crate::app::clouds::COVERAGE),
+            Some(c) => doc.clouds.insert(crate::app::clouds::COVERAGE.to_owned(), c),
+        };
     }
     let time = p.opt_f32("time")?;
     if let Some(t) = time {
@@ -83,6 +96,7 @@ fn set(app: &mut App, p: &P) -> Reply {
             CycleKind::Cycle => doc.start_hour = t,
             CycleKind::Static => doc.hour = Some(t),
         }
+        doc.sun = None;
     }
     doc.check().map_err(|why| err(code::INVALID_PARAMS, why))?;
     if paired && doc.kind == CycleKind::Cycle && !env::cycle_declared(app) {
@@ -94,6 +108,10 @@ fn set(app: &mut App, p: &P) -> Reply {
         CycleKind::Cycle => doc.start_hour,
         _ => doc.hour.unwrap_or(state.hour),
     };
+    if state.draft.clouds != doc.clouds {
+        state.cloud_undo.push(state.draft.clouds.clone());
+    }
+    state.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), state.hour));
     state.draft = doc;
     let sent = if paired { Some(env::apply(app).map_err(refused)?) } else { None };
     let saved_to = if save { Some(env::save(app).map_err(refused)?) } else { None };
@@ -103,3 +121,18 @@ fn set(app: &mut App, p: &P) -> Reply {
     Ok(v)
 }
 
+
+fn sun(app: &mut App, p: &P) -> Reply {
+    env::ensure(app).map_err(refused)?;
+    let (Some(yaw), Some(pitch)) = (p.opt_f32("yaw")?, p.opt_f32("pitch")?) else {
+        return Err(err(code::INVALID_PARAMS, "yaw and pitch are degrees"));
+    };
+    if !(-90.0..=90.0).contains(&pitch) {
+        return Err(err(code::INVALID_PARAMS, "pitch is -90 to 90 degrees"));
+    }
+    let dragged = env::set_sun(app, yaw, pitch).map_err(refused)?;
+    let mut v = env::json(app, Instant::now());
+    v["path_hour"] = json!(dragged.hour);
+    v["sent"] = dragged.sent.map_or(Value::Null, |s| s.json());
+    Ok(v)
+}

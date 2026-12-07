@@ -41,7 +41,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     let kind = app.pairing.environment.draft.kind;
     let mut said = None;
     if kind == CycleKind::Scripted {
-        controls::readout(ui, "The map's script moves the sun: sun_set, sun_sweep, sun_strength, sun_reset", None);
+        controls::readout(ui, "The map's script moves the sun: time_of_day_set, time_of_day_fade, sun_set, sun_sweep, cloud_cover_set", None);
     } else {
         if let Some(h) = timeline(ui, app) {
             said = outcome(env::set_hour(app, h));

@@ -11,10 +11,10 @@ fn row(name: &str, value: f64) -> Value {
     json!({"name": name, "value": value, "default": value, "about": "", "set": false})
 }
 
-/// No game: a read answers, a change is refused unless it is only saved,
-/// and the save is read back.
+/// No game: a read answers, a change goes in the draft (Studio's viewport
+/// previews it) with nothing sent, and a save is read back.
 #[test]
-fn without_a_game_env_reads_refuses_changes_and_saves_only() {
+fn without_a_game_env_changes_the_draft_and_saves() {
     let t = Temp::new("env-no-game");
     let (mut app, mut api) = ready(&t);
 
@@ -25,10 +25,14 @@ fn without_a_game_env_reads_refuses_changes_and_saves_only() {
     assert_eq!(v["draft"]["cycle"], "static");
     assert_eq!(v["presets"].as_array().unwrap().len(), 4);
 
-    for change in [json!({"time": 18.0}), json!({"cycle": "cycle"}), json!({"strength": 1.2})] {
-        assert_eq!(code_of(api.call(&mut app, m::ENV_SET, change.clone())), code::REFUSED, "{change}");
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"time": 18.0, "cloud_cover": 0.6}));
+    assert_eq!((v["sent"].clone(), v["draft"]["hour"].clone(), v["clock"].clone()), (Value::Null, json!(18.0), json!("18:00")));
+    assert_eq!(v["cloud_cover"].as_f64().map(|c| (c * 100.0).round()), Some(60.0), "{v}");
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"cloud_cover": null}));
+    assert_eq!(v["cloud_cover"], Value::Null, "null gives the map's layer back");
+    for bad in [json!({"cloud_cover": 1.5}), json!({"cloud_cover": -0.1})] {
+        assert_eq!(code_of(api.call(&mut app, m::ENV_SET, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
-    assert_eq!(call(&mut api, &mut app, m::ENV_GET, json!({}))["draft"]["hour"], Value::Null, "a refusal changes nothing");
 
     let v = call(&mut api, &mut app, m::ENV_SET, json!({"cycle": "cycle", "period_minutes": 30.0, "time": 5.5, "save": true}));
     assert_eq!(v["sent"], Value::Null);
@@ -83,4 +87,73 @@ fn with_a_game_env_sets_the_sun_and_the_cycle() {
     call(&mut api, &mut app, m::ENV_SET, json!({"cycle": "scripted"}));
     assert_eq!(app.pairing.engine.asks, [Ask::Param { name: PERIOD_PARAM.into(), value: Value::Null }]);
     assert_eq!(code_of(api.call(&mut app, m::ENV_SET, json!({"time": 9.0}))), code::REFUSED);
+}
+
+/// `env.sun`, the drag's equivalent: with the sky's sun known, a sun on the
+/// day's path takes its hour; off it the sun is custom until a time or
+/// `own_sun`. A paired game gets the Sun strip's angles; a scripted map
+/// refuses.
+#[test]
+fn env_sun_takes_the_paths_hour_or_stands_as_a_custom_sun() {
+    use crate::app::environment as env;
+    let t = Temp::new("env-sun");
+    let (mut app, mut api) = ready(&t);
+    call(&mut api, &mut app, m::ENV_GET, json!({}));
+    // The invented level's sky: a sun 60 degrees up at yaw 30.
+    let tag = env::dir_of([30.0, 60.0]);
+    app.pairing.environment.tag_sun = Some(((app.tags.rev(), app.session.world_rev()), Some((tag, [1.0; 3]))));
+    let world = env::world(&mut app);
+
+    let on = env::angles_of(world.sun_at(tag, 9.0).0);
+    let v = call(&mut api, &mut app, m::ENV_SUN, json!({"yaw": on[0], "pitch": on[1]}));
+    assert!((v["path_hour"].as_f64().unwrap() - 9.0).abs() < 0.05, "{v}");
+    assert_eq!(v["custom_sun"], Value::Null);
+    assert_eq!(v["day_sun"]["on_path"], true);
+
+    let v = call(&mut api, &mut app, m::ENV_SUN, json!({"yaw": 30.0, "pitch": 10.0}));
+    assert_eq!(v["path_hour"], Value::Null, "50 degrees off the path: custom");
+    assert_eq!(v["custom_sun"]["pitch"], 10.0);
+    assert_eq!(v["day_sun"]["on_path"], false);
+    assert!((v["day_sun"]["pitch"].as_f64().unwrap() - 10.0).abs() < 1e-3);
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"own_sun": true}));
+    assert_eq!(v["custom_sun"], Value::Null, "own_sun drops the custom sun");
+
+    for bad in [json!({"yaw": 10.0}), json!({"yaw": 10.0, "pitch": 95.0})] {
+        assert_eq!(code_of(api.call(&mut app, m::ENV_SUN, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+
+    // A game: the custom sun goes out as the Sun strip's yaw and pitch.
+    app.pairing.published = Some(json!({"map": "maps/Example.map"}));
+    app.pairing.engine.params =
+        Some(engine::params_of(&json!({"params": [row(PERIOD_PARAM, 0.0), row(START_PARAM, 12.0)]})));
+    app.pairing.engine.asks.clear();
+    let v = call(&mut api, &mut app, m::ENV_SUN, json!({"yaw": 30.0, "pitch": 10.0}));
+    assert_eq!(v["sent"]["sun"]["pitch"], 10.0, "{v}");
+    assert_eq!(v["sent"]["params"][0]["name"], PERIOD_PARAM, "the game's clock stops");
+    let sun = app.pairing.engine.sun.take().unwrap();
+    assert!((sun["yaw"].as_f64().unwrap() - 30.0).abs() < 1e-3, "{sun}");
+
+    call(&mut api, &mut app, m::ENV_SET, json!({"cycle": "scripted"}));
+    assert_eq!(code_of(api.call(&mut app, m::ENV_SUN, json!({"yaw": 0.0, "pitch": 45.0}))), code::REFUSED);
+}
+
+/// The cloud cover goes to a paired game as `clouds.coverage` and saves
+/// with the map.
+#[test]
+fn env_cloud_cover_goes_to_the_game_and_saves() {
+    let t = Temp::new("env-clouds");
+    let (mut app, mut api) = ready(&t);
+    app.pairing.published = Some(json!({"map": "maps/Example.map"}));
+    app.pairing.engine.params = Some(engine::params_of(&json!({"params": [row("clouds.coverage", 0.3)]})));
+    app.pairing.engine.asks.clear();
+    let v = call(&mut api, &mut app, m::ENV_SET, json!({"cloud_cover": 0.8, "save": true}));
+    assert!(
+        app.pairing.engine.asks.contains(&Ask::Param { name: "clouds.coverage".into(), value: json!(0.8f32 as f64) }),
+        "{:?}",
+        app.pairing.engine.asks
+    );
+    assert_eq!(v["saved"]["clouds"]["coverage"].as_f64().map(|c| (c * 10.0).round()), Some(8.0), "{v}");
+    app.pairing.environment = Default::default();
+    let v = call(&mut api, &mut app, m::ENV_GET, json!({}));
+    assert_eq!(v["cloud_cover"].as_f64().map(|c| (c * 10.0).round()), Some(8.0), "read back through the cloud store");
 }

@@ -445,14 +445,14 @@ impl SavePlan {
 
 /// The map's bare name: `ascension` for `maps/Ascension.map` (as
 /// `game::sky_clouds_package` reads names).
-fn bare(map: &str) -> String {
+pub(crate) fn bare(map: &str) -> String {
     let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
     file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
 }
 
 /// Whether an item's `maps` take `map` (a bare name), as the game's loader
 /// reads them (`sky_clouds_package::takes`).
-fn takes(maps: &content::package::Maps, map: &str) -> bool {
+pub(crate) fn takes(maps: &content::package::Maps, map: &str) -> bool {
     use content::package::{MapScope, Maps};
     let scope = match map {
         "mainmenu" => MapScope::Mainmenu,

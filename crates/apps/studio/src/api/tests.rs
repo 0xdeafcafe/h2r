@@ -1793,8 +1793,9 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/light_tools_tests.rs).
                         | m::LIGHT_VIEW
                         | m::LIGHT_INSPECT
-                        // A time of day goes to a game (api/tests/env_tests.rs).
+                        // A time of day needs a level or a game (api/tests/env_tests.rs).
                         | m::ENV_SET
+                        | m::ENV_SUN
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT

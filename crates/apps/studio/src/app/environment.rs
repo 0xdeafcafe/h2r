@@ -1,19 +1,28 @@
-//! The Light lens's Environment section (docs/apps/studio/light-lens.md,
-//! "Environment"): the map's time of day and its cycle type, kept per map
-//! through one store ([`EnvironmentStore`], picked by [`store`]) and put on
-//! the paired game live. The window's section (`ui::light_env`) and
-//! `env.get` / `env.set` (`api::environment`) call the same functions here.
+//! The map's time of day (docs/apps/studio/light-lens.md, "Environment"):
+//! the hour, the cycle type and its speed, a sun dragged off the day's
+//! path, kept per map through one store ([`EnvironmentStore`], picked by
+//! [`store`]), previewed by Studio's own viewport ([`preview`]) and put on
+//! the paired game live. The viewport's time-of-day bar and sun handle
+//! (`viewport::daylight`), the Light lens's section (`ui::light_env`) and
+//! `env.get` / `env.set` / `env.sun` (`api::environment`) call the same
+//! functions here. The saved doc is `sky_light::environment::EnvDoc`,
+//! which the game puts in force at every map load.
 //!
-//! The day's shape is the game's own (`native_render::sun_cycle::pose`):
-//! a static hour goes out as the Sun strip's `render.sun` yaw, pitch and
-//! scale; a cycle as the `sun.time` and `sun.time.speed` params,
-//! which the game advances on its own ticks; a scripted map leaves the sun
-//! to its script's `sun_*` calls.
+//! The day's shape is the game's own: the sun where the map's world has it
+//! at the hour (`native_render::day_cycle::World::sun_at`, the world from
+//! the map's `sky-world` item, [`world_of_map`]) and the moon after it
+//! sets (`day_cycle::light_of`). A static hour goes out as `sun.time`
+//! (or, on a game without it, the Sun strip's `render.sun` pose of
+//! `sun_cycle::pose`); a cycle as `sun.time` and `sun.time.speed`, which
+//! the game advances on its own ticks; a dragged sun as the Sun strip's
+//! yaw and pitch; a scripted map leaves the sun to its script.
 use std::path::PathBuf;
 use std::time::Instant;
 
+use native_render::day_cycle::{self, Night, World};
 use native_render::sun_cycle::{self, Pose};
 use serde_json::{Value, json};
+pub use sky_light::environment::{CycleKind, EnvDoc, PERIOD_MAX, speed_of};
 
 use crate::app::App;
 use crate::app::light_sets;
@@ -25,16 +34,16 @@ pub const PERIOD_PARAM: &str = "sun.time.speed";
 /// The game's time of day in clock hours (NaN: the tag's sun).
 pub const START_PARAM: &str = "sun.time";
 
-/// `sun.time.speed` for a day of `minutes` game minutes.
-pub fn speed_of(minutes: f32) -> f64 {
-    if minutes > 0.0 { 24.0 / (f64::from(minutes) * 60.0) } else { 0.0 }
-}
+/// The time bar's presets: a name and its hour.
+pub const PRESETS: [(&str, f32); 4] = [("Dawn", 6.5), ("Noon", 12.0), ("Dusk", 17.5), ("Night", 0.0)];
 
-/// The timeline's presets: a name and its hour.
-pub const PRESETS: [(&str, f32); 4] = [("Sunrise", 6.5), ("Noon", 12.0), ("Sunset", 17.5), ("Night", 0.0)];
+/// The time bar's cycle speeds: a name and the game minutes a day takes.
+pub const SPEEDS: [(&str, f32); 5] =
+    [("1 min a day", 1.0), ("6 min a day", 6.0), ("24 min a day", 24.0), ("2 h a day", 120.0), ("Real time", PERIOD_MAX)];
 
-/// The longest cycle the section offers, in minutes (a day of game time).
-pub const PERIOD_MAX: f32 = 24.0 * 60.0;
+/// How close (degrees) a dragged sun must come to the day's path for the
+/// time bar to take the hour there; further off, the sun is custom.
+pub const PATH_SNAP_DEGREES: f32 = 3.0;
 
 /// The sub-panels' parameters, by name prefix: each reuses the game's own
 /// dials (`play::look::dials`) whose names start so.
@@ -48,130 +57,6 @@ pub const PANELS: [(&str, &[&str]); 4] = [
 /// The panel a parameter's name falls in, if any.
 pub fn panel_of(name: &str) -> Option<&'static str> {
     PANELS.iter().find(|(_, prefixes)| prefixes.iter().any(|p| name.starts_with(p))).map(|(label, _)| *label)
-}
-
-/// How the map's sun moves.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CycleKind {
-    /// It stands: at a chosen hour, or the sky's own sun (retail).
-    #[default]
-    Static,
-    /// It walks a day of `period_minutes` from `start_hour`.
-    Cycle,
-    /// The map's script moves it (`sun_set`, `sun_sweep`, ...).
-    Scripted,
-}
-
-impl CycleKind {
-    pub const ALL: [CycleKind; 3] = [CycleKind::Static, CycleKind::Cycle, CycleKind::Scripted];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Static => "static",
-            Self::Cycle => "cycle",
-            Self::Scripted => "scripted",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Static => "Static",
-            Self::Cycle => "Cycle",
-            Self::Scripted => "Scripted",
-        }
-    }
-
-    pub fn blurb(self) -> &'static str {
-        match self {
-            Self::Static => "The sun stands: at the hour chosen, or the sky's own sun (retail)",
-            Self::Cycle => "The sun walks a day of the period, from the start hour, on the game's clock",
-            Self::Scripted => "The map's script moves the sun (sun_set, sun_sweep, sun_strength)",
-        }
-    }
-
-    pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|k| k.name().eq_ignore_ascii_case(text))
-    }
-}
-
-/// A map's environment as saved.
-#[derive(Clone, Debug, PartialEq)]
-pub struct EnvDoc {
-    pub kind: CycleKind,
-    /// Static: the hour the sun stands at; `None` is the sky's own sun.
-    pub hour: Option<f32>,
-    /// Cycle: minutes of game time a day takes.
-    pub period_minutes: f32,
-    /// Cycle: the hour it starts at.
-    pub start_hour: f32,
-    /// The sun's strength at full daylight (the Sun strip's scale).
-    pub strength: f32,
-}
-
-impl Default for EnvDoc {
-    fn default() -> Self {
-        Self { kind: CycleKind::Static, hour: None, period_minutes: 24.0, start_hour: 6.0, strength: 1.0 }
-    }
-}
-
-impl EnvDoc {
-    pub fn json(&self) -> Value {
-        json!({
-            "cycle": self.kind.name(),
-            "hour": self.hour,
-            "period_minutes": self.period_minutes,
-            "start_hour": self.start_hour,
-            "strength": self.strength,
-        })
-    }
-
-    /// A doc from its JSON (a missing field is the default's); refused when
-    /// a field is out of range ([`EnvDoc::check`]).
-    pub fn from_json(v: &Value) -> Result<Self, String> {
-        let d = Self::default();
-        let num = |k: &str, or: f32| -> Result<f32, String> {
-            match v.get(k) {
-                None | Some(Value::Null) => Ok(or),
-                Some(x) => x.as_f64().map(|f| f as f32).ok_or_else(|| format!("{k} is a number")),
-            }
-        };
-        let kind = match v.get("cycle").and_then(Value::as_str) {
-            None => d.kind,
-            Some(t) => CycleKind::parse(t).ok_or_else(|| format!("cycle is static, cycle or scripted, not {t:?}"))?,
-        };
-        let hour = match v.get("hour") {
-            None | Some(Value::Null) => None,
-            Some(x) => Some(x.as_f64().ok_or("hour is a number or null")? as f32),
-        };
-        let doc = Self {
-            kind,
-            hour,
-            period_minutes: num("period_minutes", d.period_minutes)?,
-            start_hour: num("start_hour", d.start_hour)?,
-            strength: num("strength", d.strength)?,
-        };
-        doc.check()?;
-        Ok(doc)
-    }
-
-    /// Hours in 0..=24, a period above 0 and at most [`PERIOD_MAX`], a
-    /// strength in 0..=2 (the Sun strip's range).
-    pub fn check(&self) -> Result<(), String> {
-        let hour_ok = |h: f32| h.is_finite() && (0.0..=24.0).contains(&h);
-        if self.hour.is_some_and(|h| !hour_ok(h)) {
-            return Err("hour is 0 to 24".into());
-        }
-        if !hour_ok(self.start_hour) {
-            return Err("start_hour is 0 to 24".into());
-        }
-        if !(self.period_minutes.is_finite() && self.period_minutes > 0.0 && self.period_minutes <= PERIOD_MAX) {
-            return Err(format!("period_minutes is above 0 and at most {PERIOD_MAX}"));
-        }
-        if !(self.strength.is_finite() && (0.0..=crate::play::sun::SCALE_MAX).contains(&self.strength)) {
-            return Err(format!("strength is 0 to {}", crate::play::sun::SCALE_MAX));
-        }
-        Ok(())
-    }
 }
 
 /// The Sun strip's time (0 dawn, 0.5 noon, 1 dusk) of `hour`; `None` at
@@ -199,6 +84,8 @@ pub fn path() -> Vec<(f32, Pose)> {
 
 /// Every read and write of a map's environment. The lighting coordinator's
 /// `atmosphere` tag takes the file's place by a new store and [`store`].
+/// The doc's cloud fields are the cloud store's (`app::clouds`): a save
+/// here keeps the ones the file has.
 pub trait EnvironmentStore {
     /// The map's saved environment; `None` when nothing is saved.
     fn load(&self, map: &str) -> Result<Option<EnvDoc>, String>;
@@ -207,45 +94,31 @@ pub trait EnvironmentStore {
     fn place(&self, map: &str) -> String;
 }
 
-/// A JSON file a map under `dir`: `<dir>/<map>.json`.
+/// A JSON file a map under the data root:
+/// `<root>/environment/<map>.json` (`sky_light::environment::path`), the
+/// file the game reads at a map load.
 pub struct FileStore {
-    pub dir: PathBuf,
-}
-
-impl FileStore {
-    fn path(&self, map: &str) -> PathBuf {
-        self.dir.join(format!("{map}.json"))
-    }
+    pub root: PathBuf,
 }
 
 impl EnvironmentStore for FileStore {
     fn load(&self, map: &str) -> Result<Option<EnvDoc>, String> {
-        let path = self.path(map);
-        let text = match std::fs::read_to_string(&path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(e) => return Err(format!("{}: {e}", path.display())),
-        };
-        let v: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        EnvDoc::from_json(&v).map(Some).map_err(|e| format!("{}: {e}", path.display()))
+        sky_light::environment::load(&self.root, map)
     }
 
     fn save(&self, map: &str, doc: &EnvDoc) -> Result<(), String> {
-        doc.check()?;
-        std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
-        let path = self.path(map);
-        let text = serde_json::to_string_pretty(&doc.json()).map_err(|e| e.to_string())?;
-        std::fs::write(&path, text + "\n").map_err(|e| format!("{}: {e}", path.display()))
+        let clouds = self.load(map).ok().flatten().map(|d| d.clouds).unwrap_or_default();
+        sky_light::environment::save(&self.root, map, &EnvDoc { clouds, ..doc.clone() })
     }
 
     fn place(&self, map: &str) -> String {
-        self.path(map).display().to_string()
+        sky_light::environment::path(&self.root, map).display().to_string()
     }
 }
 
 /// The store in use: a file a map under the data root's `environment`.
 pub fn store(app: &App) -> Box<dyn EnvironmentStore> {
-    Box::new(FileStore { dir: app.data_root().join("environment") })
+    Box::new(FileStore { root: app.data_root() })
 }
 
 /// What the section holds between frames (on `Bridge::environment`).
@@ -263,6 +136,79 @@ pub struct EnvState {
     pub cycle_from: Option<(Instant, f32)>,
     /// The last load, save or apply's outcome.
     pub said: Option<String>,
+    /// The map's world, read once a map ([`world`]).
+    pub world: Option<(String, World)>,
+    /// The cloud fields before each cloud edit, newest last
+    /// (`app::clouds::undo`).
+    pub cloud_undo: Vec<std::collections::BTreeMap<String, f32>>,
+    /// What of the sky the viewport last picked (the sun handle, the sky,
+    /// the clouds), for the inspector's Sky panels.
+    pub picked: Option<SkyPick>,
+    /// The map's script that moves the sun or the clouds, by map and the
+    /// count of definitions read ([`scripted_by`]).
+    pub scripted: Option<(String, usize, Option<String>)>,
+    /// The sky tag's sun as last read, by the tag document's and the
+    /// world's revisions ([`tag_sun`]).
+    pub tag_sun: Option<((u64, u64), Option<([f32; 3], [f32; 3])>)>,
+}
+
+/// What of the sky a click in the viewport picked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SkyPick {
+    Sky,
+    Clouds,
+    Sun,
+}
+
+impl SkyPick {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Sky => "sky",
+            Self::Clouds => "clouds",
+            Self::Sun => "sun",
+        }
+    }
+}
+
+/// The script calls that move the sun or the clouds: a map whose scripts
+/// call one is driven by its script in game.
+pub const SCRIPT_CALLS: [&str; 9] = [
+    "time_of_day_set",
+    "time_of_day_speed",
+    "time_of_day_fade",
+    "sun_set",
+    "sun_sweep",
+    "sun_strength",
+    "sun_reset",
+    "cloud_cover_set",
+    "cloud_cover_fade",
+];
+
+/// The first of the map's scripts (as the Scripts tool read them) that
+/// calls one of [`SCRIPT_CALLS`], by name; read again when the map or its
+/// definitions change.
+pub fn scripted_by(app: &mut App) -> Option<String> {
+    let (map, count, found) = {
+        let Ok(l) = app.scripts_loaded() else { return None };
+        let key = (l.map.clone(), l.entries.len());
+        if let Some((m, n, found)) = &app.pairing.environment.scripted
+            && (m, n) == (&key.0, &key.1)
+        {
+            return found.clone();
+        }
+        let calls = |source: &str| {
+            SCRIPT_CALLS.iter().any(|c| {
+                source.match_indices(c).any(|(i, _)| {
+                    let after = source[i + c.len()..].chars().next();
+                    source[..i].ends_with('(') && !after.is_some_and(|ch| ch.is_alphanumeric() || ch == '_')
+                })
+            })
+        };
+        let found = l.entries.iter().find(|e| calls(&e.source.source)).map(|e| e.source.name.clone());
+        (key.0, key.1, found)
+    };
+    app.pairing.environment.scripted = Some((map, count, found.clone()));
+    found
 }
 
 impl EnvState {
@@ -282,15 +228,282 @@ impl EnvState {
         }
     }
 
+    /// Where the sun stands now in the draft: the sky's own, an hour of
+    /// the day, or a dragged sun's angles.
+    pub fn sun_at(&self, now: Instant) -> SunAt {
+        match self.draft.kind {
+            CycleKind::Scripted => SunAt::Own,
+            CycleKind::Cycle => SunAt::Hour(self.hour_now(now)),
+            CycleKind::Static => match (self.draft.sun, self.draft.hour) {
+                (Some(a), _) => SunAt::Angles(a),
+                (None, Some(h)) => SunAt::Hour(h),
+                (None, None) => SunAt::Own,
+            },
+        }
+    }
+
+    /// Whether the cycle runs (the bar's Play).
+    pub fn playing(&self) -> bool {
+        self.draft.kind == CycleKind::Cycle
+    }
+
     /// Takes `doc` as the draft, the timeline at its hour.
     fn take(&mut self, doc: EnvDoc) {
         self.hour = match doc.kind {
             CycleKind::Cycle => doc.start_hour,
             _ => doc.hour.unwrap_or(12.0),
         };
+        self.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), self.hour));
         self.draft = doc;
-        self.cycle_from = None;
     }
+}
+
+/// Where the sun stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SunAt {
+    /// The sky tag's own sun (retail).
+    Own,
+    /// Where the map's world has it at this clock hour.
+    Hour(f32),
+    /// Dragged off the day's path: `[yaw, pitch]`, degrees.
+    Angles([f32; 2]),
+}
+
+/// The direction toward a sun of `[yaw, pitch]` degrees (z up, yaw about z
+/// from +x), as the game's `sun.yaw` and `sun.pitch` have it.
+pub fn dir_of([yaw, pitch]: [f32; 2]) -> [f32; 3] {
+    native_render::sun_live::sun_direction(yaw.to_radians(), pitch.to_radians())
+}
+
+/// The `[yaw, pitch]` degrees of a direction, yaw 0 to 360.
+pub fn angles_of(d: [f32; 3]) -> [f32; 2] {
+    let (yaw, pitch) = day_cycle::angles(d);
+    [yaw.to_degrees().rem_euclid(360.0), pitch.to_degrees()]
+}
+
+/// The angle between two directions, degrees.
+pub fn degrees_between(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let dot = a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let len = |v: [f32; 3]| (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-6);
+    (dot / (len(a) * len(b))).clamp(-1.0, 1.0).acos().to_degrees()
+}
+
+/// The map's world from the `content/sky` package's `sky-world` items, as
+/// the game's map load reads it (`game_render::sky_light_package`): the
+/// last item that takes the map, else a planet whose noon sun is the
+/// tag's.
+pub fn world_of_map(map: &str) -> World {
+    let Some(dir) = crate::play::look::sky_dir_here() else { return World::default() };
+    let Ok(text) = std::fs::read_to_string(dir.join(content::package::MANIFEST_FILE)) else {
+        return World::default();
+    };
+    let Ok(manifest) = content::package::Manifest::from_toml(&text) else { return World::default() };
+    let map = crate::play::look::bare(map);
+    let mut world = None;
+    for item in manifest
+        .items
+        .iter()
+        .filter(|i| i.kind == content::package::Kind::SkyWorld && crate::play::look::takes(&i.maps, &map))
+    {
+        let read = item
+            .source
+            .as_deref()
+            .and_then(|s| std::fs::read_to_string(dir.join(s)).ok())
+            .and_then(|t| sky_light::world::SkyWorld::parse(&t).ok());
+        if let Some(w) = read {
+            world = Some(w);
+        }
+    }
+    world.map_or_else(World::default, |w| world_of(&w))
+}
+
+/// The renderer's world for an item (`game_render::sky_light_package::world_of`).
+pub fn world_of(s: &sky_light::world::SkyWorld) -> World {
+    use day_cycle::Kind as K;
+    let kind = match s.kind {
+        sky_light::world::WorldKind::Planet => K::Planet,
+        sky_light::world::WorldKind::Ring => K::Ring,
+        sky_light::world::WorldKind::Fixed => K::Fixed,
+    };
+    let d = World::of_kind(kind);
+    World {
+        kind,
+        latitude: s.latitude,
+        tilt: s.tilt.or(d.tilt),
+        day: s.day.unwrap_or(d.day),
+        day_length_hours: s.day_length_hours.unwrap_or(d.day_length_hours),
+        axis: s.axis,
+        ring_shadow: s.ring_shadow,
+        ring_width: s.ring_width.unwrap_or(d.ring_width),
+    }
+}
+
+/// The map's world, read once a map.
+pub fn world(app: &mut App) -> World {
+    let map = light_sets::map_of(app).unwrap_or_default();
+    let env = &mut app.pairing.environment;
+    match &env.world {
+        Some((m, w)) if *m == map => *w,
+        _ => {
+            let w = world_of_map(&map);
+            env.world = Some((map, w));
+            w
+        }
+    }
+}
+
+/// The sky tag's sun: toward it, and its colour. The document's live sky
+/// (`ui::sky::live_atmosphere`), else the scene's; `None` with no sky.
+/// Read again only when the tag document or the world changes.
+pub fn tag_sun(app: &mut App) -> Option<([f32; 3], [f32; 3])> {
+    let key = (app.tags.rev(), app.session.world_rev());
+    if let Some((k, sun)) = app.pairing.environment.tag_sun
+        && k == key
+    {
+        return sun;
+    }
+    let live = crate::ui::sky::live_atmosphere(&app.tags);
+    let sun = live
+        .as_ref()
+        .and_then(|a| a.sun.as_ref())
+        .or_else(|| app.session.scene().and_then(|s| s.atmosphere.sun.as_ref()))
+        .map(|sun| (sun.direction, sun.color));
+    app.pairing.environment.tag_sun = Some((key, sun));
+    sun
+}
+
+/// The sun's direction for `at` on `world` with the tag's sun `tag`.
+pub fn sun_dir(world: &World, tag: [f32; 3], at: SunAt) -> [f32; 3] {
+    match at {
+        SunAt::Own => tag,
+        SunAt::Hour(h) => world.sun_at(tag, h).0,
+        SunAt::Angles(a) => dir_of(a),
+    }
+}
+
+/// The hour at which the map's world puts the sun nearest `dir`, when
+/// that is within [`PATH_SNAP_DEGREES`]; `None` off the day's path (and
+/// on a fixed world, whose sun never moves, for any sun but the tag's).
+pub fn hour_on_path(world: &World, tag: [f32; 3], dir: [f32; 3]) -> Option<f32> {
+    let off = |h: f32| degrees_between(world.sun_at(tag, h).0, dir);
+    // Every five minutes, then a third of a minute about the best.
+    let mut best = (0.0f32, f32::MAX);
+    for i in 0..288 {
+        let h = i as f32 / 12.0;
+        let d = off(h);
+        if d < best.1 {
+            best = (h, d);
+        }
+    }
+    for i in -15..=15 {
+        let h = (best.0 + i as f32 / 180.0).rem_euclid(24.0);
+        let d = off(h);
+        if d < best.1 {
+            best = (h, d);
+        }
+    }
+    (best.1 <= PATH_SNAP_DEGREES).then_some(best.0)
+}
+
+/// The moon's light in Studio's preview over the sun's: enough to see by
+/// and to show its direction (the game's is `moon.strength`, 1/70, over a
+/// night floor its exposure lifts).
+pub const PREVIEW_MOON: f32 = 0.3;
+/// The open sky's light at night over the day's, in the preview.
+pub const PREVIEW_NIGHT: f32 = 0.14;
+/// A low sun's tint and the twilight's.
+const WARM: [f32; 3] = [1.0, 0.62, 0.38];
+
+/// What Studio's viewport draws a time of day with
+/// (`scenario_edit::render::DayLight`): each a ratio over the tag's own
+/// sun, so at the tag's sun, at full strength and with no cloud set, the
+/// picture is the map's exactly.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Preview {
+    /// Toward the light that casts: the sun, or the moon at night.
+    pub to_light: [f32; 3],
+    /// Toward the true sun.
+    pub to_sun: [f32; 3],
+    /// The moon, when it casts.
+    pub moon: Option<[f32; 3]>,
+    /// The casting light's colour and strength over the tag's sun's.
+    pub light: [f32; 3],
+    /// The open sky's light over the tag's.
+    pub ambient: [f32; 3],
+    /// The painted sky's colour over the tag's.
+    pub sky: [f32; 3],
+    /// The tag's sun.
+    pub tag: [f32; 3],
+}
+
+fn mix3(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+}
+
+fn luminance(c: [f32; 3]) -> f32 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// A sun at `elevation` degrees: its light's tint (warm near the horizon).
+fn sun_tint(elevation: f32) -> [f32; 3] {
+    mix3([1.0; 3], WARM, 1.0 - day_cycle::smoothstep(2.0, 20.0, elevation))
+}
+
+/// The open sky's light with the sun at `elevation` degrees: full by day,
+/// warm at twilight, the night's moonlit floor below.
+fn sky_light(elevation: f32, night: &Night) -> [f32; 3] {
+    let level = PREVIEW_NIGHT + (1.0 - PREVIEW_NIGHT) * day_cycle::smoothstep(-10.0, 8.0, elevation);
+    let twilight = day_cycle::smoothstep(-8.0, 0.0, elevation) * (1.0 - day_cycle::smoothstep(4.0, 18.0, elevation));
+    let tint = mix3([1.0; 3], WARM, 0.6 * twilight);
+    let tint = mix3(tint, night.colour, 1.0 - day_cycle::smoothstep(-12.0, -2.0, elevation));
+    tint.map(|c| c * level)
+}
+
+/// The preview for the sun at `at` on `world`, the tag's sun `tag`, the
+/// sun's `strength` and the cloud `cover` set over the map's (0 to 1);
+/// `None` when nothing differs from the map's own.
+pub fn preview(world: &World, night: &Night, tag: [f32; 3], at: SunAt, strength: f32, cover: Option<f32>) -> Option<Preview> {
+    if at == SunAt::Own && cover.is_none() && (strength - 1.0).abs() < 1e-6 {
+        return None;
+    }
+    let (sun, visible, moon) = match at {
+        SunAt::Own => (tag, 1.0, None),
+        SunAt::Hour(h) => {
+            let (s, v) = world.sun_at(tag, h);
+            (s, v, world.moon_at(tag, h, night.offset))
+        }
+        SunAt::Angles(a) => {
+            let s = dir_of(a);
+            (s, 1.0, Some(s.map(|c| -c)))
+        }
+    };
+    let light = day_cycle::light_of(sun, visible, moon, night, night.strength_on(world));
+    let elevation = day_cycle::angles(sun).1.to_degrees();
+    let tag_elevation = day_cycle::angles(tag).1.to_degrees();
+    let ratio = |a: [f32; 3], b: [f32; 3]| -> [f32; 3] { std::array::from_fn(|i| a[i] / b[i].max(1e-3)) };
+    let mut colour = match light.moon {
+        Some(c) => c.map(|c| c * PREVIEW_MOON * light.weight / night.strength_on(world).max(1e-6)),
+        None => ratio(sun_tint(elevation), sun_tint(tag_elevation)).map(|c| c * light.weight),
+    }
+    .map(|c| c * strength);
+    let mut ambient = ratio(sky_light(elevation, night), sky_light(tag_elevation, night));
+    let mut sky = ambient;
+    if let Some(c) = cover {
+        let c = c.clamp(0.0, 1.0);
+        colour = colour.map(|v| v * (1.0 - 0.85 * c));
+        ambient = mix3(ambient, [luminance(ambient) * 0.85; 3], 0.6 * c);
+        sky = mix3(sky, [luminance(sky) * 0.8; 3], 0.8 * c);
+    }
+    Some(Preview { to_light: light.to_light, to_sun: sun, moon: light.moon.map(|_| light.to_light), light: colour, ambient, sky, tag })
+}
+
+/// The preview of the draft now, for the viewport: `None` with no sky
+/// sun or nothing changed.
+pub fn preview_now(app: &mut App, now: Instant) -> Option<Preview> {
+    let (tag, _) = tag_sun(app)?;
+    let w = world(app);
+    let env = &app.pairing.environment;
+    preview(&w, &day_cycle::night(), tag, env.sun_at(now), env.draft.strength, env.draft.cloud_cover())
 }
 
 /// The map the environment is kept for (the paired game's, else the level
@@ -298,13 +511,16 @@ impl EnvState {
 pub fn ensure(app: &mut App) -> Result<String, String> {
     let map = light_sets::map_of(app).ok_or("no level open and no game paired: the environment is kept per map")?;
     if app.pairing.environment.map.as_deref() != Some(map.as_str()) {
-        let saved = store(app).load(&map);
+        // The cloud fields are the cloud store's (`app::clouds`).
+        let clouds = crate::app::clouds::store(app).load(&map).unwrap_or_default();
+        let saved = store(app).load(&map).map(|s| s.map(|d| EnvDoc { clouds: clouds.clone(), ..d }));
         let env = &mut app.pairing.environment;
         env.map = Some(map.clone());
+        env.cloud_undo.clear();
         match saved {
             Ok(s) => {
                 env.saved = s.clone();
-                env.take(s.unwrap_or_default());
+                env.take(s.unwrap_or_else(|| EnvDoc { clouds, ..EnvDoc::default() }));
                 env.said = None;
             }
             Err(why) => {
@@ -363,6 +579,15 @@ impl Sent {
         self.sun = Some(json!({"yaw": e.sun.yaw, "pitch": e.sun.pitch, "scale": e.sun.scale}));
     }
 
+    /// A dragged sun: the Sun strip's yaw and pitch (which stop the game's
+    /// clock) and the strength.
+    fn angles(&mut self, e: &mut crate::play::engine::Engine, yaw: f32, pitch: f32, strength: f32) {
+        e.sun.set_yaw(yaw);
+        e.sun.set_pitch(pitch);
+        e.sun.set_scale(strength);
+        self.sun = Some(json!({"yaw": e.sun.yaw, "pitch": e.sun.pitch, "scale": e.sun.scale}));
+    }
+
     /// Lighting Dynamic, which draws the live sun, chosen when it is not.
     fn dynamic(&mut self, e: &mut crate::play::engine::Engine) {
         if e.lighting != Some(Lighting::Dynamic) {
@@ -398,6 +623,10 @@ pub fn apply(app: &mut App) -> Result<Sent, String> {
                 sent.param(e, PERIOD_PARAM, None);
             }
             match doc.hour {
+                _ if doc.sun.is_some() => {
+                    let [yaw, pitch] = doc.sun.unwrap_or_default();
+                    sent.angles(e, yaw, pitch, doc.strength);
+                }
                 Some(h) if declared => {
                     sent.param(e, START_PARAM, Some(f64::from(h)));
                     if (e.sun.scale - doc.strength).abs() > 1e-6 {
@@ -429,6 +658,9 @@ pub fn apply(app: &mut App) -> Result<Sent, String> {
             }
         }
     }
+    for (field, v) in &doc.clouds {
+        sent.param(e, &format!("clouds.{field}"), Some(f64::from(*v)));
+    }
     if doc.kind != CycleKind::Scripted {
         sent.dynamic(e);
     }
@@ -449,9 +681,13 @@ pub fn set_hour(app: &mut App, hour: f32) -> Result<Option<Sent>, String> {
     let kind = env.draft.kind;
     match kind {
         CycleKind::Scripted => return Err("this map's sun is its script's (cycle scripted)".into()),
-        CycleKind::Cycle => env.draft.start_hour = hour,
+        CycleKind::Cycle => {
+            env.draft.start_hour = hour;
+            env.cycle_from = Some((Instant::now(), hour));
+        }
         CycleKind::Static => env.draft.hour = Some(hour),
     }
+    env.draft.sun = None;
     env.hour = hour;
     if !paired {
         return Ok(None);
@@ -482,6 +718,110 @@ pub fn set_kind(app: &mut App, kind: CycleKind) -> Result<Option<Sent>, String> 
         CycleKind::Cycle => env.draft.start_hour,
         _ => env.draft.hour.unwrap_or(env.hour),
     };
+    env.cycle_from = (kind == CycleKind::Cycle).then(|| (Instant::now(), env.hour));
+    if app.pairing.published.is_none() {
+        return Ok(None);
+    }
+    apply(app).map(Some)
+}
+
+/// What a sun drag did: the hour the bar took when the sun is on the
+/// day's path, else none (a custom sun), and what went to the game.
+#[derive(Debug, Default, PartialEq)]
+pub struct Dragged {
+    pub hour: Option<f32>,
+    pub sent: Option<Sent>,
+}
+
+/// Moves the sun to `[yaw, pitch]` degrees (the viewport's sun handle,
+/// `env.sun`). On the map's day path (within [`PATH_SNAP_DEGREES`]) the
+/// time bar takes the hour there ([`set_hour`]); off it the sun stands
+/// there as a custom sun (static, the cycle paused) until Reset
+/// ([`reset_sun`]). Refused for a scripted map.
+pub fn set_sun(app: &mut App, yaw: f32, pitch: f32) -> Result<Dragged, String> {
+    if app.pairing.environment.draft.kind == CycleKind::Scripted {
+        return Err("this map's sun is its script's (cycle scripted)".into());
+    }
+    if !(yaw.is_finite() && pitch.is_finite()) {
+        return Err("yaw and pitch are degrees".into());
+    }
+    let pitch = pitch.clamp(-90.0, 90.0);
+    let dir = dir_of([yaw, pitch]);
+    let w = world(app);
+    if let Some((tag, _)) = tag_sun(app)
+        && let Some(h) = hour_on_path(&w, tag, dir)
+    {
+        return set_hour(app, h).map(|sent| Dragged { hour: Some(h), sent });
+    }
+    let env = &mut app.pairing.environment;
+    if env.draft.kind == CycleKind::Cycle {
+        let now = env.hour_now(Instant::now());
+        env.draft.kind = CycleKind::Static;
+        env.draft.hour = Some(now);
+        env.hour = now;
+        env.cycle_from = None;
+    }
+    env.draft.sun = Some([yaw.rem_euclid(360.0), pitch]);
+    if app.pairing.published.is_none() {
+        return Ok(Dragged::default());
+    }
+    let declared = cycle_declared(app);
+    let strength = app.pairing.environment.draft.strength;
+    let mut sent = Sent::default();
+    let e = &mut app.pairing.engine;
+    if declared {
+        sent.param(e, PERIOD_PARAM, None);
+    }
+    sent.angles(e, yaw.rem_euclid(360.0), pitch, strength);
+    sent.dynamic(e);
+    Ok(Dragged { hour: None, sent: Some(sent) })
+}
+
+/// Drops a custom sun: the sun goes back to the time bar's hour.
+pub fn reset_sun(app: &mut App) -> Result<Option<Sent>, String> {
+    let env = &mut app.pairing.environment;
+    env.draft.sun = None;
+    let hour = env.hour;
+    if env.draft.kind == CycleKind::Scripted {
+        return Ok(None);
+    }
+    set_hour(app, hour)
+}
+
+/// The bar's Play and Pause: Play runs the day from the hour the bar
+/// stands at (cycle), Pause holds it where it is (static at that hour).
+pub fn set_playing(app: &mut App, on: bool) -> Result<Option<Sent>, String> {
+    let env = &mut app.pairing.environment;
+    if env.draft.kind == CycleKind::Scripted {
+        return Err("this map's sun is its script's (cycle scripted)".into());
+    }
+    let hour = env.hour_now(Instant::now());
+    env.draft.sun = None;
+    if on {
+        env.draft.start_hour = hour;
+        set_kind(app, CycleKind::Cycle)
+    } else {
+        env.draft.hour = Some(hour);
+        set_kind(app, CycleKind::Static)
+    }
+}
+
+/// The cycle's speed: a day of `minutes` game minutes. A running cycle
+/// carries on from where it is at the new speed.
+pub fn set_speed(app: &mut App, minutes: f32) -> Result<Option<Sent>, String> {
+    if !(minutes.is_finite() && minutes > 0.0 && minutes <= PERIOD_MAX) {
+        return Err(format!("a day takes above 0 and at most {PERIOD_MAX} minutes"));
+    }
+    let env = &mut app.pairing.environment;
+    let running = env.draft.kind == CycleKind::Cycle;
+    let hour = env.hour_now(Instant::now());
+    env.draft.period_minutes = minutes;
+    if !running {
+        return Ok(None);
+    }
+    env.draft.start_hour = hour;
+    env.hour = hour;
+    env.cycle_from = Some((Instant::now(), hour));
     if app.pairing.published.is_none() {
         return Ok(None);
     }
@@ -494,6 +834,7 @@ pub fn save(app: &mut App) -> Result<String, String> {
     let s = store(app);
     let doc = app.pairing.environment.draft.clone();
     s.save(&map, &doc)?;
+    crate::app::clouds::store(app).save(&map, &doc.clouds)?;
     app.pairing.environment.saved = Some(doc);
     Ok(s.place(&map))
 }
@@ -523,9 +864,25 @@ pub fn json(app: &mut App, now: Instant) -> Value {
         })
         .collect();
     let lights = app.pairing.light_tools.inspect.lights.as_ref().map(Vec::len);
+    let w = world(app);
+    let tag = tag_sun(app).map(|(d, _)| d);
+    let shown = preview_now(app, now);
     let env = &app.pairing.environment;
     let hour = env.hour_now(now);
     let pose = sun_cycle::pose(hour);
+    let at = env.sun_at(now);
+    let day_sun = tag.map(|t| {
+        let d = sun_dir(&w, t, at);
+        let [yaw, pitch] = angles_of(d);
+        json!({
+            "yaw": yaw,
+            "pitch": pitch,
+            "on_path": env.draft.sun.is_none(),
+            "moon": shown.as_ref().and_then(|p| p.moon).map(angles_of),
+            "light": shown.as_ref().map(|p| p.light),
+            "ambient": shown.as_ref().map(|p| p.ambient),
+        })
+    });
     json!({
         "map": map,
         "place": place,
@@ -538,6 +895,12 @@ pub fn json(app: &mut App, now: Instant) -> Value {
         "hour": hour,
         "clock": clock(hour),
         "sun": {"yaw": pose.yaw, "pitch": pose.pitch, "light": pose.light},
+        "world": day_cycle::Kind::word(w.kind),
+        "day_sun": day_sun,
+        "custom_sun": env.draft.sun.map(|[yaw, pitch]| json!({"yaw": yaw, "pitch": pitch})),
+        "playing": env.playing(),
+        "cloud_cover": env.draft.cloud_cover(),
+        "speeds": SPEEDS.iter().map(|(n, m)| json!({"name": n, "period_minutes": m})).collect::<Vec<_>>(),
         "presets": PRESETS.iter().map(|(n, h)| json!({"name": n, "hour": h})).collect::<Vec<_>>(),
         "panels": panels,
         "lights": lights,
@@ -550,20 +913,67 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_store_round_trips_a_doc_and_reads_none_before_a_save() {
-        let dir = std::env::temp_dir().join(format!("studio-env-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let s = FileStore { dir: dir.clone() };
+    fn the_store_round_trips_a_doc_and_keeps_the_cloud_stores_fields() {
+        let root = std::env::temp_dir().join(format!("studio-env-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let s = FileStore { root: root.clone() };
         assert_eq!(s.load("ascension").unwrap(), None);
-        let doc = EnvDoc { kind: CycleKind::Cycle, hour: Some(17.5), period_minutes: 12.0, start_hour: 5.25, strength: 1.4 };
+        let doc = EnvDoc { kind: CycleKind::Cycle, hour: Some(17.5), period_minutes: 12.0, start_hour: 5.25, strength: 1.4, ..EnvDoc::default() };
         s.save("ascension", &doc).unwrap();
         assert_eq!(s.load("ascension").unwrap(), Some(doc.clone()));
-        assert!(s.place("ascension").ends_with("ascension.json"));
+        assert!(s.place("ascension").ends_with("environment/ascension.json"));
+        let clouded = EnvDoc { clouds: [("coverage".to_owned(), 0.4)].into(), ..doc.clone() };
+        sky_light::environment::save(&root, "ascension", &clouded).unwrap();
+        s.save("ascension", &EnvDoc { start_hour: 9.0, ..doc.clone() }).unwrap();
+        assert_eq!(s.load("ascension").unwrap().unwrap().cloud_cover(), Some(0.4), "the cloud store's fields stay");
         let bad = EnvDoc { period_minutes: 0.0, ..doc };
         assert!(s.save("ascension", &bad).is_err());
-        std::fs::write(dir.join("broken.json"), r#"{"cycle": "spin"}"#).unwrap();
-        assert!(s.load("broken").unwrap_err().contains("cycle is static"));
-        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn dir(yaw: f32, pitch: f32) -> [f32; 3] {
+        dir_of([yaw, pitch])
+    }
+
+    #[test]
+    fn a_dragged_sun_on_the_days_path_takes_its_hour_and_off_it_is_custom() {
+        let world = World::default();
+        let tag = dir(30.0, 60.0);
+        for h in [7.0f32, 9.5, 12.0, 15.25, 17.0] {
+            let on = world.sun_at(tag, h).0;
+            let found = hour_on_path(&world, tag, on).expect("on the path");
+            assert!(degrees_between(world.sun_at(tag, found).0, on) < 0.5, "{h} -> {found}");
+        }
+        assert!((hour_on_path(&world, tag, tag).unwrap() - 12.0).abs() < 0.05, "the tag's sun stands at noon");
+        let noon = angles_of(world.sun_at(tag, 12.0).0);
+        assert_eq!(hour_on_path(&world, tag, dir(noon[0], 10.0)), None, "under the noon sun, 50 degrees off the path: custom");
+        let fixed = World::of_kind(day_cycle::Kind::Fixed);
+        assert_eq!(hour_on_path(&fixed, tag, dir(0.0, 10.0)), None);
+        let [yaw, pitch] = angles_of(dir(200.0, -30.0));
+        assert!((yaw - 200.0).abs() < 1e-3 && (pitch + 30.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_preview_is_the_maps_own_at_the_tags_sun_and_darkens_at_night() {
+        let world = World::default();
+        let night = Night::default();
+        let tag = dir(30.0, 60.0);
+        assert_eq!(preview(&world, &night, tag, SunAt::Own, 1.0, None), None, "nothing set: no preview");
+        let noon = preview(&world, &night, tag, SunAt::Hour(12.0), 1.0, None).unwrap();
+        for c in noon.light.into_iter().chain(noon.ambient).chain(noon.sky) {
+            assert!((c - 1.0).abs() < 1e-3, "at the tag's sun the ratios are 1: {noon:?}");
+        }
+        assert!(degrees_between(noon.to_light, tag) < 0.1);
+        let dusk = preview(&world, &night, tag, SunAt::Hour(17.8), 1.0, None).unwrap();
+        assert!(dusk.ambient[2] < dusk.ambient[0], "dusk is warm: {dusk:?}");
+        let midnight = preview(&world, &night, tag, SunAt::Hour(0.0), 1.0, None).unwrap();
+        assert!(midnight.moon.is_some() && midnight.to_light[2] > 0.0, "the moon casts at midnight: {midnight:?}");
+        assert!(midnight.ambient.iter().all(|c| *c < 0.3) && midnight.light.iter().all(|c| *c <= PREVIEW_MOON + 1e-3));
+        assert!(midnight.ambient[2] > midnight.ambient[0], "night is cool");
+        let overcast = preview(&world, &night, tag, SunAt::Hour(12.0), 1.0, Some(1.0)).unwrap();
+        assert!(overcast.light[0] < 0.2 && overcast.sky[0] < 1.0, "overcast dims the sun and the sky: {overcast:?}");
+        let custom = preview(&world, &night, tag, SunAt::Angles([10.0, 45.0]), 1.0, None).unwrap();
+        assert!(degrees_between(custom.to_light, dir(10.0, 45.0)) < 0.1);
     }
 
     #[test]
@@ -594,13 +1004,7 @@ mod tests {
     }
 
     #[test]
-    fn a_doc_reads_its_json_and_refuses_out_of_range() {
-        let d = EnvDoc::from_json(&json!({"cycle": "scripted"})).unwrap();
-        assert_eq!(d, EnvDoc { kind: CycleKind::Scripted, ..EnvDoc::default() });
-        assert_eq!(EnvDoc::from_json(&d.json()).unwrap(), d);
-        for bad in [json!({"hour": 25}), json!({"start_hour": -1}), json!({"period_minutes": 0}), json!({"strength": 3})] {
-            assert!(EnvDoc::from_json(&bad).is_err(), "{bad}");
-        }
+    fn the_panels_gather_their_dials_by_name() {
         assert_eq!(panel_of("atmo.mie"), Some("Sky & atmosphere"));
         assert_eq!(panel_of("vol.g"), Some("Fog & volumetrics"));
         assert_eq!(panel_of("clouds.coverage"), Some("Clouds"));
