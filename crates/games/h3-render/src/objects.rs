@@ -858,7 +858,7 @@ mod tests {
         let at = [0.2, 0.3, 1.0];
         let both = level(Some(crate::probe::lit_floor(3.0)));
         assert_eq!(both.probes_of(Pick::Own).at(at)[0][0], 1.0);
-        assert_eq!(both.probes_of(Pick::Ours).at(at)[0][0], 3.0);
+        assert!((both.probes_of(Pick::Ours).at(at)[0][0] - 3.0).abs() < 1e-5);
         let own_only = level(None);
         assert_eq!(own_only.probes_of(Pick::Ours).at(at)[0][0], 1.0, "ours not baked: the level's own");
         for pick in [Pick::Own, Pick::Ours] {

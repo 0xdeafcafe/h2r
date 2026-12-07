@@ -169,7 +169,7 @@ fn invented_decs(overlap: i32, lifespan: [f32; 2], elements: u32) -> Struct {
     block(&mut root, &g.root, "decal_system", elements, SYS);
     put32(&mut root, at(&g.root, "maximum_overlapping"), overlap as u32);
     let mut sys = vec![0u8; sd.size as usize * elements as usize];
-    for (name, v) in [("radius", [0.25f32, 0.35]), ("lifespan", lifespan), ("decay_time", [2.0, 4.0])] {
+    for (name, v) in (elements > 0).then_some([("radius", [0.25f32, 0.35]), ("lifespan", lifespan), ("decay_time", [2.0, 4.0])]).into_iter().flatten() {
         put32(&mut sys, at(sd, name), v[0].to_bits());
         put32(&mut sys, at(sd, name) + 4, v[1].to_bits());
     }
@@ -222,7 +222,12 @@ fn invented_light(frustum: bool, function: &[u8]) -> Struct {
     put32(&mut root, f("maximum_distance"), 6.0f32.to_bits());
     put32(&mut root, f("destroy_light_after"), 0.1f32.to_bits());
     put32(&mut root, f("function"), function.len() as u32);
-    put32(&mut root, f("function") + 16, FN_DATA);
+    put32(&mut root, f("function") + 12, FN_DATA);
+    // No gel and no lens flare: null references (an H3 reference is group,
+    // path, length, then the datum at +12).
+    for name in ["gel_bitmap", "lens_flare"] {
+        put32(&mut root, f(name) + 12, 0xffff_ffff);
+    }
     mem.0.insert(FN_DATA, function.to_vec());
     mem.0.insert(ROOT, root);
     read_root(&mut mem, H3Id::new(0, 0), ROOT, g).unwrap().root

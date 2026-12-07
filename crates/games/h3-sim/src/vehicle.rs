@@ -178,7 +178,9 @@ pub fn up_acceleration(v: f32, g: f32, minimum: f32, maximum: f32, d: f32, dt: f
     if d.abs() <= (dt * ticks * v * 0.5).abs() - 0.1 {
         wanted = (decel * d / (dt * 0.5)).abs().sqrt() * d.signum() - dt * g;
     }
-    let wanted = wanted.min((decel * d.abs() * 2.0).sqrt());
+    // The speed cap bounds the climb toward the target, not the part that
+    // holds against gravity: at rest on the target the thrust is gravity's.
+    let wanted = (wanted + dt * g).min((decel * d.abs() * 2.0).sqrt()) - dt * g;
     ((wanted - v) / dt).clamp(minimum, maximum)
 }
 

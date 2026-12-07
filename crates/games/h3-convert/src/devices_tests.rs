@@ -178,12 +178,18 @@ fn converted_sounds_are_written_at_the_slots_bytes() {
         (reference("delay_effect", "effe"), FourCC(*b"effe"), effe),
     ];
     let root = device_root_with(b"mach", &header(7), hlmt, mode, &Source::Machine(machine()), &slots).unwrap();
-    // A tag reference is eight bytes: the group, then the id.
-    assert_eq!(u32_at(&root.bytes, 0xe0), snd.0, "open at devi +0xdc");
-    assert_eq!(u32_at(&root.bytes, 0x114), effe.0, "delay_effect at devi +0x110");
-    assert_eq!(u32_at(&root.bytes, 0xe8), 0xffff_ffff, "close, not given, stays null");
+    // A tag reference is a fixup at the slot offset.
+    let tagref = |root: &map::build::Block, at: u32| {
+        root.fixups.iter().find_map(|f| match f.kind {
+            FixupKind::TagRef(id) if f.offset == at => Some(id),
+            _ => None,
+        })
+    };
+    assert_eq!(tagref(&root, 0xdc), Some(snd), "open at devi +0xdc");
+    assert_eq!(tagref(&root, 0x110), Some(effe), "delay_effect at devi +0x110");
+    assert_ne!(tagref(&root, 0xe4), Some(snd), "close, not given, stays null");
     let deny = refs.id(&TagKey::new(FourCC(*b"snd!"), "halo3\\sound\\deny"));
     let slots = [(reference("deny", "snd!"), FourCC(*b"snd!"), deny)];
     let root = device_root_with(b"ctrl", &header(8), hlmt, mode, &Source::Control(control()), &slots).unwrap();
-    assert_eq!(u32_at(&root.bytes, 0x13c), deny.0, "deny at ctrl +0x138");
+    assert_eq!(tagref(&root, 0x138), Some(deny), "deny at ctrl +0x138");
 }

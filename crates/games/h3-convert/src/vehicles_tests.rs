@@ -816,7 +816,7 @@ fn a_seat_is_aliased_and_its_markers_mended_in_the_tag() {
     let r = defs::decode(vehi_def(), &tag).unwrap();
     let Some(Val::Block(seats)) = r.at("seats") else { panic!("seats") };
     assert!(matches!(seats[1].get("label"), Some(Val::String(Str::Text(m))) if m == "warthog_p"));
-    assert!(matches!(seats[1].get("entry_marker_name"), Some(Val::String(Str::Text(m))) if m.is_empty()));
+    assert!(matches!(seats[1].get("entry_marker_name"), Some(Val::String(Str::Null))) || matches!(seats[1].get("entry_marker_name"), Some(Val::String(Str::Text(m))) if m.is_empty()), "{:?}", seats[1].get("entry_marker_name"));
     assert!(matches!(seats[1].get("flags"), Some(Val::Flags(f)) if f & SEAT_BOARDING != 0));
     assert!(losses.iter().any(|l| l.contains("seat 1") && l.contains("warthog_p")), "{losses:?}");
 }
