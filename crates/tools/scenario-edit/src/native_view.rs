@@ -1377,6 +1377,12 @@ impl NativeWorld {
         self.lighting
     }
 
+    /// Draw the blended passes of the sorted transparent geometry. Surface
+    /// lighting stages can blend over opaque surfaces and keep their own passes.
+    pub fn set_transparent_geometry(&mut self, show: bool) {
+        self.gpu.set_layer_blending(layers_load::TRANSPARENT_LAYER, show);
+    }
+
     /// Draw with the fog block `fog` from the next render on: the
     /// translated passes take its ramps `c[12..17]` for the camera as a
     /// game view's do (`ViewInputs::with_view_fog`; `0x00025a10`). The
