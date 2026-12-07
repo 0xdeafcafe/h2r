@@ -343,11 +343,16 @@ the window and the API stay one path.
   [studio-redesign.md](../studio-redesign.md#interaction-over-the-api).
 - **BSP areas.** `api/areas.rs`: `area.list` gives each BSP with its
   clusters and instanced geometry (friendly name, face count, selected,
-  hovered), the click mode and the hovered or selected area's chip;
-  `area.select {target?}` selects and frames an area (none clears; in the
-  geometry mode it opens the area); `area.mode {mode?}` reads or sets
-  `objects` or `geometry`; `area.hover {origin, dir}` is the hover a ray
-  makes. docs/tools/mesh-edit/modeling.md, "Picking an area".
+  hovered, `geometry`), the click mode and the hovered or selected area's
+  chip; `area.select {target?}` selects and frames an area (none clears;
+  in the geometry mode it opens the area); `area.mode {mode?,
+  collision_view?}` reads or sets `objects` or `geometry`, and the
+  collision view (`off`, `over`, `alone`); `area.hover {origin, dir}` is
+  the hover a ray makes, with its `geometry` and `label`. Each state
+  answer has `geometry` and `hover_geometry` (`render`, `collision`,
+  `both`, or null) and `collision_view`.
+  docs/tools/mesh-edit/modeling.md, "Picking an area";
+  [bsp-editing.md](../bsp-editing.md#visual-or-collision).
 - **BSP geometry.** `api/bsp_mesh.rs`: the Geometry tool's edit mode on the
   level's own geometry. `bsp.mesh.pick {origin, dir, mode?, extend?}` is a
   click in the World (it opens the cluster it meets); `bsp.mesh.select`
@@ -357,8 +362,8 @@ the window and the API stay one path.
   `merge {at?}`, `dissolve`, `flip` or a list of `ops`, one undo step with
   the level collision rebuilt (REFUSED with the reason when it cannot
   be); `bsp.mesh.undo {redo?}`; `bsp.mesh.save {package?}` writes a
-  `map-patch` item. Each answers `bsp.mesh.state`: the area, mode,
-  counts, `collision` (`file`, `in_step`, `pending`, `stale`),
+  `map-patch` item. Each answers `bsp.mesh.state`: the area, its
+  `geometry` (`both` in step, else `render`), mode, counts, `collision` (`file`, `in_step`, `pending`, `stale`),
   `lightmap_stale`, `needs_rebake` and `save_refusal`.
   docs/apps/studio/bsp-editing.md.
 - **Textures (studio-modeling slices 5 and 6).** `api/bitmaps.rs`:

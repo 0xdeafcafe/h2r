@@ -2,7 +2,8 @@
 //! "Clouds and the world as tags"), drawn by the Environment tool's Clouds
 //! and World groups and by the inspector's Clouds panel: where the tag
 //! lives, **Add clouds** / **Add world** for a map with none, and a row a
-//! field, each an edit of the tag through `app::clouds` and
+//! field (a bar, a switch, a swatch for a colour; no number box), each an
+//! edit of the tag through `app::clouds` and
 //! `app::world_tag` (one undo step a drag, live on a paired game).
 use dear_imgui_rs::Ui;
 use sky_light::world::WorldKind;
@@ -13,6 +14,7 @@ use crate::app::App;
 use crate::app::sky_tags::{CLDS, WRLD};
 use crate::app::{clouds, world_tag};
 use crate::play::look::Control;
+use crate::theme::ValueBar;
 
 /// What the rows keep between frames: the field being dragged, whose
 /// first frame begins an undo step.
@@ -36,11 +38,39 @@ impl SkyTagsUi {
     }
 }
 
-/// A slider across the value column; the new value while it changes.
+/// A bar across the value column, dragged along its fill
+/// (docs/apps/studio/design-standards.md, "Visual tools"); the new value
+/// while it changes.
 fn slider(ui: &Ui, id: &str, value: f32, min: f32, max: f32) -> Option<f32> {
     let mut v = value;
-    ui.set_next_item_width(ui.content_region_avail()[0].max(60.0));
-    ui.slider_f32(format!("##{id}"), &mut v, min, max).then_some(v)
+    let width = ui.content_region_avail()[0].clamp(80.0, 220.0);
+    let decimals = super::light::decimals(f64::from(min), f64::from(max));
+    let bar = ValueBar { label: "", lo: min, hi: max, decimals, unit: "" };
+    controls::value_bar(ui, id, &mut v, width, bar).then_some(v)
+}
+
+/// A colour of three channel fields as one row: its name and its swatch.
+fn colour_row(ui: &Ui, app: &mut App, st: &mut SkyTagsUi, stem: &str, rgb: [&clouds::Field; 3], now: [f32; 3]) -> Option<String> {
+    let id = format!("sky-cloud-{stem}");
+    let name = super::light::channel(&rgb[0].label).map_or(rgb[0].label.as_str(), |(n, _)| n);
+    let set = rgb.iter().any(|f| f.set);
+    let hit = props::label(
+        ui,
+        &id,
+        &Label { text: name, unit: "", help: &rgb[0].about, mixed: false, shipped: set.then_some("the saved tag's") },
+    );
+    let mut said = None;
+    if hit.reset {
+        let fields: Vec<(&str, Option<f32>)> = rgb.iter().map(|f| (f.field.as_str(), None)).collect();
+        said = clouds::set_fields(app, &fields, "reset cloud colour", true).err();
+    }
+    let (mut shown, scale) = super::light::swatch_scale(now);
+    if controls::swatch(ui, &id, &mut shown, &format!("{name}: click to pick")) {
+        let fields: Vec<(&str, Option<f32>)> = rgb.iter().zip(shown).map(|(f, c)| (f.field.as_str(), Some(c * scale))).collect();
+        let begin = st.begin(&id);
+        said = clouds::set_fields(app, &fields, "cloud colour", begin).err().or(said);
+    }
+    said
 }
 
 /// Where the map's cloud layer lives, and **Add clouds** when it has none.
@@ -99,7 +129,24 @@ pub(super) fn editor_button(ui: &Ui, app: &mut App) {
 /// A row a cloud field, coverage first, each a tag edit.
 pub(super) fn cloud_rows(ui: &Ui, app: &mut App, st: &mut SkyTagsUi) -> Option<String> {
     let mut said = None;
-    for r in clouds::fields(app) {
+    let rows = clouds::fields(app);
+    for r in &rows {
+        // No row for a value that is not there.
+        if r.value.is_none() {
+            continue;
+        }
+        // The three channels of a colour are one swatch, at its red.
+        if let Some((stem, c)) = super::light::channel(&r.field) {
+            let of = |c: usize| rows.iter().find(|o| super::light::channel(&o.field) == Some((stem, c)));
+            if let (Some(red), Some(green), Some(blue)) = (of(0), of(1), of(2))
+                && let (Some(rv), Some(gv), Some(bv)) = (red.value, green.value, blue.value)
+            {
+                if c == 0 {
+                    said = colour_row(ui, app, st, stem, [red, green, blue], [rv, gv, bv]).or(said);
+                }
+                continue;
+            }
+        }
         let id = format!("sky-cloud-{}", r.field);
         let hit = props::label(
             ui,
@@ -110,7 +157,7 @@ pub(super) fn cloud_rows(ui: &Ui, app: &mut App, st: &mut SkyTagsUi) -> Option<S
             said = clouds::set_field(app, &r.field, None, true).err().or(said);
         }
         match (&r.control, r.value) {
-            (_, None) => ui.text_disabled("Not set"),
+            (_, None) => {}
             (Control::Switch, Some(v)) => {
                 if controls::switch(ui, "", &id, v >= 0.5) {
                     said = clouds::set_field(app, &r.field, Some(if v >= 0.5 { 0.0 } else { 1.0 }), true).err().or(said);

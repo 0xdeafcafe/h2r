@@ -13,6 +13,9 @@ use dear_imgui_rs::{PopupToken, Ui};
 
 use crate::theme;
 
+mod visual;
+pub use visual::*;
+
 /// The mark that ends a menu's label. It is recorded in [`Drawn::shown`] and
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
 /// no glyph for it.

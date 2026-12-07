@@ -405,7 +405,9 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `collision.at {origin, dir}` returns the first surface a ray meets and
   `{point}` the one a point lies on (within `within`, 0.05 units), each
   whatever layers are shown; `select` selects it. `collision.select
-  {index, focus}` selects a surface and frames it. Instanced geometry's
+  {index, focus}` selects a surface and frames it. Each surface row has
+  `geometry: "collision"`, and each answer's own `geometry` is
+  `collision` while a surface is selected, else null. Instanced geometry's
   collision is in the same list, placed in the world, with the
   placement's index as `instance` (`null` for the structure's own).
   `collision.objects` lists each placed object tag's model, `coll` and

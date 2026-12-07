@@ -7,6 +7,37 @@ Switch: none. The save obeys Edit's **Allow unverified geometry writes**.
 
 The model editor edits a render model (`mode`) of the open map face by face, with Blender's selection, keys and modal G, R and S. It is a window over the Modeling tool's session ([modeling.md](../../tools/mesh-edit/modeling.md)): the section opens in edit mode, every edit is a `MeshOp` applied as one undo step of the map document, and the bytes saved are the ones the map's own save writes for that section. Save puts those bytes in the edit target as a `map-patch` item. An edit the format cannot hold yet is refused at save with the reason; nothing is written.
 
+## Layout
+
+The mesh is the page; the tools sit round it
+([design-standards.md](design-standards.md#custom-editors)).
+
+```
+┌ Model editor: masterchief ──────────────────────────────────────────────┐
+│ [•|/|▣] │ [■|▧|▨] │ (⌖)(↶)(↷)(💾) │ [👁 Visual]   1,204 verts · 2,380 faces │
+│┌────┐┌─────────────────────────────────────────────────────────────────┐│
+││✥ ⟳ ││ Extrude 0.750                                                   ││
+││⤢   ││ Drag right for more, click or Enter to apply ...                ││
+││────││                                                                 ││
+││↥ ◰ ││                        the section                              ││
+││◣ ┃ ││                                                                 ││
+││▦   ││                                                                 ││
+││────││  ┌ ◣ Bevel ──────────────┐                                      ││
+││→← ⊙││  │ [Width ▓▓▓░░░░░░░]    │      Click to select · drag a box …  ││
+││ …  ││  └───────────────────────┘                                      ││
+│└────┘└─────────────────────────────────────────────────────────────────┘│
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+| Part | What it is | Code (`ui/model_edit.rs`) |
+|---|---|---|
+| Header | Select mode and shading as icon switches; frame, undo, redo and save as icons, greyed with the reason; the geometry's kind; the counts, faint, at the end | `header` |
+| Rail | Every tool as an icon, two across, group under group: transform, build, join, remove, faces, clean up | `rail`, `rail_command` |
+| Canvas | The section, the selection in its kind's colour, the edge under the pointer in edge mode, the box being dragged | `draw` |
+| Last operation | A card at the canvas's lower left with the operation's values as bars, dials, toggles and segments | `controls::last_op`, `tools::last_op_body` |
+| Following the pointer | After a key the operation's value follows the pointer: the line and the value show at the top left | `adjusting`, `adjust_label` |
+| Empty states | A section with no faces says so in the middle; with nothing selected the foot says how to select | `draw` |
+
 ## How it works
 
 ```
@@ -28,10 +59,11 @@ App::geometry_changes -> fresh Scenario + set_geometry_changes -> edited_bytes
 1. **Open.** `App::find_model` finds the `mode` by tag id, path or a unique part of the path in the open map's index. `App::model_section` lists its sections (`geometry_edit::list_model`) and picks one: the one asked for, else the one with the most triangles, the main region's highest level of detail. `ModelAction::Open` reads it as a mesh, coincident vertices welded.
 2. **The window.** `ui::model_edit::window` draws while the target in edit mode is a model section. The faces are painted far to near with their outlines, so nearer faces hide the edges behind them. Solid shades each face by how squarely it faces the eye; Wire draws edges only; Textured maps each face's corner texture coordinates onto its material's diffuse picture (`ui::uv::picture`), and a face without one is shaded solid. The selection draws over everything by mode. The camera frames the section when it opens and on **Frame** or Home.
 3. **Selecting.** A click picks the element under the pointer (`app::mesh_tool::click_ops`), a drag boxes (`box_ops`); Shift adds (a click toggles), Ctrl or Cmd takes a box away. L and Ctrl+L select linked, Ctrl+= and Ctrl+- grow and shrink, A, Alt+A and Ctrl+I select all, none and the inverse.
-4. **Modal transforms.** G, R and S start a `mesh_edit::Modal` about the selection's centre. The pointer drives it in the view's plane (move), round the pivot (rotate) or toward and away from it (scale). X, Y and Z keep it to that axis, Shift with the key to the plane without it, the same key again frees it. A typed number sets the amount: units for move, degrees for rotate, a factor for scale. The selected vertices are drawn where it puts them. Enter or a left click applies it as one `MeshOp::Transform`; Esc or a right click drops it. After E (extrude) or Shift+D (duplicate) a move starts at once, as in Blender.
-5. **Ops.** The rest of the edit-mode keymap (`app::mesh_tool::KEYMAP`) applies its op with the tool panel's parameters: E extrude, X or Delete delete, M merge, Shift+N recalculate normals outward, Alt+N flip, I inset, Ctrl+B bevel, Ctrl+R loop cut, F fill, Ctrl+T triangulate. Tab leaves edit mode.
-6. **Counts.** The header shows `Mesh::stats` live: vertices, edges, faces, triangles (each n-gon is n - 2) and the selection by kind, then the write class.
-7. **Save.** **Save to package** and `mesh.save` run `App::save_mesh_edits`. It takes the session's writes as the map's save would (`App::geometry_changes`: sections re-encoded, bounds, raw blocks grown and appended), lays them alone on a fresh read of the disc map (`Scenario::read`, `set_geometry_changes`, `scenario_edit::package::edited_bytes`), so no other tool's edit rides along, and writes a BPS patch from the disc map to that. `put_map_patch` files the patch as `maps/<map>/geometry.bps` and its base file `maps/<map>/geometry.base.toml` (`map`, `sha256`, `title`) as one `map-patch` item, and the lock follows. A second save replaces the two files and keeps the item.
+4. **Modal transforms.** G, R and S start a `mesh_edit::Modal` about the selection's centre. The pointer drives it in the view's plane (move), round the pivot (rotate) or toward and away from it (scale). X, Y and Z keep it to that axis, Shift with the key to the plane without it, the same key again frees it. A typed number sets the amount: units for move, degrees for rotate, a factor for scale. The selected vertices are drawn where it puts them. Enter or a left click applies it as one `MeshOp::Transform`; Esc or a right click drops it. After Shift+D (duplicate) a move starts at once, as in Blender.
+5. **Ops.** The rest of the edit-mode keymap (`app::mesh_tool::KEYMAP`) applies its op with the values its tool last ended on: E extrude, X or Delete delete, M merge, Shift+N recalculate normals outward, Alt+N flip, I inset, Ctrl+B bevel, Ctrl+R loop cut (through the edge under the pointer), F fill, Ctrl+T triangulate. Tab leaves edit mode. The rail's icons apply the same ops.
+6. **Following the pointer.** After a key, an op with a value to drag follows the pointer (`app::mesh_tool::adjusting`): an extrude's distance along its normal, an inset's thickness, a bevel's width, where a loop cut sits, a subdivide's cuts, a weld's distance. Moving right grows it (`adjust_drag`: world units at the selection's depth, the whole range over 240 points for a slide, one more every 24 points for a count), each change applied in the op's place (`ModelAction::RedoLast`). A click or Enter keeps it; Esc or a right click undoes it. Afterwards the card holds the same values.
+7. **Counts.** The header shows `Mesh::stats` live: vertices, edges, faces, triangles (each n-gon is n - 2) and the selection by kind, then the write class.
+8. **Save.** **Save to package** and `mesh.save` run `App::save_mesh_edits`. It takes the session's writes as the map's save would (`App::geometry_changes`: sections re-encoded, bounds, raw blocks grown and appended), lays them alone on a fresh read of the disc map (`Scenario::read`, `set_geometry_changes`, `scenario_edit::package::edited_bytes`), so no other tool's edit rides along, and writes a BPS patch from the disc map to that. `put_map_patch` files the patch as `maps/<map>/geometry.bps` and its base file `maps/<map>/geometry.base.toml` (`map`, `sha256`, `title`) as one `map-patch` item, and the lock follows. A second save replaces the two files and keeps the item.
 
 ## Keys
 

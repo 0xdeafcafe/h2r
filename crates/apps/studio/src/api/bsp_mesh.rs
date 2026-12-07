@@ -33,7 +33,7 @@ const fn def(
 }
 
 /// What every call answers: the open area's state.
-const STATE: &str = r#"{"target":"string|null","area":"string","local":"boolean","mode":"vert|edge|face","selected":"integer","verts":"integer","faces":"integer","ops":"integer","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","class":"unchanged|in_place|grown_raw|grown_blocks","save_refusal":"string|null"}"#;
+const STATE: &str = r#"{"target":"string|null","geometry":"render|both|null (both while edits rebuild the level collision)","area":"string","local":"boolean","mode":"vert|edge|face","selected":"integer","verts":"integer","faces":"integer","ops":"integer","collision":"{state:file|in_step|pending|stale,removed?,added?}","keep_collision":"boolean","lightmap_stale":"integer","needs_rebake":"boolean","class":"unchanged|in_place|grown_raw|grown_blocks","save_refusal":"string|null"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -104,7 +104,7 @@ fn run(app: &mut App, a: Action) -> Result<(), RpcError> {
 /// The open area's state as JSON.
 pub fn state_json(s: Option<&BspStatus>, keep: bool) -> Value {
     let Some(s) = s else {
-        return json!({ "target": null, "keep_collision": keep });
+        return json!({ "target": null, "geometry": null, "keep_collision": keep });
     };
     let collision = match s.collision {
         CollisionState::InStep { removed, added } => json!({"state": "in_step", "removed": removed, "added": added}),
@@ -112,6 +112,7 @@ pub fn state_json(s: Option<&BspStatus>, keep: bool) -> Value {
     };
     json!({
         "target": s.target.id(),
+        "geometry": s.geometry().name(),
         "area": s.label,
         "local": s.local,
         "mode": mode_name(s.mode),

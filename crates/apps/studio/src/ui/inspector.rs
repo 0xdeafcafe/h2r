@@ -376,6 +376,9 @@ fn surface(ui: &Ui, fonts: &theme::Fonts, app: &mut App) {
         crate::viewport::surface_label(&s)
     ));
     f.pop();
+    let kind = crate::app::geometry_kind::GeometryKind::Collision;
+    super::controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
+    ui.set_item_tooltip(kind.about());
     ui.text_disabled(match s.class {
         SurfaceClass::Drawn => "Drawn: a render face covers it",
         SurfaceClass::CollisionOnly => "Collision only: nothing drawn covers it",

@@ -10,6 +10,7 @@ use geometry_edit::mesh_edit::{MeshOp, SelectMode};
 use geometry_edit::{CollisionState, Target};
 
 use crate::app::bsp_edit::{BspAction, BspStatus};
+use crate::app::geometry_kind::{CollisionView, GeometryKind};
 use crate::app::level_tab::LevelTab;
 use crate::app::modeling;
 use crate::app::{Action, App, Doc};
@@ -43,8 +44,24 @@ pub fn rebake_line(s: &BspStatus) -> Option<String> {
     })
 }
 
+/// The geometry kind of what is picked, as its badge, and the collision
+/// view beside it: the render mesh alone, collision over it, or
+/// collision alone.
+fn kind_row(ui: &Ui, app: &App, kind: GeometryKind, actions: &mut Vec<Action>) {
+    controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
+    ui.set_item_tooltip(kind.about());
+    ui.same_line();
+    let view = app.collision_view();
+    let at = CollisionView::ALL.iter().position(|v| *v == view).unwrap_or(0);
+    let items: Vec<(controls::Mark, &str)> = CollisionView::ALL.iter().map(|v| (v.mark(), v.tip())).collect();
+    if let Some(i) = controls::icon_segmented(ui, "bsp-collision-view", &items, at) {
+        actions.push(Action::Bsp(BspAction::CollisionView(CollisionView::ALL[i])));
+    }
+}
+
 /// An area picked but not in edit mode: the verb that opens it.
-pub fn closed(ui: &Ui, t: Target, local: bool, actions: &mut Vec<Action>) {
+pub fn closed(ui: &Ui, app: &App, t: Target, local: bool, actions: &mut Vec<Action>) {
+    kind_row(ui, app, app.geometry_kind(t), actions);
     if controls::primary_action_off(ui, "Edit geometry", "bsp-edit-open", None) {
         actions.push(Action::Bsp(BspAction::Open(t)));
     }
@@ -60,6 +77,7 @@ pub fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         return;
     };
     let t = s.target;
+    kind_row(ui, app, s.geometry(), actions);
     let mode = MODES.iter().position(|m| m.1 == s.mode).unwrap_or(2);
     let names: Vec<&str> = MODES.iter().map(|m| m.0).collect();
     if let Some(i) = controls::segmented(ui, &names, "bsp-mode", mode)

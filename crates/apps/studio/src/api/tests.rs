@@ -2669,6 +2669,8 @@ fn collision_surfaces_and_at_report_the_invented_rooms_walls() {
     );
     assert_eq!(ray["surface"]["index"], 2);
     assert_eq!(ray["surface"]["class"], "collision_only");
+    // A surface is collision geometry; nothing is selected yet.
+    assert_eq!((ray["surface"]["geometry"].clone(), ray["geometry"].clone()), (json!("collision"), Value::Null));
     assert!((ray["distance"].as_f64().unwrap() - 5.0).abs() < 1e-4);
     let point = call(
         &mut api,
@@ -2700,9 +2702,11 @@ fn collision_surfaces_and_at_report_the_invented_rooms_walls() {
         }),
     );
     assert_eq!(picked["selected"], 2);
+    assert_eq!(picked["geometry"], "collision");
     assert_eq!(app.session.selected(), None);
     let cleared = call(&mut api, &mut app, m::COLLISION_SELECT, Value::Null);
     assert_eq!(cleared["selected"], Value::Null);
+    assert_eq!(cleared["geometry"], Value::Null);
     let framed = call(
         &mut api,
         &mut app,
@@ -2710,6 +2714,7 @@ fn collision_surfaces_and_at_report_the_invented_rooms_walls() {
         json!({"index": 0, "focus": true}),
     );
     assert_eq!(framed["selected"], 0);
+    assert_eq!(framed["geometry"], "collision");
     let target = app.session.camera().target;
     assert!(
         (target[0] - 205.0).abs() < 1e-3 && (target[1] - 205.0).abs() < 1e-3,

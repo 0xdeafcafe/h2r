@@ -3554,3 +3554,249 @@ pub const CHECKER_LIGHT: [f32; 4] = [0.24, 0.24, 0.24, 1.0];
 pub const PIXEL_GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
 /// The texture editor's tiled-view seams (`ui::textures`).
 pub const TILE_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];
+
+// ---- Visual tools (docs/apps/studio/design-standards.md, "Visual tools") ----
+
+pub mod tool_glyph;
+
+/// A value bar's fill at rest, under the pointer and while dragged.
+pub const VALUE_FILL: [f32; 4] = grey(62);
+pub const VALUE_FILL_HOVER: [f32; 4] = grey(74);
+pub const VALUE_FILL_DRAG: [f32; 4] = rgba(150, 188, 242, 0.42);
+
+/// Geometry kinds: one look each wherever geometry is hovered, selected
+/// or edited (the outline, the face highlight, the badge and the label).
+/// Visual is the edit-mode orange, collision the collision glyph's purple.
+pub mod geo {
+    pub const VISUAL: [f32; 4] = [1.0, 0.6, 0.1, 1.0];
+    pub const VISUAL_FACE: [f32; 4] = [1.0, 0.6, 0.1, 0.3];
+    pub const COLLISION: [f32; 4] = [0.8, 0.475, 0.655, 1.0];
+    pub const COLLISION_FACE: [f32; 4] = [0.8, 0.475, 0.655, 0.3];
+    /// Collision drawn over the render mesh: its wire.
+    pub const COLLISION_WIRE: [f32; 4] = [0.8, 0.475, 0.655, 0.75];
+    /// The ink of a badge's text on its kind's colour.
+    pub const BADGE_INK: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
+}
+
+/// The sky over a day, for the time bar and the preset tiles: the zenith
+/// and the horizon at midnight, dawn, noon and dusk.
+pub mod sky {
+    pub const NIGHT: [[f32; 4]; 2] = [[0.035, 0.05, 0.11, 1.0], [0.07, 0.10, 0.20, 1.0]];
+    pub const DAWN: [[f32; 4]; 2] = [[0.22, 0.30, 0.52, 1.0], [0.96, 0.62, 0.42, 1.0]];
+    pub const NOON: [[f32; 4]; 2] = [[0.20, 0.44, 0.84, 1.0], [0.62, 0.80, 0.96, 1.0]];
+    pub const DUSK: [[f32; 4]; 2] = [[0.20, 0.18, 0.42, 1.0], [0.95, 0.45, 0.30, 1.0]];
+    pub const SUN: [f32; 4] = [1.0, 0.86, 0.42, 1.0];
+    pub const MOON: [f32; 4] = [0.82, 0.86, 0.95, 1.0];
+    pub const CLOUD: [f32; 4] = [0.94, 0.95, 0.97, 0.9];
+    pub const GROUND: [f32; 4] = [0.11, 0.12, 0.13, 1.0];
+    /// The ball's lit and shaded sides.
+    pub const BALL_LIT: [f32; 4] = [0.36, 0.37, 0.39, 1.0];
+    pub const BALL_SHADE: [f32; 4] = [0.15, 0.15, 0.16, 1.0];
+
+    fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
+    }
+
+    /// The sky's zenith and horizon at `time`, a fraction of the day (0
+    /// and 1 midnight, 0.25 dawn, 0.5 noon, 0.75 dusk).
+    pub fn at(time: f32) -> [[f32; 4]; 2] {
+        let t = time.rem_euclid(1.0) * 4.0;
+        let stops = [NIGHT, DAWN, NOON, DUSK, NIGHT];
+        let i = (t.floor() as usize).min(3);
+        let f = t - i as f32;
+        [mix(stops[i][0], stops[i + 1][0], f), mix(stops[i][1], stops[i + 1][1], f)]
+    }
+
+    /// How high the sun stands at `time`: 1 at noon, 0 at dawn and dusk,
+    /// -1 at midnight.
+    pub fn sun_height(time: f32) -> f32 {
+        -(time.rem_euclid(1.0) * std::f32::consts::TAU).cos()
+    }
+}
+
+/// Pops a [`Paint::clip`] on drop.
+pub(crate) struct PaintClip<'a>(&'a Paint);
+
+impl Drop for PaintClip<'_> {
+    fn drop(&mut self) {
+        // SAFETY: pops the clip pushed by `Paint::clip` on the same list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_PopClipRect(self.0.0) };
+    }
+}
+
+impl Paint {
+    /// A filled triangle.
+    pub(crate) fn add_triangle(&self, a: [f32; 2], b: [f32; 2], c: [f32; 2], colour: [f32; 4]) {
+        // SAFETY: draws on the frame's live draw list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_AddTriangleFilled(self.0, v2(a), v2(b), v2(c), u32_colour(colour)) };
+    }
+
+    /// A filled convex shape.
+    pub(crate) fn add_poly(&self, points: &[[f32; 2]], colour: [f32; 4]) {
+        let pts: Vec<_> = points.iter().map(|&p| v2(p)).collect();
+        // SAFETY: draws on the frame's live draw list; `pts` outlives the call.
+        unsafe {
+            dear_imgui_rs::sys::ImDrawList_AddConvexPolyFilled(self.0, pts.as_ptr(), pts.len() as i32, u32_colour(colour), 0);
+        }
+    }
+
+    /// A rectangle filled with one colour at each corner: top left, top
+    /// right, bottom right, bottom left.
+    pub(crate) fn add_gradient(&self, a: [f32; 2], b: [f32; 2], corners: [[f32; 4]; 4]) {
+        let [tl, tr, br, bl] = corners.map(u32_colour);
+        // SAFETY: draws on the frame's live draw list.
+        unsafe { dear_imgui_rs::sys::ImDrawList_AddRectFilledMultiColor(self.0, v2(a), v2(b), tl, tr, br, bl) };
+    }
+
+    /// A stroked arc from `from` to `to` radians (0 is +x, clockwise on
+    /// screen); a full turn is a ring.
+    pub(crate) fn add_arc(&self, centre: [f32; 2], radius: f32, from: f32, to: f32, colour: [f32; 4], thickness: f32) {
+        // SAFETY: builds and strokes a path on the frame's live draw list.
+        unsafe {
+            dear_imgui_rs::sys::ImDrawList_PathClear(self.0);
+            dear_imgui_rs::sys::ImDrawList_PathArcTo(self.0, v2(centre), radius, from, to, 0);
+            dear_imgui_rs::sys::ImDrawList_PathStroke(self.0, u32_colour(colour), thickness, 0);
+        }
+    }
+
+    /// Clip what is drawn to `a`..`b` (within the current clip) while the
+    /// guard lives.
+    pub(crate) fn clip(&self, a: [f32; 2], b: [f32; 2]) -> PaintClip<'_> {
+        // SAFETY: pushes a clip on the frame's live draw list; the guard pops it.
+        unsafe { dear_imgui_rs::sys::ImDrawList_PushClipRect(self.0, v2(a), v2(b), true) };
+        PaintClip(self)
+    }
+}
+
+/// What a [`value_bar`] shows and how far it runs.
+#[derive(Clone, Copy, Debug)]
+pub struct ValueBar<'a> {
+    /// The short name drawn inside the bar ("" for none).
+    pub label: &'a str,
+    pub lo: f32,
+    pub hi: f32,
+    pub decimals: usize,
+    /// The unit after the number in the hint ("" for none).
+    pub unit: &'a str,
+}
+
+/// The fraction of a bar `v` fills between `lo` and `hi`.
+pub fn bar_fraction(v: f32, lo: f32, hi: f32) -> f32 {
+    if hi <= lo || !v.is_finite() {
+        return 0.0;
+    }
+    ((v - lo) / (hi - lo)).clamp(0.0, 1.0)
+}
+
+/// The number a visual control hints: `decimals` places and its unit.
+pub fn hint_number(v: f32, decimals: usize, unit: &str) -> String {
+    if unit.is_empty() { format!("{v:.decimals$}") } else { format!("{v:.decimals$} {unit}") }
+}
+
+/// A value set by dragging (design-standards.md, "Visual tools", rule 1):
+/// a bar `width` wide whose fill is the value between `lo` and `hi`, its
+/// short label inside. Drag along it to change the value; the number
+/// shows faint at the right only under the pointer or while dragging;
+/// a double-click types an exact value. Whether the value changed.
+pub fn value_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> bool {
+    let span = (bar.hi - bar.lo).max(f32::EPSILON);
+    let format = format!("%.{}f", bar.decimals);
+    let label = hidden(id).into_owned();
+    let cid = CString::new(label.as_str()).unwrap_or_default();
+    // SAFETY: hashes the label on the current window's ID stack, as the
+    // drag does, and reads whether that item is a text input.
+    let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
+    ui.set_next_item_width(width.max(1.0));
+    if !typing {
+        push_colour(StyleColor::Text, HIDDEN_TEXT);
+    }
+    let changed = {
+        let drag = Drag::<f32, _>::new(label.as_str()).speed(span / width.max(40.0)).range(bar.lo, bar.hi);
+        match NumericFormat::new(format.as_str()) {
+            Ok(f) => drag.display_format(f).build(ui, v),
+            Err(_) => drag.build(ui, v),
+        }
+    };
+    if !typing {
+        pop_colours(1);
+    }
+    #[cfg(feature = "native")]
+    crate::probe::label_last_item(&format!("{}{label}", bar.label));
+    if changed && v.is_finite() {
+        *v = v.clamp(bar.lo, bar.hi);
+    }
+    // SAFETY: as above.
+    let typing = unsafe { dear_imgui_rs::sys::igTempInputIsActive(dear_imgui_rs::sys::igGetID_Str(cid.as_ptr())) };
+    let active = ui.is_item_active();
+    if typing {
+        focus_ring(ui);
+        return changed;
+    }
+    let hovered = ui.is_item_hovered();
+    let [x0, y0] = ui.item_rect_min();
+    let [x1, y1] = ui.item_rect_max();
+    let dl = paint();
+    let fill = if active { VALUE_FILL_DRAG } else if hovered { VALUE_FILL_HOVER } else { VALUE_FILL };
+    let frac = bar_fraction(*v, bar.lo, bar.hi);
+    let right = x0 + 1.0 + (x1 - x0 - 2.0) * frac;
+    if right > x0 + 1.5 {
+        let _clip = dl.clip([x0, y0], [right, y1]);
+        dl.add_rect([x0 + 1.0, y0 + 1.0], [x1 - 1.0, y1 - 1.0], ink(fill)).rounding(CONTROL_R - 1.0).filled(true).build();
+    }
+    if active || hovered {
+        // The handle: where a drag takes hold.
+        dl.add_line([right, y0 + 3.0], [right, y1 - 3.0], ink(if active { ACCENT } else { DIM })).thickness(2.0).build();
+    }
+    let top = text_top(ui, y0, y1 - y0);
+    let number = hint_number(*v, bar.decimals, bar.unit);
+    let number_w = ui.calc_text_size(&number)[0];
+    let room = x1 - x0 - 12.0;
+    let show_number = active || hovered;
+    let label_room = if show_number { room - number_w - 6.0 } else { room };
+    if !bar.label.is_empty() && label_room > 12.0 {
+        let text = fit(ui, bar.label, label_room);
+        dl.add_text([x0 + 6.0, top], ink(if active || hovered { TEXT } else { DIM }), text);
+    }
+    if show_number {
+        dl.add_text([x1 - 6.0 - number_w, top], ink(if active { TEXT } else { FAINT }), number);
+    }
+    drop(dl);
+    if hovered {
+        ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
+    }
+    if active {
+        focus_ring(ui);
+    }
+    changed
+}
+
+#[cfg(test)]
+mod visual_tool_tests {
+    use super::*;
+
+    #[test]
+    fn a_bar_fills_by_its_value_and_never_past_its_ends() {
+        assert_eq!(bar_fraction(0.5, 0.0, 1.0), 0.5);
+        assert_eq!(bar_fraction(-3.0, 0.0, 1.0), 0.0);
+        assert_eq!(bar_fraction(9.0, 0.0, 1.0), 1.0);
+        assert_eq!(bar_fraction(1.0, 1.0, 1.0), 0.0);
+        assert_eq!(bar_fraction(f32::NAN, 0.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn a_hint_has_its_places_and_unit() {
+        assert_eq!(hint_number(0.5, 2, ""), "0.50");
+        assert_eq!(hint_number(30.0, 0, "deg"), "30 deg");
+    }
+
+    #[test]
+    fn the_sky_runs_night_dawn_noon_dusk_night() {
+        assert_eq!(sky::at(0.0), sky::NIGHT);
+        assert_eq!(sky::at(0.25), sky::DAWN);
+        assert_eq!(sky::at(0.5), sky::NOON);
+        assert_eq!(sky::at(0.75), sky::DUSK);
+        assert_eq!(sky::at(1.0), sky::NIGHT);
+        assert!(sky::sun_height(0.5) > 0.99 && sky::sun_height(0.0) < -0.99);
+        assert!(sky::sun_height(0.25).abs() < 1e-3);
+    }
+}

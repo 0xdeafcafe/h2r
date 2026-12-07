@@ -1588,7 +1588,7 @@ thread_local! {
 /// Level collision, instanced geometry's under Instance collision, the
 /// uncovered ones of either again under Collision only (in its own
 /// colour), each as translucent faces and wire edges, the selected
-/// surface's edges in the selection colour; and the placed objects'
+/// surface's edges in collision's kind colour; and the placed objects'
 /// collision shapes as wire under Object collision. A hidden layer uploads
 /// nothing, so a large map's collision costs nothing until it is shown.
 fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
@@ -1632,8 +1632,11 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, app: &App) {
                     }
                 }
                 let picked = selected == Some(i);
+                // The selected surface in collision's own colour
+                // (`app::geometry_kind`), apart from visual geometry's.
                 let edge = if picked {
-                    crate::theme::VOLUME_SELECTED
+                    let [r, g, b, _] = crate::app::geometry_kind::GeometryKind::Collision.outline();
+                    [r, g, b]
                 } else {
                     color
                 };

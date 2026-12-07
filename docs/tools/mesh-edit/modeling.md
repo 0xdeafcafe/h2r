@@ -22,9 +22,10 @@ key preset and the overlays past wire, selection and normals are
 designs. A structure's
 level collision is not a `geometry-edit` target, so the mesh session does
 not reach it; a `coll` BSP is (`coll_bsp:<tag>:<n>`). The one level collision edit is a box:
-**Add collision box** in the section (two corners) and
-`geometry.collision.add_box` add a closed box solid to the picked
-target's structure (`ModelAction::AddCollisionBox`), onto the boxes added
+**Collision box round selection** in the section (the box that wraps the
+selected vertices, each side at least 0.1 world units) and
+`geometry.collision.add_box` (two corners) add a closed box solid to the
+picked target's structure (`ModelAction::AddCollisionBox`), onto the boxes added
 before; `geometry.collision.clear` drops them. `Modeling::level_collision`
 holds the edit (`App::set_level_collision`), the save writes it, and Play
 sends it to a paired game (realtime-edits.md, "The editor"). Converted
@@ -876,11 +877,36 @@ pages open read-only.
 
 ## The tools in the window
 
-Open an editable BSP area to show **Vertices**, **Edges**, **Faces**,
-**Loop cut**, **Extrude**, **Inset**, and **Bevel** above the viewport.
-Choose components in the scene and apply the operation with the current
-settings. The Modeling inspector holds distances, widths, cut counts, and
-the rest of the mesh tools.
+The tools are icons; a tool's name and key are its tooltip. No tool has a
+settings form: an operation is applied, then adjusted by dragging
+([design-standards.md](../../apps/studio/design-standards.md#visual-tools)).
+
+```
+ Viewport strip        [•|/|▣] [👁 Visual + collision] │ (┃)(↥)(◰)(◣)
+ Modeling inspector    [•|/|▣] [👁 Visual + collision]
+ (ui/modeling/tools.rs) (●)(○)(◐) │ (∞)(+)(−)                 select
+                       (↥)(◰)(◣)(┃)(▦) │ (→←)(⊙)(▨)(⧉) │ (🗑)(⌫)
+                       (◇)(△)(⇅)(↑) │ (▦)(◁)(✚)(≡)            faces, clean up
+                       (▧)(↑)                                   overlays
+                       ┌ ↥ Extrude ───────────────┐
+                       │ Also rebuilds collision  │  last operation
+                       │ [Distance ▓▓▓▓░░░░░]     │
+                       └──────────────────────────┘
+```
+
+| Part | What it is | Code |
+|---|---|---|
+| Mode | Vertex, edge, face as one icon switch (1, 2, 3) | `tools::mode_switch` |
+| Kind | The geometry's kind as a badge: Visual, Collision, or Visual + collision | `tools::kind_badge`, `App::geometry_kind` |
+| Toolbars | Every key of the keymap as an icon, grouped: select, reach, build, join, remove, faces, clean up. A tool that needs a selection is greyed with the reason | `tools::edit_groups`, `tools::item`, `tools::run` |
+| Overlays | Wire and normals as icon toggles; the normals' length as a bar while they show | `MeshTool::overlays` |
+| Last operation | A card with the operation's glyph and name and its values as bars, dials, toggles and segments. A change applies the operation again in its place (`ModelAction::RedoLast`): at once, or when the drag ends for Retopo, Simplify and Unwrap (`mesh_tool::applies_on_release`). It shows only while the mesh is as the operation left it | `tools::last_op_body` |
+| Next time | An adjusted operation's values are where its tool starts the next time | `ToolParams::learn` |
+| Sculpt | A switch; on, the brush as segments, radius, strength and detail as bars, the falloff as tiles of its curve | `ui::modeling::sculpt` |
+
+In the level viewport an extrude or a copy hands the new geometry to the
+move gizmo. In the model editor the operation follows the pointer
+([model-editor.md](../../apps/studio/model-editor.md)).
 
 ### Picking an area
 
@@ -910,8 +936,10 @@ level collision rebuilt with every edit
 
 The agent API answers `area.list` (the picker's rows, mode, selection,
 hover and chip), `area.select {target?}` (none clears), `area.mode
-{mode?}` (`objects`, `geometry`) and `area.hover {origin, dir}` (the
-hover a ray makes, with its chip and distance), in `api/areas.rs`; select
+{mode?, collision_view?}` (`objects`, `geometry`; `off`, `over`, `alone`)
+and `area.hover {origin, dir}` (the hover a ray makes, with its chip,
+label and distance), in `api/areas.rs`. Each answer names the geometry's
+kind in `geometry` (`render`, `collision`, `both`); select
 and mode are `Action::Area` (`app/bsp_areas.rs`), as the window's clicks
 are. Tests: `api/tests/areas_tests.rs`, and the naming, grouping, hover and
 outline in `geometry-edit/src/areas.rs`.

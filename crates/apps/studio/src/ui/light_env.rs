@@ -1,161 +1,305 @@
-//! The Environment tool's time of day (docs/apps/studio/light-lens.md,
-//! "Time and weather"). The hour, the day's length and the cycle type
-//! (Static, Cycle, Scripted) are set on the viewport's time bar
-//! (`viewport::daylight`); here they are read back in one line, with the
-//! sun's strength, the sky's own sun, Save and Revert, and the sun's path
-//! over the day. The state and the store are `app::environment`'s.
+//! The Environment tool's day (docs/apps/studio/light-lens.md, "The day"
+//! and "Sun"): the day as a bar of sky with the sun on its arc, the times
+//! of day and the cloud covers as tiles, and the Sun section (the ball,
+//! the yaw and pitch dials, the strength, the sweep and the sun's
+//! elevation over the day). Every value is dragged; none is a number box.
+//! The state and the store are `app::environment`'s, the cloud cover
+//! `app::clouds`'s: each control here calls the setter the viewport's
+//! time bar calls.
 use std::time::Instant;
 
 use dear_imgui_rs::Ui;
 use native_render::sun_cycle;
 
-use super::controls;
+use super::controls::{self, Dial, Mark, Thumb, ToolItem};
 use crate::app::App;
-use crate::app::environment::{self as env, CycleKind};
+use crate::app::clouds;
+use crate::app::environment::{self as env, CycleKind, SunAt};
 use crate::play::engine::Lighting;
-use crate::theme;
+use crate::theme::tool_glyph::ToolGlyph;
+use crate::theme::{self, ValueBar};
 
-const PATH_HEIGHT: f32 = 96.0;
-const WIDTH_MAX: f32 = 420.0;
+/// The sky bar's height and the widest it grows.
+const DAY_HEIGHT: f32 = 56.0;
+const WIDTH_MAX: f32 = 520.0;
+/// A preset tile's picture.
+const TILE: [f32; 2] = [64.0, 40.0];
+/// The ball's size.
+const BALL: f32 = 96.0;
+/// The elevation graph's height.
+const PATH_HEIGHT: f32 = 44.0;
 
-/// Draws the rows; with no map it says why and draws nothing else.
-pub(super) fn time(ui: &Ui, app: &mut App) {
-    let map = match env::ensure(app) {
-        Ok(m) => m,
-        Err(why) => {
-            controls::readout(ui, &why, None);
-            return;
-        }
-    };
-    let paired = app.pairing.published.is_some();
-    let place = env::store(app).place(&map);
+/// The cloud covers offered as tiles: a name and the share of sky.
+pub(super) const COVERS: [(&str, f32); 4] = [("Clear", 0.0), ("Scattered", 0.3), ("Broken", 0.6), ("Overcast", 1.0)];
+
+/// The cycle speeds' short names, in `env::SPEEDS`' order.
+const SPEED_NAMES: [&str; 5] = ["1 min", "6 min", "24 min", "2 h", "Real"];
+
+/// Which of `presets` stands at `value`, within `slack`.
+pub(super) fn preset_at(presets: &[(&str, f32)], value: f32, slack: f32) -> Option<usize> {
+    presets.iter().position(|(_, v)| (*v - value).abs() <= slack)
+}
+
+/// Keep what a setter said, when it said something.
+fn say(app: &mut App, said: Option<String>) {
+    if said.is_some() {
+        app.pairing.environment.said = said;
+    }
+}
+
+/// The day: the sky bar (drag the sun along the day) and the times of
+/// day as tiles. With no map it says why and draws nothing else.
+pub(super) fn day(ui: &Ui, app: &mut App) {
+    if let Err(why) = env::ensure(app) {
+        theme::empty_inline(ui, theme::icon::MAP, "No map open", &why, None);
+        return;
+    }
     let kind = app.pairing.environment.draft.kind;
+    let scripted = kind == CycleKind::Scripted;
     let hour = app.pairing.environment.hour_now(Instant::now());
-    let own = kind == CycleKind::Static && app.pairing.environment.draft.hour.is_none();
-    let now = match kind {
-        CycleKind::Scripted => "Scripted: the map's script moves the sun".to_owned(),
-        CycleKind::Cycle => {
-            format!("{} \u{b7} a day takes {:.0} min", env::clock(hour), app.pairing.environment.draft.period_minutes)
+    let cover = clouds::cover(app).map_or(0.3, |(c, _)| c);
+    let draft = &app.pairing.environment.draft;
+    let own = kind == CycleKind::Static && draft.hour.is_none() && draft.sun.is_none();
+    let custom = draft.sun.is_some();
+    let width = ui.content_region_avail()[0].clamp(160.0, WIDTH_MAX);
+
+    let mut said = None;
+    let picked = {
+        let _off = ui.begin_disabled_with_cond(scripted);
+        let mut time = (hour / 24.0).clamp(0.0, 1.0);
+        if controls::sky_bar(ui, "env-time", &mut time, [width, DAY_HEIGHT]) {
+            said = env::set_hour(app, time * 24.0).err();
         }
-        CycleKind::Static if own => "The sky's own sun".to_owned(),
-        CycleKind::Static => format!("{} \u{b7} the sun stands still", env::clock(hour)),
+        let mut tiles: Vec<Thumb> = env::PRESETS
+            .iter()
+            .map(|(name, h)| {
+                Thumb::new(format!("env-preset-{}", name.to_lowercase()), *name, format!("{name}: the sun at {}", env::clock(*h)))
+            })
+            .collect();
+        tiles.push(Thumb::new("env-preset-own", "Sky's own", "The sky's own sun, as retail draws it"));
+        let selected = if own {
+            Some(env::PRESETS.len())
+        } else if kind == CycleKind::Static && !custom {
+            preset_at(&env::PRESETS, hour, 0.01)
+        } else {
+            None
+        };
+        controls::thumbnail_grid(ui, &tiles, selected, TILE, |dl, i, a, b| match env::PRESETS.get(i) {
+            Some((_, h)) => controls::sky_thumb(dl, a, b, h / 24.0, cover),
+            None => {
+                controls::sky_thumb(dl, a, b, 0.5, cover);
+                let centre = [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5];
+                controls::paint_mark(ui, dl, Mark::Font(theme::icon::SPARKLES), centre, theme::TEXT);
+            }
+        })
     };
-    let saved = if app.pairing.environment.saved.is_some() { "saved" } else { "not saved" };
-    controls::readout(ui, &format!("{now} \u{b7} {saved}"), None);
-    ui.set_item_tooltip(format!(
-        "Set on the time bar along the viewport's foot: drag its track for the hour, its menus for the day's \
-         length and Static, Cycle or Scripted, its slider for the cloud cover. Kept in {place}"
-    ));
-    let mut said = None;
-    if kind != CycleKind::Scripted {
-        said = strength_row(ui, app);
-        if kind == CycleKind::Static {
-            said = own_row(ui, app, own).or(said);
-        }
+    if let Some(i) = picked {
+        said = match env::PRESETS.get(i) {
+            Some((_, h)) => env::set_hour(app, *h).err(),
+            None => sky_own(app),
+        };
     }
-    if paired && app.pairing.engine.lighting != Some(Lighting::Dynamic) && kind != CycleKind::Scripted {
-        controls::readout(ui, "The sun draws under Lighting \u{b7} Dynamic: a change here chooses it", None);
+    if scripted {
+        controls::readout(ui, "The map's script moves the sun", None);
     }
-    said = save_row(ui, app).or(said);
-    if let Some(s) = said {
-        app.pairing.environment.said = Some(s);
-    }
-    if let Some(s) = &app.pairing.environment.said {
-        controls::readout(ui, s, None);
-    }
+    say(app, said);
 }
 
-/// A static sun's **Sky's own**: the sun the sky tag gives, as retail draws it.
-fn own_row(ui: &Ui, app: &mut App, own: bool) -> Option<String> {
-    let off = own.then_some("The sun is the sky's own");
-    let mut said = None;
-    if controls::action_off(ui, "Sky's own sun", "env-preset-own", off) {
-        app.pairing.environment.draft.hour = None;
-        if app.pairing.published.is_some() {
-            said = env::apply(app).err();
-        }
+/// The sky's own sun, as retail draws it: a static sun at no hour.
+fn sky_own(app: &mut App) -> Option<String> {
+    if app.pairing.environment.draft.kind == CycleKind::Cycle
+        && let Err(why) = env::set_playing(app, false)
+    {
+        return Some(why);
     }
-    if !own {
-        ui.set_item_tooltip("The sky's own sun, as retail draws it");
+    let draft = &mut app.pairing.environment.draft;
+    draft.hour = None;
+    draft.sun = None;
+    if app.pairing.published.is_some() {
+        return env::apply(app).err();
     }
-    said
-}
-
-/// The sun's strength at full daylight.
-fn strength_row(ui: &Ui, app: &mut App) -> Option<String> {
-    let mut v = app.pairing.environment.draft.strength;
-    ui.set_next_item_width(220.0);
-    if ui.slider_f32("Sun strength###env-strength", &mut v, 0.0, crate::play::sun::SCALE_MAX) {
-        app.pairing.environment.draft.strength = v;
-        if app.pairing.published.is_some() {
-            return env::apply(app).err();
-        }
-    }
-    ui.set_item_tooltip("The sun's strength by day (1: the sky's); night fades it to 0");
     None
 }
 
-/// The sun's path: elevation over the day's hours, the horizon, and the
-/// sun now; its azimuth at the marker.
-pub(super) fn sun_path(ui: &Ui, app: &App) {
-    let width = ui.content_region_avail()[0].clamp(120.0, WIDTH_MAX);
-    let origin = ui.cursor_screen_pos();
-    ui.dummy([width, PATH_HEIGHT]);
-    let dl = ui.get_window_draw_list();
-    let bottom = origin[1] + PATH_HEIGHT;
-    dl.add_rect(origin, [origin[0] + width, bottom], theme::INPUT).filled(true).build();
-    let at = |hour: f32, pitch: f32| {
-        [origin[0] + width * (hour / 24.0), origin[1] + PATH_HEIGHT * (0.5 - pitch / 180.0)]
-    };
-    let horizon = at(0.0, 0.0)[1];
-    dl.add_line([origin[0], horizon], [origin[0] + width, horizon], theme::RULE_STRONG).build();
-    let points: Vec<[f32; 2]> = (0..=96)
-        .map(|i| {
-            let h = i as f32 / 4.0;
-            at(h, sun_cycle::pose(h).pitch)
+/// The cloud covers as tiles, each the sky now under that much cloud.
+pub(super) fn cloud_presets(ui: &Ui, app: &mut App) {
+    if env::ensure(app).is_err() {
+        return;
+    }
+    let hour = app.pairing.environment.hour_now(Instant::now());
+    let cover = clouds::cover(app).map(|(c, _)| c);
+    let tiles: Vec<Thumb> = COVERS
+        .iter()
+        .map(|(name, c)| {
+            Thumb::new(format!("env-cover-{}", name.to_lowercase()), *name, format!("{name}: {:.0}% of the sky is cloud", c * 100.0))
         })
         .collect();
-    dl.add_polyline(points, theme::DIM).thickness(1.5).build();
-    let kind = app.pairing.environment.draft.kind;
-    let own = kind == CycleKind::Static && app.pairing.environment.draft.hour.is_none();
-    if kind != CycleKind::Scripted && !own {
-        let hour = app.pairing.environment.hour_now(Instant::now());
-        let p = sun_cycle::pose(hour);
-        let c = at(hour, p.pitch);
-        dl.add_circle(c, 5.0, theme::WARN).filled(true).build();
-        dl.add_text(
-            [origin[0] + 4.0, origin[1] + 2.0],
-            theme::FAINT,
-            format!("{} \u{b7} azimuth {:.0}\u{b0} \u{b7} elevation {:.0}\u{b0} \u{b7} daylight {:.0}%",
-                env::clock(hour), p.yaw, p.pitch, p.light * 100.0),
-        );
-    } else {
-        let why = if own { "the sky's own sun" } else { "the map's script moves the sun" };
-        dl.add_text([origin[0] + 4.0, origin[1] + 2.0], theme::FAINT, why);
+    let selected = cover.and_then(|c| preset_at(&COVERS, c, 0.05));
+    let picked = controls::thumbnail_grid(ui, &tiles, selected, TILE, |dl, i, a, b| {
+        controls::sky_thumb(dl, a, b, hour / 24.0, COVERS[i.min(COVERS.len() - 1)].1);
+    });
+    if let Some(i) = picked {
+        let said = clouds::set_cover(app, Some(COVERS[i].1), true).err();
+        say(app, said);
     }
-    dl.add_text([origin[0] + 4.0, horizon + 1.0], theme::FAINT, "horizon");
 }
 
-/// Save environment and Revert.
-fn save_row(ui: &Ui, app: &mut App) -> Option<String> {
+/// The sun's `[yaw, pitch]` now, degrees: the preview's when the map's
+/// world reads, else the day path's at this hour or the dragged sun's.
+fn sun_angles(app: &mut App, now: Instant) -> [f32; 2] {
+    if let Some(p) = env::preview_now(app, now) {
+        return env::angles_of(p.to_sun);
+    }
+    match app.pairing.environment.sun_at(now) {
+        SunAt::Angles(a) => a,
+        SunAt::Hour(h) => {
+            let p = sun_cycle::pose(h);
+            [p.yaw, p.pitch]
+        }
+        SunAt::Own => app.pairing.engine.sun.tag.unwrap_or([0.0, 45.0]),
+    }
+}
+
+/// The Sun section: the ball to drag the sun round, its yaw and pitch as
+/// dials, its strength, the sweep and its speed, and the sun's elevation
+/// over the day, which scrubs the hour.
+pub(super) fn sun(ui: &Ui, app: &mut App) {
+    if env::ensure(app).is_err() {
+        return;
+    }
+    let now = Instant::now();
+    let kind = app.pairing.environment.draft.kind;
+    if kind == CycleKind::Scripted {
+        theme::empty_inline(
+            ui,
+            theme::icon::SCROLL,
+            "The script moves the sun",
+            "This map's script sets the time of day, so the sun is not set here.",
+            None,
+        );
+        return;
+    }
+    let paired = app.pairing.published.is_some();
+    let [mut yaw, mut pitch] = sun_angles(app, now);
+    let mut strength = app.pairing.environment.draft.strength;
+    let mut playing = app.pairing.environment.playing();
+    let custom = app.pairing.environment.draft.sun.is_some();
+    let period = app.pairing.environment.draft.period_minutes;
+    let mut speed = env::SPEEDS.iter().position(|(_, m)| (*m - period).abs() < 1e-3).unwrap_or(usize::MAX);
+    let hour = app.pairing.environment.hour_now(now);
+
+    let mut moved = controls::direction_ball(ui, "env-sun-ball", &mut yaw, &mut pitch, BALL, -90.0);
+    let mut said = None;
+    let (mut set_strength, mut set_playing, mut set_speed, mut reset) = (false, false, false, false);
+    ui.same_line();
+    ui.group(|| {
+        let turn = Dial { label: "Yaw", lo: 0.0, hi: 360.0, unit: "\u{b0}", decimals: 0, compass: true };
+        moved |= controls::dial(ui, "env-sun-yaw", &mut yaw, turn);
+        ui.same_line();
+        let tilt = Dial { label: "Pitch", lo: -90.0, hi: 90.0, unit: "\u{b0}", decimals: 0, compass: false };
+        moved |= controls::dial(ui, "env-sun-pitch", &mut pitch, tilt);
+        if custom {
+            ui.same_line();
+            let back = ToolItem::new(Mark::Font(theme::icon::UNDO), "env-sun-reset", "Back to the day's path at this hour");
+            reset = controls::icon_tool(ui, &back);
+        }
+        let bar = ValueBar { label: "Strength", lo: 0.0, hi: crate::play::sun::SCALE_MAX, decimals: 2, unit: "" };
+        set_strength = controls::value_bar(ui, "env-strength", &mut strength, 150.0, bar);
+        ui.set_item_tooltip("The sun's strength by day (1: the sky's); night fades it to 0");
+        set_playing = controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Sweep), "env-sweep", "Run the day round and round", &mut playing);
+        ui.same_line();
+        set_speed = theme::segmented(ui, "env-speed", &SPEED_NAMES, &mut speed);
+        ui.set_item_tooltip("How long a day takes when it runs");
+    });
+    if moved {
+        said = env::set_sun(app, yaw, pitch).err();
+    }
+    if reset {
+        said = env::reset_sun(app).err();
+    }
+    if set_strength {
+        said = env::set_strength(app, strength).err();
+    }
+    if set_playing {
+        said = env::set_playing(app, playing).err();
+    }
+    if set_speed && let Some((_, minutes)) = env::SPEEDS.get(speed) {
+        said = env::set_speed(app, *minutes).err();
+    }
+
+    // The sun's elevation over the day; a drag along it scrubs the hour.
+    let width = ui.content_region_avail()[0].clamp(160.0, WIDTH_MAX);
+    let heights: Vec<f32> = (0..=48).map(|i| sun_cycle::pose(i as f32 * 0.5).pitch).collect();
+    if let Some(at) = controls::mini_curve(ui, "env-sun-path", &heights, [width, PATH_HEIGHT], Some(hour / 24.0)) {
+        said = env::set_hour(app, at * 24.0).err();
+    }
+    ui.set_item_tooltip("The sun's height over the day: drag along it to scrub the hour");
+    if paired && app.pairing.engine.lighting != Some(Lighting::Dynamic) {
+        controls::readout(ui, "The sun draws under Lighting \u{b7} Dynamic: a change here chooses it", None);
+    }
+    say(app, said);
+}
+
+/// Save environment and Revert as icons, on the line of what was drawn
+/// last: greyed with the reason while nothing has changed.
+pub(super) fn save_tools(ui: &Ui, app: &mut App) {
+    if env::ensure(app).is_err() {
+        return;
+    }
     let dirty = app.pairing.environment.dirty();
     let off = (!dirty).then_some("Nothing changed since the last save");
     let mut said = None;
-    if controls::action_off(ui, "Save environment", "env-save", off) {
+    controls::strip_rule(ui);
+    let save = ToolItem::new(Mark::Font(theme::icon::SAVE), "env-save", "Save environment: keep the time and sun for this map");
+    if controls::icon_tool(ui, &save.off(off)) {
         said = Some(match env::save(app) {
             Ok(place) => format!("Saved to {place}"),
             Err(why) => why,
         });
     }
-    if dirty {
-        ui.set_item_tooltip("Keep the time of day and the cycle type for this map");
-        ui.same_line();
-        if controls::ghost(ui, "Revert", "env-revert") {
-            env::revert(app);
-            if app.pairing.published.is_some() {
-                said = env::apply(app).err();
-            }
+    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
+    let revert = ToolItem::new(Mark::Font(theme::icon::UNDO), "env-revert", "Revert to the saved environment");
+    if controls::icon_tool(ui, &revert.off(off)) {
+        env::revert(app);
+        if app.pairing.published.is_some() {
+            said = env::apply(app).err();
         }
     }
-    said
+    say(app, said);
+}
+
+/// The tool's foot, one quiet line: what the last change said, else
+/// whether the environment is saved and where it is kept.
+pub(super) fn foot(ui: &Ui, app: &mut App) {
+    let Ok(map) = env::ensure(app) else {
+        return;
+    };
+    let line = match &app.pairing.environment.said {
+        Some(s) => s.clone(),
+        None => {
+            let saved = if app.pairing.environment.saved.is_some() { "Saved" } else { "Not saved" };
+            format!("{saved} \u{b7} {}", env::store(app).place(&map))
+        }
+    };
+    controls::readout(ui, &line, None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tile_is_selected_only_at_its_own_value() {
+        assert_eq!(preset_at(&env::PRESETS, 12.0, 0.01), Some(1));
+        assert_eq!(preset_at(&env::PRESETS, 12.4, 0.01), None);
+        assert_eq!(preset_at(&COVERS, 0.62, 0.05), Some(2));
+        assert_eq!(preset_at(&COVERS, 0.45, 0.05), None);
+    }
+
+    #[test]
+    fn the_covers_run_clear_to_overcast_and_each_speed_has_a_short_name() {
+        assert_eq!((COVERS[0].1, COVERS[COVERS.len() - 1].1), (0.0, 1.0));
+        assert!(COVERS.windows(2).all(|w| w[0].1 < w[1].1));
+        assert_eq!(SPEED_NAMES.len(), env::SPEEDS.len());
+    }
 }

@@ -267,3 +267,25 @@ fn save_puts_a_map_patch_in_the_edit_target_that_rebuilds_the_edited_map() {
     let manifest = std::fs::read_to_string(dir.join("package.toml")).unwrap();
     assert_eq!(manifest.matches("map-patch").count(), 1, "one item per map: {manifest}");
 }
+
+#[test]
+fn the_state_says_whether_an_edit_touches_collision_too() {
+    let t = Temp::new("bsp-mesh-geometry");
+    let (mut api, mut app, _) = level(&t);
+    // No area open: no kind.
+    assert_eq!(call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}))["geometry"], Value::Null);
+    // In step: the floor's edits rebuild the level collision.
+    let s = down(&mut api, &mut app, 1.0, 1.0, false);
+    assert_eq!((s["geometry"].clone(), s["keep_collision"].clone()), (json!("both"), json!(true)));
+    assert_eq!(app.geometry_kind(floor()).name(), "both");
+    // The mesh methods on the same target agree.
+    assert_eq!(call(&mut api, &mut app, m::MESH_STATS, Value::Null)["geometry"], "both");
+    // Collision let go: visual geometry alone.
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    let s = call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}));
+    assert_eq!((s["geometry"].clone(), s["keep_collision"].clone()), (json!("render"), json!(false)));
+    assert_eq!(call(&mut api, &mut app, m::MESH_STATS, Value::Null)["geometry"], "render");
+    let listed = call(&mut api, &mut app, m::GEOMETRY_LIST, json!({}));
+    let row = listed.as_array().unwrap().iter().find(|r| r["target"] == FLOOR).unwrap();
+    assert_eq!((row["geometry"].clone(), row["kind"].clone()), (json!("render"), json!("cluster")));
+}

@@ -61,8 +61,8 @@ double-click on it types an exact one
 
 | From | What opens it |
 |---|---|
-| The Environment tool's Clouds group | **Open the Clouds editor** (`ui::light_sky::editor_button`) |
-| The inspector's Clouds panel | the same button |
+| The Environment tool's Clouds section | the **Clouds editor** tile, a picture of the sky under the map's cover (`ui::light::clouds_editor`) |
+| The inspector's Clouds panel | **Open the Clouds editor** (`ui::light_sky::editor_button`) |
 | A click on the clouds in the viewport | `viewport/tools.rs`: a pick of `SkyPick::Clouds` calls `clouds::open_editor`. `view.pick {select: true}` on the clouds does the same |
 | A `clds` tag in Tags | its **Clouds** tab (`fields::rich::TAG_VIEWS`, drawn by `ui::clouds_editor::tab`). The tab edits only the open map's own tag |
 

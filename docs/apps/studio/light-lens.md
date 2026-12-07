@@ -1,8 +1,8 @@
 # The Environment tool: time, weather, sky, lighting and bake
 
 Status: Built. Tested on a fake game; not yet tuned against a running one.
-Code: `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save_light`, `plan_save_all`, `write`, `write_files`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
-Code (Environment): the viewport's bar and sun handle `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/ui/light_env.rs` (`time`, `sun_path`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`), `crates/apps/studio/src/app/environment.rs` (`speeds`, `world`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`, `env.sun`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/extensions/game-render/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`). Tests: `app::environment::tests`, `api::tests::env_tests`, `sky_light::environment::tests`, `game_render::sky_light_package::tests` (`a_map_load_reads_its_saved_environment`), `scenario_edit::render::day_light::tests`, `native_render::sun_cycle::tests`.
+Code: `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save_light`, `plan_save_all`, `write`, `write_files`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `ui::light_env::tests`, `ui::light::tests`, `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
+Code (Environment): the viewport's bar and sun handle `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/ui/light_env.rs` (`day`, `cloud_presets`, `sun`, `save_tools`, `foot`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`), `crates/apps/studio/src/app/environment.rs` (`speeds`, `world`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`, `env.sun`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/extensions/game-render/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`). Tests: `app::environment::tests`, `api::tests::env_tests`, `sky_light::environment::tests`, `game_render::sky_light_package::tests` (`a_map_load_reads_its_saved_environment`), `scenario_edit::render::day_light::tests`, `native_render::sun_cycle::tests`.
 Switch: none.
 
 The Map home's **Environment** tool holds everything that sets how the
@@ -18,60 +18,124 @@ tags](#clouds-and-the-world-as-tags)).
 
 Open a level, then pick **Environment** in the Map home's tool row
 ([studio-redesign.md](studio-redesign.md#two-homes)), or **View >
-Environment** (Shift+Cmd+L, also in the command bar). The tool reads top
-to bottom in the order a user reaches for it:
+Environment** (Shift+Cmd+L, also in the command bar). The sky is the
+page's subject; every value is dragged, none is typed into a box
+([design-standards.md](design-standards.md), "Visual tools"):
 
 ```text
- Lighting · Dynamic ▾                                always: Retail, Evolved or Dynamic
- Time and weather                                    always
-   14:20 · the sun stands still · saved              read-out of the viewport's time bar
-   Sun strength ──●── 1.00     [Sky's own sun]       Static only
-   [Save environment]  Revert
-   Clouds                                            the map's clds tag
-     clds sky\clouds · tags/ascension.clds.yaml     or [Add clouds]
-     Coverage ──●──   Altitude ──●──   …   [Save clouds…]
-   World                                             the map's wrld tag
-     wrld sky\world · tags/delta.wrld.yaml          or [Add world]
-     Kind [Planet|Ring|Fixed]  Tilt ──●──  Day length ──●──  …  [Save world…]
- Sky
-   sky.* atmo.* fog.aerial dials   [Save to map…]
-   Volumetrics                vol.* dials
-   ▸ Sun path                 elevation over the day
- Lighting and bake
-   Lighting · Dynamic         or [Use Dynamic lighting]
-   Lightmaps                  lightmap.* dials
-   Live bounce                gi.* dials
-   Bake                       BSP, tier, [Bake], result, [Reload game]
-   Recipe                     the map's lightmap recipe
- ▸ Power tools                folded
-     Quick row · A/B · Term view · Other values · Lights
+ [Retail|Evolved|Dynamic] │ (save) (revert)             lighting segments; Save environment and Revert icons
+ ┌──────────────────────────────────────────────────┐
+ │ night ░▒▓ dawn ▓▓ day ───☀─── day ▓▓ dusk ▓▒░ night │  the day's sky: drag the sun for the hour
+ └──────────────────────────────────────────────────┘
+ [Dawn] [Noon] [Dusk] [Night] [Sky's own]               tiles, each a picture of that sky
+ (☀ Sun) (◠) (☁) (◎) (≋) (↘↗) (⚡) (≡)                       section tabs: Sun Sky Clouds World Fog Bounce Bake More
+ ┌ Sun ───────────────────────────────────────────────┐
+ │  ◉ ball   (Yaw) (Pitch)  ↺                         │
+ │           [Strength ▓▓▓░░]                         │
+ │           (⟳) [1 min|6 min|24 min|2 h|Real]        │
+ │  ╱‾‾‾╲___  the sun's height over the day           │
+ └────────────────────────────────────────────────────┘
+ ┌ Clouds ────────────────────────────────────────────┐
+ │  [Clear] [Scattered] [Broken] [Overcast]           │
+ │  ┌ the sky now under its clouds ┐                  │
+ │  └────── Clouds editor ─────────┘                  │
+ │  clds sky\clouds · tags/ascension.clds.yaml        │  or [Add clouds]
+ │  Coverage [▓▓░░░]  Altitude [▓▓▓░░]  Lit tone ■ …  │
+ │  [Save clouds]                                     │
+ └────────────────────────────────────────────────────┘
+ ┌ World ─────────────────────────────────────────────┐
+ │  wrld sky\world · tags/delta.wrld.yaml             │  or [Add world]
+ │  Kind [Planet|Ring|Fixed]                          │
+ │  Tilt [▓▓░░░]  Day length [▓▓▓░░]  …               │
+ │  [Save world]                                      │
+ └────────────────────────────────────────────────────┘
+ Saved · <where the map's environment is kept>
 ```
 
 | Part | Shows without a game | Holds |
 |---|---|---|
-| Lighting | yes | the game's lighting mode (`ui::play::lighting_menu`, the World's Lighting menu too); Studio's game starts under Dynamic |
-| Time and weather | yes | [Time of day](#time-of-day): the hour and cycle as the viewport's time bar has them, the sun's strength, **Sky's own sun**, **Save environment** and **Revert**; the `clds` tag's fields and **Save clouds…**, the `wrld` tag's and **Save world…** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
-| Sky | the sun's path | the sky and atmosphere dials and their **Save to map…**, the haze and shafts, the sun's path over the day |
-| Lighting and bake | Bake and Recipe | the lighting choice, the lightmap and live bounce dials, [Bake](#bake) and [Recipe](#recipe) |
-| Power tools | no | the [Quick row](#quick-row), [A/B](#ab), the [Term views](#term-views), any parameter no group takes, and the [per-light inspector](#per-light-inspector) |
+| Head | yes | the game's lighting mode as segments, each lighting's line in the tooltip (`ui::light::head`; the World's Lighting menu, `ui::play::lighting_menu`, sets the same choice; Studio's game starts under Dynamic), then **Save environment** and **Revert** as icons, greyed with the reason while nothing has changed (`ui::light_env::save_tools`) |
+| The day | yes | [The day](#the-day): the sky bar and the time tiles (`ui::light_env::day`) |
+| Sun | yes | the ball, the yaw and pitch dials, the strength, the sweep and its speed, the sun's height over the day (`ui::light_env::sun`) |
+| Sky | no | the sky and atmosphere dials and their **Save to map…** |
+| Clouds | yes | [Clouds](#clouds): the cover tiles, the door to the Clouds editor, the `clds` tag's fields and **Save clouds** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
+| World | yes | the `wrld` tag's kind and fields and **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
+| Fog | no | the haze and shafts (`vol.*`) |
+| Bounce | no | the lightmap and live bounce dials |
+| Bake | yes | [Bake](#bake) and [Recipe](#recipe) |
+| More | no | the [Quick row](#quick-row), [A/B](#ab), the [Term views](#term-views), any parameter no group takes, and the [per-light inspector](#per-light-inspector) |
+| Foot | yes | one quiet line: what the last change said, else whether the environment is saved and where it is kept (`ui::light_env::foot`) |
 
-Under the Lighting menu the tool carries Dynamic's one status line: the
+A section whose dials are the running game's shows what to do when there
+is none: **Tune it live** and the scenario's run action. A dial the game
+has given no value is not drawn; a section with none to draw says
+**Waiting for the game's values** once.
+
+Under the head row the tool carries Dynamic's one status line: the
 game's bake of the live bounce with its progress, or why Dynamic is not
 live ([game-view.md](game-view.md), "Lighting").
 
-The hour, the presets, the day's length and the cycle type have one set
-of controls, the viewport's time bar. The tool reads them back in one
-line and does not repeat them. The sun's yaw and pitch by hand are the
-sun handle in the viewport's sky and the Sun strip of the viewport's
-Lighting menu ([game-view.md](game-view.md), "Sun").
+### The day
+
+| Control | Drag or click | Calls |
+|---|---|---|
+| Sky bar | the day from midnight to midnight as its sky, the sun (the moon by night) on its arc. Drag along it for the hour; the clock shows beside the pointer; a double-click types the hour | `environment::set_hour` |
+| Dawn, Noon, Dusk, Night | a tile showing that sky under the map's cloud cover; the tile at the hour is outlined | `set_hour` with `environment::PRESETS` |
+| Sky's own | the sky tag's own sun, as retail draws it | the draft's hour and sun cleared, `environment::apply` |
+
+On a scripted map the bar and tiles are greyed and one line says the
+map's script moves the sun.
+
+### Sun
+
+| Control | Drag | Calls |
+|---|---|---|
+| Ball | the sky seen from above, straight up at its centre and the horizon on its rim. Drag the sun round it; past the rim is below the horizon | `environment::set_sun` |
+| Yaw | a compass: the needle points at the pointer | `set_sun` |
+| Pitch | a knob, -90 to 90 | `set_sun` |
+| Reset (shown for a custom sun) | click | `environment::reset_sun` |
+| Strength | a bar, 0 to 2 | `environment::set_strength` |
+| Sweep | an icon switch: the day runs | `environment::set_playing` |
+| Speed | segments: 1 min, 6 min, 24 min, 2 h, Real | `environment::set_speed` with `SPEEDS` |
+| Height over the day | the sun's elevation from midnight to midnight with the hour marked. Drag along it to scrub the hour | `set_hour` |
+
+### Clouds
+
+The section edits the map's `clds` tag
+([Clouds and the world as tags](#clouds-and-the-world-as-tags)). It
+draws only for a map with a cloud layer, past the tiles and **Add
+clouds**.
+
+| Control | Does | Calls |
+|---|---|---|
+| Clear, Scattered, Broken, Overcast | a tile showing the sky now under that cover | `app::clouds::set_cover` (`ui::light_env::cloud_presets`) |
+| Clouds editor | one wide picture of the sky now under the map's cover. A click opens the 3D Clouds editor (`ui::light::clouds_editor`) | `app::clouds::open_editor` |
+| The tag's line | where the `clds` tag lives, the maps sharing it, **Add clouds** for a map with none, and **Clear** for render overrides (`ui::light_sky::clouds_head`) | `clouds::add`, `clouds::clear_overrides` |
+| A field | a bar for a value, a switch for a flag, one swatch for the three channels of a colour; a field with no value is not drawn (`ui::light_sky::cloud_rows`) | `clouds::set_field`, `clouds::set_fields` |
+| Save clouds | greyed with the reason while nothing has changed; shows the change first | `clouds::plan_save`, `sky_tags::write` |
+
+### Dials
+
+`ui::light::dial_or_colour` draws each of the game's parameters by its
+control (`look::Control`):
+
+| Control | Drawn as |
+|---|---|
+| Slider | a bar whose fill is the value, its name inside. Drag along it; the number shows on hover or drag; a double-click types one |
+| Switch | a switch |
+| Choice of up to four | a row of segments, its name after it |
+| Choice of more | a menu |
+| Three channels of one colour (names ending `r`, `g`, `b` after `.`, `_` or a space) | one swatch at the red channel; a click opens the picker. A tint past 1 keeps its strength (`ui::light::swatch_scale`). A colour with a channel the game has not said is not drawn |
+
+A dial set this session has a Reset icon beside it.
 
 | Group | Parameters | Control |
 |---|---|---|
-| Sun | `sun.*`, the Sun strip of the viewport's Lighting menu (`world.sun`, [game-view.md](game-view.md), "Sun"); the tool draws none of them | time of day (midnight to midnight, noon in the middle: sent as `render.sun`'s `time` in clock hours, so the game moves the sun, and the moon at night, the way the map's world turns, [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"), sweep, yaw, pitch (-90 to 90; either stops the time), strength; under Lighting Dynamic, else **Use Dynamic lighting** |
-| Lightmaps | `lightmap.scale`, `lightmap.source`, `lightmap.view` | a slider; a menu of the sets (the Lighting row's, Retail, Rebaked); a menu of the view's terms |
-| Live bounce | every `gi.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | `gi.bounce`, `gi.bounce.view`, `gi.exposure.auto` switches; `gi.view` a menu of the terms; the others sliders (`gi.sky`, `gi.lamps`, `gi.glow`, `gi.exposure` 0 to 4; `gi.fill`, `gi.bounce.gain`, `gi.water` 0 to 2; `gi.floor` 0 to 0.2; `gi.bounces` 0 to 8; `gi.shoulder` 0 to 1.5) |
-| Clouds | not drawn as dials: the `clouds.*` params are render overrides over the `clds` tag (`clouds.set`); the Clouds group says how many are set and **Clear** resets them | |
-| Other values | any other parameter, the `moon.*` and `night.floor` dials among them | a slider, folded (`moon.on` a switch); `shadows.source` and `ao.source` a menu of their values |
+| Sun | `sun.*`, the Sun strip of the viewport's Lighting menu (`world.sun`, [game-view.md](game-view.md), "Sun"); the tool draws none of them as dials | the sky bar for the time of day (midnight to midnight, noon in the middle: sent as `render.sun`'s `time` in clock hours, so the game moves the sun, and the moon at night, the way the map's world turns, [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night"), the ball for yaw and pitch (-90 to 90; either stops the time), the sweep, the strength bar; under Lighting Dynamic |
+| Lightmaps | `lightmap.scale`, `lightmap.source`, `lightmap.view` | a bar; segments of the sets (the Lighting row's, Retail, Rebaked); a menu of the view's terms |
+| Live bounce | every `gi.*` ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | `gi.bounce`, `gi.bounce.view`, `gi.exposure.auto` switches; `gi.view` a menu of the terms; the others bars (`gi.sky`, `gi.lamps`, `gi.glow`, `gi.exposure` 0 to 4; `gi.fill`, `gi.bounce.gain`, `gi.water` 0 to 2; `gi.floor` 0 to 0.2; `gi.bounces` 0 to 8; `gi.shoulder` 0 to 1.5) |
+| Clouds | not drawn as dials: the `clouds.*` params are render overrides over the `clds` tag (`clouds.set`); the Clouds section says how many are set and **Clear** resets them | |
+| Other values | any other parameter, the `moon.*` and `night.floor` dials among them | a bar, under **More** (`moon.on` a switch); `shadows.source` and `ao.source` segments or a menu of their values |
 
 ```text
 tool drawn ──> params_wanted ──> pump: render.param (list) + render.clouds, every 2 s
@@ -151,11 +215,11 @@ The paired game is the real look.
 
 ### The cycle and the save
 
-The tool's **Time and weather** rows show the same state in one line
-(the hour and what the cycle does, and whether it is saved), with the
-sun's strength, **Sky's own sun** for a static map, Save and Revert. Its
-**Sun path** fold draws the sun's elevation over the day with the hour
-marked.
+The tool shows the same state: the sky bar and its tiles (**Sky's own**
+for a static map), the Sun section's strength, sweep and speed, **Save
+environment** and **Revert** in the head, and whether it is saved in the
+foot. The Sun section draws the sun's elevation over the day with the
+hour marked.
 
 | Cycle type | Saved | On the game, live and at every map load |
 |---|---|---|
@@ -239,7 +303,7 @@ While something of the sky is picked the inspector shows its panel, with
 | Panel | Shows | Writes through |
 |---|---|---|
 | Sky | the time of day (hour, Play or Pause, speed, cycle type, Save) and the sky tag's fields that matter up front (`SKY_FIELDS`: the dome model and turn, the sky lights' direction, flare, colour and power, the fogs, the atmosphere and fallback colours), found from the open scenario's skies (`ui::sky::sky_tag`); **Open tag** shows every field | `environment::set_hour`, `set_playing`, `set_speed`, `set_kind`, `save`; the field panel (`fields::panel_only`), so an edit, its undo and its scope are any tag field's |
-| Clouds | where the `clds` tag lives, **Add clouds** for a map with none, every cloud field, coverage first (`clouds::fields`: every `sky_clouds::FIELDS` name valued from the tag now); the range is `play::look::control_of`'s. A field changed since the source has the reset mark | each slider is a tag edit (`clouds::set_field`; the drag's first frame begins one undo step); **Undo** (`clouds::undo`), **Save clouds** (`clouds::save`, into the source) |
+| Clouds | where the `clds` tag lives, **Add clouds** for a map with none, every cloud field, coverage first (`clouds::fields`: every `sky_clouds::FIELDS` name valued from the tag now); the range is `play::look::control_of`'s. A field changed since the source has the reset mark | each bar or switch is a tag edit (`clouds::set_field`), a colour's swatch one of its three channels (`clouds::set_fields`; the drag's first frame begins one undo step); **Undo** (`clouds::undo`), **Save clouds** (`clouds::save`, into the source) |
 | Sun | yaw and pitch (the sun's or the path's now), strength, **Reset** for a custom sun, then the time of day | `environment::set_sun`, `set_strength`, `reset_sun` |
 
 The panel's rows are the Environment tool's (`ui::light_sky`); both edit
@@ -265,12 +329,12 @@ the world). Studio reads and writes them as tag data, in two places:
 | The `content/sky` source | the last `tag` item whose `maps` take the map and whose source ends `.clds.yaml` or `.wrld.yaml` (`sky_tags::item_of`), in the package the game read, else the checkout's | kept over the source in the draft (`EnvState::draft.clouds`, `world_draft`) while the open map holds no such tag (a map not built with the item yet) |
 
 ```text
- slider / env.set / time bar ──> clouds::set_field ──┬─> tag document's clds root
+ bar / env.set    / time bar ──> clouds::set_field ──┬─> tag document's clds root
    (the cover: set_cover,                            │     │  undo step, Pending
     coverage + its weather)                          │     └─> edit.batch ──> game, next frame
                                                      └─> no tag in the open map: the draft
                                                            └─> clouds.<field> render.param ──> game
- Save clouds… ──> clouds::plan_save: the fields that differ from the source
+ Save clouds  ──> clouds::plan_save: the fields that differ from the source
               ──> each `fields:` line rewritten in place, comments kept
               ──> read back (sky_clouds::tag::read_source) == the layer, else refused
               ──> review, Write ──> tags/<name>.clds.yaml
@@ -282,8 +346,8 @@ the world). Studio reads and writes them as tag data, in two places:
 | The time bar's cover, `env.set {cloud_cover}` | `clouds::set_cover`: `coverage` and the light fields its weather moves ([The cover's weather](#the-covers-weather)), as one edit by the same rules |
 | A world row, `env.set {world}` | `world_tag::set`: the whole root, checked (`SkyWorld::check`); a kind change drops the values that mean nothing on it (`with_kind`); a value cleared clears its `own_` bit |
 | Reset on a row | the source's value back (a world value: its `own_` bit cleared) |
-| **Save clouds…**, **Save world…**, `clouds.save`, `env.set {save}` | the fields changed since the source, written into it after the review; off with the reason when nothing changed or no item takes the map. A source shared with other maps changes theirs too, and the head line says which |
-| **Open the Clouds editor**, a click on the clouds in the viewport | the [Clouds editor](clouds-editor.md): the layer in 3D, its style tiles (`clouds.style`) and its handles, each edit a `clouds::set_fields` tag edit by the same rules |
+| **Save clouds**, **Save world**, `clouds.save`, `env.set {save}` | the fields changed since the source, written into it after the review; off with the reason when nothing changed or no item takes the map. A source shared with other maps changes theirs too, and the head line says which |
+| **Open the Clouds editor**, the Environment tool's Clouds editor tile, a click on the clouds in the viewport | the [Clouds editor](clouds-editor.md): the layer in 3D, its style tiles (`clouds.style`) and its handles, each edit a `clouds::set_fields` tag edit by the same rules |
 | **Add clouds**, **Add world**, `clouds.save {add}` | a map no item takes gets `tags/<map>.clds.yaml` (or `.wrld.yaml`) from the open map's tag, else the defaults, and an item naming it alone, last in `package.toml`; the map takes it from its next build |
 | The time bar's Real time | the world's day length (`environment::speeds`) |
 
@@ -407,7 +471,7 @@ in use, and another store repoints where a save lands.
 ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live").
 ## Quick row
 
-The dials the owner turns most, first under **Power tools** in this order, each
+The dials the owner turns most, first under **More** in this order, each
 under its parameter's name: `gi.sky`, `gi.lamps`, `gi.glow`, `gi.water`,
 `gi.exposure`, `gi.shoulder`, `gi.floor`; `vol.density`, `vol.g`,
 `vol.sun`, `vol.lamps`; `clouds.coverage`, `clouds.opacity`,
@@ -416,8 +480,9 @@ under its parameter's name: `gi.sky`, `gi.lamps`, `gi.glow`, `gi.water`,
 (`light_sets::QUICK`, `quick`). A dial shows only when the game lists it,
 read by name, so a renamed or missing dial drops out. The sun's three
 show when the game declares `sun.yaw` and `sun.pitch`, and move the Sun
-strip (`render.sun`, sent under Lighting Dynamic). The same dials stay in
-their groups below.
+strip (`render.sun`, sent under Lighting Dynamic): the yaw a compass dial,
+the pitch a knob, the time a narrow sky bar. The same dials stay in their
+sections.
 
 ## A/B
 

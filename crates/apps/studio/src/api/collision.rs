@@ -15,6 +15,7 @@ use super::scenario::{open, refused, tag_id};
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::Action;
+use crate::app::geometry_kind::GeometryKind;
 
 /// How far (world units) from a surface's plane `collision.at`'s point
 /// may be by default.
@@ -28,10 +29,17 @@ fn collision(app: &App) -> Result<&LevelCollision, RpcError> {
         .ok_or_else(|| err(code::NO_DOCUMENT, "no map is open"))
 }
 
+/// The selection's geometry kind: `collision` while a surface is
+/// selected, else null.
+fn selected_geometry(app: &App) -> Value {
+    app.session.selected_surface().map_or(Value::Null, |_| json!(GeometryKind::Collision.name()))
+}
+
 /// One surface as the API reports it.
 pub fn surface_row(index: usize, s: &CollisionSurface) -> Value {
     json!({
         "index": index,
+        "geometry": GeometryKind::Collision.name(),
         "bsp": s.bsp,
         "surface": s.surface,
         "instance": s.instance,
@@ -91,6 +99,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "matching": matching.len(),
                 "surfaces": rows,
                 "selected": app.session.selected_surface(),
+                "geometry": selected_geometry(app),
                 "errors": c.errors.iter()
                     .map(|(bsp, e)| json!({"bsp": bsp, "error": e}))
                     .collect::<Vec<_>>(),
@@ -135,11 +144,13 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     "surface": surface,
                     "distance": distance,
                     "selected": app.session.selected_surface(),
+                    "geometry": selected_geometry(app),
                 }),
                 None => json!({
                     "surface": null,
                     "distance": null,
                     "selected": app.session.selected_surface(),
+                    "geometry": selected_geometry(app),
                 }),
             })
         }
@@ -211,7 +222,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if index.is_some() && p.bool("focus")? {
                 app.perform(Action::FocusSelected, false).map_err(refused)?;
             }
-            Ok(json!({ "selected": app.session.selected_surface() }))
+            Ok(json!({ "selected": app.session.selected_surface(), "geometry": selected_geometry(app) }))
         }
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
