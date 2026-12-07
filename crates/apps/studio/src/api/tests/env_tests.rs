@@ -324,6 +324,56 @@ fn the_cover_slider_writes_the_coverage_and_puts_it_in_force() {
     assert!(app.pairing.environment.cloud_live.is_empty());
 }
 
+/// What the viewport draws is what the Clouds panel says: a map with no
+/// layer draws none whatever else sits in the renderer's state (a layer a
+/// map load left, a saved file's fields, the draft's overrides), and Remove
+/// clears every one of them at once, not from the map's next build.
+#[test]
+fn the_viewport_draws_the_layer_the_panel_names_and_remove_clears_every_source() {
+    use crate::app::clouds;
+    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("env-cloud-truth");
+    let (mut app, mut api) = ready(&t);
+    sky_package(&t, &mut app);
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+
+    // The map's layer is what draws; edits over it are overrides.
+    clouds::sync(&mut app);
+    assert_eq!(sky_clouds::loaded(), clouds::drawn(&mut app));
+    assert!(sky_clouds::loaded().is_some(), "the map has its layer");
+    assert_eq!(clouds::set_cover(&mut app, Some(0.9), true), Ok(clouds::Wrote::Draft));
+    sky_clouds::set_override("density", Some(0.3)).unwrap();
+    let names = clouds::overrides(&app);
+    assert!(names.contains(&"clouds.coverage".to_owned()) && names.contains(&"clouds.density".to_owned()), "{names:?}");
+
+    // Remove: no layer, no override, nothing left to bring it back.
+    clouds::remove(&mut app).unwrap();
+    assert_eq!(sky_clouds::loaded(), None, "the layer is out of the renderer at once");
+    assert_eq!(sky_clouds::get(), None);
+    assert!(clouds::overrides(&app).is_empty(), "{:?}", clouds::overrides(&app));
+    assert!(sky_clouds::overrides().iter().all(|(n, _)| *n != "coverage" && *n != "density"), "{:?}", sky_clouds::overrides());
+    assert!(app.pairing.environment.cloud_live.is_empty());
+    clouds::sync(&mut app);
+    assert_eq!(sky_clouds::get(), None, "a frame's sync keeps it so");
+
+    // Something else puts a layer in force (a map load, an earlier map):
+    // the next sync takes it away, as the panel says there is none.
+    sky_clouds::set(Some(sky_clouds::SkyClouds::default()));
+    clouds::sync(&mut app);
+    assert_eq!(sky_clouds::get(), None, "the panel says no clouds");
+
+    // Overrides with no layer draw nothing either.
+    sky_clouds::set_override("coverage", Some(1.0)).unwrap();
+    assert_eq!(sky_clouds::get(), None, "an override alone is not a layer");
+    clouds::clear_overrides(&mut app);
+
+    // Add brings the layer back.
+    clouds::add(&mut app).unwrap();
+    clouds::sync(&mut app);
+    assert!(sky_clouds::get().is_some(), "Add draws it again");
+    sky_clouds::set(None);
+}
+
 /// Cmd+Z in the Environment tool takes back its own last edit, whatever
 /// kind and however it was made (a value typed into a dial commits as one
 /// change, so it is a step the moment it lands), and Cmd+Shift+Z puts it

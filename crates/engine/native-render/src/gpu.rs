@@ -945,7 +945,10 @@ impl GpuWorld {
         let cascades = crate::sun_world::fit(camera, to_light, sun.reach);
         let boost = crate::glamour::sun_boost();
         let scale = crate::sun_live::scale();
-        let strength = scale * light.weight;
+        // The clouds' cover dims the sun's direct light under every lighting
+        // that casts it ([`crate::cloud_shadow::sun_share`]); Retail's own
+        // sun does not come here.
+        let strength = scale * light.weight * crate::cloud_shadow::sun_share();
         // Bright Dynamic's exposure and shoulder on the bundle arm's light,
         // where the bundle draws with its live light
         // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Staying bright").

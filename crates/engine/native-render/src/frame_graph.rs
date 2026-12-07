@@ -1737,11 +1737,22 @@ impl<'a, 'g> Stepped<'a, 'g> {
             .flatten();
         // Clouds draw over each game view after its last op, before Edge and
         // Glamour take them in, on a map with a cloud layer (its `clds` tag).
-        let clouds = (options.clouds == Clouds::On).then(sky_clouds::get).flatten();
+        let clouds = (options.clouds == Clouds::On).then(sky_clouds::get).flatten().map(|mut layer| {
+            // A layer lowered to the ground is fog (`cloud_fog`) where the
+            // volumetrics lay it: the cloud keeps what the fog leaves.
+            if let Some(ground) = crate::cloud_shadow::ground().filter(|_| crate::volumes::runs(options.lighting)) {
+                layer.coverage *= crate::cloud_fog::cloud_share(&layer, ground);
+            }
+            layer
+        });
         // The sky's painted cloud layers crossfade with this layer while it
         // draws (`sky_clouds::fade_band_now`, read where the next frame's
         // sky records its parts).
         sky_clouds::note_drawn(clouds.is_some());
+        // No layer drawn: no cover, so no dimmed sun and no cloud fog.
+        if clouds.is_none() {
+            crate::cloud_shadow::note_layer(0.0, 0.0);
+        }
         let cloud_views = if clouds.is_some() { last_stages(ops, Slot::in_game_view) } else { Vec::new() };
         // Glamour grades the scene after that, at the same place.
         let grade_after = (options.glamour == Glamour::On)

@@ -351,9 +351,6 @@ fn put(app: &mut App, t: &CloudTag, layer: SkyClouds, label: &str, begin: bool) 
     Ok(wrote)
 }
 
-/// Whether Studio put the layer in force (so [`sync`] may take it away).
-static PUBLISHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
 /// Puts `layer` in the process-global cloud state the renderer reads
 /// (`sky_clouds::set`; the game's frame graph, the Clouds editor's picture
 /// and the World viewport's clouds all take it from `sky_clouds::get`), so
@@ -361,21 +358,29 @@ static PUBLISHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 /// (docs/apps/studio/clouds-editor.md, "In the viewport"). Every edit
 /// ([`put`]) does it.
 pub fn publish(layer: Option<SkyClouds>) {
-    PUBLISHED.store(layer.is_some(), std::sync::atomic::Ordering::Relaxed);
     sky_clouds::set(layer);
     crate::perf::keep_drawing("clouds edit");
 }
 
-/// Makes the state the renderer reads the open map's layer now: for a
-/// map just opened, or a tag changed by a route other than [`put`] (an
-/// import, a reload). Writes only when it differs. A map with no layer
-/// clears what Studio put in force.
+/// The layer the viewport must draw, the one the Clouds panels describe:
+/// the open map's tag (or its source with the draft over it), and none
+/// when the map has none, when no level is open, or after a Remove. The
+/// only source of what the picture draws ([`sync`] puts it in force).
+pub fn drawn(app: &mut App) -> Option<SkyClouds> {
+    if app.pairing.environment.cloud_removed {
+        return None;
+    }
+    find(app).ok().filter(CloudTag::found).and_then(|t| now(app, &t))
+}
+
+/// Makes the state the renderer reads exactly [`drawn`]: the open map's
+/// layer, or no clouds. Called every frame the viewport draws, so a layer
+/// a map load, an earlier map or another route left in the process-global
+/// state never outlives what the panels say. Writes only when it differs.
 pub fn sync(app: &mut App) {
-    let layer = find(app).ok().filter(CloudTag::found).and_then(|t| now(app, &t));
-    match layer {
-        Some(l) if sky_clouds::loaded() != Some(l) => publish(Some(l)),
-        None if PUBLISHED.load(std::sync::atomic::Ordering::Relaxed) => publish(None),
-        _ => {}
+    let layer = drawn(app);
+    if sky_clouds::loaded() != layer {
+        publish(layer);
     }
 }
 
@@ -622,47 +627,58 @@ pub fn plan_remove(app: &mut App) -> Result<SavePlan, String> {
     sky_tags::plan_remove(&t.map, &item, CLDS)
 }
 
-/// Writes [`plan_remove`]'s plan. The map draws no clouds from its next
-/// build; the layer is hidden now, by a `clouds.coverage`
-/// of 0 over the tag in force (noted in `EnvState::cloud_live`, so Add, a
-/// cover change or another map takes it back).
+/// Writes [`plan_remove`]'s plan. The viewport draws no clouds from now:
+/// the layer is taken out of the renderer's state at once, every
+/// `clouds.*` render override over it goes (they would be the layer's
+/// edit once Add brings it back), the draft goes, and the open map's tag,
+/// which stays in the map until its next build, is not drawn
+/// (`EnvState::cloud_removed`). The built map follows from its next build.
 pub fn remove(app: &mut App) -> Result<String, String> {
     let plan = plan_remove(app)?;
     sky_tags::write(&plan)?;
     forget(app);
     app.pairing.environment.draft.clouds.clear();
-    let name = param_of(COVERAGE);
-    app.pairing.engine.set_param(&name, Some(0.0));
-    if !app.pairing.environment.cloud_live.contains(&name) {
-        app.pairing.environment.cloud_live.push(name);
-    }
-    Ok(format!("Removed: {} draws no clouds from its next build; the sky hides them now", plan.map))
+    app.pairing.environment.cloud_removed = true;
+    clear_overrides(app);
+    reset_live(app);
+    publish(None);
+    Ok(format!("Removed: {} draws no clouds now, and none in the built map from its next build", plan.map))
 }
 
-/// Takes back the cover a [`remove`] put over the paired game's layer.
+/// Takes back a [`remove`]: the layer draws again.
 fn unhide(app: &mut App) {
-    let name = param_of(COVERAGE);
-    if app.pairing.environment.cloud_live.contains(&name) {
-        app.pairing.engine.set_param(&name, None);
-        app.pairing.environment.cloud_live.retain(|n| *n != name);
-    }
+    app.pairing.environment.cloud_removed = false;
 }
 
-/// The `clouds.*` render overrides set on the paired game (`clouds.set`),
-/// which stay over the tag's values until reset.
+/// The `clouds.*` render overrides over the layer: those set on the
+/// renderer's parameters (`clouds.set`, Studio's draft) and the cloud
+/// fields the process-global state holds (`sky_clouds::overrides`, which a
+/// saved environment file sets at a map load); they stay over the tag's
+/// values until reset. Each by its `clouds.<field>` name, once.
 pub fn overrides(app: &App) -> Vec<String> {
-    crate::play::look::dials(&app.pairing.engine)
+    let mut names: Vec<String> = crate::play::look::dials(&app.pairing.engine)
         .into_iter()
         .filter(|d| d.group == crate::play::look::Group::Clouds && d.set)
         .map(|d| d.name)
-        .collect()
+        .collect();
+    for (field, _) in sky_clouds::overrides() {
+        let name = param_of(field);
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
-/// Resets every `clouds.*` render override on the paired game.
+/// Resets every `clouds.*` render override ([`overrides`]).
 pub fn clear_overrides(app: &mut App) {
     for name in overrides(app) {
         app.pairing.engine.set_param(&name, None);
+        if let Some(field) = name.strip_prefix("clouds.") {
+            let _ = sky_clouds::set_override(field, None);
+        }
     }
+    app.pairing.environment.cloud_live.clear();
 }
 
 /// One row of the Clouds panels (docs/apps/studio/light-lens.md, "Clouds

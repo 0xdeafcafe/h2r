@@ -60,8 +60,12 @@ impl Inputs {
             SunAt::Angles(a) => Sun::Angles(a),
         };
         let tag_sun = env::tag_sun(app).map(|(dir, _)| dir);
-        // The layer in force: every Clouds edit writes it (`clouds::sync`).
-        let clouds = sky_clouds::get();
+        // The layer in force: `clouds::sync` makes it the panels' layer.
+        // The loaded layer, not `sky_clouds::get` (which has the render
+        // overrides over it): the frame puts the look's layer back in the
+        // global state (`Look::put_in_force`), and the overrides, which the
+        // renderer applies itself, must not be written into it.
+        let clouds = sky_clouds::loaded();
         let lighting = match app.pairing.engine.lighting.unwrap_or(crate::play::engine::Lighting::Dynamic) {
             crate::play::engine::Lighting::Retail => native_render::Lighting::Retail,
             crate::play::engine::Lighting::Evolved => native_render::Lighting::Vibey,
@@ -204,6 +208,7 @@ impl LevelView {
             clouds: inputs.clouds,
             sky: Viewport::background(),
             lighting: inputs.lighting,
+            bounds: vp.world_bounds(),
         };
         let mut view = scenario_edit::native_view::render_camera(camera, size);
         view.viewport = [0, 0, 480, 640];

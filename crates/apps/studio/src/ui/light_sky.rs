@@ -115,7 +115,8 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
     }
     let overrides = clouds::overrides(app);
     if !overrides.is_empty() {
-        controls::readout(ui, &format!("{} render override(s) set over the tag", overrides.len()), Some(crate::theme::WARN));
+        let over = if t.found() { "set over the tag" } else { "set, over no layer: none draws" };
+        controls::readout(ui, &format!("{} render override(s) {over}", overrides.len()), Some(crate::theme::WARN));
         ui.same_line();
         if controls::ghost(ui, "Clear", "sky-clouds-overrides") {
             clouds::clear_overrides(app);
