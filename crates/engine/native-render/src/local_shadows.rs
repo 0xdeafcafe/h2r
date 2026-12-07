@@ -43,10 +43,10 @@ pub const FORMAT: wgpu::TextureFormat = crate::sun_world::FORMAT;
 pub const CUBE_FACES: usize = 6;
 /// The most layers the depth array is made with, whatever the device offers.
 pub const LAYER_CEILING: u32 = 1024;
-/// The most memory the depth array may take: 512 MiB, 128 faces at
+/// The most memory the depth array may take: 2 GiB, 512 faces at
 /// [`EDGE`] ([`face_budget`]), so a crowd of sphere lights cannot grow it
 /// to the gigabytes the device's layer limit alone would allow.
-pub const BYTE_BUDGET: u64 = 512 << 20;
+pub const BYTE_BUDGET: u64 = 2 << 30;
 /// Frames the plan must need at most a quarter of the array's layers before
 /// [`LocalShadowMaps::prepare`] gives the rest back (about ten seconds at 60).
 pub const SHRINK_AFTER: u32 = 600;
@@ -680,11 +680,12 @@ mod tests {
     /// it stays until the next tick's offer replaces it.
     #[test]
     fn the_array_stays_within_the_limit_and_the_budget() {
-        assert_eq!(face_budget(), 128);
-        assert_eq!(layers_allowed(2048), 128, "the byte budget caps a roomy device");
+        assert_eq!(face_budget(), 512);
+        assert_eq!(layers_allowed(2048), 512, "the byte budget caps a roomy device");
         assert_eq!(layers_allowed(100), 100, "the device's limit caps a small one");
         assert_eq!(layers_allowed(0), 1);
         assert_eq!(grown(70, 2048), 128);
+        assert_eq!(grown(300, 2048), 512, "doubling stops at the budget");
         assert_eq!(grown(65, 100), 100, "doubling never passes the device limit");
         assert_eq!(grown(30, 2048), 32);
         assert_eq!(grown(1, 2048), 1);

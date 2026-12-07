@@ -68,11 +68,13 @@ impl GfxContext {
         // Apple silicon offers 31 and current Vulkan GPUs, Quest's included,
         // 24 or more; 16 is asked for where the adapter has it.
         let max_storage_buffers_per_shader_stage = adapter.limits().max_storage_buffers_per_shader_stage.min(16).max(8);
+        // Lamp shadows' depth array (native_render::local_shadows, 512 faces).
+        let max_texture_array_layers = adapter.limits().max_texture_array_layers.min(2048).max(256);
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("gfx device"),
                 required_features: features,
-                required_limits: wgpu::Limits { max_multiview_view_count, max_storage_buffers_per_shader_stage, ..Default::default() },
+                required_limits: wgpu::Limits { max_multiview_view_count, max_storage_buffers_per_shader_stage, max_texture_array_layers, ..Default::default() },
                 ..Default::default()
             })
             .await?;
