@@ -654,6 +654,17 @@ comparison stops there and says so. A retail builtin with no Rust body panics
 the Rust side by name (`hs builtin gap`); the harness catches it, reports it
 with the map's line and stops that map.
 
+A map whose script tables do not read from guest memory
+(`engine::hs_runtime::read_tables`: for example a node table shorter than
+the scripts reach, `node 0x... is out of bounds`) is a named gap, not a
+panic. `initialize` logs once, target `hs`, key `map-scripts-unread`, with
+the scenario header's five `(count, address)` pairs (`header_summary`), and
+leaves scripts off as `dispose` does (`scripts_off`: the thread pool flag and
+`hs_update::ENABLED` cleared, no VM held); the map loads without scripts.
+The error shape is tested in `hs::tests`
+(`a_node_table_shorter_than_the_graph_reads_as_out_of_bounds`) and the
+off state in `hs_runtime/tests.rs`.
+
 The synthetic guest differential in
 `crates/engine/sim-bridge/src/sim_native/hs_differential.rs` runs the
 owner's lifted map initialiser and five updates on invented tables. Its

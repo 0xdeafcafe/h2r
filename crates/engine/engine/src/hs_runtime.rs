@@ -456,6 +456,35 @@ pub fn dispose(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
     m.set_u8(crate::hs_update::ENABLED, 0)
 }
 
+/// Scripts off for a map whose tables do not read: the thread pool's flag
+/// cleared and the update gate closed, as [`dispose`] leaves them, with no
+/// VM held.
+fn scripts_off(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let threads = DatumArray::at(m.u32(THREADS)?);
+    m.set_u8(threads.addr.wrapping_add(THREADS_FLAG), 0)?;
+    m.set_u8(crate::hs_update::ENABLED, 0)
+}
+
+/// The scenario header's five script table pairs, for the log line of a map
+/// whose scripts do not read: where the loaded tag is and what it says about
+/// its tables (`(count, address)` at +0x238 nodes, +0x1b0 strings, +0x1b8
+/// scripts, +0x1c0 globals, +0x1c8 references).
+fn header_summary(m: &dyn GuestMemory) -> String {
+    let Ok(base) = m.u32(points::SCENARIO.base) else { return "scenario pointer unreadable".into() };
+    let pair = |name: &str, at: u32| match (m.u32(base.wrapping_add(at)), m.u32(base.wrapping_add(at + 4))) {
+        (Ok(count), Ok(address)) => format!("{name} {count} at {address:#010x}"),
+        _ => format!("{name} unreadable"),
+    };
+    format!(
+        "scenario at {base:#010x}: {}, {}, {}, {}, {}",
+        pair("nodes", 0x238),
+        pair("strings", 0x1b0),
+        pair("scripts", 0x1b8),
+        pair("globals", 0x1c0),
+        pair("references", 0x1c8)
+    )
+}
+
 /// A VM over the loaded map's tables, read from memory. The tables are
 /// leaked, one set per map load.
 fn build(m: &dyn GuestMemory) -> Result<(ScriptRuntime<'static>, u32), String> {
@@ -505,9 +534,21 @@ fn start(cx: &Cx) -> Result<Pass, EntryError> {
     if !cx.write(|m| begin(m))? {
         return Ok(Pass::Done);
     }
-    let (mut vm, strings) = cx
-        .read(|m| build(m))
-        .unwrap_or_else(|e| panic!("hs_runtime: the loaded map's scripts do not read: {e}"));
+    let built = cx.read(|m| build(m).map_err(|e| format!("{e} ({})", header_summary(m))));
+    let (mut vm, strings) = match built {
+        Ok(vm) => vm,
+        Err(why) => {
+            // A named gap: the map loads with its scripts off.
+            logging::log_once!(
+                error,
+                target: "hs",
+                key: "map-scripts-unread",
+                "hs_runtime: the loaded map's scripts do not read, so the map runs with scripts off: {why}"
+            );
+            cx.write(|m| scripts_off(m))?;
+            return Ok(Pass::Done);
+        }
+    };
     let globals = vm.scenario().globals().len();
     // Scenario globals have cells in the guest pool for the life of the map.
     cx.write(|m| -> Result<(), MemFault> {
