@@ -398,7 +398,7 @@ fn extract(
             let lighting = <frame_scene::Lighting as LightingRead>::read(&mem, record_lighting);
             let defaults = <frame_scene::Defaults as DefaultsRead>::read(&mem)?;
             let change_colours = lit::change_colours(lighting.as_ref(), &defaults);
-            let functions = super::functions::weapon(m, handle);
+            let functions = super::view::weapon_functions(m, handle);
             Some(Some(FirstPersonNative { model, section, part: u8::try_from(part.part).ok()?, rows, centre, change_colours, functions }))
         };
         match read() {

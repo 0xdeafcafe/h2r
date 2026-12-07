@@ -117,41 +117,12 @@ pub(super) fn value(m: &dyn GuestMemory, object: u32, name: u32) -> std::result:
     function_answer(&Read(m), ENV, object, name)
 }
 
-/// The tag group a tag instance names (`+0`, the group code as a `u32`).
-const WEAP: u32 = u32::from_be_bytes(*b"weap");
-
-/// A weapon object's function values for Halo 3 materials, by Halo 2's
-/// names ([`frame_scene::object::WEAPON_INPUTS`]), as its own shaders would read them; empty
-/// for an object that is no weapon (docs/games/h3/materials.md, "Map
-/// frames" and "Meters"). Read on the game thread, into the object's
-/// record ([`frame_scene::ObjectRecord::functions`]).
-pub(super) fn weapon(m: &dyn GuestMemory, handle: u32) -> FunctionValues {
-    let mut values = FunctionValues::default();
-    let is_weapon = || -> Option<bool> {
-        let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
-        let datum = m.u32(objects.body(m, handle).ok()?).ok()?;
-        let tags = ptr(m, TAGS).ok()?;
-        Some(datum != NONE && m.u32(at(tags, (datum & 0xffff) * 16).ok()?).ok()? == WEAP)
-    };
-    if is_weapon() == Some(true) {
-        evaluate_into(m, handle, &frame_scene::object::WEAPON_INPUTS, &mut values);
-    }
-    values
-}
-
 /// `names`' values for `object`, and the zero name every provider read of
 /// a property without a range input asks.
-fn evaluate(m: &dyn GuestMemory, object: u32, names: &[u32]) -> FunctionValues {
-    let mut values = FunctionValues::default();
-    let all: Vec<u32> = std::iter::once(0).chain(names.iter().copied()).collect();
-    evaluate_into(m, object, &all, &mut values);
-    values
-}
-
-/// Adds each of `names`' values for `object` to `values`.
-fn evaluate_into(m: &dyn GuestMemory, object: u32, names: &[u32], values: &mut FunctionValues) {
+pub(super) fn evaluate(m: &dyn GuestMemory, object: u32, names: &[u32]) -> FunctionValues {
     let mem = Read(m);
-    for &name in names {
+    let mut values = FunctionValues::default();
+    for &name in std::iter::once(&0).chain(names) {
         match function_answer(&mem, ENV, object, name) {
             Ok(value) => {
                 values.insert(name, value);
@@ -165,6 +136,7 @@ fn evaluate_into(m: &dyn GuestMemory, object: u32, names: &[u32], values: &mut F
             }
         }
     }
+    values
 }
 
 #[cfg(test)]

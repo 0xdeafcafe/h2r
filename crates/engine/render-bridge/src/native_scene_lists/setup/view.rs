@@ -291,7 +291,7 @@ fn object_record(m: &dyn GuestMemory, objects: Pool, handle: u32, pass: &PassOf<
         extra_resident: extra_resident(m, body),
         pass,
         light: source_light(m, class),
-        functions: super::functions::weapon(m, handle),
+        functions: weapon_functions(m, handle),
     })
 }
 
@@ -803,4 +803,28 @@ mod tests {
         // The block map does not read here: the row's residency is unknown.
         assert_eq!((row.identity, row.resident), (Some(0xabcd), None));
     }
+}
+
+// Published on the game thread with the record (frame_world_ratchet: the
+// publish step stays here by design).
+/// The tag group a tag instance names (`+0`, the group code as a `u32`).
+const WEAP: u32 = u32::from_be_bytes(*b"weap");
+
+/// A weapon object's function values for Halo 3 materials, by Halo 2's
+/// names ([`frame_scene::object::WEAPON_INPUTS`]), as its own shaders would read them; empty
+/// for an object that is no weapon (docs/games/h3/materials.md, "Map
+/// frames" and "Meters"). Read on the game thread, into the object's
+/// record ([`frame_scene::ObjectRecord::functions`]).
+pub(super) fn weapon_functions(m: &dyn GuestMemory, handle: u32) -> frame_scene::FunctionValues {
+    let mut values = frame_scene::FunctionValues::default();
+    let is_weapon = || -> Option<bool> {
+        let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
+        let datum = m.u32(objects.body(m, handle).ok()?).ok()?;
+        let tags = ptr(m, TAGS).ok()?;
+        Some(datum != NONE && m.u32(at(tags, (datum & 0xffff) * 16).ok()?).ok()? == WEAP)
+    };
+    if is_weapon() == Some(true) {
+        values = super::functions::evaluate(m, handle, &frame_scene::object::WEAPON_INPUTS);
+    }
+    values
 }
