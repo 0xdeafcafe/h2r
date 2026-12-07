@@ -2786,6 +2786,11 @@ points! { ALL;
     DEVICE_INTERACTION @ 0x0015_16c0: [fn(candidate: eax, player: stack 0, best: stack 1) -> eax ret 8], Hot; "docs/engine/sim-objects/devices.md";
     /// Device notify: the device and the devices among its children flag a change and are marked.
     DEVICE_NOTIFY @ 0x0010_7520: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/devices.md";
+    // The unit's grenades (docs/games/h3/weapon-sim.md, "Grenade slots").
+    /// Unit grenade pickup: the unit in `esi` takes the grenade item in stack 0 into the slot its equipment names; the slot's count rises, the item is deleted.
+    UNIT_GRENADE_PICKUP @ 0x000c_cba0: [fn(item: stack 0, unit: esi) -> al ret 4]; "docs/games/h3/weapon-sim.md";
+    /// Unit grenade throw start: the selected slot's grenade object is made from the globals' grenade row, put on the hand marker and linked to the unit; the count falls.
+    UNIT_GRENADE_START @ 0x000e_7730: [fn(unit: stack 0) ret 4]; "docs/games/h3/weapon-sim.md";
     /// Device pose: slot `+6c` of `devi`; evaluates the channels at body `+18c` and `+1ac`.
     DEVICE_POSE @ 0x0010_7000: [fn(object: stack 0, a: stack 1, b: stack 2, c: stack 3) ret 16], Hot; "docs/engine/sim-objects/object-update.md";
     /// Projectile update: slot `+40` of `proj`; calls the projectile step `0xf8eb0`.
