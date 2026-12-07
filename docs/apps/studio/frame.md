@@ -18,7 +18,7 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Go to…** (Cmd+K), **Workspace**, **Content**, **Game types**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Global bar | global | **Search** (the search icon with its ⌘K key cap; opens Go to anything), **Workspace**, **Content**, **Game types**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
 | Documents | the two homes, then open editors | one strip: the **Map** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The level menu is on the bar |
 | Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
 | Here | the Map home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
@@ -29,7 +29,7 @@ The words, one each across the window and the guide:
 
 ```text
  +-------------------------------------+-------------------------------------+
- | Go to…  ascension ▾  Workspace ▾  Content ▾  Game types ▾  Engine ▾  Game ▾ |
+ | ⌕ ⌘K   ascension ▾  Workspace ▾  Content ▾  Game types ▾  Engine ▾  Game ▾ |
  | Map  Tags  |  warthog This map   battle_rifle All maps                     |
  +-------------------------------------+-------------------------------------+
  | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
@@ -132,8 +132,8 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | World text | overlay text stays inside the picture and clears adjacent labels. Scale guides stack their labels with leader lines |
 | Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
-| Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the level menu is on the bar, after **Go to…** |
-| Global bar | **Go to…**, **Workspace**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits |
+| Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the level menu is on the bar, after **Search** |
+| Global bar | **Search** (⌘K), **Workspace**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits |
 | Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the **Map** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Map** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit at the right of the name row and open popovers. A tag's name row leads with Back and Forward and the link Back returns to, then the name with its type chip; at its right **Back to <map>** (or **Open <map>** for a browsed one) returns to the level. Its path and size are the sheet's path row, and where edits go is the sheet's edit line |

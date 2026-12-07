@@ -871,6 +871,14 @@ pub fn picker(ui: &Ui, text: &str, id: &str) -> bool {
 
 pub use picker as picker_text;
 
+/// The bar's search: the search glyph and its Cmd+K key cap. It opens the
+/// command bar; an icon, so it records as a tool.
+pub fn search(ui: &Ui, id: &str, tip: &str) -> bool {
+    let clicked = theme::search_button(ui, id, tip);
+    record(Kind::Tool, &format!("{}##{id}", theme::icon::SEARCH));
+    clicked
+}
+
 /// A status read-out: text with no frame. `colour` None is the dim text.
 pub fn readout(ui: &Ui, text: &str, colour: Option<[f32; 4]>) {
     ui.text_colored(colour.unwrap_or(theme::DIM), text);
@@ -1151,7 +1159,7 @@ mod tests {
     #[test]
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
-            d(Kind::Picker, "Go to\u{2026}###bar-studio", "##studio-bar"),
+            d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
             d(Kind::Menu, "Writes to scratch \u{25be}###bar-writes", "##studio-bar"),
             d(Kind::Tab, "example###document-Map", "##document-tabs"),
             Drawn {
