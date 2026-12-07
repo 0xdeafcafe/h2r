@@ -1,7 +1,7 @@
 //! The renderer's side of the glow lights
 //! (docs/engine/native-render/lighting/glow-lights.md):
-//! under Lighting Evolved and Dynamic every visible object whose material
-//! self-illuminates casts a live sphere light of its glow's colour. The
+//! under Lighting Evolved and Dynamic each glowing region of a visible
+//! object casts a live sphere light of its glow's colour. The
 //! frame step makes them (`render_bridge::native_lights::glow`); this
 //! module holds what the frame graph and the agent read: the Lighting
 //! values that draw them ([`emits`]), the `glow.lights` and
