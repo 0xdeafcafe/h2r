@@ -441,10 +441,10 @@ fn bake_one(
         version: light_bake::BAKE_VERSION,
     });
     let bsp_u16 = u16::try_from(bsp_index).context("BSP index past u16")?;
-    let path = content::lightmap_bundle::path_for(b.root, &map_name, bsp_u16, &state_hash);
+    let path = level_packs::lightmap_bundle::path_for(b.root, &map_name, bsp_u16, &state_hash);
     // A bundle of this state that stands for the bake is kept, and nothing
     // is read or baked.
-    let held = content::lightmap_bundle::Bundle::read_manifest(&path)
+    let held = level_packs::lightmap_bundle::Bundle::read_manifest(&path)
         .ok()
         .map(|m| m.tier)
         .filter(|t| keeps(t, tier.into(), b.resume));

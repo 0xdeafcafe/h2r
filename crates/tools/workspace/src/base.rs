@@ -8,7 +8,7 @@
 use std::cell::RefCell;
 use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
-use content::Sha256;
+use content_hash::Sha256;
 use content::patch::Source;
 
 /// The base map's bytes.
@@ -77,7 +77,7 @@ impl<'a> Base<'a> {
         match self {
             Self::Bytes(b) => Ok(Sha256::of(b)),
             Self::Shared(s) => {
-                let mut h = content::Hasher::default();
+                let mut h = content_hash::Hasher::default();
                 let mut buf = vec![0u8; CHUNK.min(s.len() as usize)];
                 let mut at = 0;
                 while at < s.len() {

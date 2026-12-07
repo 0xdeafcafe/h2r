@@ -14,6 +14,8 @@ cmd = { path = "../cmd", default-features = false }
 # The lower command crate whose modules answer to `crate::x` here.
 cmd-h1 = { path = "../cmd-h1", default-features = false }
 # The default data root (`content::store::default_data_root`).
+content-hash.workspace = true
+level-packs.workspace = true
 content.workspace = true
 hs = { workspace = true, optional = true }
 tags = { workspace = true, optional = true }

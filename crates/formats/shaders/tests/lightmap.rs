@@ -1,11 +1,11 @@
 //! The lighting arm's evaluator (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "The evaluator"): `LIGHTMAP_WGSL` validates, and on the GPU it gives what
-//! the CPU reference `content::lightmap_bundle::Sample::irradiance` gives,
+//! the CPU reference `level_packs::lightmap_bundle::Sample::irradiance` gives,
 //! for both bases.
 
 mod common;
 
-use content::lightmap_bundle::Sample;
+use level_packs::lightmap_bundle::Sample;
 use shaders::psh::LIGHTMAP_WGSL;
 
 const HARNESS: &str = r#"

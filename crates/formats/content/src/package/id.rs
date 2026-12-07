@@ -5,10 +5,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::{Value, json};
 
 use super::manifest::{Item, Kind, Manifest, Maps, PACKAGE_FORMAT};
-use crate::{
-    Sha256,
-    hash::{BadHex, parse_hex32, write_hex},
-};
+use content_hash::{BadHex, parse_hex32, write_hex};
+use content_hash::Sha256;
 
 /// The SHA-256 of a manifest's identity in canonical JSON (RFC 8785).
 ///

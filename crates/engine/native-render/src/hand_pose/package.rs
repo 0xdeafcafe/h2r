@@ -2,8 +2,8 @@
 //! "Editing the grip live"). The game reads `content/vr` at each map load
 //! (`game::vr_grip_package`); the measured table is where the items were
 //! generated from.
-use agent_proto::VrGripDoc;
-use agent_proto::vr_grip::{
+use vr_grip::VrGripDoc;
+use vr_grip::{
     VR_GRIP_FORMAT, VrGripAnimation, VrGripArm, VrGripArms, VrGripBarrel, VrGripContact,
     VrGripFrame,
 };

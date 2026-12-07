@@ -11,7 +11,8 @@ use crate::scenario::Scenario;
 use crate::{Error, Result};
 use content::manifest::{Layer, Manifest, ResultInfo};
 use content::patch::{Format, diff};
-use content::{Library, MapId, Sha256, store};
+use content::{Library, MapId, store};
+use content_hash::Sha256;
 use map::{Map, RawPointer, ResourceFile};
 use std::io::{Cursor, Read, Seek};
 use std::path::{Path, PathBuf};
@@ -307,7 +308,7 @@ pub fn geometry_hash<R: Read + Seek>(map: &mut Map<R>) -> Result<Sha256> {
     let bytes = map.read_tag_bytes(scenario.id)?;
     let view = TagView::new(&bytes, location.address);
     let entries = view.block(view.at(0, 0x218)?, 0x210, 0x44)?;
-    let mut h = content::Hasher::default();
+    let mut h = content_hash::Hasher::default();
     for e in entries {
         let word = |o: usize| u32::from_le_bytes([e[o], e[o + 1], e[o + 2], e[o + 3]]);
         let (offset, size) = (word(0), word(4));
@@ -331,7 +332,7 @@ pub fn geometry_hash<R: Read + Seek>(map: &mut Map<R>) -> Result<Sha256> {
 }
 
 fn hash_block<R: Read + Seek>(
-    h: &mut content::Hasher,
+    h: &mut content_hash::Hasher,
     map: &mut Map<R>,
     g: &GeometryHeader,
 ) -> Result<()> {

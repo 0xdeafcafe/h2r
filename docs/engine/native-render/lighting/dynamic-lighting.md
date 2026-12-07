@@ -281,7 +281,7 @@ is `<data>/relighting/` (one map, BSP and lamp per installation).
 
 | Manifest field | Holds |
 |---|---|
-| format | `h2-display-lightmaps-v1` (`content::relight::Manifest`) |
+| format | `h2-display-lightmaps-v1` (`level_packs::relight::Manifest`) |
 | identity | internal map name, map header and structure checksums, BSP index, placed-lamp index |
 | per entry | page, palette, mip, width, height, SHA-256 digests of the decoded retail, on and off RGBA8 pixels |
 

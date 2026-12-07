@@ -193,7 +193,7 @@ fn vs_main(i: VIn) -> V {
     return out;
 }
 
-// A slope fetch: the biased texel back to 0..1 (`content::water_pack::map::SLOPE`),
+// A slope fetch: the biased texel back to 0..1 (`level_packs::water_pack::map::SLOPE`),
 // then to the signed slope by the ranges.
 fn water_slope(uv: vec2<f32>, z: f32) -> vec2<f32> {
     let b = water_array_fs(slope_array, uv, z).xy;

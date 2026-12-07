@@ -14,6 +14,7 @@ native-preview = ["dep:native-render", "dep:shaders", "dep:scene-extract"]
 timeline = { path = "../../runtime/timeline" }
 map.workspace = true
 assets.workspace = true
+content-hash.workspace = true
 content.workspace = true
 # The game type markers' shapes, palette and areas (src/marker_view.rs).
 game-markers = { path = "../../formats/game-markers" }

@@ -163,7 +163,7 @@ impl App {
                     scenario
                 ]),
             };
-            let hash = content::Sha256::of(key.to_string().as_bytes());
+            let hash = content_hash::Sha256::of(key.to_string().as_bytes());
             Some(
                 self.data_root()
                     .join("studio/map-text")

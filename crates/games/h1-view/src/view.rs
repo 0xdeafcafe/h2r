@@ -229,7 +229,7 @@ pub fn find_source(
         }
         let raw = s.read_raw(name)?;
         if let Some(want) = sha256 {
-            let got = content::Sha256::of(&raw).to_string();
+            let got = content_hash::Sha256::of(&raw).to_string();
             if !got.eq_ignore_ascii_case(want) {
                 why.push(format!(
                     "{} in {} has another SHA-256",
@@ -709,7 +709,7 @@ mod tests {
         std::fs::write(dir.join("notes.map"), b"not a map").unwrap();
         let s = H1Source::open(&dir).unwrap();
         assert_eq!(s.map_names(), ["bloodgulch"]);
-        let sha = content::Sha256::of(&tiny).to_string();
+        let sha = content_hash::Sha256::of(&tiny).to_string();
         assert!(find_source(&[&s], "bloodgulch", Some(&sha)).is_ok());
         let wrong = find_source(&[&s], "bloodgulch", Some("00")).unwrap_err();
         assert!(wrong.to_string().contains("another SHA-256"), "{wrong}");

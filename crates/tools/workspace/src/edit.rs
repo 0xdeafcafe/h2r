@@ -34,7 +34,7 @@
 //! package off for the map with the reason.
 //! An `edits` item with its own `tag = "<group>:<path>"` applies only
 //! where that key exists. Its source entries must all name that tag.
-use content::Sha256;
+use content_hash::Sha256;
 use map::FourCC;
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;

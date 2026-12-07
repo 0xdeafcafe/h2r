@@ -65,6 +65,8 @@ runtime.workspace = true
 kernel.workspace = true
 vfs.workspace = true
 # Map packages under <data>/maps (docs/formats/content/maps.md).
+content-hash.workspace = true
+level-packs.workspace = true
 content.workspace = true
 # The controller-speaker sound index reads the player's map files (pad_speaker).
 tags.workspace = true

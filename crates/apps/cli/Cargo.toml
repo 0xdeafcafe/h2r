@@ -15,6 +15,7 @@ film = { path = "../../live/film" }
 # The disc and output helpers h2-tools shares (docs/apps/h2-tools/cli-tools.md).
 cli-common = { path = "../cli-common", optional = true }
 # The default data root (`content::store::default_data_root`).
+level-packs.workspace = true
 content.workspace = true
 # The app data, cache and config directories (coop, Live, follow).
 host-dirs.workspace = true

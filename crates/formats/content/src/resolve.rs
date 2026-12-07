@@ -45,11 +45,8 @@ use std::{
     time::SystemTime,
 };
 
-use crate::{
-    Hasher, Manifest, ManifestError, MapId, Sha256,
-    manifest::{MANIFEST_FILE, relative},
-    patch::{FileSource, Overlay, OverlayView, Patch, PatchError, Source},
-};
+use crate::{Manifest, ManifestError, MapId, manifest::{MANIFEST_FILE, relative}, patch::{FileSource, Overlay, OverlayView, Patch, PatchError, Source}};
+use content_hash::{Hasher, Sha256};
 
 /// The materialised-map cache, under the maps directory.
 pub const CACHE_DIR: &str = "cache";

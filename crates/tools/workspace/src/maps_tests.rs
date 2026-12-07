@@ -7,7 +7,8 @@ use std::path::PathBuf;
 
 use content::manifest::Layer;
 use content::package::{Lock, Manifest, Package};
-use content::{Library, Sha256};
+use content::{Library};
+use content_hash::Sha256;
 use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, Map};
 use vfs::Rewrite as _;

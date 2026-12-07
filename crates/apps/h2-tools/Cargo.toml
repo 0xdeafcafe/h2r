@@ -15,6 +15,7 @@ path = "src/main.rs"
 anyhow.workspace = true
 # The default disc, disc maps and no-clobber output, shared with h2.
 cli-common = { path = "../cli-common" }
+content-hash.workspace = true
 content.workspace = true
 # `h2 tags extract`: the Map Pack's maps (editor_core::mappack).
 editor-core = { path = "../../tools/editor-core" }

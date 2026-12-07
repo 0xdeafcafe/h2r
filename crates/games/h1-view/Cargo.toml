@@ -13,7 +13,7 @@ doc = ["apps/studio/editor.md"]
 [dependencies]
 anyhow.workspace = true
 xiso.workspace = true
-content.workspace = true
+content-hash.workspace = true
 # The editor's map sections and map-file listing, which a Halo 1 source fills.
 editor-core = { path = "../../tools/editor-core" }
 h1-map = { path = "../h1-map" }

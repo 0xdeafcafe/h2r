@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use content::{LevelId, MapId, Sha256};
+use content::{LevelId, MapId};
+use content_hash::Sha256;
 use map::CacheType;
 use map::build::{BuildLayout, RawBlob};
 use tags::repo::skeleton::{Extent, Extents, Skeleton, partition};

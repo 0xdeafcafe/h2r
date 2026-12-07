@@ -8,7 +8,8 @@
 use std::{fmt, io::Cursor, path::Path};
 
 use anyhow::{Context, Result, ensure};
-use content::{Manifest, MapId, Sha256, manifest::Layer};
+use content::{Manifest, MapId, manifest::Layer};
+use content_hash::Sha256;
 use h1_campaign::ai::h2::layout;
 use map::{
     CacheType, FourCC, Map, TagId,

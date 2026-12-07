@@ -62,10 +62,10 @@ pub(super) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
         let chosen = light.context("--install requires --light placed:N or a sky light ID")?;
         let root = content::store::default_data_root();
         match chosen {
-            LightId::Placed(_) => root.join(content::relight::DIRECTORY),
+            LightId::Placed(_) => root.join(level_packs::relight::DIRECTORY),
             LightId::Sky(_) => root
-                .join(content::relight::SUN_DIRECTORY)
-                .join(content::relight::sun_directory(&name, u16::try_from(bsp)?)),
+                .join(level_packs::relight::SUN_DIRECTORY)
+                .join(level_packs::relight::sun_directory(&name, u16::try_from(bsp)?)),
         }
     } else {
         out.context(USAGE)?

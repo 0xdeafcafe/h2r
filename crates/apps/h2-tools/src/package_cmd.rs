@@ -16,7 +16,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{LOCK_FILE, MANIFEST_FILE, MapScope, Package, Set, SetFile};
 use workspace::{
     Loaded, Target, build_map, cache_key, check_package, check_set, forbidden_files, lock_findings,

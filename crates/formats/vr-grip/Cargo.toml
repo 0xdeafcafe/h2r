@@ -1,0 +1,15 @@
+[package]
+name = "vr-grip"
+description = "The VR grip document (the `vr-grip` content item) and the vr.grip calls' wire types"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["extensions/game/vr-head-look.md", "extensions/agent/agent-api-input.md"]
+
+[dependencies]
+serde.workspace = true
+
+[lints]
+workspace = true

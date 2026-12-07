@@ -70,7 +70,6 @@ pub mod test_maps;
 pub mod theater;
 pub mod guest_watch;
 pub mod trace;
-pub mod vr_grip;
 pub mod vr_headset;
 pub mod vr_record;
 pub use client::{CallError, Client, ConnectionShutdown};
@@ -91,7 +90,6 @@ pub use vr::{
     VrStageMs, VrStreamTiming,
 };
 pub use vr_body::{VrBodyLoad, VrBodyNode, VrBodyPart, VrBodyReply};
-pub use vr_grip::{VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams, VrGripState};
 pub use render_effects::{RenderEffect, RenderEffectPlate, RenderEffects, RenderEffectsParams};
 pub use render_flares::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
 pub use render::{
@@ -462,11 +460,11 @@ pub mod method {
     pub const VR_SCALE: &str = "vr.scale";
     /// Set the VR world scale, clamped to 0.5 to 2 ([`crate::VrScaleSetParams`]).
     pub const VR_SCALE_SET: &str = "vr.scale.set";
-    /// The grip table and what the newest extract drew ([`crate::VrGripState`]).
+    /// The grip table and what the newest extract drew (`vr_grip::VrGripState`).
     pub const VR_GRIP: &str = "vr.grip";
-    /// Pin one weapon's grip contact while the game runs ([`crate::VrGripSetParams`]).
+    /// Pin one weapon's grip contact while the game runs (`vr_grip::VrGripSetParams`).
     pub const VR_GRIP_SET: &str = "vr.grip.set";
-    /// Drop the pinned grip ([`crate::VrGripResetParams`]).
+    /// Drop the pinned grip (`vr_grip::VrGripResetParams`).
     pub const VR_GRIP_RESET: &str = "vr.grip.reset";
     /// The VR tuning in force (`frame_types::vr_tuning::VrTuning` as JSON).
     pub const VR_TUNING: &str = "vr.tuning";

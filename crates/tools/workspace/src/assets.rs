@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 use std::path::Path;
 
-use content::Sha256;
+use content_hash::Sha256;
 use map::{FourCC, Map};
 use tags::repo::TagSource;
 use tags::repo::extract::{MapSource, SharedFiles};

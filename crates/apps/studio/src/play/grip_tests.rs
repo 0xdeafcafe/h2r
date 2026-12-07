@@ -7,7 +7,8 @@ use std::sync::{Arc, Mutex};
 
 use agent::Access;
 use agent_proto::sim::{REFUSED, SessionKind};
-use agent_proto::{RpcError, VrGripReply, method};
+use agent_proto::{RpcError, method};
+use vr_grip::VrGripReply;
 use serde_json::{Value, json};
 
 use super::grip::{CM_PER_UNIT, Outcome};

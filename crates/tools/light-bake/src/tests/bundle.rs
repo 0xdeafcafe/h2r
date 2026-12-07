@@ -7,8 +7,8 @@ use crate::mask::Masks;
 use crate::paths::{self, Lights, Look, Plan, Scene, Tail};
 use crate::receivers::{Mesh, MeshTri, Page, Texel, Vertex};
 use crate::{Material, Sources, Tri, V3, World, rooms};
-use content::Sha256;
-use content::lightmap_bundle::{self, Bundle, Manifest, Sun, rgb9e5_unpack};
+use content_hash::Sha256;
+use level_packs::lightmap_bundle::{self, Bundle, Manifest, Sun, rgb9e5_unpack};
 
 struct Const(V3);
 impl Tail for Const {
@@ -387,13 +387,13 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
         structure_checksum: 9,
         bsp: 0,
         recipe: &content::lightmap_recipe::Recipe::default(),
-        state_hash: content::Sha256::of(b"invented state"),
+        state_hash: content_hash::Sha256::of(b"invented state"),
         world: &world,
         masks: &masks,
         mesh: &mesh,
         pages: &pages,
         suns: &suns,
-        transfer: content::lightmap_bundle::Transfer::Gamma22,
+        transfer: level_packs::lightmap_bundle::Transfer::Gamma22,
         sky: &dark_sky,
         sky_table: None,
     };
@@ -405,7 +405,7 @@ fn a_closed_box_bakes_a_bundle_on_the_gpu() {
     assert_eq!((m.tier.as_str(), m.scale, m.suns.len()), ("draft", 1, 1));
     assert_eq!((m.map_checksum, m.structure_checksum), (7, 9));
     assert_eq!(m.state_hash, Sha256::of(b"invented state"), "named by the state it was given");
-    assert_eq!(m.transfer, Some(content::lightmap_bundle::Transfer::Gamma22), "the transfer it was given");
+    assert_eq!(m.transfer, Some(level_packs::lightmap_bundle::Transfer::Gamma22), "the transfer it was given");
     let page = &baked.bundle.pages[0];
     assert_eq!(page.mips.len(), 1, "a 4 by 4 page is under the mip floor");
     let want = std::f32::consts::PI * RHO * RHO * RADIANCE;

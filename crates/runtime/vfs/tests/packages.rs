@@ -8,7 +8,8 @@ use std::{
 };
 use vfs::*;
 
-use content::{Manifest, Sha256, manifest::Layer};
+use content::{Manifest, manifest::Layer};
+use content_hash::Sha256;
 
 struct TempDir(PathBuf);
 impl TempDir {

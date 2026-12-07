@@ -12,6 +12,8 @@ cli-common = { path = "../cli-common", optional = true }
 # The lower command crate whose modules answer to `crate::x` here.
 cmd = { path = "../cmd", default-features = false }
 # The default data root (`content::store::default_data_root`).
+content-hash.workspace = true
+level-packs.workspace = true
 content.workspace = true
 hs = { workspace = true, optional = true }
 assets = { workspace = true, optional = true }

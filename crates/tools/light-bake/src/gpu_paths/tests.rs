@@ -11,7 +11,7 @@ use crate::paths::{Scene, SolvedTail};
 use crate::receivers::{MeshTri, Texel, Vertex};
 use crate::transport::{CELL, Links, SKY_BINS, Surfel, fibonacci, hash01};
 use crate::{Cone, Material, PointLight, SunLight, Tri, add, length, rooms, scale, sub};
-use content::lightmap_bundle::rgb9e5_unpack;
+use level_packs::lightmap_bundle::rgb9e5_unpack;
 use std::collections::HashSet;
 
 fn device() -> Option<gfx::GfxContext> {
@@ -467,13 +467,13 @@ fn bake_bsp_runs_the_paths_on_the_gpu() {
         structure_checksum: 9,
         bsp: 0,
         recipe: &content::lightmap_recipe::Recipe::default(),
-        state_hash: content::Sha256::of(b"invented state"),
+        state_hash: content_hash::Sha256::of(b"invented state"),
         world: &world,
         masks: &masks,
         mesh: &mesh,
         pages: &pages,
         suns: &suns,
-        transfer: content::lightmap_bundle::Transfer::Linear,
+        transfer: level_packs::lightmap_bundle::Transfer::Linear,
         sky: &dark,
         sky_table: Some(SkyTable {
             dirs: &[],

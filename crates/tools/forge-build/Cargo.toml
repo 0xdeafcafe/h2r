@@ -9,6 +9,7 @@ license.workspace = true
 [dependencies]
 # Block-out definitions as tags, the dev set and what each costs.
 content-kit = { path = "../content-kit" }
+content-hash.workspace = true
 content.workspace = true
 firefight-kit = { path = "../firefight-kit" }
 forge-doc.workspace = true

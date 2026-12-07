@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{Lock, Manifest, MapScope, Package};
 use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC};

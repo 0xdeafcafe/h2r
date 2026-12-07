@@ -2,7 +2,7 @@
 //! derived from numeric bindings. The manifest supplies no filesystem paths.
 use serde::{Deserialize, Serialize};
 
-use crate::Sha256;
+use content_hash::Sha256;
 
 pub const DIRECTORY: &str = "relighting";
 pub const MANIFEST: &str = "lightmaps.json";

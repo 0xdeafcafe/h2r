@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{Kind, Lock, Manifest, Package};
 use content::patch::write::bps;
 use map::Map;

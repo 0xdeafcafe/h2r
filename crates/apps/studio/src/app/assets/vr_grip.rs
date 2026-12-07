@@ -1,5 +1,5 @@
 //! Offline source documents for the package's first-person VR poses.
-use agent_proto::VrGripDoc;
+use vr_grip::VrGripDoc;
 
 use super::{App, Doc, Item, Loaded, SourceAsset, SourceView};
 use crate::app::{Action, package_doc};

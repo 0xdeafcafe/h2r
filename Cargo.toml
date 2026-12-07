@@ -43,6 +43,7 @@ h1-contract = { path = "crates/games/h1-contract" }
 h1-tags = { path = "crates/games/h1-tags" }
 h3-tags = { path = "crates/games/h3-tags" }
 host-log = { path = "crates/formats/host-log" }
+vr-grip = { path = "crates/formats/vr-grip" }
 analyze = { path = "crates/recompiler/analyze" }
 symbols = { path = "crates/recompiler/symbols" }
 runtime = { path = "crates/runtime/runtime" }
@@ -79,6 +80,8 @@ vfs = { path = "crates/runtime/vfs" }
 background = { path = "crates/runtime/background" }
 boot = { path = "crates/apps/boot" }
 content = { path = "crates/formats/content" }
+content-hash = { path = "crates/formats/content-hash" }
+level-packs = { path = "crates/formats/level-packs" }
 forge = { path = "crates/extensions/forge" }
 forge-doc = { path = "crates/formats/forge-doc" }
 rules = { path = "crates/formats/rules" }

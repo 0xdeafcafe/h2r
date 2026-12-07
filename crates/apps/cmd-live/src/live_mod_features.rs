@@ -37,7 +37,7 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Seek};
 
 use anyhow::{Context, Result};
-use content::Sha256;
+use content_hash::Sha256;
 use map::{FourCC, Map, TagId};
 use tags::geometry::TagView;
 

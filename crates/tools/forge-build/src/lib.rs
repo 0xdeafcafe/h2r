@@ -21,11 +21,8 @@ use std::{
     sync::Arc,
 };
 
-use content::{
-    Manifest, MapId, Sha256,
-    manifest::{FORGE_FORMAT, ForgeLayer, MANIFEST_FILE, ResultInfo},
-    store,
-};
+use content::{Manifest, MapId, manifest::{FORGE_FORMAT, ForgeLayer, MANIFEST_FILE, ResultInfo}, store};
+use content_hash::Sha256;
 use forge_doc::{
     BlockKind, BuilderVersions, Edit, Forge, ForgeDoc, Limits, MapRef, Recipe, Refusal,
 };

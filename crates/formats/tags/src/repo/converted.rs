@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use content::Sha256;
+use content_hash::Sha256;
 
 use super::StoreFile;
 

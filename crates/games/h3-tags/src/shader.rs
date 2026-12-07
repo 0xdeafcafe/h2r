@@ -3,7 +3,7 @@
 //! (docs/games/h3/materials.md, "The stored material").
 //!
 //! The maps are not tags of the map: the native family reads their pixels
-//! from the level's texture pack (`content::texture_pack`), so a built map
+//! from the level's texture pack (`level_packs::texture_pack`), so a built map
 //! carries no Halo 3 bitmap.
 //!
 //! `h3_convert::shader` writes it from a Halo 3 `rmsh`, `rmtr` or `rmhg` whose
@@ -424,7 +424,7 @@ pub struct Halo3Shader {
     pub page: Option<u32>,
     /// The parts are lit per vertex: their lightmap coordinates address
     /// each vertex's texel of the bundle's stream atlas
-    /// (`content::lightmap_bundle::stream_atlas`), and `page` is `None`.
+    /// (`level_packs::lightmap_bundle::stream_atlas`), and `page` is `None`.
     pub per_vertex: bool,
     /// `albedo_color`, or the terrain's `global_albedo_tint`.
     pub albedo_color: [f32; 4],

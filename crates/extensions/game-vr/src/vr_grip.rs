@@ -11,12 +11,10 @@
 //! so an edit moves the drawn fist only.
 
 use agent_proto::sim::{REFUSED, SessionKind, SessionView};
-use agent_proto::vr_grip::reason;
-use agent_proto::{
-    RpcError, VrGripReply, VrGripResetParams, VrGripSetParams, VrGripState, code, method,
-};
+use agent_proto::{RpcError, code, method};
 use native_render::hand_pose as pose;
 use serde_json::{Value, json};
+use vr_grip::{VrGripReply, VrGripResetParams, VrGripSetParams, VrGripState, reason};
 
 fn refused(reason: &'static str, message: impl Into<String>, extra: Value) -> RpcError {
     let mut data = json!({ "reason": reason });
@@ -174,7 +172,7 @@ pub fn install(agent: &agent::Agent) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use agent_proto::VrGripDoc;
+    use vr_grip::VrGripDoc;
     use std::sync::Mutex;
 
     /// The tests share `hand_pose`'s table.
@@ -248,7 +246,7 @@ mod tests {
             stock.roll_deg.to_bits(),
             "roll"
         );
-        let rigid = agent_proto::vr_grip::VrGripArm::Rigid;
+        let rigid = vr_grip::VrGripArm::Rigid;
         assert_eq!((doc.arms.left, doc.arms.right), (rigid, rigid));
         assert_eq!(
             (stock.left_arm, stock.right_arm),

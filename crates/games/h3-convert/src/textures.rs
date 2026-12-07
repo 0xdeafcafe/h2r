@@ -24,8 +24,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Seek};
 
-use content::texture_pack::{Curve, Format as PackFormat, Pack, Texture};
-use content::water_pack::Layout;
+use level_packs::texture_pack::{Curve, Format as PackFormat, Pack, Texture};
+use level_packs::water_pack::Layout;
 use h3_map::FourCc;
 use h3_map::bitmap::{Bitmap, Format, Kind, Pages, read_levels};
 use h3_map::resource::MapSet;

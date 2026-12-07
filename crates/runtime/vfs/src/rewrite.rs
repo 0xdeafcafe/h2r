@@ -261,7 +261,7 @@ impl Served {
 
 /// A name for an overlay's bytes over the inner file at `path`.
 fn overlay_id(path: &str, base_len: u64, overlay: &Overlay) -> content::MapId {
-    let mut h = content::Hasher::default();
+    let mut h = content_hash::Hasher::default();
     h.update(b"H2 rewrite overlay v1\0");
     h.update(path.to_ascii_lowercase().as_bytes());
     for v in [base_len, overlay.base_visible(), overlay.len()] {
@@ -567,7 +567,7 @@ impl<B: Backend, R: Rewrite> Backend for RewriteBackend<B, R> {
         match self.rewritten(path).ok()? {
             None => inner.map(|i| format!("{i} unchanged")),
             Some(Served::Over { id, .. }) => Some(format!("{} over {id}", inner?)),
-            Some(Served::Bytes(bytes)) => Some(format!("bytes {}", content::Sha256::of(&bytes))),
+            Some(Served::Bytes(bytes)) => Some(format!("bytes {}", content_hash::Sha256::of(&bytes))),
         }
     }
     /// The inner file's host bytes, unless this file may be rewritten.

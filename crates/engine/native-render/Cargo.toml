@@ -10,7 +10,7 @@ license.workspace = true
 default = ["gpu"]
 # The map loader and the wgpu pass. Without it only the pure parts
 # (world, camera, cull, skip) build: what the feature crate's hooks need.
-gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:wgpu", "dep:shaders", "dep:gfx", "dep:pollster", "dep:background", "dep:content"]
+gpu = ["dep:mem-watch", "dep:assets", "dep:map", "dep:tags", "dep:wgpu", "dep:shaders", "dep:gfx", "dep:pollster", "dep:background", "dep:content-hash", "dep:level-packs"]
 # Seeded differential tests of the object lighting and model-row ports
 # against the lifted original (tests/*_differential.rs; need the user's
 # XBE). The lifter they run is a dev-dependency.
@@ -18,7 +18,7 @@ differential = []
 
 [dependencies]
 # The `vr-grip` item (`hand_pose::package`).
-agent-proto = { path = "../../extensions/agent-proto" }
+vr-grip.workspace = true
 serde_yaml_ng.workspace = true
 # The `vr-sight` item (`sight`).
 serde.workspace = true
@@ -44,7 +44,8 @@ frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 scene-extract = { path = "../../engine/scene-extract" }
 # The lightmap bundle (bundle_world.rs, program.rs) and the water pack (water/).
-content = { workspace = true, optional = true }
+content-hash = { workspace = true, optional = true }
+level-packs = { workspace = true, optional = true }
 
 [dev-dependencies]
 lifted = { path = "../../runtime/lifted" }

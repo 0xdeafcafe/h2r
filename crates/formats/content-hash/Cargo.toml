@@ -1,0 +1,20 @@
+[package]
+name = "content-hash"
+description = "SHA-256 digests as lowercase hex (Sha256, Hasher), the form every manifest, MapId and tag-repo entry uses"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["formats/content/maps.md"]
+
+[dependencies]
+serde.workspace = true
+sha2 = { workspace = true }
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -181,7 +181,7 @@ async fn invites_friends_and_reports_show_only_to_who_they_concern() {
 
     // Stranger reports some content Guest uploaded.
     let bytes = b"PATCH invented bytes";
-    let sha = content::Sha256::of(bytes);
+    let sha = content_hash::Sha256::of(bytes);
     let r = h
         .call(
             Method::PUT,

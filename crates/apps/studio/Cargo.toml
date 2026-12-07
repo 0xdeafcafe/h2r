@@ -25,7 +25,7 @@ default = ["native", "decline"]
 native = [
     "dear-imgui-rs/test-engine",
     "dep:mem-watch", "dep:dear-imguizmo", "dep:gfx", "dep:pollster", "dep:png", "dep:portable-pty",
-    "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:workspace",
+    "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:workspace",
     "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:assets", "dep:audio",
@@ -72,6 +72,7 @@ anyhow.workspace = true
 # The Dock icon for the unbundled editor (content/app-icon).
 app-icon = { path = "../app-icon", optional = true }
 rfd = { version = "0.18", optional = true }
+content-hash = { workspace = true, optional = true }
 content = { workspace = true, optional = true }
 # The browser's package set (src/app/assets.rs): `GameSet`, edit files.
 workspace = { path = "../../tools/workspace", optional = true }
@@ -173,6 +174,7 @@ ureq = { version = "2", default-features = false, features = ["tls"], optional =
 
 # Play and pair (src/play.rs): the agent API's wire types and client.
 agent-proto = { path = "../../extensions/agent-proto", optional = true }
+vr-grip.workspace = true
 # The game window's desktop bindings and keyboard+mouse pad (src/play/input.rs).
 input = { path = "../../platform/input", default-features = false, optional = true }
 live-mirror = { path = "../live-mirror", optional = true }

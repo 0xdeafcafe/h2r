@@ -12,7 +12,8 @@
 
 use std::path::PathBuf;
 
-use agent_proto::{RpcError, VrGripDoc};
+use agent_proto::RpcError;
+use vr_grip::VrGripDoc;
 use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use serde_json::{Value, json};

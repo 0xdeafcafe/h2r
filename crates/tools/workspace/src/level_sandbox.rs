@@ -48,7 +48,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use content::package::PackageId;
-use content::{BuiltInputs, Hasher, LevelId, LevelInputs, MapId, Sha256};
+use content::{BuiltInputs, LevelId, LevelInputs, MapId};
+use content_hash::{Hasher, Sha256};
 use h1_assets::sounds::SoundGestalt;
 use h1_assets::text::convert::Locales;
 use map::build::{Block, TagPayload, TagSet};
