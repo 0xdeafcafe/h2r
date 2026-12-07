@@ -397,6 +397,12 @@ pub struct Bridge {
     /// Why the own game did not start, or stopped before it paired; the
     /// World shows it in place of the picture. Cleared by the next start.
     pub start_failure: Option<String>,
+    /// How the own game last ended when Studio did not end it
+    /// (`play::exit`): `game.status` and `view.stats` give it.
+    pub exited: Option<super::exit::Exited>,
+    /// How many times in a row the game at rest was started again on its
+    /// own after an exit.
+    pub restarts: u32,
     pub pending: super::issues::Pending,
     pub journal: Vec<Value>,
     pub leaving: bool,
@@ -478,6 +484,8 @@ impl Default for Bridge {
             live_world: !cfg!(test),
             walkthrough: false,
             start_failure: None,
+            exited: None,
+            restarts: 0,
             pending: Default::default(),
             journal: Vec::new(),
             leaving: false,

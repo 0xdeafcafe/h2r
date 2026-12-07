@@ -885,6 +885,7 @@ pub struct App {
     pub lighting: scenario_edit::native_view::Lighting,
     /// The World's view: Render (the game's frame alone, the default) or
     /// Edit (the same frame with the editor's overlays; `app::world_view`).
+    /// Set through [`Self::set_world_view`] only.
     pub world_view: world_view::WorldView,
     /// The placements `tag.uses highlight` outlines in the viewport
     /// (a square on the ground each), until the next highlight or
@@ -1510,6 +1511,7 @@ impl App {
             return;
         }
         self.run(action);
+        self.world_mode_sync();
     }
 
     /// Answer the unsaved-changes prompt. With the edits saved or
@@ -1681,14 +1683,9 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
-            Action::SetWorldView(view) => {
-                self.world_view = view;
-                // Render is the running game's picture, Edit Studio's
-                // own: the switch is instant, the game stays booted.
-                if !self.pairing.input.captured() {
-                    self.frame.world.asked = world::Source::of_view(view, self.pairing.live_world);
-                }
-            }
+            // Render is the running game's picture, Edit Studio's own: the
+            // switch is instant, the game stays booted.
+            Action::SetWorldView(view) => self.set_world_view(view),
             Action::NewMap { title, kind, template } => {
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)

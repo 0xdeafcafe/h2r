@@ -17,6 +17,7 @@ pub mod auto;
 mod blockout_live;
 pub mod camera;
 pub(crate) mod display;
+pub mod exit;
 pub mod input;
 pub mod issues;
 pub mod launch;
@@ -347,6 +348,11 @@ pub struct Play {
     own_game: Option<(String, bool)>,
     /// The map whose game at rest was last asked for (`drive_rest`).
     rest_tried: Option<String>,
+    /// When the game at rest that exited is started again (`play::exit`).
+    rest_due: Option<Instant>,
+    /// When the launched game was spawned: one that ran [`exit::STEADY`]
+    /// has its restart owed again.
+    spawned_at: Option<Instant>,
     /// "Halo 2 running on {level}" has been printed for the launched game.
     own_announced: bool,
     /// The launched game boots in Forge (`h2 play --forge`).
@@ -485,6 +491,8 @@ impl Play {
             pause_on_return: false,
             launches: 0,
             rest_tried: None,
+            rest_due: None,
+            spawned_at: None,
             h2_path: String::new(),
             bots: None,
             world_size: None,
@@ -1028,6 +1036,7 @@ impl Play {
         match l.spawn(&log) {
             Ok(child) => {
                 self.child = Some(child);
+                self.spawned_at = Some(Instant::now());
                 self.log_path = Some(log.clone());
                 self.last_command = Some(line.clone());
                 let endpoint = Endpoint::Unix(l.socket.clone());
@@ -1150,13 +1159,19 @@ impl Play {
     /// Once per map: a failure stays said (with Retry) until Retry or
     /// another map; a connected game, a game of Studio's already running or
     /// booting, or `live_world` off starts nothing.
-    fn drive_rest(&mut self, app: &mut App) {
+    fn drive_rest(&mut self, app: &mut App, now: Instant) {
         if !app.pairing.live_world || self.child.is_some() || self.is_paired() || app.pairing.play_state != PlayState::Idle {
             return;
         }
         let Some(map) = app.session.map_name().map(str::to_owned) else { return };
-        if self.rest_tried.as_deref() == Some(map.as_str()) || app.blockout.on {
+        if self.rest_due.is_some_and(|due| now < due) || self.rest_tried.as_deref() == Some(map.as_str()) {
             return;
+        }
+        // A start of its own, not the restart after an exit: the last
+        // exit and its count are another game's.
+        if self.rest_due.take().is_none() {
+            app.pairing.exited = None;
+            app.pairing.restarts = 0;
         }
         self.rest_tried = Some(map);
         app.pairing.requests.push(Request::StartAtRest);
@@ -1164,9 +1179,57 @@ impl Play {
         app.frame.world.asked = crate::app::world::Source::of_view(app.world_view, true);
     }
 
+    /// The own game exited without Studio ending it: the Log and
+    /// `session.log` say how (`play::exit`), the Render view keeps its
+    /// last frame with the reason, and a game at rest is started again
+    /// once, after [`exit::BACKOFF`]. A game that was playing, or a second
+    /// exit in a row, waits for **Restart**.
+    fn child_exited(&mut self, app: &mut App, exited: exit::Exited, now: Instant) {
+        let mut lines = exited.log_lines().into_iter();
+        if let Some(head) = lines.next() {
+            app.error(head);
+        }
+        for line in lines {
+            app.log_only(line);
+        }
+        let at_rest = app.pairing.held && app.pairing.play_state != PlayState::Playing;
+        if self.spawned_at.is_some_and(|t| now.saturating_duration_since(t) >= exit::STEADY) {
+            app.pairing.restarts = 0;
+        }
+        let level = self.own_game.as_ref().map(|(level, _)| level.clone());
+        match exit::after(at_rest && app.pairing.live_world, app.pairing.restarts) {
+            exit::After::Restart(delay) => {
+                app.pairing.restarts += 1;
+                app.pairing.start_failure = None;
+                self.rest_due = Some(now + delay);
+                self.rest_tried = None;
+            }
+            exit::After::Stop => {
+                self.rest_due = None;
+                app.pairing.start_failure = Some(match (&level, self.is_paired()) {
+                    (Some(level), false) => format!("The live view closed before it showed {level}. {}", exited.why),
+                    _ => exited.why.clone(),
+                });
+            }
+        }
+        app.pairing.exited = Some(exited);
+        self.child = None;
+        self.spawned_at = None;
+        self.child_gone(app);
+        Self::back_to_map(app);
+    }
+
+    /// Whether the game at rest that exited is to be started again.
+    pub fn restarting(&self) -> bool {
+        self.rest_due.is_some()
+    }
+
     /// The Render view's Retry: boot the open map's game again.
     pub fn retry_rest(&mut self, app: &mut App) {
         self.rest_tried = None;
+        self.rest_due = None;
+        app.pairing.restarts = 0;
+        app.pairing.exited = None;
         app.pairing.start_failure = None;
     }
 
@@ -1353,27 +1416,10 @@ impl Play {
             app.update.set_game_stale(true);
         }
         if let Some(c) = &mut self.child
-            && let Ok(Some(code)) = c.try_wait()
+            && let Ok(Some(status)) = c.try_wait()
         {
-            app.log_debug(format!(
-                "the live view's engine exited ({code}){}",
-                self.log_path
-                    .as_ref()
-                    .map(|p| format!("; its log: {}", p.display()))
-                    .unwrap_or_default()
-            ));
-            // Gone before the link came up: the World says so, in the
-            // editor's words; the log path stays in the Log.
-            if !self.is_paired()
-                && let Some((level, _)) = &self.own_game
-            {
-                app.pairing.start_failure = Some(format!(
-                    "The live view closed before it showed {level} ({code})."
-                ));
-            }
-            self.child = None;
-            self.child_gone(app);
-            Self::back_to_map(app);
+            let exited = exit::Exited::of(&status, self.log_path.as_deref());
+            self.child_exited(app, exited, now);
         }
         self.announce_own_game(app);
         self.warm_upkeep(app, now);
@@ -1419,7 +1465,8 @@ impl Play {
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
         app.apply_camera_lens();
-        self.drive_rest(app);
+        app.world_mode_sync();
+        self.drive_rest(app, now);
         self.drive_camera(app);
         self.drive_blockout(app);
         self.drive_overlays(app);

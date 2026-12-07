@@ -37,6 +37,21 @@ const MODE_POPUP: &str = "Start mode";
 const LEVEL_CONTROLS: &str = "level-game-controls";
 
 /// The panel's state around [`Play`].
+/// The tint of the game's last frame while no new one comes: greyed.
+const STILL_TINT: [f32; 4] = [0.45, 0.45, 0.45, 1.0];
+
+/// The Render view's line while the game is not shown: why it ended or did
+/// not start, the restart under way, or the level being prepared.
+pub(crate) fn render_wait_line(app: &App, restarting: bool, level: &str) -> String {
+    if let Some(why) = &app.pairing.start_failure {
+        return why.clone();
+    }
+    match (&app.pairing.exited, restarting) {
+        (Some(e), true) => format!("{}. Restarting\u{2026}", e.why.trim_end_matches('.')),
+        _ => play::preparing(level),
+    }
+}
+
 pub struct PlayUi {
     pub play: Play,
     step_ticks: i32,
@@ -307,7 +322,6 @@ impl PlayUi {
     pub(super) fn show_engine_picture(&self, app: &App) -> bool {
         self.level_game
             && !app.game_window.popped()
-            && app.areas.mode != crate::app::bsp_areas::AreaMode::Geometry
             && matches!(app.game_at(), crate::app::world::GameAt::Here)
             && self.play.displayed_link(app).paired
             && app
@@ -324,7 +338,6 @@ impl PlayUi {
     /// `None` when none is coming, it failed, or its picture is shown.
     pub(super) fn world_loading(&self, app: &App) -> Option<String> {
         if !self.level_game
-            || app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry
             || app.pairing.start_failure.is_some()
             || self.show_engine_picture(app)
         {
@@ -702,39 +715,43 @@ impl PlayUi {
         self.step_ticks = self.step_ticks.clamp(1, 600);
     }
 
-    /// T over the viewport teleports the player to the point under the cursor.
     /// Whether the World's Render view waits for the game: Render is the
-    /// running game's picture alone, so until it shows (booting) or when it
-    /// cannot start, the World says so in one line, never Studio's own frame
-    /// in its place (docs/apps/studio/frame.md, "One World").
+    /// running game's picture alone, so while it is not shown (booting, an
+    /// exit, a restart, a game on another level) the World keeps the
+    /// game's last frame, greyed, with one line and **Restart**, never
+    /// Studio's own frame in its place (docs/apps/studio/frame.md, "One
+    /// World"). Whatever mode is on: block-out and the BSP's geometry move
+    /// the picker to Edit, and choosing Render again shows the game.
     pub(super) fn render_waits(&self, app: &App) -> bool {
-        app.world_view == crate::app::world_view::WorldView::Render
-            && app.pairing.live_world
-            && app.frame.world.asked == Source::Game
-            && app.areas.mode != crate::app::bsp_areas::AreaMode::Geometry
-            && !self.show_engine_picture(app)
+        app.render_is_the_game() && !self.show_engine_picture(app)
     }
 
-    /// The Render view's one line in place of the picture: the game's
-    /// reason it did not start with **Retry**, else the quiet
-    /// `Preparing the live view of <level>…`.
+    /// The Render view while the game is not shown: its last frame of this
+    /// level, greyed, under the reason (the game's exit or start failure
+    /// with **Restart**, the restart under way, or the quiet
+    /// `Preparing the live view of <level>…`).
     pub(super) fn render_wait(&mut self, ui: &Ui, app: &mut App) {
         let [w, h] = ui.content_region_avail();
         let at = ui.cursor_pos();
         let level = app.session.map_name().unwrap_or("the level").to_owned();
-        let text = match &app.pairing.start_failure {
-            Some(why) => format!("The game did not start: {why}"),
-            None => play::preparing(&level),
-        };
+        if let Some((texture, size)) = self.game_view.held(&level) {
+            let room = [w, h.max(1.0)];
+            let fit = crate::play::pane_size::letterbox(room, size);
+            ui.set_cursor_pos([at[0] + (w - fit[0]).max(0.0) * 0.5, at[1] + (h - fit[1]).max(0.0) * 0.5]);
+            ui.image_with_bg(texture, fit, [0.0, 0.0, 0.0, 1.0], STILL_TINT);
+            ui.set_cursor_pos(at);
+        }
+        let text = render_wait_line(app, self.play.restarting(), &level);
         let [tw, th] = ui.calc_text_size(&text);
         ui.set_cursor_pos([at[0] + ((w - tw) * 0.5).max(8.0), at[1] + (h * 0.5 - th).max(8.0)]);
         ui.text_wrapped(&text);
         crate::ui::controls::record_overlay(&text, ui.item_rect_min(), [tw, th]);
         if app.pairing.start_failure.is_some() {
             ui.set_cursor_pos([at[0] + ((w - 80.0) * 0.5).max(8.0), ui.cursor_pos()[1] + 6.0]);
-            if theme::button(ui, "Retry##render-retry", theme::ButtonKind::Secondary) {
+            if theme::button(ui, "Restart##render-retry", theme::ButtonKind::Secondary) {
                 self.play.retry_rest(app);
             }
+            ui.set_item_tooltip("Start the level's game again");
         }
     }
 
