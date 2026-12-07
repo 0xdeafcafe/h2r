@@ -64,14 +64,30 @@ pub struct Ray {
     pub pad: u32,
 }
 
+/// [`Ray::after`]'s margin past a hit, relative to its distance: well over
+/// the device's rounding (`gpu::tests` hold hits to 1e-4 of the distance,
+/// most agree within a few ulps).
+pub const AFTER_MARGIN: f32 = 2e-4;
+/// [`Ray::after`]'s least margin, world units: a tenth of the transport's
+/// lift off a surface.
+pub const AFTER_FLOOR: f32 = 1e-4;
+
 impl Ray {
-    /// `self` going on past a hit at `t`: hits in `(t, limit]` from the
-    /// same origin, so a hit further on has the distance and barycentrics
-    /// a ray from the origin gives it. The transport sends a ray on past a
-    /// hit the CPU's cutout lets through (`transport::Tracer`).
+    /// `self` going on past a hit at `t`: hits in `(t + margin, limit]`
+    /// from the same origin, so a hit further on has the distance and
+    /// barycentrics a ray from the origin gives it. The transport sends a
+    /// ray on past a hit the CPU's cutout lets through (`transport::Tracer`).
+    ///
+    /// The margin ([`AFTER_MARGIN`] of `t`, at least [`AFTER_FLOOR`]) is
+    /// past the rounding between walks: Metal's fast math puts the same
+    /// triangle a few ulps off the CPU's distance, so a start of exactly
+    /// the device's `t` let the CPU meet that triangle again just past it
+    /// (4% of sent-on rays). Surfaces closer than the margin behind the
+    /// hit are one surface to both walks.
     pub fn after(self, t: f32) -> Self {
+        let t = t.max(0.0);
         Self {
-            pad: t.max(0.0).to_bits(),
+            pad: (t + (t * AFTER_MARGIN).max(AFTER_FLOOR)).to_bits(),
             ..self
         }
     }
