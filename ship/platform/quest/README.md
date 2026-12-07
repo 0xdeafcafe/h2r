@@ -94,6 +94,18 @@ truth (docs/extensions/game/vr-head-look.md, "Colour and the test card").
 Gradle works too (`gradle -p quest :app:assembleDebug`), for those who
 want it, and produces the same app with more ceremony.
 
+Controls. `pose.h` names the Touch controls on the wire (`PAD_*` bits and
+the analog `lt`, `rt`, `lg`, `rg`), not actions; the game maps them in one
+table, `headset::BINDINGS`
+(`crates/platform/input-hands/src/headset.rs`, listed in
+`docs/platform/input/input.md`). Right hand: grip fire, index trigger
+melee, A jump, B reload / use / pick up, stick click zoom. Left hand: grip
+grenade (or the left weapon when dual wielding), index trigger switch
+weapons (hold to pick up a second weapon), X flashlight, Y change grenade
+type, stick click crouch. Menu (tap Start, hold to recentre) and
+left grip + Menu (Back) are unchanged. `test/pad_test.c` covers the
+packing.
+
 The game side runs as ever:
 
 ```sh

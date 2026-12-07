@@ -1070,22 +1070,27 @@ The Quest app suggests bindings for Oculus Touch and enables the Touch Plus
 and Touch Pro profiles when the runtime advertises their OpenXR 1.0 instance
 extensions. Each profile binds the same sticks, buttons and hand poses.
 
-| Bit | Value | Button | Xbox |
+| Bit | Value | Control | Halo 2 action (Xbox, Default layout) |
 |---|---|---|---|
-| 0 | 1 | right A | A |
-| 1 | 2 | right B | left stick click (crouch) |
-| 2 | 4 | left X | White |
-| 3 | 8 | left Y | Black |
-| 4 | 16 | left grip | Y |
-| 5 | 32 | right grip | X (or Grunt grab) |
+| 0 | 1 | right A | jump (A) |
+| 1 | 2 | right B | reload, use, pick up (X) |
+| 2 | 4 | left X | flashlight (White) |
+| 3 | 8 | left Y | change grenade type (Black) |
+| 4 | 16 | left grip | none on its own: its `lg` is grenade / left weapon (left trigger); the Back chord and hand grabs read the bit |
+| 5 | 32 | right grip | none on its own: its `rg` is fire (right trigger); hand grabs and Grunt carry read the bit |
 | 6 | 64 | Menu tap | Start |
 | 7 | 128 | left grip + Menu | Back |
-| 8 | 256 | left stick click | left click (crouch) |
-| 9 | 512 | right stick click | B (melee) |
+| 8 | 256 | left stick click | crouch (left click) |
+| 9 | 512 | right stick click | zoom (right click) |
+| 10 | 1024 | left index trigger | switch weapons, hold to pick up (Y) |
+| 11 | 2048 | right index trigger | melee (B) |
 
-B is crouch and right stick click is melee. The right grip uses the normal reload and interaction button
-or takes a reachable Grunt. See the [control mapping](../../platform/input/input.md#headset-controllers-backendheadsetrs-handsrs).
-The triggers ride `lt` and `rt` only (no bits). Grips press at 0.6 and
+The wire names controls, not actions; `headset::BINDINGS` (`crates/platform/input-hands/src/headset.rs`)
+is the one map from controls to actions, and the
+[control mapping](../../platform/input/input.md#headset-controllers-backendheadsetrs-handsrs) lists it.
+`lt`, `rt`, `lg` and `rg` carry the index triggers and grips as 0..1; the
+game reads `rg` as fire and `lg` as the left trigger, and the index
+triggers through their bits. Grips and index triggers press at 0.6 and
 release at 0.4 (`pad_hysteresis`). Start is sent when Menu is released
 after a tap: one sample with the bit set and in `edge`. Held 0.7 s,
 Menu recentres and sends no Start. Left grip then Menu is Back for as
@@ -1144,22 +1149,9 @@ dead connection cannot freeze the head.
 | Pad | `input_hands::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
 | Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and, while a menu is up or a cutscene plays, `x-h2-panel` ([vr-menu-panel.md](vr-menu-panel.md)) |
 
-`pad.b` and `pad.edge` use one mask per Touch button (`input_hands::headset::bit`, matching `pose.h` on the headset):
+`pad.b` and `pad.edge` use one mask per Touch control (`input_hands::headset::bit`, matching `pose.h` on the headset); the masks and what each control does are the table under [the pad](#hands-and-pad) above and `headset::BINDINGS`.
 
-| Mask | Button | Xbox |
-|---|---|---|
-| 1 | right A | A |
-| 2 | right B | B |
-| 4 | left X | White |
-| 8 | left Y | Black |
-| 16 | left grip (press 0.6, release 0.4, on the headset) | Y |
-| 32 | right grip (the same) | X (or Grunt grab) |
-| 64 | Menu tap, one sample on release (in `b` and `edge`) | Start |
-| 128 | left grip held, then Menu | Back |
-| 256 | left stick click | left stick |
-| 512 | right stick click | right stick |
-
-Sticks are -1 to 1 with +y up; triggers are `lt`, `rt` 0 to 1 (analog 0 to 255) with no bits. A lost hand posts `ok` 0 with identity rotations and zeros; `v` and `w` are the aim space's. The headset reads `x-h2-rumble` as two u16s and takes an answer without it as 0,0.
+Sticks are -1 to 1 with +y up; `lt`, `rt`, `lg`, `rg` are the index triggers and grips, 0 to 1 (the game reads `rg` as fire and `lg` as its left trigger, analog 0 to 255). A lost hand posts `ok` 0 with identity rotations and zeros; `v` and `w` are the aim space's. The headset reads `x-h2-rumble` as two u16s and takes an answer without it as 0,0.
 The poster keeps the newest sample only, so a tap can vanish: `edge` is the OR
 of presses since the last sample actually sent, and the Mac holds an edge
 press on until the game has read the pad once (`state_read`). A stale
@@ -1308,14 +1300,14 @@ aim set, the retail camera), on foot, outside a cinematic.
 | Step | Rule |
 |---|---|
 | Offer | the marked weapon (`pickup_cue::candidate` through the [focus hold](#the-pickup-cue): the interaction record's item while its prompt shows). The command proposes it; `Scene` answers the authority: the datum's generation is the handle's salt, `legal` is true only for a left hand and the very target retail marked (any other target is `Illegal`: a mismatch is refused, another item is never taken), `reach` is the grip's world place (`camera + hand_aim::gun_frame_at_scale`) within `GRAB_M` of the item's origin (`TooFar`) and the sim's own cast from the unit's eye meeting no wall first (`pickup_cue::occluded`, `Obstructed`). The grab-reload (a left press at the right hand, `fired.reload`) wins: no offer |
-| Take | an accepted grab holds the retail pickup, Xbox X held (`Headset::hold_pickup`, re-asked every tick), so the take or swap, dual legality, ammunition and drop are retail's own for exactly its candidate. The hold ends when the target is in a weapon slot, the left grip is released, tracking is lost for over 3 ticks, the candidate stops naming the target (another item is marked: nothing else is taken) or after `PICK_TICKS` (24). The right grip also supplies the normal Xbox X action |
+| Take | an accepted grab holds the retail pickup, Xbox X held (`Headset::hold_pickup`, re-asked every tick), so the take or swap, dual legality, ammunition and drop are retail's own for exactly its candidate. The hold ends when the target is in a weapon slot, the left grip is released, tracking is lost for over 3 ticks, the candidate stops naming the target (another item is marked: nothing else is taken) or after `PICK_TICKS` (24). B also supplies the normal Xbox X action |
 | Toss | a right grip held at the accepted grab arms a toss. If the swap detached exactly one weapon (in the unit's slots before, not after), the right hand claims it (`Owner::Swap`, `claim_swap`) for up to `TOSS_TICKS` (8): each tick the weapon is placed at the right grip's place (`Call::ObjectSet` through the agent calls queue) with zero velocity, so it rides the hand. A release leaves it with the velocity of the last 3 accepted poses, rig space to world, capped at `MAX_RELEASE_SPEED` (12 m/s), written to the object and its Havok motions; a timeout or a tracking loss sets it down at the hand with none; a weapon that is no longer live is dropped from the hold. A free-slot pickup, or a swap with the right grip open, arms nothing: retail drops the old gun as it does for the button |
 | State | `State` (the grab and the toss; the commands and authority are the shared pair, above) is a snapshot section (JSON). Death, a vehicle and a level (the tick running backwards) clear it |
 
 | Focus | `State::focus` keeps the marked item through the two-tick hold. `Marked::retail` says whether it is retail's own candidate this tick: while a rival has stood fewer than two ticks it is not, and `legal` (and a grab in flight) refuse it, so a hand never takes an item retail would not |
 | Reach point | `Marked::grip` is the weapon's grip marker (`pickup_cue::grip_world`: the marker named `grip` in the weapon model's render groups, `origin::named_marker`, in the weapon's world pose) when its model has one, else its origin; `Scene::distance_m` measures `GRAB_M` and `NEAR_M` to it. The occlusion cast still aims at the origin |
 | Label | `State::step` makes `Out::label` from the scene's names while the left hand is within `NEAR_M` of the reach point and it is tracked (`Take X`; `Swap Y for X` with `SLOTS_CARRIED` (2) weapons held, `Y` the held one); `drive` keeps it for the cue (`label_for`) |
-| Fire gate | while a toss holds the old gun (`Toss` from the take to its release or timeout) `Out::hold_fire` is set and `drive` asks `Headset::hold_fire_off` each tick: the right trigger reads released (`Pulses::no_fire`, two ticks like the pickup hold, counted in game ticks), so the gun just taken does not fire; the left trigger and every button are untouched. A free-slot take or an open right grip arms no toss and no gate |
+| Fire gate | while a toss holds the old gun (`Toss` from the take to its release or timeout) `Out::hold_fire` is set and `drive` asks `Headset::hold_fire_off` each tick: fire (the right grip) reads released (`Pulses::no_fire`, two ticks like the pickup hold, counted in game ticks), so the gun just taken does not fire; the left trigger and every button are untouched. A free-slot take or an open right grip arms no toss and no gate |
 
 Not done: the pile choice by hand (the hand offers only the marked item) and
 left-Y dual pickup. The grip marker's name (`grip`) is the design's, not yet

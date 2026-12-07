@@ -12,19 +12,24 @@
 
 #include "eyes_feedback.h"
 
-/// Pad button bits, `pad.b` and `pad.edge`. Face buttons and sticks' clicks
-/// name physical Touch controls.
+/// Pad button bits, `pad.b` and `pad.edge`. Each names a physical Touch
+/// control, not a game action: what each one does in Halo 2 is the one
+/// table `BINDINGS` in crates/platform/input-hands/src/headset.rs (the
+/// grips ride `lg`/`rg` there as the game's analog triggers, and also set
+/// their bits here for the Back chord and the hands).
 enum {
-    PAD_A = 1u << 0,         // right A: jump
-    PAD_B = 1u << 1,         // right B: crouch
-    PAD_X = 1u << 2,         // left X: flashlight or camo
-    PAD_Y = 1u << 3,         // left Y: change grenade type
-    PAD_LEFT_GRIP = 1u << 4,     // left grip: change weapon or pick up a secondary
-    PAD_RIGHT_GRIP = 1u << 5,     // right grip: interact or reload
+    PAD_A = 1u << 0,         // right A
+    PAD_B = 1u << 1,         // right B
+    PAD_X = 1u << 2,         // left X
+    PAD_Y = 1u << 3,         // left Y
+    PAD_LEFT_GRIP = 1u << 4,     // left grip (side), at 0.6 / 0.4
+    PAD_RIGHT_GRIP = 1u << 5,    // right grip (side), at 0.6 / 0.4
     PAD_START = 1u << 6,     // Menu tap (on release)
     PAD_BACK = 1u << 7,      // left grip + Menu
-    PAD_LCLICK = 1u << 8,    // left stick click: crouch
-    PAD_RCLICK = 1u << 9,    // right stick click: melee
+    PAD_LCLICK = 1u << 8,    // left stick click
+    PAD_RCLICK = 1u << 9,    // right stick click
+    PAD_LTRIGGER = 1u << 10, // left index trigger as a button, at 0.6 / 0.4
+    PAD_RTRIGGER = 1u << 11, // right index trigger as a button, at 0.6 / 0.4
 };
 
 /// One hand: grip and aim poses in LOCAL (metres, x y z w), the aim
@@ -41,7 +46,7 @@ struct h2_pad {
     uint32_t b;    // PAD_* bits held now
     uint32_t edge; // PAD_* bits pressed since the last sample the game got
     float lx, ly, rx, ry; // sticks, -1..1, up positive
-    float lt, rt, lg, rg; // triggers and grips, 0..1
+    float lt, rt, lg, rg; // index triggers and grips, 0..1 (the game reads the grips as its triggers)
 };
 
 /// One immersive pose sample, all in LOCAL space, metres, quaternions
@@ -125,7 +130,7 @@ struct pad_in {
 
 /// Persistent button state across frames.
 struct pad_state {
-    bool lgrip, rgrip;
+    bool lgrip, rgrip, ltrig, rtrig;
     bool menu, chord, recentred;
     bool left_grip_spent; // the left grip joined a chord: suppressed until released
     int64_t menu_since;
