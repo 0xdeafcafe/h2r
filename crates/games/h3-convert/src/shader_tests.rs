@@ -550,11 +550,15 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     let compass = Params {
         floats: vec![("self_illum_color".into(), [0.0, 1.0, 1.0, 1.0]), ("self_illum_intensity".into(), [3.0; 4])],
         textures: vec![("self_illum_map".into(), Some("p\\compass".into()), None)],
+        frames: vec![("self_illum_map".into(), "compass".into())],
         ..Default::default()
     };
     let masked = picks(&[("albedo", "constant_color"), ("self_illumination", "simple_with_alpha_mask"), ("blend_mode", "additive")]);
     assert_eq!(family_for(RMSH, &masked), Ok(Family::Standard));
-    let s = stored(Family::Standard, &masked, &compass, Chart::None).shader.self_illum.expect("self-illuminated");
+    let made = stored(Family::Standard, &masked, &compass, Chart::None);
+    assert_eq!(made.framed, ["p\\compass"], "the compass's every image is packed");
+    let s = made.shader.self_illum.expect("self-illuminated");
+    assert_eq!(s.frame, Some(h3_tags::shader::FrameInput::Compass));
     assert_eq!((s.glow, s.color, s.intensity, s.maps[0]), (Glow::MapAlpha, [0.0, 1.0, 1.0, 1.0], 3.0, Some(map_key("p\\compass"))));
     let gauge = Params {
         floats: vec![
@@ -563,12 +567,16 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
             ("meter_value".into(), [0.5; 4]),
         ],
         textures: vec![("meter_map".into(), Some("p\\gauge".into()), None)],
+        scalar_overlays: vec!["ammo".into()],
         ..Default::default()
     };
     let meter = picks(&[("albedo", "constant_color"), ("self_illumination", "meter"), ("blend_mode", "additive")]);
     assert_eq!(family_for(RMSH, &meter), Ok(Family::Standard));
     assert_eq!(approximations(&meter).len(), 1);
-    let s = stored(Family::Standard, &meter, &gauge, Chart::None).shader.self_illum.expect("self-illuminated");
+    let made = stored(Family::Standard, &meter, &gauge, Chart::None);
+    assert!(made.framed.is_empty(), "a meter's input is a value, not an image");
+    let s = made.shader.self_illum.expect("self-illuminated");
+    assert_eq!(s.frame, Some(h3_tags::shader::FrameInput::Ammo));
     assert_eq!((s.glow, s.color, s.colors[0], s.scalars[0], s.maps[0]), (Glow::Meter, [0.0, 1.0, 0.0, 1.0], [1.0, 0.0, 0.0, 1.0], 0.5, Some(map_key("p\\gauge"))));
 
     // alpha_test=multiply_map (a custom shader): the alpha test map and the

@@ -16,7 +16,7 @@
 use super::*;
 use frame_scene::object_state::{
     CacheRecord, LIGHT_BYTES, LightClass, ObjectRecord as PublishedObject, ObjectRecords, RECORD_LIGHTING_BYTES,
-    SAMPLE_BYTES, SourceLight, ViewProjection, ViewRecord,
+    SAMPLE_BYTES, SourceLight, ViewProjection, ViewRecord, WEAPON_STEPS, WeaponValues,
 };
 
 const VIEW_INDEX: u32 = 0x004b_a050;
@@ -258,14 +258,17 @@ fn item_view(m: &dyn GuestMemory) -> Result<frame_scene::ItemView> {
 /// The tag group a tag instance names (`+0`, the group code as a `u32`).
 const WEAP: u32 = u32::from_be_bytes(*b"weap");
 
-/// The rounds in magazine 0 of weapon object `handle`, as Halo 2's
-/// `primary_ammunition_ones` and `_tens` (`0x000ffb4d`, `0x000ffbbd`)
-/// read them: body `+0x22c` (`i16`), when the object's `weap` definition
-/// has a magazine (`+0x2c0`, the magazines' count). `None` for an object
-/// that is no weapon or has no magazine. A Halo 3 material's map frame
-/// follows them (docs/games/h3/materials.md, "Map frames"). Read on the
-/// game thread, into [`PublishedObject::rounds`].
-pub(super) fn magazine_rounds(m: &dyn GuestMemory, handle: u32) -> Option<i32> {
+/// A weapon object's values for Halo 3 materials: magazine 0's rounds
+/// as Halo 2's `primary_ammunition_ones` and `_tens` (`0x000ffb4d`,
+/// `0x000ffbbd`) read them (body `+0x22c`, `i16`, when the `weap` has a
+/// magazine at `+0x2c0`), the magazine's fraction as `0x000ffaa9` makes it
+/// (rounds over the record's `+0x0a` word, records at `+0x2c4`, `0x5c`
+/// bytes) and the heat as the import handler ends (`0x000ff785`: body
+/// `+0x180` times the definition's `+0x164`). `None` for an object that is
+/// no weapon. A Halo 3 material's map frame and meter follow them
+/// (docs/games/h3/materials.md, "Map frames" and "Meters"). Read on the
+/// game thread, into [`PublishedObject::weapon`].
+pub(super) fn weapon_values(m: &dyn GuestMemory, handle: u32) -> Option<WeaponValues> {
     let objects = Pool::read(m, ptr(m, OBJECTS).ok()?, 12).ok()?;
     let body = objects.body(m, handle).ok()?;
     let datum = m.u32(body).ok()?;
@@ -274,10 +277,22 @@ pub(super) fn magazine_rounds(m: &dyn GuestMemory, handle: u32) -> Option<i32> {
         return None;
     }
     let definition = tag(m, tags, datum).ok()?;
-    if (m.u32(at(definition, 0x2c0).ok()?).ok()? as i32) <= 0 {
-        return None;
+    let step = |f: f32| -> u8 {
+        let f = if f.is_finite() { f.clamp(0.0, 1.0) } else { 0.0 };
+        (f * f32::from(WEAPON_STEPS)).round() as u8
+    };
+    let heat = f32::from_bits(m.u32(at(body, 0x180).ok()?).ok()?) * f32::from_bits(m.u32(at(definition, 0x164).ok()?).ok()?);
+    let (mut rounds, mut ammo) = (None, None);
+    if (m.u32(at(definition, 0x2c0).ok()?).ok()? as i32) > 0 {
+        let held = i32::from(m.u16(at(body, 0x22c).ok()?).ok()? as i16);
+        rounds = Some(held);
+        let records = m.u32(at(definition, 0x2c4).ok()?).ok()?;
+        let loaded = i32::from(m.u16(at(records, 0x0a).ok()?).ok()? as i16);
+        if loaded > 0 {
+            ammo = Some(step(held as f32 / loaded as f32));
+        }
     }
-    Some(i32::from(m.u16(at(body, 0x22c).ok()?).ok()? as i16))
+    Some(WeaponValues { rounds, heat: step(heat), ammo })
 }
 
 /// `handle`'s record: its parent, its light class as the refresh picks it
@@ -316,7 +331,7 @@ fn object_record(m: &dyn GuestMemory, objects: Pool, handle: u32, pass: &PassOf<
         extra_resident: extra_resident(m, body),
         pass,
         light: source_light(m, class),
-        rounds: magazine_rounds(m, handle),
+        weapon: weapon_values(m, handle),
     })
 }
 
