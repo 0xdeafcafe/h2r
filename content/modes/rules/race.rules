@@ -1,51 +1,100 @@
-// Race: the map's King of the Hill hills are the checkpoints, so every map
-// with hills races with no kit. A player runs them in number order, from
-// the lowest, and back to the lowest for a lap; a hill a number skips is
-// no checkpoint. A lap is a point, and the first to `laps` wins.
-// docs/formats/rules/rules-engine.md, "Payoff".
+// Race: the map's race checkpoints (`race_checkpoint`, Halo 1's race
+// track flags on a converted Halo 1 level), else its King of the Hill
+// hills (`hill_corner`, `rules::labels::fallback`), so every map with hills
+// races with no kit. A checkpoint's number is its place on the track.
+// docs/formats/rules/rules-engine-ports.md, "Race".
 //
-// A hill is one zone, the polygon of its corners
-// (`game::rules::world::zones`), so a hill's number is its checkpoint's.
+// The three orders are Halo 1's race types (variant +0x4c, read by
+// `0x000fc240`, Halo 1 XBE):
+//   in order   the checkpoints by number from the lowest, and back to the
+//              lowest for a lap; a number the map skips is no checkpoint.
+//   any order  every checkpoint, in any order, and back to the first one
+//              the player touched (the player's start for the round).
+//   rally      one checkpoint at a time for everyone; the first there
+//              scores and a new one is drawn, never the same one twice
+//              running (`0x000fc190`).
+// A lap (a rally checkpoint) is a point. A player wins at `laps`; in a team
+// game a team wins when its laps reach `laps`, its laps being its slowest
+// player's, its fastest's or all its players' together (`team_scoring`,
+// variant +0x50, `0x000fc810`).
+//
+// A hill is one zone, the polygon of its corners; a race checkpoint is a
+// zone round its one flag (`game::rules::world::zones`).
 //
 // Entries a host cannot make yet (`verify::unhostable`): none.
 // Not covered: the start is wherever a player spawns (`spawn_areas` is
-// untraced); Halo 1's race track points are dropped at conversion.
+// untraced). Any order and rally race the checkpoints numbered 0 to 30
+// (`pow`); Halo 1 also races a checkpoint numbered 31.
 rules "Race" 1
 type party
 points "Laps"
 requires hud.message
-about "Run the map's hills in order, from the lowest, and back to it for a lap. The first to finish the laps wins. Plays on every map with hills."
-quick laps, time_limit, respawn_time
+about "Run the race checkpoints or hills in order, in any order, or as a rally. The first to finish the laps wins. Plays on every map with hills."
+quick laps, order, time_limit, respawn_time
 
 // The laps end the round, so no score limit gets there first.
 settings {
     score_limit = none
 }
 
-// What the map supplies: its hills, by their corners (three at least make
-// one hill; 64 bound the round start's work).
-label checkpoint: zones numbered at least 3 at most 64 = "hill_corner"
+// What the map supplies: its race checkpoints, else its hills by their
+// corners (three at least make one hill; 64 bound the round start's work).
+label checkpoint: zones numbered at least 3 at most 64 = "race_checkpoint"
 
-option laps: int 1..10 = 3 "Laps" "How many laps win the race"
+enum Order { in_order, any_order, rally }
+enum TeamScoring { minimum, maximum, sum }
 
-// No hill has this number: `after` found none.
+option laps: int 1..32 = 3 "Laps" "How many laps win the race; in a rally, how many checkpoints"
+option order: Order = Order.in_order "Order" "In order, in any order and back to the first, or a rally to one checkpoint at a time"
+option team_scoring: TeamScoring = TeamScoring.minimum "Team scoring" "A team's laps: its slowest player's, its fastest player's, or all its players' together"
+
+// No checkpoint has this number: `after` found none.
 const past = 1000
 
-// The player's next checkpoint, once the player has crossed the first.
+// A checkpoint's bit in a player's set of checkpoints touched, by its
+// number: 2 to the number.
+table pow: (bit: int) = [
+    (1), (2), (4), (8), (16), (32), (64), (128),
+    (256), (512), (1024), (2048), (4096), (8192), (16384), (32768),
+    (65536), (131072), (262144), (524288), (1048576), (2097152), (4194304), (8388608),
+    (16777216), (33554432), (67108864), (134217728), (268435456), (536870912), (1073741824),
+]
+
+// In order: the player's next checkpoint, once the player has crossed the
+// first.
 player var next: int = 0
 player var started: bool = false
 // Laps run; the score read back lands a tick late on a host.
 player var lap: int = 0
+// Any order: the checkpoints touched this lap, and the first checkpoint
+// the player touched (its start and finish), `past` before that.
+player var touched: int = 0
+player var start: int = 0
 
 global var first_hill: int = 0
 global var found: int = 0
 global var track: bool = false
 global var over: bool = false
-// Each corner's next hill round the track, worked out at the round's
+// Every checkpoint's bit, and how many numbers have one.
+global var every: int = 0
+global var numbers: int = 0
+// Rally: the checkpoint in play, and a draw waiting for the next tick.
+global var rally: int = 0
+global var pending: bool = false
+global var drawn: int = 0
+// A team's laps, by `team_scoring`, and whether a team's player lapped
+// this tick.
+global var tally: int = 0
+global var teams_lapped: bool = false
+team var lapped: bool = false
+// Each checkpoint's next one round the track, worked out at the round's
 // start so an entry costs no loop.
 object var onward: int = 0
+// Its bit (0 past 30), and whether it is the first member of its number.
+object var mark: int = 0
+object var lead: bool = false
 
-// The lowest hill number above n, or `past`.
+// The lowest checkpoint number above n, or `past`.
 fn after(n: int) {
     found = past
     for each checkpoint c {
@@ -53,51 +102,165 @@ fn after(n: int) {
     }
 }
 
+// Whether a set of bits holds `bit`.
+fn holds(set: int, bit: int) -> bool = bit > 0 and (set / bit) % 2 == 1
+
+// The laps of team `t`, into `tally`.
+fn team_laps(t: team) {
+    if team_scoring == TeamScoring.minimum { tally = past } else { tally = 0 }
+    for each players q where q.team == t {
+        if team_scoring == TeamScoring.minimum {
+            if q.lap < tally { tally = q.lap }
+        } else if team_scoring == TeamScoring.maximum {
+            if q.lap > tally { tally = q.lap }
+        } else {
+            tally = tally + q.lap
+        }
+    }
+}
+
+// A lap (a rally checkpoint) for `p`: a point, and the round's end at
+// `laps`. A team's laps are summed up on the next tick (`on tick`), so an
+// entry costs no loop.
+fn lap_done(p: player) {
+    p.lap = p.lap + 1
+    score(p, 1)
+    let done = p.lap
+    if variant.team_play {
+        let t = p.team
+        t.lapped = true
+        teams_lapped = true
+    } else if done >= laps {
+        over = true
+        message(all, "{p} won the race")
+        end_round(p.team)
+    }
+    if not over {
+        if order == Order.rally {
+            message(p, "Checkpoint {done} of {laps}")
+        } else {
+            message(p, "Lap {done} of {laps}")
+        }
+    }
+}
+
+// A new rally checkpoint, never `prev`, drawn evenly from the numbers.
+fn draw(prev: int) {
+    let n = count(checkpoint c where c.lead and c.number != prev)
+    let k = random(n)
+    drawn = 0
+    rally = past
+    for each checkpoint c where c.lead and c.number != prev {
+        if drawn == k { rally = c.number }
+        drawn = drawn + 1
+    }
+}
+
 on round_start {
     over = false
+    pending = false
+    teams_lapped = false
+    for each teams t { t.lapped = false }
     after(-1)
     first_hill = found
     after(first_hill)
     track = found != past
-    // The hill after each one: the next number, or the first after the last.
+    // The checkpoint after each one: the next number, or the first after
+    // the last.
     for each checkpoint c {
         after(c.number)
         if found == past { c.onward = first_hill } else { c.onward = found }
     }
+    // Each number's bit, and its first member.
+    every = 0
+    numbers = 0
+    for each checkpoint c {
+        c.mark = 0
+        c.lead = false
+        if c.number >= 0 and c.number < len(pow) {
+            c.mark = pow[c.number].bit
+            if not holds(every, c.mark) {
+                c.lead = true
+                every = every + c.mark
+                numbers = numbers + 1
+            }
+        }
+    }
+    if order != Order.in_order { track = numbers >= 2 }
     for each players p {
         p.started = false
         p.next = first_hill
         p.lap = 0
+        p.touched = 0
+        p.start = past
     }
-    if track {
-        message(all, "Race: {laps} laps. Start at hill {first_hill}")
+    if not track {
+        message(all, "This map has one checkpoint: Race needs two")
+    } else if order == Order.rally {
+        draw(past)
+        message(all, "Rally: {laps} checkpoints. Go to checkpoint {rally}")
+    } else if order == Order.any_order {
+        message(all, "Race: {laps} laps, any order")
     } else {
-        message(all, "This map has one hill: Race needs two")
+        message(all, "Race: {laps} laps. Start at checkpoint {first_hill}")
+    }
+}
+
+// After the tick's entries: the teams that lapped are summed up, and a
+// rally's next checkpoint is drawn, so an entry costs no loop.
+on tick {
+    if teams_lapped and not over {
+        teams_lapped = false
+        for each teams t where t.lapped {
+            t.lapped = false
+            team_laps(t)
+            if tally >= laps and not over {
+                over = true
+                message(all, "{t} won the race")
+                end_round(t)
+            }
+        }
+    }
+    if pending and not over {
+        pending = false
+        let prev = rally
+        draw(prev)
+        message(all, "Go to checkpoint {rally}")
     }
 }
 
 on enter(checkpoint z, o) {
     if track and not over {
-        if let p = player_of(o) {
-            if not p.started {
-                // A player's lap starts at the first hill.
+        // A player with `laps` run races no more (`0x000fc281`): a team's
+        // sum counts each player's laps up to `laps`.
+        if let p = player_of(o) and p.lap < laps {
+            if order == Order.rally {
+                if z.number == rally and not pending {
+                    pending = true
+                    lap_done(p)
+                }
+            } else if order == Order.any_order {
+                if z.mark > 0 {
+                    if p.touched == every {
+                        // Every checkpoint touched: back at the start is a
+                        // lap, and the start of the next.
+                        if z.number == p.start {
+                            lap_done(p)
+                            p.touched = z.mark
+                        }
+                    } else if not holds(p.touched, z.mark) {
+                        if p.start == past { p.start = z.number }
+                        p.touched = p.touched + z.mark
+                    }
+                }
+            } else if not p.started {
+                // A player's lap starts at the first checkpoint.
                 if z.number == first_hill {
                     p.started = true
                     p.next = z.onward
                 }
             } else if z.number == p.next {
-                if z.number == first_hill {
-                    p.lap = p.lap + 1
-                    score(p, 1)
-                    let done = p.lap
-                    if done >= laps {
-                        over = true
-                        message(all, "{p} won the race")
-                        end_round(p.team)
-                    } else {
-                        message(p, "Lap {done} of {laps}")
-                    }
-                }
+                if z.number == first_hill { lap_done(p) }
                 p.next = z.onward
             }
         }

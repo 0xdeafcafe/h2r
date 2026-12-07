@@ -24,7 +24,10 @@
 //! 3. Any other flag: the default area of its label's marker round it
 //!    ([`default_area`]): the capture plate of a flag return, a bomb goal
 //!    or a siege goal (`Area::plate`), so the plate drawn is the plate
-//!    scored; else [`Area::default`], an upright cylinder of [`RADIUS`]
+//!    scored; a race checkpoint's (`race_checkpoint`, never grouped as
+//!    corners) is a ball of Halo 1's reach
+//!    (`game_markers::area::RACE_CHECKPOINT_RADIUS`); else
+//!    [`Area::default`], an upright cylinder of [`RADIUS`]
 //!    from [`BELOW`] under it to [`ABOVE`] over it. [`Source::Default`].
 //!
 //! The sizes of the default are ours: retail's capture radius and height
@@ -189,6 +192,9 @@ pub fn unit_of(m: &dyn GuestMemory, slot: u8) -> Option<u32> {
 /// corners: the default area of the label's marker
 /// (`game_markers::Kind::of_label`), else [`Area::default`].
 pub fn default_area(label: &str) -> Area {
+    if label == forge_doc::RACE_CHECKPOINT_LABEL {
+        return Area::sphere(game_markers::area::RACE_CHECKPOINT_RADIUS);
+    }
     game_markers::Kind::of_label(label)
         .and_then(|k| k.area().cloned())
         .unwrap_or_default()
@@ -203,10 +209,14 @@ impl Zones {
         let at = |index: u32| flags.get(index as usize).map(|(p, _)| *p);
         let yaw = |index: u32| flags.get(index as usize).map_or(0.0, |(_, yaw)| *yaw);
         // The flags with no area of their own that share a label and a
-        // number: a hill's corners.
+        // number: a hill's corners. Race checkpoints sharing a number are
+        // each a checkpoint of their own, as in Halo 1.
         let mut groups: BTreeMap<(&str, i32), Vec<(u32, [f32; 3])>> = BTreeMap::new();
         for t in table.things() {
-            if t.block != BlockKind::NetgameFlags || t.area.is_some() {
+            if t.block != BlockKind::NetgameFlags
+                || t.area.is_some()
+                || t.text == forge_doc::RACE_CHECKPOINT_LABEL
+            {
                 continue;
             }
             if let (Some(n), Some(p)) = (t.number, at(t.index)) {
@@ -598,6 +608,36 @@ mod tests {
         assert_eq!(zones.get(handle(1)).unwrap().shape, cylinder([20.0, 0.0, 0.0]));
         assert_eq!(default_area("hill_corner"), Area::default());
         assert_eq!(default_area("assault_bomb_return"), Area::plate());
+    }
+
+    /// Race checkpoints (flag type 6) are each a ball of Halo 1's reach
+    /// round the flag, numbered by their team field; three with one number
+    /// are three checkpoints, not a hill.
+    #[test]
+    fn a_race_checkpoint_is_a_ball_round_its_flag() {
+        let race = forge_doc::RACE_CHECKPOINT;
+        let m = flag_map(&[
+            ([0.0; 3], race, 4),
+            ([10.0, 0.0, 0.0], race, 4),
+            ([10.0, 10.0, 0.0], race, 4),
+        ]);
+        let t = table(&m);
+        let zones = Zones::read(&m, &t);
+        let things = t.labelled(forge_doc::RACE_CHECKPOINT_LABEL);
+        assert_eq!(things.len(), 3);
+        for p in &things {
+            let z = zones.get(p.object).unwrap();
+            assert_eq!(z.source, Source::Default);
+            assert_eq!(z.reporter, p.object, "each its own checkpoint");
+        }
+        let first = things[0].object;
+        assert!(zones.contains(first, [1.4, 0.0, 0.0]));
+        assert!(!zones.contains(first, [1.6, 0.0, 0.0]));
+        assert!(!zones.contains(first, [1.0, 0.0, 1.2]), "a ball, not a cylinder");
+        assert_eq!(
+            default_area(forge_doc::RACE_CHECKPOINT_LABEL),
+            Area::sphere(game_markers::area::RACE_CHECKPOINT_RADIUS)
+        );
     }
 
     #[test]

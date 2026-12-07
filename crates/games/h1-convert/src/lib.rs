@@ -47,6 +47,7 @@ pub mod level;
 pub mod materials;
 pub mod placements;
 pub mod query;
+pub mod race_variants;
 pub mod scenery_collision;
 pub mod scratch;
 pub mod shad;

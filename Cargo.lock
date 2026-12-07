@@ -4373,6 +4373,7 @@ dependencies = [
  "iced-x86",
  "map",
  "mopp",
+ "rules",
  "scenario-edit",
  "serde",
  "serde_yaml_ng",
@@ -4384,6 +4385,7 @@ dependencies = [
  "tags-material",
  "tempfile",
  "thiserror 2.0.21",
+ "variants",
  "xbe",
  "xiso",
 ]
