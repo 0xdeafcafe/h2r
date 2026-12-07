@@ -30,6 +30,10 @@ fn header(object_type: u16) -> Header {
     Header { object_type, bounding_radius: 1.5, bounding_offset: [0.0; 3], model: None }
 }
 
+fn reference(name: &'static str, group: &str) -> Reference {
+    Reference { name, group: h3_map::FourCc::new(group).unwrap(), id: h3_map::TagId::new(0, 1) }
+}
+
 fn layer() -> Layer {
     Layer {
         // Position loops and allow interpolation.
@@ -38,7 +42,7 @@ fn layer() -> Layer {
         lightmap_flags: 1,
         delay_time: 0.2,
         activation_radius: 2.0,
-        references: vec!["open", "close"],
+        references: vec![reference("open", "snd!"), reference("close", "effe")],
     }
 }
 
@@ -144,13 +148,42 @@ fn halo_3_object_types_are_renumbered_into_halo_2s_list() {
 }
 
 #[test]
-fn a_device_names_the_references_it_loses() {
-    let m = Source::Machine(machine());
-    assert_eq!(m.losses().len(), 1);
-    assert!(m.losses()[0].contains("open, close"), "{:?}", m.losses());
-    let mut quiet = machine();
-    quiet.layer.references.clear();
-    assert!(Source::Machine(quiet).losses().is_empty());
-    assert_eq!(m.group(), b"mach");
+fn a_device_names_the_references_halo_2_cannot_play() {
+    // snd! and effe convert, so they are not losses here.
+    assert!(Source::Machine(machine()).losses().is_empty());
+    let mut odd = machine();
+    odd.layer.references.push(reference("repowered", "lsnd"));
+    let l = Source::Machine(odd).losses();
+    assert_eq!(l.len(), 1);
+    assert!(l[0].contains("repowered") && l[0].contains("lsnd"), "{l:?}");
+    assert_eq!(Source::Machine(machine()).group(), b"mach");
     assert_eq!(Source::Control(control()).group(), b"ctrl");
+}
+
+#[test]
+fn a_slot_goes_to_the_halo_2_field_of_its_name() {
+    assert_eq!(reference("open", "snd!").path(), "devi.open");
+    assert_eq!(reference("delay_effect", "effe").path(), "devi.delay_effect");
+    assert_eq!(reference("deny", "snd!").path(), "deny");
+}
+
+#[test]
+fn converted_sounds_are_written_at_the_slots_bytes() {
+    let (hlmt, mode) = ids();
+    let mut refs = Refs::new();
+    let snd = refs.id(&TagKey::new(FourCC(*b"snd!"), "halo3\\sound\\door"));
+    let effe = refs.id(&TagKey::new(FourCC(*b"effe"), "halo3\\fx\\dust"));
+    let slots = [
+        (reference("open", "snd!"), FourCC(*b"snd!"), snd),
+        (reference("delay_effect", "effe"), FourCC(*b"effe"), effe),
+    ];
+    let root = device_root_with(b"mach", &header(7), hlmt, mode, &Source::Machine(machine()), &slots).unwrap();
+    // A tag reference is eight bytes: the group, then the id.
+    assert_eq!(u32_at(&root.bytes, 0xe0), snd.0, "open at devi +0xdc");
+    assert_eq!(u32_at(&root.bytes, 0x114), effe.0, "delay_effect at devi +0x110");
+    assert_eq!(u32_at(&root.bytes, 0xe8), 0xffff_ffff, "close, not given, stays null");
+    let deny = refs.id(&TagKey::new(FourCC(*b"snd!"), "halo3\\sound\\deny"));
+    let slots = [(reference("deny", "snd!"), FourCC(*b"snd!"), deny)];
+    let root = device_root_with(b"ctrl", &header(8), hlmt, mode, &Source::Control(control()), &slots).unwrap();
+    assert_eq!(u32_at(&root.bytes, 0x13c), deny.0, "deny at ctrl +0x138");
 }

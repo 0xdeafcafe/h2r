@@ -2786,6 +2786,10 @@ points! { ALL;
     DEVICE_INTERACTION @ 0x0015_16c0: [fn(candidate: eax, player: stack 0, best: stack 1) -> eax ret 8], Hot; "docs/engine/sim-objects/devices.md";
     /// Device notify: the device and the devices among its children flag a change and are marked.
     DEVICE_NOTIFY @ 0x0010_7520: [fn(object: stack 0) -> eax ret 4], Hot; "docs/engine/sim-objects/devices.md";
+    /// Device network apply: the position a peer sent is set as the body's and its group's value, and the target the group moves to (at once when told to).
+    DEVICE_NETWORK_APPLY @ 0x000a_3fd0: [fn(object: eax, position: xmm0, immediate: stack 0, has_position: stack 1, has_target: stack 2, target: stack 3) ret 16]; "docs/engine/sim-objects/devices.md";
+    /// Control prompt: the action string id of the control's definition, which the HUD's press-to-use prompt shows.
+    CONTROL_PROMPT @ 0x0011_ba10: [fn(object: eax) -> eax ret 0]; "docs/engine/sim-objects/devices.md";
     /// Device pose: slot `+6c` of `devi`; evaluates the channels at body `+18c` and `+1ac`.
     DEVICE_POSE @ 0x0010_7000: [fn(object: stack 0, a: stack 1, b: stack 2, c: stack 3) ret 16], Hot; "docs/engine/sim-objects/object-update.md";
     /// Projectile update: slot `+40` of `proj`; calls the projectile step `0xf8eb0`.
