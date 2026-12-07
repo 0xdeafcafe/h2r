@@ -83,9 +83,13 @@ mod tests {
         let cube = fixtures::cube(2.0);
         // Each face of a cube meets its neighbours at a right angle.
         assert_eq!(coplanar_faces(&cube, &[FaceId(1)], Coplanar::default()), vec![FaceId(1)]);
-        // At more than 90 degrees every face joins.
+        // At more than 90 degrees the four sides join; the opposite face
+        // turns 180 degrees from the seed's normal, so it stays out until
+        // the angle reaches 180.
         let wide = Coplanar { angle: 91.0, distance: 10.0 };
-        assert_eq!(coplanar_faces(&cube, &[FaceId(1)], wide).len(), 6);
+        assert_eq!(coplanar_faces(&cube, &[FaceId(1)], wide).len(), 5);
+        let all_ways = Coplanar { angle: 180.0, distance: 10.0 };
+        assert_eq!(coplanar_faces(&cube, &[FaceId(1)], all_ways).len(), 6);
     }
 
     #[test]
