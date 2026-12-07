@@ -333,7 +333,7 @@ pub fn face_camera(bounds: ([f32; 3], [f32; 3]), view: &FaceView, size: [u32; 2]
 /// and to the left of the eye, a fill from the right, a rim from behind.
 fn lights(camera: &Camera) -> [([f32; 3], f32); 3] {
     let [f, r, up] = camera.basis();
-    let toward = |a: [f32; 3], b: f32, c: f32| {
+    let toward = |a: f32, b: f32, c: f32| {
         geometry::normalize(geometry::add(
             geometry::scale(f, -a),
             geometry::add(geometry::scale(r, b), geometry::scale(up, c)),
