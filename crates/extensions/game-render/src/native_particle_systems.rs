@@ -358,16 +358,22 @@ impl Systems {
 }
 
 /// Why the births of `key` draw as nothing whatever the definition does:
-/// the walk's size or alpha for them (`key.size`, `key.tint[0]`) is zero,
-/// negative or not a number. Their colour is not checked: a black
+/// the walk's size or alpha for them (`key.size`, `key.tint[0]`) is not a
+/// finite number, which no tag function the walk evaluates makes from the
+/// inputs it caches. A zero or negative one is the emitter's own value and
+/// not named: Halo 2's callback draws those births as nothing too. The
+/// sparks of `cov_flak_death_explosion` (`shrapnel_sparks`,
+/// `electric_discharge`) take alpha from a periodic function of the
+/// particle's life (wave 9, mapped to -5..3 and clamped to 0..1), so most
+/// of their frames are 0 by design. Their colour is not checked: a black
 /// additive birth is the tag's.
 fn vanishing(key: &Key) -> Option<String> {
     let size = f32::from_bits(key.size);
     let alpha = f32::from_bits(key.tint[0]);
-    if !(size > 0.0) {
+    if !size.is_finite() {
         return Some(format!("the walk's size is {size}"));
     }
-    if !(alpha > 0.0) {
+    if !alpha.is_finite() {
         return Some(format!("the walk's alpha is {alpha}"));
     }
     None
@@ -391,14 +397,15 @@ impl render_bridge::native_particle_walk::Host for Systems {
                 return Err("held_beyond_the_curve");
             }
             // The walk's own size and alpha for these births (the emitter's
-            // `+0x48` and `+0x68` properties, `engine::particle_walk`): a
-            // system the guest emits at zero draws as nothing, and says so.
+            // `+0x48` and `+0x68` properties, `engine::particle_walk`): one
+            // that is not a number draws as nothing, and says so.
             if let Some(why) = vanishing(&b.key) {
                 let name = self.tag_name(m, b.key.definition).unwrap_or_default();
-                // The emitter's inputs 4 to 10 as the first birth holds them
+                // The block's inputs 4 to 10 as the first birth holds them
                 // (system age, its two phases, the location's emission, the
-                // game clock, the effect's scales A and B): what the walk's
-                // emitter properties read.
+                // game clock, the effect's scales A and B). Only those the
+                // emitter's `+0xb4` mask names are this system's; the rest
+                // are whatever the block last held.
                 if render_bridge::gap::once(format_args!("particle system {name}: {why} for {} births", b.spawns.len())) {
                     let held = b.spawns.first().map(|s| s.guest[..7].to_vec()).unwrap_or_default();
                     let life = b.spawns.first().map(|s| (s.age, s.lifetime));
@@ -507,18 +514,34 @@ mod tests {
     use guest_layout::memory::FlatMemory;
 
     #[test]
-    fn births_the_walk_gives_no_size_or_alpha_are_named_vanishing() {
-        let key = |size: f32, alpha: f32| Key {
+    fn key(size: f32, alpha: f32) -> Key {
+        Key {
             definition: 1,
             bitmap: 2,
             tint: [alpha.to_bits(), 1.0f32.to_bits(), 1.0f32.to_bits(), 1.0f32.to_bits()],
             size: size.to_bits(),
-        };
+        }
+    }
+
+    #[test]
+    fn births_the_walk_gives_a_size_or_alpha_that_is_not_a_number_are_named_vanishing() {
         assert_eq!(vanishing(&key(1.0, 1.0)), None);
-        assert!(vanishing(&key(0.0, 1.0)).unwrap().contains("size"));
         assert!(vanishing(&key(f32::NAN, 1.0)).unwrap().contains("size"));
-        assert!(vanishing(&key(2.0, 0.0)).unwrap().contains("alpha"));
-        assert!(vanishing(&key(2.0, -0.5)).unwrap().contains("alpha"));
+        assert!(vanishing(&key(f32::INFINITY, 1.0)).unwrap().contains("size"));
+        assert!(vanishing(&key(2.0, f32::NAN)).unwrap().contains("alpha"));
+        assert!(vanishing(&key(2.0, f32::NEG_INFINITY)).unwrap().contains("alpha"));
+    }
+
+    /// `shrapnel_sparks` in `cov_flak_death_explosion`: alpha (`+0x68`) is
+    /// periodic (type 3) wave 9 of life, `-5 + 8 * wave`, clamped to 0..1.
+    /// At life 0.046 the wave is about 0.62 and Halo 2's alpha is 0: the
+    /// emitter's own, not a gap. A zero or negative size is the same.
+    #[test]
+    fn a_zero_or_negative_size_or_alpha_is_the_emitters_own_and_not_named() {
+        assert_eq!(vanishing(&key(2.0, 0.0)), None);
+        assert_eq!(vanishing(&key(2.0, -0.5)), None);
+        assert_eq!(vanishing(&key(0.0, 1.0)), None);
+        assert_eq!(vanishing(&key(-1.0, 1.0)), None);
     }
 
     #[test]
