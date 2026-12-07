@@ -3,18 +3,18 @@
 //! scenario's sky model loaded by the walk's own loader ([`sky::load`]),
 //! planned by its own planner ([`sky::plan`]) into the objects' late run
 //! ([`ObjectsPass`]), with the rows the guest's sky would have made from
-//! the tags ([`TagSky`]) in place of guest memory.
+//! the tags ([`TagPose`]) in place of guest memory.
 //!
 //! ```text
 //!  map file + the executable's constants
 //!        |  HostSky::load: the sky tag -> its render model -> sky::load
 //!        v
-//!  HostSky::stage(scene, camera): TagSky rows -> sky::plan -> ObjectsPass
+//!  HostSky::stage(scene, camera): TagPose rows -> sky::plan -> ObjectsPass
 //!        v
 //!  the frame's AfterLights slot, as the game's ViewSlot::Late
 //! ```
 use super::*;
-use scene_extract::layout::sky_rows::{self, Matrix, SkyConstants, TagSky};
+use scene_extract::layout::sky_rows::{self, Matrix, SkyConstants, TagPose};
 pub use crate::native_map::{MapReader, NativeMap};
 
 /// The `sky ` tag's placement (`0x0003ebd0`): its scale (`+0x14`), the
@@ -34,9 +34,9 @@ pub struct HostSky {
     sections: Vec<sky::Section>,
     /// Each drawn section's rigid node (`section +0x2c`), by section index.
     nodes: HashMap<u16, i16>,
-    /// The model's nodes and blend rows; [`TagSky::matrix`] is made per
+    /// The model's nodes and blend rows; [`TagPose::matrix`] is made per
     /// frame from the camera.
-    pose: TagSky,
+    pose: TagPose,
     placement: Placement,
     constants: SkyConstants,
     /// What of the sky does not draw here, each named.
@@ -71,11 +71,8 @@ impl HostSky {
         };
         let one_matrix = word(&o, mode, 4)? & 0x4 != 0;
         let geo = RenderModelGeometry::read_in(&mut o.map, mode, &mut o.raw, Some(&o.ctx.meta)).map_err(|e| e.to_string())?;
-        let inverse_binds: Vec<Matrix> = geo.nodes.iter().map(|n| {
-            let w = &n.wire.unknown_028;
-            Matrix::from_words(&std::array::from_fn(|i| w[i]))
-        }).collect();
-        let pose = TagSky {
+        let inverse_binds = inverse_binds(&geo);
+        let pose = TagPose {
             matrix: Matrix::IDENTITY,
             offset: constants.offset,
             // The default pose `0x0003ea60` makes is the one each node's
@@ -121,7 +118,7 @@ impl HostSky {
     ) -> Result<SkyStage, String> {
         let p = self.placement;
         let c = self.constants;
-        let pose = TagSky { matrix: sky_rows::sky_matrix(p.scale, p.translation, p.angle, c.elevation, c.up, camera), ..self.pose.clone() };
+        let pose = TagPose { matrix: sky_rows::sky_matrix(p.scale, p.translation, p.angle, c.elevation, c.up, camera), ..self.pose.clone() };
         let rows = |section: &sky::Section| {
             let node = self.nodes.get(&section.index).copied().unwrap_or(-1);
             pose.rows(node, &section.node_map).map_err(str::to_owned)
@@ -143,4 +140,118 @@ pub enum SkyStage {
     /// A pipeline is still compiling (they publish at a frame's end): a
     /// later frame draws it.
     Warming,
+}
+
+/// Each node's inverse bind (`mode` node `+0x28`), in node order.
+fn inverse_binds(geo: &RenderModelGeometry) -> Vec<Matrix> {
+    geo.nodes.iter().map(|n| {
+        let w = &n.wire.unknown_028;
+        Matrix::from_words(&std::array::from_fn(|i| w[i]))
+    }).collect()
+}
+
+/// A definition's default variant at rest, as a placement draws it
+/// (docs/engine/native-render/objects/native-objects-host.md): the
+/// sections its variant picks at their highest detail
+/// (`native_render::model_load::default_model`, the sun caster model's)
+/// and the pose their node rows are made from under the placement.
+#[derive(Debug)]
+pub(super) struct RestModel {
+    /// Each drawn section and its rigid node (`section +0x2c`; -1 for a
+    /// palette section, whose node map the model's coverage holds).
+    sections: Vec<(u16, i16)>,
+    /// The nodes at rest (each the inverse of its inverse bind) and the
+    /// drawn level's compound rows, under the identity.
+    pose: TagPose,
+}
+
+impl RestModel {
+    /// The rest model of the definition whose default model `built` was
+    /// made from render model `geo`.
+    pub(super) fn of(geo: &RenderModelGeometry, built: &native_render::model_load::DefaultModel) -> Self {
+        let inverse_binds = inverse_binds(geo);
+        let pose = TagPose {
+            matrix: Matrix::IDENTITY,
+            offset: [0.0; 3],
+            rest: inverse_binds.iter().map(Matrix::inverse).collect(),
+            inverse_binds,
+            one_matrix: false,
+            blends: built.lod.and_then(|lod| geo.blend_group(lod)).map(|rows| rows.iter().map(|r| (r.indices, r.weights)).collect()),
+        };
+        let sections = built
+            .sections
+            .iter()
+            .filter_map(|&s| Some((u16::try_from(s).ok()?, geo.sections.get(s)?.wire.rigid_node)))
+            .collect();
+        Self { sections, pose }
+    }
+}
+
+/// Placed objects' definitions loaded by the game's loader for a host
+/// with no game (Studio's Edit view;
+/// docs/engine/native-render/objects/native-objects-host.md): each
+/// definition's render model, its programs and textures
+/// ([`load_definition`], as the map load makes them), its sun caster
+/// model and its rest model.
+pub struct HostObjects {
+    models: Arc<Models>,
+    /// Per definition datum, its render model and rest model.
+    rest: HashMap<u32, (TagId, Arc<RestModel>)>,
+    /// What of the objects does not draw here, each named.
+    gaps: Vec<String>,
+}
+
+impl HostObjects {
+    /// Loads `definitions` (object tags of `map`) with the game's loader
+    /// on `device`. `files`, `palettes` and `formats` are as for
+    /// [`HostSky::load`]. A definition that does not load is a named gap;
+    /// the others draw.
+    #[allow(clippy::too_many_arguments)]
+    pub fn load(
+        map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>,
+        definitions: &[TagId], device: &wgpu::Device, queue: &wgpu::Queue,
+    ) -> Result<Self, String> {
+        let mut o = opened(map, files, palettes, formats, false).map_err(|e| e.to_string())?;
+        let mut loaded = Loaded::default();
+        loaded.casters.rest = Some(HashMap::new());
+        let mut index = HashMap::new();
+        let mut gaps = Vec::new();
+        let mut seen = HashSet::new();
+        for &definition in definitions.iter().filter(|d| seen.insert(**d)) {
+            match load_definition(&mut o, &mut loaded, (device, queue), definition, &mut |_| None) {
+                Ok(Some((mode, _))) => {
+                    index.insert(definition.0, mode);
+                }
+                Ok(None) => {}
+                Err(why) => {
+                    let name = o.map.tag(definition).ok().and_then(|t| t.name.clone()).unwrap_or_else(|| format!("{:#010x}", definition.0));
+                    gaps.push(format!("object {name}: {why}"));
+                }
+            }
+        }
+        // Flush queued texture writes before the models draw.
+        queue.submit([]);
+        let Loaded { coverage, lit, h1, h3, mut casters } = loaded;
+        let kept = casters.rest.take().unwrap_or_default();
+        let rest = index.iter().filter_map(|(&d, &mode)| Some((d, (mode, Arc::clone(kept.get(&d)?))))).collect();
+        let mut models = Models::default();
+        models.lit = Mutex::new(lit);
+        models.h1 = Arc::new(Mutex::new(h1));
+        models.h3 = Arc::new(Mutex::new(h3));
+        models.coverage = RwLock::new(coverage.into_iter().filter_map(|(mode, result)| Some((mode, result.ok()?))).collect());
+        models.index = index.iter().map(|(&d, &mode)| (d as u16, mode.0)).collect();
+        models.palettes = o.decoder.used().clone();
+        models.sun_models = Some(Arc::new(casters.finish()));
+        Ok(Self { models: Arc::new(models), rest, gaps })
+    }
+
+    /// How many definitions loaded, each with a rest model to place.
+    pub fn loaded(&self) -> usize {
+        self.rest.len()
+    }
+
+    /// What of the objects does not draw here, each named.
+    pub fn gaps(&self) -> &[String] {
+        &self.gaps
+    }
 }
