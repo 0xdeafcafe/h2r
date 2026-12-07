@@ -32,7 +32,7 @@ use sim_collision::hulls::Hull;
 use sim_collision::pill::{self, Hit, Pill};
 use sim_tags::generated::Bipd;
 
-use super::{BipedHost, NONE, core, set_core, set_part, set_unit, unit};
+use super::{BipedHost, NONE, core, part, set_core, set_part, set_unit, unit};
 use crate::kinds::biped::tail;
 use crate::movement::{Kind, MovementModel};
 use crate::steps::{Contact, Contacts, Motion, MovementSteps, StepHost};
