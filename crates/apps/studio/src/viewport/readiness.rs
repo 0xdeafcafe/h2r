@@ -1,0 +1,83 @@
+//! The level check's findings over the viewport (docs/apps/studio/playtest.md,
+//! "Level readiness"): while the Playtest tab shows the check, each finding
+//! with a place is a dot in its kind's colour, and the one picked in the
+//! panel is a larger ringed dot with its line beside it. Nothing draws on
+//! the other tabs, or while a playtest result is on show.
+use dear_imgui_rs::Ui;
+use scenario_edit::geometry::Camera;
+
+use crate::app::App;
+use crate::app::level_tab::LevelTab;
+use crate::app::playtest_static::Kind;
+use crate::theme;
+
+/// A finding's dot radius, and the picked one's, in points.
+const DOT: f32 = 5.0;
+const PICKED: f32 = 8.0;
+
+/// A kind's colour, in the panel and the viewport alike: red for what
+/// spoils a match from its first second, amber for what traps or
+/// strands a player, blue for floor no one reaches.
+pub fn colour(kind: Kind) -> [f32; 4] {
+    match kind {
+        Kind::NoMesh | Kind::InSight => theme::ERROR,
+        Kind::OffMesh | Kind::Unreachable | Kind::OneWay => theme::WARN,
+        Kind::Island => theme::INFO,
+    }
+}
+
+/// Whether the viewport marks the check now.
+pub fn shown(app: &App) -> bool {
+    app.level_tab() == Some(LevelTab::Playtest) && !app.playtest.is_shown()
+}
+
+/// Draw the findings over the viewport image at `rect` (origin and size).
+pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
+    if !shown(app) {
+        return;
+    }
+    let Some(Ok(report)) = &app.readiness.report else {
+        return;
+    };
+    let aspect = rect[2] / rect[3].max(1.0);
+    let screen = |p: [f32; 3]| {
+        cam.project(p, aspect)
+            .map(|[x, y]| [rect[0] + x * rect[2], rect[1] + y * rect[3]])
+    };
+    let dl = ui.get_window_draw_list();
+    let _clip = dl.push_clip_rect([rect[0], rect[1]], [rect[0] + rect[2], rect[1] + rect[3]], true);
+    let focus = app.readiness.focus;
+    // The picked one last, so it draws over the rest.
+    let order = report
+        .problems
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| Some(*i) != focus)
+        .chain(focus.and_then(|i| report.problems.get(i).map(|p| (i, p))));
+    for (i, p) in order {
+        let Some(at) = p.at.and_then(&screen) else {
+            continue;
+        };
+        let c = colour(p.kind);
+        if Some(i) == focus {
+            dl.add_circle(at, PICKED + 2.0, theme::SHADOW).filled(true).build();
+            dl.add_circle(at, PICKED, c).filled(true).build();
+            dl.add_circle(at, PICKED + 5.0, c).thickness(1.5).build();
+            let text = p.plain.as_str();
+            let size = ui.calc_text_size(text);
+            let from = [at[0] + PICKED + 8.0, at[1] - size[1] * 0.5];
+            dl.add_rect(
+                [from[0] - 4.0, from[1] - 2.0],
+                [from[0] + size[0] + 4.0, from[1] + size[1] + 2.0],
+                theme::faded(theme::SHADOW, 0.85),
+            )
+            .rounding(theme::CONTROL_R)
+            .filled(true)
+            .build();
+            dl.add_text(from, theme::TEXT, text);
+        } else {
+            dl.add_circle(at, DOT + 1.5, theme::SHADOW).filled(true).build();
+            dl.add_circle(at, DOT, c).filled(true).build();
+        }
+    }
+}

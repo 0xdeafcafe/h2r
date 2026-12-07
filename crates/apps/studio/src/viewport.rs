@@ -24,6 +24,7 @@ pub(crate) mod scatter;
 pub(crate) mod launch;
 pub(crate) mod placements;
 pub(crate) mod playtest;
+pub(crate) mod readiness;
 pub(crate) mod mesh_tool;
 pub(crate) mod sculpt;
 pub(crate) mod tools;
@@ -693,6 +694,7 @@ impl ViewportView {
             live.overlay(ui, app.session.camera(), rect);
             cinematics::overlay(ui, app, app.session.camera(), rect);
             decals::overlay(ui, app, app.session.camera(), rect);
+            readiness::overlay(ui, app, app.session.camera(), rect);
             encounters::overlay(ui, app, app.session.camera(), rect);
             captions
         };
