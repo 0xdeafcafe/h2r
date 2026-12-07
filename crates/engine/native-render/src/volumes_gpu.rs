@@ -232,6 +232,10 @@ pub struct Volumes {
     applies: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     /// The sky tint's pipelines, by format (`fs_sky_tint`).
     sky_tints: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// The sun disc's, by format (`fs_sun_disc`).
+    sun_discs: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// The sky passes' one layout: the apply block and the scene's depth.
+    sky_layout: wgpu::BindGroupLayout,
     linear: wgpu::Sampler,
     compare: wgpu::Sampler,
     fallbacks: Fallbacks,
@@ -335,6 +339,8 @@ impl Volumes {
             module,
             applies: Vec::new(),
             sky_tints: Vec::new(),
+            sun_discs: Vec::new(),
+            sky_layout: sky_layout(device),
             linear,
             compare,
             fallbacks: Fallbacks::new(device),
@@ -381,25 +387,18 @@ impl Volumes {
         if let Some((_, p)) = self.sky_tints.iter().find(|(f, _)| *f == format) {
             return p.clone();
         }
-        let colour = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::Src, operation: wgpu::BlendOperation::Add };
-        let alpha = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
-        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("volumes sky tint"),
-            layout: None,
-            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
-            fragment: Some(wgpu::FragmentState {
-                module: &self.module,
-                entry_point: Some("fs_sky_tint"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState { color: colour, alpha }), write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            primitive: Default::default(),
-            depth_stencil: None,
-            multisample: Default::default(),
-            multiview_mask: None,
-            cache: None,
-        });
+        let pipeline = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Tint);
         self.sky_tints.push((format, pipeline.clone()));
+        pipeline
+    }
+
+    /// The sun's disc (`fs_sun_disc`): added to the scene's colour.
+    fn sun_disc_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        if let Some((_, p)) = self.sun_discs.iter().find(|(f, _)| *f == format) {
+            return p.clone();
+        }
+        let pipeline = sky_pipeline(device, &self.module, &self.sky_layout, format, SkyPass::Disc);
+        self.sun_discs.push((format, pipeline.clone()));
         pipeline
     }
 
@@ -449,6 +448,7 @@ impl Volumes {
         let to_sun = crate::glamour::sun();
         let tint = crate::atmosphere::noted_tint();
         let sky_tint = tint.map(|_| self.sky_tint_pipeline(device, w.format));
+        let sun_disc = tint.map(|_| self.sun_disc_pipeline(device, w.format));
         // A two-eye draw's second walk reads the grid the first built.
         let built = w.draw.is_some() && self.grids[at].1.draw == w.draw && self.grids[at].1.builds > 0;
         // A flat view's grid is its own lens: the tile pass's early out.
@@ -621,12 +621,13 @@ impl Volumes {
             (depth_only, group)
         })
         .1;
-        let sky_group = sky_tint.as_ref().map(|pipe| {
+        let sky_layout = &self.sky_layout;
+        let sky_group = sky_tint.as_ref().map(|_| {
             kept(&mut grid.groups.sky, (w.format, depth_texture.clone()), || {
                 let depth_only = depth_view(depth_texture);
                 let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                     label: Some("volumes sky tint"),
-                    layout: &pipe.get_bind_group_layout(0),
+                    layout: sky_layout,
                     entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only))],
                 });
                 (depth_only, group)
@@ -679,6 +680,11 @@ impl Volumes {
                 pass.set_pipeline(pipe);
                 pass.set_bind_group(0, group, &[]);
                 pass.draw(0..3, 0..1);
+                // The sun's disc on the tinted sky.
+                if let Some(disc) = &sun_disc {
+                    pass.set_pipeline(disc);
+                    pass.draw(0..3, 0..1);
+                }
             }
             pass.set_pipeline(&apply);
             pass.set_bind_group(0, &apply_group, &[]);
@@ -686,6 +692,73 @@ impl Volumes {
         });
         Some((commands, builds))
     }
+}
+
+/// The two sky passes over the scene's sky pixels.
+#[derive(Clone, Copy)]
+enum SkyPass {
+    /// `fs_sky_tint`: scene times the source's colour, alpha kept.
+    Tint,
+    /// `fs_sun_disc`: the source's colour added.
+    Disc,
+}
+
+/// The sky passes' layout: the apply block (11) and the scene's depth (12).
+fn sky_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("volumes sky"),
+        entries: &[
+            wgpu::BindGroupLayoutEntry {
+                binding: 11,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                count: None,
+            },
+            wgpu::BindGroupLayoutEntry {
+                binding: 12,
+                visibility: wgpu::ShaderStages::FRAGMENT,
+                ty: wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Depth,
+                    view_dimension: wgpu::TextureViewDimension::D2,
+                    multisampled: false,
+                },
+                count: None,
+            },
+        ],
+    })
+}
+
+fn sky_pipeline(
+    device: &wgpu::Device, module: &wgpu::ShaderModule, layout: &wgpu::BindGroupLayout, format: wgpu::TextureFormat, pass: SkyPass,
+) -> wgpu::RenderPipeline {
+    use wgpu::BlendFactor as F;
+    let (entry, src, dst, label) = match pass {
+        SkyPass::Tint => ("fs_sky_tint", F::Zero, F::Src, "volumes sky tint"),
+        SkyPass::Disc => ("fs_sun_disc", F::One, F::One, "volumes sun disc"),
+    };
+    let colour = wgpu::BlendComponent { src_factor: src, dst_factor: dst, operation: wgpu::BlendOperation::Add };
+    let alpha = wgpu::BlendComponent { src_factor: F::Zero, dst_factor: F::One, operation: wgpu::BlendOperation::Add };
+    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        label: Some(label),
+        bind_group_layouts: &[Some(layout)],
+        immediate_size: 0,
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(&pipeline_layout),
+        vertex: wgpu::VertexState { module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some(entry),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState { color: colour, alpha }), write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        primitive: Default::default(),
+        depth_stencil: None,
+        multisample: Default::default(),
+        multiview_mask: None,
+        cache: None,
+    })
 }
 
 /// A depth-only view of the scene's depth, made once a kept group.
@@ -718,9 +791,202 @@ mod tests {
     fn the_passes_are_in_the_module() {
         let (module, _) = shaders::validate(&source()).expect("volumes WGSL");
         let entries: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
-        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint"] {
+        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint", "fs_sun_disc"] {
             assert!(entries.contains(&name), "{name} in {entries:?}");
         }
         assert!(!entries.contains(&"cs_inject") && !entries.contains(&"cs_integrate"), "no separate inject: the lit result is never kept");
+    }
+    // -------------------------------------------------------- the sun's set
+
+    const EDGE: u32 = 1024;
+
+    /// One frame of the sky passes over a cleared grey scene whose depth is
+    /// all sky: the camera looks along +x, level, 90 degrees across, and
+    /// the sun stands `elevation` degrees up on that bearing. The pixels
+    /// (rgb8) with the sun's disc drawn or not. `None` without an adapter.
+    fn sky_frame(elevation: f32, disc: bool) -> Option<Vec<[u8; 3]>> {
+        let ctx = gfx::GfxContext::headless().ok()?;
+        let device = &ctx.device;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("volumes test"),
+            source: wgpu::ShaderSource::Wgsl(source().into()),
+        });
+        let layout = sky_layout(device);
+        let format = wgpu::TextureFormat::Rgba8Unorm;
+        let (tables_look, tables) = crate::atmosphere::tables();
+        let e = elevation.to_radians();
+        let sun = [e.cos(), 0.0, e.sin()];
+        let authored = [50f32.to_radians().cos(), 0.0, 50f32.to_radians().sin()];
+        let tint = crate::atmosphere::sky_tint(&tables, sun, authored, tables_look.repaint, [0.0; 3]);
+        let camera = GridCamera {
+            eye: [0.0; 3],
+            right: [0.0, -1.0, 0.0],
+            up: [0.0, 0.0, 1.0],
+            forward: [1.0, 0.0, 0.0],
+            proj: [1.0, 1.0, 0.0, 0.0],
+            near: 0.1,
+            far: 1000.0,
+        };
+        let block = volumes::apply_block(&camera, 1000.0, [0.0, 0.0, EDGE as f32, EDGE as f32], None, 0, Some(&tint));
+        let uniform = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("volumes test block"),
+            contents: bytemuck::bytes_of(&block),
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let size = wgpu::Extent3d { width: EDGE, height: EDGE, depth_or_array_layers: 1 };
+        let make = |format, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("volumes test"),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let colour = make(format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC);
+        let depth = make(wgpu::TextureFormat::Depth32Float, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let (colour_view, depth_target) = (colour.create_view(&Default::default()), depth.create_view(&Default::default()));
+        let depth_only = depth_view(&depth);
+        let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("volumes test"),
+            layout: &layout,
+            entries: &[entry(11, uniform.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only))],
+        });
+        let tint_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Tint);
+        let disc_pipe = sky_pipeline(device, &module, &layout, format, SkyPass::Disc);
+        let mut encoder = device.create_command_encoder(&Default::default());
+        // Depth cleared to the far plane: every pixel is sky.
+        drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("volumes test depth"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth_target,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        }));
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("volumes test sky"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &colour_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.5, g: 0.5, b: 0.5, a: 1.0 }), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_bind_group(0, &group, &[]);
+            pass.set_pipeline(&tint_pipe);
+            pass.draw(0..3, 0..1);
+            if disc {
+                pass.set_pipeline(&disc_pipe);
+                pass.draw(0..3, 0..1);
+            }
+        }
+        let buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("volumes test read"),
+            size: (EDGE * EDGE * 4) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        encoder.copy_texture_to_buffer(
+            colour.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(EDGE * 4), rows_per_image: Some(EDGE) },
+            },
+            size,
+        );
+        ctx.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
+        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
+        Some(bytes.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect())
+    }
+
+    /// The pixel `(x, y)` of a frame.
+    fn at_pixel(frame: &[[u8; 3]], x: u32, y: u32) -> [f32; 3] {
+        frame[(y * EDGE + x) as usize].map(|c| c as f32 / 255.0)
+    }
+
+    /// The row of the pixel `elevation` degrees up on the camera's bearing.
+    fn row_of(elevation: f32) -> u32 {
+        ((0.5 - 0.5 * elevation.to_radians().tan()) * EDGE as f32) as u32
+    }
+
+    fn luma(c: [f32; 3]) -> f32 {
+        0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    }
+
+    /// The sky at sunset is redder than at noon, and the sun's disc goes
+    /// dimmer and redder as it nears the horizon, is half hidden with its
+    /// centre on it and gone once under; the shader draws what
+    /// `atmosphere::sun_disc` says.
+    #[test]
+    fn the_sky_reddens_and_the_sun_sinks_into_the_horizon() {
+        let Some(noon) = sky_frame(40.0, false) else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let dusk = sky_frame(2.0, false).unwrap();
+        // A sky pixel on the sun's side 6 degrees up, away from either disc.
+        let (x, y) = (EDGE / 2 + 60, row_of(7.0));
+        let (n, d) = (at_pixel(&noon, x, y), at_pixel(&dusk, x, y));
+        assert!(d[0] / d[2] > 1.3 * n[0] / n[2], "the sunset's low sky is redder: noon {n:?} dusk {d:?}");
+
+        // The disc: the difference the pass makes at the sun's pixel.
+        let centre = |e: f32| -> [f32; 3] {
+            let (with, without) = (sky_frame(e, true).unwrap(), sky_frame(e, false).unwrap());
+            let y = row_of(e);
+            let (w, o) = (at_pixel(&with, EDGE / 2, y), at_pixel(&without, EDGE / 2, y));
+            [w[0] - o[0], w[1] - o[1], w[2] - o[2]]
+        };
+        let (high, low, near, rim) = (centre(40.0), centre(10.0), centre(2.0), centre(0.5));
+        assert!(luma(high) > 0.3, "the noon disc is bright: {high:?}");
+        assert!(luma(high) + 0.01 >= luma(low) && luma(low) > luma(near) && luma(near) > luma(rim), "dimmer as it sinks: {high:?} {low:?} {near:?} {rim:?}");
+        assert!(luma(rim) > 0.0, "still drawn above the line: {rim:?}");
+        assert!(near[2] < near[0] && rim[2] < rim[0], "orange to red: {near:?} {rim:?}");
+        assert!(rim[0] / rim[2].max(1e-3) > near[0] / near[2].max(1e-3), "redder at the line");
+
+        // The same frame as the CPU mirror (the disc's colour, clamped).
+        let (_, tables) = crate::atmosphere::tables();
+        let e = 2f32.to_radians();
+        let tint = crate::atmosphere::sky_tint(&tables, [e.cos(), 0.0, e.sin()], [50f32.to_radians().cos(), 0.0, 50f32.to_radians().sin()], 0.5, [0.0; 3]);
+        let ray = {
+            let y = (row_of(2.0) as f32 + 0.5) / EDGE as f32;
+            let (rx, rz) = (0.0, 1.0 - 2.0 * y);
+            let v = [1.0, rx, rz];
+            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            v.map(|c| c / l)
+        };
+        let cpu = crate::atmosphere::sun_disc(&tint, ray);
+        // The pass adds to a 0.5 grey, so the frame holds at most 0.5 more.
+        for c in 0..3 {
+            assert!((near[c] - cpu[c].min(0.5)).abs() < 0.12, "channel {c}: gpu {near:?} cpu {cpu:?}");
+        }
+
+        // Sinking: the disc centred on the horizon shows only its upper
+        // half; one fully under shows nothing.
+        let (with, without) = (sky_frame(0.0, true).unwrap(), sky_frame(0.0, false).unwrap());
+        let radius = (crate::atmosphere::disc_radius() * EDGE as f32 / 2.0) as u32;
+        let row = EDGE / 2;
+        let lit = |dy: i32| {
+            let y = (row as i32 + dy) as u32;
+            luma(at_pixel(&with, EDGE / 2, y)) - luma(at_pixel(&without, EDGE / 2, y))
+        };
+        assert!(lit(-(radius as i32) / 2) > 0.05, "the upper half is lit: {}", lit(-(radius as i32) / 2));
+        assert!(lit(radius as i32 / 2) < 0.01, "the lower half is under the horizon: {}", lit(radius as i32 / 2));
+        let (with, without) = (sky_frame(-1.0, true).unwrap(), sky_frame(-1.0, false).unwrap());
+        assert!(with == without, "a sun a degree below the horizon draws nothing");
     }
 }

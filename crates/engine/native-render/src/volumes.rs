@@ -471,8 +471,10 @@ pub struct ApplyBlock {
     /// read by `fs_sky_tint`), rgb each: the zenith's, the horizon's three
     /// rows towards the sun and three away from it, the glow round it, the
     /// night's floor (w 1 when the tint is drawn), and towards the sun
-    /// (xyz) with the repaint's share (w).
-    pub sky: [[f32; 4]; 10],
+    /// (xyz) with the repaint's share (w), then the sun's disc: its
+    /// colour (rgb, `atmosphere::sun_disc` before the profile) and radius
+    /// in radians (w).
+    pub sky: [[f32; 4]; 11],
 }
 
 /// The view's block: `camera` the view's lens (each eye's own in a
@@ -483,7 +485,7 @@ pub fn apply_block(
     tint: Option<&crate::atmosphere::SkyTint>,
 ) -> ApplyBlock {
     let rgb = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
-    let sky = tint.map_or([[0.0; 4]; 10], |t| {
+    let sky = tint.map_or([[0.0; 4]; 11], |t| {
         [
             rgb(t.zenith, 0.0),
             rgb(t.toward[0], 0.0),
@@ -495,6 +497,7 @@ pub fn apply_block(
             rgb(t.glow, 0.0),
             rgb(t.floor, 1.0),
             rgb(t.to_sun, t.repaint.clamp(0.0, 1.0)),
+            rgb(t.light.map(|k| k * crate::atmosphere::DISC_PEAK), crate::atmosphere::disc_radius()),
         ]
     });
     ApplyBlock {
@@ -898,7 +901,7 @@ mod tests {
     fn the_blocks_are_the_shaders_sizes() {
         assert_eq!(std::mem::size_of::<VolLight>(), 96);
         assert_eq!(std::mem::size_of::<GridBlock>(), 16 * (31 + 6 * MAX_LIGHTS));
-        assert_eq!(std::mem::size_of::<ApplyBlock>(), 16 * 18);
+        assert_eq!(std::mem::size_of::<ApplyBlock>(), 16 * 19);
         assert_eq!(std::mem::size_of::<crate::sun_world::SunBlock>(), 16 * 27, "VolSun mirrors the sun block");
         assert_eq!(crate::sun_world::CASCADES, 3, "VolSun reads three cascades");
     }
