@@ -319,23 +319,27 @@ slots carry `applies=frame`. Gaps:
 `native_render`, the game's own material path (`layers_load::plan_without_game`,
 `program::compile`). `native_view::preview::material` builds a world of
 one section whose material is the shader, with no lightmap, and draws it
-through `NativeWorld` as the viewport's Game mode does, unlit: the base
-look, then each layer pass the plan accepts. The shape is a sphere (the
-default), a flat square, or an object tag's model in its rest pose,
-chosen in a picker dialog under the preview. An edit re-plans the one
-material and shows on the next frame; the Scene viewport shows the same
-change on the map. **Play**, **Pause** and the slider above the preview
+through `NativeWorld` as the viewport's Game mode does. Layer 1 writes
+the accumulation target. The base look and later layers draw the visible material.
+
+The picker under the preview offers a sphere (the default), a flat square,
+or an object tag's model in its rest pose. An edit re-plans the material
+for the next frame and the Scene viewport shows the change on the map.
+
+**Play**, **Pause** and the slider above the preview
 set the clock in seconds. It loops over the longest period. Playing or
 scrubbing updates the drawn layer passes' pixel and vertex constants
 from the same clock that drives the curve readout. The tab keeps the
 geometry, programs and textures on the GPU between samples.
+
 `preview::material_at` and `shader.preview` take a time for a single
 picture. The preview lists the native view's refusals, including
-layer 1 (`native_view::LAYER_1_TARGETS`), bitmap-frame, render-state
-and stage-state animations and object-function inputs
+unsupported bitmap-frame, render-state and stage-state animations and object-function inputs
 (`native_render::layer_pass::LayerRefusal`), and palettized stage
 bitmaps whose stage palette is unavailable. A refused pass is left out and counted, never
-replaced by a flat colour. With a game connected in Edit, the same
+replaced by a flat colour.
+
+With a game connected in Edit, the same
 writes reach it through `edit.batch` and show on its next frame
 ([live-mirror.md](../live-mirror/live-mirror.md), "How an edit applies"). This preview
 needs the native view ([editor.md](editor.md), "Lighting").

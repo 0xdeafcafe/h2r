@@ -581,9 +581,9 @@ pub fn plan_without_game(
     }
     let pass = LayerPass {
         layer,
-        // The game-free pass holds no stencil.
-        stencil_off: true,
-        texaccum: false,
+        // The main BSP view has target 1 and neither stencil-off flag.
+        stencil_off: false,
+        texaccum: true,
         items: 0..0,
         remainder: 0,
         inputs: scene_extract::layout::layer_inputs::without_game(time),
@@ -677,8 +677,10 @@ pub struct Layer3 {
 /// as the game's world glue compiles it: `look::layer3_pass_sampled`, or
 /// `look::unlit_bsp_pass_sampled` for a BSP with no lightmap group
 /// (`unlit_bsp`), with engine texture 1 the rasterizer data's vector
-/// normalization cube (`+0xc`, `0x00019581`) and 18 its default texture,
-/// as the world glue binds them; an animated pass at
+/// normalization cube (`+0xc`, `0x00019581`), 3 the view's layer-1
+/// accumulation target (`0x000195b2`) and 18 the default texture.
+/// The host supplies target 1's array view and guest dimensions before
+/// the draw. The loader compiles an animated pass at
 /// clock 0 with its animation kept ([`Layer3::animations`]), the world's pixel parity
 /// (`program::world_parity`) and constants, and the rigid classification
 /// for its placements. It draws through a `fog_gpu::FogSet` with fog off
@@ -788,28 +790,6 @@ struct Layer3Engine {
     default_texture: Option<TagId>,
 }
 
-/// Engine texture 3 binds target 1 (0x000195b2 -> 0x00014f60 ->
-/// 0x00015044), written by layer 1 (0x0002bde2, 0x0002be45). The
-/// game-free view can omit that binding only when neither shader needs it.
-fn check_layer3_accumulation(pass: &look::WorldPass, stage: usize) -> Result<(), String> {
-    let def = shaders::PixelShaderDef::from_bytes(&pass.look.pixel_shader)
-        .map_err(|e| format!("pixel shader: {e:?}"))?;
-    use shaders::psh::TexMode;
-    let independent = matches!(
-        def.decode().texture_modes[stage],
-        TexMode::None | TexMode::Passthru | TexMode::ClipPlane | TexMode::DotZw | TexMode::DotProduct
-    );
-    let uses_size = pass.texaccum_dimensions.iter().any(|(binding, _)| {
-        usize::from(binding.stage) == stage + 1
-    });
-    if !independent || uses_size {
-        return Err(format!(
-            "stage {stage} needs engine texture 3 (layer 1 accumulation target 1), unavailable offline"
-        ));
-    }
-    Ok(())
-}
-
 /// One material's layer-3 pass compiled for [`load_layer3`], its stage
 /// images decoded (a cube or volume into `layered`), or why it is not
 /// drawn.
@@ -864,14 +844,33 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
             ),
             Stage::Empty => None,
             Stage::Lightmap => Some(shaders::psh::TextureDim::D2),
-            Stage::Engine(crate::object_program::TEXACCUM_TEXTURE) => {
-                check_layer3_accumulation(&pass, n)?;
-                None
-            }
+            // Engine texture 3 selects the linear target 1 (0x000195b2 ->
+            // 0x00014f60). The translator omits an unsampled stage.
+            Stage::Engine(crate::object_program::TEXACCUM_TEXTURE) => Some(shaders::psh::TextureDim::D2),
             Stage::Engine(id) => return Err(format!("stage {n} is engine texture {id}")),
             Stage::Host(h) => return Err(format!("stage {n} is a host stage ({h:?})")),
         };
     }
+    let rigid = look::rigid_program(map, lib.metadata(), pass.look.vertex_shader)
+        .filter(|code| given.is_none_or(|g| program::ungiven_view_read(code, g).is_none()));
+    let p = layer3_program(pass, &code, rigid.as_deref(), dims)?;
+    for (n, s) in p.program.stages.iter().enumerate() {
+        if let Stage::Bitmap { bitmap, image } = *s
+            && p.program.dims[n].is_some()
+            && !layered.contains_key(&(bitmap, image))
+        {
+            decoder.decode(map, files, images, bitmap, image, n, true)?;
+        }
+    }
+    Ok((p, animation))
+}
+
+fn layer3_program(
+    pass: look::WorldPass,
+    code: &[u8],
+    rigid: Option<&[u8]>,
+    dims: [Option<shaders::psh::TextureDim>; 4],
+) -> Result<FogProgram, String> {
     let mut state = pass.state;
     if pass.inherits_cull {
         let (cull_mode, front_face) = device_default_cull();
@@ -890,23 +889,15 @@ fn compile_layer3<R: std::io::Read + std::io::Seek>(
     // The fog's rigid program too reads the eye block with the main one
     // ([`FogProgram::compile`] holds the scope for its own).
     let _stereo = program::stereo_scope();
-    let mut p = FogProgram::compile_with_dims(&fog_pass, &code, None, dims)?;
-    if let Some(rigid) = look::rigid_program(map, lib.metadata(), fog_pass.look.vertex_shader)
-        && given.is_none_or(|g| program::ungiven_view_read(&rigid, g).is_none())
-        && let Ok(r) =
-            program::compile_section_rigid(&fog_pass.look, fog_pass.state.alpha_test, &rigid, dims)
-    {
-        p.rigid = Some(r);
-    }
-    for (n, s) in p.program.stages.iter().enumerate() {
-        if let Stage::Bitmap { bitmap, image } = *s
-            && p.program.dims[n].is_some()
-            && !layered.contains_key(&(bitmap, image))
-        {
-            decoder.decode(map, files, images, bitmap, image, n, true)?;
-        }
-    }
-    Ok((p, animation))
+    // The rigid variant shares the world program's texture group, including
+    // the D2Array view of target 1. Compile both with the same layout.
+    let _layered = program::layered_scope(fog_gpu::peeked_stages(&fog_pass.look.textures));
+    let mut p = FogProgram::compile_with_dims(&fog_pass, code, None, dims)?;
+    p.program.texaccum_dimensions = pass.texaccum_dimensions;
+    p.rigid = rigid.and_then(|code| {
+        program::compile_section_rigid(&fog_pass.look, fog_pass.state.alpha_test, code, dims).ok()
+    });
+    Ok(p)
 }
 
 /// The cull a layer-3 pass that leaves `CULLMODE` unset draws with when
@@ -1256,24 +1247,30 @@ mod tests {
     }
 
     #[test]
-    fn layer_3_requires_the_accumulation_target_for_a_sample_or_a_size_binding() {
-        let mut pass = look::WorldPass {
-            look: fog_gpu::tests::look(Stage::Engine(3)),
-            state: fog_gpu::tests::state(),
-            inherits_cull: false,
-            texaccum_dimensions: Vec::new(),
-        };
-        let why = "stage 0 needs engine texture 3 (layer 1 accumulation target 1), unavailable offline";
-        let sampled = shaders::PixelShaderDef { texture_modes: 1, ..Default::default() };
-        pass.look.pixel_shader = sampled.to_bytes();
-        assert_eq!(check_layer3_accumulation(&pass, 0).unwrap_err(), why);
-        pass.look.pixel_shader = shaders::PixelShaderDef::default().to_bytes();
-        assert!(check_layer3_accumulation(&pass, 0).is_ok(), "an unused binding needs no target");
-        pass.texaccum_dimensions.push((
+    fn layer_3_uses_the_accumulation_target_for_a_sample_or_a_size_binding() {
+        let binding = (
             tags_material::EngineVertexConstant { bank: 1, reg: 1, mode: 9, stage: 1, source: 0 },
             0b0010,
-        ));
-        assert_eq!(check_layer3_accumulation(&pass, 0).unwrap_err(), why);
+        );
+        let dims = [Some(shaders::psh::TextureDim::D2), None, None, None];
+        for samples in [false, true] {
+            let mut look = fog_gpu::tests::look(Stage::Engine(3));
+            look.pixel_shader = shaders::PixelShaderDef {
+                texture_modes: u32::from(samples),
+                ..Default::default()
+            }.to_bytes();
+            let pass = look::WorldPass {
+                look,
+                state: fog_gpu::tests::state(),
+                inherits_cull: false,
+                texaccum_dimensions: vec![binding],
+            };
+            let p = layer3_program(pass, &fog_gpu::tests::cluster_code(), Some(&fog_gpu::tests::rigid_code()), dims).unwrap();
+            assert_eq!(p.program.texaccum_stages(), [samples, false, false, false]);
+            assert_eq!(p.program.texaccum_dimensions, [binding]);
+            assert_eq!(p.program.wgsl.contains("texture_2d_array"), samples);
+            assert_eq!(p.rigid.unwrap().wgsl.contains("texture_2d_array"), samples);
+        }
     }
 
     /// Layer 3's plan draws every compiled material with the parts that

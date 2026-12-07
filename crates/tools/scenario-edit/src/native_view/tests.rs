@@ -162,6 +162,20 @@ fn the_editors_view_gives_the_game_view_block() {
     }
 }
 
+#[test]
+fn resized_view_keeps_its_lens_and_addresses_target_1_in_guest_texels() {
+    let size = (1280, 720);
+    let camera = render_camera(&Camera::default(), size.into());
+    let view = editor_view_inputs(&camera, size, &ViewFog::NONE);
+    assert_eq!(view.size, size);
+    assert_eq!(view.guest_size, (640, 480));
+    assert_eq!(view.constants[..4], ViewInputs::from_camera(&camera, size).constants[..4]);
+    assert_eq!(
+        view.constants[8..12],
+        native_render::program::viewport_constants([0, 0, 480, 640]),
+    );
+}
+
 /// The depth the world pass writes is view depth over the far plane,
 /// floored to D24's step.
 #[test]
@@ -569,49 +583,50 @@ fn the_scene_palette_expands_stage_bitmaps_only_on_stages_zero_through_two() {
     assert!(missing.contains("no palette"), "{missing}");
 }
 
-/// Layer 1 is refused whole and named; the other layers keep their plan.
+/// The fixture's layer 1 compiles and its floor is selected for the accumulation pass.
 #[test]
-fn layer_1_is_refused_without_its_own_target_and_stencil() {
-    let plan = StaticLayer {
-        compiled: 3,
-        constants: Default::default(),
-        drawn: [0u16, 2].into_iter().collect(),
-        parts: vec![((Owner::Cluster(0), 0), (0, 6, None, 0))],
-        refused: BTreeMap::from([("animated: x".to_owned(), 1)]),
-        parts_refused: BTreeMap::new(),
-    };
-    let one = editor_plan(1, plan.clone());
-    assert!(one.drawn.is_empty() && one.parts.is_empty());
-    assert_eq!(one.compiled, 3);
-    assert_eq!(
-        one.refused,
-        BTreeMap::from([
-            ("animated: x".to_owned(), 1),
-            (LAYER_1_TARGETS.to_owned(), 2)
-        ])
-    );
-    assert_eq!(editor_plan(5, plan.clone()), plan);
-    assert_eq!(
-        editor_plan(1, StaticLayer::default()),
-        StaticLayer::default()
-    );
+fn layer_1_keeps_the_floor_in_the_offline_plan() {
+    let (mut map, mut files) = coloured(1);
+    let load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
+    let plan = &load.layers().unwrap().plans()[&1];
+    assert_eq!(plan.drawn.iter().copied().collect::<Vec<_>>(), [0], "{plan:?}");
+    assert_eq!(plan.parts.len(), 1);
+    assert!(plan.refused.is_empty(), "{plan:?}");
 }
 
-/// Ordinary and marked sections both write stencil on the Xbox. Studio's
-/// depth attachment drops that write for either section.
+/// The fixture's green pass writes pixels into target 1 and leaves the
+/// base look to draw the floor into the scene.
 #[test]
-fn the_viewport_depth_format_loses_layer_1_section_marks() {
+fn layer_1_draws_the_coloured_floor_into_its_own_target() {
+    let Some((device, queue)) = device() else { return };
+    let (mut map, mut files) = coloured(1);
+    let load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
+    let mut world = NativeWorld::new(&device, &queue, &load, Lighting::Game);
+    let half = crate::fixture::TEX_FLOOR / 2.0;
+    let camera = Camera {
+        target: [half, half, 0.0],
+        pitch: 0.9,
+        distance: 6.0,
+        ..Camera::default()
+    };
+    let (scene, _, draws) = frame(&device, &queue, &mut world, &camera);
+    assert_eq!(draws, 1, "{:?}", load.parts_refused());
+    let target = world.accumulation.as_ref().unwrap();
+    let pixels = read_pixels(&device, &queue, &target.texture);
+    let green = |p: &&[u8; 4]| p[0] < 5 && p[1] > 250 && p[2] < 5;
+    assert!(pixels.iter().filter(green).count() > 200, "target 1 lost the floor");
+    assert_eq!(scene.iter().filter(green).count(), 0, "layer 1 leaked into scene colour");
+}
+
+/// The attachment retains both values written by the section prologue.
+#[test]
+fn the_viewport_stores_layer_1_section_marks() {
     use native_render::{gpu::PassStencil, object_state::structure_stencil};
     for reference in [0, 0xff] {
-        let mode = structure_stencil(reference);
-        let retail = PassStencil::from_device(&mode, wgpu::TextureFormat::Depth24PlusStencil8);
-        assert_eq!(retail.state.front.pass_op, wgpu::StencilOperation::Replace);
-        assert_eq!(retail.state.write_mask, 0xff);
-        assert_eq!(retail.reference, u32::from(reference));
-        assert_eq!(
-            PassStencil::from_device(&mode, crate::render::DEPTH_FORMAT),
-            PassStencil::default(),
-        );
+        let stencil = PassStencil::from_device(&structure_stencil(reference), crate::render::DEPTH_FORMAT);
+        assert_eq!(stencil.state.front.pass_op, wgpu::StencilOperation::Replace);
+        assert_eq!(stencil.state.write_mask, 0xff);
+        assert_eq!(stencil.reference, u32::from(reference));
     }
 }
 
@@ -719,22 +734,20 @@ fn the_layered_floor_plans_its_pass() {
     }
 }
 
-/// Draw `load` in `lighting` into a 64 by 64 viewport target cleared to
-/// black: every pixel's colour and depth, row by row.
+/// Draw the uploaded world into a 64 by 64 viewport target cleared to
+/// black. Read the colour and D24 depth words and count layer 1 draws.
 fn frame(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
-    load: &NativeLoad,
-    lighting: Lighting,
+    world: &mut NativeWorld,
     camera: &Camera,
-) -> (Vec<[u8; 4]>, Vec<f32>) {
+) -> (Vec<[u8; 4]>, Vec<u32>, usize) {
     let size = wgpu::Extent3d {
         width: 64,
         height: 64,
         depth_or_array_layers: 1,
     };
-    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
-    let target = |format| {
+    let target = |format, extra_usage| {
         device.create_texture(&wgpu::TextureDescriptor {
             label: None,
             size,
@@ -742,14 +755,13 @@ fn frame(
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | extra_usage,
             view_formats: &[],
         })
     };
-    let color = target(crate::render::UI_FORMAT);
-    let depth = target(crate::render::DEPTH_FORMAT);
-    let mut world = NativeWorld::new(device, queue, load, lighting);
-    world.render(
+    let color = target(crate::render::UI_FORMAT, wgpu::TextureUsages::COPY_SRC);
+    let depth = target(crate::render::DEPTH_FORMAT, wgpu::TextureUsages::TEXTURE_BINDING);
+    let draws = world.render(
         device,
         queue,
         &color.create_view(&Default::default()),
@@ -760,44 +772,15 @@ fn frame(
         camera,
         Clear::all([0.0; 3]),
     );
-    let read = |texture: &wgpu::Texture, aspect| {
-        let row = 256u32;
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row * 64),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(64),
-                },
-            },
-            size,
-        );
-        queue.submit([enc.finish()]);
-        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let data = buf.slice(..).get_mapped_range().unwrap();
-        data.as_chunks::<4>().0.to_vec()
-    };
-    let pixels = read(&color, wgpu::TextureAspect::All);
-    let depths = read(&depth, wgpu::TextureAspect::DepthOnly)
+    let mut enc = device.create_command_encoder(&Default::default());
+    let words = gfx::depth_bits::DepthBits::output(device, (64, 64));
+    gfx::depth_bits::DepthBits::on_device(device).convert_region(device, queue, &mut enc, &depth, &words);
+    queue.submit([enc.finish()]);
+    let depths = read_pixels(device, queue, &words)
         .into_iter()
-        .map(f32::from_le_bytes)
+        .map(|[r, g, b, _]| u32::from_be_bytes([0, r, g, b]))
         .collect();
-    (pixels, depths)
+    (read_pixels(device, queue, &color), depths, draws)
 }
 
 /// The layered floor's layer-5 pass draws over the base look on the GPU:
@@ -824,8 +807,12 @@ fn the_layered_floor_draws_its_pass_over_the_base_look() {
         distance: 6.0,
         ..Camera::default()
     };
-    let (flat, flat_depth) = frame(&device, &queue, &load, Lighting::Flat, &camera);
-    let (game, game_depth) = frame(&device, &queue, &load, Lighting::Game, &camera);
+    let draw = |lighting| {
+        let mut world = NativeWorld::new(&device, &queue, &load, lighting);
+        frame(&device, &queue, &mut world, &camera)
+    };
+    let (flat, flat_depth, _) = draw(Lighting::Flat);
+    let (game, game_depth, _) = draw(Lighting::Game);
     let floor: Vec<usize> = (0..flat.len())
         .filter(|&i| flat[i][..3] != [0, 0, 0])
         .collect();
@@ -838,28 +825,25 @@ fn the_layered_floor_draws_its_pass_over_the_base_look() {
     let lost: Vec<usize> = floor.iter().copied().filter(|&i| !green(game[i])).collect();
     assert!(
         lost.is_empty(),
-        "the pass lost the depth test on {} of {} floor pixels, e.g. pixel {} {:?}, base look depth {:e} ({:#010x})",
+        "the pass lost the depth test on {} of {} floor pixels, e.g. pixel {} {:?}, base look depth {:#08x}",
         lost.len(),
         floor.len(),
         lost[0],
         game[lost[0]],
         flat_depth[lost[0]],
-        flat_depth[lost[0]].to_bits(),
     );
     let differ: Vec<usize> = floor
         .iter()
         .copied()
-        .filter(|&i| game_depth[i].to_bits() != flat_depth[i].to_bits())
+        .filter(|&i| game_depth[i] != flat_depth[i])
         .collect();
     assert!(
         differ.is_empty(),
-        "the pass's depth differs from the base look's on {} floor pixels, e.g. pixel {}: {:e} ({:#010x}) over {:e} ({:#010x})",
+        "the pass's depth differs from the base look's on {} floor pixels, e.g. pixel {}: {:#08x} over {:#08x}",
         differ.len(),
         differ[0],
         game_depth[differ[0]],
-        game_depth[differ[0]].to_bits(),
         flat_depth[differ[0]],
-        flat_depth[differ[0]].to_bits(),
     );
     for i in (0..flat.len()).filter(|i| !floor.contains(i)) {
         assert_eq!(game[i][..3], [0, 0, 0], "off the floor, pixel {i}");
@@ -1568,8 +1552,7 @@ fn coloured(layer: u8) -> (Map<std::io::Cursor<Vec<u8>>>, ResourceFiles) {
 }
 
 /// The floor's shader drawn alone on each shape plans its layer-5 pass
-/// and its base look, as the level does; in layer 1 the same pass is
-/// refused by name and nothing of it is drawn.
+/// and its base look. Moving the pass to layer 1 selects it for target 1.
 #[test]
 fn a_material_preview_plans_the_materials_own_passes() {
     use crate::fixture::{LAYERED_LAYER, id};
@@ -1596,9 +1579,8 @@ fn a_material_preview_plans_the_materials_own_passes() {
     let (mut map, mut files) = coloured(1);
     let p = material(&mut map, &mut files, id(6), Shape::Sphere).unwrap();
     let d = material_draws(&p);
-    assert!(!d.drawn.contains(&1), "{d:?}");
-    let (_, why) = d.refused.iter().find(|(l, _)| *l == 1).expect("layer 1 named");
-    assert!(why.contains(LAYER_1_TARGETS), "{why}");
+    assert!(d.drawn.contains(&1), "{d:?}");
+    assert!(d.refused.iter().all(|(layer, _)| *layer != 1), "{d:?}");
 }
 
 /// The shape geometry: the sphere's points are on the unit sphere with
@@ -1649,8 +1631,8 @@ fn the_preview_shapes_face_outward() {
 /// On the GPU: the coloured material on a sphere draws its pass's
 /// colour over the base look, and an edit of the colour parameter in
 /// the map's bytes changes the picture to the new colour; in layer 1
-/// the pass is absent and the base look alone is drawn. Skipped without
-/// a wgpu adapter.
+/// the pass writes target 1 and the base look supplies the visible colour.
+/// Skipped without a wgpu adapter.
 #[test]
 fn a_material_preview_draws_its_colour_and_follows_an_edit() {
     use crate::fixture::{LAYERED_LAYER, SHADER_COLOURS, id, put};
@@ -1682,9 +1664,9 @@ fn a_material_preview_draws_its_colour_and_follows_an_edit() {
     put(&mut edited, crate::fixture::META_FILE + SHADER_COLOURS, 0xffff_0000);
     let after = draw(edited);
     assert!(most(after.iter().filter(|p| red(p)).count()), "the edit shows");
-    let refused = draw(crate::fixture::fixture_with_shader_colour(1));
-    assert_eq!(refused.iter().filter(|p| green(p)).count(), 0, "layer 1 is absent");
-    assert!(refused.iter().filter(|p| p[..3] != [0, 0, 0]).count() > 200, "the base look draws");
+    let accumulation = draw(crate::fixture::fixture_with_shader_colour(1));
+    assert_eq!(accumulation.iter().filter(|p| green(p)).count(), 0, "layer 1 writes its own target");
+    assert!(accumulation.iter().filter(|p| p[..3] != [0, 0, 0]).count() > 200, "the base look draws");
 }
 
 /// The floor's final C0 red lane follows a one-second ramp. Its green
@@ -1802,7 +1784,9 @@ fn disc_map_and_palette(name: &str) -> (crate::save::MapSource, ScenePalette) {
     let mut disc = xiso::Xiso::open(std::io::BufReader::new(std::fs::File::open(&iso).unwrap())).unwrap();
     let entry = disc.find("default.xbe").unwrap();
     let bytes = disc.read(&entry).unwrap();
-    let palette = ScenePalette::read(&xbe::Xbe::parse(&bytes).unwrap()).unwrap();
+    let xbe = xbe::Xbe::parse(&bytes).unwrap();
+    install_wave_tables(&xbe).unwrap();
+    let palette = ScenePalette::read(&xbe).unwrap();
     let maps = crate::save::MapSource::disc_maps(&iso).unwrap();
     let (_, source) = maps.into_iter().find(|(n, _)| n == name).unwrap();
     (source, palette)
@@ -1822,6 +1806,44 @@ fn ascension_draws_more_layer_3_materials_with_the_disc_palette() {
     assert!(refused(&without));
     assert!(!refused(&with), "{:?}", with.refused);
     assert!(with.drawn.len() > without.drawn.len());
+}
+
+/// Ascension's actual structure submits layer 1 and has a layer 3 pass sampling
+/// that target at stage 0. Exercise the same upload and draw as the viewport.
+#[test]
+#[ignore = "needs the owner's disc image and a wgpu device"]
+fn disc_ascension_draws_layer_1_and_binds_its_layer_3_consumers() {
+    let (source, palette) = disc_map_and_palette("ascension");
+    let mut map = source.open().unwrap();
+    let mut files = crate::scene::resource_files(&source);
+    let load = NativeLoad::read_with_palette(&mut map, &mut files, 0, Some(&palette)).unwrap();
+    let layers = load.layers().unwrap();
+    let one = &layers.plans()[&1];
+    assert!(!one.drawn.is_empty(), "{one:?}");
+    let three = &layers.plans()[&3];
+    let consumers: Vec<_> = three.drawn.iter().copied().filter(|m| {
+        layers.layer3.data.programs[m].iter().any(|p| p.program.texaccum_stages()[0])
+    }).collect();
+    assert!(!consumers.is_empty(), "stage 0 has no target 1 consumer: {three:?}");
+
+    let mut bounds = crate::geometry::Bounds::EMPTY;
+    for draw in &layers.world.draws {
+        bounds.add(draw.bounds.min);
+        bounds.add(draw.bounds.max);
+    }
+    let camera = Camera::frame(&bounds);
+    let (device, queue) = device().expect("a wgpu device");
+    let mut world = NativeWorld::new(&device, &queue, &load, Lighting::Game);
+    let (_, _, draws) = frame(&device, &queue, &mut world, &camera);
+    let refused = load.parts_refused();
+    assert!(draws > 0, "layer 1 submitted no draws: {refused:?}");
+    assert!(load.base_fallback().is_none(), "{:?}", load.base_fallback());
+    assert!(!refused.keys().any(|why| why.starts_with("layer 3: engine textures:")), "{refused:?}");
+    let slots = world.base.as_ref().unwrap().names.as_ref().unwrap().keys();
+    assert!(consumers.iter().any(|&m| {
+        let own = format!("layer 3: material {m} (own pass):");
+        slots.contains(&PassKey::Layer3(m)) && refused.keys().all(|why| !why.starts_with(&own))
+    }), "no stage 0 target 1 consumer bound and drew its own pass: {refused:?}");
 }
 
 /// The parts of every layer the game's layer upload
