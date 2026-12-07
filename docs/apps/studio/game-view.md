@@ -225,7 +225,7 @@ sealed scene at a tick, not whatever was last presented.
 | Light | an editor launch passes `--no-audio` (no output device; the meters still read) and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
 | Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
 | During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas reads the one quiet line `Preparing the live view of <level>…`, with no stage or percentage ([design-standards.md](design-standards.md#editor-words)). Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
-| Hold | `--editor-hold` (editor only): the level's load pauses the game through the agent's pause (`Agent::hold`, set by `boot` as `level_boot::set_holder`), with no client and no time limit but a day's. The pause lands at the next game tick, so the level is drawn and its camera is Studio's, with the sim stopped after that one tick. `session.resume` runs it ([Run the preview](#held-until-full)) |
+| Hold | `--editor-hold` (editor only): the level's load unmounts the simulation (`game_core::sim_mount`, set by `boot` as `level_boot::set_holder`) instead of pausing the game. The frame runs and draws every frame at the game's rate; only the tick count is answered 0 (a before-hook on `GAME_UPDATE_TICKS`, ordered last, as Theater's pause answers it), so no AI, physics, script or clock moves. The agent is told (`Agent::set_unmounted`): it serves game methods between frames as it does paused, and reports no load. `sim.mount {mounted: true}` runs the sim; `sim.mount {mounted: false}` puts it at rest again ([The game at rest](#the-game-at-rest)) |
 | Pause | paused when Studio says so (or held, above); never by a focus change of its own |
 | Menus | the in-game pause menu is suppressed: `editor::NoStart`, a pad gate added after the debug menu's, clears Start on every pad (the window's Escape and `input.pad` too), so the guest never sees it; Start goes to Studio |
 | Code | the fast tier ([cranelift-tier.md](../../recompiler/clif/cranelift-tier.md)), or clang's module when it is current. It never builds one |
@@ -293,15 +293,21 @@ straight in (no main menu, attract or sign-in, above). The game's agent
   eye, or at the `eye` `game.camera` gives, and left there. The player
   stays where it is. Captured input does not fly it: capture switches the camera to Player ([Input](#input)).
 - **Editor**: the free view driven by Studio's viewport camera every
-  frame, so the viewport and the Game panel show the same eye, one
-  drawn by Studio's renderer and one by the game's. The eye is sent at
-  most once a frame, and only when it changed. Choosing Player resets
-  `render.view`. A new game is told the camera again.
+  frame, so the viewport and the Game panel show the same eye. The eye
+  is sent at most once a frame, and only when it changed. Choosing
+  Player resets `render.view`. A new game is told the camera again. In
+  the Render view the editor camera flies over the game's picture
+  itself (right mouse, WASD: `Viewport::camera_input`, called from
+  `game_view::edit`).
 
-Free and Editor send a lens with every pose (`fov`, horizontal degrees):
-the viewport's vertical lens widened to the picture's aspect
-(`Pose::of`). The pose last sent (`Sync::drawn`) is then the whole
-camera the picture was drawn from, which editing in the panel needs.
+Free and Editor send the editor lens with every pose (`fov`): the
+Camera menu's **Field of view**, 70 degrees by default (30 to 110,
+`camera::DEFAULT_FOV`, `view.camera {fov}`), in the game's measure,
+horizontal degrees across a 4:3 picture. The game is Hor+, so a wider
+pane shows more at the sides at the same vertical lens, and Studio's own
+frame uses the same vertical lens (`camera::vertical_of`, `Pose::of`).
+The pose last sent (`Sync::drawn`) is then the whole camera the picture
+was drawn from, which editing in the panel needs.
 
 **Overlays.** In editor mode the game draws the editor's marks into
 its own picture. **Controls → Overlays** in the game picture turns each one off or on.
@@ -369,6 +375,42 @@ reload Studio asked for (`reload_copy`) starts the wait over; so does
 every new pairing. While it waits, the canvas draws Studio's own frame
 with a pill at its bottom left, a spinner and `Preparing the live view of <level>…`
 (`PlayUi::world_loading`, `toasts::loading`).
+
+### The game at rest
+
+Opening a map starts its game in the background, once per map, with the
+simulation unmounted (`Play::drive_rest`, `Request::StartAtRest`,
+`--editor-hold`). The **Render** view is that game's picture at its
+frame rate, on the Editor camera: the level, its sky, objects at rest,
+shadows and lights as the game draws them, and every Environment and
+Lighting change sent to it as it is made (`Play::live_pump`:
+`render.param` for each set parameter, `render.sun` for the sun and time
+of day; a new game is sent all of them). **Edit** is Studio's own frame
+([frame.md](frame.md#one-world)); switching is instant and the game stays
+booted.
+
+| Step | What happens |
+|---|---|
+| Open a map | the game starts at rest; the Render view shows `Preparing the live view of <level>…`, then the game's picture |
+| The game cannot start | the Render view shows one line, the reason, and **Retry** (`Play::retry_rest`) |
+| **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot |
+| **Stop** | `sim.mount {mounted: false}`: the picture goes on, on the Editor camera, and the state is `warm` |
+
+`game.settings {live_world}` turns the start at rest off (on by default,
+off under tests). A game that does not offer `sim.mount` plays and stops
+as a paused warm game does ([Play and the warm game](#play-and-the-warm-game)).
+
+The picture reaches Studio through the shared-memory ring
+([Frames](#frames)), one CPU copy a frame; a shared GPU surface is not
+built.
+
+### Play and the warm game
+
+`play.state` reads where Studio's own game is: `idle`, `booting`,
+`playing` or `warm`. With `keep_game_loaded` (the default) Stop keeps
+the game: at rest when it offers `sim.mount` ([The game at
+rest](#the-game-at-rest)), else paused; the next Play resumes it in
+place. `game.stop` ends it.
 
 ### Bots
 

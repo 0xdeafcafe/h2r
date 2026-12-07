@@ -22,6 +22,7 @@ pub fn load(
     retail: &Pages,
 ) -> Result<Option<[Pages; 2]>, String> {
     let dir = root.join(relight::DIRECTORY);
+    let map_checksum = crate::lightmap_state::native_checksum(Some(root), map, map_checksum);
     read(&dir, map, index, checksum, map_checksum, retail)
         .map_err(|e| format!("{}: {e:#}", dir.display()))
 }
@@ -91,6 +92,7 @@ pub fn load_bundle(
     let Some(dir) = lightmap_bundle::path_for(root, map, index, &Sha256::of(b"")).parent().map(Path::to_owned) else {
         return retail("no bundle directory".into());
     };
+    let map_checksum = crate::lightmap_state::native_checksum(Some(root), map, map_checksum);
     match read_bundle(&dir, map, index, checksum, map_checksum, expected.as_ref().ok()) {
         Ok(None) => retail(format!("no bundle in {}", dir.display())),
         Err(e) => retail(format!("{}: {e:#}", dir.display())),

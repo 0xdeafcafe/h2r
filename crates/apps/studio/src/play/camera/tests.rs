@@ -114,16 +114,36 @@ fn modes_parse_by_name() {
 }
 
 #[test]
-fn the_lens_sent_is_the_viewports_widened_to_the_picture() {
-    let camera = Camera { fov_y: 60f32.to_radians(), ..Camera::default() };
-    // A square picture: the horizontal lens is the vertical one.
-    assert!((Pose::of(&camera, 1.0).unwrap().fov - 60.0).abs() < 1e-3);
-    let wide = Pose::of(&camera, 16.0 / 9.0).unwrap().fov;
-    let want = (2.0 * (30f32.to_radians().tan() * 16.0 / 9.0).atan()).to_degrees();
-    assert!((wide - want).abs() < 1e-3, "{wide} vs {want}");
-    // The panel's camera for that pose has the viewport's vertical lens back.
-    let back = Pose::of(&camera, 16.0 / 9.0).unwrap().camera(16.0 / 9.0);
-    assert!((back.fov_y - camera.fov_y).abs() < 1e-4);
+fn the_lens_sent_is_the_viewports_in_the_games_measure_at_any_aspect() {
+    // The game's own lens: 70 across 4:3 is 55.7 degrees vertical.
+    let camera = Camera { fov_y: crate::camera::vertical_of(70.0), ..Camera::default() };
+    for aspect in [1.0, 4.0 / 3.0, 16.0 / 9.0, 2.4] {
+        let pose = Pose::of(&camera, aspect).unwrap();
+        assert!((pose.fov - 70.0).abs() < 1e-3, "{aspect}: {}", pose.fov);
+        // The game keeps the vertical field (Hor+): the panel's camera for
+        // the pose has the viewport's vertical lens back at any aspect.
+        let back = pose.camera(aspect);
+        assert!((back.fov_y - camera.fov_y).abs() < 1e-4);
+    }
+    // As the game turns it into its view record
+    // (`spectator_view::vertical_fov`).
+    let want = 2.0 * (35f32.to_radians().tan() * 0.75).atan();
+    assert!((crate::camera::vertical_of(70.0) - want).abs() < 1e-6);
+    assert!((crate::camera::lens_of(want) - 70.0).abs() < 1e-3);
+}
+
+/// The World camera takes the editor's lens setting, except the game's
+/// exact view and an orthographic one.
+#[test]
+fn the_world_camera_takes_the_lens_setting() {
+    let mut camera = Camera::default();
+    crate::camera::apply_lens(&mut camera, crate::camera::DEFAULT_FOV);
+    assert!((camera.fov_y - crate::camera::vertical_of(70.0)).abs() < 1e-6);
+    assert!(camera.fov_y.to_degrees() < 56.0, "narrower than the old 60 degrees vertical");
+    let exact = scenario_edit::geometry::Exact { eye: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], near: 0.1, far: 100.0 };
+    let mut kept = Camera { exact: Some(exact), fov_y: 1.2, ..Camera::default() };
+    crate::camera::apply_lens(&mut kept, 90.0);
+    assert_eq!(kept.fov_y, 1.2, "the game's view keeps the game's lens");
 }
 
 #[test]

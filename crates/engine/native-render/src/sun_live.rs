@@ -62,6 +62,14 @@ impl Clock {
         let seconds = now.saturating_sub(self.start) as f32 / TICKS_PER_SECOND;
         (self.base + self.speed * seconds).rem_euclid(24.0)
     }
+
+    /// The whole days the clock has run through midnight by tick `now`
+    /// (back through it: negative).
+    pub fn days_at(&self, now: u32) -> f32 {
+        let now = self.end.map_or(now, |(end, _)| now.min(end));
+        let seconds = now.saturating_sub(self.start) as f32 / TICKS_PER_SECOND;
+        ((self.base + self.speed * seconds) / 24.0).floor()
+    }
 }
 
 /// `sun.time.real`'s speed: clock hours a game second for a day of
@@ -113,6 +121,8 @@ pub struct Snapshot {
     /// game second).
     pub time: Option<f32>,
     pub speed: f32,
+    /// Days since the authored day ([`Live::orbit_days_at`]).
+    pub orbit_day: f32,
     /// The world the time runs on.
     pub world: crate::day_cycle::World,
     /// What casts now, once a frame has noted the tag's sun.
@@ -134,6 +144,9 @@ pub struct Live {
     speed: f32,
     /// `sun.time.real`: the clock runs at the world's day length.
     real: bool,
+    /// Whole days since the authored day before the running clock's own
+    /// (`render.sun` `orbit_day`, and each clock replaced or rebased).
+    orbit_day: f32,
 }
 
 impl Default for Live {
@@ -153,6 +166,28 @@ impl Live {
             clock: None,
             speed: 0.0,
             real: false,
+            orbit_day: 0.0,
+        }
+    }
+
+    /// Ring days since the authored day at tick `now`: the days set, plus
+    /// the midnights the clock has run through. The 3D sky's ring orbits
+    /// its planet by it (`sky_bodies::at_time`).
+    pub fn orbit_days_at(&self, now: u32) -> f32 {
+        self.orbit_day + self.clock.map_or(0.0, |c| c.days_at(now))
+    }
+
+    /// Sets the days since the authored day (`render.sun` `orbit_day`; not
+    /// finite: 0), from tick `now`.
+    pub fn set_orbit_day_at(&mut self, day: f32, now: u32) {
+        let run = self.clock.map_or(0.0, |c| c.days_at(now));
+        self.orbit_day = if day.is_finite() { day - run } else { -run };
+    }
+
+    /// Keeps the days a clock has run before it is replaced at `now`.
+    fn bank_days(&mut self, now: u32) {
+        if let Some(c) = self.clock {
+            self.orbit_day += c.days_at(now);
         }
     }
 
@@ -179,6 +214,7 @@ impl Live {
     /// finite: no time, so the tag's sun or the angles set). A time drops
     /// the yaw and pitch overrides and a sweep.
     pub fn set_time_at(&mut self, hours: Option<f32>, now: u32) {
+        self.bank_days(now);
         match hours.filter(|h| h.is_finite()) {
             Some(h) => {
                 self.yaw = None;
@@ -205,6 +241,7 @@ impl Live {
 
     fn rebase(&mut self, now: u32) {
         let speed = self.speed_now();
+        self.bank_days(now);
         if let Some(c) = self.clock {
             self.clock = Some(Clock { base: c.hours_at(now), start: now, speed, end: None });
         }
@@ -234,6 +271,7 @@ impl Live {
         }
         let ticks = (seconds * TICKS_PER_SECOND).round().max(1.0).min(u32::MAX as f32) as u32;
         let ahead = (to - from).rem_euclid(24.0);
+        self.bank_days(now);
         let speed = ahead / (ticks as f32 / TICKS_PER_SECOND);
         self.clock = Some(Clock { base: from, start: now, speed, end: Some((now.saturating_add(ticks), to)) });
     }
@@ -343,6 +381,7 @@ impl Live {
             sweeping: self.sweep.is_some_and(|s| s.running_at(now)),
             time: self.hours_at(now),
             speed: self.speed_now(),
+            orbit_day: self.orbit_days_at(now),
             world,
             light: self.tag.map(|tag| self.light_at(tag, now, &world, &crate::day_cycle::night())),
         }
@@ -393,6 +432,7 @@ impl Live {
             None => None,
             Some(v) => Some(v.as_bool().ok_or("real is true or false")?),
         };
+        let orbit_day = number("orbit_day")?;
         let night_edit = NightEdit::read(params)?;
         if params.get("reset").and_then(Value::as_bool) == Some(true) {
             self.reset();
@@ -417,6 +457,9 @@ impl Live {
         }
         if let Some(time) = time {
             self.set_time_at(time, now);
+        }
+        if let Some(day) = orbit_day {
+            self.set_orbit_day_at(day.unwrap_or(0.0), now);
         }
         if let Some(edit) = night_edit {
             crate::day_cycle::set_night(|n| edit.apply(n));
@@ -523,6 +566,7 @@ pub fn answer(s: &Snapshot) -> Value {
             "yaw": y.to_degrees(),
             "pitch": p.to_degrees(),
             "weight": l.weight,
+            "seen": l.seen,
         })
     });
     let w = &s.world;
@@ -531,7 +575,7 @@ pub fn answer(s: &Snapshot) -> Value {
         "tag": degrees(s.tag),
         "live": {
             "yaw": yaw, "pitch": pitch, "scale": s.scale, "sweeping": s.sweeping,
-            "time": s.time, "speed": s.speed, "light": light,
+            "time": s.time, "speed": s.speed, "orbit_day": s.orbit_day, "light": light,
         },
         "world": {
             "kind": w.kind.word(),
@@ -601,6 +645,12 @@ pub fn time_now() -> Option<f32> {
 /// (`sky_bodies::drawn`).
 pub fn day_hours() -> Option<f32> {
     live().day_hours_at(tick())
+}
+
+/// Ring days since the authored day now ([`Live::orbit_days_at`]): the 3D
+/// sky's ring orbits its planet by it (`sky_bodies::drawn`, `eclipse`).
+pub fn orbit_days() -> f32 {
+    live().orbit_days_at(tick())
 }
 
 /// Runs the clock at the world's own day length (`sun.time.real`).

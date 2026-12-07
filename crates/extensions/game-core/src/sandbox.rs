@@ -34,6 +34,13 @@ pub fn set(id: &str) {
     ACTIVE.set(id);
 }
 
+/// The sandbox a boot starts levels in: [`NATIVE`] when the boot asked for
+/// native levels (`Host::levels_native`), else `saved`, the id the settings
+/// say. `saved` is not read for a native boot.
+pub fn boot_id(levels_native: bool, saved: impl FnOnce() -> String) -> String {
+    if levels_native { NATIVE.to_owned() } else { saved() }
+}
+
 /// The sandbox id in force.
 pub fn get() -> String {
     ACTIVE.get()
@@ -481,6 +488,28 @@ mod tests {
         assert_eq!(get(), "halo1");
         assert_eq!(sandbox_id(&s), "halo1");
         assert_eq!(game_sandbox(&s), "halo1");
+        set(NATIVE);
+    }
+
+    #[test]
+    fn a_native_boot_opens_levels_native_under_a_saved_mix() {
+        use crate::setting_defs::*;
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let flags: Vec<_> = ["hud", "weapons", "vehicles", "bipeds"]
+            .iter()
+            .map(|a| settings::Flag::parse_set(&format!("game.sandbox.{a}=halo3")).unwrap())
+            .collect();
+        let (s, p) = settings::Store::load(ALL, None, &|_| None, &flags);
+        assert!(p.is_empty(), "{p:?}");
+        let saved = || sandbox_id(&s);
+        assert!(saved().starts_with("mix:"), "{}", saved());
+        // The play boot takes the saved mix; the lighting boot does not read it.
+        set(&boot_id(false, saved));
+        assert!(get().starts_with("mix:"), "{}", get());
+        set(&boot_id(true, || unreachable!("a native boot reads no saved setting")));
+        assert_eq!(get(), NATIVE);
+        // The VFS's level backend serves under the sandbox in force.
+        assert_eq!(active().get(), NATIVE);
         set(NATIVE);
     }
 

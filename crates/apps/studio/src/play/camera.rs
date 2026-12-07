@@ -7,8 +7,9 @@
 //! * **Editor**: the free view driven by the viewport's eye. The eye is sent
 //!   once a frame at most, and only when it changed since the last send.
 //!
-//! Every pose carries its lens (`fov`, horizontal degrees: the viewport's
-//! vertical lens widened to the picture's aspect), so the pose last sent
+//! Every pose carries its lens (`fov`, horizontal degrees across the
+//! guest's 4:3 view, the game's measure: the game keeps that vertical
+//! field at any picture shape, Hor+), so the pose last sent
 //! ([`Sync::drawn`]) is the camera the picture was drawn from: the panel
 //! unprojects its pixels with [`Pose::camera`] (docs/apps/studio/game-view.md,
 //! "Editing in the panel").
@@ -63,8 +64,8 @@ impl Mode {
 pub const DEFAULT_ASPECT: f32 = 16.0 / 9.0;
 
 /// The lens a Free view placed by `game.camera` takes when the viewport
-/// has none to give, horizontal degrees.
-pub const DEFAULT_FOV: f32 = 70.0;
+/// has none to give, horizontal degrees across 4:3.
+pub const DEFAULT_FOV: f32 = crate::camera::DEFAULT_FOV;
 
 /// The clip planes the panel's gizmo draws with: the picture has no depth
 /// to agree with, so only the near plane's clipping shows.
@@ -83,14 +84,16 @@ pub struct Pose {
 }
 
 impl Pose {
-    /// The pose the viewport's camera draws from, its vertical lens
-    /// widened to a picture of `aspect` (width over height), or `None`
-    /// when it is not finite.
-    pub fn of(camera: &Camera, aspect: f32) -> Option<Self> {
+    /// The pose the viewport's camera draws from, or `None` when it is
+    /// not finite. Its lens is the camera's vertical field in the game's
+    /// measure (across 4:3, `crate::camera::lens_of`): the game turns it
+    /// back into that vertical field and widens the picture's sides to its
+    /// aspect, so the game draws the viewport's lens at any `_aspect`. (A
+    /// lens widened to the picture's aspect first came out wider again in
+    /// the game: 60 degrees vertical drew at 75.)
+    pub fn of(camera: &Camera, _aspect: f32) -> Option<Self> {
         let forward = camera.forward();
-        let aspect = aspect.max(1e-3);
-        let fov = (2.0 * ((camera.fov_y * 0.5).tan() * aspect).atan())
-            .to_degrees()
+        let fov = crate::camera::lens_of(camera.fov_y)
             .clamp(*ViewParams::FOV_DEGREES.start(), *ViewParams::FOV_DEGREES.end());
         let pose = Self {
             eye: camera.eye(),
@@ -123,8 +126,9 @@ impl Pose {
         let forward = [cy * cp, sy * cp, sp];
         let right = normalize(cross(forward, [0.0, 0.0, 1.0]));
         let up = cross(right, forward);
-        let aspect = aspect.max(1e-3);
-        let fov_y = 2.0 * ((self.fov.to_radians() * 0.5).tan() / aspect).atan();
+        // The game's vertical field for the lens, kept at any aspect (Hor+).
+        let _ = aspect;
+        let fov_y = crate::camera::vertical_of(self.fov);
         Camera {
             target: add(self.eye, forward),
             // The orbit camera's yaw and pitch name the other way.

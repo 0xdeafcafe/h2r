@@ -29,8 +29,13 @@ pub const DISC_DEGREES: f32 = 0.2665;
 pub const DISC_SCALE: f32 = 2.0;
 
 /// The drawn sun's angular radius, radians: [`DISC_DEGREES`] times
-/// [`DISC_SCALE`] (the disc the sky shows and the 3D sky's bodies cover).
+/// [`DISC_SCALE`] (the disc the sky shows and the 3D sky's bodies cover);
+/// under the 3D sky with a ring, its star's own disc from the ring
+/// (`sky_bodies::disc_radius`, Coelest at 2.4 AU).
 pub fn drawn_disc_radius() -> f32 {
+    if crate::sky_bodies::spins() {
+        return crate::sky_bodies::disc_radius();
+    }
     DISC_DEGREES.to_radians() * DISC_SCALE
 }
 /// How far below the horizon the sun goes (degrees past its disc) while

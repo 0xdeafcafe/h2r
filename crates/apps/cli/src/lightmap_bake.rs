@@ -71,6 +71,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
         movies: boot::movies_glue::Movies::Off,
     };
     let host = boot::Host {
+        // Lighting depends only on the level's own geometry and lights:
+        // the saved `game.sandbox` does not change what is baked.
+        levels_native: true,
         on_vfs: Some(Box::new(move |vfs: &Arc<Mutex<vfs::Vfs>>| {
             let code = bake_on(vfs, &a, &checkout, &data);
             let _ = std::io::stdout().flush();

@@ -19,3 +19,14 @@ chart repack), full GPU share, no game running.
 Per-BSP times include each BSP's transport trace (its first bake). Multiplayer
 BSPs took 6 to 23 s; campaign BSPs 1 to 107 s. Reproduce: the command above,
 then `bake.tsv` in the job's folder.
+
+### SH gradient precision
+
+Lab job 0008, `--current` at the same image, Coagulation, Vibey, bundle
+tier standard, 12 views from sunlit field to base interiors
+(`host.screenshot` after `sim.state.set` teleports). The darkest soft
+shadows, cropped and stretched about 3x (`ffmpeg curves 0.3/1`), show no
+contour steps: the 8-bit (`Rgba8Snorm`) gradient layer holds, and 16-bit
+gradients are not needed. The same crops show hard straight-edged
+brightness seams between neighbouring ground patches, a chart-edge fault
+and not a precision one.

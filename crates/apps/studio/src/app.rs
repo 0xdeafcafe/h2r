@@ -466,6 +466,8 @@ pub enum Action {
     FrameAll,
     FocusSelected,
     SetFlySpeed(f32),
+    /// The World camera's lens, horizontal degrees across 4:3 (`camera::DEFAULT_FOV`).
+    SetCameraFov(f32),
     SetAllowGrowth(bool),
     /// The Shader tab's WGSL override box (`shader_override`).
     ShaderOverride(shader_override::OverrideAction),
@@ -787,6 +789,8 @@ pub struct App {
     saved_path: Option<PathBuf>,
     pub tool: ToolKind,
     fly_speed: f32,
+    /// The World camera's lens, in the game's measure ([`crate::camera::DEFAULT_FOV`]).
+    camera_fov: f32,
     /// The socket the window's agent API listens on, when it does.
     agent_socket: Option<PathBuf>,
     /// The Chat's listener beside it, the socket the Chat's session is
@@ -1073,6 +1077,7 @@ impl App {
             preview: Default::default(),
             bench_stage: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
+            camera_fov: crate::camera::DEFAULT_FOV,
             agent_socket: None,
             chat_socket: None,
             chat_session: None,
@@ -1369,6 +1374,27 @@ impl App {
         }
     }
 
+    /// The World camera's lens: horizontal degrees across 4:3, the measure
+    /// `render.view` takes ([`crate::camera::DEFAULT_FOV`]).
+    pub fn camera_fov(&self) -> f32 {
+        self.camera_fov
+    }
+
+    /// Sets the World camera's lens and puts it on the camera at once.
+    pub(crate) fn set_camera_fov(&mut self, fov: f32) {
+        if fov.is_finite() {
+            self.camera_fov = fov.clamp(crate::camera::MIN_FOV, crate::camera::MAX_FOV);
+            self.apply_camera_lens();
+        }
+    }
+
+    /// Puts the lens setting on the World camera (once a frame, so a pose
+    /// an agent or a framing gave keeps the editor's lens).
+    pub(crate) fn apply_camera_lens(&mut self) {
+        let fov = self.camera_fov;
+        crate::camera::apply_lens(self.session.camera_mut(), fov);
+    }
+
     pub fn should_quit(&self) -> bool {
         self.quit
     }
@@ -1655,7 +1681,14 @@ impl App {
             Action::SetLayers(layers) => self.layers = layers,
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
-            Action::SetWorldView(view) => self.world_view = view,
+            Action::SetWorldView(view) => {
+                self.world_view = view;
+                // Render is the running game's picture, Edit Studio's
+                // own: the switch is instant, the game stays booted.
+                if !self.pairing.input.captured() {
+                    self.frame.world.asked = world::Source::of_view(view, self.pairing.live_world);
+                }
+            }
             Action::NewMap { title, kind, template } => {
                 let built = if template == "courtyard" {
                     self.start_new_map(&title, kind, false)
@@ -1912,6 +1945,7 @@ impl App {
             Action::FrameAll => self.frame_level_camera(),
             Action::FocusSelected => self.frame_selection(),
             Action::SetFlySpeed(speed) => self.set_fly_speed(speed),
+            Action::SetCameraFov(fov) => self.set_camera_fov(fov),
             Action::SetAllowGrowth(allow) => {
                 self.session.set_allow_growth(allow);
                 self.tags.allow_growth = allow;

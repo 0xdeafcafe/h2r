@@ -40,7 +40,10 @@ pub fn register_render_stream(features: &mut hooks::Registry) -> anyhow::Result<
     crate::auto_rebake::install(features)?;
     // The main loop's items as frame ledger rows (agent-api-sim.md,
     // "Frame rows"): a played game has them, not only boot's test plans.
-    crate::frame_items::install(features)
+    crate::frame_items::install(features)?;
+    // The simulation's gate: an editor-mode game at rest runs no tick and
+    // draws every frame (docs/apps/studio/game-view.md, "The game at rest").
+    crate::sim_mount::install(features)
 }
 
 /// The Rust simulation every profile runs (the played game, `h2 sim`, the

@@ -172,6 +172,10 @@ pub fn camera(app: &mut App, p: &P) -> Reply {
     if speed.is_some_and(|s| !(crate::camera::MIN_SPEED..=crate::camera::MAX_SPEED).contains(&s)) {
         return Err(err(code::INVALID_PARAMS, "fly_speed: 0.5..1000 world units per second"));
     }
+    let fov = p.opt_f32("fov")?;
+    if fov.is_some_and(|f| !(crate::camera::MIN_FOV..=crate::camera::MAX_FOV).contains(&f)) {
+        return Err(err(code::INVALID_PARAMS, "fov: 30..110 degrees across a 4:3 view, the game's measure"));
+    }
     if let Some(f) = p.get("focus") {
         let q = P(f);
         let entry = q.entry(app)?;
@@ -191,8 +195,14 @@ pub fn camera(app: &mut App, p: &P) -> Reply {
     if let Some(speed) = speed {
         app.dispatch(Action::SetFlySpeed(speed));
     }
+    if let Some(fov) = fov {
+        app.dispatch(Action::SetCameraFov(fov));
+    }
+    // The lens setting over any pose the call gave.
+    app.apply_camera_lens();
     let mut reply = camera_json(app.session.camera());
     reply["fly_speed"] = json!(app.fly_speed());
+    reply["fov"] = json!(app.camera_fov());
     Ok(reply)
 }
 

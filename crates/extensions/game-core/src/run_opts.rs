@@ -93,6 +93,11 @@ pub struct Host {
     pub film_capture: Option<Arc<dyn crate::theater_api::ClipAudio>>,
     /// Dedicated System Link profile, with no screen or speakers.
     pub host_light: bool,
+    /// Read every level as its own game (`vfs::level_map::NATIVE`), whatever
+    /// `game.sandbox` is saved as. The lighting verbs boot this way: a
+    /// bake depends only on the level's own geometry and lights
+    /// (`crate::sandbox::boot_id`).
+    pub levels_native: bool,
     /// Opt in to bot support on a light host.
     pub host_bots: bool,
     #[cfg(feature = "gpu")]

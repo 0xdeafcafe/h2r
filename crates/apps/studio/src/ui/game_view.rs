@@ -509,6 +509,20 @@ fn edit(
             && !io.key_alt()
             && ui.is_mouse_double_clicked(MouseButton::Left),
     };
+    // The Editor camera flies, orbits and pans over the game's picture as
+    // over Studio's: the moved eye goes to the game at the next frame
+    // (`Play::drive_camera`).
+    if app.pairing.view.mode() == crate::play::camera::Mode::Editor {
+        let at = crate::viewport::CameraPointer {
+            hovered,
+            alt: io.key_alt(),
+            using_gizmo: using,
+            mouse: m,
+            ray: camera.ray(uv[0], uv[1], aspect),
+            height: size[1],
+        };
+        viewport.camera_input(ui, app, at);
+    }
     press_picture(app, viewport, &camera, uv, aspect, press);
 }
 

@@ -751,7 +751,9 @@ fn run_configured(
     // rows and `--set game.sandbox=` change it (`sandbox::install`, at
     // registration), and the VFS's level backend reads it at each open
     // (docs/games/h1/asset-store.md, "Settings").
-    sandbox::set(&setting_defs::sandbox_id(&setting_defs::load(&opts.data_root, &[]).0));
+    // A boot that asks for native levels (the lighting verbs) ignores the
+    // saved setting (`sandbox::boot_id`).
+    sandbox::set(&sandbox::boot_id(host.levels_native, || setting_defs::sandbox_id(&setting_defs::load(&opts.data_root, &[]).0)));
     // A second campaign (docs/games/h1-runtime/campaign-picker.md): read before the
     // VFS mounts, which builds its levels from the store.
     let campaigns = timeline::launch::timed("campaigns", || campaigns::boot_state(&opts.data_root, &opts.disc));
@@ -1739,11 +1741,16 @@ fn run_configured(
         a.agent
             .collision_traces()
             .bind(&loaded.runtime, lockstep_on || film.is_some());
+        // `sim.mount`: the simulation mounted or not (game-view.md, "Sim
+        // unmounted").
+        game::sim_mount::install_method(&a.agent);
         if level_boot::hold_requested() {
-            // An editor-mode game boots frozen: the level's load pauses it
-            // (level_boot::set_editor).
-            let agent = a.agent.clone();
-            level_boot::set_holder(Arc::new(move || agent.hold()));
+            // An editor-mode game boots at rest: the level's load unmounts
+            // the simulation, so it draws every frame and ticks nothing
+            // until the tool mounts it (level_boot::set_editor).
+            level_boot::set_holder(Arc::new(|| {
+                game::sim_mount::set_mounted(false);
+            }));
         }
         agent::editor::install(&a.agent, editor_link.clone());
         agent::editor::install_scene(&a.agent, editor_link.clone());

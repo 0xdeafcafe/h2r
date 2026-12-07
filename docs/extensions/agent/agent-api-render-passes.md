@@ -135,6 +135,7 @@ from its own sky.
 | `time` | the time of day, clock hours (noon 12; wraps at 24): the sun goes where the map's world (its `wrld` tag) has it at that hour, the moon opposite. Null clears it (the tag's sun or the angles). It drops `yaw`, `pitch` and a sweep. A fixed world ignores it and says so once |
 | `speed` | the clock's speed, clock hours a game second (default 0, the time stands); it counts game ticks, so a pause holds it |
 | `real` | true: the clock runs at the world's own day length (`day_length_hours`) |
+| `orbit_day` | days since the authored day (null: 0); each midnight the clock runs through adds one. Under the 3D sky the moon goes round the planet by it ([3D sky](../../engine/native-render/notes/2026-12-07-3d-sky.md), "3a. Scale and the day") |
 | `moon` | `{on, strength, colour: [r, g, b], offset}`: the moon's dials (`moon.*`); `strength` null is the world's |
 | `night` | `{floor}`: the night sky's least light (`night.floor`) |
 | `scale` | the sun's strength multiplier (default 1) |
@@ -142,9 +143,11 @@ from its own sky.
 | `reset` | the tag's direction at scale 1 first, then the other params apply |
 
 `tag` is the sky's own sun (null until a frame has drawn a world with one);
-`live` is the sun drawn now, with `time` (null with none set), `speed` and
-`light`: what casts, `{by: sun | moon, yaw, pitch, weight}` (weight its
-strength over the tag's sun before `scale`; null until a frame has drawn).
+`live` is the sun drawn now, with `time` (null with none set), `speed`,
+`orbit_day` and `light`: what casts, `{by: sun | moon, yaw, pitch, weight,
+seen}` (weight its strength over the tag's sun before `scale`; seen the
+share of the sun's disc the ring's arch and the 3D sky's bodies leave
+uncovered; null until a frame has drawn).
 `world` is the map's (`kind`, `latitude`, `tilt`, `day`,
 `day_length_hours`, `axis`, `ring_shadow`) and `night` the moon's and the
 floor's dials. The `sun.yaw`, `sun.pitch` (degrees; NaN, their default, is
