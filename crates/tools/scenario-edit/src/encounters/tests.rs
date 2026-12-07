@@ -76,7 +76,7 @@ fn a_field_edit_is_one_undo_step_and_patches_only_its_bytes() {
         .unwrap();
     assert_eq!(now(&ed).squads[1].character(), 0);
     let c = ed.scenario().unwrap().changes();
-    assert_eq!(c.patches, [(address(encounters_at::SQUADS + 0x74 + 0x36), vec![0, 0])]);
+    assert_eq!(c.patches, [(address(encounters_at::SQUADS + 0x74 + 0x36), vec![0])]);
     assert!(c.tag_grown.is_empty() && c.tree_grown.is_empty());
     // Indices are checked against what they index.
     let err = ed

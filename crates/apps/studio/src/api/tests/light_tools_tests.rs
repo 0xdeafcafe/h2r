@@ -82,6 +82,8 @@ fn a_dial_set_saves_applies_and_flips() {
 fn a_term_view_sets_its_view_dial_and_chooses_dynamic() {
     let t = Temp::new("light-view");
     let (mut app, mut api) = ready(&t);
+    // Studio starts under Dynamic; a term view chooses it when the game is not on it.
+    app.pairing.engine.lighting = None;
     assert_eq!(code_of(api.call(&mut app, m::LIGHT_VIEW, json!({"term": "sky"}))), code::REFUSED);
 
     game_on(&mut app, "example");
