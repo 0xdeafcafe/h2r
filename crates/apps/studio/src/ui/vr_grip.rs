@@ -33,7 +33,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
         active |= centimetres(ui, "Contact (cm)", &mut draft.grip.p);
 
         let mut supported = draft.grip.support.is_some();
-        if theme::checkbox(ui, &"Support hand", &mut supported) {
+        if theme::checkbox(ui, "Support hand", &mut supported) {
             draft.grip.support = supported.then_some(vr_grip::VrGripSupport {
                 retail_palm: draft.grip.p, offset: [0.0; 3], settle_s: 0.0, shoulder: None,
             });
@@ -44,7 +44,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
             ui.input_float("Aim settling time (s)", &mut support.settle_s);
             active |= ui.is_item_active();
             let mut shouldered = support.shoulder.is_some();
-            if theme::checkbox(ui, &"Shoulder contact", &mut shouldered) {
+            if theme::checkbox(ui, "Shoulder contact", &mut shouldered) {
                 support.shoulder = shouldered.then_some([0.0; 3]);
             }
             if let Some(contact) = &mut support.shoulder {
@@ -61,7 +61,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
         ui.input_float("Roll (°)", &mut draft.barrel.roll_deg);
         active |= ui.is_item_active();
         let mut muzzle = draft.barrel.tip.is_some();
-        if theme::checkbox(ui, &"Muzzle position", &mut muzzle) {
+        if theme::checkbox(ui, "Muzzle position", &mut muzzle) {
             draft.barrel.tip = muzzle.then_some([0.0; 3]);
         }
         if let Some(tip) = draft.barrel.tip.as_mut() {

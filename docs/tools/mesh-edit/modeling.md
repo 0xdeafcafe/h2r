@@ -103,7 +103,11 @@ A crate with no dependencies in the workspace: no `tags`, no `map`, no
 wgpu. It sits in `tools` with the other UI-free editor cores
 ([crate-structure.md](../../dev/crate-structure.md)); it is not a format, so
 not in `formats`. It holds one type, `Mesh`, its operations, and
-`MeshOp`, the operations as values.
+`MeshOp`, the operations as values. The model and level editors share
+two more pieces of it: `modal.rs` (`Modal`, Blender's modal G, R and S
+as a value that ends in one `MeshOp::Transform`) and `inspect.rs`
+(`Mesh::stats`, the live counts, and `Mesh::ids_in_box`, a world-box
+selection).
 
 ### Seam analysis
 
@@ -209,6 +213,12 @@ is a test.
 
 Halo's meshes are triangles, and loops and rings need quads, so
 `TrisToQuads` is part of the loop slice, not an extra.
+
+Select coplanar is a query, not an op: `mesh_edit::coplanar::coplanar_faces`
+grows the selected faces over shared edges to the faces in their plane
+(within an angle and a distance), and the caller selects the result with
+one `Select` ([bsp-editing.md](../../apps/studio/bsp-editing.md), "Select
+coplanar").
 
 ### Sculpting
 
@@ -715,8 +725,12 @@ pages open read-only.
     source as `source` and reads another image, face or slice with
     `from`. A clone stroke copies: it never erases.
   - Fill (flood by tolerance, or the whole selection), rectangle
-    selection, eyedropper.
-  - Levels (black, white, gamma), hue, saturation and value, invert;
+    selection (its pixels moved or copied, `BitmapOp::Move`, and copied,
+    cut and pasted unresampled), eyedropper.
+  - Levels (black, white, gamma), hue, saturation and value,
+    brightness and contrast, tint, blur and sharpen (each with a live
+    preview on the canvas before it is applied, `Bitmap::preview`;
+    [texture-editor.md](../../apps/studio/texture-editor.md#adjustments)), invert;
     **Copy channel** (`bitmap.channel_copy`) writes a channel, or the
     Rec. 601 luma of the colour (what an `L8` image stores), into the
     ticked channels; **flip** and the **quarter turns** (`bitmap.turn`)
@@ -852,11 +866,12 @@ pages open read-only.
   (casting the cursor's ray, `Session::surface_hit` or the edit mesh, and
   stamping at the hit's texture coordinate through the same canvas) is
   design, not built.
+- **The canvas's views** (a channel, a mip, the 3 x 3 tiled preview,
+  the pixel grid) are in [texture-editor.md](../../apps/studio/texture-editor.md#the-canvas).
 - **Deferred.** Layers, text, packing sprites onto a sheet, a UV
   editor, the low-detail copy (header `+0x158`), which stays as the
   source's (and so goes stale when the picture changes), a
-  LOD 1 or 2 where the map stored no LOD 0, a mip picker and channel view
-  toggles for the canvas (it shows mip 0, every channel) and the outliner
+  LOD 1 or 2 where the map stored no LOD 0, and the outliner
   listing bitmaps by the selected object's shaders.
 
 ## The tools in the window
@@ -887,6 +902,11 @@ the geometry mode hovers (`geometry_edit::areas::read_areas`); the list is
 the Modeling targets' (`geometry_edit::list`) grouped by BSP. Cluster
 bounds and portals are not drawn in the viewport; nothing there is
 boxed but the hovered and the selected area.
+
+In the level view's BSP tab a click in the World opens the cluster under
+it and picks its face, edge or vertex in one go, with the structure's
+level collision rebuilt with every edit
+([bsp-editing.md](../../apps/studio/bsp-editing.md)).
 
 The agent API answers `area.list` (the picker's rows, mode, selection,
 hover and chip), `area.select {target?}` (none clears), `area.mode
@@ -1001,11 +1021,14 @@ outline in `geometry-edit/src/areas.rs`.
   | A, Alt+A, Ctrl+I | all, none, invert |
   | L, Ctrl+L | linked |
   | Ctrl+=, Ctrl+- | more, less |
+  | Shift+N, Alt+N | `RecalcNormals`, `Flip` |
 
-  Subdivide, Weld, Flip and Recalculate normals are panel buttons. The
-  modal G, R and S (then X, Y, Z to constrain), the delete and normals
-  menus, H and Alt+H, Z shading, the ring select and the *Editor* preset
-  are design. The camera is unchanged (right button to fly; Alt+left
+  Subdivide and Weld are panel buttons. In the level viewport G, R and S
+  pick the gizmo's operation; the model editor's window runs them modal
+  (`mesh_edit::Modal`: X, Y, Z to constrain, a typed amount;
+  [model-editor.md](../../apps/studio/model-editor.md), "Keys"). The
+  delete and normals menus, H and Alt+H, Z shading, the ring select and
+  the *Editor* preset are design. The camera is unchanged (right button to fly; Alt+left
   drag orbits). Textures: B brush, E eraser, S
   clone, G fill, I eyedropper, `[` and `]` size, X swap colours;
   Shift+click a line from the last point, Alt+click moves the clone
@@ -1094,7 +1117,10 @@ namespace (player models and looks) is separate and unchanged.
 | `bitmap.export {bitmap, image?, mip?, out}`, `bitmap.import {bitmap, image?, path, rect?}` | PNG out and in |
 | `bitmap.paint {bitmap, image?, points, color, size, hardness?, opacity?, spacing?, erase?, source?, from?}` | one stroke through pixel points, a stamp at each and at most the spacing apart between them, so two points are a line; with `source` a clone stroke that reads the layer `from` (the one painted without it). One undo step |
 | `bitmap.fill {bitmap, image?, at \| rect, color, tolerance?}` | |
-| `bitmap.adjust {bitmap, image?, levels? \| hsv? \| invert?, rect?, channels?}` | |
+| `bitmap.adjust {bitmap, image?, levels? \| hsv? \| invert? \| brightness_contrast? \| tint? \| blur? \| sharpen?, rect?, channels?}` | one adjustment ([texture-editor.md](../../apps/studio/texture-editor.md#adjustments)) |
+| `bitmap.adjust.preview {...bitmap.adjust's \| clear}` | shows an adjustment on the window's canvas without editing |
+| `bitmap.move {bitmap, image?, rect, by \| to, copy?, fill?}` | the pixels of `rect` moved or copied, one undo step |
+| `bitmap.save {bitmap, image?, package?}` | the image as a PNG and a `raw` patch in a package |
 | `bitmap.channel_copy {bitmap, image?, from, to, rect?}` | a channel (`r`, `g`, `b`, `a`, `luma`) into the channels `to` (letters of rgba) over `rect`, the whole layer by default |
 | `bitmap.turn {bitmap, image?, by, rect?}` | `flip_horizontal`, `flip_vertical`, `quarter`, `half` or `three_quarters` of `rect`, the whole layer by default, in place |
 | `bitmap.pixels {bitmap, image?, rect}` | RGBA of a small rectangle, for tests |

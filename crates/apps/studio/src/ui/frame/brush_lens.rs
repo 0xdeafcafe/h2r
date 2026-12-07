@@ -72,7 +72,9 @@ pub(super) fn window(ui: &Ui, app: &mut App, r: Rect, rest: &str, fonts: &Fonts)
     });
 }
 
-fn heading(ui: &Ui, title: &str, fonts: &Fonts) {
+/// A lens section's title: a little space, then bold text (the Brush and
+/// Plan lenses).
+pub(super) fn heading(ui: &Ui, title: &str, fonts: &Fonts) {
     ui.spacing();
     let _bold = ui.push_font(fonts.bold);
     ui.text(title);

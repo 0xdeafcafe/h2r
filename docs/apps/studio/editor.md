@@ -115,7 +115,7 @@ no menu bar of its own: the menus are the system's
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
   that preview in view. **Open** names the editor and map it will use.
-- **Tag sheet** shows the tag's name, edit scope and fields first, with the preview, References, Where used and Details beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)).
+- **Tag sheet** shows the tag's name with its type and scope chips, its path row and its fields, editable at once, with the preview, Links and History beside them ([tag-editing.md](tag-editing.md#the-tag-sheet)). A tag of the open level has the Map tags column at its left ([frame.md](frame.md#map-tags-column)).
   The overview names the current map and save destination. Field edits saved
   to a package apply only to that map (`app/edit_target.rs`).
 - **Scene** (`ui/outliner.rs`): the placement blocks as
@@ -438,8 +438,9 @@ the save in [modeling-targets.md](../../tools/mesh-edit/modeling-targets.md). `a
 and hands its writes to the map's save; `ui/modeling.rs` draws the map
 inspector's Modeling section; `api/geometry.rs` is `geometry.*` and
 `mesh.*`. The viewport redraws open structure targets through
-`Viewport::set_native_section`. The logic lives in
-`crates/tools/geometry-edit` over `crates/tools/mesh-edit`.
+`Viewport::set_native_section`. A model section in edit mode also opens
+the model editor window (`ui/model_edit.rs`, [model-editor.md](model-editor.md)).
+The logic lives in `crates/tools/geometry-edit` over `crates/tools/mesh-edit`.
 
 ## Code
 

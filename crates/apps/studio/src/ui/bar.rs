@@ -65,6 +65,7 @@ pub(super) fn draw(
         .position(pos, Condition::Always)
         .size([width, bar_height], Condition::Always)
         .build(|| {
+            let _popups = theme::popup_padding(ui);
             let _font = ui.push_font(fonts.regular);
             let row = ((theme::BAR - theme::control_h()) * 0.5).round();
 
@@ -85,6 +86,7 @@ pub(super) fn draw(
             let nav_width = controls::button_width(ui, &format!("{GO_TO}{}", controls::ELLIPSIS))
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
+                + controls::menu_width(ui, GAME_TYPES)
                 + controls::menu_width(ui, "Engine")
                 + super::package_bar::width(ui, app);
             // "Update ready", "Game out of date", "Restart needed": at the
@@ -107,14 +109,14 @@ pub(super) fn draw(
                     super::frame::show_repository(app);
                 }
                 if app.session.is_open() && ui.menu_item("Map tags") {
-                    app.frame.home = false;
-                    app.frame.repository = false;
-                    app.frame.drawer = Some(crate::app::frame::Drawer::MapTags);
+                    super::frame::show_map_tags(app, false);
                 }
                 if ui.menu_item("Text") {
                     actions.push(Action::OpenText);
                 }
             }
+            ui.same_line();
+            game_types_menu(ui, app, actions);
             ui.same_line();
             if let Some(_menu) = controls::menu(ui, "Engine", "bar-engine", "Engine workspaces") {
                 if ui.menu_item("VR") {
@@ -177,6 +179,41 @@ pub(super) fn draw(
             play.session_menu(ui, app, &view, clicked);
         });
     command
+}
+
+/// The menu of the game type workspace. A game type (a variant, its
+/// rules script, a playlist of them) works on any map, so its editors
+/// open on their own, whatever level is open; a level only picks which
+/// one its game starts in (the viewport's Controls > start mode).
+pub(super) const GAME_TYPES: &str = "Game types";
+
+fn game_types_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let Some(_menu) = controls::menu(ui, GAME_TYPES, "bar-game-types", "Game variants, rules scripts and playlists, for any map") else {
+        return;
+    };
+    if ui.menu_item("Variants") {
+        open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Variants));
+    }
+    if ui.menu_item("Rules script") {
+        // The script's tab is registered before the editor opens a
+        // starter or a file.
+        if !app.rules.opened {
+            app.rules.opened = true;
+            app.sync_tool_tabs(false);
+        }
+        open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
+    }
+    if ui.menu_item("Playlists") {
+        open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Playlists));
+    }
+}
+
+/// Leave Home, the repository and the level's link for a game type editor.
+pub(super) fn open_game_types(app: &mut App, actions: &mut Vec<Action>, action: Action) {
+    app.frame.home = false;
+    app.frame.repository = false;
+    app.frame.chain.restore(None);
+    actions.push(action);
 }
 
 fn workspace_menu(ui: &Ui, app: &mut App) {

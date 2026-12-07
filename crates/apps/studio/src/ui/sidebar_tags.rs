@@ -3,19 +3,23 @@
 //! type, each group a dense table like the Hierarchy's (name, type, size,
 //! a mark when edited). Type chips and the path filter narrow it, Find uses
 //! keeps the tags that reach one, and the tags of the placements selected
-//! in the view are marked. A click opens the tag on the chain. The state is
+//! in the view are marked. While one of the map's tags is on the Bench the
+//! same list stands beside it as the Map tags column, the open tag marked.
+//! A click previews the tag in a tab, a double-click keeps the tab, and
+//! Cmd/Ctrl-click opens it in a tab beside the front one
+//! (docs/apps/studio/frame.md, "Opening tags"). The state is
 //! `app.frame.map_tags` (`app::map_tags`), which `chain.layout` sets too.
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
-use dear_imgui_rs::{Condition, ListClipper, TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui};
+use dear_imgui_rs::{Condition, ListClipper, MouseButton, TableColumnFlags, TableColumnWidth, TableFlags, TreeNodeFlags, Ui};
 use map::TagId;
 
 use super::controls;
 use crate::app::frame::Drawer;
 use crate::app::graph::Address;
 use crate::app::map_tags::{self, CLASSES, Group, MapTags, Sidebar};
-use crate::app::App;
+use crate::app::{App, Doc};
 use crate::theme;
 
 /// What the list last grouped, and for what: the document's revision and
@@ -43,9 +47,15 @@ pub(super) fn switch(ui: &Ui, app: &mut App) -> Sidebar {
     app.frame.map_tags.sidebar
 }
 
+/// The Map tags column's width beside a tag on the Bench, points.
+pub(super) const COLUMN_W: f32 = 260.0;
+
 /// What a row asked for, applied once the list is drawn.
 enum Pick {
-    Open(String),
+    /// A click (a preview) or a double-click (a kept tab).
+    Open { address: String, id: TagId, keep: bool },
+    /// Cmd/Ctrl-click: a kept tab beside the front one.
+    Beside(TagId),
     Reveal(String),
     Uses(TagId),
 }
@@ -53,6 +63,26 @@ enum Pick {
 impl super::Studio {
     /// The Tags list under the switch.
     pub(super) fn sidebar_tag_list(&mut self, ui: &Ui, app: &mut App) {
+        self.map_tag_list(ui, app, false);
+    }
+
+    /// The Map tags column beside one of the open map's tags on the Bench:
+    /// its name and count, a button that hides it (Cmd+L shows it again),
+    /// then the list, the tag in front marked.
+    pub(super) fn map_tags_column(&mut self, ui: &Ui, app: &mut App) {
+        let count = app.tags.tags().len();
+        theme::group_header_reserving(ui, &format!("Map tags  {count}"), theme::control_h());
+        ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - theme::control_h());
+        if theme::icon_button(ui, theme::icon::CLOSE, "map-tags-column-hide", "Hide the map's tags (Cmd+L shows them)", false) {
+            app.frame.tags_column_hidden = true;
+        }
+        self.map_tag_list(ui, app, true);
+    }
+
+    /// The list: in the Scenario column (`fill` false) it fits a short list
+    /// and scrolls a long one above Properties; in the column it takes the
+    /// height left.
+    fn map_tag_list(&mut self, ui: &Ui, app: &mut App, fill: bool) {
         app.sync_tags();
         if let Some(error) = &app.tags.error {
             super::states::empty(ui, &format!("Tags are unavailable: {error}"));
@@ -72,14 +102,15 @@ impl super::Studio {
         }
 
         let width = ui.content_region_avail()[0];
-        theme::search(ui, "##sidebar-tags-filter", "Filter tags by path", &mut app.frame.map_tags.text, width);
-        chips(ui, app);
+        let filter = if fill { "##map-tags-column-filter" } else { "##sidebar-tags-filter" };
+        theme::search(ui, filter, "Filter tags by path", &mut app.frame.map_tags.text, width);
+        chips(ui, app, if fill { "map-tags-column" } else { "sidebar-tags" });
         if let Some(id) = app.frame.map_tags.uses_of {
             let name = app.tags.tag(id).map_or("?", |t| crate::app::tag_tree::leaf(&t.name)).to_owned();
             ui.align_text_to_frame_padding();
             controls::readout(ui, &format!("Uses of {name}"), None);
             ui.same_line();
-            if controls::ghost(ui, "Show all tags", "sidebar-tags-all") {
+            if controls::ghost(ui, "Show all tags", if fill { "map-tags-column-all" } else { "sidebar-tags-all" }) {
                 app.frame.map_tags.uses_of = None;
                 app.set_highlighted_uses(Vec::new());
             }
@@ -117,9 +148,17 @@ impl super::Studio {
         let marks = st.package_marks.as_ref().map(|(_, m)| m);
         let filtered = !app.frame.map_tags.text.trim().is_empty();
         let mut pick = None;
+        let mut hovered = None;
         let selected = !placed.is_empty() || app.session.selected().is_some();
+        // The tag on the Bench is the column's selected row.
+        let front = match app.front_doc() {
+            Some(Doc::Tag(id)) if fill => Some(id),
+            _ => None,
+        };
+        let prefix = if fill { "map-tags-column" } else { "sidebar-tags" };
+        let row_prefix = if fill { "map-tags-column-tag" } else { "sidebar-tag" };
         let doc = &app.tags;
-        bounded(ui, selected, || {
+        let body = || {
             if groups.is_empty() {
                 ui.text_disabled(if doc.tags().is_empty() { "No tags" } else { "No tags match" });
                 return;
@@ -135,7 +174,7 @@ impl super::Studio {
                 } else if Some(g.group) == first {
                     ui.set_next_item_open_with_cond(true, Condition::FirstUseEver);
                 }
-                let id = format!("sidebar-tags-{}", crate::app::kinds::group_id(g.group));
+                let id = format!("{prefix}-{}", crate::app::kinds::group_id(g.group));
                 let glyph = theme::type_glyph::tag(g.group);
                 let Some(_node) = theme::tree_node_with_glyph(ui, &id, &header, TreeNodeFlags::empty(), Some(glyph)) else {
                     continue;
@@ -156,18 +195,31 @@ impl super::Studio {
                     ui.table_next_column();
                     let clicked = super::outliner::instance_row(
                         ui,
-                        &format!("sidebar-tag-{:08x}", t.id.0),
+                        &format!("{row_prefix}-{:08x}", t.id.0),
                         leaf,
                         mark,
                         !writable && mark.is_none(),
-                        placed.contains(&t.id),
+                        placed.contains(&t.id) || front == Some(t.id),
                     );
                     if ui.is_item_hovered() {
-                        app.frame.hovered = Address::parse(&address).ok();
-                        ui.set_item_tooltip(format!("{} · {} · {size}", t.name, t.group_label()));
+                        hovered = Address::parse(&address).ok();
+                        ui.set_item_tooltip(format!(
+                            "{} · {} · {size} · click previews, double-click keeps",
+                            t.name,
+                            t.group_label()
+                        ));
                     }
                     if clicked {
-                        pick = Some(Pick::Open(address.clone()));
+                        let io = ui.io();
+                        pick = Some(if io.key_ctrl() || io.key_super() {
+                            Pick::Beside(t.id)
+                        } else {
+                            Pick::Open {
+                                address: address.clone(),
+                                id: t.id,
+                                keep: ui.is_mouse_double_clicked(MouseButton::Left),
+                            }
+                        });
                     }
                     if let Some(_menu) = ui.begin_popup_context_item() {
                         if ui.menu_item("Copy path") {
@@ -186,12 +238,31 @@ impl super::Studio {
                     ui.text_disabled(&size);
                 }
             }
-        });
+        };
+        if fill {
+            theme::panel_body(ui, "##map-tags-column", body);
+        } else {
+            bounded(ui, selected, body);
+        }
+        if hovered.is_some() {
+            app.frame.hovered = hovered;
+        }
 
         match pick {
-            Some(Pick::Open(address)) => {
+            Some(Pick::Open { address, id, keep }) => {
+                // A single click previews; a double-click keeps the tab the
+                // first click opened, or opens it kept.
+                if keep {
+                    app.pin_doc(Doc::Tag(id));
+                    app.frame.tab_open = crate::app::frame::TabOpen::Keep;
+                } else {
+                    app.frame.tab_open = crate::app::frame::TabOpen::Preview;
+                }
                 let map = crate::app::places::here_map(app);
                 super::library::open_fields(app, &address, map.as_deref());
+            }
+            Some(Pick::Beside(id)) => {
+                app.open_tag_beside(id);
             }
             Some(Pick::Reveal(address)) => {
                 if let Ok(a) = Address::parse(&address) {
@@ -215,7 +286,7 @@ impl super::Studio {
 
 /// The type chips: All, then each common type the map holds (or that is
 /// on), wrapped to the sidebar's width.
-fn chips(ui: &Ui, app: &mut App) {
+fn chips(ui: &Ui, app: &mut App, prefix: &str) {
     const GAP: f32 = 4.0;
     let present: HashSet<map::FourCC> = app.tags.tags().iter().map(|t| t.group).collect();
     let held: Vec<&'static map_tags::Class> = CLASSES
@@ -225,7 +296,7 @@ fn chips(ui: &Ui, app: &mut App) {
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
     let view = &mut app.frame.map_tags;
     let mut click = None;
-    if controls::filter_chip(ui, None, "All", "sidebar-tags-type-all", view.classes.is_empty()) {
+    if controls::filter_chip(ui, None, "All", &format!("{prefix}-type-all"), view.classes.is_empty()) {
         click = Some(None);
     }
     for c in held {
@@ -234,7 +305,7 @@ fn chips(ui: &Ui, app: &mut App) {
         if ui.item_rect_max()[0] + GAP + w <= right {
             ui.same_line_with_spacing(0.0, GAP);
         }
-        if controls::filter_chip(ui, Some(glyph), c.label, &format!("sidebar-tags-type-{}", c.id), view.classes.contains(c.id)) {
+        if controls::filter_chip(ui, Some(glyph), c.label, &format!("{prefix}-type-{}", c.id), view.classes.contains(c.id)) {
             click = Some(Some(c.id));
         }
     }

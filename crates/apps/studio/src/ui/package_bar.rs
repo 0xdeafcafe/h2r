@@ -144,7 +144,7 @@ fn stack(ui: &Ui, app: &mut App, ask: &mut Option<Ask>) {
         let mut on = r.on;
         let locked = r.always_on;
         let disabled = ui.begin_disabled_with_cond(locked);
-        if theme::checkbox(ui, &"##on", &mut on) {
+        if theme::checkbox(ui, "##on", &mut on) {
             *ask = Some(Ask::Toggle(r.id.clone(), on));
         }
         drop(disabled);

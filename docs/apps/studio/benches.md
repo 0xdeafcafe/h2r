@@ -543,7 +543,7 @@ cloud values as live dials with **Save to map…** for the clouds
 
 | API | Methods |
 |---|---|
-| Have | `view.lighting`, `view.layers`, `tag.set`, `scenario.add`, `scenario.set`, `world.move`, `clouds.params`, `clouds.set`, `clouds.save`, `light.params`, `light.set`, `light.sets`, `light.view`, `light.inspect`; `h2 lighting` (`--all`, `split`, `bake`); the game's `sim.lights`, `render.lights.mask`, `render.toggle`, `render.param` (with `clouds.*`), `render.clouds`, `render.stats`, `profile.gpu`, `render.capture` |
+| Have | `view.lighting`, `view.layers`, `tag.set`, `scenario.add`, `scenario.set`, `world.move`, `clouds.params`, `clouds.set`, `clouds.save`, `light.params`, `light.set`, `light.sets`, `light.view`, `light.inspect`, `env.get`, `env.set`; `h2 lighting` (`--all`, `split`, `bake`); the game's `sim.lights`, `render.lights.mask`, `render.toggle`, `render.param` (with `clouds.*`), `render.clouds`, `render.stats`, `profile.gpu`, `render.capture` |
 | Add to Studio | `light.sources`, `light.sun.set`, `light.view`, `light.bake`, `light.bake.status`, `light.bake.accept` |
 | Add to the game | `lightmap.swap {bsp, pages}`: a bake's pages without a reload |
 

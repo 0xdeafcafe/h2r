@@ -70,23 +70,6 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     }
 }
 
-/// The Game panel's Forge entry: a button that starts the own game in
-/// Forge on the open map (`h2 play --editor --forge`, with the open Forge
-/// document as its map variant when it is one of that map). The Game
-/// panel's mode choice calls it; the request it gives goes on
-/// `app.pairing.requests`.
-pub fn forge_entry(ui: &Ui, view: &crate::play::LinkView) -> Option<crate::play::pair::Request> {
-    let running = view.own.as_ref().is_some_and(|o| o.forge);
-    let label = if running { "Restart in Forge" } else { "Forge" };
-    let clicked = ui.button(format!("{} {label}##game-forge", icon::MAP));
-    ui.set_item_tooltip(if view.can_play {
-        "Start the own game in Forge on the open map; the open Forge document drives it"
-    } else {
-        "Open a map first, and wait for the game link and any playtest to finish"
-    });
-    (clicked && view.can_play).then_some(crate::play::pair::Request::StartOwnForge)
-}
-
 /// The window, when the front document is a Forge map variant.
 pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Action>) {
     if app.front_doc() != Some(Doc::Forge) || app.tool != app.doc_tool(Doc::Forge) {

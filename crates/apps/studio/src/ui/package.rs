@@ -164,7 +164,7 @@ pub(super) fn window(
         let local = read["editable"] == true;
         if local {
             let mut on = enabled;
-            if theme::checkbox(ui, &"Enabled", &mut on) {
+            if theme::checkbox(ui, "Enabled", &mut on) {
                 command(actions, m::PACKAGE_ENABLE, json!({"id": id, "on": on}));
             }
             ui.same_line();

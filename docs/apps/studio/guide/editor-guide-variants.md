@@ -9,8 +9,12 @@ Sections 5 and 6 of the editor guide: game variants, game type scripts, and the 
 A game variant is a set of game settings: the game type (Slayer, CTF and
 so on), its name, and options like the score to win, the time limit and
 the weapons. The game ships with built-in variants, and you can save your
-own. Open the tool from the command bar (`Open editor: Game variants`),
-or open a script item from the Browser's **Game types** kind.
+own. A variant works on any map, so the tool is a workspace of its own,
+not part of a level: open it from the bar's **Game types** menu
+(**Variants**, **Rules script**, **Playlists**), from **Game Types** on
+Home, from the command bar (`Open editor: Game variants`), or open a
+script item from the Browser's **Game types** kind. A level only picks
+the mode its game starts in, under the viewport's **Controls**.
 
 ![The Game variants tool with the built-in Swords variant open: the Variants list on the left, its settings in the middle, and its changes from the Slayer defaults on the right](../../../images/editor/variants-builtin.jpg)
 

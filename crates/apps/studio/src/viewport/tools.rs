@@ -230,11 +230,12 @@ impl ViewportView {
             self.mesh_input(app, target, surface, pointer, press, actions);
             return;
         }
-        // The geometry mode: the pointer picks the BSP area under it, not
-        // a placement (viewport/bsp_area.rs).
+        // The geometry mode, or the level editor's BSP tab: the pointer
+        // picks the BSP area under it, not a placement
+        // (viewport/bsp_area.rs).
         if !self.tool_armed()
             && surface == GizmoSurface::Viewport
-            && app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry
+            && (app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry || super::bsp_area::bsp_tab(app))
         {
             self.area_input(app, pointer, press, actions);
             return;

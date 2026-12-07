@@ -22,6 +22,14 @@
 //!   offset from the source point to the stroke's first stamp.
 //! - **Turns** ([`Turn`]) move the pixels of a rectangle by a flip or a
 //!   quarter turn without resampling; a quarter turn needs a square.
+//! - **The selection** moves or copies its pixels within a layer
+//!   ([`BitmapOp::Move`]); a copied block pastes as an
+//!   [`BitmapOp::Import`] of the part that lands ([`paste`]).
+//! - **Preview.** [`Bitmap::preview`] performs a one-shot op on a copy of
+//!   its layer (sharing the untouched tiles), for the window's live
+//!   preview of an adjustment; nothing is recorded.
+//! - **View** ([`View`], [`mip`], [`seams`]): a channel, a mip of the
+//!   chain and the tiled preview's wrap, for the canvas; nothing edits.
 //! - **Dirty rectangles.** Every edit, undo and redo adds the pixels it
 //!   touched to a per-layer log ([`Bitmap::take_dirty`]) and reports them
 //!   as [`Applied`] with the tiles they overlap. The live preview uploads
@@ -40,9 +48,11 @@ mod fill;
 mod png_io;
 mod rect;
 mod resample;
+mod select;
 mod transform;
+mod view;
 
-pub use adjust::{Adjust, apply as apply_adjust};
+pub use adjust::{Adjust, MAX_RADIUS, apply as apply_adjust, box_blur};
 pub use bitmap::{Applied, Bitmap, BitmapOp, Dirty, Layer, LayerId, UNDO_LIMIT, paint_canvas};
 pub use brush::{Brush, Stroke, paint, stamp, stamp_with};
 pub use canvas::{Canvas, MAX_SIZE, TILE, check_size};
@@ -52,4 +62,6 @@ pub use fill::{fill_rect, flood};
 pub use png_io::{decode_png, encode_png};
 pub use rect::Rect;
 pub use resample::resample;
+pub use select::{crop, move_pixels, paste, place};
 pub use transform::{Channel, Turn, copy_channel, turn};
+pub use view::{Seams, View, mip, mip_levels, seams, tiled_pixel, wrap};

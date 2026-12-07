@@ -18,23 +18,23 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Go to…** (Cmd+K), **Workspace**, **Content**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Global bar | global | **Go to…** (Cmd+K), **Workspace**, **Content**, **Game types**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
 | Documents | open editors | level, tag and tool tabs below the global bar, followed by **Open level**. A filled blue tab marks the active document |
 | Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
 | Here | the level, or the Repository | the scenario viewport, or the Content tag tree |
-| Bench | one asset | the active editor. Tag forms include a preview, fields, References and Where used |
+| Bench | one asset | the active editor. A tag of the open level stands beside the [Map tags column](#map-tags-column); tag forms include the scope chip, a preview, Links and the fields |
 | Drawer | global and open map | Library, Map tags, Patches, Problems, Generate, Console |
 
 ## The window
 
 ```text
  +-------------------------------------+-------------------------------------+
- | Go to…    Workspace ▾    Content ▾    Engine ▾                Game ▾       |
+ | Go to…  Workspace ▾  Content ▾  Game types ▾  Engine ▾        Game ▾       |
  | ascension    Open level ▾                                                 |
  +-------------------------------------+-------------------------------------+
- | World      More ▾  Camera ▾  View ▾ | Scenario Cine Anim HUD Types  »    |
+ | World      More ▾  Camera ▾  View ▾ | Scenario Cine Anim HUD Bitmaps  »  |
  |                                     +-------------------------------------+
- |          Scenario viewport          | Overview ▾                          |
+ |          Scenario viewport          | Overview Playtest Light Scripts  »  |
  |                                     | Level size · BSPs · faces           |
  |                                     | Scripts · cinematics                |
  |                                     | Hierarchy | Tags                    |
@@ -86,10 +86,14 @@ stack use the full work area. The Drawer uses the space above its row when it is
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
-**Content → Map tags** opens the tags used by the current map. **Content →
-Tag Repository** opens the global browser while the map stays open. Use
-**Workspace → Return to map** to go back to the scenario. Cmd+L opens or
-closes the map tag list in the map workspace and the Library elsewhere.
+**Content → Map tags** shows the tags of the current map in the sidebar:
+the Map tags column beside a tag on the Bench, else the Scenario column's
+**Tags** list ([Level sidebar](#level-sidebar), `ui::frame::show_map_tags`).
+**Content → Tag Repository** opens the global browser while the map stays
+open. Use **Workspace → Return to map** to go back to the scenario. In the
+map workspace Cmd+L shows or hides the Map tags column beside a tag, and
+switches the Scenario column between **Tags** and **Hierarchy** elsewhere;
+outside a map it opens or closes the Library.
 
 The chain and the app stay in step (`App::sync_bench`, once a frame): one
 placement picked in Here is a hop to `place:` from Here; clearing the pick
@@ -130,7 +134,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Global bar | **Go to…**, **Workspace**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits |
 | Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the level, tag and tool tabs, with **Documents** if they overflow. **Open level** stays accessible before any document is open |
-| Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit in a separate row. Tag identity and metadata appear in the form |
+| Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit at the right of the name row and open popovers. A tag's name row carries its type and scope chips; its path and size are the sheet's path row |
 | Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
 | Folded rows | one tag placed many times is one placement row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
@@ -235,9 +239,7 @@ in the session.
 **»** opens the tabs that do not fit, in order. It carries the blue
 underline when the active editor is in the menu. Escape closes the menu.
 
-In **Scenario**, the view picker below the tabs starts at **Overview**.
-It opens the additional views available for the scenario, including
-**Playtest** and **Scripts**, or for the selected placement.
+In **Scenario**, a second tab row lists the level's views with their glyphs (`lens_row`): **Overview**, **Playtest**, **Light** (light, sky and atmosphere), **Scripts**, **Fields**, **Bytes**, **Live**, **Patches**, or the placement's own. The shown view has the neutral underline; **»** lists those that do not fit.
 
 | Tab | In the column |
 |---|---|
@@ -245,7 +247,6 @@ It opens the additional views available for the scenario, including
 | Cine | Cinematics. Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
 | Anim | Animations. Choose a level animation graph to inspect its clips and edit the pose |
 | HUD | The level’s HUD definitions and widgets, preview and property editor |
-| Types | Game types. The level’s start mode, variant library and settings, and the rules script editor |
 | Bitmaps | Filter the level’s bitmap tags by path, read dimensions and format, and hover for a thumbnail. Select an image for its canvas and settings |
 | Models | Level models and render models, placement and reference counts for the selection, preview and editable mesh sections |
 | BSP | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
@@ -262,13 +263,40 @@ tag the open map holds, as the **Map tags** drawer lists them.
 | Chips | **All**, then each common type the map holds: Bitmap, Model, Shader, Biped, Weapon, Vehicle, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision, Structure. Chips are multi-select; none on is All |
 | Filter | Every word must be in the tag's path, either slash |
 | Row | The path's last part, the group code, the size. **Edited** follows the name for a tag changed in this session or in a package. A read-only tag's name is dim. Hover shows the full path, type and size |
-| Click | Opens the tag's fields on the chain (`chain.open`), as the drawer does |
+| Click | Opens the tag's fields on the chain (`chain.open`) in the preview tab ([Opening tags](#opening-tags)); a double-click keeps the tab, Cmd/Ctrl-click opens a tab beside the front one |
 | Right-click | **Copy path**, **Reveal in Library** (opens the Library drawer at the tag), **Find uses** |
 | Find uses | Lists only the tags that reach the tag (`tag_api::uses`) and outlines the placements that use it in the viewport. **Show all tags** ends it |
 | Selection | The tags of the placements selected in the view are marked, and their groups open |
 
 `chain.layout {sidebar, tags}` sets the switch and the filters, and answers
 the groups ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
+
+### Map tags column
+
+While a tag of the open level (not its scenario) is on the Bench, the same
+list stands at the Bench's left, 260 points wide (`ui/sidebar_tags.rs`
+`map_tags_column`, the window `bench-map-tags`): **Map tags** and the count,
+the path filter, the type chips and the groups, sharing the Tags list's
+filters. The tag in front is its selected row. The column shows while the
+Bench keeps 420 points beside it; its close button or Cmd+L hides it, and
+Cmd+L or **Content → Map tags** shows it again.
+
+### Opening tags
+
+A tag of the open map opens in a document tab (`app/shell.rs`), as in
+VS Code:
+
+| Gesture | Tab |
+|---|---|
+| Click in a tag list (the Tags list, the Map tags column, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
+| Double-click, **Keep open** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
+| Cmd/Ctrl-click | A kept tab just after the front one; the front stays (`App::open_tag_beside`) |
+
+Several tags open as several tabs. A tag's tab carries its type glyph and its
+scope chip, **This map** or **All maps** (`App::tab_scope`), the scope its
+bench edits with ([tag-editing.md](tag-editing.md#the-tag-sheet)). `shell.tabs`
+answers `preview` and `scope` per tag tab, and `shell.open {tag, preview}`
+opens a tag in the preview tab ([agent-api.md](agent-api/agent-api.md)).
 
 Raw Halo 1 maps open as read-only references. Their tabs list the source
 placements and assets available for that job. Shared bitmap data and BSPs
@@ -292,13 +320,13 @@ The global bar shares the canvas colour. The viewport toolbar shares the pane co
 
 | Size | Value |
 |---|---|
-| Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. Wrapped text goes through `theme::paragraph` at a pitch of 1.45 times its size (19 for 13 pt, 17 for 12 pt) |
-| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts), 20 (Home's cards), 22 (an empty state's tile); one glyph per meaning in `theme::icon` |
+| Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
+| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
-| Radius | square controls, tabs, checkboxes, wells, popups, list highlights, scrollbars and panes |
+| Radius | 4 controls, tabs, chips, wells, child wells and the focus ring (`CONTROL_R`), 3 checkboxes and slider grabs, 6 popups, menus, combo lists and tooltips (`POPUP_R`), 5 scrollbars; panes and full-width list rows stay square |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
 | Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
-| Other spacing | popup [6, 6], compact table cells [5, 2] |
+| Other spacing | every popup, menu, combo list, context menu and tooltip [10, 8] (`POPUP_PADDING`), compact table cells [5, 2] |
 
 Two densities, chosen by the surface and never by a setting.
 `theme::density(ui, Density::Compact)` returns a guard that pushes the
@@ -308,7 +336,7 @@ placement inspector), the Library's tag tree and results, tables and the
 Problems list are compact; bars, panels, popups, dialogs and settings are
 comfortable.
 
-Wells have a 1 pt border. Keyboard focus draws a 1 pt accent outline inside the control.
+Wells and raised controls have a 1 pt border that brightens under the pointer; focus is a 2 pt accent outline inside the control ([control states](design-standards.md#control-states)). A bar that pushes its own padding gives it back to its popups and tooltips (`theme::popup_padding`), and `theme::float_shadows` shades every floating surface after the frame's last window.
 
 The terminal font is JetBrains Mono, which draws box drawing, blocks,
 arrows and geometric shapes, with the Symbols Nerd Font cut merged in for
@@ -319,17 +347,18 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 
 | Primitive | Look |
 |---|---|
-| `button` | `Primary` uses Medium text, `Secondary` is raised, `Ghost` is a toolbar verb, `Danger` names a destructive action |
+| `button` | `Primary` is the brighter raised face with Medium text, `Secondary` and `Danger` are raised and bordered, `Ghost` is a bare toolbar verb |
 | `icon_button` | `control_h` square, dim glyph at rest, bright glyph on a grey fill when selected |
-| `combo`, `field_button` | raised (a combo also bordered), text left at 8, a chevron at the right edge less 12; no arrow square. A combo's name is its preview (`All types`) |
-| `checkbox` | a 16 pt box, a dark tick on a bright fill when on, the label 8 after |
+| `combo`, `field_button` | raised and bordered, text left at 8, a chevron at the right edge less 12; no arrow square. An open combo keeps its bright border. A combo's name is its preview (`All types`) |
+| `checkbox` | a 16 pt box, a dark tick on a bright fill when on (brighter under the pointer, darker held), the label 8 after |
+| `paint_face` | the one surface painter of every custom control: `Face::Bare`, `Raised`, `Primary` or `Well` in its `Press` state |
 | `search` | the well with the search glyph, a ghost × while it has text |
 | `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |
 | `tree_node`, `tree_row`, `fold`, `fold_count` | a chevron in a 16 pt gutter, the label at gutter + 4; hover and selection lifts |
 | `group_header` | SemiBold text, then a hairline to the right edge |
 | `empty_state`, `empty_state_action` | centred in the pane: a faint glyph, the title, a dim hint wrapped at 280, one secondary button; no card |
-| `kv`, `kv_link`, `key_hint`, `plate_text` | label and value rows; key caps; caption text on a scrim over the viewport |
-| `popup_style` | the popup fill, the strong border and the popup padding, pushed around a popup's Begin |
+| `kv`, `kv_link`, `key_hint` | label and value rows; key caps |
+| `popup_style` | the popup fill, the strong border, `POPUP_R` and `POPUP_PADDING`, pushed around a popup's Begin |
 
 Breadcrumbs and toolbar menus sit directly on their surface and gain a
 fill on hover. Property values have their own surface inside the inspector.
@@ -367,9 +396,9 @@ opens a result's folders and selects it. Bitmap and model previews are
 available from a result and at the top of the tag form.
 
 A tag opens in its field form, with a route into the dedicated editor for
-supported types. References and Where used expand inside the form. When a shared tag is
-opened for editing, choose the scenario or all maps that use it before
-changing fields.
+supported types. Links sits beside the form. The fields are editable at
+once; the scope chip in the Bench head says whether edits go to this map or
+to every map that uses the tag, and a click switches it.
 
 **Content → Text** searches **Localized strings** in the open or browsed map
 using `strings.list`. Choose a language and click a result to copy its text.
@@ -394,8 +423,8 @@ Here on the Repository and the Drawer's first tab (**Library**, Cmd+L).
 A tag's data lives in its Bench: the Fields lens (the header with its path, the
 export and import bar, the fields and a **Resources** list), the Bytes lens (the
 selected row's details, its element's bytes and the **Data and resources**
-fold with each data and raw resource's size) and, in the inspector, the
-**About this tag** fold (map, path, size, **Uses** and **Used by**). There is
+fold with each data and raw resource's size) and, in the sheet, the path row
+(path, size) and **Links** (**Uses** and **Used by** with their fields). There is
 no panel of tags by type and none of data and bytes (`Panel::Tags` and
 `Panel::Bytes` are gone with their window ids `tags` and `tag-bytes`; the Bytes
 lens is the window `bench-bytes`).
@@ -513,10 +542,13 @@ the open level (its palettes, object names and the Cinematics tool's rows),
 The Links column's edges are the table in the agent API's "The test,
 read-only" ([agent-api-workspace.md](agent-api/agent-api-workspace.md#the-test-read-only)).
 `library.list` offers `place` on a row the open level holds and `bring` on one
-it lacks; neither acts yet. The edit strip of a tag offers **New from this** and
-**Bring into** (`ui/bring.rs`): a path or a donor map, **Count**, which lists
-the closure each map would get and what blocks it, and **Write**, offered only
-when nothing blocks it (`tag.new_from`, `tag.take`). The Live
+it lacks; neither acts yet. A tag's Bench head offers **New from this** and
+**Bring into** (`ui/bring.rs`), two buttons that each open a popover: a path or
+a donor map, **Count**, which counts the closure each map would get and what
+blocks it, and **Write**, offered only when nothing blocks it (`tag.new_from`,
+`tag.take`). The count reads as one status line (**Ready to write**, or the
+first blocker), the whole count on hover; a write's result is a status-bar
+line. The head keeps its two rows. The Live
 lens has no acts either, and names what the stream lacks (an AI state, a
 bitmap's binding, a sound's instances) as a method the game's agent API would
 need.

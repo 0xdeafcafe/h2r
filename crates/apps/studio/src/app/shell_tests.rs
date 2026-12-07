@@ -192,6 +192,51 @@ fn the_scenario_tag_opens_as_the_maps_tab() {
     );
 }
 
+/// A tag list's single click previews: the next preview takes the same
+/// tab, an edit or opening it kept keeps it, and a Cmd-click opens a kept
+/// tab beside the front one without moving the front
+/// (docs/apps/studio/frame.md, "Opening tags").
+#[test]
+fn a_preview_tab_is_replaced_until_it_is_kept() {
+    let t = Temp::new("preview");
+    let mut app = app(&t.0);
+    let (weap, kit) = (Doc::Tag(weap_id()), Doc::Tag(kit_id()));
+    let preview = |app: &mut App, doc: Doc| {
+        app.frame.tab_open = crate::app::frame::TabOpen::Preview;
+        app.dispatch(Action::OpenDoc(doc));
+    };
+    let previews = |app: &App| -> Vec<bool> { app.tabs().iter().map(|t| t.preview).collect() };
+    preview(&mut app, weap);
+    assert_eq!(docs(&app), [Doc::Map, weap]);
+    assert_eq!(previews(&app), [false, true]);
+    assert_eq!(app.frame.tab_open, crate::app::frame::TabOpen::Keep, "the ask is used once");
+    preview(&mut app, kit);
+    assert_eq!(docs(&app), [Doc::Map, kit], "the kit takes the weapon's preview tab");
+    assert_eq!(app.front_doc(), Some(kit));
+    // Opened again without the ask, the tag is kept.
+    app.dispatch(Action::OpenDoc(kit));
+    assert_eq!(previews(&app), [false, false]);
+    preview(&mut app, weap);
+    assert_eq!(docs(&app), [Doc::Map, kit, weap]);
+    // An edit keeps it.
+    set(&mut app, weap_id(), "speed", json!(4.0));
+    app.sync_tabs();
+    assert_eq!(previews(&app), [false, false, false]);
+    let here = app.loaded_map().expect("a map is open").to_owned();
+    assert_eq!(app.tab_scope(weap), Some(crate::app::frame::Scope::Level(here)));
+    assert_eq!(app.tab_scope(Doc::Map), None);
+
+    // Beside: after the front tab, the front stays.
+    app.dispatch(Action::CloseDoc(kit));
+    app.dispatch(Action::FocusDoc(Doc::Map));
+    assert!(app.open_tag_beside(kit_id()));
+    assert_eq!(docs(&app), [Doc::Map, kit, weap]);
+    assert_eq!(app.front_doc(), Some(Doc::Map));
+    assert_eq!(previews(&app), [false, false, false]);
+    let json = app.tab_json(&app.tabs()[1].clone());
+    assert_eq!((json["preview"].clone(), json["scope"].clone()), (json!(false), json!("map")));
+}
+
 /// A tag tab closes and its edits stay the map's (reopened, its stack is
 /// there); the map's tab asks about unsaved edits first, and closing it
 /// closes its tags' tabs.

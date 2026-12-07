@@ -2,6 +2,7 @@
 
 Status: Built. Tested on a fake game; not yet tuned against a running one.
 Code: `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save`, `plan_save_light`, `plan_save_all`, `write`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
+Code (Environment): `crates/apps/studio/src/ui/light_env.rs` (`draw`), `crates/apps/studio/src/app/environment.rs` (`EnvDoc`, `EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`), the day's shape in `crates/engine/native-render/src/sun_cycle.rs` (`pose`, `hour_at`). Tests: `app::environment::tests`, `api::tests::env_tests`, `native_render::sun_cycle::tests`.
 Switch: none.
 
 The level's **Light** lens at Here tunes the paired game's look by eye: the
@@ -15,9 +16,11 @@ Studio and the paired game reloads them without a map reload, and
 
 ## How it works
 
-Open a level, then pick **Light** in the Bench's lens tabs (Playtest, Light,
-Cinematics, Scripts, Live). The power rows come first (Quick, A/B, Term
-view), then the groups, then the light inspector (Lights).
+Open a level, then pick **View > Light, sky & atmosphere** (Shift+Cmd+L,
+also in the command bar), or **Light** in the Bench's lens tabs (Playtest,
+Light, Cinematics, Scripts, Live). The Environment section comes first, then Bake
+and Recipe, the power rows (Quick, A/B, Term view), the groups, and the
+light inspector (Lights).
 
 | Group | Parameters | Control |
 |---|---|---|
@@ -36,6 +39,57 @@ cloud set sent ──> render.clouds again 250 ms later (Save waits for it)
 
 A list answer that was sent before a set keeps the set's row until the set's
 own answer arrives (`Engine::param_answered`).
+
+## Environment
+
+The map's time of day and how its sun moves, in one place, with a level
+open or a game paired. It shows with no game too: the cycle type and a save
+need none.
+
+```text
+ Environment                      ascension · saved
+ [ Static | Cycle | Scripted ]
+ |00:00 ░░░░░06:00▒▒▒▒▒▒12:00▒▒▒▒▒▒18:00░░░░░|   timeline, 0-24 h, drag
+ Sunrise  Noon  Sunset  Night  [Sky's own]       presets (Static: the sky's sun)
+ Day length ──●── 24.0 min                       Cycle only
+ Sun strength ──●── 1.00
+ ┌ 17:30 · azimuth 172° · elevation 3° ──────┐   sun path: elevation over the
+ │        .-'''-.                             │   day, horizon, the sun now
+ │──────.'───────'.─────────── horizon ───────│
+ └────────────────────────────────────────────┘
+ [Save environment]  Revert
+ ▸ Sky & atmosphere  ▸ Clouds  ▸ Fog & volumetrics  ▸ Lightmaps  ▸ Dynamic lights
+```
+
+| Cycle type | Saved | On the game |
+|---|---|---|
+| Static (retail) | `hour`, or none: the sky's own sun | `sun.time` at the hour on the map's world, `sun.time.speed` 0; on a game without `sun.time`, the Sun strip's `render.sun` pose of the hour (`sun_cycle::pose`); none: `sun.time` NaN and `reset` |
+| Cycle | `period_minutes`, `start_hour` | `sun.time` at the start hour, then `sun.time.speed` = 24 / (minutes × 60) clock hours a game second (`environment::speed_of`); the game walks the day on its world ([agent-api-render-passes.md](../../extensions/agent/agent-api-render-passes.md)) |
+| Scripted | the type alone | `sun.time.speed` back to 0; the sun is the map's script's (`sun_set`, `sun_sweep`, [haloscript.md](../../formats/hs/haloscript.md)) |
+
+The day's shape is the game's: sunrise 06:00 at yaw 0, noon overhead at
+yaw 90, sunset 18:00 at yaw 180, night below the horizon with the sun's
+light faded to 0. Between 06:00 and 18:00 the timeline is the Sun strip's
+time slider at `(hour - 6) / 12`. `strength` multiplies the day's light
+(the Sun strip's scale). A change goes on the game at once, under Lighting
+Dynamic, which a change chooses. Under Cycle the timeline's marker runs
+with Studio's clock from when the cycle was put on the game; the game's
+own hour is `render.sun`'s `cycle.hour`. **Cycle** is off, with the reason,
+on a game that lists no `sun.time.speed`.
+
+The sub-panels gather the game's own dials by name (`environment::PANELS`)
+and draw them as the groups below do: Sky & atmosphere (`sky.*`, `atmo.*`,
+`haze.*`), Clouds (`clouds.*`), Fog & volumetrics (`vol.*`, `fog.*`,
+`rays.*`, `shafts.*`), Lightmaps (`lightmap.*`, and **Rebake needed** from
+the Recipe), Dynamic lights (the live count from `sim.lights` and **Pick at
+centre** for the inspector). A panel whose dials the game does not list
+says so.
+
+**Save environment** keeps the draft for the map through one trait,
+`environment::EnvironmentStore`, which one function picks
+(`environment::store`). The store in use is a JSON file a map,
+`<data root>/environment/<map>.json`; the `atmosphere` tag takes its place
+by a new store and that one function. **Revert** puts the saved one back.
 
 ## Bake
 
@@ -179,8 +233,8 @@ answer ──> strongest light ──> sim.lights again ──> match by positio
 
 ## Interfaces
 
-`light.params`, `light.set`, `clouds.save`, `light.sets`, `light.view`
-and `light.inspect` in
+`light.params`, `light.set`, `clouds.save`, `light.sets`, `light.view`,
+`light.inspect`, `env.get` and `env.set` in
 [agent-api-workspace.md](agent-api/agent-api-workspace.md). The game's
 `render.param` and `render.clouds`
 ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live"),
@@ -204,7 +258,7 @@ and `render.pick {lights: true}`
 | Not saved | the sun, lightmap and bounce values: no package holds them yet |
 | One bake | a second Bake or `lighting.bake` is refused while one runs |
 | Reload | the active BSP only: a BSP the game is not drawing reads its bundle at its own next load |
-| Not saved to a package | the sun, lightmap and bounce values; a named dial set keeps them per map in Studio's data root (A/B) |
+| Not saved to a package | the sun, lightmap and bounce values; a named dial set keeps them per map in Studio's data root (A/B); the time of day and cycle type are the Environment store's |
 
 ## Not verified
 

@@ -1,130 +1,87 @@
-//! The inspector's About this tag section: the map, path, references and
-//! referrers of the open tag.
-use dear_imgui_rs::Ui;
+//! The tag sheet's links in the shown map: what the open tag uses and what
+//! uses it, each with the field the link goes through, read from the map's
+//! reference graph (`app::disc_search`). The sheet's Links section draws
+//! them (`tags::links`).
 use map::TagId;
 
-use crate::app::disc::DiscAction;
-use crate::app::disc_search::Relations;
-use crate::app::{Action, App};
-use crate::theme;
+use crate::app::App;
+use crate::app::disc_search::Reference;
 
-use super::clipped_rows;
-
-fn shown_map(app: &App) -> Option<&str> {
-    app.shown_map_name()
+/// A link of the open tag: the tag at its other end and the field it goes
+/// through.
+pub(super) struct DiscLink {
+    pub map: String,
+    pub tag: u32,
+    pub name: String,
+    pub group: String,
+    /// The field path in the tag that holds the reference.
+    pub field: String,
+    /// The field to focus when the link opens its source, if it can be.
+    pub focus: Option<String>,
 }
+
+/// The graph's answer for the open tag.
+pub(super) enum DiscLinks<'a> {
+    /// The tag is not in the reference index (no map shown, or not yet listed).
+    Unknown,
+    /// The map's graph is being read: maps done of the total.
+    Scanning(usize, usize),
+    Failed(String),
+    Ready { uses: &'a [DiscLink], used_by: &'a [DiscLink], incomplete: bool },
+}
+
+type Read = Result<(Vec<DiscLink>, Vec<DiscLink>, bool), String>;
 
 #[derive(Default)]
 pub(super) struct Browser {
-    /// Reverse links can require a complete walk of a map.
-    links: Option<(u64, usize, Result<Relations, String>)>,
-}
-
-fn scanning(ui: &Ui, done: usize, total: usize) {
-    ui.text_disabled(format!("Reading references · {done} of {total} maps"));
-}
-
-fn action(actions: &mut Vec<Action>, a: DiscAction) {
-    actions.push(Action::Disc(a));
-}
-
-fn open(actions: &mut Vec<Action>, map: &str, tag: u32, field: Option<String>) {
-    action(
-        actions,
-        DiscAction::Open {
-            map: map.to_owned(),
-            tag: TagId(tag),
-            field,
-        },
-    );
-}
-
-pub(super) fn chip(ui: &Ui, text: &str) {
-    let [x, y] = ui.cursor_screen_pos();
-    let [w, h] = ui.calc_text_size(text);
-    let draw = ui.get_window_draw_list();
-    draw.add_rect([x, y], [x + w + 8.0, y + h], theme::BAR_BG)
-        .rounding(3.0)
-        .filled(true)
-        .build();
-    draw.add_text([x + 4.0, y], theme::DIM, text);
-    ui.dummy([w + 8.0, h]);
+    /// Reverse links can require a complete walk of a map: kept by the
+    /// index generation and the tag's row.
+    links: Option<(u64, usize, Read)>,
 }
 
 impl Browser {
-    pub(super) fn about(&mut self, ui: &Ui, app: &App, tag: TagId, actions: &mut Vec<Action>) {
-        if !theme::fold(ui, "About this tag", false) {
-            return;
-        }
-        let Some(map) = shown_map(app) else { return };
+    /// The open tag's links in the shown map, read once per index
+    /// generation.
+    pub(super) fn links(&mut self, app: &App, tag: TagId) -> DiscLinks<'_> {
+        let Some(map) = app.shown_map_name() else { return DiscLinks::Unknown };
         let mut cache = app.disc_index.borrow_mut();
         let index = cache.index(app);
         let Some(row) = index.row_for(map, tag.0) else {
-            return;
+            return DiscLinks::Unknown;
         };
-        let t = &index.rows[row];
-        ui.text_wrapped(format!("Map: {}", t.map));
-        if let Some(e) = app.shown_tags().tag(tag) {
-            ui.text_wrapped(format!("Size: {} bytes", e.size));
-        }
-        if t.path != t.name && crate::app::tag_api::path_leaf(&t.path).is_some() {
-            ui.text_wrapped(format!("Path: {}", t.path));
-        }
-        if app.browsing().is_none()
-            && let Some(issue) = super::inspector::issues(app).tag_row(tag)
-        {
-            ui.text_wrapped(&issue.text);
-        }
         if self
             .links
             .as_ref()
             .is_none_or(|(g, n, _)| *g != index.generation || *n != row)
         {
-            let links = match index.prepare_graphs(app, &[row]) {
-                Ok(Some((done, total))) => {
-                    scanning(ui, done, total);
-                    return;
-                }
+            let read = match index.prepare_graphs(app, &[row]) {
+                Ok(Some((done, total))) => return DiscLinks::Scanning(done, total),
                 Err(why) => Err(why),
-                Ok(None) => index.references(app, row),
+                Ok(None) => index.references(app, row).map(|r| {
+                    let rows = |refs: &[Reference]| -> Vec<DiscLink> {
+                        refs.iter()
+                            .map(|l| {
+                                let t = &index.rows[l.row];
+                                DiscLink {
+                                    map: t.map.clone(),
+                                    tag: t.tag,
+                                    name: t.name.clone(),
+                                    group: t.group.clone(),
+                                    field: l.field.clone(),
+                                    focus: l.focus().map(str::to_owned),
+                                }
+                            })
+                            .collect()
+                    };
+                    (rows(&r.uses), rows(&r.used_by), r.incomplete)
+                }),
             };
-            self.links = Some((index.generation, row, links));
+            self.links = Some((index.generation, row, read));
         }
-        match &self.links.as_ref().unwrap().2 {
-            Err(why) => crate::ui::states::failed(ui, "The references could not be read", why),
-            Ok(links) => {
-                if links.incomplete {
-                    ui.text_disabled("Reference scan incomplete.");
-                }
-                for (label, refs, incoming) in [
-                    ("Used by", &links.used_by, true),
-                    ("Uses", &links.uses, false),
-                ] {
-                    if let Some(_section) = theme::tree_node(ui, label, &format!("{label} ({})", refs.len()), dear_imgui_rs::TreeNodeFlags::DEFAULT_OPEN)
-                    {
-                        clipped_rows(ui, refs.len(), |i| {
-                            let link = &refs[i];
-                            let target = &index.rows[link.row];
-                            chip(ui, &target.group);
-                            ui.same_line();
-                            if ui
-                                .selectable_config(format!(
-                                    "{} · {}###ref-{i}",
-                                    target.name, link.field
-                                ))
-                                .build()
-                            {
-                                let field = if incoming {
-                                    link.focus().map(str::to_owned)
-                                } else {
-                                    None
-                                };
-                                open(actions, &target.map, target.tag, field);
-                            }
-                        });
-                    }
-                }
-            }
+        match self.links.as_ref().map(|(_, _, read)| read) {
+            Some(Ok((uses, used_by, incomplete))) => DiscLinks::Ready { uses, used_by, incomplete: *incomplete },
+            Some(Err(why)) => DiscLinks::Failed(why.clone()),
+            None => DiscLinks::Unknown,
         }
     }
 }

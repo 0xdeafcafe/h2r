@@ -2015,13 +2015,9 @@ pub fn ground(app: &App, p: Vec3) -> Vec3 {
     [at[0], at[1], at[2] + LIFT]
 }
 
-/// The structure's surface under a viewport point (0..1), for "teleport
-/// to the cursor".
-pub fn surface_at(app: &App, u: f32, v: f32, aspect: f32) -> Option<Vec3> {
-    surface_under_ray(app, &app.session.camera().ray(u, v, aspect))
-}
-
-fn surface_under_ray(app: &App, ray: &Ray) -> Option<Vec3> {
+/// The structure's surface under a ray, lifted off it, for "teleport to
+/// the cursor" (`presence::camera`).
+pub(crate) fn surface_under_ray(app: &App, ray: &Ray) -> Option<Vec3> {
     // A hidden structure is not a surface the cursor can land on.
     let at = app.session.surface_hit_visible(ray, &app.layers)?;
     Some([at[0], at[1], at[2] + LIFT])

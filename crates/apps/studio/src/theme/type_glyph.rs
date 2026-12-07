@@ -54,7 +54,6 @@ pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
         Cinematics => return opaque((icon::PLAY, look::set::SKY_BLUE)),
         Animations => *b"jmad",
         Hud => *b"nhdt",
-        GameTypes => return opaque((icon::FLAG, look::set::ORANGE)),
         Bitmaps => *b"bitm",
         Models => *b"hlmt",
         Bsp => *b"sbsp",
