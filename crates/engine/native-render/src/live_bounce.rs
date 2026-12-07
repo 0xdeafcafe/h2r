@@ -145,10 +145,10 @@ pub fn live_ambient(device: &wgpu::Device, queue: &wgpu::Queue, page: &level_pac
     Some((texture, view))
 }
 
-/// One page the passes write: the bundle page's baked `ambient` (read), its
-/// live one (written) and the bundle page's size.
+/// One page the passes write: its texels' gathers, the bundle page's baked
+/// `ambient` (read), its live one (written) and the bundle page's size.
 pub struct PageInput<'a> {
-    pub taps: &'a file::Page,
+    pub page: &'a file::Page,
     pub baked: wgpu::TextureView,
     pub live: wgpu::Texture,
     pub size: [u32; 2],
@@ -289,8 +289,9 @@ fn buffer(device: &wgpu::Device, label: &str, bytes: &[u8], usage: wgpu::BufferU
 }
 
 impl LiveBounce {
-    /// `lb` on the GPU over `pages` (each with its taps, its bundle page's
-    /// baked and live `ambient`). Refused when it has no surfel or no page.
+    /// `lb` on the GPU over `pages` (each with its texels' gathers, its
+    /// bundle page's baked and live `ambient`). Refused when it has no
+    /// surfel or no page, or a buffer is over the device's storage binding.
     pub fn new(device: &wgpu::Device, lb: &file::LiveBounce, pages: Vec<PageInput<'_>>) -> Result<Self, String> {
         let n = lb.surfels.len();
         if n == 0 || pages.is_empty() {
@@ -324,19 +325,26 @@ impl LiveBounce {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        // Every page's taps one after another, and its words' place.
-        let mut tap_bytes = Vec::new();
+        // The gathers' rows and words, then every page's texels one after
+        // another, and each page's words' place in the output.
+        let first_word = lb.gathers.len() as u32;
+        let mut gather_words: Vec<u32> = lb.gathers.iter().chain(&lb.gather_words).copied().collect();
         let mut placed = Vec::with_capacity(pages.len());
         let mut words = 0u32;
         for p in &pages {
-            let first_tap = (tap_bytes.len() / 16) as u32;
-            tap_bytes.extend(p.taps.taps.iter().flatten().flat_map(|w| w.to_le_bytes()));
-            let rect = bundle_rect(p.taps, p.size);
+            let first_texel = gather_words.len() as u32;
+            gather_words.extend_from_slice(&p.page.texels);
+            let rect = bundle_rect(p.page, p.size);
             let row = rect[2].div_ceil(ROW_WORDS) * ROW_WORDS;
-            placed.push((first_tap, words, row, rect));
+            placed.push((first_texel, words, row, rect));
             words += row * rect[3];
         }
-        let taps = buffer(device, "live bounce taps", &tap_bytes, read);
+        let gather_bytes: Vec<u8> = gather_words.iter().flat_map(|w| w.to_le_bytes()).collect();
+        let limit = u64::from(device.limits().max_storage_buffer_binding_size);
+        if gather_bytes.len() as u64 > limit || graph.size() > limit {
+            return Err(format!("the live bounce's gathers or links are over the device's {limit} byte storage binding"));
+        }
+        let gather_buffer = buffer(device, "live bounce gathers", &gather_bytes, read);
         let words_buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("live bounce words"),
             size: 4 * u64::from(words.max(4)),
@@ -386,7 +394,7 @@ impl LiveBounce {
                 wgpu::BindGroupEntry { binding: 2, resource: graph.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 3, resource: radiance.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 4, resource: indirect.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 5, resource: taps.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 5, resource: gather_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 6, resource: words_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::TextureView(&map) },
             ],
@@ -394,13 +402,13 @@ impl LiveBounce {
         let gpu_pages = pages
             .into_iter()
             .zip(placed)
-            .map(|(p, (first_tap, first, row, rect))| {
-                let c = p.taps.crop;
+            .map(|(p, (first_texel, first, row, rect))| {
+                let c = p.page.crop;
                 let block: [u32; 16] = [
                     rect[0], rect[1], rect[2], rect[3],
-                    p.size[0], p.size[1], p.taps.grid[0], p.taps.grid[1],
+                    p.size[0], p.size[1], p.page.grid[0], p.page.grid[1],
                     c[0], c[1], c[2], c[3],
-                    first_tap, first, row, 0,
+                    first_texel, first, row, first_word,
                 ];
                 let bytes: Vec<u8> = block.iter().flat_map(|w| w.to_le_bytes()).collect();
                 let ubo = buffer(device, "live bounce page", &bytes, wgpu::BufferUsages::UNIFORM);
@@ -564,7 +572,7 @@ mod tests {
 
     #[test]
     fn a_crop_scales_to_the_bundle_page() {
-        let page = file::Page { page: 0, grid: [8, 4], crop: [1, 1, 3, 2], taps: vec![[0; file::TAPS]; 6] };
+        let page = file::Page { page: 0, grid: [8, 4], crop: [1, 1, 3, 2], texels: vec![file::NO_GATHER; 6] };
         assert_eq!(bundle_rect(&page, [8, 4]), [1, 1, 3, 2]);
         assert_eq!(bundle_rect(&page, [16, 8]), [2, 2, 6, 4], "a 2x bundle doubles it");
         assert_eq!(bundle_rect(&page, [4, 2]), [0, 0, 2, 2], "a smaller page covers every texel it touches");

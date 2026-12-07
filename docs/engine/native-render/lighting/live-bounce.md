@@ -1,7 +1,7 @@
 # The live sun's bounce
 
 Status: Built, with tests written but not yet run, and no cost measured.
-Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`). Tests: `content/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; texels either side of a 12° crease whose face normals fall in different facings read the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
+Code: `crates/formats/level-packs/src/live_bounce.rs` (file, schedule, CPU solve), `crates/tools/light-bake/src/live.rs` (`make`), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes), `program.rs` (`install_bundle`), `gpu.rs` (`sun_frame`). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft lit by a sun turned a quarter bounces onto the wall opposite the newly lit one; a sun moved every frame settles where one set there does; a texel over a surfel that gathers nothing draws its receiver's gather; texels of two facets with one shading normal draw the same bounce); the WGSL and layout tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs` (the params).
 Switch: `render.param gi.bounce` (1) and `gi.bounce.view` (0), in [inspect.md](../../../apps/studio/inspect.md) "Values"; no environment variable.
 
 The first runtime piece of [live-gi.md](live-gi.md), ahead of its G2 to
@@ -16,7 +16,7 @@ drawn `ambient` is the bundle's.
 bake   transport.h2gi --light_bake::live::make--> <bundle>.h2lb  (beside the .h2lm)
 frame  sun_live --> sun map --> relight --> bounce (1/4) --> receive (1/8 pages)
                                                                |
-       layer 3 samples ambient' = max(0, ambient + I_live - I_ref) at the texel's taps
+       layer 3 samples ambient' = max(0, ambient + E_live - E_ref), E over the texel's gather
 ```
 
 ## How it works
@@ -25,39 +25,46 @@ frame  sun_live --> sun map --> relight --> bounce (1/4) --> receive (1/8 pages)
 `<bundle>.h2lb` (`level_packs::live_bounce`, version 1) beside each bundle:
 the transport's surfels (position, normal, reflectance from the fitted
 gain, and whether the first sun's sky lights the cluster), their links
-without the sky senders, the sun's direction and `k` as baked, and per
-page up to 4 surfel taps a receiver-grid texel ("Taps"), dilated 2
-texels and cropped to the taps. It carries the
-bundle's state hash and is refused when that differs. The cache's
-`Baseline::gain` (cache version 10 and later) is what makes it: a version 9
-cache keeps its trace and is fitted again. `BAKE_VERSION` 11 re-bakes
-bundles so each gets its file with these taps.
+without the sky senders, the sun's direction and `k` as baked, each
+receiver-grid texel's gather ("Gathers"), and per page which gather each
+texel reads, dilated 2 texels and cropped to the texels with one. It
+carries the bundle's state hash and is refused when that differs. The
+cache's `Baseline::gain` (cache version 10 and later) is what makes it: a
+version 9 cache keeps its trace and is fitted again. `BAKE_VERSION` 12
+re-bakes bundles so each gets its file with these gathers.
 
-**Taps** (`light_bake::live::taps`). A texel reads the surfels of its
-cluster in every facing cell within 1.5 cells whose normal is within 60°
-of its shading normal:
+**Gathers** (`light_bake::live::gather`). A texel's light is its own
+receiver's gather: the transport's links of the texel receiver, traced
+from the surface about the texel's shading normal, the same gather the
+offline solve gives a receiver. It joins the links of the receivers
+beside it on the grid that share its chart and whose shading normal
+agrees with its own by 0.9:
 
 | Step | Rule |
 |---|---|
-| Share | `(1 - d/reach) · ramp`, `ramp` 0 at a normal 60° off, 1 at the texel's own |
-| Keep | the 4 largest, each less the 5th largest's share |
-| Weight | the kept shares over their sum (the 4 raw shares when they tie at 0) |
-| None near | the texel's own surfel alone |
+| Join | each surfel's share is the mean, over the texel and its joined neighbours, of their links' weights to it; sky senders are left out |
+| Keep | the 32 largest shares (`MAX_GATHER`), scaled to the whole's sum |
+| Store | each a surfel and its share in 12 bits (`live_bounce::tap`) |
 
-Every share falls to 0 where a surfel enters or leaves the taps, and the
-texel's position and shading normal are both continuous over a
-triangle's edge, so the bounce is continuous there too. A surfel's cell
-holds one surfel per facing (the normal's major axis and sign), so two
-triangles of one cliff whose face normals straddle 45° fall in different
-facings: taps picked by the triangle's face normal read two different
-surfel sets on either side of the edge, and each triangle draws flat at
-its own brightness. Only "None near" uses the face normal, to find the texel's own surfel.
+A texel draws `E = sum of share * R[surfel]` at the live sun, so its
+bounce follows its smooth shading normal across a faceted cliff as the
+bundle's `ambient` does, and a texel whose nearest surfels gather nothing
+still draws what its receiver sees. Surfels are not read at a texel:
+a surfel gathers about its triangle's face normal from its cell's mean
+point, lifted 1 mm, so two facets of one cliff gather different shares of
+sky and lit ground, and a surfel whose mean sits under a bump or a convex
+crease meets back faces with every ray and gathers nothing
+([notes/2026-12-07-coagulation-bounce-alone.md](../notes/2026-12-07-coagulation-bounce-alone.md)).
+Surfels still carry the bounce between themselves.
 
 **The units.** In page units (stored / 255), a surfel's direct light is
 `D = k · scale · max(0, n·l) · vis`, its radiance `R = rho · (D + I)`,
 and its indirect `I = Σ w · R[sender]`, the link weights the
-transport's. A texel draws its baked `ambient` plus the change of `I`
-at its taps since the reference, so with the sun as baked it draws the
+transport's. A texel's `E = Σ share · R[surfel]` over its gather is in
+`ambient`'s units, as a receiver's gathered light is
+([gpu-lightmaps.md](gpu-lightmaps.md), "Units"). A texel draws its baked
+`ambient` plus the change of `E` since the reference, `R_ref` kept as each
+surfel's radiance at the baked sun, so with the sun as baked it draws the
 bundle exactly. The baked `ambient` holds the fit's fill
 ([gpu-lightmaps.md](gpu-lightmaps.md), "Units"), which has no direction
 and is in neither `I`: the change leaves it as baked.
@@ -67,7 +74,7 @@ and the GPU; it counts frames, never the clock):
 
 | Phase | Each working frame | Ends |
 |---|---|---|
-| Reference | 4 full passes (relight, bounce every surfel) at the baked sun | after 48 passes: `I` is kept as `I_ref` |
+| Reference | 4 full passes (relight, bounce every surfel) at the baked sun | after 48 passes: each surfel's `R` is kept as `R_ref` |
 | Live | sun map if the direction moved; relight every surfel; bounce surfels `i ≡ f (mod 4)`; receive pages `p ≡ f (mod 8)` | 192 frames after the last change of sun, strength or mode |
 | Settled | nothing | the next change |
 
@@ -83,10 +90,12 @@ surfels' bounding sphere, the static world alone (`SunDepth::record_faces`),
 redrawn only when the direction changes. A surfel reads a 3×3 block
 1.5 texels off its surface along its normal.
 
-**The pages.** Each page with taps gets a live ambient texture
+**The pages.** Each page with gathers gets a live ambient texture
 (`Rgb9e5Ufloat`, the bundle page's size, one mip) that replaces the
 bundle's `ambient` view in its layers; `cs_receive` writes the cropped
-rectangle through a staging buffer. A page with no taps, an object and a
+rectangle through a staging buffer, each bundle texel reading its grid
+texel's gather. One storage buffer holds the gathers' rows, their words
+and every page's texels. A page with no gathers, an object and a
 vertex-lit surface keep the baked ambient.
 
 ## Interfaces
@@ -108,14 +117,19 @@ BSP holds one.
 
 **Cost** (**Estimate**, M1 Max, unmeasured): a working frame relights
 every surfel (9 depth loads each), reads a quarter of the links, writes
-an eighth of the pages and draws the sun map when the sun moved; a
-settled frame costs nothing. On a BSP of 150,000 surfels and 7 million
-links that is about 0.1 to 0.3 ms. Memory: the surfels and links once
-more on the GPU, 4 bytes a texel of each live page and its staging
-buffer, and 16 MB of sun map.
+an eighth of the pages, each texel reading up to 32 surfels, and draws
+the sun map when the sun moved; a settled frame costs nothing. On a BSP
+of 150,000 surfels, 7 million links and 300,000 gathers that is about 0.2
+to 0.5 ms. Memory: the surfels and links once more on the GPU, the
+gathers (4 bytes a word, up to 32 a receiver), 4 bytes a texel of each
+live page and its staging buffer, and 16 MB of sun map.
 
-- A page with no taps, an object (`relight::ObjectLight`) and a
+- A page with no gathers, an object (`relight::ObjectLight`) and a
   vertex-lit surface keep the baked ambient.
+- A texel's gather is its receiver's 256 rays, joined with up to 8
+  neighbours'; a texel whose receiver saw only sky draws no sun bounce.
+- The bake's log line gives the surfels, the gathers, how many meet no
+  surfel and the share of their rays on surfels.
 - Only the Dynamic layers (`BundleBatches`' live block) bind the live
   ambient; the other rows bind the bundle's page.
 - The live ambient has one mip, so far surfaces under Dynamic sample
@@ -134,8 +148,10 @@ buffer, and 16 MB of sun map.
 - That 2048² over the BSP's bounding sphere is fine enough for the
   largest outdoor BSPs' surfels.
 - That the trail behind a drag reads well on a disc level.
-- That Coagulation's cliffs under `gi.bounce.view 1` at sun yaw 95,
-  pitch 35 draw smooth across their triangles.
+- That Coagulation's cliffs under `gi.bounce.view 1` and `lightmap.view 5`
+  at sun yaw 5 and 95, pitch 35 draw smooth across their triangles, and
+  that its ground draws a bounce.
+- That a gather of 32 joined links has noise below what a drag shows.
 
 ## Related
 
