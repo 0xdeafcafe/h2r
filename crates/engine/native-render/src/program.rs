@@ -2424,7 +2424,35 @@ pub fn frame_vertex(base: &VertexUniforms, view: &ViewInputs) -> VertexUniforms 
     u.w_clip = Some(range);
     u.w_clamp = clamp;
     u.shift = target_shift(view.guest_size, view.size);
+    shift_screen_texels(&mut u.constants, u.shift);
     u
+}
+
+/// `c[8]` and `c[9]`: the view's mapping from clip x, y over w to texels
+/// of a screen-sized linear target ([`viewport_constants`], 1/32 past the
+/// pixel centre), which the `_combined` lighting passes read the texture
+/// accumulation target through, and the view and scene copies.
+const SCREEN_TEXELS: [usize; 2] = [8, 9];
+
+/// Moves the screen-texel mapping (`c[8].w`, `c[9].w`) by the view's
+/// half-pixel `shift` (guest pixels), as `xvs_fixup` moves positions: a
+/// scaled target is drawn `shift` up and left, so a screen-space read of
+/// one (layer 1's colour in the texture accumulation target, read by
+/// layer 3) must look there too. Unmoved, the read lands `(2s - 1) / 4 +
+/// s / 32` host texels down and right of its own pixel (1.875 at 4x,
+/// 1.34 vertically at 2560x1440): the world's and objects' colour drawn
+/// 1 to 3 pixels off their lighting and blended over two texels. Moved,
+/// it lands `s / 32` host texels off, retail's 1/32 of a guest texel. At
+/// 1x the shift is 0 and nothing moves (docs/engine/native-render/post/
+/// high-resolution.md, "Half-pixel and texel offsets").
+pub(crate) fn shift_screen_texels(constants: &mut [[f32; 4]], shift: [f32; 2]) {
+    for (register, by) in SCREEN_TEXELS.into_iter().zip(shift) {
+        if by != 0.0
+            && let Some(row) = constants.get_mut(register)
+        {
+            row[3] -= by;
+        }
+    }
 }
 
 /// Sample offset in guest pixels for each axis of this attachment copy.
@@ -5556,6 +5584,50 @@ mod tests {
         assert_eq!(u.shift, [0.0; 2]);
     }
 
+    /// A screen-space read of a scaled target (layer 3 over the texture
+    /// accumulation target) at a host pixel lands on that pixel's own
+    /// texel, `s / 32` past its centre as retail's 1/32 at 1x, at every
+    /// scale and on each axis.
+    #[test]
+    fn screen_texel_reads_land_on_their_own_pixel_at_every_scale() {
+        let guest = (640u32, 480u32);
+        let [c8, c9, c10, c11] = viewport_constants([0, 0, guest.1 as i16, guest.0 as i16]);
+        for size in [(640, 480), (1280, 960), (1920, 1440), (2560, 1920), (2560, 1440), (3840, 2160), (3024, 1964)] {
+            let mut constants = [[0.0; 4]; VIEW_CONSTANTS];
+            (constants[8], constants[9], constants[10], constants[11]) = (c8, c9, c10, c11);
+            let view = ViewInputs {
+                constants,
+                guest_size: guest,
+                size,
+                z_scale: 16_777_215.0,
+                eye_view: false,
+                w_clip: None,
+            };
+            let u = frame_vertex(&VertexUniforms::default(), &view);
+            for axis in 0..2 {
+                let (g, h) = if axis == 0 { (guest.0, size.0) } else { (guest.1, size.1) };
+                let s = h as f32 / g as f32;
+                // `xvs_fixup`: host pixel centre j + 0.5 is guest window
+                // position (j + 0.5) / s + shift, made by `c[10]`, `c[11]`.
+                let (scale, centre) = (u.constants[10][axis], u.constants[11][axis]);
+                let texel = u.constants[8 + axis];
+                for j in [0u32, 7, h / 2, h - 1] {
+                    let window = (j as f32 + 0.5) / s + u.shift[axis];
+                    let ndc = (window - centre) / scale;
+                    let read = (texel[axis] * ndc + texel[3]) * s;
+                    let want = j as f32 + 0.5 + s / 32.0;
+                    assert!((read - want).abs() < 5e-3, "{size:?} axis {axis} pixel {j}: {read} not {want}");
+                }
+            }
+        }
+        // Unscaled, the view's own constants are passed as they are.
+        let mut c = [[1.0; 4]; VIEW_CONSTANTS];
+        shift_screen_texels(&mut c, [0.0; 2]);
+        assert_eq!(c, [[1.0; 4]; VIEW_CONSTANTS]);
+        shift_screen_texels(&mut c, [0.375, 0.25]);
+        assert_eq!((c[8][3], c[9][3], c[10][3]), (0.625, 0.75, 1.0));
+    }
+
     #[test]
     fn a_frame_puts_the_view_constants_first_and_scales_the_shift() {
         let mut base = VertexUniforms::default();
@@ -7695,6 +7767,11 @@ mod tests {
         s.mip_filter = 2;
         s.min_filter = 1;
         assert_eq!(raised_sampler_descriptor(&s, 16).unwrap().anisotropy_clamp, 1, "a point min filter keeps its filter");
+        // A world bump stage: anisotropic (filter 3) at 4, trilinear.
+        (s.mag_filter, s.min_filter, s.mip_filter, s.max_anisotropy) = (3, 3, 2, 4);
+        assert_eq!(sampler_descriptor(Some(&s)).anisotropy_clamp, 4, "retail");
+        assert_eq!(raised_sampler_descriptor(&s, 16).unwrap().anisotropy_clamp, 16, "16x raises the guest's 4");
+        assert_eq!(raised_sampler_descriptor(&s, 4).unwrap().anisotropy_clamp, 4);
     }
 
     #[test]
