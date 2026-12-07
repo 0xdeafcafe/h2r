@@ -239,8 +239,35 @@ async fn notify_entry(cx: Cx) -> EntryResult {
     Ok(Ret::new(eax, 4))
 }
 
+/// `a3fd0 (eax: object; xmm0: the position; stack: immediate, has position,
+/// has target, the target) -> none read`; `ret 16`. Slice 7: the network
+/// apply (docs/engine/sim-objects/devices.md, "Slice 7"). The `eax` is the
+/// entry's: retail's callers (`a3eb0`, `a3f70`) read none.
+async fn network_apply_entry(cx: Cx) -> EntryResult {
+    let entry = cx.entry();
+    let flag = |v: u32| v & 0xff != 0;
+    let (immediate, has_position, has_target) = (flag(cx.arg(0)?), flag(cx.arg(1)?), flag(cx.arg(2)?));
+    let target = f32::from_bits(cx.arg(3)?);
+    let position = f32::from_bits(entry.xmm0 as u32);
+    let net = device_use::Network {
+        immediate,
+        position: has_position.then_some(position),
+        target: has_target.then_some(target),
+    };
+    device_use::network_apply(&mut UseCalls::new(cx), entry.eax, net).await;
+    Ok(Ret::new(entry.eax, 16))
+}
+
+/// `11ba10 (eax: object) -> eax`; `ret 0`. The HUD's press-to-use prompt
+/// reads the action string id.
+async fn control_prompt_entry(cx: Cx) -> EntryResult {
+    let object = cx.entry().eax;
+    let eax = device_use::control_prompt(&UseCalls::new(cx), object);
+    Ok(Ret::new(eax, 0))
+}
+
 /// The points whose register-level bodies this replaces.
-pub const REPLACED: [&points::Point; 8] = [
+pub const REPLACED: [&points::Point; 10] = [
     &points::DEVICE_ROUND_RESET,
     &points::CONTROL_PRESS,
     &points::CONTROL_TOUCH,
@@ -249,6 +276,8 @@ pub const REPLACED: [&points::Point; 8] = [
     &points::DEVICE_USABLE_FROM_SIDE,
     &points::DEVICE_INTERACTION,
     &points::DEVICE_NOTIFY,
+    &points::DEVICE_NETWORK_APPLY,
+    &points::CONTROL_PROMPT,
 ];
 
 pub(crate) fn install(b: &mut Builder) {
@@ -263,4 +292,8 @@ pub(crate) fn install(b: &mut Builder) {
         .replaces_guest();
     b.raw().implement_async(&points::DEVICE_INTERACTION, LABEL, |cx| -> EntryFuture { Box::pin(interaction_entry(cx)) }).replaces_guest();
     b.raw().implement_async(&points::DEVICE_NOTIFY, LABEL, |cx| -> EntryFuture { Box::pin(notify_entry(cx)) }).replaces_guest();
+    b.raw()
+        .implement_async(&points::DEVICE_NETWORK_APPLY, LABEL, |cx| -> EntryFuture { Box::pin(network_apply_entry(cx)) })
+        .replaces_guest();
+    b.raw().implement_async(&points::CONTROL_PROMPT, LABEL, |cx| -> EntryFuture { Box::pin(control_prompt_entry(cx)) }).replaces_guest();
 }

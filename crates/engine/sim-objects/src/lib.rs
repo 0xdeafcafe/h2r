@@ -36,6 +36,7 @@ pub mod steps;
 pub mod vehicle_behaviour;
 pub mod weapon_steps;
 pub mod grenade_steps;
+pub mod projectile_steps;
 pub mod heap;
 pub mod item;
 pub mod kind_part;
