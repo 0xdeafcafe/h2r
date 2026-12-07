@@ -42,3 +42,11 @@ Tests: `disc_riverworld_foliage_reads_and_writes_back_to_its_bytes` (h3-map), `d
 | Halo 2's `primary_ammunition_ones` and `_tens` are the digit of magazine 0's rounds times 0.1 | `0x000ffb4d`, `0x000ffbbd` (`crates/engine/engine/src/sim_objects/functions/weapon.rs`) |
 
 Tests: `a_self_illumination_frame_reads_back_and_picks_the_digit` (tags), `a_framed_map_reads_the_digit_of_the_rounds` (native-render).
+
+## The assault rifle display and compass (12-07)
+
+| Fact | Evidence |
+|---|---|
+| `assault_rifle\shaders\display` and `compass` are `rmsh` `self_illumination=simple_with_alpha_mask`, template `_2_0_0_0_0_0_8_1_0_1`; `display` is one 256 x 256 image with a `frame_index` overlay on `primary_ammunition_ones`, `compass` eight 128 x 128 images with input `compass` | `scripts/h3-render-method-dump.py disc/halo3.iso guardian assault_rifle`, bitmap blocks (`0x60`, 0x30 each) of the two tags |
+| Only the assault and battle rifles have `frame_index` ammunition overlays; the carbine (`ammo`) and plasma pistol and rifle (`heat`) use scroll and colour overlays | the same dump over every multiplayer map, `weapons` |
+| The option differs from `simple` by the alpha: `tfetch2D r1`, `mul r1, r1, c235`, `mulsc r0.w, c99.x, r1.w`, `mul r1.xyz, r1.xyz, r0.www` against `simple`s `r0.xyz` and `c99.xxxx` | `--ucode` static_per_pixel of `ones` against `display`, a two-line diff |
