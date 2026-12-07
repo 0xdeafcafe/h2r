@@ -503,3 +503,108 @@ fn a_layer_at_the_edge_cap_is_worked_within_its_bytes() {
     let baked = std::mem::size_of::<[f32; 3]>() + 4 * std::mem::size_of::<[f32; 4]>() + 4;
     assert!(two >= 2 * CHUNK * baked + shade::WORK_BYTES, "the shade step is in the bound");
 }
+
+/// The shade step's workers give the layer one thread gives, bit for bit:
+/// the `strips_give_the_whole_page` scene (a wall, a box and a pole, so
+/// edges, contact, penumbrae, soft and thin texels and the gutter) at 2x
+/// and 4x, whole and in strips, on one worker, three and the machine's.
+#[test]
+fn the_workers_give_one_threads_layer() {
+    use std::sync::atomic::Ordering;
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let (mut tris, mesh) = floor(LO, HI);
+    tris.extend(wall());
+    tris.extend(walls::open_box([1.0, -0.5, 0.0], [2.0, 0.5, 2.0]));
+    let y0 = (128.0 + 0.6) / 32.0 - 4.0;
+    tris.extend(walls::open_box([4.0, y0, 0.0], [4.0 + 1.0 / 128.0, y0 + 1.0 / 128.0, 0.5]));
+    let tracer = Tracer::new(&ctx.device, &ctx.queue, &walls::scene(&tris));
+    let mut page = receivers::reference(&mesh, 0, SIZE);
+    receivers::resolve(&mesh, &mut page, &|r: &[Ray]| tracer.trace(r));
+    let params = SunParams {
+        radius_degrees: DISC_DEGREES,
+        ..SunParams::new([-1.0, -0.6, 1.0], FINAL)
+    };
+    let v = sun::visibility(&tracer, &mesh, &page, &params);
+    let trace = |r: &[Ray]| tracer.trace(r);
+    let crop = shade::crop(&page).expect("a covered page");
+    for (density, rows) in [(2, 7), (4, 50), (4, 4096)] {
+        let frame = Frame { crop, density };
+        let bake = |workers: usize| {
+            shade::FORCE_WORKERS.store(workers, Ordering::Relaxed);
+            let b = shade::bake_in_strips(&trace, &mesh, &page, &[v.as_slice()], &[params], frame, rows);
+            shade::FORCE_WORKERS.store(0, Ordering::Relaxed);
+            b
+        };
+        let one = bake(1);
+        assert!(one.edge > 0.0);
+        assert_eq!(bake(0), one, "{density}x in strips of {rows}, the machine's workers");
+        assert_eq!(bake(3), one, "{density}x in strips of {rows}, three workers");
+    }
+}
+
+/// A xorshift stream for the shade's invented layers.
+fn stream(mut seed: u32) -> impl FnMut() -> u32 {
+    move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed
+    }
+}
+
+/// The gutter fill that grows a ring a pass gives the full scan's layer
+/// bit for bit: holes of every size, rows from a strip's middle, and pass
+/// counts from none to past the largest hole.
+#[test]
+fn the_gutter_ring_fill_is_the_full_scan() {
+    let (w, raw) = (97usize, 61usize);
+    let mut next = stream(0x2545_f491);
+    // Covered blobs over a field of holes, values anywhere.
+    let mut rg = vec![[0.0f32; 2]; w * raw];
+    let mut have = vec![false; w * raw];
+    for _ in 0..40 {
+        let (cx, cy, r) = (next() as usize % w, next() as usize % raw, 1 + next() as usize % 6);
+        for y in cy.saturating_sub(r)..(cy + r).min(raw) {
+            for x in cx.saturating_sub(r)..(cx + r).min(w) {
+                have[y * w + x] = true;
+            }
+        }
+    }
+    for (x, h) in rg.iter_mut().zip(&have) {
+        if *h {
+            *x = [(next() % 1000) as f32 / 999.0, (next() % 1000) as f32 / 999.0];
+        }
+    }
+    let r0 = 20;
+    let bits = |l: &[[f32; 2]]| l.iter().map(|x| x.map(f32::to_bits)).collect::<Vec<_>>();
+    for (lo, hi) in [(20, 81), (23, 70), (40, 41), (50, 50)] {
+        let rows = shade::Rows { lo, hi };
+        for passes in [0, 1, 2, 5, 9, 17, 60] {
+            let (mut ring, mut scan) = (rg.clone(), rg.clone());
+            shade::fill_gutter(&mut ring, have.clone(), w, r0, rows, passes);
+            shade::fill_gutter_scan(&mut scan, have.clone(), w, r0, rows, passes);
+            assert_eq!(bits(&ring), bits(&scan), "rows {lo}..{hi}, {passes} passes");
+        }
+    }
+}
+
+/// The distance search's row of buckets is the buckets one by one, in
+/// order, for edge points inside a strip's rows, on its edges and past
+/// them (clamped in).
+#[test]
+fn a_row_of_buckets_is_its_buckets_in_order() {
+    let (w, h) = (23usize, 40usize);
+    let mut next = stream(0x9e37_79b9);
+    let seeds: Vec<([f32; 2], f32, u32)> = (0..400)
+        .map(|k| {
+            let x = (next() % 2600) as f32 / 100.0 - 1.0;
+            let y = (next() % 4400) as f32 / 100.0 - 2.0;
+            ([x, y], k as f32, next() % 3)
+        })
+        .collect();
+    shade::buckets_rows_match(&seeds, w, h, (5, 31));
+    shade::buckets_rows_match(&seeds, w, h, (0, h));
+}

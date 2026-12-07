@@ -41,6 +41,16 @@
 //! each strip works the apron its steps read, so the layer is the one the
 //! whole page gives, and the step holds at most [`WORK_BYTES`] besides the
 //! layers it makes.
+//!
+//! Within a strip the per-texel passes (the receivers, making the hard,
+//! bisect and recheck rays, the hits' answers, the distance and penumbra,
+//! the thin casters' means, the gutter's first pass) run on every core
+//! (`run_jobs`), each job a band of rows or a run of rays gathered in
+//! order, and the next batch of hard rays is made while the device traces
+//! this one. A texel's answer reads only the pass before's, so the layer
+//! is one thread's bit for bit. The distance search reads a row of its
+//! window's buckets as one run of edge points (`Buckets::row`), and the
+//! gutter's later passes look only at the ring the pass before grew.
 use crate::finish::{GUTTER, MIP_FLOOR};
 use crate::flat::{self, Ray, Record};
 use crate::receivers::{self, Mesh, MeshTri, NONE, Page};
@@ -268,21 +278,106 @@ const REACH: usize = SPREAD as usize + 1;
 /// Rays the shade step traces a batch.
 const SHADE_BATCH: usize = 1 << 16;
 
+/// Under this many items a step runs on the calling thread alone.
+const SERIAL_BELOW: usize = 1 << 14;
+
+/// Threads the shade step's per-texel passes run on.
+fn workers() -> usize {
+    #[cfg(test)]
+    let forced = FORCE_WORKERS.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(test))]
+    let forced = 0;
+    if forced > 0 {
+        return forced;
+    }
+    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *N.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
+}
+
+/// The tests' worker count (0: the machine's), so a bake on one thread can
+/// be held against a bake on many.
+#[cfg(test)]
+pub(crate) static FORCE_WORKERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How many items of `n` one job takes, a multiple of `step` (a row's
+/// width, or 1): all of them under [`SERIAL_BELOW`], else about four jobs
+/// a worker.
+fn job_len(n: usize, step: usize) -> usize {
+    let step = step.max(1);
+    let units = n.div_ceil(step).max(1);
+    let per = if n < SERIAL_BELOW {
+        units
+    } else {
+        units.div_ceil(workers() * 4).max(1)
+    };
+    per * step
+}
+
+/// `f` over `jobs` (`count` of them) on the workers; the results in the
+/// jobs' order. Each job's answer depends on its own inputs alone, so the
+/// results are the ones one thread gives, whatever the worker count.
+fn run_jobs<J: Send, R: Send>(count: usize, jobs: impl Iterator<Item = J> + Send, f: impl Fn(J) -> R + Sync) -> Vec<R> {
+    let threads = workers().min(count);
+    if threads <= 1 {
+        return jobs.map(f).collect();
+    }
+    let queue = std::sync::Mutex::new(jobs.enumerate());
+    let mut done: Vec<(usize, R)> = std::thread::scope(|s| {
+        let (queue, f) = (&queue, &f);
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(move || {
+                    let mut mine = Vec::new();
+                    loop {
+                        let job = queue.lock().unwrap_or_else(|e| e.into_inner()).next();
+                        let Some((k, j)) = job else { break mine };
+                        mine.push((k, f(j)));
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
+            .collect()
+    });
+    done.sort_unstable_by_key(|d| d.0);
+    done.into_iter().map(|d| d.1).collect()
+}
+
+/// `f(start, chunk)` over `data` in chunks of `len` items, on the workers.
+fn par_chunks<T: Send, R: Send>(data: &mut [T], len: usize, f: impl Fn(usize, &mut [T]) -> R + Sync) -> Vec<R> {
+    let len = len.max(1);
+    let count = data.len().div_ceil(len);
+    run_jobs(count, data.chunks_mut(len).enumerate(), |(k, c)| f(k * len, c))
+}
+
+/// `f(range)` over `0..n` in ranges of `len`, on the workers.
+fn par_ranges<R: Send>(n: usize, len: usize, f: impl Fn(std::ops::Range<usize>) -> R + Sync) -> Vec<R> {
+    let len = len.max(1);
+    let count = n.div_ceil(len);
+    run_jobs(count, (0..count).map(move |k| k * len..((k + 1) * len).min(n)), f)
+}
+
 /// The most the shade step holds while it works a page, besides the
 /// layers it makes: one strip ([`strip_bytes`]).
 pub const WORK_BYTES: usize = 112 << 20;
 
 /// The bytes a strip holds a shade texel of its rows at most: its
-/// receiver, hard answer, `[d, p]` and coverage; a void fill's and a gutter
-/// pass's writes; its distance bucket and the search's copy; two edge
-/// points (a texel bisects at most two pairs) and their bucket items; and
-/// a thin-caster candidate's place, mean, check, count and reach.
+/// receiver, hard answer, `[d, p]` and coverage; a void fill's writes; a
+/// gutter pass's writes as the workers make them and gathered, the next
+/// ring's places and their marks; its distance bucket and the search's
+/// copy; two edge points (a texel bisects at most two pairs) and their
+/// bucket items; and a thin-caster candidate's place, mean, check, count
+/// and reach.
 pub const STRIP_TEXEL_BYTES: usize = std::mem::size_of::<Cell>()
     + std::mem::size_of::<Hard>()
     + std::mem::size_of::<[f32; 2]>()
     + 1
     + std::mem::size_of::<(usize, Hard)>()
-    + std::mem::size_of::<(usize, [f32; 2])>()
+    + 2 * std::mem::size_of::<(usize, [f32; 2])>()
+    + std::mem::size_of::<usize>()
+    + 1
     + 2 * 4
     + 2 * (std::mem::size_of::<Seed>() + 4)
     + 2 * std::mem::size_of::<(usize, f32)>()
@@ -290,10 +385,13 @@ pub const STRIP_TEXEL_BYTES: usize = std::mem::size_of::<Cell>()
     + std::mem::size_of::<(u32, u32)>()
     + 4;
 
-/// The bytes a strip holds whatever its size: a batch of rays in flight,
-/// with the bisected pairs, their places and answers.
+/// The bytes a strip holds whatever its size: three batches of hard rays
+/// (one tracing, the next made by the workers and gathered), a texel's
+/// ray and its place or its answer, the smaller; the hits; the bisected
+/// pairs, their places and answers. A page's triangles' spans
+/// (`rasterise`) are 20 bytes a triangle on top.
 pub const STRIP_FIXED_BYTES: usize = SHADE_BATCH
-    * (std::mem::size_of::<Ray>()
+    * (3 * (std::mem::size_of::<Ray>() + std::mem::size_of::<usize>())
         + std::mem::size_of::<Record>()
         + std::mem::size_of::<Edge>()
         + std::mem::size_of::<Hard>()
@@ -417,45 +515,62 @@ fn point(t: &MeshTri, w: [f32; 3]) -> Option<Point> {
 
 /// The receivers at the centres of the shade texels of `rows`: of the
 /// page's triangles whose UVs hold a centre, the last. Row-major from
-/// `rows.lo`.
+/// `rows.lo`. The workers take bands of rows, each walking the page's
+/// triangles in order, so a centre still takes the last.
 fn rasterise(mesh: &Mesh, page: &Page, f: &Frame, rows: Rows) -> Vec<Cell> {
     let [w, h] = f.size();
-    let mut cells = vec![EMPTY; w as usize * (rows.hi - rows.lo)];
+    let mut cells = vec![EMPTY; w as usize * (rows.hi.saturating_sub(rows.lo))];
     if rows.hi <= rows.lo {
         return cells;
     }
     let d = f.density as f32;
-    for (i, t) in mesh.tris.iter().enumerate() {
-        if t.page != page.index || t.flat_normal().is_none() || receivers::bary(t, [0.0; 2]).is_none() {
-            continue;
-        }
-        let s = t.v.map(|v| {
-            [
-                (v.uv[0] * page.size[0] as f32 - f.crop[0] as f32) * d,
-                (v.uv[1] * page.size[1] as f32 - f.crop[1] as f32) * d,
-            ]
-        });
-        let span = |k: usize, n: u32| {
-            let lo = s.iter().map(|q| q[k]).fold(f32::INFINITY, f32::min);
-            let hi = s.iter().map(|q| q[k]).fold(f32::NEG_INFINITY, f32::max);
-            let (a, b) = ((lo - 0.5).ceil().max(0.0), (hi - 0.5).floor().min(n as f32 - 1.0));
-            (a <= b).then_some((a as u32, b as u32))
-        };
-        let (Some((x0, x1)), Some((y0, y1))) = (span(0, w), span(1, h)) else {
-            continue;
-        };
-        let (y0, y1) = (y0.max(rows.lo as u32), y1.min(rows.hi as u32 - 1));
-        for y in y0..=y1 {
-            for x in x0..=x1 {
-                let q = f.uv(page.size, [x as f32 + 0.5, y as f32 + 0.5]);
-                if let Some(b) = receivers::bary(t, q)
-                    && b.iter().all(|&v| v >= -1e-6)
-                {
-                    cells[(y as usize - rows.lo) * w as usize + x as usize] = Cell { tri: i as u32, w: b };
+    // The page's triangles and the shade texels their UVs span, in order.
+    let spans: Vec<(u32, [u32; 4])> = mesh
+        .tris
+        .iter()
+        .enumerate()
+        .filter_map(|(i, t)| {
+            if t.page != page.index || t.flat_normal().is_none() || receivers::bary(t, [0.0; 2]).is_none() {
+                return None;
+            }
+            let s = t.v.map(|v| {
+                [
+                    (v.uv[0] * page.size[0] as f32 - f.crop[0] as f32) * d,
+                    (v.uv[1] * page.size[1] as f32 - f.crop[1] as f32) * d,
+                ]
+            });
+            let span = |k: usize, n: u32| {
+                let lo = s.iter().map(|q| q[k]).fold(f32::INFINITY, f32::min);
+                let hi = s.iter().map(|q| q[k]).fold(f32::NEG_INFINITY, f32::max);
+                let (a, b) = ((lo - 0.5).ceil().max(0.0), (hi - 0.5).floor().min(n as f32 - 1.0));
+                (a <= b).then_some((a as u32, b as u32))
+            };
+            let (Some((x0, x1)), Some((y0, y1))) = (span(0, w), span(1, h)) else {
+                return None;
+            };
+            Some((i as u32, [x0, x1, y0, y1]))
+        })
+        .collect();
+    let w = w as usize;
+    let len = job_len(cells.len(), w);
+    par_chunks(&mut cells, len, |start, band| {
+        let lo = rows.lo + start / w;
+        let hi = lo + band.len() / w;
+        for &(i, [x0, x1, y0, y1]) in &spans {
+            let t = &mesh.tris[i as usize];
+            let (y0, y1) = (y0.max(lo as u32), y1.min(hi as u32 - 1));
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let q = f.uv(page.size, [x as f32 + 0.5, y as f32 + 0.5]);
+                    if let Some(b) = receivers::bary(t, q)
+                        && b.iter().all(|&v| v >= -1e-6)
+                    {
+                        band[(y as usize - lo) * w + x as usize] = Cell { tri: i, w: b };
+                    }
                 }
             }
         }
-    }
+    });
     cells
 }
 
@@ -505,6 +620,51 @@ fn near_of(t: &MeshTri, page: &Page) -> f32 {
     receivers::texel_world_size(t, page.size)
         .unwrap_or(0.0)
         .min(MAX_VOID_DISTANCE)
+}
+
+/// One batch of hard rays: the rays, the texel each leaves from (in
+/// order), and the answers of the texels that need no ray.
+#[derive(Default)]
+struct HardBatch {
+    rays: Vec<Ray>,
+    who: Vec<usize>,
+    answers: Vec<(usize, Hard)>,
+}
+
+/// The hard rays of `cells[lo..hi]`, made by the workers and gathered in
+/// the texels' order.
+fn hard_batch(mesh: &Mesh, cells: &[Cell], lo: usize, hi: usize, d: V3, lift: f32) -> HardBatch {
+    let parts = par_ranges(hi - lo, job_len(hi - lo, 1), |r| {
+        let mut part = HardBatch::default();
+        for i in lo + r.start..lo + r.end {
+            let c = cells[i];
+            if c.tri == NONE {
+                continue;
+            }
+            match point(&mesh.tris[c.tri as usize], c.w)
+                .ok_or(Hard::Void)
+                .and_then(|p| ray(&p, d, lift))
+            {
+                Ok(r) => {
+                    part.rays.push(r);
+                    part.who.push(i);
+                }
+                Err(answer) => part.answers.push((i, answer)),
+            }
+        }
+        part
+    });
+    let mut batch = HardBatch {
+        rays: Vec::with_capacity(parts.iter().map(|p| p.rays.len()).sum()),
+        who: Vec::with_capacity(parts.iter().map(|p| p.who.len()).sum()),
+        answers: Vec::with_capacity(parts.iter().map(|p| p.answers.len()).sum()),
+    };
+    for p in parts {
+        batch.rays.extend(p.rays);
+        batch.who.extend(p.who);
+        batch.answers.extend(p.answers);
+    }
+    batch
 }
 
 /// A pair of neighbours that differ, bisected: shade-space points on the
@@ -561,34 +721,39 @@ fn sun_strip(
     let covered = |i: usize| cells[i].tri != NONE;
     let centre = |i: usize| [(i % w) as f32 + 0.5, (r0 + i / w) as f32 + 0.5];
 
-    // 1. Hard rays over `raw`, a batch at a time.
+    // 1. Hard rays over `raw`, a batch at a time: the workers make the
+    // next batch while the device traces this one.
     let mut hard = vec![Hard::Empty; n];
-    let mut start = 0;
-    while start < n {
-        let end = (start + SHADE_BATCH).min(n);
-        let (mut rays, mut who) = (Vec::new(), Vec::new());
-        for i in start..end {
-            let c = cells[i];
-            if c.tri == NONE {
-                continue;
-            }
-            match point(&mesh.tris[c.tri as usize], c.w)
-                .ok_or(Hard::Void)
-                .and_then(|p| ray(&p, d, sun.lift))
-            {
-                Ok(r) => {
-                    rays.push(r);
-                    who.push(i);
+    let build = |lo: usize| hard_batch(mesh, cells, lo, (lo + SHADE_BATCH).min(n), d, sun.lift);
+    let mut ahead = (n > 0).then(|| build(0));
+    let mut lo = 0;
+    while let Some(batch) = ahead.take() {
+        let hi = (lo + SHADE_BATCH).min(n);
+        let hits = std::thread::scope(|scope| {
+            let next = (hi < n).then(|| scope.spawn(|| build(hi)));
+            let hits = if batch.rays.is_empty() {
+                Vec::new()
+            } else {
+                trace(&batch.rays)
+            };
+            ahead = next.map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+            hits
+        });
+        for &(i, answer) in &batch.answers {
+            hard[i] = answer;
+        }
+        let who = &batch.who;
+        par_chunks(&mut hard[lo..hi], job_len(hi - lo, 1), |start, part| {
+            let first = lo + start;
+            let from = who.partition_point(|&i| i < first);
+            for (&i, rec) in who[from..].iter().zip(&hits[from..]) {
+                if i >= first + part.len() {
+                    break;
                 }
-                Err(answer) => hard[i] = answer,
+                part[i - first] = outcome(rec, near_of(&mesh.tris[cells[i].tri as usize], page));
             }
-        }
-        if !rays.is_empty() {
-            for (i, rec) in who.into_iter().zip(trace(&rays)) {
-                hard[i] = outcome(&rec, near_of(&mesh.tris[cells[i].tri as usize], page));
-            }
-        }
-        start = end;
+        });
+        lo = hi;
     }
     fill_void(&mut hard, cells, mesh, w);
 
@@ -636,26 +801,28 @@ fn sun_strip(
     let reach = REACH as i64;
     let shade_size = [page.size[0] * f.density, page.size[1] * f.density];
     let mut rg = vec![[0.0f32; 2]; n];
-    for y in s.thin.lo..s.thin.hi {
-        for x in 0..w {
-            let i = at(x, y);
+    let (lo, hi) = (at(0, s.thin.lo), at(0, s.thin.hi.max(s.thin.lo)));
+    par_chunks(&mut rg[lo..hi], job_len(hi - lo, w), |start, part| {
+        for (j, out) in part.iter_mut().enumerate() {
+            let i = lo + start + j;
             if !covered(i) {
                 continue;
             }
             let c = centre(i);
+            let ci = chart(i);
             let mut best: Option<(f32, f32)> = None;
             let (cx, cy) = (c[0].floor() as i64, c[1].floor() as i64);
+            let (x0, x1) = ((cx - reach).max(0) as usize, (cx + reach).min(w as i64 - 1) as usize);
             for by in (cy - reach).max(0)..=(cy + reach).min(h as i64 - 1) {
-                for bx in (cx - reach).max(0)..=(cx + reach).min(w as i64 - 1) {
-                    for &k in buckets.at(bx as usize, by as usize) {
-                        let (p, t, ch) = seeds[k as usize];
-                        if ch != chart(i) {
-                            continue;
-                        }
-                        let d2 = (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2);
-                        if best.is_none_or(|(b, _)| d2 < b) {
-                            best = Some((d2, t));
-                        }
+                // The row's buckets `x0..=x1` in one run of items.
+                for &k in buckets.row(by as usize, x0, x1) {
+                    let (p, t, ch) = seeds[k as usize];
+                    if ch != ci {
+                        continue;
+                    }
+                    let d2 = (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2);
+                    if best.is_none_or(|(b, _)| d2 < b) {
+                        best = Some((d2, t));
                     }
                 }
             }
@@ -673,50 +840,55 @@ fn sun_strip(
                 }
                 _ => (SPREAD, 0.0),
             };
-            if p > SPREAD {
+            *out = if p > SPREAD {
                 let base = base_coords(f, c);
-                let vv = v_at(page, v, tri.chart, base);
-                rg[i] = soft_texel(vv);
+                soft_texel(v_at(page, v, tri.chart, base))
             } else {
                 let sd = if hard[i].lit() { dist } else { -dist };
-                rg[i] = [0.5 + sd / (2.0 * SPREAD), (p / SPREAD).min(HARD_P)];
-            }
+                [0.5 + sd / (2.0 * SPREAD), (p / SPREAD).min(HARD_P)]
+            };
         }
-    }
+    });
     drop((hard, buckets, seeds));
 
     // 6. Thin casters over the page rows `base`: decided on the layer as
     // it stands, then applied.
     let have: Vec<bool> = (0..n).map(covered).collect();
-    let mut thin: Vec<(usize, f32)> = Vec::new();
     let px = page.size[0];
     let dd = f.density as usize;
-    for by in f.crop[1] + s.base.lo as u32..f.crop[1] + s.base.hi as u32 {
-        for bx in f.crop[0]..f.crop[0] + f.crop[2] {
-            let b = (by * px + bx) as usize;
-            if !page.texels[b].covered() {
-                continue;
-            }
-            let (mut sum, mut count) = (0.0f32, 0u32);
-            for k in 0..receivers::FOOTPRINT {
-                let q = [
-                    bx as f32 + ((k % 4) as f32 + 0.5) / 4.0,
-                    by as f32 + ((k / 4) as f32 + 0.5) / 4.0,
-                ];
-                let sp = [
-                    (q[0] - f.crop[0] as f32) * f.density as f32,
-                    (q[1] - f.crop[1] as f32) * f.density as f32,
-                ];
-                if let Some(x) = sample(&rg, &have, [w, h], r0, sp) {
-                    sum += shade_of(x, 1.0, 0.0);
-                    count += 1;
+    let (cw, base_rows) = (f.crop[2] as usize, s.base.hi.saturating_sub(s.base.lo));
+    let (rg_now, have_now) = (&rg, &have);
+    let parts = par_ranges(base_rows, job_len(base_rows * cw, cw) / cw.max(1), |r| {
+        let mut part: Vec<(usize, f32)> = Vec::new();
+        for by in f.crop[1] + (s.base.lo + r.start) as u32..f.crop[1] + (s.base.lo + r.end) as u32 {
+            for bx in f.crop[0]..f.crop[0] + f.crop[2] {
+                let b = (by * px + bx) as usize;
+                if !page.texels[b].covered() {
+                    continue;
+                }
+                let (mut sum, mut count) = (0.0f32, 0u32);
+                for k in 0..receivers::FOOTPRINT {
+                    let q = [
+                        bx as f32 + ((k % 4) as f32 + 0.5) / 4.0,
+                        by as f32 + ((k / 4) as f32 + 0.5) / 4.0,
+                    ];
+                    let sp = [
+                        (q[0] - f.crop[0] as f32) * f.density as f32,
+                        (q[1] - f.crop[1] as f32) * f.density as f32,
+                    ];
+                    if let Some(x) = sample(rg_now, have_now, [w, h], r0, sp) {
+                        sum += shade_of(x, 1.0, 0.0);
+                        count += 1;
+                    }
+                }
+                if count > 0 && (sum / count as f32 - v[b]).abs() > THIN_BAR {
+                    part.push((b, sum / count as f32));
                 }
             }
-            if count > 0 && (sum / count as f32 - v[b]).abs() > THIN_BAR {
-                thin.push((b, sum / count as f32));
-            }
         }
-    }
+        part
+    });
+    let thin: Vec<(usize, f32)> = parts.into_iter().flatten().collect();
     // `V`'s 64 rays put each footprint point's four in one quarter of the
     // disc, so at an edge the layer resolves `V` errs by up to 0.2: a
     // candidate stands only if a stratified trace agrees.
@@ -764,19 +936,30 @@ fn bisect(
 ) {
     for _ in 0..BISECT_RAYS {
         let mut answers = vec![Hard::Empty; batch.len()];
-        let (mut rays, mut who) = (Vec::new(), Vec::new());
-        for (k, e) in batch.iter().enumerate() {
-            let m = [0.5 * (e.lit[0] + e.dark[0]), 0.5 * (e.lit[1] + e.dark[1])];
-            match point_at(mesh, e.tris, f.uv(page.size, m)) {
-                None => answers[k] = Hard::Void,
-                Some((p, tri)) => match ray(&p, d, sun.lift) {
-                    Ok(r) => {
-                        rays.push(r);
-                        who.push((k, tri));
-                    }
-                    Err(answer) => answers[k] = answer,
-                },
+        let edges: &[Edge] = batch;
+        // The workers make the rays, gathered in the pairs' order.
+        let parts = par_chunks(&mut answers, job_len(edges.len(), 1), |start, part| {
+            let (mut rays, mut who) = (Vec::new(), Vec::new());
+            for (j, answer) in part.iter_mut().enumerate() {
+                let (k, e) = (start + j, &edges[start + j]);
+                let m = [0.5 * (e.lit[0] + e.dark[0]), 0.5 * (e.lit[1] + e.dark[1])];
+                match point_at(mesh, e.tris, f.uv(page.size, m)) {
+                    None => *answer = Hard::Void,
+                    Some((p, tri)) => match ray(&p, d, sun.lift) {
+                        Ok(r) => {
+                            rays.push(r);
+                            who.push((k, tri));
+                        }
+                        Err(a) => *answer = a,
+                    },
+                }
             }
+            (rays, who)
+        });
+        let (mut rays, mut who) = (Vec::new(), Vec::new());
+        for (r, w) in parts {
+            rays.extend(r);
+            who.extend(w);
         }
         if !rays.is_empty() {
             for ((k, tri), rec) in who.into_iter().zip(trace(&rays)) {
@@ -830,31 +1013,44 @@ fn recheck(
         .collect();
     let group = (SHADE_BATCH / per).max(1);
     for (g, block) in candidates.chunks(group).enumerate() {
-        let (mut rays, mut who) = (Vec::new(), Vec::new());
-        for (j, &(b, _)) in block.iter().enumerate() {
-            let c = g * group + j;
-            let texel = &page.texels[b];
-            let (x, y) = (b as u32 % page.size[0], b as u32 / page.size[0]);
-            for k in 0..receivers::FOOTPRINT {
-                let p = receivers::footprint_at(mesh, page, x, y, k);
-                let turn = std::f32::consts::TAU * k as f32 / receivers::FOOTPRINT as f32;
-                for s in 0..RECHECK_DISC {
-                    let r = tan * ((s as f32 + 0.5) / RECHECK_DISC as f32).sqrt();
-                    let a = turn + golden * s as f32;
-                    let Some(dir) = unit(add(d, add(scale(e1, r * a.cos()), scale(e2, r * a.sin())))) else {
-                        continue;
-                    };
-                    if dot(dir, texel.normal) <= 0.0 {
-                        counts[c].1 += 1;
-                        continue;
+        // The workers make the block's rays, gathered in its order, and
+        // count each candidate's rays below its smooth normal.
+        let first = g * group;
+        let len = job_len(block.len() * per, per) / per;
+        let parts = par_chunks(&mut counts[first..first + block.len()], len, |start, part| {
+            let (mut rays, mut who) = (Vec::new(), Vec::new());
+            for (j, count) in part.iter_mut().enumerate() {
+                let c = first + start + j;
+                let b = block[start + j].0;
+                let texel = &page.texels[b];
+                let (x, y) = (b as u32 % page.size[0], b as u32 / page.size[0]);
+                for k in 0..receivers::FOOTPRINT {
+                    let p = receivers::footprint_at(mesh, page, x, y, k);
+                    let turn = std::f32::consts::TAU * k as f32 / receivers::FOOTPRINT as f32;
+                    for s in 0..RECHECK_DISC {
+                        let r = tan * ((s as f32 + 0.5) / RECHECK_DISC as f32).sqrt();
+                        let a = turn + golden * s as f32;
+                        let Some(dir) = unit(add(d, add(scale(e1, r * a.cos()), scale(e2, r * a.sin())))) else {
+                            continue;
+                        };
+                        if dot(dir, texel.normal) <= 0.0 {
+                            count.1 += 1;
+                            continue;
+                        }
+                        if dot(dir, texel.flat) <= 0.0 {
+                            continue;
+                        }
+                        rays.push(Ray::new(add(p, scale(texel.flat, sun.lift)), dir, flat::FAR));
+                        who.push(c);
                     }
-                    if dot(dir, texel.flat) <= 0.0 {
-                        continue;
-                    }
-                    rays.push(Ray::new(add(p, scale(texel.flat, sun.lift)), dir, flat::FAR));
-                    who.push(c);
                 }
             }
+            (rays, who)
+        });
+        let (mut rays, mut who) = (Vec::new(), Vec::new());
+        for (r, w) in parts {
+            rays.extend(r);
+            who.extend(w);
         }
         if rays.is_empty() {
             continue;
@@ -993,7 +1189,97 @@ fn fill_void(hard: &mut [Hard], cells: &[Cell], mesh: &Mesh, w: usize) {
 /// Spreads `[d, p]` from the texels of `rows` that have it into the rest
 /// of `rows`, `passes` rings deep; what is left is lit. `rg` and `have`
 /// hold the rows from `r0`, `w` wide.
-fn fill_gutter(rg: &mut [[f32; 2]], mut have: Vec<bool>, w: usize, r0: usize, rows: Rows, passes: usize) {
+///
+/// A pass writes exactly the texels without data that touch one with it,
+/// so after the first (every row, on the workers) a pass looks only at
+/// the texels about the last pass's writes: the ring it grew. Each texel
+/// is written once, from the texels the pass before left, so the result
+/// is the full scan's ([`fill_gutter_scan`]) bit for bit.
+pub(crate) fn fill_gutter(rg: &mut [[f32; 2]], mut have: Vec<bool>, w: usize, r0: usize, rows: Rows, passes: usize) {
+    let at = |x: usize, y: usize| (y - r0) * w + x;
+    let place = |i: usize| (i % w, r0 + i / w);
+    // The mean of the texels with data about `(x, y)` in `rows`.
+    let mean = |rg: &[[f32; 2]], have: &[bool], x: usize, y: usize| {
+        let (mut sum, mut count) = ([0.0f32; 2], 0u32);
+        for yy in y.saturating_sub(1).max(rows.lo)..=(y + 1).min(rows.hi - 1) {
+            for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                let j = at(xx, yy);
+                if have[j] {
+                    sum = [sum[0] + rg[j][0], sum[1] + rg[j][1]];
+                    count += 1;
+                }
+            }
+        }
+        (count > 0).then(|| [sum[0] / count as f32, sum[1] / count as f32])
+    };
+    let n_rows = rows.hi.saturating_sub(rows.lo);
+    let mut write: Vec<(usize, [f32; 2])> = if passes == 0 {
+        Vec::new()
+    } else {
+        let (now, had) = (&*rg, &have[..]);
+        par_ranges(n_rows, job_len(n_rows * w, w) / w.max(1), |r| {
+            let mut part = Vec::new();
+            for y in rows.lo + r.start..rows.lo + r.end {
+                for x in 0..w {
+                    let i = at(x, y);
+                    if !had[i]
+                        && let Some(m) = mean(now, had, x, y)
+                    {
+                        part.push((i, m));
+                    }
+                }
+            }
+            part
+        })
+        .into_iter()
+        .flatten()
+        .collect()
+    };
+    let mut queued = vec![false; have.len()];
+    for pass in 0..passes {
+        if write.is_empty() {
+            break;
+        }
+        for &(i, x) in &write {
+            rg[i] = x;
+            have[i] = true;
+        }
+        if pass + 1 == passes {
+            break;
+        }
+        // The ring about this pass's writes, then its means.
+        let mut next = Vec::new();
+        for &(i, _) in &write {
+            let (x, y) = place(i);
+            for yy in y.saturating_sub(1).max(rows.lo)..=(y + 1).min(rows.hi - 1) {
+                for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                    let j = at(xx, yy);
+                    if !have[j] && !queued[j] {
+                        queued[j] = true;
+                        next.push(j);
+                    }
+                }
+            }
+        }
+        write.clear();
+        write.extend(next.into_iter().filter_map(|j| {
+            let (x, y) = place(j);
+            mean(&*rg, &have[..], x, y).map(|m| (j, m))
+        }));
+    }
+    for y in rows.lo..rows.hi {
+        for x in 0..w {
+            let i = at(x, y);
+            if !have[i] {
+                rg[i] = [1.0, 0.0];
+            }
+        }
+    }
+}
+
+/// [`fill_gutter`] as a full scan of `rows` each pass: the tests' oracle.
+#[cfg(test)]
+pub(crate) fn fill_gutter_scan(rg: &mut [[f32; 2]], mut have: Vec<bool>, w: usize, r0: usize, rows: Rows, passes: usize) {
     let at = |x: usize, y: usize| (y - r0) * w + x;
     for _ in 0..passes {
         let mut write = Vec::new();
@@ -1076,12 +1362,42 @@ impl Buckets {
         }
     }
 
+    /// The edge points under shade texel `(x, y)`: the tests' oracle for
+    /// [`Buckets::row`].
+    #[cfg(test)]
     fn at(&self, x: usize, y: usize) -> &[u32] {
         if !self.rows.has(y) {
             return &[];
         }
         let j = (y - self.rows.lo) * self.width + x;
         &self.items[self.start[j] as usize..self.start[j + 1] as usize]
+    }
+
+    /// The edge points under shade texels `x0..=x1` of row `y`, bucket by
+    /// bucket in order: the buckets of a row are one run of items, so the
+    /// search reads a row of its window at once.
+    fn row(&self, y: usize, x0: usize, x1: usize) -> &[u32] {
+        if !self.rows.has(y) || x1 < x0 {
+            return &[];
+        }
+        let j = (y - self.rows.lo) * self.width;
+        &self.items[self.start[j + x0] as usize..self.start[j + x1 + 1] as usize]
+    }
+}
+
+/// [`Buckets::row`] is the run of [`Buckets::at`] over the row's texels,
+/// for seeds anywhere in `rows`, at its edges and past them.
+#[cfg(test)]
+pub(crate) fn buckets_rows_match(seeds: &[([f32; 2], f32, u32)], w: usize, h: usize, rows: (usize, usize)) {
+    let rows = Rows { lo: rows.0, hi: rows.1 };
+    let b = Buckets::new(seeds, w, h, rows);
+    for y in rows.lo.saturating_sub(2)..(rows.hi + 2).min(h) {
+        for x0 in 0..w {
+            for x1 in x0..w {
+                let run: Vec<u32> = (x0..=x1).flat_map(|x| b.at(x, y).iter().copied()).collect();
+                assert_eq!(b.row(y, x0, x1), run.as_slice(), "row {y}, {x0}..={x1}");
+            }
+        }
     }
 }
 
