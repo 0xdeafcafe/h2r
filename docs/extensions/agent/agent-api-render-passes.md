@@ -24,7 +24,7 @@ Overrides  <--- render.pass.set / reset          pass_tree::latest
 | `render.pass.set` | act | `{id, mode}` | `mode` is `off`, `solo` or `on` (`on` releases the id). `id` is an op's id or a pass group (`pass.post`). A mandatory op, or an id the last frame did not run, is refused with `INVALID_PARAMS` and its reason. |
 | `render.pass.reset` | act | none | releases every override |
 | `render.mode` | act | none lists; `{name}` sets; `{name: null}` or `{name: "lit"}` resets | `{mode, projection, modes: [{name, projection, about, why?}]}`: the view's debug mode (below) |
-| `render.sun` | act | all optional: `yaw`, `pitch` (degrees; null: the tag's), `scale` (at least 0), `sweep: {from, to, seconds}` (degrees), `reset` | `{tag: {yaw, pitch} or null, live: {yaw, pitch, scale, sweeping}}`: the live sun (below) |
+| `render.sun` | act | all optional: `yaw`, `pitch` (degrees; null: the tag's), `scale` (at least 0), `sweep: {from, to, seconds}` (degrees), `reset` | `{tag: {yaw, pitch} or null, live: {yaw, pitch, scale, sweeping}, cycle: {running, period_minutes, hour}}`: the live sun and the day/night cycle (below) |
 
 ## The tree
 
@@ -140,3 +140,32 @@ from its own sky.
 `live` is the sun drawn now. The `sun.yaw`, `sun.pitch` (degrees; NaN, their
 default, is the tag's) and `sun.scale` params of `render.param` write the
 same state; `render.sun` does not update their listed values.
+
+### The day/night cycle
+
+Two more params run the sun round a 24-hour day on the game's ticks
+(`native_render::sun_cycle`, declared in `game_core::hot_glue`'s
+`declare_cycle_params`):
+
+| Param | Default | Does |
+|---|---|---|
+| `sun.cycle_period` | 0 | minutes of game time a day takes; 0 is off. A new period carries on from the hour the cycle is at |
+| `sun.cycle_start` | 12 | the hour (0 to 24) the cycle stands at from the tick it is set |
+
+While the period is above 0 the cycle wins over `yaw`, `pitch` and a sweep:
+`sun_live::direction` draws `sun_cycle::pose` of the hour and
+`sun_live::scale` multiplies by its daylight (0 at night). The day's shape:
+
+| Hour | Yaw | Pitch | Daylight |
+|---|---|---|---|
+| 06:00 sunrise | 0 | -10 (held on the horizon) | 0, full 12 degrees higher |
+| 12:00 noon | 90 | 90 | 1 |
+| 18:00 sunset | 180 | -10 | 0 |
+| 00:00 midnight | 270 | -90 | 0 |
+
+The yaw runs 15 degrees an hour; the pitch is `-10 + 100 sin(pi (h - 6) / 12)`,
+held to -90..90. Between 06:00 and 18:00 it is Studio's Sun strip time at
+`(h - 6) / 12`. `render.sun` answers `cycle` with the hour now. A pause
+stops the cycle; a map change keeps it running from the hour it was at.
+A map's script drives the sun with the `sun_*` builtins
+([haloscript.md](../../formats/hs/haloscript.md)) while the period is 0.
