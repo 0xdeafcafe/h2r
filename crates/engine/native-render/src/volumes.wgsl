@@ -113,6 +113,7 @@ struct Apply {
     sky_glow: vec4f,               // rgb round the sun
     sky_floor: vec4f,              // rgb the night's floor; w 1 when the tint is drawn
     sky_sun: vec4f,                // xyz towards the sun; w the repaint's share
+    sky_disc: vec4f,               // rgb the sun's disc at its core; w its radius, radians
 }
 
 @group(0) @binding(0) var<uniform> grid: Grid;
@@ -671,6 +672,35 @@ fn fs_sky_tint(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         + apply.right.xyz * ((ndc.x + apply.proj.z) / apply.proj.x)
         + apply.up.xyz * ((ndc.y + apply.proj.w) / apply.proj.y);
     return vec4f(sky_tint(normalize(ray)), 1.0);
+}
+
+// The sun's disc over the sky (atmosphere::sun_disc): the sun's light
+// through the air, limb-darkened, soft at the edge and cut at the level
+// horizon. Added to the colour; only sky pixels, so ground, the sea and
+// anything nearer cover it.
+@fragment
+fn fs_sun_disc(@builtin(position) frag: vec4f) -> @location(0) vec4f {
+    let stored = textureLoad(scene_depth, vec2i(frag.xy), 0);
+    if stored < apply.depth.y || apply.sky_floor.w < 0.5 {
+        return vec4f(0.0);
+    }
+    let ndc = vec2f(
+        2.0 * (frag.x - apply.rect.x) / apply.rect.z - 1.0,
+        1.0 - 2.0 * (frag.y - apply.rect.y) / apply.rect.w,
+    );
+    let ray = apply.forward.xyz
+        + apply.right.xyz * ((ndc.x + apply.proj.z) / apply.proj.x)
+        + apply.up.xyz * ((ndc.y + apply.proj.w) / apply.proj.y);
+    let d = normalize(ray);
+    let radius = apply.sky_disc.w;
+    let x2 = 2.0 * (1.0 - dot(d, apply.sky_sun.xyz)) / (radius * radius);
+    if x2 >= 1.0 {
+        return vec4f(0.0);
+    }
+    let limb = 1.0 - 0.6 * (1.0 - sqrt(max(1.0 - x2, 0.0)));
+    let edge = 1.0 - smoothstep(0.9, 1.0, sqrt(x2));
+    let cut = smoothstep(-0.0005, 0.0015, d.z);
+    return vec4f(apply.sky_disc.rgb * (limb * edge * cut), 0.0);
 }
 
 @fragment

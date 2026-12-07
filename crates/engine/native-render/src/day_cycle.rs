@@ -375,6 +375,101 @@ pub fn light_of(to_sun: [f32; 3], visible: f32, moon: Option<[f32; 3]>, night: &
     }
 }
 
+/// The skyline the sun sets behind: the highest the world's ground and
+/// the things on it stand over the level horizon, a degree figure for each
+/// of [`SKYLINE_BINS`] bearings round the eye (docs/engine/native-render/
+/// notes/2026-12-07-3d-sky.md, "Phase 1"). Flat 0 is the sea's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Skyline {
+    pub degrees: [f32; SKYLINE_BINS],
+}
+
+/// A skyline's bearings, evenly round from yaw 0 (+x): 10 degrees each.
+pub const SKYLINE_BINS: usize = 36;
+/// A skyline's ceiling, degrees: past it the sun is never hidden by
+/// ground.
+pub const SKYLINE_MAX: f32 = 60.0;
+
+impl Skyline {
+    pub const FLAT: Self = Self { degrees: [0.0; SKYLINE_BINS] };
+
+    /// A level skyline `degrees` over the horizon all round.
+    pub fn level(degrees: f32) -> Self {
+        Self { degrees: [degrees.clamp(0.0, SKYLINE_MAX); SKYLINE_BINS] }
+    }
+
+    /// The skyline's elevation, degrees, towards `yaw` (radians), the
+    /// neighbouring bearings blended.
+    pub fn at(&self, yaw: f32) -> f32 {
+        let f = yaw.rem_euclid(TAU) / TAU * SKYLINE_BINS as f32;
+        let i = (f.floor() as usize) % SKYLINE_BINS;
+        let t = f - f.floor();
+        self.degrees[i] * (1.0 - t) + self.degrees[(i + 1) % SKYLINE_BINS] * t
+    }
+
+    /// How much of the disc towards `d` stands over this skyline: the
+    /// disc fades over its width about the line, as [`disc_fade`] does
+    /// about the level horizon (which the line never goes under).
+    pub fn disc_share(&self, d: [f32; 3]) -> f32 {
+        let (yaw, pitch) = angles(d);
+        let line = self.at(yaw).clamp(0.0, SKYLINE_MAX);
+        smoothstep(line - DISC_DEGREES, line + DISC_DEGREES, pitch.to_degrees())
+    }
+}
+
+impl Default for Skyline {
+    fn default() -> Self {
+        Self::FLAT
+    }
+}
+
+static SKYLINE: Mutex<Skyline> = Mutex::new(Skyline::FLAT);
+
+/// Sets the skyline the sun sets behind (`sun.horizon`, a producer's).
+pub fn set_skyline(line: Skyline) {
+    *SKYLINE.lock().unwrap_or_else(|e| e.into_inner()) = line;
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn skyline() -> Skyline {
+    *SKYLINE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// [`light_of`] with the sun setting behind `line`: while the sun casts, its
+/// weight is also the share of its disc over the skyline, so its light,
+/// shadows and shafts go out as it meets distant ground, not only the sea's
+/// edge. `seen` (the clouds', which stand higher) and the moon's hand-over
+/// stay the level horizon's.
+pub fn light_over(
+    line: &Skyline, to_sun: [f32; 3], visible: f32, moon: Option<[f32; 3]>, night: &Night, strength: f32,
+) -> Light {
+    let mut light = light_of(to_sun, visible, moon, night, strength);
+    // A flat skyline is the level horizon, which `light_of` already fades
+    // about: the weight stays as it was, bit for bit.
+    let raised = line.at(angles(to_sun).0) > 0.0;
+    if raised && light.moon.is_none() && light.weight > 0.0 {
+        // `light_of`'s fade about the level horizon, swapped for the line's.
+        light.weight = light.weight / disc_fade(to_sun).max(1e-6) * line.disc_share(to_sun);
+    }
+    light
+}
+
+static SKY_3D: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the map is seen under the 3D sky (the saved environment's
+/// `sky`, `level_light::sky_light_package::start_environment`): the ring
+/// and planets as bodies, the sun occluded by them (notes/2026-12-07-3d-
+/// sky.md, phases 2 to 4). False, the default: the original sky, untouched.
+/// The sunset's disc and skyline (phase 1) are the same under either.
+pub fn set_sky_3d(on: bool) {
+    SKY_3D.store(on, Ordering::Relaxed);
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn sky_3d() -> bool {
+    SKY_3D.load(Ordering::Relaxed)
+}
+
 static WORLD: Mutex<Option<World>> = Mutex::new(None);
 static NIGHT: Mutex<Option<Night>> = Mutex::new(None);
 static GENERATION: AtomicU64 = AtomicU64::new(1);
@@ -557,5 +652,43 @@ mod tests {
         let f = Night { floor: 0.05, ..Night::default() }.floor_colour();
         let lum = 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2];
         assert!((lum - 0.05).abs() < 1e-5 && f[2] > f[0], "{f:?}");
+    }
+    #[test]
+    fn the_sun_goes_out_behind_a_raised_skyline() {
+        let night = Night::default();
+        let line = Skyline::level(4.0);
+        let at = |e: f32| light_over(&line, dir(30.0, e), 1.0, None, &night, 0.0).weight;
+        assert_eq!(at(10.0), 1.0, "well over the line: the tag's sun, exactly");
+        assert!(at(5.0) > 0.95, "{}", at(5.0));
+        let (a, b, c) = (at(4.2), at(4.0), at(3.8));
+        assert!(a > b && b > c && (b - 0.5).abs() < 0.05, "a smooth set about the line: {a} {b} {c}");
+        assert_eq!(at(3.0), 0.0, "behind the hill while the sun is over the level horizon");
+        // The level horizon's sun stays bit for bit.
+        let flat = light_over(&Skyline::FLAT, dir(30.0, 0.1), 1.0, None, &night, 0.0);
+        assert_eq!(flat, light_of(dir(30.0, 0.1), 1.0, None, &night, 0.0));
+        // The hand-over to the moon is the level horizon's, not the hill's.
+        let moon = Some(dir(210.0, 20.0));
+        assert!(light_over(&line, dir(30.0, -10.0), 1.0, moon, &night, MOON_STRENGTH).moon.is_some());
+    }
+
+    #[test]
+    fn the_original_sky_is_the_default() {
+        assert!(!sky_3d());
+        set_sky_3d(true);
+        assert!(sky_3d());
+        set_sky_3d(false);
+        assert!(!sky_3d());
+    }
+
+    #[test]
+    fn a_skyline_is_read_by_bearing() {
+        let mut line = Skyline::FLAT;
+        line.degrees[9] = 8.0; // 90 degrees: +y
+        assert!((line.at(FRAC_PI_2) - 8.0).abs() < 1e-4);
+        assert!((line.at(FRAC_PI_2 + 5f32.to_radians()) - 4.0).abs() < 1e-3, "blended to the next bearing");
+        assert_eq!(line.at(PI), 0.0);
+        let above = line.disc_share(dir(90.0, 20.0));
+        let behind = line.disc_share(dir(90.0, 3.0));
+        assert!(above == 1.0 && behind == 0.0);
     }
 }

@@ -209,6 +209,7 @@ fn put_start(start: &Start) {
     #[cfg(feature = "gpu")]
     {
         use native_render::sun_live;
+        native_render::day_cycle::set_sky_3d(start.sky == sky_light::environment::SkyChoice::Threed);
         if let Some([yaw, pitch]) = start.angles {
             sun_live::set(yaw.to_radians(), pitch.to_radians());
         }

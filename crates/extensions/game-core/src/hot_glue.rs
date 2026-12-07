@@ -183,6 +183,9 @@ fn declare_sun_params(hub: &hot_render::Hub) {
     hub.declare_param_with("moon.offset", 0.0, "the moon's degrees past the sun's opposite", |v| {
         day_cycle::set_night(|n| n.offset = if v.is_finite() { v } else { 0.0 });
     });
+    hub.declare_param_with("sun.horizon", 0.0, "the skyline the sun sets behind, degrees over the level horizon all round (0 the sea's)", |v| {
+        day_cycle::set_skyline(day_cycle::Skyline::level(if v.is_finite() { v } else { 0.0 }));
+    });
     hub.declare_param_with("night.floor", 0.03, "the night sky's least light over the authored sky's", |v| {
         day_cycle::set_night(|n| n.floor = if v.is_finite() { v.max(0.0) } else { 0.03 });
     });

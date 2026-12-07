@@ -320,7 +320,7 @@ impl Live {
             Some(h) => world.moon_at(tag_to_sun, h, night.offset),
             None => Some(sun.map(|c| -c)),
         };
-        crate::day_cycle::light_of(sun, visible, moon, night, night.strength_on(world))
+        crate::day_cycle::light_over(&crate::day_cycle::skyline(), sun, visible, moon, night, night.strength_on(world))
     }
 
     pub fn snapshot_at(&self, now: u32) -> Snapshot {
