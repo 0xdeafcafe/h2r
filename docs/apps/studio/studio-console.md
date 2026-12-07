@@ -10,7 +10,7 @@ Switch: `decline` (default Studio Cargo feature).
 | Run job... | Choose a job, fill in its fields and select Run. Cmd+R opens the form, except while a mesh is in edit mode, where it is the loop cut. |
 | Job list | Select a job to follow its output, stop it, copy the displayed output or open the saved log. |
 | Problems | Open a job diagnostic to highlight its output line. Older lines open from the saved log. |
-| Shell, Chat | With the Rush chat open (View > Rush chat), switch between the shell and the chat's PTY ([studio-rush-chat.md](studio-rush-chat.md)). |
+| Shell, Chat | With the Chat open (View > Chat), switch between the shell and the Chat's PTY: its sign-in card or the Rush session ([studio-chat.md](studio-chat.md)). |
 
 ## How it works
 
@@ -75,5 +75,5 @@ Interactive shell focus, completion against a disc tag tree and PTY resize need 
 ## Related
 
 - [Editor agent API](agent-api/agent-api.md)
-- [Studio Rush chat](studio-rush-chat.md)
+- [Studio Chat](studio-chat.md)
 - [The Studio shell](studio-redesign.md#the-shell)

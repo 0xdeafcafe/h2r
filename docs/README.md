@@ -723,7 +723,7 @@ Reading and converting Halo 1 data:
 - [update.md](apps/studio/update.md): Studio and the game it started noticing a newer binary on disk, the bar items "Update ready · Restart", "Game out of date · Restart game" and "Restart needed", the restart that reopens the level and chain, `studio.update` and `studio.restart`
 - [native-menu.md](apps/studio/native-menu.md): the macOS system menu bar built from Studio's command list: the menus, key equivalents, and the per-frame state and pick protocol
 - [studio-console.md](apps/studio/studio-console.md) covers the interactive shell, job forms, output and Studio job API.
-- [studio-rush-chat.md](apps/studio/studio-rush-chat.md) covers the Rush chat in the Console: its session, the `rush` commands Studio runs and the editor binding.
+- [studio-chat.md](apps/studio/studio-chat.md) covers the Chat, Studio's one conversation: a Rush session on the user's Claude or Codex sign-in that drives the whole app but the owner's verdicts, its sign-in card, the `rush` commands Studio runs and its socket.
 - [studio-agent.md](apps/studio/studio-agent.md) designs the in-Studio agent: the Agent view, the Rush setup and agent home, and the scope that limits the session to Studio.
 - [rules-editor.md](apps/studio/rules-editor.md): design for editing game type scripts in Studio with Monaco in one embedded web view: the panel, the `h2 rules lsp` link, agent edits, packaging, security and slices
 - [studio-flow.md](apps/studio/studio-flow.md): design for one way through Studio: every asset opens its editors from a shared header, links to what it uses and what uses it, one preview, check, save and undo for every kind, voices and the announcer as assets, and the slices

@@ -76,7 +76,6 @@ pub mod problems;
 pub mod review;
 mod concepts;
 mod look;
-pub mod chat;
 mod preview_switch;
 mod sound;
 mod lipsync;
@@ -175,10 +174,9 @@ pub struct Studio {
     popup_was_open: bool,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
-    /// The Review and Chat panels float over the frame when View shows
-    /// them; the drawer holds the Log, Problems and Console.
+    /// The Review panel floats over the frame when View shows it; the
+    /// drawer holds the Log, Problems and Console (with the Chat).
     show_review: bool,
-    show_chat: bool,
     /// The menus are the system menu bar's, not the window's (macOS).
     native_menu: bool,
     /// What each item of the system menu runs, by tag (`native_menu`).
@@ -248,8 +246,6 @@ pub struct Studio {
     pub problems: problems::ProblemsUi,
     /// The Review panel's state.
     pub review: review::ReviewUi,
-    /// The Chat panel's state.
-    pub chat: chat::ChatUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
     /// The Open level picker's search and group.
@@ -388,7 +384,6 @@ impl Studio {
             popup_was_open: false,
             more_asked: toolbar::Asked::default(),
             show_review: false,
-            show_chat: false,
             native_menu: false,
             native_entries: Vec::new(),
             fonts,
@@ -432,7 +427,6 @@ impl Studio {
             history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
-            chat: chat::ChatUi::default(),
             map_list: map_list::MapListUi::default(),
             level_picker: Default::default(),
             image_editor: Default::default(),
@@ -568,7 +562,6 @@ impl Studio {
         {
             let _t = span("ui.review");
             self.review_window(ui, app, &mut actions, gpu);
-            self.chat_window(ui, app, gpu);
         }
         {
             let _t = span("ui.image_gen");
@@ -641,7 +634,7 @@ impl Studio {
         match bare.as_str() {
             "browser" | "library" => frame::show_repository(app),
             "review" => self.show_review = true,
-            "chat" => self.show_chat = true,
+            "chat" => self.open_chat(),
             "game" | "viewport" => {
                 self.play.focus_level_game(app);
                 app.frame.chain.restore(None);
@@ -1136,11 +1129,8 @@ impl Studio {
             if ui.menu_item_enabled_selected_no_shortcut("Review", self.show_review, true) {
                 self.show_review = !self.show_review;
             }
-            if ui.menu_item_enabled_selected_no_shortcut("Chat", self.show_chat, true) {
-                self.show_chat = !self.show_chat;
-            }
-            if ui.menu_item_enabled_selected_no_shortcut("Rush chat", self.console.chat_open(), true) {
-                self.toggle_rush_chat();
+            if ui.menu_item_enabled_selected_no_shortcut("Chat", self.console.chat_open(), true) {
+                self.toggle_chat();
             }
             ui.separator();
             // What the Preview and Game menus held: submenus here, so the
@@ -1763,39 +1753,23 @@ impl Studio {
         self.review = st;
     }
 
-    /// Open the Rush chat in the Console drawer, as View > Rush chat does
-    /// when it is closed (`shell.capture`'s `rush_chat`).
-    pub fn open_rush_chat(&mut self) {
+    /// Open the Chat in the Console drawer, as View > Chat does when it is
+    /// closed (`shell.capture`'s `chat`, the command bar's Chat panel).
+    pub fn open_chat(&mut self) {
         if !self.console.chat_open() {
-            self.toggle_rush_chat();
+            self.toggle_chat();
         }
     }
 
-    /// View > Rush chat: open the Rush chat in the Console drawer, or
-    /// close its view (the Rush session keeps running).
-    fn toggle_rush_chat(&mut self) {
+    /// View > Chat: open the Chat in the Console drawer, or close its view
+    /// (the Rush session keeps running).
+    fn toggle_chat(&mut self) {
         if self.console.chat_open() {
             self.console.close_chat();
         } else {
             self.console.open_chat();
             self.show_drawer = Some(crate::app::frame::Drawer::Console);
         }
-    }
-
-    /// The Chat panel (`ui/chat.rs`): a floating window View shows.
-    fn chat_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
-        if !self.show_chat {
-            return;
-        }
-        let key = self.keys.panels(self.scope).chat.clone();
-        let mut st = std::mem::take(&mut self.chat);
-        let mut open = true;
-        ui.window(&key)
-            .opened(&mut open)
-            .size([480.0, 420.0], Condition::FirstUseEver)
-            .build(|| chat::draw(ui, app, &mut st, gpu));
-        self.show_chat = open;
-        self.chat = st;
     }
 
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {

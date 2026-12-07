@@ -14,7 +14,6 @@ use super::chat::*;
 use super::keys::{self, KeyStore, MemKeys, Secret};
 use super::provenance;
 use super::providers::fake::{FakeChat, FakeProvider};
-use super::tools;
 use super::*;
 
 struct Temp(PathBuf);
@@ -356,69 +355,6 @@ fn eviction_removes_the_oldest_entries_first() {
     assert!(!dirs[1].exists());
     let again = Request::new(Kind::Image, "fake", "one");
     assert!(!h.estimate(&again).unwrap().1);
-}
-
-#[test]
-fn tool_names_and_schemas_come_from_the_method_table() {
-    assert_eq!(tools::tool_name("image.generate"), "image__generate");
-    assert_eq!(tools::method_name("bitmap__image__add"), "bitmap.image.add");
-    let schema = tools::schema_from_shape(
-        r#"{"prompt":"string","size?":"[w,h]","n?":"integer","mode?":"auto|image","nested?":{"x":"number","y?":"boolean"}}"#,
-    );
-    assert_eq!(schema["type"], "object");
-    assert_eq!(schema["additionalProperties"], false);
-    assert_eq!(schema["required"], json!(["prompt"]));
-    assert_eq!(schema["properties"]["prompt"], json!({"type": "string"}));
-    assert_eq!(schema["properties"]["size"]["type"], "array");
-    assert_eq!(schema["properties"]["n"]["type"], "integer");
-    assert!(schema["properties"]["mode"].get("type").is_none());
-    assert_eq!(schema["properties"]["mode"]["description"], "auto|image");
-    assert_eq!(schema["properties"]["nested"]["required"], json!(["x"]));
-    assert_eq!(tools::schema_from_shape("{}")["properties"], json!({}));
-    assert_eq!(tools::schema_from_shape("not json"), json!({"type": "object"}));
-}
-
-#[test]
-fn every_method_of_the_api_is_a_valid_tool() {
-    let api = crate::api::Api::new();
-    let methods = api.methods();
-    let all = tools::tools(&methods, &|_| true);
-    let ready = methods.iter().filter(|d| d.planned.is_none()).count();
-    assert_eq!(all.len(), ready);
-    let mut seen = std::collections::BTreeSet::new();
-    for (tool, d) in all.iter().zip(methods.iter().filter(|d| d.planned.is_none())) {
-        assert!(seen.insert(tool.name.clone()), "{} twice", tool.name);
-        assert!(tool.name.len() <= 64, "{}", tool.name);
-        assert!(
-            tool.name
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
-            "{}",
-            tool.name
-        );
-        assert_eq!(tools::method_name(&tool.name), d.name);
-        assert_eq!(tool.parameters["type"], "object", "{}", d.name);
-        assert!(tool.description.starts_with(&d.summary[..d.summary.len().min(20)]) || !tool.description.is_empty());
-        assert!(tool.description.chars().count() <= tools::MAX_DESCRIPTION);
-    }
-    let only_ai = tools::tools(&methods, &|n| n.starts_with("ai."));
-    assert!(only_ai.iter().all(|t| t.name.starts_with("ai__")));
-    assert!(only_ai.iter().any(|t| t.name == "ai__generate"));
-}
-
-#[test]
-fn a_tool_call_parses_back_to_its_method_and_params() {
-    let call = |args: &str| ToolCall {
-        id: "c1".into(),
-        name: "bitmap__image__add".into(),
-        arguments: args.into(),
-    };
-    let (m, p) = tools::parse_call(&call(r#"{"bitmap":"floor"}"#)).unwrap();
-    assert_eq!(m, "bitmap.image.add");
-    assert_eq!(p, json!({"bitmap": "floor"}));
-    assert_eq!(tools::parse_call(&call("")).unwrap().1, json!({}));
-    assert!(tools::parse_call(&call("[1]")).is_err());
-    assert!(tools::parse_call(&call("{oops")).is_err());
 }
 
 const STREAM: &[&str] = &[

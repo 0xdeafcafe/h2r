@@ -1,9 +1,9 @@
-//! The chat provider: a model that answers in text and calls tools, with
-//! the answer streamed. [`OpenAiChat`] speaks OpenAI's chat completions
-//! with function tools; the transport is a trait so tests never touch the
-//! network. The chat panel (docs/apps/studio/agent-api/agent-api-media.md, "AI jobs") is
-//! built on [`ChatProvider`]; [`super::tools`] makes its tools from the
-//! agent API's method table.
+//! The text model provider: a model that answers in text (and may call
+//! tools), with the answer streamed. [`OpenAiChat`] speaks OpenAI's chat
+//! completions; the transport is a trait so tests never touch the network.
+//! The script editor's Ask AI edit (`ui/script_ai.rs`) is built on
+//! [`ChatProvider`] (docs/apps/studio/agent-api/agent-api-media.md, "AI jobs").
+//! Studio's Chat is a Rush session, not this (docs/apps/studio/studio-chat.md).
 
 use std::io::{BufRead, BufReader};
 use std::sync::Arc;
@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 use super::AiError;
 use super::keys::{self, KeyStore, Secret};
 use super::provider::Privacy;
+
+/// The provider the script editor's Ask AI edit uses.
+pub const SCRIPT_PROVIDER: &str = "openai";
 
 pub const OPENAI_CHAT_URL: &str = "https://api.openai.com/v1/chat/completions";
 /// The model the chat uses unless [`MODEL_VAR`] names another.

@@ -43,7 +43,7 @@ impl Session {
             Program::Command { program, args, env, cwd } => {
                 let mut cmd = CommandBuilder::new(program);
                 cmd.args(args);
-                for k in crate::app::rush_chat::inherited_agent_env() {
+                for k in crate::app::chat_session::inherited_agent_env() {
                     cmd.env_remove(k);
                 }
                 cmd.env("TERM", "xterm-256color");
