@@ -115,6 +115,7 @@ fn light_json(l: &GuestLight, in_store: Option<bool>) -> Value {
         "parent": handle(r.parent_object.0),
         "marker": r.parent_marker,
         "position": r.position,
+        "forward": r.forward,
         "bounds_centre": r.bounds_centre,
         "bounds_radius": r.bounds_radius,
         "radius": f(b, RADIUS),

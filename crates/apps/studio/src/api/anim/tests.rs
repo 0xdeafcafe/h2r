@@ -48,7 +48,7 @@ fn identity() -> h1::Transform {
 
 /// The arm's local transform at `frame` of the base: a turn of `frame`
 /// quarters (0, 45, 90 degrees) about z, the node's own translation.
-fn turn_of(frame: usize) -> h1::Transform {
+pub(crate) fn turn_of(frame: usize) -> h1::Transform {
     let a = frame as f32 * 45.0_f32.to_radians() * 0.5;
     h1::Transform {
         rotation: [0.0, 0.0, a.sin(), a.cos()],
@@ -81,7 +81,7 @@ fn vertex(p: [f32; 3], node: i16) -> h1::Vertex {
 }
 
 /// A quad (two triangles as a strip) covering the box from `lo` to `hi`.
-fn quad(lo: [f32; 3], hi: [f32; 3], node: i16) -> h1::Part {
+pub(crate) fn quad(lo: [f32; 3], hi: [f32; 3], node: i16) -> h1::Part {
     let vertices = vec![
         vertex([lo[0], lo[1], lo[2]], node),
         vertex([hi[0], lo[1], lo[2]], node),
@@ -102,7 +102,7 @@ fn quad(lo: [f32; 3], hi: [f32; 3], node: i16) -> h1::Part {
     }
 }
 
-fn animation(name: &str, kind: h1::AnimType, arm: Vec<h1::Transform>) -> h1::Animation {
+pub(crate) fn animation(name: &str, kind: h1::AnimType, arm: Vec<h1::Transform>) -> h1::Animation {
     h1::Animation {
         name: name.into(),
         kind,

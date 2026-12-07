@@ -353,6 +353,8 @@ pub struct Control {
     /// The crouch and jump requests.
     pub crouch: bool,
     pub jump: bool,
+    /// The unit is driven by an AI actor (its unit part's `actor` is set).
+    pub ai: bool,
 }
 
 /// The level's structure as a step may query it: the active structure's

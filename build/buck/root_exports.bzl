@@ -549,6 +549,7 @@ def root_exports():
         name = "docs",
         srcs = [
             "docs/engine/sim-sound/sound-instances.md",
+            "docs/extensions/agent/agent-api.md",
             "docs/formats/hs/haloscript.md",
             "docs/game/mod-credits.toml",
             "docs/game/mod-details.toml",

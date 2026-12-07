@@ -83,8 +83,10 @@ pub use h1_convert::health_hud::{
 };
 
 /// Whether the Halo 1 biped at `path` is the one the converters make the
-/// player (`h1_convert::convert::halo1` picks `cyborg_mp` or a biped named
-/// `cyborg`; `h1_campaign` takes `characters\cyborg\cyborg`).
+/// player (`h1_convert::convert::halo1` takes the globals' multiplayer
+/// unit, `cyborg_mp` on the Halo PC maps read; `h1_campaign` takes
+/// `characters\cyborg\cyborg`). By path, so a protected map's made-up
+/// name does not match.
 pub fn is_player_biped(path: &str) -> bool {
     path.rsplit('\\')
         .next()

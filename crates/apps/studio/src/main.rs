@@ -1384,7 +1384,8 @@ impl ApplicationHandler for Runner {
         let held = (!self.keys.is_empty() || !self.buttons.is_empty()).then_some("held");
         let busy = held
             .or(w.studio.busy())
-            .or(self.app.chat.busy().then_some("chat"));
+            .or(self.app.chat.busy().then_some("chat"))
+            .or(self.api.sweeping().then_some("sweep"));
         match self.redraw.next(now, busy) {
             studio::perf::Next::Draw(why) => {
                 self.redraw.drew(now);

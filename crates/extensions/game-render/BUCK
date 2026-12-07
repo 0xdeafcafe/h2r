@@ -19,6 +19,8 @@ crate_tree(
     files = [
         ":src",
         "//:content",
+        "//:docs",
+        "//crates/extensions/game:src",
     ],
 )
 
@@ -27,6 +29,8 @@ crate_tree(
     files = [
         ":all",
         "//:content",
+        "//:docs",
+        "//crates/extensions/game:src",
     ],
 )
 
