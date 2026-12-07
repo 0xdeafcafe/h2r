@@ -292,6 +292,14 @@ pub struct Stream {
     /// aspect kept. The two eyes side by side are twice the width, which
     /// the headset's decoder must take (`codec.c`'s `MAX_W`).
     pub eye_cap: [u32; 2],
+    /// Encode the eye stream as HEVC Main10 (P010 from the GPU pass),
+    /// which the headset decodes to a 10-bit surface: the foveation warp's
+    /// smooth ramps (dark scenes, sky) keep four times the steps 8-bit
+    /// limited range has. A Mac whose encoder refuses Main10 logs once and
+    /// streams 8-bit; so does a headset whose decoder fails Main10
+    /// (`ship/platform/quest/README.md`). Switching it live restarts the
+    /// encoder, whose first picture is a key.
+    pub ten_bit: bool,
 }
 
 impl Stream {
@@ -313,7 +321,7 @@ impl Stream {
 
 impl Default for Stream {
     fn default() -> Self {
-        Self { render_scale: 1.4, overscan_deg: 12.0, eye_cap: [2064, 2304] }
+        Self { render_scale: 1.4, overscan_deg: 12.0, eye_cap: [2064, 2304], ten_bit: true }
     }
 }
 
@@ -1136,6 +1144,13 @@ mod tests {
     use super::*;
 
     /// The shipped values, as the constants they replaced held them.
+    #[test]
+    fn the_stream_is_ten_bit_by_default_and_the_tuning_turns_it_off() {
+        assert!(Stream::default().ten_bit);
+        assert!(VrTuning::parse("stream:\n  render_scale: 1.4\n").unwrap().stream.ten_bit);
+        assert!(!VrTuning::parse("stream:\n  ten_bit: false\n").unwrap().stream.ten_bit);
+    }
+
     #[test]
     fn the_stream_margin_and_encoded_size_are_tuning_values_with_bounds() {
         let d = Stream::default();

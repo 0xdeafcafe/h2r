@@ -294,8 +294,11 @@ static void *eyes_loop(void *unused) {
             sleep(2);
             continue;
         }
-        static const char req[] = "GET /eyes?profile=immersive&feedback=1 HTTP/1.1\r\nhost: localhost\r\n\r\n";
-        if (!send_all(fd, req, sizeof(req) - 1)) {
+        // `ten=0` once the decoder could not run Main10 (`codec_wants_eight_bit`).
+        const char *req = codec_wants_eight_bit()
+            ? "GET /eyes?profile=immersive&feedback=1&ten=0 HTTP/1.1\r\nhost: localhost\r\n\r\n"
+            : "GET /eyes?profile=immersive&feedback=1 HTTP/1.1\r\nhost: localhost\r\n\r\n";
+        if (!send_all(fd, req, strlen(req))) {
             close(fd);
             g_connected = false;
             sleep(2);
@@ -372,6 +375,10 @@ static void *eyes_loop(void *unused) {
                 pthread_mutex_unlock(&g_queue_lock);
             }
             feed_units(held, &held_len, chunk, (size_t)sz);
+            if (codec_take_reconnect()) {
+                g_why = "the decoder asked for an 8-bit stream";
+                break; // around again, with `ten=0`
+            }
             got_bytes += sz;
             got_chunks++;
         }

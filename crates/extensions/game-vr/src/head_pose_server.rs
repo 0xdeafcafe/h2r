@@ -860,6 +860,10 @@ fn serve(mut stream: TcpStream) {
         if request.method == "GET" && route == "/eyes" {
             let immersive = query.split('&').any(|q| q == "profile=immersive");
             let feedback = immersive && query.split('&').any(|q| q == "feedback=1");
+            if immersive {
+                // `ten=0`: the headset's decoder could not run Main10.
+                crate::head_eyes::set_client_eight_bit(query.split('&').any(|q| q == "ten=0"));
+            }
             serve_eyes(&mut stream, immersive, feedback);
             return;
         }
