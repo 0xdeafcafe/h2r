@@ -190,7 +190,6 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         vec![
             bar_row("maps").current(app.session.is_open() && !app.frame.home && !app.frame.repository).row(),
             bar_row("rules-script").row(),
-            bar_row("variants").current(shown(Surface::Variants)).row(),
             bar_row("playlists").current(shown(Surface::Playlists)).row(),
             bar_row("text").row(),
             bar_row("games").current(app.frame.home).row(),
@@ -209,7 +208,6 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("map-tags") => super::frame::show_map_tags(app, false),
         Some("text") => actions.push(Action::OpenText),
         Some("fonts") => actions.push(Action::OpenFonts),
-        Some("variants") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Variants)),
         Some("rules-script") => {
             // The script's tab is registered before the editor opens a
             // starter or a file.
