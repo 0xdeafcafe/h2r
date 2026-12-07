@@ -10,9 +10,19 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
 
 /// Eye frames the GPU may have queued or running at once.
 pub const CAP: usize = 2;
+
+/// How long a draw at the cap waits for a place before it skips its eye
+/// walk. A walk's GPU time is about a headset frame (13.9 ms at 72 Hz) at
+/// most, so a place is nearly always free within this; a draw that waited
+/// is a frame the headset gets instead of one the cap threw away.
+pub const WAIT: Duration = Duration::from_millis(8);
+
+/// The wait between looks at the count while a draw waits.
+const NAP: Duration = Duration::from_micros(250);
 
 /// The count of eye frames submitted and not yet finished on the GPU.
 #[derive(Clone, Debug)]
@@ -26,11 +36,16 @@ pub struct InFlight {
 #[derive(Debug)]
 pub struct Ticket {
     count: Arc<AtomicUsize>,
+    taken: Instant,
 }
 
 impl Drop for Ticket {
     fn drop(&mut self) {
         self.count.fetch_sub(1, Ordering::AcqRel);
+        let held_us = u64::try_from(self.taken.elapsed().as_micros()).unwrap_or(u64::MAX);
+        HELD_N.fetch_add(1, Ordering::Relaxed);
+        HELD_SUM_US.fetch_add(held_us, Ordering::Relaxed);
+        HELD_MAX_US.fetch_max(held_us, Ordering::Relaxed);
     }
 }
 
@@ -51,7 +66,30 @@ impl InFlight {
         self.count
             .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < self.cap).then_some(n + 1))
             .ok()
-            .map(|_| Ticket { count: self.count.clone() })
+            .map(|_| Ticket { count: self.count.clone(), taken: Instant::now() })
+    }
+
+    /// [`Self::try_begin`], and at the cap a look again after `settle` (a
+    /// device poll: wgpu runs a queue's submitted-work-done callbacks, which
+    /// give the tickets back, only when the device is polled, so a finished
+    /// frame's ticket can be out until the next submit) and then a wait of up
+    /// to `budget`, settling every [`NAP`]. `None` when no place came free.
+    pub fn begin_within(&self, budget: Duration, mut settle: impl FnMut()) -> Option<Ticket> {
+        if let Some(ticket) = self.try_begin() {
+            return Some(ticket);
+        }
+        let until = Instant::now() + budget;
+        loop {
+            settle();
+            if let Some(ticket) = self.try_begin() {
+                WAITED.fetch_add(1, Ordering::Relaxed);
+                return Some(ticket);
+            }
+            if Instant::now() >= until {
+                return None;
+            }
+            std::thread::sleep(NAP);
+        }
     }
 
     /// Frames out now.
@@ -63,6 +101,30 @@ impl InFlight {
 /// Eye frames skipped at the cap since the last [`take_skipped`], and in all.
 static SKIPPED: AtomicU64 = AtomicU64::new(0);
 static SKIPPED_TOTAL: AtomicU64 = AtomicU64::new(0);
+
+/// Tickets given back since the last [`take_held`]: their count, total and
+/// longest time out, in microseconds. A ticket held far past the GPU stage
+/// is a late callback.
+static HELD_N: AtomicU64 = AtomicU64::new(0);
+static HELD_SUM_US: AtomicU64 = AtomicU64::new(0);
+static HELD_MAX_US: AtomicU64 = AtomicU64::new(0);
+/// Draws that found the cap full and got a place after waiting, since the
+/// last [`take_waited`].
+static WAITED: AtomicU64 = AtomicU64::new(0);
+
+/// Draws that waited at the cap and then drew, since the last call.
+pub fn take_waited() -> u64 {
+    WAITED.swap(0, Ordering::Relaxed)
+}
+
+/// How long tickets were out since the last call: `(count, mean ms, max ms)`.
+pub fn take_held() -> (u64, f32, f32) {
+    let n = HELD_N.swap(0, Ordering::Relaxed);
+    let sum = HELD_SUM_US.swap(0, Ordering::Relaxed);
+    let max = HELD_MAX_US.swap(0, Ordering::Relaxed);
+    let mean = if n == 0 { 0.0 } else { sum as f32 / n as f32 / 1e3 };
+    (n, mean, max as f32 / 1e3)
+}
 
 /// Counts one eye frame skipped at the cap.
 pub fn note_skipped() {
@@ -98,6 +160,56 @@ mod tests {
         assert!(flight.try_begin().is_none());
         drop((second, third));
         assert_eq!(flight.in_flight(), 0);
+    }
+
+    #[test]
+    fn a_full_cap_looks_again_after_the_settle_and_gets_the_place() {
+        let flight = InFlight::new(1);
+        let mut held = Some(flight.try_begin().unwrap());
+        let mut settles = 0;
+        // The poll runs the callback that gives the ticket back.
+        let got = flight.begin_within(Duration::from_millis(500), || {
+            settles += 1;
+            drop(held.take());
+        });
+        assert!(got.is_some(), "the finished frame's place came after a poll");
+        assert_eq!(settles, 1);
+    }
+
+    #[test]
+    fn a_full_cap_waits_for_a_place_up_to_the_budget_and_then_skips() {
+        let flight = InFlight::new(1);
+        let _out = flight.try_begin().unwrap();
+        let start = Instant::now();
+        assert!(flight.begin_within(Duration::from_millis(20), || {}).is_none());
+        assert!(start.elapsed() >= Duration::from_millis(20), "it waited its budget");
+        // A place freed from another thread within the budget is taken.
+        let flight = InFlight::new(1);
+        let out = flight.try_begin().unwrap();
+        let giver = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(10));
+            drop(out);
+        });
+        assert!(flight.begin_within(Duration::from_secs(5), || {}).is_some());
+        giver.join().unwrap();
+    }
+
+    #[test]
+    fn a_free_place_costs_no_settle_and_no_wait() {
+        let flight = InFlight::new(2);
+        let _a = flight.try_begin().unwrap();
+        assert!(flight.begin_within(Duration::ZERO, || panic!("no settle needed")).is_some());
+    }
+
+    #[test]
+    fn tickets_report_how_long_they_were_out() {
+        take_held();
+        let flight = InFlight::new(1);
+        let ticket = flight.try_begin().unwrap();
+        std::thread::sleep(Duration::from_millis(5));
+        drop(ticket);
+        let (n, mean, max) = take_held();
+        assert!(n >= 1 && mean >= 0.0 && max >= 5.0, "{n} {mean} {max}");
     }
 
     #[test]
