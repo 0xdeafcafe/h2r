@@ -678,8 +678,10 @@ mod tests {
     #[test]
     fn an_unported_answer_is_recorded_once_per_model_kind_and_reason() {
         let why = "a reason only this test gives";
-        assert!(!ran(Step::Unported(why), MovementModel::Halo3, "biped", 1));
-        assert!(!ran(Step::Unported(why), MovementModel::Halo3, "biped", 2));
+        // A test run panics on every gap (`H2_GAPS=panic`); the record is made first.
+        let quiet = |d| std::panic::catch_unwind(|| ran(Step::Unported(why), MovementModel::Halo3, "biped", d)).unwrap_or(false);
+        assert!(!quiet(1));
+        assert!(!quiet(2));
         assert!(ran(Step::Ran, MovementModel::Halo3, "biped", 3));
         let hits: Vec<_> = unported().into_iter().filter(|g| g.reason == why).collect();
         assert_eq!(hits, vec![UnportedGap { model: MovementModel::Halo3, kind: "biped".into(), reason: why }]);
@@ -688,8 +690,11 @@ mod tests {
     #[test]
     fn weapon_and_grenade_gaps_join_the_unported_list_under_their_kind() {
         let (w, g) = ("a weapon reason only this test gives", "a grenade reason only this test gives");
-        assert_eq!(crate::weapon_steps::ran::<u8>(Err(w), MovementModel::Halo3, 7), None);
-        assert_eq!(crate::grenade_steps::ran::<u8>(Err(g), MovementModel::Halo3), None);
+        // A test run panics on every gap (`H2_GAPS=panic`); the record is made first.
+        let w_ran = std::panic::catch_unwind(|| crate::weapon_steps::ran::<u8>(Err(w), MovementModel::Halo3, 7));
+        let g_ran = std::panic::catch_unwind(|| crate::grenade_steps::ran::<u8>(Err(g), MovementModel::Halo3));
+        assert_eq!(w_ran.unwrap_or(None), None);
+        assert_eq!(g_ran.unwrap_or(None), None);
         let list = unported();
         assert!(list.iter().any(|x| x.kind == "weapon" && x.reason == w));
         assert!(list.iter().any(|x| x.kind == "grenade" && x.reason == g));

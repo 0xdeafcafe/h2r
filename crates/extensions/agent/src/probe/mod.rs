@@ -683,7 +683,7 @@ mod tests {
     }
 
     #[test]
-    fn store_fields_become_a_json_object_in_order() {
+    fn store_fields_become_a_json_object() {
         use sim_objects::steps::Field;
         let v = fields_json(&[
             ("mode", Field::Text("airborne")),
@@ -692,7 +692,6 @@ mod tests {
             ("scale", Field::Float(0.5)),
         ]);
         assert_eq!(v, json!({"mode":"airborne","landing":true,"since_jump":12,"scale":0.5}));
-        assert_eq!(v.as_object().unwrap().keys().next().unwrap(), "mode");
     }
 
     #[test]

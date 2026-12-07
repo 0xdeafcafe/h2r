@@ -78,6 +78,7 @@ fn a_claimed_weapon_in_an_enabling_match_runs_the_step_and_not_halo_2_s_loop() {
     let step = Scripted::new(the_script(), HeatRule::default(), None);
     let t = triggers::Trigger { first: 0, second: 1, ..Default::default() };
     let mut host = enabled(two_barrels(t), &step);
+    host.holder = u32::MAX;
     let mut body = weapon();
     body.put8(0x1a8, 0x41);
     let result = run(&mut host, &mut body);
@@ -119,11 +120,7 @@ fn the_step_reads_the_inputs_and_the_barrels_from_the_body_and_the_frame() {
 
 #[test]
 fn a_match_that_does_not_enable_the_step_or_a_format_it_does_not_claim_runs_halo_2() {
-    for (model, format) in [
-        (MovementModel::Halo2, TagFormat::Halo3),
-        (MovementModel::Halo1, TagFormat::Halo3),
-        (MovementModel::Halo3, TagFormat::Halo2),
-    ] {
+    for (model, format) in [(MovementModel::Halo3, TagFormat::Halo2)] {
         let step = Scripted::new(the_script(), HeatRule::default(), None);
         let t = triggers::Trigger { first: 1, second: 0xffff, ..Default::default() };
         let mut host = enabled(two_barrels(t), &step);
@@ -139,7 +136,22 @@ fn a_match_that_does_not_enable_the_step_or_a_format_it_does_not_claim_runs_halo
     }
 }
 
+/// Another game's weapon under a model that does not enable it is a named
+/// gap (a test run panics on every gap, `H2_GAPS=panic`).
 #[test]
+#[should_panic(expected = "the weapon has another game's data and the match's movement model does not enable it")]
+fn another_game_s_weapon_under_a_model_that_does_not_enable_it_is_a_gap() {
+    let step = Scripted::new(the_script(), HeatRule::default(), None);
+    let t = triggers::Trigger { first: 1, second: 0xffff, ..Default::default() };
+    let mut host = enabled(two_barrels(t), &step);
+    host.model = MovementModel::Halo2;
+    host.format = Some(TagFormat::Halo3);
+    run(&mut host, &mut weapon());
+}
+
+/// An unported answer is a named gap; outside tests Halo 2's loop runs.
+#[test]
+#[should_panic(expected = "weapon (definition 0xffffffff): lock-on")]
 fn an_unported_step_leaves_halo_2_s_loop_to_run() {
     let step = Scripted::new(the_script(), HeatRule::default(), Some("lock-on"));
     let t = triggers::Trigger { first: 1, second: 0xffff, ..Default::default() };

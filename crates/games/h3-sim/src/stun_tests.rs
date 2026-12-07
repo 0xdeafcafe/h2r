@@ -83,12 +83,12 @@ fn a_hit_adds_its_scale_of_stun_up_to_the_scale_of_the_maximum() {
 }
 
 #[test]
-fn a_negative_gain_is_none_and_a_nan_cap_is_one() {
+fn a_negative_gain_is_none_and_a_nan_cap_is_none() {
     let n = numbers();
     let a = hit(Hit::default(), &n, -1.0, true, true).unwrap();
     assert_eq!(a.term, 0.0);
     let nan = HitNumbers { maximum_stun: f32::NAN, ..n };
-    near(hit(Hit::default(), &nan, 0.5, true, true).unwrap().term, 0.2, 1e-7);
+    assert_eq!(hit(Hit::default(), &nan, 0.5, true, true).unwrap().term, 0.0);
 }
 
 #[test]

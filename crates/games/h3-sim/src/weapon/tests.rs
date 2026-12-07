@@ -276,7 +276,7 @@ fn a_laser_at_a_full_charge_does_not_discharge_in_a_burst_and_a_held_charge_neve
 
     let mut w = at(states::CHARGED, 100, bits::HELD_CHARGE);
     w.charge = 0.995;
-    let out = step(&def, &mut w, &down(tick()));
+    let out = step(&def, &mut w, &held(tick()));
     assert!(out.commands.is_empty(), "the ramp does not discharge a held charge");
     assert_eq!(w.charge, 1.0);
 }

@@ -986,7 +986,8 @@ mod tests {
             let mut out = GrenadeRelease::default();
             let d = decode_grenade_release(&mut out, &c, &mut Stream::reader(w.bytes()));
             assert_eq!((out.w0, d.good), (slot, true));
-            assert_eq!(out.dir, e.dir);
+            let off = out.dir.iter().zip(e.dir).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+            assert!(off < 0.01, "slot {slot}: the quantised direction {:?} is near {:?}", out.dir, e.dir);
         }
     }
 

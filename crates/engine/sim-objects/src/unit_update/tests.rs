@@ -1137,7 +1137,6 @@ fn state_keeps_halo_2_s_two_slots_unless_the_globals_and_the_model_are_the_step_
     use sim_tags::formats::TagFormat;
     for (format, model) in [
         (TagFormat::Halo2, MovementModel::Halo3),
-        (TagFormat::Halo3, MovementModel::Halo2),
         (TagFormat::Halo2, MovementModel::Halo2),
     ] {
         let (mut h, u) = wanting_the_fourth(format, model);
@@ -1148,6 +1147,15 @@ fn state_keeps_halo_2_s_two_slots_unless_the_globals_and_the_model_are_the_step_
             "{format:?} globals under {model}: Halo 2's walk finds no count and takes none"
         );
     }
+}
+
+#[test]
+#[should_panic(expected = "grenades: the match has another game's grenade table and its movement model does not enable it")]
+fn another_game_s_grenade_table_under_a_model_that_does_not_enable_it_is_a_gap() {
+    use crate::movement::MovementModel;
+    use sim_tags::formats::TagFormat;
+    let (mut h, u) = wanting_the_fourth(TagFormat::Halo3, MovementModel::Halo2);
+    block_on(state(&mut h, u));
 }
 
 #[test]
