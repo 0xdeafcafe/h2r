@@ -27,24 +27,68 @@ Save ─► App::save_bsp ─► file / map package: Action::Save
                                          ─► put_map_patch (map-patch item)
 ```
 
+## The Geometry tool
+
+The panel follows the visual tools standard
+([design-standards.md](design-standards.md#visual-tools)): the areas are
+a grid, every command is an icon whose name and key are its tooltip, no
+value has a number box, and what is not in use is not drawn. Code:
+`ui/level_assets.rs` (the pane), `ui/areas.rs` (`picker`),
+`ui/bsp_edit.rs` (`rows`, `closed`), `ui/modeling.rs` (`edit_body`,
+`collision_box`), `ui/modeling/tools.rs` (`panel`), `ui/uv.rs`.
+
+```
+ BSP areas
+ [Visual + collision]  Cluster 12 · BSP foundation_a
+ ┌────┬────┬────┬────┬────┬────┬────┐   one cell an area: its number over a
+ │ 0  │ 1  │ 2  │ 3  │ 4  │ 5  │ 6  │   bar of its faces against the biggest.
+ │▓▓░░│▓▓▓▓│▓░░░│▓▓▓░│▓░░░│▓▓░░│▓▓▓░│   click: fly there   double-click: edit
+ ├────┼────┼────┼────┼────┼────┼────┤   hover: outlined in the World
+ │ 7  │ 8  │ 9  │ 10 │ 11 │[12]│ 13 │
+ │▓░░░│▓▓░░│▓▓▓░│▓░░░│▓▓░░│▓▓▓▓│▓░░░│
+ └────┴────┴────┴────┴────┴────┴────┘
+ Cluster 12 · 340 faces
+ (✓) │ (↶)(↷)(💾) │ (⇊)(▱) │ [👁|⧉|⌖]         done; undo, redo, save; in step,
+ [! Collision behind] [☀ Needs rebake](⚡)       coplanar; the collision view
+ [• | / | ▣] [Visual + collision]              select mode, kind
+ (◉)(○)(◐) │ (⛓)(+)(−)                         select: all, none, invert; reach
+ (↥)(◰)(◣)(┃)(▦) │ (→←)(⊙)(▨)(⧉) │ (🗑)(⌫) │ …   build, join, remove, faces, clean
+ (▦ wire)(↑ normals)                           overlays
+ ┌ ↥ Extrude ─────────────────┐               the last operation's card, only
+ │ [Distance ▓▓▓▓░░░░░]        │               while there is one to adjust
+ └────────────────────────────┘
+ (◫ collision box)(🗑)                          the box round the selection
+ ▸ UV layout        ( ) Sculpt brush           closed until used
+```
+
+| Part | What it is |
+|---|---|
+| Area grid | `ui::areas::picker`. It has the pane until an area is picked, half of it while one is picked, and a few rows of cells while one is edited |
+| Strip | `ui::bsp_edit::rows`: one `icon_toolbar` and the collision view. Save's tooltip names the target; a greyed tool's tooltip is the reason |
+| Badges | Shown only when true. **Collision behind** (its tooltip is the collision line) and **Needs rebake** (the count), with the Bake icon that opens Environment |
+| Tools | `ui::modeling::tools::panel`, the same panel the Inspector's Modeling section and the model editor draw. The select mode, the kind badge, Undo and Redo are each drawn once |
+| Last operation | The card's bars and dials adjust Extrude, Inset, Bevel and the rest after they are applied ([modeling.md](../../tools/mesh-edit/modeling.md)) |
+| Collision box | An icon tool. The box wraps the selection; pointing at the tool draws it in the World in collision's colour (`BspAreas::box_preview`). The bin beside it shows while there are added boxes |
+| UV layout | A fold, closed at first: a well of what a drag does (move, turn, scale), then island, pin, unpin and the three projections as icons, over the layout |
+
 | Control (Geometry tool) | Action | API |
 |---|---|---|
 | Click in the World | `BspAction::Pick` | `bsp.mesh.pick` |
-| Vertex / Edge / Face | `MeshOp::Mode` | `bsp.mesh.select {mode}` |
+| A cell of the area grid | `AreaAction::Select`, `AreaAction::Edit` | `area.select`, `geometry.open` |
+| Vertex / Edge / Face (the mode well) | `MeshOp::Mode` | `bsp.mesh.select {mode}` |
 | Box drag (viewport) | `mesh_tool::box_ops` | `bsp.mesh.select {box}` |
 | Select coplanar | `BspAction::SelectCoplanar` | `bsp.mesh.select {coplanar}` |
-| Modeling keys, gizmo | Modeling ops | `bsp.mesh.op` |
+| Modeling keys, gizmo, tool icons | Modeling ops | `bsp.mesh.op` |
 | Keep collision in step | `BspAction::KeepCollision` | state `keep_collision` |
 | Collision view (three icons) | `BspAction::CollisionView` | `area.mode {collision_view}` |
+| Collision box | `ModelAction::AddCollisionBox` | `geometry.collision.add_box` |
 | Bake in Environment | opens the Environment tool | `lighting.bake` |
 | Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
+| Done editing (Tab) | `ModelAction::Close` | `geometry.close` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
 
-An area picked in the tab but not open shows **Edit geometry**
-(`ui::bsp_edit::closed`). Once open, the rows above the Modeling tools
-show the mode, the counts, the collision line, the rebake note and Save
-with why a save is refused. Both lead with the kind badge and the
-collision view.
+An area picked in the grid but not open shows its kind badge, the
+collision view and **Edit geometry** (`ui::bsp_edit::closed`).
 
 ### Visual or collision
 

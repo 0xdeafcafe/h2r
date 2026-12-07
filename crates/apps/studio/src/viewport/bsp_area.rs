@@ -29,6 +29,10 @@ const HOVER_ALPHA: f32 = 0.85;
 /// kind labels of edit mode and the sculpt brush.
 pub(super) const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 pub(super) const CHIP_FILL: [f32; 4] = [0.05, 0.06, 0.08, 0.82];
+/// The twelve edges of a box, as pairs of corners; corner `i` takes the
+/// high value on axis `k` where bit `k` of `i` is set.
+const BOX_EDGES: [(usize, usize); 12] =
+    [(0, 1), (2, 3), (4, 5), (6, 7), (0, 2), (1, 3), (4, 6), (5, 7), (0, 4), (1, 5), (2, 6), (3, 7)];
 /// The most vertices one outline projects; a bigger area is sampled.
 const OUTLINE_POINTS: usize = 3000;
 
@@ -116,9 +120,24 @@ impl ViewportView {
             }
             outline(t, kind.outline(), 2.5);
         }
-        if let Some(t) = app.areas.hover.filter(|t| Some(*t) != app.areas.selected) {
+        // The area under the pointer, in the World or in the picker's grid.
+        let now = ui.frame_count();
+        let hover = app.areas.hover.or(app.areas.list_hover_at(now));
+        if let Some(t) = hover.filter(|t| Some(*t) != app.areas.selected) {
             let [r, g, b, a] = app.geometry_kind(t).outline();
-            outline(t, [r, g, b, a * HOVER_ALPHA], 1.0);
+            outline(t, [r, g, b, a * HOVER_ALPHA], if app.areas.hover.is_some() { 1.0 } else { 2.0 });
+        }
+        // The collision box its tool would add, while the tool is hovered.
+        if let Some((lo, hi)) = app.areas.box_preview_at(now) {
+            let corner = |i: usize| -> Option<[f32; 2]> {
+                let p = std::array::from_fn(|k| if (i >> k) & 1 == 1 { hi[k] } else { lo[k] });
+                camera.project(p, aspect).map(|s| [origin[0] + s[0] * size[0], origin[1] + s[1] * size[1]])
+            };
+            for (a, b) in BOX_EDGES {
+                if let (Some(a), Some(b)) = (corner(a), corner(b)) {
+                    list.add_line(a, b, crate::theme::geo::COLLISION).thickness(2.0).build();
+                }
+            }
         }
         // What a click picks, at the cursor.
         if let Some((t, text)) = app.areas.hover.and_then(|t| Some((t, app.areas.chip(t)?))) {

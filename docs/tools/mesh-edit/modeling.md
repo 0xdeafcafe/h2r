@@ -22,8 +22,9 @@ key preset and the overlays past wire, selection and normals are
 designs. A structure's
 level collision is not a `geometry-edit` target, so the mesh session does
 not reach it; a `coll` BSP is (`coll_bsp:<tag>:<n>`). The one level collision edit is a box:
-**Collision box round selection** in the section (the box that wraps the
-selected vertices, each side at least 0.1 world units) and
+the section's collision box tool (an icon: the box that wraps the
+selected vertices, each side at least 0.1 world units, drawn in the
+World in collision's colour while the tool is pointed at) and
 `geometry.collision.add_box` (two corners) add a closed box solid to the
 picked target's structure (`ModelAction::AddCollisionBox`), onto the boxes added
 before; `geometry.collision.clear` drops them. `Modeling::level_collision`
@@ -924,7 +925,7 @@ the list, the hover pick and the outline are
 | Mode | **Select** picks placements and shows their gizmo. Double-click a BSP surface to open its geometry. **More > Edit area geometry** uses a single click to pick an area for editing. `geometry.open` does the same for a cluster or instanced definition. |
 | Hover | Geometry mode, nothing open: the one area under the cursor (the nearest cluster triangle, either side) gets one thin outline, the convex hull of its projected vertices, and a one-line chip at the cursor: `Cluster 12 · BSP foundation_a` |
 | Selected | A solid outline, and `Selected: Cluster 12 · BSP foundation_a` along the viewport's bottom. Nothing else is boxed |
-| Picker | The viewport's **BSPs** menu groups clusters and instances under each BSP with face counts. **Switch BSP** frames another section. A row frames the area and a double-click opens it for editing. The Inspector's Modeling section offers the same area list. |
+| Picker | The viewport's **BSPs** menu groups clusters and instances under each BSP as a grid of cells (`ui/areas.rs`, `controls::size_cell`): the area's number over a bar of its face count against the BSP's biggest. **Switch BSP** frames another section. A click on a cell flies the camera to the area, a double-click opens it for editing, and the cell under the pointer is outlined in the World (`BspAreas::list_hover`). The Inspector's Modeling section and the Geometry tool show the same grid. |
 | Leaving | **Objects** closes the open area (edits stay) and keeps the pick; Tab does the same in edit mode |
 
 The cluster triangles that hover picks are read once a map, the first time

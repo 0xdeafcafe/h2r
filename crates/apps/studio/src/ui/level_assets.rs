@@ -154,7 +154,15 @@ impl Studio {
                 .flat_map(|group| group.clusters.iter().chain(&group.instances))
                 .find(|row| row.target == selected)
         });
-        let height = ui.content_region_avail()[1] * if area.is_some() { 0.4 } else { 0.9 };
+        // The grid has the pane until an area is picked, and steps back
+        // to a few rows of cells while one is edited.
+        let editing = area.is_some_and(|row| app.modeling.session.active == Some(row.target));
+        let avail = ui.content_region_avail()[1];
+        let height = match (area.is_some(), editing) {
+            (_, true) => (avail * 0.22).min(150.0),
+            (true, _) => avail * 0.5,
+            _ => avail * 0.9,
+        };
         theme::fixed_pane(ui, "level-bsp-areas", [0.0, height.max(90.0)], || {
             super::areas::picker(ui, app, "level-dock", actions);
         });
@@ -166,17 +174,10 @@ impl Studio {
                 super::bsp_edit::closed(ui, app, row.target, row.local, actions);
                 return;
             }
+            // One strip, then the tool panel: the mode, the kind, Undo
+            // and Redo are each drawn once.
             super::bsp_edit::rows(ui, app, actions);
-            modeling::edit_target(
-                ui,
-                app,
-                &mut self.modeling,
-                row.target,
-                row.local,
-                gpu,
-                &mut self.map_list,
-                actions,
-            );
+            modeling::edit_body(ui, app, &mut self.modeling, row.target, gpu, &mut self.map_list, actions);
         }
     }
 }
