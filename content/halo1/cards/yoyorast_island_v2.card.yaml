@@ -1,0 +1,7 @@
+# yoyorast_island_v2's menu picture camera (docs/games/h1/level-cards.md).
+# Made by `h2 h1 cards --init` from the level's player spawns and BSP
+# bounds; edit freely.
+level: yoyorast_island_v2
+eye: [57.1, -15.69, -71.96]
+look_at: [11.4, 4.57, -60.6]
+fov: 60

@@ -592,7 +592,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         let Some((name, group)) = names(set, r)? else {
             materials.push(Material {
                 key: key(prefix, SHADER, NO_RENDER_METHOD),
-                group: FourCc(*b"rmsh"),
+                group: FourCc(u32::from_be_bytes(*b"rmsh")),
                 part_kind: PART_KIND,
                 path: NO_RENDER_METHOD.to_owned(),
                 native: Err("the material names no render method".to_owned()),

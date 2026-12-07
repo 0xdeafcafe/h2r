@@ -27,8 +27,15 @@ pub fn window_title(id: &str, name: &str, commit: &str) -> String {
     format!("h2 · lab {id} · {name} · {commit:.7}")
 }
 
-/// The checkout the binaries were built from.
+/// The checkout the binaries were built from, or `$H2_REPO_ROOT`. The
+/// shared compile cache (kache) can hand a worktree's build this crate as
+/// another checkout compiled it, with that checkout's path baked in; the
+/// variable points the binary at the checkout whose `content/` it should
+/// read.
 pub fn repo_root() -> PathBuf {
+    if let Some(p) = std::env::var_os("H2_REPO_ROOT").filter(|p| !p.is_empty()) {
+        return PathBuf::from(p);
+    }
     // crates/apps/cli-common -> repo root
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
 }
