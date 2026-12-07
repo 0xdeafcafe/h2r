@@ -442,3 +442,64 @@ fn the_crop_and_the_mips() {
     assert!(s.mips.iter().flatten().flatten().all(|&t| t == [128, 0]));
     assert_eq!(s.bytes(), 2 * (64 * 64 + 32 * 32 + 16 * 16 + 8 * 8));
 }
+
+/// A page worked in strips is the page worked whole: a wall, a box and a
+/// pole under a sun across the rows and columns, so edges, contact,
+/// penumbrae, soft and thin texels and the gutter all cross the strips'
+/// seams, at 2x and 4x and strips of 1, 7 and 50 rows.
+#[test]
+fn strips_give_the_whole_page() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("skipped: no GPU device");
+        return;
+    };
+    let (mut tris, mesh) = floor(LO, HI);
+    tris.extend(wall());
+    tris.extend(walls::open_box([1.0, -0.5, 0.0], [2.0, 0.5, 2.0]));
+    let y0 = (128.0 + 0.6) / 32.0 - 4.0;
+    tris.extend(walls::open_box([4.0, y0, 0.0], [4.0 + 1.0 / 128.0, y0 + 1.0 / 128.0, 0.5]));
+    let tracer = Tracer::new(&ctx.device, &ctx.queue, &walls::scene(&tris));
+    let mut page = receivers::reference(&mesh, 0, SIZE);
+    receivers::resolve(&mesh, &mut page, &|r: &[Ray]| tracer.trace(r));
+    let params = SunParams {
+        radius_degrees: DISC_DEGREES,
+        ..SunParams::new([-1.0, -0.6, 1.0], FINAL)
+    };
+    let v = sun::visibility(&tracer, &mesh, &page, &params);
+    let trace = |r: &[Ray]| tracer.trace(r);
+    let crop = shade::crop(&page).expect("a covered page");
+    for (density, rows) in [(2, 1), (2, 7), (4, 50)] {
+        let frame = Frame { crop, density };
+        let bake = |rows: usize| shade::bake_in_strips(&trace, &mesh, &page, &[v.as_slice()], &[params], frame, rows);
+        let whole = bake(frame.size()[1] as usize);
+        assert!(whole.edge > 0.0);
+        assert_eq!(bake(rows), whole, "{density}x in strips of {rows}");
+    }
+}
+
+/// A 4096 by 4096 layer, the largest the picker makes, is worked within
+/// `shade::WORK_BYTES` at every density, where whole it would take
+/// gigabytes; and a page group's bound, its shade step in it, stays
+/// within `bsp::GROUP_BYTES`.
+#[test]
+fn a_layer_at_the_edge_cap_is_worked_within_its_bytes() {
+    use crate::bsp::{GROUP_BYTES, group_bytes};
+    use crate::gpu_paths::CHUNK;
+    let edge = content::lightmap_bundle::MAX_EDGE as usize;
+    for density in content::lightmap_bundle::SHADE_DENSITIES.map(|d| d as usize) {
+        let rows = shade::strip_rows(edge, density);
+        assert!(rows >= 16, "{density}x: strips of {rows} rows");
+        let bytes = shade::strip_bytes(edge, rows, density);
+        assert!(bytes <= shade::WORK_BYTES, "{density}x: {} MiB", bytes >> 20);
+        assert!(shade::strip_bytes(edge, edge, density) > 8 * shade::WORK_BYTES);
+        // The rows a strip works are its own and an apron each side.
+        let spans = shade::Spans::new(2048, 2048 + rows, edge, density);
+        assert!(spans.raw.hi - spans.raw.lo <= rows + 2 * shade::apron(density));
+        assert!(spans.raw.lo <= spans.seeds.lo && spans.seeds.lo <= spans.thin.lo);
+        assert!(spans.thin.lo <= spans.gutter.lo && spans.gutter.lo <= spans.own.lo);
+    }
+    let two = group_bytes(2 * CHUNK, CHUNK, 4);
+    assert!(two <= GROUP_BYTES, "{} MiB over {} MiB", two >> 20, GROUP_BYTES >> 20);
+    let baked = std::mem::size_of::<[f32; 3]>() + 4 * std::mem::size_of::<[f32; 4]>() + 4;
+    assert!(two >= 2 * CHUNK * baked + shade::WORK_BYTES, "the shade step is in the bound");
+}

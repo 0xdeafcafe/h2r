@@ -21,6 +21,9 @@ fn damaged(handle: u32) -> H3Object {
         landing_kind: LandingKind::Hard,
         since_jump: 4,
         no_ground_ticks: 2,
+        stun_term_bits: 0.25f32.to_bits(),
+        hit_stun_ticks: 9,
+        stun_penalty_bits: 0.8f32.to_bits(),
     }
 }
 
@@ -84,6 +87,7 @@ fn a_section_with_a_bad_body_or_order_is_refused() {
         w.u32(2);
         H3Object::standing(a).write(&mut w);
         H3Object::standing(b).write(&mut w);
+        w.u32(0);
         w.u32(0);
         w.finish()
     };

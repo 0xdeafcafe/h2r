@@ -72,6 +72,11 @@ pub struct TriggerDef {
     /// `+0x60`: the charge amount's rise per second while charged, from the
     /// sidecar.
     pub drain_rate: f32,
+    /// `+0x84`, `+0x88`, `+0x8c`: the lock-on hold, acquire and grace
+    /// seconds, from the sidecar.
+    pub lock_hold: f32,
+    pub lock_acquire: f32,
+    pub lock_grace: f32,
 }
 
 /// The weapon's tag as the loop reads it.
@@ -113,6 +118,9 @@ impl WeaponDef {
                 cancelled_throw: 0,
                 spew_time: t.spew_time,
                 drain_rate: h.charged_drain_rate,
+                lock_hold: h.lock_on_hold_time,
+                lock_acquire: h.lock_on_acquire_time,
+                lock_grace: h.lock_on_grace_time,
             })
             .collect();
         Ok(WeaponDef {

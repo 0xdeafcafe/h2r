@@ -16,21 +16,20 @@
 //! | the end test and the delay countdown | `0x822f5940..0x822f59a0` |
 //! | the end limit on the velocity | `0x822f4ac8` |
 //!
-//! **Not ported, a named gap** ([`UNPORTED_STEERING`]): the target tracker
-//! (`0x822f4d98`, `0x822f5008`) and the steering of the velocity at the
-//! target (`0x822f5500..0x822f5940`, 29 fused operations, the arrival
-//! planner). A dash does not run until they do; the start and the pieces
-//! above are exact and tested, and the biped step does not enter mode 6.
+//! **Halo 3's own tracker and steering are not ported** (owner, 2026-12-07:
+//! close enough, not exact; docs/games/h3/bipeds.md, "Stun, impulse and
+//! the lunge"). The melee lunge is Halo 2's (its facing and the motion the
+//! melee animation carries, which reaches the biped through the step's
+//! root-motion path; **S**: not run in the game by this lane), with Halo 3's
+//! numbers in the converted tags. The pieces above stay as the formulas the
+//! routines hold (tested), for a later exact port; nothing in the step calls
+//! them.
 //!
 //! Single precision, one rounding per operation; each `mul_add` is a site
 //! the disassembly fuses (decision 4a).
 #![allow(clippy::disallowed_methods, reason = "the XEX fuses; decision 4a")]
 
 use crate::ground::{DT, Vec3, length, length_squared, normalise};
-
-/// The named gap: the tracker and the steering.
-pub const UNPORTED_STEERING: &str =
-    "the Halo 3 melee dash's target tracker and steering (0x822f4d98, 0x822f5500..0x822f5940) are not ported (docs/games/h3/bipeds.md, slice 10)";
 
 /// The start velocity is capped to this speed (`0x82026484`).
 pub const START_SPEED: f32 = 1.5;

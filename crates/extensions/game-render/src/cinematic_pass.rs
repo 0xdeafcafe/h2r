@@ -47,7 +47,8 @@ pub fn tint_model_reflection(sp: &mut tags::shader::ShaderPostprocess, tint: [f3
     REFLECTION.get().is_some_and(|r| r.tint_model_reflection(sp, tint))
 }
 
-/// The pass's parameters, for a game crate that builds a [`Request`].
+/// The pass's parameters, named here so a game crate need not depend on
+/// native-render.
 #[cfg(feature = "gpu")]
 pub use native_render::cinematic_gpu::Params;
 
