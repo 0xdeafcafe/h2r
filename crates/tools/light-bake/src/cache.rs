@@ -9,8 +9,11 @@ use content::lightmap_bundle::Transfer;
 
 pub const MAGIC: &[u8; 4] = b"H2GI";
 /// Bumped whenever the trace or the layout changes; a cache older than
-/// [`TRACE_SINCE`] is refused by name and traced again.
-pub const VERSION: u32 = 9;
+/// [`TRACE_SINCE`] is refused by name and traced again. Version 10 added
+/// the fit's albedo gain ([`Baseline::gain`]), which the live sun's bounce
+/// file takes its bounce colours from (`live`): a version 9 cache keeps its
+/// trace and is fitted again.
+pub const VERSION: u32 = 10;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
@@ -46,6 +49,9 @@ pub struct Baseline {
     /// The fitted scale of each glow group (`Group::Glow`), on the
     /// materials' emission at unit strength.
     pub glows: Vec<V3>,
+    /// The fit's gain on every albedo (`fit::Report::gain`): the surfels'
+    /// bounce colour is `solve::reflectance` at it.
+    pub gain: f32,
 }
 
 impl Baseline {
@@ -200,6 +206,7 @@ pub fn write(key: &Key, t: &Transport, b: &Baseline) -> Vec<u8> {
     b.suns.iter().for_each(|v| w.v3(*v));
     w.u32(b.glows.len() as u32);
     b.glows.iter().for_each(|v| w.v3(*v));
+    w.f32(b.gain);
     w.0
 }
 
@@ -323,12 +330,15 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
         sky: r.many(|r| r.v3())?,
         ..Baseline::default()
     };
-    // An older version [`TRACE_SINCE`] admits ends here (none does at
-    // version 9): its fit has no suns or glows and runs again.
+    // Version 9 ends after its glows: it has no gain, so its fit runs
+    // again on its trace.
+    let suns = r.many(|r| r.v3())?;
+    let glows = r.many(|r| r.v3())?;
     let baseline = if version == VERSION {
         Some(Baseline {
-            suns: r.many(|r| r.v3())?,
-            glows: r.many(|r| r.v3())?,
+            suns,
+            glows,
+            gain: r.f32()?,
             ..baseline
         })
     } else {

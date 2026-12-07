@@ -525,6 +525,7 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
         sky: vec![[4.0; 3]; 3],
         suns: vec![[5.0, 6.0, 7.0]],
         glows: vec![[8.0; 3], [9.0; 3]],
+        gain: 0.85,
     };
     let bytes = cache::write(&key, &a, &base);
     let (k, t, b2) = cache::read(&bytes).unwrap();
@@ -543,7 +544,8 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
 
 /// Version 9's trace takes a cluster's sky from the lighting selector, so
 /// a version 8 cache, traced by the drawn sky, is refused and traced again;
-/// version 9 reads back whole.
+/// version 10 reads back whole, and version 9, which has no gain, keeps its
+/// trace and is fitted again.
 #[test]
 fn a_version_8_cache_is_traced_again() {
     let (_, _, a) = courtyard();
@@ -559,13 +561,17 @@ fn a_version_8_cache_is_traced_again() {
         sky: vec![[4.0; 3]; 3],
         ..cache::Baseline::default()
     };
-    let v9 = cache::write(&key, &a, &base);
-    let (k, t, fit) = cache::read(&v9).expect("version 9 reads");
-    assert_eq!((k, t, fit), (key, a, Some(base)));
-    assert!(cache::read(&v9[..v9.len() - 4]).is_err(), "version 9 needs its glows");
-    assert!(cache::read(&[&v9[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    let v10 = cache::write(&key, &a, &base);
+    let (k, t, fit) = cache::read(&v10).expect("version 10 reads");
+    assert_eq!((k.clone(), t, fit), (key.clone(), a.clone(), Some(base)));
+    assert!(cache::read(&v10[..v10.len() - 4]).is_err(), "version 10 needs its gain");
+    assert!(cache::read(&[&v10[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    let mut v9 = v10[..v10.len() - 4].to_vec();
+    v9[4..8].copy_from_slice(&9u32.to_le_bytes());
+    let (k, t, fit) = cache::read(&v9).expect("version 9's trace reads");
+    assert_eq!((k, t, fit), (key, a, None), "version 9 is fitted again");
     for old in [7u32, 8] {
-        let mut v = v9.clone();
+        let mut v = v10.clone();
         v[4..8].copy_from_slice(&old.to_le_bytes());
         assert!(cache::read(&v).unwrap_err().to_string().contains("bake it again"), "version {old}");
     }
@@ -840,3 +846,4 @@ fn a_page_group_is_bounded_by_bytes() {
 
 mod bundle;
 mod shade;
+mod live_bounce;

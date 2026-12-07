@@ -731,7 +731,9 @@ rows reads what the frame drew, not what the loader took
            "bake_command": "h2 lighting lightmaps ascension --bsp 0",
            "installed": true, "refused": null}],
  "rebake": {"ok": true, "why": null},
-  "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sun_split": 0, "relight": 0}}
+  "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sun_split": 0, "relight": 0},
+  "live_bounce": {"surfels": 151000, "links": 7200000, "pages": 12, "reference": "solved",
+                  "settled": true, "mode": "drawn", "sun_maps": 3}}
 ```
 
 | Field | Is |
@@ -742,13 +744,14 @@ rows reads what the frame drew, not what the loader took
 | `bake_command` | for `stale` and `retail`: the command that bakes the BSP with the game closed; null under `bundle` |
 | `installed`, `refused` | whether the world bound the taken bundle, and why not; null with no bundle taken or before the BSP's upload says |
 | `drawn` | the last frame walk's world draws of lightmapped parts by source: `retail` (the page), `bundle` (sun shaded by the baked `V`), `bundle_live` (sun cast by the cascades, Dynamic), `sun_split`, `relight` |
+| `live_bounce` | the live sun's bounce of the drawn BSP under Lighting Dynamic ([live-bounce.md](../../engine/native-render/lighting/live-bounce.md)): its surfels, links and pages, `reference` (`solving` or `solved`), `settled` (no passes for a still sun), `mode` (`drawn`, `alone` or `off`, from `gi.bounce` and `gi.bounce.view`) and `sun_maps` drawn since the install; null when no BSP holds one or before its first Dynamic frame |
 | `rebake` | `ok` when `lighting.rebake` can close the game, bake and come back (an `h2 play` offered it), else `why` not |
 
 `lighting.rebake` (act, `{all?, bsp?, difficulty?}`) hands the bake of the
 stale and retail BSPs (`all`: every loaded one; `bsp`: that one) to the
 `h2 play` that started the game and closes the window; `h2 play` runs
 `h2 lighting lightmaps` per BSP on its terminal and starts the game again
-on the map ([gpu-lightmaps.md](../../rewrites/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)).
+on the map ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)).
 It answers `{closing, map, bsps, commands}`, and refuses with the commands
 to run by hand when no `h2 play` offered the loop.
 

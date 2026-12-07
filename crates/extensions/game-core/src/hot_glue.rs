@@ -186,6 +186,21 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "the bundle arm's term (0 light, 1 ambient+vectors, 2 sun, 3 shade, 4 baked V, 5 ambient)",
         native_render::options::set_lightmap_view,
     );
+    // The live sun's bounce under Dynamic (docs/engine/native-render/lighting/live-bounce.md,
+    // "The live sun's bounce"): on or off, and its bounce alone in the
+    // bundle's `ambient`.
+    hub.declare_param_with(
+        "gi.bounce",
+        1.0,
+        "the live sun's bounce under Dynamic (1 on, 0 off: the baked bounce)",
+        native_render::live_bounce::set_enabled,
+    );
+    hub.declare_param_with(
+        "gi.bounce.view",
+        0.0,
+        "1: the live sun's bounce alone where the bundle's ambient is (0: drawn)",
+        native_render::live_bounce::set_view,
+    );
 }
 
 /// The `clouds.*` params (docs/engine/native-render/post/clouds.md,
