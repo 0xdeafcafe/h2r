@@ -202,7 +202,7 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
             next.set(layer, on);
         }
     }
-    if let Some(value) = p.get("solo") {
+    if let Some(value) = p.0.get("solo") {
         let row = if value.is_null() {
             None
         } else {
