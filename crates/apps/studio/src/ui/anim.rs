@@ -40,8 +40,7 @@ struct PictureKey {
     size: [u32; 2],
 }
 
-/// A posed model drawn to a texture the window shows; the face preview
-/// (`ui::sound`) draws its pictures the same way.
+/// A posed model drawn to a texture the window shows.
 pub(crate) struct Preview {
     pub(crate) id: ExternalTextureId,
     _texture: wgpu::Texture,
