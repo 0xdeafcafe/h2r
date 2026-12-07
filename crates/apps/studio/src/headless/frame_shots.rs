@@ -282,7 +282,11 @@ fn the_frame_screens_render_with_one_shape() {
             assert!(!labels(&h, id).is_empty(), "the brush bench draws {id}: {:?}", labels(&h, "brush"));
         }
         h.step(&mut app, &Step::Click("###Camera mode".into(), Button::Left)).unwrap();
-        assert!(h.scene.find("###camera-mode-1").is_ok(), "Camera lists its modes as segments");
+        // Outside Play the editor camera is the only camera: the list has
+        // the framing commands and no mode segments (Play's Spartan and
+        // Free cam, a stream's follow modes, are offered with a game).
+        assert!(h.scene.find("###camera-mode-1").is_err(), "no follow modes with no game");
+        assert!(h.scene.find("###camera-play-1").is_err(), "no Play modes outside Play");
         assert!(h.scene.find("###camera-frame-selection").is_ok());
         h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
         assert!(h.scene.find("###camera-frame-selection").is_err(), "Escape closes Camera");
