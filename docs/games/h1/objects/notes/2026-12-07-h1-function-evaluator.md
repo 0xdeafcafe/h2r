@@ -11,7 +11,7 @@ byte for byte with Halo 2's (`0x00468d48` waves, `0x0046bd48` maps).
 | Halo 1 builds its twelve waves and six maps at boot (`0x00174350`: waves `0x00174090` with the warp `0x00173d10`, maps `0x00173c10`) | **E** | `h1_sim::functions::tables` builds them once, at the first decode |
 | Maps 0 to 4 and waves 0, 1, 2 and 8 equal Halo 2's; waves 4, 6 and 10 differ in a few bytes; waves 3, 5, 7, 9 and 11 differ throughout | **E**, rebuilt tables | Halo 1's carried functions read Halo 1's tables; waves 3, 5, 7, 9 and 11 are always carried (`h1_objects::functions::HALO2_WAVES`). Halo 1's tables are not in its image, so the check is `h1-sim`'s `h1_wave_tables_disc` (rebuilt tables against Halo 2's) |
 | Halo 1's wave reads 25.6 entries a second of phase (`0x00173f20`, scale at `0x001f0c88`); Halo 2's reads its table about 1/0.7 as fast | **E** | a Halo 2 periodic blob runs at frequency `0.7 / period` (`h1_objects::functions::frequency`); at `1 / period` it ran about 1.43 times as fast as Halo 1's wave |
-| Halo 2's turn-off name (`ba8c0`, element `+0xc`) is read through the import handlers (`import_or_zero`), not the exports | **E** `0x000ba8c0` | a converted `turn_off_with` naming an export (`a_out`) reads 0 on that path. Open: check in a game run |
+| Halo 2's turn-off name (`ba8c0`, element `+0xc`) is read through the import handlers (`import_or_zero`), not the exports | **E** `0x000ba8c0` | the converter names the switching function's input instead (`h1_objects::functions::turn_off_import`); a switch no handler can answer is carried for Halo 1's evaluator (`functions::carry`) |
 
 ## Retail values the tests use
 

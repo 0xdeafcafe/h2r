@@ -273,3 +273,85 @@ fn a_sample_from_before_the_epoch_is_taken_again() {
     assert_eq!(read(&mut m, REC + 0x28), 0x0011_2233, "the fresh sample copied whole");
     assert_eq!(forget_before(&mut m, HANDLE, 99), Ok(false), "sampled after the epoch");
 }
+
+/// A level source that lights a body of radius [`LEVEL_RADIUS`] alone, so
+/// every other test's body (radius 0) stays retail's.
+struct TestLevel;
+
+const LEVEL_RADIUS: f32 = 7.25;
+
+impl crate::render::level_light::LevelObjectLight for TestLevel {
+    fn name(&self) -> &'static str {
+        "refresh tests"
+    }
+    fn claims(&self) -> bool {
+        false
+    }
+    fn light(&self, _: [f32; 3], radius: f32) -> Option<crate::render::level_light::ObjectLight> {
+        (radius == LEVEL_RADIUS).then_some(crate::render::level_light::ObjectLight {
+            ambient: [0.2, 0.25, 0.3],
+            primary: [1.5, 0.5, 0.0],
+            primary_direction: [3.0, 0.0, -4.0],
+            secondary: [0.1, 0.1, 0.1],
+            secondary_direction: [-0.6, 0.0, 0.8],
+        })
+    }
+}
+
+fn register_level() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| crate::render::level_light::register(Box::new(TestLevel)));
+}
+
+fn light_f32(m: &mut Flat, offset: u32) -> f32 {
+    f32::from_bits(read(m, REC + 0x54 + offset))
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 1e-6
+}
+
+/// On a level whose source lights the body, its light replaces the
+/// built one: colours clamped to 0..1, directions unit, the shadow's
+/// direction the primary's with z halved, strength 1.
+#[test]
+fn a_level_that_lights_its_objects_writes_its_light_over_the_build() {
+    register_level();
+    let mut m = world();
+    f(&mut m, BODY + 0x3c, LEVEL_RADIUS);
+    assert_eq!(run(&mut m), Ok(Refresh::Lit { sampled: false }));
+    assert_eq!([0, 4, 8].map(|o| light_f32(&mut m, o)), [0.2, 0.25, 0.3], "ambient");
+    assert_eq!([0x20, 0x24, 0x28].map(|o| light_f32(&mut m, o)), [1.0, 0.5, 0.0], "primary, clamped");
+    let primary = [0x2c, 0x30, 0x34].map(|o| light_f32(&mut m, o));
+    assert!(near(primary[0], 0.6) && near(primary[1], 0.0) && near(primary[2], -0.8), "{primary:?}");
+    let shadow = [0xc, 0x10, 0x14].map(|o| light_f32(&mut m, o));
+    let k = (0.36f32 + 0.16).sqrt();
+    assert!(near(shadow[0], 0.6 / k) && near(shadow[2], -0.4 / k), "{shadow:?}");
+    assert_eq!(light_f32(&mut m, 0x1c), 1.0, "strength");
+    assert_eq!([0x38, 0x3c, 0x40].map(|o| light_f32(&mut m, o)), [0.1; 3], "secondary");
+    let secondary = [0x44, 0x48, 0x4c].map(|o| light_f32(&mut m, o));
+    assert!(near(secondary[0], -0.6) && near(secondary[2], 0.8), "{secondary:?}");
+}
+
+/// A record with no sample stops unlit on a retail level; on a level
+/// that lights the body it takes that light and is lit.
+#[test]
+fn a_record_with_no_sample_is_lit_by_its_level() {
+    register_level();
+    // Unlit, so a sample is forced; none is due (age 1 of 3), so none is
+    // taken and the record keeps none.
+    let unsampled = || {
+        let mut m = world();
+        b(&mut m, REC + 2, 0);
+        b(&mut m, REC + 3, 0);
+        w(&mut m, REC + 8, FRAME_NOW - 1);
+        m
+    };
+    assert_eq!(run(&mut unsampled()), Ok(Refresh::Unsampled), "retail: no sample, no light");
+    let mut m = unsampled();
+    f(&mut m, BODY + 0x3c, LEVEL_RADIUS);
+    assert_eq!(run(&mut m), Ok(Refresh::Lit { sampled: false }));
+    assert_eq!(g(&mut m).u8(REC + 2), Ok(0), "still no sample");
+    assert_eq!(g(&mut m).u8(REC + 3), Ok(1), "lit");
+    assert_eq!(light_f32(&mut m, 0), 0.2, "the level's ambient");
+}

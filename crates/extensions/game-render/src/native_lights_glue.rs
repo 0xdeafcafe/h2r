@@ -259,8 +259,10 @@ fn push(mem: &dyn GuestMemory, slot: frame_types::Slot, stage: Box<dyn Stage>) {
     push_at(view as u8, slot, stage);
 }
 
-/// Pushes `stage` into the frame at `slot` of game view `view`.
+/// Pushes `stage` into the frame at `slot` of game view `view`, counted
+/// as one of the lights' scene stages (`native_lights_scene_stages`).
 fn push_at(view: u8, slot: frame_types::Slot, stage: Box<dyn Stage>) {
+    timeline::native::Stage::Lights.count(timeline::native::Metric::SceneStages, 1);
     frame_builder().push(FrameOp::Stage { slot: frame_types::SlotAt { slot, view }, stage });
 }
 

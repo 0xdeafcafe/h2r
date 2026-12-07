@@ -307,21 +307,20 @@ fn video_walks_into_display_and_back() {
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::None, "two rows");
     assert_eq!(stack.step(&mut s, Input::A), ListEffect::Open(GRAPHICS));
     assert_eq!(StackPage::top(&s), Some(GRAPHICS));
-    // Shadows, the third row, offers four values: A opens the picker
-    // (Retail, High, Ultra, Off), and only choosing one changes it.
+    // Lighting, the second row, offers three values: A opens the picker
+    // (Retail, Evolved, Dynamic), and only choosing one changes it.
     assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(1));
-    assert_eq!(stack.step(&mut s, Input::Down), ListEffect::Focus(2));
-    let shadows = || m.line(m.row(video_screen::GRAPHICS_LIST, 2).unwrap());
-    assert_eq!(shadows(), "Shadows: Retail");
-    for (choice, line) in [(1, "Shadows: High"), (2, "Shadows: Ultra"), (3, "Shadows: Off"), (0, "Shadows: Retail")] {
+    let lighting = || m.line(m.row(video_screen::GRAPHICS_LIST, 1).unwrap());
+    assert_eq!(lighting(), "Lighting: Retail");
+    for (choice, line) in [(1, "Lighting: Evolved"), (2, "Lighting: Dynamic"), (0, "Lighting: Retail")] {
         assert_eq!(
             stack.step(&mut s, Input::A),
             ListEffect::Open(crate::ui_kit::picker::NAME)
         );
         let pick = crate::ui_kit::picker::current().unwrap();
-        assert_eq!(pick.values, ["Retail", "High", "Ultra", "Off"]);
+        assert_eq!(pick.values, ["Retail", "Evolved", "Dynamic"]);
         (pick.set)(choice);
-        assert_eq!(shadows(), line);
+        assert_eq!(lighting(), line);
     }
     assert_eq!(stack.step(&mut s, Input::B), ListEffect::Close);
     assert_eq!(StackPage::top(&s), Some(VIDEO));

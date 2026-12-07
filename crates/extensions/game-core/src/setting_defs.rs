@@ -1157,16 +1157,13 @@ pub static ALL: &[&Def] = &[
     // The Graphics page (crate::graphics_options, docs/engine/native-render/post/graphics-options.md).
     &crate::graphics_options::PRESET,
     &crate::graphics_options::LIGHTING,
-    &crate::graphics_options::SHADOWS,
     &crate::graphics_options::REFLECTIONS,
     &crate::graphics_options::ANTI_ALIASING,
     &crate::graphics_options::TEXTURE_FILTERING,
-    &crate::graphics_options::AMBIENT_OCCLUSION,
     &crate::graphics_options::GLAMOUR,
     &crate::graphics_options::CLOUDS,
     &crate::graphics_options::SUN_GLARE,
     &crate::graphics_options::LIGHTMAP_FILTERING,
-    &crate::graphics_options::LIGHTMAPS,
     &crate::graphics_options::SHARPEN,
     &crate::graphics_options::VR_RESOLUTION,
     &PAD_SPEAKER,
@@ -1392,12 +1389,12 @@ mod tests {
             let start = if d.key == g::TEXTURE_FILTERING.key {
                 3
             } else {
-                i64::from([g::GLAMOUR.key, g::ANTI_ALIASING.key, g::SUN_GLARE.key, g::LIGHTMAP_FILTERING.key, g::LIGHTMAPS.key, g::SHARPEN.key].contains(&d.key))
+                i64::from([g::GLAMOUR.key, g::ANTI_ALIASING.key, g::SUN_GLARE.key, g::LIGHTMAP_FILTERING.key, g::SHARPEN.key].contains(&d.key))
             };
             assert_eq!(d.default, Value::Int(start), "{}", d.key);
             let shown = if d.key == PRESET.key { 2 } else { start };
             assert_eq!(store.get(d.key), Some(Value::Int(shown)), "{}", d.key);
-            assert!(matches!(choice_name(d, start), Some("retail" | "off" | "on" | "16x" | "bicubic" | "edge" | "rebaked")), "{}", d.key);
+            assert!(matches!(choice_name(d, start), Some("retail" | "off" | "on" | "16x" | "bicubic" | "edge")), "{}", d.key);
         }
         assert_eq!(store.get(PRESET.key), Some(Value::Int(2)));
     }
@@ -1527,16 +1524,13 @@ mod tests {
                 ("H2_LOD_DISTANCE", "1.5"),
                 ("H2_GRAPHICS", "custom"),
                 ("H2_LIGHTING", "retail"),
-                ("H2_SHADOWS", "retail"),
                 ("H2_REFLECTIONS", "retail"),
                 ("H2_AA", "off"),
                 ("H2_ANISO", "retail"),
-                ("H2_AO", "off"),
                 ("H2_GLAMOUR", "off"),
                 ("H2_CLOUDS", "off"),
                 ("H2_SUN_GLARE", "off"),
                 ("H2_LIGHTMAP", "retail"),
-                ("H2_LIGHTMAPS", "retail"),
                 ("H2_SHARPEN", "off"),
                 ("H2_VR_RESOLUTION", "75"),
                 ("H2_PAD_SPEAKER", "0"),

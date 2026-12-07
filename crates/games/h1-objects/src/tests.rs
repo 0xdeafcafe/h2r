@@ -1898,6 +1898,7 @@ fn rebuilt_decal_keeps_halo_1s_fields_and_maps_its_layer() {
         flags: 8,
         kind: 2,
         layer: 0,
+        blend: crate::h1::decal_blend::DOUBLE_MULTIPLY,
         next: None,
         radius: [0.1, 0.2],
         colour_lower: [0.1, 0.2, 0.3],
@@ -1919,6 +1920,50 @@ fn rebuilt_decal_keeps_halo_1s_fields_and_maps_its_layer() {
     assert_eq!(r.at("maximum_sprite_extent"), Some(&Val::Float(16.0)));
     assert!(matches!(r.at("bitmap"), Some(Val::Ref { target: Target::Id(id), .. }) if *id == local(2)));
     assert!(matches!(r.at("next_decal"), Some(Val::Ref { target: Target::Id(id), .. }) if *id == local(1)));
+}
+
+/// Halo 1's primary decals take the Halo 2 layer of their blend function,
+/// as retail Halo 2's ports of the same decals do: a multiply blood
+/// splat is not drawn as double multiply, a component-max splat is drawn
+/// as maximum. The plasma glows keep the layers of retail's glow chain.
+#[test]
+fn halo1_decal_layer_follows_its_blend_function() {
+    use crate::h1::decal_blend::*;
+    use crate::rebuild::decal_layer;
+    // (Halo 1 layer, blend, Halo 2 layer): every pairing in the Halo PC
+    // data, then alpha blend and alpha tested.
+    for (layer, blend, want) in [
+        (0, DOUBLE_MULTIPLY, 2), // plasma burn, grenade char, dirt pistol
+        (0, MULTIPLY, 3),        // blood splat, blood elite splat
+        (0, COMPONENT_MAX, 4),   // blood grunt splat, hunter glow
+        (0, ADD, 5),
+        (0, ALPHA_BLEND, 1),
+        (1, ADD, 4), // plasma burn inner glow
+        (2, ADD, 5), // plasma burn outer glow
+        (3, ALPHA_BLEND, 1),
+    ] {
+        assert_eq!(decal_layer(layer, blend).unwrap(), want, "layer {layer} blend {blend}");
+    }
+    // No Halo 2 mode for these: named errors, not a stand-in layer.
+    for (layer, blend) in [(0, SUBTRACT), (0, COMPONENT_MIN), (0, ALPHA_MULTIPLY_ADD), (0, 8), (4, ADD)] {
+        assert!(decal_layer(layer, blend).is_err(), "layer {layer} blend {blend}");
+    }
+}
+
+/// A decal whose Halo 1 blend reads only colour gets its picture with
+/// opaque alpha, so Halo 2's combiners (which read alpha as coverage)
+/// draw the colour. Alpha blend keeps the picture's alpha, and so does an
+/// alpha-tested decal, whatever its blend: Halo 2 draws it alpha-blended.
+#[test]
+fn colour_only_halo1_decals_take_opaque_pictures() {
+    use crate::h1::decal_blend::*;
+    use crate::rebuild::decal_bitmap_opaque;
+    for (layer, blend) in [(0, MULTIPLY), (0, DOUBLE_MULTIPLY), (0, ADD), (0, COMPONENT_MAX), (1, ADD), (2, ADD)] {
+        assert!(decal_bitmap_opaque(layer, blend), "layer {layer} blend {blend}");
+    }
+    for (layer, blend) in [(0, ALPHA_BLEND), (0, ALPHA_MULTIPLY_ADD), (3, DOUBLE_MULTIPLY), (3, ALPHA_BLEND), (0, SUBTRACT)] {
+        assert!(!decal_bitmap_opaque(layer, blend), "layer {layer} blend {blend}");
+    }
 }
 
 #[test]
@@ -2250,7 +2295,8 @@ fn assert_carried(f: crate::h1::Function, inputs: &crate::h1::FunctionInputs, wh
 
 /// The warthog's functions: its inputs from the unit (A, driver's seat
 /// power) and the vehicle (B jump, C engine hack); each output is its
-/// input through Halo 1's bounds, and the engine turns off with A.
+/// input through Halo 1's bounds, and the engine turns off with A's
+/// input, which Halo 2's handlers answer (an export name they don't).
 #[test]
 fn halo1_functions_become_halo2_functions_by_their_inputs() {
     use crate::functions::*;
@@ -2283,7 +2329,7 @@ fn halo1_functions_become_halo2_functions_by_their_inputs() {
         [
             ("driver_seat_power", "a_out", "", 0),
             ("jump", "b_out", "", 0),
-            ("engine_hack", "c_out", "a_out", 4),
+            ("engine_hack", "c_out", "driver_seat_power", 4),
             ("zero", "d_out", "", 0),
         ]
     );
@@ -2358,8 +2404,68 @@ fn additive_and_switched_functions_are_carried() {
     let got = crate::functions::convert(&[h1_function(1, 0, [0.0, 1.0]), switched], &orphan, &mut Vec::new());
     assert_eq!(
         crate::functions::primary_scale(2, &got).unwrap_err(),
-        "output 2's function did not convert: turns off with function 0, which has no converted output"
+        "output 2's function did not convert: turns off with function 0: unit source 7 has no Halo 2 handler name"
     );
+}
+
+/// The Ghost's engine loop: Halo 1's engine output (B, the vehicle's
+/// engine hack) turns off with A (the driver's seat power). Halo 2 looks
+/// a turn-off name up in the type handlers only (0x000baac7 calls
+/// 0x00108d90), so the converted name is A's import, never an export:
+/// with `a_out` the engine function was always 0 and the loop silent.
+#[test]
+fn engine_turns_off_with_the_driver_seat_power_not_an_export() {
+    use crate::functions::{OUTPUT_NAMES, convert, primary_scale, turn_off_import};
+    let inputs = crate::h1::FunctionInputs { unit: [1, 0, 0, 0], vehicle: [0, 35, 0, 0], ..Default::default() };
+    let seat = h1_function(1, 0, [0.0, 1.0]);
+    let mut engine = h1_function(2, 0, [0.0, 1.0]);
+    engine.flags = 4;
+    engine.turn_off_with = 0;
+    let mut notes = Vec::new();
+    let got = convert(&[seat.clone(), engine.clone()], &inputs, &mut notes);
+    assert!(notes.is_empty(), "{notes:?}");
+    let b = got[1].as_ref().unwrap();
+    assert_eq!((b.import.as_str(), b.turn_off_with.as_str()), ("engine_hack", "driver_seat_power"));
+    assert!(!OUTPUT_NAMES.contains(&b.turn_off_with.as_str()));
+    assert_eq!(primary_scale(2, &got).unwrap(), "b_out");
+
+    // Normalised bounds from 0 keep the input's active flag.
+    let mut normalised = seat.clone();
+    normalised.bounds_mode = 1;
+    assert_eq!(turn_off_import(&[normalised], 0, &inputs).unwrap(), "driver_seat_power");
+    // An always-active function never turns anything off: no switch.
+    let mut always = seat.clone();
+    always.flags = 4;
+    assert_eq!(turn_off_import(&[always], 0, &inputs).unwrap(), "");
+
+    // What Halo 2 can't carry is refused with the reason.
+    let refused = |f: crate::h1::Function, inputs: &crate::h1::FunctionInputs| {
+        turn_off_import(&[f], 0, inputs).unwrap_err()
+    };
+    let mut raised = seat.clone();
+    raised.bounds = [0.25, 1.0];
+    assert!(refused(raised, &inputs).contains("not its input's"));
+    let mut inverted = seat.clone();
+    inverted.flags = 1;
+    assert!(refused(inverted, &inputs).contains("not its input's"));
+    let mut chained = seat.clone();
+    chained.turn_off_with = 1;
+    assert_eq!(refused(chained, &inputs), "which itself turns off with function 1");
+    let vehicle = crate::h1::FunctionInputs { vehicle: [35, 0, 0, 0], ..Default::default() };
+    assert!(refused(seat.clone(), &vehicle).starts_with("its input is vehicle source 35"));
+    // A weapon input's handler name carries; Halo 1's "ready" (`one`) is
+    // no handler's name.
+    let weapon = |source| crate::h1::FunctionInputs { weapon: [source, 0, 0, 0], ..Default::default() };
+    assert_eq!(turn_off_import(&[seat.clone()], 0, &weapon(4)).unwrap(), "primary_rate_of_fire");
+    assert_eq!(refused(seat.clone(), &weapon(6)), "weapon source 6 has no Halo 2 handler name");
+    assert_eq!(turn_off_import(&[seat], 4, &inputs).unwrap_err(), "Halo 1 holds no such output");
+    // A switch Halo 2's handlers can't answer (a function that turns off
+    // with itself) is carried for Halo 1's evaluator, which reads the
+    // active bits itself (`functions::carry`).
+    let mut notes = Vec::new();
+    let got = convert(&[engine.clone(), engine], &inputs, &mut notes);
+    assert!(got.iter().all(|s| s.as_ref().unwrap().carried.is_some()), "{got:?}");
+    assert!(notes[0].contains("which itself turns off with function 0"), "{notes:?}");
 }
 
 #[test]
@@ -2885,7 +2991,7 @@ fn rebuilt_vehicle_holds_its_functions_and_primary_scales() {
         flags: 4,
         import: "engine_hack".into(),
         export: "c_out".into(),
-        turn_off_with: "a_out".into(),
+        turn_off_with: "driver_seat_power".into(),
         data: vec![0; 0x14],
         scale_by: "d_out".into(),
         ..Default::default()
@@ -2905,7 +3011,7 @@ fn rebuilt_vehicle_holds_its_functions_and_primary_scales() {
     let r = defs::from_built(d, &defs::to_built(d, &r, &mut |_| None).unwrap()).unwrap();
     assert_eq!(r.at("unit.obje.functions[0].import_name"), Some(&Val::text("engine_hack")));
     assert_eq!(r.at("unit.obje.functions[0].output"), Some(&Val::text("c_out")));
-    assert_eq!(r.at("unit.obje.functions[0].turn_off_with"), Some(&Val::text("a_out")));
+    assert_eq!(r.at("unit.obje.functions[0].turn_off_with"), Some(&Val::text("driver_seat_power")));
     assert_eq!(r.at("unit.obje.functions[0].default_function"), Some(&Val::Data(vec![0; 0x14])));
     assert_eq!(r.at("unit.obje.functions[0].scale_by"), Some(&Val::text("d_out")));
     assert_eq!(r.at("unit.obje.attachments[0].primary_scale"), Some(&Val::text("c_out")));

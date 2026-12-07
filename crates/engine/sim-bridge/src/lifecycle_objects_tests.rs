@@ -104,6 +104,13 @@ fn fixture(seed: u32, valid: bool) -> Fixture {
         let block = ARRAYS + 0x100 * i as u32;
         zeros(&mut w, block, 0x50);
         w.push((block + 0x29, vec![r.next() as u8 & 1]));
+        if g == 0x004e_030c {
+            // The lights array is an empty one of light elements: the slots
+            // read the lights table back from it after `0xc0040`, `0xc00a0`
+            // and `0xc0110` (`Host::lights_changed`).
+            put(&mut w, block + 0x24, 0x110);
+            put16(&mut w, block + 0x40, 0x8000);
+        }
         put(&mut w, g, block);
         watch.push((block, 0x50));
     }

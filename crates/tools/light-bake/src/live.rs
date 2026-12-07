@@ -2,32 +2,33 @@
 //! (docs/engine/native-render/lighting/live-bounce.md, "The live sun's bounce"):
 //! the transport's surfels with their bounce colour, their links to other
 //! surfels (a sky sender carries no sun and is dropped), and each lightmap
-//! texel's taps on the surfels around it ([`level_packs::live_bounce`]).
-use std::collections::HashMap;
+//! texel's gather: its receiver's own links to the surfels
+//! ([`level_packs::live_bounce`]).
+use std::collections::{BTreeMap, HashMap};
 
-use level_packs::live_bounce::{self, LiveBounce, Page, Surfel, TAPS, tap};
+use level_packs::live_bounce::{self, LiveBounce, NO_GATHER, Page, Surfel, tap, tap_weight};
 
-use super::transport::{At, Cell, Transport, sender};
-use super::{V3, dot, length, sub};
+use super::dot;
+use super::transport::{self, At, Transport, par_map, sender};
 
-/// Gutter texels a page's taps reach past the texels with receivers, so a
-/// filtered fetch at a chart's edge reads the edge's light, not the baked
-/// value under it (`finish::GUTTER`'s two texels).
+/// Gutter texels a page's gathers reach past the texels with receivers, so
+/// a filtered fetch at a chart's edge reads the edge's light, not the
+/// baked value under it (`finish::GUTTER`'s two texels).
 pub const GUTTER: u32 = 2;
-/// A tap's reach, in surfel cells: a surfel farther from the texel than
-/// this is not one of its taps.
-const REACH: f32 = 1.5;
-/// The least agreement of a tap's normal with the texel's.
-const FACING: f32 = 0.5;
+/// The least agreement of a grid neighbour's shading normal with a
+/// texel's for its links to join the texel's gather.
+const MERGE_AGREE: f32 = 0.9;
+/// The most surfels a gather keeps.
+pub const MAX_GATHER: usize = 32;
 
 /// What the file is made from beside the transport.
 pub struct Inputs<'a> {
     pub state_hash: content_hash::Sha256,
     /// The bundle's first sun: its direction towards the sun and `k`.
-    pub to_sun: V3,
-    pub k: V3,
+    pub to_sun: super::V3,
+    pub k: super::V3,
     /// Each surfel's bounce colour (`solve::reflectance` at the fit's gain).
-    pub rho: &'a [V3],
+    pub rho: &'a [super::V3],
     /// Whether the first sun lights a cluster (its lighting sky is the
     /// sun's).
     pub lit: &'a dyn Fn(u32) -> bool,
@@ -62,6 +63,7 @@ pub fn make(t: &Transport, inputs: &Inputs) -> Result<LiveBounce, String> {
         }
         offsets.push(links.len() as u32);
     }
+    let (gathers, gather_words, pages) = gathers(t, inputs.grid);
     Ok(LiveBounce {
         state_hash: inputs.state_hash,
         to_sun: inputs.to_sun,
@@ -69,29 +71,45 @@ pub fn make(t: &Transport, inputs: &Inputs) -> Result<LiveBounce, String> {
         surfels,
         offsets,
         links,
-        pages: pages(t, inputs.grid),
+        gathers,
+        gather_words,
+        pages,
     })
 }
 
-/// Each page's taps: every texel receiver's ([`taps`]), spread
-/// [`GUTTER`] texels past them, over the rectangle that holds them.
-fn pages(t: &Transport, grid: &dyn Fn(u32) -> Option<[u32; 2]>) -> Vec<Page> {
-    let index = t.cell_index();
-    let mut by_page: HashMap<u32, HashMap<(u32, u32), [u32; TAPS]>> = HashMap::new();
-    for r in &t.receivers {
+/// Every texel receiver's gather ([`gather`]) in compressed rows, and each
+/// page's texels naming them, spread [`GUTTER`] texels past the
+/// receivers, over the rectangle that holds them.
+fn gathers(t: &Transport, grid: &dyn Fn(u32) -> Option<[u32; 2]>) -> (Vec<u32>, Vec<u32>, Vec<Page>) {
+    let mut at: HashMap<(u32, u32, u32), usize> = HashMap::new();
+    for (i, r) in t.receivers.iter().enumerate() {
         let At::Texel { page, x, y } = r.at else { continue };
         let Some([gw, gh]) = grid(page) else { continue };
-        if u32::from(x) >= gw || u32::from(y) >= gh {
-            continue;
-        }
-        let found = taps(t, &index, r.cluster, r.geometric, r.normal, r.position);
-        if live_bounce::tap_weight(found[0]) > 0.0 {
-            by_page.entry(page).or_default().insert((u32::from(x), u32::from(y)), found);
+        let (x, y) = (u32::from(x), u32::from(y));
+        if x < gw && y < gh {
+            at.insert((page, x, y), i);
         }
     }
-    let mut keys: Vec<u32> = by_page.keys().copied().collect();
+    let mut keys: Vec<(u32, u32, u32)> = at.keys().copied().collect();
     keys.sort_unstable();
-    keys.into_iter()
+    let rows = par_map(keys.len(), |k| {
+        let (page, x, y) = keys[k];
+        gather(t, &at, page, x, y)
+    });
+    let mut offsets = Vec::with_capacity(keys.len() + 1);
+    offsets.push(0u32);
+    let mut words = Vec::new();
+    let mut by_page: HashMap<u32, HashMap<(u32, u32), u32>> = HashMap::new();
+    for (k, row) in rows.into_iter().enumerate() {
+        let (page, x, y) = keys[k];
+        words.extend(row);
+        by_page.entry(page).or_default().insert((x, y), k as u32);
+        offsets.push(words.len() as u32);
+    }
+    let mut numbers: Vec<u32> = by_page.keys().copied().collect();
+    numbers.sort_unstable();
+    let pages = numbers
+        .into_iter()
         .filter_map(|page| {
             let g = grid(page)?;
             let held = spread(by_page.remove(&page)?, g);
@@ -100,20 +118,66 @@ fn pages(t: &Transport, grid: &dyn Fn(u32) -> Option<[u32; 2]>) -> Vec<Page> {
             let x1 = held.keys().map(|k| k.0).max()? + 1;
             let y1 = held.keys().map(|k| k.1).max()? + 1;
             let (w, h) = (x1 - x0, y1 - y0);
-            let mut taps = vec![[0u32; TAPS]; (w * h) as usize];
+            let mut texels = vec![NO_GATHER; (w * h) as usize];
             for ((x, y), v) in held {
-                taps[((y - y0) * w + (x - x0)) as usize] = v;
+                texels[((y - y0) * w + (x - x0)) as usize] = v;
             }
-            Some(Page { page, grid: g, crop: [x0, y0, w, h], taps })
+            Some(Page { page, grid: g, crop: [x0, y0, w, h], texels })
         })
-        .collect()
+        .collect();
+    (offsets, words, pages)
+}
+
+/// The gather of the texel receiver at grid texel `(x, y)` of `page`
+/// (live-bounce.md, "Gathers"): the receiver's links to surfels, traced
+/// about its shading normal from the surface itself, with those of the
+/// receivers beside it on the grid in the same chart whose shading normal
+/// agrees with its own by [`MERGE_AGREE`]; each surfel's share is the mean
+/// over them. The [`MAX_GATHER`] largest shares are kept, scaled to the
+/// whole's sum, so the gather holds the share of the rays that met a
+/// surfel. A link to the sky carries no sun and is left out.
+fn gather(t: &Transport, at: &HashMap<(u32, u32, u32), usize>, page: u32, x: u32, y: u32) -> Vec<u32> {
+    let n = t.surfels.len();
+    let own = at[&(page, x, y)];
+    let r = &t.receivers[own];
+    let mut members = 0u32;
+    let mut share: BTreeMap<u32, f32> = BTreeMap::new();
+    for dy in -1i64..=1 {
+        for dx in -1i64..=1 {
+            let (nx, ny) = (i64::from(x) + dx, i64::from(y) + dy);
+            if nx < 0 || ny < 0 {
+                continue;
+            }
+            let Some(&j) = at.get(&(page, nx as u32, ny as u32)) else { continue };
+            let o = &t.receivers[j];
+            if j != own && (o.chart != r.chart || dot(o.normal, r.normal) < MERGE_AGREE) {
+                continue;
+            }
+            members += 1;
+            for &l in t.receiver_links.of(j) {
+                let s = sender(l);
+                if s < n {
+                    *share.entry(s as u32).or_default() += transport::weight(l);
+                }
+            }
+        }
+    }
+    let members = members.max(1) as f32;
+    let total: f32 = share.values().sum::<f32>() / members;
+    let mut kept: Vec<(u32, f32)> = share.into_iter().map(|(s, w)| (s, w / members)).collect();
+    kept.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    kept.truncate(MAX_GATHER);
+    let kept_sum: f32 = kept.iter().map(|k| k.1).sum();
+    let scale = if kept_sum > 0.0 { total / kept_sum } else { 0.0 };
+    kept.sort_unstable_by_key(|k| k.0);
+    kept.into_iter().map(|(s, w)| tap(s, w * scale)).filter(|&w| tap_weight(w) > 0.0).collect()
 }
 
 /// `held` with each texel within [`GUTTER`] of one taking the nearest's
-/// taps, ring by ring, the lowest `(y, x)` first among equals.
-fn spread(mut held: HashMap<(u32, u32), [u32; TAPS]>, grid: [u32; 2]) -> HashMap<(u32, u32), [u32; TAPS]> {
+/// gather, ring by ring, the lowest `(y, x)` first among equals.
+fn spread(mut held: HashMap<(u32, u32), u32>, grid: [u32; 2]) -> HashMap<(u32, u32), u32> {
     for _ in 0..GUTTER {
-        let mut add: HashMap<(u32, u32), [u32; TAPS]> = HashMap::new();
+        let mut add: HashMap<(u32, u32), u32> = HashMap::new();
         let mut keys: Vec<(u32, u32)> = held.keys().copied().collect();
         keys.sort_unstable_by_key(|&(x, y)| (y, x));
         for (x, y) in keys {
@@ -131,63 +195,4 @@ fn spread(mut held: HashMap<(u32, u32), [u32; TAPS]>, grid: [u32; 2]) -> HashMap
         held.extend(add);
     }
     held
-}
-
-/// The surfels a texel's light is read from: those in its cluster, of
-/// any facing cell, within [`REACH`] cells, whose normal agrees with the
-/// texel's shading normal by more than [`FACING`]. Each weighs
-/// `(1 - d / reach) · ramp`, the ramp going from 0 at [`FACING`] to 1 at
-/// a normal the texel's own; the [`TAPS`] heaviest are kept, each less the
-/// weight of the heaviest left out, and they sum to 1. Every weight is
-/// continuous in the texel's position and shading normal, both continuous
-/// across a triangle's edge, so the bounce is too: no triangle's face
-/// normal picks its taps (live-bounce.md, "Taps"). The texel's own surfel
-/// stands alone where no other is near.
-fn taps(t: &Transport, index: &HashMap<Cell, u32>, cluster: u32, geometric: V3, normal: V3, p: V3) -> [u32; TAPS] {
-    let home = Cell::of(cluster, geometric, p, t.cell);
-    let reach = REACH * t.cell;
-    let mut near: Vec<(f32, u32)> = Vec::new();
-    for facing in 0..6u8 {
-        for dx in -2..=2 {
-            for dy in -2..=2 {
-                for dz in -2..=2 {
-                    let at = [home.at[0] + dx, home.at[1] + dy, home.at[2] + dz];
-                    let Some(&i) = index.get(&Cell { cluster, facing, at }) else { continue };
-                    let s = &t.surfels[i as usize];
-                    let w = tap_share(length(sub(s.position, p)) / reach, dot(s.normal, normal));
-                    if w > 0.0 {
-                        near.push((w, i));
-                    }
-                }
-            }
-        }
-    }
-    near.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    let left_out = near.get(TAPS).map_or(0.0, |n| n.0);
-    near.truncate(TAPS);
-    let mut weights: Vec<f32> = near.iter().map(|&(w, _)| w - left_out).collect();
-    if weights.iter().sum::<f32>() <= 1e-6 {
-        weights = near.iter().map(|&(w, _)| w).collect();
-    }
-    if near.is_empty() {
-        if let Some(i) = t.surfel_at(index, cluster, geometric, p) {
-            near.push((1.0, i));
-            weights.push(1.0);
-        }
-    }
-    let total: f32 = weights.iter().sum();
-    let mut out = [0u32; TAPS];
-    for (k, (&(_, i), w)) in near.iter().zip(weights).enumerate() {
-        out[k] = tap(i, w / total);
-    }
-    out
-}
-
-/// A surfel's share of a texel's light before the taps are normalised:
-/// `d` its distance over the reach, `agree` its normal's dot with the
-/// texel's. Zero at the reach and at [`FACING`], so a surfel comes in and
-/// goes out of the taps without a step.
-fn tap_share(d: f32, agree: f32) -> f32 {
-    let ramp = ((agree - FACING) / (1.0 - FACING)).clamp(0.0, 1.0);
-    (1.0 - d).max(0.0) * ramp
 }

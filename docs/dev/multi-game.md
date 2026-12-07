@@ -100,7 +100,7 @@ The sketch is the shape. As built, `h1_render::register()` and `h3_render::regis
 | `font` | `patch::Patcher` (built: `h1-tags`' weapon glyph `Set` implements it and boot hands it to the `glyphs` kit) | none |
 | `game-core` | settings rows | `h1_options.rs`, `h1_options_row.rs` |
 | `game-render` | `cinematic_pass` (`ReflectionTint`, `Request`, `install_draw`: built, `h1-runtime`'s `h1_cinematics` registers the tint and pushes the pass), layer glue | the `native_*` glue that loads and draws Halo 1's and Halo 3's looks, probes, lights and parts through `h1_render` and `h3_render` types (including `native_layers_glue/h3.rs`) |
-| `engine` | `render::live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker; it sits in `engine` because `native-render` is guest-free) | none |
+| `engine` | `render::live_cubes::LiveCubeLevel`: which levels' objects read the live probe for their cubes (built; `h1-render` claims by the `ltmp` marker; it sits in `engine` because `native-render` is guest-free); `render::level_light::LevelObjectLight`: a level that lights its objects itself, whose light the record refresh writes over Halo 2's build for the body's sphere (built; `h3-render` answers from its probes while a Halo 3 level is installed) | none |
 
 When a seam you need does not exist yet, add it to the engine crate in
 this shape, in the same branch as the first game code behind it, and add
@@ -137,5 +137,5 @@ where it is unless your change rewrites it anyway; the cleanup moves it.
 
 ## Not verified
 
-- The seam traits above are a shape, not code, except `engine::render::live_cubes`, `native_render::family::ShaderFamily`, `frame_graph::game_stages::FrameStage` and the `sim-objects` seams (`MovementStep`, `DamageStep`, `VehicleBehaviour`).
+- The seam traits above are a shape, not code, except `engine::render::live_cubes`, `engine::render::level_light`, `native_render::family::ShaderFamily`, `frame_graph::game_stages::FrameStage` and the `sim-objects` seams (`MovementStep`, `DamageStep`, `VehicleBehaviour`).
 - Whether `games` crates need a guest-free tier like `engine` has.

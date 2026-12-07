@@ -122,8 +122,11 @@ first cluster reference word), `listed` (whether that cluster's light
 reference list, the list the gather walks, names the light),
 `view_centre` and `view_radius` (`+0x28`, `+0x34`: the sphere the
 frame's light fields `0x000c12d0` measure the camera's distance to),
-`in_store`: whether the sim's table holds the handle, `candidate` and
-`ranked`. Free slots are left out.
+`in_store`: whether the sim's table holds the handle, `candidate`,
+`ranked`, and `source`: `placed` (index in `placement`), `object` (an
+attachment) or `effect`; an unlit attachment keeps `position` 0, as in
+retail ([native-lights.md](../../engine/native-render/lighting/native-lights.md),
+"Which lights exist"). Free slots are left out.
 
 `candidate` is the visible-light candidate test `0x00031590`'s verdict
 on the light now (`light_gather::visible::candidate_verdict`):

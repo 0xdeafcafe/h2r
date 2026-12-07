@@ -285,19 +285,17 @@ fn the_graphics_page_and_the_store_agree_for_every_row() {
 /// Retail.
 #[test]
 fn the_preset_follows_the_rows_through_the_feed() {
-    use crate::graphics_options::{ENHANCED, PRESET, ROWS, SHADOWS};
+    use crate::graphics_options::{ENHANCED, LIGHTING, PRESET, ROWS};
     let feed = Feed::from_files([("graphics", GRAPHICS())]).unwrap();
     let store = graphics_store();
     let preset = number(&feed, "preset");
-    let shadows = number(&feed, "shadows");
+    let lighting = number(&feed, "lighting");
     assert_eq!(feed.get(preset, &record(), &store), Some(2)); // Glamour starts On
-    // A row the page does not offer a value for yet, set where the file and
-    // the variable can.
-    store.set(SHADOWS.key, Value::Int(1)).unwrap();
-    assert_eq!(feed.get(shadows, &record(), &store), Some(1));
+    store.set(LIGHTING.key, Value::Int(1)).unwrap();
+    assert_eq!(feed.get(lighting, &record(), &store), Some(1));
     assert_eq!(feed.get(preset, &record(), &store), Some(2), "custom");
     feed.set(preset, 0, &mut record(), &store).unwrap();
-    assert_eq!(feed.get(shadows, &record(), &store), Some(0), "Retail writes every row");
+    assert_eq!(feed.get(lighting, &record(), &store), Some(0), "Retail writes every row");
     assert_eq!(feed.get(preset, &record(), &store), Some(0));
     // Enhanced writes all rows.
     store.set(PRESET.key, Value::Int(1)).unwrap();

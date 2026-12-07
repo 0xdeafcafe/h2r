@@ -27,6 +27,48 @@ flowchart LR
 
 The light path in the order the game draws it ([vibey-lighting.md](vibey-lighting.md), "The light render path", has the light records and the definition flags).
 
+### Which lights exist (Code, `h2 disasm`)
+
+Three constructors make the records the light pass ranks. The sim's
+tick walk and record update (`sim_objects::lights`) run over all of them.
+
+| Constructor | Made by | Flags at birth (`+2`) | World position (`+0x84`) |
+|---|---|---|---|
+| `0x000c0520`, placed | `0x000c09c0` (from the game activation `0x0018f01b` and from `0x0015a07f`), one call per scenario light placement (`scnr +0xe8`, `0x6c` bytes; palette `+0xf0`) | 5 (live, placed), and `0x20` when the placement byte `+0x3e` has bit 2 | the placement's, at once; `+8` holds the placement index |
+| `0x000c0230`, an object's attachment | object creation (`0x000bedb9`) | 1 (live), or 0 when its argument byte has bit 0 | none until the link (`0x000c2d00`) poses it at the owner's (`+0x4c`) marker (`+0x54`) |
+| `0x000c0350`, an effect's light part | effects (`0x0017acab`, `0x0017acdd`) | 1, or `0x11` (timed) | the effect's point, or local to a marker parent `+0x58` |
+
+The record update `0x000c0c80` sets the active bit (2) only while the
+light is lit: intensity above 0 and a colour above 0. The link
+`0x000c2d00` returns at once for a light that is not active. An attached
+light whose function is off (a muzzle flash, a headlight with no driver)
+stays at flags 1 with its world position 0 and lists in no cluster. That
+is retail's state, not a missing write.
+
+`0x000c0520` skips a placement whose definition has no `+0x94` reference
+when the definition's bit 0 is set, or when the placement's word `+0x40`
+is 3 (lightmaps only) and the options mode (`[[0x004e6948] + 8]`) is
+neither 4 nor 5. A campaign is mode 1 and a multiplayer game mode 2,
+so there a lightmaps-only fixture is never a dynamic light: its light is
+in the lightmap ([gpu-lightmaps.md](gpu-lightmaps.md), step 5b).
+
+Coagulation has 21 placements. Twenty (`mp_sphere_blue`, `_red`, `_white_darker`) are
+`+0x40` 3, so the game makes one placed light: placement 12,
+`coag_underwater_light` (`+0x40` 1), a frustum at (105.41, -107.44,
+2.26), colour 0.24 0.27 0.41. The map's other dynamic lights are its
+weapons' and vehicles' attachments and effect parts (`h2 lights
+coagulation`).
+
+`0x000c00a0`, the last call of the objects' BSP activation `0x000b6bb0`,
+links every light with no owner and no marker parent (the placed ones)
+into the new BSP's clusters. `0x000c0110`, the first call of the
+deactivation, takes the linked lights out of the lists. The lights table
+reads the guest's array again right after each one
+(`sim_objects::table::lifecycle`, `Host::lights_changed`).
+
+`sim.lights` names each light's constructor (`source`) and a placed
+light's `placement` ([agent-api-checks.md](../../../extensions/agent/agent-api-checks.md), "sim.lights").
+
 ### The path (Code, `h2 disasm`)
 
 - **Visible lights.** `0x00031c80` builds the visible-light list
@@ -184,6 +226,37 @@ frame cannot take panics by name:
 
 A shader gel's steps have no scene producer in the one frame yet. A
 light's layers 10, 11 and 14 are in "Dynamic shadows from a light".
+
+### Counters
+
+The light pass counts each step in the frame record (`timeline::native::Stage::Lights`):
+
+| Column | Counted by | Holds |
+|---|---|---|
+| `native_lights_walk_views` | `native_lights::draw_view` | the views the light pass ran for; with `walk_examined` at 0 the views gathered no light, with both at 0 the pass never ran |
+| `native_lights_walk_examined` | `native_lights::draw_view` | the lights the view's flood gathered |
+| `native_lights_walk_suppressed` | `native_lights::draw_view` | gathered lights the ranking left out: not a candidate, ranked or faded out |
+| `native_lights_examined` | `Glue::frame_light_items` | lights handed to the host: ranked, host and Vibey's own |
+| `native_lights_scene_stages` | `native_lights_glue::push_at` | light stages pushed into the frame |
+| `native_lights_scene_dropped` | `native_lights_glue/host.rs`, `unlit` | ranked or host lights that drew nothing this frame |
+
+A dropped light is named once by the gap `one_frame: light <handle> <why>`:
+`constants or animated gel` (no constants, a shader gel, or no sphere),
+`host constants`, or `meets no lit part in the view` (no structure part in
+its sphere has a lit material pass, and no object part meets it). A light
+still loading (its world, a material variant, the model parts) is neither
+drawn nor dropped.
+
+A light's colour is the record's two colours (`+0xd4`, `+0xe0`), which the
+sim's record update `c0c80` writes from the `ligh` colours, the colour
+function and the owner's damage (`sim_objects::lights::record`). The
+light's globals weight them (`engine::light_constants::light_globals`,
+frame `+0x50` and `+0x5c`), the constants carry them (`colour_a`,
+`colour_b`), and the pass puts them in the registers the material's own
+layer-12 and layer-13 passes read (`light_look::colour_uniforms`). The
+passes are the material's retail passes translated
+(`program::translate_pass`), so a bumped material lights its bump map per
+pixel through engine texture 1, the vector normalisation cube, as retail does.
 
 ### Entry state
 

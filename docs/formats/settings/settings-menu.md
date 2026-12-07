@@ -149,7 +149,7 @@ A host-side file, not the guest profile.
   setting, and a `Store::set` of an unknown value sets the default
   (`Outcome::reset` carries the log line). A choice's known values are the
   ones the game offers; a renamed value keeps its old name as an alias
-  (`Def::aliases`: the Lighting row's `e3` is Vibey). A file that is not
+  (`Def::aliases`: the Lighting row's `vibey` is Evolved). A file that is not
   TOML is reported and never overwritten.
 - Writes are atomic: a temporary file, then a rename (`settings::file`).
 - Precedence, highest first: flag, environment variable, settings file,
@@ -221,11 +221,10 @@ Settings            Video               Display
                                 |       Graphics
                                 +-->      Graphics (the preset)
                                           Lighting
-                                          Shadows
                                           Reflections
                                           Anti-Aliasing
                                           Texture Filtering
-                                          Ambient Occlusion
+                                          Glamour ... VR Resolution
 ```
 
 | Screen | Id | Class | Rows | Layout |
@@ -388,8 +387,10 @@ Video's **Graphics** row opens the Graphics page
 ([graphics-options.md](../../engine/native-render/post/graphics-options.md)), a screen of ours
 laid out as Display. Its rows are the settings
 `content/ui/settings/graphics.yaml` lists, in that order
-(`graphics_options::page`): the preset, Lighting, Shadows, Reflections,
-Anti-Aliasing, Texture Filtering and Ambient Occlusion, each with its
+(`graphics_options::page`): the preset, Lighting (which sets the
+lightmaps, lights, shadows and contact shade together), Reflections,
+Anti-Aliasing, Texture Filtering, Glamour, Clouds, Sun Glare, Lightmap
+Filtering, Sharpen and VR Resolution, each with its
 label, its value and its description under the list
 (`video_screen::GRAPHICS_HELP`). B returns to Video.
 
