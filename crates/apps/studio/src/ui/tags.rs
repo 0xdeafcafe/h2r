@@ -1,7 +1,8 @@
-//! The Tags tool's field and resource windows (the Bench's Fields and Bytes
-//! lenses and the inspector's About this tag). Actions go through the same navigation
-//! and editing commands as the scene inspector.
-use std::{collections::HashMap, path::PathBuf};
+//! The Tags tool's field and resource windows: the Bench's tag sheet (its
+//! path row, Links and the form) and its Bytes lens, and the edit scope
+//! chip of the Bench head. Actions go through the same navigation and
+//! editing commands as the scene inspector.
+use std::{collections::{HashMap, HashSet}, path::PathBuf};
 
 use dear_imgui_rs::{ListClipper, Ui};
 use editor_core::tag_bundle;
@@ -11,7 +12,7 @@ use tags::repo::TagKey;
 
 use crate::app::tag_bundle::{ExportOptions, ImportOptions};
 use crate::app::tag_doc::{Access, TagDoc, TagEntry};
-use crate::app::frame::{Link, Scope};
+use crate::app::frame::{Link, Scope, TabOpen};
 use crate::app::graph::Address;
 use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
@@ -31,11 +32,16 @@ mod disc;
 #[path = "tag_preview.rs"]
 pub(super) mod preview;
 
-/// The least width of the edit scope combo, points.
-const MIN_SCOPE: f32 = 120.0;
+/// The scope chip's room in the Bench head, points: under it the chip
+/// gives way to the name.
+pub(super) const SCOPE_CHIP_W: f32 = 84.0;
 
 /// Resources the inspector lists at most.
 const RESOURCES_SHOWN: usize = 200;
+
+/// The rows a Links group shows before **Show all**: beside the form, and
+/// stacked above it.
+const LINK_ROWS: (usize, usize) = (8, 4);
 
 /// The tool's UI-only state.
 #[derive(Default)]
@@ -56,6 +62,12 @@ pub struct TagsUi {
     visual: preview::Visual,
     sound: preview::Sound,
     links: Option<(Address, Option<Value>)>,
+    /// The tag the Links section's choices below are for.
+    links_for: Option<Address>,
+    /// The Links group its chip narrows to; none is All.
+    links_only: Option<&'static str>,
+    /// The Links groups opened past their first rows.
+    links_open: HashSet<&'static str>,
     scopes: HashMap<(TagKey, String), Scope>,
     opening_for_edit: Option<EditScope>,
 }
@@ -76,31 +88,35 @@ impl TagsUi {
         })
     }
 
-    pub(super) fn needs_edit_scope(&self, app: &mut App, key: &TagKey) -> bool {
-        let text = ::workspace::edits::key_text(key);
-        let tags = app.shown_tags();
-        let writable = tag_api::find_tag(tags, &text)
-            .and_then(|id| tags.tag(id))
-            .is_some_and(|tag| tag.access == Access::Edit);
-        if !writable {
-            return false;
-        }
+    /// The scope chip's click: the link in front takes `scope`, and the
+    /// tag keeps it for the package while the map is open.
+    fn set_scope(&mut self, app: &mut App, key: &TagKey, scope: Scope) {
         let address = Address::tag(key);
-        let package = app.patch_package(None);
-        let scope = self.scopes.get(&(key.clone(), package)).filter(|scope| {
-            matches!(scope, Scope::Everywhere)
-                || matches!(scope, Scope::Level(map) if app.loaded_map() == Some(map.as_str()))
-        });
-        if let Some(scope) = scope {
-            if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
-                && link.address == address
-            {
-                link.scope = scope.clone();
-            }
-            return false;
+        if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+            && link.address == address
+        {
+            link.scope = scope.clone();
         }
-        !app.index().ok().and_then(|index| index.reach(&address))
-            .is_some_and(|maps| maps.len() == 1)
+        self.scopes.insert((key.clone(), app.patch_package(None)), scope);
+    }
+
+    /// A scope chosen for this tag before (the chip, **Edit in a map**)
+    /// comes back with the tag's link: reopened, it edits where it did.
+    fn keep_scope(&self, app: &mut App, key: &TagKey) {
+        let package = app.patch_package(None);
+        let loaded = app.loaded_map().map(str::to_owned);
+        let Some(scope) = self.scopes.get(&(key.clone(), package)).filter(|scope| {
+            matches!(scope, Scope::Everywhere) || matches!(scope, Scope::Level(m) if loaded.as_deref() == Some(m.as_str()))
+        }) else {
+            return;
+        };
+        let address = Address::tag(key);
+        if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
+            && link.address == address
+            && link.scope != *scope
+        {
+            link.scope = scope.clone();
+        }
     }
 
     /// An edit from a read-only browse opens a writable source through
@@ -137,6 +153,67 @@ impl TagsUi {
     }
 }
 
+/// The edit scope chip in the Bench head (docs/apps/studio/tag-editing.md,
+/// "The tag sheet"): **This map** or **All maps**, what it means in its
+/// tooltip, and a click switches it. A tag this map may not write reads
+/// **Read only**, its reason the tooltip.
+pub(super) fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey) {
+    let address = Address::tag(key);
+    let Some(scope) = app.frame.chain.current().filter(|l| l.address == address).map(|l| l.scope.clone()) else {
+        return;
+    };
+    let text = ::workspace::edits::key_text(key);
+    let access = {
+        let doc = app.shown_tags();
+        tag_api::find_tag(doc, &text).and_then(|id| doc.tag(id)).map(|t| t.access.clone())
+    };
+    if app.browsing().is_some() || access != Some(Access::Edit) {
+        let why = match &access {
+            Some(Access::Read(why) | Access::None(why)) => short_reason(why).to_owned(),
+            _ => "A map browsed read only: Edit in a map opens one to edit".to_owned(),
+        };
+        theme::badge(ui, theme::DIM, "Read only");
+        ui.set_item_tooltip(why);
+        return;
+    }
+    let package = app.patch_package(None);
+    let here = app.loaded_map().map(str::to_owned);
+    let maps = match app.index().ok().and_then(|ix| ix.reach(&address)).map(|m| m.len()) {
+        Some(1) => "1 map".to_owned(),
+        Some(n) => format!("{n} maps"),
+        None => "the maps".to_owned(),
+    };
+    let (glyph, next, tip) = match (&scope, &here) {
+        (Scope::Level(m), _) => (
+            icon::MAP,
+            Some(Scope::Everywhere),
+            format!(
+                "This map: edits to this tag apply to {m} only. They are kept in {package} as a patch for {m}.\n\
+                 Click to apply them to every map that uses the tag ({maps})."
+            ),
+        ),
+        (Scope::Everywhere, Some(m)) => (
+            icon::LAYERS,
+            Some(Scope::Level(m.clone())),
+            format!(
+                "All maps: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}.\n\
+                 Click to apply them to {m} only."
+            ),
+        ),
+        (Scope::Everywhere, None) => (
+            icon::LAYERS,
+            None,
+            format!("All maps: edits to this tag apply to every map that uses it ({maps}). They are kept in {package}."),
+        ),
+    };
+    let on = matches!(scope, Scope::Everywhere);
+    let clicked = super::controls::filter_chip(ui, Some((glyph, theme::DIM)), scope.label(), "tag-scope", on);
+    ui.set_item_tooltip(&tip);
+    if clicked && let Some(next) = next {
+        st.set_scope(app, key, next);
+    }
+}
+
 fn group_text(g: FourCC) -> String {
     tags::defs::fourcc_text(g)
 }
@@ -147,18 +224,22 @@ fn clipped_rows(ui: &Ui, len: usize, mut draw: impl FnMut(usize)) {
     }
 }
 
-/// The sheet's width from which the aside (preview, references, where
-/// used, details) stands beside the form instead of under it.
+/// The sheet's width from which the aside (preview, Links, history)
+/// stands beside the form instead of over it.
 const WIDE: f32 = 760.0;
 /// The aside's width on a wide sheet.
 const ASIDE: (f32, f32) = (260.0, 380.0);
 
 /// The selected tag's sheet (docs/apps/studio/tag-editing.md, "The tag
-/// sheet"): what is open and where edits go in two rows, then the form.
-/// A wide sheet puts the preview, references, where used and the details
-/// in an aside beside the form; a narrow one stacks them. Export, import
-/// and favourites are on the **Tag** menu. A group with a tag view shows
-/// its tab too (`fields::rich`), drawn with the GPU for its pictures.
+/// sheet"). The Bench head names the tag with its type and scope chips;
+/// the sheet goes on with the path row (the path cut in the middle, Copy,
+/// the size, the group's own editor and **Tag**), a status line only when
+/// the tag is not plainly editable, then the form, editable at once. A
+/// wide sheet puts the preview, Links and the history beside the form; a
+/// narrow one stacks the preview and Links above it and the history under
+/// it. Export, import and favourites are on the **Tag** menu. A group with
+/// a tag view shows its tab too (`fields::rich`), drawn with the GPU for
+/// its pictures.
 #[allow(clippy::too_many_arguments)]
 pub fn fields(
     ui: &Ui,
@@ -183,13 +264,16 @@ pub fn fields(
     st.header = heading.probe_lines();
     let key = TagKey::new(t.group, &t.name);
     let address = Address::tag(&key);
-    let reserve = actions_width(ui, app, &t);
-    let scope_ready = edit_scope(ui, app, st, &key, &t.access, reserve, actions);
-    tag_actions(ui, app, st, &t, &address, scope_ready, dialogs, actions);
+    if t.access == Access::Edit && app.browsing().is_none() {
+        st.keep_scope(app, &key);
+    }
+    path_row(ui, app, st, &t, &heading, &address, dialogs, actions);
     heading.draw_status(ui);
+    if t.access != Access::Edit || app.browsing().is_some() {
+        edit_elsewhere(ui, app, st, &key, actions);
+    }
     let width = ui.content_region_avail()[0];
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
-    let editable = t.access == Access::Edit;
     if width >= WIDE {
         let spacing = ui.clone_style().item_spacing()[0];
         let aside_w = (width * 0.3).clamp(ASIDE.0, ASIDE.1);
@@ -199,7 +283,6 @@ pub fn fields(
             width - aside_w - spacing,
             |pane| {
                 if pane == 0 {
-                    let _scope = theme::read_only(ui, editable && !scope_ready);
                     tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
                     return;
                 }
@@ -209,7 +292,8 @@ pub fn fields(
                 if sound {
                     st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
                 }
-                aside(ui, app, st, &heading, &t, &address, actions);
+                links(ui, app, st, &address, t.id, LINK_ROWS.0, actions);
+                more(ui, app, &t, actions);
             },
         );
     } else {
@@ -218,33 +302,56 @@ pub fn fields(
         if sound {
             st.sound.draw(ui, app, id, t.group.0 == *b"lsnd");
         }
-        {
-            let _scope = theme::read_only(ui, editable && !scope_ready);
-            tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
-        }
+        links(ui, app, st, &address, t.id, LINK_ROWS.1, actions);
+        theme::section_gap(ui);
+        tag_fields(ui, fonts, app, st, dialogs, gpu, pictures, actions);
         ui.spacing();
-        aside(ui, app, st, &heading, &t, &address, actions);
+        more(ui, app, &t, actions);
     }
 }
 
-/// What sits beside the form: References and Where used, then Details
-/// folded (the size and where it is read from, the game link, history,
-/// resources and the developer facts).
-fn aside(
+/// The sheet's first row: the path cut in the middle (the whole path its
+/// tooltip) with Copy, then the size, the unsaved count and the BSP; at
+/// the right the group's own editor and **Tag**.
+#[allow(clippy::too_many_arguments)]
+fn path_row(
     ui: &Ui,
     app: &mut App,
     st: &mut TagsUi,
-    heading: &TagHeader<'_>,
     t: &TagEntry,
+    heading: &TagHeader<'_>,
     address: &Address,
+    dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
-    tag_links(ui, app, st, address, actions);
-    if !theme::fold(ui, "Details##tag-details", false) {
-        return;
+    let path = heading.path.unwrap_or(&t.name).to_owned();
+    let mut facts = vec![crate::app::map_tags::size_text(t.size)];
+    facts.extend(heading.unsaved.iter().chain(&heading.bsp).cloned());
+    let facts = facts.join(" \u{b7} ");
+    let spacing = ui.clone_style().item_spacing()[0];
+    let reserve = actions_width(ui, app, t);
+    let copy_w = theme::control_h();
+    let facts_w = ui.calc_text_size(&facts)[0];
+    let room = (ui.content_region_avail()[0] - reserve - copy_w - facts_w - 3.0 * spacing).max(60.0);
+    ui.align_text_to_frame_padding();
+    let shown = theme::fit_middle(ui, &path, room);
+    super::controls::readout(ui, &shown, Some(theme::DIM));
+    ui.set_item_tooltip(&path);
+    ui.same_line();
+    if theme::icon_button(ui, icon::COPY, "tag-path-copy", "Copy the path", false) {
+        super::interact::set_system_text(ui, &path);
     }
-    heading.draw_details(ui, t.size, app.shown_map_name().or_else(|| app.session.map_name()));
-    st.browser.about(ui, app, t.id, actions);
+    ui.same_line();
+    ui.align_text_to_frame_padding();
+    ui.text_disabled(&facts);
+    let editor = app.browsing().is_none();
+    tag_actions(ui, app, st, t, address, editor, dialogs, actions);
+}
+
+/// Under the form or the aside: History and Resources, lists that fold,
+/// then the developer facts.
+fn more(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Action>) {
+    theme::section_gap(ui);
     if let Some(_history) = crate::theme::tree_node(ui, "tag-history", "History", dear_imgui_rs::TreeNodeFlags::empty()) {
         let set = crate::app::assets::read_set(&app.data_root());
         let rows = if t.name.starts_with('#') {
@@ -276,7 +383,7 @@ fn aside(
     }
 }
 
-/// The right end of the scope row: the group's own editor, then **Tag**
+/// The right end of the path row: the group's own editor, then **Tag**
 /// (favourite, export with its options, import over this tag).
 #[allow(clippy::too_many_arguments)]
 fn tag_actions(
@@ -285,7 +392,7 @@ fn tag_actions(
     st: &mut TagsUi,
     t: &TagEntry,
     address: &Address,
-    scope_ready: bool,
+    editor: bool,
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
@@ -299,7 +406,7 @@ fn tag_actions(
         ui.same_line_with_pos(ui.content_region_avail()[0] + ui.cursor_pos()[0] - width + style.item_spacing()[0]);
     }
     if let Some(label) = label {
-        dedicated_editor(ui, app, address, label, scope_ready, actions);
+        dedicated_editor(ui, app, address, label, editor, actions);
         ui.same_line();
     }
     let Some(_menu) = super::controls::menu(ui, more, "tag-more", "Favourite, export and import") else {
@@ -332,7 +439,7 @@ fn tag_actions(
     }
 }
 
-/// The width of the scope row's right end: the group's editor and **Tag**.
+/// The width of the path row's right end: the group's editor and **Tag**.
 fn actions_width(ui: &Ui, app: &App, t: &TagEntry) -> f32 {
     let style = ui.clone_style();
     let (pad, gap) = (2.0 * style.frame_padding()[0], style.item_spacing()[0]);
@@ -384,99 +491,38 @@ fn dedicated_editor(
     }
 }
 
-fn edit_scope(
-    ui: &Ui,
-    app: &mut App,
-    st: &mut TagsUi,
-    key: &TagKey,
-    access: &Access,
-    reserve: f32,
-    actions: &mut Vec<Action>,
-) -> bool {
-    if key.group.0 == *b"scnr" || (*access != Access::Edit && app.browsing().is_none()) {
-        return true;
+/// **Edit in a map**, under the status line of a tag this sheet may not
+/// write (a browsed map, a read-only copy): the maps that hold it, and
+/// every map at once; a pick opens that map with the tag, its scope set.
+fn edit_elsewhere(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, actions: &mut Vec<Action>) {
+    if key.group.0 == *b"scnr" {
+        return;
     }
     let address = Address::tag(key);
-    let package = app.patch_package(None);
-    let loaded = app.loaded_map().map(str::to_owned);
     let mut maps = app.index().ok().and_then(|ix| ix.reach(&address)).unwrap_or_default();
     let total = maps.len();
     maps.retain(|name| !crate::app::tag_browse::opens_as_tags(name));
-    if maps.is_empty() {
-        let Some(map) = loaded.filter(|_| *access == Access::Edit) else { return false };
-        let scope = Scope::Level(map.clone());
-        if st.scopes.get(&(key.clone(), package.clone())) == Some(&scope) {
-            if let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
-                && link.address == address
-            {
-                link.scope = scope;
-            }
-            return true;
-        }
-        ui.text_disabled("Map usage is unavailable");
-        if ui.button(format!("Edit only {map}")) {
-            st.confirm_scope(app, EditScope { key: key.clone(), package, map, scope });
-            return true;
-        }
-        return false;
-    }
-    let current = loaded.as_ref().filter(|name| maps.contains(name));
-    let home = current.or_else(|| maps.first());
-    let Some(home) = home else { return true };
-    let writable = *access == Access::Edit;
-    let approved = st.scopes.get(&(key.clone(), package.clone())).cloned().filter(|scope| {
-        matches!(scope, Scope::Everywhere) || matches!(scope, Scope::Level(map) if current == Some(map))
-    });
-    if writable && let Some(scope) = &approved
-        && let Some(link) = app.frame.chain.cursor.and_then(|i| app.frame.chain.links.get_mut(i))
-        && link.address == address
-    {
-        link.scope = scope.clone();
-    }
-    let ready = writable && (total <= 1 || approved.is_some());
-    let label = if ready { format!("Editing in {package}") } else { "Read only".to_owned() };
-    let style = ui.clone_style();
-    let available = ui.content_region_avail()[0];
-    let spacing = style.item_spacing()[0];
-    let padding = 2.0 * style.frame_padding()[0];
-    let wanted = ui.calc_text_size(&label)[0] + ui.frame_height() + padding;
-    // The combo gives way before the row wraps: down to 120 points, its
-    // preview cut to what is left.
-    let room = available - reserve - spacing;
-    let scope_width = wanted.min(room.max(MIN_SCOPE)).min(available).max(1.0);
-    let preview = super::controls::fit_text(ui, &label, scope_width - ui.frame_height() - padding);
+    let Some(home) = maps.first().cloned() else { return };
+    let Some(_menu) = super::controls::menu(ui, "Edit in a map", "tag-edit-in", "Open a map that holds this tag, to edit it there") else {
+        return;
+    };
     let mut choice = None;
-    let menu = crate::theme::combo(ui, "##tag-edit-scope", &preview, scope_width);
-    if !ready {
-        // The reason is said once, here: the header adds no badge for it.
-        ui.set_item_tooltip(match access {
-            Access::Read(why) => short_reason(why).trim_end_matches('.'),
-            _ => "Choose which maps a change applies to",
-        });
+    if total > 1 && ui.selectable_config(format!("All {total} maps that use this tag")).build() {
+        choice = Some((home.clone(), Scope::Everywhere));
     }
-    if let Some(_menu) = menu {
-        if total > 1 && ui.selectable_config(format!("All {total} maps that use this tag")).build() {
-            choice = Some((home.clone(), Scope::Everywhere));
-        }
-        for map in maps {
-            if ui.selectable_config(format!("Only {map}")).build() {
-                choice = Some((map.clone(), Scope::Level(map)));
-            }
+    for map in maps {
+        if ui.selectable_config(format!("Only {map}")).build() {
+            choice = Some((map.clone(), Scope::Level(map)));
         }
     }
     if let Some((map, scope)) = choice {
-        let edit = EditScope { key: key.clone(), package, map: map.clone(), scope };
-        if writable && loaded.as_deref() == Some(map.as_str()) {
-            st.confirm_scope(app, edit);
-            return true;
-        }
-        st.opening_for_edit = Some(edit);
+        let package = app.patch_package(None);
+        st.opening_for_edit = Some(EditScope { key: key.clone(), package, map: map.clone(), scope });
         actions.push(Action::OpenFields {
             asset: address.to_string(),
             map: Some(map),
         });
     }
-    ready
 }
 
 /// Whether a tag's leaf name is only its id (eight hex digits).
@@ -484,98 +530,235 @@ fn is_tag_id(name: &str) -> bool {
     name.len() == 8 && name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn tag_links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, actions: &mut Vec<Action>) {
+/// Where a Links row goes.
+enum LinkTarget {
+    /// A tag of a map the reference graph read, and the field to focus.
+    Disc { map: String, tag: u32, field: Option<String> },
+    /// A node of the Index: a tag, a map, a placement.
+    Node(Address),
+}
+
+/// One Links row: the target's glyph and name, and the field the link
+/// goes through (or the target's type).
+struct LinkRow {
+    glyph: theme::type_glyph::Glyph,
+    name: String,
+    note: Option<String>,
+    tip: String,
+    target: LinkTarget,
+}
+
+/// One kind of link, with the count the Index or graph has for it.
+struct LinkGroup {
+    id: &'static str,
+    label: &'static str,
+    count: usize,
+    rows: Vec<LinkRow>,
+}
+
+/// The Index's rows of `edges`, and their count.
+fn index_rows(groups: &[Value], edges: &[&str], doc: &TagDoc) -> (usize, Vec<LinkRow>) {
+    let mut count = 0;
+    let mut rows = Vec::new();
+    for g in groups.iter().filter(|g| g["edge"].as_str().is_some_and(|e| edges.contains(&e))) {
+        count += g["count"].as_u64().unwrap_or(0) as usize;
+        for item in g["items"].as_array().into_iter().flatten() {
+            let Some(target) = item["address"].as_str().and_then(|s| Address::parse(s).ok()) else { continue };
+            let name = crate::app::frame::short_name(&target);
+            let unnamed = is_tag_id(&name);
+            let (glyph, note) = match &target {
+                Address::Tag { key, .. } => (theme::type_glyph::tag(key.group), Some(fields::row::kind_name(doc, key.group))),
+                Address::Map(_) => ((icon::MAP, theme::DIM), None),
+                _ => ((icon::FILE, theme::DIM), None),
+            };
+            rows.push(LinkRow {
+                glyph,
+                name: if unnamed { format!("Unnamed {name}") } else { name },
+                note,
+                tip: target.to_string(),
+                target: LinkTarget::Node(target),
+            });
+        }
+    }
+    (count, rows)
+}
+
+/// The graph's rows: each target and the field the link goes through. An
+/// incoming link opens its source at that field.
+fn disc_rows(links: &[disc::DiscLink], incoming: bool) -> Vec<LinkRow> {
+    links
+        .iter()
+        .map(|l| LinkRow {
+            glyph: theme::type_glyph::tag(super::library::group_code(&l.group)),
+            name: crate::app::tag_tree::leaf(&l.name).to_owned(),
+            note: Some(l.field.clone()),
+            tip: format!("{} · {} · through {}", l.name, l.group, l.field),
+            target: LinkTarget::Disc {
+                map: l.map.clone(),
+                tag: l.tag,
+                field: if incoming { l.focus.clone() } else { None },
+            },
+        })
+        .collect()
+}
+
+/// The one Links section: what the tag uses and what uses it, each row
+/// naming the field it is linked through, then what holds it, its
+/// placements and the maps it is in. Chips narrow to one kind; a long
+/// kind shows `rows` rows until **Show all**. A click previews the target
+/// in a tab, a double-click keeps the tab, Cmd/Ctrl-click opens it beside.
+fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId, rows: usize, actions: &mut Vec<Action>) {
+    theme::section(ui, "Links");
+    if st.links_for.as_ref() != Some(address) {
+        st.links_for = Some(address.clone());
+        st.links_only = None;
+        st.links_open.clear();
+    }
     if st.links.as_ref().is_none_or(|(at, column)| at != address || column.is_none()) {
         st.links = Some((address.clone(), crate::api::bench::links_up_to(app, address, 200)));
     }
-    let Some(groups) = st.links.as_ref().and_then(|(_, data)| data.as_ref())
+    let index: Vec<Value> = st
+        .links
+        .as_ref()
+        .and_then(|(_, data)| data.as_ref())
         .and_then(|data| data["groups"].as_array())
-    else {
-        ui.text_disabled("References are available when the tag index is ready");
-        return;
-    };
+        .cloned()
+        .unwrap_or_default();
     let doc = app.shown_tags();
-    let mut open = None;
-    for (heading, edges) in [
-        ("References", &["uses", "holds"][..]),
-        ("Where used", &["used by", "held by", "in maps", "placed as"][..]),
-    ] {
-        let groups: Vec<_> = groups.iter().filter(|g| g["edge"].as_str().is_some_and(|edge| edges.contains(&edge))).collect();
-        let maps: u64 = groups.iter().filter(|g| g["edge"] == "in maps").filter_map(|g| g["count"].as_u64()).sum();
-        let total: u64 = groups.iter().filter_map(|g| g["count"].as_u64()).sum();
-        let count = if maps > 0 { maps } else { total } as usize;
-        // References are the first thing beside the form; Where used opens on a click.
-        if theme::fold_count(ui, &format!("{heading}###tag-links-{heading}"), count, heading == "References") {
-            for group in groups {
-                let edge = match group["edge"].as_str().unwrap_or_default() {
-                    "in maps" => "Maps",
-                    "placed as" => "Placements",
-                    "uses" => "Uses",
-                    "used by" => "Used by",
-                    "holds" => "Holds",
-                    _ => "Held by",
-                };
-                let items: Vec<Address> = group["items"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|item| item["address"].as_str().and_then(|s| Address::parse(s).ok()))
-                    .collect();
-                // One list per kind of tag, named by the kind and counted;
-                // what is not a tag is named by the edge.
-                let mut kinds: Vec<(Option<map::FourCC>, Vec<&Address>)> = Vec::new();
-                for item in &items {
-                    let kind = match item {
-                        Address::Tag { key, .. } => Some(key.group),
-                        _ => None,
-                    };
-                    match kinds.iter_mut().find(|(k, _)| *k == kind) {
-                        Some((_, list)) => list.push(item),
-                        None => kinds.push((kind, vec![item])),
-                    }
-                }
-                let whole = group["count"].as_u64().map(|n| n as usize);
-                let single = kinds.len() == 1;
-                for (kind, list) in kinds {
-                    let count = if single { whole.unwrap_or(list.len()) } else { list.len() };
-                    let heading = match kind {
-                        Some(group) => crate::app::kinds::plural_word(&fields::row::kind_name(doc, group)),
-                        None if matches!(edge, "Maps" | "Placements") => edge.to_owned(),
-                        None => "Other".to_owned(),
-                    };
-                    theme::list_caption(ui, &format!("{heading} {count}"));
-                    for target in list {
-                        let name = crate::app::frame::short_name(target);
-                        let unnamed = is_tag_id(&name);
-                        let row_id = format!("{edge}-{target}");
-                        let _id = ui.push_id(row_id.as_str());
-                        let glyph = match target {
-                            Address::Tag { key, .. } => theme::type_glyph::tag(key.group),
-                            _ => (icon::FILE, theme::DIM),
-                        };
-                        let row = theme::TreeRow {
-                            depth: 0,
-                            open: None,
-                            selected: false,
-                            icon: Some(glyph),
-                            label: if unnamed { "Unnamed" } else { &name },
-                            note: unnamed.then_some(name.as_str()),
-                            trailing: None,
-                        };
-                        if theme::tree_row(ui, &format!("##{row_id}"), row) {
-                            open = Some(target.clone());
-                        }
-                        ui.set_item_tooltip(target.to_string());
-                    }
-                }
+    let mut waiting = None;
+    let (uses, used_by) = match st.browser.links(app, tag) {
+        disc::DiscLinks::Ready { uses, used_by, incomplete } => {
+            if incomplete {
+                waiting = Some("The reference scan of this map is incomplete.".to_owned());
             }
+            ((uses.len(), disc_rows(uses, false)), (used_by.len(), disc_rows(used_by, true)))
+        }
+        other => {
+            waiting = match other {
+                disc::DiscLinks::Scanning(done, total) => Some(format!("Reading fields · {done} of {total} maps")),
+                disc::DiscLinks::Failed(why) => Some(format!("The fields of the links could not be read: {why}")),
+                _ => None,
+            };
+            (index_rows(&index, &["uses"], doc), index_rows(&index, &["used by"], doc))
+        }
+    };
+    let kinds = [
+        ("uses", "Uses", uses),
+        ("used-by", "Used by", used_by),
+        ("holds", "Holds", index_rows(&index, &["holds"], doc)),
+        ("held-by", "Held by", index_rows(&index, &["held by"], doc)),
+        ("placed", "Placements", index_rows(&index, &["placed as"], doc)),
+        ("maps", "Maps", index_rows(&index, &["in maps"], doc)),
+    ];
+    let groups: Vec<LinkGroup> = kinds
+        .into_iter()
+        .filter(|(_, _, (count, rows))| *count > 0 || !rows.is_empty())
+        .map(|(id, label, (count, rows))| LinkGroup { id, label, count: count.max(rows.len()), rows })
+        .collect();
+    if groups.is_empty() {
+        let none = if st.links.as_ref().is_some_and(|(_, d)| d.is_some()) {
+            "Nothing links to or from this tag."
+        } else {
+            "Links are listed when the tag index is ready."
+        };
+        ui.text_disabled(none);
+        if let Some(line) = waiting {
+            ui.text_disabled(line);
+        }
+        return;
+    }
+    // The chips: All, then each kind with its count, wrapped to the width.
+    const GAP: f32 = 4.0;
+    let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
+    let mut click = None;
+    if super::controls::filter_chip(ui, None, "All", "tag-links-all", st.links_only.is_none()) {
+        click = Some(None);
+    }
+    for g in &groups {
+        let text = format!("{} {}", g.label, g.count);
+        let w = theme::caption_width(ui, &text) + 2.0 * theme::BADGE_PAD;
+        if ui.item_rect_max()[0] + GAP + w <= right {
+            ui.same_line_with_spacing(0.0, GAP);
+        }
+        if super::controls::filter_chip(ui, None, &text, &format!("tag-links-{}", g.id), st.links_only == Some(g.id)) {
+            click = Some(Some(g.id));
         }
     }
-    match open {
-        Some(Address::Map(map)) => actions.push(Action::SelectMap(map)),
-        Some(target @ Address::Tag { .. }) => super::frame::hop_lens(app, target, "fields"),
-        Some(target) => super::frame::hop(app, target),
-        None => {}
+    if let Some(only) = click {
+        st.links_only = if only == st.links_only { None } else { only };
+    }
+    if let Some(line) = &waiting {
+        ui.text_disabled(line);
+    }
+    let mut open = None;
+    for g in groups.iter().filter(|g| st.links_only.is_none_or(|id| id == g.id)) {
+        theme::list_caption(ui, &format!("{} {}", g.label, g.count));
+        let all = st.links_only.is_some() || st.links_open.contains(g.id);
+        let shown = if all { g.rows.len() } else { g.rows.len().min(rows) };
+        for (i, row) in g.rows[..shown].iter().enumerate() {
+            let row_id = format!("{}-{i}", g.id);
+            let _id = ui.push_id(row_id.as_str());
+            let tree = theme::TreeRow {
+                depth: 0,
+                open: None,
+                selected: false,
+                icon: Some(row.glyph),
+                label: &row.name,
+                note: row.note.as_deref(),
+                trailing: None,
+            };
+            if theme::tree_row(ui, &format!("##tag-link-{}-{i}", g.id), tree) {
+                let io = ui.io();
+                let beside = io.key_ctrl() || io.key_super();
+                let keep = ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left);
+                open = Some((i, g.id, beside, keep));
+            }
+            ui.set_item_tooltip(format!("{}\nClick to preview · Double-click to keep it open · Cmd/Ctrl-click to open beside", row.tip));
+        }
+        if g.rows.len() > shown
+            && super::controls::ghost(ui, &format!("Show all {}", g.rows.len()), &format!("tag-links-more-{}", g.id))
+        {
+            st.links_open.insert(g.id);
+        }
+        if all && g.count > g.rows.len() {
+            ui.text_disabled(format!("{} more not listed", g.count - g.rows.len()));
+        }
+    }
+    let Some((i, group, beside, keep)) = open else { return };
+    let Some(row) = groups.iter().find(|g| g.id == group).and_then(|g| g.rows.get(i)) else { return };
+    open_link(app, &row.target, beside, keep, actions);
+}
+
+/// Open a Links row: in a tab beside the front one, a kept tab, or the
+/// preview tab.
+fn open_link(app: &mut App, target: &LinkTarget, beside: bool, keep: bool, actions: &mut Vec<Action>) {
+    // The open map's own tag, when the row is one.
+    let here = match target {
+        LinkTarget::Disc { map, tag, .. } if app.browsing().is_none() && app.loaded_map().is_some_and(|m| m.eq_ignore_ascii_case(map)) => {
+            Some(TagId(*tag))
+        }
+        LinkTarget::Node(Address::Tag { key, .. }) if app.browsing().is_none() => {
+            tag_api::find_tag(&app.tags, &::workspace::edits::key_text(key))
+        }
+        _ => None,
+    };
+    if beside && let Some(id) = here {
+        app.open_tag_beside(id);
+        return;
+    }
+    if let Some(id) = here.filter(|_| keep) {
+        app.pin_doc(crate::app::Doc::Tag(id));
+    }
+    app.frame.tab_open = if keep { TabOpen::Keep } else { TabOpen::Preview };
+    match target {
+        LinkTarget::Disc { map, tag, field } => actions.push(Action::Disc(DiscAction::Open {
+            map: map.clone(),
+            tag: TagId(*tag),
+            field: field.clone(),
+        })),
+        LinkTarget::Node(Address::Map(map)) => actions.push(Action::SelectMap(map.clone())),
+        LinkTarget::Node(target @ Address::Tag { .. }) => super::frame::hop_lens(app, target.clone(), "fields"),
+        LinkTarget::Node(target) => super::frame::hop(app, target.clone()),
     }
 }
 
@@ -704,7 +887,9 @@ fn tag_fields(
     let avail = ui.content_region_avail()[0];
     let lists = st.panel.expandable(id);
     let buttons = if lists { 2.0 * crate::theme::control_h() + spacing } else { 0.0 };
-    let beside = avail - filters - buttons >= 160.0;
+    // The filters share the search's row only when the search keeps 320
+    // points; else they take a row of their own under it.
+    let beside = avail - filters - buttons >= 320.0;
     // The buttons first, at the right end of the row; the search then
     // starts the row where it began.
     let start = ui.cursor_screen_pos();
@@ -896,11 +1081,19 @@ impl<'a> TagHeader<'a> {
 
     /// One short line when the tag is not plainly editable here: why it
     /// is read-only (the first clause; the whole reason is its tooltip), or
-    /// where a change goes while a game is linked.
+    /// where a change goes while a game is linked; then the shared-cache
+    /// note when there is one.
     fn draw_status(&self, ui: &Ui) {
+        if let Some(map) = &self.browsed {
+            ui.text_disabled(format!("In {map}, browsed read only"));
+        }
         match self.access {
-            // Read-only is said by the scope combo, with the reason as its tooltip.
-            Access::Read(_) => {}
+            Access::Read(why) => {
+                ui.text_disabled(format!("Read only \u{b7} {}", short_reason(why)));
+                if short_reason(why).len() < why.len() {
+                    ui.set_item_tooltip(*why);
+                }
+            }
             Access::None(why) => {
                 ui.text_colored(theme::WARN, short_reason(why));
                 if short_reason(why).len() < why.len() {
@@ -913,20 +1106,8 @@ impl<'a> TagHeader<'a> {
                 _ => {}
             },
         }
-    }
-
-    fn draw_details(&self, ui: &Ui, size: u32, map: Option<&str>) {
-        ui.text_disabled(match map {
-            Some(map) => format!("{size} bytes · Reading from {map}"),
-            None => format!("{size} bytes"),
-        });
         if let Some(shared) = &self.shared {
-            ui.text_wrapped(shared);
-        }
-        if let Some(link) = self.link {
-            for line in link_lines(link) {
-                ui.text_wrapped(line);
-            }
+            ui.text_disabled(shared);
         }
     }
 

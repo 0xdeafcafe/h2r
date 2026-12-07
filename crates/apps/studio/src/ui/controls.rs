@@ -286,6 +286,23 @@ pub(super) fn document_tab(ui: &Ui, text: &str, id: &str, selected: bool) -> boo
     clicked
 }
 
+/// A tag's document tab: its type glyph, its name and its edit scope chip;
+/// a preview tab's name is faint and dotted (`theme::document_tab_marked`).
+pub(super) fn document_tab_marked(
+    ui: &Ui,
+    text: &str,
+    id: &str,
+    selected: bool,
+    glyph: Option<theme::type_glyph::Glyph>,
+    chip: Option<&str>,
+    preview: bool,
+) -> bool {
+    let label = format!("{text}###{id}");
+    let clicked = theme::document_tab_marked(ui, &label, selected, glyph, chip, preview);
+    record(Kind::Tab, &label);
+    clicked
+}
+
 /// A named object in the navigation path, with the current one underlined.
 pub(super) fn breadcrumb(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Breadcrumb)

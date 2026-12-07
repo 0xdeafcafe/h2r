@@ -1601,7 +1601,6 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
-        h.step(&mut app, &click("Edit only example")).unwrap();
         h.step(&mut app, &click("Flags")).unwrap();
         h.step(&mut app, &click("Quiet##b1")).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -1687,7 +1686,6 @@ mod tests {
                 .collect()
         };
         let bytes_at = |app: &App, at: u32, n: u32| app.tags.read(weap, at, n).unwrap();
-        h.step(&mut app, &click("Edit only example")).unwrap();
 
         // An enum: its named values, one picked.
         h.step(&mut app, &click("Auto###choose")).unwrap();
@@ -1832,7 +1830,6 @@ mod tests {
         let drawn = |h: &Headless| -> Vec<String> {
             h.studio.tags.panel.drawn.iter().map(|d| d.path.clone()).collect()
         };
-        h.step(&mut app, &click("Edit only example")).unwrap();
         // The bar opens on the list's first element, counted on the
         // stepper's drop-down.
         assert!(!drawn(&h).iter().any(|p| p.starts_with("parts[")), "folded at first");
@@ -1874,7 +1871,7 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        for label in ["Edit only example", "Parts@8,8", "Copy / Paste###block-clipboard", "Copy block"] {
+        for label in ["Parts@8,8", "Copy / Paste###block-clipboard", "Copy block"] {
             h.step(&mut app, &click(label)).unwrap();
         }
         let values = |app: &App| {

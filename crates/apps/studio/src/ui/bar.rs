@@ -107,9 +107,7 @@ pub(super) fn draw(
                     super::frame::show_repository(app);
                 }
                 if app.session.is_open() && ui.menu_item("Map tags") {
-                    app.frame.home = false;
-                    app.frame.repository = false;
-                    app.frame.drawer = Some(crate::app::frame::Drawer::MapTags);
+                    super::frame::show_map_tags(app, false);
                 }
                 if ui.menu_item("Text") {
                     actions.push(Action::OpenText);

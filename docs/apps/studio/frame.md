@@ -22,7 +22,7 @@ The words, one each across the window and the guide:
 | Documents | open editors | level, tag and tool tabs below the global bar, followed by **Open level**. A filled blue tab marks the active document |
 | Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
 | Here | the level, or the Repository | the scenario viewport, or the Content tag tree |
-| Bench | one asset | the active editor. Tag forms include a preview, fields, References and Where used |
+| Bench | one asset | the active editor. A tag of the open level stands beside the [Map tags column](#map-tags-column); tag forms include the scope chip, a preview, Links and the fields |
 | Drawer | global and open map | Library, Map tags, Patches, Problems, Generate, Console |
 
 ## The window
@@ -86,10 +86,14 @@ stack use the full work area. The Drawer uses the space above its row when it is
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
-**Content → Map tags** opens the tags used by the current map. **Content →
-Tag Repository** opens the global browser while the map stays open. Use
-**Workspace → Return to map** to go back to the scenario. Cmd+L opens or
-closes the map tag list in the map workspace and the Library elsewhere.
+**Content → Map tags** shows the tags of the current map in the sidebar:
+the Map tags column beside a tag on the Bench, else the Scenario column's
+**Tags** list ([Level sidebar](#level-sidebar), `ui::frame::show_map_tags`).
+**Content → Tag Repository** opens the global browser while the map stays
+open. Use **Workspace → Return to map** to go back to the scenario. In the
+map workspace Cmd+L shows or hides the Map tags column beside a tag, and
+switches the Scenario column between **Tags** and **Hierarchy** elsewhere;
+outside a map it opens or closes the Library.
 
 The chain and the app stay in step (`App::sync_bench`, once a frame): one
 placement picked in Here is a hop to `place:` from Here; clearing the pick
@@ -130,7 +134,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Global bar | **Go to…**, **Workspace**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits |
 | Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the level, tag and tool tabs, with **Documents** if they overflow. **Open level** stays accessible before any document is open |
-| Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit in a separate row. Tag identity and metadata appear in the form |
+| Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit at the right of the name row and open popovers. A tag's name row carries its type and scope chips; its path and size are the sheet's path row |
 | Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
 | Folded rows | one tag placed many times is one placement row, `frag_grenade ×8` (`outliner::folds`); it opens to the numbered placements, and a click on it selects them all |
@@ -262,13 +266,40 @@ tag the open map holds, as the **Map tags** drawer lists them.
 | Chips | **All**, then each common type the map holds: Bitmap, Model, Shader, Biped, Weapon, Vehicle, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision, Structure. Chips are multi-select; none on is All |
 | Filter | Every word must be in the tag's path, either slash |
 | Row | The path's last part, the group code, the size. **Edited** follows the name for a tag changed in this session or in a package. A read-only tag's name is dim. Hover shows the full path, type and size |
-| Click | Opens the tag's fields on the chain (`chain.open`), as the drawer does |
+| Click | Opens the tag's fields on the chain (`chain.open`) in the preview tab ([Opening tags](#opening-tags)); a double-click keeps the tab, Cmd/Ctrl-click opens a tab beside the front one |
 | Right-click | **Copy path**, **Reveal in Library** (opens the Library drawer at the tag), **Find uses** |
 | Find uses | Lists only the tags that reach the tag (`tag_api::uses`) and outlines the placements that use it in the viewport. **Show all tags** ends it |
 | Selection | The tags of the placements selected in the view are marked, and their groups open |
 
 `chain.layout {sidebar, tags}` sets the switch and the filters, and answers
 the groups ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
+
+### Map tags column
+
+While a tag of the open level (not its scenario) is on the Bench, the same
+list stands at the Bench's left, 260 points wide (`ui/sidebar_tags.rs`
+`map_tags_column`, the window `bench-map-tags`): **Map tags** and the count,
+the path filter, the type chips and the groups, sharing the Tags list's
+filters. The tag in front is its selected row. The column shows while the
+Bench keeps 420 points beside it; its close button or Cmd+L hides it, and
+Cmd+L or **Content → Map tags** shows it again.
+
+### Opening tags
+
+A tag of the open map opens in a document tab (`app/shell.rs`), as in
+VS Code:
+
+| Gesture | Tab |
+|---|---|
+| Click in a tag list (the Tags list, the Map tags column, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
+| Double-click, **Keep open** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
+| Cmd/Ctrl-click | A kept tab just after the front one; the front stays (`App::open_tag_beside`) |
+
+Several tags open as several tabs. A tag's tab carries its type glyph and its
+scope chip, **This map** or **All maps** (`App::tab_scope`), the scope its
+bench edits with ([tag-editing.md](tag-editing.md#the-tag-sheet)). `shell.tabs`
+answers `preview` and `scope` per tag tab, and `shell.open {tag, preview}`
+opens a tag in the preview tab ([agent-api.md](agent-api/agent-api.md)).
 
 Raw Halo 1 maps open as read-only references. Their tabs list the source
 placements and assets available for that job. Shared bitmap data and BSPs
@@ -367,9 +398,9 @@ opens a result's folders and selects it. Bitmap and model previews are
 available from a result and at the top of the tag form.
 
 A tag opens in its field form, with a route into the dedicated editor for
-supported types. References and Where used expand inside the form. When a shared tag is
-opened for editing, choose the scenario or all maps that use it before
-changing fields.
+supported types. Links sits beside the form. The fields are editable at
+once; the scope chip in the Bench head says whether edits go to this map or
+to every map that uses the tag, and a click switches it.
 
 **Content → Text** searches **Localized strings** in the open or browsed map
 using `strings.list`. Choose a language and click a result to copy its text.
@@ -394,8 +425,8 @@ Here on the Repository and the Drawer's first tab (**Library**, Cmd+L).
 A tag's data lives in its Bench: the Fields lens (the header with its path, the
 export and import bar, the fields and a **Resources** list), the Bytes lens (the
 selected row's details, its element's bytes and the **Data and resources**
-fold with each data and raw resource's size) and, in the inspector, the
-**About this tag** fold (map, path, size, **Uses** and **Used by**). There is
+fold with each data and raw resource's size) and, in the sheet, the path row
+(path, size) and **Links** (**Uses** and **Used by** with their fields). There is
 no panel of tags by type and none of data and bytes (`Panel::Tags` and
 `Panel::Bytes` are gone with their window ids `tags` and `tag-bytes`; the Bytes
 lens is the window `bench-bytes`).
@@ -513,10 +544,13 @@ the open level (its palettes, object names and the Cinematics tool's rows),
 The Links column's edges are the table in the agent API's "The test,
 read-only" ([agent-api-workspace.md](agent-api/agent-api-workspace.md#the-test-read-only)).
 `library.list` offers `place` on a row the open level holds and `bring` on one
-it lacks; neither acts yet. The edit strip of a tag offers **New from this** and
-**Bring into** (`ui/bring.rs`): a path or a donor map, **Count**, which lists
-the closure each map would get and what blocks it, and **Write**, offered only
-when nothing blocks it (`tag.new_from`, `tag.take`). The Live
+it lacks; neither acts yet. A tag's Bench head offers **New from this** and
+**Bring into** (`ui/bring.rs`), two buttons that each open a popover: a path or
+a donor map, **Count**, which counts the closure each map would get and what
+blocks it, and **Write**, offered only when nothing blocks it (`tag.new_from`,
+`tag.take`). The count reads as one status line (**Ready to write**, or the
+first blocker), the whole count on hover; a write's result is a status-bar
+line. The head keeps its two rows. The Live
 lens has no acts either, and names what the stream lacks (an AI state, a
 bitmap's binding, a sound's instances) as a method the game's agent API would
 need.

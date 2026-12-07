@@ -526,7 +526,7 @@ fn edit_mark(app: &App, id: Option<map::TagId>, package: Option<&'static str>) -
 }
 
 /// Catalogues encode groups containing spaces (including sky) as eight hex digits.
-fn group_code(group: &str) -> map::FourCC {
+pub(super) fn group_code(group: &str) -> map::FourCC {
     tags::defs::parse_fourcc(group).unwrap_or_else(|| {
         let mut code = [b' '; 4];
         if group.len() < 4 && group.is_ascii() {
