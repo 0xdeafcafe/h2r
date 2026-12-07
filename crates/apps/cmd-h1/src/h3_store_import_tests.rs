@@ -279,9 +279,11 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     // Guardian's crates: the battery and the power core have a collision
     // model and are placed as static crates on a physics model built from
     // it; the man cannons, the lift, the holy light and the holograms have
-    // their shape only in their Halo 3 physics model and are placed as
-    // scenery, seen and not touched, each named. Before, none was placed.
-    assert_eq!(r.crate_palette, 2, "the battery and the power core: {:?}", l.unmapped);
+    // their shape only in their Halo 3 physics model, whose solid shapes
+    // become their collision (h3_convert::physics_shapes): each is a crate
+    // on that collision, or, when no solid shape converts, scenery seen and
+    // not touched, named.
+    assert!(r.crate_palette >= 2, "the battery and the power core: {:?}", l.unmapped);
     assert!(r.crates >= 2, "{}", r.crates);
     let crate_lines = l.unmapped.iter().filter(|(_, w)| w.contains("not placed: a crate") || w.contains("a crate with no collision model")).count();
     assert_eq!(crate_lines, 0, "no crate is left out: {:?}", l.unmapped);
@@ -296,11 +298,15 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         "jittery_holo_05",
     ] {
         let named = l.unmapped.iter().any(|(k, w)| {
-            [h3_convert::objects::CRATE_NO_COLLISION, h3_convert::objects::CRATE_COLLISION_LEFT_OUT].iter().any(|loss| {
-                (k.path.ends_with(name) && w.contains(loss)) || w.contains(&format!("{name}.bloc: {loss}"))
-            })
+            [
+                h3_convert::objects::CRATE_NO_COLLISION,
+                h3_convert::objects::CRATE_COLLISION_LEFT_OUT,
+                h3_convert::physics_shapes::FROM_PHYSICS,
+            ]
+            .iter()
+            .any(|loss| (k.path.ends_with(name) && w.contains(loss)) || (w.contains(name) && w.contains(loss)))
         });
-        assert!(named, "{name} is placed as scenery with its loss named: {:?}", l.unmapped);
+        assert!(named, "{name}: its collision from the physics model, or its loss, is named: {:?}", l.unmapped);
     }
     // A tag the level reaches carries no error: its losses are under the
     // scenario's objects key.

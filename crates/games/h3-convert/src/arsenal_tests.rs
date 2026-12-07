@@ -854,3 +854,27 @@ fn disc_the_grenade_table_converts_on_guardian_and_riverworld() {
         eprintln!("{map}: {} tags, {} losses", sheet.tags.len(), sheet.losses.len());
     }
 }
+
+/// Guardian's weapons carry their world model's graph: each `weap` whose
+/// `hlmt` names a `jmad` writes it as a Halo 2 `jmad` the `hlmt` names,
+/// and none names "not converted" for its graph.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_weapons_carry_their_world_graph() {
+    let Some(mut set) = guardian_set() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    for leaf in ["assault_rifle", "battle_rifle", "magnum", "shotgun", "sniper_rifle", "rocket_launcher"] {
+        let id = find(&set, "weap", leaf);
+        let o = convert_item(&mut set, id, "halo3\\", &halo2, ItemKind::Weapon).unwrap();
+        for t in &o.tags {
+            t.to_store().unwrap_or_else(|e| panic!("{} does not lay out: {e}", t.key));
+        }
+        let graph = o.tags.iter().find(|t| t.key.group == FourCC(*b"jmad"));
+        let graph = graph.unwrap_or_else(|| panic!("{leaf}: no graph written: {:?}", o.losses));
+        let hlmt = o.tags.iter().find(|t| t.key.group == FourCC(*b"hlmt")).expect("an hlmt");
+        let named: Vec<TagKey> = (0xfc00_0000u32..).map_while(|i| hlmt.refs.key(TagId(i)).cloned()).collect();
+        assert!(named.contains(&graph.key), "{leaf}: the hlmt does not name {}: {named:?}", graph.key);
+        let lost: Vec<_> = o.losses.iter().filter(|(_, w)| w.contains("graph is not converted")).collect();
+        assert!(lost.is_empty(), "{leaf}: {lost:?}");
+    }
+}

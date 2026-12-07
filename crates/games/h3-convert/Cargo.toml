@@ -28,6 +28,9 @@ h1-map = { path = "../h1-map" }
 # A crate's physics model from its collision: the solid cells as convex
 # pieces and one fixed body (objects.rs, as the Halo 1 import builds them).
 h1-objects = { path = "../h1-objects" }
+# An object's or item's collision from its Halo 3 physics model's shapes:
+# each convex shape compiled to a BSP (physics_shapes.rs).
+collision-build = { path = "../../tools/collision-build" }
 
 [dev-dependencies]
 tag-defs-data.workspace = true
