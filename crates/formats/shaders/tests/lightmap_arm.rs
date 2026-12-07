@@ -110,10 +110,17 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     assert_eq!(shaded.c, [2.0, 2.0, -0.5, -0.5]);
     assert_eq!(shaded.h, [8.0, 4.0, 0.5, 1.0]);
     let b = shaded.to_bytes();
-    assert_eq!(b.len(), 96);
+    assert_eq!(b.len(), LightmapArmBlock::SIZE);
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
     assert_eq!([f(12), f(13), f(14), f(15), f(16), f(17), f(18), f(19)], [2.0, 2.0, -0.5, -0.5, 8.0, 4.0, 0.5, 1.0]);
     assert_eq!(psh::SHADE_SPREAD, level_packs::lightmap_bundle::SHADE_SPREAD);
+    // Retail's look is linear and bilinear; Evolved's and Dynamic's set `s`,
+    // the block's last row.
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, false).s, [0.0; 4]);
+    let b = LightmapArmBlock::bundle([0.5; 3], 4.0, false).with_look(true, false).to_bytes();
+    let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
+    assert_eq!([f(24), f(25), f(26), f(27)], [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_look(true, true).s, [1.0, 1.0, 0.0, 0.0]);
     // The bake's sun, which Dynamic turns the live sun through.
     let b = LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_baked_sun(Some([0.0, 0.6, 0.8])).to_bytes();
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
