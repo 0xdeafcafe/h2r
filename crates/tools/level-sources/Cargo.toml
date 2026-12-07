@@ -1,0 +1,21 @@
+[package]
+name = "level-sources"
+description = "Where the levels Studio can open come from: the registry seam each game crate registers its finder with (docs/dev/multi-game.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# Disc images: the XDVDFS reader and the Map Pack's layout.
+xiso.workspace = true
+# default.xbe's certificate (the title ID).
+xbe.workspace = true
+# The Halo 2 retail build string (`map::build::BUILD_STRING`).
+map.workspace = true
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

@@ -4524,6 +4524,7 @@ name = "h1-store"
 version = "0.1.0"
 dependencies = [
  "h1-map",
+ "level-sources",
  "map",
  "serde",
  "sha2 0.10.9",
@@ -4741,6 +4742,7 @@ name = "h3-map"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "level-sources",
  "thiserror 2.0.21",
  "xenos-ucode",
  "xiso",
@@ -5871,6 +5873,16 @@ dependencies = [
  "serde_yaml_ng",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "level-sources"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "tempfile",
+ "xbe",
+ "xiso",
 ]
 
 [[package]]

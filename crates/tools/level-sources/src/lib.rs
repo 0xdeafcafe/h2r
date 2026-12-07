@@ -1,0 +1,148 @@
+//! Where the levels Studio can open come from (docs/dev/multi-game.md,
+//! "Level sources"; docs/apps/studio/frame.md, "Open level").
+//!
+//! The host gathers [`Facts`] about a folder of discs and maps (what each
+//! image's title and layout are, each map's header bytes) without knowing
+//! a game. Each game's crate registers a [`Finder`] that claims what its
+//! game owns by those facts (rule 5: by content, never by a file name) and
+//! names it a [`Found`] source: its game, its edition, its path and its
+//! levels with their [`Mode`]. Studio lists the registry's sources; it
+//! names no game.
+//!
+//! - [`Facts::gather`]: read a folder and its immediate subfolders.
+//! - [`Registry`]: the finders; [`Registry::find`] runs them over facts.
+//! - [`host`]: Halo 2's own finder (the host game).
+#![forbid(unsafe_code)]
+#![warn(missing_docs)]
+
+use std::path::{Path, PathBuf};
+
+pub mod facts;
+pub mod host;
+
+pub use facts::{Disc, Facts, Layout, MapDir, MapFile};
+
+/// A game as the picker's tabs and labels name it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GameInfo {
+    /// Stable key (`halo1`).
+    pub key: &'static str,
+    /// What the user sees (`Halo 1`).
+    pub label: &'static str,
+    /// Tab order, lowest first.
+    pub order: u8,
+}
+
+/// What a level is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Mode {
+    /// A campaign mission.
+    Campaign,
+    /// A multiplayer map.
+    Multiplayer,
+    /// A shared cache or menu map: not a level to play.
+    Shared,
+}
+
+impl Mode {
+    /// Stable key for the agent API.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Campaign => "campaign",
+            Self::Multiplayer => "multiplayer",
+            Self::Shared => "shared",
+        }
+    }
+
+    /// What the picker's group label says.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Campaign => "Campaign",
+            Self::Multiplayer => "Multiplayer",
+            Self::Shared => "Shared / UI",
+        }
+    }
+}
+
+/// One level a source holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Level {
+    /// The map file's stem, lower case.
+    pub stem: String,
+    /// Its kind.
+    pub mode: Mode,
+}
+
+/// One source a finder named: a disc image or a folder of maps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// The game's key ([`GameInfo::key`]).
+    pub game: &'static str,
+    /// The source's kind, stable across runs (`halo1-xbox`, `ce`); the
+    /// installer and the agent API use it.
+    pub slug: &'static str,
+    /// The edition or origin as the picker groups it (`Xbox`, `PC`,
+    /// `Custom Edition`, `Map pack`).
+    pub edition: &'static str,
+    /// The disc image, or the folder of maps.
+    pub path: PathBuf,
+    /// Its levels, sorted by stem.
+    pub levels: Vec<Level>,
+}
+
+/// A game's finder: claims the facts its game owns.
+pub trait Finder: Send + Sync {
+    /// The game it finds.
+    fn game(&self) -> GameInfo;
+    /// The sources in `facts` this game owns, in any order.
+    fn find(&self, facts: &Facts) -> Vec<Found>;
+}
+
+/// The finders, in registration order.
+#[derive(Default)]
+pub struct Registry(Vec<Box<dyn Finder>>);
+
+impl Registry {
+    /// An empty registry.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Add a game's finder.
+    pub fn register(&mut self, finder: Box<dyn Finder>) {
+        self.0.push(finder);
+    }
+
+    /// The registered games, in tab order.
+    pub fn games(&self) -> Vec<GameInfo> {
+        let mut games: Vec<GameInfo> = self.0.iter().map(|f| f.game()).collect();
+        games.sort_by_key(|g| (g.order, g.key));
+        games.dedup_by_key(|g| g.key);
+        games
+    }
+
+    /// Every source of every finder, sorted by game order, then slug,
+    /// then path.
+    pub fn find(&self, facts: &Facts) -> Vec<Found> {
+        let order = |key: &str| self.games().iter().position(|g| g.key == key).unwrap_or(usize::MAX);
+        let mut out: Vec<Found> = self.0.iter().flat_map(|f| f.find(facts)).collect();
+        out.sort_by(|a, b| (order(a.game), a.slug, &a.path).cmp(&(order(b.game), b.slug, &b.path)));
+        out
+    }
+}
+
+/// The lower-case stem of a map path.
+pub fn stem_of(path: &Path) -> String {
+    path.file_stem().map(|s| s.to_string_lossy().to_ascii_lowercase()).unwrap_or_default()
+}
+
+/// A registry with Halo 2's finder only: the host game. Apps add each
+/// other game's own (`<game>_<role>::register`).
+pub fn host_registry() -> Registry {
+    let mut r = Registry::new();
+    host::register(&mut r);
+    r
+}
+
+#[cfg(test)]
+mod tests;

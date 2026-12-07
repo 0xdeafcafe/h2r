@@ -1,0 +1,101 @@
+//! Halo 3's finder for the Open level picker (`level_sources::Finder`,
+//! docs/dev/multi-game.md, "Level sources"). It claims an Xbox 360 disc
+//! whose maps are cache version 11 (`head`, big-endian version word) and
+//! names its maps by their header's map type (`+0x13c`).
+
+use level_sources::{Facts, Finder, Found, GameInfo, Layout, Level, MapFile, Mode, Registry};
+
+use crate::MapType;
+use crate::header::VERSION;
+
+/// The game's key.
+pub const GAME: &str = "halo3";
+
+/// Halo 3's finder.
+pub struct Halo3;
+
+/// Add Halo 3's finder (called once, from the composition root).
+pub fn register(r: &mut Registry) {
+    r.register(Box::new(Halo3));
+}
+
+fn is_h3(m: &MapFile) -> bool {
+    m.head.get(0..4) == Some(b"head")
+        && m.head.get(4..8).is_some_and(|v| u32::from_be_bytes([v[0], v[1], v[2], v[3]]) == VERSION)
+}
+
+fn mode_of(m: &MapFile) -> Mode {
+    match MapType::of_head(&m.head) {
+        Some(MapType::Campaign) => Mode::Campaign,
+        Some(MapType::Multiplayer) => Mode::Multiplayer,
+        Some(_) => Mode::Shared,
+        None => Mode::Multiplayer,
+    }
+}
+
+impl Finder for Halo3 {
+    fn game(&self) -> GameInfo {
+        GameInfo { key: GAME, label: "Halo 3", order: 2 }
+    }
+
+    fn find(&self, facts: &Facts) -> Vec<Found> {
+        facts
+            .discs
+            .iter()
+            .filter(|d| d.layout == Layout::Xbox360 && d.maps.first().is_some_and(is_h3))
+            .map(|d| Found {
+                game: GAME,
+                slug: "halo3",
+                edition: "Xbox 360",
+                path: d.path.clone(),
+                levels: d.maps.iter().map(|m| Level { stem: m.stem.clone(), mode: mode_of(m) }).collect(),
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use level_sources::Disc;
+
+    use super::*;
+
+    fn head(map_type: i16) -> Vec<u8> {
+        let mut h = vec![0u8; 0x800];
+        h[0..4].copy_from_slice(b"head");
+        h[4..8].copy_from_slice(&VERSION.to_be_bytes());
+        h[0x13c..0x13e].copy_from_slice(&map_type.to_be_bytes());
+        h
+    }
+
+    fn disc(layout: Layout, maps: Vec<(&str, Vec<u8>)>) -> Disc {
+        Disc {
+            path: PathBuf::from("h3.iso"),
+            bytes: 1,
+            mtime: 1,
+            layout,
+            maps: maps.into_iter().map(|(s, head)| MapFile { stem: s.into(), head }).collect(),
+        }
+    }
+
+    #[test]
+    fn a_360_disc_of_cache_version_11_is_halo_3() {
+        let facts = Facts {
+            folder: PathBuf::from("."),
+            discs: vec![
+                disc(Layout::Xbox360, vec![("005_intro", head(0)), ("guardian", head(1)), ("mainmenu", head(2))]),
+                // A 360 disc whose maps are something else.
+                disc(Layout::Xbox360, vec![("x", vec![0; 0x800])]),
+                disc(Layout::MapPack, vec![("guardian", head(1))]),
+            ],
+            dirs: Vec::new(),
+        };
+        let found = Halo3.find(&facts);
+        assert_eq!(found.len(), 1);
+        assert_eq!((found[0].slug, found[0].edition), ("halo3", "Xbox 360"));
+        let modes: Vec<_> = found[0].levels.iter().map(|l| l.mode).collect();
+        assert_eq!(modes, [Mode::Campaign, Mode::Multiplayer, Mode::Shared]);
+    }
+}
