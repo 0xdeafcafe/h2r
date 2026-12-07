@@ -31,6 +31,12 @@
 
 static PFN_xrCreatePassthroughFB xrCreatePassthroughFB_fn;
 static PFN_xrCreatePassthroughLayerFB xrCreatePassthroughLayerFB_fn;
+// XR_FB_display_refresh_rate, when the runtime has it: the stream is made
+// at 30 Hz ticks, which 90 Hz shows three times each and 72 Hz does not
+// divide, so ask for 90 by name (72 when 90 is not listed).
+static PFN_xrEnumerateDisplayRefreshRatesFB xrEnumerateDisplayRefreshRatesFB_fn;
+static PFN_xrGetDisplayRefreshRateFB xrGetDisplayRefreshRateFB_fn;
+static PFN_xrRequestDisplayRefreshRateFB xrRequestDisplayRefreshRateFB_fn;
 
 // The loader exports this; its header prototype hides behind the
 // extension-prototypes gate, so it is spelled here.
@@ -171,10 +177,11 @@ static int make_instance(void) {
     info.applicationInfo.apiVersion = XR_CURRENT_API_VERSION;
 
     // Enumerate the runtime's optional extensions before creating the instance.
-    const char *exts[2 + sizeof touch_profiles / sizeof touch_profiles[0]];
+    const char *exts[3 + sizeof touch_profiles / sizeof touch_profiles[0]];
     uint32_t ext_count = 0;
     exts[ext_count++] = XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME;
     bool passthrough = false;
+    bool refresh_rate = false;
     memset(touch_profile_enabled, 0, sizeof touch_profile_enabled);
     touch_profile_enabled[0] = true;
     uint32_t next = 0;
@@ -194,6 +201,11 @@ static int make_instance(void) {
                                                 XR_FB_PASSTHROUGH_EXTENSION_NAME)) {
                         passthrough = true;
                         exts[ext_count++] = XR_FB_PASSTHROUGH_EXTENSION_NAME;
+                    }
+                    if (!refresh_rate && !strcmp(props[i].extensionName,
+                                                 XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME)) {
+                        refresh_rate = true;
+                        exts[ext_count++] = XR_FB_DISPLAY_REFRESH_RATE_EXTENSION_NAME;
                     }
                     for (size_t p = 1; p < sizeof touch_profiles / sizeof touch_profiles[0]; p++) {
                         const char *extension = touch_profiles[p].extension;
@@ -217,8 +229,55 @@ static int make_instance(void) {
         xrGetInstanceProcAddr(g_instance, "xrCreatePassthroughLayerFB",
             (PFN_xrVoidFunction *)&xrCreatePassthroughLayerFB_fn);
     }
-    LOGI("xr: instance up (passthrough %d)", passthrough);
+    if (refresh_rate) {
+        xrGetInstanceProcAddr(g_instance, "xrEnumerateDisplayRefreshRatesFB",
+            (PFN_xrVoidFunction *)&xrEnumerateDisplayRefreshRatesFB_fn);
+        xrGetInstanceProcAddr(g_instance, "xrGetDisplayRefreshRateFB",
+            (PFN_xrVoidFunction *)&xrGetDisplayRefreshRateFB_fn);
+        xrGetInstanceProcAddr(g_instance, "xrRequestDisplayRefreshRateFB",
+            (PFN_xrVoidFunction *)&xrRequestDisplayRefreshRateFB_fn);
+    }
+    LOGI("xr: instance up (passthrough %d, display refresh rate %d)", passthrough, refresh_rate);
     return passthrough ? 0 : 1; // 1: up, but no passthrough
+}
+
+/// The display rates asked for, best first. The game draws once per 30 Hz
+/// tick: 90 Hz shows each picture three times, 72 Hz does not divide.
+static const float WANTED_DISPLAY_HZ[] = {90.0f, 72.0f};
+
+/// Asks the runtime for the first of [`WANTED_DISPLAY_HZ`] it lists and
+/// logs the rate before and after. A runtime without the extension keeps
+/// its own default.
+static void request_display_rate(void) {
+    if (!xrRequestDisplayRefreshRateFB_fn || !xrGetDisplayRefreshRateFB_fn ||
+        !xrEnumerateDisplayRefreshRatesFB_fn) {
+        LOGI("xr: no display refresh rate extension; the runtime's rate stands");
+        return;
+    }
+    float rates[16];
+    uint32_t count = 0;
+    if (xrEnumerateDisplayRefreshRatesFB_fn(g_session, 16, &count, rates) != XR_SUCCESS)
+        count = 0;
+    if (count > 16) count = 16;
+    float before = 0.0f;
+    xrGetDisplayRefreshRateFB_fn(g_session, &before);
+    float want = 0.0f;
+    for (size_t w = 0; w < sizeof WANTED_DISPLAY_HZ / sizeof WANTED_DISPLAY_HZ[0] && want == 0.0f; w++)
+        for (uint32_t i = 0; i < count; i++)
+            if (rates[i] == WANTED_DISPLAY_HZ[w]) {
+                want = rates[i];
+                break;
+            }
+    if (want == 0.0f) {
+        LOGI("xr: display refresh rate %.0f Hz; neither 90 nor 72 Hz is listed (%u rates)",
+             before, count);
+        return;
+    }
+    XrResult r = xrRequestDisplayRefreshRateFB_fn(g_session, want);
+    float after = 0.0f;
+    xrGetDisplayRefreshRateFB_fn(g_session, &after);
+    LOGI("xr: display refresh rate %.0f Hz, asked for %.0f Hz (%s), now %.0f Hz",
+         before, want, xrstr(r), after);
 }
 
 static int make_session(XrSystemId system, bool passthrough) {
@@ -891,6 +950,7 @@ int xr_run(void) {
                                 XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO});
                     if (r == XR_SUCCESS) {
                         running = true;
+                        request_display_rate();
                         // A new run of the session starts from nothing: no
                         // picture's mode, no screen position, no answer.
                         began_ms = view_now_ms();
@@ -992,6 +1052,10 @@ int xr_run(void) {
                 recentre = read_pad((int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec,
                                     &pad);
                 apply_rumble();
+                // Not connected: any button or trigger press knocks.
+                if (pad.b || pad.lt > 0.6f || pad.rt > 0.6f || pad.lg > 0.6f ||
+                    pad.rg > 0.6f)
+                    stream_knock();
                 if (recentre) {
                     stream_send_recenter();
                     screen_ahead(&views[0].pose, 2.4f);

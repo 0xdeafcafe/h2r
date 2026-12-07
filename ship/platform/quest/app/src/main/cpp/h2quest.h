@@ -91,6 +91,10 @@ bool stream_panel(float out[12]);
 bool stream_answered(void);
 /// Whether a /eyes connection is live right now.
 bool stream_connected(void);
+/// Without a /eyes connection, tells the game a controller was pressed
+/// (one short POST /knock to 127.0.0.1:8772; at most one per 3 s, off the
+/// calling thread). With /eyes live it does nothing.
+void stream_knock(void);
 
 // audio.c - the /audio reader, played through AAudio (low latency).
 int audio_start(void);

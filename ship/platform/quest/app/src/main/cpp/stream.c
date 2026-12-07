@@ -659,3 +659,49 @@ void stream_send_recenter(void) {
 }
 
 bool stream_connected(void) { return g_connected; }
+
+// The knock: while no /eyes connection is live, a controller press tells
+// the game on the machine the app is open, as one short
+// `POST /knock` to its knock port (adb reverse routes it, as 8771). The
+// game decides what to do (it may ask the player to switch to VR). One
+// attempt per KNOCK_GAP_MS, on its own detached thread so the render loop
+// never waits on a connect.
+#ifndef H2QUEST_KNOCK_PORT
+#define H2QUEST_KNOCK_PORT 8772
+#endif
+#define KNOCK_GAP_MS 3000
+
+static void *knock_thread(void *arg) {
+    (void)arg;
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0)
+        return NULL;
+    struct timeval tv = {.tv_sec = 1, .tv_usec = 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(H2QUEST_KNOCK_PORT);
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+        static const char req[] =
+            "POST /knock HTTP/1.1\r\nhost: localhost\r\ncontent-length: 0\r\n\r\n";
+        if (send(fd, req, sizeof req - 1, MSG_NOSIGNAL) > 0) {
+            char reply[64];
+            (void)recv(fd, reply, sizeof reply, 0);
+        }
+    }
+    close(fd);
+    return NULL;
+}
+
+void stream_knock(void) {
+    static uint64_t last_ms;
+    uint64_t now = view_now_ms();
+    if (g_connected || (last_ms != 0 && now - last_ms < KNOCK_GAP_MS))
+        return;
+    last_ms = now;
+    pthread_t t;
+    if (pthread_create(&t, NULL, knock_thread, NULL) == 0)
+        pthread_detach(t);
+}
