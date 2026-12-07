@@ -178,6 +178,15 @@ impl Studio {
                 let window = pinned(ui.window("Encounters###level-encounters"), body, WindowFlags::empty());
                 window.build(|| self.level_encounters(ui, app, actions));
             }
+            LevelTab::Firefight => {
+                let window = pinned(ui.window("Firefight###level-firefight"), body, WindowFlags::empty());
+                let gs = &mut self.game_setup;
+                window.build(|| super::super::game_setup::firefight_panel(ui, app, gs, actions));
+            }
+            LevelTab::Siege => {
+                let window = pinned(ui.window("Siege###level-siege"), body, WindowFlags::empty());
+                window.build(|| super::super::game_setup::siege_panel(ui, app, actions));
+            }
             LevelTab::Playtest => {
                 let window = pinned(ui.window(&self.keys.playtest), body, WindowFlags::empty());
                 window.build(|| super::super::playtest::draw(ui, app, &mut self.playtest_ui, actions));

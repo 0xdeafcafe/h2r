@@ -685,6 +685,7 @@ Reading and converting Halo 1 data:
 - [tag-editing.md](apps/studio/tag-editing.md): design for the tag field panel: rows in plain words, when a change takes effect, folded unnamed fields, lists, pickers, search, the naming workflow and the API additions
 - [rich-editors.md](apps/studio/rich-editors.md): design for editors past raw fields: colour pickers, curves, the shader tab and its preview, the effect, particle, decal, sky, flare and light tabs, script source and compiler, sounds with mouth curves, recordings, and what each can write
 - [encounters.md](apps/studio/encounters.md): the Encounters level tab: squads, spawns, zones, areas, firing positions and orders in an outliner, the viewport and `encounters.*`
+- [game-setup.md](apps/studio/game-setup.md): game setup in Studio: the Skulls and Campaigns pages of Game types, the Firefight and Siege tools of the Map home, their overlays, and `skulls.*`, `campaign.*`, `firefight.*` and `siege.*`
 - [main-menu.md](apps/studio/main-menu.md): the main menu's screens in Studio: elements with text, place and bitmap, model scenes and background listed, `menu.read` and `menu.set`
 - [cinematics.md](apps/studio/cinematics.md): cutscenes in Studio: the timeline read from a script, the timeline panel (tracks, cut styles, moved calls), possess and record a take, the main menu flythrough, play and stop in the paired game, camera point edits, scrub and look through, and the slices left
 - [modeling.md](tools/mesh-edit/modeling.md): mesh kernel and the design for editing geometry, collision, lightmaps and textures

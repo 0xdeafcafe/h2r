@@ -508,6 +508,13 @@ pub fn place(doc: &mut ForgeDoc, block: BlockKind, item: ForgeTag, at: [f32; 3])
     append(doc, op)
 }
 
+/// The op that adds a spawner of `item` at `at` turned `rotation`, as the
+/// palette places one (`prefabs::add`): the game setup's supplies
+/// (`game_setup::variant_doc`).
+pub(crate) fn spawner_add(item: ForgeTag, at: [f32; 3], rotation: [f32; 3]) -> Result<Edit, String> {
+    prefabs::add(BlockKind::NetgameEquipment, item, at, Some(rotation))
+}
+
 /// Move the entry `target` to `at`: an entry op that sets its position.
 pub fn move_to(
     doc: &mut ForgeDoc,

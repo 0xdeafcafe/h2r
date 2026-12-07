@@ -365,7 +365,7 @@ shown.
 | [agent-api-live.md](agent-api-live.md) | `tune.*`: typed tag edits sent to the paired game in one call, with the refresh each needs (rungs), a wait until the game has shown them, and keep (edit-file lines) and drop. |
 | [agent-api-workspace.md](agent-api-workspace.md) | The tag workspace, projects, the Browser, Forge variants, packages, problems and the package-building methods. |
 | [agent-api-media.md](agent-api-media.md) | Image generation, reviews, content checks, the announcer and voice methods. |
-| [agent-api-extensions.md](agent-api-extensions.md) | The tools that register providers behind the API: tags, strings, recordings, scripts, curves, colours, shaders, UI edits, HUDs, modeling, textures, AI ground, siege layouts, new maps, game type markers and block-out pieces. |
+| [agent-api-extensions.md](agent-api-extensions.md) | The tools that register providers behind the API: tags, strings, recordings, scripts, curves, colours, shaders, UI edits, HUDs, modeling, textures, AI ground, siege layouts, game setup (skulls, campaigns, Firefight and Siege), new maps, game type markers and block-out pieces. |
 | [agent-api-models.md](agent-api-models.md) | `model.*`, model poses, and the planned `model.colors`, `model.emblem` and `custom.*`. |
 | [agent-api-sweep.md](agent-api-sweep.md) | `check.sweep`: one content check over many items as a job, a picture or a named failure each and a contact sheet (`held-weapons`). |
 

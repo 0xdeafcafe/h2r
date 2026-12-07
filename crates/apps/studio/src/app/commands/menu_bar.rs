@@ -164,7 +164,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-vr", Action::OpenEngineVr),
         ("engine-ui", Action::SetTool(crate::app::ToolKind::UiScreens)),
         ("engine-hud", Action::SetTool(crate::app::ToolKind::Hud)),
-        ("engine-bench", Action::OpenEngineBench),
+        ("engine-benchmarking", Action::OpenEngineBench),
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
     ] {

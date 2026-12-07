@@ -76,6 +76,7 @@ mod reference_tests;
 mod reference_bible_tests;
 mod reference_articles_tests;
 mod siege_tests;
+mod game_setup_tests;
 mod new_map_tests;
 mod history_tests;
 mod project_levels_tests;
@@ -253,6 +254,18 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The layout runs between the two teams' CTF flag stands, which the
         // invented map has none of: the line map has them.
         m::SIEGE_LAYOUT => siege_tests::line_map(api, app, t),
+        // Game setup (api/tests/game_setup_tests.rs): a package to save
+        // in, a campaign with a mission, a Firefight wave drop, the line
+        // map's Siege layout.
+        m::SKULLS_SAVE
+        | m::CAMPAIGN_SAVE
+        | m::CAMPAIGN_OPEN
+        | m::CAMPAIGN_PLAY
+        | m::FIREFIGHT_SAVE
+        | m::FIREFIGHT_PLACE
+        | m::SIEGE_PLAN
+        | m::SIEGE_SET
+        | m::SIEGE_SAVE => game_setup_tests::setup(api, app, t, name),
         // A level to nudge over and drop onto, a spawn point selected and
         // room to place another.
         m::TOOL_NUDGE | m::TOOL_DROP | m::TOOL_PLACE | m::TOOL_FACE | m::PLACE_SLIDE => {
@@ -1863,6 +1876,9 @@ fn every_method_in_methods_has_a_test() {
                         // No game, so no picture to save.
                         | m::GAME_SNAPSHOT
                         | m::GAME_START
+                        // The mission's level is open, and its start goes
+                        // to a game (api/tests/game_setup_tests.rs).
+                        | m::CAMPAIGN_PLAY
                         // No game of its own to shoot, and no disc or h2 here.
                         | m::STAGE_SHOOT
                         | m::STAGE_OPEN

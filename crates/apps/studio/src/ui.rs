@@ -95,6 +95,7 @@ mod hud;
 mod image_gen;
 mod textures;
 mod variants;
+mod game_setup;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
 mod content_home;
@@ -214,6 +215,7 @@ pub struct Studio {
     /// The state widgets the last frame drew, by window (`ui::states`).
     pub states: Vec<states::Shown>,
     pub variants: variants::VariantsUi,
+    pub game_setup: game_setup::GameSetupUi,
     playlists: playlists::PlaylistsUi,
     text: text::TextUi,
     reference: reference::CardUi,
@@ -409,6 +411,7 @@ impl Studio {
             held: None,
             states: Vec::new(),
             variants: variants::VariantsUi::default(),
+            game_setup: game_setup::GameSetupUi::default(),
             playlists: playlists::PlaylistsUi::default(),
             text: text::TextUi::default(),
             reference: reference::CardUi::default(),
@@ -1205,8 +1208,32 @@ impl Studio {
         let fonts = &self.fonts;
         let st = &mut self.variants;
         let keys = &self.keys.variants;
-        frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty())
-            .build(|| variants::list(ui, app, st, fonts, actions));
+        let page = app.game_setup.page;
+        if page != crate::app::game_setup::SetupPage::Variants {
+            // The Skulls and Campaigns pages (docs/apps/studio/game-setup.md).
+            use crate::app::game_setup::SetupPage;
+            let gs = &mut self.game_setup;
+            frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty()).build(|| {
+                game_setup::page_switch(ui, app, actions);
+                match page {
+                    SetupPage::Skulls => game_setup::skulls_list(ui, app, gs, actions),
+                    _ => game_setup::campaign_list(ui, app, gs, actions),
+                }
+            });
+            frame::pinned(ui.window(&keys.center), r[1], WindowFlags::empty()).build(|| match page {
+                SetupPage::Skulls => game_setup::skulls_cards(ui, app, actions),
+                _ => game_setup::campaign_missions(ui, app, gs, actions),
+            });
+            frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty()).build(|| match page {
+                SetupPage::Skulls => game_setup::skulls_inspector(ui, app, actions),
+                _ => game_setup::campaign_inspector(ui, app, actions),
+            });
+            return;
+        }
+        frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty()).build(|| {
+            game_setup::page_switch(ui, app, actions);
+            variants::list(ui, app, st, fonts, actions);
+        });
         // The game type script takes the centre while it is in front. One
         // window holds the centre: two pinned there stack by focus, not by
         // draw order, so the settings would cover the script.

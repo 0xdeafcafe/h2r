@@ -112,6 +112,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::disc::Disc));
     // Forge map variants as documents and the Forge palette.
     api.register(Box::new(super::forge_variants::ForgeVariants));
+    api.register(Box::new(super::game_setup::GameSetup));
     // Curve functions of a `view=function` field, read, edited and
     // sampled (rich editors F1).
     api.register(Box::new(super::curves::Curves));

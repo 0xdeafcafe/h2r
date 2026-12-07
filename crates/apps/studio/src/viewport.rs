@@ -11,6 +11,7 @@ pub(crate) mod cinematics;
 pub(crate) mod daylight;
 mod decals;
 pub(crate) mod encounters;
+mod game_setup;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod blockout;
@@ -808,6 +809,7 @@ impl ViewportView {
             decals::overlay(ui, app, app.session.camera(), rect);
             readiness::overlay(ui, app, app.session.camera(), rect);
             encounters::overlay(ui, app, app.session.camera(), rect);
+            game_setup::overlay(ui, app, app.session.camera(), rect);
             captions
         };
         let hovered = ui.is_item_hovered();
