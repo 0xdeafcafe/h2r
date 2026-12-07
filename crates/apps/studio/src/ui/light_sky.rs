@@ -86,7 +86,7 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
     let tag = t.doc.and_then(|id| app.tags.tag(id)).map(|e| e.name.clone());
     let line = match (&tag, &t.item) {
         (Some(name), Some(item)) => format!("clds {name} \u{b7} {}", item.source),
-        (Some(name), None) => format!("clds {name} \u{b7} no content/sky item gives it"),
+        (Some(name), None) => format!("clds {name} is in the open map, but no content/sky item gives it: no clouds from its next build"),
         (None, Some(item)) => format!("{} \u{b7} not in the open map until its next build", item.source),
         (None, None) => format!("{} has no clds tag: it draws no clouds", t.map),
     };
@@ -102,8 +102,16 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
             *said = Some(clouds::add(app).unwrap_or_else(|why| why));
         }
         ui.set_item_tooltip(
-            "Give this map its own clds tag: a content/sky item and its tags/<map>.clds.yaml, from the open map's layer or the defaults",
+            "Give this map its own clds tag: a content/sky item and its tags/<map>.clds.yaml (the one a Remove left, else the open map's layer or the defaults)",
         );
+    } else {
+        let off = clouds::plan_remove(app).err();
+        if controls::action_off(ui, "Remove clouds", "sky-clouds-remove", off.as_deref()) {
+            *said = Some(clouds::remove(app).unwrap_or_else(|why| why));
+        }
+        if off.is_none() {
+            ui.set_item_tooltip("Take the cloud layer off this map: its content/sky item names it no more (its source stays, for Add clouds); the game hides the clouds now");
+        }
     }
     let overrides = clouds::overrides(app);
     if !overrides.is_empty() {
@@ -202,7 +210,7 @@ pub(super) fn world_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> b
     let tag = t.doc.and_then(|id| app.tags.tag(id)).map(|e| e.name.clone());
     let line = match (&tag, &t.item) {
         (Some(name), Some(item)) => format!("wrld {name} \u{b7} {}", item.source),
-        (Some(name), None) => format!("wrld {name} \u{b7} no content/sky item gives it"),
+        (Some(name), None) => format!("wrld {name} is in the open map, but no content/sky item gives it: a planet from its next build"),
         (None, Some(item)) => format!("{} \u{b7} not in the open map until its next build", item.source),
         (None, None) => format!("{} has no wrld tag: a planet whose noon sun is the sky tag's", t.map),
     };
@@ -218,6 +226,14 @@ pub(super) fn world_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> b
             *said = Some(world_tag::add(app).unwrap_or_else(|why| why));
         }
         ui.set_item_tooltip("Give this map its own wrld tag: a content/sky item and its tags/<map>.wrld.yaml");
+    } else {
+        let off = world_tag::plan_remove(app).err();
+        if controls::action_off(ui, "Remove world", "sky-world-remove", off.as_deref()) {
+            *said = Some(world_tag::remove(app).unwrap_or_else(|why| why));
+        }
+        if off.is_none() {
+            ui.set_item_tooltip("Take the world off this map: its content/sky item names it no more (its source stays, for Add world); the map is a planet whose noon sun is the sky's");
+        }
     }
     t.found()
 }

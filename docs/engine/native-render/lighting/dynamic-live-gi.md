@@ -50,13 +50,34 @@ active BSP has none (`game_render::dynamic_prep`, the rebake's child
 process; `lighting.state`'s `dynamic` has its progress and, when Dynamic is
 not live, why).
 
+A file the world will not take counts as none: one that does not read in
+this version, another bundle's, or one beside a bundle with no sun
+(`lightmap_state::live_refused`, the BSP's `live_bounce_refused` in
+`lighting.state`). The game bakes that BSP again once, and the bake keeps
+a bundle only when its file reads and is its own; Dynamic then says
+`unavailable` with the reason, never `loading` for ever.
+
 Until the file loads, a page's ambient under Dynamic is
 the live sky term: the open sky's light times the static world's sky
 visibility at the fragment (`shaders::psh::SKY_VISIBILITY_WGSL`, the
 block's `a.x`, `native_render::sky_visibility`). With a bundle the sun is
 the cascades'; with none (retail pages, or a BSP whose bake has not run)
 the level names no sun of ours yet, and Dynamic draws the sky term and the
-local lights alone. The world reloads when the bake ends and the bounce
+local lights alone.
+
+The sky term follows the time of day and the clouds as the bounce's sky
+does: its open sky is `OPEN_SKY * gi.sky / 1.5` times the atmosphere's
+open floor at the live sun over the sun the world was lit for
+(`sky_visibility::day_of`: `sky_scale` of `atmosphere::shape`, never under
+the night's floor), noted each Dynamic frame (`GpuWorld::sun_frame`). A
+world with no sun of ours stands the sky's sun in at 50 degrees up
+(`sky_visibility::STAND_IN_SUN`): with no time set the sky term is
+`OPEN_SKY`.
+
+A time moves the live sun from it on the map's world, the sky
+term, the objects' sky and the painted sky's tint with it, and at night
+the world falls to the night's floor (`GpuWorld::sky_frame`). Nothing casts
+until the bake names the sun. The world reloads when the bake ends and the bounce
 comes in. The Halo 3 level bake writes the `.h2lb` through the same
 `write_live_bounce` ([lighting.md](../../../games/h3/lighting.md), "Our
 bake"), so Dynamic's automatic rebake gives a converted level its bounce.

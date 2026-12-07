@@ -713,6 +713,19 @@ impl Studio {
                     interact::ask_review(f.tag, element, group);
                     return None;
                 }
+                // A chunk picked on a list's element strip copies and cuts
+                // as that chunk.
+                if f.list && matches!(command, C::Copy | C::Cut) {
+                    let indices = interact::picked_elements(f.tag, &f.path);
+                    if indices.len() > 1 {
+                        let chunk = Source::Elements { tag: f.tag, path: f.path.clone(), indices };
+                        return clip(if command == C::Copy {
+                            ClipAction::Copy(chunk)
+                        } else {
+                            ClipAction::Cut(chunk)
+                        });
+                    }
+                }
                 let field = || Source::Field { tag: f.tag, path: f.path.clone() };
                 // A list's cut and duplicate are of the element its bar
                 // shows; a value's are refused with the reason.
@@ -770,6 +783,15 @@ impl Studio {
         interact::set_context(context);
         interact::note_fields_clip(match app.clip() {
             Some(crate::app::interact::Clip::Fields(group)) => Some(group),
+            _ => None,
+        });
+        interact::note_elements_clip(match app.clip() {
+            Some(crate::app::interact::Clip::Element(e)) => {
+                Some(interact::ElementsClip { layout: e.layout.clone(), size: e.size, count: 1 })
+            }
+            Some(crate::app::interact::Clip::Block(b)) => {
+                Some(interact::ElementsClip { layout: b.layout.clone(), size: b.size, count: b.elements.len() })
+            }
             _ => None,
         });
         // Edit mode has Cmd+R (loop cut): the console's command form

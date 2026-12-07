@@ -165,21 +165,22 @@ impl TagsUi {
 /// switches it. **Editing inside <map>** is the open map alone; **Editing
 /// in n maps** is every map that uses the tag. A map browsed without
 /// being open reads **Viewing in <map>** with **Edit in a map** beside it.
-/// A tag this map may not write says nothing here: the status line under
-/// it has **Read only** and the reason.
-fn edit_line(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, access: &Access, actions: &mut Vec<Action>) {
+/// A tag this map may not write says nothing here: the status chips that
+/// share the line have **Read only** and the reason. Whether it drew
+/// anything.
+fn edit_line(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, access: &Access, actions: &mut Vec<Action>) -> bool {
     if let Some(map) = app.browsing().map(str::to_owned) {
         ui.align_text_to_frame_padding();
         ui.text_disabled(format!("Viewing in {map}"));
         edit_elsewhere(ui, app, st, key, true, actions);
-        return;
+        return true;
     }
     if *access != Access::Edit {
-        return;
+        return false;
     }
     let address = Address::tag(key);
     let Some(scope) = app.frame.chain.current().filter(|l| l.address == address).map(|l| l.scope.clone()) else {
-        return;
+        return false;
     };
     let text = match &scope {
         Scope::Level(m) => format!("Editing inside {m}"),
@@ -193,6 +194,7 @@ fn edit_line(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey, access: &Acc
     ui.text(&text);
     ui.same_line();
     scope_chip(ui, app, st, key, scope);
+    true
 }
 
 /// The edit scope chip of [`edit_line`]: **This map** or **All maps**,
@@ -302,8 +304,9 @@ fn form_and_aside(ui: &Ui, left: f32, mut body: impl FnMut(usize)) -> Option<f32
 /// sheet"). The Bench head names the tag with its type chip; the sheet
 /// goes on with the path row (the path cut in the middle, Copy, the size,
 /// the group's own editor and **Tag**), the edit line (where edits go and
-/// the scope chip), a status line only when the tag is not plainly
-/// editable, then the form, editable at once. A
+/// the scope chip, then a status chip only when the tag is not plainly
+/// editable: **Read only** says why once, in its tooltip), then the form,
+/// editable at once. A
 /// wide sheet puts the preview, Links and the history beside the form; a
 /// narrow one stacks the preview and Links above it and the history under
 /// it. Export, import and favourites are on the **Tag** menu. A group with
@@ -337,10 +340,10 @@ pub fn fields(
         st.keep_scope(app, &key);
     }
     path_row(ui, app, st, &t, &heading, &address, dialogs, actions);
-    edit_line(ui, app, st, &key, &t.access, actions);
-    heading.draw_status(ui);
+    let said = edit_line(ui, app, st, &key, &t.access, actions);
+    let said = heading.draw_status(ui, said) || said;
     if t.access != Access::Edit && app.browsing().is_none() {
-        edit_elsewhere(ui, app, st, &key, false, actions);
+        edit_elsewhere(ui, app, st, &key, said, actions);
     }
     let width = ui.content_region_avail()[0];
     let sound = matches!(&t.group.0, b"snd!" | b"lsnd");
@@ -1224,33 +1227,35 @@ impl<'a> TagHeader<'a> {
         }
     }
 
-    /// One short line when the tag is not plainly editable here: why it
-    /// is read-only (the first clause; the whole reason is its tooltip), or
-    /// where a change goes while a game is linked; then the shared-cache
-    /// note when there is one.
-    fn draw_status(&self, ui: &Ui) {
+    /// The status chips, on the edit line when it drew anything
+    /// (`inline`): **Read only** when the tag is not written here, the
+    /// whole reason its tooltip; where a change goes while a game is
+    /// linked; **Shared** with the shared-cache note. A tag that cannot be
+    /// read says why in words. Whether anything was drawn.
+    fn draw_status(&self, ui: &Ui, inline: bool) -> bool {
+        let mut drawn = inline;
         match self.access {
-            Access::Read(why) => {
-                ui.text_disabled(format!("Read only \u{b7} {}", short_reason(why)));
-                if short_reason(why).len() < why.len() {
-                    ui.set_item_tooltip(*why);
-                }
-            }
+            Access::Read(why) => status_chip(ui, &mut drawn, "Read only", why),
             Access::None(why) => {
+                if drawn {
+                    ui.same_line();
+                }
+                drawn = true;
                 ui.text_colored(theme::WARN, short_reason(why));
                 if short_reason(why).len() < why.len() {
                     ui.set_item_tooltip(*why);
                 }
             }
             Access::Edit => match self.link {
-                Some(fields::Link::Viewing) => ui.text_disabled("Changes queued in Patches"),
-                Some(fields::Link::Editing) => ui.text_disabled("Changes sent to the game"),
+                Some(fields::Link::Viewing) => status_chip(ui, &mut drawn, "Queued in Patches", "A game is connected, viewing: changes wait in Patches until you turn Edit on"),
+                Some(fields::Link::Editing) => status_chip(ui, &mut drawn, "Sent to the game", "A game is connected: changes are sent as you make them"),
                 _ => {}
             },
         }
         if let Some(shared) = &self.shared {
-            ui.text_disabled(shared);
+            status_chip(ui, &mut drawn, "Shared", shared);
         }
+        drawn
     }
 
     /// Keep the established `tag.view` facts and order independent of the layout.
@@ -1275,6 +1280,20 @@ impl<'a> TagHeader<'a> {
             Access::None(why) => lines.push(format!("{why}.")),
         }
         lines
+    }
+}
+
+/// One chip of the sheet's status, after what the line already has
+/// (`drawn`), with `tip` on hover.
+fn status_chip(ui: &Ui, drawn: &mut bool, text: &str, tip: &str) {
+    if *drawn {
+        ui.same_line();
+        ui.align_text_to_frame_padding();
+    }
+    *drawn = true;
+    theme::link_badge(ui, crate::play::LinkTone::View, text);
+    if ui.is_item_hovered() {
+        ui.set_item_tooltip(tip);
     }
 }
 

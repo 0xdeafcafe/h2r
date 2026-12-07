@@ -47,6 +47,10 @@ pub(crate) struct BspLighting {
     /// (`ProgramSet::install_bundle`), or why it was refused; `None` with
     /// no bundle taken or before the BSP's upload says.
     pub installed: Option<Result<(), String>>,
+    /// Why the live bounce file beside the bundle (`.h2lb`) was not taken:
+    /// it did not read, it is another bundle's, or the bundle names no
+    /// sun. `None` when it was taken, or there is none.
+    pub live_refused: Option<String>,
 }
 
 impl BspLighting {
@@ -65,6 +69,7 @@ impl BspLighting {
             "recipe": self.recipe.as_ref().and_then(|r| serde_json::to_value(r).ok()),
             "installed": self.installed.as_ref().map(Result::is_ok),
             "refused": self.installed.as_ref().and_then(|r| r.as_ref().err()),
+            "live_bounce_refused": self.live_refused,
             "bake_command": (self.source != Source::Bundle).then(|| bake_command(&self.map, self.bsp)),
         })
     }
@@ -105,6 +110,19 @@ impl Ledger {
         match self.bsps.get_mut(&(map.to_owned(), bsp)) {
             Some(entry) => {
                 entry.installed = Some(result);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Records why the live bounce beside `map`'s BSP `bsp`'s bundle was
+    /// not taken (`None`: taken, or none there); false when the BSP is
+    /// not recorded.
+    pub(crate) fn live_refused(&mut self, map: &str, bsp: u16, why: Option<String>) -> bool {
+        match self.bsps.get_mut(&(map.to_owned(), bsp)) {
+            Some(entry) => {
+                entry.live_refused = why;
                 true
             }
             None => false,
@@ -260,6 +278,7 @@ pub(crate) fn loaded(
         bytes: chosen.bytes,
         recipe,
         installed: None,
+        live_refused: None,
     };
     let line = match entry.source {
         Source::Bundle => format!(
@@ -291,6 +310,13 @@ pub(crate) fn loaded(
 /// whatever the Lightmaps row, and `lighting.state` says why.
 pub(crate) fn installed(map: &str, bsp: u16, result: Result<(), String>) {
     with(|l| l.installed(map, bsp, result));
+}
+
+/// Records why the active load did not take the live bounce beside its
+/// bundle ([`Ledger::live_refused`]): `dynamic_prep` bakes such a BSP
+/// again rather than wait on a file the world will never take.
+pub(crate) fn live_refused(map: &str, bsp: u16, why: Option<String>) {
+    with(|l| l.live_refused(map, bsp, why));
 }
 
 /// `lighting.state`: each loaded BSP's source and whether its bundle is
@@ -339,6 +365,8 @@ pub(crate) struct ActiveLive {
     pub map: String,
     pub bsp: u16,
     pub file: bool,
+    /// Why the file (when there is one) was not taken.
+    pub refused: Option<String>,
 }
 
 pub(crate) fn active_live() -> Option<ActiveLive> {
@@ -349,7 +377,8 @@ pub(crate) fn active_live() -> Option<ActiveLive> {
             .get(&k)
             .and_then(|e| e.path.as_deref())
             .is_some_and(|p| level_packs::live_bounce::LiveBounce::path_beside(p).is_file());
-        Some(ActiveLive { map: recipe::bare_map(&k.0), bsp: k.1, file })
+        let refused = l.bsps.get(&k).and_then(|e| e.live_refused.clone());
+        Some(ActiveLive { map: recipe::bare_map(&k.0), bsp: k.1, file, refused })
     })
 }
 
@@ -508,6 +537,7 @@ mod tests {
             bytes: if tier.is_some() { 1234 } else { 0 },
             recipe: Some(Recipe::default()),
             installed: None,
+            live_refused: None,
         }
     }
 

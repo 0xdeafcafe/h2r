@@ -489,21 +489,37 @@ Notes on some:
   and `truncated` says more follow. `path` that is not a list is refused
   with `INVALID_PARAMS`.
 - **The form.** The Tags tool's one-page form
-  ([editor-tags.md](../editor-tags.md), "The form") has four methods of its
+  ([editor-tags.md](../editor-tags.md), "The form") has five methods of its
   own; Add, Duplicate and Delete are `tag.block.add`, `.duplicate` and
-  `.remove`.
+  `.remove`. `tag.block.remove` takes a chunk in place of `index`:
+  `indices` (in any order) or the range `from` to `to`, removed as one
+  undo step, all of it or none, and answers `{count, removed}`.
 
   | Method | Params | Result |
   |---|---|---|
   | `tag.block.insert` | `{tag, path, index}` | `{count, index}`: a blank element at `index`, the later ones moved up; `index` equal to the count appends |
   | `tag.block.clear` | `{tag, path}` | `{count, removed}`: every element removed in one undo step |
+  | `tag.block.move` | `{tag, path, from, to}` | `{count, index}`: element `from` takes slot `to`, the ones between moved one slot towards where it was; one undo step |
   | `tag.reference` | `{tag, path, clear?}` | `{target: {id, group, name}\|null, missing, text, kinds, buttons: {pick, open, import, clear}, cleared?}` |
   | `tag.form` | `{tag, path?, open?, close?, all?, element?}` | `{tag, path, in_project, chip, blocks, notes}` |
 
-  `tag.block.insert` and `tag.block.clear` are refused with the reason
-  (`REFUSED`) on a full block while growth is off, past the count, on an
-  empty block, and on the scenario's placement lists, which
-  `scenario.add` and `scenario.delete` change. `tag.reference` reads a
+  `tag.block.insert`, `tag.block.clear` and `tag.block.move` are refused
+  with the reason (`REFUSED`) on a full block while growth is off, past
+  the count, on an empty block, where a moved element already is, and on
+  the scenario's placement lists, which `scenario.add` and
+  `scenario.delete` change.
+
+  The element menu's clipboard commands are
+  `clipboard.copy` and `clipboard.cut` with `what: element` (`path:
+  parts[1]`) or `what: elements` (a chunk: `path` the list, `indices` or
+  `from` and `to`; the clip is a block of them in the list's order), and
+  `clipboard.paste` with `to: element` (before `path`), `to: after`,
+  `to: over` (the element at `path` and the ones after it take the
+  copied values and keep their own nested lists; nothing is added) or
+  `to: field` (the list's end). Copied elements paste into any list of
+  the same element, in this tag or another.
+
+  `tag.reference` reads a
   reference row: each of `buttons` is null when the button is on, else
   why it is off. `clear: true` presses Clear first (no tag, the kind
   kept) and `cleared` says whether that made an undo step. `tag.form`

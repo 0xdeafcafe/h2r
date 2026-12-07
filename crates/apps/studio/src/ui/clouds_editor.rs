@@ -178,6 +178,37 @@ pub fn body(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) 
     footer(ui, st, hint);
 }
 
+/// The editor inline, in the Environment tool's Clouds section
+/// (docs/apps/studio/light-lens.md, "Clouds"): the same parts stacked for
+/// the narrow column, the style tiles wrapping, the picture the column's
+/// width with its handles, the wind's play and Undo under it, then the
+/// body, the wind and the light. The section's head says where the tag
+/// lives (Add and Remove) and its foot saves it, so the window's head is
+/// not drawn. While the window is open the section says so.
+pub fn inline(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) {
+    if app.pairing.environment.clouds_editor {
+        controls::readout(ui, "The Clouds editor is open in its window.", None);
+        return;
+    }
+    let Ok(t) = clouds::find(app) else { return };
+    let Some(layer) = clouds::now(app, &t).filter(|_| t.found()) else { return };
+    let sun = sun_now(app, &layer);
+    styles(ui, app, st, gpu, &layer, sun);
+    let w = ui.content_region_avail()[0].max(160.0);
+    let size = [w, (w * 0.62).clamp(160.0, 360.0)];
+    let hint = picture(ui, app, st, gpu, &layer, sun, size);
+    footer(ui, st, hint);
+    let undo_off = app.pairing.environment.cloud_undo.is_empty().then_some("Nothing to undo");
+    if controls::action_off(ui, "Undo", "clouds-inline-undo", undo_off) {
+        clouds::undo(app);
+    }
+    ui.same_line();
+    if controls::ghost(ui, "Open in a window", "clouds-inline-window") {
+        clouds::open_editor(app);
+    }
+    side(ui, app, st, &layer);
+}
+
 /// The map, where its tag lives, Undo and Save.
 fn head(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudTag) {
     let tag = t.doc.and_then(|id| app.tags.tag(id)).map(|e| e.name.clone());
@@ -257,8 +288,13 @@ fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, la
     let now = clouds_style::matching(layer);
     let label_h = ui.text_line_height_with_spacing();
     for (i, s) in STYLES.iter().enumerate() {
+        // The tiles wrap to the room there is (the Environment tool's
+        // column takes two or three a line).
         if i > 0 {
             ui.same_line();
+            if ui.content_region_avail()[0] < THUMB[0] as f32 {
+                ui.new_line();
+            }
         }
         let origin = ui.cursor_screen_pos();
         let w = [THUMB[0] as f32, THUMB[1] as f32 + label_h];
@@ -533,6 +569,8 @@ fn side(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds) {
     bar(ui, app, st, layer, "edge", "Fraying", 0.0, 1.0, "Rims and bases fraying into wisps");
     bar(ui, app, st, layer, "curl", "Curl", 0.0, 2.0, "Frayed edges swirling into strands");
     bar(ui, app, st, layer, "cirrus", "Cirrus", 0.0, 1.0, "A thin sheet of streaks high above the layer");
+    theme::section(ui, "Wind");
+    wind(ui, app, st, layer);
     theme::section(ui, "Light");
     swatch(ui, app, st, layer, "sun_tint", "Sun", "The sun's colour on the clouds");
     ui.same_line();
@@ -547,6 +585,50 @@ fn side(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds) {
     ui.same_line();
     swatch(ui, app, st, layer, "lit_tone", "Lit", "The painted lit tone");
     bar(ui, app, st, layer, "paint", "Lit|Painted", 0.0, 1.0, "The volumetric light graded to the painted tones");
+}
+
+/// The most wind the dial's speed takes, world units a second (the
+/// fields' own range, `play::look`).
+const WIND_MAX: f32 = 20.0;
+
+/// The wind as a heading and a speed (`wind.x`, `wind.y` together): the
+/// compass turns where the clouds drift to, the bar how fast; the picture's
+/// wind arrow drags both.
+fn wind(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds) {
+    let [x, y] = layer.wind;
+    let (heading, speed) = wind_polar(x, y);
+    let mut h = heading;
+    let mut v = speed;
+    let turn = controls::Dial { label: "Heading", lo: 0.0, hi: 360.0, unit: "\u{b0}", decimals: 0, compass: true };
+    let turned = controls::dial(ui, "clouds-wind-heading", &mut h, turn);
+    ui.set_item_tooltip("Where the clouds drift to, degrees from +x");
+    st.end(ui, "clouds-wind-heading");
+    ui.same_line();
+    let pace = controls::Dial { label: "Speed", lo: 0.0, hi: WIND_MAX, unit: "", decimals: 1, compass: false };
+    let sped = controls::dial(ui, "clouds-wind-speed", &mut v, pace);
+    ui.set_item_tooltip("How fast the clouds drift, world units a second");
+    st.end(ui, "clouds-wind-speed");
+    if turned || sped {
+        let id = if turned { "clouds-wind-heading" } else { "clouds-wind-speed" };
+        let [nx, ny] = wind_xy(h, v);
+        let begin = st.begin(id);
+        if let Err(why) = clouds::set_fields(app, &[("wind.x", Some(nx)), ("wind.y", Some(ny))], "clouds wind", begin) {
+            st.said = Some(why);
+        }
+    }
+}
+
+/// The wind `(x, y)` as a heading (degrees from +x, 0 to 360) and a speed.
+fn wind_polar(x: f32, y: f32) -> (f32, f32) {
+    (y.atan2(x).to_degrees().rem_euclid(360.0), x.hypot(y))
+}
+
+/// A heading and a speed as the wind's `(x, y)`, the speed held to
+/// [`WIND_MAX`].
+fn wind_xy(heading: f32, speed: f32) -> [f32; 2] {
+    let s = speed.clamp(0.0, WIND_MAX);
+    let r = heading.to_radians();
+    [s * r.cos(), s * r.sin()]
 }
 
 /// The foot: what the pointer is over, the wind's play, the view's reset
@@ -568,5 +650,24 @@ fn footer(ui: &Ui, st: &mut CloudsEditorUi, over: Option<Grab>) {
         (Some(s), _) => controls::readout(ui, s, Some(theme::WARN)),
         (None, Some(g)) => controls::readout(ui, g.about(), None),
         (None, None) => controls::readout(ui, "Drag the clouds, their handles or the sky; right-drag to turn, the wheel to zoom", None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_wind_turns_and_speeds_as_one_vector() {
+        let (h, v) = wind_polar(0.0, 5.0);
+        assert!((h - 90.0).abs() < 1e-4 && (v - 5.0).abs() < 1e-5);
+        let (h, _) = wind_polar(-3.0, -3.0);
+        assert!((h - 225.0).abs() < 1e-3, "{h}");
+        let [x, y] = wind_xy(180.0, 4.0);
+        assert!((x + 4.0).abs() < 1e-4 && y.abs() < 1e-4);
+        let [x, y] = wind_xy(45.0, 100.0);
+        assert!((x.hypot(y) - WIND_MAX).abs() < 1e-3, "held to the most");
+        let (h, v) = wind_polar(wind_xy(300.0, 7.0)[0], wind_xy(300.0, 7.0)[1]);
+        assert!((h - 300.0).abs() < 1e-3 && (v - 7.0).abs() < 1e-4);
     }
 }

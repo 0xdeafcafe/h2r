@@ -380,47 +380,54 @@ lists.
 #### The form
 
 The Tags tool draws a tag as one page (`fields/form.rs`,
-`PanelRoot::Tags`): every list is a bar on the page, so a tag reads top
-to bottom on one scroll. Scalar inputs and short choices stay compact in
-the value column. Multi-part values have room to show their components.
+`PanelRoot::Tags`): every list is a line on the page, so a tag reads top
+to bottom on one scroll.
 
 ```
  [In project]
  [Search fields]  [ ] Changed only   [ ] Show unnamed fields   [v^] [^v]
- Speed            [ 2.5000 ]
- Mode             [ Auto ]
- v Parts          2 items  [<] [1 of 2] [>]  [Add] [Insert] [Duplicate] [Delete]
-   ---------------------------------------------------------------------------
-     [Move up] [Move down] [Copy / Paste] [Open alone] [More]
-     Item        ?  [kit · Item collection] [Open] [Clear] […]
-     Value          [ 7 ]
- > Sounds         [0  fire]  1 of 3
+ Speed       [ 2.5000 ] wu/s           Spread      [ 0.2500 ] deg
+ Mode        [ Auto            v]      Rounds      [ 108 ]
+ Position    [ 1.0 ][ 2.0 ][ 3.0 ]
+ Item        [kit · Item collection                    ] [Open] [Clear] […]
+ +- v Parts  2 items  [<] [1 of 2] [>]  Add  Insert  Duplicate  Delete  More -+
+ |    [0  kit] [1]                                                           |
+ |    Item   [kit · Item collection                ] [Open] [Clear] […]      |
+ |    Value  [ 7 ]                                                           |
+ +---------------------------------------------------------------------------+
+ > Sounds    3 items
+   Decals    empty   Add  Paste
+ Show empty (14)
  --- Size class -------------------------------
  | Tells the lightmapper the wanted size.     |
- Size class       [ 1024x1024 ]
+ Size class  [ 1024x1024 ]
 ```
 
 | Piece | Behaviour | Code |
 |---|---|---|
-| Bar | a thin outlined box around the header and open fields. Click the list name to fold it. When open, Add, Insert, Duplicate and Delete follow the element selector or wrap below it. A rule separates them from secondary actions | `fields/block_bar.rs` |
-| Reorder | **Move up** and **Move down** move the shown item and keep it selected. Drag between rows in the element picker to move farther | `fields/block_bar.rs` |
-| Copy and paste | **Copy / Paste** copies the shown element or the whole block and pastes before the shown item or at the end. Empty blocks offer **Paste**. Pasted elements use compatible layouts and start with empty nested lists | `fields/block_bar.rs`, `app/interact.rs` |
+| Value width | a value's box is as wide as its type needs: 120 pt a number (a vector, a box per component), 220 pt a choice, 260 pt a string ID. A tag reference, a colour and text use the row. The unit follows the box; the type is in the row's tooltip, not on the row | `fields::natural_width`, `Cx::value_width` |
+| Two columns | on a page 720 pt wide or more, two neighbouring rows of one section that each hold one number or a choice share a line, the second starting at the page's middle | `fields::short_width`, `Cx::pair_fits` |
+| List line | the name folds the list on a click; then its count, the element stepper and, open, **Add**, **Insert**, **Duplicate**, **Delete** and **More** (on the next line when the page is narrow). An open list's line, strip and fields sit in a thin outline; a folded one is the line alone | `fields/block_bar.rs` |
+| Empty lists | an empty list is one line, `empty` with **Add** and **Paste**. An element with three or more folds them behind **Show empty (n)** (their names its tooltip), which **Hide empty (n)** puts back; a focused field among them shows them | `fields::EMPTY_FOLD`, `Cx::empty_toggle` |
+| Element strip | under an open list's line: a chip per element (`0  kit`), as many as fit about the one shown, with `…` and `+n` for the rest. A click shows the element. Shift-click picks the elements from the one shown, Cmd/Ctrl-click adds or drops one: the chunk that Copy, Cut and Delete act on (Cmd+C and Cmd+X too). A chip dragged onto another takes its place | `Cx::element_strip`, `ui::interact::pick_element` |
+| Element menu | a chip's right-click, and **More** for the element shown: **Insert before**, **Insert after**, **Duplicate**; **Copy**, **Cut** (the element, or the picked chunk when it is one of it); **Paste before**, **Paste after**, **Paste over**; **Move up**, **Move down**, **Move to first**, **Move to last**; **Delete**; **Copy list**, **Paste at end**, **Delete all**; **Show bytes**, **Open alone**. Each is one undo step | `Cx::element_menu` |
+| Copy and paste | copied elements paste into any list of the same element, in this tag or another: before or after an element, at the end, or into an empty list's **Paste**. Pasted elements start with empty nested lists and data. **Paste over** replaces the values of the element and the ones after it (as many as were copied; none is added) and keeps their own nested lists | `app/interact.rs` (`paste_elements`, `paste_over`, `copy_elements`, `remove_elements`) |
 | Copy several fields | Cmd/Ctrl-click a row's label adds or drops it, Shift-click picks the rows from the last one picked (the selected-row fill marks them; lists are not picked). Cmd+C or the row menu's **Copy N fields** copies them, with their relative path, label, kind and value, as readable JSON on the system clipboard. Cmd+V or **Paste N fields** (the same menu) opens a review: each change as old to new, then the fields skipped and why (no match, kind mismatch, read-only, value refused). **Paste** applies them as one undo step, in the edit scope and only where the tag may be written. A plain click or Esc drops the picked rows. Fields match by name and kind, else by label and kind, so they paste onto another element of the list, the same tag, or another tag of the group | `fields.rs` (`Cx::click`, `Cx::row_menu`), `fields/paste.rs`, `app/field_clip.rs` |
 | Element drop-down | the button names the element shown (`0  kit`, `fields::row::element_text`); it opens a popup of the list's element rows, with a filter past 12 elements; a pick shows that element and opens the bar | `Cx::element_picker` |
-| Position | `1 of 2`, or `Empty`; the list's size and room on hover | `form::position` |
+| Position | `1 of 2` on the stepper's button (`Empty` in `tag.form`); the list's size and room on hover | `form::position` |
 | **Add** | a blank element at the end, which becomes the one shown | `BlockOp::Add` |
 | **Insert** | a blank element before the one shown | `BlockOp::Insert` |
 | **Duplicate** | a copy of the one shown, after it | `BlockOp::Duplicate` |
 | **Delete** | removes the one shown; the element that moved down is shown, else the last | `BlockOp::Remove` |
 | **More → Delete all** | removes every element | `BlockOp::Clear` |
-| **Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
+| **More → Open alone** | the drill-down: the element as the whole panel under breadcrumbs (below). On the open map only | `NavAction::Go` |
 | **More → Show bytes** | the element's bytes in the Bytes lens | `PanelState::bytes` |
 | Section note | a section whose embedded struct has `doc="..."` shows that text in a box under the section's rule | `Layout::section_notes`, `form::note` |
 | Open-all and fold-all icon buttons | at the right end of the search row: open every list of the element shown; fold them and the lists inside them | `PanelState::apply_expand`, `Cx::form_head` |
 | **In project** chip | the tag differs from the disc's (below) | `form::project_chip` |
 
-An open bar shows the fields of its element, lists and all, indented
-under it; an empty list is one line with **Add**. A command that cannot
+An open list shows the fields of its element, lists and all, indented
+under it. A command that cannot
 run is off and says why on hover (`form::buttons` over
 `TagDoc::block_refusal`). Which bars are open and the element each shows
 is `form::Shown`, by tag and list path (`parts[0].bones`), kept in
@@ -434,8 +441,8 @@ per tag: the edit is an undo step and an edit line like any other
 which the page shows as the **In project** chip. Undoing to the disc's
 bytes takes the tag out again, its edit lines with it.
 
-The inspector uses the same outlined block and element picker with Add,
-Insert, Duplicate, Delete and Show bytes. Embedded tool panels
+The inspector uses the same list line and element picker with Add,
+Insert, Duplicate, Delete and **More → Show bytes**, without the strip. Embedded tool panels
 (`fields::panel`) draw lists in rows:
 
 A list (block) row reads `Parts    2 items` (`2 items, room for 4`) with
@@ -466,8 +473,13 @@ and `block(doc, tag, path, BlockOp)` build the `TagAction` to dispatch,
 | Form action | Method |
 |---|---|
 | Add, Duplicate, Delete | `tag.block.add`, `tag.block.duplicate`, `tag.block.remove` |
-| Insert | `tag.block.insert {tag, path, index}` |
+| Insert before, Insert after | `tag.block.insert {tag, path, index}` (`index + 1` for after) |
 | Delete all | `tag.block.clear {tag, path}` |
+| Delete a chunk | `tag.block.remove {tag, path, indices}` or `{from, to}` |
+| Move up, down, to first, to last; a dragged chip | `tag.block.move {tag, path, from, to}` |
+| Copy, Cut an element or a chunk | `clipboard.copy`, `clipboard.cut` with `what: element` (`path: parts[1]`) or `what: elements` (`path: parts`, `indices` or `from` and `to`) |
+| Copy list | `clipboard.copy {what: field, path: parts}` |
+| Paste before, after, over, at end | `clipboard.paste` with `to: element`, `after`, `over` (`path: parts[1]`) or `to: field` (`path: parts`) |
 | Fold or open a bar, pick its element, read the bars and notes | `tag.form {tag, path?, open?, close?, all?, element?}` |
 | A reference row's buttons, and Clear | `tag.reference {tag, path, clear?}` |
 | **Choose tag...** on a reference | `tag.choices` lists the dialog, `tag.set` picks |
@@ -511,7 +523,10 @@ commands on a full and an empty list, a section's note),
 `fields::reference::tests` (the four buttons on a set, an empty and a
 missing reference; Clear as one undo step that keeps the kind),
 `api::tests::tag_form_tests` (`tag.block.insert`, `tag.block.clear`,
-`tag.reference` and `tag.form`),
+`tag.block.move`, a chunk's `tag.block.remove`, `tag.reference` and
+`tag.form`), `api::tests::interact_tests` (a chunk copied, cut, pasted
+over and after), `headless::tests::block_toolbar_copies_reorders_and_pastes_into_an_empty_list`
+(the strip, **More**'s menu and an empty list's **Paste**),
 `headless::tests::a_list_opens_one_element_and_shows_it_alone` (a bar
 opened, the drop-down's pick, Open alone and Back),
 `api::tests::tag_view_folds_unnamed_fields_and_opens_them_on_request`,

@@ -58,8 +58,8 @@ page's subject; every value is dragged, none is typed into a box
 | The day | yes | [The day](#the-day): the sky bar and the time tiles (`ui::light_env::day`) |
 | Sun | yes | the ball, the yaw and pitch dials, the strength, the sweep and its speed, the sun's height over the day (`ui::light_env::sun`) |
 | Sky | no | the sky and atmosphere dials and their **Save to map…** |
-| Clouds | yes | [Clouds](#clouds): the cover tiles, the door to the Clouds editor, the `clds` tag's fields and **Save clouds** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
-| World | yes | the `wrld` tag's kind and fields and **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
+| Clouds | yes | [Clouds](#clouds): where the `clds` tag lives with **Add clouds** or **Remove clouds**, the cover tiles, the Clouds editor inline and **Save clouds** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
+| World | yes | the `wrld` tag's kind and fields, **Add world** or **Remove world**, and **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
 | Fog | no | the haze and shafts (`vol.*`) |
 | Bounce | no | the lightmap and live bounce dials |
 | Bake | yes | [Bake](#bake) and [Recipe](#recipe) |
@@ -102,16 +102,23 @@ map's script moves the sun.
 ### Clouds
 
 The section edits the map's `clds` tag
-([Clouds and the world as tags](#clouds-and-the-world-as-tags)). It
-draws only for a map with a cloud layer, past the tiles and **Add
-clouds**.
+([Clouds and the world as tags](#clouds-and-the-world-as-tags)). Past the
+tag's line it draws only for a map with a cloud layer. Its body is the
+[Clouds editor](clouds-editor.md) itself, stacked for the column
+(`ui::clouds_editor::inline`): no row of channels or vector parts, each
+value a tile, a bar, a dial or a swatch
+([design-standards.md](design-standards.md), "Visual tools").
 
 | Control | Does | Calls |
 |---|---|---|
+| The tag's line | where the `clds` tag lives, the maps sharing it, **Add clouds** for a map with none, **Remove clouds** for one an item gives it, and **Clear** for render overrides (`ui::light_sky::clouds_head`) | `clouds::add`, `clouds::remove`, `clouds::clear_overrides` |
 | Clear, Scattered, Broken, Overcast | a tile showing the sky now under that cover | `app::clouds::set_cover` (`ui::light_env::cloud_presets`) |
-| Clouds editor | one wide picture of the sky now under the map's cover. A click opens the 3D Clouds editor (`ui::light::clouds_editor`) | `app::clouds::open_editor` |
-| The tag's line | where the `clds` tag lives, the maps sharing it, **Add clouds** for a map with none, and **Clear** for render overrides (`ui::light_sky::clouds_head`) | `clouds::add`, `clouds::clear_overrides` |
-| A field | a bar for a value, a switch for a flag, one swatch for the three channels of a colour; a field with no value is not drawn (`ui::light_sky::cloud_rows`) | `clouds::set_field`, `clouds::set_fields` |
+| The style tiles | each style drawn small under the map's light, wrapping to the column | `clouds_style::apply` |
+| The picture | the layer in 3D with its handles: drag the layer, its top, base, reach, stretch or the wind's arrow; right-drag turns, the wheel zooms | `clouds::set_fields` |
+| Play wind, Reset view, Undo, Open in a window | the drift, the camera, the last edit (a whole drag), the same editor in its own window | `clouds::undo`, `clouds::open_editor` |
+| Body | bars: cover, density or opacity, Flat to Towering, Billows to Wisps, Towers to Decks, softness, detail, fraying, curl, cirrus | `clouds::set_field` |
+| Wind | a compass for where the clouds drift to and a dial for how fast, both parts at once | `clouds::set_fields` (`wind.x`, `wind.y`) |
+| Light, Painted tones | a swatch a colour (sun, sky, the three tones), bars for sunlight, silver lining, shafts and the painted grade | `clouds::set_fields` |
 | Save clouds | greyed with the reason while nothing has changed; shows the change first | `clouds::plan_save`, `sky_tags::write` |
 
 ### Dials
@@ -316,7 +323,7 @@ the picture) would pick, with the same tests in the same order, and with
 
 ## Clouds and the world as tags
 
-Code: `crates/apps/studio/src/app/clouds.rs` (`find`, `CloudTag`, `now`, `set_field`, `set_cover`, `weather`, `Weather`, `mirror`, `reset_live`, `undo`, `pending`, `plan_save`, `save`, `plan_add`, `add`, `fields`, `json`), `crates/apps/studio/src/app/world_tag.rs` (`find`, `WorldTag`, `now`, `set`, `with_kind`, `apply_json`, `plan_save`, `save`, `plan_add`, `add`), `crates/apps/studio/src/app/sky_tags.rs` (`item_of`, `doc_tag`, `write_root`, `set_field`, `plan_add`), `crates/apps/studio/src/ui/light_sky.rs`, `crates/apps/studio/src/api/world.rs` (`clouds.save`), `crates/apps/studio/src/api/environment.rs` (`env.set` `cloud_cover`, `world`). Tests: `app::clouds::tests`, `app::world_tag::tests`, `app::sky_tags::tests`, `api::tests::env_tests`, `api::tests::world_tests`.
+Code: `crates/apps/studio/src/app/clouds.rs` (`find`, `CloudTag`, `now`, `set_field`, `set_cover`, `weather`, `Weather`, `mirror`, `reset_live`, `undo`, `pending`, `plan_save`, `save`, `plan_add`, `add`, `plan_remove`, `remove`, `fields`, `json`), `crates/apps/studio/src/app/world_tag.rs` (`find`, `WorldTag`, `now`, `set`, `with_kind`, `apply_json`, `plan_save`, `save`, `plan_add`, `add`, `plan_remove`, `remove`), `crates/apps/studio/src/app/sky_tags.rs` (`item_of`, `doc_tag`, `write_root`, `set_field`, `plan_add`, `plan_remove`), `crates/apps/studio/src/ui/light_sky.rs`, `crates/apps/studio/src/api/world.rs` (`clouds.save`), `crates/apps/studio/src/api/environment.rs` (`env.set` `cloud_cover`, `world`, `world_tag`). Tests: `app::clouds::tests`, `app::world_tag::tests`, `app::sky_tags::tests`, `api::tests::env_tests`, `api::tests::world_tests`.
 
 A map's cloud layer is its `clds` tag and its world its `wrld` tag
 ([clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag",
@@ -347,8 +354,9 @@ the world). Studio reads and writes them as tag data, in two places:
 | A world row, `env.set {world}` | `world_tag::set`: the whole root, checked (`SkyWorld::check`); a kind change drops the values that mean nothing on it (`with_kind`); a value cleared clears its `own_` bit |
 | Reset on a row | the source's value back (a world value: its `own_` bit cleared) |
 | **Save clouds**, **Save world**, `clouds.save`, `env.set {save}` | the fields changed since the source, written into it after the review; off with the reason when nothing changed or no item takes the map. A source shared with other maps changes theirs too, and the head line says which |
-| **Open the Clouds editor**, the Environment tool's Clouds editor tile, a click on the clouds in the viewport | the [Clouds editor](clouds-editor.md): the layer in 3D, its style tiles (`clouds.style`) and its handles, each edit a `clouds::set_fields` tag edit by the same rules |
-| **Add clouds**, **Add world**, `clouds.save {add}` | a map no item takes gets `tags/<map>.clds.yaml` (or `.wrld.yaml`) from the open map's tag, else the defaults, and an item naming it alone, last in `package.toml`; the map takes it from its next build |
+| The Environment tool's Clouds section, **Open the Clouds editor**, a click on the clouds in the viewport | the [Clouds editor](clouds-editor.md): the layer in 3D, its style tiles (`clouds.style`) and its handles, each edit a `clouds::set_fields` tag edit by the same rules |
+| **Add clouds**, **Add world**, `clouds.save {add}`, `env.set {world_tag: "add"}` | a map no item takes gets `tags/<map>.clds.yaml` (or `.wrld.yaml`) from the open map's tag, else the defaults, and an item naming it alone, last in `package.toml`; a source of that name no item names (one a Remove left) is taken back as it is. The map takes it from its next build; Add clouds takes back the cover a Remove put on a paired game |
+| **Remove clouds**, **Remove world**, `clouds.save {remove}`, `env.set {world_tag: "remove"}` | the item that gives the map its tag names it no more (`sky_tags::plan_remove`): a shared item keeps its other maps, an item of the map alone leaves `package.toml` with its comment and its source stays on disc. From its next build the map draws no clouds (no `wrld`: a planet whose noon sun is the sky's). On a paired game Remove clouds hides the layer at once with a `clouds.coverage` of 0 over the tag (`EnvState::cloud_live`). Refused for an item whose `maps` is a scope |
 | The time bar's Real time | the world's day length (`environment::speeds`) |
 
 ### On the game

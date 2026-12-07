@@ -345,6 +345,24 @@ pub fn add(app: &mut App) -> Result<String, String> {
     Ok(format!("Added {}: {} takes it from its next build", plan.file.display(), plan.map))
 }
 
+/// The plan that takes the map's `wrld` tag away (`sky_tags::plan_remove`).
+/// Refused when no item gives the map one.
+pub fn plan_remove(app: &mut App) -> Result<SavePlan, String> {
+    let t = find(app)?;
+    let item = t.item.ok_or_else(|| format!("no content/sky item gives {} a wrld tag: there is nothing to remove", t.map))?;
+    sky_tags::plan_remove(&t.map, &item, WRLD)
+}
+
+/// Writes [`plan_remove`]'s plan: from its next build the map is a planet
+/// whose noon sun is the sky tag's.
+pub fn remove(app: &mut App) -> Result<String, String> {
+    let plan = plan_remove(app)?;
+    sky_tags::write(&plan)?;
+    forget(app);
+    app.pairing.environment.world_draft = None;
+    Ok(format!("Removed: {} is a planet whose noon sun is the sky's from its next build", plan.map))
+}
+
 /// The world for `env.get`: the map, the tag, the source, the world now
 /// and the fields changed since the source.
 pub fn json(app: &mut App) -> Value {

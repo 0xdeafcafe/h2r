@@ -169,7 +169,8 @@ impl Studio {
                 let offered = self.play.play.engine_offered();
                 let window = pinned(ui.window(&self.keys.light), body, WindowFlags::empty());
                 let light = &mut self.light;
-                let asked = window.build(|| super::super::light::draw(ui, app, light, run, offered)).flatten();
+                let clouds_ui = &mut self.tags.clouds;
+                let asked = window.build(|| super::super::light::draw(ui, app, light, run, offered, gpu, clouds_ui)).flatten();
                 if let Some(super::super::light::Request::Start) = asked {
                     self.play.start_from_light(app);
                 }
