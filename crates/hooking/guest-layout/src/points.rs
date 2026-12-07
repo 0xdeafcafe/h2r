@@ -2791,6 +2791,10 @@ points! { ALL;
     UNIT_GRENADE_PICKUP @ 0x000c_cba0: [fn(item: stack 0, unit: esi) -> al ret 4]; "docs/games/h3/weapon-sim.md";
     /// Unit grenade throw start: the selected slot's grenade object is made from the globals' grenade row, put on the hand marker and linked to the unit; the count falls.
     UNIT_GRENADE_START @ 0x000e_7730: [fn(unit: stack 0) ret 4]; "docs/games/h3/weapon-sim.md";
+    /// Device network apply: the position a peer sent is set as the body's and its group's value, and the target the group moves to (at once when told to).
+    DEVICE_NETWORK_APPLY @ 0x000a_3fd0: [fn(object: eax, position: xmm0, immediate: stack 0, has_position: stack 1, has_target: stack 2, target: stack 3) ret 16]; "docs/engine/sim-objects/devices.md";
+    /// Control prompt: the action string id of the control's definition, which the HUD's press-to-use prompt shows.
+    CONTROL_PROMPT @ 0x0011_ba10: [fn(object: eax) -> eax ret 0]; "docs/engine/sim-objects/devices.md";
     /// Device pose: slot `+6c` of `devi`; evaluates the channels at body `+18c` and `+1ac`.
     DEVICE_POSE @ 0x0010_7000: [fn(object: stack 0, a: stack 1, b: stack 2, c: stack 3) ret 16], Hot; "docs/engine/sim-objects/object-update.md";
     /// Projectile update: slot `+40` of `proj`; calls the projectile step `0xf8eb0`.
