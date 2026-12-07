@@ -5,7 +5,7 @@ use tags::defs::EXTENSION_SIGNATURE;
 use tags::repo::TagKey;
 
 use super::*;
-use crate::objects::{CONTROL_TYPE, CRATE_TYPE, Header, MACHINE_TYPE, TERMINAL_TYPE, device_root, halo2_object_type, object_root};
+use crate::objects::{CONTROL_TYPE, CRATE_TYPE, Header, MACHINE_TYPE, TERMINAL_TYPE, device_root, device_root_with, halo2_object_type, object_root};
 
 fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([b[at], b[at + 1]])
