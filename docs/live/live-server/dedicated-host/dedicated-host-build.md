@@ -129,14 +129,14 @@ through the script. Set `H2_LINUX_SYSROOT` to the bookworm amd64 sysroot
 and `H2_BIN` to a Mac `h2` from this checkout if it is already installed.
 
 ```sh
-deploy/host/build.sh --module "$H2_DISC" --coverage "$H2_HOST_COVERAGE"
+ship/deploy/host/build.sh --module "$H2_DISC" --coverage "$H2_HOST_COVERAGE"
 ```
 
 Without `--coverage`, the script reads `H2_HOST_COVERAGE`, then
-`deploy/host/host-coverage.txt` (ignored by Git), and stages the full
+`ship/deploy/host/host-coverage.txt` (ignored by Git), and stages the full
 module only when neither is set. `--module` stages only the module, in
-`deploy/host/stage/image/`; `--h2` stages only the Linux `h2`, in
-`deploy/host/stage/h2`, from public code and with no disc; with neither
+`ship/deploy/host/stage/image/`; `--h2` stages only the Linux `h2`, in
+`ship/deploy/host/stage/h2`, from public code and with no disc; with neither
 the script stages both. The module goes into the private host-data
 bundle ([The game module](#the-game-module)); the image holds `h2` alone.
 
@@ -152,7 +152,7 @@ The stage strips both ELF files, and the
 scratch image copies the ELF loader and runtime libraries, certificate
 bundle and small entrypoint shell from bookworm.
 
-[Build and package the image](../../../../deploy/host/README.md). Build the
+[Build and package the image](../../../../ship/deploy/host/README.md). Build the
 module with the code-generation settings the container runs with: it
 sets no `H2_OPT`, so leave `H2_OPT` unset for a deployed module, or pass
 the same value to the container. `h2 serve --system-link --host-light`
@@ -198,8 +198,8 @@ refuses to start until the owner refreshes the module:
 
 ```sh
 git checkout <the revision CI deployed>
-deploy/host/build.sh --module "$H2_DISC" --coverage "$H2_HOST_COVERAGE"
-h2 host bundle --disc "$H2_DISC" --image deploy/host/stage/image \
+ship/deploy/host/build.sh --module "$H2_DISC" --coverage "$H2_HOST_COVERAGE"
+h2 host bundle --disc "$H2_DISC" --image ship/deploy/host/stage/image \
   --sim-stores "$stores" --out "$bundle" --force
 ```
 
@@ -235,8 +235,8 @@ H2_OPT=2 H2_SIM_STORE_RECORD="$reads" h2 sim batch "$corpus" \
   --data "$H2_DATA" --parallel 1 --pace unpaced
 h2 sim store build all --disc "$H2_DISC" --out "$stores" --reads "$reads"
 h2 host bundle --disc "$H2_DISC" --sim-stores "$stores" \
-  --image deploy/host/stage/image --out "$bundle"
-wc -c "$bundle/host-data.tar.zst" deploy/host/stage/image/libh2game.so
+  --image ship/deploy/host/stage/image --out "$bundle"
+wc -c "$bundle/host-data.tar.zst" ship/deploy/host/stage/image/libh2game.so
 ```
 
 Both human and sim leases activate the stores listed in the provisioned
@@ -510,4 +510,4 @@ agent-proto entries, `dh-lobby`):
 - The target triple is `x86_64-unknown-linux-gnu`.
 - The game module is an ELF shared object loaded the way the macOS dylib is.
 - The `h2` binary builds with `--no-default-features --features host` on Linux. It leaves out window, Metal, AVFoundation, input devices and app icons.
-- The container image is `deploy/host/Dockerfile` for `linux/amd64`: a scratch rootfs with bookworm libraries and `h2`, and no module or game data. The module comes with the bundle (contract 7).
+- The container image is `ship/deploy/host/Dockerfile` for `linux/amd64`: a scratch rootfs with bookworm libraries and `h2`, and no module or game data. The module comes with the bundle (contract 7).

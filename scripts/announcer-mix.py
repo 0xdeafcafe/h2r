@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Match announcer WAVs to the retail announcer mix (art/announcer/README.md).
+"""Match announcer WAVs to the retail announcer mix (content/announcer/README.md).
 
 Usage: python3 -I scripts/announcer-mix.py RETAIL_DIR SOURCE_DIR OUT_DIR
 RETAIL_DIR holds retail lines exported from your own disc with `h2 sound`;

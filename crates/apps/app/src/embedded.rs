@@ -1,5 +1,5 @@
 //! The shell for a native host that owns the window and the run loop
-//! (the tvOS and iOS apps, platform/tvos and platform/ios; docs/apps/h2host/tvos.md,
+//! (the tvOS and iOS apps, ship/platform/tvos and ship/platform/ios; docs/apps/h2host/tvos.md,
 //! docs/apps/h2host/ios.md; later the UWP app for Xbox, docs/apps/app/windows.md), in place
 //! of winit's.
 //!

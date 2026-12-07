@@ -1,10 +1,10 @@
 # Apple TV (tvOS)
 
 Status: Partly built. A spike: the app boots to the menu and plays the bundled levels slowly ("Known gaps").
-Code: `platform/tvos/`, `crates/apps/h2host`, `crates/platform/input/src/backend/game_controller/remote.rs`. Tests: in `remote.rs`.
+Code: `ship/platform/tvos/`, `crates/apps/h2host`, `crates/platform/input/src/backend/game_controller/remote.rs`. Tests: in `remote.rs`.
 Switch: `H2_EMIT_TARGET=tvos` and the build variables, see [switches.md](../../runtime/switches.md).
 
-The game runs on an Apple TV as an app built from `platform/tvos/`. It is a
+The game runs on an Apple TV as an app built from `ship/platform/tvos/`. It is a
 spike: expect a few frames a second, and only the menu, The Heretic and
 Zanzibar on board. It needs a real Apple TV (arm64, tvOS 17 or later); there
 is no simulator build.
@@ -17,11 +17,11 @@ is no simulator build.
 | `h2game.framework` | the generated module (`libh2game.dylib` built for `arm64-apple-tvos17.0`), embedded and signed by Xcode, loaded with `dlopen` as on the Mac | `boot::build` with `H2_EMIT_TARGET=tvos` (`crates/apps/h2host/examples/pack.rs --platform tvos`) |
 | `disc/` | the disc files the app needs, as a directory (`vfs::DirDiscBackend` serves it as D:) | `pack` (`h2host::layout::DISC_FILES`) |
 | `bootcache/` | the XBE's analysis, copied to Caches on first launch so the fallback interpreter need not redo it | `pack` |
-| `platform/tvos/H2TV` | a UIKit host: a `GCEventViewController` whose view is a `CAMetalLayer`; a 30 Hz `CADisplayLink` calls `h2host_redraw` | Xcode |
-| `H2TV/Assets.xcassets` | the app icon and Top Shelf images: `App Icon & Top Shelf Image.brandassets`, with the layered App Icon (400x240 @1x/@2x) and App Store (1280x768) stacks, Front, Middle and Back, and Top Shelf Image and Top Shelf Image Wide at @1x/@2x ([art/app-icon](../../../art/app-icon/README.md)) | Xcode (actool), named by `ASSETCATALOG_COMPILER_APPICON_NAME` in `project.yml` |
+| `ship/platform/tvos/H2TV` | a UIKit host: a `GCEventViewController` whose view is a `CAMetalLayer`; a 30 Hz `CADisplayLink` calls `h2host_redraw` | Xcode |
+| `H2TV/Assets.xcassets` | the app icon and Top Shelf images: `App Icon & Top Shelf Image.brandassets`, with the layered App Icon (400x240 @1x/@2x) and App Store (1280x768) stacks, Front, Middle and Back, and Top Shelf Image and Top Shelf Image Wide at @1x/@2x ([content/app-icon](../../../content/app-icon/README.md)) | Xcode (actool), named by `ASSETCATALOG_COMPILER_APPICON_NAME` in `project.yml` |
 
 winit has no tvOS backend, so the Swift host owns the window and hands the
-layer to Rust (`platform/apple/h2host.h`, shared with iOS); wgpu renders into it through Metal. On tvOS
+layer to Rust (`ship/platform/apple/h2host.h`, shared with iOS); wgpu renders into it through Metal. On tvOS
 `app::run` and the winit shell are compiled out; the frame handoff, compositor,
 pacing and guest thread are the same as `h2 play`'s.
 
@@ -35,14 +35,14 @@ space, so saves can disappear. The pipeline cache goes to
 You need Xcode with the tvOS SDK, the Rust toolchain the repository pins with
 its `rust-src` component (`rustup component add rust-src`; Homebrew's `rust`
 ships it), and the disc image. `aarch64-apple-tvos` is a tier 3 Rust target:
-`build.sh` (a wrapper for `platform/apple/build.sh tvos`) builds `std` from source with `-Zbuild-std` and
+`build.sh` (a wrapper for `ship/platform/apple/build.sh tvos`) builds `std` from source with `-Zbuild-std` and
 `RUSTC_BOOTSTRAP=1`, on the pinned compiler. The Mac build is unaffected.
 
 ```sh
-platform/tvos/build.sh /abs/path/to/disc/halo2.iso
+ship/platform/tvos/build.sh /abs/path/to/disc/halo2.iso
 ```
 
-This fills `platform/tvos/build/` (not committed):
+This fills `ship/platform/tvos/build/` (not committed):
 
 - `libh2host.a` (about 70 MB);
 - `h2game.framework`, about 345 MB (the lift, emit and clang of the whole
@@ -60,13 +60,13 @@ refuses a stale one at start-up, with a message on screen. Leave `H2_FASTMEM`,
 computes the stamp with their defaults, and `pack` refuses to run with any set.
 
 `H2TV.xcodeproj` is generated from `project.yml` by `xcodegen generate` (in
-`platform/tvos`); both are committed, so only Xcode is needed to build.
+`ship/platform/tvos`); both are committed, so only Xcode is needed to build.
 Regenerate it after adding or removing files under `H2TV` (xcodegen needs
 `build/disc` and `build/bootcache` to exist, even empty).
 
 ## Signing and installing
 
-Signing is automatic. Set your team once, in `platform/tvos/Local.xcconfig`
+Signing is automatic. Set your team once, in `ship/platform/tvos/Local.xcconfig`
 (not committed; `Config.xcconfig` includes it):
 
 ```
@@ -90,14 +90,14 @@ Your team id is in Xcode (Settings, Accounts, the team) or in
 
 ### Install from Xcode
 
-Open `platform/tvos/H2TV.xcodeproj`, pick the Apple TV as the run
+Open `ship/platform/tvos/H2TV.xcodeproj`, pick the Apple TV as the run
 destination, and Run. The first time, Xcode registers the device and makes the
 provisioning profile.
 
 ### Install from the command line
 
 ```sh
-cd platform/tvos
+cd ship/platform/tvos
 xcodebuild -project H2TV.xcodeproj -scheme H2TV -configuration Release \
   -destination 'platform=tvOS,name=Living Room' \
   -allowProvisioningUpdates -derivedDataPath DerivedData build
@@ -137,7 +137,7 @@ was (`--icons remote` / `H2_ICONS=remote` fixes it; docs/platform/input/button-i
 
 When the game's virtual keyboard has a field open (a gamertag, a variant
 name), the app makes an invisible `UIKeyInput` view
-(`platform/apple/GameKeyInput.swift`) first responder, which brings up the
+(`ship/platform/apple/GameKeyInput.swift`) first responder, which brings up the
 system keyboard, and turns controller interaction on so the remote drives
 it. What is typed goes into the game's field through the same path as the
 Mac's typing (docs/platform/input/host-keyboard.md); Done submits, Back on the game's own

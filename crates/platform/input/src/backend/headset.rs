@@ -30,7 +30,7 @@ use crate::host::{HostButton, HostPad, HostPadId, HostPadState};
 use crate::layouts::{Action, Button, Layout};
 
 /// The bit layout of `pad.b` and `pad.edge` (one bit per Touch button;
-/// the headset app packs them, `platform/quest/app/src/main/cpp/h2quest.h`).
+/// the headset app packs them, `ship/platform/quest/app/src/main/cpp/h2quest.h`).
 pub mod bit {
     /// Right A: jump.
     pub const A: u16 = 1;
@@ -120,7 +120,7 @@ pub fn bindings_table() -> String {
 }
 
 /// One Touch input followed from the headset to the pad bit: the OpenXR
-/// binding and read in `platform/quest/app/src/main/cpp/xr.c`, the line in
+/// binding and read in `ship/platform/quest/app/src/main/cpp/xr.c`, the line in
 /// `pose.c` that sets the bit, the `PAD_*` name in `pose.h`, and the bit the
 /// host decodes. A test reads those files for each row.
 pub struct Wire {
@@ -781,7 +781,7 @@ mod tests {
     /// Each Touch input, from the OpenXR binding to the bit the host decodes.
     #[test]
     fn each_touch_input_reaches_the_bit_the_host_decodes() {
-        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../platform/quest/app/src/main/cpp/");
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../ship/platform/quest/app/src/main/cpp/");
         let read = |f: &str| std::fs::read_to_string(format!("{dir}{f}")).unwrap();
         let (xr, pose_c, pose_h) = (read("xr.c"), read("pose.c"), read("pose.h"));
         let squash = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");

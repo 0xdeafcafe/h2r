@@ -1,11 +1,11 @@
 //! Lists the functions the given binaries import that the app-container
 //! umbrella libraries do not export and the console is not known to have
 //! (`uwp_host::imports`, `PROVEN_ON_CONSOLE`;
-//! platform/xbox/build.sh):
+//! ship/platform/xbox/build.sh):
 //!
 //!     cargo run -p uwp-host --example apicheck -- <OneCoreUAP.lib>... -- <h2uwp.exe> <h2game.dll>...
 //!
-//! Runs `llvm-nm` and `llvm-readobj` from `H2_LLVM` (platform/windows/env.sh)
+//! Runs `llvm-nm` and `llvm-readobj` from `H2_LLVM` (ship/platform/windows/env.sh)
 //! or `PATH`. Exits 1 when anything is outside.
 
 use std::collections::BTreeSet;

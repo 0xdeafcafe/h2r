@@ -360,14 +360,14 @@ fn check_module(xbe: &[u8], image: &Path, source: &str) -> Result<()> {
     }
     ensure!(
         plan.dylib.is_file(),
-        "{source} has no game module at {}; build it with deploy/host/build.sh --module \
+        "{source} has no game module at {}; build it with ship/deploy/host/build.sh --module \
          and bundle it (docs/live/live-server/dedicated-host/dedicated-host-build.md#the-game-module)",
         plan.dylib.display()
     );
     bail!(
         "the game module from {source} ({}) was not built for this h2 and this disc: \
          its stamp {} is not the one this h2 runs; rebuild the module with this revision \
-         (deploy/host/build.sh --module) and bundle it again \
+         (ship/deploy/host/build.sh --module) and bundle it again \
          (docs/live/live-server/dedicated-host/dedicated-host-build.md#the-game-module)",
         plan.dylib.display(),
         recomp::stamp_path(&plan.dylib).display()

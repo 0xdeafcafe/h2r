@@ -1,7 +1,7 @@
 # Linux x86-64 desktop and game module
 
 Status: Built. A reference for the Linux desktop `h2 play`, the Linux x86-64 module and the headless host build.
-Code: `crates/recompiler/emit/src/compile.rs` (`Arch::X86_64Linux`, `linux_target_args`), `crates/platform/gfx/src/context.rs` (`instance`), `crates/formats/host-dirs/src/lib.rs` (`Convention::Xdg`), `deploy/host/build.sh`.
+Code: `crates/recompiler/emit/src/compile.rs` (`Arch::X86_64Linux`, `linux_target_args`), `crates/platform/gfx/src/context.rs` (`instance`), `crates/formats/host-dirs/src/lib.rs` (`Convention::Xdg`), `ship/deploy/host/build.sh`.
 Switch: `H2_LINUX_SYSROOT`, `H2_OPT`, `WGPU_BACKEND`, see [switches.md](../../runtime/switches.md).
 
 The desktop game and the dedicated host run an ELF64 shared object,

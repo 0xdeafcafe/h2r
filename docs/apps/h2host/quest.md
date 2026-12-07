@@ -1,8 +1,8 @@
 # Meta Quest 3 (native, Android)
 
-Status: Design. Nothing here is built; the streamed viewer (`platform/quest/`, [vr-head-look.md](../../extensions/game/vr-head-look.md)) is what runs on the headset today.
-Code: planned in `crates/apps/app/src/xr.rs`, `crates/apps/quest-host`, `platform/quest/app/src/main/cpp/xr_vk.c`; the emit target in `crates/recompiler/emit/src/compile.rs`. Tests: none yet.
-Switch: `H2_EMIT_TARGET=android` (planned), and `platform/quest/build.sh --native` (planned), see [switches.md](../../runtime/switches.md) once built.
+Status: Design. Nothing here is built; the streamed viewer (`ship/platform/quest/`, [vr-head-look.md](../../extensions/game/vr-head-look.md)) is what runs on the headset today.
+Code: planned in `crates/apps/app/src/xr.rs`, `crates/apps/quest-host`, `ship/platform/quest/app/src/main/cpp/xr_vk.c`; the emit target in `crates/recompiler/emit/src/compile.rs`. Tests: none yet.
+Switch: `H2_EMIT_TARGET=android` (planned), and `ship/platform/quest/build.sh --native` (planned), see [switches.md](../../runtime/switches.md) once built.
 
 The Quest app becomes Halo 2 itself: the runtime, the native renderer on
 wgpu/Vulkan and the clang-tier game module, built for
@@ -36,8 +36,8 @@ streamed one from the pose onwards (`head_pose_server::apply_immersive`,
 | Piece | Built by | Precedent |
 | --- | --- | --- |
 | `libh2game.so` | `boot::build` with `H2_EMIT_TARGET=android`: the same lift and C emission, compiled by the NDK's clang for `aarch64-linux-android32` against the NDK sysroot | the Linux module ([linux.md](../app/linux.md)); `Arch::X86_64Linux` in `compile.rs:219-220`, its `--sysroot` in `linux_target_args` (`compile.rs:411-418`) |
-| `libh2quest.so` | `cargo build -p quest-host --target aarch64-linux-android --release`, the NDK clang as linker | `platform/apple/build.sh:71-77` (cross target dir, `-Zbuild-std` when no prebuilt std) |
-| the APK | `platform/quest/build.sh --native`: CMake + ninja for the C side, aapt2, zipalign, apksigner, both `.so` files and the OpenXR loader under `lib/arm64-v8a` | `platform/quest/build.sh` (the streamed APK, unchanged) |
+| `libh2quest.so` | `cargo build -p quest-host --target aarch64-linux-android --release`, the NDK clang as linker | `ship/platform/apple/build.sh:71-77` (cross target dir, `-Zbuild-std` when no prebuilt std) |
+| the APK | `ship/platform/quest/build.sh --native`: CMake + ninja for the C side, aapt2, zipalign, apksigner, both `.so` files and the OpenXR loader under `lib/arm64-v8a` | `ship/platform/quest/build.sh` (the streamed APK, unchanged) |
 | the disc and boot cache | `pack --platform quest` (`crates/apps/h2host/examples/pack.rs`), then `adb push` | `pack --platform tvos` |
 
 ### The emit target
@@ -48,7 +48,7 @@ streamed one from the pose onwards (`head_pose_server::apply_immersive`,
 | Method | `Arm64Android` |
 | --- | --- |
 | `name` | `arm64-android` |
-| `triple` | `aarch64-linux-android32` (API 32, the streamed app's `ANDROID_PLATFORM`, `platform/quest/build.sh:36`) |
+| `triple` | `aarch64-linux-android32` (API 32, the streamed app's `ANDROID_PLATFORM`, `ship/platform/quest/build.sh:36`) |
 | `target_args` | `-target` and `--sysroot=$ANDROID_NDK/toolchains/llvm/prebuilt/darwin-x86_64/sysroot` (a new `H2_ANDROID_NDK`, beside `H2_LINUX_SYSROOT` at `compile.rs:281`) |
 | `module_file_name` | `libh2game.so` (`compile.rs:302-308`) |
 | `install_name` | the SONAME, as Linux (`compile.rs:355`) |
@@ -67,7 +67,7 @@ Apple's clang has no Android target headers.
 this machine's pinned toolchain (`rust-toolchain.toml`, 1.98.1) has only
 `aarch64-apple-darwin` installed. Either add the target's std, or build it
 with `-Zbuild-std` and `RUSTC_BOOTSTRAP=1` as the Apple build does
-(`platform/apple/build.sh:71-77`). The linker is
+(`ship/platform/apple/build.sh:71-77`). The linker is
 `$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android32-clang`
 (`CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER`).
 
@@ -183,11 +183,11 @@ second package id (`com.h2recomp.quest.game`), so both install side by side.
 The planned user steps (nothing here is built yet):
 
 ```sh
-platform/quest/build.sh --native /abs/path/halo2.iso   # APK + pack
-adb install -r platform/quest/app/build/native/h2quest-game.apk
+ship/platform/quest/build.sh --native /abs/path/halo2.iso   # APK + pack
+adb install -r ship/platform/quest/app/build/native/h2quest-game.apk
 adb shell mkdir -p /sdcard/Android/data/com.h2recomp.quest.game/files
-adb push platform/quest/build/disc /sdcard/Android/data/com.h2recomp.quest.game/files/
-adb push platform/quest/build/bootcache /sdcard/Android/data/com.h2recomp.quest.game/files/
+adb push ship/platform/quest/build/disc /sdcard/Android/data/com.h2recomp.quest.game/files/
+adb push ship/platform/quest/build/bootcache /sdcard/Android/data/com.h2recomp.quest.game/files/
 adb logcat -s h2quest h2game
 ```
 
@@ -212,7 +212,7 @@ Each stage is one lane, with what boots at its end.
 | Stage | Files | Ends with |
 | --- | --- | --- |
 | **Q1 target plumbing** | `crates/recompiler/emit/src/compile.rs` (`Arm64Android`), `crates/apps/boot` (stamp), `crates/apps/cli/tests/emit_options.rs`; the gates in the table above (`live-hle/src/host.rs`, `hostfault/src/unix.rs`, `app/src/lib.rs`, input features) | `cargo check --target aarch64-linux-android -p boot` clean; `H2_EMIT_TARGET=android h2 build` writes an ELF `libh2game.so` |
-| **Q2 hello APK** | new `crates/apps/quest-host` (cdylib `libh2quest.so`, `h2quest_*` C ABI, `__android_log_write`), `platform/quest/app/src/main/cpp/h2quest_native.h`, `platform/quest/build.sh --native`, a second manifest (package `com.h2recomp.quest.game`, `hasCode=false`) | the headset logs the adapter's name, features, limits and memory class from Rust |
+| **Q2 hello APK** | new `crates/apps/quest-host` (cdylib `libh2quest.so`, `h2quest_*` C ABI, `__android_log_write`), `ship/platform/quest/app/src/main/cpp/h2quest_native.h`, `ship/platform/quest/build.sh --native`, a second manifest (package `com.h2recomp.quest.game`, `hasCode=false`) | the headset logs the adapter's name, features, limits and memory class from Rust |
 | **Q3 a frame** | `xr.c` split into `xr.c` + `xr_gl.c` + `xr_vk.c`; `GfxContext::from_vulkan` (`crates/platform/gfx/src/context.rs`); swapchain images as wgpu textures | wgpu clears both eyes to a colour; the streamed APK still builds and plays |
 | **Q4 the game on screen** | `crates/apps/app/src/xr.rs` (`XrRing`, the shell: `GuestHost`, frame owner, `Presenter::xr` in `crates/platform/gfx/src/presenter.rs`); `h2host::Layout::for_android`; `pack --platform quest`; the module in the APK | the main menu in both eyes, from the pushed disc |
 | **Q5 play** | `h2quest_sample` into `apply_immersive`; rumble out; cpal on AAudio | The Heretic plays with the Touch controllers, with sound; the tick's rate logged |

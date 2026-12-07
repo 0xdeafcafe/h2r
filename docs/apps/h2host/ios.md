@@ -1,10 +1,10 @@
 # iPhone and iPad (iOS)
 
 Status: Built. A guide to the iPhone and iPad app; touch, speed and older devices are under "Known gaps".
-Code: `platform/ios/`, `crates/apps/h2host`, `crates/platform/input/src/touch.rs`. Tests: `crates/platform/input/src/touch_tests.rs`.
+Code: `ship/platform/ios/`, `crates/apps/h2host`, `crates/platform/input/src/touch.rs`. Tests: `crates/platform/input/src/touch_tests.rs`.
 Switch: `H2_TOUCH_LOOK_ACCEL`, `H2_TOUCH_AUTO_FIRE`, `H2_ICONS`, see [switches.md](../../runtime/switches.md).
 
-The game runs on an iPhone or iPad as an app built from `platform/ios/`. It is
+The game runs on an iPhone or iPad as an app built from `ship/platform/ios/`. It is
 the tvOS app's sibling ([tvos.md](tvos.md)): the same Rust runtime, game
 module build and trimmed disc, with a UIKit host for touch. It needs a real
 device (arm64, iOS 17 or later); there is no simulator build. Horizontal orientation only.
@@ -16,9 +16,9 @@ device (arm64, iOS 17 or later); there is no simulator build. Horizontal orienta
 | `crates/apps/h2host` | the runtime as a static library (`libh2host.a`), shared with tvOS: `boot::run_hosted` inside `app::embedded::Embedded` | `cargo build -Zbuild-std --target aarch64-apple-ios` |
 | `h2game.framework` | the generated module built for `arm64-apple-ios17.0`, embedded and signed by Xcode, loaded with `dlopen` | `boot::build` with `H2_EMIT_TARGET=ios` (`crates/apps/h2host/examples/pack.rs --platform ios`) |
 | `disc/`, `bootcache/` | the same disc subset and analysis as tvOS (`h2host::layout::DISC_FILES`) | `pack` |
-| `platform/ios/H2iOS` | a UIKit host: a view controller whose view is a `CAMetalLayer`, a 30 Hz `CADisplayLink`, the on-screen controls and the keyboard | Xcode |
-| `H2iOS/Assets.xcassets` | the app icon: `AppIcon.appiconset`, one 1024 universal image with dark and tinted appearances (iOS 18 and later use them; 17 shows the default) ([art/app-icon](../../../art/app-icon/README.md)) | Xcode (actool), named by `ASSETCATALOG_COMPILER_APPICON_NAME` in `project.yml` |
-| `platform/apple` | what both apps share: the C API (`h2host.h`), the keyboard view (`GameKeyInput.swift`) and `build.sh` | |
+| `ship/platform/ios/H2iOS` | a UIKit host: a view controller whose view is a `CAMetalLayer`, a 30 Hz `CADisplayLink`, the on-screen controls and the keyboard | Xcode |
+| `H2iOS/Assets.xcassets` | the app icon: `AppIcon.appiconset`, one 1024 universal image with dark and tinted appearances (iOS 18 and later use them; 17 shows the default) ([content/app-icon](../../../content/app-icon/README.md)) | Xcode (actool), named by `ASSETCATALOG_COMPILER_APPICON_NAME` in `project.yml` |
+| `ship/platform/apple` | what both apps share: the C API (`h2host.h`), the keyboard view (`GameKeyInput.swift`) and `build.sh` | |
 
 As on tvOS, the winit shell is compiled out and the Swift host hands its layer
 to Rust. The app uses the scene lifecycle (tvOS 27 refuses to launch without
@@ -36,7 +36,7 @@ the Mac. The button prompts follow the pad's type (`H2_ICONS=auto`;
 docs/platform/input/button-icons.md).
 
 **Touch.** With no controller connected, the app draws its own touch
-controls (`platform/ios/H2iOS/TouchControls.swift`), plain shapes in the
+controls (`ship/platform/ios/H2iOS/TouchControls.swift`), plain shapes in the
 layout below. They draw stick clicks (crouch and zoom), a d-pad beside the
 left stick, and Menu and Options, which Apple's `GCVirtualController` does
 not offer. Touch fire reaches player one as a full right trigger, as
@@ -186,26 +186,26 @@ image. `build.sh` builds `std` from source with `-Zbuild-std` and
 `RUSTC_BOOTSTRAP=1`, as for tvOS.
 
 ```sh
-platform/ios/build.sh /abs/path/to/disc/halo2.iso
+ship/platform/ios/build.sh /abs/path/to/disc/halo2.iso
 ```
 
-This fills `platform/ios/build/` (not committed): `libh2host.a`,
+This fills `ship/platform/ios/build/` (not committed): `libh2host.a`,
 `h2game.framework` (the full lift, emit and clang for iOS, about 15 minutes;
 the C and objects stay in `$TMPDIR/h2ios-gen`), `disc/` and `bootcache/`.
 `--no-module` keeps an existing framework; rebuild it whenever the generator,
 the runtime ABI or `Cargo.lock` changes (the app checks the stamp, which names
 `arm64-apple-ios17.0`, and refuses a stale module). If you already have the
 tvOS `build/disc`, clone it first to skip the extraction:
-`cp -cR platform/tvos/build/disc platform/ios/build/disc`.
+`cp -cR ship/platform/tvos/build/disc ship/platform/ios/build/disc`.
 
 `H2iOS.xcodeproj` is generated from `project.yml` with `xcodegen generate` (in
-`platform/ios`); both are committed. Regenerate it after adding or removing
+`ship/platform/ios`); both are committed. Regenerate it after adding or removing
 files under `H2iOS` (xcodegen needs `build/disc` and `build/bootcache` to
 exist, even empty).
 
 ## Signing and installing
 
-Put your team in `platform/ios/Local.xcconfig` (not committed):
+Put your team in `ship/platform/ios/Local.xcconfig` (not committed):
 
 ```
 DEVELOPMENT_TEAM = ABCDE12345
@@ -217,7 +217,7 @@ The bundle id is `red.forbes.h2recomp.ios`; override
 Connect the iPhone or iPad by cable once (or pair it in Xcode's Devices and
 Simulators window), trust the Mac, and turn on Developer Mode on the device
 (Settings > Privacy & Security > Developer Mode). `xcrun devicectl list
-devices` should then show it as available. Then, from `platform/ios`:
+devices` should then show it as available. Then, from `ship/platform/ios`:
 
 ```sh
 xcodebuild -project H2iOS.xcodeproj -scheme H2iOS -configuration Release \
@@ -237,9 +237,9 @@ Management).
 
 [The iOS workflow](../../../.github/workflows/ios.yml) runs on `macos-latest`
 for pushes to `master`, pull requests and manual dispatches. It builds
-`libh2host.a` for `aarch64-apple-ios` as `platform/apple/build.sh` does
+`libh2host.a` for `aarch64-apple-ios` as `ship/platform/apple/build.sh` does
 (`-Zbuild-std` on the pinned compiler) and type-checks the Swift host
-(`platform/ios/H2iOS` and `platform/apple/GameKeyInput.swift`) against the
+(`ship/platform/ios/H2iOS` and `ship/platform/apple/GameKeyInput.swift`) against the
 iOS SDK and `h2host.h`. It does not build the app: `h2game.framework`,
 `disc/` and `bootcache/` come from the disc, which CI never has, and
 nothing is signed.

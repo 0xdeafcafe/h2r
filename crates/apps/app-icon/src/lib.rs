@@ -1,10 +1,10 @@
-//! The app icon where there is no bundle to carry it (art/app-icon).
+//! The app icon where there is no bundle to carry it (content/app-icon).
 //!
 //! `h2 play` and `h2-editor` run as bare executables, so macOS has no
 //! `.icns` to show; [`set_dock_icon`] gives the running app the plated Mac
 //! icon instead.
 
-/// The Mac icon, plate drawn in: art/app-icon's macos/AppIcon-512.png.
+/// The Mac icon, plate drawn in: content/app-icon's macos/AppIcon-512.png.
 pub const DOCK_PNG: &[u8] = include_bytes!("../assets/AppIcon-512.png");
 
 /// Straight RGBA8, row by row.

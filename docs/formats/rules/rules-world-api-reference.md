@@ -398,7 +398,7 @@ in the loaded map's file and is refused the same way. A host that runs a
 film makes the same sounds.
 
 A sound whose path starts `announcer/` is one of the announcer's clips
-(`art/announcer/<clip>.wav`, [audio.md](../../platform/audio/audio.md#our-medals-announcer-lines)),
+(`content/announcer/<clip>.wav`, [audio.md](../../platform/audio/audio.md#our-medals-announcer-lines)),
 not a tag of the map. The start gate's census skips it
 (`rules::labels::ANNOUNCER`), and each machine with a local player in the
 audience, dead or alive, joins it to the announcer's queue

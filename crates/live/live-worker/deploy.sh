@@ -46,8 +46,8 @@
 #
 # Host image: the containers run registry.cloudflare.com/<account>/h2-live-host
 # tagged with a hash of what the Dockerfile copies (the Dockerfile, the
-# entrypoint and the Linux h2 that deploy/host/build.sh --h2 stages in
-# deploy/host/stage/h2; CI stages it on every run). A tag the registry
+# entrypoint and the Linux h2 that ship/deploy/host/build.sh --h2 stages in
+# ship/deploy/host/stage/h2; CI stages it on every run). A tag the registry
 # already holds is deployed as it is, without Docker; a new one is built and
 # pushed first, which needs Docker running (colima start locally); a build is
 # also tagged with the git sha, and both tags are printed. The image
@@ -352,12 +352,12 @@ case "$who" in
 esac
 printf '%s\n' "$who" | grep -E "logged in|Account Name|Account ID|email" || true
 
-# The host image, by content. The staged Linux h2 (deploy/host/build.sh --h2)
+# The host image, by content. The staged Linux h2 (ship/deploy/host/build.sh --h2)
 # and the files beside it are hashed into the tag: the registry's copy is
 # deployed when it has the tag, otherwise it is built and pushed (the one
 # step that needs Docker).
 if [ "$hosts_on" = 1 ]; then
-    host_dir="$repo/deploy/host"
+    host_dir="$repo/ship/deploy/host"
     account=${CLOUDFLARE_ACCOUNT_ID:-}
     if [ -z "$account" ]; then
         ids=$(printf '%s\n' "$who" | grep -owE '[0-9a-f]{32}' | sort -u)
@@ -374,7 +374,7 @@ sys.exit(0 if any(i.get("name") == "h2-live-host" and tag in i.get("tags", []) f
 ' "$1"
     }
     [ -x "$host_dir/stage/h2" ] ||
-        die "no staged Linux h2 (deploy/host/stage/h2): run deploy/host/build.sh --h2, or deploy with --no-hosts"
+        die "no staged Linux h2 (ship/deploy/host/stage/h2): run ship/deploy/host/build.sh --h2, or deploy with --no-hosts"
     host_tag=$(cd "$host_dir" && shasum -a 256 Dockerfile entrypoint.sh stage/h2 |
         shasum -a 256 | cut -c1-16)
     step "host image: h2-live-host:$host_tag (content tag), from the staged h2 of commit $git_sha"

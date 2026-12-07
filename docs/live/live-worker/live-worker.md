@@ -295,8 +295,8 @@ meet the default scheduling policy's 3 GiB per vCPU minimum.
 [Custom instance constraints](https://developers.cloudflare.com/changelog/post/2026-09-29-remove-disk-to-memory-ratio/)
 
 Both applications run one image from the account's Cloudflare registry,
-`h2-live-host`, tagged with a hash of what `deploy/host/Dockerfile`
-copies: the Dockerfile, the entrypoint and the binaries `deploy/host/build.sh` stages.
+`h2-live-host`, tagged with a hash of what `ship/deploy/host/Dockerfile`
+copies: the Dockerfile, the entrypoint and the binaries `ship/deploy/host/build.sh` stages.
 `crates/live/live-worker/deploy.sh` computes the tag and checks the
 registry. A tag the registry holds is deployed as it is, so a deploy
 needs Docker only when the host binaries change; then it builds and
@@ -361,12 +361,12 @@ inactivity timeout on wake so bot-only matches can run while the room is
 quiet. The game supervisor and Live reaper measure match idle time.
 [Container lifecycle API](https://developers.cloudflare.com/containers/api/durable-object-container/)
 
-Before deploying, stage the Linux `h2` in `deploy/host/stage/h2`
-(`deploy/host/build.sh --h2`; CI does this on every run). Wrangler uses
-`deploy/host/` as the build context and uploads the resulting image to
+Before deploying, stage the Linux `h2` in `ship/deploy/host/stage/h2`
+(`ship/deploy/host/build.sh --h2`; CI does this on every run). Wrangler uses
+`ship/deploy/host/` as the build context and uploads the resulting image to
 the account's registry. The image holds public code only; hosts take the
 game module from the private host-data bundle.
-[Preparing the host image](../../../deploy/host/README.md) · [The game module](../live-server/dedicated-host/dedicated-host-build.md#the-game-module)
+[Preparing the host image](../../../ship/deploy/host/README.md) · [The game module](../live-server/dedicated-host/dedicated-host-build.md#the-game-module)
 
 In staging, exercise both sizes with a private bundle. Check
 that the host registers, a rostered client can exchange binary datagrams,

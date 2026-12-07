@@ -49,8 +49,8 @@ passes this config to Wrangler and removes its temporary copy on exit.
 4. **Sign-in.** `wrangler whoami`; if you are not signed in, it stops and
    says to run `bunx wrangler@4 login`.
 5. **Host image.** The tag is a hash of the Dockerfile, the entrypoint
-   and the Linux `h2` that `deploy/host/build.sh --h2` stages in
-   `deploy/host/stage/h2`. A tag the registry lacks is built and pushed
+   and the Linux `h2` that `ship/deploy/host/build.sh --h2` stages in
+   `ship/deploy/host/stage/h2`. A tag the registry lacks is built and pushed
    (this needs Docker; without it the script stops and says so). Without
    a staged `h2` the script stops and says to stage one or pass
    `--no-hosts`. Skipped when the environment's lease cap is zero.
@@ -151,7 +151,7 @@ and four build jobs run in parallel before the deploy job:
 
 | Job | Builds | Artifact | The deploy job puts it in |
 |---|---|---|---|
-| `linux-h2` | Rust from `rust-toolchain.toml`, Zig and cargo-zigbuild, then `deploy/host/build.sh --h2` | `linux-h2` | `deploy/host/stage/h2`, marked executable again |
+| `linux-h2` | Rust from `rust-toolchain.toml`, Zig and cargo-zigbuild, then `ship/deploy/host/build.sh --h2` | `linux-h2` | `ship/deploy/host/stage/h2`, marked executable again |
 | `web (h2-web)` | `bun run wasm` | `web-h2-web` | `web/public/halo2/h2-web.wasm` |
 | `web (game)` | `scripts/game-web.sh` (wasm-bindgen 0.2.130) | `web-game` | `web/public/halo2/game/` |
 | `web (studio)` | `scripts/studio-web.sh` (wasm-bindgen 0.2.130, Emscripten 7.0.1) | `web-studio` | `web/public/halo2/studio/` |

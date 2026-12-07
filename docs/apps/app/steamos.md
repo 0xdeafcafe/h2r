@@ -1,7 +1,7 @@
 # Playing on Linux and on a Steam Machine
 
 Status: Built. Buck builds the game module from your disc and runs it here, or copies it to a SteamOS device in Developer Mode and launches it there. It has booted to the main menu on a Steam Machine ([notes/steamos-boot.md](notes/steamos-boot.md)); a Steam Deck has not been tried.
-Code: `platform/linux/BUCK`, `platform/linux/extract-disc.sh`, `platform/steamos/BUCK`, `platform/steamos/run.py`, `platform/steamos/launch.sh`, `platform/steamos/fetch-devkit-utils.py`.
+Code: `ship/platform/linux/BUCK`, `ship/platform/linux/extract-disc.sh`, `ship/platform/steamos/BUCK`, `ship/platform/steamos/run.py`, `ship/platform/steamos/launch.sh`, `ship/platform/steamos/fetch-devkit-utils.py`.
 Switch: `[h2] disc`, `[h2] opt`, `[steamos] device`, `[build_mode] steamos`, see [buck.md](../../dev/buck.md).
 
 Everything here runs inside the devenv shell, which the
@@ -17,7 +17,7 @@ machines, and no rule that reads it is cached remotely.
   disc = ~/Downloads/halo2.7z
 ```
 
-An ISO, an XISO, or a `.7z` holding one all work. `//platform/linux:disc`
+An ISO, an XISO, or a `.7z` holding one all work. `//ship/platform/linux:disc`
 extracts or copies it once into `buck-out`. Buck does not see a change
 to the file at the same path. Run `buck2 clean` or change the path if you
 replace it.
@@ -26,11 +26,11 @@ replace it.
 
 ```sh
 devenv shell
-buck2 run //platform/linux:play
-buck2 run //platform/linux:play -- --level 03a_oldmombasa
+buck2 run //ship/platform/linux:play
+buck2 run //ship/platform/linux:play -- --level 03a_oldmombasa
 ```
 
-`//platform/linux:module` runs `h2 build <disc> --tier clang` with `H2_DEBUG=none` and the
+`//ship/platform/linux:module` runs `h2 build <disc> --tier clang` with `H2_DEBUG=none` and the
 devenv clang, ld.lld and llvm-ar. Objects are kept in
 `~/.cache/h2recomp/obj` (`H2_OBJ_CACHE`), so a rebuild after a Rust change
 only recompiles the shards whose C changed. `play` runs `h2 play` on the
@@ -52,14 +52,14 @@ steam steam://install/4183110
 Then, on your machine:
 
 ```sh
-buck2 run -c build_mode.mode=release //platform/steamos:run
+buck2 run -c build_mode.mode=release //ship/platform/steamos:run
 ```
 
 The first run asks you to approve a pairing request on the device's screen.
 It uses the key Valve's devkit client uses (`~/.config/steamos-devkit/devkit_rsa`),
 so a device you paired with that client is already paired. Then it:
 
-1. builds `h2` and the module against the Steam Runtime 4 sysroot and checks them against the runtime's libraries (`//platform/steamos:package`)
+1. builds `h2` and the module against the Steam Runtime 4 sysroot and checks them against the runtime's libraries (`//ship/platform/steamos:package`)
 2. copies Valve's devkit-utils scripts, the package and the disc into `~/devkit-game/h2r` on the device, sending only what changed
 3. registers the game as a Steam shortcut that runs `launch.sh` in the Steam Linux Runtime 4 container, and starts it
 
@@ -75,7 +75,7 @@ so you can start the game from the device later.
 To record a run you can replay tick for tick on the same build:
 
 ```sh
-buck2 run -c build_mode.mode=release //platform/steamos:run -- \
+buck2 run -c build_mode.mode=release //ship/platform/steamos:run -- \
   --env H2_INPUT_RECORD=/home/deck/h2r-recordings/run.input --level 01b_spacestation
 ```
 

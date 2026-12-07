@@ -5,7 +5,7 @@ name: Live deploy
 # (docs/live/live-worker/live-worker-deploy.md, "Deploy from CI"). It deploys
 # the newest master commit the Linux workflow passed, not the branch tip.
 # The host image holds public code only: the linux-h2 job builds the Linux
-# h2 (deploy/host/build.sh --h2, glibc 2.36 through cargo-zigbuild) and
+# h2 (ship/deploy/host/build.sh --h2, glibc 2.36 through cargo-zigbuild) and
 # deploy.sh pushes the image by content tag. The game module compiled from
 # the owner's disc never comes near CI: hosts take it from the private
 # host-data bundle (docs/live/live-server/dedicated-host/dedicated-host-build.md#the-game-module).
@@ -123,11 +123,11 @@ jobs:
           cache-on-failure: true
           cache-targets: false
       - name: Stage the Linux h2
-        run: deploy/host/build.sh --h2
+        run: ship/deploy/host/build.sh --h2
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: linux-h2
-          path: deploy/host/stage/h2
+          path: ship/deploy/host/stage/h2
           if-no-files-found: error
           retention-days: 1
       - name: sccache statistics
@@ -245,10 +245,10 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: linux-h2
-          path: deploy/host/stage
+          path: ship/deploy/host/stage
       # An artifact drops the executable bit.
       - name: Mark the Linux h2 executable
-        run: chmod +x deploy/host/stage/h2
+        run: chmod +x ship/deploy/host/stage/h2
       - name: Fetch h2r's Rust module for the browser
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         continue-on-error: true

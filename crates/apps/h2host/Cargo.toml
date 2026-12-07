@@ -1,6 +1,6 @@
 [package]
 name = "h2host"
-description = "The tvOS and iOS apps' Rust half: a static library the UIKit hosts (platform/tvos, platform/ios) call to boot the game into their CAMetalLayer"
+description = "The tvOS and iOS apps' Rust half: a static library the UIKit hosts (ship/platform/tvos, ship/platform/ios) call to boot the game into their CAMetalLayer"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -40,7 +40,7 @@ perf = ["boot/perf"]
 
 [[example]]
 # Mac-side packer: the trimmed disc, the device module framework and the
-# boot cache for an app bundle (platform/tvos/build.sh, platform/ios/build.sh).
+# boot cache for an app bundle (ship/platform/tvos/build.sh, ship/platform/ios/build.sh).
 name = "pack"
 
 [lints]

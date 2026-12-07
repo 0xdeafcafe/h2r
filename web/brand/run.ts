@@ -2,7 +2,7 @@
 // link-preview card into web/public from the project's own app icon art
 // (plan.ts says what and from where). Run it again after the icon art or
 // a name in src/brand.ts changes, and commit what it writes: the art is
-// ours (art/app-icon/README.md), nothing here comes from the game.
+// ours (content/app-icon/README.md), nothing here comes from the game.
 //
 //   bun run brand [--chrome PATH] [--out DIR] [--preview DIR]
 //

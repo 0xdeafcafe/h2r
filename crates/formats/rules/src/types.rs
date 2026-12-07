@@ -26,7 +26,7 @@ pub enum Type {
 pub enum StartLine {
     /// The retail announcer line, played from the disc.
     Retail(u8),
-    /// A clip of ours (`art/announcer/`).
+    /// A clip of ours (`content/announcer/`).
     Ours,
     /// No line.
     None,

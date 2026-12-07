@@ -13,7 +13,7 @@ Mode, Steam Linux Runtime 4). Module `H2_OPT=2` except where it says
 
 ```sh
 devenv shell -- flock /tmp/h2r-device.lock buck2 run -j 16 -c build_mode.mode=release \
-  //platform/steamos:run -- --level 03a_oldmombasa
+  //ship/platform/steamos:run -- --level 03a_oldmombasa
 # on the device
 ./h2 agent wait '{"map":"03a_oldmombasa","map_ticks":150}' 600000
 ./h2 agent capture 600
@@ -99,7 +99,7 @@ gameplay" is map ticks 2450-2750 with the player idle, "01b" map ticks
 ### Thin LTO for `h2` (adopted, default in release)
 
 `-c build_mode.lto=thin` passes `-Clto=thin` to binaries
-(`build-support/buck/workspace_rules.bzl`, `_lto_flags`). The prelude
+(`build/buck/workspace_rules.bzl`, `_lto_flags`). The prelude
 passes neither `-Cembed-bitcode=no` nor `-Ccodegen-units`, so rlibs carry
 bitcode and rustc's default of 16 codegen units applies. Same module for
 both columns:

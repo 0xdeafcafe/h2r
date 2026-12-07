@@ -362,7 +362,7 @@ change with it and need no code of their own.
 | `ide/fix.rs` | fixes for `setting.unknown` (nearest name), `setting.type` (remove the line), `quick.many` (drop the sixth), `scoring.none` (add `uses <T>`) |
 | `ide/format.rs`, `ide/fold.rs` | one setting a line inside the block, the block folds |
 | `workbench::CheckReport` | the settings with their values and the quick rows, for Studio's and the web's check report |
-| `editors/tree-sitter-rules`, `editors/vscode/syntaxes`, `editors/zed`, `web/src/stats/rulesMonaco.ts` | the four words, the block and its `name = value` lines |
+| `crates/tools/rules-editors/tree-sitter-rules`, `crates/tools/rules-editors/vscode/syntaxes`, `crates/tools/rules-editors/zed`, `web/src/stats/rulesMonaco.ts` | the four words, the block and its `name = value` lines |
 
 `type`, `uses`, `points`, `settings`, `quick` and `about` are words only at the start
 of a top-level line; a script may still use them as names inside a

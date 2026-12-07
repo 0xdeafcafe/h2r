@@ -4,7 +4,7 @@
 # Cargo.toml, Cargo.lock or a game crate's lib.rs:
 #
 #   - regenerates the crate table (docs/ARCHITECTURE.md) and the Buck rules
-#     (BUCK files, build-support/buck, third-party/rust) and stages them;
+#     (BUCK files, build/buck, build/third-party/rust) and stages them;
 #   - checks the domain layers and the game split, which need a hand edit
 #     (an exception in scripts/crate-domains.toml, a module in the split
 #     table of scripts/crate-graph.py), and refuses the commit on a finding.
@@ -28,7 +28,7 @@ else
 	echo "pre-commit: reindeer not on PATH; first-party Buck rules only" >&2
 	run python3 scripts/update-buck.py --first-party
 fi
-git add -A -- docs/ARCHITECTURE.md ':(glob)**/BUCK' build-support/buck third-party/rust
+git add -A -- docs/ARCHITECTURE.md ':(glob)**/BUCK' build/buck build/third-party/rust
 
 fail=0
 python3 scripts/crate-graph.py layers --check >/dev/null 2>&1 || {

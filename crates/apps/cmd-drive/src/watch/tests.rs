@@ -42,7 +42,7 @@ fn the_classifier_table() {
         ("crates/apps/cli/benches/x.rs", Nothing),
         ("web/test/unit.test.ts", Nothing),
         ("scripts/docs-check.py", Nothing),
-        ("deploy/host/image-tag", Nothing),
+        ("ship/deploy/host/image-tag", Nothing),
         ("justfile", Nothing),
         ("BUCK", Nothing),
         // Rules scripts.

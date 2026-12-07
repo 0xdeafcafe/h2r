@@ -69,7 +69,7 @@ portable-pty = { workspace = true, optional = true }
 vt100 = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 anyhow.workspace = true
-# The Dock icon for the unbundled editor (art/app-icon).
+# The Dock icon for the unbundled editor (content/app-icon).
 app-icon = { path = "../app-icon", optional = true }
 rfd = { version = "0.18", optional = true }
 content = { workspace = true, optional = true }

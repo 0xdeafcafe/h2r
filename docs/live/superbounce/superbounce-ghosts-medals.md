@@ -129,7 +129,7 @@ line of the notification list with a medal glyph ([hud-kit.md](../../tools/hud-k
 line the HUD shows, as Halo 2's speaks a multi-kill: a chain of three
 says "Superbounce", "Double bounce", "Triple bounce", one after another,
 and a Monster says "Monster bounce". Bounced is silent. The lines are
-AI-generated placeholders (`art/announcer`); how they queue with the
+AI-generated placeholders (`content/announcer`); how they queue with the
 game's own announcer is in [audio.md](../../platform/audio/audio.md#our-medals-announcer-lines),
 and `H2_FEATURES=-medal-announcer` turns them off.
 

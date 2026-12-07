@@ -651,7 +651,7 @@ pub struct Hud {
     /// sim gives the shot's landing point.
     pub aim_stub: f32,
     /// The horizontal field of view, degrees, the headset's HUD layer is
-    /// sized for (`platform/quest` `hud_layer.h`).
+    /// sized for (`ship/platform/quest` `hud_layer.h`).
     pub layer_fov_deg: f32,
     /// Metres ahead of the head the headset's HUD layer stands, sent to the
     /// headset with every picture (the render record).
