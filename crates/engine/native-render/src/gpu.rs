@@ -866,17 +866,21 @@ impl GpuWorld {
 
     /// One view's sun: the cascades fitted to `camera` (the lens the view
     /// shows, [`crate::camera::display_camera`]) and the block the
-    /// programs read for `view`, with `casters` (the scene's objects,
-    /// [`crate::sun_tiles_gpu::SunMesh`] in world space) drawn into the
-    /// cascades after the static world. `None` when the world has no sun
-    /// bake or the view's clip rows cannot be inverted.
+    /// programs read for `view`, with the meshes `casters` gives (the
+    /// scene's objects, [`crate::sun_tiles_gpu::SunMesh`] in world space,
+    /// `crate::sun_world::caster_meshes`) drawn into the cascades after the
+    /// static world. `casters` is called only for a frame that draws the
+    /// cascades, with the frame's writes to push its bytes to. `None` when
+    /// the world has no sun bake or the view's clip rows cannot be
+    /// inverted; `casters` is then not called.
     ///
     /// In a two-eye draw ([`crate::immersive::walk_eyes`]) the cascades are
     /// fitted to the cover of both eyes ([`crate::immersive::cover`]), not
     /// to `camera` (the retail lens, which hand aim turns), and drawn once:
     /// the draw's later walks reuse them, each with its own block.
     pub fn sun_frame(
-        &self, view: &ViewInputs, camera: &RenderCamera, casters: &[crate::sun_tiles_gpu::SunMesh],
+        &self, view: &ViewInputs, camera: &RenderCamera,
+        casters: impl FnOnce(&mut Vec<crate::sun_tiles_gpu::BufferWrite>) -> Vec<crate::sun_tiles_gpu::SunMesh>,
         lights: &[crate::local_shadows::Candidate],
     ) -> Option<SunFrame> {
         let sun = self.sun.as_ref()?;
@@ -941,8 +945,8 @@ impl GpuWorld {
         };
         // A later walk of a two-eye draw keeps the frame the first walk
         // published: the plan is the draw's (one offer, the eyes' cover),
-        // so planning it again would only make the buffers, and every
-        // local receiver's texture group, a second time.
+        // so planning it again would only write the lights' buffers and
+        // face rows a second time.
         // The cloud shadow map's block the arm and the surfels read
         // (strength 0 unless the clouds drew it for the live light), and
         // the atmosphere's LUTs and the view's aerial perspective; the
@@ -967,7 +971,10 @@ impl GpuWorld {
             writes.extend(atmo_writes);
             planned.map(|p| (lut, p, sun.device.clone()))
         });
-        let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights) };
+        let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights, &mut writes) };
+        // The casters are skinned and their bytes written only where this
+        // walk draws the cascades.
+        let casters = if cascades_drawn { Vec::new() } else { casters(&mut writes) };
         // A family's surfaces that read the view's cascades and local
         // shadows through a light list of their own (docs/games/h3/dynamic-lighting.md)
         // get it written live.
@@ -981,7 +988,7 @@ impl GpuWorld {
                 shared: sun.shared.clone(),
                 depth_draws: Arc::clone(&sun.depth),
                 geometry: sun.geometry.clone(),
-                casters: casters.to_vec(),
+                casters,
                 local,
                 cascades_drawn,
                 bounce,
@@ -998,6 +1005,7 @@ impl GpuWorld {
     /// lit. `None` when no light is offered.
     fn local_frame(
         &self, sun: &SunState, camera: &RenderCamera, lights: &[crate::local_shadows::Candidate],
+        writes: &mut Vec<crate::sun_tiles_gpu::BufferWrite>,
     ) -> Option<(crate::local_shadows::LocalPass, wgpu::Device)> {
         use crate::local_shadows as local;
         if lights.is_empty() {
@@ -1016,7 +1024,9 @@ impl GpuWorld {
             );
         }
         let mut maps = sun.local.lock().unwrap_or_else(|e| e.into_inner());
-        maps.prepare(&sun.device, &plan);
+        maps.prepare(&sun.device, &plan, writes);
+        let rows: Vec<[[f32; 4]; 4]> = plan.faces.iter().map(|f| f.rows).collect();
+        sun.depth.face_writes(&sun.device, &rows, writes);
         local::publish(&sun.device, maps.published(placed));
         Some((maps.pass(plan), sun.device.clone()))
     }
@@ -1427,6 +1437,8 @@ impl GpuWorld {
     }
 
     fn write_run(&mut self, queue: &wgpu::Queue, run: crate::world::SectionRun) {
+        // The local lights' faces drawn over the old vertices are drawn again.
+        crate::sun_world::world_edited();
         let range = run.first_vertex as usize..(run.first_vertex + run.vertex_count) as usize;
         let offset = (run.first_vertex as usize * std::mem::size_of::<WorldVertex>()) as u64;
         let separate = self.world.program_vertices.len() == self.world.vertices.len()

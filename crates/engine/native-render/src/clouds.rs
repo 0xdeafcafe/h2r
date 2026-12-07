@@ -48,7 +48,6 @@
 use bytemuck::{Pod, Zeroable};
 use sky_clouds::SkyClouds;
 use frame_types::{Mat4, RenderCamera};
-use wgpu::util::DeviceExt;
 
 use crate::frame_graph::targets::COLOUR_FORMAT;
 
@@ -1396,7 +1395,17 @@ pub struct Clouds {
     /// What the march binds before the sky cube is drawn: a black cube and
     /// zero numbers (no sky: the item's own `ambient` and sun).
     no_sky: (wgpu::TextureView, wgpu::Buffer),
+    /// The passes' [`Params`], written in place ahead of each view's
+    /// passes ([`Self::apply`]).
+    params: wgpu::Buffer,
+    /// The inputs groups made, by the depth texture and sky cube view
+    /// they bind with the depth view made for them; the last few kept.
+    inputs_groups: Vec<((wgpu::Texture, wgpu::TextureView), (wgpu::TextureView, wgpu::BindGroup))>,
 }
+
+/// Inputs groups [`Clouds`] keeps: a view's depth, with and without the
+/// sky cube, for a few targets.
+const INPUTS_GROUPS: usize = 4;
 
 /// What depends on the scene's size, and the history.
 struct Sized {
@@ -1414,6 +1423,10 @@ struct Sized {
     prev: Option<Mat4>,
     /// The game view last drawn: another view's history is not this one's.
     view: Option<u8>,
+    /// The pair groups of the four passes for each history slot `next`,
+    /// with the scene colour the march's binds; made at a slot's first
+    /// frame (or a new scene colour) and kept with the textures.
+    pairs: [Option<(wgpu::TextureView, [wgpu::BindGroup; 4])>; 2],
 }
 
 fn attach(view: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> Option<wgpu::RenderPassColorAttachment<'_>> {
@@ -1457,7 +1470,7 @@ fn texture_levels(
     usage: wgpu::TextureUsages,
     levels: u32,
 ) -> wgpu::Texture {
-    device.create_texture(&wgpu::TextureDescriptor {
+    gfx::churn::create_texture(device, &wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: size.2.max(1) },
         mip_level_count: levels.max(1),
@@ -1658,6 +1671,13 @@ impl Clouds {
             sized: None,
             sky: None,
             no_sky,
+            params: gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
+                label: Some("Clouds params"),
+                size: std::mem::size_of::<Params>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }),
+            inputs_groups: Vec::new(),
         }
     }
 
@@ -1759,6 +1779,7 @@ impl Clouds {
                 next: 0,
                 prev: None,
                 view: None,
+                pairs: [None, None],
             });
         }
         self.sized.as_mut().expect("sized above")
@@ -1779,11 +1800,17 @@ impl Clouds {
     /// drawn ([`Self::sky_cube`]). Makes the noise first if it is not made
     /// yet. The history holds while the same view is drawn at the same
     /// size. Returns the passes recorded.
+    ///
+    /// The frame's [`Params`] are copied into the one kept buffer ahead of
+    /// the passes, in record order (`uploads`), so views drawn one after
+    /// another each read their own; the groups are kept, the inputs by
+    /// depth texture and sky cube and the pairs by history slot, so a
+    /// settled frame makes no buffer and no group
+    /// (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
     #[allow(clippy::too_many_arguments)]
     pub fn apply(
         &mut self,
-        device: &wgpu::Device,
-        encoder: &mut wgpu::CommandEncoder,
+        uploads: &mut gfx::ring::EncoderUploads<'_>,
         scene: &wgpu::TextureView,
         scene_size: (u32, u32),
         depth: &wgpu::Texture,
@@ -1805,7 +1832,8 @@ impl Clouds {
         if x1 <= x0 || y1 <= y0 {
             return 0;
         }
-        let mut passes = self.make_noise(encoder, device);
+        let device = uploads.device;
+        let mut passes = self.make_noise(&mut *uploads.encoder, device);
         self.sized(device, scene_size, march_scale(look));
         let sized = self.sized.as_mut().expect("sized above");
         if sized.view != Some(view) {
@@ -1821,39 +1849,47 @@ impl Clouds {
         // alone (docs/engine/native-render/lighting/dynamic-live-gi.md,
         // "Haze and shafts").
         params.blend[3] = if crate::volumes::drawn(view) { 1.0 } else { 0.0 };
-        let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("Clouds params"),
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let depth_only = depth.create_view(&wgpu::TextureViewDescriptor {
-            label: Some("clouds depth"),
-            aspect: wgpu::TextureAspect::DepthOnly,
-            ..Default::default()
-        });
+        uploads.write(&self.params, 0, bytemuck::bytes_of(&params));
+        let encoder = &mut *uploads.encoder;
         let [shape, detail, weather] = &self.noise_views;
         // The sky cube once drawn, else no sky.
         let (sky_view, sky_stats) = match self.sky.as_ref().filter(|s| s.drawn) {
             Some(s) => (&s.view, &s.stats),
             None => (&self.no_sky.0, &self.no_sky.1),
         };
-        let inputs = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("Clouds inputs"),
-            layout: &self.inputs,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: block.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tile) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.edge) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(shape) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(detail) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(weather) },
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&depth_only) },
-                wgpu::BindGroupEntry { binding: 7, resource: sky_stats.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(sky_view) },
-            ],
-        });
+        let key = (depth.clone(), sky_view.clone());
+        let inputs = match self.inputs_groups.iter().find(|(k, _)| *k == key) {
+            Some((_, (_, group))) => group.clone(),
+            None => {
+                let depth_only = depth.create_view(&wgpu::TextureViewDescriptor {
+                    label: Some("clouds depth"),
+                    aspect: wgpu::TextureAspect::DepthOnly,
+                    ..Default::default()
+                });
+                let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+                    label: Some("Clouds inputs"),
+                    layout: &self.inputs,
+                    entries: &[
+                        wgpu::BindGroupEntry { binding: 0, resource: self.params.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tile) },
+                        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.edge) },
+                        wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::TextureView(shape) },
+                        wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(detail) },
+                        wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(weather) },
+                        wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&depth_only) },
+                        wgpu::BindGroupEntry { binding: 7, resource: sky_stats.as_entire_binding() },
+                        wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(sky_view) },
+                    ],
+                });
+                if self.inputs_groups.len() == INPUTS_GROUPS {
+                    self.inputs_groups.remove(0);
+                }
+                self.inputs_groups.push((key, (depth_only, group.clone())));
+                group
+            }
+        };
         let pair = |a: &wgpu::TextureView, b: &wgpu::TextureView, front: &wgpu::TextureView, shafts: &wgpu::TextureView| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
+            gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("Clouds pair"),
                 layout: &self.pair,
                 entries: &[
@@ -1866,11 +1902,24 @@ impl Clouds {
         };
         let clear = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
         let (next, last) = (sized.next, 1 - sized.next);
+        // The four passes' pairs for this history slot: the march's holds
+        // the scene's colour and the histories and the shafts, which it does
+        // not write; the shafts' bindings 1 and 3 are not read and hold
+        // textures that pass does not write; the composite's binding 1 is
+        // not read and holds the other history, which no pass here writes.
+        if sized.pairs[next].as_ref().is_none_or(|(held, _)| held != scene) {
+            let groups = [
+                pair(scene, &sized.history[last], &sized.history[next], &sized.shafts),
+                pair(&sized.colour, &sized.history[last], &sized.front, &sized.shafts),
+                pair(&sized.history[next], &sized.history[last], &sized.front, &sized.colour),
+                pair(&sized.history[next], &sized.history[last], &sized.front, &sized.shafts),
+            ];
+            sized.pairs[next] = Some((scene.clone(), groups));
+        }
+        let [march_group, resolve_group, shafts_group, composite_group] = &sized.pairs[next].as_ref().expect("made above").1;
 
         {
-            // The march reads none of the pair: it holds the scene's colour
-            // and the histories and the shafts, which it does not write.
-            let group = pair(scene, &sized.history[last], &sized.history[next], &sized.shafts);
+            let group = march_group;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds march"),
                 color_attachments: &[attach(&sized.colour, clear), attach(&sized.front, clear)],
@@ -1881,11 +1930,11 @@ impl Clouds {
             });
             pass.set_pipeline(&self.march);
             pass.set_bind_group(0, &inputs, &[]);
-            pass.set_bind_group(1, &group, &[]);
+            pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
         {
-            let group = pair(&sized.colour, &sized.history[last], &sized.front, &sized.shafts);
+            let group = resolve_group;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds resolve"),
                 color_attachments: &[attach(&sized.history[next], clear)],
@@ -1896,13 +1945,11 @@ impl Clouds {
             });
             pass.set_pipeline(&self.resolve);
             pass.set_bind_group(0, &inputs, &[]);
-            pass.set_bind_group(1, &group, &[]);
+            pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
         {
-            // The shafts from the resolved history; bindings 1 and 3 are not
-            // read and hold textures this pass does not write.
-            let group = pair(&sized.history[next], &sized.history[last], &sized.front, &sized.colour);
+            let group = shafts_group;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds shafts"),
                 color_attachments: &[attach(&sized.shafts, clear)],
@@ -1913,13 +1960,11 @@ impl Clouds {
             });
             pass.set_pipeline(&self.shafts);
             pass.set_bind_group(0, &inputs, &[]);
-            pass.set_bind_group(1, &group, &[]);
+            pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
         {
-            // Binding 1 is not read by the composite; it holds the other
-            // history, which no pass here writes.
-            let group = pair(&sized.history[next], &sized.history[last], &sized.front, &sized.shafts);
+            let group = composite_group;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds composite"),
                 color_attachments: &[attach(scene, wgpu::LoadOp::Load)],
@@ -1930,7 +1975,7 @@ impl Clouds {
             });
             pass.set_pipeline(&self.composite);
             pass.set_bind_group(0, &inputs, &[]);
-            pass.set_bind_group(1, &group, &[]);
+            pass.set_bind_group(1, group, &[]);
             pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
             pass.draw(0..3, 0..1);
         }
@@ -1945,12 +1990,13 @@ impl Clouds {
         let to_sun = [params.sun[0], params.sun[1], params.sun[2]];
         if let Some((rows, draw)) = crate::cloud_shadow::due(to_sun, params.layer[0]) {
             let map = crate::cloud_shadow::registered(device);
-            let block = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            // One band a frame, under Dynamic: small, and counted by the churn probes.
+            let block = gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
                 label: Some("Clouds shadow block"),
                 contents: bytemuck::bytes_of(&draw),
                 usage: wgpu::BufferUsages::UNIFORM,
             });
-            let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("Clouds shadow"),
                 layout: &self.shadow_layout,
                 entries: &[wgpu::BindGroupEntry { binding: 4, resource: block.as_entire_binding() }],
