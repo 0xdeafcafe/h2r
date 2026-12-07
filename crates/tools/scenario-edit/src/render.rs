@@ -2285,10 +2285,13 @@ impl Viewport {
                 pass.draw(0..*count, 0..1);
             }
             self.draw_overlays(&mut pass);
+            self.gameplay.draw(&mut pass, &self.overlay_faces, self.layers.xray);
+            // Last: the strip binds its own group 0, which the gameplay
+            // draws take from the overlays; it is additive and writes no
+            // depth, so the order changes nothing else.
             if let Some(hill) = &hill {
                 hill.draw(&mut pass);
             }
-            self.gameplay.draw(&mut pass, &self.overlay_faces, self.layers.xray);
         }
         if let Some(edge_antialiasing) = &mut self.edge_antialiasing {
             edge_antialiasing.apply_to(device, &mut enc, &target.color, &target.ui_view);
