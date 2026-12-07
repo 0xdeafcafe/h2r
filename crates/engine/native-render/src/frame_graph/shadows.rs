@@ -61,8 +61,8 @@ pub const RECEIVER_DEPTH_BIAS: f32 = 0.005;
 /// The Dynamic `lighting` shadows objects in its cascades, which would
 /// darken the same ground twice with these tiles: it plans none while the
 /// cascades draw (`cascades`, [`crate::sun_world::cascades_live`]). A
-/// level with no sun bake draws retail's lightmaps under Dynamic and
-/// keeps these tiles.
+/// level with no sun of ours (no bundle) draws no cascades under Dynamic
+/// and keeps these tiles.
 /// `glamour`: the Glamour row is on, and the shadows are deepened.
 pub(crate) fn plan(
     ops: &[FrameOp],

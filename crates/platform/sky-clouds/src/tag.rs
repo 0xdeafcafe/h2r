@@ -16,7 +16,14 @@ use crate::SkyClouds;
 pub const GROUP: [u8; 4] = *b"clds";
 
 /// The root's size in bytes.
-pub const SIZE: usize = 0x11c;
+pub const SIZE: usize = 0x124;
+
+/// The offset of `offset` (x, y), after the painted block.
+pub const OFFSET: usize = 0x11c;
+
+/// The least root [`read_root`] takes: one built before `offset`, up to
+/// the painted block's end, reads with the offset at its default.
+pub const MIN_SIZE: usize = PAINTED_BLOCK + PAINTED_ELEMENT;
 
 /// The offset of the flags word; bit 0 is `full_res`.
 pub const FLAGS: usize = 0x30;
@@ -97,18 +104,21 @@ pub const LAYOUT: &[(&str, usize)] = &[
     ("paint_clear_share", 0x108),
     ("paint_opaque_share", 0x10c),
     ("paint_grain", 0x110),
+    ("offset.x", 0x11c),
+    ("offset.y", 0x120),
 ];
 
-/// The layer a `clds` root holds (`root`: at least [`SIZE`] bytes,
-/// little-endian), checked ([`SkyClouds::check`]). The painted block is
-/// not read here: its references name tags of the map, which
-/// [`painted_block`] gives the caller to resolve.
+/// The layer a `clds` root holds (`root`: at least [`MIN_SIZE`] bytes,
+/// little-endian; a field past the root's end keeps its default), checked
+/// ([`SkyClouds::check`]). The painted block is not read here: its
+/// references name tags of the map, which [`painted_block`] gives the
+/// caller to resolve.
 pub fn read_root(root: &[u8]) -> Result<SkyClouds, String> {
-    if root.len() < SIZE {
-        return Err(format!("a clds root is {SIZE:#x} bytes, not {:#x}", root.len()));
+    if root.len() < MIN_SIZE {
+        return Err(format!("a clds root is {SIZE:#x} bytes (at least {MIN_SIZE:#x}), not {:#x}", root.len()));
     }
     let mut c = SkyClouds::default();
-    for &(name, at) in LAYOUT {
+    for &(name, at) in LAYOUT.iter().filter(|(_, at)| at + 4 <= root.len()) {
         let v = f32::from_le_bytes(root[at..at + 4].try_into().expect("four bytes"));
         c.set_field(name, v);
     }
@@ -206,13 +216,18 @@ mod tests {
         let floats: Vec<&str> = crate::FIELDS.iter().map(|f| f.0).filter(|n| *n != "full_res").collect();
         let laid: Vec<&str> = LAYOUT.iter().map(|f| f.0).collect();
         assert_eq!(laid, floats, "LAYOUT is FIELDS' floats in order");
-        let mut offsets: Vec<usize> = LAYOUT.iter().map(|f| f.1).chain([FLAGS]).collect();
+        // The floats and the flags tile the root up to the painted block;
+        // `offset` follows the block to the root's end.
+        let mut offsets: Vec<usize> = LAYOUT.iter().map(|f| f.1).filter(|at| *at < PAINTED_BLOCK).chain([FLAGS]).collect();
         offsets.sort_unstable();
         for (i, at) in offsets.iter().enumerate() {
             assert_eq!(*at, i * 4, "no gap or overlap at {at:#x}");
         }
         assert_eq!(offsets.len() * 4, PAINTED_BLOCK);
-        assert_eq!(PAINTED_BLOCK + 8, SIZE);
+        assert_eq!(PAINTED_BLOCK + PAINTED_ELEMENT, OFFSET);
+        let after: Vec<usize> = LAYOUT.iter().map(|f| f.1).filter(|at| *at > PAINTED_BLOCK).collect();
+        assert_eq!(after, [OFFSET, OFFSET + 4]);
+        assert_eq!(OFFSET + 8, SIZE);
 
         let mut c = SkyClouds::default();
         for &(name, _) in LAYOUT {
@@ -231,6 +246,10 @@ mod tests {
         assert_eq!(read_root(&root), Ok(c));
         assert_eq!(painted_block(&root), Some((0, 0)));
         assert_eq!(read_root(&write_root(&SkyClouds::default())), Ok(SkyClouds::default()));
+        // A root built before `offset` reads with it at its default.
+        let mut short = c;
+        short.offset = [0.0, 0.0];
+        assert_eq!(read_root(&root[..MIN_SIZE]), Ok(short));
     }
 
     /// The definition file (`tag-defs-data/defs/clds.txt`), which the tools
@@ -276,7 +295,7 @@ mod tests {
 
     #[test]
     fn a_short_or_bad_root_is_refused() {
-        assert!(read_root(&[0; 8]).unwrap_err().contains("0x11c"));
+        assert!(read_root(&[0; 8]).unwrap_err().contains("0x124"));
         let mut root = write_root(&SkyClouds::default());
         root[0..4].copy_from_slice(&2.0f32.to_le_bytes());
         assert!(read_root(&root).unwrap_err().contains("coverage"));

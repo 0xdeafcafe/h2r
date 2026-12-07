@@ -922,7 +922,7 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
     }
 
     // The native materials among them, and the parts they draw.
-    let (world, native, before, sun) = {
+    let (world, native, before) = {
         let gpu = ready.gpu();
         let Some(gpu) = gpu.as_ref() else { return Ok(()) };
         let native: HashSet<u16> = affected.iter().copied().filter(|&m| gpu.material_program(m).is_some()).collect();
@@ -938,7 +938,7 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
             ..Default::default()
         };
         let before: HashSet<(Owner, u8)> = world.draws.iter().map(|d| (d.owner, d.part)).collect();
-        (world, native, before, gpu.has_sun())
+        (world, native, before)
     };
     if native.is_empty() {
         return Ok(());
@@ -952,8 +952,10 @@ fn refresh_shaders(key: &BspKey, ready: &Ready, tags: &[u32]) -> Result<(), Stri
     };
     let mut decoder = StageDecoder::new(ready.palettes.clone());
     let mut layered = LayeredImages::new();
+    // As the load compiles them: the arm at the lightmap stage.
+    let _bundle = native_render::program::bundle_scope();
     let out = material_programs(&mut map, &mut files, &ready.layer3, &world, &page_ready, &mut decoder,
-        &mut layered, key, Some(&native), sun);
+        &mut layered, key, Some(&native), true);
     if let Some((why, _)) = out.refused.iter().next() {
         return Err(format!("an edited material no longer compiles ({why})"));
     }
@@ -1364,8 +1366,8 @@ impl native_render::stage::Stage for WorldPass {
 impl WorldPass {
     /// The Lighting row's Dynamic value: this view's cascades and block,
     /// from the lens the view shows; under any other value only the world's
-    /// sun direction is noted. A level with no sun bake draws
-    /// retail's lightmaps, said once. In a stereo run
+    /// sun direction is noted. A level with no sun of ours (no bundle)
+    /// draws the live sky term with no sun, said once. In a stereo run
     /// ([`Self::record_stereo`]) the block holds both eyes' rows.
     fn sun_frame(
         &self, gpu: &GpuWorld, t: &gfx::external::ExternalAttachments, view: &ViewInputs,
@@ -1387,7 +1389,7 @@ impl WorldPass {
         // pick them by: an eye's own camera while one walks.
         let sun_camera = native_render::immersive::walking_camera().unwrap_or(self.cull_camera);
         // The casters are skinned only for a frame that draws the
-        // cascades: a level with no sun bake skins and uploads none.
+        // cascades: a level with no sun of ours skins and uploads none.
         let casters = |writes: &mut Vec<native_render::sun_tiles_gpu::BufferWrite>| {
             native_render::sun_world::caster_meshes(&t.device, self.map_epoch, self.view, &self.casters, writes)
         };
@@ -1513,15 +1515,20 @@ impl WorldPass {
     }
 }
 
-/// Says once for each loaded world that the Dynamic row draws retail's
-/// lightmaps there, and why: no sun bake is installed for it, or the view
-/// could not be given the sun.
+/// Says once for each loaded world that the Dynamic row draws no live sun
+/// there, and why: the level names no sun of ours (no bundle yet: the sky
+/// term alone until its bake installs one), or the view could not be
+/// given the sun.
 fn note_no_sun(ready: &Arc<Ready>, installed: bool) {
     static NOTED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let at = Arc::as_ptr(ready) as usize;
     if NOTED.swap(at, Ordering::Relaxed) != at {
-        let why = if installed { "the view's clip rows cannot be inverted" } else { "no sun bake is installed for this level" };
-        logging::info!(target: "native_world", "the Dynamic lighting row draws retail's lightmaps here: {why}");
+        let why = if installed {
+            "the view's clip rows cannot be inverted"
+        } else {
+            "the BSP has no bundle of ours naming its sun; the live sky term alone until its bake installs one"
+        };
+        logging::info!(target: "native_world", "the Dynamic lighting row draws no live sun here: {why}");
     }
 }
 
@@ -1767,12 +1774,8 @@ fn load_ready(
     let sun_world = native_render::sun_casters::SunWorld::new(&world);
     let layer3 = Layer3Materials::group(&mut world, &shaders, lightmap_bitmap.is_some(), &per_vertex_placements);
     let declared = world.materials().len();
-    // The sky light's split for the Lighting row's Dynamic value
-    // (docs/engine/native-render/lighting/dynamic-lighting.md): installed for this map and BSP
-    // or not. A bake that is installed and refused says why, once.
     // Our own lightmap bundle (docs/engine/native-render/lighting/gpu-lightmaps.md,
-    // "What layer 3 draws") comes first: a BSP with one never reads a split.
-    // The loader takes the bundle of the BSP's state hash, else a stale one
+    // "What layer 3 draws"). The loader takes the bundle of the BSP's state hash, else a stale one
     // of its structure, else retail's lightmaps ("Install"); the choice and
     // why are logged once and read by `lighting.state`, and a stale or
     // missing bundle is logged with the command that bakes it, which the game never runs (`lightmap_state`).
@@ -1819,35 +1822,27 @@ fn load_ready(
     if key.current() {
         engine::sim_lightmap::bundle::install(None);
     }
-    let sun_bake = if bundle.is_some() {
-        None
-    } else {
-        let header = map.header();
-        match crate::relight::load_sun(&header.name, key.index, checksum, header.checksum, &lightmaps) {
-            Ok(bake) => bake,
-            Err(why) => {
-                logging::info!(target: "native_world", "{} BSP {}: no sun bake, Dynamic draws retail's lightmaps ({why})", key.map, key.index);
-                None
-            }
-        }
-    };
     let out = match lightmap_error {
         Some(reason) => Programs {
             refused: BTreeMap::from([(format!("lightmap group does not decode ({reason})"), world.materials())]),
             ..Default::default()
         },
         None => {
-            // A bundle's lit passes put its light at their lightmap stage.
-            let _bundle = bundle.is_some().then(native_render::program::bundle_scope);
+            // The lit passes put the arm at their lightmap stage, with a
+            // bundle or not: the bundle's light, or under Lighting Dynamic
+            // with none the live sky term (`ProgramSet::install_sky`); the
+            // same program draws the retail page under the other values.
+            let _bundle = native_render::program::bundle_scope();
             material_programs(&mut map, &mut files, &layer3, &world, &page_ready, &mut decoder,
-                &mut layered_images, key, None, sun_bake.is_some() || bundle.is_some())
+                &mut layered_images, key, None, true)
         }
     };
     if !key.current() { return Ok(()); }
     // The alpha tests the sun's cascades draw the structure's parts with
-    // (native-shadows.md, "Cutout casters"), read only when there is a
-    // sun bake for them to shadow.
-    let sun_cutouts = if sun_bake.is_some() {
+    // (native-shadows.md, "Cutout casters"), read for a BSP with no bundle
+    // of ours (a level whose family names its sun); a bundle's sun map
+    // (Evolved's bounce too) keeps the parts solid.
+    let sun_cutouts = if bundle.is_none() {
         sun_cutouts(&mut map, &mut files, &mut decoder, &layer3.shaders, &world)
     } else {
         HashMap::new()
@@ -1956,6 +1951,15 @@ fn load_ready(
         .filter(|t| matches!(t.owner, Owner::Cluster(_)) && h3_looks.contains_key(&t.material))
         .map(|t| (t.owner, t.part))
         .collect();
+    // The static world from straight above, for Dynamic's sky term (the
+    // world's arm and the objects': native_render::sky_visibility).
+    let sky_field = native_render::sky_visibility::RoofField::of_world(&world).map(Arc::new);
+    if key.current() {
+        if sky_field.is_none() {
+            logging::warn!(target: "native_world", "{} BSP {}: the world has no extent for the sky's visibility; Dynamic's sky term is shut", key.map, key.index);
+        }
+        native_render::sky_visibility::registered(&device).publish(&queue, sky_field);
+    }
     let gpu = {
         let mut set = ProgramSet::with_layered(&device, &queue, &world, programs, &mut |s| stage_bitmap(&stage_images, s),
             &mut |k| lightmaps.get(&k).cloned(), &layered_images);
@@ -2005,17 +2009,7 @@ fn load_ready(
                 Err(why) => logging::info!(target: "native_world", "{} BSP {}: using retail lightmaps ({why})", key.map, key.index),
             }
         }
-        if let Some(bake) = &sun_bake {
-            let installed = if let Some(why) = &unread_pages {
-                Err(why.clone())
-            } else {
-                set.install_sun(&device, &queue, &world, &bake.pages, bake.direction).map_err(str::to_owned)
-            };
-            match installed {
-                Ok(()) => logging::info!(target: "native_world", "{} BSP {}: sun bake ready for the Dynamic lighting row", key.map, key.index),
-                Err(why) => logging::info!(target: "native_world", "{} BSP {}: using retail lightmaps for Dynamic ({why})", key.map, key.index),
-            }
-        }
+        let mut bundle_drawn = false;
         if let Some(bundle) = &bundle {
             let sun = bundle.manifest.suns.first();
             let installed = if let Some(why) = &unread_pages {
@@ -2030,6 +2024,7 @@ fn load_ready(
             }
             match installed {
                 Ok(()) => {
+                    bundle_drawn = true;
                     logging::info!(target: "native_world", "{} BSP {}: lightmap bundle {} ready for the Lightmaps row", key.map, key.index, bundle.manifest.state_hash);
                     // The object lighting query samples it too
                     // (native-objects.md, "Object lighting").
@@ -2038,6 +2033,23 @@ fn load_ready(
                     }
                 }
                 Err(why) => logging::warn!(target: "native_world", "{} BSP {}: using retail lightmaps, the bundle is refused ({why}); the Lightmaps row changes nothing here", key.map, key.index),
+            }
+        }
+        // No bundle of ours drawn: Lighting Dynamic draws the live sky
+        // term and no baked page (dynamic-live-gi.md, "Before the bounce
+        // exists"), the world's and the objects' alike, until the BSP's
+        // bake (`dynamic_prep`) installs one.
+        if !bundle_drawn {
+            match set.install_sky(&device, &queue, &world) {
+                Ok(missing) => {
+                    if missing > 0 {
+                        logging::gap!((), "{} BSP {}: {missing} lightmap batches cannot draw the live sky term (no arm, animated frames or no page); they draw retail's page under Dynamic", key.map, key.index);
+                    }
+                    if key.current() {
+                        engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::SkyLight)));
+                    }
+                }
+                Err(why) => logging::warn!(target: "native_world", "{} BSP {}: Dynamic cannot draw the live sky term ({why}); it draws retail's lightmaps here", key.map, key.index),
             }
         }
         let rejections = top_rejections(&refused);
@@ -2691,9 +2703,10 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
                 let required_streams = |inputs, class| {
                     look::bsp_inputs(implementation, inputs, lib.metadata(), vrtx, class)
                 };
-                // With a sun bake the pass fetches `I + D * S`; one whose fetch
-                // cannot be replaced keeps retail's program, and the bake is
-                // refused for the level by name ([`ProgramSet::install_sun`]).
+                // Under `bundle_scope` the pass's lightmap fetch takes the
+                // arm (`sun`); one whose fetch cannot be replaced keeps
+                // retail's program, and the bundle and the sky term are
+                // refused for its batches by name.
                 // Layer 3's sections may draw both eyes in one multiview
                 // pass (docs/engine/native-render/stereo-single-pass.md).
                 let _stereo = program::stereo_scope();

@@ -927,7 +927,8 @@ impl GpuWorld {
         // Bright Dynamic's exposure and shoulder on the bundle arm's light,
         // where the bundle draws with its live light
         // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Staying bright").
-        let exposure = if crate::options::lightmaps_rebaked() && self.programs.as_ref().and_then(ProgramSet::live_bounce).is_some() {
+        // Dynamic draws the bundle whatever the Lightmaps row says.
+        let exposure = if self.programs.as_ref().and_then(ProgramSet::live_bounce).is_some() {
             crate::live_bounce::exposure()
         } else {
             None
@@ -972,16 +973,12 @@ impl GpuWorld {
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
         // The bundle's live sun's bounce follows the same live sun
         // (docs/engine/native-render/lighting/live-bounce.md, "The live sun's
-        // bounce"), where the Lightmaps row draws the bundle.
-        let bounce = if crate::options::lightmaps_rebaked() {
-            self.programs.as_ref().and_then(ProgramSet::live_bounce).and_then(|lb| {
-                let (planned, bounce_writes) = lb.plan(&light, scale)?;
-                writes.extend(bounce_writes);
-                Some((Arc::clone(lb), planned))
-            })
-        } else {
-            None
-        };
+        // bounce"): Dynamic draws the bundle whatever the Lightmaps row says.
+        let bounce = self.programs.as_ref().and_then(ProgramSet::live_bounce).and_then(|lb| {
+            let (planned, bounce_writes) = lb.plan(&light, scale)?;
+            writes.extend(bounce_writes);
+            Some((Arc::clone(lb), planned))
+        });
         // A later walk of a two-eye draw keeps the frame the first walk
         // published: the plan is the draw's (one offer, the eyes' cover),
         // so planning it again would only write the lights' buffers and
@@ -991,6 +988,8 @@ impl GpuWorld {
         // the atmosphere's LUTs and the view's aerial perspective; the
         // aerial seam's block goes back to no haze outside the live light.
         writes.push(crate::cloud_shadow::registered(&sun.device).write());
+        // The live sky term's light follows `gi.sky` (crate::sky_visibility).
+        writes.push(crate::sky_visibility::registered(&sun.device).sky_write());
         // The froxel grid reads the same map and the view's aerial volume
         // (volumes.rs's seams).
         crate::cloud_shadow::offer_to_volumes(&sun.device);

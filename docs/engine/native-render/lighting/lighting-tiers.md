@@ -31,7 +31,7 @@ Each cause below is read from the code or the bake logs.
 | Parts at shader level 1 or 2 draw without the lighting arms | the layer-3 lane in flight | that lane |
 | The lab's bundles are Standard: 1x density, fitted to retail | **Run**: lab job 0049, `tier standard` ([note](../notes/2026-12-06-bundle-sizes.md)); `Tier::density` gives Draft and Standard 1x | "The shade layer" |
 | The sun's baked visibility is one filtered value a texel | **Code**: `accumulate::sun_layer` writes `V` in `sun.w`; the arm reads it with the page's sampler | "The shade layer" |
-| Dynamic throws the baked visibility away | **Code**: `shade = select(lm_s.w, lit, xps_lm.p.y > 0.5)` in `psh/wgsl.rs` | "Dynamic", slice 6 |
+| Dynamic throws the baked visibility away | **Code**: `shade = select(lm_s.w, lit, xps_lm.p.y > 0.5)` in `psh/wgsl.rs`; by the owner's rule Dynamic reads no baked layer | "Dynamic": the cascades' soft lookup and casters in their own map |
 | The cascade lookup is one comparison tap, lit past the last split | **Code**: `xps_sun_lit` returns 1 when `w > split.z` or the coordinates leave the map | slices 6 and 7 |
 | Vibey changes object shadows and lights, nothing in layer 3 | **Code**: the arm's block has no look term (`LightmapArmBlock`: `k`, `p`) | "Vibey" |
 | 05a is overcast, so the sun's `k` is small beside `ambient` | **S**: compare the manifest's `colour` with the pages' mean `ambient` (`lighting.state` gives the path) | slice 0 |
@@ -322,15 +322,15 @@ today.
 ## Dynamic
 
 ```text
-world, sun as baked   shade = min(baked shade, S_casters) * cloud
-world, sun turned     shade = min(S_world, S_casters) * cloud
-objects               shade = min(S_world, S_casters) * cloud
+world     shade = min(S_world, S_casters) * cloud
+objects   shade = min(S_world, S_casters) * cloud
 ```
 
-Dynamic stops redrawing what the bake already knows. With the sun where it
-was baked (`sun_live::snapshot` holds no override), the level's shadow on
-the level is the `shade` layer, which is sharper than a cascade at any
-distance and costs one fetch. The cascades then carry what moves.
+Dynamic reads nothing of a baked page: not the `shade` layer, not the sun
+layer, not the vectors, not the `ambient` (the owner's rule: bounce,
+atmosphere and ambient only, [dynamic-live-gi.md](dynamic-live-gi.md),
+"What Dynamic draws"). Every shadow is the cascades', at any sun; the
+ambient is the live bounce, or before its file exists the live sky term.
 
 Candidates, ranked by look for cost. Costs are **Estimate** bands at 4K on
 the M1 Max, set against the stage times measured on an M3 Pro
@@ -340,7 +340,7 @@ to 3 ms. Slice 0 measures them.
 
 | # | Candidate | What it draws | Flat | VR | Risk |
 |---:|---|---|---|---|---|
-| 1 | Baked static shade, casters in their own map | the table above; `SunDepth` gains a caster-only array beside the world's, and the world's receivers read the caster array alone | low: one more depth array, and the world's pixels skip the world's lookup | shared by both eyes (`immersive::cover`) | low |
+| 1 | Casters in their own map | `SunDepth` gains a caster-only array beside the world's, so a still world's cascades are drawn once; the world's shade stays the cascades' (no baked `shade` under Dynamic) | low: one more depth array | shared by both eyes (`immersive::cover`) | low |
 | 2 | Soft cascades with a penumbra | 4 blocker taps, then 9 comparison taps over a radius from the blocker's distance and the recipe's disc, on a fixed pattern (no noise: there is no temporal pass) | mid | twice: per lit pixel | low |
 | 3 | Cloud shadows | the Clouds row's weather map read at the fragment's point carried along the sun to the deck ([clouds.md](../post/clouds.md)): one fetch in `xps_sun_lit` | low | low | low; needs a map with a clouds item |
 | 4 | Probes for objects | the bake writes linear SH at the transport's probes (`transport::MAX_PROBES`, 8,000 a BSP, 1 unit apart); the object query blends the 8 around an object into retail's ambient and two stand-in lights, in the render's refresh | CPU only | none | mid: how the record's inputs map is read from the lit vertex programs (dynamic-lighting.md, slice 5) |
@@ -364,8 +364,8 @@ until the owner asks for it.
 
 | Rule | Why |
 |---|---|
-| A turned sun falls back to `min(S_world, S_casters)` on the world | the `shade` layer is the baked direction's; `render.sun` says which draws |
-| Past the last cascade, shade is the baked `shade`, not 1 | `xps_sun_lit` returns lit there |
+| The world's shade is `min(S_world, S_casters)` at every sun | Dynamic reads no baked layer |
+| Past the last cascade the world is lit | `xps_sun_lit` returns lit there; the live bounce's whole-level sun map shadows the bounce, not the pixel |
 | No noise, no history | films and captures are single frames; the Edge pass is the only anti-aliasing |
 | Each row is a term with its own off value in the block | `render.capture {options}` isolates one for a sheet |
 
@@ -386,7 +386,7 @@ stopped at once.
 | 3 | The arm draws it (built) | Sonnet | `bundle_world`'s sixth view, the crop in the block, the smoothstep | `shaders/tests/lightmap_arm.rs`: the draw equals the CPU reference; version 2 draws retail, named once | `render.capture` pairs Retail against Rebaked; `profile.gpu`; `sim.hashes` equal |
 | 4 | Channels | Sonnet | `sky`, `contact`, `bounce` (the seam stitch is built, "No leaks, no seams") | a sealed room's `sky` is 0, an open floor's 1; a red wall's floor has `bounce` above 0 | bake; each channel's mean a BSP in the bake's line of `run.log` |
 | 5 | Vibey's look | Sonnet | the block's terms, the recipe's `look`, `lighting.look` | identity terms draw Retail's pixels; each term against its formula on the CPU | a sheet a term on 05a and 03a for the owner; `profile.gpu` |
-| 6 | Static shade and caster map | Opus | row 1 of "Dynamic", the baked shade past the last cascade | invented wall, floor and box: with the sun as baked the wall's edge equals Retail's and the box's shadow falls over it; turned, the cascades draw both | `profile.gpu` flat and two-eye against slice 0; `render.sun` sweep captures |
+| 6 | Caster map | Opus | row 1 of "Dynamic" | invented wall, floor and box: the cascades draw the wall's edge and the box's shadow over it at any sun | `profile.gpu` flat and two-eye against slice 0; `render.sun` sweep captures |
 | 7 | Soft cascades, cloud shadows | Sonnet | rows 2 and 3 | a box's shadow widens with its height by the disc's angle within 25%; a cloud map of 0.5 halves the sun term | `profile.gpu`; captures at 05a's landing zone |
 | 8 | Probes for objects | Opus | row 4: the bundle's `probes`, the query | an object between a red and a white wall takes the red side's tint; `sim.hashes` equal across the row | render-thread time from `render.frame`; a capture of a character crossing a doorway |
 | 9 | Contact shadows | Sonnet | row 5 | `contact_ao::tests`: a box on a sunlit plane darkens sunward of its foot only | `profile.gpu` of `contact occlusion` |
@@ -428,7 +428,6 @@ keeps Retail's page as the indirect light) is not built.
 | The Mac's byte limit a BSP | 128, 192, 256 MB | 192 |
 | Vibey's data | look terms over Retail's bundle; a recipe and bake of its own | look terms: one bake a BSP |
 | Vibey's defaults | the table in "Vibey" | tuned by the owner on sheets in slice 5 |
-| Dynamic with the sun as baked | baked static shade with live casters; cascades for everything | baked static shade |
 | A sun that turns through a day | parked with live-gi.md's G2 to G5; scheduled | parked |
 | Sun shafts in VR | off until measured; on | off until measured |
 

@@ -22,7 +22,7 @@ use level_packs::lightmap_bundle::{
 };
 use shaders::psh::bits::*;
 use shaders::psh::{
-    self, ArmDot, CLOUD_SHADOW_BINDINGS, LIGHTMAP_ARM_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
+    self, ArmDot, CLOUD_SHADOW_BINDINGS, LIGHTMAP_ARM_BINDINGS, SKY_VISIBILITY_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
     PixelUniforms, Reg, SUN_BINDINGS, TextureDim,
 };
 
@@ -54,7 +54,7 @@ fn the_arm_declares_the_layers_and_validates_with_and_without_a_bump() {
             let ps = psh::translate(&def(), &o);
             assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
             common::check(&ps.module());
-            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(CLOUD_SHADOW_BINDINGS).chain(SUN_BINDINGS[1..].iter().copied()) {
+            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(CLOUD_SHADOW_BINDINGS).chain(SKY_VISIBILITY_BINDINGS).chain(SUN_BINDINGS[1..].iter().copied()) {
                 assert!(ps.body.contains(&format!("@group(1) @binding({binding})")), "binding {binding}");
             }
             assert!(!ps.body.contains("xps_sun_d"), "the arm reads no direct page");
@@ -110,7 +110,7 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     assert_eq!(shaded.c, [2.0, 2.0, -0.5, -0.5]);
     assert_eq!(shaded.h, [8.0, 4.0, 0.5, 1.0]);
     let b = shaded.to_bytes();
-    assert_eq!(b.len(), 80);
+    assert_eq!(b.len(), 96);
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
     assert_eq!([f(12), f(13), f(14), f(15), f(16), f(17), f(18), f(19)], [2.0, 2.0, -0.5, -0.5, 8.0, 4.0, 0.5, 1.0]);
     assert_eq!(psh::SHADE_SPREAD, level_packs::lightmap_bundle::SHADE_SPREAD);
@@ -119,6 +119,30 @@ fn the_blocks_bytes_are_the_wgsl_layout() {
     let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
     assert_eq!([f(8), f(9), f(10), f(11)], [0.0, 0.6, 0.8, 1.0]);
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_baked_sun(None).d, [0.0; 4]);
+    // The live sky term in the ambient's place: `a.x`, the block's last row.
+    assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).a, [0.0; 4], "the ambient layer unless asked");
+    let b = LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_sky_ambient(true).to_bytes();
+    let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
+    assert_eq!([f(20), f(21), f(22), f(23)], [1.0, 0.0, 0.0, 0.0]);
+}
+
+/// Under Dynamic with the block's `a.x`, the ambient is the live sky term
+/// (the open sky times the static world's sky visibility at the fragment,
+/// dynamic-live-gi.md, "Before the bounce exists"), read in the ambient
+/// layer's place: no baked texel lights it. Retail and Evolved (`p.y` 0)
+/// keep the layer.
+#[test]
+fn dynamic_takes_the_sky_term_in_the_ambients_place() {
+    let ps = psh::translate(&def(), &options(Some(ARM)));
+    assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+    common::check(&ps.module());
+    assert!(ps.body.contains("fn xps_sky_ambient("));
+    assert!(ps.body.contains(
+        "let lm_am = select(lm_a, vec4f(xps_sky_ambient(wpos, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), 1.0), live && xps_lm.a.x > 0.5);"
+    ));
+    assert!(ps.body.contains("xps_lightmap_irradiance(XPS_LM_HALO2, lm_am, "), "the sum lights the chosen ambient");
+    assert!(!ps.body.contains("xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, "));
+    assert!(ps.body.contains("return 0.0;\n    }\n    let q = p + n * xps_sky.info.w;"), "no field bound: the sky is shut");
 }
 
 #[test]
@@ -388,6 +412,26 @@ fn draw_pass_view(
     // No cloud shadow: a one-texel map and a block of strength 0.
     let cloud_map = texture_sized(gpu, F::R16Float, 1, 1, &[0, 0]);
     let cloud_buf = buffer(&[0u8; 48], wgpu::BufferUsages::UNIFORM);
+    // No sky field: one cell and a block with none bound.
+    let sky_tops = {
+        let t = d.create_texture_with_data(
+            &gpu.queue,
+            &wgpu::TextureDescriptor {
+                label: None,
+                size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: F::R32Uint,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &[0; 4],
+        );
+        t.create_view(&wgpu::TextureViewDescriptor::default())
+    };
+    let sky_buf = buffer(&[0u8; 48], wgpu::BufferUsages::UNIFORM);
     // Per fragment: the coordinates of both stages at the texel's centre,
     // then the fragment's position (world x at the same texel).
     let input: Vec<f32> = (0..TEXELS)
@@ -435,6 +479,7 @@ fn draw_pass_view(
     let [_, block, map, cmp] = SUN_BINDINGS;
     let [la, lr, lg, lb, ls, lshade, lblock] = LIGHTMAP_ARM_BINDINGS;
     let [cmap, cblock] = CLOUD_SHADOW_BINDINGS;
+    let [smap, sblock] = SKY_VISIBILITY_BINDINGS;
     let g1 = d.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(1),
@@ -455,6 +500,8 @@ fn draw_pass_view(
             buf(lblock, &arm_buf),
             view(cmap, &cloud_map),
             buf(cblock, &cloud_buf),
+            view(smap, &sky_tops),
+            buf(sblock, &sky_buf),
             buf(30, &input),
             buf(31, &out),
         ],

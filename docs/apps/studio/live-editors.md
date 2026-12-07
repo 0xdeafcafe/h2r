@@ -169,7 +169,7 @@ preview is a query and not a guess.
 | Colours and gradients (colour fields, colour functions, colour tables) | the field panel | none | the picker, gradient strips, a table editor | rich-editors C1 to C3; LE6 |
 | Curves (function data) | the field panel | none | the curve editor | rich-editors F1, F2 |
 | Effects, particles, contrails, lights, lens flares, decals (`effe`, `prt3`, `ligh`, `lens`, `deca` and their kin) | the field panel | none | grouped editors on the curves and colours; the game view as preview | LE7 |
-| Sky and fog (`sky `, `fog `) | the field panel | the viewport draws the sky's sun and fog from the tag document, so an edit shows on the next frame | a tag view with the dome and the fog curve | LE8 |
+| Sky, fog, clouds and world (`sky `, `fog `, `clds`, `wrld`) | the field panel; the clouds and the world also the Environment tool's rows ([light-lens.md](light-lens.md), "Clouds and the world as tags") | the viewport draws the sky's sun and fog from the tag document, so an edit shows on the next frame; a `clds` or `wrld` edit is in force on the game at its next frame | a tag view with the dome and the fog curve | LE8 |
 | Animations (`jmad`) | model pose, timeline and curve edits, save to an animation package | live metadata writes flush the decoded clips. New raw streams take effect on map load | retarget, import and paired-game preview | rich-editors M1, [studio-redesign.md](studio-redesign.md) AN1 to AN6 |
 | Sounds (`snd!`, `lsnd`, `ugh!`) | audition: waveform, play, scrub | the waveform | import, distances, waveform edits, drawing the mouth curve | rich-editors A2 to A5; workspace W7 |
 | HUD (`nhdt`, HUD kit) | the HUD tool | its preview | what "Not modelled" lists | hud-editor |

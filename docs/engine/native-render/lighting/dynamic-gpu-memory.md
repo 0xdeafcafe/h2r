@@ -37,7 +37,7 @@ other each read their own. A buffer is replaced only when it has to grow.
 | Particle smoke (`Smoke::kept_shade`, `kept_splat_group`) | The shade's view block and group by target format and depth, the splat groups by particles, sprite and sampler; dropped after 8 views unused | a new depth, format or system |
 | World accumulation groups (`ProgramSet::accumulation_group`) | The last 4 a material, by every resource they bind | a target, page or sampler changes |
 
-A level with no sun bake skins no caster: `GpuWorld::sun_frame` takes the
+A level with no bundle of ours (no sun) skins no caster: `GpuWorld::sun_frame` takes the
 casters as a closure and calls it only for a frame that draws the
 cascades. A world stage that draws nothing drops its writes and says so
 (`sun_world::writes_lost`); the kept casters and face rows are written in

@@ -1,0 +1,193 @@
+//! The Clouds editor's picture (docs/apps/studio/clouds-editor.md,
+//! "The picture"): the game's own cloud march (`native_render::clouds`,
+//! `clouds.wgsl`) drawn offscreen over a plain sky for the editor's camera
+//! (`app::clouds_view`), lit by the map's sun at the hour.
+//!
+//! The march draws a quarter of the pixels a frame and blends the rest
+//! from its history, so a still picture is [`SETTLE`] frames of one
+//! camera; the editor draws one a UI frame until it settles, and
+//! `clouds.render` draws them all before it reads the picture back. The
+//! sky behind is a clear colour from the sun's height ([`sky_colour`]):
+//! the map's painted sky is not drawn here, so the clouds take the
+//! layer's own `ambient` for the sky's light, as the game does where its
+//! sky cube is not drawn.
+use std::path::Path;
+
+use frame_types::RenderCamera;
+use native_render::clouds::{Clock, Clouds, Sun};
+use native_render::frame_graph::targets::COLOUR_FORMAT;
+use sky_clouds::SkyClouds;
+
+/// Frames of one camera before the picture is still.
+pub const SETTLE: u32 = 12;
+
+/// The plain sky behind the clouds for a sun `sun_z` up (the to-sun
+/// vector's z): day blue, dusk rose, night indigo.
+pub fn sky_colour(sun_z: f32) -> [f64; 4] {
+    let day = [0.36, 0.55, 0.82];
+    let dusk = [0.62, 0.46, 0.42];
+    let night = [0.03, 0.04, 0.09];
+    let s = |a: f32, b: f32, x: f32| {
+        let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+        f64::from(t * t * (3.0 - 2.0 * t))
+    };
+    let z = sun_z.clamp(-1.0, 1.0);
+    let to_dusk = s(-0.12, 0.05, z);
+    let to_day = s(0.05, 0.3, z);
+    let mix = |a: [f64; 3], b: [f64; 3], t: f64| -> [f64; 3] { std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t) };
+    let c = mix(mix(night, dusk, to_dusk), day, to_day);
+    [c[0], c[1], c[2], 1.0]
+}
+
+/// The picture's targets at one size.
+struct Targets {
+    size: [u32; 2],
+    colour: wgpu::Texture,
+    colour_view: wgpu::TextureView,
+    depth: wgpu::Texture,
+    depth_view: wgpu::TextureView,
+}
+
+impl Targets {
+    fn new(device: &wgpu::Device, size: [u32; 2]) -> Self {
+        let texture = |label, format, usage| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let attach = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let colour = texture("clouds editor colour", COLOUR_FORMAT, attach | wgpu::TextureUsages::COPY_SRC);
+        // The march reads the depth: all sky (cleared to 1, the far W).
+        let depth = texture("clouds editor depth", wgpu::TextureFormat::Depth24PlusStencil8, attach);
+        let colour_view = colour.create_view(&Default::default());
+        let depth_view = depth.create_view(&Default::default());
+        Self { size, colour, colour_view, depth, depth_view }
+    }
+}
+
+/// The game's cloud march and the targets it draws into, kept between
+/// frames (the noise is made once, the history carries).
+pub struct CloudPreview {
+    clouds: Clouds,
+    pool: gfx::ring::UploadPool,
+    targets: Option<Targets>,
+    frame: u32,
+    /// Bumped each time the targets are made again (a new size): the
+    /// editor registers the new picture with the UI renderer.
+    pub generation: u64,
+}
+
+impl CloudPreview {
+    pub fn new(device: &wgpu::Device) -> Self {
+        Self { clouds: Clouds::new(device), pool: gfx::ring::UploadPool::default(), targets: None, frame: 0, generation: 0 }
+    }
+
+    /// The picture as last drawn.
+    pub fn colour(&self) -> Option<&wgpu::Texture> {
+        self.targets.as_ref().map(|t| &t.colour)
+    }
+
+    /// Draws `frames` frames of `layer` for `camera` at `size`, lit by the
+    /// sun along `to_sun` (z up) and drifted to `seconds` of wind.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        layer: &SkyClouds,
+        to_sun: [f32; 3],
+        camera: &RenderCamera,
+        size: [u32; 2],
+        seconds: f32,
+        frames: u32,
+    ) -> &wgpu::Texture {
+        let size = [size[0].clamp(8, 4096), size[1].clamp(8, 4096)];
+        if self.targets.as_ref().is_none_or(|t| t.size != size) {
+            self.targets = Some(Targets::new(device, size));
+            self.generation += 1;
+        }
+        let t = self.targets.as_ref().expect("made above");
+        let [r, g, b, a] = sky_colour(to_sun[2]);
+        let rect = [0.0, 0.0, size[0] as f32, size[1] as f32];
+        for _ in 0..frames.max(1) {
+            self.frame = self.frame.wrapping_add(1);
+            let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("clouds editor") });
+            enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("clouds editor sky"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &t.colour_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                    view: &t.depth_view,
+                    depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                    stencil_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0), store: wgpu::StoreOp::Store }),
+                }),
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            let arena = self.pool.begin();
+            let mut uploads = gfx::ring::EncoderUploads { device, queue, encoder: &mut enc, arena: &arena };
+            let clock = Clock { seconds, frame: self.frame };
+            self.clouds.apply(&mut uploads, &t.colour_view, (size[0], size[1]), &t.depth, 0, rect, camera, layer, Sun::Fixed(to_sun), clock);
+            arena.flush(queue);
+            queue.submit([enc.finish()]);
+        }
+        &t.colour
+    }
+}
+
+/// Copies picture `src` into `dst`, the same size and format (a style
+/// tile's own texture).
+pub fn copy(device: &wgpu::Device, queue: &wgpu::Queue, src: &wgpu::Texture, dst: &wgpu::Texture) {
+    let size = wgpu::Extent3d { width: src.width().min(dst.width()), height: src.height().min(dst.height()), depth_or_array_layers: 1 };
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("clouds tile copy") });
+    enc.copy_texture_to_texture(src.as_image_copy(), dst.as_image_copy(), size);
+    queue.submit([enc.finish()]);
+}
+
+/// Draws `layer` still ([`SETTLE`] frames) for `camera` and writes it as
+/// a PNG at `out`: `clouds.render`.
+pub fn render_png(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    layer: &SkyClouds,
+    to_sun: [f32; 3],
+    camera: &RenderCamera,
+    size: [u32; 2],
+    out: &Path,
+) -> Result<Vec<u8>, String> {
+    let mut preview = CloudPreview::new(device);
+    let texture = preview.draw(device, queue, layer, to_sun, camera, size, 0.0, SETTLE);
+    let (w, h) = (texture.width(), texture.height());
+    let mut rgba = crate::headless::read_texture(device, queue, texture).map_err(|e| format!("read the picture back: {e:#}"))?;
+    for px in rgba.chunks_mut(4) {
+        px[3] = 255;
+    }
+    crate::headless::write_png(out, &rgba, w, h).map_err(|e| format!("{}: {e:#}", out.display()))?;
+    Ok(rgba)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The sky runs night, dusk, day as the sun climbs.
+    #[test]
+    fn the_sky_brightens_with_the_sun() {
+        let lum = |c: [f64; 4]| c[0] + c[1] + c[2];
+        assert!(lum(sky_colour(-0.5)) < lum(sky_colour(0.02)));
+        assert!(lum(sky_colour(0.02)) < lum(sky_colour(0.6)));
+        assert!(sky_colour(0.6)[2] > sky_colour(0.6)[0], "a day sky is blue");
+    }
+}

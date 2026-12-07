@@ -221,6 +221,10 @@ pub struct SkyClouds {
     /// cloud at the composite, 0 to 2: the cloud's opacity times the
     /// painting's value over its blurred value to this power. 0 is off.
     pub paint_grain: f32,
+    /// Where the weather stands at time 0, world units (x, y): the whole
+    /// layer slid across the ground, so a bank sits where the map wants it.
+    /// The wind's drift adds to it.
+    pub offset: [f32; 2],
 }
 
 impl Default for SkyClouds {
@@ -285,6 +289,7 @@ impl Default for SkyClouds {
             paint_clear_share: 0.1,
             paint_opaque_share: 0.05,
             paint_grain: 0.0,
+            offset: [0.0, 0.0],
         }
     }
 }
@@ -345,9 +350,9 @@ impl SkyClouds {
                 return Err(format!("{name} must be in 0..=1, not {v}"));
             }
         }
-        let finite = [self.altitude, self.wind[0], self.wind[1], self.sun_azimuth_deg, self.cirrus_altitude];
+        let finite = [self.altitude, self.wind[0], self.wind[1], self.sun_azimuth_deg, self.cirrus_altitude, self.offset[0], self.offset[1]];
         if finite.iter().any(|v| !v.is_finite()) {
-            return Err("altitude, wind, sun_azimuth_deg and cirrus_altitude must be finite".into());
+            return Err("altitude, wind, sun_azimuth_deg, cirrus_altitude and offset must be finite".into());
         }
         let ranged = [
             ("edge_size", self.edge_size, 0.05, 4.0),
@@ -501,6 +506,8 @@ impl SkyClouds {
             "paint_clear_share" => &mut self.paint_clear_share,
             "paint_opaque_share" => &mut self.paint_opaque_share,
             "paint_grain" => &mut self.paint_grain,
+            "offset.x" => &mut self.offset[0],
+            "offset.y" => &mut self.offset[1],
             _ => return None,
         })
     }
@@ -592,6 +599,8 @@ pub const FIELDS: &[(&str, &str)] = &[
     ("paint_clear_share", "the faintest share of the painted cloud that is clear, 0 to 0.3"),
     ("paint_opaque_share", "the brightest share of the painted cloud that is opaque, 0 to 0.3"),
     ("paint_grain", "the painting's full-resolution grain at the composite, 0 (off) to 2"),
+    ("offset.x", "where the weather stands at time 0 along x, world units"),
+    ("offset.y", "where the weather stands at time 0 along y, world units"),
 ];
 
 /// The layer of the map loaded now; `None`: the map has no clouds.

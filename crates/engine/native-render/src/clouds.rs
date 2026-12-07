@@ -1378,9 +1378,10 @@ impl Params {
             depth: [camera.far, look.sky_depth, look.max_distance, (clock.frame % 4096) as f32],
             layer: [look.altitude, look.altitude + look.thickness, look.coverage, light::density_of(look)],
             scale: [1.0 / look.shape_size, 1.0 / look.detail_size, 1.0 / look.weather_size, look.detail],
+            // The weather's place: the tag's `offset`, then the wind's drift.
             wind: [
-                (f64::from(look.wind[0]) * t) as f32,
-                (f64::from(look.wind[1]) * t) as f32,
+                (f64::from(look.offset[0]) + f64::from(look.wind[0]) * t) as f32,
+                (f64::from(look.offset[1]) + f64::from(look.wind[1]) * t) as f32,
                 HISTORY_WEIGHT,
                 if history.is_some() { 1.0 } else { 0.0 },
             ],

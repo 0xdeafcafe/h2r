@@ -230,7 +230,7 @@ fn a_surface_hit_reads_the_page_through_its_palette() {
 struct Invented([f32; 3]);
 
 impl crate::sim_lightmap::bundle::PageLight for Invented {
-    fn light(&self, page: i32, u: f32, v: f32) -> Option<[f32; 3]> {
+    fn light(&self, page: i32, u: f32, v: f32, _point: Option<[f32; 3]>) -> Option<[f32; 3]> {
         (page == 0 && u == 0.6 && v == 0.3).then_some(self.0)
     }
 }

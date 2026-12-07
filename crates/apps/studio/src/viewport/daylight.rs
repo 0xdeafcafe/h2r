@@ -11,8 +11,10 @@
 //! scrubs: each frame the hour changes it goes to `environment::set_hour`
 //! (the viewport's preview and a paired game follow that frame). Play runs
 //! the cycle from the hour shown at the chosen speed; the cycle type and
-//! speed are menus. The cloud slider sets the cover from clear to
-//! overcast (`app::clouds::set_cover`), live while it drags. Grabbing the
+//! speed are menus (Real time is the map's world's day,
+//! `environment::speeds`). The cloud slider sets the cover of the map's
+//! `clds` tag from clear to overcast (`app::clouds::set_cover`), live while
+//! it drags; a map with no cloud layer reads None. Grabbing the
 //! sun moves it over the dome (`environment::set_sun`): on the world's
 //! day path the bar follows its hour, off it the bar reads "Custom sun"
 //! with Reset. A scripted map's bar says which script moves the sun.
@@ -23,7 +25,7 @@ use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 
 use crate::app::App;
 use crate::app::clouds;
-use crate::app::environment::{self as env, CycleKind, PRESETS, SPEEDS, SkyPick, SunAt};
+use crate::app::environment::{self as env, CycleKind, PRESETS, SkyPick, SunAt};
 use crate::app::sky_pick;
 use crate::theme::{self, Face, Paint, Press};
 
@@ -219,6 +221,8 @@ impl Daylight {
         let over = inside(mouse, bar.a, bar.b);
         let now = Instant::now();
         let scripted_by = env::scripted_by(app);
+        let speeds = env::speeds(app);
+        let cover_now = clouds::cover(app);
         let state = &app.pairing.environment;
         let kind = state.draft.kind;
         let scripted = kind == CycleKind::Scripted;
@@ -227,7 +231,8 @@ impl Daylight {
         let own = matches!(state.sun_at(now), SunAt::Own) && !scripted;
         let playing = state.playing();
         let period = state.draft.period_minutes;
-        let cover = state.draft.cloud_cover();
+        let cover = cover_now.map(|(c, _)| c);
+        let cover_set = cover_now.is_some_and(|(_, set)| set);
         let dl = theme::paint();
         dl.add_rect(bar.a, bar.b, theme::faded(theme::PANEL, 0.88)).rounding(6.0).filled(true).build();
         let y = bar.a[1] + (HEIGHT - CONTROL) * 0.5;
@@ -248,7 +253,7 @@ impl Daylight {
         // The right side, measured first: the clock, presets, speed, cycle
         // type and the cloud cover.
         let clock = if custom { "Custom sun".to_owned() } else if own { "Sky's sun".to_owned() } else { env::clock(hour) };
-        let speed_label = SPEEDS
+        let speed_label = speeds
             .iter()
             .find(|(_, m)| (m - period).abs() < 1e-3)
             .map_or_else(|| format!("{period:.0} min a day"), |(n, _)| (*n).to_owned());
@@ -364,12 +369,12 @@ impl Daylight {
         let icon_hover = inside(mouse, [x, y], [x + 18.0, y + CONTROL]);
         cloud_icon(&dl, icon_at, if icon_hover { theme::TEXT } else { theme::DIM });
         if icon_hover {
-            ui.tooltip_text(if cover.is_some() {
-                "Cloud cover: click for the map's own"
-            } else {
-                "Cloud cover: the map's own; drag the slider to set it"
+            ui.tooltip_text(match (cover, cover_set) {
+                (None, _) => "Cloud cover: this map has no clds tag (the Environment tool's Add clouds)",
+                (Some(_), true) => "Cloud cover: changed, not saved; click for the saved tag's",
+                (Some(_), false) => "Cloud cover: the map's clds tag; drag the slider to change it",
             });
-            if ui.is_mouse_clicked(MouseButton::Left) && cover.is_some() {
+            if ui.is_mouse_clicked(MouseButton::Left) && cover_set {
                 said = Some(clouds::set_cover(app, None, true).map(drop));
             }
         }
@@ -380,7 +385,7 @@ impl Daylight {
         dl.add_rect(slider.0, [x + COVER_WIDTH * shown, slider.1[1]], theme::DIM).rounding(2.0).filled(true).build();
         let knob = [x + COVER_WIDTH * shown, y + CONTROL * 0.5];
         let slider_hover = inside(mouse, [x - 4.0, y], [x + COVER_WIDTH + 4.0, y + CONTROL]);
-        dl.add_circle(knob, 5.0, if cover.is_some() { theme::TEXT } else { theme::FAINT }).build();
+        dl.add_circle(knob, 5.0, if cover_set { theme::TEXT } else { theme::FAINT }).build();
         if slider_hover && self.drag.is_none() && ui.is_mouse_clicked(MouseButton::Left) {
             self.drag = Some(Drag::Cover);
             self.last = None;
@@ -398,12 +403,12 @@ impl Daylight {
             ui.set_mouse_cursor(Some(MouseCursor::Hand));
             ui.tooltip_text("Cloud cover: clear to overcast");
         }
-        let label = cover.map_or_else(|| "Map".to_owned(), |c| format!("{:.0}%", c * 100.0));
+        let label = cover.map_or_else(|| "None".to_owned(), |c| format!("{:.0}%", c * 100.0));
         dl.add_text([x + COVER_WIDTH + 8.0, y + (CONTROL - ui.text_line_height()) * 0.5], theme::FAINT, label);
 
         // The menus.
         if let Some(_p) = ui.begin_popup("##daylight-speed") {
-            for (name, minutes) in SPEEDS {
+            for (name, minutes) in speeds {
                 if ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build() {
                     said = Some(env::set_speed(app, minutes).map(drop));
                 }

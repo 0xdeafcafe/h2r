@@ -52,6 +52,10 @@ has no bar. The Model tab's row draws nothing: `ui/tags.rs` calls
 `fields::model_view::draw` with the app mutable, as the tab reads and
 caches the model while it draws.
 
+The `clds` group's **Clouds** tab works the same way: `ui/tags.rs` calls `ui::clouds_editor::tab`, the
+[Clouds editor](clouds-editor.md), which edits the open map's cloud tag
+through `app::clouds`.
+
 A view reads and writes through three things only:
 
 - `TagDoc::read` and `TagDoc::write(TagWrite)` for fixed-length bytes,

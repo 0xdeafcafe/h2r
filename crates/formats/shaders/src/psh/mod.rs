@@ -30,7 +30,7 @@ pub use arm::{ArmDot, BumpDot, bump_dot, bump_offset};
 pub use disasm::disassemble;
 pub use interp::Uniforms as PixelUniforms;
 pub use wgsl::{
-    AlphaFunc, BICUBIC_WGSL, CLOUD_SHADOW_BINDINGS, CLOUD_SHADOW_WGSL, COUNT_DEPTH_ENTRY, LIGHTMAP_ARM_BINDINGS, LIGHTMAP_WGSL, LightmapArm, LightmapArmBlock, SHADE_SPREAD, SKY_FADE_WGSL, bicubic_taps, sky_fade_rows, PixelOptions, PixelShader, SUN_BINDINGS, Shine, SHINE_WEIGHT, SUN_BLEND, SUN_CASCADES, SUN_DISC_TAN, SUN_MAX_RADIUS, SUN_RECEIVE_BINDINGS, SUN_TERMINATOR, sun_filter_radius, SUN_RECEIVE_GROUP, SUN_WGSL, LOCAL_RECEIVE_BINDINGS, LOCAL_SHADOW_BINDINGS, LOCAL_SHADOW_WGSL, local_receive_wgsl, local_shadow_wgsl, local_shadow_wgsl_at, sun_receive_wgsl,
+    AlphaFunc, BICUBIC_WGSL, CLOUD_SHADOW_BINDINGS, CLOUD_SHADOW_WGSL, SKY_VISIBILITY_BINDINGS, SKY_VISIBILITY_WGSL, COUNT_DEPTH_ENTRY, LIGHTMAP_ARM_BINDINGS, LIGHTMAP_WGSL, LightmapArm, LightmapArmBlock, SHADE_SPREAD, SKY_FADE_WGSL, bicubic_taps, sky_fade_rows, PixelOptions, PixelShader, SUN_BINDINGS, Shine, SHINE_WEIGHT, SUN_BLEND, SUN_CASCADES, SUN_DISC_TAN, SUN_MAX_RADIUS, SUN_RECEIVE_BINDINGS, SUN_TERMINATOR, sun_filter_radius, SUN_RECEIVE_GROUP, SUN_WGSL, LOCAL_RECEIVE_BINDINGS, LOCAL_SHADOW_BINDINGS, LOCAL_SHADOW_WGSL, local_receive_wgsl, local_shadow_wgsl, local_shadow_wgsl_at, sun_receive_wgsl,
     translate,
     translate_with_default_final_uniform,
 };

@@ -1759,7 +1759,7 @@ fn every_method_in_methods_has_a_test() {
             (Some(_), Ok(v)) => panic!("{} is planned but answered {v}", d.name),
             // No renderer on this machine: the snapshot says so.
             (None, Err(e))
-                if matches!(d.name, m::VIEW_SNAPSHOT | m::MODEL_RENDER | m::MARKERS_RENDER | m::BLOCKOUT_RENDER | m::SHELL_CAPTURE | m::REFERENCE_CAPTURE) && e.code == code::NO_GPU => {}
+                if matches!(d.name, m::VIEW_SNAPSHOT | m::MODEL_RENDER | m::MARKERS_RENDER | m::BLOCKOUT_RENDER | m::SHELL_CAPTURE | m::REFERENCE_CAPTURE | m::CLOUDS_RENDER) && e.code == code::NO_GPU => {}
             // No renderer, or (with one) no tag store holding the level.
             (None, Err(e))
                 if d.name == m::CARD_RENDER && matches!(e.code, code::NO_GPU | code::FAILED) => {}
@@ -1835,6 +1835,9 @@ fn every_method_in_methods_has_a_test() {
                         // So does a Environment tool dial, and a save reads the game's layer.
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
+                        // The invented map has no clds tag (env_tests.rs gives it one).
+                        | m::CLOUDS_STYLE
+                        | m::CLOUDS_RENDER
                         | m::SKY_LIGHT_SAVE
                         // A term view and a light pick or index go to a game
                         // (api/tests/light_tools_tests.rs).

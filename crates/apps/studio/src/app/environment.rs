@@ -10,7 +10,7 @@
 //!
 //! The day's shape is the game's own: the sun where the map's world has it
 //! at the hour (`native_render::day_cycle::World::sun_at`, the world from
-//! the map's `wrld` tag source in `content/sky`, [`world_of_map`]) and the moon after it
+//! the map's `wrld` tag, `app::world_tag`, [`world`]) and the moon after it
 //! sets (`day_cycle::light_of`). A static hour goes out as `sun.time`
 //! (or, on a game without it, the Sun strip's `render.sun` pose of
 //! `sun_cycle::pose`); a cycle as `sun.time` and `sun.time.speed`, which
@@ -135,8 +135,8 @@ pub fn path() -> Vec<(f32, Pose)> {
 
 /// Every read and write of a map's environment. The lighting coordinator's
 /// `atmosphere` tag takes the file's place by a new store and [`store`].
-/// The doc's cloud fields are the cloud store's (`app::clouds`): a save
-/// here keeps the ones the file has.
+/// The cloud layer is not in it: it is the map's `clds` tag
+/// (`app::clouds`), so a save writes no cloud fields.
 pub trait EnvironmentStore {
     /// The map's saved environment; `None` when nothing is saved.
     fn load(&self, map: &str) -> Result<Option<EnvDoc>, String>;
@@ -158,8 +158,7 @@ impl EnvironmentStore for FileStore {
     }
 
     fn save(&self, map: &str, doc: &EnvDoc) -> Result<(), String> {
-        let clouds = self.load(map).ok().flatten().map(|d| d.clouds).unwrap_or_default();
-        sky_light::environment::save(&self.root, map, &EnvDoc { clouds, ..doc.clone() })
+        sky_light::environment::save(&self.root, map, &EnvDoc { clouds: Default::default(), ..doc.clone() })
     }
 
     fn place(&self, map: &str) -> String {
@@ -187,14 +186,25 @@ pub struct EnvState {
     pub cycle_from: Option<(Instant, f32)>,
     /// The last load, save or apply's outcome.
     pub said: Option<String>,
-    /// The map's world, read once a map ([`world`]).
-    pub world: Option<(String, World)>,
-    /// The cloud fields before each cloud edit, newest last
+    /// The map's world as the preview draws it, by map and the tag
+    /// document's revision ([`world`]).
+    pub world: Option<((String, u64), World)>,
+    /// The cloud layer before each cloud edit, newest last
     /// (`app::clouds::undo`).
-    pub cloud_undo: Vec<std::collections::BTreeMap<String, f32>>,
+    pub cloud_undo: Vec<sky_clouds::SkyClouds>,
+    /// The map's `clds` tag as `app::clouds::find` last read it.
+    pub clouds_tag: Option<crate::app::clouds::CloudTag>,
+    /// The map's `wrld` tag as `app::world_tag::find` last read it.
+    pub world_tag: Option<crate::app::world_tag::WorldTag>,
+    /// The world set over the source while the open map holds no `wrld`
+    /// tag (`app::world_tag::set`).
+    pub world_draft: Option<sky_light::world::SkyWorld>,
     /// What of the sky the viewport last picked (the sun handle, the sky,
     /// the clouds), for the inspector's Sky panels.
     pub picked: Option<SkyPick>,
+    /// The Clouds editor's window is open (`ui::clouds_editor`; opened by
+    /// `app::clouds::open_editor`).
+    pub clouds_editor: bool,
     /// The map's script that moves the sun or the clouds, by map and the
     /// count of definitions read ([`scripted_by`]).
     pub scripted: Option<(String, usize, Option<String>)>,
@@ -263,9 +273,11 @@ pub fn scripted_by(app: &mut App) -> Option<String> {
 }
 
 impl EnvState {
-    /// Whether the draft differs from what is saved.
+    /// Whether the draft's time of day differs from what is saved (the
+    /// draft's cloud fields are the `clds` tag's, saved by `app::clouds`).
     pub fn dirty(&self) -> bool {
-        self.saved.as_ref().map_or(self.draft != EnvDoc::default(), |s| *s != self.draft)
+        let timed = |d: &EnvDoc| EnvDoc { clouds: Default::default(), ..d.clone() };
+        self.saved.as_ref().map_or(timed(&self.draft) != EnvDoc::default(), |s| timed(s) != timed(&self.draft))
     }
 
     /// The hour the game's sun stands at, as Studio reckons it: a running
@@ -340,37 +352,12 @@ pub fn degrees_between(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 /// The map's world from the `content/sky` package's `wrld` tag item that
-/// takes the map (its source, `sky_light::world::tag::read_source`), the
-/// tag the game's map load puts in force (`game_core::sky_tag_store`; a live
-/// edit of it on the game is not seen here): else a planet whose noon sun
-/// is the sky tag's.
+/// takes the map (`app::world_tag::of_package`), the tag the game's map
+/// load puts in force (`game_core::sky_tag_store`): else a planet whose
+/// noon sun is the sky tag's. With a session, [`world`] reads the tag as
+/// Studio edits it.
 pub fn world_of_map(map: &str) -> World {
-    let Some(dir) = crate::play::look::sky_dir_here() else { return World::default() };
-    let Ok(text) = std::fs::read_to_string(dir.join(content::package::MANIFEST_FILE)) else {
-        return World::default();
-    };
-    let Ok(manifest) = content::package::Manifest::from_toml(&text) else { return World::default() };
-    let map = crate::play::look::bare(map);
-    let mut world = None;
-    for item in manifest
-        .items
-        .iter()
-        .filter(|i| {
-            i.kind == content::package::Kind::Tag
-                && i.source.as_deref().is_some_and(|s| s.ends_with(".wrld.yaml"))
-                && crate::play::look::takes(&i.maps, &map)
-        })
-    {
-        let read = item
-            .source
-            .as_deref()
-            .and_then(|s| std::fs::read_to_string(dir.join(s)).ok())
-            .and_then(|t| sky_light::world::tag::read_source(&t).ok());
-        if let Some(w) = read {
-            world = Some(w);
-        }
-    }
-    world.map_or_else(World::default, |w| world_of(&w))
+    crate::app::world_tag::of_package(map).map_or_else(World::default, |w| world_of(&w))
 }
 
 /// The renderer's world for a `wrld` tag's world (`game_core::sky_tag_store::world_of`).
@@ -394,18 +381,28 @@ pub fn world_of(s: &sky_light::world::SkyWorld) -> World {
     }
 }
 
-/// The map's world, read once a map.
+/// The map's world: its `wrld` tag as Studio edits it
+/// (`app::world_tag::world_now`), else a planet whose noon sun is the sky
+/// tag's. Read again when the map or the tag document changes.
 pub fn world(app: &mut App) -> World {
-    let map = light_sets::map_of(app).unwrap_or_default();
-    let env = &mut app.pairing.environment;
-    match &env.world {
-        Some((m, w)) if *m == map => *w,
-        _ => {
-            let w = world_of_map(&map);
-            env.world = Some((map, w));
-            w
-        }
+    let key = (light_sets::map_of(app).unwrap_or_default(), app.tags.rev());
+    if let Some((k, w)) = &app.pairing.environment.world
+        && *k == key
+    {
+        return *w;
     }
+    let w = crate::app::world_tag::world_now(app).map_or_else(World::default, |s| world_of(&s));
+    app.pairing.environment.world = Some((key, w));
+    w
+}
+
+/// The time bar's day lengths: [`SPEEDS`], with Real time the map's world's
+/// day (`wrld` `day_length_hours`, or its kind's), at most [`PERIOD_MAX`].
+pub fn speeds(app: &mut App) -> [(&'static str, f32); 5] {
+    let day = (world(app).day_length_hours * 60.0).clamp(1.0, PERIOD_MAX);
+    let mut out = SPEEDS;
+    out[4].1 = day;
+    out
 }
 
 /// The sky tag's sun: toward it, and its colour. The document's live sky
@@ -559,7 +556,9 @@ pub fn preview_now(app: &mut App, now: Instant) -> Option<Preview> {
     let (tag, _) = tag_sun(app)?;
     let w = world(app);
     let env = &app.pairing.environment;
-    preview(&w, &day_cycle::night(), tag, env.sun_at(now), env.draft.strength, env.draft.cloud_cover())
+    let (at, strength) = (env.sun_at(now), env.draft.strength);
+    let cover = crate::app::clouds::cover(app).and_then(|(c, set)| set.then_some(c));
+    preview(&w, &day_cycle::night(), tag, at, strength, cover)
 }
 
 /// The map the environment is kept for (the paired game's, else the level
@@ -567,17 +566,21 @@ pub fn preview_now(app: &mut App, now: Instant) -> Option<Preview> {
 pub fn ensure(app: &mut App) -> Result<String, String> {
     let map = light_sets::map_of(app).ok_or("no level open and no game paired: the environment is kept per map")?;
     if app.pairing.environment.map.as_deref() != Some(map.as_str()) {
-        // The cloud fields are the cloud store's (`app::clouds`).
-        let clouds = crate::app::clouds::store(app).load(&map).unwrap_or_default();
-        let saved = store(app).load(&map).map(|s| s.map(|d| EnvDoc { clouds: clouds.clone(), ..d }));
+        // The cloud layer is the map's `clds` tag (`app::clouds`), not the
+        // file's: a file's cloud fields are dropped.
+        let saved = store(app).load(&map).map(|s| s.map(|d| EnvDoc { clouds: Default::default(), ..d }));
         let env = &mut app.pairing.environment;
         env.map = Some(map.clone());
         env.cloud_undo.clear();
+        env.clouds_tag = None;
+        env.world_tag = None;
+        env.world_draft = None;
+        env.world = None;
         env.picked = None;
         match saved {
             Ok(s) => {
                 env.saved = s.clone();
-                env.take(s.unwrap_or_else(|| EnvDoc { clouds, ..EnvDoc::default() }));
+                env.take(s.unwrap_or_default());
                 env.said = None;
             }
             Err(why) => {
@@ -714,9 +717,6 @@ pub fn apply(app: &mut App) -> Result<Sent, String> {
                 sent.param(e, PERIOD_PARAM, None);
             }
         }
-    }
-    for (field, v) in &doc.clouds {
-        sent.param(e, &format!("clouds.{field}"), Some(f64::from(*v)));
     }
     if doc.kind != CycleKind::Scripted {
         sent.dynamic(e);
@@ -905,7 +905,6 @@ pub fn save(app: &mut App) -> Result<String, String> {
     let s = store(app);
     let doc = app.pairing.environment.draft.clone();
     s.save(&map, &doc)?;
-    crate::app::clouds::store(app).save(&map, &doc.clouds)?;
     app.pairing.environment.saved = Some(doc);
     Ok(s.place(&map))
 }
@@ -913,7 +912,7 @@ pub fn save(app: &mut App) -> Result<String, String> {
 /// The draft back to what is saved (the default when nothing is).
 pub fn revert(app: &mut App) {
     let env = &mut app.pairing.environment;
-    let doc = env.saved.clone().unwrap_or_default();
+    let doc = EnvDoc { clouds: env.draft.clouds.clone(), ..env.saved.clone().unwrap_or_default() };
     env.take(doc);
 }
 
@@ -936,6 +935,10 @@ pub fn json(app: &mut App, now: Instant) -> Value {
         .collect();
     let lights = app.pairing.light_tools.inspect.lights.as_ref().map(Vec::len);
     let w = world(app);
+    let speeds = speeds(app);
+    let cover = crate::app::clouds::cover(app);
+    let clouds = crate::app::clouds::json(app);
+    let world_tag = crate::app::world_tag::json(app);
     let tag = tag_sun(app).map(|(d, _)| d);
     let shown = preview_now(app, now);
     let env = &app.pairing.environment;
@@ -970,8 +973,10 @@ pub fn json(app: &mut App, now: Instant) -> Value {
         "day_sun": day_sun,
         "custom_sun": env.draft.sun.map(|[yaw, pitch]| json!({"yaw": yaw, "pitch": pitch})),
         "playing": env.playing(),
-        "cloud_cover": env.draft.cloud_cover(),
-        "speeds": SPEEDS.iter().map(|(n, m)| json!({"name": n, "period_minutes": m})).collect::<Vec<_>>(),
+        "cloud_cover": cover.map(|(c, _)| c),
+        "clouds": clouds,
+        "world_tag": world_tag,
+        "speeds": speeds.iter().map(|(n, m)| json!({"name": n, "period_minutes": m})).collect::<Vec<_>>(),
         "presets": PRESETS.iter().map(|(n, h)| json!({"name": n, "hour": h})).collect::<Vec<_>>(),
         "panels": panels,
         "lights": lights,
@@ -1005,7 +1010,7 @@ mod tests {
     }
 
     #[test]
-    fn the_store_round_trips_a_doc_and_keeps_the_cloud_stores_fields() {
+    fn the_store_round_trips_a_doc_and_drops_cloud_fields() {
         let root = std::env::temp_dir().join(format!("studio-env-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let s = FileStore { root: root.clone() };
@@ -1016,8 +1021,8 @@ mod tests {
         assert!(s.place("ascension").ends_with("environment/ascension.json"));
         let clouded = EnvDoc { clouds: [("coverage".to_owned(), 0.4)].into(), ..doc.clone() };
         sky_light::environment::save(&root, "ascension", &clouded).unwrap();
-        s.save("ascension", &EnvDoc { start_hour: 9.0, ..doc.clone() }).unwrap();
-        assert_eq!(s.load("ascension").unwrap().unwrap().cloud_cover(), Some(0.4), "the cloud store's fields stay");
+        s.save("ascension", &EnvDoc { start_hour: 9.0, ..clouded }).unwrap();
+        assert_eq!(s.load("ascension").unwrap().unwrap().cloud_cover(), None, "the clouds are the clds tag's");
         let bad = EnvDoc { period_minutes: 0.0, ..doc };
         assert!(s.save("ascension", &bad).is_err());
         let _ = std::fs::remove_dir_all(&root);

@@ -1047,9 +1047,8 @@ ours over it ([graphics-options.md](../../engine/native-render/post/graphics-opt
 | Lightmap set, lighting | `drawn` holds |
 |---|---|
 | Retail's (Lighting Retail, or `lightmap.source` 1), lights not Dynamic | `retail` |
-| Retail's (`lightmap.source` 1), Lighting Dynamic | `sun_split` where the BSP has a sun bake, else `retail` |
 | Ours, Lighting Evolved (or Retail with `lightmap.source` 2) | `bundle` where `installed`, else `retail` |
-| Ours, Lighting Dynamic | `bundle_live` where `installed`, else as retail's set; a mirror's or probe face's world counts as `bundle` (a reflection keeps the baked shade) |
+| Any set, Lighting Dynamic | `bundle_live` where `installed`, else `sky` (`retail` only for a batch the sky term cannot draw, named as a gap); a mirror's or probe face's world counts as `bundle` (a reflection keeps the baked shade) |
 
 ```sh
 h2 agent lighting.state | jq '{bsps: [.bsps[] | {bsp, source, installed, refused}], drawn}'

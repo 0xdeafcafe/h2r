@@ -317,7 +317,12 @@ impl<'a, M: Memory, J: Collide<M>> Run<'a, M, J> {
             let resolved = ray(self, ray_entry, byte as u8, point, start, [direction, object, 1, hit])?;
             trace::ray(|r| r.resolved = resolved);
             if resolved {
-                result = self.sampler([hit, out, flags, byte])?;
+                // The render's light may be taken at the object's centre
+                // (`bundle::note_point`: Dynamic's sky visibility).
+                super::bundle::note_point(Some(c.map(f32::from_bits)));
+                let sampled = self.sampler([hit, out, flags, byte]);
+                super::bundle::note_point(None);
+                result = sampled?;
             }
             direction = direction.wrapping_add(12);
         }
