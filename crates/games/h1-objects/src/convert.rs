@@ -1122,6 +1122,9 @@ pub struct Converter<'a> {
     cutout_bumps: HashMap<u32, Option<TagId>>,
     /// `senv` bases with half their own alpha, by Halo 1 bitmap.
     half_alphas: HashMap<u32, Option<TagId>>,
+    /// Decal pictures with opaque alpha
+    /// ([`Self::opaque_decal_bitmap`]), by Halo 1 bitmap.
+    opaque_bitmaps: HashMap<u32, TagId>,
     /// Change-colour maps ([`Self::change_colour_bitmap`]), by
     /// (multipurpose map, Halo 2 slot).
     change_colour_bitmaps: HashMap<(u32, usize), Option<TagId>>,
@@ -1184,6 +1187,7 @@ impl<'a> Converter<'a> {
             brightest_bitmaps: HashMap::new(),
             cutout_bumps: HashMap::new(),
             half_alphas: HashMap::new(),
+            opaque_bitmaps: HashMap::new(),
             change_colour_bitmaps: HashMap::new(),
             counter_shaders: HashMap::new(),
             sound_index: HashMap::new(),
@@ -1412,7 +1416,8 @@ impl<'a> Converter<'a> {
 
     /// A Halo 1 decal from the `deca` definition
     /// ([`crate::rebuild::decal`]), converted once, with its next decal and
-    /// its bitmap (`h1bitmaps`).
+    /// its bitmap (`h1bitmaps`), with opaque alpha when the decal's blend
+    /// reads only colour ([`crate::rebuild::decal_bitmap_opaque`]).
     pub fn decal(&mut self, tag: &Tag) -> Result<TagId> {
         self.with_dependencies(tag, |c| c.decal_uncached(tag))
     }
@@ -1421,7 +1426,11 @@ impl<'a> Converter<'a> {
         let x = h1::Decal::read(self.h1, tag)?;
         let next = x.next.map(|id| self.decal(self.h1_tag(id)?)).transpose()?;
         let rep = Self::report(tag, "none: rebuilt from tags::defs");
-        let bitmap = self.source_bitmap(x.bitmap)?;
+        let bitmap = if crate::rebuild::decal_bitmap_opaque(x.layer, x.blend) {
+            self.opaque_decal_bitmap(x.bitmap)?
+        } else {
+            self.source_bitmap(x.bitmap)?
+        };
         let root = crate::rebuild::decal(&x, next, bitmap)?;
         self.tree.reports.push(rep);
         let id = self.tree.push(
@@ -2434,6 +2443,29 @@ impl<'a> Converter<'a> {
             });
         self.cutout_bumps.insert(base.0, out);
         out
+    }
+
+    /// The Halo 1 bitmap `id` with every texel's alpha opaque
+    /// (`h1_assets::bitmaps::convert::convert_bitmap_opaque`), `<name>_opaque`,
+    /// built once per bitmap: the picture of a decal whose blend reads
+    /// only colour ([`crate::rebuild::decal_bitmap_opaque`]). The plain
+    /// conversion stays for every other user of the bitmap. A bitmap that
+    /// does not convert is the same named error as [`Self::source_bitmap`].
+    fn opaque_decal_bitmap(&mut self, id: Option<h1_map::TagId>) -> Result<Option<TagId>> {
+        let Some(id) = id else { return Ok(None) };
+        if let Some(t) = self.opaque_bitmaps.get(&id.0) {
+            return Ok(Some(*t));
+        }
+        let tag = self.h1_tag(id)?;
+        let conv = (tag.group == h1_map::Group::new(b"bitm"))
+            .then(|| h1_assets::bitmaps::convert::convert_bitmap_opaque(self.h1, tag).ok())
+            .flatten()
+            .ok_or_else(|| {
+                h1_convert::Error::no_rebuild(&self.h1.header().name, &tag.name, "bitmap conversion")
+            })?;
+        let out = self.tree.push(&format!("{}_opaque", tag.name), conv.1);
+        self.opaque_bitmaps.insert(id.0, out);
+        Ok(Some(out))
     }
 
     /// The Halo 1 `senv` base `base` with half its own alpha

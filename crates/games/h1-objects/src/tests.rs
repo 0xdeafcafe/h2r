@@ -1898,6 +1898,7 @@ fn rebuilt_decal_keeps_halo_1s_fields_and_maps_its_layer() {
         flags: 8,
         kind: 2,
         layer: 0,
+        blend: crate::h1::decal_blend::DOUBLE_MULTIPLY,
         next: None,
         radius: [0.1, 0.2],
         colour_lower: [0.1, 0.2, 0.3],
@@ -1919,6 +1920,50 @@ fn rebuilt_decal_keeps_halo_1s_fields_and_maps_its_layer() {
     assert_eq!(r.at("maximum_sprite_extent"), Some(&Val::Float(16.0)));
     assert!(matches!(r.at("bitmap"), Some(Val::Ref { target: Target::Id(id), .. }) if *id == local(2)));
     assert!(matches!(r.at("next_decal"), Some(Val::Ref { target: Target::Id(id), .. }) if *id == local(1)));
+}
+
+/// Halo 1's primary decals take the Halo 2 layer of their blend function,
+/// as retail Halo 2's ports of the same decals do: a multiply blood
+/// splat is not drawn as double multiply, a component-max splat is drawn
+/// as maximum. The plasma glows keep the layers of retail's glow chain.
+#[test]
+fn halo1_decal_layer_follows_its_blend_function() {
+    use crate::h1::decal_blend::*;
+    use crate::rebuild::decal_layer;
+    // (Halo 1 layer, blend, Halo 2 layer): every pairing in the Halo PC
+    // data, then alpha blend and alpha tested.
+    for (layer, blend, want) in [
+        (0, DOUBLE_MULTIPLY, 2), // plasma burn, grenade char, dirt pistol
+        (0, MULTIPLY, 3),        // blood splat, blood elite splat
+        (0, COMPONENT_MAX, 4),   // blood grunt splat, hunter glow
+        (0, ADD, 5),
+        (0, ALPHA_BLEND, 1),
+        (1, ADD, 4), // plasma burn inner glow
+        (2, ADD, 5), // plasma burn outer glow
+        (3, ALPHA_BLEND, 1),
+    ] {
+        assert_eq!(decal_layer(layer, blend).unwrap(), want, "layer {layer} blend {blend}");
+    }
+    // No Halo 2 mode for these: named errors, not a stand-in layer.
+    for (layer, blend) in [(0, SUBTRACT), (0, COMPONENT_MIN), (0, ALPHA_MULTIPLY_ADD), (0, 8), (4, ADD)] {
+        assert!(decal_layer(layer, blend).is_err(), "layer {layer} blend {blend}");
+    }
+}
+
+/// A decal whose Halo 1 blend reads only colour gets its picture with
+/// opaque alpha, so Halo 2's combiners (which read alpha as coverage)
+/// draw the colour. Alpha blend keeps the picture's alpha, and so does an
+/// alpha-tested decal, whatever its blend: Halo 2 draws it alpha-blended.
+#[test]
+fn colour_only_halo1_decals_take_opaque_pictures() {
+    use crate::h1::decal_blend::*;
+    use crate::rebuild::decal_bitmap_opaque;
+    for (layer, blend) in [(0, MULTIPLY), (0, DOUBLE_MULTIPLY), (0, ADD), (0, COMPONENT_MAX), (1, ADD), (2, ADD)] {
+        assert!(decal_bitmap_opaque(layer, blend), "layer {layer} blend {blend}");
+    }
+    for (layer, blend) in [(0, ALPHA_BLEND), (0, ALPHA_MULTIPLY_ADD), (3, DOUBLE_MULTIPLY), (3, ALPHA_BLEND), (0, SUBTRACT)] {
+        assert!(!decal_bitmap_opaque(layer, blend), "layer {layer} blend {blend}");
+    }
 }
 
 #[test]

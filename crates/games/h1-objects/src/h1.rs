@@ -1459,15 +1459,37 @@ impl Light {
 /// decals on six maps): `+0` flags (u16) and `+2` kind (u16, 0 to 3),
 /// `+4` layer (0 to 3), `+8` the next decal, `+0x18` radius bounds,
 /// `+0x34` and `+0x40` two colours (red, green, blue), `+0x78` lifetime
-/// and `+0x80` decay time bounds (seconds), `+0xd8` the bitmap, `+0xfc`
-/// 16.0 on every decal. The order is Halo 2's (`tags::defs` `deca`).
+/// and `+0x80` decay time bounds (seconds), `+0xc0` the framebuffer blend
+/// function (u16, [`decal_blend`]), `+0xd8` the bitmap, `+0xfc` 16.0 on
+/// every decal. The order is Halo 2's (`tags::defs` `deca`) but for the
+/// blend function, which Halo 2 has no field for: its layer names the
+/// blend (`rebuild::decal_layer`).
 pub const DECA_SIZE: usize = 0x10c;
+
+/// Halo 1 `deca +0xc0`, the framebuffer blend function: the published tag
+/// enum's eight, in order (`h1_render::blend::Blend` names the same eight).
+/// V (the six Halo PC maps, 204 decals): alpha blend never; multiply 30
+/// (blood splats), double multiply 108 (bullet holes, burns, chars), add
+/// 48 (the plasma glows), component max 18 (glowing blood).
+pub mod decal_blend {
+    pub const ALPHA_BLEND: u16 = 0;
+    pub const MULTIPLY: u16 = 1;
+    pub const DOUBLE_MULTIPLY: u16 = 2;
+    pub const ADD: u16 = 3;
+    pub const SUBTRACT: u16 = 4;
+    pub const COMPONENT_MIN: u16 = 5;
+    pub const COMPONENT_MAX: u16 = 6;
+    pub const ALPHA_MULTIPLY_ADD: u16 = 7;
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Decal {
     pub flags: u16,
     pub kind: u16,
+    /// Halo 1's layer: primary, secondary, light, alpha tested, water.
     pub layer: u16,
+    /// The framebuffer blend function ([`decal_blend`]).
+    pub blend: u16,
     pub next: Option<TagId>,
     pub radius: [f32; 2],
     pub colour_lower: [f32; 3],
@@ -1485,6 +1507,7 @@ impl Decal {
             flags: u16_at(b, 0),
             kind: u16_at(b, 2),
             layer: u16_at(b, 4),
+            blend: u16_at(b, 0xc0),
             next: reference(map, b, 8),
             radius: bounds(b, 0x18),
             colour_lower: vec3(b, 0x34),
