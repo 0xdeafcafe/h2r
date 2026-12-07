@@ -951,7 +951,32 @@ fn the_parallel_maps_keep_the_order() {
         let want: Vec<u64> = (0..n as u64).map(|i| i * i + 7).collect();
         assert_eq!(transport::par_map(n, |i| (i as u64) * (i as u64) + 7), want);
         assert_eq!(transport::par_each(n.min(200), |i| (i as u64) * (i as u64) + 7), want[..n.min(200)]);
+        for workers in [0, 1, 2, 64] {
+            assert_eq!(
+                transport::par_each_on(n.min(200), workers, |i| (i as u64) * (i as u64) + 7),
+                want[..n.min(200)]
+            );
+        }
     }
+}
+
+/// `par_each_on` with one worker (or none) runs every call on the calling
+/// thread: the finish beside the next group's steps takes no cores.
+#[test]
+fn one_worker_runs_on_the_calling_thread() {
+    let me = std::thread::current().id();
+    for workers in [0, 1] {
+        assert!(transport::par_each_on(50, workers, |_| std::thread::current().id()).iter().all(|&t| t == me));
+    }
+}
+
+/// The pages' finish runs on one thread beside the next group's steps and
+/// on every core where nothing runs beside it.
+#[test]
+fn the_finish_takes_one_core_beside_the_next_group() {
+    assert_eq!(bsp::finish_workers(true, 10), 1);
+    assert_eq!(bsp::finish_workers(false, 10), 10);
+    assert_eq!(bsp::finish_workers(false, 0), 1);
 }
 
 /// `bake_bsp`'s page groups hold at most `GROUP_BYTES` while their paths

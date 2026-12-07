@@ -116,6 +116,14 @@ pub struct Phases {
     /// Cutout tests at hits on masks and the rays sent on past them, less
     /// their waits and read-backs.
     pub resolve: Duration,
+    /// Of `resolve`: the cutout tested at hits on materials whose cutout
+    /// varies (`Tracer::passing`, the cutout's own test on the CPU).
+    pub cutout: Duration,
+    /// Of `resolve`: the rays still going after [`SEND_ON_ROUNDS`], traced
+    /// on the CPU (`World::closest`, the cutout tested at each hit).
+    pub cpu_trace: Duration,
+    /// Send-on rounds run, over every batch.
+    pub rounds: u64,
     /// Hits merged into links (with no device, the CPU's trace too).
     pub fold: Duration,
     /// The probe grid laid out.
@@ -135,7 +143,8 @@ impl std::fmt::Display for Phases {
         write!(
             f,
             "setup {:.1} s, surfels {:.1}, shoot {:.1}, trace wait {:.1}, readback {:.1}, \
-             resolve {:.1}, fold {:.1}, probe grid {:.1}, footprints {:.1}; \
+             resolve {:.1} (cutout tests {:.1}, CPU rays {:.1}, {} send-on rounds), fold {:.1}, \
+             probe grid {:.1}, footprints {:.1}; \
              {:.1} M rays, {:.2} M sent on, {:.2} M on the CPU",
             s(self.setup),
             s(self.surfels),
@@ -143,6 +152,9 @@ impl std::fmt::Display for Phases {
             s(self.wait),
             s(self.readback),
             s(self.resolve),
+            s(self.cutout),
+            s(self.cpu_trace),
+            self.rounds,
             s(self.fold),
             s(self.probes),
             s(self.footprints),
@@ -1392,7 +1404,9 @@ impl Tracer<'_, '_> {
     fn resolve(&self, prepared: &Prepared, records: &mut [Record], gpu: &Device, phases: &mut Phases) {
         let started = Instant::now();
         let mut device = Duration::ZERO;
+        let at = Instant::now();
         let mut open = self.passing(gpu, records, None);
+        phases.cutout += at.elapsed();
         for _ in 0..SEND_ON_ROUNDS {
             if open.is_empty() {
                 break;
@@ -1413,9 +1427,13 @@ impl Tracer<'_, '_> {
             for (&p, h) in open.iter().zip(hits) {
                 records[p as usize] = h;
             }
+            let at = Instant::now();
             open = self.passing(gpu, records, Some(&open));
+            phases.cutout += at.elapsed();
+            phases.rounds += 1;
         }
         if !open.is_empty() {
+            let at = Instant::now();
             phases.cpu_rays += open.len() as u64;
             let hits = par_map(open.len(), |i| {
                 let (_, origin, dir) = ray_of(&prepared.shots, prepared.order[open[i] as usize] as usize);
@@ -1424,6 +1442,7 @@ impl Tracer<'_, '_> {
             for (&p, h) in open.iter().zip(hits) {
                 records[p as usize] = h;
             }
+            phases.cpu_trace += at.elapsed();
         }
         phases.resolve += started.elapsed().saturating_sub(device);
     }
@@ -1727,15 +1746,27 @@ pub fn par_map<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
 
 /// [`par_map`] for a few heavy calls: each index is a run of its own.
 pub fn par_each<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    par_runs(n, 1, f)
+    par_runs_on(n, 1, threads(), f)
 }
 
-fn threads() -> usize {
+/// [`par_each`] on at most `workers` threads (one or none: the calling
+/// thread alone), for work that runs beside other work and must leave it
+/// the cores.
+pub fn par_each_on<T: Send>(n: usize, workers: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    par_runs_on(n, 1, workers, f)
+}
+
+/// The machine's cores.
+pub fn threads() -> usize {
     std::thread::available_parallelism().map_or(1, |n| n.get())
 }
 
 fn par_runs<T: Send>(n: usize, run: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
-    let threads = threads().min(n.div_ceil(run));
+    par_runs_on(n, run, threads(), f)
+}
+
+fn par_runs_on<T: Send>(n: usize, run: usize, workers: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
+    let threads = workers.min(n.div_ceil(run));
     if threads <= 1 {
         return (0..n).map(f).collect();
     }
