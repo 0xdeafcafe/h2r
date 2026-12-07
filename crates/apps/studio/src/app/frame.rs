@@ -331,6 +331,7 @@ pub struct Frame {
     /// The global tag browser can be in front while a map stays open.
     pub repository: bool,
     pub chain: Chain,
+    pub level_tabs: std::collections::BTreeMap<String, super::level_tab::LevelTab>,
     /// The node a click would open, shown as a card (Space on a chip);
     /// the chain does not move.
     pub peek: Option<Address>,

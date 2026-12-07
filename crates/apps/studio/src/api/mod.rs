@@ -633,9 +633,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The frame's one divider and its drawer: `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, patches, problems, generate, console) or closes it with \"\". Answers the layout; chain.get carries it as `layout`",
-        r#"{"here?":"75|50|20","drawer?":"string"}"#,
-        r#"{"here":"integer","drawer":"string|null"}"#,
+        "The level editor, divider and drawer: `level_tab` opens Scenario, Cinematics, Animations, HUD, Game types, Bitmaps, Models or BSP beside the level viewport; `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, patches, problems, generate, console) or closes it with \"\". Answers the layout; chain.get carries it as `layout`",
+        r#"{"here?":"75|50|20","drawer?":"string","level_tab?":"string"}"#,
+        r#"{"here":"integer","drawer":"string|null","level_tab":"string|null"}"#,
         r#"{"here":20,"drawer":"library"}"#,
     ),
     def(

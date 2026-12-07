@@ -104,6 +104,7 @@ pub mod graph;
 pub mod bench_share;
 pub mod crumbs;
 pub mod frame;
+pub mod level_tab;
 pub mod places;
 pub mod world;
 pub mod workspace;

@@ -171,6 +171,7 @@ fn forward(app: &mut App) -> Reply {
 fn layout_json(app: &App) -> Value {
     json!({
         "here": crate::app::bench_share::split(app).percent(),
+        "level_tab": app.level_tab().map(|tab| tab.label()),
         "here_by": crate::app::bench_share::by(app),
         "drawer": app.frame.drawer.map(frame::Drawer::id),
     })
@@ -179,6 +180,13 @@ fn layout_json(app: &App) -> Value {
 /// `chain.layout`: set Here's share (75, 50 or 20) and the drawer's tab
 /// (`""` closes it); answers the layout.
 fn layout(app: &mut App, p: &P) -> Reply {
+    if let Some(label) = p.opt_str("level_tab")? {
+        let tab = crate::app::level_tab::LevelTab::parse(label)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown level tab {label:?}")))?;
+        if !app.choose_level_tab(tab) {
+            return Err(err(code::REFUSED, "open a level to select its editor tab"));
+        }
+    }
     if let Some(v) = p.get("here").filter(|v| !v.is_null()) {
         let split = v.as_u64().and_then(frame::Split::from_percent).ok_or_else(|| {
             err(code::INVALID_PARAMS, format!("here: {v} is not 75, 50 or 20"))
