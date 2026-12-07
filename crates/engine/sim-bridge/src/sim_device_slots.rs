@@ -24,7 +24,7 @@
 //! | `1d0dd0` body sync | `eax` `[4687a4]`, `ecx` index, stack: component | none |
 //! | `1d0e50` body sync | `eax` index, `ecx` `[4687a4]`, stack: component | none |
 //! | `1d0c20` body place | `eax` matrix, `ecx` index, stack: component | none |
-//! | `1d0ee0` body place | `eax` matrix | none |
+//! | `1d0ee0` body place | `eax` matrix, `edi` index, `esi` component | none |
 //!
 //! The pathfinding data (`1fa7f0`) is a read, made here. The pose block
 //! lives in a frame below the entry's `ESP` that every callout reserves, so
@@ -224,8 +224,8 @@ impl MachineSlotHost for SlotCalls {
         self.go("machine body place 1d0c20", GuestCall::new(PLACE).eax(matrix).ecx(index).args([component])).await;
     }
 
-    async fn place_one(&mut self, matrix: u32) {
-        self.go("machine body place 1d0ee0", GuestCall::new(PLACE_ONE).eax(matrix)).await;
+    async fn place_one(&mut self, matrix: u32, index: u32, component: u32) {
+        self.go("machine body place 1d0ee0", GuestCall::new(PLACE_ONE).eax(matrix).edi(index).esi(component)).await;
     }
 }
 

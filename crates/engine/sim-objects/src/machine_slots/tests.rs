@@ -333,7 +333,8 @@ fn wake_without_the_flag_only_places_and_sets_the_awake_bit() {
     f.set_u16(NODES + 2 * 0x90, 3);
     // Only the low byte of the argument is the flag.
     let eax = wake(&mut f, 0x100);
-    assert_eq!(f.log[2], format!("place_one {:#x}", MATRICES + 3 * 0x34));
+    // 1d0ee0 reads the index (edi) and the component (esi) too.
+    assert_eq!(f.log[2], format!("place_one {:#x} 0 {COMPONENT:#x}", MATRICES + 3 * 0x34));
     assert_eq!(f.log.len(), 4);
     assert_eq!(body(&f, at::WORD), 0x140);
     assert_eq!(eax, 0x140);
