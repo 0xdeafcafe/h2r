@@ -178,6 +178,32 @@ pub struct Scan {
     pub unknown: Vec<Unknown>,
 }
 
+impl Scan {
+    /// A stable hash of every source's kind, path, size and mtime (FNV-1a;
+    /// the same across runs and builds). It changes when a source is added,
+    /// removed, resized or touched, and the maps' list is part of the size
+    /// and time of a map folder. Studio's content home rescans on a change.
+    pub fn fingerprint(&self) -> u64 {
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        let mut eat = |b: &[u8]| {
+            for &x in b {
+                h ^= u64::from(x);
+                h = h.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+            h ^= 0xff;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        };
+        for s in &self.sources {
+            eat(format!("{:?}", s.kind).as_bytes());
+            eat(s.path.to_string_lossy().as_bytes());
+            eat(&s.bytes.to_le_bytes());
+            eat(&s.mtime.to_le_bytes());
+            eat(&(s.maps.len() as u64).to_le_bytes());
+        }
+        h
+    }
+}
+
 /// Lists every source in `dir` and its immediate subfolders. A missing or
 /// unreadable folder gives an empty scan.
 pub fn scan(dir: &Path) -> Scan {
