@@ -12,10 +12,13 @@
 //! | part environment, location, velocity, cone, angular velocity, radius modifier, scale bits | the same fields |
 //! | a part naming a `ligh` | a part of type `ligh` naming the converted light ([`light`]) |
 //!
+//! A planned particle system ([`convert_with`], [`crate::particles`]) is
+//! written as a Halo 2 particle system of the event.
+//!
 //! Left out, named: parts of other kinds (decals, contrails,
 //! particles' objects, light volumes, beams, screen effects, shield
-//! impacts, water ripples, lens flares), particle systems (Halo 3's
-//! `prt3` is not Halo 2's), accelerations (they move particles only), the
+//! impacts, water ripples, lens flares), particle systems when none are
+//! planned (Halo 3's `prt3` is not Halo 2's), accelerations (they move particles only), the
 //! looping sound, conical distribution and Halo 3's part flags. An effect
 //! with no part Halo 2 plays is not written ([`Effect::parts`] is 0): the
 //! slot that names it stays empty.
@@ -28,7 +31,7 @@ use map::build::Block;
 use tags::defs::{self, Defs, Record, StructDef, Val};
 use tags::repo::TagKey;
 
-use crate::{Result, invalid};
+use crate::{Result, invalid, particles};
 
 /// What became of one part's tag.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,6 +92,19 @@ fn floats2(s: &Struct, name: &str) -> [f32; 2] {
 /// locations' marker names, in order (string ids resolved by the caller);
 /// `part` converts the tag a part names, by group, or says why not.
 pub fn convert(s: &Struct, markers: &[String], part: &mut dyn FnMut(FourCc, H3Id) -> Part) -> Result<Effect> {
+    convert_with(s, markers, part, None)
+}
+
+/// [`convert`], with each event's particle systems planned
+/// ([`particles::Planned`], per event, per system, in the effect's order):
+/// a planned system is written as a Halo 2 particle system, one left out
+/// is named. With `None` every particle system is left out, counted.
+pub fn convert_with(
+    s: &Struct,
+    markers: &[String],
+    part: &mut dyn FnMut(FourCc, H3Id) -> Part,
+    planned: Option<&particles::Planned>,
+) -> Result<Effect> {
     let d = h2_def();
     let mut r = defs::default_record(d);
     let mut losses = Vec::new();
@@ -107,6 +123,7 @@ pub fn convert(s: &Struct, markers: &[String], part: &mut dyn FnMut(FourCc, H3Id
     let mut events = Vec::new();
     let mut kept = 0;
     let mut particles = 0;
+    let mut made = 0;
     for (i, e) in s.block("events").unwrap_or_default().iter().enumerate() {
         let mut x = defs::default_record(ed);
         set(&mut x, "skip_fraction", Val::Float(e.float("skip_fraction").unwrap_or(0.0)))?;
@@ -142,9 +159,36 @@ pub fn convert(s: &Struct, markers: &[String], part: &mut dyn FnMut(FourCc, H3Id
             parts.push(y);
         }
         kept += parts.len();
-        particles += e.block("particle_systems").map_or(0, <[Struct]>::len);
+        let count = e.block("particle_systems").map_or(0, <[Struct]>::len);
+        let mut systems = Vec::new();
+        match planned.and_then(|p| p.get(i)) {
+            None => particles += count,
+            Some(plan) => {
+                let duration = (floats2(e, "duration_bounds")[0] + floats2(e, "duration_bounds")[1]) * 0.5;
+                for (j, one) in plan.iter().enumerate() {
+                    match one {
+                        Ok(spec) => {
+                            let id = refs.id(&spec.prt3);
+                            systems.push(particles::system_record(spec, id, duration).map_err(|e| invalid(format!("effe particle system: {e}")))?);
+                        }
+                        Err(why) => losses.push(format!("event {i}: particle system {j} left out: {why}")),
+                    }
+                }
+            }
+        }
+        if !systems.is_empty() {
+            if floats2(e, "duration_bounds")[1] < h1_objects::particles::TICK {
+                set(&mut x, "duration_bounds", Val::floats(&[h1_objects::particles::TICK; 2]))?;
+            }
+            kept += systems.len();
+            made += systems.len();
+            set(&mut x, "particle_systems", Val::Block(systems))?;
+        }
         set(&mut x, "parts", Val::Block(parts))?;
         events.push(x);
+    }
+    if made > 0 {
+        losses.push(particles::LOSSES.into());
     }
     if particles > 0 {
         losses.push(format!("{particles} particle systems left out: Halo 3's prt3 is not Halo 2's (no smoke, sparks or flash sprites)"));

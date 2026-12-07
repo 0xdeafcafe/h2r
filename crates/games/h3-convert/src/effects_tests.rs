@@ -187,3 +187,44 @@ fn a_light_converts_to_halo_2_s_ligh() {
     assert_eq!(r.at("diffuse_colour_upper"), Some(&Val::floats(&DEFAULT_LIGHT_COLOUR)));
     assert!(l.losses.iter().any(|x| x.contains("colour function")), "{:?}", l.losses);
 }
+
+fn flash_spec(key: &TagKey) -> crate::particles::SystemSpec {
+    let emitter = crate::particles::Emitter {
+        start: [1.0; 2],
+        rate: [0.0; 2],
+        lifespan: [0.1, 0.115],
+        velocity: [0.0; 2],
+        size: [0.0625; 2],
+        scale: [1.0; 2],
+        alpha: 1.0,
+    };
+    crate::particles::spec(&emitter, key, 3, 0.0, 0).unwrap()
+}
+
+/// A planned particle system is written as the event's Halo 2 particle
+/// system naming its `prt3` by key, the event given one tick; a system the
+/// plan left out is named with its reason.
+#[test]
+fn planned_particle_systems_are_written_and_left_out_ones_named() {
+    let s = invented(&[(b"snd!", 1)]);
+    let prt3 = TagKey::new(FourCC(*b"prt3"), "halo3\\fx\\flash");
+    let snd = TagKey::new(FourCC(*b"snd!"), "halo3\\sound\\fire");
+    let sound = |_: FourCc, _: H3Id| Part::Kept(FourCC(*b"snd!"), snd.clone());
+    let plan = vec![vec![Ok(flash_spec(&prt3))]];
+    let e = convert_with(&s, &[], &mut { sound.clone() }, Some(&plan)).unwrap();
+    assert_eq!(e.parts, 2, "the sound and the particle system");
+    let r = h2_record(&e);
+    let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
+    let Some(Val::Block(systems)) = events[0].at("particle_systems") else { panic!("systems") };
+    assert_eq!(systems.len(), 1);
+    assert_eq!(events[0].at("duration_bounds"), Some(&Val::floats(&[h1_objects::particles::TICK; 2])));
+    let named: Vec<&TagKey> = (0xfc00_0000u32..).map_while(|i| e.refs.key(map::TagId(i))).collect();
+    assert!(named.contains(&&prt3), "{named:?}");
+    assert!(e.losses.iter().any(|l| l.contains("palette")), "{:?}", e.losses);
+    assert!(!e.losses.iter().any(|l| l.contains("1 particle systems left out")), "{:?}", e.losses);
+
+    let plan = vec![vec![Err("its size is 0".to_owned())]];
+    let e = convert_with(&s, &[], &mut { sound }, Some(&plan)).unwrap();
+    assert_eq!(e.parts, 1);
+    assert!(e.losses.iter().any(|l| l.contains("particle system 0 left out: its size is 0")), "{:?}", e.losses);
+}
