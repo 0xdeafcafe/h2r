@@ -57,6 +57,7 @@ pub mod sim_damage_appliers;
 pub mod sim_object_writers;
 pub mod sim_sound;
 pub mod sim_ext;
+pub mod tag_names;
 pub mod tag_store;
 pub mod lifecycle;
 pub mod netgame_equipment;
