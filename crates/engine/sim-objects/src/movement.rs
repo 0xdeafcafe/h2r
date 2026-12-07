@@ -144,6 +144,9 @@ pub fn route(model: MovementModel, kind: Kind, data: Data) -> Route {
             // A vehicle lacking the model's data is Halo 2's, quietly: its
             // definition carries Halo 2's fields (the converters write them).
             Claim::Lacks if kind == Kind::Vehicle => Route::Halo2,
+            // A game with no vehicle step (Halo 3: behaviours on Halo 2's
+            // update) moves its vehicles by Halo 2's update.
+            Claim::NoStep if kind == Kind::Vehicle => Route::Halo2,
             Claim::Lacks | Claim::NoStep => Route::Gap(model),
         },
     }

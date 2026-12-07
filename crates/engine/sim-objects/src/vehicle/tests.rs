@@ -449,8 +449,7 @@ fn gameplay_halo_2_runs_halo_2s_update_on_every_vehicle() {
     use crate::movement::MovementModel::Halo2;
     use sim_tags::formats::TagFormat;
     for (format, datum) in [(TagFormat::Halo1, 0x00f1_0001), (TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
-        let (eax, host) = under(Halo2, false, format, datum);
-        assert_ne!(eax, 1, "{format:?}: no step ran");
+        let (_, host) = under(Halo2, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}");
         assert_eq!(host.behaviour, Some(Halo2), "{format:?}: Halo 2's, no game's behaviour");
         assert!(!listed(datum), "{format:?}: no gap");
@@ -465,8 +464,7 @@ fn gameplay_halo_1_runs_halo_1s_step_on_its_vehicles_and_halo_2s_quietly_on_the_
     assert_eq!(eax, 1, "Halo 1's step ran");
     assert!(host.handed.is_some() && host.behaviour.is_none(), "nothing of Halo 2's update runs");
     for (format, datum) in [(TagFormat::Halo2, 0x00f5_0001), (TagFormat::Halo3, 0x00f6_0001)] {
-        let (eax, host) = under(Halo1, false, format, datum);
-        assert_ne!(eax, 1, "{format:?}");
+        let (_, host) = under(Halo1, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}: Halo 2's update");
         assert!(!listed(datum), "{format:?}: a vehicle lacking Halo 1's data is no gap");
     }
@@ -477,8 +475,7 @@ fn gameplay_halo_3_asks_for_halo_3s_behaviours_on_halo_2s_update() {
     use crate::movement::MovementModel::Halo3;
     use sim_tags::formats::TagFormat;
     for (format, datum) in [(TagFormat::Halo1, 0x00f7_0001), (TagFormat::Halo3, 0x00f8_0001)] {
-        let (eax, host) = under(Halo3, false, format, datum);
-        assert_ne!(eax, 1, "{format:?}: no Halo 1 step");
+        let (_, host) = under(Halo3, false, format, datum);
         assert!(host.handed.is_none(), "{format:?}");
         // The behaviours run only on Halo 3's data (VehicleBehaviours::for_vehicle).
         assert_eq!(host.behaviour, Some(Halo3), "{format:?}");
@@ -495,8 +492,8 @@ fn its_own_game_runs_each_vehicle_by_its_format() {
     assert!(host.handed.is_some());
     let (_, host) = under(Halo1, true, TagFormat::Halo3, 0x00fa_0001);
     assert_eq!(host.behaviour, Some(Halo3), "a Halo 3 vehicle asks for Halo 3's behaviours");
-    let (eax, host) = under(Halo3, true, TagFormat::Halo2, 0x00fb_0001);
-    assert_ne!(eax, 1);
+    let (_, host) = under(Halo3, true, TagFormat::Halo2, 0x00fb_0001);
+    assert!(host.handed.is_none());
     assert_eq!(host.behaviour, Some(Halo2), "a Halo 2 vehicle is Halo 2's");
 }
 
