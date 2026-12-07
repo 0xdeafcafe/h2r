@@ -23,6 +23,8 @@
 //! says so, and a shot whose length no literal sleep sets cannot be
 //! retimed.
 
+pub mod edit;
+
 use hs::cinematic::{self, CALLS, Form, Track};
 
 /// Calls that start a shot: the camera goes somewhere new.
@@ -47,6 +49,11 @@ pub enum ActorKind {
 }
 
 impl ActorKind {
+    /// How call `name` moves an actor, if it is one of [`ACTOR_CALLS`].
+    pub fn of_call(name: &str) -> Option<Self> {
+        actor_kind(name)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             ActorKind::Recording => "recording",

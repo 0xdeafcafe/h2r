@@ -104,6 +104,17 @@ pub fn read<R: std::io::Read + std::io::Seek>(
     Ok((doc.rows(), doc))
 }
 
+/// Where a take went ([`super::App::recording_take`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TakeSlot {
+    pub index: usize,
+    pub name: String,
+    /// The name the reused slot had, when the take did not replace a
+    /// recording of its own name.
+    pub replaced: Option<String>,
+    pub ticks: u32,
+}
+
 /// Why an edit did not happen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -312,6 +323,76 @@ impl super::App {
         }
         entries.remove(index);
         self.recording_apply(entries, true)
+    }
+
+    /// Save a take (docs/apps/studio/cinematics.md, "Possess and record")
+    /// as recording `name`, one undo step: the recording of that name when
+    /// the block has one (a retake replaces its stream), else the first
+    /// recording no script plays, renamed (the block keeps the element
+    /// room it has, so a take needs such a slot). `encode` gives the
+    /// stream and its ticks for the slot's unit control version (its own
+    /// when 1 to 4, else 1). A stream longer than the slot's needs Edit >
+    /// Allow growing full blocks.
+    pub fn recording_take(
+        &mut self,
+        name: &str,
+        encode: impl FnOnce(u8) -> Result<(Vec<u8>, u32), String>,
+    ) -> Result<TakeSlot, Refusal> {
+        if name.is_empty() || name.len() >= 32 || !name.bytes().all(|b| b.is_ascii_graphic() && !b"()\";".contains(&b)) {
+            return Err(Refusal::Params(format!(
+                "{name:?}: a recording name is 1 to 31 printable characters a script can hold"
+            )));
+        }
+        let (mut entries, rows) = {
+            let doc = self.recording_doc()?;
+            (doc.entries.clone(), doc.rows())
+        };
+        let (index, replaced) = match entries.iter().position(|e| e.name().eq_ignore_ascii_case(name)) {
+            Some(i) => (i, None),
+            None => {
+                let loaded = self.scripts_loaded().map_err(|why| {
+                    Refusal::refused(format!(
+                        "a new take needs a recording no script plays, which cannot be known without the scripts ({why})"
+                    ))
+                })?;
+                let free = (0..rows.len()).find(|&i| {
+                    loaded.recording_uses(&rows, i).is_empty()
+                        && !loaded.entries.iter().any(|e| e.recordings.contains(&Key::Index(i as i64)))
+                });
+                let i = free.ok_or_else(|| {
+                    Refusal::refused(format!(
+                        "every one of the map's {} recordings is played by a script: a take replaces one \
+                         of them by name (the block keeps the element room it has)",
+                        rows.len()
+                    ))
+                })?;
+                (i, Some(entries[i].name()))
+            }
+        };
+        let e = &mut entries[index];
+        let version = match e.element[0x22] {
+            v @ 1..=4 => v,
+            _ => 1,
+        };
+        let (stream, ticks) = encode(version).map_err(Refusal::Params)?;
+        let ticks = i16::try_from(ticks).map_err(|_| {
+            Refusal::refused(format!("the take is {ticks} ticks, past the {} a recording holds", i16::MAX))
+        })?;
+        if replaced.is_some() {
+            e.element[..32].fill(0);
+            e.element[..name.len()].copy_from_slice(name.as_bytes());
+        }
+        e.element[0x20] = STREAM_VERSION;
+        e.element[0x22] = version;
+        e.stream = stream;
+        e.ticks = ticks;
+        self.recording_apply(entries, true)?;
+        Ok(TakeSlot {
+            index,
+            name: name.to_owned(),
+            replaced,
+            ticks: ticks as u32,
+        })
     }
 
     /// Undo (or, with `redo`, redo) the last recording edit; `false` when

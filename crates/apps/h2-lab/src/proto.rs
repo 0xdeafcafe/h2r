@@ -797,7 +797,7 @@ pub fn check_agent_args(args: &[String]) -> Result<()> {
 const PLAYER_ACT_PREFIXES: &[&str] = &[
     "input.", "game.", "bots.", "cinematic.", "edit.", "editor.", "forge.", "host.lobby.",
     "host.window.", "maps.", "recording.", "sim.player.", "sim.parity.", "state.",
-    "superbounce.", "theater.", "firefight.",
+    "superbounce.", "theater.", "firefight.", "unit.",
 ];
 const PLAYER_ACT_METHODS: &[&str] = &[
     "session.claim", "session.release", "session.pause", "session.resume", "session.step",
