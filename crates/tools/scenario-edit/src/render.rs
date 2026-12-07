@@ -961,6 +961,12 @@ pub struct Viewport {
     screen_fog: native_render::fog_screen::ScreenFogGpu,
     screen_fog_pool: gfx::ring::UploadPool,
     screen_fog_drawn: Option<String>,
+    /// The hills' retail strips' pass with the open map's hill look
+    /// ([`Self::set_hill_look`]); none draws no strips, and the hills keep
+    /// their plain look.
+    hill: Option<native_render::markers_hill::HillPass>,
+    /// The clock the strips scroll and animate by.
+    hill_clock: timeline::host_clock::Instant,
 }
 
 impl Viewport {
@@ -1401,6 +1407,8 @@ impl Viewport {
             screen_fog: Default::default(),
             screen_fog_pool: Default::default(),
             screen_fog_drawn: None,
+            hill: None,
+            hill_clock: timeline::host_clock::Instant::now(),
         }
     }
 
@@ -2064,9 +2072,24 @@ impl Viewport {
             }
         }
         let grid = self.construction_grid.as_ref().filter(|_| self.layers.construction_grid);
+        // The hills' retail strips, by the native depth rule the overlays
+        // write (`lens.z` 1 / far).
+        let hill = self.hill.as_ref().and_then(|pass| {
+            let frame = native_render::markers_hill::HillFrame {
+                matrix: camera.view_proj(aspect),
+                depth: native_render::markers_hill::HillDepth::Reciprocal {
+                    far: camera.near_far().1,
+                    scale: 16_777_215.0,
+                },
+                time: Some(self.hill_clock.elapsed().as_secs_f64()),
+                srgb: true,
+            };
+            pass.prepare(device, &frame, self.gameplay.hill())
+        });
         let has_overlays = grid.is_some()
             || self.overlays.keys().any(|&id| self.layers.visible(id))
-            || self.gameplay.drawable();
+            || self.gameplay.drawable()
+            || hill.is_some();
         self.gameplay.prepare(queue, target.size);
         let native_world = self.layers.visible(LayerId::Structure) && !self.native.is_empty();
         let objects_native = self.layers.visible(LayerId::Objects)
@@ -2262,6 +2285,9 @@ impl Viewport {
                 pass.draw(0..*count, 0..1);
             }
             self.draw_overlays(&mut pass);
+            if let Some(hill) = &hill {
+                hill.draw(&mut pass);
+            }
             self.gameplay.draw(&mut pass, &self.overlay_faces, self.layers.xray);
         }
         if let Some(edge_antialiasing) = &mut self.edge_antialiasing {

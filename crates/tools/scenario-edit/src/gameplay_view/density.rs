@@ -318,6 +318,7 @@ impl Projected {
         self.batches.fills.clear();
         self.batches.wires.clear();
         self.batches.glyphs.clear();
+        self.batches.hill.clear();
         self.clusters.clear();
         self.counts = [0; 3];
         self.glyphs.clear();
@@ -367,6 +368,7 @@ impl Projected {
                 expanded.push((s, distance, a));
             } else if dot_alpha < 1.0 {
                 a.push_rest(&mut self.batches, palette, 1.0 - dot_alpha);
+                a.push_hill(&mut self.batches, palette, State::Rest, 1.0 - dot_alpha);
             }
             let Some(pixel) = pixel.filter(|_| dot_alpha > 0.0) else {
                 continue;

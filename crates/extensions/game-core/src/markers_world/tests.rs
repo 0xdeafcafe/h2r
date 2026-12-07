@@ -533,6 +533,43 @@ fn a_wall_past_its_fade_is_not_drawn_and_with_no_eye_every_wall_is() {
     assert_eq!(groups.len(), 2);
 }
 
+/// With the running map's hill look a wall with a floor draws the active
+/// floor alone and its retail strip goes to the native renderer
+/// (`wall_strips`); a ball keeps its plain wall.
+#[test]
+fn with_the_hill_look_a_wall_draws_its_floor_and_a_retail_strip() {
+    let walls = [wall(1, Some(1), [0.; 3])];
+    let palette = Palette::default();
+    let (groups, _) = draw_walls_with(&walls, eye0(), &palette, true);
+    let floor = game_markers::area_look::floor(&Area::default(), game_markers::AreaState::Active, [1.0; 3]);
+    assert_eq!(groups[0].tris.len(), floor.tris.len(), "the active floor, no plain wall");
+    assert_eq!(groups[0].edges.len(), floor.lines.len());
+    let strips = wall_strips(&walls, None, &palette);
+    let columns = Area::default().outline().len() + 1;
+    assert_eq!(strips.len(), 3 * (2 * columns - 2), "two faces a column but the last");
+    assert!(strips.iter().all(|v| v.colour[..3] == palette.teams[1][..]));
+    let ball = Wall {
+        area: Area { shape: Shape::Sphere(2.0), below: 0.0, above: 0.0 },
+        ..wall(3, None, [0.; 3])
+    };
+    let (groups, _) = draw_walls_with(std::slice::from_ref(&ball), None, &palette, true);
+    let live = game_markers::area_look::live(&ball.area, [1.0; 3]);
+    assert_eq!(groups[0].tris.len(), live.tris.len(), "a ball keeps its wall");
+    assert!(wall_strips(&[ball], None, &palette).is_empty());
+}
+
+/// With no hill look (no disc, or a map with no hill shader) a wall is
+/// drawn as before: the plain wall and the active floor.
+#[test]
+fn with_no_hill_look_a_wall_keeps_its_plain_wall() {
+    let walls = [wall(1, None, [0.; 3])];
+    let palette = Palette::default();
+    assert_eq!(draw_walls_with(&walls, eye0(), &palette, false), draw_walls(&walls, eye0(), &palette));
+    let (groups, _) = draw_walls_with(&walls, None, &palette, false);
+    let live = game_markers::area_look::live(&Area::default(), [1.0; 3]);
+    assert_eq!(groups[0].tris.len(), live.tris.len());
+}
+
 #[test]
 fn render_markers_lists_the_walls_shown_and_filters_by_the_wall_kind() {
     let (_, shown) = draw_walls(&[wall(7, Some(0), [0.; 3])], eye0(), &Palette::default());

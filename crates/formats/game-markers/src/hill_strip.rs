@@ -1,0 +1,236 @@
+//! The King of the Hill boundary as Halo 2 draws it
+//! (docs/formats/game-markers/gametype-marker-forms.md, "The retail hill
+//! strip"): an upright strip [`HEIGHT`] tall round the hill's outline,
+//! its texture tiled along the perimeter a whole number of times
+//! ([`tiles`]) and scrolled with time ([`scroll`]), each column faded by
+//! the eye's distance ([`eye_fade`], [`column_alpha`]).
+//!
+//! Every number here is the retail geometry callback's, `0x002be5d0`, and
+//! the strip writer it calls, `0x0019f680`. Halo 2 resamples a hill's
+//! corner flags to a ring of 32 points first (`0x002be050`); the ring here
+//! is the area's own outline ([`crate::Area::outline`]), which for a
+//! radius is 32 points too. A drawer binds the hill's shader and bitmap
+//! from the map and draws the strip's vertices with them; this module
+//! knows nothing of either.
+use crate::area::{Area, Shape};
+use crate::area_look::AreaState;
+use crate::mesh::{Place, Vec3};
+
+/// The strip's height above the hill's floor, in world units: the float
+/// `0x3f4ccccd` the geometry callback pushes (`0x002be613`).
+pub const HEIGHT: f32 = 0.8;
+/// A tile's width over the strip's height (the float at `0x0045dce8`,
+/// read at `0x0019f8b9`): one tile is [`HEIGHT`] times this wide.
+pub const TILE_ASPECT: f32 = 1.2;
+/// The fewest tiles round a ring (`0x0019f8f4`).
+pub const MIN_TILES: u32 = 2;
+/// Seconds the texture takes to scroll one tile along the ring: the game
+/// time's ticks modulo two seconds' (`0x0019f912` to `0x0019f941`).
+pub const SCROLL_PERIOD: f64 = 2.0;
+/// How far past the ring, in hill radii, the strip fades out
+/// (the float at `0x0047ff94`, read at `0x0019f698`).
+pub const FADE_REACH: f32 = 1.5;
+/// How far past the radius, in radii, a column stays whole when the eye is
+/// at or inside the ring (the float at `0x0045dc0c`, read at `0x0019f722`).
+pub const NEAR_REACH: f32 = 2.0;
+/// Taken off the radius before the column fade divides by it (the float
+/// at `0x0045dbdc`), so a zero radius does not divide by zero.
+pub const EDGE: f32 = 1e-4;
+
+/// One vertex of the strip: a world point, its texture coordinate and a
+/// straight RGBA colour. `uv[0]` is the retail `u` less the scroll phase,
+/// which the drawer adds each frame ([`scroll`]); `uv[1]` is 1 at the
+/// floor and 0 at the top, as the strip writer sends them.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct StripVertex {
+    pub position: Vec3,
+    pub uv: [f32; 2],
+    pub colour: [f32; 4],
+}
+
+/// A hill's ring in the world: its outline across the floor, the floor's
+/// height, and the centre, radius and perimeter the strip writer reads
+/// from the King of the Hill globals (`+0x164`, `+0x170`, `+0x17c`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ring {
+    pub points: Vec<[f32; 2]>,
+    /// The strip's lower edge: the hill's floor.
+    pub base: f32,
+    /// The mean of the points (`0x002be18a` to `0x002be216`).
+    pub centre: [f32; 2],
+    /// The farthest point from the centre across the floor
+    /// (`0x002be225` to `0x002be298`).
+    pub radius: f32,
+    /// The closed outline's length (`0x002be11a` to `0x002be163`).
+    pub perimeter: f32,
+}
+
+impl Ring {
+    /// The ring through `points` at height `base`; none for fewer than
+    /// three points, a number that is not finite or a zero perimeter.
+    pub fn new(points: Vec<[f32; 2]>, base: f32) -> Option<Ring> {
+        let n = points.len();
+        if n < 3 || !base.is_finite() || points.iter().flatten().any(|c| !c.is_finite()) {
+            return None;
+        }
+        let sum = points
+            .iter()
+            .fold([0.0f32; 2], |s, p| [s[0] + p[0], s[1] + p[1]]);
+        let centre = [sum[0] / n as f32, sum[1] / n as f32];
+        let radius = points
+            .iter()
+            .map(|p| (p[0] - centre[0]).hypot(p[1] - centre[1]))
+            .fold(0.0, f32::max);
+        let perimeter = (0..n).map(|i| edge(&points, (i + n - 1) % n, i)).sum::<f32>();
+        (perimeter > 0.0).then_some(Ring {
+            points,
+            base,
+            centre,
+            radius,
+            perimeter,
+        })
+    }
+
+    /// The ring of `area` placed at `place`: its outline put in the world,
+    /// on the floor of the centre marker. None for a ball, which has no
+    /// floor to stand a strip on.
+    pub fn of(area: &Area, place: &Place) -> Option<Ring> {
+        if matches!(area.shape, Shape::Sphere(_)) {
+            return None;
+        }
+        let points = area
+            .outline()
+            .iter()
+            .map(|p| {
+                let w = place.point([p[0], p[1], 0.0]);
+                [w[0], w[1]]
+            })
+            .collect();
+        Ring::new(points, place.at[2])
+    }
+}
+
+/// The length of the edge from point `a` to point `b` of `points`.
+fn edge(points: &[[f32; 2]], a: usize, b: usize) -> f32 {
+    (points[b][0] - points[a][0]).hypot(points[b][1] - points[a][1])
+}
+
+/// How many times the texture repeats round a ring of `perimeter`: the
+/// perimeter over a tile's width ([`HEIGHT`] times [`TILE_ASPECT`]),
+/// rounded to the nearest whole number, ties to even (the x87's `fistp`),
+/// and at least [`MIN_TILES`].
+pub fn tiles(perimeter: f32) -> u32 {
+    let n = (perimeter / (HEIGHT * TILE_ASPECT)).round_ties_even();
+    if n.is_nan() || n < MIN_TILES as f32 {
+        MIN_TILES
+    } else {
+        n.min(u32::MAX as f32) as u32
+    }
+}
+
+/// The texture's scroll at `seconds` of game time: how far through
+/// [`SCROLL_PERIOD`] it is, 0 to 1. The drawer adds it to every vertex's
+/// `u`.
+pub fn scroll(seconds: f64) -> f32 {
+    (seconds.rem_euclid(SCROLL_PERIOD) / SCROLL_PERIOD) as f32
+}
+
+/// The whole strip's fade for an eye at `eye` across the floor: 1 at or
+/// inside the ring, falling to 0 [`FADE_REACH`] radii past it. At 0 the
+/// strip is not drawn (`0x0019f718`).
+pub fn eye_fade(ring: &Ring, eye: [f32; 2]) -> f32 {
+    let reach = FADE_REACH * ring.radius;
+    if reach <= 0.0 {
+        return 0.0;
+    }
+    let past = (eye[0] - ring.centre[0]).hypot(eye[1] - ring.centre[1]) - ring.radius;
+    let past = if past < 0.0 { 0.0 } else { past.min(reach) };
+    1.0 - past / reach
+}
+
+/// A column's alpha at `point` for an eye at `eye` and the strip's
+/// `fade` ([`eye_fade`]): whole within [`NEAR_REACH`] radii times the
+/// fade of the eye, falling to nothing over one radius (less [`EDGE`])
+/// more (`0x0019f970` to `0x0019f9c3`).
+pub fn column_alpha(ring: &Ring, fade: f32, eye: [f32; 2], point: [f32; 2]) -> f32 {
+    let span = ring.radius - EDGE;
+    let top = NEAR_REACH * ring.radius * fade + span;
+    let d = (point[0] - eye[0]).hypot(point[1] - eye[1]);
+    let a = (top - d) / span;
+    if a.is_nan() || a < 0.0 {
+        0.0
+    } else {
+        a.min(1.0)
+    }
+}
+
+/// How bright a strip draws in each area state
+/// (docs/formats/game-markers/gametype-marker-forms.md, "Area states"):
+/// its vertices' alpha is multiplied by it, and the retail shader scales
+/// its colour by that alpha. Active is the retail strip.
+pub const fn intensity(state: AreaState) -> f32 {
+    match state {
+        AreaState::Rest => crate::look::HILL_STRIP_REST,
+        AreaState::Filtered => crate::look::HILL_STRIP_FILTERED,
+        AreaState::Edit => crate::look::HILL_STRIP_EDIT,
+        AreaState::Active => 1.0,
+    }
+}
+
+/// The strip round `ring` as a triangle strip: for each of the ring's
+/// points and then the first again, the floor vertex then the top one, in
+/// `colour` at the column's alpha times `intensity`. With `eye` (a point
+/// across the floor) the columns fade as the game fades them
+/// ([`eye_fade`], [`column_alpha`]) and a strip faded out is empty; with
+/// none (an author's view) every column is whole.
+///
+/// `u` starts at 0 and falls along the ring by the edge before each
+/// column, times [`tiles`] over the perimeter: the strip writer steps it
+/// after writing a column by the edge from the point before to that
+/// column's point, the first column's by the closing edge
+/// (`0x0019fbd3` to `0x0019fc08`). The last column, the first point
+/// again, ends at minus the whole number of tiles, so the seam matches.
+pub fn strip(ring: &Ring, eye: Option<[f32; 2]>, colour: [f32; 3], intensity: f32) -> Vec<StripVertex> {
+    let fade = eye.map_or(1.0, |e| eye_fade(ring, e));
+    if fade <= 0.0 {
+        return Vec::new();
+    }
+    let n = ring.points.len();
+    let per_unit = tiles(ring.perimeter) as f32 / ring.perimeter;
+    let top = ring.base + HEIGHT;
+    let [r, g, b] = colour;
+    let mut u = 0.0f32;
+    let mut out = Vec::with_capacity(2 * (n + 1));
+    for column in 0..=n {
+        let i = if column == n { 0 } else { column };
+        let p = ring.points[i];
+        let alpha = eye.map_or(1.0, |e| column_alpha(ring, fade, e, p)) * intensity;
+        let c = [r, g, b, alpha];
+        out.push(StripVertex {
+            position: [p[0], p[1], ring.base],
+            uv: [u, 1.0],
+            colour: c,
+        });
+        out.push(StripVertex {
+            position: [p[0], p[1], top],
+            uv: [u, 0.0],
+            colour: c,
+        });
+        let before = if i == 0 { n - 1 } else { i - 1 };
+        u -= edge(&ring.points, before, i) * per_unit;
+    }
+    out
+}
+
+/// A triangle strip's triangles as a list, three vertices each: a
+/// drawer with no strip topology draws these.
+pub fn triangles(strip: &[StripVertex]) -> Vec<StripVertex> {
+    strip
+        .windows(3)
+        .flat_map(|w| [w[0], w[1], w[2]])
+        .collect()
+}
+
+#[cfg(test)]
+#[path = "hill_strip_tests.rs"]
+mod tests;

@@ -190,6 +190,19 @@ impl Annotation {
         }
     }
 
+    /// A hill's retail strip in state `s` ([`Placed::hill_strip`]), its
+    /// alpha scaled by `opacity`; nothing for anything but a hill.
+    pub(crate) fn push_hill(&self, out: &mut Batches, palette: &Palette, s: State, opacity: f32) {
+        if let Shape::Marker { placed, .. } = &self.shape
+            && let Some(strip) = placed.hill_strip(palette, strip_state(s))
+        {
+            out.hill.extend(strip.into_iter().map(|mut v| {
+                v.colour[3] *= opacity;
+                v
+            }));
+        }
+    }
+
     /// Append the cached compact geometry at this view's opacity.
     fn push_rest(&self, out: &mut Batches, palette: &Palette, opacity: f32) {
         let color = self.rest_colour(palette);
@@ -312,6 +325,10 @@ pub struct Batches {
     pub wires: Vec<Wire>,
     /// Triangle list.
     pub glyphs: Vec<Vertex>,
+    /// The hills' retail strips ([`Placed::hill_strip`]), a triangle list
+    /// the viewport draws with the open map's hill look and leaves out
+    /// without one. Not one of the three classes.
+    pub hill: Vec<crate::marker_view::game_markers::hill_strip::StripVertex>,
 }
 
 impl Batches {
@@ -332,6 +349,7 @@ impl Batches {
         self.fills.extend(other.fills);
         self.wires.extend(other.wires);
         self.glyphs.extend(other.glyphs);
+        self.hill.extend(other.hill);
     }
 }
 
@@ -397,7 +415,22 @@ pub fn pack(
     out
 }
 
+/// The area state a hill's strip draws in for annotation state `s`
+/// (`game_markers::hill_strip::intensity`): hover and selection are the
+/// edit form's.
+fn strip_state(s: State) -> AreaState {
+    match s {
+        State::Rest => AreaState::Rest,
+        State::Filtered => AreaState::Filtered,
+        State::Active => AreaState::Active,
+        State::Hover | State::Selected => AreaState::Edit,
+    }
+}
+
 fn push_annotation(out: &mut Batches, a: &Annotation, palette: &Palette, eye: Option<Vec3>, s: State) {
+    // A hill's retail strip in every state, its intensity the state's,
+    // under the state's own look.
+    a.push_hill(out, palette, s, 1.0);
     match s {
         State::Rest => {
             a.push_rest(out, palette, 1.0);

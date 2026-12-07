@@ -387,6 +387,31 @@ fn a_hill_has_one_look_a_state() {
     assert!(hover.wires.iter().any(is_fringe) && hover.wires.len() > active.wires.len());
 }
 
+/// A hill draws Halo 2's own strip (`game_markers::hill_strip`) in every
+/// state, in its colour at the state's intensity, for the viewport to draw
+/// with the map's hill look.
+#[test]
+fn a_hill_draws_its_retail_strip_in_every_state_at_the_states_intensity() {
+    use crate::marker_view::game_markers::hill_strip::intensity;
+    let index = hill_index();
+    let palette = Palette::default();
+    for (s, area) in [
+        (State::Rest, AreaState::Rest),
+        (State::Filtered, AreaState::Filtered),
+        (State::Hover, AreaState::Edit),
+        (State::Selected, AreaState::Edit),
+        (State::Active, AreaState::Active),
+    ] {
+        let b = pack(&index, &palette, None, |_| s);
+        // Three corners: four columns, six faces.
+        assert_eq!(b.hill.len(), 3 * 6, "{s:?}");
+        assert!(
+            b.hill.iter().all(|v| v.colour[..3] == palette.neutral[..] && v.colour[3] == intensity(area)),
+            "{s:?}"
+        );
+    }
+}
+
 /// A team's base keeps its team's colour in every state.
 #[test]
 fn a_flag_return_keeps_its_teams_colour() {

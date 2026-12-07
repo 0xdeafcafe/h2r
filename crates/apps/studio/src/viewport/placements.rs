@@ -29,6 +29,28 @@ pub(crate) struct Placements {
     /// The outliner filter the current marks were made for.
     filter: Option<String>,
     pub(crate) projected: Option<Projected>,
+    /// The map the hill look was last read for (its shown name), so it is
+    /// read once a map.
+    hill_for: Option<Option<String>>,
+}
+
+/// The shown map's hill look (`native_render::markers_hill`); none when
+/// no map is open, or the map has no hill shader or it does not read
+/// (said once a map on stderr), when the hills keep their plain look.
+fn hill_look(app: &App) -> Option<std::sync::Arc<native_render::markers_hill::HillLook>> {
+    let read = app.open_shown_map().and_then(|mut map| {
+        let mut files = app.shown_raw_files()?;
+        native_render::markers_hill::HillLook::read(&mut map, &mut files)
+    });
+    match read {
+        Ok(look) => Some(std::sync::Arc::new(look)),
+        Err(e) => {
+            if app.session.is_open() {
+                eprintln!("hill strip: {e}; hills draw in plain colour");
+            }
+            None
+        }
+    }
 }
 
 impl Placements {
@@ -58,6 +80,13 @@ impl Placements {
         if palette_changed {
             self.palette = gameplay::map_palette(&app.tags);
             self.tags_rev = Some(app.tags.rev());
+        }
+        // The open map's hill look (its shader and bitmap), for the hills'
+        // retail strips; not while the Tags tool browses another map.
+        let hill_for = app.shown_map_name().map(str::to_owned);
+        if app.browsing().is_none() && self.hill_for.as_ref() != Some(&hill_for) {
+            vp.set_hill_look(device, queue, hill_look(app));
+            self.hill_for = Some(hill_for);
         }
         let layers_changed = self.layers.as_ref() != Some(layers);
         let linked_changed = self.linked != *linked;

@@ -642,6 +642,20 @@ fn reach_of(area: &Area) -> f32 {
 /// and no pip, and not counted against [`BUDGET`] (a script shows at most
 /// eight). A wall past its fade is not drawn. With no eye every wall draws.
 pub fn draw_walls(walls: &[Wall], eye: Option<[f32; 3]>, palette: &Palette) -> (Vec<Group>, Vec<Shown>) {
+    draw_walls_with(walls, eye, palette, false)
+}
+
+/// [`draw_walls`], with the hill's retail strip in place of the plain wall
+/// when `textured` (the running map has the hill's look,
+/// `native_render::markers_hill`): each wall that has a floor then draws
+/// the active floor alone, and its strip comes from [`wall_strips`]. A
+/// ball keeps its plain wall, and with no look every wall does.
+pub fn draw_walls_with(
+    walls: &[Wall],
+    eye: Option<[f32; 3]>,
+    palette: &Palette,
+    textured: bool,
+) -> (Vec<Group>, Vec<Shown>) {
     let mut groups = Vec::with_capacity(walls.len());
     let mut shown = Vec::with_capacity(walls.len());
     for w in walls {
@@ -649,7 +663,13 @@ pub fn draw_walls(walls: &[Wall], eye: Option<[f32; 3]>, palette: &Palette) -> (
             continue;
         }
         let colour = palette.colour(Tint::Team, w.team);
-        let mesh = game_markers::area_look::live(&w.area, colour).placed(&area_place(&w.area, w.at, w.yaw));
+        let stripped = textured && !matches!(w.area.shape, Shape::Sphere(_));
+        let mesh = if stripped {
+            game_markers::area_look::floor(&w.area, game_markers::AreaState::Active, colour)
+        } else {
+            game_markers::area_look::live(&w.area, colour)
+        };
+        let mesh = mesh.placed(&area_place(&w.area, w.at, w.yaw));
         let top = mesh.bounds().map_or(w.at[2], |(_, max)| max[2]);
         let anchor = [w.at[0], w.at[1], top];
         let lines = mesh.lines.len();
@@ -676,6 +696,28 @@ pub fn draw_walls(walls: &[Wall], eye: Option<[f32; 3]>, palette: &Palette) -> (
         });
     }
     (groups, shown)
+}
+
+/// The retail strips of `walls` seen from `eye`
+/// ([`game_markers::hill_strip`]), as one triangle list: each wall with a
+/// floor, in its team's colour (the neutral colour for none), at full
+/// intensity, its columns faded by the eye as Halo 2 fades them. A wall
+/// [`draw_walls`] leaves out, or a strip the eye has faded out, adds
+/// nothing.
+pub fn wall_strips(walls: &[Wall], eye: Option<[f32; 3]>, palette: &Palette) -> Vec<game_markers::hill_strip::StripVertex> {
+    use game_markers::hill_strip::{Ring, strip, triangles};
+    let mut out = Vec::new();
+    for w in walls {
+        if eye.is_some_and(|eye| distance(eye, w.at) > AREA_FADE.1 + reach_of(&w.area)) {
+            continue;
+        }
+        let Some(ring) = Ring::of(&w.area, &area_place(&w.area, w.at, w.yaw)) else {
+            continue;
+        };
+        let colour = palette.colour(Tint::Team, w.team);
+        out.extend(triangles(&strip(&ring, eye.map(|e| [e[0], e[1]]), colour, 1.0)));
+    }
+    out
 }
 
 /// `render.markers`' kind of a wall a script shows.
@@ -1019,6 +1061,41 @@ mod gpu {
         batch
     }
 
+    /// A strip's vertex as the native renderer uploads it.
+    fn hill_vertex(v: &game_markers::hill_strip::StripVertex) -> native_render::markers::HillVertex {
+        native_render::markers::HillVertex { position: v.position, uv: v.uv, colour: v.colour }
+    }
+
+    /// The running map's hill look (`native_render::markers_hill`), read
+    /// from its file once a map load; none when the map has no hill
+    /// shader or it does not read, logged once with the cause.
+    fn hill_look(guest: &dyn GuestMemory) -> Option<Arc<native_render::markers_hill::HillLook>> {
+        static HILL: Mutex<Option<(u64, Option<Arc<native_render::markers_hill::HillLook>>)>> = Mutex::new(None);
+        let generation = render_bridge::native_map_work::generation();
+        let mut cached = HILL.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((g, look)) = cached.as_ref()
+            && *g == generation
+        {
+            return look.clone();
+        }
+        let read = crate::health::loaded_map_name(guest)
+            .map_err(|e| format!("the map's name does not read ({e:?})"))
+            .and_then(|name| {
+                let (mut map, mut files) =
+                    crate::native_map::open(&name).map_err(|e| format!("map {name} does not open ({e})"))?;
+                native_render::markers_hill::HillLook::read(&mut map, &mut files)
+            });
+        let look = match read {
+            Ok(look) => Some(Arc::new(look)),
+            Err(e) => {
+                logging::warn_once!(target: "markers", "hill strip: {e}; hills draw in plain colour");
+                None
+            }
+        };
+        *cached = Some((generation, look.clone()));
+        look
+    }
+
     pub fn register(host: &mut crate::Host) {
         host.add_world_line_source(Arc::new(Source));
     }
@@ -1065,7 +1142,13 @@ mod gpu {
             let entries = frame_entries(p.entries);
             let (eye, palette) = (eye(), palette(guest));
             let (mut groups, mut report) = draw(&entries, [&p.aimed, &p.held], eye, &palette, BUDGET);
-            let (walls, shown) = draw_walls(&walls(), eye, &palette);
+            let walls = walls();
+            // The running map's hill look, read once a map load; none
+            // (logged once) draws the plain walls.
+            let look = if walls.is_empty() { None } else { hill_look(guest) };
+            let strips = if look.is_some() { wall_strips(&walls, eye, &palette) } else { Vec::new() };
+            native_render::markers::publish_hill(look.clone());
+            let (walls, shown) = draw_walls_with(&walls, eye, &palette, look.is_some());
             report.shown += walls.len();
             report.markers.extend(shown);
             groups.extend(walls);
@@ -1076,7 +1159,10 @@ mod gpu {
             // and the lines (with their X-ray look); the window then draws
             // the labels alone, so no line is drawn twice. Off, or while
             // the graph is not drawing, the window draws the lines.
-            native_render::markers::publish(Some(batch(&groups, eye)));
+            let mut native = batch(&groups, eye);
+            native.hill = strips.iter().map(hill_vertex).collect();
+            native.hill_time = native_render::layer_pass::render_time(&crate::world_read::ReadMemory(guest));
+            native_render::markers::publish(Some(native));
             if groups.is_empty() {
                 return None;
             }

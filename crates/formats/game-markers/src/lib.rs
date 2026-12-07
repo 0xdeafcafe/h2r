@@ -20,6 +20,7 @@ pub mod area;
 pub mod area_look;
 pub mod digits;
 pub mod form;
+pub mod hill_strip;
 pub mod icon;
 pub mod kind;
 pub mod look;

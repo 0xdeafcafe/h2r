@@ -186,6 +186,10 @@ pub(super) struct GameplayBatches {
     stats: GameplayStats,
     /// Draw calls the last render issued.
     draws: Cell<u32>,
+    /// The hills' retail strips ([`Batches::hill`]) as the hill pass
+    /// uploads them, drawn by the viewport with the open map's hill look
+    /// (`Viewport::set_hill_look`).
+    hill: Vec<native_render::markers::HillVertex>,
 }
 
 impl GameplayBatches {
@@ -278,6 +282,7 @@ impl GameplayBatches {
             glyphs: ClassBuffer::default(),
             stats: GameplayStats::default(),
             draws: Cell::new(0),
+            hill: Vec::new(),
         }
     }
 
@@ -308,10 +313,21 @@ impl GameplayBatches {
             count(batches.glyphs.len()),
             stats,
         );
+        self.hill.clear();
+        self.hill.extend(batches.hill.iter().map(|v| native_render::markers::HillVertex {
+            position: v.position,
+            uv: v.uv,
+            colour: v.colour,
+        }));
         stats.fill_vertices = self.fills.count;
         stats.wires = self.wires.count;
         stats.glyph_vertices = self.glyphs.count;
         stats.classes = batches.classes();
+    }
+
+    /// The hills' strips of the last upload, a triangle list.
+    pub(super) fn hill(&self) -> &[native_render::markers::HillVertex] {
+        &self.hill
     }
 
     /// Whether any class has something to draw.
@@ -365,6 +381,38 @@ impl Viewport {
     /// add no draw call.
     pub fn set_gameplay(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, batches: &Batches) {
         self.gameplay.set(device, queue, batches);
+    }
+
+    /// Draw the hills' retail strips with `look`, the open map's hill
+    /// shader and bitmap (`native_render::markers_hill`); none (no map, or
+    /// one with no hill shader) draws none, and the hills keep their plain
+    /// look.
+    pub fn set_hill_look(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        look: Option<std::sync::Arc<native_render::markers_hill::HillLook>>,
+    ) {
+        if let (Some(pass), Some(look)) = (&self.hill, &look)
+            && std::sync::Arc::ptr_eq(pass.look(), look)
+        {
+            return;
+        }
+        self.hill = look.map(|look| {
+            native_render::markers_hill::HillPass::new(
+                device,
+                queue,
+                look,
+                COLOR_FORMAT,
+                DEPTH_FORMAT,
+                wgpu::CompareFunction::LessEqual,
+            )
+        });
+    }
+
+    /// Whether the viewport draws the hills' retail strips.
+    pub fn has_hill_look(&self) -> bool {
+        self.hill.is_some()
     }
 
     /// The gameplay batches' counters: what the last upload holds, the

@@ -122,6 +122,25 @@ impl Placed {
         Some(mesh.placed(&self.place))
     }
 
+    /// A hill's retail strip in `state` ([`game_markers::hill_strip`]) in
+    /// world space, as a triangle list: round its shown area's outline, in
+    /// its rest colour at the state's intensity, every column whole (an
+    /// author's view has no eye fade). `None` for anything but a hill, and
+    /// for a hill whose area has no floor (a ball).
+    pub fn hill_strip(
+        &self,
+        palette: &Palette,
+        state: AreaState,
+    ) -> Option<Vec<game_markers::hill_strip::StripVertex>> {
+        use game_markers::hill_strip::{Ring, intensity, strip, triangles};
+        if !matches!(self.marker.kind, Kind::Hill(_)) {
+            return None;
+        }
+        let ring = Ring::of(self.shown_area()?, &self.place)?;
+        let colour = self.rest_colour(palette);
+        Some(triangles(&strip(&ring, None, colour, intensity(state))))
+    }
+
     /// The marker's shape in the world, in `palette`'s colours, or white
     /// when `selected`.
     pub fn mesh(&self, palette: &Palette, selected: bool) -> Mesh {

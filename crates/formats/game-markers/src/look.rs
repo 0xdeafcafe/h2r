@@ -219,6 +219,13 @@ pub const AREA_BAND_ACTIVE: [f32; 2] = [0.6, 0.45];
 /// The most of the radius of the circle with an area's floor its band
 /// takes, so a small area keeps an open middle.
 pub const AREA_BAND_MAX: f32 = 0.3;
+/// How bright a hill's retail strip draws (`hill_strip::intensity`) at
+/// rest, filtered in and in the edit form (hover and selection); live it
+/// is the retail strip, 1. The strip's alpha is scaled by it, and the
+/// retail shader scales its colour by that alpha.
+pub const HILL_STRIP_REST: f32 = 0.35;
+pub const HILL_STRIP_FILTERED: f32 = 0.6;
+pub const HILL_STRIP_EDIT: f32 = 0.85;
 
 /// Keep square cells on both axes. Small zones have at least four cells on their longer
 /// side, and a full-map trigger costs no more lines than a room-sized one.
