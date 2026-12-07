@@ -588,11 +588,27 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   culls as the D3D device's default (CCW;
   `layers_load::device_default_cull`). Flat, Lightmap only and Collision
   draw the base look alone.
+
+  Studio reads the scene palette from the open source's retail
+  `default.xbe`. The startup call at `0x00012608` supplies 256 ARGB
+  entries from `0x00468848`. Stages 0–2 expand P8 and P8Bump indices
+  through those entries. Stage 3 lightmap pages use the map's own
+  palettes.
+
+  Without the executable the stage decoder reports the missing palette
+  for any bitmap that needs it.
 - **World layers.** In the Game mode layers 5, 8, 20 and 7, then the
   structure's transparents (layer 15, back to front by each part's bounds
   centre, `native_view::back_to_front`), draw over the base look from
   the game-free plan (`layers_load::plan_without_game`,
   `upload_static`), in the game's order (`native_view::LAYERS_AFTER`).
+  Layer 7 can sample property waves 9 and 10 from the executable's
+  tables at `0x0046b148` and `0x0046b548`. The offline level plans at
+  time zero. The Shader tab samples its preview clock.
+  Layer 1 needs accumulation target 1 and per-section stencil writes.
+  The viewport renders into scene colour with a depth-only attachment,
+  so it refuses layer 1 and any layer-3 pass that needs the resulting
+  engine texture 3 or its dimensions.
   The engine textures 16, 18 and 27 bind the rasterizer default texture
   (`layers_load::GAME_FREE_ENGINE_TEXTURES`, `GpuWorld::supply_layer`);
   a pass reading another engine texture is refused by name. A part a

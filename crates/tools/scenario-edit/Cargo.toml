@@ -8,7 +8,7 @@ license.workspace = true
 [features]
 default = ["native-preview"]
 # The Studio viewport and its material/model preview.
-native-preview = ["dep:native-render", "dep:shaders", "dep:scene-extract"]
+native-preview = ["dep:native-render", "dep:shaders", "dep:scene-extract", "dep:xbe"]
 
 [dependencies]
 timeline = { path = "../../runtime/timeline" }
@@ -25,6 +25,7 @@ serde_json.workspace = true
 toml = { workspace = true }
 wgpu = "30"
 bytemuck = { version = "1", features = ["derive"] }
+xbe = { workspace = true, optional = true }
 xiso.workspace = true
 # The Studio viewport uses the native renderer for the level and models.
 native-render = { path = "../../engine/native-render", optional = true }

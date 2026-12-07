@@ -2396,6 +2396,18 @@ impl App {
                     path.display(),
                     self.maps.len()
                 ));
+                // Supply the retail data before opening a map compiles its passes.
+                self.session.scene_palette = source.executable()
+                    .map_err(|e| format!("{e:#}"))
+                    .and_then(|(_, bytes)| {
+                        let xbe = xbe::Xbe::parse(&bytes).map_err(|e| e.to_string())?;
+                        if let Err(why) = scenario_edit::native_view::install_wave_tables(&xbe) {
+                            eprintln!("studio: {why}");
+                        }
+                        scenario_edit::native_view::ScenePalette::read(&xbe)
+                    })
+                    .map_err(|why| eprintln!("studio: no scene palette: {why}"))
+                    .ok();
                 self.source = Some(source);
                 self.disc = Default::default();
                 self.disc_index.get_mut().invalidate();
