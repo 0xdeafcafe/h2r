@@ -1,0 +1,49 @@
+# Warlock (clouds.md, "Levels"): its sky
+# (`multi\halo\warlock\sky_warlock`) draws Ascension's
+# `ascension_cloudcover`, an overcast that is the sky's own colour, so it
+# is kept whole as on Ascension (nothing crossfades). Over the open roof a
+# faint grey-teal haze of high wisps (fog 0.22, 0.28, 0.28), lit by the
+# sky's sun at heading 310, pitch 55.
+# The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): every field by its definition name, a field left out at its
+# default.
+fields:
+  # Tall, thin wisps drawn out along the wind (style 1, stratus), no
+  # towers: the haze template of Earth's layer (earth.clds.yaml), taller
+  # and fainter.
+  coverage: 0.25
+  altitude: 1600.0
+  thickness: 900.0
+  density: 0.01
+  wind: [3.0, 1.0]
+  detail: 0.75
+  cloud_type: 0.2
+  style: 1.0
+  stretch: 4.0
+  curl: 1.0
+  shape_size: 3500.0
+  detail_size: 450.0
+  weather_size: 24000.0
+  # The sky tag's sun: its light's heading and pitch, its warmth.
+  sun_tint: [1.0, 0.99, 0.99]
+  sun_strength: 0.5
+  ambient: [0.42, 0.52, 0.52]
+  ambient_bottom: 0.75
+  sun_azimuth_deg: 310.0
+  sun_elevation_deg: 55.0
+  max_distance: 20000.0
+  horizon_fade_deg: 8.0
+  shafts: 0.3
+  edge: 1.0
+  edge_size: 0.35
+  streak: 5.6
+  thin: 0.75
+  powder: 0.2
+  multi: 0.75
+  bounce: 0.35
+  silver: 0.4
+  sky_strength: 3.0
+  cirrus: 0.3
+  cirrus_altitude: 4000.0
+  cirrus_size: 12000.0
+  cirrus_stretch: 8.0

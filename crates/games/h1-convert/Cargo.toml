@@ -16,6 +16,8 @@ h1-assets = { path = "../h1-assets" }
 # The level's own sky.
 # Its cloud layer as a `sky-clouds` document (sky_clouds.rs).
 sky-clouds = { path = "../../platform/sky-clouds" }
+# Its world, what the day cycle moves its sun by (sky_world.rs).
+sky-light = { path = "../../platform/sky-light" }
 serde.workspace = true
 serde_yaml_ng.workspace = true
 # The map list's names and descriptions (ui.map).

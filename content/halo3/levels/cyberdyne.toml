@@ -17,3 +17,53 @@ opaque = 500.0
 # The sky's fallback colour (`sky +0x34`), authored: pale daylight.
 [sky]
 fallback_color = [0.66, 0.70, 0.74]
+
+# The repo's volumetric clouds over the level (a `sky-clouds` document's
+# fields, docs/engine/native-render/post/clouds.md, "The cloud tag"; drawn
+# when the Graphics row Clouds is On), authored: the training facility's
+# clear daylight: a few faint streaks high over the yard. Tall, thin wisps
+# drawn out along the wind, never heaped: the import lights them by the sun
+# the sky names (docs/games/h3/dynamic-lighting.md, "The sun").
+[clouds]
+coverage = 0.25
+altitude = 600.0
+thickness = 900.0
+density = 0.01
+wind = [3.0, 0.8]
+detail = 0.75
+cloud_type = 0.2
+style = 1.0
+stretch = 4.0
+curl = 1.0
+shape_size = 3500.0
+detail_size = 450.0
+weather_size = 24000.0
+sun_tint = [1.0, 0.96, 0.9]
+sun_strength = 0.6
+ambient = [0.5, 0.54, 0.6]
+ambient_bottom = 0.75
+max_distance = 20000.0
+horizon_fade_deg = 8.0
+shafts = 0.3
+edge = 1.0
+edge_size = 0.35
+streak = 5.6
+thin = 0.75
+powder = 0.2
+multi = 0.75
+bounce = 0.35
+silver = 0.4
+sky_strength = 3.0
+cirrus = 0.3
+cirrus_altitude = 4000.0
+cirrus_size = 12000.0
+cirrus_stretch = 8.0
+
+# The level's world, what the day cycle moves its sun by (a `wrld`
+# document's fields, docs/engine/native-render/lighting/day-night.md, "Other
+# games"): Earth, the UNSC's training ground in Kenya, about 3 degrees
+# south. North is set from the sky's sun's side, so the noon sun keeps its
+# heading.
+[world]
+kind = "planet"
+latitude = -3.4

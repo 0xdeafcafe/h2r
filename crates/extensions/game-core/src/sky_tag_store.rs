@@ -9,7 +9,8 @@
 //! layers with `sky_clouds::set_painted`, the world with
 //! `native_render::day_cycle::set_world`. A map with no `clds` tag has no
 //! clouds from a tag (a converted store level's own layer may stand in,
-//! `game_render::sky_tags`); one with no `wrld` tag is a planet whose noon
+//! `game_render::sky_tags`); one with no `wrld` tag takes its store level's
+//! own world (`world.yaml`) when it has one, else is a planet whose noon
 //! sun is the sky tag's.
 //!
 //! **Live.** An edit that writes either tag (Studio's field panel or Clouds
@@ -165,6 +166,9 @@ pub struct InForce {
     pub painted: Vec<u32>,
     /// The `wrld` tag in force and its world.
     pub world: Option<(u32, SkyWorld)>,
+    /// The world of the map's store level (its `world.yaml`), in force when
+    /// the map has no `wrld` tag that read.
+    pub level_world: Option<SkyWorld>,
     /// What did not read, at the load or at a live edit since.
     pub problems: Vec<String>,
     /// Live edits of either tag put in force since the load.
@@ -187,8 +191,9 @@ fn put_world(world: Option<SkyWorld>) {
 
 /// Puts `found` in force: its layer and painted layers (none: no clouds
 /// from a tag, `fallback` in their place when given) and its world (none:
-/// the default planet). Logs once what did not read.
-pub fn install(map: &str, found: &Found, fallback: Option<(SkyClouds, Vec<u32>)>) {
+/// `level_world`, the store level's own, when given, else the default
+/// planet). Logs once what did not read.
+pub fn install(map: &str, found: &Found, fallback: Option<(SkyClouds, Vec<u32>)>, level_world: Option<SkyWorld>) {
     for problem in &found.problems {
         logging::gap!((), "sky tags: {map}: {problem}");
     }
@@ -206,11 +211,13 @@ pub fn install(map: &str, found: &Found, fallback: Option<(SkyClouds, Vec<u32>)>
             sky_clouds::set_painted(Vec::new());
         }
     }
-    put_world(found.world.map(|(_, w)| w));
+    let level_world = level_world.filter(|_| found.world.is_none());
+    put_world(found.world.map(|(_, w)| w).or(level_world));
     *IN_FORCE.lock().unwrap_or_else(|e| e.into_inner()) = Some(InForce {
         clouds: found.clouds.as_ref().map(|c| c.tag.datum),
         painted: found.clouds.as_ref().map(|c| c.painted.clone()).unwrap_or_default(),
         world: found.world.map(|(t, w)| (t.datum, w)),
+        level_world,
         problems: found.problems.clone(),
         live_edits: 0,
     });

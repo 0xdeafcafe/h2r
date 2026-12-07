@@ -1,0 +1,51 @@
+# Lockout (clouds.md, "Levels"): a Forerunner outpost in snowy peaks. Its
+# sky (`multi\lockout\lockout`) paints its clouds into the dome and the
+# mountains (`sky_blue_clouds`, `mountains_clouds`, `clouds_below`: no
+# cloud template), so nothing crossfades. A blizzard haze in their place:
+# a low, deep, faint layer the outpost stands in, wisps torn fast along
+# the wind, cold blue-white like the fog (0.51, 0.59, 0.8). The tag's sun
+# is 25 degrees under the horizon at heading 40; the haze takes a sun at
+# the horizon on that heading, weak, so the sky's cold light carries it.
+# The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): every field by its definition name, a field left out at its
+# default.
+fields:
+  # Tall, thin wisps drawn out along the wind (style 1, stratus), no
+  # towers: the haze template of Earth's layer (earth.clds.yaml), taller
+  # and fainter.
+  coverage: 0.45
+  altitude: -400.0
+  thickness: 1100.0
+  density: 0.006
+  wind: [9.0, 2.5]
+  detail: 0.75
+  cloud_type: 0.2
+  style: 1.0
+  stretch: 6.0
+  curl: 1.0
+  shape_size: 3500.0
+  detail_size: 450.0
+  weather_size: 24000.0
+  # The sky tag's sun: its light's heading and pitch, its warmth.
+  sun_tint: [1.0, 1.0, 1.0]
+  sun_strength: 0.2
+  ambient: [0.55, 0.62, 0.78]
+  ambient_bottom: 0.75
+  sun_azimuth_deg: 40.0
+  sun_elevation_deg: 5.0
+  max_distance: 20000.0
+  horizon_fade_deg: 2.0
+  shafts: 0.3
+  edge: 1.0
+  edge_size: 0.35
+  streak: 5.6
+  thin: 0.75
+  powder: 0.2
+  multi: 0.75
+  bounce: 0.35
+  silver: 0.4
+  sky_strength: 3.0
+  cirrus: 0.0
+  cirrus_altitude: 4000.0
+  cirrus_size: 12000.0
+  cirrus_stretch: 8.0

@@ -66,7 +66,7 @@ fn level_content_reads_a_base_a_fog_and_a_sky_and_refuses_the_rest() {
 
 /// `[clouds]` is a `sky-clouds` document's fields: a field left out keeps
 /// its default, an unknown or out-of-range one is refused, and none means
-/// no clouds. Valhalla's content has a layer; Guardian's has none.
+/// no clouds. Valhalla's and Guardian's content have a layer.
 #[test]
 fn level_content_reads_an_optional_cloud_layer() {
     const BASE: &str = "base = 'x'\n[fog]\ncolor = [0.5, 0.5, 1]\ndensity = 0.4\nstart = 2\nopaque = 50.0\n[sky]\nfallback_color = [0.25, 0.5, 1]\n";
@@ -79,7 +79,41 @@ fn level_content_reads_an_optional_cloud_layer() {
         assert!(e.contains(says), "{bad:?}: {e}");
     }
     assert!(content_of(&content(), "riverworld").unwrap().clouds.is_some());
-    assert_eq!(content_of(&content(), "guardian").unwrap().clouds, None);
+    assert!(content_of(&content(), "guardian").unwrap().clouds.is_some());
+}
+
+/// `[world]` is a `wrld` document's fields: a kind and the angles it
+/// takes; an unknown kind, a field of another kind or one out of range is
+/// refused; none is the default planet. Every authored Halo 3 level names
+/// its world, and each one with a sky has a cloud layer or says why not.
+#[test]
+fn level_content_reads_an_optional_world_and_every_level_has_one() {
+    use sky_light::world::WorldKind;
+    const BASE: &str = "base = 'x'\n[sky]\nfallback_color = [0.25, 0.5, 1]\n";
+    assert_eq!(parse_content(BASE).unwrap().world, None);
+    let w = parse_content(&format!("{BASE}[world]\nkind = 'planet'\nlatitude = 40.0\n")).unwrap().world.unwrap();
+    assert_eq!((w.kind, w.latitude), (WorldKind::Planet, Some(40.0)));
+    for (bad, says) in [
+        ("[world]\nkind = 'moon'\n", "[world]"),
+        ("[world]\nkind = 'fixed'\nlatitude = 3.0\n", "latitude"),
+        ("[world]\nkind = 'planet'\nlatitude = 91.0\n", "latitude"),
+        ("[world]\nlatitude = 3.0\n", "[world]"),
+    ] {
+        let e = parse_content(&format!("{BASE}{bad}")).unwrap_err();
+        assert!(e.contains(says), "{bad:?}: {e}");
+    }
+    let dir = content().join("halo3").join("levels");
+    let mut stems: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(|e| e.ok()?.file_name().to_str()?.strip_suffix(".toml").map(str::to_owned))
+        .collect();
+    stems.sort();
+    assert!(stems.len() >= 11, "{stems:?}");
+    for stem in &stems {
+        let c = content_of(&content(), stem).unwrap();
+        assert!(c.world.is_some(), "{stem} names its world");
+    }
+    assert_eq!(content_of(&content(), "riverworld").unwrap().world.map(|w| (w.kind, w.latitude)), Some((WorldKind::Planet, Some(40.0))));
 }
 
 /// The stored layer's fallback sun is the sky's: Valhalla's (0.641, 0.299,

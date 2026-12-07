@@ -677,6 +677,14 @@ fn a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name() {
     s.put_level_clouds("bloodgulch", None).unwrap();
     assert!(!file.exists());
     s.put_level_clouds("bloodgulch", None).unwrap();
+    // The world sits beside them, by the same names.
+    s.put_level_world("bloodgulch", Some("format: 1\nkind: ring\n")).unwrap();
+    let world = s.root().join("halo1/levels/bloodgulch").join(h1_store::WORLD_FILE);
+    assert_eq!(std::fs::read_to_string(&world).unwrap(), "format: 1\nkind: ring\n");
+    assert_eq!(h1_store::world_path(s.root(), "GULCH"), Some(world.clone()));
+    assert_eq!(h1_store::world_path(s.root(), "a10"), None);
+    s.put_level_world("bloodgulch", None).unwrap();
+    assert!(!world.exists());
 }
 
 /// A campaign level's map name has its game in it, as a multiplayer

@@ -53,6 +53,7 @@ pub mod scratch;
 pub mod shad;
 pub mod sky;
 pub mod sky_clouds;
+pub mod sky_world;
 pub mod sky_shaders;
 pub mod slots;
 pub mod store;

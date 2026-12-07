@@ -1183,6 +1183,12 @@ impl<'a> Cx<'a> {
                 if let Err(e) = put {
                     eprintln!("{stem}: clouds not converted: {e}");
                 }
+                // The level's world, what the day cycle moves its sun by
+                // (h1_convert::sky_world): the image takes no package's
+                // `wrld` tag, so the game reads this file instead.
+                if let Err(e) = self.store.put_level_world(&stem, h1_convert::sky_world::document(&stem).as_deref()) {
+                    eprintln!("{stem}: world not written: {e}");
+                }
                 LevelResult::Entered
             }
             Err(StoreError::Errored { keys, .. }) => {

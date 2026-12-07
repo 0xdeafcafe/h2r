@@ -23,6 +23,7 @@ use std::sync::Mutex;
 use guest_layout::memory::GuestMemory;
 use serde_json::{Value, json};
 use sky_clouds::{self, SkyClouds};
+use sky_light::world::SkyWorld;
 
 /// Where a map's layer came from.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -61,6 +62,21 @@ pub fn level_layer(path: Option<&Path>) -> (Option<SkyClouds>, Option<String>) {
     }
 }
 
+/// The level file's world for a map with no `wrld` tag, as [`level_layer`]:
+/// the world when the file reads, nothing when it is absent (the default
+/// planet), a problem when it does not read.
+pub fn level_world(path: Option<&Path>) -> (Option<SkyWorld>, Option<String>) {
+    let Some(path) = path else { return (None, None) };
+    match std::fs::read_to_string(path) {
+        Ok(text) => match SkyWorld::parse(&text) {
+            Ok(w) => (Some(w), None),
+            Err(e) => (None, Some(format!("{}: {e}", path.display()))),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
+        Err(e) => (None, Some(format!("{}: {e}", path.display()))),
+    }
+}
+
 /// Each link from a loaded map to its store level's own layer
 /// (`game_core::sandbox::level_clouds`), as the map load found it: the
 /// boot's data root, the sandbox the map's image was built for (`None`: the
@@ -71,6 +87,9 @@ pub struct LevelLink {
     pub built_for: Option<String>,
     /// `<data>/tags/<game>/levels/<stem>/clouds.yaml`; it may be absent.
     pub file: Option<PathBuf>,
+    /// `<data>/tags/<game>/levels/<stem>/world.yaml`, the level's world
+    /// (`game_core::sandbox::level_world`); it may be absent.
+    pub world_file: Option<PathBuf>,
 }
 
 impl LevelLink {
@@ -86,7 +105,10 @@ impl LevelLink {
         let file = data_root
             .as_deref()
             .and_then(|root| game_core::sandbox::level_clouds(root, map));
-        Self { data_root, built_for, file }
+        let world_file = data_root
+            .as_deref()
+            .and_then(|root| game_core::sandbox::level_world(root, map));
+        Self { data_root, built_for, file, world_file }
     }
 
     /// Why the map has no level file to read, the first link that is
@@ -109,6 +131,8 @@ impl LevelLink {
             "built_for": self.built_for,
             "file": self.file,
             "file_exists": self.file.as_deref().is_some_and(Path::is_file),
+            "world_file": self.world_file,
+            "world_file_exists": self.world_file.as_deref().is_some_and(Path::is_file),
             "missing": self.missing(),
         })
     }
@@ -128,8 +152,8 @@ static INSTALLED: Mutex<Option<Installed>> = Mutex::new(None);
 
 /// Puts the tags of map `map` at map load `generation` in force, once per
 /// load: its `clds` tag, else its level's own layer, else no clouds; its
-/// `wrld` tag, else the default planet. A later call for the same load does
-/// nothing.
+/// `wrld` tag, else its level's own world, else the default planet. A later
+/// call for the same load does nothing.
 pub fn ensure(mem: &dyn GuestMemory, map: &str, generation: u64) {
     {
         let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
@@ -154,7 +178,15 @@ pub fn ensure(mem: &dyn GuestMemory, map: &str, generation: u64) {
             }
         }
     };
-    game_core::sky_tag_store::install(map, &found, fallback);
+    let level_world = match &found.world {
+        Some(_) => None,
+        None => {
+            let (world, problem) = level_world(level.world_file.as_deref());
+            found.problems.extend(problem);
+            world
+        }
+    };
+    game_core::sky_tag_store::install(map, &found, fallback, level_world);
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(Installed { map: map.to_owned(), generation, source, level });
 }
@@ -241,9 +273,13 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>, tags: 
         "drawn_volumetric": sky_clouds::drawn(),
         "crossfade": sky_clouds::crossfade(),
     });
+    // The world: the map's `wrld` tag, else its store level's own
+    // (`world.yaml`), else the default planet.
+    let world_in_force = tags.world.map(|(_, w)| w).or(tags.level_world);
     let world = json!({
+        "source": if tags.world.is_some() { "tag" } else if tags.level_world.is_some() { "level" } else { "none" },
         "tag": tags.world.map(|(d, _)| hex(d)),
-        "in_force": tags.world.map(|(_, w)| serde_json::to_value(w).unwrap_or(Value::Null)),
+        "in_force": world_in_force.map(|w| serde_json::to_value(w).unwrap_or(Value::Null)),
     });
     let Some(i) = installed else {
         return json!({
@@ -287,7 +323,6 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>, tags: 
 mod tests {
     use super::*;
     use content::package::{Kind, Manifest};
-    use sky_light::world::SkyWorld;
 
     fn repo() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/sky")
@@ -446,6 +481,16 @@ mod tests {
         let (c, problem) = level_layer(Some(&file));
         assert_eq!(c, None);
         assert!(problem.is_some_and(|p| p.contains("coverage")));
+        // The level's world, beside it, reads the same way.
+        let world = dir.join("world.yaml");
+        std::fs::write(&world, "format: 1\nkind: ring\n").unwrap();
+        assert_eq!(level_world(Some(&world)), (Some(SkyWorld::of(sky_light::world::WorldKind::Ring)), None));
+        assert_eq!(level_world(Some(&dir.join("absent.yaml"))), (None, None));
+        assert_eq!(level_world(None), (None, None));
+        std::fs::write(&world, "kind: fixed\nlatitude: 3\n").unwrap();
+        let (w, problem) = level_world(Some(&world));
+        assert_eq!(w, None);
+        assert!(problem.is_some_and(|p| p.contains("latitude")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -475,12 +520,13 @@ mod tests {
             map: "coagulation".into(),
             generation: 3,
             source: Source::Tag(0xe100_0002),
-            level: LevelLink { data_root: Some("/data".into()), built_for: None, file: None },
+            level: LevelLink { data_root: Some("/data".into()), ..Default::default() },
         };
         let tags = game_core::sky_tag_store::InForce {
             clouds: Some(0xe100_0002),
             painted: vec![0xe1a4_0010],
             world: Some((0xe100_0003, world)),
+            level_world: None,
             problems: Vec::new(),
             live_edits: 2,
         };
@@ -500,8 +546,16 @@ mod tests {
         assert_eq!(r["world"]["tag"], "0xe1000003");
         assert_eq!(r["world"]["in_force"]["kind"], "ring");
         assert!(r["painted"]["crossfade"].is_boolean() && r["painted"]["crossfading"].is_boolean());
+        assert_eq!(r["world"]["source"], "tag");
         let r = report(Some(&installed), None, &tags);
         assert_eq!(r["in_force"], Value::Null, "a map whose layer did not install reads none in force");
+        // A store level with no `wrld` tag: its own world, named as the level's.
+        let fixed = SkyWorld::of(sky_light::world::WorldKind::Fixed);
+        let tags = game_core::sky_tag_store::InForce { level_world: Some(fixed), ..Default::default() };
+        let r = report(Some(&installed), None, &tags);
+        assert_eq!((r["world"]["source"].clone(), r["world"]["tag"].clone()), (json!("level"), Value::Null));
+        assert_eq!(r["world"]["in_force"]["kind"], "fixed");
+        assert_eq!(none["world"]["source"], "none");
     }
 
     /// The renderer's side: nothing before a cloud frame; then the cube's
