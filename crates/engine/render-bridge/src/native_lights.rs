@@ -4,6 +4,7 @@
 //! renderer (`impl.render.native`, on by default).
 pub mod chosen;
 pub mod slot_visibility;
+pub mod glow;
 pub mod host;
 mod view;
 pub(crate) use view::{draw_view, visible_handles};
@@ -55,6 +56,9 @@ pub trait Host: Send + Sync {
         // Vibey's lit lights the guest did not draw ([`chosen::beyond_guest`]):
         // drawn in a Vibey frame alone.
         _beyond_guest: &[frame_scene::Light],
+        // The view's glow lights ([`glow`], `scene_step::set_glow_lights`):
+        // host lights drawn in frames whose Lighting emits glow alone.
+        _glow: &[frame_scene::Light],
         // The handles of the guest's unshadowed cones among `_lights` the
         // renderer shadows under Shadows Ultra ([`chosen::guest_casts`]):
         // each draws its shadowed sequence where the frame shadows cones

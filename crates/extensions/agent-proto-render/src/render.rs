@@ -1587,6 +1587,11 @@ pub struct PickLight {
     pub contribution: f32,
     /// The colour behind it.
     pub rgb: [f32; 3],
+    /// What made the light when it is not the game: `glow`, a glowing
+    /// object's light under Lighting Evolved or Dynamic
+    /// (docs/engine/native-render/lighting/glow-lights.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
 }
 
 /// `render.lights.mask`: the pixels one light touched in the next frame

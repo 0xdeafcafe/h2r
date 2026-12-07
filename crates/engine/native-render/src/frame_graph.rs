@@ -910,7 +910,9 @@ impl<'a, 'g> Walk<'a, 'g> {
         view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
         mirrored: Option<mirror::Replay<'_>>,
     ) {
-        if stage.lighting_only().is_some_and(|m| m != self.options.lighting) {
+        if stage.lighting_only().is_some_and(|m| m != self.options.lighting)
+            || crate::glow_lights::skips(stage.glow_light(), self.options.lighting)
+        {
             return;
         }
         if stage.cones().is_some_and(|c| (c == Cones::Shadowed) != self.options.cones_shadowed()) {
@@ -1618,6 +1620,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::options::set_texture_filtering(options.texture_filtering);
         crate::options::set_lightmap_filtering(options.lightmap_filtering);
         crate::options::set_lightmaps(options.lightmaps);
+        // The frame step makes glow lights only while a walk draws them.
+        crate::glow_lights::note_lighting(options.lighting);
         // The last walk's world draws by lightmap source, for `lighting.state`.
         crate::bundle_world::DRAWN.publish();
         crate::options::set_reflections(options.reflections);

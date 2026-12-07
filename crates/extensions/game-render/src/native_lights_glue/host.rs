@@ -103,6 +103,7 @@ impl Glue {
         lights: &[frame_scene::Light],
         host_lights: &[frame_scene::Light],
         beyond_guest: &[frame_scene::Light],
+        glow: &[frame_scene::Light],
         guest_casts: &[u32],
         clusters: &[u16],
         placements: &[u16],
@@ -125,7 +126,7 @@ impl Glue {
         }
         // Every light handed to the host: what the view's ranking drew and
         // the host's own (`native_lights_examined`).
-        let handed = lights.len() + host_lights.len() + beyond_guest.len();
+        let handed = lights.len() + host_lights.len() + beyond_guest.len() + glow.len();
         timeline::native::Stage::Lights.count(timeline::native::Metric::Examined, handed as u64);
         let Some(ready) = scene_drawn(self.ready(mem)) else { return };
         // Lighting Dynamic shadows each light the guest draws that has a
@@ -187,6 +188,21 @@ impl Glue {
             if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None)) == Some(false) {
                 unlit(light.handle, "meets no lit part in the view");
             }
+        }
+        // The glow lights (docs/engine/native-render/lighting/glow-lights.md):
+        // host lights whose stages Evolved and Dynamic frames alone draw
+        // (`RunPass::glow`). One still loading is kept for the next frame.
+        for light in glow {
+            let Some(draw) = render_bridge::native_lights::host::constants(mem, light, fpu) else {
+                unlit(light.handle, "glow constants");
+                continue;
+            };
+            let Some(Some(prepared)) =
+                scene_drawn(self.lit_prepared(mem, &ready, Sphere::from(&draw), (clusters, placements), None))
+            else {
+                continue;
+            };
+            push(&*mem, frame_types::Slot::Opaque, Box::new(RunPass::glow(prepared)));
         }
         // Vibey's own lights: the lit ones the guest did not draw, as stages an
         // Vibey frame alone records. A light with no constants or a shader gel
