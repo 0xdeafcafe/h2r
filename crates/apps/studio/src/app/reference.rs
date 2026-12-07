@@ -253,13 +253,14 @@ impl Reference {
             let cards: Vec<Card> = loaded.cards.iter().map(|c| c.card.clone()).collect();
             let mut notes = std::fs::read_to_string(dir.join("sources.md")).map(|t| parse_notes(&t)).unwrap_or_default();
             merge_published(&mut notes, &cards);
+            let articles = Encyclopedia::load(&dir.join("encyclopedia"));
             self.read = Some(Read {
                 at: Instant::now(),
                 dir,
                 entries: loaded.cards.iter().map(|c| Entry::of(&c.path, &c.card)).collect(),
                 notes,
                 unreadable: loaded.errors.len(),
-                articles: Encyclopedia::load(&dir.join("encyclopedia")),
+                articles,
             });
         }
         self.read.as_ref().expect("read above")
