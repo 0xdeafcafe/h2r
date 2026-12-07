@@ -124,7 +124,7 @@ layout and not the trace keeps the older trace readable: `cache::read`
 gives its transport and no baseline, and `h2 lighting lightmaps` and the
 game's bake fit it again rather than trace it. A change to which sky a
 cluster sends its escaping rays to changes the trace, and moves
-`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace).
+`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace; 13 changes the trace again, water no longer a surface a ray meets, so `TRACE_SINCE` is 13).
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
 It traces the level's render geometry (clusters and placements, each

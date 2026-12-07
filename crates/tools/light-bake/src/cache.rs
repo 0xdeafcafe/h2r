@@ -14,7 +14,7 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 /// file takes its bounce colours from (`live`); version 11 the fill alone
 /// ([`Baseline::fill`]), which the bake adds to its pages; version 12 the
 /// placed lights' fitted scales ([`Baseline::lights`]), which the bake
-/// lights its texels with; version 13 the cards' trace ([`TRACE_SINCE`]).
+/// lights its texels with; version 13 the cards' and water's trace ([`TRACE_SINCE`]).
 pub const VERSION: u32 = 13;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
@@ -28,7 +28,9 @@ pub const VERSION: u32 = 13;
 /// solid, a ray that meets a card's back face takes the card's surfel
 /// rather than counting as a leak (`World::is_card`), and a surfel's
 /// normal is its smoothed shading normal (`transport::smooth_normals`),
-/// which it gathers about; 12's traces are refused.
+/// which it gathers about, and a water surface is no surface a ray meets
+/// (`World::water`), so the bed under it is lit and seen through it and
+/// the transport has no surfel on water; 12's traces are refused.
 pub const TRACE_SINCE: u32 = 13;
 pub const FILE: &str = "transport.h2gi";
 

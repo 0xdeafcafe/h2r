@@ -297,6 +297,11 @@ pub struct World<'a> {
     pub materials: Vec<Material>,
     pub cutout: &'a dyn Cutout,
     pub bvh: bvh::Bvh,
+    /// The level's water surfaces: not in `tris`, so no ray meets them (the
+    /// bed under water is lit and seen through it); the live light's
+    /// water senders ([`live`], docs/engine/native-render/lighting/live-bounce.md,
+    /// "Water"). Empty unless the loader fills it.
+    pub water: Vec<Tri>,
 }
 
 impl<'a> World<'a> {
@@ -307,6 +312,7 @@ impl<'a> World<'a> {
             materials,
             cutout,
             bvh,
+            water: Vec::new(),
         }
     }
 

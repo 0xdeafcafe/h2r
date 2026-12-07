@@ -510,6 +510,7 @@ fn bake_one(
     let level = disc::load(map, files, bsp_index, &bsp, b.ltmp, b.palette)?;
     let disc::Level {
         tris,
+        water,
         materials,
         geometry,
         sources,
@@ -522,6 +523,7 @@ fn bake_one(
         ..
     } = level;
     let mut world = World::new(tris, materials, &geometry);
+    world.water = water;
     let coverage: Vec<Coverage> = (0..geometry.shaders.len()).map(|m| geometry.sampled(m)).collect();
     let masks = Masks::new(&coverage);
     let pages: Vec<PageSpec> = input.pages.iter().map(page_spec).collect();

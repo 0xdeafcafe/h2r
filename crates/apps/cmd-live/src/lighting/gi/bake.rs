@@ -83,8 +83,10 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         light_names,
         pages,
         receiver_level: _,
+        water,
     } = level;
-    let world = World::new(tris, materials, &geometry);
+    let mut world = World::new(tris, materials, &geometry);
+    world.water = water;
     let key = cache::Key {
         map: map.header().name.clone(),
         map_checksum: map.header().checksum,

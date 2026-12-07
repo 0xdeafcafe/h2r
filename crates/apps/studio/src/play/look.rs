@@ -121,7 +121,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
     Some(match (name, field) {
         ("lightmap.scale", _) => (0.0, 4.0),
         ("gi.sky" | "gi.lamps" | "gi.glow" | "gi.exposure", _) => (0.0, 4.0),
-        ("gi.fill" | "gi.bounce.gain", _) => (0.0, 2.0),
+        ("gi.fill" | "gi.bounce.gain" | "gi.water", _) => (0.0, 2.0),
         ("gi.floor", _) => (0.0, 0.2),
         ("gi.bounces", _) => (0.0, 8.0),
         ("gi.shoulder", _) => (0.0, 1.5),

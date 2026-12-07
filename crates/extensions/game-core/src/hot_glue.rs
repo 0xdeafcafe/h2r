@@ -240,7 +240,7 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
     // Bright Dynamic, Lighting Dynamic's live light
     // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Dials"):
     // every one a dial of the Studio Light lens's Live bounce group.
-    let dials: [(&str, f32, &str, fn(f32)); 11] = [
+    let dials: [(&str, f32, &str, fn(f32)); 12] = [
         ("gi.live", 1.0, "Dynamic's light solved live (1), or Evolved's baked ambient with the sun's bounce moved (0), for an A/B", native_render::live_bounce::set_live),
         ("gi.sky", 1.5, "Dynamic: the sky light's strength", native_render::live_bounce::set_sky),
         ("gi.lamps", 2.0, "Dynamic: the placed lights' strength", native_render::live_bounce::set_lamps),
@@ -252,6 +252,7 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         ("gi.exposure", 1.0, "Dynamic: the light's exposure", native_render::live_bounce::set_exposure),
         ("gi.exposure.auto", 1.0, "Dynamic: auto exposure against the bake's meter (1 on, 0 off)", native_render::live_bounce::set_auto),
         ("gi.shoulder", 0.8, "Dynamic: where the light starts to roll off towards 1.5 (0: none)", native_render::live_bounce::set_shoulder),
+        ("gi.water", 1.0, "Evolved and Dynamic: the light water reflects onto its surroundings, the sun's glint and the sky's mirror image (0: none)", native_render::live_bounce::set_water),
     ];
     for (name, default, about, set) in dials {
         hub.declare_param_with(name, default, about, set);

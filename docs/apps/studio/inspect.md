@@ -355,6 +355,7 @@ the named stage builds its uniforms.
 | `glow.lights.scale` (built) | 2 | a multiplier on every glow light's colour | `native_render::glow_lights` | nothing |
 | `gi.live` (built) | 1 | under Dynamic, the light solved live (1) or Evolved's ambient (0), for an A/B ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | `native_render::live_bounce` | nothing |
 | `gi.sky`, `gi.lamps`, `gi.glow`, `gi.fill` (built) | 1.5, 2, 2, 1 | under Dynamic, the sky light's, the placed lights', the glowing materials' and the fill's strength | `native_render::live_bounce` | nothing |
+| `gi.water` (built) | 1 | under Evolved and Dynamic, the light water reflects onto what sees it: the sun's glint and, under Dynamic, the sky's mirror image (0 none; [live-bounce.md](../../engine/native-render/lighting/live-bounce.md), "Water") | `native_render::live_bounce` | nothing |
 | `gi.floor` (built) | 0.03 | under Dynamic, the least light, `gi.floor * tint` in page units | `native_render::live_bounce` | nothing |
 | `gi.bounces`, `gi.bounce.gain` (built) | 3, 1 | under Dynamic, bounce passes a burst runs (at most 8); the bounce colour's scale | `native_render::live_bounce` | nothing |
 | `gi.exposure`, `gi.exposure.auto`, `gi.shoulder` (built) | 1, 1, 0.8 | under Dynamic, the light's exposure, auto exposure on, and where the light rolls off towards 1.5 (0 none) | `native_render::live_bounce`, `xps_lm_expose` | nothing |
