@@ -38,7 +38,7 @@ use scenario_edit::geometry::{self, Camera};
 use scenario_edit::native_view::posed_nodes;
 use scenario_edit::native_view::preview::{self, Matrix, ModelMarker, ModelRegion, Pickable, Piece};
 use serde_json::{Value, json};
-use tags::anim_sample::{NodeDefault, Pose};
+use tags::anim_sample::NodeDefault;
 use tags::object::Context;
 
 use super::anim::player::{self, Chain, Entry};

@@ -128,7 +128,7 @@ impl App {
             .ok_or_else(|| SoundError::Refused("this permutation is unvoiced: it has no mouth curve to draw".into()))?
             .len();
         let wave = match source {
-            AutoSource::Sound => wave_of(&self.sound_clip(id, range, permutation)?),
+            AutoSource::Sound => wave_of(&*self.sound_clip(id, range, permutation)?),
             AutoSource::File(path) => read_wave(path)?,
             AutoSource::Line(row) => {
                 let file = self
