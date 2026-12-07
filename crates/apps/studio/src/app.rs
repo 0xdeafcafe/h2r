@@ -144,6 +144,7 @@ pub mod ui_screens;
 pub mod voice_batch;
 pub mod new_line;
 pub mod voices;
+pub mod forge_mode;
 pub mod forge_palette;
 pub mod forge_variants;
 pub mod graph;
@@ -827,6 +828,8 @@ pub struct App {
     pub(crate) fields_only: std::collections::BTreeSet<map::TagId>,
     /// The Forge map variant open as a document (`app::forge_variants`).
     pub forge_variants: forge_variants::ForgeVariants,
+    /// Forge mode: the open scenario edited as a map variant.
+    pub forge_mode: forge_mode::ForgeMode,
     /// The open Map Pack, beside the Halo 2 source (its maps resolve their
     /// shared caches from that source).
     mappack: Option<MapPack>,
@@ -1078,6 +1081,7 @@ impl App {
             browse: assets::Browse::default(),
             fields_only: Default::default(),
             forge_variants: Default::default(),
+            forge_mode: Default::default(),
             mappack: None,
             pack: Vec::new(),
             pack_notes: Vec::new(),
@@ -1535,6 +1539,9 @@ impl App {
 
     /// Run one action, then give the tabs what it opened or closed.
     fn run(&mut self, action: Action) {
+        let Some(action) = self.forge_mode_gate(action) else {
+            return;
+        };
         // Any action may write a package: the cached set is read again
         // (`app::package_set`).
         self.packages_changed();

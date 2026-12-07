@@ -82,6 +82,30 @@ const DELETE: MethodDef = def(
     r#"{"target":"added:1"}"#,
 );
 
+const ROTATE: MethodDef = def(
+    m::FORGE_VARIANT_ROTATE,
+    "Turn an entry of the open Forge map variant to `ypr` (yaw, pitch, roll in radians): an entry op setting its rotation. A spawn or a goal takes the first angle as its facing. A base entry needs its print, as forge.variant.move says. Sent to the own game in Forge as forge.variant.place is",
+    r#"{"target":"string (added:<op> or base:<block>:<index>)","ypr":"[yaw, pitch, roll]"}"#,
+    r#"{"asset":"string","things":"[{target,block,added,removed,item,piece,notes,fields}]","dirty":"boolean","open":"boolean","live":"{things,changed,error}"}"#,
+    r#"{"target":"added:1","ypr":[0.5,0,0]}"#,
+);
+
+const MODE: MethodDef = def(
+    m::FORGE_MODE,
+    "Forge mode: the open scenario edited as a map variant. With `on` true, the edits go into a map variant of the open map (the open variant of that map, else a new one) and the scenario, its BSP, geometry, lighting, tag fields, scripts, AI and raw placements are refused with `Forge mode: <reason>`; the window shows the variant. With `on` false the mode ends and the scenario is as it was. With no `on`, the state. `budget` counts the variant's ops, adds, spawns and goals against the limits; `hidden` lists what the mode does not offer, each with its reason. Save with forge.variant.save, write the file with forge.export",
+    r#"{"on?":"boolean"}"#,
+    r#"{"on":"boolean","map":"string|null","asset":"string|null","dirty":"boolean","budget":"{ops,max_ops,adds,max_adds,spawns,goals,removed}|null","hidden":"[{area,reason}]"}"#,
+    r#"{"on":true}"#,
+);
+
+const EXPORT: MethodDef = def(
+    m::FORGE_EXPORT,
+    "Write the open Forge map variant to `path` as a variant file (`.h2mapvariant` is added to a path with no extension). The variant must pass the map variant checks (a variant name of at most 16 characters, no ops a variant cannot hold) and the file is read back before it is kept",
+    r#"{"path":"string"}"#,
+    r#"{"path":"string","ops":"integer","name":"string"}"#,
+    r#"{"path":"$OUT/castle.h2mapvariant"}"#,
+);
+
 const PALETTE: MethodDef = def(
     m::FORGE_PALETTE,
     "Browse the Studio Forge palette of placeable tags, blockout pieces and saved prefabs.",
@@ -254,6 +278,30 @@ fn save(app: &mut App, p: &P) -> Reply {
     }))
 }
 
+fn rotate(app: &mut App, p: &P) -> Reply {
+    let target = p.str("target")?.to_owned();
+    parse_target(&target).map_err(|e| err(code::INVALID_PARAMS, e))?;
+    let ypr = p.vec3("ypr")?;
+    edit(app, ForgeAction::Rotate { target, ypr })
+}
+
+fn mode(app: &mut App, p: &P) -> Reply {
+    if let Some(on) = p.0.get("on") {
+        let on = on.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "on is true or false"))?;
+        app.forge_mode_set(on).map_err(|e| err(code::REFUSED, e))?;
+    }
+    Ok(app.forge_mode_json())
+}
+
+fn export(app: &mut App, p: &P) -> Reply {
+    open_asset(app)?;
+    let path = app
+        .forge_export(std::path::Path::new(p.str("path")?))
+        .map_err(|e| err(code::REFUSED, e))?;
+    let open = app.forge_variants.open.as_ref().expect("checked above");
+    Ok(json!({ "path": path, "ops": open.doc.ops.len(), "name": open.doc.title }))
+}
+
 fn palette(app: &App, p: &P) -> Reply {
     app.forge_palette(p.opt_str("category")?, p.opt_str("query")?)
         .map_err(|e| err(code::REFUSED, e))
@@ -289,7 +337,7 @@ fn items(app: &mut App, p: &P) -> Reply {
 
 impl Provider for ForgeVariants {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, READ, SET, SAVE, PLACE, MOVE, DELETE, ITEMS, PALETTE, PREFAB_PLACE, PREFAB_SAVE]
+        vec![LIST, READ, SET, SAVE, PLACE, MOVE, ROTATE, DELETE, MODE, EXPORT, ITEMS, PALETTE, PREFAB_PLACE, PREFAB_SAVE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -302,6 +350,9 @@ impl Provider for ForgeVariants {
             m::FORGE_VARIANT_PLACE => Some(place(app, &p)),
             m::FORGE_VARIANT_MOVE => Some(move_to(app, &p)),
             m::FORGE_VARIANT_DELETE => Some(delete(app, &p)),
+            m::FORGE_VARIANT_ROTATE => Some(rotate(app, &p)),
+            m::FORGE_MODE => Some(mode(app, &p)),
+            m::FORGE_EXPORT => Some(export(app, &p)),
             m::FORGE_PALETTE => Some(palette(app, &p)),
             m::FORGE_PREFAB_PLACE => Some(prefab_place(app, &p)),
             m::FORGE_PREFAB_SAVE => Some(prefab_save(app, &p)),
