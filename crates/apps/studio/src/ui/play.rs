@@ -21,7 +21,6 @@ use dear_imgui_rs::{Key, Ui, WindowKey};
 
 use crate::app::App;
 use crate::app::world::Source;
-use crate::play::camera;
 use crate::play::mode::Mode;
 use crate::play::pair::Request;
 use crate::play::{self, LinkState, LinkView, Play, Spawn, launch, phase_label};
@@ -46,7 +45,6 @@ pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
         .filter(|e| needle.is_empty() || e.label.to_lowercase().contains(&needle) || e.group.to_lowercase().contains(&needle))
         .collect()
 }
-const LEVEL_CONTROLS: &str = "level-game-controls";
 
 /// The panel's state around [`Play`].
 /// The tint of the game's last frame while no new one comes: greyed.
@@ -483,32 +481,12 @@ impl PlayUi {
         hint: &mut Option<String>,
     ) {
         viewport.hide_surface();
+        // One home per control (docs/apps/studio/frame.md, "One World"):
+        // Shading and Lighting are in View, the camera in Camera, and the
+        // game's details in the Jobs drawer (`PlayUi::game_details`).
+        // Walk here and Launch are on the strip; a click on the Spartan's
+        // picture takes control and Escape gives it back.
         let view = self.play.displayed_link(app);
-        if self.play.engine_offered() {
-            views_switch(ui, app);
-            super::controls::same_line_if_fits(ui, "Lighting · Dynamic");
-        }
-        lighting_menu(ui, app);
-        if view.own.is_some() {
-            let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
-            super::controls::same_line_if_fits(ui, "Camera · Editor");
-            camera_picker(ui, app);
-            drop(off);
-            super::controls::same_line_if_fits(ui, "Take control");
-            capture_toggle(ui, app);
-        }
-        super::controls::same_line_if_fits(ui, "Controls");
-        if let Some(_popup) = super::controls::menu(ui, "Controls", LEVEL_CONTROLS, "Start, stop and the game's details") {
-            let height = ui.main_viewport().work_size()[1] * 0.5;
-            theme::fixed_pane(ui, "##game-controls-body", [400.0, height], || {
-                self.mode_picker(ui, app);
-                if view.own.as_ref().is_some_and(|own| own.editor) {
-                    overlay_menu(ui, app);
-                }
-                self.details(ui, app, &view);
-                super::controls::toggle(ui, "Compare renderers", "level-compare", &mut self.compare);
-            });
-        }
         let header = self.picture_header(&view);
         let wipe = (self.compare && !app.pairing.input.captured() && !self.play.vr.on())
             .then_some(&mut self.wipe);
@@ -520,6 +498,25 @@ impl PlayUi {
         if let Some(armed) = viewport.tool_hint() && ui.is_window_hovered() {
             *hint = Some(armed);
         }
+    }
+
+    /// The game's details, in the Jobs drawer beside the edits waiting for
+    /// it: what Play starts in, the game's own overlays, the session, bots,
+    /// player, VR bench and the renderer comparison.
+    fn game_details(&mut self, ui: &Ui, app: &mut App) {
+        let view = self.play.displayed_link(app);
+        if view.own.is_none() && !view.paired {
+            return;
+        }
+        if !theme::fold(ui, "Game", false) {
+            return;
+        }
+        self.mode_picker(ui, app);
+        if view.own.as_ref().is_some_and(|own| own.editor) {
+            overlay_menu(ui, app);
+        }
+        self.details(ui, app, &view);
+        super::controls::toggle(ui, "Compare renderers", "level-compare", &mut self.compare);
     }
 
     fn details(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
@@ -871,23 +868,6 @@ impl PlayUi {
     }
 }
 
-/// The Play toggle: the panel takes the keyboard, mouse and gamepad for the
-/// own game, or gives them back (`play::input`). Escape releases too.
-fn capture_toggle(ui: &Ui, app: &mut App) {
-    let input = &mut app.pairing.input;
-    if input.captured() {
-        if ui.button("Release") {
-            input.request_release();
-        }
-        ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to Studio");
-    } else {
-        if ui.button("Take control###play-capture") {
-            input.request_capture();
-        }
-        ui.set_item_tooltip("Play from this panel: the keyboard, mouse and gamepad go to the game");
-    }
-}
-
 /// The own game's bots: how many Clankers it starts with and how well they
 /// play, each picked from a list (`Play::bots`, `h2 play --editor --bots N`).
 /// The choice applies at the next start; `bots.add` and `bots.remove`
@@ -909,7 +889,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
         ui,
         "play-bots",
         "With bots, the level is hosted as a System Link lobby on this Mac only, with no player \
-         of your own. Watch it with the Free or Editor camera.",
+         of your own. Watch it with Free cam in the Camera menu.",
     );
     if count == 0 {
         return;
@@ -924,55 +904,27 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     ui.set_item_tooltip("How well the bots play; Mixed is Normal, Heroic and Easy in turn");
 }
 
-/// Inspection views for the same picture. `render.mode` updates the game
-/// through `Play::engine_pump` (docs/apps/studio/inspect.md, "Views").
-fn views_switch(ui: &Ui, app: &mut App) {
-    use crate::play::engine::{Ask, PROJECTIONS};
-    let mode = app.pairing.engine.mode.as_deref().unwrap_or("lit");
-    let label = if mode == "lit" { "Render mode".to_owned() } else { format!("Render mode · {}", mode.replace('_', " ")) };
-    let Some(_list) = super::controls::menu(ui, &label, "world-mode", "Choose how the scenario is drawn") else { return };
-    let mut pick = ui.selectable_config("Lit").selected(mode == "lit").build().then_some("lit");
-    for (heading, (_, modes)) in ["Geometry", "Lighting"].into_iter().zip(PROJECTIONS) {
-        ui.separator();
-        ui.text_disabled(heading);
-        for &name in modes {
-            if ui.selectable_config(name.replace('_', " ")).selected(name == mode).build() {
-                pick = Some(name);
-            }
-        }
-    }
-    if let Some(name) = pick.filter(|&name| name != mode) {
-        app.pairing.engine.mode = (name != "lit").then(|| name.to_owned());
-        app.pairing.engine.asks.push(Ask::Mode(name.to_owned()));
-    }
-}
-
-/// The panel toolbar's camera: Player, Free or Editor (`play::camera`).
-/// The Lighting menu beside the views switch: Retail, Evolved and Dynamic,
-/// each with its one line; each changes the game live. The choice
-/// is the session's (`Engine::choose_lighting`), applied to each game
-/// Studio starts.
-pub(super) fn lighting_menu(ui: &Ui, app: &mut App) {
+/// View's Lighting (docs/apps/studio/frame.md, "One World"): Retail,
+/// Evolved and Dynamic as one segmented row under Shading, each changing
+/// the game live, then Dynamic's bake line and the sun. The choice is the
+/// session's (`Engine::choose_lighting`), applied to each game Studio starts.
+pub(super) fn lighting_rows(ui: &Ui, app: &mut App, width: f32) {
     use crate::play::engine::Lighting;
-    let chosen = Some(app.pairing.engine.lighting_shown());
-    app.pairing.engine.dynamic_wanted |= chosen == Some(Lighting::Dynamic);
-    let text = chosen.map_or("Lighting".to_owned(), |l| format!("Lighting · {}", l.label()));
-    if let Some(_list) = super::controls::menu(ui, &text, "world-lighting", "What kind of lighting the game draws with") {
-        for l in Lighting::ALL {
-            if ui.selectable_config(l.label()).selected(chosen == Some(l)).build() {
-                app.pairing.engine.choose_lighting(l);
-            }
-            ui.same_line();
-            ui.text_disabled(l.blurb());
-        }
-        if app.pairing.engine.dynamic_line().is_some() {
-            ui.separator();
-            super::light::dynamic_line(ui, app);
-        }
-        if chosen == Some(Lighting::Dynamic) {
-            theme::section(ui, "Sun");
-            sun_strip(ui, app);
-        }
+    let chosen = app.pairing.engine.lighting_shown();
+    app.pairing.engine.dynamic_wanted |= chosen == Lighting::Dynamic;
+    theme::menu_group(ui, "Lighting", width);
+    let labels: Vec<&str> = Lighting::ALL.iter().map(|l| l.label()).collect();
+    let at = Lighting::ALL.iter().position(|l| *l == chosen).unwrap_or(0);
+    if let Some(i) = super::controls::segmented(ui, &labels, "viewport-lighting", at) {
+        app.pairing.engine.choose_lighting(Lighting::ALL[i]);
+    }
+    ui.set_item_tooltip(chosen.blurb());
+    if app.pairing.engine.dynamic_line().is_some() {
+        super::light::dynamic_line(ui, app);
+    }
+    if chosen == Lighting::Dynamic {
+        theme::menu_group(ui, "Sun", width);
+        sun_strip(ui, app);
     }
 }
 
@@ -1022,18 +974,6 @@ pub(super) fn sun_strip(ui: &Ui, app: &mut App) {
     });
 }
 
-fn camera_picker(ui: &Ui, app: &mut App) {
-    let mode = app.pairing.view.mode();
-    if let Some(_combo) = theme::combo(ui, "##Game camera", &mode.label(), 124.0) {
-        for choice in camera::Mode::ALL {
-            if ui.selectable_config(choice.label()).selected(choice == mode).build() {
-                app.pairing.view.choose(choice, None);
-            }
-        }
-    }
-    ui.set_item_tooltip("Player: the game's view. Free: placed at the viewport's eye. Editor: follows it");
-}
-
 /// The panel toolbar's overlays on the editor-mode game's picture: each
 /// `debug.view` kind and the selection (`play::overlays`).
 fn overlay_menu(ui: &Ui, app: &mut App) {
@@ -1058,12 +998,12 @@ fn overlay_menu(ui: &Ui, app: &mut App) {
 impl PlayUi {
     pub fn patches_window(&mut self, ui: &Ui, app: &mut App, key: &WindowKey) {
         use crate::play::Apply;
-        let p = &mut self.play;
         let mut action = None;
         if std::mem::take(&mut app.pairing.open_pending) {
             app.frame.drawer = Some(crate::app::frame::Drawer::Jobs);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
+            self.game_details(ui, app);
             super::patches::section(ui, app);
             if !app.pairing.journal.is_empty() {
                 ui.separator_with_text("Already in the game");
@@ -1086,7 +1026,7 @@ impl PlayUi {
                     action = Some(Apply::Confirm(scope));
                 }
             }
-            let move_refusal = p.refused_move_at(std::time::Instant::now());
+            let move_refusal = self.play.refused_move_at(std::time::Instant::now());
             // The commands come before the rows they act on.
             if !app.pairing.pending.is_empty() {
                 let has_reload = app
@@ -1094,7 +1034,7 @@ impl PlayUi {
                     .pending
                     .sorted()
                     .any(crate::play::tag_sync::Effect::is_reload);
-                if let Some(why) = p.edits_blocked(app) {
+                if let Some(why) = self.play.edits_blocked(app) {
                     states::stale_line(ui, &format!("Not sent yet: {why}"));
                 }
                 if ui.button("Send") {
@@ -1107,7 +1047,7 @@ impl PlayUi {
                     }
                 }
             }
-            if (p.can_respawn() || p.can_respawn_definitions(app)) && ui.button("Respawn now") {
+            if (self.play.can_respawn() || self.play.can_respawn_definitions(app)) && ui.button("Respawn now") {
                 action = Some(Apply::Respawn);
             }
             if let Some(why) = move_refusal {
@@ -1164,7 +1104,7 @@ impl PlayUi {
             }
         }
         if let Some(action) = action {
-            p.request(Request::Apply(action));
+            self.play.request(Request::Apply(action));
         }
     }
 }

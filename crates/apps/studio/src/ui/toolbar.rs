@@ -520,8 +520,13 @@ fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem
             .shortcut("Cmd+D")
             .off(nothing.then_some("Select a placement first")),
         Tool::View => item("more-view", icon::EYE, "View", "Shading, layers and what the viewport draws").value(app.lighting.name()),
-        Tool::Camera => item("more-camera", icon::FOCUS, "Camera", "Frame the level, fly speed and camera mode")
-            .value(app.pairing.camera.mode.label()),
+        Tool::Camera => {
+            let item = item("more-camera", icon::FOCUS, "Camera", "Frame the level, fly speed and lens");
+            match camera_choice(app) {
+                Some(label) => item.value(label),
+                None => item,
+            }
+        }
         Tool::Ground => item("more-ground", icon::FLAG, "Build AI ground", "Bake where the AI can walk in this level")
             .current(app.ground_state() == crate::app::ground::GroundState::Building),
         Tool::Inspect => item("more-inspect", icon::EYE, "Inspect", "A click on the picture picks what is under it")
@@ -740,7 +745,7 @@ fn draw_tool_base(
         Tool::Camera => {
             camera_menu(ui, app, actions);
             if ui.is_item_hovered() {
-                *hint = Some(format!("Camera mode: {}", app.pairing.camera.mode.label()));
+                *hint = Some(camera_choice(app).map_or_else(|| "The editor camera".to_owned(), |c| format!("Camera: {c}")));
             }
         }
         Tool::Ground => {
@@ -906,16 +911,45 @@ fn place_body(ui: &Ui, app: &App, viewport: &mut ViewportView) {
     }
 }
 
+/// Whether Play runs in Studio's own game: the simulation mounted, the
+/// Spartan in the level. Outside it the editor camera is the only camera.
+pub(crate) fn in_play(app: &App) -> bool {
+    !app.pairing.held
+        && app.pairing.link.as_deref().and_then(|l| l.own.as_ref()).is_some_and(|own| own.running)
+}
+
+/// Whether a connected game's stream carries players to follow (a game
+/// Studio did not start, its picture not at rest).
+fn following_offered(app: &App) -> bool {
+    !app.pairing.held
+        && app.pairing.shown.is_some()
+        && app.pairing.link.as_deref().is_none_or(|l| l.own.is_none())
+}
+
+/// What the Camera menu names as the camera in use: Play's choice
+/// (Spartan or Free cam), a connected game's follow mode, or `None` for
+/// the editor camera, the only one outside Play.
+pub(crate) fn camera_choice(app: &App) -> Option<&'static str> {
+    if in_play(app) {
+        Some(app.pairing.view.mode().label())
+    } else if following_offered(app) {
+        Some(app.pairing.camera.mode.label())
+    } else {
+        None
+    }
+}
+
 fn camera_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let mode = app.pairing.camera.mode;
-    let tip = format!("Camera mode: {}", mode.label());
-    if let Some(_popup) = controls::menu(ui, "Camera", "Camera mode", &tip) {
+    let tip = "Frame the level, fly speed and lens";
+    if let Some(_popup) = controls::menu(ui, "Camera", "Camera mode", tip) {
         camera_body(ui, app, actions);
     }
 }
 
 /// The Camera list: the framing commands with their keys, the fly speed
-/// as a bar, and the camera modes as one segmented row.
+/// and the lens as bars; in Play, Spartan or Free cam as one segmented row
+/// (`play::camera::Mode::PLAY`); with a connected game's stream, its follow
+/// modes. Outside Play the editor camera is the only camera: no choice.
 fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
         ui.close_current_popup();
@@ -964,14 +998,28 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         actions.push(Action::SetCameraFov(fov));
     }
     ui.set_item_tooltip("Camera lens across a 4:3 view, as the game measures it; 70 is the game's own");
-    theme::menu_group(ui, "Mode", width);
-    let mode = app.pairing.camera.mode;
-    let at = CameraMode::ALL.iter().position(|m| *m == mode).unwrap_or(0);
-    let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-    if let Some(i) = controls::segmented(ui, &options, "camera-mode", at)
-        && let Err(why) = Play::set_camera_mode(app, CameraMode::ALL[i])
-    {
-        app.error(why);
+    if in_play(app) {
+        use crate::play::camera::Mode;
+        theme::menu_group(ui, "Play", width);
+        let mode = app.pairing.view.mode();
+        let options: Vec<&str> = Mode::PLAY.iter().map(|m| m.label()).collect();
+        let at = Mode::PLAY.iter().position(|m| *m == mode).unwrap_or(1);
+        let off = ui.begin_disabled_with_cond(app.pairing.input.captured());
+        if let Some(i) = controls::segmented(ui, &options, "camera-play", at) {
+            app.pairing.view.choose(Mode::PLAY[i], None);
+        }
+        drop(off);
+        ui.set_item_tooltip("Spartan: his own view; Free cam: fly the editor camera while it runs");
+    } else if following_offered(app) {
+        theme::menu_group(ui, "Follow", width);
+        let mode = app.pairing.camera.mode;
+        let at = CameraMode::ALL.iter().position(|m| *m == mode).unwrap_or(0);
+        let options: Vec<&str> = labels.iter().map(String::as_str).collect();
+        if let Some(i) = controls::segmented(ui, &options, "camera-mode", at)
+            && let Err(why) = Play::set_camera_mode(app, CameraMode::ALL[i])
+        {
+            app.error(why);
+        }
     }
 }
 
