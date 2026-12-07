@@ -29,6 +29,13 @@ other each read their own. A buffer is replaced only when it has to grow.
 | Glow texture groups (`QuadDrawer`) | The last 8 per program, by stage views and wrap | the stages bind other views |
 | Resident uniform runs (`resident_uniform_run_with`: the light and object passes) | One slot per run of a pooled submission ring, sized to a power of two; a run whose place another took (a light that came or went ahead of it) takes the fitting slot from up to 16 places ahead | a run outgrows its slot, or no slot near its place fits its layout |
 | A frozen shadow map's conversion (`DepthBits::convert_region`, `light shadow freeze`) | The words buffer, params and group of the last 8 conversions, by depth texture and region | the target or region changes |
+| A frozen shadow map (`host::shadow::kept_output`) | One texture a light datum and size, written ahead of that light's receivers in draw order; the receivers' group on it (`light_gpu` `shadow_groups`, keyed by its view) stays | the light's map size changes; dropped after 8 presents unused, at most 64 a device |
+| Decorator uniforms (`decorators_gpu::bind`) | One run of the submission's arena at dynamic offsets under one shared layout; the arena's group | the arena's ring grows |
+| A served cull pyramid (`GpuCull::served_pyramid`) | The pyramid's own group, bound as is by the layer and decorator culls | the pyramid is made again |
+| Contact AO's inputs (`ContactAo::encode_with`) | The params block, depth view and both groups a depth target (4 kept); the params copied in from the arena ahead of the passes | the depth target, the half target or the pipelines change |
+| Reflections' view rows (`frame_graph::reflections`) | Staged in the submission's arena and copied in draw order | never |
+| Particle smoke (`Smoke::kept_shade`, `kept_splat_group`) | The shade's view block and group by target format and depth, the splat groups by particles, sprite and sampler; dropped after 8 views unused | a new depth, format or system |
+| World accumulation groups (`ProgramSet::accumulation_group`) | The last 4 a material, by every resource they bind | a target, page or sampler changes |
 
 A level with no sun bake skins no caster: `GpuWorld::sun_frame` takes the
 casters as a closure and calls it only for a frame that draws the
@@ -62,14 +69,9 @@ totals.
   submission and give an earlier view a later view's bytes.
 - Paths that do not run under Dynamic still make per-frame buffers: the
   Vibey object shadow tiles (`frame_graph::shadows`, `SunShadows::uniforms`).
-- Paths under every Lighting value still make per-frame resources, which
-  the `gfx.churn_*` probes count: the decorators' view block and batch
-  groups (`decorators_gpu`, `bind`), the decorator and layer cull pyramid
-  groups (`cull_gpu`), a frozen shadow map's output texture and the
-  receivers' group on it (`Freeze`, `light_gpu` `shadow_groups`), the
-  accumulation batches' groups (`GpuWorld::selection_packets`), the
-  reflections' staging (`frame_graph::reflections`), contact AO's params
-  and groups, and Dynamic's particle smoke view (`frame_graph::particles`).
+- A kept group holds what it binds alive until it goes: a material's
+  accumulation groups keep an old target's texture across a resize until
+  four newer keys push it out.
 - A light is numbered by its origin (`light_toggles::ordinal`), and an
   origin within `light_toggles::TOLERANCE` of a numbered one is that
   light: a light the game recomputes a few low bits apart each frame
