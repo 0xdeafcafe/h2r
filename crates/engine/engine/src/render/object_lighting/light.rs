@@ -6,6 +6,7 @@
 //! |---|---|---|
 //! | `0x000d4080` | [`build`] | the sample's direction and two colours into the light: the light tag's entry for the object's kind when one matches, else the default arm; every channel clamped to 0..1 |
 //! | Halo 1 `0x91660` | [`halo1`] | on a converted Halo 1 level ([`halo1_level`]: `h1lm` at the `ltmp`'s `+0x38`), the ambient, primary and secondary Halo 1 builds from the sample, at half range; replaces both arms above |
+//! | none (not retail) | [`write_level`] | on a level a game's source lights ([`crate::render::level_light`]), that source's light over the build's, written by the refresh after it |
 //! | `0x000d37f0` | `Run::entry` | the light tag's last entry whose flags name the kind (or bit 0): clamped colours, a cone, the tag's four functions; AL false when none matches |
 //! | `0x00117c80` | `Run::cone` | a direction pulled inside a cone of the given angle, its planar part renormalised |
 //! | `0x00030bf0` | `Run::normalise` | a vector to unit length; one shorter than `[0x0045dbdc]` stays |
@@ -113,6 +114,42 @@ pub fn halo1(v: [f32; 3], a: [f32; 3], b: [f32; 3]) -> Halo1Light {
         secondary: a.map(|c| c * lum),
         secondary_direction: [0.0, 0.0, 1.0],
     }
+}
+
+/// Writes a level's own light ([`crate::render::level_light`]) as the
+/// record's light at `light` (record `+0x54`), every field the build
+/// writes: ambient `+0x00`, the shadow's direction `+0xc` (the primary's,
+/// its z halved and the vector normalised, as the default arm makes it
+/// from the sample), the sample length `+0x18` (1, a unit direction), the
+/// strength `+0x1c` (1, the default arm's), the primary `+0x20`, `+0x2c`
+/// and the secondary `+0x38`, `+0x44`; the colours clamped to 0..1 as
+/// the build clamps them (`0x000d4691`). Not retail: retail has no level
+/// that lights its objects itself.
+pub fn write_level(m: &mut dyn GuestMemory, light: u32, l: &crate::render::level_light::ObjectLight) -> Result<(), Error> {
+    let colour = |c: [f32; 3]| c.map(|x| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 });
+    let unit = |v: [f32; 3], fallback: [f32; 3]| {
+        let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+        if n.is_finite() && n > 1e-6 { v.map(|c| c / n) } else { fallback }
+    };
+    let down = [0.0f32, 0.0, -1.0];
+    let primary_direction = unit(l.primary_direction, down);
+    let [x, y, z] = primary_direction;
+    let fields: [(u32, [f32; 3]); 6] = [
+        (0, colour(l.ambient)),
+        (0xc, unit([x, y, 0.5 * z], down)),
+        (0x20, colour(l.primary)),
+        (0x2c, primary_direction),
+        (0x38, colour(l.secondary)),
+        (0x44, unit(l.secondary_direction, [0.0, 0.0, 1.0])),
+    ];
+    for (o, v) in fields {
+        for (i, c) in v.into_iter().enumerate() {
+            m.set_u32(light.wrapping_add(o + 4 * i as u32), c.to_bits())?;
+        }
+    }
+    m.set_u32(light.wrapping_add(0x18), 1.0f32.to_bits())?;
+    m.set_u32(light.wrapping_add(0x1c), 1.0f32.to_bits())?;
+    Ok(())
 }
 
 /// `0x000d4080(esi = light, eax = sample, ecx = kind, push flags)`, `ret 4`.

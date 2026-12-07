@@ -443,7 +443,7 @@ pub fn blended(b: &PixelBlend, diffuse: [f32; 3], emit: [f32; 3], exposure: f32)
 
 /// Rec. 709 luminance, the weights Halo 3 takes the dominant direction
 /// with (`level_packs::lightmap_bundle::irradiance::LUMINANCE`).
-const LUMINANCE: [f32; 3] = [0.212656, 0.715158, 0.0721856];
+pub(crate) const LUMINANCE: [f32; 3] = [0.212656, 0.715158, 0.0721856];
 
 /// The irradiance an object's light probe gives unit normal `n`, as
 /// `static_sh` lights an object part (docs/games/h3/materials.md, "Object

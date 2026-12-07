@@ -87,6 +87,20 @@ Guardian's `scenario.probes` block is empty (its instances' policies: 426 per ve
 
 Left out: the render setup's scale `max(1, floor / Σ lum)` (the floor at object `+0x200` is not carried), the `static_prt_*` entry points' PRT (no PRT stream is carried), the specular, and retail's other rays, object hits and temporal cache ([dynamic-lighting.md](dynamic-lighting.md), "Object probes"). The view's dynamic lights and, under Lighting Dynamic, the live sun light objects as they light the level ([dynamic-lighting.md](dynamic-lighting.md)).
 
+### Halo 2 and Halo 1 objects
+
+A part drawn by Halo 2's translated object passes (a Halo 2 object, or a converted Halo 1 one: the Halo 1 sandbox's weapons, hands and vehicles, whose `soso` shaders convert to `shad`) reads Halo 2's lighting record. The level's `ltmp` names no lightmap bitmap (`h3_convert::structure`, `lightmap_bitmap` null), so Halo 2's sample counts the structure unlit (`sim_lightmap::object`, `unlit`) and the record's light has nothing to do with the level's light: such a part drew near white in one place and near black in another, beside Halo 3 parts lit by their probe. On a Halo 3 level the record takes the probe instead (`h3_render::object_light`, through `engine::render::level_light`; [native-objects.md](../../engine/native-render/objects/native-objects.md), "Object lighting"): the probe of the body's sphere (`Probes::at_sphere`, the owner's for the first person) at the exposure the level's materials draw with (`world::current_camera`).
+
+The fit (**S**; retail has no Halo 2 object on a Halo 3 level). `D(n) = to_screen(E(n) / pi × exposure)` is what a Halo 3 part shows for a white albedo facing `n`; `d` is the probe's dominant direction. Halo 2's `x2` pass draws `2 × base × (ambient + primary max(0, n·−p) + secondary max(0, n·−s))`:
+
+| Field | Value |
+|---|---|
+| ambient | `D(side) / 2`, `side` the mean of four normals square to `d` |
+| primary, its direction | `max(D(d) − D(side), 0) / 2`, travelling `−d` |
+| secondary, its direction | `max(D(−d) − D(side), 0) / 2`, travelling `d` |
+
+The pass then draws `D` exactly at `d`, `−d` (where it is the brighter) and the sides, and never above white. Not matched: the probe's band 2 between those normals, and the tone curve's bend on a dark albedo (a gamma-2 base map times `D` is Halo 3's colour where the curve is near its slope at black). Tests: `h3-render` `object_light::tests`, `engine` `refresh::tests::{a_level_that_lights_its_objects_writes_its_light_over_the_build, a_record_with_no_sample_is_lit_by_its_level}`.
+
 ## The texture pack
 
 The maps sit outside the built map, one pack per BSP (`level_packs::texture_pack`), because Guardian's 80 MiB cache budget (`map::writer::cache_size_limit`) cannot hold them as Halo 2 bitmaps (DXN becomes A8R8G8B8, 4x; [bitmaps.md](bitmaps.md)) and only the native pass reads them.
