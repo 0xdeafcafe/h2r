@@ -895,8 +895,19 @@ impl Session {
 
     /// The nearest visible world-space trigger volume a camera ray enters.
     pub fn pick_volume(&self, ray: &Ray, layers: &Layers) -> Option<usize> {
+        self.pick_filtered_volume(ray, layers, |_| true)
+    }
+
+    /// Intersect only boxes represented in the projected view. Distant
+    /// dots and clusters are picked at their screen positions instead.
+    pub fn pick_filtered_volume(
+        &self,
+        ray: &Ray,
+        layers: &Layers,
+        accepts: impl Fn(usize) -> bool,
+    ) -> Option<usize> {
         let shown = |kind: VolumeKind| layers.visible(LayerId::Volume(kind));
-        self.volumes()?.pick(ray, shown).map(|(_, i)| i)
+        self.volumes()?.pick_filtered(ray, shown, accepts).map(|(_, i)| i)
     }
 
     /// The placement under a camera ray, if any.

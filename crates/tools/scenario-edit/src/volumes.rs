@@ -547,10 +547,19 @@ impl Volumes {
     /// The nearest world-space box the ray enters among those with a kind
     /// `shown` accepts.
     pub fn pick(&self, ray: &Ray, shown: impl Fn(VolumeKind) -> bool) -> Option<(f32, usize)> {
+        self.pick_filtered(ray, shown, |_| true)
+    }
+
+    pub(crate) fn pick_filtered(
+        &self,
+        ray: &Ray,
+        shown: impl Fn(VolumeKind) -> bool,
+        accepts: impl Fn(usize) -> bool,
+    ) -> Option<(f32, usize)> {
         self.triggers
             .iter()
             .enumerate()
-            .filter(|(i, v)| v.in_world() && self.kinds(*i).into_iter().any(&shown))
+            .filter(|(i, v)| accepts(*i) && v.in_world() && self.kinds(*i).into_iter().any(&shown))
             .filter_map(|(i, v)| v.frame.hit(ray).map(|t| (t, i)))
             .min_by(|a, b| a.0.total_cmp(&b.0))
     }
@@ -741,6 +750,7 @@ mod tests {
 
         layers.set_solo(Some(LayerId::Volume(VolumeKind::Kill)));
         assert_eq!(ed.pick_volume(&ray, &layers), Some(1));
+        assert_eq!(ed.pick_filtered_volume(&ray, &layers, |i| i != 1), None);
         layers.set_solo(Some(LayerId::SpawnPoints));
         assert_eq!(ed.pick_volume(&ray, &layers), None);
         layers.set_solo(None);
