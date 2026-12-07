@@ -3,13 +3,14 @@
 //! short labels, so a screenshot says how it was taken.
 //!
 //! ```text
-//! Gfx Custom · Light Dynamic · LM Rebaked · LM Filter Bicubic · Shadows High · Refl Off · AO Off
+//! Gfx Custom · Light Dynamic · LM Filter Bicubic · Refl Retail · AA Edge
 //! ```
 //!
 //! The values are what the run uses now (`Store::get`), labelled as the
-//! settings menu labels them. Under Lightmaps Rebaked the line also says
-//! whether the loaded BSPs draw a matching bundle, a stale one or none,
-//! from `lighting.state` ([`Bundle::from_state`]).
+//! settings menu labels them. Under Lighting Evolved and Dynamic, which
+//! draw our lightmaps, the line also says whether the loaded BSPs draw a
+//! matching bundle, a stale one or none, from `lighting.state`
+//! ([`Bundle::from_state`]).
 
 use serde_json::Value;
 use settings::Store;
@@ -18,11 +19,8 @@ use settings::Store;
 const ITEMS: &[(&str, &str)] = &[
     ("graphics.preset", "Gfx"),
     ("graphics.lighting", "Light"),
-    ("graphics.lightmaps", "LM"),
     ("graphics.lightmap_filtering", "LM Filter"),
-    ("graphics.shadows", "Shadows"),
     ("graphics.reflections", "Refl"),
-    ("graphics.ambient_occlusion", "AO"),
     ("graphics.anti_aliasing", "AA"),
     ("graphics.texture_filtering", "Aniso"),
     ("graphics.clouds", "Clouds"),
@@ -90,7 +88,7 @@ pub fn line(store: &Store, bundle: Bundle) -> String {
         .iter()
         .filter_map(|(key, short)| {
             let label = store.def(key)?.label(store.get(key)?);
-            let note = if *key == "graphics.lightmaps" && label == "Rebaked" {
+            let note = if *key == "graphics.lighting" && label != "Retail" {
                 bundle.note()
             } else {
                 String::new()
@@ -124,13 +122,9 @@ mod tests {
     fn the_line_names_each_row_as_the_menu_labels_it() {
         let s = store();
         s.set("graphics.lighting", settings::Value::Int(2)).unwrap();
-        s.set("graphics.shadows", settings::Value::Int(1)).unwrap();
         let l = line(&s, Bundle::Loaded);
         assert!(l.starts_with("Gfx "), "{l}");
-        assert!(
-            l.contains("Light Dynamic \u{b7} LM Rebaked \u{b7} LM Filter Bicubic \u{b7} Shadows High"),
-            "{l}"
-        );
+        assert!(l.contains("Light Dynamic \u{b7} LM Filter Bicubic \u{b7} Refl Retail"), "{l}");
         assert!(l.contains("Refl Retail"), "{l}");
         assert!(l.contains("Res Native"), "{l}");
         assert!(l.contains("FOV 70"), "{l}");
@@ -138,14 +132,15 @@ mod tests {
     }
 
     #[test]
-    fn a_rebaked_row_says_what_bundle_is_loaded() {
+    fn lighting_on_our_lightmaps_says_what_bundle_is_loaded() {
         let s = store();
-        assert!(line(&s, Bundle::Stale).contains("LM Rebaked (stale) \u{b7}"));
-        assert!(line(&s, Bundle::Missing).contains("LM Rebaked (no bundle) \u{b7}"));
-        assert!(line(&s, Bundle::Partial { have: 2, total: 3 }).contains("LM Rebaked (2/3 bundled) \u{b7}"));
-        assert!(line(&s, Bundle::Refused).contains("LM Rebaked (bundle refused) \u{b7}"));
-        s.set("graphics.lightmaps", settings::Value::Int(0)).unwrap();
-        assert!(line(&s, Bundle::Stale).contains("LM Retail \u{b7}"));
+        assert!(line(&s, Bundle::Stale).contains("Light Retail \u{b7}"), "retail lightmaps: no note");
+        s.set("graphics.lighting", settings::Value::Int(1)).unwrap();
+        assert!(line(&s, Bundle::Stale).contains("Light Evolved (stale) \u{b7}"));
+        assert!(line(&s, Bundle::Missing).contains("Light Evolved (no bundle) \u{b7}"));
+        assert!(line(&s, Bundle::Partial { have: 2, total: 3 }).contains("Light Evolved (2/3 bundled) \u{b7}"));
+        s.set("graphics.lighting", settings::Value::Int(2)).unwrap();
+        assert!(line(&s, Bundle::Refused).contains("Light Dynamic (bundle refused) \u{b7}"));
     }
 
     #[test]

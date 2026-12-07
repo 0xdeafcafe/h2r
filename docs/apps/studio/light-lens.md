@@ -19,10 +19,10 @@ Cinematics, Scripts, Live).
 | Group | Parameters | Control |
 |---|---|---|
 | Sun | `sun.*`, drawn as the Sun strip (`world.sun`, [game-view.md](game-view.md), "Sun") | time of day, sweep, yaw, pitch, strength; under Lighting Dynamic, else **Use Dynamic lighting** |
-| Lightmaps | `lightmap.scale`, `lightmap.view` | a slider; a menu of the view's terms |
+| Lightmaps | `lightmap.scale`, `lightmap.source`, `lightmap.view` | a slider; a menu of the sets (the Lighting row's, Retail, Rebaked); a menu of the view's terms |
 | Live bounce | `gi.bounce`, `gi.bounce.view` | switches |
 | Clouds | every `clouds.*` field, valued from the layer in force (`render.clouds`) | sliders over the ranges the layer's checks allow; `full_res` a switch |
-| Other values | any other parameter | a slider, folded |
+| Other values | any other parameter | a slider, folded; `shadows.source` and `ao.source` a menu of their values |
 
 ```text
 lens drawn ──> params_wanted ──> pump: render.param (list) + render.clouds, every 2 s

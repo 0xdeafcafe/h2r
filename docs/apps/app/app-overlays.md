@@ -115,13 +115,13 @@ Both panels sit on the same bottom margin; the live panel grows upwards.
   `full` nothing is read and the panel is as above.
 - A settings line runs along the top left of the image, whether
   or not `full` is on, so a screenshot says how it was taken:
-  `Gfx Custom · Light Dynamic · LM Rebaked (stale) · LM Filter Bicubic ·
-  Shadows High · Refl Retail · AO Off · AA Edge · Aniso 16x · Clouds Off ·
-  Glamour On · Glare On · Sharpen On · Res Native · FOV 90 · LOD Highest`.
+  `Gfx Custom · Light Dynamic (stale) · LM Filter Bicubic · Refl Retail ·
+  AA Edge · Aniso 16x · Clouds Off · Glamour On · Glare On · Sharpen On ·
+  Res Native · FOV 90 · LOD Highest`.
   Each value is what the run uses now (`Store::get`), named as the
   settings menu names it, and `game::settings_line` rebuilds the line
   every 100 ms from the readout thread, so a change shows at once. Under
-  Lightmaps Rebaked the value gains `(stale)`, `(no bundle)` or
+  Lighting Evolved and Dynamic, which draw our lightmaps, the value gains `(stale)`, `(no bundle)` or
   `(N/M bundled)` when the loaded BSPs do not all draw a bundle of their
   state (`lighting.state`), and `(bundle refused)` when a BSP's world did
   not bind the bundle it took (`installed`); a line wider than two thirds of the image wraps between

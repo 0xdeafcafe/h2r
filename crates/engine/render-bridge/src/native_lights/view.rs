@@ -30,6 +30,10 @@ pub(crate) fn draw_view(
     fpu: Fpu,
 ) {
     let handles = visible_handles(mem, start, clusters, clip);
+    // The views the light pass ran for (`native_lights_walk_views`): a
+    // frame whose views gathered no light reads views above zero and
+    // examined zero, one whose light pass never ran reads both zero.
+    timeline::native::Stage::Lights.count(timeline::native::Metric::WalkViews, 1);
     // The lights the flood gathered for the view, before the ranking
     // (`native_lights_walk_examined`).
     timeline::native::Stage::Lights.count(timeline::native::Metric::WalkExamined, handles.len() as u64);

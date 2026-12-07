@@ -85,7 +85,7 @@ fn on_wall(s: &Solver<'_>, page: usize, change: bool) -> f32 {
 }
 
 #[test]
-fn the_file_drops_sky_links_and_taps_each_texel_on_its_own_wall() {
+fn the_file_drops_sky_links_and_each_texel_gathers_the_walls_its_receiver_sees() {
     let (_, t) = shaft();
     let lb = bounce_file(&t, [0.0, 0.0, 1.0]);
     assert_eq!(lb.surfels.len(), t.surfels.len());
@@ -93,13 +93,19 @@ fn the_file_drops_sky_links_and_taps_each_texel_on_its_own_wall() {
     assert!(to_surfels < t.surfel_links.packed.len(), "the open top sends sky links");
     assert_eq!(lb.links.len(), to_surfels, "only links to surfels are kept");
     assert_eq!(lb.pages.iter().map(|p| p.page).collect::<Vec<_>>(), vec![0, 1, 2, 3]);
+    assert_eq!(lb.gather_count(), t.receivers.len(), "a gather a texel receiver");
     for p in &lb.pages {
         assert_eq!(p.crop, [0, 0, GRID[0], GRID[1]]);
-        for taps in &p.taps {
-            let sum: f32 = taps.iter().map(|&w| tap_weight(w)).sum();
-            assert!((sum - 1.0).abs() <= 4.0 / 4095.0, "page {}: {sum}", p.page);
-            for &w in taps.iter().filter(|&&w| tap_weight(w) > 0.0) {
-                assert!(dot(lb.surfels[surfel_of(w)].normal, WALLS[p.page as usize]) > 0.5, "page {} taps another wall", p.page);
+        for y in 0..GRID[1] {
+            for x in 0..GRID[0] {
+                let g = p.gather_at(x, y).expect("every texel has a gather");
+                let words = lb.gather(g);
+                assert!(words.len() <= live::MAX_GATHER);
+                let sum: f32 = words.iter().map(|&w| tap_weight(w)).sum();
+                assert!(sum > 0.2 && sum <= 1.0 + 4e-3, "page {}: the walls a receiver sees, under its sky: {sum}", p.page);
+                for &w in words {
+                    assert!(dot(lb.surfels[surfel_of(w)].normal, WALLS[p.page as usize]) < 0.5, "page {} gathers its own flat wall", p.page);
+                }
             }
         }
     }
@@ -161,61 +167,23 @@ fn a_sun_moved_every_frame_settles_where_one_set_there_does() {
     }
 }
 
-/// Coagulation's faceted cliffs: two triangles of one wall meet at a crease
-/// of 12°, one's face normal leaning to +x (the +x facing cell), the
-/// other's to +y. Each surfel of the +x facing is given a bounce of 1 and
-/// each of the +y facing 0, as two facings that see different light do.
-/// The two texels either side of the shared edge, with the edge's one
-/// smooth shading normal, read nearly the same bounce: neither triangle's
-/// face normal picks its taps.
-#[test]
-fn texels_either_side_of_a_triangle_edge_read_the_same_bounce() {
-    const SIZE: f32 = 0.5;
-    let (n_a, n_b) = (unit([1.0, 0.8, 0.0]).unwrap(), unit([0.8, 1.0, 0.0]).unwrap());
-    let (t_a, t_b) = (unit([-0.8, 1.0, 0.0]).unwrap(), unit([-1.0, 0.8, 0.0]).unwrap());
-    let on = |s: f32, z: f32| -> (V3, V3) {
-        if s >= 0.0 { ([s * t_a[0], s * t_a[1], z], n_a) } else { ([s * t_b[0], s * t_b[1], z], n_b) }
-    };
-    let mut cells: std::collections::BTreeMap<Cell, (V3, V3, f32)> = std::collections::BTreeMap::new();
-    for i in 0..80 {
-        for j in 0..40 {
-            let (p, n) = on(-2.0 + 0.05 * (i as f32 + 0.5), 0.05 * (j as f32 + 0.5));
-            let a = cells.entry(Cell::of(0, n, p, SIZE)).or_insert(([0.0; 3], [0.0; 3], 0.0));
-            for c in 0..3 {
-                a.0[c] += p[c];
-                a.1[c] += n[c];
-            }
-            a.2 += 1.0;
+/// A transport of `surfels` (each with the links given, by surfel) and
+/// texel receivers on page 0 (each with its links), with no sky.
+fn invented(surfels: Vec<Surfel>, surfel_links: Vec<Vec<u32>>, receivers: Vec<(Receiver, Vec<u32>)>) -> Transport {
+    let rows = |rows: Vec<Vec<u32>>| {
+        let mut l = Links { offsets: vec![0], packed: Vec::new() };
+        for r in rows {
+            l.packed.extend(r);
+            l.offsets.push(l.packed.len() as u32);
         }
-    }
-    let surfels: Vec<Surfel> = cells
-        .into_iter()
-        .map(|(cell, (p, n, count))| Surfel {
-            position: p.map(|x| x / count),
-            normal: unit(n).unwrap(),
-            area: count,
-            albedo: [0.5; 3],
-            emission: [0.0; 3],
-            glow: None,
-            cluster: 0,
-            cell,
-        })
-        .collect();
-    let bounce: Vec<f32> = surfels.iter().map(|s| if s.cell.facing == 0 { 1.0 } else { 0.0 }).collect();
-    assert!(bounce.contains(&1.0) && bounce.contains(&0.0), "both facings hold surfels");
-    let shading = unit([n_a[0] + n_b[0], n_a[1] + n_b[1], 0.0]).unwrap();
-    let receivers = [(0u16, 0.005f32), (1, -0.005)]
-        .map(|(x, s)| {
-            let (p, geometric) = on(s, 1.1);
-            Receiver { position: p, normal: shading, geometric, cluster: 0, chart: 0, at: At::Texel { page: 0, x, y: 0 } }
-        })
-        .to_vec();
-    let n = surfels.len();
-    let t = Transport {
+        l
+    };
+    let (receivers, receiver_links): (Vec<Receiver>, Vec<Vec<u32>>) = receivers.into_iter().unzip();
+    Transport {
         surfels,
-        surfel_links: Links { offsets: vec![0; n + 1], packed: Vec::new() },
+        surfel_links: rows(surfel_links),
         receivers,
-        receiver_links: Links::default(),
+        receiver_links: rows(receiver_links),
         probes: Vec::new(),
         probe_links: Links::default(),
         probe_dirs: Vec::new(),
@@ -225,27 +193,94 @@ fn texels_either_side_of_a_triangle_edge_read_the_same_bounce() {
         back_rays: 0,
         back_by_origin: [0; 3],
         lost_rays: 0,
-        cell: SIZE,
-    };
-    let rho = vec![[0.5; 3]; n];
+        cell: 0.5,
+    }
+}
+
+fn surfel(position: V3, normal: V3) -> Surfel {
+    Surfel { position, normal, area: 0.25, albedo: [0.5; 3], emission: [0.0; 3], glow: None, cluster: 0, cell: Cell::of(0, normal, position, 0.5) }
+}
+
+fn texel(x: u16, position: V3, shading: V3, geometric: V3) -> Receiver {
+    Receiver { position, normal: shading, geometric, cluster: 0, chart: 0, at: At::Texel { page: 0, x, y: 0 } }
+}
+
+/// The live bounce alone of each texel of page 0's first row, `texels`
+/// long, settled with the sun towards `to_sun` lighting every surfel that
+/// faces it.
+fn alone(t: &Transport, to_sun: V3, texels: u32) -> Vec<f32> {
+    let rho = vec![[0.5; 3]; t.surfels.len()];
     let lb = live::make(
-        &t,
+        t,
         &live::Inputs {
             state_hash: content_hash::Sha256([1; 32]),
-            to_sun: [0.0, 0.0, 1.0],
+            to_sun,
             k: [1.0; 3],
             rho: &rho,
             lit: &|_| true,
-            grid: &|_| Some([2, 1]),
+            grid: &|_| Some([texels, 1]),
         },
     )
     .unwrap();
-    let read = |x: u32| -> f32 {
-        let taps = lb.pages[0].taps_at(x, 0).expect("the texel has taps");
-        let sum: f32 = taps.iter().map(|&w| tap_weight(w)).sum();
-        assert!((sum - 1.0).abs() <= 4.0 / 4095.0, "texel {x}: weights sum to {sum}");
-        taps.iter().map(|&w| tap_weight(w) * bounce[surfel_of(w)]).sum()
-    };
-    let (a, b) = (read(0), read(1));
-    assert!((a - b).abs() < 0.05, "a step at the triangle edge: {a} on the +x leaning side, {b} on the +y");
+    let mut s = Solver::new(&lb);
+    let mut visible = |_: V3| vec![1.0f32; t.surfels.len()];
+    for _ in 0..(REFERENCE_PASSES / REFERENCE_PER_FRAME + SETTLE_FRAMES + 1) {
+        s.step(to_sun, 1.0, Mode::Alone, &mut visible, &|_, _, _| [0.0; 3]);
+    }
+    (0..texels).map(|x| s.texel(0, x, 0, [0.0; 3], Mode::Alone)[0]).collect()
+}
+
+/// Coagulation's ground under `gi.bounce.view 1`: black while the cliff
+/// above it is bright. A surfel gathers from its cell's mean, lifted a
+/// millimetre along its face normal; on a bump or a convex crease that
+/// mean is under the surface, every ray meets a back face and the surfel
+/// gathers nothing (03a's transport: 8% of upward surfels gather from
+/// under an eighth of their rays). The texel's own receiver, traced from
+/// the surface about its shading normal, sees the lit wall: the texel
+/// draws its receiver's gather, a quarter of the wall's radiance, not the
+/// empty surfel under it.
+#[test]
+fn a_texel_draws_its_receivers_gather_not_the_surfel_under_it() {
+    let up = [0.0, 0.0, 1.0];
+    let ground = surfel([0.0, 0.0, -0.01], up);
+    let wall = surfel([1.0, 0.0, 0.5], [-1.0, 0.0, 0.0]);
+    let t = invented(
+        vec![ground, wall],
+        vec![Vec::new(), Vec::new()],
+        vec![(texel(0, [0.0, 0.0, 0.0], up, up), vec![transport::pack(1, 64, 0)])],
+    );
+    let to_sun = unit([-1.0, 0.0, 1.0]).unwrap();
+    let e = alone(&t, to_sun, 1)[0];
+    // The wall's radiance: rho times the sun's k times its cosine.
+    let r = 0.5 * -to_sun[0];
+    assert!((e - 0.25 * r).abs() < 1e-3 * r, "the ground texel draws {e}; its receiver's gather is {}", 0.25 * r);
+}
+
+/// Coagulation's faceted cliffs: two facets of one cliff 2 units apart,
+/// one's face tilted up to the open sky (its surfel gathers nothing), the
+/// other's down to the lit ground (its surfel gathers half the ground).
+/// Their texels, side by side on one chart with the cliff's smooth shading
+/// normal, gather about that normal: their receivers see the ground alike
+/// (60 and 68 of 256 rays), their gathers join, and both draw the same
+/// bounce, as the bundle's smooth `ambient` does. Read from the facets'
+/// surfels they would differ by the whole bounce.
+#[test]
+fn texels_of_two_facets_with_one_shading_normal_draw_the_same_bounce() {
+    let (n_up, n_down) = (unit([1.0, 0.0, 0.5]).unwrap(), unit([1.0, 0.0, -0.5]).unwrap());
+    let shading = [1.0, 0.0, 0.0];
+    let facet_up = surfel([0.0, 0.0, 3.0], n_up);
+    let facet_down = surfel([0.0, 0.0, 1.0], n_down);
+    let ground = surfel([2.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let t = invented(
+        vec![facet_up, facet_down, ground],
+        vec![Vec::new(), vec![transport::pack(2, 128, 0)], Vec::new()],
+        vec![
+            (texel(0, [0.0, 0.0, 3.0], shading, n_up), vec![transport::pack(2, 60, 0)]),
+            (texel(1, [0.0, 0.0, 1.0], shading, n_down), vec![transport::pack(2, 68, 0)]),
+        ],
+    );
+    let e = alone(&t, [0.0, 0.0, 1.0], 2);
+    assert!(e[0] > 0.0 && (e[0] - e[1]).abs() < 1e-3 * e[0], "a step between the facets: {e:?}");
+    // The ground's radiance, rho times k, over 64 of 256 rays.
+    assert!((e[0] - 0.25 * 0.5).abs() < 2e-3, "the joined gather: {e:?}");
 }

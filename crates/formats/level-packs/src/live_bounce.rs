@@ -7,16 +7,17 @@
 //! The bundle's `ambient` holds the sun's bounce at the baked direction.
 //! The game solves the first sun's bounce twice from the same surfels and
 //! links: once at the baked sun ([`Schedule`]'s reference phase) and every
-//! frame at the live one. A texel draws `ambient + (I_live - I_ref)` taken
-//! at the surfels around it ([`Page::taps`]), so with the sun where it was
-//! baked the texel is the bundle's, and every other source's light (sky,
-//! glow, fill, the other suns) stays baked.
+//! frame at the live one. A texel gathers the surfels' radiance over its
+//! own receiver's links ([`LiveBounce::gather`], "Gathers"), the gather the
+//! offline solve gives a receiver, and draws `ambient + (E_live - E_ref)`,
+//! so with the sun where it was baked the texel is the bundle's, and every
+//! other source's light (sky, glow, fill, the other suns) stays baked.
 //!
 //! | Pass | Per | Does |
 //! |---|---|---|
 //! | Relight | every surfel, every working frame | `R = rho * (D + I)`, `D` the sun's `k * scale * max(0, n . l) * V`, `V` from a depth map of the static world along the sun |
 //! | Bounce | a slice of the surfels ([`BOUNCE_SLICES`]) | `I = sum of w * R[sender]` over the surfel's links |
-//! | Receive | a slice of the pages ([`RECEIVE_SLICES`]) | each covered texel's `ambient + sum of tap w * (I - I_ref)` |
+//! | Receive | a slice of the pages ([`RECEIVE_SLICES`]) | each covered texel's `ambient + sum of w * (R - R_ref)` over its gather |
 //!
 //! File: [`MAGIC`], the version (u32 LE), then the fields of [`LiveBounce`]
 //! in order, little-endian.
@@ -26,17 +27,19 @@ use content_hash::Sha256;
 
 /// The first four bytes of the file.
 pub const MAGIC: [u8; 4] = *b"H2LB";
-/// The layout this code writes and reads.
-pub const VERSION: u32 = 1;
+/// The layout this code writes and reads. Version 2: each texel names a
+/// gather of its receiver's links ([`Page::texels`]); version 1's surfel
+/// taps are refused.
+pub const VERSION: u32 = 2;
 /// The file's extension, beside the bundle's (`lightmap_bundle::EXTENSION`).
 pub const EXTENSION: &str = "h2lb";
-/// Surfels a texel's light is taken from.
-pub const TAPS: usize = 4;
-/// Bits of a link's or a tap's word that name its surfel.
+/// [`Page::texels`]' word for a texel with no gather.
+pub const NO_GATHER: u32 = u32::MAX;
+/// Bits of a link's or a gather's word that name its surfel.
 pub const SURFEL_BITS: u32 = 20;
 /// The most surfels a file may hold (`1 << SURFEL_BITS`).
 pub const MAX_SURFELS: usize = 1 << SURFEL_BITS;
-/// A tap's weight is stored over this many steps in the word's top 12 bits.
+/// A gather word's weight is stored over this many steps in its top 12 bits.
 pub const TAP_STEPS: u32 = 4095;
 /// A link's weight unit, as the transport stores it: `(units + 1) / 256`.
 pub const LINK_STEPS: f32 = 256.0;
@@ -65,8 +68,8 @@ pub struct Surfel {
     pub lit: bool,
 }
 
-/// One retail page's taps: for each texel of `crop` (row-major), the
-/// surfels its light is read from ([`tap`]).
+/// One retail page's texels: for each texel of `crop` (row-major), the
+/// gather its light is read from ([`LiveBounce::gather`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
     /// The retail page number (`LightmapKey::page`).
@@ -75,20 +78,22 @@ pub struct Page {
     /// level 0, or level 1 where the transport took its receivers there.
     pub grid: [u32; 2],
     /// `[x, y, w, h]` in grid texels: the rectangle that holds every texel
-    /// with taps.
+    /// with a gather.
     pub crop: [u32; 4],
-    /// `crop`'s `w * h` texels; a texel with none is `[0; TAPS]`.
-    pub taps: Vec<[u32; TAPS]>,
+    /// `crop`'s `w * h` texels, each a gather's index; a texel with none is
+    /// [`NO_GATHER`].
+    pub texels: Vec<u32>,
 }
 
 impl Page {
-    /// The taps of grid texel `(x, y)`, when it lies in the crop.
-    pub fn taps_at(&self, x: u32, y: u32) -> Option<&[u32; TAPS]> {
+    /// The gather of grid texel `(x, y)`, when it lies in the crop and has
+    /// one.
+    pub fn gather_at(&self, x: u32, y: u32) -> Option<u32> {
         let [cx, cy, cw, ch] = self.crop;
         if x < cx || y < cy || x >= cx + cw || y >= cy + ch {
             return None;
         }
-        self.taps.get(((y - cy) * cw + (x - cx)) as usize)
+        self.texels.get(((y - cy) * cw + (x - cx)) as usize).copied().filter(|&g| g != NO_GATHER)
     }
 
     /// The grid texel a texel `(x, y)` of a `size` page of the bundle
@@ -114,6 +119,11 @@ pub struct LiveBounce {
     /// `links[offsets[i]..offsets[i + 1]]`, each [`link`].
     pub offsets: Vec<u32>,
     pub links: Vec<u32>,
+    /// The texels' gathers in compressed rows: gather `g`'s words are
+    /// `gather_words[gathers[g]..gathers[g + 1]]`, each [`tap`]: a surfel
+    /// and the share of a receiver's rays that met it.
+    pub gathers: Vec<u32>,
+    pub gather_words: Vec<u32>,
     pub pages: Vec<Page>,
 }
 
@@ -124,7 +134,7 @@ pub fn link(sender: u32, units: u32) -> u32 {
     sender | (units - 1) << SURFEL_BITS
 }
 
-/// A link's or tap's surfel.
+/// A link's or gather word's surfel.
 pub fn surfel_of(word: u32) -> usize {
     (word & ((1 << SURFEL_BITS) - 1)) as usize
 }
@@ -134,14 +144,14 @@ pub fn link_weight(word: u32) -> f32 {
     (((word >> SURFEL_BITS) & 0xff) + 1) as f32 / LINK_STEPS
 }
 
-/// A tap's word: the surfel and the weight, 0 to 1, in [`TAP_STEPS`].
+/// A gather's word: the surfel and the weight, 0 to 1, in [`TAP_STEPS`].
 pub fn tap(surfel: u32, weight: f32) -> u32 {
     debug_assert!((surfel as usize) < MAX_SURFELS);
     let w = (weight.clamp(0.0, 1.0) * TAP_STEPS as f32).round() as u32;
     surfel | w << SURFEL_BITS
 }
 
-/// A tap's weight.
+/// A gather word's weight.
 pub fn tap_weight(word: u32) -> f32 {
     (word >> SURFEL_BITS) as f32 / TAP_STEPS as f32
 }
@@ -178,12 +188,16 @@ impl LiveBounce {
         self.offsets.iter().for_each(|&v| u32s(&mut w, v));
         u32s(&mut w, self.links.len() as u32);
         self.links.iter().for_each(|&v| u32s(&mut w, v));
+        u32s(&mut w, self.gathers.len() as u32);
+        self.gathers.iter().for_each(|&v| u32s(&mut w, v));
+        u32s(&mut w, self.gather_words.len() as u32);
+        self.gather_words.iter().for_each(|&v| u32s(&mut w, v));
         u32s(&mut w, self.pages.len() as u32);
         for p in &self.pages {
             u32s(&mut w, p.page);
             p.grid.iter().chain(&p.crop).for_each(|&v| u32s(&mut w, v));
-            u32s(&mut w, p.taps.len() as u32);
-            p.taps.iter().flatten().for_each(|&v| u32s(&mut w, v));
+            u32s(&mut w, p.texels.len() as u32);
+            p.texels.iter().for_each(|&v| u32s(&mut w, v));
         }
         w
     }
@@ -205,22 +219,24 @@ impl LiveBounce {
         })?;
         let offsets = r.many(Reader::u32)?;
         let links = r.many(Reader::u32)?;
+        let gathers = r.many(Reader::u32)?;
+        let gather_words = r.many(Reader::u32)?;
         let pages = r.many(|r| {
             let page = r.u32()?;
             let grid = [r.u32()?, r.u32()?];
             let crop = [r.u32()?, r.u32()?, r.u32()?, r.u32()?];
-            let taps = r.many(|r| Ok([r.u32()?, r.u32()?, r.u32()?, r.u32()?]))?;
-            Ok(Page { page, grid, crop, taps })
+            let texels = r.many(Reader::u32)?;
+            Ok(Page { page, grid, crop, texels })
         })?;
         if r.at != bytes.len() {
             return Err(LiveBounceError::Malformed("trailing bytes"));
         }
-        let lb = Self { state_hash, to_sun, k, surfels, offsets, links, pages };
+        let lb = Self { state_hash, to_sun, k, surfels, offsets, links, gathers, gather_words, pages };
         lb.check()?;
         Ok(lb)
     }
 
-    /// The rows, senders and crops agree with the surfels.
+    /// The rows, senders, gathers and crops agree with the surfels.
     fn check(&self) -> Result<(), LiveBounceError> {
         let n = self.surfels.len();
         if n > MAX_SURFELS {
@@ -236,16 +252,41 @@ impl LiveBounce {
         if self.links.iter().any(|&l| surfel_of(l) >= n) {
             return Err(LiveBounceError::Malformed("a link names a surfel outside the file"));
         }
+        if self.gathers.first() != Some(&0)
+            || self.gathers.windows(2).any(|w| w[0] > w[1])
+            || self.gathers.last().map(|&l| l as usize) != Some(self.gather_words.len())
+        {
+            return Err(LiveBounceError::Malformed("gather rows disagree with their words"));
+        }
+        if self.gather_words.iter().any(|&t| surfel_of(t) >= n) {
+            return Err(LiveBounceError::Malformed("a gather names a surfel outside the file"));
+        }
+        let count = self.gather_count() as u32;
         for p in &self.pages {
             let [cx, cy, cw, ch] = p.crop;
-            if cx + cw > p.grid[0] || cy + ch > p.grid[1] || p.taps.len() != (cw * ch) as usize {
-                return Err(LiveBounceError::Malformed("a page's crop disagrees with its taps"));
+            if cx + cw > p.grid[0] || cy + ch > p.grid[1] || p.texels.len() != (cw * ch) as usize {
+                return Err(LiveBounceError::Malformed("a page's crop disagrees with its texels"));
             }
-            if p.taps.iter().flatten().any(|&t| tap_weight(t) > 0.0 && surfel_of(t) >= n) {
-                return Err(LiveBounceError::Malformed("a tap names a surfel outside the file"));
+            if p.texels.iter().any(|&g| g != NO_GATHER && g >= count) {
+                return Err(LiveBounceError::Malformed("a texel names a gather outside the file"));
             }
         }
         Ok(())
+    }
+
+    /// How many gathers the file holds.
+    pub fn gather_count(&self) -> usize {
+        self.gathers.len().saturating_sub(1)
+    }
+
+    /// Gather `g`'s words, each [`tap`]: its receiver's links to surfels
+    /// (live-bounce.md, "Gathers").
+    pub fn gather(&self, g: u32) -> &[u32] {
+        let g = g as usize;
+        match (self.gathers.get(g), self.gathers.get(g + 1)) {
+            (Some(&a), Some(&b)) => self.gather_words.get(a as usize..b as usize).unwrap_or(&[]),
+            _ => &[],
+        }
     }
 
     /// Reads the file at `path`.
@@ -481,6 +522,9 @@ pub struct Solver<'a> {
     pub indirect: Vec<[f32; 3]>,
     /// The same at the baked sun.
     pub reference: Vec<[f32; 3]>,
+    /// Radiance out of each surfel at the baked sun: what a texel's gather
+    /// reads for `E_ref`.
+    pub reference_radiance: Vec<[f32; 3]>,
     /// The mode each page was last received in, and its texels then
     /// (`None`: never received, the bundle's own).
     pub received: Vec<Option<(Mode, Vec<[f32; 3]>)>>,
@@ -495,6 +539,7 @@ impl<'a> Solver<'a> {
             radiance: vec![[0.0; 3]; n],
             indirect: vec![[0.0; 3]; n],
             reference: vec![[0.0; 3]; n],
+            reference_radiance: vec![[0.0; 3]; n],
             received: vec![None; lb.pages.len()],
         }
     }
@@ -520,40 +565,35 @@ impl<'a> Solver<'a> {
         }
     }
 
+    /// Gather `g` over each surfel's `v`: `sum of w * v[surfel]`.
+    fn gathered(&self, g: Option<u32>, v: &[[f32; 3]]) -> [f32; 3] {
+        let mut sum = [0.0f32; 3];
+        for &t in g.map_or(&[][..], |g| self.lb.gather(g)) {
+            let (x, w) = (v[surfel_of(t)], tap_weight(t));
+            (0..3).for_each(|c| sum[c] += x[c] * w);
+        }
+        sum
+    }
+
     /// Texel `(gx, gy)`'s value on page `p` (an index over the file's
     /// pages) in `mode`, over the bundle's `ambient` there.
     pub fn texel(&self, p: usize, gx: u32, gy: u32, ambient: [f32; 3], mode: Mode) -> [f32; 3] {
-        let taps = self.lb.pages[p].taps_at(gx, gy);
-        let gather = |v: &[[f32; 3]]| {
-            let mut sum = [0.0f32; 3];
-            for &t in taps.into_iter().flatten() {
-                let w = tap_weight(t);
-                if w > 0.0 {
-                    let x = v[surfel_of(t)];
-                    (0..3).for_each(|c| sum[c] += x[c] * w);
-                }
-            }
-            sum
-        };
+        let g = self.lb.pages[p].gather_at(gx, gy);
         match mode {
             Mode::Off => ambient,
-            Mode::Alone => gather(&self.indirect),
+            Mode::Alone => self.gathered(g, &self.radiance),
             Mode::Drawn => {
-                let (live, base) = (gather(&self.indirect), gather(&self.reference));
+                let (live, base) = (self.gathered(g, &self.radiance), self.gathered(g, &self.reference_radiance));
                 std::array::from_fn(|c| (ambient[c] + live[c] - base[c]).max(0.0))
             }
         }
     }
 
     /// The change the live sun makes at texel `(gx, gy)` of page `p`:
-    /// `I_live - I_ref` at its taps, whatever was last received.
+    /// `E_live - E_ref` over its gather, whatever was last received.
     pub fn change(&self, p: usize, gx: u32, gy: u32) -> [f32; 3] {
-        let live = self.texel(p, gx, gy, [0.0; 3], Mode::Alone);
-        let mut base = [0.0f32; 3];
-        for &t in self.lb.pages[p].taps_at(gx, gy).into_iter().flatten() {
-            let x = self.reference[surfel_of(t)];
-            (0..3).for_each(|c| base[c] += x[c] * tap_weight(t));
-        }
+        let g = self.lb.pages[p].gather_at(gx, gy);
+        let (live, base) = (self.gathered(g, &self.radiance), self.gathered(g, &self.reference_radiance));
         std::array::from_fn(|c| live[c] - base[c])
     }
 
@@ -577,6 +617,7 @@ impl<'a> Solver<'a> {
         }
         if w.keep_reference {
             self.reference.clone_from(&self.indirect);
+            self.reference_radiance.clone_from(&self.radiance);
         }
         if let Some((stride, slice)) = w.bounce {
             self.relight(&d);

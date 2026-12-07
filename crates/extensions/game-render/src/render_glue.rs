@@ -298,17 +298,19 @@ pub type LiveOptions = native_render::frame_owner::Options;
 /// lands between frames; without one, the variables read once. A value
 /// a row does not know is the row's default (a bad variable is logged once). The relight review
 /// values of `H2_LIGHTING` are launch values with no row, so they stay as
-/// the launch set them.
+/// the launch set them. The knobs the `*.source` render params force go
+/// over the rows last (`RenderOptions::with_forced_knobs`,
+/// graphics-options.md, "Internal knobs").
 pub fn render_options(settings: Option<&Arc<settings::Store>>) -> LiveOptions {
     let launch = native_render::RenderOptions::from_env();
     let Some(store) = settings else {
-        return Box::new(move || launch);
+        return Box::new(move || launch.with_forced_knobs());
     };
     crate::graphics_options::install(store);
     install_vr_world_scale(store);
     install_vr_resolution(store);
     let rows = graphics_rows(store);
-    Box::new(move || rows(launch))
+    Box::new(move || rows(launch).with_forced_knobs())
 }
 
 #[cfg(feature = "gpu")]
@@ -440,7 +442,7 @@ mod tests {
 
     /// The browser's draw reads the store's Graphics rows over the page's
     /// options (`web_runtime::services::draw`): a row set in the menu
-    /// lands on the next read; a field with no row keeps the launch value.
+    /// lands on the next read, the Lighting row with the knobs it drives.
     #[cfg(feature = "gpu")]
     #[test]
     fn graphics_rows_lay_the_store_over_the_launch_options() {
@@ -448,13 +450,15 @@ mod tests {
         let rows = graphics_rows(&store);
         let launch = native_render::RenderOptions::default();
         let before = rows(launch);
-        let mut off = before;
-        off.apply("shadows", "off").unwrap();
-        assert_ne!(before, off, "the Shadows row starts on");
+        let mut dynamic = before;
+        dynamic.apply("lighting", "dynamic").unwrap();
+        assert_ne!(before, dynamic, "the Lighting row starts at Retail");
         store
-            .set(crate::graphics_options::SHADOWS.key, settings::Value::Int(3))
+            .set(crate::graphics_options::LIGHTING.key, settings::Value::Int(2))
             .unwrap();
-        assert_eq!(rows(launch), off);
+        let now = rows(launch);
+        assert_eq!(now, dynamic);
+        assert_eq!(now.shadows, native_render::options::Shadows::Ultra);
     }
 }
 

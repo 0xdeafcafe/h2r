@@ -1,24 +1,26 @@
-//! The view's lighting (docs/graphics/vibey-lighting-setting.md). The
-//! Lighting row (`graphics.lighting`, docs/engine/native-render/post/graphics-options.md)
-//! holds `retail`, `vibey` and `dynamic`; `H2_LIGHTING` also takes the relight review
-//! values, which are launch values with no row.
+//! The view's lighting. The Lighting row (`graphics.lighting`,
+//! docs/engine/native-render/post/graphics-options.md) holds `retail`,
+//! `evolved` (`Lighting::Vibey`: Vibey lighting's per-pixel chosen lights,
+//! docs/engine/native-render/lighting/vibey-lighting.md) and `dynamic`;
+//! `H2_LIGHTING` also takes the relight review values, which are launch
+//! values with no row.
 
 pub use gfx::external::Lighting;
 
 use crate::options::Shadows;
 use crate::render_scale::MAX_SCALE;
 
-/// Parses the lighting selected at startup. Empty is retail; `e3`, Vibey's
-/// name before it was Vibey, is Vibey (as the Lighting row's file value,
-/// `game::graphics_options::LIGHTING`).
+/// Parses the lighting selected at startup. Empty is retail; `vibey`, the
+/// Evolved value's earlier name, is Evolved (as the Lighting row's file
+/// value, `game::graphics_options::LIGHTING`).
 pub fn lighting_from(value: Option<&str>) -> Result<Lighting, String> {
     match value.map(str::trim).filter(|v| !v.is_empty()) {
         None => Ok(Lighting::Retail),
         Some(v) if v.eq_ignore_ascii_case("retail") => Ok(Lighting::Retail),
-        Some(v) if v.eq_ignore_ascii_case("vibey") || v.eq_ignore_ascii_case("e3") => Ok(Lighting::Vibey),
+        Some(v) if v.eq_ignore_ascii_case("evolved") || v.eq_ignore_ascii_case("vibey") => Ok(Lighting::Vibey),
         Some(v) if v.eq_ignore_ascii_case("dynamic") => Ok(Lighting::Dynamic),
         Some(v) => Lighting::relight_from_name(v)
-            .ok_or_else(|| format!("H2_LIGHTING={v:?}: expected retail, vibey, dynamic, relight-on or relight-off")),
+            .ok_or_else(|| format!("H2_LIGHTING={v:?}: expected retail, evolved, dynamic, relight-on or relight-off")),
     }
 }
 
@@ -45,8 +47,9 @@ mod tests {
     #[test]
     fn names_parse_and_sharp_shadows_are_at_least_twice() {
         assert_eq!(lighting_from(None), Ok(Lighting::Retail));
-        assert_eq!(lighting_from(Some(" Vibey ")), Ok(Lighting::Vibey));
-        assert_eq!(lighting_from(Some("E3")), Ok(Lighting::Vibey), "Vibey's old name");
+        assert_eq!(lighting_from(Some(" Evolved ")), Ok(Lighting::Vibey));
+        assert_eq!(lighting_from(Some("vibey")), Ok(Lighting::Vibey), "Evolved's earlier name");
+        assert!(lighting_from(Some("e3")).is_err());
         assert_eq!(lighting_from(Some("Dynamic")), Ok(Lighting::Dynamic));
         assert_eq!(lighting_from(Some("relight-off")), Ok(Lighting::RelightOff));
         assert!(lighting_from(Some("bright")).is_err());

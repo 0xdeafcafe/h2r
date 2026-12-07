@@ -39,7 +39,7 @@ reloading host render code as a dylib:
 
 ### Contact AO
 
-On a native host, enable Ambient Occlusion → Contact. Copy
+On a native host, set Lighting to Evolved (it turns Contact on). Copy
 `crates/engine/native-render/src/contact_ao.wgsl` into the root of the
 override directory with the same name. Saving it requests both Contact AO
 pipelines. The renderer validates them on a background worker for its game
