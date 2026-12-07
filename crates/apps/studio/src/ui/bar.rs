@@ -171,7 +171,7 @@ pub(super) fn draw(
             // The session menu holds pairing, the Engine bench and waiting patches.
             match &view.why {
                 Some(why) => ui.set_item_tooltip(controls::tooltip(why)),
-                None => ui.set_item_tooltip("The game link: pairing, the Engine bench and waiting patches"),
+                None => ui.set_item_tooltip("Engine: pairing, the Engine bench and waiting patches"),
             }
             play.session_menu(ui, app, &view, clicked);
         });
