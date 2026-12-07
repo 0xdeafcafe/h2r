@@ -79,46 +79,92 @@ pub fn find_h2(given: Option<&Path>) -> Option<PathBuf> {
     find_h2_from(given, std::env::current_exe().ok().as_deref())
 }
 
-/// [`find_h2`] with the editor's executable passed in.
+/// [`find_h2`] with the editor's executable passed in. A dangling `h2` it
+/// skips on the way is said once on stderr.
 pub fn find_h2_from(given: Option<&Path>, exe: Option<&Path>) -> Option<PathBuf> {
+    let found = locate_h2_from(given, exe)?;
+    for gap in &found.skipped {
+        say_skipped(gap);
+    }
+    Some(found.path)
+}
+
+/// The `h2` that was found and the dangling links passed over to reach it.
+#[derive(Debug, PartialEq)]
+pub struct H2Found {
+    pub path: PathBuf,
+    /// Symlinks named `h2` whose target is gone, in the order they were met.
+    pub skipped: Vec<PathBuf>,
+}
+
+fn say_skipped(path: &Path) {
+    static SAID: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    let mut said = SAID.lock().unwrap_or_else(|p| p.into_inner());
+    if !said.iter().any(|p| p == path) {
+        said.push(path.to_owned());
+        eprintln!("studio: {}", skipped_line(path));
+    }
+}
+
+/// The one line naming a dangling `h2` that was passed over.
+pub fn skipped_line(path: &Path) -> String {
+    format!("skipped {}: a symlink whose target is gone", path.display())
+}
+
+/// A file; else noted in `skipped` when it is a link to nothing.
+fn usable(p: &Path, skipped: &mut Vec<PathBuf>) -> bool {
+    if p.is_file() {
+        return true;
+    }
+    if p.symlink_metadata().is_ok_and(|m| m.file_type().is_symlink()) {
+        skipped.push(p.to_owned());
+    }
+    false
+}
+
+/// [`find_h2_from`] with the dangling links it skipped.
+pub fn locate_h2_from(given: Option<&Path>, exe: Option<&Path>) -> Option<H2Found> {
+    let mut skipped = Vec::new();
     if let Some(p) = given.filter(|p| !p.as_os_str().is_empty()) {
-        return Some(p.to_owned());
+        return Some(H2Found { path: p.to_owned(), skipped });
     }
     if let Some(p) = std::env::var_os("H2_BIN").filter(|v| !v.is_empty()) {
-        return Some(PathBuf::from(p));
+        return Some(H2Found { path: PathBuf::from(p), skipped });
     }
     let binary = format!("h2{}", std::env::consts::EXE_SUFFIX);
     // `current_exe` on macOS is the path the editor was run as: a symlink's
     // own folder, not its target's.
     let resolved = exe.and_then(|e| std::fs::canonicalize(e).ok());
-    if let Some(p) = [resolved.as_deref(), exe]
+    let beside: Vec<PathBuf> = [resolved.as_deref(), exe]
         .into_iter()
         .flatten()
         .filter_map(Path::parent)
         .map(|d| d.join(&binary))
-        .find(|p| p.is_file())
-    {
-        return Some(p);
+        .collect();
+    for path in beside {
+        if usable(&path, &mut skipped) {
+            return Some(H2Found { path, skipped });
+        }
     }
     let cargo_home = std::env::var_os("CARGO_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")));
-    if let Some(p) = cargo_home.map(|c| c.join("bin").join(&binary))
-        && p.is_file()
+    if let Some(path) = cargo_home.map(|c| c.join("bin").join(&binary))
+        && usable(&path, &mut skipped)
     {
-        return Some(p);
+        return Some(H2Found { path, skipped });
     }
-    std::env::var_os("PATH")
-        .and_then(|path| {
-            std::env::split_paths(&path)
-                .map(|d| d.join(&binary))
-                .find(|p| p.is_file())
-        })
-        .or_else(|| {
-            let home = PathBuf::from(std::env::var_os("HOME")?);
-            let lab = home.join("Library/Caches/h2recomp/lab/bin/h2");
-            lab.is_file().then_some(lab)
-        })
+    if let Some(list) = std::env::var_os("PATH") {
+        for d in std::env::split_paths(&list) {
+            let path = d.join(&binary);
+            if usable(&path, &mut skipped) {
+                return Some(H2Found { path, skipped });
+            }
+        }
+    }
+    let home = PathBuf::from(std::env::var_os("HOME")?);
+    let path = home.join("Library/Caches/h2recomp/lab/bin/h2");
+    usable(&path, &mut skipped).then_some(H2Found { path, skipped })
 }
 
 /// The open disc image, or the extracted disc containing the open maps.
@@ -605,6 +651,28 @@ mod tests {
         std::os::unix::fs::symlink(dir.join("gone/h2"), bin.join("h2")).unwrap();
         let found = super::find_h2_from(None, Some(&bin.join("h2-editor")));
         assert_eq!(found, Some(std::fs::canonicalize(build.join("h2")).unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A dangling `h2` beside the editor is named as skipped, not found.
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_h2_is_skipped_and_named() {
+        if std::env::var_os("H2_BIN").is_some_and(|v| !v.is_empty()) {
+            return;
+        }
+        let dir = std::env::temp_dir().join(format!("h2-find-dangling-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("h2-editor"), b"").unwrap();
+        let link = dir.join("h2");
+        std::os::unix::fs::symlink(dir.join("gone/h2"), &link).unwrap();
+        let found = super::locate_h2_from(None, Some(&dir.join("h2-editor")));
+        // Whatever else the machine has, the dangling link is never the answer.
+        if let Some(f) = &found {
+            assert_ne!(f.path, link);
+            assert!(f.skipped.contains(&link), "{f:?}");
+        }
+        assert!(super::skipped_line(&link).contains(&link.display().to_string()));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
