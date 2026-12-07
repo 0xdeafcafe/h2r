@@ -17,7 +17,7 @@
 | Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#3B3B3B`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#484848` while pressed |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
-| Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. Keep **Documents** overflow and **Open level** at the end of the strip, using the same chevron as other menus |
+| Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. A tag's tab leads with its type glyph and ends in its scope chip (**This map**, **All maps**: caption text in a 1 pt outline). A preview tab's name is faint with a dotted rule under it until it is kept. Keep **Documents** overflow and **Open level** at the end of the strip, using the same chevron as other menus |
 | Level editor tabs | Keep one row beside the preview. Use a coloured type glyph, a short label and the full name on hover. Put tabs that do not fit in the trailing **»** menu, in reading order. Give the active job Medium text and a 2 pt blue underline. If the active job is in overflow, underline **»** |
 | Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. A menu ends in a stroked ▾, a picker in … |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |

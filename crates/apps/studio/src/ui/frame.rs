@@ -214,6 +214,33 @@ pub(super) fn show_repository(app: &mut App) {
     }
 }
 
+/// Cmd+L (`toggle`) and **Content → Map tags** in a level: the map's
+/// tags, first class. With one of its tags on the Bench, the Map tags
+/// column beside it shows (Cmd+L hides it again); else the Scenario column
+/// switches to its Tags list, the Bench brought back to the level (Cmd+L
+/// on that list goes back to the Hierarchy).
+pub(super) fn show_map_tags(app: &mut App, toggle: bool) {
+    use crate::app::map_tags::Sidebar;
+    app.frame.home = false;
+    app.frame.repository = false;
+    if matches!(app.frame.drawer, Some(Drawer::MapTags)) {
+        app.frame.drawer = None;
+    }
+    if app.frame.chain.current().is_some_and(tag_head) {
+        app.frame.tags_column_hidden = toggle && !app.frame.tags_column_hidden;
+        return;
+    }
+    app.frame.tags_column_hidden = false;
+    let at_level = app.frame.chain.current().is_none_or(scenario_head);
+    if toggle && app.frame.map_tags.sidebar == Sidebar::Tags && at_level {
+        app.frame.map_tags.sidebar = Sidebar::Hierarchy;
+        return;
+    }
+    app.frame.map_tags.sidebar = Sidebar::Tags;
+    let scenario = app.scenario_link();
+    app.frame.chain.restore(scenario);
+}
+
 /// The type a bench shows, for its header and lenses.
 #[derive(Clone, Debug, PartialEq)]
 enum Bench {
@@ -226,6 +253,18 @@ enum Bench {
     Level,
     /// At Here on the Repository.
     Empty,
+}
+
+/// The Map tags column stands beside the Bench: a tag of the open level
+/// (not its scenario) is in front, the column is not hidden, and the Bench
+/// keeps 420 points for the tag beside it.
+fn tags_column(app: &App, link: &frame::Link, r: Rect) -> bool {
+    tag_head(link)
+        && !repository(app)
+        && app.session.is_open()
+        && app.browsing().is_none()
+        && !app.frame.tags_column_hidden
+        && r.size[0] >= super::sidebar_tags::COLUMN_W + 420.0
 }
 
 fn tag_form(link: &frame::Link) -> bool {
@@ -242,12 +281,6 @@ fn tag_head(link: &frame::Link) -> bool {
 /// The scenario inspector fits on one header row.
 fn scenario_head(link: &frame::Link) -> bool {
     matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"scnr")
-}
-
-/// The bring row of this link's tag is open.
-fn bring_open(app: &App, link: &frame::Link) -> bool {
-    matches!(&link.address, Address::Tag { key, .. } if app.patch_state.bring.as_ref()
-        .is_some_and(|b| b.tag == ::workspace::edits::key_text(key)))
 }
 
 /// A wide sheet has room for tabs. A narrow one uses a single view picker.
@@ -506,11 +539,14 @@ impl Studio {
         }
         if cmd && ui.is_key_pressed(Key::L) {
             app.frame.home = false;
-            app.frame.drawer = match app.frame.drawer {
-                Some(Drawer::Library | Drawer::MapTags) => None,
-                _ if !repository(app) && app.session.is_open() => Some(Drawer::MapTags),
-                _ => Some(Drawer::Library),
-            };
+            if !repository(app) && app.session.is_open() {
+                show_map_tags(app, true);
+            } else {
+                app.frame.drawer = match app.frame.drawer {
+                    Some(Drawer::Library) => None,
+                    _ => Some(Drawer::Library),
+                };
+            }
         }
     }
 
@@ -577,6 +613,21 @@ impl Studio {
     /// and the Links column when there is room.
     fn bench(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let bench = bench_of(app);
+        // One of the open level's tags: the Map tags column stands at the
+        // Bench's left, so the next tag is one click away
+        // (docs/apps/studio/frame.md, "Map tags column").
+        let r = match &bench {
+            Bench::Link(link) if tags_column(app, link, r) => {
+                let (column, rest) = r.split_x(super::sidebar_tags::COLUMN_W);
+                let window = pinned(ui.window("Map tags###bench-map-tags"), column, WindowFlags::empty());
+                window.build(|| {
+                    let _compact = theme::density(ui, theme::Density::Compact);
+                    self.map_tags_column(ui, app);
+                });
+                rest
+            }
+            _ => r,
+        };
         if bench == Bench::Tool {
             // An editor of today, unchanged inside, with its own header.
             self.tool_bench(ui, app, gpu, r, actions);
@@ -599,7 +650,7 @@ impl Studio {
         }
         let head_lines = match &bench {
             Bench::Empty => 0.0,
-            Bench::Link(l) if tag_head(l) => if bring_open(app, l) { 3.0 } else { 2.0 },
+            Bench::Link(l) if tag_head(l) => 2.0,
             // The scenario title and its view picker share one row.
             Bench::Level => 1.0,
             Bench::Link(l) if scenario_head(l) => 1.0,
@@ -694,7 +745,6 @@ impl Studio {
                     Address::Tag { key, .. } if key.group.0 != *b"scnr" => Some(::workspace::edits::key_text(key)),
                     _ => None,
                 };
-                let open = bring_open(app, l);
                 // The amber dot and "this level only" speak only for a level
                 // scope the user chose; before that the head says where
                 // edits go and nothing more (item 15).
@@ -736,13 +786,13 @@ impl Studio {
                         // speaks when a level scope is chosen (item 15).
                         let (text, warn) = edit_text();
                         let (text, warn) = if warn { (text, warn) } else { (String::new(), false) };
-                        let asks = if open { 0.0 } else { bring_width(ui) };
+                        let asks = bring_width(ui);
                         ui.same_line();
                         let room = ui.content_region_avail()[0] - asks - 8.0;
                         if !text.is_empty() {
                             scope_caption(ui, &text, warn, room);
                         }
-                        if !open && let Some(tag) = &bring {
+                        if let Some(tag) = &bring {
                             ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - asks);
                             super::bring::strip(ui, app, tag);
                         }
@@ -775,9 +825,6 @@ impl Studio {
                         let (text, warn) = edit_text();
                         scope_readout(ui, &text, warn);
                     }
-                }
-                if open && let Some(tag) = &bring {
-                    super::bring::strip(ui, app, tag);
                 }
                 let cursor = app.frame.chain.cursor;
                 let lenses = lenses(&l.address);
@@ -840,51 +887,50 @@ impl Studio {
         let here = app.loaded_map().map(str::to_owned);
         let name = frame::display_name(&l.address, here.as_deref());
         let tag = ::workspace::edits::key_text(key);
-        let open = bring_open(app, l);
-        let asks = if open { 0.0 } else { bring_width(ui) };
+        let asks = bring_width(ui);
         let width = ui.content_region_avail()[0];
         let pad = 8.0;
         // Row A.
         let (x0, y0) = (ui.cursor_pos()[0], ui.cursor_pos()[1]);
         let glyph = theme::type_glyph::tag(key.group);
         let glyph_w = ui.calc_text_size(glyph.0)[0] + 4.0;
-        let name_room = (width - glyph_w - asks - pad).max(0.0);
+        let group = tags::defs::fourcc_text(key.group);
+        let kind = crate::app::kinds::group_word(key.group).unwrap_or(&group).to_owned();
+        let type_w = theme::caption_width(ui, &kind) + 2.0 * theme::BADGE_PAD;
+        // The name gives way to the two chips, down to 120 points.
+        let chips = type_w + super::tags::SCOPE_CHIP_W + pad + 6.0;
+        let name_room = (width - glyph_w - asks - pad - chips).max(120.0).min((width - glyph_w - asks - pad).max(0.0));
         ui.set_cursor_pos([x0, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
         theme::type_glyph::lead(ui, glyph);
-        let shown = {
+        {
             let _title = ui.push_font(self.fonts.title);
             ui.set_cursor_pos([x0 + glyph_w, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
             let shown = controls::fit_text(ui, &name, name_room);
             ui.text_colored(theme::TEXT, &shown);
-            shown
-        };
-        if shown != name {
-            ui.set_item_tooltip(&name);
         }
-        let group = tags::defs::fourcc_text(key.group);
-        let kind = crate::app::kinds::group_word(key.group).unwrap_or(&group);
-        let path = key.path.replace('\\', "/");
-        let caption = format!("{kind} \u{b7} {path}");
+        // The whole path is the name's tooltip; the sheet's path row has it
+        // with a copy button.
+        ui.set_item_tooltip(format!("{name}\n{}", key.path));
+        // Then the type chip and the edit scope chip, while they fit.
         let used = glyph_w + ui.item_rect_size()[0];
-        let room = width - used - asks - 2.0 * pad;
-        if room > 40.0 {
+        let mut room = width - used - asks - 2.0 * pad;
+        let chip_y = y0 + ((HEAD_ROW - 18.0) * 0.5).round();
+        if room > type_w {
             ui.same_line_with_spacing(0.0, pad);
-            let _caption = ui.push_font(self.fonts.caption);
-            let fitted = controls::fit_text(ui, &caption, room);
-            ui.align_text_to_frame_padding();
-            ui.text_colored(theme::FAINT, &fitted);
-            if fitted != caption {
-                ui.set_item_tooltip(&caption);
-            }
+            ui.set_cursor_pos([ui.cursor_pos()[0], chip_y]);
+            theme::badge(ui, theme::DIM, &kind);
+            ui.set_item_tooltip(format!("{kind} ({group})"));
+            room -= type_w + pad;
         }
+        if room > super::tags::SCOPE_CHIP_W {
+            ui.same_line_with_spacing(0.0, 6.0);
+            ui.set_cursor_pos([ui.cursor_pos()[0], chip_y]);
+            super::tags::scope_chip(ui, app, &mut self.tags, key);
+        }
+        // The two asks open popovers: the head keeps its two rows.
         let centred = ((HEAD_ROW - ui.frame_height()) * 0.5).round();
-        if open {
-            ui.set_cursor_pos([x0, y0 + HEAD_ROW + centred]);
-            super::bring::strip(ui, app, &tag);
-        } else {
-            ui.set_cursor_pos([x0 + width - asks, y0 + centred]);
-            super::bring::strip(ui, app, &tag);
-        }
+        ui.set_cursor_pos([x0 + width - asks, y0 + centred]);
+        super::bring::strip(ui, app, &tag);
         // Row B.
         let lenses = lenses(&l.address);
         let labels: Vec<&str> = lenses.iter().map(|(_, label)| *label).collect();
@@ -892,7 +938,7 @@ impl Studio {
         // The tabs are CONTROL_H tall, centred in row B: the text clears the
         // clip and the rule under the row.
         let tab_top = ((HEAD_ROW - theme::control_h()) * 0.5).round();
-        ui.set_cursor_pos([x0, y0 + HEAD_ROW * if open { 2.0 } else { 1.0 } + tab_top]);
+        ui.set_cursor_pos([x0, y0 + HEAD_ROW + tab_top]);
         if let Some(i) = inspector_views(ui, &labels, "lens", on)
             && let Some(c) = app.frame.chain.cursor
             && let Some(link) = app.frame.chain.links.get_mut(c)
@@ -1009,13 +1055,6 @@ impl Studio {
                 let _dense = theme::density(ui, theme::Density::Compact);
                 next(r);
                 self.play.patches_window(ui, app, &self.keys.panels(self.scope).patches.clone());
-            }
-            (Address::Tag { key, .. }, "primary")
-                if key.group.0 != *b"scnr"
-                    && !(t == NodeType::BITMAP || t == NodeType::ANIMATION)
-                    && self.tags.needs_edit_scope(app, key) =>
-            {
-                self.fields_window(ui, app, gpu, r, actions);
             }
             (Address::Tag { .. }, "bytes") => {
                 let _dense = theme::density(ui, theme::Density::Compact);

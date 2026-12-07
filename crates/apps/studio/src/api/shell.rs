@@ -165,6 +165,10 @@ fn open(app: &mut App, p: &P) -> Reply {
             "shell.open takes an asset, a tag, or a map",
         ));
     };
+    // `preview` is a tag list's single click: the tag takes the preview tab.
+    if p.bool("preview")? && matches!(doc, Doc::Tag(_)) {
+        app.frame.tab_open = crate::app::frame::TabOpen::Preview;
+    }
     log.extend(run(app, Action::OpenDoc(doc), false)?);
     // The scenario tag opens as the map's own tab.
     let shown = app.front_doc().unwrap_or(doc);

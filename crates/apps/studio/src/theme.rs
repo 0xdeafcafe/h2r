@@ -1690,6 +1690,103 @@ fn tab_with_underline(ui: &Ui, label: &str, selected: bool, document: bool, glyp
     clicked
 }
 
+/// A document tab with a type glyph and a caption chip after its name (a
+/// tag's edit scope, `This map` or `All maps`). A preview tab's name is
+/// faint until it is kept (docs/apps/studio/design-standards.md,
+/// "Toolbar controls").
+pub(crate) fn document_tab_marked(
+    ui: &Ui,
+    label: &str,
+    selected: bool,
+    glyph: Option<(&str, [f32; 4])>,
+    chip: Option<&str>,
+    preview: bool,
+) -> bool {
+    let text = shown(label);
+    let width = document_tab_marked_width(ui, text, glyph, chip);
+    let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    let (fill, colour) = tab_colours(true, selected, hovered, held);
+    if selected || hovered || held {
+        dl.add_rect([x, y], [x + width, y + control_h()], ink(fill))
+            .rounding(CONTROL_R)
+            .filled(true)
+            .build();
+    }
+    let colour = if preview && !selected { FAINT } else { colour };
+    let mut at = x + space().bar_control_pad;
+    if let Some((shape, ink_colour)) = glyph {
+        dl.add_text([at, text_top(ui, y, control_h())], ink(ink_colour), shape);
+        at += ui.calc_text_size(shape)[0] + 4.0;
+    }
+    let _medium = selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
+    dl.add_text([at, text_top(ui, y, control_h())], ink(colour), text);
+    let name_w = ui.calc_text_size(text)[0];
+    drop(_medium);
+    if preview {
+        // A dotted rule under the name: the tab is a preview.
+        let base = y + control_h() - 5.0;
+        let mut dot = at;
+        while dot < at + name_w {
+            dl.add_rect([dot, base], [dot + 1.0, base + 1.0], ink(colour)).filled(true).build();
+            dot += 3.0;
+        }
+    }
+    if let Some(chip) = chip {
+        let left = at + name_w + 6.0;
+        let w = caption_width(ui, chip) + 8.0;
+        let top = y + ((control_h() - 16.0) * 0.5).round();
+        dl.add_rect([left, top], [left + w, top + 16.0], ink(colour))
+            .rounding(2.0)
+            .build();
+        caption_text(ui, &dl, [left + 4.0, top + (16.0 - CAPTION_SIZE) * 0.5], ink(colour), chip);
+    }
+    if selected && keyboard_focus(ui) {
+        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(BG)).build();
+    } else {
+        nav_ring(ui);
+    }
+    clicked
+}
+
+/// The width [`document_tab_marked`] takes, without the spacing after it.
+pub(crate) fn document_tab_marked_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>, chip: Option<&str>) -> f32 {
+    let glyph_w = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
+    let chip_w = chip.map_or(0.0, |c| caption_width(ui, c) + 8.0 + 6.0);
+    // Measured in the selected face, so a tab keeps its width when picked.
+    let _medium = MEDIUM_FONT.with(Cell::get).map(|f| ui.push_font(f));
+    ui.calc_text_size(text)[0] + glyph_w + chip_w + 2.0 * space().bar_control_pad
+}
+
+/// `text` cut in the middle to fit `max` points of the current font, so
+/// both ends of a path stay (`objects\wea…\battle_rifle`). Whole when it
+/// fits.
+pub fn fit_middle(ui: &Ui, text: &str, max: f32) -> String {
+    if ui.calc_text_size(text)[0] <= max {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let cut = |keep: usize| -> String {
+        let tail = keep / 2;
+        let head = keep - tail;
+        let mut out: String = chars[..head].iter().collect();
+        out.push_str(ELLIPSIS);
+        out.extend(&chars[chars.len() - tail..]);
+        out
+    };
+    let (mut lo, mut hi) = (0, chars.len());
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if ui.calc_text_size(&cut(mid))[0] <= max {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    cut(lo)
+}
+
 /// The room a menu's chevron takes after its text: the gap and the mark.
 pub(crate) const MENU_MARK: f32 = 12.0;
 

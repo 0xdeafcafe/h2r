@@ -1,39 +1,53 @@
-//! "New from this" and "Bring into" on the edit strip
-//! (docs/tools/workspace/tag-workspace.md, "New from this and Bring into"): the two asks, the
-//! text they need, the closure counted by **Count** (what the write adds and
-//! what blocks it) and **Write**, which is offered only when nothing blocks
-//! it. The counting and the write are `app::patch_store::bring`.
+//! "New from this" and "Bring into" in the tag's Bench head
+//! (docs/tools/workspace/tag-workspace.md, "New from this and Bring into"):
+//! two buttons that never change size. Each opens a popover with the text
+//! it needs, **Count** (what the write adds and what blocks it) and
+//! **Write**, offered only when nothing blocks it. The count reads as one
+//! status line, its details on hover; a write's result is a status-bar
+//! line. The counting and the write are `app::patch_store::bring`.
 use dear_imgui_rs::Ui;
 
 use crate::app::App;
 use crate::app::patch_store::bring::BringOpen;
 use crate::theme;
 
-/// The strip's bring row for the tag `tag` (`<group>:<path>`).
+const POPOVER: &str = "##bring-popover";
+
+/// The head's two asks for the tag `tag` (`<group>:<path>`), and the
+/// popover of the one asked.
 pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
+    if super::controls::action(ui, "New from this", "bring-copy") {
+        let path = tag.split_once(':').map_or(tag, |(_, p)| p);
+        app.patch_state.bring = Some(BringOpen::new(tag, true, format!("{path}_copy")));
+        ui.open_popup(POPOVER);
+    }
+    ui.set_item_tooltip("Copy this tag to a new path in the write target…");
+    ui.same_line();
+    if super::controls::action(ui, "Bring into", "bring-take") {
+        app.patch_state.bring = Some(BringOpen::new(tag, false, String::new()));
+        ui.open_popup(POPOVER);
+    }
+    ui.set_item_tooltip("Bring this tag into the open map from a map that has it…");
     let open = app.patch_state.bring.clone().filter(|b| b.tag == tag);
-    let Some(mut b) = open else {
-        if super::controls::action(ui, "New from this", "bring-copy") {
-            let path = tag.split_once(':').map_or(tag, |(_, p)| p);
-            app.patch_state.bring = Some(BringOpen::new(tag, true, format!("{path}_copy")));
-        }
-        ui.same_line();
-        if super::controls::action(ui, "Bring into", "bring-take") {
-            app.patch_state.bring = Some(BringOpen::new(tag, false, String::new()));
+    let Some(_popover) = ui.begin_popup(POPOVER) else {
+        // Closed by a click outside or Escape: nothing is left asking.
+        if open.is_some() {
+            app.patch_state.bring = None;
         }
         return;
     };
-    ui.text_disabled(if b.copy {
-        "New tag path"
-    } else {
-        "Take from map (blank: the first that has it)"
-    });
-    ui.same_line();
-    if ui.input_text("##bring-text", &mut b.text).build() {
+    let Some(mut b) = open else {
+        ui.close_current_popup();
+        return;
+    };
+    ui.text(if b.copy { "New tag path" } else { "Bring into map from" });
+    ui.set_next_item_width(320.0);
+    let hint = if b.copy { "" } else { "the first map that has it" };
+    if ui.input_text("##bring-text", &mut b.text).hint(hint).build() {
         b.preview = None;
     }
-    ui.same_line();
     let count = super::controls::action(ui, "Count", "bring-count");
+    ui.set_item_tooltip("List what the write adds and what blocks it, before writing");
     let ready = matches!(&b.preview, Some(Ok(p)) if p.ok());
     let mut write = false;
     if ready {
@@ -42,27 +56,38 @@ pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
     }
     ui.same_line();
     let cancel = super::controls::action(ui, "Cancel", "bring-cancel");
-    match &b.preview {
+    // One status line; the whole count on hover.
+    let (line, tone, details) = match &b.preview {
         Some(Ok(p)) => {
-            for (i, line) in p.text().lines().enumerate() {
-                if line.contains("cannot write") {
-                    ui.text_colored(theme::ERROR, line);
-                } else if i == 0 {
-                    ui.text(line);
-                } else {
-                    ui.text_disabled(line);
-                }
+            let problems = p.problems();
+            let text = p.text();
+            match problems.first() {
+                Some(first) => (format!("Blocked: {first}"), theme::ERROR, text),
+                None => ("Ready to write".to_owned(), theme::DIM, text),
             }
         }
-        Some(Err(e)) => ui.text_colored(theme::ERROR, e),
-        None => ui.text_disabled("Count first: the strip lists what the write adds before it writes."),
+        Some(Err(e)) => (e.clone(), theme::ERROR, e.clone()),
+        None => ("Count first to see what the write adds".to_owned(), theme::DIM, String::new()),
+    };
+    let shown = super::controls::fit_text(ui, &line, 320.0);
+    ui.text_colored(tone, &shown);
+    if !details.is_empty() {
+        ui.set_item_tooltip(&details);
     }
+    let tag_name = b.tag.clone();
     app.patch_state.bring = Some(b);
     if cancel {
         app.patch_state.bring = None;
+        ui.close_current_popup();
     } else if count {
         app.bring_count();
-    } else if write && let Err(e) = app.bring_finish() {
-        app.error(e);
+    } else if write {
+        match app.bring_finish() {
+            Ok(()) => {
+                app.info(format!("Wrote {tag_name} to {}", app.patch_package(None)));
+                ui.close_current_popup();
+            }
+            Err(e) => app.error(e),
+        }
     }
 }

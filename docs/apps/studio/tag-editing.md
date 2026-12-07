@@ -338,35 +338,42 @@ reads `tag · breadcrumb · reason`, without addresses.
 
 ### The tag sheet
 
-The Bench's Fields lens for a tag (`ui/tags.rs` `fields`). The first
-screen says what is open, where edits go and what can be edited:
+The Bench's Fields lens for a tag (`ui/tags.rs` `fields`), under the Bench
+head. One header block says what is open and where edits go, then Links,
+then the fields, editable at once:
 
 ```text
-Fields  VR poses  Bytes  Live  Patches
-battle_rifle   Weapon · objects\weapons\rifle
-[Read only v]  [Tag v]
-Read-only · a map browsed in the Tags tool          (only when it is)
-+---------------------------------------+------------------------+
-| [Search fields] [ ] Changed  [ ] Unnamed | preview (model, bitmap)|
-|                                       | v References  39       |
-| Object type      [ Weap         ]     |   battle_rifle  hlmt   |
-| Bounding radius  [ 0.1500       ]     |   ...                  |
-| Model   battle_rifle · hlmt [Open]... | > Where used  48 maps  |
-| ...                                   | > Details              |
-+---------------------------------------+------------------------+
+ Map tags 212      x | [#] battle_rifle  [Weapon] [This map]   New from this  Bring into
+ [Filter tags...   ] | Fields  VR poses  Bytes  Live  Patches
+ All Bitmap Weapon   | objects/weap…/battle_rifle [copy] 8.2 KB · 1 unsaved   [Tag v]
+ v Weapons  (14)     +--------------------------------+----------------------------+
+ | battle_rifle  weap| [Search fields] [ ] Changed ...| preview (model, bitmap)    |
+ | smg           weap|                                | Links                      |
+ v Bitmaps  (96)     | Object type      [ Weap     ]  | [All] [Uses 39] [Used by 2]|
+ | ...               | Bounding radius  [ 0.1500   ]  | Uses 39                    |
+                     | Model  battle_rifle [Open] ... |  # battle_rifle   model    |
+                     | ...                            |  ...   Show all 39         |
+                     |                                | Used by 2                  |
+                     |                                |  # rifle_spawn  palette[0] |
+                     |                                | > History  > Resources     |
+                     +--------------------------------+----------------------------+
 ```
+
+The column at the left is the Map tags column ([frame.md](frame.md#map-tags-column)).
 
 | Part | What it holds |
 |---|---|
-| Name row | The name, then the type, folder, browsed map, BSP and unsaved count on the same line when they fit. The whole path is its tooltip. |
-| Scope row | The edit scope picker and `to <package>`. The picker shrinks to 120 points, its preview cut with `…`, before the row wraps. At its right, **New from this** and **Bring into** (a tab row holds tabs only; when their row is open it is drawn in the head), the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...**. The name row and the asks are the Bench head's, not the sheet's, on every lens but Fields. |
-| Status line | Only when the tag is not plainly editable: the read-only reason's first clause (the whole reason is the tooltip), or where a change goes while a game is linked. |
-| Form | The field search and the rows. It scrolls on its own. |
-| Aside | The preview when the group has one, **References** (open; each row names its group), **Where used**, and **Details** folded: size and where it is read from, the game link's lines, History, Resources, and Developer (datum, address, layout coverage). |
+| Bench head | The type glyph and name (the whole path its tooltip), the type chip and the **scope chip**, then **New from this** and **Bring into**; under them the lens tabs. The name gives way to the chips down to 120 points |
+| Scope chip | Where edits go: **This map** (the open map only, kept as a patch for it in the write target) or **All maps** (every map that uses the tag). Its tooltip says which, in which package and for how many maps; a click switches it, and the tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). A tag this map may not write reads **Read only**, the reason its tooltip. The tag's document tab carries the same chip |
+| Path row | The path cut in the middle (both ends stay, `theme::fit_middle`; the whole path its tooltip) with a copy button, the size, the unsaved count and the BSP; at the right the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...** |
+| Status line | Only when the tag is not plainly editable: browsed read only, the read-only reason's first clause (the whole reason its tooltip), or where a change goes while a game is linked; the shared-cache note. A tag this map may not write offers **Edit in a map**: each map that holds it, or all of them, opened with the tag and that scope |
+| Form | The field search and the rows, editable as soon as the tag opens. It scrolls on its own |
+| Links | One section: chips (**All**, then each kind with its count) over the kinds that have rows: **Uses** and **Used by** (each row names the field it is linked through, from the map's reference graph, `ui/disc.rs`; the Index's rows stand in until the graph is read), **Holds**, **Held by**, **Placements**, **Maps**. A kind shows 8 rows beside the form, 4 stacked, then **Show all**. A click previews the target in a tab, a double-click keeps the tab, Cmd/Ctrl-click opens it beside; an incoming link opens its source at the field |
+| History, Resources, Developer | Folded lists under Links: the package changes of the tag, its resources, and the datum, address and layout coverage |
 
 A sheet narrower than 760 points stacks them: the preview (200 points),
-the form, then the aside's sections. `theme::side_by_side` lays out the
-two panes one point short of the height left, so the sheet itself never
+Links, the form, then History and Resources. `theme::side_by_side` lays out
+the two panes one point short of the height left, so the sheet itself never
 scrolls.
 
 ### The designed panel

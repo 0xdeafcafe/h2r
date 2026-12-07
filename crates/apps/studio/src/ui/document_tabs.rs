@@ -69,9 +69,25 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 controls::fit_text(ui, &label, 160.0)
             })
             .collect();
+        // A tag's tab carries its type glyph and where its edits go.
+        let marks: Vec<_> = docs
+            .iter()
+            .map(|tab| match tab.doc {
+                Doc::Tag(id) => (
+                    app.tags.tag(id).map(|t| theme::type_glyph::tag(t.group)),
+                    app.tab_scope(tab.doc).map(|s| s.label()),
+                ),
+                _ => (None, None),
+            })
+            .collect();
+        let spacing = ui.clone_style().item_spacing()[0];
         let widths: Vec<_> = labels
             .iter()
-            .map(|label| controls::button_width(ui, label))
+            .zip(&marks)
+            .map(|(label, (glyph, chip))| match (glyph, chip) {
+                (None, None) => controls::button_width(ui, label),
+                _ => theme::document_tab_marked_width(ui, label, *glyph, *chip) + spacing,
+            })
             .collect();
         let front = app.front_doc().filter(|_| {
             !app.frame.home
@@ -92,27 +108,46 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
         } else {
             0..docs.len()
         };
+        let mut pin = None;
         for i in shown.clone() {
             if i != shown.start {
                 ui.same_line();
             }
             let doc = docs[i].doc;
-            if controls::document_tab(
-                ui,
-                &labels[i],
-                &format!("document-{doc:?}"),
-                front == Some(doc),
-            ) {
+            let preview = docs[i].preview;
+            let (glyph, chip) = marks[i];
+            let id = format!("document-{doc:?}");
+            let clicked = match (glyph, chip) {
+                (None, None) => controls::document_tab(ui, &labels[i], &id, front == Some(doc)),
+                _ => controls::document_tab_marked(ui, &labels[i], &id, front == Some(doc), glyph, chip, preview),
+            };
+            if clicked {
                 actions.push(Action::FocusDoc(doc));
             }
+            let scope_tip = match chip {
+                Some("This map") => " · Edits apply to this map only",
+                Some(_) => " · Edits apply to every map that uses this tag",
+                None => "",
+            };
+            let preview_tip = if preview {
+                " · Preview: the next tag you open takes this tab. Double-click to keep it open"
+            } else {
+                ""
+            };
             ui.set_item_tooltip(format!(
-                "{} · Right-click for Close document or middle-click to close",
+                "{}{scope_tip}{preview_tip} · Right-click for Close document or middle-click to close",
                 doc_label(doc)
             ));
+            if preview && ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
+                pin = Some(doc);
+            }
             if ui.is_item_clicked_with_button(MouseButton::Middle) {
                 actions.push(Action::CloseDoc(doc));
             }
             if let Some(_popup) = ui.begin_popup_context_item() {
+                if preview && ui.menu_item("Keep open") {
+                    pin = Some(doc);
+                }
                 if ui.menu_item("Close document") {
                     actions.push(Action::CloseDoc(doc));
                 }
@@ -137,6 +172,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                     }
                 }
             }
+        }
+        if let Some(doc) = pin {
+            app.pin_doc(doc);
         }
         if overflow || !shown.is_empty() {
             ui.same_line();
