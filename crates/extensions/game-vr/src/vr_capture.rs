@@ -236,6 +236,21 @@ pub fn shrink((w, h): (u32, u32), rgba: Vec<u8>, max_px: u32) -> ((u32, u32), Ve
     ((nw, nh), out)
 }
 
+/// The two eyes of `eye` pixels each out of an inset atlas `rgba` of
+/// `size` (`gfx::foveation::Warp`: the eyes side by side at its top left);
+/// `None` when they do not fit.
+pub fn periphery(size: (u32, u32), rgba: &[u8], eye: (u32, u32)) -> Option<((u32, u32), Vec<u8>)> {
+    let (w, h) = (2 * eye.0, eye.1);
+    if rgba.len() != (size.0 as usize) * (size.1 as usize) * 4 || w > size.0 || h > size.1 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(w as usize * h as usize * 4);
+    for row in rgba.chunks_exact(size.0 as usize * 4).take(h as usize) {
+        out.extend_from_slice(&row[..w as usize * 4]);
+    }
+    Some(((w, h), out))
+}
+
 /// The columns of `view` out of `rgba` (`w` by `h`, side-by-side eyes).
 /// `None` when the frame is not two eyes wide (an even width).
 pub fn crop(view: View, (w, h): (u32, u32), rgba: &[u8]) -> Option<((u32, u32), Vec<u8>)> {
@@ -282,7 +297,20 @@ impl Ask {
         }
         let done = (|| {
             let (size, rgba) = result.as_ref().map_err(Clone::clone)?;
-            let ((w, h), pixels) = crop(self.view, *size, rgba)
+            // An inset frame (inset foveation) is an atlas: the eyes are
+            // its left part, the insets a column beside them.
+            #[cfg(feature = "gpu")]
+            let eyes = native_render::immersive::answered_draw()
+                .and_then(|draw| draw.layout)
+                .filter(|w| w.has_inset() && w.src_size() == *size)
+                .map(|w| w.render);
+            #[cfg(not(feature = "gpu"))]
+            let eyes: Option<(u32, u32)> = None;
+            let (size, rgba) = match eyes {
+                Some(eye) => periphery(*size, rgba, eye).ok_or_else(|| format!("the atlas ({}x{}) has no {}x{} eyes", size.0, size.1, eye.0, eye.1))?,
+                None => (*size, rgba.clone()),
+            };
+            let ((w, h), pixels) = crop(self.view, size, &rgba)
                 .ok_or_else(|| format!("the frame ({}x{}) is not two eyes side by side", size.0, size.1))?;
             let ((w, h), pixels) = shrink((w, h), pixels, self.max_px);
             let mut png = Vec::new();
@@ -345,6 +373,10 @@ mod tests {
         assert_eq!((size, reds(&left)), ((2, 2), vec![0, 1, 4, 5]));
         assert_eq!(reds(&crop(View::Right, (4, 2), &f).unwrap().1), [2, 3, 6, 7]);
         assert!(crop(View::Left, (3, 2), &f[..24]).is_none(), "odd width: not two eyes");
+        // An inset atlas's eyes are its top-left part.
+        let ((w, h), eyes) = periphery((4, 2), &f, (1, 1)).unwrap();
+        assert_eq!(((w, h), reds(&eyes)), ((2, 1), vec![0, 1]));
+        assert!(periphery((4, 2), &f, (3, 1)).is_none(), "wider than the atlas");
         assert!(crop(View::Right, (4, 3), &f).is_none(), "size and pixels disagree");
     }
 

@@ -17,6 +17,7 @@ static EGLSurface g_surface;
 static GLuint g_program;
 static GLuint g_vao, g_vbo;
 static GLint g_mvp, g_model, g_tex, g_rect, g_fov_x, g_fov_y, g_solid, g_disc;
+static GLint g_inset_rect, g_inset_win, g_feather, g_half_texel;
 
 GLuint g_external; // the decoder's texture (GL_TEXTURE_EXTERNAL_OES)
 
@@ -49,6 +50,14 @@ static const char *FS =
     // eye as drawn (t) to where the squeezed picture holds it.
     "uniform vec4 uFovX;\n"
     "uniform vec4 uFovY;\n"
+    // Inset foveation (record.h, struct eye_inset): the inset's rect in the
+    // picture and its window in the eye (u0 u1 v0 v1), and the feather; a
+    // rect with u1 <= u0 is none. record_inset_weight, in GLSL. uHalfTexel
+    // keeps each sample inside its own rect (no bleed from the next one).
+    "uniform vec4 uInsetRect;\n"
+    "uniform vec4 uInsetWin;\n"
+    "uniform float uFeather;\n"
+    "uniform vec2 uHalfTexel;\n"
     // A solid draw (the menu laser and its dot): rgba with alpha above 0
     // replaces the picture; uDisc above 0.5 cuts the quad to a disc.
     "uniform vec4 uSolid;\n"
@@ -65,6 +74,17 @@ static const char *FS =
     "  } else y = a.x * a.y + a.w * (a.x + a.z) * 0.5 + a.z * (ax - a.y - a.w);\n"
     "  return x < 0.0 ? -y : y;\n"
     "}\n"
+    "float insetWeight(vec2 s) {\n"
+    "  float d = 2.0 * min(min(s.x, 1.0 - s.x), min(s.y, 1.0 - s.y));\n"
+    "  if (d < 0.0) return 0.0;\n"
+    "  if (uFeather <= 0.0) return 1.0;\n"
+    "  float k = min(d / uFeather, 1.0);\n"
+    "  return k * k * (3.0 - 2.0 * k);\n"
+    "}\n"
+    "vec4 fetch(vec4 r, vec2 f) {\n"
+    "  vec2 c = vec2(mix(r.x, r.y, f.x), mix(r.z, r.w, f.y));\n"
+    "  return texture(uTex, clamp(c, r.xz + uHalfTexel, r.yw - uHalfTexel));\n"
+    "}\n"
     "void main() {\n"
     "  if (uSolid.a > 0.0) {\n"
     "    if (uDisc > 0.5 && length(vUv - 0.5) > 0.5) discard;\n"
@@ -72,8 +92,15 @@ static const char *FS =
     "    return;\n"
     "  }\n"
     "  vec2 t = (uTexMatrix * vec4(vUv, 0.0, 1.0)).xy;\n"
-    "  t = vec2(fovForward(2.0 * t.x - 1.0, uFovX), fovForward(2.0 * t.y - 1.0, uFovY)) * 0.5 + 0.5;\n"
-    "  vec4 c = texture(uTex, vec2(mix(uRect.x, uRect.y, t.x), mix(uRect.z, uRect.w, t.y)));\n"
+    "  vec2 f = vec2(fovForward(2.0 * t.x - 1.0, uFovX), fovForward(2.0 * t.y - 1.0, uFovY)) * 0.5 + 0.5;\n"
+    "  vec4 c = fetch(uRect, f);\n"
+    // The inset over the periphery's centre: same pose, a window of the
+    // eye's field, so its coordinates are the eye's, linearly.
+    "  if (uInsetRect.y > uInsetRect.x) {\n"
+    "    vec2 s = (t - uInsetWin.xz) / (uInsetWin.yw - uInsetWin.xz);\n"
+    "    float w = insetWeight(s);\n"
+    "    if (w > 0.0) c = mix(c, fetch(uInsetRect, s), w);\n"
+    "  }\n"
     // The picture is sRGB-encoded (the stream's VUI says transfer 13) and
     // the swapchain is GL_SRGB8_ALPHA8: the store encodes, so the shader
     // hands it linear light by the exact sRGB curve (the piecewise
@@ -147,6 +174,10 @@ int gl_init(void) {
     g_fov_y = glGetUniformLocation(g_program, "uFovY");
     g_solid = glGetUniformLocation(g_program, "uSolid");
     g_disc = glGetUniformLocation(g_program, "uDisc");
+    g_inset_rect = glGetUniformLocation(g_program, "uInsetRect");
+    g_inset_win = glGetUniformLocation(g_program, "uInsetWin");
+    g_feather = glGetUniformLocation(g_program, "uFeather");
+    g_half_texel = glGetUniformLocation(g_program, "uHalfTexel");
 
     // the quad: corners and [0,1] uv
     static const float verts[] = {
@@ -187,15 +218,33 @@ EGLContext gl_context(void) { return g_context; }
 GLuint gl_texture(void) { return g_external; }
 void gl_use_program(void) { glUseProgram(g_program); }
 
+/// The picture's sampling: the eye's rect (u0 u1 v0 v1 of the picture),
+/// the eye's inset over it when it has one, and half a texel of the
+/// `pic_w` x `pic_h` picture to keep samples inside their rects.
+static void set_picture(const float rect[4], const struct eye_inset *inset, unsigned pic_w,
+                        unsigned pic_h) {
+    glUniform4f(g_rect, rect[0], rect[1], rect[2], rect[3]);
+    if (inset && inset->on) {
+        glUniform4f(g_inset_rect, inset->rect[0], inset->rect[1], inset->rect[2], inset->rect[3]);
+        glUniform4f(g_inset_win, inset->win[0], inset->win[1], inset->win[2], inset->win[3]);
+        glUniform1f(g_feather, inset->feather);
+    } else {
+        glUniform4f(g_inset_rect, 0, 0, 0, 0);
+    }
+    glUniform2f(g_half_texel, pic_w ? 0.5f / (float)pic_w : 0.0f, pic_h ? 0.5f / (float)pic_h : 0.0f);
+}
+
 /// One eye's pass into `viewport`: the screen quad through this view's
-/// projection, sampling `half` (0 or 0.5) of the frame. `size` is the
-/// swapchain image's.
+/// projection, sampling `rect` (u0 u1 v0 v1) of the `pic_w` x `pic_h`
+/// frame with `inset` over it (NULL: none). `size` is the swapchain
+/// image's.
 void gl_draw_eye(const int32_t viewport[4], const float pos[3],
                  const float quat[4], const float fov[4], float near_z,
                  float far_z, const float screen_pos[3],
                  const float screen_quat[4], float width, float height,
-                 float half, const float tex_matrix[16],
-                 const struct fov_axis warp[2]) {
+                 const float rect[4], unsigned pic_w, unsigned pic_h,
+                 const float tex_matrix[16], const struct fov_axis warp[2],
+                 const struct eye_inset *inset) {
     glViewport(viewport[0], viewport[1], (GLsizei)viewport[2], (GLsizei)viewport[3]);
 
     mat4 mvp, identity;
@@ -206,7 +255,7 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
     glUniformMatrix4fv(g_mvp, 1, GL_FALSE, mvp);
     glUniformMatrix4fv(g_model, 1, GL_FALSE, identity);
     glUniformMatrix4fv(g_tex, 1, GL_FALSE, tex_matrix);
-    glUniform4f(g_rect, half, half + 0.5f, 0.0f, 1.0f);
+    set_picture(rect, inset, pic_w, pic_h);
     glUniform4f(g_fov_x, warp[0].scale, warp[0].centre, warp[0].edge, warp[0].ramp);
     glUniform4f(g_fov_y, warp[1].scale, warp[1].centre, warp[1].edge, warp[1].ramp);
     glUniform4f(g_solid, 0, 0, 0, 0);
@@ -217,10 +266,11 @@ void gl_draw_eye(const int32_t viewport[4], const float pos[3],
 /// picture, y from the top) filled into `viewport` of the bound
 /// framebuffer. No quad in the world: a full-viewport quad, the rect's
 /// texels one to one (scaled) into the eye's swapchain image, un-warped
-/// by `fov` (x, y: the record's foveation, record_fov_axis).
+/// by `fov` (x, y: the record's foveation, record_fov_axis), with the
+/// eye's `inset` laid over its centre (NULL: none).
 void gl_blit_eye(const int32_t viewport[4], const uint16_t rect[4],
                  unsigned pic_w, unsigned pic_h, const float tex_matrix[16],
-                 const struct fov_axis fov[2]) {
+                 const struct fov_axis fov[2], const struct eye_inset *inset) {
     glViewport(viewport[0], viewport[1], (GLsizei)viewport[2], (GLsizei)viewport[3]);
     mat4 mvp, model;
     mat_identity(mvp);
@@ -234,8 +284,8 @@ void gl_blit_eye(const int32_t viewport[4], const uint16_t rect[4],
     // so the sampler's t.y is 0 at the picture's top row: v0 is the rect's
     // top edge
     float w = (float)pic_w, h = (float)pic_h;
-    glUniform4f(g_rect, rect[0] / w, (rect[0] + rect[2]) / w, rect[1] / h,
-                (rect[1] + rect[3]) / h);
+    float uv[4] = {rect[0] / w, (rect[0] + rect[2]) / w, rect[1] / h, (rect[1] + rect[3]) / h};
+    set_picture(uv, inset, pic_w, pic_h);
     glUniform4f(g_fov_x, fov[0].scale, fov[0].centre, fov[0].edge, fov[0].ramp);
     glUniform4f(g_fov_y, fov[1].scale, fov[1].centre, fov[1].edge, fov[1].ramp);
     glUniform4f(g_solid, 0, 0, 0, 0);

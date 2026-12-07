@@ -1380,6 +1380,28 @@ impl State {
             .game_variants(&session)
             .map_err(|_| FetchError::Busy)
     }
+    /// The first signed-in account's Live map variants
+    /// ([`crate::Hle::my_map_variants`]). Never waits.
+    pub fn map_variants(
+        &self,
+    ) -> std::result::Result<crate::client::Pending, crate::game_variants::FetchError> {
+        use crate::game_variants::FetchError;
+        let service = self.service.as_ref().ok_or(FetchError::Offline)?;
+        let session = self.session().ok_or(FetchError::NotSignedIn)?;
+        service.map_variants(&session).map_err(|_| FetchError::Busy)
+    }
+    /// One map variant's document ([`crate::Hle::fetch_map_variant`]). Never waits.
+    pub fn map_variant_doc(
+        &self,
+        id: &str,
+    ) -> std::result::Result<crate::client::Pending, crate::game_variants::FetchError> {
+        use crate::game_variants::FetchError;
+        let service = self.service.as_ref().ok_or(FetchError::Offline)?;
+        let session = self.session().ok_or(FetchError::NotSignedIn)?;
+        service
+            .map_variant_doc(&session, id.to_owned())
+            .map_err(|_| FetchError::Busy)
+    }
     pub fn read_presence(&self) -> Option<crate::client::Pending> {
         let service = self.service.as_ref()?;
         let session = self.session()?;

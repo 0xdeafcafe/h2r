@@ -102,10 +102,10 @@ impl Codec {
 
 /// The SEI payload's 16-byte UUID: "h2recomp-render" and a version byte
 /// ([`VERSION`]).
-pub const UUID: [u8; 16] = *b"h2recomp-render\x04";
+pub const UUID: [u8; 16] = *b"h2recomp-render\x05";
 
 /// The body's version byte; a reader takes this version only.
-pub const VERSION: u8 = 4;
+pub const VERSION: u8 = 5;
 
 /// The flags word's bit 0: the HUD is on its own layer in this frame, and
 /// its pixels are the unit's second SEI ([`crate::head_eyes::hud_tiles`]).
@@ -115,7 +115,7 @@ pub const FLAG_HUD: u16 = 1;
 pub const FLAG_MAIN_MENU: u16 = 1 << 1;
 
 /// The fixed body's length in bytes.
-pub const BODY_LEN: usize = 188;
+pub const BODY_LEN: usize = 240;
 
 /// A rigid pose in the LOCAL space: metres and a unit quaternion (x, y,
 /// z, w).
@@ -170,6 +170,19 @@ pub struct Rect {
     pub h: u16,
 }
 
+/// The centre insets of an inset frame (inset foveation,
+/// docs/extensions/game/vr-head-look.md "Inset foveation"): each eye's
+/// inset rectangle in the picture (sent one to one), the window it was
+/// drawn through (OpenXR angles, radians: left, right, up, down; the same
+/// pose as the eye's), and the band it blends into the eye over, a
+/// fraction of its half-width in from its edge.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct InsetRecord {
+    pub rects: [Rect; 2],
+    pub fovs: [[f32; 4]; 2],
+    pub feather: f32,
+}
+
 /// One frame's render record.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct RenderRecord {
@@ -185,6 +198,9 @@ pub struct RenderRecord {
     /// each eye's rect with it ([`gfx::foveation`]; `NONE` is a plain
     /// picture).
     pub foveation: gfx::foveation::Foveation,
+    /// The insets laid over each eye's centre; `None` for a frame of the
+    /// eyes alone.
+    pub inset: Option<InsetRecord>,
 }
 
 fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
@@ -197,7 +213,7 @@ fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
 ///
 /// | offset | field |
 /// |---|---|
-/// | 0 | version u8 (4), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer, bit 1: immersive main menu) |
+/// | 0 | version u8 (5), mode u8 (0 floating, 1 immersive), flags u16 (bit 0: HUD layer, bit 1: immersive main menu) |
 /// | 4 | epoch u32 |
 /// | 8 | frame id u64 |
 /// | 16 | pose id u64 |
@@ -207,6 +223,9 @@ fn put_pose(out: &mut Vec<u8>, pose: &Pose) {
 /// | 148 | per eye rect: x y w h, 4 x u16 (8 each) |
 /// | 164 | foveation: scale x, scale y, centre, edge ratio, 4 x f32 ([`gfx::foveation::Foveation`]) |
 /// | 180 | HUD layer quad: field of view across (degrees) and distance ahead of the head (metres), 2 x f32 (`hud.layer_fov_deg`, `hud.layer_distance_m` of [`vr_tuning`]); the encoder reads the tuning in force |
+/// | 188 | per eye inset rect: x y w h, 4 x u16 (8 each); all zero: no inset ([`InsetRecord`]) |
+/// | 204 | per eye inset fov: left right up down, 4 x f32 (16 each) |
+/// | 236 | inset feather f32 |
 pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
     let mut out = Vec::with_capacity(BODY_LEN);
     out.push(VERSION);
@@ -236,6 +255,15 @@ pub fn encode_body(record: &RenderRecord) -> Vec<u8> {
     }
     let hud = vr_tuning::get().hud;
     for v in [hud.layer_fov_deg, hud.layer_distance_m] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    let inset = record.inset.unwrap_or_default();
+    for rect in &inset.rects {
+        for v in [rect.x, rect.y, rect.w, rect.h] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    for v in inset.fovs.iter().flatten().chain([&inset.feather]) {
         out.extend_from_slice(&v.to_le_bytes());
     }
     debug_assert_eq!(out.len(), BODY_LEN);
@@ -300,6 +328,16 @@ pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
         };
     }
     let foveation = gfx::foveation::Foveation { scale: [r.f32(), r.f32()], centre: r.f32(), edge_ratio: r.f32() };
+    let _hud_quad = [r.f32(), r.f32()];
+    let mut inset = InsetRecord::default();
+    for rect in &mut inset.rects {
+        *rect = Rect { x: r.u16(), y: r.u16(), w: r.u16(), h: r.u16() };
+    }
+    for fov in &mut inset.fovs {
+        *fov = [r.f32(), r.f32(), r.f32(), r.f32()];
+    }
+    inset.feather = r.f32();
+    let inset = (inset.rects[0].w > 0).then_some(inset);
     Some(RenderRecord {
         frame_id,
         mode,
@@ -314,6 +352,7 @@ pub fn decode_body(body: &[u8]) -> Option<RenderRecord> {
         hud: flags & FLAG_HUD != 0,
         main_menu: flags & FLAG_MAIN_MENU != 0,
         foveation,
+        inset,
     })
 }
 
@@ -457,6 +496,11 @@ pub mod tests {
             hud: true,
             main_menu: false,
             foveation: gfx::foveation::Foveation { scale: [1.4, 1.39], centre: 0.4, edge_ratio: 4.0 },
+            inset: Some(InsetRecord {
+                rects: [Rect { x: 3840, y: 0, w: 752, h: 752 }, Rect { x: 3840, y: 752, w: 752, h: 752 }],
+                fovs: [[-0.35, 0.35, 0.34, -0.36], [-0.33, 0.35, 0.34, -0.36]],
+                feather: 0.15,
+            }),
         }
     }
 
@@ -545,11 +589,29 @@ pub mod tests {
         }
     }
 
+    /// The insets ride at body offset 188: two rects, two fovs, the
+    /// feather; a record with none writes zeros and reads back `None`.
+    #[test]
+    fn the_inset_round_trips_through_the_sei() {
+        let record = sample();
+        let body = encode_body(&record);
+        let u16_at = |at: usize| u16::from_le_bytes(body[at..at + 2].try_into().unwrap());
+        let f32_at = |at: usize| f32::from_le_bytes(body[at..at + 4].try_into().unwrap());
+        assert_eq!([u16_at(188), u16_at(190), u16_at(192), u16_at(194)], [3840, 0, 752, 752]);
+        assert_eq!([u16_at(196), u16_at(198)], [3840, 752]);
+        assert_eq!([f32_at(204), f32_at(220), f32_at(236)], [-0.35, -0.33, 0.15]);
+        let back = parse_sei(&encode_sei(&record, Codec::Hevc), Codec::Hevc).expect("parses");
+        assert_eq!(back.inset, record.inset);
+        let plain = RenderRecord { inset: None, ..record };
+        assert!(encode_body(&plain)[188..].iter().all(|&b| b == 0));
+        assert_eq!(parse_sei(&encode_sei(&plain, Codec::Hevc), Codec::Hevc).unwrap().inset, None);
+    }
+
     #[test]
     fn the_hud_flag_is_bit_zero_of_the_flags_word() {
         let mut record = sample();
         let body = encode_body(&record);
-        assert_eq!(body[0], 4);
+        assert_eq!(body[0], 5);
         assert_eq!(body[2..4], [1, 0]);
         record.hud = false;
         assert_eq!(encode_body(&record)[2..4], [0, 0]);
@@ -557,8 +619,8 @@ pub mod tests {
         old[0] = 2;
         assert_eq!(decode_body(&old), None, "another version is not read");
         let mut sei = encode_sei(&sample(), Codec::Hevc);
-        assert_eq!(sei[6..9], [5, 0xcc, 0x68], "payload type 5, then its size and the UUID");
-        sei[8 + 15] = 2; // another UUID version
+        assert_eq!(sei[6..10], [5, 255, 1, 0x68], "payload type 5, then its size (255 + 1) and the UUID");
+        sei[9 + 15] = 2; // another UUID version
         assert_eq!(parse_sei(&sei, Codec::Hevc), None);
     }
 
@@ -577,10 +639,10 @@ pub mod tests {
         // An H.264 SEI is not an HEVC one: the header means another type.
         assert_eq!(parse_sei(&encode_sei(&sample(), Codec::H264), Codec::Hevc), None);
         let mut sei = encode_sei(&sample(), Codec::Hevc);
-        sei[8] ^= 0xff; // inside the UUID
+        sei[9] ^= 0xff; // inside the UUID
         assert_eq!(parse_sei(&sei, Codec::Hevc), None);
         let mut body = encode_body(&sample());
-        body[0] = 5;
+        body[0] = 6;
         assert_eq!(decode_body(&body), None);
         assert_eq!(decode_body(&body[..10]), None);
     }

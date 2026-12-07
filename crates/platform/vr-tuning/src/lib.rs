@@ -246,6 +246,26 @@ impl VrTuning {
         if !self.stream.overscan_deg.is_finite() || !(0.0..=Stream::MAX_OVERSCAN_DEG).contains(&self.stream.overscan_deg) {
             return Err(format!("stream.overscan_deg must be in 0..{}, not {}", Stream::MAX_OVERSCAN_DEG, self.stream.overscan_deg));
         }
+        let st = &self.stream;
+        if !st.inset_deg.is_finite() || !(Stream::MIN_INSET_DEG..=Stream::MAX_INSET_DEG).contains(&st.inset_deg) {
+            return Err(format!("stream.inset_deg must be in {}..{}, not {}", Stream::MIN_INSET_DEG, Stream::MAX_INSET_DEG, st.inset_deg));
+        }
+        for (name, v) in [("inset_ppd", st.inset_ppd), ("periphery_ppd", st.periphery_ppd)] {
+            if !v.is_finite() || !(Stream::MIN_PPD..=Stream::MAX_PPD).contains(&v) {
+                return Err(format!("stream.{name} must be in {}..{}, not {v}", Stream::MIN_PPD, Stream::MAX_PPD));
+            }
+        }
+        if !(Stream::MIN_RENDER_SCALE..=Stream::MAX_RENDER_SCALE).contains(&st.periphery_scale) {
+            return Err(format!(
+                "stream.periphery_scale must be in {}..{}, not {}",
+                Stream::MIN_RENDER_SCALE,
+                Stream::MAX_RENDER_SCALE,
+                st.periphery_scale
+            ));
+        }
+        if !st.inset_feather.is_finite() || !(0.0..=Stream::MAX_INSET_FEATHER).contains(&st.inset_feather) {
+            return Err(format!("stream.inset_feather must be in 0..{}, not {}", Stream::MAX_INSET_FEATHER, st.inset_feather));
+        }
         for (axis, name) in ["width", "height"].into_iter().enumerate() {
             let cap = self.stream.eye_cap[axis];
             if !(Stream::MIN_EYE_CAP[axis]..=Stream::MAX_EYE_CAP[axis]).contains(&cap) {
@@ -292,6 +312,30 @@ pub struct Stream {
     /// aspect kept. The two eyes side by side are twice the width, which
     /// the headset's decoder must take (`codec.c`'s `MAX_W`).
     pub eye_cap: [u32; 2],
+    /// How each eye is drawn for the stream ([`Foveation`]): one wide view
+    /// warped to the encoded size, or a wide periphery and a sharp centre
+    /// inset packed into one frame (docs/extensions/game/vr-head-look.md,
+    /// "Inset foveation"). `render_scale` and `eye_cap` size `warp`; the
+    /// `inset_*` and `periphery_*` values size `inset`.
+    pub foveation: Foveation,
+    /// The centre inset's field of view, degrees across and up, centred on
+    /// the eye's forward axis and kept inside the headset's own field.
+    pub inset_deg: f32,
+    /// The inset's sharpness at its centre, pixels a degree, at the
+    /// default VR Resolution (125); the row scales it.
+    pub inset_ppd: f32,
+    /// The periphery's sharpness where the inset ends (the least sharp
+    /// part of the periphery that shows), pixels a degree, at the default
+    /// VR Resolution; the row scales it. The planar view is sharper
+    /// further out.
+    pub periphery_ppd: f32,
+    /// The periphery's drawn pixels over encoded pixels on each axis: the
+    /// stock warp (`gfx::foveation`) squeezes its edges, which need no
+    /// more than the centre. 1 sends it unwarped.
+    pub periphery_scale: f32,
+    /// The band over which the inset blends into the periphery, a fraction
+    /// of the inset's half-width in from its edge.
+    pub inset_feather: f32,
     /// Encode the eye stream as HEVC Main10 (P010 from the GPU pass),
     /// which the headset decodes to a 10-bit surface: the foveation warp's
     /// smooth ramps (dark scenes, sky) keep four times the steps 8-bit
@@ -300,6 +344,21 @@ pub struct Stream {
     /// (`ship/platform/quest/README.md`). Switching it live restarts the
     /// encoder, whose first picture is a key.
     pub ten_bit: bool,
+}
+
+/// How the stream's eyes are drawn (`stream.foveation`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Foveation {
+    /// One wide planar view per eye at the centre's density, squeezed to
+    /// the encoded size by the separable warp (`stream.render_scale`).
+    Warp,
+    /// Two views per eye from the same pose: the periphery (the whole
+    /// field and margin, low density, warped) and the centre inset (high
+    /// density, sent one to one); the headset lays the inset over the
+    /// periphery's centre with a feathered edge.
+    #[default]
+    Inset,
 }
 
 impl Stream {
@@ -317,11 +376,31 @@ impl Stream {
     /// level 6.2's 35.65 million luma samples (`codec.c`).
     pub const MIN_EYE_CAP: [u32; 2] = [256, 256];
     pub const MAX_EYE_CAP: [u32; 2] = [3276, 3440];
+    /// The inset's field of view bounds, degrees.
+    pub const MIN_INSET_DEG: f32 = 10.0;
+    pub const MAX_INSET_DEG: f32 = 90.0;
+    /// Pixel density bounds for the inset and the periphery, pixels a
+    /// degree.
+    pub const MIN_PPD: f32 = 2.0;
+    pub const MAX_PPD: f32 = 40.0;
+    /// The feather's largest value, a fraction of the inset's half-width.
+    pub const MAX_INSET_FEATHER: f32 = 0.5;
 }
 
 impl Default for Stream {
     fn default() -> Self {
-        Self { render_scale: 1.4, overscan_deg: 12.0, eye_cap: [2064, 2304], ten_bit: true }
+        Self {
+            render_scale: 1.4,
+            overscan_deg: 20.0,
+            eye_cap: [2064, 2304],
+            foveation: Foveation::Inset,
+            inset_deg: 40.0,
+            inset_ppd: 18.0,
+            periphery_ppd: 8.0,
+            periphery_scale: 1.8,
+            inset_feather: 0.15,
+            ten_bit: true,
+        }
     }
 }
 
@@ -1154,7 +1233,7 @@ mod tests {
     #[test]
     fn the_stream_margin_and_encoded_size_are_tuning_values_with_bounds() {
         let d = Stream::default();
-        assert_eq!((d.overscan_deg, d.eye_cap), (12.0, [2064, 2304]));
+        assert_eq!((d.overscan_deg, d.eye_cap), (20.0, [2064, 2304]));
         let t = VrTuning::parse("stream:\n  overscan_deg: 8\n  eye_cap: [1200, 1400]\n").unwrap();
         assert_eq!((t.stream.overscan_deg, t.stream.eye_cap), (8.0, [1200, 1400]));
         for bad in ["-1", "31", ".nan"] {
@@ -1164,6 +1243,28 @@ mod tests {
         for bad in ["[100, 1400]", "[3300, 1400]", "[1200, 3500]"] {
             let e = VrTuning::parse(&format!("stream:\n  eye_cap: {bad}\n")).unwrap_err();
             assert!(e.contains("stream.eye_cap"), "{bad}: {e}");
+        }
+    }
+
+    #[test]
+    fn the_stream_foveation_is_inset_by_default_and_warp_stays_a_choice() {
+        let d = Stream::default();
+        assert_eq!(d.foveation, Foveation::Inset);
+        assert_eq!((d.inset_deg, d.inset_ppd, d.periphery_ppd, d.periphery_scale, d.inset_feather), (40.0, 18.0, 8.0, 1.8, 0.15));
+        let t = VrTuning::parse("stream:\n  foveation: warp\n  inset_deg: 30\n  inset_ppd: 22\n").unwrap();
+        assert_eq!((t.stream.foveation, t.stream.inset_deg, t.stream.inset_ppd), (Foveation::Warp, 30.0, 22.0));
+        assert!(VrTuning::parse("stream:\n  foveation: radial\n").is_err());
+        for (key, bad) in [
+            ("inset_deg", "5"),
+            ("inset_deg", "95"),
+            ("inset_ppd", "1"),
+            ("periphery_ppd", "41"),
+            ("periphery_scale", "1.9"),
+            ("inset_feather", "0.6"),
+            ("inset_feather", ".nan"),
+        ] {
+            let e = VrTuning::parse(&format!("stream:\n  {key}: {bad}\n")).unwrap_err();
+            assert!(e.contains(&format!("stream.{key}")), "{key} {bad}: {e}");
         }
     }
 

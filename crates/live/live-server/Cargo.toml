@@ -20,6 +20,9 @@ variants = { path = "../../formats/variants" }
 # The built-in Firefight wave sets a mode-1 hopper entry names by hash
 # prefix (docs/formats/firefight/firefight.md, "Live"). Pure Rust, no I/O.
 firefight = { path = "../../formats/firefight" }
+# Published Forge map variants: the document's validator and tier check
+# (docs/live/live-server/api/live-api.md "Map variants"). Pure Rust, no I/O.
+forge-doc.workspace = true
 anyhow.workspace = true
 serde = { workspace = true, features = ["rc"] }
 serde_json = { workspace = true, features = ["raw_value"] }

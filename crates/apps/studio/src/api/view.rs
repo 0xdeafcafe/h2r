@@ -358,6 +358,45 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
     Ok(reply)
 }
 
+/// The Forge window's **Preview**: `view.snapshot` of the World camera, as
+/// a PNG of at most [`live_proto::map_variants::MAX_PREVIEW`] bytes (the
+/// picture is drawn smaller until it fits). The renderer is made on the
+/// first and kept for the next. Returns where the picture is.
+pub(crate) fn preview_picture(app: &mut App) -> Result<PathBuf, String> {
+    use live_proto::map_variants::MAX_PREVIEW;
+    thread_local! {
+        static GPU: std::cell::RefCell<Option<Gpu>> = const { std::cell::RefCell::new(None) };
+    }
+    let out = studio_proto::output_dir()
+        .join("forge-preview")
+        .join(format!("{}.png", app.loaded_map().unwrap_or("map")));
+    let gpu = match GPU.with(|g| g.borrow_mut().take()) {
+        Some(g) => g,
+        None => Gpu::new().map_err(|e| format!("No renderer here: {e:#}"))?,
+    };
+    let mut result = Err("The view's picture is over the preview's size".to_owned());
+    for size in [[960, 540], [640, 360], [480, 270], [320, 180]] {
+        let params = json!({"size": size, "out": out.display().to_string()});
+        if let Err(e) = snapshot(&gpu, app, &P(&params)) {
+            result = Err(e.message);
+            break;
+        }
+        match std::fs::metadata(&out) {
+            Ok(m) if m.len() as usize <= MAX_PREVIEW => {
+                result = Ok(out.clone());
+                break;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                result = Err(format!("{}: {e}", out.display()));
+                break;
+            }
+        }
+    }
+    GPU.with(|g| *g.borrow_mut() = Some(gpu));
+    result
+}
+
 /// `size` of `p` (`[w, h]` of 1..8192), else `default`.
 pub(super) fn size_param(p: &P, default: [u32; 2]) -> Result<[u32; 2], agent_proto::RpcError> {
     let Some(v) = p.get("size") else {

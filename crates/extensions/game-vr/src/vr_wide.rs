@@ -291,6 +291,7 @@ mod tests {
             generation: 1,
             overscan_degrees: 0.0,
             received_at: now,
+            inset: None,
         };
         let id = frame_scene::SceneId { map_epoch: 1, frame: 1, tick: 1 };
         wf::on_scene_begin(id);

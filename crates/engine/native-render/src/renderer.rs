@@ -51,6 +51,13 @@ pub struct Renderer {
     /// The scratch targets a headset scope's zoomed walk draws on
     /// (`frame_graph::walk_eyes`), made when a zoomed view first draws.
     scope: Option<Targets>,
+    /// Each eye's centre inset's targets (inset foveation,
+    /// `crate::immersive::InsetViews`), made when an inset draw first runs
+    /// and freed when a draw has none.
+    insets: Option<[Targets; 2]>,
+    /// The last draw drew the insets: the stream composes them beside the
+    /// eyes ([`Self::compose_eyes`]).
+    eyes_inset: bool,
     /// Draws since the last stereo one: the eyes' targets and the scope's
     /// are freed after [`EYES_GRACE_DRAWS`].
     flat_draws: u64,
@@ -162,6 +169,8 @@ impl Renderer {
             #[cfg(not(target_arch = "wasm32"))]
             hud_reader: None,
             scope: None,
+            insets: None,
+            eyes_inset: false,
             options,
             uploads: gfx::ring::UploadPool::default(),
             blitter,
@@ -220,6 +229,7 @@ impl Renderer {
         if self.flat_draws > EYES_GRACE_DRAWS && (self.eyes.is_some() || self.scope.is_some()) {
             self.eyes = None;
             self.scope = None;
+            self.insets = None;
         }
     }
 
@@ -230,7 +240,8 @@ impl Renderer {
         let sets = [Some(&self.targets), self.scope.as_ref()]
             .into_iter()
             .flatten()
-            .chain(self.eyes.iter().flatten());
+            .chain(self.eyes.iter().flatten())
+            .chain(self.insets.iter().flatten());
         for set in sets {
             set.add_stats(&mut table);
             table.entry("sets").or_default().count += 1;
@@ -247,6 +258,12 @@ impl Renderer {
             let scale = eye_scale(output, self.eye_draw.map(|draw| draw.sample.extent));
             for eye in eyes {
                 eye.set_scale(scale);
+            }
+        }
+        if let Some(insets) = &mut self.insets {
+            let scale = eye_scale(output, self.eye_draw.and_then(|draw| draw.sample.inset).map(|inset| inset.extent));
+            for inset in insets {
+                inset.set_scale(scale);
             }
         }
         self.scope = None;
@@ -336,8 +353,26 @@ impl Renderer {
                 eye.set_scale(scale);
             }
             self.flat_draws = 0;
+            // Inset foveation: each eye's centre is drawn again on targets
+            // of the inset's own size (`frame_graph::walk_insets`).
+            let inset = draw.and_then(|draw| draw.sample.inset).filter(|_| pose.is_some());
+            let insets = match inset {
+                Some(inset) => {
+                    let scale = crate::immersive::eye_scale(inset.extent);
+                    let targets = self.insets.get_or_insert_with(|| [Targets::new(scale), Targets::new(scale)]);
+                    for target in targets.iter_mut() {
+                        target.set_scale(scale);
+                    }
+                    Some((targets, inset.fovs))
+                }
+                None => {
+                    self.insets = None;
+                    None
+                }
+            };
+            self.eyes_inset = insets.is_some();
             let mut scope = frame_graph::ScopeGear { targets: &mut self.scope, blitter: &mut self.blitter };
-            let walked = frame_graph::walk_eyes(&gpu, eyes, &mut scope, f, &cameras, self.options, pose.as_ref(), gfx::timing::Source::Display);
+            let walked = frame_graph::walk_eyes(&gpu, eyes, &mut scope, f, &cameras, self.options, pose.as_ref(), insets, gfx::timing::Source::Display);
             // The ticket goes back once the GPU has finished the walk.
             if let Some(ticket) = eye_ticket {
                 gpu.queue.on_submitted_work_done(move || drop(ticket));
@@ -358,7 +393,9 @@ impl Renderer {
             if self.flat_draws > EYES_GRACE_DRAWS && (self.eyes.is_some() || self.scope.is_some()) {
                 self.eyes = None;
                 self.scope = None;
+                self.insets = None;
             }
+            self.eyes_inset = false;
             let walked = frame_graph::walk(&gpu, &mut self.targets, f, &cameras, self.options, gfx::timing::Source::Display);
             self.targets.end_draw();
             walked
@@ -452,19 +489,43 @@ impl Renderer {
         self.eyes_immersive && self.eyes.is_some()
     }
 
+    /// Each eye's inset as drawn, when the last draw drew insets (inset
+    /// foveation); zero otherwise.
+    fn inset_size(&mut self) -> (u32, u32) {
+        if !self.eyes_inset {
+            return (0, 0);
+        }
+        let device = &self.ctx.device;
+        self.insets
+            .as_mut()
+            .and_then(|insets| insets[0].get(device, TargetRef::SceneColour))
+            .map_or((0, 0), |t| t.size)
+    }
+
     /// Composes the headset's two eye targets side by side into the
     /// stream texture (left eye at x = 0, right at x = eye width, each
     /// 1:1) and submits the blits; the texture's size, `(2 * eye_w,
-    /// eye_h)`. `None` unless the last draw was the immersive one.
+    /// eye_h)`. With insets drawn the texture is the inset atlas
+    /// (`gfx::foveation::Warp`): the two insets in a column right of the
+    /// eyes, the left's on top. `None` unless the last draw was the
+    /// immersive one.
     fn compose_eyes(&mut self) -> Option<(u32, u32)> {
         if !self.eyes_immersive {
             return None;
         }
+        let inset = self.inset_size();
         let eyes = self.eyes.as_mut()?;
         let left = eyes[0].get(&self.ctx.device, TargetRef::SceneColour)?;
         let right = eyes[1].get(&self.ctx.device, TargetRef::SceneColour)?;
         let (w, h) = left.size;
-        let size = (w * 2, h);
+        let size = gfx::foveation::Warp::with_inset((w, h), (w, h), inset).src_size();
+        let insets = match (self.insets.as_mut(), inset.0 > 0) {
+            (Some(insets), true) => {
+                let [a, b] = insets;
+                a.get(&self.ctx.device, TargetRef::SceneColour).zip(b.get(&self.ctx.device, TargetRef::SceneColour))
+            }
+            _ => None,
+        };
         if self.stream.as_ref().is_none_or(|t| (t.width(), t.height()) != size) {
             self.stream = Some(self.ctx.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("eye stream"),
@@ -486,6 +547,16 @@ impl Renderer {
                 ..Default::default()
             };
             self.blitter.blit(&self.ctx, &mut encoder, &eye.view, &view, gfx::presenter::SINK_FORMAT, opts);
+        }
+        if let Some((a, b)) = &insets {
+            for (target, y) in [(a, 0), (b, inset.1)] {
+                let opts = gfx::blit::BlitOptions {
+                    force_opaque: true,
+                    dst_rect: Some([2 * w, y, inset.0, inset.1]),
+                    ..Default::default()
+                };
+                self.blitter.blit(&self.ctx, &mut encoder, &target.view, &view, gfx::presenter::SINK_FORMAT, opts);
+            }
         }
         self.ctx.queue.submit([encoder.finish()]);
         Some(size)
@@ -548,8 +619,9 @@ impl Renderer {
         };
         // The NV12 pass also squeezes the drawn eyes to the stream's eye
         // (foveated encoding, `gfx::foveation`); RGBA rows stay as drawn.
-        let eye = (size.0 / 2, size.1);
-        let warp = self.eye_draw.map_or_else(|| gfx::foveation::Warp::none(size), |d| crate::immersive::stream_warp(&d.sample, eye));
+        let inset = self.inset_size();
+        let eye = self.eyes.as_mut().and_then(|eyes| eyes[0].get(&self.ctx.device, TargetRef::SceneColour)).map_or((size.0 / 2, size.1), |t| t.size);
+        let warp = self.eye_draw.map_or_else(|| gfx::foveation::Warp::none(size), |d| crate::immersive::stream_warp(&d.sample, eye, inset));
         let format = if want.planar_depth().is_some() && gfx::nv12::Nv12Pass::supports(warp.out_size()) && warp.out_size().1 % 2 == 0 {
             want
         } else {
@@ -561,6 +633,7 @@ impl Renderer {
         let pose_tag = drawn.map_or(0, |d| d.sample.local_pose.id);
         if let Some(d) = drawn.as_mut() {
             d.warped = format.planar_depth().is_some().then_some(warp.foveation);
+            d.layout = Some(warp);
         }
         let read_size = if format.planar_depth().is_some() { warp.out_size() } else { size };
         // A frame with the HUD on its layer reads the layer's target too,
@@ -691,11 +764,12 @@ mod tests {
         };
         let now = std::time::Instant::now();
         let queued = Drawn {
-            sample: Sample { draw_pose: pose, local_pose: pose, extent: (1200, 1600), encoded: (1200, 1600), generation: 4, overscan_degrees: 9.0, received_at: now },
+            sample: Sample { draw_pose: pose, local_pose: pose, extent: (1200, 1600), encoded: (1200, 1600), generation: 4, overscan_degrees: 9.0, received_at: now, inset: None },
             at: now,
             cinematic: true,
             main_menu: false,
             warped: None,
+            layout: None,
         };
         let (send, receive) = std::sync::mpsc::channel();
         let join = std::sync::Mutex::new(Join {
