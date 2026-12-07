@@ -23,8 +23,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, RwLock};
 
 use bytemuck::{Pod, Zeroable};
-use content::lightmap_bundle::Bundle;
-use content::texture_pack::{Curve, Pack};
+use level_packs::lightmap_bundle::Bundle;
+use level_packs::texture_pack::{Curve, Pack};
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use h3_tags::shader::Family;
 

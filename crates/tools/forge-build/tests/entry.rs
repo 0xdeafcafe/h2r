@@ -3,7 +3,7 @@
 //! name is checked by print first (docs/extensions/forge/forge-map-variants.md).
 use std::io::Cursor;
 
-use content::Sha256;
+use content_hash::Sha256;
 use forge_build::{Built, Error, VERSIONS, base_print, build};
 use forge_doc::{
     BlockKind, Edit, Endpoint, EntryOp, F32, FieldWrite, ForgeDoc, MapRef, Op, OpId, Print,

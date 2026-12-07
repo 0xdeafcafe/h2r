@@ -582,7 +582,7 @@ pub(crate) fn served_map_file(
     root: &std::path::Path,
 ) -> std::result::Result<cmd_live::lighting::ServedMap, String> {
     use std::io::Write;
-    let dir = root.join(content::lightmap_bundle::DIRECTORY);
+    let dir = root.join(level_packs::lightmap_bundle::DIRECTORY);
     std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let name: String = map
         .chars()

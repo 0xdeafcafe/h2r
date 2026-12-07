@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use content::Sha256;
+use content_hash::Sha256;
 use content::package::{
     Kind, LOCK_FILE, Lock, MANIFEST_FILE, Manifest, Maps, Package, PackageError,
 };

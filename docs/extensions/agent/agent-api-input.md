@@ -1027,7 +1027,7 @@ Live session), `map`, `weapon` (no such weapon in the map),
 is the one in force) or, as `INVALID_PARAMS`, a contact that is not three finite
 numbers. A refused call changes nothing. The edit is presentation only: the
 shot's ray does not read it ([vr-head-look.md, "Editing the grip live"](../game/vr-head-look.md#editing-the-grip-live)).
-Types in `crates/extensions/agent-proto/src/vr_grip.rs`, the methods in
+Types in `crates/formats/vr-grip/src/lib.rs`, the methods in
 `crates/extensions/game-vr/src/vr_grip.rs`, the table in
 `crates/engine/native-render/src/hand_pose/edit.rs`.
 

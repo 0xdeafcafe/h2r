@@ -27,7 +27,7 @@ use ::game::bot_mark;
 use ::game::campaign_cards::{self, Added, Card, Table};
 use ::game::icons::Icons;
 use content::package::{Item, Kind, Package};
-use content::{Hasher, Sha256};
+use content_hash::{Hasher, Sha256};
 use map::{FourCC, Map};
 use serde::Deserialize;
 

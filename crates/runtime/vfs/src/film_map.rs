@@ -2,7 +2,8 @@
 //! Keep the opened backing alive while the recorder's worker hashes it. This
 //! matters when an editor replaces a map or the selected assets change.
 use crate::{Error, Result, Vfs, sim_store::Store};
-use content::{Hasher, MapId, Sha256};
+use content::{MapId};
+use content_hash::{Hasher, Sha256};
 use std::{
     fs::{self, File},
     io::{Read, Write},

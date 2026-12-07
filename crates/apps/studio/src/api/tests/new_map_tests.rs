@@ -40,7 +40,7 @@ fn maps_custom_lists_the_packages_studio_made() {
             d.join("manifest.toml"),
             format!(
                 "[package]\nformat = 1\nname = \"{dir} title\"\n{extra}\n[base]\nmap = \"{dir}\"\nderived = true\n\n[[patch]]\nfile = \"{dir}.map\"\nsha256 = \"{}\"\n",
-                content::Sha256::of(&body)
+                content_hash::Sha256::of(&body)
             ),
         )
         .unwrap();

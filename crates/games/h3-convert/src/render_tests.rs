@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::io::BufReader;
 
-use content::texture_pack::{Curve, Pack};
+use level_packs::texture_pack::{Curve, Pack};
 use map::TagId;
 use native_render::gpu::Image;
 use h3_render::world::{Camera, EXPOSURE, H3Look, H3World, mean_texel};
@@ -196,7 +196,7 @@ fn disc_guardian_renders_through_the_standard_family() {
     );
     let levels: Vec<_> = lighting.bundle.sh_pages.iter().filter_map(|p| p.mips.first()).collect();
     let m = mean_texel(&levels);
-    say!("bundle mean lit texel: L00 {:?}, irradiance up {:?}", &m[0][..3], content::lightmap_bundle::Sample::Halo3 {
+    say!("bundle mean lit texel: L00 {:?}, irradiance up {:?}", &m[0][..3], level_packs::lightmap_bundle::Sample::Halo3 {
         sh: m.map(|v| [v[0], v[1], v[2]]),
         dominant: [m[0][3], m[1][3], m[2][3]],
     }

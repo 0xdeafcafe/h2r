@@ -7,7 +7,8 @@
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, anyhow, bail};
-use content::{Sha256, store::default_data_root};
+use content::{store::default_data_root};
+use content_hash::Sha256;
 use forge::look::census::{self, Census, Described, MapInfo};
 use map::{CacheType, FourCC, TagId, TagQuery};
 

@@ -1247,7 +1247,7 @@ fn views_json_and_manifest_entries_follow_the_contract() {
         name: "Invented Mod".into(),
         map_id: content::MapId([0xab; 32]),
         base: "teacup".into(),
-        sha256: content::Sha256([0xcd; 32]),
+        sha256: content_hash::Sha256([0xcd; 32]),
         image: None,
     };
     let entry = MapEntry {

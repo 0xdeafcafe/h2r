@@ -28,7 +28,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use content::Sha256;
+use content_hash::Sha256;
 use content::patch::Bps;
 use map::build::{Block, BspField, Fixup, FixupKind, RawId, RawRef, TagSet};
 use map::{FourCC, ResourceFile, TagId};

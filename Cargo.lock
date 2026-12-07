@@ -856,6 +856,7 @@ dependencies = [
  "bots",
  "chrono",
  "content",
+ "content-hash",
  "coop",
  "debug-menu",
  "dsound",
@@ -936,7 +937,7 @@ name = "bots"
 version = "0.1.0"
 dependencies = [
  "background",
- "content",
+ "content-hash",
  "engine",
  "game-markers",
  "guest-layout",
@@ -1315,6 +1316,7 @@ dependencies = [
  "input",
  "ir",
  "kernel",
+ "level-packs",
  "libc",
  "lift",
  "light-bake",
@@ -1543,6 +1545,7 @@ dependencies = [
  "cli-common",
  "cmd",
  "content",
+ "content-hash",
  "frame-types",
  "h1-assets",
  "h1-campaign",
@@ -1555,6 +1558,7 @@ dependencies = [
  "h3-map",
  "h3-tags",
  "hs",
+ "level-packs",
  "libc",
  "map",
  "serde_json",
@@ -1608,6 +1612,7 @@ dependencies = [
  "cmd",
  "cmd-h1",
  "content",
+ "content-hash",
  "flate2",
  "font",
  "forge",
@@ -1619,6 +1624,7 @@ dependencies = [
  "hs",
  "input",
  "kernel",
+ "level-packs",
  "light-bake",
  "live-hle",
  "live-proto",
@@ -1754,18 +1760,28 @@ dependencies = [
 name = "content"
 version = "0.1.0"
 dependencies = [
+ "content-hash",
  "host-dirs",
  "map",
  "png",
  "serde",
  "serde_json",
  "serde_yaml_ng",
- "sha2 0.10.9",
  "thiserror 2.0.21",
  "timeline",
  "toml 0.9.12+spec-1.1.0",
  "zune-core",
  "zune-jpeg",
+]
+
+[[package]]
+name = "content-hash"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1775,6 +1791,7 @@ dependencies = [
  "anyhow",
  "collision-build",
  "content",
+ "content-hash",
  "dev-texture",
  "forge-shapes",
  "gfx",
@@ -2766,6 +2783,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "content",
+ "content-hash",
  "map",
  "serde",
  "serde_json",
@@ -3022,6 +3040,7 @@ name = "firefight"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "rules",
  "serde",
  "serde_json",
@@ -3035,6 +3054,7 @@ dependencies = [
  "anyhow",
  "bots",
  "content",
+ "content-hash",
  "content-kit",
  "firefight",
  "h1-assets",
@@ -3166,6 +3186,7 @@ name = "forge"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "forge-doc",
  "forge-shapes",
  "map",
@@ -3180,6 +3201,7 @@ version = "0.1.0"
 dependencies = [
  "bots",
  "content",
+ "content-hash",
  "content-kit",
  "firefight-kit",
  "forge-doc",
@@ -3196,6 +3218,7 @@ name = "forge-doc"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "firefight",
  "forge-shapes",
  "game-markers",
@@ -3479,6 +3502,7 @@ dependencies = [
  "bots",
  "canvas-fit",
  "content",
+ "content-hash",
  "coop",
  "debug-menu",
  "dsound",
@@ -3612,6 +3636,7 @@ dependencies = [
  "blockout-build",
  "bots",
  "content",
+ "content-hash",
  "engine",
  "film",
  "font",
@@ -3631,6 +3656,7 @@ dependencies = [
  "hud-kit-core",
  "input",
  "kernel",
+ "level-packs",
  "logging",
  "map",
  "mem-watch",
@@ -3664,6 +3690,7 @@ dependencies = [
  "audio",
  "bots",
  "content",
+ "content-hash",
  "engine",
  "film",
  "firefight",
@@ -3743,7 +3770,7 @@ dependencies = [
  "background",
  "bots",
  "chrono",
- "content",
+ "content-hash",
  "debug-menu",
  "engine",
  "film",
@@ -3821,6 +3848,7 @@ dependencies = [
  "sim-bridge",
  "sim-collision",
  "sim-objects",
+ "vr-grip",
  "xr-projection",
 ]
 
@@ -4172,7 +4200,7 @@ version = "0.1.0"
 dependencies = [
  "assets",
  "collision-build",
- "content",
+ "content-hash",
  "frame-types",
  "h1-assets",
  "h1-contract",
@@ -4210,7 +4238,7 @@ name = "h1-objects"
 version = "0.1.0"
 dependencies = [
  "assets",
- "content",
+ "content-hash",
  "font",
  "h1-assets",
  "h1-contract",
@@ -4324,7 +4352,7 @@ name = "h1-view"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "content",
+ "content-hash",
  "editor-core",
  "h1-assets",
  "h1-contract",
@@ -4390,6 +4418,7 @@ dependencies = [
  "audio",
  "cli-common",
  "content",
+ "content-hash",
  "content-kit",
  "editor-core",
  "firefight-kit",
@@ -4475,7 +4504,7 @@ name = "h3-convert"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "content",
+ "content-hash",
  "frame-types",
  "gfx",
  "h1-assets",
@@ -4486,6 +4515,7 @@ dependencies = [
  "h3-map",
  "h3-render",
  "h3-tags",
+ "level-packs",
  "map",
  "mopp",
  "native-render",
@@ -4511,11 +4541,12 @@ name = "h3-render"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "content",
+ "content-hash",
  "frame-scene",
  "frame-types",
  "gfx",
  "h3-tags",
+ "level-packs",
  "logging",
  "map",
  "naga",
@@ -4724,6 +4755,7 @@ name = "host-log"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5539,6 +5571,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
+name = "level-packs"
+version = "0.1.0"
+dependencies = [
+ "content-hash",
+ "serde",
+ "thiserror 2.0.21",
+ "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
 name = "lewton"
 version = "0.10.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5653,7 +5695,9 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "content",
+ "content-hash",
  "gfx",
+ "level-packs",
  "serde",
  "wgpu",
 ]
@@ -5699,6 +5743,7 @@ dependencies = [
  "background",
  "cloud-saves",
  "content",
+ "content-hash",
  "coop",
  "film",
  "flate2",
@@ -5746,6 +5791,7 @@ dependencies = [
  "brotli",
  "chacha20poly1305 0.10.1",
  "content",
+ "content-hash",
  "ed25519-dalek",
  "flate2",
  "getrandom 0.2.17",
@@ -5782,6 +5828,7 @@ dependencies = [
  "brotli",
  "bytes",
  "content",
+ "content-hash",
  "coop",
  "firefight",
  "flate2",
@@ -6278,18 +6325,18 @@ dependencies = [
 name = "native-render"
 version = "0.1.0"
 dependencies = [
- "agent-proto",
  "analyze",
  "assets",
  "background",
  "bytemuck",
  "canvas-fit",
- "content",
+ "content-hash",
  "font",
  "frame-scene",
  "frame-types",
  "gfx",
  "ir",
+ "level-packs",
  "lift",
  "lifted",
  "logging",
@@ -6303,6 +6350,7 @@ dependencies = [
  "shaders",
  "tags",
  "timeline",
+ "vr-grip",
  "wgpu",
  "xbe",
  "xiso",
@@ -8272,6 +8320,7 @@ name = "rules"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "game-markers",
  "serde",
  "serde_json",
@@ -8657,6 +8706,7 @@ dependencies = [
  "bytemuck",
  "collision-build",
  "content",
+ "content-hash",
  "game-markers",
  "gfx",
  "map",
@@ -8995,8 +9045,9 @@ name = "shaders"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "content",
+ "content-hash",
  "gfx",
+ "level-packs",
  "naga",
  "pollster",
  "serde",
@@ -9869,6 +9920,7 @@ dependencies = [
  "boot",
  "bots",
  "content",
+ "content-hash",
  "content-kit",
  "dear-imgui-rs",
  "dear-imgui-wgpu",
@@ -9929,6 +9981,7 @@ dependencies = [
  "ureq",
  "variants",
  "vfs",
+ "vr-grip",
  "vt100",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -10057,7 +10110,7 @@ dependencies = [
 name = "tags"
 version = "0.1.0"
 dependencies = [
- "content",
+ "content-hash",
  "flate2",
  "map",
  "sha2 0.10.9",
@@ -10958,6 +11011,7 @@ name = "variants"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "iced-x86",
  "map",
  "rules",
@@ -10992,6 +11046,7 @@ name = "vfs"
 version = "0.1.0"
 dependencies = [
  "content",
+ "content-hash",
  "host-dirs",
  "libc",
  "mem-watch",
@@ -11009,6 +11064,14 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "runtime",
+]
+
+[[package]]
+name = "vr-grip"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -12213,12 +12276,12 @@ dependencies = [
 name = "workspace"
 version = "0.1.0"
 dependencies = [
- "agent-proto",
  "anim-edit",
  "assets",
  "audio",
  "bitmap-edit",
  "content",
+ "content-hash",
  "content-kit",
  "firefight",
  "font",
@@ -12249,6 +12312,7 @@ dependencies = [
  "ui-prim",
  "variants",
  "vfs",
+ "vr-grip",
 ]
 
 [[package]]

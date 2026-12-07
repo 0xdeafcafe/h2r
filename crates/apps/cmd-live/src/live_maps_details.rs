@@ -51,7 +51,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 use content::manifest::MAX_IMAGE_BYTES;
-use content::{MapId, Sha256};
+use content::{MapId};
+use content_hash::Sha256;
 use live_proto::lxm;
 use live_proto::maps::{Details, MapAnswer, MapImage, MapSummary, PackInfo, PackListed};
 

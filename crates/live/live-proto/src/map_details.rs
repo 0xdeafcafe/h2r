@@ -20,7 +20,8 @@
 //! of it.
 use serde::{Deserialize, Serialize};
 
-use content::{MapId, Sha256};
+use content::{MapId};
+use content_hash::Sha256;
 
 /// `MapDetailed`: an admin set (or cleared) a package's details
 /// (server-signed, on [`crate::maps::package_stream`]). Data: [`Detailed`].

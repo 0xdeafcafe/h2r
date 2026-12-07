@@ -405,7 +405,7 @@ impl Layout {
     /// A short digest of everything the layout says: the package label
     /// carries it, so the package id changes with the layout.
     pub fn digest(&self) -> String {
-        let sha = content::Sha256::of(format!("{self:?}").as_bytes());
+        let sha = content_hash::Sha256::of(format!("{self:?}").as_bytes());
         sha.to_string().chars().take(12).collect()
     }
 

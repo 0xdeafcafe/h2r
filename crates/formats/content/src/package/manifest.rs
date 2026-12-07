@@ -374,7 +374,7 @@ pub enum ManifestError {
 /// An asset hash as a manifest holds it (`replaces`, `was`): 64 hex
 /// digits in either case, as its lowercase text.
 pub(crate) fn asset_hash(text: &str) -> Option<String> {
-    text.parse::<crate::Sha256>().ok().map(|h| h.to_string())
+    text.parse::<content_hash::Sha256>().ok().map(|h| h.to_string())
 }
 
 /// Lowercase letters, digits and `-`; no `-` at either end; 1 to 64 long.

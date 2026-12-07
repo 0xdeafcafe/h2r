@@ -41,6 +41,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/forge-doc:forge-doc",
         "//crates/formats/forge-shapes:forge-shapes",
@@ -65,6 +66,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/forge-doc:forge-doc",
         "//crates/formats/forge-shapes:forge-shapes",
@@ -90,6 +92,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:thiserror",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/content:content",
         "//crates/formats/forge-doc:forge-doc",
         "//crates/formats/forge-shapes:forge-shapes",

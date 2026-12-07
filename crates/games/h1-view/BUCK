@@ -40,7 +40,7 @@ workspace_library(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:anyhow",
-        "//crates/formats/content:content",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/xiso:xiso",
         "//crates/games/h1-assets:h1-assets",
         "//crates/games/h1-contract:h1-contract",
@@ -61,7 +61,7 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:anyhow",
-        "//crates/formats/content:content",
+        "//crates/formats/content-hash:content-hash",
         "//crates/formats/xiso:xiso",
         "//crates/games/h1-assets:h1-assets",
         "//crates/games/h1-contract:h1-contract",

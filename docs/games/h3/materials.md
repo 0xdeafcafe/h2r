@@ -89,7 +89,7 @@ Left out: the render setup's scale `max(1, floor / Σ lum)` (the floor at object
 
 ## The texture pack
 
-The maps sit outside the built map, one pack per BSP (`content::texture_pack`), because Guardian's 80 MiB cache budget (`map::writer::cache_size_limit`) cannot hold them as Halo 2 bitmaps (DXN becomes A8R8G8B8, 4x; [bitmaps.md](bitmaps.md)) and only the native pass reads them.
+The maps sit outside the built map, one pack per BSP (`level_packs::texture_pack`), because Guardian's 80 MiB cache budget (`map::writer::cache_size_limit`) cannot hold them as Halo 2 bitmaps (DXN becomes A8R8G8B8, 4x; [bitmaps.md](bitmaps.md)) and only the native pass reads them.
 
 | Piece | Rule |
 |---|---|
@@ -301,7 +301,7 @@ Here (`h3_render::exposure`):
 | Readback | the half the frame before wrote (8 surfaces in turn) | the newest of 3 buffers mapped once their frame's work is done |
 | Camera | `g_exposure`, `g_alt_exposure` constants | the view group's camera block (`h3_camera`, `H3World::frame_write`) |
 
-The import carries the scenario's exposure fields, the law's (`exposure_rate`, `exposure_window`, `auto_exposure_blend`: `content::lightmap_bundle::Feedback`), and the alt exposure's from the scenario or the globals' `cfxs`, in the lightmap bundle's manifest (`Exposure`, `AltExposure`; `h3_convert::lighting::exposure`, `globals_camera`), with the weight map (`exposure_weights`, `h3_convert::lighting::exposure_weights`). `H3World::drive` starts the law; `h3::world::Camera::of` is its first camera. A bundle without the law's settings takes `globals\default`'s (`GLOBALS_FEEDBACK`), one without the weight map weighs the grid evenly, and one without the alt settings draws self-illumination at `g_alt_exposure.x = 1` (`ALT_EXPOSURE`), each logged once. Guardian's: the feedback on, 1.25 to 2.5 stops, so `g_exposure.x` is 1.59 to 3.79. A bundle with no exposure draws at 1, logged (`halo3_bundle`).
+The import carries the scenario's exposure fields, the law's (`exposure_rate`, `exposure_window`, `auto_exposure_blend`: `level_packs::lightmap_bundle::Feedback`), and the alt exposure's from the scenario or the globals' `cfxs`, in the lightmap bundle's manifest (`Exposure`, `AltExposure`; `h3_convert::lighting::exposure`, `globals_camera`), with the weight map (`exposure_weights`, `h3_convert::lighting::exposure_weights`). `H3World::drive` starts the law; `h3::world::Camera::of` is its first camera. A bundle without the law's settings takes `globals\default`'s (`GLOBALS_FEEDBACK`), one without the weight map weighs the grid evenly, and one without the alt settings draws self-illumination at `g_alt_exposure.x = 1` (`ALT_EXPOSURE`), each logged once. Guardian's: the feedback on, 1.25 to 2.5 stops, so `g_exposure.x` is 1.59 to 3.79. A bundle with no exposure draws at 1, logged (`halo3_bundle`).
 
 Left out: the HDR arm of the measure (light past the LDR target's 1 measures as 1), a measure for each split-screen view (the first view's drives every view), a stereo frame's measure, the scripted exposure (`r13 + 0xe0`) and the screen effects' exposure (`state.108`).
 

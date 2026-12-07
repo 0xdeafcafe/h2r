@@ -2,7 +2,7 @@
 //!
 //! See `docs/live/actor-net/ai-networking.md` for the session design.
 
-pub use content::Sha256;
+pub use content_hash::Sha256;
 use serde::{Deserialize, Serialize};
 
 /// A command accepted by the host and scheduled for an apply tick.

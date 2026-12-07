@@ -15,8 +15,6 @@
 //! - [`playlist`]: a hopper fragment, what a `playlist` item holds.
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
 //!   take as their base.
-//! - [`lightmap_bundle`]: the `.h2lm` file of our own lighting bake
-//!   (docs/engine/native-render/lighting/gpu-lightmaps.md, "The layout").
 //! - [`lightmap_recipe`]: a `lightmap` item's recipe, resolved over the
 //!   package stack, and the state hash a bundle is named by ("Install").
 //! - [`patch_lvl`] and [`map_list`]: 1.0's multiplayer map list entries,
@@ -28,9 +26,7 @@ mod bytes;
 pub mod campaign_list;
 mod canonical;
 pub mod forge;
-mod hash;
 mod id;
-pub mod lightmap_bundle;
 pub mod lightmap_recipe;
 pub mod manifest;
 pub mod map_list;
@@ -42,14 +38,10 @@ pub mod package;
 pub mod patch;
 pub mod patch_lvl;
 pub mod playlist;
-pub mod relight;
 mod resolve;
 pub mod store;
-pub mod texture_pack;
-pub mod water_pack;
 
 pub use canonical::{NotInteger, canonicalize};
-pub use hash::{BadHex, Hasher, Sha256};
 pub use id::{BuiltInputs, LEVEL_FORMAT, LevelId, LevelInputs, MapId};
 /// Cache map types used when resolving and validating package contents.
 pub use map;

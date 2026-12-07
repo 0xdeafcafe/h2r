@@ -32,7 +32,7 @@ pub mod vm;
 pub mod weapons;
 pub mod workbench;
 
-pub use content::Sha256;
+pub use content_hash::Sha256;
 pub use ir::{DecodeError, Event, Ir};
 pub use lang::{CompileError, Compiled, Diagnostic, Severity, compile, compile_files, diagnose, diagnose_files};
 pub use limits::Limits;

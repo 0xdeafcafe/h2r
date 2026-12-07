@@ -322,8 +322,8 @@ mod tests {
     /// sub-table, and the package lists and reads one entry per variant.
     #[test]
     fn the_converters_serialized_manifest_lists_both_variants() {
-        let sha = content::Sha256::of(b"map");
-        let src = content::Sha256::of(b"h1");
+        let sha = content_hash::Sha256::of(b"map");
+        let src = content_hash::Sha256::of(b"h1");
         let variant = |s: &str| {
             format!(
                 "[[variant]]\nfile = \"{s}/h1_bloodgulch.map\"\nsha256 = \"{sha}\"\n\

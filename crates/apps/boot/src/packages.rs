@@ -304,7 +304,7 @@ pub fn install(agent: &Agent, summary: serde_json::Value, served: Served) {
 mod tests {
     use std::collections::BTreeMap;
 
-    use content::Sha256;
+    use content_hash::Sha256;
     use content::package::{Lock, Manifest, Package};
     use workspace::{BaseMaps, Loaded};
 

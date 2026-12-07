@@ -20,7 +20,8 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use content::manifest::{MANIFEST_FILE, relative};
-use content::{Manifest, MapId, Sha256};
+use content::{Manifest, MapId};
+use content_hash::Sha256;
 use live_proto::maps::{Credit, MAP_PUBLISHED, MapAnswer, MapDocument, MapSummary, package_stream};
 use live_proto::sign::{EventBody, issue_token};
 use live_proto::{Page, lxm};

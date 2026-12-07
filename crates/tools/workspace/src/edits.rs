@@ -24,7 +24,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use content::Sha256;
+use content_hash::Sha256;
 use serde::Serialize;
 use tags::defs::{decode, default_record, encode_as};
 use tags::repo::{Body, LooseTag, RawRes, TagKey, TagSource};

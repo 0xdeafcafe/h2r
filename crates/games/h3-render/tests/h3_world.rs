@@ -7,9 +7,9 @@
 
 use std::collections::HashMap;
 
-use content::Sha256;
-use content::lightmap_bundle::{AltExposure, Basis, Bundle, Exposure, Feedback, Manifest, Sample, ShLevel, ShPage, f16_pack, f16_unpack};
-use content::texture_pack::Curve;
+use content_hash::Sha256;
+use level_packs::lightmap_bundle::{AltExposure, Basis, Bundle, Exposure, Feedback, Manifest, Sample, ShLevel, ShPage, f16_pack, f16_unpack};
+use level_packs::texture_pack::Curve;
 use map::TagId;
 use native_render::family::ShaderFamily;
 use native_render::gpu::Image;
@@ -662,7 +662,7 @@ fn per_vertex_by_hand() -> [[f32; 4]; 4] {
 /// the pixel is static_per_vertex's maths on that one vertex.
 #[test]
 fn h3_world_a_part_lit_per_vertex_draws_its_vertex_sh() {
-    use content::lightmap_bundle::{Stream, StreamData, atlas_coordinates};
+    use level_packs::lightmap_bundle::{Stream, StreamData, atlas_coordinates};
     let texel = per_vertex_by_hand();
     let level = |ts: &[[[f32; 4]; 4]]| ShLevel { sh: std::array::from_fn(|k| ts.iter().map(|t| t[k].map(f16_pack)).collect()) };
     let mut b = bundle(&[SH], 1);
@@ -671,7 +671,7 @@ fn h3_world_a_part_lit_per_vertex_draws_its_vertex_sh() {
         Stream { index: 1, data: StreamData::Halo3(level(&[SH, texel])) },
     ];
     let (w, h, atlas) = h3_render::world::atlas_texels(&b).expect("Halo 3 streams");
-    assert_eq!((w, h), (content::lightmap_bundle::STREAM_ATLAS_WIDTH, 1));
+    assert_eq!((w, h), (level_packs::lightmap_bundle::STREAM_ATLAS_WIDTH, 1));
     assert_eq!(atlas.sh[0][4], texel[0].map(f16_pack), "stream 1 starts after stream 0's three vertices");
     let m = maps([Curve::Gamma2; 2]);
     let shader = Halo3Shader { per_vertex: true, layers: vec![standard(false, 0.85, KEYS.map(Some))], ..Default::default() };

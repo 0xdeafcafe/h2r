@@ -13,7 +13,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use content::Sha256;
+use content_hash::Sha256;
 use serde_json::{Value, json};
 
 use super::dataset::{self, Line};

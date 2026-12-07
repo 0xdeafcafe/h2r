@@ -2,7 +2,7 @@
 //! writes two flags with one identifier, and unlinking restores the bytes.
 use std::io::Cursor;
 
-use content::Sha256;
+use content_hash::Sha256;
 use forge_build::{Built, Error, VERSIONS, build};
 use forge_doc::{
     BlockKind, Edit, Endpoint, F32, FORMAT, FieldWrite, Forge, ForgeDoc, Link, MapRef, Op, OpId,

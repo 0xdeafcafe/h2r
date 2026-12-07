@@ -4157,9 +4157,9 @@ impl ProgramSet {
     /// is a bundle program ([`bundle_scope`]).
     pub fn install_bundle(
         &mut self, device: &wgpu::Device, queue: &wgpu::Queue, world: &World,
-        bundle: &content::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
+        bundle: &level_packs::lightmap_bundle::Bundle, k: [f32; 3], to_sun: Option<[f32; 3]>,
     ) -> Result<(), &'static str> {
-        use content::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
+        use level_packs::lightmap_bundle::{HALO2_VECTOR_SCALE, Transfer};
         use psh::LightmapArmBlock;
         // The bundle's light is linear in page units; the arm encodes it
         // as the retail page's value (gpu-lightmaps.md, "Units").
@@ -6247,7 +6247,7 @@ mod tests {
 
     #[test]
     fn a_bundle_takes_a_lightmap_pass_that_reads_the_accumulation_target() {
-        use content::lightmap_bundle::{Bundle, Level, Manifest, Page};
+        use level_packs::lightmap_bundle::{Bundle, Level, Manifest, Page};
         let Ok(ctx) = gfx::GfxContext::headless() else {
             return;
         };
@@ -6261,7 +6261,7 @@ mod tests {
         );
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut bundle = Bundle {
-            manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
+            manifest: Manifest::new("test", 0, 0, 0, content_hash::Sha256([0; 32]), "draft", 1, Vec::new()),
             pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }],
             sh_pages: Vec::new(),
             streams: Vec::new(),
@@ -6271,7 +6271,7 @@ mod tests {
             Some("the bundle names no transfer: it was baked before page units"),
             "a bundle baked before page units would draw 255 times over"
         );
-        bundle.manifest.transfer = Some(content::lightmap_bundle::Transfer::Linear);
+        bundle.manifest.transfer = Some(level_packs::lightmap_bundle::Transfer::Linear);
         set.install_bundle(&ctx.device, &ctx.queue, &world, &bundle, [0.0; 3], None)
             .expect("an accumulating lightmap pass takes the bundle");
         let target = accumulation_target(&ctx.device);
@@ -6379,7 +6379,7 @@ mod tests {
     /// level the guest puts it at.
     #[test]
     fn a_level_one_part_takes_the_sun_split_and_the_bundle() {
-        use content::lightmap_bundle::{Bundle, Level, Manifest, Page, Transfer};
+        use level_packs::lightmap_bundle::{Bundle, Level, Manifest, Page, Transfer};
         let Ok(ctx) = gfx::GfxContext::headless() else {
             return;
         };
@@ -6406,7 +6406,7 @@ mod tests {
         );
         let level = Level { ambient: vec![0], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
         let mut bundle = Bundle {
-            manifest: Manifest::new("test", 0, 0, 0, content::Sha256([0; 32]), "draft", 1, Vec::new()),
+            manifest: Manifest::new("test", 0, 0, 0, content_hash::Sha256([0; 32]), "draft", 1, Vec::new()),
             pages: vec![Page { index: 0, width: 1, height: 1, mips: vec![level], shade: None }],
             sh_pages: Vec::new(),
             streams: Vec::new(),

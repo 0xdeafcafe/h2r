@@ -21,6 +21,7 @@ recomp = { path = "../../runtime/recomp" }
 film = { path = "../../live/film" }
 runtime.workspace = true
 vfs.workspace = true
+content-hash.workspace = true
 content.workspace = true
 tags.workspace = true
 sim-state.workspace = true

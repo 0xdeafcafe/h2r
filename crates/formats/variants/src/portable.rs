@@ -26,7 +26,7 @@
 
 use std::collections::BTreeMap;
 
-use content::Sha256;
+use content_hash::Sha256;
 use serde::{Deserialize, Serialize};
 
 use crate::ext::{self, Block, Mode};

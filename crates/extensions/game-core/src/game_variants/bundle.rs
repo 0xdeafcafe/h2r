@@ -2,7 +2,7 @@
 //! (`variants::portable`, which owns the format): a Live variant as a
 //! bundle once its script's IR is at hand, and the bundle's script hash.
 
-use content::Sha256;
+use content_hash::Sha256;
 use live_hle::game_variants::LiveVariant;
 pub use variants::portable::{
     Author, Bundle, EXTENSION, FORMAT, MAX_IR, MapSuggestion, ScriptPart, VERSION, base64_decode, base64_encode,

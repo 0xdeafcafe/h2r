@@ -27,7 +27,8 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 use content::patch::Source;
-use content::{Data, Hasher, Library, MapId, Sha256};
+use content::{Data, Library, MapId};
+use content_hash::{Hasher, Sha256};
 
 /// The prefix of a mod's art stem.
 pub const STEM_PREFIX: &str = "mod-";

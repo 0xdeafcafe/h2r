@@ -291,10 +291,8 @@ pub fn measure(bundle: &Bundle) -> Option<Measure> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        Sha256,
-        lightmap_bundle::{Manifest, Page, PageShape, Sun, rgb9e5_pack, snorm8_pack},
-    };
+    use crate::{lightmap_bundle::{Manifest, Page, PageShape, Sun, rgb9e5_pack, snorm8_pack}};
+    use content_hash::Sha256;
 
     /// A 4 x 4 page whose populated texels are the 2 x 2 at (1, 1): ambient
     /// 1, and a sun of `k` 3 straight up with `V` 1, 0, 0.5 and 1.

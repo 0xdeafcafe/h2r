@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use content::Sha256;
+use content_hash::Sha256;
 use variants::ext::{Mode, Script};
 use variants::portable::Bundle;
 use variants::save::{RUNTIME_KEY, SaveStore, encode_file, encode_meta};

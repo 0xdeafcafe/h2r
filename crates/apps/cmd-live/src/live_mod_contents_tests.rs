@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use content::Sha256;
+use content_hash::Sha256;
 use tags::registry::{Field, Hint};
 
 use super::*;

@@ -120,7 +120,7 @@ fn a_second_read_is_a_cache_hit() {
     assert!(!built.from_cache);
     let file = built.file.clone().expect("cached");
     assert!(file.starts_with(data.join("packages").join("cache")));
-    let base_hex = content::Sha256::of(&original).to_string();
+    let base_hex = content_hash::Sha256::of(&original).to_string();
     let name = file.file_name().unwrap().to_string_lossy().into_owned();
     assert!(name.starts_with(&base_hex[..16]), "{name}");
 
@@ -466,7 +466,7 @@ fn a_named_base_is_hashed_once_across_rewrites() {
     use crate::base::Base;
     let data = temp("base-ids");
     let (a, b) = (vec![1u8; 4096], vec![2u8; 4096]);
-    let (sha_a, sha_b) = (content::Sha256::of(&a), content::Sha256::of(&b));
+    let (sha_a, sha_b) = (content_hash::Sha256::of(&a), content_hash::Sha256::of(&b));
     let first = PackageRewrite::new(vec![adds_c("c")]).with_cache(&data);
     assert_eq!(first.base_id("tiny", Base::from(&a), Some("disc 1")), Ok(sha_a));
     let next = PackageRewrite::new(vec![adds_c("c")]).with_cache(&data);
@@ -479,7 +479,7 @@ fn a_named_base_is_hashed_once_across_rewrites() {
         .join("packages")
         .join("cache")
         .join("base-ids")
-        .join(content::Sha256::of(b"disc 1").to_string());
+        .join(content_hash::Sha256::of(b"disc 1").to_string());
     std::fs::write(&kept, "disc 1\nnot a hash\n").unwrap();
     assert_eq!(next.base_id("tiny", Base::from(&b), Some("disc 1")), Ok(sha_b));
     assert_eq!(first.base_id("tiny", Base::from(&a), Some("disc 1")), Ok(sha_b));

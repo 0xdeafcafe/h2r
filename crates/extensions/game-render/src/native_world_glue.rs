@@ -2305,8 +2305,8 @@ struct Programs {
 /// `<data>/lightmaps/*-bsp<index>/` whose manifest names it (the import
 /// writes it and removes the ones it supersedes, docs/games/h3/lighting.md,
 /// "The bundle"). `None`, logged, when there is none.
-fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle::Bundle> {
-    use content::lightmap_bundle::{self as lm, Basis};
+fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<level_packs::lightmap_bundle::Bundle> {
+    use level_packs::lightmap_bundle::{self as lm, Basis};
     let root = crate::native_map::data_root()?.join(lm::DIRECTORY);
     let suffix = format!("-bsp{}", key.index);
     let mut found = Vec::new();
@@ -2349,8 +2349,8 @@ fn halo3_bundle(key: &BspKey, checksum: u32) -> Option<content::lightmap_bundle:
 /// as the import writes them (docs/games/h3/materials.md, "The texture
 /// pack"). `None`, logged, when there is none: the materials draw their
 /// family's default maps.
-fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::Pack> {
-    use content::texture_pack::{self as tp, Pack};
+fn halo3_textures(key: &BspKey, checksum: u32) -> Option<level_packs::texture_pack::Pack> {
+    use level_packs::texture_pack::{self as tp, Pack};
     let root = crate::native_map::data_root()?.join(tp::DIRECTORY);
     let suffix = format!("-bsp{}", key.index);
     let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
@@ -2381,9 +2381,9 @@ fn halo3_textures(key: &BspKey, checksum: u32) -> Option<content::texture_pack::
 /// import writes them (docs/engine/native-render/water.md, "The water
 /// pack"). `None` when there is none (a BSP with no water); one that
 /// does not read is logged.
-fn halo3_water(key: &BspKey, checksum: u32) -> Option<content::water_pack::Pack> {
-    use content::water_pack::{FILE, Pack};
-    let root = crate::native_map::data_root()?.join(content::texture_pack::DIRECTORY);
+fn halo3_water(key: &BspKey, checksum: u32) -> Option<level_packs::water_pack::Pack> {
+    use level_packs::water_pack::{FILE, Pack};
+    let root = crate::native_map::data_root()?.join(level_packs::texture_pack::DIRECTORY);
     let suffix = format!("-bsp{}", key.index);
     let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(&root)
         .into_iter()

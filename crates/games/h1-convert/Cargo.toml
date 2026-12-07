@@ -8,7 +8,7 @@ autotests = false
 
 [dependencies]
 # The package manifest of a converted map.
-content.workspace = true
+content-hash.workspace = true
 h1-map = { path = "../h1-map" }
 h1-store = { path = "../h1-store" }
 # The structure's lightmap pages, converted to a Halo 2 bitmap.

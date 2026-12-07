@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use content::{Hasher, Sha256};
+use content_hash::{Hasher, Sha256};
 
 use crate::{cache, vis};
 

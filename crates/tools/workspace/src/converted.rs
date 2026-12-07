@@ -39,7 +39,7 @@
 use std::io::Cursor;
 use std::path::Path;
 
-use content::Sha256;
+use content_hash::Sha256;
 use map::{Map, ResourceFile};
 use tags::repo::extract::{MapSource, SharedFiles, store_map, store_skeleton};
 use tags::repo::skeleton::SkeletonReport;

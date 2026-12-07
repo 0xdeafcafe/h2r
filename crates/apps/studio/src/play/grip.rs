@@ -19,8 +19,9 @@
 //!   touches the game.
 use std::path::{Path, PathBuf};
 
-use agent_proto::vr_grip::reason;
-use agent_proto::{RpcError, VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams, method};
+use vr_grip::reason;
+use agent_proto::{RpcError, method};
+use vr_grip::{VrGripDoc, VrGripReply, VrGripResetParams, VrGripSetParams};
 use serde_json::Value;
 
 use super::Play;

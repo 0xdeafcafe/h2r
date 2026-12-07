@@ -265,7 +265,8 @@ pub fn set_active(maps: &Path, map: &str, dir: Option<&str>) -> Result<(), Store
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Library, Sha256, manifest::Layer, resolve::tests::Temp};
+    use crate::{Library, manifest::Layer, resolve::tests::Temp};
+    use content_hash::Sha256;
 
     fn manifest(files: &[(&str, &[u8])]) -> Manifest {
         let mut m = Manifest::retail("lockout", Sha256([1; 32]));

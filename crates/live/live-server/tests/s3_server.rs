@@ -17,7 +17,7 @@ use axum::body::Body;
 use axum::http::{Method, StatusCode};
 use bytes::Bytes;
 use common::*;
-use content::Sha256;
+use content_hash::Sha256;
 use futures_util::StreamExt;
 use live_proto::lxm;
 use live_server::Policy;

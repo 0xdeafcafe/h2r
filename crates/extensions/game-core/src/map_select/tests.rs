@@ -871,7 +871,10 @@ fn the_lobbys_mode_picks_what_change_map_opens() {
         probe.clone(),
     ]);
     assert_eq!(cat.categories(), [Category::Halo2, Category::Mods]);
-    assert_eq!(Category::ALL.len(), 5, "there is no Firefight category");
+    assert!(
+        Category::ALL.iter().all(|c| !format!("{c:?}").contains("Firefight")),
+        "there is no Firefight category"
+    );
     let _ = Mode::Firefight;
     // Every label has its own string id, clear of the footers.
     let ids: Vec<u32> = cat.strings().into_iter().map(|(id, _)| id).collect();

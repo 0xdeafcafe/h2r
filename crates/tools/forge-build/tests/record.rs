@@ -4,7 +4,7 @@
 //! them with no document.
 use std::io::Cursor;
 
-use content::Sha256;
+use content_hash::Sha256;
 use forge_build::{Built, VERSIONS, build};
 use forge_doc::record::ForgeRecord;
 use forge_doc::{

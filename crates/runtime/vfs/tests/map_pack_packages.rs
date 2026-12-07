@@ -10,7 +10,8 @@ use std::{
 };
 use vfs::*;
 
-use content::{Manifest, Sha256, manifest::Layer};
+use content::{Manifest, manifest::Layer};
+use content_hash::Sha256;
 
 const TITLE: u32 = 0x4D53_0064;
 /// A map pack offer (`…0102`), and a new map's offer (not the map pack's).

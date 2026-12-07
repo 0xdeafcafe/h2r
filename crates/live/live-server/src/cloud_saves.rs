@@ -284,7 +284,7 @@ async fn receive(
     cap: u64,
 ) -> ApiResult<(Sha256, u64)> {
     let mut body = body;
-    let mut hasher = ::content::Hasher::default();
+    let mut hasher = ::content_hash::Hasher::default();
     let mut size = 0u64;
     while let Some(frame) = std::future::poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
         let frame = frame.map_err(|_| invalid("the upload was cut off"))?;

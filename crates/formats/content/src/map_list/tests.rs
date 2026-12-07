@@ -1,5 +1,6 @@
 use super::*;
-use crate::{Sha256, manifest::Layer};
+use crate::{manifest::Layer};
+use content_hash::Sha256;
 
 fn derived(name: &str, map: &str) -> Manifest {
     let mut m = Manifest::retail(map, Sha256([1; 32]));

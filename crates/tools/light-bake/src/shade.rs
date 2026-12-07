@@ -46,8 +46,8 @@ use crate::flat::{self, Ray, Record};
 use crate::receivers::{self, Mesh, MeshTri, NONE, Page};
 use crate::sun::{MAX_VOID_DISTANCE, SunParams};
 use crate::{V3, add, dot, scale, unit};
-use content::lightmap_bundle::irradiance::{shade_of, soft_texel, unorm_pack, unorm_pair};
-use content::lightmap_bundle::{self as lm, Shade};
+use level_packs::lightmap_bundle::irradiance::{shade_of, soft_texel, unorm_pack, unorm_pair};
+use level_packs::lightmap_bundle::{self as lm, Shade};
 
 /// Shade texels on each side of an edge the distance spans.
 pub const SPREAD: f32 = lm::SHADE_SPREAD;

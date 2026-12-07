@@ -26,7 +26,8 @@
 use std::{cmp::Ordering, path::Path};
 
 use anyhow::{Result, ensure};
-use content::{MapId, Sha256};
+use content::{MapId};
+use content_hash::Sha256;
 use serde::Serialize;
 
 use crate::{Bases, ClassCost, Classes, Config, Costs, KIT_VERSION, Mode, Package, Team};

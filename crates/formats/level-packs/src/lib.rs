@@ -1,0 +1,38 @@
+//! The files our own lighting and materials bake write beside a level, and
+//! the readers the game uses on them.
+//!
+//! - [`lightmap_bundle`]: the `.h2lm` file of our own lighting bake
+//!   (docs/engine/native-render/lighting/gpu-lightmaps.md, "The layout").
+//! - [`texture_pack`]: the `.h2tp` texture pack of a BSP's Halo 3 materials
+//!   (docs/games/h3/materials.md).
+//! - [`water_pack`]: a BSP's water maps.
+//! - [`relight`]: private display pages from one owner-disc lighting split.
+//!
+//! Nothing here holds game data: the tests use synthetic levels.
+pub mod lightmap_bundle;
+pub mod relight;
+pub mod texture_pack;
+pub mod water_pack;
+
+#[cfg(test)]
+pub(crate) mod testutil {
+    /// A tiny deterministic generator (xorshift64*), so failures replay.
+    pub(crate) struct Rng(u64);
+    impl Rng {
+        pub(crate) fn new(seed: u64) -> Self {
+            Self(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+        }
+        pub(crate) fn next(&mut self) -> u64 {
+            self.0 ^= self.0 >> 12;
+            self.0 ^= self.0 << 25;
+            self.0 ^= self.0 >> 27;
+            self.0.wrapping_mul(0x2545_f491_4f6c_dd1d)
+        }
+        pub(crate) fn below(&mut self, n: u64) -> u64 {
+            self.next() % n.max(1)
+        }
+        pub(crate) fn bytes(&mut self, n: usize) -> Vec<u8> {
+            (0..n).map(|_| self.next() as u8).collect()
+        }
+    }
+}
