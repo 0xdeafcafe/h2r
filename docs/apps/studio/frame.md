@@ -403,6 +403,9 @@ to every map that uses the tag, and a click switches it.
 **Content → Text** searches **Localized strings** in the open or browsed map
 using `strings.list`. Choose a language and click a result to copy its text.
 
+**Content → Fonts** opens the Font editor on the open source's `maps/fonts`
+([fonts.md](fonts.md)).
+
 To place editor text, choose **More → Add map text…** in the map viewport
 and click a surface. Text opens **Map annotations** with that position. Save
 the label to show it in the editor viewport. Search the annotations and select

@@ -114,6 +114,9 @@ pub(super) fn draw(
                 if ui.menu_item("Text") {
                     actions.push(Action::OpenText);
                 }
+                if ui.menu_item("Fonts") {
+                    actions.push(Action::OpenFonts);
+                }
             }
             ui.same_line();
             game_types_menu(ui, app, actions);

@@ -26,7 +26,7 @@ native = [
     "dear-imgui-rs/test-engine",
     "dep:mem-watch", "dep:dear-imguizmo", "dep:gfx", "dep:pollster", "dep:png", "dep:portable-pty",
     "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:workspace",
-    "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit",
+    "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:assets", "dep:audio",
     "dep:wma", "dep:sound-clips", "dep:anim-edit", "dep:sound-edit", "dep:xiso", "dep:hs", "dep:xbe",
@@ -88,6 +88,8 @@ starter-map = { path = "../../tools/starter-map", optional = true }
 geometry-edit = { path = "../../tools/geometry-edit", optional = true }
 # The Textures tool's canvas, brush, fill and PNG in and out (docs/tools/mesh-edit/modeling.md).
 bitmap-edit = { path = "../../tools/bitmap-edit", optional = true }
+# The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
+font = { path = "../../formats/font", optional = true }
 # The HUD tool's logic (docs/tools/hud-edit/hud-editor.md).
 hud-edit = { path = "../../tools/hud-edit", optional = true }
 # The HUD kit's checks over our kit HUDs (check.run; docs/tools/hud-kit/hud-kit.md).

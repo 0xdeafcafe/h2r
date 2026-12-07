@@ -26,7 +26,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::FORGE_VARIANT_LIST | m::FORGE_VARIANT_READ | m::FORGE_ITEMS | m::FORGE_PALETTE
             | m::TAG_LIST | m::TAG_FIELDS | m::TAG_FIND | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
             | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_READ | m::TAG_TREE | m::TAG_REFS
-            | m::TAG_KINDS | m::TAG_SUBJECT | m::TAG_CHAIN | m::TAG_RESOURCES | m::TAG_COLOURS | m::FX_READ
+            | m::TAG_KINDS | m::TAG_SUBJECT | m::TAG_CHAIN | m::TAG_RESOURCES | m::TAG_COLOURS | m::FX_READ | m::FONT_LIST | m::FONT_READ
             | m::DISC_SAVED | m::DISC_REFERENCES | m::DISC_UNREFERENCED | m::STRINGS_LIST
             | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FUNCTION_COLOURS
             | m::SHADER_READ | m::SHADER_CODE | m::SOUND_READ
@@ -35,14 +35,14 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::COLLISION_SURFACES | m::COLLISION_OBJECTS | m::NAV_STATUS | m::NAV_PATHFINDING
             | m::GROUND_STATUS | m::PLAYTEST_STATUS | m::PLAYTEST_RESULT
             | m::VARIANT_LIST | m::VARIANT_GET | m::VARIANT_MAPS | m::PLAYLIST_LIST | m::PLAYLIST_GET
-            | m::UI_SCREENS | m::UI_WIDGETS | m::UI_COMPONENTS | m::UI_EDITS
+            | m::UI_SCREENS | m::UI_WIDGETS | m::UI_COMPONENTS | m::UI_EDITS | m::MENU_READ
             | m::GAME_LIST | m::GAME_STATUS | m::GAME_RESULT | m::TUNE_PLAN
             | m::MIRROR_STATUS | m::MIRROR_PENDING | m::MIRROR_PICK | m::MIRROR_OBJECTS
             | m::VIEW_STATS | m::VIEW_AIM | m::MARKERS_LIST | m::BLOCKOUT_DESCRIBE
             | m::BLOCKOUT_GAUGES | m::BLOCKOUT_MEASURE | m::BLOCKOUT_GET
             | m::GEOMETRY_LIST | m::GEOMETRY_READ | m::MESH_UV_GET | m::MESH_OPS
             | m::BITMAP_LIST | m::IMAGE_RESULT | m::RECORDING_LIST | m::RECORDING_READ
-            | m::CINEMATIC_LIST | m::CINEMATIC_READ | m::SCRIPT_LIST | m::SCRIPT_USES
+            | m::CINEMATIC_LIST | m::CINEMATIC_READ | m::CINE_READ | m::SCRIPT_LIST | m::SCRIPT_USES
             | m::SCRIPT_BUILTINS | m::RULES_GET | m::RULES_VIEW | m::ANIM_LIST
             | m::MODEL_LIST | m::MODEL_READ | m::MODEL_PHYSICS_SHAPES
             | m::REFERENCE_LIST | m::REFERENCE_READ | m::REFERENCE_CHECK

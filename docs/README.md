@@ -680,6 +680,7 @@ Reading and converting Halo 1 data:
 - [click-to-edit.md](apps/studio/click-to-edit.md): placement-to-tag navigation, editable tag documents, references and the remaining unified Map work
 - [tag-editing.md](apps/studio/tag-editing.md): design for the tag field panel: rows in plain words, when a change takes effect, folded unnamed fields, lists, pickers, search, the naming workflow and the API additions
 - [rich-editors.md](apps/studio/rich-editors.md): design for editors past raw fields: colour pickers, curves, the shader tab and its preview, the effect, particle, decal, sky, flare and light tabs, script source and compiler, sounds with mouth curves, recordings, and what each can write
+- [main-menu.md](apps/studio/main-menu.md): the main menu's screens in Studio: elements with text, place and bitmap, model scenes and background listed, `menu.read` and `menu.set`
 - [cinematics.md](apps/studio/cinematics.md): cutscenes in Studio: the timeline read from a script, play and stop in the paired game, camera point edits, scrub and look through, and the slices left
 - [modeling.md](tools/mesh-edit/modeling.md): mesh kernel and the design for editing geometry, collision, lightmaps and textures
 - [model-editor.md](apps/studio/model-editor.md): the model editor: a render model's section in its own window, solid, wire or textured, Blender selection and modal G, R, S, ops as undo steps, live counts, `mesh.open`, `mesh.op`, `mesh.stats`, `mesh.save`, and the save into the edit target as a `map-patch` item
@@ -695,6 +696,7 @@ Reading and converting Halo 1 data:
 - [game-view.md](apps/studio/game-view.md): design for the game's picture inside Studio: the frame ring and stream (`render.picture`), editor mode, the one game session (launched or connected), input and cameras
 - [Game view cost and latency](apps/studio/notes/game-view.md) records how to measure the Studio frame stream.
 - [Gamma and translucent tokens](apps/studio/notes/2026-12-06-gamma-and-translucent-tokens.md)
+- [fonts.md](apps/studio/fonts.md): the Font editor: Halo 2's packed fonts (not tags), the glyph grid, brush, metrics, kerning, the sample as the game lays it out, TTF/OTF import, the italic slant for Halo 1's HUD, Save, `font.*`
 - [pixels.md](apps/studio/pixels.md): the Pixels bench of a bitmap tag: paint layers, strokes into the paired game, import, mips, resize and format, UV wires, Save as a `raw` patch
 - [texture-editor.md](apps/studio/texture-editor.md): the Bitmaps tab as a texture editor: zoom, pan, pixel grid, channel and mip views, the 3 x 3 tiled preview with its seams, the tools, the selection's move, copy and paste, adjustments with a live preview, the save cost, PNG drop, `bitmap.move`, `bitmap.adjust.preview`, `bitmap.save`
 - [Studio design standards](apps/studio/design-standards.md) for colours, control states, spacing and icons

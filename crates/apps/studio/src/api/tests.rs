@@ -554,7 +554,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::CINEMATIC_STOP
         | m::CINEMATIC_SCRUB
         | m::CINEMATIC_POINT_SET
-        | m::CINEMATIC_UNDO => {
+        | m::CINEMATIC_UNDO
+        | m::CINE_READ
+        | m::CINE_SET => {
             // The invented map with a cutscene and two camera points.
             let dir = t.path("cinematics");
             std::fs::create_dir_all(&dir).unwrap();
@@ -1846,7 +1848,16 @@ fn every_method_in_methods_has_a_test() {
                         | m::UI_SET_SKIN
                         | m::UI_SET_IMAGE
                         | m::UI_APPLY_EDITS
+                        // The main menu is the disc's mainmenu.map; no disc here
+                        // (api/menu.rs and app/ui_screens/menu.rs test the rest).
+                        | m::MENU_READ
+                        | m::MENU_SET
                 ) && e.code == code::REFUSED => {}
+            // No fonts folder beside the invented map: a font is not open
+            // (api/fonts/tests.rs opens invented fonts by path).
+            (None, Err(e))
+                if matches!(d.name, m::FONT_READ | m::FONT_GLYPH_SET | m::FONT_IMPORT | m::FONT_SAVE)
+                    && e.code == code::REFUSED => {}
             // A new multiplayer map is built over the disc's coagulation,
             // which the invented source lacks (the refusal is
             // `map_new_names_why_it_cannot_start`).

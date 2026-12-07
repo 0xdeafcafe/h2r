@@ -169,6 +169,11 @@ pub fn register(api: &mut Api) {
     // The Cinematics panel: the open map's cutscenes, camera points and
     // their play in the paired game (docs/apps/studio/cinematics.md).
     api.register(Box::new(super::cinematics::Cinematics));
+    // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
+    api.register(Box::new(super::fonts::Fonts));
+    // menu.read and menu.set: the main menu's screens as elements, edited
+    // through the UI Screens tool (docs/apps/studio/main-menu.md).
+    api.register(Box::new(super::menu::Menu));
     // strings.list: every unic string by name and language, searched.
     api.register(Box::new(super::strings::Strings));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.

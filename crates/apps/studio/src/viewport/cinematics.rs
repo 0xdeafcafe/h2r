@@ -1,7 +1,9 @@
 //! The Cinematics panel's camera points in the viewport
 //! (docs/apps/studio/cinematics.md, slice 2): each point with the way it
 //! looks, the shown cutscene's camera path through them, the playhead's
-//! camera, and the gizmo's matrix for the picked point.
+//! camera, and the gizmo's matrix for the picked point. The set piece's
+//! actors stand where [`crate::app::cinematics::set_piece::Actor::stand_at`]
+//! puts them at the playhead: a diamond and their name, schematic.
 use dear_imgui_rs::Ui;
 use hs::cinematic::level::CameraPoint;
 use scenario_edit::geometry::{self, Camera, Vec3};
@@ -67,12 +69,31 @@ pub fn lines(points: &[CameraPoint], visits: &[usize]) -> Lines {
     }
 }
 
+/// Each actor of the shown set piece that stands somewhere at the
+/// playhead: its name, where, and on what grounds (`flag`, `placement`).
+pub fn actors_at(app: &App) -> Vec<(String, Vec3, &'static str)> {
+    let tool = &app.cinematics;
+    let Some(piece) = tool.piece() else {
+        return Vec::new();
+    };
+    let flags = tool.level().map_or(&[][..], |l| l.flags.as_slice());
+    piece
+        .actors
+        .iter()
+        .filter_map(|a| {
+            let s = a.stand_at(tool.playhead, flags)?;
+            Some((a.name.clone(), s.position, s.at))
+        })
+        .collect()
+}
+
 /// Draw the points over the viewport image at `rect` (origin and size).
 pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
     let tool = &app.cinematics;
     if tool.hide_points {
         return;
     }
+    actors(ui, app, cam, rect);
     let Some(level) = tool.level() else {
         return;
     };
@@ -141,6 +162,33 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
             )
             .build();
         }
+    }
+}
+
+/// The set piece's actors at the playhead, as diamonds with their names.
+fn actors(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4]) {
+    let stand = actors_at(app);
+    if stand.is_empty() {
+        return;
+    }
+    let aspect = rect[2] / rect[3].max(1.0);
+    let dl = ui.get_window_draw_list();
+    let _clip = dl.push_clip_rect(
+        [rect[0], rect[1]],
+        [rect[0] + rect[2], rect[1] + rect[3]],
+        true,
+    );
+    for (name, position, at) in stand {
+        let Some([x, y]) = cam.project(position, aspect) else {
+            continue;
+        };
+        let p = [rect[0] + x * rect[2], rect[1] + y * rect[3]];
+        let r = 5.0;
+        let corners = [[p[0], p[1] - r], [p[0] + r, p[1]], [p[0], p[1] + r], [p[0] - r, p[1]]];
+        for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+            dl.add_line(*a, *b, theme::WARN).thickness(2.0).build();
+        }
+        dl.add_text([p[0] + 8.0, p[1] - 7.0], theme::WARN, format!("{name} ({at})"));
     }
 }
 

@@ -117,6 +117,17 @@ the window and the API stay one path.
   are `REFUSED` without a paired, running game that lists them. A point
   edit is `Action::Cinematic` through the same commands as the panel and
   the viewport's gizmo, and an unsaved change of the map.
+  The same provider answers `cine.read {name?, tick?}` (a cutscene as a
+  set piece: shots, actors, lines and calls, `app/cinematics/set_piece.rs`)
+  and `cine.set {name?, shot+ticks | add_shot | point | undo}`, whose shot
+  edits are source edits compiled through `script.compile`'s path, or held
+  as pending source where the scripts do not compile
+  ([cinematics.md](../cinematics.md), "Set pieces").
+- **Main menu.** `api/menu.rs` registers `Menu` for `menu.read` and
+  `menu.set` over `app/ui_screens/menu.rs` ([main-menu.md](../main-menu.md),
+  "Interfaces"): a retail screen of `mainmenu.map` as elements, model
+  scenes and background, and an element's edits as the UI Screens tool's
+  `Action::UiEdit` steps. Both are `REFUSED` without a disc image.
 - **Scripts (rich editors H1).** `api/scripts.rs` registers `Scripts`
   for `script.*`, over `app/scripts.rs`'s `Loaded`; `script.source`,
   `script.follow` and `script.doc` are `Action::Script` through

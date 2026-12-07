@@ -32,6 +32,7 @@ pub mod tag_tree;
 mod source_view;
 mod new_tag;
 mod text;
+mod font_edit;
 pub(crate) mod reference;
 mod toolbar;
 mod blockout;
