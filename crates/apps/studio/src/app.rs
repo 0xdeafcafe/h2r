@@ -1916,11 +1916,13 @@ impl App {
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);
+                self.leave_script_for(tool);
             }
             Action::Show(surface) => {
                 let tool = surface.tool();
                 self.set_tool(tool);
                 self.follow_tool(tool);
+                self.leave_script_for(tool);
             }
             Action::Quit => self.quit = true,
             Action::RestartStudio => {

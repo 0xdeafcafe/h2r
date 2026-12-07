@@ -184,7 +184,7 @@ fn bar_row(id: &'static str) -> MenuItem<&'static str> {
 /// screenshots, then the tag views and the fonts below a rule.
 fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
-    let picked = controls::rich_menu(ui, "Content", "bar-content", "Maps, game types, strings, games, films and tags: content for every map", || {
+    let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game types, strings, games, films and tags: content for every scenario", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
         let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
         vec![
@@ -195,6 +195,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("games").current(app.frame.home).row(),
             bar_row("films").current(!app.frame.home && films_shown(app)).row(),
             MenuRow::Rule,
+            bar_row("all").row(),
             bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
             bar_row("map-tags").off(no_level).row(),
             bar_row("fonts").row(),
@@ -205,6 +206,10 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             ui.open_popup(super::chain_row::MAPS_POPUP);
         }
         Some("games") => app.frame.home = true,
+        Some("all") => {
+            super::frame::show_repository(app);
+            app.frame.tags_show_all = true;
+        }
         Some("tags") => super::frame::show_repository(app),
         Some("map-tags") => super::frame::show_map_tags(app, false),
         Some("text") => actions.push(Action::OpenText),
@@ -241,7 +246,9 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("engine-vr").row(),
             bar_row("engine-ui").row(),
             bar_row("engine-hud").row(),
+            bar_row("engine-session").row(),
             bar_row("engine-rendering").row(),
+            bar_row("engine-objects").row(),
             bar_row("engine-simulations").off(no_level).row(),
             bar_row("engine-benchmarking").off(no_level).row(),
             MenuRow::Rule,
@@ -251,9 +258,13 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let game = |rest: &str| crate::app::graph::Address::Other { kind: "game".into(), rest: rest.into() };
     match picked {
         Some("engine-vr") => actions.push(Action::OpenEngineVr),
-        Some("engine-ui") => actions.push(Action::SetTool(crate::app::ToolKind::UiScreens)),
-        Some("engine-hud") => actions.push(Action::SetTool(crate::app::ToolKind::Hud)),
+        // A page of its own: leave Home, the repository and the open link,
+        // which would otherwise stay in front of it.
+        Some("engine-ui") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::UiScreens)),
+        Some("engine-hud") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Hud)),
+        Some("engine-session") => super::frame::hop_lens(app, game("session"), "primary"),
         Some("engine-rendering") => super::frame::hop_lens(app, game("session"), "passes"),
+        Some("engine-objects") => super::frame::hop_lens(app, game("session"), "live"),
         Some("engine-simulations") => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
         }

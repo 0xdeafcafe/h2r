@@ -77,7 +77,7 @@ fn header(ui: &Ui, app: &App, s: &Source, actions: &mut Vec<Action>) {
     ui.text_disabled(format!(
         "{} \u{b7} {}",
         cmd_import::ui::size(s.bytes),
-        crate::app::frame::plural(s.maps.len(), "map", "maps")
+        crate::app::frame::plural(s.maps.len(), "scenario", "scenarios")
     ));
     let state = app.content_state(s);
     let (text, tone) = chip(state);
@@ -177,7 +177,7 @@ fn cards(ui: &Ui, app: &App, at: usize, s: &Source, filter: &str, actions: &mut 
         }
     }
     if shown == 0 && !s.maps.is_empty() {
-        ui.text_disabled("No maps match your search.");
+        ui.text_disabled("No scenarios match your search.");
     }
     picked
 }

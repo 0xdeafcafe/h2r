@@ -83,19 +83,22 @@ const fn bar(id: &'static str, menu: &'static str, icon: &'static str, title: &'
 pub(crate) const BAR_ITEMS: &[BarItem] = {
     use crate::theme::icon as i;
     &[
-        bar("maps", "Content", i::MAP, "Maps", "Pick a level to open, or close the open one"),
+        bar("maps", "Content", i::MAP, "Scenarios", "Pick a scenario to open, or close the open one"),
         bar("rules-script", "Content", i::TERMINAL, "Game types", "Write a .rules game type script and check it"),
         bar("playlists", "Content", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
         bar("text", "Content", i::SCROLL, "Strings", "Search and edit the maps' strings and labels"),
         bar("games", "Content", i::DISC, "Games", "The discs and games installed in your disc folder"),
         bar("films", "Content", i::IMAGE, "Films & Screenshots", "Watch recorded games and browse your screenshots"),
+        bar("all", "Content", i::FOLDER_OPEN, "All", "Every tag of every kind, with no filter"),
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
         bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
         bar("engine-ui", "Engine", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked"),
         bar("engine-hud", "Engine", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text"),
+        bar("engine-session", "Engine", i::RUN, "Session", "The running game: its link, state and timing"),
         bar("engine-rendering", "Engine", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each"),
+        bar("engine-objects", "Engine", i::BOX, "Objects", "The objects alive in the running game"),
         bar("engine-simulations", "Engine", i::RUN, "Simulations", "Playtest a level's game types and read its readiness"),
         bar("engine-benchmarking", "Engine", i::COG, "Benchmarking", "The game's frame timing and render pass groups"),
         bar("engine-patches", "Engine", i::ALERT, "Patches", "The edits the running engine has not taken yet"),

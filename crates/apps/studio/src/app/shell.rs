@@ -945,6 +945,17 @@ impl App {
         self.tabs.front = own.or(map);
     }
 
+    /// The script editor draws over the Playlists tool's surface, so a
+    /// script tab in front would answer a request for the playlists. Asking
+    /// for the Playlists tool brings the playlist document forward (or none,
+    /// when no playlist file is open) and leaves the script's tab open.
+    pub(super) fn leave_script_for(&mut self, tool: ToolKind) {
+        if tool == ToolKind::Playlists && self.tabs.front == Some(Doc::Rules) {
+            self.tabs.front = self.tabs.has(Doc::Playlists).then_some(Doc::Playlists);
+            self.tabs.scopes.seen = (self.tool, self.tabs.front);
+        }
+    }
+
     /// `tool` shows `doc`: its editor's tool, and for a tag in the Tags
     /// tool, the tag selected there.
     fn shows(&self, doc: Doc, tool: ToolKind) -> bool {
