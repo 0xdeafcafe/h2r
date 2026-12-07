@@ -1,4 +1,4 @@
-//! `chain.get`, `chain.open`, `chain.back`, `chain.forward` and `node.peek`
+//! `chain.get`, `chain.open`, `chain.back`, `chain.forward`, `chain.close` and `node.peek`
 //! over the graph's invented tree of three maps (`app::graph::tests`).
 
 use super::*;
@@ -123,6 +123,25 @@ fn back_restores_the_link_as_it_was_left_and_forward_returns() {
     let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
     let addresses: Vec<&str> = g["links"].as_array().unwrap().iter().map(|l| l["address"].as_str().unwrap()).collect();
     assert_eq!(addresses, [RIFLE, "map:gamma"]);
+}
+
+#[test]
+fn close_drops_the_link_and_those_past_it() {
+    let t = GraphTemp::new("chain-close");
+    let (mut app, mut api) = ready(&t);
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": RIFLE}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": PIXELS, "follow": true}));
+    call(&mut api, &mut app, m::CHAIN_OPEN, json!({"address": "map:gamma", "follow": true}));
+
+    let v = call(&mut api, &mut app, m::CHAIN_CLOSE, json!({"index": 1}));
+    assert_eq!((v["cursor"].clone(), v["links"].clone()), (json!(0), json!(1)));
+    assert_eq!(v["bench"]["address"], RIFLE);
+    assert_eq!(api.call(&mut app, m::CHAIN_FORWARD, json!({})).unwrap_err().code, code::REFUSED);
+
+    // The last link closes to Here.
+    let v = call(&mut api, &mut app, m::CHAIN_CLOSE, json!({"index": 0}));
+    assert_eq!((v["cursor"].clone(), v["links"].clone(), v["bench"].clone()), (Value::Null, json!(0), Value::Null));
+    assert_eq!(api.call(&mut app, m::CHAIN_CLOSE, json!({"index": 0})).unwrap_err().code, code::REFUSED);
 }
 
 #[test]
