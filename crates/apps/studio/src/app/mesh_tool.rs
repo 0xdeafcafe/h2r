@@ -104,6 +104,9 @@ pub struct MeshTool {
     pub params: ToolParams,
     pub overlays: Overlays,
     pub last: Option<LastOp>,
+    /// A slow last operation as its card's controls have it, until the
+    /// drag ends and it is applied ([`applies_on_release`]).
+    pub draft: Option<MeshOp>,
 }
 
 /// Whether the redo panel offers `ops` again: its last op has parameters
@@ -691,3 +694,174 @@ pub fn overlay(mesh: &Mesh, o: &Overlays) -> Overlay {
 #[cfg(test)]
 #[path = "mesh_tool_tests.rs"]
 mod tests;
+
+// ---- Adjusting the last operation by dragging (design-standards.md, "Visual tools") ----
+
+/// What dragging adjusts on an operation, and so how far a point of drag
+/// takes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdjustUnit {
+    /// World units: the drag follows the pointer at the selection's depth.
+    Length,
+    /// 0 to 1 along something.
+    Factor,
+    /// A whole count.
+    Count,
+}
+
+/// The value of an operation a drag in the viewport adjusts.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Adjusting {
+    pub value: f32,
+    pub unit: AdjustUnit,
+    /// The unit direction an offset runs along (an extrude's normal).
+    pub dir: Option<Vec3>,
+}
+
+/// What a drag adjusts on `op`: an extrude's or a copy's distance along
+/// its offset, an inset's thickness, a bevel's width, where a loop cut
+/// sits, a subdivide's cuts, a weld's distance. `None` for an operation
+/// with nothing to drag (a copy not moved yet has no direction).
+pub fn adjusting(op: &MeshOp) -> Option<Adjusting> {
+    let length = |value: f32| Adjusting { value, unit: AdjustUnit::Length, dir: None };
+    Some(match op {
+        MeshOp::ExtrudeFaces { offset } | MeshOp::ExtrudeEdges { offset } | MeshOp::Duplicate { offset } => {
+            let len = math::dot(*offset, *offset).sqrt();
+            if len <= f32::EPSILON {
+                return None;
+            }
+            Adjusting { value: len, unit: AdjustUnit::Length, dir: Some(math::scale(*offset, 1.0 / len)) }
+        }
+        MeshOp::Inset { thickness, .. } => length(*thickness),
+        MeshOp::Bevel { width } => length(*width),
+        MeshOp::Weld { distance } => length(*distance),
+        MeshOp::LoopCut { factor, .. } => Adjusting { value: *factor, unit: AdjustUnit::Factor, dir: None },
+        MeshOp::Subdivide { cuts } => Adjusting { value: *cuts as f32, unit: AdjustUnit::Count, dir: None },
+        _ => return None,
+    })
+}
+
+/// `op` with the value [`adjusting`] reads set to `value`, kept within
+/// what the operation takes; `dir` is the direction an offset keeps (the
+/// one the drag started with, so it survives a drag through zero).
+pub fn adjusted(op: &MeshOp, value: f32, dir: Option<Vec3>) -> MeshOp {
+    let mut out = op.clone();
+    match &mut out {
+        MeshOp::ExtrudeFaces { offset } | MeshOp::ExtrudeEdges { offset } | MeshOp::Duplicate { offset } => {
+            if let Some(dir) = dir {
+                *offset = math::scale(dir, value);
+            }
+        }
+        MeshOp::Inset { thickness, .. } => *thickness = value.max(0.0),
+        MeshOp::Bevel { width } => *width = value.max(0.0),
+        MeshOp::Weld { distance } => *distance = value.max(0.0),
+        MeshOp::LoopCut { factor, .. } => *factor = value.clamp(0.0, 1.0),
+        MeshOp::Subdivide { cuts } => *cuts = (value.round().max(1.0) as u32).min(64),
+        _ => {}
+    }
+    out
+}
+
+/// The value a drag of `dx` points to the right takes `from` to:
+/// `units_per_px` world units a point for a length, the whole range over
+/// 240 points for a factor, one more every 24 points for a count.
+pub fn adjust_drag(from: f32, unit: AdjustUnit, dx: f32, units_per_px: f32) -> f32 {
+    match unit {
+        AdjustUnit::Length => from + dx * units_per_px,
+        AdjustUnit::Factor => (from + dx / 240.0).clamp(0.0, 1.0),
+        AdjustUnit::Count => (from + (dx / 24.0).round()).max(1.0),
+    }
+}
+
+impl ToolParams {
+    /// Keep what an adjusted operation ended on, so the tool starts there
+    /// the next time: the tools have no settings of their own to open.
+    pub fn learn(&mut self, op: &MeshOp) {
+        match op {
+            MeshOp::ExtrudeFaces { offset } | MeshOp::ExtrudeEdges { offset } => {
+                let len = math::dot(*offset, *offset).sqrt();
+                if len > f32::EPSILON {
+                    self.extrude = len;
+                }
+            }
+            MeshOp::Inset { thickness, depth, individual } => {
+                self.inset_thickness = *thickness;
+                self.inset_depth = *depth;
+                self.inset_individual = *individual;
+            }
+            MeshOp::Bevel { width } => self.bevel_width = *width,
+            MeshOp::LoopCut { cuts, factor, .. } => {
+                self.cuts = *cuts;
+                self.cut_factor = *factor;
+            }
+            MeshOp::Subdivide { cuts } => self.subdivide_cuts = *cuts,
+            MeshOp::Merge { at } => self.merge_at = *at,
+            MeshOp::Weld { distance } => self.weld_distance = *distance,
+            MeshOp::TrisToQuads { angle } => self.quad_angle = *angle,
+            MeshOp::Remesh { faces: Some(faces), sharp, .. } => {
+                self.retopo_faces = *faces;
+                self.retopo_sharp = *sharp;
+            }
+            MeshOp::Simplify { ratio: Some(ratio), .. } => self.simplify_ratio = *ratio,
+            MeshOp::UvUnwrap { angle, margin } => {
+                self.unwrap_angle = *angle;
+                self.unwrap_margin = *margin;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Whether adjusting `op` again is slow enough that its card applies a
+/// change when the drag ends, not on every point of it.
+pub fn applies_on_release(op: &MeshOp) -> bool {
+    matches!(op, MeshOp::Remesh { .. } | MeshOp::Simplify { .. } | MeshOp::UvUnwrap { .. })
+}
+
+#[cfg(test)]
+mod adjust_tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_adjusts_an_extrude_along_its_normal_and_through_zero() {
+        let op = MeshOp::ExtrudeFaces { offset: [0.0, 0.0, 0.5] };
+        let a = adjusting(&op).unwrap();
+        assert_eq!((a.value, a.unit, a.dir), (0.5, AdjustUnit::Length, Some([0.0, 0.0, 1.0])));
+        // 100 points left at 0.01 units a point: through zero to the other side.
+        let v = adjust_drag(a.value, a.unit, -100.0, 0.01);
+        assert_eq!(adjusted(&op, v, a.dir), MeshOp::ExtrudeFaces { offset: [0.0, 0.0, -0.5] });
+        // The direction is the drag's, so it survives the zero.
+        assert_eq!(adjusted(&op, 0.0, a.dir), MeshOp::ExtrudeFaces { offset: [0.0, 0.0, 0.0] });
+        assert_eq!(adjusting(&MeshOp::Duplicate { offset: [0.0; 3] }), None);
+    }
+
+    #[test]
+    fn a_drag_keeps_each_value_within_what_its_operation_takes() {
+        assert_eq!(adjusted(&MeshOp::Bevel { width: 0.1 }, -3.0, None), MeshOp::Bevel { width: 0.0 });
+        assert_eq!(adjust_drag(0.5, AdjustUnit::Factor, 1000.0, 0.0), 1.0);
+        assert_eq!(adjust_drag(0.5, AdjustUnit::Factor, -1000.0, 0.0), 0.0);
+        assert_eq!(adjust_drag(1.0, AdjustUnit::Count, 48.0, 0.0), 3.0);
+        assert_eq!(adjust_drag(1.0, AdjustUnit::Count, -480.0, 0.0), 1.0);
+        assert_eq!(adjusted(&MeshOp::Subdivide { cuts: 1 }, 900.0, None), MeshOp::Subdivide { cuts: 64 });
+        assert_eq!(adjusting(&MeshOp::Triangulate), None);
+    }
+
+    #[test]
+    fn the_tool_starts_next_time_where_the_last_adjustment_ended() {
+        let mut p = ToolParams::default();
+        p.learn(&MeshOp::Bevel { width: 0.3 });
+        p.learn(&MeshOp::ExtrudeFaces { offset: [0.0, 2.0, 0.0] });
+        p.learn(&MeshOp::Inset { thickness: 0.2, depth: -0.1, individual: true });
+        assert_eq!((p.bevel_width, p.extrude), (0.3, 2.0));
+        assert_eq!((p.inset_thickness, p.inset_depth, p.inset_individual), (0.2, -0.1, true));
+        // An extrude dragged to nothing teaches nothing.
+        p.learn(&MeshOp::ExtrudeFaces { offset: [0.0; 3] });
+        assert_eq!(p.extrude, 2.0);
+    }
+
+    #[test]
+    fn only_the_slow_operations_wait_for_the_release() {
+        assert!(applies_on_release(&MeshOp::Simplify { ratio: Some(0.5), faces: None }));
+        assert!(!applies_on_release(&MeshOp::Bevel { width: 0.1 }));
+    }
+}

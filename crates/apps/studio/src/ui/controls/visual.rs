@@ -121,7 +121,7 @@ fn exact(ui: &Ui, id: &str, v: &mut f32, lo: f32, hi: f32) -> bool {
 /// fills, a selected fill when `on`; greyed with its reason when off.
 pub fn icon_tool(ui: &Ui, item: &ToolItem) -> bool {
     let h = theme::control_h();
-    let label = format!("##{}", item.id);
+    let label = format!("###{}", item.id);
     let clicked = {
         let _grey = ui.begin_disabled_with_cond(item.off.is_some());
         let (clicked, hovered, held) = theme::press_box(ui, &label, [h, h]);
@@ -191,6 +191,17 @@ pub fn icon_toggle(ui: &Ui, mark: Mark, id: &str, tip: &str, on: &mut bool) -> b
 /// A mode switch: icons side by side in one well, the current one raised.
 /// `items` are each mode's mark and tooltip; the index clicked.
 pub fn icon_segmented(ui: &Ui, id: &str, items: &[(Mark, &str)], selected: usize) -> Option<usize> {
+    let modes: Vec<ToolItem> = items
+        .iter()
+        .enumerate()
+        .map(|(i, (mark, tip))| ToolItem::new(*mark, format!("{id}-{i}"), *tip).on(i == selected))
+        .collect();
+    icon_modes(ui, &modes)
+}
+
+/// [`icon_segmented`] over modes with IDs of their own: the one that is
+/// `on` is the current mode. The index clicked, never the current one's.
+pub fn icon_modes(ui: &Ui, items: &[ToolItem]) -> Option<usize> {
     let h = theme::control_h();
     let [x, y] = ui.cursor_screen_pos();
     let w = items.len() as f32 * h;
@@ -202,14 +213,14 @@ pub fn icon_segmented(ui: &Ui, id: &str, items: &[(Mark, &str)], selected: usize
             .build();
     }
     let mut picked = None;
-    for (i, (mark, tip)) in items.iter().enumerate() {
+    for (i, item) in items.iter().enumerate() {
         if i > 0 {
             ui.same_line_with_spacing(0.0, 0.0);
         }
-        let label = format!("##{id}-{i}");
+        let label = format!("###{}", item.id);
         let (clicked, hovered, held) = theme::press_box(ui, &label, [h, h]);
         let [ix, iy] = ui.item_rect_min();
-        let on = i == selected;
+        let on = item.on;
         let fill = match (held, on, hovered) {
             (true, ..) => Some(theme::PRESS),
             (_, true, true) => Some(theme::BOX_HOVER),
@@ -225,12 +236,12 @@ pub fn icon_segmented(ui: &Ui, id: &str, items: &[(Mark, &str)], selected: usize
                 .build();
         }
         let colour = if on || hovered || held { theme::TEXT } else { theme::DIM };
-        paint_mark(ui, &dl, *mark, [ix + h * 0.5, iy + h * 0.5], ink(ui, colour));
+        paint_mark(ui, &dl, item.mark, [ix + h * 0.5, iy + h * 0.5], ink(ui, colour));
         drop(dl);
         theme::nav_ring(ui);
         record(Kind::Tool, &label);
-        if !tip.is_empty() {
-            ui.set_item_tooltip(tip);
+        if !item.tip.is_empty() {
+            ui.set_item_tooltip(&item.tip);
         }
         if clicked && !on {
             picked = Some(i);

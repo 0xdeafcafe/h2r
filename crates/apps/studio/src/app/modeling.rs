@@ -350,6 +350,11 @@ impl App {
                 last.ops
             }
         };
+        if done.is_ok()
+            && let Some(op) = ops.last()
+        {
+            self.modeling.tool.params.learn(op);
+        }
         self.modeling.tool.last = Some(super::mesh_tool::LastOp {
             target: last.target,
             ops,
