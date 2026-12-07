@@ -136,7 +136,7 @@ fn head(ui: &Ui, app: &mut App) {
     }
     match &app.font_edit.status {
         Some(Ok(s)) => ui.text_disabled(s),
-        Some(Err(e)) => ui.text_colored(theme::ERROR, e),
+        Some(Err(e)) => crate::ui::message::line(ui, "font_edit-1", &e, theme::ERROR),
         None => {}
     }
 }

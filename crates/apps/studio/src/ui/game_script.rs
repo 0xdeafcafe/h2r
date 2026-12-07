@@ -207,7 +207,7 @@ fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
     ui.text_disabled("Disposable Rules script");
     let view = &mut app.rules_view;
     if let Some(error) = &view.error {
-        ui.text_colored(theme::ERROR, error);
+        crate::ui::message::line(ui, "game_script-1", &error, theme::ERROR);
         if ui.button("Retry editor") {
             view.retry_requested = true;
         }
@@ -1338,7 +1338,7 @@ fn report(ui: &Ui, fonts: &Fonts, r: &RulesEditor) {
         ui.text_colored(theme::ERROR, format!("{} Does not ship", icon::ALERT));
     }
     for e in check.errors.iter().filter(|e| e.line == 0) {
-        ui.text_colored(theme::ERROR, &e.message);
+        crate::ui::message::line(ui, "game_script-3", &&e.message, theme::ERROR);
     }
     let Some(rep) = &check.report else {
         return;
@@ -1370,7 +1370,7 @@ fn report(ui: &Ui, fonts: &Fonts, r: &RulesEditor) {
             ui.set_cursor_pos([120.0 + ui.clone_style().window_padding()[0], ui.cursor_pos()[1]]);
         }
         match (c.known, c.grantable) {
-            (false, _) => ui.text_colored(theme::ERROR, format!("{}: not in this API", c.name)),
+            (false, _) => crate::ui::message::line(ui, "game_script-4", &format!("{}: not in this API", c.name), theme::ERROR),
             (true, false) => ui.text_colored(theme::WARN, format!("{}: {} (not granted)", c.name, c.words)),
             (true, true) => ui.text(format!("{}: {}", c.name, c.words)),
         }
