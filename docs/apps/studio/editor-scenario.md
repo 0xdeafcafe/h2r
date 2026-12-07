@@ -410,9 +410,12 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   check, no planar fog), and each frame the translated passes take its
   ramps `c[12..17]` for the camera as a game view's do
   (`0x00025a10`, `ViewInputs::with_view_fog`,
-  `NativeWorld::set_view_fog`). The layers load with those registers
-  given (`program::CAMERA_FOG_GIVEN`), so a pass whose vertex program
-  reads the ramps draws rather than being refused. With the Fog layer
+  `NativeWorld::set_view_fog`), with the view setup's block `c[4..11]`
+  for the camera (`0x00012fa0`, `ViewInputs::with_game_view_block`;
+  `native_view::editor_view_inputs`). The layers load with every view
+  register a game view gives (`program::GAME_VIEW_GIVEN`), so a pass
+  whose vertex program reads the ramps, the view basis or the eye draws
+  rather than being refused. With the Fog layer
   off the block is a fogless view's (`ViewFog::NONE`). The fog unit of
   every translated pass stays off (the game-free plan refuses a
   material whose own fog words enable it), and the base look, the
@@ -570,8 +573,10 @@ build), and keeps the last four maps' scenes so reopening one is instant.
 - **Layer 3.** In the Game mode each BSP draws its materials' own
   translated layer-3 passes in place of the base look
   (`layers_load::load_layer3`, compiled as the game's world glue
-  compiles them, with the camera's view constants; drawn in the base
-  look's set, `native_view::base_parts`). A material whose layer 3 is
+  compiles them, with the game view's constants, engine texture 1 the
+  rasterizer data's vector normalisation cube and 18 its default
+  texture; drawn in the base look's set, `native_view::base_parts`, a
+  cube or volume stage from the layers' `LayersView::layered`). A material whose layer 3 is
   refused, a part its pass does not take, and a part whose pass does not
   bind on the GPU, draw the base look, and `view.stats` counts each by
   cause (`by_layer`, layer 3: `refused`, `parts_refused`; the BSP's

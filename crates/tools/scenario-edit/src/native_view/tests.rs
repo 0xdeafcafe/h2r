@@ -111,6 +111,57 @@ fn the_render_camera_matches_the_editors() {
     assert_eq!(tiny.viewport, [0, 0, i16::MAX, 1]);
 }
 
+/// The editor's view gives its world passes what a game view's setup
+/// uploads for its camera: `0x00012fa0`'s block `c[4..11]` (the basis,
+/// the eye at `c[7]`, the viewport mapping) and the fog ramps, so a layer
+/// program reading `c[6].x`, `c[7].x` or `c[4].w` passes the mask the
+/// layers load with (`GAME_VIEW_GIVEN`), where the camera alone refused
+/// it.
+#[test]
+fn the_editors_view_gives_the_game_view_block() {
+    use native_render::program::{CAMERA_GIVEN, game_view_block, ungiven_view_read};
+    use shaders::vsh::encode::{Inst, Operand as O, program};
+    use shaders::vsh::{MacOp, OutReg};
+    let cam = render_camera(
+        &Camera {
+            target: [3.0, -2.0, 1.0],
+            yaw: 0.7,
+            pitch: 0.4,
+            distance: 25.0,
+            ..Camera::default()
+        },
+        [640, 480],
+    );
+    let fog = ViewFog::NONE;
+    let v = editor_view_inputs(&cam, (640, 480), &fog);
+    assert_eq!(v.constants[4..12], game_view_block(&cam)[..]);
+    assert_eq!(v.constants[7][..3], cam.position[..]);
+    assert_eq!(
+        v.constants[..4],
+        ViewInputs::from_camera(&cam, (640, 480)).constants[..4]
+    );
+    assert_eq!(v.constants[12..18], fog.constants(cam.position, cam.forward)[..]);
+    let row = |c: u8, mask| {
+        Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, mask)
+    };
+    for (operand, named) in [
+        (O::c(6).swz("x"), "c[6].x"),
+        (O::c(4).swz("w"), "c[4].w"),
+        (O::c(7).swz("x"), "c[7].x"),
+    ] {
+        let code = program(&[
+            row(0, 8),
+            row(1, 4),
+            row(2, 2),
+            row(3, 1),
+            Inst::mac(MacOp::Mov, Some(operand), None, None).to_out(false, OutReg::T(0), 0xf),
+        ]);
+        let why = ungiven_view_read(&code, &CAMERA_GIVEN).expect(named);
+        assert!(why.contains(named), "{why}");
+        assert_eq!(ungiven_view_read(&code, &GAME_VIEW_GIVEN), None, "{named}");
+    }
+}
+
 /// The depth the world pass writes is view depth over the far plane,
 /// floored to D24's step.
 #[test]
@@ -601,7 +652,7 @@ fn layered() -> (Map<std::io::Cursor<Vec<u8>>>, ResourceFiles) {
 }
 
 /// The layered floor's material resolves, its layer-5 pass compiles
-/// with the camera's view constants, and the game-free plan draws it on
+/// with the editor's view constants, and the game-free plan draws it on
 /// the floor's one part; no other layer has a pass of it.
 #[test]
 fn the_layered_floor_plans_its_pass() {
