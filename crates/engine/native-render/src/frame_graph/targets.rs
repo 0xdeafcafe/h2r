@@ -65,6 +65,16 @@ const fn entry(index: u8, w: u32, h: u32, format: GameFormat, levels: u8) -> Gam
     GameTarget { index, size: (w, h), format, levels }
 }
 
+/// The texture-accumulation target bound by the scene at 0x0002bde2.
+pub const ACCUMULATION: GameTarget = entry(1, GUEST.0, GUEST.1, GameFormat::LinearArgb, 1);
+
+impl GameTarget {
+    /// Allocate this table entry at its physical render extent.
+    pub fn allocate(&self, device: &wgpu::Device, label: &str, size: (u32, u32)) -> Target {
+        Target::new(device, label, size, self.format.native(), u32::from(self.levels))
+    }
+}
+
 /// Every entry the game makes, by index. `0x0001d770` makes them at
 /// boot, through `0x0001db10` (on the heap: 1, 9, `0xf`) and
 /// `0x0001df20` (in entry 1's or entry 9's memory: the rest);
@@ -72,7 +82,7 @@ const fn entry(index: u8, w: u32, h: u32, format: GameFormat, levels: u8) -> Gam
 /// (`0x00013bd2`, `0x0001df14`). No code makes 0, 2 to 4, `0xe`, `0x10`,
 /// `0x11`, `0x14`, `0x18` or `0x1c` up.
 pub const GAME: [GameTarget; 19] = [
-    entry(0x01, 640, 480, GameFormat::LinearArgb, 1),
+    ACCUMULATION,
     entry(0x05, 320, 240, GameFormat::LinearArgb, 1),
     entry(0x06, 320, 240, GameFormat::LinearArgb, 1),
     entry(0x07, 160, 120, GameFormat::LinearArgb, 1),
@@ -474,7 +484,7 @@ impl Targets {
                         Home::Entry(n) => format!("game target {n:#x}"),
                         Home::Slot(g) => format!("game slot {g:#x}"),
                     };
-                    (Target::new(device, &label, size, shape.format.native(), u32::from(shape.levels)), tick)
+                    (shape.allocate(device, &label, size), tick)
                 });
                 *used = tick;
                 Some(if level == 0 { t.clone() } else { t.at_level(level) })

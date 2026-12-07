@@ -79,7 +79,7 @@ impl Shading {
         self.target_format()
     }
 }
-pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
+pub const DEPTH_FORMAT: wgpu::TextureFormat = native_render::frame_graph::targets::DEPTH_FORMAT;
 /// Background colour (linear): Studio's `theme::VIEWPORT_BG`, sRGB
 /// 31, 29, 28.
 pub const CLEAR: [f64; 3] = [0.0137, 0.0123, 0.0116];
@@ -2104,9 +2104,12 @@ impl Viewport {
             };
             // The native passes shade in gamma space: they write the
             // target's plain view ([`Shading::Gamma`]).
-            for world in self.native.iter_mut().filter(|_| native_world) {
-                world.set_view_fog(view_fog);
-                world.render(
+            if native_world {
+                for world in &mut self.native {
+                    world.set_view_fog(view_fog);
+                }
+                crate::native_view::NativeWorld::render_all(
+                    &mut self.native,
                     device,
                     queue,
                     &target.ui_view,

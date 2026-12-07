@@ -1739,7 +1739,7 @@ impl GpuWorld {
         samples: &crate::fog_gpu::LayerSamples,
     ) {
         if let Some(set) = self.fog.as_ref() {
-            set.prepare_layer(uploads, view, fogs, samples);
+            set.prepare_layer(uploads, view, fogs, samples, None);
         }
     }
 
@@ -1762,7 +1762,7 @@ impl GpuWorld {
     ) -> usize {
         let Self { fog, program_vertices, indices, .. } = self;
         let Some(set) = fog.as_mut() else { return 0 };
-        encode_set(set, "native fog", program_vertices, indices, device, encoder, color, color_format, depth, depth_format, target_size, viewport, selected, &crate::fog_gpu::LayerSamples::new())
+        encode_set(set, "native fog", program_vertices, indices, device, encoder, color, color_format, depth, depth_format, target_size, viewport, selected, &crate::fog_gpu::LayerSamples::new(), &PassStencil::default())
     }
 
     /// The uniforms of `layer`'s set for one view ([`FogSet::prepare`];
@@ -1776,8 +1776,22 @@ impl GpuWorld {
         fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
         samples: &crate::fog_gpu::LayerSamples,
     ) {
+        self.prepare_layer_with_accumulation(layer, uploads, view, fogs, samples, None);
+    }
+
+    /// Prepare a layer with target 1's guest extent for texel coordinates and
+    /// texture-size constants, even when the host scales the attachment.
+    pub fn prepare_layer_with_accumulation(
+        &mut self,
+        layer: u8,
+        uploads: &mut gfx::ring::EncoderUploads<'_>,
+        view: &ViewInputs,
+        fogs: &HashMap<u16, (shaders::psh::fog::Fog, [f32; 4])>,
+        samples: &crate::fog_gpu::LayerSamples,
+        texaccum_guest_size: Option<(u32, u32)>,
+    ) {
         if let Some(set) = self.layers.get(&layer) {
-            set.prepare_layer(uploads, view, fogs, samples);
+            set.prepare_layer(uploads, view, fogs, samples, texaccum_guest_size);
         }
     }
 
@@ -1800,9 +1814,29 @@ impl GpuWorld {
         selected: &[(Owner, u8)],
         samples: &crate::fog_gpu::LayerSamples,
     ) -> usize {
+        self.encode_layer_stencil(layer, device, encoder, color, color_format, depth, depth_format,
+            target_size, selected, samples, &PassStencil::default())
+    }
+
+    /// Draws a layer under the view's stencil state with the reference
+    /// of each selected section (retail structure prologue 0x0004d6b5).
+    pub fn encode_layer_stencil(
+        &mut self,
+        layer: u8,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        color_format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        depth_format: wgpu::TextureFormat,
+        target_size: (u32, u32),
+        selected: &[(Owner, u8)],
+        samples: &crate::fog_gpu::LayerSamples,
+        stencil: &PassStencil,
+    ) -> usize {
         let Self { layers, program_vertices, indices, .. } = self;
         let Some(set) = layers.get_mut(&layer) else { return 0 };
-        encode_set(set, "native layer", program_vertices, indices, device, encoder, color, color_format, depth, depth_format, target_size, [0.0, 0.0, target_size.0 as f32, target_size.1 as f32], selected, samples)
+        encode_set(set, "native layer", program_vertices, indices, device, encoder, color, color_format, depth, depth_format, target_size, [0.0, 0.0, target_size.0 as f32, target_size.1 as f32], selected, samples, stencil)
     }
 
     /// Makes `layer`'s texture groups of the passes `selected` draws that
@@ -1836,11 +1870,25 @@ impl GpuWorld {
         selected: &[(Owner, u8)],
         samples: &crate::fog_gpu::LayerSamples,
     ) -> Vec<((Owner, u8), Option<u16>, &'static str)> {
+        self.layer_refused_stencil(layer, device, color_format, depth_format, selected, samples, &PassStencil::default())
+    }
+
+    /// The parts skipped by a draw using [`GpuWorld::encode_layer_stencil`].
+    pub fn layer_refused_stencil(
+        &mut self,
+        layer: u8,
+        device: &wgpu::Device,
+        color_format: wgpu::TextureFormat,
+        depth_format: wgpu::TextureFormat,
+        selected: &[(Owner, u8)],
+        samples: &crate::fog_gpu::LayerSamples,
+        stencil: &PassStencil,
+    ) -> Vec<((Owner, u8), Option<u16>, &'static str)> {
         let Some(set) = self.layers.get_mut(&layer) else {
             return selected.iter().map(|&k| (k, None, "the layer has no set")).collect();
         };
-        set.pipelines(device, color_format, depth_format);
-        set.refused(color_format, depth_format, selected, samples)
+        set.prepare_pipelines_stencil(device, color_format, depth_format, &stencil.state, PipelineUse::Direct);
+        set.refused_stencil(color_format, depth_format, selected, samples, &stencil.state)
     }
     /// [`GpuWorld::prepare_fog`] and [`GpuWorld::encode_fog`] as packets for
     /// the D3D pass already open on these attachments, the uniforms as
@@ -2897,9 +2945,10 @@ fn encode_set(
     viewport: [f32; 4],
     selected: &[(Owner, u8)],
     samples: &crate::fog_gpu::LayerSamples,
+    stencil: &PassStencil,
 ) -> usize {
     let Some([x, y, w, h]) = viewport_scissor(viewport, target_size) else { return 0 };
-    set.pipelines(device, color_format, depth_format);
+    set.prepare_pipelines_stencil(device, color_format, depth_format, &stencil.state, PipelineUse::Direct);
     let set = &*set;
     let has_stencil = depth_format.has_stencil_aspect();
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2938,7 +2987,7 @@ fn encode_set(
     pass.set_scissor_rect(x, y, w, h);
     pass.set_vertex_buffer(0, program_vertices.slice(..));
     pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
-    set.draw(&mut pass, color_format, depth_format, selected, samples)
+    set.draw_stencil(&mut pass, color_format, depth_format, selected, samples, stencil)
 }
 
 

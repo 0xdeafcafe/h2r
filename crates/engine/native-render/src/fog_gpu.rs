@@ -900,15 +900,33 @@ impl LayerConstants {
     }
 }
 
+/// Apply the pass sample first, then the lanes written from target 1's
+/// dimensions (0x00019be0). The rigid classification has its own base.
+fn layer_vertex<'a>(
+    sample: Option<&LayerConstants>, base: &'a VertexUniforms, program: &MaterialProgram,
+    texaccum_guest_size: Option<(u32, u32)>,
+) -> std::borrow::Cow<'a, VertexUniforms> {
+    let mut vertex = match sample {
+        Some(s) => std::borrow::Cow::Owned(s.vertex(base)),
+        None => std::borrow::Cow::Borrowed(base),
+    };
+    if let Some(size) = texaccum_guest_size.filter(|_| !program.texaccum_dimensions.is_empty()) {
+        program.apply_texaccum_dimensions(vertex.to_mut(), size);
+    }
+    vertex
+}
+
 /// The sampled registers over a compiled pass's uniforms, followed by the fog
 /// words for this draw. Vertex classification and per-view state survive.
 fn layer_uniforms<'a>(
     sample: Option<&LayerConstants>, base: &'a MaterialProgram, fog: &psh::fog::Fog, color: [f32; 4],
+    texaccum_guest_size: Option<(u32, u32)>,
 ) -> (std::borrow::Cow<'a, VertexUniforms>, psh::PixelUniforms) {
-    let (vertex, mut pixel) = match sample {
-        Some(s) => (std::borrow::Cow::Owned(s.vertex(&base.vertex)), s.pixel(&base.pixel)),
-        None => (std::borrow::Cow::Borrowed(&base.vertex), base.pixel),
-    };
+    let vertex = layer_vertex(sample, &base.vertex, base, texaccum_guest_size);
+    let mut pixel = sample.map_or(base.pixel, |s| s.pixel(&base.pixel));
+    if let Some(size) = texaccum_guest_size {
+        crate::object_program_gpu::texaccum_scale(&mut pixel, base.texaccum_stages(), size);
+    }
     pixel.fog = fog.uniform();
     pixel.fog_color = color;
     (vertex, pixel)
@@ -1449,24 +1467,24 @@ impl FogSet {
         view: &ViewInputs,
         fogs: &HashMap<u16, (psh::fog::Fog, [f32; 4])>,
     ) {
-        self.prepare_layer(uploads, view, fogs, &LayerSamples::new());
+        self.prepare_layer(uploads, view, fogs, &LayerSamples::new(), None);
     }
 
     pub(crate) fn prepare_layer(
         &self, uploads: &mut gfx::ring::EncoderUploads<'_>, view: &ViewInputs,
         fogs: &HashMap<u16, (psh::fog::Fog, [f32; 4])>, samples: &LayerSamples,
+        texaccum_guest_size: Option<(u32, u32)>,
     ) {
         for (&material, m) in &self.materials {
             let Some((fog, color)) = fogs.get(&material) else { continue };
             for (n, (g, _, rigid)) in m.passes.iter().enumerate() {
                 let sample = samples.get(&material).and_then(|p| p.get(n)).and_then(Option::as_ref);
-                let (vertex, pixel) = layer_uniforms(sample, &g.program, fog, *color);
+                let (vertex, pixel) = layer_uniforms(sample, &g.program, fog, *color, texaccum_guest_size);
                 g.prepare_with(uploads, view, &vertex, &pixel);
                 if let Some(r) = rigid {
-                    if let Some(s) = sample {
-                        r.prepare_sampled(uploads, view, &s.vertex(&r.program.vertex));
-                    } else {
-                        r.prepare(uploads, view);
+                    match layer_vertex(sample, &r.program.vertex, &g.program, texaccum_guest_size) {
+                        std::borrow::Cow::Owned(v) => r.prepare_sampled(uploads, view, &v),
+                        std::borrow::Cow::Borrowed(_) => r.prepare(uploads, view),
                     }
                 }
             }
@@ -1627,7 +1645,7 @@ impl FogSet {
             let (fog, color) = &fogs[material];
             for (n, (g, _, rigid)) in m.passes.iter().enumerate() {
                 let sample = samples.get(material).and_then(|p| p.get(n)).and_then(Option::as_ref);
-                let (vertex, pixel) = layer_uniforms(sample, &g.program, fog, *color);
+                let (vertex, pixel) = layer_uniforms(sample, &g.program, fog, *color, None);
                 writes.extend(g.prepare_writes(view, &vertex, &pixel));
                 if let Some(r) = rigid {
                     let vertex = sample.map(|s| s.vertex(&r.program.vertex));
@@ -1706,11 +1724,25 @@ impl FogSet {
         selected: &[(Owner, u8)],
         samples: &LayerSamples,
     ) -> usize {
+        self.draw_stencil(pass, color, depth, selected, samples, &crate::gpu::PassStencil::default())
+    }
+
+    /// The direct draw under the view's stencil. Retail switches the
+    /// reference per section at 0x0004d6b5 just before emitting its geometry.
+    pub(crate) fn draw_stencil(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        selected: &[(Owner, u8)],
+        samples: &LayerSamples,
+        stencil: &crate::gpu::PassStencil,
+    ) -> usize {
         // The layer starts at its setup's cull ([`RunningCull`]).
         let mut cull = RunningCull::layer_start();
         let mut drawn = 0;
         for &(owner, part) in selected {
-            let Ok((range, commands)) = self.part_commands(owner, part, color, depth, samples, &mut cull) else { continue };
+            let Ok((range, commands)) = self.part_commands(owner, part, color, depth, samples, &mut cull, &stencil.state) else { continue };
             for c in commands {
                 pass.set_pipeline(c.pipeline);
                 match c.offset {
@@ -1719,7 +1751,7 @@ impl FogSet {
                 }
                 pass.set_bind_group(1, c.textures, &[]);
                 pass.set_blend_constant(c.state.blend_constant);
-                pass.set_stencil_reference(u32::from(c.state.stencil.map_or(0, |s| s.reference)));
+                pass.set_stencil_reference(c.state.own_stencil_reference().unwrap_or_else(|| stencil.reference_of(owner)));
                 pass.draw_indexed(range.clone(), 0, 0..1);
             }
             drawn += 1;
@@ -1739,10 +1771,21 @@ impl FogSet {
         selected: &[(Owner, u8)],
         samples: &LayerSamples,
     ) -> Vec<((Owner, u8), Option<u16>, &'static str)> {
+        self.refused_stencil(color, depth, selected, samples, &wgpu::StencilState::default())
+    }
+
+    pub(crate) fn refused_stencil(
+        &self,
+        color: wgpu::TextureFormat,
+        depth: wgpu::TextureFormat,
+        selected: &[(Owner, u8)],
+        samples: &LayerSamples,
+        stencil: &wgpu::StencilState,
+    ) -> Vec<((Owner, u8), Option<u16>, &'static str)> {
         let mut cull = RunningCull::layer_start();
         selected
             .iter()
-            .filter_map(|&(owner, part)| match self.part_commands(owner, part, color, depth, samples, &mut cull) {
+            .filter_map(|&(owner, part)| match self.part_commands(owner, part, color, depth, samples, &mut cull, stencil) {
                 Ok(_) => None,
                 Err((material, why)) => Some(((owner, part), material, why)),
             })
@@ -1761,8 +1804,8 @@ impl FogSet {
         depth: wgpu::TextureFormat,
         samples: &LayerSamples,
         cull: &mut RunningCull,
+        stencil: &wgpu::StencilState,
     ) -> Result<(std::ops::Range<u32>, Vec<PassCommand<'_>>), (Option<u16>, &'static str)> {
-        let stencil = wgpu::StencilState::default();
         let &(first_index, index_count, lightmap, material) =
             self.parts.get(&(owner, part)).ok_or((None, "the part is not in the layer's set"))?;
         let refuse = |why| (Some(material), why);
@@ -1781,11 +1824,11 @@ impl FogSet {
                 Owner::Instance(i) => {
                     let r = rigid.as_ref().ok_or(refuse("a placement's pass has no rigid program"))?;
                     let offset = r.offset(i).ok_or(refuse("a placement has no uniform slot"))?;
-                    let pipeline = r.pipelines.get(color, depth, &stencil, pass_cull).ok_or(refuse("a pass's pipeline is not made"))?;
+                    let pipeline = r.pipelines.get(color, depth, stencil, pass_cull).ok_or(refuse("a pass's pipeline is not made"))?;
                     (pipeline, &r.uniforms, Some(offset))
                 }
                 Owner::Cluster(_) => {
-                    let pipeline = g.pipelines.get(color, depth, &stencil, pass_cull).ok_or(refuse("a pass's pipeline is not made"))?;
+                    let pipeline = g.pipelines.get(color, depth, stencil, pass_cull).ok_or(refuse("a pass's pipeline is not made"))?;
                     (pipeline, &g.uniforms, None)
                 }
             };
@@ -1868,7 +1911,7 @@ pub(crate) mod tests {
     }
 
     /// `dp4 oPos, v0, c[0..3]; mov oT0, v1`.
-    pub(super) fn cluster_code() -> Vec<u8> {
+    pub(crate) fn cluster_code() -> Vec<u8> {
         let row = |c, mask| Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, mask);
         program(&[
             row(0, 8),
@@ -1881,7 +1924,7 @@ pub(crate) mod tests {
 
     /// `r10 = v0 · c[170] + c[171]`, `dph r0.xyz, r10, c[50..52]`, then
     /// `dph oPos, r0, c[0..3]`, `mov oT0, v1`: the rigid classification.
-    fn rigid_code() -> Vec<u8> {
+    pub(crate) fn rigid_code() -> Vec<u8> {
         let mut code = vec![
             Inst::mac(MacOp::Mul, Some(O::v(0)), Some(O::c(170)), None).to_temp(10, 0xf),
             Inst::mac(MacOp::Add, Some(O::r(10)), None, Some(O::c(171))).to_temp(10, 0xf),
@@ -1942,7 +1985,7 @@ pub(crate) mod tests {
         imp.pixel_shader = def.to_bytes();
         let sample = LayerConstants::from_implementation(&imp);
         let color = [0.3, 0.5, 0.7, 1.0];
-        let (v, psh) = layer_uniforms(Some(&sample), &p.program, &psh::fog::Fog::OFF, color);
+        let (v, psh) = layer_uniforms(Some(&sample), &p.program, &psh::fog::Fog::OFF, color, None);
         assert_eq!(v.constants[21], [0.0, 5.0, 0.0, 9.0]);
         assert_eq!(v.defaults[7], [0.0, 5.0, 0.0, 9.0]);
         assert_eq!(psh.c0[2], shaders::psh::argb(def.constant0[2]));
@@ -1954,6 +1997,27 @@ pub(crate) mod tests {
         assert_eq!(placed.constants[21], v.constants[21]);
         assert_eq!(placed.constants[MODEL_ROWS..MODEL_ROWS + 3], rows);
         assert_eq!(p.program.vertex.constants[21], [0.0; 4]);
+    }
+
+    #[test]
+    fn layer_3_uses_the_guest_extent_for_texels_and_final_vertex_lanes() {
+        let (_, mut p) = pass(Stage::Engine(3));
+        p.program.texaccum_dimensions.push((
+            tags_material::EngineVertexConstant { bank: 1, reg: 3, mode: 9, stage: 1, source: 0 },
+            0b0010,
+        ));
+        let mut imp = crate::engine_states::tests::implementation(Vec::new(), 0);
+        imp.vertex_constants.push(Register {
+            index: 21, written: 0xf, value: [1.0, 2.0, 3.0, 4.0], origin: tags_material::Origin::Instance,
+        });
+        let sample = LayerConstants::from_implementation(&imp);
+        for size in [(640, 480), (320, 240)] {
+            let (v, pixel) = layer_uniforms(Some(&sample), &p.program, &psh::fog::Fog::OFF, [0.0; 4], Some(size));
+            assert_eq!(v.constants[21], [1.0, size.1 as f32, 3.0, 4.0]);
+            assert_eq!(pixel.tex_scale[0], [1.0 / size.0 as f32, 1.0 / size.1 as f32, 1.0, 1.0]);
+            let rigid = layer_vertex(Some(&sample), &p.rigid.as_ref().unwrap().vertex, &p.program, Some(size));
+            assert_eq!(rigid.constants[21], v.constants[21]);
+        }
     }
 
     /// A cluster (material 0) at x = 10 and a placement of the same
@@ -2239,6 +2303,58 @@ pub(crate) mod tests {
         for (texel, &mark) in marks.iter().enumerate() {
             let drawn = colour[texel * 4..texel * 4 + 4] != [0; 4];
             assert_eq!(mark, if drawn { 0x80 } else { 0 }, "texel {texel}: the reference where drawn, zero elsewhere");
+        }
+    }
+
+    #[test]
+    fn direct_layer_1_writes_the_section_reference_where_the_pass_draws() {
+        use crate::gpu::{GpuWorld, PassStencil};
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let world = world();
+        let parts = parts(&world);
+        let mut gpu = GpuWorld::new(&ctx.device, &ctx.queue, world, &mut |_| None, &mut |_| None);
+        let (_, program) = pass(Stage::Bitmap { bitmap: map::TagId(7), image: 1 });
+        let set = FogSet::new(
+            &ctx.device, &ctx.queue, gpu.world(), parts, [(0, vec![program])].into(),
+            &mut |_| Some(Image::solid([200, 100, 50, 255])), &mut |_| None,
+        );
+        gpu.set_layer(1, set);
+        let texture = |format| ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: None, size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
+            usage: U::RENDER_ATTACHMENT | U::COPY_SRC, view_formats: &[],
+        });
+        let format = F::Depth24PlusStencil8;
+        let (color, depth) = (texture(F::Rgba8Unorm), texture(format));
+        let target = gfx::RenderTarget {
+            color: &color.create_view(&Default::default()), color_format: F::Rgba8Unorm,
+            depth: Some(&depth.create_view(&Default::default())), depth_format: Some(format),
+            size: (SIZE, SIZE), samples: 1,
+        };
+        let mut stencil = PassStencil::from_device(&crate::object_state::structure_stencil(0), format);
+        stencil.marked.push(Owner::Instance(5));
+        let samples = LayerSamples::new();
+        // Clear to a third value so writing zero is distinguishable from keeping it.
+        for (owner, reference) in [(Owner::Cluster(0), 0), (Owner::Instance(5), 0xff)] {
+            let selected = [(owner, 0)];
+            let arena = gfx::ring::UploadPool::default().begin();
+            let mut enc = ctx.device.create_command_encoder(&Default::default());
+            let clear = gfx::Clear { stencil: Some(0x55), ..gfx::Clear::all([0.0; 4]) };
+            gfx::renderer::encode_pass(&mut enc, &target, clear, &[]);
+            let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, arena: &arena, encoder: &mut enc };
+            gpu.prepare_layer(1, &mut uploads, &view(), &fogs(), &samples);
+            assert_eq!(gpu.encode_layer_stencil(1, &ctx.device, &mut enc, target.color, target.color_format,
+                target.depth.unwrap(), format, target.size, &selected, &samples, &stencil), 1);
+            assert!(gpu.layer_refused_stencil(1, &ctx.device, target.color_format, format, &selected, &samples, &stencil).is_empty());
+            let front = arena.upload_commands(&ctx.queue);
+            ctx.queue.submit(front.into_iter().chain([enc.finish()]));
+            ctx.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            let rgba = gfx::readback::read_texture(&ctx, &color, wgpu::TextureAspect::All, 4, target.size);
+            let marks = gfx::readback::read_texture(&ctx, &depth, wgpu::TextureAspect::StencilOnly, 1, target.size);
+            assert!(marks.contains(&reference) && marks.contains(&0x55), "{owner:?} covers part of the target");
+            for (pixel, mark) in rgba.chunks_exact(4).zip(marks) {
+                assert_eq!(mark, if pixel == [0; 4] { 0x55 } else { reference });
+            }
         }
     }
 

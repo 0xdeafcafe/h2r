@@ -18,7 +18,8 @@ use map::{Map, TagId};
 use native_render::base_look::{self, PassKey, SetKeys};
 use native_render::camera::RenderCamera;
 use native_render::cull::CullStats;
-use native_render::gpu::{DepthRule, GpuWorld, Image, PassViewport};
+use native_render::frame_graph::targets::{ACCUMULATION, GUEST, Target};
+use native_render::gpu::{DepthRule, GpuWorld, Image, PassStencil, PassViewport};
 use native_render::instances::ObjectInput;
 use native_render::layers_load::{self, LayersView, StaticLayer};
 use native_render::load;
@@ -235,9 +236,17 @@ pub fn editor_view_inputs(
     size: (u32, u32),
     fog: &ViewFog,
 ) -> ViewInputs {
-    ViewInputs::from_camera(camera, size)
-        .with_game_view_block(camera)
-        .with_view_fog(fog, camera)
+    // Projection uses the editor lens. Window coordinates (including target
+    // 1's texel addresses) use the guest viewport even on a resized target.
+    let guest_camera = RenderCamera {
+        viewport: [0, 0, GUEST.1 as i16, GUEST.0 as i16],
+        ..*camera
+    };
+    let mut inputs = ViewInputs::from_camera(camera, GUEST)
+        .with_game_view_block(&guest_camera)
+        .with_view_fog(fog, camera);
+    inputs.size = size;
+    inputs
 }
 
 /// A map's raw resources for the loader.
@@ -572,12 +581,9 @@ impl NativeLoad {
     }
 }
 
-/// The layer drawn before the base look: the game draws layer 1 after the
-/// view's clear and before layer 3 (docs/engine/engine/render-loop.md, "Base
-/// layers"). Its plan is refused ([`LAYER_1_TARGETS`]), so nothing of
-/// it is uploaded to the viewport colour target.
+/// The main scene draws this layer into target 1 before the base look.
 pub const LAYERS_BEFORE: [u8; 1] = [1];
-/// The layers drawn after it, in the game's order: 5, 8 and 20 with the
+/// The layers drawn after the base look, in the game's order: 5, 8 and 20 with the
 /// base layers, then 7 at the start of the middle passes, then the
 /// structure's transparents (layer 15) in the late passes, back to front
 /// (docs/engine/engine/render-loop.md, "Late passes").
@@ -588,32 +594,6 @@ pub const LAYERS_AFTER: [u8; 5] = [5, 8, 20, 7, layers_load::TRANSPARENT_LAYER];
 /// (`layers_load::plan_layer3`).
 pub const PLANNED_LAYERS: [u8; 6] = [1, 5, 7, 8, 20, layers_load::TRANSPARENT_LAYER];
 
-/// The main scene binds target 1 at 0x0002bde2, sets stencil mode 1 at
-/// 0x0002be36, then draws at 0x0002be45. Modes 1 and 2 (0x0001539d)
-/// replace passing pixels with 0 and 0xff respectively. The structure
-/// prologue (0x0004d6b5) selects mode 2 for a marked visibility record or
-/// mode 0 under the stencil-off flags. Its epilogue restores mode 1 at
-/// 0x0004d7ad after either switch. The offline viewport shares one colour
-/// target across layers and its Depth32Float surface cannot store marks.
-pub const LAYER_1_TARGETS: &str =
-    "layer 1: the viewport lacks render target 1 and per-section stencil writes";
-
-/// `plan` as the editor draws `layer`: layer 1's materials that would
-/// draw are refused with [`LAYER_1_TARGETS`]; the other layers' plans
-/// are kept.
-pub fn editor_plan(layer: u8, mut plan: StaticLayer) -> StaticLayer {
-    if layer == 1 && !plan.drawn.is_empty() {
-        *plan
-            .refused
-            .entry(LAYER_1_TARGETS.to_owned())
-            .or_default() += plan.drawn.len();
-        plan.drawn.clear();
-        plan.constants.clear();
-        plan.parts.clear();
-    }
-    plan
-}
-
 /// One BSP's world layers 1, 5, 7, 8, 15 and 20 for the viewport (slice
 /// P15), on the CPU. Loaded as the game loads them
 /// (`layers_load::load_with`) from the world's draws before the base-map
@@ -623,8 +603,8 @@ pub fn editor_plan(layer: u8, mut plan: StaticLayer) -> StaticLayer {
 /// block, [`NativeWorld::render`], [`NativeWorld::set_view_fog`]) and the
 /// disc's scene palette for stage bitmaps at stages 0..2 when supplied.
 /// Each layer is planned with no game
-/// (`layers_load::plan_without_game` at the requested render time), and layer 1 is refused
-/// whole ([`editor_plan`]). Layer 3 is loaded with its own translated
+/// (`layers_load::plan_without_game` at the requested render time).
+/// Layer 3 is loaded with its own translated
 /// passes too (`layers_load::load_layer3`, planned by
 /// `layers_load::plan_layer3`), drawn in the Game mode in the base look's
 /// set ([`base_parts`]).
@@ -716,7 +696,7 @@ impl NativeLayers {
             .into_iter()
             .map(|layer| {
                 let plan = layers_load::plan_without_game(&view, shaders, layer, time);
-                (layer, editor_plan(layer, plan))
+                (layer, plan)
             })
             .collect();
         plans.insert(layers_load::LAYER_3, layers_load::plan_layer3(&layer3, time));
@@ -759,9 +739,8 @@ impl std::fmt::Debug for NativeLayers {
     }
 }
 
-/// What [`NativeWorld::render`] clears before it draws: the colour to a
-/// colour, the depth to the far plane. The first world of a frame clears
-/// (the colour only when no sky is behind it); later ones load.
+/// Scene clears before the BSPs draw. Depth clears to the far plane and
+/// stencil to zero. A sky behind the world keeps its scene colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Clear {
     /// In the target view's encoding: the viewport's native passes write
@@ -816,6 +795,8 @@ pub struct NativeWorld {
     gpu: GpuWorld,
     lighting: Lighting,
     pool: gfx::ring::UploadPool,
+    /// The last view's shared target 1. Its sampled group is valid until resize.
+    accumulation: Option<Target>,
     /// The base look as a translated pass ([`base_look`]): what it draws.
     /// `None` when it could not be ([`NativeLoad::base_fallback`]):
     /// `world.wgsl` draws the base look then, and no layer is drawn over it
@@ -1242,6 +1223,7 @@ impl NativeWorld {
             gpu,
             lighting,
             pool: Default::default(),
+            accumulation: None,
             base,
             layers,
             base_of,
@@ -1306,10 +1288,25 @@ impl NativeWorld {
         self.gpu.world().section(owner).is_some()
     }
 
-    /// Records `layers`' draws that this world uploaded, in that order.
-    fn encode_layers(
+    /// Rebuild the layer-3 groups only when the shared target changes.
+    fn bind_accumulation(&mut self, device: &wgpu::Device, target: &Target) {
+        if self.accumulation.as_ref().is_some_and(|old| old.texture == target.texture) {
+            return;
+        }
+        if let Some(base) = &self.base {
+            let views = HashMap::from([(native_render::object_program::TEXACCUM_TEXTURE, target.layers.clone())]);
+            if let Err(why) = self.gpu.supply_layer(BASE_LAYER, device, &views, &base.selected) {
+                self.refused.lock().unwrap_or_else(|e| e.into_inner())
+                    .insert(format!("layer 3: engine textures: {why}"), 1);
+            }
+        }
+        self.accumulation = Some(target.clone());
+    }
+
+    /// Records the uploaded layer and returns the number of parts encoded.
+    fn encode_layer(
         &mut self,
-        layers: &[u8],
+        layer: u8,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
         color: &wgpu::TextureView,
@@ -1318,25 +1315,13 @@ impl NativeWorld {
         depth_format: wgpu::TextureFormat,
         size: [u32; 2],
         eye: [f32; 3],
-    ) {
-        for &layer in layers {
-            let Some(l) = self.layers.iter().find(|l| l.layer == layer) else {
-                continue;
-            };
-            let order = l.order(eye);
-            self.gpu.encode_layer(
-                layer,
-                device,
-                encoder,
-                color,
-                color_format,
-                depth,
-                depth_format,
-                (size[0], size[1]),
-                &order,
-                &l.constants,
-            );
-        }
+        stencil: &PassStencil,
+    ) -> usize {
+        let Some(l) = self.layers.iter().find(|l| l.layer == layer) else { return 0 };
+        self.gpu.encode_layer_stencil(
+            layer, device, encoder, color, color_format, depth, depth_format,
+            size.into(), &l.order(eye), &l.constants, stencil,
+        )
     }
 
     /// Adds the parts the draws skip ([`GpuWorld::layer_refused`]) to the
@@ -1347,20 +1332,24 @@ impl NativeWorld {
         device: &wgpu::Device,
         color_format: wgpu::TextureFormat,
         depth_format: wgpu::TextureFormat,
+        structure: &PassStencil,
     ) {
         if self.checked {
             return;
         }
         self.checked = true;
         let mut skipped = BTreeMap::new();
+        let off = PassStencil::default();
         for l in self.base.iter().chain(&self.layers) {
-            for (_, material, why) in self.gpu.layer_refused(
+            let stencil = if matches!(l.layer, 1 | BASE_LAYER) { structure } else { &off };
+            for (_, material, why) in self.gpu.layer_refused_stencil(
                 l.layer,
                 device,
-                color_format,
+                if l.layer == 1 { ACCUMULATION.format.native() } else { color_format },
                 depth_format,
                 &l.selected,
                 &l.constants,
+                stencil,
             ) {
                 *skipped
                     .entry(format!("layer {}: {}: {why}", l.layer, l.material_name(material)))
@@ -1387,18 +1376,8 @@ impl NativeWorld {
         self.view_fog = fog;
     }
 
-    /// Clear what `clear` names (the colour to its colour, the depth to the
-    /// far plane), then draw the world seen by `camera` into the whole
-    /// `size` target: layer 1, the base look, then layers 5, 8, 20, 7 and
-    /// the transparents, back to front ([`LAYERS_BEFORE`],
-    /// [`LAYERS_AFTER`]) where they were uploaded, with the view
-    /// constants a game view gives for the camera
-    /// (`ViewInputs::from_camera`, `ViewInputs::with_game_view_block`,
-    /// `ViewInputs::with_view_fog`; `program::GAME_VIEW_GIVEN`) and each
-    /// layer's sampled constants. A part a set cannot draw is skipped and the rest drawn;
-    /// the first render names the skipped ones
-    /// ([`NativeLoad::parts_refused`]). The
-    /// world's cull runs on the GPU ([`NativeWorld::cull_stats`]).
+    /// Draw one BSP, including its layer-1 target. Returns the number of
+    /// layer-1 parts encoded. The viewport draws all BSPs with [`Self::render_all`].
     pub fn render(
         &mut self,
         device: &wgpu::Device,
@@ -1410,85 +1389,108 @@ impl NativeWorld {
         size: [u32; 2],
         camera: &Camera,
         clear: Clear,
-    ) {
+    ) -> usize {
+        Self::render_all(std::slice::from_mut(self), device, queue, color, color_format,
+            depth, depth_format, size, camera, clear)
+    }
+
+    /// The main view binds target 1 at 0x0002bde2 and draws layer 1 at
+    /// 0x0002be45. Every BSP contributes before any layer-3 pass samples it.
+    pub(crate) fn render_all(
+        worlds: &mut [Self],
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        color: &wgpu::TextureView,
+        color_format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        depth_format: wgpu::TextureFormat,
+        size: [u32; 2],
+        camera: &Camera,
+        clear: Clear,
+    ) -> usize {
+        let Some(first) = worlds.first() else { return 0 };
+        let arena = first.pool.begin();
+        let extent = (size[0], size[1]);
+        let accumulation = (first.lighting == Lighting::Game).then(|| {
+            first.accumulation.as_ref().filter(|t| t.size == extent).cloned()
+                .unwrap_or_else(|| ACCUMULATION.allocate(device, "editor layer 1", extent))
+        });
         let view = render_camera(camera, size);
         let viewport = PassViewport {
-            x: 0.0,
-            y: 0.0,
-            width: size[0] as f32,
-            height: size[1] as f32,
+            x: 0.0, y: 0.0, width: size[0] as f32, height: size[1] as f32,
         };
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
             label: Some("editor native world"),
         });
         clear_pass(&mut encoder, color, depth, clear);
-        let arena = self.pool.begin();
-        {
-            let mut uploads = gfx::ring::EncoderUploads {
-                device,
-                queue,
-                encoder: &mut encoder,
-                arena: &arena,
-            };
-            let inputs = editor_view_inputs(&view, (size[0], size[1]), &self.view_fog);
-            for l in self.base.iter().chain(&self.layers) {
-                self.gpu
-                    .prepare_layer(l.layer, &mut uploads, &inputs, &l.fogs, &l.constants);
+        if let Some(target) = &accumulation {
+            // 0x0002be01: transparent black, also for a view with no layer-1 draws.
+            drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("editor layer 1 clear"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &target.view, depth_slice: None, resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            }));
+        }
+        let mut uploads = gfx::ring::EncoderUploads { device, queue, encoder: &mut encoder, arena: &arena };
+        for world in &mut *worlds {
+            if let Some(target) = &accumulation {
+                world.bind_accumulation(device, target);
             }
-            self.gpu.prepare(&mut uploads, &view, viewport, DEPTH_RULE);
+            let inputs = editor_view_inputs(&view, extent, &world.view_fog);
+            for l in world.base.iter().chain(&world.layers) {
+                let guest = (l.layer == BASE_LAYER && accumulation.is_some()).then_some(ACCUMULATION.size);
+                world.gpu.prepare_layer_with_accumulation(
+                    l.layer, &mut uploads, &inputs, &l.fogs, &l.constants, guest,
+                );
+            }
+            world.gpu.prepare(&mut uploads, &view, viewport, DEPTH_RULE);
         }
+
+        // Mode 1 (0x0002be36). The section switch at 0x0004d6b5 takes
+        // mode 2 for record bit 14. The BSP gather at 0x00134390 leaves
+        // its source (visibility-row bit 9) clear for clusters and placements.
+        let structure = PassStencil::from_device(
+            &native_render::object_state::structure_stencil(0), depth_format,
+        );
+        let off = PassStencil::default();
         let eye = camera.eye();
-        self.encode_layers(
-            &LAYERS_BEFORE,
-            device,
-            &mut encoder,
-            color,
-            color_format,
-            depth,
-            depth_format,
-            size,
-            eye,
-        );
-        if let Some(b) = &self.base {
-            self.gpu.encode_layer(
-                BASE_LAYER,
-                device,
-                &mut encoder,
-                color,
-                color_format,
-                depth,
-                depth_format,
-                (size[0], size[1]),
-                &b.selected,
-                &b.constants,
-            );
-        } else {
-            self.gpu.encode(
-                device,
-                &mut encoder,
-                color,
-                color_format,
-                depth,
-                depth_format,
-                viewport,
-                (size[0], size[1]),
-            );
+        let mut drawn = 0;
+        if let Some(target) = &accumulation {
+            for layer in LAYERS_BEFORE {
+                for world in &mut *worlds {
+                    drawn += world.encode_layer(layer, device, &mut encoder, &target.view, target.format,
+                        depth, depth_format, size, eye, &structure);
+                }
+            }
         }
-        self.encode_layers(
-            &LAYERS_AFTER,
-            device,
-            &mut encoder,
-            color,
-            color_format,
-            depth,
-            depth_format,
-            size,
-            eye,
-        );
+        for world in &mut *worlds {
+            if let Some(b) = &world.base {
+                world.gpu.encode_layer_stencil(BASE_LAYER, device, &mut encoder, color, color_format,
+                    depth, depth_format, extent, &b.selected, &b.constants, &structure);
+            } else {
+                world.gpu.encode(device, &mut encoder, color, color_format, depth, depth_format,
+                    viewport, extent);
+            }
+        }
+        for layer in LAYERS_AFTER {
+            for world in &mut *worlds {
+                world.encode_layer(layer, device, &mut encoder, color, color_format,
+                    depth, depth_format, size, eye, &off);
+            }
+        }
         let patches = arena.upload_commands(queue);
         queue.submit(patches.into_iter().chain([encoder.finish()]));
         queue.on_submitted_work_done(move || drop(arena));
-        self.count_skips(device, color_format, depth_format);
+        for world in worlds {
+            world.count_skips(device, color_format, depth_format, &structure);
+        }
+        drawn
     }
 
     /// What the last [`NativeWorld::render`]'s cull kept, read back from
@@ -1530,7 +1532,10 @@ fn clear_pass(
                     },
                     store: wgpu::StoreOp::Store,
                 }),
-                stencil_ops: None,
+                stencil_ops: depth.texture().format().has_stencil_aspect().then_some(wgpu::Operations {
+                    load: if clear.depth { wgpu::LoadOp::Clear(0) } else { wgpu::LoadOp::Load },
+                    store: wgpu::StoreOp::Store,
+                }),
             }),
             timestamp_writes: None,
             occlusion_query_set: None,

@@ -563,9 +563,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `compiled`, those `drawn` and their `parts`, every other material's
   cause with how many, `refused`, as `cause: detail`: `program` for the
   load's refusals, such as a palettized stage bitmap with no stage
-  palette, then the plan's causes,
-  `animation` for an unsupported target, `fog`, and for layer 1 `layer 1: the viewport lacks render
-  target 1 and per-section stencil writes`; and `parts_refused`, layer 3's parts of a drawn
+  palette, and `animation` or `fog` when the plan cannot supply the pass inputs.
+  The `parts_refused` field counts layer 3's parts of a drawn
   material that its pass does not take, by cause with how many, which
   draw the base look; they draw in the `game` mode only), the `errors` of BSPs that
   did not load, and the placed `objects`: how many object tags have a

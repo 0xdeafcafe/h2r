@@ -605,13 +605,13 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   Layer 7 can sample property waves 9 and 10 from the executable's
   tables at `0x0046b148` and `0x0046b548`. The offline level plans at
   time zero. The Shader tab samples its preview clock.
-  Layer 1 needs accumulation target 1 and per-section stencil writes.
-  The viewport renders into scene colour with a depth-only attachment,
-  so it refuses layer 1 and any layer-3 pass that needs the resulting
-  engine texture 3 or its dimensions.
-  The engine textures 16, 18 and 27 bind the rasterizer default texture
-  (`layers_load::GAME_FREE_ENGINE_TEXTURES`, `GpuWorld::supply_layer`);
-  a pass reading another engine texture is refused by name. A part a
+  Layer 1 draws all BSPs into the game's accumulation target, with
+  per-section stencil writes on the shared depth-stencil attachment.
+  Layer 3 samples the result as engine texture 3. Its coordinates and
+  texture-size constants use the 640×480 guest extent at every viewport size.
+  For the other planned layers, engine textures 16, 18 and 27 bind the
+  rasterizer default texture (`layers_load::GAME_FREE_ENGINE_TEXTURES`,
+  `GpuWorld::supply_layer`). The plan names each unsupported engine texture. A part a
   set cannot draw is skipped and the parts after it still draw
   (`FogSet::draw`); the first render names every skipped part in the
   BSP's `parts_refused` as `layer N: material M: cause`
