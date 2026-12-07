@@ -554,7 +554,7 @@ which fit each aspect asked is.
 `text_spills` (`hud_edit::checks`).
 
 **`check.run {what?, target?, asset?}`** (`api/checks.rs`) runs every check of
-`CHECKS` (or one area's: `models`, `sounds`, `ui`, `hud`, `markers`, `stage`, `shaders`) and answers
+`CHECKS` (or one area's: `models`, `sounds`, `ui`, `hud`, `markers`, `stage`, `shaders`, `encounters`) and answers
 `{findings, counts, ran, skipped}`. A finding is `{area, code,
 severity, message, target, path?}`, worst first; `counts` has `error`,
 `warning`, `note`, `total` and `by_area`; `ran` names each check with
@@ -581,6 +581,7 @@ that can report a finding on an item. The checks:
 | `shaders` | `shaders.check` | every Halo 1 shader tag of the open map (`senv`, `soso`, `sotr`, `schi`, `scex`, `swat`, `sgla`, `smet`, `spla`) draws with its family's look: `shaders.h1.placeholder` (a warning) once per group still on the placeholder, with the tag count and an example as `message`, the group as `target`; `target` keeps the tags whose name contains it ([h1-shaders.md](../../../engine/native-render/h1-shaders.md#checks)) |
 | `hud` | `hud.kit` | every kit HUD (or `target`) in every state and screen mode over the kit's synthetic map, as `h2 hud sheet --synthetic` checks them (`hud_kit::check::all`): `hud.kit.<check>` errors, and a note for each check the synthetic map cannot run |
 | `markers` | `markers.check` | the open map's markers (`api/markers_check.rs`): `markers.area.invalid` (error), `markers.hill.corners_and_area` (error), `markers.area.no_floor` and `markers.area.overlap` (warnings, the second naming the pair); no map is no findings |
+| `encounters` | `encounters.check` | the open level's squads, spawns, zones, areas, firing positions and orders against its AI pathfinding (`api/encounters.rs`, `content_check`): `encounters.<code>` for each finding of [encounters.md](../encounters.md#checks), the element as `target` (`squad:0`, `position:0/3`, `level`; `target` keeps those it starts); skipped with no map or no encounters |
 | `stage` | `stage.run` | the last `stage.run`'s failed checks (`api/stage_checks.rs`, `check`): `stage.<check>` errors (`stage.lit`, `stage.loud`, ...), an advisory `stage.golden` a warning, the run's content as `target`. It never starts a game: with no disc, no `h2` image or no own game running it is skipped with why ([agent-api-workspace.md](agent-api-workspace.md#the-content-stage)) |
 
 A check is a row of `CHECKS`: `ContentCheck { area, name, run }`,

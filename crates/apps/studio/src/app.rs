@@ -81,6 +81,7 @@ pub mod rules_view;
 pub mod cinematic_drafts;
 pub mod cinematics;
 pub mod encounters;
+pub mod encounters_live;
 pub mod recordings;
 pub mod script_edit;
 pub mod scripts;

@@ -590,7 +590,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = crate::app::cinematics::tests::cutscene_source(&dir, true);
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT => {
+        m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_LIVE => {
             // The invented campaign encounter (two squads, one zone).
             let map = t.path("encounters.map");
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();

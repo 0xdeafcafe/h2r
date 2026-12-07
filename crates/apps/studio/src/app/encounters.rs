@@ -7,7 +7,7 @@
 //! [`scenario_edit::Session::edit_encounters`], so it is one step of the
 //! map's own undo, and a drag (the gizmo, a scrubbed number) is one step
 //! until [`EncounterAction::EndGesture`].
-use scenario_edit::encounters::{EncounterState, Target, Val};
+use scenario_edit::encounters::{AreaSet, EncounterState, Target, Val};
 use scenario_edit::geometry::Vec3;
 
 use super::App;
@@ -22,19 +22,56 @@ pub enum Placing {
     Position,
 }
 
-/// Fill's settings: how many firing positions, how far apart, and the
-/// seed of the next run.
+/// Where Fill puts its points.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FillSource {
+    /// On the pathfinding's floor sectors when the level has any round the
+    /// area, else on the ground.
+    #[default]
+    Auto,
+    /// On the pathfinding's floor sectors only: every point is one an
+    /// actor can stand on.
+    Sectors,
+    /// On the level's ground (Scatter's points).
+    Ground,
+}
+
+impl FillSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            FillSource::Auto => "auto",
+            FillSource::Sectors => "sectors",
+            FillSource::Ground => "ground",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        [FillSource::Auto, FillSource::Sectors, FillSource::Ground].into_iter().find(|f| f.name() == s)
+    }
+}
+
+/// Fill's settings: how many firing positions, how far apart, where, and
+/// the seed of the next run.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Fill {
     pub count: usize,
     pub spacing: f32,
     pub seed: u64,
+    pub source: FillSource,
 }
 
 impl Default for Fill {
     fn default() -> Self {
-        Self { count: 8, spacing: 1.5, seed: 1 }
+        Self { count: 8, spacing: 1.5, seed: 1, source: FillSource::Auto }
     }
+}
+
+/// The last check's findings and the state they were made of.
+#[derive(Clone, Debug, Default)]
+pub struct CheckCache {
+    /// The map, its placement revision (every edit and undo moves it) and
+    /// its pathfinding's sector count the findings are for.
+    pub key: Option<(u64, u64, usize)>,
+    pub findings: Vec<scenario_edit::encounters::Finding>,
 }
 
 /// The Encounters editor's state.
@@ -54,6 +91,12 @@ pub struct EncountersTool {
     pub open: std::collections::HashSet<String>,
     /// A name being typed in the inspector, for the element it names.
     pub name_edit: Option<(Target, String)>,
+    /// The last check ([`App::encounter_findings`]).
+    pub check: CheckCache,
+    /// Show the findings in the viewport.
+    pub show_findings: bool,
+    /// The paired game's actors, drawn while on (`app::encounters_live`).
+    pub live: crate::app::encounters_live::Live,
     /// The merge key of the drag in progress.
     gesture: Option<u64>,
     /// The world the selection was made in: a new map clears it.
@@ -75,6 +118,14 @@ pub enum EncounterAction {
     AddPosition { zone: usize, area: usize, at: Vec3 },
     /// Firing positions over area `area`'s ground ([`Fill`]).
     Fill { zone: usize, area: usize },
+    /// Send an order's squads to one more area, in its primary or
+    /// secondary set.
+    AddOrderArea { order: usize, set: AreaSet, zone: usize, area: usize, kind: u16 },
+    /// Take entry `index` off an order's set.
+    RemoveOrderArea { order: usize, set: AreaSet, index: usize },
+    /// Bind the firing positions of a zone (or every zone) to the
+    /// pathfinding sectors they stand on.
+    Bind { zone: Option<usize> },
     Remove(Target),
     AddSquad { name: String },
     AddZone { name: String },
@@ -85,6 +136,8 @@ pub enum EncounterAction {
     Ground(Target),
     Arm(Option<Placing>),
     Show(bool),
+    /// Start or stop reading the paired game's actors.
+    Live(bool),
 }
 
 /// Why a command did not happen.
@@ -222,7 +275,12 @@ impl App {
                 Target::Start(squad, i)
             }
             EncounterAction::AddPosition { zone, area, at } => {
-                let i = self.session.edit_encounters("add firing position", None, |e, _| e.add_position(zone, area, at))?;
+                let on = self.session.locate_firing_position(zone, at);
+                let i = self.session.edit_encounters("add firing position", None, |e, _| {
+                    let i = e.add_position(zone, area, at)?;
+                    e.put_sector(zone, i, on.as_ref())?;
+                    Ok(i)
+                })?;
                 Target::Position(zone, i)
             }
             EncounterAction::Fill { zone, area } => {
@@ -231,6 +289,31 @@ impl App {
                     Some(&p) => Target::Position(zone, p),
                     None => return Ok(None),
                 }
+            }
+            EncounterAction::AddOrderArea { order, set, zone, area, kind } => {
+                self.encounter_end_gesture();
+                self.session.edit_encounters(&format!("send order to area ({})", set.name()), None, |e, _| {
+                    e.add_order_area(order, set, zone, area, kind)
+                })?;
+                Target::Order(order)
+            }
+            EncounterAction::RemoveOrderArea { order, set, index } => {
+                self.encounter_end_gesture();
+                self.session.edit_encounters(&format!("take area off order ({})", set.name()), None, |e, _| {
+                    e.remove_order_area(order, set, index)
+                })?;
+                Target::Order(order)
+            }
+            EncounterAction::Bind { zone } => {
+                self.encounter_end_gesture();
+                let r = self.session.bind_firing_positions(zone, None)?;
+                self.info(format!(
+                    "Bind: {} bound, {} already on their sector, {} on no sector",
+                    r.bound,
+                    r.kept,
+                    r.missed.len()
+                ));
+                return Ok(zone.map(Target::Zone));
             }
             EncounterAction::Remove(target) => {
                 self.encounter_remove(target)?;
@@ -272,6 +355,16 @@ impl App {
             }
             EncounterAction::Show(on) => {
                 self.encounters.hide = !on;
+                return Ok(None);
+            }
+            EncounterAction::Live(on) => {
+                if on {
+                    let endpoint = crate::app::encounters_live::paired_endpoint(self.pairing.published.as_ref())
+                        .map_err(Refusal::Refused)?;
+                    self.encounters.live.start(endpoint);
+                } else {
+                    self.encounters.live.stop();
+                }
                 return Ok(None);
             }
         };
@@ -321,18 +414,55 @@ impl App {
         }
     }
 
+    /// Set fields of one element. A firing position that moves is bound
+    /// to the sector it lands on, in the same step.
     fn encounter_set(&mut self, target: Target, fields: &[(String, Val)], merge: Option<u64>) -> Result<(), Refusal> {
         let label = match fields {
             [(name, _)] => format!("set {} {name}", target.kind()),
             _ => format!("set {}", target.kind()),
         };
+        let bind = match target {
+            Target::Position(z, p) => fields
+                .iter()
+                .find_map(|(n, v)| match (n.as_str(), v) {
+                    ("position", Val::Vec3(at)) => Some(*at),
+                    _ => None,
+                })
+                .map(|at| (z, p, self.session.locate_firing_position(z, at))),
+            _ => None,
+        };
         self.session.edit_encounters(&label, merge, |e, limits| {
             for (name, value) in fields {
                 e.set(target, name, value.clone(), &limits)?;
             }
+            if let Some((z, p, on)) = &bind {
+                e.put_sector(*z, *p, on.as_ref())?;
+            }
             Ok(())
         })?;
         Ok(())
+    }
+
+    /// The last check's findings, while they still describe the map as it
+    /// is (the viewport draws them; it does not make them).
+    pub fn encounter_findings_current(&self) -> Option<&[scenario_edit::encounters::Finding]> {
+        let sectors = self.session.pathfinding().map_or(0, |n| n.sectors.len());
+        let key = (self.session.world_rev(), self.session.placement_rev(), sectors);
+        (self.encounters.check.key == Some(key)).then_some(&self.encounters.check.findings[..])
+    }
+
+    /// The encounter checks for the map as it is now, made again only
+    /// after an edit ([`scenario_edit::encounters::audit`]).
+    pub fn encounter_findings(&mut self) -> &[scenario_edit::encounters::Finding] {
+        let sectors = self.session.pathfinding().map_or(0, |n| n.sectors.len());
+        let key = (self.session.world_rev(), self.session.placement_rev(), sectors);
+        // A drag changes the map every frame: check once it ends.
+        let dragging = self.encounters.gesture.is_some() && self.encounters.check.key.is_some();
+        if self.encounters.check.key != Some(key) && !dragging {
+            self.encounters.check.findings = self.session.audit_encounters();
+            self.encounters.check.key = Some(key);
+        }
+        &self.encounters.check.findings
     }
 
     fn encounter_remove(&mut self, target: Target) -> Result<(), Refusal> {
@@ -361,6 +491,26 @@ impl App {
         let mine: Vec<Vec3> = z.area_positions(area).into_iter().map(|p| all[p]).collect();
         let fill = self.encounters.fill;
         let region = fill_region(&mine, self.session.camera().target, fill.spacing);
+        if fill.source != FillSource::Ground
+            && let Some(points) = self.encounter_sector_points(zone, &region, &all, fill)
+        {
+            let binds: Vec<_> = points.iter().map(|&p| self.session.locate_firing_position(zone, p)).collect();
+            let added = self.session.edit_encounters("fill area", None, |e, _| {
+                let added = e.add_positions(zone, area, &points)?;
+                for (&i, on) in added.iter().zip(&binds) {
+                    e.put_sector(zone, i, on.as_ref())?;
+                }
+                Ok(added)
+            })?;
+            self.encounters.fill.seed = scatter::reroll(fill.seed);
+            if added.len() < fill.count {
+                self.info(format!("Fill: {} of {} fit on the pathfinding round the area", added.len(), fill.count));
+            }
+            return Ok(added);
+        }
+        if fill.source == FillSource::Sectors {
+            return Err(Refusal::Refused("no pathfinding floor round the area to fill".into()));
+        }
         let spec = Spec {
             amount: Amount::Count(fill.count.clamp(1, scatter::MAX_POINTS)),
             spacing: fill.spacing.max(0.0),
@@ -378,14 +528,44 @@ impl App {
             ));
         }
         let points: Vec<Vec3> = made.points.iter().map(|p| p.at).collect();
-        let added = self
-            .session
-            .edit_encounters("fill area", None, |e, _| e.add_positions(zone, area, &points))?;
+        let binds: Vec<_> = points.iter().map(|&p| self.session.locate_firing_position(zone, p)).collect();
+        let added = self.session.edit_encounters("fill area", None, |e, _| {
+            let added = e.add_positions(zone, area, &points)?;
+            for (&i, on) in added.iter().zip(&binds) {
+                e.put_sector(zone, i, on.as_ref())?;
+            }
+            Ok(added)
+        })?;
         self.encounters.fill.seed = scatter::reroll(fill.seed);
         if let Some(why) = made.short() {
             self.info(format!("Fill: {why}"));
         }
         Ok(added)
+    }
+}
+
+impl App {
+    /// Fill's points on the pathfinding's floor sectors in `region`, kept
+    /// `spacing` from the zone's positions: `None` when none fit.
+    fn encounter_sector_points(&self, zone: usize, region: &Region, all: &[Vec3], fill: Fill) -> Option<Vec<Vec3>> {
+        let nav = self.session.pathfinding().filter(|n| !n.is_empty())?;
+        let Region::Circle { center, radius, height } = *region else { return None };
+        let bsp = self
+            .encounters()?
+            .now
+            .zones
+            .get(zone)
+            .and_then(|z| scenario_edit::encounters::audit::zone_bsp(&z.raw));
+        let step = (fill.spacing / 2.0).max(scenario_edit::nav_view::MIN_STEP);
+        let candidates: Vec<Vec3> = nav.floor_points(center, radius, height, step, bsp).into_iter().map(|(p, _)| p).collect();
+        let picked = scenario_edit::nav_view::pick_spaced(
+            &candidates,
+            all,
+            fill.count.clamp(1, scatter::MAX_POINTS),
+            fill.spacing.max(0.0),
+            fill.seed,
+        );
+        (!picked.is_empty()).then_some(picked)
     }
 }
 

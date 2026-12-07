@@ -42,7 +42,7 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::BLOCKOUT_GAUGES | m::BLOCKOUT_MEASURE | m::BLOCKOUT_GET
             | m::GEOMETRY_LIST | m::GEOMETRY_READ | m::MESH_UV_GET | m::MESH_OPS
             | m::BITMAP_LIST | m::IMAGE_RESULT | m::RECORDING_LIST | m::RECORDING_READ
-            | m::CINEMATIC_LIST | m::CINEMATIC_READ | m::ENCOUNTERS_LIST | m::CINE_READ | m::SCRIPT_LIST | m::SCRIPT_USES
+            | m::CINEMATIC_LIST | m::CINEMATIC_READ | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::CINE_READ | m::SCRIPT_LIST | m::SCRIPT_USES
             | m::SCRIPT_BUILTINS | m::RULES_GET | m::RULES_VIEW | m::ANIM_LIST
             | m::MODEL_LIST | m::MODEL_READ | m::MODEL_PHYSICS_SHAPES
             | m::REFERENCE_LIST | m::REFERENCE_READ | m::REFERENCE_CHECK
