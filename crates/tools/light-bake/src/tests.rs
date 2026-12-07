@@ -544,11 +544,11 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
     assert!(cache::read(&bytes[..bytes.len() - 1]).is_err());
 }
 
-/// Version 13's trace lets rays through palettised cutouts and takes a
-/// card's back face as its surface, so a cache before it, traced with the
-/// leaves solid, is refused and traced again. Version 13 reads back whole.
+/// Version 15's trace leaves the smooth surface over the facets, so a
+/// cache before it (13 and 14 among them) is refused and traced again.
+/// Version 15 reads back whole.
 #[test]
-fn a_cache_before_the_cards_trace_is_traced_again() {
+fn a_cache_before_the_smooth_surface_trace_is_traced_again() {
     let (_, _, a) = courtyard();
     let key = cache::Key {
         map: "invented".into(),
@@ -564,18 +564,19 @@ fn a_cache_before_the_cards_trace_is_traced_again() {
         lights: vec![[3.0; 3]],
         ..cache::Baseline::default()
     };
-    assert_eq!(cache::VERSION, 13);
-    let v13 = cache::write(&key, &a, &base);
-    let (k, t, fit) = cache::read(&v13).expect("version 13 reads");
+    assert_eq!((cache::VERSION, cache::TRACE_SINCE), (15, 15));
+    let v15 = cache::write(&key, &a, &base);
+    let (k, t, fit) = cache::read(&v15).expect("version 15 reads");
     assert_eq!((k, t, fit), (key, a, Some(base)));
-    assert!(cache::read(&v13[..v13.len() - 4]).is_err(), "version 13 needs its lights");
-    assert!(cache::read(&[&v13[..], &[0; 4]].concat()).is_err(), "trailing bytes");
-    for old in [8u32, 9, 11, 12] {
-        let mut v = v13.clone();
+    assert!(cache::read(&v15[..v15.len() - 4]).is_err(), "version 15 needs its lights");
+    assert!(cache::read(&[&v15[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    for old in [8u32, 9, 11, 12, 13, 14] {
+        let mut v = v15.clone();
         v[4..8].copy_from_slice(&old.to_le_bytes());
         assert!(cache::read(&v).unwrap_err().to_string().contains("bake it again"), "version {old}");
     }
 }
+
 
 /// Retail's pages are fitted in stored units (0 to 255), and the arm draws
 /// the bundle's light where the page's 0 to 1 sample was: the bake lights
@@ -950,7 +951,32 @@ fn the_parallel_maps_keep_the_order() {
         let want: Vec<u64> = (0..n as u64).map(|i| i * i + 7).collect();
         assert_eq!(transport::par_map(n, |i| (i as u64) * (i as u64) + 7), want);
         assert_eq!(transport::par_each(n.min(200), |i| (i as u64) * (i as u64) + 7), want[..n.min(200)]);
+        for workers in [0, 1, 2, 64] {
+            assert_eq!(
+                transport::par_each_on(n.min(200), workers, |i| (i as u64) * (i as u64) + 7),
+                want[..n.min(200)]
+            );
+        }
     }
+}
+
+/// `par_each_on` with one worker (or none) runs every call on the calling
+/// thread: the finish beside the next group's steps takes no cores.
+#[test]
+fn one_worker_runs_on_the_calling_thread() {
+    let me = std::thread::current().id();
+    for workers in [0, 1] {
+        assert!(transport::par_each_on(50, workers, |_| std::thread::current().id()).iter().all(|&t| t == me));
+    }
+}
+
+/// The pages' finish runs on one thread beside the next group's steps and
+/// on every core where nothing runs beside it.
+#[test]
+fn the_finish_takes_one_core_beside_the_next_group() {
+    assert_eq!(bsp::finish_workers(true, 10), 1);
+    assert_eq!(bsp::finish_workers(false, 10), 10);
+    assert_eq!(bsp::finish_workers(false, 0), 1);
 }
 
 /// `bake_bsp`'s page groups hold at most `GROUP_BYTES` while their paths

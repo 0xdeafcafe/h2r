@@ -343,6 +343,15 @@ pub trait Stage: Send {
         false
     }
 
+    /// A light pass that Lighting Evolved and Dynamic draw another way
+    /// (docs/engine/native-render/lighting/flashlight-spot.md: the
+    /// first-person flashlight's retail program, which those frames replace
+    /// with its spot): drawn in frames that do not emit glow alone
+    /// (`crate::glow_lights::skips_replaced`).
+    fn evolved_replaced(&self) -> bool {
+        false
+    }
+
     /// What the object-shadow stage's record did with the sun tiles
     /// (`frame_graph::shadows`): the shared plan's counts on every walk,
     /// the tile draws on the walk that drew them, this walk's receiver

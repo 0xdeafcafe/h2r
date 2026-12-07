@@ -289,7 +289,7 @@ SPLIT_VR = ("head_eyes head_pose_server head_pose_adb head_look_glue head_audio 
             "vr_capture frame_writer aim_hit pickup_cue grunt_carry_glue render_record vr_tuning menu_panel vr_record vr_body "
             "vr_cull_snapshot")
 SPLIT_RENDER = ("scene_glue relight hud_native hud_overlay modal_blur_glue movie_display_glue "
-                "loading_host flare_store lights_agent cinematic_pass vr_grip_package vr_tuning_package sky_clouds_package lightmap_state instance_draw debug_views live_cubes "
+                "loading_host flare_store lights_agent cinematic_pass vr_grip_package vr_tuning_package sky_clouds_package sky_light_package lightmap_state instance_draw debug_views live_cubes "
                 "agent_spawn_view agent_flycam")
 SPLIT_RULES = "rules firefight actor_net actor_net_link objective_hud"
 SPLIT_SB = "teabag player_bot player_goto"

@@ -68,7 +68,7 @@ fn render(ctx: &GfxContext, sources: &[Source], light: u32, world: &Geometry, ca
     let ground = Geometry::ground();
     let plan = local_shadows::plan(sources, local_shadows::max_layers(&ctx.device));
     let mut maps = LocalShadowMaps::new(&ctx.device);
-    maps.prepare(&ctx.device, &plan);
+    prepare(&ctx, &mut maps, &plan);
     let depth = SunDepth::new(&ctx.device);
     let geometry: SunGeometry = world.world(ctx);
 
@@ -269,18 +269,43 @@ fn a_published_frame_is_found_by_device_and_datum_until_it_is_withdrawn() {
     let sources = [Source::sphere(LIGHT, 40.0), Source::sphere([-6.0, 0.0, 6.0], 40.0)];
     let plan = local_shadows::plan(&sources, local_shadows::max_layers(&ctx.device));
     let mut maps = LocalShadowMaps::new(&ctx.device);
-    maps.prepare(&ctx.device, &plan);
+    prepare(&ctx, &mut maps, &plan);
     local_shadows::withdraw(&ctx.device);
     assert!(local_shadows::published(&ctx.device).is_none());
     let slots = std::collections::HashMap::from([(40u32, 0u32), (41, 1)]);
     local_shadows::publish(&ctx.device, maps.published(slots));
     let frame = local_shadows::published(&ctx.device).expect("published");
     assert_eq!((frame.slot(40), frame.slot(41), frame.slot(42)), (Some(0), Some(1), None));
+    // The next frame's plan goes into the same buffers: a pass keeps its
+    // group, and nothing is made.
+    let before = gfx::churn::snapshot();
+    let writes = prepare(&ctx, &mut maps, &plan);
+    assert_eq!((gfx::churn::snapshot() - before).buffers_created, 0, "a settled plan makes no buffer");
+    assert_eq!(writes, 2, "the records and the faces are written in place");
     local_shadows::publish(&ctx.device, maps.published(Default::default()));
     let again = local_shadows::published(&ctx.device).expect("published again");
-    assert_ne!(again.generation, frame.generation, "a pass's kept group is for one publication");
+    assert_eq!(again.generation, frame.generation, "the same buffers keep a pass's group");
+    assert_eq!((again.lights.clone(), again.faces.clone()), (frame.lights.clone(), frame.faces.clone()));
+    // A plan the buffers cannot hold replaces them, and the group with them.
+    let many: Vec<Source> = (0..40).map(|i| Source::sphere([i as f32, 0.0, 6.0], 40.0)).collect();
+    let bigger = local_shadows::plan(&many, local_shadows::max_layers(&ctx.device));
+    prepare(&ctx, &mut maps, &bigger);
+    local_shadows::publish(&ctx.device, maps.published(Default::default()));
+    let grown = local_shadows::published(&ctx.device).expect("published grown");
+    assert_ne!(grown.generation, frame.generation, "new buffers, a new group");
     local_shadows::withdraw(&ctx.device);
     assert!(local_shadows::published(&ctx.device).is_none());
+}
+
+/// [`LocalShadowMaps::prepare`] with its writes run at once, as the
+/// world stage's submission runs them ahead of the faces; the writes made.
+fn prepare(ctx: &GfxContext, maps: &mut LocalShadowMaps, plan: &local_shadows::Plan) -> usize {
+    let mut writes = Vec::new();
+    maps.prepare(&ctx.device, plan, &mut writes);
+    for (buffer, offset, bytes) in &writes {
+        ctx.queue.write_buffer(buffer, *offset, bytes);
+    }
+    writes.len()
 }
 
 /// A receiver's lookup lives in a light pass's texture group: the sun's
@@ -294,7 +319,7 @@ fn a_receivers_group_validates_and_reads_lit_without_the_views_rows_or_a_slot() 
     let sources = [Source::sphere(LIGHT, 40.0)];
     let plan = local_shadows::plan(&sources, local_shadows::max_layers(&ctx.device));
     let mut maps = LocalShadowMaps::new(&ctx.device);
-    maps.prepare(&ctx.device, &plan);
+    prepare(&ctx, &mut maps, &plan);
     let frame = maps.published([(1u32, 0u32)].into());
     let sun = native_render::sun_world::SunShared::new(&ctx.device, &ctx.queue);
 
@@ -412,4 +437,71 @@ fn the_ranked_frame_places_the_near_light_and_names_the_one_that_does_not_fit() 
     assert_eq!(placed.get(&1), Some(&0), "the nearer light is first and gets the six layers");
     assert_eq!(refused, [2]);
     assert_eq!(plan.lights[1].info[1], 0.0, "the refused light has no faces");
+}
+
+/// A face whose layer holds its depth already (the same rows over the
+/// same world and casters) is not drawn again; a caster that moved or a
+/// world edited in place draws it again, and moved rows are written into
+/// the kept slots (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+#[test]
+fn a_still_face_is_drawn_once() {
+    let Some(ctx) = test_gpu() else { return };
+    let sources = [Source::sphere(LIGHT, 40.0)];
+    let plan = local_shadows::plan(&sources, local_shadows::max_layers(&ctx.device));
+    let faces = plan.faces.len();
+    assert!(faces > 0);
+    let mut maps = LocalShadowMaps::new(&ctx.device);
+    prepare(&ctx, &mut maps, &plan);
+    let depth = SunDepth::new(&ctx.device);
+    let geometry = with_wall().world(&ctx);
+    let rows: Vec<[[f32; 4]; 4]> = plan.faces.iter().map(|f| f.rows).collect();
+    let mut writes = Vec::new();
+    depth.face_writes(&ctx.device, &rows, &mut writes);
+    assert!(writes.is_empty(), "new slots are made holding their rows");
+    let record = |casters: &[SunMesh]| {
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        let drawn = maps.record(&ctx.device, &mut enc, &depth, &plan, &geometry, casters);
+        ctx.queue.submit([enc.finish()]);
+        drawn
+    };
+    let block = Geometry::wall().mesh(&ctx);
+    assert_eq!(record(std::slice::from_ref(&block)), faces, "the first frame draws every face");
+    assert_eq!(record(std::slice::from_ref(&block)), 0, "nothing moved: nothing drawn");
+    let moved = Geometry::wall().mesh(&ctx);
+    assert_eq!(record(std::slice::from_ref(&moved)), faces, "a new caster revision with no sphere meets every face");
+    assert_eq!(record(std::slice::from_ref(&moved)), 0);
+    native_render::sun_world::world_edited();
+    assert_eq!(record(std::slice::from_ref(&moved)), faces, "a world edited in place draws every face");
+    let mut writes = Vec::new();
+    depth.face_writes(&ctx.device, &rows, &mut writes);
+    assert!(writes.is_empty(), "a still light writes no rows");
+    let nudged: Vec<[[f32; 4]; 4]> = rows.iter().map(|r| [r[0], r[1], r[2], [r[3][0], r[3][1], r[3][2], r[3][3] + 0.5]]).collect();
+    let before = gfx::churn::snapshot();
+    depth.face_writes(&ctx.device, &nudged, &mut writes);
+    assert_eq!(writes.len(), faces, "each moved face's rows are written in place");
+    assert_eq!((gfx::churn::snapshot() - before).buffers_created, 0, "into the kept slots");
+}
+
+/// A caster kept from frame to frame is rewritten in its own buffers: a
+/// pose of the same size makes no buffer and pushes its bytes as writes;
+/// one that outgrows them gets new ones.
+#[test]
+fn a_kept_caster_mesh_is_refilled_in_place() {
+    let Some(ctx) = test_gpu() else { return };
+    let wall = Geometry::wall();
+    let mut writes = Vec::new();
+    let first = SunMesh::refill(None, &ctx.device, &wall.p, &wall.n, &wall.i, &[], &[], None, &mut writes).expect("a mesh");
+    assert!(writes.is_empty(), "a new mesh is made with its bytes");
+    let before = gfx::churn::snapshot();
+    let again = SunMesh::refill(Some(&first), &ctx.device, &wall.p, &wall.n, &wall.i, &[], &[], None, &mut writes).expect("a mesh");
+    assert_eq!((gfx::churn::snapshot() - before).buffers_created, 0, "the same size fits the kept buffers");
+    assert_eq!(writes.len(), 2, "the vertices and the indices are written in place");
+    let mut big = Geometry::default();
+    for k in 0..40 {
+        let x = k as f32 * 5.0;
+        big.cuboid([x, 0.0, 0.0], [x + 1.0, 1.0, 1.0]);
+    }
+    let before = gfx::churn::snapshot();
+    SunMesh::refill(Some(&again), &ctx.device, &big.p, &big.n, &big.i, &[], &[], None, &mut writes).expect("a mesh");
+    assert_eq!((gfx::churn::snapshot() - before).buffers_created, 2, "a mesh past the kept buffers' room gets new ones");
 }

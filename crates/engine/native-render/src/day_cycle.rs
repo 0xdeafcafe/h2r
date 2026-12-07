@@ -1,0 +1,555 @@
+//! The day cycle (docs/engine/native-render/lighting/dynamic-live-gi.md,
+//! "Day and night"): where a map's sun and moon stand at a time of day,
+//! from the map's world (a planet, a ring or a fixed sky), and which of
+//! the two lights the world.
+//!
+//! | Part | Where |
+//! |---|---|
+//! | The map's world (`sky-world` item, `sky_light::world::SkyWorld`) | [`World`], [`set_world`], [`world`] |
+//! | Sun and moon at a clock time | [`World::sun_at`], [`World::moon_at`] |
+//! | Below the horizon: the fade over the disc, the moon's crossfade | [`disc_fade`], [`light_of`] |
+//! | The `moon.*` and `night.floor` dials | [`Night`], [`night`], [`set_night`] |
+//!
+//! Everything here is a pure function of its inputs but [`world`] and
+//! [`night`], the process's two statics: the sun's state itself is
+//! [`crate::sun_live`]'s. Directions are z up, yaw about z from +x, as
+//! `sun_live` has them; times are clock hours of the local day, 0 to 24,
+//! noon at 12, whatever the world's day length.
+
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// The sun's disc's half-width, degrees: the direct sun fades out over
+/// the disc's width as it sets (`disc_fade`).
+pub const DISC_DEGREES: f32 = 0.2665;
+/// How far below the horizon the sun goes (degrees past its disc) while
+/// the moon's light comes up: the moon casts only once the sun casts
+/// nothing, and from nothing.
+pub const MOON_RISE_DEGREES: f32 = 6.0;
+/// A year's days: the declination's period.
+pub const YEAR_DAYS: f32 = 365.25;
+/// Earth's axial tilt, degrees: a planet's default.
+pub const EARTH_TILT: f32 = 23.44;
+/// The spring equinox's day of the year (from 1 January, 0).
+pub const EQUINOX_DAY: f32 = 79.0;
+/// A Halo installation's spin period, hours: one turn a 1 g floor at a
+/// radius of 5,000 km takes (`2 pi sqrt(r / g)`).
+pub const RING_DAY_HOURS: f32 = 1.25;
+/// A Halo installation's width over its radius (318 km over 5,000 km):
+/// the eclipse band's width.
+pub const RING_WIDTH: f32 = 0.064;
+
+/// What a map stands on, and so how its sun moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// A planet's surface: the sun by latitude, axial tilt and day of the
+    /// year (the solar position's standard formula).
+    Planet,
+    /// A Halo installation's inner floor: the ring's spin carries the sun
+    /// round a circle about the spin axis.
+    Ring,
+    /// A station, a ship, an interior: no cycle, the tag's sun stays.
+    Fixed,
+}
+
+impl Kind {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Planet => "planet",
+            Self::Ring => "ring",
+            Self::Fixed => "fixed",
+        }
+    }
+
+    pub fn of_word(word: &str) -> Option<Self> {
+        Some(match word {
+            "planet" => Self::Planet,
+            "ring" => Self::Ring,
+            "fixed" => Self::Fixed,
+            _ => return None,
+        })
+    }
+}
+
+/// A map's world. An unset (`None`) angle comes from the tag's sun, so
+/// the tag's sun stands at noon (12:00) by default.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct World {
+    pub kind: Kind,
+    /// Planet: latitude, degrees (north +). `None`: the latitude at which
+    /// the noon sun on [`Self::day`] stands at the tag's pitch.
+    pub latitude: Option<f32>,
+    /// Planet: the axial tilt, degrees. Ring: the star's angle off the
+    /// spin plane, degrees; `None`: 90 less the tag's pitch, so the noon
+    /// sun is the tag's.
+    pub tilt: Option<f32>,
+    /// Planet: the day of the year, from 1 January (0).
+    pub day: f32,
+    /// One full day, real hours: what `sun.time.real` runs the clock at.
+    pub day_length_hours: f32,
+    /// The world yaw, degrees, of the planet's north or the ring's spin
+    /// axis. `None`: from the tag's sun's yaw.
+    pub axis: Option<f32>,
+    /// Ring: whether the far side of the ring eclipses the sun as it
+    /// passes behind the arch (`ring_width` wide).
+    pub ring_shadow: bool,
+    /// Ring: its width over its radius.
+    pub ring_width: f32,
+}
+
+impl Default for World {
+    fn default() -> Self {
+        Self::of_kind(Kind::Planet)
+    }
+}
+
+impl World {
+    /// The defaults of a kind.
+    pub fn of_kind(kind: Kind) -> Self {
+        let (tilt, day_length_hours) = match kind {
+            Kind::Planet => (Some(EARTH_TILT), 24.0),
+            Kind::Ring => (None, RING_DAY_HOURS),
+            Kind::Fixed => (None, 24.0),
+        };
+        Self { kind, latitude: None, tilt, day: EQUINOX_DAY, day_length_hours, axis: None, ring_shadow: false, ring_width: RING_WIDTH }
+    }
+
+    /// The sun's direction at `hours` (clock hours, noon 12) for a tag
+    /// whose sun is `tag` (towards the sun), and how much of its disc is
+    /// not hidden by the world itself (a ring's far side; 1 elsewhere).
+    /// A fixed world's sun is the tag's at every hour.
+    pub fn sun_at(&self, tag: [f32; 3], hours: f32) -> ([f32; 3], f32) {
+        match self.kind {
+            Kind::Fixed => (tag, 1.0),
+            Kind::Planet => (self.planet(tag, hour_angle(hours), false), 1.0),
+            Kind::Ring => {
+                let d = self.ring(tag, hour_angle(hours), false);
+                (d, self.ring_visible(tag, d))
+            }
+        }
+    }
+
+    /// The moon's direction at `hours`: the sun's opposite turned on by
+    /// `offset` degrees about the world's spin axis (a planet's full moon
+    /// at 0; a ring's lit planet at the spin's far side). `None` for a
+    /// fixed world.
+    pub fn moon_at(&self, tag: [f32; 3], hours: f32, offset: f32) -> Option<[f32; 3]> {
+        let h = hour_angle(hours) + PI + offset.to_radians();
+        match self.kind {
+            Kind::Fixed => None,
+            Kind::Planet => Some(self.planet(tag, h, true)),
+            Kind::Ring => Some(self.ring(tag, h, true)),
+        }
+    }
+
+    /// A planet's sun (or with `mirrored` the moon, at minus the
+    /// declination) at hour angle `h`: the standard solar position in
+    /// east-north-up, turned so north is [`Self::axis`]'s yaw.
+    fn planet(&self, tag: [f32; 3], h: f32, mirrored: bool) -> [f32; 3] {
+        let (tag_yaw, tag_pitch) = angles(tag);
+        let tilt = self.tilt.unwrap_or(EARTH_TILT).to_radians();
+        let decl = declination(tilt, self.day);
+        let lat = self.latitude.map_or_else(|| latitude_for(tag_pitch, decl), f32::to_radians).clamp(-FRAC_PI_2, FRAC_PI_2);
+        let north = self.axis.map_or_else(
+            // The noon sun stands south of the zenith north of the
+            // subsolar latitude: north is then away from the tag's sun.
+            || if lat >= decl { tag_yaw + PI } else { tag_yaw },
+            f32::to_radians,
+        );
+        let decl = if mirrored { -decl } else { decl };
+        let (sd, cd) = decl.sin_cos();
+        let (sl, cl) = lat.sin_cos();
+        let (sh, ch) = h.sin_cos();
+        let east = -cd * sh;
+        let n = sd * cl - cd * ch * sl;
+        let up = sd * sl + cd * ch * cl;
+        local_to_world(north, east, n, up)
+    }
+
+    /// A ring's sun (or with `mirrored` the moon, on the axis's other
+    /// side) at spin phase `h`: `cos b (cos h U - sin h E) + sin b A`, `A`
+    /// the spin axis (level), `U` up, `E` the spin's way, `b` the star's
+    /// angle off the spin plane.
+    fn ring(&self, tag: [f32; 3], h: f32, mirrored: bool) -> [f32; 3] {
+        let (axis, b) = self.ring_frame(tag);
+        let b = if mirrored { -b } else { b };
+        let (sb, cb) = b.sin_cos();
+        let (sh, ch) = h.sin_cos();
+        let (sa, ca) = axis.sin_cos();
+        // A = (cos a, sin a, 0); E = (sin a, -cos a, 0); U = z.
+        let d = [cb * (-sh) * sa + sb * ca, cb * (-sh) * (-ca) + sb * sa, cb * ch];
+        normalise(d)
+    }
+
+    /// The ring's spin axis's yaw and the star's angle off the spin plane
+    /// (radians).
+    fn ring_frame(&self, tag: [f32; 3]) -> (f32, f32) {
+        let (tag_yaw, tag_pitch) = angles(tag);
+        let axis = self.axis.map_or(tag_yaw, f32::to_radians);
+        let b = self.tilt.map_or(FRAC_PI_2 - tag_pitch.clamp(1f32.to_radians(), FRAC_PI_2), f32::to_radians);
+        (axis, b.clamp(-FRAC_PI_2, FRAC_PI_2))
+    }
+
+    /// How much of the sun's disc towards `d` the ring's far side leaves
+    /// (1 without [`Self::ring_shadow`]): the arch seen at in-plane
+    /// elevation `e` is `atan(w / (4 sin e))` wide either side of the
+    /// spin plane, `w` the ring's width over its radius.
+    fn ring_visible(&self, tag: [f32; 3], d: [f32; 3]) -> f32 {
+        if !self.ring_shadow {
+            return 1.0;
+        }
+        let (axis, _) = self.ring_frame(tag);
+        let off = (d[0] * axis.cos() + d[1] * axis.sin()).clamp(-1.0, 1.0);
+        let in_plane = (1.0 - off * off).max(0.0).sqrt();
+        if d[2] <= 0.0 || in_plane < 1e-6 {
+            return 1.0;
+        }
+        let sin_e = (d[2] / in_plane).clamp(1e-4, 1.0);
+        let half = (self.ring_width.max(0.0) / (4.0 * sin_e)).atan();
+        let r = DISC_DEGREES.to_radians();
+        smoothstep(-r, r, off.asin().abs() - half)
+    }
+}
+
+/// The hour angle of clock hour `hours`: 0 at noon, + in the afternoon.
+pub fn hour_angle(hours: f32) -> f32 {
+    TAU * (hours.rem_euclid(24.0) / 24.0 - 0.5)
+}
+
+/// The sun's declination (radians) for axial tilt `tilt` (radians) on day
+/// `day` of the year: `-tilt cos(2 pi (day + 10) / year)`.
+pub fn declination(tilt: f32, day: f32) -> f32 {
+    -tilt * (TAU * (day + 10.0) / YEAR_DAYS).cos()
+}
+
+/// The latitude at which the noon sun at declination `decl` stands at
+/// `pitch` (radians), on the pole's side of the subsolar point.
+fn latitude_for(pitch: f32, decl: f32) -> f32 {
+    (decl + (FRAC_PI_2 - pitch.clamp(0.0, FRAC_PI_2))).clamp(-FRAC_PI_2, FRAC_PI_2)
+}
+
+/// East, north, up components to world, north at yaw `north`.
+fn local_to_world(north: f32, east: f32, n: f32, up: f32) -> [f32; 3] {
+    let (s, c) = north.sin_cos();
+    // N = (cos, sin, 0); E = N turned a quarter clockwise = (sin, -cos, 0).
+    normalise([east * s + n * c, -east * c + n * s, up])
+}
+
+fn normalise(d: [f32; 3]) -> [f32; 3] {
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if len > 1e-6 { d.map(|c| c / len) } else { [0.0, 0.0, 1.0] }
+}
+
+/// The yaw and pitch (radians) of a direction, pitch -pi/2 to pi/2.
+pub fn angles(d: [f32; 3]) -> (f32, f32) {
+    let len = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if len < 1e-6 {
+        return (0.0, FRAC_PI_2);
+    }
+    (d[1].atan2(d[0]), (d[2] / len).clamp(-1.0, 1.0).asin())
+}
+
+/// Hermite's smoothstep from `a` to `b`.
+pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
+    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// How much of a disc (the sun's or the moon's) towards `d` stands over
+/// the horizon: 1 above it by its half-width, 0 below by the same, a
+/// smoothstep between, so a set is never a pop.
+pub fn disc_fade(d: [f32; 3]) -> f32 {
+    let elevation = angles(d).1.to_degrees();
+    smoothstep(-DISC_DEGREES, DISC_DEGREES, elevation)
+}
+
+/// The moon's and the night's dials (`moon.*`, `night.floor`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Night {
+    /// `moon.on`: the moon lights the night.
+    pub moon: bool,
+    /// `moon.strength`: the moon's strength over the sun's; `None` the
+    /// world's (a planet's 1/70, a ring's planet-shine 1/150).
+    pub strength: Option<f32>,
+    /// `moon.colour`: its light's colour.
+    pub colour: [f32; 3],
+    /// `moon.offset`: degrees past the sun's opposite.
+    pub offset: f32,
+    /// `night.floor`: the least sky light, over the authored sky's mean,
+    /// tinted the moon's colour.
+    pub floor: f32,
+}
+
+/// The moonlight's colour: blue-white.
+pub const MOON_COLOUR: [f32; 3] = [0.62, 0.74, 1.0];
+/// A planet's moon over its sun.
+pub const MOON_STRENGTH: f32 = 1.0 / 70.0;
+/// A ring's planet-shine over its sun.
+pub const PLANET_SHINE: f32 = 1.0 / 150.0;
+
+impl Default for Night {
+    fn default() -> Self {
+        Self { moon: true, strength: None, colour: MOON_COLOUR, offset: 0.0, floor: 0.03 }
+    }
+}
+
+impl Night {
+    /// The moon's strength over the sun's on `world`.
+    pub fn strength_on(&self, world: &World) -> f32 {
+        self.strength.unwrap_or(match world.kind {
+            Kind::Ring => PLANET_SHINE,
+            _ => MOON_STRENGTH,
+        })
+    }
+
+    /// `moon.colour` as one number: 0 white to 1 [`MOON_COLOUR`] and on
+    /// to 2, twice as far from white.
+    pub fn colour_of(coolness: f32) -> [f32; 3] {
+        let k = coolness.clamp(0.0, 2.0);
+        MOON_COLOUR.map(|c| (1.0 + (c - 1.0) * k).max(0.0))
+    }
+
+    /// The floor's radiance colour: `floor` times the moon's colour over
+    /// its own luminance.
+    pub fn floor_colour(&self) -> [f32; 3] {
+        let lum = 0.2126 * self.colour[0] + 0.7152 * self.colour[1] + 0.0722 * self.colour[2];
+        let lum = if lum > 1e-6 { lum } else { 1.0 };
+        self.colour.map(|c| self.floor.max(0.0) * c / lum)
+    }
+}
+
+/// What lights the world this frame: the sun or the moon, never both.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    /// Towards the light that casts (the cascades', the sun block's,
+    /// the volumes' and the solve's sun direction).
+    pub to_light: [f32; 3],
+    /// Towards the true sun (the sky's, the atmosphere's).
+    pub to_sun: [f32; 3],
+    /// Its strength over the tag's sun, before `sun.scale`: the sun's
+    /// disc fade, or the moon's strength times its fade and crossfade.
+    pub weight: f32,
+    /// The moon's colour while the moon casts; `None` for the sun.
+    pub moon: Option<[f32; 3]>,
+}
+
+impl Light {
+    /// The sun as the tag has it, at full strength.
+    pub fn sun(to_sun: [f32; 3]) -> Self {
+        Self { to_light: to_sun, to_sun, weight: 1.0, moon: None }
+    }
+
+    /// Whether a cascade would show anything.
+    pub fn casts(&self) -> bool {
+        self.weight > 0.0
+    }
+}
+
+/// The light for the sun towards `to_sun` with `visible` of its disc
+/// unhidden by the world, and the moon towards `moon`: the sun while any
+/// of its disc is up; then, once it is a disc below, the moon, coming up
+/// from nothing over [`MOON_RISE_DEGREES`]. Both weigh 0 where they hand
+/// over, so a crossing is never a pop.
+pub fn light_of(to_sun: [f32; 3], visible: f32, moon: Option<[f32; 3]>, night: &Night, strength: f32) -> Light {
+    let elevation = angles(to_sun).1.to_degrees();
+    if elevation > -DISC_DEGREES {
+        let fade = disc_fade(to_sun);
+        // Above the disc and unhidden: exactly 1, so the tag's own sun
+        // draws as it always has.
+        let weight = if fade >= 1.0 && visible >= 1.0 { 1.0 } else { fade * visible.clamp(0.0, 1.0) };
+        return Light { to_light: to_sun, to_sun, weight, moon: None };
+    }
+    match moon.filter(|_| night.moon) {
+        Some(m) => {
+            let rise = smoothstep(DISC_DEGREES, DISC_DEGREES + MOON_RISE_DEGREES, -elevation);
+            let weight = strength.max(0.0) * rise * disc_fade(m);
+            Light { to_light: m, to_sun, weight, moon: Some(night.colour) }
+        }
+        None => Light { to_light: to_sun, to_sun, weight: 0.0, moon: None },
+    }
+}
+
+static WORLD: Mutex<Option<World>> = Mutex::new(None);
+static NIGHT: Mutex<Option<Night>> = Mutex::new(None);
+static GENERATION: AtomicU64 = AtomicU64::new(1);
+
+/// The map's world (`None`: the default planet), from its `sky-world`
+/// item at the map's load (`game_render::sky_light_package`).
+pub fn set_world(world: Option<World>) {
+    *WORLD.lock().unwrap_or_else(|e| e.into_inner()) = world;
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn world() -> World {
+    WORLD.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_default()
+}
+
+/// Changes one field of the night's dials.
+pub fn set_night(edit: impl FnOnce(&mut Night)) {
+    let mut n = NIGHT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut v = n.unwrap_or_default();
+    edit(&mut v);
+    *n = Some(v);
+    GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn night() -> Night {
+    NIGHT.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_default()
+}
+
+/// Counts every change of the world or the night's dials (the sky's
+/// caches key on it).
+pub fn generation() -> u64 {
+    GENERATION.load(Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dir(yaw_deg: f32, pitch_deg: f32) -> [f32; 3] {
+        let (y, p) = (yaw_deg.to_radians(), pitch_deg.to_radians());
+        [p.cos() * y.cos(), p.cos() * y.sin(), p.sin()]
+    }
+
+    fn elevation(d: [f32; 3]) -> f32 {
+        angles(d).1.to_degrees()
+    }
+
+    #[test]
+    fn a_planets_equator_at_the_equinox_has_the_noon_sun_overhead() {
+        let w = World { latitude: Some(0.0), day: EQUINOX_DAY + 1.0, ..World::of_kind(Kind::Planet) };
+        let (noon, seen) = w.sun_at(dir(30.0, 40.0), 12.0);
+        assert!(elevation(noon) > 89.0, "{noon:?}");
+        assert_eq!(seen, 1.0);
+        // Six hours either side it is on the horizon, east then west; at
+        // midnight straight down.
+        assert!(elevation(w.sun_at(dir(30.0, 40.0), 6.0).0).abs() < 1.0);
+        assert!(elevation(w.sun_at(dir(30.0, 40.0), 18.0).0).abs() < 1.0);
+        assert!(elevation(w.sun_at(dir(30.0, 40.0), 0.0).0) < -89.0);
+    }
+
+    #[test]
+    fn a_polar_summer_has_no_sunset() {
+        // 80 north in late June: the sun circles above the horizon.
+        let w = World { latitude: Some(80.0), day: 172.0, axis: Some(90.0), ..World::of_kind(Kind::Planet) };
+        for i in 0..96 {
+            let (d, _) = w.sun_at(dir(0.0, 30.0), i as f32 / 4.0);
+            assert!(elevation(d) > 0.0, "{}: {}", i as f32 / 4.0, elevation(d));
+        }
+        // And in its winter it never rises.
+        let w = World { day: 355.0, ..w };
+        assert!((0..96).all(|i| elevation(w.sun_at(dir(0.0, 30.0), i as f32 / 4.0).0) < 0.0));
+    }
+
+    #[test]
+    fn by_default_the_planets_noon_sun_is_the_tags() {
+        let tag = dir(57.0, 35.0);
+        let (noon, _) = World::default().sun_at(tag, 12.0);
+        let ((y, p), (ty, tp)) = (angles(noon), angles(tag));
+        assert!((y - ty).abs() < 1e-3 && (p - tp).abs() < 1e-3, "{noon:?} {tag:?}");
+        // The morning sun rises on one side, the evening's sets on the other.
+        let (am, pm) = (World::default().sun_at(tag, 8.0).0, World::default().sun_at(tag, 16.0).0);
+        assert!(elevation(am) < 35.0 && elevation(pm) < 35.0);
+        let side = |d: [f32; 3]| d[0] * tag[1] - d[1] * tag[0];
+        assert!(side(am) * side(pm) < 0.0, "{am:?} {pm:?}");
+    }
+
+    #[test]
+    fn a_rings_sun_stays_in_its_plane_over_a_full_spin() {
+        let tag = dir(120.0, 50.0);
+        let w = World::of_kind(Kind::Ring);
+        let (noon, _) = w.sun_at(tag, 12.0);
+        assert!(noon.iter().zip(tag).all(|(a, b)| (a - b).abs() < 1e-4), "noon is the tag's: {noon:?}");
+        let axis = [120f32.to_radians().cos(), 120f32.to_radians().sin(), 0.0];
+        let along = |d: [f32; 3]| d[0] * axis[0] + d[1] * axis[1] + d[2] * axis[2];
+        let first = along(noon);
+        for i in 0..=48 {
+            let (d, seen) = w.sun_at(tag, i as f32 / 2.0);
+            assert!((along(d) - first).abs() < 1e-4, "{i}: {}", along(d));
+            assert!(((d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() - 1.0).abs() < 1e-4);
+            assert_eq!(seen, 1.0, "no eclipse band unless asked");
+        }
+        // It sets: at midnight it is under the floor.
+        assert!(elevation(w.sun_at(tag, 0.0).0) < 0.0);
+    }
+
+    #[test]
+    fn a_rings_shadow_band_eclipses_a_sun_in_its_plane() {
+        // The star 0.2 degrees off the spin plane: the noon sun passes
+        // behind the far arch.
+        let w = World { tilt: Some(0.2), ring_shadow: true, ..World::of_kind(Kind::Ring) };
+        let (_, seen) = w.sun_at(dir(0.0, 60.0), 12.0);
+        assert!(seen < 0.01, "{seen}");
+        let w = World { tilt: Some(10.0), ..w };
+        assert_eq!(w.sun_at(dir(0.0, 60.0), 12.0).1, 1.0);
+    }
+
+    #[test]
+    fn a_fixed_world_ignores_the_time() {
+        let tag = dir(10.0, 20.0);
+        let w = World::of_kind(Kind::Fixed);
+        for h in [0.0, 6.0, 12.0, 23.0] {
+            assert_eq!(w.sun_at(tag, h), (tag, 1.0));
+        }
+        assert_eq!(w.moon_at(tag, 0.0, 0.0), None);
+    }
+
+    #[test]
+    fn the_moon_is_opposite_the_sun_turned_by_its_offset() {
+        let tag = dir(40.0, 30.0);
+        for w in [World::default(), World::of_kind(Kind::Ring)] {
+            let (sun, _) = w.sun_at(tag, 3.0);
+            let moon = w.moon_at(tag, 3.0, 0.0).unwrap();
+            let d: f32 = (0..3).map(|i| sun[i] * moon[i]).sum();
+            assert!((d + 1.0).abs() < 1e-3, "{:?}: {d}", w.kind);
+            let turned = w.moon_at(tag, 3.0, 30.0).unwrap();
+            let d: f32 = (0..3).map(|i| sun[i] * turned[i]).sum();
+            assert!(d > -0.99, "an offset moves it off the antipode");
+        }
+    }
+
+    #[test]
+    fn the_sun_fades_over_its_disc_and_hands_to_the_moon_without_a_pop() {
+        let night = Night::default();
+        let moon_up = dir(180.0, 40.0);
+        let mut last = light_of(dir(0.0, 5.0), 1.0, Some(moon_up), &night, MOON_STRENGTH).weight;
+        assert_eq!(last, 1.0);
+        let mut p = 5.0f32;
+        while p > -20.0 {
+            p -= 0.005;
+            let l = light_of(dir(0.0, p), 1.0, Some(moon_up), &night, MOON_STRENGTH);
+            assert!((l.weight - last).abs() < 0.02, "a step at {p}: {last} -> {}", l.weight);
+            if l.moon.is_some() {
+                assert!(l.weight <= MOON_STRENGTH + 1e-6);
+            }
+            last = l.weight;
+        }
+        let deep = light_of(dir(0.0, -20.0), 1.0, Some(moon_up), &night, MOON_STRENGTH);
+        assert_eq!(deep.moon, Some(MOON_COLOUR));
+        assert!((deep.weight - MOON_STRENGTH).abs() < 1e-6);
+        assert_eq!(deep.to_light, moon_up);
+        // Moon off: nothing casts at night.
+        let off = Night { moon: false, ..night };
+        assert_eq!(light_of(dir(0.0, -20.0), 1.0, Some(moon_up), &off, MOON_STRENGTH).weight, 0.0);
+        // At the very disc's edge both are nothing.
+        let edge = light_of(dir(0.0, -DISC_DEGREES - 1e-4), 1.0, Some(moon_up), &night, MOON_STRENGTH);
+        assert!(edge.weight < 1e-6);
+    }
+
+    #[test]
+    fn the_tags_sun_is_full_strength_exactly() {
+        let tag = dir(0.0, 30.0);
+        assert_eq!(light_of(tag, 1.0, None, &Night::default(), 0.0), Light::sun(tag));
+    }
+
+    #[test]
+    fn the_moon_colour_dial_runs_from_white() {
+        assert_eq!(Night::colour_of(0.0), [1.0; 3]);
+        assert!(Night::colour_of(1.0).iter().zip(MOON_COLOUR).all(|(a, b)| (a - b).abs() < 1e-6));
+        let f = Night { floor: 0.05, ..Night::default() }.floor_colour();
+        let lum = 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2];
+        assert!((lum - 0.05).abs() < 1e-5 && f[2] > f[0], "{f:?}");
+    }
+}

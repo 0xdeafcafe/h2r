@@ -1,11 +1,22 @@
-//! Counters of per-frame GPU allocation churn, for tests and benches.
+//! Counters of per-frame GPU allocation churn, for tests, benches and the
+//! memory probes.
 //!
-//! Each counter is kept per thread: the render thread (or a test driving a
+//! [`Churn`] is kept per thread: the render thread (or a test driving a
 //! backend directly) sees only its own work, so tests running side by side
 //! do not disturb each other's numbers. Read them with [`snapshot`] and
 //! subtract two snapshots for a frame's share.
+//!
+//! [`totals`] are the whole process's, never reset, and are the memory
+//! watchdog's `gfx.churn_*` probes (`host.memory`, `host.memory.gpu`):
+//! read twice, the difference over the time between is the creation rate.
+//! A path that makes its resources through [`create_buffer`],
+//! [`create_buffer_init`], [`create_texture`] and [`create_bind_group`]
+//! shows there; a settled frame adds nothing
+//! (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
 
 use std::cell::Cell;
+use std::sync::Once;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// What was allocated on this thread so far.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -63,9 +74,67 @@ pub fn snapshot() -> Churn {
     CHURN.with(Cell::get)
 }
 
+/// The whole process's creations so far, on every thread.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub buffers: u64,
+    /// Bytes of the buffers made through [`create_buffer`] and
+    /// [`create_buffer_init`] (a ring's buffers count in `buffers` alone).
+    pub buffer_bytes: u64,
+    pub textures: u64,
+    /// Bytes of the textures' top level times their layers (or depth) and
+    /// samples.
+    pub texture_bytes: u64,
+    pub bind_groups: u64,
+}
+
+static BUFFERS: AtomicU64 = AtomicU64::new(0);
+static BUFFER_BYTES: AtomicU64 = AtomicU64::new(0);
+static TEXTURES: AtomicU64 = AtomicU64::new(0);
+static TEXTURE_BYTES: AtomicU64 = AtomicU64::new(0);
+static BIND_GROUPS: AtomicU64 = AtomicU64::new(0);
+static PROBES: Once = Once::new();
+
+/// The probe names [`totals`] is read under in the memory watchdog, in
+/// [`Totals`]' order.
+pub const PROBE_NAMES: [&str; 5] = [
+    "gfx.churn_buffers",
+    "gfx.churn_buffer_bytes",
+    "gfx.churn_textures",
+    "gfx.churn_texture_bytes",
+    "gfx.churn_bind_groups",
+];
+
+/// Registers the `gfx.churn_*` probes, once.
+fn register() {
+    PROBES.call_once(|| {
+        let counters: [&'static AtomicU64; 5] = [&BUFFERS, &BUFFER_BYTES, &TEXTURES, &TEXTURE_BYTES, &BIND_GROUPS];
+        for (name, counter) in PROBE_NAMES.into_iter().zip(counters) {
+            mem_watch::register_probe(name, move || counter.load(Ordering::Relaxed));
+        }
+    });
+}
+
+fn add(counter: &AtomicU64, n: u64) {
+    register();
+    counter.fetch_add(n, Ordering::Relaxed);
+}
+
+/// The process's creations so far.
+pub fn totals() -> Totals {
+    Totals {
+        buffers: BUFFERS.load(Ordering::Relaxed),
+        buffer_bytes: BUFFER_BYTES.load(Ordering::Relaxed),
+        textures: TEXTURES.load(Ordering::Relaxed),
+        texture_bytes: TEXTURE_BYTES.load(Ordering::Relaxed),
+        bind_groups: BIND_GROUPS.load(Ordering::Relaxed),
+    }
+}
+
 /// Counts a GPU buffer created.
 pub fn buffer_created() {
     timeline::native::resource(timeline::native::Metric::Buffers, 1);
+    add(&BUFFERS, 1);
     bump(|c| c.buffers_created += 1);
 }
 
@@ -110,7 +179,25 @@ pub fn buffer_reused() {
 /// `device.create_buffer`, counted.
 pub fn create_buffer(device: &wgpu::Device, desc: &wgpu::BufferDescriptor<'_>) -> wgpu::Buffer {
     buffer_created();
+    add(&BUFFER_BYTES, desc.size);
     device.create_buffer(desc)
+}
+
+/// `device.create_texture`, counted.
+pub fn create_texture(device: &wgpu::Device, desc: &wgpu::TextureDescriptor<'_>) -> wgpu::Texture {
+    add(&TEXTURES, 1);
+    add(&TEXTURE_BYTES, texture_bytes(desc));
+    device.create_texture(desc)
+}
+
+/// The top level's bytes of `desc` times its layers (or depth) and
+/// samples; a compressed format's by its blocks.
+fn texture_bytes(desc: &wgpu::TextureDescriptor<'_>) -> u64 {
+    let (bw, bh) = desc.format.block_dimensions();
+    let block = u64::from(desc.format.block_copy_size(None).unwrap_or(4));
+    let w = u64::from(desc.size.width.div_ceil(bw.max(1)));
+    let h = u64::from(desc.size.height.div_ceil(bh.max(1)));
+    w * h * block * u64::from(desc.size.depth_or_array_layers) * u64::from(desc.sample_count.max(1))
 }
 
 /// Resource operations used by native stages. Count at creation, including
@@ -118,12 +205,15 @@ pub fn create_buffer(device: &wgpu::Device, desc: &wgpu::BufferDescriptor<'_>) -
 pub fn create_buffer_init(device: &wgpu::Device, desc: &wgpu::util::BufferInitDescriptor<'_>) -> wgpu::Buffer {
     use wgpu::util::DeviceExt;
     buffer_created();
+    add(&BUFFER_BYTES, desc.contents.len() as u64);
     upload_bytes(desc.contents.len());
     device.create_buffer_init(desc)
 }
 
+/// `device.create_bind_group`, counted.
 pub fn create_bind_group(device: &wgpu::Device, desc: &wgpu::BindGroupDescriptor<'_>) -> wgpu::BindGroup {
     timeline::native::resource(timeline::native::Metric::BindGroups, 1);
+    add(&BIND_GROUPS, 1);
     device.create_bind_group(desc)
 }
 
@@ -144,4 +234,41 @@ pub fn upload_bytes(n: usize) {
 pub fn native_cache(hit: bool) {
     use timeline::native::Metric;
     timeline::native::resource(if hit { Metric::CacheHits } else { Metric::CacheMisses }, 1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_totals_are_the_watchdogs_probes() {
+        add(&BIND_GROUPS, 0);
+        let probes = mem_watch::probe_values();
+        for name in PROBE_NAMES {
+            assert!(probes.contains_key(name), "{name} is not a probe");
+        }
+        let before = totals();
+        add(&BIND_GROUPS, 2);
+        add(&TEXTURE_BYTES, 64);
+        let after = totals();
+        assert!(after.bind_groups >= before.bind_groups + 2);
+        assert!(after.texture_bytes >= before.texture_bytes + 64);
+    }
+
+    #[test]
+    fn a_textures_bytes_are_its_top_level_by_layers() {
+        let desc = |format, w, h, layers| wgpu::TextureDescriptor {
+            label: None,
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: layers },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        };
+        assert_eq!(texture_bytes(&desc(wgpu::TextureFormat::Rgba8Unorm, 4, 2, 3)), 4 * 2 * 4 * 3);
+        assert_eq!(texture_bytes(&desc(wgpu::TextureFormat::Depth32Float, 1024, 1024, 2)), 1024 * 1024 * 4 * 2);
+        assert_eq!(texture_bytes(&desc(wgpu::TextureFormat::Bc1RgbaUnorm, 8, 8, 1)), 2 * 2 * 8);
+    }
 }

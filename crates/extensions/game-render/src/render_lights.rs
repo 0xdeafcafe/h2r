@@ -73,7 +73,7 @@ mod tests {
 
     #[test]
     fn a_point_answer_names_the_lights_brightest_first() {
-        let (a, _) = light_toggles::ordinal([7, 8, 9]);
+        let (a, _) = light_toggles::ordinal([7.25f32, 8.5, 9.75].map(f32::to_bits));
         let lit = vec![
             Lit { light: a, layer: 12, rgb: [0.1, 0.1, 0.1] },
             Lit { light: a, layer: 13, rgb: [0.5, 0.5, 0.5] },
@@ -85,7 +85,7 @@ mod tests {
         };
         assert_eq!(skipped, 2);
         assert_eq!(lights.iter().map(|l| l.layer).collect::<Vec<_>>(), vec![13, 12]);
-        assert_eq!(lights[0].position, [f32::from_bits(7), f32::from_bits(8), f32::from_bits(9)]);
+        assert_eq!(lights[0].position, [7.25, 8.5, 9.75]);
         assert_eq!(lights[0].source, None, "the game's own light");
         native_render::glow_lights::mark(a);
         let LightsAnswer::Point { lights, .. } = answer(Answer::Point {

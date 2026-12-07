@@ -4,10 +4,11 @@
 //!
 //! In order:
 //!
-//! 1. **Denoise** `ambient` within a chart: a 3 by 3 box whose weights fall
-//!    with the angle between the texels' normals and with their distance
-//!    in the world. A texel never takes from another chart or from a
-//!    buried one.
+//! 1. **Denoise** `ambient` and the vectors within a chart, unless the
+//!    layers come filtered ([`BakedPage::denoised`]: the GPU's paths and
+//!    `bsp` filter before the placed lights are added): the edge-stopping
+//!    à-trous filter of [`crate::denoise`]. A texel never takes from
+//!    another chart or from a buried one.
 //! 2. **Fill**: a covered texel with over [`BURIED`] of its rays on back
 //!    faces is invalid and takes the mean of its valid neighbours of the
 //!    same chart (the 3 by 3 around it), spreading inwards until the chart
@@ -27,9 +28,10 @@
 //!    shorter edge is [`MIP_FLOOR`] texels.
 //! 5. **Encode**: `rgb9e5` for `ambient`, `snorm8` for the vectors and the
 //!    suns.
+use crate::accumulate::BakedPage;
 use crate::receivers::{Page, Stitch};
-use crate::{dot, length, sub};
 use level_packs::lightmap_bundle::{self, Level, rgb9e5_pack, snorm8_pack};
+use std::time::{Duration, Instant};
 
 /// A texel with a larger share of its rays on back faces is invalid
 /// (buried) and filled: Frostbite's texel validity (GDC 2018), over half.
@@ -87,7 +89,7 @@ fn is_direction(k: usize) -> bool {
 /// with its accumulated layers, as a bundle page of every mip.
 pub fn finish(
     page: &Page,
-    baked: &crate::accumulate::BakedPage,
+    baked: &BakedPage,
     suns: &[Vec<[f32; 4]>],
     options: Options,
 ) -> lightmap_bundle::Page {
@@ -98,11 +100,48 @@ pub fn finish(
 /// (`receivers::seams`).
 pub fn finish_stitched(
     page: &Page,
-    baked: &crate::accumulate::BakedPage,
+    baked: &BakedPage,
     suns: &[Vec<[f32; 4]>],
     options: Options,
     stitches: &[Stitch],
 ) -> lightmap_bundle::Page {
+    finish_timed(page, baked, suns, options, stitches).0
+}
+
+/// Where a page's finish went; the bake's `phases` line sums them over its
+/// pages (`bsp::Phases`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Times {
+    /// The records laid out (and the CPU's denoise, where the layers come
+    /// unfiltered).
+    pub setup: Duration,
+    /// Step 2 on mip 0.
+    pub fill: Duration,
+    /// Step 3.
+    pub stitch: Duration,
+    /// Step 4 with each mip's fill, and step 5 on every mip.
+    pub mips: Duration,
+}
+
+/// [`finish_stitched`] with where its time went.
+pub fn finish_timed(
+    page: &Page,
+    baked: &BakedPage,
+    suns: &[Vec<[f32; 4]>],
+    options: Options,
+    stitches: &[Stitch],
+) -> (lightmap_bundle::Page, Times) {
+    let mut times = Times::default();
+    let at = Instant::now();
+    let filtered;
+    let baked = if options.denoise && !baked.denoised {
+        let mut b = baked.clone();
+        crate::denoise::filter(page, &mut b);
+        filtered = b;
+        &filtered
+    } else {
+        baked
+    };
     let [w, h] = page.size.map(|s| s as usize);
     let n = w * h;
     let stride = HEAD + 4 * suns.len();
@@ -132,11 +171,14 @@ pub fn finish_stitched(
         data,
         have: (0..n).map(|i| covered[i] && !buried[i]).collect(),
     };
-    if options.denoise {
-        denoise(&mut grid, page, &chart);
-    }
+    times.setup = at.elapsed();
+    let at = Instant::now();
     let mut chart = fill(&mut grid, &covered, chart);
+    times.fill = at.elapsed();
+    let at = Instant::now();
     stitch(&mut grid, stitches, suns.len());
+    times.stitch = at.elapsed();
+    let at = Instant::now();
     let mut mips = vec![encode(&grid)];
     let mut level = grid;
     while (level.size[0].min(level.size[1]) >> 1) >= MIP_FLOOR {
@@ -148,71 +190,16 @@ pub fn finish_stitched(
         chart = fill(&mut level, &have, next.1);
         mips.push(encode(&level));
     }
-    lightmap_bundle::Page {
+    times.mips = at.elapsed();
+    let page = lightmap_bundle::Page {
         index: page.index,
         width: page.size[0],
         height: page.size[1],
         mips,
         // The bake adds the sun's shade layers (`shade::bake_page`).
         shade: None,
-    }
-}
-
-/// An edge-aware box over `ambient`: weights by the normals' cosine and
-/// the texels' distance relative to the page's typical texel spacing.
-fn denoise(g: &mut Grid, page: &Page, chart: &[u32]) {
-    let [w, h] = g.size;
-    // The world distance between horizontal neighbours of one chart.
-    let (mut sum, mut count) = (0.0f64, 0u32);
-    for y in 0..h {
-        for x in 0..w.saturating_sub(1) {
-            let (a, b) = (y * w + x, y * w + x + 1);
-            if g.have[a] && g.have[b] && chart[a] == chart[b] {
-                sum += f64::from(length(sub(page.texels[a].position, page.texels[b].position)));
-                count += 1;
-            }
-        }
-    }
-    let spacing = if count > 0 {
-        (sum / f64::from(count)) as f32
-    } else {
-        1.0
     };
-    let spacing = spacing.max(1e-6);
-    let before: Vec<[f32; 3]> = (0..w * h)
-        .map(|i| [g.data[i * g.stride], g.data[i * g.stride + 1], g.data[i * g.stride + 2]])
-        .collect();
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * w + x;
-            if !g.have[i] {
-                continue;
-            }
-            let (pi, ni) = (page.texels[i].position, page.texels[i].normal);
-            let (mut acc, mut total) = ([0.0f32; 3], 0.0f32);
-            for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
-                for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
-                    let j = yy * w + xx;
-                    if !g.have[j] || chart[j] != chart[i] {
-                        continue;
-                    }
-                    let t = &page.texels[j];
-                    let cos = dot(ni, t.normal).max(0.0);
-                    let d = length(sub(pi, t.position)) / (2.0 * spacing);
-                    let weight = cos.powi(8) / (1.0 + d * d);
-                    for c in 0..3 {
-                        acc[c] += weight * before[j][c];
-                    }
-                    total += weight;
-                }
-            }
-            if total > 0.0 {
-                for c in 0..3 {
-                    g.data[i * g.stride + c] = acc[c] / total;
-                }
-            }
-        }
-    }
+    (page, times)
 }
 
 /// The texels a bilinear read at `p` (texel units, centres at `+0.5`)
@@ -258,37 +245,52 @@ fn stitch(g: &mut Grid, stitches: &[Stitch], suns: usize) {
         return;
     }
     let slots: Vec<usize> = (0..3).chain((0..suns).map(|s| HEAD + 4 * s + 3)).collect();
-    let reads: Vec<[Vec<(usize, f32)>; 2]> = stitches.iter().map(|s| [taps(g, s.a), taps(g, s.b)]).collect();
+    // The reads with both sides holding data, each side's squared
+    // weights and each texel's weight under them are the same every pass:
+    // made once. A pass changes only the texels some read takes
+    // (`touched`, in texel order; `row` is a texel's row of `change`), so
+    // a pass clears and walks those alone, not the page (a page's passes
+    // allocating and walking `n` floats each were most of the finish).
+    let reads: Vec<[Vec<(usize, f32)>; 2]> = stitches
+        .iter()
+        .map(|s| [taps(g, s.a), taps(g, s.b)])
+        .filter(|[a, b]| !a.is_empty() && !b.is_empty())
+        .collect();
+    let squares: Vec<[f32; 2]> = reads
+        .iter()
+        .map(|sides| sides.each_ref().map(|side| side.iter().map(|t| t.1 * t.1).sum::<f32>()))
+        .collect();
     let n = g.size[0] * g.size[1];
+    let mut weight = vec![0.0f32; n];
+    for [a, b] in &reads {
+        for &(i, w) in a.iter().chain(b.iter()) {
+            weight[i] += w;
+        }
+    }
+    let touched: Vec<usize> = (0..n).filter(|&i| weight[i] > 0.0).collect();
+    let mut row = vec![NONE; n];
+    for (r, &i) in touched.iter().enumerate() {
+        row[i] = r as u32;
+    }
+    let mut change = vec![0.0f32; touched.len() * slots.len()];
     for _ in 0..STITCH_PASSES {
-        let mut change = vec![0.0f32; n * slots.len()];
-        let mut weight = vec![0.0f32; n];
-        for [a, b] in &reads {
-            if a.is_empty() || b.is_empty() {
-                continue;
-            }
+        change.fill(0.0);
+        for ([a, b], sq) in reads.iter().zip(&squares) {
             for (k, &slot) in slots.iter().enumerate() {
                 let read = |t: &[(usize, f32)]| t.iter().map(|&(i, w)| w * g.data[i * g.stride + slot]).sum::<f32>();
                 let (va, vb) = (read(a.as_slice()), read(b.as_slice()));
                 let mean = 0.5 * (va + vb);
-                for (side, v) in [(a, va), (b, vb)] {
-                    let squares: f32 = side.iter().map(|t| t.1 * t.1).sum();
+                for ((side, v), &squares) in [(a, va), (b, vb)].into_iter().zip(sq) {
                     for &(i, w) in side.iter() {
-                        change[i * slots.len() + k] += w * (w * (mean - v) / squares);
+                        change[row[i] as usize * slots.len() + k] += w * (w * (mean - v) / squares);
                     }
                 }
             }
-            for &(i, w) in a.iter().chain(b.iter()) {
-                weight[i] += w;
-            }
         }
-        for i in 0..n {
-            if !(weight[i] > 0.0) {
-                continue;
-            }
+        for (r, &i) in touched.iter().enumerate() {
             for (k, &slot) in slots.iter().enumerate() {
                 let v = &mut g.data[i * g.stride + slot];
-                *v += change[i * slots.len() + k] / weight[i];
+                *v += change[r * slots.len() + k] / weight[i];
                 *v = if slot < 3 { v.max(0.0) } else { v.clamp(0.0, 1.0) };
             }
         }
@@ -300,9 +302,16 @@ fn stitch(g: &mut Grid, stitches: &[Stitch], suns: usize) {
 /// texel's chart after it, [`NONE`] where nothing reached.
 fn fill(g: &mut Grid, covered: &[bool], mut chart: Vec<u32>) -> Vec<u32> {
     let [w, h] = g.size;
+    let stride = g.stride;
     let mut pass = 0;
+    // A pass's writes (the texel and its chart) and their records, row
+    // after row in `sums`: two buffers kept from pass to pass, not one
+    // allocation a texel.
+    let mut write: Vec<(usize, u32)> = Vec::new();
+    let mut sums: Vec<f32> = Vec::new();
     loop {
-        let mut write: Vec<(usize, Vec<f32>, u32)> = Vec::new();
+        write.clear();
+        sums.clear();
         for y in 0..h {
             for x in 0..w {
                 let i = y * w + x;
@@ -311,7 +320,8 @@ fn fill(g: &mut Grid, covered: &[bool], mut chart: Vec<u32>) -> Vec<u32> {
                 }
                 // A gutter texel joins the first chart it touches.
                 let mut want = if covered[i] { chart[i] } else { NONE };
-                let mut sum = vec![0.0f32; g.stride];
+                let start = sums.len();
+                sums.resize(start + stride, 0.0);
                 let mut count = 0u32;
                 for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
                     for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
@@ -320,7 +330,7 @@ fn fill(g: &mut Grid, covered: &[bool], mut chart: Vec<u32>) -> Vec<u32> {
                             continue;
                         }
                         want = chart[j];
-                        for (s, v) in sum.iter_mut().zip(g.rec(j)) {
+                        for (s, v) in sums[start..].iter_mut().zip(g.rec(j)) {
                             *s += v;
                         }
                         count += 1;
@@ -328,18 +338,20 @@ fn fill(g: &mut Grid, covered: &[bool], mut chart: Vec<u32>) -> Vec<u32> {
                 }
                 if count > 0 {
                     let inv = 1.0 / count as f32;
-                    for s in &mut sum {
+                    for s in &mut sums[start..] {
                         *s *= inv;
                     }
-                    write.push((i, sum, want));
+                    write.push((i, want));
+                } else {
+                    sums.truncate(start);
                 }
             }
         }
         if write.is_empty() {
             break;
         }
-        for (i, rec, want) in write {
-            let stride = g.stride;
+        for (r, &(i, want)) in write.iter().enumerate() {
+            let rec = &sums[r * stride..(r + 1) * stride];
             for k in 0..stride {
                 // A covered texel keeps the frame its own sun direction
                 // is in.
@@ -424,4 +436,198 @@ fn encode(g: &Grid) -> Level {
         }
     }
     level
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The stitch as it was before its reads and weights were made once:
+    /// every pass allocates and walks the whole page. The oracle for
+    /// [`stitch`].
+    fn stitch_page_wide(g: &mut Grid, stitches: &[Stitch], suns: usize) {
+        if stitches.is_empty() {
+            return;
+        }
+        let slots: Vec<usize> = (0..3).chain((0..suns).map(|s| HEAD + 4 * s + 3)).collect();
+        let reads: Vec<[Vec<(usize, f32)>; 2]> = stitches.iter().map(|s| [taps(g, s.a), taps(g, s.b)]).collect();
+        let n = g.size[0] * g.size[1];
+        for _ in 0..STITCH_PASSES {
+            let mut change = vec![0.0f32; n * slots.len()];
+            let mut weight = vec![0.0f32; n];
+            for [a, b] in &reads {
+                if a.is_empty() || b.is_empty() {
+                    continue;
+                }
+                for (k, &slot) in slots.iter().enumerate() {
+                    let read =
+                        |t: &[(usize, f32)]| t.iter().map(|&(i, w)| w * g.data[i * g.stride + slot]).sum::<f32>();
+                    let (va, vb) = (read(a.as_slice()), read(b.as_slice()));
+                    let mean = 0.5 * (va + vb);
+                    for (side, v) in [(a, va), (b, vb)] {
+                        let squares: f32 = side.iter().map(|t| t.1 * t.1).sum();
+                        for &(i, w) in side.iter() {
+                            change[i * slots.len() + k] += w * (w * (mean - v) / squares);
+                        }
+                    }
+                }
+                for &(i, w) in a.iter().chain(b.iter()) {
+                    weight[i] += w;
+                }
+            }
+            for i in 0..n {
+                if !(weight[i] > 0.0) {
+                    continue;
+                }
+                for (k, &slot) in slots.iter().enumerate() {
+                    let v = &mut g.data[i * g.stride + slot];
+                    *v += change[i * slots.len() + k] / weight[i];
+                    *v = if slot < 3 { v.max(0.0) } else { v.clamp(0.0, 1.0) };
+                }
+            }
+        }
+    }
+
+    /// The fill as it was before its writes shared two buffers: a vector a
+    /// texel a pass. The oracle for [`fill`].
+    fn fill_by_texel(g: &mut Grid, covered: &[bool], mut chart: Vec<u32>) -> Vec<u32> {
+        let [w, h] = g.size;
+        let mut pass = 0;
+        loop {
+            let mut write: Vec<(usize, Vec<f32>, u32)> = Vec::new();
+            for y in 0..h {
+                for x in 0..w {
+                    let i = y * w + x;
+                    if g.have[i] || (!covered[i] && pass >= GUTTER) {
+                        continue;
+                    }
+                    let mut want = if covered[i] { chart[i] } else { NONE };
+                    let mut sum = vec![0.0f32; g.stride];
+                    let mut count = 0u32;
+                    for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
+                        for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
+                            let j = yy * w + xx;
+                            if !g.have[j] || (want != NONE && chart[j] != want) {
+                                continue;
+                            }
+                            want = chart[j];
+                            for (s, v) in sum.iter_mut().zip(g.rec(j)) {
+                                *s += v;
+                            }
+                            count += 1;
+                        }
+                    }
+                    if count > 0 {
+                        let inv = 1.0 / count as f32;
+                        for s in &mut sum {
+                            *s *= inv;
+                        }
+                        write.push((i, sum, want));
+                    }
+                }
+            }
+            if write.is_empty() {
+                break;
+            }
+            for (i, rec, want) in write {
+                let stride = g.stride;
+                for k in 0..stride {
+                    if covered[i] && is_direction(k) {
+                        continue;
+                    }
+                    g.data[i * stride + k] = rec[k];
+                }
+                g.have[i] = true;
+                chart[i] = want;
+            }
+            pass += 1;
+        }
+        chart
+    }
+
+    /// A `w` by `h` grid with two suns: two charts (the left and right
+    /// halves) with uncovered rows and columns and texels without data,
+    /// every value a cheap hash of its place.
+    fn grid(w: usize, h: usize) -> (Grid, Vec<bool>, Vec<u32>) {
+        let stride = HEAD + 8;
+        let hash = |i: usize, k: usize| {
+            let x = (i as u32).wrapping_mul(0x9e37_79b9) ^ (k as u32).wrapping_mul(0x85eb_ca6b);
+            let x = (x ^ (x >> 15)).wrapping_mul(0x2c1b_3c6d);
+            (x >> 8) as f32 / (1u32 << 24) as f32
+        };
+        let n = w * h;
+        let covered: Vec<bool> = (0..n).map(|i| (i % w) % 7 != 6 && (i / w) % 5 != 4).collect();
+        let chart: Vec<u32> = (0..n)
+            .map(|i| {
+                if !covered[i] {
+                    NONE
+                } else if i % w < w / 2 {
+                    0
+                } else {
+                    1
+                }
+            })
+            .collect();
+        let have: Vec<bool> = (0..n).map(|i| covered[i] && hash(i, 99) > 0.2).collect();
+        let data = (0..n * stride)
+            .map(|j| if have[j / stride] { hash(j / stride, j % stride) } else { 0.0 })
+            .collect();
+        let g = Grid {
+            size: [w, h],
+            stride,
+            data,
+            have,
+        };
+        (g, covered, chart)
+    }
+
+    fn copy(g: &Grid) -> Grid {
+        Grid {
+            size: g.size,
+            stride: g.stride,
+            data: g.data.clone(),
+            have: g.have.clone(),
+        }
+    }
+
+    fn same_bits(a: &[f32], b: &[f32]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits())
+    }
+
+    /// The fill with shared buffers writes the same bits and charts as the
+    /// fill with a vector a texel.
+    #[test]
+    fn the_fill_matches_its_oracle_bit_for_bit() {
+        let (g, covered, chart) = grid(37, 23);
+        let (mut a, mut b) = (copy(&g), copy(&g));
+        let ca = fill(&mut a, &covered, chart.clone());
+        let cb = fill_by_texel(&mut b, &covered, chart);
+        assert_eq!(ca, cb);
+        assert_eq!(a.have, b.have);
+        assert!(same_bits(&a.data, &b.data));
+        assert!(!same_bits(&a.data, &g.data), "the fill wrote something");
+    }
+
+    /// The stitch over the texels its reads take writes the same bits as
+    /// the stitch over the whole page, with reads off the page's edge and
+    /// reads with an empty side among them.
+    #[test]
+    fn the_stitch_matches_its_oracle_bit_for_bit() {
+        let (mut g, covered, chart) = grid(41, 29);
+        fill(&mut g, &covered, chart);
+        let stitches: Vec<Stitch> = (0..300)
+            .map(|k| {
+                let t = k as f32 * 0.37;
+                Stitch {
+                    a: [(t * 1.3) % 43.0 - 1.0, (t * 0.7) % 31.0 - 1.0],
+                    b: [(t * 2.1 + 5.0) % 41.0, (t * 1.9 + 3.0) % 29.0],
+                }
+            })
+            .collect();
+        let (mut a, mut b) = (copy(&g), copy(&g));
+        stitch(&mut a, &stitches, 2);
+        stitch_page_wide(&mut b, &stitches, 2);
+        assert!(same_bits(&a.data, &b.data));
+        assert!(!same_bits(&a.data, &g.data), "the stitches moved something");
+    }
 }

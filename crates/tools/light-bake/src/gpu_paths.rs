@@ -37,6 +37,7 @@ use crate::{Sources, V3, World, add, scale, unit};
 use anyhow::{Result, bail, ensure};
 use bytemuck::{Pod, Zeroable};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 const SHADER: &str = include_str!("gpu_paths.wgsl");
 /// The shader's workgroup size.
@@ -395,6 +396,29 @@ pub struct PathTracer<'a> {
     in_flight: usize,
     /// Rounds after the first trace only their live rays.
     compacting: bool,
+    /// At a fixed sample count, the sums and the denoiser run on the
+    /// device ([`crate::gpu_sums`]); off, the samples are read back and
+    /// summed by the CPU, unfiltered, as the tests compare.
+    on_device: bool,
+    sums: crate::gpu_sums::Pipelines,
+    /// Where [`PathTracer::bake_pages`]' time went, summed over its calls
+    /// ([`PathTracer::times`]).
+    times: std::sync::Mutex<PathTimes>,
+}
+
+/// Where the paths' time went, for the bake's `phases` line: each call's
+/// steps, summed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PathTimes {
+    /// The texels' path inputs made and uploaded, the sums' buffers made.
+    pub prep: Duration,
+    /// Passes encoded and submitted (CPU).
+    pub submit: Duration,
+    /// Waiting for a pass `DEVICE_AHEAD` back, or for a pass's samples.
+    pub wait: Duration,
+    /// The sums made into layers and filtered on the device, read back and
+    /// unpacked; or the CPU's sums of the read-back samples.
+    pub read: Duration,
 }
 
 /// One page's buffers and bindings, sized for its chunk.
@@ -439,6 +463,48 @@ struct Flight {
     slot: usize,
     size: u64,
 }
+
+/// What [`PathTracer::accumulate`] ends with.
+enum Done {
+    /// Each page's sums, on the CPU.
+    Sums(Vec<Accumulator>),
+    /// Each page's layers, summed and filtered on the device.
+    Layers(Vec<BakedPage>),
+}
+
+impl Done {
+    /// Each page's layers, with no sun layer.
+    fn layers(self, pages: &[&Page]) -> Vec<BakedPage> {
+        match self {
+            Done::Layers(l) => l,
+            Done::Sums(accs) => accs
+                .into_iter()
+                .zip(pages)
+                .map(|(acc, page)| acc.finish(page, None))
+                .collect(),
+        }
+    }
+}
+
+/// Where a pass's samples go.
+enum Sink<'s, 't> {
+    /// Copied to read-back buffer `slot` for the CPU's sums.
+    Read(usize),
+    /// Added on the device to the sums, rows from `first`.
+    Device(&'s crate::gpu_sums::DeviceSums<'t>, u32),
+}
+
+/// A pass submitted: its flight to collect, or its submission alone.
+enum Submitted {
+    Read(Flight),
+    Device(wgpu::SubmissionIndex),
+}
+
+/// Passes submitted ahead of the one waited for when the sums are on the
+/// device: deep enough to keep the device busy, shallow enough that
+/// another caller's trace (a group's shade beside these paths) waits for
+/// a few passes, not all of them.
+const DEVICE_AHEAD: usize = 4;
 
 /// The device's largest storage binding, in bytes.
 fn binding_limit(device: &wgpu::Device) -> u64 {
@@ -636,7 +702,24 @@ impl<'a> PathTracer<'a> {
             chunk: chunk_within(CHUNK, stride.max(1), binding_limit(device)),
             in_flight: 1,
             compacting: true,
+            on_device: true,
+            sums: crate::gpu_sums::Pipelines::new(device),
+            times: std::sync::Mutex::new(PathTimes::default()),
         })
+    }
+
+    /// Where the paths' time went since the last call, and the count
+    /// started again.
+    pub fn take_times(&self) -> PathTimes {
+        std::mem::take(&mut *self.times.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    fn add_times(&self, t: PathTimes) {
+        let mut held = self.times.lock().unwrap_or_else(|e| e.into_inner());
+        held.prep += t.prep;
+        held.submit += t.submit;
+        held.wait += t.wait;
+        held.read += t.read;
     }
 
     /// The paths sized for `memory`: its paths in flight, as many as the
@@ -652,6 +735,14 @@ impl<'a> PathTracer<'a> {
     /// default); off, every round traces every slot, as the tests compare.
     pub fn compacting(mut self, on: bool) -> Self {
         self.compacting = on;
+        self
+    }
+
+    /// Whether a fixed sample count sums and denoises on the device (on
+    /// by default). Off, [`PathTracer::bake_pages`] gives the CPU's
+    /// unfiltered sums of the same samples.
+    pub fn on_device(mut self, on: bool) -> Self {
+        self.on_device = on;
         self
     }
 
@@ -903,6 +994,16 @@ impl<'a> PathTracer<'a> {
     /// covered texels), its samples copied to read-back buffer `slot` and
     /// mapped; `PathTracer::collect` reads them.
     fn submit(&self, work: &Work, chosen: &[u32], pass: u32, slot: usize) -> Flight {
+        match self.submit_to(work, chosen, pass, Sink::Read(slot)) {
+            Submitted::Read(f) => f,
+            Submitted::Device(_) => unreachable!("a pass read back has a flight"),
+        }
+    }
+
+    /// One pass over `chosen`, its samples read back to slot `slot`
+    /// ([`Sink::Read`], returning its flight) or added to the sums on the
+    /// device ([`Sink::Device`], returning its submission).
+    fn submit_to(&self, work: &Work, chosen: &[u32], pass: u32, sink: Sink<'_, '_>) -> Submitted {
         let (device, queue) = (self.tracer.device(), self.tracer.queue());
         let n = count(chosen.len());
         let g = groups(n);
@@ -946,13 +1047,20 @@ impl<'a> PathTracer<'a> {
             }
         }
         dispatch(&mut encoder, &self.emit, &work.emit, g);
+        let slot = match sink {
+            Sink::Device(sums, first) => {
+                sums.record_add(&mut encoder, first, n);
+                return Submitted::Device(queue.submit([encoder.finish()]));
+            }
+            Sink::Read(slot) => slot,
+        };
         let size = u64::from(n) * SAMPLE_BYTES as u64;
         let read = &work.reads[slot];
         encoder.copy_buffer_to_buffer(&work.samples, 0, read, 0, size);
         let index = queue.submit([encoder.finish()]);
         read.slice(..size)
             .map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake samples"));
-        Flight { index, slot, size }
+        Submitted::Read(Flight { index, slot, size })
     }
 
     /// One round's rays (`shadows`: the shadow rays, to their first hit),
@@ -1001,11 +1109,15 @@ impl<'a> PathTracer<'a> {
         plan: Plan,
         sun: Option<SunInput>,
     ) -> Result<BakedPage> {
-        let acc = self
+        let mut out = self
             .accumulate(mesh, &[page], plan)?
+            .layers(&[page])
             .pop()
             .expect("one page in, one out");
-        Ok(acc.finish(page, sun))
+        if let Some(s) = sun {
+            out.sun = accumulate::sun_layer(page, s);
+        }
+        Ok(out)
     }
 
     /// [`PathTracer::bake_page`] over several pages at once, with no sun
@@ -1014,17 +1126,18 @@ impl<'a> PathTracer<'a> {
     /// share a submission and its read back. A path's numbers come from
     /// its texel's key and the pass alone, so each page's layers are the
     /// ones it bakes alone.
+    ///
+    /// At a fixed sample count with the sums on the device (the default,
+    /// [`PathTracer::on_device`]) the layers come back filtered
+    /// ([`BakedPage::denoised`]); otherwise they are the CPU's sums, and
+    /// `bsp` filters them on the CPU.
     pub fn bake_pages(&self, mesh: &Mesh, pages: &[&Page], plan: Plan) -> Result<Vec<BakedPage>> {
-        let accs = self.accumulate(mesh, pages, plan)?;
-        Ok(accs
-            .into_iter()
-            .zip(pages)
-            .map(|(acc, page)| acc.finish(page, None))
-            .collect())
+        Ok(self.accumulate(mesh, pages, plan)?.layers(pages))
     }
 
-    /// The passes over `pages`' covered texels: each page's sums.
-    fn accumulate(&self, mesh: &Mesh, pages: &[&Page], plan: Plan) -> Result<Vec<Accumulator>> {
+    /// The passes over `pages`' covered texels: each page's sums, or its
+    /// layers where the sums stayed on the device.
+    fn accumulate(&self, mesh: &Mesh, pages: &[&Page], plan: Plan) -> Result<Done> {
         // Every covered texel, page by page: its page and its index there.
         let at: Vec<(usize, usize)> = pages
             .iter()
@@ -1035,17 +1148,59 @@ impl<'a> PathTracer<'a> {
                     .map(move |i| (k, i))
             })
             .collect();
-        let mut accs: Vec<Accumulator> = pages.iter().map(|p| Accumulator::covered(p)).collect();
         if at.is_empty() {
-            return Ok(accs);
+            return Ok(Done::Sums(pages.iter().map(|p| Accumulator::covered(p)).collect()));
         }
         let chunk = self.chunk;
+        let mut times = PathTimes::default();
+        let started = Instant::now();
         let work = self.work(at.len(), at.len().min(chunk), |first, n| {
             crate::transport::par_map(n, |c| {
                 let (k, i) = at[first + c];
                 self.texel(mesh, pages[k], i)
             })
         })?;
+        times.prep = started.elapsed();
+        if !plan.relative && plan.bar < 0.0 && self.on_device {
+            // No texel is ever done and the sums stay on the device: the
+            // passes go back to back, a few ahead of the one waited for.
+            let started = Instant::now();
+            let sums = crate::gpu_sums::DeviceSums::new(self.tracer, &self.sums, pages, &at, &work.samples)?;
+            let all: Vec<u32> = (0..count(at.len())).collect();
+            times.prep += started.elapsed();
+            let mut ahead: std::collections::VecDeque<wgpu::SubmissionIndex> = std::collections::VecDeque::new();
+            for pass in 0..plan.passes {
+                for (c, chosen) in all.chunks(chunk).enumerate() {
+                    if ahead.len() >= DEVICE_AHEAD {
+                        let started = Instant::now();
+                        let index = ahead.pop_front().expect("a pass ahead");
+                        self.tracer
+                            .device()
+                            .poll(wgpu::PollType::Wait {
+                                submission_index: Some(index),
+                                timeout: None,
+                            })
+                            .expect("wait for the light bake paths");
+                        times.wait += started.elapsed();
+                    }
+                    let started = Instant::now();
+                    let first = count(c * chunk);
+                    match self.submit_to(&work, chosen, pass, Sink::Device(&sums, first)) {
+                        Submitted::Device(index) => ahead.push_back(index),
+                        Submitted::Read(_) => unreachable!("a pass on the device reads nothing back"),
+                    }
+                    times.submit += started.elapsed();
+                }
+            }
+            // `finish` waits for the passes still ahead, then its own.
+            let started = Instant::now();
+            let layers = sums.finish(pages, &at);
+            times.read = started.elapsed();
+            self.add_times(times);
+            return Ok(Done::Layers(layers));
+        }
+        self.add_times(times);
+        let mut accs: Vec<Accumulator> = pages.iter().map(|p| Accumulator::covered(p)).collect();
         if !plan.relative && plan.bar < 0.0 {
             // No texel is ever done: every pass takes every texel, so the
             // passes go ahead of the sums, a read-back buffer each.
@@ -1066,7 +1221,7 @@ impl<'a> PathTracer<'a> {
             while let Some((f, first)) = flights.pop_front() {
                 self.collect(&work, f, |bytes| add_samples(&mut accs, first, bytes));
             }
-            return Ok(accs);
+            return Ok(Done::Sums(accs));
         }
         for pass in 0..plan.passes {
             let chosen: Vec<u32> = (0..count(at.len()))
@@ -1088,7 +1243,7 @@ impl<'a> PathTracer<'a> {
                 });
             }
         }
-        Ok(accs)
+        Ok(Done::Sums(accs))
     }
 }
 
