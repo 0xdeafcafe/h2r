@@ -45,7 +45,7 @@ const LABELS: f32 = 200.0;
 
 /// What a read is of.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Key {
+pub(super) struct Key {
     tag: TagId,
     rev: u64,
     map: Option<String>,
