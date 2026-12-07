@@ -45,6 +45,21 @@ impl Play {
     pub(super) fn forge_things(&mut self, app: &mut App) {
         if self.on_own_game(app) {
             self.call(method::THINGS, Value::Null, Purpose::ForgeThings);
+            // The pool the budget readout counts against.
+            self.call(method::CAPACITY, Value::Null, Purpose::ForgeCapacity);
+        }
+    }
+
+    pub(super) fn forge_capacity_answer(
+        &mut self,
+        app: &mut App,
+        result: Result<Value, agent_proto::RpcError>,
+    ) {
+        if let Ok(reply) = result {
+            let pool = &reply["object_pool"];
+            if let (Some(used), Some(limit)) = (pool["used"].as_u64(), pool["limit"].as_u64()) {
+                app.forge_variants.live.pool = Some((used as u32, limit as u32));
+            }
         }
     }
 

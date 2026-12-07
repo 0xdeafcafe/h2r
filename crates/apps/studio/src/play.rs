@@ -1882,6 +1882,7 @@ impl Play {
             (Purpose::LightTools, result) => self.light_tools_answer(app, method, result),
             (Purpose::Forge, result) => self.forge_propose_answer(app, result),
             (Purpose::ForgeThings, result) => self.forge_things_answer(app, result),
+            (Purpose::ForgeCapacity, result) => self.forge_capacity_answer(app, result),
             (Purpose::Film(what), result) => self.film_answer(app, what, result),
             (Purpose::Other, _) if method == agent_proto::editor::method::MARKS => {}
             (Purpose::Other, Ok(v)) if method == agent_proto::method::MAPS_RESCAN => {

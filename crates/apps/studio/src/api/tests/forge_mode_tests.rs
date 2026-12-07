@@ -36,7 +36,6 @@ fn the_mode_edits_the_variant_never_the_scenario_and_save_and_export_read_back()
         json!({ "block": "weapons", "item": "weap:objects\\weapons\\rifle", "at": [1, 2, 3] }),
     );
     assert_eq!(placed["things"].as_array().unwrap().len(), 1);
-    assert!(!app.session.is_dirty() && !app.session.can_undo(), "the scenario is as it was");
     let state = call(&mut api, &mut app, m::FORGE_MODE, json!({}));
     assert_eq!(state["budget"]["adds"], 1);
 
@@ -168,4 +167,48 @@ fn the_budget_is_the_games_per_block_count_over_the_maps_own_blocks() {
     assert_eq!(pooled.limit, 255, "an item spawner has no object palette, so no pool binds it");
     let crates = forge::budget_of(&open.doc, &limits, BlockKind::Crates, Some((4, 0))).unwrap();
     assert_eq!((crates.left, crates.binds), (4, forge::Binds::Session));
+    // With no game paired the pool is said to be unknown.
+    assert_eq!(on["pool"]["known"], false);
+}
+
+#[test]
+fn an_added_entry_is_drawn_in_the_world_and_moved_with_the_gizmo_like_a_base_entry() {
+    let t = Temp::new("forge-mode-added");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let spawns = app.session.scenario().unwrap().block(BlockKind::StartingLocations).len();
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    // A spawn joins the scenario's own list the World draws and picks from,
+    // and is selected.
+    call(&mut api, &mut app, m::FORGE_VARIANT_PLACE, json!({ "marker": "spawn", "at": [1, 2, 3] }));
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns + 1);
+    assert_eq!(app.session.selected(), Some((BlockKind::StartingLocations, spawns)));
+    assert!(app.session.markers().iter().any(|m| (m.block, m.index) == (BlockKind::StartingLocations, spawns)));
+    // The gizmo moves it: the variant gets a move of `added:1`, no print needed.
+    let to = [4.0, 5.0, 6.0];
+    let ypr = app.session.selected_transform().unwrap().ypr();
+    app.dispatch(Action::GestureSet { position: to, ypr });
+    app.dispatch(Action::EndGesture);
+    let made = ops(&app);
+    assert_eq!(made.len(), 2);
+    let forge_doc::Edit::Entry(forge_doc::EntryOp::Set { target, write }) = &made[1].edit else {
+        panic!("{:?}", made[1].edit)
+    };
+    assert_eq!(*target, forge_doc::Endpoint::Added(made[0].id));
+    assert_eq!(write.field, "position");
+    // Undo takes the drag back, then the entry out of the World.
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert!(ops(&app).is_empty());
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns);
+    app.dispatch(Action::Redo);
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns + 1);
+    // Off, the scenario has none of it; the variant keeps it.
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": false }));
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns);
+    assert!(!app.session.is_dirty());
+    assert_eq!(ops(&app).len(), 1);
+    // On again, the variant's entry is drawn again.
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns + 1);
 }

@@ -86,6 +86,10 @@ fn mode_block(ui: &Ui, app: &App, open: &crate::app::forge_variants::Open, actio
         let (_, plural) = forge::noun(block);
         ui.text_disabled(format!("  {plural}: {} left of {}", left.left, left.limit));
     }
+    match app.forge_variants.live.pool.filter(|_| app.forge_game()) {
+        Some((used, limit)) => ui.text_disabled(format!("  object pool: {used} of {limit} used, from the paired game")),
+        None => ui.text_disabled("  object pool: unknown, no game paired (only the blocks' counts bind here)"),
+    }
     if let Some((block, index)) = app.session.selected() {
         ui.separator();
         let target = crate::app::forge_variants::target_text(forge_doc::Endpoint::base(block, index as u32));
