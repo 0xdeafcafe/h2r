@@ -1083,7 +1083,8 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
     if !lost.is_empty() {
         losses.push(format!("{} numbers with no Halo 2 field, not carried: {}", src.type_block, lost.join(", ")));
     }
-    for n in drive_problems(&src.type_block, &src.drive) {
+    // Checked on the drive as written: a hovercraft's derived speeds count.
+    for n in drive_problems(&src.type_block, &drive.clone()) {
         drive.remove(n);
         losses.push(format!("{} {n} is not above zero: the template's value is kept", src.type_block));
     }

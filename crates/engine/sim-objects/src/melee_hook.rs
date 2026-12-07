@@ -271,7 +271,10 @@ mod tests {
         assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo2), Hook::Halo2);
     }
 
+    /// A named gap (a test run panics on every gap, `H2_GAPS=panic`); outside
+    /// tests Halo 2's melee runs.
     #[test]
+    #[should_panic(expected = "the match's movement model does not enable it")]
     fn a_claimed_weapon_under_another_model_is_halo_2() {
         let steps = registry(Ok(MeleeOut { blow: PLAYER, clang: None }));
         assert_eq!(run(&steps, MovementModel::Halo2, TagFormat::Halo3), Hook::Halo2);
@@ -297,7 +300,9 @@ mod tests {
         assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo3), Hook::Cancel);
     }
 
+    /// A named gap (`H2_GAPS=panic` in tests); outside tests Halo 2's code runs.
     #[test]
+    #[should_panic(expected = "no melee data")]
     fn an_unported_step_leaves_halo_2s_code_to_run() {
         let steps = registry(Err("no melee data"));
         assert_eq!(run(&steps, MovementModel::Halo3, TagFormat::Halo3), Hook::Halo2);

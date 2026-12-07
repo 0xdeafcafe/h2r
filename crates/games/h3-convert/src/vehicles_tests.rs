@@ -1194,7 +1194,7 @@ fn the_prowler_drives_at_its_halo_3_speeds_not_the_ghost_s() {
     src.friction = Vec::new();
     let (tag, losses) = vehicle_tag(&ghost(), &src, &names(&["default_material"])).unwrap();
     let r = defs::decode(vehi_def(), &tag).unwrap();
-    assert!((float(&r, "maximum_forward_speed") - 7.027).abs() < 1e-2);
+    assert!((float(&r, "maximum_forward_speed") - 7.027).abs() < 1e-2, "{}", float(&r, "maximum_forward_speed"));
     assert!((float(&r, "maximum_reverse_speed") - 4.969).abs() < 1e-2);
     assert_eq!(float(&r, "maximum_left_slide"), 0.0);
     assert_eq!(float(&r, "maximum_right_slide"), 0.0);

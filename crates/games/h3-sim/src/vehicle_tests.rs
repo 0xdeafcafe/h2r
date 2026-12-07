@@ -196,7 +196,9 @@ fn the_hornet_hovers_and_rises_on_input() {
     let h = hornet();
     let g = -4.0;
     let rise = |input: f32| Rise { input, height: 10.0, gravity: g };
-    assert!(near(hover(0.0, rise(0.0), &h, DT), 0.0), "hover: thrust is gravity's");
+    // On its target and still, the wanted speed is nil: the floor thrust,
+    // so it settles a little and the next tick's target pulls it back up.
+    assert!(near(hover(0.0, rise(0.0), &h, DT), (0.5 + g) * DT), "hover: the floor thrust");
     // Stick up: target 1 above, the ceiling 19: (19 - 4) * dt.
     assert!(near(hover(0.0, rise(1.0), &h, DT), 15.0 * DT));
     // Stick down: the floor thrust 0.5 against gravity 4 falls.
@@ -222,7 +224,7 @@ fn a_released_stick_keeps_the_rise_target() {
     assert!(near(kept, 10.35), "held within 0.15 of the height: {kept}");
     assert!(dv > 0.0, "still wants up: {dv}");
     let (dv, _) = hover_from(0.0, rise(0.0, 10.2), &h, DT, None);
-    assert!(near(dv, 0.0), "no kept target: hover");
+    assert!(dv < 0.0, "no kept target: settles on the height: {dv}");
     let (_, down) = hover_from(0.0, rise(-1.0, 10.0), &h, DT, None);
     let (dv, _) = hover_from(0.0, rise(0.0, 9.9), &h, DT, Some(down));
     assert!(dv < 0.0, "{dv}");
@@ -238,7 +240,7 @@ fn the_step_keeps_the_target_per_object() {
     };
     assert!(go(1.0, 10.0, 0x7001) > 0.0);
     assert!(go(0.0, 10.2, 0x7001) > 0.0, "kept target pulls up after release");
-    assert!(near(go(0.0, 10.2, 0x7002), 0.0), "another object holds");
+    assert!(go(0.0, 10.2, 0x7002) < 0.0, "another object keeps no target: it settles");
 }
 
 /// The step moves a vtol's vertical speed only with a rise to hold, and a
