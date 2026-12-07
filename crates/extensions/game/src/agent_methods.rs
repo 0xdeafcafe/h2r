@@ -938,7 +938,7 @@ pub fn add_host_methods(agent: &agent::Agent) {
         }
         // `sky_light`: the map's sky light and atmosphere item in force with
         // the session's dials, for Studio's Save to map.
-        let mut state = crate::sky_tags::state();
+        let mut state = game_render::sky_tags::state();
         if let Some(o) = state.as_object_mut() {
             o.insert("sky_light".into(), crate::sky_light_package::state());
             o.insert("material_look".into(), crate::material_look_package::state());

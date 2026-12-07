@@ -95,8 +95,6 @@ pub fn hour_of(text: &str) -> Option<f32> {
     (0.0..=24.0).contains(&hour).then_some(hour)
 }
 
-/// The longest cycle the section offers, in minutes (a day of game time).
-pub const PERIOD_MAX: f32 = 24.0 * 60.0;
 
 /// The sub-panels' parameters, by name prefix: each reuses the game's own
 /// dials (`play::look::dials`) whose names start so.
