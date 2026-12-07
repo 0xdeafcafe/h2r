@@ -1,13 +1,13 @@
 // The view block and the game's view epilogue every family program draws
 // through (docs/engine/native-render/h1-shaders.md, "Where the family
-// plugs in"). `h1::source` puts it after common.wgsl and ahead of a
-// program's body, which owns bind groups 1 and up.
+// plugs in"). A family puts it (`native_render::family::VIEW`) ahead of its
+// body, after any pieces of its own; the body owns bind groups 1 and up.
 
 // The view block, laid out as the translated passes' view constants
 // (`program::ViewInputs`): the clip rows `c[0..3]`, the viewport scale and
 // offset `c[10]`, `c[11]`, the target's size and depth scale, the W-buffer
 // clip range, the depth range and the fog ramps `c[12]`, `c[16]` with the
-// fog colour. `h1::world::frame_bytes` writes it.
+// fog colour. `family::frame_bytes` writes it.
 struct Frame {
     c0: vec4<f32>,
     c1: vec4<f32>,

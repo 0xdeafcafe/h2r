@@ -1,6 +1,6 @@
 //! Halo 3's water on the game-neutral water module
 //! (docs/engine/native-render/water.md, "Halo 3"): a BSP's water pack
-//! drawn by [`crate::water::gpu::Water`], lit by the BSP's Halo 3 lightmap
+//! drawn by [`native_render::water::gpu::Water`], lit by the BSP's Halo 3 lightmap
 //! bundle as the level families are.
 //!
 //! The light ([`light`]): retail's water reads its lightmap's first two
@@ -11,10 +11,13 @@
 //! mean light, as a level material does.
 
 use content::lightmap_bundle::{Bundle, ShLevel, f16_pack};
+use gfx::external::ExternalAttachments;
+use native_render::gpu::GpuWorld;
+use native_render::program::{ProgramSet, ViewInputs};
 
 use super::world::{mean_texel, sh_texture};
-use crate::water::gpu::{LIGHT_BINDING, LightResource, Water};
-use crate::water::Light;
+use native_render::water::gpu::{LIGHT_BINDING, LightResource, Water};
+use native_render::water::Light;
 
 /// `water_light` over the SH page (group 1, [`LIGHT_BINDING`] the four
 /// layers, the next their sampler) through the lightmap evaluator.
@@ -103,4 +106,66 @@ pub fn new(
     let water = Water::new(device, queue, pack, textures, &light(), &mut light_for)?;
     logging::info!(target: "native_render", "halo 3 water: {} surfaces, {} triangles tessellated, {} mirror planes", pack.surfaces.len(), water.triangles(), water.planes().len());
     Some(water)
+}
+
+/// Binds the BSP's Halo 3 water into `set` ([`new`]): `pack`, its maps
+/// from `textures`, lit by `bundle`. A pack with no surfaces leaves the
+/// level without water.
+pub fn install(
+    set: &mut ProgramSet,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pack: &content::water_pack::Pack,
+    textures: Option<&content::texture_pack::Pack>,
+    bundle: Option<&Bundle>,
+) {
+    set.install_level_water(new(device, queue, pack, textures, bundle));
+}
+
+/// The commands that draw the level's Halo 3 water for `view` on `t`
+/// (docs/engine/native-render/water.md, "Drawing"): its looks at `time`
+/// seconds, under the Reflections row's `mode`, the surfaces whose bounds
+/// `visible` passes. `None` when the level has no water or the view sees
+/// none of it.
+pub fn draw(
+    gpu: &GpuWorld,
+    t: &ExternalAttachments,
+    view: &ViewInputs,
+    time: f32,
+    mode: native_render::water::Mode,
+    visible: &dyn Fn(&native_render::world::Aabb) -> bool,
+) -> Option<(usize, Box<dyn Fn(&mut wgpu::CommandEncoder) + Send>)> {
+    let water = gpu.level_water()?;
+    let exposure = crate::world::current_camera().map_or(crate::world::EXPOSURE, |c| c.exposure);
+    let eye = crate::world::eye_of(view);
+    let blocks = water
+        .looks()
+        .map(|(l, curves)| native_render::water::look_block(l, time, exposure, mode, [eye[0], eye[1], eye[2]], curves))
+        .collect();
+    let frame = bytemuck::cast_slice(&native_render::family::frame_bytes(view)).to_vec();
+    water.encode(t, frame, blocks, visible)
+}
+
+#[cfg(test)]
+mod tests {
+    use native_render::water::reference::from_screen;
+
+    /// Halo 3's water module (the SH light, the reflections, the body)
+    /// parses and validates as one.
+    #[test]
+    fn the_water_source_validates() {
+        let module = wgpu::naga::front::wgsl::parse_str(&native_render::water::source(&super::light())).unwrap();
+        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+            .validate(&module)
+            .unwrap();
+    }
+
+    /// The screen's tone curve inverts back to the exposed value.
+    #[test]
+    fn from_screen_inverts_the_tone_curve() {
+        for x in [0.0f32, 0.01, 0.2, 0.5, 0.8, 0.99, 1.0] {
+            let s = crate::reference::to_screen(x);
+            assert!((from_screen(s) - x).abs() < 2e-3, "{x}: {}", from_screen(s));
+        }
+    }
 }

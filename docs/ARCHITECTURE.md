@@ -301,7 +301,7 @@ the workspace checks are in
 | `h1-convert` | games | Halo 1 multiplayer maps converted to Halo 2 tags: collision, shaders, objects ([multiplayer.md](games/h1/multiplayer/multiplayer.md)) † | [multiplayer.md](games/h1/multiplayer/multiplayer.md) | in progress: all 13 disc maps convert |
 | `h1-map` | games | Halo 1 Xbox cache (v5) reader ([map-format.md](games/h1/assets/map-format.md)) † | [map-format.md](games/h1/assets/map-format.md) | done |
 | `h1-objects` | games | Halo 1 sandbox objects converted to Halo 2 tags |  |  |
-| `h1-render` | games | Halo 1's side of the engine's render seams: which converted levels' models read the live reflection probe (docs/engine/native-render/h1-live-reflections.md) | [h1-live-reflections.md](engine/native-render/h1-live-reflections.md) | in progress |
+| `h1-render` | games | Halo 1's side of the engine's render seams: its shader family (looks, world and object passes) and which converted levels' models read the live reflection probe (docs/engine/native-render/h1-shaders.md, h1-live-reflections.md) | [h1-live-reflections.md](engine/native-render/h1-live-reflections.md), [h1-shaders.md](engine/native-render/h1-shaders.md) | in progress |
 | `h1-runtime` | games | Halo 1 in the game: the converted maps' command atoms, conversations, flags, glow, lightning, particle physics, recordings, squads, sound promotion, HUD text, script builtins, cinematic screen effect, projectile velocity curves and scope zoom, above game-core and game-render and below game (docs/games/h1/README.md) | [README.md](games/h1/README.md) | in progress |
 | `h1-sim` | games | Halo 1 vehicle and biped physics as a native sim system (docs/games/h1/physics.md) | [physics.md](games/h1/physics.md) | in progress |
 | `h1-store` | games | *(no description)* † |  |  |
@@ -310,6 +310,7 @@ the workspace checks are in
 | `h3-assets` | games | Halo 3 assets as Halo 2 tags: bitmaps and sounds read from Xbox 360 cache files (docs/games/h3/bitmaps.md, docs/games/h3/sound.md) | [bitmaps.md](games/h3/bitmaps.md), [sound.md](games/h3/sound.md) |  |
 | `h3-convert` | games | Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, its lighting as a lightmap bundle, and the multiplayer scenario |  |  |
 | `h3-map` | games | *(no description)* † |  |  |
+| `h3-render` | games | Halo 3's side of the engine's render seams: its material families (world, objects, probes, lights, water) and its luminance-driven exposure as a frame stage (docs/games/h3/materials.md) | [materials.md](games/h3/materials.md) | in progress |
 | `h3-sim` | games | Halo 3 biped movement, shields and damage as a native sim system (docs/games/h3/bipeds.md) | [bipeds.md](games/h3/bipeds.md) | in progress |
 | `h3-tags` | games | Halo 3's tag layouts as the store and a built map hold them | [materials.md](games/h3/materials.md) | in progress |
 | `app` (bin `h2-app-demo`) | apps | Host shell for h2recomp: window, presentation, live input, audio device and guest-thread lifecycle (macOS first) | [app.md](apps/app/app.md) | done; `h2 play` runs the game in it |

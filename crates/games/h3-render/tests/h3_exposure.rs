@@ -5,8 +5,8 @@
 //! frame to the grid. Invented values only.
 
 use content::lightmap_bundle::{Exposure, Feedback};
-use native_render::h3::exposure::{EPSILON, GRID, Law, Reducer, luminance, measure};
-use native_render::h3::reference::to_screen;
+use h3_render::exposure::{EPSILON, GRID, Law, Reducer, luminance, measure};
+use h3_render::reference::to_screen;
 
 /// Guardian's settings (`levels\multi\guardian\guardian`'s `cfxs`): the
 /// feedback on, 1.25 to 2.5 stops, target -4.4739, rate 0.02, a window of
@@ -277,7 +277,7 @@ fn the_reduction_gives_each_cell_its_mean_luminance() {
 
 #[test]
 fn the_reduction_wgsl_validates() {
-    let source = native_render::h3::exposure::REDUCE_WGSL;
+    let source = h3_render::exposure::REDUCE_WGSL;
     let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(source)));
     naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
         .validate(&module)

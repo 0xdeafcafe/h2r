@@ -38,6 +38,10 @@ pub mod light_gather;
 /// The object lighting cache's records (`0x0003dc90`, `0x0003ddd0`).
 pub mod object_lighting;
 
+/// Which loaded levels' models read the view's live environment probe, by
+/// the game crates' claims (docs/dev/multi-game.md, "Seams").
+pub mod live_cubes;
+
 /// An object's two LOD fades by camera distance (`0x0004baf0`).
 pub mod object_fade;
 

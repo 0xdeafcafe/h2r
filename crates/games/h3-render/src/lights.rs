@@ -35,9 +35,9 @@ use bytemuck::{Pod, Zeroable};
 use content::lightmap_bundle::{Bundle, f16_unpack};
 use frame_scene::LightVolume;
 
-use crate::cone_shadows::{Cone, FRUSTUM};
-use crate::local_shadows::Published;
-use crate::sun_world::{SunBlock, SunShared};
+use native_render::cone_shadows::{Cone, FRUSTUM};
+use native_render::local_shadows::Published;
+use native_render::sun_world::{SunBlock, SunShared};
 
 /// The lights a view's Halo 3 surfaces take, nearest first; the rest are
 /// left out, named once.
@@ -455,7 +455,7 @@ impl Fallback {
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
-                format: crate::sun_world::FORMAT,
+                format: native_render::sun_world::FORMAT,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             })
@@ -475,7 +475,7 @@ impl Fallback {
 }
 
 /// The resources the group binds beside its light list: the device's sun
-/// ([`crate::sun_world::registered`]) and the latest published local
+/// ([`native_render::sun_world::registered`]) and the latest published local
 /// lights, else [`Fallback`]'s. Equal when the same objects are bound.
 #[derive(Clone, PartialEq)]
 pub struct Bound {
@@ -491,7 +491,7 @@ pub struct Bound {
 impl Bound {
     /// What `device` has now.
     pub fn now(device: &wgpu::Device, fallback: &Fallback) -> Self {
-        Self::of(crate::sun_world::registered(device).as_ref(), crate::local_shadows::published(device).as_ref(), fallback)
+        Self::of(native_render::sun_world::registered(device).as_ref(), native_render::local_shadows::published(device).as_ref(), fallback)
     }
 
     pub fn of(sun: Option<&SunShared>, local: Option<&Published>, f: &Fallback) -> Self {

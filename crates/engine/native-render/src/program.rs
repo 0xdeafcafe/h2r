@@ -2817,12 +2817,11 @@ pub struct ProgramSet {
     /// ([`crate::options::texture_filtering_clamp`]) the groups' samplers
     /// were made for ([`ProgramSet::refilter`]).
     filtering: Option<u16>,
-    /// The level's Halo 1 materials, bound ([`ProgramSet::install_h1`]).
-    h1: Option<crate::h1::world::H1World>,
-    /// The level's Halo 3 materials, bound ([`ProgramSet::install_h3`]).
-    h3: Option<crate::h3::world::H3World>,
-    /// The level's Halo 3 water, bound ([`ProgramSet::install_h3_water`]).
-    h3_water: Option<crate::water::gpu::Water>,
+    /// The level's materials a game's shader families draw, bound
+    /// ([`ProgramSet::install_family`]), in the order they were installed.
+    families: Vec<Box<dyn crate::family::ShaderFamily>>,
+    /// The level's water, bound by its game ([`ProgramSet::install_level_water`]).
+    level_water: Option<crate::water::gpu::Water>,
 }
 
 /// What [`ProgramSet::install_bundle`] publishes.
@@ -3370,8 +3369,8 @@ pub(crate) const WORLD_CLUSTER_PROGRAM: gfx::pipeline::ShaderId =
     gfx::pipeline::ShaderId(u32::MAX - 1);
 pub(crate) const WORLD_RIGID_PROGRAM: gfx::pipeline::ShaderId =
     gfx::pipeline::ShaderId(u32::MAX - 2);
-/// A Halo 1 or Halo 3 family batch's packets ([`ProgramSet::family_described`]).
-pub(crate) const WORLD_FAMILY_PROGRAM: gfx::pipeline::ShaderId =
+/// A family batch's packets ([`ProgramSet::family_described`]).
+pub const WORLD_FAMILY_PROGRAM: gfx::pipeline::ShaderId =
     gfx::pipeline::ShaderId(u32::MAX - 9);
 
 /// The state a pipeline reports in a packet: primitive, depth
@@ -3859,81 +3858,56 @@ impl ProgramSet {
             frame_groups,
             batch_keys,
             filtering,
-            h1: None,
-            h3: None,
-            h3_water: None,
+            families: Vec::new(),
+            level_water: None,
         }
     }
 
-    /// Binds the level's Halo 1 materials (`looks`, by material) to the
-    /// world's batches, so their parts draw with the family's look
-    /// ([`crate::h1::world::H1World`]). Without a batch of theirs it
-    /// holds nothing.
-    pub fn install_h1(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        world: &World,
-        looks: HashMap<u16, crate::h1::look::H1Look>,
-        stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
-        lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
-    ) {
-        self.h1 = crate::h1::world::H1World::new(device, queue, world, looks, stage_image, lightmap);
+    /// Installs the game's `family` of the level's materials, bound to the
+    /// world's batches by its game crate ([`crate::family::ShaderFamily`]),
+    /// in place of any installed family of `name`: `None` removes it. The
+    /// family holds nothing for a world with no batch of its materials.
+    pub fn install_family(&mut self, name: &str, family: Option<Box<dyn crate::family::ShaderFamily>>) {
+        self.families.retain(|f| f.name() != name);
+        self.families.extend(family);
     }
 
-    /// Binds the level's stored Halo 3 shaders (`looks`, by material) to
-    /// the world's batches, lit by the BSP's Halo 3 lightmap `bundle`
-    /// ([`crate::h3::world::H3World`]), under the level's `fog`. Without a
-    /// batch of theirs it holds nothing.
-    #[allow(clippy::too_many_arguments)]
-    pub fn install_h3(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        world: &World,
-        looks: HashMap<u16, crate::h3::world::H3Look>,
-        map_image: &mut dyn FnMut(u64) -> Option<(Image, content::texture_pack::Curve)>,
-        bundle: Option<&content::lightmap_bundle::Bundle>,
-        fog: crate::h3::world::LevelFog,
-    ) {
-        self.h3 = crate::h3::world::H3World::new(device, queue, world, looks, map_image, bundle, crate::h3::world::Camera::of(bundle), fog);
-        if let Some(h) = &mut self.h3 {
-            h.drive(bundle);
-        }
+    /// The installed families, in the order they were installed.
+    pub fn families(&self) -> impl Iterator<Item = &dyn crate::family::ShaderFamily> {
+        self.families.iter().map(|f| &**f)
     }
 
-    /// The level's bound Halo 3 looks, when it has any.
-    pub(crate) fn h3_mut(&mut self) -> Option<&mut crate::h3::world::H3World> {
-        self.h3.as_mut()
+    /// The installed family of type `T`: a game crate reaches its own.
+    pub fn family<T: crate::family::ShaderFamily>(&self) -> Option<&T> {
+        self.families.iter().find_map(|f| f.as_any().downcast_ref())
     }
 
-    /// Binds the BSP's Halo 3 water (`pack`, docs/engine/native-render/water.md),
-    /// its maps from `textures`, lit by `bundle` ([`crate::h3::water::new`]).
-    pub fn install_h3_water(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        pack: &content::water_pack::Pack,
-        textures: Option<&content::texture_pack::Pack>,
-        bundle: Option<&content::lightmap_bundle::Bundle>,
-    ) {
-        self.h3_water = crate::h3::water::new(device, queue, pack, textures, bundle);
+    /// [`ProgramSet::family`], mutable.
+    pub fn family_mut<T: crate::family::ShaderFamily>(&mut self) -> Option<&mut T> {
+        self.families.iter_mut().find_map(|f| f.as_any_mut().downcast_mut())
     }
 
-    /// The level's Halo 3 water, when it has any.
-    pub(crate) fn h3_water(&self) -> Option<&crate::water::gpu::Water> {
-        self.h3_water.as_ref()
+    /// Binds the level's water, built by its game's crate over the game-
+    /// neutral water module (docs/engine/native-render/water.md); `None`
+    /// leaves the level with none.
+    pub fn install_level_water(&mut self, water: Option<crate::water::gpu::Water>) {
+        self.level_water = water;
     }
 
-    /// Whether `material` draws as a family look (Halo 1's or Halo 3's),
-    /// which keeps no program state.
+    /// The level's water, when it has any.
+    pub(crate) fn level_water(&self) -> Option<&crate::water::gpu::Water> {
+        self.level_water.as_ref()
+    }
+
+    /// Whether `material` draws as a family look, which keeps no program
+    /// state.
     pub fn has_family(&self, material: u16) -> bool {
-        self.h1.as_ref().is_some_and(|h| h.has(material)) || self.h3.as_ref().is_some_and(|h| h.has(material))
+        self.families.iter().any(|f| f.has(material))
     }
 
-    /// Whether batch `index` is bound as a family (Halo 1 or Halo 3) batch.
+    /// Whether batch `index` is bound as a family batch.
     pub(crate) fn has_family_batch(&self, index: usize) -> bool {
-        self.h1.as_ref().is_some_and(|h| h.has_batch(index)) || self.h3.as_ref().is_some_and(|h| h.has_batch(index))
+        self.families.iter().any(|f| f.has_batch(index))
     }
 
     /// Batch `index`'s family pipeline, view group and own group.
@@ -3945,10 +3919,7 @@ impl ProgramSet {
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
-        if let Some(h) = self.h3.as_ref().filter(|h| h.has_batch(index)) {
-            return h.batch(index, material, color, depth, stencil);
-        }
-        self.h1.as_ref()?.batch(index, material, color, depth, stencil)
+        self.families.iter().find(|f| f.has_batch(index))?.batch(index, material, color, depth, stencil)
     }
 
     /// What a world packet drawing family batch `index` reports to the
@@ -3962,14 +3933,11 @@ impl ProgramSet {
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
     ) -> Option<gfx::pipeline::PipelineKey> {
-        if let Some(h) = self.h3.as_ref().filter(|h| h.has_batch(index)) {
-            return h.described(material, color, depth, stencil);
-        }
-        self.h1.as_ref().filter(|h| h.has_batch(index))?.described(material, color, depth, stencil)
+        self.families.iter().find(|f| f.has_batch(index))?.described(material, color, depth, stencil)
     }
 
-    /// Makes the Halo 1 and Halo 3 pipelines for these formats and stencil
-    /// state; true when there is nothing to make or every one is made.
+    /// Makes the families' pipelines for these formats and stencil state;
+    /// true when there is nothing to make or every one is made.
     pub(crate) fn family_pipelines(
         &mut self,
         device: &wgpu::Device,
@@ -3977,9 +3945,11 @@ impl ProgramSet {
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
     ) -> bool {
-        let h1 = self.h1.as_mut().is_none_or(|h| h.pipelines(device, color, depth, stencil));
-        let h3 = self.h3.as_mut().is_none_or(|h| h.pipelines(device, color, depth, stencil));
-        h1 && h3
+        let mut all = true;
+        for family in &mut self.families {
+            all &= family.pipelines(device, color, depth, stencil);
+        }
+        all
     }
 
     /// Binds the batch, frame, relit and sun groups again when the Texture
@@ -4154,31 +4124,26 @@ impl ProgramSet {
     }
 
     /// Whether the world has a live sun to cast: a sun split's, a
-    /// bundle's with a sun, or the sun a Halo 3 level's sky names
-    /// ([`crate::h3::world::H3World::to_sun`]).
+    /// bundle's with a sun, or the sun a family's level names
+    /// ([`crate::family::ShaderFamily::to_sun`]).
     pub(crate) fn has_sun(&self) -> bool {
-        self.sun.is_some() || self.bundle.as_ref().is_some_and(|b| b.to_sun.is_some()) || self.h3_sun().is_some()
+        self.sun.is_some() || self.bundle.as_ref().is_some_and(|b| b.to_sun.is_some()) || self.family_sun().is_some()
     }
 
     /// The unit vector towards the installed sun (the bundle's first).
     pub(crate) fn sun_direction(&self) -> Option<[f32; 3]> {
-        self.bundle.as_ref().and_then(|b| b.to_sun).or_else(|| self.sun.as_ref().map(|s| s.to_sun)).or_else(|| self.h3_sun())
+        self.bundle.as_ref().and_then(|b| b.to_sun).or_else(|| self.sun.as_ref().map(|s| s.to_sun)).or_else(|| self.family_sun())
     }
 
-    /// Whether [`Self::sun_direction`] is the sun a Halo 3 level's sky
-    /// names (retail's own, not a bake of ours): the clouds then take it
+    /// Whether [`Self::sun_direction`] is the sun a family's level names
+    /// (retail's own, not a bake of ours): the clouds then take it
     /// under every Lighting value, as the Sun Glare does.
     pub(crate) fn sun_is_sky(&self) -> bool {
-        self.bundle.as_ref().and_then(|b| b.to_sun).is_none() && self.sun.is_none() && self.h3_sun().is_some()
+        self.bundle.as_ref().and_then(|b| b.to_sun).is_none() && self.sun.is_none() && self.family_sun().is_some()
     }
 
-    fn h3_sun(&self) -> Option<[f32; 3]> {
-        self.h3.as_ref().and_then(crate::h3::world::H3World::to_sun)
-    }
-
-    /// The level's bound Halo 3 looks, when it has any.
-    pub(crate) fn h3(&self) -> Option<&crate::h3::world::H3World> {
-        self.h3.as_ref()
+    fn family_sun(&self) -> Option<[f32; 3]> {
+        self.families.iter().find_map(|f| f.to_sun())
     }
 
     pub(crate) fn discard_sun(&mut self) -> bool {
@@ -4727,12 +4692,8 @@ impl ProgramSet {
         for (buffer, offset, bytes) in self.sampled_writes(view, selection) {
             uploads.write(&buffer, offset, &bytes);
         }
-        if let Some(h) = &self.h1 {
-            let (buffer, offset, bytes) = h.frame_write(view);
-            uploads.write(&buffer, offset, &bytes);
-        }
-        if let Some(h) = &self.h3 {
-            for (buffer, offset, bytes) in h.frame_write(view) {
+        for family in &self.families {
+            for (buffer, offset, bytes) in family.frame_write(view) {
                 uploads.write(&buffer, offset, &bytes);
             }
         }
@@ -4782,8 +4743,7 @@ impl ProgramSet {
         let (prefix, rest) = bytes.split_at(VIEW_PREFIX);
         let (viewport, pixel) = rest.split_at(32);
         let mut writes = self.sampled_writes(view, selection);
-        writes.extend(self.h1.as_ref().map(|h| h.frame_write(view)));
-        writes.extend(self.h3.iter().flat_map(|h| h.frame_write(view)));
+        writes.extend(self.families.iter().flat_map(|f| f.frame_write(view)));
         writes.extend(self.stipple_writes(view, selection, pixel));
         for material in selection.materials.keys() {
             if selection.constants.contains_key(material) || self.materials[material].program.needs_texaccum() {

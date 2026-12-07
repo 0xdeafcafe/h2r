@@ -31,9 +31,9 @@ use h3_tags::shader::Family;
 use super::probe::{Probe, Probes};
 use super::reference::ChangeColours;
 use super::world::{self, Camera, Defaults, H3Look, Layouts, MapCache};
-use crate::object_streams::{self, Attribute, StreamData, StreamElement};
-use crate::program::ViewInputs;
-use crate::stage::{Stage, StageWork};
+use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
+use native_render::program::ViewInputs;
+use native_render::stage::{Stage, StageWork};
 
 /// A part by model tag, section and part index.
 pub type PartKey = (u32, u16, u8);
@@ -531,19 +531,19 @@ impl H3Objects {
         };
         let view = if sky { sky_view(view) } else { *view };
         let view = &view;
-        let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&crate::h1::world::frame_bytes(view)));
+        let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&native_render::family::frame_bytes(view)));
         let camera_buffer = buffer(&self.device, "h3 object camera", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&camera.bytes()));
         let eye = world::eye_of(view);
         let eye_buffer = buffer(&self.device, "h3 object eye", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&eye));
         // The view's lights, live when its world stage drew the cascades
         // (docs/games/h3/dynamic-lighting.md); a sky takes none.
-        let published = crate::local_shadows::published(&self.device);
-        let live = !sky && crate::sun_world::cascades_live();
+        let published = native_render::local_shadows::published(&self.device);
+        let live = !sky && native_render::sun_world::cascades_live();
         let listed = if sky { std::sync::Arc::default() } else { super::lights::current() };
         let mut lights = super::lights::bytes(&listed, [eye[0], eye[1], eye[2]], published.as_ref().map(|p| &*p.slots), live);
         lights.resize(super::lights::H3_LIGHTS as usize, 0);
         let lights_buffer = buffer(&self.device, "h3 object lights", wgpu::BufferUsages::STORAGE, &lights);
-        let bound = super::lights::Bound::of(crate::sun_world::registered(&self.device).as_ref(), published.as_ref(), &self.fallback);
+        let bound = super::lights::Bound::of(native_render::sun_world::registered(&self.device).as_ref(), published.as_ref(), &self.fallback);
         let mut entries = vec![
             wgpu::BindGroupEntry { binding: 0, resource: frame_buffer.as_entire_binding() },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.wraps[world::wrap_index()]) },
@@ -723,7 +723,7 @@ pub struct ObjectStage {
     pub objects: Shared,
     pub draws: Vec<Draw>,
     /// The `render.toggle` pass the draws belong to.
-    pub pass: crate::passes::Pass,
+    pub pass: native_render::passes::Pass,
 }
 
 impl Stage for ObjectStage {
@@ -731,16 +731,16 @@ impl Stage for ObjectStage {
         "h3 objects"
     }
 
-    fn pass(&self) -> Option<crate::passes::Pass> {
+    fn pass(&self) -> Option<native_render::passes::Pass> {
         Some(self.pass)
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
-        if !crate::passes::drawn(self.pass) || self.draws.is_empty() {
+        if !native_render::passes::drawn(self.pass) || self.draws.is_empty() {
             return nothing();
         }
-        if crate::program::drawing_multiview() {
+        if native_render::program::drawing_multiview() {
             logging::warn_once!(target: "native_render", "halo 3 object parts are not drawn in a multiview pass yet");
             return nothing();
         }
@@ -776,16 +776,16 @@ impl Stage for SkyStage {
         "h3 sky"
     }
 
-    fn pass(&self) -> Option<crate::passes::Pass> {
-        Some(crate::passes::Pass::Sky)
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Sky)
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
         let nothing = || StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 0, passes: 0, commands: Box::new(|_| {}) });
-        if !crate::passes::drawn(crate::passes::Pass::Sky) || self.draws.is_empty() {
+        if !native_render::passes::drawn(native_render::passes::Pass::Sky) || self.draws.is_empty() {
             return nothing();
         }
-        if crate::program::drawing_multiview() {
+        if native_render::program::drawing_multiview() {
             logging::warn_once!(target: "native_render", "halo 3 sky parts are not drawn in a multiview pass yet");
             return nothing();
         }
@@ -833,7 +833,7 @@ mod tests {
     /// opaque sky part writes depth, a blended one does not.
     #[test]
     fn a_sky_part_is_depth_clamped_and_blends_by_its_mode() {
-        let view = ViewInputs { constants: [[0.0; 4]; crate::program::VIEW_CONSTANTS], guest_size: (640, 480), size: (640, 480), z_scale: 1024.0, eye_view: false, w_clip: Some(([0.0, 900.0], false)) };
+        let view = ViewInputs { constants: [[0.0; 4]; native_render::program::VIEW_CONSTANTS], guest_size: (640, 480), size: (640, 480), z_scale: 1024.0, eye_view: false, w_clip: Some(([0.0, 900.0], false)) };
         assert_eq!(sky_view(&view).w_clip, Some(([0.0, 900.0], true)));
         assert_eq!(sky_view(&ViewInputs { w_clip: None, ..view }).w_clip, Some(([0.0, 1024.0], true)));
         assert_eq!(sky_states(h3_tags::shader::BlendMode::OPAQUE), (None, true));

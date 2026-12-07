@@ -506,7 +506,7 @@ impl Host for Glue {
         if !h3.is_empty() {
             native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
                 slot,
-                stage: Box::new(native_render::h3::objects::ObjectStage {
+                stage: Box::new(h3_render::objects::ObjectStage {
                     objects: h3_objects,
                     draws: h3,
                     pass: native_render::passes::Pass::FirstPerson,
@@ -1022,12 +1022,12 @@ fn h3_draws(
     models: &Models,
     set: &NativeSet,
     natives: Vec<render_bridge::native_scene_lists::FirstPersonNative>,
-) -> Vec<native_render::h3::objects::Draw> {
+) -> Vec<h3_render::objects::Draw> {
     if natives.is_empty() {
         return Vec::new();
     }
     let resident = models.h3.lock().unwrap_or_else(|e| e.into_inner());
-    let mut probe: Option<([f32; 3], native_render::h3::probe::Probe)> = None;
+    let mut probe: Option<([f32; 3], h3_render::probe::Probe)> = None;
     let mut out = Vec::new();
     for native in natives {
         if !set.definitions.contains_key(&(native.model as u16)) {
@@ -1041,12 +1041,12 @@ fn h3_draws(
         let lit = match probe {
             Some((at, p)) if at == native.centre => p,
             _ => {
-                let p = native_render::h3::objects::probe_at(native.centre);
+                let p = h3_render::objects::probe_at(native.centre);
                 probe = Some((native.centre, p));
                 p
             }
         };
-        out.push(native_render::h3::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, rounds: native.rounds });
+        out.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, rounds: native.rounds });
     }
     out
 }

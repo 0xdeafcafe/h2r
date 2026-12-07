@@ -7,7 +7,7 @@
 //!
 //! | Group | Bindings |
 //! |---|---|
-//! | 0 | the view block (`h1::world::frame_bytes`) |
+//! | 0 | the view block (`family::frame_bytes`) |
 //! | 1 | the look block ([`super::look_block`]), the seven maps, the wrap and clamp samplers, then the adapter's light from [`LIGHT_BINDING`] |
 //! | 2 | the frame's reflections (`shaders::psh::ssr::GROUP`, `frame_graph::reflections::group_for`) |
 //! | 3 | the scene's colour and depth copies |
@@ -185,7 +185,7 @@ impl Water {
         });
         let frame = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("water view"),
-            size: (crate::h1::world::FRAME_FLOATS * 4) as u64,
+            size: (crate::family::FRAME_FLOATS * 4) as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });

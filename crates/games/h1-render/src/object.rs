@@ -9,13 +9,13 @@
 //! skin (palette indices and the first's weight). Where the translated
 //! path gives a vertex program the guest's registers, the family declares
 //! the five semantics it reads ([`SEMANTICS`]) over the same stream formats
-//! ([`crate::object_streams`]).
+//! ([`native_render::object_streams`]).
 
 use bytemuck::{Pod, Zeroable};
 use frame_scene::transparent::SortItem;
 
 use super::look::{SortClass, TransparentEntry};
-use crate::object_streams::{self, Attribute, StreamData, StreamElement};
+use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
 
 /// One vertex of an object part as a family reads it.
 #[repr(C)]
