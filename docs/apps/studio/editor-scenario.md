@@ -388,6 +388,20 @@ Not built yet:
 | No pathfinding | the campaign squad fights from where it stands |
 | One-sided floor | the floor is not seen from below |
 
+### Picking in the viewport
+
+What a click picks is the nearest thing the pointer is on that the level
+does not hide (`viewport::pick_stack`; the sky is [light-lens.md](light-lens.md)). A placement or volume behind the
+shown structure (`Session::wall_distance`) is not under the pointer, so a
+click on a wall selects nothing rather than the flag inside; **X-ray**
+(View menu, `Layers::xray`) picks through. A small thing on or inside a
+big one wins where the pointer is on it: among live objects a bound that
+lies inside the nearer bound's span along the ray and is tighter takes the
+click (`play::select::aim_pick`), and a placement outranks the volume it
+sits in. **Alt-click** (Alt and a click that does not drag) and a click
+again on the same spot take the next thing behind, wrapping
+(`ViewportView::cycle_skip`). The hover draws what the click would pick.
+
 ### The gizmo
 
 The selection's gizmo is ImGuizmo, sized and styled each frame by

@@ -280,6 +280,15 @@ impl Session {
         }
     }
 
+    /// How far along `ray` it meets the shown structure: what stands in
+    /// front of everything behind it.
+    pub fn wall_distance(&self, ray: &Ray, layers: &Layers) -> Option<f32> {
+        if !layers.visible(LayerId::Structure) {
+            return None;
+        }
+        self.world().0.iter().filter_map(|t| ray.triangle(&t.p)).min_by(f32::total_cmp)
+    }
+
     /// Add an entry at `at` (where the cursor met the level), as one undo
     /// step: a copy of `like`, or a new entry with the palette's first
     /// item. Selects and returns its index.

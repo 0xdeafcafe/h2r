@@ -115,9 +115,9 @@ pub fn light_at(h: &Handles, uv: [f32; 2], size: [f32; 2]) -> Option<Light> {
 /// The label a hover over open sky shows.
 pub fn hover_text(pick: SkyPick) -> &'static str {
     match pick {
-        SkyPick::Sky => "Sky \u{b7} click to edit",
-        SkyPick::Clouds => "Clouds \u{b7} click to edit",
-        SkyPick::Sun => "Sun \u{b7} click to edit",
+        SkyPick::Sky => "Sky \u{b7} click to select",
+        SkyPick::Clouds => "Clouds \u{b7} double-click to edit",
+        SkyPick::Sun => "Sun \u{b7} click to select",
     }
 }
 

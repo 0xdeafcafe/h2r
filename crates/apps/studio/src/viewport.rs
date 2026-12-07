@@ -269,22 +269,49 @@ pub(crate) fn open_sky(
 }
 
 /// A left click at `ray`, on the viewport or the Game panel's picture:
-/// a live object under it first, else what [`pick_action`] picks; with
-/// `extend` (Ctrl/Cmd) it adds to or takes from the selection.
+/// the nearest live object or authored thing under the pointer that the
+/// level does not hide; with `extend` (Ctrl/Cmd) it adds to or takes from
+/// the selection. `skip` picks the thing that many behind it, wrapping
+/// (Alt-click, or a click again on the same spot).
 pub(crate) fn pick_click(
     app: &mut App,
     ray: &geometry::Ray,
     extend: bool,
+    skip: usize,
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
     actions: &mut Vec<Action>,
 ) {
-    if select_live_at(app, ray, linked, projected, extend, actions).is_some() {
+    if extend || skip == 0 {
+        if select_live_at(app, ray, linked, projected, extend, actions).is_some() {
+            return;
+        }
+        if let Some(action) = pick_action(&app.session, ray, extend, &app.layers, linked, projected) {
+            actions.push(action);
+        }
         return;
     }
-    if let Some(action) = pick_action(&app.session, ray, extend, &app.layers, linked, projected) {
-        actions.push(action);
+    // Cycling: the live object is the first of the things under the pointer.
+    let live = clicked_live(app, ray, linked, projected);
+    let stack = pick_stack(&app.session, ray, &app.layers, linked, projected);
+    let n = usize::from(live.is_some()) + stack.len();
+    if n == 0 {
+        actions.push(Action::Select(None));
+        return;
     }
+    let mut at = skip % n;
+    if let Some(hit) = live {
+        if at == 0 {
+            if let Some(action) = select::placement_action(app, hit, false) {
+                actions.push(action);
+            } else {
+                select::apply_loose(app, hit);
+            }
+            return;
+        }
+        at -= 1;
+    }
+    actions.push(stack[at].clone());
 }
 
 /// What the GPU side the viewport needs while the UI is built.
@@ -344,6 +371,13 @@ pub struct ViewportView {
     /// The drawn volume's first corner, and the surface it was pressed on.
     volume_from: Option<(GizmoSurface, [f32; 3])>,
     hovered: bool,
+    /// The ray of the last click that picked, and how many things behind
+    /// the first it took: a click again on the same spot takes the next.
+    cycle: Option<(geometry::Ray, usize)>,
+    /// Alt went down at this point: released in place it cycles the pick.
+    alt_press: Option<[f32; 2]>,
+    /// The next pick is an Alt-click: it takes the next thing behind.
+    cycle_next: bool,
     /// The placement or volume under the pointer, and where the pointer
     /// was when it was found (docs/apps/studio/view-gameplay-objects.md, "The states").
     hover: Option<scenario_edit::gameplay_view::Target>,
@@ -427,6 +461,9 @@ impl ViewportView {
             drawing_volume: false,
             volume_from: None,
             hovered: false,
+            cycle: None,
+            alt_press: None,
+            cycle_next: false,
             hover: None,
             hover_at: None,
             sky_hover: None,
@@ -844,6 +881,7 @@ impl ViewportView {
             self.flying = false;
         }
         if hovered && alt && !using_gizmo && ui.is_mouse_clicked(MouseButton::Left) {
+            self.alt_press = Some(m);
             let pivot = app
                 .session
                 .selection_sphere()
@@ -909,7 +947,11 @@ impl ViewportView {
             uv,
             aspect,
         };
-        let press = Press {
+        let alt_click = ui.is_mouse_released(MouseButton::Left)
+            && self.alt_press.take().is_some_and(|at| (m[0] - at[0]).hypot(m[1] - at[1]) < 3.0)
+            && hovered
+            && !over_gizmo;
+        let mut press = Press {
             pressed: hovered
                 && !alt
                 && !over_gizmo
@@ -920,6 +962,12 @@ impl ViewportView {
             cancel,
             double: false,
         };
+        // Alt-click (Alt and a left click that does not drag, which orbits)
+        // takes the next thing behind the one the pointer is on.
+        if alt_click {
+            press.pressed = true;
+            self.cycle_next = true;
+        }
         // Block-out mode takes the pointer: its tools place, pick and resize
         // brushes (viewport/blockout.rs).
         if self.placing_text.is_none() && blockout::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
@@ -975,6 +1023,19 @@ impl ViewportView {
         self.tool_input(app, GizmoSurface::Viewport, &pointer, press, &live.linked, actions);
     }
 
+    /// How many things behind the first a pick along `ray` takes: none for
+    /// a first click, one more each time the same spot is clicked again,
+    /// and at least one for an Alt-click.
+    pub(crate) fn cycle_skip(&mut self, ray: &geometry::Ray) -> usize {
+        let forced = std::mem::take(&mut self.cycle_next);
+        let skip = match &self.cycle {
+            Some((last, n)) if same_spot(last, ray) => n + 1,
+            _ => usize::from(forced),
+        };
+        self.cycle = Some((*ray, skip));
+        skip
+    }
+
     /// A double-click at `ray`: select what is under it and bring the
     /// camera round to it.
     fn focus_at(
@@ -1011,6 +1072,12 @@ impl ViewportView {
                 } else if let Some(p) = app.session.surface_hit_visible(&ray, &app.layers) {
                     let to = camera::focus_point(app.session.camera(), p, 30.0);
                     self.camera.go_to(app.session.camera_mut(), to);
+                } else if crate::app::sky_pick::open_sky_pick(ray.dir, crate::app::sky_pick::has_clouds(app))
+                    == crate::app::environment::SkyPick::Clouds
+                {
+                    // A double-click on the clouds is the one click that
+                    // opens their editor.
+                    crate::app::clouds::open_editor(app);
                 }
             }
         }
@@ -1554,6 +1621,9 @@ fn clicked_live(
     Some(live)
 }
 
+/// What a plain click along `ray` selects: the nearest thing the pointer
+/// is on that the level does not hide ([`pick_action_at`] with the first of
+/// them); with `extend` (Ctrl/Cmd) a placement toggles.
 pub(crate) fn pick_action(
     session: &Session,
     ray: &geometry::Ray,
@@ -1562,30 +1632,84 @@ pub(crate) fn pick_action(
     linked: &BTreeSet<(BlockKind, usize)>,
     projected: Option<&Projected>,
 ) -> Option<Action> {
-    let hit = gameplay::pick(session, ray, layers, linked, projected);
     if extend {
-        return hit.map(Action::ToggleSelect);
+        return gameplay::pick(session, ray, layers, linked, projected).map(Action::ToggleSelect);
     }
-    // Placements sit inside volumes, so a placement under the cursor wins.
-    if hit.is_none()
-        && let Some(volume) = gameplay::pick_volume(session, ray, layers, projected)
+    Some(pick_action_at(session, ray, layers, linked, projected, 0))
+}
+
+/// Whether two pointer rays are on the same spot of the picture: the same
+/// eye and within a few pixels of each other.
+fn same_spot(a: &geometry::Ray, b: &geometry::Ray) -> bool {
+    let near = |x: f32, y: f32| (x - y).abs() < 1e-3;
+    (0..3).all(|i| near(a.origin[i], b.origin[i])) && geometry::dot(a.dir, b.dir) > 0.99999
+}
+
+/// How many things behind one another a click can cycle through.
+const CYCLE_DEPTH: usize = 16;
+
+/// The things a plain click along `ray` can pick, the one it picks first
+/// and then each one behind it (what Alt-click, or a click again on the
+/// same spot, cycles through). Each is the tightest of its kind under the
+/// pointer: a placement, else a trigger volume, else a shown navigation
+/// thing, else a collision surface (placements sit inside volumes and
+/// navigation lies over the collision it was made from). Anything behind
+/// the shown structure is left out, unless X-ray is on.
+pub(crate) fn pick_stack(
+    session: &Session,
+    ray: &geometry::Ray,
+    layers: &Layers,
+    linked: &BTreeSet<(BlockKind, usize)>,
+    projected: Option<&Projected>,
+) -> Vec<Action> {
+    let mut stack = Vec::new();
+    let mut offset = 0.0_f32;
+    while stack.len() < CYCLE_DEPTH {
+        let at = geometry::Ray { origin: geometry::add(ray.origin, geometry::scale(ray.dir, offset)), dir: ray.dir };
+        let Some((t, action)) = pick_nearest(session, &at, layers, linked, projected) else { break };
+        stack.push(action);
+        offset += t.max(0.0) + 0.05;
+    }
+    stack
+}
+
+/// The thing [`pick_stack`] puts first along `ray`, and how far along it is.
+fn pick_nearest(
+    session: &Session,
+    ray: &geometry::Ray,
+    layers: &Layers,
+    linked: &BTreeSet<(BlockKind, usize)>,
+    projected: Option<&Projected>,
+) -> Option<(f32, Action)> {
+    if let Some((t, row)) = gameplay::pick_t(session, ray, layers, linked, projected) {
+        return Some((t, Action::Select(Some(row))));
+    }
+    if let Some((t, volume)) = gameplay::pick_volume_t(session, ray, layers, projected) {
+        return Some((t, Action::SelectVolume(Some(volume))));
+    }
+    if let Some((t, pick)) = session.nav_hit(ray, |id| layers.visible(id))
+        && gameplay::in_front(session, ray, layers, t)
     {
-        return Some(Action::SelectVolume(Some(volume)));
+        return Some((t, Action::SelectNav(Some(pick))));
     }
-    // A shown navigation layer's spot, link, polygon or sector lies over
-    // the collision it was made from, so it is picked first.
-    if hit.is_none()
-        && let Some(pick) = session.pick_nav(ray, layers)
-    {
-        return Some(Action::SelectNav(Some(pick)));
+    session.pick_surface_t(ray, layers).map(|(t, surface)| (t, Action::SelectSurface(Some(surface))))
+}
+
+/// The `skip`th of [`pick_stack`] (wrapping), or a click on nothing.
+pub(crate) fn pick_action_at(
+    session: &Session,
+    ray: &geometry::Ray,
+    layers: &Layers,
+    linked: &BTreeSet<(BlockKind, usize)>,
+    projected: Option<&Projected>,
+    skip: usize,
+) -> Action {
+    let stack = pick_stack(session, ray, layers, linked, projected);
+    if stack.is_empty() {
+        Action::Select(None)
+    } else {
+        stack[skip % stack.len()].clone()
     }
-    // A shown collision surface is picked when nothing else is.
-    if hit.is_none()
-        && let Some(surface) = session.pick_surface(ray, layers)
-    {
-        return Some(Action::SelectSurface(Some(surface)));
-    }
-    Some(Action::Select(hit))
 }
 
 /// Whether the viewport's selection label names the selection, in place

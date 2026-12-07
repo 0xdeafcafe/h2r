@@ -1305,7 +1305,7 @@ impl Scene {
     /// The nearest placement whose model (or glyph) the ray hits.
     pub fn pick(&self, markers: &[Marker], ray: &Ray) -> Option<(BlockKind, usize)> {
         let glyph = geometry::pick_glyph(markers, ray);
-        self.pick_models(markers.iter(), ray, glyph)
+        self.pick_models(markers.iter(), ray, glyph).map(|(_, b, i)| (b, i))
     }
 
     /// Pick the same authoring glyphs and static models the viewport draws.
@@ -1319,7 +1319,7 @@ impl Scene {
         selected: &[(BlockKind, usize)],
         linked: &BTreeSet<(BlockKind, usize)>,
         glyph_visible: impl Fn(BlockKind, usize) -> bool,
-    ) -> Option<(BlockKind, usize)> {
+    ) -> Option<(f32, BlockKind, usize)> {
         let placements = markers.iter().filter(|m| layers.placement(m.block));
         let glyph = if layers.visible(LayerId::Markers) {
             let glyphs = placements.clone().filter(|m| {
@@ -1333,7 +1333,7 @@ impl Scene {
             None
         };
         if !layers.visible(LayerId::Objects) {
-            return glyph.map(|(_, block, index)| (block, index));
+            return glyph;
         }
         let models = placements.filter(|m| {
             layers.scene_placement(m.block) && !linked.contains(&(m.block, m.index))
@@ -1346,7 +1346,7 @@ impl Scene {
         markers: impl Iterator<Item = &'a Marker>,
         ray: &Ray,
         mut best: Option<(f32, BlockKind, usize)>,
-    ) -> Option<(BlockKind, usize)> {
+    ) -> Option<(f32, BlockKind, usize)> {
         for m in markers {
             let Some(model) = self.model_of(m).and_then(|i| self.models.get(i)) else {
                 continue;
@@ -1374,7 +1374,7 @@ impl Scene {
                 }
             }
         }
-        best.map(|(_, b, i)| (b, i))
+        best
     }
 }
 
@@ -3126,11 +3126,11 @@ mod tests {
         let unpaired = BTreeSet::new();
         let mut layers = Layers::default();
         let pick = |ray: &Ray, layers: &Layers, selected: &[_], linked: &BTreeSet<_>| {
-            scene.pick_visible(&markers, ray, layers, selected, linked, |_, _| true)
+            scene.pick_visible(&markers, ray, layers, selected, linked, |_, _| true).map(|(_, b, i)| (b, i))
         };
         assert_eq!(pick(&model_only, &layers, &[], &unpaired), Some(entry));
         assert_eq!(
-            scene.pick_visible(&markers, &model_only, &layers, &[], &unpaired, |_, _| false),
+            scene.pick_visible(&markers, &model_only, &layers, &[], &unpaired, |_, _| false).map(|(_, b, i)| (b, i)),
             Some(entry), "a projected dot does not replace a model hit"
         );
         assert_eq!(
