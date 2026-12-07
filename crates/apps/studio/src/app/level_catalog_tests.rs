@@ -278,3 +278,154 @@ fn recent_levels_open_their_cards_newest_first_and_a_gone_source_is_left_out() {
     let mut again = super::tags_side::RecentLevels::default();
     assert_eq!(again.list(Some(&t.0.join("data"))).len(), recent.len());
 }
+
+// ---- One row per level ------------------------------------------------------
+
+use super::level_catalog::{Entry, Group, Tab, Verdict, judge, rank_of};
+use super::map_pack::Picture;
+use std::sync::Arc;
+
+fn row<'a>(id: &str, stem: &str, edition: &str, rank: u8, picture: Option<&'a Arc<Picture>>) -> Entry<'a> {
+    Entry {
+        id: id.to_owned(),
+        title: stem.to_owned(),
+        stem: stem.to_owned(),
+        line: String::new(),
+        mode: Mode::Multiplayer,
+        what: What::Open(OpenWith::Select(stem.to_owned())),
+        current: false,
+        card: None,
+        picture,
+        package_dir: None,
+        tip: None,
+        edition: edition.to_owned(),
+        rank,
+        also: Vec::new(),
+    }
+}
+
+fn tab<'a>(groups: Vec<(&str, Vec<Entry<'a>>)>) -> Tab<'a> {
+    Tab {
+        key: "halo2".to_owned(),
+        label: "Halo 2".to_owned(),
+        groups: groups.into_iter().map(|(label, entries)| Group { label: label.to_owned(), entries }).collect(),
+    }
+}
+
+#[test]
+fn judge_keeps_the_best_source_and_drops_the_rest() {
+    // The installed copy, the disc and a recent's hand-opened map.
+    let items = [("ascension", rank_of(false, false, false)), ("ascension", rank_of(true, false, false)), ("zanzibar", 1), ("ascension", rank_of(false, true, false))];
+    let v = judge(&items);
+    assert_eq!(v[0], Verdict::Drop);
+    assert_eq!(v[1], Verdict::Keep(vec![0, 3]));
+    assert_eq!(v[2], Verdict::Keep(vec![]));
+    assert_eq!(v[3], Verdict::Drop);
+    // Equal sources keep the first; a level Studio cannot read comes last.
+    assert_eq!(judge(&[("a", 1), ("a", 1)]), [Verdict::Keep(vec![1]), Verdict::Drop]);
+    assert!(rank_of(true, false, true) > rank_of(false, true, false));
+}
+
+#[test]
+fn a_level_on_the_disc_and_in_the_store_is_one_row_that_opens_the_installed_one() {
+    let pic = Arc::new(Picture { width: 1, height: 1, rgba: vec![0; 4] });
+    let mut t = tab(vec![
+        ("Xbox \u{b7} Multiplayer", vec![row("disc", "ascension", "Xbox", 1, None), row("other", "zanzibar", "Xbox", 1, None)]),
+        ("Map pack \u{b7} Multiplayer", vec![row("store", "ascension", "Map pack", 0, Some(&pic))]),
+    ]);
+    t.merge_duplicates();
+    let all: Vec<_> = t.groups.iter().flat_map(|g| g.entries.iter()).collect();
+    assert_eq!(all.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["other", "store"]);
+    let kept = all[1];
+    assert_eq!(kept.also, ["Xbox"]);
+    assert!(kept.picture.is_some());
+    assert_eq!(kept.tooltip().as_deref(), Some("also on: Xbox"));
+}
+
+#[test]
+fn the_kept_row_borrows_a_picture_and_the_open_mark_and_empty_groups_go() {
+    let pic = Arc::new(Picture { width: 1, height: 1, rgba: vec![0; 4] });
+    let mut opened = row("opened", "lockout", "Opened", 2, Some(&pic));
+    opened.current = true;
+    let mut t = tab(vec![
+        ("Xbox \u{b7} Multiplayer", vec![row("disc", "lockout", "Xbox", 1, None)]),
+        ("Opened \u{b7} Multiplayer", vec![opened]),
+    ]);
+    t.merge_duplicates();
+    assert_eq!(t.groups.len(), 1, "the group the folded row left empty is gone");
+    let e = &t.groups[0].entries[0];
+    assert_eq!(e.id, "disc");
+    assert!(e.current && e.picture.is_some());
+    assert_eq!(e.also, ["Opened"]);
+}
+
+#[test]
+fn sources_and_unreadable_cards_never_fold() {
+    let mut source = row("source", "", "PC", u8::MAX, None);
+    source.what = What::Import { id: "x".into(), verb: "Import" };
+    let mut other = row("other", "", "Xbox", u8::MAX, None);
+    other.what = What::Import { id: "y".into(), verb: "Import" };
+    let mut t = tab(vec![("A", vec![source]), ("B", vec![other])]);
+    t.merge_duplicates();
+    assert_eq!(t.groups.len(), 2);
+}
+
+#[test]
+fn halo_pc_and_custom_edition_of_one_map_are_one_row() {
+    let t = Temp::new("catalog-h1-twice");
+    let dir = t.0.join("disc");
+    disc_folder(&dir);
+    put(&dir, "ce", "bloodgulch.map", head(h1_map::CE_VERSION, 1, 0, ""));
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.set_content_folder(dir);
+    assert!(app.content_wait(std::time::Duration::from_secs(20)));
+    // Halo PC is imported: its levels list (dimmed) beside Custom Edition's.
+    let found = {
+        let f = app.content().unwrap();
+        super::content_sources::Found::for_test(f.folder.clone(), f.scan.clone(), f.levels.clone()).with_state(cmd_import::Kind::Halo1Pc, Install::UpToDate)
+    };
+    app.set_content_for_test(found);
+    let c = app.level_catalog("");
+    let tab = c.tabs.iter().find(|t| t.key == "halo1").unwrap();
+    let rows: Vec<_> = tab.groups.iter().flat_map(|g| &g.entries).filter(|e| e.stem == "bloodgulch").collect();
+    assert_eq!(rows.len(), 1, "{:?}", rows.iter().map(|e| &e.id).collect::<Vec<_>>());
+    // The readable Custom Edition copy opens; the PC copy is named.
+    assert!(matches!(&rows[0].what, What::Open(OpenWith::Content { kind, .. }) if *kind == cmd_import::Kind::Halo1Ce));
+    assert_eq!(rows[0].also, ["PC"]);
+    // The search shows it once, too.
+    let c = app.level_catalog("bloodgulch");
+    assert_eq!(c.tabs.iter().flat_map(|t| &t.groups).flat_map(|g| &g.entries).filter(|e| e.stem == "bloodgulch").count(), 1);
+}
+
+#[test]
+fn a_recent_from_a_folded_source_finds_the_kept_row() {
+    use super::tags_side::{Opened, Recent, resolve};
+    let t = Temp::new("catalog-recent-fold");
+    let dir = t.0.join("disc");
+    disc_folder(&dir);
+    put(&dir, "ce", "bloodgulch.map", head(h1_map::CE_VERSION, 1, 0, ""));
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.set_content_folder(dir.clone());
+    assert!(app.content_wait(std::time::Duration::from_secs(20)));
+    let c = app.level_catalog("");
+    let recent = [
+        Recent { with: Opened::Content { slug: "pc".into(), path: dir.join("pc").to_string_lossy().into_owned(), map: "bloodgulch".into() }, at: 5 },
+        Recent { with: Opened::Halo1("bloodgulch".into()), at: 4 },
+    ];
+    let shown = resolve(&recent, &c);
+    assert_eq!(shown.len(), 1, "one level, listed once");
+    assert_eq!(shown[0].entry.stem, "bloodgulch");
+}
+
+#[test]
+fn games_keep_the_registry_order_and_content_comes_last() {
+    let t = Temp::new("catalog-order");
+    let app = scanned(&t);
+    let c = app.level_catalog("");
+    let keys: Vec<_> = c.tabs.iter().map(|t| t.key.as_str()).collect();
+    let games: Vec<_> = super::level_catalog::registry().games().iter().map(|g| g.key).collect();
+    let want: Vec<_> = games.into_iter().filter(|g| keys.contains(g)).collect();
+    assert_eq!(keys, want);
+}

@@ -402,33 +402,84 @@ fn other_assets(
     }
 }
 
-/// The levels available to open, with the action for each source.
+/// The levels available to open, with the action for each source: one per
+/// game and file stem, from the best source (the open one first), the
+/// others named in its detail as "also on: ...". A package is its own
+/// content and never folds into a disc map.
 pub(crate) fn levels(app: &App, mut map: impl FnMut(String, &str, String, Action)) {
+    use crate::app::level_catalog::{judge, rank_of, Verdict};
+    struct Row {
+        game: &'static str,
+        stem: String,
+        id: String,
+        label: String,
+        detail: String,
+        source: &'static str,
+        action: Action,
+        rank: u8,
+    }
+    let mut rows: Vec<Row> = Vec::new();
     for entry in app.halo2_map_entries() {
-        let action = if app.loaded_map() == Some(entry.stem) && app.opened_package().is_none() {
-            Action::SetTool(ToolKind::Scenario)
-        } else {
-            Action::SelectMap(entry.stem.to_owned())
-        };
-        map(
-            format!("level:h2:{}", entry.stem),
-            entry.label,
-            format!("{}.map · {}", entry.stem, entry.group.label()),
-            action,
-        );
+        let open = app.loaded_map() == Some(entry.stem) && app.opened_package().is_none();
+        rows.push(Row {
+            game: "halo2",
+            stem: entry.stem.to_ascii_lowercase(),
+            id: format!("level:h2:{}", entry.stem),
+            label: entry.label.to_owned(),
+            detail: format!("{}.map · {}", entry.stem, entry.group.label()),
+            source: "Opened",
+            action: if open { Action::SetTool(ToolKind::Scenario) } else { Action::SelectMap(entry.stem.to_owned()) },
+            rank: if open { 0 } else { rank_of(false, true, false) },
+        });
     }
     for entry in app.map_pack_entries() {
-        let action = if app.opened_pack_map() == Some(entry.map.as_str()) {
-            Action::SetTool(ToolKind::Scenario)
-        } else {
-            Action::OpenMapPack(entry.map.clone())
-        };
-        map(
-            format!("level:pack:{}", entry.map),
-            &entry.name,
-            format!("{}.map · Map Pack", entry.map),
-            action,
-        );
+        let open = app.opened_pack_map() == Some(entry.map.as_str());
+        rows.push(Row {
+            game: "halo2",
+            stem: entry.map.to_ascii_lowercase(),
+            id: format!("level:pack:{}", entry.map),
+            label: entry.name.clone(),
+            detail: format!("{}.map · Map Pack", entry.map),
+            source: "Map pack",
+            action: if open { Action::SetTool(ToolKind::Scenario) } else { Action::OpenMapPack(entry.map.clone()) },
+            // Installed copies come before the disc's.
+            rank: if open { 0 } else { rank_of(true, false, false) },
+        });
+    }
+    for entry in app.halo1_map_entries() {
+        let open = app.loaded_halo1() == Some(entry.stem);
+        rows.push(Row {
+            game: "halo1",
+            stem: entry.stem.to_ascii_lowercase(),
+            id: format!("level:h1:{}", entry.stem),
+            label: entry.label.to_owned(),
+            detail: format!("{}.map · Halo 1", entry.stem),
+            source: "Opened",
+            action: if open { Action::SetTool(ToolKind::Scenario) } else { Action::SelectHalo1Map(entry.stem.to_owned()) },
+            rank: if open { 0 } else { rank_of(false, true, false) },
+        });
+    }
+    let items: Vec<_> = rows.iter().map(|r| ((r.game, r.stem.clone()), r.rank)).collect();
+    let verdicts = judge(&items);
+    let mut shown: Vec<Option<(String, String, String, Action)>> = Vec::new();
+    for (i, v) in verdicts.iter().enumerate() {
+        shown.push(match v {
+            Verdict::Drop => None,
+            Verdict::Keep(others) => {
+                let r = &rows[i];
+                let mut also: Vec<&str> = Vec::new();
+                for &j in others {
+                    if rows[j].source != r.source && !also.contains(&rows[j].source) {
+                        also.push(rows[j].source);
+                    }
+                }
+                let detail = if also.is_empty() { r.detail.clone() } else { format!("{} · also on: {}", r.detail, also.join(", ")) };
+                Some((r.id.clone(), r.label.clone(), detail, r.action.clone()))
+            }
+        });
+    }
+    for (id, label, detail, action) in shown.into_iter().flatten() {
+        map(id, &label, detail, action);
     }
     for entry in app.packages() {
         let key = entry.key();
@@ -441,19 +492,6 @@ pub(crate) fn levels(app: &App, mut map: impl FnMut(String, &str, String, Action
             format!("level:package:{}", entry.key()),
             &entry.label(),
             format!("{}.map · Package {}", entry.map, entry.dir),
-            action,
-        );
-    }
-    for entry in app.halo1_map_entries() {
-        let action = if app.loaded_halo1() == Some(entry.stem) {
-            Action::SetTool(ToolKind::Scenario)
-        } else {
-            Action::SelectHalo1Map(entry.stem.to_owned())
-        };
-        map(
-            format!("level:h1:{}", entry.stem),
-            entry.label,
-            format!("{}.map · Halo 1", entry.stem),
             action,
         );
     }

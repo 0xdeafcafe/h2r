@@ -134,6 +134,15 @@ impl Opened {
         }
     }
 
+    /// The game and stem this opens, whichever source it came from.
+    pub fn identity(&self) -> Option<(cmd_import::Game, String)> {
+        Some(match self {
+            Self::Content { slug, map, .. } => (cmd_import::Kind::from_slug(slug)?.game(), map.to_ascii_lowercase()),
+            Self::Select(stem) => (cmd_import::Game::Halo2, stem.to_ascii_lowercase()),
+            Self::Halo1(stem) => (cmd_import::Game::Halo1, stem.to_ascii_lowercase()),
+        })
+    }
+
     /// Whether `with` is this level.
     pub fn is(&self, with: &OpenWith) -> bool {
         self.same(&Self::of(with))
@@ -285,6 +294,15 @@ pub fn resolve<'a, 'c>(recent: &[Recent], catalog: &'a Catalog<'c>) -> Vec<Shown
             let found = found.or_else(|| {
                 entries.iter().find_map(|e| match &e.what {
                     What::Open(with) if r.with.is(with) => Some((*e, with.clone())),
+                    _ => None,
+                })
+            });
+            // A level opened from a source the catalog folded into a better
+            // one is that one's row.
+            let found = found.or_else(|| {
+                let id = r.with.identity()?;
+                entries.iter().find_map(|e| match &e.what {
+                    What::Open(with) if with.identity() == id => Some((*e, with.clone())),
                     _ => None,
                 })
             });
