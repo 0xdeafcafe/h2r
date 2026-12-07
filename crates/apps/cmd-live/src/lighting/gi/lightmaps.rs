@@ -794,6 +794,8 @@ fn bake_one(
         mesh: &input.mesh,
         level: receiver_level,
         state_hash,
+        packed: &baked.bundle.manifest.packed,
+        scale: tier.density(&rcp),
     };
     let live_line = live_bounce_line(&live, name, bsp_index);
     let bytes = std::fs::metadata(&path)?.len();
@@ -812,6 +814,10 @@ fn bake_one(
         path.display()
     );
     line.push_str(&carried_line);
+    line.push_str(&format!(
+        "\n  charts: {} repacked at {:.2} texels a metre, {} pages on retail's layout",
+        baked.packed_charts, baked.texels_per_metre, baked.kept_pages
+    ));
     line.push_str(&format!("\n  phases, memory {}: {}", baked.memory, baked.phases));
     if baked.held_footprints > 0 {
         line.push_str(&format!(
@@ -980,6 +986,11 @@ pub(super) struct LiveInputs<'a> {
     /// The texel receivers' page level (`disc::Level::receiver_level`).
     pub(super) level: u32,
     pub(super) state_hash: content_hash::Sha256,
+    /// The bundle's repacked charts (gpu-lightmaps.md, "Repacked charts")
+    /// and its pages' scale over `pages`' sizes: the file's pages are laid
+    /// out as the bundle's are. Empty for a bundle on retail's layout.
+    pub(super) packed: &'a [level_packs::lightmap_bundle::ChartRemap],
+    pub(super) scale: u32,
 }
 
 /// Writes `<state hash>.h2lb` beside the bundle
@@ -1027,7 +1038,7 @@ pub(super) fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
     let fill = b.page_fill(l.fill);
     let target = page(&b.receivers, 1.0);
     let dynamic = light_bake::live::Dynamic { world: l.world, sources: l.sources, sky: &sky, glows: &glows, lamps: &lamps, fill: &fill, target: &target };
-    let made = light_bake::live::make(
+    let mut made = light_bake::live::make(
         l.transport,
         &light_bake::live::Inputs {
             state_hash: l.state_hash,
@@ -1041,6 +1052,15 @@ pub(super) fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
         },
     )
     .map_err(anyhow::Error::msg)?;
+    // The receivers lie on retail's layout; the bundle's pages on its own.
+    if !l.packed.is_empty() {
+        for p in &mut made.pages {
+            let charts: Vec<level_packs::lightmap_bundle::ChartRemap> = l.packed.iter().filter(|c| c.page == p.page).copied().collect();
+            if let Some(&size) = sizes.get(&p.page) {
+                *p = p.repacked(&charts, size, size.map(|v| v * l.scale.max(1)));
+            }
+        }
+    }
     made.write(&path).with_context(|| format!("write {}", path.display()))?;
     let gathers = made.gather_count();
     let on_surfels: f32 = made.gather_words.iter().map(|&w| level_packs::live_bounce::tap_weight(w)).sum();
