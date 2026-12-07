@@ -72,7 +72,7 @@ of the work area. The Drawer uses the space above its row when it is open.
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, textures, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the level's lenses (Playtest, Cinematics, Scripts, Live) | at Here on a level |
+| the level's lenses (Playtest, Light, Cinematics, Scripts, Live) | at Here on a level; Light is the game's look as live dials ([light-lens.md](light-lens.md)) |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 

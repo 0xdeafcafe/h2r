@@ -1,0 +1,66 @@
+# The Light lens: the game's look as dials
+
+Status: Built. Tested on a fake game; not yet tuned against a running one.
+Code: `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save`, `write`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`). Tests: `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`.
+Switch: none.
+
+The level's **Light** lens at Here tunes the paired game's look by eye: the
+sun, the lightmap's brightness, the live bounce and the volumetric clouds.
+Each dial is one of the game's own `render.param` parameters, changed live,
+and **Save to map…** writes the tuned clouds into the map's item in
+`content/sky`. The rule: the lens lists every parameter the game lists and
+no others.
+
+## How it works
+
+Open a level, then pick **Light** in the Bench's lens tabs (Playtest, Light,
+Cinematics, Scripts, Live).
+
+| Group | Parameters | Control |
+|---|---|---|
+| Sun | `sun.*`, drawn as the Sun strip (`world.sun`, [game-view.md](game-view.md), "Sun") | time of day, sweep, yaw, pitch, strength; under Lighting Dynamic, else **Use Dynamic lighting** |
+| Lightmaps | `lightmap.scale`, `lightmap.view` | a slider; a menu of the view's terms |
+| Live bounce | `gi.bounce`, `gi.bounce.view` | switches |
+| Clouds | every `clouds.*` field, valued from the layer in force (`render.clouds`) | sliders over the ranges the layer's checks allow; `full_res` a switch |
+| Other values | any other parameter | a slider, folded |
+
+```text
+lens drawn ──> params_wanted ──> pump: render.param (list) + render.clouds, every 2 s
+dial moved ──> Engine::set_param: row shows it, one Ask::Param (a later move replaces it)
+pump ──> render.param {name, value} ──> game draws it next frame
+cloud set sent ──> render.clouds again 250 ms later (Save waits for it)
+```
+
+A list answer that was sent before a set keeps the set's row until the set's
+own answer arrives (`Engine::param_answered`).
+
+## Interfaces
+
+`light.params`, `light.set` and `clouds.save` in
+[agent-api-workspace.md](agent-api/agent-api-workspace.md); the game's
+`render.param` and `render.clouds`
+([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live").
+
+## Rules and limits
+
+| Rule | |
+|---|---|
+| Live | a set is a private render override: no package, tag or sim change until Save. The game keeps it across map loads until reset |
+| Range | Studio's table (`look::control_of`), from `SkyClouds::check` for the clouds; a row's own `min` and `max` win when the game gives them; it widens to take a value outside it |
+| Reset | shown once a dial is set; a cloud field goes back to the map's item's value, the others to the game's default |
+| No game | the lens says so and offers the scenario's run action (**Start round**, **Run mission**), which starts the level in the World |
+| Save to map… | off until the game's layer has every set in it, and with no cloud field set. It plans the save (`look::plan_save`) and shows the files, new or changed, and a line per field; **Write** writes it (`look::write`), refused when a file changed since |
+| Which item | the last `sky-clouds` item whose `maps` take the map. One naming the map alone is edited in place: only the set fields' lines change, comments and `painted_clouds` stay. A map sharing an item, or with none, gets `<map>.clouds.yaml` copied from the one in force and an item naming it alone added last to `package.toml`, so the other maps keep theirs |
+| Which package | the one the game read (`render.clouds` `package`), else `content/sky` above Studio's working directory |
+| When it shows | the game reads the item at the map's next load; until then the session's sets keep the picture |
+| Not saved | the sun, lightmap and bounce values: no package holds them yet |
+
+## Not verified
+
+The lens has not been driven against a running game: the dials' feel (the
+ranges, one set a frame while dragging) and a save followed by a reload.
+
+## Related
+
+[benches.md](benches.md), "7. Light"; [clouds.md](../../engine/native-render/post/clouds.md);
+[inspect.md](inspect.md), "Live values".
