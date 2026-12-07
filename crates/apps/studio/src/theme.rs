@@ -2095,6 +2095,29 @@ pub(crate) fn nav_ring(ui: &Ui) {
     }
 }
 
+/// Ends the current window's layout on an item when the last cursor call
+/// was a `set_cursor_pos` / `set_cursor_screen_pos` with no item after it:
+/// a zero-size dummy there, as Dear ImGui asks ("Please submit an item
+/// e.g. Dummy() afterwards"), else its window end asserts. Nothing
+/// otherwise, so a window whose last call drew an item keeps its content
+/// size.
+pub(crate) fn settle_cursor(ui: &Ui) {
+    if cursor_set_last(ui) {
+        ui.dummy([0.0, 0.0]);
+    }
+}
+
+/// Whether the current window's cursor was set with no item since
+/// (`ImGuiWindowTempData::IsSetPos`).
+pub(crate) fn cursor_set_last(_ui: &Ui) -> bool {
+    // SAFETY: reads the current window on the UI thread, inside a frame
+    // (`_ui` borrows it); null outside a window.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        !window.is_null() && (*window).DC.IsSetPos
+    }
+}
+
 fn keyboard_focus(ui: &Ui) -> bool {
     // SAFETY: reads the current context's IO on the UI thread.
     let nav = unsafe { (*dear_imgui_rs::sys::igGetIO_Nil()).NavVisible };
