@@ -340,9 +340,14 @@ the window and the API stay one path.
   bitmap cannot gain an image;
   `bitmap.pixels {bitmap, image?, rect}` the RGBA of a rectangle (at most
   65,536 pixels); `bitmap.paint`, `bitmap.fill`, `bitmap.adjust`
-  (invert, levels, hsv), `bitmap.channel_copy`, `bitmap.turn` and
+  (invert, levels, hsv, brightness_contrast, tint, blur, sharpen),
+  `bitmap.move` (a rectangle's pixels moved or copied),
+  `bitmap.channel_copy`, `bitmap.turn` and
   `bitmap.import` (a PNG, resampled to the rectangle) are
-  `Action::Bitmap`, one undo step each; `bitmap.export
+  `Action::Bitmap`, one undo step each; `bitmap.adjust.preview` shows an
+  adjustment on the window's canvas without editing, and `bitmap.save`
+  writes an image into a package as a PNG and a `raw` patch
+  ([texture-editor.md](../texture-editor.md#agent-api)); `bitmap.export
   {bitmap, image?, mip?, out}` writes a PNG and is refused inside a Git
   checkout. `bitmap.paint {bitmap, image?, points, color, size, ...}`
   stamps at every point and at most `spacing` apart between them, so two

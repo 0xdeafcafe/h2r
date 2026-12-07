@@ -1456,7 +1456,7 @@ as a tab, and each writes through
 
 | Editor | Fits as | Stands on | First step |
 |---|---|---|---|
-| **Bitmaps** | the Textures tool as a document: paint, import, mips, sequences | `crates/tools/bitmap-edit` ([modeling.md](../../tools/mesh-edit/modeling.md), "Texture editing") | LE3 of [live-editors.md](live-editors.md) |
+| **Bitmaps** | the Textures tool as a document: paint, import, mips, sequences; the level's Bitmaps tab is its editor ([texture-editor.md](texture-editor.md)) | `crates/tools/bitmap-edit` ([modeling.md](../../tools/mesh-edit/modeling.md), "Texture editing") | LE3 of [live-editors.md](live-editors.md) |
 | **Shaders** | a Shader tab with a sphere, quad or object preview | `tags::shader`, rich-editors S1 to S6 | S1 |
 | **Colours and curves** | pickers and plots inside any field panel | rich-editors C1 to C3, F1, F2 | X1 |
 | **Effects and particles** | one document for an `effe` and what it spawns, with curves on the shared Timeline; the preview is the paired game, because the native view draws no effects | `tags::effects`, the game view | LE7; a host call that spawns an effect at a point is **E first** |
