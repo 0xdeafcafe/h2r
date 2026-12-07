@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 
 use game_markers::form::icon_scale;
-use game_markers::{Area, Form, Item, Kind, Mesh, Palette, Part, Place, Solid, SpawnUse, Volume};
+use game_markers::{Area, AreaState, Form, Item, Kind, Mesh, Palette, Part, Place, Solid, SpawnUse, Volume};
 
 use crate::BlockKind;
 use crate::geometry::{Gameplay, Marker, Vec3, cross, normalize, scale, sub};
@@ -57,16 +57,53 @@ pub struct Placed {
     pub label: Option<String>,
     /// The flag's identifier: the hill's number.
     pub number: Option<i64>,
+    /// Where the flags of a hill made of flags stand, in block order:
+    /// each draws a [`CORNER_MARK`] point in the edit form (hovered or
+    /// selected); the rest form stays the area's quiet outline. Empty for
+    /// anything else.
+    pub corners: Vec<Vec3>,
 }
 
+/// The half size of the point each flag of a hill made of flags draws
+/// ([`Placed::corners`]), in world units.
+pub const CORNER_MARK: f32 = 0.12;
+
 impl Placed {
-    /// The authored team's colour, or the kind's colour for an unowned placement.
+    /// The team the marker is drawn in: its flag's, but none for an area
+    /// no team owns (`Kind::area_owned`: a hill, a territory, a siege
+    /// zone), which belongs to whoever holds it in a match. The team pips
+    /// still show the authored team.
+    pub fn drawn_team(&self) -> Option<u8> {
+        let kind = &self.marker.kind;
+        if kind.area().is_some() && !kind.area_owned() {
+            None
+        } else {
+            self.marker.team
+        }
+    }
+
+    /// The marker's colour in the edit form: its drawn team's
+    /// ([`Placed::drawn_team`]), else its kind's.
+    pub fn colour(&self, palette: &Palette) -> [f32; 3] {
+        palette.colour(self.marker.kind.tint(), self.drawn_team())
+    }
+
+    /// The drawn team's colour, or the kind's colour for an unowned placement.
     pub fn rest_colour(&self, palette: &Palette) -> [f32; 3] {
         let tint = match self.marker.kind.tint() {
             game_markers::Tint::Fixed(c) => game_markers::Tint::TeamOr(c),
             tint => tint,
         };
-        palette.colour(tint, self.marker.team)
+        palette.colour(tint, self.drawn_team())
+    }
+
+    /// The area the marker draws on the floor: its kind's, but none for a
+    /// stock return or plant point, whose radius the editor supplies.
+    pub fn shown_area(&self) -> Option<&Area> {
+        match (&self.marker.kind, self.area_from) {
+            (Kind::FlagReturn(_) | Kind::BombGoal(_), Some("default")) => None,
+            (kind, _) => kind.area(),
+        }
     }
 
     /// The compact edit glyph in world space, without its interactive detail.
@@ -78,6 +115,46 @@ impl Placed {
             (kind, _) => kind,
         };
         kind.rest_mesh(self.rest_colour(palette)).placed(&self.place)
+    }
+
+    /// A [`CORNER_MARK`] point at each of a hill's flags ([`Placed::corners`]).
+    fn push_corners(&self, mesh: &mut Mesh, colour: [f32; 3]) {
+        for &at in &self.corners {
+            game_markers::shapes::diamond(mesh, at, CORNER_MARK, colour);
+        }
+    }
+
+    /// The area's floor in `state` ([`game_markers::area_look`]) in world
+    /// space, in its rest colour, or its live form (the wall and the
+    /// active floor) for [`AreaState::Active`]. `None` for a marker with
+    /// no shown area ([`Placed::shown_area`]).
+    pub fn area_mesh(&self, palette: &Palette, state: AreaState) -> Option<Mesh> {
+        let area = self.shown_area()?;
+        let colour = self.rest_colour(palette);
+        let mesh = match state {
+            AreaState::Active => game_markers::area_look::live(area, colour),
+            state => game_markers::area_look::floor(area, state, colour),
+        };
+        Some(mesh.placed(&self.place))
+    }
+
+    /// A hill's retail strip in `state` ([`game_markers::hill_strip`]) in
+    /// world space, as a triangle list: round its shown area's outline, in
+    /// its rest colour at the state's intensity, every column whole (an
+    /// author's view has no eye fade). `None` for anything but a hill, and
+    /// for a hill whose area has no floor (a ball).
+    pub fn hill_strip(
+        &self,
+        palette: &Palette,
+        state: AreaState,
+    ) -> Option<Vec<game_markers::hill_strip::StripVertex>> {
+        use game_markers::hill_strip::{Ring, intensity, strip, triangles};
+        if !matches!(self.marker.kind, Kind::Hill(_)) {
+            return None;
+        }
+        let ring = Ring::of(self.shown_area()?, &self.place)?;
+        let colour = self.rest_colour(palette);
+        Some(triangles(&strip(&ring, None, colour, intensity(state))))
     }
 
     /// The marker's shape in the world, in `palette`'s colours, or white
@@ -111,7 +188,7 @@ impl Placed {
         let colour = if selected {
             SELECTED
         } else {
-            self.marker.colour(palette)
+            self.colour(palette)
         };
         // The edit form carries the team pips (`Marker::pips`).
         let pips = || self.marker.pips(colour).placed(&self.place);
@@ -129,6 +206,7 @@ impl Placed {
         let mut mesh = turned(&self.marker.kind, colour, number, form, &self.place, eye, plate);
         if form == Form::Edit {
             mesh.extend(pips());
+            self.push_corners(&mut mesh, colour);
         }
         mesh
     }
@@ -300,8 +378,9 @@ pub(crate) fn soften(p: &Placed, faces: &mut [Vertex]) {
 /// Every marker of the placements and volumes, in block order, then the
 /// volumes'. `item` says what an item spawner makes and `modelled`
 /// whether its model draws over the pad.
-/// Three or more corner flags of one hill (type and identifier) are one
-/// `Hill` with the area of their hull at the centre it gives.
+/// Three or more flags of one hill (type and identifier) are one `Hill`
+/// with the area `Area::of_hill` makes of them in block order: Halo 2's
+/// ring through four or more, the hull of three.
 pub fn placed(
     markers: &[Marker],
     gameplay: impl Fn(&Marker) -> Gameplay,
@@ -334,13 +413,13 @@ pub fn placed_with(
             groups.entry((t, id)).or_default().push(i);
         }
     }
-    // The groups that make one hill: three or more corners with a hull.
+    // The groups that make one hill: three or more flags with a ring.
     let hulls: BTreeMap<(i64, i64), ([f32; 3], Area)> = groups
         .iter()
         .filter(|(_, g)| g.len() >= 3)
         .filter_map(|(k, g)| {
             let corners: Vec<Vec3> = g.iter().map(|&i| markers[i].position).collect();
-            Some((*k, Area::of_corners(&corners)?))
+            Some((*k, Area::of_hill(&corners)?))
         })
         .collect();
 
@@ -359,6 +438,7 @@ pub fn placed_with(
                 area_from: None,
                 label: d.label(),
                 number: None,
+                corners: Vec::new(),
             }),
             BlockKind::NetgameEquipment => out.push(Placed {
                 id: id_of(m),
@@ -371,6 +451,7 @@ pub fn placed_with(
                 area_from: None,
                 label: d.label(),
                 number: None,
+                corners: Vec::new(),
             }),
             BlockKind::NetgameFlags => {
                 let key = d.flag_type.zip(d.identifier);
@@ -390,6 +471,7 @@ pub fn placed_with(
                         area_from: None,
                         label: d.label(),
                         number: d.identifier,
+                        corners: Vec::new(),
                     });
                     continue;
                 }
@@ -416,6 +498,7 @@ pub fn placed_with(
                             area_from: Some("corners"),
                             label: d.label(),
                             number: d.identifier,
+                            corners: group.iter().map(|&j| markers[j].position).collect(),
                         });
                     }
                     continue;
@@ -435,6 +518,7 @@ pub fn placed_with(
                     area_from,
                     label: d.label(),
                     number: d.identifier,
+                    corners: Vec::new(),
                 });
             }
             _ => {}
@@ -472,6 +556,7 @@ pub fn placed_with(
                     area_from: None,
                     label: Some(volumes.label(i)),
                     number: None,
+                    corners: Vec::new(),
                 });
             }
         }
@@ -747,6 +832,57 @@ mod tests {
             assert_eq!(lone.area_from, Some("default"));
             assert!(matches!(&lone.marker.kind, Kind::Hill(a) if *a == Area::default()));
         }
+    }
+
+    /// Lockout's second hill, eight flags of type 12 and identifier 0 on
+    /// the disc, is one hill on Halo 2's ring through them
+    /// (`Area::of_hill`), with a point at each flag and its strip on the
+    /// ring.
+    #[test]
+    fn lockouts_eight_hill_flags_are_one_hill_on_the_retail_ring() {
+        let at = [
+            [6.53, 0.24, -5.84],
+            [8.75, 0.23, -5.84],
+            [8.85, 0.15, -5.84],
+            [8.85, -2.98, -5.84],
+            [8.78, -3.06, -5.84],
+            [6.5, -3.06, -5.84],
+            [6.43, -3.0, -5.84],
+            [6.44, 0.13, -5.84],
+        ];
+        let flags: Vec<_> = at.iter().enumerate().map(|(i, p)| flag(i, *p)).collect();
+        let out = placed(
+            &flags,
+            |_| Gameplay {
+                flag_type: Some(12),
+                identifier: Some(0),
+                team: Some(0),
+                ..Gameplay::default()
+            },
+            |_| Item::Weapon,
+            |_| false,
+            None,
+        );
+        assert_eq!(out.len(), 1);
+        let hill = &out[0];
+        let (centre, area) = Area::of_hill(&at).unwrap();
+        assert_eq!(hill.place.at, centre);
+        assert!(matches!(&hill.marker.kind, Kind::Hill(a) if *a == area));
+        assert!(matches!(&area.shape, game_markers::Shape::Path(p) if p.len() == 32));
+        assert_eq!(hill.members.len(), 8);
+        assert_eq!(hill.corners, at.to_vec());
+        // A point at each flag in the edit form, an octahedron's eight
+        // faces each; the rest form is the outline alone.
+        let palette = Palette::default();
+        let mut bare = hill.clone();
+        bare.corners.clear();
+        assert_eq!(
+            hill.mesh(&palette, false).tris.len(),
+            bare.mesh(&palette, false).tris.len() + 8 * 8
+        );
+        assert_eq!(hill.rest_mesh(&palette), bare.rest_mesh(&palette));
+        let strip = hill.hill_strip(&palette, AreaState::Rest).unwrap();
+        assert_eq!(strip.len(), 3 * (2 * 33 - 2));
     }
 
     /// A flag with an area is one hill at the flag with that area, and

@@ -1,0 +1,391 @@
+//! The Properties panel's field controls (docs/apps/studio/editor-scenario.md,
+//! "Properties"), one set for every placement kind: the label column
+//! with its unit, help and reset mark; axis-striped X, Y, Z numbers; the
+//! facing dial; and the searchable value menu with swatches or glyphs.
+//! The words come from [`crate::app::props`]; the inspector
+//! (`ui/inspector.rs`) lays the rows out and dispatches their edits.
+use dear_imgui_rs::{Key, MouseButton, Ui};
+
+use crate::app::props;
+use crate::theme::{self, icon};
+
+/// The label column's width: label, unit and reset mark.
+pub(super) const LABEL: f32 = 104.0;
+/// The reset mark's slot at the label's left, kept when there is no mark
+/// so the labels never move.
+const MARK: f32 = 10.0;
+
+/// One row's label.
+pub(super) struct Label<'a> {
+    pub text: &'a str,
+    /// Shown once, faint, at the column's right end ("" for none).
+    pub unit: &'a str,
+    /// The label's tooltip: what the field does, how to edit it, and the
+    /// schema's evidence.
+    pub help: &'a str,
+    /// The selected placements hold different values.
+    pub mixed: bool,
+    /// The value differs from what the map shipped; a click on the mark
+    /// puts the shipped value back. `Some` names that value.
+    pub shipped: Option<&'a str>,
+}
+
+/// What a click on a label asked for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct LabelHit {
+    /// The reset mark was clicked.
+    pub reset: bool,
+    /// The label was right-clicked: open the row's menu.
+    pub menu: bool,
+}
+
+/// Whether the item just drawn was right-clicked.
+pub(super) fn right_clicked(ui: &Ui) -> bool {
+    ui.is_item_hovered() && ui.is_mouse_clicked(MouseButton::Right)
+}
+
+/// The label column of a row; the cursor is left at the value column.
+pub(super) fn label(ui: &Ui, id: &str, l: &Label) -> LabelHit {
+    let x0 = ui.cursor_pos()[0];
+    let mut hit = LabelHit::default();
+    let h = ui.frame_height();
+    let [mx, my] = ui.cursor_screen_pos();
+    let clicked = ui.invisible_button(format!("##{id}-reset"), [MARK, h]);
+    if let Some(shipped) = l.shipped {
+        let c = [mx + 4.0, my + h * 0.5];
+        let hot = ui.is_item_hovered();
+        theme::paint()
+            .add_rect([c[0] - 2.5, c[1] - 2.5], [c[0] + 2.5, c[1] + 2.5], if hot { theme::TEXT } else { theme::ACCENT })
+            .filled(true)
+            .build();
+        ui.set_item_tooltip(format!("Changed. Click to put back the map's value: {shipped}"));
+        hit.reset = clicked;
+    }
+    ui.same_line_with_spacing(0.0, 0.0);
+    ui.align_text_to_frame_padding();
+    let unit_w = if l.unit.is_empty() { 0.0 } else { ui.calc_text_size(l.unit)[0] + 6.0 };
+    let room = (LABEL - MARK - unit_w - 6.0).max(1.0);
+    let text = super::controls::fit_text(ui, l.text, room);
+    if l.shipped.is_some() {
+        ui.text(&text);
+    } else {
+        ui.text_colored(theme::DIM, &text);
+    }
+    let mixed = if l.mixed { "\nThe selected placements differ here: an edit sets them all." } else { "" };
+    ui.set_item_tooltip(format!("{}{mixed}", l.help));
+    hit.menu = right_clicked(ui);
+    if !l.unit.is_empty() {
+        ui.same_line_with_pos(x0 + LABEL - unit_w);
+        ui.text_colored(theme::FAINT, l.unit);
+        ui.set_item_tooltip(unit_words(l.unit));
+        hit.menu |= right_clicked(ui);
+    }
+    ui.same_line_with_pos(x0 + LABEL);
+    hit
+}
+
+fn unit_words(unit: &str) -> &'static str {
+    match unit {
+        "wu" => "World units",
+        "°" => "Degrees",
+        "s" => "Seconds",
+        _ => "",
+    }
+}
+
+/// The empty label column: the cursor at the value column of a new row.
+pub(super) fn indent(ui: &Ui) {
+    let x0 = ui.cursor_pos()[0];
+    ui.dummy([0.0, 0.0]);
+    ui.same_line_with_pos(x0 + LABEL);
+}
+
+/// One axis of [`axes`]: its shown value, whether the selection differs
+/// on it, its letter and its tooltip.
+pub(super) struct Axis<'a> {
+    pub id: String,
+    pub value: f32,
+    pub mixed: bool,
+    pub letter: &'a str,
+    pub tip: &'a str,
+}
+
+/// What a row of number fields did this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct Edited {
+    /// The field (in the row's order) and its new value.
+    pub changed: Option<(usize, f32)>,
+    /// An edit ended (the drag was let go, or typing was confirmed).
+    pub done: bool,
+    /// One of the fields was right-clicked.
+    pub menu: bool,
+}
+
+/// Three number fields across the value column, 4 pt apart, each with its
+/// axis colour as a 2 pt stripe at the left and its letter at the right.
+/// A mixed axis reads "Mixed" until it is dragged or typed.
+pub(super) fn axes(ui: &Ui, axes: &[Axis; 3], speed: f32, decimals: usize) -> Edited {
+    let gap = 4.0;
+    let width = ((ui.content_region_avail()[0] - 2.0 * gap) / 3.0).max(24.0);
+    let mut out = Edited::default();
+    for (i, a) in axes.iter().enumerate() {
+        if i > 0 {
+            ui.same_line_with_spacing(0.0, gap);
+        }
+        let mut v = a.value;
+        let shown = a.mixed.then_some("Mixed");
+        if theme::number_f32_shown(ui, &a.id, &mut v, width, speed, decimals, shown) {
+            out.changed = Some((i, v));
+        }
+        out.done |= ui.is_item_deactivated_after_edit();
+        out.menu |= right_clicked(ui);
+        if !a.tip.is_empty() {
+            ui.set_item_tooltip(a.tip);
+        }
+        let [x0, y0] = ui.item_rect_min();
+        let [x1, y1] = ui.item_rect_max();
+        let colour = theme::AXES[i.min(3)];
+        let paint = theme::paint();
+        paint.add_rect([x0 + 1.0, y0 + 4.0], [x0 + 3.0, y1 - 4.0], colour).filled(true).build();
+        let lw = ui.calc_text_size(a.letter)[0];
+        if x1 - x0 > lw + 48.0 {
+            paint.add_text([x1 - lw - 7.0, y0 + (y1 - y0 - ui.text_line_height()) * 0.5], colour, a.letter);
+        }
+    }
+    out
+}
+
+/// A single number field across the rest of the value column, reading
+/// "Mixed" when the selection differs.
+pub(super) fn number(ui: &Ui, id: &str, value: f32, mixed: bool, width: f32, speed: f32, decimals: usize) -> Edited {
+    let mut v = value;
+    let mut out = Edited::default();
+    let w = if width > 0.0 { width } else { ui.content_region_avail()[0] };
+    if theme::number_f32_shown(ui, id, &mut v, w, speed, decimals, mixed.then_some("Mixed")) {
+        out.changed = Some((0, v));
+    }
+    out.done |= ui.is_item_deactivated_after_edit();
+    out.menu |= right_clicked(ui);
+    out
+}
+
+/// An integer field `width` wide (0 or less: the rest of the column)
+/// between `lo` and `hi`, reading "Mixed" by its tooltip when the
+/// selection differs.
+pub(super) fn integer(ui: &Ui, id: &str, value: i64, mixed: bool, width: f32, (lo, hi): (i64, i64)) -> (Option<i64>, Edited) {
+    let mut v = value;
+    let mut out = Edited::default();
+    let w = if width > 0.0 { width } else { ui.content_region_avail()[0] };
+    let changed = theme::number_i64(ui, id, &mut v, w, 0.1, lo, hi);
+    out.done |= ui.is_item_deactivated_after_edit();
+    out.menu |= right_clicked(ui);
+    if mixed {
+        ui.set_item_tooltip("Mixed: the first selected placement's value is shown");
+    }
+    (changed.then_some(v), out)
+}
+
+/// The facing dial: a ring `size` across with a needle at `degrees`
+/// (counter-clockwise from +X, screen right). A drag on it turns the
+/// needle, snapping to `step` degrees unless Shift is held; a
+/// double-click sets 0. Returns the new angle while it changes, and
+/// whether the drag ended.
+pub(super) fn dial(ui: &Ui, id: &str, degrees: f32, step: f32, size: f32) -> (Option<f32>, bool) {
+    let [x, y] = ui.cursor_screen_pos();
+    let _ = ui.invisible_button(format!("##{id}"), [size, size]);
+    let hovered = ui.is_item_hovered();
+    let active = ui.is_item_active();
+    let centre = [x + size * 0.5, y + size * 0.5];
+    let r = size * 0.5 - 2.0;
+    let mut out = None;
+    if active {
+        let [px, py] = ui.io().mouse_pos();
+        let (dx, dy) = (px - centre[0], py - centre[1]);
+        if dx.hypot(dy) > 2.0 {
+            let step = if ui.io().key_shift() { 0.0 } else { step };
+            let d = props::dial_degrees(dx, dy, step);
+            if (d - degrees).abs() > 1e-3 {
+                out = Some(d);
+            }
+        }
+    }
+    if hovered && ui.is_mouse_double_clicked(MouseButton::Left) && degrees != 0.0 {
+        out = Some(0.0);
+    }
+    let done = ui.is_item_deactivated() || (out == Some(0.0) && !active);
+    let paint = theme::paint();
+    let ring = if hovered || active { theme::BOX_HOVER } else { theme::RULE_STRONG };
+    paint.add_circle(centre, r, theme::INPUT).build();
+    paint.add_circle(centre, r, ring).filled(false).build();
+    let (s, c) = degrees.to_radians().sin_cos();
+    let tip = [centre[0] + c * (r - 1.0), centre[1] - s * (r - 1.0)];
+    paint.add_line(centre, tip, if active { theme::ACCENT } else { theme::TEXT }).thickness(1.5).build();
+    paint.add_circle(centre, 1.5, theme::TEXT).build();
+    ui.set_item_tooltip(format!(
+        "Drag to turn: snaps to {step}°, hold Shift for any angle. Double-click for 0°"
+    ));
+    (out, done)
+}
+
+/// What a value menu's swatch or glyph is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Mark {
+    None,
+    /// A team colour (display sRGB).
+    Swatch([f32; 3]),
+    /// A type glyph and its colour.
+    Glyph(&'static str, [f32; 4]),
+}
+
+/// One entry of a value menu.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Choice {
+    pub value: i64,
+    pub text: String,
+    /// Faint, after the text (the raw value, a count).
+    pub note: String,
+    /// The caption above a run of choices ("" for none).
+    pub group: String,
+    pub mark: Mark,
+}
+
+/// The choices whose text, note or group has every word of `query`, in
+/// order.
+pub(super) fn filter<'a>(choices: &'a [Choice], query: &str) -> Vec<&'a Choice> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    choices
+        .iter()
+        .filter(|c| {
+            let hay = format!("{} {} {}", c.text, c.note, c.group).to_lowercase();
+            words.iter().all(|w| hay.contains(w.as_str()))
+        })
+        .collect()
+}
+
+/// Spaces that make room for a mark before a text.
+fn mark_room(ui: &Ui, mark: Mark) -> String {
+    if mark == Mark::None {
+        return String::new();
+    }
+    let space = ui.calc_text_size(" ")[0].max(1.0);
+    " ".repeat((18.0 / space).ceil() as usize)
+}
+
+/// Paint `mark` at x, centred on a row from `y` that is `h` high.
+fn paint_mark(ui: &Ui, mark: Mark, x: f32, y: f32, h: f32) {
+    let paint = theme::paint();
+    match mark {
+        Mark::None => {}
+        Mark::Swatch([r, g, b]) => {
+            let top = y + (h - 12.0) * 0.5;
+            paint.add_rect([x, top], [x + 12.0, top + 12.0], [r, g, b, 1.0]).filled(true).build();
+            paint.add_rect([x, top], [x + 12.0, top + 12.0], theme::RULE_STRONG).build();
+        }
+        Mark::Glyph(glyph, colour) => {
+            paint.add_text([x, y + (h - ui.text_line_height()) * 0.5], colour, glyph);
+        }
+    }
+}
+
+/// A value menu across the value column, `reserve` points short of its
+/// end (room for the row's commands): the shown value with its mark and
+/// a chevron; the list opens with a search box (Enter takes the first
+/// match) and the choices under their group captions, each with its mark
+/// and note. Returns the choice picked, if it is not `current`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn menu(
+    ui: &Ui,
+    id: &str,
+    shown: &str,
+    shown_mark: Mark,
+    tip: &str,
+    current: Option<i64>,
+    choices: &[Choice],
+    search: &mut String,
+    reserve: f32,
+) -> Option<i64> {
+    let [x, y] = ui.cursor_screen_pos();
+    let h = theme::control_h();
+    let text = format!("{}{shown}", mark_room(ui, shown_mark));
+    let width = (ui.content_region_avail()[0] - reserve).max(h);
+    // A field's value, not a bar's menu: the field button and its list
+    // (the look of `controls::field_menu`, unrecorded, as other values).
+    let list = format!("##{id}-list");
+    if theme::field_button(ui, id, &text, theme::Trail::Chevron, width) {
+        ui.open_popup(&list);
+    }
+    if !tip.is_empty() {
+        ui.set_item_tooltip(tip);
+    }
+    super::controls::next_popup_size([200.0, 0.0], [360.0, 420.0]);
+    let style = theme::popup_style(ui);
+    let popup = ui.begin_popup(&list);
+    drop(style);
+    let mut picked = None;
+    if let Some(_list) = popup {
+        if ui.is_window_appearing() {
+            search.clear();
+            ui.set_keyboard_focus_here();
+        }
+        ui.set_next_item_width(-1.0);
+        ui.input_text(format!("##{id}-search"), search)
+            .hint(format!("{} Search", icon::SEARCH))
+            .build();
+        let shown_choices = filter(choices, search.as_str());
+        if ui.is_key_pressed(Key::Enter) && !search.is_empty()
+            && let Some(first) = shown_choices.first()
+        {
+            picked = Some(first.value);
+            ui.close_current_popup();
+        }
+        let mut group = "";
+        for (i, c) in shown_choices.iter().enumerate() {
+            if c.group != group && !c.group.is_empty() {
+                theme::list_caption(ui, &c.group);
+                group = c.group.as_str();
+            }
+            let [rx, ry] = ui.cursor_screen_pos();
+            let label = format!("{}{}##{id}-choice-{i}", mark_room(ui, c.mark), c.text);
+            if ui.selectable_config(&label).selected(Some(c.value) == current).build() {
+                picked = Some(c.value);
+            }
+            let rh = ui.item_rect_max()[1] - ry;
+            paint_mark(ui, c.mark, rx + 2.0, ry, rh);
+            if !c.note.is_empty() {
+                let nw = ui.calc_text_size(&c.note)[0];
+                let right = ui.item_rect_max()[0];
+                theme::paint().add_text([right - nw - 6.0, ry + (rh - ui.text_line_height()) * 0.5], theme::FAINT, &c.note);
+            }
+        }
+        if shown_choices.is_empty() {
+            ui.text_disabled("No match");
+        }
+    }
+    paint_mark(ui, shown_mark, x + 8.0, y, h);
+    picked.filter(|v| Some(*v) != current)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn choice(value: i64, text: &str, group: &str) -> Choice {
+        Choice { value, text: text.into(), note: value.to_string(), group: group.into(), mark: Mark::None }
+    }
+
+    #[test]
+    fn the_menu_search_needs_every_word_in_text_note_or_group() {
+        let choices = [
+            choice(0, "CTF flag spawn", "Capture the Flag"),
+            choice(11, "Hill 0 marker", "King of the Hill"),
+            choice(12, "Hill 1 marker", "King of the Hill"),
+        ];
+        let values = |q: &str| filter(&choices, q).iter().map(|c| c.value).collect::<Vec<_>>();
+        assert_eq!(values(""), [0, 11, 12]);
+        assert_eq!(values("hill"), [11, 12]);
+        assert_eq!(values("HILL"), [11, 12], "case does not matter");
+        assert_eq!(values("king marker 0"), [11]);
+        assert_eq!(values("capture"), [0], "the group's words count");
+        assert!(values("bomb").is_empty());
+    }
+}

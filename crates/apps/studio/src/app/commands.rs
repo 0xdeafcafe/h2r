@@ -811,6 +811,27 @@ impl App {
         }
     }
 
+    /// [`Action::SnapToGround`].
+    pub(super) fn snap_to_ground(&mut self) {
+        match self.session.snap_to_ground() {
+            Ok(moved) => self.info(format!(
+                "snapped {} placement{} to the ground",
+                moved.len(),
+                if moved.len() == 1 { "" } else { "s" }
+            )),
+            Err(e) => self.error(refusal_text(&e)),
+        }
+    }
+
+    /// [`Action::FacePoint`]: the camera's eye when no point is given.
+    pub(super) fn face_point(&mut self, point: Option<[f32; 3]>) {
+        let point = point.unwrap_or_else(|| self.session.camera().eye());
+        match self.session.face_point(point) {
+            Ok(n) => self.info(format!("turned {n} placement{} to face the point", if n == 1 { "" } else { "s" })),
+            Err(e) => self.error(refusal_text(&e)),
+        }
+    }
+
     /// [`Action::MovePlacement`]: the position and, given, the rotation (or
     /// facing) as one undo step.
     pub(super) fn move_placement(

@@ -1,7 +1,8 @@
 //! `tool.*` (docs/tools/scenario-edit/scenario-editor.md, "Tool options"): the Level
 //! viewport's Sapien-style tool options as the agent API. `tool.options`
 //! reads and sets them, `tool.nudge` presses a nudge key on the selection,
-//! `tool.drop` rests the selection on the surface below it, `tool.place`
+//! `tool.drop` rests the selection on the surface below it, `tool.face`
+//! turns it to face a point, `tool.place`
 //! places a new entry as a click on the level would, and `tool.readout`
 //! is the footer's pointer, camera and speed. The window's popover, keys
 //! and pointer run the same code ([`crate::viewport::placing`],
@@ -37,10 +38,18 @@ const METHODS: &[MethodDef] = &[
     },
     MethodDef {
         name: m::TOOL_DROP,
-        summary: "Rest the selected placement on the first surface below it (gravity, once), as one undo step. Answers the new position, and the surface's slope in degrees from flat. REFUSED when nothing is below it",
+        summary: "Rest every selected placement on the first surface straight below it (gravity, once; the Properties panel's Snap to ground), as one undo step. Answers the primary's new position and the surface's slope in degrees from flat (null with no surface under it), and how many placements came to rest. REFUSED when nothing selected has a surface below it",
         params: r#"{}"#,
-        result: r#"{"block":"string","index":"integer","position":"[x,y,z]","slope":"number"}"#,
+        result: r#"{"block":"string","index":"integer","position":"[x,y,z]","slope":"number|null","moved":"integer"}"#,
         example: r#"{}"#,
+        planned: None,
+    },
+    MethodDef {
+        name: m::TOOL_FACE,
+        summary: "Turn every selected placement to face a point across the level's plane (its yaw; pitch and roll stay), as one undo step: `at`, or the camera's eye (the Properties panel's Face camera). Answers how many turned and the primary's yaw in degrees. REFUSED when no selected placement can turn",
+        params: r#"{"at?":"[x,y,z]"}"#,
+        result: r#"{"turned":"integer","yaw":"number|null"}"#,
+        example: r#"{"at":[10,0,0]}"#,
         planned: None,
     },
     MethodDef {
@@ -72,6 +81,7 @@ impl Provider for Tools {
             m::TOOL_OPTIONS => Some(options(app, &p)),
             m::TOOL_NUDGE => Some(nudge(app, &p)),
             m::TOOL_DROP => Some(drop_selection(app)),
+            m::TOOL_FACE => Some(face(app, &p)),
             m::TOOL_PLACE => Some(place(app, &p)),
             m::TOOL_READOUT => Some(Ok(readout(app))),
             _ => None,
@@ -190,28 +200,47 @@ fn nudge(app: &mut App, p: &P) -> Reply {
     }))
 }
 
-/// `tool.drop`.
+/// `tool.drop`: every selected placement, each onto the surface below it
+/// ([`Action::SnapToGround`]).
 fn drop_selection(app: &mut App) -> Reply {
     let (block, index) = selected(app)?;
+    apply(app, vec![Action::SnapToGround])?;
     let at = app
         .session
         .selected_transform()
         .ok_or_else(|| err(code::REFUSED, "the selection has no position"))?;
-    let under = placing::drop_to_surface(app.session.world().0, at.position, placing::DROP_LIFT)
-        .ok_or_else(|| err(code::REFUSED, "nothing is below the selection"))?;
-    apply(
-        app,
-        vec![
-            Action::GestureSet { position: under.point, ypr: at.ypr() },
-            Action::EndGesture,
-        ],
-    )?;
+    let slope = placing::drop_to_surface(app.session.world().0, at.position, placing::DROP_LIFT)
+        .map(|under| under.normal[2].clamp(-1.0, 1.0).acos().to_degrees());
+    // Those now resting on the surface below them.
+    let resting = |&(kind, index): &(scenario_edit::BlockKind, usize)| {
+        let s = app.session.scenario()?;
+        let f = scenario_edit::layout::block(kind).role(scenario_edit::Role::Position)?;
+        let p = s.get(kind, index, f.name).ok()?.as_vec3()?;
+        let g = app.session.ground_below(p)?;
+        ((g[2] - p[2]).abs() <= 1e-4).then_some(())
+    };
+    let moved = app.session.selection().iter().filter(|e| resting(e).is_some()).count();
     Ok(json!({
         "block": super::params::block_name(block),
         "index": index,
-        "position": under.point,
-        "slope": under.normal[2].clamp(-1.0, 1.0).acos().to_degrees(),
+        "position": at.position,
+        "slope": slope,
+        "moved": moved,
     }))
+}
+
+/// `tool.face`: [`Action::FacePoint`].
+fn face(app: &mut App, p: &P) -> Reply {
+    selected(app)?;
+    let at = p.opt_vec3("at")?;
+    let turnable = |kind: scenario_edit::BlockKind| {
+        let def = scenario_edit::layout::block(kind);
+        def.role(scenario_edit::Role::Rotation).is_some() || def.role(scenario_edit::Role::Facing).is_some()
+    };
+    let turned = app.session.selection().iter().filter(|e| turnable(e.0)).count();
+    apply(app, vec![Action::FacePoint(at)])?;
+    let yaw = app.session.selected_transform().map(|t| t.ypr()[0].to_degrees());
+    Ok(json!({ "turned": turned, "yaw": yaw }))
 }
 
 /// `tool.place`.

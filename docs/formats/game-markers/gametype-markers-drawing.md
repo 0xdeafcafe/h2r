@@ -138,9 +138,12 @@ The VM keeps at most eight shown areas in `RulesExt::shown`
 (a zone object and a team, in the order first shown; a ninth is a script
 error, and the round's end clears them). After each tick the runtime
 turns each into a `Wall` of the zone's shape (`world/walls.rs`) and
-publishes them; the same world-line source draws each wall alone
-(`Kind::wall`, `draw_walls`), in the team's colour with no pip and no
-label, fading over the area's range, and `render.markers` lists it as a
+publishes them; the same world-line source draws each wall alone as a
+live area (`area_look::live`, `draw_walls_with`: the wall and the active
+floor, [gametype-marker-forms.md](gametype-marker-forms.md), "Area
+states"; with the running map's hill look the retail hill strip in place
+of the wall, "The retail hill strip"), in
+the team's colour with no pip and no label, fading over the area's range, and `render.markers` lists it as a
 `wall`.
 
 A game draws it with or without a Forge session. A machine that

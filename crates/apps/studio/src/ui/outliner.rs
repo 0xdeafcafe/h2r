@@ -31,7 +31,10 @@ impl super::Studio {
         if selected {
             super::interact::panel(ui, super::interact::Panel::Fields);
         }
-        self.placement_picker(ui, app, actions, true);
+        match super::sidebar_tags::switch(ui, app) {
+            crate::app::map_tags::Sidebar::Hierarchy => self.placement_picker(ui, app, actions, true),
+            crate::app::map_tags::Sidebar::Tags => self.sidebar_tag_list(ui, app),
+        }
         if selected {
             theme::group_header(ui, "Properties");
             super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
@@ -70,10 +73,17 @@ fn level_facts(ui: &Ui, app: &mut App) {
 
 /// Fit short trees to their contents, and scroll long trees above Properties.
 pub(super) fn hierarchy_body(ui: &Ui, selected: bool, body: impl FnOnce()) {
+    bounded_body(ui, "##placement-hierarchy", selected, body);
+}
+
+/// The level sidebar's list pane `id` (the Hierarchy, the Tags list): it
+/// fits a short list and scrolls a long one, a third of the panel while
+/// something is selected so its Properties stay close.
+pub(super) fn bounded_body(ui: &Ui, id: &str, selected: bool, body: impl FnOnce()) {
     let fraction = if selected { 0.32 } else { 0.72 };
     let height = (ui.window_size()[1] * fraction).max(4.0 * theme::row_h());
     super::controls::next_popup_size([0.0, 0.0], [f32::MAX, height]);
-    theme::content_height_pane(ui, "##placement-hierarchy", body);
+    theme::content_height_pane(ui, id, body);
 }
 
 pub(super) fn instance_table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
@@ -159,7 +169,9 @@ pub(super) fn instance_row(ui: &Ui, id: &str, name: &str, suffix: Option<&str>, 
 }
 
 /// Searches match script names, palette paths, instance types and indices.
-pub(super) fn placement_matches(query: &str, scene: &Scenario, kind: BlockKind, index: usize) -> bool {
+/// Whether the outliner's filter `query` names a placement row; the
+/// viewport draws the rows it names filtered in (`viewport/gameplay.rs::filtered`).
+pub(crate) fn placement_matches(query: &str, scene: &Scenario, kind: BlockKind, index: usize) -> bool {
     if query.is_empty() { return true; }
     let block = scene.block(kind).def.label;
     let name = label(scene, kind, index);

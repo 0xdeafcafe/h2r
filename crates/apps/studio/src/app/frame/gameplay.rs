@@ -10,6 +10,16 @@ use crate::App;
 pub(super) struct LastFrame {
     layers: Layers,
     drawn: Option<Drawn>,
+    hill: Option<HillLook>,
+}
+
+/// What the viewport's hill look read gave, for the map it was read for
+/// (`viewport::placements`): the shader's tag, or why there is none.
+struct HillLook {
+    map: Option<String>,
+    read: Result<String, String>,
+    /// The strip vertices of the last gameplay upload.
+    vertices: usize,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -65,6 +75,37 @@ impl App {
             clusters,
             batches,
         });
+    }
+
+    /// Note what reading the hill look for `map` gave: the shader's tag,
+    /// or why the hills draw in plain colour.
+    pub(crate) fn record_hill_look(&self, map: Option<String>, read: Result<String, String>) {
+        self.frame.gameplay.borrow_mut().hill = Some(HillLook { map, read, vertices: 0 });
+    }
+
+    /// Note how many strip vertices the last gameplay upload holds.
+    pub(crate) fn record_hill_vertices(&self, vertices: usize) {
+        if let Some(h) = &mut self.frame.gameplay.borrow_mut().hill {
+            h.vertices = vertices;
+        }
+    }
+
+    /// `view.stats`' `hill_look`: whether the viewport read the shown
+    /// map's hill shader and bitmap, the shader's tag or why not, and
+    /// the strip vertices it last uploaded. Null before any read (no
+    /// frame drawn, or the Tags tool browsing).
+    pub(crate) fn hill_look_stats(&self) -> Value {
+        let last = self.frame.gameplay.borrow();
+        let Some(h) = &last.hill else {
+            return Value::Null;
+        };
+        json!({
+            "map": h.map,
+            "loaded": h.read.is_ok(),
+            "shader": h.read.as_ref().ok(),
+            "error": h.read.as_ref().err(),
+            "strip_vertices": h.vertices,
+        })
     }
 
     pub(crate) fn gameplay_frame_stats(&self) -> Option<Value> {

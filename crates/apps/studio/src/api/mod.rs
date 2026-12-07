@@ -633,9 +633,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The level editor, divider and drawer: `level_tab` opens Scenario, Cinematics, Animations, HUD, Game types, Bitmaps, Models or BSP beside the level viewport; `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, patches, problems, generate, console) or closes it with \"\". Answers the layout; chain.get carries it as `layout`",
-        r#"{"here?":"75|50|20","drawer?":"string","level_tab?":"string"}"#,
-        r#"{"here":"integer","drawer":"string|null","level_tab":"string|null"}"#,
+        "The level editor, divider, drawer and level sidebar: `level_tab` opens Scenario, Cinematics, Animations, HUD, Game types, Bitmaps, Models or BSP beside the level viewport; `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, map-tags, patches, problems, generate, console) or closes it with \"\"; `sidebar` switches the Scenario editor's list between the placements Hierarchy and the open map's Tags, and `tags` sets that list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Tags list's groups when a level is open; chain.get carries it as `layout`",
+        r#"{"here?":"75|50|20","drawer?":"string","level_tab?":"string","sidebar?":"hierarchy|tags","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
+        r#"{"here":"integer","drawer":"string|null","level_tab":"string|null","sidebar":"hierarchy|tags","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"library"}"#,
     ),
     def(
@@ -829,9 +829,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SCENARIO_GET,
-        "One placement: its label, object tag and every field",
+        "One placement: its label, object tag and every field, and what the source map gave each field (shipped: what Reset puts back; null for a placement added since the map was opened)",
         r#"{"block":"string","index":"integer"}"#,
-        r#"{"block":"string","index":"integer","label":"string","tag?":"{id,group,name}","fields":"{name: value}"}"#,
+        r#"{"block":"string","index":"integer","label":"string","tag?":"{id,group,name}","fields":"{name: value}","shipped":"{name: value}|null"}"#,
         r#"{"block":"netgame_flags","index":0}"#,
     ),
     def(
@@ -875,6 +875,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"block?":"string","index?":"integer","focus?":"boolean","tag?":"string|integer"}"#,
         r#"{"selected":"{block,index}|{tag}|null"}"#,
         r#"{"block":"netgame_flags","index":0}"#,
+    ),
+    def(
+        m::SCENARIO_GROUP,
+        "A netgame flag's group: the flags that share its identifier and type family (a hill's corners, a territory, a teleporter channel's senders and receivers), what the identifier means for its type, where the flag sits in the group and the next identifier no flag of the family uses. With select, the group becomes the selection (the Properties panel's Select group)",
+        r#"{"block":"netgame_flags","index":"integer","select?":"boolean"}"#,
+        r#"{"type":"integer","identifier":"integer","meaning":"string","members":"[integer]","position":"integer|null","next_free":"integer","selected":"integer"}"#,
+        r#"{"block":"netgame_flags","index":0,"select":true}"#,
     ),
     def(
         m::VOLUME_LIST,
@@ -1152,9 +1159,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_LAYERS,
-        "Read the viewport legend, or apply a preset, layer switches, X-ray and All labels (captions for every marker, not only the hovered, the selected and the edited game type's kinds) to the window and snapshots. diff draws the playtest layers as the difference between the shown run and another (true: its compare_to, else the baseline; or a run id; false: the result itself); refused when there is nothing to compare, and the sightlines have no difference layer",
-        r#"{"set?":"{layer name: boolean}","preset?":"art|gameplay|function|collision|navigation|playtest|everything","solo?":"placement or volume layer name|null","transparent_geometry?":"boolean","xray?":"boolean","all_labels?":"boolean","diff?":"boolean|run id|baseline"}"#,
-        r#"{"layers":"[{name,label,group,on,count,color,refused?}]","solo":"layer name|null","function":"boolean","transparent_geometry":"boolean","xray":"boolean","all_labels":"boolean","diff":"{a,b,game_type}|null"}"#,
+        "Read the viewport legend, or apply a preset, layer switches, X-ray, All labels (captions for every marker, not only the hovered, the selected and the edited game type's kinds) and the outliner filter (the placements it matches draw in the filtered look) to the window and snapshots. diff draws the playtest layers as the difference between the shown run and another (true: its compare_to, else the baseline; or a run id; false: the result itself); refused when there is nothing to compare, and the sightlines have no difference layer",
+        r#"{"set?":"{layer name: boolean}","preset?":"art|gameplay|function|collision|navigation|playtest|everything","solo?":"placement or volume layer name|null","transparent_geometry?":"boolean","xray?":"boolean","all_labels?":"boolean","filter?":"string","diff?":"boolean|run id|baseline"}"#,
+        r#"{"layers":"[{name,label,group,on,count,color,refused?}]","solo":"layer name|null","function":"boolean","transparent_geometry":"boolean","xray":"boolean","all_labels":"boolean","filter":"string","diff":"{a,b,game_type}|null"}"#,
         r#"{"preset":"everything","set":{"fog":false},"xray":true}"#,
     ),
     def(
