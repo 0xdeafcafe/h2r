@@ -385,9 +385,9 @@ boot goes on; the next prepare tries again. `--no-halo1` (`H2_HALO1=0`, in
 
 `level_serve` reads the sandboxes from the content set's `sandbox` items
 (`workspace::sandbox::of_set`) and resolves them against the store's tag
-key index (`SandboxLevels::for_set_keys`). `h2 ark` writes that index
-(`<data>/ark/store-keys.txt`, "Finishing" in
-[ark.md](../../apps/cli/ark.md#finishing)); the launch never scans the store.
+key index (`SandboxLevels::for_set_keys`). `h2 import` writes that index
+(`<data>/finish/store-keys.txt`, "Finishing" in
+[import.md](../../apps/cli/import.md#finishing)); the launch never scans the store.
 With no index, or a store that does not open, the levels are unserved and it
 says why. The campaign cache slots take the native limit when
 the store has a Halo 1 campaign level (`campaign_cache::configure`), since

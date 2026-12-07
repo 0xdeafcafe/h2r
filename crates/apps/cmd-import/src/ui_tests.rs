@@ -6,7 +6,7 @@ use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::crossterm::event::KeyCode;
 
-use crate::run::{Args, Event, Install, Installer, only_picks, parse_args, yes_picks};
+use crate::run::{Args, Event, Install, Installer, parse_args, yes_picks};
 use crate::ui::{Action, Phase, State, render};
 use crate::{Kind, Scan, Source, Unknown};
 
@@ -230,18 +230,9 @@ fn words(v: &[&str]) -> Vec<String> {
 
 #[test]
 fn the_flags_read() {
-    let a = parse_args(&words(&["--disc", "/x", "--only", "halo1,halo3", "--list"])).unwrap();
+    let a = parse_args(&words(&["--disc", "/x", "--list"])).unwrap();
     assert_eq!(a.disc, Some(PathBuf::from("/x")));
     assert!(a.list && !a.yes);
-    assert_eq!(
-        a.only,
-        Some(vec![
-            Kind::Halo1Xbox,
-            Kind::Halo1Pc,
-            Kind::Halo1Ce,
-            Kind::Halo3Xbox
-        ])
-    );
     assert_eq!(
         parse_args(&words(&["-y"])).unwrap(),
         Args {
@@ -249,12 +240,8 @@ fn the_flags_read() {
             ..Args::default()
         }
     );
-    assert!(
-        parse_args(&words(&["--only", "halo9"]))
-            .unwrap_err()
-            .contains("halo9")
-    );
-    assert!(parse_args(&words(&["--only"])).is_err());
+    // One source is `h2 import halo1|halo2|halo3`, not a flag.
+    assert!(parse_args(&words(&["--only", "halo1"])).is_err());
     assert!(parse_args(&words(&["--disc"])).is_err());
     assert!(
         parse_args(&words(&["--what"]))
@@ -264,7 +251,7 @@ fn the_flags_read() {
 }
 
 #[test]
-fn yes_and_only_choose_from_what_is_there() {
+fn yes_chooses_from_what_is_there() {
     let s = scan();
     // Up-to-date Halo PC and unsupported Vista maps are left out.
     assert_eq!(
@@ -275,9 +262,5 @@ fn yes_and_only_choose_from_what_is_there() {
             Kind::Halo1Ce,
             Kind::Halo3Xbox
         ]
-    );
-    assert_eq!(
-        only_picks(&s, &[Kind::Halo3Xbox, Kind::MapPack, Kind::Halo2Pc]),
-        vec![Kind::Halo3Xbox]
     );
 }

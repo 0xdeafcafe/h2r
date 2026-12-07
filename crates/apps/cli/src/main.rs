@@ -105,7 +105,7 @@ mod maps;
 #[cfg(feature = "desktop")]
 mod firefight_kits;
 #[cfg(feature = "desktop")]
-mod ark_cmd;
+mod import_cmd;
 mod package_prepare;
 #[cfg(feature = "desktop")]
 use cmd_dev::store_prepare;
@@ -240,6 +240,12 @@ const USAGE: &str = "usage: h2 <command> [disc]
   font <font> <text> --out <png>
                           render text with a /maps/fonts file; --all validates every font
                           (options --color RRGGBB[AA], --force, --disc <iso>)
+  import [--disc DIR] [--list] [--yes]
+                          show what disc/ holds and its state (new, stale, up to date)
+                          in a full-screen picker, and import what is picked; --yes
+                          imports everything stale, --list prints it (docs/apps/cli/import.md)
+  import halo2 [iso] [--data DIR] [--no-mappack]
+                          the Halo 2 tag extract (only what moved) and the Map Pack
   import halo1 [iso] [--ce DIR]... [--data DIR] [--disc H2ISO] [--force]
                           import the Halo 1 disc (default disc/halo1.iso) and Custom
                           Edition maps into the tag store: every asset once and each
@@ -257,9 +263,6 @@ const USAGE: &str = "usage: h2 <command> [disc]
   import-mappack <iso> [--data DIR]
                           install the Multiplayer Map Pack disc's maps into the
                           emulated hard disk (docs/formats/content/map-pack.md)
-  ark [--disc DIR] [--list] [--yes] [--only halo1,halo3]
-                          install what the disc folder holds, from a full-screen
-                          picker, or without one (docs/apps/cli/ark.md)
   package prepare [--disc ISO] [--data DIR] [--force] [--no-halo1] [--no-halo3] [--no-mappack]
                           run the packages' convert items (the Halo 1, Halo 3 and Map
                           Pack discs beside the game disc), as h2 play, run and serve do
@@ -478,7 +481,11 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "import" {
         let args: Vec<String> = args.collect();
-        let r = h1_cmd::run_import(args.clone());
+        let r = match args.first().map(String::as_str) {
+            Some("halo2") => import_cmd::run_halo2(&args[1..]),
+            Some("halo1" | "halo3") => h1_cmd::run_import(args.clone()),
+            _ => import_cmd::run(args.clone()),
+        };
         refresh_store_levels(&args);
         return r;
     }
@@ -490,9 +497,6 @@ fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Resul
     }
     if cmd == "import-mappack" {
         return mappack_cmd::run(args.collect());
-    }
-    if cmd == "ark" {
-        return ark_cmd::run(args.collect());
     }
     // The other `package` commands run in h2-tools (tools::forwards).
     if cmd == "package" {
@@ -1439,8 +1443,8 @@ mod tests {
 }
 
 /// After `h2 import halo1|halo3` (which writes level manifests, refused
-/// levels or not): the levels step of `h2 ark`'s Finishing, so the next
-/// launch serves the imported levels (docs/apps/cli/ark.md, "Finishing").
+/// levels or not): the levels step of `h2 import`'s Finishing, so the next
+/// launch serves the imported levels (docs/apps/cli/import.md, "Finishing").
 fn refresh_store_levels(args: &[String]) {
     if !matches!(args.first().map(String::as_str), Some("halo1" | "halo3")) {
         return;
@@ -1449,8 +1453,8 @@ fn refresh_store_levels(args: &[String]) {
         .windows(2)
         .find(|w| w[0] == "--data")
         .map_or_else(content::store::default_data_root, |w| std::path::PathBuf::from(&w[1]));
-    match boot::ark_stamp::refresh_levels(&data, boot::store_status::build_levels_index) {
+    match boot::finish_stamp::refresh_levels(&data, boot::store_status::build_levels_index) {
         Ok(n) => eprintln!("import: store levels index rebuilt ({n} tags)"),
-        Err(e) => eprintln!("import: store levels index not rebuilt: {e}; run `h2 ark`"),
+        Err(e) => eprintln!("import: store levels index not rebuilt: {e}; run `h2 import`"),
     }
 }

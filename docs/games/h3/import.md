@@ -171,7 +171,7 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--disc halo2.iso] [--force] 
 | stamp | each map converts once; a run that stopped carries on; a new converter version (`h3.<n>`) or a missing `halo3/sources.txt` converts again; `--force` converts all again |
 | off | no `halo3.iso` and nothing converted before: the package is off, with the reason. A store with Halo 3 sources keeps it on without the disc |
 | not started | Halo 2 not extracted into the store, or a map the disc lacks: the import says so, no map is stamped, the game boots and the next prepare tries again |
-| before boot | the look counts the maps still to convert in its "maps not converted yet" line; it never converts |
+| before boot | `h2 play`, `run` and `serve` run the import for a Halo 3 disc the scan finds (`import_cmd::at_start`): a stale map converts, with one `import: halo3: ...` line; `--no-import` skips it |
 | off switch | `--no-halo3` (on `h2 package prepare`, `h2 play`, `h2 run`) or `H2_HALO3=0` (also `false`, `no`, `off`) |
 
 Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(Game::Halo3, <data>/tags)`):

@@ -74,7 +74,7 @@ pub struct Boot {
     pub live: Option<Arc<live_hle::Hle>>,
 }
 
-/// Opens the store (the saved variants `h2 ark` ported are in it) and
+/// Opens the store (the saved variants `h2 import` ported are in it) and
 /// adds the start hook. Says why when the hook is left out.
 pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<bool> {
     if let Some(h) = &boot.live {
@@ -105,8 +105,8 @@ pub fn install(registry: &mut hooks::Registry, boot: Boot) -> anyhow::Result<boo
     if STORE.set(Arc::clone(&shared)).is_err() {
         logging::debug_once!(target: "game_variants", "a store was already open; this one is not used");
     }
-    // The saved variants are ported by `h2 ark` ([`port::port_for_ark`],
-    // docs/apps/cli/ark.md, "Finishing"); the store opened above holds what
+    // The saved variants are ported by `h2 import` ([`port::port_for_import`],
+    // docs/apps/cli/import.md, "Finishing"); the store opened above holds what
     // it ported. Nothing is ported at launch.
     registry
         .add(&StartHook)

@@ -1,6 +1,6 @@
 [package]
-name = "cmd-ark"
-description = "H2's ark command: finds what the disc folder holds, to import it (docs/apps/cli/ark.md)"
+name = "cmd-import"
+description = "H2's import picker: finds what the disc folder holds and shows it, to import it (docs/apps/cli/import.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true

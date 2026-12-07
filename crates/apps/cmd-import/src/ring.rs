@@ -1,4 +1,4 @@
-//! The `h2 ark` banner: a Halo ring turning in 3D around a block "2r".
+//! The `h2 import` banner: a Halo ring turning in 3D around a block "2r".
 //!
 //! The ring is a flat band (a short cylinder). Its own axis is tipped
 //! toward the viewer, as on the Halo 2 box, so the lived-on inner face shows;
