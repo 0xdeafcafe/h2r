@@ -1149,8 +1149,6 @@ fn disc_levels_open_on_their_placements_from_open_air() {
         s.build_scenes = false;
         s.open_named(source.clone(), name).unwrap();
         assert!(!s.world().0.is_empty(), "{name} has structure");
-        let mut all = geometry::Bounds::EMPTY;
-        s.markers().iter().for_each(|m| all.add(m.position));
         let aspect = 16.0 / 9.0;
         s.frame_play(aspect);
         let cam = *s.camera();
@@ -1159,9 +1157,13 @@ fn disc_levels_open_on_their_placements_from_open_air() {
             open.contains(cam.target),
             "{name}: framed on the placements"
         );
-        assert!(open.radius() < all.radius(), "{name}: the outliers are trimmed");
-        let occluders = geometry::Occluders::new(s.world().0);
         let looks = crate::session::opening_points(s.markers());
+        // Padding can make the opening radius larger even after trimming.
+        assert!(
+            looks.iter().any(|&p| !open.contains(p)),
+            "{name}: the opening bounds exclude outlying placements"
+        );
+        let occluders = geometry::Occluders::new(s.world().0);
         let seen = cam
             .opening_coverage(&occluders, &open, &looks, aspect)
             .unwrap_or_else(|| panic!("{name}: the eye is cut off from the play space: {cam:?}"));
@@ -1326,12 +1328,13 @@ fn the_opening_view_looks_across_an_enclosed_courtyard() {
     );
 
     let inside_tower = Camera {
-        target: [5.0, 0.0, 1.0],
+        target: [-5.0, 0.0, 1.0],
         yaw: 0.0,
         pitch: 0.0,
         distance: 5.0,
         ..camera
     };
+    assert_eq!(inside_tower.eye(), camera.target);
     assert_eq!(
         inside_tower.opening_coverage(&occluders, &bounds, &looks, aspect),
         None
