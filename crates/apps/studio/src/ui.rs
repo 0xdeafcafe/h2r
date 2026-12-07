@@ -61,6 +61,7 @@ mod play;
 mod playlists;
 mod cinematic_drafts;
 pub mod cinematics;
+mod encounters;
 pub mod playtest;
 pub mod render_passes;
 pub mod bench;
@@ -85,6 +86,8 @@ mod image_gen;
 mod textures;
 mod variants;
 mod vr_grip;
+/// Home's content sections: the disc folder's sources and their maps.
+mod content_home;
 /// The tag workspace's start page and status-line bar.
 mod workspace;
 /// The game type script window (`app::rules_edit`).
@@ -481,6 +484,8 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.poll_jobs();
+        // The disc folder's sources and an install's end, for Home.
+        app.poll_content();
         // An outside editor's saves of the game type script, before the
         // game link sends the reload they queue.
         game_script::poll(app);
@@ -543,7 +548,7 @@ impl Studio {
         {
             let _t = span("ui.review");
             self.review_window(ui, app, &mut actions, gpu);
-            self.chat_window(ui, app);
+            self.chat_window(ui, app, gpu);
         }
         {
             let _t = span("ui.image_gen");
@@ -1707,7 +1712,7 @@ impl Studio {
     }
 
     /// The Chat panel (`ui/chat.rs`): a floating window View shows.
-    fn chat_window(&mut self, ui: &Ui, app: &mut App) {
+    fn chat_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>) {
         if !self.show_chat {
             return;
         }
@@ -1717,7 +1722,7 @@ impl Studio {
         ui.window(&key)
             .opened(&mut open)
             .size([480.0, 420.0], Condition::FirstUseEver)
-            .build(|| chat::draw(ui, app, &mut st));
+            .build(|| chat::draw(ui, app, &mut st, gpu));
         self.show_chat = open;
         self.chat = st;
     }

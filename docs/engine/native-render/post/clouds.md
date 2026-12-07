@@ -455,7 +455,7 @@ The paint grade, the sky's tint, the crossfade, the haze and the horizon fade ap
 
 ### Halo veils
 
-Halo 2's painted clouds are thin, soft, low-contrast, sky-tinted veils whose shape is a photograph and whose light is painted ([the note](../notes/2026-12-07-halo-style-volumetric-clouds.md)). The tags over skies with painted layers take their shape from the painting ([The painted shape](#the-painted-shape): `paint_shape` 1, `paint_mean` 0.35, `paint_spread` 1, `paint_gain` 1, `paint_detail` 0.5, `paint_height` 0.45) in a slab 1400 to 2240 units deep, with the light flattened alike: `multi` 0.9, `powder` 0, `sun_strength` 0.4 to 0.5 against `sky_strength` 4, `ambient_bottom` 0.65 (a tall bank's belly about two thirds of its top's sky light), `silver` 0.2, `contrast` 0.4, `paint` 0.8, `side` 0.5, `full_res` off, no cirrus. The tones are each mask's measured thirds. The presets below shape the procedural weather, which draws where the painted layers do not.
+Halo 2's painted clouds are thin, soft, low-contrast, sky-tinted veils whose shape is a photograph and whose light is painted ([the note](../notes/2026-12-07-halo-style-volumetric-clouds.md)). The tags over skies with painted layers take their shape from the painting ([The painted shape](#the-painted-shape): `paint_shape` 1, `paint_mean` 0.35, `paint_spread` 1, `paint_gain` 1, `paint_detail` 0.75, `paint_height` 0.3: tall, wispy columns carved by the painting's grain) in a slab 1820 to 2912 units deep, frayed at the rims (`edge` 0.4, `streak` 2.8), with the light flattened alike: `multi` 0.9, `powder` 0, `sun_strength` 0.4 to 0.5 against `sky_strength` 4, `ambient_bottom` 0.65 (a tall bank's belly about two thirds of its top's sky light), `silver` 0.2, `contrast` 0.4, `paint` 0.8, `side` 0.5, `full_res` off, no cirrus. The tones are each mask's measured thirds. The presets below shape the procedural weather, which draws where the painted layers do not.
 
 | Preset | Maps | Layer | Shape | Opacity |
 |---|---|---|---|---|
@@ -469,6 +469,8 @@ Halo 2's painted clouds are thin, soft, low-contrast, sky-tinted veils whose sha
 ## Tuning live
 
 Every field of the layer is a `render.param` parameter on a running game, `clouds.<field>` (`sky_clouds::FIELDS`: `clouds.coverage`, `clouds.wind.x`, `clouds.sun_tint.r`, `clouds.edge`, `clouds.cirrus`, `clouds.full_res` as 0 or 1). Its default is NaN, the map's tag's value. A set value goes over the loaded layer (`sky_clouds::set_override`) at the next frame and holds across map loads until it is reset (`value: null`); a value the layer would not pass `SkyClouds::check` with is logged and left out. `render.clouds` lists the overrides in force and dumps the layer in force as YAML. The overrides sit over the tag: a live edit of the `clds` tag changes what is under them, and a field with no override shows the tag's new value at the next frame ([The cloud tag](#the-cloud-tag), "Live reload").
+
+A map's script sets or fades the cover with the host builtins `cloud_cover_set` and `cloud_cover_fade` (`native_render::cloud_cover`: the same `clouds.coverage` override, glided on game ticks; [haloscript.md](../../../formats/hs/haloscript.md#host-builtins)).
 
 ```sh
 h2 agent render.param '{"name":"clouds.coverage","value":0.7}'

@@ -30,8 +30,8 @@ fields:
   coverage: 0.35
   deck: 1.0
   altitude: 2600.0
-  thickness: 2240.0
-  opacity: 0.5
+  thickness: 2912.0
+  opacity: 0.425
 
   # Drift across the weather map (world units a second, x and y), how much the
   # detail noise erodes the edges, the cloud type (0 stratus, 0.5 cumulus,
@@ -39,11 +39,11 @@ fields:
   # along the wind and curled. A soft veil marches at half size (`full_res`
   # off).
   wind: [3.5, 1.1]
-  detail: 0.6
-  cloud_type: 0.2
-  style: 0.6
+  detail: 0.75
+  cloud_type: 0.1
+  style: 0.8
   stretch: 2.0
-  curl: 0.4
+  curl: 0.6
 
   # The world units one tile of each noise spans: broad fields, not objects.
   shape_size: 6000.0
@@ -76,9 +76,9 @@ fields:
   # fraying, the detail drawn out `streak` times along the wind, thin cloud
   # see-through.
   softness: 0.9
-  edge: 0.2
+  edge: 0.4
   edge_size: 0.35
-  streak: 2.0
+  streak: 2.8
   thin: 0.6
 
   # The scattering: no powder (a painting has no dark crevices), each
@@ -124,5 +124,5 @@ fields:
   paint_mean: 0.35
   paint_spread: 1.0
   paint_gain: 1.0
-  paint_detail: 0.5
-  paint_height: 0.45
+  paint_detail: 0.75
+  paint_height: 0.3

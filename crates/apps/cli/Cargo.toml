@@ -155,8 +155,10 @@ cmd-live = { path = "../cmd-live", default-features = false }
 cmd-drive = { path = "../cmd-drive", default-features = false }
 # h2's developer commands: the agent client, emit, films, lockstep, memory, movies, parity and the store (docs/dev/crate-structure.md).
 cmd-dev = { path = "../cmd-dev", default-features = false }
-# `h2 ark`: the disc folder's scan and the full-screen installer; the installs run here (docs/apps/cli/ark.md).
+# `h2 ark`: the disc folder's scan and the full-screen installer (docs/apps/cli/ark.md).
 cmd-ark = { path = "../cmd-ark" }
+# The installs `h2 ark`, `h2 package prepare` and Studio's content home share (docs/apps/cli/ark.md, "Installs").
+ark-install = { path = "../ark-install", optional = true }
 
 [dev-dependencies]
 tag-defs-data.workspace = true
@@ -200,6 +202,7 @@ desktop = [
     "cmd-live/desktop",
     "cmd-drive/desktop",
     "cmd-dev/desktop",
+    "dep:ark-install",
     "boot/gpu",
     "boot/movie-playback",
     "boot/local-io",

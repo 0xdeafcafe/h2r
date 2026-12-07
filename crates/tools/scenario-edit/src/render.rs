@@ -24,7 +24,10 @@ use std::ops::Range;
 use wgpu::util::DeviceExt;
 
 /// The gameplay annotations' batch classes (docs/apps/studio/view-gameplay-objects.md).
+mod day_light;
 mod gameplay_batches;
+
+pub use day_light::{DayLight, ratio as day_ratio};
 
 pub const COLOR_FORMAT: wgpu::TextureFormat = Shading::Linear.target_format();
 /// [`COLOR_FORMAT`] without the sRGB decode: [`Viewport::ui_view`], and
@@ -981,6 +984,12 @@ pub struct Viewport {
     screen_fog: native_render::fog_screen::ScreenFogGpu,
     screen_fog_pool: gfx::ring::UploadPool,
     screen_fog_drawn: Option<String>,
+    /// The time of day Studio previews over the native world
+    /// ([`Self::set_day`]); `None`: the bake's own light.
+    day: Option<DayLight>,
+    day_pass: Option<day_light::DayPass>,
+    /// Whether the last frame drew [`Self::day`].
+    day_drawn: bool,
     /// The hills' retail strips' pass with the open map's hill look
     /// ([`Self::set_hill_look`]); none draws no strips, and the hills keep
     /// their plain look.
@@ -1410,6 +1419,9 @@ impl Viewport {
             screen_fog: Default::default(),
             screen_fog_pool: Default::default(),
             screen_fog_drawn: None,
+            day: None,
+            day_pass: None,
+            day_drawn: false,
             hill: None,
             hill_clock: timeline::host_clock::Instant::now(),
         }
@@ -1964,8 +1976,19 @@ impl Viewport {
                 forward: w(f),
                 // 1 / far and 1: write the native depth rule.
                 lens: [(camera.fov_y * 0.5).tan(), aspect, 1.0 / camera.near_far().1, 1.0],
-                sun: self.atmosphere.sun,
-                sun_color: self.atmosphere.sun_color,
+                // A previewed time of day: its light, in the editor's
+                // own sun term for what the native world does not draw.
+                sun: match &self.day {
+                    Some(d) => [d.to_light[0], d.to_light[1], d.to_light[2], 1.0],
+                    None => self.atmosphere.sun,
+                },
+                sun_color: match &self.day {
+                    Some(d) => {
+                        let s = self.atmosphere.sun_color;
+                        [(s[0] * d.light[0]).min(1.0), (s[1] * d.light[1]).min(1.0), (s[2] * d.light[2]).min(1.0), 0.0]
+                    }
+                    None => self.atmosphere.sun_color,
+                },
                 fog_color: self.atmosphere.fog_color,
                 fog_range: if self.layers.visible(LayerId::Fog) {
                     self.atmosphere.fog_range
@@ -2216,6 +2239,17 @@ impl Viewport {
                 })
             }
         });
+        // The previewed time of day over the native world and the sky
+        // behind it, before the glyphs and overlays.
+        self.day_drawn = false;
+        if let Some(day) = self.day.filter(|_| native_world) {
+            let fog = (self.layers.visible(LayerId::Fog) && self.atmosphere.fog_range[2] > 0.5).then(|| {
+                [self.atmosphere.fog_range[0], self.atmosphere.fog_range[1], self.atmosphere.fog_color[3]]
+            });
+            let pass = self.day_pass.get_or_insert_with(|| day_light::DayPass::new(device, UI_FORMAT));
+            pass.encode(device, queue, &mut enc, &target.ui_view, &target.depth_view, camera, target.size, &day, fog);
+            self.day_drawn = true;
+        }
         {
             let color = color_attachment(if sky.is_some() || native {
                 wgpu::LoadOp::Load
@@ -2423,6 +2457,18 @@ impl Viewport {
         if self.scene.is_some() {
             self.atmosphere = AtmosphereUniforms::of(atmosphere);
         }
+    }
+
+    /// Previews a time of day over the level (`None`: the bake's own
+    /// light). Nothing is uploaded; the next frame draws it.
+    pub fn set_day(&mut self, day: Option<DayLight>) {
+        self.day = day;
+    }
+
+    /// The time of day previewed, and whether the last frame drew it
+    /// (only over a native world).
+    pub fn day(&self) -> (Option<DayLight>, bool) {
+        (self.day, self.day_drawn)
     }
 
     /// The sun and fog words the scene shader draws with.

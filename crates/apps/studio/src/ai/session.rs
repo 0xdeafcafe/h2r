@@ -12,6 +12,7 @@
 //! driver answers them.
 
 use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -65,6 +66,54 @@ pub struct CallRow {
     pub result: Option<String>,
     /// Why it asks first, when it does.
     pub ask: Option<&'static str>,
+    /// The pictures its result names (PNG and JPEG files that exist),
+    /// shown inline under the row ([`images_in`]).
+    pub images: Vec<PathBuf>,
+}
+
+impl CallRow {
+    /// What went wrong, in a line: the API error's message, else the
+    /// result as it is. `None` unless the call failed.
+    pub fn failure(&self) -> Option<String> {
+        if self.state != CallState::Failed {
+            return None;
+        }
+        let result = self.result.as_deref().unwrap_or("");
+        let said = serde_json::from_str::<Value>(result)
+            .ok()
+            .and_then(|v| v["error"]["message"].as_str().map(str::to_owned));
+        Some(said.unwrap_or_else(|| result.to_owned()))
+    }
+}
+
+/// The most pictures one call shows.
+pub const MAX_IMAGES: usize = 8;
+
+/// The picture files a result names: every string of its JSON that is
+/// the path of a PNG or JPEG file that exists, in order, at most
+/// [`MAX_IMAGES`].
+pub fn images_in(result: &str) -> Vec<PathBuf> {
+    fn walk(v: &Value, out: &mut Vec<PathBuf>) {
+        match v {
+            Value::String(s) => {
+                let lower = s.to_ascii_lowercase();
+                let picture = [".png", ".jpg", ".jpeg"].iter().any(|e| lower.ends_with(e));
+                let path = Path::new(s);
+                if picture && path.is_absolute() && path.is_file() && !out.iter().any(|p| p == path) {
+                    out.push(path.to_owned());
+                }
+            }
+            Value::Array(a) => a.iter().for_each(|x| walk(x, out)),
+            Value::Object(o) => o.values().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    if let Ok(v) = serde_json::from_str::<Value>(result) {
+        walk(&v, &mut out);
+    }
+    out.truncate(MAX_IMAGES);
+    out
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -100,6 +149,17 @@ pub fn approval_reason(method: &str) -> Option<&'static str> {
     } else {
         None
     }
+}
+
+/// [`approval_reason`] for a call with its arguments: a call that only
+/// saves when asked (`env.set {save: true}`) writes files then.
+pub fn approval_for(method: &str, args: &str) -> Option<&'static str> {
+    approval_reason(method).or_else(|| {
+        let saves = serde_json::from_str::<Value>(args)
+            .ok()
+            .is_some_and(|v| v.get("save").and_then(Value::as_bool) == Some(true));
+        (saves && !method.starts_with("chat.")).then_some("writes files")
+    })
 }
 
 fn cut(s: &str, max: usize) -> String {
@@ -325,11 +385,12 @@ impl ChatSession {
             let method = super::tools::method_name(&c.name);
             self.entries.push(Entry::Call(CallRow {
                 id: c.id.clone(),
-                ask: approval_reason(&method),
+                ask: approval_for(&method, &c.arguments),
                 method,
                 args: c.arguments.clone(),
                 state: CallState::Waiting,
                 result: None,
+                images: Vec::new(),
             }));
             self.todo.push_back((c.clone(), self.entries.len() - 1));
         }
@@ -358,10 +419,14 @@ impl ChatSession {
         let Some((call, at)) = self.todo.pop_front() else {
             return;
         };
+        // The pictures are read from the whole result: a cut one may
+        // have lost its end.
+        let images = if state == CallState::Done { images_in(&result) } else { Vec::new() };
         let result = cut(&result, MAX_RESULT);
         if let Entry::Call(row) = &mut self.entries[at] {
             row.state = state;
             row.result = Some(result.clone());
+            row.images = images;
         }
         self.messages.push(Message::ToolResult {
             call_id: call.id,
@@ -439,6 +504,8 @@ impl ChatSession {
                 "state": c.state.id(),
                 "result": c.result,
                 "asks": c.ask,
+                "failure": c.failure(),
+                "images": c.images,
             }),
         }
     }

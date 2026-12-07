@@ -2,7 +2,8 @@
 //! (its textured world and placed models when it has them, else the grey
 //! world and markers) through the viewport's own renderer, with no window,
 //! and what that renderer draws (`view.stats`: lightmaps, materials, the
-//! map's sun and fog).
+//! map's sun and fog), and what a click on the viewport picks
+//! (`view.pick`: a placement, a surface, the sky, the clouds, the sun).
 
 use std::path::PathBuf;
 
@@ -474,6 +475,127 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
         "mode": app.lighting.id(),
         "modes": Lighting::ALL.map(Lighting::id),
     }))
+}
+
+/// `view.pick`: what a plain left click at `uv` (0..1 over the viewport's
+/// picture, x right, y down) would pick (docs/apps/studio/light-lens.md,
+/// "Sky, clouds and sun in the viewport"), in the order the viewport
+/// tests it: the time bar along the foot, the sun's or the moon's handle
+/// (`app::sky_pick`, as `viewport::daylight` draws them), a live object, a
+/// placement, a trigger volume, a navigation pick or a collision surface
+/// (`viewport::pick_action`), a shown surface with nothing on it, else
+/// open sky: the clouds from 12 degrees up while the map has a cloud
+/// layer, the sky below. `select: true` does what the click does: a sky,
+/// clouds, sun or moon pick goes to the inspector's Sky panels
+/// (`EnvState::picked`), anything else is selected as a click selects it.
+/// `size` is the picture's in points (default the window's last aspect at
+/// 540 high): the handles' reach is in points.
+pub fn pick(app: &mut App, p: &P) -> Reply {
+    use crate::app::sky_pick::{self, Light};
+    super::scenario::open(app)?;
+    let _ = m::VIEW_PICK;
+    let uv: Option<Vec<f32>> = p.get("uv").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_f64().map(|x| x as f32)).collect());
+    let uv = match uv.as_deref() {
+        Some(&[u, v]) if (0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v) => [u, v],
+        _ => return Err(err(code::INVALID_PARAMS, "uv: [u, v], each 0 to 1 over the viewport's picture")),
+    };
+    let size = match p.get("size") {
+        Some(_) => size_param(p, [960, 540])?.map(|n| n as f32),
+        None => {
+            let aspect = app.frame.picture_aspect.unwrap_or(16.0 / 9.0);
+            [540.0 * aspect, 540.0]
+        }
+    };
+    let select = p.bool("select")?;
+    let aspect = size[0] / size[1].max(1.0);
+    // The map's saved time of day, read once a map, places the sun.
+    let _ = crate::app::environment::ensure(app);
+    let camera = *app.session.camera();
+    let ray = camera.ray(uv[0], uv[1], aspect);
+    let bar = crate::viewport::daylight::shown(size) && uv[1] > crate::viewport::daylight::foot(size[1]);
+
+    // The handles take the click first, unless the map's script moves the sun.
+    let lights = sky_pick::lights(app, std::time::Instant::now());
+    let light = lights.filter(|l| !l.scripted && !bar && crate::viewport::daylight::shown(size)).and_then(|l| {
+        let h = sky_pick::handles(&camera, aspect, &l, crate::viewport::daylight::foot(size[1]));
+        sky_pick::light_at(&h, uv, size)
+    });
+
+    let empty = std::collections::BTreeSet::new();
+    let mut out = json!({});
+    let kind = if bar {
+        "bar"
+    } else if let Some(light) = light {
+        match light {
+            Light::Sun => "sun",
+            Light::Moon => "moon",
+        }
+    } else if let Some(hit) = crate::play::select::viewport_pick(app, &ray) {
+        out["live"] = hit.json();
+        "live"
+    } else {
+        match crate::viewport::pick_action(&app.session, &ray, false, &app.layers, &empty, None) {
+            Some(Action::Select(Some((block, index)))) => {
+                out["block"] = json!(super::params::block_name(block));
+                out["index"] = json!(index);
+                "placement"
+            }
+            Some(Action::SelectVolume(Some(index))) => {
+                out["index"] = json!(index);
+                "volume"
+            }
+            Some(Action::SelectNav(Some(pick))) => {
+                out["nav"] = json!(pick.kind());
+                out["index"] = json!(pick.index());
+                "nav"
+            }
+            Some(Action::SelectSurface(Some(index))) => {
+                out["index"] = json!(index);
+                "surface"
+            }
+            _ => match app.session.surface_hit_visible(&ray, &app.layers) {
+                Some(point) => {
+                    out["point"] = json!(point);
+                    "none"
+                }
+                None => sky_pick::open_sky_pick(ray.dir, sky_pick::has_clouds(app)).name(),
+            },
+        }
+    };
+
+    if select {
+        match kind {
+            "bar" => {}
+            "sun" | "moon" => app.pairing.environment.picked = Some(crate::app::environment::SkyPick::Sun),
+            "sky" | "clouds" => {
+                app.dispatch(Action::Select(None));
+                app.pairing.environment.picked = Some(sky_pick::open_sky_pick(ray.dir, sky_pick::has_clouds(app)));
+            }
+            "none" => {
+                app.dispatch(Action::Select(None));
+                app.pairing.environment.picked = None;
+            }
+            _ => {
+                let mut actions = Vec::new();
+                crate::viewport::pick_click(app, &ray, false, &empty, None, &mut actions);
+                app.pairing.environment.picked = None;
+                for a in actions {
+                    app.dispatch(a);
+                }
+            }
+        }
+    }
+    out["kind"] = json!(kind);
+    out["uv"] = json!(uv);
+    out["size"] = json!(size);
+    out["ray"] = json!({"origin": ray.origin, "dir": ray.dir});
+    out["elevation"] = json!(sky_pick::elevation(ray.dir));
+    out["clouds_above"] = json!(sky_pick::CLOUDS_ABOVE);
+    out["has_clouds"] = json!(sky_pick::has_clouds(app));
+    out["sun"] = json!(lights.map(|l| crate::app::environment::angles_of(l.sun)));
+    out["selected"] = json!(select);
+    out["picked"] = json!(app.pairing.environment.picked.map(|p| p.name()));
+    Ok(out)
 }
 
 /// `view.stats`: what the viewport draws for the open map

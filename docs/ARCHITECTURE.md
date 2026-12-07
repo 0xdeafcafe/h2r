@@ -328,6 +328,7 @@ the workspace checks are in
 | `h3-tags` | games | Halo 3's tag layouts as the store and a built map hold them | [materials.md](games/h3/materials.md) | in progress |
 | `app` (bin `h2-app-demo`) | apps | Host shell for h2recomp: window, presentation, live input, audio device and guest-thread lifecycle (macOS first) | [app.md](apps/app/app.md) | done; `h2 play` runs the game in it |
 | `app-icon` | apps | The app icon for the unbundled Mac windows (h2 play, h2-editor) from content/app-icon |  |  |
+| `ark-install` | apps | The installs behind h2 ark and Studio's content home: the disc folder's sources into the data root (docs/apps/cli/ark.md, "Installs") | [ark.md](apps/cli/ark.md) |  |
 | `boot` | apps | The composition root: a built module run on the runtime with the kernel HLE, the hooks and every feature attached | [BOOT.md](runtime/boot.md) | done |
 | `cli` (bin `h2`) | apps | `h2` binary: `build`, `run`, `play`, `info`, `ls`, `extract`, `analyze`, `symbols`, `lift`, `emit`, the tag decoders and more (`cargo h2` lists them) † |  | done |
 | `cli-common` | apps | What the h2 and h2-tools binaries share: the default disc, opening it and its maps, and no-clobber exporter output (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |

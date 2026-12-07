@@ -19,14 +19,14 @@ fields:
   coverage: 0.3
   deck: 0.6
   altitude: 1800.0
-  thickness: 2240.0
-  opacity: 0.45
+  thickness: 2912.0
+  opacity: 0.383
   wind: [3.0, 1.5]
-  detail: 0.6
-  cloud_type: 0.55
-  style: 0.3
+  detail: 0.75
+  cloud_type: 0.45
+  style: 0.5
   stretch: 1.5
-  curl: 0.5
+  curl: 0.7
   shape_size: 3000.0
   detail_size: 500.0
   weather_size: 20000.0
@@ -41,9 +41,9 @@ fields:
   sky_depth: 0.999
   shafts: 0.4
   softness: 0.8
-  edge: 0.3
+  edge: 0.5
   edge_size: 0.35
-  streak: 1.5
+  streak: 2.1
   thin: 0.6
   powder: 0.0
   multi: 0.9
@@ -76,7 +76,7 @@ fields:
   paint_mean: 0.35
   paint_spread: 1.0
   paint_gain: 1.0
-  paint_detail: 0.5
-  paint_height: 0.45
+  paint_detail: 0.75
+  paint_height: 0.3
   # The sky model's painted cloud layers this layer crossfades with.
   "painted_clouds[0].shader": 'shad:scenarios\skies\multi\zanzibar\shaders\clouds_low'

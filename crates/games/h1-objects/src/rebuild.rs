@@ -2495,8 +2495,71 @@ pub fn part_type_group(group: [u8; 4]) -> [u8; 4] {
     }
 }
 
+/// The location names Halo 1 gives an effect made at a point, each paired
+/// with a vector of the impact (E Halo 1 `0x00094c70` and the projectile's
+/// table at `0x00207bc8`): the surface normal, the way back along the shot
+/// (`incident`), the shot's own way (`negative incident`), the reflection
+/// and gravity. A name that matches none, and the empty name, take the
+/// first (Halo 1 `0x001117c0`).
+pub const H1_POINT_LOCATIONS: [&str; 5] = ["normal", "incident", "negative incident", "reflection", "gravity"];
+
+/// Where a Halo 1 effect is made, read from its location names
+/// ([`effect_place`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectPlace {
+    /// It names a marker: an object's effect.
+    Object,
+    /// Only point names besides the empty one: an impact or detonation.
+    Point,
+    /// Only the empty name (or none): a weapon's ready or reload sound, or
+    /// an impact with one location.
+    Either,
+}
+
+/// Where the effect whose location names are `locations` is made.
+pub fn effect_place(locations: &[String]) -> EffectPlace {
+    let named: Vec<&str> = locations.iter().map(String::as_str).filter(|m| !m.is_empty()).collect();
+    if named.is_empty() {
+        EffectPlace::Either
+    } else if named.iter().all(|m| H1_POINT_LOCATIONS.contains(m)) {
+        EffectPlace::Point
+    } else {
+        EffectPlace::Object
+    }
+}
+
+/// The Halo 2 location name of Halo 1's `name` in an effect made at
+/// `place`.
+///
+/// Halo 2 places a location by name (E `0x00178360`): the empty name has
+/// no location, so its parts never play; a name in the creator's list
+/// takes that entry; on an object, a marker of that name, or the object's
+/// origin for `root` (`0x001784cd`; `0x000b8d30` writes the root node's
+/// frame when no marker matches); anything else takes the list's `any`
+/// entry when the creator gives one, else none. A projectile's impact
+/// gives six (`0x000fb7fe` → `0x001763a0`, no `any`): `normal`,
+/// `forward` (the shot's way), `backward`, `reflection`, `gravity`, `up`;
+/// an object's effect two (`0x00176330`): `gravity`, `up`.
+///
+/// So Halo 1's `negative incident` is `forward` and `incident` is
+/// `backward` (V: retail Halo 2's bullet holes are at `forward`, Halo 1's at
+/// `negative incident`). The empty name is `normal` at a point (Halo 1's
+/// first entry), `root` on an object (D: Halo 1's object origin), and `up`
+/// where the effect names nothing else (D: the one name both lists hold,
+/// at the effect's own position).
+pub fn effect_location(name: &str, place: EffectPlace) -> &str {
+    match (name, place) {
+        ("incident", _) => "backward",
+        ("negative incident", _) => "forward",
+        ("", EffectPlace::Object) => "root",
+        ("", EffectPlace::Point) => "normal",
+        ("", EffectPlace::Either) => "up",
+        (name, _) => name,
+    }
+}
+
 /// A Halo 1 effect written from the `effe` definition, no retail template
-/// read: the locations' marker names, and per event Halo 1's skip
+/// read: the locations' Halo 2 names ([`effect_location`]), and per event Halo 1's skip
 /// fraction, delay and duration and the parts `target` gives a converted
 /// tag for (`None` leaves the part out), each with Halo 1's creation
 /// medium, location, flags, velocity, cone, angular velocity, radius
@@ -2516,12 +2579,13 @@ pub fn effect(
         Val::Int(e.loop_start_event.into()),
     )?;
     let loc_def = d.child("locations").expect("effe locations");
+    let place = effect_place(&e.locations);
     let locations = e
         .locations
         .iter()
         .map(|m| {
             let mut x = defs::default_record(loc_def);
-            set(&mut x, "marker", Val::text(m))?;
+            set(&mut x, "marker", Val::text(effect_location(m, place)))?;
             Ok(x)
         })
         .collect::<Result<Vec<_>>>()?;
@@ -2729,7 +2793,7 @@ pub const LIGHT_FRUSTUM: u32 = 2;
 /// as the field of view, its radius as the range), Halo 1's two colours as
 /// the diffuse and specular colours at the two intensity bounds, no
 /// shadow, Halo 1's duration in seconds (ticks over 30), and unity
-/// brightness. Everything else takes the
+/// intensity and brightness. Everything else takes the
 /// definition's default.
 pub fn light(l: &h1::Light) -> Result<Block> {
     let d = def(b"ligh")?;
@@ -2737,6 +2801,9 @@ pub fn light(l: &h1::Light) -> Result<Block> {
     // 0x000c0dc9 interpolates RGB and a separate brightness multiplier.
     // Halo 1 specifies RGB directly, so its multiplier is unity.
     set(&mut r, "brightness", Val::floats(&[1.0, 1.0]))?;
+    // 0x000c0c80 lights a record only at an intensity above 0, blended
+    // from these; retail's lights hold 1.0, 1.0. Halo 1 has no such pair.
+    set(&mut r, "intensity_bounds", Val::floats(&[1.0, 1.0]))?;
     set(&mut r, "flags", Val::Int(LIGHT_NO_SHADOW.into()))?;
     if l.is_cone() {
         set(&mut r, "kind", Val::Enum(LIGHT_FRUSTUM))?;

@@ -23,7 +23,7 @@ Pages: weapon HUDs, zoom and scope in [hud-weapons.md](hud-weapons.md); health i
 
 ## What converts
 
-`h1hud` turns the unit HUD (`unhi`) into an `nhdt`. The converted player biped (`health_hud::is_player_biped`) names it in every HUD interface (`unit +0x1a0`). Its health meter is not the converter's decision: the build on load adds or removes the widget in each player unit's HUD by the sandbox's `health` ([health.md](health.md), "The health meter in the HUD").
+`h1hud` turns the unit HUD (`unhi`) into an `nhdt`. The converted player biped (`health_hud::is_player_biped`) names it in every HUD interface (`unit +0x1a0`). The Halo 1 sandbox's multiplayer Elite, Halo 2's `elite_mp`, is given the same HUD by the build on load (`player.elite.hud`; [multiplayer-sandbox.md](../h1/multiplayer/multiplayer-sandbox.md), "The Elite's HUD"). The HUD's health meter is not the converter's decision: the build on load adds or removes the widget in each player unit's HUD by the sandbox's `health` ([health.md](health.md), "The health meter in the HUD").
 
 | Halo 1 element (`unhi`), in draw order | Widget |
 |---|---|

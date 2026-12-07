@@ -282,9 +282,12 @@ fn sandbox_elite_is_halo2s_elite_mp_with_halo1_arms_and_dropped_whole() {
     let set = shipped();
     let unit = k("bipd", r"objects\characters\elite\elite_mp");
     let arms = k("mode", r"halo1\characters\elite\fp\fp");
+    let hud = k("nhdt", r"halo1\ui\hud\cyborg_h1_hud");
     let elite = set[1].player_elite.clone().unwrap();
     assert_eq!(elite.unit, unit);
     assert_eq!(elite.arms, arms);
+    // The cyborg's converted Halo 1 unit HUD, not elite_mp's own.
+    assert_eq!(elite.hud.as_ref(), Some(&hud));
     assert_eq!(elite.vitality, Some(Vitality { body: 90, shield: 60 }));
     let mut unit_fields = vec![0; 0x220];
     elite.camera.unwrap().write(&mut unit_fields).unwrap();
@@ -298,8 +301,15 @@ fn sandbox_elite_is_halo2s_elite_mp_with_halo1_arms_and_dropped_whole() {
     let named = set[1].named();
     assert!(named.contains(&("player.elite.unit".to_owned(), unit.clone())), "{named:?}");
     assert!(named.contains(&("player.elite.arms".to_owned(), arms.clone())), "{named:?}");
+    assert!(named.contains(&("player.elite.hud".to_owned(), hud.clone())), "{named:?}");
     let r = resolve(shipped(), &full_store()).unwrap();
-    assert_eq!(r.get("halo1").unwrap().player_elite, Some(elite));
+    assert_eq!(r.get("halo1").unwrap().player_elite, Some(elite.clone()));
+    // A store without the HUD keeps the Elite, the HUD row dropped by name.
+    let mut store = full_store();
+    assert!(store.remove(&hud));
+    let r = resolve(shipped(), &store).unwrap();
+    assert_eq!(r.get("halo1").unwrap().player_elite, Some(Elite { hud: None, ..elite.clone() }));
+    assert_eq!(r.unavailable, vec![("halo1.sandbox.yaml".into(), "player.elite.hud".into(), hud.clone())]);
     for (gone, row) in [(&arms, "player.elite.arms"), (&unit, "player.elite.unit")] {
         let mut store = full_store();
         assert!(store.remove(gone));
@@ -324,7 +334,7 @@ player:
         &format!("{head}    unit: {{ group: bipd, path: 'a\\elite' }}\n    arms: {{ group: mode, path: 'x\\efp' }}\n"),
     )
     .unwrap();
-    assert_eq!(ok.player_elite, Some(Elite { camera: None, vitality: None, unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
+    assert_eq!(ok.player_elite, Some(Elite { camera: None, vitality: None, unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp"), hud: None }));
     for (body, row) in [
         (r"    unit: { group: bipd, path: 'a\elite' }
     arms: { group: mode, path: 'x\efp' }
@@ -339,6 +349,14 @@ player:
         (r"    unit: { group: bipd, path: 'a\elite' }
     arms: { group: mode, path: 'a\efp' }
 ", "player.elite.arms"),
+        (r"    unit: { group: bipd, path: 'a\elite' }
+    arms: { group: mode, path: 'x\efp' }
+    hud:  { group: hudg, path: 'x\hud' }
+", "player.elite.hud"),
+        (r"    unit: { group: bipd, path: 'a\elite' }
+    arms: { group: mode, path: 'x\efp' }
+    hud:  { group: nhdt, path: 'a\hud' }
+", "player.elite.hud"),
     ] {
         let e = Sandbox::parse("x.sandbox.yaml", &format!("{head}{body}")).unwrap_err();
         assert!(matches!(&e, Error::Row { row: r, .. } if r == row), "{row}: {e}");
@@ -358,6 +376,7 @@ fn sandbox_player_elite_is_halo3s_mp_elite() {
         vitality: None,
         unit: k("bipd", r"halo3\objects\characters\elite\mp_elite\mp_elite"),
         arms: k("mode", r"halo3\objects\characters\elite\mp_elite\fp\fp"),
+        hud: None,
     };
     assert_eq!(h3.player_elite, Some(elite.clone()));
     let named = h3.named();

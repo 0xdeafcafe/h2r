@@ -122,7 +122,11 @@ atmosphere. The live light and the tint are noted again each walk
 **The clock.** `sun.time.speed` runs the clock in clock hours a game
 second (0 holds it; a pause holds it, a replay runs it the same);
 `sun.time.real` 1 runs it at the world's own day length. Setting `sun.yaw`
-or `sun.pitch` stops the time; setting a time drops the angles.
+or `sun.pitch` stops the time; setting a time drops the angles. A map's
+script drives the same clock with the host builtins `time_of_day_set`,
+`time_of_day_speed`, `time_of_day_fade` (a glide forward through the day to an
+hour, then held) and `time_of_day_get`
+([haloscript.md](../../../formats/hs/haloscript.md#host-builtins)).
 
 ## Interfaces
 
@@ -130,6 +134,7 @@ or `sun.pitch` stops the time; setting a time drops the angles.
 |---|---|
 | `render.sun` `time`, `speed`, `real`, `moon`, `night` | [agent-api-render-passes.md](../../../extensions/agent/agent-api-render-passes.md#the-live-sun) |
 | `render.param` `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.on`, `moon.strength`, `moon.colour`, `moon.offset`, `night.floor` | [dynamic-live-gi.md](dynamic-live-gi.md), "Dials" |
+| A map's saved time of day | `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`), put in force at every map load by `game_render::sky_light_package::start_environment`: `sun.time`, `sun.time.speed`, a dragged sun's angles, the strength and the cloud fields; Studio's time-of-day bar writes it ([light-lens.md](../../../apps/studio/light-lens.md), "Time of day") |
 | Studio's Sun strip, Time | [game-view.md](../../../apps/studio/game-view.md), "Sun"; [light-lens.md](../../../apps/studio/light-lens.md) |
 | The `wrld` tag | `kind` (`planet`, `ring`, `fixed`), `flags` (`ring_shadow`, `own_<field>`), `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_width` (`sky_light::world::SkyWorld`; layout in [clouds.md](../post/clouds.md), "The cloud tag"); sources `content/sky/tags/*.wrld.yaml` |
 | `render.clouds` `world` | the `wrld` tag in force (`tag`, `in_force`) ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderclouds)) |

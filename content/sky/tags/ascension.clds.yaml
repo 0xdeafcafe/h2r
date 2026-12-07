@@ -9,13 +9,13 @@ fields:
   coverage: 0.42
   deck: 0.3
   altitude: -760.0
-  thickness: 800.0
-  density: 0.06
+  thickness: 1040.0
+  density: 0.0392
   wind: [3.0, 1.0]
   detail: 1.0
-  cloud_type: 0.8
-  style: 0.6
-  curl: 1.3
+  cloud_type: 0.7
+  style: 0.8
+  curl: 1.5
   shape_size: 3000.0
   detail_size: 450.0
   weather_size: 24000.0
@@ -28,9 +28,9 @@ fields:
   max_distance: 20000.0
   horizon_fade_deg: 4.0
   shafts: 1.0
-  edge: 0.8
+  edge: 1.0
   edge_size: 0.35
-  streak: 1.5
+  streak: 2.1
   thin: 0.5
   powder: 0.3
   multi: 0.7

@@ -19,14 +19,14 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | agent_proto::memory_forensics::HISTORY | agent_proto::memory_forensics::HEAP
             | agent_proto::memory_forensics::GPU | agent_proto::memory_forensics::DIFF
             | agent_proto::memory_forensics::POSTMORTEM
-            | m::SOURCE_MAPS | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
+            | m::SOURCE_MAPS | m::CONTENT_SOURCES | m::DOC_LIST | m::DOC_DIFF | m::SHELL_TABS
             | m::ASSET_LIST | m::ASSET_LINKS | m::PROJECT_LIST | m::PROJECT_READ
             | m::PACKAGE_LIST | m::PACKAGE_READ | m::PACKAGE_DIFF | m::PACKAGE_STACK | m::EDITS_LIST
             | m::PROBLEMS_LIST | m::WORKSPACE_STATUS | m::NODE_RESOLVE | m::NODE_LINKS | m::NODE_REACH | m::NODE_PEEK | m::NODE_COLUMN | m::LIBRARY_LIST | m::BENCH_LIVE | m::BENCH_TIMELINE | m::CHAIN_GET | m::PATCHES_LIST | m::PATCHES_PICKER | m::PATCHES_RECEIPT | m::STAGE_STATUS
             | m::FORGE_VARIANT_LIST | m::FORGE_VARIANT_READ | m::FORGE_ITEMS | m::FORGE_PALETTE
-            | m::TAG_LIST | m::TAG_FIELDS | m::TAG_FIND | m::TAG_CHOICES | m::TAG_NAMES
+            | m::TAG_LIST | m::TAG_FIELDS | m::TAG_FIND | m::TAG_SEARCH | m::TAG_CHOICES | m::TAG_NAMES
             | m::TAG_BYTES | m::TAG_ELEMENTS | m::TAG_READ | m::TAG_TREE | m::TAG_REFS
-            | m::TAG_KINDS | m::TAG_SUBJECT | m::TAG_CHAIN | m::TAG_RESOURCES | m::TAG_COLOURS
+            | m::TAG_KINDS | m::TAG_SUBJECT | m::TAG_CHAIN | m::TAG_RESOURCES | m::TAG_COLOURS | m::FX_READ
             | m::DISC_SAVED | m::DISC_REFERENCES | m::DISC_UNREFERENCED | m::STRINGS_LIST
             | m::FUNCTION_READ | m::FUNCTION_SAMPLE | m::FUNCTION_COLOURS
             | m::SHADER_READ | m::SHADER_CODE | m::SOUND_READ
@@ -38,11 +38,11 @@ pub(crate) fn is_action(method: &MethodDef) -> bool {
             | m::UI_SCREENS | m::UI_WIDGETS | m::UI_COMPONENTS | m::UI_EDITS
             | m::GAME_LIST | m::GAME_STATUS | m::GAME_RESULT | m::TUNE_PLAN
             | m::MIRROR_STATUS | m::MIRROR_PENDING | m::MIRROR_PICK | m::MIRROR_OBJECTS
-            | m::VIEW_STATS | m::MARKERS_LIST | m::BLOCKOUT_DESCRIBE
+            | m::VIEW_STATS | m::VIEW_AIM | m::MARKERS_LIST | m::BLOCKOUT_DESCRIBE
             | m::BLOCKOUT_GAUGES | m::BLOCKOUT_MEASURE | m::BLOCKOUT_GET
             | m::GEOMETRY_LIST | m::GEOMETRY_READ | m::MESH_UV_GET | m::MESH_OPS
             | m::BITMAP_LIST | m::IMAGE_RESULT | m::RECORDING_LIST | m::RECORDING_READ
-            | m::CINEMATIC_LIST | m::CINEMATIC_READ | m::SCRIPT_LIST | m::SCRIPT_USES
+            | m::CINEMATIC_LIST | m::CINEMATIC_READ | m::ENCOUNTERS_LIST | m::SCRIPT_LIST | m::SCRIPT_USES
             | m::SCRIPT_BUILTINS | m::RULES_GET | m::RULES_VIEW | m::ANIM_LIST
             | m::MODEL_LIST | m::MODEL_READ | m::MODEL_PHYSICS_SHAPES
             | m::REFERENCE_LIST | m::REFERENCE_READ | m::REFERENCE_CHECK

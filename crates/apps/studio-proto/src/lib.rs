@@ -97,6 +97,12 @@ pub mod method {
     pub const SOURCE_OPEN: &str = "source.open";
     pub const SOURCE_MAPS: &str = "source.maps";
 
+    /// The disc folder's sources (`h2 ark`'s scan) with their install
+    /// state and maps (Home's content sections).
+    pub const CONTENT_SOURCES: &str = "content.sources";
+    /// Install one of them as a console job (`install-content`).
+    pub const CONTENT_INSTALL: &str = "content.install";
+
     pub const DOC_LIST: &str = "doc.list";
     pub const DOC_OPEN: &str = "doc.open";
     pub const DOC_SAVE: &str = "doc.save";
@@ -232,10 +238,11 @@ pub mod method {
     pub const LIGHT_VIEW: &str = "light.view";
     pub const LIGHT_INSPECT: &str = "light.inspect";
     // The Light lens's Environment section (api/environment.rs;
-    // docs/apps/studio/light-lens.md, "Environment"): time of day and the
+    // docs/apps/studio/light-lens.md, "Time of day"): time of day and the
     // cycle type, kept per map.
     pub const ENV_GET: &str = "env.get";
     pub const ENV_SET: &str = "env.set";
+    pub const ENV_SUN: &str = "env.sun";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
@@ -278,6 +285,7 @@ pub mod method {
     pub const TAG_FIELDS: &str = "tag.fields";
     pub const TAG_VIEW: &str = "tag.view";
     pub const TAG_FIND: &str = "tag.find";
+    pub const TAG_SEARCH: &str = "tag.search";
     pub const TAG_CHOICES: &str = "tag.choices";
     pub const DISC_SEARCH: &str = "disc.search";
     pub const DISC_VALUES: &str = "disc.values";
@@ -326,6 +334,10 @@ pub mod method {
 
     // Colour fields of a tag (api/colours.rs).
     pub const TAG_COLOURS: &str = "tag.colours";
+
+    // The effects family's tabs (api/fx.rs; docs/apps/studio/rich-editors.md,
+    // "Effects, particles, decals and sky").
+    pub const FX_READ: &str = "fx.read";
 
     // The Shader tab (api/shader.rs; slice S1 of
     // docs/apps/studio/rich-editors.md): a shad's slots read and written, and
@@ -558,8 +570,10 @@ pub mod method {
     pub const VIEW_CAMERA: &str = "view.camera";
     pub const VIEW_LAYERS: &str = "view.layers";
     pub const VIEW_LIGHTING: &str = "view.lighting";
+    pub const VIEW_PICK: &str = "view.pick";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     pub const VIEW_STATS: &str = "view.stats";
+    pub const VIEW_AIM: &str = "view.aim";
     // Halo 1 levels' menu pictures (docs/games/h1/level-cards.md).
     pub const CARD_LIST: &str = "card.list";
     pub const CARD_RENDER: &str = "card.render";
@@ -743,6 +757,10 @@ pub mod method {
     pub const CINEMATIC_SCRUB: &str = "cinematic.scrub";
     pub const CINEMATIC_POINT_SET: &str = "cinematic.point.set";
     pub const CINEMATIC_UNDO: &str = "cinematic.undo";
+    // The Encounters editor (docs/apps/studio/encounters.md).
+    pub const ENCOUNTERS_LIST: &str = "encounters.list";
+    pub const ENCOUNTERS_SELECT: &str = "encounters.select";
+    pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
 
     pub const SCRIPT_LIST: &str = "script.list";
     pub const SCRIPT_SOURCE: &str = "script.source";

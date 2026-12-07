@@ -14,6 +14,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod environment;
 pub mod world;
 
 // The tag definitions for `world::tag`'s test of the `wrld` file.

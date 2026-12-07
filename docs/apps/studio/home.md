@@ -1,0 +1,140 @@
+# Studio Home
+
+Status: Built. Halo 3 discs and retail Halo PC maps list and install but do not open in Studio; Halo 2 Vista maps list only.
+Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
+Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
+
+Home is the page Studio opens on: **Tag Repository**, **Content
+Packages**, **Game Types** and **Maps**. The Maps page shows everything
+the disc folder holds, as `h2 ark` finds it, one section per game, and
+opens any map Studio can read from there. A source that is not installed
+or out of date has **Install** or **Update**, which runs the installer
+`h2 ark` runs. **Workspace → Home** brings the page back while the map and
+its edits stay open.
+
+## The Maps page
+
+```text
+ Maps   < Home
+ New scenario   Open file   Open folder
+ [ Path to a map, disc image, or maps folder        ] Open path
+ [ Search maps                                             ]
+ Disc folder · ~/disc
+
+ Halo 2
+ (o) Halo 2 (Xbox disc)   4.1 GB · 33 maps  [Installed]
+ [ Lockout ] [ Ascension ] [ Midship ] [ Zanzibar ] ...
+ (o) Halo 2 Multiplayer Map Pack (Xbox disc)  2.0 GB · 9 maps [Out of date] Update
+ [ Warlock ] [ Sanctuary ] ...
+ [] Halo 2 Vista maps   1.2 GB · 3 maps  [Not supported]
+    Halo 2 Vista maps are not supported
+ [ lockout ] [ ascension ] ...                       (dimmed)
+
+ Halo 1
+ [] Halo Custom Edition maps   400 MB · 12 maps  [Not installed] Install
+ [ ====------ ] Importing bloodgulch...
+
+ Halo 3
+ (o) Halo 3 (Xbox 360 disc)   6.8 GB · 25 maps  [Not installed] Install
+    Studio has no Halo 3 map reader; Install converts the disc's maps for the game
+ [ guardian ] ...                                    (dimmed)
+
+ Other files
+ [=] notes.map · not a map: no `daeh` or `head` signature
+
+ Open in Studio
+ Lockout                                    lockout.map · Multiplayer
+```
+
+| Part | Shows |
+|---|---|
+| Section | one per game, in the order Halo 2, Halo 1, Halo 3, then **Other files**; a game with no source has none |
+| Header row | the disc or folder glyph, the source's name (`cmd_ark::Kind::label`; the path on hover), its size and map count, its chip and its button |
+| Chip | **Installed**, **Out of date**, **Not installed**, **Installing** or **Not supported** (`App::content_state`) |
+| Button | **Install** (not installed) or **Update** (out of date); off, with the reason, while another install runs |
+| Progress | while its install runs: a bar when the installer reports one, else a spinner, and the installer's last line (`ui::states::loading`) |
+| Failure | the install's error under the row until the next install starts |
+| Cards | the source's maps, 150 × 30 wells in a wrapping grid. A card names the map as the game does when its source is the open one (`halo2_map_entries`, `halo1_map_entries`, the Map Pack's names), else by file name. A kind Studio does not open keeps its cards dimmed, with the reason under the header |
+| Other files | each `.iso` and `.map` no kind matched, with the reason (`Scan::unknown`) |
+| Open in Studio | the open source's maps and the packages, as rows (`commands::levels`) |
+
+**Search maps** filters the cards and the rows alike: every word must be in
+the map's name or file name.
+
+## How it works
+
+```text
+App::poll_content (each frame, content.sources)
+   |  first time: spawn "studio-content"
+   v
+watch(folder, data)                                   worker thread
+   |  cmd_ark::scan(folder), Scan::fingerprint()
+   |  differs from the last sent (or asked):
+   |     ark_install::Ark::at(folder, data) -> each kind's Install state
+   |  mpsc -> Found { folder, scan, states }
+   |  wait 5 s, or a Rescan / Folder ask
+   v
+App::content() -> ui::content_home::draw
+```
+
+1. **Scan.** The worker looks at the folder at start and every 5 seconds.
+   Only a look whose fingerprint (each source's kind, path, size and
+   mtime) differs from the last one sent reaches the UI, with each kind's
+   install state read by a dry run of its converter (`Ark::at`, the same
+   status `h2 ark --list` prints). A new ISO, a touched map or a new
+   Custom Edition folder shows within the 5 seconds.
+2. **Open.** A card is `Action::OpenContent { kind, path, map }`
+   (`App::open_content`). The source opens first when it is not the open
+   one (`App::open_source`), then the map opens as a pick from the list
+   does: a Halo 2 disc or DLC folder's map with `SelectMap`, a Halo 1
+   Xbox or Custom Edition map read-only with `SelectHalo1Map`, a Map Pack
+   map with `OpenMapPack`, over the folder's Halo 2 disc (opened first
+   when no Halo 2 source is open). The level reads on the worker
+   ([loading.md](loading.md)).
+3. **Install.** **Install** and **Update** are
+   `Action::InstallContent(id)`: the console job `install-content`
+   (`app/jobs/catalog.rs`) with the source's id. The job runs
+   `ark_install::Ark::install` for the source's kind on a
+   `studio-install` thread (`app/jobs/install.rs`): the Halo 2 store
+   extract for the disc and its DLC, the converters for the Map Pack,
+   Halo 1 and Halo 3, then the finishing steps
+   ([ark.md](../cli/ark.md#installs)). Its events are the job's log lines
+   and the row's progress. When it ends the worker looks again, so the
+   chip follows.
+
+## Interfaces
+
+| Who | Does |
+|---|---|
+| `ui::workspace::maps` | draws the open controls and the search, then `content_home::draw`, then the open source's rows |
+| `App::content`, `content_state`, `content_progress`, `content_last_install` | what the page draws |
+| `App::set_content_folder`, `content_wait` | look in another folder; block for the first look (the agent API, tests) |
+| `App::content_install` | starts `install-content`; refused while another install runs, for an unsupported source, for one up to date, or for one the folder does not hold |
+| `content.sources`, `content.install` | the agent API ([The disc folder](agent-api/agent-api-workspace.md#the-disc-folder)) |
+| `ark_install::Ark` | the installer `h2 ark`, `h2 package prepare` and this page share |
+
+## Rules and limits
+
+- One install at a time. An install cannot be stopped part way: `job.stop`
+  on it is refused.
+- A source's id is its kind's slug and its path (`ce:/disc/ce`); a kind's
+  slug alone names it when the folder holds one source of that kind.
+- Kinds Studio does not open: Halo 3 (no Halo 3 map reader), retail Halo
+  PC maps (the Halo 1 reader reads Xbox and Custom Edition maps), Halo 2
+  Vista (not supported anywhere). Their cards stay, dimmed.
+- The install state is per converter, as `h2 ark` reads it: the three
+  Halo 1 kinds share one state, and the Halo 2 disc and its DLC share the
+  store's ([ark.md](../cli/ark.md#installs)).
+- Tests read no folder until they name one (`set_content_folder`).
+
+## Not verified
+
+- An install from the page on a full disc folder: the timings, and the
+  window staying live through a Halo 1 import. Check by hand.
+
+## Related
+
+- [ark.md](../cli/ark.md): the scan, the kinds and the installs.
+- [loading.md](loading.md): levels read off the UI thread.
+- [studio-console.md](studio-console.md): the console jobs.
+- [frame.md](frame.md): the frame Home leads into.

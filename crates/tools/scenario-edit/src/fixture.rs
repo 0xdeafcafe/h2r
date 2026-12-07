@@ -171,6 +171,124 @@ pub fn fixture() -> Vec<u8> {
     b
 }
 
+/// Where [`fixture_with_encounters`] puts its blocks in the scenario.
+pub mod encounters_at {
+    pub const CHARACTERS: usize = 0xb00;
+    pub const GROUPS: usize = 0xb10;
+    pub const SQUADS: usize = 0xb60;
+    pub const STARTS_0: usize = 0xc50;
+    pub const STARTS_1: usize = 0xd18;
+    pub const ZONES: usize = 0xd80;
+    pub const POSITIONS: usize = 0xdc0;
+    pub const AREAS: usize = 0xe20;
+    pub const ORDERS: usize = 0xf30;
+    pub const PRIMARY: usize = 0xfb0;
+    pub const TRIGGERS: usize = 0xfc0;
+}
+
+/// [`fixture`] with an invented campaign encounter: two squad groups
+/// (`assault`, and `reserve` inside it), two squads (`grunts`: two spawns,
+/// the second its own character; `elites`: one), one zone `zone_a` with
+/// areas `front` (two firing positions) and `back` (one), one order
+/// `advance` whose goal is `back`, a character palette of two (tags this
+/// map does not hold) and one AI trigger.
+pub fn fixture_with_encounters() -> Vec<u8> {
+    use encounters_at as at;
+    let mut b = fixture();
+    let i16s = |b: &mut [u8], e: usize, pairs: &[(usize, i16)]| {
+        for &(o, v) in pairs {
+            b[e + o..e + o + 2].copy_from_slice(&v.to_le_bytes());
+        }
+    };
+    let name = |b: &mut [u8], e: usize, text: &str| b[e..e + text.len()].copy_from_slice(text.as_bytes());
+    let vec3 = |b: &mut [u8], e: usize, v: [f32; 3]| {
+        for (k, x) in v.into_iter().enumerate() {
+            putf(b, e + 4 * k, x);
+        }
+    };
+    // A nested pair inside an element at file offset `e`.
+    let nested = |b: &mut [u8], e: usize, count: u32, to: usize| {
+        put(b, e, count);
+        put(b, e + 4, META + (SCNR + to) as u32);
+    };
+    block(&mut b, 0x178, 2, at::CHARACTERS);
+    for k in 0..2 {
+        put(&mut b, sfile(at::CHARACTERS + 8 * k), FourCC(*b"char").as_u32());
+        put(&mut b, sfile(at::CHARACTERS + 8 * k) + 4, id(20 + k as u32).0);
+    }
+    block(&mut b, 0x158, 2, at::GROUPS);
+    for (k, (n, parent)) in [("assault", -1i16), ("reserve", 0)].into_iter().enumerate() {
+        let e = sfile(at::GROUPS + k * 0x24);
+        name(&mut b, e, n);
+        i16s(&mut b, e, &[(0x20, parent), (0x22, -1)]);
+    }
+    block(&mut b, 0x160, 2, at::SQUADS);
+    let squads: [(&str, [i16; 7], u32, usize); 2] = [
+        // name, (group, character, weapon, zone, order, normal, legendary), starts
+        ("grunts", [0, 0, 0, 0, 0, 2, 2], 2, at::STARTS_0),
+        ("elites", [1, 1, -1, 0, -1, 1, 1], 1, at::STARTS_1),
+    ];
+    for (k, (n, v, starts, to)) in squads.into_iter().enumerate() {
+        let e = sfile(at::SQUADS + k * 0x74);
+        name(&mut b, e, n);
+        b[e + 0x24..e + 0x26].copy_from_slice(&3u16.to_le_bytes());
+        i16s(&mut b, e, &[
+            (0x26, v[0]), (0x36, v[1]), (0x3c, v[2]), (0x38, v[3]), (0x42, v[4]),
+            (0x2c, v[5]), (0x2e, v[6]), (0x34, -1), (0x3e, -1), (0x70, -1),
+        ]);
+        nested(&mut b, e + 0x48, starts, to);
+    }
+    let starts: [(usize, [f32; 3], f32, i16); 3] = [
+        (at::STARTS_0, [10.0, 0.0, 0.0], 0.0, -1),
+        (at::STARTS_0 + 0x64, [12.0, 0.0, 0.0], std::f32::consts::FRAC_PI_2, 1),
+        (at::STARTS_1, [20.0, 5.0, 0.0], std::f32::consts::PI, -1),
+    ];
+    for (to, p, yaw, character) in starts {
+        let e = sfile(to);
+        vec3(&mut b, e + 4, p);
+        putf(&mut b, e + 0x14, yaw);
+        i16s(&mut b, e, &[(0x10, -1), (0x20, character), (0x22, -1), (0x24, -1), (0x28, -1), (0x3c, -1), (0x60, -1)]);
+    }
+    block(&mut b, 0x168, 1, at::ZONES);
+    let e = sfile(at::ZONES);
+    name(&mut b, e, "zone_a");
+    i16s(&mut b, e, &[(0x24, -1)]);
+    nested(&mut b, e + 0x28, 3, at::POSITIONS);
+    nested(&mut b, e + 0x30, 2, at::AREAS);
+    for (k, (p, area)) in [([10.0, 5.0, 0.0], 0i16), ([11.0, 5.0, 0.0], 0), ([20.0, 8.0, 0.0], 1)]
+        .into_iter()
+        .enumerate()
+    {
+        let e = sfile(at::POSITIONS + k * 0x20);
+        vec3(&mut b, e, p);
+        i16s(&mut b, e, &[(0xc, -1), (0x10, area), (0x12, 0)]);
+        put(&mut b, e + 0x14, 7);
+    }
+    for (k, (n, mean, first, count)) in
+        [("front", [10.5, 5.0, 0.0], 0i16, 2i16), ("back", [20.0, 8.0, 0.0], 2, 1)].into_iter().enumerate()
+    {
+        let e = sfile(at::AREAS + k * 0x88);
+        name(&mut b, e, n);
+        vec3(&mut b, e + 0x24, mean);
+        i16s(&mut b, e, &[(0x30, -1), (0x38, first), (0x3a, count), (0x7c, -1)]);
+    }
+    block(&mut b, 0x240, 1, at::ORDERS);
+    let e = sfile(at::ORDERS);
+    name(&mut b, e, "advance");
+    nested(&mut b, e + 0x54, 1, at::PRIMARY);
+    let e = sfile(at::PRIMARY);
+    i16s(&mut b, e, &[(0, 2), (4, 0), (6, 1)]);
+    block(&mut b, 0x248, 1, at::TRIGGERS);
+    name(&mut b, sfile(at::TRIGGERS), "t_seen");
+    b
+}
+
+/// [`fixture_with_encounters`] with its metadata ending the file, so its
+/// blocks can grow.
+pub fn fixture_with_encounters_at_end() -> Vec<u8> {
+    at_end(fixture_with_encounters())
+}
+
 pub const VOLUMES_AT: usize = 0x900;
 pub const KILLS_AT: usize = 0x990;
 pub const SWITCHES_AT: usize = 0x9a0;

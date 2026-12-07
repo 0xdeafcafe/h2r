@@ -315,7 +315,17 @@ fn maps(
         actions.push(Action::OpenSource(path));
     }
     ui.spacing();
-    draw_map_rows(ui, app, st, actions)
+    ui.set_next_item_width(ui.content_region_avail()[0]);
+    ui.input_text("##workspace-map-filter", &mut st.map_filter)
+        .hint("Search maps")
+        .build();
+    let filter = st.map_filter.to_lowercase();
+    // What the disc folder holds, one section per game (`h2 ark`'s scan).
+    if super::content_home::draw(ui, app, &filter, actions) {
+        return Some(HomeExit::Editor);
+    }
+    theme::section(ui, "Open in Studio");
+    draw_map_rows(ui, app, &filter, actions)
 }
 
 fn loose_map(path: &std::path::Path) -> Option<PathBuf> {
@@ -325,17 +335,13 @@ fn loose_map(path: &std::path::Path) -> Option<PathBuf> {
         .map(|_| path.to_owned())
 }
 
+/// The open source's maps and the packages, as rows.
 fn draw_map_rows(
     ui: &Ui,
     app: &App,
-    st: &mut WorkspaceUi,
+    filter: &str,
     actions: &mut Vec<Action>,
 ) -> Option<HomeExit> {
-    ui.set_next_item_width(ui.content_region_avail()[0]);
-    ui.input_text("##workspace-map-filter", &mut st.map_filter)
-        .hint("Search maps")
-        .build();
-    let filter = st.map_filter.to_lowercase();
     let mut any = false;
     let mut matched = false;
     let mut picked = None;
@@ -393,6 +399,43 @@ mod tests {
     use crate::app::Action;
     use crate::headless::Headless;
     use crate::script::{Button, Step};
+
+    /// Home's Maps page shows the disc folder by game: a source's header
+    /// row with Install, and its maps as cards; a kind Studio does not open
+    /// keeps its cards, dimmed, with the reason.
+    #[test]
+    fn home_shows_the_disc_folder_by_game() {
+        let _turn = crate::headless::ONE_CONTEXT
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 1400.0], 2.0) else {
+            return;
+        };
+        let t = crate::app::map_cards_tests::Temp::new("ws-content");
+        let disc = t.0.join("disc");
+        let head = |version: u32, build: &str| {
+            let mut b = vec![0u8; 0x800];
+            b[0..4].copy_from_slice(b"daeh");
+            b[4..8].copy_from_slice(&version.to_le_bytes());
+            b[0x120..0x120 + build.len()].copy_from_slice(build.as_bytes());
+            b
+        };
+        std::fs::create_dir_all(disc.join("ce")).unwrap();
+        std::fs::create_dir_all(disc.join("vista")).unwrap();
+        std::fs::write(disc.join("ce/alpha.map"), head(h1_map::CE_VERSION, "")).unwrap();
+        std::fs::write(disc.join("vista/lockout.map"), head(8, "11081.07.04.30.0934.main")).unwrap();
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.set_content_folder(disc.clone());
+        assert!(app.content_wait(std::time::Duration::from_secs(10)));
+        h.capture(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Click("Maps###home-maps".into(), Button::Left))
+            .unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert!(h.scene.find("###content-0-alpha").is_ok(), "the Custom Edition map's card");
+        assert!(h.scene.find("###content-install-ce:").is_ok(), "Install on a new source");
+        assert!(h.scene.find("###content-1-lockout").is_ok(), "the Vista map's card, dimmed");
+    }
 
     /// Studio Home can open a map from a source without a tag repository.
     #[test]

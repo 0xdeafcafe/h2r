@@ -474,7 +474,7 @@ surface it meets before the landing. A flight past 10 s is refused.
 
 | Agent call | What it does |
 |---|---|
-| `place.scatter` `{item, area, count\|density, spacing, yaw, align, scale_jitter, ground, avoid, seed, preview}` | The points (and with `preview` nothing else), or adds them as one undo step |
+| `place.scatter` `{item, area, count\|density, spacing, yaw, align, scale_jitter, ground, avoid, seed, preview}` | The points (and with `preview` nothing else), or adds them as one undo step. `item` is `{block, palette?, like?}`, or `{tag}` (`tag:<group>:<path>` of the open level): the palette entry that lists it, as a tag dropped on the viewport is placed; REFUSED when no palette lists it |
 | `place.launcher` `{block, index, target, apex, axis, gravity, preview}` | The launch, its path, its first hit and the phantom type; unless `preview`, the turn and the speed |
 
 Tests: `viewport::scatter::tests` (spacing, count and density, seed,

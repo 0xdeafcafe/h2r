@@ -21,14 +21,14 @@ fields:
   coverage: 0.38
   deck: 1.0
   altitude: 1600.0
-  thickness: 1680.0
-  opacity: 0.5
+  thickness: 2184.0
+  opacity: 0.425
   wind: [3.0, 1.0]
-  detail: 0.5
-  cloud_type: 0.1
-  style: 0.9
+  detail: 0.65
+  cloud_type: 0.0
+  style: 1.0
   stretch: 4.0
-  curl: 0.3
+  curl: 0.5
   shape_size: 8000.0
   detail_size: 800.0
   weather_size: 24000.0
@@ -43,9 +43,9 @@ fields:
   sky_depth: 0.999
   shafts: 0.3
   softness: 1.0
-  edge: 0.1
+  edge: 0.3
   edge_size: 0.35
-  streak: 6.0
+  streak: 8.4
   thin: 0.6
   powder: 0.0
   multi: 0.9
@@ -78,8 +78,8 @@ fields:
   paint_mean: 0.35
   paint_spread: 1.0
   paint_gain: 1.0
-  paint_detail: 0.5
-  paint_height: 0.45
+  paint_detail: 0.75
+  paint_height: 0.3
   # The sky model's painted cloud layers this layer crossfades with.
   "painted_clouds[0].shader": 'shad:scenarios\skies\solo\earthcity\shaders\nm_clouds_low'
   "painted_clouds[1].shader": 'shad:scenarios\skies\solo\earthcity\shaders\ec_misty'

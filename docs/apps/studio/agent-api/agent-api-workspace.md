@@ -63,6 +63,24 @@ example runs in `every_method_in_methods_has_a_test`.
 `problems`, or `failed` with the `error`. Status starts the Index when
 there is a tree and none yet; a finished extraction starts it again.
 
+## The disc folder
+
+What Home's Maps page shows ([home.md](../home.md)): the disc folder's
+sources as `h2 ark` finds them, by contents ([ark.md](../../cli/ark.md)).
+The code is `api/content.rs` over `app/content_sources.rs`; the tests are
+`api/tests/content_tests.rs`.
+
+| Method | Params | Answers |
+|---|---|---|
+| `content.sources` | `{folder?, wait?}` | `folder`, `scanning` (true until the first look lands), `fingerprint` (`Scan::fingerprint`, 16 hex), `sources` and `unknown` (`{path, reason}` for each `.iso` and `.map` no kind matched), and `last_install` (`{source, ok, error}`). Each source: `id`, `kind` (`halo2`, `mappack`, `dlc`, `halo2-vista`, `halo1-xbox`, `halo1-pc`, `ce`, `halo3`), `label`, `game`, `path`, `bytes`, `maps` (lower-case stems), `state` (`new`, `stale`, `installed`, `installing`, `unsupported`), `opens` and `why_not` (whether Studio opens its maps), and while it installs `job` and `progress` (`{done, total, line}`). `folder` looks in another folder from now on; `wait` holds the call up to 10 s for the first look |
+| `content.install` | `{source}` | `{job, source}`: the console job `install-content` started (`job.log` has its lines). `source` is an `id`, or a kind when the folder holds one source of it. `REFUSED` while another install runs, for an unsupported source, for one installed and up to date, or for one the folder does not hold |
+
+The folder is the one `H2_DISC` names (its folder when it names a file),
+else the checkout's `disc/`. The scan runs on a worker at start and again
+when the folder's fingerprint changes (checked every 5 s), so a new disc
+image shows without a call. An install cannot be stopped part way:
+`job.stop` on it is refused.
+
 ## The graph
 
 Everything that can be clicked is a node with one address
@@ -148,7 +166,7 @@ Here; `chain.forward` returns along the links a hop has not dropped.
 
 `chain.layout {here?, drawer?, level_tab?, sidebar?, tags?}` sets the viewport share (75, 50 or 20),
 opens or closes the drawer, or opens an editor beside the level preview.
-The tab labels are Scenario, Cinematics, Animations, HUD, Bitmaps, Models
+The tab labels are Scenario, Encounters, Cinematics, Animations, HUD, Bitmaps, Models
 and BSP. Game types are not a level tab: their editors open from the bar's
 **Game types** menu. A tab requires an open level. An empty drawer string closes the drawer.
 
@@ -219,5 +237,7 @@ One World and the Engine bench ([frame.md](../frame.md), "One World"):
 | `light.sets {action?, name?, lighting?, slot?}` | the Light lens's named dial sets and A\|B ([light-lens.md](../light-lens.md), "A/B"), kept per map (the paired game's, else the level Here) through one store (`place`). `action`: `list` (default), `save {name}` (every dial set now, the lighting and the Sun strip's pose), `apply {name \| lighting}` (the set's dials, every other set dial back to its default, its lighting and sun), `delete {name}`, `slot {slot: a\|b, name \| lighting}`, `flip` (the other slot on, applied). Answers `map`, `place`, `sets`, `ab {a, b, on}`, and `applied {params, missing, lighting, sun}` or `saved`. Dials match by name; `missing` names the set's dials the game no longer lists. REFUSED with no game for save, a set's apply and a flip onto a set |
 | `light.view {term?}` | a term view ([light-lens.md](../light-lens.md), "Term views"): `dynamic`, `ambient` (`lightmap.view` 5), `sky` (`gi.view` 1) or `bounce` (`gi.view` 2), the other view dial back to its default and Lighting Dynamic chosen. None reads the `term` the dials show (null for another) and each term's `off`. REFUSED with no game or when the game lists no view dial for the term |
 | `light.inspect {pick?, index?, frame?}` | the per-light inspector ([light-lens.md](../light-lens.md), "Per-light inspector"): `lights` (`sim.lights`' lights then its glow lights: `index`, `handle`, `source`, `definition`, `position`, `radius`, `intensity`, `colour`, `colour_b`, `forward`, `cone`, `drawn`) and the `light` shown. `pick [x, y]` (fractions) asks `render.pick {lights: true}` and shows the strongest light, matched to the list by position; `index` shows a row; `frame` brings the World's camera round to it. Calls go out at the next frame (`pending`). REFUSED with no game for a pick or an index |
-| `env.get` | the Light lens's Environment section ([light-lens.md](../light-lens.md), "Environment") for the map: `draft` (`cycle` static, cycle or scripted; `hour`, null for the sky's own sun; `period_minutes`; `start_hour`; `strength`), `saved`, `dirty`, `place`, the `hour` now with its `clock` and `sun` pose (`yaw`, `pitch`, `light`), `presets`, `cycle_declared`, each sub-panel's dials (`panels`) and the live `lights` count |
-| `env.set {time?, cycle?, period_minutes?, start_hour?, strength?, own_sun?, revert?, save?}` | changes the environment and puts it on the paired game at the next frame (`sent`: the `sun.time` and `sun.time.speed` params, the Sun strip's `render.sun`, Lighting Dynamic when chosen); `time` is a static sun's hour or a cycle's start; `save` keeps it through the store (`saved_to`). REFUSED with no map, with no game unless `save` (only saved), for `time` on a scripted map and for a cycle on a game with no `sun.time.speed`; INVALID_PARAMS out of range |
+| `env.get` | the map's time of day ([light-lens.md](../light-lens.md), "Time of day"), the viewport's time bar and the Light lens's Environment section: `draft` (`cycle` static, cycle or scripted; `hour`, null for the sky's own sun; `sun`, a dragged sun's `{yaw, pitch}`; `period_minutes`; `start_hour`; `strength`; `clouds`, the cloud fields set over the layer), `saved`, `dirty`, `place`, the `hour` now with its `clock` and the Sun strip's `sun` pose (`yaw`, `pitch`, `light`), the map's `world` and `day_sun` (`yaw`, `pitch`, `on_path`, the `moon` when it casts, the viewport preview's `light` and `ambient` ratios; null with no sky sun), `custom_sun`, `playing`, `cloud_cover`, `presets`, `speeds`, `cycle_declared`, each sub-panel's dials (`panels`) and the live `lights` count |
+| `env.set {time?, cycle?, period_minutes?, start_hour?, strength?, cloud_cover?, own_sun?, revert?, save?}` | changes the time of day; Studio's viewport previews it at once and a paired game gets it at the next frame (`sent`: the `sun.time`, `sun.time.speed` and `clouds.coverage` params, the Sun strip's `render.sun`, Lighting Dynamic when chosen; null with no game); `time` is a static sun's hour or a cycle's start, in hours, a clock (`18:30`, `6pm`) or a word (`env::TIME_WORDS`: dawn 6, sunrise 6.5, morning 9, noon 12, afternoon 15, sunset 17.5, evening 18.5, dusk 19.5, night 22, midnight 0), and drops a custom sun; `cloud_cover` 0 clear to 1 overcast, null the map's layer; `own_sun` the sky's own sun; `save` keeps it through the stores (`saved_to`), and the game loads the map at it. REFUSED with no map, for `time` on a scripted map and for a cycle on a game with no `sun.time.speed`; INVALID_PARAMS out of range |
+| `env.sun {yaw, pitch}` | the viewport's sun drag: on the map's day path (within 3 degrees) the bar takes the hour there (`path_hour`); off it the sun stands as a custom sun, the cycle paused. Answers as `env.get` with `path_hour` and `sent` (`sun.time`, or the Sun strip's yaw and pitch). REFUSED with no map and on a scripted map; INVALID_PARAMS without both angles or a pitch outside -90 to 90 |
+| `view.pick {uv, select?, size?}` | what a plain left click at `uv` (0 to 1 over the viewport's picture, x right, y down) picks ([light-lens.md](../light-lens.md), "Sky, clouds and sun in the viewport"), tested in the viewport's order: `bar` (the time bar), `sun` or `moon` (their handle within 14 points; not on a scripted map), `live`, `placement` (`block`, `index`), `volume`, `nav` (`nav`, `index`), `surface` (`index`), `none` (a shown surface with nothing on it: `point`), else open sky: `clouds` at 12 degrees up and higher while the map has a cloud layer (`has_clouds`), `sky` below. Also `ray`, `elevation`, `sun` (`[yaw, pitch]`, null with no sky sun) and `picked`. `select: true` does what the click does: sun, moon, sky and clouds set `picked` (the inspector's Sky, Clouds and Sun panels), the sky and the clouds clearing the selection; anything else is selected as a click selects it. `size` is the picture in points (default the window's aspect, 540 high). NO_DOCUMENT with no map open; INVALID_PARAMS for a `uv` outside 0 to 1 |
