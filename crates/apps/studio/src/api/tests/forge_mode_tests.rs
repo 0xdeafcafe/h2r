@@ -254,3 +254,48 @@ fn the_moves_and_deletes_a_variant_holds_are_shown_when_the_mode_starts_and_take
     assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns);
     assert!(!app.session.is_dirty());
 }
+
+#[test]
+fn a_reset_puts_a_displayed_move_and_a_displayed_delete_back_and_is_undone_with_the_variant() {
+    use crate::app::forge_variants::{ForgeAction, target_text};
+    let t = Temp::new("forge-mode-reset");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let list = |app: &App| app.session.scenario().unwrap().block(BlockKind::StartingLocations).len();
+    let spawns = list(&app);
+    app.session.select(Some((BlockKind::StartingLocations, 0)));
+    let start = app.session.selected_transform().unwrap();
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    let to = [start.position[0] + 3.0, start.position[1], start.position[2]];
+    app.dispatch(Action::GestureSet { position: to, ypr: start.ypr() });
+    app.dispatch(Action::EndGesture);
+    let first = target_text(forge_doc::Endpoint::base(BlockKind::StartingLocations, 0));
+    // A reset of the moved entry puts its position back.
+    app.perform(Action::Forge(ForgeAction::Reset { target: first.clone() }), true);
+    assert_eq!(ops(&app).len(), 2);
+    app.session.select(Some((BlockKind::StartingLocations, 0)));
+    assert_eq!(app.session.selected_transform().unwrap().position, start.position);
+    // A delete takes it out (the last entry moves into its slot); a reset
+    // puts it back at the end of the list, as the map has it.
+    app.perform(Action::Forge(ForgeAction::Delete { target: first.clone() }), true);
+    assert_eq!(list(&app), spawns - 1);
+    app.perform(Action::Forge(ForgeAction::Reset { target: first.clone() }), true);
+    assert_eq!(list(&app), spawns);
+    app.session.select(Some((BlockKind::StartingLocations, spawns - 1)));
+    assert_eq!(app.session.selected_transform().unwrap().position, start.position);
+    // Undo takes the reset back (the delete shows again), then the delete.
+    app.dispatch(Action::Undo);
+    assert_eq!(list(&app), spawns - 1);
+    app.dispatch(Action::Undo);
+    assert_eq!(list(&app), spawns);
+    app.dispatch(Action::Redo);
+    app.dispatch(Action::Redo);
+    assert_eq!(list(&app), spawns);
+    // Off, the scenario is as it was; on again, the variant replays.
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": false }));
+    assert!(!app.session.is_dirty());
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    assert_eq!(list(&app), spawns);
+    app.session.select(Some((BlockKind::StartingLocations, spawns - 1)));
+    assert_eq!(app.session.selected_transform().unwrap().position, start.position);
+}
