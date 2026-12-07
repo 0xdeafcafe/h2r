@@ -135,14 +135,18 @@ pub struct Look {
     pub tag_sun: Option<[f32; 3]>,
     /// The map's cloud layer (`clds`), none for a clear sky.
     pub clouds: Option<sky_clouds::SkyClouds>,
-    /// The sky colour the frame clears to, linear RGBA.
+    /// The view's fog ramps (`ViewFog::of_sky` from the sky tag), which the
+    /// stages' constants and the graph's volumes read; `None`: no fog.
+    pub fog: Option<frame_scene::ViewFog>,
+    /// The sky colour the frame clears to, as the scene colour holds it
+    /// (gamma-space RGBA).
     pub sky: [f32; 4],
     pub lighting: Lighting,
 }
 
 impl Look {
     pub const fn noon() -> Self {
-        Self { sun: Sun::Hour(12.0), tag_sun: None, clouds: None, sky: [0.45, 0.6, 0.85, 1.0], lighting: Lighting::Dynamic }
+        Self { sun: Sun::Hour(12.0), tag_sun: None, fog: None, clouds: None, sky: [0.45, 0.6, 0.85, 1.0], lighting: Lighting::Dynamic }
     }
 
     /// The renderer's options for the look: the Lighting row's values
@@ -187,8 +191,10 @@ impl Look {
 /// look.
 pub struct LevelFrame {
     pub camera: RenderCamera,
-    /// The opaque slot's layers, in order: the world, then the objects.
+    /// The opaque slot's layers, in order: the sky, the world, then the objects.
     pub opaque: Vec<Shared>,
+    /// The after-lights slot's layers, in order: the world's later layers.
+    pub after_lights: Vec<Shared>,
     pub look: Look,
 }
 
@@ -201,8 +207,10 @@ impl LevelFrame {
         b.begin(SceneId { map_epoch: 1, frame: u64::from(tick), tick });
         b.set_clear_colour(self.look.sky).expect("a scene is open");
         b.open_view(VIEW, self.camera).expect("a scene is open");
+        if let Some(fog) = self.look.fog {
+            b.set_view_fog(fog).expect("a view is open");
+        }
         let scene: Arc<FrameScene> = b.seal(Stamp { ticks_run: 1, ..Default::default() }).expect("a scene");
-        let at = SlotAt { slot: Slot::Opaque, view: 0 };
         let mut ops = vec![
             FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
             FrameOp::Clear {
@@ -211,9 +219,12 @@ impl LevelFrame {
                 clear: Clear { color: Some(self.look.sky), depth: Some(1.0), stencil: Some(0), color_mask: None },
             },
         ];
-        for layer in &self.opaque {
-            let name = layer.lock().unwrap_or_else(|e| e.into_inner()).name();
-            ops.push(FrameOp::Stage { slot: at, stage: Box::new(LayerStage { layer: Arc::clone(layer), camera: self.camera, name }) });
+        for (slot, layers) in [(Slot::Opaque, &self.opaque), (Slot::AfterLights, &self.after_lights)] {
+            let at = SlotAt { slot, view: 0 };
+            for layer in layers {
+                let name = layer.lock().unwrap_or_else(|e| e.into_inner()).name();
+                ops.push(FrameOp::Stage { slot: at, stage: Box::new(LayerStage { layer: Arc::clone(layer), camera: self.camera, name }) });
+            }
         }
         Frame {
             scene,
@@ -240,7 +251,7 @@ impl LevelFrame {
     /// for the host to copy or sample on the same device, with no readback.
     pub fn draw(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> HostedFrame {
         self.look.put_in_force();
-        let fitted = Self { camera: fit_aspect(self.camera, size.0 as f32 / size.1.max(1) as f32), opaque: self.opaque.clone(), look: self.look.clone() };
+        let fitted = Self { camera: fit_aspect(self.camera, size.0 as f32 / size.1.max(1) as f32), opaque: self.opaque.clone(), after_lights: self.after_lights.clone(), look: self.look.clone() };
         renderer.draw_hosted(&mut fitted.build(tick), size, self.look.options())
     }
 }
@@ -250,6 +261,9 @@ impl LevelFrame {
 /// place of the guest view's 4 to 3 (the graph stretches the guest view to
 /// the target).
 pub fn fit_aspect(mut camera: RenderCamera, aspect: f32) -> RenderCamera {
+    // The guest's own view: the graph reads window coordinates on it, and
+    // the target is that view scaled on each axis.
+    camera.viewport = [0, 0, 480, 640];
     let ys = camera.projection()[1][1];
     camera.projection_xy = Some([ys / aspect.max(1e-3), ys, 0.0, 0.0]);
     camera

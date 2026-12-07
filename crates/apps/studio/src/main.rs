@@ -691,6 +691,8 @@ struct Win {
     window: Arc<Window>,
     /// The surfaces' instance: the Game window's surface comes from it too.
     instance: wgpu::Instance,
+    /// The device's context, which the World viewport's renderer is made on.
+    gfx: gfx::GfxContext,
     surface: wgpu::Surface<'static>,
     config: wgpu::SurfaceConfiguration,
     device: wgpu::Device,
@@ -722,14 +724,14 @@ impl Win {
         app_icon::set_dock_icon();
         let instance = gfx::instance();
         let surface = instance.create_surface(window.clone())?;
-        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            ..Default::default()
-        }))?;
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default()))?;
-        let census = mem_watch::gpu::DeviceRegistration::new(&instance, &adapter, &device);
-        let caps = surface.get_capabilities(&adapter);
+        // The game's own device setup (`gfx::GfxContext`): the World viewport
+        // draws with `native_render::Renderer` on this device, so the picture
+        // it makes is shown with no copy through the CPU
+        // (docs/apps/studio/editor-scenario.md, "One World").
+        let gfx = pollster::block_on(gfx::GfxContext::new(instance.clone(), Some(&surface)))?;
+        let (device, queue) = (gfx.device.clone(), gfx.queue.clone());
+        let census = gfx.watch_resources();
+        let caps = surface.get_capabilities(&gfx.adapter);
         let format = [
             wgpu::TextureFormat::Bgra8UnormSrgb,
             wgpu::TextureFormat::Rgba8UnormSrgb,
@@ -769,6 +771,7 @@ impl Win {
             _census: census,
             window,
             instance,
+            gfx,
             surface,
             config,
             device,
@@ -894,6 +897,7 @@ impl Win {
             device: &self.device,
             queue: &self.queue,
             renderer: &mut self.renderer,
+            ctx: Some(&self.gfx),
         };
         {
             let _t = studio::perf::span("ui.frame");
@@ -1154,6 +1158,7 @@ impl GameWin {
                     device,
                     queue,
                     renderer: &mut *renderer,
+                    ctx: None,
                 };
                 game_ui.frame(ui, app, studio, &mut gpu);
             }

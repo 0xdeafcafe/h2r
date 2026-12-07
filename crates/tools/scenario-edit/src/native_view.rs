@@ -772,6 +772,18 @@ impl std::fmt::Debug for NativeLayers {
     }
 }
 
+/// Which slot of a frame the caller owns a world is drawn for
+/// ([`NativeWorld::record_worlds`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Phase {
+    /// Layer 1 and the base: the frame's Opaque slot.
+    Opaque,
+    /// Layers 5, 8, 20, 7 and the transparent layer: the AfterLights slot.
+    After,
+    /// Both, in one encoder.
+    All,
+}
+
 /// Scene clears before the BSPs draw. Depth clears to the far plane and
 /// stencil to zero. A sky behind the world keeps its scene colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -1529,6 +1541,36 @@ impl NativeWorld {
         drawn
     }
 
+    /// Every BSP of a map drawn on `encoder` for one slot of a frame the
+    /// caller owns ([`Phase`]): the Opaque slot's layer 1 and base, the
+    /// AfterLights slot's later layers. The uploads the Opaque phase makes
+    /// serve the After phase of the same frame, so the phases run in order.
+    pub fn record_worlds(
+        worlds: &mut [Self],
+        phase: Phase,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        color: &wgpu::TextureView,
+        color_format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        depth_format: wgpu::TextureFormat,
+        size: [u32; 2],
+        camera: &RenderCamera,
+        inputs: &ViewInputs,
+    ) -> usize {
+        let Some(first) = worlds.first() else { return 0 };
+        let arena = first.pool.begin();
+        let drawn = Self::record_phase(
+            worlds, phase, device, queue, encoder, &arena, color, color_format, depth, depth_format,
+            size, camera, camera.position, |_| inputs.clone(),
+        );
+        let patches = arena.upload_commands(queue);
+        queue.submit(patches);
+        queue.on_submitted_work_done(move || drop(arena));
+        drawn
+    }
+
     /// The live sky term at the time of day, noted for the frame's later
     /// passes (the clouds, the volumes) when the world has no sun bake:
     /// the world stage's own call when Dynamic finds no sun
@@ -1552,7 +1594,41 @@ impl NativeWorld {
         eye: [f32; 3],
         inputs_of: impl Fn(&Self) -> ViewInputs,
     ) -> usize {
+        Self::record_phase(
+            worlds, Phase::All, device, queue, encoder, arena, color, color_format, depth, depth_format,
+            size, view, eye, inputs_of,
+        )
+    }
+
+    fn record_phase(
+        worlds: &mut [Self],
+        phase: Phase,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        arena: &gfx::ring::SubmissionUploads,
+        color: &wgpu::TextureView,
+        color_format: wgpu::TextureFormat,
+        depth: &wgpu::TextureView,
+        depth_format: wgpu::TextureFormat,
+        size: [u32; 2],
+        view: &RenderCamera,
+        eye: [f32; 3],
+        inputs_of: impl Fn(&Self) -> ViewInputs,
+    ) -> usize {
         let Some(first) = worlds.first() else { return 0 };
+        if phase == Phase::After {
+            // The layers after the base need none of the opaque phase's
+            // setup: their uploads went in with it.
+            let off = PassStencil::default();
+            for layer in LAYERS_AFTER {
+                for world in &mut *worlds {
+                    world.encode_layer(layer, device, encoder, color, color_format,
+                        depth, depth_format, size, eye, &off);
+                }
+            }
+            return 0;
+        }
         let extent = (size[0], size[1]);
         let accumulation = (first.lighting == Lighting::Game).then(|| {
             first.accumulation.as_ref().filter(|t| t.size == extent).cloned()
@@ -1613,10 +1689,12 @@ impl NativeWorld {
                     viewport, extent);
             }
         }
-        for layer in LAYERS_AFTER {
-            for world in &mut *worlds {
-                world.encode_layer(layer, device, encoder, color, color_format,
-                    depth, depth_format, size, eye, &off);
+        if phase == Phase::All {
+            for layer in LAYERS_AFTER {
+                for world in &mut *worlds {
+                    world.encode_layer(layer, device, encoder, color, color_format,
+                        depth, depth_format, size, eye, &off);
+                }
             }
         }
         drawn

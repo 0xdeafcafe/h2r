@@ -110,7 +110,7 @@ fn frame(level: &Level, with_object: bool, look: Look) -> LevelFrame {
     if with_object {
         opaque.push(Arc::clone(&level.objects));
     }
-    LevelFrame { camera: level_frame::camera(eye, [d[0] / n, d[1] / n, d[2] / n], [0.0, 0.0, 1.0], 1.0), opaque, look }
+    LevelFrame { camera: level_frame::camera(eye, [d[0] / n, d[1] / n, d[2] / n], [0.0, 0.0, 1.0], 1.0), opaque, after_lights: Vec::new(), look }
 }
 
 fn differing(a: &[u8], b: &[u8]) -> usize {

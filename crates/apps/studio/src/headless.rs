@@ -19,6 +19,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// An offscreen studio.
 pub struct Headless {
     _census: mem_watch::gpu::DeviceRegistration,
+    gfx: gfx::GfxContext,
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: WgpuRenderer,
@@ -62,6 +63,7 @@ impl Headless {
         // equal, and the viewport's per-device caches would mix them.
         let gpu = gfx::GfxContext::headless().map_err(|e| anyhow!("wgpu: {e}"))?;
         let census = gpu.watch_resources();
+        let gfx = gpu.clone();
         let (device, queue) = (gpu.device, gpu.queue);
         let (mut ctx, fonts) = crate::context(None);
         let io = ctx.io_mut();
@@ -99,6 +101,7 @@ impl Headless {
         api.window = true;
         Ok(Self {
             _census: census,
+            gfx,
             device,
             queue,
             renderer,
@@ -182,6 +185,7 @@ impl Headless {
             device: &self.device,
             queue: &self.queue,
             renderer: &mut self.renderer,
+            ctx: Some(&self.gfx),
         };
         crate::perf::begin_frame();
         {
