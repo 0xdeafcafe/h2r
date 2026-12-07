@@ -374,6 +374,15 @@ pub struct ViewportView {
     daylight: daylight::Daylight,
     /// The time of day the picture previews, as last reckoned by [`Self::draw`].
     day: Option<crate::app::environment::Preview>,
+    /// The game's cloud march over the picture (`app::clouds_render`), the
+    /// sun it is lit by and what it last drew (a change settles over
+    /// `SETTLE` frames).
+    clouds: Option<crate::app::clouds_render::Overlay>,
+    cloud_sun: Option<[f32; 3]>,
+    cloud_key: Option<Vec<u8>>,
+    cloud_settled: u32,
+    /// The tag and world revisions the cloud state was last made the map's.
+    cloud_synced: Option<(u64, u64)>,
 }
 
 impl Default for ViewportView {
@@ -389,6 +398,11 @@ impl ViewportView {
             texture: None,
             world_rev: None,
             sky_rev: None,
+            clouds: None,
+            cloud_sun: None,
+            cloud_key: None,
+            cloud_settled: 0,
+            cloud_synced: None,
             modeling_rev: None,
             painted: Default::default(),
             native_models: None,
@@ -604,6 +618,27 @@ impl ViewportView {
             self.blockout_grid = grid;
         }
         let resized = vp.render(gpu.device, gpu.queue, camera, size_px);
+        // The clouds over the picture: the layer in force
+        // (`sky_clouds::get`, which every Clouds editor edit writes), by
+        // the game's own march, over the colour and depth just drawn.
+        if let (Some(layer), Some(rc), Some(colour), Some(depth)) =
+            (sky_clouds::get(), crate::app::clouds_render::render_camera(camera, size_px), vp.ui_view(), vp.depth_texture())
+        {
+            let mut key = sky_clouds::tag::write_root(&layer);
+            for v in self.cloud_sun.iter().flatten().chain(rc.position.iter()).chain(rc.forward.iter()).chain([&rc.fov, &(size_px[0] as f32)]) {
+                key.extend_from_slice(&v.to_le_bytes());
+            }
+            if self.cloud_key.as_ref() != Some(&key) || resized {
+                self.cloud_key = Some(key);
+                self.cloud_settled = 0;
+            }
+            let overlay = self.clouds.get_or_insert_with(|| crate::app::clouds_render::Overlay::new(gpu.device));
+            overlay.over(gpu.device, gpu.queue, colour, depth, size_px, &rc, self.cloud_sun, 0.0);
+            if self.cloud_settled < crate::app::clouds_render::SETTLE {
+                self.cloud_settled += 1;
+                crate::perf::keep_drawing("viewport clouds");
+            }
+        }
         self.placements.record_frame(app, vp);
         let view = vp.ui_view()?;
         match self.texture {
@@ -644,6 +679,14 @@ impl ViewportView {
             self.live_scene.shown(app)
         };
         self.day = crate::app::environment::preview_now(app, std::time::Instant::now());
+        // The cloud state the renderer reads is the open map's layer
+        // (edits put theirs there as they are made).
+        let revs = (app.tags.rev(), app.session.world_rev());
+        if self.cloud_synced != Some(revs) {
+            crate::app::clouds::sync(app);
+            self.cloud_synced = Some(revs);
+        }
+        self.cloud_sun = crate::app::sky_pick::lights(app, std::time::Instant::now()).map(|l| l.sun);
         let prepared = {
             let _t = crate::perf::span("viewport.render");
             self.prepare(gpu, app, &live, live_changed, app.session.camera(), px)

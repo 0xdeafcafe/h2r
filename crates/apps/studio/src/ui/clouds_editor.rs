@@ -28,9 +28,10 @@ use sky_clouds::SkyClouds;
 use super::controls;
 use crate::app::App;
 use crate::app::clouds;
-use crate::app::clouds_render::{CloudPreview, SETTLE};
+use crate::app::clouds_render::{self, CloudPreview, SETTLE};
 use crate::app::clouds_style::{self, STYLES};
-use crate::app::clouds_view::{self as cv, Drag, Grab, Orbit};
+use crate::app::clouds_view::{self as cv, Drag, Grab, Ink, Orbit, Prim};
+use native_render::clouds::Sun;
 use crate::theme;
 use crate::viewport::Gpu;
 
@@ -128,15 +129,16 @@ pub fn tab(ui: &Ui, app: &mut App, tag: TagId, st: &mut CloudsEditorUi, gpu: &mu
     body(ui, app, st, gpu);
 }
 
-/// The sun on the clouds now: the map's at the hour, else the layer's own.
-fn sun_now(app: &mut App, layer: &SkyClouds) -> [f32; 3] {
-    crate::app::sky_pick::lights(app, Instant::now()).map_or_else(|| layer.fallback_sun(), |l| l.sun)
+/// The sun on the clouds now, as the game's cloud pass takes it: the
+/// map's at the hour, else the layer's own (`clouds_render::sun_for`).
+fn sun_now(app: &mut App, layer: &SkyClouds) -> Sun {
+    crate::app::clouds_render::sun_for(crate::app::sky_pick::lights(app, Instant::now()).map(|l| l.sun), layer)
 }
 
 /// What a picture of `layer` shows, as bytes: a new one draws again.
-fn key_of(layer: &SkyClouds, sun: [f32; 3], extra: &[f32]) -> Vec<u8> {
+fn key_of(layer: &SkyClouds, sun: Sun, extra: &[f32]) -> Vec<u8> {
     let mut k = sky_clouds::tag::write_root(layer);
-    for v in sun.iter().chain(extra) {
+    for v in clouds_render::dir_of(sun).iter().chain(extra) {
         k.extend_from_slice(&v.to_le_bytes());
     }
     k
@@ -250,7 +252,7 @@ fn head(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudTag) {
 }
 
 /// The style tiles, each its style drawn small with the map's light.
-fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, layer: &SkyClouds, sun: [f32; 3]) {
+fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, layer: &SkyClouds, sun: Sun) {
     let tiles = st.tiles.get_or_insert_with(|| Tiles {
         preview: CloudPreview::new(gpu.device),
         tiles: Vec::new(),
@@ -272,7 +274,11 @@ fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, la
         }
     }
     // One stale tile drawn a frame: its style over this layer's light.
-    let sun_q = sun.map(|c| (c * 20.0).round() / 20.0);
+    let q = |d: [f32; 3]| d.map(|c| (c * 20.0).round() / 20.0);
+    let sun_q = match sun {
+        Sun::Fixed(d) => Sun::Fixed(q(d)),
+        Sun::Fallback(d) => Sun::Fallback(q(d)),
+    };
     let orbit = Orbit { yaw: -2.4, pitch: 0.22, zoom: 1.5 };
     if let Some((i, styled, key)) = STYLES.iter().enumerate().find_map(|(i, s)| {
         let styled = clouds_style::styled(layer, s);
@@ -320,8 +326,13 @@ fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, la
 
 /// The picture with the volume and its handles over it, and the pointer's
 /// drags; what the pointer is over, for the foot.
-fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, layer: &SkyClouds, sun: [f32; 3], size: [f32; 2]) -> Option<Grab> {
+fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, layer: &SkyClouds, sun: Sun, size: [f32; 2]) -> Option<Grab> {
     let px = [size[0].max(8.0) as u32, size[1].max(8.0) as u32];
+    // The picture draws the layer the renderer has in force
+    // (`sky_clouds::get`, with any session override over it), as the game
+    // and the World viewport do; the tag's value is put there first.
+    clouds::sync(app);
+    let drawn_layer = sky_clouds::get().unwrap_or(*layer);
     // A drag keeps the camera it started with, so the handle stays under
     // the pointer while the layer moves.
     let framed = st.drag.map_or(*layer, |d| d.start);
@@ -329,14 +340,14 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
     if st.playing {
         st.seconds += ui.io().delta_time();
     }
-    let key = key_of(layer, sun, &[st.orbit.yaw, st.orbit.pitch, st.orbit.zoom, px[0] as f32, px[1] as f32, st.seconds, framed.altitude, framed.thickness]);
+    let key = key_of(&drawn_layer, sun, &[st.orbit.yaw, st.orbit.pitch, st.orbit.zoom, px[0] as f32, px[1] as f32, st.seconds, framed.altitude, framed.thickness]);
     if st.drawn.as_ref() != Some(&key) {
         st.drawn = Some(key);
         st.settled = 0;
     }
     let preview = st.preview.get_or_insert_with(|| CloudPreview::new(gpu.device));
     if st.settled < SETTLE || st.playing {
-        preview.draw(gpu.device, gpu.queue, layer, sun, &cam, px, st.seconds, 1);
+        preview.draw(gpu.device, gpu.queue, &drawn_layer, sun, &cam, px, st.seconds, 1);
         st.settled += 1;
         crate::perf::keep_drawing("clouds editor");
     }
@@ -362,25 +373,6 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
         Some((id, _)) => dl.add_image(id.texture_id(), origin, max, [0.0, 0.0], [1.0, 1.0], [1.0; 4]),
         None => dl.add_rect(origin, max, theme::INPUT).filled(true).build(),
     }
-    let at = |p: [f32; 3]| cv::project(&cam, p).map(|uv| [origin[0] + uv[0] * size[0], origin[1] + uv[1] * size[1]]);
-    // The ground's grid, faint, in short pieces so a line half behind the
-    // camera still draws its front.
-    let line = |a: [f32; 3], b: [f32; 3], colour: [f32; 4], width: f32, pieces: usize| {
-        for k in 0..pieces {
-            let (s0, s1) = (k as f32 / pieces as f32, (k + 1) as f32 / pieces as f32);
-            let p = |s: f32| [a[0] + (b[0] - a[0]) * s, a[1] + (b[1] - a[1]) * s, a[2] + (b[2] - a[2]) * s];
-            if let (Some(x), Some(y)) = (at(p(s0)), at(p(s1))) {
-                dl.add_line(x, y, colour).thickness(width).build();
-            }
-        }
-    };
-    for (a, b) in cv::grid(&framed) {
-        line(a, b, theme::PIXEL_GRID, 1.0, 16);
-    }
-    let gz = cv::Gizmo::of(layer);
-    for (a, b) in gz.edges() {
-        line(a, b, theme::GUIDE_STRONG, 1.0, 4);
-    }
     let over = if let Some(d) = st.drag {
         Some(d.grab)
     } else if hovered {
@@ -388,25 +380,20 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
     } else {
         None
     };
-    // The wind's arrow from the top's middle to its tip.
-    let top = gz.handle(layer, Grab::Top);
-    let tip = gz.handle(layer, Grab::Wind);
-    if let (Some(a), Some(b)) = (at(top), at(tip)) {
-        let colour = if over == Some(Grab::Wind) { theme::ACCENT } else { theme::HANDLE_WARM };
-        dl.add_line(a, b, colour).thickness(2.0).build();
-        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
-        let l = dx.hypot(dy).max(1e-3);
-        let (ux, uy) = (dx / l, dy / l);
-        let head = 9.0;
-        dl.add_triangle(b, [b[0] - ux * head - uy * head * 0.5, b[1] - uy * head + ux * head * 0.5], [b[0] - ux * head + uy * head * 0.5, b[1] - uy * head - ux * head * 0.5], colour)
-            .filled(true)
-            .build();
-    }
-    for h in [Grab::Top, Grab::Bottom, Grab::Extent, Grab::Stretch] {
-        if let Some(p) = at(gz.handle(layer, h)) {
-            let hot = over == Some(h);
-            dl.add_circle(p, if hot { 7.0 } else { 5.5 }, if hot { theme::ACCENT } else { theme::TEXT }).filled(true).build();
-            dl.add_circle(p, if hot { 7.0 } else { 5.5 }, theme::HANDLE_SHADOW).thickness(1.0).build();
+    // Everything over the picture draws inside its rectangle: the grid
+    // reaches far past it, and the window's draw list would carry it into
+    // the panes around.
+    {
+        let _clip = dl.push_clip_rect(origin, max, true);
+        for prim in cv::overlay(&cam, &framed, layer, origin, size, over) {
+            match prim {
+                Prim::Line { a, b, ink, width } => dl.add_line(a, b, ink_colour(ink)).thickness(width).build(),
+                Prim::Disc { at, radius, ink } => {
+                    dl.add_circle(at, radius, ink_colour(ink)).filled(true).build();
+                    dl.add_circle(at, radius, theme::HANDLE_SHADOW).thickness(1.0).build();
+                }
+                Prim::Head { tip, back, ink } => dl.add_triangle(tip, back[0], back[1], ink_colour(ink)).filled(true).build(),
+            }
         }
     }
     drop(dl);
@@ -443,6 +430,17 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
         st.orbit = st.orbit.zoomed(wheel);
     }
     over
+}
+
+/// The colour a drawn piece takes.
+fn ink_colour(ink: Ink) -> [f32; 4] {
+    match ink {
+        Ink::Grid => theme::PIXEL_GRID,
+        Ink::Edge => theme::GUIDE_STRONG,
+        Ink::Wind(true) | Ink::Handle(true) => theme::ACCENT,
+        Ink::Wind(false) => theme::HANDLE_WARM,
+        Ink::Handle(false) => theme::TEXT,
+    }
 }
 
 /// The words of an undo step a grab makes.
