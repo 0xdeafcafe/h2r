@@ -117,21 +117,7 @@ pub(super) fn maps_popup(
     gpu: &mut Gpu<'_>,
     at: [f32; 2],
 ) {
-    if !ui.is_popup_open(MAPS_POPUP) {
-        return;
-    }
-    let h = ui.main_viewport().work_size()[1] * 0.8;
-    controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(240.0)]);
-    controls::next_popup_at(at, ui);
-    let picked = {
-        let style = theme::popup_style(ui);
-        let popup = ui.begin_popup(MAPS_POPUP);
-        drop(style);
-        let Some(_popup) = popup else {
-            return;
-        };
-        picker_body(ui, app, state, pictures, gpu)
-    };
+    let picked = popup_at(ui, MAPS_POPUP, at, || picker_body(ui, app, state, pictures, gpu, Use::Open));
     match picked {
         Some(Pick::Content) => {
             app.dispatch(crate::app::Action::CloseDoc(crate::app::Doc::Map));
@@ -151,7 +137,58 @@ pub(super) fn maps_popup(
             app.dispatch(open_action(open));
         }
         Some(Pick::Import(id)) => app.dispatch(crate::app::Action::InstallContent(id)),
-        None => {}
+        // Only the scene use returns a scene.
+        Some(Pick::Scene(_)) | None => {}
+    }
+}
+
+/// What the picker is for.
+#[derive(Clone, Copy)]
+pub(super) enum Use<'a> {
+    /// Open the level in the editor.
+    Open,
+    /// Choose a VR test scene (`ui::play::vr_scene`): the host game's levels
+    /// only, the stage in place of Close level, `chosen` marked (`None` is
+    /// the content stage).
+    Scene { chosen: Option<&'a str> },
+}
+
+/// The popup `id` at `at`, sized as the picker is, with `body` in it. The
+/// pick `body` returns, when it returns one.
+fn popup_at(ui: &Ui, id: &str, at: [f32; 2], body: impl FnOnce() -> Option<Pick>) -> Option<Pick> {
+    if !ui.is_popup_open(id) {
+        return None;
+    }
+    let h = ui.main_viewport().work_size()[1] * 0.8;
+    controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(240.0)]);
+    controls::next_popup_at(at, ui);
+    let style = theme::popup_style(ui);
+    let popup = ui.begin_popup(id);
+    drop(style);
+    let _popup = popup?;
+    body()
+}
+
+/// The popup the VR workspace's scene picker opens (`ui::play::vr_scene`).
+pub(super) const SCENE_POPUP: &str = "##vr-scene-picker";
+
+/// The VR scene picker, the Maps picker's own component in its scene use:
+/// `Some(Some(stem))` when a level is picked, `Some(None)` for the content
+/// stage. It opens at `at`, under the scene button.
+pub(super) fn scene_popup(
+    ui: &Ui,
+    app: &App,
+    state: &mut LevelPicker,
+    pictures: &mut MapListUi,
+    gpu: &mut Gpu<'_>,
+    at: [f32; 2],
+    chosen: Option<&str>,
+) -> Option<Option<String>> {
+    let picked = popup_at(ui, SCENE_POPUP, at, || picker_body(ui, app, state, pictures, gpu, Use::Scene { chosen }));
+    match picked {
+        Some(Pick::Scene(stem)) => Some(Some(stem)),
+        Some(Pick::Content) => Some(None),
+        _ => None,
     }
 }
 
@@ -174,10 +211,13 @@ enum Pick {
     Import(String),
     /// A package under `<data>/maps`, by its key.
     Package(String),
+    /// A level's file stem, in the scene use.
+    Scene(String),
 }
 
 /// The picker's search, tabs and cards in the open popup.
-fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
+fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapListUi, gpu: &mut Gpu<'_>, usage: Use<'_>) -> Option<Pick> {
+    let scene = matches!(usage, Use::Scene { .. });
     let here = app.loaded_map().map(str::to_owned);
     let h1 = app.loaded_halo1();
     let mut pick = None;
@@ -189,7 +229,11 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     theme::search(ui, "here-search", "Search levels", &mut state.query, 220.0);
     let entered = ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Enter);
     let query = state.query.trim().to_lowercase();
-    let catalog = app.level_catalog(&query);
+    let mut catalog = app.level_catalog(&query);
+    if scene {
+        // The test runs the host game's levels.
+        catalog.tabs.retain(|t| t.key == level_sources::host::GAME);
+    }
     // The open level's game is the tab to start on, else the first.
     let current = catalog
         .tabs
@@ -207,7 +251,14 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
             state.tab = Some(catalog.tabs[i].key.clone());
         }
     }
-    if here.is_some() || h1.is_some() {
+    if let Use::Scene { chosen } = usage {
+        let stage = "Content stage";
+        ui.same_line_with_pos(full - controls::button_width(ui, stage) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
+        if controls::ghost(ui, stage, "vr-scene-stage") {
+            pick = Some(Pick::Content);
+        }
+        ui.set_item_tooltip(if chosen.is_none() { "In use: a flat stage with nothing but the content" } else { "A flat stage with nothing but the content" });
+    } else if here.is_some() || h1.is_some() {
         let close = "Close level";
         ui.same_line_with_pos(full - controls::button_width(ui, close) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
         if controls::ghost(ui, close, "here-repository") {
@@ -232,18 +283,32 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([theme::MAP_CARD_GAP, theme::MAP_CARD_GAP]));
     let mut first = None;
     for group in &tab.groups {
+        // A scene is a level: a source to import is not one.
+        // The menu and shared maps are no place to test either.
+        let entries: Vec<&Entry<'_>> = group
+            .entries
+            .iter()
+            .filter(|e| !scene || (matches!(e.what, What::Open(_)) && e.mode != level_sources::Mode::Shared))
+            .collect();
+        if entries.is_empty() {
+            continue;
+        }
         theme::menu_group(ui, &group.label, width);
         let mut column = 0;
-        for e in &group.entries {
+        for e in entries {
             if column > 0 {
                 ui.same_line();
             }
             column = (column + 1) % columns;
-            if let Some(p) = card(ui, e, pictures, gpu) {
+            let current = match usage {
+                Use::Open => e.current,
+                Use::Scene { chosen } => chosen.is_some_and(|c| c.eq_ignore_ascii_case(&e.stem)),
+            };
+            if let Some(p) = card(ui, e, current, scene, pictures, gpu) {
                 pick = Some(p);
             }
             if first.is_none() {
-                first = entry_pick(e);
+                first = entry_pick(e, scene);
             }
         }
     }
@@ -271,7 +336,10 @@ pub(super) fn entry_glyph(e: &Entry<'_>) -> (&'static str, [f32; 4]) {
 }
 
 /// What a click on `e` asks for.
-fn entry_pick(e: &Entry<'_>) -> Option<Pick> {
+fn entry_pick(e: &Entry<'_>, scene: bool) -> Option<Pick> {
+    if scene {
+        return matches!(e.what, What::Open(_)).then(|| Pick::Scene(e.stem.clone()));
+    }
     match &e.what {
         What::Open(_) if e.current => Some(Pick::Back),
         What::Open(open) => Some(Pick::Level(open.clone())),
@@ -282,7 +350,7 @@ fn entry_pick(e: &Entry<'_>) -> Option<Pick> {
 }
 
 /// One card of the grid; what a click on it asks for.
-fn card(ui: &Ui, e: &Entry<'_>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
+fn card(ui: &Ui, e: &Entry<'_>, current: bool, scene: bool, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
     let picture = e.picture.and_then(|pic| {
         let texture = pictures.picture(gpu, &format!("level-picker-{}", e.id), pic)?;
         Some((texture, crop(pic.width, pic.height)))
@@ -295,7 +363,7 @@ fn card(ui: &Ui, e: &Entry<'_>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> 
         glyph: (glyph, tint),
         title: &e.title,
         line: &e.line,
-        current: e.current,
+        current,
     };
     let clicked = theme::map_card(ui, &format!("{}###{}", e.title, e.id), &look);
     let tip = match &e.what {
@@ -305,7 +373,7 @@ fn card(ui: &Ui, e: &Entry<'_>, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> 
     if let Some(tip) = tip {
         ui.set_item_tooltip(controls::tooltip(&tip));
     }
-    if clicked { entry_pick(e) } else { None }
+    if clicked { entry_pick(e, scene) } else { None }
 }
 
 /// The UVs that crop a `w` by `h` picture to the card's thumbnail,
