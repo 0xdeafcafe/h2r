@@ -151,13 +151,18 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let here_w = if repository(app) {
         (main.size[0] * 0.28).clamp(260.0, 440.0).round()
     } else {
-        // The class of what is in front sets the share, then the floors:
-        // the Bench at least 360, Here at least 260 or none.
+        use crate::app::bench_share;
         let total = main.size[0] - PANE_GAP;
-        let width = crate::app::bench_share::widths(total, crate::app::bench_share::split(app).percent()).0;
+        let (width, _) = bench_share::widths(total, bench_share::split(app).percent());
         if level_panel::visible(app) {
             // Keep the map next to its editor even on the narrow split.
-            width.max(crate::app::bench_share::HERE_MIN.min(total * 0.5))
+            let min_here = bench_share::HERE_MIN.min(total * 0.5);
+            let width = width.max(min_here);
+            if app.bench_share.get(bench_share::class(app)).is_none() {
+                width.min((total - level_panel::DEFAULT_WIDTH).max(min_here))
+            } else {
+                width
+            }
         } else {
             width
         }

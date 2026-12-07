@@ -32,10 +32,10 @@ The words, one each across the window and the guide:
  | Go to…    Workspace ▾    Content ▾    Engine ▾                Game ▾       |
  | ascension    Open level ▾                                                 |
  +-------------------------------------+-------------------------------------+
- | World      More ▾  Camera ▾  View ▾ | Scenario   Cinematics   Animations  |
- |                                     | HUD  Game types  Bitmaps Models BSP |
+ | World      More ▾  Camera ▾  View ▾ | Scenario Cine Anim HUD Types  »    |
  |                                     +-------------------------------------+
- |          Scenario viewport          | Level size · BSPs · faces           |
+ |          Scenario viewport          | Overview ▾                          |
+ |                                     | Level size · BSPs · faces           |
  |                                     | Scripts · cinematics                |
  |                                     | Hierarchy                           |
  |                                     |   ▸ Weapons                      12 |
@@ -66,8 +66,12 @@ A divider drag or click, the backtick key and `chain.layout {here}` set the
 share for the class in front. Workspace resets it. The session keeps each
 choice in `"split": {"world": 75, "form": 50, "editor": 20}`.
 
-The Bench keeps 360 pt when both panes fit. The level editor keeps its
-preview beside it at narrow splits. Other editors hide Here below 260 pt.
+The Bench keeps 360 pt when both panes fit. The default level editor column
+takes at least 440 pt when there is room for a 260 pt preview. A divider
+choice uses the normal split and floors.
+
+The level editor keeps its preview beside it at narrow splits. Other
+editors hide Here below 260 pt.
 
 The standalone Textures, UI Screens, HUD and variant editors and the package
 stack use the full work area. The Drawer uses the space above its row when it is open.
@@ -215,18 +219,23 @@ with schema defaults into the selected package and opens its source tab.
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
-The level editor keeps the preview beside all eight tabs. Narrow columns wrap
-the tab labels in the same order. Studio saves the last tab for each level in
-the session. **Inspect** opens additional views of the scenario or placement,
-including the scenario's Scripts and Playtest.
+The level editor keeps the preview beside a single row of editor tabs
+(`ui/frame/level_panel.rs`). Each tab has a coloured type glyph and shows
+the full editor name on hover. **»** opens the tabs that do not fit, in
+order. It carries the blue underline when the active editor is in the
+menu. Studio saves the last tab for each level in the session.
+
+In **Scenario**, the view picker below the tabs starts at **Overview**.
+It opens the additional views available for the scenario, including
+**Playtest** and **Scripts**, or for the selected placement.
 
 | Tab | In the column |
 |---|---|
-| Scenario | Level dimensions, BSP and face totals, script and cinematic counts. Expand a placement kind for instance names, types and teams. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
-| Cinematics | Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
-| Animations | Choose a level animation graph to inspect its clips and edit the pose |
+| Scenario | Level dimensions, BSP and face totals, script and cinematic counts. Expand a placement kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
+| Cine | Cinematics. Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
+| Anim | Animations. Choose a level animation graph to inspect its clips and edit the pose |
 | HUD | The level’s HUD definitions and widgets, preview and property editor |
-| Game types | The level’s start mode, variant library and settings, and the rules script editor |
+| Types | Game types. The level’s start mode, variant library and settings, and the rules script editor |
 | Bitmaps | Filter the level’s bitmap tags by path, read dimensions and format, and hover for a thumbnail. Select an image for its canvas and settings |
 | Models | Level models and render models, placement and reference counts for the selection, preview and editable mesh sections |
 | BSP | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |

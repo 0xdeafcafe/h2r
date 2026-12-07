@@ -1292,11 +1292,12 @@ impl Studio {
                         ui.table_next_row();
                         ui.table_next_column();
                     }
-                    let label = if hierarchy {
-                        crate::app::tag_api::placement_name(scenario, kind, i)
-                            .map_or_else(|| format!("#{i}"), |name| format!("{i}: {name}"))
+                    let columns = hierarchy.then(|| outliner::instance_columns(scenario, kind, i));
+                    let (label, suffix) = if let Some((ty, _)) = &columns {
+                        let (name, suffix) = outliner::instance_name(scenario, kind, i, ty);
+                        (name.to_owned(), suffix)
                     } else {
-                        outliner::label(scenario, kind, i)
+                        (outliner::label(scenario, kind, i), None)
                     };
                     if !hierarchy && let Some(reference) = tag_of(i) {
                         let chip = crate::app::kinds::group_id(reference.group);
@@ -1310,19 +1311,20 @@ impl Studio {
                     // of it) and takes a row of its block, which moves
                     // there, with the reason when it cannot.
                     let mut dropped = None;
-                    if inspector::marked_row(ui, label, issue, |label| {
-                        let name = if hierarchy {
-                            controls::fit_text(ui, &label, ui.content_region_avail()[0])
+                    if inspector::marked_row(ui, label.clone(), issue, |marked| {
+                        let selected = session.is_selected((kind, i));
+                        let clicked = if hierarchy {
+                            outliner::instance_row(
+                                ui, &format!("{kind:?}-{i}"), &marked, suffix.as_deref(),
+                                suffix.is_some() && marked == label, selected,
+                            )
                         } else {
-                            label.clone()
+                            ui.selectable_config(format!("{marked}###{kind:?}-{i}"))
+                                .selected(selected)
+                                .allow_double_click(true)
+                                .build()
                         };
-                        let clicked = ui
-                            .selectable_config(format!("{name}###{kind:?}-{i}"))
-                            .span_all_columns(hierarchy)
-                            .selected(session.is_selected((kind, i)))
-                            .allow_double_click(true)
-                            .build();
-                        if name != label { ui.set_item_tooltip(&label); }
+                        let label = suffix.as_ref().map_or_else(|| marked.clone(), |index| format!("{marked} {index}"));
                         interact::drag_source(ui, &label, || {
                             let all = session.selection();
                             crate::app::interact::Payload::Placements(
@@ -1358,8 +1360,7 @@ impl Studio {
                     if let Some(_p) = ui.begin_popup_context_item() {
                         *place = entry_menu(ui, session, kind, Some(i), actions).or(*place);
                     }
-                    if hierarchy {
-                        let (ty, team) = outliner::instance_columns(scenario, kind, i);
+                    if let Some((ty, team)) = columns {
                         ui.table_next_column();
                         ui.text_disabled(&ty);
                         ui.set_item_tooltip(&ty);
