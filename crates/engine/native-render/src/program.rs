@@ -2632,6 +2632,11 @@ pub(crate) struct Gpu {
     /// that clamp changes them (`None`: the stage keeps `samplers`), made
     /// when the row first draws and never pipelines.
     pub(crate) raised: std::sync::Mutex<HashMap<u16, [Option<wgpu::Sampler>; 4]>>,
+    /// The accumulation groups made ([`ProgramSet::accumulation_group`]),
+    /// by every resource they bind, the newest last: a frame that binds
+    /// what the last did makes none
+    /// (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+    kept: std::sync::Mutex<Vec<(Vec<(u32, KeptBound)>, wgpu::BindGroup)>>,
     stage_views: [Option<wgpu::TextureView>; 4],
     /// Every image of each stage an animated bitmap frame reaches
     /// ([`MaterialProgram::frame_images`]), in image order.
@@ -3008,6 +3013,35 @@ pub(crate) fn uniform_entry(
     }
 }
 
+/// Accumulation groups a material keeps ([`Gpu`]'s `kept`): a view's
+/// target and the other eye's, and one more across a resize.
+const KEPT_GROUPS: usize = 4;
+
+/// One resource a group binds, by identity.
+#[derive(Clone, PartialEq, Eq)]
+enum KeptBound {
+    View(wgpu::TextureView),
+    Sampler(wgpu::Sampler),
+    Buffer(wgpu::Buffer, u64, Option<wgpu::BufferSize>),
+}
+
+/// `entries` by what each binds; `None` when one binds something else
+/// (an array), which is then not kept.
+fn bound_key(entries: &[wgpu::BindGroupEntry<'_>]) -> Option<Vec<(u32, KeptBound)>> {
+    entries
+        .iter()
+        .map(|e| {
+            let bound = match &e.resource {
+                wgpu::BindingResource::TextureView(v) => KeptBound::View((*v).clone()),
+                wgpu::BindingResource::Sampler(s) => KeptBound::Sampler((*s).clone()),
+                wgpu::BindingResource::Buffer(b) => KeptBound::Buffer(b.buffer.clone(), b.offset, b.size),
+                _ => return None,
+            };
+            Some((e.binding, bound))
+        })
+        .collect()
+}
+
 impl Gpu {
     /// The textures this program's stages sample as `want`, with the stage
     /// and its signed channels, appended to `out` unless `out` holds them.
@@ -3158,6 +3192,7 @@ impl Gpu {
             uniforms,
             samplers,
             raised: Default::default(),
+            kept: Default::default(),
             march: fallback,
             stage_views,
             frame_views,
@@ -3217,7 +3252,7 @@ impl Gpu {
         page: Option<&wgpu::TextureView>,
         supplied: &HashMap<usize, wgpu::TextureView>,
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, supplied, [None; 4], None, None)
+        self.textures_with(device, page, supplied, [None; 4], None, None, false)
     }
 
     /// [`Gpu::textures`] with `frames`' views in place of their stages'
@@ -3229,7 +3264,7 @@ impl Gpu {
         page: Option<&wgpu::TextureView>,
         frames: [Option<&wgpu::TextureView>; 4],
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, &HashMap::new(), frames, None, None)
+        self.textures_with(device, page, &HashMap::new(), frames, None, None, false)
     }
 
     /// [`Gpu::textures_supplied`] with `frames`' views at the bitmap
@@ -3241,7 +3276,7 @@ impl Gpu {
         supplied: &HashMap<usize, wgpu::TextureView>,
         frames: [Option<&wgpu::TextureView>; 4],
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, supplied, frames, None, None)
+        self.textures_with(device, page, supplied, frames, None, None, false)
     }
 
     /// Uploads `image` as stage `n` samples it (its signed channels
@@ -3277,7 +3312,7 @@ impl Gpu {
         page: Option<&wgpu::TextureView>,
         direct: Option<&wgpu::TextureView>,
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, &HashMap::new(), [None; 4], direct, None)
+        self.textures_with(device, page, &HashMap::new(), [None; 4], direct, None, false)
     }
 
     /// The texture group of a bundle program
@@ -3289,7 +3324,7 @@ impl Gpu {
         page: Option<&wgpu::TextureView>,
         layers: &crate::bundle_world::BundleLayers,
     ) -> Option<wgpu::BindGroup> {
-        self.textures_with(device, page, &HashMap::new(), [None; 4], None, Some(layers))
+        self.textures_with(device, page, &HashMap::new(), [None; 4], None, Some(layers), false)
     }
 
     fn textures_with(
@@ -3300,6 +3335,7 @@ impl Gpu {
         frames: [Option<&wgpu::TextureView>; 4],
         direct: Option<&wgpu::TextureView>,
         layers: Option<&crate::bundle_world::BundleLayers>,
+        keep: bool,
     ) -> Option<wgpu::BindGroup> {
         let mut views = Vec::new();
         for (n, d) in self.program.dims.iter().enumerate() {
@@ -3356,14 +3392,31 @@ impl Gpu {
         if let Some(cloud) = &cloud {
             entries.extend(cloud.entries(shaders::psh::CLOUD_SHADOW_BINDINGS[0]));
         }
-        Some(gfx::churn::create_bind_group(
+        let key = if keep { bound_key(&entries) } else { None };
+        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(key) = &key
+            && let Some(at) = kept.iter().position(|(k, _)| k == key)
+        {
+            let entry = kept.remove(at);
+            let group = entry.1.clone();
+            kept.push(entry);
+            return Some(group);
+        }
+        let group = gfx::churn::create_bind_group(
             device,
             &wgpu::BindGroupDescriptor {
                 label: Some("native world program textures"),
                 layout: &self.textures_layout,
                 entries: &entries,
             },
-        ))
+        );
+        if let Some(key) = key {
+            if kept.len() >= KEPT_GROUPS {
+                kept.remove(0);
+            }
+            kept.push((key, group.clone()));
+        }
+        Some(group)
     }
 
     /// The frame's vertex and pixel uniforms, written through the submission's
@@ -4404,7 +4457,7 @@ impl ProgramSet {
         let gpu = self.materials.get(&material)?;
         let supplied = gpu.program.texaccum_stages().into_iter().enumerate()
             .filter(|(_, on)| *on).map(|(n, _)| (n, target.clone())).collect();
-        gpu.textures_with(device, page, &supplied, [None; 4], direct, layers)
+        gpu.textures_with(device, page, &supplied, [None; 4], direct, layers, true)
     }
 
     /// The program material `material` draws with, if it has one.

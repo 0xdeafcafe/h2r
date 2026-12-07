@@ -760,7 +760,7 @@ impl DecoratorPass {
                 return Err("decorator pipeline pending");
             }
         }
-        let bound = bind(&t.device, &mut gpu, &self.plan, view, t.color_format, t.depth_format, self.draw)?;
+        let bound = bind(&t.device, &t.queue, &t.uploads, &mut gpu, &self.plan, view, t.color_format, t.depth_format, self.draw)?;
         drop(gpu);
         let viewport = [0.0, 0.0, t.size.0 as f32, t.size.1 as f32];
         // Each instance by its group's sphere, on the GPU; with no camera
