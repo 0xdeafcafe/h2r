@@ -61,8 +61,8 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 |---|---|
 | Level | The document tab names the level and the job tab names the editor. Put the additional scenario and placement views in the Scenario editor's view picker. Put level facts in two caption lines. Follow with Hierarchy, selection Properties and the collapsible Placement tool |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
-| Scalar | Align label, value, and type or unit across rows. Put schema help on a faint **?** and show it on hover. Append known units such as **wu** to the value |
-| Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers |
+| Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
+| Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers. A facing has a dial beside its number |
 | Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available |
 | Block | Thin square outline around the disclosure header and expanded body. Keep element navigation and **Add**, **Insert**, **Duplicate**, **Delete** with the block they affect |
 | Tree state | Neutral label tints distinguish writable and read-only tags. Mark changed tags in text as well. The selected row retains its blue rule |

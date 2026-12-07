@@ -14,6 +14,48 @@ shown while no map is open) opens it, unless the open map has unsaved edits
 target's package and **Open package...** opens a map package in
 `<data>/maps` (scenario-editor.md §5, [maps.md](../../formats/content/maps.md) §8).
 
+### Properties
+
+The selected placement's fields, under **Properties** in the Scenario
+lens and in a placement's Place lens. Every kind draws its rows with one
+set of controls (`ui/props.rs`); the panel is `ui/inspector/placement.rs`,
+its words and titles `app/props.rs`.
+
+```
+ [glyph] Hill 2, corner 3 of 5          < >  [frame] [copy]
+ Blue team · Netgame flags #14
+ Transform
+ ■ Position  wu   |X 12.40 |Y -3.10 |Z 1.25
+   Facing    deg  (dial) 90.0
+   Snap to ground   Face camera
+   Type           [hill] Hill 2 marker      v
+   Team           [■] Blue                  v
+   Corner set     3           3 of 5 flags
+                  Select all 5   Next free: 4
+```
+
+| Part | What it does |
+|---|---|
+| Header | Kind glyph and a readable title: the hill and corner, the teleporter channel with its sender and receiver counts, the team's flag or bomb, the spawn's team, the item and its respawn, else the script name or palette name. The caption gives the team and `<Block> #index`. **<** and **>** step through the kind (one placement selected), wrapping. Frame puts it in view; Copy copies the whole selection |
+| Label column | The field's plain name for this kind (a flag's identifier reads Channel, Territory or Corner set by its type), its unit once (**wu**, **deg**, **s**), the schema help as the label's tooltip. Dim when the value is the map's own; bright with an accent square when edited. Click the square to put back the map's value (one undo step for the whole selection). Placements added in the session have no square |
+| Position | Three axis fields with the axis colour stripe and letter. Drag scrubs at half the nudge step (Shift ×10, Alt ×0.1); double-click types |
+| Rotation | Roll, pitch, yaw as X, Y, Z in degrees, as the viewport's gizmo |
+| Facing | A dial and a number. Dragging the dial snaps to 15° (Shift: free); double-click sets 0 |
+| Value menus | Type, team, palette entry and item open a searchable list (every word must match; Enter takes the first). Flag types list the open game type's types first, then the rest by mode, each with its mode glyph. Team lists swatch and name, Neutral for flags only |
+| Identifier | The group's size beside the value (`k of n flags`), **Select all n** selects the flags sharing its type and identifier, **Next free: n** sets the first identifier no flag of that type uses |
+| Transform commands | **Snap to ground** rests every selected placement on the surface straight below it; **Face camera** turns each to face the camera across the level's plane. One undo step each |
+| Right-click a row | Copy or paste the vector (`x, y, z`), Level it, quick facings (0, 90, 180, -90) and turns by the angular nudge, Snap to ground, Face camera, and **Reset to the map's value** |
+| Mixed | With several selected, a row whose values differ reads **Mixed**; an edit sets every selected placement, one undo step |
+| Area | A hill corner shows **Corner k of n** and **Convert to area** on one line; an area's shape, sizes (wu) and path points use the same rows |
+
+Rows keep their place: a field's row never moves when its value
+changes, and field issues are listed under the row they belong to.
+The agent API covers the same commands: `tool.drop` (Snap to ground),
+`tool.face` (Face camera), `scenario.group` (Select all, Next free) and
+`scenario.get`'s `shipped` (the map's values the reset square restores).
+`headless::frame_shots::the_properties_panel_draws_every_kind_with_one_set_of_controls`
+draws each kind (`11-properties-*.png`).
+
 ### Packages and Halo 1 in the Maps list
 
 The Browser has no list of maps: a map is its scenario tag, and a tag
