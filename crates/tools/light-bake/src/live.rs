@@ -55,9 +55,34 @@ pub struct Inputs<'a> {
     /// The receivers' grid of a page: the retail page's size at the level
     /// the receivers were taken at. `None`: the page is left out.
     pub grid: &'a dyn Fn(u32) -> Option<[u32; 2]>,
+    /// The bundle page's own texels where the receivers' grid is coarser
+    /// than it ([`Fine`]): each page's texels then name the gather of
+    /// their own chart nearest them on the bundle page's grid. `None`, or
+    /// `None` for a page: the page's texels are the receivers' grid.
+    pub fine: Option<&'a dyn Fn(u32) -> Option<Fine>>,
     /// Bright Dynamic's sources (dynamic-live-gi.md, "Bright Dynamic").
     /// `None`: no sky colour, lamp, glow or fill, and every key 1.
     pub dynamic: Option<Dynamic<'a>>,
+}
+
+/// A bundle page's level 0 as [`Inputs::fine`] gives it: its size and
+/// each texel's chart (`receivers::Texel::chart`, row-major), `receivers::NONE`
+/// for a texel no triangle covers.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fine {
+    pub size: [u32; 2],
+    pub charts: Vec<u32>,
+}
+
+impl Fine {
+    /// The page's level 0 from the receivers' mesh (`receivers::raster`).
+    pub fn of(mesh: &crate::receivers::Mesh, page: u32, size: [u32; 2]) -> Self {
+        let r = crate::receivers::raster(mesh, page, size);
+        Self {
+            size,
+            charts: r.texels.iter().map(|t| if t.covered() { t.chart } else { crate::receivers::NONE }).collect(),
+        }
+    }
 }
 
 /// Bright Dynamic's sources, all in page units ("Units" of gpu-lightmaps.md).
@@ -192,7 +217,7 @@ pub fn make(t: &Transport, inputs: &Inputs) -> Result<LiveBounce, String> {
         }
         offsets.push(links.len() as u32);
     }
-    let made = gathers(t, inputs.grid);
+    let made = gathers(t, inputs.grid, inputs.fine);
     // Each placed light's strength, and each surfel's footprints.
     let lamps: Vec<V3> = dynamic.map_or(Vec::new(), |d| {
         d.sources.lights.iter().map(|l| d.lamps.get(l.definition as usize).copied().unwrap_or([0.0; 3])).collect()
@@ -549,8 +574,10 @@ struct Gathers {
 
 /// Every texel receiver's gather ([`gather`]) in compressed rows, and each
 /// page's texels naming them, spread [`GUTTER`] texels past the
-/// receivers, over the rectangle that holds them.
-fn gathers(t: &Transport, grid: &dyn Fn(u32) -> Option<[u32; 2]>) -> Gathers {
+/// receivers, over the rectangle that holds them. A page whose receivers'
+/// grid is coarser than the bundle's page and that `fine` describes is
+/// laid on the bundle page's grid ([`refine`]).
+fn gathers(t: &Transport, grid: &dyn Fn(u32) -> Option<[u32; 2]>, fine: Option<&dyn Fn(u32) -> Option<Fine>>) -> Gathers {
     let mut at: HashMap<(u32, u32, u32), usize> = HashMap::new();
     for (i, r) in t.receivers.iter().enumerate() {
         let At::Texel { page, x, y } = r.at else { continue };
@@ -585,8 +612,14 @@ fn gathers(t: &Transport, grid: &dyn Fn(u32) -> Option<[u32; 2]>) -> Gathers {
     let pages = numbers
         .into_iter()
         .filter_map(|page| {
-            let g = grid(page)?;
-            let held = spread(by_page.remove(&page)?, g);
+            let coarse = grid(page)?;
+            let mut held = spread(by_page.remove(&page)?, coarse, GUTTER);
+            let mut g = coarse;
+            if let Some(f) = fine.and_then(|f| f(page)).filter(|f| f.size != coarse && f.charts.len() == (f.size[0] * f.size[1]) as usize) {
+                let chart = |k: u32| t.receivers[owners[k as usize]].chart;
+                held = refine(&held, coarse, &f, &chart);
+                g = f.size;
+            }
             let x0 = held.keys().map(|k| k.0).min()?;
             let y0 = held.keys().map(|k| k.1).min()?;
             let x1 = held.keys().map(|k| k.0).max()? + 1;
@@ -652,10 +685,61 @@ fn gather(t: &Transport, at: &HashMap<(u32, u32, u32), usize>, page: u32, x: u32
     (words, fold.word(members))
 }
 
-/// `held` with each texel within [`GUTTER`] of one taking the nearest's
+/// `held` laid on the bundle page's own grid (`fine`), from a coarser
+/// receivers' grid `coarse` (a BSP over the transport's receiver cap takes
+/// its receivers at page level 1). Each covered texel of the page takes
+/// the gather of its own chart whose grid texel's centre is nearest its
+/// own, of the 4 by 4 grid texels about it; one with none, and the gutter,
+/// take the nearest's on the page's grid ([`spread`]).
+///
+/// The receive pass blends a texel's grid texels bilinearly without
+/// knowing their charts (`Page::grid_taps`): on a coarse grid a texel at a
+/// chart's edge read the gathers of whatever chart lay beside it in the
+/// atlas, which is no neighbour in the world, and drew a line of other
+/// light along every chart edge (lab audit 02, 07, 11: Coagulation's
+/// terrain, whose charts end at its triangles' edges). On the page's own
+/// grid each texel reads its own gather alone.
+fn refine(held: &HashMap<(u32, u32), u32>, coarse: [u32; 2], fine: &Fine, chart: &dyn Fn(u32) -> u32) -> HashMap<(u32, u32), u32> {
+    let [w, h] = fine.size;
+    let at = |v: u32, n: u32, gn: u32| (v as f32 + 0.5) * gn as f32 / n.max(1) as f32 - 0.5;
+    let mut out: HashMap<(u32, u32), u32> = HashMap::new();
+    for y in 0..h {
+        for x in 0..w {
+            let c = fine.charts[(y * w + x) as usize];
+            if c == crate::receivers::NONE {
+                continue;
+            }
+            let (fx, fy) = (at(x, w, coarse[0]), at(y, h, coarse[1]));
+            let (x0, y0) = (fx.floor() as i64, fy.floor() as i64);
+            let mut best: Option<(f32, u32)> = None;
+            for gy in y0 - 1..=y0 + 2 {
+                for gx in x0 - 1..=x0 + 2 {
+                    if gx < 0 || gy < 0 {
+                        continue;
+                    }
+                    let Some(&g) = held.get(&(gx as u32, gy as u32)) else { continue };
+                    if chart(g) != c {
+                        continue;
+                    }
+                    let d = (gx as f32 - fx).powi(2) + (gy as f32 - fy).powi(2);
+                    if best.is_none_or(|(b, _)| d < b) {
+                        best = Some((d, g));
+                    }
+                }
+            }
+            if let Some((_, g)) = best {
+                out.insert((x, y), g);
+            }
+        }
+    }
+    let scale = w.div_ceil(coarse[0].max(1)).max(h.div_ceil(coarse[1].max(1))).max(1);
+    spread(out, fine.size, GUTTER * scale)
+}
+
+/// `held` with each texel within `rings` of one taking the nearest's
 /// gather, ring by ring, the lowest `(y, x)` first among equals.
-fn spread(mut held: HashMap<(u32, u32), u32>, grid: [u32; 2]) -> HashMap<(u32, u32), u32> {
-    for _ in 0..GUTTER {
+fn spread(mut held: HashMap<(u32, u32), u32>, grid: [u32; 2], rings: u32) -> HashMap<(u32, u32), u32> {
+    for _ in 0..rings {
         let mut add: HashMap<(u32, u32), u32> = HashMap::new();
         let mut keys: Vec<(u32, u32)> = held.keys().copied().collect();
         keys.sort_unstable_by_key(|&(x, y)| (y, x));
@@ -674,6 +758,63 @@ fn spread(mut held: HashMap<(u32, u32), u32>, grid: [u32; 2]) -> HashMap<(u32, u
         held.extend(add);
     }
     held
+}
+
+#[cfg(test)]
+mod refine_tests {
+    use super::*;
+
+    /// Two charts side by side in the atlas, unrelated in the world: chart
+    /// 7 at page texels 0..4 and chart 9 at 4..8 of an 8 by 2 page whose
+    /// receivers are its level 1 (4 by 1). Every texel names a gather of
+    /// its own chart, so the receive pass, which reads a texel's own
+    /// grid texel alone on the page's grid, never draws chart 9's light on
+    /// chart 7 (the lines along Coagulation's chart edges, lab audit 11).
+    #[test]
+    fn a_coarse_grid_laid_on_the_page_keeps_each_texel_in_its_chart() {
+        let coarse = [4u32, 1u32];
+        // Gathers 0, 1 of chart 7 at grid x 0, 1; 2, 3 of chart 9 at 2, 3.
+        let held: HashMap<(u32, u32), u32> = (0..4).map(|x| ((x, 0), x)).collect();
+        let chart = |g: u32| if g < 2 { 7 } else { 9 };
+        let fine = Fine {
+            size: [8, 2],
+            charts: (0..16).map(|i| if i % 8 < 4 { 7 } else { 9 }).collect(),
+        };
+        let out = refine(&held, coarse, &fine, &chart);
+        for y in 0..2 {
+            for x in 0..8 {
+                let g = out[&(x, y)];
+                assert_eq!(chart(g), fine.charts[(y * 8 + x) as usize], "({x}, {y}) took gather {g}");
+            }
+        }
+        // Texel 3 (chart 7, beside chart 9 in the atlas): grid x 1, not 2.
+        assert_eq!(out[&(3, 0)], 1);
+        assert_eq!(out[&(4, 0)], 2);
+        // On the page's own grid a texel's taps are its own grid texel.
+        let texels = (0..16).map(|i| out[&(i % 8, i / 8)]).collect();
+        let page = Page { page: 0, grid: fine.size, crop: [0, 0, 8, 2], texels };
+        assert_eq!(page.grid_taps(3, 0, fine.size), Some(vec![(1, 1.0)]));
+        // On the coarse grid the same texel read chart 9's gather too.
+        let old = Page { page: 0, grid: coarse, crop: [0, 0, 4, 1], texels: vec![0, 1, 2, 3] };
+        let taps = old.grid_taps(3, 0, fine.size).unwrap();
+        assert!(taps.iter().any(|&(g, w)| chart(g) == 9 && w > 0.0), "{taps:?}");
+    }
+
+    /// A covered texel with no gather of its chart near it, and the gutter
+    /// about the page's charts, take the nearest texel's.
+    #[test]
+    fn the_page_grid_fills_its_gaps_and_gutter() {
+        let held: HashMap<(u32, u32), u32> = [((0, 0), 0u32)].into_iter().collect();
+        let fine = Fine {
+            size: [6, 2],
+            charts: vec![1, 1, 2, crate::receivers::NONE, crate::receivers::NONE, crate::receivers::NONE, 1, 1, 2, 9, 9, 9],
+        };
+        let out = refine(&held, [3, 1], &fine, &|_| 1);
+        // Chart 2 has no gather: it takes its neighbour's; the gutter too.
+        assert_eq!(out.get(&(2, 0)), Some(&0));
+        assert_eq!(out.get(&(3, 0)), Some(&0));
+        assert!((0..6).all(|x| out.contains_key(&(x, 1))));
+    }
 }
 
 #[cfg(test)]

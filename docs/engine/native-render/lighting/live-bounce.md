@@ -116,8 +116,15 @@ bundle's `ambient` view in its layers; `cs_receive` writes the cropped
 rectangle through a staging buffer. Each bundle texel blends the
 gathers of the four grid texels about its centre, bilinear
 (`Page::grid_taps`, the shader's `gather_at` and `texel_light`): on a grid
-the page's size that is its own grid texel alone, on a level-1 grid a
-ramp, never a 2 by 2 step. A tap with no gather drops out and the rest
+the page's size that is its own grid texel alone.
+
+**A level-1 grid.** The writer lays a
+level-1 grid's gathers on the page's own size first (`live::refine`):
+each covered texel takes the gather of the nearest coarse texel of its
+own chart among the 4 by 4 about it, and the gutter is spread from them.
+Blended across charts, a coarse texel's gather crossed an atlas seam and
+drew a bright or dark line along terrain triangle edges (Coagulation's
+receivers are at level 1). A tap with no gather drops out and the rest
 carry the whole.
 
 One storage buffer holds the gathers' rows, their words

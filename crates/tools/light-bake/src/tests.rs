@@ -544,11 +544,11 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
     assert!(cache::read(&bytes[..bytes.len() - 1]).is_err());
 }
 
-/// Version 15's trace leaves the smooth surface over the facets, so a
-/// cache before it (13 and 14 among them) is refused and traced again.
-/// Version 15 reads back whole.
+/// Version 16's trace leaves the facets again (15's left the smooth
+/// surface over them), so a cache before it (13 to 15 among them) is
+/// refused and traced again. Version 16 reads back whole.
 #[test]
-fn a_cache_before_the_smooth_surface_trace_is_traced_again() {
+fn a_cache_before_the_facet_trace_is_traced_again() {
     let (_, _, a) = courtyard();
     let key = cache::Key {
         map: "invented".into(),
@@ -564,14 +564,14 @@ fn a_cache_before_the_smooth_surface_trace_is_traced_again() {
         lights: vec![[3.0; 3]],
         ..cache::Baseline::default()
     };
-    assert_eq!((cache::VERSION, cache::TRACE_SINCE), (15, 15));
-    let v15 = cache::write(&key, &a, &base);
-    let (k, t, fit) = cache::read(&v15).expect("version 15 reads");
+    assert_eq!((cache::VERSION, cache::TRACE_SINCE), (16, 16));
+    let v16 = cache::write(&key, &a, &base);
+    let (k, t, fit) = cache::read(&v16).expect("version 16 reads");
     assert_eq!((k, t, fit), (key, a, Some(base)));
-    assert!(cache::read(&v15[..v15.len() - 4]).is_err(), "version 15 needs its lights");
-    assert!(cache::read(&[&v15[..], &[0; 4]].concat()).is_err(), "trailing bytes");
-    for old in [8u32, 9, 11, 12, 13, 14] {
-        let mut v = v15.clone();
+    assert!(cache::read(&v16[..v16.len() - 4]).is_err(), "version 16 needs its lights");
+    assert!(cache::read(&[&v16[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    for old in [8u32, 9, 11, 12, 13, 14, 15] {
+        let mut v = v16.clone();
         v[4..8].copy_from_slice(&old.to_le_bytes());
         assert!(cache::read(&v).unwrap_err().to_string().contains("bake it again"), "version {old}");
     }

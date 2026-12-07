@@ -276,6 +276,10 @@ pub(super) fn load(
         let (Some(normal), Some(geometric)) = (unit(r.normal), unit(r.geometric)) else {
             continue;
         };
+        // Held within `receivers::SMOOTH_LEAN` of the facet, as the bake's
+        // texels are: a normal smoothed across a fold lights a triangle
+        // from where it cannot see.
+        let normal = super::receivers::settle_normal(normal, geometric);
         let Some(cluster) = cluster_at(r.position, geometric) else {
             outside += 1;
             continue;

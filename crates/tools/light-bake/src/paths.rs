@@ -232,7 +232,8 @@ pub fn sample(
     let k = (s.next() * receivers::FOOTPRINT as f32) as usize % receivers::FOOTPRINT;
     let f = frame_of(texel);
     let dir = cosine(u, v);
-    let from = receivers::footprint_at(mesh, page, x, y, k);
+    // Every first ray leaves above the facet (`above`): from the facet.
+    let from = receivers::facet_point(mesh, page, x, y, k);
     let flat = plane_normal(texel);
     let o = crate::offset(from, flat, LIFT);
     let mut buried = false;

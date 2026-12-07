@@ -59,8 +59,12 @@ back face stays a leak.
   no material, so a leaf's texel gathers its front hemisphere and the arm
   lights it about its own normal. Halo 2's shaders carry no translucency
   for the bake to read.
-- A sun or hard ray whose first hit is a card's back face nearer than a
-  texel is void, as a solid's is (`sun::visibility_pages`).
+- A sun or hard ray whose first hit is a card's back face shades the
+  texel, near or far: a card has no inside, so the hit is neither void
+  nor contact, and the receivers' push-out does not move a centre out of
+  it (`gpu::Tracer::trace_two_sided`, used by `sun::visibility_pages`,
+  the shade layer and `receivers::resolve_traced`). A solid's back face
+  nearer than a texel stays void.
 - `BAKE_VERSION` 15 and transport cache version 13 (`cache::TRACE_SINCE`)
   carry this: every bundle bakes again and every transport is traced
   again.
@@ -71,6 +75,7 @@ back face stays a leak.
 |---|---|
 | a sun through a card with a checkerboard mask lights a checkerboard on the floor, on the GPU and on the CPU; a card whose mask is clear everywhere, or of an empty material, casts no shadow | `sun::tests::a_checkerboard_card_casts_a_checkerboard_of_sun`, `sun::tests::a_clear_card_casts_no_shadow` |
 | a path ray passes a card's clear texel to the sky; one that meets a card's back face is lit there and not buried; a solid's back face is | `paths::tests::a_path_passes_a_cards_clear_texel`, `paths::tests::a_cards_back_face_is_lit_not_buried` |
+| a card lying just over the floor, its back to it, shades the squares it covers, not void, so they take no lit neighbour's sun | `sun::tests::a_card_back_face_beside_a_texel_shades_it` |
 | a P8Bump cutout takes its alpha from the scene palette; without it, it is named; a mask's grid is its image's texels over its repeats | cli `solver::scene::mask::tests` |
 | the scene palette is read only behind the retail start-up call | `tags::lighting_tests::the_scene_palette_is_read_only_behind_the_retail_setup_call` |
 | the GPU's walks agree with the CPU's on invented rooms with grates and leaves | `gpu::tests::a_million_rays_hit_on_the_gpu_what_the_bvh_hits` |

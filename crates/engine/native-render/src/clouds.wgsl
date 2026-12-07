@@ -2,9 +2,11 @@
 // of volumetric cloud over the scene's colour, appended to
 // `clouds_noise.wgsl`. Four passes:
 //
-//   fs_march      quarter of the pixels (half width, half height): each
-//                 texel marches the view ray through the layer's slab, to
-//                 the farthest surface of its 2x2 footprint, and writes
+//   fs_march      one history texel of each 2x2 a frame (`march_phase`, a
+//                 Bayer order over four frames): a sixteenth of the pixels
+//                 at the default half-size history. Each marched texel
+//                 casts the view ray through the layer's slab, to the
+//                 farthest surface of its footprint, and writes
 //                 the cloud's colour (its light through the exposure,
 //                 capped by the painted sky behind it, its luma squeezed
 //                 towards the middle tone, blended to the painted tones by
@@ -22,12 +24,16 @@
 //                 the direction from the map's origin and stood up the
 //                 slab (`paint_at`, `painted_cloud`), marched in
 //                 PAINT_STEPS jittered steps (`march_painted`).
-//   fs_resolve    the same size: the march blended with last frame's
-//                 result reprojected through its camera, clamped to the
-//                 march's 3x3 neighbourhood in YCoCg. Writes the history.
-//   fs_shafts     the same size: the sun's shafts, a radial blur of the
-//                 clear sky round the sun towards the sun's place on the
-//                 screen (one channel).
+//   fs_resolve    the history's size: last frame's result reprojected
+//                 through its camera, clamped to the march's 3x3
+//                 neighbourhood in YCoCg; a texel marched this frame takes
+//                 its own march at the history weight, the rest the march
+//                 upsampled at a quarter of that. Writes the history.
+//   fs_shaft_source, fs_shafts  the march's size (a quarter of the
+//                 history): the sun's shafts, a radial blur of the clear
+//                 sky round the sun towards the sun's place on the screen
+//                 (one channel). Not drawn where Dynamic's froxel grid drew
+//                 the view: its sun term is the shafts there.
 //   fs_composite  full size, over the scene: the history upsampled, and
 //                 zero where the pixel's surface is in front of the cloud,
 //                 its opacity carved by the painting's full-resolution
@@ -1432,10 +1438,29 @@ fn march(px: vec2f, stored: f32) -> Marched {
     return Marched(vec4f(rgb, layer.colour.a * (1.0 - ci.alpha)), front);
 }
 
+// The history texel of each 2x2 this frame marches: (0,0), (1,1), (1,0),
+// (0,1) over four frames, the same in both eyes (the frame is the eye
+// draw's, `Clock`).
+fn march_phase() -> vec2i {
+    let f = u32(cp.depth.w) % 4u;
+    return vec2i(i32(f == 1u || f == 2u), i32(f == 1u || f == 3u));
+}
+
+// A history texel's place in the march target's texels (its marched
+// texel's centre is that texel's centre), from its history coordinate `h`.
+fn sparse_of(h: vec2f) -> vec2f {
+    return (h + 1.0 - vec2f(march_phase())) * 0.5;
+}
+
 @fragment
 fn fs_march(@builtin(position) pos: vec4f) -> Marched {
     let k = i32(cp.march.x);
-    let origin = vec2i(floor(pos.xy)) * k;
+    // This frame's texel of the 2x2 of history texels the march texel holds.
+    let h = vec2i(floor(pos.xy)) * 2 + march_phase();
+    if any(h >= vec2i(cp.sizes.xy)) {
+        return nothing();
+    }
+    let origin = h * k;
     let centre = vec2f(origin) + 0.5 * cp.march.x;
     if centre.x < cp.rect.x || centre.y < cp.rect.y || centre.x > cp.rect.x + cp.rect.z || centre.y > cp.rect.y + cp.rect.w {
         return nothing();
@@ -1468,18 +1493,24 @@ fn rgb_of(y: vec3f) -> vec3f {
 @fragment
 fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let q = vec2i(floor(pos.xy));
-    let current = textureLoad(tex_a, q, 0);
+    // `tex_a` is the march: one texel of each 2x2 of the history.
+    let dims = vec2i(textureDimensions(tex_a));
+    let last = dims - 1;
+    let s = sparse_of(vec2f(q));
+    let m = clamp(vec2i(floor(s)), vec2i(0), last);
+    let fresh = all(q == m * 2 + march_phase());
+    let up = textureSampleLevel(tex_a, edge_smp, s / vec2f(dims), 0.0);
+    let current = select(up, textureLoad(tex_a, m, 0), fresh);
     if cp.wind.w < 0.5 {
         return current;
     }
-    let last = vec2i(textureDimensions(tex_a)) - 1;
     let here = vec4f(ycocg(current.rgb), current.a);
     var lo = here;
     var hi = here;
     for (var j = -1; j <= 1; j++) {
         for (var i = -1; i <= 1; i++) {
-            let s = textureLoad(tex_a, clamp(q + vec2i(i, j), vec2i(0), last), 0);
-            let y = vec4f(ycocg(s.rgb), s.a);
+            let n = textureLoad(tex_a, clamp(m + vec2i(i, j), vec2i(0), last), 0);
+            let y = vec4f(ycocg(n.rgb), n.a);
             lo = min(lo, y);
             hi = max(hi, y);
         }
@@ -1488,7 +1519,7 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     // last frame's screen.
     let d = ray_at(vec2f(q * i32(cp.march.x)) + 0.5 * cp.march.x);
     let reach = cp.depth.z / length(d);
-    let world = cp.eye.xyz + d * min(textureLoad(dist_tex, q, 0).r, reach);
+    let world = cp.eye.xyz + d * min(textureLoad(dist_tex, m, 0).r, reach);
     let clip = cp.prev * vec4f(world, 1.0);
     if clip.w <= 1e-4 {
         return current;
@@ -1502,52 +1533,100 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let h = textureSampleLevel(tex_b, edge_smp, uv, 0.0);
     let held = clamp(vec4f(ycocg(h.rgb), h.a), lo, hi);
     let previous = vec4f(max(rgb_of(held.xyz), vec3f(0.0)), held.w);
-    return mix(previous, current, cp.wind.z);
+    // A texel marched this frame takes its march at the history weight
+    // (`cp.wind.z`); the rest the march upsampled at a quarter of it, so the
+    // history follows the cloud between a texel's marches.
+    return mix(previous, current, select(0.25 * cp.wind.z, cp.wind.z, fresh));
 }
 
 // ---------------------------------------------------------------- shafts
 
-// The sun's shafts at a march texel (Mitchell, "Volumetric light
-// scattering as a post-process", GPU Gems 3): the clear sky round the sun
-// (the resolved transmittance over sky texels, brightest at the sun)
-// blurred along the line to the sun's place on the screen, so the gaps of
-// a deck and the notches of a ridge throw rays of light. `tex_a` is the
-// resolved history. None when the sun is behind the eye or below the
-// horizon, or the item's `shafts` is 0. The sun is `to_sun`'s.
-@fragment
-fn fs_shafts(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-    let q = vec2i(floor(pos.xy));
-    let px = vec2f(q) * cp.march.x + 0.5 * cp.march.x;
+// Where the sun's shafts are on the screen, from the march texel's centre
+// toward the sun: the fade, the step between taps and the first tap. A
+// zero fade: none.
+struct ShaftLine {
+    fade: f32,
+    sun_dir: vec3f,
+    sun_px: vec2f,
+}
+
+fn shaft_line() -> ShaftLine {
     let forward = cp.ray0.xyz / max(length(cp.ray0.xyz), 1e-6);
     let sun_dir = to_sun();
     let facing = dot(sun_dir, forward);
     let fade = smoothstep(0.1, 0.5, facing) * smoothstep(-0.02, 0.06, sun_dir.z) * cp.extra.x;
     if fade <= 0.0 {
-        return vec4f(0.0);
+        return ShaftLine(0.0, sun_dir, vec2f(0.0));
     }
     // The sun's place: its direction scaled to a unit component along
     // forward, less the centre ray, in ndc along the per-ndc rays.
     let s = sun_dir / facing - cp.ray0.xyz;
     let ndc = vec2f(dot(s, cp.ray_x.xyz) / dot(cp.ray_x.xyz, cp.ray_x.xyz), dot(s, cp.ray_y.xyz) / dot(cp.ray_y.xyz, cp.ray_y.xyz));
     let sun_px = vec2f(cp.rect.x + (ndc.x * 0.5 + 0.5) * cp.rect.z, cp.rect.y + (0.5 - ndc.y * 0.5) * cp.rect.w);
-    let step = (sun_px - px) * (SHAFT_SPAN / f32(SHAFT_TAPS));
+    return ShaftLine(fade, sun_dir, sun_px);
+}
+
+// The shafts' source at a march texel, once (into the march's colour,
+// free after the resolve): the clear sky (the resolved transmittance) by
+// the share of the texel's scene pixels that are sky, by the glow round
+// the sun. The shafts' taps read it filtered, one fetch each, rather than
+// the history, a full-resolution depth and the glow at every tap
+// (docs/engine/native-render/post/clouds.md, "Shafts").
+@fragment
+fn fs_shaft_source(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let line = shaft_line();
+    if line.fade <= 0.0 {
+        return vec4f(0.0);
+    }
+    // A texel of the march's size spans 2x2 history texels.
+    let q = vec2i(floor(pos.xy));
+    let k = cp.march.x;
+    let px = (vec2f(q) * 2.0 + 1.0) * k;
+    let clear = textureSampleLevel(tex_a, edge_smp, px / (k * cp.sizes.xy), 0.0).a;
     let last = vec2i(textureDimensions(scene_depth)) - 1;
+    var open = 0.0;
+    for (var j = 0; j < 2; j++) {
+        for (var i = 0; i < 2; i++) {
+            let at = vec2i((vec2f(q * 2 + vec2i(i, j)) + 0.5) * k);
+            open += select(0.0, 1.0, textureLoad(scene_depth, min(at, last), 0) >= cp.depth.y);
+        }
+    }
+    open *= 0.25;
+    let glow = pow(max(dot(normalize(ray_at(px)), line.sun_dir), 0.0), SHAFT_FOCUS);
+    return vec4f(clear * open * glow, 0.0, 0.0, 0.0);
+}
+
+// The sun's shafts at a march texel (Mitchell, "Volumetric light
+// scattering as a post-process", GPU Gems 3): the clear sky round the sun
+// (the resolved transmittance over sky texels, brightest at the sun)
+// blurred along the line to the sun's place on the screen, so the gaps of
+// a deck and the notches of a ridge throw rays of light. `shaft_tex` is
+// the source (`fs_shaft_source`: clear sky by sky pixels by glow). None
+// when the sun is behind the eye or below the horizon, or the item's
+// `shafts` is 0. The sun is `to_sun`'s.
+@fragment
+fn fs_shafts(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let line = shaft_line();
+    if line.fade <= 0.0 {
+        return vec4f(0.0);
+    }
+    // The march's size: a texel spans 2x2 history texels.
+    let q = vec2i(floor(pos.xy));
+    let px = (vec2f(q) * 2.0 + 1.0) * cp.march.x;
+    let step = (line.sun_px - px) * (SHAFT_SPAN / f32(SHAFT_TAPS));
     let lo = cp.rect.xy;
     let hi = cp.rect.xy + cp.rect.zw - 1.0;
+    let to_uv = 1.0 / (2.0 * cp.march.x * vec2f(textureDimensions(shaft_tex)));
     // A fixed dither of the first tap: no banding, and nothing to flicker.
     var at = px + step * direction_hash(normalize(ray_at(px)), 11u);
     var sum = 0.0;
     var weight = 1.0;
     for (var i = 0; i < SHAFT_TAPS; i++) {
-        let p = clamp(at, lo, hi);
-        let clear = textureSampleLevel(tex_a, edge_smp, p / (cp.march.x * cp.sizes.xy), 0.0).a;
-        let open = select(0.0, 1.0, textureLoad(scene_depth, clamp(vec2i(p), vec2i(0), last), 0) >= cp.depth.y);
-        let glow = pow(max(dot(normalize(ray_at(p)), sun_dir), 0.0), SHAFT_FOCUS);
-        sum += clear * open * glow * weight;
+        sum += textureSampleLevel(shaft_tex, edge_smp, clamp(at, lo, hi) * to_uv, 0.0).r * weight;
         weight *= SHAFT_DECAY;
         at += step;
     }
-    return vec4f(sum / f32(SHAFT_TAPS) * SHAFT_GAIN * fade, 0.0, 0.0, 0.0);
+    return vec4f(sum / f32(SHAFT_TAPS) * SHAFT_GAIN * line.fade, 0.0, 0.0, 0.0);
 }
 
 // ---------------------------------------------------------------- composite
@@ -1584,8 +1663,9 @@ fn grained(c: vec4f, d: vec3f, front: f32) -> vec4f {
 @fragment
 fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let uv = pos.xy / (cp.march.x * cp.sizes.xy);
-    let q = min(vec2i(floor(pos.xy / cp.march.x)), vec2i(cp.sizes.xy) - 1);
-    let front = textureLoad(dist_tex, q, 0).r;
+    // The front is the march's (a quarter of the history's texels).
+    let m = clamp(vec2i(floor(sparse_of(floor(pos.xy / cp.march.x)))), vec2i(0), vec2i(textureDimensions(dist_tex)) - 1);
+    let front = textureLoad(dist_tex, m, 0).r;
     let c = grained(textureSampleLevel(tex_a, edge_smp, uv, 0.0), ray_at(pos.xy), front);
     let surface = surface_t(textureLoad(scene_depth, vec2i(floor(pos.xy)), 0));
     // 0 where the pixel's surface stands in front of the cloud.
@@ -1593,8 +1673,11 @@ fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     // The shafts light the air in front of whatever is there, in the sun's
     // colour. When Dynamic's froxel grid drew this view it lights the air in
     // front of surfaces in true depth, so the screen shafts keep to the sky.
-    let froxels = cp.blend.w > 0.5 && surface < FAR;
-    let shafts = textureSampleLevel(shaft_tex, edge_smp, uv, 0.0).r * sun_colour() * select(1.0, 0.0, froxels);
+    // Where the grid drew the view its sun term is the shafts, sky too; the
+    // screen shafts are not drawn then.
+    let froxels = cp.blend.w > 0.5;
+    let shaft_uv = pos.xy / (2.0 * cp.march.x * vec2f(textureDimensions(shaft_tex)));
+    let shafts = select(textureSampleLevel(shaft_tex, edge_smp, shaft_uv, 0.0).r * sun_colour(), vec3f(0.0), froxels);
     return vec4f(c.rgb * shown + shafts, mix(1.0, c.a, shown));
 }
 

@@ -219,6 +219,24 @@ pub struct Smoke {
     splat: wgpu::RenderPipeline,
     shades: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     module: wgpu::ShaderModule,
+    /// The shade's and the splats' groups, kept across frames
+    /// (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+    kept: std::sync::Arc<std::sync::Mutex<KeptGroups>>,
+}
+
+/// Views an unused kept group stays ([`Smoke::kept_shade`] counts them).
+const KEEP_VIEWS: u64 = 8;
+
+/// The smoke's groups by what they bind.
+#[derive(Default)]
+struct KeptGroups {
+    /// Views drawn so far: one per [`Smoke::kept_shade`].
+    views: u64,
+    /// By target format and scene depth: the view block (written in draw
+    /// order) and the shade's group over it.
+    shade: Vec<(wgpu::TextureFormat, wgpu::Texture, wgpu::Buffer, wgpu::BindGroup, u64)>,
+    /// By a system's particles, its sprite texture and the sampler.
+    splat: Vec<((wgpu::Buffer, wgpu::TextureView, wgpu::Sampler), wgpu::BindGroup, u64)>,
 }
 
 fn map_texture(device: &wgpu::Device, label: &str) -> wgpu::TextureView {
@@ -299,7 +317,59 @@ impl Smoke {
             splat,
             shades: Vec::new(),
             module,
+            kept: Default::default(),
         }
+    }
+
+    /// [`Self::shade`] into `format` with its kept group over `depth`
+    /// (the scene's depth texture) and the view block (`view_size` bytes)
+    /// that group binds,
+    /// which the caller writes in draw order ahead of the shade's pass.
+    /// Made once per format and depth; a group unused for [`KEEP_VIEWS`]
+    /// views goes.
+    pub fn kept_shade(
+        &mut self, device: &wgpu::Device, format: wgpu::TextureFormat, depth: &wgpu::Texture, sampler: &wgpu::Sampler,
+        view_size: u64,
+    ) -> (wgpu::RenderPipeline, wgpu::BindGroup, wgpu::Buffer) {
+        let pipeline = self.shade(device, format);
+        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        kept.views += 1;
+        let now = kept.views;
+        kept.shade.retain(|e| e.4 + KEEP_VIEWS >= now);
+        kept.splat.retain(|e| e.2 + KEEP_VIEWS >= now);
+        if let Some(e) = kept.shade.iter_mut().find(|e| e.0 == format && e.1 == *depth) {
+            e.4 = now;
+            return (pipeline, e.3.clone(), e.2.clone());
+        }
+        let view = gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
+            label: Some("particle smoke view"),
+            size: view_size,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let depth_only = depth.create_view(&wgpu::TextureViewDescriptor {
+            label: Some("particle smoke depth"),
+            aspect: wgpu::TextureAspect::DepthOnly,
+            ..Default::default()
+        });
+        let group = self.shade_group(device, &pipeline, &view, sampler, &depth_only);
+        kept.shade.push((format, depth.clone(), view.clone(), group.clone(), now));
+        (pipeline, group, view)
+    }
+
+    /// [`Self::splat_group`], kept by what it binds while views use it.
+    pub fn kept_splat_group(
+        &self, device: &wgpu::Device, particles: &wgpu::Buffer, texture: &wgpu::TextureView, sampler: &wgpu::Sampler,
+    ) -> wgpu::BindGroup {
+        let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
+        let now = kept.views;
+        if let Some(e) = kept.splat.iter_mut().find(|e| e.0.0 == *particles && e.0.1 == *texture && e.0.2 == *sampler) {
+            e.2 = now;
+            return e.1.clone();
+        }
+        let group = self.splat_group(device, particles, texture, sampler);
+        kept.splat.push(((particles.clone(), texture.clone(), sampler.clone()), group.clone(), now));
+        group
     }
 
     /// The ground's shade into a target of `format`: the colour multiplied
@@ -359,7 +429,7 @@ impl Smoke {
         texture: &wgpu::TextureView,
         sampler: &wgpu::Sampler,
     ) -> wgpu::BindGroup {
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
             label: Some("particle smoke"),
             layout: &self.splat.get_bind_group_layout(0),
             entries: &[
@@ -388,7 +458,7 @@ impl Smoke {
             wgpu::BindGroupEntry { binding: bindings::SCENE_DEPTH, resource: wgpu::BindingResource::TextureView(depth) },
         ];
         entries.extend(self.resources.entries());
-        device.create_bind_group(&wgpu::BindGroupDescriptor {
+        gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
             label: Some("particle smoke shade"),
             layout: &pipeline.get_bind_group_layout(0),
             entries: &entries,
