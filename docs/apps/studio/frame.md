@@ -824,7 +824,10 @@ The sky model is the game's sky stage with no game
 with the game's loader and planned by its planner, its rows made from the
 tags and the executable's constants in place of guest memory
 ([the sky with no guest](../../engine/native-render/objects/native-objects-sky-host.md)).
-It shows while the Sky layer is on.
+It shows while the Sky layer is on. The sky and the placed objects load
+on a thread of their own (`viewport/level.rs`, `Loading`): the map reads
+and the programs' compiles never hold the window, which keeps drawing
+until they are in, as it does while their pipelines compile.
 
 In the Game
 look the world is the game's own layer 3: its material programs compiled

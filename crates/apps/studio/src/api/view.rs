@@ -518,8 +518,9 @@ fn draw_framed(
     let mut level = crate::viewport::level::LevelView::default();
     let drawn = if crate::viewport::level::LevelView::applies(&vp) {
         let inputs = crate::viewport::level::Inputs::of(app, std::time::Instant::now());
-        // The sky's pipelines publish at a frame's end: a fresh view draws
-        // again (a bounded number of times) until they have.
+        // The sky and the objects load off the UI thread and their
+        // pipelines are visible a frame after they compile: a fresh view
+        // draws again (a bounded number of times) until they have.
         for _ in 0..crate::viewport::level::WARM_FRAMES {
             level.draw(&gpu.ctx, &app.session, &vp, &app.layers, &inputs, &cam, size, app.session.collision());
             if !level.warming {
