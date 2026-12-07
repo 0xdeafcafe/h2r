@@ -160,6 +160,32 @@ fn a_kudos_count_is_a_loss_and_a_grenade_count_reads_its_type() {
 }
 
 #[test]
+fn the_spike_and_firebomb_take_the_slot_two_and_three_inputs_and_highlight_bits() {
+    let count = |slot: &str| Widget {
+        text: true,
+        bitmap: None,
+        string: Some("chud_out_a".into()),
+        ..widget(slot, "text_simple", "grenade_count", Some(place("parent", [0.0; 2], [22.0, 23.0], [1.0; 2])), &[])
+    };
+    let schematic = widget("schematic", "simple", "zero", Some(place("parent", [-1.0, -1.0], [35.0, 9.0], [1.0; 2])), &[]);
+    let hilight = |flag: &str| widget("hilight", "simple", "grenade_selected", Some(place("parent", [-1.0, -1.0], [8.0, 3.0], [1.0; 2])), &[flag]);
+    let spike = collection("spike_grenade", "spike_grenade", Some(place("grenade_brute", [0.0; 2], [0.0; 2], [1.0; 2])), vec![schematic.clone(), hilight("unit_misc_state.claymore_gren_selected"), count("c")]);
+    let fire = collection("fire_grenade", "fire_grenade", Some(place("grenade_fire", [0.0; 2], [0.0; 2], [1.0; 2])), vec![schematic, hilight("unit_misc_state.fire_gren_selected"), count("c")]);
+    let plan = plan_unit(&Chud { collections: vec![spike, fire] });
+    assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+    let counts: Vec<_> = plan.pieces.iter().filter_map(|p| match p.role { Role::Count(i) => Some(i), _ => None }).collect();
+    assert_eq!(counts, [input::HIGH_GRENADE_COUNT, input::HIGH_GRENADE_COUNT + 1]);
+    let states: Vec<_> = plan.pieces.iter().map(|p| p.state).collect();
+    assert_eq!(states, [h1hud::STATE, HIGH_GRENADE_STATES[0], h1hud::STATE, h1hud::STATE, HIGH_GRENADE_STATES[1], h1hud::STATE]);
+    // The show bits are the ones the engine answers: 0x4000 and 0x8000 of word A.
+    assert_eq!(u16::from_le_bytes([HIGH_GRENADE_STATES[0][0], HIGH_GRENADE_STATES[0][1]]), 0x4000);
+    assert_eq!(u16::from_le_bytes([HIGH_GRENADE_STATES[1][0], HIGH_GRENADE_STATES[1][1]]), 0x8000);
+    // Each at its own anchor: the firebomb 53 virtual pixels right of the spike, which is 106 from the frag.
+    assert_eq!(plan.pieces[0].anchor, Anchor::TopLeft);
+    assert!(plan.pieces[3].offset.0 > plan.pieces[0].offset.0, "{:?}", plan.pieces);
+}
+
+#[test]
 fn a_crosshair_is_centred_and_flashes_are_left_out() {
     let cross = collection(
         "crosshair",
@@ -379,11 +405,12 @@ fn disc_guardians_player_hud_is_laid_out_as_halo_3s() {
     assert_eq!(meter.offset.0, 272, "half the frame across");
     assert_eq!(meter.registration, [0.5, 0.0]);
     let schematics = named("schematic");
-    assert_eq!(schematics.len(), 2, "frag and plasma: {schematics:?}");
+    assert_eq!(schematics.len(), 4, "frag, plasma, spike and firebomb: {schematics:?}");
     assert!(schematics.iter().all(|p| p.anchor == Anchor::TopLeft && p.state == h1hud::STATE));
     assert!(schematics[1].offset.0 > schematics[0].offset.0 + 20, "plasma right of frag: {schematics:?}");
     let hilights = named("hilight");
-    assert_eq!(hilights.iter().map(|p| p.state).collect::<Vec<_>>(), h1hud::GRENADE_STATES.to_vec());
+    let states: Vec<_> = h1hud::GRENADE_STATES.iter().chain(HIGH_GRENADE_STATES.iter()).copied().collect();
+    assert_eq!(hilights.iter().map(|p| p.state).collect::<Vec<_>>(), states);
     let tracker = named("motion_tracker");
     let [tracker] = &tracker[..] else { panic!("{tracker:?}") };
     assert_eq!((tracker.anchor, tracker.registration), (Anchor::BottomLeft, [0.0, 1.0]));

@@ -165,7 +165,7 @@ fn the_chopper_boost_and_gyroscope() {
 #[test]
 fn the_step_applies_each_vehicle_s_behaviours() {
     let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
-    let tick = Tick { dt: DT, power: 1.0, boost: None };
+    let tick = Tick { dt: DT, power: 1.0, boost: None, rise: None };
     assert_eq!(step(&hornet(), level, tick), level);
     let a = 0.1f32;
     let tipped = Motion { up: [0.0, -a.sin(), a.cos()], ..level };
@@ -178,4 +178,38 @@ fn the_step_applies_each_vehicle_s_behaviours() {
     assert!(near(out.angular[0], 0.9), "the engine at its limit: 90% of the roll");
     assert!(near(out.angular[2], 0.5), "yaw keeps");
     assert_eq!(step(&Extension::default(), moving, tick), moving, "no behaviour bits");
+}
+
+/// At rest on its target the Hornet adds nothing; with the stick up it
+/// gains upward speed; released while rising it brakes; the speed it gains
+/// in a tick is the thrust past gravity over the tick.
+#[test]
+fn the_hornet_hovers_and_rises_on_input() {
+    let h = hornet();
+    let g = -4.0;
+    let rise = |input: f32| Rise { input, height: 10.0, gravity: g };
+    assert!(near(hover(0.0, rise(0.0), &h, DT), 0.0), "hover: thrust is gravity's");
+    // Stick up: target 1 above, the ceiling 19: (19 - 4) * dt.
+    assert!(near(hover(0.0, rise(1.0), &h, DT), 15.0 * DT));
+    // Stick down: the floor thrust 0.5 against gravity 4 falls.
+    assert!(hover(0.0, rise(-1.0), &h, DT) < 0.0);
+    // Released while rising fast: braked toward the hover (no more than
+    // gravity lets it lose a tick, no less than the floor thrust's).
+    let braking = hover(5.0, rise(0.0), &h, DT);
+    assert!(braking < 0.0 && braking >= (0.5 + g) * DT - 1e-6, "{braking}");
+    // No thrust range, no correction.
+    assert_eq!(hover(0.0, rise(1.0), &Extension::default(), DT), 0.0);
+}
+
+/// The step moves a vtol's vertical speed only with a rise to hold, and a
+/// chopper never.
+#[test]
+fn the_step_hovers_a_vtol_with_a_rise_only() {
+    let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
+    let rise = Rise { input: 1.0, height: 10.0, gravity: -4.0 };
+    let tick = Tick { dt: DT, power: 1.0, boost: None, rise: Some(rise) };
+    let out = step(&hornet(), level, tick);
+    assert!(near(out.linear[2], 15.0 * DT), "{out:?}");
+    assert_eq!(step(&hornet(), level, Tick { rise: None, ..tick }), level);
+    assert_eq!(step(&chopper(), level, tick).linear[2], 0.0);
 }

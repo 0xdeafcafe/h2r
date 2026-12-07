@@ -61,6 +61,10 @@ pub(crate) const K_ONE: u32 = 0x0045_dbc0;
 const K_RATE_FLOOR: u32 = 0x0045_dbd8;
 const K_STEP_SCALE: u32 = 0x0045_dbfc;
 const K_POW_BASE: u32 = 0x0045_e610;
+/// Halo 2's gravity, world units a second squared (a vehicle's own
+/// gravity scale is not applied).
+const GRAVITY: f32 = 4.1712;
+
 /// `efc30`'s rate and floor ([`vehicle::decay_inputs`]).
 const K_DECAY_RATE: u32 = 0x0045_dc00;
 const K_INPUT_FLOOR: u32 = 0x0045_dc1c;
@@ -621,7 +625,19 @@ impl VehicleHost for VehicleCalls {
         };
         // Body `+348` bit 4: boosting (`f2360` scales its speeds by it).
         let boosting = body.part_field(sim_objects::vehicle::VehiclePart::STATE) >> 4 & 1 != 0;
-        let tick = vehicle_behaviour::Tick { dt: self.clock().step, power: 1.0, boost: boosting.then_some(1.0) };
+        // The pilot's lift input (`body +1b8`, the third axis `ef070` reads)
+        // and the root's height, for a behaviour that holds a rise target.
+        let rise = vehicle_behaviour::Rise {
+            input: body.field(Off::<f32>::new(0x1b8)).clamp(-1.0, 1.0),
+            height: body.field(ObjectCore::POSITION)[2],
+            gravity: -GRAVITY,
+        };
+        let tick = vehicle_behaviour::Tick {
+            dt: self.clock().step,
+            power: 1.0,
+            boost: boosting.then_some(1.0),
+            rise: Some(rise),
+        };
         let after = behaviour.step(&word, before, tick);
         if after == before {
             return;

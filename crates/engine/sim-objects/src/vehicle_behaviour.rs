@@ -39,6 +39,20 @@ pub struct Tick {
     pub power: f32,
     /// The boost's fraction while boosting, `None` otherwise.
     pub boost: Option<f32>,
+    /// The vertical control of a vehicle that rises on input (the pilot's
+    /// lift input, `body +0x1b8`), `None` for one that does not.
+    pub rise: Option<Rise>,
+}
+
+/// A rising vehicle's vertical state for a tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rise {
+    /// The lift input, -1..1.
+    pub input: f32,
+    /// The body's height: the world z of its root.
+    pub height: f32,
+    /// Gravity's acceleration along z, negative (world units a second squared).
+    pub gravity: f32,
 }
 
 /// A game's behaviours for the vehicles whose definitions it claims.
