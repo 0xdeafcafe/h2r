@@ -135,6 +135,7 @@ pub(super) fn run(frame: &mut Frame, view: u8, device: &wgpu::Device, options: &
             }
             FrameOp::Stage { slot, stage } => {
                 let skipped = stage.lighting_only().is_some_and(|m| m != options.lighting)
+                    || crate::glow_lights::skips(stage.glow_light(), options.lighting)
                     || stage.cones().is_some_and(|c| (c == Cones::Shadowed) != options.cones_shadowed());
                 if skipped {
                     Op::Passed

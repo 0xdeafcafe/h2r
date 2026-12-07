@@ -56,7 +56,7 @@ h2 agent render.parity '{"arm": true}'
 | `render.object` | read | `{id, view?}`: an id as `world.object` takes it, or a bare `0x` handle | `{id, handle, frame, tick, view, outcome, stopped_at?, reason?, stages}` |
 | `render.particles` | read | `{filter?, limit?}`: a case-insensitive substring of the `prt3` path; at most `limit` systems (default 50) | `{total, systems: [{index, prt3?, datum, template, blend, live, births, drawn, stage?, skipped?, invisible, size, alpha, colour, age, normalized_age, bbox, nearest?}]}` |
 | `render.sun_tiles` | read | `{png?}`: also write each tile's atlas region as a PNG | `{frame, atlas_edge, tiles: [{id, handle, definition, rect, sphere, towards_light, strength, redrawn, mesh?: {triangles, bounds, longest_edge, far_vertices, dropped_far_triangles}, path?}]}` |
-| `render.pick` | read | `{x, y, unit?, view?, limit?, lights?, transparents?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it; `transparents: true` also lists the non-opaque structure parts the ray crosses | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb}], transparents?: [{cluster?, instance?, part, layer, shader?, distance, point, behind_opaque, toggle}], notes?}` |
+| `render.pick` | read | `{x, y, unit?, view?, limit?, lights?, transparents?}`: a window point, pixels or `0..1` fractions; `lights: true` also names the dynamic lights that lit it; `transparents: true` also lists the non-opaque structure parts the ray crosses | `{frame, view, window, origin, direction, hits: [{kind, distance, point, cluster?, instance?, bsp?, material?, part?, triangle?, bary?, vertices?, shader?, parts?, id?, handle?, definition?, tested}], lights?: [{n, position, layer, contribution, rgb, source?}], transparents?: [{cluster?, instance?, part, layer, shader?, distance, point, behind_opaque, toggle}], notes?}` |
 | `render.lights.mask` | read | `{n}`: a light's number (`light.skip<N>`) | `{n, position, path, width, height, lit, skipped}`: a PNG, white where light `n` left colour in the next frame that walks |
 | `render.flares` | read | `{view?, lens?}`: a view `0..4`; a substring of the lens tag's name | `{on, frame, array_frame, current_view?, count, query_set, read_set, entries: [{index, view, class, owner, first_person, active, datum, lens?, lens_flags, position, byte, visibility, area, slots: [{set, ended, state, count?}], last_pass?: {frame, stopped?, visibility, own, brightness, reflections: [{index, brightness, radius, colour}], skipped, late_glow}}], passes: [{view, frame, lenses, reflections, late_glows}], dropped?}` |
 | `render.effects` | read | `{view?, kind?, limit?}`: a view's index in the sealed frame; `ribbon`, `quad`, `light_volume`, `reflection` or `weather_plate`; at most `limit` items (default 100) | `{frame?, total, items: [{view, index, kind, owner?, bitmap, bitmap_name?, image, blend, blend_name, flags, map_flags, depth_tested, vertices, position, colour?, bitmap_size?, bitmap_mean?, drawn, refused?, plate?: {scroll, drawn_scroll, size, tint, window}}]}` |
@@ -518,12 +518,14 @@ h2 agent render.parity '{"arm": true}'
   Disarmed no stage asks for anything and nothing is made. The call
   answers a few frames later, from the renderer thread (30 s limit).
 
-  `lights` is `[{n, position, layer, contribution, rgb}]`, brightest
-  first: `n` is the number `light.skip<N>` takes and the `native_lights`
-  log line gives, `position` its origin, `layer` 12 (diffuse) or 13
-  (specular), `rgb` the colour the light's draws left over black, as
-  the target stores it, and `contribution` that colour's Rec. 709
-  luminance. A light that left nothing at the point is not listed, so a
+  `lights` is `[{n, position, layer, contribution, rgb, source?}]`,
+  brightest first: `n` is the number `light.skip<N>` takes and the
+  `native_lights` log line gives, `position` its origin, `layer` 12
+  (diffuse) or 13 (specular), `rgb` the colour the light's draws left
+  over black, as the target stores it, and `contribution` that colour's
+  Rec. 709 luminance. `source` is `glow` for a glowing object's light
+  (Lighting Evolved and Dynamic,
+  [glow-lights.md](../../engine/native-render/lighting/glow-lights.md)) and absent for the game's own lights. A light that left nothing at the point is not listed, so a
   wall that is lit up to a straight line shows as the light whose
   `render.lights.mask` has that edge.
 

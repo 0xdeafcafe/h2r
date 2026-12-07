@@ -351,6 +351,8 @@ the named stage builds its uniforms.
 | `lightmap.view` (built) | 0 | which term the layer-3 arm draws where it draws a bundle (retail pages untouched): 0 the light, 1 ambient with its vectors, 2 the sun term, 3 the drawn shade (grey), 4 the baked `sun.w` (grey), 5 the ambient alone; the frame block carries it (`program::frame_pixel` `alpha_ref.w`, `xps_lm_view`) | `options.rs` | 0 |
 | `gi.bounce` (built) | 1 | under Lighting Dynamic, whether a bundle's `ambient` takes the live sun's bounce (1) or stays baked (0) ([live-bounce.md](../../engine/native-render/lighting/live-bounce.md)) | `native_render::live_bounce` | nothing |
 | `gi.bounce.view` (built) | 0 | 1 draws the live first-sun bounce alone in `ambient`; with `lightmap.view 5` it is all the frame shows | `native_render::live_bounce` | nothing |
+| `glow.lights` (built) | 1 | under Lighting Evolved and Dynamic, whether glowing objects cast their glow lights (1) or not (0), for an A/B ([glow-lights.md](../../engine/native-render/lighting/glow-lights.md)) | `native_render::glow_lights` | nothing |
+| `glow.lights.scale` (built) | 1 | a multiplier on every glow light's colour | `native_render::glow_lights` | nothing |
 | `fog.density`, `fog.colour` | 1, tag | the frame's fog item | `native_render::fog`, `fog_gpu.rs` | the `fog ` or `fpch` tag |
 | `glow.scale` | 1 | the post glow | `glow.rs` | nothing |
 | `shadow.darkness` | 1 | object shadows | the object-shadow stage (`frame_graph/shadows.rs`) | nothing |

@@ -336,6 +336,13 @@ pub trait Stage: Send {
         None
     }
 
+    /// A glow light's pass (docs/engine/native-render/lighting/glow-lights.md):
+    /// drawn in frames whose Lighting emits glow alone
+    /// (`crate::glow_lights::emits`, Evolved and Dynamic).
+    fn glow_light(&self) -> bool {
+        false
+    }
+
     /// What the object-shadow stage's record did with the sun tiles
     /// (`frame_graph::shadows`): the shared plan's counts on every walk,
     /// the tile draws on the walk that drew them, this walk's receiver

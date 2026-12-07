@@ -2466,7 +2466,7 @@ mod frame_scene_tests {
     fn take_lights(_: u64) -> Option<Result<LightsAnswer, String>> {
         LIGHTS_READY.load(Ordering::Relaxed).then(|| {
             Ok(LightsAnswer::Point {
-                lights: vec![agent_proto_render::PickLight { n: 2, position: [1.0, 2.0, 3.0], layer: 12, contribution: 0.25, rgb: [0.25; 3] }],
+                lights: vec![agent_proto_render::PickLight { n: 2, position: [1.0, 2.0, 3.0], layer: 12, contribution: 0.25, rgb: [0.25; 3], source: None }],
                 skipped: 1,
             })
         })

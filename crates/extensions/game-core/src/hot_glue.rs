@@ -216,6 +216,21 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "the live sun's bounce under Dynamic (1 on, 0 off: the baked bounce)",
         native_render::live_bounce::set_enabled,
     );
+    // The glowing objects' lights under Evolved and Dynamic
+    // (docs/engine/native-render/lighting/glow-lights.md):
+    // on or off for an A/B, and a multiplier on their colour.
+    hub.declare_param_with(
+        "glow.lights",
+        1.0,
+        "the glowing objects' lights under Evolved and Dynamic (1 on, 0 off)",
+        native_render::glow_lights::set_enabled,
+    );
+    hub.declare_param_with(
+        "glow.lights.scale",
+        1.0,
+        "a multiplier on the glow lights' colour (1: the glow's own)",
+        native_render::glow_lights::set_scale,
+    );
     hub.declare_param_with(
         "gi.bounce.view",
         0.0,

@@ -108,6 +108,8 @@ pub mod gels;
 #[cfg(feature = "gpu")]
 pub mod glow;
 #[cfg(feature = "gpu")]
+pub mod glow_lights;
+#[cfg(feature = "gpu")]
 pub mod gpu;
 pub mod hud;
 pub mod hud_sensor;
