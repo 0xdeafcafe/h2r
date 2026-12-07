@@ -13,6 +13,8 @@ use dear_imgui_rs::{PopupToken, Ui};
 
 use crate::theme;
 
+mod menu_bar;
+pub use menu_bar::Bar;
 mod visual;
 pub use visual::*;
 
@@ -476,7 +478,8 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
         Some(width) => theme::field_button(ui, id, text, theme::Trail::Chevron, width),
         None => theme::menu_button(ui, &label, ui.is_popup_open(&list)),
     };
-    if clicked || (!ui.is_popup_open(&list) && drag_over()) {
+    let bar_open = field_width.is_none() && menu_bar::visit(ui, &list, menu_bar::hovered(ui), ui.is_popup_open(&list));
+    if clicked || bar_open || (!ui.is_popup_open(&list) && drag_over()) {
         ui.open_popup(&list);
     }
     if !tip.is_empty() {
@@ -840,9 +843,11 @@ pub(super) fn same_line_with_room(ui: &Ui, width: f32) {
 }
 
 /// The game status opens a list. An idle session has a hollow dot.
-pub(super) fn status_menu(ui: &Ui, tone: crate::play::LinkTone, text: &str, id: &str, open: bool) -> bool {
+pub(super) fn status_menu(ui: &Ui, tone: crate::play::LinkTone, text: &str, id: &str, list: &str) -> bool {
     let label = format!("{text}###{id}");
+    let open = ui.is_popup_open(list);
     let clicked = theme::menu_button_with_dot(ui, &label, open, Some(!matches!(tone, crate::play::LinkTone::Idle)));
+    let clicked = clicked | menu_bar::visit(ui, list, menu_bar::hovered(ui), open);
     record_shown(Kind::Menu, &label, &format!("{text} {CHEVRON}"));
     clicked
 }

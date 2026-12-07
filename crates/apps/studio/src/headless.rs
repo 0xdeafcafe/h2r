@@ -803,6 +803,34 @@ mod tests {
         assert!(h.studio.play.play.live_edits);
     }
 
+    /// The bar's menus act as one menu bar: with one open the pointer over
+    /// a sibling opens that one instead, Left and Right step to the
+    /// neighbour, and with none open a hover shows what the menu holds.
+    #[test]
+    fn the_bars_menus_switch_on_hover_and_arrow_keys() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 3).unwrap();
+        let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.ends_with(id));
+        let click = |t: &str| Step::Click(t.into(), Button::Left);
+        // With none open, a hover shows a tooltip and opens nothing.
+        h.step(&mut app, &Step::Hover("##studio-bar>###bar-engine".into())).unwrap();
+        assert!(h.scene.windows.iter().any(|w| w.name.starts_with("##Tooltip")), "no tooltip on hover");
+        assert!(!has(&h, "###bar-engine-vr"));
+        // Open one; the pointer over the next opens it and closes the first.
+        h.step(&mut app, &click("##studio-bar>###bar-content")).unwrap();
+        assert!(has(&h, "###bar-tags") && !has(&h, "###bar-engine-vr"));
+        h.step(&mut app, &Step::Move("##studio-bar>###bar-engine".into())).unwrap();
+        assert!(has(&h, "###bar-engine-vr"), "the hovered menu did not open");
+        assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
+        // Left and Right move to the neighbour, and wrap past the ends.
+        h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
+        assert!(has(&h, "###bar-variants") && !has(&h, "###bar-engine-vr"));
+        h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
+        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-variants"));
+    }
+
     /// Dedicated editor workspaces use the same three regions.
     #[test]
     fn the_default_layout_places_every_window() {

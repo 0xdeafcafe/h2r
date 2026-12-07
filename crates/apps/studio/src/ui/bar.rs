@@ -76,6 +76,8 @@ pub(super) fn draw(
         .size([width, bar_height], Condition::Always)
         .build(|| {
             let _popups = theme::popup_padding(ui);
+            // The bar's menus act as one: see `controls::Bar`.
+            let _menus = controls::Bar::begin();
             let _font = ui.push_font(fonts.regular);
             let row = ((theme::BAR - theme::control_h()) * 0.5).round();
 
@@ -164,11 +166,12 @@ pub(super) fn draw(
                 let label = issue_label.as_deref().unwrap_or(&view.text);
                 let height = controls::status_menu_height(ui, label);
                 ui.set_cursor_pos([link_start, ((theme::BAR - height) * 0.5).round()]);
-                controls::status_menu(ui, view.tone, label, "link-pill", ui.is_popup_open(LINK_POPUP))
+                controls::status_menu(ui, view.tone, label, "link-pill", LINK_POPUP)
             };
             // The session menu holds pairing, the Engine bench and waiting patches.
-            if let Some(why) = &view.why {
-                ui.set_item_tooltip(controls::tooltip(why));
+            match &view.why {
+                Some(why) => ui.set_item_tooltip(controls::tooltip(why)),
+                None => ui.set_item_tooltip("The game link: pairing, the Engine bench and waiting patches"),
             }
             play.session_menu(ui, app, &view, clicked);
         });

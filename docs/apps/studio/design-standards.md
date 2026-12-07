@@ -234,6 +234,23 @@ Controls that are not commands (the fly speed bar, Camera's mode
 segments, the snap and nudge steps) sit under a group label of the same
 menu, aligned with the rows' titles.
 
+### Menu bars
+
+The menus of the global bar (Level, Workspace, Content, Game types,
+Engine, Writes to scratch, and the status pill) and of the World toolbar
+(More, Camera, View and the others beside them) act as one menu bar, as on
+macOS. A bar's drawing holds a `controls::Bar` (`ui/controls/menu_bar.rs`);
+every `menu`, `drop_menu` and `status_menu` drawn meanwhile is a member.
+
+| Input | Result |
+|---|---|
+| Pointer over a member while a sibling is open | The member opens and the sibling closes; no click |
+| Pointer over a member while none is open | The member takes its hover look and shows a one-line tooltip of what it holds (at most 90 characters, no full stop) |
+| Left or Right with a member open | The neighbour opens, wrapping at the ends; not while a text field has the keyboard |
+
+Menus outside a bar (inspector values, a panel's own dropdowns) are not
+members and keep click to open.
+
 ## Control states
 
 Every control draws one surface for its state through `theme::paint_face`
