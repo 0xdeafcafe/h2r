@@ -446,7 +446,7 @@ order after a 0x40-byte header and a 16-byte field-set header (file offset
 |---|---|---|---|
 | +0 u32 | `flags` | bit 3 no shadow; others in vibey-lighting.md "Definition flags" | E, D (the only difference in a shadow/no-shadow pair) |
 | +4 u16 | `kind` | 0 sphere (1,349 records), 1 orthogonal (2: one tag, `shq_panic`), 2 frustum, a projected cone (245); 3 (pyramid) not on the disc. Names of 1 and 3 S | V, D |
-| +0x08 f32[2] | | 1, 1 on most lights | unreviewed |
+| +0x08 f32[2] | `intensity_bounds` | the record's intensity (`+0xc4`) blends the pair by the light's weight; a light at intensity 0 is never lit. Default 1, 1 | E (`0x000c0c80`), V (1, 1 on most lights) |
 | +0x18 f32 | `radius` | a sphere's radius, world units; zero on all but 8 cones, and on 125 spheres | V, D |
 | +0x1c f32 | `specular_radius` | a second radius, equal to the first on most spheres | V, D; meaning S |
 | +0x20 f32 | `near_width` | a cone's width at its apex | V, D |

@@ -12,7 +12,7 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped path and the matching `char` path, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
-//! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
+//! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite, its arms and its HUD, and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
 //! | `materials` | (optionally) the global materials sheet (`matg`) whose elements a build appends to its globals' materials, ported ([`crate::sandbox_globals::append_materials`]) |
@@ -132,6 +132,8 @@ struct EliteDoc {
     vitality: Option<Vitality>,
     unit: PickDoc,
     arms: PickDoc,
+    #[serde(default)]
+    hud: Option<PickDoc>,
 }
 
 #[derive(Deserialize)]
@@ -262,6 +264,11 @@ pub struct Elite {
     pub vitality: Option<Vitality>,
     pub unit: TagKey,
     pub arms: TagKey,
+    /// The unit HUD (`nhdt`) every HUD interface of the Elite names in a
+    /// multiplayer build (`player.elite.hud`): a game whose Elite is
+    /// another game's unit (Halo 1's, Halo 2's `elite_mp`) draws its own
+    /// player HUD on it. `None` keeps the unit's own HUD.
+    pub hud: Option<TagKey>,
 }
 
 /// One sandbox file, parsed.
@@ -429,11 +436,19 @@ impl Sandbox {
                 if e.vitality.is_some_and(|v| v.body == 0) {
                     return Err(row_err("player.elite.vitality", "body must be positive".into()));
                 }
+                let hud = match &e.hud {
+                    Some(h) if h.group != "nhdt" => {
+                        return Err(row_err("player.elite.hud", format!("group {:?}: the HUD is a unit HUD, `nhdt`", h.group)));
+                    }
+                    Some(h) => Some(plain("player.elite.hud", h)?.key),
+                    None => None,
+                };
                 Some(Elite {
                     camera: e.camera,
                     vitality: e.vitality,
                     unit: key(file, "player.elite.unit", &e.unit.group, &e.unit.path)?,
                     arms: plain("player.elite.arms", &e.arms)?.key,
+                    hud,
                 })
             }
             None => None,
@@ -556,6 +571,9 @@ impl Sandbox {
         if let Some(e) = &self.player_elite {
             out.push(("player.elite.unit".into(), e.unit.clone()));
             out.push(("player.elite.arms".into(), e.arms.clone()));
+            if let Some(h) = &e.hud {
+                out.push(("player.elite.hud".into(), h.clone()));
+            }
         }
         for (row, k) in self.sheets() {
             out.push((row.into(), k.clone()));
@@ -702,7 +720,8 @@ pub struct Resolved {
 /// the other sandboxes of the set resolve as before. An Elite (unit and
 /// arms, `player.elite`) the store lacks either half of is dropped whole,
 /// each missing row listed: element 3 then takes the multiplayer unit and
-/// arms, and the sandbox is still offered.
+/// arms, and the sandbox is still offered. An Elite HUD
+/// (`player.elite.hud`) the store lacks drops only that row.
 pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> {
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for s in &set {
@@ -764,6 +783,14 @@ pub fn resolve(set: Vec<Sandbox>, store: &dyn Store) -> Result<Resolved, Error> 
                 }
                 s.player_elite = None;
             }
+        }
+        // The Elite's HUD alone: a store without it keeps the Elite, which
+        // then draws its unit's own HUD; the row is dropped and named.
+        if let Some(e) = s.player_elite.as_mut()
+            && let Some(h) = e.hud.as_ref().filter(|h| !store.has(h)).cloned()
+        {
+            gone("player.elite.hud".into(), &h);
+            e.hud = None;
         }
         // A sheet the store lacks (a store imported before the sheets
         // were) leaves the level's own globals: dropped and named, and

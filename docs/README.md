@@ -721,6 +721,7 @@ Reading and converting Halo 1 data:
 
 - [crate-structure.md](dev/crate-structure.md): crate domains, dependency checks, composition and the crate table
 - [multi-game.md](dev/multi-game.md): other games in the engine: the `games` domain, `<game>-<role>` names and the seams
+- [cross-game-data.md](dev/cross-game-data.md): one game's content in another's sandbox: facets a converter fills once, gaps the build fills by role, steps routed by the match's model; the pairwise patches it replaces
 - [build-iteration-plan.md](dev/build-iteration-plan.md) covers warm desktop builds, crate dependencies and live shader and Rust reload.
 - [2026-12-03-build-iteration.md](dev/notes/2026-12-03-build-iteration.md) records the two-day desktop build audit and the plan review.
 

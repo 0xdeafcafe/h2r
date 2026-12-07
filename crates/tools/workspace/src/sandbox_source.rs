@@ -9,7 +9,7 @@
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
 //! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role, the entry's variant picking the role among those naming its tag ([`Resolved::object_variant`]: `warthog` with `gauss` is the rocket warthog) and the swapped entry taking the target row's variant (none when it has none); an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); in multiplayer, element 3 (a profile that picks the Elite) takes the target's Elite unit and arms (`player.elite`) where it names them; a mode with no unit is an error |
-//! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera`, its standing and crouched camera heights |
+//! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera`, its standing and crouched camera heights; when it sets `hud`, the HUD every HUD interface (`unit +0x1a0`) names |
 //! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health widget added; Halo 2 or 3, the widget removed ([`crate::sandbox_health`]) |
@@ -133,6 +133,9 @@ pub struct SandboxSource<S> {
     /// Model reached through the multiplayer Elite biped and its sandbox maxima.
     elite_model: Option<(TagKey, Vitality)>,
     elite_camera: Option<(TagKey, CameraHeights)>,
+    /// The multiplayer Elite biped and the unit HUD its HUD interfaces
+    /// name (`player.elite.hud`).
+    elite_hud: Option<(TagKey, TagKey)>,
 }
 
 fn invalid(why: impl Into<String>) -> Error {
@@ -173,6 +176,7 @@ impl<S: TagSource> SandboxSource<S> {
             player_huds: None,
             elite_model: None,
             elite_camera: None,
+            elite_hud: None,
         };
         source.resolve_elite()?;
         Ok(source)
@@ -228,7 +232,7 @@ impl<S: TagSource> SandboxSource<S> {
         else {
             return Ok(());
         };
-        if elite.camera.is_none() && elite.vitality.is_none() {
+        if elite.camera.is_none() && elite.vitality.is_none() && elite.hud.is_none() {
             return Ok(());
         }
         match self.scenario_type()? {
@@ -238,6 +242,7 @@ impl<S: TagSource> SandboxSource<S> {
         }
         let unit = elite.unit;
         self.elite_camera = elite.camera.map(|c| (unit.clone(), c));
+        self.elite_hud = elite.hud.map(|h| (unit.clone(), h));
         let Some(vitality) = elite.vitality else { return Ok(()) };
         let model = match self.inner.read(&unit)? {
             Some(LooseTag {
@@ -255,6 +260,39 @@ impl<S: TagSource> SandboxSource<S> {
             model.ok_or_else(|| self.fail(&unit, "player.elite.vitality: missing biped model"))?;
         self.elite_model = Some((model, vitality));
         Ok(())
+    }
+
+    /// The multiplayer Elite biped: its camera heights (`player.elite.camera`)
+    /// and the unit HUD each of its HUD interfaces names
+    /// (`player.elite.hud`). Halo 1's Elite is Halo 2's `elite_mp`, whose
+    /// own HUD is Halo 2's Arbiter HUD: the Halo 1 sandbox names the
+    /// cyborg's converted Halo 1 unit HUD here, so both species draw it
+    /// (docs/games/h1/multiplayer/multiplayer-sandbox.md, "The Elite").
+    fn elite_biped(&self, mut tag: LooseTag) -> Result<LooseTag> {
+        let key = tag.key.clone();
+        let camera = self.elite_camera.as_ref().filter(|(k, _)| *k == key).map(|(_, c)| *c);
+        let hud = self.elite_hud.as_ref().filter(|(k, _)| *k == key).map(|(_, h)| h.clone());
+        let Body::Tree(tree) = &mut tag.body else {
+            return Err(self.fail(&key, "player.elite: expected a biped tree"));
+        };
+        let root = tree.nodes.first_mut().filter(|n| n.count == 1)
+            .ok_or_else(|| self.fail(&key, "player.elite: invalid biped root"))?;
+        if let Some(camera) = camera {
+            camera.write(&mut root.bytes).map_err(|e| self.fail(&key, e))?;
+        }
+        if let Some(hud) = hud {
+            let interfaces = sheets::child(tree, 0, UNIT_HUD_INTERFACES)
+                .filter(|&n| tree.nodes[n].count > 0)
+                .ok_or_else(|| self.fail(&key, "player.elite.hud: the biped names no HUD interface"))?;
+            let node = &mut tree.nodes[interfaces];
+            if node.size as usize != HUD_INTERFACE_LEN || node.bytes.len() != node.count as usize * HUD_INTERFACE_LEN {
+                return Err(self.fail(&key, "player.elite.hud: invalid HUD interfaces block"));
+            }
+            for i in 0..node.count as usize {
+                sheets::set_ref(node, i * HUD_INTERFACE_LEN, Some(&hud));
+            }
+        }
+        Ok(tag)
     }
 
     /// The model's global damage info, element zero (hlmt +0x60). Preserve
@@ -926,17 +964,22 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     /// The HUDs (`nhdt`) the target's player units (multiplayer, campaign and
-    /// the Elite) name in their HUD interfaces. A unit the store lacks names
-    /// none.
+    /// the Elite) name in their HUD interfaces, or the Elite's
+    /// `player.elite.hud`. A unit the store lacks names none.
     fn player_huds(&mut self) -> Result<&HashSet<TagKey>> {
         if self.player_huds.is_none() {
             let target = self.resolved.get(&self.target).expect("checked in new").clone();
-            let units = [
-                Some(target.player_multiplayer),
-                Some(target.player_campaign),
-                target.player_elite.map(|e| e.unit),
-            ];
-            let mut huds = HashSet::new();
+            // An Elite that names its HUD (`player.elite.hud`) draws that
+            // one, not its unit's own.
+            let (elite_unit, elite_hud) = match target.player_elite {
+                Some(e) => match e.hud {
+                    Some(h) => (None, Some(h)),
+                    None => (Some(e.unit), None),
+                },
+                None => (None, None),
+            };
+            let units = [Some(target.player_multiplayer), Some(target.player_campaign), elite_unit];
+            let mut huds: HashSet<TagKey> = elite_hud.into_iter().collect();
             for unit in units.into_iter().flatten() {
                 // The unit as the build gives it: its HUD may be the `hud`
                 // sandbox's ([`Self::unit_hud`]).
@@ -1068,6 +1111,12 @@ impl<S: TagSource> SandboxSource<S> {
     }
 }
 
+/// `unit +0x1a0`: the HUD interfaces, an 8-byte `nhdt` reference each
+/// (`tag-defs-data/defs/unit.txt`; the HUD reads the datum every frame,
+/// `game_core::hud_swap::UNIT_HUD_INTERFACES`).
+const UNIT_HUD_INTERFACES: u32 = 0x1a0;
+const HUD_INTERFACE_LEN: usize = 8;
+
 /// `matg +0x110`: the interface block; its element's HUD globals reference
 /// at `+0x30` (V: `ui\hud\default` on `shared.map`).
 const HUD_INTERFACE: u32 = 0x110;
@@ -1178,15 +1227,10 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             let tag = self.swap_globals(tag)?;
             let tag = self.globals_sheet(tag)?;
             self.materials(tag)?
-        } else if let Some((_, camera)) = self.elite_camera.as_ref().filter(|(k, _)| k == key) {
-            let mut tag = tag;
-            let Body::Tree(tree) = &mut tag.body else {
-                return Err(self.fail(key, "player.elite.camera: expected a biped tree"));
-            };
-            let root = tree.nodes.first_mut().filter(|n| n.count == 1)
-                .ok_or_else(|| self.fail(key, "player.elite.camera: invalid biped root"))?;
-            camera.write(&mut root.bytes).map_err(|e| self.fail(key, e))?;
-            tag
+        } else if self.elite_camera.as_ref().is_some_and(|(k, _)| k == key)
+            || self.elite_hud.as_ref().is_some_and(|(k, _)| k == key)
+        {
+            self.elite_biped(tag)?
         } else if let Some((_, vitality)) = self.elite_model.as_ref().filter(|(k, _)| k == key) {
             self.apply_vitality(tag, *vitality)?
         } else if key.group == FourCC(*b"mulg") {

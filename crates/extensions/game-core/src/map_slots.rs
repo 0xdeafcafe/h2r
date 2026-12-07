@@ -256,10 +256,54 @@ pub fn drop_slot<M: Gm>(m: &mut M, slot: u32, file: &str) -> bool {
     m.wr(RECORDS + slot * STRIDE + HEADER, &[0; HEADER_LEN])
 }
 
+/// The slots a game being queued may find stale ([`retire_keys`]): every
+/// multiplayer and campaign slot (3, 4, 5) holding a map file, the current
+/// map's included, with the file each was copied from; none while a copy
+/// is in flight. The current slot counts here because the queued game may
+/// be the same level: the copier would find its path and reuse the copy
+/// without opening the source (`0x214a60`), so a level whose build moved
+/// (another sandbox, docs/games/h1/asset-store.md "Settings") would run
+/// the old copy's tags under the new build's entry and renderer source.
+pub fn queued_candidates<M: Gm>(m: &M) -> Vec<(u32, String)> {
+    if idle(m).is_none() {
+        return Vec::new();
+    }
+    SLOTS
+        .iter()
+        .filter_map(|&s| Some((s, slot_file(&path_at(m, s)?)?)))
+        .collect()
+}
+
+/// Clears the first byte of the path key of each of `stale` (slot, file)
+/// whose slot still holds that file while the copy machine is idle, as a
+/// reload's [`RetiredReloadKeys::retire`] does: the next request for the
+/// map misses and copies it afresh through the VFS. The cache file, the
+/// slot handle and the rest of the header stay, so the running map plays
+/// on until its transition. The slots retired.
+pub fn retire_keys<M: Gm>(m: &mut M, stale: &[(u32, String)]) -> Vec<u32> {
+    if idle(m).is_none() {
+        return Vec::new();
+    }
+    let mut retired = Vec::new();
+    for (slot, file) in stale {
+        if !SLOTS.contains(slot)
+            || path_at(m, *slot).and_then(|p| slot_file(&p)).as_deref() != Some(file.as_str())
+        {
+            continue;
+        }
+        if m.wr(RECORDS + slot * STRIDE + HEADER + PATH, &[0]) {
+            retired.push(*slot);
+        }
+    }
+    retired
+}
+
 pub const FEATURE: &str = "map-slots";
 
 /// The feature: once each frame after `RENDER_FRAME`, at most every [`EVERY`], drop
-/// the [`candidates`] whose map the VFS says changed ([`drop_slot`]).
+/// the [`candidates`] whose map the VFS says changed ([`drop_slot`]); and
+/// before each game is queued (`OPTIONS_QUEUE`), retire the keys of the
+/// [`queued_candidates`] whose map changed ([`retire_keys`]).
 pub struct MapSlots {
     pub vfs: Arc<Mutex<vfs::Vfs>>,
 }
@@ -317,6 +361,45 @@ impl hooks::Feature for MapSlots {
                         );
                     }
                 }
+            },
+        );
+        // A game being queued (any caller: the menus, `game.load`, a rules
+        // restart) retires the key of each slot whose map changed, the
+        // current one included, so a load of the same level under another
+        // sandbox copies the new build instead of reusing the old copy.
+        let vfs = Arc::clone(&self.vfs);
+        b.raw().before(
+            &hooks::points::OPTIONS_QUEUE,
+            "retire changed maps' keys",
+            move |c| {
+                // Guest memory and the VFS are never held together.
+                let rt = Arc::clone(c.ctx.runtime());
+                let candidates = queued_candidates(&*rt.memory());
+                if candidates.is_empty() {
+                    return Ok(hooks::Flow::Continue);
+                }
+                let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
+                let stale: Vec<_> = candidates
+                    .into_iter()
+                    .filter(|(_, file)| v.map_changed(file))
+                    .collect();
+                drop(v);
+                if stale.is_empty() {
+                    return Ok(hooks::Flow::Continue);
+                }
+                let retired = retire_keys(&mut *rt.memory(), &stale);
+                for (slot, file) in stale {
+                    if retired.contains(&slot) {
+                        logging::info!(
+                            target: "map_slots", "{file} changed since it was copied; slot {slot}'s key retired, the queued game copies it again"
+                        );
+                    } else {
+                        logging::warn!(
+                            target: "map_slots", "{file} changed since it was copied; slot {slot}'s key not retired, the queued game may reuse the old copy"
+                        );
+                    }
+                }
+                Ok(hooks::Flow::Continue)
             },
         );
         // Its throttle is wall-clock time, not machine state; which package
@@ -589,5 +672,201 @@ mod tests {
         assert!(!drop_slot(&mut m, 3, &disc("midship")));
         // Unreadable memory: nothing.
         assert!(candidates(&Fake::default()).is_empty());
+    }
+
+    /// The current slot is a candidate for a queued game; a busy copier,
+    /// a slot refilled since the look and slots 0-2 are never retired.
+    #[test]
+    fn a_queued_game_retires_only_idle_slots_still_holding_their_file() {
+        let m = world(3, PATHS);
+        assert_eq!(
+            queued_candidates(&m),
+            vec![(3, disc("lockout")), (4, disc("01a_tutorial"))]
+        );
+        let mut busy = world(3, PATHS);
+        busy.set_u32(STATE, 2);
+        assert!(queued_candidates(&busy).is_empty());
+        assert!(retire_keys(&mut busy, &[(3, disc("lockout"))]).is_empty());
+
+        let mut m = world(3, PATHS);
+        let original = m.0.clone();
+        let asked = [
+            (3, disc("lockout")),
+            (4, disc("midship")),
+            (2, disc("mainmenu")),
+        ];
+        assert_eq!(retire_keys(&mut m, &asked), vec![3]);
+        let mut expected = original;
+        expected.insert(RECORDS + 3 * STRIDE + HEADER + PATH, 0);
+        assert_eq!(m.0, expected, "one byte of slot 3's key, nothing else");
+        assert!(queued_candidates(&m).iter().all(|(s, _)| *s != 3));
+    }
+
+    /// An image of `data` at `dir/<id>.{img,extents}`, one extent in the
+    /// store at `dir/raw` (as the vfs crate's level map tests build them).
+    fn image(dir: &std::path::Path, id: &str, data: &[u8]) -> vfs::store_map::LevelImage {
+        use tags::repo::skeleton::{Extent, Extents, Skeleton};
+        let (o, l, len) = (0x400u64, 0x200u64, data.len() as u64);
+        let end = o + l;
+        tags::repo::TagRepo::create(dir)
+            .unwrap()
+            .put_raw(&data[o as usize..end as usize])
+            .unwrap();
+        let mut skel = Skeleton { len, ranges: vec![(0, o), (end, len - end)], bytes: Vec::new() };
+        skel.bytes.extend_from_slice(&data[..o as usize]);
+        skel.bytes.extend_from_slice(&data[end as usize..]);
+        let ext = Extents {
+            file: tags::repo::hex(&tags::repo::sha256(data)),
+            len,
+            extents: vec![Extent {
+                offset: o,
+                len: l,
+                hash: tags::repo::hex(&tags::repo::sha256(&data[o as usize..end as usize])),
+            }],
+        };
+        let img = vfs::store_map::LevelImage {
+            id: id.to_owned(),
+            skeleton: dir.join(format!("{id}.img")),
+            extents: dir.join(format!("{id}.extents")),
+        };
+        std::fs::write(&img.skeleton, skel.encode().unwrap()).unwrap();
+        std::fs::write(&img.extents, ext.to_text()).unwrap();
+        img
+    }
+
+    /// The level's build per sandbox.
+    struct Builds(std::collections::HashMap<String, vfs::store_map::LevelImage>);
+    impl vfs::level_map::LevelBuilds for Builds {
+        fn id(&mut self, level: &str, sandbox: &str) -> Result<Option<String>, String> {
+            Ok(self.image(level, sandbox)?.map(|i| i.id))
+        }
+        fn image(
+            &mut self,
+            level: &str,
+            sandbox: &str,
+        ) -> Result<Option<vfs::store_map::LevelImage>, String> {
+            Ok(self.0.get(sandbox).filter(|_| level == "level").cloned())
+        }
+    }
+
+    /// The copier's request for `path` into `slot`: a path hit reuses the
+    /// slot's copy without opening the source (`0x214a60`); a miss opens
+    /// the source through the VFS, copies it and writes the key.
+    fn request(
+        m: &mut Fake,
+        copies: &mut std::collections::HashMap<u32, Vec<u8>>,
+        v: &Mutex<vfs::Vfs>,
+        slot: u32,
+        path: &str,
+    ) {
+        if path_at(m, slot).is_some_and(|p| p.eq_ignore_ascii_case(path)) {
+            return;
+        }
+        let file = slot_file(path).unwrap();
+        let mut v = v.lock().unwrap();
+        let h = v.open(&file, vfs::OpenOptions::default()).unwrap().handle;
+        let mut bytes = Vec::new();
+        let mut buf = [0u8; 0x777];
+        loop {
+            let n = v.read(h, vfs::Offset::Current, &mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&buf[..n]);
+        }
+        v.close(h).unwrap();
+        copies.insert(slot, bytes);
+        let mut key = vec![0u8; PATH_LEN];
+        key[..path.len()].copy_from_slice(path.as_bytes());
+        assert!(m.wr(RECORDS + slot * STRIDE + HEADER + PATH, &key));
+    }
+
+    /// What the native readers open for the running map
+    /// (`native_map::open` over the slot's source).
+    fn served(v: &Mutex<vfs::Vfs>, file: &str) -> Vec<u8> {
+        let Some(vfs::FileSource::Stream(f)) = v.lock().unwrap().file_source(file) else {
+            panic!("a store level is a stream");
+        };
+        let mut out = vec![0u8; f.len() as usize];
+        let mut at = 0;
+        while at < out.len() {
+            let n = f.read_at(at as u64, &mut out[at..]).unwrap();
+            assert!(n > 0);
+            at += n;
+        }
+        out
+    }
+
+    /// One store level loaded under halo1, then halo2, then halo3, each
+    /// load queued while the level runs (the `game.load` of the same
+    /// level after `settings.set game.sandbox`): each queue retires the
+    /// running slot's key, so the copier copies the new sandbox's build,
+    /// and the copy the guest runs is the build the VFS serves the native
+    /// readers.
+    #[test]
+    fn the_same_level_queued_under_each_sandbox_in_turn_copies_each_build() {
+        let dir = std::env::temp_dir().join(format!("h2-map-slots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("disc/maps")).unwrap();
+        std::fs::write(dir.join("disc/maps/level.map"), vec![0xeeu8; 0x1000]).unwrap();
+        let build = |seed: u8| -> Vec<u8> {
+            (0..0x1000 + seed as usize * 0x10).map(|i| (i as u8).wrapping_mul(31) ^ seed).collect()
+        };
+        let sandboxes = ["halo1", "halo2", "halo3"];
+        let mut images = std::collections::HashMap::new();
+        for (i, s) in sandboxes.iter().enumerate() {
+            images.insert(s.to_string(), image(&dir, &format!("{i:04x}"), &build(i as u8 + 1)));
+        }
+        let builds = vfs::level_map::SharedBuilds(
+            Arc::new(Mutex::new(Builds(images))) as Arc<Mutex<dyn vfs::level_map::LevelBuilds>>,
+        );
+        let active = vfs::level_map::ActiveSandbox::default();
+        let backend = vfs::level_map::LevelMapBackend::new(
+            vfs::DirDiscBackend::open(&dir.join("disc")).unwrap(),
+            &dir,
+            builds,
+            active.clone(),
+        );
+        let mut v = vfs::Vfs::new();
+        v.mount(vfs::CDROM_DEVICE, backend).unwrap();
+        let v = Mutex::new(v);
+
+        let path = "d:\\maps\\level.map";
+        let file = slot_file(path).unwrap();
+        let mut paths = PATHS;
+        // Slot 3 empty; no campaign level copied, so slot 3 is the only
+        // candidate (a retail level would count too once the sandbox moves).
+        paths[3] = "";
+        paths[4] = "";
+        let mut m = world(2, paths);
+        let mut copies = std::collections::HashMap::new();
+        active.set("halo1");
+        request(&mut m, &mut copies, &v, 3, path);
+        m.set_u32(CURRENT, 3);
+        assert_eq!(copies[&3], build(1));
+        assert_eq!(served(&v, &file), build(1));
+
+        for (i, sandbox) in sandboxes.iter().enumerate().skip(1) {
+            active.set(sandbox);
+            // The queue's hook, as the feature runs it.
+            let candidates = queued_candidates(&m);
+            let stale: Vec<_> = candidates
+                .into_iter()
+                .filter(|(_, f)| v.lock().unwrap().map_changed(f))
+                .collect();
+            assert_eq!(stale, vec![(3, file.clone())], "{sandbox}");
+            assert_eq!(retire_keys(&mut m, &stale), vec![3]);
+            request(&mut m, &mut copies, &v, 3, path);
+            let want = build(i as u8 + 1);
+            assert_eq!(copies[&3], want, "the copy under {sandbox}");
+            assert_eq!(served(&v, &file), want, "the native readers under {sandbox}");
+            // Queued again under the same sandbox: nothing moved, the copy is reused.
+            let again: Vec<_> = queued_candidates(&m)
+                .into_iter()
+                .filter(|(_, f)| v.lock().unwrap().map_changed(f))
+                .collect();
+            assert!(again.is_empty(), "{sandbox}: {again:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

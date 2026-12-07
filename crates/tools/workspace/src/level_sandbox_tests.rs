@@ -694,6 +694,90 @@ fn level_sandbox_the_elite_takes_element_3_with_its_own_arms() {
     assert_eq!(reps[3], pair("b\\mp", "b\\fp"), "no Elite: element 3 is the cyborg");
 }
 
+/// A sandbox whose Elite names a HUD (`player.elite.hud`, Halo 1's: the
+/// cyborg's converted unit HUD on Halo 2's `elite_mp`) gives every HUD
+/// interface of the Elite biped that HUD in a multiplayer build, with the
+/// Elite's arms in representation element 3; the unit's own HUD is left
+/// out of the map. Without the HUD in the store the row is dropped by name
+/// and the Elite keeps its own.
+#[test]
+fn level_sandbox_the_elite_draws_the_sandboxs_unit_hud() {
+    let fx = fixture("elite_hud");
+    let (elite, own, hud) = (k("bipd", "a\\mpe"), k("nhdt", "a\\hude"), k("nhdt", "b\\hud"));
+    let elite_arms = k("mode", "b\\efp");
+    {
+        let mut repo = tags::repo::TagRepo::open(&fx.root).unwrap();
+        let def = def_of(elite.group).unwrap();
+        let mut unit = default_record(def);
+        unit.set(
+            "unit.hud_interfaces",
+            block(def, "unit.hud_interfaces", 2, |_, r| r.set("hud_interface", as_ref(&own)).unwrap()),
+        )
+        .unwrap();
+        repo.put(&tag_of(&elite, &unit)).unwrap();
+        for h in [&own, &hud] {
+            repo.put(&tag_of(h, &default_record(def_of(h.group).unwrap()))).unwrap();
+        }
+        repo.put(&plain(&elite_arms, &[])).unwrap();
+    }
+    // Halo 2's health keeps the invented HUDs as they are: they have no
+    // shield meter for Halo 1's health widget to follow.
+    let cc = BB.replace("sandbox: bb", "sandbox: cc").replace("health: halo1", "health: halo2").replace(
+        "    unit:      { group: bipd, path: 'b\\mpelite' }\n    arms:      { group: mode, path: 'b\\fpelite' }\n",
+        "    unit: { group: bipd, path: 'a\\mpe' }\n    arms: { group: mode, path: 'b\\efp' }\n    hud:  { group: nhdt, path: 'b\\hud' }\n",
+    );
+    assert!(cc.contains("b\\hud"), "{cc}");
+    let set_with = |store: &BTreeSet<TagKey>| {
+        resolve(
+            vec![
+                Sandbox::parse("aa.sandbox.yaml", AA).unwrap(),
+                Sandbox::parse("cc.sandbox.yaml", &cc).unwrap(),
+            ],
+            store,
+        )
+        .unwrap()
+    };
+    let l = level_ref(&fx.root, "a10").unwrap();
+    // The Elite biped's HUD interfaces (`unit +0x1a0`, 8 bytes each, the
+    // datum at `+4`) by name.
+    let huds = |m: &mut Map<Cursor<Vec<u8>>>| {
+        let tag = m
+            .tags()
+            .iter()
+            .find(|t| t.group == FourCC(*b"bipd") && t.name.as_deref() == Some("a\\mpe"))
+            .expect("the Elite biped is in the map")
+            .clone();
+        let base = tag.location.unwrap().address;
+        let b = m.read_tag_bytes(tag.id).unwrap();
+        let w = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+        let first = (w(0x1a4) - base) as usize;
+        (0..w(0x1a0) as usize)
+            .map(|i| {
+                let id = map::TagId(w(first + 8 * i + 4));
+                m.tags().iter().find(|t| t.id == id).and_then(|t| t.name.clone())
+            })
+            .collect::<Vec<_>>()
+    };
+    let set = set_with(&keys(&fx.root));
+    assert_eq!(set.get("cc").unwrap().player_elite.as_ref().and_then(|e| e.hud.clone()), Some(hud.clone()));
+    let built = build_file(&fx.root, &set, &l, "cc").unwrap();
+    let mut map = Map::from_reader(Cursor::new(built.bytes)).unwrap();
+    let reps = representations(&mut map);
+    assert_eq!(reps[3], (Some("a\\mpe".to_owned()), Some("b\\efp".to_owned())), "the Elite and its arms");
+    assert_eq!(huds(&mut map), vec![Some("b\\hud".to_owned()); 2], "every HUD interface the sandbox's");
+    let n = names(&map);
+    assert!(n.contains("b\\hud") && !n.contains("a\\hude"), "{n:?}");
+    // The store without the HUD: the row is dropped by name and the Elite
+    // draws its own.
+    let mut store = keys(&fx.root);
+    assert!(store.remove(&hud));
+    let set = set_with(&store);
+    assert!(set.unavailable.iter().any(|(_, row, key)| row == "player.elite.hud" && *key == hud));
+    assert!(set.get("cc").unwrap().player_elite.is_some(), "the Elite stays");
+    let mut map = Map::from_reader(Cursor::new(build_file(&fx.root, &set, &l, "cc").unwrap().bytes)).unwrap();
+    assert_eq!(huds(&mut map), vec![Some("a\\hude".to_owned()); 2]);
+}
+
 /// No quiet fallback: without the shared map a Halo 1 level is not built,
 /// and globals with no player unit for the mode (the main menu's) are an
 /// error naming them.

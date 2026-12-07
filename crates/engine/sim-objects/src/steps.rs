@@ -44,6 +44,9 @@ pub struct Motion {
     pub throttle: [f32; 3],
     pub desired_facing: [f32; 3],
     pub desired_aim: [f32; 3],
+    /// The unit's aim (`UnitPart::aim`): where the unit update has turned
+    /// it toward the desired aim, which the animation's aim reads.
+    pub aim: [f32; 3],
     /// The unit normal of the ground under the feet (the input's `+0x90`);
     /// `None` when nothing is under the feet. With contacts from the host
     /// ([`StepHost::contacts`]) a contact the ground rule picks replaces
@@ -133,10 +136,32 @@ pub struct Motion {
     /// full-speed factor is `(multiplier - 1) x ramp + full_speed`.
     pub full_speed_multiplier: f32,
     pub full_speed_ramp: f32,
+    /// The game's difficulty (0 easy to 3 legendary, the game globals'
+    /// short `+0x132`); `None` when the host reads none.
+    pub difficulty: Option<i16>,
     /// The step moved the object through the structure itself (out): the
     /// host places it at `position` with `velocity` and runs no move of its
     /// own (a game whose step collides, as Halo 1's biped move does).
     pub placed: bool,
+    /// The unit's melee action (Halo 2's action `0x1b`, its update
+    /// `ea090`) while it runs; `None` when it does not. In and out: a step
+    /// that times the melee itself writes back the strike tick and the
+    /// length the action runs on, and the action's strike `cf3d0` is the
+    /// one hit.
+    pub melee: Option<MeleeAction>,
+}
+
+/// A unit's melee action, the bytes of the unit's action record that the
+/// action's update `ea090` counts on (docs/games/h3/bipeds.md, "The engine
+/// host").
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MeleeAction {
+    /// `+0x32`: the ticks the action has run (0 on the tick it began).
+    pub tick: u8,
+    /// `+0x33`: the tick the strike `cf3d0` runs on.
+    pub strike: u8,
+    /// `+0x35`: the ticks the action runs for.
+    pub length: u8,
 }
 
 /// What the ground carry cap reads (`0x820e81e4`), the vectors of the
@@ -167,6 +192,7 @@ impl Default for Motion {
             throttle: [0.0; 3],
             desired_facing: [1.0, 0.0, 0.0],
             desired_aim: [1.0, 0.0, 0.0],
+            aim: [1.0, 0.0, 0.0],
             ground_normal: None,
             ground_velocity: [0.0; 3],
             root_motion: [0.0; 3],
@@ -199,7 +225,9 @@ impl Default for Motion {
             tick: 0,
             full_speed_multiplier: 1.0,
             full_speed_ramp: 0.0,
+            difficulty: None,
             placed: false,
+            melee: None,
         }
     }
 }
@@ -398,8 +426,6 @@ pub enum Request {
     /// Play the definition's contact effect `effect` at its contact point
     /// `contact` (footsteps, landings, a jump).
     ContactEffect { effect: u16, contact: u16 },
-    /// The unit's melee strikes this tick.
-    MeleeStrike,
     /// The unit leaves its seat.
     ExitSeat,
     /// The unit is thrown out of its seat.
@@ -419,7 +445,6 @@ impl Request {
     pub fn name(&self) -> &'static str {
         match self {
             Request::ContactEffect { .. } => "contact effect",
-            Request::MeleeStrike => "melee strike",
             Request::ExitSeat => "seat exit",
             Request::Eject => "seat ejection",
             Request::Remove => "removal",

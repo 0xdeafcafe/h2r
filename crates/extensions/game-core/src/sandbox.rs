@@ -10,8 +10,9 @@
 //! | the store's levels ([`store_levels`]) | `h2 import halo1` (`<data>/tags/halo1/levels/`), `h2 import halo3` (`<data>/tags/halo3/levels/`) | `crate::level_boot` (`--level`), `crate::new_maps`, `crate::campaigns` |
 //!
 //! All of it is safe from any thread and takes no guest memory. A level
-//! open now keeps what it opened with; `boot::map_slots` drops the game's
-//! cached copy of a level whose image changed (`Backend::map_changed`).
+//! open now keeps what it opened with; `crate::map_slots` drops the game's
+//! cached copy of a level whose image changed (`Backend::map_changed`),
+//! the running level's included when a game is queued.
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
