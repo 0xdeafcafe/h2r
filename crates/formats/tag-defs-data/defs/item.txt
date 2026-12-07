@@ -55,12 +55,12 @@ group weap 0x364 retail=0x31c
   0x1ac f32 throttle_maximum_adjustment_angle unit=degrees
   0x1b0 f32[2] damage_pyramid_angles unit=degrees
   0x1b8 f32 damage_pyramid_depth
-  0x1bc tagref ref_1bc
-  0x1c4 tagref ref_1c4
-  0x1cc tagref ref_1cc
-  0x1d4 tagref ref_1d4
-  0x1dc tagref ref_1dc
-  0x1e4 tagref ref_1e4
+  0x1bc tagref n1st_hit_melee_damage
+  0x1c4 tagref n1st_hit_melee_response
+  0x1cc tagref n2nd_hit_melee_damage
+  0x1d4 tagref n2nd_hit_melee_response
+  0x1dc tagref n3rd_hit_melee_damage
+  0x1e4 tagref n3rd_hit_melee_response
   0x1ec tagref lunge_melee_damage
   0x1f4 tagref lunge_melee_response
   0x1fc enum8 melee_damage_reporting_type

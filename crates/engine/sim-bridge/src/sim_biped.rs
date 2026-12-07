@@ -30,6 +30,7 @@
 //! | `10f430` | `eax` 2, stack: object, four names, 0, 0 | |
 //! | `bfa40` | `eax` object, stack: 0 | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
+//! | `1cbfd0` | `ebx` `&out`, stack: manager, clip, seconds, speed, 1 | the out vector |
 //! | `e4d90` | `edx` 2, stack: object, kind, float | |  (a kernel, [`sim_objects::biped::impact`]; its `188180` too)
 //! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
 //! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
@@ -121,6 +122,7 @@ const ENTER_STATE: u32 = 0x001e_54d0;
 const ANIMATION_START: u32 = 0x001c_d070;
 const CHANNELS_RESET: u32 = 0x0011_3740;
 const BLOCK_BUSY: u32 = 0x001c_c0a0;
+const ROOT_SAMPLE: u32 = 0x001c_bfd0;
 const OBJECT_RATE: u32 = 0x000b_a350;
 const CHANNELS_UPDATE: u32 = 0x0011_3410;
 const ROOT_FRAME: u32 = 0x000b_dc40;
@@ -128,6 +130,7 @@ const INVERT_FRAME: u32 = 0x0014_1590;
 const COMPOSE_FRAME: u32 = 0x0014_2a60;
 const CROUCH_RATE: u32 = 0x0025_aad0;
 const SUPPORT_VELOCITY: u32 = 0x0010_9e00;
+const OBJECT_SET_POSITION: u32 = 0x000b_75a0;
 const ACTOR_JUMP: u32 = 0x001f_5560;
 const CONTACT_ACCEPTS: u32 = 0x000b_adc0;
 const CONTACT_NOTICE: u32 = 0x001c_9c00;
@@ -159,6 +162,16 @@ const NONE: u32 = u32::MAX;
 /// The first float of the record `[0x51e9c4]` points to: the world's gravity,
 /// in world units a second squared (4.1712594 standard).
 const GRAVITY: u32 = 0x0051_e9c4;
+/// A player record's movement multiplier (`+0x19c`): Halo 2's per-player
+/// speed, which the game variant's speed option scales.
+const PLAYER_SPEED: u32 = 0x19c;
+/// The player information's `run_forward`, `airborne_acceleration`,
+/// `stun_movement_penalty` and `stun_jumping_penalty` in the converted
+/// `matg`'s extension area (`tag-defs-data/defs/matg.txt`).
+const MATG_RUN_FORWARD: u32 = 0x28c;
+const MATG_AIRBORNE_ACCELERATION: u32 = 0x2ac;
+const MATG_STUN_MOVEMENT_PENALTY: u32 = 0x2b0;
+const MATG_STUN_JUMPING_PENALTY: u32 = 0x2b8;
 /// The `imm32` of the `push` at `e323d`: the flags of the collision query
 /// the ground probe `e30c0` makes down from a biped.
 const RAY_FLAGS: u32 = 0x000e_323e;
@@ -656,7 +669,7 @@ impl BipedHost for BipedCalls {
     fn step_collides(&self) -> bool {
         logging::gap!(
             (),
-            "a registered movement step runs on neutral numbers where the host reads none: the globals' player information (air acceleration, stun and jump penalties, full-speed ramp), the ground object's velocity, a player's jump cooldown and the unit's airborne bit (docs/games/h3/bipeds.md, \"The engine host\")"
+            "a registered movement step runs on neutral numbers where the host reads none: the full-speed ramp, a player's jump cooldown, the difficulty scales (multiplayer plays on normal, 1) and a `matg` with no player information (docs/games/h3/bipeds.md, \"The engine host\")"
         );
         true
     }
@@ -681,15 +694,100 @@ impl BipedHost for BipedCalls {
         Some(biped::step_host::RayHit { fraction: f(4), normal: [f(0x28), f(0x2c), f(0x30)] })
     }
 
-    async fn step_root_motion(&mut self, _object: u32) -> Option<[f32; 3]> {
-        logging::gap!(
-            None,
-            "the animation's root motion is not read for a registered movement step: the sample `1cbfd0` has no typed port, so the biped is driven by no animation (docs/games/h3/bipeds.md, \"The engine host\")"
-        )
+    fn step_sweeps(&self) -> bool {
+        true
+    }
+
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+        // The sphere contact query `16a8e0` (a guest callout, as the light
+        // link's: `entry/live_in/table.rs` has it): flags, the centre, the
+        // radius, the object it ignores, none, the nearest surface point out
+        // at `+10` and its distance out at `+1c`. The biped is the object it
+        // ignores; the ray's flags are the structure's and the objects'.
+        let s = self.scratch(0x20);
+        let words: Vec<u8> = center.iter().chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
+        self.put(s.at(0), &words);
+        self.put(s.at(0x10), &[0; 0x10]);
+        let flags = self.read32(RAY_FLAGS);
+        let ignore = self.object;
+        let g = s.below(GuestCall::new(points::COLLISION_SPHERE_CONTACT.base).args([flags, s.at(0), radius.to_bits(), ignore, NONE, s.at(0x10), s.at(0x1c)]));
+        if self.go("biped step sphere 16a8e0", g).await.eax as u8 == 0 {
+            return None;
+        }
+        let at = s.at(0x10);
+        Some([0, 4, 8].map(|off| f32::from_bits(self.read32(at + off))))
+    }
+
+    async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
+        // The first channel's clip, sampled by `1cbfd0` at its frame; `None`
+        // (no animation plays) leaves the step on `WALK_SPEED`.
+        biped::step_host::animation_root_motion(self, object).await
+    }
+
+    async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
+        // `1cbfd0`: `ebx` the out vector, stack: manager, clip, time, speed, 1.
+        let s = self.scratch(12);
+        self.put(s.at(0), &[0; 12]);
+        let g = s.below(GuestCall::new(ROOT_SAMPLE).ebx(s.at(0)).args([manager, clip, time, speed, 1]));
+        self.go("biped root sample 1cbfd0", g).await;
+        Some([self.read32(s.at(0)), self.read32(s.at(4)), self.read32(s.at(8))])
     }
 
     fn step_gravity(&self) -> Option<f32> {
         Some(f32::from_bits(self.read32(self.read32(GRAVITY))))
+    }
+
+    fn step_player_info(&self) -> Option<sim_objects::player_traits::PlayerInfo> {
+        // The Halo 3 `matg` the converter writes carries the player
+        // information in its extension area; a map with none has none.
+        let matg = crate::tag_store::h3_globals(&self.cx)?;
+        let f = |off: u32| f32::from_bits(self.read32(matg + off));
+        Some(sim_objects::player_traits::PlayerInfo {
+            run_forward: f(MATG_RUN_FORWARD),
+            airborne_acceleration: f(MATG_AIRBORNE_ACCELERATION),
+            stun_movement_penalty: f(MATG_STUN_MOVEMENT_PENALTY),
+            stun_jumping_penalty: f(MATG_STUN_JUMPING_PENALTY),
+        })
+    }
+
+    fn step_player_traits(&self, player: u32) -> sim_objects::player_traits::PlayerTraits {
+        // The game variant's damage, shield and health options through the
+        // registered source, and Halo 2's own speed multiplier (the player
+        // record's `+0x19c`, which the variant's speed already scales).
+        // Gravity is the world's, which the variant already scales.
+        let mut traits = self.cx.read(|m| sim_objects::player_traits::variant(m));
+        let speed = self.cx.read(|m| -> Option<f32> {
+            let array = guest_layout::global::PLAYERS.pointer(m).ok().flatten()?;
+            let data = guest_layout::DatumArray::at(array).data(m).ok()?;
+            let at = data.wrapping_add((player & 0xffff).wrapping_mul(sim_players::PLAYER_SIZE)).wrapping_add(PLAYER_SPEED);
+            m.u32(at).ok().map(f32::from_bits)
+        });
+        traits.speed = speed.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(1.0);
+        traits.gravity = 1.0;
+        traits
+    }
+
+    async fn step_ground_velocity(&mut self, object: u32) -> Option<[f32; 3]> {
+        // Halo 2's support velocity `109e00` (the one the jump reads): the
+        // velocity of the object under the feet, when there is one.
+        let s = self.scratch(12);
+        self.put(s.at(0), &[0; 12]);
+        let g = s.below(GuestCall::new(SUPPORT_VELOCITY).args([object, s.at(0), 0]));
+        if self.go("biped step ground velocity 109e00", g).await.eax as u8 == 0 {
+            return None;
+        }
+        Some([0, 4, 8].map(|o| f32::from_bits(self.read32(s.at(o)))))
+    }
+
+    async fn step_place(&mut self, object: u32, position: [f32; 3], forward: [f32; 3], up: [f32; 3]) {
+        // `object_set_position` `b75a0` (eax the position, ecx the forward,
+        // edx the up; stdcall `(object, 0, 0)`), as the teleport calls it: it
+        // tells the character physics component of the move.
+        let s = self.scratch(0x30);
+        let words: Vec<u8> = position.iter().chain(&[0.0]).chain(&forward).chain(&[0.0]).chain(&up).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
+        self.put(s.at(0), &words);
+        let g = s.below(GuestCall::new(OBJECT_SET_POSITION).eax(s.at(0)).ecx(s.at(0x10)).edx(s.at(0x20)).args([object, 0, 0]));
+        self.go("biped place b75a0", g).await;
     }
 }
 
@@ -764,6 +862,7 @@ const CALLS: &[u32] = &[
     ANIMATION_START,
     CHANNELS_RESET,
     BLOCK_BUSY,
+    ROOT_SAMPLE,
     OBJECT_RATE,
     CHANNELS_UPDATE,
     ROOT_FRAME,
@@ -805,6 +904,7 @@ const CALLS: &[u32] = &[
     CONTACT_ORIENT,
     ACTOR_SPEED,
     points::SIM_COLLISION_QUERY.base,
+    points::COLLISION_SPHERE_CONTACT.base,
     STUCK_REPORT,
     WORLD_MATRIX,
     PHYSICS_PREPARE,

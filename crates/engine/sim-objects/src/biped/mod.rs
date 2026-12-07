@@ -308,6 +308,21 @@ pub trait BipedHost {
         None
     }
 
+    /// Whether [`Self::step_surface_near`] answers: the host can sweep a
+    /// sphere against the level's structure and objects. A host that cannot
+    /// leaves the move on [`Self::step_ray`] alone.
+    fn step_sweeps(&self) -> bool {
+        false
+    }
+
+    /// The nearest point of the level's structure and objects within
+    /// `radius` of `center`, `None` when there is none. The sphere sweep of
+    /// [`step_host`] is built on it.
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+        let _ = (center, radius);
+        None
+    }
+
     /// `object`'s root motion this frame for a registered step (forward,
     /// left, up, per frame, in the object's frame; [`crate::steps::Motion`]);
     /// `None` when the host cannot read the animation's.
@@ -319,6 +334,47 @@ pub trait BipedHost {
     /// The world's gravity in world units a second squared; `None` when the
     /// host does not know it.
     fn step_gravity(&self) -> Option<f32> {
+        None
+    }
+
+    /// The globals' player information (the converted `matg`'s); `None`
+    /// when the host reads none (the step then runs on neutral numbers).
+    fn step_player_info(&self) -> Option<crate::player_traits::PlayerInfo> {
+        None
+    }
+
+    /// The traits of `object`'s player `player` (the handle; Halo 2's
+    /// variant options and the player record's speed); neutral for a host
+    /// that reads none.
+    fn step_player_traits(&self, player: u32) -> crate::player_traits::PlayerTraits {
+        let _ = player;
+        Default::default()
+    }
+
+    /// The velocity of the ground object `object` stands on (Halo 2's
+    /// support velocity, `109e00`, the one the jump reads); `None` on static
+    /// ground or for a host that does not know it.
+    async fn step_ground_velocity(&mut self, object: u32) -> Option<[f32; 3]> {
+        let _ = object;
+        None
+    }
+
+    /// Moves Halo 2's physics component to where a registered step left
+    /// `object` (`object_set_position`, `b75a0`, with the object's forward
+    /// and up), so the component and the step never disagree. A host that
+    /// holds no component does nothing.
+    async fn step_place(&mut self, object: u32, position: [f32; 3], forward: [f32; 3], up: [f32; 3]) {
+        let _ = (object, position, forward, up);
+    }
+
+    /// `1cbfd0`, Halo 2's root-motion sample: `ebx` the out vector, stack:
+    /// the animation manager (a guest address), the clip reference, the time
+    /// in seconds, the speed (floats' bits), 1 (`ret 14`). The vector is the
+    /// clip's root displacement between `time - 1/30` and `time`, times
+    /// `speed * 30`, in the clip's frame; `None` for a host that cannot call
+    /// it.
+    async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
+        let _ = (manager, clip, time, speed);
         None
     }
 }
@@ -364,10 +420,26 @@ pub(crate) mod fake {
         /// The root motion and the gravity the fake answers a step.
         pub(crate) root: Option<[f32; 3]>,
         pub(crate) gravity: Option<f32>,
+        /// The player information and traits the fake answers a step.
+        pub(crate) player_info: Option<crate::player_traits::PlayerInfo>,
+        pub(crate) player_traits: crate::player_traits::PlayerTraits,
+        /// The velocity the fake's ground object has, and the places the
+        /// step asked the physics component moved to.
+        pub(crate) ground: Option<[f32; 3]>,
+        pub(crate) placed: Vec<(u32, [f32; 3])>,
+        /// What the fake's `1cbfd0` answers (the bits), and the calls it took
+        /// as `[manager, clip, time, speed]`.
+        pub(crate) sample: Option<[u32; 3]>,
+        /// Answers by clip reference; they win over `sample`.
+        pub(crate) samples: HashMap<u32, [u32; 3]>,
+        pub(crate) sampled: Vec<[u32; 4]>,
         /// The stores the fake holds for a registered step.
         pub(crate) stores: crate::steps::HeldStores,
         /// The rays asked of `step_ray`.
         pub(crate) rays: Vec<([f32; 3], [f32; 3])>,
+        /// The boxes (`[min, max]`) the fake's sphere queries answer from;
+        /// `None` is a host that cannot sweep.
+        pub(crate) boxes: Option<Vec<([f32; 3], [f32; 3])>>,
         /// The hulls the fake's collision world holds.
         pub(crate) hulls: Option<std::sync::Arc<Vec<sim_collision::hulls::Hull>>>,
     }
@@ -638,11 +710,41 @@ pub(crate) mod fake {
             let t = (start[2] - floor) / -delta[2];
             (t <= 1.0).then_some(super::step_host::RayHit { fraction: t, normal: [0.0, 0.0, 1.0] })
         }
+        fn step_sweeps(&self) -> bool {
+            self.boxes.is_some()
+        }
+        async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+            let mut best: Option<([f32; 3], f32)> = None;
+            for (lo, hi) in self.boxes.as_deref()? {
+                let p = [0, 1, 2].map(|i| center[i].clamp(lo[i], hi[i]));
+                let d = (0..3).map(|i| (center[i] - p[i]).powi(2)).sum::<f32>().sqrt();
+                if d <= radius && best.is_none_or(|(_, b)| d < b) {
+                    best = Some((p, d));
+                }
+            }
+            best.map(|(p, _)| p)
+        }
         async fn step_root_motion(&mut self, _: u32) -> Option<[f32; 3]> {
             self.root
         }
         fn step_gravity(&self) -> Option<f32> {
             self.gravity
+        }
+        fn step_player_info(&self) -> Option<crate::player_traits::PlayerInfo> {
+            self.player_info
+        }
+        fn step_player_traits(&self, _: u32) -> crate::player_traits::PlayerTraits {
+            self.player_traits
+        }
+        async fn step_ground_velocity(&mut self, _: u32) -> Option<[f32; 3]> {
+            self.ground
+        }
+        async fn step_place(&mut self, object: u32, position: [f32; 3], _: [f32; 3], _: [f32; 3]) {
+            self.placed.push((object, position));
+        }
+        async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
+            self.sampled.push([manager, clip, time, speed]);
+            self.samples.get(&clip).copied().or(self.sample)
         }
     }
 
