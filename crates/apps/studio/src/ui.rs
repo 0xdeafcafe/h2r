@@ -599,7 +599,7 @@ impl Studio {
                 self.want_panel = Some((name, tries - 1));
             }
         }
-        self.palette.draw(ui, app, api);
+        self.palette.draw(ui, app, api, gpu, &mut self.map_list);
         self.perf.draw(ui);
         self.busy_notice(ui, app);
         // Every popup and tooltip of the frame floats on its shadow.
