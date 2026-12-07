@@ -326,7 +326,7 @@ pub struct ViewportView {
     volume_from: Option<(GizmoSurface, [f32; 3])>,
     hovered: bool,
     /// The placement or volume under the pointer, and where the pointer
-    /// was when it was found (docs/apps/studio/view-gameplay-objects.md, "The four states").
+    /// was when it was found (docs/apps/studio/view-gameplay-objects.md, "The states").
     hover: Option<scenario_edit::gameplay_view::Target>,
     hover_at: Option<[f32; 2]>,
     /// The handles on the selected flag's area.
@@ -584,10 +584,7 @@ impl ViewportView {
         let footer = crate::ui::tool_options::footer_height(app);
         let size = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
         let scale = ui.io().display_framebuffer_scale();
-        let px = [
-            (size[0] * scale[0]).round() as u32,
-            (size[1] * scale[1]).round() as u32,
-        ];
+        let px = target_px(size, scale);
         let origin = ui.cursor_screen_pos();
         self.hovered = false;
         self.shown = None;
@@ -1386,10 +1383,23 @@ pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, app: &Ap
     vp.set_layer_overlay(device, LayerId::Markers, &[], &lines);
 }
 
+/// The render target's size in pixels for a viewport of `size` logical
+/// points on a display scaled by `scale` (2 on a Retina screen): the
+/// level is drawn at the framebuffer's resolution, and shown at `size`.
+fn target_px(size: [f32; 2], scale: [f32; 2]) -> [u32; 2] {
+    [(size[0] * scale[0]).round() as u32, (size[1] * scale[1]).round() as u32]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use scenario_edit::{RotationField, Transform};
+
+    #[test]
+    fn the_target_is_the_logical_size_times_the_display_scale() {
+        assert_eq!(target_px([800.0, 450.5], [2.0, 2.0]), [1600, 901]);
+        assert_eq!(target_px([800.0, 450.0], [1.0, 1.0]), [800, 450]);
+    }
 
     #[test]
     fn placing_snaps_x_and_y_to_the_grid_and_keeps_the_surface_height() {

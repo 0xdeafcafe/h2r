@@ -37,7 +37,7 @@ The words, one each across the window and the guide:
  |          Scenario viewport          | Overview ▾                          |
  |                                     | Level size · BSPs · faces           |
  |                                     | Scripts · cinematics                |
- |                                     | Hierarchy                           |
+ |                                     | Hierarchy | Tags                    |
  |                                     |   ▸ Weapons                      12 |
  |                                     | Properties                          |
  | Pointer · Camera · Speed · Sel · px  | ▸ Placement tool                    |
@@ -96,8 +96,8 @@ placement picked in Here is a hop to `place:` from Here; clearing the pick
 takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
-`chain.layout {here?: 75|50|20, level_tab?, drawer?: "library"|"map-tags"|"patches"|"problems"|"generate"|"console"|""}`
-sets the divider, the level editor tab and the drawer; `chain.get`
+`chain.layout {here?: 75|50|20, level_tab?, drawer?: "library"|"map-tags"|"patches"|"problems"|"generate"|"console"|"", sidebar?: "hierarchy"|"tags", tags?: {types?, text?, uses?}}`
+sets the divider, the level editor tab, the drawer and the [level sidebar](#level-sidebar); `chain.get`
 answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
 share.
 
@@ -241,7 +241,7 @@ It opens the additional views available for the scenario, including
 
 | Tab | In the column |
 |---|---|
-| Scenario | Level dimensions, BSP and face totals, script and cinematic counts. Expand a placement kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
+| Scenario | Level dimensions, BSP and face totals, script and cinematic counts. **Hierarchy \| Tags** switches the list below them ([Level sidebar](#level-sidebar)). Expand a placement kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
 | Cine | Cinematics. Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
 | Anim | Animations. Choose a level animation graph to inspect its clips and edit the pose |
 | HUD | The level’s HUD definitions and widgets, preview and property editor |
@@ -249,6 +249,26 @@ It opens the additional views available for the scenario, including
 | Bitmaps | Filter the level’s bitmap tags by path, read dimensions and format, and hover for a thumbnail. Select an image for its canvas and settings |
 | Models | Level models and render models, placement and reference counts for the selection, preview and editable mesh sections |
 | BSP | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
+
+### Level sidebar
+
+**Hierarchy | Tags** switches the Scenario column's list
+(`ui/sidebar_tags.rs`, `app/map_tags.rs`): the placements by kind, or every
+tag the open map holds, as the **Map tags** drawer lists them.
+
+| Part | Behaviour |
+|---|---|
+| Groups | One per tag group, with its type glyph, plural name and count, in name order. The first opens on first use; a path filter opens every group with a match |
+| Chips | **All**, then each common type the map holds: Bitmap, Model, Shader, Biped, Weapon, Vehicle, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision, Structure. Chips are multi-select; none on is All |
+| Filter | Every word must be in the tag's path, either slash |
+| Row | The path's last part, the group code, the size. **Edited** follows the name for a tag changed in this session or in a package. A read-only tag's name is dim. Hover shows the full path, type and size |
+| Click | Opens the tag's fields on the chain (`chain.open`), as the drawer does |
+| Right-click | **Copy path**, **Reveal in Library** (opens the Library drawer at the tag), **Find uses** |
+| Find uses | Lists only the tags that reach the tag (`tag_api::uses`) and outlines the placements that use it in the viewport. **Show all tags** ends it |
+| Selection | The tags of the placements selected in the view are marked, and their groups open |
+
+`chain.layout {sidebar, tags}` sets the switch and the filters, and answers
+the groups ([agent-api-workspace.md](agent-api/agent-api-workspace.md)).
 
 Raw Halo 1 maps open as read-only references. Their tabs list the source
 placements and assets available for that job. Shared bitmap data and BSPs

@@ -170,7 +170,45 @@ pub fn get_json(s: &Scenario, kind: BlockKind, index: usize) -> Value {
         .unwrap_or(Value::Null);
     v["named"] = json!(s.names_of(kind, index).len());
     v["fields"] = Value::Object(fields);
+    // What the source map gave each field (Reset in the Properties panel);
+    // null for a placement added since the map was opened.
+    let shipped: serde_json::Map<String, Value> = layout::block(kind)
+        .fields
+        .iter()
+        .filter_map(|f| Some((f.name.to_owned(), value_json(s, s.shipped(kind, index, f.name)?))))
+        .collect();
+    v["shipped"] = if shipped.is_empty() { Value::Null } else { Value::Object(shipped) };
     v
+}
+
+/// `scenario.group`: the netgame flags that share flag `index`'s
+/// identifier, what the identifier means for its type, and the next free
+/// one; with `select`, the group becomes the selection.
+fn group(app: &mut App, p: &P) -> Reply {
+    let (block, index) = p.entry(app)?;
+    if block != BlockKind::NetgameFlags {
+        return Err(err(code::INVALID_PARAMS, "block: only netgame_flags have groups"));
+    }
+    let s = open(app)?;
+    let ty = s.get(block, index, "type").ok().and_then(FieldValue::as_int).unwrap_or(-1);
+    let id = s.get(block, index, "identifier").ok().and_then(FieldValue::as_int).unwrap_or(-1);
+    let members = s.flag_group(index);
+    let next_free = s.next_free_identifier(ty);
+    let meaning = crate::app::props::identifier_meaning(ty);
+    let at = members.iter().position(|&i| i == index);
+    if p.bool("select")? {
+        let all = members.iter().map(|&i| (block, i)).collect();
+        perform(app, Action::SelectMany(all))?;
+    }
+    Ok(json!({
+        "type": ty,
+        "identifier": id,
+        "meaning": meaning,
+        "members": members,
+        "position": at,
+        "next_free": next_free,
+        "selected": app.session.selection().len(),
+    }))
 }
 
 /// Runs a scenario action for the API.
@@ -304,6 +342,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "selected": app.session.selected().map(|(k, i)| json!({"block": block_name(k), "index": i})),
             }))
         }
+        m::SCENARIO_GROUP => group(app, p),
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
 }

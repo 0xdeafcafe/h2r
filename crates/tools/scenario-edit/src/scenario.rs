@@ -803,6 +803,38 @@ impl Scenario {
         (0..self.block(flags).len()).filter(|&i| key(i) == Some(mine)).count() >= 3
     }
 
+    /// The netgame flags that share flag `index`'s identifier and type
+    /// family, in block order, `index` among them: a hill's corners, a
+    /// territory's flags, or a teleporter channel's senders and receivers
+    /// (types 7 and 8 are one family). Empty for no such flag.
+    pub fn flag_group(&self, index: usize) -> Vec<usize> {
+        let flags = BlockKind::NetgameFlags;
+        let key = |i: usize| {
+            let ty = self.get(flags, i, "type").ok()?.as_int()?;
+            let id = self.get(flags, i, "identifier").ok()?.as_int()?;
+            Some((flag_family(ty), id))
+        };
+        let Some(mine) = key(index) else {
+            return Vec::new();
+        };
+        (0..self.block(flags).len()).filter(|&i| key(i) == Some(mine)).collect()
+    }
+
+    /// The smallest identifier, from 0, that no netgame flag of `ty`'s
+    /// family uses: a new channel, territory or hill group.
+    pub fn next_free_identifier(&self, ty: i64) -> i64 {
+        let flags = BlockKind::NetgameFlags;
+        let family = flag_family(ty);
+        let used: std::collections::BTreeSet<i64> = (0..self.block(flags).len())
+            .filter(|&i| {
+                self.get(flags, i, "type").ok().and_then(Value::as_int).map(flag_family)
+                    == Some(family)
+            })
+            .filter_map(|i| self.get(flags, i, "identifier").ok().and_then(Value::as_int))
+            .collect();
+        (0..).find(|n| !used.contains(n)).unwrap_or(0)
+    }
+
     /// Sets or clears (`None`) netgame flag `index`'s area, and returns
     /// the one it replaced. Refused, with `Area::validate`'s sentence, for
     /// an area the tools may not store, and for one on a hill's corner.
@@ -869,6 +901,18 @@ impl Scenario {
     pub fn get(&self, kind: BlockKind, index: usize, field: &str) -> Result<Value> {
         let (entry, def) = self.locate(kind, index, field)?;
         Ok(read_field(entry, def))
+    }
+
+    /// The value the source map gave `field` of this placement: what
+    /// Reset puts back. `None` for a placement added since the map was
+    /// opened, or a field the block does not have.
+    pub fn shipped(&self, kind: BlockKind, index: usize, field: &str) -> Option<Value> {
+        let block = self.block(kind);
+        let def = block.def.field(field)?;
+        let PlacementId::Source(at) = block.placement_id(index)? else {
+            return None;
+        };
+        block.source_entries().get(at).map(|entry| read_field(entry, def))
     }
 
     /// Set a field after validating the value. Returns the previous value.
@@ -1856,6 +1900,13 @@ fn diff_into(
             out.push((base + s as u32, now[s..k].to_vec()));
         }
     }
+}
+
+/// The family of a netgame flag type whose identifiers are counted
+/// together: a teleporter's two ends (7 and 8) share their channels; any
+/// other type is its own.
+pub fn flag_family(ty: i64) -> i64 {
+    if ty == 8 { 7 } else { ty }
 }
 
 pub(crate) fn read_field(entry: &[u8], def: &FieldDef) -> Value {

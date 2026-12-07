@@ -42,6 +42,8 @@ const DAMAGE_LEN: usize = 0xc;
 const TRANSITION_LEN: usize = 0x14;
 const DESTINATION_LEN: usize = 0x14;
 const RESOURCE_LEN: usize = 0x14;
+const SUSPENSION_LEN: usize = 0x28;
+const OBJECT_OVERLAY_LEN: usize = 0x14;
 /// Halo 2 animation flag: the data is in the graph's resource.
 const IN_RESOURCE: u16 = 0x10;
 /// Every blob starts 16-aligned: codec 8 reads its frames with aligned loads
@@ -216,6 +218,37 @@ pub struct Mode {
     pub ik: Vec<(String, String)>,
 }
 
+/// A vehicle suspension entry (graph `+0x3c`, `0x28` each in both games): the
+/// overlay that plays at the fraction a mass point at `marker` is compressed.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Suspension {
+    pub label: String,
+    pub graph: i16,
+    pub animation: i16,
+    pub marker: String,
+    pub mass_point_offset: f32,
+    pub full_extension: f32,
+    pub full_compression: f32,
+    pub region: String,
+    pub destroyed_offset: f32,
+    pub destroyed_extension: f32,
+    pub destroyed_compression: f32,
+}
+
+/// An object overlay (graph `+0x44`, `0x14` each in both games): an
+/// animation an object function drives, by frame (`controls` 0) or scale (1).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObjectOverlay {
+    pub label: String,
+    pub graph: i16,
+    pub animation: i16,
+    pub unknown_8: i16,
+    pub controls: u16,
+    /// The object function (export name) that drives it.
+    pub function: String,
+    pub unknown_10: u32,
+}
+
 /// A Halo 3 animation graph read whole.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Graph {
@@ -228,8 +261,32 @@ pub struct Graph {
     pub weapons: Vec<(String, String)>,
     /// The left arm's nodes; every other node is on the right mask.
     pub left_arm: Vec<usize>,
+    /// Vehicle suspension entries and object overlays (wheels, rotors,
+    /// flaps, barrels); each names an animation of this graph.
+    pub suspension: Vec<Suspension>,
+    pub object_overlays: Vec<ObjectOverlay>,
     /// What Halo 2 has no place for, each named.
     pub losses: Vec<String>,
+}
+
+impl Graph {
+    /// The object functions the overlays name, each once, in order.
+    pub fn overlay_functions(&self) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for o in &self.object_overlays {
+            if !o.function.is_empty() && !out.contains(&o.function) {
+                out.push(o.function.clone());
+            }
+        }
+        out
+    }
+}
+
+/// Whether an overlay or suspension entry's animation is one of this graph's
+/// (graph index -1 or 0 with the animation in range): the inherited graphs
+/// are not carried, so an entry into one cannot be kept.
+pub fn own_animation(graph: i16, animation: i16, count: usize) -> bool {
+    graph <= 0 && animation >= 0 && (animation as usize) < count
 }
 
 fn kind_index(kind: Kind) -> usize {
@@ -322,8 +379,6 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id) -> Result<Graph> {
     lose("sound references", block(r, "sound_references")?.len());
     lose("effect references", block(r, "effect_references")?.len());
     lose("foot markers", block(r, "foot_markers")?.len());
-    lose("vehicle suspension entries", block(r, "vehicle_suspension")?.len());
-    lose("object overlays", block(r, "object_overlays")?.len());
     lose("inherited graphs", block(r, "inheritance_list")?.len());
     lose("additional node data entries", block(r, "additional_node_data")?.len());
 
@@ -440,6 +495,43 @@ pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id) -> Result<Graph> {
             classes.push(WeaponClass { label: sid(m, c, "label")?, types, ik: ik(m, c, "weapon_ik")? });
         }
         g.modes.push(Mode { label: sid(m, md, "label")?, classes, ik: ik(m, md, "mode_ik")? });
+    }
+    let animation_count = g.animations.len();
+    for e in block(r, "vehicle_suspension")? {
+        let x = Suspension {
+            label: sid(m, e, "label")?,
+            graph: int(e, "graph_index")? as i16,
+            animation: int(e, "animation_index")? as i16,
+            marker: sid(m, e, "marker_name")?,
+            mass_point_offset: float(e, "mass_point_offset")?,
+            full_extension: float(e, "full_extension_ground_depth")?,
+            full_compression: float(e, "full_compression_ground_depth")?,
+            region: sid(m, e, "region_name")?,
+            destroyed_offset: float(e, "destroyed_mass_point_offset")?,
+            destroyed_extension: float(e, "destroyed_expression_ground_depth")?,
+            destroyed_compression: float(e, "destroyed_compression_ground_depth")?,
+        };
+        if own_animation(x.graph, x.animation, animation_count) {
+            g.suspension.push(x);
+        } else {
+            lose("vehicle suspension entries of another graph", 1);
+        }
+    }
+    for e in block(r, "object_overlays")? {
+        let x = ObjectOverlay {
+            label: sid(m, e, "label")?,
+            graph: int(e, "graph_index")? as i16,
+            animation: int(e, "animation_index")? as i16,
+            unknown_8: int(e, "unknown_8")? as i16,
+            controls: int(e, "function_controls")? as u16,
+            function: sid(m, e, "function")?,
+            unknown_10: int(e, "unknown_10")? as u32,
+        };
+        if own_animation(x.graph, x.animation, animation_count) {
+            g.object_overlays.push(x);
+        } else {
+            lose("object overlays of another graph", 1);
+        }
     }
     for w in block(r, "weapon_list")? {
         g.weapons.push((sid(m, w, "weapon_name")?, sid(m, w, "weapon_class")?));
@@ -782,6 +874,34 @@ fn action_blocks(list: &[Action]) -> Vec<Block> {
         .collect()
 }
 
+fn suspension_blocks(list: &[Suspension]) -> Vec<Block> {
+    list.iter()
+        .map(|x| {
+            let mut b = Block::zeroed(SUSPENSION_LEN);
+            name(&mut b, 0, &x.label);
+            b.put_u16(4, x.graph as u16).put_u16(6, x.animation as u16);
+            name(&mut b, 8, &x.marker);
+            b.put_f32(0xc, x.mass_point_offset).put_f32(0x10, x.full_extension).put_f32(0x14, x.full_compression);
+            name(&mut b, 0x18, &x.region);
+            b.put_f32(0x1c, x.destroyed_offset).put_f32(0x20, x.destroyed_extension).put_f32(0x24, x.destroyed_compression);
+            b
+        })
+        .collect()
+}
+
+fn overlay_blocks(list: &[ObjectOverlay]) -> Vec<Block> {
+    list.iter()
+        .map(|x| {
+            let mut b = Block::zeroed(OBJECT_OVERLAY_LEN);
+            name(&mut b, 0, &x.label);
+            b.put_u16(4, x.graph as u16).put_u16(6, x.animation as u16).put_u16(8, x.unknown_8 as u16).put_u16(0xa, x.controls);
+            name(&mut b, 0xc, &x.function);
+            b.put_u32(0x10, x.unknown_10);
+            b
+        })
+        .collect()
+}
+
 fn ik_blocks(list: &[(String, String)]) -> Vec<Block> {
     list.iter()
         .map(|(m, a)| {
@@ -978,6 +1098,8 @@ pub fn convert(g: &Graph) -> Result<(Block, Vec<(Vec<u8>, u32)>)> {
     put_block(&mut h, 0x24, screens, SCREEN_LEN, false);
     put_block(&mut h, 0x2c, records, ANIMATION_LEN, false);
     put_block(&mut h, 0x34, modes, MODE_LEN, true);
+    put_block(&mut h, 0x3c, suspension_blocks(&g.suspension), SUSPENSION_LEN, false);
+    put_block(&mut h, 0x44, overlay_blocks(&g.object_overlays), OBJECT_OVERLAY_LEN, false);
     put_block(&mut h, 0x54, weapons, 8, true);
     // Arm masks: the left arm's nodes at +0x5c, every other node at +0x7c,
     // bit n % 8 of byte n / 8.

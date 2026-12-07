@@ -36,6 +36,12 @@ pub const DEFAULT_RADIUS: f32 = 1.0;
 pub const DEFAULT_BELOW: f32 = 0.5;
 /// How far an unshaped area reaches over its marker (`zones::ABOVE`).
 pub const DEFAULT_ABOVE: f32 = 1.5;
+/// How far a retail hill reaches under its lowest flag: the float
+/// `0x0045dc68` taken off the low height at `0x002be371`.
+pub const HILL_BELOW: f32 = 0.1;
+/// How far a retail hill reaches over its highest flag: the float
+/// `0x0044ae88` added to the high height at `0x002be38a`.
+pub const HILL_ABOVE: f32 = 0.8;
 /// The points a radius's outline is drawn with.
 pub const SEGMENTS: usize = 32;
 /// How far past a turned box's edge a point still counts as on it, in
@@ -249,6 +255,53 @@ impl Area {
             below: DEFAULT_BELOW,
             above: DEFAULT_ABOVE,
         }
+    }
+
+    /// The area of a map's hill, and its centre marker's place, as Halo 2
+    /// makes them from the hill's flags `points` in scenario order
+    /// (docs/formats/game-markers/gametype-marker-forms.md, "The retail
+    /// hill strip"):
+    ///
+    /// - The outline is the ring of [`crate::hill_strip::ring_points`]:
+    ///   32 points on Bézier segments through the flags.
+    /// - The centre is the mean of the flags the ring was made of, its
+    ///   height included (`0x002be18a` to `0x002be216`).
+    /// - It reaches from [`HILL_BELOW`] under the lowest of those flags to
+    ///   [`HILL_ABOVE`] over the highest (`0x002be2a0` to `0x002be393`),
+    ///   the heights the game's hill test reads (`0x002be8d6`).
+    ///
+    /// Fewer than [`crate::hill_strip::MIN_RING_FLAGS`] flags make no
+    /// ring in Halo 2. Three are [`Area::of_corners`] here, so a three-flag
+    /// hill still has a zone. `None` when neither gives a polygon. The
+    /// ring is read from a map and not stored as it is, so it is not
+    /// validated: a tool that stores it validates it first.
+    pub fn of_hill(points: &[[f32; 3]]) -> Option<([f32; 3], Area)> {
+        let n = points.len().min(crate::hill_strip::MAX_RING_FLAGS) & !1;
+        let flat: Vec<[f32; 2]> = points.iter().map(|c| [c[0], c[1]]).collect();
+        let Some(ring) = crate::hill_strip::ring_points(&flat) else {
+            return Area::of_corners(points);
+        };
+        let used = &points[..n];
+        // The sum times one over the count, as `0x002be1e3` scales it.
+        let inv = 1.0 / n as f32;
+        let mut centre = [0.0f32; 3];
+        for p in used {
+            for (c, v) in centre.iter_mut().zip(p) {
+                *c += v;
+            }
+        }
+        let centre = centre.map(|c| c * inv);
+        let low = used.iter().map(|c| c[2]).fold(f32::INFINITY, f32::min);
+        let high = used.iter().map(|c| c[2]).fold(f32::NEG_INFINITY, f32::max);
+        if doubled_floor(&ring) == 0.0 {
+            return Area::of_corners(points);
+        }
+        let area = Area {
+            shape: Shape::Path(ring.iter().map(|p| [p[0] - centre[0], p[1] - centre[1]]).collect()),
+            below: centre[2] - low + HILL_BELOW,
+            above: high - centre[2] + HILL_ABOVE,
+        };
+        Some((centre, area))
     }
 
     /// The area of a map's hill corners, and its centre marker's place:

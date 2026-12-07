@@ -733,6 +733,29 @@ fn sandbox_mix_aliases_follow_their_role() {
 }
 
 #[test]
+fn sandbox_mix_weapons_take_the_hud_axis_weapons_hud() {
+    let r = resolve(shipped(), &full_store()).unwrap();
+    let ar = k("weap", r"halo1\weapons\assault rifle\assault rifle");
+    let smg = k("weap", r"objects\weapons\rifle\smg\smg");
+    // Halo 1's weapons under Halo 2's HUD: each draws its role's Halo 2
+    // panel (the assault rifle the SMG's).
+    let m = r.compose(&mix("halo2", "halo1", "halo2", "halo2")).unwrap();
+    assert_eq!(m.weapon_huds.get(&ar), Some(&smg));
+    assert!(m.weapon_huds.keys().all(|w| w.path.starts_with(r"halo1\")));
+    assert!(m.weapon_huds.values().all(|h| !h.path.starts_with(r"halo1\")));
+    // And the other way, through Halo 1's alias (the battle rifle is its
+    // assault rifle).
+    let m = r.compose(&mix("halo1", "halo2", "halo2", "halo2")).unwrap();
+    assert_eq!(m.weapon_huds.get(&smg), Some(&ar));
+    let br = k("weap", r"objects\weapons\rifle\battle_rifle\battle_rifle");
+    assert_eq!(m.weapon_huds.get(&br), Some(&ar));
+    // The weapons' own HUD: the axes are one sandbox.
+    let m = r.compose(&mix("halo2", "halo2", "halo1", "halo1")).unwrap();
+    assert!(m.weapon_huds.is_empty());
+    assert!(r.get("halo1").unwrap().weapon_huds.is_empty());
+}
+
+#[test]
 fn sandbox_uniform_mix_is_its_sandbox() {
     let mut r = resolve(shipped(), &full_store()).unwrap();
     let m = r.compose(&Mix::uniform("halo1")).unwrap();

@@ -105,7 +105,9 @@ pub mod bench_share;
 pub mod crumbs;
 pub mod frame;
 pub mod level_tab;
+pub mod map_tags;
 pub mod places;
+pub mod props;
 pub mod world;
 pub mod workspace;
 pub use commands::{PlaylistEdit, Refused};
@@ -286,6 +288,13 @@ pub enum Action {
     /// Convert the retail hill a corner flag belongs to into one flag with
     /// an area, as one undo step.
     ConvertHill(usize),
+    /// Put every selected placement on the level surface straight below
+    /// it, as one undo step (the Properties panel's **Snap to ground**,
+    /// `scenario.ground`).
+    SnapToGround,
+    /// Turn every selected placement to face a point (the camera's eye
+    /// when `None`), as one undo step (**Face camera**, `scenario.face`).
+    FacePoint(Option<[f32; 3]>),
     /// Edit a field of every selected placement (the inspector), one undo
     /// step; edits with the same merge key in a row stay one.
     EditSelection {
@@ -1562,6 +1571,8 @@ impl App {
             }
             Action::SetArea { index, area, merge } => self.set_area(index, area, merge),
             Action::ConvertHill(index) => self.convert_hill(index),
+            Action::SnapToGround => self.snap_to_ground(),
+            Action::FacePoint(point) => self.face_point(point),
             Action::SealEdit => self.session.seal(),
             Action::GestureSet { position, ypr } => {
                 if let Err(e) = self.session.gesture_set(position, ypr) {

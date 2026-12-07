@@ -110,6 +110,7 @@ fn in_front(cam: &Camera) -> Batches {
         fills: fill.to_vec(),
         wires: vec![Wire::new(at(cam, [0.1, 0.3], 7.0), at(cam, [0.9, 0.3], 7.0), [0.0, 0.0, 1.0], 1.0, 3.0)],
         glyphs: glyph.to_vec(),
+        hill: Vec::new(),
     }
 }
 

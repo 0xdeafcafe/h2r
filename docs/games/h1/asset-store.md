@@ -189,14 +189,18 @@ A level builds under a mixed sandbox when the sandbox id is `mix:hud=A,weapons=B
 
 | Axis | Rows taken |
 |---|---|
-| `hud` | `hud`, `player.alarms`, `scoreboard`, the announcer part of `globals` |
+| `hud` | `hud`, `player.alarms`, `scoreboard`, the announcer part of `globals`; each weapon's HUD: the `hud` sandbox's weapon of the same role's (see below) |
 | `weapons` | roles `weapon.*` and `equipment.*`, `starting`, `player.arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
 | `bipeds` | `player` units, `characters`, the falling-damage and water-sound parts of `globals` |
 | `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `movement`, whose game's biped and vehicle step the match runs (`halo1`, `halo2`, `halo3`; Halo 2's when the file names none); `materials`, Halo 3's ported global materials |
 | `campaign` | for a campaign level, the one sandbox of the first four axes |
 
-`workspace::level_sandbox::target_of` resolves each `native`; `Resolved::compose` builds the sandbox from the parts. An alias comes from the sandbox of the role it names, and `keep` is the union. The composed sandbox's id is the mix id with `native` resolved, so each mix is its own image id. A mix whose axes name one sandbox is that sandbox.
+`workspace::level_sandbox::target_of` resolves each `native`; `Resolved::compose` builds the sandbox from the parts.
+
+A weapon draws the `hud` axis's HUD. When `weapons` and `hud` are different sandboxes, `compose` maps each `weapon.*` tag of the `weapons` sandbox (its precision variant included) to the `hud` sandbox's weapon of the same role, its own row or its alias's (`Sandbox::weapon_huds`). The build gives the weapon that weapon's HUD reference, `weap +0x2b0` (`SandboxSource::weapon_hud`).
+
+Halo 1's assault rifle under Halo 2's HUD draws the SMG's panel at the top right, not Halo 1's panel at the top left over Halo 2's grenades. A role the `hud` sandbox has no tag for keeps the weapon's own HUD. An alias comes from the sandbox of the role it names, and `keep` is the union. The composed sandbox's id is the mix id with `native` resolved, so each mix is its own image id. A mix whose axes name one sandbox is that sandbox.
 
 A multiplayer level uses the first five axes and ignores `campaign`; its id carries the `hud` sandbox there. A campaign level takes `Mix::for_campaign`: `campaign`'s sandbox on every axis but `gameplay`, which comes from the mix. A part the set does not offer is an error naming its axis. `globals` is kept per part (`GlobalSheets`), so a build copies each part from its own sheet ([global-sounds.md](assets/global-sounds.md)). The store revisions in the image id cover every game whose tags a part uses (`Resolved::games_of`).
 

@@ -24,7 +24,7 @@ plus **C**: the retail games as publicly documented.
 |---|---|---|---|
 | Player spawn | a player starting location: position, facing, team ([forge.md](../../extensions/forge/forge.md) 1.2) | its marker, with the monitor on | its `Spawn` marker in the team's colour |
 | Flag stand and return, bomb spawn and goal, ball spawn, territory | a netgame flag by type and team; its built-in label (`forge_doc::builtin_label`) | its marker | the marker of its flag type (`marker_view::flag_kind`) |
-| Hill | netgame flags of types 11 to 18, one hill a type, each flag a corner (`hill_corner`, numbered by hill) | one `Hill` marker, at the corners' centre with `Area::of_corners` for three or more, else at each flag with the default area | three or more corners of one hill and number are one `Hill` with their hull's area; fewer are a `Hill` with the default area each |
+| Hill | netgame flags of types 11 to 18, one hill a type, each flag a corner (`hill_corner`, numbered by hill) | one `Hill` marker, at the corners' mean with `Area::of_hill` for three or more, else at each flag with the default area | three or more corners of one hill and number are one `Hill` on Halo 2's ring through them (`Area::of_hill`), with a point at each corner when hovered or selected; fewer are a `Hill` with the default area each |
 | Teleporter | netgame flags of the two teleporter types and a channel | its marker; the Links tool lists them | the sender's or receiver's marker (a line between linked ends is not drawn) |
 | Item spawner | a netgame equipment row | its marker, the outline of its class (the item tag's group) | one ring or rectangular vehicle pad at rest, including under a resolved model |
 | Trigger volume, kill trigger, BSP switch | the scenario's trigger volumes and the blocks that name them (`scenario_edit::volumes`) | nothing | one ground outline by kind (`LayerId::Volume`), expanding to the box on hover or selection |
@@ -32,7 +32,8 @@ plus **C**: the retail games as publicly documented.
 
 A script's zone is made of the flags and their areas
 (`game::rules::world::zones`): a flag's own area, else three or more
-flags of one label and number as the convex hull of their places, else
+flags of one label and number as the ring `Area::of_hill` makes of their
+places (Halo 2's ring through four or more, the hull of three), else
 the default area of the flag's marker: the capture plate for a flag
 return, a bomb goal or a siege goal, a cylinder of one world unit for
 any other ([rules-world-api.md](../rules/rules-world-api.md), "Zones"). `rules.zones` reports each zone and the step that made it.
@@ -88,12 +89,15 @@ its plate facing the marker's front
 - **`Kind::of_label`** names the marker of a label's text, the flag
   types' built-in labels and the ground labels. A `hill_corner` is not
   one marker: a hill's only flag is a `Hill` with its area, and three or
-  more corners together are one `Hill` with the area `Area::of_corners`
-  gives, drawn at the centre it gives.
-- **Grid.** Capture and plant zones show their full scoring boundary in edit.
-  The edit form clips square cells to the zone footprint. The grid sits
-  at the authored floor for areas, at the bottom of a trigger volume and at the
-  equator of a sphere. `look::grid_step` bounds cell density for large volumes.
+  more corners together are one `Hill` with the area `Area::of_hill`
+  gives, drawn at the centre it gives. Hovering or selecting any corner
+  lights the whole hill and draws a small point at each corner
+  (`marker_view::CORNER_MARK`); at rest the hill is its outline alone.
+- **Floor.** Capture and plant zones show their full scoring boundary in edit.
+  An area's floor is an outline and a glow band inside it, one look a state
+  ([gametype-marker-forms.md](gametype-marker-forms.md), "Area states"). A
+  volume's edit form clips square cells to its footprint, at its bottom or at
+  a sphere's equator; `look::grid_step` bounds cell density for large volumes.
 - **Drawing.** The marker dimensions and colours live in
   `crates/formats/game-markers/src/look.rs`. The game reads the player's biped
   and hologram material from the map. The marker outlines, icons and digits
@@ -191,11 +195,15 @@ pub struct Area { pub shape: Shape, pub below: f32, pub above: f32 }
   that facing (`markers_world::place_of`), so a box scores where it is
   drawn. `Area::outline` of a box is its four
   corners and of a sphere its equator, in the marker's own axes.
-- **`Area::of_corners`** is the area of a retail hill: the convex hull
-  of its corners round their mean, from half a unit under the lowest to
-  one and a half over the highest, which is the polygon
-  `zones::Shape::Polygon` is today. It is read from the map and never
-  stored, so `MAX_POINTS` does not bound it.
+- **`Area::of_hill`** is the area of a retail hill as Halo 2 makes it:
+  the 32-point ring of Bézier segments through its first 16 corners (an
+  odd last one left out), round the corners' mean, from 0.1 under the
+  lowest corner to 0.8 over the highest
+  ([gametype-marker-forms.md](gametype-marker-forms.md), "The retail hill
+  strip"). Three corners, which make no ring in Halo 2, are
+  **`Area::of_corners`**: their convex hull round its mean, from half a
+  unit under the lowest to one and a half over the highest. Both are read
+  from the map and not stored as they are.
 
 ### In the document
 
@@ -309,8 +317,8 @@ shape in this order:
 
 1. the flag's area, when the census gives it one (`Thing::area`):
    `zones::Shape::Area { at, area }`, tested with `Area::contains`;
-2. three or more flags of one label and number: the hull, as
-   `Area::of_corners` gives it;
+2. three or more flags of one label and number: the ring (or, for
+   three, the hull) `Area::of_hill` gives, in handle order;
 3. any other flag: the default area of its label's marker round it
    (`zones::default_area`): `Area::plate()` for a flag return, a bomb
    goal and a siege goal, the capture plate their marker draws

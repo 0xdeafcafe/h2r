@@ -60,5 +60,5 @@ root stops short of that area's end (write it with `defs::encode_as` or
 - A word in an entry's `formats` that no format has is logged by the
   boot and the table is left empty; never guessed.
 - Each import's converter version moved with the marker (Halo 3: 62,
-  Halo 1 level step: 18), and `SANDBOX_BUILD_VERSION` is 6, so no stored
+  Halo 1 level step: 18), and `SANDBOX_BUILD_VERSION` is 7, so no stored
   tag or image from before is reused.

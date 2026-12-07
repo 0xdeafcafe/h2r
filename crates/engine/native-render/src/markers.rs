@@ -14,6 +14,11 @@
 //! ([`publish`]); the frame graph (`frame_graph::markers`) draws it in each
 //! game view after the transparents and before the HUD, against the
 //! guest's W-buffer depth ([`WDepth`]).
+//!
+//! A batch also carries the hills' retail strips ([`Batch::hill`]), which
+//! the stage draws with the hill look the game publishes for the running
+//! map (`publish_hill`, `crate::markers_hill`) before the skin and the
+//! lines.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -31,6 +36,18 @@ pub struct Vertex {
     pub colour: [f32; 4],
 }
 
+/// One vertex of a hill's retail strip (`crate::markers_hill`): a world
+/// point, its texture coordinate (`u` less the frame's scroll, `v` 1 at
+/// the floor and 0 at the top) and a straight RGBA colour whose alpha
+/// the hill's shader scales its colour by.
+#[derive(Clone, Copy, Debug, Default, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+pub struct HillVertex {
+    pub position: [f32; 3],
+    pub uv: [f32; 2],
+    pub colour: [f32; 4],
+}
+
 /// The faces and lines of a view's markers, as the pass uploads them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Batch {
@@ -38,6 +55,11 @@ pub struct Batch {
     pub tris: Vec<Vertex>,
     /// Two vertices a line.
     pub lines: Vec<Vertex>,
+    /// Three vertices a face of the hills' retail strips, drawn with the
+    /// published hill look (`publish_hill`); none without one.
+    pub hill: Vec<HillVertex>,
+    /// Seconds of the render clock the strips scroll and animate by.
+    pub hill_time: Option<f64>,
 }
 
 impl Batch {
@@ -50,7 +72,7 @@ impl Batch {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.tris.is_empty() && self.lines.is_empty()
+        self.tris.is_empty() && self.lines.is_empty() && self.hill.is_empty()
     }
 }
 
@@ -67,6 +89,22 @@ pub struct WDepth {
 }
 
 static PUBLISHED: Mutex<Option<Arc<Batch>>> = Mutex::new(None);
+#[cfg(feature = "gpu")]
+static HILL: Mutex<Option<Arc<crate::markers_hill::HillLook>>> = Mutex::new(None);
+
+/// The hill look the pass draws a batch's strips ([`Batch::hill`]) with
+/// from now on: the running map's, or none (no hill shader in it), when
+/// the game draws hills in plain colour and sends no strips.
+#[cfg(feature = "gpu")]
+pub fn publish_hill(look: Option<Arc<crate::markers_hill::HillLook>>) {
+    *HILL.lock().unwrap_or_else(|e| e.into_inner()) = look;
+}
+
+/// The published hill look, if any.
+#[cfg(feature = "gpu")]
+pub fn published_hill() -> Option<Arc<crate::markers_hill::HillLook>> {
+    HILL.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
 static HAS_PUBLISHED: AtomicBool = AtomicBool::new(false);
 static DREW: Mutex<Option<Instant>> = Mutex::new(None);
 

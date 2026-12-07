@@ -15,6 +15,7 @@ use gfx::external::{ExternalAttachments, ExternalEncoded};
 
 use super::{Cameras, guest_rect, last_stages, nothing, texel_viewport};
 use crate::markers::{self, Batch, Pass, Targets, WDepth};
+use crate::markers_hill::{HillDepth, HillFrame, HillLook, HillPass};
 use crate::program::ViewInputs;
 use crate::stage::{FrameOp, Stage, StageWork};
 
@@ -32,6 +33,37 @@ static PASSES: Mutex<
         Arc<Pass>,
     )>,
 > = Mutex::new(Vec::new());
+
+/// Each device's hill pass for its attachment formats and the look it
+/// was made with, kept across frames and made again for another look.
+static HILL_PASSES: Mutex<
+    Vec<(
+        wgpu::Device,
+        wgpu::TextureFormat,
+        wgpu::TextureFormat,
+        Arc<HillPass>,
+    )>,
+> = Mutex::new(Vec::new());
+
+fn hill_pass_for(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    look: &Arc<HillLook>,
+    colour: wgpu::TextureFormat,
+    depth: wgpu::TextureFormat,
+) -> Arc<HillPass> {
+    let mut all = HILL_PASSES.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|(_, _, _, pass)| Arc::ptr_eq(pass.look(), look));
+    if let Some((_, _, _, pass)) = all
+        .iter()
+        .find(|(d, c, z, _)| d == device && *c == colour && *z == depth)
+    {
+        return Arc::clone(pass);
+    }
+    let made = Arc::new(HillPass::new(device, queue, Arc::clone(look), colour, depth, wgpu::CompareFunction::LessEqual));
+    all.push((device.clone(), colour, depth, Arc::clone(&made)));
+    made
+}
 
 fn pass_for(
     device: &wgpu::Device,
@@ -96,13 +128,28 @@ impl MarkerStage {
         let prepared = pass
             .prepare(&target.device, self.matrix, &self.batch, Some(self.depth))
             .ok_or("marker stage has no markers")?;
+        // The hills' retail strips, under the skin and the lines.
+        let hill = markers::published_hill().and_then(|look| {
+            let hill = hill_pass_for(&target.device, &target.queue, &look, target.color_format, target.depth_format);
+            let frame = HillFrame {
+                matrix: self.matrix,
+                depth: HillDepth::W { far: self.depth.far, scale: self.depth.scale, bias: self.depth.bias },
+                time: self.batch.hill_time,
+                srgb: false,
+            };
+            hill.prepare(&target.device, &frame, &self.batch.hill)
+        });
         markers::note_drawn();
         let (colour, depth) = (target.color.clone(), target.depth.clone());
+        let stencil = target.depth_format.has_stencil_aspect();
         Ok(ExternalEncoded {
             ranges: 1,
-            draws: prepared.draws(),
-            passes: 1,
+            draws: prepared.draws() + usize::from(hill.is_some()),
+            passes: 1 + usize::from(hill.is_some()),
             commands: Box::new(move |encoder| {
+                if let Some(hill) = &hill {
+                    record_hill(encoder, hill, &colour, &depth, stencil, viewport);
+                }
                 prepared.record(
                     encoder,
                     &Targets {
@@ -114,4 +161,38 @@ impl MarkerStage {
             }),
         })
     }
+}
+
+/// The hills' strips in a pass of their own on the view's colour and
+/// depth, both loaded and kept, inside `viewport`.
+fn record_hill(
+    encoder: &mut wgpu::CommandEncoder,
+    hill: &crate::markers_hill::HillPrepared,
+    colour: &wgpu::TextureView,
+    depth: &wgpu::TextureView,
+    stencil: bool,
+    [x, y, w, h]: [f32; 4],
+) {
+    fn kept<V>() -> wgpu::Operations<V> {
+        wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store }
+    }
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("hill strips"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: colour,
+            depth_slice: None,
+            resolve_target: None,
+            ops: kept(),
+        })],
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: depth,
+            depth_ops: Some(kept()),
+            stencil_ops: stencil.then(kept::<u32>),
+        }),
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_viewport(x, y, w, h, 0.0, 1.0);
+    hill.draw(&mut pass);
 }

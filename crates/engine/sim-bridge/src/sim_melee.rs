@@ -49,9 +49,9 @@ use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use guest_layout::unit::MODE_MELEE;
 use hooks::{Builder, Flow};
-use sim_objects::melee_hook::{self, Hook, PendingEffect};
-use sim_objects::weapon_steps::{self, MeleeIn, WeaponStepHost};
-use sim_tags::generated::Weap;
+use sim_objects::melee_hook::{self, Hook, PendingArea, PendingEffect};
+use sim_objects::weapon_steps::{self, LungeIn, MeleeIn, WeaponStepHost};
+use sim_tags::generated::{Jpt, Weap};
 use sim_world::Store;
 
 /// The label of the hook.
@@ -68,6 +68,8 @@ const UNIT_WEAPONS: u32 = 0x218;
 const OBJECT_TYPE: u32 = 0xaa;
 /// Object body: the position (three `f32`, `guest_layout::object`).
 const OBJECT_POSITION: u32 = 0x64;
+/// Object body: the velocity (three `f32`, `guest_layout::object`).
+const OBJECT_VELOCITY: u32 = 0x88;
 /// Biped body: the physics mode (`u8`).
 const BIPED_MODE: u32 = 0x3dc;
 /// Weapon body: magazine 0's rounds (`i16`, magazines `0x10` apart).
@@ -175,6 +177,51 @@ fn ask(m: &dyn GuestMemory, held: &Held, strike: &MeleeIn) -> Option<Hook> {
         strike,
         &mut View(weap),
     ))
+}
+
+/// The dash for a unit's strike that lands (`unit` of `kind` on `target`): the
+/// velocity the weapon's step gives the striker toward the target, `None`
+/// when the strike has no target or striker, the striker is not a biped, or
+/// the step does not dash (Halo 2's lunge runs as it is). `ask` answers the
+/// weapon's step ([`ask_lunge`] in the game).
+pub(crate) fn dash_at(
+    m: &dyn GuestMemory,
+    (unit, kind, target): (u32, u32, u32),
+    ask: &mut dyn FnMut(&Held, &LungeIn) -> Option<[f32; 3]>,
+) -> Option<[f32; 3]> {
+    if target == u32::MAX || unit == target {
+        return None;
+    }
+    let (body, foe) = (object_at(m, unit)?, object_at(m, target)?);
+    if m.u8(body.wrapping_add(OBJECT_TYPE)).ok()? != 0 {
+        return None;
+    }
+    let read = |at: u32| -> Option<[f32; 3]> {
+        let mut v = [0.0f32; 3];
+        for (i, c) in v.iter_mut().enumerate() {
+            *c = f32::from_bits(m.u32(at.wrapping_add(4 * i as u32)).ok()?);
+        }
+        Some(v)
+    };
+    let (mine, theirs) = (read(body.wrapping_add(OBJECT_POSITION))?, read(foe.wrapping_add(OBJECT_POSITION))?);
+    let strike = LungeIn {
+        lunging: kind_of(kind).lunging,
+        offset: [theirs[0] - mine[0], theirs[1] - mine[1], theirs[2] - mine[2]],
+        velocity: read(body.wrapping_add(OBJECT_VELOCITY))?,
+    };
+    ask(&held(m, unit)?, &strike)
+}
+
+/// The dash for a unit's `held` weapon, `None` when no registered step runs
+/// it or the step does not dash.
+fn ask_lunge(m: &dyn GuestMemory, held: &Held, strike: &LungeIn) -> Option<[f32; 3]> {
+    let steps = weapon_steps::registered();
+    let format = crate::tag_store::format_of(held.definition);
+    if !steps.claims_any(format) {
+        return None;
+    }
+    let weap = crate::tag_store::record_in::<Weap>(m, Datum(held.definition))?;
+    melee_hook::lunge(&steps, sim_objects::movement::resolve(), format, held.weapon, held.definition, strike, &mut View(weap))
 }
 
 /// One remembered hit or clang: `from` struck `to` at `tick`.
@@ -316,6 +363,47 @@ pub(crate) fn meeting_point(m: &dyn GuestMemory, unit: u32, target: u32, effect:
     Some(PendingEffect { effect, position: [0, 1, 2].map(|i| (a[i] + b[i]) * 0.5), forward })
 }
 
+/// The unit's damage owner words, as a projectile keeps its shooter's: the
+/// object body's `+0xc4`, `+0xc8` and `+0xc2` (the words the burst's
+/// damage record copies from its projectile, `projectile_detonate`). A unit
+/// that names no owner there owns its own blow.
+const OBJECT_OWNER: [u32; 3] = [0xc4, 0xc8, 0xc2];
+
+/// The area blow for a strike of `unit` on `target` whose damage effect has
+/// the area radius `radius` (the effect's `jpt!` radius upper bound): the
+/// effect lands as an area damage at the target, the direction from the unit
+/// to it, on everything in the radius but the target. `None` for no radius
+/// (an ordinary blow) or an object not in the table.
+pub(crate) fn strike_area(m: &dyn GuestMemory, unit: u32, target: u32, damage: u32, radius: f32) -> Option<PendingArea> {
+    if !(radius > 0.0) {
+        return None;
+    }
+    let at = meeting_point(m, unit, target, damage)?;
+    let body = object_at(m, unit)?;
+    let mut owner = [
+        m.u32(body.wrapping_add(OBJECT_OWNER[0])).ok()?,
+        m.u32(body.wrapping_add(OBJECT_OWNER[1])).ok()?,
+        u32::from(m.u16(body.wrapping_add(OBJECT_OWNER[2])).ok()?),
+    ];
+    if owner[0] == u32::MAX && owner[1] == u32::MAX {
+        owner[1] = unit;
+    }
+    // The strike point is the target's own position, not the midpoint.
+    let tb = object_at(m, target)?;
+    let mut position = [0.0f32; 3];
+    for (i, c) in position.iter_mut().enumerate() {
+        *c = f32::from_bits(m.u32(tb.wrapping_add(OBJECT_POSITION + 4 * i as u32)).ok()?);
+    }
+    Some(PendingArea { damage, owner, except: target, position, direction: at.forward })
+}
+
+/// The damage effect's area radius: the upper bound of the `jpt!`'s radius
+/// range (Halo 3's hammer data is a melee `jpt!` with a radius; a Halo 2
+/// melee effect has none), `0` when the tag does not decode.
+fn radius_of(m: &dyn GuestMemory, damage: u32) -> f32 {
+    crate::tag_store::record_in::<Jpt>(m, Datum(damage)).map_or(0.0, |j| j.radius[1])
+}
+
 /// The game's tick: the game time record's word at `+8`.
 fn now(m: &dyn GuestMemory) -> Option<u32> {
     let time = m.u32(points::GAME_TIME.base).ok()?;
@@ -336,12 +424,42 @@ pub(crate) fn install(b: &mut Builder) {
         };
         let now = now(&*mem).unwrap_or(0);
         let target = c.cpu.ecx;
+        let ebp = c.cpu.ebp;
         let edit = {
             let mut guard = ledger();
             let led = guard.get_or_insert_with(Ledger::default);
             let m: &dyn GuestMemory = &*mem;
             at_target(m, led, now, (unit, kind, c.cpu.ecx), (c.cpu.ebp, response), &mut |h, s| ask(m, h, s))
         };
+        // A blow a step runs, whose damage effect has a radius (the gravity
+        // hammer's), also lands as an area damage at the target on the next
+        // weapon update (`WeaponHost::step_area_damage`).
+        let landed = match edit {
+            Edit::Blow { damage, .. } => Some(damage),
+            Edit::None => Some(ebp),
+            Edit::Cancel { .. } => None,
+        };
+        if let (Some(damage), Some(mine)) = (landed, held(&*mem, unit)) {
+            if target != u32::MAX && damage != u32::MAX && ask(&*mem, &mine, &MeleeIn::default()).is_some() {
+                if let Some(area) = strike_area(&*mem, unit, target, damage, radius_of(&*mem, damage)) {
+                    melee_hook::queue_area(area);
+                }
+            }
+        }
+        // A strike that lands dashes its striker at the target when the
+        // weapon's step has a dash (Halo 3's lunge): the striker's velocity
+        // is set, which the biped step reads next tick.
+        if !matches!(edit, Edit::Cancel { .. }) {
+            let dash = {
+                let m: &dyn GuestMemory = &*mem;
+                dash_at(m, (unit, kind, target), &mut |h, s| ask_lunge(m, h, s)).zip(object_at(m, unit))
+            };
+            if let Some((v, body)) = dash {
+                for (i, c) in v.iter().enumerate() {
+                    let _ = mem.write(body.wrapping_add(OBJECT_VELOCITY + 4 * i as u32), c.to_bits().to_le_bytes());
+                }
+            }
+        }
         match edit {
             Edit::None => {}
             Edit::Blow { damage, response } => {
@@ -390,7 +508,7 @@ mod tests {
     }
 
     fn world(slot: i8, rounds: i16) -> FlatMemory {
-        let mut m = FlatMemory::new(BASE, 0x9000);
+        let mut m = FlatMemory::new(BASE, (OBJECTS - BASE + 0x10) as usize);
         put(&mut m, OBJECTS, ARRAY);
         put(&mut m, ARRAY + 0x44, RECORDS);
         put(&mut m, RECORDS + 12 + 8, UNIT);
@@ -435,6 +553,34 @@ mod tests {
     }
 
     #[test]
+    fn an_area_blow_lands_at_the_target_except_the_target() {
+        let mut m = world(0, 3);
+        for (body, p) in [(UNIT, [0.0f32, 0.0, 1.0]), (FOE, [4.0, 0.0, 1.0])] {
+            for (i, c) in p.iter().enumerate() {
+                put(&mut m, body + OBJECT_POSITION + 4 * i as u32, c.to_bits());
+            }
+        }
+        put(&mut m, UNIT + OBJECT_OWNER[0], 0x11);
+        put(&mut m, UNIT + OBJECT_OWNER[1], 0x22);
+        let a = strike_area(&m, A, B, 0x77, 3.0).unwrap();
+        assert_eq!(
+            (a.damage, a.owner, a.except, a.position, a.direction),
+            (0x77, [0x11, 0x22, 0], B, [4.0, 0.0, 1.0], [1.0, 0.0, 0.0])
+        );
+        // No radius, no area; an unknown target, none.
+        assert_eq!(strike_area(&m, A, B, 0x77, 0.0), None);
+        assert_eq!(strike_area(&m, A, u32::MAX, 0x77, 3.0), None);
+    }
+
+    #[test]
+    fn a_unit_with_no_owner_owns_its_area_blow() {
+        let mut m = world(0, 3);
+        put(&mut m, UNIT + OBJECT_OWNER[0], u32::MAX);
+        put(&mut m, UNIT + OBJECT_OWNER[1], u32::MAX);
+        assert_eq!(strike_area(&m, A, B, 1, 1.0).unwrap().owner, [u32::MAX, A, 0]);
+    }
+
+    #[test]
     fn a_magazine_with_no_rounds_is_empty() {
         assert!(held(&world(0, 0), A).unwrap().empty);
     }
@@ -443,6 +589,33 @@ mod tests {
     fn a_unit_with_no_held_weapon_asks_nothing() {
         assert_eq!(held(&world(-1, 3), A), None);
         assert_eq!(held(&world(0, 3), u32::MAX), None);
+    }
+
+    #[test]
+    fn a_landed_strike_asks_the_step_for_a_dash_with_the_offset_and_the_kind() {
+        let mut m = world(0, 3);
+        for (body, p) in [(UNIT, [0.0f32, 0.0, 1.0]), (FOE, [4.0, 1.0, 1.0])] {
+            for (i, c) in p.iter().enumerate() {
+                put(&mut m, body + OBJECT_POSITION + 4 * i as u32, c.to_bits());
+            }
+        }
+        m.write(UNIT + OBJECT_TYPE, &[0]).unwrap();
+        let mut seen = None;
+        let v = dash_at(&m, (A, 0x0b00_05b2, B), &mut |h, s| {
+            seen = Some((h.weapon, *s));
+            Some([9.0, 0.0, 0.0])
+        });
+        assert_eq!(v, Some([9.0, 0.0, 0.0]));
+        let (weapon, s) = seen.unwrap();
+        assert_eq!(weapon, 0xe1e1_0002);
+        assert!(s.lunging);
+        assert_eq!(s.offset, [4.0, 1.0, 0.0]);
+        // No target, itself, a vehicle striker or a step with no dash: none.
+        assert_eq!(dash_at(&m, (A, 0, u32::MAX), &mut |_, _| Some([1.0; 3])), None);
+        assert_eq!(dash_at(&m, (A, 0, A), &mut |_, _| Some([1.0; 3])), None);
+        assert_eq!(dash_at(&m, (A, 0, B), &mut |_, _| None), None);
+        m.write(UNIT + OBJECT_TYPE, &[1]).unwrap();
+        assert_eq!(dash_at(&m, (A, 0, B), &mut |_, _| Some([1.0; 3])), None);
     }
 
     #[test]

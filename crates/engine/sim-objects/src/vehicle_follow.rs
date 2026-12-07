@@ -8,7 +8,7 @@
 //! vectors (`+70`..`+84`) with `fpatan`, clamps it, and (through the CRT's
 //! `pow` `372d48`, the one guest call left) turns it into the follow
 //! value the cell receives; the same function moves the two input cells
-//! `+354` and `+358` (toward zero while the attach timer is over and the
+//! `+354` and `+358` (toward zero while the trick is over and the
 //! import fraction is not above zero, else toward the definition's limits
 //! scaled by the velocity `+1b0` and `+1b4`) and the cell `+35c` (toward
 //! the follow value at the definition's rate).
@@ -21,7 +21,7 @@ use x87::abi::arith_op;
 use crate::projectile_hit::fpu::Fpu;
 use crate::sse::Sse;
 use crate::table::ObjectRecord;
-use crate::vehicle_leaves::{SlideRates, attach_running, slide};
+use crate::vehicle_leaves::{SlideRates, trick_running, slide};
 
 const F70: Off<f32> = Off::new(0x70);
 const F74: Off<f32> = Off::new(0x74);
@@ -56,8 +56,8 @@ pub struct FollowK {
     /// `45e0a0`: the qword the definition's `+250` is multiplied by.
     pub factor: u64,
     /// `4678c0` and `4678bc`: `f42f0`'s limits.
-    pub attach_short: f32,
-    pub attach_long: f32,
+    pub trick_short: f32,
+    pub trick_long: f32,
 }
 
 /// What `eec90` reads besides the body: the definition's floats and the
@@ -162,7 +162,7 @@ pub async fn follow<H: FollowHost>(host: &mut H, body: &mut ObjectRecord, i: &Fo
         // `f42f0`, then `d1210`: the cells go to zero while the timer is
         // over and the import fraction is not above zero.
         let to_zero = held
-            && !attach_running(body, step, k.attach_short, k.attach_long)
+            && !trick_running(body, step, k.trick_short, k.trick_long)
             && !s.above(body.unit_import_fraction(|| i.ramp), 0.0);
         if to_zero {
             let a = approach(&mut s, body.field(IN_A), 0.0, i.rates_a, k.one, 1.0, step);
