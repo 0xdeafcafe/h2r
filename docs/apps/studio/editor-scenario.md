@@ -661,12 +661,10 @@ scene reads.
   Halo 2 `sky ` reader the sun and fog come from; with none, `view.stats`
   `sky_gap` names each sky and the step it failed at) gives the sun, the
   fog and the clear colour (`scene::sky_clear`: `sky +0xa0` when bit 5
-  of `+0x10` is set, else black). The game's renderer draws the sky
-  model from the running game's object walk
-  (game-render `native_objects_glue::sky`), which a host with no game
-  does not have, so the viewport names it as a gap
-  (`viewport::level::SKY_GAP`, in `native.gaps`) and draws no sky model.
-  The frame graph's sky bodies, clouds and sun still draw.
+  of `+0x10` is set, else black). The game's sky stage draws the sky
+  model with no game (game-render `native_objects_glue::host::HostSky`;
+  [frame.md](frame.md), "One World"), behind the frame graph's sky
+  bodies, clouds and sun; what it refuses is named in `native.gaps`.
   `tests::skies_are_read_from_the_scenario_root`,
   `scene::tests::see_through_batches_keep_their_part_order`,
   `scene::tests::the_sky_clears_to_its_colour_only_when_flagged` and

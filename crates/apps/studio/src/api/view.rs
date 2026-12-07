@@ -518,7 +518,7 @@ fn draw_framed(
     let mut level = crate::viewport::level::LevelView::default();
     let drawn = if crate::viewport::level::LevelView::applies(&vp) {
         let inputs = crate::viewport::level::Inputs::of(app, std::time::Instant::now());
-        level.draw(&gpu.ctx, &vp, &app.layers, &inputs, &cam, size, app.session.collision()).map(|b| {
+        level.draw(&gpu.ctx, &app.session, &vp, &app.layers, &inputs, &cam, size, app.session.collision()).map(|b| {
             let base = scenario_edit::render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };
             vp.render_over(&gpu.device, &gpu.queue, &cam, size, Some(&base));
         })

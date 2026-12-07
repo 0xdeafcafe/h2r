@@ -217,10 +217,10 @@ fn both(ctx: &GfxContext, renderer: &mut Renderer, game: &GameWorld, bake: Optio
     let size = (640, 480);
     let (gpu, refused) = game.upload(&ctx.device, &ctx.queue, bake);
     assert!(!refused.keys().any(|why| why.starts_with("our bake is refused")), "{refused:?}");
-    let games = LevelFrame { camera: camera(), opaque: vec![share(GameStage { gpu, parts: game.parts.clone() })], after_lights: Vec::new(), look: look.clone() };
+    let games = LevelFrame { camera: camera(), opaque: vec![share(GameStage { gpu, parts: game.parts.clone() })], after_lights: Vec::new(), scene: Vec::new(), look: look.clone() };
     let studio_world = Arc::new(Mutex::new(vec![NativeWorld::from_game(&ctx.device, &ctx.queue, game, bake)]));
     assert!(studio_world.lock().unwrap()[0].draws_game_world());
-    let studios = LevelFrame { camera: camera(), opaque: vec![share(StudioStage(Arc::clone(&studio_world)))], after_lights: Vec::new(), look: look.clone() };
+    let studios = LevelFrame { camera: camera(), opaque: vec![share(StudioStage(Arc::clone(&studio_world)))], after_lights: Vec::new(), scene: Vec::new(), look: look.clone() };
     let a = games.capture(renderer, size, 1);
     let b = studios.capture(renderer, size, 2);
     (a.rgba, b.rgba)
