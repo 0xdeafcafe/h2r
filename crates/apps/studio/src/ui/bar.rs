@@ -34,6 +34,14 @@ pub(super) const fn height() -> f32 {
 /// game menu before the menu is hidden.
 const CHAIN_MIN: f32 = 220.0;
 
+/// What the level menu draws its cards with: its search and group, the
+/// levels' pictures and the GPU they load on.
+pub(super) struct LevelMenu<'a, 'g> {
+    pub picker: &'a mut super::chain_row::LevelPicker,
+    pub pictures: &'a mut super::map_list::MapListUi,
+    pub gpu: &'a mut crate::viewport::Gpu<'g>,
+}
+
 /// Draw the global bar and its breadcrumbs.
 pub(super) fn draw(
     ui: &Ui,
@@ -42,6 +50,7 @@ pub(super) fn draw(
     fonts: &Fonts,
     dialogs: bool,
     actions: &mut Vec<Action>,
+    level: LevelMenu<'_, '_>,
 ) -> Option<Command> {
     let mut command = None;
     let vp = ui.main_viewport();
@@ -85,6 +94,7 @@ pub(super) fn draw(
             };
             let spacing = ui.clone_style().item_spacing()[0];
             let nav_width = controls::button_width(ui, &format!("{GO_TO}{}", controls::ELLIPSIS))
+                + controls::menu_width(ui, &super::chain_row::level_label(app))
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
                 + controls::menu_width(ui, GAME_TYPES)
@@ -102,6 +112,9 @@ pub(super) fn draw(
                 command = Some(Command::Find);
             }
             ui.set_item_tooltip("Go to anything: levels, tags, commands (Cmd+K)");
+            ui.same_line();
+            // The level menu: change level, or stand in Content.
+            super::chain_row::level_picker(ui, app, level.picker, level.pictures, level.gpu);
             ui.same_line();
             workspace_menu(ui, app);
             ui.same_line();

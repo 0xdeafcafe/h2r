@@ -118,7 +118,7 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>
 pub fn tab(ui: &Ui, app: &mut App, tag: TagId, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) {
     let doc = clouds::find(app).ok().and_then(|t| t.doc);
     if doc != Some(tag) {
-        controls::readout(ui, "This clds tag is not the open map's: the Clouds editor edits the map's own. Its fields are under Parameters.", None);
+        controls::readout(ui, "This clds tag is not the open map's: the Clouds editor edits the map's own. Its fields are under All fields.", None);
         return;
     }
     if app.pairing.environment.clouds_editor {

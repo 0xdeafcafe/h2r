@@ -86,7 +86,7 @@ pub(super) fn first_start(
     theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         let title = match st.page {
             Page::Home => "Home",
-            Page::Extract => "Set up Tag Repository",
+            Page::Extract => "Set up Tags",
             Page::Maps => "Maps",
         };
         {
@@ -123,7 +123,7 @@ fn destinations(
     } else {
         "Extract tags from a Halo 2 source to browse and inspect them."
     };
-    if destination(ui, fonts, "Tag Repository###home-repository", repo_detail) {
+    if destination(ui, fonts, "Tags###home-repository", repo_detail) {
         if ready {
             return Some(HomeExit::Repository);
         }
@@ -245,7 +245,7 @@ fn extract(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, dialogs: bool) -> Optio
             .size([ui.content_region_avail()[0], 0.0])
             .build();
         ui.text_wrapped(status);
-        if controls::action(ui, "Open Tag Repository", "workspace-open-repository") {
+        if controls::action(ui, "Open Tags", "workspace-open-repository") {
             return Some(HomeExit::Repository);
         }
     } else {
@@ -459,7 +459,7 @@ mod tests {
             h.scene.windows
         );
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        assert!(h.scene.find("Tag Repository").is_ok());
+        assert!(h.scene.find("Tags").is_ok());
         assert!(h.scene.find("Content Packages").is_ok());
         assert!(h.scene.find("Maps###home-maps").is_ok());
         h.step(&mut app, &click("Content Packages###home-packages"))
@@ -467,7 +467,7 @@ mod tests {
         assert!(h.scene.find("win:bench-packages").is_ok());
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tag Repository###home-repository"))
+        h.step(&mut app, &click("Tags###home-repository"))
             .unwrap();
         assert!(h.scene.find("Extract every map").is_ok());
         h.step(&mut app, &click("Home###workspace-home-back"))
@@ -494,7 +494,7 @@ mod tests {
         tags::repo::TagRepo::create(app.tags_root()).unwrap();
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        h.step(&mut app, &click("Tag Repository###home-repository"))
+        h.step(&mut app, &click("Tags###home-repository"))
             .unwrap();
         assert_eq!(app.loaded_map(), Some("loose"));
         assert!(app.frame.repository);

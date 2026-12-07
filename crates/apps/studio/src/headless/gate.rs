@@ -243,29 +243,24 @@ fn every_declared_fixture_is_the_state_the_panel_shows() {
     );
 }
 
+/// The Map home's rail: every tool an icon, top down in order, inside the
+/// rail and clear of the one above.
 fn check_level_tabs(h: &Headless, at: &str) {
     use crate::app::level_tab::LevelTab;
-    let Some(strip) = h.scene.windows.iter().find(|w| w.name == "##level-tabs") else {
+    let Some(rail) = h.scene.windows.iter().find(|w| w.name == "##level-tabs") else {
         return;
     };
-    let controls: Vec<_> = h.controls.iter().filter(|d| d.window == strip.name).collect();
+    let controls: Vec<_> = h.controls.iter().filter(|d| d.window == rail.name).collect();
     let jobs = LevelTab::ALL.map(|job| job.short_label());
     let shown: Vec<_> = controls.iter().map(|d| d.shown.as_str()).collect();
-    match shown.split_last() {
-        Some((&"»", inline)) => {
-            assert!(inline.len() < jobs.len(), "{at}: overflow with all tabs visible");
-            assert_eq!(inline, &jobs[..inline.len()], "{at}: tab order");
-        }
-        _ => assert_eq!(shown, jobs, "{at}: tab labels"),
-    }
+    assert_eq!(shown, jobs, "{at}: rail tools");
 
-    let mut right = strip.rect[0];
-    let row_top = strip.rect[1] + 1.0;
+    let mut bottom = rail.rect[1];
     for control in controls {
         let (r, _) = h.scene.find(&format!("##level-tabs>{}", control.label)).unwrap();
-        assert!((r[1] - row_top).abs() <= 0.5 && r[3] <= strip.rect[3], "{at}: wrapped {control:?}");
-        assert!(r[0] >= right - 0.5 && r[2] <= strip.rect[2], "{at}: clipped or overlapping {control:?}");
-        right = r[2];
+        assert!(r[0] >= rail.rect[0] - 0.5 && r[2] <= rail.rect[2] + 0.5, "{at}: outside the rail {control:?}");
+        assert!(r[1] >= bottom - 0.5, "{at}: overlapping {control:?}");
+        bottom = r[3];
     }
 }
 
@@ -308,7 +303,7 @@ fn ui_gate_draws_every_workspace_in_every_fixture_without_geometry_findings() {
                         .filter(|item| item.label.ends_with("###chain-here-menu"))
                         .map(|item| item.window.as_str())
                         .collect();
-                    assert_eq!(openers, ["##document-tabs"], "{at}: level menu location");
+                    assert_eq!(openers, ["##studio-bar"], "{at}: level menu location");
                     check_level_tabs(&h, &at);
                     for f in layout_check::check(&h.scene.items, &h.scene.windows, size) {
                         found

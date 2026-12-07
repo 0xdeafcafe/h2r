@@ -713,7 +713,10 @@ impl App {
                     bench: None,
                     preview: false,
                 });
-                if focus_new {
+                // A map opened to show one of its tags (Open in a map, the
+                // edit line's map pick) leaves that tag's tab in front.
+                let for_tag = doc == Doc::Map && matches!(self.tabs.front, Some(Doc::Tag(_)));
+                if focus_new && !for_tag {
                     self.tabs.front = Some(doc);
                     if doc == Doc::Rules {
                         self.set_tool(ToolKind::Variants);
@@ -1370,5 +1373,33 @@ impl App {
             }
         }
         v
+    }
+}
+
+#[cfg(test)]
+mod front_tests {
+    use super::*;
+    use crate::app::shell_tests::{Temp, app, kit_id};
+
+    /// **Edit only in <map>** on a tag's sheet opens that map for the tag:
+    /// the map's tab, new on the strip, leaves the tag's tab in front and
+    /// open as fields (the pick used to end on the scenario).
+    #[test]
+    fn a_map_opened_for_a_tag_leaves_the_tags_tab_in_front() {
+        let t = Temp::new("edit-only-in-map");
+        let mut app = app(&t.0);
+        let asset = {
+            let tag = app.tags.tag(kit_id()).unwrap();
+            format!("tag:{}:{}", tags::defs::fourcc_text(tag.group), tag.name)
+        };
+        app.dispatch(Action::OpenFields { asset, map: None });
+        assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
+        // The map's tab arrives after the tag's, as when the pick opened the map.
+        app.tabs.remove(Doc::Map);
+        assert!(!app.tabs.has(Doc::Map));
+        app.sync_tabs();
+        assert!(app.tabs.has(Doc::Map));
+        assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
+        assert!(app.as_fields(kit_id()));
     }
 }
