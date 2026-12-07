@@ -25,10 +25,18 @@ use crate::{ObjectCore, UnitPart};
 
 /// The action button's bit in the unit's control flags.
 ///
-/// Unverified: the bit the entry's action word (`+0x1c`, X) takes in the
-/// flags word is set by guest code (`1505f0`, `c6de0`); check it in a game
-/// (the unit's control flags while X is held) before trusting it.
-pub const ACTION: u32 = 1 << 3;
+/// Read from the control update `185be0` (Ghidra, Halo 2's XBE): it builds
+/// the control word the entry carries to `c6de0` (`1505f0` copies the entry's
+/// word 0 into the packet, `c6de0` into body `+0x14c`, `UnitPart::
+/// control_flags`). Its jump (bit 1) and flashlight (bit 2) are the bits
+/// `biped::post` and `unit_update::light` read, so it is this word. One
+/// held button index sets four bits together (`0x800`, `0x4000`, `0x20000`,
+/// `0x200000`, with a held latch at the player's `+0x90`); the engine reads
+/// bits 11 and 14 as other states, so the trigger takes bit 21. Bit 3, the
+/// first guess, is never set by `185be0`. Not verified: that this index is X
+/// in the layouts; check it in a game (the unit's control flags while X is
+/// held).
+pub const ACTION: u32 = 1 << 21;
 
 /// The ticks `unit` has held the action, kept in its record, after this
 /// tick; `None` when it is not held (a count left behind is cleared).
