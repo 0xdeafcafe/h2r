@@ -1374,6 +1374,7 @@ impl WorldPass {
         // and the clouds read it); only Dynamic casts its shadows. Evolved
         // still runs the live bounce, which moves its baked ambient's sun
         // bounce with the live sun (live-bounce.md).
+        crate::dynamic_prep::frame(t.lighting == gfx::external::Lighting::Dynamic);
         if t.lighting != gfx::external::Lighting::Dynamic {
             gpu.note_sun();
             return gpu.bounce_frame();

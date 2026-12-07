@@ -115,6 +115,8 @@ pub mod lightmap_state;
 #[cfg(feature = "gpu")]
 pub(crate) mod rebake_job;
 #[cfg(feature = "gpu")]
+pub(crate) mod dynamic_prep;
+#[cfg(feature = "gpu")]
 pub mod native_world_layers_glue;
 #[cfg(feature = "gpu")]
 pub mod scene_glue;
