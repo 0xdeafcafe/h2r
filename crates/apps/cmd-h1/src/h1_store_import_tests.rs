@@ -351,6 +351,12 @@ fn a_level_puts_the_collections_its_spawns_name() {
         assert!(level_made(&key, false), "{}", String::from_utf8_lossy(g));
         assert!(!level_made(&key, true));
     }
+    // So is a light such an effect names (d40's `large explosion small
+    // flare`), unless the object step or another map holds it.
+    let light = k(b"ligh", "h1\\effects\\lights\\large explosion small flare");
+    assert!(level_made(&light, false));
+    assert!(!level_made(&light, true));
+    assert!(!only_level_made(FourCC(*b"ligh")));
     assert!(level_made(&k(b"effe", "h1\\effects\\explosions\\large explosion no objects"), false));
     assert!(!only_level_made(FourCC(*b"effe")));
 }

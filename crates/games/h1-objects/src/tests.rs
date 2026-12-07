@@ -2488,6 +2488,102 @@ fn a_wave_of_two_steps_is_a_square_wave_on_the_same_wave() {
     }
 }
 
+/// Halo 2's value of export `name` among `records` at `t` seconds, as
+/// `0x000ba8c0` takes a periodic export with import `one`: the blob on
+/// time mapped onto its range (`(hi - lo) * y + lo`, `0x0013bb90`), times
+/// the value of the export `scale_by` names (`0x000baa4a`), clamped.
+fn h2_chain_value(
+    records: &[crate::functions::FunctionSpec],
+    name: &str,
+    t: f32,
+    tables: &tags::effects::function::Tables,
+) -> f32 {
+    let s = records.iter().find(|s| s.export == name).unwrap_or_else(|| panic!("no export {name}"));
+    assert_eq!(s.import, "one", "{name}");
+    let f = tags::effects::function::Function::parse(&s.data).unwrap();
+    let y = f.evaluate_with(t, 1.0, tables);
+    let mut v = (f.range[1] - f.range[0]) * y + f.range[0];
+    if !s.scale_by.is_empty() {
+        v = h2_chain_value(records, &s.scale_by, t, tables) * v;
+    }
+    v.clamp(0.0, 1.0)
+}
+
+/// A wave of time in three or more steps (a10's command display: a slide
+/// of period 2 s in eleven steps of 0.1, bounds 0 to 1) is Halo 1's
+/// `floor(steps * w) * step_scale` (`0x8bed2..0x8beff`), clipped, through
+/// Halo 2's export evaluator: a chain of one-step exports, each scaling by
+/// the next, whose product is every level exactly, on the same wave as the
+/// unstepped function.
+#[test]
+fn a_wave_of_many_steps_is_a_chain_of_one_step_exports() {
+    use crate::functions::{FunctionSpec, records, step_link_name};
+    let tables = wave_slab();
+    let inputs = crate::h1::FunctionInputs::default();
+    for (steps, step_scale) in [(11i16, 0.1f32), (6, 0.2), (3, 0.5), (4, 1.0 / 3.0)] {
+        for kind in 2..=11u16 {
+            let plain = crate::h1::Function { period: 2.0, ..h1_periodic(kind, 0, 0, [0.0, 1.0], 0.0) };
+            let stepped = crate::h1::Function { step_count: steps, step_scale, ..plain.clone() };
+            let convert = |f: &crate::h1::Function| crate::functions::convert(std::slice::from_ref(f), &inputs, &mut Vec::new());
+            let plain = convert(&plain).remove(0).unwrap();
+            let got = convert(&stepped);
+            let spec: &FunctionSpec = got[0].as_ref().unwrap_or_else(|e| panic!("{steps} steps, kind {kind}: {e}"));
+            assert_eq!(spec.export, "a_out");
+            assert_eq!(spec.scale_by, step_link_name("a_out", 1));
+            let all = records(got.clone());
+            assert_eq!(all.len(), 1 + spec.links.len());
+            assert_eq!(all.last().unwrap().scale_by, "", "the innermost link scales by nothing");
+            let level = |j: f64| {
+                let x = j as f32 * step_scale;
+                if x > 1.0 { 1.0 } else { x }
+            };
+            let mut seen = std::collections::BTreeSet::new();
+            for i in 0..6000 {
+                let t = i as f32 * 0.0071;
+                let w = h2_periodic_value(&plain, t, 1.0, &tables);
+                let want = level((f64::from(steps) * f64::from(w)).floor());
+                let got = h2_chain_value(&all, "a_out", t, &tables);
+                assert_eq!(got, want, "{steps} steps, kind {kind} at {t}: wave {w}");
+                seen.insert(got.to_bits());
+            }
+            assert!(seen.len() >= 2, "{steps} steps, kind {kind} never steps");
+        }
+    }
+}
+
+/// Every level of eleven steps of 0.1 is the f32 product Halo 1's floor
+/// times its step scale is, at both sides of every edge.
+#[test]
+fn a_step_chain_is_exact_at_its_edges() {
+    use crate::functions::{chain_factors, step_edge, step_set};
+    for steps in 3..=16i16 {
+        for j in 1..=steps {
+            let edge = step_edge(steps, j);
+            assert!(f64::from(steps) * f64::from(edge) >= f64::from(j));
+            assert!(f64::from(steps) * f64::from(edge.next_down()) < f64::from(j));
+            let (min, max) = step_set(edge).unwrap();
+            let value = |w: f32| ((max - min) * w + min).clamp(0.0, 1.0);
+            for w in [0.0, edge.next_down().next_down(), edge.next_down()] {
+                assert_eq!(value(w), 0.0, "{steps} steps, edge {j} at {w}");
+            }
+            for w in [edge, edge.next_up(), 1.0] {
+                assert_eq!(value(w), 1.0, "{steps} steps, edge {j} at {w}");
+            }
+        }
+    }
+    let levels: Vec<f32> = (0..=10).map(|j| j as f32 * 0.1f32).map(|x| x.min(1.0)).collect();
+    let a = chain_factors(&levels).unwrap();
+    assert_eq!(a[0], 0.0);
+    for q in 0..10 {
+        // Below edge q + 1: links 1..=q read 1, the rest their low ends.
+        let mut v = 1.0f32;
+        for r in (q..10).rev() {
+            v = (a[r] * v).clamp(0.0, 1.0);
+        }
+        assert_eq!(v, levels[q], "level {q}");
+    }
+}
+
 /// Two steps are converted only as the retail function has them: other
 /// counts, a step scale, a scaled wave and other bounds stay named
 /// refusals; a non-wave nothing moves folds to its constant.
@@ -2501,7 +2597,8 @@ fn other_steps_stay_named_refusals() {
         assert!(e.contains(why), "{e}");
     };
     assert!(crate::functions::convert(std::slice::from_ref(&base), &inputs, &mut Vec::new())[0].is_ok());
-    refuse(crate::h1::Function { step_count: 3, ..base.clone() }, "a shape past a wave");
+    // Three steps of a wave scaled by an input: the edges move with it.
+    refuse(crate::h1::Function { step_count: 3, scale_function_by: 1, ..base.clone() }, "a shape past a wave");
     refuse(crate::h1::Function { step_scale: 0.5, ..base.clone() }, "step scale 0.5");
     refuse(crate::h1::Function { scale_function_by: 1, ..base.clone() }, "threshold moves");
     refuse(crate::h1::Function { bounds_mode: 1, ..base.clone() }, "only clip to 0 to 1");
@@ -2542,10 +2639,17 @@ fn a_function_nothing_moves_converts_as_its_constant() {
     let why = got[1].as_ref().unwrap_err();
     assert!(why.contains("a sawtooth of 4 wraps the value by 1 / 3 (H1 0x8bf03"), "{why}");
     assert!(got[2].as_ref().unwrap_err().contains("adds input or output 6 (H1 0x8bf29)"));
-    // The holo sphere's six steps and the command display's eleven.
+    // Six steps of an input, and the holo sphere's: six steps of 0.2 of a
+    // wave scaled by input B (on the sphere, device source 1, power), whose
+    // edges move with the input. Its eleven steps of time alone, the command display
+    // converts (`a_wave_of_many_steps_is_a_chain_of_one_step_exports`).
     let steps = crate::h1::Function { step_count: 6, step_scale: 0.2, ..h1_function(2, 0, [0.0, 1.0]) };
-    let got = crate::functions::convert(&[steps], &inputs, &mut Vec::new());
-    assert!(got[0].as_ref().unwrap_err().contains("6 steps floor the value to multiples of 0.2 (H1 0x8bed2)"));
+    let holo = crate::h1::Function { period: 0.4, ..h1_periodic(5, 2, 0, [0.0, 1.0], 0.0) };
+    let holo = crate::h1::Function { step_count: 6, step_scale: 0.2, ..holo };
+    let got = crate::functions::convert(&[steps, holo], &inputs, &mut Vec::new());
+    for f in &got {
+        assert!(f.as_ref().unwrap_err().contains("6 steps floor the value to multiples of 0.2 (H1 0x8bed2)"));
+    }
 }
 
 /// Halo 1 never writes a source-0 input (`0x0008b680`) and an object's
@@ -2682,6 +2786,8 @@ fn rebuilt_vehicle_holds_its_functions_and_primary_scales() {
         export: "c_out".into(),
         turn_off_with: "a_out".into(),
         data: vec![0; 0x14],
+        scale_by: "d_out".into(),
+        ..Default::default()
     }];
     let a = [crate::rebuild::AttachmentSpec {
         group: *b"lsnd",
@@ -2700,6 +2806,7 @@ fn rebuilt_vehicle_holds_its_functions_and_primary_scales() {
     assert_eq!(r.at("unit.obje.functions[0].output"), Some(&Val::text("c_out")));
     assert_eq!(r.at("unit.obje.functions[0].turn_off_with"), Some(&Val::text("a_out")));
     assert_eq!(r.at("unit.obje.functions[0].default_function"), Some(&Val::Data(vec![0; 0x14])));
+    assert_eq!(r.at("unit.obje.functions[0].scale_by"), Some(&Val::text("d_out")));
     assert_eq!(r.at("unit.obje.attachments[0].primary_scale"), Some(&Val::text("c_out")));
     assert_eq!(r.at("unit.obje.attachments[0].secondary_scale"), Some(&Val::text("b_out")));
     assert_eq!(r.at("unit.obje.attachments[0].change_colour"), Some(&Val::Int(0)));
@@ -3738,6 +3845,10 @@ fn drive_counterparts_are_named_per_vehicle() {
         drive_counterpart("vehicles\\banshee\\banshee"),
         Some(&["objects\\vehicles\\banshee\\banshee"][..])
     );
+    assert_eq!(
+        drive_counterpart("vehicles\\wraith\\wraith"),
+        Some(&["objects\\vehicles\\wraith\\wraith"][..])
+    );
     // Props a recorded or cutscene animation moves take none.
     for path in ["vehicles\\banshee\\banshee_oldplayback", "vehicles\\scorpion\\scorpion_cinematic"] {
         assert_eq!(drive_counterpart(path), None, "{path}");
@@ -3793,6 +3904,19 @@ fn banshee_drive_is_the_counterparts_and_the_rest_halo_1s() {
         false,
         3,
         0,
+    );
+}
+
+/// The wraith: Halo 1's hover points on the H2 wraith's six, each taking
+/// the tuning at the same fraction of the list.
+#[test]
+fn wraith_drive_is_the_counterparts_and_the_rest_halo_1s() {
+    drive_vehicle_keeps_halo1_and_takes_the_counterpart_drive(
+        "vehicles\\wraith\\wraith",
+        4,
+        false,
+        4,
+        6,
     );
 }
 

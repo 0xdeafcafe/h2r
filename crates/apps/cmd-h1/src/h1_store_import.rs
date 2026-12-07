@@ -1216,12 +1216,14 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"effe"
                 | b"jpt!"
                 // What an effect only the level names is built with: its
-                // particles and their movement, contrails and point
-                // physics (`h1_objects` builds them in the level's tree).
+                // particles and their movement, contrails, point physics
+                // and lights (`h1_objects` builds them in the level's
+                // tree; d40's `large explosion small flare` light is one).
                 | b"prt3"
                 | b"pmov"
                 | b"cont"
                 | b"pphy"
+                | b"ligh"
         )
 }
 
