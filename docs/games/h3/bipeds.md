@@ -361,9 +361,9 @@ Named gaps (each logs once, never silently neutral):
 
 | Gap | Effect |
 |---|---|
-| root motion (the playing animations') | no walking drive until the animation data is read |
+| root motion (the playing animations') | not read; `step_host::prepare` drives the biped at `WALK_SPEED` (3 world units a second) times the unit's throttle, so the speed is a constant, not the animation's |
 | Halo 2's physics component is not moved | its position may disagree with the step's |
-| Halo 2's animation state is not told airborne | no airborne animation |
+| Halo 2's animation state is not told airborne | no airborne animation (not done: needs the animation state's airborne write) |
 | the player's traits, the `matg` player information, the difficulty scales | neutral numbers |
 | moving ground | the ground is static |
 | rays are not a sweep | edges and corners of the level are missed |
