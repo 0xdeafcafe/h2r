@@ -22,8 +22,10 @@
 //! melee animation carries, which reaches the biped through the step's
 //! root-motion path; **S**: not run in the game by this lane), with Halo 3's
 //! numbers in the converted tags. The pieces above stay as the formulas the
-//! routines hold (tested), for a later exact port; nothing in the step calls
-//! them.
+//! routines hold (tested), for a later exact port. [`lunge`] is the one piece
+//! wired: the dash speed on a landed melee strike, through
+//! `WeaponStep::lunge` (`sim_bridge::sim_melee`); the biped step does not
+//! enter mode 6.
 //!
 //! Single precision, one rounding per operation; each `mul_add` is a site
 //! the disassembly fuses (decision 4a).
@@ -230,4 +232,33 @@ pub fn limit(start: Vec3, v: &mut Vec3) -> bool {
         return true;
     }
     changed
+}
+
+/// `h3_secondary_flags` bit 2, `non_lunge_melee_dash_disabled`: a strike that
+/// is not a lunge's kind does not dash.
+pub const NON_LUNGE_DASH_DISABLED: u32 = 1 << 2;
+
+/// A melee strike's dash, as the lunge the port runs (docs/games/h3/bipeds.md,
+/// "Stun, impulse and the lunge"): the striker's horizontal velocity is set
+/// toward the target at the dash speed ([`speed`], the unforced start with no
+/// delay) when the target is within [`END_DISTANCE`], the retail dash's end
+/// distance and the only range the disassembly gives (the converted `weap`
+/// carries no lunge range, so the range is **D**). `offset` is the target's
+/// position less the striker's, `velocity` the striker's (units a second,
+/// kept in its vertical part); `lunging` is the strike's kind and `flags` the
+/// weapon's `h3_secondary_flags`. `None` when nothing dashes: the target is
+/// out of range or on the striker, or a plain strike with the dash disabled.
+/// Halo 3's tracker and steering are not ported; this is one velocity, not
+/// the steered mode 6.
+pub fn lunge(offset: Vec3, velocity: Vec3, lunging: bool, flags: u32) -> Option<Vec3> {
+    if !lunging && flags & NON_LUNGE_DASH_DISABLED != 0 {
+        return None;
+    }
+    let mut dir = [offset[0], offset[1], 0.0];
+    let distance = normalise(&mut dir);
+    if distance == 0.0 || length(offset) > END_DISTANCE {
+        return None;
+    }
+    let per_second = speed(distance, 0, false) / DT;
+    Some([dir[0] * per_second, dir[1] * per_second, velocity[2]])
 }

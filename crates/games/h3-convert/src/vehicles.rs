@@ -29,6 +29,7 @@ use std::io::{Read, Seek};
 
 use h1_assets::models::h1 as h1m;
 use h1_store::Refs;
+use h3_map::biped::DamageInformation;
 use h3_map::resource::MapSet;
 use h3_map::tag::{Struct, Value};
 use h3_map::{FourCc, H3Map, TagId as H3Id};
@@ -38,9 +39,10 @@ use tags::defs::{self, Defs, Record, Str, Target, Val};
 use tags::repo::{LooseTag, TagFormat, TagKey};
 
 use crate::arsenal::{self, ItemKind, Num};
-use crate::characters::{collision_globals, graph_out_modes, hlmt_materials};
+use crate::vehicle_functions::{self, FunctionSource};
+use crate::characters::{collision_globals, damage_information, graph_out_modes, hlmt_materials};
 use crate::objects::{
-    Collision, Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_variants, mode_out, read_collision,
+    Collision, Header, HlmtVariant, ModelRefs, Object, Out, h3_key, hlmt_root_edited, mode_out, read_collision,
     render_model,
 };
 use crate::{Error, Result, invalid, model};
@@ -430,9 +432,20 @@ pub const CHOPPER_EXTENSION: &[Pair] = &[
     ("chopper_gyroscopic_damping", "gyroscopic_damping", Same),
 ];
 
-/// The boost (`vehi` root, both games): Halo 2's cycle words from
-/// Halo 3's, for the Chopper. The push along the heading has no Halo 2
-/// field: `chopper_boost_push` holds Halo 3's peak power again.
+/// The Banshee's trick numbers (`alien_fighter_type`): Halo 2 has no
+/// field for them, so they go in the extension's vtol words, which a
+/// fighter does not use: the least seconds between tricks, a loop's and a
+/// roll's seconds (`+0x348`, `+0x34c`, `+0x350`).
+pub const FIGHTER_EXTENSION: &[Pair] = &[
+    ("vtol_maximum_turn_acceleration", "maximum_trick_frequency", Same),
+    ("vtol_turn_acceleration_gain", "loop_trick_duration", Same),
+    ("vtol_drag_coefficient", "roll_trick_duration", Same),
+];
+
+/// The boost (`vehi` root, every vehicle that has one): Halo 2's cycle
+/// words from Halo 3's. Halo 2's own boost (the Ghost's and the Banshee's)
+/// runs on them. The push along the heading has no Halo 2 field:
+/// `chopper_boost_push` holds Halo 3's peak power again, for the Chopper.
 pub const BOOST_FIELDS: &[Pair] = &[
     ("boost_peak", "boost_peak_power", Same),
     ("boost_rise_power", "boost_rise_power", Same),
@@ -445,6 +458,10 @@ pub const BOOST_FIELDS: &[Pair] = &[
 /// The extension's behaviour bits (`vehi +0x304`, `h3_behaviours`).
 pub const BEHAVIOUR_VTOL: u32 = 1 << 0;
 pub const BEHAVIOUR_CHOPPER: u32 = 1 << 1;
+pub const BEHAVIOUR_FIGHTER: u32 = 1 << 2;
+/// A jeep-type vehicle that boosts (the Mongoose): the engine runs Halo 2's
+/// boost words as a speed limit on it.
+pub const BEHAVIOUR_BOOST: u32 = 1 << 3;
 
 /// Halo 3's tick rate, the drag's clamp scale (`*(short *)(clock + 4)`,
 /// 30 on Halo 3).
@@ -785,6 +802,24 @@ pub struct VehicleSource {
     /// The mode labels of the vehicle's converted graph; empty when it has
     /// none (every seat label is then kept).
     pub graph_modes: Vec<String>,
+    /// The converted looping sounds (`lsnd`) the Halo 3 vehicle attaches
+    /// (its engine loop), in attachment order: each replaces the sound of
+    /// the template's looping-sound attachment of the same index, which
+    /// keeps its marker and its speed-driven pitch and gain functions.
+    pub engine_sounds: Vec<TagKey>,
+    /// The converted material effects (`foot`: impact, scrape and tire
+    /// sounds and effects by surface) in place of the template's; `None`
+    /// keeps the template's.
+    pub foot: Option<TagKey>,
+    /// The vehicle's own object functions and the ones its graph's object
+    /// overlays name ([`crate::vehicle_functions`]).
+    pub functions: Vec<FunctionSource>,
+    pub overlay_functions: Vec<String>,
+}
+
+/// Whether the attachment `a` is a looping sound.
+fn is_looping(a: &Record) -> bool {
+    matches!(a.get("type"), Some(Val::Ref { group, .. }) if *group == FourCC(*b"lsnd").as_u32())
 }
 
 /// The `vehi` of `src`: Halo 2's `template` with what [`VehicleSource`]
@@ -815,10 +850,32 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
     set(&mut p, "resource_index", Val::Int(-1))?;
     set(&mut p, "tag", Val::Datum(Target::Key(src.mode.clone())))?;
     set(&mut r, "unit.obje.predicted_resources", Val::Block(vec![p]))?;
-    if let Some(Val::Block(att)) = r.at("unit.obje.attachments").cloned() {
-        let (kept, dropped): (Vec<Record>, Vec<Record>) = att.into_iter().partition(|a| match a.get("marker") {
-            Some(Val::String(Str::Text(m))) => src.markers.iter().any(|x| x == m),
-            _ => true,
+    if let Some(foot) = &src.foot {
+        set(&mut r, "unit.obje.material_effects", Val::Ref { group: FourCC(*b"foot").as_u32(), target: Target::Key(foot.clone()) })?;
+    }
+    if let Some(Val::Block(mut att)) = r.at("unit.obje.attachments").cloned() {
+        // The engine loop: Halo 3's looping sound over the template's, the
+        // template's marker and functions (pitch and gain by speed) kept.
+        let mut engine = src.engine_sounds.iter();
+        for a in att.iter_mut().filter(|a| is_looping(a)) {
+            match engine.next() {
+                Some(k) => set(a, "type", Val::Ref { group: FourCC(*b"lsnd").as_u32(), target: Target::Key(k.clone()) })?,
+                None if !src.engine_sounds.is_empty() => {
+                    losses.push("a template looping sound is kept: the Halo 3 vehicle attaches fewer".into());
+                }
+                None => {}
+            }
+        }
+        let extra = engine.count();
+        if extra > 0 {
+            losses.push(format!("{extra} Halo 3 looping sounds are left out: the template has no attachment for them"));
+        }
+        let (kept, dropped): (Vec<Record>, Vec<Record>) = att.into_iter().partition(|a| {
+            is_looping(a)
+                || match a.get("marker") {
+                    Some(Val::String(Str::Text(m))) => src.markers.iter().any(|x| x == m),
+                    _ => true,
+                }
         });
         if !dropped.is_empty() {
             losses.push(format!(
@@ -834,6 +891,10 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         losses.push(format!("the template's {} widgets are dropped (Halo 2's, on its model)", w.len()));
         set(&mut r, "unit.obje.widgets", Val::Block(Vec::new()))?;
     }
+
+    // The moving parts: the object functions the graph's overlays name.
+    let fd = d.child("unit.obje.functions").expect("vehi functions");
+    vehicle_functions::records(&mut r, fd, "unit.obje.functions", &src.functions, &src.overlay_functions, &mut losses)?;
 
     // The unit.
     copy_pairs(&mut r, "unit.", &src.root, UNIT_FIELDS)?;
@@ -970,7 +1031,28 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
                 "magic turning and bank are kept in the engine extension; the native update runs the boost push and gyroscope, type 1 the rest".into(),
             );
         }
+        "alien_fighter_type" => {
+            copy_present(&mut r, "", &src.drive, FIGHTER_EXTENSION)?;
+            set(&mut r, "h3_behaviours", Val::Flags(BEHAVIOUR_FIGHTER))?;
+            losses.push(
+                "the trick's frequency and durations are kept in the engine extension; the native update rolls or loops the body on the jump button".into(),
+            );
+        }
         _ => {}
+    }
+    if src.type_block != "chopper_type" {
+        // Every other vehicle's boost (Ghost, Banshee, Mongoose, ...): Halo 2's
+        // cycle words from Halo 3's, those it has.
+        copy_present(&mut r, "", &src.root, &BOOST_FIELDS[..5])?;
+        // Halo 2's jeep type runs no boost: a jeep whose Halo 3 root boosts
+        // (a peak time above zero) gets the engine's.
+        let boosts = matches!(src.root.get("boost_peak_time"), Some(H3Val::Num(Num::Float(x))) if *x > 0.0);
+        if src.type_block == "human_jeep_type" && boosts {
+            set(&mut r, "h3_behaviours", Val::Flags(BEHAVIOUR_BOOST))?;
+            losses.push(
+                "the jeep type has no boost: the engine's native update raises the forward speed by Halo 2's boost words".into(),
+            );
+        }
     }
     copy_pairs(&mut r, "", &src.root, GROUND_FIELDS)?;
     copy_present(&mut r, "", &src.root, VEHICLE_FIELDS)?;
@@ -1301,6 +1383,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let drive = fields_of(drive_el, &strings);
         let gears = drive_el.block("gears").map_or_else(Vec::new, |g| g.iter().map(|e| fields_of(e, &strings)).collect());
         let root = fields_of(s, &strings);
+        let functions = vehicle_functions::read(s, &strings);
         let each = |name: &str| -> Vec<Fields> {
             s.block(name).map_or_else(Vec::new, |b| b.iter().map(|e| fields_of(e, &strings)).collect())
         };
@@ -1311,6 +1394,15 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             None => Vec::new(),
         };
         let default_variant = text(&root, "default_model_variant").to_owned();
+        // The looping sounds it attaches (its engine loop).
+        let mut loop_ids = Vec::new();
+        for a in s.block("attachments").unwrap_or_default() {
+            if let Some(t) = a.tag_ref("type").filter(|t| !t.datum.is_none())
+                && self.set.main.tag_group(t.datum)? == FourCc::new("lsnd").expect("fourcc")
+            {
+                loop_ids.push(t.datum);
+            }
+        }
 
         // The model chain.
         let h = Header::read(&self.set.main.read_tag(id)?, &what)?;
@@ -1355,10 +1447,12 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let phmo_key = TagKey::new(FourCC(*b"phmo"), coll_key.path.clone());
 
         let mut graph_modes = Vec::new();
+        let mut overlay_functions = Vec::new();
         let graph = match refs3.animation {
             Some(g) => match graph_out_modes(self.set, g, prefix) {
-                Ok((out, lost, modes)) => {
+                Ok((out, lost, modes, functions)) => {
                     graph_modes = modes;
+                    overlay_functions = functions;
                     let k = out.key.clone();
                     self.losses.extend(lost.into_iter().map(|l| (k.clone(), l)));
                     self.tags.push(out);
@@ -1414,14 +1508,26 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         let coll_id = hlmt_refs.id(&coll_key);
         let phmo_id = hlmt_refs.id(&phmo_key);
         let graph_id = graph.as_ref().map(|g| hlmt_refs.id(g));
-        let hlmt_root = hlmt_root_variants(
+        let (info, section_names) = model_damage(&mut self.set.main, hlmt)?;
+        let mut damage_losses = Vec::new();
+        let hlmt_root = hlmt_root_edited(
             &h1,
             mode_id,
             Some((coll_id, &col, globals.as_slice())),
             Some(phmo_id),
             graph_id,
             &variants,
+            &mut |r| {
+                if let Some(i) = &info {
+                    damage_losses = damage_information(r, i, &section_names)?;
+                }
+                Ok(())
+            },
         )?;
+        if info.is_none() {
+            damage_losses.push("no damage information: the vehicle has no body or shield vitality".to_owned());
+        }
+        self.losses.extend(damage_losses.into_iter().map(|l| (hlmt_key.clone(), l)));
 
         // The unit weapons.
         let mut weapons = Vec::new();
@@ -1449,6 +1555,39 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             }
         }
 
+        let mut engine_sounds = Vec::new();
+        for id in loop_ids {
+            match self.sounds.as_mut() {
+                Some(store) => match store(self.set, id) {
+                    Ok(k) => engine_sounds.push(k),
+                    Err(e) => self.losses.push((key.clone(), format!("engine sound not converted: {e}"))),
+                },
+                None => {
+                    self.losses.push((key.clone(), "engine sound not converted: no sound store given".into()));
+                    break;
+                }
+            }
+        }
+        // The material effects (`foot`): impacts, scrapes and tires by
+        // surface, Halo 3's in place of the template's; the template's stand
+        // when the vehicle names none or none converts.
+        let mut foot = None;
+        match arsenal::reference(s, "material_effects", "foot") {
+            Ok(Some(f)) => {
+                let sounds = self.sounds.as_mut().map(|s| &mut **s);
+                let c = arsenal::convert_refs(self.set, prefix, self.halo2, sounds, &key, &[(h3_map::FourCc::new("foot").expect("fourcc"), f)]);
+                for t in c.tags {
+                    if !self.tags.iter().any(|x| x.key == t.key) {
+                        self.tags.push(t);
+                    }
+                }
+                self.losses.extend(c.losses);
+                foot = c.keys.into_iter().next().flatten();
+            }
+            Ok(None) => {}
+            Err(e) => self.losses.push((key.clone(), format!("material_effects: not a foot tag, the template's stand: {e}"))),
+        }
+
         let src = VehicleSource {
             key: key.clone(),
             hlmt: hlmt_key.clone(),
@@ -1469,6 +1608,10 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             regions: h1.regions.iter().map(|g| g.name.clone()).collect(),
             markers: m.markers.iter().map(|g| g.name.clone()).collect(),
             graph_modes,
+            engine_sounds,
+            foot,
+            functions,
+            overlay_functions,
         };
         let (tag, lost) = vehicle_tag(&template, &src, self.halo2)?;
         self.losses.extend(lost.into_iter().map(|l| (key.clone(), format!("{l} ({template_key})"))));
@@ -1480,6 +1623,17 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
         self.vehicles.push(tag);
         Ok(key)
     }
+}
+
+/// The Halo 3 `hlmt` `id`'s damage information and its damage sections'
+/// names, in order (the biped path's reader, `characters::damage_information`
+/// writes it).
+pub fn model_damage<R: Read + Seek>(m: &mut H3Map<R>, id: H3Id) -> Result<(Option<DamageInformation>, Vec<String>)> {
+    let info = h3_map::biped::read_damage_information(m, id)?;
+    let names = info.as_ref().map_or_else(Vec::new, |i| {
+        i.sections.iter().map(|x| m.string_id(x.name).unwrap_or("").to_owned()).collect()
+    });
+    Ok((info, names))
 }
 
 /// The volume of the pieces [`vehicle_physics`] builds (mass of a vehicle

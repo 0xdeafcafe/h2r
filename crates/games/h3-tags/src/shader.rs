@@ -298,6 +298,15 @@ pub enum Glow {
     /// `self_illumination=multilayer_additive`: the map sampled through
     /// layers of parallax depth, summed.
     Multilayer = 3,
+    /// `self_illumination=simple_with_alpha_mask`: the map's colour times
+    /// its alpha (and `self_illum_color`'s), the assault rifle's compass.
+    MapAlpha = 4,
+    /// `self_illumination=meter`: `maps[0]` is the meter map, its red the
+    /// shape (drawn where 0.5 or more) and its alpha the position along
+    /// the meter; `color` is `meter_color_on` where `scalars[0]`
+    /// (`meter_value`) reaches the alpha, `colors[0]` `meter_color_off`
+    /// elsewhere. The Covenant weapons' holographic panels.
+    Meter = 5,
 }
 
 impl Glow {
@@ -307,6 +316,8 @@ impl Glow {
             1 => Some(Glow::Plasma),
             2 => Some(Glow::ThreeChannel),
             3 => Some(Glow::Multilayer),
+            4 => Some(Glow::MapAlpha),
+            5 => Some(Glow::Meter),
             _ => None,
         }
     }
@@ -844,13 +855,13 @@ mod tests {
         let back = Halo3Shader::parse(&plasma.to_bytes()).unwrap();
         assert_eq!(back, plasma);
         assert_eq!(back.map_keys().collect::<Vec<_>>(), [40, 41, 42, 51, 52]);
-        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3)] {
+        for (glow, raw) in [(Glow::Map, 0), (Glow::Plasma, 1), (Glow::ThreeChannel, 2), (Glow::Multilayer, 3), (Glow::MapAlpha, 4), (Glow::Meter, 5)] {
             assert_eq!(Glow::from_raw(raw), Some(glow));
             let s = Halo3Shader { self_illum: Some(SelfIllum { glow, ..Default::default() }), ..Default::default() };
             assert_eq!(Halo3Shader::parse(&s.to_bytes()).unwrap().self_illum.unwrap().glow, glow);
         }
-        assert_eq!(Glow::from_raw(4), None);
-        // A glow outside the four is refused.
+        assert_eq!(Glow::from_raw(6), None);
+        // A glow outside the six is refused.
         let mut bad = plasma.to_bytes();
         bad[GLOW] = 9;
         assert_eq!(Halo3Shader::parse(&bad), None);

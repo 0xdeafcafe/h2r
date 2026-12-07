@@ -212,12 +212,6 @@ pub trait UnitHost {
     /// immediate at `c6919`).
     fn camo_event_flags(&self) -> u32;
 
-    /// Whether the unit's player holds the action button this tick (the
-    /// local user's current input, [`detach`]). Not a player's, or not
-    /// asked: no.
-    fn action_held(&self, _unit: Datum) -> bool {
-        false
-    }
     /// The store's path of the tag definition `def`, as a game's detach
     /// rule names it; none when the map holds no path for it.
     fn tag_path(&self, _def: Datum) -> Option<String> {

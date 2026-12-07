@@ -637,6 +637,17 @@ impl VehicleHost for VehicleCalls {
             power: 1.0,
             boost: boosting.then_some(1.0),
             rise: Some(rise),
+            object,
+            // The driver's trick button (the control flags' jump bit, A) and
+            // stick: a vehicle body carries the unit part.
+            trick: (body.body.len() >= sim_objects::unit_part::BODY_OFFSET + sim_objects::UnitPart::SIZE).then(|| {
+                let throttle = body.unit_field(sim_objects::UnitPart::THROTTLE);
+                vehicle_behaviour::TrickInput {
+                    pressed: body.unit_field(sim_objects::UnitPart::CONTROL_FLAGS) & 2 != 0,
+                    forward: throttle[0],
+                    left: throttle[1],
+                }
+            }),
             // The unit's desired aim: a vehicle body carries the unit part.
             aim: (body.body.len() >= sim_objects::unit_part::BODY_OFFSET + sim_objects::UnitPart::SIZE)
                 .then(|| body.unit_field(sim_objects::UnitPart::DESIRED_AIM))

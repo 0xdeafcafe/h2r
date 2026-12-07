@@ -158,6 +158,10 @@ fn source() -> VehicleSource {
         regions: names(&["hull", "lf_wheel", "seat"]),
         markers: names(&["fx_headlight", "driver"]),
         graph_modes: Vec::new(),
+        engine_sounds: Vec::new(),
+        foot: None,
+        functions: Vec::new(),
+        overlay_functions: Vec::new(),
     }
 }
 
@@ -815,4 +819,304 @@ fn a_seat_is_aliased_and_its_markers_mended_in_the_tag() {
     assert!(matches!(seats[1].get("entry_marker_name"), Some(Val::String(Str::Text(m))) if m.is_empty()));
     assert!(matches!(seats[1].get("flags"), Some(Val::Flags(f)) if f & SEAT_BOARDING != 0));
     assert!(losses.iter().any(|l| l.contains("seat 1") && l.contains("warthog_p")), "{losses:?}");
+}
+
+/// A vehicle's `hlmt` takes Halo 3's damage information through the
+/// biped path: body vitality and every section with its name and health.
+#[test]
+fn vehicle_hlmt_carries_its_own_damage() {
+    use h3_map::biped::{DamageInformation, DamageSection};
+    let section = |vitality: f32| DamageSection {
+        name: 0,
+        flags: 0,
+        vitality_percentage: vitality,
+        stun_time: 0.0,
+        recharge_time: 0.0,
+        runtime_recharge_velocity: 0.0,
+        instant_responses: 0,
+    };
+    let info = DamageInformation {
+        flags: 0,
+        maximum_vitality: 350.0,
+        minimum_stun_damage: 0.0,
+        stun_time: 0.0,
+        recharge_time: 0.0,
+        recharge_fraction: 0.0,
+        maximum_shield_vitality: 0.0,
+        shield_minimum_stun_damage: 0.0,
+        shield_stun_time: 0.0,
+        shield_recharge_time: 0.0,
+        shield_damaged_threshold: 0.0,
+        shield_recharge_velocity: 0.0,
+        health_recharge_velocity: 0.0,
+        sections: vec![section(0.5), section(1.0)],
+    };
+    let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+    let mut r = defs::default_record(d);
+    let names = vec!["tire_lf".to_owned(), "hull".to_owned()];
+    crate::characters::damage_information(&mut r, &info, &names).unwrap();
+    let Some(Val::Block(b)) = r.at("new_damage_info") else { panic!("damage block") };
+    assert!(matches!(b[0].at("maximum_vitality"), Some(Val::Float(v)) if *v == 350.0));
+    let Some(Val::Block(s)) = b[0].at("damage_sections") else { panic!("sections") };
+    assert_eq!(s.len(), 2);
+    assert!(matches!(s[0].at("name"), Some(Val::String(Str::Text(n))) if n == "tire_lf"));
+    assert!(matches!(s[0].at("vitality_percentage"), Some(Val::Float(v)) if *v == 0.5));
+    assert!(matches!(s[1].at("name"), Some(Val::String(Str::Text(n))) if n == "hull"));
+}
+
+/// The Halo 3 engine loop replaces the sound of the template's looping
+/// sound attachment, which keeps its marker (even one the model lacks) and
+/// its speed functions; an extra Halo 3 loop is named.
+#[test]
+fn a_vehicle_s_engine_loop_is_halo_3_s_over_the_template_s_attachment() {
+    let d = vehi_def();
+    let mut r = defs::decode(d, &template()).unwrap();
+    let ad = d.child("unit.obje.attachments").unwrap();
+    let mut a = defs::default_record(ad);
+    a.set("type", Val::Ref { group: FourCC(*b"lsnd").as_u32(), target: Target::Key(k(b"lsnd", "sound\\vehicles\\warthog\\engine")) })
+        .unwrap();
+    a.set("marker", Val::text("halo2_only_engine")).unwrap();
+    a.set("primary_scale", Val::text("engine_speed")).unwrap();
+    r.set("unit.obje.attachments", Val::Block(vec![a])).unwrap();
+    let t = defs::encode(d, k(b"vehi", "objects\\vehicles\\warthog\\warthog"), &r, Region::Metadata).unwrap();
+    let mut src = source();
+    let h3 = k(b"lsnd", "halo3\\sound\\vehicles\\mongoose\\engine");
+    src.engine_sounds = vec![h3.clone(), k(b"lsnd", "halo3\\sound\\vehicles\\mongoose\\second")];
+    let (tag, losses) = vehicle_tag(&t, &src, &names(&["default_material", "tough_inorganic_rubber_hum_tire"])).unwrap();
+    let r = defs::decode(d, &tag).unwrap();
+    let Some(Val::Block(b)) = r.at("unit.obje.attachments") else { panic!("attachments") };
+    assert_eq!(b.len(), 1, "the engine attachment stays though its marker is the template's");
+    assert!(matches!(b[0].get("type"), Some(Val::Ref { target: Target::Key(x), .. }) if *x == h3));
+    assert!(matches!(b[0].get("primary_scale"), Some(Val::String(Str::Text(m))) if m == "engine_speed"));
+    assert!(losses.iter().any(|l| l.contains("1 Halo 3 looping sounds are left out")), "{losses:?}");
+}
+
+/// With no Halo 3 engine loop the template's attachment is untouched.
+#[test]
+fn a_vehicle_with_no_engine_loop_keeps_the_template_s() {
+    let (_, losses) = vehicle_tag(&template(), &source(), &names(&["default_material", "tough_inorganic_rubber_hum_tire"])).unwrap();
+    assert!(!losses.iter().any(|l| l.contains("looping")), "{losses:?}");
+}
+
+// ---------------------------------------------------------------------------
+// Moving parts: object functions beside the graph's object overlays.
+
+fn function(export: &str, import: &str, scale_by: &str, data: Vec<u8>) -> FunctionSource {
+    FunctionSource {
+        flags: 0x1,
+        import: import.into(),
+        export: export.into(),
+        turn_off_with: String::new(),
+        minimum: 0.5,
+        data,
+        scale_by: scale_by.into(),
+    }
+}
+
+/// A Halo 2 linear function and the same bytes as Halo 3 stores them: the
+/// range and every word of the sets big-endian.
+fn linear_pair() -> (Vec<u8>, Vec<u8>) {
+    use tags::effects::function::{Function, FunctionType, HEADER_LEN};
+    let len = FunctionType::Linear.blob_len().unwrap();
+    let mut payload = vec![0u8; len - HEADER_LEN];
+    for (i, w) in payload.chunks_mut(4).enumerate() {
+        w.copy_from_slice(&(i as f32 + 0.25).to_le_bytes());
+    }
+    let h2 = Function {
+        kind: FunctionType::Linear,
+        flags: 0,
+        sub_types: [0, 0],
+        range: [2.0, 5.0],
+        unknown_0c: [0; 8],
+        payload,
+    }
+    .to_bytes();
+    let mut h3 = h2.clone();
+    for w in (4..0xc).step_by(4).chain((HEADER_LEN..h3.len()).step_by(4)) {
+        h3[w..w + 4].reverse();
+    }
+    (h2, h3)
+}
+
+#[test]
+fn halo_3_mapping_bytes_swap_to_a_halo_2_blob() {
+    let (h2, h3) = linear_pair();
+    assert_ne!(h2, h3);
+    assert_eq!(vehicle_functions::blob(&h3), Some(h2));
+    assert_eq!(vehicle_functions::blob(&[1, 2, 3]), None, "shorter than a header");
+    assert_eq!(vehicle_functions::blob(&h3[..h3.len() - 4]), None, "a length its type does not have");
+    let identity = vehicle_functions::identity();
+    assert!(tags::effects::function::Function::parse(&identity).is_ok());
+}
+
+#[test]
+fn the_overlays_functions_and_what_they_scale_by_are_wanted() {
+    let all = vec![
+        function("wheel_fl", "front_left_tire_velocity", "wheel_scale", vec![]),
+        function("wheel_scale", "speed_absolute", "", vec![]),
+        function("unused", "thrust", "", vec![]),
+        function("barrel", "barrel_spin", "", vec![]),
+    ];
+    let got: Vec<&str> = vehicle_functions::wanted(&all, &names(&["wheel_fl", "absent", ""])).iter().map(|f| f.export.as_str()).collect();
+    assert_eq!(got, ["wheel_fl", "wheel_scale"]);
+}
+
+#[test]
+fn a_vehicle_carries_the_functions_its_overlays_name_after_the_templates() {
+    let d = vehi_def();
+    let ed = d.child("unit.obje.functions").unwrap();
+    let mut r = defs::default_record(d);
+    let mut have = defs::default_record(ed);
+    have.set("output", Val::text("kept")).unwrap();
+    r.set("unit.obje.functions", Val::Block(vec![have])).unwrap();
+    let (h2, h3) = linear_pair();
+    let all = vec![
+        function("wheel_fl", "front_left_tire_velocity", "wheel_scale", h3),
+        function("wheel_scale", "speed_absolute", "", vec![1, 2, 3]),
+        function("kept", "thrust", "", vec![]),
+    ];
+    let mut losses = Vec::new();
+    vehicle_functions::records(&mut r, ed, "unit.obje.functions", &all, &names(&["wheel_fl", "kept"]), &mut losses).unwrap();
+    let Some(Val::Block(fs)) = r.at("unit.obje.functions") else { panic!("functions") };
+    assert_eq!(fs.len(), 3, "the template's, then the two new");
+    let text = |e: &Record, n: &str| match e.get(n) {
+        Some(Val::String(Str::Text(t))) => t.clone(),
+        other => panic!("{n}: {other:?}"),
+    };
+    assert_eq!(text(&fs[1], "output"), "wheel_fl");
+    assert_eq!(text(&fs[1], "import_name"), "front_left_tire_velocity");
+    assert_eq!(text(&fs[1], "scale_by"), "wheel_scale");
+    assert_eq!(fs[1].get("default_function"), Some(&Val::Data(h2)));
+    assert_eq!(fs[1].get("flags"), Some(&Val::Flags(1)));
+    assert_eq!(text(&fs[2], "output"), "wheel_scale");
+    assert_eq!(fs[2].get("default_function"), Some(&Val::Data(vehicle_functions::identity())));
+    assert!(losses.iter().any(|l| l.contains("wheel_scale") && l.contains("identity")), "{losses:?}");
+    assert!(losses.iter().any(|l| l.contains("kept") && l.contains("template")), "{losses:?}");
+}
+
+#[test]
+fn a_vehicle_tag_writes_the_overlay_functions() {
+    let mut src = source();
+    src.functions = vec![function("wheel_fl", "front_left_tire_velocity", "", linear_pair().1)];
+    src.overlay_functions = names(&["wheel_fl"]);
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    let Some(Val::Block(fs)) = r.at("unit.obje.functions") else { panic!("functions") };
+    assert!(fs.iter().any(|e| matches!(e.get("output"), Some(Val::String(Str::Text(t))) if t == "wheel_fl")));
+}
+
+/// A Halo 2 template of vehicle type `ty` with no seats.
+fn bare_template(ty: u32) -> LooseTag {
+    let d = vehi_def();
+    let mut r = defs::default_record(d);
+    r.set("vehicle_type", Val::Enum(ty)).unwrap();
+    defs::encode(d, k(b"vehi", "objects\\vehicles\\banshee\\banshee"), &r, Region::Metadata).unwrap()
+}
+
+/// The Banshee over type 5: its trick numbers in the extension's words
+/// (`+0x348`, `+0x34c`, `+0x350`), the fighter bit, and Halo 3's boost in
+/// Halo 2's boost words (not the Chopper's push).
+#[test]
+fn the_banshee_carries_its_trick_and_its_boost() {
+    let mut src = source();
+    src.type_block = "alien_fighter_type".into();
+    src.vehicle_type = 5;
+    src.gears = Vec::new();
+    src.friction = Vec::new();
+    let fighter = DRIVE_FIELDS.iter().find(|(b, _)| *b == "alien_fighter_type").unwrap().1;
+    let mut drive = fields(fighter, &[("maximum_forward_speed", num(24.0)), ("speed_acceleration", num(8.0))]);
+    drive.extend(fields(FIGHTER_EXTENSION, &[
+        ("maximum_trick_frequency", num(1.5)),
+        ("loop_trick_duration", num(1.2)),
+        ("roll_trick_duration", num(0.8)),
+    ]));
+    src.drive = drive;
+    src.root.extend(fields(BOOST_FIELDS, &[
+        ("boost_peak_power", num(2.0)),
+        ("boost_peak_time", num(1.5)),
+        ("boost_dead_time", num(4.0)),
+    ]));
+    let (tag, _) = vehicle_tag(&bare_template(5), &src, &names(&["default_material"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(BEHAVIOUR_FIGHTER)));
+    assert_eq!(float(&r, "vtol_maximum_turn_acceleration"), 1.5, "+0x348: the frequency");
+    assert_eq!(float(&r, "vtol_turn_acceleration_gain"), 1.2, "+0x34c: a loop's seconds");
+    assert_eq!(float(&r, "vtol_drag_coefficient"), 0.8, "+0x350: a roll's seconds");
+    assert_eq!(float(&r, "boost_peak"), 2.0);
+    assert_eq!(float(&r, "boost_peak_duration"), 1.5);
+    assert_eq!(float(&r, "boost_recovery_time"), 4.0);
+    assert_eq!(float(&r, "chopper_boost_push"), 0.0, "the push is the Chopper's");
+}
+
+/// A Ghost gets Halo 3's boost numbers and no behaviour bit.
+#[test]
+fn the_ghost_boosts_on_halo_3_s_numbers() {
+    let mut src = source();
+    src.type_block = "alien_scout_type".into();
+    src.vehicle_type = 4;
+    src.gears = Vec::new();
+    src.friction = Vec::new();
+    let scout = DRIVE_FIELDS.iter().find(|(b, _)| *b == "alien_scout_type").unwrap().1;
+    src.drive = fields(scout, &[("maximum_forward_speed", num(20.0)), ("speed_acceleration", num(6.0))]);
+    src.root.extend(fields(BOOST_FIELDS, &[
+        ("boost_peak_power", num(1.8)),
+        ("boost_rise_power", num(0.05)),
+        ("boost_peak_time", num(2.0)),
+        ("boost_fall_power", num(0.1)),
+        ("boost_dead_time", num(5.0)),
+    ]));
+    let (tag, _) = vehicle_tag(&bare_template(4), &src, &names(&["default_material"])).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(float(&r, "boost_peak"), 1.8);
+    assert_eq!(float(&r, "boost_rise_power"), 0.05);
+    assert_eq!(float(&r, "boost_peak_duration"), 2.0);
+    assert_eq!(float(&r, "boost_fall_power"), 0.1);
+    assert_eq!(float(&r, "boost_recovery_time"), 5.0);
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
+}
+
+/// A Mongoose (jeep type) with boost numbers carries the boost bit; a jeep
+/// with none (the Warthog) does not.
+#[test]
+fn a_boosting_jeep_carries_the_boost_bit() {
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let mut src = source();
+    src.root.extend(fields(BOOST_FIELDS, &[
+        ("boost_peak_power", num(1.6)),
+        ("boost_rise_power", num(0.05)),
+        ("boost_peak_time", num(2.0)),
+        ("boost_fall_power", num(0.1)),
+        ("boost_dead_time", num(4.0)),
+    ]));
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(BEHAVIOUR_BOOST)));
+    assert_eq!(float(&r, "boost_peak"), 1.6);
+    let mut src = source();
+    src.root.extend(fields(BOOST_FIELDS, &[
+        ("boost_peak_power", num(0.0)),
+        ("boost_rise_power", num(0.0)),
+        ("boost_peak_time", num(0.0)),
+        ("boost_fall_power", num(0.0)),
+        ("boost_dead_time", num(0.0)),
+    ]));
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
+}
+
+/// A converted `foot` replaces the template's material effects.
+#[test]
+fn a_vehicle_takes_its_converted_material_effects() {
+    let mut src = source();
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let foot = k(b"foot", "halo3\\globals\\mongoose_foot");
+    src.foot = Some(foot.clone());
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    match r.at("unit.obje.material_effects") {
+        Some(Val::Ref { target: Target::Key(x), .. }) => assert_eq!(*x, foot),
+        v => panic!("material effects {v:?}"),
+    }
 }

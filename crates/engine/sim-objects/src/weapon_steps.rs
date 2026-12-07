@@ -246,6 +246,18 @@ pub struct MeleeIn {
     pub combo: u8,
 }
 
+/// What a melee strike's dash reads: where the struck target is and how the
+/// striker moves, in world units and units a second.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct LungeIn {
+    /// The strike is a lunge's kind (the weapon's own dash), not a plain one.
+    pub lunging: bool,
+    /// The target's position less the striker's.
+    pub offset: [f32; 3],
+    /// The striker's velocity.
+    pub velocity: [f32; 3],
+}
+
 /// What a melee strike does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MeleeOut {
@@ -272,6 +284,12 @@ pub trait WeaponStep: Send + Sync {
     /// Halo 2's `player_melee_damage`.
     fn melee(&self, _weapon: u32, _strike: &MeleeIn, _host: &mut dyn WeaponStepHost) -> Result<MeleeOut, Unported> {
         Err("the step has no melee rule")
+    }
+    /// The velocity the striker takes toward its target when the strike
+    /// lands (a lunge or dash), `None` for no dash. A step without a dash
+    /// answers `None` and the striker keeps Halo 2's lunge.
+    fn lunge(&self, _weapon: u32, _strike: &LungeIn, _host: &mut dyn WeaponStepHost) -> Result<Option<[f32; 3]>, Unported> {
+        Ok(None)
     }
 }
 

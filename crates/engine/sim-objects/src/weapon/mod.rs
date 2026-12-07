@@ -268,6 +268,20 @@ pub trait WeaponHost {
             let _ = (body, effect, position, forward);
         }
     }
+    /// A melee blow's area damage ([`crate::melee_hook::PendingArea`]): the
+    /// damage data init `d6660` on a record, the owner, position and
+    /// direction written over it, then the area damage `d6c80(record,
+    /// except)`, the call a grenade's burst makes. A host that cannot call
+    /// the guest lands nothing.
+    fn step_area_damage(
+        &mut self,
+        body: &mut ObjectRecord,
+        area: crate::melee_hook::PendingArea,
+    ) -> impl Future<Output = ()> + Send {
+        async move {
+            let _ = (body, area);
+        }
+    }
     /// `177610(eax: effect)`.
     fn effect_stop(&mut self, body: &mut ObjectRecord, effect: u32) -> impl Future<Output = ()> + Send;
     /// `177260(edi: effect; 1)`.
@@ -414,6 +428,9 @@ pub async fn update<H: WeaponHost>(host: &mut H, body: &mut ObjectRecord, object
     // can be made ([`crate::melee_hook::queue_effect`]).
     for e in crate::melee_hook::take_effects() {
         host.step_effect_at(body, e.effect, e.position, e.forward).await;
+    }
+    for a in crate::melee_hook::take_areas() {
+        host.step_area_damage(body, a).await;
     }
     let mut frame = Frame::default();
     let run = state::run(host, body, &mut frame, object, &def, &k).await;
