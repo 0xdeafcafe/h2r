@@ -24,7 +24,7 @@ Halo 3's weapon kinds that Halo 2 lacks run Halo 3's behaviour, ported by hand t
 |---|---|---|
 | `weap` with trigger behaviour 6 or 7, or weapon type 7 | charge, discharge, heat latch ([The trigger arms](#the-trigger-arms)) | runs `h3_sim::weapon` when the tag is `weap·h3` and carries the extension |
 | `weap` with lock-on times | hold, acquire and grace ([Lock-on](#lock-on)) | the same |
-| `weap` with the Halo 3 melee fields | combo, lunge, clang (choice 8) | carried now, run by a later slice |
+| `weap` with the Halo 3 melee fields | combo, lunge, clang (choice 8) | the blows and the clang are chosen by `h3_sim::weapon::melee` ([Melee](#melee)); the live call is open |
 | `proj` with `brute_grenade`, `fire_bomb_grenade` or `conical_spread` | spike attach, firebomb spread ([Grenade projectiles](#grenade-projectiles)) | `proj·h3` |
 | `matg` | four grenade slots, each with throw effect, pickup and projectile | `matg·h3`; read for the unit's slots |
 | `bipd`/`unit` holding grenades | counts and selection for four types | `h3_sim::grenade` when the match's globals are `matg·h3` |
@@ -161,6 +161,20 @@ The spike grenade (`brute_grenade` block: spin, angular damping, drag, attach sa
 
 The beam barrel fires the projectile `spartan_laser_beam`: flags `travels_instantaneously`, `overpenetration_detonation` and `rc1_overpenetration_fixes`, range 120, speed 4000, collision radius 0.15, nine material rows (overpenetrate on units, chance 1.0, `only_against_units_except_giants`), and a `detonation_damage` effect (radius 0 to 0.6, damage 20, spike radius 0.15, spike bump 94). The tracer is the same flag with no damage. Halo 3's step (`0x823400d8`) moves such a projectile along its whole velocity in the tick it is created, which is Halo 2's own instantaneous path (definition `+0xbc` bit 5, `weapon_fire/shots.rs`). The beam is therefore a projectile on that path, with Halo 3's response fields and `jpt!` spike fields added, and no ray system (choice 7; [the note](notes/2026-12-06-h3-weapons-research.md#the-spartan-lasers-beam-decides-choice-7)). The same path runs the pellet fan (`conical_spread`): `barrel::spawn` multiplies the barrel's projectiles by the tag's `yaw * pitch` (`weapon_fire::fan`, read from the extension of a tag whose format is not Halo 2's) and turns each ray's direction by one cell of the grid, after Halo 2's own cone and pattern.
 
+### Melee
+
+Close enough, not Halo 3 exact (owner, 2026-12-07). Halo 2's melee path keeps the strike, the lunge (the bipeds' dash is Halo 2's, [bipeds.md](bipeds.md) choice 6) and the hit test; Halo 3's numbers reach it through the converted tag: the player blow and the lunge blow in Halo 2's fields, the empty and clang blows and the clang effect in the weapon extension. `WeaponStep::melee` (`weapon_steps.rs`: `MeleeIn`, `MeleeOut`, `Blow`; the default answers a gap) is the seam; `h3_sim::weapon::melee::MeleeDef::strike` picks in this order (**D**, the XEX's hit selection is not located):
+
+| Order | When | Lands |
+|---|---|---|
+| 1 | `prevents_melee_attack` | nothing |
+| 2 | the struck unit is meleeing with a weapon of the same kind and this weapon has a clang blow | the clang: neither blow lands, the clang effect plays |
+| 3 | a lunge, and a lunge blow | the lunge blow |
+| 4 | no rounds, `use_empty_melee_on_empty`, an empty blow | the empty blow |
+| 5 | otherwise | `player_melee_damage` |
+
+`melee::clangs` is the pair's rule: two weapons meeting clang when each has a clang blow and neither prevents melee. Open: nothing calls `melee` yet, because Halo 2's melee start and hit test are guest code with no native hook (the sword clang is a named gap until one exists); the three combo hits (`ref_1bc..ref_1e4`) are not named in the generated `Weap` reader, so no combo is picked. Source: [the note](notes/2026-12-07-h3-weapons-melee.md).
+
 ## HUD
 
 Halo 3's HUD already lays four grenade anchors (`grenade_human`, `_plasma`, `_brute`, `_fire`, 53 pixels apart, [hud.md](hud.md)) and the converter drops the last two. The design carries all four.
@@ -182,7 +196,7 @@ Halo 3's HUD already lays four grenade anchors (`grenade_human`, `_plasma`, `_br
 | Halo 3 damage effects (`jpt!`) | the `jpt!` extension of [h3-bipeds.md](bipeds.md) (choice 3) |
 | Effects and sounds of each slot | the converter's effect and sound conversion ([weapons.md](weapons.md)) |
 | First person, the weapon's animation graph | the converted `jmad` through Halo 2's unit animation |
-| The melee blow of ordinary weapons | Halo 2's player melee until choice 8 runs |
+| The melee strike, hit test and lunge | Halo 2's (guest code); only the blow chosen is Halo 3's ([Melee](#melee)) |
 
 ## Saves, networking and determinism
 
@@ -235,7 +249,7 @@ There is no Halo 3 oracle: the recompiler runs x86. The port is checked by formu
 | 5 | Counts for slots 2 and 3 | the H3 store; slots 0 and 1 stay in the retail bytes |
 | 6 | Events 14 and 22 | `w0` widened to two bits for every match |
 | 7 | The laser beam | a projectile on the instantaneous path (`travels_instantaneously`), with Halo 3's response and `jpt!` fields; no ray system (slice 1, [the note](notes/2026-12-06-h3-weapons-research.md#the-spartan-lasers-beam-decides-choice-7)) |
-| 8 | Melee combo, lunge and clang | the fields are carried now and run after the bipeds' dash (their slice 10) |
+| 8 | Melee combo, lunge and clang | Halo 3's blows on Halo 2's melee path through `WeaponStep::melee`; the dash is Halo 2's lunge ([Melee](#melee)) |
 | 9 | Lock-on times | ported |
 | 10 | Ammunition equipment, aging, `material_effects`, power-on effects | left out, each named |
 | 11 | Spike and firebomb on the HUD | input bytes `0x28` and `0x29` and gate bits 4 and 5 read from the H3 store, `nhdt·h3` only (22 and 24 are used by Halo 2; slice 1) |
@@ -258,6 +272,7 @@ Each slice is one lane. Accept is the test named, plus `cargo xtask test -p <cra
 | 8 | HUD | four grenade widgets and inputs, the laser heat; HUD bench states ([hud.md](hud.md) loses "not planned") | 3, 6 | ~450 |
 | 9 | The beam and the pellet fan | the laser's instantaneous projectile (choice 7: response and `jpt!` fields, overpenetration), `conical_spread` for the shotgun and mauler; run test | 1, 4 | done, smallest version: the beam needs no engine code (the converter writes the `travels_instantaneously` bit, the nine response rows with `potential_response`, `potential_flags` and `chance`, and the `jpt!` spike fields in `h3_area_of_effect_spike_*`, which `h3_sim::damage` adds as the spike bump); the fan is `weapon_fire::fan` (`Fan`, `fan::of`, `turn_at`), called from `barrel::spawn`; tests in `fan.rs` (written, not run). Gaps: the response flags' bit 0 and 1 are read by Halo 2's potential-response code as it is, not checked against retail's meaning; the laser's charging `drdf` stays a named gap; the fan's grid (edge to edge, exponent as a power on the offset) is close enough, not the XEX's ray placement; the beam's and the fan's run on Guardian are not done |
 | 10 | Agent API `probe.weapon` | method, params, result, tests, [agent-api.md](../../extensions/agent/agent-api.md) | - | done: `probe.weapon` (the existing pad-script capture) gains per-tick trigger and barrel bytes, the holder's four grenade slots, `store` (the `h3_weapon` and `h3_grenade` reports in `h3_sim::report_weapon`, beside `report.rs`, registered in `seam.rs`), `commands` (`sim_objects::steps::trace`, recorded where the weapon update runs a registered step's commands and in `Halo3Grenade`'s answers), and `model` and `gaps` (weapon and grenade `Unported` answers join `steps::unported`, kinds `weapon` and `grenade`); tests in `report_weapon.rs`, `probe/weapon.rs` and `steps.rs` (written, not run). `register_report` keys by kind and name so one store has several readings. The grenade rows appear only once the host calls the grenade step (the bridge wiring, open) |
+| 12 | Melee (choice 8) | blow choice and clang on Halo 2's melee path | 3, 4 | done in the rules and the seam, with gaps: `WeaponStep::melee`, `h3_sim::weapon::melee` (`MeleeDef`, `clangs`); tests in `weapon/melee_tests.rs` and `weapon_steps.rs` (written, not run); no native caller (Halo 2's melee is guest code) and no combo (the hit refs are unnamed in `Weap`), both named ([the note](notes/2026-12-07-h3-weapons-melee.md)) |
 | 11 | Runs and docs | the run tier on Guardian; [weapons.md](weapons.md) and [sandbox-audit.md](sandbox-audit.md) lose the aliased kinds | 4 to 10 | ~200 |
 
 ## Not verified
