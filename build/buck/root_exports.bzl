@@ -6,12 +6,7 @@ def root_exports():
     crate_files(
         name = ".claude",
         srcs = [
-            ".claude/skills/h2-art-bible/SKILL.md",
-            ".claude/skills/h2-blockout/SKILL.md",
-            ".claude/skills/h2-concepts-look/SKILL.md",
-            ".claude/skills/h2-rules/SKILL.md",
             ".claude/skills/h2-studio-agent/SKILL.md",
-            ".claude/skills/h2-studio-content/SKILL.md",
         ],
         visibility = ["PUBLIC"],
     )

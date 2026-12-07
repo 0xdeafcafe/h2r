@@ -35,6 +35,9 @@ h1-objects = { path = "../h1-objects" }
 # each convex shape compiled to a BSP (physics_shapes.rs).
 collision-build = { path = "../../tools/collision-build" }
 
+# Pickup glyphs drawn from a weapon's model and markers, shared with the other games (glyphs.rs).
+weapon-glyph.workspace = true
+
 [dev-dependencies]
 tag-defs-data.workspace = true
 # The disc tier's offline picture of Guardian through the Halo 3 family

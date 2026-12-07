@@ -91,6 +91,7 @@ rules = { path = "crates/formats/rules" }
 logging = { path = "crates/runtime/logging" }
 forge-build = { path = "crates/tools/forge-build" }
 path-array = { path = "crates/tools/path-array" }
+weapon-glyph = { path = "crates/tools/weapon-glyph" }
 light-bake = { path = "crates/tools/light-bake" }
 host-dirs = { path = "crates/formats/host-dirs" }
 live-proto = { path = "crates/live/live-proto" }
