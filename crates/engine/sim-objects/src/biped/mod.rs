@@ -413,6 +413,8 @@ pub(crate) mod fake {
         /// What the fake's `1cbfd0` answers (the bits), and the calls it took
         /// as `[manager, clip, time, speed]`.
         pub(crate) sample: Option<[u32; 3]>,
+        /// Answers by clip reference; they win over `sample`.
+        pub(crate) samples: HashMap<u32, [u32; 3]>,
         pub(crate) sampled: Vec<[u32; 4]>,
         /// The stores the fake holds for a registered step.
         pub(crate) stores: crate::steps::HeldStores,
@@ -719,7 +721,7 @@ pub(crate) mod fake {
         }
         async fn root_sample(&mut self, manager: u32, clip: u32, time: u32, speed: u32) -> Option<[u32; 3]> {
             self.sampled.push([manager, clip, time, speed]);
-            self.sample
+            self.samples.get(&clip).copied().or(self.sample)
         }
     }
 

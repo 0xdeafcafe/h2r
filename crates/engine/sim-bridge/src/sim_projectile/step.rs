@@ -173,6 +173,31 @@ impl StepCalls {
         self.u32_at(data.wrapping_add((object & 0xffff) * 12 + 8))
     }
 
+    /// Whether `object`, a hit object, is a unit a player drives that is
+    /// still under Halo 2's spawn protection: the player's spawn grace
+    /// (`Player::SPAWN_GRACE`, set to the tick rate at each spawn, `14f68e`,
+    /// and run down by the player update, `15bb4f`) is above zero. A level
+    /// hit, a non-unit and a unit with no player are not protected.
+    fn protected_player(&self, object: Option<u32>) -> bool {
+        use guest_layout::{ObjectType, Player};
+        use sim_objects::UnitPart;
+        let Some(object) = object else { return false };
+        let body = self.body_addr(object);
+        let kind = self.cx.read(|m| m.u8(body + ObjectCore::BODY_KIND.offset)).unwrap_or(u8::MAX);
+        if !matches!(ObjectType::from_u8(kind), Some(ObjectType::Biped | ObjectType::Vehicle)) {
+            return false;
+        }
+        let player = self.u32_at(body + sim_objects::unit_part::BODY_OFFSET as u32 + UnitPart::PLAYER.offset);
+        if player == u32::MAX {
+            return false;
+        }
+        let array = self.u32_at(points::PLAYERS.base);
+        let data = self.u32_at(array.wrapping_add(0x44));
+        let record = data.wrapping_add((player & 0xffff).wrapping_mul(0x21c));
+        let grace = self.cx.read(|m| m.u16(record + Player::SPAWN_GRACE.offset)).unwrap_or(0) as i16;
+        spawn_protected(grace)
+    }
+
     /// Writes the kernel's copy to the guest.
     fn publish(&self, b: &ObjectRecord) {
         self.put_bytes(self.body_addr(self.object), &b.body);
@@ -351,8 +376,8 @@ impl StepHost for StepCalls {
     }
 
     fn stick(&mut self, body: &ObjectRecord, velocity: Vec3, record: &Collision) -> Option<kernel::Stick> {
-        // The surface's response row says `attach` (3); the rules'
-        // protection of a hit player is not read (a named gap).
+        // The surface's response row says `attach` (3); a hit player still
+        // under Halo 2's spawn protection (`protected_player`) blocks it.
         let surface_attaches = self.game_step_data(body, |p| attaches(p, record.material()));
         let contact = Contact {
             handle: self.object,
@@ -362,7 +387,7 @@ impl StepHost for StepCalls {
             object: record.hit_object(),
             normal: record.normal(),
             surface_attaches: surface_attaches.unwrap_or(false),
-            protected: false,
+            protected: self.protected_player(record.hit_object()),
         };
         self.game_step(body, |step, definition, host| step.stick(definition, &contact, host))
     }
@@ -690,4 +715,22 @@ pub const GUEST_CALLS: &[u32] = &[
 /// The entry as the builder installs it.
 pub fn entry_future(cx: Cx) -> EntryFuture {
     Box::pin(entry(cx))
+}
+
+/// Spawn protection holds while a player's grace ticks are above zero.
+fn spawn_protected(grace: i16) -> bool {
+    grace > 0
+}
+
+#[cfg(test)]
+mod protected_tests {
+    use super::spawn_protected;
+
+    #[test]
+    fn a_player_is_protected_while_the_spawn_grace_is_above_zero() {
+        assert!(spawn_protected(30));
+        assert!(spawn_protected(1));
+        assert!(!spawn_protected(0));
+        assert!(!spawn_protected(-1));
+    }
 }

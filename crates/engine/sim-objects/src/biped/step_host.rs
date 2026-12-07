@@ -77,32 +77,62 @@ const SECONDS_PER_FRAME: u32 = 0x0045_dc6c;
 /// reads it; [`Motion::unit_airborne`]).
 const UNIT_AIRBORNE: u8 = 1 << 2;
 
+/// The manager's `+0x80`: the blend weight of the secondary channel against
+/// the primary (0 the primary alone, 1 the secondary alone), the one the
+/// manager's blend flags read (`update_blend_flags`).
+const SECONDARY_WEIGHT: usize = 0x80;
+
 /// `object`'s root motion for this tick, read from the animation Halo 2's
-/// own update left playing: the first channel of the animation block when it
-/// plays ([`Channel::plays`]), sampled by `1cbfd0` at its current frame.
-/// The answer is the displacement over the last animation frame (forward,
-/// left, up), the unit [`Motion::root_motion`] holds, so the walk, run and
-/// sneak speeds are the converted animations'. `None` when no animation
-/// plays (or the host cannot sample), and the caller falls back to
-/// [`WALK_SPEED`].
+/// own update left playing: the primary and secondary channels of the
+/// animation block that play ([`Channel::plays`]), each sampled by `1cbfd0`
+/// at its current frame and blended by the manager's secondary weight (the
+/// primary `1 - w`, the secondary `w`), so a walk-to-run or strafe blend
+/// moves the biped as the pose does. A lone playing channel carries the whole
+/// motion, and so does a pair whose weights are both zero. The third channel
+/// (the override) is not sampled. The answer is the displacement over the
+/// last animation frame (forward, left, up), the unit [`Motion::root_motion`]
+/// holds. `None` when no channel plays (or the host cannot sample), and the
+/// caller falls back to [`WALK_SPEED`].
 pub async fn animation_root_motion<H: BipedHost + ?Sized>(host: &mut H, object: u32) -> Option<[f32; 3]> {
     use crate::anim_channels::{Channel, block};
     let offset = usize::try_from(core(host, object, ObjectCore::ANIMATION_MANAGER)).ok()?;
-    let channel = Channel(offset + block::CHANNELS[0]);
-    let (clip, frame) = {
-        let r = host.rec(object);
-        if !channel.plays(r) {
-            return None;
-        }
-        (r.body_u32(channel.0 + 4), f32::from_bits(r.body_u32(channel.0 + 0x1c)))
-    };
     let frame_seconds = host.read32(SECONDS_PER_FRAME);
     if frame_seconds == 0 {
         return None;
     }
+    let secondary = {
+        let w = f32::from_bits(host.rec(object).body_u32(offset + SECONDARY_WEIGHT));
+        if w.is_nan() { 0.0 } else { w.clamp(0.0, 1.0) }
+    };
     let manager = host.body_addr(object).wrapping_add(offset as u32);
-    let time = (frame * f32::from_bits(frame_seconds)).to_bits();
-    host.root_sample(manager, clip, time, frame_seconds).await.map(|v| v.map(f32::from_bits))
+    let mut total = 0.0f32;
+    let mut sampled = Vec::with_capacity(2);
+    for (index, weight) in [(0, 1.0 - secondary), (1, secondary)] {
+        let channel = Channel(offset + block::CHANNELS[index]);
+        let (clip, frame) = {
+            let r = host.rec(object);
+            if !channel.plays(r) {
+                continue;
+            }
+            (r.body_u32(channel.0 + 4), f32::from_bits(r.body_u32(channel.0 + 0x1c)))
+        };
+        let time = (frame * f32::from_bits(frame_seconds)).to_bits();
+        let Some(v) = host.root_sample(manager, clip, time, frame_seconds).await else { continue };
+        sampled.push((v.map(f32::from_bits), weight));
+        total += weight;
+    }
+    if sampled.is_empty() {
+        return None;
+    }
+    let mut sum = [0.0f32; 3];
+    for (v, weight) in &sampled {
+        // Weights of zero all round: the channels share the motion equally.
+        let share = if total > 1e-6 { weight / total } else { 1.0 / sampled.len() as f32 };
+        for i in 0..3 {
+            sum[i] += v[i] * share;
+        }
+    }
+    Some(sum)
 }
 
 /// Everything one tick of a step needs that is read asynchronously, read
@@ -668,6 +698,59 @@ mod tests {
             block_on(animation_root_motion(&mut f, o))
         };
         assert_eq!(channel_idle, None, "a channel that does not play carries no motion");
+    }
+
+    /// A second channel playing `clip`, and the manager's secondary weight.
+    fn play_secondary(f: &mut Fake, o: u32, clip: u32, weight: f32) {
+        let r = f.rec_mut(o);
+        r.set_body_u32(0x320, 0x1234_0002);
+        r.set_body_u32(0x324, clip);
+        r.set_body_u8(0x332, 1);
+        r.set_body_u32(0x33c, 15.0f32.to_bits());
+        r.set_body_u32(0x300 + SECONDARY_WEIGHT, weight.to_bits());
+    }
+
+    #[test]
+    fn two_playing_channels_blend_by_the_secondary_weight() {
+        let (mut f, o) = playing(15.0);
+        play_secondary(&mut f, o, 0x0004_0002, 0.25);
+        f.samples.insert(0x0003_0002, [0.08f32.to_bits(), 0.0f32.to_bits(), 0.0f32.to_bits()]);
+        f.samples.insert(0x0004_0002, [0.0f32.to_bits(), 0.04f32.to_bits(), 0.0f32.to_bits()]);
+        let m = block_on(animation_root_motion(&mut f, o)).expect("clips play");
+        near(m[0], 0.06, 1e-6);
+        near(m[1], 0.01, 1e-6);
+        assert_eq!(f.sampled.len(), 2);
+        // Weight 1: the secondary alone.
+        play_secondary(&mut f, o, 0x0004_0002, 1.0);
+        let m = block_on(animation_root_motion(&mut f, o)).expect("clips play");
+        near(m[0], 0.0, 1e-6);
+        near(m[1], 0.04, 1e-6);
+    }
+
+    #[test]
+    fn a_lone_playing_channel_carries_all_the_motion_whatever_the_weight() {
+        let (mut f, o) = playing(15.0);
+        play_secondary(&mut f, o, 0x0004_0002, 0.75);
+        f.rec_mut(o).set_body_u8(0x312, 0);
+        f.samples.insert(0x0004_0002, [0.03f32.to_bits(), 0, 0]);
+        let m = block_on(animation_root_motion(&mut f, o)).expect("the secondary plays");
+        near(m[0], 0.03, 1e-6);
+        // The primary alone, with the secondary silent.
+        f.rec_mut(o).set_body_u8(0x312, 1);
+        f.rec_mut(o).set_body_u8(0x332, 0);
+        f.samples.insert(0x0003_0002, [0.05f32.to_bits(), 0, 0]);
+        let m = block_on(animation_root_motion(&mut f, o)).expect("the primary plays");
+        near(m[0], 0.05, 1e-6);
+    }
+
+    #[test]
+    fn a_nan_weight_reads_as_zero_the_primary_alone() {
+        let (mut f, o) = playing(15.0);
+        play_secondary(&mut f, o, 0x0004_0002, f32::NAN);
+        f.samples.insert(0x0003_0002, [0.1f32.to_bits(), 0, 0]);
+        f.samples.insert(0x0004_0002, [0.0f32.to_bits(), 0, 0]);
+        let m = block_on(animation_root_motion(&mut f, o)).expect("clips play");
+        near(m[0], 0.1, 1e-6);
     }
 
     #[test]
