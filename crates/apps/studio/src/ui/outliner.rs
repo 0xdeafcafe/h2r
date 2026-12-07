@@ -159,7 +159,9 @@ pub(super) fn instance_row(ui: &Ui, id: &str, name: &str, suffix: Option<&str>, 
 }
 
 /// Searches match script names, palette paths, instance types and indices.
-pub(super) fn placement_matches(query: &str, scene: &Scenario, kind: BlockKind, index: usize) -> bool {
+/// Whether the outliner's filter `query` names a placement row; the
+/// viewport draws the rows it names filtered in (`viewport/gameplay.rs::filtered`).
+pub(crate) fn placement_matches(query: &str, scene: &Scenario, kind: BlockKind, index: usize) -> bool {
     if query.is_empty() { return true; }
     let block = scene.block(kind).def.label;
     let name = label(scene, kind, index);

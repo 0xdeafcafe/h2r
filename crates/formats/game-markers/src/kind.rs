@@ -3,6 +3,7 @@
 //! numbers are ours, in world units; a player stands 0.7 tall.
 use crate::LIFT;
 use crate::area::Area;
+use crate::area_look::{self, AreaState};
 use crate::form::{Form, PLATE, PLATE_GAP, POST, Part, Parts, RIM, STUB};
 use crate::icon::{self, Icon};
 use crate::look;
@@ -408,6 +409,15 @@ impl Kind {
         }
     }
 
+    /// Whether the kind's area belongs to its flag's team: a flag return
+    /// and a bomb goal are a team's base. A hill, a territory and a siege
+    /// zone belong to whoever holds them in a match, so an editor draws
+    /// them without the flag's team colour
+    /// (docs/apps/studio/view-gameplay-objects.md, "Area states").
+    pub fn area_owned(&self) -> bool {
+        matches!(self, Kind::FlagReturn(_) | Kind::BombGoal(_))
+    }
+
     /// The kind's area to change, where it has one.
     pub fn area_mut(&mut self) -> Option<&mut Area> {
         match self {
@@ -592,7 +602,7 @@ impl Kind {
             }
             Self::FlagReturn(area) | Self::BombGoal(area) | Self::Hill(area)
             | Self::Territory(area) | Self::Site(area) | Self::Goal(area) => {
-                shapes::ground_outline(&mut mesh, &area.outline(), LIFT, colour);
+                mesh.extend(area_look::floor(area, AreaState::Rest, colour));
             }
             Self::Volume(_, solid) => {
                 let floor = match *solid {
@@ -901,20 +911,19 @@ impl Kind {
             && b.keeps(false)
             && let Some(area) = self.area()
         {
-            // An authored zone's anchor is on the playable floor. Its volume may extend below it.
-            let z = if matches!(area.shape, crate::Shape::Sphere(_)) {
-                0.0
-            } else {
-                LIFT
-            };
+            // The edit form's floor (`area_look`, "Edit"), on the playable
+            // floor at the anchor. A hill, a territory or a site traces its
+            // outline there, since its wall's foot often lies under the
+            // floor; a plate's rim already stands on it. Both take the band.
+            let look = AreaState::Edit.look();
+            let z = area_look::floor_z(area);
             let outline = area.outline();
             if matches!(self, Self::Hill(_) | Self::Territory(_) | Self::Site(_))
                 && !matches!(area.shape, crate::Shape::Sphere(_))
             {
-                // A hill often extends below the floor. Trace its boundary on the visible grid.
-                shapes::path(&mut b.mesh, &shapes::level(&outline, z), true, c);
+                area_look::edge(&mut b.mesh, &outline, z, c, look.edge);
             }
-            shapes::ground_grid(&mut b.mesh, &outline, z, c);
+            area_look::band(&mut b.mesh, area, &outline, z, look.band, c);
         }
         b.mark(Part::Label, false);
         b

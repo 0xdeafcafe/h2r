@@ -326,7 +326,7 @@ pub struct ViewportView {
     volume_from: Option<(GizmoSurface, [f32; 3])>,
     hovered: bool,
     /// The placement or volume under the pointer, and where the pointer
-    /// was when it was found (docs/apps/studio/view-gameplay-objects.md, "The four states").
+    /// was when it was found (docs/apps/studio/view-gameplay-objects.md, "The states").
     hover: Option<scenario_edit::gameplay_view::Target>,
     hover_at: Option<[f32; 2]>,
     /// The handles on the selected flag's area.

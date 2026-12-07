@@ -90,10 +90,11 @@ its plate facing the marker's front
   one marker: a hill's only flag is a `Hill` with its area, and three or
   more corners together are one `Hill` with the area `Area::of_corners`
   gives, drawn at the centre it gives.
-- **Grid.** Capture and plant zones show their full scoring boundary in edit.
-  The edit form clips square cells to the zone footprint. The grid sits
-  at the authored floor for areas, at the bottom of a trigger volume and at the
-  equator of a sphere. `look::grid_step` bounds cell density for large volumes.
+- **Floor.** Capture and plant zones show their full scoring boundary in edit.
+  An area's floor is an outline and a glow band inside it, one look a state
+  ([gametype-marker-forms.md](gametype-marker-forms.md), "Area states"). A
+  volume's edit form clips square cells to its footprint, at its bottom or at
+  a sphere's equator; `look::grid_step` bounds cell density for large volumes.
 - **Drawing.** The marker dimensions and colours live in
   `crates/formats/game-markers/src/look.rs`. The game reads the player's biped
   and hologram material from the map. The marker outlines, icons and digits

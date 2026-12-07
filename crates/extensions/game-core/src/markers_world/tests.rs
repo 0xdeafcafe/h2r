@@ -511,8 +511,9 @@ fn a_wall_is_the_boundary_alone_in_its_teams_colour_with_no_label() {
     for g in &groups {
         assert_eq!(g.label, None, "no label");
         assert_eq!(g.fade, Some(AREA_FADE));
-        let wall = Kind::wall(&Area::default(), [1.0; 3]);
-        assert_eq!(g.edges.len(), wall.lines.len(), "no pip");
+        let live = game_markers::area_look::live(&Area::default(), [1.0; 3]);
+        assert_eq!(g.edges.len(), live.lines.len(), "no pip");
+        assert_eq!(g.tris.len(), live.tris.len(), "the wall and the active floor");
     }
     assert_eq!(shown.iter().map(|s| s.kind).collect::<Vec<_>>(), ["wall", "wall"]);
     assert_eq!(shown[0].thing, "zone:1");
@@ -581,10 +582,11 @@ fn the_batch_of_a_hill_and_a_wall_has_their_faces_and_lines() {
     let hill_faces = hill.marker.mesh(&palette).tris.len();
     assert!(hill_faces > 0, "the hill has a skin");
     assert_eq!(groups[0].tris.len(), hill_faces);
-    assert_eq!(groups[1].tris.len(), 2 * ring, "two faces a side of the wall");
+    // Two faces a side of the wall, and two a side of the active floor's band.
+    assert_eq!(groups[1].tris.len(), 4 * ring);
     let got = batch(&groups, None);
     // Three vertices a face, two a line: the hill's, then the wall's.
-    assert_eq!(got.tris.len(), 3 * (hill_faces + 2 * ring));
+    assert_eq!(got.tris.len(), 3 * (hill_faces + 4 * ring));
     let hill_lines = groups[0].edges.len() + groups[0].dim.len();
     assert_eq!(got.lines.len(), 2 * (hill_lines + groups[1].edges.len()));
     // The wall's faces keep their alpha; its lines are its team's colour

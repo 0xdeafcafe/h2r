@@ -1,7 +1,7 @@
 # Game type markers: icons, the edit form and the play form
 
 Status: Partly built. Shown in play from the document is built (MK14). The forms, the parts, the icons and stroke digits, the wall and the areas of the three kinds that gain one exist in `game_markers` (MK10); the box and the sphere as areas exist in `game_markers::area`, `record` and `forge_doc::Area` (MK11); Studio draws both forms, turns the plates to the camera and edits a box and a sphere with handles (MK12); the game's drawer draws the edit form with the monitor on, its plates turned to the eye and scaled, and Forge's **Edit area** edits the four shapes on every kind with an area (MK13). What shows in a match is built from the document (MK14); a script showing a marker and a spawn's use are design (MK15, MK16). It extends the built marker set of [gametype-markers.md](gametype-markers.md) (MK1 to MK9).
-Code: `crates/formats/game-markers/src/{form,icon,digits}.rs` (the forms and icons), `crates/formats/game-markers/src/area.rs` (the box and the sphere), `crates/tools/scenario-edit/src/marker_view.rs` (`mesh_turned`, plates turned to an eye) and `area_edit.rs` (the handles), `crates/apps/studio/src/api/markers.rs` (Studio's side), `crates/extensions/game-core/src/markers_world.rs` (the game's drawer), `crates/extensions/game-forge/src/forge_glue/editing/area.rs` (Forge's Edit area), `forge_doc::{EntryOp::Show, ForgeDoc::shown_flags}` and `crates/tools/forge-build/src/areas.rs` (shown in play). Tests: named per slice under "Slices".
+Code: `crates/formats/game-markers/src/{form,icon,digits}.rs` (the forms and icons), `crates/formats/game-markers/src/area.rs` (the box and the sphere), `crates/formats/game-markers/src/area_look.rs` (an area's look in each state), `crates/tools/scenario-edit/src/marker_view.rs` (`mesh_turned`, plates turned to an eye) and `area_edit.rs` (the handles), `crates/apps/studio/src/api/markers.rs` (Studio's side), `crates/extensions/game-core/src/markers_world.rs` (the game's drawer), `crates/extensions/game-forge/src/forge_glue/editing/area.rs` (Forge's Edit area), `forge_doc::{EntryOp::Show, ForgeDoc::shown_flags}` and `crates/tools/forge-build/src/areas.rs` (shown in play). Tests: named per slice under "Slices".
 Switch: none.
 
 The marker set of gametype-markers.md is one hologram a kind, drawn
@@ -75,12 +75,12 @@ marker scales.
 | `Spawn(Respawn)` | a figure inside a turning arrow | Halo 3 Forge's disc (radius 0.25: rim, one inner ring, faint centre), player biped in Forge, a filled facing chevron, post and plate | none |
 | `Spawn(Start)` | a figure standing on a bar | the same, with three plasma rings and a column of light above the disc | none |
 | `FlagStand` | a pennant | pad, pole and pennant, post and plate | the pad's ring and a short stub of the pole |
-| `FlagReturn(Area)` | a pennant over an arrow down | capture plate inside the full zone boundary, grid, post and plate | **the capture plate**: the area's ring on the floor, an inner ring at half its radius, and a rim a tenth of a unit high |
+| `FlagReturn(Area)` | a pennant over an arrow down | capture plate inside the full zone boundary, the edit floor's band, post and plate | **the capture plate**: the area's ring on the floor, an inner ring at half its radius, and a rim a tenth of a unit high |
 | `BombSpawn` | a ball with a fuse | pad and diamond, post and plate | the pad's ring |
-| `BombGoal(Area)` | a target | plant target inside the full zone boundary, grid, post and plate | **the plant zone**: two target rings and a cross inside the area's ring, with the same low rim |
+| `BombGoal(Area)` | a target | plant target inside the full zone boundary, the edit floor's band, post and plate | **the plant zone**: two target rings and a cross inside the area's ring, with the same low rim |
 | `BallSpawn` | a ball | pad and ball of three rings, post and plate | the pad's ring |
-| `Hill(Area)` | a crown, with the hill's number | the boundary, a centre stake, post and plate | the boundary |
-| `Territory(Area)` | a pennant, with the territory's number | the boundary, a centre stake, post and plate | the boundary, the post and the plate, in the holder's colour |
+| `Hill(Area)` | a crown, with the hill's number | the boundary, the edit floor (outline and band), a centre stake, post and plate | the boundary |
+| `Territory(Area)` | a pennant, with the territory's number | the boundary, the edit floor (outline and band), a centre stake, post and plate | the boundary, the post and the plate, in the holder's colour |
 | `TeleporterSender` | an arrow into a ring | the portal, column and arrow up, post and plate | **the portal**: a ring on the floor and an upright hoop one unit tall, amber |
 | `TeleporterReceiver` | an arrow out of a ring | the portal, column, arrow down, facing arrow, post and plate | the portal in sky blue, with a short arrow on the floor the way a player leaves |
 | `Item(Weapon)`, `Item(Vehicle)`, `Item(Equipment)` | a long gun, a wedge with a cab, a diamond | pad, the start-location cone, the item's model or its outline, facing chevrons for weapons and vehicles, post and plate | none: the item is there |
@@ -89,7 +89,7 @@ marker scales.
 | `Base` | a house | as it is, with post and plate | none |
 | `Cover` | a shield | as it is, with post and plate | none |
 | `Site(Area)` | a pennant in a ring, with the site's number | a territory's edit form in reddish purple | a territory's play form |
-| `Goal(Area)` | a target with a diamond | plant target and full zone boundary in reddish purple, grid, post and plate | the plant zone's play form |
+| `Goal(Area)` | a target with a diamond | plant target and full zone boundary in reddish purple, the edit floor's band, post and plate | the plant zone's play form |
 | `Line` | a banner | as it is, with post and plate | none |
 
 - **Three kinds gain an area.** A flag return, a bomb goal and a siege
@@ -157,14 +157,62 @@ the whole scoring volume around that rim. For a box, path or cylinder, the wall
 continues from the rim’s edges to the authored lower and upper extents.
 
 A sphere has a ring at its equator and a translucent surface that fades towards
-both poles. Zones in the edit form carry a square grid clipped to their outline.
-The grid crosses a sphere at its equator.
+both poles. A zone's floor in the edit form is its look in the edit state
+(below); a volume's edit form keeps its square grid clipped to its outline.
+
+## Area states
+
+An area (a hill, a territory, a site, a flag return or a plant zone) draws
+its floor in one of four looks (`area_look::AreaState`), each from the
+same outline, in its centre marker's space and in the colour the drawer
+gives it. The floor is an outline and a glow band inside it: a ribbon
+(`area_look::band`) whose alpha falls from the outline to nothing at its
+inner edge, so an area reads as lit ground, not as a wire ring or a solid
+disc. The band keeps to `look::AREA_BAND_MAX` (0.3) of the radius of the
+circle with the area's floor, so a small area keeps an open middle.
+
+| State | Outline alpha | Band (width, alpha at the outline) | Over it | Where |
+|---|---|---|---|---|
+| Rest | `AREA_REST_EDGE` 0.3, a hairline | none | nothing | Studio's resting overview (`Kind::rest_mesh`) |
+| Filtered | `AREA_FIRM_EDGE` 0.85 | `AREA_BAND_FILTERED` 0.25, 0.2 | nothing | Studio, a row the outliner's filter names |
+| Edit | 1 | `AREA_BAND_EDIT` 0.4, 0.28 | the wall, stake, post and plate | the edit form: Forge's monitor, Studio's hover and selection |
+| Active | 1 | `AREA_BAND_ACTIVE` 0.6, 0.45 | the wall | `area_look::live`: a zone a script shows in a running game (`markers_world::draw_walls`), and Studio's area live in a paired game, which no paired game reports yet |
+
+A layer turned off draws none of them. A ball draws its floor at its
+equator, and `area_look::live` leaves out a ball's floor outline, since
+its wall has the equator already. The play form of a hill, a territory
+and a site stays `Kind::wall` alone.
+
+**Colour.** A flag return and a bomb goal are a team's base
+(`Kind::area_owned`) and draw in its colour; a hill, a territory and a
+siege zone belong to whoever holds them in a match, so Studio draws them
+in the neutral colour or the siege colour whatever their flag's team
+field holds (`marker_view::Placed::drawn_team`). The edit form's team
+pips still show the authored team.
+
+**The retail look.** Halo 2's King of the Hill boundary is a
+self-illuminated plasma shader, `shad multiplayer\hill\hill` over
+`bitm multiplayer\hill\hill`, on the template
+`stem shaders\shader_templates\opaque\illum_3_channel_plasma`
+(`maps/shared.txt` lines 4592 to 4595 of an `h2 tags extract`, see
+[tag-repo.md](../tags/tag-repo.md)); the multiplayer globals tag is its only
+user. The King of the Hill code draws a material strip (geometry callback
+`0x002be5d0`, material callback `0x002be650`) that preserves a ring or
+outline (the Material strips row of
+[native-particles.md](../../engine/native-render/objects/native-particles.md)), beside its in-hill test `0x2be880`: an upright ring
+wall round the hill, as `shapes::wall` is.
+
+The shared CTF and Assault code
+has a strip of its own (`0x00244470`, `0x00244610`) whose material is not
+read. No plant-area or territory shader is in the map's tags. The markers
+draw in plain colour: no drawer here binds a disc bitmap, and the textured
+wall waits on a textured marker pipeline (below, "Not verified").
 
 ## When a form shows
 
 | Where | Draws |
 |---|---|
-| Studio's viewport and `view.snapshot` | one compact glyph or ground outline per resting marker on a visible layer (`Kind::rest_mesh`). Hover or selection shows its detailed edit mesh, including team pips where applicable. |
+| Studio's viewport and `view.snapshot` | one compact glyph or ground outline per resting marker on a visible layer (`Kind::rest_mesh`). A row the outliner's filter names draws filtered in, a live area active ("Area states"). Hover or selection shows its detailed edit mesh, including team pips where applicable. |
 | Studio's `markers.render` | the detailed edit and play forms. The `form` parameter picks one form for the reference sheet. |
 | Forge, monitor on | the edit form of every thing of the game type the tool shows, the play form's parts inside it at full strength and the edit-only parts at `form::EDIT_ALPHA` (0.6) of it, so the part players will see stands out |
 | Forge, playing in the session (D-pad Up) | exactly what a match draws |
@@ -197,7 +245,7 @@ play, which it would otherwise lack: a netgame flag has no body.
 
 ## How it is drawn
 
-The native marker pass draws the lines, rims, grids and walls from `game_markers`.
+The native marker pass draws the lines, rims, bands, volume grids and walls from `game_markers`.
 Forge's spawn body follows the player model through the native hologram layer.
 Both draws use the placement's position and facing.
 
@@ -292,10 +340,23 @@ follows MK14.
   point: [notes/forge-prior-art.md](../../extensions/forge/notes/forge-prior-art.md).
 - **Code** The marker set, the area, the drawers and the walls a
   script shows: the paths in [gametype-markers.md](gametype-markers.md).
+- **Tags** The retail hill's shader, bitmap and template, and its one
+  user, the multiplayer globals tag: an `h2 tags extract` of the retail
+  disc (`maps/shared.txt`, `maps/lockout.txt`; the asset index).
+- **Code** The hill's and CTF/Assault's material strips:
+  [native-particles.md](../../engine/native-render/objects/native-particles.md).
 - **Design** The parts, the icons, the two forms, the wall's look, the
-  two shapes, shown in play and its defaults, the overlay.
+  two shapes, the area states, shown in play and its defaults, the overlay.
 
 ## Not verified
+
+- How retail lays the hill shader on its strip: the wall's height, the
+  bitmap's size and look and the strip's texture coordinates; which tag
+  field of the multiplayer globals holds the shader; what material the
+  CTF/Assault strip binds; and whether Territories draws one. Until a
+  capture of a retail King of the Hill round and a read of the strip
+  builders settle them, the wall and the bands stay plain colour and no
+  drawer loads `bitm multiplayer\hill\hill`.
 
 - The radius within which the retail engines score a flag capture and
   arm a bomb. Until it is read from the image, a capture plate and a

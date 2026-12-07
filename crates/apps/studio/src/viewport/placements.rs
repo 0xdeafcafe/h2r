@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use scenario_edit::BlockKind;
-use scenario_edit::gameplay_view::{Annotation, Projected, Target};
+use scenario_edit::gameplay_view::{Annotation, Marks, Projected, Target};
 use scenario_edit::geometry::Camera;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::marker_view::game_markers::Palette;
@@ -26,6 +26,8 @@ pub(crate) struct Placements {
     labels_for: Option<(Option<variants::GameType>, u64)>,
     pub(crate) labels: Vec<mirror::Label>,
     view: Option<(Camera, [u32; 2], Option<Target>)>,
+    /// The outliner filter the current marks were made for.
+    filter: Option<String>,
     pub(crate) projected: Option<Projected>,
 }
 
@@ -142,7 +144,21 @@ impl Placements {
             || markers_changed
             || mask_changed(&[LayerId::Objects, LayerId::Live])
             || self.view.is_none_or(|(c, s, _)| c != *camera || s != size);
-        let projection_changed = pointer_changed || palette_changed || self.view != Some(view);
+        // The outliner's filter draws the rows it names filtered in. No paired
+        // game reports its live areas yet, so none draws active.
+        let mut marks_changed = false;
+        if index_changed || self.filter.as_deref() != Some(app.filter.as_str()) {
+            let marks = Marks {
+                filtered: gameplay::filtered(app, &self.index),
+                active: BTreeSet::new(),
+            };
+            let projected = self.projected.get_or_insert_with(Projected::default);
+            marks_changed = projected.marks != marks;
+            projected.marks = marks;
+            self.filter = Some(app.filter.clone());
+        }
+        let projection_changed =
+            pointer_changed || palette_changed || marks_changed || self.view != Some(view);
         if projection_changed {
             let projected = self.projected.get_or_insert_with(Projected::default);
             projected.repack(

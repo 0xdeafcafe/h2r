@@ -68,6 +68,25 @@ impl Sources {
     }
 }
 
+/// The annotations the outliner's filter names (`App::filter`, matched
+/// as the outliner matches a row): each with a member row the filter
+/// names. Empty with no filter or no map; a trigger volume has no row.
+pub(super) fn filtered(app: &crate::app::App, index: &[Annotation]) -> BTreeSet<Target> {
+    let query = app.filter.trim();
+    let Some(scenario) = app.session.scenario().filter(|_| !query.is_empty()) else {
+        return BTreeSet::new();
+    };
+    index
+        .iter()
+        .filter(|a| {
+            a.members.iter().any(|&(kind, i)| {
+                crate::ui::outliner::placement_matches(query, scenario, kind, i)
+            })
+        })
+        .map(|a| a.target)
+        .collect()
+}
+
 /// Keep the current viewing angle and lens when framing a count. In an
 /// orthographic view the span controls magnification and the clip slab must
 /// include the nearest and furthest members.
