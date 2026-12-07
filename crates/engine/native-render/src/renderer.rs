@@ -297,10 +297,17 @@ impl Renderer {
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let mut cameras = Cameras::blended(&f.scene, blended.as_ref());
         // The headset's eye frames are capped at `eye_flight::CAP` on the
-        // GPU: at the cap this draw skips its eye walk (the present shows
-        // the last eyes again) rather than queue more work behind it.
+        // GPU: at the cap this draw polls the device and waits up to
+        // `eye_flight::WAIT` for a place, then skips its eye walk (the
+        // present shows the last eyes again) rather than queue more work
+        // behind it.
         let eye_ticket = match pose {
-            Some(_) => match self.eye_flight.try_begin() {
+            Some(_) => match self.eye_flight.begin_within(crate::eye_flight::WAIT, || {
+                // Callbacks run only when the device is polled
+                // (`wgpu::Queue::on_submitted_work_done`): a walk the GPU
+                // has finished gives its ticket back here, not a frame later.
+                let _ = self.ctx.device.poll(wgpu::PollType::Poll);
+            }) {
                 Some(ticket) => Some(ticket),
                 None => {
                     crate::eye_flight::note_skipped();
