@@ -158,6 +158,7 @@ fn source() -> VehicleSource {
         regions: names(&["hull", "lf_wheel", "seat"]),
         markers: names(&["fx_headlight", "driver"]),
         graph_modes: Vec::new(),
+        engine_sounds: Vec::new(),
     }
 }
 
@@ -815,4 +816,38 @@ fn a_seat_is_aliased_and_its_markers_mended_in_the_tag() {
     assert!(matches!(seats[1].get("entry_marker_name"), Some(Val::String(Str::Text(m))) if m.is_empty()));
     assert!(matches!(seats[1].get("flags"), Some(Val::Flags(f)) if f & SEAT_BOARDING != 0));
     assert!(losses.iter().any(|l| l.contains("seat 1") && l.contains("warthog_p")), "{losses:?}");
+}
+
+/// The Halo 3 engine loop replaces the sound of the template's looping
+/// sound attachment, which keeps its marker (even one the model lacks) and
+/// its speed functions; an extra Halo 3 loop is named.
+#[test]
+fn a_vehicle_s_engine_loop_is_halo_3_s_over_the_template_s_attachment() {
+    let d = vehi_def();
+    let mut r = defs::decode(d, &template()).unwrap();
+    let ad = d.child("unit.obje.attachments").unwrap();
+    let mut a = defs::default_record(ad);
+    a.set("type", Val::Ref { group: FourCC(*b"lsnd").as_u32(), target: Target::Key(k(b"lsnd", "sound\\vehicles\\warthog\\engine")) })
+        .unwrap();
+    a.set("marker", Val::text("halo2_only_engine")).unwrap();
+    a.set("primary_scale", Val::text("engine_speed")).unwrap();
+    r.set("unit.obje.attachments", Val::Block(vec![a])).unwrap();
+    let t = defs::encode(d, k(b"vehi", "objects\\vehicles\\warthog\\warthog"), &r, Region::Metadata).unwrap();
+    let mut src = source();
+    let h3 = k(b"lsnd", "halo3\\sound\\vehicles\\mongoose\\engine");
+    src.engine_sounds = vec![h3.clone(), k(b"lsnd", "halo3\\sound\\vehicles\\mongoose\\second")];
+    let (tag, losses) = vehicle_tag(&t, &src, &names(&["default_material", "tough_inorganic_rubber_hum_tire"])).unwrap();
+    let r = defs::decode(d, &tag).unwrap();
+    let Some(Val::Block(b)) = r.at("unit.obje.attachments") else { panic!("attachments") };
+    assert_eq!(b.len(), 1, "the engine attachment stays though its marker is the template's");
+    assert!(matches!(b[0].get("type"), Some(Val::Ref { target: Target::Key(x), .. }) if *x == h3));
+    assert!(matches!(b[0].get("primary_scale"), Some(Val::String(Str::Text(m))) if m == "engine_speed"));
+    assert!(losses.iter().any(|l| l.contains("1 Halo 3 looping sounds are left out")), "{losses:?}");
+}
+
+/// With no Halo 3 engine loop the template's attachment is untouched.
+#[test]
+fn a_vehicle_with_no_engine_loop_keeps_the_template_s() {
+    let (_, losses) = vehicle_tag(&template(), &source(), &names(&["default_material", "tough_inorganic_rubber_hum_tire"])).unwrap();
+    assert!(!losses.iter().any(|l| l.contains("looping")), "{losses:?}");
 }

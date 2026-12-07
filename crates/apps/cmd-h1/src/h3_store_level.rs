@@ -1136,6 +1136,9 @@ pub struct ItemSounds {
     pages: h3_map::bitmap::Pages,
     /// Each sound tried: its key, or why it did not convert.
     done: BTreeMap<h3_map::TagId, Result<TagKey, String>>,
+    /// Each sound a looping sound named, tried (path: converted), so a sound
+    /// two looping sounds share converts once.
+    loop_done: std::collections::HashMap<String, bool>,
     /// Converted and not yet put.
     pending: h3_assets::store::MemorySink,
 }
@@ -1152,11 +1155,14 @@ impl ItemSounds {
             gestalt,
             pages: Default::default(),
             done: BTreeMap::new(),
+            loop_done: Default::default(),
             pending: Default::default(),
         })
     }
 
-    /// Converts the sound `id` (once) and holds it: its key, or why not.
+    /// Converts the sound `id` (once) and holds it: its key, or why not. A
+    /// looping sound (`lsnd`, a vehicle's engine loop) converts with the
+    /// sounds it names (`h3_assets::sounds::looping_to_store`).
     pub fn convert<R: Read + Seek>(&mut self, set: &mut MapSet<R>, id: h3_map::TagId) -> Result<TagKey, String> {
         if let Some(r) = self.done.get(&id) {
             return r.clone();
@@ -1164,11 +1170,17 @@ impl ItemSounds {
         let mut ctx =
             h3_assets::store::Ctx { sink: &mut self.pending, set, play: &self.play, zone: &self.zone, pages: &mut self.pages };
         let gestalt = &self.gestalt;
+        let looping = ctx.set.main.tag_group(id).ok() == h3_map::FourCc::new("lsnd");
+        let loop_done = &mut self.loop_done;
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            h3_assets::sounds::sound_to_store(&mut ctx, gestalt, id)
+            if looping {
+                h3_assets::sounds::looping_to_store(&mut ctx, gestalt, id, loop_done)
+                    .and_then(|s| s.key.ok_or_else(|| h3_assets::Error::Invalid("the looping sound was not stored".into())))
+            } else {
+                h3_assets::sounds::sound_to_store(&mut ctx, gestalt, id).map(|s| s.key)
+            }
         }))
         .unwrap_or_else(|_| Err(h3_assets::Error::Invalid("the conversion panicked".into())))
-        .map(|s| s.key)
         .map_err(|e| e.to_string());
         self.done.insert(id, r.clone());
         r
