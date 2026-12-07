@@ -1,8 +1,8 @@
 //! The projectile seam (docs/dev/multi-game.md, "Seams"; docs/games/h3/weapon-sim.md,
 //! "Grenade projectiles"): a game other than Halo 2 adds to the projectile
 //! step ([`crate::projectile_step`]) through a [`ProjectileStep`] it
-//! registers at startup. Halo 2's step runs unchanged; it asks the host three
-//! questions at three points, and a host with no answer leaves Halo 2's
+//! registers at startup. Halo 2's step runs unchanged; it asks the host five
+//! questions at five points, and a host with no answer leaves Halo 2's
 //! behaviour as it is.
 //!
 //! | Question | Where in the step | Halo 2's path the answer rides on |
@@ -10,6 +10,8 @@
 //! | [`ProjectileStep::drag`] | after gravity, each sub-step | the new velocity |
 //! | [`ProjectileStep::stick`] | after a hit | the hold bit (flags bit 3) the sticky plasma grenade is held by |
 //! | [`ProjectileStep::detonation`] | before the end-state detonation | the detonation's effects and spawned projectiles, from the moved position |
+//! | [`ProjectileStep::fuse`] | each tick, as the age timer advances | the age timer: held, or run out |
+//! | [`ProjectileStep::settle`] | each tick of a held projectile | the nose and roll of the stuck projectile |
 //!
 //! The engine names no game: a step says which [`MovementModel`] key it
 //! serves and claims a definition by its format (rule 5, by content).
@@ -18,6 +20,7 @@ use std::sync::{Arc, Mutex};
 
 use sim_tags::formats::TagFormat;
 use sim_tags::generated::Proj;
+use sim_world::Store;
 
 use crate::movement::MovementModel;
 pub use crate::weapon_steps::{Route, Unported};
@@ -28,6 +31,8 @@ pub type Vec3 = [f32; 3];
 /// What a sub-step's flight knows before the collision.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Flight {
+    /// The projectile's handle, the key of the game's per-projectile state.
+    pub handle: u32,
     pub velocity: Vec3,
     pub forward: Vec3,
     /// The sub-step's time, seconds.
@@ -38,8 +43,8 @@ pub struct Flight {
 
 /// A step's answer to [`Flight`]: the velocity after drag. `turn` (radians
 /// the nose turns toward the velocity this sub-step) and `spin` (radians per
-/// second about the nose) are the host's to apply; the Halo 2 step applies
-/// neither (a named gap).
+/// second about the nose) are applied by the Halo 2 step to a projectile
+/// whose definition does not align it to the velocity itself (flags bit 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Drag {
     pub velocity: Vec3,
@@ -51,7 +56,13 @@ pub struct Drag {
 /// the collision.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Contact {
+    /// The projectile's handle.
+    pub handle: u32,
     pub velocity: Vec3,
+    /// The projectile's nose.
+    pub forward: Vec3,
+    /// The hit surface's normal; zero when not read.
+    pub normal: Vec3,
     /// The hit surface's material response says `attach`.
     pub surface_attaches: bool,
     /// The hit object is a player the rules protect from attaching grenades.
@@ -59,8 +70,8 @@ pub struct Contact {
 }
 
 /// The projectile sticks: it is held where the hit left it (Halo 2's hold).
-/// `spin` is the angular speed the settling starts with, rad/s; the Halo 2
-/// step does not apply it.
+/// `spin` is the angular speed the settling starts with, rad/s; the held
+/// projectile's [`Settle`] carries it on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stick {
     pub spin: f32,
@@ -72,10 +83,45 @@ pub struct Detonation {
     pub origin: Vec3,
 }
 
+/// What the fuse knows each tick, before the age timer advances.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tick {
+    pub handle: u32,
+    /// The projectile's speed at the start of the tick.
+    pub speed: f32,
+    /// The tick's length, seconds.
+    pub time: f32,
+}
+
+/// What a game's step does to the age timer (the fuse) this tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fuse {
+    /// Halo 2's timer runs as it is.
+    Run,
+    /// The timer does not advance this tick (it has not started).
+    Hold,
+    /// The timer is out: the projectile ends and detonates.
+    Now,
+}
+
+/// One tick of a held (stuck) projectile settling: the nose turns `turn`
+/// radians toward `target`, then rolls `roll` radians about itself.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Settle {
+    pub target: Vec3,
+    pub turn: f32,
+    pub roll: f32,
+}
+
 /// What a step may reach beyond the projectile's handle; the host owns it.
 pub trait ProjectileStepHost {
     /// The `proj` record of `definition`.
     fn projectile(&mut self, definition: u32) -> Option<Arc<Proj>>;
+    /// The world's store of `kind`, where a game keeps per-projectile state;
+    /// `None` when the host has no world behind it.
+    fn store(&mut self, _kind: u16) -> Option<&mut dyn Store> {
+        None
+    }
 }
 
 /// A host with nothing behind it: every question is unported there.
@@ -107,6 +153,23 @@ pub trait ProjectileStep: Send + Sync {
         normal: Option<Vec3>,
         host: &mut dyn ProjectileStepHost,
     ) -> Result<Option<Detonation>, Unported>;
+    /// The fuse this tick: when the timer starts, and when an attached or
+    /// slow projectile runs it out. The default leaves Halo 2's timer.
+    fn fuse(&self, _handle: u32, _definition: u32, _tick: &Tick, _host: &mut dyn ProjectileStepHost) -> Result<Fuse, Unported> {
+        Ok(Fuse::Run)
+    }
+    /// A held projectile's settling this tick, from its nose `forward`;
+    /// `None` when it has none.
+    fn settle(
+        &self,
+        _handle: u32,
+        _definition: u32,
+        _time: f32,
+        _forward: Vec3,
+        _host: &mut dyn ProjectileStepHost,
+    ) -> Result<Option<Settle>, Unported> {
+        Ok(None)
+    }
 }
 
 /// The registered steps, one per model key.
@@ -221,7 +284,7 @@ mod tests {
         steps.register(Arc::new(Fake));
         steps.register(Arc::new(Fake));
         assert_eq!(steps.0.len(), 1);
-        let flight = Flight { velocity: [0.0; 3], forward: [1.0, 0.0, 0.0], time: 0.1, ticks: 0 };
+        let flight = Flight { handle: 1, velocity: [0.0; 3], forward: [1.0, 0.0, 0.0], time: 0.1, ticks: 0 };
         assert_eq!(steps.for_model(MovementModel::Halo3).unwrap().drag(1, &flight, &mut NoHost), Err("fake"));
     }
 }

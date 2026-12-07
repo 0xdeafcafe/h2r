@@ -11,7 +11,7 @@ pub async fn step<H: StepHost>(host: &mut H, object: u32, velocity_argument: u32
     let (mut b, def) = host.load(object);
     let tl = host.tick_length();
     let mut run =
-        Run { host, def: &def, k, object, velocity_argument, tl, count: 0, heard: false, record: Collision::new() };
+        Run { host, def: &def, k, object, velocity_argument, tl, count: 0, heard: false, record: Collision::new(), drag: None };
 
     // The attachment, unless the body says it was handled.
     if b.projectile_field(P::FLAGS) & flags::NO_ATTACHMENT == 0 {
@@ -23,7 +23,27 @@ pub async fn step<H: StepHost>(host: &mut H, object: u32, velocity_argument: u32
         run.host.attachment_set(&mut b, NONE).await;
         b.set_projectile_field(P::ATTACHMENT, NONE);
     }
+    let age = b.projectile_field(P::AGE);
     advance_timers(&mut b, &def, &k);
+    // A game's fuse (the projectile seam): the age timer held, or run out.
+    let tick = Tick { handle: object, speed: speed(b.field(ObjectCore::VELOCITY)), time: tl };
+    match run.host.fuse(&b, &tick) {
+        Fuse::Run => {}
+        Fuse::Hold => b.set_projectile_field(P::AGE, age),
+        Fuse::Now => {
+            b.set_projectile_field(P::AGE, k.one);
+            if b.projectile_field(P::STATE) < 1 {
+                b.set_projectile_field(P::STATE, 1);
+            }
+        }
+    }
+    // A game's settling of a held projectile (the projectile seam).
+    if b.projectile_field(P::FLAGS) & flags::ARMING_ON != 0 {
+        if let Some(s) = run.host.settle(&b, tl) {
+            let (f, u) = settled(b.field(ObjectCore::FORWARD), b.field(ObjectCore::UP), &s);
+            run.host.set_transform(&mut b, None, f, u, None).await;
+        }
+    }
 
     while run.tl > 0.0 && run.gate(&b) {
         run.sub_step(&mut b).await;
@@ -47,6 +67,9 @@ struct Run<'a, H: StepHost> {
     heard: bool,
     /// `[S+cc]`: the collision record, kept across sub-steps.
     record: Collision,
+    /// The game's drag of the sub-step in flight: its turn and spin apply
+    /// to the orientation when the definition does not set it itself.
+    drag: Option<Drag>,
 }
 
 impl<H: StepHost> Run<'_, H> {
@@ -126,12 +149,14 @@ impl<H: StepHost> Run<'_, H> {
 
         // A game's drag (the projectile seam), on the velocity and the half step.
         let flight = Flight {
+            handle: self.object,
             velocity: v,
             forward: b.field(ObjectCore::FORWARD),
             time: tl,
             ticks: u32::from(b.projectile_field(P::STEPS)),
         };
-        if let Some(d) = self.host.drag(b, &flight) {
+        self.drag = self.host.drag(b, &flight);
+        if let Some(d) = self.drag {
             hs[0] += d.velocity[0] - v[0];
             hs[1] += d.velocity[1] - v[1];
             hz += d.velocity[2] - v[2];
@@ -295,6 +320,16 @@ impl<H: StepHost> Run<'_, H> {
             up = rodrigues(up, axis, spin_sin, spin_cos, k.one, [2, 1, 0]);
         }
 
+        // A game's drag turns the nose toward the velocity and spins it, when
+        // the definition does not orient it from the velocity itself.
+        if let Some(d) = self.drag {
+            if !(self.def.u32(def::FLAGS) & 1 != 0 && v.iter().any(|c| *c != 0.0)) {
+                let dt = sub_start - self.tl;
+                (forward, up) = turned(forward, up, *v, d.turn);
+                up = rotate(up, forward, d.spin * dt);
+            }
+        }
+
         // The new transform and velocity.
         let position = *np;
         self.host.set_transform(b, Some(position), forward, up, Some(&mut self.record)).await;
@@ -354,5 +389,38 @@ impl<H: StepHost> Run<'_, H> {
         self.host.store(b);
         self.host.delete(object).await;
         true
+    }
+}
+
+/// `v` rotated about the unit `axis` by `angle` radians.
+fn rotate(v: Vec3, axis: Vec3, angle: f32) -> Vec3 {
+    let (sin, cos) = angle.sin_cos();
+    let dot = axis[0] * v[0] + axis[1] * v[1] + axis[2] * v[2];
+    let c = [axis[1] * v[2] - axis[2] * v[1], axis[2] * v[0] - axis[0] * v[2], axis[0] * v[1] - axis[1] * v[0]];
+    [0, 1, 2].map(|i| v[i] * cos + c[i] * sin + axis[i] * dot * (1.0 - cos))
+}
+
+fn unit(v: Vec3) -> Option<Vec3> {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    (l > 1e-6).then(|| [v[0] / l, v[1] / l, v[2] / l])
+}
+
+/// `forward` and `up` turned `angle` radians toward `to` (about the axis
+/// both span); unchanged when they are parallel or `to` is zero.
+fn turned(forward: Vec3, up: Vec3, to: Vec3, angle: f32) -> (Vec3, Vec3) {
+    let (Some(f), Some(t)) = (unit(forward), unit(to)) else { return (forward, up) };
+    let c = [f[1] * t[2] - f[2] * t[1], f[2] * t[0] - f[0] * t[2], f[0] * t[1] - f[1] * t[0]];
+    match unit(c) {
+        Some(axis) => (rotate(forward, axis, angle), rotate(up, axis, angle)),
+        None => (forward, up),
+    }
+}
+
+/// A held projectile's nose and up after one [`Settle`].
+fn settled(forward: Vec3, up: Vec3, s: &Settle) -> (Vec3, Vec3) {
+    let (forward, up) = turned(forward, up, s.target, s.turn);
+    match unit(forward) {
+        Some(axis) => (forward, rotate(up, axis, s.roll)),
+        None => (forward, up),
     }
 }

@@ -205,12 +205,35 @@ impl StepCalls {
     }
 }
 
-/// The `proj` records the game's step reads, from the typed tag store.
-struct ProjTags(Cx);
+/// The `proj` records the game's step reads, from the typed tag store, and
+/// the world's stores it keeps per-projectile state in (taken on first use,
+/// put back when the host drops).
+struct ProjTags {
+    cx: Cx,
+    stores: Option<sim_objects::steps::HeldStores>,
+}
+
+impl ProjTags {
+    fn new(cx: Cx) -> Self {
+        ProjTags { cx, stores: None }
+    }
+}
+
+impl Drop for ProjTags {
+    fn drop(&mut self) {
+        if let Some(stores) = self.stores.take() {
+            sim_objects::steps::put_stores(stores);
+        }
+    }
+}
 
 impl ProjectileStepHost for ProjTags {
     fn projectile(&mut self, definition: u32) -> Option<Arc<Proj>> {
-        crate::tag_store::record::<Proj>(&self.0, Datum(definition))
+        crate::tag_store::record::<Proj>(&self.cx, Datum(definition))
+    }
+
+    fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.stores.get_or_insert_with(sim_objects::steps::take_stores).get(kind)
     }
 }
 
@@ -240,7 +263,7 @@ impl StepCalls {
         let model = sim_objects::movement::model();
         let Route::Registered(model) = steps.route(model, sim_tags::formats::of(definition)) else { return None };
         let step = steps.for_model(model)?;
-        match ask(step, definition, &mut ProjTags(self.cx.clone())) {
+        match ask(step, definition, &mut ProjTags::new(self.cx.clone())) {
             Ok(r) => r,
             Err(e) => logging::gap!(None, "projectile step: {e}"),
         }
@@ -253,7 +276,7 @@ impl StepCalls {
         let steps = projectile_steps::registered();
         let model = sim_objects::movement::model();
         let Route::Registered(_) = steps.route(model, sim_tags::formats::of(definition)) else { return None };
-        ProjTags(self.cx.clone()).projectile(definition).map(|p| read(&p))
+        ProjTags::new(self.cx.clone()).projectile(definition).map(|p| read(&p))
     }
 }
 
@@ -312,7 +335,14 @@ impl StepHost for StepCalls {
         // The surface's response row says `attach` (3); the hit object's
         // protection from the rules is not read (a named gap).
         let surface_attaches = self.game_step_data(body, |p| attaches(p, record.material()));
-        let contact = Contact { velocity, surface_attaches: surface_attaches.unwrap_or(false), protected: false };
+        let contact = Contact {
+            handle: self.object,
+            velocity,
+            forward: body.field(ObjectCore::FORWARD),
+            normal: record.normal(),
+            surface_attaches: surface_attaches.unwrap_or(false),
+            protected: false,
+        };
         self.game_step(body, |step, definition, host| step.stick(definition, &contact, host))
     }
 
@@ -320,6 +350,16 @@ impl StepHost for StepCalls {
         let (position, velocity) = (body.field(ObjectCore::POSITION), body.field(ObjectCore::VELOCITY));
         let normal = Some(record.normal());
         self.game_step(body, |step, definition, host| step.detonation(definition, position, velocity, normal, host))
+    }
+
+    fn fuse(&mut self, body: &ObjectRecord, tick: &kernel::Tick) -> kernel::Fuse {
+        self.game_step(body, |step, definition, host| step.fuse(tick.handle, definition, tick, host).map(Some))
+            .unwrap_or(kernel::Fuse::Run)
+    }
+
+    fn settle(&mut self, body: &ObjectRecord, time: f32) -> Option<kernel::Settle> {
+        let (handle, forward) = (self.object, body.field(ObjectCore::FORWARD));
+        self.game_step(body, |step, definition, host| step.settle(handle, definition, time, forward, host))
     }
 
     async fn attachment(&mut self, b: &mut ObjectRecord) -> u32 {
