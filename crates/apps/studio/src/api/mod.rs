@@ -1137,10 +1137,10 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::VIEW_LIGHTING,
-        "Read the viewport's Lighting mode, or set it, for the window and snapshots: game (base map times lightmap), flat (no lightmap), lightmap (the lightmap on white), collision (flat at a third)",
-        r#"{"mode?":"game|flat|lightmap|collision"}"#,
-        r#"{"mode":"string","modes":"[string]"}"#,
-        r#"{"mode":"flat"}"#,
+        "Read the World's view and its Lighting mode, or set them, for the window and snapshots. view: render (the default: the game's renderer only, the game's world, objects, sky, clouds, atmosphere, Dynamic lighting and post; a BSP the game cannot draw is a named gap in view.stats, never a stand-in look) or edit (the editor's debug looks may be chosen). mode: game (the game's picture), or a debug look of the edit view: flat (no lightmap), lightmap (the lightmap on white), collision (flat at a third). A debug look in the render view is REFUSED; give view edit with it. Choosing render shows game. Neither view runs the simulation: Play does",
+        r#"{"view?":"render|edit","mode?":"game|flat|lightmap|collision"}"#,
+        r#"{"view":"render|edit","mode":"string","views":"[string]","modes":"[string]","debug_modes":"[string]"}"#,
+        r#"{"view":"edit","mode":"flat"}"#,
     ),
     def(
         m::VIEW_SNAPSHOT,

@@ -764,10 +764,12 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   the placements over them (`layers::Layers::default`). The
   viewport and `view.snapshot` share these settings.
 - **Lighting.** The level is drawn by the native renderer
-  (`scenario_edit::native_view`), one world per BSP; **View → Shading**
-  picks Game (base map times lightmap), Flat (no
+  (`scenario_edit::native_view`), one world per BSP. **View → View** picks
+  Render (the game's renderer only, the default) or Edit
+  ([frame.md](frame.md), "One World"); in Edit, **View → Shading** picks
+  Game (base map times lightmap), Flat (no
   lightmap), Lightmap only (the lightmap on white) or Collision (Flat at a
-  third, for the collision layers). The level's base look is a
+  third, for the collision layers). Render shows Game alone. The level's base look is a
   translated pass (`native_render::base_look`), so its depth is the one a
   material's pass computes for the same vertex. It samples the base map
   and the lightmap page with the stage states the material's own layer-3
@@ -811,7 +813,8 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   game's world in the Game mode). Flat, Lightmap only and Collision draw
   the base look alone (`native_view::base_parts`), and so does the Game
   mode of a world none of whose materials compile, named in
-  `base_look.fallback`.
+  `base_look.fallback`; the render view draws no base look and names
+  that BSP's gap instead (`native.gaps`).
 
   The Game view selects the lighting implementation per part. A
   vertex-lit placement uses its baked vertex colours. A part missing a

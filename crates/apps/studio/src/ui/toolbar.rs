@@ -466,7 +466,7 @@ fn tool_row(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More
         Tool::Duplicate => item("more-duplicate", icon::COPY, "Duplicate", "Copy the selection in place")
             .shortcut("Cmd+D")
             .off(nothing.then_some("Select a placement first")),
-        Tool::View => item("more-view", icon::EYE, "View", "Shading, layers and what the viewport draws").value(app.lighting.name()),
+        Tool::View => item("more-view", icon::EYE, "View", "Shading, layers and what the viewport draws").value(if app.world_view.game_only() { app.world_view.name() } else { app.lighting.name() }),
         Tool::Camera => item("more-camera", icon::FOCUS, "Camera", "Frame the level, fly speed and camera mode")
             .value(app.pairing.camera.mode.label()),
         Tool::Ground => item("more-ground", icon::FLAG, "Build AI ground", "Bake where the AI can walk in this level")

@@ -2034,3 +2034,60 @@ fn the_layer_3_combined_pass_requires_its_own_parts_colour_and_equal_depth() {
     assert_eq!(no_layer.drawn, [2].into());
     assert_eq!(no_layer.parts, [part(6, 0, 2)]);
 }
+
+/// Only Game is the game's picture; Flat, Lightmap only and Collision are
+/// the editor's debug views.
+#[test]
+fn only_the_game_look_is_not_a_debug_view() {
+    let shown: Vec<Lighting> = Lighting::ALL.into_iter().filter(|l| !l.is_debug()).collect();
+    assert_eq!(shown, [Lighting::Game]);
+}
+
+/// Studio's render view (`NativeWorld::set_game_only`): a world with no
+/// game world of its own (none of its materials compile) draws its base
+/// look as a stand-in only where stand-ins are allowed; in the render view
+/// it draws nothing and names the gap, and a debug look (Flat) is left out
+/// the same way. A world that draws the game's world draws the same
+/// pixels either way. Skipped without a wgpu adapter.
+#[test]
+fn the_render_view_draws_no_stand_in_and_names_the_gap() {
+    let w = world(&[(0, false), (1, false)]);
+    let base: HashMap<u16, Image> = [0u16, 1].into_iter().map(|m| (m, Image::solid([230, 120, 40, 255]))).collect();
+    let load = NativeLoad::new(TagId(7), w, base, HashMap::new());
+    assert!(load.game().is_none());
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let camera = Camera { target: [0.5, 0.5, 0.0], pitch: 1.3, distance: 2.5, ..Camera::default() };
+    let lit = |p: &[u8; 4]| p[..3] != [0, 0, 0];
+    for lighting in [Lighting::Game, Lighting::Flat] {
+        let mut world = NativeWorld::new(&device, &queue, &load, lighting);
+        assert_eq!(world.gap(), None, "stand-ins allowed: no gap");
+        let (shown, _, _) = frame(&device, &queue, &mut world, &camera, [64, 64]);
+        assert!(shown.iter().filter(|p| lit(p)).count() > 100, "{lighting:?}: the stand-in look draws the quads");
+
+        world.set_game_only(true);
+        let gap = world.gap().expect("the render view names the gap");
+        let want = if lighting.is_debug() { "debug view" } else { "compiles no material" };
+        assert!(gap.contains(want), "{lighting:?}: {gap}");
+        let (render, _, draws) = frame(&device, &queue, &mut world, &camera, [64, 64]);
+        assert_eq!(draws, 0);
+        assert_eq!(render.iter().filter(|p| lit(p)).count(), 0, "{lighting:?}: nothing stands in for the game's world");
+    }
+
+    // The game's world is the render view's picture: the same pixels.
+    let (mut map, mut files) = textured();
+    let load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
+    let half = crate::fixture::TEX_FLOOR / 2.0;
+    let camera = Camera { target: [half, half, 0.0], pitch: 1.3, distance: 6.0, ..Camera::default() };
+    let mut world = NativeWorld::new(&device, &queue, &load, Lighting::Game);
+    if !world.draws_game_world() {
+        eprintln!("the textured fixture compiles no game world ({:?}); the second half is skipped", load.parts_refused());
+        return;
+    }
+    let (open, _) = centre_of(&device, &queue, &mut world, &camera);
+    world.set_game_only(true);
+    assert_eq!(world.gap(), None);
+    let (render, _) = centre_of(&device, &queue, &mut world, &camera);
+    assert_eq!(open, render);
+}
