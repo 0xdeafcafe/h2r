@@ -12,6 +12,7 @@ use sim_tags::generated::Bipd;
 use sim_world::{Reader, RestoreError, Store, Writer};
 
 use crate::grenade::GrenadeState;
+use crate::projectile::state::ProjectileState;
 use crate::state::H3Object;
 use crate::weapon::WeaponState;
 use crate::{Step, biped, lookup};
@@ -21,7 +22,7 @@ use crate::{Step, biped, lookup};
 pub const KIND: u16 = sim_world::kind::GAME_FIRST;
 
 /// The section's layout version.
-pub const VERSION: u16 = 4;
+pub const VERSION: u16 = 5;
 
 /// The Halo 3 bipeds', weapons' and units' grenade state.
 #[derive(Debug, Default)]
@@ -29,6 +30,7 @@ pub struct H3Store {
     pub(crate) objects: BTreeMap<u32, H3Object>,
     pub(crate) weapons: BTreeMap<u32, WeaponState>,
     pub(crate) grenades: BTreeMap<u32, GrenadeState>,
+    pub(crate) projectiles: BTreeMap<u32, ProjectileState>,
 }
 
 /// What a saved section holds.
@@ -36,6 +38,7 @@ struct Saved {
     objects: BTreeMap<u32, H3Object>,
     weapons: BTreeMap<u32, WeaponState>,
     grenades: BTreeMap<u32, GrenadeState>,
+    projectiles: BTreeMap<u32, ProjectileState>,
 }
 
 impl H3Store {
@@ -69,7 +72,25 @@ impl H3Store {
     pub fn remove(&mut self, handle: u32) {
         self.objects.remove(&handle);
         self.weapons.remove(&handle);
+        sim_objects::hud_aux::forget_charge(handle);
         self.grenades.remove(&handle);
+        self.projectiles.remove(&handle);
+    }
+
+    /// The state of the projectile `handle`, if the step has run on it.
+    pub fn projectile(&self, handle: u32) -> Option<&ProjectileState> {
+        self.projectiles.get(&handle)
+    }
+
+    /// Every Halo 3 projectile's state, by handle.
+    pub fn projectiles(&self) -> impl Iterator<Item = &ProjectileState> {
+        self.projectiles.values()
+    }
+
+    /// The state of the projectile `handle`; on its first step it starts
+    /// flying with `spin`.
+    pub fn projectile_mut(&mut self, handle: u32, spin: impl FnOnce() -> f32) -> &mut ProjectileState {
+        self.projectiles.entry(handle).or_insert_with(|| ProjectileState::new(handle, spin()))
     }
 
     /// The grenade state of the unit `handle`, if it has taken any.
@@ -191,6 +212,10 @@ impl Store for H3Store {
         for g in self.grenades.values() {
             g.write(&mut w);
         }
+        w.u32(self.projectiles.len() as u32);
+        for p in self.projectiles.values() {
+            p.write(&mut w);
+        }
         w.finish()
     }
     fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
@@ -225,14 +250,24 @@ impl Store for H3Store {
             }
             grenades.insert(g.handle, g);
         }
+        let n = r.u32()?;
+        let mut projectiles = BTreeMap::new();
+        for _ in 0..n {
+            let p = ProjectileState::read(&mut r)?;
+            if projectiles.last_key_value().is_some_and(|(k, _)| *k >= p.handle) {
+                return Err(RestoreError::Corrupt { kind: KIND, what: "projectile states out of handle order" });
+            }
+            projectiles.insert(p.handle, p);
+        }
         r.end(KIND)?;
-        Ok(Box::new(Saved { objects, weapons, grenades }))
+        Ok(Box::new(Saved { objects, weapons, grenades, projectiles }))
     }
     fn install(&mut self, state: Box<dyn Any + Send>) {
         if let Ok(saved) = state.downcast::<Saved>() {
             self.objects = saved.objects;
             self.weapons = saved.weapons;
             self.grenades = saved.grenades;
+            self.projectiles = saved.projectiles;
         }
     }
     fn as_any(&self) -> Option<&dyn Any> {
