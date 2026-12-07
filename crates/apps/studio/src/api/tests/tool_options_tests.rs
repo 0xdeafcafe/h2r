@@ -296,3 +296,55 @@ fn the_readout_follows_the_visible_picture_and_selection() {
     let r = call(&mut api, &mut app, m::TOOL_READOUT, Value::Null);
     assert_eq!(r["pointer"], Value::Null);
 }
+
+#[test]
+fn drop_rests_every_selected_placement_on_its_own_ground_in_one_step() {
+    let t = Temp::new("tool-drop-many");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let (w0, w1) = ((BlockKind::Weapons, 0), (BlockKind::Weapons, 1));
+    let at = |app: &App, (kind, index): (BlockKind, usize)| {
+        app.session.scenario().unwrap().get(kind, index, "position").unwrap().as_vec3().unwrap()
+    };
+    let before = [at(&app, w0), at(&app, w1)];
+    app.dispatch(Action::SelectMany(vec![w0, w1]));
+    let r = call(&mut api, &mut app, m::TOOL_DROP, Value::Null);
+    assert_eq!(r["moved"], 2, "{r}");
+    for (entry, was) in [w0, w1].into_iter().zip(before) {
+        assert!(near(at(&app, entry), [was[0], was[1], 0.0]), "{entry:?}: {:?}", at(&app, entry));
+    }
+    assert!(app.session.undo());
+    assert_eq!([at(&app, w0), at(&app, w1)], before, "one undo step puts both back");
+}
+
+#[test]
+fn face_turns_the_selection_towards_a_point() {
+    let t = Temp::new("tool-face");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let spawn = select_a_spawn(&mut app);
+    let p = spawn.position;
+    // A point straight along +y from the spawn: a quarter turn.
+    let r = call(&mut api, &mut app, m::TOOL_FACE, json!({"at": [p[0], p[1] + 5.0, p[2]]}));
+    assert_eq!(r["turned"], 1, "{r}");
+    assert!((r["yaw"].as_f64().unwrap() - 90.0).abs() < 1e-3, "{r}");
+    // Straight above it: nothing to face.
+    assert_eq!(code_of(api.call(&mut app, m::TOOL_FACE, json!({"at": [p[0], p[1], p[2] + 5.0]}))), code::REFUSED);
+    // Nothing selected: refused.
+    app.session.select(None);
+    assert_eq!(code_of(api.call(&mut app, m::TOOL_FACE, json!({"at": [0, 0, 0]}))), code::REFUSED);
+}
+
+#[test]
+fn a_flags_group_lists_its_members_and_selects_them() {
+    let t = Temp::new("scenario-group");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let r = call(&mut api, &mut app, m::SCENARIO_GROUP, json!({"block": "netgame_flags", "index": 0}));
+    assert_eq!(r["members"], json!([0]), "{r}");
+    assert_eq!(r["position"], 0);
+    assert_eq!(r["next_free"], 1, "the invented flag uses identifier 0");
+    let r = call(&mut api, &mut app, m::SCENARIO_GROUP, json!({"block": "netgame_flags", "index": 0, "select": true}));
+    assert_eq!(r["selected"], 1);
+    assert_eq!(app.session.selection(), vec![(BlockKind::NetgameFlags, 0)]);
+    // Only flags have groups.
+    let e = api.call(&mut app, m::SCENARIO_GROUP, json!({"block": "weapons", "index": 0}));
+    assert_eq!(code_of(e), code::INVALID_PARAMS);
+}

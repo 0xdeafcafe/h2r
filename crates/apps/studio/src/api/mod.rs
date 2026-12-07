@@ -829,9 +829,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SCENARIO_GET,
-        "One placement: its label, object tag and every field",
+        "One placement: its label, object tag and every field, and what the source map gave each field (shipped: what Reset puts back; null for a placement added since the map was opened)",
         r#"{"block":"string","index":"integer"}"#,
-        r#"{"block":"string","index":"integer","label":"string","tag?":"{id,group,name}","fields":"{name: value}"}"#,
+        r#"{"block":"string","index":"integer","label":"string","tag?":"{id,group,name}","fields":"{name: value}","shipped":"{name: value}|null"}"#,
         r#"{"block":"netgame_flags","index":0}"#,
     ),
     def(
@@ -875,6 +875,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"block?":"string","index?":"integer","focus?":"boolean","tag?":"string|integer"}"#,
         r#"{"selected":"{block,index}|{tag}|null"}"#,
         r#"{"block":"netgame_flags","index":0}"#,
+    ),
+    def(
+        m::SCENARIO_GROUP,
+        "A netgame flag's group: the flags that share its identifier and type family (a hill's corners, a territory, a teleporter channel's senders and receivers), what the identifier means for its type, where the flag sits in the group and the next identifier no flag of the family uses. With select, the group becomes the selection (the Properties panel's Select group)",
+        r#"{"block":"netgame_flags","index":"integer","select?":"boolean"}"#,
+        r#"{"type":"integer","identifier":"integer","meaning":"string","members":"[integer]","position":"integer|null","next_free":"integer","selected":"integer"}"#,
+        r#"{"block":"netgame_flags","index":0,"select":true}"#,
     ),
     def(
         m::VOLUME_LIST,
