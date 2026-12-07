@@ -276,6 +276,14 @@ fn cancelling_the_running_job_of_a_queue_starts_nothing_again() {
     let mut app = app_with(t.path(), "echo \"lightmaps: $3 BSP 0: baking at standard\"\nsleep 30");
     app.light_queue_start(plan(&["a", "b", "c"])).unwrap();
     let job = app.light_bake.queue.items[0].job.unwrap();
+    // The child has started once its shell has written its arguments: a
+    // Cancel before that stops a process that never ran (and a loaded
+    // machine can be slow to run the shell).
+    let started = std::time::Instant::now();
+    while !t.path().join("args").exists() {
+        assert!(started.elapsed() < Duration::from_secs(20), "the fake h2 never started");
+        std::thread::sleep(Duration::from_millis(10));
+    }
     app.light_bake_cancel(job).unwrap();
     for _ in 0..40 {
         app.light_queue_tick();
