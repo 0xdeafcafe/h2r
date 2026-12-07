@@ -167,14 +167,38 @@ fn forward(app: &mut App) -> Reply {
     Ok(json!({"cursor": app.frame.chain.cursor, "bench": bench_json(app, ix.as_deref())}))
 }
 
-/// The frame's divider and drawer.
+/// The frame's divider and drawer, and the level sidebar.
 fn layout_json(app: &App) -> Value {
     json!({
         "here": crate::app::bench_share::split(app).percent(),
         "level_tab": app.level_tab().map(|tab| tab.label()),
         "here_by": crate::app::bench_share::by(app),
         "drawer": app.frame.drawer.map(frame::Drawer::id),
+        "sidebar": app.frame.map_tags.sidebar.id(),
+        "tags": sidebar_tags_json(app),
     })
+}
+
+/// The Tags list's filters, and its groups when the open map's tags are
+/// read: what the sidebar shows (`app::map_tags`).
+fn sidebar_tags_json(app: &App) -> Value {
+    use crate::app::map_tags;
+    let view = &app.frame.map_tags;
+    if !app.session.is_open() || !app.tags.is_open() {
+        return map_tags::json(view, None);
+    }
+    let tags = app.tags.tags();
+    let only = view.uses_of.map(|id| {
+        crate::app::tag_api::uses(&app.tags, app.session.scenario(), id)
+            .tags
+            .iter()
+            .map(|u| u.tag)
+            .collect::<std::collections::HashSet<_>>()
+    });
+    let label = |g: map::FourCC| crate::fields::row::kind_name(&app.tags, g);
+    let groups = map_tags::groups(tags, view, only.as_ref(), &label);
+    let label: &dyn Fn(map::FourCC) -> String = &label;
+    map_tags::json(view, Some((tags, groups.as_slice(), label)))
 }
 
 /// Validate the whole layout request before changing the level, divider or drawer.
@@ -192,6 +216,39 @@ fn layout(app: &mut App, p: &P) -> Reply {
         _ => frame::Drawer::parse(name).map(Some).ok_or_else(||
             err(code::INVALID_PARAMS, format!("unknown drawer {name:?}"))),
     }).transpose()?;
+    let sidebar = p.opt_str("sidebar")?.map(|id| {
+        crate::app::map_tags::Sidebar::parse(id)
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown sidebar {id:?}: hierarchy or tags")))
+    }).transpose()?;
+    let mut tags = app.frame.map_tags.clone();
+    if let Some(filter) = p.get("tags") {
+        let filter = P(filter);
+        if !filter.0.is_object() {
+            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, uses?}"));
+        }
+        if let Some(types) = filter.get("types") {
+            let ids = types.as_array().and_then(|a| a.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+                .ok_or_else(|| err(code::INVALID_PARAMS, "tags.types: an array of type ids"))?;
+            tags.set_classes(ids).map_err(|e| err(code::INVALID_PARAMS, format!("tags.types: {e}")))?;
+        }
+        if let Some(text) = filter.opt_str("text")? {
+            text.clone_into(&mut tags.text);
+        }
+        // Find uses: a tag of the open map, or null to show every tag again.
+        match filter.0.get("uses") {
+            None => {}
+            Some(Value::Null) => tags.uses_of = None,
+            Some(want) => {
+                if !app.session.is_open() {
+                    return Err(err(code::REFUSED, "tags.uses: open a level first"));
+                }
+                app.sync_tags();
+                let id = crate::app::tag_api::lookup(&app.tags, want)
+                    .map_err(|e| err(code::INVALID_PARAMS, format!("tags.uses: {e}")))?;
+                tags.uses_of = Some(id);
+            }
+        }
+    }
 
     if let Some(tab) = tab && !app.choose_level_tab(tab) {
         return Err(err(code::REFUSED, "open a level to select its editor tab"));
@@ -201,6 +258,24 @@ fn layout(app: &mut App, p: &P) -> Reply {
     }
     if let Some(drawer) = drawer {
         app.frame.drawer = drawer;
+    }
+    if let Some(sidebar) = sidebar {
+        tags.sidebar = sidebar;
+    }
+    // Find uses outlines the placements that reach the tag, as the list does.
+    if tags.uses_of != app.frame.map_tags.uses_of {
+        let placements = tags.uses_of.map_or_else(Vec::new, |id| {
+            crate::app::tag_api::uses(&app.tags, app.session.scenario(), id)
+                .placements
+                .iter()
+                .map(|p| (p.kind, p.index))
+                .collect()
+        });
+        app.set_highlighted_uses(placements);
+    }
+    app.frame.map_tags = tags;
+    if app.session.is_open() {
+        app.sync_tags();
     }
     Ok(layout_json(app))
 }

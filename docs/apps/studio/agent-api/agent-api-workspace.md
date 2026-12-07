@@ -134,7 +134,8 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
 global, layout}`: `layout` includes the viewport share (`here`), its source
-(`here_by`), the drawer and the remembered editor tab for the open level (`level_tab`).
+(`here_by`), the drawer, the remembered editor tab for the open level (`level_tab`),
+the level sidebar (`sidebar`: `hierarchy` or `tags`) and the Tags list (`tags`).
 With no level open, `level_tab` is null.
 
 Each link has its `chip`, `lens`, `selection` and `scope`; chips
@@ -145,15 +146,31 @@ is one hop from the bench in front (`REFUSED` for an address not in the tree,
 one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
 Here; `chain.forward` returns along the links a hop has not dropped.
 
-`chain.layout {here?, drawer?, level_tab?}` sets the viewport share (75, 50 or 20),
+`chain.layout {here?, drawer?, level_tab?, sidebar?, tags?}` sets the viewport share (75, 50 or 20),
 opens or closes the drawer, or opens an editor beside the level preview.
 The tab labels are Scenario, Cinematics, Animations, HUD, Game types, Bitmaps,
 Models and BSP. A tab requires an open level. An empty drawer string closes the drawer.
+
+`sidebar` switches the Scenario editor's list between the placements
+Hierarchy and the open map's Tags ([frame.md](../frame.md#level-sidebar)).
+`tags` sets the Tags list's filters, applied whether or not the list is
+shown:
+
+| Field | Meaning |
+|---|---|
+| `types` | The type chips on, by id: `bitmap`, `model`, `shader`, `biped`, `weapon`, `vehicle`, `equipment`, `projectile`, `scenery`, `effect`, `particle`, `sound`, `animation`, `collision`, `structure`. `[]` is All. An unknown id is `INVALID_PARAMS` |
+| `text` | Words that must all be in the tag's path |
+| `uses` | Find uses: a tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
+
+The answer's `tags` is `{types, text, uses, groups, shown, total}`. With a
+level open, `groups` lists `{group, label, count, first}` in the sidebar's
+order, `shown` counts the listed tags and `total` the map's.
 
 ```sh
 h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","lens":"bytes"}'
 h2 studio chain.back '{}'
 h2 studio chain.layout '{"level_tab":"Models","here":50}'
+h2 studio chain.layout '{"level_tab":"Scenario","sidebar":"tags","tags":{"types":["bitmap","shader"],"text":"rifle"}}'
 h2 studio node.peek '{"address":"tag:weap:objects\\weapons\\rifle","from":"repository"}'
 ```
 

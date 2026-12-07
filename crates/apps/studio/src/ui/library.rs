@@ -568,7 +568,7 @@ fn row_peek(ui: &Ui, app: &mut App, visual: &mut preview::Visual, raw: &str, gpu
     }
 }
 
-fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
+pub(super) fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
     let Ok(address) = Address::parse(address) else { return };
     use crate::app::frame::Scope;
     let scope = map.map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned()));

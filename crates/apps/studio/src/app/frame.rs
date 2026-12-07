@@ -372,6 +372,9 @@ pub struct Frame {
     pub level_started: Option<String>,
     /// The picked block-out brush as `sync_bench` last saw it.
     pub blockout_seen: Option<String>,
+    /// The level sidebar's Hierarchy | Tags switch and the Tags list's
+    /// filters (`app::map_tags`).
+    pub map_tags: super::map_tags::MapTags,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -233,3 +233,54 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     app.dispatch(Action::SelectMap("alpha".into()));
     assert_eq!(app.level_tab(), Some(LevelTab::Bsp));
 }
+
+#[test]
+fn the_layout_switches_the_level_sidebar_to_the_maps_tags_and_filters_them() {
+    use scenario_edit::BlockKind;
+    let temp = GraphTemp::new("sidebar-tags");
+    for name in ["alpha.map", "beta.map"] {
+        std::fs::write(temp.path(name), crate::app::tag_tests::map()).unwrap();
+    }
+    let mut app = App::new();
+    app.set_data_root(temp.path("data"));
+    app.dispatch(Action::OpenSource(temp.path("")));
+    let mut api = crate::api::Api::new();
+    // No level: the switch and filters answer, with no groups.
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"sidebar": "tags"}));
+    assert_eq!((v["sidebar"].clone(), v["tags"]["groups"].clone()), (json!("tags"), Value::Null));
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"tags": {"uses": "weap"}}))),
+        code::REFUSED,
+    );
+    app.dispatch(Action::SelectMap("alpha".into()));
+
+    // Every tag of the map, one group per type.
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({}));
+    let groups: Vec<_> = v["tags"]["groups"].as_array().unwrap().iter().map(|g| g["group"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(groups.len(), 4, "{groups:?}");
+    assert!(["matg", "scnr", "weap", "itmc"].iter().all(|g| groups.iter().any(|x| x == g)));
+    assert_eq!((v["tags"]["shown"].clone(), v["tags"]["total"].clone()), (json!(4), json!(4)));
+    assert_eq!(app.frame.map_tags.sidebar, crate::app::map_tags::Sidebar::Tags);
+
+    // A type chip, then the path words.
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"types": ["Weapon"]}}));
+    assert_eq!(v["tags"]["types"], json!(["weapon"]));
+    assert_eq!(v["tags"]["groups"], json!([{"group": "weap", "label": v["tags"]["groups"][0]["label"], "count": 1, "first": "objects\\test\\blaster"}]));
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"types": [], "text": "test kit"}}));
+    assert_eq!(v["tags"]["groups"][0]["group"], "itmc");
+    assert_eq!(v["tags"]["shown"], 1);
+    for bad in [json!({"tags": {"types": ["sprite"]}}), json!({"tags": {"types": "weapon"}}), json!({"tags": 3}), json!({"sidebar": "outline"})] {
+        assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    assert_eq!(app.frame.map_tags.text, "test kit", "a refused call changes nothing");
+
+    // Find uses lists the weapon's referrers and outlines its placements.
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"text": "", "uses": "weap"}}));
+    assert!(v["tags"]["uses"].as_str().is_some_and(|id| id.starts_with("0x")));
+    assert!(app.highlighted.contains(&(BlockKind::Weapons, 0)) && app.highlighted.contains(&(BlockKind::Weapons, 1)));
+    assert!(v["tags"]["groups"].as_array().unwrap().iter().all(|g| g["group"] != "weap"));
+    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"uses": null}, "sidebar": "hierarchy"}));
+    assert_eq!((v["tags"]["uses"].clone(), v["sidebar"].clone(), v["tags"]["shown"].clone()), (Value::Null, json!("hierarchy"), json!(4)));
+    assert!(app.highlighted.is_empty());
+    assert_eq!(call(&mut api, &mut app, m::CHAIN_GET, json!({}))["layout"]["sidebar"], "hierarchy");
+}

@@ -59,8 +59,9 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The document tab names the level and the job tab names the editor. Put the additional scenario and placement views in the Scenario editor's view picker. Put level facts in two caption lines. Follow with Hierarchy, selection Properties and the collapsible Placement tool |
+| Level | The document tab names the level and the job tab names the editor. Put the additional scenario and placement views in the Scenario editor's view picker. Put level facts in two caption lines. Follow with the **Hierarchy \| Tags** segmented control, its list, selection Properties and the collapsible Placement tool |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
+| Tags | Same table as Hierarchy: each tag group has its glyph, plural name and count, and Name, Type and Size columns. Filter chips sit beneath the path filter, each with the type's glyph and a caption on the input well; an active chip uses the selected fill. Put **Edited** after the name in caption text. Mark the tags of selected placements as selected rows |
 | Scalar | Align label, value, and type or unit across rows. Put schema help on a faint **?** and show it on hover. Append known units such as **wu** to the value |
 | Transform | Position and rotation each have three inline fields. Axis letters identify each component alongside its colour. Keep units outside editable numbers |
 | Reference | Show the type glyph and path. The path opens the picker. **Open** follows the target and **Clear** removes the reference. Keep read-only navigation available |
