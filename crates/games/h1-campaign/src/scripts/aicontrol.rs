@@ -46,8 +46,8 @@ pub const BINDINGS: &[Binding] = &[
     },
     Binding {
         name: "ai_going_to_vehicle",
-        index: hs::h1_ai_slots::VEHICLE_COUNT,
-        evaluator: hs::h1_ai_slots::VEHICLE_COUNT_EVALUATOR,
+        index: h1_tags::ai_slots::VEHICLE_COUNT,
+        evaluator: h1_tags::ai_slots::VEHICLE_COUNT_EVALUATOR,
         returns: "short",
         arguments: &["unit"],
     },
@@ -86,8 +86,8 @@ pub const BINDINGS: &[Binding] = &[
         // The reserved (ai) slot shares the retail discarded evaluator.
         // boot::h1_ai_control supplies its body on converted campaign maps.
         name: "ai_magically_see_players",
-        index: hs::h1_ai_slots::CONTROL,
-        evaluator: hs::h1_ai_slots::DISCARD_EVALUATOR,
+        index: h1_tags::ai_slots::CONTROL,
+        evaluator: h1_tags::ai_slots::DISCARD_EVALUATOR,
         returns: "void",
         arguments: &["ai"],
     },
@@ -180,8 +180,8 @@ pub(crate) fn bind(builtins: &mut HashMap<String, H2Builtin>, catalog: &hs::Cata
 }
 
 /// Builtins with an extension opcode and a retail return profile.
-pub(crate) fn runtime_operation(name: &str) -> Option<hs::h1_ai_slots::Operation> {
-    use hs::h1_ai_slots::Operation as RuntimeOperation;
+pub(crate) fn runtime_operation(name: &str) -> Option<h1_tags::ai_slots::Operation> {
+    use h1_tags::ai_slots::Operation as RuntimeOperation;
 
     match name {
         "ai_magically_see_players" => Some(RuntimeOperation::SeePlayers),
@@ -218,8 +218,8 @@ pub(crate) fn runtime_operation(name: &str) -> Option<hs::h1_ai_slots::Operation
     }
 }
 
-pub(crate) fn runtime_target(target: &Target, op: hs::h1_ai_slots::Operation) -> Option<&H2Builtin> {
-    use hs::h1_ai_slots::{CONTROL, Operation};
+pub(crate) fn runtime_target(target: &Target, op: h1_tags::ai_slots::Operation) -> Option<&H2Builtin> {
+    use h1_tags::ai_slots::{CONTROL, Operation};
     let control = target.builtins.get("ai_magically_see_players")?;
     if control.index != CONTROL {
         return None;

@@ -157,7 +157,7 @@ let ids = tree.install_over(&mut set, &donor_slots)?;      // or tree.install(&m
 | Call | Does |
 |---|---|
 | `h1::{Weapon, Projectile, Equipment, Unit, Collision, Physics}::read(map, tag)`, `h1::H1Object::read`, `refs::scan` | read a tag |
-| `Converter::object(tag)` | converts an object and its projectiles, model, collision and animations (each once) into `Converter::tree`, a `Tree` of `(name, h1_assets::models::Converted)` with placeholder cross references (`convert::local(k)`) |
+| `Converter::object(tag)` | converts an object and its projectiles, model, collision and animations (each once) into `Converter::tree`, a `Tree` of `(name, map::converted::Converted)` with placeholder cross references (`convert::local(k)`) |
 | `coll::convert_collision(&Collision, bsp_physics)` -> `(Converted, CollisionReport)`; `coll::bsp_mopp`, `coll::bsp_box` | collision for an object, or one BSP |
 | `query::{locate, ray}` (`query::Tree` over `tags::collision::Bsp` and `h1_map::bsp::CollisionBsp`) | the 3D tree's answer for a point (leaf or solid) and the first solid point along a segment, on either game's BSP |
 | `Tree::install(set)` | adds slots (fine on a `TagSet::new`) |

@@ -120,6 +120,7 @@ dependencies = [
  "sim-collision",
  "sim-effects",
  "sim-havok",
+ "sim-objects",
  "sim-state",
  "snapshot",
  "tags",
@@ -876,6 +877,7 @@ dependencies = [
  "h1-render",
  "h1-runtime",
  "h1-sim",
+ "h1-tags",
  "h3-sim",
  "hooks",
  "hot-render",
@@ -1550,6 +1552,7 @@ dependencies = [
  "h3-assets",
  "h3-convert",
  "h3-map",
+ "h3-tags",
  "hs",
  "libc",
  "map",
@@ -2762,9 +2765,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "content",
- "h1-assets",
- "h1-contract",
- "h1-map",
  "map",
  "serde",
  "serde_json",
@@ -3620,6 +3620,8 @@ dependencies = [
  "game-markers",
  "gfx",
  "guest-layout",
+ "h1-tags",
+ "h3-tags",
  "hooks",
  "hs",
  "hud-edit",
@@ -4118,6 +4120,7 @@ dependencies = [
  "h1-contract",
  "h1-map",
  "h1-store",
+ "h1-tags",
  "lewton",
  "map",
  "png",
@@ -4138,6 +4141,7 @@ dependencies = [
  "h1-convert",
  "h1-map",
  "h1-objects",
+ "h1-tags",
  "hs",
  "map",
  "mopp",
@@ -4210,6 +4214,7 @@ dependencies = [
  "h1-convert",
  "h1-map",
  "h1-store",
+ "h1-tags",
  "map",
  "mopp",
  "scenario-edit",
@@ -4242,6 +4247,7 @@ dependencies = [
  "game-render",
  "guest-layout",
  "h1-contract",
+ "h1-tags",
  "hooks",
  "hs",
  "hud-kit-core",
@@ -4249,6 +4255,7 @@ dependencies = [
  "live-telemetry",
  "logging",
  "map",
+ "native-render",
  "render-bridge",
  "runtime",
  "sim-bridge",
@@ -4288,6 +4295,27 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "toml 0.9.12+spec-1.1.0",
+ "xiso",
+]
+
+[[package]]
+name = "h1-tags"
+version = "0.1.0"
+dependencies = [
+ "font",
+ "hs",
+]
+
+[[package]]
+name = "h1-view"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
+ "editor-core",
+ "h1-assets",
+ "h1-contract",
+ "h1-map",
  "xiso",
 ]
 
@@ -4443,6 +4471,7 @@ dependencies = [
  "h1-objects",
  "h1-store",
  "h3-map",
+ "h3-tags",
  "map",
  "mopp",
  "native-render",
@@ -4471,6 +4500,13 @@ dependencies = [
  "sim-objects",
  "sim-tags",
  "sim-world",
+]
+
+[[package]]
+name = "h3-tags"
+version = "0.1.0"
+dependencies = [
+ "map",
 ]
 
 [[package]]
@@ -4770,8 +4806,6 @@ dependencies = [
  "assets",
  "font",
  "frame-scene",
- "h1-assets",
- "h1-map",
  "hud-edit",
  "hud-kit-core",
  "map",
@@ -4787,8 +4821,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "assets",
- "h1-assets",
- "h1-map",
  "hud-edit",
  "hud-kit-core",
  "map",
@@ -6225,6 +6257,7 @@ dependencies = [
  "frame-types",
  "gfx",
  "h1-contract",
+ "h3-tags",
  "ir",
  "lift",
  "lifted",
@@ -8596,7 +8629,6 @@ dependencies = [
  "content",
  "game-markers",
  "gfx",
- "h1-assets",
  "map",
  "mopp",
  "native-render",
@@ -9826,6 +9858,7 @@ dependencies = [
  "h1-convert",
  "h1-map",
  "h1-objects",
+ "h1-view",
  "h2-web",
  "hopper-edit",
  "hs",
@@ -9839,6 +9872,7 @@ dependencies = [
  "live-proto",
  "map",
  "mem-watch",
+ "native-render",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "plan-gen",
@@ -12166,6 +12200,7 @@ dependencies = [
  "h1-assets",
  "h1-convert",
  "h1-store",
+ "h1-tags",
  "hud-kit-core",
  "indexmap",
  "live-proto",

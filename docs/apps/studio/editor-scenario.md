@@ -64,7 +64,7 @@ the editor carries the unedited map as its first layer and the edit as
 the second (`package::save_package` with `derived`), so the resolver
 rebuilds it without the import.
 
-**Halo 1 maps, read-only.** `editor_core::halo1` reads a map through
+**Halo 1 maps, read-only.** `h1_view::view` reads a map through
 `h1-map`: every structure BSP's rendered triangles (each lightmap
 material's render surfaces over its own vertices) and the multiplayer
 placements (starting locations, netgame flags, netgame equipment,
@@ -74,7 +74,7 @@ scenario, so the viewport, picking and framing are the same and nothing
 can be edited.
 
 The BSP is drawn textured and lightmapped through the same scene and
-renderer as Halo 2's (`editor_core::halo1_art`, then
+renderer as Halo 2's (`h1_view::art`, then
 `scenario_edit::scene::reference_scene`):
 
 - **Base maps.** Each lightmap material's shader names its base map at
@@ -92,21 +92,21 @@ renderer as Halo 2's (`editor_core::halo1_art`, then
   (R5G6B5, no palette); a material with lightmap vertices draws with
   that page at its page-relative coordinates, as a Halo 2 lightmap is
   (base map × lightmap × 2 in gamma space), the page halved first
-  (`halo1_art::to_halo2_light`): a Halo 1 page is the base map's
+  (`h1_view::art::to_halo2_light`): a Halo 1 page is the base map's
   multiplier itself, so the ×2 alone drew Halo 1's full light doubled
   (`h1bitmaps::atlas::to_halo2_light`, the converter's pages). The rest (sky, unlit
   surfaces) keep the sun.
 - **Winding.** Halo 1's surfaces turn the other way from the
   renderer's front faces; each triangle is turned to face its vertex
   normals.
-- `editor_core::halo1_art::tests::disc_multiplayer_maps_are_textured_and_lightmapped`
+- `h1_view::art::tests::disc_multiplayer_maps_are_textured_and_lightmapped`
   (ignored; needs the Halo 1 disc) checks all 13 multiplayer maps: at
   least 90 % of each map's shaders textured (all but four shaders over
   the 13: three glass shaders and a monitor glow name no base map) and
   some parts lit.
 
 Not drawn yet: the sky and scenery models (a Halo 1 map's sky is a
-`mod2` model behind its `sky ` tag; `editor_core::halo1` has no reader
+`mod2` model behind its `sky ` tag; `h1_view::view` has no reader
 for either yet, so the gradient stands in), detail and bump maps, and
 `senv`'s blended types (the base map's alpha blends two detail maps,
 which shows as dark patches on Sidewinder's snow, for example).
@@ -387,7 +387,7 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   vectors). The viewport lights it, and every part without a page, with
   the map's sun: one sun and the sky, with dark base maps lifted.
 - **The map's sun and fog.** The first of the scenario's skies that
-  reads (`h1_assets::sky::h2::Sky`, `SceneBuilder::atmosphere`) gives
+  reads (`map::sky::Sky`, `SceneBuilder::atmosphere`) gives
   them. Its first light with parameters is the sun: its direction from
   the light's yaw and pitch (`scene::sun_direction`, turned above the
   horizon) and its hue (`scene::sun_tint`, the colour scaled so its

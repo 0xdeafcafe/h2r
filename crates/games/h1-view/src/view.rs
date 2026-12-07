@@ -14,7 +14,7 @@ use h1_map::scenario::{FlagKind, GameType, Multiplayer};
 use h1_map::{H1Map, TagId, TagRef};
 use xiso::{Entry, Xiso};
 
-use crate::map_groups::MapGroup;
+use editor_core::map_groups::MapGroup;
 
 /// Where Halo 1 maps come from.
 #[derive(Debug, Clone)]
@@ -126,7 +126,7 @@ impl H1Source {
                     })
                     .collect()
             }
-            Self::Folder { dir, maps } => super::source::folder_entries(dir)
+            Self::Folder { dir, maps } => editor_core::source::folder_entries(dir)
                 .into_iter()
                 .filter(|(name, _)| maps.contains(name))
                 .map(|(name, path)| {
@@ -171,8 +171,18 @@ impl H1Source {
     }
 }
 
+/// The editor section a Halo 1 map of cache type `kind` lists under.
+pub fn map_group(kind: h1_map::CacheType) -> MapGroup {
+    match kind {
+        h1_map::CacheType::Multiplayer => MapGroup::Multiplayer,
+        h1_map::CacheType::Campaign => MapGroup::Campaign,
+        h1_map::CacheType::UserInterface => MapGroup::SharedAndMenu,
+        h1_map::CacheType::Other(_) => MapGroup::Other,
+    }
+}
+
 fn h1_group(name: &str, kind: Option<h1_map::CacheType>) -> MapGroup {
-    MapGroup::classify(name, kind.map_or(MapGroup::Other, MapGroup::from))
+    MapGroup::classify(name, kind.map_or(MapGroup::Other, map_group))
 }
 
 /// The Halo 1 maps in a folder, by name.
@@ -293,7 +303,7 @@ pub struct H1View {
     pub tris: Vec<H1Tri>,
     pub placements: Vec<H1Placement>,
     /// The BSPs' base maps, lightmap pages and the parts drawn with them.
-    pub art: crate::halo1_art::H1Art,
+    pub art: crate::art::H1Art,
     /// What could not be read (the rest is still shown).
     pub notes: Vec<String>,
 }
@@ -315,7 +325,7 @@ pub fn view(name: &str, map: &H1Map) -> H1View {
         name: name.to_owned(),
         ..H1View::default()
     };
-    let mut art = crate::halo1_art::ArtBuilder::new(map);
+    let mut art = crate::art::ArtBuilder::new(map);
     match map.structure_bsps() {
         Ok(bsps) => {
             for b in bsps {

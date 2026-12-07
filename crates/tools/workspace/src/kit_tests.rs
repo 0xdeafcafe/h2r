@@ -228,11 +228,11 @@ fn the_glyphs_kit_gives_every_font_the_icon_sets_then_the_gear() {
 /// they were drawn.
 #[test]
 fn the_glyphs_kit_adds_the_halo_1_weapon_glyphs_after_the_gear() {
-    use font::h1_weapons::{self, Set};
+    use h1_tags::weapons::{self, Set};
     let mut set = Set::new();
-    let pistol = h1_weapons::grenade(true);
+    let pistol = weapons::grenade(true);
     set.put(1, pistol.clone());
-    set.put(11, h1_weapons::grenade(false));
+    set.put(11, weapons::grenade(false));
     let mut r = PackageRewrite::new(vec![package("core")]).with_kits(KitInputs {
         weapon_glyphs: Some(Arc::new(set.clone())),
         ..Default::default()
@@ -245,7 +245,7 @@ fn the_glyphs_kit_adds_the_halo_1_weapon_glyphs_after_the_gear() {
     let f = font::Font::parse(&out).unwrap();
     f.validate().unwrap();
     for (slot, want) in [(1, &pistol), (11, set.get(11).unwrap())] {
-        let g = f.glyph(h1_weapons::unit(slot)).unwrap();
+        let g = f.glyph(weapons::unit(slot)).unwrap();
         let back: Vec<u8> = g.pixels.iter().map(|p| (p >> 12) as u8).collect();
         assert_eq!(back, want.alpha, "slot {slot}");
     }
@@ -255,7 +255,7 @@ fn the_glyphs_kit_adds_the_halo_1_weapon_glyphs_after_the_gear() {
     // Without the set no weapon glyph is added.
     let mut plain = PackageRewrite::new(vec![package("core")]);
     let none = plain.rewrite("maps\\fonts\\blank", &blank).unwrap();
-    assert!(!h1_weapons::has_glyph(&font::Font::parse(&none).unwrap(), h1_weapons::unit(1)));
+    assert!(!weapons::has_glyph(&font::Font::parse(&none).unwrap(), weapons::unit(1)));
 }
 
 /// Without the boot's icon sets the kit is the gear alone.

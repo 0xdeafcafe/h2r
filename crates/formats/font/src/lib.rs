@@ -21,7 +21,6 @@ pub mod arrows;
 pub mod coverage;
 pub mod encode;
 pub mod gear;
-pub mod h1_weapons;
 pub mod icons;
 pub mod medals;
 pub mod mod_marks;

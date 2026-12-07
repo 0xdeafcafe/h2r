@@ -71,6 +71,28 @@ struct InstanceCalls {
     tags: crate::tag_store::CxTags,
 }
 
+/// The stores and the random word an aftermath step reaches: the stores of
+/// the process taken for the length of the call, and the shared stream's word
+/// read before it and written back after.
+struct AftermathHold {
+    stores: sim_objects::steps::HeldStores,
+    seed: u32,
+}
+
+impl sim_objects::damage_steps::AftermathHost for AftermathHold {
+    fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.stores.get(kind)
+    }
+
+    fn seed(&mut self) -> u32 {
+        self.seed
+    }
+
+    fn set_seed(&mut self, seed: u32) {
+        self.seed = seed;
+    }
+}
+
 /// The top of a nested kernel's frame below the instance's: the argument
 /// words and the return address.
 const NESTED_TOP: u32 = 0x20;
@@ -144,6 +166,39 @@ impl InstanceHost for InstanceCalls {
 
     fn strike_h3_flags(&self, tag: u32) -> u32 {
         crate::tag_store::h3_damage_flags(&self.cx, tag)
+    }
+
+    fn strike_aftermath(&mut self, victim: Datum, record: u32, damage: u32, step: &dyn sim_objects::damage_steps::DamageStep) {
+        let header = self.header(victim);
+        let body_at = self.read_u32(header.wrapping_add(8));
+        let tag = self.read_u32(body_at);
+        let definition = self.definition(tag);
+        // The record's share (`+0x54`) times its multiplier (`+0x5c`): the
+        // scale the amount is built from (`d9b60`, `0x82339c80`).
+        let share = f32::from_bits(self.read_u32(record.wrapping_add(0x54)));
+        let multiplier = f32::from_bits(self.read_u32(record.wrapping_add(0x5c)));
+        // The unit part's player handle (body `+0x12c + 0x10`).
+        let player = self.read_u32(body_at.wrapping_add(0x13c)) != u32::MAX;
+        let seed_at = self.read_u32(scale::RANDOM);
+        let seed = self.read_u32(seed_at);
+        let hit = sim_objects::damage_steps::Aftermath {
+            victim: victim.raw(),
+            damage,
+            definition,
+            scale: share * multiplier,
+            player,
+            game_mode: self.mode(),
+        };
+        let mut hold = AftermathHold { stores: sim_objects::steps::take_stores(), seed };
+        let answer = step.aftermath(&self.tags, &hit, &mut hold);
+        let after = hold.seed;
+        sim_objects::steps::put_stores(hold.stores);
+        if after != seed {
+            self.write_u32(seed_at, after);
+        }
+        if let Err(why) = answer {
+            logging::gap!((), "a registered damage step's aftermath did not run (definition {definition:#010x}): {why}");
+        }
     }
 
     fn mode(&self) -> u8 {

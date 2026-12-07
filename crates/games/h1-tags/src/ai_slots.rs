@@ -11,7 +11,7 @@ pub use platoons::{PlatoonRule, PlatoonTrigger, decode_words, encode_words};
 pub mod timers;
 pub mod migration;
 
-use crate::casts::types::{AI, BOOLEAN, LONG, OBJECT, OBJECT_LIST, REAL, SHORT, STRING, VOID};
+use hs::casts::types::{AI, BOOLEAN, LONG, OBJECT, OBJECT_LIST, REAL, SHORT, STRING, VOID};
 
 pub const VEHICLE_COUNT: u16 = 241;
 pub const CONTROL: u16 = 300;
@@ -120,7 +120,7 @@ pub struct Claim {
 }
 
 impl Claim {
-    pub fn matches(&self, builtin: &crate::Builtin) -> bool {
+    pub fn matches(&self, builtin: &hs::Builtin) -> bool {
         builtin.evaluate() == self.evaluator
             && builtin.return_type() == self.result
             && builtin.parameters() == self.retail_parameters
@@ -331,6 +331,26 @@ impl ManeuverEdge {
             to,
             enabled_by: (switch != u16::MAX).then_some(switch),
         })
+    }
+}
+
+/// The AI control calls as `hs`'s marked calls: [`CONTROL_TOKEN`] on the
+/// [`CONTROL`] and [`VEHICLE_COUNT`] slots, the operation named by the
+/// marker word (registered by [`crate::register`]).
+pub struct MarkedAiControl;
+
+impl hs::marked::MarkedCalls for MarkedAiControl {
+    fn token(&self) -> &'static str {
+        CONTROL_TOKEN
+    }
+
+    fn claims_slot(&self, slot: u16) -> bool {
+        matches!(slot, CONTROL | VEHICLE_COUNT)
+    }
+
+    fn operation(&self, marker: u32) -> Option<hs::marked::MarkedOperation> {
+        let operation = Operation::from_marker(marker)?;
+        Some(hs::marked::MarkedOperation { slot: operation.slot(), parameters: operation.parameters() })
     }
 }
 

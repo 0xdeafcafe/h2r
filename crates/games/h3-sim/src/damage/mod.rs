@@ -7,16 +7,18 @@
 //! | [`numbers`] | the numbers read from the tags: [`Info`], [`Effect`], the materials and damage [`Table`] |
 //! | [`apply`] | the amount, the shield, the body: `0x8233a1f0`, `0x823396b8`, `0x82339060` under `0x820f43c8` |
 //! | [`update`] | the stun countdowns, the recharge and the overshield: `0x820dd9f0` under `0x820dd9e0` |
+//! | [`aftermath`] | what a hit leaves once it is settled: a player's movement stun and an EMP's `biped_stun` |
 //!
 //! [`Halo3Damage`] is the [`DamageStep`] the crate registers
 //! ([`crate::register`]).
 #![allow(clippy::disallowed_methods, reason = "the XEX fuses; decision 4a")]
 
-use sim_objects::damage_steps::{AmountIn, AmountOut, Applied, DamageStep, Recharged, Strike, Tick, Unported, Vitals};
+use sim_objects::damage_steps::{Aftermath, AftermathHost, AmountIn, AmountOut, Applied, DamageStep, Recharged, Strike, Tick, Unported, Vitals};
 use sim_objects::movement::{Kind, MovementModel};
 use sim_tags::TagBytes;
 use sim_tags::formats::TagFormat;
 
+pub mod aftermath;
 pub mod apply;
 pub mod numbers;
 pub mod update;
@@ -59,5 +61,9 @@ impl DamageStep for Halo3Damage {
     fn recharge(&self, tags: &dyn TagBytes, tick: &Tick, vitals: Vitals) -> Result<Recharged, Unported> {
         let info = Info::read(tags, tick.info).map_err(|_| "the damage information does not read")?.with_h3_flags(tick.h3_flags);
         Ok(update::update(&info, tick, vitals))
+    }
+
+    fn aftermath(&self, tags: &dyn TagBytes, hit: &Aftermath, host: &mut dyn AftermathHost) -> Result<(), Unported> {
+        aftermath::aftermath(tags, hit, host)
     }
 }

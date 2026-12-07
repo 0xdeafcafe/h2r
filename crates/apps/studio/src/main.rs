@@ -341,7 +341,7 @@ fn main() -> Result<()> {
     if let Some(src) = args
         .halo1
         .clone()
-        .or_else(editor_core::halo1::default_source)
+        .or_else(h1_view::view::default_source)
         .filter(|_| !args.no_disc)
     {
         app.dispatch(Action::OpenSource(src));

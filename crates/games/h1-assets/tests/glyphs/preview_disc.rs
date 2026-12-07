@@ -14,7 +14,7 @@
 //! a pickup line each way (ours through the real font patch, the glyph
 //! named by its own code unit).
 
-use font::h1_weapons::{self, Set};
+use h1_tags::weapons::{self, Set};
 use h1_assets::glyphs;
 use h1_map::H1Map;
 use std::io::Cursor;
@@ -213,7 +213,7 @@ fn retail_glyph(f: &font::Font<'_>, unit: u16) -> Glyph {
 }
 
 
-fn local(g: &h1_weapons::Glyph) -> Glyph {
+fn local(g: &weapons::Glyph) -> Glyph {
     Glyph { w: g.width as usize, h: g.height as usize, a: g.alpha.clone() }
 }
 
@@ -228,7 +228,7 @@ fn from(m: &H1Map, set: &mut Set, said: &mut Said, name: &str) {
         if set.get(d.slot).is_some() {
             continue;
         }
-        let s = &h1_weapons::SLOTS[d.slot];
+        let s = &weapons::SLOTS[d.slot];
         match d.result {
             Ok(log) => {
                 // Barrel to the right, by the model's own markers.
@@ -251,7 +251,7 @@ fn from(m: &H1Map, set: &mut Set, said: &mut Said, name: &str) {
 /// slot a line saying how, or why not.
 fn draw_weapons() -> (Set, Vec<String>) {
     let mut set = Set::new();
-    let mut said: Said = vec![None; h1_weapons::SLOTS.len()];
+    let mut said: Said = vec![None; weapons::SLOTS.len()];
     let mut iso = xiso_at(&h1_iso());
     let d = h1_map::disc::Disc::open(&mut iso).unwrap();
     for e in d.maps.clone() {
@@ -264,7 +264,7 @@ fn draw_weapons() -> (Set, Vec<String>) {
     if let Some(keep) = std::env::var_os("RUSH_KEEP") {
         let dir = PathBuf::from(keep).join("halo1-ce/maps");
         for n in ["dangercanyon", "infinity"] {
-            if (0..14).filter(|&s| !h1_weapons::SLOTS[s].grenade).all(|s| set.get(s).is_some()) {
+            if (0..14).filter(|&s| !weapons::SLOTS[s].grenade).all(|s| set.get(s).is_some()) {
                 break;
             }
             match H1Map::open_ce(dir.join(format!("{n}.map")), &dir) {
@@ -276,7 +276,7 @@ fn draw_weapons() -> (Set, Vec<String>) {
     let set = glyphs::with_grenades(set);
     let log = said
         .into_iter()
-        .zip(h1_weapons::SLOTS)
+        .zip(weapons::SLOTS)
         .map(|(s, slot)| match s {
             Some(Ok(l)) => l,
             Some(Err(e)) => format!("NO GLYPH {e}"),
@@ -311,13 +311,13 @@ fn glyph_preview_sheet() {
     // The font as the `glyphs` kit serves it: every slot's glyph by its own unit.
     let patched = set.patch(&bytes).unwrap();
     let fp = font::Font::parse(&patched).unwrap();
-    for (slot, s) in h1_weapons::SLOTS.iter().enumerate() {
+    for (slot, s) in weapons::SLOTS.iter().enumerate() {
         if set.get(slot).is_some() {
-            assert!(h1_weapons::has_glyph(&fp, h1_weapons::unit(slot)), "{}", s.label);
+            assert!(weapons::has_glyph(&fp, weapons::unit(slot)), "{}", s.label);
         }
     }
 
-    for (slot, s) in h1_weapons::SLOTS.iter().enumerate() {
+    for (slot, s) in weapons::SLOTS.iter().enumerate() {
         let Some(g) = set.get(slot) else { continue };
         let name = s.label.replace(' ', "-");
         let g = local(g);
@@ -339,20 +339,20 @@ fn glyph_preview_sheet() {
         c
     };
     let short = |s: &str| s.replace("assault rifle", "AR");
-    let retail: Vec<Canvas> = h1_weapons::SLOTS
+    let retail: Vec<Canvas> = weapons::SLOTS
         .iter()
         .zip(RETAIL)
         .map(|(s, r)| cell(r.map(|u| retail_glyph(&f, u)), &short(s.label)))
         .collect();
-    let ours: Vec<Canvas> = h1_weapons::SLOTS
+    let ours: Vec<Canvas> = weapons::SLOTS
         .iter()
         .enumerate()
         .map(|(i, s)| cell(set.get(i).map(local), &short(s.label)))
         .collect();
-    let lines: Vec<Canvas> = (0..h1_weapons::SLOTS.len())
+    let lines: Vec<Canvas> = (0..weapons::SLOTS.len())
         .filter(|&i| set.get(i).is_some())
         .map(|i| {
-            let (a, b) = (line_of(&f, RETAIL[i]), line_of(&fp, Some(h1_weapons::unit(i))));
+            let (a, b) = (line_of(&f, RETAIL[i]), line_of(&fp, Some(weapons::unit(i))));
             let mut c = Canvas::new(a.w.max(b.w) + 12, a.h + b.h + 6);
             c.canvas(0, 0, &a);
             c.canvas(0, a.h + 2, &b);

@@ -11,7 +11,7 @@
 //! detail map `+0xb8`, secondary `+0xcc`, micro detail `+0xfc`, bump map
 //! `+0x128`. D: on the 13 multiplayer maps every `senv` reference at those
 //! offsets is a `bitm` named for its role (179 base maps, 16 primary
-//! details, 118 micro details, 144 bump maps), and `editor_core::halo1_art`
+//! details, 118 micro details, 144 bump maps), and `h1_view::art`
 //! draws `+0x88` as the base. `swat` (water): base map `+0x4c`. The
 //! detail map is the primary one, else the micro detail.
 //!

@@ -128,7 +128,7 @@ mod tests {
         const VM: u32 = 0x008d_0000;
         const GLOBALS: u32 = 0x008e_0000;
         const VALUES: u32 = GLOBALS + 0x41d * 8 + 4;
-        const WORDS: u32 = hs::h1_ai_slots::Registry::Playfight.words() as u32;
+        const WORDS: u32 = h1_tags::ai_slots::Registry::Playfight.words() as u32;
         const ACTOR_HANDLE: u32 = 0x8100_0000;
         const INTEREST_HANDLE: u32 = 0x8200_0000;
         const TRACKING_HANDLE: u32 = 0x8300_0000;
@@ -153,7 +153,7 @@ mod tests {
             .put_u32(SCENARIO + 0x1c4, DEFINITIONS)
             .put(
                 DEFINITIONS + WORDS * 40,
-                hs::h1_ai_slots::HOOK_STATE.as_bytes(),
+                h1_tags::ai_slots::HOOK_STATE.as_bytes(),
             )
             .put_u32(SCENARIO + 0x158, 1)
             .put_u32(SCENARIO + 0x15c, GROUPS)

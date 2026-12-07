@@ -4,7 +4,7 @@
 //! - [`h1`] reads a Halo 1 `sky ` tag (model, animation graph, ambient
 //!   lighting scalars, fog reference, shader functions, sky lights) through
 //!   [`h1_map`].
-//! - [`h2`] decodes a Halo 2 `sky ` tag's payload back into values: the
+//! - [`h2`] (re-exported from `map::sky`) decodes a Halo 2 `sky ` tag's payload back into values: the
 //!   read-back check for conversions, and a reader for retail maps.
 //! - [`atmosphere`] writes and reads Halo 2's per-cluster atmosphere
 //!   element (scenario `+0x340`), the home of Halo 1's indoor fog.
@@ -22,7 +22,8 @@
 pub mod atmosphere;
 pub mod convert;
 pub mod h1;
-pub mod h2;
+/// The Halo 2 `sky ` reader, which lives in the `map` format crate.
+pub use map::sky as h2;
 pub mod store;
 
 #[cfg(test)]

@@ -2,11 +2,11 @@
 //! (docs/engine/native-render/h1-shaders.md, "Checks"): the answer
 //! `shader.preview` gives for a tag of one of them, `view.stats`' `halo1`
 //! section and the `shaders` area of `check.run`. A group's look is the
-//! family's ([`scenario_edit::native_view::h1_look`]); until its family
+//! family's ([`super::h1_look`]); until its family
 //! slice is built it is the placeholder, which the check reports.
 
 use map::{FourCC, TagId};
-use scenario_edit::native_view::h1_look::{self, Summary};
+use super::h1_look::{self, Summary};
 use serde_json::{Value, json};
 use tags::material::H1Group;
 

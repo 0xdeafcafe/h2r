@@ -15,7 +15,7 @@ use map::build::Block;
 use map::{FourCC, TagId};
 use tags::defs::{self, Defs, Record, StructDef, Val};
 use tags::effects::function::{Function, FunctionType};
-use tags::effects::h1_attachment::{
+use h1_tags::attachment::{
     DIRECTIONAL_BIRTH, POPULATION_CLOCK, RADIAL_BIRTH, population_word,
 };
 

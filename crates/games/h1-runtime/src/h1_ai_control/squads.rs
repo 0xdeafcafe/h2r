@@ -8,7 +8,7 @@ use guest_layout::{
     entry::{Cx, EntryError, GuestCall},
     memory::{GuestMemory, MemFault},
 };
-use hs::h1_ai_slots::Registry;
+use h1_tags::ai_slots::Registry;
 
 use super::{
     AI_GROUP, AI_KIND, GROUP_COUNT, GROUP_PARENT, GROUP_SIZE, GROUPS, NONE, SQUAD_COUNT,

@@ -119,9 +119,28 @@ pub struct H3Object {
     /// byte `+0x1d`), counted up to 127 ([`crate::air::count`]) and read by
     /// [`crate::air::leaves_ground`].
     pub no_ground_ticks: u16,
+    /// A player's hit stun term (`object +0x390`, 0 to 1) as its bits: the
+    /// speed scale and the jump penalty read it ([`crate::stun::hit`],
+    /// [`crate::stun::decay`]).
+    pub stun_term_bits: u32,
+    /// The ticks that term holds (`object +0x394`, a signed halfword).
+    pub hit_stun_ticks: i16,
+    /// The globals' stun movement penalty (`player_information +0x34`) as
+    /// its bits, kept from the last hit that read it: the speed scale's
+    /// factor (`1 - term x penalty`). 0 until a hit has read it.
+    pub stun_penalty_bits: u32,
 }
 
 impl H3Object {
+    /// The player's hit stun term.
+    pub fn stun_term(&self) -> f32 {
+        f32::from_bits(self.stun_term_bits)
+    }
+
+    pub fn set_stun_term(&mut self, term: f32) {
+        self.stun_term_bits = term.to_bits();
+    }
+
     /// A biped standing, on the ground, with full shields.
     pub fn standing(handle: u32) -> Self {
         H3Object { handle, grounded: true, since_jump: crate::air::COUNT_MAX, ..Self::default() }
@@ -146,6 +165,9 @@ impl H3Object {
         w.u8(self.landing_kind.byte());
         w.u16(self.since_jump);
         w.u16(self.no_ground_ticks);
+        w.u32(self.stun_term_bits);
+        w.u16(self.hit_stun_ticks as u16);
+        w.u32(self.stun_penalty_bits);
     }
 
     pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
@@ -167,6 +189,9 @@ impl H3Object {
         let landing_kind = LandingKind::from_byte(r.u8()?).ok_or_else(|| corrupt("a landing kind of none"))?;
         let since_jump = r.u16()?;
         let no_ground_ticks = r.u16()?;
+        let stun_term_bits = r.u32()?;
+        let hit_stun_ticks = r.u16()? as i16;
+        let stun_penalty_bits = r.u32()?;
         Ok(H3Object {
             handle,
             mode,
@@ -182,6 +207,9 @@ impl H3Object {
             landing_kind,
             since_jump,
             no_ground_ticks,
+            stun_term_bits,
+            hit_stun_ticks,
+            stun_penalty_bits,
         })
     }
 }

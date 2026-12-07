@@ -614,7 +614,7 @@ fn an_instance_goes_to_the_cluster_holding_it_or_the_nearest() {
 #[test]
 fn render_method_groups_pick_the_part_kind() {
     use h1_convert::structure::{PART_KIND, PART_KIND_DECAL, PART_KIND_TRANSPARENT};
-    use tags::h3_shader::BlendMode;
+    use h3_tags::shader::BlendMode;
     let g = |s| h3_map::FourCc::new(s).unwrap();
     let opaque = BlendMode::OPAQUE;
     assert_eq!(structure::part_kind(g("rmsh"), opaque), PART_KIND);
@@ -1622,7 +1622,7 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_guardian_glass_and_the_halogram_are_blended() {
     use h1_convert::structure::PART_KIND_TRANSPARENT;
-    use tags::h3_shader::{BlendMode, Family};
+    use h3_tags::shader::{BlendMode, Family};
     let Some(c) = guardian() else { return };
     let Some(path) = iso_path() else { return };
     let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
@@ -1663,7 +1663,7 @@ fn disc_guardian_glass_and_the_halogram_are_blended() {
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_riverworld_s_terrain_draws_in_the_terrain_family() {
-    use tags::h3_shader::Family;
+    use h3_tags::shader::Family;
 
     use crate::shader::{self, Chart};
     let Some(path) = iso_path() else {
@@ -1699,10 +1699,10 @@ fn disc_riverworld_s_terrain_draws_in_the_terrain_family() {
     let s = shader::stored(Family::Terrain, &rm.picks, &rm.params, Chart::Page(0));
     assert!(s.shader.layers.iter().all(|l| l.drawn));
     let l3 = &s.shader.layers[3];
-    assert_eq!(l3.maps[0], Some(tags::h3_shader::map_key("levels\\multi\\riverworld\\bitmaps\\cliff_rock_base")));
+    assert_eq!(l3.maps[0], Some(h3_tags::shader::map_key("levels\\multi\\riverworld\\bitmaps\\cliff_rock_base")));
     assert_eq!(l3.transforms[0], [15.0, 30.0, 0.0, 0.0]);
     assert_eq!(l3.diffuse_coefficient, 1.0);
-    assert_eq!(s.shader.blend, Some(tags::h3_shader::map_key("levels\\multi\\riverworld\\bitmaps\\cliff_snow_distant_blend")));
+    assert_eq!(s.shader.blend, Some(h3_tags::shader::map_key("levels\\multi\\riverworld\\bitmaps\\cliff_snow_distant_blend")));
 }
 
 /// The first-person arms' metal (`efp_mp_arms_metal`, albedo
@@ -1711,7 +1711,7 @@ fn disc_riverworld_s_terrain_draws_in_the_terrain_family() {
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_the_first_person_arms_metal_draws_in_the_standard_family() {
-    use tags::h3_shader::{Albedo, Family};
+    use h3_tags::shader::{Albedo, Family};
 
     use crate::shader::{self, Chart};
     let Some(path) = iso_path() else {
@@ -1724,7 +1724,7 @@ fn disc_the_first_person_arms_metal_draws_in_the_standard_family() {
     let rm = shader::read(&mut set.main, id).unwrap();
     let s = shader::stored(Family::Standard, &rm.picks, &rm.params, Chart::None);
     assert_eq!(s.shader.albedo, Albedo::TwoChangeColor);
-    assert_eq!(s.shader.second, Some(tags::h3_shader::map_key("objects\\characters\\masterchief\\fp\\bitmaps\\efp_arms_cc")));
+    assert_eq!(s.shader.second, Some(h3_tags::shader::map_key("objects\\characters\\masterchief\\fp\\bitmaps\\efp_arms_cc")));
     let mut pages = h3_map::bitmap::Pages::default();
     for p in &s.bitmaps {
         crate::textures::texture(&mut set, &mut pages, p).unwrap_or_else(|e| panic!("{p} does not pack: {e}"));
@@ -1739,7 +1739,7 @@ fn disc_the_first_person_arms_metal_draws_in_the_standard_family() {
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_the_spartan_s_refused_armour_draws_in_the_standard_family() {
-    use tags::h3_shader::{Albedo, Family};
+    use h3_tags::shader::{Albedo, Family};
 
     use crate::shader::{self, Chart};
     let Some(path) = iso_path() else {
@@ -1757,9 +1757,9 @@ fn disc_the_spartan_s_refused_armour_draws_in_the_standard_family() {
     assert_eq!(chief.albedo, Albedo::TwoChangeColor);
     let glow = chief.self_illum.expect("self-illuminated");
     assert_eq!((glow.times_diffuse, glow.intensity), (Some(0.0), 2.5));
-    assert_eq!(glow.maps[0], Some(tags::h3_shader::map_key("objects\\characters\\masterchief\\bitmaps\\masterchief_illum")));
+    assert_eq!(glow.maps[0], Some(h3_tags::shader::map_key("objects\\characters\\masterchief\\bitmaps\\masterchief_illum")));
     let lights = of(&mut set, "lights");
-    assert_eq!((lights.self_illum.and_then(|s| s.times_diffuse), lights.blend_mode), (Some(0.0), tags::h3_shader::BlendMode::ADDITIVE));
+    assert_eq!((lights.self_illum.and_then(|s| s.times_diffuse), lights.blend_mode), (Some(0.0), h3_tags::shader::BlendMode::ADDITIVE));
     for name in ["mp_cobra", "mp_intruder"] {
         let s = of(&mut set, name);
         assert_eq!(s.albedo, Albedo::FourChangeColor, "{name}");
@@ -1852,7 +1852,7 @@ fn disc_the_character_materials_list_their_refusals_and_disassemble() {
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_the_assault_rifle_counter_stores_its_frame_and_packs_every_digit() {
-    use tags::h3_shader::{Family, FrameInput, frame_key, map_key};
+    use h3_tags::shader::{Family, FrameInput, frame_key, map_key};
 
     use crate::shader::{self, Chart};
     let Some(path) = iso_path() else {
@@ -1928,7 +1928,7 @@ fn disc_array_readers_and_the_v8u8_bump_pack() {
 fn disc_the_self_illumination_families_and_the_custom_shaders_draw_natively() {
     use std::collections::BTreeMap;
 
-    use tags::h3_shader::{Family, Glow};
+    use h3_tags::shader::{Family, Glow};
 
     use crate::shader::{self, Chart};
     let Some(path) = iso_path() else {
@@ -2007,7 +2007,7 @@ fn disc_the_self_illumination_families_and_the_custom_shaders_draw_natively() {
             if glow == Some(Glow::Plasma) {
                 assert!(s.shader.third.is_some(), "{stem}: {name}: a plasma's alpha mask map");
             }
-            assert_eq!(tags::h3_shader::Halo3Shader::parse(&s.shader.to_bytes()), Some(s.shader.clone()), "{stem}: {name}");
+            assert_eq!(h3_tags::shader::Halo3Shader::parse(&s.shader.to_bytes()), Some(s.shader.clone()), "{stem}: {name}");
             for p in &s.bitmaps {
                 crate::textures::texture(&mut set, &mut pages, p).unwrap_or_else(|e| panic!("{stem}: {name}: {p} does not pack: {e}"));
             }

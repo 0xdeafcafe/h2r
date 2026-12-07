@@ -222,7 +222,7 @@ fn disc_the_assault_rifle_s_materials_are_its_stored_halo_3_shaders() {
         }
         let m = read(&mut set, id, "halo3\\").unwrap();
         for x in &m.materials {
-            if x.key.group == tags::h3_shader::GROUP {
+            if x.key.group == h3_tags::shader::GROUP {
                 assert!(x.key.path.ends_with("@none"), "{name}: {}", x.key);
                 native += 1;
             }
@@ -266,7 +266,7 @@ fn disc_the_skies_carry_their_vertex_colour_and_atmosphere() {
         assert_eq!(extra.colours.len(), h1.geometries.len(), "{map}: one list per section");
         let mut atmospheres = Vec::new();
         for x in &m.materials {
-            assert_eq!(x.key.group, tags::h3_shader::GROUP, "{map}: {} is a placeholder", x.key);
+            assert_eq!(x.key.group, h3_tags::shader::GROUP, "{map}: {} is a placeholder", x.key);
             let (base, _) = crate::shader::Chart::split(&x.key.path).unwrap();
             let id = crate::shader::find(&set.main, base.strip_prefix("halo3\\").unwrap_or(base)).unwrap();
             let (a, lost) = crate::atmosphere::of(&mut set.main, id).unwrap();

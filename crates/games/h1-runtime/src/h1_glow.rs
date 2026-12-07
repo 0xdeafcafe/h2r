@@ -5,7 +5,7 @@
 use engine::light_constants::global::{SPECIAL_FORWARD, SPECIAL_UP};
 use guest_layout::memory::{GuestMemory, MemFault};
 use hooks::{BuildError, Builder, Feature, Flow, Manifest, points};
-use tags::effects::h1_glow::{Glow, MAGIC};
+use h1_tags::glow::{Glow, MAGIC};
 
 pub struct H1Glow;
 

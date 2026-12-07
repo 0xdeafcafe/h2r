@@ -1677,7 +1677,7 @@ fn install_at_takes_an_existing_slot_and_keeps_its_datum() {
     assert_eq!(b.bytes[0], 7);
     assert!(matches!(
         c.install_at(&mut set, TagId(0x1234_0099), "x"),
-        Err(Error::Invalid(_))
+        Err(map::Error::Invalid(_))
     ));
 }
 

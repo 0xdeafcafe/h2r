@@ -12,9 +12,24 @@
 use std::array;
 use std::io::{Read, Seek};
 
-use map::{FourCC, Map, TagId};
+use crate::{FourCC, Map, TagId};
 
-use crate::sky::{Error, Result};
+/// A malformed or unreadable Halo 2 sky tag.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    /// The map could not be read.
+    #[error("halo 2 map: {0}")]
+    Map(#[from] crate::Error),
+    /// A structural invariant was violated.
+    #[error("invalid sky: {0}")]
+    Invalid(String),
+    /// The tag is not a `sky `.
+    #[error("tag is a {0}, want sky ")]
+    WrongGroup(String),
+}
+
+/// Result alias for the sky reader.
+pub type Result<T> = std::result::Result<T, Error>;
 
 /// Bytes in the root struct. The declared tag payload additionally covers
 /// the block elements, which the builder (and retail) lay out after it.
@@ -353,7 +368,7 @@ impl Sky {
         if tag.group != FourCC(*b"sky ") {
             return Err(Error::WrongGroup(tag.group.to_string()));
         }
-        let location = tag.location.ok_or(map::Error::NoTagData).map_err(Error::Map)?;
+        let location = tag.location.ok_or(crate::Error::NoTagData).map_err(Error::Map)?;
         // A retail identity can declare zero bytes at another sky's exact
         // address; resolve that alias to the real payload (the same rule the
         // atmosphere reader uses).

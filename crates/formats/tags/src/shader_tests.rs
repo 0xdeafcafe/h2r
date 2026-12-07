@@ -1426,23 +1426,24 @@ fn h1_foundation_group_switch() {
     assert_eq!(H1Group::from_fourcc(FourCC(*b"shad")), None);
 }
 
-/// A stored Halo 3 shader (group `rmsh`) is `Drawn::Halo3` by its group
-/// alone, never a translated or Halo 1 one; a tag whose bytes the metadata
-/// does not cover has no root to read.
+/// A tag of a game's own stored layout (here an invented group) is never
+/// translated or Halo 1's; its root is the bytes the metadata covers, for
+/// its own group only.
 #[test]
-fn h3_shader_group_switch() {
+fn stored_bytes_are_the_root_of_the_named_group() {
     let mut f = fixture();
+    let group = FourCC(*b"tst1");
     let id = TagId(0xe200_0001);
     let stored = TagId(0xe200_0002);
-    f.tags.push((id, crate::h3_shader::GROUP, 0));
-    let root = crate::h3_shader::Halo3Shader { page: Some(3), albedo_color: [0.5; 4], ..Default::default() };
-    let at = f.arena.put(&root.to_bytes());
-    f.tags.push((stored, crate::h3_shader::GROUP, at));
+    f.tags.push((id, group, 0));
+    let root = [3u8, 1, 4, 1, 5, 9, 2, 6];
+    let at = f.arena.put(&root);
+    f.tags.push((stored, group, at));
     let lib = library(&f);
-    assert_eq!(lib.h3_shader(stored), Some(root));
-    assert_eq!(lib.drawn(id).unwrap(), Drawn::Halo3 { tag: id });
+    assert_eq!(lib.stored_bytes(stored, group, root.len()), Some(&root[..]));
+    assert!(lib.drawn(id).is_err());
     assert_eq!(lib.h1_group(id), None);
     assert!(lib.drawn_shader(id).is_err());
-    assert_eq!(lib.h3_shader(SHAD_ID), None, "a Halo 2 shader is not Halo 3's");
-    assert_eq!(lib.h3_shader(id), None, "address 0 is outside the metadata");
+    assert_eq!(lib.stored_bytes(SHAD_ID, group, 4), None, "a Halo 2 shader is not of the group");
+    assert_eq!(lib.stored_bytes(id, group, 4), None, "address 0 is outside the metadata");
 }

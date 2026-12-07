@@ -21,7 +21,7 @@ pub fn clock(m: &dyn GuestMemory) -> Result<Option<(u32, u32)>, MemFault> {
 }
 
 pub fn authored_tick(tick: u32, rate: u32) -> u32 {
-    let hz = u64::from(hs::h1_ai_slots::timers::TICKS_PER_SECOND);
+    let hz = u64::from(h1_tags::ai_slots::timers::TICKS_PER_SECOND);
     (u64::from(tick) * hz / u64::from(rate)) as u32
 }
 
@@ -56,13 +56,13 @@ pub fn registry(
 
 pub fn hook_base(
     m: &dyn GuestMemory,
-    kind: hs::h1_ai_slots::Registry,
+    kind: h1_tags::ai_slots::Registry,
 ) -> Result<Option<u32>, MemFault> {
     let Some(shift) = kind.hook_shift() else {
         return Ok(None);
     };
     let trailing = teleport_trailer(m)? + u32::from(timers_base(m)?.is_some());
-    let index = global_index_from_end(m, hs::h1_ai_slots::HOOK_STATE, trailing)?;
+    let index = global_index_from_end(m, h1_tags::ai_slots::HOOK_STATE, trailing)?;
     let Some(index) = index else {
         return Ok(None);
     };
@@ -72,30 +72,30 @@ pub fn hook_base(
 
 pub fn timers_base(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
     let trailing = teleport_trailer(m)?;
-    let index = match global_index_from_end(m, hs::h1_ai_slots::timers::PHASED_GLOBAL, trailing)? {
+    let index = match global_index_from_end(m, h1_tags::ai_slots::timers::PHASED_GLOBAL, trailing)? {
         Some(index) => Some(index),
-        None => global_index_from_end(m, hs::h1_ai_slots::timers::GLOBAL, trailing)?,
+        None => global_index_from_end(m, h1_tags::ai_slots::timers::GLOBAL, trailing)?,
     };
     index.map(|index| m.u32(addr(m, index)?)).transpose()
 }
 
 pub fn phased_timers(m: &dyn GuestMemory) -> Result<bool, MemFault> {
-    Ok(global_index_from_end(m, hs::h1_ai_slots::timers::PHASED_GLOBAL, teleport_trailer(m)?)?.is_some())
+    Ok(global_index_from_end(m, h1_tags::ai_slots::timers::PHASED_GLOBAL, teleport_trailer(m)?)?.is_some())
 }
 
 fn teleport_trailer(m: &dyn GuestMemory) -> Result<u32, MemFault> {
     let trailing = u32::from(perception_global(m)?.is_some());
-    Ok(trailing + u32::from(global_index_from_end(m, hs::h1_ai_slots::TELEPORT_STATE, trailing)?.is_some()))
+    Ok(trailing + u32::from(global_index_from_end(m, h1_tags::ai_slots::TELEPORT_STATE, trailing)?.is_some()))
 }
 
 pub fn teleport_base(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
-    global_index_from_end(m, hs::h1_ai_slots::TELEPORT_STATE, u32::from(perception_global(m)?.is_some()))?
+    global_index_from_end(m, h1_tags::ai_slots::TELEPORT_STATE, u32::from(perception_global(m)?.is_some()))?
         .map(|index| m.u32(addr(m, index)?))
         .transpose()
 }
 
 pub fn perception_global(m: &dyn GuestMemory) -> Result<Option<u32>, MemFault> {
-    global_index_from_end(m, hs::h1_ai_slots::PERCEPTION_STATE, 0)
+    global_index_from_end(m, h1_tags::ai_slots::PERCEPTION_STATE, 0)
 }
 
 pub fn script_strings(m: &dyn GuestMemory, offset: u32) -> Result<Option<(u32, u32)>, MemFault> {

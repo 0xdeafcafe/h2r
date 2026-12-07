@@ -1,0 +1,26 @@
+[package]
+name = "h1-view"
+description = "What Studio shows of a Halo 1 map, read-only: a disc image or a folder of Halo 1 maps as a source, a map's structure BSP triangles, multiplayer placements, base maps and lightmap pages"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+status = "in progress"
+doc = ["apps/studio/editor.md"]
+
+[dependencies]
+anyhow.workspace = true
+xiso.workspace = true
+content.workspace = true
+# The editor's map sections and map-file listing, which a Halo 1 source fills.
+editor-core = { path = "../../tools/editor-core" }
+h1-map = { path = "../h1-map" }
+# Lightmap pages and bitmap decoding for the viewport.
+h1-assets = { path = "../h1-assets" }
+# Where Halo 1's shader tags name their maps.
+h1-contract.workspace = true
+
+[lints]
+workspace = true

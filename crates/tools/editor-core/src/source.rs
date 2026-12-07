@@ -354,7 +354,7 @@ pub fn folder_maps(dir: &Path) -> Vec<String> {
 }
 
 /// `(stem, path)` of each `*.map` file directly in `dir`, sorted by stem.
-pub(super) fn folder_entries(dir: &Path) -> Vec<(String, PathBuf)> {
+pub fn folder_entries(dir: &Path) -> Vec<(String, PathBuf)> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();
     };

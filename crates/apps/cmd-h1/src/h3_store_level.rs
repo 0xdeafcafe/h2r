@@ -668,7 +668,7 @@ fn convert_and_enter<R: Read + Seek>(
         }
     }
     for k in &material_keys {
-        if k.group == tags::h3_shader::GROUP {
+        if k.group == h3_tags::shader::GROUP {
             let built = halo3_shader(&mut set.main, k);
             match built.and_then(|(b, lost)| {
                 let out = store.put_built(source, CONVERTER, &b).map_err(|e| format!("{k}: {e}"))?;
@@ -827,7 +827,7 @@ fn convert_and_enter<R: Read + Seek>(
 pub fn object_methods(keys: &BTreeSet<TagKey>) -> BTreeSet<String> {
     let prefix = Game::Halo3.prefix();
     keys.iter()
-        .filter(|k| k.group == tags::h3_shader::GROUP)
+        .filter(|k| k.group == h3_tags::shader::GROUP)
         .filter_map(|k| h3_convert::shader::Chart::split(&k.path).map(|(base, _)| base.strip_prefix(prefix).unwrap_or(base).to_owned()))
         .collect()
 }

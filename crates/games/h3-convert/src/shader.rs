@@ -2,14 +2,14 @@
 //! (docs/games/h3/materials.md, "The stored material").
 //!
 //! A level `rmsh` or `rmtr` whose option set a native family covers
-//! ([`family`]) is stored as a [`tags::h3_shader::Halo3Shader`] under a
+//! ([`family`]) is stored as a [`h3_tags::shader::Halo3Shader`] under a
 //! key of group `rmsh`; every other material stays Halo 2's placeholder
 //! `shad` ([`Coverage`] names each and why).
 //!
 //! | Halo 3 | Stored |
 //! |---|---|
 //! | `rmdf` categories and the material's `options` | the family ([`family`]), the layers and their bump flags |
-//! | `postprocess[0].textures[i]` named by the template's `textures[i]` | `rmsh`: `base_map`, `detail_map`, `bump_map`, `self_illum_map`, `self_illum_detail_map`, `detail_map2` or `color_mask_map`, `detail_map3` or `detail_map_overlay`, `alpha_test_map`; `rmtr`: `blend_map` and `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`; each a texture pack key ([`tags::h3_shader::map_key`]) |
+//! | `postprocess[0].textures[i]` named by the template's `textures[i]` | `rmsh`: `base_map`, `detail_map`, `bump_map`, `self_illum_map`, `self_illum_detail_map`, `detail_map2` or `color_mask_map`, `detail_map3` or `detail_map_overlay`, `alpha_test_map`; `rmtr`: `blend_map` and `base_map_m_<i>`, `detail_map_m_<i>`, `bump_map_m_<i>`; each a texture pack key ([`h3_tags::shader::map_key`]) |
 //! | `postprocess[0].float_constants[j]` named by the template's `float_constants[j]` | `albedo_color` (`rmtr`: `global_albedo_tint`), `diffuse_coefficient` (`rmtr`: `diffuse_coefficient_m_<i>`), `self_illum_color`, `self_illum_intensity`, `albedo_color2`, `albedo_color3`, `neutral_gray`; a texture's transform is the constant its `texture_transform_constant_index` names |
 //! | the parts' lightmap chart | the key's chart suffix ([`Chart`]) and the stored page |
 //!
@@ -20,7 +20,7 @@ use std::io::{Read, Seek};
 
 use h3_map::{FourCc, H3Map, TagId};
 use map::FourCC;
-use tags::h3_shader::{BlendMode, Family, Halo3Shader, Layer, Map};
+use h3_tags::shader::{BlendMode, Family, Halo3Shader, Layer, Map};
 use tags::repo::TagKey;
 
 use crate::structure::key;
@@ -268,7 +268,7 @@ impl Chart {
 
 /// The store key of render method `path` drawn with `chart`.
 pub fn chart_key(prefix: &str, path: &str, chart: Chart) -> TagKey {
-    key(prefix, tags::h3_shader::GROUP, &format!("{path}{}", chart.suffix()))
+    key(prefix, h3_tags::shader::GROUP, &format!("{path}{}", chart.suffix()))
 }
 
 /// A render method's postprocess values by the template's names.
@@ -302,8 +302,8 @@ pub struct Stored {
     pub shader: Halo3Shader,
     pub bitmaps: Vec<String>,
     /// The bitmaps (of `bitmaps`) whose image the draw picks
-    /// ([`tags::h3_shader::FrameInput`]): the pack holds every image of
-    /// them, each under its [`tags::h3_shader::frame_key`].
+    /// ([`h3_tags::shader::FrameInput`]): the pack holds every image of
+    /// them, each under its [`h3_tags::shader::frame_key`].
     pub framed: Vec<String>,
 }
 
@@ -342,7 +342,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             if let Some(p) = &path {
                 bitmaps.push(p.clone());
             }
-            l.maps[map as usize] = path.as_deref().map(tags::h3_shader::map_key);
+            l.maps[map as usize] = path.as_deref().map(h3_tags::shader::map_key);
             if let Some(t) = t {
                 l.transforms[map as usize] = t;
             }
@@ -368,15 +368,15 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             let mut third = None;
             let second = match pick_of("albedo") {
                 "constant_color" => {
-                    shader.albedo = tags::h3_shader::Albedo::ConstantColor;
+                    shader.albedo = h3_tags::shader::Albedo::ConstantColor;
                     None
                 }
                 "two_detail" => {
-                    shader.albedo = tags::h3_shader::Albedo::TwoDetail;
+                    shader.albedo = h3_tags::shader::Albedo::TwoDetail;
                     Some("detail_map2")
                 }
                 "color_mask" => {
-                    shader.albedo = tags::h3_shader::Albedo::ColorMask;
+                    shader.albedo = h3_tags::shader::Albedo::ColorMask;
                     for (k, name) in ["albedo_color2", "albedo_color3", "neutral_gray"].iter().enumerate() {
                         if let Some(c) = params.float(name) {
                             shader.mask_colors[k] = c;
@@ -385,29 +385,29 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     Some("color_mask_map")
                 }
                 "detail_blend" => {
-                    shader.albedo = tags::h3_shader::Albedo::DetailBlend;
+                    shader.albedo = h3_tags::shader::Albedo::DetailBlend;
                     Some("detail_map2")
                 }
                 "two_detail_overlay" => {
-                    shader.albedo = tags::h3_shader::Albedo::TwoDetailOverlay;
+                    shader.albedo = h3_tags::shader::Albedo::TwoDetailOverlay;
                     third = Some("detail_map_overlay");
                     Some("detail_map2")
                 }
                 "two_detail_black_point" => {
-                    shader.albedo = tags::h3_shader::Albedo::TwoDetailBlackPoint;
+                    shader.albedo = h3_tags::shader::Albedo::TwoDetailBlackPoint;
                     Some("detail_map2")
                 }
                 "three_detail_blend" => {
-                    shader.albedo = tags::h3_shader::Albedo::ThreeDetailBlend;
+                    shader.albedo = h3_tags::shader::Albedo::ThreeDetailBlend;
                     third = Some("detail_map3");
                     Some("detail_map2")
                 }
                 "two_change_color" => {
-                    shader.albedo = tags::h3_shader::Albedo::TwoChangeColor;
+                    shader.albedo = h3_tags::shader::Albedo::TwoChangeColor;
                     Some("change_color_map")
                 }
                 "four_change_color" => {
-                    shader.albedo = tags::h3_shader::Albedo::FourChangeColor;
+                    shader.albedo = h3_tags::shader::Albedo::FourChangeColor;
                     Some("change_color_map")
                 }
                 _ => None,
@@ -415,7 +415,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             let pick = pick_of("self_illumination");
             if pick != "off" && !pick.is_empty() {
                 let detail = pick == "illum_detail";
-                let mut s = tags::h3_shader::SelfIllum { detail, ..Default::default() };
+                let mut s = h3_tags::shader::SelfIllum { detail, ..Default::default() };
                 let names: &[&str] = match pick {
                     "illum_detail" => &["self_illum_map", "self_illum_detail_map"],
                     "plasma" => &["noise_map_a", "noise_map_b"],
@@ -426,7 +426,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     if let Some(p) = &path {
                         bitmaps.push(p.clone());
                     }
-                    s.maps[k] = path.as_deref().map(tags::h3_shader::map_key);
+                    s.maps[k] = path.as_deref().map(h3_tags::shader::map_key);
                     if let Some(t) = t {
                         s.transforms[k] = t;
                     }
@@ -451,7 +451,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 let scalar = |name: &str| params.float(name).map_or(0.0, |v| v[0]);
                 match pick {
                     "plasma" => {
-                        s.glow = tags::h3_shader::Glow::Plasma;
+                        s.glow = h3_tags::shader::Glow::Plasma;
                         s.color = color("color_medium").unwrap_or([0.0; 4]);
                         s.colors = [color("color_wide").unwrap_or([0.0; 4]), color("color_sharp").unwrap_or([0.0; 4])];
                         s.scalars[0..3].copy_from_slice(&[scalar("thinness_medium"), scalar("thinness_wide"), scalar("thinness_sharp")]);
@@ -459,12 +459,12 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         third = Some("alpha_mask_map");
                     }
                     "3_channel_self_illum" => {
-                        s.glow = tags::h3_shader::Glow::ThreeChannel;
+                        s.glow = h3_tags::shader::Glow::ThreeChannel;
                         s.color = color("channel_a").unwrap_or([0.0; 4]);
                         s.colors = [color("channel_b").unwrap_or([0.0; 4]), color("channel_c").unwrap_or([0.0; 4])];
                     }
                     "multilayer_additive" => {
-                        s.glow = tags::h3_shader::Glow::Multilayer;
+                        s.glow = h3_tags::shader::Glow::Multilayer;
                         s.scalars[0..5].copy_from_slice(&[
                             scalar("layer_depth"),
                             scalar("layer_contrast"),
@@ -479,7 +479,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 // image by the object's value (the assault rifle's
                 // ammunition digits; docs/games/h3/materials.md, "Map
                 // frames").
-                s.frame = params.frames.iter().find(|(t, _)| t == "self_illum_map").and_then(|(_, input)| tags::h3_shader::FrameInput::of_name(input));
+                s.frame = params.frames.iter().find(|(t, _)| t == "self_illum_map").and_then(|(_, input)| h3_tags::shader::FrameInput::of_name(input));
                 if s.frame.is_some()
                     && let Some((Some(path), _)) = texture("self_illum_map")
                 {
@@ -491,7 +491,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 if let Some(p) = &path {
                     bitmaps.push(p.clone());
                 }
-                shader.second = path.as_deref().map(tags::h3_shader::map_key);
+                shader.second = path.as_deref().map(h3_tags::shader::map_key);
                 if let Some(t) = t {
                     shader.second_transform = t;
                 }
@@ -500,7 +500,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 if let Some(p) = &path {
                     bitmaps.push(p.clone());
                 }
-                shader.third = path.as_deref().map(tags::h3_shader::map_key);
+                shader.third = path.as_deref().map(h3_tags::shader::map_key);
                 if let Some(t) = t {
                     shader.third_transform = t;
                 }
@@ -514,7 +514,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 if let Some(t) = found.and_then(|(_, t)| t) {
                     shader.alpha_test_transform = t;
                 }
-                shader.alpha_test = Some(path.as_deref().map(tags::h3_shader::map_key));
+                shader.alpha_test = Some(path.as_deref().map(h3_tags::shader::map_key));
             }
             // alpha_test=multiply_map (a custom shader): the alpha tested
             // is the alpha test map's times the multiply map's
@@ -528,7 +528,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 if let Some(t) = found.and_then(|(_, t)| t) {
                     shader.alpha_multiply_transform = t;
                 }
-                shader.alpha_multiply = path.as_deref().map(tags::h3_shader::map_key);
+                shader.alpha_multiply = path.as_deref().map(h3_tags::shader::map_key);
             }
             // material_model=glass: static_per_pixel's alpha is the
             // albedo's alpha plus the Fresnel curve and its bias
@@ -538,7 +538,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 shader.fresnel = Some([at("fresnel_coefficient", 0.0), at("fresnel_curve_steepness", 1.0), at("fresnel_curve_bias", 0.0)]);
             }
             if family == Family::Halogram && pick_of("edge_fade") == "simple" {
-                let mut e = tags::h3_shader::EdgeFade::default();
+                let mut e = h3_tags::shader::EdgeFade::default();
                 if let Some(v) = params.float("edge_fade_edge_tint") {
                     e.edge_tint = [v[0], v[1], v[2]];
                 }
@@ -561,7 +561,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                 if let Some(p) = &path {
                     bitmaps.insert(0, p.clone());
                 }
-                shader.blend = path.as_deref().map(tags::h3_shader::map_key);
+                shader.blend = path.as_deref().map(h3_tags::shader::map_key);
                 if let Some(t) = t {
                     shader.blend_transform = t;
                 }
@@ -571,7 +571,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             // stays layer `i`'s. `diffuse_coefficient_m_<i>` is read by a
             // `diffuse_plus_specular` material's static_per_pixel alone; a
             // `diffuse_only` one lights at 1.
-            for i in 0..tags::h3_shader::LAYERS {
+            for i in 0..h3_tags::shader::LAYERS {
                 let pick = picks.iter().find(|(c, _)| *c == format!("material_{i}")).map_or("off", |(_, o)| o.as_str());
                 if pick == "off" {
                     shader.layers.push(Layer { drawn: false, ..Default::default() });

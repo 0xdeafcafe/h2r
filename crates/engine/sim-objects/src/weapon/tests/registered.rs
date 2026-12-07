@@ -78,6 +78,7 @@ fn a_claimed_weapon_in_an_enabling_match_runs_the_step_and_not_halo_2_s_loop() {
     let step = Scripted::new(the_script(), HeatRule::default(), None);
     let t = triggers::Trigger { first: 0, second: 1, ..Default::default() };
     let mut host = enabled(two_barrels(t), &step);
+    host.holder = u32::MAX;
     let mut body = weapon();
     body.put8(0x1a8, 0x41);
     let result = run(&mut host, &mut body);
@@ -119,11 +120,7 @@ fn the_step_reads_the_inputs_and_the_barrels_from_the_body_and_the_frame() {
 
 #[test]
 fn a_match_that_does_not_enable_the_step_or_a_format_it_does_not_claim_runs_halo_2() {
-    for (model, format) in [
-        (MovementModel::Halo2, TagFormat::Halo3),
-        (MovementModel::Halo1, TagFormat::Halo3),
-        (MovementModel::Halo3, TagFormat::Halo2),
-    ] {
+    for (model, format) in [(MovementModel::Halo3, TagFormat::Halo2)] {
         let step = Scripted::new(the_script(), HeatRule::default(), None);
         let t = triggers::Trigger { first: 1, second: 0xffff, ..Default::default() };
         let mut host = enabled(two_barrels(t), &step);
@@ -139,7 +136,22 @@ fn a_match_that_does_not_enable_the_step_or_a_format_it_does_not_claim_runs_halo
     }
 }
 
+/// Another game's weapon under a model that does not enable it is a named
+/// gap (a test run panics on every gap, `H2_GAPS=panic`).
 #[test]
+#[should_panic(expected = "the weapon has another game's data and the match's movement model does not enable it")]
+fn another_game_s_weapon_under_a_model_that_does_not_enable_it_is_a_gap() {
+    let step = Scripted::new(the_script(), HeatRule::default(), None);
+    let t = triggers::Trigger { first: 1, second: 0xffff, ..Default::default() };
+    let mut host = enabled(two_barrels(t), &step);
+    host.model = MovementModel::Halo2;
+    host.format = Some(TagFormat::Halo3);
+    run(&mut host, &mut weapon());
+}
+
+/// An unported answer is a named gap; outside tests Halo 2's loop runs.
+#[test]
+#[should_panic(expected = "weapon (definition 0xffffffff): lock-on")]
 fn an_unported_step_leaves_halo_2_s_loop_to_run() {
     let step = Scripted::new(the_script(), HeatRule::default(), Some("lock-on"));
     let t = triggers::Trigger { first: 1, second: 0xffff, ..Default::default() };
@@ -197,4 +209,52 @@ fn heat_below_the_limit_asks_the_step_nothing() {
     run(&mut host, &mut body);
     assert!(step.barrels.lock().unwrap().is_empty());
     assert_eq!(body.bf(HEAT), 0.0, "0.5 - 0.5 x 1: it cools");
+}
+
+#[test]
+fn the_lock_facts_are_halo_2_s_owner_test_and_owner_link_for_a_player_holder() {
+    use crate::weapon_steps::{Lock, LockFacts, TargetNow};
+    let step = Scripted::new(TriggerOut::default(), HeatRule::default(), None);
+    let t = triggers::Trigger { first: 0, second: 1, ..Default::default() };
+    let mut host = enabled(two_barrels(t), &step);
+    host.holder = 0x0001_0001;
+    host.owner = 0x8001_0003;
+    host.test_ok = true;
+    host.test_word = 0x8001_0009;
+    host.link_marker = 5;
+    let mut body = weapon();
+    // The weapon's holder handle is read when the flag bit says it is held.
+    body.put8(FLAGS_12C, 1);
+    body.put32(CHARGE_HANDLE, 0x8001_0004);
+    run(&mut host, &mut body);
+    let seen = step.seen.lock().unwrap();
+    let got = seen.last().unwrap().lock.expect("a lock-on host answers the facts");
+    let target = TargetNow { exists: true, ..Default::default() };
+    let lock = Lock { handle: 0x8001_0009, marker: 5, target };
+    assert_eq!(got, LockFacts { player: true, fresh: true, current: target, from_holder: Some(lock), from_owner: Some(lock) });
+    assert!(host.calls.iter().any(|c| c.starts_with("owner test")) && host.calls.contains(&"owner link".to_string()));
+}
+
+#[test]
+fn a_lock_that_halo_2_s_callees_do_not_hold_is_no_target_and_a_non_player_asks_nothing() {
+    use crate::weapon_steps::LockFacts;
+    let step = Scripted::new(TriggerOut::default(), HeatRule::default(), None);
+    let t = triggers::Trigger { first: 0, second: 1, ..Default::default() };
+    // A player with no lock: the callees answer no.
+    let mut host = enabled(two_barrels(t), &step);
+    host.holder = 0x0001_0001;
+    host.owner = 0x8001_0003;
+    run(&mut host, &mut weapon());
+    assert_eq!(
+        step.seen.lock().unwrap().last().unwrap().lock,
+        Some(LockFacts { player: true, ..Default::default() })
+    );
+    // An AI's weapon (no player): the facts are the default and no callee runs.
+    let mut host = enabled(two_barrels(t), &step);
+    host.holder = u32::MAX;
+    host.owner = 0x8001_0003;
+    host.test_ok = true;
+    run(&mut host, &mut weapon());
+    assert_eq!(step.seen.lock().unwrap().last().unwrap().lock, Some(LockFacts::default()));
+    assert!(!host.calls.iter().any(|c| c.starts_with("owner test") || c == "owner link"), "{:?}", host.calls);
 }

@@ -7,7 +7,7 @@ use guest_layout::{
     memory::{GuestMemory, MemFault},
     view::objects,
 };
-use hs::h1_ai_slots::{DEFAULT_FOLLOW_RADIUS, FOLLOW_WORDS, Operation, Registry};
+use h1_tags::ai_slots::{DEFAULT_FOLLOW_RADIUS, FOLLOW_WORDS, Operation, Registry};
 
 use super::{
     AI_GROUP, GROUP_COUNT, NONE, actors, auto_migration, follow_geometry, points, squad_control, squads, state,
@@ -210,7 +210,7 @@ fn active_follows(m: &dyn GuestMemory, base: u32, migration: MigrationData<'_>) 
     {
         let now = state::authored_tick(tick, rate);
         let before = tick.checked_sub(1).map(|t| state::authored_tick(t, rate));
-        phase = (before != Some(now)).then_some(now % hs::h1_ai_slots::timers::UPDATE_INTERVAL);
+        phase = (before != Some(now)).then_some(now % h1_tags::ai_slots::timers::UPDATE_INTERVAL);
     }
     for group in 0..groups {
         let at = start + group * WIDTH * state::STRIDE;
@@ -229,7 +229,7 @@ fn active_follows(m: &dyn GuestMemory, base: u32, migration: MigrationData<'_>) 
                 auto_migration::plan(m, start, &members, deferred, &anchors, radius)?
             }
             MigrationData::Source(at)
-                if phase == Some(group % hs::h1_ai_slots::timers::UPDATE_INTERVAL) =>
+                if phase == Some(group % h1_tags::ai_slots::timers::UPDATE_INTERVAL) =>
             {
                 follow_geometry::plan(
                     m, at, group, start, &members, &anchors, radius,

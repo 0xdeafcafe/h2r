@@ -1,5 +1,5 @@
 use crate::ai::conversations::{Conversation, Line, Participant, SpeakerScopes};
-use hs::h1_conversation::{BUILTINS, Op};
+use h1_tags::conversation::{BUILTINS, Op};
 
 use super::*;
 use crate::scripts::compile::{Cutscenes, compile_with_conversations};

@@ -18,3 +18,5 @@ Every crate for one game other than Halo 2: Halo 1, Halo 3 and later. A crate he
 | [`h3-map`](h3-map/) | Halo 3 Xbox 360 cache file reader. |
 | [`h1-render`](h1-render/) | Halo 1's side of the render seams: the live-cube claim of a converted level ([h1-live-reflections.md](../../docs/engine/native-render/h1-live-reflections.md)) |
 | [`h3-sim`](h3-sim/) | Halo 3 biped movement, shields and damage behind `sim-objects`'s `MovementStep` and `DamageStep` seams ([h3-bipeds.md](../../docs/games/h3/bipeds.md)) |
+| [`h1-tags`](h1-tags/) | Halo 1's tag layouts and script slots: the effect attachment, glow and lightning words, the AI slots and conversation wire contract, the weapon glyph set (docs/dev/multi-game.md). |
+| [`h3-tags`](h3-tags/) | Halo 3's stored shader root (docs/games/h3/materials.md). |

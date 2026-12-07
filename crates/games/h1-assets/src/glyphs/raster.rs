@@ -1,6 +1,6 @@
 //! A weapon drawn side-on into layers, and the layers into a glyph
 //! ([`super`]).
-use font::h1_weapons::{BRIGHT, FILL, Glyph, LEVELS, LINE};
+use h1_tags::weapons::{BRIGHT, FILL, Glyph, LEVELS, LINE};
 
 use super::{Error, Result, View, Weapon, dot, scale};
 

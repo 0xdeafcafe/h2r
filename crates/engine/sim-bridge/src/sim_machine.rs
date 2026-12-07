@@ -44,7 +44,7 @@ use hooks::Builder;
 use sim_objects::device::DeviceAnimation;
 use sim_objects::machine::{
     self, Ancestor, CALLBACK, Candidate, CycleRate, Facing, MachineDefinition, MachineDoor, MachineHost,
-    MachinePower, at,
+    MachineState, at,
 };
 use x87::abi::{self as fp, arith_op, src_kind};
 
@@ -60,7 +60,7 @@ pub(crate) const INDEX_OWNER: u32 = 0x004e_0348;
 pub(crate) const DOOR_WORDS: u32 = 0x004e_d288;
 /// The bit set the door sets or clears per entry.
 pub(crate) const DOOR_BITS: u32 = 0x004f_93a4;
-/// The threshold below which a power or rate counts as zero.
+/// The threshold below which a position or rate counts as zero.
 const EPSILON: u32 = 0x0045_dbdc;
 /// The scale of the words the door writes.
 const WORD_SCALE: u32 = 0x0045_dca4;
@@ -177,8 +177,8 @@ impl MachineHost for MachineCalls {
         self.body
     }
 
-    fn power(&self) -> MachinePower {
-        MachinePower::from_retail(&self.bytes_at(self.body + at::POWER, MachinePower::SIZE))
+    fn state(&self) -> MachineState {
+        MachineState::from_retail(&self.bytes_at(self.body + at::STATE, MachineState::SIZE))
     }
 
     fn door(&self) -> MachineDoor {
@@ -265,16 +265,16 @@ impl MachineHost for MachineCalls {
         Ancestor { post: self.u8_at(header + 2) & 4 != 0, parent: self.u32_at(body + 0x14) }
     }
 
-    /// `fld 1; fsub position; fmul rate_zero; fld rate_one; fmul position;
+    /// `fld 1; fsub power; fmul rate_zero; fld rate_one; fmul power;
     /// faddp; fst`, then `fabs` and the compare against the threshold on
     /// the extended value, not the stored one.
-    fn cycle_rate(&self, position: f32, definition: &MachineDefinition) -> CycleRate {
+    fn cycle_rate(&self, power: f32, definition: &MachineDefinition) -> CycleRate {
         let mut x = fpu();
         fp::ld_f32(&mut x, 1.0f32.to_bits());
-        fp::arith(&mut x, arith_op::SUB, 0, src_kind::F32, position.to_bits().into());
+        fp::arith(&mut x, arith_op::SUB, 0, src_kind::F32, power.to_bits().into());
         fp::arith(&mut x, arith_op::MUL, 0, src_kind::F32, definition.rate_zero().to_bits().into());
         fp::ld_f32(&mut x, definition.rate_one().to_bits());
-        fp::arith(&mut x, arith_op::MUL, 0, src_kind::F32, position.to_bits().into());
+        fp::arith(&mut x, arith_op::MUL, 0, src_kind::F32, power.to_bits().into());
         fp::arith(&mut x, arith_op::ADD | fp::ARITH_POP, 1, src_kind::ST, 0);
         let (_, stored) = fp::st_f32(&x, 0);
         let value = f32::from_bits(stored.value);
@@ -305,14 +305,14 @@ impl MachineHost for MachineCalls {
     }
 
     fn set_flags(&mut self, flags: u32) {
-        self.put(self.body + at::POWER, &flags.to_le_bytes());
+        self.put(self.body + at::STATE, &flags.to_le_bytes());
     }
 
-    fn set_power(&mut self, v: f32) {
+    fn set_position(&mut self, v: f32) {
         self.put(self.body + 0x140, &v.to_bits().to_le_bytes());
     }
 
-    fn set_power_rate(&mut self, v: f32) {
+    fn set_position_rate(&mut self, v: f32) {
         self.put(self.body + 0x144, &v.to_bits().to_le_bytes());
     }
 

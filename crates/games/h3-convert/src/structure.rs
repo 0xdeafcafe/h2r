@@ -107,7 +107,7 @@ pub struct Material {
     /// The render method's path.
     pub path: String,
     /// The native family that draws it, or why it is the placeholder.
-    pub native: std::result::Result<tags::h3_shader::Family, String>,
+    pub native: std::result::Result<h3_tags::shader::Family, String>,
     /// The chart its parts' lighting is read from (a native material has
     /// one slot per chart its parts use).
     pub chart: crate::shader::Chart,
@@ -409,7 +409,7 @@ fn structure_streams(m: &geometry::Mesh, left_out: &mut BTreeMap<String, usize>)
 /// `blend`: a native material whose blend mode blends is transparent, so
 /// its parts draw in the sorted transparent pass after the opaques
 /// (docs/games/h3/materials.md, "Blend modes").
-pub fn part_kind(group: FourCc, blend: tags::h3_shader::BlendMode) -> u16 {
+pub fn part_kind(group: FourCc, blend: h3_tags::shader::BlendMode) -> u16 {
     match &group.0.to_be_bytes() {
         b"rmd " => PART_KIND_DECAL,
         b"rmhg" | b"rmw " => PART_KIND_TRANSPARENT,
@@ -586,7 +586,7 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         let (name, group) =
             names(set, r)?.ok_or_else(|| invalid("a structure material with no render method"))?;
         let read = crate::shader::native_of(&mut set.main, r.datum);
-        let blend = read.as_ref().map_or(tags::h3_shader::BlendMode::OPAQUE, |&(_, b)| b);
+        let blend = read.as_ref().map_or(h3_tags::shader::BlendMode::OPAQUE, |&(_, b)| b);
         let native = read.map(|(f, _)| f);
         let chart = crate::shader::Chart::None;
         materials.push(Material {
