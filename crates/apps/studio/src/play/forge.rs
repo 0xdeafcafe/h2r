@@ -6,6 +6,8 @@
 //! the Forge document window lists what it says
 //! (`app::forge_variants::LiveThings`).
 
+use std::time::{Duration, Instant};
+
 use agent_proto::forge::method;
 use serde_json::Value;
 
@@ -45,6 +47,35 @@ impl Play {
     pub(super) fn forge_things(&mut self, app: &mut App) {
         if self.on_own_game(app) {
             self.call(method::THINGS, Value::Null, Purpose::ForgeThings);
+            // The pool the budget readout counts against.
+            self.call(method::CAPACITY, Value::Null, Purpose::ForgeCapacity);
+        }
+    }
+
+    pub(super) fn forge_capacity_answer(
+        &mut self,
+        app: &mut App,
+        result: Result<Value, agent_proto::RpcError>,
+    ) {
+        if let Ok(reply) = result {
+            let pool = &reply["object_pool"];
+            if let (Some(used), Some(limit)) = (pool["used"].as_u64(), pool["limit"].as_u64()) {
+                app.forge_variants.live.pool = Some((used as u32, limit as u32));
+            }
+        }
+    }
+
+    /// The poll's read of the own game's object pool, every
+    /// [`POOL_EVERY`] while it runs in Forge; the pool is forgotten when it
+    /// stops.
+    pub(super) fn forge_pool_tick(&mut self, app: &mut App, now: Instant) {
+        let running = app.forge_game();
+        if !running {
+            app.forge_variants.live.pool = None;
+        }
+        if let Some(next) = pool_due(running, now, self.next_forge_pool) {
+            self.next_forge_pool = next;
+            self.call(method::CAPACITY, Value::Null, Purpose::ForgeCapacity);
         }
     }
 
@@ -77,6 +108,15 @@ impl Play {
     }
 }
 
+/// How often the poll reads the paired game's object pool.
+pub(super) const POOL_EVERY: Duration = Duration::from_secs(2);
+
+/// When the pool is read next, if it is read at `now`: with the game
+/// running in Forge and the last read's time past; `None` otherwise.
+pub(super) fn pool_due(running: bool, now: Instant, next: Instant) -> Option<Instant> {
+    (running && now >= next).then(|| now + POOL_EVERY)
+}
+
 /// The open Forge document, written as the `--map-variant` file, when it
 /// is a variant of `level`. Another map's is left out, and the log says so.
 fn map_variant_file(app: &mut App, level: &str) -> Result<Option<std::path::PathBuf>, String> {
@@ -100,6 +140,21 @@ fn map_variant_file(app: &mut App, level: &str) -> Result<Option<std::path::Path
     }
     std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(Some(path))
+}
+
+#[cfg(test)]
+mod pool_tests {
+    use super::*;
+
+    #[test]
+    fn the_pool_is_read_every_two_seconds_while_the_game_runs_and_not_after() {
+        let t0 = Instant::now();
+        let next = pool_due(true, t0, t0).expect("due at once");
+        assert_eq!(next, t0 + Duration::from_secs(2));
+        assert_eq!(pool_due(true, t0 + Duration::from_secs(1), next), None, "not before 2 s");
+        assert_eq!(pool_due(true, t0 + Duration::from_secs(2), next), Some(t0 + Duration::from_secs(4)));
+        assert_eq!(pool_due(false, t0 + Duration::from_secs(9), next), None, "a stopped game is not asked");
+    }
 }
 
 #[cfg(all(test, unix))]

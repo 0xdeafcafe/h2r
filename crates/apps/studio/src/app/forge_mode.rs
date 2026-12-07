@@ -21,7 +21,8 @@
 use std::path::{Path, PathBuf};
 
 use forge::files::variants as store;
-use forge_doc::{BlockKind, Edit, Endpoint, ForgeDoc, Limits, Placement, Sha256};
+use forge_doc::{BlockKind, Edit, Endpoint, ForgeDoc, Limits, OpId, Placement, Sha256, Value as FieldValue};
+use scenario_edit::layout::{self, Role};
 use serde_json::{Value, json};
 
 use super::forge_variants::{ForgeAction, Open, Origin, parse_target, target_text, things};
@@ -40,6 +41,26 @@ pub struct ForgeMode {
     /// ends), and the ones an Undo took off.
     shown: Vec<usize>,
     unshown: Vec<usize>,
+    /// The variant's added entries drawn in the scenario, by the op that
+    /// added each and the placement that shows it.
+    added: Vec<(OpId, BlockKind, usize)>,
+    /// The entries a delete took out of the scenario's lists, so a base
+    /// entry's index is known whatever came out before it; and the ones an
+    /// Undo put back.
+    removed: Vec<Removal>,
+    unremoved: Vec<Removal>,
+}
+
+/// One entry the display took out of a block, by the variant op count its
+/// step belongs to.
+#[derive(Clone, Debug, PartialEq)]
+struct Removal {
+    mark: usize,
+    block: BlockKind,
+    /// The entry's index in the scenario's list when it went.
+    at: usize,
+    /// The base map's index, for an entry of the map's own.
+    base: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -151,6 +172,70 @@ pub fn method_refusal(method: &str) -> Option<&'static str> {
     None
 }
 
+/// The session's object budget from the game's pool: the free slots the
+/// game reports (`limit - used`, with the variant's `objects` already in
+/// `used`) are what `Session::budget_for` counts against, so the budget
+/// is those free slots plus the objects, and what is left is `limit - used`.
+pub fn pool_slots(used: u32, limit: u32, objects: usize) -> (usize, usize) {
+    (limit.saturating_sub(used) as usize + objects, objects)
+}
+
+/// A field write of the variant as the scenario's block holds it: the
+/// field and its value. `Some(None)` is a write the scenario has no field
+/// for (a flag's team of a spawner, a property), `None` a tag the map
+/// cannot name.
+fn scenario_field(
+    s: &scenario_edit::Scenario,
+    block: BlockKind,
+    name: &str,
+    value: &FieldValue,
+) -> Option<Option<(&'static str, scenario_edit::Value)>> {
+    let def = layout::block(block);
+    let field = match value {
+        FieldValue::Tag(_) => def
+            .role(Role::PaletteIndex)
+            .or_else(|| def.fields.iter().find(|f| f.ty == layout::FieldType::TagRef)),
+        _ => match name {
+            "rotation" | "orientation" => def.role(Role::Rotation),
+            "facing" => def.role(Role::Facing),
+            "position" => def.role(Role::Position),
+            other => def.fields.iter().find(|f| f.name == other),
+        },
+    };
+    let Some(field) = field else { return Some(None) };
+    let shown = match value {
+        FieldValue::Int(i) => scenario_edit::Value::Int(*i),
+        FieldValue::Float(f) => scenario_edit::Value::Float(f.get()),
+        FieldValue::Vec3(v) => scenario_edit::Value::Vec3(v.map(|f| f.get())),
+        FieldValue::Tag(Some(tag)) => tag_value(s, block, field.role == Role::PaletteIndex, tag)?,
+        _ => return Some(None),
+    };
+    Some(Some((field.name, shown)))
+}
+
+/// A tag of the variant as the scenario holds it: the palette index of the
+/// block's entry that names it, or the reference to it.
+fn tag_value(
+    s: &scenario_edit::Scenario,
+    block: BlockKind,
+    palette: bool,
+    tag: &forge_doc::TagKey,
+) -> Option<scenario_edit::Value> {
+    let named = |id| {
+        s.tags.get(&id).is_some_and(|info| {
+            tags::defs::fourcc_text(info.group).trim() == tag.group.trim()
+                && info.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&tag.path))
+        })
+    };
+    if palette {
+        let at = s.block(block).palette.iter().position(|r| named(r.id))?;
+        Some(scenario_edit::Value::Int(at as i64))
+    } else {
+        let (id, info) = s.tags.iter().find(|(id, _)| named(**id))?;
+        Some(scenario_edit::Value::Tag(scenario_edit::scenario::TagRef { group: info.group, id: *id }))
+    }
+}
+
 /// A document's counts against what a map variant may hold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budget {
@@ -232,19 +317,27 @@ impl App {
                 self.forge_gesture_end();
                 return None;
             }
-            Action::Forge(ForgeAction::Place { block, .. }) => {
-                if let Some(full) = self.forge_full(*block) {
+            Action::Forge(place @ (ForgeAction::Place { .. } | ForgeAction::PlaceMarker { .. })) => {
+                let block = match place {
+                    ForgeAction::Place { block, .. } => Some(*block),
+                    ForgeAction::PlaceMarker { marker, .. } => super::forge_variants::marker(marker).map(|m| m.block),
+                    _ => None,
+                };
+                if let Some(full) = block.and_then(|b| self.forge_full(b)) {
                     self.error(full);
                     return None;
                 }
+                // The new entry is drawn in the World, where the gizmo moves it.
+                let place = place.clone();
+                self.forge_run_shown(place);
+                return None;
             }
-            Action::Forge(ForgeAction::PlaceMarker { marker, .. }) => {
-                if let Some(m) = super::forge_variants::marker(marker)
-                    && let Some(full) = self.forge_full(m.block)
-                {
-                    self.error(full);
-                    return None;
-                }
+            Action::Forge(edit @ (ForgeAction::Move { .. } | ForgeAction::Rotate { .. } | ForgeAction::Delete { .. })) => {
+                // A move, a turn or a delete from the panel or the API is
+                // shown as a drag is.
+                let edit = edit.clone();
+                self.forge_run_shown(edit);
+                return None;
             }
             Action::Undo | Action::UndoDoc(Doc::Forge) => self.forge_mirror(true),
             Action::Redo | Action::RedoDoc(Doc::Forge) => self.forge_mirror(false),
@@ -278,12 +371,23 @@ impl App {
     fn forge_gesture_end(&mut self) {
         let Some(g) = self.forge_mode.gesture.take() else { return };
         let Some(t) = self.session.selected_transform() else { return };
-        let target = target_text(Endpoint::base(g.block, g.index as u32));
+        let added = self.forge_variants.open.as_ref().and_then(|o| {
+            self.forge_mode
+                .added
+                .iter()
+                .rev()
+                .find(|(id, b, i)| (*b, *i) == (g.block, g.index) && o.doc.ops.iter().any(|op| op.id == *id))
+                .map(|(id, ..)| *id)
+        });
+        let target = target_text(match added {
+            Some(id) => Endpoint::Added(id),
+            None => Endpoint::base(g.block, self.forge_base_index(g.block, g.index)),
+        });
         let before = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
         if t.position != g.position {
-            self.run(Action::Forge(ForgeAction::Move { target, at: t.position }));
+            self.run_forge(ForgeAction::Move { target, at: t.position });
         } else if t.ypr() != g.ypr {
-            self.run(Action::Forge(ForgeAction::Rotate { target, ypr: t.ypr() }));
+            self.run_forge(ForgeAction::Rotate { target, ypr: t.ypr() });
         } else {
             return;
         }
@@ -304,11 +408,89 @@ impl App {
                 self.session.undo();
                 let mark = self.forge_mode.shown.pop().unwrap_or(now);
                 self.forge_mode.unshown.push(mark);
+                // A delete put back: the entries after it move up again.
+                while let Some(at) = self.forge_mode.removed.iter().rposition(|r| r.mark == mark) {
+                    let r = self.forge_mode.removed.remove(at);
+                    for (_, b, i) in &mut self.forge_mode.added {
+                        if *b == r.block && *i >= r.at {
+                            *i += 1;
+                        }
+                    }
+                    self.forge_mode.unremoved.push(r);
+                }
             }
         } else if self.forge_mode.unshown.last() == Some(&(now + 1)) {
             self.session.redo();
             let mark = self.forge_mode.unshown.pop().unwrap_or(now + 1);
             self.forge_mode.shown.push(mark);
+            while let Some(at) = self.forge_mode.unremoved.iter().rposition(|r| r.mark == mark) {
+                let r = self.forge_mode.unremoved.remove(at);
+                for (_, b, i) in &mut self.forge_mode.added {
+                    if *b == r.block && *i > r.at {
+                        *i -= 1;
+                    }
+                }
+                self.forge_mode.removed.push(r);
+            }
+        }
+    }
+
+    /// The base map's index of the scenario list's entry `index` of
+    /// `block`: the display took some entries out before it.
+    fn forge_base_index(&self, block: BlockKind, index: usize) -> u32 {
+        let mut gone: Vec<u32> = self
+            .forge_mode
+            .removed
+            .iter()
+            .filter(|r| r.block == block)
+            .filter_map(|r| r.base)
+            .collect();
+        gone.sort_unstable();
+        let mut base = index as u32;
+        for g in gone {
+            if g <= base {
+                base += 1;
+            }
+        }
+        base
+    }
+
+    /// Where the display holds `target`: its block and its index in the
+    /// scenario's list. `None` for an entry the display took out, or does
+    /// not hold.
+    fn forge_session_index(&self, target: Endpoint) -> Option<(BlockKind, usize)> {
+        match target.identity() {
+            Endpoint::Added(id) => self
+                .forge_mode
+                .added
+                .iter()
+                .rev()
+                .find(|(i, ..)| *i == id)
+                .map(|(_, b, i)| (*b, *i)),
+            Endpoint::Base { block, index, .. } => {
+                let gone = |r: &&Removal| r.block == block && r.base.is_some();
+                if self.forge_mode.removed.iter().filter(gone).any(|r| r.base == Some(index)) {
+                    return None;
+                }
+                let before = self
+                    .forge_mode
+                    .removed
+                    .iter()
+                    .filter(gone)
+                    .filter(|r| r.base.is_some_and(|b| b < index))
+                    .count();
+                Some((block, (index as usize).checked_sub(before)?))
+            }
+        }
+    }
+
+    /// Run a variant edit and show what it made in the World.
+    fn forge_run_shown(&mut self, action: ForgeAction) {
+        let before = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
+        self.run_forge(action);
+        let after = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
+        if after > before {
+            self.forge_show_op(after - 1);
         }
     }
 
@@ -331,16 +513,123 @@ impl App {
     pub fn forge_blocks(&self) -> Vec<(BlockKind, forge::Budget)> {
         let Some(open) = &self.forge_variants.open else { return Vec::new() };
         let limits = self.forge_limits();
+        let pool = self.forge_pool();
         map::scenario_layout::BLOCKS
             .iter()
-            .filter_map(|def| Some((def.kind, forge::budget_of(&open.doc, &limits, def.kind, None)?)))
+            .filter_map(|def| Some((def.kind, forge::budget_of(&open.doc, &limits, def.kind, pool)?)))
             .collect()
+    }
+
+    /// The object pool as the game's session has it: its size, the free
+    /// slots the paired game reports (`forge.capacity`) plus the objects the
+    /// variant makes, and those objects. `None` with no game in Forge
+    /// paired, when the pool is unknown and only the blocks' counts bind.
+    pub fn forge_pool(&self) -> Option<(usize, usize)> {
+        let open = self.forge_variants.open.as_ref()?;
+        if !self.forge_game() {
+            return None;
+        }
+        let (used, limit) = self.forge_variants.live.pool?;
+        let objects = things(&open.doc)
+            .iter()
+            .filter(|t| t.added() && !t.removed && map::scenario_layout::block(t.block).palette.is_some())
+            .count();
+        Some(pool_slots(used, limit, objects))
+    }
+
+    /// Show the variant's op number `i` in the scenario, through the
+    /// session's own placements (`add_entry_with`, `Command::set`,
+    /// `remove_entry`), the input the World draws and picks from: an entry
+    /// added, a field written, an entry deleted. Each is one undo step of
+    /// the session, taken back with the variant's Undo and with the mode
+    /// (its mark is the variant's op count). What the map cannot show (a
+    /// tag its palette lacks, a block with no room, a delete the engine
+    /// refuses) stays in the variant only.
+    fn forge_show_op(&mut self, i: usize) {
+        let Some(open) = &self.forge_variants.open else { return };
+        let Some(op) = open.doc.ops.get(i).cloned() else { return };
+        let mut upto = open.doc.clone();
+        upto.ops.truncate(i + 1);
+        let mark = i + 1;
+        match &op.edit {
+            Edit::Placement(Placement::Add { .. }) => self.forge_show_added(&upto, op.id, mark),
+            Edit::Entry(forge_doc::EntryOp::Set { target, write }) => {
+                let Some((block, index)) = self.forge_session_index(*target) else { return };
+                let Some(s) = self.session.scenario() else { return };
+                match scenario_field(s, block, &write.field, &write.value) {
+                    Some(Some((name, value))) => {
+                        let mut command = scenario_edit::Command::set(block, index, name, value);
+                        command.label = format!("variant {} of {block:?} {index}", write.field);
+                        if self.session.apply(command).is_ok() {
+                            self.forge_mode.shown.push(mark);
+                            self.forge_mode.unshown.clear();
+                        }
+                    }
+                    Some(None) => {}
+                    None => self.info("Forge mode: a change is not drawn: the map has no such tag in its palette"),
+                }
+            }
+            Edit::Entry(forge_doc::EntryOp::Remove { target }) => {
+                let Some((block, index)) = self.forge_session_index(*target) else { return };
+                if let Err(e) = self.session.remove_entry(block, index) {
+                    return self.info(format!("Forge mode: a delete is not drawn: {e}"));
+                }
+                // The entries after it move up.
+                for (_, b, i) in &mut self.forge_mode.added {
+                    if *b == block && *i > index {
+                        *i -= 1;
+                    }
+                }
+                let base = match target.identity() {
+                    Endpoint::Base { index, .. } => Some(index),
+                    Endpoint::Added(id) => {
+                        self.forge_mode.added.retain(|(i, ..)| *i != id);
+                        None
+                    }
+                };
+                self.forge_mode.removed.push(Removal { mark, block, at: index, base });
+                self.forge_mode.shown.push(mark);
+                self.forge_mode.unshown.clear();
+            }
+            _ => {}
+        }
+    }
+
+    /// Draw the variant's added entry `id` of `doc` (as of its op) in the
+    /// scenario.
+    fn forge_show_added(&mut self, doc: &ForgeDoc, id: OpId, mark: usize) {
+        let Some(thing) = things(doc).into_iter().find(|t| t.target == Endpoint::Added(id)) else { return };
+        let Some(s) = self.session.scenario() else { return };
+        let mut at = [0.0; 3];
+        let mut fields: Vec<(&'static str, scenario_edit::Value)> = Vec::new();
+        for (name, value) in &thing.fields {
+            if let (FieldValue::Vec3(v), "position") = (value, name.as_str()) {
+                at = v.map(|f| f.get());
+                continue;
+            }
+            match scenario_field(s, thing.block, name, value) {
+                Some(Some(field)) => fields.push(field),
+                Some(None) => {}
+                None => {
+                    self.info(format!("Forge mode: an entry of {} is not drawn: the map has no such tag in its palette", thing.block.name()));
+                    return;
+                }
+            }
+        }
+        match self.session.add_entry_with(thing.block, at, &fields) {
+            Ok(index) => {
+                self.forge_mode.added.push((id, thing.block, index));
+                self.forge_mode.shown.push(mark);
+                self.forge_mode.unshown.clear();
+            }
+            Err(e) => self.info(format!("Forge mode: an entry is not drawn: {e}")),
+        }
     }
 
     /// The game's refusal sentence for an add to `block`, when it is full.
     fn forge_full(&self, block: BlockKind) -> Option<String> {
         let open = self.forge_variants.open.as_ref()?;
-        let budget = forge::budget_of(&open.doc, &self.forge_limits(), block, None)?;
+        let budget = forge::budget_of(&open.doc, &self.forge_limits(), block, self.forge_pool())?;
         (budget.left == 0).then(|| budget.full())
     }
 
@@ -389,6 +678,9 @@ impl App {
             self.forge_mode.on = false;
             self.forge_mode.gesture = None;
             self.forge_mode.unshown.clear();
+            self.forge_mode.added.clear();
+            self.forge_mode.removed.clear();
+            self.forge_mode.unremoved.clear();
             while self.forge_mode.shown.pop().is_some() {
                 self.session.undo();
             }
@@ -425,6 +717,12 @@ impl App {
             }
         }
         self.forge_mode.on = true;
+        // The variant is shown over the map as it is: every op that adds,
+        // moves, turns or deletes an entry, in the order it was made.
+        let ops = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
+        for i in 0..ops {
+            self.forge_show_op(i);
+        }
         self.open_doc(Doc::Forge);
         self.info(format!("Forge mode on: edits go into the variant of {map}"));
         Ok(())
@@ -459,6 +757,10 @@ impl App {
             "asset": open.map(|o| o.asset()),
             "dirty": open.is_some_and(|o| o.dirty()),
             "budget": open.map(|o| budget(&o.doc).json()),
+            "pool": match self.forge_variants.live.pool.filter(|_| self.forge_game()) {
+                Some((used, limit)) => json!({ "known": true, "used": used, "limit": limit }),
+                None => json!({ "known": false }),
+            },
             "blocks": self.forge_blocks().iter().map(|(block, b)| json!({
                 "block": block.name(), "left": b.left, "limit": b.limit,
                 "binds": match b.binds {
@@ -549,5 +851,18 @@ mod tests {
         assert_eq!(read.base.map, "fixture");
         assert_eq!(things(&read).len(), 1);
         read.check_variant().unwrap();
+    }
+
+    #[test]
+    fn the_pool_is_the_games_free_slots_and_unknown_with_no_game() {
+        // The game has 40 slots free with the variant's 3 objects in it: the
+        // session would have held 43 and has 40 left.
+        assert_eq!(pool_slots(2008, 2048, 3), (43, 3));
+        assert_eq!(pool_slots(2048, 2048, 0), (0, 0));
+        let t = Temp::new("forge-mode-pool");
+        let mut app = on(&t);
+        app.forge_variants.live.pool = Some((2008, 2048));
+        assert_eq!(app.forge_pool(), None, "no game in Forge is paired");
+        assert_eq!(app.forge_mode_json()["pool"]["known"], false);
     }
 }

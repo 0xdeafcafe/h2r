@@ -989,6 +989,9 @@ pub struct LiveThings {
     pub things: Option<Vec<Value>>,
     /// Why the last `forge.propose` or `forge.things` was refused.
     pub error: Option<String>,
+    /// The game's object pool, `(used, limit)`, as `forge.capacity` last
+    /// answered; `None` before the first answer.
+    pub pool: Option<(u32, u32)>,
 }
 
 impl LiveThings {

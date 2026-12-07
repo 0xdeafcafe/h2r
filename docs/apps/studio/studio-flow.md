@@ -305,24 +305,41 @@ strip's More list and in the strip while the mode is on, and `forge.mode
 The mode refuses to start with Block-out on, with no scenario open, or
 while another map's variant has unsaved edits.
 
-**The gizmo.** Select a placement in the World and drag it with Move (W) or
-Rotate (E). The placement moves on screen as it does outside the mode; the
-finished drag is one entry op of the variant, a move or a turn of the base
-entry `base:<block>:<index>` (`ForgeAction::Move`, `ForgeAction::Rotate`).
-The entry's print comes from the map's own data
-(`forge_build::base_print` over the base file and the scenario's source
-rows, `App::base_print`), so no running game is needed. The drags are a
-display of the variant over the map: they are taken back when the mode ends
-and with the variant's Undo, and given back with its Redo, so the scenario
-is never changed. Entries the variant adds are not drawn in the World: select
-them in the Forge panel, which moves them with their fields and turns them
-with **Turn left** and **Turn right**.
+**The gizmo.** Select a placement in the World, the map's own or one the
+variant added, and drag it with Move (W) or Rotate (E). The placement moves on
+screen as it does outside the mode; the finished drag is one entry op of the
+variant, a move or a turn of `base:<block>:<index>` or of `added:<op>`
+(`ForgeAction::Move`, `ForgeAction::Rotate`). A base entry's print comes from
+the map's own data (`forge_build::base_print` over the base file and the
+scenario's source rows, `App::base_print`), so no running game is needed.
+
+**The variant in the World.** The variant's added entries are placements of
+the open scenario's own lists, added with `Session::add_entry_with` as each
+is placed and when the mode starts, so the World draws, picks and moves them
+through the same placement list (`Session::markers`) as the map's. They and
+the gizmo's drags are a display of the variant over the map: each is one undo
+step of the scenario's session, taken back with the variant's Undo, given back
+with its Redo and taken back when the mode ends, so the scenario is never
+changed. An entry whose tag the map's palette lacks, or whose block has no
+room, stays in the variant and is not drawn; the log says so. When the mode
+starts (or a saved variant opens) its ops are replayed in the order they were
+made as the same display steps (`forge_show_op`): the entries it added, the
+moves and turns of the map's own entries and of added ones, and its deletes
+(`Session::remove_entry`), so the World shows the variant as it is. A base
+entry is found by its map index whatever the display took out before it
+(`forge_session_index`). Undo, Redo and turning the mode off take back and
+give back the replayed steps as they do the others.
 
 **The budget.** The readout lists each block the engine limits with what is
 left, from `forge::budget_of`, the function the game's `Session::budget_for`
 is, over the open map's own block counts. A placement into a full block is
-refused with the game's sentence. The object pool is the running game's, so
-it binds only in the game: Studio's numbers are the blocks' own counts.
+refused with the game's sentence. The object pool is the running game's: with
+a game in Forge paired (`game.start {forge: true}`), `forge.capacity` is read
+after each `forge.things` and every 2 s while the game runs (the Play poll,
+`pool_due`; the pool is forgotten when the game stops), and the pool binds the object blocks as it does in
+the game (`pool_slots`: the free slots plus the objects the variant makes).
+With no game the readout says the pool is unknown and only the blocks' counts
+bind.
 
 **Properties.** The Forge panel shows an entry's properties as chips and
 switches, for the focused thing and for the placement selected in the World
