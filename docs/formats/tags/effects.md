@@ -201,7 +201,8 @@ typical). Field names **S**; stride and tiling **V**.
 |---|---|---|
 | `+0x00` | tag reference `particle` | **E**: the engine (`0x00173cb0`) accepts only `prt3` and `PRTM`. **V**: `prt3` 41,973, `PRTM` 782. |
 | `+0x08` | i32 `location` | **E**: read as a 32-bit value; -1 means none. |
-| `+0x0c`, `+0x0e`, `+0x10`, `+0x12` | u16 each (`unknown_0c/0e/10/12`) | **E**: `+0xc != 0` is passed as a flag, `+0xe` to a compatibility check, `+0x12` to the location lookup. Values 0..3. |
+| `+0x0c`, `+0x10`, `+0x12` | u16 each (`unknown_0c/10/12`) | **E**: `+0xc != 0` is passed as a flag, `+0x12` to the location lookup. Values 0..3. |
+| `+0x0e` | u16 `environment` | **E** (`0x00178c80`, `sim_effects::particle::walk`): where the system is made: 0 anywhere, 1 at a location not below its cluster's liquid surface, 2 below it, 3 nowhere. |
 | `+0x14` | i16 `unknown_14` (-10..6) | |
 | `+0x16` | u16, always 0 | |
 | `+0x18..+0x24` | three f32 `fade` | **V**: on every instance `(a, b, 1/b)`. |

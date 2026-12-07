@@ -79,18 +79,26 @@ impl Halo1Physics {
     /// Build the native collision stage. Its two constants at
     /// 0x002b939f are tangential friction and normal restitution.
     pub(crate) fn movement(self, type_flags: u32, radius: f32) -> Result<Block> {
+        self.movement_over_life(type_flags, [radius; 2])
+    }
+
+    /// [`Self::movement`] whose drag radius runs from `radius[0]` at birth
+    /// to `radius[1]` at the end of the life: a third curve carries the
+    /// end ([`h1_tags::attachment::end_radius_words`]) when they differ.
+    pub(crate) fn movement_over_life(self, type_flags: u32, radius: [f32; 2]) -> Result<Block> {
         let def = Defs::builtin().group(FourCC(*b"pmov")).expect("pmov");
         let stage_def = def.child("movements").expect("pmov stages");
         let parameter_def = stage_def.child("parameters").expect("pmov parameters");
         let mut root = defs::default_record(def);
         let mut stage = defs::default_record(stage_def);
         let mut parameters = Vec::new();
-        let words = self.point_physics(type_flags, radius).to_words();
-        for (i, (coefficient, extra)) in [self.friction, self.bounce]
-            .into_iter()
-            .zip(words)
-            .enumerate()
-        {
+        let mut words = self.point_physics(type_flags, radius[0]).to_words().to_vec();
+        let mut coefficients = vec![self.friction, self.bounce];
+        if radius[1] != radius[0] {
+            words.push(h1_tags::attachment::end_radius_words(radius[1]));
+            coefficients.push(0.0);
+        }
+        for (i, (coefficient, extra)) in coefficients.into_iter().zip(words).enumerate() {
             let bytes = Function {
                 kind: FunctionType::Constant,
                 flags: 0,

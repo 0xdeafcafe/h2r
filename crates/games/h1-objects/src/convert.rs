@@ -1152,7 +1152,7 @@ pub struct Converter<'a> {
     attached_particles: HashMap<(u32, String), Vec<TagId>>,
     /// Effect particles' `pmov` per Halo 1 `pphy`, death flags and radius
     /// bits ([`Self::point_movement`]).
-    point_movements: HashMap<(u32, u32, u32), TagId>,
+    point_movements: HashMap<(u32, u32, u32, u32), TagId>,
     /// Per Halo 1 weapon label, the weapon class the map's graphs hold it
     /// under ([`Self::weapon_class`]), computed once.
     weapon_classes: Option<HashMap<String, String>>,

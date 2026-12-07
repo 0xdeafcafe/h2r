@@ -30,7 +30,7 @@ group prt3 0xbc align 4
     0x0 tagref particle groups=prt3|PRTM -- E 0x00173cb0 accepts only prt3 and PRTM
     0x8 i32 location -- E read as 32 bits; -1 none
     0xc u16 unknown_c -- E +0xc != 0 is passed as a flag
-    0xe u16 unknown_e -- E passed to a compatibility check
+    0xe u16 environment -- E 0x00178c80 (sim_effects::particle::walk): 0 any, 1 a location not below its liquid surface, 2 below it, 3 none
     0x10 u16 unknown_10
     0x12 u16 unknown_12 -- E passed to the location lookup
     0x14 i16 unknown_14

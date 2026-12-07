@@ -748,6 +748,63 @@ impl Mips {
         }
         work.len() as u32
     }
+
+    /// Every face's groups of `cube` (levels 1 and on, each from the level
+    /// above), made once for a cube that is kept and redrawn often
+    /// (`clouds::PaintCube`): [`Self::encode_kept`] then makes nothing.
+    pub(crate) fn kept_groups(&self, device: &wgpu::Device, cube: &wgpu::Texture) -> Vec<Vec<wgpu::BindGroup>> {
+        let level = |face: u32, level: u32| {
+            cube.create_view(&wgpu::TextureViewDescriptor {
+                label: Some("clouds paint level"),
+                dimension: Some(wgpu::TextureViewDimension::D2),
+                base_mip_level: level,
+                mip_level_count: Some(1),
+                base_array_layer: face,
+                array_layer_count: Some(1),
+                ..Default::default()
+            })
+        };
+        (0..cube.depth_or_array_layers())
+            .map(|face| {
+                (1..cube.mip_level_count())
+                    .map(|m| {
+                        gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+                            label: Some("clouds paint mips"),
+                            layout: &self.layout,
+                            entries: &[
+                                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&level(face, m - 1)) },
+                                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&level(face, m)) },
+                            ],
+                        })
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    /// Levels 1 and on of `faces` of a cube `width` texels a side through
+    /// its kept groups ([`Self::kept_groups`]): one compute pass, nothing
+    /// made. Returns the dispatches.
+    pub(crate) fn encode_kept(&self, encoder: &mut wgpu::CommandEncoder, width: u32, groups: &[Vec<wgpu::BindGroup>], faces: &[u8]) -> u32 {
+        if faces.is_empty() {
+            return 0;
+        }
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+            label: Some("clouds paint mips"),
+            timestamp_writes: gfx::timing::pass_stamps("clouds paint mips").compute(),
+        });
+        pass.set_pipeline(&self.pipeline);
+        let mut dispatches = 0;
+        for &face in faces {
+            for (i, group) in groups[usize::from(face)].iter().enumerate() {
+                let n = (width >> (i + 1)).max(1).div_ceil(8);
+                pass.set_bind_group(0, group, &[]);
+                pass.dispatch_workgroups(n, n, 1);
+                dispatches += 1;
+            }
+        }
+        dispatches
+    }
 }
 
 impl super::Walk<'_, '_> {
@@ -893,13 +950,12 @@ impl super::Walk<'_, '_> {
     }
 
     /// The clouds' paint cube ([`crate::clouds::PaintCube`]) for game view
-    /// `view`, when it is due ([`crate::clouds::PaintCube::due`]: never
-    /// drawn, a `cut`, or every `PAINT_REFRESH` frames): its six faces
-    /// cleared to black and drawn from `camera`'s position with the view's
-    /// sky stages under [`crate::clouds::paint_scope`] (only the painted
-    /// cloud layers' draws, whole; [`Self::cube_faces`]), then its levels
-    /// and its numbers. A frame whose view draws no sky leaves the cube as
-    /// it is.
+    /// `view`: the faces due ([`crate::clouds::PaintCube::due`]: all six
+    /// when never drawn or on a `cut`, else one a frame in turn) cleared to
+    /// black and drawn from `camera`'s position with the view's sky stages
+    /// under [`crate::clouds::paint_scope`] (only the painted cloud layers'
+    /// draws, whole; [`Self::cube_faces`]), then their levels and the
+    /// numbers. A frame whose view draws no sky leaves the cube as it is.
     pub(super) fn paint_cube(
         &mut self,
         ops: &mut [FrameOp],
@@ -920,20 +976,18 @@ impl super::Walk<'_, '_> {
             return;
         }
         let device = self.gpu.device;
-        let (cube, colour, depth) = {
+        let (cube, colour, depth, faces) = {
             let paint = self.targets.clouds(device).paint_cube(device);
-            if !paint.due(cut) {
-                return;
-            }
-            (paint.cube().clone(), paint.colour.clone(), paint.depth.clone())
+            let faces = paint.due(cut);
+            (paint.cube().clone(), paint.colour.clone(), paint.depth.clone(), faces)
         };
         let into = CubeFaces { cube: &cube, colour: &colour, depth: &depth, size: PAINT_SIZE, world: false };
         {
             let _painting = crate::clouds::paint_scope();
-            self.cube_faces(ops, view, camera.position, camera, &[0, 1, 2, 3, 4, 5], &into, [0.0; 4], inputs);
+            self.cube_faces(ops, view, camera.position, camera, faces, &into, [0.0; 4], inputs);
         }
         let scope = self.open(gfx::timing::StageKey { mirrored: true, ..gfx::timing::StageKey::frame("clouds paint") });
-        let passes = self.targets.clouds(device).paint_cube(device).finish(device, &mut self.encoder);
+        let passes = self.targets.clouds(device).paint_cube(device).finish(&mut self.encoder, faces);
         if let Some(scope) = scope {
             scope.close(None);
         }
