@@ -125,6 +125,7 @@ the final result through that directory.
 
 | Switch | What |
 |---|---|
+| `H2_REPO_ROOT` | The checkout whose `content/`, `disc/` and other repository files `h2`, `h2-editor` and the tools read (`cli_common::repo_root`). Unset: the checkout the binary was built from. Set it when a worktree's build carries another checkout's path from the shared compile cache. |
 | `H2_SKULL_YAW`, `H2_SKULL_PITCH`, `H2_SKULL_ROLL` | Degrees that override the skull model's fine-tune constants (`MODEL_YAW_DEGREES`, `MODEL_PITCH_DEGREES`, `MODEL_ROLL_DEGREES`) in the `skulls_model::gpu::preview` test only, so angles can be tried without a code change. The game reads only the constants. [The model picture](../extensions/game/skulls.md#the-model-picture) |
 | `H2_SKULL_CANDIDATES` | `yaw/pitch/roll` triples in degrees, comma separated, added to the candidate orientations the `skulls_model::gpu::preview` test draws side by side in `candidates.png`. One that is not upright and face-on by the preview's measure is left off. [The model picture](../extensions/game/skulls.md#the-model-picture) |
 | `H2_SKULLS_PREVIEW_DIR` | Output directory for the ignored `skulls_model::gpu::preview` test, which loads the skull model from `H2_DISC` and writes the Skulls page's model pictures, the glyph sheet, and the model's geometry and base maps there. Keep it outside the repository: the pictures come from disc data. [The model picture](../extensions/game/skulls.md#the-model-picture) |

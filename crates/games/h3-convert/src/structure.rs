@@ -13,7 +13,7 @@
 //! | each instance's mesh, moved by its placement | baked into the section of the cluster holding its centre; a cluster past 65,535 vertices spills into extra render-only clusters at the end |
 //! | the structure collision BSP | `sbsp+0x14`; the level MOPP code (`+0x1e0`) is built from it and the collidable placements ([`Converted::level_mopp`]), not copied |
 //! | instanced geometry definitions' collision BSPs | definitions (`+0x138`, `0xc8` each, the BSP at `+0x70`, its BSP physics slot at `+0xb0`, no render geometry) and placements (`+0x140`, `0x58`); each cluster's instance MOPP (`+0xa8`) over the collidable placements whose spheres reach its box |
-//! | `materials` (render methods) | materials: a render method a native family draws is a stored Halo 3 shader (`rmsh`), one slot per chart its parts use ([`crate::shader::chart_key`]); any other is a reference to `<prefix><render method path>` (`shad`), Halo 2's placeholder |
+//! | `materials` (render methods) | materials: a render method a native family draws is a stored Halo 3 shader (`rmsh`), one slot per chart its parts use ([`crate::shader::chart_key`]); any other is a reference to `<prefix><render method path>` (`shad`), Halo 2's placeholder; a material naming no render method is the placeholder `<prefix>shaders\invalid` |
 //! | `collision_materials` | collision materials, the same references; the global material is the Halo 2 index of the Halo 3 material's namesake ([`crate::materials`]) |
 //! | lightmap texture coordinates | stream `0x1f` of every section; no lightmap pages (the `ltmp` has every cluster unlit): a native material's slot names its parts' bundle page, or the bundle's stream atlas for an instance lit per vertex, whose vertices' coordinates name their atlas texels instead ([`crate::shader::Chart`], [`level_packs::lightmap_bundle::atlas_coordinates`]) |
 //! | `cluster_portals`, each cluster's `portals` | portals (`+0x5c`) and cluster portal lists (`+0x8c`), with six link portals from a full cluster to each extra cluster ([`crate::visibility`]) |
@@ -418,6 +418,10 @@ pub fn part_kind(group: FourCc, blend: h3_tags::shader::BlendMode) -> u16 {
     }
 }
 
+/// The path a structure material naming no render method takes: its
+/// placeholder key is `<prefix>shaders\invalid.shad`.
+pub const NO_RENDER_METHOD: &str = "shaders\\invalid";
+
 /// A store key under `prefix`, path lower case.
 pub fn key(prefix: &str, group: FourCC, path: &str) -> TagKey {
     TagKey::new(group, format!("{prefix}{}", path.to_ascii_lowercase()))
@@ -583,8 +587,19 @@ pub fn convert<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, prefix: &str) ->
         let r = m
             .tag_ref("render_method")
             .ok_or_else(|| invalid("material has no render_method"))?;
-        let (name, group) =
-            names(set, r)?.ok_or_else(|| invalid("a structure material with no render method"))?;
+        // A material naming no render method (Construct has one) is the
+        // placeholder, under the path of Halo 2's own placeholder shader.
+        let Some((name, group)) = names(set, r)? else {
+            materials.push(Material {
+                key: key(prefix, SHADER, NO_RENDER_METHOD),
+                group: FourCc(u32::from_be_bytes(*b"rmsh")),
+                part_kind: PART_KIND,
+                path: NO_RENDER_METHOD.to_owned(),
+                native: Err("the material names no render method".to_owned()),
+                chart: crate::shader::Chart::None,
+            });
+            continue;
+        };
         let read = crate::shader::native_of(&mut set.main, r.datum);
         let blend = read.as_ref().map_or(h3_tags::shader::BlendMode::OPAQUE, |&(_, b)| b);
         let native = read.map(|(f, _)| f);

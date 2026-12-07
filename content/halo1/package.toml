@@ -154,3 +154,7 @@ source = "cards/timberland.card.yaml"
 [[item]]
 kind = "card"
 source = "cards/wizard.card.yaml"
+
+[[item]]
+kind = "card"
+source = "cards/yoyorast_island_v2.card.yaml"

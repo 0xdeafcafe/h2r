@@ -165,7 +165,11 @@ impl hooks::Feature for CampaignLimit {
                 }
                 Ok(Flow::Continue)
             },
-        );
+        )
+        // The two limits answer disjoint map kinds (campaign 0 here,
+        // multiplayer 1 there), so either order is right; one is declared
+        // so the plan does not refuse the pair.
+        .after_feature(MULTIPLAYER_FEATURE);
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }
@@ -180,10 +184,13 @@ fn multiplayer_limit(memory: &Guest, kind: u32) -> Result<Option<u32>, runtime::
     Ok(Some(memory.u32(MULTIPLAYER_ROW + 8)?))
 }
 
+/// The multiplayer limit's feature id.
+pub const MULTIPLAYER_FEATURE: &str = "multiplayer-cache";
+
 impl hooks::Feature for MultiplayerLimit {
     fn manifest(&self) -> Manifest {
         Manifest::new(
-            "multiplayer-cache",
+            MULTIPLAYER_FEATURE,
             "Copy multiplayer maps up to 200 MiB into a larger cache slot",
         )
         .doc("docs/runtime/cache-slots.md")
