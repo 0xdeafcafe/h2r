@@ -40,6 +40,7 @@ mod bring_tests;
 mod patches_tests;
 mod bench_tests;
 mod world_tests;
+mod light_tools_tests;
 mod inspect_tests;
 mod disc_tests;
 mod links_tests;
@@ -1752,6 +1753,10 @@ fn every_method_in_methods_has_a_test() {
                         // So does a Light lens dial, and a save reads the game's layer.
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
+                        // A term view and a light pick or index go to a game
+                        // (api/tests/light_tools_tests.rs).
+                        | m::LIGHT_VIEW
+                        | m::LIGHT_INSPECT
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT

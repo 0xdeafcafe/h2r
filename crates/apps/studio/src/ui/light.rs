@@ -27,6 +27,8 @@ pub struct LightUi {
     opening: bool,
     /// The last save's outcome, under the button.
     said: Option<String>,
+    /// The Quick row, A/B and term views (`ui::light_ab`).
+    ab: super::light_ab::AbUi,
 }
 
 /// What the lens asks of the window: start a game for the level.
@@ -46,6 +48,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
         controls::readout(ui, "Waiting for the game's values", None);
         return None;
     }
+    super::light_ab::draw(ui, app, &mut st.ab);
     let dials = look::dials(&app.pairing.engine);
     let dynamic = app.pairing.engine.lighting == Some(Lighting::Dynamic);
 
@@ -86,6 +89,7 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
             dial(ui, app, d);
         }
     }
+    super::light_inspect::draw(ui, app);
     if let Some(note) = &app.pairing.engine.note {
         controls::readout(ui, note, Some(theme::WARN));
     }

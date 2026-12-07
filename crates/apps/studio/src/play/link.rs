@@ -71,6 +71,8 @@ pub enum Purpose {
     Engine,
     /// Inspect's `render.pick` and `cheat.set game_speed` (`play::inspect`).
     Inspect,
+    /// The Light lens inspector's `sim.lights` and `render.pick` (`play::light_tools`).
+    LightTools,
     /// A call the user asked for by hand.
     Other,
 }

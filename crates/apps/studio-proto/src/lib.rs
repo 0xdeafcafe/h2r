@@ -215,6 +215,11 @@ pub mod method {
     // `render.param` of the paired game, grouped, read and set live.
     pub const LIGHT_PARAMS: &str = "light.params";
     pub const LIGHT_SET: &str = "light.set";
+    // The Light lens's power tools (api/light_tools.rs; docs/apps/studio/light-lens.md):
+    // named dial sets with the A|B flip, term views and the per-light inspector.
+    pub const LIGHT_SETS: &str = "light.sets";
+    pub const LIGHT_VIEW: &str = "light.view";
+    pub const LIGHT_INSPECT: &str = "light.inspect";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
