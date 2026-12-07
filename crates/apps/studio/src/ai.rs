@@ -13,6 +13,7 @@
 pub mod budget;
 pub mod cache;
 pub mod chat;
+pub mod guide;
 pub mod jobs;
 pub mod keys;
 pub mod policy;
