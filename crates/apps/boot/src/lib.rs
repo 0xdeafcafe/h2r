@@ -298,6 +298,12 @@ fn run_configured(
     // The games behind the engine's seams (docs/dev/multi-game.md).
     h1_sim::register();
     h3_sim::register();
+    // The loaded map's strings, which name the structure's materials for
+    // a registered step's view (sim_bridge::step_structure).
+    #[cfg(feature = "gpu")]
+    sim_objects::steps::register_map_strings(|name| {
+        game::native_map::open(name).ok().map(|(map, _)| map.strings().into())
+    });
     h1_tags::register();
     register_image_entries();
     install_tag_definitions();

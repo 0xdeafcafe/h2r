@@ -4150,6 +4150,37 @@ fn rocket_warthog_drive_is_the_counterparts_and_the_rest_halo_1s() {
     );
 }
 
+/// A protected map's vehicle has a made-up path, so its counterpart comes
+/// from its type and flags against Halo 1's retail vehicles (Yoyorast
+/// Island V2's nine: four warthogs `0xcd1`, a ghost, a banshee, a
+/// scorpion, and two jeeps whose flags no retail vehicle has).
+#[test]
+fn a_protected_vehicle_takes_its_counterpart_by_type_and_flags() {
+    use crate::rebuild::{DriveMatch, drive_counterpart, drive_counterpart_by_data};
+    let path = "protected\\yoyorast island v2\\vehi\\1187";
+    assert_eq!(drive_counterpart(path), None);
+    let by = |t, f| drive_counterpart_by_data(t, f).unwrap();
+    let warthog = drive_counterpart("vehicles\\warthog\\warthog").unwrap();
+    assert_eq!(by(1, 0xcd1), (warthog, DriveMatch::Retail("vehicles\\warthog\\warthog")));
+    assert_eq!(by(4, 0x29c5).0, drive_counterpart("ghost").unwrap());
+    assert_eq!(by(4, 0x28c5).0, drive_counterpart("wraith").unwrap());
+    assert_eq!(by(5, 0x1984).0, drive_counterpart("banshee").unwrap());
+    assert_eq!(by(0, 0x8d1).0, drive_counterpart("scorpion").unwrap());
+    // Halo 1's only jeep, tank and fighter fit by type.
+    assert_eq!(by(1, 0x18d1), (warthog, DriveMatch::OnlyOfType("vehicles\\warthog\\warthog")));
+    assert_eq!(by(1, 0x81).1.retail(), "vehicles\\warthog\\warthog");
+    assert_eq!(by(5, 0x1804).0, drive_counterpart("banshee").unwrap());
+    // Two scouts: other flags name both. No retail boat.
+    let err = drive_counterpart_by_data(4, 0x1).unwrap_err();
+    assert!(err.contains("ghost") && err.contains("wraith"), "{err}");
+    let err = drive_counterpart_by_data(2, 0).unwrap_err();
+    assert!(err.contains("no retail Halo 1 vehicle has type 2"), "{err}");
+    // Each retail row's path takes its own counterpart.
+    for &(_, _, p) in crate::rebuild::RETAIL_DRIVES {
+        assert!(drive_counterpart(p).is_some(), "{p}");
+    }
+}
+
 /// Halo 1's vehicle drive code is gone: the feature file, its
 /// registration and the tag formats only it read.
 #[test]

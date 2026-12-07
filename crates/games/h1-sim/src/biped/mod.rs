@@ -7,11 +7,14 @@
 //! | [`orient`] | `0x478d0`: forward and up from the biped's kind (upright, flying, climbing, limp) |
 //! | [`facing`] | `0x48090`: forward turned toward the desired facing, or the turn request |
 //! | [`jump`] | `0x4b170`: the launch along up |
+//! | [`drive`] | `0x4b9d0` to its call of `0x49600`: the move block from the throttle, the root motion and the `bipd` (with `0x487e0`) |
+//! | [`walk`] | `0x49600`'s target velocity; its collide part is the named gap [`walk::MOVE`] |
 //! | [`vector`] | `0x11120`, `0x110d0`, `0x11270` |
 //! | [`plane`] | not Halo 1's: the free plane the oracle and the tests stand in for the move with |
 //!
 //! [`step`] runs `0x4c980` for a biped with no parent, in its order. The
-//! stages of later slices are the [`Stages`] the caller hands it: the
+//! stages of later slices are the [`Stages`] the caller hands it ([`Walk`]
+//! puts the ported physics in front of the host's): the
 //! seat branch, the physics and the move (`0x4b9d0`), the ground fit,
 //! landing and animation requests, and the unit animation update
 //! (`0x41b40`) whose answer launches the jump. [`Gaps`] answers each with
@@ -21,11 +24,13 @@
 //! The update answers 1 on both of its exits (`0x4cd19`, `0x4cd29`): a
 //! step that runs answers `Ran`.
 
+pub mod drive;
 pub mod facing;
 pub mod jump;
 pub mod orient;
 pub mod plane;
 pub mod vector;
+pub mod walk;
 
 #[cfg(test)]
 mod tests;
@@ -141,7 +146,7 @@ impl Definition {
     }
 }
 
-/// The game state outside the object the jump reads.
+/// The game state outside the object the jump and the move read.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Globals {
     /// The game globals' player information word `+0x84`
@@ -149,6 +154,45 @@ pub struct Globals {
     pub jump_penalty: f32,
     /// The super jump cheat byte `0x2fab54`.
     pub super_jump: bool,
+    /// The words of the player information player physics reads
+    /// (`0x4c14f`).
+    pub player: PlayerInformation,
+    /// The byte `[0x27629c] +2` that multiplies a player's speeds by the
+    /// double speed multiplier (**S**: the double speed cheat).
+    pub double_speed: bool,
+}
+
+/// The game globals' player information (`[0x39be4c] +0x174`) as player
+/// physics reads it (`0x4c133` to `0x4c2e4`, **E**; names from the tag
+/// layout).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PlayerInformation {
+    /// `+0x2c`: the forward speed in animation state 1.
+    pub walking_speed: f32,
+    /// `+0x30`.
+    pub double_speed: f32,
+    /// `+0x34`, `+0x38`, `+0x3c`: forward, backward, sideways.
+    pub run: [f32; 3],
+    /// `+0x40`.
+    pub run_acceleration: f32,
+    /// `+0x44`, `+0x48`, `+0x4c`: forward, backward, sideways.
+    pub sneak: [f32; 3],
+    /// `+0x50`.
+    pub sneak_acceleration: f32,
+    /// `+0x54`.
+    pub airborne_acceleration: f32,
+    /// `+0x80`: the speed lost per unit of stun.
+    pub stun_movement_penalty: f32,
+}
+
+/// The root motion of a biped's animation frame (`+0x7c` the graph,
+/// `+0x80` the animation, `+0x82` the frame): `0x4bdbd` reads the frame's
+/// dx, dy, dz and yaw by the animation's frame info type (`+0x26`: 1 dx
+/// dy, 2 dx dy yaw, 3 dx dy dz yaw); the words a type lacks are 0.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Root {
+    pub motion: [f32; 3],
+    pub yaw: f32,
 }
 
 /// The words of the biped object the host holds: pose, unit control and
@@ -185,6 +229,27 @@ pub struct Frame {
     pub animation_state: u8,
     /// `+0x3d4`.
     pub stun: f32,
+    /// `+0x464`: the crouch, 0 to 1.
+    pub crouch: f32,
+    /// `+0x1ec` (**S**: the aim): the move block's `+0x20` for a unit
+    /// without flag bit 11.
+    pub aim: [f32; 3],
+    /// The animation frame's root motion; `None` when `+0x80` is -1.
+    pub root: Option<Root>,
+    /// `+0x248` bit 2 (**S**): no root motion; a limp biped at rest with
+    /// it set does not move.
+    pub held: bool,
+    /// `+0x238` not 0 (**S**): no speed variance.
+    pub variance_off: bool,
+    /// `+0xa8` (**S**): above the unit's `+0x240`, the move request is a
+    /// hurt one.
+    pub vitality: f32,
+    /// The player's `+0x6c` (the players table, `0x2fad28`): its speed
+    /// factor; 1 with no player.
+    pub player_speed: f32,
+    /// Object `+0x04` bit 22 (**S**): a biped without a player keeps its
+    /// pill's height.
+    pub full_height: bool,
 }
 
 impl Default for Frame {
@@ -208,6 +273,14 @@ impl Default for Frame {
             animation_turn: 0,
             animation_state: 0,
             stun: 0.0,
+            crouch: 0.0,
+            aim: [1.0, 0.0, 0.0],
+            root: None,
+            held: false,
+            variance_off: false,
+            vitality: 0.0,
+            player_speed: 1.0,
+            full_height: false,
         }
     }
 }
@@ -243,6 +316,59 @@ pub trait Stages {
     /// `0x4af60` with effect 4 at contact point `contact`: the jump's
     /// effect at each foot.
     fn jump_effect(&mut self, contact: u16);
+    /// `0xfaed0` with 8: the game's random draw, as the register holds it
+    /// (the speed variance of `bipd` flag bit 11).
+    fn random(&mut self) -> Result<f64, &'static str> {
+        Err(drive::RANDOM)
+    }
+    /// `0x14ae40` on `actor` (**S**): whether an airborne actor's biped
+    /// takes the ledge words ([`drive::LEDGE`]).
+    fn actor_falls(&mut self, actor: u32) -> Result<bool, &'static str> {
+        let _ = actor;
+        Err(drive::ACTOR)
+    }
+}
+
+/// The ported physics in front of the host's stages: `0x4b9d0`'s block
+/// ([`drive::block`]) and `0x49600`'s target ([`walk::target`]); the move
+/// after it is [`walk::MOVE`]. Every other stage is the host's.
+pub struct Walk<'a> {
+    pub tag: drive::Tag,
+    pub globals: Globals,
+    /// The biped's handle (the speed variance reads it).
+    pub handle: u32,
+    pub host: &'a mut dyn Stages,
+}
+
+impl Stages for Walk<'_> {
+    fn seated(&mut self, biped: &mut Biped, def: &Definition) -> Result<(), &'static str> {
+        self.host.seated(biped, def)
+    }
+    fn physics(&mut self, biped: &mut Biped, def: &Definition, requests: &mut Requests, _: &mut dyn World) -> Result<(), &'static str> {
+        let Some(m) = drive::block(biped, def, &self.tag, &self.globals, self.handle, requests, &mut *self.host)? else {
+            return Ok(());
+        };
+        walk::target(&m)?;
+        Err(walk::MOVE)
+    }
+    fn after(&mut self, biped: &mut Biped, def: &Definition, requests: &mut Requests) -> Result<(), &'static str> {
+        self.host.after(biped, def, requests)
+    }
+    fn animation(&mut self, biped: &mut Biped, requests: &Requests) -> Result<bool, &'static str> {
+        self.host.animation(biped, requests)
+    }
+    fn actor_jump(&mut self, actor: u32, speed: f32, special: bool, velocity: &mut [f32; 3]) {
+        self.host.actor_jump(actor, speed, special, velocity)
+    }
+    fn jump_effect(&mut self, contact: u16) {
+        self.host.jump_effect(contact)
+    }
+    fn random(&mut self) -> Result<f64, &'static str> {
+        self.host.random()
+    }
+    fn actor_falls(&mut self, actor: u32) -> Result<bool, &'static str> {
+        self.host.actor_falls(actor)
+    }
 }
 
 /// Stages no slice has ported: each answers its gap.

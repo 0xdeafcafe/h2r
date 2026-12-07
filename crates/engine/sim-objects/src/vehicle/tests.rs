@@ -193,6 +193,10 @@ struct Fake {
     child: Option<Child>,
     /// The match's movement model.
     model: crate::movement::MovementModel,
+    /// The movement steps the host holds, the process's when `None`.
+    steps: Option<std::sync::Arc<crate::steps::MovementSteps>>,
+    /// The velocities `step_velocity` was handed.
+    handed: Option<([f32; 3], [f32; 3])>,
 }
 
 impl Fake {
@@ -343,6 +347,13 @@ impl VehicleHost for Fake {
     }
     fn movement_model(&mut self) -> crate::movement::MovementModel {
         self.model
+    }
+    fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
+        self.steps.clone().unwrap_or_else(crate::steps::registered)
+    }
+    async fn step_velocity(&mut self, _: &mut ObjectRecord, _: u32, linear: [f32; 3], angular: [f32; 3]) {
+        self.log("step_velocity");
+        self.handed = Some((linear, angular));
     }
 }
 
@@ -560,4 +571,54 @@ fn the_biped_children_get_their_record_and_apply_it() {
     host.vector = [0.0, 0.0, 2.0];
     run(&mut host, &mut body);
     assert!(!host.calls.iter().any(|c| c.starts_with("child_")));
+}
+
+/// A registered step that reads the vehicle's body and its driver's
+/// control and leaves the body a unit higher, moving at the throttle.
+struct Lift;
+
+impl crate::steps::MovementStep for Lift {
+    fn model(&self) -> crate::movement::MovementModel {
+        crate::movement::MovementModel::Halo1
+    }
+    fn serves(&self, _: crate::movement::Kind) -> bool {
+        true
+    }
+    fn claims(&self, _: sim_tags::formats::TagFormat) -> bool {
+        true
+    }
+    fn step(&self, _: crate::movement::Kind, object: u32, host: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
+        let (Some(mut b), Some(c)) = (host.body(object), host.control(object)) else {
+            return crate::steps::Step::Unported("no body or control");
+        };
+        assert_eq!(host.definition(object), Some(0x00e1_0001), "the definition's datum");
+        b.position[2] += 1.0;
+        b.velocity = c.throttle;
+        b.angular = [0.0, 0.0, if c.jump { 0.5 } else { 0.25 }];
+        host.set_body(object, &b);
+        crate::steps::Step::Ran
+    }
+}
+
+#[test]
+fn a_registered_step_reads_the_body_and_control_and_its_body_is_placed() {
+    let mut steps = crate::steps::MovementSteps::default();
+    steps.register(std::sync::Arc::new(Lift));
+    let mut body = vehicle();
+    body.set_field(ObjectCore::DEFINITION, Datum(0x00e1_0001));
+    body.set_field(ObjectCore::POSITION, [1.0, 2.0, 3.0]);
+    body.set_field(ObjectCore::FORWARD, [1.0, 0.0, 0.0]);
+    body.set_field(ObjectCore::UP, [0.0, 0.0, 1.0]);
+    body.set_unit_field(crate::UnitPart::THROTTLE, [0.5, -0.25, 0.0]);
+    body.set_unit_field(crate::UnitPart::CONTROL_FLAGS, 1 << 1);
+    let mut host = Fake {
+        definition: definition(6, 0),
+        model: crate::movement::MovementModel::Halo1,
+        steps: Some(std::sync::Arc::new(steps)),
+        ..Default::default()
+    };
+    assert_eq!(run(&mut host, &mut body), 1, "a step that ran answers 1");
+    assert_eq!(host.calls, ["step_velocity"], "nothing of Halo 2's update runs");
+    assert_eq!(body.field(ObjectCore::POSITION), [1.0, 2.0, 4.0]);
+    assert_eq!(host.handed, Some(([0.5, -0.25, 0.0], [0.0, 0.0, 0.5])));
 }

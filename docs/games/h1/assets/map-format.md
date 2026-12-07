@@ -117,6 +117,17 @@ All evidence for a tag must name one group that derives from every parent group 
 | on Yoyorast Island V2, all 1,300 `ztpt` tags get one group, none conflicts, none is left | read-only scan of the map, 2026-12-07; `yoyorast_island_v2_gets_every_group_back_and_its_bitmaps_read` (ignored) checks it with the reader |
 | its 141 `ztpt` tags read as `bitm` are local bitmaps, 27 as `snd!` local sounds | the same scan; the ignored test reads every bitmap's pixels |
 
+What the converters key by path misses on a made-up path, so they match the content instead:
+
+| Path-keyed | On a protected map |
+|---|---|
+| a vehicle's drive counterpart (`rebuild::DRIVE_COUNTERPARTS`) | its type and flags against the retail vehicles (`rebuild::drive_counterpart_by_data`, [objects-build.md](../objects/objects-build.md#vehicles)). Yoyorast Island V2's nine: four `0xcd1` warthogs, a ghost, a banshee, a scorpion, and two jeeps (`0x18d1`, `0x81`) that take Halo 1's only jeep, the warthog |
+| a biped's and a weapon's Halo 2 counterpart (`rebuild::COUNTERPARTS`, `convert::TEMPLATES`), a scripted prop (`scripted_props`) | still by path: no content match yet |
+
+The `particle_` stem prefix, the `\transparent\` template and the arsenal's word tables name Halo 2 base tags and fields, not Halo 1 paths, so a made-up path does not touch them.
+
+A DXT image a Custom Edition map keeps inside itself (no external flag) is a tight chain like `bitmaps.map`'s when its stored pixel size is the tight chain's and not the Xbox layout's (`bitmaps::decode::stored_tight`). V, Yoyorast Island V2 tag 2174: a 64x64 DXT1 cube with 6 mips stores 16,464 bytes, six faces of 2,744 down to 1x1; the Xbox layout (face-aligned, stopping at 4x4) needs 16,808. A size that is neither layout's stays the `pixel bytes, the layout needs` refusal.
+
 ### Halo PC maps
 
 The six Halo PC levels (`dangercanyon`, `deathisland`, `gephyrophobia`, `icefields`, `infinity`, `timberland`) read here are Custom Edition's `0x261` builds of them (build `01.00.00.0609`), like the owner's `disc/h1pc`. Their resource references are the Custom Edition ones above: 461 `bitm` (dangercanyon) in `bitmaps.map`, 340 `snd!` in `sounds.map`, 104 `font`/`ustr`/`hmt ` in `loc.map`. Their text is not inline; 101 of those 104 paths are inline in the same folder's `ui.map`, including `ui\hud\hud messages`, `hud_item_messages` and `hud_icon_messages`. A community map's indices fit this `bitmaps.map` too (all 434 of Yoyorast Island V2's).

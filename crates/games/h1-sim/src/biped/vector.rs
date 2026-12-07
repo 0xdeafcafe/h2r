@@ -11,13 +11,14 @@ pub const TINY: f64 = 9.999_999_747_378_752e-5;
 
 /// `0x11120` (**E**): `v` scaled to unit length in place, and its length,
 /// `sqrt((x x + y y) + z z)`, as the register holds it. A length under
-/// `1e-4` leaves `v` as it was and is still answered (a caller that tests
-/// the answer against 0 sees it non-zero).
+/// `1e-4` leaves `v` as it was and answers 0: the `jnp` at `0x1114f` drops
+/// the length and loads `0x1f0a68` (0.0), so a caller that tests the
+/// answer against 0 takes its zero branch.
 pub fn normalize(v: &mut [f32; 3]) -> f64 {
     let [x, y, z] = v.map(ld);
     let len = ((x * x + y * y) + z * z).sqrt();
     if len.abs() < TINY {
-        return len;
+        return 0.0;
     }
     let inv = 1.0 / len;
     *v = [st(inv * x), st(inv * y), st(inv * z)];
@@ -25,12 +26,12 @@ pub fn normalize(v: &mut [f32; 3]) -> f64 {
 }
 
 /// `0x110d0` (**E**): [`normalize`] of `x` and `y` alone; `z` is not read
-/// or written.
+/// or written. A length under `1e-4` answers 0 (`0x110f4`).
 pub fn normalize2(v: &mut [f32; 3]) -> f64 {
     let [x, y] = [ld(v[0]), ld(v[1])];
     let len = (x * x + y * y).sqrt();
     if len.abs() < TINY {
-        return len;
+        return 0.0;
     }
     let inv = 1.0 / len;
     v[0] = st(inv * x);

@@ -146,6 +146,8 @@ pub struct Prepared {
     pub trigger_volumes: usize,
     /// World bounds.
     pub bounds: [f32; 6],
+    /// The vehicle floor and ceiling (Halo 1's `sbsp+0x10`, `+0x14`).
+    pub vehicle_limits: (f32, f32),
     /// The converted lightmap: one page per lit cluster, cut from Halo 1's
     /// lightmap bitmap ([`crate::clusters::lightmap_bitmap`]) and the slot it takes (the base's own
     /// lightmap bitmap's, free once the lightmap is replaced). `None` when
@@ -444,6 +446,7 @@ fn prepare_plan<R: Read + Seek>(
         flipped,
         trigger_volumes,
         bounds: src.world_bounds(),
+        vehicle_limits: src.vehicle_limits(),
         lightmap,
         objects: None,
         objects_first: 0,
@@ -629,6 +632,7 @@ impl Prepared {
             sections: &self.sections,
             materials: &materials,
             bounds: self.bounds,
+            vehicle_limits: self.vehicle_limits,
             mopp,
             checksum: fnv(&geometry),
             templates: &templates,
