@@ -199,6 +199,103 @@ impl Default for Motion {
     }
 }
 
+/// The biped movement numbers a match's globals carry for one game: what a
+/// biped whose definition lacks that game's data moves by under that
+/// game's model ("the object's numbers, else the match's",
+/// docs/games/h3/bipeds.md, "Which objects"). The fields are the `bipd`
+/// fields a registered step reads, under their names; the host reads them
+/// from the globals tag of the model's game ([`MovementTable::from_floats`]
+/// takes them in [`MovementTable::NAMES`]' order) and [`Self::applied_to`]
+/// lays them over the object's own record.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MovementTable {
+    pub jump_velocity: f32,
+    pub maximum_soft_landing_time: f32,
+    pub maximum_hard_landing_time: f32,
+    pub minimum_soft_landing_velocity: f32,
+    pub minimum_hard_landing_velocity: f32,
+    pub maximum_hard_landing_velocity: f32,
+    pub stun_duration: f32,
+    pub crouch_transition_velocity: f32,
+    pub downhill_velocity_scale: f32,
+    pub uphill_velocity_scale: f32,
+    pub negative_sine_downhill_falloff_angle: f32,
+    pub sine_uphill_falloff_angle: f32,
+    pub sine_uphill_cutoff_angle: f32,
+    pub ground_adhesion_velocity_scale: f32,
+    pub airborne_reaction_time_scale: f32,
+    pub gravity_scale: f32,
+}
+
+impl MovementTable {
+    /// The field names, in the order of the globals' block and of
+    /// [`Self::from_floats`].
+    pub const NAMES: [&'static str; 16] = [
+        "jump_velocity",
+        "maximum_soft_landing_time",
+        "maximum_hard_landing_time",
+        "minimum_soft_landing_velocity",
+        "minimum_hard_landing_velocity",
+        "maximum_hard_landing_velocity",
+        "stun_duration",
+        "crouch_transition_velocity",
+        "downhill_velocity_scale",
+        "uphill_velocity_scale",
+        "negative_sine_downhill_falloff_angle",
+        "sine_uphill_falloff_angle",
+        "sine_uphill_cutoff_angle",
+        "ground_adhesion_velocity_scale",
+        "airborne_reaction_time_scale",
+        "gravity_scale",
+    ];
+
+    /// The table of floats in [`Self::NAMES`]' order.
+    pub fn from_floats(f: [f32; 16]) -> Self {
+        MovementTable {
+            jump_velocity: f[0],
+            maximum_soft_landing_time: f[1],
+            maximum_hard_landing_time: f[2],
+            minimum_soft_landing_velocity: f[3],
+            minimum_hard_landing_velocity: f[4],
+            maximum_hard_landing_velocity: f[5],
+            stun_duration: f[6],
+            crouch_transition_velocity: f[7],
+            downhill_velocity_scale: f[8],
+            uphill_velocity_scale: f[9],
+            negative_sine_downhill_falloff_angle: f[10],
+            sine_uphill_falloff_angle: f[11],
+            sine_uphill_cutoff_angle: f[12],
+            ground_adhesion_velocity_scale: f[13],
+            airborne_reaction_time_scale: f[14],
+            gravity_scale: f[15],
+        }
+    }
+
+    /// `bipd` with the table's numbers over its own: the object keeps its
+    /// shape, its look and everything else it has, and moves by the match's
+    /// numbers.
+    pub fn applied_to(&self, bipd: &sim_tags::generated::Bipd) -> sim_tags::generated::Bipd {
+        let mut b = bipd.clone();
+        b.jump_velocity = self.jump_velocity;
+        b.maximum_soft_landing_time = self.maximum_soft_landing_time;
+        b.maximum_hard_landing_time = self.maximum_hard_landing_time;
+        b.minimum_soft_landing_velocity = self.minimum_soft_landing_velocity;
+        b.minimum_hard_landing_velocity = self.minimum_hard_landing_velocity;
+        b.maximum_hard_landing_velocity = self.maximum_hard_landing_velocity;
+        b.stun_duration = self.stun_duration;
+        b.crouch_transition_velocity = self.crouch_transition_velocity;
+        b.downhill_velocity_scale = self.downhill_velocity_scale;
+        b.uphill_velocity_scale = self.uphill_velocity_scale;
+        b.negative_sine_downhill_falloff_angle = self.negative_sine_downhill_falloff_angle;
+        b.sine_uphill_falloff_angle = self.sine_uphill_falloff_angle;
+        b.sine_uphill_cutoff_angle = self.sine_uphill_cutoff_angle;
+        b.ground_adhesion_velocity_scale = self.ground_adhesion_velocity_scale;
+        b.airborne_reaction_time_scale = self.airborne_reaction_time_scale;
+        b.gravity_scale = self.gravity_scale;
+        b
+    }
+}
+
 /// One contact point the move left on an object's rigid bodies, as the
 /// step reads it (Halo 3's `0x44`-byte contact points: `+0x20` the
 /// point's height, `+0x24..+0x2c` its normal).

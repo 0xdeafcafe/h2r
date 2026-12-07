@@ -142,6 +142,10 @@ pub async fn animation_root_motion<H: BipedHost + ?Sized>(host: &mut H, object: 
 pub struct Prepared {
     /// The `bipd` of the object's definition.
     pub bipd: Option<Arc<Bipd>>,
+    /// The numbers the step reads in place of the definition's: its own
+    /// record with the match's movement table laid over it, for a biped
+    /// lacking the model's data ([`crate::steps::MovementTable`]).
+    pub numbers: Option<Arc<Bipd>>,
     /// The pill the biped stands as, with its feet at the object's origin.
     pub pill: Option<Pill>,
     /// The contacts of the pill where it stands.
@@ -392,7 +396,7 @@ pub async fn prepare<H: BipedHost>(host: &mut H, object: u32) -> Option<Prepared
     // A biped standing on something that moves is carried with it: the step
     // adds the ground's velocity to the biped's.
     let ground_velocity = host.step_ground_velocity(object).await.filter(|v| *v != [0.0; 3]);
-    Some(Prepared { bipd, pill, contacts, root_motion, gravity, ground_velocity, info, traits })
+    Some(Prepared { bipd, numbers: None, pill, contacts, root_motion, gravity, ground_velocity, info, traits })
 }
 
 /// The object's [`Motion`]: what the step reads of the body.
@@ -551,7 +555,7 @@ impl<H: BipedHost> StepHost for StepView<'_, H> {
         self.after = Some(*motion);
     }
     fn biped(&mut self, _: u32) -> Option<Arc<Bipd>> {
-        self.prepared.bipd.clone()
+        self.prepared.numbers.clone().or_else(|| self.prepared.bipd.clone())
     }
     fn contacts(&mut self, _: u32) -> Option<Contacts> {
         self.prepared.contacts.clone()
@@ -596,8 +600,18 @@ pub fn take_stepped(object: u32) -> bool {
 /// One tick of `object` through the registered step of `model`; `true` when
 /// it ran (the object is moved and Halo 2's movement does not run), `false`
 /// when the step is unported (a named gap, logged) and Halo 2's runs.
-pub(crate) async fn run<H: BipedHost>(host: &mut H, steps: &MovementSteps, model: MovementModel, object: u32, datum: u32) -> bool {
-    let prepared = prepare(host, object).await;
+pub(crate) async fn run<H: BipedHost>(
+    host: &mut H,
+    steps: &MovementSteps,
+    model: MovementModel,
+    object: u32,
+    datum: u32,
+    table: Option<crate::steps::MovementTable>,
+) -> bool {
+    let mut prepared = prepare(host, object).await;
+    if let Some(p) = prepared.as_mut() {
+        p.numbers = table.zip(p.bipd.as_deref()).map(|(t, b)| Arc::new(t.applied_to(b)));
+    }
     let Some(prepared) = prepared else {
         // A host that runs no move gives the step no motion; the step names the gap.
         let ans = steps.step(model, Kind::Biped, object, &mut crate::steps::NoHost);
@@ -672,6 +686,20 @@ mod tests {
 
     fn near(a: f32, b: f32, eps: f32) {
         assert!((a - b).abs() <= eps, "{a} is not within {eps} of {b}");
+    }
+
+    #[test]
+    fn the_step_reads_the_matchs_numbers_over_the_objects_own_and_keeps_its_shape() {
+        use crate::steps::{MovementTable, StepHost};
+        let (mut f, o) = standing(0.0);
+        let own = bipd();
+        let table = MovementTable::from_floats([1.0; 16]);
+        let mut prepared = Prepared { bipd: Some(own.clone()), ..Prepared::default() };
+        assert_eq!(StepView::new(&mut f, &prepared).biped(o).unwrap().jump_velocity, own.jump_velocity, "its own, by default");
+        prepared.numbers = Some(Arc::new(table.applied_to(&own)));
+        let read = StepView::new(&mut f, &prepared).biped(o).unwrap();
+        assert_eq!((read.jump_velocity, read.gravity_scale, read.stun_duration), (1.0, 1.0, 1.0));
+        assert_eq!((read.radius, read.height_standing), (own.radius, own.height_standing), "the object's shape stays");
     }
 
     #[test]
@@ -1109,7 +1137,7 @@ mod tests {
         let (mut f, o) = standing(5.0);
         let mut steps = MovementSteps::default();
         steps.register(Arc::new(Walker));
-        assert!(block_on(run(&mut f, &steps, MovementModel::Halo3, o, 0x1234)));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo3, o, 0x1234, None)));
         let p = core(&f, o, ObjectCore::POSITION);
         near(p[1], 1.0 / 30.0, 1e-6);
         near(p[2], 5.0, 1e-6);
@@ -1150,7 +1178,7 @@ mod tests {
 
         let mut steps = MovementSteps::default();
         steps.register(Arc::new(Rider));
-        assert!(block_on(run(&mut f, &steps, MovementModel::Halo3, o, 0x1234)));
+        assert!(block_on(run(&mut f, &steps, MovementModel::Halo3, o, 0x1234, None)));
         let p = core(&f, o, ObjectCore::POSITION);
         near(p[0], 3.0 / 30.0, 1e-6);
         near(p[2], 5.0, 1e-6);

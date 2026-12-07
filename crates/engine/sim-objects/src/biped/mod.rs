@@ -281,6 +281,18 @@ pub trait BipedHost {
         None
     }
 
+    /// The movement table the loaded map's globals carry for the game whose
+    /// data `claims` accepts a tag's format for ([`crate::steps::MovementTable`]);
+    /// `None` when the map's globals carry none. Asked only for a biped whose
+    /// definition lacks the model's data, under a model other than Halo 2's.
+    fn step_match_movement(
+        &self,
+        claims: &dyn Fn(sim_tags::formats::TagFormat) -> bool,
+    ) -> Option<crate::steps::MovementTable> {
+        let _ = claims;
+        None
+    }
+
     /// The `bipd` record of `object`'s definition.
     fn step_biped(&mut self, object: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
         let _ = object;
@@ -424,6 +436,8 @@ pub(crate) mod fake {
         pub(crate) floor: Option<f32>,
         /// The `bipd` the fake answers a step.
         pub(crate) bipd: Option<std::sync::Arc<sim_tags::generated::Bipd>>,
+        /// The movement table the fake's Halo 3 globals carry.
+        pub(crate) match_table: Option<crate::steps::MovementTable>,
         /// The root motion and the gravity the fake answers a step.
         pub(crate) root: Option<[f32; 3]>,
         pub(crate) gravity: Option<f32>,
@@ -703,6 +717,12 @@ pub(crate) mod fake {
         }
         fn step_biped(&mut self, _: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
             self.bipd.clone()
+        }
+        fn step_match_movement(
+            &self,
+            claims: &dyn Fn(sim_tags::formats::TagFormat) -> bool,
+        ) -> Option<crate::steps::MovementTable> {
+            self.match_table.filter(|_| claims(sim_tags::formats::TagFormat::Halo3))
         }
         fn step_collides(&self) -> bool {
             self.floor.is_some()

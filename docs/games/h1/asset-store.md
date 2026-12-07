@@ -250,9 +250,8 @@ same image: the `LevelId` travels as a retail level's identity does
 | `game.sandbox.weapons` | the same: weapons, equipment, grenades and first-person arms | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.vehicles` | the same: vehicles | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.bipeds` | the same: player units, characters, falling damage, water sounds | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
-| `game.sandbox.gameplay` | the same: the health model (Halo 1's: no body regeneration, health packs, a health meter; Halo 2 and 3: shields with recharging health) | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
+| `game.sandbox.gameplay` | the same: whose movement, physics, damage and health rules run, for every unit (the sandbox's `movement` field follows it; Halo 1's health has no body regeneration, with health packs and a health meter; Halo 2 and 3: shields with recharging health) | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
 | `game.sandbox.campaign` | the same: the one sandbox a campaign level takes for every axis but gameplay | the level's next load, or the running level at once with [`sandbox.apply`](#applying-to-the-game-in-play) |
-| `game.physics` | `native` (default: each object its own game's physics), `halo2` (everything on Halo 2's update) | nothing reads it yet; `game_core::physics::halo1_allowed` holds it for the sim |
 
 The sandbox is the six axes (`vfs::level_map::Mix`); `game.sandbox` is the
 multiplayer preset over the first five (hud, weapons, vehicles, bipeds,
@@ -270,13 +269,13 @@ The rows are on the pregame pages (`game_core::h1_options`,
 
 | Page | Rows |
 |---|---|
-| a custom game's "Sandbox..." page, opened from its Game Setup list (`game_core::h1_options_row`) | Sandbox (preset, with Custom), Gameplay, HUD, Weapons, Vehicles, Bipeds, Physics, in that order |
+| a custom game's "Sandbox..." page, opened from its Game Setup list (`game_core::h1_options_row`) | Sandbox (preset, with Custom), Gameplay, HUD, Weapons, Vehicles, Bipeds, in that order |
 | the campaign's Skulls page | Sandbox (`game.sandbox.campaign`, no Custom: a mix is multiplayer only), then Gameplay |
 
 A on a row opens its select dialog. The lobby's "Sandbox: Other Game" line
 shows when any axis is not `native`.
 
-A Sandbox row (every row but Physics, on both pages) lists Native, Custom
+A Sandbox row (on both pages) lists Native, Custom
 and the sandboxes the set offers (`game_core::sandbox::offers`), and the
 choice held:
 
