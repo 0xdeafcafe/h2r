@@ -126,6 +126,7 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         add(id, title, "Engine", "", BarTarget::Action(action));
     }
     add("text", "Text", "Content", "", BarTarget::Action(Action::OpenText));
+    add("fonts", "Fonts", "Content", "", BarTarget::Action(Action::OpenFonts));
     add("new-cinematic", "New cinematic", "Cinematics", "", BarTarget::Action(Action::OpenCinematicDrafts { create: true }));
     add("cinematic-drafts", "Cinematic drafts", "Cinematics", "", BarTarget::Action(Action::OpenCinematicDrafts { create: false }));
     let front = app.front_doc();

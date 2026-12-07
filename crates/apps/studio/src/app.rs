@@ -72,6 +72,7 @@ pub mod script_edit;
 pub mod scripts;
 pub mod shared_refs;
 pub mod fx;
+pub mod font_edit;
 pub mod shader;
 pub mod shader_override;
 pub mod shell;
@@ -447,6 +448,8 @@ pub enum Action {
     SetTool(ToolKind),
     OpenEngineVr,
     OpenText,
+    /// The Font editor's bench (docs/apps/studio/fonts.md).
+    OpenFonts,
     PlaceMapTextAt([f32; 3]),
     OpenCinematicDrafts { create: bool },
     /// Show an editor's surface: the View menu's editors and a document
@@ -869,6 +872,8 @@ pub struct App {
     pub scripts: ScriptsTool,
     /// The Cinematics panel: the open map's cutscenes and camera points.
     pub cinematic_drafts: cinematic_drafts::Drafts,
+    /// The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
+    pub font_edit: font_edit::FontEdit,
     pub map_text: map_text::MapText,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
@@ -1068,6 +1073,7 @@ impl App {
             hud: HudTool::default(),
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
+            font_edit: font_edit::FontEdit::default(),
             map_text: map_text::MapText::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
@@ -1514,7 +1520,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenEngineVr | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1828,6 +1834,15 @@ impl App {
                 self.frame.peek = None;
                 self.frame.chain.open(frame::Link {
                     address: graph::Address::Other { kind: "text".into(), rest: "Text".into() },
+                    lens: "primary".into(),
+                    selection: None,
+                    scope: frame::Scope::Everywhere,
+                });
+            }
+            Action::OpenFonts => {
+                self.frame.peek = None;
+                self.frame.chain.open(frame::Link {
+                    address: graph::Address::Other { kind: "font".into(), rest: "Fonts".into() },
                     lens: "primary".into(),
                     selection: None,
                     scope: frame::Scope::Everywhere,

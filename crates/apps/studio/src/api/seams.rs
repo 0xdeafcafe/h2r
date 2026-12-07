@@ -175,6 +175,11 @@ pub fn register(api: &mut Api) {
     // The Encounters editor: a campaign level's squads, spawns, zones,
     // areas, firing positions and orders (docs/apps/studio/encounters.md).
     api.register(Box::new(super::encounters::Encounters));
+    // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
+    api.register(Box::new(super::fonts::Fonts));
+    // menu.read and menu.set: the main menu's screens as elements, edited
+    // through the UI Screens tool (docs/apps/studio/main-menu.md).
+    api.register(Box::new(super::menu::Menu));
     // strings.list: every unic string by name and language, searched.
     api.register(Box::new(super::strings::Strings));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.

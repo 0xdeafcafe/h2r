@@ -713,6 +713,11 @@ impl Studio {
                     ui.text("Text");
                     return;
                 }
+                if matches!(&l.address, Address::Other { kind, .. } if kind == "font") {
+                    let _title = ui.push_font(self.fonts.title);
+                    ui.text("Fonts");
+                    return;
+                }
                 if let Address::Tag { key, .. } = &l.address
                     && key.group.0 != *b"scnr"
                 {
@@ -1152,6 +1157,10 @@ impl Studio {
             (Address::Other { kind, .. }, _) if kind == "text" => {
                 let window = pinned(ui.window("Text###bench-text"), r, WindowFlags::empty());
                 window.build(|| self.text.draw(ui, app));
+            }
+            (Address::Other { kind, .. }, _) if kind == "font" => {
+                let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
+                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list));
             }
             (Address::Other { kind, rest }, _) if kind == "cine" && rest == "drafts" => {
                 let window = pinned(ui.window("Cinematic drafts###bench-cinematic-drafts"), r, WindowFlags::empty());
