@@ -1222,6 +1222,7 @@ fn a_section_with_weapons_out_of_order_or_a_bad_weapon_is_refused() {
         charged(a).write(&mut w);
         charged(b).write(&mut w);
         w.u32(0);
+        w.u32(0);
         w.finish()
     };
     assert!(s.decode(crate::store::VERSION, &body(4, 5)).is_ok());
