@@ -125,6 +125,7 @@ pub mod problems;
 pub mod reference;
 pub mod review;
 pub mod chat_session;
+pub mod rush_bin;
 pub mod jobs;
 pub mod light_bake;
 pub mod light_bake_auto;

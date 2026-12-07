@@ -156,6 +156,14 @@ pub(super) enum Outcome {
 
 /// The thread's work: the sign-ins, then the session.
 pub(super) fn check(run: &Runner, plan: &Plan) -> Outcome {
+    // `--bare` needs a recent Rush: say so, never pass the flag to an old one.
+    let version = match run(&plan.invocation(vec!["--version".into()])) {
+        Ok((ok, out)) => crate::app::rush_bin::check_output(&plan.rush, ok, &out),
+        Err(e) => Err(format!("{}: {e}", plan.rush.display())),
+    };
+    if let Err(e) = version {
+        return Outcome::Failed(e);
+    }
     let accounts = accounts(run, plan);
     if !accounts.any() {
         return Outcome::SignIn(accounts);
@@ -166,21 +174,18 @@ pub(super) fn check(run: &Runner, plan: &Plan) -> Outcome {
     }
 }
 
-/// The `rush` executable: on PATH, else where Homebrew, Cargo or a user
-/// install put it (a Studio opened from Finder has a short PATH).
+/// The `rush` executable, searched in `rush_bin::search_dirs` order: the
+/// one a shell on this Mac runs, not whichever install the app's PATH lists
+/// first (a Studio opened from Finder has a short PATH).
 pub(crate) fn find_rush() -> Result<PathBuf, String> {
     let name = format!("rush{}", std::env::consts::EXE_SUFFIX);
-    let mut dirs: Vec<PathBuf> =
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).collect();
-    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
-    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
-        dirs.push(home.join(".local/bin"));
-        dirs.push(home.join(".cargo/bin"));
-    }
-    dirs.into_iter()
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    crate::app::rush_bin::search_dirs(&path, home.as_deref())
+        .into_iter()
         .map(|d| d.join(&name))
         .find(|p| p.is_file())
-        .ok_or_else(|| "no rush on PATH, in /opt/homebrew/bin, /usr/local/bin, ~/.local/bin or ~/.cargo/bin".to_owned())
+        .ok_or_else(|| "no rush in /opt/homebrew/bin, ~/.local/bin, PATH, /usr/local/bin or ~/.cargo/bin".to_owned())
 }
 
 /// PATH with rush's folder first, so rush finds its agents as the shell would.
@@ -525,6 +530,9 @@ mod tests {
         let seen = log.clone();
         let run: Runner = Arc::new(move |inv: &Invocation| {
             seen.lock().unwrap().push(inv.args.clone());
+            if inv.args == ["--version"] {
+                return Ok((true, "rush 0.1.0-beta.41 (57b303767b01)".into()));
+            }
             Ok(match (inv.args[0].as_str(), inv.args[1].as_str()) {
                 ("spawn", "claude") => (true, format!("{{\"loggedIn\": {}}}", signed.claude)),
                 ("spawn", "codex") if signed.codex => (true, "Logged in using ChatGPT".into()),
@@ -538,6 +546,24 @@ mod tests {
 
     const BOTH: Accounts = Accounts { claude: true, codex: true };
 
+    fn version_args() -> Vec<String> {
+        vec!["--version".into()]
+    }
+
+    #[test]
+    fn chat_old_rush_is_refused_before_opening_with_its_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let seen = log.clone();
+        let run: Runner = Arc::new(move |inv: &Invocation| {
+            seen.lock().unwrap().push(inv.args.clone());
+            Ok((true, "rush 0.1.0-beta.30 (abc)".into()))
+        });
+        let Outcome::Failed(e) = check(&run, &plan(false, dir.path())) else { panic!("an old rush must fail") };
+        assert!(e.contains("0.1.0-beta.30") && e.contains("/opt/homebrew/bin/rush") && e.contains("brew upgrade rush"), "{e}");
+        assert_eq!(*log.lock().unwrap(), vec![version_args()]);
+    }
+
     fn statuses() -> Vec<Vec<String>> {
         Harness::ALL.iter().map(|h| h.status_args()).collect()
     }
@@ -547,7 +573,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (run, log) = recording(true, BOTH);
         assert_eq!(check(&run, &plan(false, dir.path())), Outcome::Ready(plan(false, dir.path()).view()));
-        let mut want = statuses();
+        let mut want = vec![version_args()];
+        want.extend(statuses());
         want.push(chat_session::info_args(ID));
         assert_eq!(*log.lock().unwrap(), want);
         assert!(!dir.path().join("chat/start.md").exists());
@@ -568,7 +595,8 @@ mod tests {
         let (run, log) = recording(true, Accounts { claude: false, codex: true });
         assert!(matches!(check(&run, &plan(true, dir.path())), Outcome::Ready(_)));
         let start = chat_session::start_args(ID, Path::new("/repo"), &p.session_env, Some(Harness::Codex), Some(&p.prompt));
-        let mut want = statuses();
+        let mut want = vec![version_args()];
+        want.extend(statuses());
         want.push(start);
         assert_eq!(*log.lock().unwrap(), want);
     }
@@ -578,7 +606,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (run, log) = recording(false, Accounts::default());
         assert_eq!(check(&run, &plan(true, dir.path())), Outcome::SignIn(Accounts::default()));
-        assert_eq!(*log.lock().unwrap(), statuses());
+        let mut want = vec![version_args()];
+        want.extend(statuses());
+        assert_eq!(*log.lock().unwrap(), want);
         // A sign-in button runs Rush's sign-in for that agent in the PTY.
         assert_eq!(
             plan(true, dir.path()).sign_in(Harness::Claude),
@@ -623,7 +653,7 @@ mod tests {
         assert!(!chat.is_open());
         assert!(chat.running().is_none());
         let runs = log.lock().unwrap();
-        assert_eq!(runs.len(), 4, "{runs:?}");
+        assert_eq!(runs.len(), 5, "{runs:?}");
         assert!(runs.iter().all(|args| !args.iter().any(|a| a == "stop")), "{runs:?}");
     }
 
