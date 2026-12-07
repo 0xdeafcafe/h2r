@@ -94,7 +94,7 @@ pub fn h3_damage_flags(cx: &Cx, definition: u32) -> u32 {
 pub fn damage_gap() {
     logging::gap!(
         (),
-        "a registered damage step runs on neutral numbers where the host reads none: the players' traits and the difficulty scales, the record's hit material and flags, the object's damage flags beyond Halo 2's, and the shield lock a depletion asks for (docs/games/h3/bipeds.md, \"The engine host\")"
+        "a registered damage step runs on neutral numbers where the host reads none: the players' traits and the difficulty scales, the record's hit flags (Halo 3's skip-table, no-kill and pass-through bits have no Halo 2 counterpart) and the object's damage flags beyond Halo 2's (docs/games/h3/bipeds.md, \"The engine host\")"
     );
 }
 
