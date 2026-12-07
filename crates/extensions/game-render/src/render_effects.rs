@@ -6,7 +6,7 @@
 //! first vertex, and the bitmap the game registered for it
 //! (`native_render::effect_bitmaps`). CPU only.
 
-use agent_proto::{RenderEffect, RenderEffectPlate, RenderEffects, RenderEffectsParams};
+use agent_proto_render::{RenderEffect, RenderEffectPlate, RenderEffects, RenderEffectsParams};
 use frame_scene::FrameScene;
 use frame_scene::effect::{BillboardPass, EffectItem, EffectMaterial};
 use native_render::ribbon_draw::{self, PLATE_BLEND, RIBBON_STRIDE};
@@ -16,7 +16,7 @@ const DEFAULT_LIMIT: usize = 100;
 
 /// Registers the source with the agent.
 pub fn install() {
-    agent::render::set_effects_source(source);
+    crate::render_agent::set_effects_source(source);
 }
 
 fn source(p: &RenderEffectsParams) -> Result<RenderEffects, String> {

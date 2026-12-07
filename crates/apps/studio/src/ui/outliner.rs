@@ -1,8 +1,119 @@
-//! The outliner's search and click rules, apart from drawing: what a
-//! filter matches and what a click with modifiers selects.
+//! The Scenario panel and the placement outliner shared with Find placements.
 use scenario_edit::{BlockKind, Scenario};
 
 pub(super) use crate::app::{commands::placement_matches as matches, tag_api::placement_label as label};
+
+use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, Ui};
+use crate::app::{Action, App};
+use crate::theme;
+use crate::viewport::Gpu;
+
+impl super::Studio {
+    /// The Scenario tab keeps the same scene selection and field transactions as the viewport.
+    pub(super) fn scenario_panel(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, actions: &mut Vec<Action>) {
+        let _compact = theme::density(ui, theme::Density::Compact);
+        if app.halo1_view().is_some() {
+            self.placement_picker(ui, app, actions, true);
+            if let Some(view) = app.halo1_view() && app.session.selected().is_some() {
+                theme::group_header(ui, "Properties");
+                self.halo1_inspector(ui, app, view);
+            }
+            return;
+        }
+        if let Some(c) = app.compare() {
+            super::compare_banner(ui, c);
+        }
+        if app.session.scenario().is_some() {
+            level_facts(ui, app);
+        }
+        let selected = app.session.selected().is_some() || app.session.selected_volume().is_some()
+            || app.session.selected_surface().is_some() || app.session.selected_nav().is_some();
+        if selected {
+            super::interact::panel(ui, super::interact::Panel::Fields);
+        }
+        self.placement_picker(ui, app, actions, true);
+        if selected {
+            theme::group_header(ui, "Properties");
+            super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
+        }
+        super::tool_options::placement_group(ui, app, &mut self.viewport);
+        super::modeling::section(ui, app, &mut self.modeling, gpu, &mut self.map_list, actions);
+    }
+}
+
+fn level_facts(ui: &Ui, app: &mut App) {
+    app.sync_cinematics();
+    let groups = app.bsp_groups();
+    let faces: usize = groups.iter().map(|g| g.faces()).sum();
+    let mut bounds = scenario_edit::geometry::Bounds::EMPTY;
+    for geom in app.bsp_geoms().iter().filter(|g| !g.is_empty()) {
+        bounds.add(geom.min);
+        bounds.add(geom.max);
+    }
+    let size = if !bounds.is_empty() {
+        let [x, y, z] = std::array::from_fn(|i| bounds.max[i] - bounds.min[i]);
+        format!("{x:.0} × {y:.0} × {z:.0} wu")
+    } else {
+        "Size unavailable".into()
+    };
+    let bsps = groups.len();
+    ui.text_disabled(format!("{size}   ·   {bsps} BSP{}   ·   {faces} faces", if bsps == 1 { "" } else { "s" }));
+    let count = |n: Option<usize>, noun: &str| match n {
+        Some(1) => format!("1 {noun}"),
+        Some(n) => format!("{n} {noun}s"),
+        None => format!("{noun}s unavailable"),
+    };
+    let scripts = app.scripts_loaded().ok().map(|l| l.entries.iter().filter(|e| e.kind != "global").count());
+    let cinematics = app.cinematics.rows.as_ref().and_then(|r| r.as_ref().ok()).map(Vec::len);
+    ui.text_disabled(format!("{}   ·   {}", count(scripts, "script"), count(cinematics, "cinematic")));
+}
+
+/// Fit short trees to their contents, and scroll long trees above Properties.
+pub(super) fn hierarchy_body(ui: &Ui, selected: bool, body: impl FnOnce()) {
+    let fraction = if selected { 0.32 } else { 0.72 };
+    let height = (ui.window_size()[1] * fraction).max(4.0 * theme::row_h());
+    super::controls::next_popup_size([0.0, 0.0], [f32::MAX, height]);
+    theme::content_height_pane(ui, "##placement-hierarchy", body);
+}
+
+pub(super) fn instance_table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
+    let height = ((count.min(6) + 1) as f32) * (ui.text_line_height() + 2.0 * ui.clone_style().cell_padding()[1]);
+    let table = ui.begin_table_with_sizing("##instances", 3, TableFlags::SCROLL_Y, [0.0, height], 0.0)?;
+    for (heading, width) in [
+        ("Name", TableColumnWidth::Stretch(1.3)),
+        ("Type", TableColumnWidth::Stretch(1.0)),
+        ("Team", TableColumnWidth::Fixed(ui.calc_text_size("Neutral")[0])),
+    ] {
+        ui.table_setup_column(heading, TableColumnFlags::NONE, Some(width));
+    }
+    ui.table_setup_scroll_freeze(0, 1);
+    ui.table_headers_row();
+    Some(table)
+}
+
+pub(super) fn instance_columns(scene: &Scenario, kind: BlockKind, index: usize) -> (String, String) {
+    use crate::app::kinds::{group_id, group_word};
+    let int = |name| scene.get(kind, index, name).ok().and_then(scenario_edit::Value::as_int);
+    let ty = match scene.object_tag(kind, index).filter(|r| !r.is_none()) {
+        Some(r) => scene.tag_name(r.id)
+            .and_then(crate::app::tag_api::path_leaf)
+            .or_else(|| group_word(r.group))
+            .map(str::to_owned)
+            .unwrap_or_else(|| group_id(r.group)),
+        None if kind == BlockKind::NetgameFlags => int("type").map(|v| {
+            scenario_edit::geometry::flag_type_name(v).map(str::to_owned).unwrap_or_else(|| format!("Flag {v}"))
+        }).unwrap_or_else(|| "—".into()),
+        None if kind == BlockKind::StartingLocations => int("player type")
+            .map_or_else(|| "—".into(), |v| v.to_string()),
+        None => "—".into(),
+    };
+    let team = match scene.block(kind).def.field("team").and_then(|_| int("team")) {
+        Some(8) => "Neutral".into(),
+        Some(raw) => raw.to_string(),
+        None => "—".into(),
+    };
+    (ty, team)
+}
 
 /// Named placements can also be found by the palette object they use.
 pub(super) fn placement_matches(query: &str, scene: &Scenario, kind: BlockKind, index: usize) -> bool {
@@ -81,6 +192,18 @@ pub fn click(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn objective_instances_show_the_maps_flag_type_and_team() {
+        let (_dir, session) = crate::play::testing::session("hierarchy-cells");
+        let s = session.scenario().unwrap();
+        assert_eq!(instance_columns(s, BlockKind::NetgameFlags, 0), ("Bomb spawn".into(), "1".into()));
+        let (ty, team) = instance_columns(s, BlockKind::Weapons, 0);
+        let tag = s.object_tag(BlockKind::Weapons, 0).unwrap();
+        assert_eq!(Some(ty.as_str()), s.tag_name(tag.id).and_then(crate::app::tag_api::path_leaf));
+        assert_eq!(team, "—");
+        assert_eq!(crate::app::tag_api::placement_name(s, BlockKind::Weapons, 0), Some("nm"));
+    }
 
     #[test]
     fn every_word_must_match_somewhere() {

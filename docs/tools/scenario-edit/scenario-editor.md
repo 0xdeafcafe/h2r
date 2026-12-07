@@ -335,7 +335,7 @@ from `tags::object` (editor.md, "What the viewport shows").
 
 ### Tool options
 
-The Level viewport carries Sapien's tool options. One set, held by the
+Open **Placement tool** in the **Scenario** tab beside the map, or **Options** on its toolbar. One set, held by the
 app (`App::tool_options`, `viewport/placing.rs`), is read by the pointer
 (`viewport/tools.rs`), the nudge keys (`ui/tool_options.rs`) and the
 `tool.*` methods ([agent API](../../apps/studio/agent-api/agent-api-methods.md)), and the Game panel's
@@ -350,7 +350,7 @@ picture places through the same code as the viewport.
 | Snap to markers | off | A new entry within 1 unit of a placement's marker goes onto it, over gravity |
 | Snap to normal | off | A new entry's pitch and roll tilt its up to the surface's normal; walls and ceilings leave it upright |
 | Random yaw, pitch, roll | off | A new entry is turned by chance: yaw a full circle, pitch and roll within 15 degrees; `seed` repeats a run |
-| Readout | on | The footer shows where the cursor meets the level, the camera and its speed |
+| Readout | on | The strip below the picture shows the unsnapped surface hit and camera in X/Y/Z order, fly speed, selection count and viewport width × height in physical pixels. A dash marks an unavailable hit or camera |
 
 | Keys | Move | With Shift |
 | --- | --- | --- |

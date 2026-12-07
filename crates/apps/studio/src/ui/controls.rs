@@ -249,6 +249,14 @@ pub fn tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     navigation(ui, text, id, selected, Kind::Tab)
 }
 
+/// A job in the level editor. Its blue underline follows the active job.
+pub(super) fn level_tab(ui: &Ui, text: &str, selected: bool) -> bool {
+    let label = format!("{text}###level-tab-{text}");
+    let clicked = theme::level_tab(ui, &label, selected);
+    record(Kind::Tab, &label);
+    clicked
+}
+
 /// A document in the open-documents strip. Its selected fill identifies the active editor.
 pub(super) fn document_tab(ui: &Ui, text: &str, id: &str, selected: bool) -> bool {
     let label = format!("{text}###{id}");
@@ -633,10 +641,11 @@ pub(super) fn named_tool(ui: &Ui, text: &str, id: &str, on: bool) -> bool {
 /// The windows whose every labelled widget must be one of the kinds: the
 /// global bar and its breadcrumbs, the document strip and its level menu,
 /// the Bench header and the drawer row.
-pub const CHROME: [&str; 4] = [
+pub const CHROME: [&str; 5] = [
     "##studio-bar",
     super::document_tabs::WINDOW,
     "##bench-head",
+    "##level-tabs",
     "##drawer-row",
 ];
 

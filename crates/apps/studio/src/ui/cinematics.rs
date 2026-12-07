@@ -158,39 +158,29 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
         .as_ref()
         .is_some_and(|s| s["state"] == "connected");
     let row = tool.row();
-    let disabled = ui.begin_disabled_with_cond(!paired || row.is_none());
-    if ui.button(format!("{} Play##cine-play", icon::RUN))
+    let narrow = ui.content_region_avail()[0] < 580.0;
+    let play_off = if row.is_none() {
+        Some("Select a cutscene to play")
+    } else {
+        (!paired).then_some("Start a game to play the cutscene")
+    };
+    if super::controls::action_off(ui, "Play", "cine-play", play_off)
         && let Some(r) = row
     {
         actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
     }
-    ui.set_item_tooltip(
-        "Run the script from its top in the paired game, on a thread of its own",
-    );
-    disabled.end();
-    if row.is_none() {
-        ui.same_line();
-        ui.text_disabled("Select a cutscene to enable Play");
-    } else if !paired {
-        ui.same_line();
-        ui.text_disabled("Start a game to enable Play");
-    }
     let mut request = None;
     if !paired {
-        if ui.button(format!("{} Start game##cine-start", icon::RUN)) {
+        ui.same_line();
+        if super::controls::action(ui, "Start game", "cine-start") {
             request = Some(GameRequest::Start);
         }
     }
     ui.same_line();
-    let disabled = ui.begin_disabled_with_cond(!paired);
-    if ui.button(format!("{} Stop##cine-stop", icon::CLOSE)) {
+    if super::controls::action_off(ui, "Stop", "cine-stop", (!paired).then_some("Connect a game to stop playback")) {
         actions.push(Action::Cinematic(CinematicAction::Stop));
     }
-    ui.set_item_tooltip(
-        "End the played scripts where they stand; the camera and letterbox stay",
-    );
-    disabled.end();
-    ui.same_line();
+    if !narrow { ui.same_line(); }
     let mut look = tool.look_through;
     let disabled = ui.begin_disabled_with_cond(!app.cinematic_can_look() && !look);
     if theme::checkbox(ui, &format!("{} Look through##cine-look", icon::EYE), &mut look) {
@@ -223,12 +213,11 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
     ui.set_item_tooltip(
         "Draw the camera points and the shown cutscene's camera path in the viewport",
     );
-    ui.same_line();
-    match (&tool.game, paired) {
-        (Some(Ok(line)), _) => ui.text_colored(theme::OK, line),
-        (Some(Err(line)), _) => ui.text_colored(theme::ERROR, line),
-        (None, true) => ui.text_disabled("plays in the paired game"),
-        (None, false) => ui.text_disabled("pair with a game to play it"),
+    if let Some(outcome) = &tool.game {
+        match outcome {
+            Ok(line) => ui.text_colored(theme::OK, line),
+            Err(line) => ui.text_colored(theme::ERROR, line),
+        }
     }
     if let Some(r) = row {
         let mut tick = tool.playhead as i32;
@@ -344,34 +333,25 @@ fn point(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
     theme::section(ui, format!("Camera point {}", p.name));
     let mut position = p.position;
     let mut degrees = p.orientation.map(f32::to_degrees);
-    let mut moved = false;
-    let mut turned = false;
-    for (k, axis) in ["x", "y", "z"].into_iter().enumerate() {
-        ui.set_next_item_width(110.0);
-        let mut v = position[k];
-        if ui.input_float(format!("{axis}##cine-pos-{k}"), &mut v)
-            && v.is_finite()
-            && v != position[k]
-        {
-            position[k] = v;
-            moved = true;
+    let axes = |label: &str, values: &mut [f32; 3], names: [&str; 3], speed: f32| {
+        ui.align_text_to_frame_padding();
+        ui.text_disabled(label);
+        let x = ui.cursor_pos()[0] + 68.0;
+        ui.same_line_with_pos(x);
+        let each = ((ui.content_region_avail()[0] - 12.0) / 3.0).max(1.0);
+        let mut changed = false;
+        for (i, (name, value)) in names.into_iter().zip(values.iter_mut()).enumerate() {
+            if i > 0 { ui.same_line_with_spacing(0.0, 6.0); }
+            ui.align_text_to_frame_padding();
+            ui.text_disabled(name);
+            ui.same_line_with_spacing(0.0, 2.0);
+            let width = (each - ui.calc_text_size(name)[0] - 2.0).max(1.0);
+            changed |= theme::number_f32(ui, &format!("##cine-{label}-{i}"), value, width, speed, 2);
         }
-        ui.same_line();
-    }
-    ui.text_disabled("world units");
-    for (k, axis) in ["yaw", "pitch", "roll"].into_iter().enumerate() {
-        ui.set_next_item_width(110.0);
-        let mut v = degrees[k];
-        if ui.input_float(format!("{axis}##cine-rot-{k}"), &mut v)
-            && v.is_finite()
-            && v != degrees[k]
-        {
-            degrees[k] = v;
-            turned = true;
-        }
-        ui.same_line();
-    }
-    ui.text_disabled("degrees");
+        changed && values.iter().all(|v| v.is_finite())
+    };
+    let moved = axes("Position", &mut position, ["X", "Y", "Z"], 0.05);
+    let turned = axes("Rotation °", &mut degrees, ["Y", "P", "R"], 1.0);
     if moved || turned {
         actions.push(Action::Cinematic(CinematicAction::PointSet {
             index,

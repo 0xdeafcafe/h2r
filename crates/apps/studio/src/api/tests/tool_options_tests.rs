@@ -268,17 +268,30 @@ fn random_yaw_turns_a_new_entry_and_repeats_from_a_seed() {
 }
 
 #[test]
-fn the_readout_is_the_pointer_the_camera_and_the_speed() {
+fn the_readout_follows_the_visible_picture_and_selection() {
     let t = Temp::new("tool-readout");
     let (mut api, mut app) = level(&t, flat(0.0));
     let r = call(&mut api, &mut app, m::TOOL_READOUT, Value::Null);
     assert_eq!(r["pointer"], Value::Null);
     assert!(near(vec3(&r["camera"]), app.session.camera().eye()));
     assert_eq!(r["speed"].as_f64().unwrap() as f32, app.fly_speed());
-    app.tool_options.pointer = Some([1.0, 2.0, 3.0]);
+    assert_eq!(r["viewport"], Value::Null);
+    assert_eq!(r["selected"], 0);
+    select_a_spawn(&mut app);
+    app.tool_options.shown = Some(crate::viewport::placing::ViewportSample {
+        pixels: [1280, 720],
+        eye: Some([10.0, 0.0, 4.0]),
+        hit: Some([1.0, 2.0, 3.0]),
+    });
     let r = call(&mut api, &mut app, m::TOOL_READOUT, Value::Null);
     assert_eq!(r["pointer"], json!([1.0, 2.0, 3.0]));
-    assert!(r["text"].as_str().unwrap().contains("pointer 1.0, 2.0, 3.0"), "{r}");
+    assert_eq!(r["camera"], json!([10.0, 0.0, 4.0]));
+    assert_eq!(r["viewport"], json!([1280, 720]));
+    assert_eq!(r["selected"], 1);
+    let text = r["text"].as_str().unwrap();
+    for field in ["Pointer 1.0, 2.0, 3.0", "Camera 10.0, 0.0, 4.0", "Speed", "1 selected", "1280×720 px"] {
+        assert!(text.contains(field), "{text}");
+    }
     call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"readout": false}));
     let r = call(&mut api, &mut app, m::TOOL_READOUT, Value::Null);
     assert_eq!(r["pointer"], Value::Null);

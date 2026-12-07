@@ -31,7 +31,6 @@ mod endpoint;
 pub mod expect;
 pub mod firefight;
 pub mod forge;
-pub mod frame_graph;
 pub mod game_load;
 pub mod goto;
 pub mod havok;
@@ -50,6 +49,7 @@ pub mod memory_serve;
 pub mod hot;
 pub mod picture;
 pub mod live;
+mod markers;
 mod load;
 mod pad;
 pub mod probe;
@@ -57,11 +57,6 @@ pub mod route;
 pub mod rules;
 pub mod raw;
 pub mod rebake;
-mod render;
-mod vr;
-mod vr_body;
-mod render_effects;
-mod render_flares;
 pub mod sim_arms;
 pub mod sim;
 pub mod state;
@@ -71,41 +66,11 @@ pub mod theater;
 pub mod guest_watch;
 pub mod trace;
 pub mod vr_headset;
-pub mod vr_record;
 pub use client::{CallError, Client, ConnectionShutdown};
 pub use endpoint::Endpoint;
 pub use load::{LaunchStep, LoadParams, LoadRecord, LoadSegment, Loads, SetsMs};
+pub use markers::{MarkerRow, MarkersParams};
 pub use pad::{AtTick, Now, PAD_BUTTONS, PadParams, PadStep};
-pub use vr_record::{
-    VrAimSample, VrAimSummary, VrRecordSaveParams, VrRecordStatus, VrRecordingInfo, VrRecordingsReply, VrReplayParams,
-    VrReplayReply, VrReplayStatus,
-};
-pub use vr::{
-    VrAimPoint, VrAngles, VrCaptureParams, VrCullCounts, VrCullEye, VrCullFrame, VrCullSnapshotParams,
-    VrCullSnapshotReply, VrCaptureReply, VrEye, VrEyeCamera, VrFrame, VrGates, VrGun, VrHand,
-    VrHandsReply, VrHandsSetParams, VrInstance, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigHand,
-    VrInteract, VrPickup, VrProjectionGeneration, VrProjectionReply, VrProjectionSetParams,
-    VrRigParams, VrRigReply, VrScaleReply, VrScaleSetParams, VR_STREAM_PORT, VrStreamDelayStats,
-    VrStreamMetricsParams, VrStreamMetricsReply, VrStreamMetricsWindow, VrStreamSizes, VrStreamStartParams, VrStreamStatus,
-    VrStageMs, VrStreamTiming,
-};
-pub use vr_body::{VrBodyLoad, VrBodyNode, VrBodyPart, VrBodyReply};
-pub use render_effects::{RenderEffect, RenderEffectPlate, RenderEffects, RenderEffectsParams};
-pub use render_flares::{FlareEntry, FlarePass, FlarePassEntry, FlareReflection, FlareSlot, RenderFlares, RenderFlaresParams};
-pub use render::{
-    CaptureCamera, CaptureLighting, CaptureOptions, CaptureReply, CaptureSource, CompareParams, CompareReply,
-    CurrentView, CurrentViewParams, DisplayRateStats, FlycamParams, FlycamReply, FlycamRequest, DrawRecord, EffectFlareStats, EffectParticleStats, EffectStats,
-    FRAME_STAGE_PREFIX, FRAME_STAGES_COUNTED, FrameCaptureParams, FrameParams, FrameRecord,
-    FrameReply, FrameTotals, HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, MarkerRow, MarkersParams, OpRecord, ParityParams,
-    ParityReply, PassRecord, RenderStats, SceneCarried, SceneCarriedCensus, SceneCensusActivation,
-    SceneCensusCheckpoint, SceneEntries, SceneEntryRecord, SceneLateRecord, SceneOpCounts,
-    RenderParticleSystem, RenderParticles, RenderParticlesParams, ParticleRange,
-    RenderSunTile, RenderSunTiles, RenderSunTilesParams, SunTileMesh,
-    RenderCensus, RenderCensusPage, RenderCensusParams, RenderCensusRow,
-    RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectParams, RenderObjectStage, PickHit, PickLight, PickPart, PickTransparent, RenderLightsMaskParams, RenderLightsMaskReply, RenderPick, RenderPickParams, RenderTargetParams, RenderTargetReply, RenderReflectionProbeParams, RenderReflectionProbeReply, ReflectionStats, ReflectionProbeStats, MarkedDrawStats, pick_kind, SceneParams, object_stage, SceneAtmosphere, ScenePostFunction, ScenePostRecord, SceneReadUse, SceneReply, SceneSideTarget, SceneTargetUse,
-    SceneUses, SceneViewRecord, SnapRecord, SpawnViewParams, TargetKindStats, UiStats, UploadStats, ViewParams, VrCullStats, ViewRequest, WaterStats,
-    frame_stage_counter, stalled_stages,
-};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -178,9 +143,6 @@ pub mod method {
     pub const WORLD_OBJECT: &str = "world.object";
     pub const PROFILE_COUNTERS: &str = "profile.counters";
     pub const PROFILE_CAPTURE: &str = "profile.capture";
-    /// GPU time per frame-graph stage and pass over a window
-    /// ([`crate::GpuProfileParams`], [`crate::GpuProfile`]).
-    pub const PROFILE_GPU: &str = "profile.gpu";
     pub const FEATURES: &str = "features.list";
     /// Level loads, BSP switches and stalls: how long, and what the frames
     /// in them read, uploaded and compiled ([`crate::LoadParams`]).
@@ -207,7 +169,6 @@ pub mod method {
         WORLD_OBJECT,
         PROFILE_COUNTERS,
         PROFILE_CAPTURE,
-        PROFILE_GPU,
         FEATURES,
         LOAD_TIMELINE,
         INPUT_LIST,
@@ -389,162 +350,19 @@ pub mod method {
     /// {<index or name>: number|null}}`, `{clear: true}`): the sim never
     /// reads them. Answers the table held (docs/apps/studio/benches.md, H3).
     pub const HUD_INPUTS_SET: &str = "hud.inputs.set";
-    /// Record the next whole frame's passes, draws and targets, or read
-    /// the last one recorded ([`crate::FrameParams`]).
-    pub const RENDER_FRAME: &str = "render.frame";
-    /// The render pipeline's counters: in-between frames and their hold
-    /// reasons, the frame-stats counters ([`crate::RenderStats`]).
-    pub const RENDER_STATS: &str = "render.stats";
-    /// Where the window drew the world marks on its last presents: the
-    /// frame kind, a made frame's blend fraction and camera shift, and the
-    /// first anchors' window pixels (no params; the first call arms it).
-    pub const RENDER_MARKS: &str = "render.marks";
     /// The game type markers the last present drew, and what the 256
     /// budget left out ([`crate::MarkersParams`]).
     pub const RENDER_MARKERS: &str = "render.markers";
-    /// Two PNG files compared pixel by pixel ([`crate::CompareParams`]).
-    pub const RENDER_COMPARE: &str = "render.compare";
-    /// The frame of a sim tick as a PNG ([`crate::FrameCaptureParams`]).
-    pub const RENDER_CAPTURE: &str = "render.capture";
-    /// Position the world camera at a loaded player starting location.
-    pub const RENDER_SPAWN_VIEW: &str = "render.spawn_view";
-    /// Position the world camera at an explicit eye and heading, or release
-    /// it ([`crate::ViewParams`]).
-    pub const RENDER_VIEW: &str = "render.view";
-    /// The pose of the view the game draws for a local player, in
-    /// `render.view`'s conventions ([`crate::CurrentViewParams`]).
-    pub const RENDER_VIEW_CURRENT: &str = "render.view.current";
-    /// Turn the local player's view into a free camera the player flies
-    /// with their own input, or give it back ([`crate::FlycamParams`]).
-    pub const RENDER_FLYCAM: &str = "render.flycam";
-    /// Turn the drawn camera by a view-only head-look offset, or recenter
-    /// it ([`crate::HeadParams`]).
-    pub const RENDER_HEAD: &str = "render.head";
-    /// The head-look offset a producer set, and the game views the last
-    /// scene turned by it ([`crate::HeadCurrent`]).
-    pub const RENDER_HEAD_CURRENT: &str = "render.head.current";
-    /// Stream a known test card through the eye encoder in place of the
-    /// eyes ([`crate::HeadTestcardParams`]).
-    pub const HEAD_TESTCARD: &str = "head.testcard";
-    /// The headset's hands and pad as the game holds them
-    /// ([`crate::VrHandsReply`]).
-    pub const VR_HANDS: &str = "vr.hands";
-    /// Inject hands and a pad as if the headset had posted them, or forget
-    /// them ([`crate::VrHandsSetParams`]).
-    pub const VR_HANDS_SET: &str = "vr.hands.set";
-    /// Post a whole headset sample: head, eyes, hands and pad
-    /// ([`crate::VrPoseSetParams`]).
-    pub const VR_POSE_SET: &str = "vr.pose.set";
-    /// The headset sample ring's state and the replay's ([`crate::VrRecordStatus`]).
-    pub const VR_RECORD_STATUS: &str = "vr.record.status";
-    /// Save the ring to a file ([`crate::VrRecordSaveParams`], [`crate::VrRecordingInfo`]).
-    pub const VR_RECORD_SAVE: &str = "vr.record.save";
-    /// The saved recordings ([`crate::VrRecordingsReply`]).
-    pub const VR_RECORDINGS: &str = "vr.recordings";
-    /// Feed a recording through the pose path ([`crate::VrReplayParams`], [`crate::VrReplayReply`]).
-    pub const VR_REPLAY: &str = "vr.replay";
-    /// Stop a replay and read its aim error ([`crate::VrReplayStatus`]).
-    pub const VR_REPLAY_STOP: &str = "vr.replay.stop";
-    /// The eye targets as a PNG ([`crate::VrCaptureParams`]).
-    pub const VR_CAPTURE: &str = "vr.capture";
-    /// What hand aim decided and how the eyes and gun were drawn
-    /// ([`crate::VrRigParams`], [`crate::VrRigReply`]).
-    pub const VR_RIG: &str = "vr.rig";
-    /// The VR own body as the newest first-person extract posed and drew
-    /// it ([`crate::VrBodyReply`]).
-    pub const VR_BODY: &str = "vr.body";
-    /// The ring of recent two-eye draws: pose, eyes, cull camera and counts
-    /// ([`crate::VrCullSnapshotParams`], [`crate::VrCullSnapshotReply`]).
-    pub const VR_CULL_SNAPSHOT: &str = "vr.cull_snapshot";
-    /// The VR world scale ([`crate::VrScaleReply`]).
-    pub const VR_SCALE: &str = "vr.scale";
-    /// Set the VR world scale, clamped to 0.5 to 2 ([`crate::VrScaleSetParams`]).
-    pub const VR_SCALE_SET: &str = "vr.scale.set";
     /// The grip table and what the newest extract drew (`vr_grip::VrGripState`).
     pub const VR_GRIP: &str = "vr.grip";
     /// Pin one weapon's grip contact while the game runs (`vr_grip::VrGripSetParams`).
     pub const VR_GRIP_SET: &str = "vr.grip.set";
     /// Drop the pinned grip (`vr_grip::VrGripResetParams`).
     pub const VR_GRIP_RESET: &str = "vr.grip.reset";
-    /// The VR tuning in force (`frame_types::vr_tuning::VrTuning` as JSON).
-    pub const VR_TUNING: &str = "vr.tuning";
-    /// Change the VR tuning while the game runs: `{tuning}` (fields left out
-    /// keep their defaults) or `{reset: true}`.
-    pub const VR_TUNING_SET: &str = "vr.tuning.set";
-    /// Open the running game's headset service and the stereo eyes, with no
-    /// restart ([`crate::VrStreamStartParams`], [`crate::VrStreamStatus`]).
-    pub const VR_STREAM_START: &str = "vr.stream.start";
-    /// The headset service's state ([`crate::VrStreamStatus`]).
-    pub const VR_STREAM_STATUS: &str = "vr.stream.status";
-    /// Recent completed pose-to-picture timing windows ([`crate::VrStreamMetricsParams`], [`crate::VrStreamMetricsReply`]).
-    pub const VR_STREAM_METRICS: &str = "vr.stream.metrics";
-    /// Close the headset service, release the headset's input and end its streams.
-    pub const VR_STREAM_STOP: &str = "vr.stream.stop";
-    pub const VR_PROJECTION: &str = "vr.projection";
-    pub const VR_PROJECTION_SET: &str = "vr.projection.set";
-    pub const VR_PROJECTION_RELOAD: &str = "vr.projection.reload";
-    pub const VR_PROJECTION_REVERT: &str = "vr.projection.revert";
-    /// Arm a sequence of headless display presents, including in-between frames.
-    pub const RENDER_CAPTURE_CLIP: &str = "render.capture_clip";
-    /// Read the number of display frames written by a clip capture.
-    pub const RENDER_CAPTURE_CLIP_STATUS: &str = "render.capture_clip.status";
-    /// The last sealed `FrameScene`'s counts ([`crate::SceneParams`]).
-    pub const RENDER_SCENE: &str = "render.scene";
-    /// The frame step's guest reads outside its `FrameWorld` snapshot, by
-    /// frame-ledger step and region ([`crate::RenderCensusParams`],
-    /// [`crate::RenderCensus`]).
-    pub const RENDER_CENSUS: &str = "render.census";
-    /// Why one object is or is not drawn in the last sealed frame, stage by
-    /// stage ([`crate::RenderObjectParams`], [`crate::RenderObject`]).
-    pub const RENDER_OBJECT: &str = "render.object";
-    /// The particle systems the native renderer holds in the last published
-    /// frame ([`crate::RenderParticlesParams`], [`crate::RenderParticles`]).
-    pub const RENDER_PARTICLES: &str = "render.particles";
-    /// The object-shadow tiles of the last frame: each tile's atlas rect,
-    /// caster, light and mesh bounds, optionally as PNGs
-    /// ([`crate::RenderSunTilesParams`], [`crate::RenderSunTiles`]).
-    pub const RENDER_SUN_TILES: &str = "render.sun_tiles";
     /// Where each loaded BSP's lightmaps come from (`bundle`, `stale` or
     /// `retail`, with why), its state hash, tier and bytes, and the bake
     /// queue (docs/extensions/agent/agent-api.md, "lighting").
     pub const LIGHTING_STATE: &str = "lighting.state";
-    /// The map's cloud layer: the layer in force, where it came from
-    /// (`package`, `level` or `none`), each link to a converted level's
-    /// own layer, and what did not read (docs/extensions/agent/agent-api-render.md,
-    /// "render.clouds").
-    pub const RENDER_CLOUDS: &str = "render.clouds";
-    /// What is under one point of the main view: structure and objects
-    /// along the camera's ray, nearest first ([`crate::RenderPickParams`],
-    /// [`crate::RenderPick`]).
-    pub const RENDER_PICK: &str = "render.pick";
-    /// The pixels one dynamic light touched in the next frame that walks,
-    /// as a PNG ([`crate::RenderLightsMaskParams`],
-    /// [`crate::RenderLightsMaskReply`]).
-    pub const RENDER_LIGHTS_MASK: &str = "render.lights.mask";
-    /// The lens flare array: each entry's lens, view, visibility byte, test
-    /// counts and what the view's last flare pass made of it
-    /// ([`crate::RenderFlaresParams`], [`crate::RenderFlares`]).
-    pub const RENDER_FLARES: &str = "render.flares";
-    /// The last sealed frame's contrail ribbons, effect quads, billboards
-    /// and weather plates, each with its material and first vertex
-    /// ([`crate::RenderEffectsParams`], [`crate::RenderEffects`]).
-    pub const RENDER_EFFECTS: &str = "render.effects";
-    /// One frame-graph target or engine texture of the next frame that
-    /// walks, written to a PNG ([`crate::RenderTargetParams`],
-    /// [`crate::RenderTargetReply`]).
-    pub const RENDER_TARGET: &str = "render.target";
-    /// A game view's live environment probe of the next frame that walks,
-    /// its faces as a cross PNG ([`crate::RenderReflectionProbeParams`],
-    /// [`crate::RenderReflectionProbeReply`]).
-    pub const RENDER_REFLECTION_PROBE: &str = "render.reflection_probe";
-    /// The native particle path's geometry refusals by named check, each
-    /// with the first refused draw's shape (no params).
-    pub const RENDER_PARTICLES_REFUSALS: &str = "render.particles.refusals";
-    /// Arm the in-process two-path comparison for one frame
-    /// ([`crate::ParityParams`]); a diagnostic, deleted with the D3D
-    /// backend.
-    pub const RENDER_PARITY: &str = "render.parity";
-    pub const COOP_LOOK: &str = "render.coop_look";
     /// Active mixer voices, bin gains and distance-dependent path parameters.
     pub const AUDIO_VOICES: &str = "audio.voices";
     /// Active guest listeners and their local-user mappings.
@@ -1555,184 +1373,6 @@ pub struct Capture {
     pub sampling: Option<Value>,
 }
 
-/// `profile.gpu`: GPU time per frame-graph stage over a window, by game
-/// ticks or wall time (one of them), from the renderer's timestamp
-/// queries (docs/extensions/agent/agent-api-render.md, "`profile.gpu`").
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GpuProfileParams {
-    /// Game ticks to time (1 to 36000).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ticks: Option<u64>,
-    /// Milliseconds to time (1 to 600000).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ms: Option<u64>,
-    /// A frame whose GPU span is longer than this is a spike (default 16.7).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub budget_ms: Option<f64>,
-    /// List at most this many spikes, worst first (default 10, at most 500).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub spikes: Option<usize>,
-    /// Each stage's passes too, by label.
-    #[serde(default)]
-    pub passes: bool,
-    /// Whose frames: the display's (default), private captures', or both.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub source: Option<GpuFrameSource>,
-}
-
-impl GpuProfileParams {
-    pub const MAX_TICKS: u64 = 36_000;
-    pub const MAX_MS: u64 = 600_000;
-    pub const DEFAULT_BUDGET_MS: f64 = 16.7;
-    pub const DEFAULT_SPIKES: usize = 10;
-    pub const MAX_SPIKES: usize = 500;
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum GpuFrameSource {
-    #[default]
-    Display,
-    Private,
-    All,
-}
-
-/// Microseconds over the frames of a window.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
-pub struct UsStats {
-    pub mean: f64,
-    pub p50: f64,
-    pub p95: f64,
-    pub p99: f64,
-    pub max: f64,
-}
-
-/// The adapter the renderer times on.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct GpuAdapter {
-    pub name: String,
-    pub backend: String,
-    /// `TIMESTAMP_QUERY`: a pass's first and last timestamp.
-    pub pass_timestamps: bool,
-    /// `TIMESTAMP_QUERY_INSIDE_ENCODERS`: timestamps between commands
-    /// (absent on Apple silicon: work outside passes is not timed there).
-    pub encoder_timestamps: bool,
-    pub period_ns: f32,
-}
-
-/// One stage's GPU time over the window.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct GpuStageRow {
-    pub view: u8,
-    pub slot: String,
-    pub stage: String,
-    /// Drawn under a mirrored view (a water reflection).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub mirrored: bool,
-    /// Frames it was measured in.
-    pub frames: usize,
-    /// Its own time (what it adds to the frame after the passes ahead of
-    /// it end) summed over the window and divided by every frame of the
-    /// window: what it costs a frame on average. Rows are sorted by it.
-    pub per_frame_us: f64,
-    /// `per_frame_us` as a percentage of the mean frame span.
-    pub share_pct: f64,
-    /// Its own time per frame it ran in (a stage that runs twice in a
-    /// frame sums).
-    pub us: UsStats,
-    /// Its first pass's start to its last pass's end per frame it ran in.
-    /// A tile GPU starts a pass's vertex work while the passes ahead of it
-    /// still run, so this overlaps other stages.
-    pub span_us: UsStats,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub passes: Vec<GpuPassRow>,
-}
-
-/// One pass label of a stage over the window.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct GpuPassRow {
-    pub label: String,
-    /// Passes with this label per frame the stage ran in.
-    pub count: f64,
-    /// Own time, as the stage's.
-    pub per_frame_us: f64,
-    /// Per frame it ran in, its passes' own time summed.
-    pub us: UsStats,
-    /// Start to end, summed over its passes, over every frame of the window.
-    pub span_per_frame_us: f64,
-}
-
-/// Work that was recorded but has no time, and why.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct GpuUnmeasured {
-    pub view: u8,
-    pub slot: String,
-    pub stage: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub mirrored: bool,
-    pub reason: String,
-    /// Frames it went untimed in.
-    pub frames: usize,
-}
-
-/// A frame whose GPU span went over the budget.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct GpuSpike {
-    /// The renderer's draw number.
-    pub frame: u64,
-    pub source: String,
-    pub gpu_us: f64,
-    pub covered_us: f64,
-    /// Its costliest stages, `view/slot/stage`, most time first.
-    pub top: Vec<GpuSpikePart>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct GpuSpikePart {
-    pub stage: String,
-    pub us: f64,
-}
-
-/// What a window's timed frames say.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct GpuProfileStats {
-    pub source: GpuFrameSource,
-    /// Timed frames of that source in the window.
-    pub frames: usize,
-    /// The frame's first timestamp to its last.
-    pub frame_gpu_us: UsStats,
-    /// Of the span, the time stamped passes account for (the stages' own
-    /// times summed), and the rest: work no pass stamped (copies, clears on
-    /// Metal) or the GPU idle, waiting for the next submit.
-    pub covered_us: UsStats,
-    pub uncovered_us: UsStats,
-    pub stages: Vec<GpuStageRow>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub unmeasured: Vec<GpuUnmeasured>,
-    pub budget_ms: f64,
-    pub over_budget: usize,
-    pub spikes: Vec<GpuSpike>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct GpuProfile {
-    pub at: At,
-    /// Game ticks the window spanned.
-    pub ticks: u64,
-    /// False when a window by ticks ran out of time (600 s) first.
-    pub complete: bool,
-    pub adapter: GpuAdapter,
-    /// Timed frames the history dropped before the agent read them, and
-    /// draws that went untimed because every query set was in flight.
-    pub dropped: u64,
-    pub skipped: u64,
-    #[serde(flatten)]
-    pub stats: GpuProfileStats,
-    /// Every frame's stages and passes as CSV rows.
-    pub csv: String,
-}
-
 // ---- input ----
 
 /// Controller ports (players) a pad step can name.
@@ -1906,63 +1546,6 @@ pub struct Breakable {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn gpu_profile_params_read_their_fields_and_refuse_unknown_ones() {
-        let p: GpuProfileParams =
-            serde_json::from_value(json!({"ticks": 900, "spikes": 20, "passes": true, "source": "all"})).unwrap();
-        assert_eq!((p.ticks, p.ms, p.spikes, p.passes, p.source), (Some(900), None, Some(20), true, Some(GpuFrameSource::All)));
-        let p: GpuProfileParams = serde_json::from_value(json!({"ms": 2000, "budget_ms": 8.3})).unwrap();
-        assert_eq!((p.ms, p.budget_ms, p.passes, p.source), (Some(2000), Some(8.3), false, None));
-        assert!(serde_json::from_value::<GpuProfileParams>(json!({"ticks": 1, "pass": true})).is_err());
-        assert!(serde_json::from_value::<GpuProfileParams>(json!({"source": "window"})).is_err());
-    }
-
-    #[test]
-    fn a_gpu_profile_flattens_its_stats_and_leaves_out_empty_rows() {
-        let row = GpuStageRow {
-            view: 0,
-            slot: "opaque".into(),
-            stage: "world".into(),
-            mirrored: false,
-            frames: 3,
-            per_frame_us: 900.0,
-            share_pct: 45.0,
-            us: UsStats { mean: 900.0, p50: 880.0, p95: 990.0, p99: 990.0, max: 990.0 },
-            span_us: UsStats { mean: 1200.0, p50: 1100.0, p95: 1300.0, p99: 1300.0, max: 1300.0 },
-            passes: Vec::new(),
-        };
-        let g = GpuProfile {
-            at: At {
-                tick: Some(5),
-                ticks: 5,
-                activation: 1,
-                map_ticks: 5,
-                present: 9,
-                map: None,
-                mode: None,
-                bsp: None,
-                phase: Phase::Gameplay,
-                paused: false,
-                boundary: Boundary::Tick,
-            },
-            ticks: 30,
-            complete: true,
-            adapter: GpuAdapter { name: "Apple M3".into(), backend: "Metal".into(), pass_timestamps: true, ..Default::default() },
-            dropped: 0,
-            skipped: 1,
-            stats: GpuProfileStats { frames: 3, stages: vec![row], budget_ms: 16.7, ..Default::default() },
-            csv: "/tmp/gpu.csv".into(),
-        };
-        let v = serde_json::to_value(&g).unwrap();
-        assert_eq!(v["frames"], 3);
-        assert_eq!(v["source"], "display");
-        assert_eq!(v["adapter"]["encoder_timestamps"], false);
-        assert!(v["stages"][0].get("mirrored").is_none() && v["stages"][0].get("passes").is_none());
-        assert!(v.get("unmeasured").is_none());
-        let back: GpuProfile = serde_json::from_value(v).unwrap();
-        assert_eq!(back, g);
-    }
 
     #[test]
     fn features_list_reads_the_plans_feature_lines_and_nothing_else() {

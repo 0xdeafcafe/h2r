@@ -493,7 +493,7 @@ impl PlayUi {
 
     /// **Start** and the mode it starts in: the picker's button opens a
     /// select dialog on top of the panel (`play::mode`).
-    fn mode_picker(&mut self, ui: &Ui, app: &mut App) {
+    pub(super) fn mode_picker(&mut self, ui: &Ui, app: &mut App) {
         let Some(document) = app.session.map_name().map(str::to_owned) else {
             return;
         };

@@ -104,6 +104,7 @@ pub mod graph;
 pub mod bench_share;
 pub mod crumbs;
 pub mod frame;
+pub mod level_tab;
 pub mod places;
 pub mod world;
 pub mod workspace;
@@ -209,6 +210,11 @@ pub enum SaveTarget {
 /// shortcuts do goes through [`App::dispatch`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
+    /// An editor embedded beside the level created or opened its own document.
+    /// Apply its ordinary dirty guard and add the document tab in the background.
+    InLevelPanel(Box<Action>),
+    /// Read HUDs from the actual open scenario, including an authored or packaged map.
+    HudOpenLevel,
     /// Open a disc image, a `.map` file or a folder of maps as the source.
     OpenSource(PathBuf),
     /// Open a map from the source's list.
@@ -629,6 +635,7 @@ impl Action {
         // Another map drops the open map's edits and its bitmaps' alike.
         let dirty_map = || dirty(ToolKind::Scenario).or_else(|| dirty(ToolKind::Textures));
         match self {
+            Action::InLevelPanel(action) => action.discards(app),
             Action::Quit | Action::RestartStudio => {
                 ToolKind::ALL.into_iter().find(|t| app.tool_dirty(*t))
             }
@@ -669,7 +676,7 @@ impl Action {
             Action::OpenHopper(_) | Action::NewHopper | Action::NewDefaultHopper => {
                 dirty(ToolKind::Playlists)
             }
-            Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
+            Action::HudOpenLevel | Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
             Action::CloseDoc(Doc::Map) => dirty_map(),
             // The script's text stays in the editor when its tab closes.
             // A variant with unsaved edits refuses to close (`App::close_doc`).
@@ -1425,9 +1432,13 @@ impl App {
         // Any action may write a package: the cached set is read again
         // (`app::package_set`).
         self.packages_changed();
-        self.run_action(action);
+        let docked = matches!(action, Action::InLevelPanel(_));
+        match action {
+            Action::InLevelPanel(inner) => self.run_action(*inner),
+            action => self.run_action(action),
+        }
         self.packages_changed();
-        self.sync_tabs();
+        self.sync_tool_tabs(!docked);
     }
 
     fn run_action(&mut self, action: Action) {
@@ -1778,6 +1789,7 @@ impl App {
                 Ok(files) => self.info(format!("wrote {} files to {}", files.len(), dir.display())),
                 Err(e) => self.error(format!("{e:#}")),
             },
+            Action::HudOpenLevel => self.hud_open_level(),
             Action::HudOpenMap(name) => self.hud_open_map(&name),
             Action::HudOpenPackage(key) => self.hud_open_package(&key),
             Action::HudPick(id) => {

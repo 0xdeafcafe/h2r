@@ -326,7 +326,7 @@ table needed no read). It adds `vouched`, the crossings the watch
 ## `render`: the frame and the pipeline
 
 `render.frame` and `render.stats` are host methods (types in
-`crates/extensions/agent-proto/src/render.rs`, logic in `crates/extensions/agent/src/render.rs`).
+`crates/extensions/agent-proto-render/src/render.rs`, logic in `crates/extensions/game-render/src/render_agent.rs`).
 
 ```sh
 h2 agent frame                     # the next whole frame: passes, totals
@@ -505,7 +505,7 @@ it. Each frame read back goes to the process's history, 256 frames
 timing for a window of game ticks (1 to 36000; it gives up after 600 s
 with `complete: false`) or milliseconds (1 to 600000), reads every frame
 the renderer times in it, disarms, and answers
-(`crates/extensions/agent/src/gpu.rs`, `summarise`; the game's source is
+(`crates/extensions/game-render/src/render_gpu_profile.rs`, `summarise`; the game's source is
 `game::render_probe::gpu`). One at a time. Without a native renderer, or
 on an adapter with no `TIMESTAMP_QUERY`, it answers `UNAVAILABLE`.
 
@@ -838,7 +838,7 @@ frame in wall time (30 s), replaces a `render.target` still waiting, and
 fails after 5 s when no frame walks. A view with no probe (Retail, a Halo
 2 level below Full or outside a campaign) fails with the reason. Types:
 `RenderReflectionProbeParams`, `RenderReflectionProbeReply` in
-`crates/extensions/agent-proto/src/render.rs`.
+`crates/extensions/agent-proto-render/src/render.rs`.
 
 ```sh
 h2 agent render.reflection_probe '{"view": 0}'
@@ -862,7 +862,7 @@ sets the clip's output dimensions. The writer takes one frame per tick,
 so `fps` above 30 is refused: display frames between scenes are not
 written to clip slots. PNG readback and encoding may slow capture.
 
-The state is in `crates/extensions/agent/src/render/clip.rs`.
+The state is in `crates/extensions/game-render/src/render_agent/clip.rs`.
 
 ### Picture feed: `render.picture`
 
@@ -940,7 +940,7 @@ h2 agent picture --frames 60               # no window: sizes, rate and ticks of
 
 The methods are answered on the executor (`crates/extensions/agent/src/exec/picture.rs`);
 the pictures, the worker, the scaling and the JPEG are in
-`crates/extensions/agent/src/render/picture.rs`; the wire types, the ring
+`crates/extensions/agent/src/picture.rs`; the wire types, the ring
 and the stream codec in `crates/extensions/agent-proto/src/picture.rs`.
 The window shell and a headless app host attach the frame source at
 `agent_proto::picture::hub` (`crates/apps/app/src/picture.rs`). The client

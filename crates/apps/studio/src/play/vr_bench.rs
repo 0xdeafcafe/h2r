@@ -19,7 +19,8 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use agent_proto::{RpcError, VrReplayParams, method};
+use agent_proto::RpcError;
+use agent_proto_vr::{VrReplayParams, method};
 use scenario_edit::geometry::Vec3;
 use serde_json::{Value, json};
 
@@ -472,7 +473,7 @@ impl Play {
             b.sets.clear();
             return;
         }
-        if !self.bench.mirror || !self.has_method(method::RENDER_VIEW) {
+        if !self.bench.mirror || !self.has_method(agent_proto_render::method::RENDER_VIEW) {
             return;
         }
         if self.bench.mirror_at.is_some_and(|t| now < t + MIRROR_EVERY) {
@@ -490,7 +491,7 @@ impl Play {
         }
         self.bench.mirror_sent = Some((pos, yaw));
         self.bench.mirror_at = Some(now);
-        self.call(method::RENDER_VIEW, mirror_pose(pos, yaw).params(), Purpose::Control("camera"));
+        self.call(agent_proto_render::method::RENDER_VIEW, mirror_pose(pos, yaw).params(), Purpose::Control("camera"));
     }
 
     /// One bench operation.
@@ -499,7 +500,7 @@ impl Play {
             BenchOp::Give(name) => self.bench_give(app, &name),
             BenchOp::Mirror(on) => {
                 if on {
-                    if let Some(why) = self.bench_blocked(method::RENDER_VIEW) {
+                    if let Some(why) = self.bench_blocked(agent_proto_render::method::RENDER_VIEW) {
                         return self.bench_fail(app, why);
                     }
                     self.bench.mirror = true;
@@ -509,8 +510,8 @@ impl Play {
                 } else {
                     self.bench.mirror = false;
                     self.bench.mirror_sent = None;
-                    if self.is_paired() && self.has_method(method::RENDER_VIEW) {
-                        self.call(method::RENDER_VIEW, json!({"reset": true}), Purpose::Control("camera"));
+                    if self.is_paired() && self.has_method(agent_proto_render::method::RENDER_VIEW) {
+                        self.call(agent_proto_render::method::RENDER_VIEW, json!({"reset": true}), Purpose::Control("camera"));
                     }
                     self.bench.say("Mirror camera off: the game's own view", false);
                 }

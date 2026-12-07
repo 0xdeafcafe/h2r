@@ -39,6 +39,7 @@ pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
     .union(WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS);
 
 pub(crate) mod brush_lens;
+mod level_panel;
 pub(crate) mod plan_lens;
 pub(crate) mod stage_lens;
 
@@ -152,7 +153,14 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     } else {
         // The class of what is in front sets the share, then the floors:
         // the Bench at least 360, Here at least 260 or none.
-        crate::app::bench_share::widths(main.size[0] - PANE_GAP, crate::app::bench_share::split(app).percent()).0
+        let total = main.size[0] - PANE_GAP;
+        let width = crate::app::bench_share::widths(total, crate::app::bench_share::split(app).percent()).0;
+        if level_panel::visible(app) {
+            // Keep the map next to its editor even on the narrow split.
+            width.max(crate::app::bench_share::HERE_MIN.min(total * 0.5))
+        } else {
+            width
+        }
     };
     let here_hidden = here_w <= 0.0 && !repository(app);
     let (here, divider, bench) = match (panels.browser_hidden || here_hidden, panels.editor_hidden) {
@@ -290,6 +298,7 @@ fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
         // cinematics, then the tag's own lenses.
         Address::Tag { key, .. } if key.group.0 == *b"scnr" => vec![
             ("primary", "Overview"),
+            ("playtest", "Playtest"),
             ("scripts", "Scripts"),
             ("cinematics", "Cinematics"),
             ("fields", "Fields"),
@@ -349,7 +358,7 @@ fn place_facts(reach: &str, origin: &str) -> Vec<String> {
 }
 
 /// The level's lenses at Here.
-const LEVEL_LENSES: [&str; 5] = ["Playtest", "Light", "Cinematics", "Scripts", "Live"];
+const LEVEL_LENSES: [&str; 6] = ["Overview", "Playtest", "Light", "Cinematics", "Scripts", "Live"];
 
 /// A chip pairs a coloured type glyph with a neutral name. Space peeks at its destination.
 pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
@@ -451,7 +460,11 @@ impl Studio {
             }
             if let Some(bench) = r.bench {
                 let _t = crate::perf::span("ui.bench");
-                self.bench(ui, app, gpu, bench, actions);
+                if level_panel::visible(app) {
+                    self.level_panel(ui, app, gpu, bench, actions);
+                } else {
+                    self.bench(ui, app, gpu, bench, actions);
+                }
             }
             // After the panes, so its hit area is on top of both.
             if let Some(divider) = r.divider {
@@ -627,9 +640,9 @@ impl Studio {
                     "Scenario",
                     &LEVEL_LENSES,
                     "level-lens",
-                    self.level_lens,
+                    app.frame.level_lens,
                 ) {
-                    self.level_lens = i;
+                    app.frame.level_lens = i;
                 }
             }
             Bench::Link(l) => {
@@ -932,7 +945,8 @@ impl Studio {
             {
                 self.place_window(ui, app, gpu, r, actions)
             }
-            Bench::Level => match LEVEL_LENSES[self.level_lens.min(LEVEL_LENSES.len() - 1)] {
+            Bench::Level => match LEVEL_LENSES[app.frame.level_lens.min(LEVEL_LENSES.len() - 1)] {
+                "Overview" => self.scenario_window(ui, app, gpu, r, actions),
                 "Playtest" => {
                     let window = pinned(ui.window(&self.keys.playtest), r, WindowFlags::empty());
                     window.build(|| super::playtest::draw(ui, app, &mut self.playtest_ui, actions));
@@ -1015,7 +1029,11 @@ impl Studio {
             {
                 self.place_window(ui, app, gpu, r, actions)
             }
-            (Address::Tag { key, .. }, "primary") if key.group.0 == *b"scnr" => self.scenario_window(ui, app, r, actions),
+            (Address::Tag { key, .. }, "primary") if key.group.0 == *b"scnr" => self.scenario_window(ui, app, gpu, r, actions),
+            (Address::Tag { key, .. }, "playtest") if key.group.0 == *b"scnr" => {
+                let window = pinned(ui.window(&self.keys.playtest), r, WindowFlags::empty());
+                window.build(|| super::playtest::draw(ui, app, &mut self.playtest_ui, actions));
+            }
             (Address::Tag { key, .. }, "scripts") if key.group.0 == *b"scnr" => self.scripts_bench(ui, app, r, actions),
             (Address::Tag { key, .. }, "cinematics") if key.group.0 == *b"scnr" => {
                 app.sync_cinematics();
@@ -1117,105 +1135,9 @@ impl Studio {
         }
     }
 
-    /// Scenario summary with shortcuts to placements, scripts, cinematics and BSPs.
-    fn scenario_window(&mut self, ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
-        use scenario_edit::BlockKind;
+    fn scenario_window(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let window = pinned(ui.window("Scenario###bench-scenario"), r, WindowFlags::empty());
-        window.build(|| {
-            let hint = "Select a placement in the viewport or open Find placements.";
-            // Read first: the rows below write to the app.
-            let Some(s) = app.session.scenario() else {
-                ui.text_disabled("The level's scenario is still reading");
-                return;
-            };
-            let count = |kind: BlockKind| s.blocks.iter().find(|b| b.def.kind == kind).map_or(0, |b| b.len());
-            let starts = count(BlockKind::StartingLocations);
-            let flags = count(BlockKind::NetgameFlags);
-            let equipment = count(BlockKind::NetgameEquipment);
-            let loadout = count(BlockKind::StartingEquipment);
-            let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-            let spawns = [
-                (starts, "start location", "start locations"),
-                (flags, "netgame flag", "netgame flags"),
-                (equipment, "netgame equipment", "netgame equipment"),
-                (loadout, "starting equipment", "starting equipment"),
-            ]
-            .iter()
-            .filter(|&&(n, ..)| n > 0)
-            .map(|&(n, one, many)| plural(n, one, many))
-            .collect::<Vec<_>>()
-            .join(", ");
-            let first_spawn = [BlockKind::StartingLocations, BlockKind::NetgameFlags, BlockKind::NetgameEquipment, BlockKind::StartingEquipment]
-                .into_iter()
-                .find(|k| count(*k) > 0);
-            app.sync_cinematics();
-            let scripts = app
-                .scripts_loaded()
-                .ok()
-                .map(|l| l.entries.iter().filter(|e| e.kind != "global").count());
-            let cinematics = match &app.cinematics.rows {
-                Some(Ok(rows)) => Some(rows.len()),
-                _ => None,
-            };
-            let groups = app.bsp_groups();
-            let geoms = app.bsp_geoms();
-            let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
-            for g in geoms.iter().filter(|g| !g.is_empty()) {
-                for k in 0..3 {
-                    lo[k] = lo[k].min(g.min[k]);
-                    hi[k] = hi[k].max(g.max[k]);
-                }
-            }
-            let size = (lo[0] <= hi[0]).then(|| [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]);
-
-            let mut open_lens = None;
-            // Facts are `theme::kv` rows: label `DIM`, value `TEXT` wrapped, the
-            // whole row hovering; no lines and no alternate fill.
-            let row = |ui: &Ui, id: &str, label: &str, value: &str, enabled: bool| -> bool {
-                let _off = ui.begin_disabled_with_cond(!enabled);
-                theme::kv_link(ui, &format!("scn-{id}"), label, value) && enabled
-            };
-            {
-                let none = "none placed";
-                if row(ui, "spawns", "Spawns and objectives", if spawns.is_empty() { none } else { &spawns }, first_spawn.is_some())
-                    && let Some(kind) = first_spawn
-                {
-                    actions.push(Action::Select(Some((kind, 0))));
-                }
-                let text = scripts.map_or("still reading".to_owned(), |n| plural(n, "script", "scripts"));
-                if row(ui, "scripts", "Scripts", &text, scripts.is_some()) {
-                    open_lens = Some("scripts");
-                }
-                let text = cinematics.map_or("still reading".to_owned(), |n| plural(n, "cinematic", "cinematics"));
-                if row(ui, "cinematics", "Cinematics", &text, cinematics.is_some()) {
-                    open_lens = Some("cinematics");
-                }
-                let text = size.map_or("not read yet".to_owned(), |d| format!("{:.0} x {:.0} x {:.0} units", d[0], d[1], d[2]));
-                if row(ui, "size", "Size", &text, size.is_some()) {
-                    actions.push(Action::FrameAll);
-                }
-                for (i, g) in groups.iter().enumerate() {
-                    let first = g.clusters.first().or(g.instances.first()).map(|a| a.target);
-                    let faces = geometry_edit::areas::faces_label(g.faces());
-                    if row(ui, &format!("bsp-{i}"), &g.label, &faces, first.is_some())
-                        && let Some(t) = first
-                    {
-                        actions.push(Action::Area(crate::app::bsp_areas::AreaAction::Select(Some(t))));
-                    }
-                }
-            }
-            ui.spacing();
-            {
-                let _dim = ui.push_style_color(StyleColor::Text, theme::DIM);
-                ui.text_wrapped(hint);
-            }
-            if let Some(lens) = open_lens
-                && let Some(c) = app.frame.chain.cursor
-                && let Some(link) = app.frame.chain.links.get_mut(c)
-            {
-                link.lens = lens.to_owned();
-            }
-        });
+        window.build(|| self.scenario_panel(ui, app, gpu, actions));
     }
 
     /// The Fields lens: the tag's every field, Today's field panel.
@@ -1522,7 +1444,7 @@ fn bring_width(ui: &Ui) -> f32 {
 
 pub(super) fn full_width_editor(app: &App) -> bool {
     match bench_of(app) {
-        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Variants | Surface::Playlists),
+        Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Variants | Surface::Playlists | Surface::Textures),
         Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr"),
         _ => false,
     }

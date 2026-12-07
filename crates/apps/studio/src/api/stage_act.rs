@@ -105,7 +105,7 @@ pub(super) fn camera(app: &mut App, p: &P) -> Reply {
     }
     let (name, view) = view_of(app, &bay, &spec)?;
     let mut game = super::stage::stage_game(app)?;
-    stage::Link::call(&mut game, agent_proto::method::RENDER_VIEW, view.params())
+    stage::Link::call(&mut game, agent_proto_render::method::RENDER_VIEW, view.params())
         .map_err(|e| err(code::FAILED, e))?;
     Ok(json!({"bay": bay, "camera": view.json(&name)}))
 }

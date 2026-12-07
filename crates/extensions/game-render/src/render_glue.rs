@@ -93,7 +93,7 @@ pub fn install_game(
     let _ = CAPTURES.set(Mutex::new(captures));
     // Whole-frame `render.capture`: the frame owner reads presents back
     // (crate::frame_writer).
-    agent::render::CAPTURE.set_writer();
+    crate::render_agent::CAPTURE.set_writer();
     // The render thread is a host service: its own thread natively, the
     // page's frame callback on wasm32 (`take_page_frames`).
     #[cfg(not(target_arch = "wasm32"))]

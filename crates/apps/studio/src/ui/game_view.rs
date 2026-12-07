@@ -100,12 +100,13 @@ impl GameViewUi {
             }
             let avail = ui.content_region_avail();
             let aspect = w as f32 / h as f32;
-            let info_height = ui.text_line_height_with_spacing();
+            let info_height = ui.text_line_height_with_spacing() + super::tool_options::footer_height(app);
             let wide = avail[0].min((avail[1] - info_height) * aspect).max(1.0);
             let size = [wide, wide / aspect];
             let mut origin = ui.cursor_screen_pos();
             origin[0] += (avail[0] - wide).max(0.0) * 0.5;
             ui.set_cursor_screen_pos(origin);
+            let comparison_pose = aligned.as_ref().map(|(_, camera)| *camera);
             if let Some((wipe, camera)) = aligned {
                 // Both textures have the frame's aspect; use one rectangle
                 // for both even when the dock area letterboxes the picture.
@@ -117,10 +118,26 @@ impl GameViewUi {
                 }
             } else {
                 ui.image(texture, size);
-                let hovered = ui.is_item_hovered();
-                if !play_input(ui, app, hovered, origin, size) {
-                    edit(ui, app, viewport, origin, size, hovered, stats.tick);
-                }
+            }
+            let hovered = ui.is_item_hovered();
+            let mouse = ui.io().mouse_pos();
+            let uv = if hovered {
+                [(mouse[0] - origin[0]) / size[0], (mouse[1] - origin[1]) / size[1]]
+            } else {
+                [0.5, 0.5]
+            };
+            let camera = comparison_pose.or_else(|| app.pairing.view.drawn().map(|p| p.camera(aspect)));
+            let pointer = camera.map(|camera| Pointer::at(camera, uv, aspect))
+                .or_else(|| sampled_pointer(app, stats.tick, uv, aspect).ok());
+            let scale = ui.io().display_framebuffer_scale();
+            app.tool_options.shown = Some(crate::viewport::placing::ViewportSample {
+                pixels: [(size[0] * scale[0]).round() as u32, (size[1] * scale[1]).round() as u32],
+                eye: pointer.map(|p| p.camera.eye()),
+                hit: pointer.filter(|_| hovered && app.tool_options.readout)
+                    .and_then(|p| app.session.surface_hit(&p.ray)),
+            });
+            if comparison_pose.is_none() && !play_input(ui, app, hovered, origin, size) {
+                edit(ui, app, viewport, origin, size, hovered, stats.tick);
             }
         } else if stats.frames == 0 {
             crate::ui::states::loading_step(ui, "Waiting for the game's first frame");

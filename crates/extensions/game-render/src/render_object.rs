@@ -3,8 +3,8 @@
 //! sealed frame, stage by stage. The guest's state is read now; the gather's
 //! verdicts are the sealed frame's page of `render_bridge::object_ledger`.
 
-use agent_proto::object_stage as stage;
-use agent_proto::{RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectStage};
+use agent_proto_render::object_stage as stage;
+use agent_proto_render::{RenderObject, RenderObjectGpu, RenderObjectGpuDraw, RenderObjectStage};
 use frame_scene::{FrameScene, ViewKey, ViewKind};
 use guest_layout::GuestMemory;
 use render_bridge::native_scene_lists::{ObjectFacts, SCENE_LIGHT_WORDS, object_facts};
@@ -16,7 +16,7 @@ use crate::render_object_shaders::ShaderFacts;
 
 /// Registers the source with the agent.
 pub fn install() {
-    agent::render::set_object_source(source);
+    crate::render_agent::set_object_source(source);
 }
 
 fn source(m: &mut dyn GuestMemory, handle: u32, view: Option<&str>) -> Result<RenderObject, String> {

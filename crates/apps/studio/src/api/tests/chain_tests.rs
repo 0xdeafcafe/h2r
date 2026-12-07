@@ -196,3 +196,40 @@ fn an_open_is_fresh_and_a_follow_dedupes_and_the_layout_says_who_set_it() {
     let g = call(&mut api, &mut app, m::CHAIN_GET, json!({}));
     assert_eq!((g["layout"]["here"].clone(), g["layout"]["here_by"].clone()), (json!(50), json!("kind")));
 }
+
+#[test]
+fn the_layout_selects_the_same_level_tab_as_the_window() {
+    use crate::app::level_tab::LevelTab;
+    let temp = GraphTemp::new("level-tabs");
+    for name in ["alpha.map", "beta.map"] {
+        std::fs::write(temp.path(name), crate::app::tag_tests::map()).unwrap();
+    }
+    let mut app = App::new();
+    app.set_data_root(temp.path("data"));
+    app.dispatch(Action::OpenSource(temp.path("")));
+    let mut api = crate::api::Api::new();
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Scenario"}))),
+        code::REFUSED,
+    );
+    app.dispatch(Action::SelectMap("alpha".into()));
+    for tab in LevelTab::ALL {
+        let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"level_tab": tab.label()}));
+        assert_eq!(v["level_tab"], tab.label());
+        assert_eq!(app.level_tab(), Some(tab));
+    }
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Sky"}))),
+        code::INVALID_PARAMS,
+    );
+    assert_eq!(
+        code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab":"Scenario", "drawer":"typo"}))),
+        code::INVALID_PARAMS,
+    );
+    assert_eq!(app.level_tab(), Some(LevelTab::Bsp));
+    app.dispatch(Action::SelectMap("beta".into()));
+    assert_eq!(app.level_tab(), Some(LevelTab::Scenario));
+    app.choose_level_tab(LevelTab::Bitmaps);
+    app.dispatch(Action::SelectMap("alpha".into()));
+    assert_eq!(app.level_tab(), Some(LevelTab::Bsp));
+}

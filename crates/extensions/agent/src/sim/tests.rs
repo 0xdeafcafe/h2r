@@ -1724,7 +1724,9 @@ fn sandbox_apply_builds_first_then_replays_the_options_with_the_slot_retired() {
     assert_eq!(calls.len(), 2);
     assert_eq!(*events.lock().unwrap(), ["build", "retire", "queue", "commit", "tick"]);
     h.agent.on_tick(&mut g);
-    let result = h.reply()["result"].clone();
+    let mut result = h.reply()["result"].clone();
+    // A deferred answer carries the game's `at`; the rest is the apply's.
+    result.as_object_mut().unwrap().remove("at");
     let activation = result["activation"].as_u64().unwrap();
     assert!(activation > 0);
     assert_eq!(

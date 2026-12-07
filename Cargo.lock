@@ -109,7 +109,6 @@ dependencies = [
  "logging",
  "map",
  "mem-watch",
- "png",
  "render-bridge",
  "runtime",
  "serde",
@@ -143,6 +142,24 @@ dependencies = [
  "socket2",
  "timeline",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "agent-proto-render"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "png",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "agent-proto-vr"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -1491,6 +1508,7 @@ version = "0.1.0"
 dependencies = [
  "agent",
  "agent-proto",
+ "agent-proto-render",
  "anyhow",
  "app",
  "bots",
@@ -1633,6 +1651,7 @@ name = "cmd-live"
 version = "0.1.0"
 dependencies = [
  "agent-proto",
+ "agent-proto-render",
  "anyhow",
  "assets",
  "boot",
@@ -3515,6 +3534,7 @@ dependencies = [
  "actor-net",
  "agent",
  "agent-proto",
+ "agent-proto-render",
  "anyhow",
  "audio",
  "background",
@@ -3747,6 +3767,7 @@ version = "0.1.0"
 dependencies = [
  "agent",
  "agent-proto",
+ "agent-proto-render",
  "anyhow",
  "assets",
  "background",
@@ -3775,6 +3796,7 @@ dependencies = [
  "input",
  "kernel",
  "level-packs",
+ "live-proto",
  "logging",
  "map",
  "mem-watch",
@@ -3784,11 +3806,13 @@ dependencies = [
  "rules",
  "runtime",
  "scene-extract",
+ "serde",
  "serde_json",
  "settings",
  "shaders",
  "sim-bridge",
  "sim-state",
+ "tag-defs-data",
  "tags",
  "tags-material",
  "timeline",
@@ -3943,12 +3967,15 @@ version = "0.1.0"
 dependencies = [
  "agent",
  "agent-proto",
+ "agent-proto-render",
+ "agent-proto-vr",
  "anyhow",
  "audio",
  "engine",
  "frame-scene",
  "frame-types",
  "game-core",
+ "game-render",
  "gfx",
  "guest-layout",
  "hooks",
@@ -4516,6 +4543,7 @@ name = "h2-lab"
 version = "0.1.0"
 dependencies = [
  "agent-proto",
+ "agent-proto-vr",
  "anyhow",
  "app",
  "bots",
@@ -10248,6 +10276,8 @@ dependencies = [
  "ab_glyph",
  "agent",
  "agent-proto",
+ "agent-proto-render",
+ "agent-proto-vr",
  "anim-edit",
  "anyhow",
  "app-icon",

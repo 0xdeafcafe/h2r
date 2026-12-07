@@ -5,11 +5,11 @@
 //! the agent's [`GraphRecording`], and it always publishes the walk's
 //! counters as `render.stats`' `display_frame`.
 
-use agent::compare::Rgba;
-use agent::render::private_graph::{DisplayEpoch, GraphRecording};
-use agent::render::DrawInfo;
-use agent_proto::{CaptureLighting, CaptureOptions};
-use agent_proto::frame_graph::{
+use agent_proto_render::compare::Rgba;
+use crate::render_agent::private_graph::{DisplayEpoch, GraphRecording};
+use crate::render_agent::DrawInfo;
+use agent_proto_render::{CaptureLighting, CaptureOptions};
+use agent_proto_render::frame_graph::{
     DisplayStats, FrameGraphStats, GpuTimes, GpuTimingStatus, StageGpuTime, VibeyPass, VibeyPassName, VibeyReport,
 };
 use gfx::timing::Timing;
@@ -285,7 +285,7 @@ mod tests {
         let walk = observe(41)(id, options);
         assert!(!walk.recording());
         walk.complete(&report, 9);
-        let shown = agent::render::private_graph::display_stats().unwrap();
+        let shown = crate::render_agent::private_graph::display_stats().unwrap();
         assert_eq!((shown.present, shown.tick, shown.backend_draws, shown.submits), (41, 7, 5, 2));
         assert_eq!(shown.lighting, CaptureLighting::Retail);
         // The report names every row the frame was drawn with.

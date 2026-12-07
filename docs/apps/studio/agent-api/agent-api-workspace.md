@@ -133,22 +133,27 @@ h2 studio node.reach '{"address":"tag:bitm:objects\\pixels"}'
 (else the open level's) applies. It does not move the chain.
 
 `chain.get` answers `{here, links, cursor, bench, can_back, can_forward,
-global, layout}`: `layout` is `{here, drawer}`, Here's share of the width
-(75, 50 or 20) and the open drawer tab or null; each link has its `chip`, `lens`, `selection` and `scope`; chips
+global, layout}`: `layout` includes the viewport share (`here`), its source
+(`here_by`), the drawer and the remembered editor tab for the open level (`level_tab`).
+With no level open, `level_tab` is null.
+
+Each link has its `chip`, `lens`, `selection` and `scope`; chips
 have no reach while the Index builds. `chain.open {address, follow?, lens?,
 selection?, scope?}` opens the address on a fresh chain, and with `follow`
 is one hop from the bench in front (`REFUSED` for an address not in the tree,
 `INVALID_PARAMS` for a lens the node lacks); `chain.back {to?}` moves back
 one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
 Here; `chain.forward` returns along the links a hop has not dropped.
-`chain.layout {here?, drawer?}` sets the divider (75, 50 or 20) and the
-drawer (`library`, `patches`, `problems`, `generate`, `console`, or `""`
-to close it) and answers `layout`.
+
+`chain.layout {here?, drawer?, level_tab?}` sets the viewport share (75, 50 or 20),
+opens or closes the drawer, or opens an editor beside the level preview.
+The tab labels are Scenario, Cinematics, Animations, HUD, Game types, Bitmaps,
+Models and BSP. A tab requires an open level. An empty drawer string closes the drawer.
 
 ```sh
 h2 studio chain.open '{"address":"tag:bitm:objects\\pixels","lens":"bytes"}'
 h2 studio chain.back '{}'
-h2 studio chain.layout '{"here":20,"drawer":"library"}'
+h2 studio chain.layout '{"level_tab":"Models","here":50}'
 h2 studio node.peek '{"address":"tag:weap:objects\\weapons\\rifle","from":"repository"}'
 ```
 

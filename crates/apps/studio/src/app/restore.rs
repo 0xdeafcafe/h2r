@@ -34,6 +34,7 @@ impl App {
             "package": self.opened_package,
             "tool": self.tool.title(),
             "split": self.bench_share.json(),
+            "level_tabs": self.frame.level_tabs.iter().map(|(key, tab)| (key.clone(), json!(tab.label()))).collect::<serde_json::Map<_, _>>(),
             "panels": self.frame.panels.map(PanelLayout::snapshot),
             "home": self.frame.home,
             "repository": self.frame.repository,
@@ -81,6 +82,9 @@ impl App {
             self.dispatch(Action::SetTool(tool));
         }
         self.bench_share = super::bench_share::BenchShare::from_json(&snap["split"]);
+        self.frame.level_tabs = snap["level_tabs"].as_object().into_iter().flatten()
+            .filter_map(|(key, label)| Some((key.clone(), super::level_tab::LevelTab::parse(label.as_str()?)?)))
+            .collect();
         self.frame.drawer = snap["drawer"].as_str().and_then(Drawer::parse);
         self.frame.panels = std::array::from_fn(|i| PanelLayout::restore(&snap["panels"][i]));
         self.frame.home = snap["home"].as_bool().unwrap_or_default();
@@ -162,6 +166,8 @@ mod tests {
         app.set_data_root(data.path().to_owned());
         app.dispatch(Action::SetTool(ToolKind::UiScreens));
         crate::app::bench_share::set_user(&mut app, Split::Narrow);
+        app.frame.level_tabs.insert("h2/ascension".into(), super::super::level_tab::LevelTab::Models);
+        app.frame.level_tabs.insert("h2/lockout".into(), super::super::level_tab::LevelTab::Hud);
         app.frame.drawer = Some(Drawer::Problems);
         app.frame.panels[1].browser_on_right = true;
         app.frame.panels[1].locked = true;
@@ -176,6 +182,7 @@ mod tests {
         assert_eq!(crate::app::bench_share::split(&next), Split::Narrow);
         assert_eq!(next.frame.drawer, Some(Drawer::Problems));
         assert_eq!(next.frame.panels, app.frame.panels);
+        assert_eq!(next.frame.level_tabs, app.frame.level_tabs);
         assert!(next.frame.home);
     }
 

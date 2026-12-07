@@ -3,13 +3,13 @@
 //! (`native_render::sun_tap`) as the agent's answer, and for `png` the
 //! atlas regions the next walking frame reads back.
 
-use agent::render::{SunTilePng, SunTilesSource};
-use agent_proto::{RenderSunTile, RenderSunTiles, SunTileMesh};
+use crate::render_agent::{SunTilePng, SunTilesSource};
+use agent_proto_render::{RenderSunTile, RenderSunTiles, SunTileMesh};
 use native_render::sun_tap::{self, MeshFacts, Snapshot, TileFacts};
 
 /// Registers the source with the agent.
 pub fn install() {
-    agent::render::set_sun_tiles_source(SunTilesSource { tiles, arm_png, take_png });
+    crate::render_agent::set_sun_tiles_source(SunTilesSource { tiles, arm_png, take_png });
 }
 
 fn tiles() -> Result<RenderSunTiles, String> {

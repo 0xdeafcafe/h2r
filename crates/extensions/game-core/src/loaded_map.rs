@@ -135,7 +135,7 @@ impl Feature for LoadedMap {
         // The recorder samples these existing host-side publications. A game
         // without an agent tick observer still publishes its loaded level.
         mem_watch::register_game_context(|| {
-            (kernel::level::last_map(), agent::render::HOSTED.last_tick())
+            (kernel::level::last_map(), crate::capture_hooks::last_tick())
         });
         // A read-only observer on the game-start point, like `hud`'s and
         // `health`'s; ordered after `hud`'s.
