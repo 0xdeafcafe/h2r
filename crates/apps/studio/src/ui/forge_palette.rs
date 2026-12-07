@@ -42,6 +42,10 @@ pub(crate) fn place_at_hit(app: &mut App, hit: Option<[f32; 3]>) {
     let result = match row["source"].as_str() {
         Some("prefab") => app.forge_prefab_place(name, at),
         Some("blockout") => app.forge_piece_place(name, at),
+        Some("marker") => {
+            let marker = row["marker"].as_str().unwrap_or("").to_owned();
+            return app.dispatch(Action::Forge(ForgeAction::PlaceMarker { marker, at }));
+        }
         _ => {
             let group = row["group"].as_str().unwrap_or("");
             let block = match group {

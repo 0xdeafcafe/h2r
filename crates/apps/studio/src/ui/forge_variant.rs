@@ -70,6 +70,147 @@ fn live(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     }
 }
 
+/// Forge mode's block: the budget readout, the variant file and what the
+/// mode does not offer, each with its reason
+/// (docs/apps/studio/studio-flow.md, "Forge mode").
+fn mode_block(ui: &Ui, app: &App, open: &crate::app::forge_variants::Open, actions: &mut Vec<Action>) {
+    use crate::app::forge_mode::{HIDDEN, budget};
+    ui.text(format!("{} Forge mode", icon::MAP));
+    ui.same_line();
+    ui.text_disabled("edits go into this variant, never the map");
+    let b = budget(&open.doc);
+    ui.text_disabled(b.line());
+    // What the game would refuse at: each block's room, from the map's own
+    // counts (`forge::budget_of`).
+    for (block, left) in app.forge_blocks() {
+        let (_, plural) = forge::noun(block);
+        ui.text_disabled(format!("  {plural}: {} left of {}", left.left, left.limit));
+    }
+    if let Some((block, index)) = app.session.selected() {
+        ui.separator();
+        let target = crate::app::forge_variants::target_text(forge_doc::Endpoint::base(block, index as u32));
+        ui.text(format!("Selected in the World: {} {index}", block.name()));
+        properties(ui, &open.doc, block, &target, actions);
+    }
+    if controls::ghost(ui, "Export\u{2026}", "forge-export") {
+        let name = format!("{}.{}", open.file, forge::files::variants::VARIANT_EXT);
+        let picked = rfd::FileDialog::new()
+            .set_title("Export the map variant")
+            .add_filter("Map variant", &[forge::files::variants::VARIANT_EXT])
+            .set_file_name(name)
+            .save_file();
+        if let Some(path) = picked {
+            actions.push(Action::Forge(ForgeAction::Export(path)));
+        }
+    }
+    ui.set_item_tooltip("Write the variant file to a path of your choice");
+    ui.text_disabled("Not offered in a map variant:");
+    for (area, why) in HIDDEN {
+        ui.text_disabled(format!("  {area}: {why}"));
+    }
+}
+
+/// The properties of an entry that has any, as chips and switches: a
+/// spawner's team, spare clips and place at start, a starting point's
+/// weight, an object's game types.
+pub(crate) fn properties(
+    ui: &Ui,
+    doc: &forge_doc::ForgeDoc,
+    block: forge_doc::BlockKind,
+    target: &str,
+    actions: &mut Vec<Action>,
+) {
+    use crate::app::forge_variants::{parse_target, props};
+    use forge_doc::{BlockKind, OBJECT_BLOCKS, Property, SpawnWeight, games::{ENGINES, GameSet}};
+    let Ok(end) = parse_target(target) else { return };
+    let now = props(doc, end);
+    let mut set = |property: Property| {
+        actions.push(Action::Forge(ForgeAction::SetProperty { target: target.to_owned(), property }));
+    };
+    // One row of chips: `none` clears, the rest set a value.
+    let chips = |ui: &Ui, title: &str, key: &str, options: &[String], current: Option<usize>| -> Option<Option<usize>> {
+        ui.text_disabled(title);
+        let mut picked = None;
+        for (i, text) in std::iter::once("None".to_owned()).chain(options.iter().cloned()).enumerate() {
+            ui.same_line();
+            let on = current.map_or(0, |c| c + 1) == i;
+            if controls::filter_chip(ui, None, &text, &format!("forge-prop-{key}-{target}-{i}"), on) && !on {
+                picked = Some(i.checked_sub(1));
+            }
+        }
+        picked
+    };
+    match block {
+        BlockKind::NetgameEquipment => {
+            let teams: Vec<String> = (0..forge_doc::PROPERTY_TEAMS).map(|t| (t + 1).to_string()).collect();
+            if let Some(p) = chips(ui, "Team", "team", &teams, now.team.map(usize::from)) {
+                set(Property::Team(p.map(|t| t as u8)));
+            }
+            let clips: Vec<String> = (0..=forge_doc::SPARE_CLIPS_MAX).map(|c| c.to_string()).collect();
+            if let Some(p) = chips(ui, "Spare clips", "clips", &clips, now.spare_clips.map(usize::from)) {
+                set(Property::SpareClips(p.map(|c| c as u8)));
+            }
+            if controls::switch(ui, "Placed at round start", &format!("forge-prop-start-{target}"), !now.held) {
+                set(Property::PlaceAtStart(if now.held { None } else { Some(false) }));
+            }
+        }
+        BlockKind::StartingLocations => {
+            let weights = vec!["Low".to_owned(), "High".to_owned()];
+            let current = now.weight.map(|w| usize::from(w == SpawnWeight::High));
+            if let Some(p) = chips(ui, "Spawn weight", "weight", &weights, current) {
+                set(Property::Weight(p.map(|i| if i == 0 { SpawnWeight::Low } else { SpawnWeight::High })));
+            }
+        }
+        b if OBJECT_BLOCKS.contains(&b) => {
+            ui.text_disabled("Game types");
+            let set_now = now.games.unwrap_or(GameSet::ALL);
+            for (index, name) in ENGINES {
+                ui.same_line();
+                let on = set_now.has(index);
+                if controls::filter_chip(ui, None, name, &format!("forge-prop-game-{target}-{index}"), on) {
+                    let mut engines = set_now.engines();
+                    if on {
+                        engines.retain(|e| *e != index);
+                    } else {
+                        engines.push(index);
+                    }
+                    let next = GameSet::of(&engines);
+                    if !next.is_empty() {
+                        set(Property::Games((next != GameSet::ALL).then_some(next)));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Turn an entry a step either way: a rotation of its own.
+fn turn(ui: &Ui, thing: &Thing, target: &str, actions: &mut Vec<Action>) {
+    use crate::app::forge_variants::rotation_field;
+    const STEP: f32 = std::f32::consts::PI / 12.0;
+    let (field, _) = rotation_field(thing.block);
+    let now = thing
+        .fields
+        .iter()
+        .find(|(name, _)| name == field)
+        .map(|(_, v)| match v {
+            FieldValue::Float(f) => [f.get(), 0.0, 0.0],
+            FieldValue::Vec3(v) => v.map(|f| f.get()),
+            _ => [0.0; 3],
+        })
+        .unwrap_or([0.0; 3]);
+    for (label, sign) in [("Turn left", -1.0), ("Turn right", 1.0)] {
+        if controls::ghost(ui, label, &format!("forge-turn-{sign}-{target}")) {
+            let mut ypr = now;
+            ypr[0] += sign * STEP;
+            actions.push(Action::Forge(ForgeAction::Rotate { target: target.to_owned(), ypr }));
+        }
+        ui.set_item_tooltip("Turn the entry by 15 degrees");
+        ui.same_line();
+    }
+}
+
 /// The window, when the front document is a Forge map variant.
 pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Action>) {
     if app.front_doc() != Some(Doc::Forge) || app.tool != app.doc_tool(Doc::Forge) {
@@ -108,6 +249,9 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                 crate::ui::states::failed(ui, "The variant was not changed", e);
             }
             live(ui, app, actions);
+            if app.forge_mode_on() {
+                mode_block(ui, app, open, actions);
+            }
             ui.separator();
             if rows.is_empty() {
                 ui.text_disabled("This variant places and edits nothing.");
@@ -177,6 +321,10 @@ pub fn window(ui: &Ui, app: &App, st: &mut ForgeVariantUi, actions: &mut Vec<Act
                 }
                 for note in &thing.notes {
                     ui.text_disabled(note);
+                }
+                if !thing.removed {
+                    properties(ui, &open.doc, thing.block, &target, actions);
+                    turn(ui, thing, &target, actions);
                 }
                 if !thing.removed && controls::ghost(ui, "Delete", &format!("forge-delete-{target}")) {
                     actions.push(Action::Forge(ForgeAction::Delete { target: target.clone() }));

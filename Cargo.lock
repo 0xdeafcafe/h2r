@@ -10470,6 +10470,7 @@ dependencies = [
  "firefight-kit",
  "font",
  "forge",
+ "forge-build",
  "forge-doc",
  "forge-shapes",
  "frame-types",
