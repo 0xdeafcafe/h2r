@@ -159,6 +159,7 @@ fn source() -> VehicleSource {
         markers: names(&["fx_headlight", "driver"]),
         graph_modes: Vec::new(),
         engine_sounds: Vec::new(),
+        foot: None,
         functions: Vec::new(),
         overlay_functions: Vec::new(),
     }
@@ -1073,4 +1074,19 @@ fn the_ghost_boosts_on_halo_3_s_numbers() {
     assert_eq!(float(&r, "boost_fall_power"), 0.1);
     assert_eq!(float(&r, "boost_recovery_time"), 5.0);
     assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
+}
+
+/// A converted `foot` replaces the template's material effects.
+#[test]
+fn a_vehicle_takes_its_converted_material_effects() {
+    let mut src = source();
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let foot = k(b"foot", "halo3\\globals\\mongoose_foot");
+    src.foot = Some(foot.clone());
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    match r.at("unit.obje.material_effects") {
+        Some(Val::Ref { target: Target::Key(x), .. }) => assert_eq!(*x, foot),
+        v => panic!("material effects {v:?}"),
+    }
 }

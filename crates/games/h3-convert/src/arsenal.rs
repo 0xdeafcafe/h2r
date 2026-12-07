@@ -991,6 +991,96 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(out)
     }
 
+    /// The Halo 3 `foot` `id` as a Halo 2 `foot`, written once at its Halo
+    /// 3 path: its key, or `None` when it names nothing Halo 2 plays
+    /// (named under `owner`). Each kind (element of `effects`: the
+    /// footstep, landing and so on, in Halo 3's order) is the Halo 2 kind of
+    /// the same index; its `sounds` and `effects` entries are by Halo 2
+    /// global material, a `snd!` a sound entry (stored through the import's
+    /// sink) and an `effe` an effect entry with its secondary. A material
+    /// with no Halo 2 name, a tag of another group and a sound or effect
+    /// that does not convert are named losses; `old_materials` (a
+    /// predecessor layout) is not read.
+    fn foot(&mut self, owner: &TagKey, id: H3Id) -> Result<Option<TagKey>> {
+        let h3 = self.key(id)?;
+        let key = TagKey::new(FourCC(*b"foot"), h3.path.clone());
+        if self.done.contains(&key) {
+            return Ok(Some(key));
+        }
+        let tag = self.set.main.read_typed(id)?;
+        let d = def(b"foot");
+        let kd = child(d, "effects");
+        let (sd, ed) = (child(kd, "sounds"), child(kd, "effects"));
+        let mut refs = Refs::new();
+        let mut kinds = Vec::new();
+        let mut kept = 0usize;
+        let mut dropped = Vec::new();
+        for (kind, k3) in tag.root.block("effects").unwrap_or_default().iter().enumerate() {
+            let mut sounds = Vec::new();
+            let mut effects = Vec::new();
+            for list in ["sounds", "effects"] {
+                for e in k3.block(list).unwrap_or_default() {
+                    let sid = int(e, "global_material_name")? as u32;
+                    let name = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") }.to_owned();
+                    let label = format!("kind {kind} {}", if name.is_empty() { "default" } else { &name });
+                    let Some(index) = crate::materials::index(&name, self.halo2) else {
+                        dropped.push(format!("{label} (no Halo 2 global material)"));
+                        continue;
+                    };
+                    let material = self.halo2[index as usize].clone();
+                    let Some(r) = e.tag_ref("tag").filter(|r| !r.datum.is_none()).copied() else { continue };
+                    match r.group.to_string().as_str() {
+                        "snd!" => match self.sound(r.datum) {
+                            Ok(sk) => {
+                                let mut x = defs::default_record(sd);
+                                set(&mut x, "sound", Val::tag(FourCC(*b"snd!"), refs.id(&sk)))?;
+                                set(&mut x, "material", Val::text(&material))?;
+                                put(&mut x, "material_index", Num::Int(i64::from(index)))?;
+                                sounds.push(x);
+                            }
+                            Err(why) => dropped.push(format!("{label} (its sound is not stored: {why})")),
+                        },
+                        "effe" => match self.effect(r.datum) {
+                            Ok(Some(ek)) => {
+                                let mut x = defs::default_record(ed);
+                                set(&mut x, "effect", Val::tag(FourCC(*b"effe"), refs.id(&ek)))?;
+                                let second = e.tag_ref("secondary_tag").filter(|r| !r.datum.is_none() && r.group.to_string() == "effe").copied();
+                                if let Some(r2) = second
+                                    && let Ok(Some(k2)) = self.effect(r2.datum)
+                                {
+                                    set(&mut x, "secondary_effect", Val::tag(FourCC(*b"effe"), refs.id(&k2)))?;
+                                }
+                                set(&mut x, "material", Val::text(&material))?;
+                                put(&mut x, "material_index", Num::Int(i64::from(index)))?;
+                                effects.push(x);
+                            }
+                            Ok(None) => dropped.push(format!("{label} (no part Halo 2 plays)")),
+                            Err(err) => dropped.push(format!("{label} (did not convert: {err})")),
+                        },
+                        g => dropped.push(format!("{label} (names a {g})")),
+                    }
+                }
+            }
+            kept += sounds.len() + effects.len();
+            let mut k = defs::default_record(kd);
+            set(&mut k, "sounds", Val::Block(sounds))?;
+            set(&mut k, "effects", Val::Block(effects))?;
+            kinds.push(k);
+        }
+        if !dropped.is_empty() {
+            self.loss(owner, format!("material effects left out of {}: {}", h3.path, dropped.join(", ")));
+        }
+        if kept == 0 {
+            self.loss(owner, format!("{}: no sound or effect Halo 2 plays: not written; Halo 2's stand", h3.path));
+            return Ok(None);
+        }
+        let mut r = defs::default_record(d);
+        set(&mut r, "effects", Val::Block(kinds))?;
+        let root = built(d, &r)?;
+        self.push(Out { key: key.clone(), root, raw: Vec::new(), refs });
+        Ok(Some(key))
+    }
+
     /// The Halo 2 value of a slot that names an effect or a sound: Halo 3
     /// slot `name` of `s`, an `effe` converted ([`Cx::effect`]) or a `snd!`
     /// stored ([`Cx::sound`]); `None` (the slot keeps its empty default)
@@ -1907,6 +1997,13 @@ pub fn convert_refs<R: Read + Seek>(
                 Ok(k) => Some(k),
                 Err(e) => {
                     cx.loss(owner, format!("{named}: the damage effect did not convert: {e}"));
+                    None
+                }
+            },
+            "foot" => match cx.foot(owner, id) {
+                Ok(k) => k,
+                Err(e) => {
+                    cx.loss(owner, format!("{named}: the material effects did not convert: {e}"));
                     None
                 }
             },

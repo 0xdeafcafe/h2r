@@ -878,3 +878,31 @@ fn disc_guardian_weapons_carry_their_world_graph() {
         assert!(lost.is_empty(), "{leaf}: {lost:?}");
     }
 }
+
+/// The Halo 2 `foot` kinds, sound entries and effect entries take the
+/// fields [`Cx::foot`] writes, and the tag builds: a sound and an effect by
+/// material, with the effect's secondary.
+#[test]
+fn a_halo_2_foot_takes_sounds_and_effects_by_material() {
+    let d = h2(b"foot");
+    let kd = child(d, "effects");
+    let (sd, ed) = (child(kd, "sounds"), child(kd, "effects"));
+    let mut refs = Refs::new();
+    let snd = TagKey::new(FourCC(*b"snd!"), "halo3\\sound\\step");
+    let fx = TagKey::new(FourCC(*b"effe"), "halo3\\fx\\dust");
+    let mut s = defs::default_record(sd);
+    set(&mut s, "sound", Val::tag(FourCC(*b"snd!"), refs.id(&snd))).unwrap();
+    set(&mut s, "material", Val::text("dirt")).unwrap();
+    put(&mut s, "material_index", Num::Int(7)).unwrap();
+    let mut e = defs::default_record(ed);
+    set(&mut e, "effect", Val::tag(FourCC(*b"effe"), refs.id(&fx))).unwrap();
+    set(&mut e, "secondary_effect", Val::tag(FourCC(*b"effe"), refs.id(&fx))).unwrap();
+    set(&mut e, "material", Val::text("dirt")).unwrap();
+    put(&mut e, "material_index", Num::Int(7)).unwrap();
+    let mut k = defs::default_record(kd);
+    set(&mut k, "sounds", Val::Block(vec![s])).unwrap();
+    set(&mut k, "effects", Val::Block(vec![e])).unwrap();
+    let mut r = defs::default_record(d);
+    set(&mut r, "effects", Val::Block(vec![k])).unwrap();
+    built(d, &r).unwrap();
+}

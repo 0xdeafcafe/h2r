@@ -390,6 +390,10 @@ A run that steps input and reads the object per tick is wanted again
 (Halo 1 parity has the same need), so slice 11 adds `probe.move` to the
 agent API: a control series in, the trajectory and ground state out.
 
+### Footsteps and landings
+
+The Spartan's and the Elite's `material_effects` (`foot`) convert as a Halo 2 `foot` (`arsenal::Cx::foot`, through `convert_refs`; `characters::convert_player_with` takes the sound sink) and the `bipd` names it in `unit.obje.material_effects` in place of the template's (`BipedSource.foot`, `characters::spartan_biped`). Each element of Halo 3's `effects` (a kind: footstep, landing and so on) becomes the Halo 2 kind of the same index; its `sounds` entries (a `snd!`, stored through `ItemSounds`) and `effects` entries (an `effe`, with its secondary) are written by Halo 2 global material, name and index. The kinds are matched by index: Halo 2's are 0 walk, 1 run, 3 shuffle, 4 jump, and Halo 3's order is assumed the same, so a Halo 3 kind Halo 2's code never asks for is silent. A material with no Halo 2 name, a sound that is not stored, an effect with no part Halo 2 plays and a tag of another group are named losses; a `foot` with nothing Halo 2 plays is not written and the template's stand.
+
 ## Rules and limits
 
 - Under `movement: halo3`, a biped with Halo 3's data never runs Halo 2's
