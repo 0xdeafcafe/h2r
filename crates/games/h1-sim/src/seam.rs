@@ -254,7 +254,7 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
     let (mut h1o, read) = h1(host).ok_or(NO_STORE)?.take(object).ok_or(NO_ENTRY)?;
     let mut frame = crate::host::frame(&m);
     frame.local_seed = h1(host).ok_or(NO_STORE)?.seed;
-    let mut live = crate::host::Live::default();
+    let mut live = crate::host::Live { melee: m.melee, ..crate::host::Live::default() };
 
     let mut answer = None;
     let mut errors = Vec::new();
@@ -292,7 +292,7 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
         host.note_gap(why);
     }
     let state = state.ok_or(biped::NO_FRAME)?;
-    host.set_motion(object, &crate::host::motion(&frame, &state, &m));
+    host.set_motion(object, &crate::host::motion(&frame, &state, &m, live.timing));
     // What the stages asked of the host's own systems, in order.
     for request in live.actions.drain(..).filter_map(crate::host::Action::request) {
         host.request(object, request);

@@ -9,7 +9,8 @@
 //! `+28`. The crouch height: when it answers, the root velocity less the
 //! height on its `z`, set back (`b7740`), clamped (`1c4b00`), and above a
 //! squared speed `[45dbdc]` the biped settles (`b9b90`) and wakes (`b7360`,
-//! `bba20`). The unit's `crouch` plus the step, clamped to `[0, [45dbc0]]`;
+//! `bba20`). The unit's `crouch` plus the step, clamped to `[0, [45dbc0]]`
+//! (not for a biped a registered step moved: the step moved its crouch);
 //! the marks' bit 3 cleared; the jump update; the component update
 //! `1d1c10`; unless either answered, a set core `physics_flags` bit 6 ends
 //! the update. Then the marks' bit 4 cleared, the world position into
@@ -117,16 +118,20 @@ pub async fn post_update<H: BipedHost>(host: &mut H, object: u32) {
         }
     }
 
-    let fraction = step + unit(host, object, UnitPart::CROUCH);
-    let one = f(host, K_45DBC0);
-    let fraction = if 0.0 > fraction {
-        0.0
-    } else if fraction > one {
-        one
-    } else {
-        fraction
-    };
-    set_unit(host, object, UnitPart::CROUCH, fraction);
+    // A registered step moved the crouch itself (its own crouch rate, on
+    // its own numbers): Halo 2's step is not added to it.
+    if !stepped {
+        let fraction = step + unit(host, object, UnitPart::CROUCH);
+        let one = f(host, K_45DBC0);
+        let fraction = if 0.0 > fraction {
+            0.0
+        } else if fraction > one {
+            one
+        } else {
+            fraction
+        };
+        set_unit(host, object, UnitPart::CROUCH, fraction);
+    }
     clear_marks(host, object, 0xf7);
 
     let jumped = jump_update(host, object).await;
@@ -372,6 +377,40 @@ mod tests {
         assert!(f.log.iter().all(|l| !l.starts_with("physics_step") && !l.starts_with("physics_prepare")), "{:?}", f.log);
         assert_eq!(part(&f, o, BipedPart::FLAGS) & 0x80, 0, "every exit clears bit 7");
         assert!(!crate::biped::step_host::take_stepped(o), "the mark is spent");
+    }
+
+    /// A crouching biped: the crouch request held, the definition's crouch
+    /// rate 1 a second over half-second ticks, the crouch at `crouch`.
+    fn crouching(crouch: f32) -> (Fake, u32) {
+        let mut f = Fake::default();
+        let o = f.biped();
+        set_core(&mut f, o, ObjectCore::PHYSICS, 0xe300_0005);
+        f.put(points::PHYSICS_COMPONENTS.base, 0x1800);
+        f.put(0x1800 + DATA, 0x2000);
+        f.put(points::GAME_TIME.base, 0x8000);
+        f.put(0x8004, 0.5f32.to_bits());
+        f.put(points::TAG_ENTRIES.base, 0x6000);
+        f.put(0x6000 + 8, 0x7000);
+        set_core(&mut f, o, ObjectCore::DEFINITION, guest_layout::Datum(0));
+        f.put(0x7000 + 0x250, 1.0f32.to_bits());
+        f.put(K_45DBC0, 1.0f32.to_bits());
+        set_unit(&mut f, o, UnitPart::FLAGS, 1 << 23);
+        set_unit(&mut f, o, UnitPart::CROUCH, crouch);
+        (f, o)
+    }
+
+    #[test]
+    fn halo_2s_crouch_step_moves_an_unstepped_biped_and_leaves_a_stepped_ones() {
+        let (mut f, o) = crouching(0.25);
+        block_on(post_update(&mut f, o));
+        assert_eq!(unit(&f, o, UnitPart::CROUCH), 0.75, "Halo 2's step: half a second at 1 a second");
+
+        // A registered step wrote its own crouch this tick (Halo 1's
+        // `0x4c34c`): Halo 2's step is not added on top.
+        let (mut f, o) = crouching(0.25);
+        crate::biped::step_host::mark_stepped(o, true);
+        block_on(post_update(&mut f, o));
+        assert_eq!(unit(&f, o, UnitPart::CROUCH), 0.25);
     }
 
     #[test]

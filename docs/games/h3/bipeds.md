@@ -365,12 +365,14 @@ dd360 (Halo 2 update)
     step:    MovementStep::step(kind, object, StepHost)
     finish:  Motion -> body, slide the pill, write position
              (Motion::placed: the step moved it; position as given, no slide)
-  dd990 (post update): skips Halo 2's character physics once stepped
+  dd990 (post update): skips Halo 2's crouch step and character physics once stepped
 ```
 
 | Piece | Source |
 |---|---|
-| `Motion` | the object core (position, velocity, forward, up), the unit part (crouch flag bit 23, control flags bit 1 jump, crouch fraction, player), the biped part (kept contact normal), the landing speed in the body tail |
+| `Motion` | the object core (position, velocity, forward, up), the unit part (crouch flag bit 23, control flags bit 1 jump, crouch fraction, player, desired and current aim), the biped part (kept contact normal), the landing speed in the body tail, the unit's melee action (action `1b` of the action record at body `+0x346`: its bitmap bit at `+4`, its count, strike tick and length at `+0x32`, `+0x33`, `+0x35`, which `ea090` counts on) |
+| the crouch | the step moves the crouch fraction itself and `finish` writes it; `dd990` adds Halo 2's crouch step (`dd7d0`) only for a biped no step moved this tick (`take_stepped`) |
+| the melee | Halo 2's melee action strikes (`cf3d0` from `ea090`); a step that times the melee itself writes back the action's strike tick and length (`Motion::melee` out, `finish`), so the action's one strike lands on the step's tick. The Halo 1 step does ([h1 physics](../h1/physics.md), "Biped step") |
 | the physics component | `step_host::finish` moves Halo 2's component to the body's new position by `object_set_position` (`b75a0`, `BipedHost::step_place`, a guest callout) after the pill's move; whether it also clears the component's velocity is not yet checked |
 | what a step asks of the host's systems | `StepHost::request` with a `steps::Request`: the biped host carries each out once, in the order asked, after `finish` has placed the move, through `BipedHost::step_request` (awaited; a step that answers unported has none carried out). The default names the request's kind once. The live host (`sim_bridge::sim_biped::BipedCalls`) runs Halo 2's own routine for each, in [the table below](#what-the-live-host-does-for-a-request) |
 | a step that moves the biped itself | `Motion::placed` (Halo 1's biped move collides with the structure through the lent `StructureView`, `BipedHost::step_structure`): `finish` writes `position` and `velocity` and slides no pill; `MovementStep::owns_facing` skips Halo 2's facing update before the step |
@@ -405,7 +407,6 @@ Named gaps (each logs once, never silently neutral):
 | Request | Halo 2's routine | Notes |
 |---|---|---|
 | `ContactEffect { effect, contact }` | `e4d90` (`sim_objects::biped::impact`) with marker slot `contact`, kind `effect`, weight 1 | the definition's material effects (`obje +0x54`) at kind `effect`; Halo 1's foot kinds 0 to 5 keep their index in the converted `foot` (`h1_objects::rebuild::FOOT_KINDS`). `e4d90` acts only for a biped whose state byte (`+0x3dc`) is 1; a slot past the definition's marker list (`+0x2f8`) plays at the object's position |
-| `MeleeStrike` | none: a named gap | Halo 2's strike `cf3d0` runs from the unit's melee action (action `1b`, its update `ea090`) at the action's own strike tick, with the kind and timing the action holds; a second strike on request would hit twice |
 | `ExitSeat`, `Eject` | action `1e` through `e68c0` (`biped::state::action`), the exit the biped update's seat timer raises | not in network mode 4. Halo 2 has no separate ejection here: both take the plain exit |
 | `Remove` | `object_delete` `b8540` | marks the object deleted and unlinks it; the slot stays live for the rest of the update, as when `e3700` deletes a fallen biped. Not in network mode 4 |
 | `FallingDamage { scale }` | the damage packet (`d6660`, `d66d0`, `d7b80`) of the falling element's falling damage (`+0x14`, the effect `dbfb0` sends), with the packet's share `+0x54` set to `scale` | `d9b60` weighs the damage's range against its lower bound by the share (`d6660` leaves 1). Not in network mode 4, nor when the element names no effect |

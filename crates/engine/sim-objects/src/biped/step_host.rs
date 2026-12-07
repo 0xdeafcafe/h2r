@@ -39,7 +39,7 @@ use super::{BipedHost, NONE, core, part, set_core, set_part, set_unit, unit};
 use crate::kinds::biped::tail;
 use crate::movement::{Kind, MovementModel};
 use crate::player_traits::{PlayerInfo, PlayerTraits};
-use crate::steps::{Contact, Contacts, GroundCarry, Motion, MovementSteps, StepHost};
+use crate::steps::{Contact, Contacts, GroundCarry, MeleeAction, Motion, MovementSteps, StepHost};
 use crate::{BipedPart, ObjectCore, UnitPart};
 
 /// The tick the step's numbers are per ([`Motion`]: 30 Hz).
@@ -425,6 +425,7 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         throttle: unit(host, object, UnitPart::THROTTLE),
         desired_facing: unit(host, object, UnitPart::DESIRED_FACING),
         desired_aim: unit(host, object, UnitPart::DESIRED_AIM),
+        aim: unit(host, object, UnitPart::AIM),
         ground_normal: kept_normal(host, object),
         root_motion: prepared.root_motion.unwrap_or([0.0; 3]),
         unit_airborne: part(host, object, BipedPart::FLAGS) & UNIT_AIRBORNE != 0,
@@ -460,7 +461,43 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
             let carried = scale(prepared.ground_velocity.unwrap_or([0.0; 3]), TICK);
             GroundCarry { origin, moved_to: add(origin, carried), ..GroundCarry::default() }
         }),
+        melee: melee_action(host, object),
         ..Motion::default()
+    }
+}
+
+/// Halo 2's melee action: action `0x1b` of the unit's action record
+/// (`actions::actions_update`; its update is `ea090`).
+pub const MELEE_ACTION: u32 = 0x1b;
+
+/// The body offset of byte `at` of `object`'s action record (the unit
+/// part's signed `record_offset`, body `+0x346`); `None` outside the body.
+fn action_byte<H: BipedHost>(host: &H, object: u32, at: u32) -> Option<usize> {
+    let record = i64::from(unit(host, object, UnitPart::RECORD_OFFSET));
+    usize::try_from(record + i64::from(at)).ok().filter(|&b| b < host.rec(object).body.len())
+}
+
+/// `object`'s melee action while its bit is set in the action record's
+/// bitmap (`+4`): the ticks run, the strike tick and the length (`+0x32`,
+/// `+0x33`, `+0x35`, which `ea090` counts on).
+pub fn melee_action<H: BipedHost>(host: &H, object: u32) -> Option<MeleeAction> {
+    let word = action_byte(host, object, 4 + (MELEE_ACTION >> 5) * 4)?;
+    action_byte(host, object, 0x35)?;
+    let r = host.rec(object);
+    if r.body_u32(word) & (1 << (MELEE_ACTION & 31)) == 0 {
+        return None;
+    }
+    let byte = |at| action_byte(host, object, at).map_or(0, |b| r.body_u8(b));
+    Some(MeleeAction { tick: byte(0x32), strike: byte(0x33), length: byte(0x35) })
+}
+
+/// Writes a melee action's strike tick and length back to `object`'s
+/// action record, for `ea090` to count on.
+fn set_melee_action<H: BipedHost>(host: &mut H, object: u32, a: MeleeAction) {
+    for (at, v) in [(0x33, a.strike), (0x35, a.length)] {
+        if let Some(b) = action_byte(host, object, at) {
+            host.rec_mut(object).set_body_u8(b, v);
+        }
     }
 }
 
@@ -480,6 +517,12 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
 /// its position with its velocity, and the pill does not slide.
 pub async fn finish<H: BipedHost>(host: &mut H, object: u32, prepared: &Prepared, before: &Motion, after: &Motion) {
     set_unit(host, object, UnitPart::CROUCH, after.crouch);
+    // A step that timed the melee leaves the action's strike tick and
+    // length: the action's own strike is the one hit.
+    match (before.melee, after.melee) {
+        (Some(was), Some(melee)) if melee != was => set_melee_action(host, object, melee),
+        _ => {}
+    }
     let bits = |v: [f32; 3]| v.map(f32::to_bits);
     if bits(after.forward) != bits(before.forward) {
         set_core(host, object, ObjectCore::FORWARD, after.forward);
@@ -973,6 +1016,30 @@ mod tests {
         let down = Motion { ground_normal: Some([0.0, 0.0, 1.0]), ..before };
         block_on(finish(&mut f, o, &p, &before, &down));
         assert_eq!(part(&f, o, BipedPart::FLAGS) & UNIT_AIRBORNE, 0);
+    }
+
+    #[test]
+    fn the_motion_reads_the_units_aim_and_its_melee_action_and_a_step_retimes_the_action() {
+        let (mut f, o) = standing(0.0);
+        set_unit(&mut f, o, UnitPart::AIM, [0.0, 1.0, 0.0]);
+        set_unit(&mut f, o, UnitPart::DESIRED_AIM, [1.0, 0.0, 0.0]);
+        // The action record at body `+0x400`.
+        set_unit(&mut f, o, UnitPart::RECORD_OFFSET, 0x400);
+        let p = Prepared::default();
+        let m = motion(&f, o, &p);
+        assert_eq!((m.aim, m.desired_aim), ([0.0, 1.0, 0.0], [1.0, 0.0, 0.0]), "the unit's aim, not the desired one");
+        assert_eq!(m.melee, None, "no melee action runs");
+
+        f.rec_mut(o).set_body_u32(0x404, 1 << MELEE_ACTION);
+        for (at, v) in [(0x432, 0u8), (0x433, 6), (0x435, 20)] {
+            f.rec_mut(o).set_body_u8(at, v);
+        }
+        let before = motion(&f, o, &p);
+        assert_eq!(before.melee, Some(MeleeAction { tick: 0, strike: 6, length: 20 }));
+        let after = Motion { melee: Some(MeleeAction { tick: 0, strike: 6, length: 15 }), ..before };
+        block_on(finish(&mut f, o, &p, &before, &after));
+        assert_eq!((f.rec(o).body_u8(0x433), f.rec(o).body_u8(0x435)), (6, 15), "the action runs on the step's timing");
+        assert_eq!(f.rec(o).body_u8(0x432), 0, "the action's own count stays its own");
     }
 
     #[test]

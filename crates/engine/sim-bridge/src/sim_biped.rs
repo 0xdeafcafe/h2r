@@ -902,12 +902,6 @@ impl BipedHost for BipedCalls {
                 // material effects at its marker `contact`, whole.
                 self.impact(u32::from(contact), object, u32::from(effect), 1.0f32.to_bits()).await;
             }
-            Request::MeleeStrike => {
-                logging::gap!(
-                    (),
-                    "biped step: a registered step's melee strike is not carried out; Halo 2's strike `cf3d0` runs from the unit's melee action `ea090` at the action's own tick (docs/games/h3/bipeds.md, \"The engine host\")"
-                );
-            }
             Request::ExitSeat | Request::Eject => {
                 if !self.network_mode_4() {
                     let _ = biped::state::action(self, object, EXIT_VEHICLE).await;
