@@ -518,7 +518,7 @@ pub fn list(ui: &Ui, app: &mut App, _st: &mut TexturesUi, actions: &mut Vec<Acti
     let needle = app.textures.filter.to_lowercase();
     let tags = app.texture_tags();
     if tags.is_empty() {
-        states::empty(ui, "The open map has no bitmaps");
+        states::empty(ui, "The open scenario has no bitmaps");
         return;
     }
     let selected = app.textures.selected;

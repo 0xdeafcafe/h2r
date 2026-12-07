@@ -70,7 +70,7 @@ impl Fix {
     /// The button's label: sentence case, no full stop.
     pub fn label(self) -> &'static str {
         match self {
-            Fix::OpenSource => "Open a disc or map...",
+            Fix::OpenSource => "Open a disc or scenario...",
             Fix::ShowLevels => "Show the levels",
             Fix::CheckProblems => "Check",
             Fix::NewPlaylist => "New playlist file",
@@ -553,7 +553,7 @@ impl App {
             if self.has_source() {
                 State::empty_with(format!("Pick a level to {what}"), Fix::ShowLevels)
             } else {
-                State::empty_with(format!("Open a map to {what}"), Fix::OpenSource)
+                State::empty_with(format!("Open a scenario to {what}"), Fix::OpenSource)
             }
         };
         // A level loading on its worker: the panels that show it wait on
@@ -599,7 +599,7 @@ impl App {
                 if self.map_shows() || self.has_source() {
                     State::Ready
                 } else {
-                    State::empty_with("Open a map to get started", Fix::OpenSource)
+                    State::empty_with("Open a scenario to get started", Fix::OpenSource)
                 }
             }
             P::Inspector => self.inspector_state(),
@@ -628,7 +628,7 @@ impl App {
                     }
                     _ if self.link_paired() => State::Ready,
                     _ if self.session.is_open() => State::stale_with("No game paired", Fix::StartGame),
-                    _ => State::stale("No game paired: open a map, then start or pair a game"),
+                    _ => State::stale("No game paired: open a scenario, then start or pair a game"),
                 }
             }
             // The running game's frame graph: the Game panel's link; the
@@ -771,7 +771,7 @@ impl App {
                 } else if self.has_source() {
                     State::empty_with("Pick a level to inspect it", Fix::ShowLevels)
                 } else {
-                    State::empty_with("Open a map to inspect it", Fix::OpenSource)
+                    State::empty_with("Open a scenario to inspect it", Fix::OpenSource)
                 }
             }
         }
@@ -815,7 +815,7 @@ mod tests {
 
     #[test]
     fn a_line_is_one_line_without_a_full_stop() {
-        assert_eq!(line("Open a map.\nThen pick a tag."), "Open a map");
+        assert_eq!(line("Open a scenario.\nThen pick a tag."), "Open a scenario");
         assert_eq!(line("  two   spaces  "), "two spaces");
         assert_eq!(line("Loading..."), "Loading...");
         assert_eq!(line(""), "");

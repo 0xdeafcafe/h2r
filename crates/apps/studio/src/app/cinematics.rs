@@ -44,7 +44,7 @@ use serde_json::json;
 use crate::play::camera::{Mode, Pose};
 
 /// The panel's sentence for a map none of whose scripts is a cutscene.
-pub const NONE: &str = "None of this map's scripts takes the camera.";
+pub const NONE: &str = "None of this scenario's scripts takes the camera.";
 
 /// The main menu's background flythrough: `mainmenu.map`'s continuous
 /// script that walks the camera through `ui_path_01` to `ui_path_12`
@@ -647,7 +647,7 @@ impl super::App {
         let level = self
             .session
             .source()
-            .ok_or_else(|| "no map is open".to_owned())
+            .ok_or_else(|| "no scenario is open".to_owned())
             .and_then(|s| s.open().map_err(|e| e.to_string()))
             .and_then(|mut map| read(&mut map));
         let flags: &[Flag] = level.as_ref().map(|l| l.flags.as_slice()).unwrap_or(&[]);
@@ -710,7 +710,7 @@ impl super::App {
     fn cinematic_level(&mut self) -> Result<&mut Level, Refusal> {
         self.sync_cinematics();
         match self.cinematics.level.as_mut() {
-            None => Err(Refusal::refused("open a map to edit its camera points")),
+            None => Err(Refusal::refused("open a scenario to edit its camera points")),
             Some(Err(why)) => Err(Refusal::Refused(format!(
                 "the camera points do not read: {why}"
             ))),
@@ -723,7 +723,7 @@ impl super::App {
     fn cinematic_apply(&mut self, new: Vec<CameraPoint>) -> Result<Vec<CameraPoint>, Refusal> {
         self.sync_cinematics();
         let Some(Ok(level)) = self.cinematics.level.as_mut() else {
-            return Err(Refusal::refused("open a map to edit its camera points"));
+            return Err(Refusal::refused("open a scenario to edit its camera points"));
         };
         let before = std::mem::replace(&mut level.points, new);
         if let Err(e) = self.session.set_cinematic_changes(level.patches()) {
@@ -838,7 +838,7 @@ impl super::App {
     pub fn cinematic_select(&mut self, name: &str) -> Result<(), Refusal> {
         self.sync_cinematics();
         let rows = match self.cinematics.rows.as_ref() {
-            None => return Err(Refusal::refused("open a map to see its cutscenes")),
+            None => return Err(Refusal::refused("open a scenario to see its cutscenes")),
             Some(Err(why)) => return Err(Refusal::Refused(why.clone())),
             Some(Ok(rows)) => rows,
         };

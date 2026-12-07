@@ -967,7 +967,7 @@ pages ([film-format.md](../../live/film/film-format.md),
 (`defs/recorded_animation.txt`), and no retail script plays one. The
 converted Halo 1 campaign carries them
 ([campaign.md](../../games/h1/campaign/campaign.md)). The editor is for converted and
-custom maps; on a retail map it shows `This map has no recordings.`
+custom maps; on a retail map it shows `This scenario has no recordings.`
 
 **What the user does.** The Scripts tab's **Recordings** section lists
 the map's recordings (name, length in ticks, event count, or `does not
@@ -975,7 +975,7 @@ read`). Selecting one shows its stream and control versions, the scripts
 that play it, the unit control state it starts from, and every event as a
 line: tick, type name, values. A stream that does not read shows the
 reason with the offset of the event that broke it; a map with an empty
-block shows `This map has no recordings.`. Without the executable the
+block shows `This scenario has no recordings.`. Without the executable the
 list still shows and says that the scripts that play each need it. With
 a game paired, **Play on unit** plays the recording on the first
 player's unit (`recording.play`) and the Scene viewport draws the path

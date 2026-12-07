@@ -352,7 +352,7 @@ impl App {
     fn check_location(&self, location: &NavLocation) -> Result<(), String> {
         for tag in &location.trail {
             if self.tags.tag(*tag).is_none() {
-                return Err(format!("no tag {:#010x} in the open map", tag.0));
+                return Err(format!("no tag {:#010x} in the open scenario", tag.0));
             }
         }
         if let Some(path) = &location.path {

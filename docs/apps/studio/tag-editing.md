@@ -343,7 +343,7 @@ head. One header block says what is open and where edits go, then Links,
 then the fields, editable at once:
 
 ```text
- Map tags 212      x | [#] battle_rifle  [Weapon] [This map]   New from this  Bring into
+ Scenario tags 212      x | [#] battle_rifle  [Weapon] [This scenario]   New from this  Bring into
  [Filter tags...   ] | Fields  VR poses  Bytes  Live  Patches
  All Bitmap Weapon   | objects/weap…/battle_rifle [copy] 8.2 KB · 1 unsaved   [Tag v]
  v Weapons  (14)     +--------------------------------+----------------------------+
@@ -359,12 +359,12 @@ then the fields, editable at once:
                      +--------------------------------+----------------------------+
 ```
 
-The column at the left is the Map tags column ([frame.md](frame.md#map-tags-column)).
+The column at the left is the Scenario tags column ([frame.md](frame.md#map-tags-column)).
 
 | Part | What it holds |
 |---|---|
 | Bench head | Back and Forward (Cmd+[ and Cmd+], mouse buttons 4 and 5) with the link Back returns to as a crumb, the type glyph and name (the whole path its tooltip) and the type chip; at the right **Back to <map>** (the level and its tools; **Open <map>** for a browsed map), **New from this** and **Bring into**; under them the lens tabs. The name gives way to the chip down to 120 points (`Studio::tag_head_rows`) |
-| Edit line | The sheet's first row under the path (`tags::edit_line`): **Editing inside <map>** (the open map only, kept as a patch for it in the write target) or **Editing in n maps** (every map that uses the tag), then the scope chip, **This map** or **All maps**. The chip's tooltip says which, in which package and for how many maps; a click switches it, and the tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). A tag one map alone holds reads **This map only** or **Only in <map>** after it. A map browsed without being open reads **Viewing in <map>** with **Edit in a map** beside it. The tag's document tab carries the same chip |
+| Edit line | The sheet's first row under the path (`tags::edit_line`): **Editing inside <map>** (the open map only, kept as a patch for it in the write target) or **Editing in n maps** (every map that uses the tag), then the scope chip, **This scenario** or **All scenarios**. The chip's tooltip says which, in which package and for how many maps; a click switches it, and the tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). A tag one map alone holds reads **This scenario only** or **Only in <map>** after it. A map browsed without being open reads **Viewing in <map>** with **Edit in a map** beside it. The tag's document tab carries the same chip |
 | Path row | The path cut in the middle (both ends stay, `theme::fit_middle`; the whole path its tooltip) with a copy button, the size, the unsaved count and the BSP; at the right the group's own editor (Open Bitmap editor, ...) and **Tag**: favourite, **Export...** with its two options, **Import over this tag...** |
 | Status chips | On the edit line, only when the tag is not plainly editable (`TagHeader::draw_status`): **Read only** for a tag this map may not write, the reason said once, in its tooltip; **Queued in Patches** or **Sent to the game** while a game is linked; **Shared** with the shared-cache note as its tooltip. A tag that cannot be read says why in words. **Edit in a map** follows them and lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope |
 | Form | The field search and the rows, editable as soon as the tag opens. It scrolls on its own |

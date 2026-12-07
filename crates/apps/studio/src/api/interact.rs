@@ -159,7 +159,7 @@ fn clipboard(app: &App) -> Value {
 fn perform(app: &mut App, action: Action, discard: bool) -> Result<Vec<String>, RpcError> {
     app.perform(action, discard).map_err(|r| match r {
         Refused::Unsaved(_) => err(code::UNSAVED, r.to_string()),
-        Refused::Failed(e) if e.starts_with("no map") => err(code::NO_DOCUMENT, e),
+        Refused::Failed(e) if e.starts_with("no map") || e.starts_with("no scenario") => err(code::NO_DOCUMENT, e),
         Refused::Failed(e) => err(code::REFUSED, e),
     })
 }

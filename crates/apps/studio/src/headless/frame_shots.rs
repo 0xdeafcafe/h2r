@@ -134,7 +134,7 @@ fn the_frame_screens_render_with_one_shape() {
     // The Map home has one rail of tools, Map tags and Environment among
     // them, and no row of views in its panel.
     shot(&mut h, &mut app, &dir, "0-map-tools-row");
-    assert!(h.scene.find("##level-tabs>###level-tab-Map tags").is_ok(), "the map's tags are a tool of the Map home");
+    assert!(h.scene.find("##level-tabs>###level-tab-Scenario tags").is_ok(), "the map's tags are a tool of the Scenario home");
     assert!(h.scene.find("##level-tabs>###level-tab-Environment").is_ok(), "Environment is a visible tool");
     assert!(rect(&h, "scenario-view").is_none(), "one rail of tools");
     h.step(&mut app, &click("##level-tabs>###level-tab-Environment")).unwrap();
@@ -407,7 +407,7 @@ fn the_frame_screens_render_with_one_shape() {
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
     // The Bench holds the Map tags column and the tag's sheet.
-    let column = rect(&h, "bench-map-tags").expect("the Map tags column beside the tag");
+    let column = rect(&h, "bench-map-tags").expect("the Scenario tags column beside the tag");
     let (here, head) = (rect(&h, "viewport").unwrap(), rect(&h, "bench-head").unwrap());
     assert!(column[2] <= head[0] + 1.0, "the column is left of the sheet: {column:?} {head:?}");
     let bench = head[2] - column[0];
@@ -668,7 +668,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     assert!(h.controls.iter().any(|d| d.window == "##level-tabs" && d.shown == "Outliner"));
 
     let opener = "##studio-bar>###chain-here-menu";
-    assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Map home is on the strip");
+    assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Scenario home is on the strip");
     let (button, _) = h.scene.find(opener).unwrap();
 
     // The grouped list opens below the bar.
@@ -911,7 +911,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     // Map tags is a tool of the Map home, beside the Outliner; the
     // Outliner has no switch to a second list.
     assert!(h.scene.find("###level-sidebar-0").is_err());
-    h.step(&mut app, &click("##level-tabs>###level-tab-Map tags")).unwrap();
+    h.step(&mut app, &click("##level-tabs>###level-tab-Scenario tags")).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Tags));
     shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
     assert!(rect(&h, "level-map-tags").is_some());
@@ -967,8 +967,8 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
     assert_eq!(app.front_doc(), Some(weap));
     assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview), "a single click previews");
-    assert!(rect(&h, "bench-map-tags").is_some(), "the Map tags column stands beside the tag");
-    h.scene.find("This map###tag-scope").expect("the scope chip says where edits go");
+    assert!(rect(&h, "bench-map-tags").is_some(), "the Scenario tags column stands beside the tag");
+    h.scene.find("This scenario###tag-scope").expect("the scope chip says where edits go");
     shot(&mut h, &mut app, &dir, "0i-level-tag-beside-map-tags");
 
     // Another tag clicked in the column takes the preview tab (the words

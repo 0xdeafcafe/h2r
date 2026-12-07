@@ -1039,7 +1039,7 @@ impl App {
             Some(Target::Tag(text)) => {
                 self.sync_tags();
                 if tag_api::find_tag(&self.tags, text).is_none() {
-                    return Err(format!("no tag {text} in the open map"));
+                    return Err(format!("no tag {text} in the open scenario"));
                 }
                 self.open_asset(&format!("tag:{text}"), None);
             }

@@ -39,7 +39,7 @@ impl LevelTab {
     pub fn label(self) -> &'static str {
         match self {
             Self::Outliner => "Outliner",
-            Self::Tags => "Map tags",
+            Self::Tags => "Scenario tags",
             Self::Environment => "Environment",
             Self::Geometry => "Geometry",
             Self::Encounters => "Encounters",

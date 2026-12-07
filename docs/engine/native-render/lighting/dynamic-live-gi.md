@@ -227,7 +227,7 @@ map. A map takes the last item whose `maps` name it; a map no item takes has
 the defaults. The game reads the package once per map load, at the map's
 first BSP, and hands the renderer the item (`sky_light_package::ensure`,
 `native_render::atmosphere::set_look`). Each field is a `render.param`
-dial; the item is what Studio's Save to map writes
+dial; the item is what Studio's Save to scenario writes
 ([light-lens.md](../../../apps/studio/light-lens.md)):
 
 | Field (YAML) | Dial | Default | Range |
@@ -488,7 +488,7 @@ and the `sky.*`, `atmo.*` and `fog.aerial` dials as the Sky and
 atmosphere group. The `gi.*` dials act under Dynamic; a change restarts a
 burst. The `vol.*` dials act under Dynamic on the next frame's grid. The
 `sky.*`, `atmo.*` and `fog.aerial` dials default to NaN, the map's
-`sky-light` item (`atmosphere::FIELDS`); **Save to map...** writes them
+`sky-light` item (`atmosphere::FIELDS`); **Save to scenario...** writes them
 into the item.
 
 | Group | Param (default) | Does | Built |

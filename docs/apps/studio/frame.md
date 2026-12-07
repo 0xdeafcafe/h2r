@@ -19,10 +19,10 @@ The words, one each across the window and the guide:
 | Part | Scope | State |
 |---|---|---|
 | Global bar | global | **Search** (the search icon with its ⌘K key cap; opens Go to anything), **Workspace**, **Content**, **Game types**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Documents | the two homes, then open editors | one strip: the **Map** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The level menu is on the bar |
+| Documents | the two homes, then open editors | one strip: the **Scenario** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The level menu is on the bar |
 | Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
-| Here | the Map home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
-| Bench | one asset | the active editor. A tag of the open level stands beside the [Map tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
+| Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
+| Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
 | Drawer | work waiting or running | Jobs (the edits not yet in the game, and generation), Problems, Console |
 
 ## The window
@@ -30,7 +30,7 @@ The words, one each across the window and the guide:
 ```text
  +-------------------------------------+-------------------------------------+
  | ⌕ ⌘K   ascension ▾  Workspace ▾  Content ▾  Game types ▾  Engine ▾  Game ▾ |
- | Map  Tags  |  warthog This map   battle_rifle All maps                     |
+ | Scenario  Tags  |  warthog This scenario   battle_rifle All scenarios      |
  +-------------------------------------+-------------------------------------+
  | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
  |                                     +-------------------------------------+
@@ -50,8 +50,8 @@ tag browser on either side, hide the viewport or Inspector to give the other
 pane the full width, and lock the layout to keep the current arrangement.
 The map and repository each remember their panel position, visibility, and
 lock. While the layout is editable, drag the map divider to set the viewport
-to 75, 50, or 20 percent; beside the Map home's tool panel the drag sets
-the panel's width to the point, and the Map tags column beside a tag has a
+to 75, 50, or 20 percent; beside the Scenario home's tool panel the drag sets
+the panel's width to the point, and the Scenario tags column beside a tag has a
 grip of its own.
 
 The viewport's share follows what is in front of the Bench
@@ -82,17 +82,17 @@ stack use the full work area. The Drawer uses the space above its row when it is
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, textures, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Map home's tool panel: the rail of tool icons and the tool picked (Outliner, Map tags, Environment, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
+| the Scenario home's tool panel: the rail of tool icons and the tool picked (Outliner, Scenario tags, Environment, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level; Environment is [light-lens.md](light-lens.md) |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
-**Content → Map tags** shows the tags of the current map: the Map tags
-column beside a tag on the Bench, else the Map home's **Map tags** tool
-([Map tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tags**
+**Content → Scenario tags** shows the tags of the current map: the Scenario tags
+column beside a tag on the Bench, else the Scenario home's **Scenario tags** tool
+([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tags**
 or the **Tags** tab opens the Tags home while the map stays open; the
-**Map** tab or **Workspace → Return to map** goes back to the scenario.
-In a map Cmd+L shows or hides the Map tags column beside a tag, and
-switches the Map home between **Map tags** and **Outliner** elsewhere;
+**Scenario** tab or **Workspace → Return to scenario** goes back to the scenario.
+In a map Cmd+L shows or hides the Scenario tags column beside a tag, and
+switches the Scenario home between **Scenario tags** and **Outliner** elsewhere;
 outside a map it opens the Tags home.
 
 The chain and the app stay in step (`App::sync_bench`, once a frame): one
@@ -101,7 +101,7 @@ takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
 `chain.layout {here?: 75|50|20, home?: "map"|"tags", level_tab?: "outliner"|"tags"|"environment"|"geometry"|"playtest"|"scripts"|"cinematics", drawer?: "console"|"problems"|"jobs"|"", tags?: {types?, text?, uses?}}`
-sets the divider, the home, the Map home's tool, the drawer and the [Map tags](#map-tags) filters; `chain.get`
+sets the divider, the home, the Scenario home's tool, the drawer and the [Scenario tags](#map-tags) filters; `chain.get`
 answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
 share.
 
@@ -135,7 +135,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the level menu is on the bar, after **Search** |
 | Global bar | **Search** (⌘K), **Workspace**, **Content**, **Engine**, and controls for where edits go. The session menu holds the engine's controls, aim selection and sending edits, and under them at most one quiet line per problem in the editor's words (a build that lacks live-edit calls, an engine that didn't answer with **Retry**; rows the build can't offer are hidden, [Editor words](design-standards.md#editor-words)); the Engine bench and patches are in the **Engine** menu |
 | Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
-| Document strip | the **Map** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Map** is on the switch while a map is open; a click on it is the way back to the level from any tag |
+| Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit at the right of the name row and open popovers. A tag's name row leads with Back and Forward and the link Back returns to, then the name with its type chip; at its right **Back to <map>** (or **Open <map>** for a browsed one) returns to the level. Its path and size are the sheet's path row, and where edits go is the sheet's edit line |
 | Drawer row | its tabs, the status read-out at the right and a blue strip across the bottom |
 | Chips | a chip in a list says only what the row's place does not: inside a group of one type there is no type chip (`controls::row_chip`, `check_chips`). The placement picker, the Library with a Type chosen and command-bar results of one kind leave it out |
@@ -212,9 +212,9 @@ right are rich menus ([Menus](design-standards.md#menus), `ui/toolbar.rs`,
 
 | Menu | Holds |
 |---|---|
-| **Camera** | Frame map (Home) and Frame selection (F); the fly speed; the mode (Free, Follow player, Player's eyes, Game camera) as segments |
+| **Camera** | Frame scenario (Home) and Frame selection (F); the fly speed; the mode (Free, Follow player, Player's eyes, Game camera) as segments |
 | **View** | Shading as segments; the layer presets; Block-out settings (construction grid, edges, scale guides, plan, grid step) while Block-out is on; X-ray and All labels; then every layer as a switch row in its type's ink with its count, by group. Right-click a placement or volume layer to Solo it; a placement dragged onto a layer's row moves it there |
-| **More** | Find and add (Find placements and BSPs in a narrow pane, Add placement, Add map text, New map tag), then the tools the strip had no room for under Block-out, Select and transform, Precision, Edit and View. A tool's row shows its state (its key, a switch, or its value); Snap, Tool options, Add placement, View, Camera and Brush open their lists over More |
+| **More** | Find and add (Find placements and BSPs in a narrow pane, Add placement, Add map text, New scenario tag), then the tools the strip had no room for under Block-out, Select and transform, Precision, Edit and View. A tool's row shows its state (its key, a switch, or its value); Snap, Tool options, Add placement, View, Camera and Brush open their lists over More |
 | **Add placement** | a tile menu of the placeable kinds in their type glyphs; a refused kind fades with its reason |
 | **Snap** and **Options** | switch rows for grid and angle snap with their steps; Options' nudge steps, handles, placing and display switches, slope limit and random turns |
 
@@ -227,7 +227,7 @@ keeps the authored pose on resize and switches to free controls on camera input.
 Other levels open on the play space (`Session::opening_bounds`,
 `Camera::frame_play_clear`).
 
-| | Opening a level | **Frame all**, **Frame map** (Home) |
+| | Opening a level | **Frame all**, **Frame scenario** (Home) |
 |---|---|---|
 | Bounds | the box the starting locations, netgame flags and netgame equipment mark (every placement when there are under 4 of those), less the 4 % at each end of each axis, padded 4 units across and 1 up and down: the rock, sky and backdrop round a level do not widen it | `Session::play_bounds`: the whole structure; the placements' box when it is over 2 times narrower |
 | Fewer than 4 placements | the structure's vertices less the 1 % at each end of each axis | the placements' |
@@ -273,7 +273,7 @@ current) and **Draw BSP switch volume…**, then the area picker. Double-click
 a BSP row or a surface to enter geometry editing.
 
 **New tag…** in the Tags home creates a tag source scoped to all maps.
-**New map tag…** in the viewport’s **More** menu scopes it to the open Halo 2
+**New scenario tag…** in the viewport’s **More** menu scopes it to the open Halo 2
 map. **New screen tag…** in UI Screens offers screen groups for the main menu.
 **New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
 open the same type and path picker (`ui/new_tag.rs`). Studio writes a tag source
@@ -281,7 +281,7 @@ with schema defaults into the selected package and opens its source tab.
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
-The Map home keeps the viewport beside a narrow tool panel
+The Scenario home keeps the viewport beside a narrow tool panel
 (`ui/frame/level_panel.rs`, `app::level_tab::LevelTab`): a rail of the
 map's tools at the window's edge, one coloured icon a tool, and the tool
 picked beside it under its name. Studio saves the last tool for each level
@@ -292,12 +292,12 @@ in the session.
 | Width | A quarter of the room between 340 and 420 points, plus the 40-point rail; the viewport keeps 260 (`level_panel::width`) |
 | Resize | Drag the divider; the panel keeps 300 to 720 points (`level_panel::dragged`). A share asked for (`chain.layout {here}`, the backtick key) replaces the dragged width |
 | Fold | The rail's icon of the tool shown, or the chevron in the panel's head, folds the panel to the rail; any rail icon opens it on that tool |
-| Kept | The session keeps the width and the fold (`Frame::widths`, `app/restore.rs`), with the Map tags column's width and the tag sheet's aside |
+| Kept | The session keeps the width and the fold (`Frame::widths`, `app/restore.rs`), with the Scenario tags column's width and the tag sheet's aside |
 
 | Tool | In the column |
 |---|---|
 | Outliner | Level dimensions, BSP and face totals, script and cinematic counts, then the placements by kind. Expand a kind for instance names, types and teams. Unnamed instances show their type or palette name in dim text with a small index suffix. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
-| Map tags | Every tag the map holds, by type ([Map tags](#map-tags)) |
+| Scenario tags | Every tag the map holds, by type ([Scenario tags](#map-tags)) |
 | Environment | Time and weather, sky, lighting and bake ([light-lens.md](light-lens.md)) |
 | Geometry | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
 | Playtest | The test's start, its checks and results |
@@ -306,13 +306,13 @@ in the session.
 
 A tool is the map's own. A tag (a bitmap, a model, an animation graph, a
 HUD definition) is not edited in the column: it opens in its editor on
-the Bench, from Map tags or from any reference to it. A block-out brush
+the Bench, from Scenario tags or from any reference to it. A block-out brush
 or a plan mark picked in the viewport takes the column while it is
 picked.
 
 ### Map tags
 
-The **Map tags** tool lists every tag the open map holds
+The **Scenario tags** tool lists every tag the open map holds
 (`ui/sidebar_tags.rs` `map_tags_tool`, `app/map_tags.rs`). The scenario
 tag is one row of it.
 
@@ -321,7 +321,7 @@ tag is one row of it.
 | Groups | One per tag group, with its type glyph, plural name and count, in name order. The first opens on first use; a path filter opens every group with a match |
 | Chips | **All**, then each common type the map holds: Bitmap, Model, Shader, Biped, Weapon, Vehicle, Equipment, Projectile, Scenery, Effect, Particle, Sound, Animation, Collision, Structure. Chips are multi-select; none on is All |
 | Filter | Every word must be in the tag's path, either slash |
-| Row | The path's last part, the group code, the size, then one mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited** for a tag changed in this session or in a package, else **This map only** for a tag no other map holds. A read-only tag's name is dim. Hover shows the full path, type, size and how far the tag reaches (**shared by 4 maps**) |
+| Row | The path's last part, the group code, the size, then one mark: **uses it** or **used by it** against the tag hovered or in front, else **Edited** for a tag changed in this session or in a package, else **This scenario only** for a tag no other map holds. A read-only tag's name is dim. Hover shows the full path, type, size and how far the tag reaches (**shared by 4 maps**) |
 | Hover | The rows that use the tag and the rows it uses are marked, and its placements are outlined in the viewport |
 | Click | Opens the tag in its editor on the Bench (`chain.open`) in the preview tab ([Opening tags](#opening-tags)); a double-click keeps the tab, Cmd/Ctrl-click opens a tab beside the front one |
 | Drag | Onto a reference field, a list's bar, the viewport or a palette ([studio-redesign.md](studio-redesign.md#drag-and-drop)) |
@@ -337,11 +337,11 @@ filters, and answers the groups
 
 While a tag of the open level (not its scenario) is on the Bench, the same
 list stands at the Bench's left, 260 points wide (`ui/sidebar_tags.rs`
-`map_tags_column`, the window `bench-map-tags`): **Map tags** and the count,
-the path filter, the type chips and the groups, sharing the Map tags tool's
+`map_tags_column`, the window `bench-map-tags`): **Scenario tags** and the count,
+the path filter, the type chips and the groups, sharing the Scenario tags tool's
 filters. The tag in front is its selected row. The column shows while the
 Bench keeps 420 points beside it; its close button or Cmd+L hides it, and
-Cmd+L or **Content → Map tags** shows it again.
+Cmd+L or **Content → Scenario tags** shows it again.
 
 ### Opening tags
 
@@ -350,12 +350,12 @@ VS Code:
 
 | Gesture | Tab |
 |---|---|
-| Click in a tag list (Map tags, the Map tags column, the Tags home, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
+| Click in a tag list (Scenario tags, the Scenario tags column, the Tags home, a Links row) | The **preview** tab: its name faint with a dotted rule; the next preview takes its place (`App::frame.tab_open`, `Tabs::open_tag`) |
 | Double-click, **Keep open** on the tab's menu, a double-click on the tab, an edit of the tag | The tab is kept: the next preview opens a tab of its own (`App::pin_doc`) |
 | Cmd/Ctrl-click, middle-click (a list row, a Links row, a reference's **Open**) | A kept tab just after the front one; the front stays (`App::open_tag_beside`, `Action::OpenTagBeside`) |
 
 Several tags open as several tabs. A tag's tab carries its type glyph and its
-scope chip, **This map** or **All maps** (`App::tab_scope`), the scope its
+scope chip, **This scenario** or **All scenarios** (`App::tab_scope`), the scope its
 bench edits with ([tag-editing.md](tag-editing.md#the-tag-sheet)). `shell.tabs`
 answers `preview` and `scope` per tag tab, and `shell.open {tag, preview}`
 opens a tag in the preview tab ([agent-api.md](agent-api/agent-api.md)).
@@ -499,7 +499,7 @@ A tag that maps hold in different contents is one tag with variants; a variant
 is one asset of the store's catalogue, so files that differ only in what ties
 them to their map are one variant (`app/graph.rs`, `Index::copies`); without a
 current catalogue it is one file. Browsing by type is the Type filter. It is
-Here on the Tags home. A tag row drags onto the Map tab, which opens the
+Here on the Tags home. A tag row drags onto the Scenario tab, which opens the
 map to drop it there.
 
 A tag's data lives in its Bench: the Fields lens (the header with its path, the
@@ -568,7 +568,7 @@ bench shows; none is Here alone.
 
 | Move | Does |
 |---|---|
-| open (`chain.open`) | replaces the links with that one (a pick in the Tags home, Map tags, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
+| open (`chain.open`) | replaces the links with that one (a pick in the Tags home, Scenario tags, Cmd+K, Go to, a Problems row); `follow: true` hops instead |
 | hop (`chain.open {follow}`, `Chain::hop`) | a click inside the bench (a reference's Open, a Links chip, a References row): adds a link after the cursor and drops the links past it. An address at or before the cursor moves the cursor back to it, its lens updated, and adds nothing. The chain keeps 12 links, the oldest dropping |
 | back (`chain.back`) | the cursor to the link before, or to `to`; no link closes |
 | forward (`chain.forward`) | the cursor one link on, until a hop drops what lay ahead |

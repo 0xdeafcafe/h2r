@@ -56,7 +56,7 @@ impl TextUi {
 
     fn draw_annotations(&mut self, ui: &Ui, app: &mut App, reveal: bool) {
         let Some(map) = app.session.map_name() else {
-            ui.text_wrapped("Open a map to see its annotations.");
+            ui.text_wrapped("Open a scenario to see its annotations.");
             return;
         };
         ui.text_disabled(format!("{map} · Editor annotations"));

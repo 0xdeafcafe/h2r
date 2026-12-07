@@ -782,7 +782,7 @@ mod tests {
             assert!(app.log().len() > log_len);
             assert!(
                 app.status()
-                    .is_some_and(|s| s.text().contains("open a map"))
+                    .is_some_and(|s| s.text().contains("open a scenario"))
             );
         }
 

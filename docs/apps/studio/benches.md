@@ -563,7 +563,7 @@ Accept writes the recipe. Here's views are the game's own (`render.toggle` `ligh
 `render.lights.mask`), and the cost row is `render.stats` and `profile.gpu`.
 
 Built: the level's **Environment** tool, the game's sun, lightmap, live bounce and
-cloud values as live dials with **Save to map…** for the clouds
+cloud values as live dials with **Save to scenario…** for the clouds
 ([light-lens.md](light-lens.md)).
 
 | AI tool | Does | Through |
@@ -585,7 +585,7 @@ cloud values as live dials with **Save to map…** for the clouds
 | G2 | Placed lights: pick, gizmo, the `ligh` fields, `sim.lights` in the Live rows | a moved fixture is one level-local patch. On a game: `sim.lights` has it |
 | G3 | Here's views from the game | each view is one set of `render.toggle` values, reset on leaving |
 | G4 | Bake: the job, before and after, the recipe, `out of date` | the lightmap page's own proofs; here, a moved source changes the recipe's hash and Accept writes one patch |
-| G5 | Clouds: the sky's layer shaders; the volumetric panel listing what `render.param` lists; the cost row. Built: the Environment tool's dials and Save to map | fake game: the lens has the game's parameters and no others, a dial move is one set, a save writes the right map's item (`play::look::tests`, `api::tests::world_tests`) |
+| G5 | Clouds: the sky's layer shaders; the volumetric panel listing what `render.param` lists; the cost row. Built: the Environment tool's dials and Save to scenario | fake game: the lens has the game's parameters and no others, a dial move is one set, a save writes the right map's item (`play::look::tests`, `api::tests::world_tests`) |
 | G6 | Mood and placement | fake provider: pending until Accept |
 
 ## Build order

@@ -1057,7 +1057,7 @@ impl App {
                 self.fields_only.remove(&id);
                 self.open_doc(Doc::Tag(id));
             }
-            None => self.error(format!("{text} is not in the open map")),
+            None => self.error(format!("{text} is not in the open scenario")),
         }
     }
 

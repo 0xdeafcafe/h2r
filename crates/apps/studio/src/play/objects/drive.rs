@@ -174,7 +174,7 @@ fn sample_refusal(app: &App) -> Option<&'static str> {
     match &app.pairing.shown {
         None => Some("Object edits are waiting for the game's live objects."),
         Some(s) if s.stale || !app.pairing.matches_sample(app, s) => {
-            Some("Object edits are waiting for a fresh frame from this map.")
+            Some("Object edits are waiting for a fresh frame from this scenario.")
         }
         _ => None,
     }

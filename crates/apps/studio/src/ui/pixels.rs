@@ -141,7 +141,7 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
 fn empty(ui: &Ui, app: &mut App, tag: &str) {
     states::empty(
         ui,
-        "This bitmap is not in the open map or the package: import a PNG",
+        "This bitmap is not in the open scenario or the package: import a PNG",
     );
     import_row(ui, app, tag, false);
     if !app.pixels.status.is_empty() {
@@ -545,7 +545,7 @@ fn on_object(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
             None,
         ),
         Ok(u) => controls::readout(ui, &format!("Used by {}", u.len()), None),
-        Err(_) => controls::readout(ui, "Open a map to see the objects that use it", None),
+        Err(_) => controls::readout(ui, "Open a scenario to see the objects that use it", None),
     }
     let mut x = 0.0;
     let mut chip =

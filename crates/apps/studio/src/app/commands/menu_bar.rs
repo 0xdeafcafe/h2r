@@ -25,7 +25,7 @@ macro_rules! menu_items {
 
 menu_items! {
     NewMap => ("new-map", "File", "New scenario...", ""),
-    OpenSource => ("open-source", "File", "Open disc or map...", "Cmd+O"),
+    OpenSource => ("open-source", "File", "Open disc or scenario...", "Cmd+O"),
     OpenFolder => ("open-folder", "File", "Open maps folder...", ""),
     ExportMap => ("export-map", "File", "Export map...", "Shift+Cmd+S"),
     OpenPackage => ("open-package", "File", "Open package...", ""),
@@ -85,7 +85,7 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
     use crate::theme::icon as i;
     &[
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
-        bar("map-tags", "Content", i::LAYERS, "Map tags", "The open level's tags and what uses each one"),
+        bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
         bar("text", "Content", i::SCROLL, "Text", "Search and edit the maps' strings and labels"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
         bar("variants", "Game types", i::FLAG, "Variants", "Game variants: score, time, weapons and teams"),
@@ -217,7 +217,7 @@ mod tests {
         assert_eq!(ids.len(), rows.len());
         let row = rows
             .iter()
-            .find(|row| row.label == "Open disc or map...")
+            .find(|row| row.label == "Open disc or scenario...")
             .unwrap();
         assert_eq!(row.shortcut, "Cmd+O");
         let BarTarget::Method { name, params } = &row.target else {

@@ -1815,7 +1815,7 @@ impl Studio {
                     | Action::OpenAsset { .. }
                     | Action::OpenFields { .. },
                 ) => {
-                    "opening another map"
+                    "opening another scenario"
                 }
                 Some(Action::OpenPackageEntry(_)) => "opening another package",
                 Some(Action::OpenSource(_) | Action::DropFile { .. } | Action::Drop { .. }) => {
@@ -1830,14 +1830,14 @@ impl Studio {
             };
             let tool = app.pending_surface().unwrap_or(Surface::Scene);
             let who = match tool {
-                Surface::Scene => app.loaded_map().unwrap_or("The map").to_owned(),
+                Surface::Scene => app.loaded_map().unwrap_or("The scenario").to_owned(),
                 Surface::Variants => "The open game variant".to_owned(),
                 Surface::Playlists => "The playlist file".to_owned(),
                 Surface::UiScreens => "The UI screen".to_owned(),
                 Surface::Hud => "The HUD map".to_owned(),
-                Surface::Tags => "The map's tags".to_owned(),
-                Surface::Scripts => "The map's scripts".to_owned(),
-                Surface::Textures => "The map's bitmaps".to_owned(),
+                Surface::Tags => "The scenario's tags".to_owned(),
+                Surface::Scripts => "The scenario's scripts".to_owned(),
+                Surface::Textures => "The scenario's bitmaps".to_owned(),
                 Surface::Package => "The package".to_owned(),
             };
             ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
@@ -1964,7 +1964,7 @@ impl Studio {
                     ui,
                     &format!(
                         "No packages for {} in {}",
-                        app.session.map_name().unwrap_or("this map"),
+                        app.session.map_name().unwrap_or("this scenario"),
                         app.session.maps_dir().display()
                     ),
                 );
@@ -2300,7 +2300,7 @@ fn ground_outliner(
     d.end();
     ui.same_line();
     ui.text_disabled(match state {
-        crate::app::ground::GroundState::NoMap => "No map",
+        crate::app::ground::GroundState::NoMap => "No scenario",
         crate::app::ground::GroundState::Never => "Not built",
         crate::app::ground::GroundState::Building => "Building...",
         crate::app::ground::GroundState::Current => "Built",

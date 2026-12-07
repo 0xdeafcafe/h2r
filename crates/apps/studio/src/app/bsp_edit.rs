@@ -307,7 +307,7 @@ impl App {
     pub fn save_bsp(&mut self, package: Option<&str>) -> Result<BspSaved, String> {
         self.sync_modeling();
         if !self.session.is_open() {
-            return Err("no map is open".into());
+            return Err("no scenario is open".into());
         }
         if let Some(why) = self.bsp_save_refusal() {
             return Err(why);
@@ -323,20 +323,20 @@ impl App {
                 Ok(BspSaved { to: dir.display().to_string(), patch: None, bytes: 0 })
             }
             SaveTarget::File(_) | SaveTarget::Package(_) => Err(
-                "this map saves to its own file or map package: save it there (leave out the package)".into(),
+                "this scenario saves to its own file or map package: save it there (leave out the package)".into(),
             ),
-            SaveTarget::Nothing => Err("no map is open".into()),
+            SaveTarget::Nothing => Err("no scenario is open".into()),
             SaveTarget::EditTarget(_) => self.save_bsp_patch(package),
         }
     }
 
     /// [`Self::save_bsp`] into a package as a `map-patch` item.
     fn save_bsp_patch(&mut self, package: Option<&str>) -> Result<BspSaved, String> {
-        let source = self.session.source().cloned().ok_or("no map is open")?;
+        let source = self.session.source().cloned().ok_or("no scenario is open")?;
         if source.bytes.is_some() {
-            return Err("the open map is a package's map, not the disc's: save it with its package".into());
+            return Err("the open scenario is a package's map, not the disc's: save it with its package".into());
         }
-        let map = self.session.map_name().ok_or("no map is open")?.to_owned();
+        let map = self.session.map_name().ok_or("no scenario is open")?.to_owned();
         let changes = self.geometry_changes();
         let base = source.read_base().map_err(|e| format!("the disc map does not read: {e}"))?;
         let edited = geometry_map(&source, &changes)?;

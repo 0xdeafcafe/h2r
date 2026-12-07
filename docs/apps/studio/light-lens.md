@@ -5,7 +5,7 @@ Code: `crates/engine/level-light/src/` (the level lighting Studio reads with no 
 Code (Environment): the viewport's bar and sun handle `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/ui/light_env.rs` (`day`, `cloud_presets`, `sun`, `save_tools`, `foot`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`), `crates/apps/studio/src/app/environment.rs` (`speeds`, `world`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`, `env.sun`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/engine/level-light/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`). Tests: `app::environment::tests`, `api::tests::env_tests`, `sky_light::environment::tests`, `level_light::sky_light_package::tests` (`a_map_load_reads_its_saved_environment`), `scenario_edit::render::day_light::tests`, `native_render::sun_cycle::tests`.
 Switch: none.
 
-The Map home's **Environment** tool holds everything that sets how the
+The Scenario home's **Environment** tool holds everything that sets how the
 open map is lit: the time of day, the weather, the sky, the lighting and
 the bake. Each live dial is one of the renderer's own parameters, held by
 Studio itself ([Where the values live](#where-the-values-live)), changed
@@ -17,7 +17,7 @@ tags](#clouds-and-the-world-as-tags)).
 
 ## How it works
 
-Open a level, then pick **Environment** in the Map home's tool row
+Open a level, then pick **Environment** in the Scenario home's tool row
 ([studio-redesign.md](studio-redesign.md#two-homes)), or **View >
 Environment** (Shift+Cmd+L, also in the command bar). The sky is the
 page's subject; every value is dragged, none is typed into a box
@@ -58,7 +58,7 @@ page's subject; every value is dragged, none is typed into a box
 | Head | the lighting mode as segments, each lighting's line in the tooltip (`ui::light::head`; the World's Lighting menu, `ui::play::lighting_menu`, sets the same choice; Studio's game starts under Dynamic), then **Save environment** and **Revert** as icons, greyed with the reason while nothing has changed (`ui::light_env::save_tools`) |
 | The day | [The day](#the-day): the sky bar and the time tiles (`ui::light_env::day`) |
 | Sun | the ball, the yaw and pitch dials, the strength, the sweep and its speed, the sun's height over the day (`ui::light_env::sun`) |
-| Sky | the sky and atmosphere dials and their **Save to map…** |
+| Sky | the sky and atmosphere dials and their **Save to scenario…** |
 | Clouds | [Clouds](#clouds): where the `clds` tag lives with **Add clouds** or **Remove clouds**, the cover tiles, the Clouds editor inline and **Save clouds** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
 | World | the `wrld` tag's kind and fields, **Add world** or **Remove world**, and **Save world** ([Clouds and the world as tags](#clouds-and-the-world-as-tags)) |
 | Fog | the haze and shafts (`vol.*`) |
@@ -554,7 +554,7 @@ and `render.pick {lights: true}`
 | Range | Studio's table (`look::control_of`), from `SkyClouds::check` for the clouds and `SkyLight::check` for the sky and atmosphere dials; a row's own `min` and `max` win when it gives them; it widens to take a value outside it |
 | Reset | shown once a dial is set; a sky-and-atmosphere field goes back to its item's, the others to the renderer's default; a cloud or world row goes back to its tag source's value |
 | No game | none is needed: every row, live dials included, is Studio's own state ([Where the values live](#where-the-values-live)) |
-| Save to map… | off with no sky or atmosphere field set (and before a map is open in the tool). It plans the sky light's save (`look::plan_save_all`) and shows the files, new or changed, and a line per field; **Write** writes it (`look::write`), refused when a file changed since. The cloud layer is not saved here: `clouds.save` is refused with a pointer to the `clds` tag (`look::CLOUDS_IN_TAG`) |
+| Save to scenario… | off with no sky or atmosphere field set (and before a map is open in the tool). It plans the sky light's save (`look::plan_save_all`) and shows the files, new or changed, and a line per field; **Write** writes it (`look::write`), refused when a file changed since. The cloud layer is not saved here: `clouds.save` is refused with a pointer to the `clds` tag (`look::CLOUDS_IN_TAG`) |
 | Which sky-light item | the last `sky-light` item whose `maps` take the map. One naming the map alone is edited in place: only the set fields' lines change, comments stay. A map sharing an item, or with none, gets a file of its own and an item naming it alone added last to `package.toml`, so the other maps keep theirs (`sky_light.save` writes it alone): the set dials `sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` and `fog.aerial` go to the item's `authored`, `cloud`, `repaint`, `rayleigh`, `mie`, `albedo`, `scale` and `aerial`; a new file is `<map>.light.yaml`, copied from the item in force (the defaults when no item takes the map). |
 | Which package | the one the map's sky light was read from (`local::layer`'s `package`), else `content/sky` above Studio's working directory |
 | When it shows | at once, from the renderer's state; the game reads the item at the map's next load |

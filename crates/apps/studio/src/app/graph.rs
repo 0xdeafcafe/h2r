@@ -860,7 +860,7 @@ impl App {
     pub fn sharing_text(&self, key: &TagKey, map: Option<&str>) -> Option<String> {
         let maps = self.index_now()?.reach(&Address::tag(key))?;
         Some(match (maps.as_slice(), map) {
-            ([only], Some(map)) if only == map => "This map only".to_owned(),
+            ([only], Some(map)) if only == map => "This scenario only".to_owned(),
             ([only], _) => format!("only in {only}"),
             (many, _) => format!("shared by {} maps", many.len()),
         })

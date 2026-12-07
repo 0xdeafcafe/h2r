@@ -143,7 +143,7 @@ pub fn actor_row(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FaceUi, sou
             pick = Some(None);
         }
         if actors.is_empty() {
-            ui.text_disabled("This map has no bipeds.");
+            ui.text_disabled("This scenario has no bipeds.");
         }
         for (i, a) in actors.iter().enumerate() {
             let picked = chosen == Some(a.tag) && a.character.is_none();

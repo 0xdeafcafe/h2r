@@ -198,7 +198,7 @@ impl App {
         });
         let Some(name) = name else {
             if let Some(b) = self.tag_browse.take() {
-                self.info(format!("tags: back to the open map from {}", b.map));
+                self.info(format!("tags: back to the open scenario from {}", b.map));
             }
             self.sync_tags();
             return;
@@ -330,10 +330,10 @@ impl App {
             let (path, r) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
             return Ok((file_reader(&path)?, r, path.display().to_string()));
         }
-        let s = self.session.source().ok_or("no map is open")?;
+        let s = self.session.source().ok_or("no scenario is open")?;
         if let Some(bytes) = &s.bytes {
             let r: Box<dyn ReadSeek> = Box::new(Cursor::new(bytes.clone()));
-            return Ok((r, None, "the open map".to_owned()));
+            return Ok((r, None, "the open scenario".to_owned()));
         }
         Ok((file_reader(&s.path)?, s.region, s.path.display().to_string()))
     }
@@ -350,7 +350,7 @@ impl App {
             return Ok(source_raw_files(src, &b.map));
         }
         let mut files = assets::ResourceFiles::new();
-        let s = self.session.source().ok_or("no map is open")?;
+        let s = self.session.source().ok_or("no scenario is open")?;
         match &s.bytes {
             Some(b) => files.set_bytes(ResourceFile::Local, b.clone()),
             None => {

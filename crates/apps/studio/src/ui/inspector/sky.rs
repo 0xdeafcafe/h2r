@@ -118,7 +118,7 @@ fn time_of_day(ui: &Ui, app: &mut App) -> Option<String> {
     ui.set_item_tooltip(env::clock(hour));
 
     props::indent(ui);
-    let off = scripted.then_some("This map's sun is its script's");
+    let off = scripted.then_some("This scenario's sun is its script's");
     if controls::action_off(ui, if playing { "Pause" } else { "Play" }, "sky-play", off) {
         said = env::set_playing(app, !playing).err().or(said);
     }
@@ -253,7 +253,7 @@ fn sun_panel(ui: &Ui, app: &mut App) -> Option<String> {
         ui.set_item_tooltip("Put the sun back on the day's path at the bar's hour");
     }
     if scripted {
-        controls::readout(ui, "This map's sun is its script's", None);
+        controls::readout(ui, "This scenario's sun is its script's", None);
     }
     said
 }

@@ -384,7 +384,7 @@ fn more_rows(app: &mut App, viewport: &ViewportView, narrow: bool, hidden: &[Too
         find.push(MenuItem::new(More::MapText, "add-map-text", icon::SCROLL, "Add map text\u{2026}", "Click the level to pin a note of text there").row());
     }
     if app.loaded_halo1().is_none() && crate::app::places::here_map(app).is_some() {
-        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New map tag\u{2026}", "Make a tag that lives in this map only").row());
+        find.push(MenuItem::new(More::NewTag, "new-map-tag", icon::PLUS, "New scenario tag\u{2026}", "Make a tag that lives in this scenario only").row());
     }
     let mut rows = Vec::new();
     if !find.is_empty() {
@@ -846,7 +846,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     let rows: Vec<MenuRow<Frame>> = vec![
         MenuRow::group("Frame"),
-        MenuItem::new(Frame::Map, "camera-frame-map", icon::MAP, "Frame map", "Fit the whole level in the view").shortcut("Home").row(),
+        MenuItem::new(Frame::Map, "camera-frame-map", icon::MAP, "Frame scenario", "Fit the whole level in the view").shortcut("Home").row(),
         MenuItem::new(Frame::Selection, "camera-frame-selection", icon::FOCUS, "Frame selection", "Fit the selection in the view")
             .shortcut("F")
             .row(),

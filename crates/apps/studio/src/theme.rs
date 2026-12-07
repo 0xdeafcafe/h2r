@@ -3701,9 +3701,9 @@ mod icon_glyph_tests {
     #[test]
     fn the_copy_labels_have_their_glyphs() {
         for label in [
-            "UI screens", "New from this", "No map open", "Saving to scratch", "No game running",
+            "UI screens", "New from this", "No scenario open", "Saving to scratch", "No game running",
             "Reading the disc", "3 of 30 maps", "11 unnamed fields", "15,021 triangles",
-            "Check for problems", "Open a map\u{2026}", "This package\u{2019}s file is missing",
+            "Check for problems", "Open a scenario\u{2026}", "This package\u{2019}s file is missing",
             "Find it\u{2026}", "Welcome to Studio", "My maps \u{b7} block-out", "Dec 4",
             "Try \u{201c}Block out a courtyard and play it\u{201d}.", "Building Courtyard 42%",
         ] {

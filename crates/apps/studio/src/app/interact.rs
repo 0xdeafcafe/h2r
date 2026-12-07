@@ -582,7 +582,7 @@ pub(crate) fn asset_tag<'a>(doc: &'a TagDoc, asset: &str) -> Result<&'a TagEntry
         .iter()
         .find(|t| t.group == group && t.name == path)
         .ok_or_else(|| {
-            format!("{path} is not in the open map: a tag is placed and referenced where it lives")
+            format!("{path} is not in the open scenario: a tag is placed and referenced where it lives")
         })
 }
 
@@ -750,7 +750,7 @@ impl App {
     // --- Copy ---
 
     fn copy_placements(&self) -> Result<Clip, String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let all = self.session.selection();
         if all.is_empty() {
             return Err("select a placement to copy".into());
@@ -884,7 +884,7 @@ impl App {
     }
 
     fn select_placements(&mut self, list: &[(BlockKind, usize)]) -> Result<(), String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         if list.is_empty() {
             return Err("no placement was named".into());
         }
@@ -962,13 +962,13 @@ impl App {
         if !at.iter().all(|x| x.is_finite()) {
             return Err("the paste point is not a finite position".into());
         }
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let here = self.session.map_name();
         let mut counts: Vec<(BlockKind, usize)> = Vec::new();
         for o in objects {
             let def = scenario_edit::layout::block(o.block);
             if o.entry.len() != def.stride as usize {
-                return Err(format!("the copied {} is not laid out as this map's are", def.label));
+                return Err(format!("the copied {} is not laid out as this scenario's are", def.label));
             }
             if def.role(Role::PaletteIndex).is_some() && o.map.as_deref() != here {
                 return Err(format!(
@@ -1377,7 +1377,7 @@ impl App {
     /// The block and slot a tag is placed by: a palette that lists it,
     /// else a block whose entries name an item themselves.
     fn place_slot(&self, t: &TagEntry) -> Result<(BlockKind, PlaceBy), String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         if let Some((kind, i)) = self.palette_slot(t.id)
             && let Ok(i) = i16::try_from(i)
         {
@@ -1401,7 +1401,7 @@ impl App {
     }
 
     fn reorder_refusal(&self, kind: BlockKind, from: usize, to: usize) -> Result<(), String> {
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let def = scenario_edit::layout::block(kind);
         let n = s.block(kind).len();
         if from >= n || to >= n {
@@ -1433,7 +1433,7 @@ impl App {
     /// one slot. One undo step.
     fn move_entry(&mut self, kind: BlockKind, from: usize, to: usize) -> Result<String, String> {
         self.reorder_refusal(kind, from, to)?;
-        let s = self.session.scenario().ok_or("no map is open")?;
+        let s = self.session.scenario().ok_or("no scenario is open")?;
         let block = s.block(kind);
         let n = block.len();
         let lo = from.min(to);
@@ -1538,7 +1538,7 @@ impl App {
         let preview = self.bring_preview_take(&pkg, key, &from, maps)?;
         self.bring_write(&preview)?;
         Ok(format!(
-            "copied {} into {map} from {from}, in {pkg}; it is This map's once {pkg} is applied",
+            "copied {} into {map} from {from}, in {pkg}; it is This scenario's once {pkg} is applied",
             tag_tree::leaf(&key.path)
         ))
     }
@@ -1562,7 +1562,7 @@ impl App {
             (Payload::Tag(asset), Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
                 if self.foreign_tag(asset).is_some() =>
             {
-                let (key, maps) = self.foreign_tag(asset).ok_or("the tag is in the open map")?;
+                let (key, maps) = self.foreign_tag(asset).ok_or("the tag is in the open scenario")?;
                 let map = self.loaded_map().ok_or("no level is open")?;
                 Ok(format!(
                     "copies {} into {map} ({}); drop it again to use it once {map} holds it",
@@ -1676,7 +1676,7 @@ impl App {
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
                 let (kind, by) = self.place_slot(t)?;
-                let s = self.session.scenario().ok_or("no map is open")?;
+                let s = self.session.scenario().ok_or("no scenario is open")?;
                 let mut entry = s.new_entry(kind, None, Some(*at)).map_err(|e| e.to_string())?;
                 match by {
                     PlaceBy::Palette(i) => {

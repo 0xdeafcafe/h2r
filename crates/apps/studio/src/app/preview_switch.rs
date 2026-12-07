@@ -110,7 +110,7 @@ impl App {
         match doc {
             Doc::Package => Err("use Play in the package document".into()),
             Doc::Tag(id) => {
-                let t = self.tags.tag(id).ok_or("the tag is not in the open map")?;
+                let t = self.tags.tag(id).ok_or("the tag is not in the open scenario")?;
                 plan_for_tag(t.group, &t.name)
             }
             Doc::Hud => Ok(GamePreview {
@@ -134,7 +134,7 @@ impl App {
             Doc::Forge => Err(
                 "a map variant plays in Studio's own game in Forge: Start in Forge in its window (game.start {forge: true})".into(),
             ),
-            Doc::SourceAsset(_) => Err("Build the package and open a map containing this asset".into()),
+            Doc::SourceAsset(_) => Err("Build the package and open a scenario containing this asset".into()),
             Doc::Variant => Err("a variant starts Studio's own game".into()),
             Doc::Playlists => Err(
                 "a playlist file has no preview in the game: Playtest runs it".into(),

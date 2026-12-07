@@ -183,7 +183,7 @@ impl App {
             self.encounters.gesture = None;
         }
         if self.encounters().is_none() {
-            return Err(Refusal::Refused("open a map to edit its encounters".into()));
+            return Err(Refusal::Refused("open a scenario to edit its encounters".into()));
         }
         let made = match action {
             EncounterAction::Select(target) => {
@@ -352,7 +352,7 @@ impl App {
     /// ground round it (Scatter's points, [`fill_region`]), as one step.
     /// Answers where they landed in the zone.
     fn encounter_fill(&mut self, zone: usize, area: usize) -> Result<Vec<usize>, Refusal> {
-        let state = self.encounters().ok_or_else(|| Refusal::Refused("no map is open".into()))?;
+        let state = self.encounters().ok_or_else(|| Refusal::Refused("no scenario is open".into()))?;
         let z = state.now.zone(zone)?;
         if area >= z.areas.len() {
             return Err(Refusal::Params(format!("zone {zone} has no area {area}")));

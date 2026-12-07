@@ -123,7 +123,7 @@ impl Play {
             if self.objects.waiting_for_sample.is_some() {
                 notes.push(Note {
                     kind: NoteKind::Waiting,
-                    line: "Object edits wait for the live view of this map".into(),
+                    line: "Object edits wait for the live view of this scenario".into(),
                     tip: None,
                 });
             }

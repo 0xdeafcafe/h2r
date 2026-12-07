@@ -157,7 +157,7 @@ pub(super) fn write_launch_copy(
     dir: &Path,
     variant: Option<&str>,
 ) -> Result<String, String> {
-    let document = session.map_name().ok_or("open a map first")?;
+    let document = session.map_name().ok_or("open a scenario first")?;
     let (cache, scenario) = session.source_identity().ok_or("no map source")?;
     let mut level = match find_launch_level(disc, data, document, cache, scenario)? {
         Ok(level) => {
@@ -283,7 +283,7 @@ pub(super) fn write_copy(
     std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     scenario_edit::save::save_as(
         session.source().ok_or("no map source")?,
-        session.scenario().ok_or("open a map first")?,
+        session.scenario().ok_or("open a scenario first")?,
         &file,
     )
     .map_err(|e| format!("writing {}: {e}", file.display()))?;
