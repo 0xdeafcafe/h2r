@@ -13,7 +13,7 @@ the Halo 1 object itself: `h1-objects` converts each `weap`, `eqip` and
 `vehi` (and what they reference: `proj`, models, collision, animations)
 onto a Halo 2 template ([objects.md](../objects/objects.md)), and
 the conversion adds the tags to the pinned base after its own slots.
-Nothing is left out but race flags. Slot `n` of a set made from a map gets
+Nothing is left out: race flags are race checkpoints ([race.md](race.md)). Slot `n` of a set made from a map gets
 salt `0xe174 + n` (`TagSet::from_map`), so the spawns name each new tag's
 datum before it exists (`convert::halo1::added_datum`), and the build
 checks the datums came out so.

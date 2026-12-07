@@ -99,7 +99,8 @@ records, and lists everything it leaves out:
 | Oddball | Oddball spawn |
 | Teleporter from / to | Teleporter source / destination, channel in the team field |
 | Hill flag | Hill marker (hill number in the team field) |
-| Race track, race and CTF vehicle points, Vegas bank | Dropped: Halo 2 has no race |
+| Race track | Race checkpoint (flag type 6), its index in the team field; an index past 31 is dropped ([race.md](race.md)) |
+| Race and CTF vehicle points, Vegas bank | Dropped: no Halo 2 flag reads them |
 | Netgame equipment | Item spawn of the item collection's first item's Halo 2 role (table above), with its respawn time and its game types as Halo 2 slots ([Game-type slots](multiplayer-vehicles.md#vehicles)) |
 | Vehicle placement | Vehicle spawn by its palette entry's role, in the game types its map places it ([Game-type slots](multiplayer-vehicles.md#vehicles)) |
 

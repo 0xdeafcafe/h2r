@@ -576,6 +576,13 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             ..Summary::default()
         });
     }
+    // Halo 1's race variants, played by our Race script, into the game's
+    // variant list (docs/games/h1/multiplayer/race.md).
+    let variant_dir = r.data.join("game-variants");
+    match h1_convert::race_variants::write(&variant_dir) {
+        Ok(files) => say(format!("race variants: {}", files.join(", "))),
+        Err(e) => say(format!("race variants: not written: {e}")),
+    }
     let mut store = Store::open(&root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
     let stale = store.converter().as_deref() != Some(version.as_str());

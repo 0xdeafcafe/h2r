@@ -854,9 +854,22 @@ fn gun_game_a_team_kill_climbs_nothing() {
 // ---- Race ----
 
 const RACE_LAPS: &str = include_str!("scenarios/race_laps.json");
+const RACE_ANY_ORDER: &str = include_str!("scenarios/race_any_order.json");
+const RACE_RALLY: &str = include_str!("scenarios/race_rally.json");
 
-/// Hills 1, 3 and 5: a lap is 1, 3, 5 and back to 1. Player 0 runs three
-/// and wins; player 1 skips hill 3 and never laps.
+/// Race's options bits: `laps`, and `order` and `team_scoring` by name.
+fn race_options(ir: &rules::Ir, laps: i64, order: &str, team_scoring: &str) -> u32 {
+    ir.pack_options(&[
+        ("laps".into(), OptionValue::Int(laps)),
+        ("order".into(), OptionValue::Name(order.into())),
+        ("team_scoring".into(), OptionValue::Name(team_scoring.into())),
+    ])
+    .unwrap()
+}
+
+/// Hills 1, 3 and 5 on a map with no race checkpoint: a lap is 1, 3, 5
+/// and back to 1. Player 0 runs three and wins; player 1 skips hill 3 and
+/// never laps.
 #[test]
 fn race_laps_run_the_hills_in_number_order_from_the_lowest() {
     let ir = rules::compile(script("race")).unwrap();
@@ -866,7 +879,7 @@ fn race_laps_run_the_hills_in_number_order_from_the_lowest() {
     assert_eq!(
         lines(&r),
         [
-            "Race: 3 laps. Start at hill 1",
+            "Race: 3 laps. Start at checkpoint 1",
             "Lap 1 of 3",
             "Lap 2 of 3",
             "player 0 won the race",
@@ -879,21 +892,131 @@ fn race_laps_run_the_hills_in_number_order_from_the_lowest() {
     assert_eq!(r.game.players[&1].score, 0);
 }
 
-/// A map whose corners are all one hill has no track: nobody laps.
+/// A map with race checkpoints races them, not its hills: the hills here
+/// are numbered 5 and up, and the track starts at checkpoint 0.
 #[test]
-fn race_needs_two_hills() {
+fn race_prefers_race_checkpoints_to_hills() {
+    let ir = rules::compile(script("race")).unwrap();
+    let mut s: Scenario = serde_json::from_str(RACE_ANY_ORDER).unwrap();
+    s.options = None;
+    let map = s.map.as_mut().unwrap();
+    for (i, object) in [60, 61, 62].into_iter().enumerate() {
+        let mut corner = ScenarioLabel::new("hill_corner", object);
+        corner.number = Some(5 + i as i32);
+        corner.class = Some(Class::Flag);
+        map.push(corner);
+    }
+    s.ticks.truncate(1);
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(lines(&r), ["Race: 3 laps. Start at checkpoint 0"]);
+}
+
+/// Any order: player 0 starts at checkpoint 1, touches 0 and 2, and is
+/// back at 1 for a lap; the second lap ends at 1 again after 2 and 0.
+/// Player 1 starts at 2 and is back there before touching 1: no lap.
+#[test]
+fn race_any_order_runs_every_checkpoint_and_back_to_the_first() {
+    let ir = rules::compile(script("race")).unwrap();
+    let s: Scenario = serde_json::from_str(RACE_ANY_ORDER).unwrap();
+    assert_eq!(s.options, Some(race_options(&ir, 2, "any_order", "minimum")));
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        ["Race: 2 laps, any order", "Lap 1 of 2", "player 0 won the race"]
+    );
+    // Back at checkpoint 1 at tick 13, then at 19 after 2 and 0.
+    let scored: Vec<u32> = calls(&r, "score").iter().map(|(t, _)| *t).collect();
+    assert_eq!(scored, [13, 19]);
+    assert_eq!(r.ended_at, Some(19));
+    assert_eq!(r.game.players[&0].score, 2);
+    assert_eq!(r.game.players[&1].score, 0);
+}
+
+/// In order, the same run is one lap and no win: player 0's lap starts at
+/// 0, not 1, and 0, 2 skips 1, so its lap is 0, 1, 2 and back at 0 on tick
+/// 17. Player 1 never touches 1.
+#[test]
+fn race_in_order_does_not_take_any_order() {
+    let ir = rules::compile(script("race")).unwrap();
+    let mut s: Scenario = serde_json::from_str(RACE_ANY_ORDER).unwrap();
+    s.options = Some(race_options(&ir, 2, "in_order", "minimum"));
+    let r = scenario::run(ir, &s).unwrap();
+    let scored: Vec<u32> = calls(&r, "score").iter().map(|(t, _)| *t).collect();
+    assert_eq!(scored, [17]);
+    assert_eq!(r.game.players[&1].score, 0);
+    assert_eq!(r.ended_at, None);
+}
+
+/// Rally: one checkpoint in play for everyone. Player 1 is at all four at
+/// once and scores once; player 0 runs round them twice and passes the
+/// checkpoint in play each time round, so it wins at two, whatever the
+/// draws. No draw names the checkpoint just reached.
+#[test]
+fn race_rally_scores_the_one_checkpoint_in_play() {
+    let ir = rules::compile(script("race")).unwrap();
+    let s: Scenario = serde_json::from_str(RACE_RALLY).unwrap();
+    assert_eq!(s.options, Some(race_options(&ir, 2, "rally", "minimum")));
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    let said = lines(&r);
+    assert!(said[0].starts_with("Rally: 2 checkpoints. Go to checkpoint "), "{said:?}");
+    assert_eq!(said.last(), Some(&"player 0 won the race"));
+    let drawn: Vec<&str> = said
+        .iter()
+        .filter_map(|l| l.rsplit("checkpoint ").next().filter(|_| l.contains("Go to checkpoint")))
+        .collect();
+    assert!(drawn.len() >= 2, "{said:?}");
+    assert!(drawn.windows(2).all(|w| w[0] != w[1]), "a draw repeats: {said:?}");
+    // One point on tick 1, though player 1 entered four checkpoints.
+    let scored: Vec<u32> = calls(&r, "score").iter().map(|(t, _)| *t).collect();
+    assert_eq!(scored.iter().filter(|&&t| t == 1).count(), 1, "{scored:?}");
+    assert_eq!(r.game.players[&1].score, 1);
+    assert_eq!(r.game.players[&0].score, 2);
+    assert_eq!(calls(&r, "end_round").len(), 1);
+}
+
+/// Team scoring, players 0 and 1 on one team, one lap to win: player 0
+/// laps and player 1 never does. Summed, the team has its lap; by its
+/// slowest player it has none.
+#[test]
+fn race_team_scoring_is_the_slowest_the_fastest_or_the_sum() {
+    for (scoring, wins) in [("sum", true), ("maximum", true), ("minimum", false)] {
+        let ir = rules::compile(script("race")).unwrap();
+        let mut s: Scenario = serde_json::from_str(RACE_LAPS).unwrap();
+        s.variant.insert("team_play".into(), 1);
+        s.players[1].team = 0;
+        s.options = Some(race_options(&ir, 1, "in_order", scoring));
+        let r = scenario::run(ir, &s).unwrap();
+        assert_eq!(r.script_error, None, "{scoring}");
+        if wins {
+            assert_eq!(lines(&r).last(), Some(&"team 0 won the race"), "{scoring}");
+            assert_eq!(r.ended_at, Some(9), "{scoring}");
+        } else {
+            assert_eq!(r.ended_at, None, "{scoring}");
+            // A player who has run the laps races no more.
+            assert_eq!(r.game.players[&0].score, 1, "{scoring}");
+        }
+    }
+}
+
+/// A map whose checkpoints all share one number has no track: nobody
+/// laps.
+#[test]
+fn race_needs_two_checkpoints() {
     let ir = rules::compile(script("race")).unwrap();
     let mut s: Scenario = serde_json::from_str(RACE_LAPS).unwrap();
     for t in s.map.as_mut().unwrap() {
         t.number = Some(1);
     }
     let r = scenario::run(ir, &s).unwrap();
-    assert_eq!(lines(&r), ["This map has one hill: Race needs two"]);
+    assert_eq!(lines(&r), ["This map has one checkpoint: Race needs two"]);
     assert!(calls(&r, "score").is_empty());
     assert_eq!(r.ended_at, None);
 }
 
-/// A map with fewer than three hill corners is no Race map.
+/// A map with fewer than three hill corners and no race checkpoint is no
+/// Race map.
 #[test]
 fn race_needs_a_hills_corners() {
     let ir = rules::compile(script("race")).unwrap();
@@ -902,7 +1025,7 @@ fn race_needs_a_hills_corners() {
     match scenario::run(ir, &s) {
         Err(scenario::RunError::Map(problems)) => {
             assert_eq!(problems.len(), 1, "{problems:?}");
-            assert!(problems[0].contains("hill_corner"), "{problems:?}");
+            assert!(problems[0].contains("race_checkpoint"), "{problems:?}");
         }
         other => panic!("{:?}", other.map(|r| r.ended_at)),
     }

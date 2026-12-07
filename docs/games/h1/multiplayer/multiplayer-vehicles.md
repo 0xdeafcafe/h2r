@@ -114,9 +114,10 @@ otherwise stay in the map unused.
 
 ## What isn't placed, and why
 
-The import (`h2 import halo1`) reports race flags with their positions; a
-role the target sandbox maps to `none` (an ammo pickup, in Halo 2's) drops
-its spawns at build time.
+Race flags are placed as race checkpoints ([race.md](race.md)); the import
+(`h2 import halo1`) reports one numbered past Halo 1's 32, and the race and
+CTF vehicle points, with their positions. A role the target sandbox maps to
+`none` (an ammo pickup, in Halo 2's) drops its spawns at build time.
 
 **Powerups and health packs (both sandboxes).** Halo 1's overshield, camouflage and health pack collections are rebuilt from `itmc`; spawn points, facing, weights, game-type filters and respawn times come from Halo 1. Each is a type 9 netgame equipment placement plus a collection referencing an `eqip`, the layout of Beaver Creek's `powerup_super_shield` and Zanzibar's `powerup_invisibility` (V); the game reads the references at `0x0015ab12` and picks by weight at `0x0019f1a0` (E). The import uses `prepare_halo1` or `prepare_halo2`; the base-only `prepare` reports missing collections. Check: ignored test `bloodgulch_native_powerups_spawn_in_both_sandboxes`.
 
@@ -129,19 +130,19 @@ vehicles, which Halo 2 places as items):
 
 | Map | Base | Triangles | Spawns | Flags | Items | Vehicles | Left out |
 |---|---|---|---|---|---|---|---|
-| beavercreek | beavercreek | 3317 | 70/70 | 88/97 | 28/35 | 0/0 | 11 race, 4 health, 3 camo |
-| bloodgulch | coagulation | 5503 | 71/71 | 172/191 | 39/43 | 8/8 | 21 race, 2 health, 1 camo, 1 overshield |
-| boardingaction | beavercreek | 7142 | 73/73 | 66/77 | 43/52 | 0/0 | 13 race, 7 health, 2 camo |
-| carousel | beavercreek | 2940 | 63/63 | 71/79 | 33/37 | 0/0 | 10 race, 1 health, 3 camo |
-| chillout | beavercreek | 3108 | 58/58 | 39/49 | 27/33 | 0/0 | 12 race, 4 health, 2 camo |
-| damnation | beavercreek | 8618 | 67/67 | 77/79 | 41/46 | 0/0 | 4 race, 4 health, 1 camo |
-| hangemhigh | beavercreek | 3218 | 67/67 | 83/92 | 41/45 | 0/0 | 11 race, 2 health, 2 camo |
-| longest | beavercreek | 2319 | 71/71 | 48/51 | 35/40 | 0/0 | 5 race, 4 health, 1 camo |
-| prisoner | beavercreek | 5234 | 58/58 | 40/47 | 45/51 | 0/0 | 9 race, 5 health, 1 camo |
-| putput | beavercreek | 10494 | 59/59 | 127/134 | 26/40 | 0/0 | 9 race, 13 health, 1 camo |
-| ratrace | beavercreek | 2692 | 48/48 | 41/43 | 27/30 | 0/0 | 4 race, 2 health, 1 camo |
-| sidewinder | coagulation | 10036 | 76/76 | 147/166 | 50/55 | 8/8 | 21 race, 2 health, 1 camo, 2 overshield |
-| wizard | beavercreek | 2972 | 48/48 | 57/59 | 36/44 | 0/0 | 4 race, 4 health, 4 camo |
+| beavercreek | beavercreek | 3317 | 70/70 | 99/97 | 28/35 | 0/0 | 4 health, 3 camo |
+| bloodgulch | coagulation | 5503 | 71/71 | 193/191 | 39/43 | 8/8 | 2 health, 1 camo, 1 overshield |
+| boardingaction | beavercreek | 7142 | 73/73 | 79/77 | 43/52 | 0/0 | 7 health, 2 camo |
+| carousel | beavercreek | 2940 | 63/63 | 81/79 | 33/37 | 0/0 | 1 health, 3 camo |
+| chillout | beavercreek | 3108 | 58/58 | 51/49 | 27/33 | 0/0 | 4 health, 2 camo |
+| damnation | beavercreek | 8618 | 67/67 | 81/79 | 41/46 | 0/0 | 4 health, 1 camo |
+| hangemhigh | beavercreek | 3218 | 67/67 | 94/92 | 41/45 | 0/0 | 2 health, 2 camo |
+| longest | beavercreek | 2319 | 71/71 | 53/51 | 35/40 | 0/0 | 4 health, 1 camo |
+| prisoner | beavercreek | 5234 | 58/58 | 49/47 | 45/51 | 0/0 | 5 health, 1 camo |
+| putput | beavercreek | 10494 | 59/59 | 136/134 | 26/40 | 0/0 | 13 health, 1 camo |
+| ratrace | beavercreek | 2692 | 48/48 | 45/43 | 27/30 | 0/0 | 2 health, 1 camo |
+| sidewinder | coagulation | 10036 | 76/76 | 168/166 | 50/55 | 8/8 | 2 health, 1 camo, 2 overshield |
+| wizard | beavercreek | 2972 | 48/48 | 61/59 | 36/44 | 0/0 | 4 health, 4 camo |
 
 Flag counts don't add up one for one: a Halo 1 flag can become several
 Halo 2 flags (`placements::h2_flags`). Danger Canyon, Death Island,
@@ -170,5 +171,5 @@ weather, not Halo 1's. The structure side is also the render lane's
 | Island solve | "LIFO block does not fit" gap | sim-havok |
 | Weapons while seated | Weapons lie detached in the world while their unit is seated | sim, unit weapons |
 | Weather | Halo 2 `weat` is opaque; palette stays empty, clusters `-1` | `structure.rs` |
-| Race flags, ammo pickups, double speed, full-spectrum vision | Dropped; the import reports race flags | `placements::h2_flags` |
+| Ammo pickups, double speed, full-spectrum vision | Dropped | `placements::h2_flags` |
 | Danger Canyon, Death Island, Gephyrophobia, Ice Fields, Infinity, Timberland | Not on the Xbox disc | none |
