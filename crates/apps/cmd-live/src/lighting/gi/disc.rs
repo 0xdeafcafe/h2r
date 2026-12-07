@@ -129,9 +129,10 @@ pub(super) fn load(
     bsp_index: usize,
     bsp: &StructureRender,
     ltmp: TagId,
+    palette: Option<&[u32; 256]>,
 ) -> Result<Level> {
     let lookup = ClusterLookup::read(map, bsp.tag)?;
-    let geometry = solver::gi_geometry(map, files, bsp)?;
+    let geometry = solver::gi_geometry(map, files, bsp, palette)?;
     let mut warnings = geometry.warnings.clone();
     let cluster_at = |p: V3, n: V3| {
         lookup

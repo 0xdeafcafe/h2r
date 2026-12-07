@@ -29,9 +29,7 @@ without the sky senders, the sun's direction and `k` as baked, each
 receiver-grid texel's gather ("Gathers"), and per page which gather each
 texel reads, dilated 2 texels and cropped to the texels with one. It
 carries the bundle's state hash and is refused when that differs. The
-cache's `Baseline::gain` (cache version 10 and later) is what makes it: a
-version 9 cache keeps its trace and is fitted again. `BAKE_VERSION` 12
-re-bakes bundles so each gets its file with these gathers.
+cache's `Baseline::gain` is what makes it.
 
 **Gathers** (`light_bake::live::gather`). A texel's light is its own
 receiver's gather: the transport's links of the texel receiver, traced
@@ -87,7 +85,10 @@ by a few frames.
 
 **The sun map** is the solve's own: 2048² depth, orthographic over the
 surfels' bounding sphere, the static world alone (`SunDepth::record_faces`),
-redrawn only when the direction changes. A surfel reads a 3×3 block
+redrawn only when the direction changes. The structure's alpha-tested
+parts draw with their cutout (`world_cut`, the sun cascades' `sun_cutouts`
+read through the stage palettes), so leaves let the sun through where
+their texture is clear. A surfel reads a 3×3 block
 1.5 texels off its surface along its normal.
 
 **The pages.** Each page with gathers gets a live ambient texture

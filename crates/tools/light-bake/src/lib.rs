@@ -317,6 +317,16 @@ impl<'a> World<'a> {
     pub fn blocked(&self, origin: V3, dir: V3, limit: f32) -> bool {
         self.closest(origin, dir, limit).is_some()
     }
+
+    /// Whether `material` is a card: a cutout whose coverage depends on the
+    /// point (tree leaves, grates; [`Cutout::uniform`] is `None`). A card
+    /// is a sheet with no inside, drawn from both sides, so a ray that
+    /// meets its back face has not leaked out of a solid: it lights and
+    /// bounces off the side it met (`paths::path`, `transport`). A solid
+    /// material's back face is a leak.
+    pub fn is_card(&self, material: u32) -> bool {
+        self.cutout.uniform(material).is_none()
+    }
 }
 
 /// One source group the fit scales: the solve is linear in each.

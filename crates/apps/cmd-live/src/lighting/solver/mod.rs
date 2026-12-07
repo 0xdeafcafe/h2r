@@ -66,6 +66,7 @@ pub fn compare<R: Read + Seek>(
     map_name: &str,
     bsp_index: usize,
     light_id: LightId,
+    palette: Option<&[u32; 256]>,
     mut write: impl FnMut(&str, &[u8]) -> Result<()>,
 ) -> Result<Outcome> {
     let pairs = bsp_lightmaps(map)?;
@@ -78,7 +79,7 @@ pub fn compare<R: Read + Seek>(
         LightId::Sky(index) => Some(index),
         LightId::Placed(_) => None,
     };
-    let scene = scene::Scene::load(map, files, &bsp, bsp_index, sky)?;
+    let scene = scene::Scene::load(map, files, &bsp, bsp_index, sky, palette)?;
     let (source, description) = match light_id {
         LightId::Sky(id) => {
             let light = scene

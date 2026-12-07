@@ -233,7 +233,8 @@ fn pack(inputs: &Inputs) -> Result<(Blob, Params, u32)> {
         b.u(t.material);
         b.u(t.cluster);
         b.u(u32::from(n.is_some()));
-        b.u(0);
+        // `shade` meets a card's back face as a surface, not a leak.
+        b.u(u32::from(inputs.world.is_card(t.material)));
         b.u(0);
     }
 

@@ -149,6 +149,32 @@ pub fn palette_rgba(palette: &[u32; 256], index: u8) -> [u8; 4] {
     [r, g, b, a]
 }
 
+/// The device's default stage palette, 256 `A8R8G8B8` words, as retail's
+/// start-up call at `0x00012608` copies it from `0x00468848` into
+/// `[0x00484DBC]`: the palette stages 0..2 expand P8 and P8Bump bitmaps
+/// through (the bump maps' normals, and in their alpha the cutouts that
+/// alpha-tested passes kill by). `read(va, len)` gives the executable's
+/// bytes at a virtual address (`xbe::Xbe::bytes_at`). The call's arguments
+/// and size are checked first, so another executable's bytes at the same
+/// address are refused, not read as colours.
+pub fn scene_palette<'a>(read: impl Fn(u32, usize) -> Option<&'a [u8]>) -> std::result::Result<[u32; 256], String> {
+    const SOURCE: u32 = 0x0046_8848;
+    let word = |va: u32| read(va, 4).and_then(|b| b.try_into().ok()).map(u32::from_le_bytes);
+    if word(0x125fa) != Some(0x0048_4dbc)
+        || word(0x125ff) != Some(SOURCE)
+        || word(0x12604) != Some(3)
+        || word(0x0043_e8e8 + 4 * 3) != Some(256)
+    {
+        return Err("the executable does not have the retail scene palette setup".into());
+    }
+    let bytes = read(SOURCE, 256 * 4).ok_or("the scene palette does not read")?;
+    let mut words = [0; 256];
+    for (word, entry) in words.iter_mut().zip(bytes.chunks_exact(4)) {
+        *word = u32::from_le_bytes([entry[0], entry[1], entry[2], entry[3]]);
+    }
+    Ok(words)
+}
+
 /// Direction, lens flare and the raw flags of the first lighting parameter.
 #[derive(Clone, Debug)]
 pub struct SkyLight {

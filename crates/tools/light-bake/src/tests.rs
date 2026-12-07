@@ -544,13 +544,11 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
     assert!(cache::read(&bytes[..bytes.len() - 1]).is_err());
 }
 
-/// Version 9's trace takes a cluster's sky from the lighting selector, so
-/// a version 8 cache, traced by the drawn sky, is refused and traced again.
-/// Version 12 reads back whole; version 11, which keeps no placed lights'
-/// scales, version 10, which keeps no fill apart either, and version 9,
-/// which has no gain either, keep their trace and are fitted again.
+/// Version 13's trace lets rays through palettised cutouts and takes a
+/// card's back face as its surface, so a cache before it, traced with the
+/// leaves solid, is refused and traced again. Version 13 reads back whole.
 #[test]
-fn a_version_8_cache_is_traced_again() {
+fn a_cache_before_the_cards_trace_is_traced_again() {
     let (_, _, a) = courtyard();
     let key = cache::Key {
         map: "invented".into(),
@@ -566,28 +564,14 @@ fn a_version_8_cache_is_traced_again() {
         lights: vec![[3.0; 3]],
         ..cache::Baseline::default()
     };
-    let v12 = cache::write(&key, &a, &base);
-    let (k, t, fit) = cache::read(&v12).expect("version 12 reads");
-    assert_eq!((k, t, fit), (key.clone(), a.clone(), Some(base)));
-    assert!(cache::read(&v12[..v12.len() - 4]).is_err(), "version 12 needs its lights");
-    assert!(cache::read(&[&v12[..], &[0; 4]].concat()).is_err(), "trailing bytes");
-    // Version 11: the same bytes less the lights' count and their one value.
-    let mut v11 = v12[..v12.len() - 4 - 12].to_vec();
-    v11[4..8].copy_from_slice(&11u32.to_le_bytes());
-    let (k, t, fit) = cache::read(&v11).expect("version 11's trace reads");
-    assert_eq!((k, t, fit), (key.clone(), a.clone(), None), "version 11 is fitted again");
-    // Version 10: the same bytes less the fill's count and its one value;
-    // version 9 less the gain too.
-    let mut v10 = v11[..v11.len() - 4 - 12].to_vec();
-    v10[4..8].copy_from_slice(&10u32.to_le_bytes());
-    let (k, t, fit) = cache::read(&v10).expect("version 10's trace reads");
-    assert_eq!((k, t, fit), (key.clone(), a.clone(), None), "version 10 is fitted again");
-    let mut v9 = v10[..v10.len() - 4].to_vec();
-    v9[4..8].copy_from_slice(&9u32.to_le_bytes());
-    let (k, t, fit) = cache::read(&v9).expect("version 9's trace reads");
-    assert_eq!((k, t, fit), (key, a, None), "version 9 is fitted again");
-    for old in [7u32, 8] {
-        let mut v = v12.clone();
+    assert_eq!(cache::VERSION, 13);
+    let v13 = cache::write(&key, &a, &base);
+    let (k, t, fit) = cache::read(&v13).expect("version 13 reads");
+    assert_eq!((k, t, fit), (key, a, Some(base)));
+    assert!(cache::read(&v13[..v13.len() - 4]).is_err(), "version 13 needs its lights");
+    assert!(cache::read(&[&v13[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    for old in [8u32, 9, 11, 12] {
+        let mut v = v13.clone();
         v[4..8].copy_from_slice(&old.to_le_bytes());
         assert!(cache::read(&v).unwrap_err().to_string().contains("bake it again"), "version {old}");
     }

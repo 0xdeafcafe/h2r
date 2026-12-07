@@ -1047,11 +1047,14 @@ impl Tracer<'_, '_> {
             Some(hit) => {
                 g.distance[bin].0 += hit.t;
                 g.distance[bin].1 += 1;
-                if !hit.front {
+                let tri = &self.world.tris[hit.tri as usize];
+                // A card's back face is its surface seen from behind, not a
+                // leak (`World::is_card`): the ray takes the card's surfel,
+                // which faces its own normal.
+                if !hit.front && !self.world.is_card(tri.material) {
                     g.back += 1;
                     return;
                 }
-                let tri = &self.world.tris[hit.tri as usize];
                 let at = add(shot.origin, scale(dir, hit.t));
                 let n = tri.normal().unwrap_or([0., 0., 1.]);
                 match nearest_surfel(self.surfels, self.index, Cell::of(tri.cluster, n, at, self.cell), at)

@@ -343,6 +343,8 @@ impl MapBake<'_> {
             (None, true) => (0..pairs.len()).collect(),
             (None, false) => vec![0],
         };
+        // The palette the map's palettised cutouts are read through.
+        let palette = (!a.census).then(|| crate::lighting::scene_palette(a.disc.clone())).flatten();
         let mut failed = Vec::new();
         for bsp_index in indices {
             let &(bsp_tag, ltmp) = pairs
@@ -377,6 +379,7 @@ impl MapBake<'_> {
                 root: self.root,
                 checkout: self.checkout,
                 resume: a.resume,
+                palette: palette.as_ref(),
             };
             let done = bake_one(&mut map, &mut files, &bake, &ctx.device, &ctx.queue);
             let seconds = started.elapsed().as_secs_f64();
@@ -421,6 +424,8 @@ struct Bake<'a> {
     checkout: &'a Path,
     /// Keep a bundle of the same tier of this state too (`--resume`).
     resume: bool,
+    /// The disc executable's scene palette, for palettised cutouts.
+    palette: Option<&'a [u32; 256]>,
 }
 
 /// What [`bake_one`] wrote, and the line the verb prints for it.
@@ -494,7 +499,7 @@ fn bake_one(
         });
     }
     let input = receivers_mesh::load(map, files, bsp_index, &bsp, b.ltmp)?;
-    let level = disc::load(map, files, bsp_index, &bsp, b.ltmp)?;
+    let level = disc::load(map, files, bsp_index, &bsp, b.ltmp, b.palette)?;
     let disc::Level {
         tris,
         materials,
@@ -509,9 +514,7 @@ fn bake_one(
         ..
     } = level;
     let mut world = World::new(tris, materials, &geometry);
-    let coverage: Vec<Coverage> = (0..geometry.shaders.len())
-        .map(|m| Coverage::sample(32, 32, |uv| geometry.covers(m, uv)))
-        .collect();
+    let coverage: Vec<Coverage> = (0..geometry.shaders.len()).map(|m| geometry.sampled(m)).collect();
     let masks = Masks::new(&coverage);
     let pages: Vec<PageSpec> = input.pages.iter().map(page_spec).collect();
     let mut suns = suns(&input);
