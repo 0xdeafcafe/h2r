@@ -1155,6 +1155,8 @@ fn disc_levels_open_on_their_placements_from_open_air() {
         let cam = *s.camera();
         let open = s.opening_bounds();
         assert_eq!(cam.target, open.center(), "{name}: framed on the placements");
+        let initial_fit = Camera::frame_play(&open, 16.0 / 9.0);
+        assert!(cam.distance <= 1.5 * initial_fit.distance, "{name}: backed off too far: {cam:?}");
         assert!(open.radius() < all.radius(), "{name}: the outliers are trimmed");
         let occluders = geometry::Occluders::new(s.world().0);
         assert!(cam.eye_clear(&occluders), "{name}: the eye is in open air: {cam:?}");
@@ -1231,6 +1233,19 @@ fn the_opening_view_steps_round_a_cliff_in_front_of_it() {
 }
 
 #[test]
+fn placement_sight_uses_the_rendered_side_of_a_wall() {
+    let c = Camera { yaw: 0.0, pitch: 0.0, distance: 10.0, ..Camera::default() };
+    let looks = [[0.0, 2.0, 0.0]];
+    let back = square([3.0, 0.0, 0.0], [-1.0, 0.0, 0.0], 5.0);
+    let front = square([3.0, 0.0, 0.0], [1.0, 0.0, 0.0], 5.0);
+    assert_eq!(c.sight(&geometry::Occluders::new(&back), &looks), 1.0);
+    assert_eq!(c.sight(&geometry::Occluders::new(&front), &looks), 0.0);
+
+    let near_back = square([6.0, 0.0, 0.0], [-1.0, 0.0, 0.0], 5.0);
+    assert!(!c.eye_clear(&geometry::Occluders::new(&near_back)));
+}
+
+#[test]
 fn the_opening_view_sees_both_levels_inside_tall_walls() {
     let aspect = 16.0 / 9.0;
     let mut bounds = geometry::Bounds::EMPTY;
@@ -1242,7 +1257,8 @@ fn the_opening_view_sees_both_levels_inside_tall_walls() {
         let mut centre = [0.0, 0.0, 17.0];
         centre[axis] = sign * 12.0;
         let mut normal = [0.0; 3];
-        normal[axis] = -sign;
+        // The outer faces of the cliff block the low view.
+        normal[axis] = sign;
         world.extend(square(centre, normal, 19.0));
     }
     // The raised deck covers just the east half of the courtyard.
