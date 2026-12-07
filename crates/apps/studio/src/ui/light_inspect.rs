@@ -60,7 +60,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     ui.set_item_tooltip("Bring the World's camera round to the light");
 }
 
-fn rgb(c: Option<[f64; 3]>) -> String {
+fn colour_text(c: Option<[f64; 3]>) -> String {
     c.map_or("not given".to_owned(), |c| format!("{:.2}, {:.2}, {:.2}", c[0], c[1], c[2]))
 }
 
@@ -82,9 +82,9 @@ fn details(ui: &Ui, l: &LightInfo) {
         ui.dummy([h, h]);
         ui.same_line();
     }
-    line(format!("Colour: {}", rgb(l.colour)));
+    line(format!("Colour: {}", colour_text(l.colour)));
     if l.colour_b.is_some() {
-        line(format!("Second colour: {}", rgb(l.colour_b)));
+        line(format!("Second colour: {}", colour_text(l.colour_b)));
     }
     line(format!("Radius: {}", l.radius.map_or("not given".to_owned(), |r| format!("{r:.2} wu"))));
     if let Some(i) = l.intensity {

@@ -61,7 +61,7 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
     }
     if off.is_none() {
         ui.set_item_tooltip(
-            "Runs h2 lighting lightmaps beside Studio (a console job); the paired game reloads its lightmaps when it ends",
+            "Bakes with h2 lighting lightmaps; a paired game reloads its lightmaps after",
         );
     }
     if let Some(s) = status.filter(|s| !s.done) {
