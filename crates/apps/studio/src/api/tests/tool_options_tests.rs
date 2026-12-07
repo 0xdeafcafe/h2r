@@ -340,7 +340,8 @@ fn a_flags_group_lists_its_members_and_selects_them() {
     let r = call(&mut api, &mut app, m::SCENARIO_GROUP, json!({"block": "netgame_flags", "index": 0}));
     assert_eq!(r["members"], json!([0]), "{r}");
     assert_eq!(r["position"], 0);
-    assert_eq!(r["next_free"], 1, "the invented flag uses identifier 0");
+    // The invented flag holds identifier 13620, so 0 is free.
+    assert_eq!((r["identifier"].as_i64(), r["next_free"].as_i64()), (Some(13620), Some(0)), "{r}");
     let r = call(&mut api, &mut app, m::SCENARIO_GROUP, json!({"block": "netgame_flags", "index": 0, "select": true}));
     assert_eq!(r["selected"], 1);
     assert_eq!(app.session.selection(), vec![(BlockKind::NetgameFlags, 0)]);

@@ -312,7 +312,7 @@ fn volume_box(
     let mut row = |name: &str, v: &mut [f32; 3]| {
         ui.align_text_to_frame_padding();
         ui.text_disabled(name);
-        ui.same_line_with_pos(LABEL);
+        ui.same_line_with_pos(super::props::LABEL);
         let gap = 3.0;
         let width = (ui.content_region_avail()[0] - ui.calc_text_size("wu")[0] - 3.0 * gap) / 3.0;
         let mut changed = false;
@@ -343,7 +343,7 @@ fn volume_box(
     if (up[2] - 1.0).abs() < 1e-4 {
         ui.align_text_to_frame_padding();
         ui.text_disabled("facing");
-        ui.same_line_with_pos(LABEL);
+        ui.same_line_with_pos(super::props::LABEL);
         let mut yaw = forward[1].atan2(forward[0]).to_degrees();
         let number_w = ui.content_region_avail()[0] - ui.calc_text_size("°")[0] - 3.0;
         if drag_fmt(ui, "##volume-facing", number_w, 0.5, 1, &mut yaw) {
@@ -1288,4 +1288,9 @@ mod tests {
         assert_ne!(merge_key(&a, "position"), merge_key(&b, "position"));
         assert_ne!(merge_key(&a, "position"), merge_key(&a, "rotation"));
     }
+}
+
+/// A float field with `decimals` shown, for the volume frame's rows.
+fn drag_fmt(ui: &Ui, label: &str, width: f32, speed: f32, decimals: usize, value: &mut f32) -> bool {
+    theme::number_f32(ui, label, value, width, speed, decimals)
 }
