@@ -300,7 +300,7 @@ impl super::PlayUi {
         let shown = self.play.vr.recordings.len().min(7);
         if shown > 0 {
             let height = shown as f32 * ui.text_line_height_with_spacing() + 4.0;
-            ui.child_window("##vr-rec-list").size([0.0, height]).build(ui, || {
+            theme::fixed_pane(ui, "##vr-rec-list", [0.0, height], || {
                 for f in self.play.vr.recordings.clone() {
                     let replaying = self.play.bench.playing && file.as_deref() == Some(f.name.as_str());
                     let line = format!("{}  ·  {:.0} s{}##vr-rec-{}", f.name, f.span_s, if replaying { "  ·  replaying" } else { "" }, f.name);

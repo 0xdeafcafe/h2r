@@ -18,6 +18,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::CHAIN_OPEN => open(app, p),
         m::CHAIN_BACK => back(app, p),
         m::CHAIN_FORWARD => forward(app),
+        m::CHAIN_CLOSE => close(app, p),
         m::CHAIN_LAYOUT => layout(app, p),
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
     }
@@ -173,6 +174,13 @@ fn forward(app: &mut App) -> Reply {
     app.frame.chain.forward().map_err(|e| err(code::REFUSED, e))?;
     let ix = ready(app);
     Ok(json!({"cursor": app.frame.chain.cursor, "bench": bench_json(app, ix.as_deref())}))
+}
+
+fn close(app: &mut App, p: &P) -> Reply {
+    let i = p.usize("index")?;
+    app.frame.chain.close(i).map_err(|e| err(code::REFUSED, e))?;
+    let ix = ready(app);
+    Ok(json!({"cursor": app.frame.chain.cursor, "links": app.frame.chain.links.len(), "bench": bench_json(app, ix.as_deref())}))
 }
 
 /// The frame's home, the Map home's tool, the divider, the drawer and the

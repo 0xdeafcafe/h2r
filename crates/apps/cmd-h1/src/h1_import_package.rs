@@ -109,12 +109,13 @@ impl Converter for Halo1 {
         input: &Input,
         _: &ConvertSpec,
         todo: &[Unit],
+        say: &mut dyn FnMut(String),
         done: &mut dyn FnMut(&str, Result<(), String>),
     ) {
         if !todo.iter().any(|u| u.name == UNIT) {
             return;
         }
-        let r = catch_unwind(AssertUnwindSafe(|| self.run(&input.path)))
+        let r = catch_unwind(AssertUnwindSafe(|| self.run(&input.path, &mut *say)))
             .unwrap_or_else(|p| Err(anyhow!("panicked: {}", panic_text(&p))));
         // An import that could not start (no Halo 2 in the store) is not
         // done: it runs at the next prepare.
@@ -127,13 +128,13 @@ impl Converter for Halo1 {
                     sum.refused()
                 )),
             ),
-            Err(e) => eprintln!("halo1: not imported: {e:#}"),
+            Err(e) => say(format!("halo1: not imported: {e:#}")),
         }
     }
 }
 
 impl Halo1 {
-    fn run(&self, h1: &Path) -> Result<crate::h1_store_import::Summary> {
+    fn run(&self, h1: &Path, say: &mut dyn FnMut(String)) -> Result<crate::h1_store_import::Summary> {
         crate::safe_out::protect(h1);
         crate::safe_out::protect(&self.game_disc);
         let ce = h1_cmd::default_ce_dirs(&self.game_disc);
@@ -149,7 +150,7 @@ impl Halo1 {
                 dry_run: false,
                 verify_memo: false,
             },
-            &mut |s| eprintln!("halo1: {s}"),
+            &mut |s| say(format!("halo1: {s}")),
         )
     }
 }

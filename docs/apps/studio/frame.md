@@ -613,6 +613,7 @@ bench shows; none is Here alone.
 | back (`chain.back`) | the cursor to the link before, or to `to`; no link closes |
 | forward (`chain.forward`) | the cursor one link on, until a hop drops what lay ahead |
 | a click on a link | the cursor to that link |
+| close (`chain.close`, `Chain::close`) | a middle-click or right-click Close on a link: drops it and the links past it; a cursor on or past it moves to the link before, or to Here |
 
 ## Peek and edit strip
 

@@ -52,12 +52,12 @@ fn plain_look() -> PassLook {
     }
 }
 
-/// `dp4 oPos, v0, c[0..3]`: the view's rows place the vertex.
+/// The view's rows place the vertex as the game's programs do: `v0 · c[0..3]`,
+/// the divide by w and the window (`c[10]`, `c[11]`), so the floor covers
+/// only where it stands ([`native_render::base_look::world_position`]).
 fn placing_program() -> Vec<u8> {
-    use shaders::vsh::encode::{Inst, Operand as O, program};
-    use shaders::vsh::{MacOp, OutReg};
-    let row = |c, mask| Inst::mac(MacOp::Dp4, Some(O::v(0)), Some(O::c(c)), None).to_out(false, OutReg::Pos, mask);
-    program(&[row(0, 8), row(1, 4), row(2, 2), row(3, 1)])
+    use shaders::vsh::encode::{Operand as O, program};
+    program(&native_render::base_look::world_position(O::v(0)))
 }
 
 /// An invented floor, 16 units square at z 0, of material 0, on lightmap

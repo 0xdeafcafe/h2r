@@ -92,8 +92,8 @@ pub fn page_switch(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
 
 // ---- Skulls ----
 
-const GOLD: [f32; 4] = [0.93, 0.76, 0.32, 1.0];
-const SILVER: [f32; 4] = [0.78, 0.81, 0.86, 1.0];
+const GOLD: [f32; 4] = theme::SKULL_GOLD;
+const SILVER: [f32; 4] = theme::SKULL_SILVER;
 
 /// A skull painted at `c` (its centre) `r` across: the cranium, the eyes
 /// and the teeth, in the skull's tier's colour.
@@ -185,7 +185,7 @@ fn skull_card(ui: &Ui, card: &Card, selected: bool, size: [f32; 2]) -> Option<Sk
     theme::caption_text(ui, &dl, [x + size[0] - 8.0 - sw, y + size[1] - 20.0], if card.on { theme::ACCENT } else { theme::DIM }, state);
     drop(dl);
     theme::nav_ring(ui);
-    ui.set_item_tooltip(format!("{}\n\n{}\nClick to select; double-click to turn it {}", card.name, card.effect, if card.on { "off" } else { "on" }));
+    ui.set_item_tooltip(card.effect);
     if clicked && ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left) {
         return Some(SkullsEdit::Switch { index: card.index, on: !card.on });
     }

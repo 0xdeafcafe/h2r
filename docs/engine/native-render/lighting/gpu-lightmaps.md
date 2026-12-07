@@ -46,6 +46,8 @@ Evidence labels are those of [dynamic-lighting.md](dynamic-lighting.md)
 
 ## How Bungie did it
 
+Tool's own lightmapper (a CPU photon map with at most 8 gathers a texel) is compared with ours in [notes/2026-12-07-retail-lightmapper-comparison.md](../notes/2026-12-07-retail-lightmapper-comparison.md).
+
 | Source | What it says | What we learn | Where this design goes further |
 |---|---|---|---|
 | Chen, GDC 2008, the Halo 2 slide | A colour per lightmap texel. Per vertex, a dominant light direction and an "ambientness". Bump maps modulate the lightmap colour. Objects sample the lightmap and build stand-in lights. Its own verdict: bumps see one directional light and vanish in shadow, the pipeline is LDR, and under half the atlas texels are used | It matches what the disc holds (**V**, [lighting.md](../../../formats/tags/lighting.md): P8 pages, stream `30`). The verdict is our list of things to fix | a vector per texel and per colour channel, HDR pages |

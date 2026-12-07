@@ -33,7 +33,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App) -> Option<String> {
         said = Some(sky3d::choose(app, CHOICES[i]).unwrap_or_else(|why| why));
     }
     ui.set_item_tooltip(
-        "Original sky: the level's sky as painted, untouched. 3D sky: the same sky rebuilt as 3D bodies (its ring, planet and moon), lit by the live sun, which sets behind them",
+        "3D sky: the level's own ring, planet and moon as 3D bodies, lit by the live sun",
     );
     if app.pairing.environment.draft.sky != SkyChoice::Threed {
         return said;

@@ -4217,3 +4217,8 @@ mod visual_tool_tests {
         assert!(sky::sun_height(0.25).abs() < 1e-3);
     }
 }
+
+/// A gold skull's tier colour (Game setup's skull cards).
+pub const SKULL_GOLD: [f32; 4] = [0.93, 0.76, 0.32, 1.0];
+/// A silver skull's tier colour.
+pub const SKULL_SILVER: [f32; 4] = [0.78, 0.81, 0.86, 1.0];

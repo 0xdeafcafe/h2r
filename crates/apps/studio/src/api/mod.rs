@@ -659,6 +659,13 @@ pub const METHODS: &[MethodDef] = &[
         "{}",
     ),
     def(
+        m::CHAIN_CLOSE,
+        "Close link `index` and the links past it (a middle-click or Close on a chain link). A cursor on or past it moves to the link before, or to Here. REFUSED for no such link",
+        r#"{"index":"integer"}"#,
+        r#"{"cursor":"integer|null","links":"integer","bench":"link|null"}"#,
+        r#"{"index":0}"#,
+    ),
+    def(
         m::CHAIN_LAYOUT,
         "The home, the Scenario home's tool, the divider and the drawer: `home` shows the Scenario home (the open level) or the Tags home (every tag of every map); `level_tab` shows a tool of the Scenario home beside the level viewport (outliner, tags, environment, geometry, encounters, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs) or closes it with \"\"; `tags` sets the Scenario tags list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Scenario tags list's groups when a level is open; chain.get carries it as `layout`",
         r#"{"home?":"map|tags","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
