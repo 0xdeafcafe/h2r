@@ -408,3 +408,34 @@ fn the_fighter_step_keeps_a_trick_per_vehicle() {
     assert_eq!(fighter_step(&banshee(), m, t(0xb4_0001, None)), m, "no driver");
     assert_eq!(fighter_step(&chopper(), m, t(0xb4_0003, Some(press(0.0, -1.0)))), m, "no fighter bit");
 }
+
+fn mongoose() -> Extension {
+    Extension { behaviours: BOOST, boost_peak: 1.5, maximum_forward_speed: 20.0, ..Extension::default() }
+}
+
+/// A boosting jeep gains forward speed toward `maximum * peak` and no more;
+/// not boosting, reversing or at the limit it gains none.
+#[test]
+fn a_boosting_jeep_climbs_to_its_boosted_limit() {
+    let fwd = [1.0, 0.0, 0.0];
+    let at = |vf: f32| Motion { linear: [vf, 0.0, 0.0], ..level() };
+    let boost = |vf: f32, f: Option<f32>| step(&mongoose(), at(vf), Tick { dt: 0.1, boost: f, ..Tick::default() }).linear[0];
+    // The rate is 20 * 0.5 = 10 a second: 1 a tick of 0.1.
+    assert!(near(boost(20.0, Some(1.0)), 21.0));
+    assert!(near(boost(29.5, Some(1.0)), 30.0), "stops at the limit, 30");
+    assert!(near(boost(30.0, Some(1.0)), 30.0));
+    assert!(near(boost(20.0, None), 20.0));
+    assert!(near(boost(-5.0, Some(1.0)), -5.0));
+    assert!(near(boost(20.0, Some(0.5)), 20.5), "half the cycle, half the rate");
+    assert!(near3(jeep_boost(fwd, 20.0, 20.0, 1.0, 1.0, 0.1), [0.0; 3]), "a peak of 1 is no boost");
+}
+
+/// The bit alone runs the boost: a Halo 3 vehicle of it applies.
+#[test]
+fn the_boost_bit_alone_applies_a_behaviour() {
+    let mut words = std::collections::HashMap::new();
+    words.insert(0x304u32, BOOST);
+    let word = |at: u32| words.get(&at).copied().unwrap_or(0);
+    let e = Extension::read(sim_tags::formats::TagFormat::Halo3, word).unwrap();
+    assert_eq!(e.behaviours, BOOST);
+}

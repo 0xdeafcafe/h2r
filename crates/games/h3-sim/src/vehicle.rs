@@ -23,6 +23,9 @@ pub const VTOL: u32 = 1 << 0;
 pub const CHOPPER: u32 = 1 << 1;
 /// The Banshee's trick (`alien_fighter_type`).
 pub const FIGHTER: u32 = 1 << 2;
+/// A ground vehicle on Halo 2's jeep type, which has no boost of its own
+/// (the Mongoose): the boost raises its forward speed ([`jeep_boost`]).
+pub const BOOST: u32 = 1 << 3;
 
 /// The `1e-4` Halo 3's maths treats as zero (`0x8202490c`).
 const EPSILON: f32 = 1.0e-4;
@@ -72,6 +75,10 @@ pub struct Extension {
     pub trick_frequency: f32,
     pub loop_trick_duration: f32,
     pub roll_trick_duration: f32,
+    /// Retail `+0x1d0` (`boost_peak`, Halo 2's speed multiplier at the boost's
+    /// peak) and `+0x1f4` (`maximum_forward_speed`).
+    pub boost_peak: f32,
+    pub maximum_forward_speed: f32,
     /// Retail `+0x20c`, `+0x264`.
     pub wheel_circumference: f32,
     pub engine_maximum_angular_velocity: f32,
@@ -115,6 +122,8 @@ impl Extension {
             trick_frequency: f(0x348),
             loop_trick_duration: f(0x34c),
             roll_trick_duration: f(0x350),
+            boost_peak: f(0x1d0),
+            maximum_forward_speed: f(0x1f4),
             wheel_circumference: f(0x20c),
             engine_maximum_angular_velocity: f(0x264),
         })
@@ -213,6 +222,22 @@ pub fn boost_push(forward: [f32; 3], push: f32, fraction: f32, dt: f32) -> [f32;
     scaled(forward, push * fraction * dt)
 }
 
+/// Halo 2's boost on a type that runs none (the jeep's): its speed limit is
+/// `maximum_forward_speed * (fraction * (boost_peak - 1) + 1)` (the scale
+/// `f2360` and `f3010` apply to theirs). The forward speed `vf` is brought
+/// toward that limit along `forward` at `maximum_forward_speed * (boost_peak
+/// - 1) * fraction` a second (S: the rate; Halo 2's types reach it through
+/// their own acceleration limits). Nothing while reversing, at the limit or
+/// past it, or with a peak of 1 or less.
+pub fn jeep_boost(forward: [f32; 3], vf: f32, maximum: f32, peak: f32, fraction: f32, dt: f32) -> [f32; 3] {
+    if maximum <= EPSILON || peak <= 1.0 || vf < 0.0 || fraction <= 0.0 {
+        return [0.0; 3];
+    }
+    let extra = maximum * (peak - 1.0) * fraction;
+    let dv = (maximum + extra - vf).min(extra * dt).max(0.0);
+    scaled(forward, dv)
+}
+
 /// `0x82378af8`: what the roll rate keeps under the gyroscope: `1 -
 /// |engine| * dt / maximum * damping`, within 0..1.
 pub fn gyroscopic_scale(engine: f32, maximum: f32, damping: f32, dt: f32) -> f32 {
@@ -304,6 +329,15 @@ pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
             let rate = dot(out.angular, m.up);
             let d = hornet_yaw(aim.yaw_error, rate, ext.turn_gain, ext.turn_acceleration_limit, t.dt);
             out.angular = plus(out.angular, scaled(m.up, d * t.power));
+        }
+    }
+    if ext.behaviours & BOOST != 0 {
+        if let Some(fraction) = t.boost {
+            let vf = dot(m.linear, m.forward);
+            out.linear = plus(
+                out.linear,
+                jeep_boost(m.forward, vf, ext.maximum_forward_speed, ext.boost_peak, fraction, t.dt),
+            );
         }
     }
     if ext.behaviours & CHOPPER != 0 {
