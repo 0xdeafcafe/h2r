@@ -3684,6 +3684,7 @@ dependencies = [
  "input",
  "input-hands",
  "kernel",
+ "level-light",
  "level-packs",
  "libc",
  "live-hle",
@@ -3819,6 +3820,7 @@ dependencies = [
  "hud-kit-core",
  "input",
  "kernel",
+ "level-light",
  "level-packs",
  "live-proto",
  "logging",
@@ -5822,6 +5824,27 @@ name = "leb128fmt"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
+
+[[package]]
+name = "level-light"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assets",
+ "content",
+ "content-hash",
+ "level-packs",
+ "logging",
+ "map",
+ "material-look",
+ "native-render",
+ "png",
+ "serde_json",
+ "shaders",
+ "sky-clouds",
+ "sky-light",
+ "tags",
+]
 
 [[package]]
 name = "level-packs"

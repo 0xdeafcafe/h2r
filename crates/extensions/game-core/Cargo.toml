@@ -63,6 +63,8 @@ frame-types = { path = "../../platform/frame-types" }
 sky-clouds = { path = "../../platform/sky-clouds" }
 # The map's `wrld` tag (sky_tags).
 sky-light = { path = "../../platform/sky-light" }
+# The level lighting both the game and Studio read, with no guest (sky_tag_store's install).
+level-light = { path = "../../engine/level-light", default-features = false }
 png = { workspace = true }
 # The native post's A/B readback (native_post_glue).
 wgpu = { version = "30", optional = true }
@@ -137,7 +139,7 @@ testing = []
 ui-fixture = []
 default = ["gpu", "movie-playback", "local-io", "test-maps", "rules"]
 desktop-runtime = ["render-bridge/native-render", "recomp/desktop-runtime"]
-gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render"]
+gpu = ["desktop-runtime", "gfx/gpu", "agent/render-overrides", "dep:wgpu", "dep:native-render", "dep:shaders", "dep:hot-render", "level-light/gpu"]
 # The disc's movies played (movies_glue.rs, docs/platform/bink-hle/bink-hle.md): the
 # Bink HLE's player and its .bik decoder, which build for wasm32 too. The
 # decoder is GPL-3.0-or-later (crates/platform/bink-hle/Cargo.toml).
