@@ -5,7 +5,7 @@
 //! `BASE_UNIT_M * s` metres, so above 1 the world looks bigger: the eyes'
 //! offsets, the head's motion and the hands' positions, all tracked in
 //! metres, cover fewer world units. `native_render::immersive` (eyes) and
-//! `input::hand_aim` (hands) both read it.
+//! `input_hands::hand_aim` (hands) both read it.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 

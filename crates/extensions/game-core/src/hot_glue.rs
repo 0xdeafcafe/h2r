@@ -205,13 +205,12 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
 
 /// The `clouds.*` params (docs/engine/native-render/post/clouds.md,
 /// "Tuning live"): one per field of the map's cloud layer
-/// (`frame_types::sky_clouds::FIELDS`), NaN (the default) for the loaded
+/// (`sky_clouds::FIELDS`), NaN (the default) for the loaded
 /// item's value. A set value goes over the loaded layer at the next frame
 /// and holds across map loads until reset; one the layer cannot run on is
 /// logged and left out (`render.clouds` lists the overrides in force).
 #[cfg(feature = "gpu")]
 fn declare_cloud_params(hub: &hot_render::Hub) {
-    use frame_types::sky_clouds;
     for &(field, about) in sky_clouds::FIELDS {
         let about = format!("{about} (NaN: the map's item)");
         hub.declare_param_with(&format!("clouds.{field}"), f32::NAN, &about, move |v| {

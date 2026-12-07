@@ -27,6 +27,7 @@ canvas-fit = { path = "../canvas-fit" }
 host-dirs.workspace = true
 # The render camera `present_camera` carries.
 frame-types = { path = "../frame-types" }
+vr-tuning = { path = "../vr-tuning" }
 thiserror.workspace = true
 # The pipeline store's line format (pipeline_store).
 serde_json.workspace = true

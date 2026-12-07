@@ -38,8 +38,8 @@ pub const WORLD_UNIT_M: f32 = frame_types::world_scale::BASE_UNIT_M;
 
 /// The hand-aim feel in force (`content/vr`, docs/extensions/game/vr-head-look.md,
 /// "Tuning is content"): the defaults are the values this file held as constants.
-fn tune() -> frame_types::vr_tuning::HandAim {
-    frame_types::vr_tuning::get().hand_aim
+fn tune() -> vr_tuning::HandAim {
+    vr_tuning::get().hand_aim
 }
 
 /// The right stick as a turn rate. The rate follows the deflection now, with

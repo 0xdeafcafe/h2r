@@ -43,6 +43,8 @@ serde_json.workspace = true
 font = { path = "../../formats/font" }
 frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
+sky-clouds = { path = "../../platform/sky-clouds" }
+vr-tuning = { path = "../../platform/vr-tuning" }
 scene-extract = { path = "../../engine/scene-extract" }
 # The lightmap bundle (bundle_world.rs, program.rs) and the water pack (water/).
 content-hash = { workspace = true, optional = true }

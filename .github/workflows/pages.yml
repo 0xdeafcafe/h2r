@@ -30,6 +30,7 @@ on:
       # the asset loads, the fonts, and what they pull in.
       - crates/platform/assets/**
       - crates/platform/gfx/**
+      - crates/platform/vr-tuning/**
       - crates/platform/canvas-fit/**
       - crates/formats/shaders/**
       - crates/formats/font/**

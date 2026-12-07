@@ -60,6 +60,7 @@ anyhow.workspace = true
 gfx = { path = "../../platform/gfx", default-features = false }
 # The frame's view and stage types the glue hands the native renderer.
 frame-types = { path = "../../platform/frame-types" }
+sky-clouds = { path = "../../platform/sky-clouds" }
 png = { workspace = true }
 # The native post's A/B readback (native_post_glue).
 wgpu = { version = "30", optional = true }
@@ -98,6 +99,7 @@ pogo = { path = "../../formats/pogo" }
 hud-kit-core.workspace = true
 live-proto.workspace = true
 input = { path = "../../platform/input", default-features = false }
+input-hands = { path = "../../platform/input-hands" }
 # Phantom bots (docs/live/bots/bots.md).
 bots = { path = "../../live/bots" }
 # Threads below the game's priority for background work

@@ -33,10 +33,10 @@ const YIN_THRESHOLD: f32 = 0.15;
 /// Beyond this, a frame has no clear pitch (noise, a clunk).
 const YIN_ACCEPT: f32 = 0.45;
 
-/// The haptics in force (`frame_types::vr_tuning`; the defaults are the values
+/// The haptics in force (`vr_tuning`; the defaults are the values
 /// this file held as constants).
-fn tune() -> frame_types::vr_tuning::Haptics {
-    frame_types::vr_tuning::get().haptics
+fn tune() -> vr_tuning::Haptics {
+    vr_tuning::get().haptics
 }
 
 /// One frame of the routed sound.

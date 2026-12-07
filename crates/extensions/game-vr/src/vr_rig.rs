@@ -9,7 +9,7 @@
 //! game's state, so the numbers are the ones the frame used.
 
 use agent_proto_vr::{VrAimPoint, VrAngles, VrFrame, VrGates, VrRigHand, VrRigReply};
-use input::hand_aim::{Frame, Output};
+use input_hands::hand_aim::{Frame, Output};
 
 use crate::hand_aim_glue::{Gates, Last};
 
@@ -45,7 +45,7 @@ pub fn gates(g: Gates) -> VrGates {
 /// offset from the retail camera (what the gun is placed by), where that
 /// stands in the world, and how far it is from the unit's eye in metres.
 pub fn rig_hand(frame: &Frame, out: &Output, grip_p: [f32; 3], ray: Option<([f32; 3], [f32; 3])>) -> VrRigHand {
-    let (offset, _, _) = input::hand_aim::gun_frame(out.rig, grip_p, frame.aim_q);
+    let (offset, _, _) = input_hands::hand_aim::gun_frame(out.rig, grip_p, frame.aim_q);
     let grip_world = [0, 1, 2].map(|i| frame.camera[i] + offset[i]);
     let unit_m = frame_types::world_scale::unit_m();
     let (ray_origin, ray_dir) = ray.unwrap_or((frame.camera, [0.0; 3]));
@@ -193,7 +193,7 @@ pub fn reply(probe: Option<Vec<agent_proto_vr::VrInstance>>) -> VrRigReply {
 
 /// The hands' pickup state as `vr.rig` tells it.
 fn interact_reply(s: crate::hand_interact::Status) -> agent_proto_vr::VrInteract {
-    let owner = |o: input::hand_command::Owner| format!("{o:?}").to_lowercase();
+    let owner = |o: input_hands::hand_command::Owner| format!("{o:?}").to_lowercase();
     agent_proto_vr::VrInteract {
         tick: s.tick,
         owners: s.owners.map(owner),
@@ -257,7 +257,7 @@ mod tests {
         let h = rig_hand(&frame(), &output(0.0), g, Some(([1.0, 2.0, 3.0], [1.0, 0.0, 0.0])));
         assert_eq!(h.grip_local_m, g);
         assert_eq!((h.ray_origin, h.ray_dir), ([1.0, 2.0, 3.0], [1.0, 0.0, 0.0]));
-        let unit = input::hand_aim::WORLD_UNIT_M;
+        let unit = input_hands::hand_aim::WORLD_UNIT_M;
         // ahead is +x, right is -y, up is +z (world units).
         assert!((h.grip_offset[0] - 0.35 / unit).abs() < 1e-5, "{:?}", h.grip_offset);
         assert!((h.grip_offset[1] + 0.2 / unit).abs() < 1e-5);

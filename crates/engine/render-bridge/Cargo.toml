@@ -35,6 +35,7 @@ scene-extract = { path = "../../engine/scene-extract", optional = true }
 ui-prim = { path = "../../engine/ui-prim", optional = true }
 # The targets' roles.
 frame-types = { path = "../../platform/frame-types" }
+vr-tuning = { path = "../../platform/vr-tuning" }
 # The sim's visual effect parts, put in each scene (docs/engine/sim-effects/effects-parts.md).
 sim-effects.workspace = true
 # The object and player tables scene extraction reads one way (docs/engine/sim-world/sim-world-design.md).

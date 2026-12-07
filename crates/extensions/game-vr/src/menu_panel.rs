@@ -17,12 +17,12 @@
 //! takes; the trigger is the click, and the stick keeps navigating through
 //! the pad.
 //!
-//! Tuning: `frame_types::vr_tuning::Menu`.
+//! Tuning: `vr_tuning::Menu`.
 
 use std::sync::Mutex;
 
-use frame_types::vr_tuning::{self, Menu};
-use input::hands::Hand;
+use ::vr_tuning::{self, Menu};
+use input_hands::hands::Hand;
 use input::pointer::{HANDS, HandSample};
 
 /// The aspect (width over height) of a frame whose size is not known yet.
@@ -381,7 +381,7 @@ fn header_for(screen: Option<Screen>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use input::hands::Pose;
+    use input_hands::hands::Pose;
 
     const FORWARD: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
     const WIDE: f32 = 16.0 / 9.0;

@@ -349,6 +349,7 @@ dependencies = [
  "font8x8",
  "gfx",
  "input",
+ "input-hands",
  "libc",
  "lockstep",
  "objc2 0.6.5",
@@ -1590,7 +1591,6 @@ dependencies = [
  "cmd",
  "content",
  "content-hash",
- "frame-types",
  "h1-assets",
  "h1-campaign",
  "h1-convert",
@@ -1607,6 +1607,7 @@ dependencies = [
  "map",
  "serde_json",
  "sha2 0.10.9",
+ "sky-clouds",
  "studio-proto",
  "tag-defs-data",
  "tags",
@@ -3661,6 +3662,7 @@ dependencies = [
  "hud-kit-core",
  "indexmap",
  "input",
+ "input-hands",
  "kernel",
  "level-packs",
  "libc",
@@ -3692,6 +3694,7 @@ dependencies = [
  "sim-objects",
  "sim-sound",
  "sim-world",
+ "sky-clouds",
  "snapshot",
  "sound-clips",
  "superbounce",
@@ -3811,12 +3814,14 @@ dependencies = [
  "shaders",
  "sim-bridge",
  "sim-state",
+ "sky-clouds",
  "tag-defs-data",
  "tags",
  "tags-material",
  "timeline",
  "variants",
  "vfs",
+ "vr-tuning",
  "wgpu",
  "xiso",
 ]
@@ -3979,6 +3984,7 @@ dependencies = [
  "guest-layout",
  "hooks",
  "input",
+ "input-hands",
  "libloading",
  "live-proto",
  "live-telemetry",
@@ -3996,6 +4002,7 @@ dependencies = [
  "sim-collision",
  "sim-objects",
  "vr-grip",
+ "vr-tuning",
  "xr-projection",
 ]
 
@@ -4089,6 +4096,7 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.21",
  "timeline",
+ "vr-tuning",
  "web-sys",
  "wgpu",
 ]
@@ -4349,7 +4357,6 @@ dependencies = [
  "assets",
  "collision-build",
  "content-hash",
- "frame-types",
  "h1-assets",
  "h1-contract",
  "h1-map",
@@ -4361,6 +4368,7 @@ dependencies = [
  "serde",
  "serde_yaml_ng",
  "shaders",
+ "sky-clouds",
  "tag-defs-data",
  "tags",
  "tags-material",
@@ -5435,7 +5443,6 @@ version = "0.1.0"
 dependencies = [
  "block2 0.6.2",
  "dispatch2",
- "frame-types",
  "gilrs",
  "mem-watch",
  "objc2 0.6.5",
@@ -5448,6 +5455,17 @@ dependencies = [
  "thiserror 2.0.21",
  "timeline",
  "toml 0.9.12+spec-1.1.0",
+ "vr-tuning",
+]
+
+[[package]]
+name = "input-hands"
+version = "0.1.0"
+dependencies = [
+ "frame-types",
+ "input",
+ "serde",
+ "vr-tuning",
 ]
 
 [[package]]
@@ -6561,10 +6579,12 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "shaders",
+ "sky-clouds",
  "tags",
  "tags-material",
  "timeline",
  "vr-grip",
+ "vr-tuning",
  "wgpu",
  "xbe",
  "xiso",
@@ -8510,6 +8530,7 @@ dependencies = [
  "tags-material",
  "timeline",
  "ui-prim",
+ "vr-tuning",
  "xiso",
 ]
 
@@ -9737,6 +9758,14 @@ name = "siphasher"
 version = "1.0.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
+
+[[package]]
+name = "sky-clouds"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_yaml_ng",
+]
 
 [[package]]
 name = "slab"
@@ -11485,6 +11514,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vr-tuning"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_yaml_ng",
+]
+
+[[package]]
 name = "vsimd"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12820,7 +12857,6 @@ dependencies = [
  "font",
  "forge",
  "forge-doc",
- "frame-types",
  "game",
  "game-core",
  "gfx",
@@ -12839,6 +12875,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "sky-clouds",
  "sound-edit",
  "tag-defs-data",
  "tags",
@@ -12848,6 +12885,7 @@ dependencies = [
  "variants",
  "vfs",
  "vr-grip",
+ "vr-tuning",
 ]
 
 [[package]]

@@ -514,7 +514,7 @@ fn build_input(config: &AppConfig) -> (InputManager, Option<KeyboardMouse>) {
         manager.add_backend(Box::new(scripted.clone()));
         return (manager, None);
     }
-    // The headset's controllers (`input::backend::headset`) are a pad only
+    // The headset's controllers (`input_hands::headset`) are a pad only
     // once a headset has posted, whether or not the host has gamepads.
     let physical = physical_pads(
         config.gamepads.then(gamepad_backend).flatten(),
@@ -547,7 +547,7 @@ fn physical_pads(
     // The headset's controllers come first: once a headset posts they are
     // port 0's primary pad, ahead of the platform's pads.
     let mut backends: Vec<Box<dyn input::HostBackend>> =
-        vec![Box::new(input::backend::headset::HeadsetPads::global())];
+        vec![Box::new(input_hands::headset::HeadsetPads::global())];
     backends.extend(platform);
     if let Some(steam) = steam {
         backends.push(Box::new(steam.backend()));

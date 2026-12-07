@@ -7,7 +7,7 @@
 //! nothing here reaches the sim.
 
 use frame_scene::NodeMatrix;
-use frame_types::vr_tuning::OwnBody;
+use vr_tuning::OwnBody;
 
 use super::BodyAnchor;
 

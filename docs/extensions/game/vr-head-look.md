@@ -676,7 +676,7 @@ pipeline of its own.
 | Piece | Where | What |
 | --- | --- | --- |
 | Per-weapon data | `content/vr/sights/*.sight.yaml` (`SightSpec`) | the eyepiece's centre and look axis in the weapon root's frame (the grips' units), its radius in metres, the zoom, `engage_m` and `release_m` |
-| Shared tunables | `sight` of the tuning item (`frame_types::vr_tuning::Sight`) | `enabled`, `align_full_deg`, `align_zero_deg`, `lens_scale`, `min_iris`, `floor` |
+| Shared tunables | `sight` of the tuning item (`vr_tuning::Sight`) | `enabled`, `align_full_deg`, `align_zero_deg`, `lens_scale`, `min_iris`, `floor` |
 | Eyepiece pose | `hand_pose::placed_root` | the root frame the newest extract drew at the hand; the eyepiece is `root.point(p)`, the axis `root.vector(axis)` |
 | Engagement | `sight::engagement` | distance term (1 within `engage_m`, 0 at `release_m`, smoothstep between) times alignment term (1 within `align_full_deg` between the axis and the eye-to-eyepiece line, 0 at `align_zero_deg`); an eye in front of the eyepiece is 0 |
 | The lens | `sight::sight_scope` | the ring at the eyepiece's clip point, its radius the eyepiece's size at its depth, opened from `min_iris` to 1 of it with the engagement; `look` is the axis's clip point, `zoom` the spec's, `dims` false |
@@ -1075,12 +1075,12 @@ dead connection cannot freeze the head.
 |---|---|
 | Latch | with the head's: a sample the latch drops (older id, earlier epoch) stores no hands and no pad state |
 | Recentre | `head_pose_server::recentred_hands`: the head's `unorigin` on grip and aim, the yaw also on `v` and `w` |
-| Store (drawing) | `input::hands::set_at`; `input::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None`. The gun's per-draw placement and `vr.hands` read it; nothing in the sim does |
-| Admit (sim) | `input::hand_admit::submit(0, Sample)`: head, hands, grips and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
-| Pad | `input::backend::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
+| Store (drawing) | `input_hands::hands::set_at`; `input_hands::hands::current()` as posted, `at(instant)` carried on by `p + v dt` and `exp(w dt/2) * q` for at most 50 ms; silent for `HELD_FOR` (1 s) reads `None`. The gun's per-draw placement and `vr.hands` read it; nothing in the sim does |
+| Admit (sim) | `input_hands::hand_admit::submit(0, Sample)`: head, hands, grips and right stick as one sample keyed `(epoch, id)`, read only by the tick ([Admitted inputs](#admitted-inputs)) |
+| Pad | `input_hands::headset::Headset::push`; the backend `HeadsetPads` is the game's port 0 pad |
 | Answer | the 204 carries `x-h2-rumble: <left u16>,<right u16>`, the motors the game last set, on every immersive answer, and, while a menu is up or a cutscene plays, `x-h2-panel` ([vr-menu-panel.md](vr-menu-panel.md)) |
 
-`pad.b` and `pad.edge` use one mask per Touch button (`input::backend::headset::bit`, matching `pose.h` on the headset):
+`pad.b` and `pad.edge` use one mask per Touch button (`input_hands::headset::bit`, matching `pose.h` on the headset):
 
 | Mask | Button | Xbox |
 |---|---|---|
@@ -1113,7 +1113,7 @@ cameras ([agent-api-input.md](../agent/agent-api-input.md#vrposeset-vrcapture-an
 
 On foot, with the right controller posted and a headset pose held, the right
 hand's aim ray sets the game's look (`hand_aim_glue.rs`; the arithmetic is
-`input::hand_aim`). The shot goes where the held gun is seen to point
+`input_hands::hand_aim`). The shot goes where the held gun is seen to point
 ([Aiming from the gun](#aiming-from-the-gun)). The feature is `hand-aim`, on by default; it acts only while
 hands are posted.
 
@@ -1150,7 +1150,7 @@ convergence ray starts at the physical muzzle.
 
 | Topic | Rule |
 |---|---|
-| Muzzle | `input::gun_aim::Gun::from_grip` turns the weapon's `barrel.tip` (relative to `grip.p`, in the barrel's axis and roll) into metres in the controller's frame. The tick reads the held weapon's tag name (`hand_aim_glue::held_gun`) and its stock grip (`hand_pose::stock_or_typical`), and the ray starts at `grip.p + R * muzzle` (`gun_aim::muzzle`) with the fist's orientation `R`. A weapon with no muzzle point (the unmeasured ones, [Editing the grip live](#editing-the-grip-live)) keeps the controller's aim pose as the origin. A live `vr.grip.set` moves the drawn fist, not this offset |
+| Muzzle | `input_hands::gun_aim::Gun::from_grip` turns the weapon's `barrel.tip` (relative to `grip.p`, in the barrel's axis and roll) into metres in the controller's frame. The tick reads the held weapon's tag name (`hand_aim_glue::held_gun`) and its stock grip (`hand_pose::stock_or_typical`), and the ray starts at `grip.p + R * muzzle` (`gun_aim::muzzle`) with the fist's orientation `R`. A weapon with no muzzle point (the unmeasured ones, [Editing the grip live](#editing-the-grip-live)) keeps the controller's aim pose as the origin. A live `vr.grip.set` moves the drawn fist, not this offset |
 | Two hands | A free, tracked left grip within `hand_aim.fore_grip_in_m` (8 cm) of the authored palm gives full right-to-left aim. Its influence eases to zero at `fore_grip_out_m` (16 cm). Acquisition tests the trigger controller's frame and the held frame. The BR, carbine, shotgun, sniper, beam rifle, brute shot and sentinel beam settle over 45 ms. A weapon in the left slot or a hand claimed by a world interaction prevents support. |
 | Shoulder | The rocket launcher and fuel rod have a stock contact. It sits at the right `arm_ik.shoulder_in_head` offset in the head's level yaw frame. The orientation sets the trigger palm and muzzle about that pivot. Their supported orientation has a 120 ms time constant. |
 | Draw | The tick filters the supported orientation once. Both eyes use it with the latest grip and head position. A free trigger hand takes its latest controller orientation. The draw applies its head-relative rotation limits before placing a shoulder contact. |
@@ -1176,7 +1176,7 @@ shot, and then the reticle shows the bend.
 
 The tick reads no renderer state and no clock. Hand aim's facing, shot and
 gestures are a function of the inputs admitted for the tick and the sim's
-own state (`input::hand_admit`, `hand_aim_glue::tick`):
+own state (`input_hands::hand_admit`, `hand_aim_glue::tick`):
 
 | Input | Source |
 |---|---|
@@ -1195,7 +1195,7 @@ What stays outside the sim: the headset pad's analog state still reads the
 newest posted sample with a wall-clock staleness guard (`HELD_FOR`), and
 hand aim's pad adjustment expires on a wall-clock guard (`PAD_HELD_FOR`);
 both only neutralise a producer that has gone. Pinned by
-`crates/platform/input/tests/hand_aim_stock.rs` (the stock facing and
+`crates/platform/input-hands/tests/hand_aim_stock.rs` (the stock facing and
 gesture ticks for one trace) and `hand_aim_glue::tests` (equal facing,
 gestures for reordered, duplicated and thinned posts, with the
 renderer's scope state changed).
@@ -1203,7 +1203,7 @@ renderer's scope state changed).
 ### Hand interactions
 
 A hand's reach for a world object is one recorded command per seat, hand and
-tick (`input::hand_command`), made from the tick's admitted inputs, so the
+tick (`input_hands::hand_command`), made from the tick's admitted inputs, so the
 same admitted inputs give the same commands and results however the samples
 were posted. Its callers are the [hand pickup](#hand-pickup) and the Grunt
 carry ([vr-grunt-carry.md](vr-grunt-carry.md)), which resolve seat 0's left
@@ -1221,15 +1221,15 @@ no gesture.
 | One authority | the pickup, the Grunt carry and the shield share one `Authority` and one `Commands` per seat (`game::hand_authority`). A feature keeps `commands` and `authority` fields (its unit tests drive them alone); in the game its tick body runs inside `hand_authority::lend`, which swaps the shared pair into those fields and back, so no second copy exists. `Commands::make_side` makes a hand's grip edge once a tick: a second feature's command the same tick sees the same edge. Each feature resolves with `Authority::resolve_for(&[its owners], ..)` and ends its holds with `expire_for`: a hand held by another owner is skipped, and a grab refused for `NoTarget` leaves the hand open to the next feature the same tick. The tick order (the pickup in the hand-aim row, then the carry before the game tick) is the stable order of simultaneous claims; the first claim wins. Hand aim masks gestures by `hand_authority::owned()`. One snapshot section (`hand_authority`) saves the pair; the features' own sections hold the pair they were last handed back, empty in the game |
 | Clears | `clear_seat` (death, a vehicle) and `clear_all` (a level transfer) release holds and reservations. `Authority` and `Commands` are `Serialize` for snapshots |
 
-Pinned by `input::hand_command::tests` (cadence, duplicate, late and
+Pinned by `input_hands::hand_command::tests` (cadence, duplicate, late and
 reordered samples, two seats on one target, stale grips, recentre, tracking
 loss, clears, gesture suppression).
 
 ### Hand pickup
 
 Code: `crates/extensions/game-vr/src/hand_interact.rs` (the state, the scene,
-the glue), `input::hand_command` (commands and authority),
-`input::backend::headset::Headset::hold_pickup` and `hold_fire_off`. Agent API: `interact` in
+the glue), `input_hands::hand_command` (commands and authority),
+`input_hands::headset::Headset::hold_pickup` and `hold_fire_off`. Agent API: `interact` in
 [`vr.rig`](../agent/agent-api-input.md). Switch: `hand-interact` (on; `H2_FEATURES=-hand-interact` turns it off)
 ([switches](../../runtime/switches.md)).
 
@@ -1265,7 +1265,7 @@ conserves both guns, free slot and open right grip arm nothing, capped
 release, eight-tick timeout, tracking loss, a gone weapon, buttons alone
 ask nothing, determinism and a snapshot round trip, clears),
 the focus (`the_focus_moves_after_two_ticks_and_ends_with_the_candidate`, `a_held_focus_that_is_not_retails_candidate_is_not_taken`), the labels (`a_near_hand_names_the_take_and_a_far_one_leaves_the_prompt`, `the_label_is_deterministic`), the fire gate (`the_new_gun_does_not_fire_while_the_toss_holds_the_old_one`) and the grip marker (`the_hand_reaches_for_the_grip_marker`),
-`input::hand_command::tests` (`claim_swap`, `expire`, the right command),
+`input_hands::hand_command::tests` (`claim_swap`, `expire`, the right command),
 `headset::tests` (the pickup hold leaves the button alone; the fire gate releases only the right trigger).
 
 ### Jackal shield
@@ -1273,7 +1273,7 @@ the focus (`the_focus_moves_after_two_ticks_and_ends_with_the_candidate`, `a_hel
 A dead Jackal's shield becomes a salvage item the left hand wears beside a
 one-handed gun. The pure part is `crates/extensions/game-vr/src/shield_hand.rs`
 (a function of the admitted inputs and a `Scene` the glue reads from the sim);
-the hold is `Owner::Shield` in `input::hand_command`. The retail facts are in
+the hold is `Owner::Shield` in `input_hands::hand_command`. The retail facts are in
 [the retail facts note](notes/2026-12-03-vr-hands-retail-facts.md), section 4:
 the shield is a region and damage section of the Jackal's model, not a weapon.
 
@@ -1330,13 +1330,13 @@ take and keep after the grip, the refusals by name, far and walled off,
 block and pass by zone and by wrist turn, depletion with overflow and the
 recharge delays, drop and pickup keeping the depletion, tracking loss,
 a vanished item and death, determinism and the snapshot),
-`input::hand_command::tests` (`a_worn_shield_outlives_the_grip_and_a_lost_hand_until_it_is_dropped`).
+`input_hands::hand_command::tests` (`a_worn_shield_outlives_the_grip_and_a_lost_hand_until_it_is_dropped`).
 
 ### Hands at rest
 
 The owner rests the controllers in odd places (a lap, hanging at the side),
 and hand aim would throw the gun and the shot about with them.
-`input::hand_rest::HandRest` is the state machine, stepped once a tick in
+`input_hands::hand_rest::HandRest` is the state machine, stepped once a tick in
 `hand_aim_glue` from the right hand's grip position, linear and angular
 velocity and the head's position (`vr_tuning` `rest`):
 
@@ -1346,18 +1346,18 @@ velocity and the head's position (`vr_tuning` `rest`):
 | At rest | the count reaches `dwell_s` (0.5 s) |
 | Leaves rest | at once, on the tick: the grip rises above the line by the margin, turns faster than `raise_dps` (40 deg/s) or moves faster than `leave_mps` (0.2 m/s, above the still speed so a hand's tremor does not end it); the dwell is needed again to rest |
 
-The gun blends between the hand's pose and retail's viewmodel over `blend_s` (0.15 s) at both edges, so rest does not pop: `hand_pose::set_gun_blend` draws the gun's transform that fraction of the way to the retail one (`blend_to_retail`), and on entering rest the gun stays at its last hand pose while the blend runs (`input::hand_rest::blend_step`). At rest the glue treats the hand as absent: hand aim is released
+The gun blends between the hand's pose and retail's viewmodel over `blend_s` (0.15 s) at both edges, so rest does not pop: `hand_pose::set_gun_blend` draws the gun's transform that fraction of the way to the retail one (`blend_to_retail`), and on entering rest the gun stays at its last hand pose while the blend runs (`input_hands::hand_rest::blend_step`). At rest the glue treats the hand as absent: hand aim is released
 (`release`), so retail's own lowered first-person pose holds the gun, the
 head-look row aims and sets the reticle (`rig_active` is false), and the
 left hand's pickup and the Grunt carry see no rig. Tests:
-`input::hand_rest::tests` (the dwell, a move or a raise restarting it, leaving
+`input_hands::hand_rest::tests` (the dwell, a move or a raise restarting it, leaving
 on one tick by raising, turning or swinging, a tremor staying at rest,
 a pose that is not a number).
 
 ### Soft snap
 
 Near an enemy the aim the game uses leans toward it, as a spring, and lets
-go smoothly when the hand moves away (`input::hand_snap`, called from
+go smoothly when the hand moves away (`input_hands::hand_snap`, called from
 `hand_aim_glue::tick` after `HandAim::step`). The written yaw and pitch
 bend, so the bullet goes where the reticle is.
 
@@ -1375,7 +1375,7 @@ bend, so the bullet goes where the reticle is.
 
 The hand frame is bent back toward the head's frame before the gun is placed,
 so the arms never roll upside down, point behind the head or sit inside it
-(`input::hand_limits::limit_gun`, in LOCAL; `hand_limits::gun_frame` is
+(`input_hands::hand_limits::limit_gun`, in LOCAL; `hand_limits::gun_frame` is
 `hand_aim::gun_frame` through it, used by the tick and by `draw_hand`, which
 reads the head from `immersive::latch`). Each limit is a smooth clamp
 (`soft_limit`): the value passes unchanged until a knee below the limit,
@@ -1410,9 +1410,9 @@ moves the hand further to move the aim less.
 | Smoothing | the One Euro slow cutoff is `ZOOM_CUTOFF_SCALE` (0.4) of its value, steadying the narrower view |
 | Soft snap | `hand_snap::step_zoomed`: the cone (for the pull and the friction) `snap.zoom_cone_scale` wider and the spring `snap.zoom_pull_scale` quicker ([Soft snap](#soft-snap)) |
 
-Tests: `input::hand_aim::tests` (the gain per magnification, the aim moving
+Tests: `input_hands::hand_aim::tests` (the gain per magnification, the aim moving
 by the gain of the hand's turn at 2x to 12x and by 1 unzoomed, continuity
-entering and leaving, a steadier zoomed aim), `input::hand_snap::tests`
+entering and leaving, a steadier zoomed aim), `input_hands::hand_snap::tests`
 (the zoomed cone and quicker pull).
 
 ### The gun at the hand
@@ -1422,7 +1422,7 @@ entering and leaving, a steadier zoomed aim), `input::hand_snap::tests`
 | Right weapon | Slot 0 is the weapon object at the unit’s held inventory index (`Unit::held_weapon`). The first-person row with that owner and flag bit 0 supplies posed node 0. Crossing the two weapons preserves their identities. |
 | Retail grip | `hand_pose::measured_grip` resolves the full weapon tag path. Each of the 20 disc defaults supplies the idle fist in root-local world units, matched without case and with either slash; the silenced SMG takes the SMG's (`ALIASED_WEAPONS`). The physical muzzle is a separate point where a marker exists. The authored node scale applies to both points. A weapon with no entry (the gravity hammer and the spiker, `UNMEASURED_WEAPONS`, and any other `weap`) takes `hand_pose::typical_grip`: the median fist of the measured guns (`hand_pose.typical_fist_cm`, -1, -4, -3 cm), not node 0, which is the fist on only half the models. `game::vr_grip_package` test `every_carried_weapon_has_a_grip_entry` fails for a host weapon in neither set. With no weapon row, the camera frame at `hand_pose.grip_in_camera` supplies the grip. |
 | Live grip | `vr.grip.set` pins one contact for the weapon in the right hand ([Editing the grip live](#editing-the-grip-live)). |
-| Controller | `input::hand_limits::gun_frame` applies the [head-relative limits](#limits-on-the-gun), then converts the grip position from LOCAL metres using rig yaw and world scale. The retail camera origin is added once. Aim orientation supplies forward and roll. |
+| Controller | `input_hands::hand_limits::gun_frame` applies the [head-relative limits](#limits-on-the-gun), then converts the grip position from LOCAL metres using rig yaw and world scale. The retail camera origin is added once. Aim orientation supplies forward and roll. |
 | Eyes | Each LOCAL eye already contains the head pose. `immersive::eyes_at_scale` maps each eye through the rig base once. The present uses the same latched headset sample to suppress the flat head-look turn. |
 
 ```text
@@ -1661,7 +1661,7 @@ Studio drags the contact through the one game session
 
 The numbers that shape how VR feels are data, not constants: the `vr-tuning`
 item of the `content/vr` package (`tuning.vr.yaml`), read as
-`frame_types::vr_tuning::VrTuning`. The shipped file states every value the
+`vr_tuning::VrTuning`. The shipped file states every value the
 engine had as a constant, so a package that leaves a field out, or has no item,
 runs unchanged.
 
@@ -1669,10 +1669,10 @@ runs unchanged.
 |---|---|---|
 | `hud` | the HUD plane's distance and size, the reticle's stand-in distance, and the headset's HUD layer quad (`layer_fov_deg`, `layer_distance_m`) | `native_render::immersive`; the layer's pair rides in the render record (below) |
 | `scope` | the zoomed lens: ring, dimming, feather, art scale, label font and box | `native_render::immersive`, `frame_graph`, `game::hud_overlay` |
-| `hand_aim` | convergence, the right stick's dead zone, rate, grace, the aim filter, the zoomed gain, the walk heading's dead band, the left hand's hold on a long gun's barrel | `input::hand_aim`, `input::gun_aim` |
-| `rest` | hands at rest: the dwell, the still, leave and raise thresholds, the waist line | `input::hand_rest` |
-| `snap` | the soft snap's cone, pull, friction, spring and zoom scales | `input::hand_snap` |
-| `limits` | how far the gun and grip may go from the head | `input::hand_limits` |
+| `hand_aim` | convergence, the right stick's dead zone, rate, grace, the aim filter, the zoomed gain, the walk heading's dead band, the left hand's hold on a long gun's barrel | `input_hands::hand_aim`, `input_hands::gun_aim` |
+| `rest` | hands at rest: the dwell, the still, leave and raise thresholds, the waist line | `input_hands::hand_rest` |
+| `snap` | the soft snap's cone, pull, friction, spring and zoom scales | `input_hands::hand_snap` |
+| `limits` | how far the gun and grip may go from the head | `input_hands::hand_limits` |
 | `haptics` | the pitch band, gate, rumble tones and floor | `input::haptics` |
 | `bench` | the desktop test headset's eye separation and field of view | `game_vr::head_pose_server` |
 | `chase_look` | a chase camera's deadzone and swing | `game_vr::head_pose_server` |
@@ -1714,7 +1714,7 @@ the quad from the record of the picture it shows (`hud_quad_valid`, then
 `hud_width_m`, `hud_height_m` in `hud_layer.h`). A record whose pair cannot
 size a quad shows no HUD layer.
 
-Tests: `frame_types::vr_tuning` `the_defaults_are_the_constants_they_replaced`
+Tests: `vr_tuning` `the_defaults_are_the_constants_they_replaced`
 and the parse tests; `input` `vr_tuning_reaches` (a changed value reaches the
 hand-aim, snap and gain readers); `game::vr_tuning_package` (the repo item
 equals the defaults, an installed item reaches the reader);
@@ -1727,7 +1727,7 @@ One process-wide scale (`frame_types::world_scale`) sets how many metres a
 world unit stands for: `3.048 x scale`, scale 1 by default, 0.5 to 2. Both
 places that turn tracked metres into world units read it: the eyes' offsets,
 the IPD and the head's motion (`immersive::eye_camera`), and the hand's
-position in the aim ray (`input::hand_aim`). Above 1 the world looks bigger
+position in the aim ray (`input_hands::hand_aim`). Above 1 the world looks bigger
 (a smaller IPD and less head and hand travel in world units); below 1,
 smaller. Retail's scale 1 can read as close and cramped in a headset.
 
@@ -2142,7 +2142,7 @@ frames: the GPU draw, the readback, and the encoder.
 | Readback | `gfx-readback` and `gfx-readback-answer` threads | the map and the row copy, 1 to 2 ms | yes, 3 reads in flight |
 | Encode | `vt::Session` | the hardware's latency for a 2580x2688 eye pair, about 30 ms | 2 frames inside (`MAX_IN_FLIGHT`), so the rate bound is half the latency |
 
-`stream.render_scale` (`frame_types::vr_tuning::Stream`, default 1) sets the
+`stream.render_scale` (`vr_tuning::Stream`, default 1) sets the
 GPU row. `gfx::foveation::scale_for_budget` is the model's pick for a frame
 budget; at 72 Hz (13.9 ms) it is 1 at VR Resolution 125 (the encoded size
 alone is about 17 ms) and about 1.1 at 100. A raised scale buys centre

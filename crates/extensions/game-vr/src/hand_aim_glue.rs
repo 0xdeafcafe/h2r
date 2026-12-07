@@ -1,10 +1,10 @@
 //! Hand aim's game side (docs/extensions/game/vr-head-look.md, "Hand
-//! aim"; the pure part is `input::hand_aim`): on foot, with the headset's
+//! aim"; the pure part is `input_hands::hand_aim`): on foot, with the headset's
 //! controllers posted, the right hand's aim ray sets the player's look.
 //!
 //! One tick row, after the touch turn and the head-look overtake, reads
 //! only the sim's own state and the inputs admitted for the tick
-//! (`input::hand_admit`; docs/extensions/game/vr-head-look.md, "Admitted
+//! (`input_hands::hand_admit`; docs/extensions/game/vr-head-look.md, "Admitted
 //! inputs"): the head and hand poses and the right stick as posted (no
 //! extrapolation), the retail view record's position, the unit's zoom,
 //! the director's kind and the cinematic byte from guest memory, the game
@@ -12,7 +12,7 @@
 //!
 //! 1. the hand ray is cast read-only from the hand ([`crate::aim_hit`],
 //!    the planner and flags the shot's own obstruction ray uses);
-//! 2. `input::hand_aim` turns the hit into the yaw and pitch from the
+//! 2. `input_hands::hand_aim` turns the hit into the yaw and pitch from the
 //!    unit's eye (the shot's origin) through that point, and the player
 //!    control's `E+0x10/+0x14` are written ([`crate::touch_glue::face`],
 //!    the write touch look and the overtake make), so retail's own muzzle
@@ -34,11 +34,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use input::hand_admit::{Admission, Admitted};
+use input_hands::hand_admit::{Admission, Admitted};
 
 use hooks::{Builder, Feature, Manifest, Registry};
-use input::hand_aim::{Frame, HandAim};
-use input::hands::{OK_ORIENTATION, OK_POSITION};
+use input_hands::hand_aim::{Frame, HandAim};
+use input_hands::hands::{OK_ORIENTATION, OK_POSITION};
 
 use crate::layout_glue::Gm;
 
@@ -50,12 +50,12 @@ pub const FEATURE: &str = "hand-aim";
 const TICK: f32 = 1.0 / 30.0;
 
 /// Whether the right hand is posted with a usable pose.
-pub fn right_hand_usable(hands: Option<[input::hands::Hand; 2]>) -> Option<input::hands::Hand> {
+pub fn right_hand_usable(hands: Option<[input_hands::hands::Hand; 2]>) -> Option<input_hands::hands::Hand> {
     hands.map(|h| h[1]).filter(|h| h.ok & OK_ORIENTATION != 0 && h.ok & OK_POSITION != 0)
 }
 
 /// Whether the left hand is posted with a usable pose.
-pub fn left_hand_usable(hands: Option<[input::hands::Hand; 2]>) -> Option<input::hands::Hand> {
+pub fn left_hand_usable(hands: Option<[input_hands::hands::Hand; 2]>) -> Option<input_hands::hands::Hand> {
     hands.map(|h| h[0]).filter(|h| h.ok & OK_ORIENTATION != 0 && h.ok & OK_POSITION != 0)
 }
 
@@ -89,7 +89,7 @@ pub struct Last {
     pub live: bool,
     /// The tick's input and decision; `None` when a gate was shut.
     pub frame: Option<Frame>,
-    pub output: Option<input::hand_aim::Output>,
+    pub output: Option<input_hands::hand_aim::Output>,
     /// The right hand's grip position in LOCAL, metres.
     pub grip_p: Option<[f32; 3]>,
     /// The hand ray's origin and direction the tick cast, and its hit
@@ -157,7 +157,7 @@ fn apply<M: Gm>(
     pc: u32,
     frame: Frame,
     trace: impl FnOnce([f32; 3], [f32; 3]) -> Option<f32>,
-) -> Option<input::hand_aim::Output> {
+) -> Option<input_hands::hand_aim::Output> {
     let yaw = read_yaw(m, pc)?;
     let out = aim.step(&Frame { game_yaw: yaw, ..frame }, trace);
     crate::touch_glue::face(m, pc, out.yaw, out.pitch).then_some(out)
@@ -168,7 +168,7 @@ fn apply<M: Gm>(
 struct State {
     aim: HandAim,
     /// The right hand's soft snap (one per aiming hand).
-    snap: input::hand_snap::SoftSnap,
+    snap: input_hands::hand_snap::SoftSnap,
     /// The tick of the last live step, for the step's `dt`.
     last: Option<u64>,
     /// The headset's admitted inputs for seat 0.
@@ -180,14 +180,14 @@ struct State {
     /// Row runs outside a game (no game time to count).
     rows: u64,
     /// The gun in the right hand this tick, from its grip data: the shot
-    /// starts at its muzzle (`input::gun_aim`).
-    gun: Option<input::gun_aim::Gun>,
-    held: input::gun_aim::HeldAim,
+    /// starts at its muzzle (`input_hands::gun_aim`).
+    gun: Option<input_hands::gun_aim::Gun>,
+    held: input_hands::gun_aim::HeldAim,
     /// The left hand's grip position in LOCAL when it may steady the gun.
     support: Option<[f32; 3]>,
-    /// Whether the right hand is at rest (`input::hand_rest`): while it is,
+    /// Whether the right hand is at rest (`input_hands::hand_rest`): while it is,
     /// hand aim is let go and the head aims.
-    rest: input::hand_rest::HandRest,
+    rest: input_hands::hand_rest::HandRest,
     /// How far the gun is blended from the hand's pose to retail's (0..1),
     /// and the pose it was last drawn at, held while it blends out.
     rest_blend: f32,
@@ -199,7 +199,7 @@ struct State {
 }
 
 /// The game ticks a second the step's `dt` counts in.
-const TICKS_PER_SECOND: f32 = input::hand_admit::TICKS_PER_SECOND as f32;
+const TICKS_PER_SECOND: f32 = input_hands::hand_admit::TICKS_PER_SECOND as f32;
 
 /// What one aim step reads: the admitted inputs and the sim's state at the
 /// tick, nothing from the renderer.
@@ -209,7 +209,7 @@ pub struct Inputs {
     /// The admitted head's orientation and the right hand.
     pub head_q: [f32; 4],
     pub head_p: [f32; 3],
-    pub hand: input::hands::Hand,
+    pub hand: input_hands::hands::Hand,
     pub rx: f32,
     /// The retail view's position and the shot's origin, world units.
     pub camera: [f32; 3],
@@ -228,17 +228,17 @@ fn aim_step(
     st: &mut State,
     i: &Inputs,
     trace: impl FnOnce([f32; 3], [f32; 3]) -> Option<f32>,
-) -> (Frame, input::hand_aim::Output) {
+) -> (Frame, input_hands::hand_aim::Output) {
     let dt = st.last.map_or(TICK, |t| i.tick.saturating_sub(t).max(1) as f32 / TICKS_PER_SECOND);
     // The gun points along the controller, or along the line between the
     // hands when the left one is on its barrel, and the shot starts at its
     // muzzle; with no grip data the controller's own ray stands.
     let held = st.held.step(st.gun, Some((i.head_q, i.head_p)), i.hand.grip.p, i.hand.aim.q, st.support, dt);
     // The shot's ray stays the hand's unless it points behind the head.
-    let aim_q = input::hand_limits::limit_ray(i.head_q, held);
+    let aim_q = input_hands::hand_limits::limit_ray(i.head_q, held);
     let aim_p = st.gun.as_ref().map_or(i.hand.aim.p, |g| {
         let grip = g.grip_position(Some((i.head_q, i.head_p)), i.hand.grip.p, aim_q);
-        input::gun_aim::muzzle(g, grip, aim_q)
+        input_hands::gun_aim::muzzle(g, grip, aim_q)
     });
     let frame = Frame {
         dt,
@@ -254,7 +254,7 @@ fn aim_step(
     };
     let mut out = st.aim.step(&frame, trace);
     // Soft snap: the written facing leans toward the shot assist's target.
-    let target = i.assist.map(|p| input::hand_aim::angles(i.eye, p));
+    let target = i.assist.map(|p| input_hands::hand_aim::angles(i.eye, p));
     let (dy, dp) = st.snap.step_zoomed(dt, (out.yaw, out.pitch), target, frame.zoom > 1.0);
     out.yaw += dy;
     out.pitch += dp;
@@ -281,13 +281,13 @@ fn release(st: &mut State, live: &AtomicBool) {
 }
 
 /// [`release`]; `pose` false leaves the gun drawn at the hand (it is
-/// blending to retail's pose, `input::hand_rest::blend_step`).
+/// blending to retail's pose, `input_hands::hand_rest::blend_step`).
 fn release_with(st: &mut State, live: &AtomicBool, pose: bool) {
     sim_bridge::sim_weapon_fire::set_offhand_aim(None);
     st.gun = None;
     st.support = None;
     st.held = Default::default();
-    input::gun_aim::publish(st.held);
+    input_hands::gun_aim::publish(st.held);
     st.aim.stop();
     st.snap.reset();
     st.last = None;
@@ -302,7 +302,7 @@ fn release_with(st: &mut State, live: &AtomicBool, pose: bool) {
     }
     #[cfg(not(feature = "gpu"))]
     let _ = pose;
-    input::hand_aim::set_pad(None, Instant::now());
+    input_hands::hand_aim::set_pad(None, Instant::now());
 }
 
 /// The tick hook.
@@ -350,28 +350,28 @@ impl Feature for HandAimGlue {
 }
 
 /// The right hand's gun frame for a draw at `now`: the newest hand sample
-/// carried to `now` by its velocities (`input::hands::at`) through the rig
+/// carried to `now` by its velocities (`input_hands::hands::at`) through the rig
 /// heading `rig`. `None` when the right hand is not usable.
 /// `head` is the head's `(orientation, position)` in LOCAL for the limits on
-/// the gun (`input::hand_limits`); `None` leaves the hand's frame as posted.
+/// the gun (`input_hands::hand_limits`); `None` leaves the hand's frame as posted.
 pub fn gun_hand_at(
     rig: f32,
     head: Option<([f32; 4], [f32; 3])>,
-    hands: Option<[input::hands::Hand; 2]>,
+    hands: Option<[input_hands::hands::Hand; 2]>,
 ) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
-    Some(right_frame(input::gun_aim::held(), rig, head, right_hand_usable(hands)?))
+    Some(right_frame(input_hands::gun_aim::held(), rig, head, right_hand_usable(hands)?))
 }
 
 fn right_frame(
-    held: input::gun_aim::HeldAim,
+    held: input_hands::gun_aim::HeldAim,
     rig: f32,
     head: Option<([f32; 4], [f32; 3])>,
-    hand: input::hands::Hand,
+    hand: input_hands::hands::Hand,
 ) -> ([f32; 3], [f32; 3], [f32; 3]) {
     let q = held.orientation.unwrap_or(hand.aim.q);
     match held.gun {
         Some(gun) => gun.draw_frame(rig, head, hand.grip.p, q),
-        None => input::hand_limits::gun_frame(rig, head, hand.grip.p, q),
+        None => input_hands::hand_limits::gun_frame(rig, head, hand.grip.p, q),
     }
 }
 
@@ -381,10 +381,10 @@ fn right_frame(
 pub fn left_gun_hand_at(
     rig: f32,
     head: Option<([f32; 4], [f32; 3])>,
-    hands: Option<[input::hands::Hand; 2]>,
+    hands: Option<[input_hands::hands::Hand; 2]>,
 ) -> Option<([f32; 3], [f32; 3], [f32; 3])> {
     let hand = left_hand_usable(hands)?;
-    Some(input::hand_limits::gun_frame(rig, head, hand.grip.p, hand.aim.q))
+    Some(input_hands::hand_limits::gun_frame(rig, head, hand.grip.p, hand.aim.q))
 }
 
 /// The admitted left controller's shot direction in game-world axes.
@@ -392,12 +392,12 @@ pub fn left_gun_hand_at(
 fn offhand_direction(
     rig: f32,
     head: Option<([f32; 4], [f32; 3])>,
-    hands: Option<[input::hands::Hand; 2]>,
+    hands: Option<[input_hands::hands::Hand; 2]>,
 ) -> Option<[f32; 3]> {
     let (head_q, _) = head?;
     let hand = left_hand_usable(hands)?;
-    let aim_q = input::hand_limits::limit_ray(head_q, hand.aim.q);
-    let (_, direction, _) = input::hand_aim::gun_frame(rig, hand.grip.p, aim_q);
+    let aim_q = input_hands::hand_limits::limit_ray(head_q, hand.aim.q);
+    let (_, direction, _) = input_hands::hand_aim::gun_frame(rig, hand.grip.p, aim_q);
     let length = direction.iter().map(|v| v * v).sum::<f32>().sqrt();
     (direction.iter().all(|v| v.is_finite()) && length.is_finite() && length > 1e-6)
         .then(|| direction.map(|v| v / length))
@@ -412,7 +412,7 @@ fn held_gun(
     pc: u32,
     names: &mut Option<(String, std::collections::HashMap<u32, String>)>,
     left_free: bool,
-) -> Option<input::gun_aim::Gun> {
+) -> Option<input_hands::gun_aim::Gun> {
     use guest_layout::{DatumHandle, Unit, object::Object, view::objects};
 
     let unit = DatumHandle(mem.u32(pc + crate::touch_glue::PC_UNIT).ok()?);
@@ -422,8 +422,8 @@ fn held_gun(
     let def = mem.u32(weapon.addr + Object::DEFINITION.offset).ok()?;
     let name = crate::grunt_carry_glue::tag_name(names, mem, def)?;
     let grip = native_render::hand_pose::stock_or_typical(name);
-    input::gun_aim::Gun::from_grip(grip.point, grip.tip, grip.axis, grip.roll_deg, frame_types::world_scale::unit_m(), left_free,
-        grip.support.map(|s| input::gun_aim::Support { palm: s.palm(), shoulder: s.shoulder, settle_s: s.settle_s }))
+    input_hands::gun_aim::Gun::from_grip(grip.point, grip.tip, grip.axis, grip.roll_deg, frame_types::world_scale::unit_m(), left_free,
+        grip.support.map(|s| input_hands::gun_aim::Support { palm: s.palm(), shoulder: s.shoulder, settle_s: s.settle_s }))
 }
 
 fn offhand_weapon(mem: &dyn guest_layout::GuestMemory, pc: u32) -> Option<(u32, u32)> {
@@ -445,16 +445,16 @@ fn draw_hand() -> Option<native_render::hand_pose::DrawHands> {
     use native_render::hand_pose::{DrawHands, GunHand};
     let rig = native_render::immersive::rig()?;
     let head = native_render::immersive::latch().map(|p| p.head);
-    let hands = input::hands::at(Instant::now());
+    let hands = input_hands::hands::at(Instant::now());
     let gun = |(offset, forward, up)| GunHand { offset, forward, up };
-    let held = input::gun_aim::held();
+    let held = input_hands::gun_aim::held();
     Some(DrawHands {
         support_engaged: held.orientation.is_some(),
         support_blocked: held.gun.is_some_and(|g| !g.left_free) || crate::hand_authority::owned()[0],
         right: right_hand_usable(hands).map(|h| right_frame(held, rig, head, h)).map(gun),
         left: left_gun_hand_at(rig, head, hands).map(gun),
         // The headset in the hands' frame: the arms hang their shoulders from it.
-        head: head.map(|(q, p)| gun(input::hand_aim::gun_frame(rig, p, q))),
+        head: head.map(|(q, p)| gun(input_hands::hand_aim::gun_frame(rig, p, q))),
     })
 }
 
@@ -488,8 +488,8 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     // Admit the tick's poses and count motion detections for diagnostics.
     // A hand holding a world interaction (a weapon pickup or toss, the Grunt
     // carry, the shield) fires no gesture: the one hand authority's owned().
-    let adm: Admitted = st.admit.step_masked(tick, input::hand_admit::drain(0), crate::hand_authority::owned());
-    input::backend::headset::Headset::global().note_gestures(tick, adm.fired);
+    let adm: Admitted = st.admit.step_masked(tick, input_hands::hand_admit::drain(0), crate::hand_authority::owned());
+    input_hands::headset::Headset::global().note_gestures(tick, adm.fired);
     let hand = right_hand_usable(adm.hands);
     let head = adm.head;
     let rig = immersive::rig();
@@ -564,10 +564,10 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
     // A hand at rest (still, below the waist, not raised to aim) lets go of
     // hand aim: the gun is retail's lowered pose and head aim drives the
     // reticle until the hand moves to aim.
-    let resting = st.rest.step(&input::hand_rest::Sample { dt: TICK, grip: hand.grip.p, head: head.1, v: hand.v, w: hand.w });
+    let resting = st.rest.step(&input_hands::hand_rest::Sample { dt: TICK, grip: hand.grip.p, head: head.1, v: hand.v, w: hand.w });
     // The gun blends between the hand's pose and retail's over `blend_s`,
     // so neither edge of rest pops.
-    st.rest_blend = input::hand_rest::blend_step(st.rest_blend, resting, TICK, frame_types::vr_tuning::get().rest.blend_s);
+    st.rest_blend = input_hands::hand_rest::blend_step(st.rest_blend, resting, TICK, vr_tuning::get().rest.blend_s);
     #[cfg(feature = "gpu")]
     native_render::hand_pose::set_gun_blend(st.rest_blend);
     if resting {
@@ -671,14 +671,14 @@ fn tick(c: &hooks::TickCtx, st: &mut State, live: &AtomicBool) {
             immersive::set_aim_point(crate::aim_hit::point(&mut m, 0));
             immersive::set_aim_point_left(crate::aim_hit::left_point(&mut m, 0));
             note(Last { shot: crate::aim_hit::shot(&*m, 0).ok().flatten(), ..record });
-            input::gun_aim::publish(st.held);
+            input_hands::gun_aim::publish(st.held);
             let (offset, forward, up) = right_frame(st.held, out.rig, Some(head), hand);
             let pose = native_render::hand_pose::GunHand { offset, forward, up };
             st.held_pose = Some(pose);
             native_render::hand_pose::set_gun_hand(Some(pose));
             live.store(true, Ordering::Relaxed);
             immersive::set_rig(Some(out.rig));
-            input::hand_aim::set_pad(Some(input::hand_aim::PadAdjust { rotate: out.rotate }), now);
+            input_hands::hand_aim::set_pad(Some(input_hands::hand_aim::PadAdjust { rotate: out.rotate }), now);
         }
         None => {
             note(record);
@@ -700,7 +700,7 @@ pub fn install(registry: &mut Registry) -> anyhow::Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use input::hands::{Hand, Pose};
+    use input_hands::hands::{Hand, Pose};
     use std::collections::BTreeMap;
 
     #[derive(Default)]
@@ -989,7 +989,7 @@ mod tests {
     // sim's state, so the same admitted inputs give the same facing, the
     // same gesture ticks and the same pulses however they were posted.
 
-    use input::hand_admit::{Sample, TICKS_PER_SECOND as RATE};
+    use input_hands::hand_admit::{Sample, TICKS_PER_SECOND as RATE};
 
     /// A hand sweeping its aim about the vertical axis, `a` radians.
     fn swept(a: f32) -> [Hand; 2] {
@@ -1153,8 +1153,8 @@ mod tests {
             seen.get().unwrap()
         };
         let (plain_origin, plain_dir) = cast(&mut State::default());
-        let gun = input::gun_aim::Gun { muzzle: [-0.04, 0.12, -0.58], left_free: true,
-            support: Some(input::gun_aim::Support { palm: [0.0, 0.0, -0.35], shoulder: None, settle_s: 0.045 }) };
+        let gun = input_hands::gun_aim::Gun { muzzle: [-0.04, 0.12, -0.58], left_free: true,
+            support: Some(input_hands::gun_aim::Support { palm: [0.0, 0.0, -0.35], shoulder: None, settle_s: 0.045 }) };
         let mut st = State { gun: Some(gun), ..State::default() };
         let (origin, dir) = cast(&mut st);
         // Rig 0: forward is +x, left is +y; the muzzle is 58 cm ahead, 4 cm
@@ -1176,7 +1176,7 @@ mod tests {
         }
         // A weapon in the left slot leaves the support out: the controller's
         // own direction stands.
-        let held = input::gun_aim::Gun { left_free: false, ..gun };
+        let held = input_hands::gun_aim::Gun { left_free: false, ..gun };
         let mut st = State { gun: Some(held), support: Some(hand), ..State::default() };
         let (_, dir) = cast(&mut st);
         for i in 0..3 {
