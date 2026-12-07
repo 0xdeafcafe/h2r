@@ -8,6 +8,11 @@ hud: halo2
 player:
   multiplayer: { group: bipd, path: 'objects\characters\masterchief\masterchief_mp' }
   campaign:    { group: bipd, path: 'objects\characters\masterchief\masterchief' }
+# The role ladder (docs/dev/cross-game-data.md, workspace::facets): a
+# unit with no role here (another sandbox's Elite under this HUD) draws the
+# multiplayer player's HUD.
+donors:
+  unit: player.multiplayer
 roles:
   # Weapons. `precision` is the tag a precision variant (battle rifle,
   # carbine or sniper rifle start) places instead.

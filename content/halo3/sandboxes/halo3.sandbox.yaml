@@ -47,6 +47,11 @@ scoreboard: { group: nhdt, path: 'halo3\ui\chud\scoreboard_h3_hud' }
 # globals' materials with Halo 3's own friction, restitution, density and
 # sweeteners. Without it a build appends each one's Halo 2 alias.
 materials: { group: matg, path: 'halo3\globals\materials' }
+# The role ladder (docs/dev/cross-game-data.md, workspace::facets): a unit
+# with no role here (another sandbox's borrowed Elite under this HUD) draws
+# the multiplayer Spartan's HUD.
+donors:
+  unit: player.multiplayer
 roles:
   # Roles Halo 1 and Halo 2 share.
   weapon.rifle.automatic:  { group: weap, path: 'halo3\objects\weapons\rifle\assault_rifle\assault_rifle' }

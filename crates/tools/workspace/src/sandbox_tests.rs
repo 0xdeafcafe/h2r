@@ -282,12 +282,12 @@ fn sandbox_elite_is_halo2s_elite_mp_with_halo1_arms_and_dropped_whole() {
     let set = shipped();
     let unit = k("bipd", r"objects\characters\elite\elite_mp");
     let arms = k("mode", r"halo1\characters\elite\fp\fp");
-    let hud = k("nhdt", r"halo1\ui\hud\cyborg_h1_hud");
     let elite = set[1].player_elite.clone().unwrap();
     assert_eq!(elite.unit, unit);
     assert_eq!(elite.arms, arms);
-    // The cyborg's converted Halo 1 unit HUD, not elite_mp's own.
-    assert_eq!(elite.hud.as_ref(), Some(&hud));
+    // Its HUD is the ladder's: Halo 1's kind donor, the multiplayer
+    // cyborg (`sandbox_shipped_elites_draw_the_hud_axiss_player_hud`).
+    assert_eq!(set[1].donors.get("unit").map(String::as_str), Some("player.multiplayer"));
     assert_eq!(elite.vitality, Some(Vitality { body: 90, shield: 60 }));
     let mut unit_fields = vec![0; 0x220];
     elite.camera.unwrap().write(&mut unit_fields).unwrap();
@@ -301,15 +301,9 @@ fn sandbox_elite_is_halo2s_elite_mp_with_halo1_arms_and_dropped_whole() {
     let named = set[1].named();
     assert!(named.contains(&("player.elite.unit".to_owned(), unit.clone())), "{named:?}");
     assert!(named.contains(&("player.elite.arms".to_owned(), arms.clone())), "{named:?}");
-    assert!(named.contains(&("player.elite.hud".to_owned(), hud.clone())), "{named:?}");
+    assert!(!named.iter().any(|(row, _)| row == "player.elite.hud"), "{named:?}");
     let r = resolve(shipped(), &full_store()).unwrap();
     assert_eq!(r.get("halo1").unwrap().player_elite, Some(elite.clone()));
-    // A store without the HUD keeps the Elite, the HUD row dropped by name.
-    let mut store = full_store();
-    assert!(store.remove(&hud));
-    let r = resolve(shipped(), &store).unwrap();
-    assert_eq!(r.get("halo1").unwrap().player_elite, Some(Elite { hud: None, ..elite.clone() }));
-    assert_eq!(r.unavailable, vec![("halo1.sandbox.yaml".into(), "player.elite.hud".into(), hud.clone())]);
     for (gone, row) in [(&arms, "player.elite.arms"), (&unit, "player.elite.unit")] {
         let mut store = full_store();
         assert!(store.remove(gone));
@@ -334,7 +328,7 @@ player:
         &format!("{head}    unit: {{ group: bipd, path: 'a\\elite' }}\n    arms: {{ group: mode, path: 'x\\efp' }}\n"),
     )
     .unwrap();
-    assert_eq!(ok.player_elite, Some(Elite { camera: None, vitality: None, unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp"), hud: None }));
+    assert_eq!(ok.player_elite, Some(Elite { camera: None, vitality: None, unit: k("bipd", r"a\elite"), arms: k("mode", r"x\efp") }));
     for (body, row) in [
         (r"    unit: { group: bipd, path: 'a\elite' }
     arms: { group: mode, path: 'x\efp' }
@@ -349,18 +343,16 @@ player:
         (r"    unit: { group: bipd, path: 'a\elite' }
     arms: { group: mode, path: 'a\efp' }
 ", "player.elite.arms"),
-        (r"    unit: { group: bipd, path: 'a\elite' }
-    arms: { group: mode, path: 'x\efp' }
-    hud:  { group: hudg, path: 'x\hud' }
-", "player.elite.hud"),
-        (r"    unit: { group: bipd, path: 'a\elite' }
-    arms: { group: mode, path: 'x\efp' }
-    hud:  { group: nhdt, path: 'a\hud' }
-", "player.elite.hud"),
     ] {
         let e = Sandbox::parse("x.sandbox.yaml", &format!("{head}{body}")).unwrap_err();
         assert!(matches!(&e, Error::Row { row: r, .. } if r == row), "{row}: {e}");
     }
+    // An Elite HUD row is no longer a row: the ladder gives the Elite its HUD.
+    let hud = Sandbox::parse(
+        "x.sandbox.yaml",
+        &format!("{head}    unit: {{ group: bipd, path: 'a\\elite' }}\n    arms: {{ group: mode, path: 'x\\efp' }}\n    hud: {{ group: nhdt, path: 'x\\hud' }}\n"),
+    );
+    assert!(matches!(hud, Err(Error::Parse { .. })), "{hud:?}");
     let half = Sandbox::parse("x.sandbox.yaml", &format!("{head}    unit: {{ group: bipd, path: 'a\\elite' }}\n"));
     assert!(matches!(half, Err(Error::Parse { .. })), "an Elite with no arms: {half:?}");
 }
@@ -376,7 +368,6 @@ fn sandbox_player_elite_is_halo3s_mp_elite() {
         vitality: None,
         unit: k("bipd", r"halo3\objects\characters\elite\mp_elite\mp_elite"),
         arms: k("mode", r"halo3\objects\characters\elite\mp_elite\fp\fp"),
-        hud: None,
     };
     assert_eq!(h3.player_elite, Some(elite.clone()));
     let named = h3.named();
@@ -751,27 +742,153 @@ fn sandbox_mix_aliases_follow_their_role() {
     assert!(matches!(m.role_row("weapon.carbine"), Some(crate::sandbox::Row::Tag(_))));
 }
 
+/// The shipped three sandboxes, resolved against a store holding every
+/// tag they name.
+fn shipped3() -> Resolved {
+    let set: Vec<Sandbox> = shipped().into_iter().chain([Sandbox::parse("halo3.sandbox.yaml", H3).unwrap()]).collect();
+    let store: BTreeSet<TagKey> = set.iter().flat_map(|s| s.named()).map(|(_, k)| k).collect();
+    resolve(set, &store).unwrap()
+}
+
+/// The ladder's steps for `m` (multiplayer, so the Elite is a subject).
+fn ladder_of(r: &mut Resolved, m: &Mix) -> Vec<crate::facets::Step> {
+    r.add_mix(m).unwrap();
+    let id = m.single().map(str::to_owned).unwrap_or_else(|| m.id());
+    let t = r.get(&id).unwrap().clone();
+    crate::facets::resolve(r, &t, true).unwrap_or_else(|g| panic!("{}: {g}", m.id()))
+}
+
+/// Each object's donor for one facet, where the ladder fills it.
+fn fills_of(steps: &[crate::facets::Step], facet: &str) -> std::collections::BTreeMap<TagKey, TagKey> {
+    steps
+        .iter()
+        .filter(|s| s.facet == facet && s.rung.fills())
+        .map(|s| (s.object.clone(), s.donor.clone().unwrap()))
+        .collect()
+}
+
 #[test]
 fn sandbox_mix_weapons_take_the_hud_axis_weapons_hud() {
-    let r = resolve(shipped(), &full_store()).unwrap();
+    use crate::facets::Rung;
+    let mut r = shipped3();
     let ar = k("weap", r"halo1\weapons\assault rifle\assault rifle");
     let smg = k("weap", r"objects\weapons\rifle\smg\smg");
     // Halo 1's weapons under Halo 2's HUD: each draws its role's Halo 2
     // panel (the assault rifle the SMG's).
-    let m = r.compose(&mix("halo2", "halo1", "halo2", "halo2")).unwrap();
-    assert_eq!(m.weapon_huds.get(&ar), Some(&smg));
-    assert!(m.weapon_huds.keys().all(|w| w.path.starts_with(r"halo1\")));
-    assert!(m.weapon_huds.values().all(|h| !h.path.starts_with(r"halo1\")));
-    // And the other way, through Halo 1's alias (the battle rifle is its
-    // assault rifle).
-    let m = r.compose(&mix("halo1", "halo2", "halo2", "halo2")).unwrap();
-    assert_eq!(m.weapon_huds.get(&smg), Some(&ar));
+    let steps = ladder_of(&mut r, &mix("halo2", "halo1", "halo2", "halo2"));
+    let m = fills_of(&steps, "weapon.hud");
+    assert_eq!(m.get(&ar), Some(&smg));
+    assert!(m.keys().all(|w| w.path.starts_with(r"halo1\")));
+    assert!(m.values().all(|h| !h.path.starts_with(r"halo1\")));
+    // And the other way: the battle rifle is the precision tag of Halo 2's
+    // automatic rifle (rung 2), the carbine Halo 1's alias for its pistol
+    // (rung 3).
+    let steps = ladder_of(&mut r, &mix("halo1", "halo2", "halo2", "halo2"));
+    let m = fills_of(&steps, "weapon.hud");
+    assert_eq!(m.get(&smg), Some(&ar));
     let br = k("weap", r"objects\weapons\rifle\battle_rifle\battle_rifle");
-    assert_eq!(m.weapon_huds.get(&br), Some(&ar));
+    assert_eq!(m.get(&br), Some(&ar));
+    let carbine = k("weap", r"objects\weapons\rifle\covenant_carbine\covenant_carbine");
+    let c = steps.iter().find(|s| s.facet == "weapon.hud" && s.object == carbine).unwrap();
+    assert_eq!((c.rung, c.donor.clone()), (Rung::Alias, Some(k("weap", r"halo1\weapons\pistol\pistol"))));
+    // Halo 3's turrets under Halo 2's HUD: Halo 2 says `none` for the role,
+    // so they keep their own.
+    let steps = ladder_of(&mut r, &mix("halo2", "halo3", "halo2", "halo2"));
+    let turrets: Vec<_> = steps.iter().filter(|s| s.role.starts_with("weapon.turret.")).collect();
+    assert!(!turrets.is_empty() && turrets.iter().all(|s| s.rung == Rung::Absent), "{turrets:?}");
     // The weapons' own HUD: the axes are one sandbox.
-    let m = r.compose(&mix("halo2", "halo2", "halo1", "halo1")).unwrap();
-    assert!(m.weapon_huds.is_empty());
-    assert!(r.get("halo1").unwrap().weapon_huds.is_empty());
+    let steps = ladder_of(&mut r, &mix("halo2", "halo2", "halo1", "halo1"));
+    assert!(fills_of(&steps, "weapon.hud").is_empty());
+    let steps = ladder_of(&mut r, &Mix::uniform("halo1"));
+    assert!(steps.iter().all(|s| s.facet != "weapon.hud" || s.rung == Rung::Own), "{steps:?}");
+}
+
+/// The check of slice 0 (docs/dev/cross-game-data.md): over every mix of
+/// the shipped sandboxes' hud, weapons and bipeds axes, the ladder fills
+/// the player units' and the weapons' HUDs exactly as the patches it
+/// replaces did (a player unit took the `hud` sandbox's unit when exactly
+/// one of the two was Halo 3's; a weapon the `hud` sandbox's weapon of its
+/// role or alias), with one difference: Halo 2's units under Halo 1's HUD
+/// now draw Halo 1's player HUD (the patch left them Halo 2's, as Halo 2's
+/// units carry no Halo 1 HUD for the game-start swap). No mix has a gap.
+#[test]
+fn sandbox_the_ladder_fills_todays_mixes_as_the_patches_did() {
+    let mut r = shipped3();
+    let ids = ["halo1", "halo2", "halo3"];
+    for hud in ids {
+        for weapons in ids {
+            for bipeds in ids {
+                let m = mix(hud, weapons, bipeds, bipeds);
+                let steps = ladder_of(&mut r, &m);
+                let (h, w, b) = (r.get(hud).unwrap().clone(), r.get(weapons).unwrap().clone(), r.get(bipeds).unwrap().clone());
+                // The unit patch.
+                let mut units = std::collections::BTreeMap::new();
+                let one_is_halo3 = (b.hud == Game::Halo3) != (h.hud == Game::Halo3);
+                let halo2_under_halo1 = b.hud == Game::Halo2 && h.hud == Game::Halo1;
+                if b.id != h.id && (one_is_halo3 || halo2_under_halo1) {
+                    for (own, from) in [(&b.player_multiplayer, &h.player_multiplayer), (&b.player_campaign, &h.player_campaign)] {
+                        if own != from {
+                            units.entry(own.clone()).or_insert_with(|| from.clone());
+                        }
+                    }
+                }
+                let ladder_units: std::collections::BTreeMap<TagKey, TagKey> = fills_of(&steps, "unit.hud")
+                    .into_iter()
+                    .filter(|(k, _)| *k == b.player_multiplayer || *k == b.player_campaign)
+                    .collect();
+                assert_eq!(ladder_units, units, "{}: unit.hud", m.id());
+                // The weapon patch.
+                let mut weapons_map = std::collections::BTreeMap::new();
+                if w.id != h.id {
+                    for (name, row) in &w.roles {
+                        if !name.starts_with("weapon.") {
+                            continue;
+                        }
+                        let (crate::sandbox::Row::Tag(p), Some(crate::sandbox::Row::Tag(d))) = (row, h.role_row(name)) else {
+                            continue;
+                        };
+                        if p.key.group != FourCC(*b"weap") || d.key.group != FourCC(*b"weap") {
+                            continue;
+                        }
+                        for x in std::iter::once(&p.key).chain(&p.precision) {
+                            if *x != d.key {
+                                weapons_map.entry(x.clone()).or_insert_with(|| d.key.clone());
+                            }
+                        }
+                    }
+                }
+                assert_eq!(fills_of(&steps, "weapon.hud"), weapons_map, "{}: weapon.hud", m.id());
+            }
+        }
+    }
+}
+
+/// The multiplayer Elite draws the `hud` axis's player HUD: its own when
+/// the hud sandbox's model is its home, the axis's own Elite when it has
+/// one at home, else the axis's kind donor (the multiplayer player). Halo
+/// 1's Elite, Halo 2's `elite_mp`, draws the cyborg's HUD in Halo 1's own
+/// sandbox.
+#[test]
+fn sandbox_shipped_elites_draw_the_hud_axiss_player_hud() {
+    use crate::facets::Rung;
+    let mut r = shipped3();
+    let elite_mp = k("bipd", r"objects\characters\elite\elite_mp");
+    let mp_elite = k("bipd", r"halo3\objects\characters\elite\mp_elite\mp_elite");
+    let cyborg = k("bipd", r"halo1\characters\cyborg_mp\cyborg_mp");
+    let chief = k("bipd", r"objects\characters\masterchief\masterchief_mp");
+    for (hud, weapons, elite, rung, donor) in [
+        ("halo1", "halo1", &elite_mp, Rung::Donor, Some(&cyborg)),
+        ("halo2", "halo1", &elite_mp, Rung::Own, None),
+        ("halo3", "halo1", &elite_mp, Rung::Role, Some(&mp_elite)),
+        ("halo3", "halo3", &mp_elite, Rung::Own, None),
+        ("halo2", "halo3", &mp_elite, Rung::Donor, Some(&chief)),
+        ("halo1", "halo3", &mp_elite, Rung::Donor, Some(&cyborg)),
+    ] {
+        let m = mix(hud, weapons, hud, hud);
+        let steps = ladder_of(&mut r, &m);
+        let s = steps.iter().find(|s| s.facet == "unit.hud" && s.object == *elite).unwrap_or_else(|| panic!("{}: {steps:?}", m.id()));
+        assert_eq!((s.rung, s.donor.as_ref()), (rung, donor), "{}", m.id());
+    }
 }
 
 #[test]
