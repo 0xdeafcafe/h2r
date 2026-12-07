@@ -516,6 +516,12 @@ and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 "Time of day"); a paired game follows each frame. The Sun strip below is
 the game's live sun for a look that is not saved with the map.
 
+With Dynamic selected, the menu and the Environment tool carry one line
+from the game's `lighting.state` `dynamic`: "Preparing Dynamic lighting
+for <map>... n%" while the game bakes the live bounce it needs, or "Dynamic
+lighting is not live: <why>" (`Engine::dynamic_line`). The game starts the
+bake itself; nothing is pressed.
+
 With Dynamic selected, the viewport's **Lighting** menu shows **Sun**
 (`ui::play::sun_strip`), the one place the sun's yaw and pitch are set by
 number; the map's time of day is the viewport's time bar and the

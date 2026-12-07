@@ -969,6 +969,7 @@ fn views_switch(ui: &Ui, app: &mut App) {
 pub(super) fn lighting_menu(ui: &Ui, app: &mut App) {
     use crate::play::engine::Lighting;
     let chosen = app.pairing.engine.lighting;
+    app.pairing.engine.dynamic_wanted |= chosen == Some(Lighting::Dynamic);
     let text = chosen.map_or("Lighting".to_owned(), |l| format!("Lighting · {}", l.label()));
     if let Some(_list) = super::controls::menu(ui, &text, "world-lighting", "What kind of lighting the game draws with") {
         for l in Lighting::ALL {
@@ -977,6 +978,10 @@ pub(super) fn lighting_menu(ui: &Ui, app: &mut App) {
             }
             ui.same_line();
             ui.text_disabled(l.blurb());
+        }
+        if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
+            ui.separator();
+            super::controls::readout(ui, &line, warn.then_some(theme::WARN));
         }
         if chosen == Some(Lighting::Dynamic) {
             theme::section(ui, "Sun");

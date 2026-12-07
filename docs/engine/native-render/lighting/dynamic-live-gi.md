@@ -20,6 +20,13 @@ The three Lighting values draw a level's ambient three ways:
 | Evolved | our bake, its first sun's bounce moved with the live sun: `max(0, baked + E_live - E_ref)` | [live-bounce.md](live-bounce.md) |
 | Dynamic | our bounce only: no baked ambient | this page |
 
+Dynamic draws the live bounce, the atmosphere and the sky ambient, and
+nothing from a baked lightmap page. Its bounce needs the bundle's `.h2lb`;
+the game bakes it itself when it is missing ([agent-api.md](../../../extensions/agent/agent-api.md),
+"lighting", `dynamic`). **Open:** until that file exists
+`live_bounce::mode()` is `Drawn` and the pages' baked ambient shows; the
+sun, atmosphere and sky ambient with no bounce is not built.
+
 Evidence labels are those of [dynamic-lighting.md](dynamic-lighting.md)
 ("Evidence labels"). Every cost is an **Estimate** until the lab sheet
 measures it.
