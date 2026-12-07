@@ -465,6 +465,9 @@ struct SunPass {
     /// the draw's one offer, `local_shadows::take_offer`), so the second
     /// eye and a scope ring read the maps the first eye drew.
     cascades_drawn: bool,
+    /// The live sun's bounce and this frame's work for it (planned once a
+    /// frame, by the first view: [`crate::live_bounce::LiveBounce::plan`]).
+    bounce: Option<(Arc<crate::live_bounce::LiveBounce>, crate::live_bounce::Planned)>,
 }
 
 /// The depth pass shared with [`GpuWorld`] so a recorded pass outlives the
@@ -475,6 +478,11 @@ impl SunFrame {
     /// Records the cascades: the static world, then the scene's casters.
     pub fn record(&self, encoder: &mut wgpu::CommandEncoder) {
         let p = &self.pass;
+        // The live sun's bounce first: its own sun map of the static world,
+        // its passes and its pages' copies, before any world draw samples them.
+        if let Some((bounce, planned)) = &p.bounce {
+            bounce.record(encoder, planned, &p.geometry);
+        }
         if p.cascades_drawn {
             return;
         }
@@ -869,6 +877,18 @@ impl GpuWorld {
         }
         let mut writes = sun.depth.writes(&cascades);
         writes.push((sun.shared.block.clone(), 0, bytemuck::bytes_of(&block).to_vec()));
+        // The bundle's live sun's bounce follows the same live sun
+        // (docs/engine/native-render/lighting/live-bounce.md, "The live sun's
+        // bounce"), where the Lightmaps row draws the bundle.
+        let bounce = if crate::options::lightmaps_rebaked() {
+            self.programs.as_ref().and_then(ProgramSet::live_bounce).and_then(|lb| {
+                let (planned, write) = lb.plan(to_sun, strength)?;
+                writes.push(write);
+                Some((Arc::clone(lb), planned))
+            })
+        } else {
+            None
+        };
         // A later walk of a two-eye draw keeps the frame the first walk
         // published: the plan is the draw's (one offer, the eyes' cover),
         // so planning it again would only make the buffers, and every
@@ -888,6 +908,7 @@ impl GpuWorld {
                 casters: casters.to_vec(),
                 local,
                 cascades_drawn,
+                bounce,
             },
         })
     }
