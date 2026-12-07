@@ -24,9 +24,10 @@ use crate::paths::{self, Lights, Look, Plan, SUN_DISC_DEGREES, Sample, frame_of}
 use crate::receivers::{self, Mesh, Page};
 use crate::solve::Solved;
 use crate::transport::{Cell, Transport};
-use crate::{Sources, V3, World, unit};
+use crate::{Sources, V3, World, add, scale, unit};
 use anyhow::{Result, bail, ensure};
 use bytemuck::{Pod, Zeroable};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const SHADER: &str = include_str!("gpu_paths.wgsl");
 /// The shader's workgroup size.
@@ -43,9 +44,10 @@ const PATH_BYTES: u64 = 80;
 /// The sky the GPU's paths read where a ray leaves the level: the bins'
 /// directions (`Transport::sky_dirs`), each sky's fitted radiance in them
 /// (`cache::Baseline::sky`, sky by sky), each cluster's sky
-/// (`Sources::cluster_sky`), and the sky at a texel. A ray that leaves
-/// from a texel takes the texel's sky, one that leaves from a hit the sky
-/// of the hit triangle's cluster; `cache::sky_radiance` gives the value.
+/// (`Sources::cluster_sky`), and the sky at a point. A ray that leaves
+/// from a texel takes the sky at the texel's centre lifted off its
+/// surface ([`texel_sky_point`]), one that leaves from a hit the sky of the
+/// hit triangle's cluster; `cache::sky_radiance` gives the value.
 pub struct SkyTable<'a> {
     pub dirs: &'a [V3],
     pub radiance: &'a [V3],
@@ -126,6 +128,32 @@ pub(crate) const UPLOAD_BYTES: usize = 5 * UPLOAD_BLOCK * TEXEL_IN_BYTES;
 /// The most the CPU holds per pass's chunk of [`CHUNK`] paths read back:
 /// the `Sample`s made from the mapped samples in place.
 pub(crate) const READ_BACK_BYTES: usize = CHUNK * std::mem::size_of::<Sample>();
+
+/// Where a texel's sky is looked up ([`SkyTable::texel_sky`]): its centre
+/// lifted [`paths::LIFT`] along its triangle's normal, as the CPU's first
+/// ray leaves its footprint (`paths::sample`). The centre itself is on the
+/// surface, which a BSP's node plane holds: a cluster lookup there falls
+/// to either side by rounding, and the solid side has no cluster, so its
+/// texels would take no sky at all.
+pub fn texel_sky_point(t: &receivers::Texel) -> V3 {
+    add(t.position, scale(paths::plane_normal(t), paths::LIFT))
+}
+
+/// The sky most clusters have, `None` when none has one. A texel above the
+/// play space (a cliff's upper face, a canyon's rim) lifts into no cluster
+/// at all; it takes this sky rather than none, which left such faces dark
+/// from where the clusters end. A map of one sky, most of them, gets the
+/// right one.
+pub fn main_sky(cluster_sky: &[Option<u32>]) -> Option<u32> {
+    let mut counts: Vec<(u32, usize)> = Vec::new();
+    for &k in cluster_sky.iter().flatten() {
+        match counts.iter_mut().find(|(s, _)| *s == k) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((k, 1)),
+        }
+    }
+    counts.into_iter().max_by_key(|&(s, n)| (n, std::cmp::Reverse(s))).map(|(s, _)| s)
+}
 
 /// The shader's `Sample`.
 #[repr(C)]
@@ -322,6 +350,11 @@ fn pack(inputs: &Inputs) -> Result<(Blob, Params, u32)> {
 pub struct PathTracer<'a> {
     tracer: &'a Tracer,
     texel_sky: &'a (dyn Fn(V3) -> Option<u32> + Sync),
+    /// The sky most clusters have ([`main_sky`]): a texel whose lifted
+    /// point is in no cluster with a sky takes it.
+    main_sky: Option<u32>,
+    /// Covered texels whose point took no sky ([`PathTracer::skyless`]).
+    skyless: AtomicU64,
     blob: wgpu::Buffer,
     head: Params,
     stride: u32,
@@ -440,6 +473,8 @@ impl<'a> PathTracer<'a> {
             ),
             tracer,
             texel_sky: inputs.sky.texel_sky,
+            main_sky: main_sky(inputs.sky.cluster_sky),
+            skyless: AtomicU64::new(0),
             head,
             stride,
             generate: pipeline("generate"),
@@ -460,16 +495,30 @@ impl<'a> PathTracer<'a> {
             points[3 * k..3 * k + 3].copy_from_slice(&receivers::footprint_at(mesh, page, x, y, k));
         }
         let (tan, bit, n) = frame_of(t);
+        let sky = (self.texel_sky)(texel_sky_point(t))
+            .or_else(|| {
+                self.skyless.fetch_add(1, Ordering::Relaxed);
+                self.main_sky
+            })
+            .unwrap_or(NONE);
         let texel = TexelIn {
             flat: paths::plane_normal(t),
             key: paths::texel_key(page, x, y),
-            sky: (self.texel_sky)(t.position).unwrap_or(NONE),
+            sky,
             t: tan,
             b: bit,
             n,
             ..TexelIn::default()
         };
         (texel, points)
+    }
+
+    /// Covered texels so far whose point ([`texel_sky_point`]) is in no
+    /// cluster with a sky: they take [`main_sky`] (none when no cluster
+    /// has a sky). Counted each
+    /// time a page's inputs are made.
+    pub fn skyless(&self) -> u64 {
+        self.skyless.load(Ordering::Relaxed)
     }
 
     /// The passes' buffers for `count` covered texels, `fill(first, n)`

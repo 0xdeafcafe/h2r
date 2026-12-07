@@ -32,6 +32,7 @@ h1-objects = { path = "../h1-objects" }
 # The disc tier's offline picture of Guardian through the Halo 3 family
 # (render_tests.rs).
 native-render = { path = "../../engine/native-render" }
+h3-render = { path = "../h3-render" }
 gfx = { path = "../../platform/gfx" }
 wgpu = "30"
 bytemuck = "1"

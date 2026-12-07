@@ -16,16 +16,6 @@ fn quad(z: [f32; 4]) -> Surface {
     }
 }
 
-/// Halo 3's water module (the SH light, the reflections, the body)
-/// parses and validates as one.
-#[test]
-fn the_water_source_validates() {
-    let module = wgpu::naga::front::wgsl::parse_str(&source(&crate::h3::water::light())).unwrap();
-    wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
-        .validate(&module)
-        .unwrap();
-}
-
 /// A triangle splits into level² triangles over (level + 1)(level + 2) / 2
 /// points; level 1 is the triangle itself.
 #[test]
@@ -108,15 +98,6 @@ fn flat_water_makes_mirror_planes_by_height() {
     assert_eq!(planes[0].height, 1.0);
     assert_eq!((planes[0].bounds.min[0], planes[0].bounds.max[0]), (0.0, 6.0), "the two at 1 are one plane");
     assert_eq!(planes[1].height, 3.0);
-}
-
-/// The screen's tone curve inverts back to the exposed value.
-#[test]
-fn from_screen_inverts_the_tone_curve() {
-    for x in [0.0f32, 0.01, 0.2, 0.5, 0.8, 0.99, 1.0] {
-        let s = crate::h3::reference::to_screen(x);
-        assert!((from_screen(s) - x).abs() < 2e-3, "{x}: {}", from_screen(s));
-    }
 }
 
 /// The Fresnel term: f0 seen straight on, 1 at grazing; Reflections

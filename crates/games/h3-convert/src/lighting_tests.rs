@@ -444,7 +444,7 @@ fn a_bsps_sky_is_its_default_or_its_one_active_sky() {
 /// pitch 45, heading 25, about (0.641, 0.299, 0.707); `atmosphere::sun`);
 /// Guardian's is about (0.355, 0.727, 0.588)
 /// (docs/games/h3/notes/2026-12-06-sky-evidence.md). The fit of the
-/// bundle's brightest dominant lights (`native_render::h3::lights::fit_sun`,
+/// bundle's brightest dominant lights (`h3_render::lights::fit_sun`,
 /// a check only) agrees with it: the lightmaps were baked with that sun.
 #[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
@@ -458,12 +458,12 @@ fn disc_the_levels_bundles_store_the_sun_their_sky_names() {
         let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
         let l = convert(&mut set, 0, map).unwrap();
         let stored = l.bundle.manifest.sky_sun.unwrap_or_else(|| panic!("{map}: no sky sun: {:?}", l.no_sky_sun));
-        let fit = native_render::h3::lights::fit_sun(&l.bundle);
+        let fit = h3_render::lights::fit_sun(&l.bundle);
         eprintln!("{map}: stored {stored:?}; fitted {fit:?}");
         assert_eq!(stored.sky, 0, "{map}");
         assert!(cos(stored.direction, sky) > 0.9999, "{map}: stored {:?}, sky {sky:?}", stored.direction);
         assert!(stored.colour.iter().all(|&c| c > 0.0), "{map}: {:?}", stored.colour);
-        assert_eq!(native_render::h3::lights::sky_sun(&l.bundle), Some(stored.direction), "{map}: the renderer's sun");
+        assert_eq!(h3_render::lights::sky_sun(&l.bundle), Some(stored.direction), "{map}: the renderer's sun");
         if map == "riverworld" {
             let scnr_id = set.main.singleton(h3_map::FourCc::new("scnr").unwrap()).unwrap();
             let scnr = set.main.read_typed(scnr_id).unwrap();

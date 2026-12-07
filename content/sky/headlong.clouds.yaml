@@ -1,0 +1,49 @@
+# Headlong (docs/engine/native-render/post/clouds.md, "Levels") uses New
+# Mombasa's sky. Its dome picture (`nm_sky_dome_color`, 1024 by 256) is a
+# dusk panorama with cloud painted into it; that stays. Two painted layers
+# lie over it, both the grey `nm_clouds` tile under a warm mask
+# (`sky_two_alpha_clouds`): `nm_clouds_low`, a broad soft patch over the
+# upper sky (mean alpha 0.25, 38% of its texels over a quarter, amber
+# 0.5, 0.37, 0.27), and `ec_misty`, a low band of mist along the horizon
+# (mean alpha 0.18). This layer replaces both: a high, very thin, amber
+# sheet with soft wispy edges; `painted_clouds` hides the painted ones
+# while it draws.
+format: 1
+painted_clouds:
+  - scenarios\skies\solo\earthcity\shaders\nm_clouds_low
+  - scenarios\skies\solo\earthcity\shaders\ec_misty
+coverage: 0.25
+deck: 1.0
+altitude: 3000.0
+thickness: 120.0
+density: 0.03
+wind: [3.0, 1.0]
+detail: 1.0
+cloud_type: 0.2
+style: 0.9
+stretch: 3.0
+curl: 0.9
+full_res: true
+shape_size: 3000.0
+detail_size: 400.0
+weather_size: 20000.0
+sun_tint: [1.0, 0.8, 0.6]
+sun_strength: 0.9
+ambient: [0.36, 0.31, 0.28]
+ambient_bottom: 0.8
+sun_azimuth_deg: 40.0
+sun_elevation_deg: 15.0
+max_distance: 24000.0
+horizon_fade_deg: 8.0
+sky_depth: 0.999
+shafts: 0.6
+edge: 1.0
+edge_size: 0.35
+streak: 4.0
+thin: 0.8
+powder: 0.15
+multi: 0.8
+bounce: 0.4
+silver: 0.5
+sky_strength: 3.0
+cirrus: 0.3

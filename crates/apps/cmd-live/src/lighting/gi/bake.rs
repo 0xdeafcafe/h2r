@@ -81,6 +81,7 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         glow_names,
         light_names,
         pages,
+        receiver_level: _,
     } = level;
     let world = World::new(tris, materials, &geometry);
     let key = cache::Key {
@@ -319,6 +320,7 @@ pub(super) fn trace_and_fit(
         sky: fitted.baseline_sky.clone(),
         suns,
         glows,
+        gain: fitted.report.gain,
     };
     Ok(Traced {
         transport: t,

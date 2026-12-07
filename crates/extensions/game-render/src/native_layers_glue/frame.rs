@@ -555,7 +555,7 @@ fn supplied(layer: u8, engine: u8) -> Option<TargetRef> {
 /// order (the structure's records come before the objects' in the walk,
 /// `0x00044ac0`), one stage of runs. The Halo 1 object parts sort in the
 /// same list by the same key; where one falls, the layer's stage is cut
-/// and the family's stage (`native_render::h1::objects::ObjectStage`)
+/// and the family's stage (`h1_render::objects::ObjectStage`)
 /// draws it there ([`pieces`]). Without one the layer is one stage.
 ///
 /// When the view's objects' plan makes their entries' draws on the render

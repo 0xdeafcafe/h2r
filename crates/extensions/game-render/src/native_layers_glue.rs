@@ -94,10 +94,10 @@ pub(crate) struct ObjectTransparents {
     /// plan of its own, run after it (`frame::TransparentsPlan`). `None`
     /// when `entries` hold their draws already.
     pub planned: Option<Arc<SortedCell>>,
-    /// The Halo 1 object parts of the list (`native_render::h1::objects`),
+    /// The Halo 1 object parts of the list (`h1_render::objects`),
     /// keyed as Halo 2's object entries are, and the parts they draw from.
     pub h1: Vec<SortedH1>,
-    pub h1_objects: Option<native_render::h1::objects::Shared>,
+    pub h1_objects: Option<h1_render::objects::Shared>,
     /// The structure's Halo 3 transparent parts of the view, keyed as the
     /// structure's own (docs/games/h3/materials.md, "Blend modes"), and
     /// the world they draw from.
@@ -109,11 +109,11 @@ pub(crate) struct ObjectTransparents {
 /// (docs/engine/native-render/h1-shaders.md, "Objects in the frame").
 pub(crate) struct SortedH1 {
     pub key: native_render::layer_sort::SortKey,
-    pub draw: native_render::h1::objects::Draw,
+    pub draw: h1_render::objects::Draw,
 }
 
 /// One Halo 3 transparent part of the structure, with its entry's key in
-/// the sorted list ([`native_render::h3::world::sort_key`]).
+/// the sorted list ([`h3_render::world::sort_key`]).
 pub(crate) struct SortedH3 {
     pub key: native_render::layer_sort::SortKey,
     pub part: (Owner, u8),

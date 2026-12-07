@@ -75,7 +75,7 @@ At a world point, with `h` its height in the layer (0 base, 1 top; outside the l
 | Thinning | times `mix(1, smoothstep(0, 0.9, k), thin)`, `k` the scaled coverage times the profile: where little is kept (a sheet's rim, a small cloud, the top of the profile) the cloud is thinner, so thin cloud is see-through and only the fuller banks are solid | `thinned`, `light::thinned` |
 | Extinction | the cloud times `density` per world unit (0.06 on Delta Halo: a full cloud's optical depth reaches 1 in about 17 units, so its edge is a surface, not a haze) | `march` |
 
-`light::cloud` is the CPU twin of `cloud_in` (the edge noise left out: it only eats cloud), and `light::column` gives a column's densest cloud and optical depth near the eye (no distance end). Delta Halo's broken deck item and the multiplayer maps' cumulus one leave over 30% of the columns of a weather tile clear and have no cloud below the base: `decks_and_towers_leave_gaps_and_a_deck_covers_more` (the CPU's noise, which also holds a deck layer's cover and optical depth over the same layer as towers') and `both_styles_leave_clear_sky_and_nothing_below_the_base` (the GPU's textures). `a_deck_is_a_sheet_with_a_soft_base` holds the deck's profile.
+`light::cloud` is the CPU twin of `cloud_in` (the edge noise left out: it only eats cloud), and `light::column` gives a column's densest cloud and optical depth near the eye (no distance end). Delta Halo's broken deck item and the multiplayer maps' thin sheet leave over 30% of the columns of a weather tile clear and have no cloud below the base: `decks_and_towers_leave_gaps_and_a_deck_covers_more` (the CPU's noise, which also holds a deck layer's cover and optical depth over the same layer as towers') and `both_styles_leave_clear_sky_and_nothing_below_the_base` (the GPU's textures). `a_deck_is_a_sheet_with_a_soft_base` holds the deck's profile.
 
 The weather map, a tile of `weather_size` over ten times the shape's, places the clouds; the larger sample breaks the shape's repeat between them. The weather map and the shape drift with `wind`; the detail drifts half as fast again.
 
@@ -198,6 +198,27 @@ A converted level (from the store) has its own layer: the Halo 1 import writes a
 
 The defaults are the Halo 1 converter's base (`h1_convert::sky_clouds`, which scales the sizes and the density by the level's height); the shipped items set their own.
 
+An item may also list `painted_clouds`: the `shad` tag names of the sky model's painted cloud layers it replaces ([The painted clouds](#the-painted-clouds)). The list is the item's, not the layer's: `SkyClouds::parse` leaves it out and `sky_clouds::painted_clouds` reads it.
+
+### The painted clouds
+
+A Halo 2 sky model draws its painted clouds in one of two ways, read from the disc's tags (each sky's `mode`, its `shad`s and their `stem`s; `h2 shader <map> <tag>` prints one):
+
+- **A layer of its own**: a part whose shader is a cloud template, `two_alpha_clouds` or `sky_two_alpha_clouds` (a mask times a tiled cloud texture, alpha blended), over the dome's other parts. The volumetric layer replaces it.
+- **In the dome picture**: the dome's own picture has cloud in it. It stays; it cannot be taken out without new art.
+
+While the volumetric layer draws, each sky part whose shader the map's item lists draws nothing: `native_objects_glue/sky.rs` (`drawn_parts`) skips it where it records the sky's draws, by `sky_clouds::hides_now`. That holds when the last frame drew the layer (the Clouds row On and a layer in force; the frame graph notes it, `sky_clouds::note_drawn`) and the `clouds.hide_painted` toggle is on (the default). The sky cube and the live probe replay the same draws, so the clouds are lit by the sky without its painted clouds. `render.toggle clouds.hide_painted` off draws both sets, for an A/B ([agent-api-edit.md](../../../extensions/agent/agent-api-edit.md#cloud-toggles)); `render.clouds` reports the list and whether it is hidden. Tests: `the_painted_list_reads_apart_from_the_layer`, `a_painted_layer_hides_only_under_the_volumetric_layer_with_the_toggle_on` (`frame-types`), `a_hidden_painted_cloud_part_is_left_out_of_the_skys_draws` (`sky.rs`), `each_open_map_lists_the_painted_clouds_it_replaces` (`sky_clouds_package.rs`).
+
+| Map | Sky's painted clouds (shader: what the mask shows) | Dome | Item's list |
+|---|---|---|---|
+| Coagulation, Beaver Creek | `coag_cloudcover` (`two_alpha_clouds`): soft flat clumps over about a quarter of the sky (mean alpha 0.25), white shaded blue-grey, a fine tile eight times over | blue starfield (`coag_stars`), no cloud | `coag_cloudcover` |
+| Zanzibar, Dune | `clouds_low` (`sky_two_alpha_clouds`): a soft disc of warm cream cloud overhead (mean alpha 0.19) | cumulus ring painted round the horizon (`sky_dome`) | `clouds_low` |
+| Headlong | `nm_clouds_low`: a broad amber patch overhead (0.25); `ec_misty`: a mist band on the horizon (0.18) | dusk panorama with cloud in it (`nm_sky_dome_color`) | both |
+| Burial Mounds | `moon_clouds` (`sky_two_alpha_clouds`): a sparse dusky orange patch overhead (0.11) | sunset cloud panorama (`sky_dome` times `sky_dome_color`) | `moon_clouds` |
+| Containment | `sky_shq_stormcloud_noon` (`two_alpha_clouds`): one soft grey storm patch (0.12) | clear blue gradient (`sky_shq_noon`) | `sky_shq_stormcloud_noon` |
+| Ascension | `ascension_cloudcover` (`two_alpha_clouds`): an overcast grey cover (mean alpha 0.89) that is the sky's colour | dark starfield (`ascension_stars`) | none: without it the sky is near black |
+| Delta Tap | none of its own: `sanc_sky` and `overhead` are dome pictures with the clouds painted in | cloud panorama | no item: the painted sky alone |
+
 ## Tuning live
 
 Every field of the layer is a `render.param` parameter on a running game, `clouds.<field>` (`frame_types::sky_clouds::FIELDS`: `clouds.coverage`, `clouds.wind.x`, `clouds.sun_tint.r`, `clouds.edge`, `clouds.cirrus`, `clouds.full_res` as 0 or 1). Its default is NaN, the map's item's value. A set value goes over the loaded layer (`sky_clouds::set_override`) at the next frame and holds across map loads until it is reset (`value: null`); a value the layer would not pass `SkyClouds::check` with is logged and left out. `render.clouds` lists the overrides in force and dumps the layer in force as YAML, to paste into the item once tuned.
@@ -215,11 +236,15 @@ Studio's `clouds.params` lists the paired game's `clouds.*` parameters and no ot
 |---|---|---|---|---|
 | Ascension | `ascension` | `ascension.clouds.yaml` | cumulus and decks (deck 0.3, style 0.6) | the spire stands above a sea of cloud: deep sunlit tops and broken sheets below it (base -760, top 40), frayed rims, dark gaps, coverage 0.42, density 0.06, sun 0.9, base share 0.7, shape 3000, detail 450, curl 1.3, edge 0.8, streak 1.5, cirrus 0.3 at 3000, reach 20000, fade 4 degrees (the sea lies below the horizon), the best test of depth and parallax |
 | Delta Halo, Uprising | `05a_deltaapproach`, `08a_deltacliffs` | `delta.clouds.yaml` | a broken deck (0.25) with heaped tops, frayed rims (0.35) | Fable's reviews of the in-game frames and the owner's "blobs of mayo" ([the note](../notes/2026-12-06-clouds-decks.md)): mostly open sky with a few banks kilometres across that sit in the retail sky's dusky indigo: base 700, 1100 deep, density 0.06, coverage 0.4, cloud type 0.75, stretch 2, curl 0.8, shape 3000, detail 450, edge 1 at 0.35, streak 3, thin 0.6, powder 0.25, multi 0.75, sky strength 3.5, cirrus 0.45 at 4000, a low sun (12 degrees) at 285 degrees, the painted dusk glow's heading as estimated from the frames, strength 0.8, tint `[1.0, 0.70, 0.55]`, ambient `[0.07, 0.07, 0.11]` with no cube, base share 0.7, reach 24000, fade 10 degrees so the painted mountains stay, `full_res` for the strands |
-| Coagulation, Burial Mounds, Zanzibar | `coagulation`, `burial_mounds`, `zanzibar` | `multiplayer.clouds.yaml` | cumulus | fair-weather cumulus over open terrain: base 600, 1000 deep, density 0.06, coverage 0.3, cloud type 0.7, shape 3500, detail 450, edge 0.8, streak 1.5, sun 1.0, base share 0.7, cirrus 0.3, reach 20000, fade 8 degrees |
+| Coagulation, Beaver Creek | `coagulation`, `beavercreek` | `multiplayer.clouds.yaml` | a high, very thin wispy deck (deck 1, style 0.9) | replaces the painted `coag_cloudcover`, a flat soft layer (the owner's "too thick, too low", 2026-12-07; the very-thin live test): base 3000, 120 deep, density 0.03, coverage 0.35, cloud type 0.2, stretch 3, curl 0.9, detail 1, edge 1, streak 4, thin 0.8, powder 0.15, multi 0.8, base share 0.85, cirrus 0.5, reach 24000, fade 8 degrees, `full_res` |
+| Zanzibar, Dune | `zanzibar`, `dune` | `zanzibar.clouds.yaml` | the same thin deck | replaces `clouds_low`: coverage 0.2, warm sun `[1.0, 0.93, 0.82]`, ambient `[0.48, 0.47, 0.46]`, cirrus 0.3 |
+| Headlong | `headlong` | `headlong.clouds.yaml` | the same thin deck | replaces `nm_clouds_low` and `ec_misty`: coverage 0.25, amber sun `[1.0, 0.8, 0.6]` at 15 degrees, ambient `[0.36, 0.31, 0.28]`, cirrus 0.3 |
+| Burial Mounds | `burial_mounds` | `burial_mounds.clouds.yaml` | the same thin deck | replaces `moon_clouds`: coverage 0.14, dusk sun `[1.0, 0.75, 0.55]` at 15 degrees, ambient `[0.32, 0.26, 0.23]`, cirrus 0.2 |
+| Containment | `containment` | `containment.clouds.yaml` | the same thin deck | replaces `sky_shq_stormcloud_noon`: coverage 0.15, grey belly (base share 0.65), noon sun at 50 degrees, cirrus 0.3 |
 | Outskirts | `03a_oldmombasa` | `earth.clouds.yaml` | mostly wispy (0.8) | hazy streaks over the city in a warm late sun: base 550, 300 deep, density 0.03, stretch 3, curl 0.8, shape 3500, detail 450, edge 1, streak 4, thin 0.7, cirrus 0.6 (stretch 8), sun 0.7, base share 0.75, reach 20000, fade 8 degrees, shafts 0.5 |
 | Blood Gulch (Halo 1) | `bloodgulch` | the store's `clouds.yaml`, converted at import | cumulus | Halo 1's `clouds puffy light`: coverage 0.266 from its mask, base 276 (250 over the canyon's top), 187.5 deep, wind along the tile's slide ([sky.md](../../../tools/h1/assets/sky.md), "Clouds") |
 
-Also covered: Headlong, Beaver Creek, Relic, Sanctuary, Containment, Terminal, Metropolis, Regret, Quarantine Zone and The Great Journey. Interiors (Lockout, Midship, Cairo Station) have no item. Every shipped item keeps a fine step at or under 0.5 of optical depth (`a_fine_step_keeps_a_full_clouds_depth_under_half`).
+Also covered: Terminal (`multiplayer.clouds.yaml`), Metropolis, Regret, Quarantine Zone and `08b_deltacontrol`. Delta Tap (Sanctuary) has no item: its clouds are in its dome picture. Interiors (Lockout, Midship, Cairo Station) have no item. Every shipped item keeps a fine step at or under 0.5 of optical depth (`a_fine_step_keeps_a_full_clouds_depth_under_half`).
 
 ## The preview
 
@@ -252,7 +277,8 @@ The sky cube costs six draws of the sky model at 32² and one compute invocation
 - The noise is made by the first frame a target set draws clouds, not at map load: the renderer has no load hook for it. Each eye's target set makes its own copy.
 - Split screen: the history is one per target set, so views drawn in turn resolve from their own march alone (`Sized::view`).
 - The layer is a flat slab in world z, not a sphere: no horizon curvature; the coverage's end with distance, the haze's thinning and the fade below `horizon_fade_deg` hide the edge.
-- The layer draws over the whole sky model, its painted clouds and mountain cards included: the haze thins far cloud into the painted sky, and the horizon fade keeps the painted horizon. Drawing the clouds between the sky's dome and its mountain cards is not built (see below).
+- The layer draws over the whole sky model, its mountain cards included: the haze thins far cloud into the painted sky, and the horizon fade keeps the painted horizon. The painted cloud layers an item lists draw nothing under it ([The painted clouds](#the-painted-clouds)); cloud painted into a dome picture stays. Drawing the clouds between the sky's dome and its mountain cards is not built (see below).
+- A painted layer is hidden from the frame after the first that draws the volumetric layer: the sky records its draws before the frame graph notes the row, so a frame that turns Clouds On draws both sets once.
 - The sky cube is the sky model alone: the atmosphere's fog screen pass, which fogs the sky on Halo 2 maps, is not in it, so its colours are the unfogged painted sky's.
 - The shafts are screen-space: none from a sun off the view, and none from cloud the view does not show.
 - The scene's colour is `Rgba8Unorm`: a lit rim stops at white, and the glare past it is Glamour's.
@@ -267,7 +293,9 @@ The sky cube costs six draws of the sky model at 32² and one compute invocation
 - The v6 look (crisp frayed bodies, soft grey-blue bellies, the cirrus) on a running game: judged on the review sheet only ([the note](../notes/2026-12-06-clouds-decks.md)).
 - The terracing a dense cloud's steep density shows between fine steps up close (8 units at density 0.06) once the history has settled in motion.
 - Whether a map's sky model holds its painted mountain cards as their own regions (`native_objects_glue/sky.rs` draws each region's first permutation as one stage). If they are, the sky stage could split into the dome and the cards and the clouds composite between them; if not, a mask from a sky-only capture (the cube's faces against the clear, or the sky drawn alone into the view's size) could hold the clouds behind the cards. Neither is built.
-- The retuned items (Delta Halo's from Fable's review, the others moved the same way) on a running game.
+- The retuned items (Delta Halo's from Fable's review) on a running game; of the thin multiplayer decks only Coagulation's values were seen live (the very-thin test), the others are read from their painted masks.
+- The open maps' sun headings: their items keep 40 degrees; `render.clouds`'s `sky.cube.lobe` gives each sky's glow to aim them by.
+- The campaign skies' painted cloud layers under their items: Outskirts and Metropolis (`clouds_low2`, `clouds_low`, `ec_misty`, `skysmoke`, `nm_clouds_low`), Delta Halo (`stormclouds` and `sky_stormfront` cards on Delta Approach, `dcr_cloudcover` on Uprising, `dcr_cloudcover_b` on 08b, `sky_shq_stormcloud*` on Quarantine Zone). Their items list none, so both sets draw there.
 
 ## Related
 

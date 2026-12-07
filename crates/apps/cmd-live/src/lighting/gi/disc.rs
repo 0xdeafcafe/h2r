@@ -110,6 +110,8 @@ pub(super) struct Level {
     pub glow_names: Vec<String>,
     pub light_names: Vec<String>,
     pub pages: usize,
+    /// The page level of the texel receivers (`GiReceivers::level`).
+    pub receiver_level: u32,
 }
 
 impl Cutout for GiGeometry {
@@ -305,6 +307,7 @@ pub(super) fn load(
         glow_names,
         light_names,
         pages: read.pages,
+        receiver_level: read.level,
     })
 }
 

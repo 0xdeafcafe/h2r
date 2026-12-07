@@ -1,13 +1,41 @@
 //! Halo 1's side of the engine's render seams (docs/dev/multi-game.md).
 //!
-//! A converted Halo 1 level's models read the view's live probe where
-//! their layer-3 pass fetches a cube (`tex_bump_env`'s and the other
-//! stems' environment), at Reflections Planar and Full
-//! (docs/engine/native-render/h1-live-reflections.md, "Stems"). The
-//! level is known by the marker the converter writes into its lightmap
+//! The shader family a converted Halo 1 level draws through
+//! (docs/engine/native-render/h1-shaders.md): [`look`] turns a shader tag's
+//! group into an [`look::H1Look`], [`pipeline`] caches the wgpu pipeline of
+//! its key, [`world::H1World`] binds a level's looks to the world pass as a
+//! `native_render::family::ShaderFamily`, and [`objects`] draws an object
+//! model's parts. Halo 1's maths is hand-written Rust and WGSL; a Halo 2
+//! material never comes here.
+//!
+//! Its live-cube claim: a converted Halo 1 level's models read the view's
+//! live probe where their layer-3 pass fetches a cube (`tex_bump_env`'s and
+//! the other stems' environment), at Reflections Planar and Full
+//! (docs/engine/native-render/h1-live-reflections.md, "Stems"). The level
+//! is known by the marker the converter writes into its lightmap
 //! (`engine::render::object_lighting::light::halo1_level`).
 
-use game_render::live_cubes::{self, LiveCubeLevel};
+pub mod blend;
+pub mod look;
+pub mod object;
+pub mod objects;
+pub mod pipeline;
+pub mod plasma;
+pub mod reference;
+pub mod world;
+
+/// WGSL shared by every Halo 1 family program.
+pub const COMMON: &str = include_str!("common.wgsl");
+/// The placeholder program every group draws with until its family is built.
+pub const PLACEHOLDER: &str = include_str!("placeholder.wgsl");
+
+/// A family's WGSL: [`COMMON`] and the engine's view block
+/// (`native_render::family::VIEW`) ahead of its `body`.
+pub fn source(body: &str) -> String {
+    format!("{COMMON}\n{}\n{body}", native_render::family::VIEW)
+}
+
+use engine::render::live_cubes::{self, LiveCubeLevel};
 use guest_layout::memory::GuestMemory;
 
 /// A converted Halo 1 level: its `ltmp` root holds `h1lm`.

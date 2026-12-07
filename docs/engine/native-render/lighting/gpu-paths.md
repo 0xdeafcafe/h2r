@@ -65,7 +65,7 @@ give the same paths but for a ray Metal's fast math parts at an edge.
 |---|---|
 | triangles | normal, material, cluster, by input index |
 | looks, suns, lights | albedo and glow; each sun's frame, disc and strength; each light's position, radius or frustum and strength. A light with a gel is not carried: the BSP's paths run on the CPU |
-| sky | `gpu_paths::SkyTable`: the bins' directions, each sky's fitted radiance in them (`cache::Baseline::sky`), each cluster's sky. A ray leaving a texel takes the texel's sky, one leaving a hit the sky of the hit triangle's cluster |
+| sky | `gpu_paths::SkyTable`: the bins' directions, each sky's fitted radiance in them (`cache::Baseline::sky`), each cluster's sky. A ray leaving a texel takes the sky at the texel's centre lifted `paths::LIFT` along its triangle's normal (`gpu_paths::texel_sky_point`; the centre itself is on a BSP node plane, whose solid side has no cluster), one leaving a hit the sky of the hit triangle's cluster. A texel whose lifted centre is in no cluster with a sky (a cliff's upper face above the play space) takes the sky most clusters have (`gpu_paths::main_sky`), so the face is not left dark from where the clusters end; they are counted (`bsp::Baked::skyless_texels`) and the bake's log line reports them |
 | tail | the surfels' cells in an open-addressed table (`cell_hash`), their positions and solved radiance: `Transport::surfel_at`'s cell, then the nearest in the 26 about it |
 
 `bake_bsp` runs the paths on the GPU when its input has a sky table
@@ -80,6 +80,7 @@ once on stderr; `Baked::gpu_pages` counts the pages that did not.
 | the closed white box within 1% of the closed form | `gpu_paths::tests::a_closed_white_box_bakes_the_closed_form_on_the_gpu` |
 | `bake_bsp` takes the GPU and ends the paths in the cache's solve | `gpu_paths::tests::bake_bsp_runs_the_paths_on_the_gpu` |
 | two pages baked together take the samples each takes alone, at a fixed count and under the done test | `gpu_paths::tests::the_gpu_paths_match_the_cpu_on_rooms` |
+| a sunless open plane under a uniform sky, its plane a node plane with solid behind, bakes `pi * sky` at every texel on the GPU and the CPU | `gpu_paths::tests::an_open_plane_under_a_uniform_sky_bakes_the_sky_everywhere` |
 
 All skip with no device.
 
@@ -88,6 +89,6 @@ All skip with no device.
 - The time per BSP at each tier on the M1 Max, and the share of it the
   read back and the CPU's accumulate take.
 - That the GPU stays within 3% of the CPU on disc BSPs.
-- That a texel's sky by the cluster of its position, and a hit's by its
-  triangle's cluster, match the CPU's by the cluster of each ray's
+- That a texel's sky by the cluster of its lifted centre, and a hit's by
+  its triangle's cluster, match the CPU's by the cluster of each ray's
   lifted origin on the disc.

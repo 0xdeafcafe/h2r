@@ -99,7 +99,7 @@ fn nearest(bytes: &[u8], n: u32, p: &[f32]) -> [f32; 4] {
 }
 
 /// Both kinds of item on the noise the GPU makes: Delta Halo's deck layer
-/// and the multiplayer maps' cumulus towers. The coverage remap leaves clear sky
+/// and the multiplayer maps' thin high sheet. The coverage remap leaves clear sky
 /// between the clouds (well over 30% of the columns over a weather tile
 /// have no cloud) and some cloud, and below the base and above the top
 /// there is none.
