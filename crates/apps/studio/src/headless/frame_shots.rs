@@ -468,6 +468,64 @@ fn the_frame_screens_render_with_one_shape() {
     drop(turn);
 }
 
+/// The Properties panel (editor-scenario.md, "Properties") for each kind
+/// of placement on the invented map, one PNG each, then two weapons
+/// together and a moved flag put back by its reset mark: one set of field
+/// controls for every kind, and every frame passes the gate.
+#[test]
+fn the_properties_panel_draws_every_kind_with_one_set_of_controls() {
+    use scenario_edit::BlockKind::{self, *};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let dir = out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::play::testing::Temp::new("props-shots");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.dispatch(Action::OpenSource(t.map("example")));
+    // A flag shows over the scenario's lens, an object in its Place lens:
+    // the ids are the panel's own, so any window will do.
+    let has = |h: &Headless, id: &str| h.scene.items.iter().any(|i| i.label.contains(id));
+    let kinds: [(BlockKind, &str, &[&str]); 5] = [
+        (NetgameFlags, "flag", &["position-0", "facing-dial", "flag-type", "###team", "identifier-int", "props-group", "props-next-free"]),
+        (StartingLocations, "spawn", &["position-0", "facing-dial", "###team"]),
+        (Weapons, "weapon", &["position-0", "rotation-0", "palette index-palette", "scale-scale"]),
+        (Scenery, "scenery", &["position-0", "rotation-0", "palette index-palette"]),
+        (NetgameEquipment, "item", &["position-0", "orientation-0", "item-tag"]),
+    ];
+    for (kind, name, rows) in kinds {
+        app.dispatch(Action::Select(Some((kind, 0))));
+        shot(&mut h, &mut app, &dir, &format!("11-properties-{name}"));
+        for id in ["props-frame", "props-copy", "props-previous"] {
+            assert!(has(&h, id), "{name}: the header draws {id}");
+        }
+        for id in rows.iter().copied().chain(["props-ground", "props-face"]) {
+            assert!(has(&h, id), "{name}: no {id} among {:?}", h.scene.items.iter().map(|i| &i.label).collect::<Vec<_>>());
+        }
+    }
+
+    // Two weapons: the fields they share, Mixed where they differ, and no
+    // previous or next of one kind.
+    app.dispatch(Action::SelectMany(vec![(Weapons, 0), (Weapons, 1)]));
+    shot(&mut h, &mut app, &dir, "11-properties-two-weapons");
+    assert!(has(&h, "position-0") && has(&h, "props-copy"));
+    assert!(!has(&h, "props-previous"), "a multi-selection has no previous");
+
+    // A moved flag: its reset mark puts the map's value back, one click.
+    app.dispatch(Action::Select(Some((NetgameFlags, 0))));
+    let position = |app: &App| app.session.scenario().unwrap().get(NetgameFlags, 0, "position").unwrap();
+    let shipped = position(&app);
+    app.dispatch(Action::MovePlacement { block: NetgameFlags, index: 0, position: [9.0, 9.0, 9.0], ypr: None });
+    shot(&mut h, &mut app, &dir, "11-properties-flag-moved");
+    assert_ne!(position(&app), shipped);
+    h.step(&mut app, &Step::Click("##position-reset".into(), Button::Left)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert_eq!(position(&app), shipped, "the reset mark puts the shipped position back");
+    drop(turn);
+}
+
 /// Open level on the document strip opens the grouped picker, keyed by game
 /// and map name (both games have `beavercreek`). The bar's Writes to menu
 /// can still be opened between picker visits. Screenshots go in [`out_dir`].

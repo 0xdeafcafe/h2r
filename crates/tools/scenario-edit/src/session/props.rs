@@ -1,0 +1,198 @@
+//! The Properties panel's commands on the selection
+//! (docs/apps/studio/editor-scenario.md, "Properties"): snap to the ground
+//! below and turn to face a point. Each is one undo step over every
+//! selected placement.
+use super::*;
+use crate::edit::Op;
+
+/// How far above a placement the ground ray starts, in world units: a
+/// placement sunk a little into the floor still finds that floor (the
+/// viewport's `placing::DROP_LIFT`).
+pub const GROUND_LIFT: f32 = 0.5;
+
+impl Session {
+    /// The first level surface straight below `at` (from
+    /// [`GROUND_LIFT`] above it), or `None` over nothing.
+    pub fn ground_below(&self, at: Vec3) -> Option<Vec3> {
+        let ray = Ray {
+            origin: [at[0], at[1], at[2] + GROUND_LIFT],
+            dir: [0.0, 0.0, -1.0],
+        };
+        self.surface_hit(&ray)
+    }
+
+    /// Put every selected placement on the ground below it, as one undo
+    /// step. Returns the placements moved with their new positions;
+    /// refused when none has ground below it (or nothing is selected).
+    pub fn snap_to_ground(&mut self) -> Result<Vec<(BlockKind, usize, Vec3)>> {
+        let s = self.scenario().ok_or(Error::Save("no map is open"))?;
+        let mut ops = Vec::new();
+        let mut moved = Vec::new();
+        for (kind, index) in self.selection() {
+            let Some(f) = crate::layout::block(kind).role(Role::Position) else {
+                continue;
+            };
+            let Some(at) = s.get(kind, index, f.name).ok().and_then(Value::as_vec3) else {
+                continue;
+            };
+            let Some(ground) = self.ground_below(at) else {
+                continue;
+            };
+            if (ground[2] - at[2]).abs() <= 1e-5 {
+                moved.push((kind, index, at));
+                continue;
+            }
+            ops.push(set_op(kind, index, f.name, Value::Vec3(ground)));
+            moved.push((kind, index, ground));
+        }
+        if moved.is_empty() {
+            return Err(Error::Refused("no selected placement has ground below it"));
+        }
+        if !ops.is_empty() {
+            self.apply(Command {
+                label: "snap to ground".into(),
+                ops,
+                merge: None,
+            })?;
+        }
+        Ok(moved)
+    }
+
+    /// Turn every selected placement to face `point` on the level's plane
+    /// (its yaw; pitch and roll stay), as one undo step. Returns how many
+    /// turned; a placement standing on the point, or one with no facing,
+    /// is left as it is.
+    pub fn face_point(&mut self, point: Vec3) -> Result<usize> {
+        let s = self.scenario().ok_or(Error::Save("no map is open"))?;
+        let mut ops: Vec<Op> = Vec::new();
+        for (kind, index) in self.selection() {
+            let def = crate::layout::block(kind);
+            let Some(at) = def
+                .role(Role::Position)
+                .and_then(|f| s.get(kind, index, f.name).ok())
+                .and_then(Value::as_vec3)
+            else {
+                continue;
+            };
+            let Some(yaw) = yaw_towards(at, point) else {
+                continue;
+            };
+            if let Some(f) = def.role(Role::Rotation) {
+                let Some(mut ypr) = s.get(kind, index, f.name).ok().and_then(Value::as_vec3) else {
+                    continue;
+                };
+                ypr[0] = yaw;
+                ops.push(set_op(kind, index, f.name, Value::Vec3(ypr)));
+            } else if let Some(f) = def.role(Role::Facing) {
+                ops.push(set_op(kind, index, f.name, Value::Float(yaw)));
+            }
+        }
+        let n = ops.len();
+        if n == 0 {
+            return Err(Error::Refused("no selected placement can turn to face the point"));
+        }
+        self.apply(Command {
+            label: "face point".into(),
+            ops,
+            merge: None,
+        })?;
+        Ok(n)
+    }
+}
+
+/// The yaw, radians counter-clockwise from +x, that looks from `from`
+/// to `to` across the level's plane; `None` when `to` is straight above
+/// or below.
+pub fn yaw_towards(from: Vec3, to: Vec3) -> Option<f32> {
+    let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+    (dx.hypot(dy) > 1e-4).then(|| dy.atan2(dx))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture::fixture;
+
+    fn open(tag: &str) -> (std::path::PathBuf, Session) {
+        let dir = std::env::temp_dir().join(format!("scenario-edit-props-{tag}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("source.map");
+        std::fs::write(&path, fixture()).unwrap();
+        let mut ed = Session::new();
+        ed.build_scenes = false;
+        ed.open(MapSource::file(&path)).unwrap();
+        (dir, ed)
+    }
+
+    fn floor(z: f32) -> Vec<Tri> {
+        let c = |x: f32, y: f32| [x, y, z];
+        let n = [0.0, 0.0, 1.0];
+        vec![
+            Tri { p: [c(-100.0, -100.0), c(100.0, -100.0), c(100.0, 100.0)], n },
+            Tri { p: [c(-100.0, -100.0), c(100.0, 100.0), c(-100.0, 100.0)], n },
+        ]
+    }
+
+    fn position(ed: &Session, (kind, index): (BlockKind, usize)) -> Vec3 {
+        ed.scenario().unwrap().get(kind, index, "position").unwrap().as_vec3().unwrap()
+    }
+
+    #[test]
+    fn snapping_drops_the_selection_onto_the_floor_in_one_undo_step() {
+        let (dir, mut ed) = open("ground");
+        ed.set_world_for_tests(floor(-20.0));
+        let (w0, w1) = ((BlockKind::Weapons, 0), (BlockKind::Weapons, 1));
+        ed.select_many(vec![w0, w1]);
+        let before = [position(&ed, w0), position(&ed, w1)];
+        let moved = ed.snap_to_ground().unwrap();
+        assert_eq!(moved.len(), 2);
+        for (entry, was) in [w0, w1].into_iter().zip(before) {
+            let now = position(&ed, entry);
+            assert_eq!([now[0], now[1]], [was[0], was[1]], "only the height changes");
+            assert!((now[2] + 20.0).abs() < 1e-4, "{now:?}");
+        }
+        assert!(ed.undo());
+        assert_eq!([position(&ed, w0), position(&ed, w1)], before, "one step");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn snapping_with_no_ground_below_is_refused_and_changes_nothing() {
+        let (dir, mut ed) = open("no-ground");
+        // The floor is above every placement: the ray down misses it.
+        ed.set_world_for_tests(floor(500.0));
+        ed.select(Some((BlockKind::Weapons, 0)));
+        let before = position(&ed, (BlockKind::Weapons, 0));
+        assert!(ed.snap_to_ground().is_err());
+        assert_eq!(position(&ed, (BlockKind::Weapons, 0)), before);
+        assert!(!ed.can_undo());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn facing_a_point_turns_a_flag_and_the_yaw_of_an_object() {
+        let (dir, mut ed) = open("face");
+        let flag = (BlockKind::NetgameFlags, 0);
+        let weapon = (BlockKind::Weapons, 0);
+        ed.select_many(vec![flag, weapon]);
+        let target = [100.0, 3.0, 0.0];
+        assert_eq!(ed.face_point(target).unwrap(), 2);
+        let s = ed.scenario().unwrap();
+        let facing = s.get(flag.0, flag.1, "facing").unwrap().as_f32().unwrap();
+        let at = position(&ed, flag);
+        assert!((facing - yaw_towards(at, target).unwrap()).abs() < 1e-5);
+        let ypr = s.get(weapon.0, weapon.1, "rotation").unwrap().as_vec3().unwrap();
+        let at = position(&ed, weapon);
+        assert!((ypr[0] - yaw_towards(at, target).unwrap()).abs() < 1e-5);
+        assert_eq!([ypr[1], ypr[2]], [0.0, 0.0], "pitch and roll stay");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn yaw_points_counter_clockwise_from_x() {
+        let o = [0.0; 3];
+        assert_eq!(yaw_towards(o, [1.0, 0.0, 0.0]), Some(0.0));
+        assert!((yaw_towards(o, [0.0, 1.0, 0.0]).unwrap() - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert_eq!(yaw_towards(o, [0.0, 0.0, 5.0]), None);
+    }
+}
