@@ -578,6 +578,23 @@ mod tests {
     }
 
     #[test]
+    fn hidden_linked_placement_allows_a_visible_hit_behind_it() {
+        use scenario_edit::layers::LayerId;
+        let (_temp, mut app) = matching_app("linked-placement-layers");
+        let weapon = Object { kind: 2, placement: Some(0), ..object(1, 101.0) };
+        let loose = object(2, 104.0);
+        app.pairing.shown = Some(sample(vec![weapon, loose]));
+        let ray = Ray { origin: [100.0, 0.0, 0.0], dir: [1.0, 0.0, 0.0] };
+        assert_eq!(viewport_pick(&app, &ray).unwrap().placement, Some((BlockKind::Weapons, 0)));
+        app.layers.set_solo(Some(LayerId::Flags));
+        assert_eq!(viewport_pick(&app, &ray).unwrap().object, 2);
+        app.layers.set_solo(None);
+        assert_eq!(viewport_pick(&app, &ray).unwrap().object, 1);
+        app.layers.set(LayerId::Placement(BlockKind::Weapons), false);
+        assert_eq!(viewport_pick(&app, &ray).unwrap().object, 2);
+    }
+
+    #[test]
     fn aim_pick_finds_nearest_sphere_before_wall_and_none_behind_it() {
         let session = Session::new();
         let ray = Ray {
