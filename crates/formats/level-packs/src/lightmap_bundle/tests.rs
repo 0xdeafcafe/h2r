@@ -940,3 +940,45 @@ fn the_bundle_before_serves_only_when_it_has_the_suns_density_and_bsp() {
     assert!(Bundle::carry_refusal(&m, 1, 1, 2).unwrap().contains("2 suns"));
     assert!(Bundle::carry_refusal(&m, 1, 2, 1).unwrap().contains("2x"));
 }
+
+#[test]
+fn packed_charts_round_trip_and_a_chart_off_its_page_is_refused() {
+    let mut b = halo2_sample();
+    // Page 0 is 4 by 2 at 2x: retail 2 by 1. Its right retail texel,
+    // doubled, on the page's left half.
+    let chart = ChartRemap { page: 0, rect: [1, 0, 2, 1], at: [0, 0], scale: 2.0 };
+    b.manifest.packed = vec![chart];
+    let back = Bundle::from_bytes(&b.to_bytes().unwrap()).unwrap();
+    assert_eq!(back.manifest.packed, vec![chart]);
+    // Retail (0.75, 0.5) is in the chart: the bundle's (0.25, 0.5).
+    let uv = back.page_uv(0, [0.75, 0.5]).unwrap();
+    assert!((uv[0] - 0.25).abs() < 1e-6 && (uv[1] - 0.5).abs() < 1e-6, "{uv:?}");
+    assert_eq!(back.page_uv(3, [0.75, 0.5]), Some([0.75, 0.5]), "a page with no charts keeps its coordinates");
+    assert_eq!(back.page_uv(9, [0.5, 0.5]), None);
+    for bad in [
+        ChartRemap { page: 0, rect: [1, 0, 2, 1], at: [3, 0], scale: 2.0 },
+        ChartRemap { page: 0, rect: [1, 0, 3, 1], at: [0, 0], scale: 1.0 },
+        ChartRemap { page: 7, rect: [0, 0, 1, 1], at: [0, 0], scale: 1.0 },
+        ChartRemap { page: 0, rect: [0, 0, 1, 1], at: [0, 0], scale: f32::NAN },
+    ] {
+        b.manifest.packed = vec![bad];
+        let refused = match b.to_bytes() {
+            Err(_) => true,
+            Ok(bytes) => Bundle::from_bytes(&bytes).is_err(),
+        };
+        assert!(refused, "{bad:?}");
+    }
+}
+
+#[test]
+fn a_page_is_not_carried_from_a_bundle_whose_charts_lie_elsewhere() {
+    let previous = halo2_sample();
+    let mut now = halo2_sample();
+    now.pages.retain(|p| p.index == 3);
+    now.manifest.packed = vec![ChartRemap { page: 0, rect: [0, 0, 1, 1], at: [0, 0], scale: 2.0 }];
+    let all = [(0, [4, 2]), (3, [3, 3])];
+    let err = now.clone().carry_pages_from(&previous, &all).unwrap_err();
+    assert!(err.contains("page 0"), "{err}");
+    now.manifest.packed.clear();
+    assert_eq!(now.carry_pages_from(&previous, &all), Ok(1));
+}

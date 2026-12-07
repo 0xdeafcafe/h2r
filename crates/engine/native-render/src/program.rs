@@ -2876,6 +2876,10 @@ struct BundleBatches {
     /// page's two arm blocks in `batches`' order: each carries the page's
     /// `shade` crop ([`crate::bundle_world::page_block`]).
     pages: HashMap<u16, ([wgpu::TextureView; 6], [wgpu::Buffer; 2])>,
+    /// Each page's chart remap ([`crate::bundle_world::upload_remap`]),
+    /// which both arms bind: the live layers lie on the bundle page's
+    /// layout as the baked ones do.
+    remaps: HashMap<u16, wgpu::TextureView>,
     /// The live `ambient` each page with live bounce gathers draws under
     /// Evolved and Dynamic in place of its baked one ([`crate::live_bounce`]).
     live_ambient: HashMap<u16, wgpu::TextureView>,
@@ -2955,7 +2959,8 @@ impl BundleBatches {
             LayerSource::Zero => self.dynamic.zero.clone(),
             LayerSource::LiveNormal => normal.cloned().unwrap_or_else(|| self.dynamic.zero.clone()),
         });
-        Some(crate::bundle_world::BundleLayers { views, block: blocks[n].clone() })
+        let remap = self.remaps.get(&page).cloned().unwrap_or_else(|| self.dynamic.remap.clone());
+        Some(crate::bundle_world::BundleLayers { views, block: blocks[n].clone(), remap })
     }
 }
 
@@ -4419,6 +4424,7 @@ impl ProgramSet {
         let mut out = BundleBatches {
             batches: [Vec::new(), Vec::new()],
             pages: HashMap::new(),
+            remaps: HashMap::new(),
             live_ambient: HashMap::new(),
             live_normal: HashMap::new(),
             live: None,
@@ -4469,6 +4475,7 @@ impl ProgramSet {
                         crate::bundle_world::block(device, block)
                     }
                 });
+                out.remaps.insert(key.page, crate::bundle_world::upload_remap(device, queue, bundle, page));
                 e.insert((crate::bundle_world::upload_page(device, queue, page), blocks));
             }
             let pair = match groups.get(&(batch.material, key)) {
@@ -4541,6 +4548,7 @@ impl ProgramSet {
         let layers = crate::bundle_world::BundleLayers {
             views: [d.ambient.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone(), d.zero.clone()],
             block: buffer.clone(),
+            remap: d.remap.clone(),
         };
         let mut stand_in: Option<wgpu::TextureView> = None;
         let mut groups: HashMap<(u16, Option<LightmapKey>), Option<BatchTextures>> = HashMap::new();

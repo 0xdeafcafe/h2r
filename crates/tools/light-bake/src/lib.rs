@@ -30,6 +30,7 @@ pub mod placed;
 pub mod rays;
 pub mod receivers;
 pub mod receivers_cache;
+pub mod repack;
 pub mod rooms;
 pub mod shade;
 pub mod solve;

@@ -55,7 +55,7 @@ Tool's own lightmapper (a CPU photon map with at most 8 gathers a texel) is comp
 | c20, Halo 2 materials and the level guide | Materials that emit only in the lightmapper, are skipped by it or refuse sky photons. Per-material resolution, power, half-life and diffuse scales. Instances lit per vertex or per pixel by the artist's choice | Part of what lit the retail bake is not on the disc, so no bake from the disc alone gives retail's rooms | the fit and the fill keep that light; a baked fixture is its editable form |
 | Chen and Liu, SIGGRAPH 2008 | Halo 3 stores incident light per texel as quadratic SH, not an exit colour, so bump maps render directly and shadows stay as sharp as a lightmap's. Baked by distributed photon mapping on a farm. A stored direction texture must survive filtering | Store incident light in a basis, per texel. Store vectors as ratios that filter, not unit directions | linear SH with the sun kept analytic: the sharp part is exact and can take a live shadow, the stored part is smooth |
 | Chen, GDC 2008, the pipeline and object slides | Stages: direct illumination, photon cast, radiance estimate, exit illumination, final gather, compression. 256 servers. Objects are lit from a sample of the surface, shadowed by per-vertex precomputed transfer (the slide is terse; the reading is ours) | Direct and bounce are separate problems | one machine; an edit never waits on a farm |
-| Hu, GDC 2008 (**P\***, a slide transcript) | Texels belong where the light changes: charts are resized by the SH gradient, then each coefficient is packed as a pair of DXT textures | Density should follow the signal | pages scale whole here; density per chart needs new coordinates ("Risks and decisions") |
+| Hu, GDC 2008 (**P\***, a slide transcript) | Texels belong where the light changes: charts are resized by the SH gradient, then each coefficient is packed as a pair of DXT textures | Density should follow the signal | charts are resized by their texels a metre and repacked ("Repacked charts"); by the light's gradient is open |
 | Microsoft Learn, Halo 3 lightmap quality | The sun takes 1 ray at draft and 64 from direct-only up. Final gather iterates until variance is under a threshold. 2x2 then 3x3 samples a texel | 64 sun rays; sample to a noise bar, not a count | the bar is per texel, with a denoiser after it |
 
 Research only: every row is **P** ("Sources"). No kit code, tool, tag
@@ -71,8 +71,8 @@ search and was not opened, its provenance being unknown.
 | the value is the pass's multiplier, 8 bits, base times lightmap times two | highlights clip at twice the base map | `Rgb9e5Ufloat`, clamped only by the display |
 | one colour a texel; the direction is per vertex (stream `30`) | bump maps go flat in shadow and take one direction for every colour | a vector per texel and per channel |
 | the sun is in the colour | a live shadow needs a fitted split (dynamic-lighting.md, "The split, offline") | the sun's direction and baked visibility in a layer of their own |
-| the page's size is the bitmap's | a shadow edge is a retail texel wide | 1x, 2x or 4x pages on the same coordinates, which are page-relative (**V**) |
-| **Kept**: page numbers, charts, `1f` coordinates, bucket runs, `native_render::world::LightmapKey` | | every reader finds its texel as it does today |
+| the page's size is the bitmap's, and its charts use under half of it | a shadow edge is a retail texel wide | 1x, 2x or 4x pages, each chart redrawn at its own scale and repacked on its page ("Repacked charts") |
+| **Kept**: page numbers, charts as units, `1f` coordinates in the vertex stream, bucket runs, `native_render::world::LightmapKey` | | a reader finds its texel through its page's chart remap |
 
 The retail page format holds the bake back in the five ways above. The
 bundle keeps what makes a page findable and replaces what it stores:
@@ -97,6 +97,39 @@ keeps Halo 3's own:
 | Charts | the retail charts, by the cluster's lightmap page | `charts`: each cluster or instance names a page (its lightmap coordinates address the whole page) or a vertex stream |
 | Bytes a texel | 16 + 4 a sun | 32 |
 
+### Repacked charts
+
+Retail's 1x pages are 8.6 to 24.1% covered ([notes/2026-12-06-lightmap-coverage.md](../notes/2026-12-06-lightmap-coverage.md)).
+The bake keeps each page's size and number and redraws its charts on it
+at the density each chart needs (`light_bake::repack`,
+`crates/tools/light-bake/src/repack.rs`):
+
+| Step | What it does |
+|---|---|
+| Charts | On each retail page, the triangles whose texel rectangles share a texel join, until no two charts' rectangles share one (`repack::islands`). A chart is a rectangle of retail texels; a retail coordinate's texel names one chart. No chart is unwrapped again |
+| Scale | Each chart's retail texels a metre, from its triangles' UV and world areas. Its scale, bundle texels a retail texel, is the target over that, clamped to 0.5 to 4 (`SCALE_RANGE`) |
+| Target | The recipe's `texels_per_metre` at Final, times a lower tier's density over Final's (`Recipe::texels_per_metre_at`). Unset: the target whose charts' boxes fill 70% of the pages' texels at the tier's density (`repack::fill_target`, `FILL`) |
+| Pack | A skyline, tallest first, into the bundle page of the same number and size, 2 texels between charts and from the edge (`repack::pack`, `GUTTER`). A page whose charts do not fit takes the largest share of the target that does |
+| Keep | A page whose packed charts hold fewer texels than its retail layout scaled whole keeps that layout and lists no charts (`Packed::kept`), as does a page of more than 4096 charts |
+| Store | Per chart: its retail page, rectangle, corner on the bundle page and scale (`lightmap_bundle::ChartRemap`, the manifest's `packed`) |
+
+The bake's every step after the repack (receivers, sun, paths, shade,
+finish, seams) reads the repacked mesh; nothing in them knows of charts.
+The live bounce file's grids are laid out as the bundle's pages
+(`live_bounce::Page::repacked`).
+
+The readers keep the disc's `1f` coordinates and remap them:
+
+| Reader | How |
+|---|---|
+| The arm | `xps_lm_packed` in `shaders::psh` reads the page's chart remap at `LIGHTMAP_REMAP_BINDING` (27, an `R32Uint` texture: a header, an entry `[kx, ky, ox, oy]` a chart with the identity first, then each retail texel's entry, empty texels taking a chart within 2 texels; `packed::remap_texels`, uploaded by `bundle_world::upload_remap`). Every bundle layer, the live ambient and the live normals are read at `uv * k + o`; the retail page, the bump and every other stage at `uv` |
+| The object query and Dynamic's CPU light | `Bundle::page_uv` (`level_light::relight::ObjectLight`) |
+| A converted level's pages | `light_bake::level::world_pages` reads each texel of the level's own layout through `Bundle::page_uv` |
+| Retail look, Retail pages | unchanged: no group without a bundle page binds anything but the identity (`bundle_world::identity_remap`) |
+
+A partial bake carries a page from the bundle before it only where its
+charts lie as this bake put them (`Bundle::carry_pages_from`).
+
 - **Tangent space.** A vector is stored in the frame the vertex program already interpolates, so the pixel program needs no new varying and the translated vertex programs do not change.
 - **Why linear SH.** With the sun out, what is left is smooth, and four
   coefficients a channel carry it. Quadratic SH is 2.25 times the bytes
@@ -108,16 +141,17 @@ keeps Halo 3's own:
   ([live-bounce.md](live-bounce.md)), beside it. All hold
   data derived from the owner's disc and stay out of Git and out of packages.
 - **Built.** `level_packs::lightmap_bundle` (`crates/formats/level-packs/src/lightmap_bundle.rs`)
-  writes and reads the file: the magic `H2LM`, version 3, the manifest as
+  writes and reads the file: the magic `H2LM`, version 4, the manifest as
   TOML (basis, checksums, BSP, state hash, tier, scale 1, 2 or 4, each sun's
   sky, light, direction and colour, the pages with each page's `shade`
-  crop and size, vertex streams and charts, and every
+  crop and size, vertex streams and charts, the repacked charts (`packed`), and every
   layer's name, size and SHA-256), then the layer blobs: pages first, each
   page's `shade` layers after its base mips ([lighting-tiers.md](lighting-tiers.md),
   "Retail: the shade layer"), then streams. `Bundle::read` refuses a wrong
   magic, version, size or digest, each with its own `BundleError` (an older
   version is `Outdated`, whose text says to bake it again), and a bundle
-  mixing the bases or a chart naming a page or stream it lacks. `Bundle::halo2` builds a Halo 2 bundle;
+  mixing the bases, a chart naming a page or stream it lacks, or a
+  repacked chart outside its page. `Bundle::halo2` builds a Halo 2 bundle;
   `rgb9e5_pack`, `snorm8_pack` and `f16_pack` store the layers;
   `HALO2_VECTOR_SCALE` is `s`; `path_for` gives the file's path.
 
@@ -401,7 +435,7 @@ Where near-instant does not hold:
 | Part | Is |
 |---|---|
 | The item | `kind = "lightmap"`, `source = "lightmaps/<name>.lightmap.yaml"`, `maps = ["<map>"]` or a class word (`content::package::Kind::Lightmap`, client scope, checked by `workspace::lightmap`). It changes no map, as the `vr-grip` item does not |
-| The recipe | `level_packs::lightmap_recipe::RecipeDoc`: `format`, `density` (1, 2 or 4: Final's; Draft, Preview and Standard bake at 1x), `sun_radius_deg`, `sky_gain`, `fill`, `calibrate: retail \| none`, `tier` (what the CLI bakes with no `--tier`: `draft`, `preview` (progressive: Preview, then Standard), `standard` or `final`), each field known by name. A map's recipe is every item whose `maps` take it laid over the defaults in load order (`lightmap_recipe::resolve`): `content/lighting` (in a game, under the checkout `h2 play` was built from, `game_core::native_map::checkout`), then the folders under `<data>/packages/` in `set.toml`'s order less its `off` (`lightmap_recipe::stack`); a later item changes only the fields it names. The bake reads `density`, `sun_radius_deg`, `sky_gain` (on the fitted sky) and `fill` (on the fitted fill, "Units"); `calibrate` is in the hash and not yet read by the bake. Text, ours, exportable |
+| The recipe | `level_packs::lightmap_recipe::RecipeDoc`: `format`, `density` (1, 2 or 4: Final's; Draft, Preview and Standard bake at 1x), `sun_radius_deg`, `sky_gain`, `fill`, `calibrate: retail \| none`, `tier` (what the CLI bakes with no `--tier`: `draft`, `preview` (progressive: Preview, then Standard), `standard` or `final`), `texels_per_metre` (above 0: Final's target for the repacked charts; unset fills the pages, "Repacked charts"), each field known by name. A map's recipe is every item whose `maps` take it laid over the defaults in load order (`lightmap_recipe::resolve`): `content/lighting` (in a game, under the checkout `h2 play` was built from, `game_core::native_map::checkout`), then the folders under `<data>/packages/` in `set.toml`'s order less its `off` (`lightmap_recipe::stack`); a later item changes only the fields it names. The bake reads `density`, `texels_per_metre`, `sun_radius_deg`, `sky_gain` (on the fitted sky) and `fill` (on the fitted fill, "Units"); `calibrate` is in the hash and not yet read by the bake. Text, ours, exportable |
 | The built-in package | `content/lighting`: one item for `all` maps with the default recipe (`lightmaps/default.lightmap.yaml`: 2x, a 2-degree disc (the real sun is 0.27; wider softens far shadows of low-poly geometry), gains 1, `retail`, Final), on by default. An item per map where the look is tuned comes with slice 8 |
 | The state hash | `level_packs::lightmap_recipe::state_hash`: the recipe resolved over the stack, less its tier; the light state of the map as loaded, patches applied (`tags::bake_lights::read`: each of the scenario's skies with each light's yaw, pitch and parameter block, each light fixture placement, and each `ligh` it places with its shape, colour, intensity and function fields, every tag by its path and no pointer); map and structure checksums; `BAKE_VERSION`. The skies and fixtures are the scenario's, so a light of another BSP makes this one stale too. The glow inputs of the materials are not in it. A tier is how well a state was baked: Standard and Final of one state share the hash and the file, and a lower tier never replaces a higher one (`Tier::rank`) |
 | The cache | the bundle under its hash, `<data>/lightmaps/<map>-bsp<N>/<hash>.h2lm`, beside the BSP's `transport.h2gi`, with the live sun's bounce `<hash>.h2lb`. A package refuses all three by name (`.h2lm`, `.h2gi`, `.h2lb`: `Manifest::validate`, `workspace::forbidden_files`, `h2pkg::forbidden_name`), so `package_doc::exportable` and a `.h2pkg` carry the recipe alone: the receiver's machine bakes from its own disc |
@@ -731,7 +765,14 @@ Risks, largest first:
 5. **Memory.** 53 MB a BSP at 2x against under 1 MB; block compression
    (BC6H on macOS, ASTC elsewhere) is the answer if it shows.
 6. **Retail's charts set where texels go**, and under half the atlas is
-   used (**P**, Chen). A re-chart needs new `1f` coordinates.
+   used (**P**, Chen; 8.6 to 24.1% on four disc BSPs). The bake repacks
+   them per page at a target density ("Repacked charts"), which leaves
+   three risks. A page's charts stay on that page, so a dense page gains
+   little. Charts joined by their rectangles may join a whole page into
+   one, which then scales whole. A 2 by 2 fragment quad that spans two
+   charts takes its mip from both, which may blur a chart's edge at a
+   distance. None is measured: the census after a bake gives the first
+   two, `render.capture` the third.
 7. **Objects** are lit from one sample under them, as retail's are, so a
    character in a doorway takes the light of the floor it stands on.
 
@@ -740,6 +781,7 @@ Risks, largest first:
 | Layout | layers on the retail charts; colour pages written into the map's own lightmap; quadratic SH | layers on the retail charts |
 | Default look | fitted to retail with the fill; authored values alone | fitted, with the fill |
 | Default density | 1x; 2x; 4x | 2x |
+| Chart density | pages scaled whole; charts redrawn at a target texels a metre and repacked on their page; re-unwrapped charts | repacked on their page, the target filling the pages ("Repacked charts") |
 | What travels | the recipe, each machine bakes; bundles too | the recipe |
 | The player's choice | a Lightmaps row; the package's box alone | the Lighting row's Evolved and Dynamic; Retail by default until ours match retail up close |
 | A player's first bake | Standard in the load (about 2 s), Final from the queue; Final before play | `h2 lighting lightmaps` from a terminal or `lighting.rebake` beside the game: the game's process never bakes |
