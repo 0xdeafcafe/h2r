@@ -165,15 +165,16 @@ impl BakeEnv {
         self.bake_args_with(map, bsp, "low", false)
     }
 
-    /// [`BakeEnv::bake_args`] at GPU share `share` (`full` or `low`), with
-    /// `--resume` when `resume`: the rebuild at launch bakes at `full` in
-    /// the menus, and keeps a bundle of the BSP's state that another bake
-    /// wrote meanwhile (docs/engine/native-render/lighting/gpu-lightmaps.md,
-    /// "Rebuild at launch").
+    /// [`BakeEnv::bake_args`] at GPU share `share` (`full`, `low` or
+    /// `menu`), with `--resume` when `resume`: the rebuild at launch bakes
+    /// at `menu` in the menus, and keeps a bundle of the BSP's state that
+    /// another bake wrote meanwhile (docs/engine/native-render/lighting/gpu-lightmaps.md,
+    /// "Rebuild at launch"). The `menu` share runs `--memory balanced`
+    /// ([`memory_for`]); the others `low`.
     pub fn bake_args_with(&self, map: &str, bsp: u16, share: &str, resume: bool) -> Vec<std::ffi::OsString> {
         let bsp = bsp.to_string();
         let mut a: Vec<std::ffi::OsString> =
-            ["lighting", "lightmaps", map, "--bsp", bsp.as_str(), "--memory", "low", "--gpu-share", share]
+            ["lighting", "lightmaps", map, "--bsp", bsp.as_str(), "--memory", memory_for(share), "--gpu-share", share]
                 .map(std::ffi::OsString::from)
                 .to_vec();
         if resume {
@@ -185,6 +186,13 @@ impl BakeEnv {
         }
         a
     }
+}
+
+/// The `--memory` profile a bake at GPU share `share` runs: a menu draws
+/// little, so its bake takes `balanced` (768 MiB page groups, the next
+/// group's shading beside the paths); beside a level it holds `low`.
+pub fn memory_for(share: &str) -> &'static str {
+    if share == "menu" { "balanced" } else { "low" }
 }
 
 /// The frames the game showed over the last [`FrameWindow::SPAN`], by
@@ -373,6 +381,12 @@ mod tests {
             ["lighting", "lightmaps", "ascension", "--bsp", "0", "--memory", "low", "--gpu-share", "full", "--resume"]
         );
         assert_eq!(auto.len(), 16);
+        let menu: Vec<String> = env.bake_args_with("ascension", 0, "menu", true).iter().map(|a| a.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            menu[..10],
+            ["lighting", "lightmaps", "ascension", "--bsp", "0", "--memory", "balanced", "--gpu-share", "menu", "--resume"]
+        );
+        assert_eq!((memory_for("low"), memory_for("full"), memory_for("menu")), ("low", "low", "balanced"));
         // An old reply (no `started`) still reads.
         let r: RebakeReply = serde_json::from_value(json!({"closing": true, "map": "a", "bsps": [0], "commands": []})).unwrap();
         assert!(r.closing && !r.started);
