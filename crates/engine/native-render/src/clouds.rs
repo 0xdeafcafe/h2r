@@ -2730,22 +2730,23 @@ mod tests {
     /// gets `FINE_STEPS_ACROSS` steps across it.
     #[test]
     fn a_fine_step_keeps_a_full_clouds_depth_under_half() {
-        for text in [
-            include_str!("../../../../content/sky/tags/delta.clds.yaml"),
-            include_str!("../../../../content/sky/tags/ascension.clds.yaml"),
-            include_str!("../../../../content/sky/tags/multiplayer.clds.yaml"),
-            include_str!("../../../../content/sky/tags/earth.clds.yaml"),
-            include_str!("../../../../content/sky/tags/zanzibar.clds.yaml"),
-            include_str!("../../../../content/sky/tags/headlong.clds.yaml"),
-            include_str!("../../../../content/sky/tags/burial_mounds.clds.yaml"),
-            include_str!("../../../../content/sky/tags/containment.clds.yaml"),
-        ] {
-            let look = sky_clouds::tag::read_source(text).unwrap().0;
+        // Every shipped tag source in content/sky.
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/sky/tags");
+        let mut n = 0;
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if !path.to_string_lossy().ends_with(".clds.yaml") {
+                continue;
+            }
+            n += 1;
+            let text = std::fs::read_to_string(&path).unwrap();
+            let look = sky_clouds::tag::read_source(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display())).0;
             let dt = fine_step(&look);
             let density = density_of(&look);
-            assert!(dt * density <= STEP_OD + 1e-6, "{dt} at density {density}");
-            assert!(dt <= look.thickness / FINE_STEPS_ACROSS + 1e-6);
+            assert!(dt * density <= STEP_OD + 1e-6, "{}: {dt} at density {density}", path.display());
+            assert!(dt <= look.thickness / FINE_STEPS_ACROSS + 1e-6, "{}", path.display());
         }
+        assert!(n >= 8, "{n} sources");
         let thin = SkyClouds { thickness: 28.0, density: 0.01, ..Default::default() };
         assert!((fine_step(&thin) - 1.0).abs() < 1e-6);
     }

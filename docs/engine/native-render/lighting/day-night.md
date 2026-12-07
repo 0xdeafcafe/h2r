@@ -24,9 +24,11 @@ true sun ──> atmosphere: shape (gi sky, floor), SkyTint ──> painted sky,
 `day_cycle::World`) says what it stands on: its kind, and each value its
 `own_` flag bit sets ([clouds.md](../post/clouds.md), "The cloud tag",
 has the layout). The game takes the map's first `wrld` tag at the map's
-first BSP (`game_core::sky_tag_store::find`). A map with none is a planet whose
-noon sun is the sky tag's. `content/sky` writes one at `sky\world` from
-`tags/<name>.wrld.yaml` for the maps below.
+first BSP (`game_core::sky_tag_store::find`). A map with none takes its
+store level's `world.yaml` when it is a converted level ("Other games"),
+else is a planet whose noon sun is the sky tag's. `content/sky` writes one
+at `sky\world` from `tags/<name>.wrld.yaml` for every Halo 2 level
+([clouds.md](../post/clouds.md), "Every level").
 
 **Live edits.** An edit of the `wrld` tag on a running game (Studio's
 Environment tool World rows or `env.set {world}`, or `edit.set` or
@@ -41,9 +43,9 @@ that fails `SkyWorld::check` leaves the last good world in force and
 
 | Kind | Path | Defaults | Maps |
 |---|---|---|---|
-| `planet` | the standard solar position: declination `-tilt cos(2 pi (day + 10) / 365.25)`, hour angle `2 pi (h / 24 - 1/2)`, elevation and azimuth by `latitude`; north at `axis` | tilt 23.44, day 79 (the equinox), 24 h a day; no latitude: the one whose noon sun stands at the tag's pitch; no axis: north turned so the noon sun keeps the tag's heading | Mombasa (-4), Zanzibar (-6.2), Headlong, Terminal, Turf; Halo 3's Valhalla (`riverworld`, 40) |
-| `ring` | a Halo installation's spin about its axis `A` (level): `S = cos b (cos h U - sin h E) + sin b A`, `b` the star's angle off the spin plane, so the sun stays on one circle; it rises and sets at the floor. `ring_shadow` adds the far arch's eclipse, `atan(w / 4 sin e)` wide either side of the spin plane (`w` the width over the radius, 0.064) | `b` 90 less the tag's pitch and `A` the tag's yaw, so the noon sun is the tag's; 1.25 h a day (one turn for 1 g at 5,000 km); no eclipse | Delta Halo (Coagulation, 05a, 05b, 06a, 06b, 08a, 08b); Alpha Halo (Halo 1's outdoor levels, Blood Gulch as `bloodgulch` and `h1_bloodgulch`) |
-| `fixed` | none: the tag's sun at every hour; a time set is said once in the log | | Cairo, the gas mine, High Charity, Halo 1's ships and the Library |
+| `planet` | the standard solar position: declination `-tilt cos(2 pi (day + 10) / 365.25)`, hour angle `2 pi (h / 24 - 1/2)`, elevation and azimuth by `latitude`; north at `axis` | tilt 23.44, day 79 (the equinox), 24 h a day; no latitude: the one whose noon sun stands at the tag's pitch; no axis: north turned so the noon sun keeps the tag's heading | Mombasa (-4), Zanzibar (-6.2), Headlong, Terminal, Turf; the planets the game does not name (Ascension, Burial Mounds, Ivory Tower, Relic, Foundation, Waterworks, Warlock, Tombstone); Halo 3's levels but the Ark's (Valhalla 40, The Pit -3.4, Last Resort -6.2) |
+| `ring` | a Halo installation's spin about its axis `A` (level): `S = cos b (cos h U - sin h E) + sin b A`, `b` the star's angle off the spin plane, so the sun stays on one circle; it rises and sets at the floor. `ring_shadow` adds the far arch's eclipse, `atan(w / 4 sin e)` wide either side of the spin plane (`w` the width over the radius, 0.064) | `b` 90 less the tag's pitch and `A` the tag's yaw, so the noon sun is the tag's; 1.25 h a day (one turn for 1 g at 5,000 km); no eclipse | Delta Halo (Coagulation, Beaver Creek, Containment, Sanctuary, Backwash, Desolation, 05a, 05b, 06a, 06b, 08a, 08b); Alpha Halo (Halo 1's outdoor levels) |
+| `fixed` | none: the tag's sun at every hour; a time set is said once in the log | | Cairo, space, Midship, the gas mine (04a, 04b, Colossus), High Charity (07a, 07b, Gemini), Lockout (its tag's sun stands under the horizon), Halo 1's ships, interiors and the Library, Halo 3's Ark (Narrows, Sandtrap) |
 
 **Below the horizon.** The pitch runs from -90 to 90 (`sun_live::sun_direction`).
 The direct sun fades out over its disc's width (`disc_fade`, a smoothstep
@@ -107,7 +109,16 @@ pixel to its full-screen pass; the clouds get two 40-step
 transmittances a view on the CPU and no GPU work (no extra march).
 
 **Other games.** A converted level goes through the same seams; nothing
-in the engine names its game.
+in the engine names its game. Its image is built without the content
+packages, so its world is a file the import writes beside the level's
+entry, `<data>/tags/<game>/levels/<stem>/world.yaml` (`h1_store::WORLD_FILE`,
+`SkyWorld` as YAML): Halo 1's from the level's lore
+(`h1_convert::sky_world::WORLDS`: the outdoor levels `ring`, the ships,
+interiors and the Library `fixed`), Halo 3's from the level's `[world]` in
+`content/halo3/levels/<stem>.toml`. The map load takes it when the map has
+no `wrld` tag that reads (`game_core::sandbox::level_world`,
+`game_render::sky_tags::level_world`); `render.clouds` reports it as
+`world.source` `level`. A level with none is the default planet.
 
 | Level | Its tag sun | What follows the day |
 |---|---|---|

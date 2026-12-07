@@ -1058,9 +1058,9 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
  "problems": [],
  "level": {"data_root": "/data", "built_for": "halo1",
            "file": "/data/tags/halo1/levels/bloodgulch/clouds.yaml",
-           "file_exists": true, "missing": null},
+           "file_exists": true, "world_file": "/data/tags/halo1/levels/bloodgulch/world.yaml", "world_file_exists": true, "missing": null},
  "tag": null, "painted_listed": [], "live_edits": 0,
- "world": {"tag": "0xe1f00013", "in_force": {"kind": "ring", "...": "..."}},
+ "world": {"source": "level", "tag": null, "in_force": {"kind": "ring", "...": "..."}},
  "sky": {"cube": {"held": true, "peak": 0.41, "mean": 0.22,
                   "ambient": [0.04, 0.04, 0.09], "bounce": [0.05, 0.05, 0.08],
                   "lobe": {"to_sun": [0.26, -0.96, 0.1], "azimuth_deg": 285.0,
@@ -1076,7 +1076,7 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 | `yaml` | `in_force` as a `SkyClouds` YAML document (the tag's `painted_clouds` are not in it) |
 | `tag` | the `clds` tag in force, its datum as hex; `null` with none |
 | `painted_listed` | the datums (hex) of the `shad` tags the `clds` tag's `painted_clouds` lists, the painted layers it crossfades with ([clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)) |
-| `world` | the `wrld` tag in force: `tag` (its datum, hex) and `in_force` (`sky_light::world::SkyWorld`); both `null` with none |
+| `world` | the world in force: `source` (`tag`, `level`: a converted store level's `world.yaml`, or `none`: the default planet), `tag` (the `wrld` tag's datum, hex, else `null`) and `in_force` (`sky_light::world::SkyWorld`, `null` with none) |
 | `live_edits` | the live edits of either tag put in force since the map's load |
 | `painted.crossfading` | whether the sky faded a listed layer in the last frame it drew (`sky_clouds::fading`), when `painted.drawn_volumetric` (the last frame drew the clouds) and `painted.crossfade` (the `clouds.crossfade` toggle, [agent-api-edit.md](agent-api-edit.md#cloud-toggles)) |
 | `painted.band_deg` | the blend band in degrees of elevation, `[low, high]`: the painted layer alone below, the volume alone above |
@@ -1088,6 +1088,7 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 | `problems` | what did not read: a tag's value out of range (at the load or a live edit), a second tag of a group, the level's file |
 | `level.built_for` | the sandbox the map's image was built for; `null` for a disc map |
 | `level.missing` | the first missing link to the level's file: no data root, not a store level's image, no level of the name; `null` when there is a file |
+| `level.world_file` | the store level's `world.yaml` path, and `level.world_file_exists` whether it is there; `null` with no level |
 | `sky.cube` | the clouds' sky cube's numbers as last read back ([clouds.md](../../engine/native-render/post/clouds.md), "The sky cube"); `null` until a cube is drawn and its numbers mapped, a few frames after the first cloud frame. `held`: the cube holds a sky; `peak`, `mean`: lumas, display values; `ambient`, `bounce`: the upper hemisphere's and the horizon ring's light, linear |
 | `sky.cube.lobe` | the painted sky's brightest patch: `to_sun`, its heading (`azimuth_deg`, from +x towards +y, as an item's `sun_azimuth_deg`) and `elevation_deg`, its `luma` and `hue` (its light at luma 1). The clouds do not use it; it is there to aim an item's sun at the painted glow |
 | `sky.sun` | the sun the last cloud frame was lit by: `source` `sky` (the one a Halo 3 level's sky names), `dynamic` (the Dynamic lighting's) or `item` (the layer's own `sun_azimuth_deg`, `sun_elevation_deg`), `to_sun` and its heading and elevation; `null` before a cloud frame |

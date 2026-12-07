@@ -1,0 +1,20 @@
+# A warm, dusty or smoggy day (Earth's cities, the desert, the dusk
+# mounds): twice Earth's aerosol, a little less blue scattering, the
+# painted amber kept over the model, and a stronger aerial haze, as the
+# sky tags' thick warm fog.
+#
+# The `sky-light` item
+# (docs/engine/native-render/lighting/dynamic-live-gi.md, "Sky light"):
+# the painted sky's share against the model (`authored`), how far the
+# clouds dim the sky's light (`cloud`), the repaint share, the air's
+# Rayleigh and Mie scale over Earth's, the ground's albedo, km of air a
+# world unit, the aerial perspective. A field left out keeps its default.
+format: 1
+authored: 0.75
+cloud: 0.5
+repaint: 0.5
+rayleigh: 0.8
+mie: 2.5
+albedo: 0.35
+scale: 0.05
+aerial: 0.7

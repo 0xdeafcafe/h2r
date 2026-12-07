@@ -1,0 +1,19 @@
+# Snow and ice (Lockout, Narrows, Snowbound, Halo 1's snow levels): a
+# bright ground that lifts the bounce, cold clean air with a little more
+# blue, a pale aerial haze.
+#
+# The `sky-light` item
+# (docs/engine/native-render/lighting/dynamic-live-gi.md, "Sky light"):
+# the painted sky's share against the model (`authored`), how far the
+# clouds dim the sky's light (`cloud`), the repaint share, the air's
+# Rayleigh and Mie scale over Earth's, the ground's albedo, km of air a
+# world unit, the aerial perspective. A field left out keeps its default.
+format: 1
+authored: 0.65
+cloud: 0.6
+repaint: 0.5
+rayleigh: 1.2
+mie: 1.5
+albedo: 0.7
+scale: 0.05
+aerial: 0.7
