@@ -138,7 +138,8 @@ fn dynamic_lights_the_live_sun_and_retail_the_layers() {
 /// Coagulation's faceted field and cliffs under Dynamic: the live sun's
 /// facing is lit on the page's smooth normal (bound in the shade layer's
 /// place, `p.w`), its side the geometric normal's, and the shadow is the
-/// cascades' tent-filtered lookup, so no triangle takes the sun as a unit.
+/// cascades' soft lookup, lifted where the face turns from the sun but the
+/// smooth normal does not, so no triangle takes the sun as a unit.
 #[test]
 fn dynamic_lights_the_sun_on_the_smooth_normal_through_a_filtered_shadow() {
     let ps = psh::translate(&def(), &options(Some(ARM)));
@@ -147,8 +148,11 @@ fn dynamic_lights_the_sun_on_the_smooth_normal_through_a_filtered_shadow() {
     assert!(ps.body.contains("fn xps_lm_smooth("));
     assert!(ps.body.contains("let lm_sn = xps_lm_smooth(lm_n, textureSampleBias(xps_lm_shade, xps_samp1, suv, "), "the smooth normal at the page's coordinates");
     assert!(ps.body.contains("fn xps_sun_lit_soft("));
-    assert!(ps.body.contains("lit = xps_sun_lit_soft(xps_frag, lm_n);"), "the shadow per pixel, filtered, offset on the geometric normal");
-    assert!(ps.body.contains("sum / 16.0"), "a 1 2 1 tent over nine compares");
+    assert!(
+        ps.body.contains("lit = xps_sun_lit_soft(xps_frag, lm_n, lm_sn, xps_sun_world(xps_frag, 0.0) - wpos)"),
+        "the shadow per pixel, soft, offset on the geometric normal, the terminator on the smooth one"
+    );
+    assert!(ps.body.contains("lift = XPS_SUN_TERMINATOR"), "a face turned from the sun under a sunward smooth normal is lifted");
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).p[3], 0.0, "no normals unless the page has them");
     assert_eq!(LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_live_normal(true).p[3], 1.0);
     let b = LightmapArmBlock::bundle([0.5; 3], 4.0, true).with_live_normal(true).to_bytes();

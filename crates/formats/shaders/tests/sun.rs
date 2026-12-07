@@ -194,3 +194,46 @@ fn a_bicubic_sun_stage_smooths_both_pages() {
     let plain = psh::translate(&def(), &options(Some(0)));
     assert!(!plain.body.contains("xps_bicubic(xps_sun_d"), "no bicubic row: the plain fetch");
 }
+
+/// The soft shadow's filter (docs/engine/native-render/lighting/dynamic-lighting.md,
+/// "Soft shadows"): a blocker touching the receiver gives the floor (a
+/// crisp contact edge), a far one the sun disc's penumbra, growing with the
+/// gap up to the widest; in world units, so a cascade of coarser texels
+/// filters the same caster as wide.
+#[test]
+fn the_filter_widens_with_the_gap_to_the_blockers() {
+    use psh::{SUN_DISC_TAN, SUN_MAX_RADIUS, sun_filter_radius};
+    let close = 1e-4;
+    // Contact: the floor, a texel.
+    assert_eq!(sun_filter_radius(0.0, 0.01, 1.0), 0.01);
+    assert!((sun_filter_radius(-3.0, 0.01, 1.5) - 0.015).abs() < 1e-7);
+    // 40 units off: the half-degree disc's penumbra.
+    assert!((sun_filter_radius(40.0, 0.01, 1.0) - 40.0 * SUN_DISC_TAN).abs() < close);
+    assert!((SUN_DISC_TAN - 0.25f32.to_radians().tan()).abs() < 1e-6, "a 0.5 degree disc");
+    // Twice the gap, twice the radius, until the widest.
+    let (a, b) = (sun_filter_radius(30.0, 0.01, 1.0), sun_filter_radius(60.0, 0.01, 1.0));
+    assert!((b - 2.0 * a).abs() < close);
+    assert_eq!(sun_filter_radius(10_000.0, 0.01, 1.0), SUN_MAX_RADIUS);
+    // The same gap is as wide in a cascade three times coarser.
+    assert_eq!(sun_filter_radius(60.0, 0.01, 1.0), sun_filter_radius(60.0, 0.03, 1.0));
+    // A floor wider than the widest wins.
+    assert_eq!(sun_filter_radius(10_000.0, 1.0, 1.0), 1.0);
+}
+
+/// The lookup's constants are the crate's: the program and
+/// `sun_filter_radius` agree.
+#[test]
+fn the_programs_constants_are_the_crates() {
+    for (name, value) in [
+        ("XPS_SUN_DISC_TAN", psh::SUN_DISC_TAN),
+        ("XPS_SUN_MAX_RADIUS", psh::SUN_MAX_RADIUS),
+        ("XPS_SUN_BLEND", psh::SUN_BLEND),
+        ("XPS_SUN_TERMINATOR", psh::SUN_TERMINATOR),
+    ] {
+        let line = format!("const {name}: f32 = {value:?};");
+        assert!(psh::SUN_WGSL.contains(&line), "{line}");
+    }
+    let ps = psh::translate(&def(), &options(Some(0)));
+    common::check(&ps.module());
+    assert!(ps.body.contains("textureLoad(xps_sun_map"), "the blocker search reads the depths");
+}
