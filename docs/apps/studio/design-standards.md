@@ -13,13 +13,13 @@
 
 | Element | Treatment |
 |---|---|
-| Frame | Square edges and solid fills. Canvas `#191919`, wells `#1D1D1D`, panels `#232323`, popups `#2C2C2C`, raised buttons `#323232`, internal rules `#343434` |
+| Frame | Solid fills. Panes and full-width rows are square; controls round at 4, popups at 6. Canvas `#191919`, wells `#1D1D1D`, panels `#232323`, popups `#2C2C2C`, raised buttons `#323232`, internal rules `#343434` |
 | Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
-| Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#3B3B3B`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#484848` while pressed |
+| Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#373737`, then `#414141` on hover and `#303030` while pressed. See [Control states](#control-states) |
 | Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
 | Documents | The strip below the global bar names open levels, tags and tools, one tab per document. Use dark text on the active blue tab. Keep **Documents** overflow and **Open level** at the end of the strip, using the same chevron as other menus |
 | Level editor tabs | Keep one row beside the preview. Use a coloured type glyph, a short label and the full name on hover. Put tabs that do not fit in the trailing **»** menu, in reading order. Give the active job Medium text and a 2 pt blue underline. If the active job is in overflow, underline **»** |
-| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. A menu ends in a stroked ▾, a picker in … |
+| Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The level's views are a visible tab row under the level tabs, never a menu. A menu ends in a stroked ▾, a picker in … |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
 | Viewport | Title on the left. Camera groups framing, fly speed and mode. View groups display choices and layer checkboxes. Overflow commands remain available from More |
 
@@ -47,7 +47,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 | Collision, physics | Focus brackets | `#CC79A7` |
 | Animation | Four arrows | `#E69F00` |
 | Cinematics | Play | `#56B4E9` |
-| Game types | Flag | `#E69F00` |
+| Game types (the bar's menu, Home) | Flag | `#E69F00` |
 | Light, lightmap | Eye | `#F0E442` |
 | Effect / decal | Bolt / palette | `#D55E00` / `#CC79A7` |
 | HUD, UI, globals | Sliders | `#56B4E9` |
@@ -59,7 +59,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The document tab names the level and the job tab names the editor. Put the additional scenario and placement views in the Scenario editor's view picker. Put level facts in two caption lines. Follow with the **Hierarchy \| Tags** segmented control, its list, selection Properties and the collapsible Placement tool |
+| Level | The document tab names the level and the job tab names the editor. Put the scenario's and the placement's views (Overview, Playtest, Light, Scripts, Fields, Bytes, Live, Patches) in the tab row under the level tabs, with a trailing **»** when narrow. Put level facts in two caption lines. Follow with the **Hierarchy \| Tags** segmented control, its list, selection Properties and the collapsible Placement tool |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
 | Tags | Same table as Hierarchy: each tag group has its glyph, plural name and count, and Name, Type and Size columns. Filter chips sit beneath the path filter, each with the type's glyph and a caption on the input well; an active chip uses the selected fill. Put **Edited** after the name in caption text. Mark the tags of selected placements as selected rows |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
@@ -77,6 +77,27 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 | Controls | 26 high, 8 horizontal padding. Compact data controls 22 high, 6 horizontal padding |
 | Rows | Global bar 32 high, 10 at each end. Viewport rail 34 high, 8 at each end |
 | Spacing | 6 between ordinary controls, 2 between segments. Group divider 1 × 16 with 6 on each side |
-| Focus | 1 pt inset outline. The blue document uses dark focus ink against its fill |
+| Focus | 2 pt inset accent outline at the control's radius. The blue document uses dark focus ink against its fill |
+| Radius | Controls, tabs, chips, wells and the focus ring 4; checkboxes 3; popups, menus, combo lists and tooltips 6; scrollbars 5. Panes and full-width list rows square |
+| Floating surfaces | Popups, menus, context menus, combo lists and tooltips: padding 10 × 8 in every window, a 1 pt border and a 6 pt soft shadow below |
+
+## Control states
+
+Every control draws one surface for its state through `theme::paint_face`
+(`Face`, `Press`). Pressing is always darker than hovering, so a press
+reads as a press. A disabled control keeps its place at 45 % opacity, takes
+no hover and keeps the arrow cursor; any other control under the pointer
+shows the hand.
+
+| Face | Rest | Hover | Held | Selected | Border |
+|---|---|---|---|---|---|
+| Bare (ghost command, tool, tab, menu) | none | `#2D2D2D` | `#272727` | `#373737`, hover `#414141`, held `#303030` | none |
+| Raised (secondary, danger, field button, combo) | `#323232` and a 1 pt drop edge below | `#3C3C3C` | `#2A2A2A`, no drop edge | as rest | `#414141`, `#585858` under the pointer, held or open |
+| Primary (one per pane, Medium text) | `#424242` and the drop edge | `#4E4E4E` | `#363636` | as rest | `#585858`, `#696969` under the pointer |
+| Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#373737`, hover `#414141` | `#414141`, `#585858` under the pointer |
+| Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#909090` held | as rest |
+
+Keyboard focus adds the 2 pt accent ring on any of them. Text inputs and
+number fields keep the well and take the ring while editing.
 
 Shared drawing lives in `crates/apps/studio/src/theme.rs`, `theme/type_glyph.rs` and `ui/controls.rs`. [Frame controls](frame.md#controls)

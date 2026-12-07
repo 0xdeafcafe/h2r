@@ -148,8 +148,9 @@ Here; `chain.forward` returns along the links a hop has not dropped.
 
 `chain.layout {here?, drawer?, level_tab?, sidebar?, tags?}` sets the viewport share (75, 50 or 20),
 opens or closes the drawer, or opens an editor beside the level preview.
-The tab labels are Scenario, Cinematics, Animations, HUD, Game types, Bitmaps,
-Models and BSP. A tab requires an open level. An empty drawer string closes the drawer.
+The tab labels are Scenario, Cinematics, Animations, HUD, Bitmaps, Models
+and BSP. Game types are not a level tab: their editors open from the bar's
+**Game types** menu. A tab requires an open level. An empty drawer string closes the drawer.
 
 `sidebar` switches the Scenario editor's list between the placements
 Hierarchy and the open map's Tags ([frame.md](../frame.md#level-sidebar)).
