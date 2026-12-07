@@ -7,11 +7,12 @@
 
 use dear_imgui_rs::{Condition, StyleColor, StyleVar, Ui, WindowFlags};
 
-use super::controls;
+use super::controls::{self, MenuItem, MenuRow};
 use super::play::{LINK_POPUP, PlayUi};
+use crate::app::commands::menu_bar::bar_item;
 use crate::app::{Action, App};
 use crate::play::pair::Request;
-use crate::theme::{self, Fonts};
+use crate::theme::{self, Fonts, icon};
 use crate::update::Restart;
 
 /// The window's padding at its left and right edges.
@@ -104,34 +105,11 @@ pub(super) fn draw(
             ui.same_line();
             workspace_menu(ui, app);
             ui.same_line();
-            if let Some(_menu) = controls::menu(ui, "Content", "bar-content", "Content workspaces") {
-                if ui.menu_item("Tags") {
-                    super::frame::show_repository(app);
-                }
-                if app.session.is_open() && ui.menu_item("Map tags") {
-                    super::frame::show_map_tags(app, false);
-                }
-                if ui.menu_item("Text") {
-                    actions.push(Action::OpenText);
-                }
-                if ui.menu_item("Fonts") {
-                    actions.push(Action::OpenFonts);
-                }
-            }
+            content_menu(ui, app, actions);
             ui.same_line();
             game_types_menu(ui, app, actions);
             ui.same_line();
-            if let Some(_menu) = controls::menu(ui, "Engine", "bar-engine", "Engine workspaces") {
-                if ui.menu_item("VR") {
-                    actions.push(Action::OpenEngineVr);
-                }
-                if ui.menu_item("UI screens") {
-                    actions.push(Action::SetTool(crate::app::ToolKind::UiScreens));
-                }
-                if ui.menu_item("HUD") {
-                    actions.push(Action::SetTool(crate::app::ToolKind::Hud));
-                }
-            }
+            engine_menu(ui, actions);
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
             let crumbs = if app.frame.home {
                 Vec::new()
@@ -145,7 +123,7 @@ pub(super) fn draw(
             super::chain_row::draw(ui, app, &crumbs, end - spacing);
             controls::bar_bottom_rule(ui);
             if !show_link {
-                ui.set_item_tooltip(&view.text);
+                ui.set_item_tooltip(controls::tooltip(&view.text));
                 return;
             }
 
@@ -157,7 +135,7 @@ pub(super) fn draw(
                 if controls::ghost(ui, item.label, &format!("update-{:?}", item.kind)) {
                     restart = Some(item.kind);
                 }
-                ui.set_item_tooltip(&item.tip);
+                ui.set_item_tooltip(controls::tooltip(&item.tip));
             }
             match restart {
                 Some(Restart::Studio) => actions.push(Action::RestartStudio),
@@ -177,7 +155,7 @@ pub(super) fn draw(
             };
             // The session menu holds pairing, the Engine bench and waiting patches.
             if let Some(why) = &view.why {
-                ui.set_item_tooltip(why);
+                ui.set_item_tooltip(controls::tooltip(why));
             }
             play.session_menu(ui, app, &view, clicked);
         });
@@ -190,24 +168,69 @@ pub(super) fn draw(
 /// one its game starts in (the viewport's Controls > start mode).
 pub(super) const GAME_TYPES: &str = "Game types";
 
+/// One of the bar's workspace commands (`menu_bar::BAR_ITEMS`) as a rich row,
+/// keyed by its id.
+fn bar_row(id: &'static str) -> MenuItem<&'static str> {
+    let item = bar_item(id);
+    MenuItem::new(id, format!("bar-{id}"), item.icon, item.title, item.explain)
+}
+
+fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let picked = controls::rich_menu(ui, "Content", "bar-content", "Tags, text and fonts: content for every map", || {
+        let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
+        vec![
+            MenuRow::group("Tags"),
+            bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
+            bar_row("map-tags").off(no_level).row(),
+            MenuRow::group("Words and type"),
+            bar_row("text").row(),
+            bar_row("fonts").row(),
+        ]
+    });
+    match picked {
+        Some("tags") => super::frame::show_repository(app),
+        Some("map-tags") => super::frame::show_map_tags(app, false),
+        Some("text") => actions.push(Action::OpenText),
+        Some("fonts") => actions.push(Action::OpenFonts),
+        _ => {}
+    }
+}
+
+fn engine_menu(ui: &Ui, actions: &mut Vec<Action>) {
+    let picked = controls::rich_menu(ui, "Engine", "bar-engine", "VR, UI screens and the HUD: the game's own parts", || {
+        vec![bar_row("engine-vr").row(), bar_row("engine-ui").row(), bar_row("engine-hud").row()]
+    });
+    match picked {
+        Some("engine-vr") => actions.push(Action::OpenEngineVr),
+        Some("engine-ui") => actions.push(Action::SetTool(crate::app::ToolKind::UiScreens)),
+        Some("engine-hud") => actions.push(Action::SetTool(crate::app::ToolKind::Hud)),
+        _ => {}
+    }
+}
+
 fn game_types_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let Some(_menu) = controls::menu(ui, GAME_TYPES, "bar-game-types", "Game variants, rules scripts and playlists, for any map") else {
-        return;
-    };
-    if ui.menu_item("Variants") {
-        open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Variants));
-    }
-    if ui.menu_item("Rules script") {
-        // The script's tab is registered before the editor opens a
-        // starter or a file.
-        if !app.rules.opened {
-            app.rules.opened = true;
-            app.sync_tool_tabs(false);
+    use crate::app::Surface;
+    let picked = controls::rich_menu(ui, GAME_TYPES, "bar-game-types", "Game variants, rules scripts and playlists, for any map", || {
+        let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
+        vec![
+            bar_row("variants").current(shown(Surface::Variants)).row(),
+            bar_row("rules-script").row(),
+            bar_row("playlists").current(shown(Surface::Playlists)).row(),
+        ]
+    });
+    match picked {
+        Some("variants") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Variants)),
+        Some("rules-script") => {
+            // The script's tab is registered before the editor opens a
+            // starter or a file.
+            if !app.rules.opened {
+                app.rules.opened = true;
+                app.sync_tool_tabs(false);
+            }
+            open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
         }
-        open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
-    }
-    if ui.menu_item("Playlists") {
-        open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Playlists));
+        Some("playlists") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Playlists)),
+        _ => {}
     }
 }
 
@@ -219,39 +242,84 @@ pub(super) fn open_game_types(app: &mut App, actions: &mut Vec<Action>, action: 
     actions.push(action);
 }
 
+/// What the Workspace menu does.
+#[derive(Clone, Copy)]
+enum Pane {
+    Home,
+    ReturnToMap,
+    Lock,
+    Browser,
+    Inspector,
+    Dock,
+}
+
 fn workspace_menu(ui: &Ui, app: &mut App) {
-    let Some(_menu) = controls::menu(ui, "Workspace", "bar-workspace", "Home and panel layout") else {
+    let picked = controls::rich_menu(ui, "Workspace", "bar-workspace", "Home and the panes' layout", || {
+        let mut rows: Vec<MenuRow<Pane>> = vec![
+            MenuItem::new(Pane::Home, "workspace-home", icon::FOLDER_OPEN, "Home", "Your maps, packages and the disc's levels")
+                .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::Home))
+                .current(app.frame.home)
+                .row(),
+        ];
+        if app.frame.repository
+            && (crate::app::places::here_map(app).is_some() || app.loaded_halo1().is_some())
+        {
+            rows.push(
+                MenuItem::new(Pane::ReturnToMap, "workspace-return", icon::MAP, "Return to map", "Back to the open level's scenario")
+                    .row(),
+            );
+        }
+        if app.frame.home || super::frame::full_width_editor(app) {
+            return rows;
+        }
+        let layout = &app.frame.panels[super::frame::panel_index(app)];
+        let (browser, about) = if super::frame::panel_index(app) == 0 {
+            ("Tag browser", "Show the tag tree beside the Inspector")
+        } else {
+            ("Viewport", "Show the level's 3D view beside the Inspector")
+        };
+        let locked = layout.locked.then_some("The layout is locked: unlock it first");
+        let side = if layout.browser_on_right { "left" } else { "right" };
+        rows.extend([
+            MenuRow::Rule,
+            MenuRow::group("Layout"),
+            MenuItem::new(Pane::Lock, "workspace-lock", icon::SHIELD, "Lock layout", "Keep the panes where they are")
+                .checked(layout.locked)
+                .row(),
+            MenuItem::new(Pane::Browser, "workspace-browser", icon::TREE, browser, about)
+                .checked(!layout.browser_hidden)
+                .off(locked.or(layout.editor_hidden.then_some("The Inspector is hidden: one pane stays shown")))
+                .row(),
+            MenuItem::new(Pane::Inspector, "workspace-inspector", icon::SLIDERS, "Inspector", "Show the selection's fields and tools")
+                .checked(!layout.editor_hidden)
+                .off(locked.or(layout.browser_hidden.then_some("The browser is hidden: one pane stays shown")))
+                .row(),
+            MenuItem::new(
+                Pane::Dock,
+                "workspace-dock",
+                icon::MOVE,
+                format!("Dock on {side} ({browser})"),
+                format!("Move the {} to the {side} edge", browser.to_lowercase()),
+            )
+            .off(locked)
+            .row(),
+        ]);
+        rows
+    });
+    let Some(picked) = picked else {
         return;
     };
-    if ui.menu_item_enabled_selected_no_shortcut("Home", app.frame.home, true) {
-        app.frame.home = !app.frame.home;
-    }
-    if app.frame.repository
-        && (crate::app::places::here_map(app).is_some() || app.loaded_halo1().is_some())
-        && ui.menu_item("Return to map")
-    {
-        app.frame.home = false;
-        app.frame.repository = false;
-        app.frame.chain.restore(app.scenario_link());
-    }
-    if app.frame.home || super::frame::full_width_editor(app) {
-        return;
-    }
     let index = super::frame::panel_index(app);
-    let layout = &mut app.frame.panels[index];
-    let browser = if index == 0 { "Tag browser" } else { "Viewport" };
-    ui.separator();
-    if ui.menu_item_enabled_selected_no_shortcut("Lock layout", layout.locked, true) {
-        layout.locked = !layout.locked;
-    }
-    if ui.menu_item_enabled_selected_no_shortcut(browser, !layout.browser_hidden, !layout.locked && !layout.editor_hidden) {
-        layout.browser_hidden = !layout.browser_hidden;
-    }
-    if ui.menu_item_enabled_selected_no_shortcut("Inspector", !layout.editor_hidden, !layout.locked && !layout.browser_hidden) {
-        layout.editor_hidden = !layout.editor_hidden;
-    }
-    let placement = if layout.browser_on_right { "Dock on left" } else { "Dock on right" };
-    if ui.menu_item_enabled_selected_no_shortcut(format!("{placement} ({browser})"), false, !layout.locked) {
-        layout.browser_on_right = !layout.browser_on_right;
+    match picked {
+        Pane::Home => app.frame.home = !app.frame.home,
+        Pane::ReturnToMap => {
+            app.frame.home = false;
+            app.frame.repository = false;
+            app.frame.chain.restore(app.scenario_link());
+        }
+        Pane::Lock => app.frame.panels[index].locked = !app.frame.panels[index].locked,
+        Pane::Browser => app.frame.panels[index].browser_hidden = !app.frame.panels[index].browser_hidden,
+        Pane::Inspector => app.frame.panels[index].editor_hidden = !app.frame.panels[index].editor_hidden,
+        Pane::Dock => app.frame.panels[index].browser_on_right = !app.frame.panels[index].browser_on_right,
     }
 }

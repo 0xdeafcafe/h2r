@@ -22,7 +22,7 @@
 | Homes | **Map** and **Tags** lead the document strip. The Map tab has the scenario glyph, the map's name and a **Map** chip; the Tags tab the library glyph. The home shown has a 2 pt rule under its tab: green for the map, neutral for Tags |
 | Navigation | Selected lens, drawer tab and breadcrumb use Medium text and a neutral underline. The Map home has one tab row, its tools; no second row stands under it. A menu ends in a stroked ▾, a picker in … |
 | Settings | A checkbox shows a tick. A switch moves its thumb. Disabled controls retain their place and expose the reason when available |
-| Viewport | Title on the left. Camera groups framing, fly speed and mode. View groups display choices and layer checkboxes. Overflow commands remain available from More |
+| Viewport | Title on the left. Camera, View and More are rich menus ([Menus](#menus)): Camera groups framing, fly speed and mode; View the shading, presets, settings and every layer; More the tools that did not fit, by group. Add placement is a tile menu |
 
 ## Type glyphs
 
@@ -175,6 +175,38 @@ collision alone) is an icon switch beside the badge
 | Focus | 2 pt inset accent outline at the control's radius. The blue document uses dark focus ink against its fill |
 | Radius | Controls, tabs, chips, wells and the focus ring 4; checkboxes 3; popups, menus, combo lists and tooltips 6; scrollbars 5. Panes and full-width list rows square |
 | Floating surfaces | Popups, menus, context menus, combo lists and tooltips: padding 10 × 8 in every window, a 1 pt border and a 6 pt soft shadow below |
+
+## Menus
+
+Every bar dropdown and viewport popover is a rich menu
+(`ui/controls.rs` `rich_menu`, `rich_rows`, `rich_row`; drawn by
+`theme::menu_row`). A row is 44 pt tall (30 without an explainer) and
+reads left to right:
+
+```text
++--------------------------------------------------------------+
+| GROUP LABEL                                                  |
+| [icon]  Title                                   Cmd+D  [✓]   |
+|         One line saying what it does                         |
+| [icon]  Setting                                     (o  )    |
+|         What it changes                                      |
+| [icon]  Option                                  Value ▾      |
++--------------------------------------------------------------+
+```
+
+| Part | Rule |
+|---|---|
+| Icon | 16 pt in a 28 pt column, dim at rest; a type glyph keeps its type's ink |
+| Title and explainer | the title in text ink, one caption line under it in dim ink. A row that cannot be used fades and says why in place of its explainer. A cut title or explainer has the whole text as its tooltip |
+| Right side | the shortcut in faint caption text; a check for a toggle; a switch for a setting (picking it flips the setting and the menu stays open); a value with ▾ for a row that opens a list of its own over the menu |
+| Current | the place or choice in effect has the selected fill and a 2 pt accent rule at its left |
+| Groups | small caps faint labels (`theme::menu_group`) and 1 pt rules (`theme::menu_rule`) |
+| Width | as wide as its widest title and explainer, 240 pt at least and 420 pt at most with the popup padding |
+| Tiles | a short set of things to add is a tile menu (`rich_tiles`, `theme::menu_tile`): 104 × 76 pt tiles, three to a line, the type glyph at 24 pt in its ink over the name; the explainer is the tooltip. **Add placement** is one |
+
+Controls that are not commands (the fly speed bar, Camera's mode
+segments, the snap and nudge steps) sit under a group label of the same
+menu, aligned with the rows' titles.
 
 ## Control states
 

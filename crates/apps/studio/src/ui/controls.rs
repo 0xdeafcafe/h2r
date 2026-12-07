@@ -66,6 +66,9 @@ thread_local! {
     static DRAWN: RefCell<Option<Vec<Drawn>>> = const { RefCell::new(None) };
     static CHIPS: RefCell<Option<Vec<Chip>>> = const { RefCell::new(None) };
     static OVERLAY: RefCell<Option<Vec<OverlayText>>> = const { RefCell::new(None) };
+    /// The width [`next_popup_size`] asked of the next popup, so it opens
+    /// clear of the window's right edge ([`anchor_below`]).
+    static NEXT_POPUP_W: std::cell::Cell<f32> = const { std::cell::Cell::new(0.0) };
     /// The labels [`fit_text`] cut this frame, while recording.
     static CUTS: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
@@ -413,6 +416,13 @@ pub fn segmented_off(
     picked
 }
 
+/// The width a [`segmented`] control of `options` takes: each tab and the
+/// gaps between them.
+pub fn segmented_width(ui: &Ui, options: &[String]) -> f32 {
+    let tabs: f32 = options.iter().map(|o| theme::tab_width(ui, o, None)).sum();
+    tabs + theme::SEGMENT_GAP * options.len().saturating_sub(1) as f32
+}
+
 /// Whether `n` options are a choice: a segmented control of one is not drawn.
 fn has_choice(n: usize) -> bool {
     n > 1
@@ -527,7 +537,8 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
 fn anchor_below(ui: &Ui) {
     let [x, _] = ui.item_rect_min();
     let [_, y] = ui.item_rect_max();
-    let room = ui.io().display_size()[0] - 420.0;
+    let wide = NEXT_POPUP_W.with(|w| w.take()).max(420.0);
+    let room = ui.io().display_size()[0] - wide;
     // SAFETY: sets the next window's position on the UI thread's context.
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowPos(
@@ -541,6 +552,7 @@ fn anchor_below(ui: &Ui) {
 /// Bound the size of the next popup (the one a [`menu`] opens next): at
 /// least `min` and at most `max` wide and tall, scrolling past `max`.
 pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
+    NEXT_POPUP_W.with(|w| w.set(min[0]));
     // SAFETY: sets the next window's constraint on the UI thread's context.
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowSizeConstraints(
@@ -550,6 +562,290 @@ pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
             std::ptr::null_mut(),
         );
     }
+}
+
+/// What a [`MenuItem`] marks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mark {
+    #[default]
+    None,
+    /// The place or choice in effect (the level open, where edits go):
+    /// the selected fill and the accent rule.
+    Current,
+    /// A toggle that is on: a check at the right.
+    Checked,
+    /// A setting: a switch at the right, on or off. Picking it flips the
+    /// setting and keeps the list open.
+    Switch(bool),
+}
+
+/// One command of a rich menu ([`rich_menu`]): an icon, a title, a
+/// one-line explainer of what it does, its shortcut and its mark. `key`
+/// is what a pick answers with; `id` is its stable ID (`title###id`, the
+/// label the probe and headless scripts find it by).
+#[derive(Clone, Debug)]
+pub struct MenuItem<K> {
+    pub key: K,
+    pub id: String,
+    pub icon: &'static str,
+    pub title: String,
+    pub explain: String,
+    pub shortcut: String,
+    pub mark: Mark,
+    /// The icon's colour (a type glyph's); the dim ink when None.
+    pub colour: Option<[f32; 4]>,
+    /// An option's value at the right, with a chevron ("" for none): the
+    /// row opens a list of choices and keeps its menu open.
+    pub value: String,
+    /// Picking it leaves the menu open (it opens a list of its own).
+    pub keep_open: bool,
+    /// Why it is unavailable: the row fades and says this in place of
+    /// its explainer.
+    pub off: Option<String>,
+}
+
+impl<K> MenuItem<K> {
+    pub fn new(key: K, id: impl Into<String>, icon: &'static str, title: impl Into<String>, explain: impl Into<String>) -> Self {
+        Self {
+            key,
+            id: id.into(),
+            icon,
+            title: title.into(),
+            explain: explain.into(),
+            shortcut: String::new(),
+            mark: Mark::None,
+            colour: None,
+            value: String::new(),
+            keep_open: false,
+            off: None,
+        }
+    }
+
+    /// The icon in `colour` (a type glyph's).
+    pub fn colour(mut self, colour: [f32; 4]) -> Self {
+        self.colour = Some(colour);
+        self
+    }
+
+    /// A switch at the right showing `on`.
+    pub fn switch(mut self, on: bool) -> Self {
+        self.mark = Mark::Switch(on);
+        self
+    }
+
+    /// An option showing `value` at the right; it opens a list of its own.
+    pub fn value(mut self, value: impl Into<String>) -> Self {
+        self.value = value.into();
+        self.keep_open = true;
+        self
+    }
+
+    /// Picking it leaves the menu open.
+    pub fn keep_open(mut self) -> Self {
+        self.keep_open = true;
+        self
+    }
+
+    pub fn shortcut(mut self, keys: impl Into<String>) -> Self {
+        self.shortcut = keys.into();
+        self
+    }
+
+    /// Marked as the one in effect when `on`.
+    pub fn current(mut self, on: bool) -> Self {
+        if on {
+            self.mark = Mark::Current;
+        }
+        self
+    }
+
+    /// Checked when `on` (a toggle).
+    pub fn checked(mut self, on: bool) -> Self {
+        if on {
+            self.mark = Mark::Checked;
+        }
+        self
+    }
+
+    /// Unavailable, for `why`, when it is given.
+    pub fn off(mut self, why: Option<impl Into<String>>) -> Self {
+        self.off = why.map(Into::into);
+        self
+    }
+
+    /// What the row's second line says: the reason it is off, else its
+    /// explainer.
+    pub fn line(&self) -> &str {
+        self.off.as_deref().unwrap_or(&self.explain)
+    }
+
+    /// This item as a row of its menu.
+    pub fn row(self) -> MenuRow<K> {
+        MenuRow::Item(self)
+    }
+
+    /// The label the row is drawn under.
+    pub fn label(&self) -> String {
+        format!("{}###{}", self.title, self.id)
+    }
+}
+
+/// A row of a rich menu.
+#[derive(Clone, Debug)]
+pub enum MenuRow<K> {
+    /// A small caps label over the items after it.
+    Group(String),
+    /// A rule between groups.
+    Rule,
+    Item(MenuItem<K>),
+}
+
+impl<K> MenuRow<K> {
+    pub fn group(label: impl Into<String>) -> Self {
+        Self::Group(label.into())
+    }
+}
+
+impl<K> From<MenuItem<K>> for MenuRow<K> {
+    fn from(item: MenuItem<K>) -> Self {
+        Self::Item(item)
+    }
+}
+
+/// A [`menu`] whose list is rich rows (docs/apps/studio/design-standards.md,
+/// "Menus"): each command with its icon, title, explainer, shortcut and
+/// mark. `rows` runs only while the list is open. The key of the row
+/// picked this frame; a pick closes the list.
+pub fn rich_menu<K: Clone>(ui: &Ui, text: &str, id: &str, tip: &str, rows: impl FnOnce() -> Vec<MenuRow<K>>) -> Option<K> {
+    let _popup = menu(ui, text, id, tip)?;
+    rich_rows(ui, &rows(), false)
+}
+
+/// The width a rich list of `rows` takes, popup padding left out: as wide
+/// as its widest title and explainer, at most [`theme::MENU_MAX_W`] with
+/// the padding.
+pub fn rich_width<K>(ui: &Ui, rows: &[MenuRow<K>]) -> f32 {
+    let mut text = 0.0f32;
+    for row in rows {
+        let MenuRow::Item(item) = row else { continue };
+        let trail = theme::menu_row_trail(ui, &trail_text(item), item.mark == Mark::Checked, switch_of(item).is_some());
+        text = text
+            .max(ui.calc_text_size(&item.title)[0] + trail)
+            .max(theme::caption_width(ui, item.line()));
+    }
+    let natural = text + theme::MENU_ICON_COL + 2.0 * theme::MENU_PAD_X;
+    let cap = theme::MENU_MAX_W - 2.0 * theme::POPUP_PADDING[0];
+    natural.max(theme::MENU_MIN_ROW_W).min(cap).ceil()
+}
+
+/// Draw `rows` in the open popup. With `fill`, rows take the popup's whole
+/// width (a list given a fixed width); else the list is [`rich_width`].
+/// The key of the row picked this frame; a pick closes the popup.
+pub fn rich_rows<K: Clone>(ui: &Ui, rows: &[MenuRow<K>], fill: bool) -> Option<K> {
+    let mut width = rich_width(ui, rows);
+    if fill {
+        width = width.max(ui.content_region_avail()[0]);
+    }
+    let spacing = ui.clone_style().item_spacing()[0];
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 1.0]));
+    let mut picked = None;
+    let mut close = false;
+    for row in rows {
+        match row {
+            MenuRow::Group(label) => theme::menu_group(ui, label, width),
+            MenuRow::Rule => theme::menu_rule(ui, width),
+            MenuRow::Item(item) => {
+                if rich_row(ui, item, width) && picked.is_none() {
+                    picked = Some(item.key.clone());
+                    close = !item.keep_open && switch_of(item).is_none();
+                }
+            }
+        }
+    }
+    if close {
+        ui.close_current_popup();
+    }
+    picked
+}
+
+/// One rich row `width` wide at the cursor, for a list drawn row by row
+/// (a row with a drop target or a control after it). Whether it was
+/// picked; it closes nothing.
+pub fn rich_row<K>(ui: &Ui, item: &MenuItem<K>, width: f32) -> bool {
+    let look = theme::MenuRowLook {
+        icon: item.icon,
+        title: &item.title,
+        explain: item.line(),
+        shortcut: &item.shortcut,
+        current: item.mark == Mark::Current,
+        checked: item.mark == Mark::Checked,
+        colour: item.colour,
+        switch: switch_of(item),
+        value: &item.value,
+    };
+    let (clicked, cut) = {
+        let _off = ui.begin_disabled_with_cond(item.off.is_some());
+        theme::menu_row(ui, &item.label(), width, &look)
+    };
+    if cut && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+        ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
+    }
+    clicked && item.off.is_none()
+}
+
+/// A tile menu (docs/apps/studio/design-standards.md, "Menus"): `items` as icon
+/// tiles, `columns` to a line, each its glyph in its ink over its title;
+/// its explainer, or why it is off, is its tooltip. The key of the tile
+/// picked this frame; a pick closes the popup.
+pub fn rich_tiles<K: Clone>(ui: &Ui, items: &[MenuItem<K>], columns: usize) -> Option<K> {
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([theme::MENU_TILE_GAP, theme::MENU_TILE_GAP]));
+    let mut picked = None;
+    for (i, item) in items.iter().enumerate() {
+        if i % columns.max(1) != 0 {
+            ui.same_line();
+        }
+        let colour = item.colour.unwrap_or(theme::DIM);
+        let (clicked, _cut) = {
+            let _off = ui.begin_disabled_with_cond(item.off.is_some());
+            theme::menu_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == Mark::Current)
+        };
+        if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
+            ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
+        }
+        if clicked && item.off.is_none() && picked.is_none() {
+            picked = Some(item.key.clone());
+        }
+    }
+    if picked.is_some() {
+        ui.close_current_popup();
+    }
+    picked
+}
+
+/// A row's switch, when it is a setting.
+fn switch_of<K>(item: &MenuItem<K>) -> Option<bool> {
+    match item.mark {
+        Mark::Switch(on) => Some(on),
+        _ => None,
+    }
+}
+
+/// What a row shows at its right in text: its value, else its shortcut.
+fn trail_text<K>(item: &MenuItem<K>) -> String {
+    if item.value.is_empty() { item.shortcut.clone() } else { format!("{} {CHEVRON}", item.value) }
+}
+
+/// The most a tooltip says, in characters.
+pub const TOOLTIP_MAX: usize = 90;
+
+/// `text` on one line, cut to [`TOOLTIP_MAX`] characters.
+pub fn tooltip(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= TOOLTIP_MAX {
+        return line;
+    }
+    let cut: String = line.chars().take(TOOLTIP_MAX - 1).collect();
+    format!("{}{ELLIPSIS}", cut.trim_end())
 }
 
 /// The width of a [`menu`] labelled `text`, with the spacing after it.

@@ -30,33 +30,41 @@ pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, ac
     }
 }
 
-/// The BSP list: the switch rows (several BSPs), then the area picker.
+/// The BSP list: a rich row per BSP to switch to (several BSPs) and the
+/// switch volume, then the area picker.
 pub(super) fn bsp_list(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
-    let groups = app.bsp_groups();
-    {
-        if groups.len() > 1 {
-            theme::section(ui, "Switch BSP");
-            for group in groups.iter() {
-                if let Some(row) = group.clusters.first().or_else(|| group.instances.first())
-                    && ui.selectable_config(format!("{}###switch-bsp-{:08x}", group.label, group.tag.0))
-                        .selected(app.areas.selected.is_some_and(|target| target.tag == group.tag))
-                        .build()
-                {
-                    actions.push(Action::Area(AreaAction::Select(Some(row.target))));
-                    ui.close_current_popup();
-                }
-            }
-            if app.loaded_halo1().is_none() {
-                if ui.menu_item("Draw BSP switch volume…") {
-                    viewport.arm_volume();
-                    ui.close_current_popup();
-                }
-                ui.set_item_tooltip("Draw the trigger volume, then choose Link BSPs in its Inspector");
-            }
-            ui.separator();
-        }
-        picker(ui, app, "viewport", actions);
+    use super::controls::{self, MenuItem, MenuRow};
+    #[derive(Clone)]
+    enum Pick {
+        Bsp(geometry_edit::Target),
+        Volume,
     }
+    let groups = app.bsp_groups();
+    if groups.len() > 1 {
+        let mut rows: Vec<MenuRow<Pick>> = vec![MenuRow::group("Switch BSP")];
+        for group in groups.iter() {
+            let Some(row) = group.clusters.first().or_else(|| group.instances.first()) else { continue };
+            let explain = format!("{} clusters, {}", group.clusters.len(), faces_label(group.faces()));
+            rows.push(
+                MenuItem::new(Pick::Bsp(row.target), format!("switch-bsp-{:08x}", group.tag.0), theme::icon::MAP, group.label.clone(), explain)
+                    .current(app.areas.selected.is_some_and(|target| target.tag == group.tag))
+                    .row(),
+            );
+        }
+        if app.loaded_halo1().is_none() {
+            rows.push(MenuRow::Rule);
+            rows.push(
+                MenuItem::new(Pick::Volume, "draw-bsp-switch-volume", theme::icon::BOX, "Draw BSP switch volume\u{2026}", "Draw the trigger, then choose Link BSPs in its Inspector")
+                    .row(),
+            );
+        }
+        match controls::rich_rows(ui, &rows, true) {
+            Some(Pick::Bsp(target)) => actions.push(Action::Area(AreaAction::Select(Some(target)))),
+            Some(Pick::Volume) => viewport.arm_volume(),
+            None => {}
+        }
+    }
+    picker(ui, app, "viewport", actions);
 }
 
 pub(super) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<Action>) {

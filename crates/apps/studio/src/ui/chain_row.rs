@@ -2,14 +2,16 @@
 //! Following a link restores its bench, and hovering it offers a peek.
 //! The document strip's level menu also returns to the scenario or Content.
 
-use dear_imgui_rs::{Condition, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::{Condition, Ui, WindowFlags};
 use editor_core::map_groups::MapGroup;
 
 use crate::app::App;
 use crate::app::crumbs::{self, Crumb};
 use crate::app::frame;
 use crate::app::map_cards::MapEntry;
-use super::controls;
+use super::controls::{self, MenuItem};
+use super::map_list::MapListUi;
+use crate::viewport::Gpu;
 use crate::theme;
 
 /// The chain links shown beside the global controls.
@@ -43,15 +45,20 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
         }
         match crumb {
             Crumb::Hidden(hidden) => {
-                if let Some(_p) = controls::menu(ui, controls::ELLIPSIS, "chain-hidden", "Earlier links") {
-                    for &i in hidden {
-                        let name = crumbs::own_name(&links[i], here.as_deref())
-                            .map_or_else(|| frame::display_name(&links[i].address, here.as_deref()), str::to_owned);
-                        let word = crumbs::kind_word(&links[i].address);
-                        if ui.selectable_config(format!("{name}  {word}###chain-hidden-{i}")).build() {
-                            app.frame.chain.restore(Some(i));
-                        }
-                    }
+                let picked = controls::rich_menu(ui, controls::ELLIPSIS, "chain-hidden", "Earlier links", || {
+                    hidden
+                        .iter()
+                        .map(|&i| {
+                            let name = crumbs::own_name(&links[i], here.as_deref())
+                                .map_or_else(|| frame::display_name(&links[i].address, here.as_deref()), str::to_owned);
+                            let word = crumbs::kind_word(&links[i].address);
+                            let (glyph, _) = theme::type_glyph::address(&links[i].address);
+                            MenuItem::new(i, format!("chain-hidden-{i}"), glyph, name, format!("{word} \u{b7} earlier in the chain")).row()
+                        })
+                        .collect()
+                });
+                if let Some(i) = picked {
+                    app.frame.chain.restore(Some(i));
                 }
             }
             Crumb::Link { index: i, kind_word } => {
@@ -72,7 +79,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
                     app.frame.hovered = Some(link.address.clone());
                     let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
                     let peek = frame::peek_text(&p);
-                    ui.set_item_tooltip(if name == full { peek } else { format!("{full} \u{b7} {peek}") });
+                    ui.set_item_tooltip(controls::tooltip(&if name == full { peek } else { format!("{full} \u{b7} {peek}") }));
                 }
                 if *kind_word {
                     ui.same_line_with_spacing(0.0, 4.0);
@@ -87,7 +94,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
 /// The Levels picker's sections, in order: the games' campaigns in play
 /// order (the stems sort that way), their multiplayer maps, then the
 /// shared caches and menu maps of both.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Section {
     Halo2Campaign,
     Halo2Multiplayer,
@@ -116,10 +123,34 @@ impl Section {
             Self::Shared => "Shared / UI",
         }
     }
+
+    /// A level's kind, on its row's second line.
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Halo2Campaign | Self::Halo1Campaign => "Campaign mission",
+            Self::Halo2Multiplayer | Self::Halo1Multiplayer => "Multiplayer",
+            Self::Shared => "Shared cache or menu",
+        }
+    }
+
+    fn tint(self) -> [f32; 4] {
+        theme::level_tint(
+            matches!(self, Self::Halo2Campaign | Self::Halo1Campaign),
+            matches!(self, Self::Halo2Multiplayer | Self::Halo1Multiplayer),
+        )
+    }
+
+    fn icon(self) -> &'static str {
+        match self {
+            Self::Halo2Campaign | Self::Halo1Campaign => theme::icon::MAP,
+            Self::Halo2Multiplayer | Self::Halo1Multiplayer => theme::icon::SWORDS,
+            Self::Shared => theme::icon::LAYERS,
+        }
+    }
 }
 
-/// The picker's width, points.
-const PICKER_WIDTH: f32 = 420.0;
+/// The picker's width, points: four cards and a scrollbar.
+const PICKER_WIDTH: f32 = 4.0 * theme::MAP_CARD_W + 3.0 * theme::MAP_CARD_GAP + 2.0 * theme::POPUP_PADDING[0] + 16.0;
 
 /// Every level of the source under its section. Campaigns sort by stem
 /// (their play order), the rest by title.
@@ -149,80 +180,278 @@ fn level_id(m: &MapEntry<'_>) -> String {
 
 pub(super) const OPEN_LEVEL: &str = "Open level";
 
-/// The document strip's level menu. The list grows to its rows and then scrolls.
-pub(super) fn level_picker(ui: &Ui, app: &mut App) {
-    let h = ui.main_viewport().work_size()[1] * 0.8;
-    controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(200.0)]);
-    if let Some(_menu) = controls::menu(ui, OPEN_LEVEL, "chain-here-menu", "Change level, or stand in Content") {
-        let here = app.loaded_map().map(str::to_owned);
-        here_menu(ui, app, here.as_deref());
+/// The Open level picker's own state: the search and the group shown.
+#[derive(Default)]
+pub struct LevelPicker {
+    query: String,
+    tab: usize,
+}
+
+/// The picker's groups, as its segments name them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    All,
+    Campaign,
+    Multiplayer,
+    Packages,
+    Halo1,
+    Shared,
+}
+
+impl Tab {
+    fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Campaign => "Campaign",
+            Self::Multiplayer => "Multiplayer",
+            Self::Packages => "Packages",
+            Self::Halo1 => "Halo 1",
+            Self::Shared => "Shared / UI",
+        }
+    }
+
+    /// Whether the segment lists the packages under `<data>/maps`.
+    fn packages(self) -> bool {
+        matches!(self, Self::All | Self::Packages)
+    }
+
+    fn holds(self, section: Section) -> bool {
+        match self {
+            Self::All => true,
+            Self::Campaign => section == Section::Halo2Campaign,
+            Self::Multiplayer => section == Section::Halo2Multiplayer,
+            Self::Packages => false,
+            Self::Halo1 => matches!(section, Section::Halo1Campaign | Section::Halo1Multiplayer),
+            Self::Shared => section == Section::Shared,
+        }
     }
 }
 
-/// Content, then every level of the source under its section, with the
-/// title as the text and the file name dimmed.
-fn here_menu(ui: &Ui, app: &mut App, here: Option<&str>) {
-    if ui.menu_item_enabled_selected_no_shortcut("Content###here-repository", here.is_none(), true)
-        && here.is_some()
-    {
-        app.dispatch(crate::app::Action::CloseDoc(crate::app::Doc::Map));
-        app.frame.chain.restore(None);
-    }
-    let mut pick = None;
-    let mut back = false;
-    {
-        let rows = level_rows(app);
-        if rows.is_empty() {
-            ui.separator();
-            ui.text_disabled("Open a disc or a map to stand in a level");
+/// The document strip's level picker: a search, the groups as segments,
+/// then a grid of level cards, each with its picture (or its kind's glyph),
+/// its name, and its file and kind. The list grows to its rows and then
+/// scrolls. Arrows move between cards; Enter in the search opens the first
+/// match.
+pub(super) fn level_picker(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) {
+    let h = ui.main_viewport().work_size()[1] * 0.8;
+    controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(240.0)]);
+    let picked = {
+        let Some(_menu) = controls::menu(ui, OPEN_LEVEL, "chain-here-menu", "Change level, or close it and stand in Content") else {
+            return;
+        };
+        picker_body(ui, app, state, pictures, gpu)
+    };
+    match picked {
+        Some(Pick::Content) => {
+            app.dispatch(crate::app::Action::CloseDoc(crate::app::Doc::Map));
+            app.frame.chain.restore(None);
         }
-        let h1 = app.loaded_halo1();
-        let style = ui.clone_style();
-        let row_h = ui.text_line_height() + style.frame_padding()[1] * 2.0 + 4.0;
-        let width = ui.content_region_avail()[0].max(PICKER_WIDTH - 2.0 * style.window_padding()[0]);
-        let mut last = None;
-        for (section, m) in &rows {
-            if last != Some(*section) {
-                last = Some(*section);
-                theme::section(ui, section.label());
-            }
-            let on = if m.halo1 {
-                h1 == Some(m.stem)
+        // The open level again: back to its scenario.
+        Some(Pick::Back) => {
+            let first = app.scenario_link();
+            app.frame.chain.restore(first);
+        }
+        Some(Pick::Package(key)) => {
+            app.frame.chain.restore(None);
+            app.dispatch(crate::app::Action::OpenPackageEntry(key));
+        }
+        Some(Pick::Level(stem, halo1)) => {
+            app.frame.chain.restore(None);
+            app.dispatch(if halo1 {
+                crate::app::Action::SelectHalo1Map(stem)
             } else {
-                here.is_some_and(|h| h.eq_ignore_ascii_case(m.stem))
-            };
-            let clicked = {
-                let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
-                ui.selectable_config(format!("{}###{}", m.label, level_id(m)))
-                    .selected(on)
-                    .size([width, row_h])
-                    .build()
-            };
-            // The file name, dimmed, at the row's right edge.
-            let file = format!("{}.map", m.stem);
-            let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-            let w = ui.calc_text_size(&file)[0];
-            let y = min[1] + (max[1] - min[1] - ui.text_line_height()) * 0.5;
-            ui.get_window_draw_list().add_text([max[0] - w - style.frame_padding()[0], y], theme::DIM, &file);
-            if clicked && !on {
-                pick = Some((m.stem.to_owned(), m.halo1));
-            } else if clicked {
-                // The open level again: back to its scenario.
-                back = true;
-            }
+                crate::app::Action::SelectMap(stem)
+            });
+        }
+        None => {}
+    }
+}
+
+/// What the picker asks for.
+#[derive(Clone)]
+enum Pick {
+    Content,
+    Back,
+    Level(String, bool),
+    /// A package under `<data>/maps`, by its key.
+    Package(String),
+}
+
+/// The picker's search, segments and cards in the open popup.
+fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) -> Option<Pick> {
+    let here = app.loaded_map().map(str::to_owned);
+    let h1 = app.loaded_halo1();
+    let rows = level_rows(app);
+    let mut pick = None;
+    // The top row: the search, the groups, and Close level at the right.
+    let full = ui.content_region_avail()[0];
+    if ui.is_window_appearing() {
+        ui.set_keyboard_focus_here();
+    }
+    theme::search(ui, "here-search", "Search levels", &mut state.query, 220.0);
+    let entered = ui.is_item_deactivated() && ui.is_key_pressed(dear_imgui_rs::Key::Enter);
+    let packages = app.packages();
+    let tabs: Vec<Tab> = [Tab::All, Tab::Campaign, Tab::Multiplayer, Tab::Packages, Tab::Halo1, Tab::Shared]
+        .into_iter()
+        .filter(|t| {
+            *t == Tab::All || rows.iter().any(|(s, _)| t.holds(*s)) || (*t == Tab::Packages && !packages.is_empty())
+        })
+        .collect();
+    state.tab = state.tab.min(tabs.len().saturating_sub(1));
+    if tabs.len() > 2 {
+        ui.same_line();
+        let labels: Vec<&str> = tabs.iter().map(|t| t.label()).collect();
+        if let Some(i) = controls::segmented(ui, &labels, "here-tabs", state.tab) {
+            state.tab = i;
         }
     }
-    if back {
-        let first = app.scenario_link();
-        app.frame.chain.restore(first);
+    let tab = tabs.get(state.tab).copied().unwrap_or(Tab::All);
+    if here.is_some() || h1.is_some() {
+        let close = "Close level";
+        ui.same_line_with_pos(full - controls::button_width(ui, close) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
+        if controls::ghost(ui, close, "here-repository") {
+            pick = Some(Pick::Content);
+        }
+        ui.set_item_tooltip("Close the level and work on tags and packages in Content");
     }
-    if let Some((stem, halo1)) = pick {
-        app.frame.chain.restore(None);
-        app.dispatch(if halo1 {
-            crate::app::Action::SelectHalo1Map(stem)
+    if rows.is_empty() && packages.is_empty() {
+        ui.dummy([0.0, 8.0]);
+        theme::empty_state(ui, theme::icon::DISC, "No levels yet", "Open a disc or a map to stand in a level");
+        if pick.is_some() {
+            ui.close_current_popup();
+        }
+        return pick;
+    }
+    let query = state.query.trim().to_lowercase();
+    let shown: Vec<_> = rows
+        .iter()
+        .filter(|(s, m)| {
+            tab.holds(*s)
+                && (query.is_empty() || m.label.to_lowercase().contains(&query) || m.stem.to_lowercase().contains(&query))
+        })
+        .collect();
+    let shown_packages: Vec<_> = packages
+        .iter()
+        .filter(|p| {
+            tab.packages()
+                && (query.is_empty()
+                    || p.label().to_lowercase().contains(&query)
+                    || p.map.to_lowercase().contains(&query)
+                    || p.dir.to_lowercase().contains(&query))
+        })
+        .collect();
+    if shown.is_empty() && shown_packages.is_empty() {
+        ui.dummy([0.0, 8.0]);
+        theme::empty_state(ui, theme::icon::SEARCH, "No level matches", "Try another name or file name");
+    }
+    let width = ui.content_region_avail()[0];
+    let columns = (((width + theme::MAP_CARD_GAP) / (theme::MAP_CARD_W + theme::MAP_CARD_GAP)).floor() as usize).max(1);
+    let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([theme::MAP_CARD_GAP, theme::MAP_CARD_GAP]));
+    let mut last = None;
+    let mut column = 0;
+    for (section, m) in &shown {
+        // In All, each group under its small caps label.
+        if tab == Tab::All && last != Some(*section) {
+            last = Some(*section);
+            column = 0;
+            theme::menu_group(ui, section.label(), width);
+        }
+        if column > 0 {
+            ui.same_line();
+        }
+        column = (column + 1) % columns;
+        let on = if m.halo1 {
+            h1 == Some(m.stem)
         } else {
-            crate::app::Action::SelectMap(stem)
+            here.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(m.stem))
+        };
+        let id = level_id(m);
+        let picture = m.card.and_then(|c| c.picture.as_ref()).and_then(|pic| {
+            let texture = pictures.picture(gpu, &format!("level-picker-{id}"), pic)?;
+            Some((texture, crop(pic.width, pic.height)))
         });
+        let line = format!("{}.map \u{b7} {}", m.stem, section.kind());
+        let look = theme::MapCardLook {
+            picture: picture.map(|(t, (uv0, uv1))| (t, uv0, uv1)),
+            glyph: (section.icon(), section.tint()),
+            title: m.label,
+            line: &line,
+            current: on,
+        };
+        if theme::map_card(ui, &format!("{}###{id}", m.label), &look) {
+            pick = Some(if on { Pick::Back } else { Pick::Level(m.stem.to_owned(), m.halo1) });
+        }
+        if let Some(card) = m.card
+            && !card.description.is_empty()
+        {
+            ui.set_item_tooltip(controls::tooltip(&card.description));
+        }
+    }
+    // Packages last, under their own label in All.
+    let opened = app.opened_package();
+    for (i, p) in shown_packages.iter().enumerate() {
+        if i == 0 && tab == Tab::All {
+            theme::menu_group(ui, "Packages", width);
+            column = 0;
+        }
+        if column > 0 {
+            ui.same_line();
+        }
+        column = (column + 1) % columns;
+        let key = p.key();
+        let on = opened == Some(key.as_str());
+        let id = format!("here-package-{key}");
+        let picture = app.package_picture(&p.dir).and_then(|pic| {
+            let texture = pictures.picture(gpu, &format!("level-picker-{id}"), pic)?;
+            Some((texture, crop(pic.width, pic.height)))
+        });
+        let kind = if p.halo1.is_some() {
+            "Converted Halo 1 map"
+        } else if p.derived {
+            "New map"
+        } else {
+            "Edit of a disc map"
+        };
+        let line = format!("{}.map \u{b7} {kind}", p.map);
+        let label = p.label();
+        let look = theme::MapCardLook {
+            picture: picture.map(|(t, (uv0, uv1))| (t, uv0, uv1)),
+            glyph: (theme::icon::PACKAGE, theme::level_tint(false, false)),
+            title: &label,
+            line: &line,
+            current: on,
+        };
+        if theme::map_card(ui, &format!("{label}###{id}"), &look) {
+            pick = Some(Pick::Package(key));
+        }
+        if let Some(description) = p.description.as_deref().filter(|d| !d.is_empty()) {
+            ui.set_item_tooltip(controls::tooltip(description));
+        }
+    }
+    if entered && pick.is_none() {
+        if let Some((_, m)) = shown.first() {
+            pick = Some(Pick::Level(m.stem.to_owned(), m.halo1));
+        } else if let Some(p) = shown_packages.first() {
+            pick = Some(Pick::Package(p.key()));
+        }
+    }
+    if pick.is_some() {
+        ui.close_current_popup();
+    }
+    pick
+}
+
+/// The UVs that crop a `w` by `h` picture to the card's thumbnail,
+/// centred.
+fn crop(w: u32, h: u32) -> ([f32; 2], [f32; 2]) {
+    let want = (theme::MAP_CARD_W - 8.0) / (theme::MAP_CARD_THUMB_H - 4.0);
+    let have = w.max(1) as f32 / h.max(1) as f32;
+    if have > want {
+        let keep = want / have;
+        ([(1.0 - keep) * 0.5, 0.0], [(1.0 + keep) * 0.5, 1.0])
+    } else {
+        let keep = have / want;
+        ([0.0, (1.0 - keep) * 0.5], [1.0, (1.0 + keep) * 0.5])
     }
 }
 

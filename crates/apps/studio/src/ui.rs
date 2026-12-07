@@ -249,6 +249,8 @@ pub struct Studio {
     pub chat: chat::ChatUi,
     /// The map grid's pictures.
     pub map_list: map_list::MapListUi,
+    /// The Open level picker's search and group.
+    level_picker: chain_row::LevelPicker,
     image_editor: image_gen::Editor,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
@@ -426,6 +428,7 @@ impl Studio {
             review: review::ReviewUi::default(),
             chat: chat::ChatUi::default(),
             map_list: map_list::MapListUi::default(),
+            level_picker: Default::default(),
             image_editor: Default::default(),
             sound: sound::SoundUi::new(),
             music: music::MusicUi::default(),
@@ -533,7 +536,7 @@ impl Studio {
         }
         let bar_span = span("ui.bar");
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions);
-        let tabs_height = document_tabs::draw(ui, app, bar::height(), &mut actions);
+        let tabs_height = document_tabs::draw(ui, app, bar::height(), &mut actions, &mut self.level_picker, &mut self.map_list, gpu);
         if !app.frame.home {
             chain_row::peek_card(ui, app);
         }
@@ -1508,13 +1511,19 @@ impl Studio {
         }
     }
 
-    /// The Find placements list, once opened.
+    /// The Find placements list, once opened: in the rich menus' popup
+    /// look, under a group label, the placement tree at a fixed size.
     fn placement_popup(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, r: frame::Rect) {
-        if let Some(_popup) = ui.begin_popup("viewport-placements") {
+        let popup = {
+            let _style = theme::popup_style(ui);
+            ui.begin_popup("viewport-placements")
+        };
+        if let Some(_popup) = popup {
             if ui.is_key_pressed(Key::Escape) {
                 ui.close_current_popup();
             } else {
                 let size = [(r.size[0] - 24.0).clamp(240.0, 440.0), (r.size[1] * 0.65).max(130.0)];
+                theme::menu_group(ui, "Find placements", size[0]);
                 theme::fixed_pane(ui, "viewport-placement-picker", size, || {
                     self.placement_picker(ui, app, actions, false);
                 });
@@ -1562,7 +1571,11 @@ impl Studio {
                         ui.open_popup("viewport-bsps-narrow");
                     }
                     self.placement_popup(ui, app, actions, r);
-                    if let Some(_popup) = ui.begin_popup("viewport-bsps-narrow") {
+                    let bsps = {
+                        let _style = theme::popup_style(ui);
+                        ui.begin_popup("viewport-bsps-narrow")
+                    };
+                    if let Some(_popup) = bsps {
                         areas::bsp_list(ui, app, &mut self.viewport, actions);
                     }
                 }

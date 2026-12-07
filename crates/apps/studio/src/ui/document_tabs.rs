@@ -41,7 +41,15 @@ fn visible(widths: &[f32], front: usize, room: f32) -> Range<usize> {
 }
 
 /// Draw the homes, the tabs and the level menu. An empty Home has no strip.
-pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) -> f32 {
+pub(super) fn draw(
+    ui: &Ui,
+    app: &mut App,
+    top: f32,
+    actions: &mut Vec<Action>,
+    picker: &mut chain_row::LevelPicker,
+    pictures: &mut super::map_list::MapListUi,
+    gpu: &mut crate::viewport::Gpu<'_>,
+) -> f32 {
     if app.frame.home && app.tabs().is_empty() {
         return 0.0;
     }
@@ -221,20 +229,27 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 ui.same_line();
             }
             first = false;
-            if let Some(_menu) =
-                controls::menu(ui, "Documents", "document-overflow", "All open documents")
-            {
-                for tab in docs {
-                    let doc = tab.doc;
-                    let label = format!("{}###{doc:?}", doc_label(doc));
-                    if ui
-                        .selectable_config(label)
-                        .selected(Some(doc) == front)
-                        .build()
-                    {
-                        actions.push(Action::FocusDoc(doc));
-                    }
-                }
+            let picked = controls::rich_menu(ui, "Documents", "document-overflow", "All open documents", || {
+                docs.iter()
+                    .zip(&marks)
+                    .map(|(tab, (glyph, chip))| {
+                        let doc = tab.doc;
+                        let what = match *chip {
+                            Some("This map") => "Edits apply to this map only".to_owned(),
+                            Some("Map") => "The scenario, what it places and its tags".to_owned(),
+                            Some(_) => "Edits apply to every map that uses this tag".to_owned(),
+                            None => app.doc_title(doc),
+                        };
+                        let explain = if app.doc_dirty(doc) { format!("Unsaved \u{b7} {what}") } else { what };
+                        let icon = (*glyph).map_or(theme::icon::FILE, |(shape, _)| shape);
+                        controls::MenuItem::new(doc, format!("{doc:?}"), icon, doc_label(doc), explain)
+                            .current(Some(doc) == front)
+                            .row()
+                    })
+                    .collect()
+            });
+            if let Some(doc) = picked {
+                actions.push(Action::FocusDoc(doc));
             }
         }
         if let Some(doc) = pin {
@@ -249,7 +264,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
         if !first {
             ui.same_line();
         }
-        chain_row::level_picker(ui, app);
+        chain_row::level_picker(ui, app, picker, pictures, gpu);
     });
     height
 }
