@@ -1593,6 +1593,7 @@ impl Studio {
                 if engine_picture {
                     play.level_game(ui, app, gpu, viewport, &mut self.hint);
                     tool_options::footer(ui, app, &self.fonts, r);
+                    theme::settle_cursor(ui);
                     return;
                 }
                 if map_visible {
@@ -1609,8 +1610,14 @@ impl Studio {
                         }));
                     }
                 } else {
+                    // A ready panel with no level on show (a source open,
+                    // no level picked) draws nothing under the strip.
                     states::panel(ui, app, Panel::Viewport);
                 }
+                // The cursor set under the strip must end on an item, or
+                // Dear ImGui refuses the window at its end ("Code uses
+                // SetCursorPos() to extend window/parent boundaries").
+                theme::settle_cursor(ui);
             });
         padding.pop();
     }

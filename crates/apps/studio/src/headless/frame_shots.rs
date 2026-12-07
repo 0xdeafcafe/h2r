@@ -984,3 +984,77 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     assert!(!app.tabs().iter().any(|t| t.doc == weap), "the kit took the weapon's preview tab");
     shot(&mut h, &mut app, &dir, "0j-level-tag-preview-replaced");
 }
+
+/// The World through a level's life: a source open with no level picked
+/// (the panel ready, nothing on show), a level open, a second level's
+/// open in flight (the viewport waits on it under the strip) and that
+/// open landed. Every frame ends the World's window on an item: a cursor
+/// set under the strip with nothing after it makes Dear ImGui abort at
+/// the window's end ("Code uses SetCursorPos()/SetCursorScreenPos() to
+/// extend window/parent boundaries").
+#[test]
+fn the_world_draws_through_a_load_in_flight() {
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1440.0, 900.0], 1.0) else {
+        return;
+    };
+    let t = crate::play::testing::Temp::new("world-load-in-flight");
+    t.map("alpha");
+    t.map("beta");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.loads.background = true;
+    app.dispatch(Action::OpenSource(t.0.clone()));
+    h.frames(&mut app, 3).unwrap();
+    assert!(!app.session.is_open(), "no level picked yet");
+
+    app.dispatch(Action::SelectMap("alpha".into()));
+    h.frames(&mut app, 2).unwrap();
+    app.wait_loads();
+    h.frames(&mut app, 3).unwrap();
+    assert!(app.session.is_open(), "alpha is open");
+    assert!(rect(&h, "viewport").is_some(), "the World draws the level");
+
+    app.dispatch(Action::SelectMap("beta".into()));
+    assert!(app.loading().is_some(), "beta's open is in flight");
+    h.frames(&mut app, 3).unwrap();
+    assert!(rect(&h, "viewport").is_some(), "the World draws while beta loads");
+    app.wait_loads();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.loaded_map(), Some("beta"));
+    drop(turn);
+}
+
+/// [`crate::theme::settle_cursor`] ends a window whose last call set the
+/// cursor past its content on a zero-size item, and adds nothing after an
+/// item.
+#[test]
+fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
+    use dear_imgui_rs::{Condition, WindowFlags};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else {
+        return;
+    };
+    let mut seen = Vec::new();
+    for _ in 0..2 {
+        h.draw(|ui| {
+            ui.window("Settle###settle")
+                .size([240.0, 200.0], Condition::Always)
+                .position([20.0, 20.0], Condition::Always)
+                .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SAVED_SETTINGS)
+                .build(|| {
+                    ui.button("Strip");
+                    ui.set_cursor_pos([0.0, 120.0]);
+                    let set = crate::theme::cursor_set_last(ui);
+                    crate::theme::settle_cursor(ui);
+                    seen.push((set, crate::theme::cursor_set_last(ui)));
+                    let before = ui.cursor_pos();
+                    crate::theme::settle_cursor(ui);
+                    assert_eq!(ui.cursor_pos(), before, "after an item it adds nothing");
+                });
+        })
+        .unwrap();
+    }
+    assert_eq!(seen, [(true, false), (true, false)]);
+    drop(turn);
+}

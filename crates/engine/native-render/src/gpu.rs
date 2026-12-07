@@ -1856,6 +1856,9 @@ impl GpuWorld {
                 pass.set_pipeline(&it.pipeline);
                 pass.set_bind_group(0, &it.uniforms, it.offset.as_slice());
                 pass.set_bind_group(1, &it.textures, &[]);
+                if let Some(march) = &it.march {
+                    pass.set_bind_group(shaders::psh::ssr::GROUP, march, &[]);
+                }
                 pass.set_blend_constant(it.blend);
                 pass.draw_indexed(it.first..it.first + it.count, 0, 0..1);
             }
