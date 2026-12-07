@@ -27,7 +27,7 @@ maps, and Studio never ends it or loads another map into it. The other choice in
 `play::playtest::decide` supplies the bar, Game menu and socket API.
 
 Nothing here starts on its own: opening a map or changing tabs starts no game, and
-the World draws the map with Studio's own render ([game-view.md](game-view.md), "Held until Full").
+the World draws the map with Studio's own render ([game-view.md](game-view.md), "Play and the warm game").
 
 `game.start` ([agent-api.md](agent-api/agent-api.md)) and a launching F5 are the same
 start (`Play::start_own`): the game runs with `--editor`, no window of its

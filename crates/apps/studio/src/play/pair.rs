@@ -245,10 +245,13 @@ pub enum Request {
     Apply(super::Apply),
     Play,
     PlayAnswer(super::playtest::Prompt, String),
+    /// Stop: back to the map; the own game stays loaded, paused
+    /// (`play::warm`).
     Stop,
+    /// `game.stop`: end the own game now, kept or not.
+    EndGame,
     /// `game.start`: the own game, in editor mode, on the open map.
     StartOwn,
-    StartPreview,
     StartWalkthrough,
     StartOwnVariant(String),
     /// Preview the built package map in Studio's own game.
@@ -308,7 +311,7 @@ impl Request {
                 Some("a playtest is already in progress")
             }
             Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a map first"),
-            Self::StartOwn | Self::StartPreview | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge if !link.can_play => {
+            Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge if !link.can_play => {
                 Some("open a map first, and wait for the game link and any playtest to finish")
             }
             Self::ForgePropose(_) | Self::ForgeProposeBatch(_) | Self::ForgeThings
@@ -319,7 +322,7 @@ impl Request {
             Self::PreviewRules { .. } if link.own.is_none() && !link.can_play => {
                 Self::StartOwn.refusal(link)
             }
-            Self::Stop if !link.can_stop => Some("the editor has no game of its own to stop"),
+            Self::Stop | Self::EndGame if !link.can_stop => Some("the editor has no game of its own to stop"),
             Self::Vr(_) if !link.paired => Some("pair with a game first"),
             // The key map is a file: it is edited with no game. Listening for a press needs the pad.
             Self::VrEditor(super::vr_editor::EditorOp::Keys(
@@ -368,16 +371,15 @@ pub struct Bridge {
     pub published: Option<Value>,
     /// The same game-link state the bar and Game panel read.
     pub link: Option<Arc<LinkView>>,
-    /// The level Studio last started its own game for because the World
-    /// was on Live with no game (`App::world_live_wanted`): asked for once
-    /// per level, not every frame.
-    pub auto_live: Option<String>,
-    /// The next editor-mode launch boots held (`--editor-hold`): set by
-    /// `App::world_live_wanted` for the game it starts, taken by the launch.
+    /// Where Studio's own game is around Play (`play::warm`): `play.state`.
+    pub play_state: super::warm::PlayState,
+    /// Stop keeps the game loaded and paused for the next Play
+    /// ("Keep the game loaded after Stop", on by default).
+    pub keep_game_loaded: bool,
+    /// The next editor-mode launch boots held (`--editor-hold`): set by a
+    /// test, taken by the launch.
     pub hold_next: bool,
-    /// The own game booted held and has not been released: it shows the open
-    /// level frozen until the World's Full projection runs it
-    /// (`App::world_release`).
+    /// The own game booted held and has not been released.
     pub held: bool,
     pub walkthrough: bool,
     /// Why the own game did not start, or stopped before it paired; the
@@ -455,7 +457,8 @@ impl Default for Bridge {
             requests: Vec::new(),
             published: None,
             link: None,
-            auto_live: None,
+            play_state: Default::default(),
+            keep_game_loaded: true,
             hold_next: false,
             held: false,
             walkthrough: false,
