@@ -441,6 +441,7 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
             aim: b.unit_field(crate::UnitPart::DESIRED_AIM),
             crouch: b.unit_field(crate::UnitPart::FLAGS) & CROUCH_REQUEST != 0,
             jump: b.unit_field(crate::UnitPart::CONTROL_FLAGS) & JUMP_REQUEST != 0,
+            ai: !b.unit_field(crate::UnitPart::ACTOR).is_none(),
         })
     }
     fn with_structure(&mut self, f: &mut dyn FnMut(&crate::steps::StructureView<'_>)) -> bool {
