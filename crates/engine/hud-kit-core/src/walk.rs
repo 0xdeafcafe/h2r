@@ -27,6 +27,10 @@
 //! | [`shown`] | `0x0013a532` |
 //! | [`definitions`] | `0x001394b9` |
 //!
+//! One step is ours, with no guest counterpart: [`digit_sprite`], the
+//! sprite of a digit widget (`tags::hud_digit`), which [`bitmap_widget`]
+//! takes in place of the sequence's first sprite.
+//!
 //! Guest-free: the caller reads the record, the definition and the
 //! bitmap tag (`scene_extract::hud`) and applies the writes a draw lists.
 
@@ -73,6 +77,9 @@ pub enum Refusal {
     Anchor,
     /// The widget's effects read an input the callback computes by a call.
     Effect,
+    /// A digit widget ([`digit_sprite`]) whose sequence has no sprite for
+    /// the digit it draws.
+    Digit,
 }
 
 impl Refusal {
@@ -83,6 +90,7 @@ impl Refusal {
             Refusal::Emblem => "emblem",
             Refusal::Anchor => "anchor",
             Refusal::Effect => "effect",
+            Refusal::Digit => "digit",
         }
     }
 }
@@ -408,6 +416,24 @@ pub fn sprite(bitmap: &dyn Bitmap, sequence: i32, second: bool) -> Result<Option
     Ok(Some(Sprite { image, width: i32::from(size.width), height: i32::from(size.height), bounds }))
 }
 
+/// Ours, not the guest's: the sprite of a digit widget (`tags::hud_digit`,
+/// docs/engine/native-render/ui/native-hud-overlay.md, "Digit widgets"),
+/// whose special type is `special` and whose first input is `value`.
+/// `Ok(None)`: not a digit widget. `Ok(Some(None))`: a digit widget that
+/// draws nothing at this value. Otherwise sprite `d` of `sequence` for the
+/// digit `d`, with its image's size.
+pub fn digit_sprite(bitmap: &dyn Bitmap, sequence: i32, special: u16, value: f32) -> Result<Option<Option<Sprite>>, Refusal> {
+    let Some((place, pad)) = tags::hud_digit::parse(special) else { return Ok(None) };
+    let Some(digit) = tags::hud_digit::digit(value, place, pad) else { return Ok(Some(None)) };
+    let s = bitmap.sequence(sequence).ok_or(Refusal::Digit)?;
+    if s.sprite_count <= i32::from(digit) {
+        return Err(Refusal::Digit);
+    }
+    let record = bitmap.sprite(sequence, i32::from(digit)).ok_or(Refusal::Read)?;
+    let size = bitmap.image(i32::from(record.image)).ok_or(Refusal::Read)?;
+    Ok(Some(Some(Sprite { image: i32::from(record.image), width: i32::from(size.width), height: i32::from(size.height), bounds: record.bounds })))
+}
+
 /// The basis a widget is laid out on: its point and the two axes its art
 /// spans. The widget's effects (`0x0022bcaf`) change it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -568,9 +594,13 @@ pub fn bitmap_widget(
     let sequence = i32::from(w[0x30 + mode] as i8);
     let sprite = match art.sprite {
         Some(given) => given,
-        None => match sprite(bitmap, sequence, art.user_state)? {
-            Some(picked) => picked,
-            None => return Ok(None),
+        None => match digit_sprite(bitmap, sequence, u16_at(w, 0x60), inputs[0])? {
+            Some(Some(digit)) => digit,
+            Some(None) => return Ok(None),
+            None => match sprite(bitmap, sequence, art.user_state)? {
+                Some(picked) => picked,
+                None => return Ok(None),
+            },
         },
     };
     let point = anchor_point(anchor, screen, aim)?;

@@ -81,14 +81,27 @@ pub const FINE_STEPS_ACROSS: f32 = 28.0;
 /// cloud reads as a flat card rather than a volume.
 pub const STEP_OD: f32 = 0.5;
 
-/// Passes a frame records: march, resolve, shafts, composite.
-pub const PASSES: u64 = 4;
+/// Passes a frame records: march, resolve, shaft source, shafts, composite;
+/// the two shaft passes are left out where Dynamic's froxel grid drew the
+/// view ([`SHAFT_PASSES`]).
+pub const PASSES: u64 = 5;
+/// The shaft passes of [`PASSES`].
+pub const SHAFT_PASSES: u64 = 2;
+
+/// The march target's size for a history of `march` texels: one texel of
+/// each 2x2 a frame (`clouds.wgsl`'s `march_phase`).
+pub fn sparse_size(march: (u32, u32)) -> (u32, u32) {
+    (march.0.max(1).div_ceil(2), march.1.max(1).div_ceil(2))
+}
 /// Passes the noise is made with, once: shape, detail, weather, and the
 /// shape's and the detail's mip levels.
 pub const NOISE_PASSES: u64 = 5;
 
-/// The current march's share of a resolved texel; the rest is history.
-pub const HISTORY_WEIGHT: f32 = 0.12;
+/// The current march's share of a resolved texel marched this frame (one
+/// of each 2x2 a frame, `clouds.wgsl`'s `march_phase`); the others take
+/// the march upsampled at a quarter of it. The rest is history. Over the
+/// four frames a texel waits for its march, about 0.88 a frame.
+pub const HISTORY_WEIGHT: f32 = 0.4;
 
 const NOISE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const CLOUD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -1886,6 +1899,8 @@ pub struct Clouds {
     pair: wgpu::BindGroupLayout,
     march: wgpu::RenderPipeline,
     resolve: wgpu::RenderPipeline,
+    /// The shafts' source into the march's colour (`fs_shaft_source`).
+    shaft_source: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
     /// One band of the cloud shadow map ([`crate::cloud_shadow`]).
@@ -2178,6 +2193,7 @@ impl Clouds {
         Self {
             march: pipe("Clouds march", &march_layout, "fs_march", &[plain(CLOUD_FORMAT), plain(FRONT_FORMAT)]),
             resolve: pipe("Clouds resolve", &pair_layout, "fs_resolve", &[plain(CLOUD_FORMAT)]),
+            shaft_source: pipe("Clouds shaft source", &pair_layout, "fs_shaft_source", &[plain(CLOUD_FORMAT)]),
             shafts: pipe("Clouds shafts", &pair_layout, "fs_shafts", &[plain(SHAFT_FORMAT)]),
             composite: pipe(
                 "Clouds composite",
@@ -2277,9 +2293,11 @@ impl Clouds {
     pub(crate) fn bytes(&self) -> u64 {
         use crate::target_stats::texture_bytes;
         let sized = self.sized.as_ref().map_or(0, |s| {
-            3 * texture_bytes(CLOUD_FORMAT, s.march, 1, 1)
-                + texture_bytes(FRONT_FORMAT, s.march, 1, 1)
-                + texture_bytes(SHAFT_FORMAT, s.march, 1, 1)
+            let sparse = sparse_size(s.march);
+            2 * texture_bytes(CLOUD_FORMAT, s.march, 1, 1)
+                + texture_bytes(CLOUD_FORMAT, sparse, 1, 1)
+                + texture_bytes(FRONT_FORMAT, sparse, 1, 1)
+                + texture_bytes(SHAFT_FORMAT, sparse, 1, 1)
         });
         sized + self.sky.as_ref().map_or(0, SkyCube::bytes) + self.paint.as_ref().map_or(0, PaintCube::bytes)
     }
@@ -2299,6 +2317,9 @@ impl Clouds {
         if self.sized.as_ref().is_none_or(|s| s.scene != scene || s.scale != scale) {
             let march = march_size(scene, scale);
             let at = (march.0, march.1, 1);
+            // The march, its front and the shafts: a quarter of the history.
+            let sparse = sparse_size(march);
+            let quarter = (sparse.0, sparse.1, 1);
             let d2 = wgpu::TextureDimension::D2;
             let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let view = |t: wgpu::Texture| t.create_view(&Default::default());
@@ -2306,9 +2327,9 @@ impl Clouds {
                 scene,
                 scale,
                 march,
-                colour: view(texture(device, "clouds march", at, d2, CLOUD_FORMAT, usage)),
-                front: view(texture(device, "clouds front", at, d2, FRONT_FORMAT, usage)),
-                shafts: view(texture(device, "clouds shafts", at, d2, SHAFT_FORMAT, usage)),
+                colour: view(texture(device, "clouds march", quarter, d2, CLOUD_FORMAT, usage)),
+                front: view(texture(device, "clouds front", quarter, d2, FRONT_FORMAT, usage)),
+                shafts: view(texture(device, "clouds shafts", quarter, d2, SHAFT_FORMAT, usage)),
                 history: [
                     view(texture(device, "clouds history", at, d2, CLOUD_FORMAT, usage)),
                     view(texture(device, "clouds history", at, d2, CLOUD_FORMAT, usage)),
@@ -2500,7 +2521,30 @@ impl Clouds {
             pass.set_bind_group(1, group, &[]);
             pass.draw(0..3, 0..1);
         }
-        {
+        // Where the froxel grid drew the view its sun term is the shafts
+        // (the composite reads none); else the screen shafts.
+        let screen_shafts = params.blend[3] < 0.5;
+        if screen_shafts {
+            // The shafts' source into the march's colour, which the resolve
+            // has read: under the composite's pair, which binds the new
+            // history as `tex_a` and not the colour.
+            let group = composite_group;
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Clouds shaft source"),
+                color_attachments: &[attach(&sized.colour, clear)],
+                depth_stencil_attachment: None,
+                timestamp_writes: gfx::timing::pass_stamps("Clouds shaft source").render(),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(&self.shaft_source);
+            pass.set_bind_group(0, &inputs, &[]);
+            pass.set_bind_group(1, group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        if screen_shafts {
+            // The shafts' pair binds the source (the march's colour) as
+            // `shaft_tex`.
             let group = shafts_group;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds shafts"),
@@ -2533,7 +2577,7 @@ impl Clouds {
         }
         sized.prev = Some(camera.view_projection());
         sized.next = last;
-        passes += PASSES;
+        passes += if screen_shafts { PASSES } else { PASSES - SHAFT_PASSES };
         // Under Dynamic, a band of the cloud shadow map with the same layer
         // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Haze and
         // shafts"): read next frame by the arm's sun, the surfels and the

@@ -5,6 +5,7 @@
 //! ships and no trajectory is committed.
 
 pub mod biped;
+pub mod moves;
 pub mod rig;
 pub mod tags;
 pub mod world;

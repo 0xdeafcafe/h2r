@@ -61,6 +61,9 @@ pub mod object;
 pub mod shader;
 pub mod scope_zoom;
 pub mod weapon_hud;
+/// The digit widget: a HUD bitmap widget drawing one decimal digit of its
+/// first input as a sprite; see `docs/engine/native-render/ui/native-hud-overlay.md`.
+pub mod hud_digit;
 
 /// Marks converted variable-speed H1 projectiles in the numerically
 /// zero guidance scalar at +0x198 (H2 tests it against zero at 0xf88df).

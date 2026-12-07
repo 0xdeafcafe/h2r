@@ -78,8 +78,9 @@ fn h3_dynamic_lights(world: vec3<f32>, n: vec3<f32>, geo: vec3<f32>) -> vec3<f32
 }
 
 // The cascades' lit fraction at `world` (the fragment `p`'s), offset along
-// the geometric normal `geo`: `xps_sun_lit` with the world position the
-// pass interpolates instead of one rebuilt from the view's rows.
+// the geometric normal `geo`: `xps_sun_lit`'s soft lookup with the world
+// position the pass interpolates instead of one rebuilt from the view's
+// rows.
 fn h3_cascade_lit(p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>) -> f32 {
     let w = 1.0 / p.w;
     var k = 0;
@@ -93,15 +94,10 @@ fn h3_cascade_lit(p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>) -> f32 {
         unit = geo / nl;
         if (dot(unit, l) < 0.0) { unit = -unit; }
     }
-    let q = vec4<f32>(world + unit * (1.5 * xps_sun.info[k].x), 1.0);
-    let x = dot(xps_sun.cascade[4 * k], q);
-    let y = dot(xps_sun.cascade[4 * k + 1], q);
-    let z = dot(xps_sun.cascade[4 * k + 2], q);
-    let uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
-    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
-        return 1.0;
-    }
-    return textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv, k, clamp(z - xps_sun.info[k].y, 0.0, 1.0));
+    // The soft shadow of Halo 2's lookup (`xps_sun_cascade`), 1.5 texels
+    // off the surface and at least a texel wide.
+    let lit = xps_sun_cascade(k, world, unit, xps_sun_turn(p.xy), 1.5, 1.0, 0.0);
+    return select(lit, 1.0, lit < 0.0);
 }
 
 // `d` turned by the rotation taking unit `a` to unit `b` (`h3::day::turn`):

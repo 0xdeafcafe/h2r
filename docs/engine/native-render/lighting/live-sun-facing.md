@@ -1,6 +1,6 @@
 # The live sun's facing on a lightmap bundle
 
-Status: Built. Under Lighting Dynamic the layer-3 arm lights each texel with the live sun's facing on the texel's smooth shading normal and the cascades' filtered shade. Tests written, not yet run.
+Status: Built. Under Lighting Dynamic the layer-3 arm lights each texel with the live sun's facing on the texel's smooth shading normal and the cascades' soft shade. Tests written, not yet run.
 Code: `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_live_sun`, `xps_lm_smooth`, `xps_sun_lit_soft`, `LightmapArmBlock::d`, `LightmapArmBlock::with_live_normal`), `crates/engine/native-render/src/program.rs` (`ProgramSet::install_bundle`, `BundleBatches::layers`), `live_bounce.rs` (`live_normal`, `normal_texels`), `gpu.rs` (`GpuWorld::sun_frame`), `sun_live.rs`; the normals in the `.h2lb` (`level_packs::live_bounce::normal_word`, `LiveBounce::texel_normal`, written by `light_bake::live::make`). Tests: `level_packs::lightmap_bundle::irradiance::live_sun_tests` (`facets_lit_on_the_smooth_normal_take_the_sun_alike`), `level-packs/src/live_bounce/tests.rs` (`normal_words_carry_a_unit_vector_and_none_is_zero`), `light-bake/src/tests/live_bounce.rs` (`each_gather_carries_its_receivers_shading_normal_not_the_facets`), `native-render/src/live_bounce.rs` (`the_normal_texels_cover_the_grid_with_each_gathers_normal`), `sun_world::tests` (`the_live_sun_param_turns_the_cascades_and_the_block`, `the_programs_find_the_eye_at_clip_w_zero`), `crates/formats/shaders/tests/lightmap_arm.rs` (`dynamic_lights_the_sun_on_the_smooth_normal_through_a_filtered_shadow`).
 Switch: none (Lighting row Dynamic; `render.sun`, the `sun.yaw` and `sun.pitch` params).
 
@@ -56,20 +56,23 @@ facets take the sun as one surface, as the bake's own sun layer does.
 
 ## The shadow
 
-`S` is `xps_sun_lit_soft`: the cascade the fragment's clip `w` selects,
-looked up 2.5 texels off the surface along the geometric normal (turned to
-the sun), as nine of the comparison sampler's 2 by 2 taps a texel apart,
-tent-weighted 1 2 1 by 1 2 1. The edge is a ramp about two cascade texels
-wide at every pixel, never a texel's step, and the same lit and unlit as
-`xps_sun_lit` away from an edge. Objects and the split (`I + D · S`) keep
-`xps_sun_lit`'s one compare.
+`S` is `xps_sun_lit_soft`: the soft lookup of
+[sun-soft-shadows.md](sun-soft-shadows.md), 2.5 texels
+off the surface along the geometric normal (turned to the sun), at
+least 1.5 texels wide. The arm passes the smooth normal and the eye too:
+where the face the eye sees turns from the sun (or grazes it) and the
+smooth normal faces it, the lookup is lifted `SUN_TERMINATOR` world units
+towards the sun, so the facet's neighbours do not shade it whole and the
+terminator follows the smooth shading. Objects and the split
+(`I + D · S`) take `xps_sun_lit`, the same lookup at least a texel wide
+with no lift.
 
 ## Limits
 
 | Case | Effect |
 |---|---|
 | A mirrored chart (the bake's tangent sign `-1`) | the bump's response to the sun's azimuth about the normal is mirrored; the flat facing is exact |
-| The terminator of a coarse curved surface | a facet that faces away from the sun is behind its neighbours in the cascades, so its shadow is the mesh's, though its smooth facing is small there |
+| The terminator of a coarse curved surface | a facet turned from the sun is lifted a world unit towards it: a caster nearer than that along the light, on such a facet, casts nothing there |
 | A level-1 receiver grid | the normal is the grid's, half the page's resolution, smoothed by the bilinear read |
 | An `explicit_lod` pass (no derivatives) | the stored vector: the facing does not move, `S` does |
 | The split (`I + D · S`, no bundle) | `D` holds the authored sun's facing: only `S` moves |
@@ -81,8 +84,9 @@ wide at every pixel, never a texel's step, and the same lit and unlit as
   filtered lookup: the lab check is Coagulation under Dynamic at `sun.yaw`
   5 and 95, `sun.pitch` 35, the field and the cliff base, with
   `lightmap.view 2` (the sun term alone).
-- That 2.5 texels off the surface with taps one texel across keeps steep
-  slopes free of acne in the far cascade.
+- That 2.5 texels off the surface with the receiver's plane keeps steep
+  slopes free of acne in the far cascade, and that the lift clears the
+  cliff triangles that went dark as a unit.
 - How many of a BSP's charts are mirrored. Storing the tangent sign in
   the bundle would remove the first limit.
 - A capture sweep of `render.sun` on 05a_deltaapproach.

@@ -256,9 +256,10 @@ enum Planned {
 struct Pyramid {
     depth: wgpu::Texture,
     build: PyramidBuild,
+    /// Every level and the token: the late run's group, and another
+    /// cull's ([`GpuCull::served_pyramid`]; a layout of the same entries
+    /// is the same layout, which wgpu pools).
     late: wgpu::BindGroup,
-    /// Every level, for another cull's group ([`GpuCull::served_pyramid`]).
-    whole: wgpu::TextureView,
     /// Two words: the token of the game view whose build last ran on the
     /// GPU (`PyramidBuild::stamp`), which a later layer's cull compares
     /// with the one it expects (`cull.wgsl`'s `pyramid_token`).
@@ -690,7 +691,7 @@ impl GpuCull {
         let build = PyramidBuild {
             seed_pipeline: self.seed.clone(), reduce_pipeline: self.reduce.clone(), seed, reduce, sizes, stamp: None,
         };
-        Pyramid { depth: depth.clone(), build, late, whole, token, served: None }
+        Pyramid { depth: depth.clone(), build, late, token, served: None }
     }
 
     /// A game view's cull of the guest's selected parts, for a stage that
@@ -773,7 +774,7 @@ impl GpuCull {
         &self, depth: &wgpu::Texture, token: u64, map: &ScreenMap, model: &DepthModel,
     ) -> Option<ServedPyramid> {
         let p = self.pyramids.iter().find(|p| p.depth == *depth)?;
-        (p.served == Some((token, *map, *model))).then(|| ServedPyramid { token, view: p.whole.clone(), stamp: p.token.clone() })
+        (p.served == Some((token, *map, *model))).then(|| ServedPyramid { token, group: p.late.clone() })
     }
 
     /// A later layer's cull of its structure items in one run, staged as
@@ -796,15 +797,7 @@ impl GpuCull {
                 let words = token_words(pyramid.token);
                 view.counts[1] = words[0];
                 view.counts[2] = words[1];
-                let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("native layer cull pyramid"),
-                    layout: &self.pyramid_layout,
-                    entries: &[
-                        wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&pyramid.view) },
-                        wgpu::BindGroupEntry { binding: 1, resource: pyramid.stamp.as_entire_binding() },
-                    ],
-                });
-                (self.layer_occlusion.clone(), Some(group))
+                (self.layer_occlusion.clone(), Some(pyramid.group.clone()))
             }
             None => (self.early_frustum.clone(), None),
         };
@@ -859,8 +852,10 @@ fn cull_view(view_proj: &Mat4, frustum: &Frustum, occlusion: Option<(&DepthModel
 /// ([`GpuCull::served_pyramid`]).
 pub(crate) struct ServedPyramid {
     token: u64,
-    view: wgpu::TextureView,
-    stamp: wgpu::Buffer,
+    /// The pyramid's own group (every level, the token buffer): a layer's
+    /// or the decorators' cull binds it as is, so serving a pyramid makes
+    /// no group (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+    group: wgpu::BindGroup,
 }
 
 /// A token as the pyramid's two words: low, high. Never both `u32::MAX`,
@@ -985,7 +980,6 @@ pub struct DecoratorCull {
     view_group: wgpu::BindGroup,
     buffers_group: wgpu::BindGroup,
     buffers_layout: wgpu::BindGroupLayout,
-    pyramid_layout: wgpu::BindGroupLayout,
     frustum: wgpu::ComputePipeline,
     occlusion: wgpu::ComputePipeline,
     /// Views culled without this view's pyramid, and instances whose group
@@ -1076,7 +1070,6 @@ impl DecoratorCull {
             view_group,
             buffers_group,
             buffers_layout,
-            pyramid_layout,
             frustum,
             occlusion,
             skips: DecoratorSkips::default(),
@@ -1137,14 +1130,7 @@ impl DecoratorCull {
             let words = token_words(pyramid.token);
             view.counts[1] = words[0];
             view.counts[2] = words[1];
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("native decorator cull pyramid"),
-                layout: &self.pyramid_layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&pyramid.view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: pyramid.stamp.as_entire_binding() },
-                ],
-            })
+            pyramid.group
         });
         let rows: Vec<DecoratorBatch> = plan
             .batches

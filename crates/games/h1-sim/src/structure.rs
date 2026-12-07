@@ -18,7 +18,7 @@
 //! takes with [`Structure::take_error`] and logs as a gap; the query
 //! answers as if nothing were there.
 use crate::features::{self, Error, Features};
-use crate::world::{Contact, Hit, Surface, World};
+use crate::world::{Contact, Feature, Hit, ObjectInfo, RingEdge, Surface, World};
 use sim_collision::bsp::NONE;
 use sim_collision::queries::features::{Geometry, in_sphere};
 use sim_collision::queries::liquid;
@@ -179,6 +179,100 @@ impl<G: GuestRead> World for Structure<'_, G> {
         }
     }
 
+    /// `0x171f10` with its own radii: the walk reaches `query` (plus the
+    /// gather's epsilon), the features take `radius` and `height`. The
+    /// `flags` pick object kinds too; objects are Havok's, so the
+    /// structure's features are all there is.
+    fn gather_move(&mut self, _flags: u32, center: [f32; 3], query: f32, radius: f32, height: f32) -> bool {
+        let built = (|| -> Result<(bool, Features), Error> {
+            let walk = (f64::from(query) + f64::from(GATHER_EPSILON)) as f32;
+            let geo = self.geometry();
+            let gathered = in_sphere(&geo, center, walk, self.intact)?;
+            let built = features::build(&geo, &gathered, radius, height)?;
+            let any = !(built.spheres.is_empty() && built.cylinders.is_empty() && built.prisms.is_empty());
+            Ok((any, built))
+        })();
+        match built {
+            Ok((any, f)) => {
+                self.features = f;
+                any
+            }
+            Err(e) => {
+                self.features = Features::default();
+                self.fail::<()>(e);
+                false
+            }
+        }
+    }
+
+    fn sweep_feature(&self, origin: [f32; 3], delta: [f32; 3]) -> Option<(Hit, Feature)> {
+        let s = features::sweep(&self.features, origin, delta);
+        let (plane, header) = s.hit?;
+        let hit = Hit {
+            t: s.t,
+            point: s.point,
+            surface: Surface {
+                normal: [plane[0], plane[1], plane[2]],
+                d: plane[3],
+                material: self.material(header.material),
+            },
+        };
+        let feature = Feature {
+            owner: header.owner,
+            surface: header.surface,
+            flags: header.flags,
+            breakable: header.breakable as u8,
+            material: header.material as u16,
+        };
+        Some((hit, feature))
+    }
+
+    fn surface_plane(&self, surface: u32) -> Option<[f32; 4]> {
+        let geo = self.geometry();
+        let row = geo.surface(surface).ok()?;
+        match geo.signed_plane(row.plane) {
+            Ok(p) => Some(p),
+            Err(b) => self.fail(b),
+        }
+    }
+
+    /// `0x49e90` to `0x4a0e0`'s walk: from the first edge, the side whose
+    /// right surface is `surface` takes the reverse edge, else the forward.
+    fn surface_ring(&self, surface: u32) -> Option<Vec<RingEdge>> {
+        let geo = self.geometry();
+        let first = u32::from(geo.surface(surface).ok()?.first_edge);
+        let none = |s: u16| if s == u16::MAX { u32::MAX } else { u32::from(s) };
+        let mut out = Vec::new();
+        let mut e = first;
+        let mut read = || -> Result<Vec<RingEdge>, Error> {
+            loop {
+                let edge = geo.edge(e)?;
+                let right = none(edge.surface[1]) == surface;
+                let other = none(edge.surface[usize::from(!right)]);
+                let (other_flags, other_plane) = if other == u32::MAX {
+                    (0, [0.0; 4])
+                } else {
+                    let row = geo.surface(other)?;
+                    (row.flags, geo.signed_plane(row.plane)?)
+                };
+                let v0 = geo.vertex(u32::from(edge.vertex[0]))?.point;
+                let v1 = geo.vertex(u32::from(edge.vertex[1]))?.point;
+                out.push(RingEdge { v0, v1, other, other_flags, other_plane });
+                e = u32::from(edge.next[usize::from(right)]);
+                if e == first {
+                    return Ok(std::mem::take(&mut out));
+                }
+                if out.len() > 4096 {
+                    return Err(Error::Gap("a structure surface's edge ring does not close"));
+                }
+            }
+        };
+        match read() {
+            Ok(ring) => Some(ring),
+            Err(err) => self.fail(err),
+        }
+    }
+
     fn test(&self, point: [f32; 3]) -> Option<Contact> {
         let c = features::test(&self.features, point)?;
         Some(Contact {
@@ -239,4 +333,18 @@ impl<G: GuestRead> World for Structure<'_, G> {
     fn vehicle_limits(&self) -> (f32, f32) {
         self.vehicle_limits
     }
+
+    /// The structure holds no objects (they are Havok's), so no record it
+    /// answers names an owner. Asked for one anyway, the query is the gap
+    /// [`NO_OBJECTS`] and answers none.
+    fn object(&self, owner: u32) -> Option<ObjectInfo> {
+        if owner == u32::MAX {
+            return None;
+        }
+        self.fail(Error::Gap(NO_OBJECTS))
+    }
 }
+
+/// The gap of an object owner asked of the structure-only world: the
+/// biped's ride (`0x4a7dd`) and bump (`0x4b720`) on an object.
+pub const NO_OBJECTS: &str = "an object under a Halo 1 biped (the structure world holds no objects)";

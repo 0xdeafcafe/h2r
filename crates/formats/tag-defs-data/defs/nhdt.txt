@@ -56,7 +56,7 @@ group nhdt 0x28 align 4
       0x54 string string_54
       0x58 unknown 0x8
       0x60 data block_60 align 4
-    0x60 u16 special applies=frame -- E 0x0022b2d0: 5 the shield meter (fills by the shield)
+    0x60 u16 special applies=frame -- E 0x0022b2d0: 5 the shield meter (fills by the shield); bit 0x0100 our digit widget (tags::hud_digit)
     0x62 i16 h1_frame_period -- D converted warning sprite period, in seconds
   0x10 block text_widgets 0x54 align 4 -- E 0x0013a532: +0x10 count, +0x14 address; drawn by 0x0022aa16
     0x0 string name -- D the widget's name, a string ID; nothing found reads it in the draw

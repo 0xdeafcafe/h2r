@@ -16,8 +16,14 @@
 //! | the hand-off | [`StepHost::set_body`] | [`reconcile::hand_off`] |
 //! | the tail's gaps | [`StepHost::note_gap`] | each callee the step skipped |
 //!
+//! A biped's tick is the same shape: the store and its entry, the host's
+//! motion ([`StepHost::motion`]) as the step's frame, the step
+//! ([`crate::host::step_object`]) over the lent structure, and the motion
+//! written back ([`StepHost::set_motion`], placed where the step's move
+//! left it). The step turns the biped itself ([`MovementStep::owns_facing`]).
+//!
 //! Every refusal is a named gap ([`Step::Unported`]) and Halo 2's update
-//! carries the object that tick. A biped is [`biped::NO_FRAME`].
+//! carries the object that tick.
 
 use std::sync::Arc;
 
@@ -53,6 +59,8 @@ pub const NO_ENTRY: &str =
 pub const NO_BODY: &str = "the host reads no body for the Halo 1 object (docs/games/h1/physics.md, \"Havok interplay\")";
 /// The host lends no structure for the step's queries.
 pub const NO_STRUCTURE: &str = "the host lends no structure for the Halo 1 step (VehicleHost::step_structure; docs/games/h1/physics.md, \"What's left\")";
+/// The host reads no motion for the biped.
+pub const NO_MOTION: &str = "the host reads no motion for the Halo 1 biped (docs/games/h1/physics.md, \"Biped step\")";
 /// A structure query could not read the collision data.
 pub const STRUCTURE_READ: &str =
     "a Halo 1 structure query could not read the collision data (docs/games/h1/physics.md, \"Collision queries\")";
@@ -75,13 +83,19 @@ impl MovementStep for Halo1Movement {
     }
 
     fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step {
-        match kind {
-            Kind::Biped => Step::Unported(biped::NO_FRAME),
-            Kind::Vehicle => match vehicle_tick(object, host) {
-                Ok(()) => Step::Ran,
-                Err(why) => Step::Unported(why),
-            },
+        let tick = match kind {
+            Kind::Biped => biped_tick(object, host),
+            Kind::Vehicle => vehicle_tick(object, host),
+        };
+        match tick {
+            Ok(()) => Step::Ran,
+            Err(why) => Step::Unported(why),
         }
+    }
+
+    /// Halo 1's biped update turns the biped itself (`0x478d0`, `0x48090`).
+    fn owns_facing(&self, kind: Kind) -> bool {
+        kind == Kind::Biped
     }
 }
 
@@ -214,6 +228,65 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
     Ok(())
 }
 
+/// One tick of the biped `object`, or the named gap that stops it: the
+/// store's state and entry, the host's motion as the [`biped::Frame`], the
+/// step ([`crate::host::step_object`]) over the structure the host lends,
+/// and the motion it left written back.
+fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> {
+    let missing = h1(host).ok_or(NO_STORE)?.missing(object);
+    if let Some((datum, read)) = read_entry(host, object, missing)? {
+        h1(host).ok_or(NO_STORE)?.fill(object, datum, read);
+    }
+    let m = host.motion(object).ok_or(NO_MOTION)?;
+    let (mut h1o, read) = h1(host).ok_or(NO_STORE)?.take(object).ok_or(NO_ENTRY)?;
+    let mut frame = crate::host::frame(&m);
+    frame.local_seed = h1(host).ok_or(NO_STORE)?.seed;
+    let mut live = crate::host::Live::default();
+
+    let mut answer = None;
+    let mut errors = Vec::new();
+    let lent = host.with_structure(&mut |view: &StructureView<'_>| {
+        let materials = material_types(view);
+        let memory = Memory(view.memory);
+        let mut world =
+            Structure::new(view.bsp, &memory, view.structure, view.leaf_clusters, &materials, view.world_bounds);
+        world.intact = view.intact;
+        world.vehicle_limits = view.vehicle_limits;
+        answer = Some(crate::host::step_object(&mut h1o, &read, &mut frame, &mut live, &mut world));
+        if let Some(e) = world.take_error() {
+            errors.push(match e {
+                Error::Gap(why) => why,
+                Error::Collision(_) => STRUCTURE_READ,
+            });
+        }
+    });
+    let state = match &h1o.body {
+        Body::Biped(s) => Some(*s),
+        Body::Vehicle(_) => None,
+    };
+    let store = h1(host).ok_or(NO_STORE)?;
+    store.put(h1o);
+    if answer == Some(Step::Ran) {
+        // The game's local random moved on for every biped.
+        store.seed = frame.local_seed;
+    }
+    match (lent, answer) {
+        (false, _) | (true, None) => return Err(NO_STRUCTURE),
+        (true, Some(Step::Unported(why))) => return Err(why),
+        (true, Some(Step::Ran)) => {}
+    }
+    for why in errors {
+        host.note_gap(why);
+    }
+    let state = state.ok_or(biped::NO_FRAME)?;
+    host.set_motion(object, &crate::host::motion(&frame, &state, &m));
+    // What the stages asked of the host's own systems, in order.
+    for request in live.actions.drain(..).filter_map(crate::host::Action::request) {
+        host.request(object, request);
+    }
+    Ok(())
+}
+
 /// One tick of the vehicle `h1o`, whose entry is `read`, over `world`:
 /// the host's body `head` reconciled with its pose, the step with the
 /// driver's `control`, and the body the host is handed (`None` for an
@@ -274,11 +347,14 @@ fn report(store: &dyn std::any::Any, handle: u32) -> Option<Vec<(&'static str, s
 /// The report's name ([`steps::register_report`]).
 pub const REPORT: &str = "h1";
 
-/// Registers Halo 1's movement, its `H1` store and its report in the
-/// process's registries ([`sim_objects::steps::register`],
-/// [`steps::register_store`], [`steps::register_report`]).
+/// Registers Halo 1's movement, its `H1` store, its report and its
+/// grenade release in the process's registries
+/// ([`sim_objects::steps::register`], [`steps::register_store`],
+/// [`steps::register_report`],
+/// [`sim_objects::grenade_steps::register_launch`]).
 pub fn register() {
     steps::register(Arc::new(Halo1Movement));
+    sim_objects::grenade_steps::register_launch(Arc::new(crate::grenade::Halo1Launch));
     steps::register_store(store::KIND, || Box::new(H1Store::new()));
     steps::register_report(store::KIND, REPORT, report);
 }

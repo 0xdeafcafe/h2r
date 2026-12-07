@@ -151,6 +151,67 @@ impl Cutout {
         };
         self.compare.passes(alpha, self.reference)
     }
+
+    /// A cutout that no fragment passes: the material casts nothing.
+    pub fn empty() -> Self {
+        Self {
+            width: 1,
+            height: 1,
+            alpha: vec![0],
+            transform: [1.0, 1.0, 0.0, 0.0],
+            address: [CutoutAddress::Clamp; 2],
+            linear: false,
+            compare: AlphaCompare::Never,
+            reference: 0,
+        }
+    }
+}
+
+/// What decides an alpha-tested caster pass's test
+/// (docs/engine/native-render/lighting/native-shadows.md, "Cutout
+/// casters"): [`alpha_source`].
+#[cfg(feature = "gpu")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlphaSource {
+    /// No sampled alpha changes the outcome and it passes: solid.
+    Solid,
+    /// No sampled alpha changes the outcome and it fails: nothing is cast.
+    Empty,
+    /// The alpha of this stage's image decides it.
+    Stage(usize),
+}
+
+/// The stage whose texel alpha the pass's alpha test (or texkill) reads,
+/// found by running the pass (`shaders::psh::interp`) with every stage
+/// sampling opaque white and then each candidate stage (`candidates`: the
+/// stages that sample a 2D bitmap) with its alpha alone at zero: the
+/// first whose zero changes the outcome is the cutout's image. A pass
+/// whose outcome no stage changes is [`AlphaSource::Solid`] or
+/// [`AlphaSource::Empty`] by that outcome. The texel's colour stays white,
+/// so a pass that tests a colour channel (blue to alpha) is not taken
+/// for an alpha cutout.
+#[cfg(feature = "gpu")]
+pub fn alpha_source(
+    def: &shaders::psh::PixelShaderDef,
+    options: &shaders::psh::PixelOptions,
+    uniforms: &shaders::psh::interp::Uniforms,
+    candidates: [bool; 4],
+) -> AlphaSource {
+    use shaders::psh::interp;
+    struct Probe(Option<usize>);
+    impl interp::Sampler for Probe {
+        fn sample(&self, stage: usize, _: shaders::psh::TextureDim, _: [f32; 3]) -> interp::Vec4 {
+            [1.0, 1.0, 1.0, if self.0 == Some(stage) { 0.0 } else { 1.0 }]
+        }
+    }
+    let inputs = interp::Inputs { d0: [1.0; 4], d1: [1.0; 4], front: true, ..Default::default() };
+    let passes = |zero: Option<usize>| interp::run(def, options, &inputs, uniforms, &Probe(zero)).is_some();
+    let opaque = passes(None);
+    match (0..4).find(|&s| candidates[s] && passes(Some(s)) != opaque) {
+        Some(s) => AlphaSource::Stage(s),
+        None if opaque => AlphaSource::Solid,
+        None => AlphaSource::Empty,
+    }
 }
 
 /// A run of a caster mesh's indices drawn under one cutout.
@@ -1534,5 +1595,74 @@ mod tests {
             gather(&flat, 0, 480, &models).refused[4],
             (4, CasterRefusal::NoDirection)
         );
+    }
+
+    /// A pass whose one combiner stage puts `alpha` (a combiner input) in
+    /// r0's alpha, `modes` its texture modes, under D3D's default final
+    /// combiner.
+    #[cfg(feature = "gpu")]
+    #[allow(clippy::field_reassign_with_default)]
+    fn alpha_pass(alpha: u8, modes: [u32; 4]) -> shaders::psh::PixelShaderDef {
+        use shaders::psh::bits::*;
+        let mut d = shaders::psh::PixelShaderDef::default();
+        d.rgb_inputs[0] = inputs(REG_T0, ONE, 0, 0);
+        d.rgb_outputs[0] = outputs(REG_R0, 0, 0, 0);
+        d.alpha_inputs[0] = inputs(alpha, ONE, 0, 0);
+        d.alpha_outputs[0] = outputs(REG_R0, 0, 0, 0);
+        d.combiner_count = 1 | COUNT_UNIQUE_C0 | COUNT_UNIQUE_C1;
+        d.texture_modes = texture_modes(modes);
+        d.with_default_final_combiner(false, false)
+    }
+
+    #[cfg(feature = "gpu")]
+    fn tested(reference: f32) -> (shaders::psh::PixelOptions, shaders::psh::interp::Uniforms) {
+        let options = shaders::psh::PixelOptions {
+            alpha_test: Some(shaders::psh::AlphaFunc::Greater),
+            ..Default::default()
+        };
+        let uniforms = shaders::psh::interp::Uniforms { alpha_ref: [reference; 4], ..Default::default() };
+        (options, uniforms)
+    }
+
+    /// A leaf's colour on stage 0 and its cutout in stage 1's alpha: the
+    /// test reads stage 1, not the first stage that samples a bitmap (whose
+    /// alpha, opaque everywhere, cast the card as a solid rectangle).
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn the_cutout_is_the_stage_whose_alpha_the_test_reads() {
+        use shaders::psh::bits::*;
+        let def = alpha_pass(REG_T1 | CHAN_ALPHA, [TEX_PROJECT2D, TEX_PROJECT2D, TEX_NONE, TEX_NONE]);
+        let (options, uniforms) = tested(127.0);
+        assert_eq!(alpha_source(&def, &options, &uniforms, [true, true, false, false]), AlphaSource::Stage(1));
+        // Stage 1 not a bitmap stage: nothing sampled decides the test,
+        // and white passes it.
+        assert_eq!(alpha_source(&def, &options, &uniforms, [true, false, false, false]), AlphaSource::Solid);
+    }
+
+    /// A test on an alpha no texture gives is uniform: the vertex's opaque
+    /// alpha passes everywhere (solid), a zero alpha passes nowhere
+    /// (nothing cast).
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_test_no_texture_decides_is_solid_or_empty() {
+        use shaders::psh::bits::*;
+        let modes = [TEX_PROJECT2D, TEX_PROJECT2D, TEX_NONE, TEX_NONE];
+        let (options, uniforms) = tested(127.0);
+        let vertex = alpha_pass(REG_V0 | CHAN_ALPHA, modes);
+        assert_eq!(alpha_source(&vertex, &options, &uniforms, [true, true, false, false]), AlphaSource::Solid);
+        let zero = alpha_pass(REG_ZERO, modes);
+        assert_eq!(alpha_source(&zero, &options, &uniforms, [true, true, false, false]), AlphaSource::Empty);
+        assert!(!Cutout::empty().covers([0.5, 0.5]));
+    }
+
+    /// A texkill on stage 2 with no render-state test cuts by stage 2.
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_texkill_stage_is_the_cutout() {
+        use shaders::psh::bits::*;
+        let def = alpha_pass(REG_V0 | CHAN_ALPHA, [TEX_PROJECT2D, TEX_PROJECT2D, TEX_PROJECT2D, TEX_NONE]);
+        let options = shaders::psh::PixelOptions { alpha_kill: [false, false, true, false], ..Default::default() };
+        let uniforms = shaders::psh::interp::Uniforms::default();
+        assert_eq!(alpha_source(&def, &options, &uniforms, [true, true, true, false]), AlphaSource::Stage(2));
     }
 }

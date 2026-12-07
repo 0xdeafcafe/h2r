@@ -243,9 +243,12 @@ pub mod grhi {
     pub const NUMBER_SHOWN: usize = 0x138;
     /// The count at or under which it flashes (`i16`, `0x000db494`).
     pub const LOW: usize = 0x148;
-    /// The messaging part, drawn by `0x000e16b0` when the bitmap `+0x14c`
-    /// is live (`0x000db54e`).
-    pub const MESSAGING: usize = 0x14c;
+    /// The grenade icon: an overlay part as a weapon's overlay element
+    /// ([`super::wphi::overlay_element`]: bitmap `+0x14c`, datum `+0x158`;
+    /// overlays block `+0x15c`, `0x88` each), drawn by the overlay draw
+    /// `0x000e16b0` when the bitmap is live (`0x000db54e`), after the
+    /// count, with the mask of [`super::grenade_overlay_mask`].
+    pub const OVERLAYS: usize = 0x14c;
     pub const SIZE: usize = 0x15c;
     /// In the Halo 1 globals (`matg`): the grenades block and an element's
     /// HUD reference.
@@ -270,6 +273,129 @@ pub fn grenade_elements(map: &H1Map, b: &[u8]) -> Result<Vec<Element>> {
     .into_iter()
     .filter_map(|(name, at)| element_at(map, b, at, name, Role::Static, anchor))
     .collect())
+}
+
+/// The bits of the mask Halo 1 hands a grenade HUD's overlays, which an
+/// overlay shows on when its own mask (`+0x4a`) meets it (E `0x000e16e5`).
+pub mod grenade_overlay_shown {
+    /// The count is at or under the low count (`grhi +0x148`).
+    pub const FLASHING: u16 = 0x01;
+    /// The count is 0.
+    pub const EMPTY: u16 = 0x02;
+    /// Neither.
+    pub const DEFAULT: u16 = 0x04;
+    /// Always.
+    pub const ALWAYS: u16 = 0x08;
+}
+
+/// The mask Halo 1's grenade HUD hands its overlays for a count of `count`
+/// and a low count of `low` (E `0x000db557`..`0x000db5ab`): flashing at or
+/// under `low`, empty at 0, default when neither, and always.
+pub fn grenade_overlay_mask(count: i16, low: i16) -> u16 {
+    use grenade_overlay_shown::*;
+    let mut mask = 0;
+    if count <= low {
+        mask |= FLASHING;
+    }
+    if count == 0 {
+        mask |= EMPTY;
+    }
+    if mask == 0 {
+        mask |= DEFAULT;
+    }
+    mask | ALWAYS
+}
+
+/// Whether overlays shown on `shown` (one mask, or several overlays' masks
+/// together) show at every count a unit holds, 0 up, with the low count
+/// `low`: the counts fall in three classes, 0, 1 to `low` and above `low`,
+/// and each class's mask ([`grenade_overlay_mask`]) must meet `shown`.
+pub fn grenade_overlay_always(shown: u16, low: i16) -> bool {
+    let above = low.max(0).saturating_add(1);
+    [0, 1i16.min(above), above]
+        .into_iter()
+        .all(|count| grenade_overlay_mask(count, low) & shown != 0)
+}
+
+/// The grenade icon of the `grhi` `b` ([`grhi::OVERLAYS`]) as static
+/// elements at the `grhi`'s anchor, each overlay laid out as an element is
+/// (offset `+0`, scale `+4`, colour `+0x24`, sequence `+0x48`; the overlay
+/// draw hands it to the element draw `0x000e1590`).
+///
+/// Halo 1 picks the overlay by the count ([`grenade_overlay_mask`]); the
+/// converted HUD gates by the selected type only, as it shows the type's
+/// background and count. Overlays that draw the same sprite at the same
+/// place with the same alpha (the colour's RGB is not carried, hud.md
+/// "Colours") are one element shown on their masks together; that element
+/// is kept when those masks show at every count
+/// ([`grenade_overlay_always`]). V: both `grhi` on the disc have two
+/// overlays of one sprite, one flashing (count at or under 1) and one
+/// default (above 1), which together show always. An overlay that is
+/// hidden (`+0x4c` bit 1) is skipped; an animated one (frame rate `+0x44`
+/// not 0), or a look shown at some counts only, is a named error.
+pub fn grenade_overlays(map: &H1Map, b: &[u8]) -> Result<Vec<Element>> {
+    use wphi::element_overlay as eo;
+    if b.len() < grhi::SIZE {
+        return Err(Error::Truncated("grhi"));
+    }
+    let raw = u16::from_le_bytes([b[grhi::ANCHOR], b[grhi::ANCHOR + 1]]);
+    let anchor =
+        Anchor::from_halo1(raw).ok_or_else(|| Error::Invalid(format!("grhi anchor {raw}")))?;
+    let Some(bitmap) = crate::h1::reference(map, b, grhi::OVERLAYS + wphi::overlay_element::BITMAP) else {
+        return Ok(Vec::new());
+    };
+    let low = i16_at(b, grhi::LOW);
+    // Each look and the masks it shows on together, in draw order.
+    let mut looks: Vec<(Element, u16)> = Vec::new();
+    let overlays = crate::h1::elements(
+        map,
+        b,
+        grhi::OVERLAYS + wphi::overlay_element::OVERLAYS,
+        wphi::overlay_element::OVERLAY_SIZE,
+    )?;
+    for o in overlays {
+        let flags = u32::from_le_bytes(o[eo::FLAGS..eo::FLAGS + 4].try_into().unwrap());
+        if flags & eo::FLAG_HIDDEN != 0 {
+            continue;
+        }
+        let rate = i16_at(o, eo::FRAME_RATE);
+        if rate != 0 {
+            return Err(Error::Invalid(format!("grhi overlay animated at frame rate {rate}")));
+        }
+        let colour = u32::from_le_bytes(o[eo::COLOUR..eo::COLOUR + 4].try_into().unwrap());
+        let shown = u16::from_le_bytes([o[eo::SHOWN_ON], o[eo::SHOWN_ON + 1]]);
+        let e = Element {
+            name: "h1_grenade_icon",
+            role: Role::Static,
+            anchor,
+            offset: to_halo2_offset(anchor, (i16_at(o, eo::OFFSET), i16_at(o, eo::OFFSET + 2))),
+            scale: [f32_at(o, eo::SCALE), f32_at(o, eo::SCALE + 4)],
+            bitmap,
+            sequence: i16_at(o, eo::SEQUENCE),
+            colour,
+        };
+        let same = |a: &Element| {
+            a.offset == e.offset
+                && a.scale == e.scale
+                && a.sequence == e.sequence
+                && static_alpha(a.colour) == static_alpha(e.colour)
+        };
+        match looks.iter_mut().find(|(a, _)| same(a)) {
+            Some((_, masks)) => *masks |= shown,
+            None => looks.push((e, shown)),
+        }
+    }
+    let mut out = Vec::new();
+    for (e, shown) in looks {
+        if !grenade_overlay_always(shown, low) {
+            return Err(Error::Invalid(format!(
+                "grhi overlay sequence {} shown on {shown:#x} only, low count {low}",
+                e.sequence
+            )));
+        }
+        out.push(e);
+    }
+    Ok(out)
 }
 
 /// The state flags of a grenade type's widgets, by Halo 2's grenade
@@ -1758,6 +1884,111 @@ pub fn digit_height(map: &H1Map) -> Result<i16> {
     Ok(((bounds[3] - bounds[2]) * f32::from(img.height)).round() as i16)
 }
 
+/// The bitmap Halo 1 draws every HUD number's digits from: `hud#` `+0x00`.
+/// The number draw (E `0x000e1a60`) hands its datum (`+0x0c`) and sequence
+/// 0 to the sprite pick `0x000e06f0` with the digit as the sprite index
+/// (`0x000e1f8b`..`0x000e1f9f`), and draws that sprite as an element
+/// (`0x000e14f0`). V: `ui\hud\bitmaps\combined\hud_counter_numbers` on
+/// every map, sequence 0 of 15 sprites, 0 to 9 the digits, drawn slanted
+/// (the italic is the art's; the draw has no shear).
+pub fn digits_bitmap(map: &H1Map) -> Result<H1TagId> {
+    let b = digits_tag(map)?;
+    crate::h1::reference(map, b, 0x00).ok_or_else(|| Error::Invalid("hud# has no bitmap".into()))
+}
+
+/// The sequence of [`digits_bitmap`] a digit is a sprite of.
+pub const DIGIT_SEQUENCE: i8 = 0;
+
+/// Whether Halo 1's number `n` is drawn as digit widgets ([`digit_widgets`]):
+/// a whole number of 1 to 10 digits. One with fraction digits (a decimal
+/// point and the digits after it) or with flag `0x04` (a glyph cell before
+/// the digits, E `0x000e1c88`..`0x000e1cf6`: sprite 13 or 14) is drawn as a
+/// Halo 2 number text instead ([`weapon_number`]); none of the disc's unit
+/// or grenade numbers is.
+pub fn digits_drawable(n: &Number) -> bool {
+    n.fraction_digits == 0
+        && n.flags & 0x04 == 0
+        && (1..=tags::hud_digit::MAX_PLACE + 1).contains(&n.digits)
+}
+
+/// Where Halo 1 draws digit `place` (0 the ones) of the number `n`, each
+/// digit cell `w` wide (`hud#` `+0x11`): a Halo 2 offset from the same
+/// anchor for a widget registered at the anchor's corner ([`registration`]),
+/// as Halo 1 lays the digit's sprite out from its point (`0x000e0330`).
+///
+/// The ones digit stands at the start the anchor moves (E the switch
+/// `0x000e1bd1`, table `0x000e2088`, after the point is placed by
+/// `0x000e07a0`): on a left anchor right by `(cells - 2) * w` (`2.0` at
+/// `0x001f0b04`), on a right anchor not at all, on the centre by half of
+/// `(cells - 1) * w`. Each next place is one cell further left on the
+/// screen (`0x000e1fd4`..`0x000e1fee`: the pen less `w` times the scale).
+/// Down, the digit's point is the number's offset, its sprite below it on a
+/// top anchor and above it on a bottom one.
+pub fn digit_offset(n: &Number, w: i16, place: u8) -> (i16, i16) {
+    let cells = i16::from(n.digits) + i16::from(n.flags & 0x04 != 0);
+    let start = match n.anchor {
+        Anchor::TopLeft | Anchor::BottomLeft => n.offset.0 + (cells - 2) * w,
+        Anchor::TopRight | Anchor::BottomRight => n.offset.0,
+        Anchor::Centre => n.offset.0 + ((cells - 1) * w) / 2,
+    };
+    let (x, y) = to_halo2_offset(n.anchor, (start, n.offset.1));
+    (x - i16::from(place) * w, y)
+}
+
+/// Halo 1's number `n` as digit widgets (`tags::hud_digit`), ones first:
+/// one per digit cell, each drawing its place of the value of `inputs` (the
+/// first input) as a sprite of Halo 1's digits bitmap, converted as
+/// `bitmap` ([`digits_bitmap`], [`DIGIT_SEQUENCE`]), through `shader`.
+///
+/// Halo 1 draws `digits` cells right to left (E `0x000e1f50`..`0x000e2014`):
+/// each the value's next digit, stopping when what is left of the value
+/// is 0 unless the number shows leading zeros (`+0x45` bit 0,
+/// `0x000e1f5d`..`0x000e1f6f`), so 0 draws nothing without them. A digit
+/// widget does the same: its place is drawn while the value reaches it, or
+/// always with the pad bit. `None` when the number is not drawn this way
+/// ([`digits_drawable`]).
+#[allow(clippy::too_many_arguments)]
+pub fn digit_widgets(
+    n: &Number,
+    w: i16,
+    name: &str,
+    inputs: [u8; 4],
+    state: [u8; 20],
+    bitmap: TagId,
+    shader: TagId,
+) -> Option<Vec<Widget>> {
+    if !digits_drawable(n) {
+        return None;
+    }
+    let pad = n.flags & 0x01 != 0;
+    Some(
+        (0..n.digits)
+            .map(|place| Widget {
+                name: name.to_owned(),
+                inputs,
+                state,
+                anchor: n.anchor,
+                flags: 0,
+                bitmap,
+                shader,
+                sequence: DIGIT_SEQUENCE,
+                offset: digit_offset(n, w, place),
+                registration: registration(n.anchor),
+                special: tags::hud_digit::special(place, pad),
+                scale: [1.0, 1.0],
+            })
+            .collect(),
+    )
+}
+
+/// The colour (ARGB) of the `grhi` `b`'s count ([`grenade_number`]): its
+/// number element's `+0x24` ([`number::COLOUR`]).
+pub fn grenade_number_colour(b: &[u8]) -> Result<u32> {
+    let at = grhi::NUMBER + number::COLOUR;
+    let bytes = b.get(at..at + 4).ok_or(Error::Truncated("grhi"))?;
+    Ok(u32::from_le_bytes(bytes.try_into().unwrap()))
+}
+
 /// The font a Halo 2 number text draws in: the text widget's byte `+0x30`
 /// (`+0x31`, `+0x32` for half and quarter screen) picks it, 0 the engine's
 /// font 6 and 1 its font 8 (E `0x22a85b`, called from the string fetch
@@ -1826,23 +2057,21 @@ fn digit_point(n: &Number, w: i16, h: i16, decimal_spacing: i16) -> (i16, i16) {
     (x, top + (h - (ink0 + ink1)) / 2)
 }
 
-/// The text widget for grenade type `k`'s count: input `20 + k`, shown
-/// with that type's other widgets ([`GRENADE_STATES`]), standing where
-/// Halo 1's number does ([`number_point`]), in [`TEXT_FONT`].
-pub fn grenade_count(n: &Number, k: usize, w: i16, h: i16, shader: TagId) -> Result<TextWidget> {
+/// The digit widgets for grenade type `k`'s count ([`digit_widgets`]):
+/// input `20 + k`, shown with that type's other widgets
+/// ([`GRENADE_STATES`]), in Halo 1's digits (`bitmap`, [`digits_bitmap`]
+/// converted), each cell `w` wide. A count Halo 1 does not draw as whole
+/// digits ([`digits_drawable`]; none on the disc) is a named error.
+pub fn grenade_digits(n: &Number, k: usize, w: i16, bitmap: TagId, shader: TagId) -> Result<Vec<Widget>> {
     let state = *GRENADE_STATES
         .get(k)
         .ok_or_else(|| Error::Invalid(format!("grenade type {k}")))?;
-    Ok(TextWidget {
-        name: format!("h1_grenade_count_{k}"),
-        inputs: [INPUT_GRENADES + k as u8, 0, 0, 0],
-        state,
-        anchor: n.anchor,
-        flags: TEXT_NUMBER,
-        shader,
-        string: TEXT_INPUT1,
-        justification: JUSTIFY_RIGHT,
-        offset: number_point(n, w, h)?,
+    let inputs = [INPUT_GRENADES + k as u8, 0, 0, 0];
+    digit_widgets(n, w, &format!("h1_grenade_count_{k}"), inputs, state, bitmap, shader).ok_or_else(|| {
+        Error::Invalid(format!(
+            "grenade count of {} digits, {} fraction digits, flags {:#x}",
+            n.digits, n.fraction_digits, n.flags
+        ))
     })
 }
 
@@ -2504,20 +2733,77 @@ mod tests {
     }
 
     #[test]
-    fn a_grenade_count_is_a_number_text_on_its_type_input() {
-        let t = grenade_count(&number(Anchor::TopLeft, 1, 1), 1, 9, 12, TagId(7)).unwrap();
-        assert_eq!(t.inputs, [21, 0, 0, 0]);
-        assert_eq!(t.state, GRENADE_STATES[1]);
-        let b = t.bytes();
-        assert_eq!(b.len(), 0x54);
-        assert_eq!(&b[text::INPUTS..text::INPUTS + 4], &[21, 0, 0, 0]);
-        assert_eq!(&b[text::ANCHOR..text::ANCHOR + 4], &[Anchor::TopLeft as u8, 0, 1, 0]);
-        assert_eq!(&b[text::JUSTIFICATION..text::JUSTIFICATION + 2], &[2, 0]);
-        for at in text::OFFSETS {
-            assert_eq!(&b[at..at + 4], &[107, 0, 0xfe, 0xff], "y -2: the ink on Halo 1's digits");
-        }
-        assert_eq!(&b[text::FONTS..text::FONTS + 4], &[TEXT_FONT, TEXT_FONT, TEXT_FONT, 0]);
-        assert!(grenade_count(&number(Anchor::TopLeft, 1, 1), 2, 9, 12, TagId(7)).is_err());
+    fn a_grenade_count_is_halo1s_digits_on_its_type_input() {
+        // The disc's count: one digit with leading zeros, top left, (107, 3).
+        let ws = grenade_digits(&number(Anchor::TopLeft, 1, 1), 1, 9, TagId(5), TagId(7)).unwrap();
+        assert_eq!(ws.len(), 1);
+        let d = &ws[0];
+        assert_eq!(d.inputs, [21, 0, 0, 0]);
+        assert_eq!(d.state, GRENADE_STATES[1]);
+        assert_eq!((d.bitmap, d.shader, d.sequence), (TagId(5), TagId(7), DIGIT_SEQUENCE));
+        // The ones digit's point, 107 + (1 - 2) * 9: its sprite right of it
+        // and below, registered at its top left as Halo 1 lays it out.
+        assert_eq!(d.offset, (98, 3));
+        assert_eq!(d.registration, [0.0, 0.0]);
+        assert_eq!(tags::hud_digit::parse(d.special), Some((0, true)));
+        let b = d.bytes();
+        assert_eq!(&b[widget::SPECIAL..widget::SPECIAL + 2], &tags::hud_digit::special(0, true).to_le_bytes());
+        assert_eq!(&b[widget::INPUTS..widget::INPUTS + 4], &[21, 0, 0, 0]);
+        assert!(grenade_digits(&number(Anchor::TopLeft, 1, 1), 2, 9, TagId(5), TagId(7)).is_err());
+        let mut n = number(Anchor::TopLeft, 1, 1);
+        n.fraction_digits = 1;
+        assert!(grenade_digits(&n, 0, 9, TagId(5), TagId(7)).is_err(), "not whole digits");
+    }
+
+    #[test]
+    fn the_grenade_icons_overlays_show_by_count_as_halo1s_draw_masks_them() {
+        use grenade_overlay_shown::*;
+        // Low count 1 (the disc's): 0 is flashing and empty, 1 flashing,
+        // 2 and up default; every count is "always".
+        assert_eq!(grenade_overlay_mask(0, 1), FLASHING | EMPTY | ALWAYS);
+        assert_eq!(grenade_overlay_mask(1, 1), FLASHING | ALWAYS);
+        assert_eq!(grenade_overlay_mask(2, 1), DEFAULT | ALWAYS);
+        // The disc's two overlays of one sprite: flashing alone and default
+        // alone show at some counts; together at every count.
+        assert!(!grenade_overlay_always(FLASHING, 1));
+        assert!(!grenade_overlay_always(DEFAULT, 1));
+        assert!(grenade_overlay_always(FLASHING | DEFAULT, 1));
+        assert!(grenade_overlay_always(ALWAYS, 1));
+        assert!(grenade_overlay_always(EMPTY | FLASHING | DEFAULT, 0));
+        // With no low count, 0 is empty only: flashing never shows there.
+        assert_eq!(grenade_overlay_mask(0, -1), EMPTY | ALWAYS);
+        assert!(!grenade_overlay_always(FLASHING | DEFAULT, -1));
+        assert!(grenade_overlay_always(EMPTY | DEFAULT, -1));
+    }
+
+    #[test]
+    fn each_digit_stands_one_cell_left_of_the_last() {
+        // Three digits top left at (107, 3): the ones at 107 + 9, then left.
+        let n = number(Anchor::TopLeft, 3, 0);
+        assert_eq!([0, 1, 2].map(|p| digit_offset(&n, 9, p)), [(116, 3), (107, 3), (98, 3)]);
+        // The ones cell ends where Halo 1's number does.
+        assert_eq!(digit_offset(&n, 9, 0).0 + 9, number_point(&n, 9, 12).unwrap().0);
+        // Bottom right: the ones at the offset, in screen directions.
+        let n = number(Anchor::BottomRight, 3, 0);
+        assert_eq!([0, 1, 2].map(|p| digit_offset(&n, 9, p)), [(-107, -3), (-116, -3), (-125, -3)]);
+        // Centred: half of (cells - 1) cells right of the offset.
+        assert_eq!(digit_offset(&number(Anchor::Centre, 3, 0), 10, 0), (117, 3));
+        // One widget per digit, ones first; flag 1 clear draws no leading zero.
+        let ws = digit_widgets(&number(Anchor::TopLeft, 3, 0), 9, "n", [0x33, 0, 0, 0], STATE, TagId(1), TagId(2)).unwrap();
+        let places: Vec<_> = ws.iter().map(|w| tags::hud_digit::parse(w.special)).collect();
+        assert_eq!(places, [Some((0, false)), Some((1, false)), Some((2, false))]);
+        assert_eq!(ws[2].offset, (98, 3));
+        assert!(ws.iter().all(|w| w.effects().is_none()), "unscaled");
+        // A glyph cell (flag 4) or fraction digits stay a Halo 2 text.
+        assert!(digit_widgets(&number(Anchor::TopLeft, 2, 4), 9, "n", [0; 4], STATE, TagId(1), TagId(2)).is_none());
+        let mut n = number(Anchor::TopLeft, 4, 3);
+        n.fraction_digits = 3;
+        assert!(!digits_drawable(&n));
+    }
+
+    #[test]
+    fn a_number_text_is_written_with_its_shader_string_and_name() {
+        let t = weapon_number(&number_entry(WeaponState::TotalAmmo, false), 9, 12, TagId(7)).unwrap();
         let root = nhdt(&[], &[t]);
         let child = root
             .fixups
@@ -2531,7 +2817,7 @@ mod tests {
         let kinds: Vec<_> = child.fixups.iter().map(|f| (f.offset, f.kind.clone())).collect();
         assert!(kinds.contains(&(0x20, FixupKind::TagRef(TagId(7)))));
         assert!(kinds.contains(&(0x28, FixupKind::StringId(TEXT_INPUT1.into()))));
-        assert!(kinds.contains(&(0x00, FixupKind::StringId("h1_grenade_count_1".into()))));
+        assert!(kinds.contains(&(0x00, FixupKind::StringId("h1_weapon_number".into()))));
     }
 
     /// A weapon HUD chain with no element (the multiplayer maps'
