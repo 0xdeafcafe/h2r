@@ -247,6 +247,15 @@ impl Rows {
         Self::row(&self.halo2, self.role_of(o)?)
     }
 
+    /// The variant name the Halo 2 row of the item's role gives the placed
+    /// object (the rocket warthog's `gauss`); `None` for a row with none.
+    pub fn halo2_variant(&self, o: &Object) -> Option<&str> {
+        match self.halo2.role_row(self.role_of(o).ok()?) {
+            Some(Row::Tag(p)) => p.variant.as_deref(),
+            _ => None,
+        }
+    }
+
     /// The Halo 1 tag a `halo1` build swaps in for the item: the Halo 1 row
     /// of the role the build reads off the Halo 2 tag placed (the first row
     /// of the Halo 2 file naming it, as `workspace::sandbox::resolve` keys
@@ -306,12 +315,12 @@ pub const COLLECTIONS: &str = "multiplayer\\";
 /// starting equipment place nothing from a bare `weap` or `eqip`
 /// (docs/games/h3/scenario.md, "Items: the sandbox rows").
 #[derive(Clone, Debug, Default)]
-pub struct Collections(BTreeMap<TagKey, Vec<TagKey>>);
+pub struct Collections(BTreeMap<TagKey, Vec<(TagKey, String)>>);
 
 impl Collections {
     /// The collections of `src`'s keys.
     pub fn read(src: &mut dyn TagSource) -> Result<Self, String> {
-        let mut by: BTreeMap<TagKey, Vec<TagKey>> = BTreeMap::new();
+        let mut by: BTreeMap<TagKey, Vec<(TagKey, String)>> = BTreeMap::new();
         let mut keys: Vec<TagKey> = src
             .keys()
             .into_iter()
@@ -323,15 +332,16 @@ impl Collections {
                 .read(&key)
                 .map_err(|e| format!("{key}: {e}"))?
                 .ok_or_else(|| format!("the store has no {key}"))?;
-            if let Some(item) = Self::only_entry(&tag) {
-                by.entry(item).or_default().push(key);
+            if let Some((item, variant)) = Self::only_entry(&tag) {
+                by.entry(item).or_default().push((key, variant));
             }
         }
         Ok(Self(by))
     }
 
-    /// The tag a collection's one entry names; `None` for another count.
-    fn only_entry(tag: &LooseTag) -> Option<TagKey> {
+    /// The tag a collection's one entry names, and its variant name (empty
+    /// for none); `None` for another count.
+    fn only_entry(tag: &LooseTag) -> Option<(TagKey, String)> {
         let tree = tag.tree()?;
         let root = tree.nodes.first()?;
         let child = root.fields.iter().find_map(|(at, v)| match v {
@@ -347,20 +357,55 @@ impl Collections {
             _ => None,
         });
         let item = refs.next()?;
-        refs.next().is_none().then_some(item)
+        if refs.next().is_some() {
+            return None;
+        }
+        let variant = entries
+            .fields
+            .iter()
+            .find_map(|(_, v)| match v {
+                Value::String(s) => Some(s.clone()),
+                _ => None,
+            })
+            .unwrap_or_default();
+        Some((item, variant))
     }
 
-    /// The collection holding `item` alone; none, or more than one, is an
-    /// error naming them.
-    pub fn of(&self, item: &TagKey) -> Result<TagKey, String> {
-        match self.0.get(item).map(Vec::as_slice) {
-            Some([one]) => Ok(one.clone()),
-            Some(many) => Err(format!(
+    /// The collection holding `item` alone, with the variant the placement
+    /// takes (`variant`, the sandbox row's; `None` is the entry with no
+    /// variant). Several collections hold one tag when they differ by the
+    /// entry's variant (the warthog: `single_vehicles\warthog` and
+    /// `warthog_gauss`, whose entry names the `gauss` variant): the one
+    /// whose entry carries the variant is it, and with no variant the one
+    /// with none, or else the one named for the tag's own folder. None, or
+    /// more than one still left, is an error naming them.
+    pub fn of(&self, item: &TagKey, variant: Option<&str>) -> Result<TagKey, String> {
+        let all = self.0.get(item).map(Vec::as_slice).unwrap_or(&[]);
+        let want = variant.unwrap_or("");
+        let last = |p: &str| p.rsplit('\\').next().unwrap_or("").to_owned();
+        let own = last(&item.path);
+        let mut left: Vec<&(TagKey, String)> = all.iter().filter(|(_, v)| v.eq_ignore_ascii_case(want)).collect();
+        if left.is_empty() && variant.is_none() {
+            left = all.iter().collect();
+        }
+        if left.len() > 1 {
+            let named: Vec<_> = left.iter().copied().filter(|(k, _)| last(&k.path) == own).collect();
+            if !named.is_empty() {
+                left = named;
+            }
+        }
+        match left.as_slice() {
+            [(one, _)] => Ok(one.clone()),
+            [] if variant.is_some() && !all.is_empty() => Err(format!(
+                "{item}: no collection holds it alone with variant {want:?} ({})",
+                all.iter().map(|(k, _)| k.to_string()).collect::<Vec<_>>().join(", ")
+            )),
+            [] => Err(format!("{item}: no collection under {COLLECTIONS} holds it alone")),
+            many => Err(format!(
                 "{item}: {} collections hold it alone ({})",
                 many.len(),
-                many.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+                many.iter().map(|(k, _)| k.to_string()).collect::<Vec<_>>().join(", ")
             )),
-            None => Err(format!("{item}: no collection under {COLLECTIONS} holds it alone")),
         }
     }
 }
@@ -696,7 +741,7 @@ fn convert_and_enter<R: Read + Seek>(
     }
 
     let collections = Collections::read(store.repo())?;
-    let items = |o: &Object| collections.of(&rows.halo2(o)?);
+    let items = |o: &Object| collections.of(&rows.halo2(o)?, rows.halo2_variant(o));
     let placed = |o: &Object| {
         objects.placed.get(o).cloned().unwrap_or_else(|| Err("the object step did not reach it".into()))
     };
