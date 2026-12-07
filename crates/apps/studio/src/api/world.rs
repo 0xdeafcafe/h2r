@@ -17,6 +17,8 @@ use crate::app::graph::Address;
 use crate::app::places;
 use crate::app::world::{self, Source};
 use crate::play::engine::{Ask, CLOUDS_PREFIX, Lighting, PROJECTIONS, projection_of};
+use crate::play::look;
+use agent_proto::RpcError;
 
 const GET: MethodDef = def(
     m::WORLD_GET,
@@ -90,11 +92,48 @@ const CLOUDS_SET: MethodDef = def(
     r#"{"name":"coverage","value":0.7}"#,
 );
 
+const CLOUDS_SAVE: MethodDef = def(
+    m::CLOUDS_SAVE,
+    "Save to map (docs/apps/studio/light-lens.md): the cloud fields set this session, at their values in force on the paired game (`render.clouds`), written into the map's `sky-clouds` item of `content/sky` (the package the game read, else the checkout's). The map's item is the last whose `maps` take it: one naming this map alone has its file edited in place, only the set fields' lines changing (comments and `painted_clouds` kept); a map sharing an item, or with none, gets a file of its own copied from the one in force and an item naming it alone added last to `package.toml`, so the other maps keep theirs. Without `write` it answers the plan: the files with their text before and after, and a line per field. With `write: true` it writes the plan, refused when a file changed since. REFUSED with no game paired, before the game's layer has every set in it, with no field set, or with no package",
+    r#"{"write?":"boolean"}"#,
+    r#"{"written":"boolean","map":"string","file":"string","new_item":"boolean","changes":"[string]","files":"[{path,new,before,after}]"}"#,
+    r#"{"write":true}"#,
+);
+
+const LIGHT_PARAMS: MethodDef = def(
+    m::LIGHT_PARAMS,
+    "The Light lens's dials (docs/apps/studio/light-lens.md): every parameter the paired game's `render.param` lists and no others, in groups `sun` (drawn as the Sun strip, `world.sun`), `lightmaps`, `bounce`, `clouds` and `other`, each `{name, label, value, set, about, control}`: `value` the set one, else the game's (a cloud field's from the layer in force), `control` `{kind: slider, min, max}` (widened to take the value), `switch` or `choice` with its `choices`. Also the Sun strip (`sun`), the lighting choice, and the cloud layer's `map`, `source`, `path` and why Save to map cannot run (`save`, null when it can). Read about every two seconds while it is read; empty with no game (`paired` false)",
+    "{}",
+    r#"{"paired":"boolean","offered":"boolean","groups":"[{id,label,params:[{name,label,value,set,about,control}]}]","sun":"object","lighting":"string|null","clouds":"{map,source,path,save:string|null}","note":"string|null"}"#,
+    "{}",
+);
+
+const LIGHT_SET: MethodDef = def(
+    m::LIGHT_SET,
+    "Set one of the paired game's parameters live, as a Light lens dial does: `render.param {name, value}` at the next frame, `value` a number or null (its default; a `clouds.*` one's is the map's item's). A second set before the frame replaces the first, so a dial dragged is one set a frame. The game keeps it across map loads until reset. REFUSED with no game paired; INVALID_PARAMS for a name the game does not list (`light.params` lists them). A private render override: no package, tag or sim state changes until `clouds.save`",
+    r#"{"name":"string","value":"number|null"}"#,
+    r#"{"requested":"boolean","name":"string","value":"number|null"}"#,
+    r#"{"name":"lightmap.scale","value":1.4}"#,
+);
+
 pub struct WorldApi;
 
 impl Provider for WorldApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![GET, SOURCE, MOVE, ENGINE, INSPECT_MODE, LIGHTING, SUN, CLOUDS_PARAMS, CLOUDS_SET]
+        vec![
+            GET,
+            SOURCE,
+            MOVE,
+            ENGINE,
+            INSPECT_MODE,
+            LIGHTING,
+            SUN,
+            CLOUDS_PARAMS,
+            CLOUDS_SET,
+            CLOUDS_SAVE,
+            LIGHT_PARAMS,
+            LIGHT_SET,
+        ]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -109,6 +148,9 @@ impl Provider for WorldApi {
             m::WORLD_SUN => Some(sun(app, &p)),
             m::CLOUDS_PARAMS => Some(clouds_params(app)),
             m::CLOUDS_SET => Some(clouds_set(app, &p)),
+            m::CLOUDS_SAVE => Some(clouds_save(app, &p)),
+            m::LIGHT_PARAMS => Some(light_params(app)),
+            m::LIGHT_SET => Some(light_set(app, &p)),
             _ => None,
         }
     }
@@ -209,37 +251,81 @@ fn inspect_mode(app: &mut App, p: &P) -> Reply {
 /// last read them; a read asks for them again.
 fn clouds_params(app: &mut App) -> Reply {
     let paired = app.pairing.published.is_some();
-    let offered = app.pairing.engine.clouds.is_some();
-    app.pairing.engine.clouds_wanted = true;
+    let offered = app.pairing.engine.params.is_some();
+    app.pairing.engine.params_wanted = true;
     Ok(app.pairing.engine.clouds_json(paired, offered))
 }
 
-/// `clouds.set`: one cloud parameter for the game, sent by
-/// `Play::engine_pump` as a `render.param`.
-fn clouds_set(app: &mut App, p: &P) -> Reply {
-    let name = p.str("name")?;
-    let value = match p.0.get("value") {
-        Some(Value::Null) => Value::Null,
+/// A set's `value`: a finite number, or null for the default.
+fn set_value(p: &P) -> Result<Option<f64>, RpcError> {
+    match p.0.get("value") {
+        Some(Value::Null) => Ok(None),
         Some(v) => match v.as_f64() {
-            Some(n) if n.is_finite() => json!(n),
-            _ => return Err(err(code::INVALID_PARAMS, format!("value is a number or null, not {v}"))),
+            Some(n) if n.is_finite() => Ok(Some(n)),
+            _ => Err(err(code::INVALID_PARAMS, format!("value is a number or null, not {v}"))),
         },
-        None => return Err(err(code::INVALID_PARAMS, "value: a number, or null for the map's item's")),
-    };
+        None => Err(err(code::INVALID_PARAMS, "value: a number, or null for the default")),
+    }
+}
+
+/// One parameter the game lists, set through [`Engine::set_param`] and sent
+/// by `Play::engine_pump` as a `render.param`; `which` names the list a
+/// refusal points at.
+///
+/// [`Engine::set_param`]: crate::play::engine::Engine::set_param
+fn set_listed(app: &mut App, name: &str, value: Option<f64>, which: &str) -> Reply {
     if app.pairing.published.is_none() {
         return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
     }
-    let full = if name.starts_with(CLOUDS_PREFIX) { name.to_owned() } else { format!("{CLOUDS_PREFIX}{name}") };
-    let listed = app.pairing.engine.clouds.iter().flatten().any(|q| q["name"].as_str() == Some(full.as_str()));
-    if !listed {
-        return Err(err(
-            code::INVALID_PARAMS,
-            format!("the game lists no cloud parameter {full:?} (clouds.params lists them)"),
-        ));
+    if app.pairing.engine.param(name).is_none() {
+        return Err(err(code::INVALID_PARAMS, format!("the game lists no parameter {name:?} ({which} lists them)")));
     }
-    app.pairing.engine.asks.push(Ask::Clouds { name: full.clone(), value: value.clone() });
-    app.pairing.engine.clouds_wanted = true;
-    Ok(json!({"requested": true, "name": full, "value": value}))
+    app.pairing.engine.set_param(name, value);
+    Ok(json!({"requested": true, "name": name, "value": value}))
+}
+
+/// `clouds.set`: one cloud parameter for the game.
+fn clouds_set(app: &mut App, p: &P) -> Reply {
+    let name = p.str("name")?;
+    let value = set_value(p)?;
+    let full = if name.starts_with(CLOUDS_PREFIX) { name.to_owned() } else { format!("{CLOUDS_PREFIX}{name}") };
+    set_listed(app, &full, value, "clouds.params")
+}
+
+/// `light.params`: the Light lens's dials as the pump last read them; a
+/// read asks for them again.
+fn light_params(app: &mut App) -> Reply {
+    let paired = app.pairing.published.is_some();
+    let offered = app.pairing.engine.params.is_some();
+    app.pairing.engine.params_wanted = true;
+    Ok(look::json(&app.pairing.engine, paired, offered))
+}
+
+/// `light.set`: any parameter the game lists, as a dial sets it.
+fn light_set(app: &mut App, p: &P) -> Reply {
+    let name = p.str("name")?.to_owned();
+    let value = set_value(p)?;
+    set_listed(app, &name, value, "light.params")
+}
+
+/// `clouds.save`: the plan of Save to map, written with `write`.
+fn clouds_save(app: &mut App, p: &P) -> Reply {
+    if app.pairing.published.is_none() {
+        return Err(err(code::REFUSED, "no game is paired (game.status says why)"));
+    }
+    let e = &app.pairing.engine;
+    if let Some(why) = look::save_off(e) {
+        return Err(err(code::REFUSED, why));
+    }
+    let layer = e.cloud_layer.as_ref().expect("save_off: a layer is held");
+    let plan = look::plan_save(layer, e.sky_dir().as_deref()).map_err(|why| err(code::REFUSED, why))?;
+    let write = p.bool("write")?;
+    if write {
+        look::write(&plan).map_err(|why| err(code::REFUSED, why))?;
+    }
+    let mut v = plan.json();
+    v["written"] = json!(write);
+    Ok(v)
 }
 
 /// `world.lighting`: the session's lighting choice, applied by

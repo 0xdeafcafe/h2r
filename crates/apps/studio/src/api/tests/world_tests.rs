@@ -148,26 +148,119 @@ fn the_clouds_panel_has_the_games_parameters_and_no_others() {
     assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SET, json!({"name": "coverage", "value": 0.7}))), code::REFUSED);
 
     game_on(&mut app, "example");
-    app.pairing.engine.clouds = Some(engine::clouds_of(&tests_stub::params()));
+    app.pairing.engine.params = Some(engine::params_of(&tests_stub::params()));
     app.pairing.engine.cloud_layer = Some(tests_stub::clouds());
     let v = call(&mut api, &mut app, m::CLOUDS_PARAMS, json!({}));
     let names: Vec<&str> = v["params"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["clouds.coverage", "clouds.wind.x", "clouds.sun_tint.g"], "{v}");
     assert_eq!(v["params"][1]["value"], 4.0);
-    assert!(app.pairing.engine.clouds_wanted, "a read asks the game again");
+    assert!(app.pairing.engine.params_wanted, "a read asks the game again");
 
     call(&mut api, &mut app, m::CLOUDS_SET, json!({"name": "coverage", "value": 0.7}));
     call(&mut api, &mut app, m::CLOUDS_SET, json!({"name": "clouds.wind.x", "value": null}));
     assert_eq!(
         app.pairing.engine.asks,
         [
-            Ask::Clouds { name: "clouds.coverage".into(), value: json!(0.7) },
-            Ask::Clouds { name: "clouds.wind.x".into(), value: Value::Null },
+            Ask::Param { name: "clouds.coverage".into(), value: json!(0.7) },
+            Ask::Param { name: "clouds.wind.x".into(), value: Value::Null },
         ]
     );
     for bad in [json!({"name": "sun.yaw", "value": 1.0}), json!({"name": "tint", "value": 1.0}), json!({"name": "coverage"})] {
         assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SET, bad.clone())), code::INVALID_PARAMS, "{bad}");
     }
+}
+
+/// The Light lens on a fake game: its dials are the game's parameters and
+/// no others, each in its group; a dial dragged before the next frame is
+/// one `render.param`, the last value.
+#[test]
+fn the_light_lens_has_exactly_the_games_parameters_and_a_move_is_one_set() {
+    let t = Temp::new("world-light");
+    let (mut app, mut api) = ready(&t);
+
+    let v = call(&mut api, &mut app, m::LIGHT_PARAMS, json!({}));
+    assert_eq!(v["paired"], false);
+    assert!(v["groups"].as_array().unwrap().iter().all(|g| g["params"].as_array().unwrap().is_empty()), "{v}");
+    assert_eq!(code_of(api.call(&mut app, m::LIGHT_SET, json!({"name": "lightmap.scale", "value": 1.2}))), code::REFUSED);
+
+    game_on(&mut app, "example");
+    let mut list = tests_stub::params();
+    list["params"].as_array_mut().unwrap().extend([
+        json!({"name": "lightmap.scale", "value": 1.0, "default": 1.0, "about": "the page's multiplier", "set": false}),
+        json!({"name": "gi.bounce", "value": 1.0, "default": 1.0, "about": "the live bounce", "set": false}),
+    ]);
+    app.pairing.engine.params = Some(engine::params_of(&list));
+    app.pairing.engine.cloud_layer = Some(tests_stub::clouds());
+    let v = call(&mut api, &mut app, m::LIGHT_PARAMS, json!({}));
+    let mut listed: Vec<String> = v["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|g| g["params"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()))
+        .collect();
+    let mut game: Vec<String> = list["params"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap().to_owned()).collect();
+    listed.sort();
+    game.sort();
+    assert_eq!(listed, game, "{v}");
+    let group = |id: &str| v["groups"].as_array().unwrap().iter().find(|g| g["id"] == id).unwrap()["params"].clone();
+    assert_eq!(group("lightmaps")[0]["name"], "lightmap.scale");
+    assert_eq!(group("bounce")[0]["control"]["kind"], "switch");
+    assert_eq!(group("clouds")[1]["value"], 4.0, "an unset cloud field reads the layer in force");
+
+    for x in [1.1, 1.2, 1.3] {
+        call(&mut api, &mut app, m::LIGHT_SET, json!({"name": "lightmap.scale", "value": x}));
+    }
+    assert_eq!(app.pairing.engine.asks, [Ask::Param { name: "lightmap.scale".into(), value: json!(1.3) }]);
+    let v = call(&mut api, &mut app, m::LIGHT_PARAMS, json!({}));
+    let lm = &v["groups"].as_array().unwrap().iter().find(|g| g["id"] == "lightmaps").unwrap()["params"][0];
+    assert_eq!((lm["value"].as_f64(), lm["set"].as_bool()), (Some(1.3), Some(true)), "the dial shows the value at once");
+    assert_eq!(code_of(api.call(&mut app, m::LIGHT_SET, json!({"name": "glow.nope", "value": 1.0}))), code::INVALID_PARAMS);
+}
+
+/// Save to map on a fake game over a package like `content/sky`: the plan
+/// names the map's own item; written, the file has the tuned fields and
+/// keeps the rest; a map sharing an item gets one of its own.
+#[test]
+fn clouds_save_writes_the_tuned_layer_into_the_maps_item() {
+    let t = Temp::new("world-clouds-save");
+    let (mut app, mut api) = ready(&t);
+    let sky = t.0.join("sky");
+    std::fs::create_dir_all(&sky).unwrap();
+    std::fs::write(
+        sky.join("package.toml"),
+        "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n[[item]]\nkind = \"sky-clouds\"\nsource = \"multiplayer.clouds.yaml\"\nmaps = [\"ascension\", \"headlong\"]\n\n[[item]]\nkind = \"sky-clouds\"\nsource = \"delta.clouds.yaml\"\nmaps = [\"05a_deltaapproach\"]\n",
+    )
+    .unwrap();
+    std::fs::write(sky.join("multiplayer.clouds.yaml"), "format: 1\ncoverage: 0.2\n").unwrap();
+    std::fs::write(sky.join("delta.clouds.yaml"), "# Delta Halo\nformat: 1\ncoverage: 0.5 # towers\nwind: [4.0, -2.0]\n").unwrap();
+
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({}))), code::REFUSED, "no game");
+    game_on(&mut app, "05a_deltaapproach");
+    app.pairing.engine.params = Some(engine::params_of(&tests_stub::params()));
+    let mut layer = tests_stub::clouds();
+    layer["package"] = json!(sky);
+    app.pairing.engine.cloud_layer = Some(layer.clone());
+
+    let plan = call(&mut api, &mut app, m::CLOUDS_SAVE, json!({}));
+    assert_eq!((plan["written"].as_bool(), plan["map"].as_str(), plan["new_item"].as_bool()), (Some(false), Some("05a_deltaapproach"), Some(false)), "{plan}");
+    assert_eq!(plan["changes"], json!(["coverage: 0.5 -> 0.8"]));
+    assert_eq!(std::fs::read_to_string(sky.join("delta.clouds.yaml")).unwrap(), "# Delta Halo\nformat: 1\ncoverage: 0.5 # towers\nwind: [4.0, -2.0]\n", "a plan writes nothing");
+
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"write": true}));
+    assert_eq!(std::fs::read_to_string(sky.join("delta.clouds.yaml")).unwrap(), "# Delta Halo\nformat: 1\ncoverage: 0.8 # towers\nwind: [4.0, -2.0]\n");
+
+    // A set the game has not answered yet: refused until the layer has it.
+    call(&mut api, &mut app, m::CLOUDS_SET, json!({"name": "coverage", "value": 0.6}));
+    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({"write": true}))), code::REFUSED);
+    app.pairing.engine.asks.clear();
+
+    layer["map"] = json!("headlong");
+    app.pairing.engine.cloud_layer = Some(layer);
+    let plan = call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"write": true}));
+    assert_eq!((plan["new_item"].as_bool(), plan["file"].as_str()), (Some(true), sky.join("headlong.clouds.yaml").to_str()), "{plan}");
+    let manifest = std::fs::read_to_string(sky.join("package.toml")).unwrap();
+    assert!(manifest.ends_with("[[item]]\nkind = \"sky-clouds\"\nsource = \"headlong.clouds.yaml\"\nmaps = [\"headlong\"]\n"), "{manifest}");
+    assert_eq!(std::fs::read_to_string(sky.join("multiplayer.clouds.yaml")).unwrap(), "format: 1\ncoverage: 0.2\n", "Ascension keeps the shared item");
 }
 
 #[test]

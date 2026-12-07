@@ -117,26 +117,37 @@ pub enum Ask {
     /// The World's Lighting menu or `world.lighting`: the choice, already
     /// held in [`Engine::lighting`]; [`Play::engine_pump`] applies it.
     Lighting(Lighting),
-    /// `clouds.set`: `render.param` on one of the game's `clouds.*`
-    /// parameters, `value` a number or null (the map's item's).
-    Clouds { name: String, value: Value },
+    /// `light.set`, `clouds.set` or a Light lens dial: `render.param` on
+    /// one of the game's parameters, `value` a number or null (its default;
+    /// a `clouds.*` one's is the map's item's). [`Engine::set_param`] leaves
+    /// one per parameter until the pump sends it.
+    Param { name: String, value: Value },
 }
 
 /// The prefix of the game's cloud parameters in `render.param`
 /// (docs/engine/native-render/post/clouds.md, "Tuning live").
 pub const CLOUDS_PREFIX: &str = "clouds.";
 
+/// Every parameter of a `render.param` list answer (`params`), in the
+/// game's order.
+pub fn params_of(answer: &Value) -> Vec<Value> {
+    answer["params"].as_array().cloned().unwrap_or_default()
+}
+
 /// The game's cloud parameters of a `render.param` list answer (`params`),
 /// and no others.
 pub fn clouds_of(answer: &Value) -> Vec<Value> {
-    answer["params"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|p| p["name"].as_str().is_some_and(|n| n.starts_with(CLOUDS_PREFIX)))
-        .cloned()
-        .collect()
+    params_of(answer).into_iter().filter(is_cloud).collect()
 }
+
+/// Whether a `render.param` row is one of the cloud layer's.
+pub fn is_cloud(row: &Value) -> bool {
+    row["name"].as_str().is_some_and(|n| n.starts_with(CLOUDS_PREFIX))
+}
+
+/// How soon after a cloud parameter is set the layer in force is read
+/// again (its YAML, and the values a reset puts back).
+const LAYER_AFTER_SET: Duration = Duration::from_millis(250);
 
 /// A cloud field's value in the layer in force (`render.clouds`'s
 /// `in_force`): `wind.x` is `wind[0]`, `sun_tint.g` is `sun_tint[1]`,
@@ -268,16 +279,35 @@ pub struct Engine {
     pub wanted: bool,
     last: Option<Instant>,
     in_flight: bool,
-    /// The game's `clouds.*` parameters as its last `render.param` list
-    /// answered them ([`clouds_of`]).
-    pub clouds: Option<Vec<Value>>,
+    /// Every parameter the game's last `render.param` list answered
+    /// ([`params_of`]), each set here written over it at once
+    /// ([`Engine::set_param`]) until the game answers the set.
+    pub params: Option<Vec<Value>>,
     /// The game's last `render.clouds` answer: the layer in force, its
     /// overrides and its YAML.
     pub cloud_layer: Option<Value>,
-    /// Set by `clouds.params` (and a `clouds.set`), taken by the next pump:
-    /// the game is asked again for its cloud parameters and layer.
-    pub clouds_wanted: bool,
-    clouds_last: Option<Instant>,
+    /// Set by a read of the Light lens, `light.params` or `clouds.params`
+    /// (and a set), taken by the next pump: the game is asked again for its
+    /// parameters and its cloud layer.
+    pub params_wanted: bool,
+    params_last: Option<Instant>,
+    /// The sets sent and not yet answered, by parameter: a list answer
+    /// keeps the row Studio wrote for each.
+    outstanding: std::collections::HashMap<String, u32>,
+    /// Counts the cloud sets sent; the held [`Self::cloud_layer`] is fresh
+    /// when the read it answers was sent after the last one
+    /// ([`Self::layer_fresh`]).
+    cloud_sets: u64,
+    /// The count each `render.clouds` read in flight was sent at, oldest
+    /// first (the game answers in order).
+    layer_reads: std::collections::VecDeque<u64>,
+    /// The count the held [`Self::cloud_layer`] was read at.
+    layer_at: u64,
+    layer_read_last: Option<Instant>,
+    /// The `content/sky` package Save to map writes when the game's own
+    /// (`render.clouds`'s `package`) is not there; `None`: the checkout's
+    /// above the working directory ([`Self::sky_dir`]).
+    pub sky_package: Option<std::path::PathBuf>,
 }
 
 impl Engine {
@@ -326,6 +356,137 @@ impl Engine {
         })
     }
 
+    /// The game's `clouds.*` parameters of the last list, and no others.
+    pub fn clouds(&self) -> Option<Vec<Value>> {
+        self.params.as_ref().map(|l| l.iter().filter(|p| is_cloud(p)).cloned().collect())
+    }
+
+    /// The row of the parameter `name`, when the game lists it.
+    pub fn param(&self, name: &str) -> Option<&Value> {
+        self.params.iter().flatten().find(|p| p["name"].as_str() == Some(name))
+    }
+
+    /// Sets the parameter `name` (`None`: back to its default), live: the
+    /// row says the new value at once, and one `render.param` is left for
+    /// the pump. A second set before the pump sends the first replaces it,
+    /// so a dial dragged sends one set a frame.
+    pub fn set_param(&mut self, name: &str, value: Option<f64>) {
+        let v = value.map_or(Value::Null, |n| json!(n));
+        if let Some(row) = self.params.iter_mut().flatten().find(|p| p["name"].as_str() == Some(name)) {
+            row["set"] = json!(value.is_some());
+            row["value"] = match value {
+                Some(n) => json!(n),
+                None => row["default"].clone(),
+            };
+        }
+        self.params_wanted = true;
+        for ask in &mut self.asks {
+            if let Ask::Param { name: n, value } = ask
+                && n == name
+            {
+                *value = v;
+                return;
+            }
+        }
+        self.asks.push(Ask::Param { name: name.to_owned(), value: v });
+    }
+
+    /// The `content/sky` package Save to map falls back to.
+    pub fn sky_dir(&self) -> Option<std::path::PathBuf> {
+        self.sky_package.clone().or_else(super::look::sky_dir_here)
+    }
+
+    /// Marks a `render.param` set as sent ([`Play::engine_pump`]): its row
+    /// holds what Studio wrote until the game answers it, and a cloud set
+    /// makes the held layer stale.
+    pub fn param_sent(&mut self, name: &str) {
+        *self.outstanding.entry(name.to_owned()).or_default() += 1;
+        if name.starts_with(CLOUDS_PREFIX) {
+            self.cloud_sets += 1;
+        }
+    }
+
+    /// Whether the layer should be read again now: a cloud set was sent
+    /// after the last read, and that read is a moment old.
+    fn layer_due(&self, now: Instant) -> bool {
+        let read_at = self.layer_reads.back().copied().unwrap_or(self.layer_at);
+        read_at != self.cloud_sets && self.layer_read_last.is_none_or(|t| now.duration_since(t) >= LAYER_AFTER_SET)
+    }
+
+    /// Marks a `render.clouds` read as sent.
+    fn layer_sent(&mut self, now: Instant) {
+        self.layer_read_last = Some(now);
+        self.layer_reads.push_back(self.cloud_sets);
+    }
+
+    /// The game's answer to a `render.param` call: a list (every row; a
+    /// row with a set still on its way keeps what Studio wrote), or one
+    /// parameter's new state (over the list's row, once the last set of it
+    /// is answered).
+    pub fn param_answered(&mut self, v: Value) {
+        if v["params"].is_array() {
+            let mut list = params_of(&v);
+            for row in &mut list {
+                let name = row["name"].as_str().unwrap_or_default();
+                if self.outstanding.contains_key(name)
+                    && let Some(held) = self.param(name)
+                {
+                    *row = held.clone();
+                }
+            }
+            self.params = Some(list);
+            return;
+        }
+        let name = v["name"].as_str().unwrap_or_default().to_owned();
+        let last = match self.outstanding.get_mut(&name) {
+            Some(n) if *n > 1 => {
+                *n -= 1;
+                false
+            }
+            _ => {
+                self.outstanding.remove(&name);
+                true
+            }
+        };
+        if last
+            && let Some(list) = self.params.as_mut()
+            && let Some(p) = list.iter_mut().find(|p| p["name"] == v["name"])
+        {
+            *p = v;
+        }
+    }
+
+    /// The game's answer to the oldest `render.clouds` read in flight.
+    pub fn layer_answered(&mut self, result: Result<Value, String>) {
+        let at = self.layer_reads.pop_front().unwrap_or(self.cloud_sets);
+        match result {
+            Ok(v) => {
+                self.cloud_layer = Some(v);
+                self.layer_at = at;
+            }
+            Err(why) => self.note = Some(why),
+        }
+    }
+
+    /// Drops the sets and layer reads still waiting for an answer, and the
+    /// rows and layer of a game that is gone.
+    pub fn forget_calls(&mut self) {
+        self.outstanding.clear();
+        self.layer_reads.clear();
+        self.layer_at = self.cloud_sets;
+        self.params_last = None;
+        self.params = None;
+        self.cloud_layer = None;
+    }
+
+    /// Whether the held cloud layer was read after every cloud set: its
+    /// overrides and YAML are what the dials say.
+    pub fn layer_fresh(&self) -> bool {
+        self.cloud_layer.is_some()
+            && self.layer_at == self.cloud_sets
+            && !self.asks.iter().any(|a| matches!(a, Ask::Param { name, .. } if name.starts_with(CLOUDS_PREFIX)))
+    }
+
     /// The clouds panel as `clouds.params` answers it: the game's
     /// `clouds.*` parameters and no others, each with its value in the
     /// layer in force (the set one, or the map's item's), whether it is
@@ -334,7 +495,7 @@ impl Engine {
         let layer = self.cloud_layer.as_ref();
         let in_force = layer.map(|l| &l["in_force"]);
         let params: Vec<Value> = self
-            .clouds
+            .clouds()
             .iter()
             .flatten()
             .map(|p| {
@@ -371,6 +532,8 @@ impl Play {
             // A lighting choice is Studio's, kept for the next game.
             app.pairing.engine.asks.clear();
             app.pairing.engine.sun.discard();
+            // No answer comes from a game that is gone.
+            app.pairing.engine.forget_calls();
             return;
         }
         for ask in std::mem::take(&mut app.pairing.engine.asks) {
@@ -379,15 +542,15 @@ impl Play {
                 Ask::Reset => self.render_pass_reset(),
                 Ask::Mode(name) => self.call(method::RENDER_MODE, json!({"name": name}), Purpose::Engine),
                 Ask::Lighting(choice) => self.send_lighting(app, choice),
-                Ask::Clouds { name, value } => {
+                Ask::Param { name, value } => {
+                    // The layer in force changes with a cloud set: it is
+                    // read again a moment after (`params_pump`).
+                    app.pairing.engine.param_sent(&name);
                     self.call(method::RENDER_PARAM, json!({"name": name, "value": value}), Purpose::Engine);
-                    // The layer in force changes with it: read it again.
-                    app.pairing.engine.clouds_last = None;
-                    app.pairing.engine.clouds_wanted = true;
                 }
             }
         }
-        self.clouds_pump(app, now);
+        self.params_pump(app, now);
         // Each game Studio starts takes the chosen live lighting once.
         if let Some(choice) = app.pairing.engine.lighting
             && self.child.is_some()
@@ -407,15 +570,26 @@ impl Play {
         self.call("profile.capture", json!({"ticks": WINDOW_TICKS}), Purpose::Engine);
     }
 
-    /// The clouds panel's reads, when it was read (`clouds_wanted`) and the
-    /// last read is old: the game's parameters and its layer in force.
-    fn clouds_pump(&mut self, app: &mut App, now: Instant) {
+    /// The Light lens's reads, when it was read (`params_wanted`) and the
+    /// last read is old: the game's parameters and its cloud layer. A cloud
+    /// set the held layer does not have yet has the layer read again a
+    /// moment after.
+    fn params_pump(&mut self, app: &mut App, now: Instant) {
         let e = &mut app.pairing.engine;
-        if !std::mem::take(&mut e.clouds_wanted) || e.clouds_last.is_some_and(|t| now.duration_since(t) < EVERY) {
+        let wanted = std::mem::take(&mut e.params_wanted);
+        if wanted && e.params_last.is_none_or(|t| now.duration_since(t) >= EVERY) {
+            e.params_last = Some(now);
+            self.call(method::RENDER_PARAM, Value::Null, Purpose::Engine);
+            self.read_layer(app, now);
             return;
         }
-        e.clouds_last = Some(now);
-        self.call(method::RENDER_PARAM, Value::Null, Purpose::Engine);
+        if app.pairing.engine.layer_due(now) {
+            self.read_layer(app, now);
+        }
+    }
+
+    fn read_layer(&mut self, app: &mut App, now: Instant) {
+        app.pairing.engine.layer_sent(now);
         self.call(agent_proto::method::RENDER_CLOUDS, Value::Null, Purpose::Engine);
     }
 
@@ -469,17 +643,15 @@ impl Play {
                 e.sun.answered(&v);
             }
             (method::RENDER_SUN, Err(why)) => e.note = Some(why.message),
-            (method::RENDER_PARAM, Ok(v)) if v["params"].is_array() => e.clouds = Some(clouds_of(&v)),
-            (method::RENDER_PARAM, Ok(v)) => {
-                // One parameter set: its new state over the list's.
-                if let Some(list) = e.clouds.as_mut()
-                    && let Some(p) = list.iter_mut().find(|p| p["name"] == v["name"])
-                {
-                    *p = v;
-                }
+            (method::RENDER_PARAM, Ok(v)) => e.param_answered(v),
+            (agent_proto::method::RENDER_CLOUDS, result) => e.layer_answered(result.map_err(|why| why.message)),
+            (method::RENDER_PARAM, Err(why)) => {
+                // Which set failed is not said: the next list says.
+                e.outstanding.clear();
+                e.params_last = None;
+                e.params_wanted = true;
+                e.note = Some(why.message);
             }
-            (agent_proto::method::RENDER_CLOUDS, Ok(v)) => e.cloud_layer = Some(v),
-            (method::RENDER_PARAM | agent_proto::method::RENDER_CLOUDS, Err(why)) => e.note = Some(why.message),
             (_, Err(why)) => {
                 e.in_flight = false;
                 e.note = Some(why.message);
@@ -591,7 +763,7 @@ mod tests {
         assert_eq!(cloud_field(&layer["in_force"], "wind.y"), Some(-2.0));
         assert_eq!(cloud_field(&layer["in_force"], "sun_tint.g"), Some(0.75));
         assert_eq!(cloud_field(&layer["in_force"], "full_res"), Some(0.0));
-        let e = Engine { clouds: Some(clouds), cloud_layer: Some(layer), ..Default::default() };
+        let e = Engine { params: Some(params_of(&list)), cloud_layer: Some(layer), ..Default::default() };
         let v = e.clouds_json(true, true);
         let rows: Vec<(&str, f64, bool)> = v["params"]
             .as_array()
@@ -602,6 +774,49 @@ mod tests {
         assert_eq!(rows, [("coverage", 0.8, true), ("wind.x", 4.0, false), ("sun_tint.g", 0.75, false)]);
         assert_eq!(v["map"], "05a_deltaapproach");
         assert!(v["yaml"].as_str().is_some_and(|y| y.contains("coverage")));
+    }
+
+    /// A dial dragged over several frames before the pump runs is one set:
+    /// the last value. The row says it at once; a reset says the default.
+    #[test]
+    fn a_dial_move_leaves_one_set_and_shows_at_once() {
+        let mut e = Engine { params: Some(params_of(&tests_stub::params())), ..Default::default() };
+        e.set_param("clouds.coverage", Some(0.3));
+        e.set_param("clouds.coverage", Some(0.4));
+        assert_eq!(e.asks, [Ask::Param { name: "clouds.coverage".into(), value: json!(0.4) }]);
+        assert_eq!((e.param("clouds.coverage").unwrap()["value"].as_f64(), e.param("clouds.coverage").unwrap()["set"].as_bool()), (Some(0.4), Some(true)));
+        assert!(e.params_wanted);
+        e.set_param("tint", None);
+        assert_eq!(e.asks.len(), 2);
+        assert_eq!((e.param("tint").unwrap()["value"].as_f64(), e.param("tint").unwrap()["set"].as_bool()), (Some(0.5), Some(false)));
+    }
+
+    /// A list read sent before a set keeps the set's row; the set's own
+    /// answer replaces it; a cloud set leaves the held layer stale until a
+    /// read sent after it answers.
+    #[test]
+    fn a_set_on_its_way_survives_an_older_list_and_stales_the_layer() {
+        let now = Instant::now();
+        let mut e = Engine { params: Some(params_of(&tests_stub::params())), ..Default::default() };
+        e.layer_sent(now);
+        e.layer_answered(Ok(tests_stub::clouds()));
+        assert!(e.layer_fresh());
+
+        e.set_param("clouds.coverage", Some(0.3));
+        assert!(!e.layer_fresh(), "a set not yet sent");
+        e.asks.clear();
+        e.param_sent("clouds.coverage");
+        assert!(!e.layer_fresh() && e.layer_due(now + LAYER_AFTER_SET));
+        e.param_answered(tests_stub::params());
+        assert_eq!(e.param("clouds.coverage").unwrap()["value"].as_f64(), Some(0.3), "the older list keeps the set's row");
+        e.param_answered(json!({"name": "clouds.coverage", "value": 0.3, "default": null, "about": "", "set": true}));
+        e.param_answered(tests_stub::params());
+        assert_eq!(e.param("clouds.coverage").unwrap()["value"].as_f64(), Some(0.8), "answered: the list is the truth");
+
+        e.layer_sent(now);
+        assert!(!e.layer_due(now + LAYER_AFTER_SET), "a read is on its way");
+        e.layer_answered(Ok(tests_stub::clouds()));
+        assert!(e.layer_fresh());
     }
 
     #[test]

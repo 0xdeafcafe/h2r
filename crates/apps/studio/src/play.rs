@@ -47,6 +47,7 @@ pub mod vr_bench;
 pub mod vr_scene;
 pub mod render_passes;
 pub mod engine;
+pub mod look;
 pub mod sun;
 pub mod inspect;
 pub mod stage;

@@ -67,6 +67,8 @@ pub(super) struct Keys {
     panels: [Panels; 5],
     pub scripts: WindowKey,
     pub playtest: WindowKey,
+    /// The level's Light lens (`ui/light.rs`).
+    pub light: WindowKey,
     pub render_passes: WindowKey,
     /// The Engine bench (`ui/bench.rs`).
     pub bench: WindowKey,
@@ -93,6 +95,7 @@ impl Keys {
             package: key("package", icon::PACKAGE, "Package"),
             scripts: key("scripts", icon::FILE, "Scripts"),
             playtest: key("playtest", icon::CROSSHAIR, "Playtest"),
+            light: key("level-light", icon::EYE, "Light"),
             render_passes: key("render-passes", icon::EYE, "Render passes"),
             bench: key("bench", icon::RUN, "Bench"),
             cinematics: key("cinematics", icon::RUN, "Cinematics"),
@@ -159,6 +162,7 @@ mod tests {
         let own = [
             &keys.scripts,
             &keys.playtest,
+            &keys.light,
             &keys.render_passes,
             &keys.bench,
             &keys.cinematics,

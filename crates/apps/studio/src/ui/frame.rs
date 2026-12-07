@@ -349,7 +349,7 @@ fn place_facts(reach: &str, origin: &str) -> Vec<String> {
 }
 
 /// The level's lenses at Here.
-const LEVEL_LENSES: [&str; 4] = ["Playtest", "Cinematics", "Scripts", "Live"];
+const LEVEL_LENSES: [&str; 5] = ["Playtest", "Light", "Cinematics", "Scripts", "Live"];
 
 /// A chip: the type's mark and the name in its colour, the destination
 /// after it. Hovering it is what Space peeks; a click hops to it.
@@ -938,6 +938,16 @@ impl Studio {
                 "Playtest" => {
                     let window = pinned(ui.window(&self.keys.playtest), r, WindowFlags::empty());
                     window.build(|| super::playtest::draw(ui, app, &mut self.playtest_ui, actions));
+                }
+                "Light" => {
+                    let run = self.play.run_label();
+                    let offered = self.play.play.engine_offered();
+                    let window = pinned(ui.window(&self.keys.light), r, WindowFlags::empty());
+                    let light = &mut self.light;
+                    let asked = window.build(|| super::light::draw(ui, app, light, run, offered)).flatten();
+                    if let Some(super::light::Request::Start) = asked {
+                        self.play.start_from_light(app);
+                    }
                 }
                 "Cinematics" => {
                     app.sync_cinematics();
