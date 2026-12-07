@@ -162,7 +162,9 @@ selection?, scope?}` opens the address on a fresh chain, and with `follow`
 is one hop from the bench in front (`REFUSED` for an address not in the tree,
 `INVALID_PARAMS` for a lens the node lacks); `chain.back {to?}` moves back
 one link or to link `to` (`-1`: Here) and closes nothing, `REFUSED` at
-Here; `chain.forward` returns along the links a hop has not dropped.
+Here; `chain.forward` returns along the links a hop has not dropped;
+`chain.close {index}` drops link `index` and the links past it (`REFUSED`
+for no such link).
 
 `chain.layout {here?, home?, drawer?, level_tab?, tags?}` sets the viewport share (75, 50 or 20),
 shows a home, opens or closes the drawer, or picks the Scenario home's tool

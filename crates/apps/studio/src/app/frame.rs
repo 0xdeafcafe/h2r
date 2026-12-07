@@ -354,6 +354,20 @@ impl Chain {
         Ok(())
     }
 
+    /// Close link `i` and the links past it (they were hopped to from it).
+    /// A cursor on or past it moves to the link before, or to Here.
+    /// `Err` when there is no link `i`.
+    pub fn close(&mut self, i: usize) -> Result<(), String> {
+        if i >= self.links.len() {
+            return Err(format!("there is no link {i}: the chain has {}", self.links.len()));
+        }
+        self.links.truncate(i);
+        if self.cursor.is_some_and(|c| c >= i) {
+            self.cursor = i.checked_sub(1);
+        }
+        Ok(())
+    }
+
     /// Go to link `i` (a click on a chain link), keeping the others.
     pub fn restore(&mut self, i: Option<usize>) {
         self.cursor = i.filter(|i| *i < self.links.len());

@@ -78,7 +78,18 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
                     app.frame.hovered = Some(link.address.clone());
                     let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
                     let peek = frame::peek_text(&p);
-                    ui.set_item_tooltip(controls::tooltip(&if name == full { peek } else { format!("{full} \u{b7} {peek}") }));
+                    let peek = if name == full { peek } else { format!("{full} \u{b7} {peek}") };
+                    ui.set_item_tooltip(controls::tooltip(&format!("{peek}\nRight-click for Close, or middle-click to close")));
+                }
+                // Closing a link drops it and the links hopped to from it.
+                let mut close = ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle);
+                if let Some(_popup) = ui.begin_popup_context_item()
+                    && ui.menu_item("Close")
+                {
+                    close = true;
+                }
+                if close {
+                    let _ = app.frame.chain.close(i);
                 }
                 if *kind_word {
                     ui.same_line_with_spacing(0.0, 4.0);

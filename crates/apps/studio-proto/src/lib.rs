@@ -188,6 +188,7 @@ pub mod method {
     pub const CHAIN_OPEN: &str = "chain.open";
     pub const CHAIN_BACK: &str = "chain.back";
     pub const CHAIN_FORWARD: &str = "chain.forward";
+    pub const CHAIN_CLOSE: &str = "chain.close";
     pub const CHAIN_LAYOUT: &str = "chain.layout";
     // The test, read-only: a node's Links column, the Library, the Live lens
     // and the Timeline (api/bench.rs; docs/apps/studio/frame.md).
