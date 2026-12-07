@@ -20,7 +20,8 @@ use wgpu::util::DeviceExt;
 
 use crate::particle_compute::{Blend, DrawBinding, GpuParticles, ParticleCompute, ParticleDraw, Refused};
 use crate::particle_set::{self, Set, SpriteBitmap};
-use crate::particle_system::{MAX_CAPACITY, early_depth};
+use crate::particle_light::{self, Light, Smoke};
+use crate::particle_system::{MAX_CAPACITY, args, early_depth};
 use crate::snapshot_gpu::{ColourCopies, ColourCopy, can_copy};
 use crate::program::ViewInputs;
 use crate::stage::{Frame, FrameOp, Stage, StageWork};
@@ -35,7 +36,8 @@ struct Held {
     device: wgpu::Device,
     compute: Arc<ParticleCompute>,
     sampler: wgpu::Sampler,
-    draws: Vec<(wgpu::TextureFormat, wgpu::TextureFormat, Blend, Arc<ParticleDraw>)>,
+    /// By colour, depth, blend and lit ([`ParticleDraw::w_buffered_lit`]).
+    draws: Vec<(wgpu::TextureFormat, wgpu::TextureFormat, Blend, bool, Arc<ParticleDraw>)>,
     sprites: Vec<(Arc<SpriteBitmap>, wgpu::TextureView)>,
     /// The frame copies a distortion system reads (engine texture 23): the
     /// colour as it was before the stage's pass.
@@ -45,6 +47,9 @@ struct Held {
     /// Counts encodes: a pooled system claimed in one is not claimed
     /// again by it.
     epoch: u64,
+    /// The sun on blended particles and their smoke's shadow, made the
+    /// first time a view draws them lit (`crate::particle_light`).
+    smoke: Option<Smoke>,
 }
 
 /// A system's buffers, bind groups and draw binding, kept across frames:
@@ -59,7 +64,8 @@ struct Pooled {
     particles: GpuParticles,
     view: wgpu::Buffer,
     bitmap: Arc<SpriteBitmap>,
-    formats: (wgpu::TextureFormat, wgpu::TextureFormat, Blend),
+    /// Colour, depth, blend and lit.
+    formats: (wgpu::TextureFormat, wgpu::TextureFormat, Blend, bool),
     draw: Arc<ParticleDraw>,
     binding: DrawBinding,
     /// The frame copy's texture the binding reads (a distortion draw's).
@@ -162,18 +168,19 @@ fn held_for(device: &wgpu::Device) -> Arc<Mutex<Held>> {
         copies: ColourCopies::default(),
         pool: Vec::new(),
         epoch: 0,
+        smoke: None,
     }));
     all.push(Arc::clone(&made));
     made
 }
 
 impl Held {
-    fn draw(&mut self, colour: wgpu::TextureFormat, depth: wgpu::TextureFormat, blend: Blend) -> Arc<ParticleDraw> {
-        if let Some((.., d)) = self.draws.iter().find(|(c, z, b, _)| *c == colour && *z == depth && *b == blend) {
+    fn draw(&mut self, colour: wgpu::TextureFormat, depth: wgpu::TextureFormat, blend: Blend, lit: bool) -> Arc<ParticleDraw> {
+        if let Some((.., d)) = self.draws.iter().find(|(c, z, b, l, _)| *c == colour && *z == depth && *b == blend && *l == lit) {
             return Arc::clone(d);
         }
-        let made = Arc::new(ParticleDraw::w_buffered(&self.device, colour, depth, blend));
-        self.draws.push((colour, depth, blend, Arc::clone(&made)));
+        let made = Arc::new(ParticleDraw::w_buffered_lit(&self.device, colour, depth, blend, lit));
+        self.draws.push((colour, depth, blend, lit, Arc::clone(&made)));
         made
     }
 
@@ -259,6 +266,8 @@ struct Drawn {
     system: usize,
     /// Drawn with the first-person camera ([`particle_set::first_person_camera`]).
     first_person: bool,
+    /// Its sprite texture, which its smoke's splat samples.
+    texture: wgpu::TextureView,
 }
 
 /// The systems in draw order as runs of the same kind: `(reads the frame,
@@ -334,6 +343,18 @@ impl ParticleStage {
         held.sprites
             .retain(|(b, _)| self.set.systems.iter().any(|s| Arc::ptr_eq(&s.bitmap, b)));
         let compute = Arc::clone(&held.compute);
+        // The sun on blended particles: under Dynamic with `particle.sun`
+        // over 0 and the cascades drawn; otherwise every draw is retail's
+        // program (particle_light.rs).
+        let share = particle_light::share_for(target.lighting, particle_light::sun());
+        let sun = (share > 0.0 && crate::sun_world::cascades_live()).then(|| crate::sun_world::registered(device)).flatten();
+        if let Some(sun) = &sun
+            && held.smoke.is_none()
+        {
+            held.smoke = Some(Smoke::new(device, sun.clone()));
+        }
+        let lit_on = sun.is_some();
+        let lit_resources = held.smoke.as_ref().filter(|_| lit_on).map(|s| s.resources.clone());
         // The frame copy, taken when a system that reads it will draw: the
         // target must allow a texture copy, else those systems are a gap.
         let wants_frame = self.set.systems.iter().any(|s| !s.births.is_empty() && s.blend.plan().frame());
@@ -357,9 +378,10 @@ impl ParticleStage {
             let births = system.births.len().min(MAX_CAPACITY as usize) as u32;
             let room = births.next_power_of_two().clamp(MIN_ROOM, MAX_CAPACITY);
             let sprites: &[u8] = bytemuck::cast_slice(&system.sprites);
-            let formats = (target.color_format, target.depth_format, system.blend);
+            let lit = lit_on && particle_light::lit_blend(system.blend);
+            let formats = (target.color_format, target.depth_format, system.blend, lit);
             let texture = held.sprite(&target.queue, &system.bitmap);
-            let draw = held.draw(formats.0, formats.1, formats.2);
+            let draw = held.draw(formats.0, formats.1, formats.2, formats.3);
             // A system of this view no other system has claimed in this
             // encode, made with this room and sprite table.
             // The same system of this set an earlier view of it (the other eye)
@@ -391,7 +413,7 @@ impl ParticleStage {
                     }
                     let frame_texture = frame_view.map(|v| v.texture().clone());
                     if !Arc::ptr_eq(&g.bitmap, &system.bitmap) || g.formats != formats || g.frame != frame_texture {
-                        g.binding = draw.bind_frame(device, &g.particles, &g.view, &texture, &held.sampler, frame_view);
+                        g.binding = draw.bind_frame(device, &g.particles, &g.view, &texture, &held.sampler, frame_view, lit_resources.as_ref());
                         g.bitmap = Arc::clone(&system.bitmap);
                         g.formats = formats;
                         g.draw = draw;
@@ -418,7 +440,7 @@ impl ParticleStage {
                     contents: view_uniform.as_bytes(),
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 });
-                let binding = draw.bind_frame(device, &particles, &view, &texture, &held.sampler, frame_view);
+                let binding = draw.bind_frame(device, &particles, &view, &texture, &held.sampler, frame_view, lit_resources.as_ref());
                 let p = Arc::new(Mutex::new(Pooled {
                     capacity: room,
                     sprites: sprites.to_vec(),
@@ -438,8 +460,39 @@ impl ParticleStage {
                 p
             };
             note(|s| s.drawn += 1);
-            drawn.push(Drawn { pooled, system: index, first_person: system.first_person.is_some() });
+            drawn.push(Drawn { pooled, system: index, first_person: system.first_person.is_some(), texture });
         }
+        // The smoke's shadow: the world's blended systems splatted from the
+        // sun, then the scene under them shaded, before any particle draws.
+        let gain = particle_light::shadow();
+        let casts = lit_on
+            && gain > 0.0
+            && target.depth_format.has_depth_aspect()
+            && drawn.iter().any(|d| !d.first_person && particle_light::lit_blend(self.set.systems[d.system].blend));
+        let smoke = if lit_on {
+            let sampler = held.sampler.clone();
+            held.smoke.as_mut().map(|s| {
+                let shade = casts.then(|| {
+                    let pipeline = s.shade(device, target.color_format);
+                    let shade_view = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                        label: Some("particle smoke view"),
+                        contents: view_uniform.as_bytes(),
+                        usage: wgpu::BufferUsages::UNIFORM,
+                    });
+                    let depth_only = target.depth.texture().create_view(&wgpu::TextureViewDescriptor {
+                        label: Some("particle smoke depth"),
+                        aspect: wgpu::TextureAspect::DepthOnly,
+                        ..Default::default()
+                    });
+                    let group = s.shade_group(device, &pipeline, &shade_view, &sampler, &depth_only);
+                    (pipeline, group, shade_view)
+                });
+                (s.clone(), shade, sampler)
+            })
+        } else {
+            None
+        };
+        let light_bytes = Light::new(self.camera.position, viewport, share, gain, casts).as_bytes().to_vec();
         drop(held);
         if drawn.is_empty() {
             return Err("particle stage has no system it can draw");
@@ -472,6 +525,10 @@ impl ParticleStage {
                     .iter()
                     .any(|d| d.first_person)
                     .then(|| arena.stage(&device, &queue, &first_person_bytes));
+                if let Some((s, ..)) = &smoke {
+                    let (src, at) = arena.stage(&device, &queue, &light_bytes);
+                    uploads.copy(&src, at, &s.resources.light, 0, light_bytes.len() as u64);
+                }
                 let mut guards: Vec<_> = drawn.iter().map(|d| d.pooled.lock().unwrap_or_else(|e| e.into_inner())).collect();
                 let mut fresh = Vec::new();
                 for (n, (g, d)) in guards.iter_mut().zip(&drawn).enumerate() {
@@ -505,6 +562,42 @@ impl ParticleStage {
                     note(|s| s.compute_passes += u64::from(recorded.passes));
                 }
                 let encoder = uploads.encoder;
+                // The smoke's opacity map from the systems' particles as the
+                // kernels left them, then the scene under it shaded.
+                if let Some((s, Some((shade, shade_group, _keep)), sampler)) = &smoke {
+                    let groups: Vec<_> = guards
+                        .iter()
+                        .zip(&drawn)
+                        .filter(|(_, d)| !d.first_person && particle_light::lit_blend(set.systems[d.system].blend))
+                        .map(|(g, d)| (s.splat_group(&device, g.particles.particles(), &d.texture, sampler), g))
+                        .collect();
+                    {
+                        let mut pass = s.begin(encoder);
+                        pass.set_pipeline(s.splat());
+                        for (group, g) in &groups {
+                            pass.set_bind_group(0, group, &[]);
+                            pass.draw_indirect(g.particles.indirect(), args::DRAW);
+                        }
+                    }
+                    let [x, y, w, h] = viewport;
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("particle smoke shade"),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: &colour,
+                            depth_slice: None,
+                            resolve_target: None,
+                            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+                        })],
+                        depth_stencil_attachment: None,
+                        timestamp_writes: gfx::timing::pass_stamps("particle smoke shade").render(),
+                        occlusion_query_set: None,
+                        multiview_mask: None,
+                    });
+                    pass.set_viewport(x, y, w, h, 0.0, 1.0);
+                    pass.set_pipeline(shade);
+                    pass.set_bind_group(0, shade_group, &[]);
+                    pass.draw(0..3, 0..1);
+                }
                 // An attachment cannot be sampled as it is drawn into: a
                 // distortion system reads a copy of the colour as it is when
                 // its run of systems starts, so the pass ends and the copy is

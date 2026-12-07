@@ -207,132 +207,84 @@ fn shield_and_health_meters_do_not_overlap() {
     assert!(checked > 0);
 }
 
-/// Halo 2's HUD number font (`conduit-13`, the font the text widget's
-/// `+0x30` byte picks): its digits' ink rows from the text's top, and per
-/// digit its advance and ink columns from the pen.
-struct DigitFont {
-    ink_rows: (i16, i16),
-    glyphs: Vec<(char, i16, i16, i16)>,
+/// The size of each digit's sprite, 0 to 9, in Halo 1's digits bitmap
+/// (`h1hud::digits_bitmap`, sequence `h1hud::DIGIT_SEQUENCE`).
+fn digit_sizes(m: &H1Map) -> Vec<(i32, i32)> {
+    let bm = Bitmap::read(m, m.tag(h1hud::digits_bitmap(m).unwrap()).unwrap()).unwrap();
+    let s = &bm.sequences[h1hud::DIGIT_SEQUENCE as usize];
+    assert!(s.sprites.len() >= 10, "a sprite per digit");
+    s.sprites[..10]
+        .iter()
+        .map(|p| {
+            let img = &bm.images[p.image as usize];
+            (
+                ((p.bounds[1] - p.bounds[0]) * f32::from(img.width)).round() as i32,
+                ((p.bounds[3] - p.bounds[2]) * f32::from(img.height)).round() as i32,
+            )
+        })
+        .collect()
 }
 
-impl DigitFont {
-    /// The ink of `text` (digits) drawn right-justified to end at `x`, its
-    /// top at `y` (E 0x22aa16).
-    fn ink(&self, text: &str, x: i16, y: i16) -> Rect {
-        let g = |c| self.glyphs.iter().find(|g| g.0 == c).unwrap();
-        let width: i16 = text.chars().map(|c| g(c).1).sum();
-        let mut pen = x - width;
-        let mut r = [i32::MAX, i32::from(y + self.ink_rows.0), i32::MIN, i32::from(y + self.ink_rows.1)];
-        for c in text.chars() {
-            let (_, advance, ink0, ink1) = *g(c);
-            r[0] = r[0].min(i32::from(pen + ink0));
-            r[2] = r[2].max(i32::from(pen + ink1));
-            pen += advance;
-        }
-        r
-    }
+/// Halo 1's point for digit `place` of a top-left number (E the number
+/// draw `0x000e1a60`): the ones at `offset + (cells - 2) * w`, each next
+/// place `w` further left.
+fn halo1_digit_point(n: &h1hud::Number, w: i16, place: usize) -> (i16, i16) {
+    assert_eq!(n.anchor, Anchor::TopLeft, "the disc's numbers");
+    let cells = i16::from(n.digits) + i16::from(n.flags & 0x04 != 0);
+    (n.offset.0 + (cells - 2) * w - place as i16 * w, n.offset.1)
 }
 
-fn inside(a: Rect, b: Rect) -> bool {
-    a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3]
-}
-
-fn digit_font() -> DigitFont {
-    // The font: font_table.txt line 6 (engine font 6, text font 0).
-    let table = String::from_utf8(h2_file("maps/fonts/font_table.txt")).unwrap();
-    let file = table
-        .split(['\r', '\n'])
-        .filter(|l| !l.is_empty())
-        .nth(6)
-        .unwrap()
-        .trim()
-        .to_owned();
-    assert_eq!(h1hud::TEXT_FONT, 0);
-    assert_eq!(file, "conduit-13");
-    let data = h2_file(&format!("maps/fonts/{file}"));
-    let font = font::Font::parse(&data).unwrap();
-    // Each digit's ink from the text's top-left: its bitmap's top row is
-    // the top (y offset = ascent), its left the pen plus its x offset.
-    let mut ink_rows = (i16::MAX, i16::MIN);
-    let mut glyphs = Vec::new();
-    for c in '0'..='9' {
-        let g = font.glyph(c as u16).unwrap();
-        let r = g.record;
-        assert_eq!(r.y_offset, font.header.ascent);
-        let (w, h) = (usize::from(r.width), usize::from(r.height));
-        let shows = |x: usize, y: usize| g.pixels[y * w + x] >> 12 != 0;
-        let rows: Vec<i16> = (0..h).filter(|y| (0..w).any(|x| shows(x, *y))).map(|y| y as i16).collect();
-        let cols: Vec<i16> = (0..w).filter(|x| (0..h).any(|y| shows(*x, y))).map(|x| x as i16).collect();
-        ink_rows = (ink_rows.0.min(rows[0]), ink_rows.1.max(rows[rows.len() - 1] + 1));
-        glyphs.push((c, r.advance, r.x_offset + cols[0], r.x_offset + cols[cols.len() - 1] + 1));
-    }
-    assert_eq!(ink_rows, h1hud::TEXT_DIGIT_INK, "{file}'s digit ink rows");
-    DigitFont { ink_rows, glyphs }
-}
-
-/// The converted grenade count's digits sit inside the grenade indicator
-/// as Halo 1's do: every digit of Halo 2's HUD font drawn where the
-/// converter's text widget puts it, against the indicator's texels (the
-/// `grhi` background) and Halo 1's own digit sprites.
+/// The converted grenade count draws Halo 1's own digit sprites where
+/// Halo 1's number draw puts each digit, for every digit's sprite.
 #[test]
-#[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn grenade_count_digits_sit_inside_the_indicator() {
-    let DigitFont { ink_rows, glyphs } = digit_font();
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn grenade_count_digits_stand_where_halo1_draws_them() {
     let m = h1("bloodgulch");
-    let (w, h) = (h1hud::digit_width(&m).unwrap(), h1hud::digit_height(&m).unwrap());
+    let w = h1hud::digit_width(&m).unwrap();
+    let sizes = digit_sizes(&m);
     let mut checked = 0;
     for (k, g) in h1hud::grenade_huds(&m).unwrap().iter().enumerate() {
         let Some(g) = g else { continue };
         let gt = m.tag(*g).unwrap();
         let gb = m.tag_data(gt).unwrap();
         let n = h1hud::grenade_number(gb).unwrap().expect("a count");
-        assert_eq!(n.anchor, Anchor::TopLeft, "the disc's counts");
         let els = h1hud::grenade_elements(&m, gb).unwrap();
         let bkd = els.iter().find(|e| e.name == "h1_grenade_background").unwrap();
         let indicator = drawn(&m, bkd, false).ink();
-        let t = h1hud::grenade_count(&n, k, w, h, TagId(1)).unwrap();
-        // Halo 2's text (E 0x22aa16): its rectangle's top at the point,
-        // justified to end at it (a one-digit count is one advance wide).
-        let inside = |y: i16| {
-            glyphs.iter().all(|(c, advance, ink0, ink1)| {
-                let left = i32::from(t.offset.0 - advance);
-                let d = [
-                    left + i32::from(*ink0),
-                    i32::from(y + ink_rows.0),
-                    left + i32::from(*ink1),
-                    i32::from(y + ink_rows.1),
-                ];
-                let ok = d[0] >= indicator[0] && d[1] >= indicator[1] && d[2] <= indicator[2] && d[3] <= indicator[3];
-                if !ok {
-                    eprintln!("  '{c}' at y {y}: ink {d:?} outside the indicator {indicator:?}");
-                }
-                ok
-            })
-        };
-        // Halo 1's digit sprite, where its number draw puts the last digit
-        // (h1hud::number_point), 18 wide on the disc.
-        let cells = i16::from(n.digits) + i16::from(n.flags & 0x04 != 0);
-        let start = n.offset.0 + (cells - 2) * w;
-        let halo1 = h1hud::halo1_rect(n.anchor, (start, n.offset.1), (18, i32::from(h)));
-        eprintln!(
-            "{}: indicator ink {indicator:?}, Halo 1's digit sprite {halo1:?}; Halo 2's digit ink rows {}..{} (at Halo 1's y: {}..{})",
-            gt.name,
-            t.offset.1 + ink_rows.0,
-            t.offset.1 + ink_rows.1,
-            n.offset.1 + ink_rows.0,
-            n.offset.1 + ink_rows.1
-        );
-        assert!(!inside(n.offset.1), "the bug: the text's top at Halo 1's y spills out");
-        assert!(inside(t.offset.1), "{}: the converted count", gt.name);
-        let mid = |a: i32, b: i32| (a + b) as f32 / 2.0;
-        assert_eq!(
-            mid(i32::from(t.offset.1 + ink_rows.0), i32::from(t.offset.1 + ink_rows.1)),
-            mid(halo1[1], halo1[3]),
-            "centred on Halo 1's digits"
-        );
+        let cells = h1hud::grenade_digits(&n, k, w, TagId(1), TagId(2)).unwrap();
+        assert_eq!(cells.len(), usize::from(n.digits), "{}", gt.name);
+        for (place, cell) in cells.iter().enumerate() {
+            let point = halo1_digit_point(&n, w, place);
+            for &size in &sizes {
+                let rect = h1hud::halo2_rect(cell, size);
+                assert_eq!(rect, h1hud::halo1_rect(n.anchor, point, size), "{} place {place}", gt.name);
+            }
+        }
+        eprintln!("{}: indicator ink {indicator:?}, ones digit at {:?}", gt.name, halo1_digit_point(&n, w, 0));
         checked += 1;
     }
     assert_eq!(checked, 2, "frag and plasma");
+}
+
+/// The grenade icon (`grhi +0x14c`, the overlay part): one element per
+/// type, where Halo 1 draws it (`drawn` checks the rectangles), its sprite
+/// one of `hud_ammo_type_icons`.
+#[test]
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn grenade_icons_stand_where_halo1_draws_them() {
+    let m = h1("bloodgulch");
+    let mut sequences = Vec::new();
+    for g in h1hud::grenade_huds(&m).unwrap().iter().flatten() {
+        let gt = m.tag(*g).unwrap();
+        let icons = h1hud::grenade_overlays(&m, m.tag_data(gt).unwrap()).unwrap();
+        assert_eq!(icons.len(), 1, "{}: one look of two overlays", gt.name);
+        let icon = &icons[0];
+        assert_eq!(m.tag(icon.bitmap).unwrap().name, "ui\\hud\\bitmaps\\combined\\hud_ammo_type_icons");
+        let d = drawn(&m, icon, false);
+        eprintln!("{}: icon sequence {} at {:?}, ink {:?}", gt.name, icon.sequence, d.rect, d.ink());
+        sequences.push(icon.sequence);
+    }
+    assert_eq!(sequences, [2, 3], "frag, plasma");
 }
 
 /// The weapon HUDs of Blood Gulch: every converted static and meter where
@@ -376,73 +328,35 @@ fn weapon_hud_widgets_stand_where_halo1_puts_them() {
 }
 
 
-/// The weapon HUDs' ammo counts: every number the converter makes a text
-/// widget of has its digits, every digit at every length up to Halo 1's
-/// digit count, inside the ink of the weapon's own panel (a converted
-/// static of the same `wphi`) where Halo 1's digits are, ending where
-/// Halo 1's last digit cell does and centred on Halo 1's digit sprites'
-/// rows. At Halo 1's y (the text's top there, as the v65 grenade count)
-/// they would spill out of the panel.
+/// The weapon HUDs' ammo counts: every whole full-screen number is drawn
+/// as Halo 1's own digit sprites (`h1hud::digit_widgets`), each place where
+/// Halo 1's number draw puts it, for every digit's sprite.
 #[test]
-#[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
-fn weapon_ammo_digits_sit_inside_the_ammo_panel() {
-    let font = digit_font();
+#[ignore = "reads the Halo 1 disc ($H1_ISO)"]
+fn weapon_ammo_digits_stand_where_halo1_draws_them() {
     let m = h1("bloodgulch");
-    let (w, h) = (h1hud::digit_width(&m).unwrap(), h1hud::digit_height(&m).unwrap());
+    let w = h1hud::digit_width(&m).unwrap();
+    let sizes = digit_sizes(&m);
     let mut checked = Vec::new();
     for wt in m.tags().iter().filter(|t| t.group == Group::new(b"weap")) {
         let Some(hud) = h1_objects::h1::reference(&m, m.tag_data(wt).unwrap(), 0x480) else {
             continue;
         };
-        let entries = h1hud::weapon_entries(&m, hud).unwrap();
-        for e in &entries {
+        for e in &h1hud::weapon_entries(&m, hud).unwrap() {
             let h1hud::WeaponEntryKind::Number(state, n, _) = &e.kind else { continue };
-            // This comparison uses the full-screen ammo panel and its digit font.
-            if e.screen == h1hud::SPLIT_SCREEN_ONLY || n.fraction_digits != 0 || e.hidden {
+            if e.screen == h1hud::SPLIT_SCREEN_ONLY || e.hidden || !h1hud::digits_drawable(n) {
                 continue;
             }
-            let t = h1hud::weapon_number(e, w, h, TagId(1)).unwrap();
-            // Halo 1's cells (h1hud::number_point): the last ends at
-            // `end`; the digit sprites' rows from Halo 1's y down.
-            let cells = i16::from(n.digits) + i16::from(n.flags & 0x04 != 0);
-            assert_eq!(n.anchor, Anchor::TopLeft, "the disc's weapon numbers");
-            let end = n.offset.0 + (cells - 2) * w + w;
-            let rows = (i32::from(n.offset.1), i32::from(n.offset.1 + h));
-            // The panel: the converted statics of the same wphi, drawn
-            // where Halo 1 puts them, with ink under Halo 1's last cell.
-            let mut panel = None;
-            for s in entries.iter().filter(|s| s.wphi == e.wphi) {
-                if !matches!(s.kind, h1hud::WeaponEntryKind::Static(_)) {
-                    continue;
-                }
-                let Ok(widget) = h1hud::weapon_widget(s, Some(TagId(1)), TagId(2), TagId(3)) else {
-                    continue;
-                };
-                let (size, rgba) = texels(&m, s.bitmap.unwrap(), s.sequence, false);
-                let d = Drawn { rect: h1hud::halo2_rect(&widget, size), rgba };
-                let ink = d.ink();
-                let mid = (rows.0 + rows.1) / 2;
-                if ink[0] < i32::from(end) && i32::from(end) <= ink[2] && ink[1] <= mid && mid < ink[3] {
-                    panel = Some(ink);
-                    break;
+            let cells = h1hud::digit_widgets(n, w, "n", [0; 4], h1hud::STATE, TagId(1), TagId(2)).unwrap();
+            assert_eq!(cells.len(), usize::from(n.digits), "{} {state:?}", wt.name);
+            for (place, cell) in cells.iter().enumerate() {
+                let point = halo1_digit_point(n, w, place);
+                for &size in &sizes {
+                    let rect = h1hud::halo2_rect(cell, size);
+                    assert_eq!(rect, h1hud::halo1_rect(n.anchor, point, size), "{} {state:?} place {place}", wt.name);
                 }
             }
-            let panel = panel.unwrap_or_else(|| panic!("{} {state:?}: no panel under Halo 1's digits", wt.name));
-            for k in 1..=usize::from(n.digits) {
-                for (c, ..) in &font.glyphs {
-                    let text: String = std::iter::repeat_n(*c, k).collect();
-                    let ink = font.ink(&text, t.offset.0, t.offset.1);
-                    assert!(inside(ink, panel), "{} '{text}': ink {ink:?} outside the panel {panel:?}", wt.name);
-                    assert!(ink[2] <= i32::from(end), "{} '{text}': past Halo 1's last cell", wt.name);
-                    assert_eq!(ink[1] + ink[3], rows.0 + rows.1, "{} '{text}': centred on Halo 1's rows", wt.name);
-                }
-            }
-            let at_halo1_y = font.ink(&"0".repeat(usize::from(n.digits)), t.offset.0, n.offset.1);
-            assert!(!inside(at_halo1_y, panel), "{}: the text's top at Halo 1's y spills out", wt.name);
-            eprintln!(
-                "{} {state:?}: input {:#x}, point {:?}, panel ink {panel:?}, Halo 1's last cell ends at {end}, rows {rows:?}",
-                wt.name, t.inputs[0], t.offset
-            );
+            eprintln!("{} {state:?}: {} digits, ones at {:?}", wt.name, n.digits, halo1_digit_point(n, w, 0));
             checked.push(wt.name.clone());
         }
     }
@@ -988,8 +902,16 @@ fn every_retail_weapon_hud_element_is_placed() {
                         copies = sprites.min(levels);
                         assert_ne!(copies, 0, "{desc}");
                     }
+                    // A whole number is one digit widget per digit; the
+                    // rest stay a Halo 2 text.
+                    let digits = matches!(&e.kind, Kind::Number(_, n, _) if h1hud::digits_drawable(n));
+                    if let Kind::Number(_, n, _) = &e.kind {
+                        if digits {
+                            copies = usize::from(n.digits);
+                        }
+                    }
                     for _ in 0..copies {
-                        let text = matches!(e.kind, Kind::Number(..));
+                        let text = matches!(e.kind, Kind::Number(..)) && !digits;
                         let row = if text { texts.next() } else { bitmaps.next() }
                             .unwrap_or_else(|| panic!("unplaced {desc}"));
                         assert_eq!(

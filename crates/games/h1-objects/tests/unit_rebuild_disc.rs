@@ -34,7 +34,7 @@ use h1_map::H1Map;
 use h1_objects::base::Base;
 use h1_objects::convert::{Converter, Tree, template_candidates};
 use h1_objects::rebuild::{
-    BIPD_HUD, BIPD_PILLS, BIPD_SIZE, BIPED_BODY, BIPED_LANDING, BIPED_RATES, BIPED_TYPE, BIPED_WORDS, gravity_speed_factor,
+    BIPD_HUD, BIPD_PILLS, BIPD_SIZE, BIPED_BODY, BIPED_LANDING, BIPED_RATES, BIPED_TYPE, BIPED_WORDS,
     ROLE_VEHICLE_TYPE, TURRET_PHYSICS_ROLE, TURRET_SEAT_ROLE, VEHI_PHYSICS, SEAT_DRIVER,
     VEHI_SEATS, biped_shapes, usable_size,
 };
@@ -854,22 +854,15 @@ fn bipeds_rebuilt_from_the_source_unit() {
                 let h = u.biped_words.iter().find(|x| x.0 == *at).unwrap().1;
                 assert_eq!(w.get(*path), Some(&h), "{}: {path}", t.name);
             }
-            let factor = gravity_speed_factor();
             for (path, at) in BIPED_LANDING {
-                let h = f32::from_bits(u.biped_words.iter().find(|x| x.0 == *at).unwrap().1);
-                assert_eq!(
-                    w.get(*path),
-                    Some(&(h * factor).to_bits()),
-                    "{}: {path}",
-                    t.name
-                );
+                let h = u.biped_words.iter().find(|x| x.0 == *at).unwrap().1;
+                assert_eq!(w.get(*path), Some(&h), "{}: {path}", t.name);
             }
             for (path, at) in BIPED_RATES {
                 let Some((_, ticks)) = u.biped_words.iter().find(|x| x.0 == *at) else {
                     continue;
                 };
-                let scale = if *path == "jump_velocity" { factor } else { 1.0 };
-                let rate = 30.0 * f32::from_bits(*ticks) * scale;
+                let rate = 30.0 * f32::from_bits(*ticks);
                 assert_eq!(w.get(*path), Some(&rate.to_bits()), "{}: {path}", t.name);
             }
             let size = u.size.expect("a biped's size");

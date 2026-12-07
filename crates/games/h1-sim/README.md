@@ -10,7 +10,7 @@ Halo 1 vehicle and biped physics as a native sim system ([h1-physics.md](../../.
 - `src/world.rs`: the `World` trait the step asks the structure through, and an analytic plane.
 - `src/features.rs`, `src/structure.rs`: Halo 1's collision features and tests, and the game's `World` over `sim-collision`.
 - `src/physics/`: the staged physics path of `0x84d40` ported by hand: the frame (`0x81900`), the mass point forces (`0x83970`), the ground probe (`0x82380`).
-- `src/vehicle/`: the vehicle step (`0x39450`: its head, tail and ramps, the turret, the wheeled control `wheeled.rs` `0x391c0`, the hover control `hover.rs` `0x37ff0`; the other type controls are named gaps until their slices).
+- `src/vehicle/`: the vehicle step (`0x39450`: its head, tail and ramps, the turret, the wheeled control `wheeled.rs` `0x391c0`, the hover control `hover.rs` `0x37ff0`, the tail `tail.rs`, the thrusters `thrusters.rs` `0x36d20`, the function export `export.rs` `0x35a70`; the other type controls are named gaps until their slices).
 - `src/biped/`: the biped step (`0x4c980`: orientation `0x478d0`, facing `0x48090`, jump `0x4b170`; the move and ground fit are named gaps until slices 14 and 15).
 - `src/reconcile.rs`: the hand-off between the Halo 1 pose and the host's rigid body.
 - `src/seam.rs`: the registered `MovementStep` and `H1` store, and a vehicle's tick through the host.

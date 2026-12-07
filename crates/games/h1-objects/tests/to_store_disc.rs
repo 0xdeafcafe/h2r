@@ -159,6 +159,9 @@ fn xbox_units_name_their_h1mv_entry_and_it_keeps_halo_1s_bytes() {
     let mut entries = 0;
     let mut refused = Vec::new();
     let mut pelican = false;
+    // Vehicles whose animation graph names suspension animations (the
+    // tail part, `h1_contract::physics::tail`).
+    let mut suspended = Vec::new();
     for stem in ["bloodgulch", "b30", "c10"] {
         let h1 = disc_map(stem);
         let src = source(SourceKind::Disc, stem);
@@ -210,16 +213,21 @@ fn xbox_units_name_their_h1mv_entry_and_it_keeps_halo_1s_bytes() {
                 (id != u32::MAX).then(|| h1.tag_data(h1.tag(h1_map::TagId(id)).unwrap()).unwrap())
             };
             let kind = if &g == b"vehi" { Kind::Vehicle } else { Kind::Biped };
-            let s = Sources { object: d, phys: named(0x80), model: named(0x28), matg };
+            let graph = if kind == Kind::Vehicle { named(0x38) } else { None };
+            let s = Sources { object: d, phys: named(0x80), model: named(0x28), matg, graph };
             let resolve = |b: h1_contract::physics::BlockField, stride: usize| {
                 h1.block(h1_map::Block { count: b.count, address: b.address }, stride).ok()
             };
             assert_eq!(back, entry::from_halo1(kind, &s, &resolve).unwrap(), "{mv}");
+            if kind == Kind::Vehicle && !back.read().unwrap().tail.suspension.is_empty() {
+                suspended.push(t.name.clone());
+            }
             entries += 1;
             pelican |= t.name.contains("pelican");
         }
     }
-    println!("{entries} units with an entry; refused: {refused:#?}");
+    println!("{entries} units with an entry; refused: {refused:#?}; suspension animations: {suspended:?}");
+    assert!(suspended.iter().any(|n| n.contains("warthog")), "the warthog's graph names its suspension: {suspended:?}");
     assert!(entries > 0);
     // The census's positive-radius vehicles (every type 3) run 0x824b0, so
     // they have an entry like any other.

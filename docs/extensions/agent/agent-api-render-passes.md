@@ -131,12 +131,24 @@ from its own sky.
 
 | Param | Does |
 |---|---|
-| `yaw`, `pitch` | degrees, z up, yaw about z from +x; a missing one keeps the tag's; null clears it. Setting `yaw` stops a sweep. The pitch is held to 0 (the horizon) to 90 (the zenith): a lower one sits on the horizon, it does not flip over it |
+| `yaw`, `pitch` | degrees, z up, yaw about z from +x; a missing one keeps the tag's; null clears it. Setting `yaw` stops a sweep; setting either stops the time of day. The pitch runs from -90 (the nadir) to 90 (the zenith): below the horizon the sun fades out over its disc and the moon takes over ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Day and night") |
+| `time` | the time of day, clock hours (noon 12; wraps at 24): the sun goes where the map's world (its `sky-world` item) has it at that hour, the moon opposite. Null clears it (the tag's sun or the angles). It drops `yaw`, `pitch` and a sweep. A fixed world ignores it and says so once |
+| `speed` | the clock's speed, clock hours a game second (default 0, the time stands); it counts game ticks, so a pause holds it |
+| `real` | true: the clock runs at the world's own day length (`day_length_hours`) |
+| `moon` | `{on, strength, colour: [r, g, b], offset}`: the moon's dials (`moon.*`); `strength` null is the world's |
+| `night` | `{floor}`: the night sky's least light (`night.floor`) |
 | `scale` | the sun's strength multiplier (default 1) |
 | `sweep` | the yaw runs linearly from `from` to `to` over `seconds` of game time from the call (30 ticks a second, counted from the scene's tick: `sun_live::note_tick`), then holds at `to`; a pause stops it and a replay sweeps the same; the pitch stays the override's or the tag's |
 | `reset` | the tag's direction at scale 1 first, then the other params apply |
 
 `tag` is the sky's own sun (null until a frame has drawn a world with one);
-`live` is the sun drawn now. The `sun.yaw`, `sun.pitch` (degrees; NaN, their
-default, is the tag's) and `sun.scale` params of `render.param` write the
-same state; `render.sun` does not update their listed values.
+`live` is the sun drawn now, with `time` (null with none set), `speed` and
+`light`: what casts, `{by: sun | moon, yaw, pitch, weight}` (weight its
+strength over the tag's sun before `scale`; null until a frame has drawn).
+`world` is the map's (`kind`, `latitude`, `tilt`, `day`,
+`day_length_hours`, `axis`, `ring_shadow`) and `night` the moon's and the
+floor's dials. The `sun.yaw`, `sun.pitch` (degrees; NaN, their default, is
+the tag's), `sun.scale`, `sun.time` (NaN), `sun.time.speed`,
+`sun.time.real`, `moon.on`, `moon.strength`, `moon.colour`, `moon.offset`
+and `night.floor` params of `render.param` write the same state;
+`render.sun` does not update their listed values.

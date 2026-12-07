@@ -15,6 +15,20 @@ fn cyborg() -> Definition {
         moving_turning_speed: std::f32::consts::PI,
         stationary_turning: 0.866_025_4,
         jump_velocity: 0.08,
+        flight: [0.0; 4],
+        angular_maximum: [0.0; 2],
+    }
+}
+
+/// A sentinel-like flier: a bank of 0.6 eased over a second either way,
+/// no pitch ratio, turning at most 3 radians a second (0.1 a tick) and
+/// accelerating 18 (0.02 a tick squared).
+fn flier() -> Definition {
+    Definition {
+        flags: definition_flag::FLYING,
+        flight: [0.6, 1.0, 1.0, 0.0],
+        angular_maximum: [3.0, 18.0],
+        ..cyborg()
     }
 }
 
@@ -143,19 +157,19 @@ fn a_standing_biped_asks_to_turn_toward_a_facing_past_its_threshold() {
     // 90 degrees left of forward: forward is clockwise of it.
     b.frame.desired_facing = [0.0, 1.0, 0.0];
     let mut r = [0u8; 2];
-    facing::facing(&mut b, &def, &mut r).unwrap();
+    facing::facing(&mut b, &def, &mut r);
     assert_eq!(r[0], 2);
     assert_eq!(b.frame.forward, [1.0, 0.0, 0.0]);
     b.frame.desired_facing = [0.0, -1.0, 0.0];
     let mut r = [0u8; 2];
-    facing::facing(&mut b, &def, &mut r).unwrap();
+    facing::facing(&mut b, &def, &mut r);
     assert_eq!(r[0], 3);
     // Inside the threshold, or with nothing playing, no request.
     for (facing_to, state) in [([1.0, 0.1, 0.0], 1), ([0.0, 1.0, 0.0], 0), ([0.0, 1.0, 0.0], 5)] {
         b.frame.desired_facing = facing_to;
         b.frame.animation_state = state;
         let mut r = [0u8; 2];
-        facing::facing(&mut b, &def, &mut r).unwrap();
+        facing::facing(&mut b, &def, &mut r);
         assert_eq!(r[0], 0, "{facing_to:?} state {state}");
     }
     // Behind: the animation turn byte picks the side.
@@ -163,7 +177,7 @@ fn a_standing_biped_asks_to_turn_toward_a_facing_past_its_threshold() {
     b.frame.desired_facing = [-1.0, 0.01, 0.0];
     b.frame.animation_turn = 3;
     let mut r = [0u8; 2];
-    facing::facing(&mut b, &def, &mut r).unwrap();
+    facing::facing(&mut b, &def, &mut r);
     assert_eq!(r[0], 3);
 }
 
@@ -174,22 +188,118 @@ fn a_moving_biped_turns_a_ticks_share_of_its_speed_and_snaps_on_arrival() {
     b.state.turn_mode = 1;
     b.frame.desired_facing = [0.0, 1.0, 0.0];
     let mut r = [0u8; 2];
-    facing::facing(&mut b, &def, &mut r).unwrap();
+    facing::facing(&mut b, &def, &mut r);
     assert_eq!(r[0], 0);
     let step = std::f32::consts::PI / 30.0;
     assert!(close(b.frame.forward, [step.cos(), step.sin(), 0.0], 1e-6), "{:?}", b.frame.forward);
     for _ in 0..20 {
-        facing::facing(&mut b, &def, &mut r).unwrap();
+        facing::facing(&mut b, &def, &mut r);
     }
     assert_eq!(b.frame.forward, [0.0, 1.0, 0.0]);
     assert_eq!(b.frame.up, orient::UP);
 }
 
 #[test]
-fn a_flying_bipeds_facing_is_a_named_gap() {
-    let def = Definition { flags: definition_flag::FLYING, ..cyborg() };
+fn a_flying_biped_turns_to_its_facing_within_its_maxima_and_stops_on_it() {
+    let def = flier();
     let mut b = standing();
-    assert_eq!(facing::facing(&mut b, &def, &mut [0; 2]), Err(FLYING));
+    b.frame.desired_facing = [0.0, 1.0, 0.0];
+    let mut r = [0u8; 2];
+    let mut ticks = 0;
+    while b.frame.forward != [0.0, 1.0, 0.0] {
+        let before = b.frame.forward;
+        facing::facing(&mut b, &def, &mut r);
+        ticks += 1;
+        assert!(ticks < 40, "still turning: {:?}", b.frame);
+        // Counterclockwise, about z, a tick's turn at most 0.1.
+        let w = b.frame.angular;
+        let spin = dot(w, w).sqrt();
+        assert!(spin <= 0.1 + 1e-6 && w[2] >= 0.0, "tick {ticks}: {w:?}");
+        let turned = dot(before, b.frame.forward).clamp(-1.0, 1.0).acos();
+        assert!(turned <= 0.1 + 1e-4, "tick {ticks}: turned {turned}");
+    }
+    // A quarter turn at 0.1 a tick, 5 ticks each way to reach it: about
+    // 21 ticks; on arrival the angular velocity stops.
+    assert!((18..=24).contains(&ticks), "{ticks}");
+    assert_eq!(b.frame.angular, [0.0; 3]);
+    assert_eq!(r[0], 0, "a flier asks for no turn");
+}
+
+#[test]
+fn a_still_flier_facing_inside_its_threshold_holds_its_forward() {
+    let def = flier();
+    let mut b = standing();
+    b.frame.desired_facing = [0.95, 0.312_25, 0.0];
+    facing::facing(&mut b, &def, &mut [0; 2]);
+    assert_eq!(b.frame.forward, [1.0, 0.0, 0.0]);
+    assert_eq!(b.frame.angular, [0.0; 3]);
+    // Moving, it turns toward the facing.
+    b.frame.velocity = [0.1, 0.0, 0.0];
+    facing::facing(&mut b, &def, &mut [0; 2]);
+    assert!(b.frame.forward[1] > 0.0, "{:?}", b.frame.forward);
+}
+
+#[test]
+fn a_flier_banks_toward_the_side_of_its_facing_and_eases_back() {
+    // No angular acceleration: forward takes the target at once.
+    let def = Definition { angular_maximum: [3.0, 0.0], ..flier() };
+    let mut b = standing();
+    b.frame.desired_facing = [0.0, -1.0, 0.0];
+    b.frame.throttle = [1.0, 0.0, 0.0];
+    facing::facing(&mut b, &def, &mut [0; 2]);
+    assert_eq!(b.frame.forward, [0.0, -1.0, 0.0]);
+    // The share, 10/3 of the side, is held to 1.5: a goal of 0.9, a
+    // thirtieth of the way there over the one-second apply time.
+    assert!((b.state.bank - 0.03).abs() < 1e-7, "{}", b.state.bank);
+    // Up is banked about the new forward (`0x478d0`).
+    assert!(b.frame.up[0] != 0.0 && b.frame.up[2] > 0.99, "{:?}", b.frame.up);
+    // Facing it now: no side, the bank eases a thirtieth back to 0.
+    facing::facing(&mut b, &def, &mut [0; 2]);
+    assert!((b.state.bank - 0.029).abs() < 1e-6, "{}", b.state.bank);
+}
+
+#[test]
+fn a_profile_accelerates_coasts_and_brakes_and_mirrors_a_negative_error() {
+    let p = facing::Profile::build(1.0, 0.0, 0.1, 0.02);
+    assert!(!p.done);
+    assert_eq!((p.a1, p.a2), (-0.02, 0.02));
+    for (got, want) in [(p.t1, 5.0), (p.coast, 5.0), (p.t2, 5.0)] {
+        assert!((got - want).abs() < 1e-5, "{p:?}");
+    }
+    let m = facing::Profile::build(-1.0, 0.0, 0.1, 0.02);
+    assert_eq!((m.x0, m.a1, m.t1, m.coast, m.a2, m.t2), (-1.0, 0.02, p.t1, p.coast, -0.02, p.t2));
+    // A tick of it from rest.
+    let (done, x, v) = p.run(1.0, 1.0, 0.0);
+    assert!(!done);
+    assert!((x - 0.99).abs() < 1e-7 && (v + 0.02).abs() < 1e-7, "{x} {v}");
+    // Rebuilt each tick, it settles in 16 and never passes the most rate.
+    let (mut x, mut v) = (1.0, 0.0);
+    let mut ticks = 0;
+    loop {
+        let (done, nx, nv) = facing::Profile::build(x, v, 0.1, 0.02).run(1.0, x, v);
+        (x, v) = (nx, nv);
+        ticks += 1;
+        assert!(v.abs() <= 0.1 + 1e-6, "tick {ticks}: {v}");
+        if done {
+            break;
+        }
+        assert!(ticks < 30);
+    }
+    assert_eq!(ticks, 16);
+    assert!(x.abs() < 1e-3 && v.abs() < 1e-3, "{x} {v}");
+    // Settled from the start.
+    assert!(facing::Profile::build(0.0005, -0.0005, 0.1, 0.02).run(1.0, 0.0005, -0.0005).0);
+}
+
+#[test]
+fn the_shorter_profile_is_slowed_to_end_with_the_longer() {
+    let mut p = facing::Profile::build(1.0, 0.0, 0.1, 0.02);
+    let mut q = facing::Profile::build(0.25, 0.0, 0.1, 0.02);
+    let total = |p: &facing::Profile| p.t1 + p.coast + p.t2;
+    assert!(total(&q) < total(&p) - 7.0);
+    facing::sync(&mut p, &mut q, 0.02);
+    assert!((total(&q) - total(&p)).abs() < 1e-4, "{p:?} {q:?}");
+    assert!(q.t1 < 1.0 && q.t1 == q.t2, "{q:?}");
 }
 
 #[test]
@@ -294,7 +404,7 @@ fn flat_move() -> walk::Move {
 #[test]
 fn the_set_target_is_the_desired_velocity_turned_by_forward() {
     let m = walk::Move { flags: walk::flag::SET, forward: [0.0, 1.0, 0.0], desired: [1.0, 0.0, 0.5], ..flat_move() };
-    let t = walk::target(&m).unwrap();
+    let t = walk::target(&m);
     assert_eq!(t.velocity, [0.0, 1.0, 0.5]);
     assert_eq!(t.heading, [0.0, 1.0]);
     assert_eq!(t.flags, 0);
@@ -309,7 +419,7 @@ fn in_the_air_the_change_is_held_to_the_air_acceleration_and_gravity_pulls() {
         air_acceleration: 0.1,
         ..flat_move()
     };
-    let t = walk::target(&m).unwrap();
+    let t = walk::target(&m);
     assert!(close(t.velocity, [0.1, 0.0, 0.05 - GRAVITY], 1e-7), "{:?}", t.velocity);
     assert_eq!(t.flags, walk::out::FALLS);
     assert_eq!(t.heading, [0.0; 2]);
@@ -318,7 +428,7 @@ fn in_the_air_the_change_is_held_to_the_air_acceleration_and_gravity_pulls() {
 #[test]
 fn on_flat_ground_the_walk_reaches_the_desired_speed_and_pushes_into_the_ground() {
     let m = walk::Move { desired: [0.1, 0.0, 0.0], ..flat_move() };
-    let t = walk::target(&m).unwrap();
+    let t = walk::target(&m);
     assert!(close(t.velocity, [0.1, 0.0, -walk::PUSH], 1e-7), "{:?}", t.velocity);
     assert_eq!(t.flags, 0);
     assert!(close([t.heading[0], t.heading[1], 0.0], [0.1, 0.0, 0.0], 1e-7));
@@ -327,10 +437,10 @@ fn on_flat_ground_the_walk_reaches_the_desired_speed_and_pushes_into_the_ground(
 #[test]
 fn the_walks_change_is_held_to_the_acceleration_and_may_fall() {
     let m = walk::Move { desired: [0.1, 0.0, 0.0], acceleration: 0.01, ..flat_move() };
-    let t = walk::target(&m).unwrap();
+    let t = walk::target(&m);
     assert!(close(t.velocity, [0.01, 0.0, -walk::PUSH], 1e-7), "{:?}", t.velocity);
     let m = walk::Move { flags: walk::flag::SECOND, ..m };
-    let t = walk::target(&m).unwrap();
+    let t = walk::target(&m);
     assert_eq!(t.flags, walk::out::FALLS);
     assert!(close(t.velocity, [0.01, 0.0, -walk::PUSH - GRAVITY], 1e-7), "{:?}", t.velocity);
 }
@@ -341,15 +451,66 @@ fn uphill_past_the_cutoff_the_speed_takes_the_uphill_scale() {
     // above the uphill cutoff's sine 0.7, so the speed is 0.1 x 0.25.
     let s = std::f32::consts::FRAC_1_SQRT_2;
     let m = walk::Move { desired: [0.1, 0.0, 0.0], normal: [-s, 0.0, s], ..flat_move() };
-    let t = walk::target(&m).unwrap();
+    let t = walk::target(&m);
     let want = [0.025 * s + walk::PUSH * s, 0.0, 0.025 * s - walk::PUSH * s];
     assert!(close(t.velocity, want, 1e-6), "{:?} against {want:?}", t.velocity);
 }
 
 #[test]
-fn a_flying_bipeds_move_is_a_named_gap() {
-    let m = walk::Move { flags: walk::flag::FLYING, ..flat_move() };
-    assert_eq!(walk::target(&m), Err(walk::FLYING_MOVE));
+fn a_flying_bipeds_target_is_the_desired_velocity_in_its_frame_with_no_gravity() {
+    let m = walk::Move { flags: walk::flag::FLYING, desired: [0.1, 0.05, 0.02], ..flat_move() };
+    let t = walk::target(&m);
+    assert!(close(t.velocity, [0.1, 0.05, 0.02], 1e-7), "{:?}", t.velocity);
+    assert_eq!((t.flags, t.heading), (walk::moved::NO_GROUND, [0.0; 2]));
+    // Facing straight up, left comes from the world's forward (0x47eb7):
+    // left is -y, up is x.
+    assert_eq!(walk::frame([0.0, 0.0, 1.0]), ([0.0, -1.0, 0.0], [1.0, 0.0, 0.0]));
+    let m = walk::Move { forward: [0.0, 0.0, 1.0], desired: [0.1, 0.0, 0.0], acceleration: 0.04, ..m };
+    let t = walk::target(&m);
+    assert!(close(t.velocity, [0.0, 0.0, 0.04], 1e-7), "{:?}", t.velocity);
+}
+
+#[test]
+fn the_rider_is_the_owner_moving_most_unlike_the_biped_and_a_ridable_machine_rides() {
+    use crate::biped::collide::Record;
+    use crate::world::{Contact, Feature, Hit, ObjectInfo, World};
+    struct Objects;
+    impl World for Objects {
+        fn ray(&self, _: [f32; 3], _: [f32; 3]) -> Option<Hit> {
+            None
+        }
+        fn gather(&mut self, _: [f32; 3], _: f32) -> bool {
+            false
+        }
+        fn test(&self, _: [f32; 3]) -> Option<Contact> {
+            None
+        }
+        fn sweep(&self, _: [f32; 3], _: [f32; 3]) -> Option<Hit> {
+            None
+        }
+        fn water_depth(&self, _: [f32; 3]) -> Option<f32> {
+            None
+        }
+        fn location(&self, _: [f32; 3]) -> (u32, i16) {
+            (u32::MAX, -1)
+        }
+        fn bounds(&self) -> ([f32; 3], [f32; 3]) {
+            ([0.0; 3], [0.0; 3])
+        }
+        fn object(&self, owner: u32) -> Option<ObjectInfo> {
+            match owner {
+                1 => Some(ObjectInfo { header_type: 6, kind: 0, velocity: [0.5, 0.0, 0.0], rides: false }),
+                2 => Some(ObjectInfo { header_type: 7, kind: 1, velocity: [0.1, 0.0, 0.0], rides: true }),
+                3 => Some(ObjectInfo { header_type: 6, kind: 0, velocity: [0.9, 0.0, 0.0], rides: false }),
+                _ => None,
+            }
+        }
+    }
+    let rec = |owner| Record { t: 0.0, point: [0.0; 3], plane: [0.0, 0.0, 1.0, 0.0], feature: Feature { owner, ..Feature::STRUCTURE } };
+    // Kind 1 is taken over a faster other, and kept over a later one.
+    assert_eq!(walk::riding(&[rec(1), rec(2), rec(3), rec(9)], [0.0; 3], &Objects), (2, 2));
+    assert_eq!(walk::riding(&[rec(1), rec(3)], [0.0; 3], &Objects), (3, u32::MAX));
+    assert_eq!(walk::riding(&[rec(u32::MAX)], [0.0; 3], &Objects), (u32::MAX, u32::MAX));
 }
 
 /// The cyborg's move words, invented.
@@ -364,6 +525,8 @@ fn cyborg_tag() -> drive::Tag {
         collision: [0.7, 0.4, 0.2],
         crouch_transition: 0.25,
         hurt: 0.0,
+        // Soft and hard landing times; soft, hard and hardest speeds.
+        landing: [0.5, 1.0, 3.0, 6.0, 12.0],
     }
 }
 
@@ -455,10 +618,12 @@ fn the_word_at_one_wants_no_velocity() {
 }
 
 #[test]
-fn the_speed_variance_is_the_hosts_random_and_a_held_limp_biped_does_nothing() {
+fn the_speed_variance_scales_by_the_difficulty_row_and_a_held_limp_biped_does_nothing() {
     let def = Definition { flags: cyborg().flags | drive::tag_flag::RANDOM_SPEED, ..cyborg() };
     let mut b = standing();
-    assert_eq!(block(&mut b, &def, &mut [0, 0]), Err(drive::RANDOM));
+    // No difficulty table: `0xfaed0` answers 1, the variance is the
+    // handle's share.
+    assert!(block(&mut b, &def, &mut [0, 0]).is_ok());
     b.frame.variance_off = true;
     assert!(block(&mut b, &def, &mut [0, 0]).is_ok());
     let mut b = standing();
@@ -467,11 +632,17 @@ fn the_speed_variance_is_the_hosts_random_and_a_held_limp_biped_does_nothing() {
 }
 
 #[test]
-fn the_walk_stage_runs_the_block_and_the_target_then_names_the_move() {
+fn the_walk_stage_moves_the_biped_along_the_ground_and_keeps_it_on_it() {
     let def = cyborg();
     let mut b = standing();
     b.frame.throttle = [1.0, 0.0, 0.0];
+    let z = b.frame.position[2];
     let mut host = FreePlane::new(0.0);
     let mut stages = Walk { tag: cyborg_tag(), globals: run_globals(), handle: 7, host: &mut host };
-    assert_eq!(update(&mut b, &def, &Globals::default(), &mut stages, &mut Plane::ground(0.0)), Err(walk::MOVE));
+    for _ in 0..10 {
+        assert_eq!(update(&mut b, &def, &Globals::default(), &mut stages, &mut Plane::ground(z)), Ok(()));
+    }
+    assert!(b.frame.velocity[0] > 0.0, "{:?}", b.frame.velocity);
+    assert!((b.frame.position[2] - z).abs() < 0.01, "{:?}", b.frame.position);
+    assert_eq!(b.state.flags & flag::AIRBORNE, 0);
 }

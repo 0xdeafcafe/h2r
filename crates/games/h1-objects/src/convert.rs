@@ -395,10 +395,11 @@ pub const DENSITY: f32 = 28_317.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PhysicsKind {
     /// One body from the collision hulls (one enclosing piece per
-    /// collision node) or source mass points. Its wheels and treads are
-    /// held in the body above the hull's lowest point ([`held_wheels`]),
-    /// else left out.
-    Vehicle { wheels: bool },
+    /// collision node, the wheels and treads included) or source mass
+    /// points: the body Havok needs for object contacts, the vehicle
+    /// moving by Halo 1's physics (docs/games/h1/physics.md, "Havok
+    /// interplay").
+    Vehicle,
     /// A scripted flyer, built from its collision or its own mass
     /// points, and with the source inertia tensor when it has one.
     ScriptedFlyer,
@@ -730,30 +731,40 @@ fn finish(b: &mut Block, raw: &[RawId], id: TagId) {
     }
 }
 
-/// A powered mass point: its Halo 2 point, model node and position in
+/// Takes the movement error [`Converter::movement_entry`] kept for the unit
+/// `name` out of `errors` and returns it: the unit's conversion fails with
+/// it instead, so the store records the unit's error and no entry key.
+pub(crate) fn refused_movement(errors: &mut Vec<(String, String)>, name: &str) -> Option<String> {
+    let at = errors.iter().rposition(|(n, _)| n == name)?;
+    Some(errors.remove(at).1)
+}
+
+/// A powered mass point's marker: its name, model node and position in
 /// that node's space.
-struct PoweredPoint {
-    point: crate::rebuild::Point,
+struct PointMarker {
+    marker: String,
     node: i16,
     position: [f32; 3],
 }
 
-/// Halo 1's powered mass points of `obj` on its model `model`
-/// ([`Converter::powered_points`]): each as a marker on the root node and a
-/// Halo 2 point.
-fn powered_points(
+/// The marker of each of Halo 1's powered mass points of `obj` on its
+/// model `model`, which the converted graph's suspension names
+/// ([`h1_assets::models::jmad::GraphOptions::mass_point_markers`]; the
+/// graph converter refuses a suspension whose mass point has no marker).
+/// Each rides the root node at the point's place (Halo 1's mass point
+/// positions are in the object's space): a marker on a wheel's or tread's
+/// own node would turn and rise with the spin and suspension animations
+/// that place it (`tests/vehicle_rebuild_disc.rs`,
+/// `every_powered_point_rides_the_root_node`).
+fn powered_markers(
     source: &H1Map,
     obj: &h1::Object,
     model: &h1_assets::models::h1::Model,
-) -> Result<Vec<PoweredPoint>> {
+) -> Result<Vec<PointMarker>> {
     let Some(p) = obj.physics else {
         return Ok(Vec::new());
     };
     let phys = h1::Physics::read(source, source.tag(p)?)?;
-    let coll = match obj.collision {
-        Some(c) => Some(h1::Collision::read(source, source.tag(c)?)?),
-        None => None,
-    };
     let world = h1_assets::models::mode::world_transforms(
         &model
             .nodes
@@ -761,73 +772,18 @@ fn powered_points(
             .map(|n| (n.parent, n.rotation, n.translation))
             .collect::<Vec<_>>(),
     );
-    let mut out: Vec<PoweredPoint> = Vec::new();
+    let node = 0;
+    let (r, t) = world
+        .get(node as usize)
+        .copied()
+        .unwrap_or(([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [0.0; 3]));
+    let mut out: Vec<PointMarker> = Vec::new();
     for m in phys.mass_points.iter().filter(|m| m.powered_mass_point >= 0) {
-        let flags = phys
-            .powered_flags
-            .get(m.powered_mass_point as usize)
-            .copied();
-        if !matches!(flags, Some(1 | 0x40)) {
-            return Err(h1_convert::Error::no_rebuild(
-                &source.header().name,
-                &source.tag(p)?.name,
-                format!(
-                    "mass point {} has unsupported powered group flags {flags:?}",
-                    m.name
-                ),
-            )
-            .into());
-        }
-        // Every point rides the root node, not its own. A wheel's or
-        // tread's node turns and rises with the spin and suspension
-        // animations, and a contact point that moves with it pushes
-        // the vehicle about. A hover point on any other node lifts
-        // nothing: the converted ghost's back point ("hull back
-        // seat", on its seat node) gave no lift at any strength, so
-        // the ghost rode nose up on its tail with a driver, and the
-        // same point moved live to node 0 at the same place held it
-        // level (game run, 2026-11-19). V: every friction and hover
-        // marker of every retail vehicle is on node 0
-        // (`tests/vehicle_rebuild_disc.rs`,
-        // `every_powered_point_rides_the_root_node`).
-        let node = 0;
-        // The region is unchanged by that: a gripping point's is the
-        // root node's collision region (as through version 92), any
-        // other point's its own node's.
-        let grips = flags == Some(h1::POWERED_GROUND_FRICTION);
-        let own = if grips {
-            0
-        } else if (m.model_node as usize) < model.nodes.len() && m.model_node >= 0 {
-            m.model_node
-        } else {
-            0
-        };
-        // The marker keeps no rotation, as the retail scorpion's
-        // treads (V), which drive this way. The retail warthog's
-        // wheels face out along their axles, but Halo 1's scorpion
-        // treads grip too, so one rule would turn them as well, and
-        // no game run has shown the turn helping the warthog (a live
-        // edit before it spawned left its path unchanged to the
-        // hundredth, as a phmo edit did, so the engine likely reads
-        // both at load).
-        let (r, t) = world
-            .get(node as usize)
-            .copied()
-            .unwrap_or(([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], [0.0; 3]));
         let d: [f32; 3] = std::array::from_fn(|a| m.position[a] - t[a]);
         // The inverse of a rotation is its transpose.
-        let local = std::array::from_fn(|a| (0..3).map(|k| r[k][a] * d[k]).sum());
-        let node_name = model.nodes.get(own as usize).map(|n| n.name.as_str());
-        let region = coll
-            .as_ref()
-            .and_then(|c| {
-                let n = c.nodes.iter().find(|n| Some(n.name.as_str()) == node_name)?;
-                c.regions.get(usize::try_from(n.region).ok()?)
-            })
-            .map(|r| crate::coll::sid_name(&r.name))
-            .unwrap_or_default();
+        let position = std::array::from_fn(|a| (0..3).map(|k| r[k][a] * d[k]).sum());
         let marker = crate::coll::sid_name(&m.name);
-        if out.iter().any(|p| p.point.marker == marker) {
+        if out.iter().any(|p| p.marker == marker) {
             return Err(h1_convert::Error::no_rebuild(
                 &source.header().name,
                 &source.tag(p)?.name,
@@ -835,25 +791,7 @@ fn powered_points(
             )
             .into());
         }
-        let region_index = model
-            .regions
-            .iter()
-            .position(|r| !region.is_empty() && crate::coll::sid_name(&r.name) == region)
-            .map_or(-1, |i| i as i16);
-        out.push(PoweredPoint {
-            point: crate::rebuild::Point {
-                sphere: [m.position[0], m.position[1], m.position[2], m.radius],
-                hover: phys
-                    .powered_flags
-                    .get(m.powered_mass_point as usize)
-                    .is_some_and(|flags| *flags & (1 << 6) != 0),
-                marker,
-                region,
-                region_index,
-            },
-            node,
-            position: local,
-        });
+        out.push(PointMarker { marker, node, position });
     }
     Ok(out)
 }
@@ -864,13 +802,13 @@ fn powered_points(
 /// whichever permutation the object shows carries it), no rotation.
 fn point_markers(
     model: &h1_assets::models::h1::Model,
-    points: &[PoweredPoint],
+    points: &[PointMarker],
 ) -> Vec<h1_assets::models::h1::Marker> {
     let perms = model.regions.first().map_or(1, |r| r.permutations.len().max(1));
     points
         .iter()
         .map(|p| h1_assets::models::h1::Marker {
-            name: p.point.marker.clone(),
+            name: p.marker.clone(),
             instances: (0..perms)
                 .map(|k| h1_assets::models::h1::MarkerInstance {
                     region: 0,
@@ -914,8 +852,8 @@ fn seat_entry_markers(
 
 /// The markers each vehicle of `source` adds to its render model, by the
 /// model's Halo 1 tag: its powered mass points ([`point_markers`]), which
-/// its friction and hover points and its graph's suspension name, and its
-/// seats' entry markers ([`seat_entry_markers`]).
+/// its graph's suspension names, and its seats' entry markers
+/// ([`seat_entry_markers`]).
 ///
 /// The tag store converts a `mode` once, as an asset
 /// (`h1_assets::models::store::model_to_store`), apart from the object that
@@ -962,7 +900,7 @@ pub fn vehicle_model_markers(
             }
             let (model, _) =
                 h1_assets::models::model_from_map(source, source.tag(mode)?, &ModelOptions::default())?;
-            let points = powered_points(source, &unit.object, &model)?;
+            let points = powered_markers(source, &unit.object, &model)?;
             let mut markers = point_markers(&model, &points);
             if let Some(g) = &graph {
                 markers.extend(seat_entry_markers(source, mode, &model, g)?);
@@ -1723,10 +1661,10 @@ impl<'a> Converter<'a> {
             Some(&mode) => mode,
             None => {
                 // A vehicle's powered mass points become markers, which
-                // its friction or hover points name (crate::rebuild::Point).
-                // Its seats' entry points too, which they name.
+                // its graph's suspension names (powered_markers). Its
+                // seats' entry points too, which they name.
                 if h1::OBJECT_TYPES.get(obj.object_type as usize) == Some(&b"vehi") {
-                    let points = self.powered_points(obj, &h1_model)?;
+                    let points = powered_markers(self.h1, obj, &h1_model)?;
                     let markers = point_markers(&h1_model, &points);
                     let entries = self.entry_markers(mode_id, &h1_model)?;
                     h1_model.add_markers(&markers);
@@ -2902,15 +2840,6 @@ impl<'a> Converter<'a> {
         };
         let vehicle_type = word(crate::rebuild::H1_VEHICLE_TYPE) as u16;
         let flags = word(crate::rebuild::H1_VEHICLE_FLAGS);
-        // Halo 1's powered mass points, with the model they sit on.
-        let powered = match u.object.model {
-            Some(m) => {
-                let (model, _) =
-                    h1_assets::models::model_from_map(self.h1, self.h1_tag(m)?, &ModelOptions::default())?;
-                self.powered_points(&u.object, &model)?
-            }
-            None => Vec::new(),
-        };
         let scripted = scripted_props::ScriptedVehicle::of(&tag.name);
         if !matches!(vehicle_type, 0 | 1 | 3 | 4 | 5 | 6) {
             return Err(h1_convert::Error::no_rebuild(
@@ -2920,22 +2849,9 @@ impl<'a> Converter<'a> {
             )
             .into());
         }
-        let hover = powered
-            .iter()
-            .filter(|p| p.point.hover)
-            .count();
-        if hover != 0 && hover != powered.len() {
-            return Err(h1_convert::Error::no_rebuild(
-                &self.h1.header().name,
-                &tag.name,
-                "mixed antigravity and friction powered points",
-            )
-            .into());
-        }
-        let wheels = vehicle_type == 0;
         let mut rep = Self::report(
             tag,
-            "none: rebuilt from source vehicle type and powered mass points",
+            "none: rebuilt from source vehicle type; movement Halo 1's (h1mv)",
         );
         let hlmt = self.model(&mut rep, &u.object, &tag.name, None)?;
         let airborne_flags = *b.get(0x17c).ok_or_else(|| {
@@ -2953,7 +2869,7 @@ impl<'a> Converter<'a> {
         let kind = match scripted {
             Some(scripted_props::ScriptedVehicle::Seat) => PhysicsKind::Device,
             Some(scripted_props::ScriptedVehicle::Flyer) => PhysicsKind::ScriptedFlyer,
-            None => PhysicsKind::Vehicle { wheels },
+            None => PhysicsKind::Vehicle,
         };
         let has_physics = self.object_physics(&mut rep, hlmt, &u.object, &tag.name, kind)?;
         if !has_physics {
@@ -3004,7 +2920,6 @@ impl<'a> Converter<'a> {
             names.camera_track = Some(self.camera_track(self.h1_tag(t)?)?);
             tracks += 1;
         }
-        let points: Vec<_> = powered.into_iter().map(|p| p.point).collect();
         let weapons = self.unit_weapons(b, &mut rep)?;
         let mut references = Vec::new();
         for (path, at) in [("suspension_sound", 0x3b0), ("crash_sound", 0x3c0),
@@ -3031,29 +2946,29 @@ impl<'a> Converter<'a> {
                 why,
             ))
         };
-        // The Halo 2 vehicle whose drive tuning this one takes: by its
-        // path, else (a protected map's made-up path, a custom vehicle) by
-        // its type and flags against Halo 1's retail vehicles.
-        let by_path = crate::rebuild::drive_counterpart(&tag.name);
+        // The Halo 2 vehicle whose seats this one's pair with: by its path,
+        // else (a protected map's made-up path, a custom vehicle) by its
+        // type and flags against Halo 1's retail vehicles.
+        let by_path = crate::rebuild::seat_counterpart(&tag.name);
         let by_data = match by_path {
             Some(_) => None,
             None if scripted.is_some()
-                || crate::rebuild::drive_exempt(&tag.name)
+                || crate::rebuild::counterpart_exempt(&tag.name)
                 || matches!(vehicle_type, 3 | 6) =>
             {
                 None
             }
             None => Some(
-                crate::rebuild::drive_counterpart_by_data(vehicle_type, flags).map_err(fail)?,
+                crate::rebuild::seat_counterpart_by_data(vehicle_type, flags).map_err(fail)?,
             ),
         };
-        let drive = match by_path.or(by_data.map(|d| d.0)) {
+        let counterpart = match by_path.or(by_data.map(|d| d.0)) {
             Some(names) => {
                 let id = names
                     .iter()
                     .find_map(|n| self.base.find(b"vehi", n))
                     .ok_or_else(|| {
-                        fail(format!("the base holds none of its drive counterparts {names:?}"))
+                        fail(format!("the base holds none of its seat counterparts {names:?}"))
                     })?;
                 let d = tags::defs::Defs::builtin()
                     .group(FourCC(*b"vehi"))
@@ -3061,20 +2976,20 @@ impl<'a> Converter<'a> {
                 Some(self.base.record(d, id)?)
             }
             // A prop an animation moves, a scripted set piece, a dropship
-            // or a turret has no drive to take.
+            // or a turret has no counterpart: its seats are a turret's.
             None => None,
         };
         match by_data.map(|d| d.1) {
-            Some(crate::rebuild::DriveMatch::Retail(p)) => rep.no_home.push(format!(
-                "vehi: drive counterpart by data: type {vehicle_type} and flags {flags:#x} are retail {p}'s"
+            Some(crate::rebuild::CounterpartMatch::Retail(p)) => rep.no_home.push(format!(
+                "vehi: seat counterpart by data: type {vehicle_type} and flags {flags:#x} are retail {p}'s"
             )),
-            Some(crate::rebuild::DriveMatch::OnlyOfType(p)) => rep.no_home.push(format!(
-                "vehi: drive counterpart by data: flags {flags:#x} are no retail vehicle's; {p} is Halo 1's only type {vehicle_type}"
+            Some(crate::rebuild::CounterpartMatch::OnlyOfType(p)) => rep.no_home.push(format!(
+                "vehi: seat counterpart by data: flags {flags:#x} are no retail vehicle's; {p} is Halo 1's only type {vehicle_type}"
             )),
             None => {}
         }
         let (root, roles) = crate::provenance::capture(|| {
-            crate::rebuild::vehicle_with_tuning(&crate::rebuild::VehicleSpec {
+            crate::rebuild::vehicle_with_counterpart(&crate::rebuild::VehicleSpec {
                 source: b,
                 references: &references,
                 attachments: &attachments,
@@ -3089,21 +3004,19 @@ impl<'a> Converter<'a> {
                 vehicle_type,
                 flags,
                 weapons: &weapons,
-                points: &points,
-            }, scripted.and_then(|kind| kind.flight_tuning(b)), drive.as_ref())
+            }, scripted.and_then(|kind| kind.flight_tuning(b)), counterpart.as_ref())
         });
         let root = root?;
-        if drive.is_some() {
+        if counterpart.is_some() {
             rep.no_home.push(
-                "vehi: drive tuning (gears, engine, steering, ground and hover laws, friction and hover points' tuning) from the matching Halo 2 vehicle"
+                "vehi: seat prompts, HUD, AI role, built-in gunner and entry speed from the matching Halo 2 vehicle's seats"
                     .into(),
             );
         }
         rep.no_home.push(format!(
-            "vehi: Halo 1's type, flags (low half), camera, {} seats (label as the rider's mode, markers), {} weapons and {} powered mass points as friction or hover points; the counterpart's drive tuning when it has one; {} attachments (looping sounds and effects) and the creation effect from Halo 1; {} seat camera tracks Halo 1's; HUD and damage null; {} Halo 1 references",
+            "vehi: Halo 1's type, flags (low half), camera, {} seats (label as the rider's mode, markers) and {} weapons; movement Halo 1's (h1mv), no drive, friction or hover points; {} attachments (looping sounds and effects) and the creation effect from Halo 1; {} seat camera tracks Halo 1's; HUD and damage null; {} Halo 1 references",
             u.seats.len(),
             weapons.len(),
-            points.len(),
             attachments.len(),
             tracks,
             u.references.iter().filter(|r| r.tag.is_some()).count()
@@ -3141,17 +3054,9 @@ impl<'a> Converter<'a> {
         Ok(id)
     }
 
-    /// Halo 1's powered mass points (`phys` mass points with a powered
-    /// mass point: the warthog's four tires, the ghost's hull and wings),
-    /// each as a marker on its model node and a Halo 2 point. V: Halo 1's
-    /// mass point positions are in the object's space (each warthog tire
-    /// point lies within its radius of its tire node's default
-    /// position, `tests/vehicle_rebuild_disc.rs`), so the marker holds the
-    /// position in its node's space. The region is the collision region
-    /// of the collision node named as the model node, else none.
     /// Per mass point of a vehicle's Halo 1 physics, the marker its
     /// converted model holds for it: a powered point's, named as
-    /// [`Self::powered_points`] names it; `None` for the others, and empty
+    /// [`powered_markers`] names it; `None` for the others, and empty
     /// for an object without physics. A vehicle graph's suspension names
     /// its mass points by index (V: the warthog's four tire points, the
     /// scorpion's eight tread points, all powered).
@@ -3184,14 +3089,6 @@ impl<'a> Converter<'a> {
             .iter()
             .map(|m| (m.powered_mass_point >= 0).then(|| crate::coll::sid_name(&m.name)))
             .collect())
-    }
-
-    fn powered_points(
-        &self,
-        obj: &h1::Object,
-        model: &h1_assets::models::h1::Model,
-    ) -> Result<Vec<PoweredPoint>> {
-        powered_points(self.h1, obj, model)
     }
 
     /// The Halo 2 biped a Halo 1 biped takes its references from: the
@@ -3526,14 +3423,14 @@ impl<'a> Converter<'a> {
             return Ok(true);
         }
         let physics = self.built_physics(obj, kind).map_err(|e| match kind {
-            PhysicsKind::Vehicle { .. } | PhysicsKind::ScriptedFlyer => {
+            PhysicsKind::Vehicle | PhysicsKind::ScriptedFlyer => {
                 h1_convert::Error::no_rebuild(&self.h1.header().name, name, e).into()
             }
             _ => e,
         })?;
         let (phmo, how) = match physics {
             Some((block, how)) => (block, how),
-            None if matches!(kind, PhysicsKind::Vehicle { .. }) => {
+            None if matches!(kind, PhysicsKind::Vehicle) => {
                 return Err(h1_convert::Error::no_rebuild(
                     &self.h1.header().name,
                     name,
@@ -3603,7 +3500,7 @@ impl<'a> Converter<'a> {
         };
         let source = if matches!(
             kind,
-            PhysicsKind::Vehicle { .. } | PhysicsKind::ScriptedFlyer
+            PhysicsKind::Vehicle | PhysicsKind::ScriptedFlyer
         ) {
             obj.physics
                 .map(|p| self.h1_tag(p))
@@ -3618,7 +3515,7 @@ impl<'a> Converter<'a> {
         let from_points = || -> Result<Option<(Block, String)>> {
             if !matches!(
                 kind,
-                PhysicsKind::Vehicle { .. } | PhysicsKind::ScriptedFlyer
+                PhysicsKind::Vehicle | PhysicsKind::ScriptedFlyer
             ) {
                 return Ok(None);
             }
@@ -3670,29 +3567,14 @@ impl<'a> Converter<'a> {
             }
         };
         let volume: f32 = parts.iter().flat_map(|p| &p.1).map(|h| h.volume).sum();
-        let mut wheels_note = String::new();
         let bodies = match kind {
-            PhysicsKind::Vehicle { .. } | PhysicsKind::ScriptedFlyer | PhysicsKind::Crate => {
-                let hold = matches!(kind, PhysicsKind::Vehicle { wheels: true });
+            PhysicsKind::Vehicle | PhysicsKind::ScriptedFlyer | PhysicsKind::Crate => {
                 let phys = match &source {
                     Some((physics, _)) => Some(physics.clone()),
                     None => obj
                         .physics
                         .map(|p| h1::Physics::read(self.h1, self.h1_tag(p)?))
                         .transpose()?,
-                };
-                // Wheels and treads are held above the hull's lowest
-                // point for the tracked chassis (the
-                // scorpion's treads), else left out (the warthog's tires):
-                // Halo 2 holds a vehicle up on its friction points
-                // (springs at the wheel markers) and its body rides clear
-                // of the ground (`held_wheels`).
-                let wheels = if matches!(kind, PhysicsKind::Vehicle { .. }) {
-                    phys.as_ref()
-                        .map(|p| wheel_nodes(p, &model.nodes))
-                        .unwrap_or_default()
-                } else {
-                    Vec::new()
                 };
                 let place = |node: i16| {
                     let (r, t) = world
@@ -3701,51 +3583,16 @@ impl<'a> Converter<'a> {
                         .unwrap_or((Transform::IDENTITY.r, Transform::IDENTITY.t));
                     Transform { r, t }
                 };
-                let (hull, wheel_parts): (Vec<_>, Vec<_>) =
-                    parts.into_iter().partition(|(n, _)| !wheels.contains(n));
-                let (parts, wheel_parts) = if hull.is_empty() {
-                    (wheel_parts, Vec::new())
-                } else {
-                    (hull, wheel_parts)
-                };
-                // One piece per wheel node at most.
-                let total = parts.iter().map(|p| p.1.len()).sum::<usize>()
-                    + if hold { wheel_parts.len() } else { 0 };
+                let total = parts.iter().map(|p| p.1.len()).sum::<usize>();
                 let mut pieces = Vec::new();
                 for (node, cells) in parts {
                     let m = place(node);
-                    let cells = if matches!(kind, PhysicsKind::Vehicle { .. }) {
+                    let cells = if matches!(kind, PhysicsKind::Vehicle) {
                         physics::enclosed(cells)
                     } else {
                         cap(cells, total)
                     };
                     pieces.extend(cells.iter().map(|h| h.transformed(&m)));
-                }
-                if !hold && !wheel_parts.is_empty() {
-                    wheels_note = format!(
-                        " ({} wheel and tread nodes carried by suspension contacts)",
-                        wheel_parts.len()
-                    );
-                }
-                if hold && !wheel_parts.is_empty() {
-                    let wheel_parts: Vec<_> = wheel_parts
-                        .into_iter()
-                        .map(|(node, cells)| {
-                            let m = place(node);
-                            cells.iter().map(|h| h.transformed(&m)).collect::<Vec<_>>()
-                        })
-                        .collect();
-                    let floor = pieces
-                        .iter()
-                        .flat_map(|h| h.vertices.iter())
-                        .map(|v| v[2])
-                        .fold(f32::INFINITY, f32::min);
-                    let held = held_wheels(&wheel_parts, floor);
-                    wheels_note = format!(
-                        " ({} wheel and tread pieces, held above the hull's lowest point {floor:.3})",
-                        held.len()
-                    );
-                    pieces.extend(held);
                 }
                 let mass = phys
                     .as_ref()
@@ -3784,21 +3631,20 @@ impl<'a> Converter<'a> {
             .collect();
         let pieces: usize = bodies.iter().map(|b| b.pieces.len()).sum();
         let how = format!(
-            "built from Halo 1's coll: {} rigid bodies, {pieces} convex pieces{}{}",
+            "built from Halo 1's coll: {} rigid bodies, {pieces} convex pieces{}",
             bodies.len(),
             if enclosed {
                 " (over the piece cap: one enclosing piece per node)"
-            } else if matches!(kind, PhysicsKind::Vehicle { .. }) {
+            } else if matches!(kind, PhysicsKind::Vehicle) {
                 " (one enclosing piece per collision node)"
             } else {
                 ""
-            },
-            wheels_note
+            }
         );
         let words = match kind {
             PhysicsKind::Biped => crate::rebuild::BIPED_BODY,
             PhysicsKind::Crate => scripted_props::CRATE_BODY,
-            PhysicsKind::Vehicle { .. } | PhysicsKind::ScriptedFlyer | PhysicsKind::Device => {
+            PhysicsKind::Vehicle | PhysicsKind::ScriptedFlyer | PhysicsKind::Device => {
                 crate::rebuild::DEVICE_BODY
             }
         };
@@ -3883,6 +3729,18 @@ impl<'a> Converter<'a> {
         // vehicle template path.
         let id = if &g == b"vehi" { self.vehicle_rebuilt(tag, &u)? } else { self.biped_rebuilt(tag, &u)? };
         self.movement_entry(tag, id)?;
+        // A unit moves only by Halo 1's step: the converted definition holds
+        // no drive of its own (docs/games/h1/physics.md, "What is deleted"),
+        // so a unit the step cannot run is the unit's error, not a unit
+        // without an entry.
+        if let Some(why) = refused_movement(&mut self.tree.movement_errors, &tag.name) {
+            return Err(h1_convert::Error::no_rebuild(
+                &self.h1.header().name,
+                &tag.name,
+                format!("the Halo 1 movement step cannot run it: {why}"),
+            )
+            .into());
+        }
         Ok(id)
     }
 
@@ -3907,9 +3765,11 @@ impl<'a> Converter<'a> {
             }
             Ok(Some(self.h1.tag_data(self.h1.tag(h1_map::TagId(id))?)?))
         };
-        // `obje +0x80` the physics, `+0x28` the model.
+        // `obje +0x80` the physics, `+0x28` the model; a vehicle's tail
+        // reads the animation graph `+0x38` names (`h1_contract::physics::tail`).
         let phys = named(0x80)?;
         let model = named(0x28)?;
+        let graph = if kind == Kind::Vehicle { named(0x38)? } else { None };
         let matg = self
             .h1
             .tags()
@@ -3920,7 +3780,7 @@ impl<'a> Converter<'a> {
         let resolve = |b: h1_contract::physics::BlockField, stride: usize| {
             self.h1.block(h1_map::Block { count: b.count, address: b.address }, stride).ok()
         };
-        let s = Sources { object, phys, model, matg };
+        let s = Sources { object, phys, model, matg, graph };
         let e = match entry::from_halo1(kind, &s, &resolve) {
             Ok(e) => e,
             Err(why) => {
@@ -3970,7 +3830,6 @@ impl Converter<'_> {
         };
         let meter = find(b"shad", crate::h1hud::METER_SHADER)?;
         let plain = find(b"shad", crate::h1hud::STATIC_SHADER)?;
-        let text_shader = find(b"shad", crate::h1hud::TEXT_SHADER)?;
         let mut widgets = Vec::new();
         for e in &elements {
             crate::h1hud::check_scale(e.scale)
@@ -4010,23 +3869,39 @@ impl Converter<'_> {
             return Err(Error::Invalid(format!("{}: no drawable element", tag.name)));
         }
         // Halo 1's grenade HUDs (docs/games/h1-runtime/hud.md "Grenades"): each type's
-        // grhi, shown while that type is selected, after the unit's.
+        // grhi, shown while that type is selected, after the unit's, in
+        // Halo 1's draw order: backgrounds, the count, the icon.
         let grenades = crate::h1hud::grenade_huds(self.h1)?;
-        let mut texts = Vec::new();
         for (k, g) in grenades.iter().enumerate().take(crate::h1hud::GRENADE_STATES.len()) {
             let Some(g) = g else { continue };
             let gt = self.h1.tag(*g)?.clone();
             let gb = crate::h1::tag_bytes(self.h1, &gt, b"grhi", crate::h1hud::grhi::SIZE)?.to_vec();
-            // Its count, a Halo 2 number text on the type's input.
+            let elements = crate::h1hud::grenade_elements(self.h1, &gb)?;
+            let icon = crate::h1hud::grenade_overlays(self.h1, &gb)
+                .map_err(|why| Error::Invalid(format!("{} icon: {why}", gt.name)))?;
+            // Its count, Halo 1's digits on the type's input.
+            let mut count = Vec::new();
             if let Some(n) = crate::h1hud::grenade_number(&gb)? {
                 if !crate::h1hud::unscaled(crate::h1hud::number_scale(n.scale)) {
                     return Err(Error::Invalid(format!("{} count: scaled {:?}", gt.name, n.scale)));
                 }
-                let w = crate::h1hud::digit_width(self.h1)?;
-                let h = crate::h1hud::digit_height(self.h1)?;
-                texts.push(crate::h1hud::grenade_count(&n, k, w, h, text_shader)?);
+                // Colour 0 draws nothing in Halo 1, as for a static.
+                if let Some(alpha) = crate::h1hud::static_alpha(crate::h1hud::grenade_number_colour(&gb)?) {
+                    let w = crate::h1hud::digit_width(self.h1)?;
+                    let digits = crate::h1hud::digits_bitmap(self.h1)?;
+                    let bitmap = self
+                        .hud_bitmap(digits, alpha)
+                        .ok_or_else(|| Error::Invalid(format!("{} count: digits bitmap unconverted", gt.name)))?;
+                    count = crate::h1hud::grenade_digits(&n, k, w, bitmap, plain)?;
+                }
             }
-            for e in crate::h1hud::grenade_elements(self.h1, &gb)? {
+            // The backgrounds, then the count (`None`), then the icon.
+            let parts = elements.into_iter().map(Some).chain([None]).chain(icon.into_iter().map(Some));
+            for part in parts {
+                let Some(e) = part else {
+                    widgets.append(&mut count);
+                    continue;
+                };
                 crate::h1hud::check_scale(e.scale)
                     .map_err(|why| Error::Invalid(format!("{}: {why}", gt.name)))?;
                 let bt = self.h1.tag(e.bitmap)?.clone();
@@ -4054,7 +3929,7 @@ impl Converter<'_> {
             &format!("{}{}", tag.name, crate::h1hud::NHDT_SUFFIX),
             Converted {
                 group: FourCC(*b"nhdt"),
-                root: crate::h1hud::nhdt(&widgets, &texts),
+                root: crate::h1hud::nhdt(&widgets, &[]),
                 raw: Vec::new(),
             },
         );
@@ -4116,7 +3991,7 @@ impl Converter<'_> {
             let source = self.h1.tag(e.wphi)?.name.clone();
             let failure =
                 |why: String| Error::Invalid(format!("{source} entry {index} {:?}: {why}", e.kind));
-            if matches!(e.kind, Kind::Number(..)) {
+            if let Kind::Number(_, n, _) = &e.kind {
                 let mut widget = h1hud::weapon_number_with_spacing(
                     e,
                     h1hud::digit_width(self.h1)?,
@@ -4126,7 +4001,36 @@ impl Converter<'_> {
                 )
                 .map_err(|err| failure(format!("{err:?}")))?;
                 widget.state = seat(widget.state);
-                hud.text(e, widget)?;
+                // A whole number is Halo 1's digits, on the text's inputs
+                // and state (docs/games/h1-runtime/hud-weapons.md, "The
+                // ammunition and battery counts"); one with fraction digits
+                // or a glyph cell stays the Halo 2 text.
+                if !h1hud::digits_drawable(n) {
+                    hud.text(e, widget)?;
+                    continue;
+                }
+                let digits = h1hud::digits_bitmap(self.h1)?;
+                // Colour 0 shows nothing: its state is empty already.
+                let alpha = h1hud::static_alpha(e.colour).unwrap_or(0xff);
+                let bitmap = self
+                    .hud_bitmap(digits, alpha)
+                    .ok_or_else(|| failure("digits bitmap unconverted".into()))?;
+                let cells = h1hud::digit_widgets(
+                    n,
+                    h1hud::digit_width(self.h1)?,
+                    "h1_weapon_digit",
+                    widget.inputs,
+                    widget.state,
+                    bitmap,
+                    plain,
+                )
+                .ok_or_else(|| failure("number not whole digits".into()))?;
+                // The number draw's scale, not the element's (`number_scale`).
+                let mut cell = e.clone();
+                cell.scale = h1hud::number_scale(e.scale);
+                for w in cells {
+                    hud.bitmap(&cell, w)?;
+                }
                 continue;
             }
             let id = e.bitmap.ok_or_else(|| failure("missing bitmap".into()))?;
@@ -4332,85 +4236,6 @@ pub fn weapon_classes(votes: HashMap<(String, String), usize>) -> HashMap<String
         }
     }
     best.into_iter().map(|(k, (_, c))| (k, c)).collect()
-}
-
-/// The model nodes of a vehicle's wheels and treads: each node a gripping
-/// powered mass point rides ([`h1::POWERED_GROUND_FRICTION`]; the
-/// warthog's four tire nodes, the scorpion's four tread nodes) and every
-/// node under one.
-///
-/// Halo 1 moves a vehicle on its mass points alone, so its collision may
-/// reach below them: the warthog's tires go 0.02 below the origin and its
-/// scenario spots stand them on the ground. Halo 2 holds a vehicle up on
-/// its friction points, springs at the wheel markers, and keeps the body's
-/// shapes clear of the ground (V: the retail warthog's and scorpion's
-/// physics models' lowest points are 0.18 and 0.22 above the origin; the
-/// warthog's has no wheel shape, the scorpion's has its treads above
-/// that, [`held_wheels`], by the role). Built whole into the body, the converted
-/// warthog's tires spawned up to 0.14 into Blood Gulch's ground (a game
-/// run, `havok.contacts`), and Havok threw it over.
-pub fn wheel_nodes(phys: &h1::Physics, nodes: &[h1_assets::models::h1::Node]) -> Vec<i16> {
-    let grips: Vec<i16> = phys
-        .mass_points
-        .iter()
-        .filter(|m| {
-            m.powered_mass_point >= 0
-                && phys
-                    .powered_flags
-                    .get(m.powered_mass_point as usize)
-                    .is_some_and(|f| f & h1::POWERED_GROUND_FRICTION != 0)
-        })
-        .map(|m| m.model_node)
-        .filter(|&n| n > 0)
-        .collect();
-    (0..nodes.len() as i16)
-        .filter(|&n| {
-            let mut at = n;
-            for _ in 0..nodes.len() {
-                if grips.contains(&at) {
-                    return true;
-                }
-                match nodes.get(at as usize) {
-                    Some(x) if x.parent >= 0 => at = x.parent,
-                    _ => break,
-                }
-            }
-            false
-        })
-        .collect()
-}
-
-/// Solid pieces of the tracked chassis, cut at the hull floor. The input
-/// holds one list of object-space convex pieces per wheel node. At `floor`,
-/// the lowest point of the rest of the body, and what is left enclosed in
-/// one piece; a node with nothing above `floor` gives none.
-///
-/// Halo 2 holds a vehicle up on its friction points and keeps its body's
-/// shapes clear of the ground, but the parts of the wheels above the hull
-/// are solid. V, the retail scorpion's `phmo` (coagulation): two tread
-/// shapes out to 1.13 either side, where its hull reaches 0.53, from 0.22
-/// above the origin, where the hull's lowest point is 0.25; with the
-/// converted scorpion's treads left out (versions 77 to 85) the player
-/// walked through them (a game run on Blood Gulch, 2026-11-19), its `coll`
-/// carrying them. Under the hull a wheel would meet the ground before the
-/// springs did: built whole into the body, the converted warthog's tires
-/// sank up to 0.144 into the ground at spawn and the depenetration threw
-/// it about 4.8 units (game run, 2026-11-19).
-pub fn held_wheels(wheels: &[Vec<crate::physics::Hull>], floor: f32) -> Vec<crate::physics::Hull> {
-    if !floor.is_finite() {
-        return Vec::new();
-    }
-    wheels
-        .iter()
-        .filter_map(|cells| {
-            let cut: Vec<_> = cells.iter().filter_map(|h| h.above(floor)).collect();
-            match cut.len() {
-                0 => None,
-                1 => cut.into_iter().next(),
-                _ => crate::physics::enclosing(&cut),
-            }
-        })
-        .collect()
 }
 
 /// Halo 1's default unit camera track, in every Halo 1 map: the track a

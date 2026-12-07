@@ -315,7 +315,6 @@ pub fn vehicle(hlmt: TagId, render: TagId, bitmap: TagId) -> Result<map::build::
         vehicle_type: rebuild::ROLE_VEHICLE_TYPE as u16,
         flags: 0,
         weapons: &[],
-        points: &[],
         attachments: &[],
         functions: &[],
         creation_effect: None,

@@ -25,6 +25,7 @@ pub mod render_core_methods;
 pub mod vr_grip_package;
 pub mod vr_tuning_package;
 pub mod sky_clouds_package;
+pub mod sky_light_package;
 pub mod debug_views;
 pub mod render_scratch;
 // The flare state held by the render between frames (docs/engine/sim-bridge/sim-render-split.md, slice 6).
@@ -110,6 +111,8 @@ pub mod render_census;
 pub(crate) mod relight;
 #[cfg(feature = "gpu")]
 pub mod lightmap_state;
+#[cfg(feature = "gpu")]
+pub(crate) mod rebake_job;
 #[cfg(feature = "gpu")]
 pub mod native_world_layers_glue;
 #[cfg(feature = "gpu")]

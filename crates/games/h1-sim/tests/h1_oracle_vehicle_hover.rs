@@ -5,9 +5,10 @@
 //!
 //! `cargo xtask test -p h1-sim --disc -E 'test(h1_oracle_vehicle_ghost)'`
 //!
-//! The interpreter runs the update with the callees the port leaves as
-//! named gaps answered (`oracle::TAIL`, and the hover thrusters' effects
-//! `0x36d20`) and the globals it reads zeroed. The object's location
+//! The interpreter runs the update, its common tail and thrusters
+//! included, with the game's services answered (`oracle::TAIL`: no
+//! markers, so no thruster effect) and the globals it reads zeroed; the
+//! port reads the same globals (`oracle::tags::tail`). The object's location
 //! (`+0x48`) is no leaf and no cluster, so the water depth `0x58020` answers
 //! no water, as the analytic world does. Each tick compares the pose
 //! (`+0x0c..+0x48`), the flag bits `0x81b90` owns (`+0x04`), the vehicle
@@ -39,8 +40,6 @@ const POWER: u32 = 0x2e8;
 const VEHICLE: u32 = 0x424;
 const VEHICLE_LEN: usize = 0x14;
 const HOVER: u32 = 0x444;
-/// The hover thrusters' effects (`0x36d20`, `ret 4`): no physics word.
-const THRUSTERS: (u32, u32, u32) = (0x0003_6d20, 0, 4);
 
 fn port_pose(p: &Pose) -> physics::Pose {
     physics::Pose { position: p.position, velocity: p.velocity, forward: p.forward, up: p.up, angular: p.angular }
@@ -63,7 +62,7 @@ fn vehicle_bytes(v: &VehicleState) -> Vec<u8> {
     let mut b = Vec::with_capacity(VEHICLE_LEN);
     b.extend(v.flags.to_le_bytes());
     b.extend(v.rest_ticks.to_le_bytes());
-    b.extend([v.tail_ticks, v.flip_kind, v.flip_ticks, v.spare]);
+    b.extend([v.air_ticks, v.flip_kind, v.flip_ticks, v.ground_ticks]);
     for f in [v.speed, v.slide, v.turn] {
         b.extend(f.to_bits().to_le_bytes());
     }
@@ -85,13 +84,14 @@ fn write_control(scene: &mut Scene, c: &Control) {
     }
 }
 
-/// One call of `0x39450` with the tail's callees and the thrusters
-/// answered, as `Scene::update` runs it.
+/// One call of `0x39450` with the game's services answered, as
+/// `Scene::update` runs it (the thrusters `0x36d20` run, finding no
+/// markers).
 fn update(scene: &mut Scene) -> Result<(), String> {
     scene.machine.mem.put_u32(oracle::cell::GAME_GLOBALS, oracle::GLOBALS);
     scene.machine.mem.put_u32(oracle::GLOBALS + 0x18c, oracle::GLOBALS_INNER);
     scene.machine.mem.put_u32(oracle::cell::STRUCTURE, oracle::STRUCTURE_BLOCK);
-    scene.stubs = oracle::TAIL.iter().copied().chain([THRUSTERS]).collect();
+    scene.stubs = oracle::TAIL.to_vec();
     let r = scene.call(oracle::UPDATE, &[], &[(1, oracle::HANDLE)]).map(|_| ());
     scene.stubs.clear();
     r
@@ -115,6 +115,8 @@ fn ghost(start: Pose, hover: f32, ticks: usize, control: impl Fn(usize) -> Contr
     let phys = tags::phys(&m, GHOST);
     let words = tags::vehicle(&m, GHOST);
     let materials = tags::materials(&m);
+    let falling = [0u8; oracle::FALLING_LEN];
+    let tail_words = tags::tail(&m, GHOST, &falling);
     let mut scene = Scene::new(image, &m, GHOST, start, Plane::ground(0.0), TICK_CONTROL);
     let mut world = h1_sim::world::Plane::ground(0.0);
     // No leaf, no cluster: `0x58020` answers no water.
@@ -139,8 +141,8 @@ fn ghost(start: Pose, hover: f32, ticks: usize, control: impl Fn(usize) -> Contr
         if let Err(e) = update(&mut scene) {
             panic!("ghost: tick {tick}: 0x39450 on the interpreter: {e}");
         }
-        let input = Input { control: c, attached: false };
-        let tail = match vehicle::step(&mut object, &words, Some(&phys), &materials, &input, &mut world) {
+        let input = Input { control: c, ..Input::default() };
+        let tail = match vehicle::step(&mut object, &words, &tail_words, Some(&phys), &materials, &input, &mut world) {
             Outcome::Ran(t) => t,
             Outcome::Unported(why) => panic!("ghost: tick {tick}: the port: {why}"),
         };
@@ -163,13 +165,13 @@ fn ghost(start: Pose, hover: f32, ticks: usize, control: impl Fn(usize) -> Contr
         if tick % 20 == 0 || tick + 1 == ticks {
             let p = object.pose.unwrap();
             say(format!(
-                "ghost tick {tick:3}: pos {:?} vel {:?} up {:?} ang {:?} hover {} flags {flags:#x} gaps {}",
+                "ghost tick {tick:3}: pos {:?} vel {:?} up {:?} ang {:?} hover {} flags {flags:#x} events {}",
                 p.position,
                 p.velocity,
                 p.up,
                 p.angular,
                 v.hover,
-                tail.gaps.len()
+                tail.events.len()
             ));
         }
     }

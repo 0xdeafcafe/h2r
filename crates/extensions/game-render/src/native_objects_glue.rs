@@ -2033,15 +2033,17 @@ fn caster_cutout(o: &mut Opened, shader: TagId) -> Result<Option<Cutout>, String
 /// (docs/engine/native-render/lighting/native-shadows.md, "Cutout
 /// casters"): its layer-10 pass at the first LOD that has one, the model
 /// implementation (1) for an object (`object`), as retail's mask draw
-/// selects it, the structure's (2) otherwise; a structure material with
-/// no layer 10 takes its layer-1 base-depth pass (implementation 0), which
-/// carries its cutout, as the Live solver's `scene::mask` does. The pass's
-/// render states give the test (`D3DRS_ALPHATESTENABLE`, `ALPHAFUNC`,
-/// `ALPHAREF`) on the first stage that samples a bitmap; without one, a
-/// stage with `ALPHAKILL` kills a texel whose alpha is 0, which is the
-/// test `Greater` than 0 on that stage. The stage gives the alpha, its
-/// coordinate transform (`c[18 + stage]`), addressing and filter. `None`:
-/// the pass does not test, or the material has no such pass.
+/// selects it, the structure's (2) otherwise; a material with no layer 10
+/// (object or structure) takes its layer-1 base-depth pass
+/// (implementation 0), which carries its cutout, as the Live solver's
+/// `scene::mask` does. The pass's render states give the test
+/// (`D3DRS_ALPHATESTENABLE`, `ALPHAFUNC`, `ALPHAREF`) on the stage whose
+/// texel alpha the pass's combiners carry to the test ([`tested_stage`]);
+/// without one, a stage with `ALPHAKILL` kills a texel whose alpha is 0,
+/// which is the test `Greater` than 0 on that stage. The stage gives the
+/// alpha, its coordinate transform (`c[18 + stage]`), addressing and
+/// filter. `None`: the pass does not test, its test passes whatever the
+/// textures hold, or the material has no such pass.
 pub(crate) fn pass_cutout<R: std::io::Read + std::io::Seek>(
     map: &mut map::Map<R>,
     files: &mut assets::ResourceFiles,
@@ -2062,11 +2064,9 @@ pub(crate) fn pass_cutout<R: std::io::Read + std::io::Seek>(
         let first_lod = |layer| {
             (0..template.lods.len()).find(|&lod| template.layer_passes(lod, layer).is_some_and(|passes| !passes.is_empty()))
         };
-        match (first_lod(10), object) {
-            (Some(lod), true) => (10, lod, 1),
-            (Some(lod), false) => (10, lod, 2),
-            (None, true) => return Ok(None),
-            (None, false) => match first_lod(1) {
+        match first_lod(10) {
+            Some(lod) => (10, lod, if object { 1 } else { 2 }),
+            None => match first_lod(1) {
                 Some(lod) => (1, lod, 0),
                 None => return Ok(None),
             },
@@ -2096,7 +2096,12 @@ pub(crate) fn pass_cutout<R: std::io::Read + std::io::Seek>(
             CompareFunc::GreaterEqual => AlphaCompare::GreaterEqual,
             CompareFunc::Always => AlphaCompare::Always,
         };
-        let at = (0..imp.textures.len()).find_map(bitmap_at).ok_or("no stage samples a bitmap")?;
+        use native_render::sun_casters::AlphaSource;
+        let at = match tested_stage(imp, &state, |i| bitmap_at(i).is_some())? {
+            AlphaSource::Stage(s) => bitmap_at(s).ok_or("its tested stage samples no bitmap")?,
+            AlphaSource::Solid => return Ok(None),
+            AlphaSource::Empty => return Ok(Some(Cutout::empty())),
+        };
         (compare, state.alpha_ref, at)
     } else if let Some(at) = (0..imp.textures.len())
         .filter(|&i| imp.stage_states.get(i).is_some_and(|s| s.alpha_kill != 0))
@@ -2136,6 +2141,38 @@ pub(crate) fn pass_cutout<R: std::io::Read + std::io::Seek>(
         compare,
         reference,
     }))
+}
+
+/// The stage whose texel alpha `imp`'s render-state alpha test reads
+/// (`native_render::sun_casters::alpha_source`, which runs its pixel
+/// shader), among the stages that sample a 2D bitmap (`bitmap`).
+fn tested_stage(
+    imp: &tags_material::ResolvedImplementation,
+    state: &gfx::state::RenderState,
+    bitmap: impl Fn(usize) -> bool,
+) -> Result<native_render::sun_casters::AlphaSource, String> {
+    use gfx::state::CompareFunc;
+    use shaders::psh::{AlphaFunc, PixelOptions, PixelShaderDef, TexMode, interp};
+    let def = PixelShaderDef::from_bytes(&imp.pixel_shader)
+        .map_err(|e| format!("its pixel shader: {e:?}"))?
+        .with_default_final_combiner(false, false);
+    let func = match state.alpha_func {
+        CompareFunc::Never => AlphaFunc::Never,
+        CompareFunc::Less => AlphaFunc::Less,
+        CompareFunc::Equal => AlphaFunc::Equal,
+        CompareFunc::LessEqual => AlphaFunc::LessEqual,
+        CompareFunc::Greater => AlphaFunc::Greater,
+        CompareFunc::NotEqual => AlphaFunc::NotEqual,
+        CompareFunc::GreaterEqual => AlphaFunc::GreaterEqual,
+        CompareFunc::Always => AlphaFunc::Always,
+    };
+    // A pass with a render-state test takes that test alone (no texkill).
+    let options = PixelOptions { alpha_test: Some(func), ..Default::default() };
+    let (c0, c1) = def.embedded_constants();
+    let uniforms = interp::Uniforms { c0, c1, alpha_ref: [f32::from(state.alpha_ref); 4], ..Default::default() };
+    let modes = def.decode().texture_modes;
+    let candidates = std::array::from_fn(|i| modes[i] == TexMode::Project2d && bitmap(i));
+    Ok(native_render::sun_casters::alpha_source(&def, &options, &uniforms, candidates))
 }
 
 /// The CPU bytes of the distinct models in `models` (definitions of one
@@ -3371,8 +3408,15 @@ impl ObjectsPass {
                 volume.may_see(&native_render::world::Aabb { min: [c[0] - r, c[1] - r, c[2] - r], max: [c[0] + r, c[1] + r, c[2] + r] })
             })
         };
-        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().filter(|(_, draw)| seen(draw)).map(|(model, draw)| {
+        // The clouds' paint cube (docs/engine/native-render/post/clouds.md,
+        // "The painted shape"): the sky's painted cloud layers alone (the
+        // draws with a fade band), each whole.
+        let painting = native_render::clouds::painting();
+        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
             let mut draw = draw.clone();
+            if painting {
+                draw.sky_fade = Some(native_render::clouds::PAINT_BAND);
+            }
             if turned && draw.state.primitive.cull_mode.is_some() {
                 draw.state.primitive.front_face = native_render::frame_graph::mirror::flip_winding(draw.state.primitive.front_face);
             }

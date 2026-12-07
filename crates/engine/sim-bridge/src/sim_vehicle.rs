@@ -17,6 +17,21 @@
 //! and the contact buffer at `+104`, at the retail offsets. Every call
 //! reserves it, so the callee's frame lies beneath. The callees' registers
 //! are the table in `sim_objects::vehicle`'s docs.
+//!
+//! A registered movement step's events reach Halo 2's own services here
+//! (`sim_objects::steps::StepEvent`; docs/games/h1/physics.md, "Outputs to
+//! animation and effects"):
+//!
+//! | Event | Service |
+//! |---|---|
+//! | sound | the definition's `+288` or `+290` through `189060` |
+//! | collision damage | the falling damage block's `+2c` through `d6660` and `d7b80`, the scale at `+54` |
+//! | effect | the definition's `+2a0` through `1763a0` and `175fa0`, `f6060`'s descriptor |
+//! | markers | `b8d30` in Rust (`engine::sim_native::marker::lookup`), the name's string ID from the map's strings (`step_structure::string_id`) |
+//! | material effect | none: a named gap |
+//!
+//! They work in the contact buffer's part of the frame, which a stepped
+//! vehicle does not gather.
 
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, EntryFuture, EntryResult, GuestCall, Ret, f80_from_f32};
@@ -37,8 +52,12 @@ use sim_objects::vehicle_physics;
 use sim_objects::vehicle_behaviour;
 use sim_objects::vehicle_steer;
 use sim_objects::x80::{f32_from_f80, f80_from_f64};
+use sim_objects::steps::{Marker, StepSound};
 use sim_objects::{ObjectCore, ObjectRecord};
+use guest_layout::memory::GuestMemory;
 use guest_layout::{Datum, Off};
+use runtime::GuestFault;
+use runtime::guest::{Access, FaultReason};
 
 use crate::callouts::{Scratch, call};
 use crate::sim_damage_appliers::callees::Rt;
@@ -105,6 +124,47 @@ const POST_STATE: u32 = 0x0011_3e40;
 const UNIT_ANIMATION: u32 = 0x0011_1650;
 /// `b9dd0` (`eax` the object, `esi` the out words): the position `b9ef0` answers when the root has no model node.
 const B9DD0: u32 = 0x000b_9dd0;
+
+/// A registered step's events and markers (`VehicleHost::step_*`): the
+/// vehicle definition's suspension sound (`+288`, the one `f6670` reads),
+/// crash sound (`+290`) and effect (`+2a0`, the one `f6060` reads), as tag
+/// datums.
+const DEF_SUSPENSION_SOUND: u32 = 0x288;
+const DEF_CRASH_SOUND: u32 = 0x290;
+const DEF_EFFECT: u32 = 0x2a0;
+/// The falling damage block's vehicle environment collision damage datum
+/// (the reference at `+2c`; `tag-defs-data/defs/matg.txt`, `block_140`).
+const FALLING_VEHICLE_COLLISION: u32 = 0x30;
+/// Where a registered step's effect and marker lookups work in the frame:
+/// the contact buffer's bytes ([`CONTACTS`]), which a stepped vehicle does
+/// not gather. The lookup writes 32 bytes below its stack and 16 above.
+const STEP_CHAIN: u32 = 0x200;
+const STEP_VECTORS: u32 = 0x300;
+const STEP_DESCRIPTOR: u32 = 0x380;
+const STEP_MARKERS: u32 = 0x400;
+const STEP_MARKER_STACK: u32 = 0xc80;
+/// The markers one lookup answers at most (`f6060`'s block holds 16).
+const MARKERS: u32 = 16;
+const _: () = assert!(STEP_MARKERS + 0x70 * MARKERS + 0x20 <= STEP_MARKER_STACK);
+const _: () = assert!(STEP_MARKER_STACK + 0x10 <= FRAME);
+/// The MXCSR the guest runs the lookup under (`engine::hs_runtime::host::eye`'s).
+const MARKER_MXCSR: u32 = 0x1f80;
+
+/// Guest memory as the marker port reads and writes it.
+struct GuestBus<'a>(&'a mut dyn GuestMemory);
+
+fn bus_fault(f: guest_layout::memory::MemFault, access: Access) -> GuestFault {
+    GuestFault { addr: f.addr, len: f.len as usize, access, reason: FaultReason::Unmapped }
+}
+
+impl engine::sim_native::Memory for GuestBus<'_> {
+    fn read_bytes(&self, addr: u32, dst: &mut [u8], _alignment: u32) -> Result<(), GuestFault> {
+        self.0.read(addr, dst).map_err(|f| bus_fault(f, Access::Read))
+    }
+    fn write_bytes(&mut self, addr: u32, src: &[u8], _alignment: u32) -> Result<(), GuestFault> {
+        self.0.write(addr, src).map_err(|f| bus_fault(f, Access::Write))
+    }
+}
 
 /// Every guest function the typed entries call.
 pub const GUEST_CALLS: &[u32] = &[
@@ -679,6 +739,123 @@ impl VehicleHost for VehicleCalls {
         let first = VecRef { addr: self.s(VECTOR), v: linear };
         let second = VecRef { addr: self.s(VECTOR + 0x18), v: angular };
         vehicle_leaves::impulse(self, body, object, Some(first), Some(second), threshold).await;
+    }
+
+    async fn step_sound(&mut self, body: &mut ObjectRecord, object: u32, sound: StepSound, scale: f32) {
+        // The definition's sound, started on the object by `189060` with
+        // the registers `f6670` hands it for the suspension sound (the
+        // globals `[4687a8]`, `[468788]`) and the tag in `ebx`, the object
+        // in `edx` (`sim_device`'s trigger sound): stack object, no node,
+        // the scale. A definition with no such sound plays none, as `f6670`.
+        let def = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+        let tag = self.u32_at(def + if sound == StepSound::Suspension { DEF_SUSPENSION_SOUND } else { DEF_CRASH_SOUND });
+        if tag == NONE {
+            return;
+        }
+        let call = GuestCall::new(vehicle_contact_sound::addr::SOUND)
+            .eax(self.u32_at(vehicle_contact_sound::addr::SOUND_EAX))
+            .ecx(self.u32_at(vehicle_contact_sound::addr::SOUND_ECX))
+            .ebx(tag)
+            .edx(object)
+            .args([object, NONE, scale.to_bits()]);
+        self.on(body, "step sound 189060", call).await;
+    }
+
+    async fn step_collision_damage(&mut self, body: &mut ObjectRecord, object: u32, scale: f32) {
+        // The falling damage block's vehicle environment collision damage
+        // (`[[4e034c] + 144] + 2c`, its datum at `+30`; the riders' is the
+        // block's `+24`, `matg`): `d6660`'s record, its scale at `+54` (as the
+        // damage part's arm writes it, `sim_effects::damage::record`), then
+        // `d7b80` on the vehicle itself.
+        let globals = self.u32_at(points::GLOBALS_TAG.base);
+        let effect = self.u32_at(self.u32_at(globals + 0x144) + FALLING_VEHICLE_COLLISION);
+        if effect == NONE {
+            return;
+        }
+        self.child_record(body, effect).await;
+        self.put(self.record + 0x54, &[scale.to_bits()]);
+        self.child_apply(body, Datum(object)).await;
+    }
+
+    async fn step_material_effect(
+        &mut self,
+        _body: &mut ObjectRecord,
+        _object: u32,
+        _material: Option<&'static str>,
+        _position: [f32; 3],
+        _direction: [f32; 3],
+        _scale: f32,
+        _metal: bool,
+    ) {
+        logging::gap!(
+            (),
+            "vehicle: a registered step's material effect has no Halo 2 service: Halo 2's vehicles carry no material effects table (their contact effects are the definition's +2a0 at markers, f6060)"
+        );
+    }
+
+    async fn step_effect(&mut self, body: &mut ObjectRecord, _object: u32, position: [f32; 3], forward: [f32; 3], scale: f32) {
+        // `f6060`'s spawn at a hit (`vehicle_effects::type3`): the chain
+        // point `1763a0` from the point and the unit direction, then the
+        // `0x60`-byte descriptor `175fa0` spawns: flags 4, the definition's
+        // effect `+2a0` at `+4`, no object, marker or node, the chain point
+        // at `+1c`, 6 at `+20`, the intensity at `+40` and `+44`, the two
+        // colours. The scratch is the contact buffer's, which a stepped
+        // vehicle does not gather.
+        let def = self.definition_address(body.field(ObjectCore::DEFINITION).raw());
+        let effect = self.u32_at(def + DEF_EFFECT);
+        if effect == NONE {
+            return;
+        }
+        let (chain, vectors, descriptor) = (self.s(STEP_CHAIN), self.s(STEP_VECTORS), self.s(STEP_DESCRIPTOR));
+        let words: Vec<u32> = position.iter().chain(&forward).map(|v| v.to_bits()).collect();
+        self.put(vectors, &words);
+        let call = GuestCall::new(vehicle_effects::addr::CHAIN_POINT).eax(chain).ecx(vectors).edx(vectors + 12).args([0]);
+        self.on(body, "step effect chain point 1763a0", call).await;
+        let mut d = [0u32; 0x18];
+        d[0] = 4;
+        d[1] = effect;
+        d[2] = NONE;
+        d[3] = NONE;
+        d[4] = NONE;
+        d[5] = 0x0000_ffff;
+        d[6] = 0x0000_ffff;
+        d[7] = chain;
+        d[8] = 6;
+        d[0x10] = scale.to_bits();
+        d[0x11] = scale.to_bits();
+        d[0x15] = 0xff80_8080;
+        d[0x16] = 0xff80_8080;
+        self.put(descriptor, &d);
+        let call = GuestCall::new(vehicle_effects::addr::SPAWN).args([descriptor]);
+        self.on(body, "step effect 175fa0", call).await;
+    }
+
+    fn step_markers(&mut self, body: &mut ObjectRecord, object: u32, name: &str) -> Option<Vec<Marker>> {
+        // `b8d30(object, name, capacity)` with `cl` clear, run in Rust
+        // (`engine::sim_native::marker::lookup`, docs/engine/engine/markers.md)
+        // over the body as the kernel holds it: the records (`0x70` bytes,
+        // the world forward at `+3c`, the position at `+60`) go to the
+        // scratch. A name the map's strings do not hold names no marker.
+        let id = self.cx.read(|m| crate::step_structure::string_id(m, name))?;
+        let Some(id) = id else {
+            return Some(Vec::new());
+        };
+        self.flush(body);
+        let (out, stack) = (self.s(STEP_MARKERS), self.s(STEP_MARKER_STACK));
+        let answer = self.cx.write(|m| {
+            engine::sim_native::marker::lookup(&mut GuestBus(m), MARKER_MXCSR, stack, object, id, MARKERS, out)
+        });
+        let eax = answer.unwrap_or_else(|e| panic!("vehicle: the marker lookup b8d30 for {name} faulted: {e:?}"));
+        // `ax` is the count; none found leaves the root frame and 0.
+        let count = (eax as u16 as i16).clamp(0, MARKERS as i16) as u32;
+        Some(
+            (0..count)
+                .map(|i| {
+                    let record = out + 0x70 * i;
+                    Marker { position: self.vector_at(record + 0x60), forward: self.vector_at(record + 0x3c) }
+                })
+                .collect(),
+        )
     }
 
     async fn child_record(&mut self, _body: &mut ObjectRecord, link: u32) {

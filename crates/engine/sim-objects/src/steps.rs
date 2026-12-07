@@ -31,7 +31,7 @@ pub enum Step {
 /// (docs/games/h3/notes/2026-12-06-h3-bipeds-research.md, "Ground step").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Motion {
-    /// The object's position (in).
+    /// The object's position (in; out when [`Motion::placed`]).
     pub position: [f32; 3],
     /// The object's velocity (in and out).
     pub velocity: [f32; 3],
@@ -133,6 +133,10 @@ pub struct Motion {
     /// full-speed factor is `(multiplier - 1) x ramp + full_speed`.
     pub full_speed_multiplier: f32,
     pub full_speed_ramp: f32,
+    /// The step moved the object through the structure itself (out): the
+    /// host places it at `position` with `velocity` and runs no move of its
+    /// own (a game whose step collides, as Halo 1's biped move does).
+    pub placed: bool,
 }
 
 /// What the ground carry cap reads (`0x820e81e4`), the vectors of the
@@ -195,6 +199,7 @@ impl Default for Motion {
             tick: 0,
             full_speed_multiplier: 1.0,
             full_speed_ramp: 0.0,
+            placed: false,
         }
     }
 }
@@ -386,6 +391,44 @@ pub struct StructureView<'a> {
     pub vehicle_limits: (f32, f32),
 }
 
+/// Something a step asks the host's own systems to do for its object
+/// (effects, seats, removal): the step's game decides when, the host how.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Request {
+    /// Play the definition's contact effect `effect` at its contact point
+    /// `contact` (footsteps, landings, a jump).
+    ContactEffect { effect: u16, contact: u16 },
+    /// The unit's melee strikes this tick.
+    MeleeStrike,
+    /// The unit leaves its seat.
+    ExitSeat,
+    /// The unit is thrown out of its seat.
+    Eject,
+    /// The object is removed from the game (it left the world).
+    Remove,
+    /// A hard landing: the game globals' falling damage effect at `scale`
+    /// (0 to 1 between the harmful landing speeds).
+    FallingDamage { scale: f32 },
+    /// A fall past the terminal speed: the game globals' distance damage
+    /// effect, whole.
+    TerminalDamage,
+}
+
+impl Request {
+    /// The request's kind, without its words (a named gap's text).
+    pub fn name(&self) -> &'static str {
+        match self {
+            Request::ContactEffect { .. } => "contact effect",
+            Request::MeleeStrike => "melee strike",
+            Request::ExitSeat => "seat exit",
+            Request::Eject => "seat ejection",
+            Request::Remove => "removal",
+            Request::FallingDamage { .. } => "falling damage",
+            Request::TerminalDamage => "terminal damage",
+        }
+    }
+}
+
 /// What a step may reach beyond its object handle; the host owns all of
 /// it. A host that has none of it answers `None` and the step is
 /// unported (a named gap) until the host is wired.
@@ -446,6 +489,74 @@ pub trait StepHost {
     fn note_gap(&mut self, why: &'static str) {
         let _ = why;
     }
+    /// The step asks the host to carry out `request` for `object` after
+    /// the step (in the order asked). The default does nothing.
+    fn request(&mut self, object: u32, request: Request) {
+        let _ = (object, request);
+    }
+    /// Something the step's object does this tick beyond its motion: a
+    /// sound, damage, an effect, the blur or the animation
+    /// ([`StepEvent`]). The host applies it with its own services after
+    /// the step ran, in the order the step emitted them; a host that
+    /// cannot names the gap. The default drops it.
+    fn event(&mut self, object: u32, event: &StepEvent) {
+        let _ = (object, event);
+    }
+    /// The world frames of `object`'s markers called `name`, in the
+    /// model's order; empty when the model has none of that name, `None`
+    /// when the host cannot look markers up.
+    fn markers(&mut self, object: u32, name: &str) -> Option<Vec<Marker>> {
+        let _ = (object, name);
+        None
+    }
+}
+
+/// Which of the object definition's sounds a [`StepEvent::Sound`] plays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepSound {
+    /// The suspension sound.
+    Suspension,
+    /// The crash sound.
+    Crash,
+}
+
+/// One marker's world frame ([`StepHost::markers`]): its position and its
+/// forward unit vector.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Marker {
+    pub position: [f32; 3],
+    pub forward: [f32; 3],
+}
+
+/// What a step that moved a vehicle asks the host to do besides placing it
+/// ([`StepHost::event`]), game-neutral: the host does it with its own
+/// services (`vehicle::registered` for a vehicle). The object's function
+/// values take another route (docs/engine/sim-objects/object-functions-native.md).
+#[derive(Clone, Debug, PartialEq)]
+pub enum StepEvent {
+    /// The definition's suspension or crash sound on the object, at
+    /// `scale` (0 to 1).
+    Sound { sound: StepSound, scale: f32 },
+    /// The globals' falling damage to each biped child.
+    RiderDamage,
+    /// The globals' vehicle collision damage to the object, at `scale`.
+    CollisionDamage { scale: f32 },
+    /// A surface effect where a mass point slides: the material's name
+    /// (`None` for none), the point, the direction, the scale, and whether
+    /// the point is a metal one (a tread's or a hull's, not a tyre's).
+    MaterialEffect { material: Option<&'static str>, position: [f32; 3], direction: [f32; 3], scale: f32, metal: bool },
+    /// The definition's effect (thrusters) at a point, facing `forward`,
+    /// at `scale`.
+    Effect { position: [f32; 3], forward: [f32; 3], scale: f32 },
+    /// The blur permutation on or off.
+    Blur { on: bool },
+    /// The host's animation update for the object, after the step.
+    Animate,
+    /// The words the host's vehicle pose reads, as the step leaves them
+    /// for its converted animation graph: the steering, speed, thrust and
+    /// brake channel words and one level per suspension entry of the
+    /// graph, in the graph's order (0 none to 255 full compression).
+    Pose { steering: f32, speed: f32, thrust: f32, brake: f32, suspension: Vec<u8> },
 }
 
 /// A host with nothing behind it: every step is unported there.
@@ -475,6 +586,13 @@ pub trait MovementStep: Send + Sync {
     fn claims(&self, format: TagFormat) -> bool;
     /// One tick of `object`, with what the host lets it reach.
     fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step;
+    /// Whether the step turns an object of `kind` itself (its own
+    /// orientation and facing): the host's facing update does not run
+    /// before it. A step that does not keeps the host's facing.
+    fn owns_facing(&self, kind: Kind) -> bool {
+        let _ = kind;
+        false
+    }
 }
 
 /// The registered steps, one per model key.

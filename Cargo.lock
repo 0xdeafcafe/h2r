@@ -3822,6 +3822,7 @@ dependencies = [
  "sim-bridge",
  "sim-state",
  "sky-clouds",
+ "sky-light",
  "tag-defs-data",
  "tags",
  "tags-material",
@@ -9783,6 +9784,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "sky-light"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_yaml_ng",
+]
+
+[[package]]
 name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12905,6 +12914,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sky-clouds",
+ "sky-light",
  "sound-edit",
  "tag-defs-data",
  "tag-repo-build",

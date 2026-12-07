@@ -9,11 +9,13 @@
 //! loader picks a bundle by it (`relight::load_bundle`), and [`loaded`]
 //! records what it took: `lighting.state` reads the record.
 //!
-//! A running game never bakes, whatever the tier or the Lightmaps row: this
-//! module holds no bake and starts none. A BSP with no bundle or a stale
-//! one draws what the loader chose, and [`loaded`] logs once the command
-//! that bakes it with the game closed ([`bake_command`]). A finished bundle
-//! is drawn at the BSP's next load.
+//! The game's process never bakes, whatever the tier or the Lightmaps row:
+//! this module holds no bake. A BSP with no bundle or a stale one draws
+//! what the loader chose, and [`loaded`] logs once the command that bakes
+//! it ([`bake_command`]). `lighting.rebake` ([`rebake`]) runs that command
+//! as a child process beside the game (`rebake_job`) and [`reload`]s the
+//! active BSP's world when it ends; any other finished bundle is drawn at
+//! the BSP's next load or a `lighting.reload`.
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 use std::path::PathBuf;
@@ -78,6 +80,8 @@ pub(crate) fn bake_command(map: &str, bsp: u16) -> String {
 #[derive(Default)]
 pub(crate) struct Ledger {
     bsps: BTreeMap<(String, u16), BspLighting>,
+    /// The BSP loaded last: the one the world draws.
+    active: Option<(String, u16)>,
 }
 
 impl Ledger {
@@ -86,6 +90,7 @@ impl Ledger {
     pub(crate) fn record(&mut self, entry: BspLighting) -> bool {
         self.bsps.retain(|(m, _), _| m.eq_ignore_ascii_case(&entry.map));
         let k = (entry.map.clone(), entry.bsp);
+        self.active = Some(k.clone());
         let changed = self
             .bsps
             .get(&k)
@@ -132,13 +137,30 @@ impl Ledger {
                 "lamp_taps": s.taps,
                 "clusters": s.clusters,
                 "sun_maps": s.maps,
+                "attached": s.attached,
+            })
+        });
+        // Dynamic's froxel grid in the last walk
+        // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Haze and shafts").
+        let volumes = native_render::volumes::status().map(|s| {
+            json!({
+                "grid": s.grid,
+                "grids": s.grids,
+                "lights": s.lights,
+                "history": s.history,
+                "sun": s.sun,
+                "far_map": s.far_map,
+                "aerial": s.aerial,
+                "cloud_shadow": s.cloud_shadow,
+                "vr": s.vr,
             })
         });
         json!({
             "bsps": self.bsps.values().map(BspLighting::json).collect::<Vec<_>>(),
             "drawn": drawn,
             "live_bounce": live_bounce,
-            "rebake": { "ok": offered, "why": (!offered).then_some(agent_proto::rebake::NOT_OFFERED) },
+            "volumes": volumes,
+            "rebake": rebake_json(agent_proto::rebake::env().is_some(), offered, crate::rebake_job::state()),
         })
     }
 
@@ -216,7 +238,8 @@ pub(crate) fn expected_state<R: Read + Seek>(
 
 /// Records what the loader took for `map`'s BSP `bsp` and logs it once when
 /// it changes. A BSP with no bundle or a stale one also logs the command
-/// that bakes it with the game closed; the game never bakes.
+/// that bakes it; the game's process never bakes. A rebake waiting on the
+/// BSP's world reload is done (`rebake_job::loaded`).
 pub(crate) fn loaded(
     map: &str,
     bsp: u16,
@@ -244,12 +267,15 @@ pub(crate) fn loaded(
             entry.tier.as_deref().unwrap_or("?")
         ),
         Source::Stale => format!(
-            "{map} BSP {bsp}: lightmaps from a stale bundle ({}); the game never bakes: close it and run `{}`",
+            "{map} BSP {bsp}: lightmaps from a stale bundle ({}); bake it with `{}` or lighting.rebake",
             entry.why,
             bake_command(map, bsp)
         ),
+        Source::Retail if entry.why == crate::rebake_job::BAKING_WHY => {
+            format!("{map} BSP {bsp}: retail lightmaps while its rebake runs")
+        }
         Source::Retail => format!(
-            "{map} BSP {bsp}: retail lightmaps ({}); the game never bakes: close it and run `{}`",
+            "{map} BSP {bsp}: retail lightmaps ({}); bake it with `{}` or lighting.rebake",
             entry.why,
             bake_command(map, bsp)
         ),
@@ -257,6 +283,7 @@ pub(crate) fn loaded(
     if with(|l| l.record(entry)) {
         logging::info!(target: "native_world", "{line}");
     }
+    crate::rebake_job::loaded(map, bsp);
 }
 
 /// Records whether the bundle `map`'s BSP `bsp` took is bound to its
@@ -270,14 +297,59 @@ pub(crate) fn installed(map: &str, bsp: u16, result: Result<(), String>) {
 /// bound, and the last walk's world draws by lightmap source.
 pub fn state() -> Value {
     let drawn = native_render::bundle_world::DRAWN.drawn();
-    with(|l| l.json_with(&drawn))
+    let mut v = with(|l| l.json_with(&drawn));
+    mark_baking(&mut v, crate::rebake_job::holds_retail);
+    v
 }
 
-/// `lighting.rebake` (docs/rewrites/native-render/lighting/gpu-lightmaps.md,
-/// "Rebake from the game"): plans the bake, hands it to `h2 play`
-/// (`agent_proto::rebake`) and closes the window as `host.quit` does. The
-/// game bakes nothing: `h2 play` runs `h2 lighting lightmaps` once the
-/// game is gone, then starts it again on the same level.
+/// `lighting.state`'s `rebake`: whether a bake can run beside the game
+/// (`ok`, with this start's `BakeEnv`), whether the restart fallback can
+/// (`restart`), and the bake's state (`rebake_job::Job::json`).
+fn rebake_json(env: bool, offered: bool, job: Value) -> Value {
+    use agent_proto::rebake::{NO_ENV, NOT_OFFERED};
+    let mut v = json!({
+        "ok": env,
+        "why": (!env).then_some(NO_ENV),
+        "restart": { "ok": offered, "why": (!offered).then_some(NOT_OFFERED) },
+    });
+    if let (Some(v), Value::Object(job)) = (v.as_object_mut(), job) {
+        v.extend(job);
+    }
+    v
+}
+
+/// Marks each BSP the running rebake holds on retail lightmaps with
+/// `baking: true` and the reason, whether or not its world has reloaded.
+fn mark_baking(v: &mut Value, holds: impl Fn(&str, u16) -> bool) {
+    let Some(bsps) = v["bsps"].as_array_mut() else { return };
+    for b in bsps {
+        let (Some(map), Some(bsp)) = (b["map"].as_str(), b["bsp"].as_u64()) else { continue };
+        if holds(map, bsp as u16) {
+            b["baking"] = json!(true);
+            b["why"] = json!(crate::rebake_job::BAKING_WHY);
+        }
+    }
+}
+
+/// The BSP the world draws: the one loaded last.
+fn active() -> Option<(String, u16)> {
+    with(|l| l.active.clone())
+}
+
+/// Reloads the active BSP's world as a BSP switch does: the map stays
+/// loaded and the load takes the BSP's bundle again.
+fn reload_active() {
+    render_bridge::native_map_work::reload_bsp();
+}
+
+/// `lighting.rebake` (docs/engine/native-render/lighting/gpu-lightmaps.md,
+/// "Rebake from the game"): plans the bake and starts it beside the game
+/// (`rebake_job`): `h2 lighting lightmaps` in a background child process,
+/// the BSPs it bakes on retail lightmaps until it ends, then the new
+/// bundle swapped in by a world reload. With `restart: true`, the
+/// fallback: the plan is handed to `h2 play` (`agent_proto::rebake`) and
+/// the window closes as `host.quit` does; `h2 play` bakes with the game
+/// gone and starts it again on the same level.
 pub fn rebake(params: Value) -> Result<Value, agent_proto::RpcError> {
     use agent_proto::rebake::{self as handoff, RebakeParams, RebakeReply};
     use agent_proto::{RpcError, code};
@@ -287,6 +359,18 @@ pub fn rebake(params: Value) -> Result<Value, agent_proto::RpcError> {
         serde_json::from_value(params).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
     };
     let plan = with(|l| l.plan(&p)).map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
+    if !p.restart {
+        let Some(env) = handoff::env() else {
+            return Err(RpcError::new(
+                code::UNAVAILABLE,
+                format!("{}: {}", handoff::NO_ENV, plan.commands().join("; ")),
+            ));
+        };
+        let hooks = crate::rebake_job::Hooks { active, reload: reload_active };
+        crate::rebake_job::start(plan.clone(), env, hooks).map_err(|e| RpcError::new(code::BUSY, e))?;
+        let reply = RebakeReply { closing: false, started: true, commands: plan.commands(), map: plan.map, bsps: plan.bsps };
+        return serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()));
+    }
     if !handoff::offered() {
         return Err(RpcError::new(
             code::UNAVAILABLE,
@@ -299,8 +383,51 @@ pub fn rebake(params: Value) -> Result<Value, agent_proto::RpcError> {
         return Err(e);
     }
     logging::info!(target: "native_world", "rebake: closing the game for {}", plan.commands().join("; "));
-    let reply = RebakeReply { closing: true, commands: plan.commands(), map: plan.map, bsps: plan.bsps };
+    let reply = RebakeReply { closing: true, started: false, commands: plan.commands(), map: plan.map, bsps: plan.bsps };
     serde_json::to_value(reply).map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))
+}
+
+/// `lighting.rebake.cancel` (no params): stops the running bake; its BSPs
+/// go back to what they drew before. The answer is `lighting.state`'s
+/// `rebake` with `cancelling: true`; it refuses when no bake runs.
+pub fn rebake_cancel(params: Value) -> Result<Value, agent_proto::RpcError> {
+    use agent_proto::{RpcError, code};
+    if !params.is_null() && !params.as_object().is_some_and(|o| o.is_empty()) {
+        return Err(RpcError::new(code::INVALID_PARAMS, "lighting.rebake.cancel takes no params"));
+    }
+    crate::rebake_job::cancel().map_err(|e| RpcError::new(code::UNAVAILABLE, e))
+}
+
+/// `lighting.reload`'s params: none (the active BSP), or the BSPs a bake
+/// wrote (`bsp` one, `bsps` several).
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct ReloadParams {
+    bsp: Option<u16>,
+    bsps: Option<Vec<u16>>,
+}
+
+impl ReloadParams {
+    /// The BSPs asked for, or `None` for the active one whatever it is.
+    fn asked(&self) -> Option<Vec<u16>> {
+        match (self.bsp, &self.bsps) {
+            (None, None) => None,
+            (b, list) => Some(b.into_iter().chain(list.iter().flatten().copied()).collect()),
+        }
+    }
+}
+
+/// Whether the active BSP's world reloads for `asked` (`None`: always),
+/// and the BSPs asked that take their bundle at their next load instead.
+fn reload_plan(active: Option<u16>, asked: Option<&[u16]>) -> (bool, Vec<u16>) {
+    match asked {
+        None => (true, Vec::new()),
+        Some(asked) => {
+            let reload = active.is_some_and(|a| asked.contains(&a));
+            let later = asked.iter().copied().filter(|b| Some(*b) != active).collect();
+            (reload, later)
+        }
+    }
 }
 
 /// `lighting.reload` (docs/extensions/agent/agent-api.md, "lighting"):
@@ -308,22 +435,37 @@ pub fn rebake(params: Value) -> Result<Value, agent_proto::RpcError> {
 /// game open. The active BSP's world reloads as a BSP switch does
 /// (`native_map_work::reload_bsp`): the map stays loaded and the game
 /// keeps running, and the world's load takes the BSP's state hash again
-/// (the recipe as it is now) and the newest bundle of it. The answer is
+/// (the recipe as it is now) and the newest bundle of it, the live bounce
+/// (`.h2lb`) beside it read again from disk, and a new live-bounce state
+/// whose schedule starts with a burst (`native_world_glue`'s BSP load:
+/// `live_bounce::retire`, then `install_bundle`'s `LiveBounce::new`). With
+/// `bsp` or `bsps`, only when the active BSP is one of them; the others
+/// take their bundle at their next load (`next_load`). The answer is
 /// `lighting.state` as it was when asked, with `reloading`; the BSP's new
 /// record replaces it when its world publishes. The game bakes nothing.
 pub fn reload(params: Value) -> Result<Value, agent_proto::RpcError> {
     use agent_proto::{RpcError, code};
-    if !params.is_null() && !params.as_object().is_some_and(|o| o.is_empty()) {
-        return Err(RpcError::new(code::INVALID_PARAMS, "lighting.reload takes no params"));
-    }
+    let p: ReloadParams = if params.is_null() {
+        ReloadParams::default()
+    } else {
+        serde_json::from_value(params)
+            .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("lighting.reload takes {{bsp?, bsps?}}: {e}")))?
+    };
     let maps: Vec<String> = with(|l| l.bsps.keys().map(|(m, b)| format!("{} BSP {b}", recipe::bare_map(m))).collect());
     if maps.is_empty() {
         return Err(RpcError::new(code::UNAVAILABLE, "no BSP is loaded: start a level first"));
     }
-    render_bridge::native_map_work::reload_bsp();
-    logging::info!(target: "native_world", "lighting.reload: reloading the world of {} for its lightmaps", maps.join(", "));
+    let asked = p.asked();
+    let (reloading, next_load) = reload_plan(active().map(|(_, b)| b), asked.as_deref());
+    if reloading {
+        reload_active();
+        logging::info!(target: "native_world", "lighting.reload: reloading the world of {} for its lightmaps", maps.join(", "));
+    }
     let mut v = state();
-    v["reloading"] = json!(true);
+    v["reloading"] = json!(reloading);
+    if asked.is_some() {
+        v["next_load"] = json!(next_load);
+    }
     Ok(v)
 }
 
@@ -432,7 +574,7 @@ mod tests {
     #[test]
     fn a_reload_is_registered_documented_and_refuses_with_no_bsp() {
         use agent_proto::code;
-        let e = reload(json!({"bsp": 0})).unwrap_err();
+        let e = reload(json!({"now": 0})).unwrap_err();
         assert_eq!(e.code, code::INVALID_PARAMS);
         *LEDGER.lock().unwrap_or_else(|e| e.into_inner()) = None;
         let e = reload(Value::Null).unwrap_err();
@@ -446,7 +588,56 @@ mod tests {
         );
         let doc = include_str!("../../../../docs/extensions/agent/agent-api.md");
         assert!(doc.contains("| `lighting.reload` | act |"), "lighting.reload is in the method table");
-        assert!(doc.contains("`lighting.reload` (act, no params)"), "lighting.reload is described");
+        assert!(doc.contains("`lighting.reload` (act, `{bsp?, bsps?}`)"), "lighting.reload is described");
+    }
+
+    /// No params reloads the active BSP whatever it is (Studio's call);
+    /// `bsp`/`bsps` only when the active one is asked for.
+    #[test]
+    fn a_reload_of_named_bsps_reloads_only_the_active_one() {
+        assert_eq!(reload_plan(Some(1), None), (true, vec![]));
+        assert_eq!(reload_plan(None, None), (true, vec![]));
+        assert_eq!(reload_plan(Some(1), Some(&[1, 2])), (true, vec![2]));
+        assert_eq!(reload_plan(Some(0), Some(&[1, 2])), (false, vec![1, 2]));
+        assert_eq!(reload_plan(None, Some(&[1])), (false, vec![1]));
+        let p: ReloadParams = serde_json::from_value(json!({"bsp": 1, "bsps": [2, 3]})).unwrap();
+        assert_eq!(p.asked(), Some(vec![1, 2, 3]));
+        assert_eq!(ReloadParams::default().asked(), None);
+        let p: ReloadParams = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(p.asked(), None, "an empty object is no params");
+    }
+
+    /// The last BSP loaded is the active one.
+    #[test]
+    fn the_ledger_knows_the_active_bsp() {
+        let mut l = Ledger::default();
+        assert_eq!(l.active, None);
+        l.record(entry("ascension", 0, Source::Bundle, Some("final")));
+        l.record(entry("ascension", 2, Source::Stale, Some("final")));
+        assert_eq!(l.active, Some(("ascension".to_owned(), 2)));
+    }
+
+    /// `lighting.state`'s `rebake`: in-game bake, restart fallback and the
+    /// job's fields side by side; a held BSP says it is baking.
+    #[test]
+    fn the_state_says_the_rebake_and_which_bsps_bake_on_retail() {
+        let v = rebake_json(false, true, json!({"state": "running", "percent": 40}));
+        assert_eq!(v["ok"], false);
+        assert_eq!(v["why"], agent_proto::rebake::NO_ENV);
+        assert_eq!(v["restart"]["ok"], true);
+        assert_eq!((&v["state"], &v["percent"]), (&json!("running"), &json!(40)));
+        let v = rebake_json(true, false, json!({"state": "idle"}));
+        assert_eq!((&v["ok"], &v["why"]), (&json!(true), &Value::Null));
+        assert!(v["restart"]["why"].as_str().unwrap().contains("h2 play"));
+
+        let mut l = Ledger::default();
+        l.record(entry("ascension", 0, Source::Bundle, Some("final")));
+        l.record(entry("ascension", 1, Source::Bundle, Some("final")));
+        let mut v = l.json();
+        mark_baking(&mut v, |m, b| m == "ascension" && b == 1);
+        assert_eq!(v["bsps"][0]["baking"], Value::Null);
+        assert_eq!(v["bsps"][1]["baking"], true);
+        assert_eq!(v["bsps"][1]["why"], crate::rebake_job::BAKING_WHY);
     }
 
     /// The game-side module has no queue, baker or thread: a stale or retail

@@ -23,6 +23,12 @@ struct H3Lights {
     // x: the lights; y: 1 when the cascades and the local shadows are
     // this view's (Lighting Dynamic).
     head: vec4<u32>,
+    // The day (`h3::day::Day::words`): xyz the tag's sun, w 1 when the day
+    // is live (Lighting Dynamic with a live light); the true sun now; the
+    // baked sky light's and the inscatter's tint.
+    day_from: vec4<f32>,
+    day_to: vec4<f32>,
+    day_tint: vec4<f32>,
     lights: array<H3Light>,
 };
 @group(0) @binding(4) var<storage, read> h3_lights: H3Lights;
@@ -72,8 +78,9 @@ fn h3_dynamic_lights(world: vec3<f32>, n: vec3<f32>, geo: vec3<f32>) -> vec3<f32
 }
 
 // The cascades' lit fraction at `world` (the fragment `p`'s), offset along
-// the geometric normal `geo`: `xps_sun_lit` with the world position the
-// pass interpolates instead of one rebuilt from the view's rows.
+// the geometric normal `geo`: `xps_sun_lit`'s soft lookup with the world
+// position the pass interpolates instead of one rebuilt from the view's
+// rows.
 fn h3_cascade_lit(p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>) -> f32 {
     let w = 1.0 / p.w;
     var k = 0;
@@ -87,39 +94,67 @@ fn h3_cascade_lit(p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>) -> f32 {
         unit = geo / nl;
         if (dot(unit, l) < 0.0) { unit = -unit; }
     }
-    let q = vec4<f32>(world + unit * (1.5 * xps_sun.info[k].x), 1.0);
-    let x = dot(xps_sun.cascade[4 * k], q);
-    let y = dot(xps_sun.cascade[4 * k + 1], q);
-    let z = dot(xps_sun.cascade[4 * k + 2], q);
-    let uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
-    if (any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0))) {
-        return 1.0;
-    }
-    return textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv, k, clamp(z - xps_sun.info[k].y, 0.0, 1.0));
+    // The soft shadow of Halo 2's lookup (`xps_sun_cascade`), 1.5 texels
+    // off the surface and at least a texel wide.
+    let lit = xps_sun_cascade(k, world, unit, xps_sun_turn(p.xy), 1.5, 1.0, 0.0);
+    return select(lit, 1.0, lit < 0.0);
 }
 
-// What Dynamic changes in a texel's irradiance on unit `n`
-// (`h3::lights::sun_live`): its dominant light's clamped cosine (as
-// `xps_lightmap_halo3` adds it) times the share of it that is the sun,
-// times the cascades' lit fraction at the live sun's strength, less one.
-// Zero under any other Lighting value.
-fn h3_sun_live(sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f32>, sh3: vec4<f32>, n: vec3<f32>, p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>) -> vec3<f32> {
+// `d` turned by the rotation taking unit `a` to unit `b` (`h3::day::turn`):
+// Rodrigues, `d` itself when `a` is `b`; mirrored through the plane
+// normal to `a` where they are opposite.
+fn h3_turn(d: vec3<f32>, a: vec3<f32>, b: vec3<f32>) -> vec3<f32> {
+    let c = dot(a, b);
+    if (c < -0.9999) {
+        return d - 2.0 * dot(d, a) * a;
+    }
+    let v = cross(a, b);
+    let vd = cross(v, d);
+    return d + vd + cross(v, vd) / (1.0 + c);
+}
+
+// Whether the day is live for this draw (`h3::day`).
+fn h3_day_on() -> bool {
+    return h3_lights.day_from.w > 0.5;
+}
+
+// What Dynamic changes in a texel's irradiance `e_retail` on unit `n`
+// (`h3::lights::sun_live`; with the day on, `h3::day::lit`): its dominant
+// light's clamped cosine (as `xps_lightmap_halo3` adds it) times the share
+// of it that is the tag's sun, taken out and cast again live: turned with
+// the sun (the day's), at the cascades' lit fraction, the light's strength
+// and colour (the sun block's tint words). With the day on the rest of
+// the texel takes the day's tint. Zero under any other Lighting value.
+fn h3_sun_live(e_retail: vec3<f32>, sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f32>, sh3: vec4<f32>, n: vec3<f32>, p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>) -> vec3<f32> {
     if (h3_lights.head.y == 0u || xps_sun.off.w == 0.0) {
         return vec3<f32>(0.0);
     }
+    let day = h3_day_on();
+    let from = select(xps_sun.light.xyz, h3_lights.day_from.xyz, day);
+    let ambient = select(vec3<f32>(1.0), h3_lights.day_tint.rgb, day);
+    // The sky's and the bounce's part, dimmed with the sky.
+    let rest = select(vec3<f32>(0.0), e_retail * (ambient - vec3<f32>(1.0)), day);
     let lum = vec3<f32>(0.212656, 0.715158, 0.0721856);
     let raw = vec3<f32>(-dot(sh3.rgb, lum), -dot(sh1.rgb, lum), dot(sh2.rgb, lum));
     let len2 = dot(raw, raw);
     if (len2 <= 0.0) {
-        return vec3<f32>(0.0);
+        return rest;
     }
     let d = raw * inverseSqrt(len2);
-    let share = smoothstep(H3_SUN_SHARE_LOW, H3_SUN_SHARE_HIGH, dot(d, xps_sun.light.xyz));
+    let share = smoothstep(H3_SUN_SHARE_LOW, H3_SUN_SHARE_HIGH, dot(d, from));
     let cosine = max(0.0, dot(n, d));
-    if (share <= 0.0 || cosine <= 0.0) {
-        return vec3<f32>(0.0);
+    var live_d = d;
+    if (day) {
+        live_d = h3_turn(d, from, xps_sun.light.xyz);
+    }
+    let live_cos = max(0.0, dot(n, live_d));
+    if (share <= 0.0 || (cosine <= 0.0 && live_cos <= 0.0)) {
+        return rest;
     }
     let strength = (1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w);
+    let colour = vec3<f32>(1.0 + xps_sun.info[1].z, 1.0 + xps_sun.info[1].w, 1.0 + xps_sun.info[2].z);
     let lit = h3_cascade_lit(p, world, geo);
-    return (3.14159265 * 0.281) * cosine * share * (lit * strength - 1.0) * vec3<f32>(sh0.w, sh1.w, sh2.w);
+    let k = (3.14159265 * 0.281) * share * vec3<f32>(sh0.w, sh1.w, sh2.w);
+    // The baked sun's part comes out of the sky's dimming: it goes whole.
+    return rest - k * cosine * ambient + k * live_cos * lit * strength * colour;
 }

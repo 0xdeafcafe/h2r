@@ -99,15 +99,32 @@ fn a_dual_role_volume_draws_once() {
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].layer(), LayerId::Volume(VolumeKind::Kill));
     assert_eq!((one[0].target, one[0].family), (Target::Volume(0), Family::Danger));
-    let floor = pack(&one, &Palette::default(), None, |_| State::Rest);
-    assert_eq!((floor.classes(), floor.wires.len()), (1, 4), "only the bottom rectangle");
-    let floor_z = crate::marker_view::game_markers::LIFT;
-    assert!(floor.wires.iter().all(|w| (w.a[2] - floor_z).abs() < 1e-5 && (w.b[2] - floor_z).abs() < 1e-5));
+    // At rest, a quiet zone: twelve thin edges seen through the scene,
+    // faint face rims and the kill hatch; no glyph, no solid face.
+    let rest = pack(&one, &Palette::default(), None, |_| State::Rest);
+    assert_eq!(rest.classes(), 2, "face rims and wires");
+    let edges = |b: &Batches| b.wires.iter().filter(|w| w.is_seen_through()).copied().collect::<Vec<_>>();
+    let quiet = edges(&rest);
+    assert_eq!(quiet.len(), 12, "the box's twelve edges");
+    assert!(quiet.iter().all(|w| w.width() == REST_WIDTH && w.color[3] < REST_LINE));
+    assert!(quiet.iter().any(|w| w.a[2] != w.b[2]), "uprights at rest too");
+    assert!(rest.wires.len() > 12, "and the hatch");
+    assert!(!rest.wires.iter().any(is_fringe));
+    assert!(rest.fills.iter().all(|v| v.alpha <= look::ZONE_FACE_MAX && v.color == look::KILL));
+    assert_eq!(rest.draws(false), 3, "the hidden dashes take one more draw");
     for focused in [State::Hover, State::Selected] {
         let detail = pack(&one, &Palette::default(), None, |_| focused);
-        assert!(detail.wires.iter().any(|w| w.a[2] != w.b[2]), "uprights return");
-        assert!(!detail.fills.is_empty(), "wall faces return");
+        let lit = edges(&detail);
+        assert_eq!(lit.len(), 12);
+        assert!(lit.iter().all(|w| w.width() == HOVER_WIDTH && w.color[3] > quiet[0].color[3]));
+        assert_eq!(detail.wires.iter().filter(|w| is_fringe(w)).count(), 12, "a fringe under each edge");
+        assert!(detail.fills.iter().all(|v| v.alpha <= look::ZONE_FACE_MAX), "faces stay faint");
+        let white = lit.iter().all(|w| w.color == [1.0, 1.0, 1.0, 1.0]);
+        assert_eq!(white, focused == State::Selected, "{focused:?}");
     }
+    // Filtered in: firmer edges than at rest.
+    let filtered = pack(&one, &Palette::default(), None, |_| State::Filtered);
+    assert!(edges(&filtered).iter().all(|w| w.width() == MARKED_WIDTH && w.color[3] > quiet[0].color[3]));
     layers.set(LayerId::Volume(VolumeKind::Kill), false);
     let one = index(all.clone(), &[], &layers);
     assert_eq!(one.len(), 1);
@@ -178,19 +195,29 @@ fn model_bounds_rest_small_and_muted_and_grow_on_hover() {
             assert!(((p[2] - 3.0).abs() - 3.0 * BOUNDS_REST_SCALE).abs() < 1e-4);
         }
     }
+    // Hover: the full extent's corner brackets, lifted family colour.
     let hover = pack(&index, &Palette::default(), None, |_| State::Hover);
-    assert_eq!(hover.wires.len(), 24, "twelve edges and their fringes");
+    assert_eq!(hover.wires.len(), 48, "24 bracket strokes and their fringes");
     let edges: Vec<&Wire> = hover.wires.iter().filter(|w| !is_fringe(w)).collect();
-    assert_eq!(edges.len(), 12);
-    assert!(edges.iter().all(|w| w.width() == HOVER_WIDTH));
-    assert!(edges.iter().all(|w| w.color[..3] == Family::Vehicle.colour()));
+    assert_eq!(edges.len(), 24);
+    assert!(edges.iter().all(|w| w.width() == MARKED_WIDTH));
+    assert!(edges.iter().all(|w| w.color[..3] == lift(Family::Vehicle.colour(), HOVER_LIFT)));
     let longest = edges.iter().map(|w| length(w)).fold(0.0, f32::max);
-    assert!((longest - 6.0).abs() < 1e-4, "scaled by the placement: {longest}");
-    let xs: Vec<f32> = edges.iter().flat_map(|w| [w.a[0], w.b[0]]).collect();
-    assert!(xs.iter().all(|x| (x - 8.0).abs() < 1e-4 || (x - 12.0).abs() < 1e-4), "{xs:?}");
+    assert!((longest - 6.0 * BRACKET).abs() < 1e-4, "a share of the scaled edge: {longest}");
+    // Every stroke starts on a corner of the full, scaled box.
+    for w in &edges {
+        let on_corner = |p: [f32; 4]| ((p[0] - 8.0).abs() < 1e-4 || (p[0] - 12.0).abs() < 1e-4)
+            && (p[2].abs() < 1e-4 || (p[2] - 6.0).abs() < 1e-4);
+        assert!(on_corner(w.a), "{:?}", w.a);
+    }
+    // Selected: white brackets, wider, over a hairline of the whole box.
     let selected = pack_selection(&index, &Palette::default(), None, &[(BlockKind::Vehicles, 4)], None, None);
     assert!(selected.wires.iter().filter(|w| !is_fringe(w)).all(|w| w.color[..3] == marker_view::SELECTED));
-    assert_eq!(selected.wires.iter().filter(|w| is_fringe(w)).count(), 12);
+    assert_eq!(selected.wires.iter().filter(|w| is_fringe(w)).count(), 24);
+    let hairline: Vec<&Wire> = selected.wires.iter().filter(|w| w.width() == REST_WIDTH).collect();
+    assert_eq!(hairline.len(), 12, "the whole box, once");
+    assert!(hairline.iter().all(|w| w.color[3] == SELECTED_OUTLINE_ALPHA));
+    assert_eq!(selected.wires.iter().filter(|w| w.width() == HOVER_WIDTH).count(), 24);
 
     // The Art preset draws no annotations: its boxes go with the markers.
     let mut art = Layers::default();
@@ -336,7 +363,9 @@ fn a_modelled_pad_and_its_box_share_one_placement() {
     let pack_in = |annotations: &[Annotation], s| pack(annotations, &Palette::default(), None, |_| s);
     assert_eq!(pack_in(&modelled, State::Rest), pack_in(&pad, State::Rest));
     for s in [State::Hover, State::Selected] {
-        assert_eq!(pack_in(&modelled, s).wires.len(), pack_in(&pad, s).wires.len() + 24);
+        // Bracket strokes and fringes; selection adds the box's hairline.
+        let extra = if s == State::Selected { 60 } else { 48 };
+        assert_eq!(pack_in(&modelled, s).wires.len(), pack_in(&pad, s).wires.len() + extra);
     }
     layers.set(LayerId::Markers, false);
     // Hide the placement marker and its box together. The spawner's scene
@@ -694,7 +723,30 @@ mod density {
         a.push(flag(0, -300.0, 1));
         let f = rest(&a, &camera(5.0));
         assert_eq!(f.counts, [1, 0, 0]);
-        assert_eq!(f.batches.wires.len(), 4);
+        assert_eq!(f.batches.wires.len(), 12, "the zone's edges; a trigger has no hatch");
         assert_eq!(f.near_alpha(Target::Volume(0)), 1.0);
     }
+}
+
+/// Each corner of a box gets three strokes along its edges, each the
+/// bracket share of its edge, and the share never passes half an edge.
+#[test]
+fn brackets_mark_each_corner_along_its_three_edges() {
+    let m = marker(BlockKind::Scenery, 0, [0.0; 3]);
+    let local = Bounds { min: [0.0; 3], max: [2.0, 4.0, 8.0] };
+    let c = box_corners(&m, &local);
+    let strokes = bracket_edges(&c, 0.25);
+    assert_eq!(strokes.len(), 24);
+    for corner in c {
+        let from: Vec<_> = strokes.iter().filter(|(a, _)| *a == corner).collect();
+        assert_eq!(from.len(), 3, "three strokes leave {corner:?}");
+        let mut lengths: Vec<f32> = from.iter().map(|(a, b)| { let d = sub(*b, *a); crate::geometry::dot(d, d).sqrt() }).collect();
+        lengths.sort_by(f32::total_cmp);
+        assert!(lengths.iter().zip([0.5, 1.0, 2.0]).all(|(l, want)| (l - want).abs() < 1e-5), "{lengths:?}");
+    }
+    let capped = bracket_edges(&c, 0.9);
+    assert!(capped.iter().all(|(a, b)| {
+        let l = { let d = sub(*b, *a); crate::geometry::dot(d, d).sqrt() };
+        [1.0, 2.0, 4.0].iter().any(|h| (l - h).abs() < 1e-5)
+    }), "at most half an edge");
 }

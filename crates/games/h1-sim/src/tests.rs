@@ -2,12 +2,13 @@
 //! data).
 
 use h1_contract::physics::entry::{self, Entry, Kind};
-use h1_contract::physics::{materials, unit, vehicle};
+use h1_contract::physics::{materials, tail, unit, vehicle};
+use sim_objects::steps::{Marker, StepEvent};
 use sim_tags::{Fault, TagBytes, TagLoc};
 
 use crate::lookup::LookupError;
 use crate::physics::Pose;
-use crate::state::{BipedState, Body, H1Object, PointState, VehicleState};
+use crate::state::{BipedState, Body, H1Object, Kept, PointState, VehicleState};
 use crate::store::Missing;
 use crate::vehicle::{Input, Outcome};
 use crate::world::Plane;
@@ -31,7 +32,7 @@ impl Tags {
     /// after it, the root's data fields naming them.
     fn entry(&mut self, datum: u32, address: u32, e: &Entry) {
         let mut root = e.root();
-        let parts = [&e.phys, &e.words, &e.unit, &e.materials, &e.nodes];
+        let parts = [&e.phys, &e.words, &e.unit, &e.materials, &e.nodes, &e.player, &e.tail];
         for (i, (at, p)) in entry::PARTS.iter().zip(parts).enumerate() {
             let a = address + 0x1_0000 * (i as u32 + 1);
             root[at + 4..at + 8].copy_from_slice(&a.to_le_bytes());
@@ -61,7 +62,7 @@ impl TagBytes for Tags {
 }
 
 /// A vehicle entry of type `kind` with no `phys` (no mass points), every
-/// other part zero but the type word.
+/// other part zero but the type word (the tail names nothing).
 fn vehicle_entry(kind: u16) -> Entry {
     let mut words = vec![0u8; vehicle::LEN];
     words[vehicle::TYPE..vehicle::TYPE + 2].copy_from_slice(&kind.to_le_bytes());
@@ -72,6 +73,8 @@ fn vehicle_entry(kind: u16) -> Entry {
         unit: vec![0u8; unit::LEN],
         materials: vec![0u8; materials::TYPES * materials::WORDS_LEN],
         nodes: Vec::new(),
+        player: Vec::new(),
+        tail: vec![0u8; tail::HEAD_LEN],
     }
 }
 
@@ -89,13 +92,32 @@ fn definition(entry: Option<u32>) -> Vec<u8> {
 const ENTRY: u32 = 0xe100_0007;
 const VEHI: u32 = 0xe200_0008;
 const HALO2: u32 = 0xe300_0009;
+const BIPD_ENTRY: u32 = 0xe400_000a;
+const BIPD: u32 = 0xe500_000b;
 
 fn tags() -> Tags {
     let mut t = Tags::default();
     t.entry(ENTRY, 0x10_0000, &vehicle_entry(1));
     t.tag(VEHI, *b"vehi", 0x20_0000, definition(Some(ENTRY)));
     t.tag(HALO2, *b"vehi", 0x30_0000, definition(None));
+    t.entry(BIPD_ENTRY, 0x40_0000, &biped_entry());
+    t.tag(BIPD, *b"bipd", 0x50_0000, definition(Some(BIPD_ENTRY)));
     t
+}
+
+/// A biped entry: every word zero, no contact points, and no `player`
+/// part (an entry written before the converter kept it).
+fn biped_entry() -> Entry {
+    Entry {
+        kind: Kind::Biped,
+        phys: Vec::new(),
+        words: vec![0u8; h1_contract::physics::biped::ROOT_LEN],
+        unit: vec![0u8; unit::LEN],
+        materials: vec![0u8; materials::TYPES * materials::WORDS_LEN],
+        nodes: Vec::new(),
+        player: Vec::new(),
+        tail: Vec::new(),
+    }
 }
 
 fn loc(t: &Tags, datum: u32) -> TagLoc {
@@ -140,21 +162,21 @@ fn a_marked_definition_reads_its_entry_and_starts_at_rest() {
 fn a_mark_whose_entry_does_not_resolve_is_a_named_error() {
     let mut t = tags();
     // A mark naming a datum with no tag.
-    t.tag(0xe400_000a, *b"vehi", 0x40_0000, definition(Some(0xe500_0042)));
+    t.tag(0xe400_001a, *b"vehi", 0x80_0000, definition(Some(0xe500_0042)));
     let mut s = H1Store::new();
-    assert_eq!(s.create(&t, 1, loc(&t, 0xe400_000a)), Err(LookupError::NoTag { datum: 0xe500_0042 }));
+    assert_eq!(s.create(&t, 1, loc(&t, 0xe400_001a)), Err(LookupError::NoTag { datum: 0xe500_0042 }));
     // A mark naming a tag of another group.
-    t.tag(0xe600_000b, *b"vehi", 0x50_0000, definition(Some(HALO2)));
+    t.tag(0xe600_001b, *b"vehi", 0x90_0000, definition(Some(HALO2)));
     assert_eq!(
-        s.create(&t, 2, loc(&t, 0xe600_000b)),
+        s.create(&t, 2, loc(&t, 0xe600_001b)),
         Err(LookupError::NotAnEntry { datum: HALO2, group: *b"vehi" })
     );
     // A mark naming an entry the converter would have refused.
-    t.entry(0xe700_000c, 0x60_0000, &vehicle_entry(9));
-    t.tag(0xe800_000d, *b"vehi", 0x70_0000, definition(Some(0xe700_000c)));
+    t.entry(0xe700_001c, 0xa0_0000, &vehicle_entry(9));
+    t.tag(0xe800_001d, *b"vehi", 0xb0_0000, definition(Some(0xe700_001c)));
     assert!(matches!(
-        s.create(&t, 3, loc(&t, 0xe800_000d)),
-        Err(LookupError::Entry { datum: 0xe700_000c, why: h1_contract::physics::Error::UnknownType { word: 9 } })
+        s.create(&t, 3, loc(&t, 0xe800_001d)),
+        Err(LookupError::Entry { datum: 0xe700_001c, why: h1_contract::physics::Error::UnknownType { word: 9 } })
     ));
     assert!(s.objects().next().is_none());
 }
@@ -179,17 +201,16 @@ fn a_vehicle(handle: u32) -> H1Object {
             turn: 0.5,
             flags: 0x19,
             rest_ticks: -3,
-            tail_ticks: 255,
+            air_ticks: 255,
             flip_kind: 3,
             flip_ticks: 29,
-            spare: 7,
+            ground_ticks: 7,
             travel: [0.25, -0.0, 0.5],
             hover: 0.375,
-            flight: -0.5,
-            points: vec![
-                PointState::REST,
-                PointState { flags: 0x8001, depth: 0.03125, material: 31, spin: 6.5 },
-            ],
+            flight: -0.625,
+            suspension: [0, 1, 0x7f, 0x80, 0xfe, 0xff, 3, 9],
+            seed: 0x8000_0001,
+            points: vec![PointState::REST, PointState { flags: 0x8001, depth: 0.03125, material: 31 }],
         }),
     }
 }
@@ -212,8 +233,33 @@ fn a_biped(handle: u32) -> H1Object {
             action: 1,
             bank: -0.25,
             normal: [0.0, 0.6, 0.8],
+            kept: Kept {
+                action_ticks: [2, 9],
+                probe_time: 77,
+                settle_ticks: 3,
+                melee: [4, 5],
+                ragdoll: [1, 6],
+                ride_ticks: -3,
+                ride_unit: 0x0008_0001,
+                ground_object: 0x0009_0002,
+                last_position: [1.5, -2.0, 0.25],
+                ground_d: 0.75,
+                riding: u32::MAX,
+                bump_object: 0x000a_0003,
+                bump_ticks: 4,
+            },
         }),
     }
+}
+
+#[test]
+fn the_kept_words_go_into_the_frame_and_come_back_whole() {
+    let Body::Biped(state) = a_biped(1).body else { panic!("a biped") };
+    let mut frame = crate::biped::Frame::default();
+    state.kept.load(&mut frame);
+    assert_eq!((frame.ride_ticks, frame.bump_object, frame.last_position), (-3, 0x000a_0003, [1.5, -2.0, 0.25]));
+    assert_eq!(Kept::keep(&frame), state.kept);
+    assert_eq!(Kept::default(), Kept::keep(&crate::biped::Frame::default()));
 }
 
 #[test]
@@ -222,6 +268,7 @@ fn a_save_restores_byte_equal_and_into_the_same_objects() {
     for o in [a_vehicle(0x0003_0001), a_biped(0x0004_0002)] {
         s.objects.insert(o.handle, o);
     }
+    s.seed = 0x3c6e_f35f;
     let mut world = sim_world::World::new(7);
     world.attach(Box::new(s)).unwrap();
     let saved = world.save();
@@ -233,6 +280,7 @@ fn a_save_restores_byte_equal_and_into_the_same_objects() {
     let h1 = back.get::<H1Store>();
     assert_eq!(h1.get(0x0003_0001), Some(&a_vehicle(0x0003_0001)));
     assert_eq!(h1.get(0x0004_0002), Some(&a_biped(0x0004_0002)));
+    assert_eq!(h1.seed, 0x3c6e_f35f);
     // The entries are derived: a restored store steps nothing until its
     // objects' entries are read again.
     assert_eq!(back.get_mut::<H1Store>().step(0x0003_0001, &Input::default(), &mut Plane::ground(0.0)), None);
@@ -281,8 +329,9 @@ fn an_object_the_step_meets_first_is_filled_from_its_entry() {
     assert_eq!(s.get(0x0009_0001).unwrap().flags, 0x20);
 }
 
-/// A host over the invented tags: its store, the body it reads and the
-/// body and gaps the step hands it, and the structure it lends, if any.
+/// A host over the invented tags: its store, the body it reads, the body,
+/// gaps and events the step hands it, the markers it answers and the
+/// structure it lends, if any.
 struct Host {
     store: Option<H1Store>,
     tags: Tags,
@@ -290,7 +339,11 @@ struct Host {
     body: sim_objects::steps::Body,
     placed: Option<sim_objects::steps::Body>,
     gaps: Vec<&'static str>,
+    events: Vec<(u32, StepEvent)>,
+    markers: Vec<String>,
     structure: Option<Lent>,
+    motion: Option<sim_objects::steps::Motion>,
+    moved: Option<sim_objects::steps::Motion>,
 }
 
 /// A structure a host lends: a BSP with no records in a made-up image,
@@ -344,7 +397,11 @@ impl Host {
             },
             placed: None,
             gaps: Vec::new(),
+            events: Vec::new(),
+            markers: Vec::new(),
             structure: None,
+            motion: None,
+            moved: None,
         }
     }
 }
@@ -357,9 +414,11 @@ impl sim_objects::steps::StepHost for Host {
         self.store.as_mut().map(|s| s as &mut dyn sim_world::Store)
     }
     fn motion(&mut self, _: u32) -> Option<sim_objects::steps::Motion> {
-        None
+        self.motion
     }
-    fn set_motion(&mut self, _: u32, _: &sim_objects::steps::Motion) {}
+    fn set_motion(&mut self, _: u32, m: &sim_objects::steps::Motion) {
+        self.moved = Some(*m);
+    }
     fn biped(&mut self, _: u32) -> Option<std::sync::Arc<sim_tags::generated::Bipd>> {
         None
     }
@@ -385,6 +444,13 @@ impl sim_objects::steps::StepHost for Host {
     }
     fn note_gap(&mut self, why: &'static str) {
         self.gaps.push(why);
+    }
+    fn event(&mut self, object: u32, event: &StepEvent) {
+        self.events.push((object, event.clone()));
+    }
+    fn markers(&mut self, _: u32, name: &str) -> Option<Vec<Marker>> {
+        self.markers.push(name.to_owned());
+        Some(Vec::new())
     }
 }
 
@@ -413,9 +479,30 @@ fn the_seam_reads_a_vehicle_it_meets_first_into_the_hosts_store() {
     assert_eq!(step.step(Kind::Vehicle, 0x000b_0001, &mut host), Step::Unported(crate::seam::NO_ENTRY));
     assert!(host.store.as_ref().unwrap().objects().next().is_none());
 
-    // A biped is its slices' gap.
+    // A biped reads the host's motion first: a host with none stops there,
+    // its state back in the store.
     let mut host = Host::new(VEHI);
-    assert_eq!(step.step(Kind::Biped, 0x000c_0001, &mut host), Step::Unported(crate::biped::NO_FRAME));
+    assert_eq!(step.step(Kind::Biped, 0x000c_0001, &mut host), Step::Unported(crate::seam::NO_MOTION));
+    assert!(host.store.as_ref().unwrap().get(0x000c_0001).is_some());
+    // Halo 1's biped turns itself; its vehicles do not take the host's facing.
+    assert!(step.owns_facing(Kind::Biped) && !step.owns_facing(Kind::Vehicle));
+}
+
+#[test]
+fn a_players_biped_whose_entry_holds_no_player_information_is_its_gap() {
+    use sim_objects::movement::Kind;
+    use sim_objects::steps::{Motion, MovementStep, Step};
+    let step = crate::seam::Halo1Movement;
+    let mut host = Host::new(BIPD);
+    host.motion = Some(Motion { position: [0.0, 0.0, 1.0], player: true, ..Motion::default() });
+    // No structure lent: the step stops there, the biped back in the store.
+    assert_eq!(step.step(Kind::Biped, 0x000f_0001, &mut host), Step::Unported(crate::seam::NO_STRUCTURE));
+    let o = host.store.as_ref().unwrap().get(0x000f_0001).expect("the store holds the biped");
+    assert_eq!(o.entry, BIPD_ENTRY);
+    // With the structure, a player's biped needs the matg's player words.
+    host.structure = Some(lent(&[Some("hard_terrain_stone")], 0));
+    assert_eq!(step.step(Kind::Biped, 0x000f_0001, &mut host), Step::Unported(crate::host::NO_PLAYER_INFORMATION));
+    assert!(host.moved.is_none(), "a step that did not run writes nothing back");
 }
 
 #[test]
@@ -426,19 +513,22 @@ fn a_turret_tick_takes_the_hosts_body_and_hands_it_back() {
     let mut o = H1Object::at_rest(0x000d_0001, 0xe900_0010, &read);
     let head = Host::new(VEHI).body;
     let control = sim_objects::steps::Control::default();
-    let (outcome, placed) = crate::seam::tick(&mut o, &read, &head, &control, &mut Plane::ground(0.0));
-    // No `phys`: the physics does not run; the end's animation is a gap,
-    // and so is the blur change (a blur speed of 0 is reached at rest).
-    let gaps = vec![crate::vehicle::gap::ANIMATION, crate::vehicle::gap::BLUR];
-    let tail = crate::vehicle::Tail { gaps, physics: false };
+    let (outcome, placed) = crate::seam::tick(&mut o, &read, &head, &control, &[], &[], &mut Plane::ground(0.0));
+    // No `phys`: the physics does not run; no graph, no animation; the
+    // blur turns on (a blur speed of 0 is reached at rest).
+    let tail = crate::vehicle::Tail { events: vec![StepEvent::Blur { on: true }], physics: false };
     assert_eq!(outcome, Outcome::Ran(tail));
+    // The outputs are published: the export's sources are all 0, so the
+    // inputs start at 0; the blur bit is set.
+    let out = crate::outputs::read(0x000d_0001).expect("a tick publishes");
+    assert_eq!((out.inputs, out.suspension, out.blur), ([0.0; 4], [0; 8], true));
     assert_eq!(o.pose.unwrap().position, head.position);
     let placed = placed.expect("a vehicle on no parent is placed");
     assert_eq!((placed.position, placed.velocity, placed.angular), (head.position, [0.0; 3], [0.0; 3]));
 
     // An attached vehicle is its parent's to place.
     let attached = sim_objects::steps::Body { attached: true, ..head };
-    let (_, placed) = crate::seam::tick(&mut o, &read, &attached, &control, &mut Plane::ground(0.0));
+    let (_, placed) = crate::seam::tick(&mut o, &read, &attached, &control, &[], &[], &mut Plane::ground(0.0));
     assert!(placed.is_none());
 }
 
@@ -453,6 +543,10 @@ fn a_lent_structure_carries_the_step_past_the_structure_gap() {
     // (slice 9), not stopping at the structure's gap.
     assert_ne!(step.step(Kind::Vehicle, 0x000e_0001, &mut host), Step::Unported(crate::seam::NO_STRUCTURE));
     assert!(host.store.as_ref().unwrap().get(0x000e_0001).is_some(), "the state went back to the store");
+    // The tick's events reach the host; a definition naming no thruster
+    // effect asks for no markers.
+    assert_eq!(host.events, vec![(0x000e_0001, StepEvent::Blur { on: true })]);
+    assert!(host.markers.is_empty());
 }
 
 #[test]

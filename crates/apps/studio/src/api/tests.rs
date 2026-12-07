@@ -1727,6 +1727,11 @@ fn every_method_in_methods_has_a_test() {
                         | m::GAME_PREVIEW
                         | m::GAME_AUDIO
                         | m::GAME_RESULT
+                        // Live tag edits go to a paired game (api/tune/tests.rs pairs one).
+                        | m::TUNE_PLAN
+                        | m::TUNE_APPLY
+                        | m::TUNE_KEEP
+                        | m::TUNE_DROP
                         // The stage's Game and Diff ask a preview of the game.
                         | m::BENCH_STAGE
                         // No game, so no picture to save.
@@ -1767,6 +1772,7 @@ fn every_method_in_methods_has_a_test() {
                         // So does a Light lens dial, and a save reads the game's layer.
                         | m::LIGHT_SET
                         | m::CLOUDS_SAVE
+                        | m::SKY_LIGHT_SAVE
                         // A term view and a light pick or index go to a game
                         // (api/tests/light_tools_tests.rs).
                         | m::LIGHT_VIEW

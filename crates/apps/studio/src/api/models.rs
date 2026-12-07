@@ -147,7 +147,7 @@ fn methods() -> Vec<MethodDef> {
                     m::MODEL_RENDER,
                     "Draw an object or standalone render model offscreen with the viewport's renderer to a PNG (default: the cache directory's studio/model/; never into a Git checkout). `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
                     with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
-                    r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked}]","camera":"object","notes":"[string]"}"#,
+                    r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","camera":"object","notes":"[string]"}"#,
                     r#"{"tag":"pogo_unsc","map":"court","view":"ground","size":[64,48],"out":"$OUT/model.png"}"#,
                 ),
                 def(
@@ -524,13 +524,25 @@ impl Models {
             });
         }
         let ctx = &self.open().ctx;
+        let pieces: Vec<_> = scene
+            .pieces
+            .iter()
+            .enumerate()
+            .map(|(i, (pc, _))| {
+                let mut row = piece_json(ctx, pc);
+                if let Some(nodes) = scene.pose.as_ref().and_then(|p| p.get(i)) {
+                    row["deformation"] = fp_pose::deformation(pc, nodes);
+                }
+                row
+            })
+            .collect();
         Ok(json!({
             "path": out.display().to_string(),
             "width": texture.width(),
             "height": texture.height(),
             "view": view,
             "covered": covered,
-            "pieces": scene.pieces.iter().map(|(pc, _)| piece_json(ctx, pc)).collect::<Vec<_>>(),
+            "pieces": pieces,
             "camera": camera_json(&scene.camera),
             "notes": notes,
         }))
@@ -861,7 +873,7 @@ impl Open {
                     })?;
                     let frame = p.opt_usize("frame")?.unwrap_or(0);
                     pose = Some(
-                        first_person::sample(ctx, &mut files, graph, animation, frame, &pieces)
+                        fp_pose::sample(ctx, &mut files, graph, animation, frame, &pieces)
                             .map_err(|why| reason(code::REFUSED, "first_person_pose_fails", why))?,
                     );
                     notes.push(format!("{animation} frame {frame}"));
@@ -1391,18 +1403,32 @@ mod checks {
         if is_mode(ctx, object) {
             match preview::render_model(map, files, object) {
                 Err(e) => out.push(Finding::new("model_fails", "error", e).on(ctx, object)),
-                Ok(piece) if !piece.untextured.is_empty() => out.push(
-                    Finding::new(
-                        "untextured",
-                        "warning",
-                        format!(
-                            "materials {:?} have no decodable base map",
-                            piece.untextured
-                        ),
-                    )
-                    .on(ctx, object),
-                ),
-                Ok(_) => {}
+                Ok(piece) => {
+                    let bad_nodes = piece.model.model.stats.bad_nodes;
+                    if bad_nodes > 0 {
+                        out.push(
+                            Finding::new(
+                                "skin_nodes",
+                                "error",
+                                format!("{bad_nodes} invalid skin node indices"),
+                            )
+                            .on(ctx, object),
+                        );
+                    }
+                    if !piece.untextured.is_empty() {
+                        out.push(
+                            Finding::new(
+                                "untextured",
+                                "warning",
+                                format!(
+                                    "materials {:?} have no decodable base map",
+                                    piece.untextured
+                                ),
+                            )
+                            .on(ctx, object),
+                        );
+                    }
+                }
             }
             return out;
         }
@@ -1791,7 +1817,7 @@ mod checks {
     }
 }
 
-mod first_person;
+mod fp_pose;
 mod grip;
 mod hold;
 #[cfg(test)]

@@ -1076,6 +1076,7 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 | `painted_listed` | the `shad` tag names of the sky's painted cloud layers the item crossfades with (its `painted_clouds`; [clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)) |
 | `painted.crossfading` | whether the sky faded a listed layer in the last frame it drew (`sky_clouds::fading`), when `painted.drawn_volumetric` (the last frame drew the clouds) and `painted.crossfade` (the `clouds.crossfade` toggle, [agent-api-edit.md](agent-api-edit.md#cloud-toggles)) |
 | `painted.band_deg` | the blend band in degrees of elevation, `[low, high]`: the painted layer alone below, the volume alone above |
+| `sky_light` | the map's sky light and atmosphere item ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "The `sky-light` item"): `map`, `generation`, `in_force` (`native_render::atmosphere::in_force`: the loaded item with the session's dials over it, never `null`: the defaults when no item takes the map), `yaml`, `overrides` (the `sky.*`, `atmo.*` and `fog.aerial` params set this session, by `render.param` name), `source` (`package` or `none`), `path`, `problems` and `package`. Studio's Save to map reads it |
 | `overrides` | the `clouds.*` fields `render.param` set over the loaded layer, by field name ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live") |
 | `source` | `package` (a `content/sky` item names the map), `level` (the store level's `clouds.yaml`) or `none` |
 | `path` | the file the layer was read from |

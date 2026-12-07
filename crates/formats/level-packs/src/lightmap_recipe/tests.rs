@@ -146,10 +146,13 @@ fn a_patched_sky_changes_the_hash_and_the_tier_does_not() {
 #[test]
 fn tiers_rank_and_take_their_density() {
     assert!(Tier::rank("final") > Tier::rank("standard"));
-    assert!(Tier::rank("standard") > Tier::rank("draft"));
+    assert!(Tier::rank("standard") > Tier::rank("preview"));
+    assert!(Tier::rank("preview") > Tier::rank("draft"));
+    assert_eq!(Tier::parse("preview"), Some(Tier::Preview));
     assert_eq!(Tier::rank("import"), 0);
     let r = Recipe { density: 4, ..Recipe::default() };
     assert_eq!((Tier::Standard.density(&r), Tier::Final.density(&r)), (1, 4));
+    assert_eq!(Tier::Preview.density(&r), 1);
 }
 
 #[test]

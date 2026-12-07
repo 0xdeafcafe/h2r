@@ -211,6 +211,8 @@ pub mod method {
     pub const CLOUDS_SET: &str = "clouds.set";
     // The tuned cloud layer written into the map's `content/sky` item.
     pub const CLOUDS_SAVE: &str = "clouds.save";
+    // The tuned sky light and atmosphere written into the map's `sky-light` item.
+    pub const SKY_LIGHT_SAVE: &str = "sky_light.save";
     // The Light lens's dials (api/world.rs; docs/apps/studio/light-lens.md): every
     // `render.param` of the paired game, grouped, read and set live.
     pub const LIGHT_PARAMS: &str = "light.params";
@@ -530,6 +532,13 @@ pub mod method {
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
     pub const GAME_PLACEMENT: &str = "game.placement";
+    // Typed tag edits sent to the paired game with its refresh, waited on
+    // (docs/apps/studio/agent-api/agent-api-live.md; api/tune.rs). `tune`,
+    // since the game owns `edit.*` and `live.*`.
+    pub const TUNE_PLAN: &str = "tune.plan";
+    pub const TUNE_APPLY: &str = "tune.apply";
+    pub const TUNE_KEEP: &str = "tune.keep";
+    pub const TUNE_DROP: &str = "tune.drop";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";

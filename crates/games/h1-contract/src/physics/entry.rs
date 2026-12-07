@@ -15,6 +15,8 @@
 //! | `+0x14` data | `unit` |
 //! | `+0x1c` data | `materials` |
 //! | `+0x24` data | `nodes` |
+//! | `+0x2c` data | `player` (empty when the `matg` holds no player information) |
+//! | `+0x34` data | `tail` (empty for a biped) |
 //!
 //! The converted object names its entry in the spare word pair at
 //! `obje +0xa4` ([`MARK_AT`]): the four characters `H1MV`, then the entry's
@@ -25,7 +27,7 @@
 
 use map::build::Block;
 
-use super::{Error, Result, biped, materials, nodes, phys, unit, vehicle};
+use super::{Error, Result, biped, materials, nodes, phys, player, tail, unit, vehicle};
 
 /// The entry's group.
 pub const GROUP: [u8; 4] = *b"h1mv";
@@ -37,15 +39,15 @@ pub const MARK_AT: usize = 0xa4;
 pub const ID_AT: usize = 0xa8;
 
 /// The root's layout version.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 3;
 /// Root bytes.
-pub const ROOT_LEN: usize = 0x2c;
+pub const ROOT_LEN: usize = 0x3c;
 /// `u16`: [`Kind`].
 pub const KIND: usize = 0x00;
 /// `u16`: [`VERSION`].
 pub const VERSION_AT: usize = 0x02;
-/// The five data fields, in part order.
-pub const PARTS: [usize; 5] = [0x04, 0x0c, 0x14, 0x1c, 0x24];
+/// The seven data fields, in part order.
+pub const PARTS: [usize; 7] = [0x04, 0x0c, 0x14, 0x1c, 0x24, 0x2c, 0x34];
 /// Bytes of a data field.
 pub const DATA_LEN: usize = 8;
 
@@ -67,7 +69,7 @@ impl Kind {
     }
 }
 
-/// An `h1mv` entry: its kind and its five parts' bytes.
+/// An `h1mv` entry: its kind and its seven parts' bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub kind: Kind,
@@ -77,6 +79,10 @@ pub struct Entry {
     pub unit: Vec<u8>,
     pub materials: Vec<u8>,
     pub nodes: Vec<u8>,
+    /// The `matg` player information's head ([`player`]); empty for none.
+    pub player: Vec<u8>,
+    /// The `tail` part for a vehicle; empty for a biped.
+    pub tail: Vec<u8>,
 }
 
 /// An entry's parts, read.
@@ -88,6 +94,10 @@ pub struct Read {
     pub unit: unit::Unit,
     pub materials: Vec<materials::Terrain>,
     pub nodes: Vec<String>,
+    pub player: Option<player::Player>,
+    /// A vehicle's `tail` part; a biped's is empty and reads as the
+    /// default (nothing named, no suspension).
+    pub tail: tail::TailWords,
 }
 
 impl Entry {
@@ -101,6 +111,11 @@ impl Entry {
         // A vehicle with no `phys` is one Halo 1 runs no physics for: the
         // vehicle update `0x39450` tests `vehi +0x8c` against none first.
         let phys = (!self.phys.is_empty()).then(|| phys::Phys::read(&self.phys)).transpose()?;
+        let tail = match self.kind {
+            Kind::Vehicle => tail::TailWords::read(&self.tail)?,
+            Kind::Biped if self.tail.is_empty() => tail::TailWords::default(),
+            Kind::Biped => return Err(Error::Entry("a biped entry with a tail part")),
+        };
         Ok(Read {
             phys,
             vehicle,
@@ -108,11 +123,13 @@ impl Entry {
             unit: unit::Unit::read(&self.unit)?,
             materials: materials::read(&self.materials)?,
             nodes: nodes::read(&self.nodes)?,
+            player: player::read(&self.player)?,
+            tail,
         })
     }
 
-    fn parts(&self) -> [&[u8]; 5] {
-        [&self.phys, &self.words, &self.unit, &self.materials, &self.nodes]
+    fn parts(&self) -> [&[u8]; 7] {
+        [&self.phys, &self.words, &self.unit, &self.materials, &self.nodes, &self.player, &self.tail]
     }
 
     /// The root's bytes: kind, version, and each data field's length (its
@@ -162,7 +179,7 @@ impl Entry {
                 _ => Err(Error::Entry("a part's data does not resolve")),
             }
         });
-        let mut next = || parts.next().expect("five parts");
+        let mut next = || parts.next().expect("seven parts");
         Ok(Entry {
             kind,
             phys: next()?,
@@ -170,6 +187,8 @@ impl Entry {
             unit: next()?,
             materials: next()?,
             nodes: next()?,
+            player: next()?,
+            tail: next()?,
         })
     }
 }
@@ -185,6 +204,9 @@ pub struct Sources<'a> {
     pub model: Option<&'a [u8]>,
     /// The map's globals (`matg`).
     pub matg: &'a [u8],
+    /// The animation graph a vehicle names (`obje +0x38`, an `antr`), if
+    /// it names one.
+    pub graph: Option<&'a [u8]>,
 }
 
 /// The entry for a Halo 1 object, every part checked ([`Entry::read`]).
@@ -200,6 +222,11 @@ pub fn from_halo1(kind: Kind, s: &Sources<'_>, resolve: &super::Resolve<'_>) -> 
         unit: unit::part(s.object)?,
         materials: materials::part(s.matg, resolve)?,
         nodes: s.model.map(|m| nodes::part(m, resolve)).transpose()?.unwrap_or_default(),
+        player: player::part(s.matg, resolve)?,
+        tail: match kind {
+            Kind::Vehicle => tail::part(s.object, s.graph, s.matg, resolve)?,
+            Kind::Biped => Vec::new(),
+        },
     };
     e.read()?;
     Ok(e)

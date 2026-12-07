@@ -129,6 +129,10 @@ impl Port {
             control: &control,
             records: &mut records,
             world: &mut self.world,
+            markers: &[],
+            jet_markers: &[],
+            tail: &h1_contract::physics::tail::TailWords::default(),
+            events: &mut Vec::new(),
         };
         let owned = (self.routine)(&mut pieces).unwrap_or_else(|e| panic!("the port's type control: {e}"));
         self.flags = (self.flags & !object_flag::MASK) | owned;

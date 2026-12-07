@@ -48,8 +48,9 @@ pub const MAX_LIGHTS: usize = 64;
 /// comparison sampler.
 pub const BINDINGS: [u32; 8] = [4, 5, 6, 7, 8, 9, 10, 11];
 
-/// The light list's header bytes: `(count, live, 0, 0)`.
-const HEAD_BYTES: u64 = 16;
+/// The light list's header bytes: `(count, live, 0, 0)` and the day's
+/// three words ([`crate::day::Day::words`]).
+const HEAD_BYTES: u64 = 64;
 /// The light list buffer's bytes: the header and [`MAX_LIGHTS`] records.
 pub const H3_LIGHTS: u64 = HEAD_BYTES + (MAX_LIGHTS * std::mem::size_of::<GpuLight>()) as u64;
 
@@ -245,10 +246,10 @@ pub fn of_scene(light: &frame_scene::Light) -> Result<Light, Refusal> {
 }
 
 /// The light list's bytes: the header (`count`, `live`: 1 when the
-/// cascades and the local shadows are this view's) and the records, the
-/// lights nearest `eye` first, each with its local shadow record when
-/// `slots` places it.
-pub fn bytes(lights: &[Light], eye: [f32; 3], slots: Option<&HashMap<u32, u32>>, live: bool) -> Vec<u8> {
+/// cascades and the local shadows are this view's, then `day`'s words,
+/// [`crate::day::Day::words`]) and the records, the lights nearest `eye`
+/// first, each with its local shadow record when `slots` places it.
+pub fn bytes(lights: &[Light], eye: [f32; 3], slots: Option<&HashMap<u32, u32>>, live: bool, day: Option<crate::day::Day>) -> Vec<u8> {
     let mut order: Vec<&Light> = lights.iter().collect();
     let reach = |l: &Light| {
         let d = sub(l.position, eye);
@@ -262,6 +263,7 @@ pub fn bytes(lights: &[Light], eye: [f32; 3], slots: Option<&HashMap<u32, u32>>,
     let head = [order.len() as u32, u32::from(live), 0, 0];
     let mut out = Vec::with_capacity(H3_LIGHTS as usize);
     out.extend_from_slice(bytemuck::bytes_of(&head));
+    out.extend_from_slice(bytemuck::cast_slice(&crate::day::Day::words(day)));
     for l in order {
         let slot = if live { slots.and_then(|s| s.get(&l.handle).copied()) } else { None };
         out.extend_from_slice(bytemuck::bytes_of(&l.gpu(slot)));
@@ -407,8 +409,12 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 8] {
     };
     let compare = wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison);
     let [lights, block, map, cmp, local_lights, faces, local_map, local_cmp] = BINDINGS;
+    // The list's header carries the day, which the vertex stage's
+    // atmosphere reads (`h3_scatter`).
+    let mut list = entry(lights, storage);
+    list.visibility = wgpu::ShaderStages::VERTEX_FRAGMENT;
     [
-        entry(lights, storage),
+        list,
         entry(block, wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None }),
         entry(map, depth),
         entry(cmp, compare),

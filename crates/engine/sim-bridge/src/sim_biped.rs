@@ -31,7 +31,7 @@
 //! | `bfa40` | `eax` object, stack: 0 | |
 //! | `ba1d0` | `eax` object, `ecx` `&frame`, stack: 0 | the frame |
 //! | `1cbfd0` | `ebx` `&out`, stack: manager, clip, seconds, speed, 1 | the out vector |
-//! | `e4d90` | `edx` 2, stack: object, kind, float | |  (a kernel, [`sim_objects::biped::impact`]; its `188180` too)
+//! | `e4d90` | `edx` 2 (a registered step's contact point for its contact effect), stack: object, kind, float | |  (a kernel, [`sim_objects::biped::impact`]; its `188180` too)
 //! | the marker transforms | `eax` body, `ebx` `&buffer`, `cl` 0, `esi` matrices, stack: object, name, 1 | `ax`; the buffer |
 //! | `cba50` | `eax` object, stack: `&aim`, 0 | the aim |
 //! | `25aad0` | `eax` actor, `edx` actors' data, `ecx` `&rate`, stack: `&rate` | the rate |
@@ -64,6 +64,7 @@
 //! | `1d0870` | `eax` index, `ecx` component record, `edi` `&out` | the out words |
 //! | `e3380` | stack: object | |
 //! | `e3700` | `eax` object | |
+//! | `b8540` | stack: object (a registered step's removal) | |
 //! | `30bf0` | `eax` `&vector` | the vector, `xmm0` its length |
 //! | `e01d0` | stack: object, `&record` | `al` |
 //! | `dc5c0` | stack: object, `&out` | the out block |
@@ -159,6 +160,20 @@ const POST_STATE: u32 = 0x0011_3e40;
 const ENTITY_EVENT: u32 = 0x000b_58c0;
 const NORMALIZE: u32 = 0x0003_0bf0;
 const NONE: u32 = u32::MAX;
+/// The game globals' falling damage elements (`matg +144`; the block is
+/// `+140`), and in an element the datums of the falling damage effect
+/// (`+14`, which `dbfb0` reads) and the distance damage effect (`+28`,
+/// which `dd990` and `e3700` read): the references at `+10` and `+24`
+/// (`tag-defs-data/defs/matg.txt`, `block_140`).
+const MATG_FALLING: u32 = 0x144;
+const FALLING_DAMAGE: u32 = 0x14;
+const DISTANCE_DAMAGE: u32 = 0x28;
+/// A damage packet's share (`+54`), which `d6660` sets to 1 and `d9b60`
+/// weighs the damage's range against its lower bound by.
+const PACKET_SHARE: u32 = 0x54;
+/// The unit action (`e68c0`) that takes a unit out of its vehicle, as the
+/// biped update's seat timer raises it.
+const EXIT_VEHICLE: u32 = 0x1e;
 /// The first float of the record `[0x51e9c4]` points to: the world's gravity,
 /// in world units a second squared (4.1712594 standard).
 const GRAVITY: u32 = 0x0051_e9c4;
@@ -325,6 +340,58 @@ impl BipedCalls {
     fn put(&mut self, addr: u32, bytes: &[u8]) {
         self.cx.write(|m| m.write(addr, bytes)).unwrap_or_else(|e| panic!("biped: write {addr:#x}: {e:?}"));
     }
+
+    /// `e4d90` at the definition's marker `slot`: the kernel over guest
+    /// memory (`sim_objects::biped::impact`); the table goes out before it
+    /// and comes back after it, as for a guest call, and its guest callees
+    /// go below the kernel's frames.
+    async fn impact(&mut self, slot: u32, object: u32, kind: u32, weight: u32) {
+        self.flush();
+        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
+        let mut rt = Rt::new(&self.cx, entry);
+        impact::fall_impact(&mut rt, entry, slot, object, kind, weight).await;
+        self.reload();
+    }
+
+    /// The damage packet of `effect` sent to `object`, as `dd990` and
+    /// `e3700` send it ([`BipedHost::damage_packet`]). A `share` is written
+    /// over the packet's `+54` after `d6660` (which leaves 1 there): the
+    /// weight `d9b60` gives the damage's range against its lower bound.
+    async fn damage(&mut self, object: u32, effect: u32, share: Option<f32>) {
+        let s = self.scratch(0x88);
+        self.put(s.at(0x7c), &0xffffu16.to_le_bytes());
+        let g = s.below(GuestCall::new(points::DAMAGE_DATA_INIT.base).edx(s.at(0)).args([effect]));
+        self.go("biped damage init d6660", g).await;
+        if let Some(share) = share {
+            self.put(s.at(PACKET_SHARE), &share.to_le_bytes());
+        }
+        let word = self.read32(s.at(4)) | 4;
+        self.put(s.at(4), &word.to_le_bytes());
+        self.put(s.at(0x84), &[1]);
+        let g = s.below(GuestCall::new(DAMAGE_APPLY).args([object, s.at(8)]));
+        self.go("biped damage d66d0", g).await;
+        let g = s.below(GuestCall::new(DAMAGE_SEND).args([s.at(0), object, NONE, NONE, NONE, 0]));
+        self.go("biped damage send d7b80", g).await;
+    }
+
+    /// The damage effect at `field` of the game globals' falling damage
+    /// element (`[[matg] + 144]`); `None` when the globals have no element
+    /// or it names none.
+    fn falling_effect(&self, field: u32) -> Option<u32> {
+        let matg = self.read32(points::GLOBALS_TAG.base);
+        let element = self.read32(matg.wrapping_add(MATG_FALLING));
+        if element == 0 {
+            return None;
+        }
+        Some(self.read32(element.wrapping_add(field))).filter(|e| *e != NONE)
+    }
+
+    /// Network mode 4 (`[game globals + c]`), where Halo 2 sends no fall
+    /// damage, deletes no fallen biped and runs no seat exit (`dd990`; the
+    /// biped update's `e3700` and seat timer).
+    fn network_mode_4(&self) -> bool {
+        self.read8(self.read32(points::GAME_GLOBALS.base).wrapping_add(0xc)) == 4
+    }
 }
 
 impl BipedCalls {
@@ -446,15 +513,7 @@ impl BipedHost for BipedCalls {
         [self.read32(s.at(0)), self.read32(s.at(4)), self.read32(s.at(8))]
     }
     async fn fall_impact(&mut self, object: u32, kind: u32, weight: u32) {
-        // `e4d90`: the kernel over guest memory
-        // (`sim_objects::biped::impact`); the table goes out before it and
-        // comes back after it, as for a guest call, and its guest callees go
-        // below the kernel's frames.
-        self.flush();
-        let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
-        let mut rt = Rt::new(&self.cx, entry);
-        impact::fall_impact(&mut rt, entry, 2, object, kind, weight).await;
-        self.reload();
+        self.impact(2, object, kind, weight).await;
     }
     async fn look_marker(&mut self, object: u32, body: u32, matrices: u32, name: u32, position: [u32; 3]) -> (bool, [u32; 3]) {
         let s = self.scratch(0x70);
@@ -510,17 +569,7 @@ impl BipedHost for BipedCalls {
         self.go("biped ai hook 1ec500", GuestCall::new(AI_HOOK).edi(object).esi(object)).await.eax as u8 != 0
     }
     async fn damage_packet(&mut self, object: u32, effect: u32) {
-        let s = self.scratch(0x88);
-        self.put(s.at(0x7c), &0xffffu16.to_le_bytes());
-        let g = s.below(GuestCall::new(points::DAMAGE_DATA_INIT.base).edx(s.at(0)).args([effect]));
-        self.go("biped damage init d6660", g).await;
-        let word = self.read32(s.at(4)) | 4;
-        self.put(s.at(4), &word.to_le_bytes());
-        self.put(s.at(0x84), &[1]);
-        let g = s.below(GuestCall::new(DAMAGE_APPLY).args([object, s.at(8)]));
-        self.go("biped damage d66d0", g).await;
-        let g = s.below(GuestCall::new(DAMAGE_SEND).args([s.at(0), object, NONE, NONE, NONE, 0]));
-        self.go("biped damage send d7b80", g).await;
+        self.damage(object, effect, None).await;
     }
     async fn velocity_at(&mut self, object: u32, out: u32) {
         let g = GuestCall::new(points::OBJECT_ROOT_VELOCITY.base).eax(object).ecx(out).args([0]);
@@ -693,6 +742,19 @@ impl BipedHost for BipedCalls {
         crate::tag_store::record::<sim_tags::generated::Bipd>(&self.cx, definition)
     }
 
+    fn step_tags(&mut self, f: &mut dyn FnMut(&dyn sim_tags::TagBytes)) -> bool {
+        // The loaded map's tags over guest memory, as the vehicle host lends
+        // them (`sim_vehicle`).
+        self.cx.read(|m| f(&sim_objects::defs::GuestTags(m)));
+        true
+    }
+
+    fn step_structure(&mut self, f: &mut dyn FnMut(&sim_objects::steps::StructureView<'_>)) -> bool {
+        // The active structure, its tables read once per structure
+        // (crate::step_structure), as the vehicle host lends it.
+        self.cx.read(|m| crate::step_structure::lend(m, f))
+    }
+
     fn step_collides(&self) -> bool {
         logging::gap!(
             (),
@@ -828,6 +890,49 @@ impl BipedHost for BipedCalls {
         self.put(s.at(0), &words);
         let g = s.below(GuestCall::new(OBJECT_SET_POSITION).eax(s.at(0)).ecx(s.at(0x10)).edx(s.at(0x20)).args([object, 0, 0]));
         self.go("biped place b75a0", g).await;
+    }
+
+    async fn step_request(&mut self, object: u32, request: sim_objects::steps::Request) {
+        // Halo 2's own routine for each (docs/games/h3/bipeds.md, "The
+        // engine host").
+        use sim_objects::steps::Request;
+        match request {
+            Request::ContactEffect { effect, contact } => {
+                // `e4d90`: the foot kind `effect` of the definition's
+                // material effects at its marker `contact`, whole.
+                self.impact(u32::from(contact), object, u32::from(effect), 1.0f32.to_bits()).await;
+            }
+            Request::MeleeStrike => {
+                logging::gap!(
+                    (),
+                    "biped step: a registered step's melee strike is not carried out; Halo 2's strike `cf3d0` runs from the unit's melee action `ea090` at the action's own tick (docs/games/h3/bipeds.md, \"The engine host\")"
+                );
+            }
+            Request::ExitSeat | Request::Eject => {
+                if !self.network_mode_4() {
+                    let _ = biped::state::action(self, object, EXIT_VEHICLE).await;
+                }
+            }
+            Request::Remove => {
+                // `object_delete` marks the object and unlinks it; its slot
+                // stays live until the deleted objects are freed, so the
+                // rest of the update reads it as retail's `e3700` does (and,
+                // as there, not in network mode 4).
+                if !self.network_mode_4() {
+                    self.go("biped step remove b8540", GuestCall::new(points::OBJECT_DELETE.base).args([object])).await;
+                }
+            }
+            Request::FallingDamage { scale } => {
+                if let Some(effect) = self.falling_effect(FALLING_DAMAGE).filter(|_| !self.network_mode_4()) {
+                    self.damage(object, effect, Some(scale)).await;
+                }
+            }
+            Request::TerminalDamage => {
+                if let Some(effect) = self.falling_effect(DISTANCE_DAMAGE).filter(|_| !self.network_mode_4()) {
+                    self.damage(object, effect, None).await;
+                }
+            }
+        }
     }
 }
 
