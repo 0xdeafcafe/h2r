@@ -206,7 +206,7 @@ and are refused inside a Git checkout (**Code**: `agent-api.md`, "Renders").
 | Find the map | `source.maps`, `doc.open`, `tag.browse {map}` | open a level, or read another map's tags read-only |
 | Find the tags | `disc.search`, `tag.list {query}`, `tag.uses {tag}`, `tag.refs` | resolve a `local` evidence entry to exact tags; where a shader is used |
 | Context frame | `view.camera`, `view.lighting {mode: "game"}`, `view.snapshot {out, size, camera}` | the thing in its level |
-| Surface without light | `view.lighting {view: "edit", mode: "flat"}`, then `view.snapshot` | base maps alone; `lightmap` mode shows the light alone; a capture recipe naming a debug look draws it in the edit view and puts the view back |
+| Surface without light | `view.lighting {mode: "flat"}`, then `view.snapshot` | the game renderer's `flat` view: base colour alone; `lightmap` shows the lightmap term alone; either view draws them |
 | Swatch | `shader.preview {tag, shape: "quad" \| "sphere", size, out}` | answers `png`, `covered`, `passes_drawn`, `refusals`, `unresolved` |
 | Shader values | `shader.read {tag}`, `tag.colours {tag}`, `tag.fields {tag, path?}` | bitmaps, colours, vectors, scales: `measured` |
 | Pixels of a bitmap | `bitmap.read`, `bitmap.pixels {bitmap, image?, rect}` (at most 65,536 pixels) | palette of a base map, sampled in tiles |

@@ -52,10 +52,13 @@ pub enum DebugMode {
     /// findings, drawn over it as world lines.
     LightmapSeams,
     Lights,
+    /// The world and the objects in their base colour, unlit: no lightmap,
+    /// no sun, no material program (Studio's Flat view).
+    Flat,
 }
 
 impl DebugMode {
-    pub const ALL: [DebugMode; 9] = [
+    pub const ALL: [DebugMode; 10] = [
         DebugMode::Lit,
         DebugMode::Wireframe,
         DebugMode::Normals,
@@ -65,6 +68,7 @@ impl DebugMode {
         DebugMode::LightmapDensity,
         DebugMode::LightmapSeams,
         DebugMode::Lights,
+        DebugMode::Flat,
     ];
 
     pub fn name(self) -> &'static str {
@@ -78,6 +82,7 @@ impl DebugMode {
             DebugMode::LightmapDensity => "lightmap_density",
             DebugMode::LightmapSeams => "lightmap_seams",
             DebugMode::Lights => "lights",
+            DebugMode::Flat => "flat",
         }
     }
 
@@ -89,7 +94,7 @@ impl DebugMode {
         match self {
             DebugMode::Lit => Projection::Full,
             DebugMode::Wireframe | DebugMode::Normals | DebugMode::Depth | DebugMode::Overdraw => Projection::Preview,
-            DebugMode::Lightmap | DebugMode::LightmapDensity | DebugMode::LightmapSeams | DebugMode::Lights => {
+            DebugMode::Lightmap | DebugMode::LightmapDensity | DebugMode::LightmapSeams | DebugMode::Lights | DebugMode::Flat => {
                 Projection::LightingArt
             }
         }
@@ -106,6 +111,7 @@ impl DebugMode {
             DebugMode::LightmapDensity => "lightmap texels a world unit as a colour ramp",
             DebugMode::LightmapSeams => "the lightmap, under Studio's seam lines",
             DebugMode::Lights => "how many dynamic lights touched each pixel",
+            DebugMode::Flat => "the base colour alone, unlit",
         }
     }
 
@@ -118,7 +124,8 @@ impl DebugMode {
     }
 
     /// The code the fixed shaders branch on (`frame.depth.w`): 0 lit,
-    /// 1 wireframe, 2 normals, 3 depth, 4 overdraw, 5 lightmap, 6 density.
+    /// 1 wireframe, 2 normals, 3 depth, 4 overdraw, 5 lightmap, 6 density,
+    /// 7 flat.
     pub fn code(self) -> f32 {
         match self {
             DebugMode::Lit | DebugMode::Lights => 0.0,
@@ -128,6 +135,7 @@ impl DebugMode {
             DebugMode::Overdraw => 4.0,
             DebugMode::Lightmap | DebugMode::LightmapSeams => 5.0,
             DebugMode::LightmapDensity => 6.0,
+            DebugMode::Flat => 7.0,
         }
     }
 
@@ -212,13 +220,13 @@ mod tests {
         }
         assert_eq!(DebugMode::Lit.projection(), Projection::Full);
         assert_eq!(DebugMode::ALL.iter().filter(|m| m.projection() == Projection::Preview).count(), 4);
-        assert_eq!(DebugMode::ALL.iter().filter(|m| m.projection() == Projection::LightingArt).count(), 4);
+        assert_eq!(DebugMode::ALL.iter().filter(|m| m.projection() == Projection::LightingArt).count(), 5);
     }
 
     #[test]
     fn mode_call_lists_sets_resets_and_refuses_by_name() {
         let listed = mode_call(&json!({})).unwrap();
-        assert_eq!(listed["modes"].as_array().unwrap().len(), 9);
+        assert_eq!(listed["modes"].as_array().unwrap().len(), 10);
         assert_eq!(mode_call(&json!({"name": "normals"})).unwrap()["mode"], "normals");
         assert_eq!(current(), DebugMode::Normals);
         assert!(mode_call(&json!({"name": "nope"})).unwrap_err().contains("no mode"));

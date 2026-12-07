@@ -43,11 +43,6 @@ fn opaque_floor() -> [(gfx::state::RenderStateType, u32); 3] {
     [(R::AlphaBlendEnable, 0), (R::ZWriteEnable, 1), (R::CullMode, CullMode::None.xbox_value())]
 }
 
-/// A floor with a single green pass in the given layer, using the supplied render states.
-#[cfg(test)]
-pub(crate) fn fixture_with_floor_pass(layer: u8, render_states: &[(gfx::state::RenderStateType, u32)]) -> Vec<u8> {
-    layered_bsp(layer, render_states, false)
-}
 
 /// Two passes on the textured floor. Layer 1 writes its UVs as RG and its
 /// W-depth. Layer 3 samples target 1 in guest window coordinates at equal depth.

@@ -2414,11 +2414,16 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     assert_eq!(read["view"], "render", "the render view is the default");
     assert_eq!(read["modes"], json!(["game", "flat", "lightmap", "collision"]));
     assert_eq!(read["debug_modes"], json!(["flat", "lightmap", "collision"]));
-    // The render view refuses the editor's debug looks and keeps the game's.
-    for look in ["flat", "lightmap", "collision"] {
-        let reply = api.call(&mut app, m::VIEW_LIGHTING, json!({"mode": look}));
-        assert_eq!(code_of(reply), code::REFUSED, "{look}");
-        assert_eq!(app.lighting, scenario_edit::native_view::Lighting::Game);
+    // Every look is the game renderer's: each is chosen in the render view
+    // and keeps it.
+    for (look, want) in [
+        ("flat", scenario_edit::native_view::Lighting::Flat),
+        ("lightmap", scenario_edit::native_view::Lighting::LightmapOnly),
+        ("collision", scenario_edit::native_view::Lighting::Collision),
+    ] {
+        let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"mode": look}));
+        assert_eq!((set["view"].as_str(), set["mode"].as_str()), (Some("render"), Some(look)));
+        assert_eq!(app.lighting, want);
         assert_eq!(app.world_view, crate::app::world_view::WorldView::Render);
     }
     let set = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "lightmap"}));
@@ -2434,26 +2439,21 @@ fn view_lighting_sets_the_mode_and_stats_report_it() {
     let stats = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
     assert_eq!(stats["native"]["lighting"], "lightmap");
     assert_eq!(stats["native"]["view"], "edit");
-    assert_eq!(stats["native"]["gaps"], json!([]), "the edit view has no gaps: its base look stands in");
-    // Back to the render view: the game's look again, and each BSP's gap
-    // (none drawn by the game's world) listed, never a stand-in.
-    let back = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "render"}));
+    // The gaps are the same in both views: the view changes only the
+    // overlays. In the Game look each BSP the game's world cannot draw is
+    // one, never a stand-in.
+    let back = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "render", "mode": "game"}));
     assert_eq!((back["view"].as_str(), back["mode"].as_str()), (Some("render"), Some("game")));
     let render = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
     assert_eq!(render["native"]["view"], "render");
-    let gaps = render["native"]["bsps"].as_array().unwrap().iter().filter(|b| b["gap"].is_string()).count();
-    assert_eq!(render["native"]["gaps"].as_array().unwrap().len(), gaps);
-    let _ = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "edit", "mode": "lightmap"}));
+    let bsp_gaps: Vec<&Value> = render["native"]["bsps"].as_array().unwrap().iter().map(|b| &b["gap"]).filter(|g| g.is_string()).collect();
+    let gaps = render["native"]["gaps"].as_array().unwrap();
+    assert!(bsp_gaps.iter().all(|g| gaps.contains(g)), "{gaps:?}");
+    let _ = call(&mut api, &mut app, m::VIEW_LIGHTING, json!({"view": "edit"}));
+    let edit = call(&mut api, &mut app, m::VIEW_STATS, Value::Null);
+    assert_eq!(edit["native"]["gaps"], render["native"]["gaps"]);
     assert!(stats["native"]["bsps"].as_array().is_some());
     assert!(stats["native"]["errors"].as_array().is_some());
-    // Each BSP's base look: translated, or the named fallback with its
-    // layers off.
-    for b in stats["native"]["bsps"].as_array().unwrap() {
-        let look = &b["base_look"];
-        let translated = look["translated"].as_bool().expect("base_look.translated");
-        assert_eq!(look["layers_off"], json!(!translated), "{look}");
-        assert_eq!(look["fallback"].is_string(), !translated, "{look}");
-    }
     // The placed objects: null with no art built, else the counts.
     let objects = &stats["native"]["objects"];
     assert!(stats["native"].get("objects").is_some());

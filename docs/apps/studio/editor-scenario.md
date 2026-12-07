@@ -568,6 +568,11 @@ the speed in the phantom of `fixture::fixture_with_launcher`).
 `scenario_edit::scene` builds the map's art when it opens, from your own
 disc at run time (about 30 to 150 ms for a multiplayer map in a release
 build), and keeps the last four maps' scenes so reopening one is instant.
+The scene feeds picking, framing, the sun, the fog, the sky reading and the
+block-out brushes. The viewport draws no level from it: the level is the
+game's renderer's (**Lighting**, below, and [frame.md](frame.md), "One
+World"). The structure, lightmap, sky and blend items below are what the
+scene reads.
 
 - **The structure BSP, textured.** Clusters and instanced geometry
   (`geometry::world_parts`) carry their vertex UVs and normals; each
@@ -616,14 +621,11 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   first `fog_a` element is the fog, checked as the engine checks it
   (`scene::fog_of`, after `0x001301c0`: no density is no fog; colour
   clamped to 0..1, density to 1, the opaque distance at least a unit past
-  the start). The textured scene (a map the native loader does not
-  read) draws it over the level and its objects, not the sky: none
-  before its start, rising evenly to its density at its opaque distance
-  (`scene::fog_amount`, the viewport's own ramp). The fog colour is also
-  the backdrop around the level: at and below the horizon behind a map
-  with no sky model, below the horizon behind one (`render::backdrop`),
-  while the Fog layer shows. A map whose sky has neither keeps the
-  editor's sun, no fog and the editor's dark backdrop.
+  the start). The fog colour is also the backdrop around the level: at and
+  below the horizon behind a map with no sky model, below the horizon
+  behind one (`render::backdrop`), while the Fog layer shows. A map whose
+  sky has neither keeps the editor's sun, no fog and the editor's dark
+  backdrop.
 - **The native world's fog.** The sky's first `fog_a` and `fog_b`
   elements, as the tag stores them (`Atmosphere::sky_fog`), make the
   view's fog block as the game makes it for one sky covering the view
@@ -639,38 +641,13 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   rather than being refused. With the Fog layer
   off the block is a fogless view's (`ViewFog::NONE`). The fog unit of
   every translated pass stays off (the game-free plan refuses a
-  material whose own fog words enable it), and the base look, the
-  layer-3 passes (whose programs do not read the ramps) and the placed
-  objects (`models.wgsl`) draw unfogged: the screen fog below hazes
-  them, as the game's does.
-- **The screen fog.** After the native world and the placed objects,
-  with the Fog layer on, the viewport draws the game's screen fog pass
-  (`0x00025d50`), so distant geometry fades to the fog's colour. The
-  game's own code places it (`scene_extract::fog_screen`):
-
-  | Input | From |
-  |---|---|
-  | the view's fog block `[0x0048574c]` | `ViewBlock::of_sky`: `0x0012e5e0` for one sky seen, no planar fog. `fog_a`, `fog_b` and the third block's tint (`sky +0x58`, `Atmosphere::sky_tint`) through `0x001301c0`'s check; the tint's colour and density (`+0x5c`, `+0x68`) from `0x001305d0`; the mode from `0x00130de0`; `+0x10`/`+0x11` from the builder's tail |
-  | the view's globals | `ScreenView::write`: the camera's near and far as the view record's (`0x00485658`, `0x0048565c`) and the clip words (`0x00485ad4`, `0x00485ad8`); the clip far `0x00485ae0` as the view begin `0x00012a50` makes it; the skip byte and the target 0 |
-  | the image constants | the disc's `default.xbe`, its read-only sections (`FogImage::read`, checked to be the disc's; Studio reads it beside the maps, `viewport::fog_image`); the default fog colour `[[0x004686d4] + 4]` |
-  | the strip's ramp | image 0 of the globals' rasterizer bitmap `+0x14`, or its default texture `+0x64` (`layers_load::fog_ramp`, `NativeLayers::fog_ramp`) |
-
-  Any other word does not read: the pass stops with the address named
-  and the gap `fog screen: <cause>` logs once. `engine::planar_fog`'s
-  setup then draws the weather plate's fan, the depth-ramp strip
-  (`other_in`) or the quad (`quad_in`), recorded by
-  `native_render::fog_screen::ScreenFogGpu` through
-  `fog_quad::FogQuadGpu` over the viewport's colour and its depth, read
-  as the guest's depth words (docs/graphics/retire-d3d-fog-quad.md).
-  `Viewport::screen_fog_drawn` names what the last frame drew (`plate`,
-  `strip`, `quad`, `none`, `off`, `no image`, `gap: ...`). The camera is
-  taken as seeing the sky and in no planar fog's cluster: the cluster it
-  is in is not looked up.
-  `scene_extract::fog_screen::tests` hold the block and the pass over
-  the disc's constants (`fog_screen::fixture`, compared with
-  `$H2_XBE` when it is set), and
-  `native_view::tests::the_screen_fog_hazes_the_distant_floor` (GPU)
-  draws it over the fixture's floor.
+  material whose own fog words enable it), and the layer-3 passes
+  (whose programs do not read the ramps) and the placed objects
+  (`models.wgsl`) draw unfogged.
+- **The screen fog.** The level frame takes the view's fog block
+  (`level_frame::Look::fog`, from `viewport/level.rs` with the Fog layer
+  on), and the game's frame graph fogs its stages and volumes with it.
+  The viewport draws no screen fog pass of its own.
 - **Objects.** A placed object is lit by the lightmap of the floor it
   stands on: the highest lightmapped solid triangle under its origin (at
   most half a unit above it, 64 below; `scene::LightFloor`, a grid of
@@ -681,36 +658,22 @@ build), and keeps the last four maps' scenes so reopening one is instant.
 - **Sky.** The scenario's sky (its skies block, `scnr +0x8`: the first
   `sky ` whose render model builds, `scene::scenario_skies` and
   `SceneBuilder::sky`; the tag read by `tags::lighting`, else by the
-  Halo 2 `sky ` reader the sun and fog come from, its model then over
-  black; with none, `view.stats` `sky_gap` names each sky and the step
-  it failed at) is drawn at infinity in its own pass before the level:
-  the view's translation is dropped (`Camera::sky_view_proj`, an
-  infinite far plane), so it turns with the camera and never comes
-  nearer, and the level's pass clears depth over it. Its parts are
-  textured as object models are. Solid parts are drawn first; then
-  the see-through ones, in the order of their parts, each
-  alpha-blended or, for an `add` template ("Blends", below), added:
-  Halo 1's Derelict draws an added space dome, an added galaxy whose
-  picture is black around it, and two alpha-blended planets. A
-  see-through layer with a coverage mask takes it (`Look::mask`, below):
-  Coagulation's sky is a blue dome (`coag_stars`), then clouds that are
-  a cloud tile with no alpha (`Y8`) times `coag_cloudcover_mask`, and a
-  sun volume that adds a grey tile times its mask; without the masks the
-  clouds were an opaque white dome over the blue. Behind
-  the model is the sky's clear colour (`scene::sky_clear`: `sky +0xa0`
-  when bit 5 of `+0x10` is set, else black), not the gradient, since
-  an added layer adds onto it. With no sky model, the gradient from
-  the zenith to a pale horizon. `tests::skies_are_read_from_the_scenario_root`,
-  `tests::the_sky_turns_with_the_camera_and_never_comes_nearer`,
+  Halo 2 `sky ` reader the sun and fog come from; with none, `view.stats`
+  `sky_gap` names each sky and the step it failed at) gives the sun, the
+  fog and the clear colour (`scene::sky_clear`: `sky +0xa0` when bit 5
+  of `+0x10` is set, else black). The game's renderer draws the sky
+  model from the running game's object walk
+  (game-render `native_objects_glue::sky`), which a host with no game
+  does not have, so the viewport names it as a gap
+  (`viewport::level::SKY_GAP`, in `native.gaps`) and draws no sky model.
+  The frame graph's sky bodies, clouds and sun still draw.
+  `tests::skies_are_read_from_the_scenario_root`,
   `scene::tests::see_through_batches_keep_their_part_order`,
-  `scene::tests::the_sky_clears_to_its_colour_only_when_flagged`,
-  `tests::the_sky_model_is_drawn_behind_the_level_wherever_the_eye_is`,
-  `tests::added_sky_layers_add_over_the_dome_and_black_adds_nothing`
-  and `tests::a_cloud_layer_is_covered_by_its_mask` (GPU) hold it, and
+  `scene::tests::the_sky_clears_to_its_colour_only_when_flagged` and
   `tests::disc_coagulation_sky_layers_take_their_masks` (ignored; needs
-  the disc) holds Coagulation's. Solid surfaces are
-  one-sided, as in the game, so the camera sees into a level through the
-  backs of the cliffs and walls around it.
+  the disc) hold the reading. Solid surfaces are one-sided, as in the
+  game, so the camera sees into a level through the backs of the cliffs
+  and walls around it.
 - **Blends.** Templates in a `transparent` or `water` folder, plain
   `overlay` decals and part kind 4 are drawn see-through after everything
   else and are neither framed nor picked; `alpha_test` templates are cut
@@ -763,39 +726,37 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   ones: the sky, the fog, the lightmapped structure and the objects, with
   the placements over them (`layers::Layers::default`). The
   viewport and `view.snapshot` share these settings.
-- **Lighting.** The level is drawn by the native renderer
-  (`scenario_edit::native_view`), one world per BSP. **View → View** picks
-  Render (the game's renderer only, the default) or Edit
-  ([frame.md](frame.md), "One World"); in Edit, **View → Shading** picks
-  Game (base map times lightmap), Flat (no
-  lightmap), Lightmap only (the lightmap on white) or Collision (Flat at a
-  third, for the collision layers). Render shows Game alone. The level's base look is a
-  translated pass (`native_render::base_look`), so its depth is the one a
-  material's pass computes for the same vertex. It samples the base map
-  and the lightmap page with the stage states the material's own layer-3
-  pass gives them (the page's as most layer-3 passes of the BSP sample it
-  when the material's pass did not compile; `native_view::base_samplers`,
-  `base_look::BaseSamplers`), at the page's full resolution and mip
-  chain. A lit draw whose page did not decode draws a white page
-  (`pageless` in `view.stats`) rather than leaving a hole. When the base
-  look cannot be translated (a program that does not encode or compile,
-  or no part binds) the BSP draws with the renderer's `world.wgsl`, its
-  world layers are off, and `view.stats` names the cause (`base_look`,
-  `NativeLoad::base_fallback`). The placed objects draw through the
-  native renderer too (`native_view::NativeObjects`, `GpuModels`), each
-  in its rest pose with its base maps in the same mode, and a selected
-  one mixed towards the selection orange as the scene's models are
-  (`native_view::SELECTED_HIGHLIGHT`). Each tag's model is read once:
-  every palette entry's and placement's when the map opens, and a tag
-  an item reference is first set to when the edit lands
-  (`NativeModels::add`, after the placement's collision); an object whose
-  model the native loader refuses (`native_render::model_load`) draws
-  the scene's model, and `view.stats` names it. Live objects, markers and
-  overlays draw over the level with its depth (view depth over the far
-  plane, floored to D24's step as the game's W-buffer stores it;
-  `native_view::DEPTH_RULE`), so a mark on a surface passes the depth
-  test against it. A map whose BSPs the native loader does not read (a Halo 1
-  reference) draws its textured scene instead.
+- **Lighting.** The level is drawn by the game's renderer
+  (`scenario_edit::native_view`, one world per BSP, as stages of a
+  `level_frame::LevelFrame`). **View → View** picks Render (the game's
+  frame alone, the default) or Edit (the same frame with the editor's
+  overlays; [frame.md](frame.md), "One World"). In both, **View →
+  Shading** picks a view of the game's renderer
+  (`native_view::Lighting::debug_mode`): Game (the world's programs),
+  Flat (the base colour, unlit; debug mode `flat`), Lightmap only (the
+  lightmap term alone; `lightmap`) or Collision (the collision BSP,
+  flat-shaded by `level_frame::collision::CollisionStage` through the
+  game's model pass, in place of the world). Flat and Lightmap only draw
+  the same upload through the game's fixed debug pass
+  (`world.wgsl`, `level_world::encode_debug`), so a look change uploads
+  nothing. A lit draw whose page did not decode draws a white page
+  (`pageless` in `view.stats`) rather than leaving a hole. The placed
+  objects draw through the game's model pass (`native_view::NativeObjects`,
+  `GpuModels`), each in its rest pose with its base maps, and a selected
+  one mixed towards the selection orange
+  (`native_view::SELECTED_HIGHLIGHT`); the game's lit object stage with
+  shadows needs the running game's object walk, and `native.gaps` names
+  it. Each tag's model is read once: every palette entry's and
+  placement's when the map opens, and a tag an item reference is first
+  set to when the edit lands (`NativeModels::add`, after the placement's
+  collision); an object whose model the native loader refuses
+  (`native_render::model_load`) draws nothing, and `view.stats` names
+  it. Live objects, markers and overlays draw over the level with its
+  depth (view depth over the far plane, floored to D24's step as the
+  game's W-buffer stores it; `native_view::DEPTH_RULE`), so a mark on a
+  surface passes the depth test against it. A map whose BSPs the native
+  loader does not read (a Halo 1 reference) draws no level; the editor's
+  overlays still draw.
 - **Layer 3.** In the Game mode each BSP draws the game's own layer 3
   ([level-world.md](../../engine/native-render/world/level-world.md)):
   its materials' programs compiled by the game's compile
@@ -809,16 +770,14 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   (`layer 3: material M draws nothing (why)`, its parts alone) are left
   out, and `view.stats` counts each by cause (the BSP's `parts_refused`,
   `layer 3: ...`). What is picked and counted is
-  what the mode shows (`NativeLoad::triangles`, `NativeLoad::stats`: the
-  game's world in the Game mode). Flat, Lightmap only and Collision draw
-  the base look alone (`native_view::base_parts`), and so does the Game
-  mode of a world none of whose materials compile, named in
-  `base_look.fallback`; the render view draws no base look and names
-  that BSP's gap instead (`native.gaps`).
+  what the game's world draws (`NativeLoad::triangles`,
+  `NativeLoad::stats`). A world none of whose materials compile draws
+  nothing in the Game look and its gap is named (`native.gaps`); Flat
+  and Lightmap only still draw it through the debug pass.
 
   The Game view selects the lighting implementation per part. A
   vertex-lit placement uses its baked vertex colours. A part missing a
-  required stream falls back to the base look.
+  required stream is left out and counted in `parts_refused`.
 
   A part that samples target 1 needs its own layer-1 colour writer. If layer 3
   tests for equal depth, the same part must write depth in layer 1.
@@ -840,7 +799,7 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   for any bitmap that needs it.
 - **World layers.** In the Game mode layers 5, 8, 20 and 7, then the
   structure's transparents (layer 15, back to front by each part's bounds
-  centre, `native_view::back_to_front`), draw over the base look from
+  centre, `native_view::back_to_front`), draw over layer 3 from
   the game-free plan (`layers_load::plan_without_game`,
   `upload_static`), in the game's order (`native_view::LAYERS_AFTER`).
   Layer 7 can sample property waves 9 and 10 from the executable's
@@ -1006,7 +965,7 @@ viewport is black (a quarter of Coagulation's was).
 
 Colour: the viewport's colour texture is `Rgba8UnormSrgb`, written
 through two views (`render::Shading`). The editor's own shaders (the
-sky, the scene's models, glyphs and overlays) upload base maps and
+block-out brushes, glyphs and overlays) upload base maps and
 lightmap pages as sRGB textures, shade in linear light and write the
 sRGB view, so a picture's colours come through as stored. The native
 renderer's passes (the level and the placed models) are the game's

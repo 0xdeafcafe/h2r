@@ -168,7 +168,10 @@ fn fs_main(v: V) -> Out {
     }
     var c = mix(base.rgb * lit, v.highlight.rgb, v.highlight.a);
     let mode = frame.depth.w;
-    if (mode > 0.5) {
+    if (mode > 6.5) {
+        // Flat: the base colour, unlit, the highlight kept.
+        c = mix(base.rgb, v.highlight.rgb, v.highlight.a);
+    } else if (mode > 0.5) {
         c = debug_color(mode, v, c);
     }
     return Out(vec4<f32>(c, 1.0), w_depth(v.position));

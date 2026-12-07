@@ -135,7 +135,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         .max(controls::rich_width(ui, &all))
         .max(controls::segmented_width(ui, &shading_labels));
 
-    // Render is the game's renderer only; the debug looks are Edit's
+    // Both views are the game's renderer; Edit adds the editor's overlays
     // (docs/apps/studio/frame.md, "One World").
     use crate::app::world_view::WorldView;
     theme::menu_group(ui, "View", width);
@@ -145,13 +145,9 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         actions.push(Action::SetWorldView(WorldView::ALL[i]));
     }
     theme::menu_group(ui, "Shading", width);
-    if app.world_view.game_only() {
-        ui.text_disabled("The game's renderer. Debug shading is in Edit.");
-    } else {
-        let at = scenario_edit::native_view::Lighting::ALL.iter().position(|l| *l == app.lighting).unwrap_or(0);
-        if let Some(i) = controls::segmented(ui, &shading, "viewport-shading", at) {
-            actions.push(Action::SetLighting(scenario_edit::native_view::Lighting::ALL[i]));
-        }
+    let at = scenario_edit::native_view::Lighting::ALL.iter().position(|l| *l == app.lighting).unwrap_or(0);
+    if let Some(i) = controls::segmented(ui, &shading, "viewport-shading", at) {
+        actions.push(Action::SetLighting(scenario_edit::native_view::Lighting::ALL[i]));
     }
 
     theme::menu_group(ui, "Presets", width);

@@ -1124,8 +1124,8 @@ extensions. Each profile binds the same sticks, buttons and hand poses.
 | 1 | 2 | right B | reload, use, pick up (X) |
 | 2 | 4 | left X | flashlight (White) |
 | 3 | 8 | left Y | change grenade type (Black) |
-| 4 | 16 | left grip | none on its own: its `lg` is grenade / left weapon (left trigger); the Back chord and hand grabs read the bit |
-| 5 | 32 | right grip | none on its own: its `rg` is fire (right trigger); hand grabs and Grunt carry read the bit |
+| 4 | 16 | left grip | none on its own: its `lg` is grenade / left weapon (left trigger) unless the squeeze is a grab; the Back chord and hand grabs read the bit |
+| 5 | 32 | right grip | none on its own: its `rg` is fire (right trigger) unless the squeeze is a grab; hand grabs and Grunt carry read the bit |
 | 6 | 64 | Menu tap | Start |
 | 7 | 128 | left grip + Menu | Back |
 | 8 | 256 | left stick click | crouch (left click) |
@@ -1355,6 +1355,7 @@ aim set, the retail camera), on foot, outside a cinematic.
 | Focus | `State::focus` keeps the marked item through the two-tick hold. `Marked::retail` says whether it is retail's own candidate this tick: while a rival has stood fewer than two ticks it is not, and `legal` (and a grab in flight) refuse it, so a hand never takes an item retail would not |
 | Reach point | `Marked::grip` is the weapon's grip marker (`pickup_cue::grip_world`: the marker named `grip` in the weapon model's render groups, `origin::named_marker`, in the weapon's world pose) when its model has one, else its origin; `Scene::distance_m` measures `GRAB_M` and `NEAR_M` to it. The occlusion cast still aims at the origin |
 | Label | `State::step` makes `Out::label` from the scene's names while the left hand is within `NEAR_M` of the reach point and it is tracked (`Take X`; `Swap Y for X` with `SLOTS_CARRIED` (2) weapons held, `Y` the held one); `drive` keeps it for the cue (`label_for`) |
+| Grip role | a grip is a grab or a trigger, decided at the squeeze's press from reach and kept to the release ([Grips](../../platform/input/input.md#grips-grab-or-trigger)). `drive` tells the headset whether the marked weapon is within `NEAR_M` of the left grip (`set_near(Source::Pickup, Hand::Left, ..)`); `hand_aim_glue` then admits `left_grip` and `left_tap` only for a left squeeze that began near, so a squeeze away from weapons throws the grenade (or fires the left weapon dual wielding) and takes nothing, and a squeeze near one takes it and throws nothing. The right grip the toss reads is the raw one: a toss holds it, firing or not |
 | Fire gate | while a toss holds the old gun (`Toss` from the take to its release or timeout) `Out::hold_fire` is set and `drive` asks `Headset::hold_fire_off` each tick: fire (the right grip) reads released (`Pulses::no_fire`, two ticks like the pickup hold, counted in game ticks), so the gun just taken does not fire; the left trigger and every button are untouched. A free-slot take or an open right grip arms no toss and no gate |
 
 Not done: the pile choice by hand (the hand offers only the marked item) and

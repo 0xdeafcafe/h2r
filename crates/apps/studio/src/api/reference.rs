@@ -465,17 +465,12 @@ impl Reference {
             .map(|r| r.captures)
             .unwrap_or_default();
         let before = app.lighting.id().to_owned();
-        let view_before = app.world_view.id();
         let mut results = Vec::new();
         for cap in card.captures.iter().filter(|c| only.as_ref().is_none_or(|o| o.contains(&c.id))) {
             let png = pictures.join(format!("{}.png", cap.id));
             let mut params = if cap.params.is_object() { cap.params.clone() } else { json!({}) };
             params["out"] = json!(png.display().to_string());
-            // A debug look (flat, lightmap) draws in the edit view.
             let lit = match cap.lighting.as_deref() {
-                Some(mode) if scenario_edit::native_view::Lighting::from_id(mode).is_some_and(scenario_edit::native_view::Lighting::is_debug) => {
-                    view::lighting(app, &P(&json!({"view": "edit", "mode": mode}))).map(|_| ())
-                }
                 Some(mode) => view::lighting(app, &P(&json!({"mode": mode}))).map(|_| ()),
                 None => Ok(()),
             };
@@ -487,7 +482,7 @@ impl Reference {
                 other => Err(err(code::REFUSED, format!("{other} is not a capture method of the reference tool (view.snapshot, shader.preview)"))),
             });
             if cap.lighting.is_some() {
-                let _ = view::lighting(app, &P(&json!({"view": view_before, "mode": before})));
+                let _ = view::lighting(app, &P(&json!({"mode": before})));
             }
             rows.retain(|r| r.id != cap.id);
             match done {

@@ -1,25 +1,24 @@
-//! The World view's two views (docs/apps/studio/frame.md, "One World"):
-//! **Render**, the game's renderer only, and **Edit**, where the editor's
-//! debug looks (Flat, Lightmap only, Collision) may be chosen.
+//! The World view's two views (docs/apps/studio/frame.md, "One World").
+//! Both draw the level through the game's renderer, in any Lighting look
+//! (Game, or the renderer's own Flat, Lightmap only and Collision views);
+//! they differ only in what the editor draws over that frame.
 //!
-//! | View   | Lighting looks          | A world the game cannot draw |
-//! |--------|-------------------------|------------------------------|
-//! | Render | Game only               | nothing drawn, the gap named |
-//! | Edit   | Game and the debug ones | the base look stands in      |
+//! | View   | The level             | Over it                                         |
+//! |--------|-----------------------|-------------------------------------------------|
+//! | Render | the game's renderer   | nothing                                         |
+//! | Edit   | the game's renderer   | gizmos, selection, markers, labels, overlays    |
 //!
 //! Neither view starts the simulation: Play does.
-
-use scenario_edit::native_view::Lighting;
 
 /// Which of the World's views draws.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum WorldView {
-    /// The game's own frame: its world programs, objects, sky, clouds,
-    /// atmosphere, Dynamic lighting and post, and nothing of Studio's.
+    /// The game's own frame alone: its world, objects, sky, clouds,
+    /// atmosphere, lighting and post, with nothing of the editor's over it.
     #[default]
     Render,
-    /// The editor's view: the debug looks may be chosen, and the base look
-    /// stands in for a world the game cannot draw.
+    /// The same frame with the editor's overlays over it: gizmos, the
+    /// selection, markers, labels and the layer overlays.
     Edit,
 }
 
@@ -46,27 +45,10 @@ impl WorldView {
         Self::ALL.into_iter().find(|v| v.id() == id)
     }
 
-    /// Whether the view draws the game's renderer only.
-    pub const fn game_only(self) -> bool {
-        matches!(self, Self::Render)
-    }
-
-    /// Whether `lighting` may be shown in this view: `Err` says why not
-    /// (a debug look in the render view).
-    pub fn allows(self, lighting: Lighting) -> Result<(), String> {
-        if self.game_only() && lighting.is_debug() {
-            return Err(format!(
-                "the render view draws the game's renderer only: `{}` is a debug view of the edit view (view.lighting {{\"view\": \"edit\"}})",
-                lighting.id()
-            ));
-        }
-        Ok(())
-    }
-
-    /// The Lighting look this view draws when `chosen` was last chosen:
-    /// the render view always draws the game's.
-    pub const fn shown(self, chosen: Lighting) -> Lighting {
-        if self.game_only() { Lighting::Game } else { chosen }
+    /// Whether the editor draws its overlays (gizmos, selection, markers,
+    /// labels, layer overlays) over the game's frame.
+    pub const fn overlays(self) -> bool {
+        matches!(self, Self::Edit)
     }
 }
 
@@ -74,20 +56,13 @@ impl WorldView {
 mod tests {
     use super::*;
 
-    /// The render view refuses the flat and lightmap looks (and every
-    /// other debug look) and always shows the game's; the edit view allows
-    /// and shows each.
+    /// Render is the default and draws the game's frame alone; Edit draws
+    /// the editor's overlays over the same frame. Both ids round-trip.
     #[test]
-    fn the_render_view_refuses_the_debug_looks() {
+    fn edit_adds_the_overlays_over_the_same_frame() {
         assert_eq!(WorldView::default(), WorldView::Render);
-        for look in [Lighting::Flat, Lighting::LightmapOnly, Lighting::Collision] {
-            let why = WorldView::Render.allows(look).unwrap_err();
-            assert!(why.contains(look.id()) && why.contains("edit"), "{why}");
-            assert_eq!(WorldView::Render.shown(look), Lighting::Game);
-            assert_eq!(WorldView::Edit.allows(look), Ok(()));
-            assert_eq!(WorldView::Edit.shown(look), look);
-        }
-        assert_eq!(WorldView::Render.allows(Lighting::Game), Ok(()));
+        assert!(!WorldView::Render.overlays());
+        assert!(WorldView::Edit.overlays());
         for v in WorldView::ALL {
             assert_eq!(WorldView::from_id(v.id()), Some(v));
         }
