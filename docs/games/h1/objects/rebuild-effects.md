@@ -188,6 +188,49 @@ systems, so a system with both left at 0 never emits: its muzzle flash,
 explosion or impact particles draw nothing. Proof:
 `attached_particle_effect_uses_burst_and_emitter_states`.
 
+### Particle size
+
+Both games size a sprite particle by its longest side, in different units.
+The converter writes the emitter's size (`+0x48`) so a particle spans what
+Halo 1 draws (`h1_objects::particles`, "Particle size").
+
+```mermaid
+flowchart LR
+  P["part: radius r"] -->|"2r x part +0xa8 (1 / largest sprite px)"| W["world units per pixel"]
+  S["pctl state: scale +0x48"] --> W
+  W -->|"x sprite px (0x00059090: x image width)"| H1["Halo 1 span"]
+  H1 -->|"/ 2"| H2["Halo 2 size (span = 2 x size, 0x00224bdf)"]
+```
+
+| Source | Halo 1 span of the largest sprite (E) | Halo 2 size written |
+|---|---|---|
+| effect particle (`part`) | `2 x radius` (`0x0005a013..0x0005a283`) | the radius midpoint |
+| `pctl` particle state | `scale x longest sprite side in px` (`0x00110747`, `0x001107f5`) | half that (`H1ParticleState::radius`) |
+
+Numbers from the tags (V: Gephyrophobia; the effect and `pctl` words the same on the disc's Blood Gulch):
+
+| Tag | Halo 1 | Halo 1 span | Halo 2 size |
+|---|---|---|---|
+| Ghost `ghost gun fire beam`: `flash c generic` | radius 0.12..0.15, sprite 98 px, `+0xa8` 1/98 | 0.27 | 0.135 |
+| plasma grenade `explosion` pctl, `fuelrod burst` | scale 0.015..0.025 on 36 px sprites | 0.72 | 0.36 |
+
+**A particle with no sprite draws nothing** in Halo 1: `0x00059550`
+returns when the sequence is past the bitmap's sequences, names no image,
+or has no sprite at the index (`0x0005959e..0x000595d9`). The converter
+leaves such effect particles and `pctl` states out (`particles::sprite_pixels`
+is `None`), and says so in the effect's report. V: the plasma grenade's
+`detonation start` makes 60 `flare h stealth cannon` (radius 0.8..1.25) on
+`flares weapon lens`, a 2D bitmap of one empty sequence, at sequence 3;
+Halo 2 would draw each as a whole-image quad.
+
+Not carried: a sprite smaller than the particle's largest draws at full
+size (Halo 1 draws it in proportion); the radius animation (`part
++0x74..+0x78`, the radius times its lerp over the life); the minimum size
+in pixels (`+0x68`) and the fade by projected size (`+0x8c`, `+0x90`).
+Proof: `size_tests` in `particles.rs`; on the disc,
+`every_effect_particle_becomes_a_particle_system` and
+`every_pctl_part_becomes_particle_systems`.
+
 ## What's left
 
 | Item | State | Where |
