@@ -272,6 +272,22 @@ fn light_layers_and_lights_are_render_toggles() {
     assert!(hub.set_toggle("light.skipper", Some(false)).is_err());
 }
 
+/// `lightmap.view` is a `render.param` that starts at 0 (the arm's light).
+#[cfg(feature = "gpu")]
+#[test]
+fn lightmap_view_is_a_render_param_defaulting_to_zero() {
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    let info = hub.params().into_iter().find(|p| p.name == "lightmap.view").expect("declared");
+    assert_eq!(info.default, 0.0);
+    hub.set_param("lightmap.view", Some(2.0)).unwrap();
+    assert_eq!(native_render::options::lightmap_view(), 2.0);
+    hub.set_param("lightmap.view", Some(9.0)).unwrap();
+    assert_eq!(native_render::options::lightmap_view(), 0.0, "out of range is the light");
+    hub.set_param("lightmap.view", None).unwrap();
+    assert_eq!(native_render::options::lightmap_view(), 0.0);
+}
+
 /// `lightmap.scale` is a `render.param` that starts at 1 and writes the
 /// multiplier the frame blocks carry.
 #[cfg(feature = "gpu")]

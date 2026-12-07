@@ -180,6 +180,12 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "the lightmap page's multiplier (1: retail's page)",
         native_render::options::set_lightmap_scale,
     );
+    hub.declare_param_with(
+        "lightmap.view",
+        0.0,
+        "the bundle arm's term (0 light, 1 ambient+vectors, 2 sun, 3 shade, 4 baked V, 5 ambient)",
+        native_render::options::set_lightmap_view,
+    );
 }
 
 /// The `clouds.*` params (docs/engine/native-render/post/clouds.md,

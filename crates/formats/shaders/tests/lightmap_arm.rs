@@ -308,6 +308,19 @@ fn draw_pass(
     arm: LightmapArmBlock,
     live: bool,
 ) -> Vec<[f32; 4]> {
+    draw_pass_view(gpu, w, def, lightmap, arm, live, 0.0)
+}
+
+/// [`draw_pass`] with the frame's `lightmap.view` (`xps.alpha_ref.w`) `view`.
+fn draw_pass_view(
+    gpu: &common::Gpu,
+    w: &Wall,
+    def: &PixelShaderDef,
+    lightmap: LightmapArm,
+    arm: LightmapArmBlock,
+    live: bool,
+    view: f32,
+) -> Vec<[f32; 4]> {
     use wgpu::util::DeviceExt;
     let d = &gpu.device;
     let ps = psh::translate(def, &PixelOptions { explicit_lod: true, ..options(Some(lightmap)) });
@@ -341,7 +354,10 @@ fn draw_pass(
         ..Default::default()
     });
     let buffer = |contents: &[u8], usage| d.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: None, contents, usage });
-    let pixel = buffer(&PixelUniforms::default().to_bytes(), wgpu::BufferUsages::UNIFORM);
+    let pixel = buffer(
+        &PixelUniforms { alpha_ref: [0.0, 0.0, 0.0, view], ..Default::default() }.to_bytes(),
+        wgpu::BufferUsages::UNIFORM,
+    );
     let sun_buf = buffer(&sun_block(live), wgpu::BufferUsages::UNIFORM);
     let arm_buf = buffer(&arm.to_bytes(), wgpu::BufferUsages::UNIFORM);
     // Per fragment: the coordinates of both stages at the texel's centre,
@@ -477,6 +493,48 @@ fn gpu_the_draw_is_the_layers_sum_and_dynamic_with_s_equal_v_is_retail() {
         for c in 0..4 {
             let want = f32::from(w.page[x][c]) / 255.0;
             assert!(common::close(page[x][c], want, 1e-4), "texel {x} channel {c}: {} {want}", page[x][c]);
+        }
+    }
+}
+
+/// `lightmap.view` (`xps.alpha_ref.w`): 0 draws today's light, each other
+/// value one term, as `content::lightmap_bundle::irradiance` has it.
+#[test]
+fn gpu_each_lightmap_view_draws_its_term() {
+    let Some(gpu) = common::gpu() else {
+        eprintln!("no GPU adapter; skipping");
+        return;
+    };
+    let w = wall();
+    let block = LightmapArmBlock::bundle(w.k, HALO2_VECTOR_SCALE, false);
+    let at = |view: f32| draw_pass_view(&gpu, &w, &def(), ARM, block, false, view);
+    let today = draw(&gpu, &w, block, false);
+    assert_eq!(at(0.0), today, "view 0 is today's draw, bit for bit");
+    for view in 1..=5u32 {
+        let got = at(view as f32);
+        for x in 0..TEXELS {
+            let n = w.normal(x);
+            let a = rgb9e5_unpack(w.ambient[x]);
+            let sun = w.sun[x].map(snorm8_unpack);
+            let vectors = [0, 1, 2].map(|c| {
+                let v = w.vectors[c][x].map(snorm8_unpack);
+                [v[0], v[1], v[2]]
+            });
+            let ambient_only = |vectors| Sample::Halo2 { ambient: a, vectors, suns: vec![] }.irradiance(n, &[]);
+            let want: [f32; 3] = match view {
+                1 => ambient_only(vectors),
+                2 => {
+                    let both = Sample::Halo2 { ambient: a, vectors, suns: vec![sun] }.irradiance(n, &[w.k]);
+                    let amb = ambient_only(vectors);
+                    std::array::from_fn(|c| both[c] - amb[c])
+                }
+                3 | 4 => [sun[3]; 3],
+                _ => a,
+            };
+            for c in 0..3 {
+                assert!(common::close(got[x][c], want[c], 1e-4), "view {view} texel {x} channel {c}: {} {}", got[x][c], want[c]);
+            }
+            assert!(common::close(got[x][3], f32::from(w.page[x][3]) / 255.0, 1e-4), "the page's alpha stays");
         }
     }
 }

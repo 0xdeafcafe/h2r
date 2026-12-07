@@ -492,6 +492,23 @@ fn xps_lm_live_sun(baked: vec4f, n: vec3f, to_eye: vec3f) -> vec4f {
     return vec4f(xy, a, baked.w);
 }
 
+// The `lightmap.view` param (`xps.alpha_ref.w`; 0 draws `full`, the arm's
+// light): 1 the ambient with its vectors, no sun; 2 the sun term alone;
+// 3 the drawn shade as grey; 4 the baked `sun.w` as grey; 5 the ambient
+// alone. Each is a term of `xps_lightmap_irradiance`'s Halo 2 sum.
+fn xps_lm_view(view: f32, full: vec3f, amb: vec3f, r: vec3f, g: vec3f, b: vec3f, n: vec3f, sun: vec4f, k: vec3f, shade: f32, baked_v: f32) -> vec3f {
+    if view < 0.5 {
+        return full;
+    }
+    let i = u32(view + 0.5);
+    if i == 1u { return xps_lightmap_halo2(amb, r, g, b, n); }
+    if i == 2u { return xps_lightmap_sun(sun, k, n, shade); }
+    if i == 3u { return vec3f(shade); }
+    if i == 4u { return vec3f(baked_v); }
+    if i == 5u { return amb; }
+    return full;
+}
+
 // The bundle's light, linear in page units, as the retail page's value.
 fn xps_lm_encode(e: vec3f) -> vec3f {
     return select(e, pow(max(e, vec3f(0.0)), vec3f(1.0 / 2.2)), xps_lm.p.z > 0.5);
@@ -1685,7 +1702,7 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
                             "        let lm_fw = fwidth(cuv * xps_lm.h.xy);\n        let lm_fl = 0.5 * max(lm_fw.x, lm_fw.y);\n"
                         };
                         format!(
-                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lit = xps_sun_lit(xps_frag, lm_n);\n        let live = xps_lm.p.y > 0.5;\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        t{i} = select(page, vec4f(xps_lm_encode(e), page.a), xps_lm.k.w > 0.5);\n    }}",
+                            "{{\n        let suv = ({tc}.xy / {tc}.w) * xps.tex_scale[{i}].xy;\n        let page = {};\n        let lm_a = {};\n        let lm_r = {};\n        let lm_g = {};\n        let lm_b = {};\n        let lm_baked = {};\n        let cuv = suv * xps_lm.c.xy + xps_lm.c.zw;\n        let lm_dp = {func}(xps_lm_shade, xps_samp{i}, cuv{lod}).rg;\n{floor}        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let lm_n = {normal};\n        let lit = xps_sun_lit(xps_frag, lm_n);\n        let live = xps_lm.p.y > 0.5;\n        let shade = select(select(lm_baked.w, xps_lm_shade_of(lm_dp, lm_fl), xps_lm.h.w > 0.5), lit, live);\n        let lm_s = select(lm_baked, xps_lm_live_sun(lm_baked, lm_n, xps_sun_world(xps_frag, 0.0) - wpos), live);\n        let lm_v = xps_lm.p.x / XPS_LM_VECTOR_SCALE;\n        let e_full = xps_lightmap_irradiance(XPS_LM_HALO2, lm_a, lm_r * lm_v, lm_g * lm_v, lm_b * lm_v, {n}, lm_s, xps_lm.k.rgb, shade);\n        let e = xps_lm_view(xps.alpha_ref.w, e_full, lm_a.rgb, lm_r.xyz * lm_v, lm_g.xyz * lm_v, lm_b.xyz * lm_v, {n}, lm_s, xps_lm.k.rgb, shade, lm_baked.w);\n        t{i} = select(page, vec4f(xps_lm_encode(e), page.a), xps_lm.k.w > 0.5);\n    }}",
                             sample2(&format!("{tc}.xy / {tc}.w")),
                             layer("xps_lm_ambient"),
                             layer("xps_lm_red"),
