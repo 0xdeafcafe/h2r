@@ -772,6 +772,10 @@ pub struct Structure<'a> {
     pub materials: &'a [usize],
     /// World bounds, `[x min, x max, y min, y max, z min, z max]`.
     pub bounds: [f32; 6],
+    /// The vehicle floor and ceiling (`sbsp+0x1c`, `+0x20`; 0 for none):
+    /// Halo 1's own (its `sbsp+0x10`, `+0x14`), which Halo 2's vehicle
+    /// update and Halo 1's step read.
+    pub vehicle_limits: (f32, f32),
     /// The Havok MOPP code block (`sbsp+0x1e0`), as the block holds it.
     pub mopp: &'a [u8],
     /// Structure checksum (`sbsp+0x08`, repeated by the lightmap group).
@@ -1311,8 +1315,8 @@ impl Structure<'_> {
             collision_materials,
         );
         root.block(0x14, 1, collision_block(self.collision));
-        root.put_f32(0x1c, 0.0)
-            .put_f32(0x20, 0.0)
+        root.put_f32(0x1c, self.vehicle_limits.0)
+            .put_f32(0x20, self.vehicle_limits.1)
             .put_f32(0x1c0, 0.0);
         root.block(0x2c, self.collision.leaves.len() as u32, leaves);
         if !leaf_triangles.is_empty() {

@@ -37,6 +37,8 @@ pub struct Prepared {
     /// (`h1_convert::textures`).
     pub textures: h1_convert::textures::Retexture,
     pub bounds: [f32; 6],
+    /// The vehicle floor and ceiling (Halo 1's `sbsp+0x10`, `+0x14`).
+    pub vehicle_limits: (f32, f32),
     pub mopp: Vec<u8>,
     pub checksum: u32,
     pub templates: Templates,
@@ -238,6 +240,7 @@ fn prepare<R: Read + Seek>(
         picks,
         textures,
         bounds: src.world_bounds(),
+        vehicle_limits: src.vehicle_limits(),
         mopp,
         checksum,
         templates,
@@ -315,6 +318,7 @@ impl Prepared {
             sections: &self.sections,
             materials: &materials,
             bounds: self.bounds,
+            vehicle_limits: self.vehicle_limits,
             mopp: &self.mopp,
             checksum: self.checksum,
             templates: &templates,

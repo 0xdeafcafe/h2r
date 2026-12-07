@@ -658,6 +658,12 @@ impl VehicleHost for VehicleCalls {
         true
     }
 
+    fn step_structure(&mut self, f: &mut dyn FnMut(&sim_objects::steps::StructureView<'_>)) -> bool {
+        // The active structure, its tables read once per structure
+        // (crate::step_structure); the step borrows them for the call.
+        self.cx.read(|m| crate::step_structure::lend(m, f))
+    }
+
     async fn step_velocity(&mut self, body: &mut ObjectRecord, object: u32, linear: [f32; 3], angular: [f32; 3]) {
         // `b77d0` with both vectors, as a game behaviour hands its motion
         // back (docs/games/h1/physics.md, "Havok interplay").

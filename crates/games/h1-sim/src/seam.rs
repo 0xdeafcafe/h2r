@@ -144,6 +144,32 @@ impl GuestRead for Memory<'_> {
     }
 }
 
+thread_local! {
+    /// The Halo 1 types of the last structure's materials, by the view's
+    /// generation: mapped once per structure, not once a tick.
+    static TYPES: std::cell::RefCell<(u64, Arc<[Option<u16>]>)> =
+        std::cell::RefCell::new((0, Arc::from(Vec::new())));
+}
+
+/// Each structure material's Halo 1 type (`h2_materials::h1_type` of its
+/// global material's name; `None` unnamed or unmapped), kept under the
+/// view's generation (0: mapped anew).
+pub fn material_types(view: &StructureView<'_>) -> Arc<[Option<u16>]> {
+    let map = || -> Arc<[Option<u16>]> {
+        view.materials.iter().map(|m| m.as_deref().and_then(h2_materials::h1_type)).collect()
+    };
+    if view.generation == 0 {
+        return map();
+    }
+    TYPES.with(|t| {
+        let mut t = t.borrow_mut();
+        if t.0 != view.generation {
+            *t = (view.generation, map());
+        }
+        t.1.clone()
+    })
+}
+
 /// One tick of the vehicle `object`, or the named gap that stops it.
 fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> {
     // The store, and the entry of an object it meets first.
@@ -158,7 +184,7 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
     let mut answer = None;
     let mut errors = Vec::new();
     let lent = host.with_structure(&mut |view: &StructureView<'_>| {
-        let materials: Vec<Option<u16>> = view.materials.iter().map(|m| h2_materials::h1_type(m)).collect();
+        let materials = material_types(view);
         let memory = Memory(view.memory);
         let mut world =
             Structure::new(view.bsp, &memory, view.structure, view.leaf_clusters, &materials, view.world_bounds);

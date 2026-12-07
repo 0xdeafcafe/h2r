@@ -271,7 +271,7 @@ fn an_object_the_step_meets_first_is_filled_from_its_entry() {
 }
 
 /// A host over the invented tags: its store, the body it reads and the
-/// body and gaps the step hands it. It lends no structure.
+/// body and gaps the step hands it, and the structure it lends, if any.
 struct Host {
     store: Option<H1Store>,
     tags: Tags,
@@ -279,6 +279,44 @@ struct Host {
     body: sim_objects::steps::Body,
     placed: Option<sim_objects::steps::Body>,
     gaps: Vec<&'static str>,
+    structure: Option<Lent>,
+}
+
+/// A structure a host lends: a BSP with no records in a made-up image,
+/// and its materials' names.
+struct Lent {
+    image: sim_collision::synth::Image,
+    bsp: sim_collision::Bsp,
+    materials: Vec<Option<String>>,
+    generation: u64,
+}
+
+const BSP_AT: u32 = 0x1000;
+
+fn lent(materials: &[Option<&str>], generation: u64) -> Lent {
+    use sim_collision::synth::{Builder, CONSTS, Image};
+    let mut image = Image::new(BSP_AT, 0x400);
+    Builder::default().write(BSP_AT, |at, b| image.put(at, b));
+    let header = sim_collision::Bsp::read_header(&image, BSP_AT).unwrap();
+    let bsp = sim_collision::Bsp::decode(&image, BSP_AT, header, &CONSTS).unwrap();
+    let materials = materials.iter().map(|m| m.map(str::to_owned)).collect();
+    Lent { image, bsp, materials, generation }
+}
+
+impl Lent {
+    fn view(&self) -> sim_objects::steps::StructureView<'_> {
+        sim_objects::steps::StructureView {
+            bsp: &self.bsp,
+            memory: &self.image,
+            generation: self.generation,
+            structure: BSP_AT,
+            leaf_clusters: &[],
+            materials: &self.materials,
+            intact: None,
+            world_bounds: ([-100.0; 3], [100.0; 3]),
+            vehicle_limits: (0.0, 0.0),
+        }
+    }
 }
 
 impl Host {
@@ -295,6 +333,7 @@ impl Host {
             },
             placed: None,
             gaps: Vec::new(),
+            structure: None,
         }
     }
 }
@@ -325,6 +364,13 @@ impl sim_objects::steps::StepHost for Host {
     }
     fn set_body(&mut self, _: u32, body: &sim_objects::steps::Body) {
         self.placed = Some(*body);
+    }
+    fn with_structure(&mut self, f: &mut dyn FnMut(&sim_objects::steps::StructureView<'_>)) -> bool {
+        let Some(lent) = &self.structure else {
+            return false;
+        };
+        f(&lent.view());
+        true
     }
     fn note_gap(&mut self, why: &'static str) {
         self.gaps.push(why);
@@ -383,4 +429,34 @@ fn a_turret_tick_takes_the_hosts_body_and_hands_it_back() {
     let attached = sim_objects::steps::Body { attached: true, ..head };
     let (_, placed) = crate::seam::tick(&mut o, &read, &attached, &control, &mut Plane::ground(0.0));
     assert!(placed.is_none());
+}
+
+#[test]
+fn a_lent_structure_carries_the_step_past_the_structure_gap() {
+    use sim_objects::movement::Kind;
+    use sim_objects::steps::{MovementStep, Step};
+    let step = crate::seam::Halo1Movement;
+    let mut host = Host::new(VEHI);
+    host.structure = Some(lent(&[Some("hard_terrain_stone")], 0));
+    // The entry is type 1: the step runs to its type control, the wheeled
+    // control's gap (slice 9), not the structure's.
+    assert_eq!(step.step(Kind::Vehicle, 0x000e_0001, &mut host), Step::Unported(crate::vehicle::WHEELED));
+    assert!(host.store.as_ref().unwrap().get(0x000e_0001).is_some(), "the state went back to the store");
+}
+
+#[test]
+fn material_types_map_names_once_per_generation() {
+    use h1_contract::physics::h2_materials::types::{METAL_THICK, STONE};
+    let names = [Some("hard_terrain_stone"), None, Some("no_such_material")];
+    let a = lent(&names, 41);
+    assert_eq!(&*crate::seam::material_types(&a.view()), &[Some(STONE), None, None]);
+    // The same generation keeps the first mapping (the tables did not
+    // change, by the view's promise).
+    let b = lent(&[Some("hard_metal_thick")], 41);
+    assert_eq!(crate::seam::material_types(&b.view()).len(), 3);
+    // A new generation maps anew; 0 always does.
+    let c = lent(&[Some("hard_metal_thick")], 42);
+    assert_eq!(&*crate::seam::material_types(&c.view()), &[Some(METAL_THICK)]);
+    let d = lent(&[Some("hard_terrain_stone")], 0);
+    assert_eq!(&*crate::seam::material_types(&d.view()), &[Some(STONE)]);
 }

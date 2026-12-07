@@ -1180,6 +1180,8 @@ impl Converted {
             sections: &self.sections,
             materials: &materials,
             bounds: self.bounds,
+            // Halo 3's structure keeps no vehicle floor or ceiling.
+            vehicle_limits: (0.0, 0.0),
             mopp: &mopp,
             checksum: self.checksum,
             templates: &t,
