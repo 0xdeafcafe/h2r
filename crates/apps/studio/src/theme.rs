@@ -427,9 +427,10 @@ pub fn layer_color(id: scenario_edit::layers::LayerId) -> [f32; 3] {
         LayerId::Flags => placement_color(scenario_edit::BlockKind::NetgameFlags, None),
         LayerId::NetgameItems => placement_color(scenario_edit::BlockKind::NetgameEquipment, None),
         LayerId::Volume(kind) => volume_color(kind),
-        // Pale for all collision, red for the invisible walls.
+        // Pale for all collision; the invisible walls take the barrier
+        // zone's cool grey (`game_markers::look::BARRIER`).
         LayerId::LevelCollision => [0.75, 0.85, 0.95],
-        LayerId::CollisionOnly => [1.0, 0.15, 0.25],
+        LayerId::CollisionOnly => scenario_edit::marker_view::game_markers::look::BARRIER,
         LayerId::InstanceCollision => [0.55, 0.8, 1.0],
         LayerId::ObjectCollision => [1.0, 0.85, 0.3],
         // Teal for the game's AI, blue for the bots, pink for the spots.
@@ -518,14 +519,10 @@ pub fn spot_color(state: scenario_edit::nav_view::SpotState) -> [f32; 3] {
 }
 
 #[cfg(feature = "native")]
-/// A trigger volume box's colour as each of its kinds.
+/// A trigger volume's colour as each of its kinds: its zone's tint from
+/// the shared marker colours (`game_markers::volume_look::Zone::tint`).
 pub fn volume_color(kind: scenario_edit::volumes::VolumeKind) -> [f32; 3] {
-    use scenario_edit::volumes::VolumeKind;
-    match kind {
-        VolumeKind::Trigger => [0.6, 0.85, 0.25],
-        VolumeKind::Kill => [0.95, 0.2, 0.2],
-        VolumeKind::BspSwitch => [0.35, 0.55, 1.0],
-    }
+    scenario_edit::marker_view::zone_of(kind).tint()
 }
 
 /// The edges of the selected volume.

@@ -67,7 +67,7 @@ pub enum Solid {
 
 impl Solid {
     /// The box footprint, cylinder base or sphere equator in local coordinates.
-    fn outline(self) -> Vec<[f32; 2]> {
+    pub(crate) fn outline(self) -> Vec<[f32; 2]> {
         match self {
             Self::Box { half: [x, y, _] } => shapes::rectangle([x, y]).to_vec(),
             Self::Cylinder { radius, .. } | Self::Sphere { radius } => {

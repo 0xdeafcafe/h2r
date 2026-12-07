@@ -99,15 +99,32 @@ fn a_dual_role_volume_draws_once() {
     assert_eq!(one.len(), 1);
     assert_eq!(one[0].layer(), LayerId::Volume(VolumeKind::Kill));
     assert_eq!((one[0].target, one[0].family), (Target::Volume(0), Family::Danger));
-    let floor = pack(&one, &Palette::default(), None, |_| State::Rest);
-    assert_eq!((floor.classes(), floor.wires.len()), (1, 4), "only the bottom rectangle");
-    let floor_z = crate::marker_view::game_markers::LIFT;
-    assert!(floor.wires.iter().all(|w| (w.a[2] - floor_z).abs() < 1e-5 && (w.b[2] - floor_z).abs() < 1e-5));
+    // At rest, a quiet zone: twelve thin edges seen through the scene,
+    // faint face rims and the kill hatch; no glyph, no solid face.
+    let rest = pack(&one, &Palette::default(), None, |_| State::Rest);
+    assert_eq!(rest.classes(), 2, "face rims and wires");
+    let edges = |b: &Batches| b.wires.iter().filter(|w| w.is_seen_through()).copied().collect::<Vec<_>>();
+    let quiet = edges(&rest);
+    assert_eq!(quiet.len(), 12, "the box's twelve edges");
+    assert!(quiet.iter().all(|w| w.width() == REST_WIDTH && w.color[3] < REST_LINE));
+    assert!(quiet.iter().any(|w| w.a[2] != w.b[2]), "uprights at rest too");
+    assert!(rest.wires.len() > 12, "and the hatch");
+    assert!(!rest.wires.iter().any(is_fringe));
+    assert!(rest.fills.iter().all(|v| v.alpha <= look::ZONE_FACE_MAX && v.color == look::KILL));
+    assert_eq!(rest.draws(false), 3, "the hidden dashes take one more draw");
     for focused in [State::Hover, State::Selected] {
         let detail = pack(&one, &Palette::default(), None, |_| focused);
-        assert!(detail.wires.iter().any(|w| w.a[2] != w.b[2]), "uprights return");
-        assert!(!detail.fills.is_empty(), "wall faces return");
+        let lit = edges(&detail);
+        assert_eq!(lit.len(), 12);
+        assert!(lit.iter().all(|w| w.width() == HOVER_WIDTH && w.color[3] > quiet[0].color[3]));
+        assert_eq!(detail.wires.iter().filter(|w| is_fringe(w)).count(), 12, "a fringe under each edge");
+        assert!(detail.fills.iter().all(|v| v.alpha <= look::ZONE_FACE_MAX), "faces stay faint");
+        let white = lit.iter().all(|w| w.color == [1.0, 1.0, 1.0, 1.0]);
+        assert_eq!(white, focused == State::Selected, "{focused:?}");
     }
+    // Filtered in: firmer edges than at rest.
+    let filtered = pack(&one, &Palette::default(), None, |_| State::Filtered);
+    assert!(edges(&filtered).iter().all(|w| w.width() == MARKED_WIDTH && w.color[3] > quiet[0].color[3]));
     layers.set(LayerId::Volume(VolumeKind::Kill), false);
     let one = index(all.clone(), &[], &layers);
     assert_eq!(one.len(), 1);
@@ -694,7 +711,7 @@ mod density {
         a.push(flag(0, -300.0, 1));
         let f = rest(&a, &camera(5.0));
         assert_eq!(f.counts, [1, 0, 0]);
-        assert_eq!(f.batches.wires.len(), 4);
+        assert_eq!(f.batches.wires.len(), 12, "the zone's edges; a trigger has no hatch");
         assert_eq!(f.near_alpha(Target::Volume(0)), 1.0);
     }
 }

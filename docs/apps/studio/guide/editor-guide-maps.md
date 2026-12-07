@@ -168,7 +168,7 @@ step through the same history.
 Open **View** above the viewport to choose its layers.
 Each row turns one layer on or off. These layers start off:
 
-- **Collision only** (under Collision): the invisible walls, in red. The
+- **Collision only** (under Collision): the invisible walls, in a faint cool grey. The
   other Collision rows show all of the level's collision.
 - **AI pathfinding** (under Navigation): the floor Halo 2's own AI walks
   on, as tinted patches with their edges. Campaign levels have it;

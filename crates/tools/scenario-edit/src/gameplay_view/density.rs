@@ -223,6 +223,15 @@ impl Annotation {
         }
     }
 
+    /// Where its caption sits: a volume's at the top centre of its zone,
+    /// anything else's at its [`Annotation::anchor`].
+    pub fn label_anchor(&self) -> Vec3 {
+        match &self.shape {
+            Shape::Marker { placed, .. } => placed.zone_top().unwrap_or(placed.place.at),
+            _ => self.anchor(),
+        }
+    }
+
     fn kind(&self) -> &'static str {
         match &self.shape {
             Shape::Marker { placed, .. } => match &placed.marker.kind {

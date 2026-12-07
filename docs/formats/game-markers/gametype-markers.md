@@ -124,8 +124,10 @@ the Okabe-Ito swatches in `look::set`, display sRGB, with
 | Neutral, a teleporter's receiver, a drop | sky blue (`NEUTRAL`, Halo 3 Forge's spawn and plasma blue) |
 | Weapon and equipment spawns, a teleporter's sender | orange |
 | Vehicle spawns | blue |
-| Trigger, BSP switch | yellow |
-| Kill, soft boundary | vermilion |
+| Trigger, BSP switch | sky blue (information) |
+| Kill | vermilion (danger) |
+| Soft boundary | orange (a warning) |
+| Invisible barrier | cool grey (`BARRIER`), outside the set |
 | Cover, devices | bluish green |
 | Siege, sound | reddish purple |
 | Team stand-ins (`TEAMS`) | red, blue, yellow, green, purple, orange in their nearest swatch; brown and pink ours |
