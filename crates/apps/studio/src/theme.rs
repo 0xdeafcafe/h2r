@@ -843,6 +843,32 @@ pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) ->
     clicked
 }
 
+/// A filter chip, 18 pt high: an optional type glyph and caption text on
+/// the neutral well, the selected fill while `on`. Whether it was clicked.
+pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &str, on: bool) -> bool {
+    let glyph_width = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
+    let width = caption_width(ui, text) + 2.0 * BADGE_PAD + glyph_width;
+    let (clicked, hovered, held) = press_box(ui, &format!("{text}###{id}"), [width, BADGE_H]);
+    let [x, y] = ui.item_rect_min();
+    let fill = match (held, on, hovered) {
+        (true, ..) => PRESS,
+        (_, true, true) => SELECT_HOVER,
+        (_, true, _) => SELECT,
+        (_, _, true) => HOVER,
+        _ => INPUT,
+    };
+    let dl = paint();
+    dl.add_rect([x, y], [x + width, y + BADGE_H], ink(fill)).filled(true).build();
+    if let Some((shape, colour)) = glyph {
+        dl.add_text([x + BADGE_PAD, text_top(ui, y, BADGE_H)], ink(colour), shape);
+    }
+    let text_ink = if on { TEXT } else { DIM };
+    caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(text_ink), text);
+    drop(dl);
+    nav_ring(ui);
+    clicked
+}
+
 #[cfg(feature = "native")]
 pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
     let ink = match tone {
@@ -1018,7 +1044,7 @@ pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
 
 /// The section gap of the current density (`Space::section_gap`) above
 /// the next item, unless it is the first in its window.
-fn section_gap(ui: &Ui) {
+pub(crate) fn section_gap(ui: &Ui) {
     let style = ui.clone_style();
     let spacing = style.item_spacing()[1];
     if ui.cursor_pos()[1] <= style.window_padding()[1] + spacing {
