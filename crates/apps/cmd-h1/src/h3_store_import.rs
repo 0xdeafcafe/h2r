@@ -55,7 +55,7 @@ use crate::h3_store_level::{self, LevelInputs, LevelStep};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 75;
+pub const CONVERTER: u32 = 76;
 
 /// The maps imported when none is asked for.
 pub const DEFAULT_MAPS: &[&str] = &["guardian"];
@@ -347,6 +347,16 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         return Ok(Summary::default());
     }
     let globals = halo2_globals(r.h2_disc)?;
+    // Halo 2's compiled particle stems: the particle systems of the items'
+    // effects are built on them (`h3_convert::particles`). Without them the
+    // systems are left out, named.
+    let particle_shaders = match halo2_particle_shaders(r.h2_disc) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            say(format!("effects' particle systems not converted: {e:#}"));
+            None
+        }
+    };
     let mut store =
         Store::open_game(Game::Halo3, &root).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
@@ -407,6 +417,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             materials: &materials,
             globals: &map_globals,
             halo2_materials: globals.len(),
+            particles: particle_shaders.as_deref(),
             halo3_materials: &halo3_materials,
             sounds: &sounds,
             info: &menu.info,
@@ -641,6 +652,22 @@ fn sounds<R: std::io::Read + std::io::Seek>(
 fn bitmap_key(name: &str) -> TagKey {
     h3_assets::store::key(FourCC(*b"bitm"), name)
         .unwrap_or_else(|_| TagKey::new(FourCC(*b"bitm"), format!("{}{name}", Game::Halo3.prefix())))
+}
+
+/// Halo 2's compiled particle stems (`particle_additive`,
+/// `particle_alpha_blend`), from the Halo 2 disc's `beavercreek.map`, the
+/// Halo 1 import's default base: what a converted `prt3` is compiled
+/// against (`h1_objects::particles::particle_shaders`).
+fn halo2_particle_shaders(disc: &Path) -> Result<Vec<h1_objects::particles::ParticleShader>> {
+    let bytes = crate::h1_cmd::read_h2_map(disc, "beavercreek")?;
+    let mut map = map::Map::from_reader(std::io::Cursor::new(bytes))
+        .map_err(|e| anyhow!("{}: beavercreek.map: {e}", disc.display()))?;
+    let base = h1_objects::base::Base::read(&mut map).map_err(|e| anyhow!("{}: beavercreek.map: {e}", disc.display()))?;
+    let shaders = h1_objects::particles::particle_shaders(&base).map_err(|e| anyhow!("{}: beavercreek.map: {e}", disc.display()))?;
+    if shaders.is_empty() {
+        return Err(anyhow!("{}: beavercreek.map has no particle stems", disc.display()));
+    }
+    Ok(shaders)
 }
 
 /// The names of Halo 2's global materials, in order, from the Halo 2 disc's

@@ -36,8 +36,10 @@ use map::{FourCC, TagId};
 use tags::defs::{self, Defs, Record, StructDef, Target, Val};
 use tags::repo::TagKey;
 
+use h1_objects::particles::ParticleShader;
+
 use crate::objects::{self, ModelRefs, Object, Out, h3_key};
-use crate::{Error, Result, effects, invalid};
+use crate::{Error, Result, effects, invalid, particles};
 
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
 pub const WEAPON_TYPE: u32 = 2;
@@ -712,6 +714,11 @@ struct Cx<'a, 's, R> {
     /// Each effect tried: its key when written, `None` when it has no part
     /// Halo 2 plays.
     effect_keys: BTreeMap<TagKey, Option<TagKey>>,
+    /// Halo 2's compiled particle stems, when the caller read a Halo 2 map:
+    /// without them every effect's particle systems are left out, named.
+    particles: Option<&'a [ParticleShader]>,
+    /// Each `prt3` tried: its blend code, or why it did not convert.
+    particle_keys: BTreeMap<TagKey, std::result::Result<u16, String>>,
     materials: BTreeSet<TagKey>,
     losses: Losses,
 }
@@ -755,6 +762,55 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         r
     }
 
+    /// Each event's particle systems of effect `s` as specs
+    /// ([`particles::Planned`]), their `prt3` converted and held; `None`
+    /// when no Halo 2 stems were given.
+    fn plan_particles(&mut self, s: &Struct) -> Option<particles::Planned> {
+        self.particles?;
+        let mut planned = Vec::new();
+        for e in s.block("events").unwrap_or_default() {
+            let d = e.floats("duration_bounds").unwrap_or(&[]);
+            let duration = (d.first().copied().unwrap_or(0.0) + d.get(1).copied().unwrap_or(0.0)) * 0.5;
+            let mut event = Vec::new();
+            for sys in e.block("particle_systems").unwrap_or_default() {
+                event.push(self.particle_system(sys, duration));
+            }
+            planned.push(event);
+        }
+        Some(planned)
+    }
+
+    /// One particle system of an effect as a spec: its `prt3` converted
+    /// once, its first emitter read ([`particles::read_emitter`]).
+    fn particle_system(&mut self, sys: &Struct, duration: f32) -> std::result::Result<particles::SystemSpec, String> {
+        let r = sys.tag_ref("particle").filter(|r| !r.datum.is_none()).copied().ok_or("it names no prt3")?;
+        let (key, blend) = self.particle(r.datum)?;
+        let emitter = sys.block("emitters").and_then(<[Struct]>::first).ok_or("it has no emitter")?;
+        let location = sys.int("location_index").unwrap_or(0);
+        particles::spec(&particles::read_emitter(emitter), &key, blend, duration, location)
+    }
+
+    /// The `prt3` `id` as a Halo 2 `prt3`, written once: its key and blend
+    /// code, or why it did not convert.
+    fn particle(&mut self, id: H3Id) -> std::result::Result<(TagKey, u16), String> {
+        let key = self.key(id).map_err(|e| e.to_string())?;
+        if let Some(r) = self.particle_keys.get(&key) {
+            return r.clone().map(|b| (key, b));
+        }
+        let shaders = self.particles.ok_or_else(|| "no Halo 2 particle stems were given".to_owned())?;
+        let made = particles::convert_prt3(&mut self.set.main, id, key.clone(), self.prefix, shaders);
+        let r = made.map(|p| {
+            let blend = p.blend;
+            self.push(Out { key: p.key, root: p.root, raw: Vec::new(), refs: p.refs });
+            blend
+        });
+        if let Err(why) = &r {
+            self.loss(&key, format!("its particle did not convert: {why}"));
+        }
+        self.particle_keys.insert(key.clone(), r.clone());
+        r.map(|b| (key, b))
+    }
+
     /// The effect `id` as a Halo 2 `effe` ([`effects::convert`]), written
     /// once: its key, or `None` when no part of it is one Halo 2 plays
     /// (named under the effect's key).
@@ -774,7 +830,8 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 if sid == 0 { String::new() } else { self.set.main.string_id(sid).unwrap_or("").to_owned() }
             })
             .collect();
-        let e = effects::convert(s, &markers, &mut |group, datum| match group.to_string().as_str() {
+        let planned = self.plan_particles(s);
+        let e = effects::convert_with(s, &markers, &mut |group, datum| match group.to_string().as_str() {
             "snd!" => match self.sound(datum) {
                 Ok(k) => effects::Part::Kept(FourCC(*b"snd!"), k),
                 Err(why) => effects::Part::Lost(format!("its sound is not stored: {why}")),
@@ -784,7 +841,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Err(why) => effects::Part::Lost(format!("its damage effect did not convert: {why}")),
             },
             other => effects::Part::Lost(effects::lost_kind(other)),
-        })?;
+        }, planned.as_ref())?;
         for l in e.losses {
             self.loss(&key, l);
         }
@@ -1504,6 +1561,8 @@ pub fn convert_grenades<R: Read + Seek>(
         done: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
+        particles: None,
+        particle_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),
     };
@@ -1569,6 +1628,22 @@ pub fn convert_item_with<R: Read + Seek>(
     kind: ItemKind,
     sounds: Option<&mut Sounds<'_, R>>,
 ) -> Result<Object> {
+    convert_item_with_particles(set, id, prefix, halo2, kind, sounds, None)
+}
+
+/// [`convert_item_with`], converting the particle systems of the item's
+/// effects on Halo 2's compiled particle stems `particles`
+/// (`h1_objects::particles::particle_shaders`): with `None` they are left
+/// out, named ([`crate::particles`]).
+pub fn convert_item_with_particles<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
+    kind: ItemKind,
+    sounds: Option<&mut Sounds<'_, R>>,
+    particles: Option<&[ParticleShader]>,
+) -> Result<Object> {
     let group = set.main.tag_group(id)?.to_string();
     let want = match kind {
         ItemKind::Weapon | ItemKind::UnitWeapon => "weap",
@@ -1586,6 +1661,8 @@ pub fn convert_item_with<R: Read + Seek>(
         done: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
+        particles,
+        particle_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),
     };
@@ -1638,6 +1715,8 @@ pub fn convert_refs<R: Read + Seek>(
         done: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
+        particles: None,
+        particle_keys: BTreeMap::new(),
         materials: BTreeSet::new(),
         losses: Vec::new(),
     };

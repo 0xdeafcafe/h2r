@@ -582,6 +582,9 @@ pub struct LevelInputs<'a> {
     /// How many of `globals` are Halo 2's: the build's element of Halo 3
     /// material `k` is this plus `k`.
     pub halo2_materials: usize,
+    /// Halo 2's compiled particle stems the items' effects are built on
+    /// (`None`: their particle systems are left out, named).
+    pub particles: Option<&'a [h1_objects::particles::ParticleShader]>,
     /// The map's Halo 3 global materials, as read
     /// (`h3_convert::materials::read_globals`).
     pub halo3_materials: &'a [h3_convert::materials::Material],
@@ -976,9 +979,9 @@ fn item_step<R: Read + Seek>(
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_mut() {
             Some(s) => {
                 let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
-                arsenal::convert_item_with(set, id, prefix, inputs.globals, kind, Some(&mut store_sound))
+                arsenal::convert_item_with_particles(set, id, prefix, inputs.globals, kind, Some(&mut store_sound), inputs.particles)
             }
-            None => arsenal::convert_item(set, id, prefix, inputs.globals, kind),
+            None => arsenal::convert_item_with_particles(set, id, prefix, inputs.globals, kind, None, inputs.particles),
         }))
         .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string());
