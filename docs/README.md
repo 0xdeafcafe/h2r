@@ -660,6 +660,7 @@ Reading and converting Halo 1 data:
 - [agent-api.md](apps/studio/agent-api/agent-api.md): the editor's socket API: JSON methods over maps, tags, placements, variants, playlists and UI screens, and content previews in a paired game (`game.preview`, `game.audio`)
 - [agent-api-methods.md](apps/studio/agent-api/agent-api-methods.md): the editor API, method reference by namespace
 - [agent-api-pairing.md](apps/studio/agent-api/agent-api-pairing.md): the editor API, pairing, mirror, views and previews in a paired game
+- [agent-api-live.md](apps/studio/agent-api/agent-api-live.md): the editor API, `tune.*`: live tag edits in one call, planned by rung, applied, waited on, kept or dropped
 - [agent-api-workspace.md](apps/studio/agent-api/agent-api-workspace.md): the editor API, tag workspace, Browser, packages, Forge variants, problems
 - [agent-api-media.md](apps/studio/agent-api/agent-api-media.md): the editor API, image generation, reviews, content checks, announcer and voices
 - [agent-api-extensions.md](apps/studio/agent-api/agent-api-extensions.md): the editor API, provider extension points per tool

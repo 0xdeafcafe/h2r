@@ -512,6 +512,13 @@ pub mod method {
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
     pub const GAME_PLACEMENT: &str = "game.placement";
+    // Typed tag edits sent to the paired game with its refresh, waited on
+    // (docs/apps/studio/agent-api/agent-api-live.md; api/tune.rs). `tune`,
+    // since the game owns `edit.*` and `live.*`.
+    pub const TUNE_PLAN: &str = "tune.plan";
+    pub const TUNE_APPLY: &str = "tune.apply";
+    pub const TUNE_KEEP: &str = "tune.keep";
+    pub const TUNE_DROP: &str = "tune.drop";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";
