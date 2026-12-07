@@ -154,6 +154,27 @@ fn sandbox_shipped_rows_swap_as_the_words_tables_did() {
             variant: Some("gauss".into())
         }
     );
+    // A collection entry's variant picks the role among those naming one
+    // tag: Halo 2's warthog is the plain warthog, with `gauss` the rocket one.
+    let h2_hog = k("vehi", r"objects\vehicles\warthog\warthog");
+    assert_eq!(
+        r.object_variant("halo1", &h2_hog, false, None).unwrap(),
+        Swap::Replace { key: k("vehi", r"halo1\vehicles\warthog\warthog"), variant: None }
+    );
+    assert_eq!(
+        r.object_variant("halo1", &h2_hog, false, Some("gauss")).unwrap(),
+        Swap::Replace { key: k("vehi", r"halo1\vehicles\rwarthog\rwarthog"), variant: None }
+    );
+    assert_eq!(
+        r.object_variant("halo1", &h2_hog, false, Some("")).unwrap(),
+        r.object_variant("halo1", &h2_hog, false, None).unwrap(),
+        "an empty variant is none"
+    );
+    assert_eq!(
+        r.object_variant("halo1", &h2_hog, false, Some("other")).unwrap(),
+        r.object_variant("halo1", &h2_hog, false, None).unwrap(),
+        "a variant no row carries falls to the first role"
+    );
     // Halo 2's battle rifle in Halo 1 is the assault rifle (an alias).
     let br = k("weap", r"objects\weapons\rifle\battle_rifle\battle_rifle");
     assert_eq!(

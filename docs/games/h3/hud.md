@@ -1,7 +1,7 @@
 # Halo 3's HUD on Halo 2's HUD path
 
 Status: Partly built (slice 13 of [import.md](import.md)). `chdt` and `chgd` read as typed tags; the player's and each weapon's HUD plan into Halo 2 `nhdt` widgets laid out as Halo 3's 4:3 view (shield meter at the top centre, grenades side by side at the top left, tracker at the bottom left, weapon panel at the top right, crosshair at the aim point); `h2 import halo3` stores them; the Spartan's biped and the Halo 3 weapons name them; the motion sensor's blips move to Halo 3's centre under the `halo3` HUD; the scoreboard is Halo 3's art fed as Halo 2's, named by the `halo3` sandbox's multiplayer globals. Static sprites and crosshairs draw baked in Halo 3's colours at rest. Not built: the meters' and texts' Halo 3 colours, animations and flashes, overshield layers, spike and fire grenades, zoom-level widgets, messages. Nothing here has been rendered or seen in a game.
-Code: `crates/games/h3-map/src/defs/{chdt,chgd}.txt` (typed tags), `crates/games/h3-convert/src/hud.rs` (read, plan, write), `crates/games/h3-convert/src/characters.rs` (`spartan_biped` names the player HUD), `crates/games/h3-assets/src/ramp.rs` (meter ramps), `crates/apps/cmd-h1/src/h3_store_hud.rs` (the import step), `crates/extensions/game-core/src/{hud,hud_swap}.rs` (style, sensor centre), `scripts/h3-plugin-to-def.py` (plugin to definition file).
+Code: `crates/games/h3-map/src/defs/{chdt,chgd}.txt` (typed tags), `crates/games/h3-convert/src/hud.rs` (read, plan, write), `crates/games/h3-convert/src/characters.rs` (`spartan_biped` names the player HUD), `crates/games/h3-assets/src/ramp.rs` (meter ramps), `crates/apps/cmd-h1/src/h3_store_hud.rs` (the import step), `crates/engine/render-bridge/src/native_hud/{grenades,charge}.rs` (the grenade and charge seams), `crates/engine/sim-objects/src/hud_aux.rs`, `crates/extensions/game-core/src/{hud,hud_swap}.rs` (style, sensor centre), `scripts/h3-plugin-to-def.py` (plugin to definition file).
 Tests: `h3-map/src/tag_tests.rs` (`disc_guardian_hud_tags_say_what_the_hud_is_made_of`), `h3-convert/src/hud_tests.rs`, `h3-convert/src/characters_tests.rs`, `h3-assets/src/ramp.rs`, `game-core/src/{hud,hud_swap_tests}.rs`.
 Switch: the sandbox file's `hud` ([asset-store.md](../h1/asset-store.md), "Settings"); no new environment switch.
 Evidence: [notes/2026-12-06-hud-evidence.md](notes/2026-12-06-hud-evidence.md).
@@ -97,6 +97,7 @@ Halo 2's meter shader fills where the texture's blue channel is below `hud_input
 | `shield_amount` | 16 (the shield) |
 | `weapon_ammo_loaded` | `0x36` (rounds) **S**: the hud-kit page lists it |
 | `weapon_heat`, `weapon_battery` | `0x31`, `0x38` |
+| `weapon_charge` | `0x2a` (free; answered by the charge seam, below) |
 
 ### The motion sensor
 
@@ -127,7 +128,12 @@ Halo 2's HUD record carries two grenade counts and a selected type (inputs 20 an
 | Seam | `render_bridge::native_hud::grenades`: an input byte `0x28` or `0x29` answers that slot's count as `hud_input1`; a widget whose state word A show bit is `0x4000` or `0x8000` shows while slot 2 or 3 is the unit's selected slot with a count. Registered by the walk on entry; Halo 2 definitions never use either byte or bit |
 | Unit | the local user's player record's unit datum (`+0x2c`), looked up in the frame's object table |
 
-The laser's heat meter is the ordinary heat input (`0x31`, `weapon_heat`). Its charge is not on the HUD: Halo 3 has no charge meter widget in the converted set, and the charge amount lives in the `H3` store with no render-side reader yet.
+The laser's heat meter is the ordinary heat input (`0x31`, `weapon_heat`). Its charge meter (`weapon_charge`) reads input `0x2a` (`hud::input::CHARGE`), which the render side answers the same way:
+
+| Part | Where |
+|---|---|
+| Charge | the weapon step publishes the charge amount after every trigger run (`h3_sim::weapon` `triggers`, `sim_objects::hud_aux::publish_charge`), forgotten with the weapon (`H3Store::remove`) |
+| Seam | `render_bridge::native_hud::charge`: input byte `0x2a` answers the charge of the unit's held weapon (`hud_aux::charge_of`: the unit's `weapon_index` slot of its `weapons`), 0 to 1, as `hud_input1`. Registered by the walk on entry; Halo 2 definitions never use the byte |
 
 ## The scoreboard
 

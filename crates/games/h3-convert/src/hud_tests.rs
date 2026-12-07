@@ -99,6 +99,20 @@ fn what_the_plan_cannot_place_is_named_not_dropped() {
 }
 
 #[test]
+fn a_charge_meter_reads_the_free_charge_input() {
+    let panel = collection(
+        "ammo_area",
+        "weapon_stats",
+        Some(place("top_right", [0.0; 2], [12.0, -8.0], [1.0; 2])),
+        vec![widget("charge", "meter", "weapon_charge", Some(place("parent", [1.0, 0.0], [-4.0, 50.0], [1.0; 2])), &[])],
+    );
+    let plan = plan_weapon(&Chud { collections: vec![panel] });
+    assert_eq!(plan.pieces.iter().map(|p| p.role).collect::<Vec<_>>(), [Role::Meter(input::CHARGE)]);
+    assert_eq!(input::CHARGE, 0x2a);
+    assert!(plan.losses.is_empty(), "{:?}", plan.losses);
+}
+
+#[test]
 fn an_ammo_meter_reads_the_rounds_and_a_count_its_input() {
     let panel = collection(
         "ammo_area",
