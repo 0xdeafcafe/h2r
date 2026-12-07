@@ -137,7 +137,8 @@ pub fn approval_reason(method: &str) -> Option<&'static str> {
         "reload", "playtest",
     ];
     let last = method.rsplit('.').next().unwrap_or(method);
-    if method.starts_with("chat.") {
+    // `check.run` reads the open map against its rules: it starts nothing.
+    if method.starts_with("chat.") || method == "check.run" {
         return None;
     }
     // game.edit and game.control act on a game already paired. A

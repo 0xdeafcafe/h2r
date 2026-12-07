@@ -1559,6 +1559,8 @@ mod fan_out_tests {
         let (bytes, [first, _, _]) = tag_tests::bsp_fixture();
         let (mut app, _, _) =
             tag_tests::app_with_registry(&t.0, bytes, tags::registry::Registry::builtin());
+        // The game runs this very map: the same cache checksum.
+        game.edits.lock().unwrap().checksum = app.session.source_checksum().unwrap();
         let mut play = Play::new();
         play.pair(&mut app, Endpoint::Unix(game.path.clone()));
         until(&mut play, &mut app, "game identity, journal and loaded BSP", |p, a| {
