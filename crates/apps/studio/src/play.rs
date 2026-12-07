@@ -25,6 +25,7 @@ pub mod mode;
 pub mod pair;
 pub mod objects;
 pub mod overlays;
+pub mod pane_size;
 pub mod picture;
 pub mod session;
 pub mod playtest;
@@ -1337,6 +1338,7 @@ impl Play {
         self.drive_camera(app);
         self.drive_blockout(app);
         self.drive_overlays(app);
+        self.drive_pane_size(app);
         self.drive_input(app);
         self.engine_pump(app, now);
         // Before Inspect's pump: an armed light pick reads its click.

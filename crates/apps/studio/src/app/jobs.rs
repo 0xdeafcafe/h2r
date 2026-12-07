@@ -44,8 +44,10 @@ struct Entry {
 
 impl Entry {
     fn summary(&self) -> Value {
+        let failed = self.state == "failed";
         json!({"id":self.id,"key":self.spec.key,"label":self.spec.label,"started_at":self.started,
-            "log_path":self.path,"state":self.state,"last_seq":self.log.ring.last})
+            "log_path":self.path,"state":self.state,"last_seq":self.log.ring.last,
+            "reason":failed.then(|| self.log.reason()).flatten()})
     }
 
     fn poll(&mut self, app: &mut App) {
