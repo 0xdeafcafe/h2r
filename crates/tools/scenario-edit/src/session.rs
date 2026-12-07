@@ -22,9 +22,11 @@ mod collision;
 mod ground;
 mod multi;
 mod nav;
+mod props;
 mod volume_edit;
 pub use area::AreaFrom;
 pub use multi::FieldEdit;
+pub use props::{GROUND_LIFT, yaw_towards};
 pub use volume_edit::NEW_VOLUME_SIZE;
 
 /// An open map.
