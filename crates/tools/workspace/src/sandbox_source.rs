@@ -7,7 +7,7 @@
 //! | Tag | What the build changes |
 //! |---|---|
 //! | the scenario (`scnr`) | each placed object and each character palette entry swapped by role ([`Resolved::object`], [`Resolved::character`]); netgame item spawns the same |
-//! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role; an entry whose role is `none` is removed |
+//! | an item or vehicle collection (`itmc`, `vehc`) | each entry's object swapped by role, the entry's variant picking the role among those naming its tag ([`Resolved::object_variant`]: `warthog` with `gauss` is the rocket warthog) and the swapped entry taking the target row's variant (none when it has none); an entry whose role is `none` is removed |
 //! | the globals (`matg`) | the player units of the level's mode (`player_representations`), when the unit is not the target sandbox's own, and their `first_person_hands` when the target names arms (`player.arms`); in multiplayer, element 3 (a profile that picks the Elite) takes the target's Elite unit and arms (`player.elite`) where it names them; a mode with no unit is an error |
 //! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera`, its standing and crouched camera heights |
 //! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
@@ -295,8 +295,13 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     fn object(&self, key: &TagKey) -> Result<Swap> {
+        self.object_variant(key, None)
+    }
+
+    /// As [`Self::object`] for an object of variant `variant`.
+    fn object_variant(&self, key: &TagKey, variant: Option<&str>) -> Result<Swap> {
         self.resolved
-            .object(&self.target, key, false)
+            .object_variant(&self.target, key, false, variant)
             .map_err(|e| invalid(format!("sandbox {}: {e}", self.target)))
     }
 
@@ -529,11 +534,22 @@ impl<S: TagSource> SandboxSource<S> {
                 out.push(e);
                 continue;
             };
-            match self.object(&k)? {
+            // The entry's variant picks the role among those naming its tag
+            // (`warthog` with `gauss` is the rocket warthog), and the
+            // target's row gives the swapped entry its own variant, none
+            // when the row has none: the old one names nothing there.
+            let variant = match e.get("variant") {
+                Some(Val::String(Str::Text(v))) if !v.is_empty() => Some(v.clone()),
+                _ => None,
+            };
+            match self.object_variant(&k, variant.as_deref())? {
                 Swap::Itself => out.push(e),
                 Swap::Drop => self.applied.dropped += 1,
-                Swap::Replace { key: to, .. } => {
+                Swap::Replace { key: to, variant } => {
                     set_ref(&mut e, "object", &to);
+                    if let Some(v) = e.get_mut("variant") {
+                        *v = Val::String(Str::Text(variant.unwrap_or_default()));
+                    }
                     self.applied.swapped += 1;
                     out.push(e);
                 }

@@ -91,6 +91,14 @@ pub mod input {
     pub const BATTERY_COUNT: u8 = 0x32;
     /// The first grenade count (`h1hud::text::INPUT_GRENADES`): frag, then plasma.
     pub const GRENADE_COUNT: u8 = 20;
+    /// The counts of slots 2 and 3 (spike, firebomb): free input bytes the
+    /// engine answers from the unit's grenades
+    /// (`render_bridge::native_hud::grenades::COUNT_INPUT`).
+    pub const HIGH_GRENADE_COUNT: u8 = 0x28;
+    /// The held weapon's charge amount, the Spartan laser's: a free input
+    /// byte the engine answers from the unit's held weapon
+    /// (`render_bridge::native_hud::charge::CHARGE_INPUT`).
+    pub const CHARGE: u8 = 0x2a;
 }
 
 /// The window state flag of the view the plan takes, the 480i full
@@ -623,6 +631,7 @@ fn count_input(w: &Widget, grenade: Option<u8>) -> std::result::Result<u8, Strin
         ("weapon_ammo_reserve", _) => Ok(input::RESERVE_COUNT),
         ("weapon_ammo_loaded", _) => Ok(input::LOADED_COUNT),
         ("weapon_battery", _) => Ok(input::BATTERY_COUNT),
+        ("grenade_count", Some(k)) if k >= 2 => Ok(input::HIGH_GRENADE_COUNT + k - 2),
         ("grenade_count", Some(k)) => Ok(input::GRENADE_COUNT + k),
         (i, _) => Err(format!("count input {i}")),
     }
@@ -651,8 +660,8 @@ fn lose(plan: &mut Plan, c: &Collection, w: &Widget, why: impl std::fmt::Display
 pub enum Gate {
     /// Shown whenever its HUD is.
     Always,
-    /// Shown while Halo 2's grenade type `k` (frag 0, plasma 1) is
-    /// selected.
+    /// Shown while grenade slot `k` (frag 0, plasma 1, spike 2, firebomb 3)
+    /// is selected.
     Grenade(u8),
     /// Shown on the stowed weapon's pass (word C `0x04`).
     Backpack,
@@ -702,6 +711,8 @@ pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
             let special = flags.iter().find_map(|f| match *f {
                 "unit_misc_state.human_gren_selected" => Some(Gate::Grenade(0)),
                 "unit_misc_state.plasma_gren_selected" => Some(Gate::Grenade(1)),
+                "unit_misc_state.claymore_gren_selected" => Some(Gate::Grenade(2)),
+                "unit_misc_state.fire_gren_selected" => Some(Gate::Grenade(3)),
                 "weapon_armed_state.backpack" => Some(Gate::Backpack),
                 _ => None,
             });
@@ -713,6 +724,20 @@ pub fn gate(c: &Collection, w: &Widget) -> std::result::Result<Gate, String> {
     }
     Ok(out)
 }
+
+/// The state flags of the highlights of grenade slots 2 and 3: Halo 2's own
+/// grenade highlight words with the show bit the engine's seam answers
+/// (`render_bridge::native_hud::grenades::SELECTED_BIT` `0x4000` and
+/// `0x8000`) in place of the frag and plasma bits, so each shows only while
+/// its slot is the selected one with a count.
+pub const HIGH_GRENADE_STATES: [[u8; 20]; 2] = {
+    let mut slots = h1hud::GRENADE_STATES;
+    slots[0][0] = 0;
+    slots[0][1] = 0x40;
+    slots[1][0] = 0;
+    slots[1][1] = 0x80;
+    slots
+};
 
 /// Halo 2's state words of a stowed weapon's widget: show on word C
 /// `0x04` alone (docs/games/h1-runtime/hud-weapons.md: Halo 2 draws
@@ -773,14 +798,18 @@ pub fn plan_unit(chud: &Chud) -> Plan {
         let shield = c.class == "shield";
         let ring = c.class == "undefined_use_parent" && (c.name == "in_helmet_top" || c.name == "in_helmet_bottom");
         let sensor = c.class == "motion_sensor";
-        // Halo 2 has two grenade types: frag and plasma, by the anchor.
+        // Four grenade slots by the anchor: frag and plasma are Halo 2's two
+        // types; spike and firebomb take the engine's slot 2 and 3 inputs
+        // and highlight bits ([`HIGH_GRENADE_STATES`]).
         let grenade = match c.place.as_ref().map(|p| p.anchor.as_str()) {
             Some("grenade_human") if c.class == "grenades" => Some(0u8),
             Some("grenade_plasma") if c.class == "grenades" => Some(1u8),
+            Some("grenade_brute") if c.class == "spike_grenade" => Some(2u8),
+            Some("grenade_fire") if c.class == "fire_grenade" => Some(3u8),
             _ => None,
         };
-        if matches!(c.class.as_str(), "spike_grenade" | "fire_grenade") {
-            plan.losses.push(format!("{}: Halo 2 has no state for this grenade", c.name));
+        if matches!(c.class.as_str(), "spike_grenade" | "fire_grenade") && grenade.is_none() {
+            plan.losses.push(format!("{}: a grenade collection at an anchor that is not its slot's", c.name));
             continue;
         }
         if !(shield || ring || sensor || grenade.is_some()) {
@@ -792,7 +821,8 @@ pub fn plan_unit(chud: &Chud) -> Plan {
             }
             let state = match gate(c, w) {
                 Ok(Gate::Always) => h1hud::STATE,
-                Ok(Gate::Grenade(k)) if grenade == Some(k) => h1hud::GRENADE_STATES[usize::from(k)],
+                Ok(Gate::Grenade(k)) if grenade == Some(k) && k < 2 => h1hud::GRENADE_STATES[usize::from(k)],
+                Ok(Gate::Grenade(k)) if grenade == Some(k) => HIGH_GRENADE_STATES[usize::from(k - 2)],
                 Ok(g) => {
                     lose(&mut plan, c, w, format_args!("{g:?} on the unit's HUD"));
                     continue;
@@ -883,6 +913,7 @@ pub fn plan_weapon(chud: &Chud) -> Plan {
                 "weapon_ammo_loaded" => Some(input::ROUNDS),
                 "weapon_heat" => Some(input::HEAT),
                 "weapon_battery" => Some(input::BATTERY),
+                "weapon_charge" => Some(input::CHARGE),
                 _ => None,
             };
             let role = match role_of(w, input) {

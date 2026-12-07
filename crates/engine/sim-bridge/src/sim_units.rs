@@ -375,6 +375,11 @@ impl UnitCalls {
     /// after it.
     async fn callout(&mut self, what: &str, g: GuestCall) -> guest_layout::entry::Regs {
         self.flush();
+        // The stores go back before the callee runs: a throw or a pickup the
+        // callee makes (`sim_grenade`) takes them itself.
+        if let Some(stores) = self.stores.take() {
+            sim_objects::steps::put_stores(stores);
+        }
         let regs = call(&self.cx, what, g).await;
         self.reload();
         regs

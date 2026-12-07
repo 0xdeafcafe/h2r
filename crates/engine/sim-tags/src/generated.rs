@@ -3412,6 +3412,18 @@ pub struct Weap {
     pub damage_pyramid_angles: [f32; 2],
     /// `+0x1b8`
     pub damage_pyramid_depth: f32,
+    /// `+0x1bc`
+    pub n1st_hit_melee_damage: TagRef<AnyGroup>,
+    /// `+0x1c4`
+    pub n1st_hit_melee_response: TagRef<AnyGroup>,
+    /// `+0x1cc`
+    pub n2nd_hit_melee_damage: TagRef<AnyGroup>,
+    /// `+0x1d4`
+    pub n2nd_hit_melee_response: TagRef<AnyGroup>,
+    /// `+0x1dc`
+    pub n3rd_hit_melee_damage: TagRef<AnyGroup>,
+    /// `+0x1e4`
+    pub n3rd_hit_melee_response: TagRef<AnyGroup>,
     /// `+0x1ec`
     pub lunge_melee_damage: TagRef<AnyGroup>,
     /// `+0x1f4`
@@ -3567,6 +3579,12 @@ impl Decode for Weap {
             throttle_maximum_adjustment_angle: f32_at(&b, 0x1ac),
             damage_pyramid_angles: std::array::from_fn(|k| f32_at(&b, 0x1b0 + 4 * k)),
             damage_pyramid_depth: f32_at(&b, 0x1b8),
+            n1st_hit_melee_damage: TagRef::new(u32_at(&b, 0x1c0)),
+            n1st_hit_melee_response: TagRef::new(u32_at(&b, 0x1c8)),
+            n2nd_hit_melee_damage: TagRef::new(u32_at(&b, 0x1d0)),
+            n2nd_hit_melee_response: TagRef::new(u32_at(&b, 0x1d8)),
+            n3rd_hit_melee_damage: TagRef::new(u32_at(&b, 0x1e0)),
+            n3rd_hit_melee_response: TagRef::new(u32_at(&b, 0x1e8)),
             lunge_melee_damage: TagRef::new(u32_at(&b, 0x1f0)),
             lunge_melee_response: TagRef::new(u32_at(&b, 0x1f8)),
             melee_damage_reporting_type: u8_at(&b, 0x1fc),

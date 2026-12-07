@@ -46,6 +46,8 @@ struct Fake {
     model: MovementModel,
     steps: DamageSteps,
     format: TagFormat,
+    /// What `strike_scales` answers.
+    scales: crate::damage_steps::Scales,
 }
 
 impl Fake {
@@ -62,6 +64,7 @@ impl Fake {
             model: MovementModel::Halo2,
             steps: DamageSteps::default(),
             format: TagFormat::Halo2,
+            scales: Default::default(),
         };
         // The record: tag 1, no pending marker, no source.
         f.write_u32(RECORD, 1);
@@ -147,6 +150,11 @@ impl InstanceHost for Fake {
     }
     fn strike_tags(&self) -> Option<&dyn TagBytes> {
         Some(&NoTags)
+    }
+    fn strike_scales(&mut self, body_at: u32) -> crate::damage_steps::Scales {
+        // Only the victim's body is asked about.
+        assert_eq!(body_at, body_of(A));
+        self.scales
     }
     async fn chain_weight(&mut self, object: Datum, next: Datum, _: u32) -> f32 {
         self.calls.push(format!("chain_weight {:#x} {:#x}", object.raw(), next.raw()));
@@ -410,4 +418,104 @@ fn the_step_is_only_asked_when_the_match_the_kind_and_the_format_say_so() {
             "{what}"
         );
     }
+}
+
+/// A registered step that keeps the last hit it was told and answers a
+/// fixed one.
+struct Spy {
+    applied: Applied,
+    seen: Arc<std::sync::Mutex<Option<crate::damage_steps::Strike>>>,
+}
+
+/// A registered step that keeps the scales its strike carried.
+struct ScaleSpy(std::sync::Arc<std::sync::Mutex<Option<crate::damage_steps::Scales>>>);
+
+impl crate::damage_steps::DamageStep for Spy {
+    fn model(&self) -> MovementModel {
+        MovementModel::Halo3
+    }
+    fn serves(&self, kind: crate::movement::Kind) -> bool {
+        kind == crate::movement::Kind::Biped
+    }
+    fn claims(&self, format: TagFormat) -> bool {
+        format == TagFormat::Halo3
+    }
+    fn apply(&self, _: &dyn TagBytes, strike: &crate::damage_steps::Strike, _: Vitals) -> Result<Applied, crate::damage_steps::Unported> {
+        *self.seen.lock().unwrap() = Some(*strike);
+        Ok(self.applied)
+    }
+    fn recharge(&self, _: &dyn TagBytes, _: &crate::damage_steps::Tick, _: Vitals) -> Result<crate::damage_steps::Recharged, crate::damage_steps::Unported> {
+        Err("unused")
+    }
+}
+
+impl crate::damage_steps::DamageStep for ScaleSpy {
+    fn model(&self) -> MovementModel {
+        MovementModel::Halo3
+    }
+    fn serves(&self, kind: crate::movement::Kind) -> bool {
+        kind == crate::movement::Kind::Biped
+    }
+    fn claims(&self, format: TagFormat) -> bool {
+        format == TagFormat::Halo3
+    }
+    fn apply(&self, _: &dyn TagBytes, strike: &crate::damage_steps::Strike, _: Vitals) -> Result<Applied, crate::damage_steps::Unported> {
+        *self.0.lock().unwrap() = Some(strike.scales);
+        Ok(FakeStep::NO_HIT)
+    }
+    fn recharge(&self, _: &dyn TagBytes, _: &crate::damage_steps::Tick, _: Vitals) -> Result<crate::damage_steps::Recharged, crate::damage_steps::Unported> {
+        Err("unused")
+    }
+}
+
+#[test]
+fn the_step_is_told_the_records_hit_material_and_the_depletion_in_progress() {
+    let mut f = Fake::new();
+    let hit = routed(&mut f);
+    let seen = Arc::new(std::sync::Mutex::new(None));
+    f.steps = DamageSteps::default();
+    f.steps.register(Arc::new(Spy { applied: hit, seen: seen.clone() }));
+    // The chain loop copies the section's or marker's word into `+7c`; the
+    // record's word at the time of the hit is what the step reads.
+    f.write_u16(body_of(A) + body::FLAGS, body_flag::SHIELD_EFFECT);
+    f.write_u16(INFO + info::WORD_CE, 7);
+    run(&mut f, A);
+    let strike = seen.lock().unwrap().expect("the step ran");
+    assert!(strike.shield_down);
+    assert_eq!(strike.material, 7);
+}
+
+#[test]
+fn a_depletion_that_asks_for_the_lock_holds_the_shield_stun_at_its_cap() {
+    let mut f = Fake::new();
+    let hit = routed(&mut f);
+    f.steps = DamageSteps::default();
+    f.steps.register(Arc::new(FakeStep {
+        model: MovementModel::Halo3,
+        applied: Applied { shield_lock: true, ..hit },
+        shield: Phase::Idle,
+        body: Phase::Idle,
+    }));
+    run(&mut f, A);
+    assert_eq!(f.read_u16(body_of(A) + body::SHIELD_STUN), SHIELD_LOCK);
+    // Without the lock the step's own stun stays.
+    let mut g = Fake::new();
+    routed(&mut g);
+    run(&mut g, A);
+    assert_eq!(g.read_u16(body_of(A) + body::SHIELD_STUN), 6);
+}
+
+#[test]
+fn the_registered_step_is_handed_the_hosts_scales_for_the_victim() {
+    let mut f = Fake::new();
+    with_info(&mut f, 1);
+    f.model = MovementModel::Halo3;
+    f.format = TagFormat::Halo3;
+    f.write_u8(body_of(A) + body::KIND, 0);
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(None));
+    f.steps.register(Arc::new(ScaleSpy(seen.clone())));
+    f.scales = crate::player_traits::PlayerTraits { health: 2.0, shield: 1.5, ..Default::default() }.scales();
+    run(&mut f, A);
+    let got = seen.lock().unwrap().expect("the step ran");
+    assert_eq!((got.resistance, got.shield_cap, got.shield), (Some(2.0), Some(1.5), 1.0));
 }

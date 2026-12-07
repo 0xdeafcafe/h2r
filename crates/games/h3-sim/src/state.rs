@@ -129,6 +129,15 @@ pub struct H3Object {
     /// its bits, kept from the last hit that read it: the speed scale's
     /// factor (`1 - term x penalty`). 0 until a hit has read it.
     pub stun_penalty_bits: u32,
+    /// The ground carry cap's kept anchor (the motor's vector at `+0x10`: the
+    /// animation velocity, `in +0x154`, as bits), the tick it was kept on and
+    /// whether one is kept ([`crate::ground::carry_cap`]).
+    pub carry_anchor_bits: [u32; 3],
+    pub carry_tick: u32,
+    pub carry_kept: bool,
+    /// A player's jump cooldown in ticks (the object's byte `+0x491`): set
+    /// by a launch, down one a tick, read by the jump gate.
+    pub jump_cooldown: u8,
 }
 
 impl H3Object {
@@ -168,6 +177,12 @@ impl H3Object {
         w.u32(self.stun_term_bits);
         w.u16(self.hit_stun_ticks as u16);
         w.u32(self.stun_penalty_bits);
+        for b in self.carry_anchor_bits {
+            w.u32(b);
+        }
+        w.u32(self.carry_tick);
+        w.u8(u8::from(self.carry_kept));
+        w.u8(self.jump_cooldown);
     }
 
     pub(crate) fn read(r: &mut Reader<'_>) -> Result<Self, RestoreError> {
@@ -192,6 +207,10 @@ impl H3Object {
         let stun_term_bits = r.u32()?;
         let hit_stun_ticks = r.u16()? as i16;
         let stun_penalty_bits = r.u32()?;
+        let carry_anchor_bits = [r.u32()?, r.u32()?, r.u32()?];
+        let carry_tick = r.u32()?;
+        let carry_kept = flag(r.u8()?)?;
+        let jump_cooldown = r.u8()?;
         Ok(H3Object {
             handle,
             mode,
@@ -210,6 +229,10 @@ impl H3Object {
             stun_term_bits,
             hit_stun_ticks,
             stun_penalty_bits,
+            carry_anchor_bits,
+            carry_tick,
+            carry_kept,
+            jump_cooldown,
         })
     }
 }

@@ -969,10 +969,37 @@ impl Resolved {
     /// `precision` is whether the game variant starts players with a
     /// precision weapon.
     pub fn object(&self, target: &str, key: &TagKey, precision: bool) -> Result<Swap, Error> {
+        self.object_variant(target, key, precision, None)
+    }
+
+    /// As [`Self::object`] for an object placed with variant `variant`
+    /// (a collection entry's): when several roles of the source file name
+    /// `key`, the one whose row carries that variant is the role (Halo 2's
+    /// `warthog` with `gauss` is `vehicle.warthog.rocket`), else the first
+    /// row naming the tag.
+    pub fn object_variant(
+        &self,
+        target: &str,
+        key: &TagKey,
+        precision: bool,
+        variant: Option<&str>,
+    ) -> Result<Swap, Error> {
         let target = self.target(target)?;
         let Some((n, role)) = self.items.get(key) else {
             return Ok(Swap::Itself);
         };
+        let by_variant = variant.filter(|v| !v.is_empty()).and_then(|v| {
+            self.sandboxes[*n].roles.iter().find_map(|(name, row)| match row {
+                Row::Tag(p)
+                    if (p.key == *key || p.also.contains(key))
+                        && p.variant.as_deref().is_some_and(|pv| pv.eq_ignore_ascii_case(v)) =>
+                {
+                    Some(name)
+                }
+                _ => None,
+            })
+        });
+        let role = by_variant.unwrap_or(role);
         if self.sandboxes[*n].id == target.id {
             return Ok(Swap::Itself);
         }

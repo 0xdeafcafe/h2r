@@ -1,6 +1,6 @@
 # Halo 3 multiplayer sandbox: what converts and what is lost
 
-Status: Partly built. Every weapon, vehicle and player biped Halo 3's multiplayer maps hold has a decision below; equipment is listed, not converted. No converted item has been fired, driven or played in a game.
+Status: Partly built. Every weapon, vehicle and player biped Halo 3's multiplayer maps hold has a decision below; equipment is listed and is never converted (owner: no equipment). No converted item has been fired, driven or played in a game.
 Code: `content/halo3/sandboxes/halo3.sandbox.yaml`, `crates/games/h3-convert/src/arsenal.rs`, `vehicles.rs`, `characters.rs`, `effects.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_step`, `character_step`). Tests: as [weapons.md](weapons.md), [vehicles.md](vehicles.md), [animation.md](animation.md). Inventory: `scripts/h3-sandbox-inventory.py`.
 Switch: none. A level takes the `halo3` sandbox through the `game.sandbox` setting ([asset-store.md](../h1/asset-store.md)).
 
@@ -16,18 +16,19 @@ One row per item a player meets on the 11 multiplayer maps of the retail disc ([
 
 ## Weapons
 
-Every weapon below converts with Halo 3's tuning, model, projectiles, damage, effects and sounds ([weapons.md](weapons.md)); an effect's particles, lights and decals and a projectile's material effects are lost on all of them. The Halo 3 kinds Halo 2 lacks (the Spartan laser's weapon type and charge trigger, the flamethrower's spew-charge, the energy blade's type and sword charge, lock-on times, the empty and clang melee, the spike and firebomb projectile blocks) are kept in the engine extension of the converted tags ([weapons.md](weapons.md), "Halo 3 fields"); the game runs them as [h3-weapons.md](weapon-sim.md)'s later slices land, and a weapon of those kinds fires as Halo 2's nearest kind until then.
+Every weapon below converts with Halo 3's tuning, model, projectiles, damage, effects and sounds ([weapons.md](weapons.md)); an effect's decals are lost on all of them; its lights and a projectile's material effects convert ([weapons.md](weapons.md), "Effects and sounds"), and its particle systems convert close to Halo 3's, not exact (white, no gravity, the first frame of a sheet: [weapons.md](weapons.md), "Particles"). The Halo 3 kinds Halo 2 lacks (the Spartan laser's weapon type and charge trigger, the flamethrower's spew-charge, the energy blade's type and sword charge, lock-on times, the empty and clang melee, the spike and firebomb projectile blocks) are kept in the engine extension of the converted tags ([weapons.md](weapons.md), "Halo 3 fields"); the game runs them as [h3-weapons.md](weapon-sim.md)'s later slices land, and a weapon of those kinds fires as Halo 2's nearest kind until then.
 
 | Item | Halo 3 tag | Row | Lost beyond the common |
 |---|---|---|---|
-| Assault rifle, SMG | `assault_rifle`, `smg` | `weapon.rifle.automatic` (the SMG is its `also`: a placed SMG is the assault rifle) | the SMG as its own weapon |
+| Assault rifle | `assault_rifle` | `weapon.rifle.automatic` | |
+| SMG | `smg` | `weapon.smg` (its own weapon, dual-wieldable: Halo 3's dual wield flags are kept; Halo 2 and Halo 1 alias it to their automatic rifle) | |
 | Battle rifle, carbine, magnum, plasma pistol, plasma rifle, needler, sniper, shotgun, rocket launcher, brute shot | their own | their own | |
 | Mauler, spiker, gravity hammer, Spartan laser | `excavator`, `spike_rifle`, `gravity_hammer`, `spartan_laser` | their own | |
 | Energy sword | `energy_blade` | `weapon.energy.sword` | |
 | Flamethrower | `flamethrower` | `weapon.flamethrower` | |
 | Beam rifle, fuel rod, sentinel beam | `beam_rifle`, `flak_cannon`, `sentinel_gun` | their own | |
 | Missile pod | `missile_pod` | `weapon.missile.pod` | |
-| Detached machine gun and plasma cannon | `machinegun_turret`, `plasma_cannon` (`weap`) | no | tearing a turret off: Halo 2 has no detach |
+| Detached machine gun and plasma cannon | `machinegun_turret`, `plasma_cannon` (`weap`) | `weapon.turret.machinegun`, `weapon.turret.plasma` (converted as weapons; `none` under Halo 2 and Halo 1) | tearing a turret off in a running game: the rule is `h3_sim::detach` ([vehicles.md](vehicles.md), "Detaching a turret"), the game-layer glue that triggers it is not written |
 | Flag, ball, bomb | `flag`, `ball`, `assault_bomb` | no | Halo 2's game engine places its own objective items |
 
 Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.md)).
@@ -40,7 +41,7 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 | Spike, firebomb grenade | `claymore_grenade`, `firebomb_grenade` | converted through the globals sheet's four-slot table (slots 2 and 3: pickup as grenade type 2 and 3, projectile with its brute-grenade or fire-bomb block, throwing effect); not placed by a sandbox row, whose role Halo 2 has no kind for |
 | Overshield, camouflage | `powerup_red`, `powerup_blue` | converts as Halo 2's powerup |
 | Custom powerup | `powerup_yellow` | not converted |
-| Bubble shield, trip mine, power drain, regenerator, radar jammer, flare, grav lift, deployable cover | `*_equipment` | not converted (owner: not now). Each has a role (`equipment.regenerator`, `.jammer`, ...); halo2 and halo1 rows are `none` |
+| Bubble shield, trip mine, power drain, regenerator, radar jammer, flare, grav lift, deployable cover | `*_equipment` | not converted, and not to be (owner: no equipment). Each has a role (`equipment.regenerator`, `.jammer`, ...); halo2 and halo1 rows are `none` |
 | Invincibility, ammunition | `invincibility_equipment`, `*_ammo` | never placed on a multiplayer map: no row |
 
 ## Vehicles
@@ -69,6 +70,17 @@ Vehicle guns convert as unit weapons with their vehicle ([vehicles.md](vehicles.
 
 - The rows above are code read and disc data inventoried; the disc tests of [weapons.md](weapons.md), [vehicles.md](vehicles.md) and [animation.md](animation.md) are written, not run.
 - No item has been used in a game: firing, sounds, driving and the Elite's first-person view need a round under the `halo3` sandbox.
+
+## Seeing it in game
+
+`scripts/h3-showcase.sh` (driver `scripts/h3-showcase.py`) runs the sandbox's items through `h2 agent` on a headless `h2 serve` under `game.sandbox=halo3`: on Guardian the nine weapons (assault rifle, battle rifle, Spartan laser charge and fire, shotgun, mauler, spiker, brute shot, gravity hammer melee, needler), the rocket launcher's lock-on at a warthog, the four grenades and walk, jump and crouch; on Riverworld each of warthog, mongoose, ghost, banshee, scorpion, hornet and chopper, boarded with X and driven or flown 150 ticks. It uses existing methods only (`sim.give`, `sim.spawn`, `sim.state.set`, `probe.weapon`, `probe.move`, `input.pad`, `sim.interaction`, `world.object`, `render.capture`).
+
+```sh
+H2_DISC=disc/halo2.iso H2_IMAGE=<image dir> scripts/h3-showcase.sh [guardian|riverworld|all]
+SHOWCASE_SOCKET=<socket> scripts/h3-showcase.sh guardian   # a serve you already run
+```
+
+Each step takes a frame (`~/Library/Caches/h2recomp/frames/capture-*.png`) and keeps its probe report as JSON. `summary-<phase>.md` is the one page: pass or fail per step, judged by ammo or heat dropped, a projectile in the probe's `shots`, the laser's charge state, a rocket lock, the grenade count falling and a `release` command, the biped's walk, airborne and crouch state, and the boarded vehicle's `world.object` position moving. A failed boarding keeps `sim.interaction`'s answer. Pad buttons follow the default layout (`rt` fire, `b` melee, `rs` zoom, `white` grenade switch, `lt` throw, `ls` crouch, `x` board); spike and firebomb grenades are picked up from a spawned `eqip`. Written without a run: the first run may need button or tag fixes.
 
 ## Related
 

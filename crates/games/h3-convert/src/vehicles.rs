@@ -462,6 +462,20 @@ pub const GEAR_FIELDS: &[Pair] = &[
     ("downshift_fraction", "engine_down_shift_scale", Same),
 ];
 
+/// The vehicle fields of the root both games name alike, in the same unit
+/// (floats, seconds, radians a second), that Halo 3's `vehi` holds and the
+/// template would otherwise keep: how fast a flipped vehicle may spin, the
+/// crouch, the seat accelerations and the wheel blur. Written when Halo 3's
+/// definition has them (`copy_present`).
+pub const VEHICLE_FIELDS: &[Pair] = &[
+    ("minimum_flipping_angular_velocity", "minimum_flipping_angular_velocity", Same),
+    ("maximum_flipping_angular_velocity", "maximum_flipping_angular_velocity", Same),
+    ("crouch_transition_time", "crouch_transition_time", Same),
+    ("seat_entrance_acceleration_scale", "seat_entrance_acceleration_scale", Same),
+    ("seat_exit_acceleration_scale", "seat_exit_acceleration_scale", Same),
+    ("blur_speed", "blur_speed", Same),
+];
+
 /// The ground and anti-gravity laws (`vehi` root). V: the retail and
 /// Halo 3 warthogs agree on both slopes (0.766, 0.6428), the ghosts on the
 /// bank lift (0.7).
@@ -602,6 +616,35 @@ pub fn copy_pairs(r: &mut Record, base: &str, src: &Fields, pairs: &[Pair]) -> R
         }
     }
     Ok(())
+}
+
+/// [`copy_pairs`] for the pairs `src` has; one it lacks keeps the template's.
+pub fn copy_present(r: &mut Record, base: &str, src: &Fields, pairs: &[Pair]) -> Result<()> {
+    let have: Vec<Pair> = pairs.iter().filter(|(_, h3, _)| src.contains_key(*h3)).copied().collect();
+    copy_pairs(r, base, src, &have)
+}
+
+/// What a type block's numbers need to drive at all: Halo 2's engine types
+/// (tank, jeep) go nowhere on a zero engine or wheel, and its flying and
+/// hover types stand still on a zero speed. `(Halo 3 block, floats that
+/// must be above zero)`.
+pub const DRIVE_MUST_BE_POSITIVE: &[(&str, &[&str])] = &[
+    ("human_jeep_type", &["engine_moment", "engine_maximum_angular_velocity", "wheel_circumferance"]),
+    ("human_tank_type", &["engine_moment", "engine_maximum_angular_velocity", "wheel_circumferance"]),
+    ("chopper_type", &["engine_moment", "engine_maximum_angular_velocity", "wheel_circumferance"]),
+    ("alien_scout_type", &["maximum_forward_speed", "speed_acceleration"]),
+    ("alien_fighter_type", &["maximum_forward_speed", "speed_acceleration"]),
+];
+
+/// The names of `block`'s drive numbers that are not above zero
+/// ([`DRIVE_MUST_BE_POSITIVE`]); a field Halo 3 lacks counts.
+pub fn drive_problems(block: &str, drive: &Fields) -> Vec<&'static str> {
+    let Some((_, names)) = DRIVE_MUST_BE_POSITIVE.iter().find(|(b, _)| *b == block) else { return Vec::new() };
+    names
+        .iter()
+        .copied()
+        .filter(|n| !matches!(drive.get(*n), Some(H3Val::Num(Num::Float(x))) if x.is_finite() && *x > 0.0))
+        .collect()
 }
 
 /// The index of `name` in `names`, -1 none or empty.
@@ -783,16 +826,27 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         .find(|(b, _)| *b == src.type_block)
         .ok_or_else(|| invalid(format!("no drive fields for {}", src.type_block)))?
         .1;
-    copy_pairs(&mut r, "", &src.drive, pairs)?;
+    // A number Halo 3 holds at zero (or lacks) where Halo 2 divides by it or
+    // stands still on it keeps the template's: named, not copied.
+    let mut drive = src.drive.clone();
+    for n in drive_problems(&src.type_block, &src.drive) {
+        drive.remove(n);
+        losses.push(format!("{} {n} is not above zero: the template's value is kept", src.type_block));
+    }
+    copy_present(&mut r, "", &drive, pairs)?;
     if matches!(src.vehicle_type, 0 | 1) {
-        let gd = d.child("gears").expect("vehi gears");
-        let mut gears = Vec::new();
-        for g in &src.gears {
-            let mut e = defs::default_record(gd);
-            copy_pairs(&mut e, "", g, GEAR_FIELDS)?;
-            gears.push(e);
+        if src.gears.is_empty() {
+            losses.push("Halo 3's type block has no gears: the template's are kept".into());
+        } else {
+            let gd = d.child("gears").expect("vehi gears");
+            let mut gears = Vec::new();
+            for g in &src.gears {
+                let mut e = defs::default_record(gd);
+                copy_pairs(&mut e, "", g, GEAR_FIELDS)?;
+                gears.push(e);
+            }
+            set(&mut r, "gears", Val::Block(gears))?;
         }
-        set(&mut r, "gears", Val::Block(gears))?;
     }
     match src.type_block.as_str() {
         "vtol_type" => {
@@ -825,6 +879,7 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         _ => {}
     }
     copy_pairs(&mut r, "", &src.root, GROUND_FIELDS)?;
+    copy_present(&mut r, "", &src.root, VEHICLE_FIELDS)?;
     let fd = d.child("friction_points").expect("vehi friction points");
     let mut points = Vec::new();
     for f in &src.friction {

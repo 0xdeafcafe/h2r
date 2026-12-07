@@ -69,7 +69,11 @@ The Halo 2 template of each Halo 3 vehicle (`VEHICLES`):
 Each runs on the Halo 2 type nearest its handling, and what that type
 has no field for goes in the engine extension past the retail root
 ([objects.md](../../formats/tags/objects.md), "Engine extension: vehi").
-The native vehicle update applies part of it on top of the type
+The native vehicle update applies part of it on top of the type (the
+Hornet's self-righting, rotor damping and hover on the lift input; the
+Chopper's boost push, gyroscope, magic turning and bank; the Hornet's yaw
+toward the driver's aim); the Hornet's drag and lift arms are ported or
+stored, not run
 ([object-update-bodies-units.md](../../engine/sim-objects/object-update-bodies-units.md),
 "Halo 3 behaviours").
 
@@ -127,6 +131,13 @@ hover points.
 | `vehicle.turret.defender` | Snowbound's Covenant defender | alias: Shade | alias: Shade |
 | `vehicle.chopper` | Chopper | alias: Ghost | alias: Ghost |
 | `vehicle.hornet` | Hornet | alias: Banshee | alias: Banshee |
+| `weapon.turret.machinegun`, `weapon.turret.plasma` | the detached turret weapons ([Detaching a turret](#detaching-a-turret)) | `none` | `none` |
+
+### Detaching a turret
+
+Halo 3's machine-gun turret and plasma cannon are tags in two groups at one path: the `vehi` a map places (`vehicle.turret.*`) and the `weap` a player carries after tearing it off its mount (`weapon.turret.*`, rows of their own). The `weap` converts as any weapon does ([weapons.md](weapons.md)), with Halo 3's tuning and its `support_weapon` flag in the engine extension's whole flag word; its movement penalty fields are Halo 2's own and slow the carrier. No map places the weapon, so a row converts it only for the detach.
+
+The rule is `h3_sim::detach`, given to the engine through the `DetachRule` seam (`sim_objects::detach_rules`, registered by `h3_sim::register`; the engine names no game). A held action on a placed turret vehicle whose definition is under `halo3\` and in `detach::TURRETS` detaches it after `HOLD_TICKS` (30): the turret vehicle is deleted and the player is given the `weap` of the same path, holding the turret's rounds (`Detach::ammo`). A Halo 2 or Halo 1 turret (what the other sandboxes alias the vehicle to) does not detach: Halo 2 has no detach, and their rows for the weapon are `none`.
 
 ## Interfaces
 
@@ -139,11 +150,12 @@ hover points.
 - A store without the template refuses the vehicle, named (`h2 tags extract` first).
 - A Halo 3 vehicle with no template (`template_of`), a type block Halo 2 has no type for (`UNSUPPORTED_TYPES`: plane, mantis, guardian) or more than one filled block refuses the vehicle, named. The Hornet's and Chopper's Halo 3 code: [notes/2026-12-06-hornet-chopper-research.md](notes/2026-12-06-hornet-chopper-research.md). A variant's object that does not convert is left off its variant, named.
 - Seat flag bits past 18 are dropped, named per seat. The unit weapon fallback, camera markers the model lacks, dropped attachments and widgets are named.
-- Kept from the template, named once per vehicle: the HUD, camera tracks, phantom shapes, `vehicle_flags`, speeds Halo 3's type block lacks, damage and the vehicle's own sounds (engine and impact; its weapons' are Halo 3's).
+- Kept from the template, named once per vehicle: the HUD, camera tracks, phantom shapes, `vehicle_flags`, the speeds the jeep, tank and Chopper blocks lack (those vehicles drive on Halo 3's engine, gears and wheel, `DRIVE_FIELDS`), damage and the vehicle's own sounds (engine and impact; its weapons' are Halo 3's).
 - The automated turrets (Last Resort's security camera, Sandtrap's `shrine_defender`, Snowbound's `cov_defender`) have no Halo 2 counterpart and no row: named, not converted ([sandbox-audit.md](sandbox-audit.md)).
-- The Hornet's speeds are derived, not copied: Halo 3 has none. The Hornet's lift arms, propellers, rise target and turn gains, and the Chopper's magic turning and bank, are kept in the extension and not run; each conversion names them.
+- The Hornet's speeds are derived, not copied: Halo 3 has none. Its drag is the terminal speed (`vtol_speeds`), so the native update does not run it again; its lift arms and propellers drive the model's functions only and are not run. The Chopper's bank also costs its leaning side friction, run as a drift toward the lean (`h3_sim::vehicle::bank_slip`), not per friction point.
+- Root fields both games name alike carry when Halo 3 has them (`VEHICLE_FIELDS`: flipping angular velocities, crouch time, seat accelerations, blur speed). A type block number Halo 2 divides or stands still on (`DRIVE_MUST_BE_POSITIVE`: engine, wheel, forward speed, acceleration) that Halo 3 holds at zero keeps the template's, named; so does a jeep or tank with no gears. The Prowler (scout block, the Ghost's eight speeds) and the Elephant (tank block: engine and gears, no speeds) are held to the same check.
 - The graph is converted as any `jmad`: a graph whose one animation is over the animation cache (3 MiB, `animation::ANIMATION_CACHE_MIN`) refuses, and the vehicle is stored without animation, named. Resources are packed to `0x8000` bytes (`RESOURCE_TARGET`).
-- A vehicle is placed through the one Halo 2 collection holding its Halo 2 tag alone; the warthog is held by two (`single_vehicles\warthog`, `warthog_gauss`), so a placed warthog is a named error ([scenario.md](scenario.md)).
+- A vehicle is placed through the Halo 2 collection holding its Halo 2 tag alone with the row's variant: the warthog is held by two (`single_vehicles\warthog`, `warthog_gauss` with variant `gauss`), so the chaingun and troop warthogs take the first and the gauss warthog the second ([scenario.md](scenario.md)).
 - Under `halo1`, the owner's pick sends the Banshee to the Ghost; Halo 1's sandbox has a Banshee row of its own, which an alias may not override, so it stays the Halo 1 Banshee.
 
 ## Evidence
@@ -156,6 +168,7 @@ hover points.
 
 - Every test of this page: `cargo xtask test -p h3-convert` (unit), `H3_ISO=disc/halo3.iso H2_DISC=disc/halo2.iso cargo xtask test -p h3-convert --disc` (`disc_riverworld_vehicles_convert_over_their_halo_2_kinds`, `disc_elephant_prowler_and_plasma_cannon_convert`, `disc_riverworld_hornet_and_chopper_convert_with_the_extension`), `cargo xtask test -p h3-map --disc`, `cargo xtask test -p cmd-h1`.
 - That Halo 2 drives a converted vehicle as Halo 3 does: a game run under the `halo3` sandbox. The Prowler on the Ghost's drive and the Elephant on the Scorpion's are the nearest kinds, not checked against Halo 3's handling. Nor are the Hornet on type 3 (a player-flown type 3 is new: retail's are AI-flown) and the Chopper on the jeep.
+- The detach in a running game: the rule and its seam are tested, but no game-layer glue polls a player's held action on a turret (the interaction record's kind and target, `HOLD_TICKS` held) and submits the delete and give (the agent API's `Call::ObjectDelete` and `Call::Give` are the calls to submit, the turret's rounds read from its gun's magazine). Until it does, a placed turret is only the seat prompt. Whether the converted `weap` has a model to carry, and Halo 3's real hold time, are unchecked.
 - That Halo 3's seat animations play through Halo 2's unit code under the template's seat flags.
 
 ## Related

@@ -85,6 +85,15 @@ fn an_open_door_asks_nothing_when_a_gate_fails() {
 }
 
 #[test]
+fn only_the_automatic_operation_bit_maps_into_the_door_word() {
+    assert_eq!(door_flags_of_word(0), 0);
+    assert_eq!(door_flags_of_word(1), CROSSING_OFF);
+    // The sleep bit, the format code and the other placement bits do not.
+    assert_eq!(door_flags_of_word(0x40 | 0x300 | 0x3e), 0);
+    assert_eq!(door_flags_of_word(0x341), CROSSING_OFF);
+}
+
+#[test]
 fn the_surface_filter_follows_the_blocking_flag() {
     assert!(surface_considered(false, 0));
     assert!(surface_considered(false, SURFACE_DOOR));
