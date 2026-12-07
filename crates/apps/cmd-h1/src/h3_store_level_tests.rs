@@ -119,7 +119,20 @@ fn the_rows_give_each_halo3_item_its_halo2_and_halo1_tags() {
     let h1_ar = key(b"weap", "halo1\\weapons\\assault rifle\\assault rifle");
     assert_eq!(rows.role(&ar.key("halo3\\")), Some("weapon.rifle.automatic"));
     assert_eq!(rows.halo2(&ar).unwrap(), h2_smg);
-    assert_eq!(rows.halo2(&smg).unwrap(), h2_smg, "the SMG is an `also` of the automatic rifle");
+    // The SMG is its own weapon under halo3; Halo 2 and Halo 1 alias it to their automatic rifle.
+    assert_eq!(rows.role(&smg.key("halo3\\")), Some("weapon.smg"));
+    assert_eq!(rows.halo2(&smg).unwrap(), h2_smg);
+    assert_eq!(rows.halo1(&smg).unwrap(), h1_ar);
+    // The detached turrets are weapons under halo3, in the group of the weapon and not the vehicle of
+    // the same path; Halo 2 and Halo 1 drop them (Halo 2 has no detach).
+    let mg = weap("objects\\weapons\\turret\\machinegun_turret\\machinegun_turret");
+    let pc = weap("objects\\weapons\\turret\\plasma_cannon\\plasma_cannon");
+    assert_eq!(rows.role(&mg.key("halo3\\")), Some("weapon.turret.machinegun"));
+    assert_eq!(rows.role(&pc.key("halo3\\")), Some("weapon.turret.plasma"));
+    for w in [&mg, &pc] {
+        assert!(rows.halo2(w).unwrap_err().contains("none"));
+        assert!(rows.halo1(w).unwrap_err().contains("none"));
+    }
     assert_eq!(rows.halo1(&ar).unwrap(), h1_ar);
     // Halo 1 has no battle rifle: its alias sends it to the assault rifle.
     let br = weap("objects\\weapons\\rifle\\battle_rifle\\battle_rifle");
