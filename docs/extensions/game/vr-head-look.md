@@ -1060,22 +1060,23 @@ finishes, and each queued frame holds its upload arena and command buffers.
 |---|---|
 | take a place before the eye walk | `Renderer::draw`, `InFlight::try_begin` |
 | give it back when the GPU finishes the walk | `Queue::on_submitted_work_done` drops the `Ticket` |
-| both places taken: poll the device, wait up to `eye_flight::WAIT` (8 ms) for one | `Renderer::draw`, `InFlight::begin_within` |
-| still none: skip the eye walk, present the last eyes again | `Renderer::draw`, `eye_flight::note_skipped` |
+| both places taken: skip the eye walk, present the last eyes again | `Renderer::draw`, `eye_flight::note_skipped` |
 | the skipped frame's eye read answers an error; the stream drops it | `FrameOwner::swap` |
 
-wgpu runs a queue's submitted-work-done callbacks only when the device is
-polled (a submit, or the readback worker's poll), so a finished walk's
-ticket can be out until the next poll. A draw at the cap therefore polls
-before it counts a place as taken, and waits a short while (under one
-72 Hz frame) rather than throw away a frame the GPU is about to have room
-for. The wait is the only time the render thread waits on the GPU.
+The render thread never waits on the GPU, and it does not poll the
+device for the tickets: every `Queue::submit` polls and runs the
+callbacks that are due (wgpu-core `Queue::submit`), so a finished walk's
+ticket is back by the render thread's next submit. A poll outside
+`gfx::turn` would also take the device's snatch lock between the
+window's presents ([graphics.md](../../platform/gfx/graphics.md#the-devices-turn)).
 `eye_frames_skipped` in `vr.stream.status` timing and `vr.stream.metrics`
 counts the skipped draws in the window. The `head eyes: latency` line ends
-with `eye flight held mean/max ms` (how long tickets were out; far past
-the GPU stage means late callbacks) and `waited at the cap` (draws that
-got a place after waiting). A steady skip count with short held times
-means the GPU is behind the draw rate: lower VR Resolution.
+with `eye flight held mean/max ms`: how long tickets were out, from the
+draw to the GPU finishing its walk. A steady skip count with held times
+near the GPU stage means the GPU is behind the draw rate: lower VR
+Resolution. Held times far past it mean something else holds the GPU or
+the device's locks (a thread waiting inside `device.poll`, another
+process's GPU work).
 
 The latency stages measure frames drawn from a live pose. A frame that
 redraws a pose older than `latency::STALE_POSE` (500 ms: the headset is
