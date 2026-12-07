@@ -7,8 +7,8 @@
 //! save there changed shows under the buttons. **Edit** puts the shown
 //! definition's source in the embedded editor. **Save script** checks it
 //! and writes the local map's script tables (`app::script_edit`), while
-//! **Apply to test** updates the active test explicitly. **Ask AI** makes
-//! a draft edit with a diff and undo.
+//! **Apply to test** updates the active test explicitly. **Ask AI** sends the
+//! definition and the request to the Chat, which edits through `script.*`.
 
 use dear_imgui_rs::{
     InputTextMultilineFlags, ListClipper, MouseButton, MouseCursor, Ui,
@@ -649,7 +649,7 @@ fn edit_row(
         {
             x.revision += 1;
         }
-        st.ai.draw(ui, app, entry, x);
+        st.ai.draw(ui, app, entry, x, actions);
         if ui.button("Save script##script-compile") {
             actions.push(Action::Script(ScriptAction::Compile {
                 source: x.text.clone(),

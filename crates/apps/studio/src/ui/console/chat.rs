@@ -32,6 +32,8 @@ pub(super) struct Invocation {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// Text for the program's stdin (`rush session send`).
+    pub input: Option<String>,
 }
 
 /// Runs an invocation: whether it exited 0, and what it printed.
@@ -43,11 +45,17 @@ fn system_runner() -> Runner {
         for k in chat_session::inherited_agent_env() {
             cmd.env_remove(k);
         }
-        let out = cmd
-            .args(&inv.args)
+        cmd.args(&inv.args)
             .envs(inv.env.iter().map(|(k, v)| (k, v)))
-            .stdin(Stdio::null())
-            .output()?;
+            .stdin(if inv.input.is_some() { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = cmd.spawn()?;
+        if let (Some(text), Some(mut stdin)) = (&inv.input, child.stdin.take()) {
+            use std::io::Write;
+            stdin.write_all(text.as_bytes())?;
+        }
+        let out = child.wait_with_output()?;
         let text = format!(
             "{}{}",
             String::from_utf8_lossy(&out.stdout),
@@ -75,7 +83,12 @@ pub(super) struct Plan {
 
 impl Plan {
     fn invocation(&self, args: Vec<String>) -> Invocation {
-        Invocation { program: self.rush.clone(), args, env: self.env.clone() }
+        Invocation { program: self.rush.clone(), args, env: self.env.clone(), input: None }
+    }
+
+    /// `rush session send`: `message` into the session.
+    pub(super) fn send(&self, message: &str) -> Invocation {
+        Invocation { input: Some(message.to_owned()), ..self.invocation(chat_session::send_args(&self.id)) }
     }
 
     /// The PTY's program: the hosted view of the session.
@@ -195,7 +208,7 @@ enum Phase {
     SignIn(Accounts, Plan),
     /// Rush's sign-in for one agent runs in the PTY.
     SigningIn(Terminal, Harness),
-    Running(Terminal),
+    Running(Terminal, Plan),
     Failed(String),
 }
 
@@ -208,6 +221,8 @@ pub(super) struct Chat {
     fresh: bool,
     phase: Phase,
     run: Runner,
+    /// A `rush session send` on its thread: the message, and what it said.
+    sending: Option<(String, Receiver<Result<(), String>>)>,
 }
 
 impl Default for Chat {
@@ -218,7 +233,7 @@ impl Default for Chat {
 
 impl Chat {
     pub(super) fn with_runner(run: Runner) -> Self {
-        Self { open: false, fresh: false, phase: Phase::Idle, run }
+        Self { open: false, fresh: false, phase: Phase::Idle, run, sending: None }
     }
 
     pub fn is_open(&self) -> bool {
@@ -248,13 +263,13 @@ impl Chat {
 
     pub fn focused(&self) -> bool {
         match &self.phase {
-            Phase::Running(t) | Phase::SigningIn(t, _) => t.focused(),
+            Phase::Running(t, _) | Phase::SigningIn(t, _) => t.focused(),
             _ => false,
         }
     }
 
     pub fn end_hidden_drag(&mut self, ui: &Ui) {
-        if let Phase::Running(t) | Phase::SigningIn(t, _) = &mut self.phase {
+        if let Phase::Running(t, _) | Phase::SigningIn(t, _) = &mut self.phase {
             t.end_hidden_drag(ui);
         }
     }
@@ -306,7 +321,7 @@ impl Chat {
             Ok(Outcome::Ready(program)) => {
                 // Started: a later open asks Rush (`rush session info`).
                 self.fresh = false;
-                Phase::Running(Terminal::new(program))
+                Phase::Running(Terminal::new(program), plan.clone())
             }
             Ok(Outcome::SignIn(accounts)) => Phase::SignIn(accounts, plan.clone()),
             Ok(Outcome::Failed(e)) => Phase::Failed(e),
@@ -348,7 +363,7 @@ impl Chat {
                     next = Some(Phase::Idle);
                 }
             }
-            Phase::Running(terminal) => {
+            Phase::Running(terminal, _) => {
                 let _font = ui.push_font(fonts.terminal);
                 terminal.draw(ui, app);
             }
@@ -362,12 +377,59 @@ impl Chat {
         if let Some(phase) = next {
             self.phase = phase;
         }
+        self.pump(app);
+    }
+
+    /// Send what Ask AI and the like queued (`App::ask_chat`) once the
+    /// session runs, one `rush session send` at a time on a thread. A
+    /// failed send is said in the log and the message is kept for the next
+    /// open of the Chat.
+    pub(super) fn pump(&mut self, app: &mut App) {
+        if let Some((message, rx)) = &self.sending {
+            match rx.try_recv() {
+                Ok(Ok(())) => self.sending = None,
+                Ok(Err(e)) => {
+                    app.error(format!("The Chat did not take the message: {e}"));
+                    let message = message.clone();
+                    self.sending = None;
+                    app.requeue_chat_message(message);
+                    // Not again until the Chat is opened again.
+                    self.phase = Phase::Failed(format!("rush session send: {e}"));
+                }
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => self.sending = None,
+            }
+            return;
+        }
+        let Phase::Running(_, plan) = &self.phase else {
+            return;
+        };
+        let Some(message) = app.next_chat_message() else {
+            return;
+        };
+        let (tx, rx) = mpsc::channel();
+        let run = self.run.clone();
+        let inv = plan.send(&message);
+        let spawned = std::thread::Builder::new().name("studio-chat-send".into()).spawn(move || {
+            let _ = tx.send(match run(&inv) {
+                Ok((true, _)) => Ok(()),
+                Ok((false, out)) => Err(out),
+                Err(e) => Err(e.to_string()),
+            });
+        });
+        match spawned {
+            Ok(_) => self.sending = Some((message, rx)),
+            Err(e) => {
+                app.error(format!("The Chat did not take the message: {e}"));
+                app.requeue_chat_message(message);
+            }
+        }
     }
 
     #[cfg(test)]
     fn running(&self) -> Option<&Program> {
         match &self.phase {
-            Phase::Running(t) => Some(t.program()),
+            Phase::Running(t, _) => Some(t.program()),
             _ => None,
         }
     }

@@ -1756,9 +1756,8 @@ impl Studio {
     /// Open the Chat in the Console drawer, as View > Chat does when it is
     /// closed (`shell.capture`'s `chat`, the command bar's Chat panel).
     pub fn open_chat(&mut self) {
-        if !self.console.chat_open() {
-            self.toggle_chat();
-        }
+        self.console.open_chat();
+        self.show_drawer = Some(crate::app::frame::Drawer::Console);
     }
 
     /// View > Chat: open the Chat in the Console drawer, or close its view
