@@ -415,6 +415,12 @@ impl Viewport {
         self.hill.is_some()
     }
 
+    /// The hills' strip vertices the last gameplay upload holds, drawn
+    /// only with a hill look ([`Viewport::has_hill_look`]).
+    pub fn hill_vertices(&self) -> usize {
+        self.gameplay.hill().len()
+    }
+
     /// The gameplay batches' counters: what the last upload holds, the
     /// draws of the last render, and the uploads so far.
     pub fn gameplay_stats(&self) -> GameplayStats {

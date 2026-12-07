@@ -29,25 +29,40 @@ pub(crate) struct Placements {
     /// The outliner filter the current marks were made for.
     filter: Option<String>,
     pub(crate) projected: Option<Projected>,
-    /// The map the hill look was last read for (its shown name), so it is
-    /// read once a map.
-    hill_for: Option<Option<String>>,
+    /// The map the hill look was last read for (its shown name, and
+    /// whether the session had it open), so it is read once a map and
+    /// again once the map has opened.
+    hill_for: Option<(Option<String>, bool)>,
 }
 
 /// The shown map's hill look (`native_render::markers_hill`); none when
-/// no map is open, or the map has no hill shader or it does not read
-/// (said once a map on stderr), when the hills keep their plain look.
+/// no map is open, or the map has no hill shader or it does not read,
+/// when the hills keep their plain look. What the read gave is noted for
+/// `view.stats` (`App::record_hill_look`) and a failure said on stderr
+/// once a map.
 fn hill_look(app: &App) -> Option<std::sync::Arc<native_render::markers_hill::HillLook>> {
     let read = app.open_shown_map().and_then(|mut map| {
         let mut files = app.shown_raw_files()?;
-        native_render::markers_hill::HillLook::read(&mut map, &mut files)
+        let look = native_render::markers_hill::HillLook::read(&mut map, &mut files)?;
+        let name = map
+            .tags()
+            .iter()
+            .find(|t| t.id == look.shader)
+            .and_then(|t| t.name.clone())
+            .unwrap_or_else(|| look.shader.to_string());
+        Ok((look, name))
     });
+    let map = app.shown_map_name().map(str::to_owned);
     match read {
-        Ok(look) => Some(std::sync::Arc::new(look)),
+        Ok((look, name)) => {
+            app.record_hill_look(map, Ok(name));
+            Some(std::sync::Arc::new(look))
+        }
         Err(e) => {
             if app.session.is_open() {
                 eprintln!("hill strip: {e}; hills draw in plain colour");
             }
+            app.record_hill_look(map, Err(e));
             None
         }
     }
@@ -83,7 +98,7 @@ impl Placements {
         }
         // The open map's hill look (its shader and bitmap), for the hills'
         // retail strips; not while the Tags tool browses another map.
-        let hill_for = app.shown_map_name().map(str::to_owned);
+        let hill_for = (app.shown_map_name().map(str::to_owned), session.is_open());
         if app.browsing().is_none() && self.hill_for.as_ref() != Some(&hill_for) {
             vp.set_hill_look(device, queue, hill_look(app));
             self.hill_for = Some(hill_for);
@@ -233,6 +248,7 @@ impl Placements {
                 vp.gameplay_stats(),
             );
         }
+        app.record_hill_vertices(vp.hill_vertices());
     }
 }
 
@@ -242,6 +258,25 @@ mod tests {
     use crate::app::{Action, tag_doc::TAG_READS};
     use crate::play::testing::Temp;
     use crate::viewport::COLLISION_UPLOADS;
+
+    /// A map with no hill shader keeps the hills' plain look and says why
+    /// in `view.stats`' `hill_look`; nothing is said before a read.
+    #[test]
+    fn a_map_without_the_hill_shader_says_why_in_the_stats() {
+        let temp = Temp::new("hill-look-stats");
+        let map = temp.0.join("collision.map");
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_collision()).unwrap();
+        let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        app.dispatch(Action::OpenSource(map));
+        assert_eq!(app.hill_look_stats(), serde_json::Value::Null);
+        assert!(hill_look(&app).is_none());
+        let stats = app.hill_look_stats();
+        assert_eq!(stats["loaded"], false, "{stats}");
+        assert!(stats["shader"].is_null(), "{stats}");
+        assert!(stats["error"].as_str().is_some_and(|e| !e.is_empty()), "{stats}");
+        assert_eq!(stats["strip_vertices"], 0);
+    }
 
     #[test]
     fn camera_motion_repacks_without_tag_reads_or_collision_uploads() {

@@ -65,8 +65,13 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `anim` | `list {tag}`, `pose {tag, animation, frame?, overlay?, model?, size?, out?}` ([Model poses](agent-api-models.md#model-poses)) |
 | `custom` (planned) | `list`, `set` |
 
-`view.camera` returns `fly_speed` in world units per second. Its optional
-`fly_speed` parameter accepts values from 0.5 through 1000.
+`view.camera` returns the pose (`yaw`, `pitch`, `distance`, `target`)
+with the `eye` it gives and `fly_speed` in world units per second. Its
+optional `fly_speed` parameter accepts values from 0.5 through 1000. A
+pose given leaves an authored camera (the level's opening camera, which
+otherwise keeps the eye) and holds: the frames drawn next, a
+`shell.capture`'s included, draw from it, and the level's opening camera
+and fit no longer move it.
 
 Notes on some:
 
