@@ -28,9 +28,6 @@ pub const MARKER_SNAP_RADIUS: f32 = 1.0;
 pub const RANDOM_TILT_DEGREES: f32 = 15.0;
 /// How far above a point gravity starts the drop.
 pub const DROP_LIFT: f32 = 0.5;
-/// A surface whose normal leans less than this (as the up component) is
-/// not a floor: snap to normal leaves such an entry upright.
-const MIN_FLOOR_UP: f32 = 0.05;
 
 /// Measurements of the scenario picture from the latest UI frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,6 +53,13 @@ pub struct ToolOptions {
     pub snap_markers: bool,
     /// New entries tilt to the surface's normal.
     pub snap_normal: bool,
+    /// Snap to ground and a slide tilt the placement to the surface's
+    /// normal. Off: it keeps its own turn.
+    pub ground_align: bool,
+    /// The move gizmo slides the selection over the surface under the
+    /// pointer instead of along its axes (holding Shift does it for one
+    /// drag).
+    pub slide: bool,
     /// Yaw, pitch and roll at random on create.
     pub random: [bool; 3],
     /// The footer's pointer, camera and speed readout.
@@ -76,6 +80,8 @@ impl Default for ToolOptions {
             gravity: false,
             snap_markers: false,
             snap_normal: false,
+            ground_align: false,
+            slide: false,
             random: [false; 3],
             readout: true,
             seed: 0x9e37_79b9_7f4a_7c15,
@@ -170,21 +176,7 @@ pub fn nearest_marker(markers: &[Marker], point: Vec3) -> Option<&Marker> {
         .map(|(_, m)| m)
 }
 
-/// The pitch and roll (radians) that turn an entry facing `yaw` so its
-/// up is `normal`; `None` for a wall or ceiling, which leave it upright.
-pub fn tilt_to_normal(yaw: f32, normal: Vec3) -> Option<[f32; 2]> {
-    let n = geometry::normalize(normal);
-    if n[2] < MIN_FLOOR_UP {
-        return None;
-    }
-    let (sy, cy) = yaw.sin_cos();
-    let along = n[0] * cy + n[1] * sy;
-    let across = -n[0] * sy + n[1] * cy;
-    Some([
-        (-along).atan2(n[2]),
-        (-across).atan2(along.hypot(n[2])),
-    ])
-}
+pub use scenario_edit::geometry::tilt_to_normal;
 
 /// A new entry's resolved place: where, and how it is turned. `turned` is
 /// false when no option turned it, so it keeps the entry's own rotation.

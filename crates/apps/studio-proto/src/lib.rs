@@ -611,6 +611,7 @@ pub mod method {
     // "Scatter" and "Launchers").
     pub const PLACE_SCATTER: &str = "place.scatter";
     pub const PLACE_LAUNCHER: &str = "place.launcher";
+    pub const PLACE_SLIDE: &str = "place.slide";
 
     pub const MARKERS_LIST: &str = "markers.list";
     pub const MARKERS_RENDER: &str = "markers.render";

@@ -46,7 +46,7 @@ its words and titles `app/props.rs`.
 | Numbers | A scalar or whole number is one bar up to 220 wide (a whole number held to its field's range). A selection that differs reads **Mixed** inside the bar |
 | Value menus | Type, team, palette entry and item open a searchable list (every word must match; Enter takes the first). Flag types list the open game type's types first, then the rest by mode, each with its mode glyph. Team lists swatch and name, Neutral for flags only |
 | Identifier | The group's size beside the value (`k of n flags`), **Select all n** selects the flags sharing its type and identifier, **Next free: n** sets the first identifier no flag of that type uses |
-| Transform commands | **Snap to ground** rests every selected placement on the surface straight below it; **Face camera** turns each to face the camera across the level's plane. One undo step each |
+| Transform commands | **Snap to ground** (End) rests every selected placement on the surface straight below it ([Snap to ground](#snap-to-ground-and-move-along-the-ground)); **Face camera** turns each to face the camera across the level's plane. One undo step each |
 | Right-click a row | Copy or paste the vector (`x, y, z`), Level it, quick facings (0, 90, 180, -90) and turns by the angular nudge, Snap to ground, Face camera, and **Reset to the map's value** |
 | Mixed | With several selected, a row whose values differ reads **Mixed**; an edit sets every selected placement, one undo step |
 | Area | A hill corner shows **Corner k of n** and **Convert to area** on one line; an area's shape, sizes (wu) and path points use the same rows |
@@ -407,6 +407,7 @@ share it.
 | Readout | While dragging, a chip by the cursor gives the change: **Move 1.52 wu (+1.50, +0.00, -0.25)**, **Turn +30.0°** or **Scale ×1.20**, and **· snap 0.5 wu** when snapping (`gizmo_look::readout`) |
 | Snapping | Moves snap to the grid step and turns to the angle step (15° by default), each with its toolbar toggle. Holding Ctrl or Cmd while dragging turns each the other way (`gizmo_look::snap_now`) |
 | Axes | **World** or **Local** sits in the toolbar beside Rotate; a click or X switches it |
+| Sliding | In slide mode a Move drag follows the surface under the pointer ([below](#snap-to-ground-and-move-along-the-ground)) |
 
 The selection's widget marks what the gizmo moves:
 
@@ -421,6 +422,41 @@ The selection's widget marks what the gizmo moves:
 `headless::frame_shots::the_selected_flag_shows_the_gizmo_and_a_clear_label`
 draws a selected flag in Move and Rotate and two selected weapons, and
 checks the label keeps off the gizmo.
+
+### Snap to ground and move along the ground
+
+Two ways to put a placement on the level, both over the selection and both
+reading the level's triangles (`Session::ground_hit_below`, `Session::slide_hit`).
+
+| Way | Where | What it does |
+|---|---|---|
+| Snap to ground | **End**; the **To ground** button beside World in the toolbar (More lists it as **Snap to ground**); Edit > Snap to ground; the Snap popover's **Ground** group; the Properties panel and its rows' right-click menus; `tool.drop` | Every selected placement goes to the first surface straight below it, from half a unit above, as one undo step. A selected encounter spawn or firing position (Encounters tab open) does the same through its own command. A placement with nothing below stays, and the call is refused when none has ground |
+| Slide | The **Slide along the ground** switch in the Snap popover (Edit's View menu has it too), or hold **Shift** for one drag; `place.slide` | Dragging a Move handle follows the pointer: the primary's x and y go to the surface the pointer's ray meets first, the level or another placement's box (never the moved ones'), and the rest of the selection moves by the same x and y |
+
+A slide keeps each placement's height above the ground it started over, so a
+weapon held a unit up stays a unit up over a slope or a step, and it never
+sinks under a surface. The object stays where the drag took hold of it, and
+the toolbar's **grid snap** rounds x and y (**Ctrl** or **Cmd** flips it, as
+for any drag). A step of the drag is `Action::GestureSlide`, merged into the
+gizmo's gesture, so a drag is one undo step and shows live while it runs.
+The first frame of a drag takes its height offsets (`Session::slide_offsets`);
+the viewport keeps them for the drag (`ViewportView::slide_step`).
+
+**Align to the surface** (Snap popover, Tool options' `ground_align`, off by
+default) tilts a placement that has a full rotation to the surface's normal
+(pitch and roll; the yaw stays) when it is snapped or slid, and sets it
+upright on a wall or ceiling. It is off because a weapon, vehicle or spawn
+kept level is what most maps want, and the tilt is the author's choice. With
+the toolbar's **angle snap** on, the slid tilt rounds to the angle step. A
+facing-only placement (a flag) has no tilt.
+
+| Key | Does |
+|---|---|
+| End | Snap the selection to the ground |
+| Shift, held on a Move drag | Slide this drag along the ground |
+
+Not covered: the Game panel's picture slides too (it shares the gizmo), but an
+encounter spawn's own gizmo moves on its axes; Snap to ground is its command.
 
 ### Scatter
 

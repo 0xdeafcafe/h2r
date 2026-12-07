@@ -165,7 +165,11 @@ fn keeps_key_in_window(entry: Entry) -> bool {
         Entry::Window(WindowItem::ExportMap) => true,
         Entry::Command(c) => matches!(
             c,
-            MenuCommand::Undo | MenuCommand::Redo | MenuCommand::Duplicate | MenuCommand::Delete
+            MenuCommand::Undo
+                | MenuCommand::Redo
+                | MenuCommand::Duplicate
+                | MenuCommand::Delete
+                | MenuCommand::SnapToGround
         ),
         _ => false,
     }
@@ -273,6 +277,7 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 sep(),
                 cmd(MenuCommand::Duplicate),
                 cmd(MenuCommand::Delete),
+                cmd(MenuCommand::SnapToGround),
                 sep(),
                 win(W::CommandBar),
                 win(W::QuickOpen),
@@ -293,6 +298,7 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 win(W::Local),
                 win(W::SnapGrid),
                 win(W::SnapAngles),
+                win(W::SlideGround),
                 cmd(MenuCommand::Overlay),
                 win(W::LightLens),
                 sep(),
@@ -566,6 +572,7 @@ mod tests {
                             | MenuCommand::Redo
                             | MenuCommand::Duplicate
                             | MenuCommand::Delete
+                            | MenuCommand::SnapToGround
                     )
             );
             assert!(!owned_by_window || item.key.is_none(), "{}", item.title);

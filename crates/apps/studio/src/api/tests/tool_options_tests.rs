@@ -349,3 +349,93 @@ fn a_flags_group_lists_its_members_and_selects_them() {
     let e = api.call(&mut app, m::SCENARIO_GROUP, json!({"block": "weapons", "index": 0}));
     assert_eq!(code_of(e), code::INVALID_PARAMS);
 }
+
+/// The first spawn point at `at`, selected and its height kept.
+fn spawn_at(app: &mut App, at: [f32; 3]) {
+    select_a_spawn(app);
+    let ypr = app.session.selected_transform().unwrap().ypr();
+    app.dispatch(Action::GestureSet { position: at, ypr });
+    app.dispatch(Action::EndGesture);
+}
+
+#[test]
+fn drop_can_tilt_the_placement_to_the_surface_it_lands_on() {
+    let t = Temp::new("tool-drop-align");
+    let (mut api, mut app) = level(&t, ramp());
+    spawn_at(&mut app, [2.0, 0.0, 5.0]);
+    let r = call(&mut api, &mut app, m::TOOL_DROP, json!({}));
+    let upright = vec3(&r["position"]);
+    assert!((upright[2] - 2.0 * 30.0_f32.to_radians().tan()).abs() < 1e-3, "{r}");
+    let tilt = |app: &App| {
+        let y = app.session.selected_transform().unwrap().ypr();
+        y[1].abs().max(y[2].abs()).to_degrees()
+    };
+    assert!(tilt(&app) < 1e-3, "off by default: it keeps its turn");
+    // Asked for in the call, then as the option's default.
+    spawn_at(&mut app, [2.0, 0.0, 5.0]);
+    call(&mut api, &mut app, m::TOOL_DROP, json!({"align": true}));
+    assert!((tilt(&app) - 30.0).abs() < 0.1, "{}", tilt(&app));
+    spawn_at(&mut app, [2.0, 0.0, 5.0]);
+    let o = call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"ground_align": true}));
+    assert_eq!(o["ground_align"], true);
+    call(&mut api, &mut app, m::TOOL_DROP, json!({}));
+    assert!((tilt(&app) - 30.0).abs() < 0.1);
+    call(&mut api, &mut app, m::TOOL_DROP, json!({"align": false}));
+    assert!(tilt(&app) > 29.0, "an upright drop leaves the tilt it has");
+}
+
+#[test]
+fn slide_follows_a_slope_keeping_its_height_in_one_undo_step() {
+    let t = Temp::new("place-slide");
+    let (mut api, mut app) = level(&t, ramp());
+    spawn_at(&mut app, [1.0, 0.0, 1.5]);
+    let start = app.session.selected_transform().unwrap().position;
+    let rise = |x: f32| x * 30.0_f32.to_radians().tan();
+    let up = start[2] - rise(1.0);
+    let r = call(&mut api, &mut app, m::PLACE_SLIDE, json!({"path": [[2, 0, 5], [4, 0, 5], [6, 0, 5]]}));
+    assert_eq!(r["steps"], 3, "{r}");
+    let end = vec3(&r["position"]);
+    assert!(near(end, [6.0, 0.0, rise(6.0) + up]), "{r}");
+    assert!(near(vec3(&r["ground"]), [6.0, 0.0, rise(6.0)]), "{r}");
+    // Down the slope again, one call: it follows and never sinks.
+    let r = call(&mut api, &mut app, m::PLACE_SLIDE, json!({"to": [3, 0, 5]}));
+    assert!(near(vec3(&r["position"]), [3.0, 0.0, rise(3.0) + up]), "{r}");
+    // One undo step is the last call; one more is the first.
+    assert!(app.session.undo());
+    assert!(near(app.session.selected_transform().unwrap().position, end));
+    assert!(app.session.undo());
+    assert!(near(app.session.selected_transform().unwrap().position, start), "the path was one step");
+}
+
+#[test]
+fn slide_tilts_only_when_asked_rounds_to_a_grid_and_refuses_off_the_level() {
+    let t = Temp::new("place-slide-align");
+    let (mut api, mut app) = level(&t, ramp());
+    spawn_at(&mut app, [1.0, 0.0, 1.5]);
+    let r = call(&mut api, &mut app, m::PLACE_SLIDE, json!({"to": [4.1, 0.3, 5], "grid": 0.5}));
+    let p = vec3(&r["position"]);
+    assert!((p[0] - 4.0).abs() < 1e-4 && (p[1] - 0.5).abs() < 1e-4, "{r}");
+    let y = vec3(&r["ypr"]);
+    assert!(y[1].abs() < 1e-3 && y[2].abs() < 1e-3, "{r}");
+    let r = call(&mut api, &mut app, m::PLACE_SLIDE, json!({"to": [4, 0, 5], "align": true}));
+    let y = vec3(&r["ypr"]);
+    assert!((y[1].abs().max(y[2].abs()) - 30.0).abs() < 0.1, "{r}");
+    // Off the ramp: refused, and nothing moved.
+    let before = app.session.selected_transform().unwrap().position;
+    assert_eq!(code_of(api.call(&mut app, m::PLACE_SLIDE, json!({"to": [50, 0, 5]}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::PLACE_SLIDE, json!({"path": [[4, 0, 5], [50, 0, 5]]}))), code::REFUSED);
+    assert_eq!(app.session.selected_transform().unwrap().position, before);
+    assert_eq!(code_of(api.call(&mut app, m::PLACE_SLIDE, json!({}))), code::INVALID_PARAMS);
+    app.session.select(None);
+    assert_eq!(code_of(api.call(&mut app, m::PLACE_SLIDE, json!({"to": [1, 0, 5]}))), code::REFUSED);
+}
+
+#[test]
+fn the_options_hold_the_ground_switches() {
+    let t = Temp::new("tool-ground-options");
+    let (mut api, mut app) = level(&t, flat(0.0));
+    let r = call(&mut api, &mut app, m::TOOL_OPTIONS, Value::Null);
+    assert_eq!((r["ground_align"].as_bool(), r["slide"].as_bool()), (Some(false), Some(false)), "off by default");
+    let r = call(&mut api, &mut app, m::TOOL_OPTIONS, json!({"slide": true}));
+    assert_eq!(r["slide"], true);
+}
