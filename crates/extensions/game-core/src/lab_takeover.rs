@@ -495,7 +495,7 @@ fn add_consent(agent: &agent::Agent, dialog: &Arc<Dialog>) {
 /// if this dialog set it in an initialized local campaign. The headset
 /// dialog (`crate::vr_headset`) holds it the same way.
 /// See docs/formats/settings/settings-menu.md, "What pausing means".
-pub(crate) struct CampaignPause(u32);
+pub struct CampaignPause(u32);
 
 impl CampaignPause {
     fn clock(m: &dyn GuestMemory) -> Option<u32> {
@@ -509,7 +509,14 @@ impl CampaignPause {
         (m.u8(clock).ok()? != 0).then_some(clock)
     }
 
-    pub(crate) fn acquire(m: &mut dyn GuestMemory) -> Option<Self> {
+    /// Whether a campaign's pause latch is set, by anyone; `None` with no
+    /// running campaign.
+    pub fn is_paused(m: &dyn GuestMemory) -> Option<bool> {
+        let clock = Self::clock(m)?;
+        Some(m.u8(clock + 1).ok()? != 0)
+    }
+
+    pub fn acquire(m: &mut dyn GuestMemory) -> Option<Self> {
         let clock = Self::clock(m)?;
         if m.u8(clock + 1).ok()? != 0 {
             return None;
@@ -518,7 +525,7 @@ impl CampaignPause {
         Some(Self(clock))
     }
 
-    pub(crate) fn release(self, m: &mut dyn GuestMemory) {
+    pub fn release(self, m: &mut dyn GuestMemory) {
         if Self::clock(m) == Some(self.0) {
             let _ = m.set_u8(self.0 + 1, 0);
         }

@@ -33,6 +33,7 @@ struct app {
     JavaVM *vm;
     jobject context; // a global ref, for the codec's JNI
 
+    struct ANativeActivity *activity; // for the menu's Quit
     pthread_t thread; // the render thread (XR + GL)
     int thread_started;
 };
@@ -69,6 +70,8 @@ bool codec_latched_record(struct render_record *out);
 /// codec_hud_clean.
 const struct hud_canvas *codec_latched_hud(void);
 void codec_hud_clean(void);
+/// How long the decoder held the newest picture (queued to out), in ms.
+float codec_last_decode_ms(void);
 /// The decoded size so far, for the screen's aspect.
 unsigned codec_width(void);
 unsigned codec_height(void);
@@ -98,6 +101,14 @@ bool stream_panel(float out[12]);
 bool stream_answered(void);
 /// Whether a /eyes connection is live right now.
 bool stream_connected(void);
+/// The /eyes bytes received so far, for the bitrate.
+uint64_t stream_bytes_total(void);
+/// Drops the /eyes connection once; the reader connects again.
+void stream_request_reconnect(void);
+/// Why the last connection ended or could not be made ("" none), copied into `out`.
+void stream_last_close(char *out, size_t cap);
+/// When the game was last knocked (view_now_ms clock), 0 never.
+uint64_t stream_last_knock_ms(void);
 /// Without a /eyes connection, tells the game a controller was pressed
 /// (one short POST /knock to 127.0.0.1:8772; at most one per 3 s, off the
 /// calling thread). With /eyes live it does nothing.

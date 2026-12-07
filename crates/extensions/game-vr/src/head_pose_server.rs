@@ -833,6 +833,16 @@ impl Drop for PosterGuard {
     }
 }
 
+/// One `/app` answer: the state after the op, as JSON.
+fn app_answer(op: crate::app_control::Op, why: Option<&str>) -> (&'static str, &'static str, Vec<u8>) {
+    let status = crate::app_control::handle(op, why);
+    (
+        "HTTP/1.1 200 OK",
+        "application/json",
+        serde_json::to_vec(&status).unwrap_or_default(),
+    )
+}
+
 fn serve(mut stream: TcpStream) {
     // No Nagle: a pose answer is two small writes (head, body), and the
     // chunks of the eye stream are written one a unit; held back for an
@@ -921,6 +931,13 @@ fn serve(mut stream: TcpStream) {
                     ),
                 }
             }
+            // The Quest app's own controls: pause, quality, back to flat
+            // (`app_control`). GET reads the state.
+            ("GET", "/app") => app_answer(crate::app_control::Op::Status, None),
+            ("POST", "/app") => match crate::app_control::parse(&request.body) {
+                Ok((op, why)) => app_answer(op, why.as_deref()),
+                Err(why) => ("HTTP/1.1 400 Bad Request", "text/plain", why.into_bytes()),
+            },
             // The page's own voice from inside the headset, where its
             // status line cannot be read: what the stream, the decoder
             // and the session did, one line to the log per transition.

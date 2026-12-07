@@ -44,6 +44,8 @@ static struct {
     uint64_t t_recv, t_queued, t_out;
 } g_records[RECORDS];
 static struct render_record g_latched; // the last updateTexImage's record
+static volatile uint64_t g_decode_ns;  // the newest picture's time in the decoder
+float codec_last_decode_ms(void) { return (float)((double)g_decode_ns / 1e6); }
 
 /// The HUD layer. Units' HUD payloads wait by frame id (the stream thread
 /// stores, the GL thread applies); the canvas is the GL thread's. A
@@ -566,6 +568,7 @@ void codec_update_texture(float *matrix16) {
                 g_stage.shown++;
                 g_stage.recv_queued += (double)(queued - recv);
                 g_stage.queued_out += (double)(out - queued);
+                g_decode_ns = out - queued;
                 g_stage.out_shown += (double)(t - out);
                 g_stage.total += (double)(t - recv);
                 if ((double)(out - queued) > g_stage.max_queued_out)

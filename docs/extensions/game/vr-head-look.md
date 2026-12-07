@@ -2260,6 +2260,24 @@ encode ([graphics.md](../../platform/gfx/graphics.md), "The device's
 turn"). In that session the guest thread, not the render thread, set the
 frame rate.
 
+## The app's own menu
+
+The Quest app has a UI of its own (`ship/platform/quest/app/src/main/cpp/ui.c`,
+state in `ui_state.h`, pictures in `ui_draw.c`). It draws no text with Android:
+the app is a native activity with no Java, so a built-in 5x7 bitmap font
+(`ui_text.c`, upper case) fills RGBA bitmaps that go to OpenXR quad layers like
+the HUD canvas, and the same code runs in the host test.
+
+| Piece | Behaviour |
+|---|---|
+| Menu | The left Menu button's tap (no longer the game's Start) opens and closes a 0.8 m panel, 1.4 m ahead where the head looked, world-locked; the controller laser points, the trigger selects. While it is up the game gets no pad. The hold still recentres |
+| Rows | Pause or Resume game, Recenter, Reconnect, Stats on or off, Quality (Auto, Sharp, Fast), Game menu (the game's own Start), Back to flat screen, Quit app |
+| Card | With no `/eyes` connection a card says "Waiting for h2 on your Mac" and "Press any button to ask the game to switch to VR" (the knock), the connection, how long ago the game was asked, and why the last connection ended |
+| Stats | A small head-locked quad: pictures per second, the pose's age at display (one way), the decoder's time, the stream's Mbit/s |
+| Pause | `POST /app {op: pause}` on the pose server (`app_control.rs`, agent method `vr.app`) holds the campaign's pause latch (`CampaignPause`) from a hook before the UI update. The headset coming off or the app losing focus pauses once; the game is resumed only by the Resume row, and coming back opens the menu on it. Outside a campaign there is nothing to hold and the panel says so |
+| Quality | Auto is the shipped `stream` block, Sharp draws at `render_scale` 1.8, Fast at 1.0 with a smaller eye cap and margin (`app_control::Quality::stream`), put in force like `vr.tuning.set` |
+| Flat | `flat` closes the headset service, as `vr.stream.stop` |
+
 ## Sound
 
 `GET /audio` on the pose server (`crates/extensions/game-vr/src/head_audio.rs`)
