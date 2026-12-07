@@ -11,11 +11,12 @@
 //! | a part naming a `jpt!` | a part of type `jpt!` naming the converted damage effect |
 //! | part environment, location, velocity, cone, angular velocity, radius modifier, scale bits | the same fields |
 //! | a part naming a `ligh` | a part of type `ligh` naming the converted light ([`light`]) |
+//! | a part naming a `decs` | a part of type `deca` naming the converted decal ([`decal`]) |
 //!
 //! A planned particle system ([`convert_with`], [`crate::particles`]) is
 //! written as a Halo 2 particle system of the event.
 //!
-//! Left out, named: parts of other kinds (decals, contrails,
+//! Left out, named: parts of other kinds (contrails,
 //! particles' objects, light volumes, beams, screen effects, shield
 //! impacts, water ripples, lens flares), particle systems when none are
 //! planned (Halo 3's `prt3` is not Halo 2's), accelerations (they move particles only), the
@@ -53,15 +54,15 @@ pub struct Effect {
     pub losses: Vec<String>,
 }
 
-/// The Halo 2 groups a Halo 3 part may keep: a sound, a damage effect and a
-/// light. Every other kind is a named loss ([`lost_kind`]).
-pub const KEPT_GROUPS: [&str; 3] = ["snd!", "jpt!", "ligh"];
+/// The Halo 3 groups a part may keep: a sound, a damage effect, a light and
+/// a decal system (written as a part of type `deca`, [`decal`]). Every other kind is a named loss ([`lost_kind`]).
+pub const KEPT_GROUPS: [&str; 4] = ["snd!", "jpt!", "ligh", "decs"];
 
 /// Why a Halo 3 part of `group` is left out.
 pub fn lost_kind(group: &str) -> String {
     let what = match group {
         "ligh" => "a light",
-        "decs" => "a decal system: Halo 2's deca needs a bitmap the weapon import does not store yet",
+        "decs" => "a decal system",
         "cntl" => "a contrail system: Halo 3's is not Halo 2's cont",
         "ltvl" => "a light volume system",
         "beam" => "a beam system",
@@ -202,6 +203,63 @@ pub fn convert_with(
     set(&mut r, "events", Val::Block(events))?;
     let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
     Ok(Effect { root, refs, parts: kept, losses })
+}
+
+/// A converted decal.
+#[derive(Debug, Clone)]
+pub struct Decal {
+    pub root: Block,
+    /// The stand-in of the bitmap's key.
+    pub refs: Refs,
+    pub losses: Vec<String>,
+}
+
+/// A decal a system with no lifespan lives for, seconds (Halo 2's usual).
+pub const DECAL_LIFETIME: f32 = 30.0;
+/// How many decals of one kind overlap when the system says none.
+pub const DECAL_OVERLAP: i32 = 4;
+
+fn middle(f: [f32; 2]) -> f32 {
+    0.5 * (f[0] + f[1])
+}
+
+/// Converts the Halo 3 decal system `s` (its typed root) to a Halo 2 `deca`
+/// drawing the bitmap `bitmap` (the stored `halo3\<path>.bitm`, the render
+/// method's `base_map`, as [`crate::particles`] names it): the first
+/// `decal_system` element's radius range, lifespan range and decay range
+/// as the radius, lifetime and decay bounds, `maximum_overlapping` as the
+/// overlap, white tint. Halo 2's `deca` draws the bitmap alone: the render
+/// method (blend, shader parameters), the clamp and cull angles, the
+/// distance fade and further elements are named losses.
+pub fn decal(s: &Struct, bitmap: &TagKey) -> Result<Decal> {
+    let d = Defs::builtin().group(FourCC(*b"deca")).expect("a Halo 2 deca definition");
+    let mut r = defs::default_record(d);
+    let mut refs = Refs::new();
+    let systems = s.block("decal_system").unwrap_or_default();
+    let first = systems.first().ok_or_else(|| invalid("decs: no decal_system element"))?;
+    let mut losses = Vec::new();
+    if systems.len() > 1 {
+        losses.push(format!("{} more decal_system element(s): only the first is drawn", systems.len() - 1));
+    }
+    let radius = floats2(first, "radius");
+    let lifespan = floats2(first, "lifespan");
+    let decay = floats2(first, "decay_time");
+    let lifespan = if lifespan[1] > 0.0 { lifespan } else { [DECAL_LIFETIME; 2] };
+    let overlap = s.int("maximum_overlapping").unwrap_or(0);
+    set(&mut r, "max_overlapping", Val::Int(if overlap > 0 { overlap } else { i64::from(DECAL_OVERLAP) }))?;
+    set(&mut r, "radius", Val::floats(&radius))?;
+    set(&mut r, "colour_lower", Val::floats(&[1.0; 3]))?;
+    set(&mut r, "colour_upper", Val::floats(&[1.0; 3]))?;
+    set(&mut r, "lifetime_bounds", Val::floats(&lifespan))?;
+    set(&mut r, "decay_time_bounds", Val::floats(&decay))?;
+    set(&mut r, "maximum_sprite_extent", Val::Float(16.0))?;
+    set(&mut r, "bitmap", Val::tag(FourCC(*b"bitm"), refs.id(bitmap)))?;
+    if middle(radius) <= 0.0 {
+        losses.push("radius 0: the decal is not visible".into());
+    }
+    losses.push("decal render method (blend mode, tint and shader parameters), clamp and cull angles and distance fade: Halo 2's deca draws the bitmap with its own blend".into());
+    let root = defs::to_built(d, &r, &mut |_| None).map_err(|e| invalid(e.to_string()))?;
+    Ok(Decal { root, refs, losses })
 }
 
 /// Halo 3 colour function bytes as a colour: the function's first colour

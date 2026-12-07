@@ -39,7 +39,7 @@ use tags::repo::TagKey;
 use h1_objects::particles::ParticleShader;
 
 use crate::objects::{self, ModelRefs, Object, Out, h3_key};
-use crate::{Error, Result, effects, invalid, particles};
+use crate::{Error, Result, decals, effects, invalid, particles, shader};
 
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
 pub const WEAPON_TYPE: u32 = 2;
@@ -844,6 +844,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 Ok(k) => effects::Part::Kept(FourCC(*b"ligh"), k),
                 Err(e) => effects::Part::Lost(format!("its light did not convert: {e}")),
             },
+            "decs" => match self.decal(datum) {
+                Ok(k) => effects::Part::Kept(FourCC(*b"deca"), k),
+                Err(why) => effects::Part::Lost(format!("its decal did not convert: {why}")),
+            },
             other => effects::Part::Lost(effects::lost_kind(other)),
         }, planned.as_ref())?;
         for l in e.losses {
@@ -872,6 +876,29 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             self.loss(&key, why);
         }
         self.push(Out { key: key.clone(), root: l.root, raw: Vec::new(), refs: Refs::new() });
+        Ok(key)
+    }
+
+    /// The decal system `id` as a Halo 2 `deca` ([`effects::decal`]), written
+    /// once at its Halo 3 path: its key, or why not. The bitmap is the render
+    /// method's `base_map` (else `alpha_map`), the one the bitmap step stored.
+    fn decal(&mut self, id: H3Id) -> std::result::Result<TagKey, String> {
+        let h3 = self.key(id).map_err(|e| e.to_string())?;
+        let key = TagKey::new(FourCC(*b"deca"), h3.path.clone());
+        if self.done.contains(&key) {
+            return Ok(key);
+        }
+        let sys = decals::system(&mut self.set.main, id).map_err(|e| e.to_string())?;
+        let path = ["base_map", "alpha_map"]
+            .iter()
+            .find_map(|n| sys.method.params.textures.iter().find(|t| t.0 == *n).and_then(|t| t.1.clone()))
+            .ok_or("its render method names no base_map or alpha_map bitmap")?;
+        let tag = self.set.main.read_typed(id).map_err(|e| e.to_string())?;
+        let d = effects::decal(&tag.root, &shader::bitmap_key(self.prefix, &path)).map_err(|e| e.to_string())?;
+        for why in d.losses {
+            self.loss(&key, why);
+        }
+        self.push(Out { key: key.clone(), root: d.root, raw: Vec::new(), refs: d.refs });
         Ok(key)
     }
 

@@ -142,6 +142,65 @@ fn an_effect_with_nothing_halo_2_plays_has_no_parts() {
     assert!(e.losses.iter().any(|l| l.contains("part cntl left out")), "{:?}", e.losses);
 }
 
+/// A decs part is kept as a part of type deca naming the key the caller gives.
+#[test]
+fn a_decal_part_is_kept_as_a_deca_part() {
+    let s = invented(&[(b"decs", 7)]);
+    let key = TagKey::new(FourCC(*b"deca"), "halo3\\fx\\decals\\bullet");
+    let e = convert(&s, &[], &mut |g, d| {
+        assert_eq!((g.to_string().as_str(), d.index()), ("decs", 7));
+        Part::Kept(FourCC(*b"deca"), key.clone())
+    })
+    .unwrap();
+    assert_eq!(e.parts, 1);
+    let r = h2_record(&e);
+    let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
+    let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
+    assert_eq!(parts[0].at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"deca").into())));
+    assert_eq!(e.refs.key(map::TagId(0xfc00_0000)), Some(&key));
+}
+
+fn invented_decs(overlap: i32, lifespan: [f32; 2], elements: u32) -> Struct {
+    const SYS: u32 = 0x4000_6000;
+    let g = h3_map::def::group(FourCc::new("decs").unwrap()).expect("a Halo 3 decs definition");
+    let sd = child(&g.root, "decal_system");
+    let mut mem = Mem::default();
+    let mut root = vec![0u8; g.root.size as usize];
+    block(&mut root, &g.root, "decal_system", elements, SYS);
+    put32(&mut root, at(&g.root, "maximum_overlapping"), overlap as u32);
+    let mut sys = vec![0u8; sd.size as usize * elements as usize];
+    for (name, v) in [("radius", [0.25f32, 0.35]), ("lifespan", lifespan), ("decay_time", [2.0, 4.0])] {
+        put32(&mut sys, at(sd, name), v[0].to_bits());
+        put32(&mut sys, at(sd, name) + 4, v[1].to_bits());
+    }
+    mem.0.insert(SYS, sys);
+    mem.0.insert(ROOT, root);
+    read_root(&mut mem, H3Id::new(0, 0), ROOT, g).unwrap().root
+}
+
+/// A decal system becomes a deca drawing its stored bitmap, with the
+/// radius, lifetime and decay of its first element; a system with no
+/// lifespan or overlap takes the defaults; what is not carried is named.
+#[test]
+fn a_decal_system_converts_to_halo_2_s_deca() {
+    let d = Defs::builtin().group(FourCC(*b"deca")).unwrap();
+    let bitmap = TagKey::new(FourCC(*b"bitm"), "halo3\\fx\\decals\\bullet_hole");
+    let l = decal(&invented_decs(6, [60.0, 90.0], 2), &bitmap).unwrap();
+    let r = defs::from_built(d, &l.root).unwrap();
+    assert_eq!(r.at("radius"), Some(&Val::floats(&[0.25, 0.35])));
+    assert_eq!(r.at("lifetime_bounds"), Some(&Val::floats(&[60.0, 90.0])));
+    assert_eq!(r.at("decay_time_bounds"), Some(&Val::floats(&[2.0, 4.0])));
+    assert_eq!(r.at("max_overlapping"), Some(&Val::Int(6)));
+    assert_eq!(l.refs.key(map::TagId(0xfc00_0000)), Some(&bitmap));
+    assert!(l.losses.iter().any(|x| x.contains("1 more decal_system")), "{:?}", l.losses);
+    assert!(l.losses.iter().any(|x| x.contains("blend mode")), "{:?}", l.losses);
+    let l = decal(&invented_decs(0, [0.0, 0.0], 1), &bitmap).unwrap();
+    let r = defs::from_built(d, &l.root).unwrap();
+    assert_eq!(r.at("lifetime_bounds"), Some(&Val::floats(&[DECAL_LIFETIME; 2])));
+    assert_eq!(r.at("max_overlapping"), Some(&Val::Int(i64::from(DECAL_OVERLAP))));
+    assert!(decal(&invented_decs(1, [1.0, 1.0], 0), &bitmap).is_err());
+}
+
 /// A colour function's first colour word is the light's colour; no word or
 /// black is none.
 #[test]
