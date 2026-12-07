@@ -313,7 +313,7 @@ pub fn parse(args: &[String]) -> Result<Args, String> {
             "--force" => a.force = true,
             "--dry-run" => a.dry_run = true,
             "--lightmaps-only" => a.lightmaps_only = true,
-            "--verbose" | "-v" => a.verbose = true,
+            "--verbose" => a.verbose = true,
             "--map" => a.maps.push(it.next().ok_or("--map needs a map name")?.to_ascii_lowercase()),
             "--data" => a.data = Some(it.next().ok_or("--data needs a folder")?.into()),
             "--disc" => a.disc = Some(it.next().ok_or("--disc needs a Halo 2 disc")?.into()),
