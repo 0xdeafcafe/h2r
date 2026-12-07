@@ -311,6 +311,11 @@ pub struct DamageSection {
 pub struct DamageInformation {
     /// `flags`.
     pub flags: u32,
+    /// `indirect_global_material_name` (`+0x4`), a string id: the body's
+    /// global material for a hit that names no collision material.
+    pub indirect_material: u32,
+    /// `shield_global_material_name` (`+0x80`), a string id.
+    pub shield_material: u32,
     /// `maximum_vitality` (`+0x28`).
     pub maximum_vitality: f32,
     /// `minimum_stun_damage` (`+0x2c`).
@@ -363,6 +368,8 @@ impl DamageInformation {
         }
         Ok(Some(Self {
             flags: f.u32("flags")?,
+            indirect_material: f.u32("indirect_global_material_name")?,
+            shield_material: f.u32("shield_global_material_name")?,
             maximum_vitality: f.f32("maximum_vitality")?,
             minimum_stun_damage: f.f32("minimum_stun_damage")?,
             stun_time: f.f32("stun_time")?,

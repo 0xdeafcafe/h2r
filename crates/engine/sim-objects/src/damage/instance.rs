@@ -56,10 +56,8 @@ use std::sync::Arc;
 
 use guest_layout::Datum;
 use sim_tags::formats::TagFormat;
-use sim_tags::{Decode, TagBytes};
 
-use crate::damage_steps::{self, Branch, DamageSteps, Section, Strike, Vitals};
-use crate::damage_update::flags as body_flag;
+use crate::damage_steps::{self, Branch, DamageSteps};
 use crate::movement::{Kind, MovementModel};
 
 /// The retail constants the pass reads from the image's data, in one place.
@@ -93,9 +91,6 @@ impl InstanceLimits {
 /// The game mode byte (`[[0x4e6948] + 0xc]`) in which the report's
 /// bit 0 is cleared and nothing is deleted.
 pub const MODE_SILENT: u8 = 4;
-/// The shield stun that never counts down (`0x7fff`): what a permanent
-/// depletion leaves in the shield's stun timer.
-pub const SHIELD_LOCK: u16 = 0x7fff;
 /// The frame's size.
 pub const FRAME_BYTES: usize = 0x34;
 
@@ -265,44 +260,15 @@ pub trait InstanceHost {
     fn strike_format(&self, datum: u32) -> TagFormat {
         sim_tags::formats::of(datum)
     }
-    /// The tag bytes a registered step reads its numbers from; none when
-    /// the host has no source, and Halo 2's maths runs after a named gap.
-    fn strike_tags(&self) -> Option<&dyn TagBytes> {
-        None
-    }
-    /// The `h3_damage_flags` of the model of the victim whose definition is
-    /// `tag` (the `hlmt` extension, [`Strike::h3_flags`]); 0 for none.
-    fn strike_h3_flags(&self, tag: u32) -> u32 {
-        let _ = tag;
-        0
-    }
-    /// The traits and difficulty scales of the victim whose body is at
-    /// `body_at` ([`Strike::scales`]): its player's traits, the match's
-    /// difficulty. Neutral unless the host sets them.
-    fn strike_scales(&mut self, body_at: u32) -> damage_steps::Scales {
-        let _ = body_at;
-        damage_steps::Scales::default()
-    }
-    /// What the hit leaves behind once the registered step has taken it: the
-    /// host builds the [`damage_steps::Aftermath`] from the object, the
-    /// record and the game's options and calls the step's `aftermath` with
-    /// its tag bytes and a host of its own. The default does nothing: a
-    /// host without it leaves the step's aftermath unrun, which
-    /// docs/games/h3/bipeds.md ("The engine host") names.
+    /// What the hit leaves behind once Halo 2's shield and body damage have
+    /// taken it: the host builds the [`damage_steps::Aftermath`] from the
+    /// object, the record and the game's options and calls the step's
+    /// `aftermath` with its tag bytes and a host of its own. The default
+    /// does nothing: a host without it leaves the step's aftermath unrun,
+    /// which docs/games/h3/bipeds.md ("The engine host") names.
     fn strike_aftermath(&mut self, victim: Datum, record: u32, damage: u32, step: &dyn damage_steps::DamageStep) {
         let _ = (victim, record, damage, step);
     }
-}
-
-/// The section a hit landed in: the victim's damage information's section
-/// `index` (the frame's section word, `0xffff` for none).
-fn strike_section(tags: &dyn TagBytes, info: u32, index: u16) -> Option<Section> {
-    if index == 0xffff || info == 0 {
-        return None;
-    }
-    let info = sim_tags::generated::HlmtNewDamageInfo::decode(tags, info).ok()?;
-    let section = info.damage_sections.get(usize::from(index))?;
-    Some(Section { vitality: section.vitality_percentage, absorbs_body_damage: section.flags & 1 != 0 })
 }
 
 /// Whether the object type `kind` is one of the two the type mask `3`
@@ -311,10 +277,11 @@ fn unit_kind(kind: u8) -> bool {
     (1u32 << (kind & 31)) & 3 != 0
 }
 
-/// The registered step that takes this victim's hits, when the match's
-/// model has one for a biped whose definition carries its data; a biped that
-/// lacks the data is a named gap, and Halo 2's maths runs.
-fn strike_route<H: InstanceHost>(host: &mut H, body_at: u32) -> Option<(Arc<DamageSteps>, MovementModel, u32)> {
+/// The registered step whose aftermath this victim takes, when the match's
+/// model has one for a biped whose definition carries its data; a biped
+/// that lacks the data is a named gap. Halo 2's shield and body damage take
+/// the hit either way.
+fn aftermath_route<H: InstanceHost>(host: &mut H, body_at: u32) -> Option<(Arc<DamageSteps>, MovementModel)> {
     if host.read_u8(body_at.wrapping_add(body::KIND)) != 0 {
         return None;
     }
@@ -325,95 +292,13 @@ fn strike_route<H: InstanceHost>(host: &mut H, body_at: u32) -> Option<(Arc<Dama
     let steps = host.strike_steps();
     let tag = host.read_u32(body_at.wrapping_add(body::TAG));
     match damage_steps::branch(model, steps.claim(model, Kind::Biped, host.strike_format(tag))) {
-        Branch::Step(model) => Some((steps, model, tag)),
+        Branch::Step(model) => Some((steps, model)),
         Branch::Gap(model) => {
             crate::movement::note_gap(model, Kind::Biped, tag);
             None
         }
         Branch::Halo2 => None,
     }
-}
-
-/// One hit through the registered step: the victim's fractions and stuns
-/// in, the new ones written back, and the frame's three floats left as the
-/// shield's and the body's shares (docs/games/h3/bipeds.md, "Shields and
-/// damage"). `None` when the step did not run.
-#[allow(clippy::too_many_arguments)]
-async fn strike<H: InstanceHost>(
-    host: &mut H,
-    route: &(Arc<DamageSteps>, MovementModel, u32),
-    record: u32,
-    fr: u32,
-    body_at: u32,
-    link_info: u32,
-    damage: u32,
-    current: Datum,
-    hits: (bool, bool),
-) -> Option<()> {
-    let (steps, model, tag) = route;
-    let bflags = host.read_u16(body_at.wrapping_add(body::FLAGS));
-    let vitals = Vitals {
-        body: f32_at(host, body_at.wrapping_add(body::F_EC)),
-        shield: f32_at(host, body_at.wrapping_add(body::F_F0)),
-        body_stun: host.read_u16(body_at.wrapping_add(body::BODY_STUN)),
-        shield_stun: host.read_u16(body_at.wrapping_add(body::SHIELD_STUN)),
-    };
-    let section = host
-        .strike_tags()
-        .and_then(|tags| strike_section(tags, link_info, host.read_u16(fr.wrapping_add(frame::SECTION))));
-    let hit = Strike {
-        // The damage block starts 0x10 into the definition (the `jpt!`).
-        damage: damage.wrapping_sub(def::DAMAGE),
-        info: link_info,
-        h3_flags: host.strike_h3_flags(*tag),
-        amount: f32_at(host, fr + frame::SCALE),
-        hits_shield: hits.0,
-        hits_body: hits.1,
-        cannot_die: bflags & body::CANNOT_DIE != 0,
-        // A Halo 2 body has none of Halo 3's object flags or section data.
-        pass_through: false,
-        shield_locked: false,
-        invulnerable: false,
-        // Halo 2's depletion marks the body with the shield-effect flag
-        // until the recharge clears it: the same "already handled" state as
-        // Halo 3's object flag bit 3.
-        shield_down: bflags & body_flag::SHIELD_EFFECT != 0,
-        no_kill: false,
-        // The record's word `+7c`, which the chain loop set from the
-        // marker's or the section's material word: -1 (`0xffff`) for none.
-        material: host.read_u16(record + rec::W7C) as i16,
-        no_table: false,
-        alt_table: false,
-        section,
-        ticks: 30.0,
-        scales: host.strike_scales(body_at),
-    };
-    let step = steps.for_model(*model)?;
-    let answer = match host.strike_tags() {
-        Some(tags) => step.apply(tags, &hit, vitals),
-        None => Err("the host has no tag source for the step"),
-    };
-    let applied = damage_steps::ran(answer, *model, *tag)?;
-    host.write_u32(body_at.wrapping_add(body::F_EC), applied.vitals.body.to_bits());
-    host.write_u32(body_at.wrapping_add(body::F_F0), applied.vitals.shield.to_bits());
-    host.write_u16(body_at.wrapping_add(body::BODY_STUN), applied.vitals.body_stun);
-    host.write_u16(body_at.wrapping_add(body::SHIELD_STUN), applied.vitals.shield_stun);
-    host.write_u32(fr + frame::OUT_A, applied.shield_removed.to_bits());
-    host.write_u32(fr + frame::OUT_B, applied.body_hit.to_bits());
-    host.write_u32(fr + frame::OUT_C, applied.body_removed.to_bits());
-    host.write_u32(fr + frame::SCALE, applied.remaining.to_bits());
-    if applied.killed {
-        host.write_u16(body_at.wrapping_add(body::FLAGS), bflags | body_flag::PENDING_KILL);
-    }
-    if applied.shield_depleted {
-        host.shield_depleted(current).await;
-    }
-    if applied.shield_lock {
-        // Halo 3's permanent depletion: the shield's stun timer held at its
-        // cap, which neither the countdown nor a new stun touches.
-        host.write_u16(body_at.wrapping_add(body::SHIELD_STUN), SHIELD_LOCK);
-    }
-    Some(())
 }
 
 fn f32_at<H: InstanceHost>(h: &H, at: u32) -> f32 {
@@ -655,9 +540,9 @@ pub async fn instance<H: InstanceHost>(
                 }
             }
 
-            // The shield's own damage. A victim a registered step takes
-            // hits for has the shield and the body split in one call below.
-            let route = strike_route(host, body_at);
+            // The shield's own damage. A victim a registered step claims
+            // takes the step's aftermath once the shield and body are settled.
+            let route = aftermath_route(host, body_at);
             let mut hits = (false, false);
             if host.read_u8(record + rec::FLAGS) & 0x20 == 0 && (host.read_u32(damage + 4) >> 8) & 2 == 0 {
                 let go = !section_flag || host.read_u8(record + rec::BYTE_68) != 0;
@@ -665,9 +550,7 @@ pub async fn instance<H: InstanceHost>(
                     let shield = if i == 0 { true } else { step_c && host.read_u8(link_info) & 1 != 0 };
                     if shield {
                         hits.0 = true;
-                        if route.is_none() {
-                            host.shield_damage(current, damage, record).await;
-                        }
+                        host.shield_damage(current, damage, record).await;
                     }
                 }
             }
@@ -700,17 +583,14 @@ pub async fn instance<H: InstanceHost>(
                         host.apply(record, s, current).await;
                     }
                     hits.1 = true;
-                    if route.is_none() {
-                        host.body_damage(current, damage, record).await;
-                    }
+                    host.body_damage(current, damage, record).await;
                 }
             }
-            if let Some(route) = &route {
+            if let Some((steps, model)) = &route {
                 if hits.0 || hits.1 {
-                    if strike(host, route, record, fr, body_at, link_info, damage, current, hits).await.is_some() {
-                        if let Some(step) = route.0.for_model(route.1) {
-                            host.strike_aftermath(current, record, damage.wrapping_sub(def::DAMAGE), step);
-                        }
+                    if let Some(step) = steps.for_model(*model) {
+                        // The damage block starts 0x10 into the definition (the `jpt!`).
+                        host.strike_aftermath(current, record, damage.wrapping_sub(def::DAMAGE), step);
                     }
                 }
             }

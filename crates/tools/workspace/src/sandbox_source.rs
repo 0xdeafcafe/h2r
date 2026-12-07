@@ -16,6 +16,11 @@
 //! | a mix's weapon (`weap`) whose `weapons` sandbox is not its `hud` sandbox | its HUD reference (`+0x2b0`) the `hud` sandbox's weapon of the same role's ([`crate::sandbox::Sandbox::weapon_huds`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
+//! With the target's damage table sheet (`damage`), the globals' damage
+//! table (`matg +0xd0`) takes the sheet's groups and armour modifiers
+//! ([`sheets::merge_damage_table`]; docs/games/h3/bipeds.md, "Shields and
+//! damage").
+//!
 //! The globals' materials (`matg +0x150`) take Halo 3's global materials
 //! after Halo 2's ([`sheets::append_materials`], docs/games/h3/geometry.md,
 //! "Global materials"): with the target's materials sheet (`materials`),
@@ -91,6 +96,9 @@ pub struct Applied {
     /// Global materials appended to the globals: Halo 3's, ported (the
     /// target's `materials`) or as their Halo 2 aliases.
     pub materials: usize,
+    /// Damage groups the target's damage table sheet (`damage`) gave the
+    /// globals' damage table.
+    pub damage_groups: usize,
     /// Fields and event responses given the sheets' Halo 1 values
     /// (global sounds, grenade rows, falling damage, announcer lines,
     /// HUD alarms).
@@ -869,6 +877,26 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(tag)
     }
 
+    /// The globals: the target's damage table sheet's groups merged into
+    /// the globals' damage table ([`sheets::merge_damage_table`]), so Halo
+    /// 2's own damage reads the game's armour modifiers.
+    fn damage_table(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let Some(key) = self.resolved.get(&self.target).and_then(|s| s.damage.clone()) else {
+            return Ok(tag);
+        };
+        let Some(sheet) = self.sheet(&key)? else {
+            return Ok(tag);
+        };
+        let Body::Tree(tree) = &mut tag.body else {
+            return Ok(tag);
+        };
+        match sheets::merge_damage_table(tree, &sheet) {
+            Ok(n) => self.applied.damage_groups += n,
+            Err(why) => return Err(self.fail(&tag.key, why)),
+        }
+        Ok(tag)
+    }
+
     /// The multiplayer globals: the announcer sheet's Halo 1 lines.
     fn announcer(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let Some(k) = self.globals_of().announcer else {
@@ -1139,7 +1167,8 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
             let tag = self.swap_globals(tag)?;
             let tag = self.globals_sheet(tag)?;
-            self.materials(tag)?
+            let tag = self.materials(tag)?;
+            self.damage_table(tag)?
         } else if let Some((_, camera)) = self.elite_camera.as_ref().filter(|(k, _)| k == key) {
             let mut tag = tag;
             let Body::Tree(tree) = &mut tag.body else {

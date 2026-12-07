@@ -330,6 +330,8 @@ fn spartan_biped_carries_halo_3_s_numbers_and_the_marker() {
 fn damage_information_lands_in_new_damage_info() {
     let info = DamageInformation {
         flags: 1 | 1 << 9 | 1 << 11 | 1 << 16,
+        indirect_material: 0,
+        shield_material: 0,
         maximum_vitality: 45.0,
         minimum_stun_damage: 1.0,
         stun_time: 10.0,
@@ -354,7 +356,8 @@ fn damage_information_lands_in_new_damage_info() {
     };
     let d = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
     let mut r = defs::default_record(d);
-    let losses = damage_information(&mut r, &info, &["head".to_owned()]).unwrap();
+    let materials = DamageMaterials { shield: Some(("energy_shield_thin".to_owned(), 41)), indirect: None };
+    let losses = damage_information(&mut r, &info, &["head".to_owned()], &materials).unwrap();
     let Some(Val::Block(b)) = r.at("new_damage_info") else { panic!("{:?}", r.at("new_damage_info")) };
     assert_eq!(b.len(), 1);
     let e = &b[0];
@@ -375,6 +378,11 @@ fn damage_information_lands_in_new_damage_info() {
         assert_eq!(float_at(e, path), want, "{path}");
     }
     assert_eq!(e.at("flags"), Some(&Val::Flags(1)));
+    // The shield's material by name and element, for Halo 2's damage table;
+    // no indirect material is element -1, not element 0.
+    assert!(matches!(e.at("shield_global_material_name"), Some(Val::String(Str::Text(n))) if n == "energy_shield_thin"));
+    assert_eq!(e.at("shield_global_material_index"), Some(&Val::Int(41)));
+    assert_eq!(e.at("indirect_global_material_index"), Some(&Val::Int(-1)));
     let Some(Val::Block(s)) = e.at("damage_sections") else { panic!("sections") };
     assert_eq!(s.len(), 1);
     assert!(matches!(s[0].at("name"), Some(Val::String(Str::Text(n))) if n == "head"));
@@ -534,4 +542,46 @@ fn spartan_biped_takes_its_converted_footsteps() {
     let (tag, _) = spartan_biped(&template, &src).unwrap();
     let out = defs::decode(d, &tag).unwrap();
     assert!(!matches!(out.at("unit.obje.material_effects"), Some(Val::Ref { target: Target::Key(k), .. }) if *k == foot));
+}
+
+/// The damage information's shield and indirect materials resolve to the
+/// element of the conversion's globals list (Halo 2's names, then Halo
+/// 3's): Halo 3's own where it has the name; an empty name is none, and a
+/// name nowhere in the list is an error.
+#[test]
+fn damage_materials_resolve_to_the_globals_elements() {
+    let globals: Vec<String> = ["default_material", "energy_shield_thin", "hard_metal_thin", "energy_shield_thin"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let names = |sid: u32| match sid {
+        1 => "energy_shield_thin".to_owned(),
+        2 => "metal_thin".to_owned(),
+        3 => "no_such_material".to_owned(),
+        _ => String::new(),
+    };
+    let info = |shield: u32, indirect: u32| DamageInformation {
+        flags: 0,
+        indirect_material: indirect,
+        shield_material: shield,
+        maximum_vitality: 0.0,
+        minimum_stun_damage: 0.0,
+        stun_time: 0.0,
+        recharge_time: 0.0,
+        recharge_fraction: 0.0,
+        maximum_shield_vitality: 0.0,
+        shield_minimum_stun_damage: 0.0,
+        shield_stun_time: 0.0,
+        shield_recharge_time: 0.0,
+        shield_damaged_threshold: 0.0,
+        shield_recharge_velocity: 0.0,
+        health_recharge_velocity: 0.0,
+        sections: Vec::new(),
+    };
+    let m = DamageMaterials::of(&info(1, 2), &names, &globals).unwrap();
+    // Halo 3's own element (the last match), and the alias of a name only Halo 3's table knows.
+    assert_eq!(m.shield, Some(("energy_shield_thin".to_owned(), 3)));
+    assert_eq!(m.indirect, Some(("hard_metal_thin".to_owned(), 2)));
+    assert_eq!(DamageMaterials::of(&info(0, 0), &names, &globals).unwrap(), DamageMaterials::default());
+    assert!(DamageMaterials::of(&info(3, 0), &names, &globals).is_err());
 }

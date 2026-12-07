@@ -665,3 +665,59 @@ fn multiplayer_elite_applies_camera_to_its_biped_and_vitality_to_its_model() {
         );
     }
 }
+
+/// A globals tree whose damage table's first element holds `groups`: each
+/// a name and its armour names' multipliers.
+fn damage_globals(groups: &[(&str, &[(&str, f32)])]) -> Tree {
+    let mut t = T::new(0x284);
+    let table = t.block(0, DAMAGE_TABLE as usize, 1, 8, 0);
+    let g = t.block(table, 0, groups.len(), 0xc, 0);
+    for (i, (name, modifiers)) in groups.iter().enumerate() {
+        t.0.nodes[g].fields.push(((i * 0xc) as u32, Value::String((*name).to_owned())));
+        t.0.nodes[g].fields.sort_by_key(|f| f.0);
+        let m = t.block(g, i * 0xc + 4, modifiers.len(), 8, 0);
+        for (k, (armor, multiplier)) in modifiers.iter().enumerate() {
+            t.0.nodes[m].fields.push(((k * 8) as u32, Value::String((*armor).to_owned())));
+            t.put(m, k * 8 + 4, &multiplier.to_le_bytes());
+        }
+    }
+    t.0
+}
+
+/// The first element's groups of `tree`'s damage table, as names and
+/// multipliers.
+fn groups_of(tree: &Tree) -> Vec<(String, Vec<(String, f32)>)> {
+    damage_groups(tree).map(|(_, g)| g).unwrap_or_default()
+}
+
+/// Halo 3's damage table joins the build's: a new damage name is added
+/// with its modifiers, a shared one takes the sheet's multiplier for each
+/// armour name the sheet lists and keeps the build's others, and nothing
+/// else changes. The build sorts the lists by string ID afterwards.
+#[test]
+fn the_damage_table_takes_the_sheets_groups_and_modifiers() {
+    let mut g = damage_globals(&[("ballistic", &[("human_armor", 1.0), ("covenant_armor", 0.5)])]);
+    let sheet = damage_globals(&[
+        ("ballistic", &[("covenant_armor", 0.75), ("spartan_armor", 2.0)]),
+        ("plasma", &[("spartan_armor", 1.5)]),
+    ]);
+    assert_eq!(merge_damage_table(&mut g, &sheet), Ok(2));
+    let s = |x: &str| x.to_owned();
+    assert_eq!(
+        groups_of(&g),
+        vec![
+            (s("ballistic"), vec![(s("human_armor"), 1.0), (s("covenant_armor"), 0.75), (s("spartan_armor"), 2.0)]),
+            (s("plasma"), vec![(s("spartan_armor"), 1.5)]),
+        ]
+    );
+    // No node is left that the root does not reach.
+    let mut pruned = g.clone();
+    prune(&mut pruned);
+    assert_eq!(pruned.nodes.len(), g.nodes.len());
+
+    // A sheet with no table changes nothing; globals with none are an error.
+    let before = g.clone();
+    assert_eq!(merge_damage_table(&mut g, &T::new(0x284).0), Ok(0));
+    assert_eq!(g.nodes, before.nodes);
+    assert!(merge_damage_table(&mut T::new(0x284).0, &sheet).is_err());
+}

@@ -324,7 +324,7 @@ the workspace checks are in
 | `h3-convert` | games | Halo 3 (Xbox 360) tags converted to Halo 2 tags for the tag store: the structure BSP's render geometry and collision, its lighting as a lightmap bundle, and the multiplayer scenario |  |  |
 | `h3-map` | games | *(no description)* † |  |  |
 | `h3-render` | games | Halo 3's side of the engine's render seams: its material families (world, objects, probes, lights, water) and its luminance-driven exposure as a frame stage (docs/games/h3/materials.md) | [materials.md](games/h3/materials.md) | in progress |
-| `h3-sim` | games | Halo 3 biped movement, shields and damage as a native sim system (docs/games/h3/bipeds.md) | [bipeds.md](games/h3/bipeds.md) | in progress |
+| `h3-sim` | games | Halo 3 biped movement as a native sim system, beside Halo 2's shields and damage (docs/games/h3/bipeds.md) | [bipeds.md](games/h3/bipeds.md) | in progress |
 | `h3-tags` | games | Halo 3's tag layouts as the store and a built map hold them | [materials.md](games/h3/materials.md) | in progress |
 | `app` (bin `h2-app-demo`) | apps | Host shell for h2recomp: window, presentation, live input, audio device and guest-thread lifecycle (macOS first) | [app.md](apps/app/app.md) | done; `h2 play` runs the game in it |
 | `app-icon` | apps | The app icon for the unbundled Mac windows (h2 play, h2-editor) from content/app-icon |  |  |

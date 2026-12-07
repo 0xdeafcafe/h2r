@@ -114,8 +114,6 @@ pub struct DamageCalls {
     pub cx: Cx,
     pub object: u32,
     pub body: u32,
-    /// The tag bytes a registered damage step reads.
-    tags: crate::tag_store::CxTags,
 }
 
 impl DamageCalls {
@@ -187,30 +185,6 @@ fn fpu() -> fp::X87Abi {
 impl DamageHost for DamageCalls {
     fn object(&self) -> u32 {
         self.object
-    }
-
-    fn recharge_definition(&self) -> u32 {
-        // The body's first word is its definition's tag.
-        self.u32_at(self.body)
-    }
-
-    fn recharge_tags(&self) -> Option<&dyn sim_tags::TagBytes> {
-        crate::tag_store::damage_gap();
-        Some(&self.tags)
-    }
-
-    fn recharge_h3_flags(&self) -> u32 {
-        crate::tag_store::h3_damage_flags(&self.cx, self.recharge_definition())
-    }
-
-    fn recharge_scales(&mut self) -> sim_objects::damage_steps::Scales {
-        // A player's unit (the unit part's player handle, body `+0x13c`)
-        // takes the game variant's traits; multiplayer plays on normal, so
-        // the difficulty scales are 1.
-        if self.u32_at(self.body + 0x13c) == u32::MAX {
-            return sim_objects::damage_steps::Scales::default();
-        }
-        self.cx.read(|m| sim_objects::player_traits::variant(m)).scales()
     }
 
     fn body_address(&self) -> u32 {
@@ -526,7 +500,7 @@ pub async fn update_entry(cx: Cx) -> EntryResult {
         let data = m.u32(array.wrapping_add(DATA))?;
         m.u32(data.wrapping_add((object & 0xffff) * 12 + 8))
     })?;
-    let mut host = DamageCalls { cx: cx.clone(), object, body, tags: crate::tag_store::CxTags(cx.clone()) };
+    let mut host = DamageCalls { cx: cx.clone(), object, body };
     let eax = damage_update::update(&mut host).await;
     Ok(Ret::new(eax, 4))
 }

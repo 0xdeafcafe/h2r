@@ -3,7 +3,7 @@ name = "h3-sim"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "Halo 3 biped movement, shields and damage as a native sim system (docs/games/h3/bipeds.md)"
+description = "Halo 3 biped movement as a native sim system, beside Halo 2's shields and damage (docs/games/h3/bipeds.md)"
 
 [package.metadata.h2]
 status = "in progress"

@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use crate::damage::Halo3Damage;
+use crate::hit::Halo3Hit;
 
 use sim_objects::damage_steps::{self, DamageSteps};
 use sim_objects::detach_rules::{self, Ammo, Detach, DetachRule};
@@ -112,7 +112,7 @@ impl DetachRule for Halo3Detach {
     }
 }
 
-/// Registers Halo 3's movement, damage, weapons and vehicle behaviours in the process's
+/// Registers Halo 3's movement, hit aftermath, weapons and vehicle behaviours in the process's
 /// registries ([`sim_objects::steps::register`],
 /// [`sim_objects::damage_steps::register`],
 /// [`sim_objects::weapon_steps::register`],
@@ -127,7 +127,7 @@ pub fn register() {
     steps::register_report(crate::store::KIND, crate::report_weapon::WEAPON, crate::report_weapon::read_weapon);
     steps::register_report(crate::store::KIND, crate::report_weapon::GRENADE, crate::report_weapon::read_grenade);
     steps::register(Arc::new(Halo3Movement));
-    damage_steps::register(Arc::new(Halo3Damage));
+    damage_steps::register(Arc::new(Halo3Hit));
     weapon_steps::register(Arc::new(crate::weapon::Halo3Weapon));
     grenade_steps::register(Arc::new(crate::grenade::Halo3Grenade));
     sim_objects::projectile_steps::register(Arc::new(crate::projectile::Halo3Projectile));
@@ -146,9 +146,9 @@ pub fn register_in(steps: &mut MovementSteps) {
     steps.register(Arc::new(Halo3Movement));
 }
 
-/// Registers Halo 3's damage in a registry the host holds.
-pub fn register_damage_in(steps: &mut DamageSteps) {
-    steps.register(Arc::new(Halo3Damage));
+/// Registers Halo 3's hit aftermath in a registry the host holds.
+pub fn register_hit_in(steps: &mut DamageSteps) {
+    steps.register(Arc::new(Halo3Hit));
 }
 
 /// Registers Halo 3's vehicle behaviours in a registry the host holds.

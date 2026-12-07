@@ -1,6 +1,6 @@
 # h3-sim
 
-Halo 3 biped movement, shields and damage as a native sim system ([h3-bipeds.md](../../../docs/games/h3/bipeds.md)).
+Halo 3 biped movement as a native sim system, beside Halo 2's shields and damage ([h3-bipeds.md](../../../docs/games/h3/bipeds.md)).
 
 ## Layout
 
