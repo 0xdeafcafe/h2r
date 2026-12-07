@@ -509,7 +509,14 @@ struct Compiled {
     layout: wgpu::PipelineLayout,
     textures_layout: wgpu::BindGroupLayout,
     pipelines: HashMap<(RasterPipeline, Option<DepthKey>), wgpu::RenderPipeline>,
+    /// Texture groups made, by each bound stage's binding, view and
+    /// whether it wraps; the last [`TEXTURE_GROUPS`] kept, so a glow that
+    /// samples the same targets each frame makes no group a frame.
+    textures: Vec<(Vec<(u32, wgpu::TextureView, bool)>, wgpu::BindGroup)>,
 }
+
+/// Texture groups a program keeps ([`Compiled::textures`]).
+const TEXTURE_GROUPS: usize = 8;
 
 /// A tested quad's depth format and comparison.
 type DepthKey = (wgpu::TextureFormat, wgpu::CompareFunction);
@@ -786,23 +793,35 @@ impl QuadDrawer {
                 p.copy_from_slice(&pixel);
             })
             .ok_or("native glow uniforms unavailable")?;
-        let mut entries = Vec::new();
-        for (n, d) in program.dims.iter().enumerate() {
-            let (Some(_), Some(view)) = (d, stages[n]) else { continue };
-            entries.push(wgpu::BindGroupEntry {
-                binding: 2 * n as u32,
-                resource: wgpu::BindingResource::TextureView(view),
-            });
-            entries.push(wgpu::BindGroupEntry {
-                binding: 2 * n as u32 + 1,
-                resource: wgpu::BindingResource::Sampler(if raster.wrap[n] { &wrap_sampler } else { &sampler }),
-            });
-        }
-        let textures = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("native glow textures"),
-            layout: &c.textures_layout,
-            entries: &entries,
-        });
+        let bound: Vec<(u32, wgpu::TextureView, bool)> = program
+            .dims
+            .iter()
+            .enumerate()
+            .filter_map(|(n, d)| Some((2 * n as u32, d.as_ref().and(stages[n])?.clone(), raster.wrap[n])))
+            .collect();
+        let textures = match c.textures.iter().find(|(key, _)| *key == bound) {
+            Some((_, group)) => group.clone(),
+            None => {
+                let mut entries = Vec::new();
+                for (binding, view, wrap) in &bound {
+                    entries.push(wgpu::BindGroupEntry { binding: *binding, resource: wgpu::BindingResource::TextureView(view) });
+                    entries.push(wgpu::BindGroupEntry {
+                        binding: binding + 1,
+                        resource: wgpu::BindingResource::Sampler(if *wrap { &wrap_sampler } else { &sampler }),
+                    });
+                }
+                let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+                    label: Some("native glow textures"),
+                    layout: &c.textures_layout,
+                    entries: &entries,
+                });
+                if c.textures.len() == TEXTURE_GROUPS {
+                    c.textures.remove(0);
+                }
+                c.textures.push((bound, group.clone()));
+                group
+            }
+        };
         let (vertices, ranges) = match strips {
             None => (None, std::iter::once(0..4).collect()),
             Some(strips) => {
@@ -1113,6 +1132,7 @@ fn compile(device: &wgpu::Device, program: &Program) -> Compiled {
         layout,
         textures_layout,
         pipelines: HashMap::new(),
+        textures: Vec::new(),
     }
 }
 

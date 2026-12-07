@@ -353,6 +353,8 @@ the named stage builds its uniforms.
 | `gi.bounce.view` (built) | 0 | 1 draws the live first-sun bounce alone in `ambient`; with `lightmap.view 5` it is all the frame shows | `native_render::live_bounce` | nothing |
 | `glow.lights` (built) | 1 | under Lighting Evolved and Dynamic, whether glowing objects cast their glow lights (1) or not (0), for an A/B ([glow-lights.md](../../engine/native-render/lighting/glow-lights.md)) | `native_render::glow_lights` | nothing |
 | `glow.lights.scale` (built) | 2 | a multiplier on every glow light's colour | `native_render::glow_lights` | nothing |
+| `emitted.lights` (built) | 1 | under Lighting Evolved and Dynamic, whether plasma bolts in flight and shield hits and pops cast their lights (1) or not (0) ([emitted-lights.md](../../engine/native-render/lighting/emitted-lights.md)) | `native_render::glow_lights` | nothing |
+| `flashlight.spot` (built) | 1 | under Lighting Evolved and Dynamic, whether the first-person flashlight draws as a gelled spot (1) or with retail's program (0) ([flashlight-spot.md](../../engine/native-render/lighting/flashlight-spot.md)) | `native_render::glow_lights` | nothing |
 | `gi.live` (built) | 1 | under Dynamic, the light solved live (1) or Evolved's ambient (0), for an A/B ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Dials") | `native_render::live_bounce` | nothing |
 | `gi.sky`, `gi.lamps`, `gi.glow`, `gi.fill` (built) | 1.5, 2, 2, 1 | under Dynamic, the sky light's, the placed lights', the glowing materials' and the fill's strength | `native_render::live_bounce` | nothing |
 | `gi.water` (built) | 1 | under Evolved and Dynamic, the light water reflects onto what sees it: the sun's glint and, under Dynamic, the sky's mirror image (0 none; [live-bounce.md](../../engine/native-render/lighting/live-bounce.md), "Water") | `native_render::live_bounce` | nothing |
@@ -360,6 +362,15 @@ the named stage builds its uniforms.
 | `gi.bounces`, `gi.bounce.gain` (built) | 3, 1 | under Dynamic, bounce passes a burst runs (at most 8); the bounce colour's scale | `native_render::live_bounce` | nothing |
 | `gi.exposure`, `gi.exposure.auto`, `gi.shoulder` (built) | 1, 1, 0.8 | under Dynamic, the light's exposure, auto exposure on, and where the light rolls off towards 1.5 (0 none) | `native_render::live_bounce`, `xps_lm_expose` | nothing |
 | `gi.view` (built) | 0 | under Dynamic, one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure as grey | `native_render::live_bounce` | nothing |
+| `gi.attached` (built) | 1 | under Dynamic, the attached lights' (flashlights') strength in the solve, 0 none to 8 | `native_render::live_bounce` | nothing |
+| `vol.on`, `vol.vr` (built) | 1, 0 | under Dynamic, the froxel grid's haze and shafts, and the grid in VR ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Haze and shafts") | `native_render::volumes` | nothing |
+| `vol.density`, `vol.g` (built) | 1, 0.7 | under Dynamic, a scale of the haze's base extinction (0 to 16), and the sun's scattering anisotropy (±0.95; lamps take a third of it) | `native_render::volumes` | nothing |
+| `vol.sun`, `vol.lamps`, `vol.sky` (built) | 1, 1, 1 | under Dynamic, the sun's, the lamps' and flashlights', and the sky light's in-scatter | `native_render::volumes` | nothing |
+| `vol.history` (built) | 0.9 | under Dynamic, the share of last frame's grid kept (0 one frame, at most 0.98) | `native_render::volumes` | nothing |
+| `sky.authored`, `sky.cloud`, `sky.repaint` (built; NaN is the item's) | NaN (0.6, 0.5, 0.5) | under Dynamic, the painted sky's share against the model; how far cloud cover dims and greys the sky light; the dome's tint (read by nothing yet) | `native_render::atmosphere` | the map's `sky-light` item, by **Save to map...** |
+| `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` (built; NaN is the item's) | NaN (1, 1, 0.3, 0.05) | under Dynamic, the model's Rayleigh and Mie scales, the ground albedo, and km of air a world unit | `native_render::atmosphere` | the same |
+| `fog.aerial` (built; NaN is the item's) | NaN (0.5) | under Dynamic, the aerial perspective's share against Halo's fog in the volumetrics' apply pass | `native_render::atmosphere` | the same |
+| `particle.sun`, `particle.shadow` (built) | 0.6, 1 | under Dynamic, the sun's share of a blended particle's light through the cascades (0 retail's colour), and the gain on blended particles' opacity in the soft shadow they cast on the ground (0 none, at most 4) ([native-particles.md](../../engine/native-render/objects/native-particles.md), "Sun and smoke shadows") | `native_render::particle_light` | nothing |
 | `fog.density`, `fog.colour` | 1, tag | the frame's fog item | `native_render::fog`, `fog_gpu.rs` | the `fog ` or `fpch` tag |
 | `glow.scale` | 1 | the post glow | `glow.rs` | nothing |
 | `shadow.darkness` | 1 | object shadows | the object-shadow stage (`frame_graph/shadows.rs`) | nothing |

@@ -188,7 +188,7 @@ does not do yet:
 | Sun at points | a shadow ray per surfel and receiver, standing in for the level sun map | |
 | Probes | 1 unit grid of cell centres in each cluster's bounds, kept where the collision BSP names that cluster and under half the rays meet a back face; the grid widens until under 8,000 | |
 | Receivers | every covered texel of each bound page's level 0, and every vertex lit per vertex, each in the cluster the collision BSP names a hundredth of a unit off its surface | page level 1 when over the cap, made by halving level 0 (a 2 by 2 mean) where the map holds none, flagging the texels whose taps disagree (`gi_inputs.rs`, `halve`) |
-| Fit | per channel, projected coordinate descent on the normal equations inside 8 reweighted passes; gains 0.5, 0.7, 0.85, 1.0 and 1.15 and over-costs 1, 2 and 4; the held-out median picks gain, over-cost and transfer. Each gain's group solves run their passes over every core (`transport::par_map`), and its transfers, over-costs and channels fit at once (`transport::par_each`), each over a sparse design (8 bytes an entry: the group and the solve's `f32`) that skips the groups that light a row nothing (a zero adds nothing to the normal equations, so the scales are the dense sums' bit for bit: `fit::tests::the_sparse_passes_equal_the_dense_ones`); texels with a neighbour of another chart, flagged halved texels (taps spread over half their mean luminance) and receivers with link weights under 0.5 are left out (`fit.rs`; the report counts them) | the split's `k` in the report |
+| Fit | the three channels in one solve, a sun or a sky one unknown a channel and a glow or a placed light definition one unknown for all three ([fit-tints.md](fit-tints.md)), projected coordinate descent on the normal equations inside 8 reweighted passes, each channel's residuals weighed by its own median; gains 0.5, 0.7, 0.85, 1.0 and 1.15 and over-costs 1, 2 and 4; the held-out median picks gain, over-cost and transfer. Each gain's group solves run their passes over every core (`transport::par_map`), and its transfers and over-costs fit at once (`transport::par_each`), each over a sparse design per channel (8 bytes an entry: the group and the solve's `f32`) that skips the groups that light a row nothing (a zero adds nothing to the normal equations, so the scales are the dense sums' bit for bit: `fit::tests::the_sparse_passes_equal_the_dense_ones`); texels with a neighbour of another chart, flagged halved texels (taps spread over half their mean luminance) and receivers with link weights under 0.5 are left out (`fit.rs`; the report counts them) | the split's `k` in the report |
 | Fill | the gap less the fill's own bounce at receivers, the mean of a surfel's receivers emitted by it, low-passed over its 26 neighbour cells; 4 passes | the sun's edge bands |
 | Baseline | per receiver the fitted light less the sun's direct term, plus the fill; surfels and probes the same | |
 | Gates, footprints | gates are written as 0; a footprint per baked placed light, sphere or frustum (`solver::lamp::baked`, shapes in "Light sources") | doors (G7) |
@@ -268,7 +268,7 @@ refuses it by name and reason in the bake's warnings (`not a bake source`).
 | Frustum | Half extent across a unit of depth `z` from the light is `tan(fov / 2) * z + near_width` across, times the height stretch up; lit from the light out to the cutoff times scale | **E** `pose` (`0x000c1a80`) |
 | Frustum strength | Facing times 1 to the falloff distance, then a linear fade to zero at the cutoff. Retail draws it from an attenuation volume, so the fade is the hypothesis the fit tests | **S** |
 | Facing | The placement's forward from its yaw, pitch and roll (`+0x14`, `geometry::rotation`); the target point (`+0x4c`) when set and ahead of forward | rotation **V** (placements); target as this placement's **S** |
-| Gel | A frustum's gel (`ligh +0x78`, image 0, level 0) projects through the frustum: `u = 0.5 + 0.5 x / extent`, `v = 0.5 - 0.5 y / extent` over the cross-section at the receiver's depth (`Cone::gel_uv`). Retail's frame block holds those rows as `(axis cross / extent + forward) * half` over `forward` (`0x000497a0`, stage 3 of `lightaccum_frustum_*_gel_tex`). The share is times the gel's luminance (a group is one scale per channel, so the tint is lost). P8 gels have no palette offline: logged by name, lit flat. Animated gels (several images) take frame 0, logged. A sphere's gel is ignored (its stage 3 is the volume), logged | rows **E**; axis signs and luminance **S** |
+| Gel | A frustum's gel (`ligh +0x78`, image 0, level 0) projects through the frustum: `u = 0.5 + 0.5 x / extent`, `v = 0.5 - 0.5 y / extent` over the cross-section at the receiver's depth (`Cone::gel_uv`). Retail's frame block holds those rows as `(axis cross / extent + forward) * half` over `forward` (`0x000497a0`, stage 3 of `lightaccum_frustum_*_gel_tex`). The share is times the gel's luminance (a definition's colour is its tag's, [fit-tints.md](fit-tints.md), so a gel's tint is lost). P8 gels have no palette offline: logged by name, lit flat. Animated gels (several images) take frame 0, logged. A sphere's gel is ignored (its stage 3 is the volume), logged | rows **E**; axis signs and luminance **S** |
 | Refused, logged | Orthogonal and pyramid shapes, a dynamic-only light, and a frustum with a non-finite or empty field | |
 
 The transport cache holds the footprints, so a cache from spheres only
@@ -297,7 +297,7 @@ glowing material, each light definition) and fits their scales to the
 retail lightmap, texel for texel in its own units (base times lightmap
 times two, no gamma step; dynamic-lighting.md, "The split"):
 
-1. **Fit.** Non-negative least squares per colour channel over texels
+1. **Fit.** Non-negative least squares over texels and colour channels
    away from chart edges, with outlier-resistant weights and with light over
    retail's costing 1, 2 or 4 times light under it (**Design**). Three
    more parameters by search: one gain on every albedo, that over-cost,
@@ -307,9 +307,8 @@ times two, no gamma step; dynamic-lighting.md, "The split"):
    taps spread by more than half their mean luminance (retail's value
    there is not one light), and receivers whose link weights sum under
    0.5 (texels under geometry, where the model is near 0). The fill still
-   covers both.
-2. **Hold out.** A third of the charts take no part in the fit and give
-   the reported error.
+   covers both. Glows and lamps keep their colour ([fit-tints.md](fit-tints.md)).
+2. **Hold out.** A third of the charts give the reported error, not the fit.
 3. **Fill.** Where the fitted solve is under retail, the bake finds the
    static direct term whose light plus its own bounce closes the gap,
    low-passed, with the sun's edge bands filled from both sides as the

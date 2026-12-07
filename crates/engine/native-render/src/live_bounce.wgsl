@@ -2,15 +2,17 @@
 // "The live sun's bounce", and dynamic-live-gi.md, "Bright Dynamic"; the
 // CPU reference is level_packs::live_bounce::Solver).
 //
-//   cs_relight      every surfel: R = rho * (D + I) + M, D the sun through
-//                   the map (live: plus the sky's o * C and the placed
-//                   lights' footprints), M the glow; R.w = ln(lum(D + I))
+//   cs_relight      every surfel: R = rho * (D + I + A) + M, D the sun through
+//                   the map (live: through the cloud shadow map too, plus
+//                   the sky's o * C * sky_scale and the placed lights'
+//                   footprints), A (live) the attached lights through their
+//                   cubes, M the glow; R.w = ln(lum(D + I))
 //   cs_bounce       one slice of the surfels: I = sum of w * R[sender]
 //   cs_keep         every surfel: R_ref = R (the reference's end)
 //   cs_meter        each 256 surfels: the sum of their R.w
 //   cs_meter_final  one group: the mean, and auto = exp(meter_ref - mean)
-//   cs_receive      one page: each bundle texel of its crop, as rgb9e5:
-//                   mode 0 the bundle's ambient + (E - E_ref) over its
+//   cs_receive      one page: each bundle texel of its crop, as rgb9e5,
+//                   blending the four grid texels about it; mode 0 the bundle's ambient + (E - E_ref) over its
 //                   gather, 1 the live bounce E alone, 2 the bundle's
 //                   ambient, 3 (live) max(floor, key * auto * (E_sky + E +
 //                   E_lamps + F + E_water)) or one term alone (gi.view)
@@ -35,6 +37,12 @@ struct Params {
     extra_at: vec4u,// x: first lamp word, y: first tap row, z: first tap word, w: first texel info
     water_at: vec4u,// x: first water row, y: first water word, z: first water direction, w: first patch
     live3: vec4f,   // x: gi.water (0 when the file has none, and in the reference's passes)
+    // The live sky (level_packs::live_bounce::SkyShape): its SH (rgb) a
+    // coefficient; the authored open-floor mean (rgb) and w 1 with the
+    // shape on; x: sky.cloud * cover, y: the open sky's change (the fill's).
+    sky_sh: array<vec4f, 9>,
+    sky_ref: vec4f,
+    sky_more: vec4f,
 }
 
 struct Surfel {
@@ -74,6 +82,13 @@ struct Page {
 // then the gathers'), words and directions, and the patches, eight words
 // each: position, cluster, normal, lit.
 @group(0) @binding(9) var<storage, read> extra: array<u32>;
+// The attached lights (live_bounce::attached): [0] x the lights lit, y
+// gi.attached; then a slot each: position and reach; first layer, faces
+// (0 none), edge, far; colour. Then from ATTACHED_FACES_AT each layer's
+// four rows and info (x the larger slope).
+@group(0) @binding(10) var<storage, read> attached: array<vec4f>;
+@group(0) @binding(11) var attached_map: texture_depth_2d_array;
+@group(0) @binding(12) var attached_cmp: sampler_comparison;
 
 @group(1) @binding(0) var<uniform> page: Page;
 @group(1) @binding(1) var baked: texture_2d<f32>;
@@ -90,8 +105,88 @@ const METER_GROUP: u32 = 256u;
 // level_packs::live_bounce::{WATER_F0, WATER_SHARPNESS}
 const WATER_F0: f32 = 0.02;
 const WATER_SHARPNESS: f32 = 48.0;
+// live_bounce::attached::{MAX, FACES_AT}
+const ATTACHED_MAX: u32 = 4u;
+const ATTACHED_FACES_AT: u32 = 13u;
 
 var<workgroup> part: array<f32, 256>;
+
+// local_shadows::cube_face's order: +x, -x, +y, -y, +z, -z.
+fn cube_face(d: vec3f) -> u32 {
+    let a = abs(d);
+    if a.x >= a.y && a.x >= a.z {
+        return select(1u, 0u, d.x >= 0.0);
+    }
+    if a.y >= a.z {
+        return select(3u, 2u, d.y >= 0.0);
+    }
+    return select(5u, 4u, d.z >= 0.0);
+}
+
+// The attached lights' direct light at a surfel at p facing n: each
+// light's colour, n.l, a window over its reach (a cone's frustum, soft at
+// its sides, falling off to its far depth), and its cube's visibility.
+fn attached_light(p: vec3f, n: vec3f) -> vec3f {
+    let scale = attached[0].y;
+    if attached[0].x < 0.5 || scale <= 0.0 {
+        return vec3f(0.0);
+    }
+    var sum = vec3f(0.0);
+    for (var l = 0u; l < ATTACHED_MAX; l++) {
+        let pr = attached[1u + 3u * l];
+        let info = attached[2u + 3u * l];
+        let faces = u32(info.y);
+        if faces == 0u {
+            continue;
+        }
+        let d = pr.xyz - p;
+        let dist = length(d);
+        if dist >= pr.w || dist < 1e-3 {
+            continue;
+        }
+        let nl = dot(n, d / dist);
+        if nl <= 0.0 {
+            continue;
+        }
+        var face = 0u;
+        if faces > 1u {
+            face = cube_face(-d);
+        }
+        let layer = u32(info.x) + face;
+        let at = ATTACHED_FACES_AT + 5u * layer;
+        let r0 = attached[at];
+        let r1 = attached[at + 1u];
+        let r2 = attached[at + 2u];
+        let r3 = attached[at + 3u];
+        // Half a texel's normal offset at the surfel's depth from the light.
+        let depth = dot(r3, vec4f(p, 1.0));
+        let texel = 2.0 * attached[at + 4u].x * max(depth, 0.0) / info.z;
+        let q = vec4f(p + n * (1.5 * texel), 1.0);
+        let w = dot(r3, q);
+        if w <= 0.0 {
+            continue;
+        }
+        let x = dot(r0, q) / w;
+        let y = dot(r1, q) / w;
+        let z = dot(r2, q) / w;
+        var shape = 1.0;
+        if faces == 1u {
+            let edge = max(abs(x), abs(y));
+            if edge >= 1.0 || z < 0.0 || z > 1.0 {
+                continue;
+            }
+            let t = clamp(w / info.w, 0.0, 1.0);
+            shape = (1.0 - smoothstep(0.75, 1.0, edge)) * (1.0 - t) * (1.0 - t);
+        } else {
+            let t = dist / pr.w;
+            shape = (1.0 - t * t) * (1.0 - t * t);
+        }
+        let uv = clamp(vec2f(x * 0.5 + 0.5, 0.5 - y * 0.5), vec2f(0.0), vec2f(1.0));
+        let seen = textureSampleCompareLevel(attached_map, attached_cmp, uv, i32(layer), clamp(z, 0.0, 1.0));
+        sum += attached[3u + 3u * l].rgb * nl * shape * seen;
+    }
+    return sum * scale;
+}
 
 // The share of a 3 by 3 block of the sun map that sees the sun from p;
 // outside the map, lit.
@@ -122,6 +217,46 @@ fn luminance(c: vec3f) -> f32 {
 // level_packs::live_bounce::openness
 fn openness(word: u32) -> f32 {
     return f32(word >> 24u) / 255.0;
+}
+
+// level_packs::lightmap_bundle::snorm8_unpack of a word's byte at `shift`.
+fn snorm8(word: u32, shift: u32) -> f32 {
+    let b = bitcast<i32>(((word >> shift) & 0xffu) << 24u) >> 24u;
+    return max(f32(b) / 127.0, -1.0);
+}
+
+// level_packs::live_bounce::sky_scale: the live sky's mean through the
+// bent cone of a sky word over the authored open-floor mean, dimmed and
+// greyed by the clouds; 1 with the shape off.
+fn sky_scale(word: u32) -> vec3f {
+    if params.sky_ref.w < 0.5 {
+        return vec3f(1.0);
+    }
+    let o = openness(word);
+    let b = vec3f(snorm8(word, 0u), snorm8(word, 8u), snorm8(word, 16u));
+    let len = length(b);
+    var d = vec3f(0.0, 0.0, 1.0);
+    if len > 1e-3 {
+        d = b / len;
+    }
+    let c = min(sqrt(1.0 - clamp(o, 0.0, 1.0)), 0.999);
+    let pi = 3.14159265;
+    let b0 = 2.0 * pi * (1.0 - c);
+    let b1 = pi * (1.0 - c * c);
+    let b2 = pi * c * (1.0 - c * c);
+    let sh = params.sky_sh;
+    var v = b0 * 0.2820948 * sh[0].rgb;
+    v += b1 * 0.4886025 * (d.y * sh[1].rgb + d.z * sh[2].rgb + d.x * sh[3].rgb);
+    v += b2 * (1.0925484 * d.x * d.y * sh[4].rgb
+        + 1.0925484 * d.y * d.z * sh[5].rgb
+        + 0.31539157 * (3.0 * d.z * d.z - 1.0) * sh[6].rgb
+        + 1.0925484 * d.x * d.z * sh[7].rgb
+        + 0.5462742 * (d.x * d.x - d.y * d.y) * sh[8].rgb);
+    let mean = max(v / max(b0, 1e-6), vec3f(0.0));
+    let r = select(vec3f(0.0), mean / max(params.sky_ref.rgb, vec3f(1e-6)), params.sky_ref.rgb > vec3f(1e-6));
+    let w = clamp(params.sky_more.x, 0.0, 1.0);
+    let grey = luminance(r);
+    return (r + (vec3f(grey) - r) * w) * (1.0 - w);
 }
 
 // A cluster's flat sky (rgb) and key (w); none for no cluster.
@@ -205,12 +340,19 @@ fn cs_relight(@builtin(global_invocation_id) id: vec3u) {
     let f = dot(s.normal.xyz, params.to_sun.xyz);
     if s.position.w > 0.5 && f > 0.0 {
         d = params.k.rgb * f * lit(s.position.xyz + s.normal.xyz * params.map.y);
+        if params.counts.w == MODE_LIVE {
+            d *= xps_cloud_lit(s.position.xyz);
+        }
     }
     var rho = s.rho.rgb;
     var emit = vec3f(0.0);
+    // The attached lights' light, which the meter leaves out.
+    var moving = vec3f(0.0);
     if params.counts.w == MODE_LIVE {
+        moving = attached_light(s.position.xyz, s.normal.xyz);
         let sky = cluster_light(bitcast<u32>(s.rho.w)).rgb;
-        d += params.live.x * openness(bitcast<u32>(s.normal.w)) * sky;
+        let word = bitcast<u32>(s.normal.w);
+        d += params.live.x * openness(word) * sky * sky_scale(word);
         let a = extra[i];
         let b = extra[i + 1u];
         var lamps = vec3f(0.0);
@@ -223,7 +365,7 @@ fn cs_relight(@builtin(global_invocation_id) id: vec3u) {
     }
     let e = d + indirect[i].rgb;
     // The meter reads D + I; the light water sends joins the radiance only.
-    radiance[i] = vec4f(rho * (e + water_in(i)) + emit, log(max(luminance(e), METER_FLOOR)));
+    radiance[i] = vec4f(rho * (e + moving + water_in(i)) + emit, log(max(luminance(e), METER_FLOOR)));
 }
 
 @compute @workgroup_size(64)
@@ -325,7 +467,7 @@ fn live_texel(g: u32, bounce: vec3f, water: vec3f) -> vec3f {
     let info = params.extra_at.w + 3u * g;
     let o = openness(extra[info]);
     let cl = cluster_light(extra[info + 1u]);
-    let sky = params.live.x * o * cl.rgb;
+    let sky = params.live.x * o * cl.rgb * sky_scale(extra[info]);
     var lamps = vec3f(0.0);
     let a = extra[params.extra_at.y + g];
     let b = extra[params.extra_at.y + g + 1u];
@@ -333,7 +475,7 @@ fn live_texel(g: u32, bounce: vec3f, water: vec3f) -> vec3f {
         lamps += lamp_light(extra[params.extra_at.z + t]);
     }
     lamps *= params.live.y;
-    let fill = rgb9e5_unpack(extra[info + 2u]) * params.live.w * (1.0 + (params.live.x - 1.0) * o);
+    let fill = rgb9e5_unpack(extra[info + 2u]) * params.live.w * (1.0 + (params.live.x * params.sky_more.y - 1.0) * o);
     let x = cl.w * table[0].y;
     let term = u32(params.live2.w + 0.5);
     if term == 1u { return sky * x; }
@@ -344,44 +486,85 @@ fn live_texel(g: u32, bounce: vec3f, water: vec3f) -> vec3f {
     return max(least, (sky + bounce + lamps + fill + water) * x);
 }
 
+// Grid texel (x, y)'s gather, or NO_GATHER outside the page's crop.
+fn gather_at(x: i32, y: i32) -> u32 {
+    let c = vec4i(page.crop);
+    if x < c.x || y < c.y || x >= c.x + c.z || y >= c.y + c.w {
+        return NO_GATHER;
+    }
+    return gathers[page.at.x + u32(y - c.y) * page.crop.z + u32(x - c.x)];
+}
+
+// What a bundle texel over gather `g` draws in the page's mode, `base` the
+// bundle's ambient there.
+fn texel_light(g: u32, base: vec3f) -> vec3f {
+    let n = params.counts.x;
+    let a = gathers[g];
+    let b = gathers[g + 1u];
+    var live = vec3f(0.0);
+    var reference = vec3f(0.0);
+    for (var k = a; k < b; k++) {
+        let word = gathers[page.at.w + k];
+        let w = f32(word >> 20u) / 4095.0;
+        let s = word & SURFEL_MASK;
+        live += radiance[s].rgb * w;
+        reference += indirect[n + s].rgb * w;
+    }
+    let water = water_in(n + g);
+    if params.counts.w == 0u {
+        return max(base + live - reference + water, vec3f(0.0));
+    }
+    if params.counts.w == 1u {
+        return live;
+    }
+    if params.counts.w == MODE_LIVE {
+        return live_texel(g, live, water);
+    }
+    return base;
+}
+
+// Each bundle texel of the page's crop blends the gathers of the four grid
+// texels about its centre (level_packs::live_bounce::Page::grid_taps): on a
+// grid the page's size that is its own grid texel alone, on a level-1 grid
+// a smooth ramp rather than 2 by 2 steps. Taps with no gather drop out.
 @compute @workgroup_size(8, 8)
 fn cs_receive(@builtin(global_invocation_id) id: vec3u) {
     if id.x >= page.bundle.z || id.y >= page.bundle.w {
         return;
     }
-    let n = params.counts.x;
     let bx = page.bundle.x + id.x;
     let by = page.bundle.y + id.y;
     let base = textureLoad(baked, vec2u(bx, by), 0).rgb;
-    let gx = bx * page.size.z / max(page.size.x, 1u);
-    let gy = by * page.size.w / max(page.size.y, 1u);
-    let c = page.crop;
-    var live = vec3f(0.0);
-    var reference = vec3f(0.0);
-    var water = vec3f(0.0);
-    var g = NO_GATHER;
-    if gx >= c.x && gy >= c.y && gx < c.x + c.z && gy < c.y + c.w {
-        g = gathers[page.at.x + (gy - c.y) * c.z + (gx - c.x)];
-        if g != NO_GATHER {
-            let a = gathers[g];
-            let b = gathers[g + 1u];
-            for (var k = a; k < b; k++) {
-                let word = gathers[page.at.w + k];
-                let w = f32(word >> 20u) / 4095.0;
-                let s = word & SURFEL_MASK;
-                live += radiance[s].rgb * w;
-                reference += indirect[n + s].rgb * w;
+    let f = (vec2f(f32(bx), f32(by)) + 0.5) * vec2f(page.size.zw) / vec2f(max(page.size.xy, vec2u(1u))) - 0.5;
+    let f0 = floor(f);
+    let t = f - f0;
+    let x0 = i32(f0.x);
+    let y0 = i32(f0.y);
+    var sum = vec3f(0.0);
+    var weight = 0.0;
+    for (var dy = 0; dy <= 1; dy++) {
+        for (var dx = 0; dx <= 1; dx++) {
+            let w = select(1.0 - t.x, t.x, dx == 1) * select(1.0 - t.y, t.y, dy == 1);
+            if w <= 0.0 {
+                continue;
             }
-            water = water_in(n + g);
+            let g = gather_at(x0 + dx, y0 + dy);
+            if g == NO_GATHER {
+                continue;
+            }
+            sum += w * texel_light(g, base);
+            weight += w;
         }
     }
     var drawn = base;
-    if params.counts.w == 0u {
-        drawn = max(base + live - reference + water, vec3f(0.0));
+    if weight > 0.0 {
+        drawn = sum / weight;
     } else if params.counts.w == 1u {
-        drawn = live;
+        drawn = vec3f(0.0);
     } else if params.counts.w == MODE_LIVE {
-        drawn = live_texel(g, live, water);
+        drawn = live_texel(NO_GATHER, vec3f(0.0), vec3f(0.0));
+    } else if params.counts.w == 0u {
+        drawn = max(base, vec3f(0.0));
     }
     words[page.at.y + id.y * page.at.z + id.x] = rgb9e5(drawn);
 }

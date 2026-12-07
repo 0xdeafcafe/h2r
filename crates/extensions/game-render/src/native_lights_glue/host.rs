@@ -26,6 +26,23 @@ pub(super) struct Sphere<'a> {
     pub origin: [f32; 3],
     pub radius: f32,
     pub constants: &'a LightConstants,
+    /// Drawn as a spot (docs/engine/native-render/lighting/flashlight-spot.md):
+    /// layer 12 takes `engine::light_passes::spot_implementation`.
+    pub spot: bool,
+}
+
+impl Sphere<'_> {
+    /// The same light drawn as a spot.
+    fn as_spot(self) -> Self {
+        Self { spot: true, ..self }
+    }
+
+    /// Whether Evolved and Dynamic draw the light as a spot: a gelled
+    /// first-person cone (`engine::light_passes::takes_spot`).
+    fn takes_spot(&self) -> bool {
+        let c = self.constants;
+        engine::light_passes::takes_spot(c.flags, c.definition_flags as u8, c.gel.is_some())
+    }
 }
 
 impl<'a> From<&'a HostLight> for Sphere<'a> {
@@ -34,6 +51,7 @@ impl<'a> From<&'a HostLight> for Sphere<'a> {
             origin: l.origin,
             radius: l.radius,
             constants: &l.constants,
+            spot: false,
         }
     }
 }
@@ -44,6 +62,7 @@ impl<'a> From<&'a ChosenLight> for Sphere<'a> {
             origin: l.origin,
             radius: l.radius,
             constants: &l.constants,
+            spot: false,
         }
     }
 }
@@ -56,8 +75,8 @@ const WHOLE: [u32; 4] = [0, 0, u32::MAX / 2, u32::MAX / 2];
 /// in the world's indices, then layer 13's. A part is in when its bounds
 /// meet the light's sphere and its material is one the passes hold; the
 /// implementation is the engine's choice for the light's flags and the
-/// material's integer input 4 (`engine::light_passes::implementation`),
-/// and a layer with none draws nothing.
+/// material's integer input 4 (`engine::light_passes::implementation`;
+/// for a spot, `spot_implementation`), and a layer with none draws nothing.
 pub(super) fn parts<'a>(
     draws: impl Iterator<Item = &'a WorldDraw>,
     materials: &HashMap<u16, LitMaterial>,
@@ -75,12 +94,12 @@ pub(super) fn parts<'a>(
                 continue;
             };
             let int_input = m.instance.ints[4] as u16;
-            if let Some(imp) = engine::light_passes::implementation(
-                layer as u32,
-                c.flags,
-                c.definition_flags as u8,
-                int_input,
-            ) {
+            let imp = if light.spot {
+                engine::light_passes::spot_implementation(layer as u32, c.flags, c.definition_flags as u8, int_input, c.gel.is_some())
+            } else {
+                engine::light_passes::implementation(layer as u32, c.flags, c.definition_flags as u8, int_input)
+            };
+            if let Some(imp) = imp {
                 out.push((layer, imp as usize, **d));
             }
         }
@@ -176,7 +195,21 @@ impl Glue {
             } else {
                 None
             };
-            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, cones)) == Some(false) {
+            // A gelled first-person cone (the flashlight) draws retail's
+            // program in Retail frames and its spot, the gel program, in
+            // Evolved and Dynamic frames
+            // (docs/engine/native-render/lighting/flashlight-spot.md).
+            let sphere = Sphere::from(&draw);
+            if sphere.takes_spot() && native_render::glow_lights::spot_enabled() {
+                let view = (clusters, placements);
+                let retail = scene_drawn(self.host_light(mem, &ready, sphere, view, None, cones, Draws::Replaced));
+                let spot = scene_drawn(self.host_light(mem, &ready, sphere.as_spot(), view, None, cones, Draws::Spot));
+                if retail == Some(false) && spot == Some(false) {
+                    unlit(light.handle, "meets no lit part in the view");
+                }
+                continue;
+            }
+            if scene_drawn(self.host_light(mem, &ready, sphere, (clusters, placements), None, cones, Draws::Every)) == Some(false) {
                 unlit(light.handle, "meets no lit part in the view");
             }
         }
@@ -185,7 +218,7 @@ impl Glue {
                 unlit(light.handle, "host constants");
                 continue;
             };
-            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None)) == Some(false) {
+            if scene_drawn(self.host_light(mem, &ready, Sphere::from(&draw), (clusters, placements), None, None, Draws::Every)) == Some(false) {
                 unlit(light.handle, "meets no lit part in the view");
             }
         }
@@ -223,6 +256,7 @@ impl Glue {
                 (clusters, placements),
                 Some(Lighting::Vibey),
                 cones,
+                Draws::Every,
             ));
         }
     }
@@ -304,11 +338,12 @@ impl Glue {
         view: (&[u16], &[u16]),
         only: Option<Lighting>,
         cones: Option<Cones>,
+        draws: Draws,
     ) -> Result<bool, Keep> {
         let Some(prepared) = self.lit_prepared(mem, ready, light, view, None)? else {
             return Ok(false);
         };
-        let stage = RunPass { light: prepared, only, cones, glow: false };
+        let stage = RunPass { light: prepared, only, cones, draws };
         push(&*mem, frame_types::Slot::Opaque, Box::new(stage));
         Ok(true)
     }
@@ -354,7 +389,7 @@ impl Glue {
         if !objects.is_empty() {
             let models = self.model_lights(mem, ready)?;
             let int_input = |shader| models.instances.get(&shader).map(|(_, i)| i.ints[4] as u16);
-            for (layer, imp, k) in first_person::wanted(&objects, int_input, c) {
+            for (layer, imp, k) in first_person::wanted(&objects, int_input, c, light.spot) {
                 let part = &objects[k];
                 let entry = first_person::model_entry(&models, part, imp as u8)
                     .ok_or(Keep::Unsupported("object light stream unavailable"))?;
