@@ -269,7 +269,6 @@ fn a_tank_being_righted_keeps_its_velocity_along_its_forward() {
 #[test]
 fn an_unported_type_is_its_slices_gap_and_changes_nothing() {
     for (kind, gap) in [
-        (Type::Tread, TREAD),
         (Type::Boat, BOAT),
         (Type::Plane, PLANE),
         (Type::Flying, FLYING),
@@ -417,7 +416,7 @@ fn the_wheeled_control_runs_the_entry_with_its_inputs() {
     for (p, powered) in [(wheeled_phys(), true), (phys(), false)] {
         let w = words(Type::Wheeled);
         let mut state = VehicleState::at_rest(p.points.len());
-        (state.speed, state.turn, state.travel) = (0.5, 0.25, [0.75, 0.0]);
+        (state.speed, state.turn, state.travel) = (0.5, 0.25, [0.75, 0.0, 0.0]);
         let (mut pose, mut queued) = (upright(0.2), entry::Queued::default());
         let mut records = vec![Record::default(); p.points.len()];
         let flags = wheeled::wheeled(&mut Pieces {
@@ -434,7 +433,7 @@ fn the_wheeled_control_runs_the_entry_with_its_inputs() {
             world: &mut Plane::ground(0.0),
         })
         .unwrap();
-        assert_eq!(state.travel, [0.25, 0.0]);
+        assert_eq!(state.travel, [0.25, 0.0, 0.0]);
 
         let (mut by_hand, mut q) = (upright(0.2), entry::Queued::default());
         let mut r = vec![Record::default(); p.points.len()];
