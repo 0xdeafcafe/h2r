@@ -16,7 +16,8 @@ struct Params {
     eye_h: u32,
     src_w: u32,
     src_h: u32,
-    pad0: u32,
+    // The luma and chroma row pitch in words; 0 is `out_w / 4` (tight rows).
+    row_words: u32,
     pad1: u32,
     // scale, centre, edge slope, ramp width
     ax: vec4f,
@@ -92,6 +93,7 @@ fn fetch(ox: u32, oy: u32) -> vec3f {
 @compute @workgroup_size(16, 8)
 fn main(@builtin(global_invocation_id) id: vec3u) {
     let words = p.out_w / 4u;
+    let row = select(words, p.row_words, p.row_words != 0u);
     if id.x >= words || id.y >= p.out_h / 2u {
         return;
     }
@@ -105,7 +107,7 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
             px[r * 4u + c] = rgb;
             packed |= code(16.0 + 219.0 * luma(rgb), 16.0, 235.0) << (8u * c);
         }
-        out[(y0 + r) * words + id.x] = packed;
+        out[(y0 + r) * row + id.x] = packed;
     }
     var uv = 0u;
     for (var pair = 0u; pair < 2u; pair++) {
@@ -116,5 +118,5 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
         let v = code(128.0 + 224.0 * (mean.x - y) / (2.0 * (1.0 - KR)), 16.0, 240.0);
         uv |= (u | (v << 8u)) << (16u * pair);
     }
-    out[p.out_h * words + id.y * words + id.x] = uv;
+    out[p.out_h * row + id.y * row + id.x] = uv;
 }

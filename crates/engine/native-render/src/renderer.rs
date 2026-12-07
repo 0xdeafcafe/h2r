@@ -269,8 +269,11 @@ impl Renderer {
         // The first draw of the scene a wide shot claimed is the shot's
         // face: the draw pose, and so the eyes, are the face's
         // (`crate::wide_face`).
+        let mut faced = false;
         let draw = crate::immersive::latch_for_draw(menu_up, main_menu_view.is_some()).map(|mut draw| {
+            let own = draw.sample.local_pose;
             draw.sample = crate::wide_face::draw_sample(draw.sample, f.scene.id);
+            faced = draw.sample.local_pose != own;
             draw
         });
         let pose = draw.map(|draw| draw.sample.draw_pose);
@@ -323,6 +326,13 @@ impl Renderer {
         // per eye on the eye targets, in place of the whole frame's
         // single walk; the present composes the two into the halves.
         self.eyes_immersive = pose.is_some();
+        // The late latch: the newest headset pose, read the moment before
+        // the eye passes are recorded rather than at the draw's start
+        // (`crate::immersive::relatch`). The draw keeps the pose it used,
+        // so the render record and the timewarp carry the one drawn. A wide
+        // shot's face keeps the face's pose.
+        let draw = draw.map(|draw| if faced { draw } else { crate::immersive::relatch(draw) });
+        let pose = draw.map(|draw| draw.sample.draw_pose);
         let (report, timing) = if pose.is_some() || crate::stereo::on() {
             // A headset pose (`crate::immersive`) sizes the eye targets
             // by the headset's extent, not the window's, and places the
@@ -590,11 +600,26 @@ impl Renderer {
         });
         if format == EyeFormat::Nv12 {
             let pass = self.nv12.get_or_insert_with(|| gfx::nv12::Nv12Pass::new(&self.ctx.device));
+            // The zero-copy route: the pass writes straight into the
+            // encoder's IOSurface; the readback below is its fallback.
+            #[cfg(target_os = "macos")]
+            let sink = match crate::zero_copy::convert(&self.ctx, pass, stream, &warp, read_size, sink) {
+                crate::zero_copy::Outcome::Submitted(sink) => {
+                    crate::immersive::note_eyes_submitted(pose_tag, std::time::Instant::now());
+                    reader.start_surface(&self.ctx, pose_tag, sink, arrive);
+                    return;
+                }
+                crate::zero_copy::Outcome::Declined(sink) => sink,
+            };
             match pass.convert(&self.ctx, stream, &warp) {
-                Ok((buffer, bytes)) => reader.start_buffer_into(&self.ctx, buffer, bytes, pose_tag, sink.map(|s| (s, read_size)), arrive),
+                Ok((buffer, bytes)) => {
+                    crate::immersive::note_eyes_submitted(pose_tag, std::time::Instant::now());
+                    reader.start_buffer_into(&self.ctx, buffer, bytes, pose_tag, sink.map(|s| (s, read_size)), arrive);
+                }
                 Err(e) => arrive(Err(e)),
             }
         } else {
+            crate::immersive::note_eyes_submitted(pose_tag, std::time::Instant::now());
             reader.start_tagged(&self.ctx, stream, wgpu::TextureAspect::All, 4, size, pose_tag, arrive);
         }
     }

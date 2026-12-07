@@ -54,9 +54,17 @@ workspace_library(
         "//crates/platform/canvas-fit:canvas-fit",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/vr-tuning:vr-tuning",
+        "//crates/runtime/background:background",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-io-surface",
+            "//build/third-party/rust:objc2-metal",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -85,9 +93,17 @@ workspace_test(
         "//crates/platform/canvas-fit:canvas-fit",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/vr-tuning:vr-tuning",
+        "//crates/runtime/background:background",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-io-surface",
+            "//build/third-party/rust:objc2-metal",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -116,10 +132,18 @@ workspace_test(
         "//crates/platform/canvas-fit:canvas-fit",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/vr-tuning:vr-tuning",
+        "//crates/runtime/background:background",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
         ":gfx",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-io-surface",
+            "//build/third-party/rust:objc2-metal",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -148,10 +172,18 @@ workspace_test(
         "//crates/platform/canvas-fit:canvas-fit",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/vr-tuning:vr-tuning",
+        "//crates/runtime/background:background",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
         ":gfx",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-io-surface",
+            "//build/third-party/rust:objc2-metal",
+        ],
+        "DEFAULT": [],
+    }),
 )
 
 workspace_test(
@@ -180,8 +212,16 @@ workspace_test(
         "//crates/platform/canvas-fit:canvas-fit",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/vr-tuning:vr-tuning",
+        "//crates/runtime/background:background",
         "//crates/runtime/mem-watch:mem-watch",
         "//crates/runtime/timeline:timeline",
         ":gfx",
-    ],
+    ] + select({
+        "config//os:macos": [
+            "//build/third-party/rust:objc2",
+            "//build/third-party/rust:objc2-io-surface",
+            "//build/third-party/rust:objc2-metal",
+        ],
+        "DEFAULT": [],
+    }),
 )

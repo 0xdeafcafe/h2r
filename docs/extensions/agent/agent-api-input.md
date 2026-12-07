@@ -1022,11 +1022,14 @@ and VideoToolbox sessions: at most one in all while a client is on, none
 once the last has left), `encoder_slot_replaced`, `inbox_bytes`, and what each bounded queue dropped at its cap (`dropped_ring`, `dropped_pending`, `dropped_hud`, `dropped_landed`; the memory watchdog reads the same queues as `vr.eyes_*`). `timing` is where a frame's
 time goes over the last completed once-a-second window, in milliseconds
 (`p50`/`p95` each), the gaps between one frame's stamps: `draw` (pose receipt
-to the stereo draw submitted), `gpu` (to the GPU finishing the draw and the
-readback copy), `readback` (to the buffer mapped), `copy` (to the rows
-handed to the encoder), `encode` (to the encoded unit out), `send` (to the
+to the renderer's late latch of it), `record` (to the eye passes and the
+NV12 conversion all submitted), `gpu` (to the GPU finishing them),
+`readback` (to the buffer mapped; 0 on the zero-copy route), `copy` (to the
+frame handed to the encoder thread), `encode` (to the encoded unit out;
+`encode_queue` to the encoder's submit, then `encode_work`), `send` (to the
 unit on the socket) and `total`, with `frames` (the window's frames, about
-the stream's rate), `window_age_ms`, `encoder_slot_replaced` and
+the stream's rate), `zero_copy_frames` (frames the GPU wrote straight into
+the encoder's pool buffer), `window_age_ms`, `encoder_slot_replaced` and
 `ring_skipped` (the encoder or the socket falling behind),
 `eye_frames_skipped` (eye draws skipped with two eye frames still on the
 GPU: the GPU falling behind), and
@@ -1053,8 +1056,8 @@ Types `VrStreamStartParams`, `VrStreamStatus` in
 completed pose-to-picture windows (30 by default), oldest first. Each row has
 its monotonic game-relative time, completed-frame count, newest frame and pose
 ids, and per-stage sample count plus p50/p95/latest milliseconds from pose
-receipt to `drawn`, `gpu_done` (the GPU finished the frame's stereo draw and readback copy), `mapped` (the readback buffer's map callback), `fed`, `encoded` and `sent`, plus encoder-slot replacement,
-ring-skip and `eye_frames_skipped` counts. A stage's times are null when no frame in that window
+receipt to `drawn` (the late latch), `eyes_submitted` (the eye passes and NV12 conversion submitted), `gpu_done` (the GPU finished them), `mapped` (the readback buffer's map callback; the GPU's instant on the zero-copy route), `fed`, `encoder_in` (the encoder thread's submit), `encoded` and `sent`, plus encoder-slot replacement,
+ring-skip, `eye_frames_skipped` and `zero_copy_frames` counts. A stage's times are null when no frame in that window
 has that timestamp; `count` is the number of frames that did. The
 reply's `active` says whether an `/eyes` client is attached; an empty
 `windows` array means no pose-backed access unit has completed. Increasing
