@@ -45,6 +45,7 @@ pub mod live;
 mod session;
 mod target;
 mod visibility;
+pub mod whole;
 mod write;
 
 /// The kernel the session edits with: `MeshOp` is the API's op value.

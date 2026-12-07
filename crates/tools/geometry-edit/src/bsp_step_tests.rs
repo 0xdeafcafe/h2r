@@ -226,3 +226,40 @@ fn a_drag_rebuilds_once_when_it_is_sealed() {
     assert!(s.level_change(structure()).is_none());
     assert!(s.mesh(cluster()).unwrap().vert_ids().all(|v| s.mesh(cluster()).unwrap().position(v)[2] == 0.0));
 }
+
+#[test]
+fn a_whole_bsp_opens_once_and_many_steps_are_one_undo_with_one_rebuild() {
+    let src = fixture::fixture_with_textured_level();
+    let mut s = GeometrySession::new();
+    s.keep_collision(structure(), true);
+    let opened = s.open_structure(&mut open(&src), &mut Local(src.clone()), structure(), false).unwrap();
+    assert_eq!(opened, vec![cluster()]);
+    // Opening again keeps what is open; no one cluster is active.
+    assert_eq!(s.open_structure(&mut open(&src), &mut Local(src.clone()), structure(), false).unwrap(), opened);
+    assert_eq!(s.active, None);
+
+    // Two steps for one target are refused whole.
+    let twice = [(cluster(), all_faces().to_vec()), (cluster(), vec![up(1.0)])];
+    assert!(matches!(s.apply_many(&twice, None), Err(Error::Refused { .. })));
+    assert!(!s.can_undo());
+
+    let steps = [(cluster(), [all_faces().to_vec(), vec![up(0.25)]].concat())];
+    let done = s.apply_many(&steps, None).unwrap();
+    assert_eq!(done.len(), 1);
+    assert_eq!(s.collision_state(cluster()), CollisionState::InStep { removed: s.level_change(structure()).unwrap().rebuilt.removed, added: s.level_change(structure()).unwrap().rebuilt.added });
+    assert!((floor_at(&rebuilt(&s), 1.0, 1.0).unwrap() - 0.25).abs() < 1e-3);
+
+    // A selection after it rebuilds nothing: the same change stands.
+    let kept = s.level_change(structure()).unwrap() as *const _;
+    s.apply_many(&[(cluster(), vec![MeshOp::SelectNone])], None).unwrap();
+    assert!(std::ptr::eq(kept, s.level_change(structure()).unwrap()), "a selection-only step keeps the rebuilt level");
+
+    // Sculpting is one target's, and the drag merges until it is sealed.
+    s.apply_many(&[(cluster(), vec![MeshOp::SelectAll, up(0.25)])], Some(7)).unwrap();
+    s.apply_many(&[(cluster(), vec![up(0.25)])], Some(7)).unwrap();
+    s.seal();
+    assert!(s.take_refusal().is_none());
+    assert!((floor_at(&rebuilt(&s), 1.0, 1.0).unwrap() - 0.75).abs() < 1e-3);
+    assert!(s.undo());
+    assert!((floor_at(&rebuilt(&s), 1.0, 1.0).unwrap() - 0.25).abs() < 1e-3, "the drag was one step");
+}

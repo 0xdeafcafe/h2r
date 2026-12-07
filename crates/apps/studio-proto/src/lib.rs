@@ -709,6 +709,16 @@ pub mod method {
     pub const BSP_MESH_UNDO: &str = "bsp.mesh.undo";
     pub const BSP_MESH_SAVE: &str = "bsp.mesh.save";
 
+    // The whole BSP as one editable mesh (docs/apps/studio/bsp-editing.md,
+    // "The whole BSP"). Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`.
+    pub const BSP_WHOLE_OPEN: &str = "bsp.whole.open";
+    pub const BSP_WHOLE_CLOSE: &str = "bsp.whole.close";
+    pub const BSP_WHOLE_STATE: &str = "bsp.whole.state";
+    pub const BSP_WHOLE_PICK: &str = "bsp.whole.pick";
+    pub const BSP_WHOLE_SELECT: &str = "bsp.whole.select";
+    pub const BSP_WHOLE_OP: &str = "bsp.whole.op";
+    pub const BSP_WHOLE_SHAPE: &str = "bsp.whole.shape";
+
     // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";
     pub const BITMAP_READ: &str = "bitmap.read";

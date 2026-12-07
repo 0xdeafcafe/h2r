@@ -11,6 +11,8 @@ use geometry_edit::mesh_edit::SelectMode;
 use geometry_edit::{CollisionState, Target};
 
 use crate::app::bsp_edit::{BspAction, BspStatus};
+use crate::app::bsp_whole::{WholeAction, WholeSelect, WholeShape};
+use geometry_edit::mesh_edit::Falloff;
 use crate::app::geometry_kind::{CollisionView, GeometryKind};
 use crate::app::level_tab::LevelTab;
 use crate::app::modeling::ModelAction;
@@ -70,6 +72,10 @@ pub fn closed(ui: &Ui, app: &App, t: Target, local: bool, actions: &mut Vec<Acti
     if controls::primary_action_off(ui, "Edit geometry", "bsp-edit-open", None) {
         actions.push(Action::Bsp(BspAction::Open(t)));
     }
+    if controls::primary_action_off(ui, "Edit whole BSP", "bsp-edit-whole", None) {
+        actions.push(Action::Bsp(BspAction::Whole(WholeAction::Open { tag: Some(t.tag), instances: false })));
+    }
+    ui.set_item_tooltip("Every cluster as one mesh: select, reshape and retexture across them");
     ui.text_disabled("Or click the level in the World.");
     if !local {
         ui.text_disabled("In a shared cache: shown, not saved.");
@@ -211,5 +217,76 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         open_light_lens(&mut app);
         assert_eq!(app.level_tab(), Some(LevelTab::Environment));
+    }
+}
+
+/// The whole BSP's strip (docs/apps/studio/bsp-editing.md, "The whole
+/// BSP"): done; Undo, Redo, Save; Keep collision in step; select all or
+/// none, grow, shrink, linked, the faces facing up; raise, smooth and
+/// round off with a soft falloff. A click in the World picks across every
+/// cluster. Under it, the counts and what stands out. Every control is a
+/// `WholeAction` the agent API (`bsp.whole.*`) also sends.
+pub fn whole_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let Some(s) = app.whole_status() else {
+        return;
+    };
+    let (can_undo, can_redo) = app.doc_can(Doc::Map);
+    let refusal = app.bsp_save_refusal();
+    let keep = app.bsp.keep_collision;
+    let none = s.selected == 0;
+    let whole = |a: WholeAction| Action::Bsp(BspAction::Whole(a));
+    let leave = [ToolItem::new(Mark::Font(theme::icon::CHECK), "whole-leave", controls::tip_with_key("Done editing the whole BSP", Some("Tab")))];
+    let history = [
+        ToolItem::new(Mark::Font(theme::icon::UNDO), "whole-undo", "Undo").off((!can_undo).then_some("Nothing to undo")),
+        ToolItem::new(Mark::Font(theme::icon::REDO), "whole-redo", "Redo").off((!can_redo).then_some("Nothing to redo")),
+        ToolItem::new(Mark::Font(theme::icon::SAVE), "whole-save", save_tip(&app.write_target_name())).off(refusal.as_deref()),
+        ToolItem::new(Mark::Drawn(ToolGlyph::InStep), "whole-keep", "Keep collision in step: rebuild it with every edit").on(keep),
+    ];
+    let select = [
+        ToolItem::new(Mark::Drawn(ToolGlyph::SelectAll), "whole-all", "Select all"),
+        ToolItem::new(Mark::Drawn(ToolGlyph::SelectNone), "whole-none", "Select none"),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Grow), "whole-grow", "Grow the selection one ring, over cluster seams").off(none.then_some("Select a face first")),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Shrink), "whole-shrink", "Shrink the selection one ring").off(none.then_some("Select a face first")),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Linked), "whole-linked", "Select linked: everything joined to it").off(none.then_some("Select a face first")),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Normals), "whole-facing", "Select the joined faces that face the way the selection does (within 30 degrees)").off(none.then_some("Select a face first")),
+    ];
+    let shape = [
+        ToolItem::new(Mark::Font(theme::icon::MOUNTAIN), "whole-raise", "Raise the selection, the ground around it following (soft falloff)").off(none.then_some("Select something first")),
+        ToolItem::new(Mark::Font(theme::icon::SPARKLES), "whole-smooth", "Smooth the selection").off(none.then_some("Select something first")),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Bevel), "whole-round", "Round off: bevel the selection's edge into a dome").off(none.then_some("Select something first")),
+        ToolItem::new(Mark::Drawn(ToolGlyph::Subdivide), "whole-subdivide", "Subdivide the selected edges").off(none.then_some("Select something first")),
+    ];
+    let soft = 4.0;
+    match controls::icon_toolbar(ui, &[leave.as_slice(), history.as_slice(), select.as_slice(), shape.as_slice()]) {
+        Some((0, _)) => actions.push(whole(WholeAction::Close)),
+        Some((1, 0)) => actions.push(Action::UndoDoc(Doc::Map)),
+        Some((1, 1)) => actions.push(Action::RedoDoc(Doc::Map)),
+        Some((1, 2)) => actions.push(Action::Bsp(BspAction::Save { package: None })),
+        Some((1, _)) => actions.push(Action::Bsp(BspAction::KeepCollision(!keep))),
+        Some((2, 0)) => actions.push(whole(WholeAction::Select(WholeSelect::All))),
+        Some((2, 1)) => actions.push(whole(WholeAction::Select(WholeSelect::None))),
+        Some((2, 2)) => actions.push(whole(WholeAction::Select(WholeSelect::Grow))),
+        Some((2, 3)) => actions.push(whole(WholeAction::Select(WholeSelect::Shrink))),
+        Some((2, 4)) => actions.push(whole(WholeAction::Select(WholeSelect::Linked))),
+        Some((2, _)) => actions.push(whole(WholeAction::Select(WholeSelect::Normal { dir: None, angle: 30.0, linked: true }))),
+        Some((3, 0)) => actions.push(whole(WholeAction::Shape(WholeShape::Raise { distance: 1.0, axis: None, radius: soft, falloff: Falloff::Smooth }))),
+        Some((3, 1)) => actions.push(whole(WholeAction::Shape(WholeShape::Smooth { iterations: 3, factor: 0.5, radius: 0.0, falloff: Falloff::Smooth }))),
+        Some((3, 2)) => actions.push(whole(WholeAction::Shape(WholeShape::Smooth { iterations: 8, factor: 0.5, radius: soft, falloff: Falloff::Smooth }))),
+        Some(_) => actions.push(whole(WholeAction::Op {
+            ops: vec![geometry_edit::mesh_edit::MeshOp::Subdivide { cuts: 1 }],
+            merge: None,
+        })),
+        None => {}
+    }
+    ui.text_disabled(format!(
+        "{} \u{b7} {} clusters \u{b7} {} faces \u{b7} {} selected",
+        s.label, s.clusters, s.faces, s.selected
+    ));
+    if s.lightmap_stale > 0 {
+        controls::mark_badge(ui, Mark::Font(theme::icon::SPARKLES), "Needs rebake", theme::WARN);
+        ui.set_item_tooltip(format!("{} faces lit by the old surface: bake them in the Environment tool", s.lightmap_stale));
+    }
+    if let Some(why) = refusal.filter(|_| s.edited > 0) {
+        ui.text_disabled(why);
     }
 }
