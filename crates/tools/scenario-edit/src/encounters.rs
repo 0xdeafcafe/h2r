@@ -22,7 +22,9 @@ use tags::bytes::{f32_at, i16_at, put_f32, put_u16, put_u32, u16_at, u32_at};
 use crate::scenario::{TagGrown, TagRef, TreeGrown};
 use crate::{Error, Result};
 
+pub mod audit;
 mod fields;
+pub use audit::{Finding, Severity, audit};
 pub use fields::{Field, Index, Ty, Val, fields};
 
 /// `(offset in its parent, element size)` of each block.
@@ -563,6 +565,27 @@ impl Encounters {
         z.regroup(&[area]);
         let run = z.area_positions(area);
         Ok(run[run.len() - points.len()..].to_vec())
+    }
+
+    /// Bind firing position `index` of zone `zone` to the sector it stands
+    /// on (its index in its BSP's data and the surface's facing), or
+    /// clear its sector to all ones with `None`.
+    pub fn put_sector(&mut self, zone: usize, index: usize, on: Option<&crate::nav_view::OnSector>) -> Result<()> {
+        let raw = self
+            .zone_mut(zone)?
+            .positions
+            .get_mut(index)
+            .ok_or(Error::Value("position", "no such firing position"))?;
+        match on {
+            Some(on) => {
+                put_u32(raw, layout::POSITION_SECTOR, on.sector as u32);
+                let [yaw, pitch] = on.normal_angles();
+                put_f32(raw, 0x18, yaw);
+                put_f32(raw, 0x1c, pitch);
+            }
+            None => put_u32(raw, layout::POSITION_SECTOR, u32::MAX),
+        }
+        Ok(())
     }
 
     /// Take firing position `index` off zone `zone`.

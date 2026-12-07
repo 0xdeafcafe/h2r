@@ -12,7 +12,8 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::encounters::{EncounterAction, Refusal, fresh_name};
+use crate::app::encounters::{EncounterAction, FillSource, Refusal, fresh_name};
+use crate::app::encounters_live::paired_endpoint;
 
 const TARGET: &str = r#"{"kind":"group|squad|start|zone|area|position|order","index":"integer","squad?":"integer (start)","zone?":"integer (area, position)"}"#;
 
@@ -34,10 +35,26 @@ const SELECT: MethodDef = def(
 
 const EDIT: MethodDef = def(
     m::ENCOUNTERS_EDIT,
-    "Edit the encounters as one undo step of the map. op set: fields of target ({name: value}; angles in radians, vectors [x,y,z], names as text; character and weapon are palette indices, -1 none). op add: kind start (squad, position, facing?), position (zone, area, position), squad (name?), zone (name?: with one area) or area (zone, name?). op remove: target (a squad, starting location or firing position; the map's own squads stay, and on a map with scripts its own starting locations). op fill: firing positions over the ground round area (zone, area, count? 8, spacing? 1.5, seed?). Growing a block past the map's room is refused while Edit > Allow growing full blocks is off. Answers the element made or edited, and what was added",
-    r#"{"op":"set|add|remove|fill","target?":"target","fields?":"object","kind?":"start|position|squad|zone|area","squad?":"integer","zone?":"integer","area?":"integer","position?":"[x,y,z]","facing?":"number (radians)","name?":"string","count?":"integer","spacing?":"number","seed?":"integer"}"#,
-    r#"{"target":"target|null","added?":"[target]","unsaved":"boolean"}"#,
+    "Edit the encounters as one undo step of the map. op set: fields of target ({name: value}; angles in radians, vectors [x,y,z], names as text; character and weapon are palette indices, -1 none). op add: kind start (squad, position, facing?), position (zone, area, position), squad (name?), zone (name?: with one area) or area (zone, name?). op remove: target (a squad, starting location or firing position; the map's own squads stay, and on a map with scripts its own starting locations). op fill: firing positions round area (zone, area, count? 8, spacing? 1.5, seed?, source? auto: on the pathfinding's floor sectors when the level has them round the area, else the ground; sectors; ground). op bind: every firing position (of zone?, else every zone) gets the pathfinding sector it stands on; answers bound, kept and missed (positions on no sector). An added, filled or moved firing position is bound in its own step. Growing a block past the map's room is refused while Edit > Allow growing full blocks is off. Answers the element made or edited, and what was added",
+    r#"{"op":"set|add|remove|fill|bind","target?":"target","fields?":"object","kind?":"start|position|squad|zone|area","squad?":"integer","zone?":"integer","area?":"integer","position?":"[x,y,z]","facing?":"number (radians)","name?":"string","count?":"integer","spacing?":"number","seed?":"integer","source?":"auto|sectors|ground"}"#,
+    r#"{"target":"target|null","added?":"[target]","bound?":"integer","kept?":"integer","missed?":"[target]","unsaved":"boolean"}"#,
     r#"{"op":"set","target":{"kind":"squad","index":0},"fields":{"normal_count":3}}"#,
+);
+
+const CHECK: MethodDef = def(
+    m::ENCOUNTERS_CHECK,
+    "Check the open level's encounters against themselves and its AI pathfinding, as the Encounters tab's Check list does: squads with no spawns, zone or order, spawns with no character or off the pathfinding, zones with no areas, areas with no or few firing positions, firing positions off the pathfinding, not bound to their sector (bindable: encounters.edit op bind fixes it) or on sectors no link joins to their squad's spawns (unreachable; a jump or climb hint may join them in the game), orders with no or missing areas, and a level with no pathfinding. Errors first. severity keeps one level and up (error, warning, info); code keeps one code",
+    r#"{"severity?":"error|warning|info","code?":"string"}"#,
+    r#"{"findings":"[{code,severity,target:target|null,message,at:[x,y,z]|null,bindable}]","counts":"{error,warning,info}","pathfinding":"{sectors,islands}"}"#,
+    "{}",
+);
+
+const LIVE: MethodDef = def(
+    m::ENCOUNTERS_LIVE,
+    "The paired game's AI as the Encounters tab's Live view shows it: each actor's squad (index and name), team, behaviour, combat status, position, the object its attention is on and where that is, and its pathfinding sector, read from the game's world.ai and world.query twice a second on a thread of Studio's own. on true starts the reads (REFUSED with no paired game: Play first), on false stops them; with no on it answers the last read. squads counts the living actors of each squad the read names",
+    r#"{"on?":"boolean"}"#,
+    r#"{"on":"boolean","age_ms":"integer|null","at":"object|null","globals":"{on,initialised}|null","error":"string|null","actors":"[{datum,unit,squad,squad_name,team,behavior,combat_status,position,focus,focus_position,sector}]","squads":"[{squad,name,alive}]"}"#,
+    "{}",
 );
 
 /// The Encounters editor's provider.
@@ -45,7 +62,7 @@ pub struct Encounters;
 
 impl Provider for Encounters {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![LIST, SELECT, EDIT]
+        vec![LIST, SELECT, EDIT, CHECK, LIVE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -53,6 +70,8 @@ impl Provider for Encounters {
             m::ENCOUNTERS_LIST => Some(list(app, &P(params))),
             m::ENCOUNTERS_SELECT => Some(select(app, &P(params))),
             m::ENCOUNTERS_EDIT => Some(edit(app, &P(params))),
+            m::ENCOUNTERS_CHECK => Some(check(app, &P(params))),
+            m::ENCOUNTERS_LIVE => Some(live(app, &P(params))),
             _ => None,
         }
     }
@@ -362,9 +381,26 @@ fn edit(app: &mut App, p: &P) -> Reply {
             if let Some(s) = p.opt_u64("seed")? {
                 fill.seed = s;
             }
+            if let Some(s) = p.opt_str("source")? {
+                fill.source = FillSource::parse(s)
+                    .ok_or_else(|| err(code::INVALID_PARAMS, format!("source: {s:?} is not auto, sectors or ground")))?;
+            }
             EncounterAction::Fill { zone: p.usize("zone")?, area: p.usize("area")? }
         }
-        op => return Err(err(code::INVALID_PARAMS, format!("op: no op {op:?} (set, add, remove, fill)"))),
+        "bind" => {
+            state(app)?;
+            let zone = p.opt_usize("zone")?;
+            let r = app.session.bind_firing_positions(zone, None).map_err(|e| refusal(e.into()))?;
+            app.encounters.selected = app.encounters.selected.or(zone.map(Target::Zone));
+            return Ok(json!({
+                "target": zone.map_or(Value::Null, |z| target_json(Target::Zone(z))),
+                "bound": r.bound,
+                "kept": r.kept,
+                "missed": r.missed.iter().map(|&(z, p)| target_json(Target::Position(z, p))).collect::<Vec<_>>(),
+                "unsaved": state(app)?.is_modified(),
+            }));
+        }
+        op => return Err(err(code::INVALID_PARAMS, format!("op: no op {op:?} (set, add, remove, fill, bind)"))),
     };
     let before = match &action {
         EncounterAction::Fill { zone, area } => state(app)?.now.zones.get(*zone).map(|z| z.area_positions(*area).len()),
@@ -383,4 +419,132 @@ fn edit(app: &mut App, p: &P) -> Reply {
         out["added"] = json!(run[n.min(run.len())..].iter().map(|&k| target_json(Target::Position(z, k))).collect::<Vec<_>>());
     }
     Ok(out)
+}
+
+/// A finding as the API writes it.
+pub fn finding_json(f: &enc::Finding) -> Value {
+    json!({
+        "code": f.code,
+        "severity": f.severity.name(),
+        "target": f.target.map_or(Value::Null, target_json),
+        "message": f.message,
+        "at": f.at,
+        "bindable": f.bindable,
+    })
+}
+
+fn check(app: &mut App, p: &P) -> Reply {
+    if let Some(why) = &state(app)?.error {
+        return Err(err(code::REFUSED, format!("the encounters do not read: {why}")));
+    }
+    let floor = match p.opt_str("severity")? {
+        None | Some("info") => enc::Severity::Info,
+        Some("warning") => enc::Severity::Warning,
+        Some("error") => enc::Severity::Error,
+        Some(s) => return Err(err(code::INVALID_PARAMS, format!("severity: {s:?} is not error, warning or info"))),
+    };
+    let only = p.opt_str("code")?.map(str::to_owned);
+    let all = app.encounter_findings().to_vec();
+    let mut counts = json!({"error": 0, "warning": 0, "info": 0});
+    for f in &all {
+        counts[f.severity.name()] = json!(counts[f.severity.name()].as_u64().unwrap_or(0) + 1);
+    }
+    let findings: Vec<Value> = all
+        .iter()
+        .filter(|f| f.severity <= floor && only.as_deref().is_none_or(|c| c == f.code))
+        .map(finding_json)
+        .collect();
+    let (sectors, islands) = app.session.pathfinding().map_or((0, 0), |n| {
+        let mut i = n.islands();
+        i.sort_unstable();
+        i.dedup();
+        (n.sectors.len(), i.len())
+    });
+    Ok(json!({"findings": findings, "counts": counts, "pathfinding": {"sectors": sectors, "islands": islands}}))
+}
+
+fn live(app: &mut App, p: &P) -> Reply {
+    let on = if p.has("on") { Some(p.bool("on")?) } else { None };
+    match on {
+        Some(true) => {
+            let endpoint = paired_endpoint(app.pairing.published.as_ref()).map_err(|why| err(code::REFUSED, why))?;
+            app.encounters.live.start(endpoint);
+        }
+        Some(false) => app.encounters.live.stop(),
+        None => {}
+    }
+    let snap = app.encounters.live.snapshot();
+    let names: Vec<String> = app.encounters().map(|s| s.now.squads.iter().map(|q| q.name()).collect()).unwrap_or_default();
+    let mut alive = std::collections::BTreeMap::<usize, usize>::new();
+    let actors: Vec<Value> = snap
+        .actors
+        .iter()
+        .map(|a| {
+            if let Some(s) = a.squad {
+                *alive.entry(s).or_default() += 1;
+            }
+            json!({
+                "datum": a.datum,
+                "unit": a.unit,
+                "squad": a.squad,
+                "squad_name": a.squad.and_then(|s| names.get(s)),
+                "team": a.team,
+                "behavior": a.behavior,
+                "combat_status": a.combat_status,
+                "position": a.position,
+                "focus": a.focus,
+                "focus_position": a.focus_position,
+                "sector": a.sector,
+            })
+        })
+        .collect();
+    let squads: Vec<Value> =
+        alive.into_iter().map(|(s, n)| json!({"squad": s, "name": names.get(s), "alive": n})).collect();
+    Ok(json!({
+        "on": app.encounters.live.is_on(),
+        "age_ms": snap.when.map(|w| w.elapsed().as_millis() as u64),
+        "at": if snap.at.is_null() { Value::Null } else { snap.at },
+        "globals": snap.globals,
+        "error": snap.error,
+        "actors": actors,
+        "squads": squads,
+    }))
+}
+
+/// `check.run`'s encounters area: [`check`]'s findings as content
+/// findings (`encounters.<code>`, the target as `squad:0`,
+/// `position:0/3`, `level`). Skipped with no map or no encounters.
+pub fn content_check(app: &mut App, target: Option<&str>) -> Result<Vec<super::checks::Finding>, String> {
+    use super::checks::{Finding, Severity};
+    let state = app.encounters().ok_or("no map is open")?;
+    if let Some(why) = &state.error {
+        return Err(format!("the encounters do not read: {why}"));
+    }
+    if state.is_empty() {
+        return Err("the level has no encounters".into());
+    }
+    let name = |t: Option<Target>| match t {
+        None => "level".to_owned(),
+        Some(Target::Start(s, i)) => format!("start:{s}/{i}"),
+        Some(Target::Area(z, i)) => format!("area:{z}/{i}"),
+        Some(Target::Position(z, i)) => format!("position:{z}/{i}"),
+        Some(t @ (Target::Group(i) | Target::Squad(i) | Target::Zone(i) | Target::Order(i))) => format!("{}:{i}", t.kind()),
+    };
+    Ok(app
+        .encounter_findings()
+        .iter()
+        .map(|f| Finding {
+            area: "encounters",
+            code: format!("encounters.{}", f.code),
+            severity: match f.severity {
+                enc::Severity::Error => Severity::Error,
+                enc::Severity::Warning => Severity::Warning,
+                enc::Severity::Info => Severity::Note,
+            },
+            message: f.message.clone(),
+            target: name(f.target),
+            path: None,
+        })
+        .filter(|f| target.is_none_or(|t| f.target.starts_with(t)))
+        .collect())
 }

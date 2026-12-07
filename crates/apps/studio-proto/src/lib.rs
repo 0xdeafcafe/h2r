@@ -804,6 +804,8 @@ pub mod method {
     pub const ENCOUNTERS_LIST: &str = "encounters.list";
     pub const ENCOUNTERS_SELECT: &str = "encounters.select";
     pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
+    pub const ENCOUNTERS_CHECK: &str = "encounters.check";
+    pub const ENCOUNTERS_LIVE: &str = "encounters.live";
     // Set pieces: a cutscene as shots, actors, lines and calls
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";

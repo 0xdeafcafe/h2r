@@ -10,7 +10,7 @@ use scenario_edit::encounters::{self as enc, EncounterState, Field, Index, Targe
 
 use super::controls;
 use super::props::{self, Axis, Choice, Label, Mark};
-use crate::app::encounters::{EncounterAction as Ea, EncountersTool, Placing};
+use crate::app::encounters::{EncounterAction as Ea, EncountersTool, FillSource, Placing};
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 use crate::ui::states;
@@ -79,6 +79,16 @@ fn spawn_label(state: &EncounterState, raw: &[u8], i: usize) -> String {
 }
 
 pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let findings = if app.session.encounters().is_some_and(|s| s.error.is_none()) {
+        app.encounter_findings().to_vec()
+    } else {
+        Vec::new()
+    };
+    let live = app.encounters.live.is_on().then(|| app.encounters.live.snapshot());
+    let paired = crate::app::encounters_live::paired_endpoint(app.pairing.published.as_ref()).is_ok();
+    if live.is_some() {
+        crate::perf::keep_drawing("live AI");
+    }
     let Some(state) = app.session.encounters() else {
         states::empty(ui, "No level is open. Open a campaign level to edit its encounters");
         return;
@@ -92,6 +102,8 @@ pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let state = app.session.encounters().expect("checked above");
     let tool = &mut app.encounters;
     toolbar(ui, tool, state, selected, actions);
+    ui.same_line();
+    live_toggle(ui, live.is_some(), paired, actions);
     if state.is_empty() {
         states::empty(ui, "This level has no encounters. Add a squad, or a zone for it to fight in");
         return;
@@ -100,6 +112,10 @@ pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     theme::search(ui, "enc-search", "Search squads, characters, weapons, areas", &mut tool.search, width);
     let height = (ui.content_region_avail()[1] * 0.5).max(160.0);
     theme::fixed_pane(ui, "##enc-outliner", [width, height], || {
+        check_list(ui, &findings, selected, actions);
+        if let Some(snap) = &live {
+            live_list(ui, snap, state, actions);
+        }
         outliner(ui, tool, state, &names, selected, actions);
     });
     ui.separator();
@@ -160,6 +176,112 @@ fn toolbar(ui: &Ui, tool: &EncountersTool, state: &EncounterState, selected: Opt
         actions.push(Action::Encounter(Ea::Show(shown)));
     }
     ui.set_item_tooltip("Draw the spawns, firing positions, areas and the selected squad's order in the viewport");
+}
+
+fn live_toggle(ui: &Ui, on: bool, paired: bool, actions: &mut Vec<Action>) {
+    {
+        let _off = ui.begin_disabled_with_cond(!paired && !on);
+        if controls::tool(ui, icon::ZAP, "enc-live", on, false) {
+            actions.push(Action::Encounter(Ea::Live(!on)));
+        }
+    }
+    ui.set_item_tooltip(if paired || on {
+        "Live AI: read the paired game's actors twice a second and draw what each is doing, where it stands and what it is looking at"
+    } else {
+        "Live AI: Play first; it reads the paired game's actors"
+    });
+}
+
+fn severity_glyph(s: enc::Severity) -> (&'static str, [f32; 4]) {
+    match s {
+        enc::Severity::Error => (icon::ALERT_TRIANGLE, theme::ERROR),
+        enc::Severity::Warning => (icon::ALERT, theme::WARN),
+        enc::Severity::Info => (icon::INFO, theme::DIM),
+    }
+}
+
+/// The checks' findings ([`scenario_edit::encounters::audit`]), errors
+/// first: a click selects and frames what one is about.
+fn check_list(ui: &Ui, findings: &[enc::Finding], selected: Option<Target>, actions: &mut Vec<Action>) {
+    let errors = findings.iter().filter(|f| f.severity == enc::Severity::Error).count();
+    if !theme::fold_count(ui, "Check##enc-check", findings.len(), errors > 0) {
+        return;
+    }
+    if findings.is_empty() {
+        ui.text_colored(theme::DIM, "Nothing to fix: every squad can spawn, and every firing position is on the pathfinding.");
+        return;
+    }
+    if findings.iter().any(|f| f.bindable) {
+        if controls::action(ui, &format!("{} Bind all to pathfinding", icon::CROSSHAIR), "enc-bind-all") {
+            actions.push(Action::Encounter(Ea::Bind { zone: None }));
+        }
+        ui.set_item_tooltip("Give every firing position the pathfinding sector it stands on, as one undo step");
+    }
+    for (i, f) in findings.iter().enumerate().take(300) {
+        let clicked = theme::tree_row(
+            ui,
+            &format!("enc-check-{i}"),
+            theme::TreeRow {
+                depth: 0,
+                open: None,
+                selected: f.target.is_some() && f.target == selected,
+                icon: Some(severity_glyph(f.severity)),
+                label: &f.message,
+                note: None,
+                trailing: None,
+            },
+        );
+        ui.set_item_tooltip(format!("{} ({}): {}", f.code, f.severity.name(), f.message));
+        if clicked && let Some(t) = f.target {
+            actions.push(Action::Encounter(Ea::Select(Some(t))));
+            actions.push(Action::Encounter(Ea::Frame(t)));
+        }
+    }
+}
+
+/// The paired game's actors by squad: behaviour and combat status; a
+/// click selects the squad.
+fn live_list(ui: &Ui, snap: &crate::app::encounters_live::Snapshot, state: &EncounterState, actions: &mut Vec<Action>) {
+    if !theme::fold_count(ui, "Live AI##enc-live-list", snap.actors.len(), true) {
+        return;
+    }
+    if let Some(why) = &snap.error {
+        ui.text_colored(theme::WARN, why);
+    }
+    if snap.globals["on"] == false {
+        ui.text_colored(theme::WARN, "AI is off in the game: a script or the console set ai 0");
+    }
+    if snap.when.is_none() && snap.error.is_none() {
+        ui.text_colored(theme::DIM, "Reading the game…");
+    }
+    for (i, a) in snap.actors.iter().enumerate().take(256) {
+        let squad = a.squad.and_then(|s| state.now.squads.get(s)).map_or_else(|| "no squad".to_owned(), |q| q.name());
+        let label = format!("{squad}  {}", a.behavior.as_deref().unwrap_or("idle"));
+        let trailing = a.combat_status.map(|c| format!("combat {c}"));
+        let clicked = theme::tree_row(
+            ui,
+            &format!("enc-live-{i}"),
+            theme::TreeRow {
+                depth: 0,
+                open: None,
+                selected: false,
+                icon: Some((icon::USERS, spawn_colour())),
+                label: &label,
+                note: None,
+                trailing: trailing.as_deref(),
+            },
+        );
+        ui.set_item_tooltip(format!(
+            "actor {}  unit {}  sector {}  looking at {}",
+            a.datum,
+            a.unit.as_deref().unwrap_or("none"),
+            a.sector.map_or("none".to_owned(), |s| s.to_string()),
+            a.focus.as_deref().unwrap_or("nothing"),
+        ));
+        if clicked && let Some(s) = a.squad.filter(|&s| s < state.now.squads.len()) {
+            actions.push(Action::Encounter(Ea::Select(Some(Target::Squad(s)))));
+        }
+    }
 }
 
 /// One outliner row; a click selects (a folder also opens or closes),
@@ -626,6 +748,11 @@ fn commands(ui: &Ui, tool: &mut EncountersTool, state: &EncounterState, target: 
                 let name = crate::app::encounters::fresh_name("area", (0..zone.areas.len()).filter_map(|a| zone.area_name(a)));
                 push(Ea::AddArea { zone: z, name });
             }
+            ui.same_line();
+            if controls::action(ui, &format!("{} Bind", icon::CROSSHAIR), "enc-zone-bind") {
+                push(Ea::Bind { zone: Some(z) });
+            }
+            ui.set_item_tooltip("Give the zone's firing positions the pathfinding sectors they stand on, as one undo step");
         }
         Target::Area(z, a) => {
             if controls::action(ui, &format!("{} Add firing position", icon::CROSSHAIR), "enc-area-position") {
@@ -643,11 +770,17 @@ fn commands(ui: &Ui, tool: &mut EncountersTool, state: &EncounterState, target: 
             if let Some((_, x)) = edited.changed {
                 tool.fill.spacing = x.clamp(0.25, 20.0);
             }
+            props::label(ui, "enc-fill-source", &Label { text: "On", unit: "", help: "Auto: the pathfinding's floor sectors when the level has them round the area, else the ground. Sectors: only where an actor can stand. Ground: the level's ground", mixed: false, shipped: None });
+            let sources = [FillSource::Auto, FillSource::Sectors, FillSource::Ground];
+            let at = sources.iter().position(|&f| f == tool.fill.source).unwrap_or(0);
+            if let Some(i) = controls::segmented(ui, &["Auto", "Sectors", "Ground"], "enc-fill-source", at) {
+                tool.fill.source = sources[i];
+            }
             props::indent(ui);
             if controls::action(ui, "Fill area", "enc-area-fill") {
                 push(Ea::Fill { zone: z, area: a });
             }
-            ui.set_item_tooltip("Firing positions on the ground round the area's, as one undo step; again for another throw");
+            ui.set_item_tooltip("Firing positions round the area's, each bound to its pathfinding sector, as one undo step; again for another throw");
         }
         Target::Position(..) => {
             if controls::action(ui, "Snap to ground", "enc-position-ground") {

@@ -111,3 +111,78 @@ fn adds_and_fill_grow_the_blocks_once_growth_is_on() {
     let v = call(&mut api, &mut app, m::ENCOUNTERS_LIST, json!({}));
     assert_eq!(v["zones"][0]["areas"][0]["positions"].as_array().unwrap().len(), 2, "fill is one step");
 }
+
+/// One floor sector from -50 to 50 across, at z 0, as the level's AI
+/// pathfinding.
+fn floor() -> scenario_edit::nav_view::LevelPathfinding {
+    use scenario_edit::nav_view::{LevelPathfinding, Sector, ring_normal};
+    let ring = vec![[-50.0, -50.0, 0.0], [50.0, -50.0, 0.0], [50.0, 50.0, 0.0], [-50.0, 50.0, 0.0]];
+    let mut l = LevelPathfinding::default();
+    l.sectors = vec![Sector { bsp: 0, sector: 0, flags: 0, hint: 0xffff, links: vec![], normal: ring_normal(&ring), ring }];
+    l
+}
+
+fn sector_of(api: &mut Api, app: &mut App, zone: u64, index: u64) -> Value {
+    let v = call(api, app, m::ENCOUNTERS_SELECT, json!({"target": {"kind": "position", "zone": zone, "index": index}}));
+    v["fields"].as_array().unwrap().iter().find(|f| f["name"] == "sector").unwrap()["value"].clone()
+}
+
+#[test]
+fn the_check_names_what_is_missing_and_bind_fixes_the_sectors() {
+    let t = Temp::new("encounters-check");
+    let (mut api, mut app) = open(&t, true);
+    // No pathfinding: the check says so first, and bind refuses.
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_CHECK, json!({}));
+    assert_eq!(v["findings"][0]["code"], "no_pathfinding", "{v}");
+    assert_eq!(v["pathfinding"]["sectors"], 0);
+    assert_eq!(code_of(api.call(&mut app, m::ENCOUNTERS_EDIT, json!({"op": "bind"}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::ENCOUNTERS_CHECK, json!({"severity": "loud"}))), code::INVALID_PARAMS);
+    // Over a floor, unbound positions are bindable, and bind is one step.
+    app.session.set_ground_pathfinding(Some(floor()));
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_CHECK, json!({}));
+    assert!(v["findings"].as_array().unwrap().iter().all(|f| f["code"] != "no_pathfinding"), "{v}");
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_EDIT, json!({"op": "bind"}));
+    assert!(v["missed"].as_array().unwrap().is_empty(), "{v}");
+    assert_eq!(sector_of(&mut api, &mut app, 0, 0), json!(0));
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_CHECK, json!({"code": "position_unbound"}));
+    assert_eq!(v["findings"], json!([]), "{v}");
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_CHECK, json!({"severity": "error"}));
+    assert!(v["findings"].as_array().unwrap().iter().all(|f| f["severity"] == "error"));
+}
+
+#[test]
+fn fill_on_sectors_binds_what_it_adds_and_a_placed_position_is_bound() {
+    let t = Temp::new("encounters-fill-sectors");
+    let (mut api, mut app) = open(&t, true);
+    app.session.set_allow_growth(true);
+    // No pathfinding: sectors only refuses; a bad source is a bad param.
+    let r = api.call(&mut app, m::ENCOUNTERS_EDIT, json!({"op": "fill", "zone": 0, "area": 0, "source": "sectors"}));
+    assert_eq!(code_of(r), code::REFUSED);
+    let r = api.call(&mut app, m::ENCOUNTERS_EDIT, json!({"op": "fill", "zone": 0, "area": 0, "source": "air"}));
+    assert_eq!(code_of(r), code::INVALID_PARAMS);
+    app.session.set_ground_pathfinding(Some(floor()));
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_EDIT, json!({"op": "fill", "zone": 0, "area": 0, "count": 4, "spacing": 1.0, "source": "auto"}));
+    let added = v["added"].as_array().unwrap().clone();
+    assert!(!added.is_empty() && added.len() <= 4, "{v}");
+    for a in &added {
+        assert_eq!(sector_of(&mut api, &mut app, 0, a["index"].as_u64().unwrap()), json!(0), "{a}");
+    }
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_EDIT, json!({"op": "add", "kind": "position", "zone": 0, "area": 1, "position": [3.0, 3.0, 0.0]}));
+    let i = v["target"]["index"].as_u64().unwrap();
+    assert_eq!(sector_of(&mut api, &mut app, 0, i), json!(0));
+    // Moved off the floor, it loses its sector in the same step.
+    call(&mut api, &mut app, m::ENCOUNTERS_EDIT, json!({"op": "set", "target": {"kind": "position", "zone": 0, "index": i}, "fields": {"position": [3.0, 3.0, 9.0]}}));
+    assert_eq!(sector_of(&mut api, &mut app, 0, i), json!(u32::MAX));
+}
+
+#[test]
+fn live_needs_a_paired_game() {
+    let t = Temp::new("encounters-live");
+    let (mut api, mut app) = open(&t, false);
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_LIVE, json!({}));
+    assert_eq!(v["on"], false);
+    assert_eq!(v["actors"], json!([]));
+    assert_eq!(code_of(api.call(&mut app, m::ENCOUNTERS_LIVE, json!({"on": true}))), code::REFUSED);
+    let v = call(&mut api, &mut app, m::ENCOUNTERS_LIVE, json!({"on": false}));
+    assert_eq!(v["on"], false);
+}
