@@ -1306,6 +1306,49 @@ impl App {
         Ok(())
     }
 
+    /// A dragged tag the open map does not hold but another map does: its
+    /// key and the maps that hold it. A drop copies it into the open map
+    /// (`bring_preview_take`), as **Bring into** does.
+    pub fn foreign_tag(&self, asset: &str) -> Option<(tags::repo::TagKey, Vec<String>)> {
+        if !self.session.is_open() || asset_tag(&self.tags, asset).is_ok() {
+            return None;
+        }
+        let rest = asset.strip_prefix("tag:").unwrap_or(asset);
+        let (group, path) = rest.split_once(':')?;
+        let group = tags::defs::parse_fourcc(group)?;
+        let key = tags::repo::TagKey::new(group, path.replace('/', "\\"));
+        let maps = self.index_now()?.reach(&super::graph::Address::tag(&key))?;
+        (!maps.is_empty()).then_some((key, maps))
+    }
+
+    /// `does`, then how the dragged tag is shared: an edit of a tag one map
+    /// holds stays in that map.
+    fn with_sharing(&self, does: String, asset: &str) -> String {
+        let shared = asset_tag(&self.tags, asset)
+            .ok()
+            .map(|t| tags::repo::TagKey::new(t.group, &t.name))
+            .and_then(|key| self.sharing_text(&key, self.loaded_map()));
+        match shared {
+            Some(shared) => format!("{does} \u{b7} {shared}"),
+            None => does,
+        }
+    }
+
+    /// Copy a tag another map holds into the open map: one take patch in
+    /// the write target, as **Bring into** writes it.
+    fn bring_dropped(&mut self, key: &tags::repo::TagKey) -> Result<String, String> {
+        let map = self.loaded_map().ok_or("no level is open")?.to_owned();
+        let pkg = self.patch_package(None);
+        let maps = self.bring_default_maps()?;
+        let from = self.bring_donor(key, None)?;
+        let preview = self.bring_preview_take(&pkg, key, &from, maps)?;
+        self.bring_write(&preview)?;
+        Ok(format!(
+            "copied {} into {map} from {from}, in {pkg}; it is This map's once {pkg} is applied",
+            tag_tree::leaf(&key.path)
+        ))
+    }
+
     /// What dropping `payload` on `target` would do, or why it is
     /// refused. Reads only: the tag document is as the last frame (or
     /// `drop.check`) synced it.
@@ -1321,8 +1364,26 @@ impl App {
                 }
                 Ok(does.join("; "))
             }
-            (Payload::Tag(_), Target::Field { .. } | Target::List { .. })
-            | (Payload::Element { .. }, Target::Element { .. }) => {
+            // A tag the open map does not hold is copied into it first.
+            (Payload::Tag(asset), Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
+                if self.foreign_tag(asset).is_some() =>
+            {
+                let (key, maps) = self.foreign_tag(asset).ok_or("the tag is in the open map")?;
+                let map = self.loaded_map().ok_or("no level is open")?;
+                Ok(format!(
+                    "copies {} into {map} ({}); drop it again to use it once {map} holds it",
+                    tag_tree::leaf(&key.path),
+                    match maps.len() {
+                        1 => format!("from {}", maps[0]),
+                        n => format!("already shared by {n} maps"),
+                    }
+                ))
+            }
+            (Payload::Tag(asset), Target::Field { .. } | Target::List { .. }) => {
+                let does = doc_drop_check(&self.tags, payload, target)?;
+                Ok(self.with_sharing(does, asset))
+            }
+            (Payload::Element { .. }, Target::Element { .. }) => {
                 doc_drop_check(&self.tags, payload, target)
             }
             (Payload::Tag(asset), Target::Viewport { at }) => {
@@ -1334,11 +1395,12 @@ impl App {
                 if let Some(why) = self.session.add_refusal(kind) {
                     return Err(why.to_owned());
                 }
-                Ok(format!(
+                let does = format!(
                     "place {} in {}",
                     tag_tree::leaf(&t.name),
                     scenario_edit::layout::block(kind).label
-                ))
+                );
+                Ok(self.with_sharing(does, asset))
             }
             (Payload::Tag(_), _) => Err(
                 "a tag drops on a reference field, on a list of references or on the viewport"
@@ -1381,6 +1443,12 @@ impl App {
             self.sync_tags();
         }
         self.drop_check(payload, target)?;
+        if let Payload::Tag(asset) = payload
+            && matches!(target, Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
+            && let Some((key, _)) = self.foreign_tag(asset)
+        {
+            return self.bring_dropped(&key);
+        }
         match (payload, target) {
             (Payload::Files(files), target) => {
                 let package = match target {

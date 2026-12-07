@@ -114,6 +114,11 @@ fn open(app: &mut App, p: &P) -> Reply {
             ),
         ));
     }
+    // A scenario lens that names a tool of the Map home shows the tool.
+    let tool = matches!(&address, Address::Tag { key, .. } if key.group.0 == *b"scnr")
+        .then(|| crate::app::level_tab::LevelTab::of_lens(lens))
+        .flatten();
+    let lens = if tool.is_some() { "primary" } else { lens };
     let ask = p.opt_str("scope")?;
     if let Some(s) = ask
         && !matches!(s, "level" | "repository")
@@ -142,6 +147,9 @@ fn open(app: &mut App, p: &P) -> Reply {
         app.frame.chain.open(link)
     };
     app.frame.home = false;
+    if let Some(tool) = tool {
+        app.choose_level_tab(tool);
+    }
     let i = app.frame.chain.cursor.unwrap_or(0);
     let l = &app.frame.chain.links[i];
     Ok(json!({"hopped": hopped, "cursor": i, "link": link_json(i, l, Some(&*ix))}))
@@ -167,20 +175,21 @@ fn forward(app: &mut App) -> Reply {
     Ok(json!({"cursor": app.frame.chain.cursor, "bench": bench_json(app, ix.as_deref())}))
 }
 
-/// The frame's divider and drawer, and the level sidebar.
+/// The frame's home, the Map home's tool, the divider, the drawer and the
+/// Map tags list.
 fn layout_json(app: &App) -> Value {
     json!({
+        "home": if app.frame.repository { "tags" } else { "map" },
         "here": crate::app::bench_share::split(app).percent(),
-        "level_tab": app.level_tab().map(|tab| tab.label()),
+        "level_tab": app.level_tab().map(|tab| tab.id()),
         "here_by": crate::app::bench_share::by(app),
         "drawer": app.frame.drawer.map(frame::Drawer::id),
-        "sidebar": app.frame.map_tags.sidebar.id(),
         "tags": sidebar_tags_json(app),
     })
 }
 
-/// The Tags list's filters, and its groups when the open map's tags are
-/// read: what the sidebar shows (`app::map_tags`).
+/// The Map tags list's filters, and its groups when the open map's tags
+/// are read: what the list shows (`app::map_tags`).
 fn sidebar_tags_json(app: &App) -> Value {
     use crate::app::map_tags;
     let view = &app.frame.map_tags;
@@ -205,7 +214,7 @@ fn sidebar_tags_json(app: &App) -> Value {
 fn layout(app: &mut App, p: &P) -> Reply {
     let tab = p.opt_str("level_tab")?.map(|label| {
         crate::app::level_tab::LevelTab::parse(label)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown level tab {label:?}")))
+            .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown level tab {label:?}: outliner, tags, environment, geometry, playtest, scripts or cinematics")))
     }).transpose()?;
     let split = p.get("here").filter(|v| !v.is_null()).map(|v| {
         v.as_u64().and_then(frame::Split::from_percent)
@@ -216,9 +225,10 @@ fn layout(app: &mut App, p: &P) -> Reply {
         _ => frame::Drawer::parse(name).map(Some).ok_or_else(||
             err(code::INVALID_PARAMS, format!("unknown drawer {name:?}"))),
     }).transpose()?;
-    let sidebar = p.opt_str("sidebar")?.map(|id| {
-        crate::app::map_tags::Sidebar::parse(id)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("unknown sidebar {id:?}: hierarchy or tags")))
+    let home = p.opt_str("home")?.map(|id| match id {
+        "map" => Ok(false),
+        "tags" => Ok(true),
+        _ => Err(err(code::INVALID_PARAMS, format!("unknown home {id:?}: map or tags"))),
     }).transpose()?;
     let mut tags = app.frame.map_tags.clone();
     if let Some(filter) = p.get("tags") {
@@ -250,17 +260,30 @@ fn layout(app: &mut App, p: &P) -> Reply {
         }
     }
 
+    if home == Some(false) && tab.is_none() && app.level_tab().is_none() {
+        return Err(err(code::REFUSED, "open a level to show the Map home"));
+    }
     if let Some(tab) = tab && !app.choose_level_tab(tab) {
-        return Err(err(code::REFUSED, "open a level to select its editor tab"));
+        return Err(err(code::REFUSED, "open a level to select its tool"));
+    }
+    match home {
+        // The Tags home: the repository, the chain back at Here.
+        Some(true) => {
+            app.frame.home = false;
+            app.frame.repository = true;
+            app.frame.chain.restore(None);
+        }
+        Some(false) if tab.is_none() => {
+            let tab = app.level_tab().unwrap_or_default();
+            app.choose_level_tab(tab);
+        }
+        _ => {}
     }
     if let Some(split) = split {
         crate::app::bench_share::set_user(app, split);
     }
     if let Some(drawer) = drawer {
         app.frame.drawer = drawer;
-    }
-    if let Some(sidebar) = sidebar {
-        tags.sidebar = sidebar;
     }
     // Find uses outlines the placements that reach the tag, as the list does.
     if tags.uses_of != app.frame.map_tags.uses_of {

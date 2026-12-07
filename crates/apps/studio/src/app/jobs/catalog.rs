@@ -219,7 +219,7 @@ pub const CATALOG: &[JobSpec] = &[
         Child(&["build", "--tier", "fast"]),
         &[arg("source", "Disc image or default.xbe")],
     ),
-    // The Light lens's Bake (`lighting.bake`, docs/apps/studio/light-lens.md,
+    // The Environment tool's Bake (`lighting.bake`, docs/apps/studio/light-lens.md,
     // "Bake"); `start_job` adds the data root.
     job(
         BAKE_LIGHTMAPS,

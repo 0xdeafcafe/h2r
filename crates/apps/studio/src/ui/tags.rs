@@ -215,6 +215,19 @@ pub(super) fn scope_chip(ui: &Ui, app: &mut App, st: &mut TagsUi, key: &TagKey) 
     if clicked && let Some(next) = next {
         st.set_scope(app, key, next);
     }
+    // A tag one map alone holds says so: an edit reaches that map only,
+    // whatever the scope.
+    if let Some(text) = app.sharing_text(key, here.as_deref()).filter(|t| !t.starts_with("shared")) {
+        let label = if text == "This map only" { text } else { format!("Only in {}", &text["only in ".len()..]) };
+        ui.same_line_with_spacing(0.0, 4.0);
+        // The head's two asks stand at the right: the mark shows while it clears them.
+        if ui.content_region_avail()[0] < theme::caption_width(ui, &label) + 2.0 * theme::BADGE_PAD + 180.0 {
+            ui.new_line();
+            return;
+        }
+        theme::badge(ui, theme::DIM, &label);
+        ui.set_item_tooltip("No other map holds this tag: editing it changes this map alone. Bringing it into another map copies it there.");
+    }
 }
 
 fn group_text(g: FourCC) -> String {
@@ -717,7 +730,11 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
                 let keep = ui.is_mouse_double_clicked(dear_imgui_rs::MouseButton::Left);
                 open = Some((i, g.id, beside, keep));
             }
-            ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd-click opens beside", row.tip));
+            if g.id == "maps" {
+                ui.set_item_tooltip(format!("{} · Click opens this map with the tag selected", row.tip));
+            } else {
+                ui.set_item_tooltip(format!("{} · Click previews, double-click keeps, Cmd-click opens beside", row.tip));
+            }
         }
         if g.rows.len() > shown
             && super::controls::ghost(ui, &format!("Show all {}", g.rows.len()), &format!("tag-links-more-{}", g.id))
@@ -730,12 +747,22 @@ fn links(ui: &Ui, app: &mut App, st: &mut TagsUi, address: &Address, tag: TagId,
     }
     let Some((i, group, beside, keep)) = open else { return };
     let Some(row) = groups.iter().find(|g| g.id == group).and_then(|g| g.rows.get(i)) else { return };
-    open_link(app, &row.target, beside, keep, actions);
+    open_link(app, address, &row.target, beside, keep, actions);
 }
 
 /// Open a Links row: in a tab beside the front one, a kept tab, or the
-/// preview tab.
-fn open_link(app: &mut App, target: &LinkTarget, beside: bool, keep: bool, actions: &mut Vec<Action>) {
+/// preview tab. A **Maps** row of a tag opens that map's home with the
+/// tag (`from`) in its editor; a scenario's opens the map.
+fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, keep: bool, actions: &mut Vec<Action>) {
+    if let (LinkTarget::Node(Address::Map(map)), Address::Tag { key, .. }) = (target, from)
+        && key.group.0 != *b"scnr"
+    {
+        app.frame.home = false;
+        app.frame.repository = false;
+        app.frame.tab_open = if keep { TabOpen::Keep } else { TabOpen::Preview };
+        actions.push(Action::OpenAsset { asset: from.to_string(), map: Some(map.clone()) });
+        return;
+    }
     // The open map's own tag, when the row is one.
     let here = match target {
         LinkTarget::Disc { map, tag, .. } if app.browsing().is_none() && app.loaded_map().is_some_and(|m| m.eq_ignore_ascii_case(map)) => {

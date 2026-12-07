@@ -163,9 +163,8 @@ fn ranked(tags: Vec<Tag>, query: &str) -> Vec<Tag> {
     hits.into_iter().map(|(_, tag)| tag).collect()
 }
 
-/// Draw the tree in the current window; `id` keeps the drawer's and the
-/// Repository's apart. `repo` is the Repository's column: a click on a tag
-/// shows the fields at once.
+/// Draw the Tags home's tree in the current window. `repo` is the
+/// Repository's column: a click on a tag shows the fields at once.
 #[allow(clippy::too_many_arguments)]
 pub fn draw(
     ui: &Ui,
@@ -382,6 +381,8 @@ pub fn draw(
                         trailing: changed,
                     },
                 );
+                // A tag drags to a reference field, the viewport or a palette.
+                super::interact::drag_source(ui, name, || crate::app::interact::Payload::Tag(tag.address.clone()));
                 row_peek(ui, app, &mut st.preview, &tag.address, gpu, pictures);
                 let [x, y] = ui.cursor_screen_pos();
                 let width = ui.content_region_avail()[0].max(1.0);
@@ -478,6 +479,7 @@ pub fn draw(
                             open_tag = Some(address.clone());
                         }
                     }
+                    super::interact::drag_source(ui, name, || crate::app::interact::Payload::Tag(address.clone()));
                     row_peek(ui, app, &mut st.preview, address, gpu, pictures);
                 }
             }
@@ -496,19 +498,11 @@ pub fn draw(
             open_fields(app, &address, map.as_deref());
         }
     }
-    if repo {
-        ui.text_disabled("Click a tag to read it");
+    ui.text_disabled(if app.session.is_open() {
+        "Click a tag to read it \u{b7} drag one onto the Map tab to use it in the open map"
     } else {
-        for (i, (key, what)) in [("Enter", "open"), ("Space", "peek"), ("P", "place"), ("B", "bring")].into_iter().enumerate() {
-            if i > 0 {
-                ui.same_line_with_spacing(0.0, 12.0);
-            }
-            theme::key_hint(ui, key, what);
-        }
-        if ui.is_item_hovered() {
-            ui.set_item_tooltip("P and B come with take");
-        }
-    }
+        "Click a tag to read it"
+    });
     if ui.is_window_focused() && !ui.io().want_text_input() && ui.is_key_pressed(Key::Enter) {
         open_tag = open_tag.or_else(|| st.selected.clone());
     }

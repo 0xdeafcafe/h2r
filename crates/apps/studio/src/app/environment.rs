@@ -3,7 +3,7 @@
 //! path, kept per map through one store ([`EnvironmentStore`], picked by
 //! [`store`]), previewed by Studio's own viewport ([`preview`]) and put on
 //! the paired game live. The viewport's time-of-day bar and sun handle
-//! (`viewport::daylight`), the Light lens's section (`ui::light_env`) and
+//! (`viewport::daylight`), the Environment tool's section (`ui::light_env`) and
 //! `env.get` / `env.set` / `env.sun` (`api::environment`) call the same
 //! functions here. The saved doc is `sky_light::environment::EnvDoc`,
 //! which the game puts in force at every map load.

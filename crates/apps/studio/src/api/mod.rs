@@ -644,10 +644,10 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The level editor, divider, drawer and level sidebar: `level_tab` opens Scenario, Cinematics, Animations, HUD, Bitmaps, Models or BSP beside the level viewport; `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, map-tags, patches, problems, generate, console) or closes it with \"\"; `sidebar` switches the Scenario editor's list between the placements Hierarchy and the open map's Tags, and `tags` sets that list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Tags list's groups when a level is open; chain.get carries it as `layout`",
-        r#"{"here?":"75|50|20","drawer?":"string","level_tab?":"string","sidebar?":"hierarchy|tags","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
-        r#"{"here":"integer","drawer":"string|null","level_tab":"string|null","sidebar":"hierarchy|tags","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
-        r#"{"here":20,"drawer":"library"}"#,
+        "The home, the Map home's tool, the divider and the drawer: `home` shows the Map home (the open level) or the Tags home (every tag of every map); `level_tab` shows a tool of the Map home beside the level viewport (outliner, tags, environment, geometry, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs) or closes it with \"\"; `tags` sets the Map tags list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Map tags list's groups when a level is open; chain.get carries it as `layout`",
+        r#"{"home?":"map|tags","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
+        r#"{"home":"map|tags","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
+        r#"{"here":20,"drawer":"console"}"#,
     ),
     def(
         m::DOC_LIST,

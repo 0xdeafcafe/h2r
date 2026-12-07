@@ -1,4 +1,4 @@
-//! The Light lens's Bake and Recipe groups (docs/apps/studio/light-lens.md,
+//! The Environment tool's Bake and Recipe groups (docs/apps/studio/light-lens.md,
 //! "Bake" and "Recipe"): bake the level's lightmaps beside Studio (one BSP
 //! or all, at a tier), its progress and last result, **Reload game**, and
 //! the map's lightmap recipe with a "rebake needed" mark. The state is the
@@ -17,7 +17,7 @@ const TIER_LABELS: [&str; 3] = ["Draft", "Standard", "Final"];
 /// with no map.
 pub fn draw(ui: &Ui, app: &mut App) {
     let Some(map) = app.light_bake_map(None) else { return };
-    theme::section(ui, "Bake");
+    theme::group_header(ui, "Bake");
     let status = app.light_bake.last().map(|r| r.job).and_then(|job| app.light_bake_status(job).ok());
     bake_row(ui, app, &map, status.as_ref());
     if let Some(s) = &status {
@@ -27,7 +27,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     if let Some(note) = &app.light_bake.note {
         controls::readout(ui, note, Some(theme::WARN));
     }
-    theme::section(ui, "Recipe");
+    theme::group_header(ui, "Recipe");
     recipe(ui, app, &map);
 }
 

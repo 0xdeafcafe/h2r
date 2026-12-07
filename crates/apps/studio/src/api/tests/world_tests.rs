@@ -170,7 +170,7 @@ fn the_clouds_panel_has_the_games_parameters_and_no_others() {
     }
 }
 
-/// The Light lens on a fake game: its dials are the game's parameters and
+/// The Environment tool on a fake game: its dials are the game's parameters and
 /// no others, each in its group; a dial dragged before the next frame is
 /// one `render.param`, the last value.
 #[test]

@@ -121,8 +121,10 @@ pub const TAG_LENSES: [&str; 4] = ["fields", "bytes", "live", "patches"];
 /// The lenses a type has of its own, beside `primary` and a tag's four
 /// (docs/apps/studio/benches.md): `mouth` on a sound or a line of dialogue,
 /// `rig` on a model or an animation, `light` on a level and on a light's
-/// documents, `vr` (the VR poses) on a weapon, `scripts` and `cinematics`
-/// on a scenario (the level's way in).
+/// documents, `vr` (the VR poses) on a weapon. A scenario's `light`,
+/// `scripts`, `cinematics` and `playtest` name the Map home's tools
+/// (`app::level_tab`): `chain.open` shows the tool and keeps the lens
+/// `primary`.
 pub fn own_lenses(a: &Address) -> &'static [&'static str] {
     match a {
         Address::Map(_) => &["light"],
@@ -362,8 +364,6 @@ pub struct Frame {
     /// The global tag browser can be in front while a map stays open.
     pub repository: bool,
     pub chain: Chain,
-    /// An auxiliary view at Here when the level has no scenario tag link.
-    pub level_lens: usize,
     pub level_tabs: std::collections::BTreeMap<String, super::level_tab::LevelTab>,
     /// The node a click would open, shown as a card (Space on a chip);
     /// the chain does not move.
@@ -401,8 +401,7 @@ pub struct Frame {
     pub level_started: Option<String>,
     /// The picked block-out brush as `sync_bench` last saw it.
     pub blockout_seen: Option<String>,
-    /// The level sidebar's Hierarchy | Tags switch and the Tags list's
-    /// filters (`app::map_tags`).
+    /// The Map tags list's filters (`app::map_tags`).
     pub map_tags: super::map_tags::MapTags,
     /// The tab the next tag opened from a tag list gets.
     pub tab_open: TabOpen,
@@ -486,40 +485,33 @@ impl Split {
     }
 }
 
-/// A tab of the drawer under Here and the Bench.
+/// A tab of the drawer at the window's foot: what Studio says and what
+/// it is doing, and nothing a home lists (docs/apps/studio/studio-redesign.md,
+/// "Two homes").
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drawer {
-    Library,
-    MapTags,
-    Patches,
-    Problems,
-    Generate,
     Console,
+    Problems,
+    /// The edits waiting for the game and the generation jobs.
+    Jobs,
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 6] =
-        [Drawer::Library, Drawer::MapTags, Drawer::Patches, Drawer::Problems, Drawer::Generate, Drawer::Console];
+    pub const ALL: [Drawer; 3] = [Drawer::Console, Drawer::Problems, Drawer::Jobs];
 
     pub fn id(self) -> &'static str {
         match self {
-            Drawer::Library => "library",
-            Drawer::MapTags => "map-tags",
-            Drawer::Patches => "patches",
-            Drawer::Problems => "problems",
-            Drawer::Generate => "generate",
             Drawer::Console => "console",
+            Drawer::Problems => "problems",
+            Drawer::Jobs => "jobs",
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Drawer::Library => "Library",
-            Drawer::MapTags => "Map tags",
-            Drawer::Patches => "Patches",
-            Drawer::Problems => "Problems",
-            Drawer::Generate => "Generate",
             Drawer::Console => "Console",
+            Drawer::Problems => "Problems",
+            Drawer::Jobs => "Jobs",
         }
     }
 

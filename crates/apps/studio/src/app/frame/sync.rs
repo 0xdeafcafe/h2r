@@ -112,7 +112,6 @@ impl App {
         if level != self.frame.level_seen {
             self.frame.peek = None;
             self.frame.level_seen = level.clone();
-            self.frame.level_lens = 0;
             self.frame.level_started = None;
             self.frame.level_framed = false;
             self.frame.level_fit = None;
@@ -203,6 +202,15 @@ impl App {
                 selection: None,
                 scope: self.loaded_map().map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned())),
             });
+        }
+        // The level's tab shows the level: its scenario as a tag (Fields,
+        // Bytes, Live, Patches) is the tag editor's, asked for from a tag list.
+        if matches!(doc, Doc::Map)
+            && let Some(i) = self.frame.chain.cursor
+            && let Some(link) = self.frame.chain.links.get_mut(i)
+            && super::TAG_LENSES.contains(&link.lens.as_str())
+        {
+            link.lens = "primary".into();
         }
     }
 

@@ -50,15 +50,20 @@ pub fn tag(group: FourCC) -> Glyph {
 pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
     use crate::app::level_tab::LevelTab::*;
     let group = match tab {
-        Scenario => *b"scnr",
+        Outliner => *b"scnr",
+        Tags => return opaque((icon::FILE, look::SCENERY)),
+        Environment => *b"sky ",
+        Geometry => return opaque((icon::BOX, look::set::BLUISH_GREEN)),
+        Playtest => return opaque((icon::PLAY, look::set::VERMILION)),
+        Scripts => return opaque((icon::SCROLL, look::SCENERY)),
         Cinematics => return opaque((icon::PLAY, look::set::SKY_BLUE)),
-        Animations => *b"jmad",
-        Hud => *b"nhdt",
-        Bitmaps => *b"bitm",
-        Models => *b"hlmt",
-        Bsp => *b"sbsp",
     };
     tag(FourCC(group))
+}
+
+/// The Tags home: the library across the maps.
+pub fn tags_home() -> Glyph {
+    (icon::LAYERS, super::DIM)
 }
 
 pub fn placement(kind: BlockKind) -> Glyph {

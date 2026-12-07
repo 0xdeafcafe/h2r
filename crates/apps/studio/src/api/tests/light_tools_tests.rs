@@ -1,4 +1,4 @@
-//! The Light lens's power tools as socket calls (docs/apps/studio/light-lens.md,
+//! The Environment tool's power tools as socket calls (docs/apps/studio/light-lens.md,
 //! "A/B", "Term views", "Per-light inspector") over the invented tree of
 //! `bench_tests`, with a stubbed game: what the link published and the
 //! parameters and lights the game answered.

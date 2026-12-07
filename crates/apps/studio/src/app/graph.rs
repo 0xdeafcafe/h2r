@@ -841,6 +841,24 @@ impl App {
         }
     }
 
+    /// The Index as it stands, without starting or polling its build: what
+    /// a read-only check (a drop's, a list row's mark) may ask.
+    pub fn index_now(&self) -> Option<Arc<Index>> {
+        self.graph.index.clone()
+    }
+
+    /// How a tag is shared, for the lines that say what an edit or a drop
+    /// touches: `This map only` when `map` alone holds it, else `shared by
+    /// N maps`. None while the Index is not ready or does not list it.
+    pub fn sharing_text(&self, key: &TagKey, map: Option<&str>) -> Option<String> {
+        let maps = self.index_now()?.reach(&Address::tag(key))?;
+        Some(match (maps.as_slice(), map) {
+            ([only], Some(map)) if only == map => "This map only".to_owned(),
+            ([only], _) => format!("only in {only}"),
+            (many, _) => format!("shared by {} maps", many.len()),
+        })
+    }
+
     /// `workspace.status`'s `index`: `none` (no tree), `building` with the
     /// maps read, `ready` with its counts, or `failed`.
     pub fn index_status(&self) -> Value {

@@ -1,7 +1,7 @@
 //! The BSP tab's editing rows (docs/apps/studio/bsp-editing.md): above the
 //! Modeling tools of the open area, the select mode, Select coplanar,
 //! Keep collision in step with where the collision stands, the rebake
-//! note with a link to the Light lens Bake, Undo, Redo and Save with why a
+//! note with a link to the Environment tool Bake, Undo, Redo and Save with why a
 //! save is refused. Every control is a `BspAction`, `ModelAction` or
 //! `UndoDoc` the agent API also sends.
 
@@ -112,14 +112,9 @@ pub fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     ui.separator();
 }
 
-/// The level's Light lens, where Bake is.
+/// The Map home's Environment tool, where Bake is.
 pub(super) fn open_light_lens(app: &mut App) {
-    app.choose_level_tab(LevelTab::Scenario);
-    app.frame.chain.restore(None);
-    app.frame.level_lens = super::frame::LEVEL_LENSES
-        .iter()
-        .position(|&l| l == "Light")
-        .unwrap_or(0);
+    app.choose_level_tab(LevelTab::Environment);
 }
 
 #[cfg(test)]
@@ -157,8 +152,13 @@ mod tests {
 
     #[test]
     fn the_bake_link_opens_the_light_lens() {
+        let temp = crate::app::map_cards_tests::Temp::new("bsp-bake-link");
         let mut app = App::new();
+        app.set_data_root(temp.0.join("data"));
+        let path = temp.0.join("invented.map");
+        std::fs::write(&path, scenario_edit::fixture::fixture()).unwrap();
+        app.dispatch(Action::OpenSource(path));
         open_light_lens(&mut app);
-        assert_eq!(super::super::frame::LEVEL_LENSES[app.frame.level_lens], "Light");
+        assert_eq!(app.level_tab(), Some(LevelTab::Environment));
     }
 }
