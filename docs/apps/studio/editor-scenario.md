@@ -605,11 +605,11 @@ build), and keeps the last four maps' scenes so reopening one is instant.
   Netgame equipment shows its model when available and a respawn label.
   The Gameplay switches and their corresponding placement blocks both
   control visibility. The **Placement markers** switch controls glyphs and annotations.
-- **Volumes.** Trigger volumes are boxes with 1 px wire edges at half
+- **Volumes.** Trigger volumes are boxes with rest-width wire edges at half
   alpha and no fill, so the structure behind shows; a selected volume keeps
   a faint fill (alpha 0.03; 0.04 for a sphere's walls) and its floor grid
   (`marker_view::soften`). A spawn's icon plate scales with its distance up
-  to 3x and is not drawn past 48 units unless the marker is selected
+  to 2x and is not drawn past 48 units unless the marker is selected
   (`marker_view::PLATE_MAX_SCALE`, `PLATE_HIDE`). Each has
   a caption with the name and what names the volume (`· kill`, `· BSP 0
   to 1`), in three layers: Trigger volumes (all of them), Kill volumes

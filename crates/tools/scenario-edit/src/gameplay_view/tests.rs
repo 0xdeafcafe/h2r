@@ -252,3 +252,42 @@ fn family_colours_are_the_shared_sets() {
         assert!(look::set::ALL.contains(&f.colour()), "{f:?}");
     }
 }
+
+/// The owner's "too big, harsh lines and blocks" (2026-12-07): a resting
+/// spawn's glyphs (its chevron and team pips) are soft, not opaque slabs,
+/// its fills faint, and it brightens on hover and selection.
+#[test]
+fn a_resting_spawn_has_soft_glyphs_and_faint_fills() {
+    let m = [marker(BlockKind::StartingLocations, 0, [0.0; 3])];
+    let spawn = placed(
+        &m,
+        |_| Gameplay {
+            team: Some(1),
+            ..Gameplay::default()
+        },
+        |_| Item::Weapon,
+        |_| false,
+        None,
+    );
+    let index = index(spawn, &[], &Layers::default());
+    assert_eq!(index.len(), 1);
+    let rest = pack(&index, &Palette::default(), None, |_| State::Rest);
+    assert!(!rest.glyphs.is_empty(), "the chevron and the pips");
+    assert!(rest.glyphs.iter().all(|v| v.alpha == GLYPH_REST));
+    assert!(rest.fills.iter().all(|v| v.alpha <= REST_FILL));
+    assert!(rest.wires.iter().all(|w| w.width() == REST_WIDTH));
+    // A floor glyph faces up and keeps its colour; nothing is brighter.
+    let colour = Palette::default().teams[1];
+    assert!(rest.glyphs.iter().all(|v| v.color.iter().zip(colour).all(|(c, k)| *c <= k + 1e-6)));
+    let hover = pack(&index, &Palette::default(), None, |_| State::Hover);
+    assert!(hover.glyphs.iter().all(|v| v.alpha == GLYPH_HOVER));
+    let selected = pack(&index, &Palette::default(), None, |_| State::Selected);
+    assert!(selected.glyphs.iter().all(|v| v.alpha == GLYPH_SELECTED));
+    // Player-sized: the disc and chevron inside a unit square round the spawn.
+    let reach = rest
+        .wires
+        .iter()
+        .flat_map(|w| [w.a[0].hypot(w.a[1]), w.b[0].hypot(w.b[1])])
+        .fold(0.0_f32, f32::max);
+    assert!(reach < 0.5, "{reach}");
+}

@@ -42,8 +42,9 @@ pub use palette::{Palette, Tint};
 pub const LIFT: f32 = 0.02;
 /// The alpha of a marker's lines.
 pub const LINE_ALPHA: f32 = 1.0;
-/// The alpha of a marker's filled faces: a hologram's skin.
-pub const FILL_ALPHA: f32 = 0.16;
+/// The alpha of a marker's filled faces: a hologram's skin, faint enough
+/// that a face never reads as a solid block.
+pub const FILL_ALPHA: f32 = 0.1;
 
 /// One marker: what it is and whose it is.
 #[derive(Clone, Debug, PartialEq)]

@@ -222,14 +222,10 @@ impl Build {
     }
 
     /// An objective's pad (a flag stand's, a bomb's, a ball's): [`Build::pad`]
-    /// with its ring in play, and an inner ring in the edit form, the spawn
-    /// disc's concentric language.
+    /// with its ring in play. No inner ring: the body over it says what
+    /// the pad is, and a second ring only adds lines.
     fn objective_pad(&mut self) {
         self.pad(PAD, true);
-        self.put(Part::Pad, false, |m, c| {
-            let r = PAD * look::PAD_INNER_FRACTION;
-            shapes::ring(m, [0.0, 0.0, LIFT], r, RING / 2, Plane::Floor, c);
-        });
     }
 
     /// The post reaches the lower edge of the plate.
@@ -592,12 +588,12 @@ impl Kind {
         let along = [1.0, 0.0, 0.0];
         match self {
             Kind::Spawn(using) => {
-                // Halo 3 Forge's respawn disc: a glowing rim, rings inside
-                // it, a faint centre and a filled chevron out of its front.
+                // Halo 3 Forge's respawn disc: a glowing rim, one ring
+                // inside it, a faint centre and a filled chevron out of
+                // its front.
                 b.pad(look::SPAWN_RADIUS, false);
                 b.put(Part::Pad, false, |m, c| {
-                    let [middle, inner] = look::SPAWN_RINGS;
-                    shapes::ring(m, floor, middle, RING, Plane::Floor, c);
+                    let inner = look::SPAWN_RING;
                     shapes::ring(m, floor, inner, RING / 2, Plane::Floor, c);
                     shapes::disc(m, floor, inner, RING / 2, c);
                 });
@@ -640,8 +636,9 @@ impl Kind {
                     shapes::line(m, floor, [0.0, 0.0, STUB], c);
                 });
                 b.put(Part::Body, false, |m, c| {
-                    shapes::line(m, [0.0, 0.0, STUB], [0.0, 0.0, 0.9], c);
-                    let pennant = [[0.0, 0.0, 0.9], [-0.3, 0.0, 0.8], [0.0, 0.0, 0.7]];
+                    // Under the plate's post top, over the pad.
+                    shapes::line(m, [0.0, 0.0, STUB], [0.0, 0.0, 0.75], c);
+                    let pennant = [[0.0, 0.0, 0.75], [-PAD, 0.0, 0.66], [0.0, 0.0, 0.57]];
                     shapes::path(m, &pennant, true, c);
                     shapes::fan(m, &pennant, c);
                 });
@@ -722,13 +719,13 @@ impl Kind {
                         shapes::circle(radius, crate::area::SEGMENTS),
                         0.0,
                         height,
-                        4,
+                        look::ROUND_POST_STEP,
                     ),
                     Solid::Sphere { radius } => (
                         shapes::circle(radius, crate::area::SEGMENTS),
                         -radius,
                         radius,
-                        4,
+                        look::ROUND_POST_STEP,
                     ),
                 };
                 b.put(Part::Body, play, |m, c| {

@@ -54,12 +54,12 @@ its plate facing the marker's front
 
 | Kind | For | Shape | Parameters | Colour |
 |---|---|---|---|---|
-| `Spawn(SpawnUse)` | a player starting location | Halo 3 Forge's respawn disc: a glowing rim, two rings and a faint centre inside it and a filled chevron out of its front; `Start` adds three plasma rings and a column of light above. Forge draws the player biped on the disc | the use | team |
-| `FlagStand` | `ctf_flag_spawn` | a pad with an inner ring, a pole and a pennant (ours) | none | team |
+| `Spawn(SpawnUse)` | a player starting location | Halo 3 Forge's respawn disc: a glowing rim, one ring and a faint centre inside it and a filled chevron out of its front; `Start` adds three plasma rings and a column of light above. Forge draws the player biped on the disc | the use | team |
+| `FlagStand` | `ctf_flag_spawn` | a pad, a pole and a pennant (ours) | none | team |
 | `FlagReturn(Area)` | `ctf_flag_return` | the capture plate: the area's ring, an inner ring at half its radius and a rim a tenth of a unit high | the area, `Area::plate()` unshaped | team |
-| `BombSpawn` | `assault_bomb_spawn` | a pad with an inner ring and a diamond over it (ours) | none | team |
+| `BombSpawn` | `assault_bomb_spawn` | a pad and a diamond over it (ours) | none | team |
 | `BombGoal(Area)` | `assault_bomb_return` | the plant zone: the area's ring and rim, two target rings and a cross | the area, `Area::plate()` unshaped | team |
-| `BallSpawn` | `oddball_spawn` | a pad with an inner ring and a ball of three rings over it (ours) | none | team |
+| `BallSpawn` | `oddball_spawn` | a pad and a ball of three rings over it (ours) | none | team |
 | `Hill(Area)` | a hill | the area's wall (Halo 3's plasma boundary) and a small stake at the centre marker | the area | team |
 | `Territory(Area)` | `territory` | the area's wall, the stake, and the post and plate | the area | team |
 | `TeleporterSender` | `teleporter_sender` | the portal (a ring on the floor and an upright hoop), a column and an arrow up | none | amber (ours) |
@@ -78,7 +78,7 @@ its plate facing the marker's front
   biped. Other posts begin on the floor.
 - **The wall of an area** is `shapes::wall` over `Area::outline`: the
   outline at the area's lowest, a fainter one at its highest, a post at
-  each corner (every fourth point of a circle) and a translucent wall
+  each corner (every eighth point of a circle) and a translucent wall
   between whose alpha falls from foot to top, with no floor and no lid,
   as Halo 3's hill is a ring of light a player walks through (**C**);
   gametype-marker-forms.md, "Boundaries".
