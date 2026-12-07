@@ -212,6 +212,10 @@ fn u16_at(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([b[at], b[at + 1]])
 }
 
+fn u32_at(b: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+}
+
 fn f32_at(b: &[u8], at: usize) -> f32 {
     f32::from_le_bytes(b[at..at + 4].try_into().unwrap())
 }
@@ -536,17 +540,27 @@ const SKY_PATH: &str = "levels\\multi\\guardian\\sky\\sky";
 
 fn object_source() -> Source {
     let mut cannon = place("machines", obj("mach", CANNON), [7.0, 8.0, 9.0], None);
-    cannon.groups = [-1, 3];
+    cannon.groups = [-1, 1];
+    cannon.device_flags = 0b101;
+    cannon.own_flags = 0b100_0011;
     let mut thing = place("scenery", obj("scen", THING), [1.0, 2.0, 3.0], Some(mp(NEUTRAL)));
     thing.scale = 2.0;
     thing.flags = 1;
+    let mut lift_control = place("controls", obj("ctrl", LIFT), [0.0, 0.0, 0.0], None);
+    lift_control.groups = [0, 1];
+    lift_control.device_flags = 0x11;
+    lift_control.own_flags = 3;
     Source {
         path: "levels\\multi\\test\\test".into(),
+        device_groups: vec![
+            DeviceGroup { name: "lift power".into(), initial_value: 1.0, flags: 0 },
+            DeviceGroup { name: "lift position".into(), initial_value: 0.5, flags: 1 },
+        ],
         placements: vec![
             thing,
             place("scenery", obj("scen", THING), [4.0, 5.0, 6.0], Some(mp(NEUTRAL))),
             cannon,
-            place("controls", obj("ctrl", LIFT), [0.0, 0.0, 0.0], None),
+            lift_control,
             place("scenery", obj("scen", "objects\\levels\\rock\\rock"), [0.0, 0.0, 0.0], None),
             place("crates", obj("bloc", "objects\\levels\\crate\\crate"), [0.0, 0.0, 0.0], None),
             place("crates", obj("bloc", BATTERY), [3.0, 2.0, 1.0], Some(mp(NEUTRAL))),
@@ -609,31 +623,64 @@ fn scenery_is_placed_on_its_converted_object() {
 }
 
 #[test]
-fn machines_and_controls_are_placed_as_static_machines() {
+fn machines_are_placed_with_their_groups_and_flags() {
     let c = convert_objects();
-    assert_eq!((c.report.machines, c.report.machine_palette), (2, 2));
+    assert_eq!((c.report.machines, c.report.machine_palette), (1, 1));
     let l = layout_of(BlockKind::Machines);
     assert_eq!(l.stride as usize, MACHINE_PLACEMENT);
     let pal = l.palette.as_ref().unwrap();
     let (_, palette) = child(&c.root, pal.offset);
     let cannon = Object { group: "mach".into(), path: CANNON.into() }.key("halo3\\");
-    let lift = Object { group: "mach".into(), path: LIFT.into() }.key("halo3\\");
     assert_eq!(ref_at(&c, palette, 0, pal.stride as usize, 0), Some(cannon.clone()));
-    assert_eq!(ref_at(&c, palette, 1, pal.stride as usize, 0), Some(lift), "the control is a machine");
     let (n, placed) = child(&c.root, l.offset);
-    assert_eq!(n, 2);
-    let e = |k: usize| &placed.bytes[k * MACHINE_PLACEMENT..(k + 1) * MACHINE_PLACEMENT];
-    for k in 0..2 {
-        assert_eq!(u16_at(e(k), placement::PALETTE), k as u16);
-        assert_eq!(e(k)[placement::TYPE], object_type::MACHINE);
-        assert_eq!(u16_at(e(k), placement::POWER_GROUP), u16::MAX);
-        assert_eq!(u16_at(e(k), placement::POSITION_GROUP), u16::MAX);
-    }
+    assert_eq!(n, 1);
+    let e = &placed.bytes[..MACHINE_PLACEMENT];
+    assert_eq!(e[placement::TYPE], object_type::MACHINE);
+    assert_eq!(u16_at(e, placement::POWER_GROUP), u16::MAX, "no power group");
+    assert_eq!(u16_at(e, placement::POSITION_GROUP), 1);
+    assert_eq!(u32_at(e, placement::DEVICE_FLAGS), 0b101);
+    assert_eq!(u32_at(e, placement::OWN_FLAGS), 0b11, "ignores player (bit 6) is Halo 3's alone");
     // Unique IDs run on from the scenery's.
-    assert_eq!(u32::from_le_bytes(e(0)[placement::UNIQUE_ID..placement::UNIQUE_ID + 4].try_into().unwrap()), 0x4833_0002);
-    // The man cannon's position group is named; it is placed all the same.
-    let u = c.report.unmapped.iter().find(|u| u.key == Object { group: "mach".into(), path: CANNON.into() }.key("halo3\\"));
-    assert!(u.is_some_and(|u| !u.dropped && u.why.contains("device groups") && u.why.contains("static")), "{u:?}");
+    assert_eq!(u32::from_le_bytes(e[placement::UNIQUE_ID..placement::UNIQUE_ID + 4].try_into().unwrap()), 0x4833_0002);
+    let u: Vec<_> = c.report.unmapped.iter().filter(|u| u.key == cannon).collect();
+    assert!(u.iter().all(|u| !u.dropped), "{u:?}");
+    assert!(u.iter().any(|u| u.why.contains("ignores player")), "{u:?}");
+}
+
+#[test]
+fn controls_are_placed_on_their_ctrl_tag_with_the_device_groups() {
+    let c = convert_objects();
+    assert_eq!((c.report.controls, c.report.control_palette, c.report.device_groups), (1, 1, 2));
+    let (n, palette) = child(&c.root, CONTROL_PALETTE);
+    assert_eq!(n, 1);
+    let lift = Object { group: "ctrl".into(), path: LIFT.into() }.key("halo3\\");
+    assert_eq!(ref_at(&c, palette, 0, CONTROL_PALETTE_STRIDE, 0), Some(lift));
+    let (n, placed) = child(&c.root, CONTROLS);
+    assert_eq!((n, placed.bytes.len()), (1, CONTROL_PLACEMENT));
+    let e = &placed.bytes[..];
+    assert_eq!(e[placement::TYPE], object_type::CONTROL);
+    assert_eq!(u16_at(e, placement::POWER_GROUP), 0);
+    assert_eq!(u16_at(e, placement::POSITION_GROUP), 1);
+    assert_eq!(u32_at(e, placement::DEVICE_FLAGS), 0x11);
+    assert_eq!(u32_at(e, placement::OWN_FLAGS), 1, "usable from both sides; bit 1 is not a control flag");
+    // The device groups: name, value, change only once.
+    let (n, groups) = child(&c.root, DEVICE_GROUPS);
+    assert_eq!((n, groups.bytes.len()), (2, 2 * DEVICE_GROUP));
+    assert_eq!(&groups.bytes[..10], b"lift power");
+    assert_eq!(f32_at(&groups.bytes, 0x20), 1.0);
+    assert_eq!(f32_at(&groups.bytes[DEVICE_GROUP..], 0x20), 0.5);
+    assert_eq!(u32_at(&groups.bytes[DEVICE_GROUP..], 0x24), 1);
+}
+
+#[test]
+fn a_group_the_scenario_does_not_hold_is_none_and_named() {
+    let mut p = place("machines", obj("mach", CANNON), [0.0; 3], None);
+    p.groups = [2, 0];
+    let mut b = Block::zeroed(MACHINE_PLACEMENT);
+    let lost = device_fields(&mut b, &p, 2, false);
+    assert_eq!(u16_at(&b.bytes, placement::POWER_GROUP), u16::MAX);
+    assert_eq!(u16_at(&b.bytes, placement::POSITION_GROUP), 0);
+    assert!(lost.iter().any(|l| l.contains("power 2")), "{lost:?}");
 }
 
 #[test]
@@ -741,15 +788,14 @@ fn what_does_not_become_an_object_is_named() {
 }
 
 #[test]
-fn a_placement_s_losses_are_its_device_groups_and_extra_flags() {
+fn a_placement_s_losses_are_its_extra_flags() {
     let mut p = place("machines", obj("mach", CANNON), [0.0; 3], Some(mp(NEUTRAL)));
     assert!(object_losses(&p).is_empty());
-    p.groups = [2, -1];
     p.flags = 0x21;
     p.mp.as_mut().unwrap().modes = 0b10;
     p.mp.as_mut().unwrap().symmetric = 1;
     let l = object_losses(&p).join("\n");
-    for want in ["power 2", "placement_flags 0x21", "game_engine_flags 0x2", "symmetric_placement 1"] {
+    for want in ["placement_flags 0x21", "game_engine_flags 0x2", "symmetric_placement 1"] {
         assert!(l.contains(want), "{want} in {l}");
     }
 }

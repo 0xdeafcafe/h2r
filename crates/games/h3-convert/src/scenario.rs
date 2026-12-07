@@ -13,7 +13,9 @@
 //! | `+0x08` skies | `0x08` | each `skies` element's sky, the `sky ` [`Level::skies`] names |
 //! | `+0x10` scenario type | | 1, multiplayer |
 //! | `+0x50` scenery, `+0x58` its palette | `0x5c`, `0x28` | every scenery placement outside `objects\multi\`, on the object [`Level::objects`] names ([`object_placement`]) |
-//! | `+0xa8` machines, `+0xb0` their palette | `0x48`, `0x28` | every machine and control placement, the same way |
+//! | `+0xa0` device groups | `0x28` | every device group: name, initial value, change-only-once |
+//! | `+0xa8` machines, `+0xb0` their palette | `0x48`, `0x28` | every machine placement, the same way, with its power and position groups, device flags and machine flags |
+//! | `+0xb8` controls, `+0xc0` their palette | `0x44`, `0x28` | every control placement, on its `ctrl` tag, with the same device fields |
 //! | `+0x328` crates, `+0x330` their palette | `0x4c`, `0x28` | every crate placement outside `objects\multi\`, the same way: a static crate; one with no collision model is converted as scenery and placed in the scenery block |
 //! | `+0xd8` sound scenery, `+0xe0` its palette | `0x50`, `0x28` | every sound scenery placement, on the `ssce` [`Level::sound_scenery`] names ([`sound_placement`]) |
 //! | `+0x100` player starting locations | `0x34` | the starting location, every `respawn_point` and `respawn_point_invisible` scenery placement, every `<mode>_initial_spawn_point` |
@@ -218,6 +220,9 @@ pub struct Placement {
     /// A device's `power_group_index` and `position_group_index` (-1 none;
     /// both -1 for a placement that is not a device's).
     pub groups: [i16; 2],
+    /// A device's `device_flags` and its `machine_flags` or `control_flags`.
+    pub device_flags: u32,
+    pub own_flags: u32,
     /// A sound scenery placement's own fields; `None` for any other block.
     pub sound: Option<SoundFields>,
 }
@@ -279,6 +284,8 @@ pub struct Source {
     pub skies: Vec<Option<Object>>,
     /// The decal palette's tags, each with the decals placed from it.
     pub decals: Vec<(Option<Object>, usize)>,
+    /// The scenario's device groups, in its order.
+    pub device_groups: Vec<DeviceGroup>,
 }
 
 /// The placement blocks read: block, palette, the palette entry's
@@ -402,9 +409,18 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, scnr: &Struct, path: &str) -> Result
                     p.int("power_group_index").unwrap_or(-1) as i16,
                     p.int("position_group_index").unwrap_or(-1) as i16,
                 ],
+                device_flags: p.int("device_flags").unwrap_or(0) as u32,
+                own_flags: p.int("machine_flags").or_else(|| p.int("control_flags")).unwrap_or(0) as u32,
                 sound: if block == "sound_scenery" { Some(sound_fields(p)?) } else { None },
             });
         }
+    }
+    for s in scnr.block("device_groups").unwrap_or_default() {
+        out.device_groups.push(DeviceGroup {
+            name: s.text("name").unwrap_or_default(),
+            initial_value: s.float("initial_value").unwrap_or(0.0),
+            flags: s.int("flags").unwrap_or(0) as u32,
+        });
     }
     for s in scnr.block("skies").unwrap_or_default() {
         out.skies.push(object(s, "sky_object"));
@@ -433,6 +449,19 @@ pub const CRATE_PLACEMENT: usize = 0x4c;
 /// A sound scenery placement's bytes (`+0xd8`, E: the type 10 descriptor
 /// `0x004680b8`).
 pub const SOUND_PLACEMENT: usize = 0x50;
+/// The control placements (`+0xb8`, `0x44` each) and their palette (`+0xc0`,
+/// `0x28`): the head every object placement has, then the device fields
+/// ([`placement::POWER_GROUP`] on). V: Halo 1's control placements are
+/// written to this layout and run
+/// (docs/games/h1/objects/notes/2026-12-05-rebuild-reference.md).
+pub const CONTROLS: u32 = 0xb8;
+pub const CONTROL_PLACEMENT: usize = 0x44;
+pub const CONTROL_PALETTE: u32 = 0xc0;
+pub const CONTROL_PALETTE_STRIDE: usize = 0x28;
+/// The device groups (`+0xa0`, `0x28` each): a name (`0x20` bytes), the
+/// initial value (`+0x20`) and the flags (`+0x24`, bit 0 change only once).
+pub const DEVICE_GROUPS: u32 = 0xa0;
+pub const DEVICE_GROUP: usize = 0x28;
 
 /// A Halo 2 sound scenery placement's own fields, which the placement
 /// callback `0x00207bc0` copies into the object and the sound source build
@@ -460,6 +489,7 @@ pub const UNIQUE_ID_HIGH: u32 = 0x4833;
 pub mod object_type {
     pub const SCENERY: u8 = 6;
     pub const MACHINE: u8 = 7;
+    pub const CONTROL: u8 = 8;
     pub const SOUND_SCENERY: u8 = 10;
     pub const CRATE: u8 = 11;
 }
@@ -482,6 +512,34 @@ pub mod placement {
     /// device and machine flags.
     pub const POWER_GROUP: usize = 0x34;
     pub const POSITION_GROUP: usize = 0x36;
+    /// The device flags (`u32`): bit 0 initially open, 1 initially off, 2
+    /// change only once, 3 position reversed, 4 not usable from any side
+    /// (Halo 3's names; the same bits, and the same meaning, in Halo 2's
+    /// placement: the device placement `0x1076e0` reads them).
+    pub const DEVICE_FLAGS: usize = 0x38;
+    /// A machine's flags (bits 0 to 5, in Halo 3's order) or a control's
+    /// (bit 0 usable from both sides), `u32`.
+    pub const OWN_FLAGS: usize = 0x3c;
+}
+
+/// Halo 3 machine placement flags hold bits 0 to 5 (does not operate
+/// automatically, one sided, never appears locked, opened by melee, one sided
+/// for player, does not close automatically); Halo 2's `+0x3c` has the same
+/// six, in the same order (the machine placement `0x115020` maps them to the
+/// machine word). Bit 6 (ignores player) is Halo 3's alone.
+pub const MACHINE_OWN_MASK: u32 = 0x3f;
+/// A control's flags: bit 0 usable from both sides, in both games.
+pub const CONTROL_OWN_MASK: u32 = 1;
+/// The device flags both games' placements share: bits 0 to 4.
+pub const DEVICE_FLAGS_MASK: u32 = 0x1f;
+
+/// One device group of the Halo 3 scenario (`scnr.txt` `device_groups`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DeviceGroup {
+    pub name: String,
+    pub initial_value: f32,
+    /// Bit 0: can change only once.
+    pub flags: u32,
 }
 
 /// One object block in the making: its palette (the converted objects'
@@ -522,7 +580,7 @@ pub fn object_placement(p: &Placement, slot: u16, unique: u32, ty: u8, len: usiz
         .put_u16(placement::WORD_32, u16::MAX);
     b.bytes[placement::TYPE] = ty;
     b.bytes[placement::SOURCE] = 1;
-    if len >= MACHINE_PLACEMENT && ty == object_type::MACHINE {
+    if ty == object_type::MACHINE || ty == object_type::CONTROL {
         b.put_u16(placement::POWER_GROUP, u16::MAX).put_u16(placement::POSITION_GROUP, u16::MAX);
     }
     b
@@ -573,15 +631,74 @@ pub fn sound_placement(p: &Placement, slot: u16, unique: u32, distance: [f32; 2]
     (b, lost)
 }
 
-/// What a written object placement loses, each named.
-fn object_losses(p: &Placement) -> Vec<String> {
-    let mut out = Vec::new();
-    if p.groups.iter().any(|&g| g >= 0) {
-        out.push(format!(
-            "device groups (power {}, position {}): not converted; the device is static",
+/// A device placement's group indices as Halo 2 holds them: the index when
+/// the scenario has that group, else -1 (none), and whether one was lost.
+fn device_groups_of(p: &Placement, count: usize) -> ([i16; 2], bool) {
+    let mut lost = false;
+    let g = p.groups.map(|g| {
+        if g < 0 {
+            -1
+        } else if (g as usize) < count {
+            g
+        } else {
+            lost = true;
+            -1
+        }
+    });
+    (g, lost)
+}
+
+/// Writes a device placement's fields into `b` (a machine's or control's,
+/// head from [`object_placement`]): the power and position groups, the
+/// device flags and the machine's or control's flags. Returns what it lost,
+/// named. Every bit written means the same in Halo 2
+/// ([`placement::DEVICE_FLAGS`]); bit 6 of a machine's flags (ignores
+/// player) has no Halo 2 bit and is dropped.
+fn device_fields(b: &mut Block, p: &Placement, groups: usize, control: bool) -> Vec<String> {
+    let mut lost = Vec::new();
+    let (g, bad) = device_groups_of(p, groups);
+    if bad {
+        lost.push(format!(
+            "device groups (power {}, position {}): a group the scenario does not hold; none",
             p.groups[0], p.groups[1]
         ));
     }
+    b.put_u16(placement::POWER_GROUP, g[0] as u16).put_u16(placement::POSITION_GROUP, g[1] as u16);
+    b.put_u32(placement::DEVICE_FLAGS, p.device_flags & DEVICE_FLAGS_MASK);
+    let mask = if control { CONTROL_OWN_MASK } else { MACHINE_OWN_MASK };
+    b.put_u32(placement::OWN_FLAGS, p.own_flags & mask);
+    if p.device_flags & !DEVICE_FLAGS_MASK != 0 {
+        lost.push(format!("device_flags {:#x}: only bits 0 to 4 are written", p.device_flags));
+    }
+    if p.own_flags & !mask != 0 {
+        lost.push(format!(
+            "{} {:#x}: only the bits Halo 2 has are written (ignores player is Halo 3's alone)",
+            if control { "control_flags" } else { "machine_flags" },
+            p.own_flags
+        ));
+    }
+    lost
+}
+
+/// The Halo 2 device groups, written over a scenario root's `+0xa0`.
+fn device_group_blocks(groups: &[DeviceGroup]) -> Vec<Block> {
+    groups
+        .iter()
+        .map(|g| {
+            let mut b = Block::zeroed(DEVICE_GROUP);
+            // 31 bytes of name and the NUL.
+            for (d, s) in b.bytes[..0x1f].iter_mut().zip(g.name.bytes()) {
+                *d = s;
+            }
+            b.put_f32(0x20, g.initial_value).put_u32(0x24, g.flags & 1);
+            b
+        })
+        .collect()
+}
+
+/// What a written object placement loses, each named.
+fn object_losses(p: &Placement) -> Vec<String> {
+    let mut out = Vec::new();
     if p.flags & !1 != 0 {
         out.push(format!("placement_flags {:#x}: only bit 0 (not placed automatically) is written", p.flags));
     }
@@ -721,6 +838,11 @@ pub struct Report {
     /// palette's size.
     pub machines: usize,
     pub machine_palette: usize,
+    /// Control placements written (`+0xb8`), their palette's size, and the
+    /// device groups written (`+0xa0`).
+    pub controls: usize,
+    pub control_palette: usize,
+    pub device_groups: usize,
     /// Crate placements written (`+0x328`), and their palette's size.
     pub crates: usize,
     pub crate_palette: usize,
@@ -1210,6 +1332,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     let mut items: Vec<Block> = Vec::new();
     let mut scenery = Placed::default();
     let mut machines = Placed::default();
+    let mut controls = Placed::default();
     let mut crates = Placed::default();
     let mut sounds = Placed::default();
 
@@ -1231,6 +1354,7 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
             };
             let unique = (scenery.placements.len()
                 + machines.placements.len()
+                + controls.placements.len()
                 + crates.placements.len()
                 + sounds.placements.len()) as u32;
             let slot = sounds.slot(refs.id(&to));
@@ -1252,12 +1376,20 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
             };
             let unique = (scenery.placements.len()
                 + machines.placements.len()
+                + controls.placements.len()
                 + crates.placements.len()
                 + sounds.placements.len()) as u32;
             // The block is the converted object's group: a crate with no
-            // shape to collide with is scenery
-            // ([`crate::objects::halo2_group`]).
+            // shape to collide with is scenery ([`crate::objects::halo2_group`]).
+            // A control is placed on its `ctrl` tag, written beside the
+            // machine stand-in the object step returns.
+            let to = if p.block == "controls" && &to.group.0 == b"mach" {
+                TagKey::new(FourCC(*b"ctrl"), to.path.clone())
+            } else {
+                to
+            };
             let (placed, ty, len) = match &to.group.0 {
+                b"ctrl" => (&mut controls, object_type::CONTROL, CONTROL_PLACEMENT),
                 b"scen" => (&mut scenery, object_type::SCENERY, SCENERY_PLACEMENT),
                 b"bloc" => (&mut crates, object_type::CRATE, CRATE_PLACEMENT),
                 b"mach" => (&mut machines, object_type::MACHINE, MACHINE_PLACEMENT),
@@ -1267,8 +1399,15 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
                 }
             };
             let slot = placed.slot(refs.id(&to));
-            placed.placements.push(object_placement(p, slot, unique, ty, len));
-            for why in object_losses(p) {
+            let mut b = object_placement(p, slot, unique, ty, len);
+            let device = ty == object_type::MACHINE || ty == object_type::CONTROL;
+            let lost = if device {
+                device_fields(&mut b, p, src.device_groups.len(), ty == object_type::CONTROL)
+            } else {
+                Vec::new()
+            };
+            placed.placements.push(b);
+            for why in object_losses(p).into_iter().chain(lost) {
                 misses.add(key.clone(), why, false);
             }
             continue;
@@ -1405,6 +1544,9 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
     report.scenery_palette = scenery.palette.len();
     report.machines = machines.placements.len();
     report.machine_palette = machines.palette.len();
+    report.controls = controls.placements.len();
+    report.control_palette = controls.palette.len();
+    report.device_groups = src.device_groups.len();
     report.crates = crates.placements.len();
     report.crate_palette = crates.palette.len();
     report.sound_scenery = sounds.placements.len();
@@ -1431,6 +1573,18 @@ pub fn convert(src: &Source, level: &Level<'_>) -> Result<Converted> {
         put_block(&mut root, pal.offset, pal.stride as usize, palette);
         put_block(&mut root, l.offset, l.stride as usize, placed.placements);
     }
+    let palette = controls
+        .palette
+        .iter()
+        .map(|id| {
+            let mut e = Block::zeroed(CONTROL_PALETTE_STRIDE);
+            e.tag_ref(0, *id);
+            e
+        })
+        .collect();
+    put_block(&mut root, CONTROL_PALETTE, CONTROL_PALETTE_STRIDE, palette);
+    put_block(&mut root, CONTROLS, CONTROL_PLACEMENT, controls.placements);
+    put_block(&mut root, DEVICE_GROUPS, DEVICE_GROUP, device_group_blocks(&src.device_groups));
     for (kind, list) in [
         (BlockKind::StartingLocations, starts),
         (BlockKind::NetgameFlags, flags),

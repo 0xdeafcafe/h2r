@@ -12,7 +12,7 @@
 //! `fsubs`.
 #![allow(clippy::disallowed_methods, reason = "the XEX fuses; decision 4a")]
 
-use sim_objects::steps::Motion;
+use sim_objects::steps::{GroundCarry, Motion};
 use sim_tags::generated::Bipd;
 
 /// One tick, seconds (the sim runs at 30 Hz).
@@ -118,7 +118,11 @@ pub fn full_speed(multiplier: f32, ramp: f32, traits: f32) -> f32 {
 /// multiply): a player's biped takes `(1 − stun × penalty) × full_speed`,
 /// any other 1.
 pub fn speed_scale(m: &Motion) -> f32 {
-    if m.player { (-m.stun).mul_add(m.stun_penalty, 1.0) * m.full_speed } else { 1.0 }
+    if m.player {
+        (-m.stun).mul_add(m.stun_penalty, 1.0) * full_speed(m.full_speed_multiplier, m.full_speed_ramp, m.full_speed)
+    } else {
+        1.0
+    }
 }
 
 /// The slope scale of a direction whose vertical part is `z`
@@ -235,8 +239,22 @@ pub fn crouch_step(n: &Numbers, c: f32, held: bool) -> f32 {
     if held { step.min(1.0 - c) } else { -step.min(c) }
 }
 
-/// What the tick leaves unported.
-pub const MOVING_GROUND: &str = "the ground moves; the Halo 3 velocity cap on moving ground (0x820e83c0) is not ported";
+/// The slack the cap's limit carries (`0x82022dc0`, `0.5`).
+pub const CARRY_SLACK: f32 = 0.5;
+
+/// The ground carry cap (`0x820e81e4`..`0x820e8340`, with `0x820e83c0`):
+/// the velocity less the move's offset (`moved_to - origin`) is capped to
+/// `|origin + (anchor - anchor_last)| + 0.5`, and the offset added back.
+/// The length is `y²`, then fused z, then fused x (`0x820e82b0..0x820e82d4`),
+/// not the normaliser's order; the cap itself is [`crate::dash::cap_speed`].
+pub fn carry_cap(v: Vec3, c: &GroundCarry) -> Vec3 {
+    let moved = [0, 1, 2].map(|i| c.moved_to[i] - c.origin[i]);
+    let reach = [0, 1, 2].map(|i| c.origin[i] + (c.anchor[i] - c.anchor_last[i]));
+    let squared = reach[0].mul_add(reach[0], reach[2].mul_add(reach[2], reach[1] * reach[1]));
+    let mut rel = [0, 1, 2].map(|i| v[i] - moved[i]);
+    crate::dash::cap_speed(&mut rel, squared.sqrt() + CARRY_SLACK);
+    [0, 1, 2].map(|i| rel[i] + moved[i])
+}
 
 /// One tick of the ground mode on `m`: the crouch step, then the solve.
 /// The motion has a ground contact with the unit `normal` (the caller
@@ -244,12 +262,21 @@ pub const MOVING_GROUND: &str = "the ground moves; the Halo 3 velocity cap on mo
 /// pivot animations and turns a biped that turns without animating, and
 /// the facing is Halo 2's (docs/games/h3/bipeds.md, "What stays Halo
 /// 2's").
+///
+/// On moving ground the solve runs on the velocity relative to the ground
+/// (the acceleration limit and the adhesion push act against what the biped
+/// does on it) and the ground's velocity is added back, so a biped stood
+/// still on a vehicle's roof is carried with it; the carry cap ([`carry_cap`])
+/// follows when the host filled `ground_carry`.
 pub fn tick(n: &Numbers, m: &mut Motion, normal: Vec3) -> Result<(), &'static str> {
-    if m.ground_velocity != [0.0; 3] {
-        return Err(MOVING_GROUND);
-    }
-    let v = solve(n, m, animation_velocity(m), speed_scale(m), normal)?;
+    let g = m.ground_velocity;
+    let on_ground = Motion { velocity: [0, 1, 2].map(|i| m.velocity[i] - g[i]), ..*m };
+    let v = solve(n, &on_ground, animation_velocity(m), speed_scale(m), normal)?;
+    let v = [0, 1, 2].map(|i| v[i] + g[i]);
     m.crouch += crouch_step(n, m.crouch, m.crouch_held);
-    m.velocity = v;
+    m.velocity = match &m.ground_carry {
+        Some(c) => carry_cap(v, c),
+        None => v,
+    };
     Ok(())
 }

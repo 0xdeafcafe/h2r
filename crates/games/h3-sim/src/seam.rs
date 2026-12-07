@@ -8,6 +8,7 @@ use std::sync::Arc;
 use crate::damage::Halo3Damage;
 
 use sim_objects::damage_steps::{self, DamageSteps};
+use sim_objects::detach_rules::{self, Ammo, Detach, DetachRule};
 use sim_objects::grenade_steps::{self, GrenadeSteps};
 use sim_objects::vehicle_behaviour::{self, Motion, Tick, VehicleBehaviour, VehicleBehaviours};
 use sim_objects::weapon_steps::{self, WeaponSteps};
@@ -89,6 +90,28 @@ impl VehicleBehaviour for Halo3Vehicle {
     }
 }
 
+/// Halo 3's turret detach: a placed machine-gun turret or plasma cannon is
+/// torn off by a held action and carried as its weapon ([`crate::detach`]).
+pub struct Halo3Detach;
+
+impl DetachRule for Halo3Detach {
+    fn model(&self) -> MovementModel {
+        MovementModel::Halo3
+    }
+
+    fn claims(&self, format: TagFormat) -> bool {
+        crate::lookup::has_data(format)
+    }
+
+    fn hold_ticks(&self) -> u16 {
+        crate::detach::HOLD_TICKS
+    }
+
+    fn detach(&self, vehicle: &str, ammo: Ammo) -> Option<Detach> {
+        crate::detach::detach(vehicle, ammo)
+    }
+}
+
 /// Registers Halo 3's movement, damage, weapons and vehicle behaviours in the process's
 /// registries ([`sim_objects::steps::register`],
 /// [`sim_objects::damage_steps::register`],
@@ -107,8 +130,15 @@ pub fn register() {
     damage_steps::register(Arc::new(Halo3Damage));
     weapon_steps::register(Arc::new(crate::weapon::Halo3Weapon));
     grenade_steps::register(Arc::new(crate::grenade::Halo3Grenade));
+    sim_objects::projectile_steps::register(Arc::new(crate::projectile::Halo3Projectile));
     sim_objects::machine_rules::register(crate::machine::rules());
     vehicle_behaviour::register(Arc::new(Halo3Vehicle));
+    detach_rules::register(Arc::new(Halo3Detach));
+}
+
+/// Registers Halo 3's turret detach in a registry the host holds.
+pub fn register_detach_in(rules: &mut detach_rules::DetachRules) {
+    rules.register(Arc::new(Halo3Detach));
 }
 
 /// Registers Halo 3's movement in a registry the host holds.
