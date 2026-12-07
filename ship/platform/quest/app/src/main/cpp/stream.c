@@ -48,11 +48,7 @@ static volatile bool g_connected;
 
 // the newest immersive sample, overwritten in place (never queued)
 static struct pose_slot g_slot;
-static bool g_panel_valid; // the newest 204's x-h2-panel, under g_queue_lock
-static float g_panel[12];
-static uint64_t g_panel_at_ms; // when the newest accepted answer came, 0 for none
-static bool g_answered;        // the newest answer was accepted
-static uint16_t g_rumble[2]; // the newest 204's x-h2-rumble, under g_queue_lock
+static struct answer_state g_answer; // the newest answers' panel and rumble, under g_queue_lock
 
 // the pose queue: many producers (the render thread), one consumer
 static struct motion g_queue[POSE_QUEUE];
@@ -596,12 +592,8 @@ static void *pose_loop(void *unused) {
                         fd = -1;
                     }
                     pthread_mutex_lock(&g_queue_lock);
-                    g_rumble[0] = accepted ? response.rumble[0] : 0;
-                    g_rumble[1] = accepted ? response.rumble[1] : 0;
-                    g_panel_valid = accepted && response.panel_valid;
-                    if (g_panel_valid) memcpy(g_panel, response.panel, sizeof g_panel);
-                    g_answered = accepted;
-                    g_panel_at_ms = accepted ? view_now_ms() : 0;
+                    answer_apply(&g_answer, accepted, imm_got, response.panel_valid,
+                                 response.panel, response.rumble, view_now_ms());
                     pthread_mutex_unlock(&g_queue_lock);
                     sent = accepted; // rejected requests keep their edges for retry
                 } else {
@@ -675,10 +667,7 @@ int stream_start(void) {
     // What the last run's answers said is not this run's: a panel, a
     // rumble or an "answered" left over would show the old menu (the 2D
     // screen) on a return to the app.
-    g_panel_valid = false;
-    g_answered = false;
-    g_panel_at_ms = 0;
-    g_rumble[0] = g_rumble[1] = 0;
+    memset(&g_answer, 0, sizeof g_answer);
     pthread_mutex_unlock(&g_queue_lock);
     g_running = true;
     if (pthread_create(&g_thread, NULL, eyes_loop, NULL) == 0)
@@ -698,10 +687,7 @@ void stream_stop(void) {
     // zero handle aborts the process.
     g_running = false;
     pthread_mutex_lock(&g_queue_lock);
-    g_panel_valid = false;
-    g_answered = false;
-    g_panel_at_ms = 0;
-    g_rumble[0] = g_rumble[1] = 0;
+    memset(&g_answer, 0, sizeof g_answer);
     pthread_mutex_unlock(&g_queue_lock);
     if (g_thread_created) {
         pthread_join(g_thread, NULL);
@@ -738,22 +724,22 @@ void stream_send_immersive(const struct h2_immersive *s) {
 
 void stream_rumble(uint16_t out[2]) {
     pthread_mutex_lock(&g_queue_lock);
-    out[0] = g_rumble[0];
-    out[1] = g_rumble[1];
+    out[0] = g_answer.rumble[0];
+    out[1] = g_answer.rumble[1];
     pthread_mutex_unlock(&g_queue_lock);
 }
 
 bool stream_answered(void) {
     pthread_mutex_lock(&g_queue_lock);
-    bool answered = g_answered;
+    bool answered = g_answer.answered;
     pthread_mutex_unlock(&g_queue_lock);
     return answered;
 }
 
 bool stream_panel(float out[12]) {
     pthread_mutex_lock(&g_queue_lock);
-    bool valid = g_panel_valid && view_panel_fresh(view_now_ms(), g_panel_at_ms);
-    if (valid) memcpy(out, g_panel, sizeof g_panel);
+    bool valid = g_answer.panel_valid && view_panel_fresh(view_now_ms(), g_answer.panel_at_ms);
+    if (valid) memcpy(out, g_answer.panel, sizeof g_answer.panel);
     pthread_mutex_unlock(&g_queue_lock);
     return valid;
 }

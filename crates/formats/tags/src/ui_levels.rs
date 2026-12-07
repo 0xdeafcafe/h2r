@@ -63,8 +63,9 @@ pub const NAME_UNITS: usize = 32;
 pub const DESC_UNITS: usize = 128;
 pub const PATH_LEN: usize = 0x100;
 
-/// More would not be a level list.
-pub const MAX_LEVELS: u32 = 256;
+/// More would not be a level list (the multiplayer list's ceiling,
+/// `content::map_list::MAX_SLOTS`, is the larger of the two).
+pub const MAX_LEVELS: u32 = 512;
 const MAX_LEVEL_DATA: u32 = 16;
 
 /// One slot of the multiplayer list.

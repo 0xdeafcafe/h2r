@@ -827,6 +827,8 @@ fn run_configured(
         content_set,
         workspace::KitInputs {
             cards,
+            // The multiplayer list grown for the offers installed above.
+            map_slots: new_maps::list_slots(),
             icons: font_icons,
             weapon_glyphs: [
                 h1_tags::weapons::Set::read(&content::store::h1_weapon_glyphs(&opts.data_root))

@@ -79,7 +79,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, crumbs: &[Crumb], edge: f32) {
                     let p = frame::peek(&link.address, ix, &link.scope, package.as_deref(), here.as_deref());
                     let peek = frame::peek_text(&p);
                     let peek = if name == full { peek } else { format!("{full} \u{b7} {peek}") };
-                    ui.set_item_tooltip(controls::tooltip(&format!("{peek}\nRight-click for Close, or middle-click to close")));
+                    ui.set_item_tooltip(controls::tooltip(&format!("{peek} (middle-click or right-click to close)")));
                 }
                 // Closing a link drops it and the links hopped to from it.
                 let mut close = ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle);

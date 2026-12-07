@@ -37,6 +37,13 @@ picture's record, whether the newest pose answer was accepted
 | flat, the game has answered a pose of this run or named a panel | the flat screen, at the panel when the answer names one |
 | flat, no answer yet, within 2 s of the session starting | nothing: the game's own frame from before it had the head again is not shown |
 
+The panel and the rumble are read only from the answer to an immersive sample
+(`answer_apply`, `view.h`): the game puts `x-h2-panel` and `x-h2-rumble` on
+those answers alone, so the answer to a POST with no sample between two samples
+leaves them as they were. A refused answer clears them. The laser's ray against
+the panel is `xm_panel_ray` (`xrmath.c`), tested on the fixture the game's
+`Panel::hit` is tested on.
+
 The session lifecycle is the OpenXR one (`xr_run`): STOPPING ends the session
 and the loop keeps running; the next READY begins it again with the view
 state, the screen position and the pointers reset; only EXITING or a lost

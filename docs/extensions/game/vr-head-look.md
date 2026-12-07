@@ -765,7 +765,17 @@ headset that comes back from being taken off shows nothing until the game has
 answered a pose of the new run, then the immersive picture, never the flat
 screen ([vr-menu-panel.md](vr-menu-panel.md#coming-back)).
 
-Tests: `immersive::tests` (the plane's disparity at 2 m, head-locked, the
+A cutscene is a theatre: the scripted camera, never the head, on the flat
+screen, and nothing the head places is added to it.
+`immersive::presentation` is the one rule for what a draw shows.
+
+| Piece | Rule |
+|---|---|
+| Switch | `immersive::note_cinematic` reads retail's cinematic byte each tick through `Theatre::step`: in on the first reading, out only after the byte has been clear for `THEATRE_HOLD_S` (0.5 s), so a script that stops one cutscene and starts the next a tick later does not cut between the screen and the immersive picture. The held value is the one `cinematic()` answers, so the draw (`latch_for_draw`), the gather's eyes (`pose_eyes`) and the panel header (`menu_panel::screen_now`) cannot disagree |
+| Draw | a flat draw (`drawn_cinematic`) is treated as the main-menu world is (`frame_graph::walk_eyes`): no HUD plane, reticle, markers, scope, pickup bracket or HUD layer in the eyes, so the retail letterbox, fades and subtitles draw as the game lays them out and nothing sits over the shot at a head-relative depth. The record is mode 0 with no HUD flag |
+| Headset | the screen stands on the panel the game names; the last panel is kept `VIEW_PANEL_LINGER_MS` (400 ms, `view_panel_stands`) after the answers stop naming one, so flat frames still in flight when the cutscene ends stay on the screen rather than jumping to the headset's own screen place |
+
+Tests: `immersive::tests` (the theatre's hold, the presentation rule, a noted byte held, the plane's disparity at 2 m, head-locked, the
 canvas fit, reticle convergence at a hit distance and none at infinity,
 the reticle shift, the scope zooms inside its ring only, the ring's
 texels and box, the lens (18 degrees across) following the hand's ray in each

@@ -109,9 +109,11 @@ the guest header's size, so the larger texture covers the same rectangle.
   with a retail id from the disc's own list or another new map, the next
   free id up is taken, wrapping in the range; choices are made in `MapId`
   order, so they don't depend on directory order. 1.0 compares ids for
-  equality only (map-pack.md 8.3). The 50 slots include 12 on disc, so
-  38 are free before extra content and 29 after the nine-map Map Pack.
-  Content beyond the budget is reported in the Mods category. Editing
+  equality only (map-pack.md 8.3). Retail's 50 slots hold 12 on disc, so
+  38 are free before extra content and 29 after the nine-map Map Pack. The
+  list is grown for the offers, up to 512 slots
+  ([the slot list](../../extensions/game/map-select.md#the-slot-list)).
+  Content beyond that is reported in the Mods category. Editing
   map bytes typically changes its list ID and offer. Display changes
   keep both.
 - **Offer IDs**: Halo 2's title ID in the high half, `0x8000_0000 | map id`

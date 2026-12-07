@@ -1743,7 +1743,16 @@ impl NativeWorld {
                 let texaccum = accumulation.as_ref().map(|t| (&t.view, ACCUMULATION.size));
                 let inputs = inputs_of(world);
                 match draw.encoded(&mut world.gpu, &on, (color_format, depth_format), lighting, &inputs, texaccum) {
-                    Ok(encoded) => (encoded.commands)(encoder),
+                    Ok(drawn) => {
+                        // A material that cannot draw leaves out its own
+                        // parts: named, with how many, in `view.stats`.
+                        let mut refused = world.refused.lock().unwrap_or_else(|e| e.into_inner());
+                        for (material, why, parts) in &drawn.dropped {
+                            refused.insert(format!("layer 3: material {material} draws nothing ({why})"), *parts);
+                        }
+                        drop(refused);
+                        (drawn.encoded.commands)(encoder);
+                    }
                     Err(why) => {
                         *world.refused.lock().unwrap_or_else(|e| e.into_inner())
                             .entry(format!("layer 3: the game's world draws nothing ({why})")).or_default() += 1;

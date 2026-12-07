@@ -146,8 +146,8 @@ pub(in crate::lighting) fn run(mut args: impl Iterator<Item = String>) -> Result
         (
             "BVH".to_string(),
             format!(
-                "{} nodes, {:.1} MB of buffers, built and flattened in {:.2} s",
-                grouped(scene.nodes.len()),
+                "{} wide nodes, {:.1} MB of buffers, built and flattened in {:.2} s",
+                grouped(scene.wide.len()),
                 scene.bytes() as f64 / 1e6,
                 built.as_secs_f64()
             ),

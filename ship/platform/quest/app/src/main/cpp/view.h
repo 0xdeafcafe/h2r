@@ -18,6 +18,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <string.h>
 #include <time.h>
 
 /// Milliseconds on the monotonic clock, never 0.
@@ -61,6 +62,55 @@ static inline enum view_kind view_choose(const struct view_in *in) {
 /// from the future or from before any answer (`at_ms` 0).
 static inline bool view_panel_fresh(uint64_t now_ms, uint64_t at_ms) {
     return at_ms != 0 && now_ms >= at_ms && now_ms - at_ms <= VIEW_PANEL_FRESH_MS;
+}
+
+/// What the newest pose answers said, kept by the pose poster (stream.c).
+struct answer_state {
+    bool answered;       // the newest answer was accepted
+    bool panel_valid;    // the newest sample's answer named a panel
+    float panel[12];     // that panel (`x-h2-panel`)
+    uint64_t panel_at_ms; // when that answer came, 0 for none
+    uint16_t rumble[2];  // the newest sample's `x-h2-rumble`
+};
+
+/// Takes one answer in. The game puts the panel and the rumble on the answer
+/// to an immersive sample only; the answer to a POST with no sample carries
+/// neither, so it must not clear them: it would drop the panel for a frame
+/// (the screen falls back to the head-ahead position, the laser vanishes and
+/// the pointer's place changes) at every such POST between two samples.
+/// A rejected answer clears all.
+static inline void answer_apply(struct answer_state *st, bool accepted,
+                                bool carried_sample, bool panel_valid,
+                                const float panel[12], const uint16_t rumble[2],
+                                uint64_t now_ms) {
+    st->answered = accepted;
+    if (!accepted) {
+        st->panel_valid = false;
+        st->panel_at_ms = 0;
+        st->rumble[0] = st->rumble[1] = 0;
+        return;
+    }
+    if (!carried_sample)
+        return;
+    st->panel_valid = panel_valid;
+    if (panel_valid) memcpy(st->panel, panel, sizeof st->panel);
+    st->panel_at_ms = now_ms;
+    st->rumble[0] = rumble[0];
+    st->rumble[1] = rumble[1];
+}
+
+/// How long a flat frame keeps the panel the game last named once the answers
+/// stop naming one. The frames drawn flat just before a cutscene or menu ends
+/// are still in flight when the answer drops its panel; they stay where they
+/// were instead of jumping to the screen's own place for a few frames.
+#define VIEW_PANEL_LINGER_MS 400
+
+/// Whether a flat frame stands on a panel: a fresh one, or the last one the
+/// game named within VIEW_PANEL_LINGER_MS (`last_ms` 0: none yet).
+static inline bool view_panel_stands(bool fresh, uint64_t now_ms, uint64_t last_ms) {
+    if (fresh)
+        return true;
+    return last_ms != 0 && now_ms >= last_ms && now_ms - last_ms <= VIEW_PANEL_LINGER_MS;
 }
 
 #endif

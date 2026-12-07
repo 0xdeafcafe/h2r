@@ -44,6 +44,9 @@ pub struct Report {
     /// `crate::sandbox::StoreLevel::qualified`), built for the sandbox in
     /// force when opened (`crate::sandbox::level_paths`).
     pub levels: Vec<(String, String)>,
+    /// The length mainmenu's multiplayer list must grow to for the offers
+    /// (`map_list::grown_len`), 0 when retail's 50 hold them.
+    pub list_slots: usize,
 }
 
 impl Report {
@@ -99,6 +102,16 @@ pub fn mounted_packages() -> vfs::ContentMaps {
     MAPS.get_or_init(vfs::ContentMaps::default).clone()
 }
 
+/// The list length the last [`install_at_boot`] needs ([`Report::list_slots`]).
+static LIST_SLOTS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// How long mainmenu's multiplayer list must be for the offers installed at
+/// boot, 0 for retail's. The boot hands it to the rewrite that grows the
+/// list (`workspace::KitInputs::map_slots`) once the install has run.
+pub fn list_slots() -> usize {
+    LIST_SLOTS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// Install the offers and publish their load inputs to the VFS.
 pub fn install_at_boot(data_root: &Path, disc: &Path) -> usize {
     static INSTALL: Mutex<()> = Mutex::new(());
@@ -109,6 +122,7 @@ pub fn install_at_boot(data_root: &Path, disc: &Path) -> usize {
             for n in &r.notices {
                 logging::info!(target: "new_maps", "{n}");
             }
+            LIST_SLOTS.store(r.list_slots, std::sync::atomic::Ordering::SeqCst);
             crate::sandbox::level_paths().replace(r.levels.iter().cloned());
             if let Some(l) = r.line() {
                 eprintln!("{l}");
@@ -247,12 +261,20 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
         let mut packages: Vec<_> = library.packages().iter().map(|p| (p, None)).collect();
         packages.extend(stored.iter().map(|(p, l)| (p, Some(l))));
         if !packages.is_empty() {
-            let slots = disc.slots().context("reading mainmenu.map's map list")?;
+            let mut slots = disc.slots().context("reading mainmenu.map's map list")?;
+            let existing = existing_content(&content_root);
+            // Retail's list holds 50. The list is grown for the offers (one
+            // slot each, `map_list::grown_len`) in mainmenu as the game is
+            // handed it (`campaign_cards::map_list`, the rewrite's
+            // `KitInputs::map_slots`), so the slots counted here are the
+            // grown list's.
+            let grown = map_list::grown_len(slots.len(), packages.len() + existing.len());
+            map_list::pad_free(&mut slots, grown);
+            report.list_slots = if grown > map_list::RETAIL_SLOTS { grown } else { 0 };
             let bases: Vec<_> = slots
                 .iter()
                 .filter_map(|s| BaseEntry::from_slot(s).map(|b| (b, s.as_slice())))
                 .collect();
-            let existing = existing_content(&content_root);
             let keys: Vec<_> = packages.iter().map(|(p, _)| p.list_key).collect();
             let (ids, free) = slot_plan(&slots, &existing, &keys);
             let existing_bases: Vec<_> = existing
@@ -675,7 +697,8 @@ fn sha1(b: &[u8]) -> [u8; 20] {
 const MATG_LEVELS: usize = 0x178;
 const LEVEL_DATA_MP: usize = 0x10;
 const SLOT_BITMAP: usize = 0x8;
-const MAX_LEVELS: u32 = 256;
+/// A list longer than [`map_list::MAX_SLOTS`] is not read.
+const MAX_LEVELS: u32 = map_list::MAX_SLOTS as u32;
 
 /// The game disc (image or extracted folder), opened on first use.
 pub struct IsoDisc {

@@ -48,7 +48,9 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-pla
   file a symlinked editor points to (`~/.cargo/bin/h2-editor` into
   `target/release`) and then beside the link itself, else
   `~/.cargo/bin/h2`, else `h2` on the `PATH`, else the lab host's copy
-  (`launch::find_h2`). The editor never builds it.
+  (`launch::find_h2`). A dangling `h2` link on the way is skipped and named
+  once on stderr, in the job's first log lines and in `game.status.h2.skipped`
+  (`launch::locate_h2_from`). The editor never builds it.
 - The disc is the open image or the extracted disc containing the open
   `maps` folder or file. Otherwise Play uses `H2_DISC` or the repository's
   `disc/halo2.iso` (`launch::source_disc`, `editor_core::default_disc`).

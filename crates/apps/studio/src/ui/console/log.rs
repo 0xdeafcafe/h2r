@@ -16,6 +16,14 @@ const TIME: f32 = 44.0;
 const GLYPH_AT: f32 = 52.0;
 const TEXT_AT: f32 = 72.0;
 
+/// Put `text` on the clipboard.
+pub(crate) fn copy_text(ui: &Ui, text: &str) {
+    if let Ok(text) = CString::new(text.replace('\0', " ")) {
+        // SAFETY: the owned C string outlives the synchronous clipboard call.
+        ui.with_bound_context(|| unsafe { dear_imgui_rs::sys::igSetClipboardText(text.as_ptr()) });
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Stream {
     id: Option<u64>,
@@ -93,7 +101,7 @@ impl Stream {
         // is its tooltip.
         let head = format!("{label}  ·  {state}{elapsed}");
         let pad = 2.0 * ui.clone_style().frame_padding()[0] + ui.clone_style().item_spacing()[0];
-        let buttons: f32 = ["Stop", "Show recent output", "Copy", "Open log"]
+        let buttons: f32 = ["Stop", "Show recent output", "Copy", "Reveal in Finder", "Copy path"]
             .iter()
             .map(|word| ui.calc_text_size(word)[0] + pad)
             .sum();
@@ -128,14 +136,20 @@ impl Stream {
                 .filter_map(|row| row["text"].as_str())
                 .collect::<Vec<_>>()
                 .join("\n");
-            if let Ok(text) = CString::new(text.replace('\0', " ")) {
-                // SAFETY: the UI context is active and the call copies the C string.
-                unsafe { dear_imgui_rs::sys::igSetClipboardText(text.as_ptr()) };
-            }
+            copy_text(ui, &text);
         }
+        ui.set_item_tooltip("Copy the lines shown");
         if let Some(path) = job["log_path"].as_str() {
             ui.same_line();
-            ui.text_link_open_url("Open log", path);
+            if crate::ui::controls::ghost(ui, "Reveal in Finder", "reveal-log") {
+                app.dispatch(crate::app::Action::RevealPath(path.to_owned()));
+            }
+            ui.set_item_tooltip("Show the job's log file in the Finder");
+            ui.same_line();
+            if crate::ui::controls::ghost(ui, "Copy path", "copy-log-path") {
+                copy_text(ui, path);
+            }
+            ui.set_item_tooltip("Copy the path of the job's log file");
         }
         if let Some(why) = &self.error {
             crate::ui::states::failed(ui, "The job did not do that", why);

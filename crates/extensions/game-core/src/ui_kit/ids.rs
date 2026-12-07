@@ -119,7 +119,9 @@ pub const FAMILIES: &[Family] = &[
     Family::new("signin", TABLE + 0x0500_0000, 0x100),
     Family::new("clankers", TABLE + 0x0600_0000, 0x40),
     Family::new("ui model more", TABLE + 0x0700_0000, 0x100),
-    Family::new("map select", TABLE + 0x0800_0000, 0x40),
+    // The title, the categories' labels, two footers and a label a map
+    // (`map_select::MAX_MAPS`).
+    Family::new("map select", TABLE + 0x0800_0000, 0x400),
     Family::new("campaign picker info", TABLE + 0x0900_0000, 0x40),
     Family::new("variant page", TABLE + 0x0a00_0000, 0x100),
     // `list_class::Lines`: 0x20 ids a class, room for 64 classes (Forge's
