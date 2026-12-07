@@ -516,7 +516,7 @@ impl Session {
         } else {
             Default::default()
         };
-        self.camera = Camera::frame_play(&opening_bounds(&world, &markers), FRAME_ASPECT);
+        self.camera = Camera::frame(&frame_bounds(&world, &markers));
         let art = match &scene {
             Some(s) => format!(
                 ", {} of {} shaders textured, {} lightmap pages{}{}, {} of {} objects modelled ({} ms)",

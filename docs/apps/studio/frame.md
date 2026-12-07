@@ -167,20 +167,16 @@ as Sapien's game window does (`Session::opening_bounds`,
 | Fill | the box's side corners to 1.5 of the half-width (past the edges), its height to the half-height, whichever first | its corners to 0.92 of the picture |
 | Code | `App::fit_level_camera` | `App::frame_level_camera`, `camera::fit_bounds` |
 
-Both use `Camera::fit_view`, which bisects the distance. `Session::open_named`
-starts the camera on the opening bounds before the viewport fits to its aspect.
-The viewport tries eight directions at each pitch, from 25 to 85 degrees down in
-12-degree steps. It can back off to gain height above the surrounding cliffs,
-up to 1.5 times the distance of the first fit.
+Both are `Camera::fit_view`, which bisects the distance. The opening view tries
+eight directions at each pitch, from 25 to 85 degrees down in 12-degree steps.
+If needed it retries at 1.5 and 2 times the fitted distance, gaining height
+above the surrounding cliffs.
 
-The eye is clear when neither side of a BSP face crosses the first 60 % of the
-line to the target. For placement visibility, only the front faces of opaque
-triangles block sight, matching the viewport's face culling. The camera looks
-0.4 units above each placement and takes the first clear view with 3 in 4
-placements unobstructed in the picture.
-
-It can also bring a blocked eye inside a room (`Camera::clear_eye`). If no view
-reaches 3 in 4, it keeps the clear position with the most placements visible.
+It takes the first camera with a clear eye (the first 60 % of the line to the
+target is clear) and 3 in 4 of all placements unobstructed in the picture,
+looking 0.4 units above each placement. It can also bring a blocked eye inside
+a room (`Camera::clear_eye`). If no view reaches 3 in 4, it keeps the clear
+position with the most placements visible.
 
 The opening view fits again when the structure arrives after the placements
 and when the picture changes shape, until the camera is moved. Around the level
