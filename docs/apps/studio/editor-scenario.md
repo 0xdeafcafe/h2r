@@ -900,6 +900,9 @@ scene reads.
     dead (`.learned`), learned (a `learned` or `partial` line), training
     (an `open` or `blocked` line) or likely (the scan alone). A diamond
     round the stand marks a spot `.ghosts` keeps a run of.
+    The layer stays drawn while the level plays, over the game's picture
+    and the Spartan's own view ([editor-play.md](editor-play.md), "Walk
+    here and Launch").
 
   The bots' data loads on its own thread the first time a bot layer is
   shown for a map, or when `nav.bots` asks (`studio::app::bot_nav`). It

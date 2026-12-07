@@ -23,6 +23,10 @@ use rules::builtin::{Registry, Script};
 
 use crate::app::rules_edit;
 
+/// The built-in Superbounce script's key: its record names the script that
+/// turns the Superbounce mode on, with its HUD, readout, guide and assist.
+pub const SUPERBOUNCE: &str = "superbounce";
+
 /// What the own game starts as.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -196,7 +200,14 @@ impl Mode {
             label: s.name.clone(),
             group: "Game types",
         }));
-        out.extend(Self::scripts().into_iter().map(|s| Entry {
+        // Superbounce is a game type of ours: its own group, so Launch
+        // finds it at once (`h2 play` registers its mode, editor games too).
+        out.extend(script(SUPERBOUNCE).map(|s| Entry {
+            mode: Mode::Script(s.key.clone()),
+            label: s.name.clone(),
+            group: "Superbounce",
+        }));
+        out.extend(Self::scripts().into_iter().filter(|s| s.key != SUPERBOUNCE).map(|s| Entry {
             mode: Mode::Script(s.key.clone()),
             label: s.name.clone(),
             group: "Scripts",

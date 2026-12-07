@@ -945,24 +945,34 @@ impl agent::StandingFits for StandingFitsNow {
 
 // ---- reading the game ----
 
-/// The agent's override (`superbounce.set`): [`FOLLOW`] or [`FORCE_OFF`].
-/// There is no force-on: only a script that requires `hud.superbounce`
-/// turns the mode on.
+/// The agent's override (`superbounce.set`): [`FOLLOW`], [`FORCE_ON`] or
+/// [`FORCE_OFF`]. Force-on is for a game a tool holds (`h2 play --editor`):
+/// Studio's Walk here with Superbounce asks for it so the assist, readout
+/// and guide run on any map and game type (docs/apps/studio/editor-play.md,
+/// "Walk here and Launch"). Any other game is turned on only by a script
+/// that requires `hud.superbounce`.
 static OVERRIDE: AtomicU8 = AtomicU8::new(FOLLOW);
 const FOLLOW: u8 = 0;
+const FORCE_ON: u8 = 1;
 const FORCE_OFF: u8 = 2;
 
-/// `superbounce.set`: `Some(false)` forces the mode off, `None` follows
-/// the game again; `Some(true)` is refused. Returns the override's name.
-/// The tick picks it up at its next check (within [`RECHECK`] ticks).
+/// `superbounce.set`: `Some(false)` forces the mode off, `Some(true)` on
+/// (an editor game only, else refused), `None` follows the game again.
+/// Returns the override's name. The tick picks it up at its next check
+/// (within [`RECHECK`] ticks).
 pub fn set_override(on: Option<bool>) -> Result<&'static str, &'static str> {
+    set_override_in(on, crate::level_boot::editor())
+}
+
+fn set_override_in(on: Option<bool>, editor: bool) -> Result<&'static str, &'static str> {
     let (v, name) = match on {
-        Some(true) => {
+        Some(true) if !editor => {
             return Err(
-                "the mode turns on only from a game whose script requires hud.superbounce; \
-                 superbounce.set can only force it off",
+                "the mode turns on only from a game whose script requires hud.superbounce, \
+                 or in a game an editor holds; superbounce.set can only force it off here",
             );
         }
+        Some(true) => (FORCE_ON, "on"),
         Some(false) => (FORCE_OFF, "off"),
         None => (FOLLOW, "game"),
     };
@@ -972,8 +982,10 @@ pub fn set_override(on: Option<bool>) -> Result<&'static str, &'static str> {
 
 /// Whether the mode is on in the game running now.
 fn on_now(m: &dyn GuestMemory) -> bool {
-    if OVERRIDE.load(Ordering::Relaxed) == FORCE_OFF {
-        return false;
+    match OVERRIDE.load(Ordering::Relaxed) {
+        FORCE_OFF => return false,
+        FORCE_ON => return true,
+        _ => {}
     }
     crate::variant_ext::in_game(&crate::layout_glue::ReadGm(m)).superbounce()
 }
@@ -1856,8 +1868,10 @@ mod tests {
 
     #[test]
     fn the_agent_override_names_itself_and_can_be_undone() {
-        assert!(set_override(Some(true)).is_err(), "no force-on");
+        assert!(set_override_in(Some(true), false).is_err(), "no force-on outside an editor game");
         assert_eq!(OVERRIDE.load(Ordering::Relaxed), FOLLOW);
+        assert_eq!(set_override_in(Some(true), true), Ok("on"));
+        assert_eq!(OVERRIDE.load(Ordering::Relaxed), FORCE_ON);
         assert_eq!(set_override(Some(false)), Ok("off"));
         assert_eq!(OVERRIDE.load(Ordering::Relaxed), FORCE_OFF);
         assert_eq!(set_override(None), Ok("game"));

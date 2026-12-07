@@ -34,6 +34,8 @@ use super::game_view::GameViewUi;
 pub(super) const LINK_POPUP: &str = "##game-link-popup";
 const MODE_POPUP: &str = "Start mode";
 const LAUNCH_POPUP: &str = "Launch";
+/// The Play bar's switch for Walk here with Superbounce on.
+const SUPERBOUNCE_TOGGLE: &str = "Superbounce";
 
 /// **Launch**'s rows for `search` (by name, any case): every mode but the
 /// map's default, which is no normal game of its own.
@@ -430,6 +432,9 @@ impl PlayUi {
             "Start a round as a normal game in a game type you pick"
         });
         self.launch_picker(ui, app);
+        super::controls::same_line_with_room(ui, super::controls::switch_width(ui, SUPERBOUNCE_TOGGLE));
+        super::controls::toggle(ui, SUPERBOUNCE_TOGGLE, "walk-superbounce", &mut app.pairing.superbounce);
+        ui.set_item_tooltip("Walk here with the Superbounce assist, readout and guide on");
     }
 
     /// **Launch**'s game type dialog: the game types, scripts and Firefight

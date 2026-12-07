@@ -28,6 +28,7 @@ pub(crate) mod placements;
 pub(crate) mod picture_marks;
 pub(crate) mod playtest;
 pub(crate) mod readiness;
+mod spots_overlay;
 pub(crate) mod mesh_tool;
 pub(crate) mod sculpt;
 pub(crate) mod tools;
@@ -1214,9 +1215,16 @@ impl ViewportView {
         cinematics::overlay(ui, app, camera, rect);
         decals::overlay(ui, app, camera, rect);
         readiness::overlay(ui, app, camera, rect);
+        spots_overlay::overlay(ui, app, camera, rect);
         encounters::overlay(ui, app, camera, rect);
         game_setup::overlay(ui, app, camera, rect);
         place_tools::overlay(ui, app, camera, origin, size);
+    }
+
+    /// The Bot superbounce spots layer alone over the Spartan's view, where
+    /// the other overlays have no camera of their own to draw from.
+    pub fn picture_spots(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) {
+        spots_overlay::overlay(ui, app, camera, [origin[0], origin[1], size[0], size[1]]);
     }
 
     /// The selection's bracket and label over the game's picture, clear

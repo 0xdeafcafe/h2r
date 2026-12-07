@@ -591,8 +591,9 @@ pub struct OffSpot {
 #[serde(deny_unknown_fields)]
 pub struct SetParams {
     /// `false` forces the mode off, `null` (or absent) follows the game
-    /// again: its script. `true` is refused: only a script that requires
-    /// `hud.superbounce` turns the mode on.
+    /// again: its script. `true` forces it on in a game an editor holds
+    /// (`h2 play --editor`) and is refused elsewhere: there only a script
+    /// that requires `hud.superbounce` turns the mode on.
     #[serde(default)]
     pub on: Option<bool>,
 }
@@ -601,7 +602,7 @@ pub struct SetParams {
 /// on/off check runs every 30 ticks); `superbounce.state` says when.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Set {
-    /// The override now: `off` or `game`.
+    /// The override now: `on`, `off` or `game`.
     pub mode: String,
 }
 

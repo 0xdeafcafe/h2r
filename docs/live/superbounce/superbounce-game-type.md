@@ -56,7 +56,8 @@ feature, on a guest that applies its host's block too). The built-in
 Superbounce and Bounce Practice scripts do. The block's flag byte has no
 superbounce bit (bit 2 is reserved and reads as off), the variant's name
 turns nothing on, and no switch does. An agent can force the mode off in
-any game with `superbounce.set`; it cannot force it on
+any game with `superbounce.set`; it can force it on only in a game an
+editor holds (`h2 play --editor`: Studio's Walk here with Superbounce)
 ([agent-api.md](../../extensions/agent/agent-api-world.md#superbounce-the-superbounce-game-type)). It is
 `crates/extensions/game-superbounce/src/superbounce_mode.rs`.
 

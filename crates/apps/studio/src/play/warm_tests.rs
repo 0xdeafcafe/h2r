@@ -341,6 +341,30 @@ fn walk_here_mounts_the_game_at_rest_and_stands_the_spartan_there() {
     assert_eq!(app.pairing.view.mode(), camera::Mode::Editor);
 }
 
+/// **Walk here** with Superbounce on forces the game's Superbounce mode on
+/// (`superbounce.set {on: true}`), and Stop gives it back to the game type
+/// (`on: null`). With the switch off a walk never touches it.
+#[test]
+fn walk_here_with_superbounce_forces_the_mode_on_and_stop_gives_it_back() {
+    use crate::play::SUPERBOUNCE_SET;
+    let (_t, game, mut app, mut play, _views) = at_rest_with_views("walk-superbounce");
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
+    until(&mut play, &mut app, "the Spartan moved", |_, _| !game.calls("sim.state.set").is_empty());
+    assert!(game.calls(SUPERBOUNCE_SET).is_empty(), "the switch was off");
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "unmounted", |_, _| game.calls(SIM_MOUNT).last() == Some(&json!({"mounted": false})));
+    assert!(game.calls(SUPERBOUNCE_SET).is_empty(), "nothing forced, nothing given back");
+
+    app.pairing.superbounce = true;
+    play.request(Request::WalkHere(Some([3.0, 4.0, 5.0])));
+    until(&mut play, &mut app, "the mode forced on", |_, _| !game.calls(SUPERBOUNCE_SET).is_empty());
+    assert_eq!(game.calls(SUPERBOUNCE_SET), [json!({"on": true})]);
+    play.request(Request::Stop);
+    until(&mut play, &mut app, "the mode given back", |_, _| game.calls(SUPERBOUNCE_SET).len() == 2);
+    assert_eq!(game.calls(SUPERBOUNCE_SET)[1], json!({"on": null}));
+}
+
 /// Leaving the Spartan's view for Edit puts the editor camera in his eye
 /// with his lens on that very frame, and the flight out of his head
 /// starts there (`play::fly_out`).
