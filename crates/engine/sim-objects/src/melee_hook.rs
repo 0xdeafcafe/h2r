@@ -77,6 +77,56 @@ pub fn take_effects() -> Vec<PendingEffect> {
     with_pending(std::mem::take)
 }
 
+/// An area blow waiting to land: a blow whose damage effect has a radius (the
+/// gravity hammer's) lands its `jpt!` as Halo 2's area damage (`0xd6c80`, the
+/// call a grenade's burst makes) at the strike point, on everything in the
+/// radius but the struck unit, which takes the direct hit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PendingArea {
+    /// The damage effect (a tag datum).
+    pub damage: u32,
+    /// The damage record's owner words (`+8`, `+0xc`, `+0x10`).
+    pub owner: [u32; 3],
+    /// The object the direct hit lands on, excepted from the area.
+    pub except: u32,
+    pub position: [f32; 3],
+    pub direction: [f32; 3],
+}
+
+/// The most area blows held between two weapon updates.
+const AREAS_MAX: usize = 8;
+
+#[cfg(not(test))]
+static AREAS: std::sync::Mutex<Vec<PendingArea>> = std::sync::Mutex::new(Vec::new());
+
+fn with_areas<R>(f: impl FnOnce(&mut Vec<PendingArea>) -> R) -> R {
+    #[cfg(not(test))]
+    {
+        f(&mut AREAS.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+    #[cfg(test)]
+    {
+        thread_local!(static LOCAL: std::cell::RefCell<Vec<PendingArea>> = const { std::cell::RefCell::new(Vec::new()) });
+        LOCAL.with(|s| f(&mut s.borrow_mut()))
+    }
+}
+
+/// Queues an area blow to land at the next weapon update; the oldest goes
+/// when [`AREAS_MAX`] are waiting.
+pub fn queue_area(area: PendingArea) {
+    with_areas(|p| {
+        if p.len() >= AREAS_MAX {
+            p.remove(0);
+        }
+        p.push(area);
+    });
+}
+
+/// The queued area blows, in order, emptying the queue.
+pub fn take_areas() -> Vec<PendingArea> {
+    with_areas(std::mem::take)
+}
+
 /// The decision for `weapon` (the object handle the step is asked about;
 /// its definition is `definition`, in `format`) under the match's `model`.
 pub fn decide(
@@ -166,6 +216,18 @@ mod tests {
         queue_effect(b);
         assert_eq!(take_effects(), [a, b]);
         assert!(take_effects().is_empty());
+    }
+
+    #[test]
+    fn a_queued_area_is_taken_once_and_the_queue_keeps_the_newest() {
+        let a = PendingArea { damage: 1, owner: [0; 3], except: 9, position: [0.0; 3], direction: [0.0, 0.0, 1.0] };
+        for damage in 0..(AREAS_MAX as u32 + 2) {
+            queue_area(PendingArea { damage, ..a });
+        }
+        let taken = take_areas();
+        assert_eq!(taken.len(), AREAS_MAX);
+        assert_eq!(taken[0].damage, 2);
+        assert!(take_areas().is_empty());
     }
 
     #[test]

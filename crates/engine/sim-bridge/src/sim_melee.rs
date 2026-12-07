@@ -49,9 +49,9 @@ use guest_layout::memory::GuestMemory;
 use guest_layout::points;
 use guest_layout::unit::MODE_MELEE;
 use hooks::{Builder, Flow};
-use sim_objects::melee_hook::{self, Hook, PendingEffect};
+use sim_objects::melee_hook::{self, Hook, PendingArea, PendingEffect};
 use sim_objects::weapon_steps::{self, MeleeIn, WeaponStepHost};
-use sim_tags::generated::Weap;
+use sim_tags::generated::{Jpt, Weap};
 use sim_world::Store;
 
 /// The label of the hook.
@@ -316,6 +316,47 @@ pub(crate) fn meeting_point(m: &dyn GuestMemory, unit: u32, target: u32, effect:
     Some(PendingEffect { effect, position: [0, 1, 2].map(|i| (a[i] + b[i]) * 0.5), forward })
 }
 
+/// The unit's damage owner words, as a projectile keeps its shooter's: the
+/// object body's `+0xc4`, `+0xc8` and `+0xc2` (the words the burst's
+/// damage record copies from its projectile, `projectile_detonate`). A unit
+/// that names no owner there owns its own blow.
+const OBJECT_OWNER: [u32; 3] = [0xc4, 0xc8, 0xc2];
+
+/// The area blow for a strike of `unit` on `target` whose damage effect has
+/// the area radius `radius` (the effect's `jpt!` radius upper bound): the
+/// effect lands as an area damage at the target, the direction from the unit
+/// to it, on everything in the radius but the target. `None` for no radius
+/// (an ordinary blow) or an object not in the table.
+pub(crate) fn strike_area(m: &dyn GuestMemory, unit: u32, target: u32, damage: u32, radius: f32) -> Option<PendingArea> {
+    if !(radius > 0.0) {
+        return None;
+    }
+    let at = meeting_point(m, unit, target, damage)?;
+    let body = object_at(m, unit)?;
+    let mut owner = [
+        m.u32(body.wrapping_add(OBJECT_OWNER[0])).ok()?,
+        m.u32(body.wrapping_add(OBJECT_OWNER[1])).ok()?,
+        u32::from(m.u16(body.wrapping_add(OBJECT_OWNER[2])).ok()?),
+    ];
+    if owner[0] == u32::MAX && owner[1] == u32::MAX {
+        owner[1] = unit;
+    }
+    // The strike point is the target's own position, not the midpoint.
+    let tb = object_at(m, target)?;
+    let mut position = [0.0f32; 3];
+    for (i, c) in position.iter_mut().enumerate() {
+        *c = f32::from_bits(m.u32(tb.wrapping_add(OBJECT_POSITION + 4 * i as u32)).ok()?);
+    }
+    Some(PendingArea { damage, owner, except: target, position, direction: at.forward })
+}
+
+/// The damage effect's area radius: the upper bound of the `jpt!`'s radius
+/// range (Halo 3's hammer data is a melee `jpt!` with a radius; a Halo 2
+/// melee effect has none), `0` when the tag does not decode.
+fn radius_of(m: &dyn GuestMemory, damage: u32) -> f32 {
+    crate::tag_store::record_in::<Jpt>(m, Datum(damage)).map_or(0.0, |j| j.radius[1])
+}
+
 /// The game's tick: the game time record's word at `+8`.
 fn now(m: &dyn GuestMemory) -> Option<u32> {
     let time = m.u32(points::GAME_TIME.base).ok()?;
@@ -336,12 +377,28 @@ pub(crate) fn install(b: &mut Builder) {
         };
         let now = now(&*mem).unwrap_or(0);
         let target = c.cpu.ecx;
+        let ebp = c.cpu.ebp;
         let edit = {
             let mut guard = ledger();
             let led = guard.get_or_insert_with(Ledger::default);
             let m: &dyn GuestMemory = &*mem;
             at_target(m, led, now, (unit, kind, c.cpu.ecx), (c.cpu.ebp, response), &mut |h, s| ask(m, h, s))
         };
+        // A blow a step runs, whose damage effect has a radius (the gravity
+        // hammer's), also lands as an area damage at the target on the next
+        // weapon update (`WeaponHost::step_area_damage`).
+        let landed = match edit {
+            Edit::Blow { damage, .. } => Some(damage),
+            Edit::None => Some(ebp),
+            Edit::Cancel { .. } => None,
+        };
+        if let (Some(damage), Some(mine)) = (landed, held(&*mem, unit)) {
+            if target != u32::MAX && damage != u32::MAX && ask(&*mem, &mine, &MeleeIn::default()).is_some() {
+                if let Some(area) = strike_area(&*mem, unit, target, damage, radius_of(&*mem, damage)) {
+                    melee_hook::queue_area(area);
+                }
+            }
+        }
         match edit {
             Edit::None => {}
             Edit::Blow { damage, response } => {
@@ -432,6 +489,34 @@ mod tests {
         }
         assert_eq!(meeting_point(&m, A, B, 0x33).unwrap().forward, [0.0, 0.0, 1.0]);
         assert_eq!(meeting_point(&m, A, u32::MAX, 0x33), None);
+    }
+
+    #[test]
+    fn an_area_blow_lands_at_the_target_except_the_target() {
+        let mut m = world(0, 3);
+        for (body, p) in [(UNIT, [0.0f32, 0.0, 1.0]), (FOE, [4.0, 0.0, 1.0])] {
+            for (i, c) in p.iter().enumerate() {
+                put(&mut m, body + OBJECT_POSITION + 4 * i as u32, c.to_bits());
+            }
+        }
+        put(&mut m, UNIT + OBJECT_OWNER[0], 0x11);
+        put(&mut m, UNIT + OBJECT_OWNER[1], 0x22);
+        let a = strike_area(&m, A, B, 0x77, 3.0).unwrap();
+        assert_eq!(
+            (a.damage, a.owner, a.except, a.position, a.direction),
+            (0x77, [0x11, 0x22, 0], B, [4.0, 0.0, 1.0], [1.0, 0.0, 0.0])
+        );
+        // No radius, no area; an unknown target, none.
+        assert_eq!(strike_area(&m, A, B, 0x77, 0.0), None);
+        assert_eq!(strike_area(&m, A, u32::MAX, 0x77, 3.0), None);
+    }
+
+    #[test]
+    fn a_unit_with_no_owner_owns_its_area_blow() {
+        let mut m = world(0, 3);
+        put(&mut m, UNIT + OBJECT_OWNER[0], u32::MAX);
+        put(&mut m, UNIT + OBJECT_OWNER[1], u32::MAX);
+        assert_eq!(strike_area(&m, A, B, 1, 1.0).unwrap().owner, [u32::MAX, A, 0]);
     }
 
     #[test]
