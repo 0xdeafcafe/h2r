@@ -86,25 +86,6 @@ int pose_json(const struct h2_immersive *i, char *out, size_t cap) {
     return n;
 }
 
-int pose_json_ack(const struct h2_immersive *s, const struct eyes_ack *ack,
-                  char *out, size_t cap) {
-    if (!s) {
-        if (!ack || !ack->valid)
-            return -1;
-        int n = snprintf(out, cap, "{\"eyes_ack\":{\"ticket\":%llu,\"seq\":%llu}}",
-                         (unsigned long long)ack->ticket, (unsigned long long)ack->seq);
-        return n > 0 && (size_t)n < cap ? n : -1;
-    }
-    int n = pose_json(s, out, cap);
-    if (n < 0 || !ack || !ack->valid)
-        return n;
-    // Replace the root object's final brace; pose_json always writes it.
-    int extra = snprintf(out + n - 1, cap - (size_t)n + 1,
-                         ",\"eyes_ack\":{\"ticket\":%llu,\"seq\":%llu}}",
-                         (unsigned long long)ack->ticket, (unsigned long long)ack->seq);
-    return extra < 0 || (size_t)extra >= cap - (size_t)n + 1 ? -1 : n - 1 + extra;
-}
-
 void pose_slot_put(struct pose_slot *slot, const struct h2_immersive *s) {
     uint32_t edge = slot->carry;
     if (slot->pending)

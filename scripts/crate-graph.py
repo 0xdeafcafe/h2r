@@ -287,7 +287,7 @@ SPLIT_TOP = "registration plan agent_methods agent_route guest_calls snapshot_pr
 SPLIT_VR = ("head_eyes head_pose_server head_pose_adb head_look_glue head_audio head_testcard "
             "hand_aim_glue hand_authority hand_interact shield_hand xr_projection vr_rig vr_grip "
             "vr_capture vr_wide frame_writer aim_hit pickup_cue grunt_carry_glue render_record vr_tuning menu_panel vr_record vr_body "
-            "vr_cull_snapshot stream_perf")
+            "vr_cull_snapshot stream_perf eye_wire")
 SPLIT_RENDER = ("scene_glue relight hud_native hud_overlay modal_blur_glue movie_display_glue "
                 "loading_host flare_store lights_agent cinematic_pass vr_grip_package vr_tuning_package sky_tags sky_light_package material_look_package lightmap_state rebake_job dynamic_prep instance_draw debug_views live_cubes "
                 "agent_spawn_view agent_flycam")

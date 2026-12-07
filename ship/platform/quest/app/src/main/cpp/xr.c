@@ -1087,7 +1087,7 @@ int xr_run(void) {
             // the newest decoded frame into the texture
             float tex_matrix[16] = {
                 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            codec_update_texture(tex_matrix);
+            codec_update_texture(tex_matrix, (int64_t)frame.predictedDisplayTime);
 
             // the screen's size follows the frame's aspect
             unsigned cw = codec_width(), ch = codec_height();
