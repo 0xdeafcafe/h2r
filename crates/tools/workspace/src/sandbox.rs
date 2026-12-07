@@ -316,7 +316,19 @@ pub struct Sandbox {
     pub aliases: BTreeMap<String, String>,
     pub starting: Vec<String>,
     pub keep: Vec<String>,
+    /// A mix's weapon HUDs: each weapon (`weap`) of the `weapons` sandbox,
+    /// its precision variant included, to the `hud` sandbox's weapon of the
+    /// same role (its row, else its alias's), whose HUD reference
+    /// (`weap +0x2b0`) the build gives it ([`crate::sandbox_source`]). So
+    /// Halo 1's weapons under Halo 2's HUD draw the Halo 2 counterpart's
+    /// panel, not Halo 1's over Halo 2's grenades. Empty for one sandbox,
+    /// and for a mix whose two axes are one sandbox.
+    pub weapon_huds: BTreeMap<TagKey, TagKey>,
 }
+
+/// `weap +0x2b0`: the weapon's HUD reference (`tag-defs-data/defs/item.txt`,
+/// `hud`).
+pub const WEAPON_HUD: usize = 0x2b0;
 
 fn path_of(raw: &str) -> String {
     raw.to_ascii_lowercase()
@@ -516,6 +528,7 @@ impl Sandbox {
             aliases: doc.aliases,
             starting: doc.starting,
             keep: doc.keep,
+            weapon_huds: BTreeMap::new(),
         })
     }
 
@@ -819,6 +832,38 @@ fn axis_of(name: &str) -> &'static str {
     }
 }
 
+/// [`Sandbox::weapon_huds`] of a mix whose composed `roles` take their
+/// weapons from `weapons` and whose HUD is `hud`'s. A role `hud` has no tag
+/// for (no row, or `none`) leaves its weapon's own HUD.
+fn weapon_huds(
+    roles: &IndexMap<String, Row>,
+    weapons: &Sandbox,
+    hud: &Sandbox,
+) -> BTreeMap<TagKey, TagKey> {
+    let mut out = BTreeMap::new();
+    if weapons.id == hud.id {
+        return out;
+    }
+    let weap = FourCC(*b"weap");
+    for (name, row) in roles {
+        if !name.starts_with("weapon.") {
+            continue;
+        }
+        let (Row::Tag(w), Some(Row::Tag(h))) = (row, hud.role_row(name)) else {
+            continue;
+        };
+        if w.key.group != weap || h.key.group != weap {
+            continue;
+        }
+        for k in std::iter::once(&w.key).chain(&w.precision) {
+            if *k != h.key {
+                out.entry(k.clone()).or_insert_with(|| h.key.clone());
+            }
+        }
+    }
+    out
+}
+
 impl Resolved {
     /// The sandbox `id` names: one of the set, or a mix added by
     /// [`Self::add_mix`].
@@ -885,6 +930,7 @@ impl Resolved {
                 }
             }
         }
+        let weapon_huds = weapon_huds(&roles, weapons, hud);
         let id = mix.id();
         Ok(Sandbox {
             file: id.clone(),
@@ -916,6 +962,7 @@ impl Resolved {
             aliases,
             starting,
             keep,
+            weapon_huds,
         })
     }
 
