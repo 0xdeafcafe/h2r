@@ -358,6 +358,12 @@ pub struct H1Particle {
     pub blend: u16,
     /// `+0x38` lifespan bounds, seconds.
     pub lifespan: [f32; 2],
+    /// `+0x80` animation rate bounds, sprites a second (see "Particle
+    /// life").
+    pub animation_rate: [f32; 2],
+    /// `+0xac` orientation: 0 screen facing, 1 parallel to direction, 2
+    /// perpendicular to direction (see "Particle orientation").
+    pub orientation: u16,
 }
 
 impl H1Particle {
@@ -373,6 +379,8 @@ impl H1Particle {
             sequences: [h(0x98), h(0x9a), h(0x9c), h(0x9e)],
             blend: h(0xda),
             lifespan: [f(0x38), f(0x3c)],
+            animation_rate: [f(0x80), f(0x84)],
+            orientation: h(0xac),
         })
     }
 
@@ -434,7 +442,7 @@ pub fn particle(
     collision_effect: Option<(FourCC, TagId)>,
     death_effect: Option<(FourCC, TagId)>,
 ) -> Result<Block> {
-    particle_with_mask(p, shader, bitmap, None, 0, collision_effect, death_effect)
+    particle_with_mask(p, shader, bitmap, None, p.orientation, collision_effect, death_effect)
 }
 
 pub(crate) fn particle_with_mask(
@@ -521,18 +529,35 @@ pub(crate) fn particle_with_mask(
 //   `30 x d`, the event's duration floored at one tick (`1/30`, retail's
 //   most common duration; an event with converted particles and a shorter
 //   duration is given one tick).
-// - `+0x18` lifespan: the particle's (`part +0x38` bounds).
+// - `+0x18` lifespan: the particle's life ([`particle_life`]: `part +0x38`
+//   bounds, cut to its sprite animation), see "Particle life" below.
 // - `+0x28` initial speed: Halo 1's velocity bounds (`+0x84`), world units
-//   per second in both.
+//   per second in both (`0x00111950`); [`AXIS_SPEED`] for a particle that is
+//   not screen facing and has none, see "Particle orientation" below.
 // - `+0x78` shape 0, its cone (`+0x8c`, degrees) Halo 1's velocity cone
 //   (`+0x8c`, radians).
 // - `+0x48` size: Halo 1's radius (`+0xa0` bounds), see "Particle size"
 //   below.
+// - `+0x9c` translational offset and `+0xa8` relative direction: Halo 1's
+//   `+0x14` offset and `+0xc` relative direction, see "Direction and
+//   offset" below.
 // - `+0x58` tint and `+0x68` alpha: Halo 1's tint bounds (`+0xb0`, `+0xc0`,
 //   alpha then RGB) as a packed colour and a scalar.
 //
 // Bounds become their midpoint. The constant property encoding is built
 // directly. Optional system flags and distance controls keep the defaults.
+//
+// **Direction and offset.** Halo 1 makes an effect particle at its
+// location turned by the location's matrix, plus `+0x14` offset in that
+// frame (`0x0011250e..0x001125c5`), moving along `+0x20`, the unit vector
+// of the relative direction `+0xc` (yaw, pitch, radians), spread over the
+// cone and turned the same way (`0x00111950`, `0x001125d2..0x0011262a`).
+// Halo 2's emitter moves its frame by `+0x9c` and turns it by
+// `euler(+0xa8, +0xac, 0)` (`sim_effects::particle::emitter`), whose
+// forward axis is `(cos yaw cos pitch, sin yaw cos pitch, sin pitch)`.
+// V: every one of Gephyrophobia's 2,102 effect particles stores that
+// vector at `+0x20` for its `+0xc` angles; 532 have a direction other
+// than straight ahead, 196 an offset. So both are written as they are.
 //
 // **Particle size.** Both games size a sprite by its longest side, in
 // different units (E, Halo 1 XBE; docs/games/h1/objects/rebuild-effects.md
@@ -567,6 +592,45 @@ pub(crate) fn particle_with_mask(
 // on `flares weapon lens`, a 2D bitmap of one empty sequence, sequence 3).
 // Halo 2 draws a bitmap without sprites as one whole-image quad, so the
 // converter leaves such particles out.
+//
+// **Particle life.** A `part` dies at its lifespan or when its sprite
+// sequences have played, whichever is first ([`particle_life`]; E, Halo 1
+// XBE):
+//
+// - A new particle's frame is -1 (`0x0010eca0`), or a random frame with
+//   flag bit 2 (`0x0010ec5d`). Each step advances it one sprite a period
+//   (`0x0010e6b0`): the period is 1 over the animation rate (`+0x80`
+//   bounds, `0x0010eaba`; a rate of 0 never advances), or one sprite a
+//   tick with flag bit 3 (`0x0010e6ef`). The first step takes the frame
+//   from -1 to 0 at once.
+// - Past a sequence's last sprite (`0x0010e688`) the particle takes its
+//   next phase (`0x0010e0a0`): initial (`+0x9a` sequences from `+0x98`),
+//   looping (`+0x9c`, while its age is under its lifespan), final
+//   (`+0x9e`). With none left it is deleted (`0x0010e22b`).
+// - The step deletes it at its lifespan unless it has final sequences
+//   (`0x0010e82f`).
+//
+// So a particle with no looping or final sequences lives its initial
+// sequence's sprites over the rate (half that plus half a sprite with a
+// random first frame), at most its lifespan. V: `plasma electric bolts`
+// (the plasma grenade's `detonation start`, 60 over its 2 seconds) has one
+// 98 by 32 sprite at 30 a second and a lifespan of 1: Halo 1 shows each
+// bolt one tick, 0.27 units at its fastest (8 a second). Written with the
+// lifespan, each rose 5 units (the speed bounds' midpoint for a second).
+//
+// **Particle orientation.** Halo 1's sprite draw (`0x00059550`) lays the
+// quad by `part +0xac` (`0x0005a33c`, `0x00059260`): 0 on the view, 1 its
+// sprite's width along the particle's direction and its height across it
+// facing the eye, 2 across the direction. Halo 2's `prt3 +4` classes 0 to 2
+// are the same three (native-particles.md, "Orientations"), so the
+// converter writes it as is. V: 879 of the particles in Gephyrophobia's
+// effects are 1, among them `plasma electric bolts`, whose 98 by 32 bolt drew across
+// the screen, not along its flight. Halo 1's direction is the particle's
+// velocity once its speed is 0.25 a second or more (`0x0010e474`), else
+// the direction it was made with; Halo 2's axis is the velocity. So an
+// effect particle that is not screen facing and has no speed is made at
+// [`AXIS_SPEED`], which gives it its direction (V: the assault rifle's and
+// shotgun's muzzle flashes).
 
 /// The longest side in pixels of the largest sprite Halo 1 draws for a
 /// particle on a bitmap of `sequences`, `widths` its images' widths,
@@ -597,6 +661,53 @@ pub fn sprite_pixels(
     longest
 }
 
+/// `part` flag bit 2: a random first frame (`0x0010ec5d`).
+const RANDOM_FIRST_FRAME: u32 = 1 << 2;
+/// `part` flag bit 3: one sprite a tick (`0x0010e6ef`).
+const SPRITE_A_TICK: u32 = 1 << 3;
+
+/// The seconds Halo 1 shows particle `p` (see "Particle life"),
+/// `sprites` its bitmap's sprite count per sequence: its lifespan, cut
+/// to the time its sequences take to play when it has no looping ones.
+pub fn particle_life(p: &H1Particle, sprites: &[usize]) -> f32 {
+    let lifespan = mid(p.lifespan);
+    let rate = if p.flags & SPRITE_A_TICK != 0 { 30.0 } else { mid(p.animation_rate) };
+    if rate.is_nan() || rate <= 0.0 {
+        // The frame never passes the first sprite (`0x0010eae8`).
+        return lifespan;
+    }
+    let [first, initial, looping, last] = p.sequences.map(usize::from);
+    // The mean sprite count of `count` sequences from `from`.
+    let mean = |from: usize, count: usize| -> f32 {
+        if count == 0 {
+            return 0.0;
+        }
+        let total: usize = (0..count)
+            .map(|k| sprites.get(from + k).copied().unwrap_or(0))
+            .sum();
+        total as f32 / count as f32
+    };
+    let mut start = mean(first, initial);
+    if p.flags & RANDOM_FIRST_FRAME != 0 && initial != 0 {
+        // A first frame drawn from 0 to n - 1 leaves (n + 1) / 2 on average.
+        start = (start + 1.0) * 0.5;
+    }
+    let start = start / rate;
+    if last != 0 {
+        // No death at the lifespan (`0x0010e82f`): the final sequence plays.
+        let end = mean(first + initial + looping, last) / rate;
+        let body = if looping != 0 { start.max(lifespan) } else { start };
+        return body + end;
+    }
+    if looping != 0 { lifespan } else { start.min(lifespan) }
+}
+
+/// World units a second an effect particle that is not screen facing and
+/// has no speed is made at (see "Particle orientation"): Halo 2 lays such a
+/// quad along its velocity, Halo 1 along the direction it was made with. A
+/// thousandth of a unit a second moves it a thirty-thousandth a tick.
+pub const AXIS_SPEED: f32 = 1e-3;
+
 /// Halo 1 effect particle size.
 pub const H1_EFFECT_PARTICLE: usize = 0xe8;
 
@@ -605,6 +716,10 @@ pub const H1_EFFECT_PARTICLE: usize = 0xe8;
 pub struct H1EffectParticle {
     /// `+0x8` index into the effect's locations.
     pub location: i16,
+    /// `+0xc` relative direction (yaw, pitch; radians) and `+0x14` offset,
+    /// in the location's frame (see "Direction and offset").
+    pub direction: [f32; 2],
+    pub offset: [f32; 3],
     /// `+0x54` the `part`.
     pub particle: Option<H1TagId>,
     /// `+0x6c`, `+0x6e` count bounds.
@@ -636,6 +751,8 @@ pub fn effect_particles(map: &H1Map, tag: &Tag) -> Result<Vec<([f32; 2], Vec<H1E
                 let argb = |o: usize| [f(p, o), f(p, o + 4), f(p, o + 8), f(p, o + 0xc)];
                 list.push(H1EffectParticle {
                     location: i(p, 0x8),
+                    direction: [f(p, 0xc), f(p, 0x10)],
+                    offset: [f(p, 0x14), f(p, 0x18), f(p, 0x1c)],
                     particle: reference(map, p, 0x54),
                     count: [i(p, 0x6c), i(p, 0x6e)],
                     velocity: [f(p, 0x84), f(p, 0x88)],
@@ -764,11 +881,18 @@ fn particle_system_at_rate(
         Val::tag(FourCC(*b"pmov"), movement.unwrap_or(TagId::NULL)),
     )?;
     set(&mut e, "emission_shape", Val::Int(0))?;
+    set(&mut e, "translational_offset", Val::floats(&p.offset))?;
+    set(&mut e, "relative_direction", Val::floats(&p.direction))?;
     let alpha = mid([p.tint[0][0], p.tint[1][0]]);
+    let mut speed = mid(p.velocity);
+    if part.orientation != 0 && speed == 0.0 {
+        // Its quad lies along its velocity (see "Particle orientation").
+        speed = AXIS_SPEED;
+    }
     let props: [(&str, f32, Option<u32>); 9] = [
         ("property_8", rate[0], None),
         ("lifespan", mid(part.lifespan), None),
-        ("property_28", mid(p.velocity), None),
+        ("property_28", speed, None),
         ("property_38", 0.0, None),
         ("property_48", mid(p.radius), None),
         ("property_58", 0.0, Some(packed_tint(&p.tint))),
@@ -1069,6 +1193,11 @@ impl H1ParticleState {
             sequences: [self.sequence.max(0) as u16, 1, 0, 0],
             blend: self.blend,
             lifespan: [self.duration[0] + self.transition[0], self.duration[1] + self.transition[1]],
+            // A state's life is its duration, not a sprite animation. Every
+            // disc type is rotational (type `+0x28` 1), drawn by `0x00059a20`
+            // (`0x00110a19`), which has no orientation.
+            animation_rate: [0.0; 2],
+            orientation: 0,
         }
     }
 
@@ -1077,6 +1206,8 @@ impl H1ParticleState {
         let n = count.min(i16::MAX as u16) as i16;
         H1EffectParticle {
             location,
+            direction: [0.0; 2],
+            offset: [0.0; 3],
             particle: None,
             count: [n, n],
             velocity: [0.0, 0.0],
@@ -1417,6 +1548,8 @@ mod size_tests {
     fn an_effect_particle_s_size_is_its_radius() {
         let p = H1EffectParticle {
             location: 0,
+            direction: [0.0; 2],
+            offset: [0.0; 3],
             particle: None,
             count: [1, 1],
             velocity: [0.0; 2],
@@ -1432,6 +1565,8 @@ mod size_tests {
             sequences: [0, 1, 0, 0],
             blend: 3,
             lifespan: [0.3, 0.3],
+            animation_rate: [30.0, 30.0],
+            orientation: 0,
         };
         let s = particle_system(&p, &part, TagId(0xe100_0001), 0.0).unwrap();
         assert!((emitter_size(&s) - 0.135).abs() < 1e-6, "{}", emitter_size(&s));
@@ -1466,5 +1601,153 @@ mod size_tests {
         let none = H1ParticleState { sprite_pixels: None, ..st };
         assert!(!none.draws());
         assert_eq!(none.radius(), [0.0; 2]);
+    }
+}
+
+/// Particle life, orientation, direction and offset against Halo 1, with
+/// the numbers of Gephyrophobia's tags (see "Particle life", "Particle
+/// orientation" and "Direction and offset").
+#[cfg(test)]
+mod life_tests {
+    use super::*;
+
+    fn part(flags: u32, sequences: [u16; 4], lifespan: [f32; 2], animation_rate: [f32; 2], orientation: u16) -> H1Particle {
+        H1Particle {
+            flags,
+            bitmap: None,
+            collision_effect: None,
+            death_effect: None,
+            sequences,
+            blend: 3,
+            lifespan,
+            animation_rate,
+            orientation,
+        }
+    }
+
+    fn close(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    fn emitter_value(r: &Record, field: &str) -> f32 {
+        let Some(Val::Data(b)) = r.at(&format!("emitters[0].{field}.function")) else {
+            panic!("no {field}")
+        };
+        f32::from_le_bytes(b[4..8].try_into().unwrap())
+    }
+
+    /// `plasma electric bolts`, which the plasma grenade's `detonation
+    /// start` makes 60 of over its 2 seconds: flags `0xe05` (a random first
+    /// frame), one initial sequence of one 98 by 32 sprite, 30 sprites a
+    /// second, lifespan 1. Halo 1 shows each one tick.
+    #[test]
+    fn the_plasma_grenade_bolts_live_one_tick() {
+        let bolts = part(0xe05, [0, 1, 0, 0], [1.0, 1.0], [30.0, 30.0], 1);
+        assert!(close(particle_life(&bolts, &[1, 1, 1, 1]), 1.0 / 30.0));
+    }
+
+    #[test]
+    fn a_sequence_shorter_than_the_lifespan_ends_the_particle() {
+        // `smoke c generic` (the same effect): 13 sprites at 30 a second,
+        // the lifespan 0.433333 the sprites take.
+        let smoke = part(0xe00, [0, 1, 0, 0], [0.433333; 2], [30.0; 2], 0);
+        assert!(close(particle_life(&smoke, &[13]), 0.433333));
+        // `dirt animated kick`: 9 sprites at 30, lifespan 0.533333.
+        let kick = part(0x240, [0, 1, 0, 0], [0.533333; 2], [30.0; 2], 0);
+        assert!(close(particle_life(&kick, &[9]), 0.3));
+        // `plasma overcharge spark`: 4 sprites from a random first one,
+        // 10 to 12 a second, lifespan 2 to 2.25.
+        let spark = part(0xe84, [0, 1, 0, 0], [2.0, 2.25], [10.0, 12.0], 1);
+        assert!(close(particle_life(&spark, &[4]), 2.5 / 11.0));
+        // `flash c generic med`: flag bit 3, one sprite a tick, one of
+        // sequences 3 to 5 of one sprite each, rate 10, lifespan 1.
+        let flash = part(0x208, [3, 3, 0, 0], [1.0; 2], [10.0; 2], 1);
+        assert!(close(particle_life(&flash, &[1, 1, 1, 1, 1, 1]), 1.0 / 30.0));
+    }
+
+    #[test]
+    fn looping_or_still_sprites_live_the_lifespan() {
+        // `bubbles`: one looping sequence of 4 sprites at 7.5 to 10,
+        // lifespan 4.
+        let bubbles = part(0x310, [0, 0, 1, 0], [4.0; 2], [7.5, 10.0], 0);
+        assert!(close(particle_life(&bubbles, &[4]), 4.0));
+        // `smoke h generic still`: rate 0, 18 sprites, lifespan 3.5 to 4.5.
+        let still = part(0x4, [0, 1, 0, 0], [3.5, 4.5], [0.0; 2], 0);
+        assert!(close(particle_life(&still, &[18]), 4.0));
+        // A final sequence plays past the lifespan (none on the disc).
+        let last = part(0, [0, 1, 0, 1], [0.1; 2], [10.0; 2], 0);
+        assert!(close(particle_life(&last, &[2, 3]), 0.5));
+    }
+
+    /// The bolts' emitter in `detonation start`: 60 over 2 seconds, 2 to 8
+    /// units a second in a 45 degree cone, each living a tick (it was 1
+    /// second at 5 a second, which made a column 5 units tall).
+    #[test]
+    fn the_bolts_emitter_lives_a_tick_at_their_speed() {
+        let mut bolts = part(0xe05, [0, 1, 0, 0], [1.0, 1.0], [30.0, 30.0], 1);
+        bolts.lifespan = [particle_life(&bolts, &[1, 1, 1, 1]); 2];
+        let p = H1EffectParticle {
+            location: 1,
+            direction: [0.0; 2],
+            offset: [0.0; 3],
+            particle: None,
+            count: [60, 60],
+            velocity: [2.0, 8.0],
+            velocity_cone: std::f32::consts::FRAC_PI_4,
+            radius: [0.35, 0.45],
+            tint: [[1.0; 4]; 2],
+        };
+        let s = particle_system(&p, &bolts, TagId(0xe100_0003), 2.0).unwrap();
+        assert!(close(emitter_value(&s, "lifespan"), 1.0 / 30.0));
+        assert!(close(emitter_value(&s, "property_28"), 5.0));
+        assert!(close(emitter_value(&s, "velocity_input"), 45.0));
+    }
+
+    /// `flash h ar` in the assault rifle's `fire bullet`: parallel to its
+    /// direction, no speed, turned straight up (yaw 1.047, pitch 1.571;
+    /// its stored vector `(0, 0, 1)`), offset `(-0.005, 0, 0.025)`.
+    #[test]
+    fn a_still_particle_along_its_direction_moves_at_the_axis_speed() {
+        let flash = part(0x288, [0, 6, 0, 0], [0.075; 2], [30.0; 2], 1);
+        let p = H1EffectParticle {
+            location: 0,
+            direction: [1.047, 1.571],
+            offset: [-0.005, 0.0, 0.025],
+            particle: None,
+            count: [1, 1],
+            velocity: [0.0; 2],
+            velocity_cone: 0.0,
+            radius: [0.07, 0.1],
+            tint: [[1.0; 4]; 2],
+        };
+        let s = particle_system(&p, &flash, TagId(0xe100_0004), 0.0).unwrap();
+        assert_eq!(emitter_value(&s, "property_28"), AXIS_SPEED);
+        assert_eq!(s.at("emitters[0].relative_direction"), Some(&Val::floats(&[1.047, 1.571])));
+        assert_eq!(s.at("emitters[0].translational_offset"), Some(&Val::floats(&[-0.005, 0.0, 0.025])));
+        // Facing the view, it keeps no speed.
+        let facing = H1Particle { orientation: 0, ..flash };
+        let s = particle_system(&p, &facing, TagId(0xe100_0004), 0.0).unwrap();
+        assert_eq!(emitter_value(&s, "property_28"), 0.0);
+    }
+
+    /// `part +0xac` is the `prt3`'s `+4` class: `plasma electric bolts`
+    /// (1) lies along its flight.
+    #[test]
+    fn a_particle_keeps_its_orientation() {
+        use h1_convert::shad::program::glass::{ParticleCoordinates, particle_graph};
+        let shader = ParticleShader {
+            name: "particle_additive".into(),
+            stem: TagId(0xe100_0005),
+            template: particle_graph(TagId(0xe100_0006), ParticleCoordinates::Primary),
+            colors: vec![],
+            vectors: vec![[1.0, 1.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]],
+        };
+        let d = def(b"prt3").unwrap();
+        for orientation in 0..3u16 {
+            let p = part(0xe05, [0, 1, 0, 0], [1.0; 2], [30.0; 2], orientation);
+            let built = particle(&p, &shader, None, None, None).unwrap();
+            let r = defs::from_built(d, &built).unwrap();
+            assert_eq!(r.at("vertex_shader"), Some(&Val::Int(orientation.into())));
+        }
     }
 }

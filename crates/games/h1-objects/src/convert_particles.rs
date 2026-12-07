@@ -82,6 +82,20 @@ impl Converter<'_> {
         Ok(particles::sprite_pixels(&bm.sequences, &widths, first, count))
     }
 
+    /// [`particles::particle_life`] of Halo 1 particle `p`: the seconds
+    /// Halo 1 shows it, its bitmap's sprite counts read.
+    pub fn particle_life(&mut self, p: &H1Particle) -> Result<f32> {
+        let sprites: Vec<usize> = match p.bitmap {
+            Some(id) => h1_map::bitmap::Bitmap::read(self.h1, self.h1_tag(id)?)?
+                .sequences
+                .iter()
+                .map(|s| s.sprites.len())
+                .collect(),
+            None => Vec::new(),
+        };
+        Ok(particles::particle_life(p, &sprites))
+    }
+
     fn particle_bitmap(&mut self, id: h1_map::TagId) -> Result<((TagId, u16, u16), usize)> {
         let t = self.h1_tag(id)?;
         let bm = h1_map::bitmap::Bitmap::read(self.h1, t)?;
@@ -119,14 +133,18 @@ impl Converter<'_> {
         }
         let rebuilt = glass::ParticleBlend::from_source(p.blend);
         let mut mask = None;
-        let mut orientation = 0;
+        // Halo 2's `prt3 +4` classes are Halo 1's three orientations
+        // (particles.rs, "Particle orientation").
+        let orientation = p.orientation;
+        if orientation > 2 {
+            return Err(fail(format!("unsupported particle orientation {orientation}")).into());
+        }
         if let Some(blend) = rebuilt {
             if p.bitmap.is_none() {
                 return Err(fail(format!("particle blend {} has no primary bitmap", p.blend)).into());
             }
             let m = particles::Mask::read(source, tag)?;
             let data = source.tag_data(tag)?;
-            orientation = u16::from_le_bytes(data[0xac..0xae].try_into().unwrap());
             let fade = u16::from_le_bytes(data[0xdc..0xde].try_into().unwrap());
             if fade != 0 && orientation != 0 {
                 return Err(fail(format!("unsupported particle angular fade {fade}")).into());
@@ -226,7 +244,7 @@ impl Converter<'_> {
         rep.no_home.push("Lifespan, fade times, radius, frame animation, physics, contact deterioration and fade sizes belong to the emitter".into());
         if rebuilt.is_none() {
             rep.no_home
-                .push("Particle orientation and secondary map are not carried".into());
+                .push("Particle secondary map is not carried".into());
         }
         let (root, roles) = crate::provenance::capture(|| {
             particles::particle_with_mask(
@@ -320,7 +338,10 @@ impl Converter<'_> {
                         "missing particle definition",
                     )
                 })?;
-                let h = H1Particle::read(self.h1, t)?;
+                let mut h = H1Particle::read(self.h1, t)?;
+                // Halo 1 shows it until its sprites have played, at most
+                // its lifespan (particles.rs, "Particle life").
+                h.lifespan = [self.particle_life(&h)?; 2];
                 systems.push(particles::particle_system(p, &h, id, d)?);
             }
             for (id, location) in systems_of.get(k).into_iter().flatten() {
@@ -353,7 +374,7 @@ impl Converter<'_> {
             return Ok(root);
         }
         rep.no_home.push(format!(
-            "{made} particles and particle-system states as particle systems (count, lifespan, speed, cone, size, tint and alpha; distribution radius, direction, offset, angular velocity, physics, radius animation, per-sprite size and state sequences not carried)"
+            "{made} particles and particle-system states as particle systems (count, lifespan cut to the sprite animation, speed, cone, size, tint, alpha, orientation, direction and offset; distribution radius, angular velocity, physics, radius animation, per-sprite size and state sequences not carried)"
         ));
         r.set("events", tags::defs::Val::Block(evs)).map_err(inv)?;
         tags::defs::to_built(d, &r, &mut |_| None).map_err(inv)

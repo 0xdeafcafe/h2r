@@ -278,6 +278,84 @@ Proof: `size_tests` in `particles.rs`; on the disc,
 `every_effect_particle_becomes_a_particle_system` and
 `every_pctl_part_becomes_particle_systems`.
 
+### Particle life
+
+A Halo 1 `part` dies at its lifespan or when its sprite sequences have
+played, whichever comes first (E, `h1_objects::particles::particle_life`).
+The converter writes that as the emitter's lifespan.
+
+```mermaid
+flowchart LR
+  N["new: frame -1<br/>(random with flag bit 2)"] -->|"first step"| F["frame 0"]
+  F -->|"1 / animation rate<br/>(one a tick with flag bit 3)"| G["next sprite"]
+  G -->|"past the last sprite"| P["next phase:<br/>initial, looping, final"]
+  P -->|"none left"| D["deleted"]
+```
+
+| Step | Halo 1 code |
+|---|---|
+| frame -1 at birth, a random one with `part` flag bit 2 | `0x0010eca0`, `0x0010ec5d` |
+| a sprite per `1 / rate` (`part +0x80` bounds); none with rate 0; one a tick with flag bit 3 | `0x0010e6b0`, `0x0010eaba`, `0x0010e6ef` |
+| past the last sprite: next phase, looping only while age < lifespan; nothing left deletes | `0x0010e688`, `0x0010e0a0`, `0x0010e22b` |
+| deleted at its lifespan unless it has final sequences | `0x0010e82f` |
+
+| Sequences (`+0x9a` initial, `+0x9c` looping, `+0x9e` final) | Life written |
+|---|---|
+| rate 0 | the lifespan |
+| looping, no final | the lifespan |
+| initial only | `min(lifespan, sprites / rate)`; `(sprites + 1) / 2 / rate` with a random first frame |
+| final | the initial (or the lifespan, when looping) plus the final's `sprites / rate` |
+
+Sprites are the mean count of the sequences a particle picks from.
+
+V (Gephyrophobia): the plasma grenade's `detonation start` makes 60
+`plasma electric bolts` over its 2 seconds, each one 98 by 32 sprite at
+30 a second with a lifespan of 1 second. Halo 1 shows a bolt one tick
+(0.27 units at its fastest, 8 a second). Written with the lifespan, each
+bolt rose 5 units (the speed bounds' midpoint for a second) in a column
+above the grenade. Muzzle flashes
+(`flash h ar`, `flash c generic`) are one sprite each too.
+
+### Particle orientation
+
+Halo 1's sprite draw lays the quad by `part +0xac` (`0x0005a33c`,
+`0x00059260`); Halo 2's `prt3 +4` classes are the same three
+([native-particles.md](../../../engine/native-render/objects/native-particles.md#orientations)).
+The converter writes it as is.
+
+| `part +0xac` | Halo 1 | `prt3 +4` |
+|---|---|---|
+| 0 screen facing | the view's right and up | 0 |
+| 1 parallel to direction | the sprite's width along the direction, its height across it facing the eye | 1 |
+| 2 perpendicular to direction | the quad across the direction | 2 |
+
+V: 879 of the particles in Gephyrophobia's effects are 1, among them
+`plasma electric bolts`, whose 98-pixel bolt drew across the screen
+rather than along its flight.
+
+Halo 1's direction is the particle's velocity once its speed is 0.25 a
+second or more (`0x0010e474`), else the direction it was made with.
+Halo 2's axis is always the velocity, so an effect particle that is not
+screen facing and has no speed is made at `particles::AXIS_SPEED` (D:
+0.001 a second) in its direction. V: the assault rifle's and shotgun's
+muzzle flashes.
+
+### Direction and offset
+
+Halo 1 makes an effect particle at its location plus the offset `+0x14`
+in the location's frame, moving along `+0x20`, the unit vector of the
+relative direction `+0xc` (yaw, pitch, radians), spread over the cone
+(`0x0011250e`, `0x00111950`, `0x001125d2`). Halo 2's emitter moves by its
+`translational_offset` (`+0x9c`) and turns by `euler(relative_direction)`
+(`+0xa8`), whose forward is `(cos yaw cos pitch, sin yaw cos pitch, sin
+pitch)` (`sim_effects::particle::emitter`). V: all 2,102 of
+Gephyrophobia's effect particles store that vector for their angles; 532
+point other than ahead and 196 have an offset. Both are written as they
+are.
+
+Proof: `life_tests` in `particles.rs`; on the disc,
+`every_effect_particle_becomes_a_particle_system`.
+
 ## What's left
 
 | Item | State | Where |
@@ -295,4 +373,5 @@ Proof: `size_tests` in `particles.rs`; on the disc,
 | Weapons lie detached in the world while their unit is seated | open (live play test 2026-12-05) | weapon attach to the seated unit |
 | `cont` field meanings | named by position only | `cont.txt` |
 | Particle shader lod `+0x6` and pass `+0x2` | vary on retail; nothing reads them | `particle_postprocess` |
+| Effect particles' point physics (`part +0x14`): drag, gravity, collision | not carried (`pmov` null). `smoke c generic` in the plasma grenade's `detonation start` rises about 1.1 units at 2.5 a second; Halo 1's `cold smoke puff` drag (350, mass 118.6) stops it in about 0.2. The `pctl` path's `h1_particle_physics::point_velocity` scales mass by radius cubed only with pphy flag `0x20`; Halo 1 always does, and reads `0x20` as no gravity (`0x0008081c..0x00080846`) | `Converter::effect_particle_systems`, `h1_particle_physics` |
 | Particle explosions, muzzle flashes and impacts in a game run | built (`EMIT_FADE`, `EMIT_LOD`); not yet seen in a game run. Fire the scorpion at the ground and watch the shell explode | `particles::particle_system_at_rate` |

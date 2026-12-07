@@ -672,14 +672,16 @@ fn draws(c: &mut h1_objects::convert::Converter<'_>, pt: &h1_map::Tag) -> bool {
 /// `part` converts and draws a sprite becomes a particle system of its event in the converted
 /// effect: one emitter on the converted `prt3`, at Halo 1's location, its
 /// spawn rate times 30 times the event's duration Halo 1's count (the
-/// event lasting at least a tick), its lifespan, speed, cone and size
-/// (its radius) Halo 1's.
+/// event lasting at least a tick), its cone, size (its radius), direction
+/// and offset Halo 1's, its lifespan the life Halo 1 shows it
+/// (`Converter::particle_life`) and its speed Halo 1's (`AXIS_SPEED` for
+/// one that is not screen facing and has none).
 #[test]
 #[ignore = "reads the Halo 1 disc ($H1_ISO) and the Halo 2 disc ($H2_DISC)"]
 fn every_effect_particle_becomes_a_particle_system() {
     use h1_objects::base::Base;
     use h1_objects::convert::Converter;
-    use h1_objects::particles::{TICK, effect_particles};
+    use h1_objects::particles::{AXIS_SPEED, H1Particle, TICK, effect_particles};
     use tags::defs::{self, Defs, Record, Target, Val};
     let d = Defs::builtin().group(map::FourCC(*b"effe")).unwrap();
     let blk = |r: &Record, p: &str| -> Vec<Record> {
@@ -750,7 +752,16 @@ fn every_effect_particle_becomes_a_particle_system() {
                         let e = &blk(s, "emitters")[0];
                         let count = (f32::from(p.count[0].max(0)) + f32::from(p.count[1].max(p.count[0]).max(0))) * 0.5;
                         assert!(close(constant(e, "property_8") * 30.0 * dm, count), "{name}: count");
-                        assert!(close(constant(e, "property_28"), (p.velocity[0] + p.velocity[1]) * 0.5), "{name}: speed");
+                        let part = H1Particle::read(&m, m.tag(p.particle.unwrap()).unwrap()).unwrap();
+                        let mut speed = (p.velocity[0] + p.velocity[1]) * 0.5;
+                        if part.orientation != 0 && speed == 0.0 {
+                            speed = AXIS_SPEED;
+                        }
+                        assert!(close(constant(e, "property_28"), speed), "{name}: speed");
+                        let life = c.particle_life(&part).unwrap();
+                        assert!(close(constant(e, "lifespan"), life), "{name}: life");
+                        assert_eq!(e.at("relative_direction"), Some(&Val::floats(&p.direction)), "{name}: direction");
+                        assert_eq!(e.at("translational_offset"), Some(&Val::floats(&p.offset)), "{name}: offset");
                         assert!(close(constant(e, "velocity_input"), p.velocity_cone.to_degrees()), "{name}: cone");
                         assert!(close(constant(e, "property_48"), (p.radius[0] + p.radius[1]) * 0.5), "{name}: size");
                         systems += 1;
