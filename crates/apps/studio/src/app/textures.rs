@@ -49,9 +49,10 @@ use super::texture_editor::Clip;
 const GIT_REFUSAL: &str =
     "maps and renders from your disc stay out of repositories; pick a path outside it";
 
-/// The canvas tools (docs/tools/mesh-edit/modeling.md, the keys: B, E, S, G, I; the
-/// selection is a rectangle that fill, adjust, import, channel copy and
-/// the turns are limited to). With a brush, the eraser or the clone,
+/// The canvas tools (docs/apps/studio/texture-editor.md, the keys: B, E, S, G,
+/// I, M; the selection is a rectangle that fill, adjust, import, channel
+/// copy and the turns are limited to, and whose pixels move, copy and
+/// paste). With a brush, the eraser or the clone,
 /// Shift+click is a straight stroke from the last point painted
 /// ([`BitmapAction::Line`]); the clone tool's source is a click with Alt
 /// held (`Textures::clone_source`).
@@ -332,9 +333,12 @@ pub struct Textures {
     pub recent: Vec<[u8; 4]>,
     /// The selection's pixels as copied ([`BitmapAction::Copy`]).
     pub clipboard: Option<Clip>,
-    /// When the canvas was last drawn and the layer on it: a PNG dropped
-    /// on the window soon after goes into it ([`Textures::png_drop`]).
-    pub canvas_seen: Option<(std::time::Instant, TagId, LayerId)>,
+    /// The layer the canvas showed in the last whole frame: a PNG dropped
+    /// on the window goes into it ([`Textures::png_drop`]).
+    pub canvas_seen: Option<(TagId, LayerId)>,
+    /// The layer the canvas shows in the frame being drawn
+    /// ([`Textures::canvas_frame`] makes it the seen one).
+    pub canvas_drawing: Option<(TagId, LayerId)>,
     /// Changes when a bitmap is decoded again or dropped, so a texture
     /// uploaded from the old pixels is not taken for the new.
     pub generation: u64,
@@ -387,6 +391,7 @@ impl Default for Textures {
             recent: Vec::new(),
             clipboard: None,
             canvas_seen: None,
+            canvas_drawing: None,
             generation: 0,
             filter: String::new(),
             stroke: None,

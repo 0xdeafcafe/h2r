@@ -14,6 +14,11 @@ use crate::viewport::Gpu;
 
 use super::{Studio, controls, modeling, tags::preview::Visual, textures};
 
+/// The Bitmaps tab's width from which the editor's tools sit in a column
+/// beside the canvas, and that column's width.
+const WIDE_EDITOR: f32 = 640.0;
+const TOOLS_WIDTH: f32 = 300.0;
+
 #[derive(Default)]
 pub(super) struct Panel {
     bitmaps: Catalog,
@@ -259,7 +264,15 @@ impl Studio {
                     .map_or_else(|| why.to_string(), |map| format!("Image data in {map}")),
             );
         } else if app.textures.selected == Some(id) && app.textures.layer().is_some() {
-            if theme::fold(ui, "Image settings##level-bitmap-settings", false) {
+            // The editor: its tools and settings in a column beside the
+            // canvas when the dock is wide enough, else folded above it
+            // (docs/apps/studio/texture-editor.md).
+            if ui.content_region_avail()[0] >= WIDE_EDITOR {
+                theme::panel_pane(ui, "level-bitmap-tools", TOOLS_WIDTH, WindowFlags::empty(), || {
+                    textures::inspector(ui, app, &mut self.textures, self.dialogs, actions);
+                });
+                ui.same_line();
+            } else if theme::fold(ui, "Tools and image##level-bitmap-settings", false) {
                 textures::inspector(ui, app, &mut self.textures, self.dialogs, actions);
             }
             // A zoomed canvas can be larger than the dock in both directions.

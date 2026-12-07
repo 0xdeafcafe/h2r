@@ -5,8 +5,6 @@
 //! recent colours, a PNG dropped on the canvas, the save cost and the save
 //! into a package.
 
-use std::time::{Duration, Instant};
-
 use bitmap_edit::{LayerId, Rect};
 use map::TagId;
 use tags::PixelFormat;
@@ -254,15 +252,16 @@ fn painting_and_filling_remember_their_colour() {
 }
 
 #[test]
-fn a_png_dropped_soon_after_the_canvas_is_drawn_goes_into_it() {
+fn a_png_dropped_while_the_canvas_shows_goes_into_it() {
     let mut t = Textures::default();
     let png = std::path::Path::new("/tmp/art.PNG");
-    let now = Instant::now();
-    assert_eq!(t.png_drop(png, now), None);
-    t.canvas_seen = Some((now, TagId(7), L0));
+    assert_eq!(t.png_drop(png), None);
+    // Drawn in one frame, it takes a drop in the next.
+    t.canvas_drawing = Some((TagId(7), L0));
+    t.canvas_frame();
     t.selection = Some(Rect::new(1, 1, 2, 2));
     assert_eq!(
-        t.png_drop(png, now + Duration::from_millis(200)),
+        t.png_drop(png),
         Some(BitmapAction::Import {
             tag: TagId(7),
             layer: L0,
@@ -270,8 +269,10 @@ fn a_png_dropped_soon_after_the_canvas_is_drawn_goes_into_it() {
             path: png.to_path_buf(),
         })
     );
-    assert_eq!(t.png_drop(png, now + Duration::from_secs(3)), None);
-    assert_eq!(t.png_drop(std::path::Path::new("/tmp/art.jpg"), now), None);
+    assert_eq!(t.png_drop(std::path::Path::new("/tmp/art.jpg")), None);
+    // A frame without the canvas hands drops to the window.
+    t.canvas_frame();
+    assert_eq!(t.png_drop(png), None);
 }
 
 #[test]

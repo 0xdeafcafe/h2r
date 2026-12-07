@@ -10,7 +10,6 @@
 //! (`viewport::paint`, `play::raw_sync`).
 
 use std::path::Path;
-use std::time::{Duration, Instant};
 
 use ::workspace::patches::{self, Patch, RawOp};
 use ::workspace::pixels as px;
@@ -28,10 +27,6 @@ use super::textures::{BitmapAction, Textures};
 /// How many recent colours the swatches keep.
 pub const RECENT: usize = 12;
 
-/// How long after the canvas was last drawn a PNG dropped on the window
-/// still goes into it.
-const DROP_WINDOW: Duration = Duration::from_secs(1);
-
 /// Pixels copied from a selection.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Clip {
@@ -48,17 +43,23 @@ impl Textures {
         self.recent.truncate(RECENT);
     }
 
-    /// What a PNG dropped on the window at `now` does here: an import
-    /// into the layer on the canvas (the selection, else the whole layer)
-    /// when the canvas was drawn within the last second, else nothing (the
-    /// window's drop takes it).
-    pub fn png_drop(&self, path: &Path, now: Instant) -> Option<BitmapAction> {
+    /// A frame begins: the layer the canvas showed in the frame before is
+    /// the one on show, and none is drawn yet in this one.
+    pub fn canvas_frame(&mut self) {
+        self.canvas_seen = self.canvas_drawing.take();
+    }
+
+    /// What a PNG dropped on the window does here: an import into the
+    /// layer on the canvas (the selection, else the whole layer) when the
+    /// canvas was drawn in the last frame, else nothing (the window's drop
+    /// takes it).
+    pub fn png_drop(&self, path: &Path) -> Option<BitmapAction> {
         let png = path
             .extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| e.eq_ignore_ascii_case("png"));
-        let (seen, tag, layer) = self.canvas_seen?;
-        if !png || now.saturating_duration_since(seen) > DROP_WINDOW {
+        let (tag, layer) = self.canvas_seen?;
+        if !png {
             return None;
         }
         Some(BitmapAction::Import {
