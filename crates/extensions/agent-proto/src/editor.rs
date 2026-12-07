@@ -7,6 +7,59 @@ pub mod method {
     pub const LINK: &str = "editor.link";
     pub const FOCUS: &str = "editor.focus";
     pub const MARKS: &str = "editor.marks";
+    /// Opens the game's own pause menu (a Start press the editor gate lets through).
+    pub const PAUSE_MENU: &str = "editor.pause_menu";
+}
+
+/// A request for the game's own pause menu in an editor-mode game, where
+/// the pad gate hides Start from the guest (`editor.pause_menu`, the Quest
+/// app's Game menu row, Studio's Pause menu button). The gate takes the
+/// request ([`take`]) and lets a short Start press through to one pad.
+pub mod pause_menu {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    /// Pad polls a request holds Start down for: long enough for the game's
+    /// edge read, short enough that the menu is not closed again by it.
+    pub const POLLS: u8 = 3;
+    /// A request that found no pad to press lapses after this long.
+    pub const LAPSE: Duration = Duration::from_secs(2);
+
+    static ASK: Mutex<Option<(Instant, u8)>> = Mutex::new(None);
+
+    /// Asks for the pause menu: the next [`POLLS`] pad polls carry a Start press.
+    pub fn ask() {
+        *ASK.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), POLLS));
+    }
+
+    /// One pad poll of the gate: whether Start is held down in it.
+    pub fn take() -> bool {
+        let mut ask = ASK.lock().unwrap_or_else(|e| e.into_inner());
+        match ask.take() {
+            Some((at, left)) if at.elapsed() < LAPSE => {
+                if left > 1 {
+                    *ask = Some((at, left - 1));
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn a_request_holds_start_a_few_polls_then_lets_go_and_lapses() {
+            assert!(!take(), "nothing asked, nothing pressed");
+            ask();
+            assert_eq!((0..10).filter(|_| take()).count(), POLLS as usize);
+            assert!(!take());
+            *ASK.lock().unwrap() = Some((Instant::now() - LAPSE - Duration::from_millis(1), POLLS));
+            assert!(!take(), "a request nobody took lapses");
+        }
+    }
 }
 
 /// The pid of the editor that started this game (`h2 play --editor`,

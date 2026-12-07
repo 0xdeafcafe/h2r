@@ -300,9 +300,16 @@ impl super::PlayUi {
     // Settings ---------------------------------------------------------
 
     pub(super) fn vr_settings(&mut self, ui: &Ui) {
-        let rows: Vec<Row> = self.play.editor.graphics.rows.iter().filter(|r| SettingGroup::of(&r.key).is_some()).cloned().collect();
+        let rows: Vec<Row> = self.play.editor.graphics.rows.clone();
+        theme::group_header(ui, "Game");
+        controls::row_label(ui, "Menu", LABEL_W);
+        let off = (!self.play.is_paired()).then_some("Start a VR test first");
+        if controls::action_off(ui, "Pause menu", "vr-pause-menu", off) {
+            self.play.request(R::VrEditor(EditorOp::PauseMenu));
+        }
+        ui.set_item_tooltip("Open the game's own pause menu on the headset's picture: the headset has no debug menu, and Start does not reach a game Studio holds");
         for group in SettingGroup::ALL {
-            let here: Vec<&Row> = rows.iter().filter(|r| SettingGroup::of(&r.key) == Some(group)).collect();
+            let here: Vec<&Row> = rows.iter().filter(|r| SettingGroup::of(&r.key) == group).collect();
             let preview = group == SettingGroup::Picture && self.play.is_paired();
             if here.is_empty() && !preview {
                 continue;

@@ -1166,7 +1166,7 @@ h2 agent vr.tuning.set '{"reset":true}'
 
 | Method | Access | Params |
 |---|---|---|
-| `vr.app` | Act | `{op: "pause" \| "resume" \| "quality" \| "flat" \| "status", quality?: "auto" \| "sharp" \| "fast", why?}` |
+| `vr.app` | Act | `{op: "pause" \| "resume" \| "quality" \| "flat" \| "menu" \| "status", quality?: "auto" \| "sharp" \| "fast", why?}` |
 
 The Quest app's menu sends the same body as `POST /app` on the pose server
 ([vr-head-look.md, "The app's own menu"](../game/vr-head-look.md#the-apps-own-menu)).
@@ -1175,7 +1175,7 @@ Every answer is the state after the op: `{paused, held, available, quality, erro
 only the latch this call held; a pause somebody else holds, or no running campaign,
 answers with `error` and `held: false`. `quality` puts the preset's `stream` block
 in force over the tuning (`vr.tuning.set`'s path, without its solo-game lease);
-`flat` closes the headset service. A bad `op`, a `quality` with the wrong op or an
+`flat` closes the headset service; `menu` asks for the game's own pause menu (`editor.pause_menu`'s request, so it also opens in a game Studio holds, where Start is hidden). A bad `op`, a `quality` with the wrong op or an
 unknown field is `INVALID_PARAMS`. Code: `crates/extensions/game-vr/src/app_control.rs`.
 
 ```sh

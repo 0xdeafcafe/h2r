@@ -571,6 +571,7 @@ instead ([debug-menu.md](../debug-menu/debug-menu.md#layout)).
 |---|---|---|---|
 | `editor.link` | read | `{editor, mode, text?, ttl_ms?}` or `{clear: true}` | `{shown, why?, expires_ms}` |
 | `editor.focus` | act | none | `{focused, why?}` |
+| `editor.pause_menu` | act | none | `{asked}` |
 | `editor.marks` | read | `{marks, ttl_ms?}` | `{held, drawn, why?, refused}` |
 
 `editor` is a string. `mode` is `view`, `edit` or `blocked`. Each call
@@ -587,6 +588,14 @@ window. The event loop restores a minimized window and asks the window
 system to give it focus (`crates/apps/app/src/shell.rs`). On `h2 serve`,
 both methods are listed and answer with `shown: false` or `focused: false`
 and `why: "this host has no window"` (`crates/apps/boot/src/lib.rs`).
+
+`editor.pause_menu` opens the game's own pause menu in an editor-mode game. The
+editor's pad gate (`NoStart`) clears Start on every pad so the menu cannot open
+by accident; this request holds Start down on the first pad for three polls
+(`agent_proto::editor::pause_menu`, a request lapses after 2 s with no pad), so
+the game sees one press. The answer is `{asked: true}` at once; the menu opens on
+the next game tick. It does nothing in a game that is not editor-mode (its Start
+already reaches the guest) and while the game is held at rest.
 
 `editor.marks` replaces the mark set for 500 to 10000 ms (default 3000).
 An empty set clears it. Each of the up to 256 entries contains exactly

@@ -207,7 +207,13 @@ static void act(enum ui_action a) {
     case UI_DO_RECENTER: g_recenter = true; break;
     case UI_DO_RECONNECT: stream_request_reconnect(); break;
     case UI_DO_QUALITY: app_link_send(APP_QUALITY, g_menu.quality, "menu"); break;
-    case UI_DO_GAME_MENU: g_start = true; break;
+    case UI_DO_GAME_MENU:
+        // A game Studio holds hides Start from its guest; this request is the
+        // one press its pad gate lets through (`POST /app {op: menu}`). A
+        // plain game takes the Start edge below, as before.
+        g_start = true;
+        app_link_send(APP_MENU, UI_Q_AUTO, "menu");
+        break;
     case UI_DO_FLAT: app_link_send(APP_FLAT, UI_Q_AUTO, "menu"); break;
     case UI_DO_QUIT:
         LOGI("ui: quit from the menu");

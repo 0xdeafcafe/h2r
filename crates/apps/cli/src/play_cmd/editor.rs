@@ -278,12 +278,18 @@ pub fn watch_parent(parent: Parent) {
 /// (Studio pauses it). Every pad passes through it, the window's keyboard
 /// (Escape is Start) and `input.pad` included. It runs after the debug
 /// menu's gate (`InputManager::add_gate`).
+///
+/// One way through: a request for the pause menu
+/// (`agent_proto::editor::pause_menu`: `editor.pause_menu`, Studio's Pause
+/// menu button, the Quest app's Game menu row) holds Start down on the
+/// first pad for a few polls, so the game opens its own pause menu.
 pub struct NoStart;
 
 impl PadGate for NoStart {
     fn filter(&mut self, pads: &mut [GatedPad]) {
-        for p in pads {
-            p.pad.state.buttons.set(HostButton::Start, false);
+        let press = !pads.is_empty() && agent_proto::editor::pause_menu::take();
+        for (i, p) in pads.iter_mut().enumerate() {
+            p.pad.state.buttons.set(HostButton::Start, press && i == 0);
         }
     }
 }
@@ -292,6 +298,9 @@ impl PadGate for NoStart {
 mod tests {
     use super::*;
     use input::host::{HostPad, HostPadId};
+
+    /// The pause-menu request is one per process: tests that filter pads hold this.
+    static PAUSE_ASK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn editor() -> Asked {
         Asked { editor: true, level: true, ..Asked::default() }
@@ -434,6 +443,7 @@ mod tests {
 
     #[test]
     fn start_is_hidden_from_every_pad_and_the_rest_passes() {
+        let _one = PAUSE_ASK.lock().unwrap_or_else(|e| e.into_inner());
         let mut pads = [
             pad(1, &[HostButton::Start, HostButton::South]),
             pad(2, &[HostButton::Start]),
@@ -448,5 +458,22 @@ mod tests {
         // Filtering again, with nothing held, changes nothing.
         NoStart.filter(&mut pads);
         assert!(pads[0].pad.state.buttons.contains(HostButton::South));
+    }
+
+    #[test]
+    fn a_pause_menu_request_presses_start_on_the_first_pad_only() {
+        use agent_proto::editor::pause_menu;
+        let _one = PAUSE_ASK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut none: [GatedPad; 0] = [];
+        pause_menu::ask();
+        NoStart.filter(&mut none);
+        let mut pads = [pad(1, &[]), pad(2, &[HostButton::Start])];
+        let mut presses = 0;
+        for _ in 0..8 {
+            NoStart.filter(&mut pads);
+            assert!(!pads[1].pad.state.buttons.contains(HostButton::Start));
+            presses += usize::from(pads[0].pad.state.buttons.contains(HostButton::Start));
+        }
+        assert_eq!(presses, pause_menu::POLLS as usize, "a short press, then Start is hidden again");
     }
 }
