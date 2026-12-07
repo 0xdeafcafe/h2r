@@ -235,6 +235,20 @@ impl SunBlock {
         self
     }
 
+    /// The block with Bright Dynamic's exposure and shoulder
+    /// (docs/engine/native-render/lighting/dynamic-live-gi.md, "Staying
+    /// bright"): `info[0].z` the exposure less 1, `info[0].w` the shoulder's
+    /// knee, which the bundle arm's live light reads
+    /// (`shaders::psh` `xps_lm_expose`). `None` is the block itself: the
+    /// arm's light unchanged.
+    pub fn exposed(mut self, exposure: Option<(f32, f32)>) -> Self {
+        if let Some((x, knee)) = exposure.filter(|(x, k)| x.is_finite() && k.is_finite()) {
+            self.info[0][2] = x.max(0.0) - 1.0;
+            self.info[0][3] = knee.max(0.0);
+        }
+        self
+    }
+
     /// The block for a multiview pass: this block's eye is view 0, `right`'s
     /// (made for the other eye from the same cascades) view 1. The
     /// cascades, splits and light are this block's.

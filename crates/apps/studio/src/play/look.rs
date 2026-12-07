@@ -101,6 +101,11 @@ const LIGHTMAP_VIEWS: &[(f64, &str)] = &[
     (5.0, "Ambient"),
 ];
 
+/// `gi.view`'s terms (`native_render::live_bounce::set_term`): Dynamic's
+/// live light, or one of its terms alone.
+const GI_VIEWS: &[(f64, &str)] =
+    &[(0.0, "Light"), (1.0, "Sky"), (2.0, "Bounce"), (3.0, "Lamps"), (4.0, "Fill"), (5.0, "Exposure")];
+
 /// The `*.source` params' values (`native_render::options::set_lightmap_source`,
 /// `set_shadows_source`, `set_ao_source`): the Lighting row's, or one
 /// forced over it for an A/B.
@@ -115,6 +120,11 @@ fn range(name: &str) -> Option<(f64, f64)> {
     let field = name.strip_prefix(CLOUDS_PREFIX);
     Some(match (name, field) {
         ("lightmap.scale", _) => (0.0, 4.0),
+        ("gi.sky" | "gi.lamps" | "gi.glow" | "gi.exposure", _) => (0.0, 4.0),
+        ("gi.fill" | "gi.bounce.gain", _) => (0.0, 2.0),
+        ("gi.floor", _) => (0.0, 0.2),
+        ("gi.bounces", _) => (0.0, 8.0),
+        ("gi.shoulder", _) => (0.0, 1.5),
         (_, Some(f)) => match f {
             "coverage" | "detail" | "cloud_type" | "style" | "deck" | "ambient_bottom" | "edge" | "thin" | "powder"
             | "silver" | "cirrus" | "contrast" | "paint" | "side" => (0.0, 1.0),
@@ -153,7 +163,8 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "gi.bounce" | "gi.bounce.view" | "clouds.full_res" | "glow.lights" => return Control::Switch,
+        "gi.bounce" | "gi.bounce.view" | "gi.live" | "gi.exposure.auto" | "clouds.full_res" | "glow.lights" => return Control::Switch,
+        "gi.view" => return Control::Choice(GI_VIEWS),
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),
         "lightmap.source" => return Control::Choice(LIGHTMAP_SOURCES),
         "shadows.source" => return Control::Choice(SHADOWS_SOURCES),
@@ -582,6 +593,21 @@ mod tests {
             v["groups"].as_array().unwrap().iter().map(|g| g["params"].as_array().unwrap().len()).sum();
         assert_eq!(in_groups, game.len());
         assert_eq!(v["clouds"]["map"], "05a_deltaapproach");
+    }
+
+    /// Bright Dynamic's dials (dynamic-live-gi.md, "Dials") land in the
+    /// Live bounce group with their own controls.
+    #[test]
+    fn the_bright_dynamic_dials_have_their_controls() {
+        let row = json!({"default": 1.0});
+        assert_eq!(Group::of("gi.exposure.auto"), Group::Bounce);
+        assert_eq!(control_of("gi.live", &row, Some(1.0)), Control::Switch);
+        assert_eq!(control_of("gi.exposure.auto", &row, Some(1.0)), Control::Switch);
+        assert_eq!(control_of("gi.view", &row, Some(0.0)), Control::Choice(GI_VIEWS));
+        assert_eq!(control_of("gi.sky", &row, Some(1.0)), Control::Slider { min: 0.0, max: 4.0 });
+        assert_eq!(control_of("gi.floor", &json!({"default": 0.03}), None), Control::Slider { min: 0.0, max: 0.2 });
+        assert_eq!(control_of("gi.bounces", &json!({"default": 3.0}), None), Control::Slider { min: 0.0, max: 8.0 });
+        assert_eq!(label_of("gi.bounce.gain", Group::Bounce), "Bounce gain");
     }
 
     #[test]

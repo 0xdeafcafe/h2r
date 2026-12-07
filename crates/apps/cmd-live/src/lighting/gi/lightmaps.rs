@@ -646,6 +646,10 @@ fn bake_one(
     let live = LiveInputs {
         bundle: &path,
         transport: &transport,
+        world: &world,
+        baseline: &baseline,
+        sky_gain: rcp.sky_gain,
+        fill: rcp.fill,
         gain: baseline.gain,
         sun: suns.first(),
         sun_ids: &sun_ids,
@@ -776,6 +780,14 @@ struct LiveInputs<'a> {
     /// The bundle just written: the file goes beside it.
     bundle: &'a Path,
     transport: &'a Transport,
+    /// The level, for the lamp taps' and the keys' shadow rays.
+    world: &'a World<'a>,
+    /// The fit, whose sky, glows, placed lights, fill and receivers light
+    /// Bright Dynamic (dynamic-live-gi.md, "Bright Dynamic").
+    baseline: &'a cache::Baseline,
+    /// The recipe's `sky_gain` and `fill`, as the bundle takes them.
+    sky_gain: f32,
+    fill: f32,
     /// The fit's albedo gain (`cache::Baseline::gain`).
     gain: f32,
     /// The bundle's first sun, the one the live sun moves.
@@ -815,20 +827,47 @@ fn write_live_bounce(l: &LiveInputs) -> Result<Option<String>> {
         .collect();
     let grid = |page: u32| grids.get(&page).copied();
     let rho = light_bake::solve::reflectance(l.transport, l.gain);
+    // Bright Dynamic's sources in page units (gpu-lightmaps.md, "Units"):
+    // the solve's sky and glow are exitance, over 255 with no pi; the
+    // placed lights' and the fill's are irradiance, over 255.
+    let b = l.baseline;
+    let page = |v: &[light_bake::V3], gain: f32| -> Vec<light_bake::V3> { v.iter().map(|c| c.map(|x| x * gain * cache::PAGE_UNIT)).collect() };
+    let sky = page(&b.sky, l.sky_gain);
+    let glows = page(&b.glows, 1.0);
+    let lamps = page(&b.lights, 1.0);
+    let fill = b.page_fill(l.fill);
+    let target = page(&b.receivers, 1.0);
+    let dynamic = light_bake::live::Dynamic { world: l.world, sources: l.sources, sky: &sky, glows: &glows, lamps: &lamps, fill: &fill, target: &target };
     let made = light_bake::live::make(
         l.transport,
-        &light_bake::live::Inputs { state_hash: l.state_hash, to_sun: sun.direction, k: sun.colour, rho: &rho, lit: &lit, grid: &grid },
+        &light_bake::live::Inputs {
+            state_hash: l.state_hash,
+            to_sun: sun.direction,
+            k: sun.colour,
+            rho: &rho,
+            lit: &lit,
+            grid: &grid,
+            dynamic: Some(dynamic),
+        },
     )
     .map_err(anyhow::Error::msg)?;
     made.write(&path).with_context(|| format!("write {}", path.display()))?;
     let gathers = made.gather_count();
     let on_surfels: f32 = made.gather_words.iter().map(|&w| level_packs::live_bounce::tap_weight(w)).sum();
     let empty = (0..gathers as u32).filter(|&g| made.gather(g).is_empty()).count();
+    let open: f32 = made.texel_sky.iter().map(|&w| level_packs::live_bounce::openness(w)).sum();
+    let keys = made.clusters.iter().map(|c| c.key).fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), k| (lo.min(k), hi.max(k)));
     Ok(Some(format!(
-        "{} surfels, {gathers} texel gathers ({} links, {empty} meet no surfel), {:.0}% of their rays on surfels",
+        "{} surfels, {gathers} texel gathers ({} links, {empty} meet no surfel), {:.0}% of their rays on surfels, {:.0}% on the sky; {} placed lights, {} lamp taps; cluster keys {:.2} to {:.2}, meter {:.2}",
         made.surfels.len(),
         made.gather_words.len(),
-        100.0 * on_surfels / gathers.max(1) as f32
+        100.0 * on_surfels / gathers.max(1) as f32,
+        100.0 * open / gathers.max(1) as f32,
+        made.lamps.len(),
+        made.tap_words.len(),
+        keys.0,
+        keys.1,
+        made.meter_ref
     )))
 }
 

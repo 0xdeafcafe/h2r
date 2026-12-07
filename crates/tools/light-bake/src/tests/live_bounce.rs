@@ -18,6 +18,11 @@ const WALLS: [V3; 4] = [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0
 /// the wall opposite it than of either beside it (for long strips, a view
 /// factor of 0.41 against 0.29).
 fn shaft() -> (World<'static>, Transport) {
+    shaft_of(&sky(1))
+}
+
+/// [`shaft`] traced with `sources`.
+fn shaft_of(sources: &crate::Sources) -> (World<'static>, Transport) {
     let m = [Some(0), Some(0), Some(0), Some(0), Some(0), None];
     let world = World::new(room([0.0; 3], [2.0, 2.0, 6.0], m, 0), vec![GREY], &Solid);
     let mut receivers = Vec::new();
@@ -34,7 +39,7 @@ fn shaft() -> (World<'static>, Transport) {
             }
         }
     }
-    let t = bake(&world, &sky(1), receivers);
+    let t = bake(&world, sources, receivers);
     (world, t)
 }
 
@@ -49,6 +54,7 @@ fn bounce_file(t: &Transport, to_sun: V3) -> LiveBounce {
             rho: &rho,
             lit: &|_| true,
             grid: &|_| Some(GRID),
+            dynamic: None,
         },
     )
     .unwrap()
@@ -219,6 +225,7 @@ fn alone(t: &Transport, to_sun: V3, texels: u32) -> Vec<f32> {
             rho: &rho,
             lit: &|_| true,
             grid: &|_| Some([texels, 1]),
+            dynamic: None,
         },
     )
     .unwrap();
@@ -283,4 +290,98 @@ fn texels_of_two_facets_with_one_shading_normal_draw_the_same_bounce() {
     assert!(e[0] > 0.0 && (e[0] - e[1]).abs() < 1e-3 * e[0], "a step between the facets: {e:?}");
     // The ground's radiance, rho times k, over 64 of 256 rays.
     assert!((e[0] - 0.25 * 0.5).abs() < 2e-3, "the joined gather: {e:?}");
+}
+
+/// The shaft's sky: every sender the same blue, page units.
+const BLUE: V3 = [0.1, 0.15, 0.3];
+
+/// The shaft lit for Bright Dynamic: its sky, one lamp of definition 0
+/// halfway up and every receiver's fitted light `target`.
+fn bright_file(world: &World, t: &Transport, sources: &crate::Sources, to_sun: V3, target: V3) -> LiveBounce {
+    let rho = solve::reflectance(t, 1.0);
+    let sky = vec![BLUE; t.skies as usize * transport::SKY_BINS];
+    let fill = vec![[0.0; 3]; t.receivers.len()];
+    let target = vec![target; t.receivers.len()];
+    live::make(
+        t,
+        &live::Inputs {
+            state_hash: content_hash::Sha256([1; 32]),
+            to_sun,
+            k: [1.0; 3],
+            rho: &rho,
+            lit: &|_| true,
+            grid: &|_| Some(GRID),
+            dynamic: Some(live::Dynamic { world, sources, sky: &sky, glows: &[], lamps: &[[2.0; 3]], fill: &fill, target: &target }),
+        },
+    )
+    .unwrap()
+}
+
+fn lit_sources() -> crate::Sources {
+    crate::Sources {
+        lights: vec![crate::PointLight { position: [1.0, 1.0, 3.0], radius: 8.0, definition: 0, cone: None }],
+        definitions: 1,
+        ..sky(1)
+    }
+}
+
+/// The sky is folded from the links the transport traced: a wall's texel
+/// near the open top sees more sky than one at the foot, bent up; the
+/// flat sky is the senders' blue; the lamp halfway up taps the walls and
+/// reaches the surfels through its footprints.
+#[test]
+fn the_file_folds_sky_visibility_and_taps_the_lamp() {
+    let sources = lit_sources();
+    let (world, t) = shaft_of(&sources);
+    let lb = bright_file(&world, &t, &sources, [0.0, 0.0, 1.0], [0.2; 3]);
+    let page = &lb.pages[0];
+    let open = |y: u32| level_packs::live_bounce::openness(lb.texel_sky[page.gather_at(1, y).unwrap() as usize]);
+    assert!(open(GRID[1] - 1) > 2.0 * open(0), "top {} foot {}", open(GRID[1] - 1), open(0));
+    let top = level_packs::live_bounce::bent(lb.texel_sky[page.gather_at(1, GRID[1] - 1).unwrap() as usize]);
+    assert!(top[2] > 0.5, "the top texel's sky is above it: {top:?}");
+    for c in 0..3 {
+        assert!((lb.clusters[0].sky[c] - BLUE[c]).abs() < 1e-6, "the flat sky: {:?}", lb.clusters[0].sky);
+    }
+    assert!(lb.surfels.iter().any(|s| level_packs::live_bounce::openness(s.sky) > 0.0));
+    let mid = page.gather_at(1, 5).unwrap();
+    assert!(!lb.taps(mid).is_empty(), "the lamp taps a wall beside it");
+    assert!(lb.taps(mid).len() <= level_packs::live_bounce::MAX_TAPS);
+    assert!(!lb.lamp_words.is_empty(), "the lamp's footprint reaches the surfels");
+    assert_eq!(lb.lamps, vec![[2.0; 3]]);
+    assert_eq!(LiveBounce::from_bytes(&lb.to_bytes()).unwrap(), lb);
+}
+
+/// The owner's check for Bright Dynamic: the wall the sun cannot reach is
+/// lit by the sky, not black, and reads blue where the sky does; `gi.sky 0`
+/// takes that away. The key matches the fitted light: raising every
+/// texel's target by a quarter raises the key by a quarter.
+#[test]
+fn shade_is_sky_coloured_not_black_and_the_key_follows_the_fit() {
+    let sources = sky(1);
+    let (world, t) = shaft_of(&sources);
+    let east = unit([1.0, 0.0, 2.0]).unwrap();
+    let lb = bright_file(&world, &t, &sources, east, [0.2; 3]);
+    let mut s = Solver::new(&lb);
+    // Auto exposure would brighten the dark shaft back: off, to compare.
+    s.knobs.auto = false;
+    let mut visible = |d: V3| lit_fraction(&world, &t, d);
+    for _ in 0..(REFERENCE_PASSES / REFERENCE_PER_FRAME + 64) {
+        s.step(east, 1.0, Mode::Live, &mut visible, &|_, _, _| [0.0; 3]);
+    }
+    assert!(s.schedule.settled());
+    // Page 1 is the +x wall, facing -x: the sun from the east never lights it.
+    let shade = s.texel(1, 1, GRID[1] - 2, [0.0; 3], Mode::Live);
+    let floor = lb.tint.map(|x| x * s.knobs.floor);
+    assert!(shade[2] > floor[2] && shade[2] > shade[0], "the shaded wall: {shade:?}, the floor {floor:?}");
+    s.knobs.sky = 0.0;
+    for _ in 0..64 {
+        s.step(east, 1.0, Mode::Live, &mut visible, &|_, _, _| [0.0; 3]);
+    }
+    let dark = s.texel(1, 1, GRID[1] - 2, [0.0; 3], Mode::Live);
+    assert!(dark[2] < shade[2], "gi.sky 0: {dark:?} against {shade:?}");
+    let raised = bright_file(&world, &t, &sources, east, [0.25; 3]);
+    let (lo, hi) = level_packs::live_bounce::KEY_RANGE;
+    let want = (lb.clusters[0].key * 1.25).clamp(lo, hi);
+    assert!((raised.clusters[0].key - want).abs() < 1e-3 * want, "{} against {want}", raised.clusters[0].key);
+    assert!(lb.meter_ref.is_finite() && lb.meter_ref > level_packs::live_bounce::METER_FLOOR.ln());
 }
