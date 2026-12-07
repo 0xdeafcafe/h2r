@@ -1335,7 +1335,9 @@ pub(crate) fn walk_eyes(
     // The HUD stands on a plane ahead of the head and the reticle at the
     // firing ray's hit, each eye placing them through its own pose
     // (`crate::immersive::hud_placement`, read by the overlay stage).
-    let main_menu = crate::immersive::drawn_main_menu();
+    // A wide shot's face draws as the menu's world does: no HUD plane, no
+    // reticle or scope, unless the shot asked for the HUD.
+    let main_menu = crate::immersive::drawn_main_menu() || immersive.is_some_and(|pose| crate::wide_face::hides_hud(pose.id));
     let mut scopes = [None; 2];
     if main_menu {
         crate::immersive::set_hud([None; 2]);

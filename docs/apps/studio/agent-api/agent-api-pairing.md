@@ -87,7 +87,8 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
 - **VR.** `game.vr {op}` queues one step of the Game panel's VR section
   ([game-view.md](../game-view.md#enable-vr)): `enable {lan?}` and `disable`
   (`vr.stream.start`/`stop`), `pose {yaw_deg?, pitch_deg?, head?: [x, y, z],
-  hands?}` (`vr.pose.set`), `capture {view?: eyes|left|right}` (`vr.capture`),
+  hands?}` (`vr.pose.set`), `capture {view?: eyes|left|right|wide, fov_deg?, projection?, size?, level?, hud?}` (`vr.capture`; the wide settings are
+  [`vr.capture`'s](../../../extensions/agent/agent-api-input.md#vrposeset-vrcapture-and-vrrig-the-rig-without-a-headset)),
   `recordings` (`vr.recordings`), `replay {file}` (`vr.replay`), `replay_stop`
   (`vr.replay.stop`), `perf` (Studio's rolling 60 s window of `vr.stream.status` samples: `series`, `stats`, `latest`, `bottleneck`, `recording`; a read keeps it filling for 30 s, so ask twice; [game-view.md](../game-view.md#performance)) and `status`, which reads `{on, status, line, error, usb, busy, pose,
   recordings, picked, replay, shot}`. Steps answer `{"requested":true}` on a connected session. VR stays available while live tag editing waits for the map identity or checksum.

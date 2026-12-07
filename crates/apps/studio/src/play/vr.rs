@@ -23,6 +23,9 @@ use super::Play;
 use super::link::Purpose;
 use crate::app::App;
 
+mod shot;
+pub use shot::{SIZES as WIDE_SIZES, WideSettings};
+
 const POLL_EVERY: Duration = Duration::from_secs(1);
 /// A synthetic post holds the game's pose for a second; the panel names a
 /// release as the headset's only after this long without one.
@@ -49,6 +52,9 @@ pub enum VrOp {
     /// The stream's next frame: both eyes, into one file the next frame
     /// overwrites (the VR editor's headset pane).
     Frame,
+    /// A wide shot from the head's centre eye, with these settings
+    /// (`vr.capture {view: wide}`). The menu keeps its own for the next one.
+    CaptureWide(WideSettings),
     /// The recordings the game holds (`vr.recordings`).
     Recordings,
     /// Feed a recording through the game's pose path (`vr.replay`).
@@ -92,6 +98,10 @@ pub struct State {
     /// The Performance view's rolling window and record
     /// ([`super::vr_perf`]).
     pub perf: super::vr_perf::Perf,
+    /// The wide shot's settings, read from disk on first use ([`State::wide`]).
+    wide: WideSettings,
+    wide_loaded: bool,
+    wide_dirty: bool,
     /// The pose was held last poll.
     was_held: bool,
     pending: Option<&'static str>,
@@ -316,8 +326,21 @@ impl Play {
                     json!(VrCaptureParams {
                         view,
                         out: Some(out.display().to_string()),
-                        max_px: None,
+                        ..Default::default()
                     }),
+                    "capture",
+                )
+            }
+            VrOp::CaptureWide(settings) => {
+                self.vr.shots += 1;
+                let out = std::env::temp_dir().join(format!(
+                    "studio-vr-wide-{}-{}.png",
+                    std::process::id(),
+                    self.vr.shots
+                ));
+                (
+                    method::VR_CAPTURE,
+                    json!(settings.params(&out)),
                     "capture",
                 )
             }
@@ -504,13 +527,18 @@ impl Play {
                 Ok(r) => match read_png(&r.path) {
                     Ok((size, rgba)) => {
                         let rev = self.vr.shot.as_ref().map_or(1, |s| s.rev + 1);
+                        // A wide shot names its lens: `wide (fisheye 150 deg)`.
+                        let view = match (r.projection, r.fov_deg) {
+                            (Some(p), Some(fov)) => format!("{} ({} {:.0} deg)", r.view, p.name(), fov),
+                            _ => r.view,
+                        };
                         if what == "frame" {
                             self.editor.stream.frames += 1;
                         } else {
                             self.vr.say(
                                 format!(
                                     "Captured {} at {}x{}, pose {}",
-                                    r.view, size[0], size[1], r.pose_id
+                                    view, size[0], size[1], r.pose_id
                                 ),
                                 false,
                             );
@@ -518,7 +546,7 @@ impl Play {
                         self.vr.shot = Some(Shot {
                             path: r.path.into(),
                             size,
-                            view: r.view,
+                            view,
                             rgba,
                             rev,
                         });

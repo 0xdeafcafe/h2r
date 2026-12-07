@@ -266,7 +266,13 @@ impl Renderer {
             f.scene.stamp.menu && view.key.kind == frame_scene::ViewKind::Game
                 && view.key.view == 0 && view.view_fog.is_some()
         });
-        let draw = crate::immersive::latch_for_draw(menu_up, main_menu_view.is_some());
+        // The first draw of the scene a wide shot claimed is the shot's
+        // face: the draw pose, and so the eyes, are the face's
+        // (`crate::wide_face`).
+        let draw = crate::immersive::latch_for_draw(menu_up, main_menu_view.is_some()).map(|mut draw| {
+            draw.sample = crate::wide_face::draw_sample(draw.sample, f.scene.id);
+            draw
+        });
         let pose = draw.map(|draw| draw.sample.draw_pose);
         let blended = from.map(|(a, alpha)| frame_scene::blend::blend(a, &f.scene, alpha));
         let mut cameras = Cameras::blended(&f.scene, blended.as_ref());

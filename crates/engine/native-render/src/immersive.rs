@@ -704,10 +704,18 @@ pub fn eye_camera(base: &RenderCamera, eye: EyePose) -> RenderCamera {
 
 /// An absolute LOCAL eye already includes the head rotation and translation.
 pub fn eye_camera_at_scale(base: &RenderCamera, eye: EyePose, metres_per_unit: f32) -> RenderCamera {
+    eye_camera_with(base, eye, metres_per_unit, true)
+}
+
+/// [`eye_camera_at_scale`], with the pitch limit ([`EYE_PITCH_LIMIT`]) kept
+/// or not: a wide shot's up and down faces look exactly along the vertical
+/// ([`crate::wide_face`]).
+fn eye_camera_with(base: &RenderCamera, eye: EyePose, metres_per_unit: f32, limit: bool) -> RenderCamera {
     let (Some((r, u, f)), Some(xy)) = (basis(base), lens(eye.2)) else { return *base };
     let map = |v: [f32; 3]| axpy(-v[2], f, axpy(v[1], u, [r[0] * v[0], r[1] * v[0], r[2] * v[0]]));
     let (q, p, fov) = (eye.0, eye.1, eye.2);
-    let (forward, up) = limit_pitch(map(rotate(q, [0.0, 0.0, -1.0])), map(rotate(q, [0.0, 1.0, 0.0])));
+    let (forward, up) = (map(rotate(q, [0.0, 0.0, -1.0])), map(rotate(q, [0.0, 1.0, 0.0])));
+    let (forward, up) = if limit { limit_pitch(forward, up) } else { (forward, up) };
     RenderCamera {
         position: axpy(1.0 / metres_per_unit, map(p), base.position),
         forward,
@@ -753,7 +761,9 @@ pub fn eyes(base: &RenderCamera, pose: &ImmersivePose) -> [RenderCamera; 2] {
 
 /// Both eyes share the same rig origin and world scale for the draw.
 pub fn eyes_at_scale(base: &RenderCamera, pose: &ImmersivePose, metres_per_unit: f32) -> [RenderCamera; 2] {
-    pose.eyes.map(|eye| eye_camera_at_scale(base, eye, metres_per_unit))
+    // A wide shot's face looks where it is asked, however steeply.
+    let limit = !crate::wide_face::is_face_id(pose.id);
+    pose.eyes.map(|eye| eye_camera_with(base, eye, metres_per_unit, limit))
 }
 
 /// The eyes of `pose` around the game camera `game` for a cinematic: the
@@ -774,7 +784,8 @@ const ID_Q: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 /// The eyes of `pose` on `base` for a cinematic state: the tracked eyes
 /// ([`eyes`]) in play, [`cinematic_eyes`] on the game camera in a cutscene.
 pub fn eyes_in(base: &RenderCamera, pose: &ImmersivePose, cinematic: bool) -> [RenderCamera; 2] {
-    if cinematic { cinematic_eyes(base, pose) } else { eyes(base, pose) }
+    // A wide shot's face is the head's, in a cutscene too.
+    if cinematic && !crate::wide_face::is_face_id(pose.id) { cinematic_eyes(base, pose) } else { eyes(base, pose) }
 }
 
 /// Whether the draw [`latch_for_draw`] last began is a cinematic: the state
