@@ -319,8 +319,8 @@ the `glyphs` kit adds them to every font at code units of their own.
 | Piece | Where |
 |---|---|
 | Slots and code units | `h1_tags::weapons`: U+E700 + slot, 14 slots (assault rifle, pistol, sniper rifle, shotgun, rocket launcher, plasma pistol, plasma rifle, needler, flamethrower, fuel rod gun, energy sword, frag grenade, plasma grenade, Custom Edition's plasma cannon) |
-| Drawing from a model | `h1_assets::glyphs` |
-| Grenades | `h1_tags::weapons::grenade`, shapes drawn in code like the button icons; no retail pixel is copied |
+| Drawing from a model | `weapon_glyph::draw` (the game-neutral drawer, [below](#shared-drawer)); `h1_assets::glyphs` reads a Halo 1 weapon's tag, model and markers into it |
+| Grenades | `weapon_glyph::grenade` (`h1_tags::weapons::grenade`), shapes drawn in code like the button icons; no retail pixel is copied |
 | The file | `<data>/h1/weapon-glyphs.h1wg` (`content::store::h1_weapon_glyphs`), written by the import, read at boot; no image is in the repository |
 | Into the fonts | `KitInputs::weapon_glyphs`, then `kits::glyphs` after the gear and the marks (`workspace::kits`) |
 | Into the rows | `h1_assets::text::events`: a weapon's pickup argument is its glyph's code unit when the weapon is drawable, else its authored silhouette |
@@ -331,7 +331,7 @@ baseline (the font's ascent), 18 to 23 pixels tall (most 22) and at most 100
 wide, the barrel to the right. They use the alpha levels 0, 3, 4, 7, 8, 11,
 12 and 15 of 15: fill 7, outline and creases 11, the brightest lines 15.
 
-**Drawing a weapon** (`h1_assets::glyphs`):
+**Drawing a weapon** (`weapon_glyph::draw`, for every game):
 
 1. The view comes from the model's markers, not from its longest axis. The
    barrel is the muzzle marker (`primary trigger`, else `fire`, `flare`) less
@@ -364,6 +364,68 @@ The preview sheet (`cargo xtask test -p h1-assets --disc -E
 'test(glyph_preview_sheet)'`, an ignored disc test) draws every glyph beside
 retail's and builds a pickup line each way through the patched font. Its
 output stays outside the repository.
+
+### Shared drawer
+
+The drawing and the file are one crate with no game named,
+[`weapon-glyph`](../../../crates/tools/weapon-glyph/) (`crates/tools`): `draw`
+(a mesh with markers into a retail-shaped glyph: `Weapon`, `orient`, `scale`,
+`glyph`), `grenade` / `Grenade` (frag, plasma, spike, firebomb drawn in code),
+`Glyph`, and `Set<L>` (the glyphs by slot, their file and the font patch,
+`font::patch::Patcher`) for a `Layout` that a game's tags crate implements: the
+file's magic and version, the first code unit and the slot count. A game's
+crates own what is the game's: the slot table, the code units, and how a model
+and its markers are read.
+
+| Game | Layout and slots | Code units | File | Drawn from |
+|---|---|---|---|---|
+| Halo 1 | `h1_tags::weapons` (`H1`, `H1WG`), 14 | U+E700..U+E70D | `<data>/h1/weapon-glyphs.h1wg` | `h1_assets::glyphs` (a `weap` tag's model and markers) |
+| Halo 3 | `h3_tags::weapons` (`H3`, `H3WG`), 26 | U+E780..U+E799 | `<data>/h3/weapon-glyphs.h3wg` | `h3_convert::glyphs` (a `weap`'s `hlmt`, its render model and markers) |
+
+The ranges are disjoint (`weapon_glyph::ranges_are_disjoint`, tested in each
+game's slots test) and clear of the retail icons (U+E000..U+E3FF), the lobby's
+marks (U+E4xx), the weapon silhouettes' rows (U+E5xx) and the Firefight
+skulls (U+E6xx). A new game takes the next block of U+E800 and up past its own
+slot count, and adds its row here.
+
+## Halo 3 weapon glyphs
+
+`h2 import halo3` draws a glyph for each converted weapon and grenade the
+same way, into `<data>/h3/weapon-glyphs.h3wg`; the `glyphs` kit adds it to
+every font beside Halo 1's (`KitInputs::weapon_glyphs` is one set per game,
+`boot` reads both files).
+
+| Piece | Where |
+|---|---|
+| Slots and code units | `h3_tags::weapons`: U+E780 + slot, 26 slots, the weapons and grenades of `halo3.sandbox.yaml` by their Halo 3 tag path (22 weapons: assault rifle, SMG, battle rifle, carbine, magnum, plasma pistol, plasma rifle, needler, sniper rifle, rocket launcher, shotgun, flamethrower, energy sword, brute shot, beam rifle, fuel rod cannon, sentinel beam, mauler, spiker, gravity hammer, Spartan laser, missile pod; 4 grenades: frag, plasma, spike, firebomb) |
+| Reading a weapon | `h3_convert::glyphs::weapon`: the `weap`'s `hlmt`, its render model read and wound as the conversion reads it, laid into the converted model shape (`model::to_halo1`), then `h1_assets::glyphs::from_model` (the first visible permutation of each region and the markers in model space) |
+| Markers | matched with `_` and ` ` alike: `primary_trigger` is the muzzle (`primary trigger`, `fire`, `flare`), a marker with `hand` in its name the grip, else `ground point`; a model with none is `NoBarrel`, named, not guessed |
+| Grenades | drawn in code (`weapon_glyph::Grenade`); no model |
+| Import | `h3_store_glyphs::WeaponGlyphs`: each map opened has its weapons drawn into the set when the set lacks them; a map imported already is opened again only when the glyphs were never drawn; the grenades are added and the file written when it changed. `--force` draws again |
+| Into the rows | `h3_tags::weapons::prompt_argument(slot)`: the argument a pickup or swap row takes, the weapon's name and its glyph inline ("battle rifle U+E782") |
+
+Not drawn: the red and blue powerups (orbs picked up with no prompt) and the
+deployable equipment (not converted, [weapons.md](../../games/h3/weapons.md)).
+
+**Pickup and swap rows.** A converted Halo 3 weapon carries no
+`pickup_message` or `swap_message` today (`h3_convert::arsenal` does not copy
+them, and the import converts no Halo 3 text), so there is no row yet to name
+the glyph in. `prompt_argument` is the argument the rows take, and the Halo 1
+sandbox's route (`h1_assets::text::multiplayer::PickupText`: an event `hmt `
+attached at `scnr +0x208`, its route keys written into the item's `+0xcc..+0xdc`
+fields) is the pattern: a Halo 3 equivalent needs the two templates (pick up,
+swap), the routes on each converted `weap`, and the attach in the level
+sandbox build. That is not built.
+
+The disc test (ignored; needs the Halo 3 disc) draws every weapon the first
+maps hold and prints each weapon's markers and how it drew:
+
+```sh
+H3_ISO=disc/halo3.iso H3_GLYPH_OUT=/tmp/h3-glyphs \
+  cargo xtask test -p h3-convert --disc -E 'test(disc_every_halo_3_weapon_draws_a_glyph)'
+```
+
+`H3_GLYPH_OUT` writes `h3-weapon-glyphs.png`, one row per slot, for a look.
 
 ## Limits and open questions
 
@@ -429,12 +491,18 @@ All use synthetic fonts and in-memory files.
 
 - `h1_tags::weapons`: slots and code units, grenades in retail's metrics, a set
   surviving its file, glyphs going into a font and back out unchanged.
-- `h1_assets::glyphs`: the barrel to the right for models facing every way, a
-  diagonal and a leaning standing barrel, markers over the longer side, one
-  scale inside retail's range, interior line work.
+- `weapon_glyph::draw`: the barrel to the right for models facing every way, a
+  diagonal and a leaning standing barrel, markers over the longer side (and
+  `primary_trigger` for `primary trigger`), one scale inside retail's range,
+  interior line work. `weapon_glyph` (root): the file of two invented layouts
+  and nothing of another's, two games' glyphs in one font, disjoint ranges, the
+  four grenades distinct and retail-shaped.
+- `h1_assets::glyphs`: a drawing refusal is the weapon's error naming it; the
+  grenades fill their slots.
 - `h1_assets::text`: a weapon's prompt row names its glyph's code unit and the
   patched font draws it; a weapon with no model keeps its plain row.
-- `workspace::kit_tests`: the `glyphs` kit adds the weapon glyphs after the gear.
+- `workspace::kit_tests`: the `glyphs` kit adds the weapon glyphs after the gear,
+  and two games' sets side by side in either order.
 
 ## Offline previews
 

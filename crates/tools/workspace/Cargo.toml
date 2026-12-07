@@ -103,8 +103,9 @@ game = { package = "game-core", path = "../../extensions/game-core", default-fea
 game-facade = { package = "game", path = "../../extensions/game", default-features = false, features = ["ui-fixture", "rules"] }
 # An invented multiplayer map and the kit built on it (PK4's test).
 content-kit = { path = "../content-kit", features = ["fixture"] }
-# The Halo 1 weapon glyph set the glyphs kit test patches in.
+# The Halo 1 weapon glyph set the glyphs kit test patches in, and the shared sets the two-game test builds.
 h1-tags.workspace = true
+weapon-glyph.workspace = true
 
 [lints]
 workspace = true

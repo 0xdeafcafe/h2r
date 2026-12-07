@@ -1,6 +1,6 @@
 //! A weapon drawn side-on into layers, and the layers into a glyph
 //! ([`super`]).
-use h1_tags::weapons::{BRIGHT, FILL, Glyph, LEVELS, LINE};
+use crate::{BRIGHT, FILL, Glyph, LEVELS, LINE};
 
 use super::{Error, Result, View, Weapon, dot, scale};
 
@@ -16,11 +16,13 @@ const CREASE_COS: f32 = 0.92;
 
 /// The layers at `SS` times the glyph's size.
 pub struct Shot {
-    /// Glyph size in pixels.
+    /// Glyph width in pixels.
     pub w: usize,
+    /// Glyph height in pixels.
     pub h: usize,
-    /// The model's size across and up, in model units.
+    /// The model's size across, in model units.
     pub eu: f32,
+    /// The model's size up, in model units.
     pub ev: f32,
     gw: usize,
     mask: Vec<bool>,

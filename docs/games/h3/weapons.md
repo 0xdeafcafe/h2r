@@ -1,7 +1,7 @@
 # Halo 3 weapons and equipment as Halo 2 items
 
 Status: Partly built (slice 13 of [import.md](import.md)). Weapons, grenades and the red and blue powerups convert with their projectiles, damage effects, world models, and Halo 3's own effects and sounds (the parts Halo 2 plays: sounds and damage), tuned from the Halo 3 tags, and name the Spartan's or the Elite's first-person graphs and their HUDs at the keys the biped and HUD steps store. Decals, particles and lights of an effect convert close to Halo 3's; its other parts are left out by name. The Halo 3 kinds Halo 2 lacks (the Spartan laser's weapon type and charge trigger, the sword charge, lock-on times, the empty and clang melee, the spike and firebomb projectile blocks, the four-slot grenade table) are written into the engine extension of the converted tags, in Halo 3's format ([Halo 3 fields](#halo-3-fields)). Halo 2's weapon update fires them from their Halo 2 fields; a Halo 3 step adds only the rules Halo 2 has no field for ([Triggers](#triggers)). The `halo3` sandbox is not offered until the store holds its player bipeds. Disc tier not run. What every multiplayer map holds and what becomes of it: [sandbox-audit.md](sandbox-audit.md).
-Code: `crates/games/h3-convert/src/arsenal.rs` (`convert_item`, `convert_item_with`, `trigger_behavior`), `crates/games/h3-sim/src/weapon/` (`heat`, `charge`, the step), `crates/engine/sim-objects/src/weapon_steps.rs`, `src/weapon/registered.rs`, `crates/games/h3-convert/src/effects.rs` (`convert`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_step`, `item_kind`, `ItemSounds`), `crates/tools/workspace/src/sandbox.rs` (`resolve`), `content/halo3/sandboxes/halo3.sandbox.yaml`, `content/halo3/package.toml`. Tests: `h3-convert/src/arsenal_tests.rs`, `h3-sim/src/weapon/tests.rs`, `sim-objects/src/weapon/tests/registered.rs`, `h3-convert/src/effects_tests.rs`, `workspace/src/sandbox_tests.rs`, `h3-map/src/tag_tests.rs`, `cmd-h1/src/h3_store_import_tests.rs`.
+Code: `crates/games/h3-convert/src/arsenal.rs` (`convert_item`, `convert_item_with`, `trigger_behavior`), `crates/games/h3-convert/src/glyphs/` (the pickup glyphs), `crates/games/h3-tags/src/weapons/` (their slots), `crates/tools/weapon-glyph/`, `crates/games/h3-sim/src/weapon/` (`heat`, `charge`, the step), `crates/engine/sim-objects/src/weapon_steps.rs`, `src/weapon/registered.rs`, `crates/games/h3-convert/src/effects.rs` (`convert`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`item_step`, `item_kind`, `ItemSounds`), `crates/tools/workspace/src/sandbox.rs` (`resolve`), `content/halo3/sandboxes/halo3.sandbox.yaml`, `content/halo3/package.toml`. Tests: `h3-convert/src/arsenal_tests.rs`, `h3-sim/src/weapon/tests.rs`, `sim-objects/src/weapon/tests/registered.rs`, `h3-convert/src/effects_tests.rs`, `workspace/src/sandbox_tests.rs`, `h3-map/src/tag_tests.rs`, `cmd-h1/src/h3_store_import_tests.rs`.
 Switch: none. A level takes the `halo3` sandbox through the `game.sandbox` setting ([asset-store.md](../h1/asset-store.md)).
 
 The level step of `h2 import halo3` converts each weapon and equipment row of `halo3.sandbox.yaml` that the map holds into Halo 2 tags under `halo3\`, at the row's path. A Halo 3 level still places Halo 2's items (its native sandbox is `halo2`, [scenario.md](scenario.md)); a build for the `halo3` sandbox swaps each placed item by role to the converted Halo 3 tag. Every value is copied from the Halo 3 tag's field of the same meaning, named in our typed definitions; what has no Halo 2 home is a named loss.
@@ -186,6 +186,22 @@ The keys are named, not checked: a build for `halo3` that reaches one the store 
 | a blue powerup (flavour 1) | active camouflage: type 3, 45 seconds |
 
 A Halo 3 `eqip` has no grenade field (Halo 3's globals list its grenades), so the role decides the grenade type; the globals' table converts its four pickups by their slot (0 to 3). Halo 3 keeps a powerup's time in the game variant, so the time is retail Halo 2's.
+
+## Pickup glyphs and the other pictures
+
+Halo 2's pickup and swap rows end in a picture of the weapon (a glyph in the conduit fonts, U+E112..U+E12B). Halo 3 has no such font glyphs, so `h2 import halo3` draws one per converted weapon from its own render model and markers, and the four grenades in code, with the drawer Halo 1 uses (`weapon_glyph`, [button-icons.md](../../platform/input/button-icons.md), "Halo 3 weapon glyphs").
+
+The slots are U+E780..U+E799 (`h3_tags::weapons`, 22 weapons and 4 grenades, in `halo3.sandbox.yaml`'s order, disjoint from Halo 1's U+E700..U+E70D), the file `<data>/h3/weapon-glyphs.h3wg` (`content::store::h3_weapon_glyphs`), written by the import (`cmd-h1/src/h3_store_glyphs.rs`), read at boot, and added to every font by the `glyphs` kit. A weapon whose model has no muzzle marker and no hand or ground marker is named in the import's output and keeps no glyph. The pickup and swap rows that would name the glyph (`h3_tags::weapons::prompt_argument`) have no converted text to sit in yet (see button-icons.md for the missing pieces).
+
+Which pictures Halo 3's data gives a Halo 2 screen:
+
+| Picture | Source | State |
+|---|---|---|
+| Weapon pickup and swap glyph | the weapon's render model and markers | drawn at import (above); the rows are not built |
+| Grenade glyph | none (a grenade has no good model for a side view) | drawn in code |
+| HUD weapon icon, ammo icon and tick meter, crosshair, stowed-weapon icon | the `chdt` weapon collections' bitmaps | converted as Halo 3 bitmaps and ramps ([hud.md](hud.md)); the panels are "planned" there |
+| Level picture for the Open level card and the map list | `maps/images/m_<map>.blf` | stored as `halo3\level_pictures\<stem>` ([level-info.md](level-info.md)) |
+| Red and blue powerup, deployable equipment | none | not drawn: a powerup is picked up with no prompt and the deployables are not converted |
 
 ## Interfaces
 

@@ -3,6 +3,9 @@
 //!
 //! [`shader`] is the material root the store and a built map hold (group
 //! `rmsh`).
+//!
+//! [`weapons`] is the pickup glyph set of the Halo 3 weapons and grenades.
 #![forbid(unsafe_code)]
 
 pub mod shader;
+pub mod weapons;
