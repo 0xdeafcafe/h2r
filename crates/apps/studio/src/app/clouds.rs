@@ -228,6 +228,7 @@ pub fn set_fields(app: &mut App, fields: &[(&str, Option<f32>)], label: &str, be
     after.check().map_err(|e| format!("clouds {}: {e}", named.join(", ")))?;
     if begin {
         app.pairing.environment.cloud_undo.push(before);
+        super::environment_undo::note_clouds(app);
     }
     put(app, &t, after, label, begin)
 }
@@ -239,6 +240,7 @@ pub fn set_layer(app: &mut App, layer: SkyClouds, label: &str) -> Result<Wrote, 
     let t = find(app)?;
     let before = now(app, &t).ok_or_else(|| none(&t))?;
     app.pairing.environment.cloud_undo.push(before);
+    super::environment_undo::note_clouds(app);
     put(app, &t, layer, label, true)
 }
 
@@ -394,11 +396,9 @@ pub fn sync(app: &mut App) {
 ///
 /// The overrides Studio sent are reset when the environment moves to
 /// another map (`environment::ensure`), as the game keeps them across
-/// map loads. With no game paired nothing is sent.
+/// map loads. They are the renderer's own state in this process, so a
+/// game is not needed.
 fn mirror(app: &mut App, moved: &[&'static str], layer: &SkyClouds, saved: &SkyClouds, wrote: Wrote) {
-    if app.pairing.published.is_none() {
-        return;
-    }
     for field in moved {
         let name = param_of(field);
         let value = match wrote {
@@ -623,7 +623,7 @@ pub fn plan_remove(app: &mut App) -> Result<SavePlan, String> {
 }
 
 /// Writes [`plan_remove`]'s plan. The map draws no clouds from its next
-/// build; on a paired game the layer is hidden now, by a `clouds.coverage`
+/// build; the layer is hidden now, by a `clouds.coverage`
 /// of 0 over the tag in force (noted in `EnvState::cloud_live`, so Add, a
 /// cover change or another map takes it back).
 pub fn remove(app: &mut App) -> Result<String, String> {
@@ -631,16 +631,12 @@ pub fn remove(app: &mut App) -> Result<String, String> {
     sky_tags::write(&plan)?;
     forget(app);
     app.pairing.environment.draft.clouds.clear();
-    let live = app.pairing.published.is_some();
-    if live {
-        let name = param_of(COVERAGE);
-        app.pairing.engine.set_param(&name, Some(0.0));
-        if !app.pairing.environment.cloud_live.contains(&name) {
-            app.pairing.environment.cloud_live.push(name);
-        }
+    let name = param_of(COVERAGE);
+    app.pairing.engine.set_param(&name, Some(0.0));
+    if !app.pairing.environment.cloud_live.contains(&name) {
+        app.pairing.environment.cloud_live.push(name);
     }
-    let now = if live { "; the game hides them now" } else { "" };
-    Ok(format!("Removed: {} draws no clouds from its next build{now}", plan.map))
+    Ok(format!("Removed: {} draws no clouds from its next build; the sky hides them now", plan.map))
 }
 
 /// Takes back the cover a [`remove`] put over the paired game's layer.

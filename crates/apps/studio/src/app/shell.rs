@@ -48,7 +48,7 @@ use super::{Action, App, Pick, TagAction, ToolKind};
 /// its steps on the tag document's counter ([`super::TagDoc::next_step`]),
 /// so a document takes them newest first wherever they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stack {
+pub(crate) enum Stack {
     /// The tag's own fields: [`super::TagDoc`].
     Tags,
     /// A sound's mouth curves ([`super::sound_mouth`]).
@@ -1238,7 +1238,7 @@ impl App {
     /// the oldest undone that is still right. The stack it came from and
     /// what it changed; `Ok(None)` with no step to take, `Err` when the tag
     /// document refuses.
-    fn doc_step(&mut self, id: TagId, undo: bool) -> Result<Option<(Stack, String)>, String> {
+    pub(super) fn doc_step(&mut self, id: TagId, undo: bool) -> Result<Option<(Stack, String)>, String> {
         let top = self.doc_top(id);
         let floor = top.map_or(0, |(_, serial)| serial);
         let stack = if undo {

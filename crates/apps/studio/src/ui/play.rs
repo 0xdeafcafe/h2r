@@ -271,24 +271,6 @@ impl PlayUi {
         }
     }
 
-    /// The scenario's run action's name for the level open (`Run mission`,
-    /// `Start round`, `Run scenario`), as the World's bar says it.
-    pub(super) fn run_label(&self) -> &'static str {
-        match self.preview_kind.map(|(_, kind)| kind) {
-            Some(map::CacheType::Campaign) => "Run mission",
-            Some(map::CacheType::Multiplayer) => "Start round",
-            _ => "Run scenario",
-        }
-    }
-
-    /// The Environment tool's start (`ui::light`): the scenario's run action, a
-    /// held preview released.
-    pub(super) fn start_from_light(&mut self, app: &mut App) {
-        let view = self.play.displayed_link(app);
-        let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        self.start_scenario_test(app, false, held);
-    }
-
     pub(super) fn play_shortcut(&mut self, app: &mut App) {
         let view = self.play.displayed_link(app);
         let held = app.pairing.held && view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);

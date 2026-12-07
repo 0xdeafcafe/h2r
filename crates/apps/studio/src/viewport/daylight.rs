@@ -417,8 +417,7 @@ impl Daylight {
         }
         if let Some(_p) = ui.begin_popup("##daylight-kind") {
             for k in CycleKind::ALL {
-                let off = k == CycleKind::Cycle && app.pairing.published.is_some() && !env::cycle_declared(app);
-                if ui.selectable_config(k.label()).selected(k == kind).disabled(off).build() {
+                if ui.selectable_config(k.label()).selected(k == kind).build() {
                     said = Some(env::set_kind(app, k).map(drop));
                 }
                 if ui.is_item_hovered() {

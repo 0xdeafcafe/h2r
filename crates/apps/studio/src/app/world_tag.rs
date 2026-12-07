@@ -211,8 +211,7 @@ pub fn world_now(app: &mut App) -> Option<SkyWorld> {
     now(app, &t)
 }
 
-/// Puts `world` in the map's `wrld` tag (the tag document's root, live on
-/// a paired game), else in the draft over the source. `begin` starts an
+/// Puts `world` in the map's `wrld` tag (the tag document's root), else in the draft over the source. `begin` starts an
 /// undo step. Refused for a world that fails `SkyWorld::check`, or a map
 /// with no `wrld` tag.
 pub fn set(app: &mut App, world: SkyWorld, begin: bool) -> Result<(), String> {
@@ -221,11 +220,17 @@ pub fn set(app: &mut App, world: SkyWorld, begin: bool) -> Result<(), String> {
     if !t.found() {
         return Err(none(&t));
     }
+    let draft_before = app.pairing.environment.world_draft;
     match t.doc {
         Some(id) => sky_tags::write_root(app, id, WRLD, sky_light::world::tag::write_root(&world), "world", begin)?,
         None => app.pairing.environment.world_draft = (Some(world) != t.saved).then_some(world),
     }
+    if begin {
+        super::environment_undo::note_world(app, t.doc, draft_before);
+    }
     app.pairing.environment.world = None;
+    // The sky turns on the new world at its next frame.
+    env::sync_world(app);
     Ok(())
 }
 

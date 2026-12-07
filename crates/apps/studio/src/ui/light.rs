@@ -10,14 +10,11 @@
 //! docs/apps/studio/light-lens.md, "Clouds and the world as tags").
 //!
 //! Each dial is a control of its kind (`play::look::Control`), with
-//! Reset once set. A dial moved is one `render.param` a frame
-//! (`Engine::set_param`, `Play::engine_pump`); the game draws it at its
-//! next frame. Each save (the clouds' and the world's into their tag
-//! sources, the sky light's into its item) shows the files it would change
-//! and writes them on **Write**.
-//!
-//! With no game paired the map's own settings (time, clouds, bake) still
-//! show, and a section of live dials offers the scenario's run action.
+//! Reset once set. A dial moved is written to the renderer's own state in
+//! this process (`Engine::set_param`, `play::local`) and drawn at the next
+//! frame: the tool needs no game. Each save (the clouds' and the world's
+//! into their tag sources, the sky light's into its item) shows the files
+//! it would change and writes them on **Write**.
 use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::controls::{self, Mark, ToolItem};
@@ -115,11 +112,6 @@ pub struct LightUi {
     sky: super::light_sky::SkyTagsUi,
 }
 
-/// What the tool asks of the window: start a game for the level.
-pub enum Request {
-    Start,
-}
-
 /// Whether a dial has a value to show: one the game has not said draws
 /// nothing.
 pub(super) fn valued(d: &Dial) -> bool {
@@ -128,16 +120,14 @@ pub(super) fn valued(d: &Dial) -> bool {
 
 /// Draws the tool: the lighting choice with Save and Revert beside it,
 /// the day's sky and its presets, the section tabs and the section
-/// shown (Clouds and World are the map's `clds` and `wrld` tags). `run` is the scenario's run action's name (`Start round`,
-/// `Run mission`) for the no-game state.
+/// shown (Clouds and World are the map's `clds` and `wrld` tags).
 pub fn draw(
-    ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool, gpu: &mut crate::viewport::Gpu<'_>,
+    ui: &Ui, app: &mut App, st: &mut LightUi, gpu: &mut crate::viewport::Gpu<'_>,
     clouds_ui: &mut super::clouds_editor::CloudsEditorUi,
-) -> Option<Request> {
+) {
     app.pairing.engine.params_wanted = true;
-    let paired = app.pairing.published.is_some();
-    let live = paired && offered && app.pairing.engine.params.is_some();
-    let dials = if live { look::dials(&app.pairing.engine) } else { Vec::new() };
+    app.pairing.engine.refresh(std::time::Instant::now());
+    let dials = look::dials(&app.pairing.engine);
     let of = |group: Group| dials.iter().filter(|d| d.group == group && valued(d)).collect::<Vec<&Dial>>();
 
     head(ui, app);
@@ -153,7 +143,6 @@ pub fn draw(
     ui.spacing();
 
     let dynamic = app.pairing.engine.lighting == Some(Lighting::Dynamic);
-    let mut asked = None;
     match st.tab {
         Tab::Sun => super::light_env::sun(ui, app),
         Tab::Clouds => {
@@ -182,51 +171,41 @@ pub fn draw(
             }
         }
         Tab::Sky | Tab::Fog | Tab::Bounce => {
-            if live {
-                let groups = st.tab.groups();
-                let mut any = false;
-                for group in groups {
-                    let list = of(*group);
-                    if list.is_empty() {
-                        continue;
-                    }
-                    if any {
-                        theme::group_header(ui, group.label());
-                    }
-                    any = true;
-                    if !dynamic && matches!(group, Group::Volumes | Group::Bounce) {
-                        controls::readout(ui, "Drawn under Lighting \u{b7} Dynamic", None);
-                    }
-                    rows(ui, app, &list, &dials);
+            let groups = st.tab.groups();
+            let mut any = false;
+            for group in groups {
+                let list = of(*group);
+                if list.is_empty() {
+                    continue;
                 }
-                if !any {
-                    nothing_listed(ui, dials.iter().any(|d| groups.contains(&d.group)));
+                if any {
+                    theme::group_header(ui, group.label());
                 }
-                if st.tab == Tab::Sky {
-                    save_row(ui, app, st);
+                any = true;
+                if !dynamic && matches!(group, Group::Volumes | Group::Bounce) {
+                    controls::readout(ui, "Drawn under Lighting \u{b7} Dynamic", None);
                 }
-            } else {
-                asked = needs_game(ui, run, paired, offered);
+                rows(ui, app, &list, &dials);
+            }
+            if !any {
+                nothing_listed(ui);
+            }
+            if st.tab == Tab::Sky {
+                save_row(ui, app, st);
             }
         }
         Tab::Bake => super::light_bake::draw(ui, app),
         Tab::More => {
-            if live {
-                super::light_ab::draw(ui, app, &mut st.ab);
-                let other = of(Group::Other);
-                if !other.is_empty() {
-                    theme::section(ui, Group::Other.label());
-                    rows(ui, app, &other, &dials);
-                }
-                super::light_inspect::draw(ui, app);
-            } else {
-                asked = needs_game(ui, run, paired, offered);
+            super::light_ab::draw(ui, app, &mut st.ab);
+            let other = of(Group::Other);
+            if !other.is_empty() {
+                theme::section(ui, Group::Other.label());
+                rows(ui, app, &other, &dials);
             }
+            super::light_inspect::draw(ui, app);
         }
     }
-    if live {
-        super::light_ab::keys(ui, app, &mut st.ab);
-    }
+    super::light_ab::keys(ui, app, &mut st.ab);
 
     super::light_env::foot(ui, app);
     if let Some(note) = &app.pairing.engine.note {
@@ -236,7 +215,6 @@ pub fn draw(
     if let Some(said) = &st.said {
         controls::readout(ui, said, None);
     }
-    asked
 }
 
 /// The head row: the lighting as segments, then Save environment and
@@ -260,40 +238,9 @@ fn head(ui: &Ui, app: &mut App) {
     }
 }
 
-/// A section with no dial to draw: one quiet line while the game has yet
-/// to say its values (`waiting`), else that it lists none of this kind.
-fn nothing_listed(ui: &Ui, waiting: bool) {
-    if waiting {
-        controls::readout(ui, "Waiting for the game's values", None);
-    } else {
-        theme::empty_inline(ui, "", "Nothing to tune here", "The running game lists no value of this kind.", None);
-    }
-}
-
-/// No game to tune: what the live dials need and how to start one.
-fn needs_game(ui: &Ui, run: &str, paired: bool, offered: bool) -> Option<Request> {
-    if paired && offered {
-        controls::readout(ui, "Waiting for the game's values", None);
-        return None;
-    }
-    if paired {
-        theme::empty_inline(
-            ui,
-            theme::icon::ALERT,
-            "Nothing to tune",
-            "The paired game offers no render values (it answers no render.passes).",
-            None,
-        );
-        return None;
-    }
-    let start = theme::empty_inline(
-        ui,
-        theme::icon::PLAY,
-        "Tune it live",
-        "These values come from the running game. Start the level and drag them while you look.",
-        Some(&format!("{run}###light-start")),
-    );
-    start.then_some(Request::Start)
+/// A section with no dial to draw: one quiet line.
+fn nothing_listed(ui: &Ui) {
+    controls::readout(ui, "Nothing to tune here", None);
 }
 
 fn file_name(path: &str) -> &str {
@@ -378,7 +325,7 @@ fn colour(ui: &Ui, app: &mut App, rgb: [&Dial; 3], quick: bool) {
     let (mut shown, scale) = swatch_scale(now);
     if controls::swatch(ui, &id, &mut shown, &format!("{name}: click to pick")) {
         for (d, c) in rgb.iter().zip(shown) {
-            app.pairing.engine.set_param(&d.name, Some(f64::from(c * scale)));
+            crate::app::environment_undo::set_dial(app, &d.name, Some(f64::from(c * scale)));
         }
     }
     ui.same_line();
@@ -387,7 +334,7 @@ fn colour(ui: &Ui, app: &mut App, rgb: [&Dial; 3], quick: bool) {
         ui.same_line();
         if controls::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::UNDO), format!("{id}-reset"), "Back to the map's item's value")) {
             for d in rgb {
-                app.pairing.engine.set_param(&d.name, None);
+                crate::app::environment_undo::set_dial(app, &d.name, None);
             }
         }
     }
@@ -451,14 +398,14 @@ pub(super) fn dial_as(ui: &Ui, app: &mut App, d: &Dial, id: &str, label: &str, r
         let back = if d.group == Group::Atmosphere {
             "Back to the map's item's value"
         } else {
-            "Back to the game's default"
+            "Back to the default"
         };
         if controls::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::UNDO), format!("{id}-reset"), back)) {
-            app.pairing.engine.set_param(&d.name, None);
+            crate::app::environment_undo::set_dial(app, &d.name, None);
         }
     }
     if let Some(v) = set {
-        app.pairing.engine.set_param(&d.name, Some(v));
+        crate::app::environment_undo::set_dial(app, &d.name, Some(v));
     }
 }
 
