@@ -745,7 +745,8 @@ fn links_apart(a: &Links, b: &Links) -> (usize, u64) {
 
 /// The transport traced on the GPU (`transport::Inputs::gpu`) against the
 /// CPU's on an open-topped rooms level with grates, leaves and ghost
-/// panels. A hit on a grate or leaves is traced again on the CPU, and the
+/// panels. A hit on a grate or leaves is tested with the cutout on the
+/// CPU and a ray it lets through sent on past it on the device, and the
 /// ghosts are empty on both, so only a ray the device's fast math parts
 /// at an edge differs: under 1% of the rays. Skips with no GPU device.
 #[test]
