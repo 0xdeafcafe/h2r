@@ -36,6 +36,7 @@ use crate::native_world_glue::{Raw, StageDecoder, StageImages, StagePalettes, pa
 use native_render::stage_images::{LayeredImages, MapStageSource};
 
 mod display;
+pub mod host;
 mod hologram;
 mod hologram_material;
 mod sky;
@@ -2097,7 +2098,15 @@ struct Opened {
 }
 
 fn open(name: &str, palettes: StagePalettes, formats: Option<StreamFormats>, live_cubes: bool) -> Result<Opened, load::Error> {
-    let (mut map, files) = native_map::open(name)?;
+    let (map, files) = native_map::open(name)?;
+    opened(map, files, palettes, formats, live_cubes)
+}
+
+/// [`open`] over a map the caller opened (a host with no mounted game:
+/// [`host::HostSky`]).
+fn opened(
+    mut map: NativeMap, files: assets::ResourceFiles, palettes: StagePalettes, formats: Option<StreamFormats>, live_cubes: bool,
+) -> Result<Opened, load::Error> {
     let ctx = tags::object::Context::read(&mut map)?;
     let lib = tags_material::ShaderLibrary::with_metadata(&map, ctx.meta.shader_view());
     Ok(Opened {

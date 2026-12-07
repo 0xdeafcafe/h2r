@@ -282,9 +282,39 @@ const SLICE_REFRESH: Duration = Duration::from_millis(20);
 
 /// The executor's handle. Cheap to clone; the game thread and every
 /// connection share one.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Agent {
     shared: Arc<Shared>,
+}
+
+/// Whether the simulation is unmounted, outside the state's lock: a host
+/// method (`sim.mount`) runs with that lock held and changes it
+/// ([`Agent::set_unmounted`]).
+#[derive(Default)]
+struct MountFlag {
+    unmounted: std::sync::atomic::AtomicBool,
+    /// When it was mounted again: ticks start again from here, not stale
+    /// at once.
+    remounted: Mutex<Option<Instant>>,
+}
+
+impl MountFlag {
+    fn unmounted(&self) -> bool {
+        self.unmounted.load(Ordering::SeqCst)
+    }
+
+    /// Mounted again within the stale window: no tick is missing yet.
+    fn grace(&self) -> bool {
+        self.remounted.lock().unwrap_or_else(|e| e.into_inner()).is_some_and(|t| t.elapsed() < TICK_STALE)
+    }
+}
+
+impl Default for Agent {
+    fn default() -> Self {
+        let mount = Arc::new(MountFlag::default());
+        let state = State { mount: Arc::clone(&mount), ..State::default() };
+        Agent { shared: Arc::new(Shared { mount, state: Mutex::new(state), ..Shared::default() }) }
+    }
 }
 
 #[derive(Default)]
@@ -299,6 +329,7 @@ struct Shared {
     /// ([`Agent::on_structure_collision`]).
     structure_listeners: crate::hot::collision::StructureListeners,
     editor_calls: OnceLock<crate::sim::calls::Shared>,
+    mount: Arc<MountFlag>,
     state: Mutex<State>,
     wake: Condvar,
     connection_reads_running: AtomicUsize,
@@ -353,7 +384,7 @@ struct State {
     /// no ticks and draws every frame. Its level is loaded, not loading;
     /// game methods are answered between slices and a deferred answer is
     /// polled there without waiting for a tick ([`Agent::set_unmounted`]).
-    unmounted: bool,
+    mount: Arc<MountFlag>,
     /// Methods the host answers, by name.
     host: BTreeMap<String, (Access, HostMethod)>,
     connection_reads: BTreeMap<String, ConnectionRead>,
@@ -1020,17 +1051,18 @@ impl Agent {
     /// frame there (docs/extensions/agent/agent-api-session.md, "Sim
     /// unmounted").
     pub fn set_unmounted(&self, on: bool) {
-        let mut s = self.lock();
-        if s.unmounted != on {
-            s.unmounted = on;
+        // No state lock: `sim.mount` calls this from inside a host method,
+        // which runs with the lock held.
+        let mount = &self.shared.mount;
+        if mount.unmounted.swap(on, Ordering::SeqCst) != on {
             // Ticks start again from here: not stale at once.
-            s.last_tick = (!on).then(Instant::now);
+            *mount.remounted.lock().unwrap_or_else(|e| e.into_inner()) = (!on).then(Instant::now);
         }
     }
 
     /// Whether the simulation is unmounted ([`Self::set_unmounted`]).
     pub fn is_unmounted(&self) -> bool {
-        self.lock().unmounted
+        self.shared.mount.unmounted()
     }
 
     /// After each game tick, on the game's thread. Answers everything
@@ -1198,13 +1230,13 @@ impl State {
     }
 
     fn ticking(&self) -> bool {
-        !self.unmounted && self.last_tick.is_some_and(|t| t.elapsed() < TICK_STALE)
+        !self.mount.unmounted() && (self.last_tick.is_some_and(|t| t.elapsed() < TICK_STALE) || self.mount.grace())
     }
 
     fn phase_now(&self) -> Phase {
         // Without the tick observer there are no ticks to go by. An
         // unmounted simulation runs none in a loaded level.
-        if !self.no_tick_hook && !self.ticking() && !self.holding && !self.unmounted {
+        if !self.no_tick_hook && !self.ticking() && !self.holding && !self.mount.unmounted() {
             return Phase::Loading;
         }
         // The main menu's background runs as a cutscene of its own
@@ -1533,7 +1565,7 @@ impl State {
             }
             // With the simulation unmounted no tick comes: the poll runs at
             // each slice (a drawn frame is what it waits for).
-            let fresh = self.ticks == d.from_ticks && !d.paused_safe && !self.unmounted;
+            let fresh = self.ticks == d.from_ticks && !d.paused_safe && !self.mount.unmounted();
             let out = if fresh {
                 None
             } else {

@@ -1019,6 +1019,16 @@ mod latency {
         encoded: Option<Instant>,
     }
 
+    /// A pose received this long before its frame was drawn is stale: the
+    /// headset is not sending poses (a live one sends 72 a second).
+    pub const STALE_POSE: std::time::Duration = std::time::Duration::from_millis(500);
+
+    /// Whether a frame drawn at `drawn` from the pose received at `pose`
+    /// redrew a stale pose ([`STALE_POSE`]).
+    pub fn pose_is_stale(pose: Instant, drawn: Instant) -> bool {
+        drawn.saturating_duration_since(pose) > STALE_POSE
+    }
+
     /// Frames kept while their units are in flight.
     pub const IN_FLIGHT: usize = 256;
 
@@ -1139,6 +1149,12 @@ mod latency {
         fed: Instant,
     ) {
         let Some(pose) = pose else { return };
+        // A pose that old is a headset that stopped sending (taken off,
+        // app paused): the frame redraws the last pose, and its age would
+        // run the draw stage up forever. It is not measured.
+        if drawn.is_some_and(|drawn| pose_is_stale(pose, drawn)) {
+            return;
+        }
         let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
         if stages.len() >= IN_FLIGHT {
             stages.pop_front();
@@ -1227,6 +1243,20 @@ mod latency {
         0
     }
 
+    /// The eye-flight tickets' time out and the draws that waited at the
+    /// cap, as the line's tail; empty with no GPU.
+    #[cfg(feature = "gpu")]
+    fn eye_flight_tail() -> String {
+        let (n, mean, max) = native_render::eye_flight::take_held();
+        let waited = native_render::eye_flight::take_waited();
+        format!(", eye flight held {mean:.1}/{max:.1} ms (mean/max over {n}), waited at the cap {waited}")
+    }
+
+    #[cfg(not(feature = "gpu"))]
+    fn eye_flight_tail() -> String {
+        String::new()
+    }
+
     fn elapsed_ms(start: Instant, end: Instant) -> f32 {
         end.saturating_duration_since(start).as_secs_f32() * 1e3
     }
@@ -1310,12 +1340,13 @@ mod latency {
         }
         let latest: Vec<String> = named.iter().map(|(_, s)| format!("{:.0}", s.latest_ms.unwrap_or(0.0))).collect();
         out.push_str(&format!(
-            "; frame {last_frame} (pose {last_pose}): {}; zero-copy {zero_copy} of {} frames; encoder slot replaced {} frames, ring skipped {} units, eye frames skipped {}",
+            "; frame {last_frame} (pose {last_pose}): {}; zero-copy {zero_copy} of {} frames; encoder slot replaced {} frames, ring skipped {} units, eye frames skipped {}{}",
             latest.join("/"),
             window.count,
             window.encoder_slot_replaced,
             window.ring_skipped,
             window.eye_frames_skipped,
+            eye_flight_tail(),
         ));
         Some(out)
     }
@@ -3011,6 +3042,20 @@ mod tests {
         assert_eq!(record.head.pos, [1.0, 2.0, 3.0]);
         assert_eq!((record.eyes[0].left, record.eyes[1].left), (-0.8, -0.7));
         assert_eq!((record.eyes[0].down, record.eyes[1].down), (-0.9, -0.6));
+    }
+
+    #[test]
+    fn a_frame_that_redrew_a_stale_pose_is_not_measured() {
+        let now = Instant::now();
+        let old = now - latency::STALE_POSE - std::time::Duration::from_secs(17);
+        assert!(latency::pose_is_stale(old, now));
+        assert!(!latency::pose_is_stale(now - std::time::Duration::from_millis(40), now));
+        let stamps = ReadStamps { submitted: Some(now), gpu_done: Some(now), mapped: Some(now) };
+        latency::fed(0x57a1e, 1, Some(old), Some(now), stamps, now);
+        assert!(latency::pose_received(0x57a1e).is_none(), "the stale frame took no stage");
+        latency::fed(0x57a1f, 2, Some(now), Some(now), stamps, now);
+        assert!(latency::pose_received(0x57a1f).is_some());
+        latency::sent(0x57a1f);
     }
 
     #[test]

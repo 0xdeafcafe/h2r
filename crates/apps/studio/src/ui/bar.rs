@@ -282,9 +282,10 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
 }
 
-/// The Live menu's label: the signed-in gamertag, else "Live".
+/// The Live menu's label: the signed-in gamertag, else "Account" (the
+/// documents' Live tab already has "Live").
 fn live_label(app: &App) -> String {
-    app.shown_gamertag().map_or_else(|| "Live".to_owned(), str::to_owned)
+    app.shown_gamertag().map_or_else(|| "Account".to_owned(), str::to_owned)
 }
 
 /// The Studio's one Live account (docs/apps/studio/agent-api/agent-api.md, "Live

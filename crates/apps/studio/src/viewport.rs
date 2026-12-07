@@ -25,6 +25,7 @@ pub(crate) mod place_tools;
 pub(crate) mod scatter;
 pub(crate) mod launch;
 pub(crate) mod placements;
+pub(crate) mod picture_marks;
 pub(crate) mod playtest;
 pub(crate) mod readiness;
 pub(crate) mod mesh_tool;
@@ -417,6 +418,8 @@ pub struct ViewportView {
     gizmo_disc: Option<([f32; 2], f32)>,
     /// The selection's label this frame (x0, y0, x1, y1) and its text.
     selection_chip: Option<([f32; 4], String)>,
+    /// The placements' captions over the game's picture.
+    picture_marks: picture_marks::PictureMarks,
     /// The time-of-day bar and the sun's handle.
     daylight: daylight::Daylight,
     /// The time of day the picture previews, as last reckoned by [`Self::draw`].
@@ -480,6 +483,7 @@ impl ViewportView {
             handle: [MoveType::NONE; 2],
             gizmo_disc: None,
             selection_chip: None,
+            picture_marks: Default::default(),
             daylight: Default::default(),
             day: None,
         }
@@ -676,7 +680,7 @@ impl ViewportView {
         let based = gpu
             .ctx
             .filter(|_| level::LevelView::applies(vp))
-            .and_then(|ctx| self.level.draw(ctx, vp, &app.layers, &self.level_inputs, camera, size_px, session.collision()));
+            .and_then(|ctx| self.level.draw(ctx, session, vp, &app.layers, &self.level_inputs, camera, size_px, session.collision()));
         let resized = match based {
             Some(b) => {
                 let base = render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };
@@ -804,7 +808,7 @@ impl ViewportView {
         // The selection's brackets and label, clear of the gizmo and the
         // captions.
         if edit {
-            self.selection_widget(ui, app, rect, labelled, &captions);
+            self.selection_widget(ui, app, app.session.camera(), rect, labelled, &captions);
         }
         // The area's handles, on the selected netgame flag.
         let (over_area, using_area) = self.area.run(ui, app, origin, size, aspect);
@@ -1167,6 +1171,23 @@ impl ViewportView {
     /// operation, axes and snapping, and the same edits. The game draws
     /// every placement, so the gizmo shows on a selection Studio's own
     /// layers draw nothing for.
+    /// The placements' captions over the game's picture at `origin`,
+    /// `size`, seen from `camera` (the pose the game drew it from), hidden
+    /// behind the level ([`picture_marks`]). Returns their rectangles for
+    /// [`Self::picture_selection`].
+    pub fn picture_labels(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2]) -> Vec<[f32; 4]> {
+        let rect = [origin[0], origin[1], size[0], size[1]];
+        self.picture_marks.draw(ui, app, camera, rect, labels_selection(app))
+    }
+
+    /// The selection's bracket and label over the game's picture, clear
+    /// of the gizmo and of `captions` (the Edit view's selection widget,
+    /// with the picture's camera).
+    pub fn picture_selection(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, origin: [f32; 2], size: [f32; 2], captions: &[[f32; 4]]) {
+        let rect = [origin[0], origin[1], size[0], size[1]];
+        self.selection_widget(ui, app, camera, rect, labels_selection(app), captions);
+    }
+
     pub fn picture_gizmo(
         &mut self,
         ui: &Ui,
@@ -1442,7 +1463,7 @@ impl ViewportView {
     /// corner brackets, `gameplay_view::bracket_edges`), and a label
     /// (type glyph and name, or the count) beside it, clear of the
     /// gizmo's disc and of the captions drawn.
-    fn selection_widget(&mut self, ui: &Ui, app: &App, rect: [f32; 4], labelled: bool, captions: &[[f32; 4]]) {
+    fn selection_widget(&mut self, ui: &Ui, app: &App, camera: &geometry::Camera, rect: [f32; 4], labelled: bool, captions: &[[f32; 4]]) {
         self.selection_chip = None;
         if !labelled {
             return;
@@ -1458,7 +1479,7 @@ impl ViewportView {
         };
         let (origin, size) = ([rect[0], rect[1]], [rect[2], rect[3]]);
         let view = [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]];
-        let picture = gizmo_look::Picture::new(app.session.camera(), origin, size);
+        let picture = gizmo_look::Picture::new(camera, origin, size);
         let glyph_box = geometry::Bounds { min: [-0.3, -0.3, 0.0], max: [0.3, 0.3, 0.6] };
         let mut union: Option<[f32; 4]> = None;
         let mut boxed = true;

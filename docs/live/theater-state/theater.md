@@ -195,7 +195,7 @@ Offline samples are `theater.films`, `theater.film`, `theater.playback` and `the
 
 ## Playing in Studio
 
-Studio plays a film in its one game session with `h2 theater play <film> --editor [--editor-size <W>x<H>]` (`crates/apps/cli/src/theater_cmd.rs`, Studio's `play::launch::Launch::film`). The player's window is hidden and owned by Studio: it keeps running when it loses focus, opens at the size of Studio's picture, and quits when Studio does (`PARENT_ENV`, `watch_parent`). Studio shows its picture through `render.picture` and drives it with the `theater.*` methods; `theater.speed` takes 0.25 to 8 there as everywhere ([films.md](../../apps/studio/films.md)).
+Studio plays a film in its one game session with `h2 theater play <film> --editor [--editor-size <W>x<H>]` (`crates/apps/cli/src/theater_cmd.rs`, Studio's `play::launch::Launch::film`). The player's window is hidden and owned by Studio: it keeps running when it loses focus, opens at the size of Studio's picture, and quits when Studio does (`PARENT_ENV`, `watch_parent`). Studio shows its picture through `render.picture` and drives it with the `theater.*` methods. Like `h2 play`, `h2 theater play` builds the image under `--out` before it starts when none there is current for this `h2` and disc; `theater.speed` takes 0.25 to 8 there as everywhere ([films.md](../../apps/studio/films.md)).
 
 ## Sharing and the web
 

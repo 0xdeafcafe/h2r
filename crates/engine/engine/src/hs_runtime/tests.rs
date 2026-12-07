@@ -505,3 +505,29 @@ fn a_command_atom_stores_in_the_current_script_and_parks_its_thread() {
     assert_eq!(g.u32(record + 0x28).unwrap(), 0);
     assert!(builtins::take_park(7));
 }
+
+// A map whose scripts do not read loads with scripts off (`start`).
+
+#[test]
+fn scripts_off_clears_the_thread_flag_and_closes_the_update_gate() {
+    let mut g = FakeGuest::new();
+    let pool = 0x0050_0000;
+    g.map(0x004f_9000, 0x1000).map(pool, 0x1000);
+    g.put_u32(THREADS, pool).put_u8(pool + THREADS_FLAG, 1).put_u8(crate::hs_update::ENABLED, 1);
+    scripts_off(&mut g).unwrap();
+    assert_eq!(g.u8(pool + THREADS_FLAG), Ok(0));
+    assert_eq!(g.u8(crate::hs_update::ENABLED), Ok(0));
+}
+
+#[test]
+fn the_header_summary_names_the_tables_a_failed_read_saw() {
+    let mut g = FakeGuest::new();
+    let scnr = 0x0900_0000;
+    g.map(0x004f_5000, 0x1000).map(scnr, 0x400);
+    g.put_u32(points::SCENARIO.base, scnr).put_u32(scnr + 0x238, 12).put_u32(scnr + 0x23c, 0x0900_0900);
+    let text = header_summary(&g);
+    assert!(text.contains("scenario at 0x09000000"), "{text}");
+    assert!(text.contains("nodes 12 at 0x09000900"), "{text}");
+    g.put_u32(points::SCENARIO.base, 0x7000_0000);
+    assert!(header_summary(&g).contains("unreadable"));
+}

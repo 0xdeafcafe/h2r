@@ -1,7 +1,7 @@
 # The game view: the game's picture inside Studio
 
 Status: Partly built. The frame feed (`render.picture`, GV1), the Game panel (GV2: the ring's picture of the session's game, `game.status`, `game.snapshot`), the editor-mode game (GV3, below: the flag, the hidden-window picture, the suppressed pause menu, `game.start`, `game.stop`, F5 through `game.play`), the one session resolver ("The one session"), the cameras (GV5, `game.camera`: Player, Free and Editor on `render.view`) and the editor-mode overlays (`debug.view` and the selection's `editor.marks`, below) are built; input is not. F5 and `game.start` start the editor-mode game and the panel shows its picture. A game over `tcp://` has no picture in Studio yet: the JPEG stream is not decoded. Editing in the panel is built (PM5: click to select, the gizmo over the picture; "Editing in the panel"). Input capture is built (GV4: Play captures keyboard, mouse and gamepad as `input.pad`; Escape releases; "Input"). Bots are built (PM3: `--bots N`, `bots.add`, `bots.remove`; "Bots"). Pop out is built: the panel moves into Studio's Game window and snaps back (`game.placement`; "Pop out").
-Code: built in `crates/extensions/agent/src/picture.rs` and `crates/extensions/agent-proto/src/picture.rs` (the frame feed, `render.picture`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the ring reader), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests` (with `find_h2_follows_a_symlinked_editor_to_its_build` and `a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words`), `studio::play::tests::a_held_launch_finishes_without_resuming_the_engine`, `game_render::render_agent::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`click_picture`, the picture gizmo) and `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`).
+Code: built in `crates/extensions/agent/src/picture.rs`, `crates/extensions/agent-proto/src/picture.rs` and `picture_surface.rs` (the frame feed, `render.picture`, and its shared surfaces), `crates/apps/app/src/picture.rs` and `crates/platform/gfx/src/surface.rs` (the game's surface copy, `SharedSurface`) and in Studio's `crates/apps/studio/src/play/picture.rs` (the surface and ring reader), `src/viewport/picture_marks.rs` (the captions over the picture), `src/app/game_window.rs`, `src/ui/game_window.rs` and `src/main.rs` (`GameWin`: the Game window), `src/ui/game_view.rs` (the panel's texture), `src/play/session.rs` (the session resolver), `src/api/game.rs` (`game.status`, `game.snapshot`, `game.start`, `game.stop`, `game.camera`) and `src/api/game_link.rs` (`game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.edit`, `game.control`, `game.settings`); and, for GV3, `crates/apps/cli/src/play_cmd/editor.rs` (the flag, its refusals and `NoStart`), `crates/apps/app` (`AppConfig::hidden`), Studio's `play/launch.rs` (`Launch::editor`), `play.rs` (`start_own`, `OwnGame`) and `play/pair.rs` (`Request::StartOwn`); for GV5, Studio's `play/camera.rs` (`Sync`, the policy; `Play::drive_camera`, once a frame), the Game panel's camera picker in `ui/play.rs` and `game.camera` in `api/game.rs`; for the overlays, Studio's `play/overlays.rs` (`Sync`; `Play::drive_overlays`, once a frame), the panel's overlay menu in `ui/play.rs`, and the game's views in `crates/extensions/agent/src/debug_views/debug_static.rs`; input (GV4) is planned in Studio's `play` and `ui` modules. Tests: `studio::play::session::tests` (the resolver), `studio::play::tests::a_second_game_never_replaces_the_live_session`, `studio::play::tests::a_reconnect_to_another_process_ends_the_session_and_its_pending_writes`, `studio::play::tests::the_one_running_game_is_offered_and_never_connected_on_its_own`, `studio::api::tests::game_tests` (session status, stop refused when not owned, start and stop), `studio::play::camera::tests`, `studio::play::overlays::tests`, `agent::debug_views::debug_static::tests` (spawn points, netgame flags, nav), `cli::play_cmd::editor::tests` (the Start gate), `cli::play_cmd::tests::play_parses_the_editor_flags`, `studio::play::launch::tests` (with `find_h2_follows_a_symlinked_editor_to_its_build` and `a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words`), `studio::play::tests::a_held_launch_finishes_without_resuming_the_engine`, `game_render::render_agent::picture::tests`, `studio::play::picture::tests`, `headless::tests::the_game_panel_shows_the_picture_and_its_stall`; for Pop out, `studio::app::game_window::tests` (the placement, close as snap back, session.json, the focused surface), `studio::api::tests::game_tests::placement_is_refused_without_a_window` and `studio::api::tests::game_tests::placement_moves_the_picture_and_keeps_its_one_subscription`; editing in the panel in `ui/game_view.rs` (`click_picture`, the picture gizmo) and `viewport.rs` (`pick_click`, `gizmo_action`, `ViewportView::picture_gizmo`).
 Switch: none.
 
 Studio has a **Game** panel that shows a running game's own frames, live.
@@ -179,6 +179,15 @@ The game publishes its presented frame through a new host method group,
 `FrameSource`), or from the headless GPU target on a game with no
 window.
 
+- **Local on a Mac: shared GPU surfaces.** Studio asks first for
+  `render.picture.open {transport: "surface"}`. The game copies each
+  presented frame on the GPU into one of two IOSurfaces at the frame's
+  own size and answers with the path of a small block they agree through
+  (the pair's ids and generation, a sequence per surface, the newest
+  frame, Studio's holds). Studio opens the same surfaces by id and draws
+  the newest as a texture, with no readback, no CPU copy and no upload,
+  at every frame the game presents (up to 240 a second). The block's
+  protocol is in [agent-api-render.md](../../extensions/agent/agent-api-render.md#picture-feed-renderpicture).
 - **Local: a shared-memory ring.** `render.picture.open {width?, fps?}`
   answers with the path of a memory-mapped file under the cache
   directory, mode 0600: a header (size, format, the newest slot, a
@@ -195,11 +204,32 @@ window.
   to binary frames, as `live.subscribe` does, and sends each frame there
   as a JPEG, at the asked rate and size (default 15 a second at
   640 wide).
-- **Why not a shared GPU surface.** An IOSurface shared between the two
-  processes' Metal devices avoids the readback and the upload, but it
-  needs raw Metal under `wgpu` on both sides and exists on one
-  platform. The ring is measured first; the surface is a later change
-  behind the same `open` if a 60 Hz view costs the game too much.
+- **The surfaces, frame by frame.**
+
+  ```
+   game (agent-picture worker)              Studio (main thread)
+   claim the free slot (seq odd) ─┐         take newest: hold slot, seq even?
+   GPU copy frame → surface[slot] │         draw surface[slot] as the World
+   wait for the copy              │         submit the frame
+   publish: seq even, newest ─────┘──────>  after_submit: release the old slot
+                                            once the GPU is done with it
+  ```
+
+  The game never writes a slot Studio holds, and Studio never takes a slot
+  being written; with both held the game skips the frame. A slot no GPU
+  submission released (a headless run draws nothing) is released after
+  a second (`play::picture`, `RELEASE_AFTER`).
+- **Falling back to the ring.** A game that refuses the surface (an older
+  game, a device that is not Metal with unified memory) is asked for the
+  ring on the same connection. Surfaces Studio cannot open
+  (`IOSurfaceLookup` refuses the id) or Metal will not wrap as a texture
+  give the ring too, once per picture, with one stderr line; the last
+  frame stays on show until the ring's first. `game.status`'s `picture`
+  and `view.stats`' `render_view` say which (`transport`, `source`) and
+  why (`fell_back`). The surfaces are global IOSurfaces: Apple has
+  deprecated those for a Mach port handed over a Mach or XPC channel,
+  which Studio and the game do not have; a macOS that stops looking them
+  up gives the ring, not a broken picture.
 - **Cost.** A reader that stops reading costs the game nothing: the
   game skips the readback while the newest slot is unread for a second,
   and stops when the client closes or drops.
@@ -400,9 +430,10 @@ booted.
 off under tests). A game that does not offer `sim.mount` plays and stops
 as a paused warm game does ([Play and the warm game](#play-and-the-warm-game)).
 
-The picture reaches Studio through the shared-memory ring
-([Frames](#frames)), one CPU copy a frame; a shared GPU surface is not
-built.
+The picture reaches Studio through the game's shared GPU surfaces, drawn
+with no copy at the game's own size and rate, else through the
+shared-memory ring, one CPU copy a frame ([Frames](#frames)).
+`view.stats`' `render_view` reads which, and the frames a second.
 
 ### Play and the warm game
 
@@ -468,12 +499,13 @@ document only: they are not sent.
 A game an agent connected is the session like any other. When it offers
 `render.picture.open`, the session opens its
 picture (`Bridge.picture`, `play::picture::Picture`): a connection of its
-own asks for the ring, and the panel maps it. The panel polls the ring once
-a frame while it is drawn, takes the newest frame, uploads it to a texture
-(`ui::game_view`) and draws it above the session controls, under the
-game's map, phase and the link plate's state. Under it, the size, rate,
-dropped frames and the frame's tick; a ring that has published nothing for
-two seconds says how long, and keeps the last frame. A hidden panel does
+own asks for the shared surfaces, else the ring ([Frames](#frames)). The
+panel polls once a frame while it is drawn, takes the newest frame, draws
+its surface or uploads it to a texture (`ui::game_view`), above the
+session controls, under the game's map, phase and the link plate's state.
+Under it, the size, rate, dropped frames and the frame's tick; a picture
+that has published nothing for two seconds says how long, and keeps the
+last frame. A hidden panel does
 not poll, and the game stops reading frames back a second after the newest
 one went unread. A game over `tcp://` has no ring and the panel says why
 (the stream's JPEG frames are not decoded yet). The picture ends with the
@@ -564,6 +596,33 @@ picture's presses through the viewport's own code.
 
 In Player, and for a connected game, Studio sends no pose, so the
 picture is only shown and its toolbar is off.
+
+### Studio's marks over the picture
+
+With the Free or Editor camera Studio draws its own marks over the
+game's picture, with the camera the game drew it from (`Pose::camera`:
+the editor camera and its lens, 70 degrees by default, `view.camera
+{fov}`). The game draws its own marks into the picture (the selection's
+`editor.marks`, the `debug.view` lines: [Follow the open map](#follow-the-open-map),
+"Overlays").
+
+| Mark | Drawn | Depth |
+|---|---|---|
+| Placement captions | the Edit view's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`) | hidden where the level stands between the eye and the placement |
+| The gizmo | `ViewportView::picture_gizmo` | over everything, as in Edit |
+| The selection's bracket and label | the Edit view's selection widget (`ViewportView::picture_selection`) | over everything, as in Edit |
+| Edit mode's wire | `ViewportView::mesh_overlay` | as in Edit |
+
+**Depth.** No depth crosses from the game. The captions take the Edit
+view's test: a ray from the eye to each caption's anchor against the
+level's triangles (`mirror::update_labels`, at most 128 rays), made again
+only when the camera, the picture's size or the placements change.
+Sharing the game's depth as a second surface would need the renderer to
+copy its depth buffer, at the world's render size, into a colour surface
+each frame; reprojecting would need Studio to draw the level's depth
+itself, the frame the Render view exists not to draw. The ray test is
+the one the Edit view already trusts. It does not see objects that move
+(bipeds, vehicles): a caption behind one still shows.
 
 ### In the viewport
 

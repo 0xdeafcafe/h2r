@@ -4138,6 +4138,7 @@ dependencies = [
  "host-dirs",
  "mem-watch",
  "objc2 0.6.5",
+ "objc2-core-foundation",
  "objc2-io-surface",
  "objc2-metal 0.3.2",
  "pollster",
@@ -7253,6 +7254,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
 dependencies = [
  "bitflags 2.13.2",
+ "libc",
  "objc2 0.6.5",
  "objc2-core-foundation",
 ]
@@ -10482,8 +10484,10 @@ dependencies = [
  "forge-build",
  "forge-doc",
  "forge-shapes",
+ "frame-scene",
  "frame-types",
  "game-core",
+ "game-render",
  "geometry-edit",
  "gfx",
  "guest-layout",

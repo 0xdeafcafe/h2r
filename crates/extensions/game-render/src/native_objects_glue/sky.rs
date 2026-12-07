@@ -28,11 +28,11 @@ pub(super) fn sky_states() -> EntryStates {
 }
 
 pub(super) struct Section {
-    index: u16,
+    pub(super) index: u16,
     /// The section's node map as read from its raw block: a palette
     /// section's rows go through it (`sky_rows::rows_of`), since the
     /// guest's `0x0003e380` that would load it does not run.
-    node_map: Vec<u8>,
+    pub(super) node_map: Vec<u8>,
     /// Each sky part: its index, its shader's datum and its pass count. A
     /// part whose shader the map's `clds` tag lists as a painted cloud
     /// layer (by tag index, the datum's low half) fades out over the tag's
@@ -43,7 +43,7 @@ pub(super) struct Section {
     /// The section's parts whose material is a stored Halo 3 shader: they
     /// draw through the family's sky stage (`h3_render::objects::
     /// SkyStage`; docs/games/h3/objects.md, "The sky"), not layer 15.
-    h3: Vec<u8>,
+    pub(super) h3: Vec<u8>,
     /// The parts' shaders' tag names, by datum: under the 3D sky the part
     /// whose shader is the moon's painted twin is left out, the moon drawn
     /// as a body on its orbit instead (`sky_bodies::hidden_twins`;
@@ -259,10 +259,6 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
             return;
         }
     };
-    // `0x0004c690` draws a part only when its shader's template has a
-    // layer-15 pass (the mask bit tested at `0x0004c88a`), so a sky with
-    // none draws nothing there either: the frame keeps its clear behind
-    // it. The load said so once ([`load`]).
     let reader = crate::native_world_glue::ReadMemory(mem);
     if sections.iter().any(|s| !s.h3.is_empty()) {
         match mirror {
@@ -270,9 +266,76 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
             Some(_) => { render_bridge::gap::once("one_frame: the ocean's reflection leaves out the sky's halo 3 parts"); }
         }
     }
+    let rows = |section: &Section| {
+        sky_rows::rows_of(&reader, u32::from(section.index), || Ok(section.node_map.clone())).map_err(str::to_owned)
+    };
+    let pass = match plan(&models, mode, sections, inputs, builder, crate::native_world_glue::pipeline_target(), rows) {
+        Ok(Planned::Pass(pass)) => pass,
+        Ok(Planned::Nothing) => {
+            render_bridge::native_sky::step("no_layer_15_part");
+            return;
+        }
+        Ok(Planned::Held) => {
+            render_bridge::native_sky::step("pipeline_held");
+            render_bridge::frame_wait::hold("sky");
+            return;
+        }
+        Err(why) => {
+            render_bridge::gap::once(format_args!("one_frame: {why}"));
+            return;
+        }
+    };
+    // What the frame will issue, for a sky that is in the scene and not on
+    // screen (`render.scene`: `sky_pushed`, `sky_draw_<shape>`).
+    render_bridge::native_sky::step("pushed");
+    for (_, d) in &pass.draws {
+        let s = &d.state;
+        render_bridge::native_sky::step(render_bridge::native_sky::draw_shape(
+            s.depth_compare, s.depth_write, s.blend.is_some(), s.color_writes.bits(), s.w_clamp));
+    }
+    let (_, view) = builder.open().expect("one_frame: sky view");
+    match mirror {
+        None => push_objects(u32::from(view.key.view), pass),
+        // Pushed in order with the reflection's bind and clear, so it
+        // draws on the target they bound.
+        Some(words) => native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
+            slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
+            stage: Box::new(MirroredSky { pass, words: *words }),
+        }),
+    }
+}
+
+/// What [`plan`] made of the sky.
+pub(super) enum Planned {
+    /// No part has a layer-15 pass: `0x0004c690` draws nothing.
+    Nothing,
+    /// A draw's pipeline is still compiling: nothing this frame.
+    Held,
+    /// The sky's draws, as the objects' late run (`ViewSlot::Late`).
+    Pass(ObjectsPass),
+}
+
+/// The sky's layer-15 items in the open view of `builder` and their
+/// planned draws, with each section's rows from `rows`: what the game's
+/// walk ([`draw`], rows from the guest's sky) and a host with no guest
+/// ([`super::host::HostSky`], rows from the tags) both draw. `target` is
+/// the device and the formats the pipelines are made for. An error names
+/// the gap.
+pub(super) fn plan(
+    models: &Arc<Models>,
+    mode: TagId,
+    sections: &[Section],
+    inputs: frame_scene::LayerInputs,
+    builder: &mut SceneBuilder,
+    target: (wgpu::Device, wgpu::TextureFormat, wgpu::TextureFormat),
+    mut rows: impl FnMut(&Section) -> Result<Vec<frame_scene::Row>, String>,
+) -> Result<Planned, String> {
+    // `0x0004c690` draws a part only when its shader's template has a
+    // layer-15 pass (the mask bit tested at `0x0004c88a`), so a sky with
+    // none draws nothing there either: the frame keeps its clear behind
+    // it. The load said so once ([`load`]).
     if sections.iter().all(|s| s.parts.is_empty()) {
-        render_bridge::native_sky::step("no_layer_15_part");
-        return;
+        return Ok(Planned::Nothing);
     }
     let index = builder.push_layer(LayerPass {
         layer: LAYER, stencil_off: false, texaccum: false, items: 0..0, remainder: 0, inputs,
@@ -285,13 +348,7 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     // painted.
     let hidden = native_render::sky_bodies::hidden_twins();
     for section in sections.iter().filter(|s| !s.parts.is_empty()) {
-        let rows = match sky_rows::rows_of(&reader, u32::from(section.index), || Ok(section.node_map.clone())) {
-            Ok(rows) => rows,
-            Err(why) => {
-                render_bridge::gap::once(format_args!("one_frame: sky section {} pose: {why}", section.index));
-                return;
-            }
-        };
+        let rows = rows(section).map_err(|why| format!("sky section {} pose: {why}", section.index))?;
         faded.extend(faded_parts(section, sky_clouds::fade_band_now));
         for &(part, shader, passes) in &section.parts {
             if section.hides(shader, &hidden) {
@@ -311,63 +368,30 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     // The volumetric layer's cover fades in over the band only where a
     // painted layer of this sky fades out.
     sky_clouds::note_fading(!faded.is_empty());
-    let (scene, view) = builder.open().expect("one_frame: sky view");
+    let (scene, _) = builder.open().expect("one_frame: sky view");
     let pass = &scene.layer_passes[index as usize];
     // Layer fifteen never binds the layer-one/bloom material constant.
     let entry = ObjectLayerEntry { states: sky_states(), c18: MaterialConstant18::new([0.; 4], None, None) };
     let mut draws = Vec::new();
     {
         let mut lit = models.lit.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(lit) = lit.as_mut() else {
-            render_bridge::gap::once("one_frame: sky GPU geometry is not uploaded");
-            return;
-        };
+        let lit = lit.as_mut().ok_or("sky GPU geometry is not uploaded")?;
         for item in scene.items_of(pass) {
-            let planned = match lit.plan_layer_item(mode.0, LAYER, scene, pass, item, &entry) {
-                Ok(planned) => planned,
-                Err(why) => {
-                    render_bridge::gap::once(format_args!("one_frame: sky {:?} pass {}: {why:?}", item.key, item.pass));
-                    return;
-                }
-            };
+            let planned = lit.plan_layer_item(mode.0, LAYER, scene, pass, item, &entry)
+                .map_err(|why| format!("sky {:?} pass {}: {why:?}", item.key, item.pass))?;
             draws.extend(planned.into_iter().map(|mut draw| {
                 draw.sky_fade = faded.iter().find(|(key, _)| *key == draw.key).map(|&(_, band)| band);
                 (mode.0, draw)
             }));
         }
-        let (gpu, colour, depth) = crate::native_world_glue::pipeline_target();
-        let ready = match lit.frame_pipelines_ready(&gpu, colour, depth, &draws) {
-            Ok(ready) => ready,
-            Err(why) => {
-                render_bridge::gap::once(format_args!("one_frame: sky pipeline: {why}"));
-                return;
-            }
-        };
-        if !ready {
-            render_bridge::native_sky::step("pipeline_held");
-            render_bridge::frame_wait::hold("sky");
-            return;
+        let (gpu, colour, depth) = target;
+        if !lit.frame_pipelines_ready(&gpu, colour, depth, &draws).map_err(|why| format!("sky pipeline: {why}"))? {
+            return Ok(Planned::Held);
         }
     }
-    // What the frame will issue, for a sky that is in the scene and not on
-    // screen (`render.scene`: `sky_pushed`, `sky_draw_<shape>`).
-    render_bridge::native_sky::step("pushed");
-    for (_, d) in &draws {
-        let s = &d.state;
-        render_bridge::native_sky::step(render_bridge::native_sky::draw_shape(
-            s.depth_compare, s.depth_write, s.blend.is_some(), s.color_writes.bits(), s.w_clamp));
-    }
-    let pass = ObjectsPass { slot: ViewSlot::Late, view: 0, models, draws, texaccum: None, spheres: Default::default() };
-    match mirror {
-        None => push_objects(u32::from(view.key.view), pass),
-        // Pushed in order with the reflection's bind and clear, so it
-        // draws on the target they bound.
-        Some(words) => native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage {
-            slot: frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view },
-            stage: Box::new(MirroredSky { pass, words: *words }),
-        }),
-    }
+    Ok(Planned::Pass(ObjectsPass { slot: ViewSlot::Late, view: 0, models: Arc::clone(models), draws, texaccum: None, spheres: Default::default() }))
 }
+
 
 /// The sky's Halo 3 parts as the family's sky stage
 /// (`h3_render::objects::SkyStage`), in the view's late slot where

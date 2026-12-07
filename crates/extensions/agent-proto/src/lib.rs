@@ -50,6 +50,7 @@ pub mod memory_forensics;
 pub mod memory_serve;
 pub mod hot;
 pub mod picture;
+pub mod picture_surface;
 pub mod live;
 mod markers;
 mod load;

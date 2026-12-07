@@ -2500,6 +2500,10 @@ impl App {
                         if let Err(why) = scenario_edit::native_view::install_wave_tables(&xbe) {
                             eprintln!("studio: {why}");
                         }
+                        // What the sky model's lit programs and its rows read
+                        // (docs/engine/native-render/objects/native-objects-sky-host.md).
+                        self.session.stream_formats = scenario_edit::native_view::stream_formats(&xbe);
+                        self.session.sky_constants = scenario_edit::native_view::sky_constants(&xbe);
                         scenario_edit::native_view::ScenePalette::read(&xbe)
                     })
                     .map_err(|why| eprintln!("studio: no scene palette: {why}"))

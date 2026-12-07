@@ -318,6 +318,16 @@ impl Feature for AppPause {
                 drive(&mut *mem);
                 Ok(Flow::Continue)
             })
+            // Every other hook before the UI update goes first; one that
+            // takes the frame (a dialog opening) delays the latch a frame.
+            .after_feature("live-join-link")
+            .after_feature("theater-link")
+            .after_feature("forge-screens")
+            .after_feature("lab-takeover")
+            .after_feature(game_core::pause_change_map::FEATURE)
+            .after_feature(game_core::variant_quick::page::ROW_FEATURE)
+            .after_feature("theater-pause-driver")
+            .after_feature("vr-headset")
             .optional();
         Ok(())
     }

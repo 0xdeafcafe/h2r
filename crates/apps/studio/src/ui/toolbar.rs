@@ -963,7 +963,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     {
         actions.push(Action::SetCameraFov(fov));
     }
-    ui.set_item_tooltip("The camera's lens, measured as the game measures it (across a 4:3 view; 70 is the game's own). Edit and the game's picture draw the same lens");
+    ui.set_item_tooltip("Camera lens across a 4:3 view, as the game measures it; 70 is the game's own");
     theme::menu_group(ui, "Mode", width);
     let mode = app.pairing.camera.mode;
     let at = CameraMode::ALL.iter().position(|m| *m == mode).unwrap_or(0);

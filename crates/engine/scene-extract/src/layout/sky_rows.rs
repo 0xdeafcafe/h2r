@@ -88,6 +88,25 @@ impl Matrix {
         Some(Self { scale: f(0)?, forward: v(1)?, left: v(4)?, up: v(7)?, position: v(10)? })
     }
 
+    /// The matrix as its thirteen words lie in a tag (a `mode` node's
+    /// inverse bind at `+0x28`): scale, forward, left, up, position.
+    pub fn from_words(w: &[f32; 13]) -> Self {
+        let v = |k: usize| [w[k], w[k + 1], w[k + 2]];
+        Self { scale: w[0], forward: v(1), left: v(4), up: v(7), position: v(10) }
+    }
+
+    /// The inverse of a matrix of orthonormal axes and a uniform scale
+    /// (an inverse bind's): the transposed axes, the reciprocal scale and
+    /// the position taken back through both.
+    pub fn inverse(&self) -> Self {
+        let s = if self.scale != 0.0 { 1.0 / self.scale } else { 0.0 };
+        let (f, l, u) = (self.forward, self.left, self.up);
+        let (forward, left, up) = ([f[0], l[0], u[0]], [f[1], l[1], u[1]], [f[2], l[2], u[2]]);
+        let p = self.position;
+        let back = |axis: [f32; 3]| -(p[0] * axis[0] + p[1] * axis[1] + p[2] * axis[2]) * s;
+        Self { scale: s, forward, left, up, position: [back(f), back(l), back(u)] }
+    }
+
     /// `self` applied after `b` (`0x00142a60`, `ecx` = `self`, `edx` = `b`),
     /// in single precision in the guest's order of operations.
     pub fn times(&self, b: &Self) -> Self {
@@ -259,21 +278,123 @@ pub fn rows_of(
             }
             let mut matrices = (0..count).map(node_at).collect::<Result<Vec<_>, _>>()?;
             compound(mem, model, &mut matrices)?;
-            let map = node_map()?;
-            if map.is_empty() || map.len() > super::object_nodes::MAX_PALETTE {
-                return Err("map");
-            }
-            let mut rows = Vec::with_capacity(map.len() * 3);
-            for &index in &map {
-                rows.extend(matrices.get(usize::from(index)).ok_or("map")?);
-            }
-            rows
+            palette(&matrices, &node_map()?)?
         }
     };
+    finite(rows)
+}
+
+/// `rows` when every value is finite, else `constants`.
+fn finite(rows: Vec<Row>) -> Result<Vec<Row>, &'static str> {
     if !rows.iter().flatten().all(|v| v.is_finite()) {
         return Err("constants");
     }
     Ok(rows)
+}
+
+/// The palette `0x00137ac0` builds: for each entry of the section's node
+/// map, the matrix it names; `map` for an empty map, one past the
+/// palette's room or an entry naming no matrix made.
+fn palette(matrices: &[[Row; 3]], map: &[u8]) -> Result<Vec<Row>, &'static str> {
+    if map.is_empty() || map.len() > super::object_nodes::MAX_PALETTE {
+        return Err("map");
+    }
+    let mut rows = Vec::with_capacity(map.len() * 3);
+    for &index in map {
+        rows.extend(matrices.get(usize::from(index)).ok_or("map")?);
+    }
+    Ok(rows)
+}
+
+/// The executable's constants the sky's matrix takes (`0x0003ebd0`): the
+/// elevation of its forward axis (the double at `0x0045dbe0`), the global
+/// up (`[0x004687b0]`) and the per-node offset (`[0x004687a4]`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SkyConstants {
+    pub elevation: f64,
+    pub up: [f32; 3],
+    pub offset: [f32; 3],
+}
+
+impl SkyConstants {
+    /// The constants from the executable's image: `bytes_at(va, len)`
+    /// gives its bytes at a virtual address. An error when one does not
+    /// read or the up vector is not a unit vector.
+    pub fn read(bytes_at: impl Fn(u32, usize) -> Option<Vec<u8>>) -> Result<Self, String> {
+        let word = |va: u32| -> Option<u32> { Some(u32::from_le_bytes(bytes_at(va, 4)?.try_into().ok()?)) };
+        let vector = |va: u32| -> Option<[f32; 3]> {
+            let b = bytes_at(va, 12)?;
+            Some(std::array::from_fn(|i| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().expect("four bytes"))))
+        };
+        let elevation = bytes_at(SKY_ELEVATION, 8)
+            .and_then(|b| Some(f64::from_le_bytes(b.try_into().ok()?)))
+            .ok_or("the sky's elevation (0x0045dbe0) does not read from the executable")?;
+        let up = word(GLOBAL_UP).and_then(vector).ok_or("the global up ([0x004687b0]) does not read from the executable")?;
+        let offset = word(NODE_OFFSET).and_then(vector).ok_or("the node offset ([0x004687a4]) does not read from the executable")?;
+        let length = up.iter().map(|v| v * v).sum::<f32>().sqrt();
+        if !elevation.is_finite() || (length - 1.0).abs() > 1e-3 || !offset.iter().all(|v| v.is_finite()) {
+            return Err(format!("the executable's sky constants are not a sky's: elevation {elevation}, up {up:?}, offset {offset:?}"));
+        }
+        Ok(Self { elevation, up, offset })
+    }
+}
+
+/// A sky model as its tags give it, for a host with no guest (Studio's
+/// Edit view): what [`rows_of`] reads from the guest's model, rest pose
+/// and globals (docs/engine/native-render/objects/native-objects-sky-host.md).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TagSky {
+    /// The sky's matrix: [`sky_matrix`] of the `sky ` tag's `+0x14`,
+    /// `+0x18` and `+0x80`, the executable's elevation and up, and the
+    /// camera.
+    pub matrix: Matrix,
+    /// The per-node offset (`[0x004687a4]`).
+    pub offset: [f32; 3],
+    /// Each node's rest matrix, in node order (`0x0003ea60`'s).
+    pub rest: Vec<Matrix>,
+    /// Each node's inverse bind (`mode` node `+0x28`).
+    pub inverse_binds: Vec<Matrix>,
+    /// `mode +0x4` bit 2: a palette section is declined.
+    pub one_matrix: bool,
+    /// Detail level four's blend rows (`mode +0x34` by the group byte at
+    /// `+0x3c + 4`): up to four indices and the first three weights;
+    /// `None` when the model names no group for the level.
+    pub blends: Option<Vec<([u8; 4], [f32; 3])>>,
+}
+
+impl TagSky {
+    /// The rows of a section drawn by `node` (`SECTION_NODE`; -1 for a
+    /// palette section, whose node map is `node_map`), as [`rows_of`]
+    /// makes them from the guest, with its refusals.
+    pub fn rows(&self, node: i16, node_map: &[u8]) -> Result<Vec<Row>, &'static str> {
+        let count = self.rest.len();
+        if self.inverse_binds.len() != count {
+            return Err("rest");
+        }
+        let node_at = |n: usize| node_rows(&self.matrix, &self.rest[n], self.offset, &self.inverse_binds[n]);
+        let rows = match usize::try_from(node) {
+            Ok(node) if node >= count => return Err("node"),
+            Ok(node) => node_at(node).to_vec(),
+            Err(_) => {
+                if self.one_matrix {
+                    return Err("palette");
+                }
+                if count > MAX_MATRICES {
+                    return Err("node");
+                }
+                let mut matrices: Vec<[Row; 3]> = (0..count).map(node_at).collect();
+                for &(indices, weights) in self.blends.as_deref().ok_or("blend")? {
+                    if matrices.len() >= MAX_MATRICES {
+                        break;
+                    }
+                    let sum = blend(&matrices, indices, |c| Ok(weights[c]))?;
+                    matrices.push(sum);
+                }
+                palette(&matrices, node_map)?
+            }
+        };
+        finite(rows)
+    }
 }
 
 /// Appends the compound nodes of the sky's section group to `matrices`
@@ -295,24 +416,38 @@ fn compound(mem: &dyn GuestRead, model: u32, matrices: &mut Vec<[Row; 3]>) -> Re
         }
         let record = first.checked_add(k * COMPOUND_SIZE).ok_or("blend")?;
         let indices = mem.read_u32(record).ok_or("blend")?.to_le_bytes();
-        let mut sum = [[0.0f32; 4]; 3];
-        let mut weights = 0.0f32;
-        for (c, &index) in indices.iter().enumerate() {
-            if index == 0xff {
-                break;
-            }
-            let weight = if c < 3 { mem.read_f32(record + 4 + 4 * c as u32).ok_or("blend")? } else { 1.0 - weights };
-            let m = *matrices.get(usize::from(index)).ok_or("blend")?;
-            for (row, source) in sum.iter_mut().zip(&m) {
-                for (value, &x) in row.iter_mut().zip(source) {
-                    *value += x * weight;
-                }
-            }
-            weights += weight;
-        }
+        let sum = blend(matrices, indices, |c| mem.read_f32(record + 4 + 4 * c as u32).ok_or("blend"))?;
         matrices.push(sum);
     }
     Ok(())
+}
+
+/// One compound node: the weighted sum of up to four of `matrices`
+/// (`0xff` ends the indices; `weight` gives the first three, read only
+/// as the indices reach them), the fourth weight `1 - (w0 + w1 + w2)`, in
+/// the guest's order of operations (`m·w + sum`). `blend` when an index
+/// names a matrix not yet made.
+fn blend(
+    matrices: &[[Row; 3]],
+    indices: [u8; 4],
+    weight: impl Fn(usize) -> Result<f32, &'static str>,
+) -> Result<[Row; 3], &'static str> {
+    let mut sum = [[0.0f32; 4]; 3];
+    let mut weights = 0.0f32;
+    for (c, &index) in indices.iter().enumerate() {
+        if index == 0xff {
+            break;
+        }
+        let w = if c < 3 { weight(c)? } else { 1.0 - weights };
+        let m = matrices.get(usize::from(index)).ok_or("blend")?;
+        for (row, source) in sum.iter_mut().zip(m) {
+            for (value, &x) in row.iter_mut().zip(source) {
+                *value += x * w;
+            }
+        }
+        weights += w;
+    }
+    Ok(sum)
 }
 
 #[cfg(test)]
@@ -454,5 +589,59 @@ mod tests {
         assert_eq!(native_rows(&mem, esp), Err("palette"));
         mem.w(esp + 0xcc, 0);
         assert_eq!(native_rows(&mem, esp), Err("site"));
+    }
+
+    /// The tags' sky makes the rows the guest's does: the same two nodes,
+    /// blend row and palette as the guest test above.
+    #[test]
+    fn the_tag_sky_makes_the_guests_rows() {
+        let sky = TagSky {
+            matrix: sky_matrix(2.0, 1.0, 0.0, 0.0, [0.0, 0.0, 1.0], [10.0, 20.0, 30.0]),
+            offset: [0.0; 3],
+            rest: vec![
+                Matrix { position: [1.0, 0.0, 0.0], ..Matrix::IDENTITY },
+                Matrix { position: [0.0, 0.0, 1.0], ..Matrix::IDENTITY },
+            ],
+            inverse_binds: vec![Matrix::IDENTITY, Matrix { position: [0.0, 0.0, -1.0], ..Matrix::IDENTITY }],
+            one_matrix: false,
+            blends: Some(vec![([0, 1, 0xff, 0xff], [0.25, 0.75, 0.0])]),
+        };
+        assert_eq!(sky.rows(1, &[]), Ok(vec![[2.0, 0.0, 0.0, 10.0], [0.0, 2.0, 0.0, 20.0], [0.0, 0.0, 2.0, 30.0]]));
+        let node0 = [[2.0, 0.0, 0.0, 12.0], [0.0, 2.0, 0.0, 20.0], [0.0, 0.0, 2.0, 30.0]];
+        let blend = [[2.0, 0.0, 0.0, 10.5], [0.0, 2.0, 0.0, 20.0], [0.0, 0.0, 2.0, 30.0]];
+        assert_eq!(sky.rows(-1, &[2, 0]), Ok([blend, node0].concat()));
+        assert_eq!(sky.rows(-1, &[3]), Err("map"), "past the matrices made");
+        assert_eq!(sky.rows(2, &[]), Err("node"));
+        assert_eq!(TagSky { blends: None, ..sky.clone() }.rows(-1, &[0]), Err("blend"));
+        assert_eq!(TagSky { one_matrix: true, ..sky }.rows(-1, &[0]), Err("palette"));
+    }
+
+    /// The executable's constants read through its pointers; an up that is
+    /// not a unit vector or a pointer that does not read is refused.
+    #[test]
+    fn the_sky_constants_read_from_the_executable() {
+        let image = |up: [f32; 3]| {
+            let mut words: std::collections::HashMap<u32, Vec<u8>> = std::collections::HashMap::new();
+            words.insert(SKY_ELEVATION, 0.5f64.to_le_bytes().to_vec());
+            words.insert(GLOBAL_UP, 0x0050_0000u32.to_le_bytes().to_vec());
+            words.insert(NODE_OFFSET, 0x0050_0010u32.to_le_bytes().to_vec());
+            words.insert(0x0050_0000, up.iter().flat_map(|v| v.to_le_bytes()).collect());
+            words.insert(0x0050_0010, [0u8; 12].to_vec());
+            move |va: u32, len: usize| words.get(&va).filter(|b| b.len() >= len).map(|b| b[..len].to_vec())
+        };
+        let read = SkyConstants::read(image([0.0, 0.0, 1.0])).unwrap();
+        assert_eq!(read, SkyConstants { elevation: 0.5, up: [0.0, 0.0, 1.0], offset: [0.0; 3] });
+        assert!(SkyConstants::read(image([0.0, 0.0, 0.0])).is_err(), "no up");
+        assert!(SkyConstants::read(|_, _| None).is_err());
+    }
+
+    /// An inverse bind's inverse is the rest frame it undoes.
+    #[test]
+    fn the_inverse_undoes_the_matrix() {
+        let m = Matrix { scale: 2.0, forward: [0.0, 1.0, 0.0], left: [-1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], position: [10.0, 0.0, 5.0] };
+        let back = m.times(&m.inverse());
+        assert_eq!(back, Matrix::IDENTITY);
+        let words = [2.0, 0.0, 1.0, 0.0, -1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 10.0, 0.0, 5.0];
+        assert_eq!(Matrix::from_words(&words), m);
     }
 }

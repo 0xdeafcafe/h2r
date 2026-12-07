@@ -13,7 +13,7 @@
 //!        |  (the look's debug mode: lit, flat, lightmap)
 //!        v
 //!  LevelFrame:  Opaque       world (layer 1, 3) or collision -> objects
-//!               AfterLights  layers 5, 8, 20, 7, 15 (Game look)
+//!               AfterLights  layers 5, 8, 20, 7, 15 (Game look) -> sky model
 //!        |   Renderer::draw_hosted (the graph: sun, clouds, volumes, post)
 //!        v
 //!  HostedFrame (colour, depth) -> Viewport::render_over -> edit overlays, SMAA
@@ -25,7 +25,10 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use level_frame::{LevelFrame, LevelLayer, Look, Shared, Sun, share};
+use std::sync::Mutex;
+
+use game_render::native_objects_glue::host::{HostSky, MapReader, SkyStage};
+use level_frame::{LevelFrame, LevelLayer, Look, SceneLayer, Shared, SharedScene, Sun, share};
 use native_render::program::ViewInputs;
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::layers::{LayerId, Layers};
@@ -112,6 +115,10 @@ impl Drawn {
     }
 }
 
+/// How many frames a one-shot picture (`view.snapshot`) draws at most while
+/// the sky's pipelines compile.
+pub(crate) const WARM_FRAMES: usize = 100;
+
 /// The renderer and the stages Studio's level feeds it.
 #[derive(Default)]
 pub(crate) struct LevelView {
@@ -123,6 +130,78 @@ pub(crate) struct LevelView {
     /// The collision stage, kept while the level's collision is the same
     /// (its triangle count and its address) so its upload is made once.
     collision: Option<((usize, Option<usize>), Shared)>,
+    /// The scenario's sky model, loaded once per map ([`sky_key`]), or why
+    /// it did not load.
+    sky: Option<(String, Result<Arc<Mutex<SkyLayer>>, String>)>,
+    /// The last frame left the sky out while its pipelines compiled.
+    pub(crate) warming: bool,
+}
+
+/// The scenario's sky model as the game's sky stage draws it
+/// (game-render `native_objects_glue::host::HostSky`): its layer-15 parts
+/// in the frame's scene, drawn by the objects' late run in the
+/// `AfterLights` slot, after the world's layers.
+pub(crate) struct SkyLayer {
+    sky: HostSky,
+    device: wgpu::Device,
+    /// The material clock's zero.
+    started: Instant,
+    /// Why the last frame drew no sky, when a stage refused it.
+    error: Option<String>,
+    /// The last frame's sky pipelines were still compiling: a later frame
+    /// draws it.
+    warming: bool,
+}
+
+impl SceneLayer for SkyLayer {
+    fn name(&self) -> &'static str {
+        "sky"
+    }
+
+    fn build(
+        &mut self,
+        scene: &mut frame_scene::SceneBuilder,
+        camera: &frame_types::RenderCamera,
+    ) -> Vec<(frame_types::Slot, Box<dyn native_render::Stage>)> {
+        use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
+        let inputs = frame_scene::LayerInputs { time: Some(self.started.elapsed().as_secs_f64()), ..Default::default() };
+        let target = (self.device.clone(), COLOUR_FORMAT, DEPTH_FORMAT);
+        let stage = self.sky.stage(scene, camera.position, inputs, target);
+        self.warming = matches!(stage, Ok(SkyStage::Warming));
+        match stage {
+            Ok(SkyStage::Draw(stage)) => {
+                self.error = None;
+                vec![(frame_types::Slot::AfterLights, stage)]
+            }
+            Ok(SkyStage::Nothing | SkyStage::Warming) => {
+                self.error = None;
+                Vec::new()
+            }
+            Err(why) => {
+                self.error = Some(why);
+                Vec::new()
+            }
+        }
+    }
+}
+
+/// Which map a loaded sky is the sky of: the source's file, region and
+/// in-memory length.
+fn sky_key(source: &scenario_edit::MapSource) -> String {
+    format!("{:?}|{:?}|{:?}", source.path, source.region, source.bytes.as_ref().map(|b| b.len()))
+}
+
+/// Loads the scenario's first sky ([`scenario_edit::scene::scenario_skies`])
+/// with the game's loader, on `ctx`'s device.
+fn load_sky(session: &scenario_edit::Session, ctx: &gfx::GfxContext) -> Result<SkyLayer, String> {
+    let source = session.source().ok_or("no map is open")?;
+    let constants = session.sky_constants.clone()?;
+    let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).map_err(|e| e.to_string())?;
+    let sky = *scenario_edit::scene::scenario_skies(&mut map).first().ok_or("the scenario names no sky")?;
+    let files = scenario_edit::scene::resource_files(source);
+    let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(session.scene_palette.as_ref());
+    let sky = HostSky::load(map, files, palettes, session.stream_formats.clone(), sky, constants, &ctx.device, &ctx.queue)?;
+    Ok(SkyLayer { sky, device: ctx.device.clone(), started: Instant::now(), error: None, warming: false })
 }
 
 /// The world's phases as a stage.
@@ -176,9 +255,6 @@ impl LevelLayer for ObjectStage {
     }
 }
 
-/// The sky model's gap: the game's sky stage draws it from the game's
-/// object walk, which Studio has no input to.
-pub(crate) const SKY_GAP: &str = "sky model: the game's sky stage (game-render `native_objects_glue::sky`) draws the sky object from the running game's object walk, and takes no host input; the frame's atmosphere, clouds and sky bodies draw";
 /// The objects' gap: the game's object stage reads guest memory, so the
 /// placements draw through its model pass alone.
 pub(crate) const OBJECTS_GAP: &str = "objects: the game's object stage (game-render `native_objects_glue`, lit object programs, shadows cast and received) reads nodes and the scene walk from the running game; the placements draw through the game's model pass at rest (`model_gpu::GpuModels`), unshadowed";
@@ -187,10 +263,10 @@ pub(crate) const NO_COLLISION_GAP: &str = "collision: the level's collision BSP 
 
 /// What the game's renderer draws nothing of in `look`, nothing standing
 /// in: each BSP the game's world cannot draw (`bsp_gaps`, in the Game
-/// look), the sky model, and the objects' stage when there are objects.
+/// look) and the objects' stage when there are objects. The sky model's
+/// are its own ([`LevelView::draw`]).
 pub(crate) fn gaps(look: WorldLook, bsp_gaps: impl IntoIterator<Item = String>, objects: bool) -> Vec<String> {
     let mut out: Vec<String> = if look == WorldLook::Game { bsp_gaps.into_iter().collect() } else { Vec::new() };
-    out.push(SKY_GAP.to_owned());
     if objects {
         out.push(OBJECTS_GAP.to_owned());
     }
@@ -214,11 +290,13 @@ impl LevelView {
     /// inputs' look and returns the frame to compose under the overlays,
     /// or `None` when the renderer could not be made. `collision` is the
     /// level's collision BSP, which the Collision look draws in place of
-    /// the world.
+    /// the world. `session` gives the map and the executable's data the
+    /// sky model loads from.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn draw(
         &mut self,
         ctx: &gfx::GfxContext,
+        session: &scenario_edit::Session,
         vp: &Viewport,
         layers: &Layers,
         inputs: &Inputs,
@@ -268,6 +346,25 @@ impl LevelView {
             opaque.push(share(ObjectStage(objects)));
         }
 
+        // The sky model, by the game's sky stage, behind the level.
+        let mut scene: Vec<SharedScene> = Vec::new();
+        let mut sky = None;
+        if layers.visible(LayerId::Sky) {
+            let key = session.source().map(sky_key).unwrap_or_default();
+            if self.sky.as_ref().is_none_or(|(k, _)| *k != key) {
+                self.sky = Some((key, load_sky(session, ctx).map(|l| Arc::new(Mutex::new(l)))));
+            }
+            match self.sky.as_ref().map(|(_, s)| s) {
+                Some(Ok(layer)) => {
+                    gaps.extend(lock(layer).sky.gaps().iter().cloned());
+                    scene.push(Arc::clone(layer) as SharedScene);
+                    sky = Some(Arc::clone(layer));
+                }
+                Some(Err(why)) => gaps.push(format!("sky model: {why}")),
+                None => {}
+            }
+        }
+
         let fog = layers.visible(LayerId::Fog).then(|| vp.atmosphere().view_fog);
         let look = Look {
             sun: inputs.sun,
@@ -281,11 +378,20 @@ impl LevelView {
         };
         let mut view = scenario_edit::native_view::render_camera(camera, size);
         view.viewport = [0, 0, 480, 640];
-        let names: Vec<&'static str> = opaque.iter().chain(&after_lights).map(|l| l.lock().unwrap_or_else(|e| e.into_inner()).name()).collect();
+        let mut names: Vec<&'static str> = opaque.iter().chain(&after_lights).map(|l| l.lock().unwrap_or_else(|e| e.into_inner()).name()).collect();
+        names.extend(scene.iter().map(|l| l.lock().unwrap_or_else(|e| e.into_inner()).name()));
         let game_world = lock(&worlds).iter().any(NativeWorld::draws_game_world);
-        let frame = LevelFrame { camera: view, opaque, after_lights, look };
+        let frame = LevelFrame { camera: view, opaque, after_lights, scene, look };
         self.tick = self.tick.wrapping_add(1);
         let hosted = frame.draw(renderer, (size[0], size[1]), self.tick);
+        if let Some(why) = sky.as_ref().and_then(|l| lock(l).error.clone()) {
+            gaps.push(format!("sky model: {why}"));
+        }
+        self.warming = sky.as_ref().is_some_and(|l| lock(l).warming);
+        if self.warming {
+            // The next frame draws the sky its pipelines were compiling for.
+            crate::perf::keep_drawing("sky");
+        }
         self.drawn = Some(Drawn {
             stages: hosted.report.stages,
             draws: hosted.report.draws,
@@ -346,13 +452,70 @@ mod tests {
         assert_eq!(Inputs::default().look, WorldLook::Game);
     }
 
-    /// The sky model is always a gap and the objects' stage one with
-    /// objects; a BSP the game's world cannot draw is one in the Game look
-    /// only (the debug views draw the same world through the debug pass).
+    /// The objects' stage is a gap with objects; a BSP the game's world
+    /// cannot draw is one in the Game look only (the debug views draw the
+    /// same world through the debug pass). The sky model is no gap: the
+    /// game's sky stage draws it.
     #[test]
     fn the_gaps_name_what_the_game_renderer_cannot_draw() {
         let bsp = || ["BSP 0x7: no material".to_owned()];
-        assert_eq!(gaps(WorldLook::Game, bsp(), false), vec![bsp()[0].clone(), SKY_GAP.to_owned()]);
-        assert_eq!(gaps(WorldLook::Flat, bsp(), true), vec![SKY_GAP.to_owned(), OBJECTS_GAP.to_owned()]);
+        assert_eq!(gaps(WorldLook::Game, bsp(), false), vec![bsp()[0].clone()]);
+        assert_eq!(gaps(WorldLook::Flat, bsp(), true), vec![OBJECTS_GAP.to_owned()]);
+    }
+
+    /// Coagulation's sky model, loaded and planned by the game's sky stage
+    /// with no game (`HostSky`), draws over the frame's own sky: looking up
+    /// past the horizon, the frame with the sky layer differs from the one
+    /// without over a tenth of the picture, and the stage names no gap.
+    #[test]
+    #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+    fn the_coagulation_sky_model_draws_over_the_frames_sky() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let iso = std::env::var_os("H2_DISC")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso"));
+        let mut disc = xiso::Xiso::open(std::io::BufReader::new(std::fs::File::open(&iso).unwrap())).unwrap();
+        let entry = disc.find("default.xbe").unwrap();
+        let bytes = disc.read(&entry).unwrap();
+        let xbe = xbe::Xbe::parse(&bytes).unwrap();
+        let palette = scenario_edit::native_view::ScenePalette::read(&xbe).unwrap();
+        let maps = scenario_edit::MapSource::disc_maps(&iso).unwrap();
+        let (_, source) = maps.into_iter().find(|(n, _)| n == "coagulation").unwrap();
+        let mut map = source.open_with(|r| Box::new(r) as Box<dyn MapReader>).unwrap();
+        let sky = scenario_edit::scene::scenario_skies(&mut map)[0];
+        let host = HostSky::load(
+            map,
+            scenario_edit::scene::resource_files(&source),
+            scenario_edit::native_view::ScenePalette::stage_palettes(Some(&palette)),
+            scenario_edit::native_view::stream_formats(&xbe),
+            sky,
+            scenario_edit::native_view::sky_constants(&xbe).unwrap(),
+            &ctx.device,
+            &ctx.queue,
+        )
+        .unwrap();
+        assert!(host.gaps().is_empty(), "{:?}", host.gaps());
+        let layer = Arc::new(Mutex::new(SkyLayer { sky: host, device: ctx.device.clone(), started: Instant::now(), error: None, warming: false }));
+        let mut renderer = Renderer::new(ctx, (640, 480));
+        let frame = |scene: Vec<SharedScene>| LevelFrame {
+            camera: level_frame::camera([0.0, 0.0, 20.0], [0.8, 0.0, 0.6], [0.0, 0.0, 1.0], 1.2),
+            opaque: Vec::new(),
+            after_lights: Vec::new(),
+            scene,
+            look: Look::noon(),
+        };
+        let bare = frame(Vec::new()).capture(&mut renderer, (640, 480), 1);
+        // The sky's pipelines compile off the frame: it draws once they are made.
+        let mut differing = 0;
+        for tick in 2..200 {
+            let with = frame(vec![Arc::clone(&layer) as SharedScene]).capture(&mut renderer, (640, 480), tick);
+            assert_eq!(lock(&layer).error, None);
+            differing = with.rgba.chunks_exact(4).zip(bare.rgba.chunks_exact(4)).filter(|(a, b)| a.iter().zip(*b).any(|(p, q)| p.abs_diff(*q) > 8)).count();
+            if differing > 640 * 480 / 10 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert!(differing > 640 * 480 / 10, "the sky model drew {differing} pixels over the frame's sky");
     }
 }

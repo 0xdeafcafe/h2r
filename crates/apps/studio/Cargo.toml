@@ -33,7 +33,7 @@ native = [
     "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:film",
+    "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:game-render", "dep:frame-scene", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -132,6 +132,10 @@ sky-clouds = { path = "../../platform/sky-clouds", optional = true }
 frame-types = { path = "../../platform/frame-types", optional = true }
 # The World viewport's picture through the game's renderer (src/viewport/level.rs).
 level-frame = { path = "../../engine/level-frame", optional = true }
+# The game's sky stage with no guest, in the level's frame (src/viewport/level.rs;
+# docs/engine/native-render/objects/native-objects-sky-host.md). `boot` already depends on it.
+game-render = { path = "../../extensions/game-render", optional = true }
+frame-scene = { path = "../../engine/frame-scene", optional = true }
 # The converted map card's PNG.
 assets = { workspace = true, optional = true }
 map.workspace = true

@@ -518,7 +518,16 @@ fn draw_framed(
     let mut level = crate::viewport::level::LevelView::default();
     let drawn = if crate::viewport::level::LevelView::applies(&vp) {
         let inputs = crate::viewport::level::Inputs::of(app, std::time::Instant::now());
-        level.draw(&gpu.ctx, &vp, &app.layers, &inputs, &cam, size, app.session.collision()).map(|b| {
+        // The sky's pipelines publish at a frame's end: a fresh view draws
+        // again (a bounded number of times) until they have.
+        for _ in 0..crate::viewport::level::WARM_FRAMES {
+            level.draw(&gpu.ctx, &app.session, &vp, &app.layers, &inputs, &cam, size, app.session.collision());
+            if !level.warming {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        level.draw(&gpu.ctx, &app.session, &vp, &app.layers, &inputs, &cam, size, app.session.collision()).map(|b| {
             let base = scenario_edit::render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };
             vp.render_over(&gpu.device, &gpu.queue, &cam, size, Some(&base));
         })
@@ -739,7 +748,32 @@ pub fn stats(app: &mut App, _p: &P) -> Reply {
     out["hill_look"] = app.hill_look_stats();
     out["native"] = native_stats(app);
     out["halo1"] = super::h1_shaders::stats(app);
+    out["render_view"] = render_view_stats(app, std::time::Instant::now());
     Ok(out)
+}
+
+/// `view.stats`' `render_view`: where the Render view's picture of the
+/// game comes from (`surface`: the game's shared GPU surfaces drawn with no
+/// copy; `ring`: the shared-memory ring, one CPU copy a frame), the frames
+/// Studio took a second over the last second, and why the surfaces are not
+/// used when it fell back (docs/apps/studio/game-view.md, "Frames"). `null`
+/// with no game picture. Reading it takes the newest frame, as
+/// `game.status` does.
+pub fn render_view_stats(app: &mut App, now: std::time::Instant) -> Value {
+    let Some(picture) = app.pairing.picture.as_mut() else {
+        return Value::Null;
+    };
+    picture.poll(now);
+    let s = picture.stats(now);
+    json!({
+        "source": s.transport.map(|t| t.name()),
+        "state": s.state.name(),
+        "fps": s.fps,
+        "frames": s.frames,
+        "dropped": s.dropped,
+        "size": s.size,
+        "fell_back": s.fell_back,
+    })
 }
 
 /// The open map's level on the native renderer: the Lighting mode, each
