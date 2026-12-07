@@ -1783,7 +1783,8 @@ fn rebuilt_effect_keeps_halo_1s_events_and_the_parts_that_convert() {
         locs[0].at("marker"),
         Some(&Val::String(Str::Text("invented marker".into())))
     );
-    assert_eq!(locs[1].at("marker"), Some(&Val::String(Str::Null)));
+    // A marker makes it an object's effect: the empty name is the origin.
+    assert_eq!(locs[1].at("marker"), Some(&Val::String(Str::Text("root".into()))));
     let Some(Val::Block(events)) = r.at("events") else { panic!() };
     assert_eq!(events[0].at("skip_fraction"), Some(&Val::Float(0.25)));
     let Some(Val::Block(parts)) = events[0].at("parts") else { panic!() };
@@ -1802,6 +1803,47 @@ fn rebuilt_effect_keeps_halo_1s_events_and_the_parts_that_convert() {
     ));
     let Some(Val::Block(systems)) = events[0].at("particle_systems") else { panic!() };
     assert!(systems.is_empty());
+}
+
+/// Halo 2 plays no part at an empty location or at a name its creator's
+/// list lacks, so Halo 1's names become Halo 2's: the bullet hole at
+/// `negative incident` goes to `forward`, the sound at the empty name to
+/// `normal` at a point, `root` on an object, `up` where nothing else is named.
+#[test]
+fn halo1_effect_locations_take_the_halo2_names_that_place_them() {
+    use crate::h1::Effect;
+    use crate::rebuild::{EffectPlace, effect, effect_location, effect_place};
+    use tags::defs::{self, Defs, Str, Val};
+    let names = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    // The assault rifle's dirt impact, the frag grenade's explosion, a
+    // weapon's misfire, a reload sound.
+    let dirt = names(&["", "negative incident"]);
+    let frag = names(&["", "normal", "gravity"]);
+    let misfire = names(&["vent_rear", "vent_mid", ""]);
+    let reload = names(&[""]);
+    assert_eq!(effect_place(&dirt), EffectPlace::Point);
+    assert_eq!(effect_place(&frag), EffectPlace::Point);
+    assert_eq!(effect_place(&misfire), EffectPlace::Object);
+    assert_eq!(effect_place(&reload), EffectPlace::Either);
+    assert_eq!(effect_place(&[]), EffectPlace::Either);
+    for place in [EffectPlace::Point, EffectPlace::Object, EffectPlace::Either] {
+        assert_eq!(effect_location("negative incident", place), "forward");
+        assert_eq!(effect_location("incident", place), "backward");
+        for kept in ["normal", "reflection", "gravity", "vent_rear"] {
+            assert_eq!(effect_location(kept, place), kept);
+        }
+    }
+    assert_eq!(effect_location("", EffectPlace::Point), "normal");
+    assert_eq!(effect_location("", EffectPlace::Object), "root");
+    assert_eq!(effect_location("", EffectPlace::Either), "up");
+
+    let e = Effect { flags: 0, loop_start_event: -1, loop_stop_event: -1, locations: dirt, events: Vec::new() };
+    let d = Defs::builtin().group(FourCC(*b"effe")).unwrap();
+    let r = defs::from_built(d, &effect(&e, &mut |_| None).unwrap()).unwrap();
+    let Some(Val::Block(locs)) = r.at("locations") else { panic!() };
+    let marker = |i: usize| locs[i].at("marker").cloned();
+    assert_eq!(marker(0), Some(Val::String(Str::Text("normal".into()))));
+    assert_eq!(marker(1), Some(Val::String(Str::Text("forward".into()))));
 }
 
 #[test]
@@ -1856,6 +1898,9 @@ fn rebuilt_light_is_halo_1s_sphere_or_cone_with_its_colours() {
     assert_eq!(r.at("duration"), Some(&Val::Float(0.5)));
     assert_eq!(r.at("diffuse_colour_lower"), Some(&Val::floats(&[0.1, 0.2, 0.3])));
     assert_eq!(r.at("specular_colour_upper"), Some(&Val::floats(&[0.4, 0.5, 0.6])));
+    // The record's intensity blends these; at zero the light is never lit
+    // (`sim_objects::lights::record::update`).
+    assert_eq!(r.at("intensity_bounds"), Some(&Val::floats(&[1.0, 1.0])));
     l.cutoff_angle = 1.0;
     let r = defs::from_built(d, &crate::rebuild::light(&l).unwrap()).unwrap();
     assert_eq!(r.at("kind"), Some(&Val::Enum(2)));

@@ -25,11 +25,35 @@ The Halo 2 `effe` fields checked on retail and Halo 1's `effe` layout (root, eve
 
 | Part | From |
 |---|---|
-| locations | Halo 1's marker names as string IDs |
+| locations | Halo 1's location names as the Halo 2 names that place them (**Effect locations**, below), as string IDs |
 | events | skip fraction, delay and duration bounds |
 | parts | creation medium (D: Halo 1's 1 is "air only", Halo 2's 1 skips the part underwater), location, flags, velocity, cone, angular velocity, radius modifier, scale words, `type_group`, reference |
 | part references | sounds via `h1_assets::sounds` (`Converter::sound`, once per sound); projectiles and `garb` via the object converter; lights and decals (below); `jpt!` via `Converter::damage` (a projectile's own primary damage part is left to the projectile, `Converter::effect_after_detonation`); `pctl` into the event's particle systems (`effect_particle_systems`, [Particles](#particles-and-contrails-prt3-cont)); any other group is a named error |
 | everything else | definition default (flags, loop event, root unknown words zero; no beams or accelerations) |
+
+**Effect locations.** Halo 2 places a part only when its location resolves
+(E `0x00178360`; a part with no location record is skipped, `0x0017a380`).
+Name 0 resolves to nothing. Any other name is looked up in the creator's
+list (a projectile impact, `0x001763a0`: normal, forward, backward,
+reflection, gravity, up; an object effect, `0x00176330`: gravity, up), then
+as an object marker (`0x000b8d30`; `root` is the origin). Halo 1 has its
+own point names and gives an empty or unknown name its first, "normal"
+(H1 E `0x00094c70`). `rebuild::effect_location` writes the name Halo 2
+resolves to the same place:
+
+| Halo 1 name | Halo 2 name | Why |
+|---|---|---|
+| incident | backward | against the shot |
+| negative incident | forward | along the shot; retail Halo 2 bullet decals sit at forward, Halo 1's at negative incident (V) |
+| "" in an effect of point names only | normal | Halo 1's entry 0 |
+| "" in an effect naming a marker | root | an object effect (D) |
+| "" in an effect with no other name | up | in both creators' lists (D) |
+| any other | unchanged | normal, reflection, gravity and markers mean the same |
+
+`rebuild::effect_place` sorts an effect by its names. Without this, Halo 1
+bullet decals (at negative incident) and every part at "" (impact sounds,
+explosion lights, debris) never play. Object attachments' particle effects
+map their marker the same way (`particles::attached_particle_effect`).
 
 **Audio placeholders.** Converted sounds and looping sounds need the map's
 sound gestalt (`ugh!`), so a `Tree` holds them apart (`Tree::sounds`,
@@ -66,7 +90,10 @@ cutoff angle, falloff and cutoff distance the radius, stretch 1); the lower
 and upper colours as both diffuse and specular colours at the two intensity
 bounds; flag bit 3, no shadow; the duration in seconds (ticks over 30, D);
 a unity brightness multiplier (E `0x000c0dc9` interpolates colour and a
-separate brightness; Halo 1 gives colour directly). The lens flare is set by
+separate brightness; Halo 1 gives colour directly); intensity bounds 1, 1
+(E `0x000c0c80` blends them by the light's weight, and a light at intensity
+0 is never lit, so the definition default 0 left every converted light dark).
+The lens flare is set by
 `convert_flares::light_with_flare`. All 898 lights on the disc's maps (95
 cones) rebuild and read back.
 

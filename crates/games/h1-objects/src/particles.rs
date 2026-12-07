@@ -1496,6 +1496,9 @@ pub(crate) fn attached_particle_effect(
     let d = def(b"effe")?;
     let mut r = defs::default_record(d);
     let mut location = defs::default_record(d.child("locations").expect("effe locations"));
+    // On an object: Halo 1's empty marker is the origin, Halo 2's `root`
+    // (an empty Halo 2 location plays nothing; `rebuild::effect_location`).
+    let marker = crate::rebuild::effect_location(marker, crate::rebuild::EffectPlace::Object);
     set(&mut location, "marker", Val::text(marker))?;
     set(&mut r, "locations", Val::Block(vec![location]))?;
     let ev_def = d.child("events").expect("effe events");
