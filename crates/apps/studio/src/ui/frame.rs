@@ -1498,6 +1498,7 @@ impl Studio {
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
             (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
+            (Some(Doc::GameSetup), _) => self.game_setup_windows(ui, app, three, actions),
             (_, Surface::Playlists) => self.playlist_windows(ui, app, three, actions),
             (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),

@@ -86,6 +86,8 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("maps", "Content", i::MAP, "Scenarios", "Pick a scenario to open, or close the open one"),
         bar("rules-script", "Content", i::TERMINAL, "Game types", "Write a .rules game type script and check it"),
         bar("playlists", "Content", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
+        bar("skulls", "Content", i::SHIELD, "Skulls", "Skull sets: which skulls are on and our skulls' effects"),
+        bar("campaigns", "Content", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels"),
         bar("text", "Content", i::SCROLL, "Strings", "Search and edit the maps' strings and labels"),
         bar("games", "Content", i::DISC, "Games", "The discs and games installed in your disc folder"),
         bar("films", "Content", i::IMAGE, "Films & Screenshots", "Watch recorded games and browse your screenshots"),
@@ -165,6 +167,8 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
     }
     for (id, action) in [
         ("engine-vr", Action::OpenEngineVr),
+        ("skulls", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Skulls))),
+        ("campaigns", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns))),
         ("engine-ui", Action::SetTool(crate::app::ToolKind::UiScreens)),
         ("engine-hud", Action::SetTool(crate::app::ToolKind::Hud)),
         ("engine-benchmarking", Action::OpenEngineBench),

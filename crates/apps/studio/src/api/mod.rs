@@ -65,6 +65,7 @@ mod docs;
 mod content;
 mod disc;
 mod forge_variants;
+mod game_setup;
 mod game_script;
 mod geometry;
 mod history;
@@ -159,6 +160,7 @@ mod workspace;
 mod tests;
 
 pub(crate) use history::history_command;
+pub(crate) use siege::map_of as siege_map_of;
 pub(crate) use hud_kit::{draft as kit_draft, kit_file, read_json as kit_read};
 
 /// The Diff of a bench's stage (`bench.compare`): the difference picture of

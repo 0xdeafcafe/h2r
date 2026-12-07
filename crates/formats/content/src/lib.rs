@@ -35,6 +35,7 @@ pub mod package;
 pub mod patch;
 pub mod patch_lvl;
 pub mod playlist;
+pub mod skull_set;
 mod resolve;
 pub mod store;
 

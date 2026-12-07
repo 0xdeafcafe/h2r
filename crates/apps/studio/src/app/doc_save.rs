@@ -35,6 +35,13 @@ impl App {
                 }
                 Action::Save
             }
+            Doc::GameSetup => {
+                let what = match self.game_setup.page {
+                    super::game_setup::SetupPage::Skulls => super::game_setup::Saved::Skulls,
+                    super::game_setup::SetupPage::Campaigns => super::game_setup::Saved::Campaign,
+                };
+                Action::GameSetup(super::game_setup::SetupAction::Save(what))
+            }
             Doc::Voice => {
                 let voice = self.voices.doc.as_deref()?;
                 if voice == super::voices::ANNOUNCER {

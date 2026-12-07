@@ -477,6 +477,30 @@ pub mod method {
     pub const GROUND_BUILD: &str = "ground.build";
     pub const GROUND_SAVE: &str = "ground.save";
     pub const SIEGE_LAYOUT: &str = "siege.layout";
+    // Game setup (docs/apps/studio/game-setup.md; api/game_setup.rs): skull
+    // sets, campaigns, and the Firefight and Siege tools of the open map.
+    pub const SKULLS_LIST: &str = "skulls.list";
+    pub const SKULLS_SET: &str = "skulls.set";
+    pub const SKULLS_OPEN: &str = "skulls.open";
+    pub const SKULLS_SAVE: &str = "skulls.save";
+    pub const CAMPAIGN_STATUS: &str = "campaign.status";
+    pub const CAMPAIGN_LEVELS: &str = "campaign.levels";
+    pub const CAMPAIGN_EDIT: &str = "campaign.edit";
+    pub const CAMPAIGN_OPEN: &str = "campaign.open";
+    pub const CAMPAIGN_SAVE: &str = "campaign.save";
+    pub const CAMPAIGN_PLAY: &str = "campaign.play";
+    pub const FIREFIGHT_STATUS: &str = "firefight.status";
+    pub const FIREFIGHT_PLACE: &str = "firefight.place";
+    pub const FIREFIGHT_SET: &str = "firefight.set";
+    pub const FIREFIGHT_WAVES: &str = "firefight.waves";
+    pub const FIREFIGHT_ROUND: &str = "firefight.round";
+    pub const FIREFIGHT_SQUAD: &str = "firefight.squad";
+    pub const FIREFIGHT_SUPPLY: &str = "firefight.supply";
+    pub const FIREFIGHT_SAVE: &str = "firefight.save";
+    pub const SIEGE_STATUS: &str = "siege.status";
+    pub const SIEGE_PLAN: &str = "siege.plan";
+    pub const SIEGE_SET: &str = "siege.set";
+    pub const SIEGE_SAVE: &str = "siege.save";
     pub const MAP_NEW: &str = "map.new";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists

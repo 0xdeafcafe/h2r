@@ -641,3 +641,23 @@ fn a_snapshot_carries_the_runs_skull_state() {
     assert!(b.snapshot_live().unwrap().contains("queued"));
     CAMPAIGN.store(saved_campaign, Ordering::SeqCst);
 }
+
+/// A skull set names skulls by their settings key without `skulls.`
+/// (`content::skull_set::KEYS`, docs/apps/studio/game-setup.md, "Skulls").
+#[test]
+fn the_skull_keys_are_the_menus() {
+    let ours: Vec<&str> = SKULLS.iter().map(|d| d.key.strip_prefix("skulls.").unwrap()).collect();
+    assert_eq!(ours, content::skull_set::KEYS);
+    assert_eq!(content::skull_set::RETAIL, COUNT);
+}
+
+/// A skull set's dials default to the constants the effects use now.
+#[test]
+fn the_dials_default_to_the_skulls_constants() {
+    let d = |skull: &str, key: &str| content::skull_set::dial(skull, key).unwrap().default;
+    assert_eq!(d("acrophobia", "fly_speed"), FLY_SPEED);
+    assert_eq!(d("low_gravity", "gravity_scale"), GRAVITY_SCALE);
+    assert_eq!(d("fall_damage", "fall_safe"), FALL_SAFE);
+    assert_eq!(d("fall_damage", "fall_damage_per_speed"), FALL_DAMAGE_PER_SPEED);
+    assert_eq!(d("unlimited_grenades", "grenade_cap"), f32::from(GRENADE_CAP));
+}

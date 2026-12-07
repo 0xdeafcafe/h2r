@@ -249,3 +249,47 @@ fn long_names_are_cut_to_fit_with_their_nul() {
     assert_eq!(name.chars().count(), 31);
     assert_eq!(&u[UI_LEVEL_NAMES + 62..UI_LEVEL_NAMES + 64], &[0, 0]);
 }
+
+#[test]
+fn a_level_carries_its_game_difficulty_skulls_seats_and_ends() {
+    let text = r#"format = 1
+
+[campaign]
+key = "mixed"
+name = "Mixed"
+
+[[level]]
+map = "a10"
+name = "The Pillar of Autumn"
+game = "halo1"
+difficulty = "legendary"
+skulls = ["iron", "low_gravity"]
+coop = 2
+start = 1
+end = "tv_escape"
+
+[[level]]
+map = "05a_deltaapproach"
+name = "Delta Halo"
+"#;
+    let m = CampaignManifest::parse(text).unwrap();
+    let first = &m.levels[0];
+    assert_eq!(first.game.as_deref(), Some("halo1"));
+    assert_eq!(first.skulls, ["iron", "low_gravity"]);
+    assert_eq!((first.coop, first.start, first.end.as_deref()), (Some(2), Some(1), Some("tv_escape")));
+    assert_eq!(m.levels[1].game, None, "the campaign's own game");
+    let back = CampaignManifest::parse(&toml::to_string(&m).unwrap()).unwrap();
+    assert_eq!(back, m);
+    for (from, bad, why) in [
+        ("game = \"halo1\"", "game = \"halo5\"", "halo5"),
+        ("difficulty = \"legendary\"", "difficulty = \"mythic\"", "mythic"),
+        ("skulls = [\"iron\", \"low_gravity\"]", "skulls = [\"iron\", \"iron\"]", "twice"),
+        ("coop = 2", "coop = 5", "1 to 4"),
+        ("end = \"tv_escape\"", "end = \"\"", "end volume"),
+    ] {
+        let t = text.replacen(from, bad, 1);
+        let e = CampaignManifest::parse(&t).unwrap_err().0;
+        assert!(e.contains(why), "{bad}: {e}");
+    }
+    assert_eq!(LevelInfo::new("a10", "x").check_setup(), Ok(()));
+}

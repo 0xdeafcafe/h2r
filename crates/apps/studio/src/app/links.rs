@@ -586,6 +586,7 @@ impl super::App {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.asset()),
             Doc::Package => self.package_document.id().map(|id| format!("package:{id}")),
             Doc::Voice => self.voices.doc.as_ref().map(|v| format!("voice:{v}")),
+            Doc::GameSetup => None,
             Doc::Forge => self.forge_variants.open.as_ref().map(|open| open.asset()),
             Doc::Tag(id) => tag(id),
             Doc::Map => self.session.scenario().and_then(|s| tag(s.tag)),

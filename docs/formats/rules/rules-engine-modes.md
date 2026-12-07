@@ -383,6 +383,10 @@ it, each phase's spawns and loadout tier open in order, the bots are sent
 at each site and then at the stand (`bot_goal_attack`), the barriers open
 in their phase, and the attackers win at the stand.
 
+Studio's Siege tool lays out the same labels on any map. Its Plan from
+map runs this recipe, its phase strip edits the result, and it saves the
+layout as a map variant ([game-setup.md](../../apps/studio/game-setup.md#siege)).
+
 The recipe (`forge_doc::siege_layout`) runs the attack line from the
 attackers' CTF flag stand to the defenders'. The territories between
 them (from 0.12 to 0.88 of the way along, a flag within 4 units of a kept

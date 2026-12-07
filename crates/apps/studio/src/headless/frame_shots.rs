@@ -171,6 +171,8 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Environment => "level-light",
             LevelTab::Geometry => "level-geometry",
             LevelTab::Encounters => "level-encounters",
+            LevelTab::Firefight => "level-firefight",
+            LevelTab::Siege => "level-siege",
             LevelTab::Playtest => "playtest",
             LevelTab::Scripts => "scripts",
             LevelTab::Cinematics => "cinematics",

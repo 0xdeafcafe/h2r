@@ -57,6 +57,8 @@ pub fn level_tab(tab: crate::app::level_tab::LevelTab) -> Glyph {
         Playtest => return opaque((icon::PLAY, look::set::VERMILION)),
         Scripts => return opaque((icon::SCROLL, look::SCENERY)),
         Encounters => *b"char",
+        Firefight => return opaque((icon::SWORDS, look::set::ORANGE)),
+        Siege => return opaque((icon::FLAG, look::set::YELLOW)),
         Cinematics => return opaque((icon::PLAY, look::set::SKY_BLUE)),
     };
     tag(FourCC(group))

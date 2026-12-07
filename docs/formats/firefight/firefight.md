@@ -1414,6 +1414,7 @@ not hold (the Multiplayer Map Pack's) is left to the user's own kit.
 | `h2 firefight kit` | `h2 firefight kit MAP [--home red\|blue] [--disc ISO] [--data DIR] [--replace]` | `<data>/maps/firefight-MAP`, a map package that is MAP's Firefight variant |
 | Studio | the map's ground: `ground.build`, then `ground.save {name?}` ([editor agent API](../../apps/studio/agent-api/agent-api.md)) | `maps/<name>/map.toml` and `ground.yaml` in the edit target, and the built ground |
 | Forge | place drops, bases and cover, then save the map variant ([forge-firefight.md](../../extensions/forge/forge-firefight.md)) | a map variant with a ground recipe, which Change Map lists for Firefight |
+| Studio's Firefight tool | the Map home's Firefight tab or `firefight.*`: drops, defend points, cover, crates and the wave table, then Save ([game-setup.md](../../apps/studio/game-setup.md#firefight)) | `map-variants/<map>/firefight.h2mapvariant` in the edit target: the marks, crates, ground recipe and wave set |
 
 ### Game Setup
 
