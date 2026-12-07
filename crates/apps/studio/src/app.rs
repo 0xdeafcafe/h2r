@@ -12,6 +12,7 @@ pub mod anim;
 pub mod audition;
 pub mod sound_mouth;
 pub mod lipsync;
+pub mod lipsync_face;
 pub mod music;
 pub mod sound_replace;
 pub mod bot_nav;

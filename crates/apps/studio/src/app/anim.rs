@@ -52,7 +52,7 @@ mod document;
 pub(crate) mod face;
 pub mod player;
 pub use document::save::{AnimationPlacement, SavedAnimation};
-pub use face::{FacePose, FaceWeight, mouth_weight};
+pub use face::{Drive, FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};
 
 /// The renders' background, sRGB-encoded: `model.render`'s own.
@@ -584,6 +584,9 @@ pub struct Anim {
     graph_rests: HashMap<GraphKey, GraphRest>,
     /// The graph each object posed by the face preview uses, by object.
     face_graphs: HashMap<GraphKey, Result<TagId, AnimError>>,
+    /// The actor the lipsync face shows for a sound, by sound, where one
+    /// was chosen (`app::lipsync_face`).
+    pub(crate) face_actors: HashMap<TagId, TagId>,
 }
 
 fn model_defaults(piece: &Piece) -> Vec<NodeDefault> {

@@ -370,6 +370,9 @@ pub mod method {
     pub const LIPSYNC_READ: &str = "lipsync.read";
     pub const LIPSYNC_SET: &str = "lipsync.set";
     pub const LIPSYNC_AUTO: &str = "lipsync.auto";
+    // The lipsync face: the actor's head by the curve (api/lipsync.rs,
+    // app/lipsync_face.rs).
+    pub const LIPSYNC_FACE: &str = "lipsync.face";
     // The face preview: a model's talk overlay by a mouth curve (api/anim.rs).
     pub const SOUND_FACE: &str = "sound.face";
     // Waveform edits and permutations of a package sound (api/sound_edit.rs).

@@ -1474,11 +1474,11 @@ permutation says its place, length, integrated loudness and peak, and the
 length of its mouth curve (`App::sound_rows`, the numbers
 `sound.measure` gives each permutation); a permutation that does not
 decode keeps its row with the reason. The waveform and the mouth track
-sit under the rows on one time axis; under them **Preview on** picks a
-biped to draw with its `talk` overlay at the playhead's weight (the face
-preview, [rich-editors.md](rich-editors.md), slice A3). `sound.read`,
-`sound.play`, `sound.stop`, `sound.mouth`, `sound.face` and
-`sound.measure` are the API.
+sit under the rows on one time axis; an **Actor** row picks whose head
+draws beside the mouth track with its `talk` overlay at the playhead's
+weight ([rich-editors.md](rich-editors.md), "Lipsync face"). `sound.read`,
+`sound.play`, `sound.stop`, `sound.mouth`, `sound.face`,
+`sound.measure` and `lipsync.*` are the API.
 
 **Waveform editing (built).** Edits apply to a package's source WAV and are
 kept as a list in `<name>.sound.yaml`, the sidecar of the `sound` item

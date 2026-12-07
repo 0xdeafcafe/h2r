@@ -748,7 +748,25 @@ Notes on some:
   alone), and adds `method` (`phonemes` or `energy`) and the ticks per
   class (`silence`, `vowel`, `fricative`, `closure`). An unvoiced
   permutation is `REFUSED`; more than one edit, or a key outside 0 to 1,
-  is `INVALID_PARAMS`.
+  is `INVALID_PARAMS`. `lipsync.read` and `lipsync.set` take `actor` (a
+  biped whose face the Sound window shows for the sound; null or `""`
+  goes back to the default) and answer `actor` `{tag, source}`, source
+  `chosen`, `dialogue` (a `udlg` naming the sound that the biped's
+  `dialogue_variants` name) or `path` (its name in the sound's path);
+  `lipsync.read` lists `actors` (bipeds, and characters whose `unit` is
+  one); `lipsync.set` with `actor` alone only chooses.
+  `lipsync.face` writes the actor's head close up to a PNG outside Git:
+  the mouth at the weight the curve gives at `tick` (or `at_ms`, default
+  the playhead), or at a `weight` in place of the sound; `actor` (else the
+  sound's), `overlay` (in place of `talk`), `yaw` and `pitch` (degrees,
+  0 0 the front), `zoom`, `size` (default 512 by 512, drawn at twice that
+  and filtered down), `cpu` (grey on the CPU), `out`. It answers `png`,
+  `width`, `height`, `drawn`, `renderer` (`gpu` or `cpu`), `covered`,
+  `actor`, `weight`, `tick`, `ticks`, `byte`, `voiced`, `drive`
+  `{kind: talk|overlay|jaw|none, what, schematic}`, `base`, `framing`
+  `{by: head_vertices|head_node|top, node}` and `notes`. No actor is
+  `REFUSED`; `tag` with `weight`, a weight outside 0 to 1 or a zoom of 0
+  or less is `INVALID_PARAMS`.
 - **Music.** `lsnd.read` gives an `lsnd` tag as the Music window draws
   it: its `tracks`, each with its flags (and `flag_names`), gain, fades,
   alternate crossfade, `muted` and `soloed`, and its seven `pieces` in

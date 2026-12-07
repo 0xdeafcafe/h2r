@@ -1,6 +1,6 @@
 # Rich editors: shaders, colours, curves, effects, scripts, sounds and recordings
 
-Status: Design, except the seam (X1), the sound editor's fields, loop and replace, lipsync keys and the Music window, "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms of `obje`, `deca`, `lens` and `sky ` (C2), the Shader tab (S1), shader animation (S2), shader code, read (S4), WGSL overrides (S5) and the effects family's tabs (E1), which are built; each section names the format code it stands on and the gaps in it.
+Status: Design, except the seam (X1), the sound editor's fields, loop and replace, lipsync keys, the lipsync face and the Music window, "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms of `obje`, `deca`, `lens` and `sky ` (C2), the Shader tab (S1), shader animation (S2), shader code, read (S4), WGSL overrides (S5) and the effects family's tabs (E1), which are built; each section names the format code it stands on and the gaps in it.
 Code: `crates/apps/studio/src/fields.rs` (the panel the rich views join), `crates/apps/studio/src/app/fx.rs`, `crates/apps/studio/src/app/fx/preview.rs`, `crates/apps/studio/src/fields/fx.rs`, `crates/apps/studio/src/fields/fx/look.rs`, `crates/apps/studio/src/viewport/decals.rs` and `crates/apps/studio/src/api/fx.rs` (E1), `crates/apps/studio/src/fields/rich.rs` (the seam), `crates/formats/tags/src/defs/attrs.rs` (`FieldView`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc`, the only write path), `crates/tools/scenario-edit/src/scenario/data.rs` (the scenario's data that changes length), `crates/apps/studio/src/fields/colour.rs` and `crates/apps/studio/src/api/colours.rs` (C1), `crates/apps/studio/src/fields/curve.rs` and `crates/apps/studio/src/api/curves.rs` (F1), `crates/formats/tags/src/shader.rs`, `crates/formats/tags/src/effects/function.rs`, `crates/formats/hs/src/source.rs`, `crates/formats/hs/src/script_doc.rs`, `crates/formats/hs/src/recording.rs`, `crates/formats/hs/src/recording_edit.rs`, `crates/apps/studio/src/app/recordings.rs`, `crates/apps/studio/src/api/recordings.rs`, `crates/apps/studio/src/app/scripts.rs`, `crates/apps/studio/src/app/script_edit.rs`, `crates/formats/hs/src/table_writes.rs`, `crates/apps/studio/src/ui/scripts.rs`, `crates/apps/studio/src/api/scripts.rs`, `crates/games/h1-campaign/src/recordings.rs`, `crates/formats/tags/src/sound.rs`, `crates/apps/studio/src/app/audition.rs`, `crates/apps/studio/src/app/shader.rs`, `crates/apps/studio/src/fields/shader.rs`, `crates/apps/studio/src/api/shader.rs` and `crates/tools/scenario-edit/src/native_view/preview.rs` (`material`, S1) and `crates/tools/scenario-edit/src/native_view/code.rs` (`pass_code`, S4). `linked_code`, `check_override`, S4, S5) and `crates/apps/studio/src/app/shader_override.rs` (S5). S4) S1). and `crates/tools/scenario-edit/src/native_view/animate.rs` (`value_at`, S2). Tests: `app/fx/tests.rs`, `api/fx/tests.rs` and `fields::rich::tests` (E1), `defs/tests.rs`, `registry/tests.rs`, `fields::rich::tests` and `api/tests.rs` (X1), `effects::function::tests` and `api/curves/tests.rs` (F1), `app/tag_data_tests.rs` and scenario-edit's `data_tests.rs` (X2), `app/audition_tests.rs` and `api/sound/tests.rs` (A1), `app::scripts::tests`, `app/script_edit_tests.rs`, `hs/src/table_writes_tests.rs` and scenario-edit's `the_script_tables_writes_save_with_the_scenario` (H3), `hs::script_doc::tests` and `hs::source::each_tests` (H1), `hs::recording::tests`, `hs::recording_edit::tests` (`recording_edit_tests.rs`) and `app/recordings_tests.rs` (K1, K3), `fields/colour/tests.rs` and `api/colours/tests.rs` (C1), `scenario-edit`'s `the_recordings_blocks_writes_save_with_the_scenario` (K3), `app/shader_tests.rs`, `api/tests/shader_tests.rs` and `native_view::tests` (S1), `native_view::code::tests` and `shader_code_lists_both_programs_of_a_pass` (S4); `app/shader_override_tests.rs`, `api/tests/shader_tests.rs` (`shader_override_*`, `shader_push_*`) and `play/tests/shader_override.rs` (S5); (S1); `native_view::animate::tests` and `the_preview_clock_is_read_and_checked` (S2); each other slice names its own, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/ui/anim.rs` (M1), `api/anim/tests.rs`, `anim_tests.rs`.
 Switch: none.
 
@@ -629,9 +629,10 @@ editor with a face preview.
 **What the user does.** Opening a `snd!` tag shows a **Sound** tab: pitch
 ranges and permutations as a list; for the selected permutation the
 waveform, **Play**, a scrub bar, and under the waveform the mouth curve
-as a filled track on the same time axis. A **Preview on** row opens a
-picker of the map's bipeds; the model draws in the native view with its
-`talk` overlay driven by the curve while the sound plays or is scrubbed.
+as a filled track on the same time axis. An **Actor** row picks whose
+face shows; a close-up of its head draws beside the track with its
+`talk` overlay driven by the curve while the sound plays or is scrubbed
+("Lipsync face", below).
 Editing the curve is drawing on the track; **From the sound** fills it
 from the sound's loudness envelope, with a gain and a smoothing number
 (**Design**: our own generator; it claims nothing about how the retail
@@ -669,8 +670,8 @@ codec tables from a verified `default.xbe` (`wma::VerifiedImage`). Gaps:
   matrices in place of `native_view`'s `rest_nodes` (the Animation
   window, `anim.pose`), so the face preview has its model;
 - the face preview (slice A3, built): `crates/apps/studio/src/app/anim/face.rs`.
-  **Preview on** under the mouth track opens a picker of the map's
-  bipeds; the picked one draws with its graph's `talk` overlay, frame
+  The actor the **Actor** row picks ("Lipsync face", below) draws with
+  its graph's `talk` overlay, frame
   zero, at the weight of the playhead's tick (its byte over 255, 0 past
   the curve's end), redrawn when the byte changes, so it follows play
   and a click on the waveform or the track. The overlay is looked up as
@@ -813,6 +814,49 @@ Smoothing then opens the curve faster than it closes it: half the
 smoothing on the way up, all of it on the way down. Below 8 kHz, or with
 **Phonemes** off, it falls back to energy alone (each tick's RMS over the
 loudest, times the gain, smoothed).
+
+#### Lipsync face
+
+Above the mouth track, the **Actor** row; beside the track and its keys
+(under them in a window under 720 pixels), a close-up of the actor's head
+whose mouth follows the curve (`ui/lipsync_face.rs`,
+`app/lipsync_face.rs`, `lipsync.face`).
+
+```
+Actor [marine v]  named in the sound's path
+mouth  __/^^\__/^^^\____/^\/^^\__    +--------------+
+keys   o----o---o----o---o-----o    |  the head,   |
+glyphs ..||..|||.....|.||.....      |  mouth at    |
+[Auto from audio]                   |  the tick    |
+                                    +--------------+
+                                    weight 0.42  tick 31 of 63
+                                    talk  combat:any:any:talk  framed on head
+                                    Tick [=====o======]
+```
+
+| Part | What it does | Evidence |
+|---|---|---|
+| Actors | the shown map's bipeds, and its characters whose `unit` is one of them | |
+| Default actor | the one chosen for the sound, else a biped whose `dialogue_variants` name a `udlg` whose vocalisations name the sound, else the actor whose name (or an alias: `dervish` is the Arbiter, `chief` the Master Chief) the sound's path holds | **Design**; the `dialogue_variants` element's reference is unnamed in `defs/unit.txt`, so any word or reference in it that is one of those `udlg` counts |
+| Mouth | the `talk` overlay, frame zero, at the tick's byte over 255 (the face preview above) | **E** |
+| No `talk` | a node named like `jaw` turned up to 20° about its local y axis by the weight; the picture says "schematic jaw" | **Schematic**: the game is not known to do this |
+| Neither | the face drawn unmoved, with a note | |
+| Curve | the one drawn this frame: a stroke on the track or a key being dragged shows before it is written | |
+| Time | the playhead while the permutation plays, else **Tick** | |
+| Model | the variant's permutations, each region at its highest detail level (`model_load::pick_sections`) | |
+| Framing | the bounds of the vertices the `head` node (or a node under it) weights most; else a box about the node a tenth of the model high; else the model's top fifth | |
+| View | drag orbits, the wheel zooms, a double click goes back to the front (0° is +x, the face) | |
+| Picture | twice the panel's pixels (framebuffer scale included), box filtered down; textured by the native object renderer, which is unlit, times a key, fill and rim light from the skinned normals; grey on the CPU without a GPU | |
+
+A picture is drawn once per aperture byte, view and size and kept (the
+last 48), so playback redraws only bytes not yet seen. The onset and
+release weights are not applied, as in the face preview.
+
+`lipsync.read` and `lipsync.set` take `actor` (a biped; null or `""`
+goes back to the default) and answer `actor` `{tag, source}` with source
+`chosen`, `dialogue` or `path`; `lipsync.read` lists `actors`.
+`lipsync.face` writes the face at a `tick` (or `at_ms`, or a `weight`)
+to a PNG and answers the drive, framing and renderer.
 
 ### Music: looping sounds
 
