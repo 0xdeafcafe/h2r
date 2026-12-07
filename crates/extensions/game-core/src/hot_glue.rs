@@ -263,6 +263,21 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "Dynamic: one term alone (0 all, 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure as grey)",
         native_render::live_bounce::set_term,
     );
+    // The live sun on blended particles and their smoke's shadow
+    // (docs/engine/native-render/objects/native-particles.md, "Sun and
+    // smoke shadows").
+    hub.declare_param_with(
+        "particle.sun",
+        native_render::particle_light::SUN_DEFAULT,
+        "Dynamic: the sun's share of a blended particle's light, through the cascades (0: retail's colour)",
+        native_render::particle_light::set_sun,
+    );
+    hub.declare_param_with(
+        "particle.shadow",
+        native_render::particle_light::SHADOW_DEFAULT,
+        "Dynamic: the gain on blended particles' opacity in the soft shadow they cast on the ground (0: none)",
+        native_render::particle_light::set_shadow,
+    );
 }
 
 /// The `clouds.*` params (docs/engine/native-render/post/clouds.md,
