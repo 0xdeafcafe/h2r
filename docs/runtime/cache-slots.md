@@ -214,6 +214,14 @@ thing checked.
   - The copy failure table (`0x55acac`): a path that failed three times
     stays refused for the session.
 
+**A queued game** (`OPTIONS_QUEUE`, before: the menus, `game.load`, a
+rules restart) checks slots 3-5 with the current one included
+(`queued_candidates`), and clears the first path byte of each changed one
+(`retire_keys`). The running map plays on to its transition. The queued
+game can be the running store level under another sandbox
+([asset-store.md](../games/h1/asset-store.md#settings)); a path hit would
+run the old build's tags under the new build's entry and renderer source.
+
 **Native readers open the slot's source.** The renderer's loaders, the
 HUD kit and the menu overlay read the running map through
 `native_map::open`, which opens the file the active slot was copied from
@@ -269,7 +277,8 @@ paths. An end-to-end fixture for active-slot teardown followed by that
 reopen is pending. [Level boot](../apps/app/level-boot.md#how-the-game-starts-its-first-map)
 
 Tests: `map_slots` (synthetic guest memory: drops, the current slot, a
-copy in flight, the shared slots, a refilled slot) and
+copy in flight, the shared slots, a refilled slot, a queued game's keys;
+one store level queued under three sandboxes in turn over a VFS) and
 `crates/runtime/vfs/tests/packages.rs` (`map_changed`). Nothing here is checked
 in game; see the lane report for the in-game checks.
 

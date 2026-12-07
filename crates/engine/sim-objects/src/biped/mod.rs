@@ -402,6 +402,12 @@ pub trait BipedHost {
         None
     }
 
+    /// The game's difficulty (the game globals' short `+0x132`, 0 easy to
+    /// 3 legendary); `None` for a host that reads none.
+    fn step_difficulty(&self) -> Option<i16> {
+        None
+    }
+
     /// The velocity of the ground object `object` stands on (Halo 2's
     /// support velocity, `109e00`, the one the jump reads); `None` on static
     /// ground or for a host that does not know it.
