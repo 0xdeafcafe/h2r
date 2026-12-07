@@ -5,8 +5,11 @@
 //! [`panel`] draws the element at a path from a tag's root and pushes
 //! [`Action::Tag`] commands; it never writes itself. It draws the rows of
 //! [`row::rows`], one line each: an edited dot, the label in words, the
-//! widget, the unit and, with a game connected, when a change takes
-//! effect. `tag.fields` returns the same rows. Numbers drag; an enum
+//! widget at the width its type needs ([`natural_width`]: a number's box
+//! is a number wide, not the page), the unit and, with a game connected,
+//! when a change takes effect; the type is in the row's tooltip. On a
+//! wide page two short rows of one section share a line
+//! ([`TWO_COLUMNS`]). `tag.fields` returns the same rows. Numbers drag; an enum
 //! shows its value's name and opens the pick dialog ([`picker`]);
 //! switches show how many are on and open to checkboxes, the unnamed bits
 //! folded; a colour shows its swatch and numbers and opens the picker
@@ -24,8 +27,10 @@
 //! otherwise.
 //!
 //! Lists have two shapes. The Tags tool draws the one-page form
-//! ([`form`]): each list is a bar that folds, with an element drop-down
-//! and its commands ([`block_bar`]). The inspector and a tool's own panel
+//! ([`form`]): each list is a line that folds, with an element drop-down,
+//! its commands and a strip of its elements ([`block_bar`]); an element's
+//! empty lists fold behind **Show empty (n)** once there are
+//! [`EMPTY_FOLD`] of them. The inspector and a tool's own panel
 //! ([`panel`]) list a row per element, one open at a time, with add,
 //! duplicate and remove.
 mod block_bar;
@@ -247,6 +252,9 @@ pub struct PanelState {
     text: HashMap<(TagId, u32), String>,
     /// A long list's filter, by the address of its `(count, address)`.
     filters: HashMap<(TagId, u32), String>,
+    /// The elements whose empty lists are shown (**Show empty (n)**), by
+    /// element address.
+    show_empty: HashSet<(TagId, u32)>,
     /// Lists offer **Open alone** (the Tags tool, on the open map).
     pub open_alone: bool,
     /// A file dialog can open (a window, not a headless run): a reference
@@ -359,6 +367,53 @@ fn label_stop(ui: &Ui) -> f32 {
 }
 /// Width of the edited dot's column, in points.
 const DOT: f32 = 12.0;
+/// The width of one number's box, in points.
+const NUMBER: f32 = 120.0;
+/// The width of a choice's field button, in points.
+const CHOICE: f32 = 220.0;
+/// The width of a string ID's text box, in points.
+const TEXT_BOX: f32 = 260.0;
+/// The panel width from which two short rows of one section share a line.
+const TWO_COLUMNS: f32 = 720.0;
+/// The empty lists an element has before the form folds them behind
+/// **Show empty (n)**.
+const EMPTY_FOLD: usize = 3;
+
+/// The width a field's value takes when the row has more: a number is a
+/// number wide, a vector a box per component, a choice and a string ID
+/// wide enough for their words. None for a value that uses the row (a tag
+/// reference, a colour, text).
+fn natural_width(f: &Field) -> Option<f32> {
+    if colour::form(f).is_some() {
+        return None;
+    }
+    let boxes = |count: f32| NUMBER * count + 4.0 * (count - 1.0).max(0.0);
+    match &f.kind {
+        Kind::Int { count, .. } => Some(boxes(*count as f32)),
+        Kind::Float { count, .. } => Some(boxes(*count as f32)),
+        Kind::Word | Kind::Unknown { .. } => Some(NUMBER),
+        Kind::Enum { .. } => Some(CHOICE),
+        Kind::StringId => Some(TEXT_BOX),
+        _ => None,
+    }
+}
+
+/// The width of a value short enough to share its line with another row:
+/// one number or a choice.
+fn short_width(f: &Field) -> Option<f32> {
+    let short = match &f.kind {
+        Kind::Int { count, .. } => *count as u32 == 1,
+        Kind::Float { count, .. } => *count as u32 == 1,
+        Kind::Word | Kind::Enum { .. } => true,
+        _ => false,
+    };
+    natural_width(f).filter(|_| short)
+}
+
+/// Whether the row is a list with no elements.
+fn empty_list(r: &Row) -> bool {
+    matches!(r.field.kind, Kind::Block(_)) && r.list.is_some_and(|l| l.count == 0)
+}
 /// Space between a widget and its unit or chip, in points.
 const GAP: f32 = 8.0;
 /// The button that picks how an unnamed value is shown.
@@ -507,6 +562,7 @@ fn panel_inner(
         mark_field,
         prefix: element_prefix(doc, tag, path),
         trailing: 0.0,
+        shift: 0.0,
         form,
         only,
     };
@@ -554,6 +610,9 @@ struct Cx<'a, 'm> {
     mark_field: &'m mut dyn FnMut(TagId, u32),
     /// Width kept after the current row's widget for its unit and chip.
     trailing: f32,
+    /// How far right of the value column the current row's value starts:
+    /// half the panel for the second row of a line, else 0.
+    shift: f32,
     /// Lists are drawn as the form's bars ([`block_bar`]); a reference
     /// row has **Import...**.
     form: bool,
@@ -708,10 +767,33 @@ impl Cx<'_, '_> {
             named.retain(|r| only.contains(&r.field.name.as_str()));
             unnamed.clear();
         }
+        // The form folds an element's empty lists behind one line, unless
+        // a focused field is one of them.
+        let empties: Vec<String> = if self.form {
+            named.iter().filter(|r| empty_list(r)).map(|r| r.label.clone()).collect()
+        } else {
+            Vec::new()
+        };
+        let key = (self.tag, at);
+        let focus = self
+            .st
+            .focus_target
+            .filter(|(tag, _)| *tag == self.tag)
+            .map(|(_, a)| a);
+        let fold = empties.len() >= EMPTY_FOLD;
+        let hidden = fold
+            && !self.st.show_empty.contains(&key)
+            && !named.iter().any(|r| empty_list(r) && focus == Some(r.address));
+        if hidden {
+            named.retain(|r| !empty_list(r));
+        }
         let mut section = String::new();
         // Lists and folds read as labels: dim, under the section titles.
         let _ink = crate::theme::tree_label_ink(crate::theme::DIM);
-        for r in &named {
+        let mut i = 0;
+        while i < named.len() {
+            let r = named[i];
+            i += 1;
             if r.field.section != section {
                 section = r.field.section.clone();
                 if !section.is_empty() {
@@ -725,10 +807,68 @@ impl Cx<'_, '_> {
                     }
                 }
             }
+            // Two short rows of one section share a line on a wide page.
+            let x = ui.cursor_pos()[0];
+            let half = (ui.content_region_avail()[0] * 0.5).floor();
+            let second = named
+                .get(i)
+                .copied()
+                .filter(|b| b.field.section == r.field.section && self.pair_fits(r, b, half));
             self.draw_row(at, layout, r);
+            if let Some(b) = second {
+                i += 1;
+                ui.same_line_with_pos(x + half);
+                self.shift = half;
+                self.draw_row(at, layout, b);
+                self.shift = 0.0;
+            }
+        }
+        if fold {
+            self.empty_toggle(key, &empties, hidden);
         }
         if !unnamed.is_empty() {
             self.unnamed(at, layout, &unnamed, named.is_empty());
+        }
+    }
+
+    /// Whether rows `a` and `b` fit side by side, each in `half` the
+    /// panel: both short ([`short_width`]), on a panel [`TWO_COLUMNS`]
+    /// wide, with room for their units and chips.
+    fn pair_fits(&self, a: &Row, b: &Row, half: f32) -> bool {
+        let ui = self.ui;
+        if self.shift != 0.0 || ui.content_region_avail()[0] < TWO_COLUMNS {
+            return false;
+        }
+        let lead = label_col(ui) - ui.cursor_pos()[0];
+        let fits = |r: &Row| {
+            short_width(r.field).is_some_and(|w| lead + w + self.tail_width(r) + 2.0 * GAP <= half)
+        };
+        fits(a) && fits(b)
+    }
+
+    /// The line that shows or hides an element's empty lists
+    /// (`empties`, their labels): **Show empty (n)**, or **Hide empty (n)**
+    /// under them.
+    fn empty_toggle(&mut self, key: (TagId, u32), empties: &[String], hidden: bool) {
+        let ui = self.ui;
+        let n = empties.len();
+        let label = if hidden { format!("Show empty ({n})") } else { format!("Hide empty ({n})") };
+        ui.indent_by(DOT);
+        let clicked = crate::ui::controls::ghost(ui, &label, &format!("empty-lists-{:x}", key.1));
+        if ui.is_item_hovered() {
+            let mut names = empties.iter().take(16).cloned().collect::<Vec<_>>().join(", ");
+            if n > 16 {
+                names.push_str(&format!(" and {} more", n - 16));
+            }
+            ui.set_item_tooltip(format!("Lists with no elements: {names}"));
+        }
+        ui.unindent_by(DOT);
+        if clicked {
+            if hidden {
+                self.st.show_empty.insert(key);
+            } else {
+                self.st.show_empty.remove(&key);
+            }
         }
     }
 
@@ -815,13 +955,13 @@ impl Cx<'_, '_> {
     }
 
     /// The row's lead: the dot and the label, then the widget's column at
-    /// the width the unit and chip leave.
+    /// the width its type needs ([`Cx::value_width`]).
     fn label(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
         let ui = self.ui;
         self.dot(r);
         ui.align_text_to_frame_padding();
-        let help_width = ui.calc_text_size("?")[0] + GAP;
-        let width = (label_col(ui) - ui.cursor_pos()[0] - GAP - help_width).max(1.0);
+        let col = label_col(ui) + self.shift;
+        let width = (col - ui.cursor_pos()[0] - GAP).max(1.0);
         // A named field's label is dim, an unnamed one's faint.
         let ink = if r.field.named { crate::theme::DIM } else { crate::theme::FAINT };
         let dim = Some(ui.push_style_color(StyleColor::Text, ink));
@@ -838,12 +978,17 @@ impl Cx<'_, '_> {
         drop(dim);
         self.hover(at, layout, r);
         self.row_menu(r);
-        ui.same_line_with_pos(label_col(ui) - help_width);
-        ui.text_colored(theme::FAINT, "?");
-        self.hover(at, layout, r);
-        ui.same_line_with_pos(label_col(ui));
+        ui.same_line_with_pos(col);
         self.trailing = self.tail_width(r);
-        ui.set_next_item_width(-self.trailing.max(1.0));
+        ui.set_next_item_width(self.value_width(r));
+    }
+
+    /// The width of the row's value, from the cursor: what its type needs
+    /// ([`natural_width`]), and no more than the row has left before its
+    /// unit and chip.
+    fn value_width(&self, r: &Row) -> f32 {
+        let room = (self.ui.content_region_avail()[0] - self.trailing).max(1.0);
+        natural_width(r.field).map_or(room, |w| room.min(w))
     }
 
     fn tail_width(&self, r: &Row) -> f32 {
@@ -855,29 +1000,16 @@ impl Cx<'_, '_> {
         } else {
             0.0
         };
-        self.type_width(r) + unit + chip + show_as
+        unit + chip + show_as
     }
 
-    /// On wide panes the same type named by the help tooltip sits beside
-    /// the value. Leave compact panes their editing width.
-    fn type_width(&self, r: &Row) -> f32 {
-        if self.ui.window_size()[0] >= 480.0 && !matches!(r.field.kind, Kind::Block(_) | Kind::Data) {
-            self.ui.calc_text_size(r.type_words)[0] + GAP
-        } else {
-            0.0
-        }
-    }
-
-    /// After the widget, on its line: the unit, then the chip.
+    /// After the widget, on its line: the unit, then the chip. The type is
+    /// in the row's tooltip ([`Cx::hover`]).
     fn tail(&mut self, r: &Row) {
         let ui = self.ui;
         if let Some(unit) = row::suffix(r.field) {
             ui.same_line();
             ui.text_disabled(unit);
-        }
-        if self.type_width(r) > 0.0 {
-            ui.same_line();
-            ui.text_colored(theme::FAINT, r.type_words);
         }
         if let Some(chip) = r.chip {
             ui.same_line();
@@ -1052,7 +1184,7 @@ impl Cx<'_, '_> {
             _ => {}
         }
         self.label(at, layout, r);
-        let value_width = (ui.content_region_avail()[0] - self.trailing).max(1.0);
+        let value_width = self.value_width(r);
         // A reference's Open works on a read-only tag; its Change says why
         // it does not.
         let is_ref = matches!(f.kind, Kind::TagRef { .. } | Kind::Datum { .. });
@@ -1260,7 +1392,8 @@ impl Cx<'_, '_> {
         let key = show_as_key(group, &self.prefix, f.offset);
         let view = shown_as(&self.st.settings, &key, f, v);
         let n = len as usize;
-        let width = (ui.content_region_avail()[0] - self.trailing - ui.calc_text_size(SHOW_AS)[0] - 16.0 - GAP).max(80.0);
+        // `trailing` keeps the Show as button's room.
+        let width = (ui.content_region_avail()[0] - self.trailing).max(80.0).min(NUMBER);
         match view {
             View::Float => {
                 let mut x = f32::from_bits(v);

@@ -65,6 +65,29 @@ impl RowPick {
     }
 }
 
+/// The elements of one list picked on its element strip with Cmd/Ctrl-click
+/// or Shift-click (`fields::block_bar`): the chunk its copy, cut and
+/// delete act on.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ElementPick {
+    pub tag: Option<TagId>,
+    /// The list's `tag.set` path.
+    pub list: String,
+    /// The picked elements, in the list's order.
+    pub indices: Vec<u32>,
+    /// Where a Shift-click's range starts.
+    pub anchor: Option<u32>,
+}
+
+/// The list elements the clipboard holds: their layout's name, an
+/// element's size and how many.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct ElementsClip {
+    pub layout: String,
+    pub size: u32,
+    pub count: usize,
+}
+
 /// Fields a pasted group was asked to review for.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct ReviewAsk {
@@ -79,6 +102,10 @@ struct State {
     rows: RowPick,
     /// The field group the clipboard holds, for the row menu's Paste.
     fields_clip: Option<FieldsClip>,
+    /// The list elements picked on an element strip ([`ElementPick`]).
+    elements: ElementPick,
+    /// The list elements the clipboard holds, for an element's Paste.
+    elements_clip: Option<ElementsClip>,
     /// A paste of fields waiting for its review dialog.
     review: Option<ReviewAsk>,
     /// What is being dragged.
@@ -241,6 +268,68 @@ pub(crate) fn row_picked(tag: TagId, prefix: &str, name: &str) -> bool {
 /// The rows picked, when any are.
 pub(crate) fn picked_rows() -> Option<RowPick> {
     with(|s| (!s.rows.names.is_empty()).then(|| s.rows.clone()))
+}
+
+/// A Cmd/Ctrl- or Shift-click on element `index` of the list at `list`.
+/// `seed` is the element the list shows, which starts a selection that
+/// has none.
+pub(crate) fn pick_element(tag: TagId, list: &str, index: u32, how: Pick, seed: u32) {
+    with(|s| {
+        let pick = &mut s.elements;
+        if pick.tag != Some(tag) || pick.list != list {
+            *pick = ElementPick { tag: Some(tag), list: list.to_owned(), ..ElementPick::default() };
+        }
+        if pick.indices.is_empty() {
+            pick.indices.push(seed);
+            pick.anchor = Some(seed);
+        }
+        match how {
+            Pick::Toggle => {
+                match pick.indices.iter().position(|&i| i == index) {
+                    Some(at) => {
+                        pick.indices.remove(at);
+                    }
+                    None => pick.indices.push(index),
+                }
+                pick.anchor = Some(index);
+            }
+            Pick::Range => {
+                let from = pick.anchor.unwrap_or(index);
+                pick.indices = (from.min(index)..=from.max(index)).collect();
+            }
+        }
+        pick.indices.sort_unstable();
+    });
+}
+
+/// Drop the picked elements (a plain click, a change to the list).
+pub(crate) fn clear_elements() {
+    with(|s| s.elements = ElementPick::default());
+}
+
+/// The elements picked in the list at `list` of `tag`, in the list's
+/// order; empty when the pick is another list's or there is none.
+pub(crate) fn picked_elements(tag: TagId, list: &str) -> Vec<u32> {
+    with(|s| {
+        if s.elements.tag == Some(tag) && s.elements.list == list {
+            s.elements.indices.clone()
+        } else {
+            Vec::new()
+        }
+    })
+}
+
+/// The list elements the clipboard holds this frame.
+pub(crate) fn note_elements_clip(clip: Option<ElementsClip>) {
+    with(|s| {
+        if s.elements_clip != clip {
+            s.elements_clip = clip;
+        }
+    });
+}
+
+pub(crate) fn elements_clip() -> Option<ElementsClip> {
+    with(|s| s.elements_clip.clone())
 }
 
 /// The field group the clipboard holds this frame.
