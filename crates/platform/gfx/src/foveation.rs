@@ -82,6 +82,10 @@ pub fn inset_gpu_ms(plan: &InsetPlan, inset_walks: u32, extra_walk_ms: f32) -> f
 /// not hold the forward axis.
 pub fn inset_fov(own: [f32; 4], deg: f32) -> [f32; 4] {
     let h = (deg * 0.5).to_radians();
+    // A field that misses the forward axis has no centre to sharpen.
+    if own[0] > 0.0 || own[1] < 0.0 || own[2] < 0.0 || own[3] > 0.0 {
+        return own;
+    }
     let fov = [(-h).max(own[0]), h.min(own[1]), h.min(own[2]), (-h).max(own[3])];
     if fov[1] > fov[0] && fov[2] > fov[3] && fov.iter().all(|v| v.is_finite()) { fov } else { own }
 }
