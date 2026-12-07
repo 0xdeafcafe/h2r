@@ -111,6 +111,7 @@ fn disc_guardian_imports_into_a_temp_store() {
         content: &content,
         force: false,
         dry_run: false,
+        verbose: false,
     };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let m = &sum.maps[0];
@@ -238,6 +239,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         content: &content,
         force: false,
         dry_run: false,
+        verbose: false,
     };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let l = &sum.maps[0].level;

@@ -521,6 +521,10 @@ pub struct LevelStep {
     pub tags: Counts,
     /// The unmapped entries recorded as errors, one per key, merged.
     pub unmapped: Vec<(TagKey, String)>,
+    /// The same entries one loss each: the tag it concerns (the shader, the
+    /// object, the placed tag) and its reason, unmerged
+    /// ([`crate::h3_store_losses`]).
+    pub losses: Vec<(TagKey, String)>,
     /// Whether the level was entered.
     pub entered: bool,
     /// Why it was not, each named.
@@ -780,8 +784,10 @@ fn convert_and_enter<R: Read + Seek>(
     let (lines, halo1_misses) = item_rows(&rows, &src);
     step.rows = lines;
     let mut merged: BTreeMap<TagKey, Vec<String>> = BTreeMap::new();
+    let mut lost: Vec<(TagKey, String)> = Vec::new();
     let notes = losses_key(&path);
     let mut note = |k: TagKey, why: String| {
+        lost.push((k.clone(), why.clone()));
         if objects.written.contains_key(&k) {
             merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
         } else {
@@ -805,6 +811,7 @@ fn convert_and_enter<R: Read + Seek>(
     // is then unavailable, and named so).
     let items = items_key(&path);
     for (k, why) in item_losses {
+        lost.push((k.clone(), why.clone()));
         if objects.written.contains_key(&k) {
             merged.entry(items.clone()).or_default().push(format!("{k}: {why}"));
         } else {
@@ -814,8 +821,10 @@ fn convert_and_enter<R: Read + Seek>(
     // A native shader's key is one the level reaches: its losses go under
     // the scenario's `objects` key, each naming the shader.
     for (k, why) in &step.native_losses {
+        lost.push((k.clone(), why.clone()));
         merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
     }
+    step.losses = lost;
     for (k, whys) in merged {
         let why = whys.join("; ");
         store.record_error(&stem, &k, &why).map_err(|e| e.to_string())?;
