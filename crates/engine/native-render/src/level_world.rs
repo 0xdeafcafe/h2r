@@ -588,10 +588,21 @@ pub struct GameWorldDraw<'a> {
     pub time: Option<f64>,
 }
 
+/// A [`GameWorldDraw`]'s commands and the materials left out of them.
+pub struct GameWorldEncoded {
+    pub encoded: gfx::external::ExternalEncoded,
+    /// The materials that cannot draw on these attachments, each with why
+    /// and how many of the draw's parts it held: their parts are left out,
+    /// the rest of the world draws ([`GpuWorld::unready_materials`]).
+    pub dropped: Vec<(u16, String, usize)>,
+}
+
 impl GameWorldDraw<'_> {
     /// The draw's commands on `on` under `lighting`, or why it draws
     /// nothing. `request` is the view's constants (the graph's, or the
-    /// host's for its own frame).
+    /// host's for its own frame). A material that cannot draw here (its
+    /// program did not upload, its pipeline is refused) leaves out its
+    /// own parts, logged once as a gap, and the rest draw.
     pub fn encoded(
         &self,
         gpu: &mut GpuWorld,
@@ -600,17 +611,32 @@ impl GameWorldDraw<'_> {
         lighting: crate::lighting::Lighting,
         request: &ViewInputs,
         accumulation: Option<(&wgpu::TextureView, (u32, u32))>,
-    ) -> Result<gfx::external::ExternalEncoded, String> {
+    ) -> Result<GameWorldEncoded, String> {
         let (color_format, depth_format) = formats;
         gpu.set_inherited_cull(program::InheritedCull { device: None, placements: true, clusters: true, turned: false });
         gpu.set_stencil(self.stencil.clone());
         let mut selection: WorldSelection = gpu.select_unculled(self.parts).ok_or("a part has no resident draw")?;
+        let unready = gpu.unready_materials(on.device, color_format, depth_format, &selection);
+        let mut dropped = Vec::new();
+        if !unready.is_empty() {
+            let kept = gpu.without_materials(self.parts, &unready);
+            for (material, why) in unready {
+                let parts = self.parts.iter().filter(|&&p| gpu.part_material(p) == Some(material)).count();
+                logging::gap!((), "layer 3: material {material} draws none of its {parts} parts: {why}");
+                dropped.push((material, why, parts));
+            }
+            if kept.is_empty() {
+                let (material, why, _) = &dropped[0];
+                return Err(format!("no material can draw; material {material}'s pipeline: {why}"));
+            }
+            selection = gpu.select_unculled(&kept).ok_or("a part has no resident draw")?;
+        }
         if let Some((_, size)) = accumulation {
             gpu.select_accumulation_size(&mut selection, Some(size));
         }
         gpu.animate_selection(&mut selection, self.time).map_err(|n| format!("{n} materials' animation does not sample"))?;
         if let Some(why) = gpu.prepare_refusal(on.device, color_format, depth_format, &selection) {
-            return Err(why.to_owned());
+            return Err(why);
         }
         let view = ViewInputs { size: on.size, ..*request };
         let draws = gpu
@@ -619,6 +645,6 @@ impl GameWorldDraw<'_> {
             .map_err(str::to_owned)?;
         let sun = sun_frame(gpu, (on.device, on.queue, lighting), &view, self.camera, |_| Vec::new(), &[]);
         let scissor = gfx::ScissorRect { x: 0, y: 0, width: on.size.0, height: on.size.1 };
-        Ok(world_commands(on, draws, Vec::new(), None, scissor, sun, None))
+        Ok(GameWorldEncoded { encoded: world_commands(on, draws, Vec::new(), None, scissor, sun, None), dropped })
     }
 }
