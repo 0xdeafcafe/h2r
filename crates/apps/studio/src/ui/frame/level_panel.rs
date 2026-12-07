@@ -210,7 +210,10 @@ impl Studio {
                 tab
             };
             let choice = pinned(ui.window("##level-tabs"), head, flags)
-                .build(|| tabs(ui, active))
+                .build(|| {
+                    let _popups = theme::popup_padding(ui);
+                    tabs(ui, active)
+                })
                 .flatten();
             if let Some(job) = choice {
                 app.choose_level_tab(job);
@@ -223,6 +226,7 @@ impl Studio {
                 let bench = bench_of(app);
                 if let Some(context) = pinned(ui.window("##scenario-view"), picker, flags)
                     .build(|| {
+                        let _popups = theme::popup_padding(ui);
                         lens_row(ui, app, &bench)
                     })
                     .flatten()
@@ -258,7 +262,6 @@ impl Studio {
             LevelTab::Cinematics => self.level_cinematics(ui, app, actions),
             LevelTab::Animations => self.level_animations(ui, app, gpu, actions),
             LevelTab::Hud => self.level_hud(ui, app, gpu, actions),
-            LevelTab::GameTypes => self.level_game_types(ui, app, actions),
             LevelTab::Bitmaps => self.level_bitmaps(ui, app, gpu, actions),
             LevelTab::Models => self.level_models(ui, app, gpu, actions),
             LevelTab::Bsp => self.level_bsp(ui, app, gpu, actions),
