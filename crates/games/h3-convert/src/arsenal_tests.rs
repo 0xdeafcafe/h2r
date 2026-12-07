@@ -814,17 +814,18 @@ fn disc_the_grenade_table_converts_on_guardian_and_riverworld() {
         let m = defs::from_built(h2(b"matg"), &matg.root).unwrap();
         let table = blocks(&m, "h3_grenades");
         let retail = blocks(&m, "grenades");
-        assert_eq!(table.len(), 4, "{map}: four slots");
-        assert_eq!(retail.len(), 2, "{map}: Halo 2's block holds two");
+        assert_eq!(table.len(), 2, "{map}: the extension holds slots 2 and 3");
+        assert_eq!(retail.len(), 2, "{map}: Halo 2's block holds slots 0 and 1");
+        let slot_of = |k: usize| if k < 2 { &retail[k] } else { &table[k - 2] };
         let key_of = |v: Option<&Val>| match v {
             Some(Val::Ref { target: Target::Id(id), .. }) => matg.refs.key(*id).cloned(),
             _ => None,
         };
         for (k, slot) in src.slots.iter().enumerate() {
-            assert_eq!(table[k].at("maximum_count"), Some(&Val::Int(slot.maximum_count)), "{map} slot {k}: count");
-            let eq = key_of(table[k].at("equipment"))
+            assert_eq!(slot_of(k).at("maximum_count"), Some(&Val::Int(slot.maximum_count)), "{map} slot {k}: count");
+            let eq = key_of(slot_of(k).at("equipment"))
                 .unwrap_or_else(|| panic!("{map} slot {k}: pickup not converted: {:?}", sheet.losses));
-            let pr = key_of(table[k].at("projectile"))
+            let pr = key_of(slot_of(k).at("projectile"))
                 .unwrap_or_else(|| panic!("{map} slot {k}: projectile not converted: {:?}", sheet.losses));
             let e = record(&sheet, b"eqip", &eq.path);
             assert_eq!(e.at("grenade_type"), Some(&Val::Int(k as i64)), "{map} slot {k}: pickup type");
@@ -846,7 +847,7 @@ fn disc_the_grenade_table_converts_on_guardian_and_riverworld() {
         // A throwing effect that only plays a sound is written once the
         // import gives a sound store; without one its slot stays empty, named.
         assert!(
-            table.iter().any(|s| key_of(s.at("throwing_effect")).is_some())
+            (0..4).any(|k| key_of(slot_of(k).at("throwing_effect")).is_some())
                 || sheet.losses.iter().any(|(k, l)| &k.group.0 == b"effe" && l.contains("no part Halo 2 plays")),
             "{map}: a throwing effect converted or named: {:?}",
             sheet.losses
@@ -877,4 +878,32 @@ fn disc_guardian_weapons_carry_their_world_graph() {
         let lost: Vec<_> = o.losses.iter().filter(|(_, w)| w.contains("graph is not converted")).collect();
         assert!(lost.is_empty(), "{leaf}: {lost:?}");
     }
+}
+
+/// The Halo 2 `foot` kinds, sound entries and effect entries take the
+/// fields [`Cx::foot`] writes, and the tag builds: a sound and an effect by
+/// material, with the effect's secondary.
+#[test]
+fn a_halo_2_foot_takes_sounds_and_effects_by_material() {
+    let d = h2(b"foot");
+    let kd = child(d, "effects");
+    let (sd, ed) = (child(kd, "sounds"), child(kd, "effects"));
+    let mut refs = Refs::new();
+    let snd = TagKey::new(FourCC(*b"snd!"), "halo3\\sound\\step");
+    let fx = TagKey::new(FourCC(*b"effe"), "halo3\\fx\\dust");
+    let mut s = defs::default_record(sd);
+    set(&mut s, "sound", Val::tag(FourCC(*b"snd!"), refs.id(&snd))).unwrap();
+    set(&mut s, "material", Val::text("dirt")).unwrap();
+    put(&mut s, "material_index", Num::Int(7)).unwrap();
+    let mut e = defs::default_record(ed);
+    set(&mut e, "effect", Val::tag(FourCC(*b"effe"), refs.id(&fx))).unwrap();
+    set(&mut e, "secondary_effect", Val::tag(FourCC(*b"effe"), refs.id(&fx))).unwrap();
+    set(&mut e, "material", Val::text("dirt")).unwrap();
+    put(&mut e, "material_index", Num::Int(7)).unwrap();
+    let mut k = defs::default_record(kd);
+    set(&mut k, "sounds", Val::Block(vec![s])).unwrap();
+    set(&mut k, "effects", Val::Block(vec![e])).unwrap();
+    let mut r = defs::default_record(d);
+    set(&mut r, "effects", Val::Block(vec![k])).unwrap();
+    built(d, &r).unwrap();
 }

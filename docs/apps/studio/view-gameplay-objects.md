@@ -32,16 +32,26 @@ The supplied screenshots guide composition and visual weight. They supply neithe
 
 The native editor frame and the paired game picture are separate surfaces. The paired picture supplies colour and a camera, with no scene depth for this pass (`crates/apps/studio/src/play/camera.rs`). World-render parity, including fog and object materials, belongs to [the scenario viewport](editor-scenario.md). An overlay-off comparison against the same editor camera isolates annotation errors from scene errors.
 
-### The four states
+### The states
 
 | State or mode | In the view | Interaction |
 |---|---|---|
-| Rest | One compact glyph per placement. A start has a flat arrow and facing tick, an objective has a small solid pennant, a pad or zone has one ground outline, and ordinary models have thin wire boxes. Outlines are one pixel wide at up to 0.55 alpha. The fill batch stays empty. | Shapes carry the meaning at a distance. |
-| Hover | The detailed edit mesh adds its pad, plate, team pips and zone walls where applicable. Outlines widen to two pixels and lighten toward white. A model's full box takes its family colour. | Caption gives kind, team and relevant field, such as a channel or respawn delay. Pointing at any corner of a hill hovers the hill. |
+| Off | A hidden layer draws nothing: its annotations never reach the index (`gameplay_view::index`). | The layer switch turns it back on. |
+| Rest | One compact glyph per placement. A start has a flat arrow and facing tick, an objective has a small solid pennant, a pad has one ground outline, an area one 0.3-alpha hairline (`look::AREA_REST_EDGE`), and ordinary models have thin wire boxes. Outlines are one pixel wide at up to 0.55 alpha. The fill batch stays empty. | Shapes carry the meaning at a distance. |
+| Filtered | A row the outliner's filter names (`App::filter`, matched as the outliner matches it). An area draws a firm 0.85 outline and a narrow glow band inside it; anything else draws its rest shape with its wires at full alpha. Wires are 1.5 pixels (`MARKED_WIDTH`). Drawn at any distance, never in a counted dot. | The outliner and the view agree on what the filter found. |
+| Active | An area live in the paired game, such as the current hill: what the game draws for it, the wall over the widest band (`area_look::live`), unlifted, 1.5-pixel wires. No paired game reports its live areas yet, so `Marks::active` stays empty. | Shows where play is now without pointing at it. |
+| Hover | The detailed edit mesh adds its pad, plate, team pips, zone walls and an area's edit floor where applicable. Outlines widen to two pixels and lighten toward white. A model's full box takes its family colour. | Caption gives kind, team and relevant field, such as a channel or respawn delay. Pointing at any corner of a hill hovers the hill. |
 | Selected | Detailed edit mesh in white, with a two-pixel outline and applicable transform or area handles. | Inspect all relations in the Bench. Read-only and unresolved records explain why a handle is absent. |
+| Hill strip | A hill also draws Halo 2's own boundary, the retail hill strip, in every state above, its intensity the state's (0.35 at rest, 0.6 filtered, 0.85 hovered or selected, 1 active), every column whole and scrolling by the viewport's clock, with the shown map's hill shader and bitmap (`Viewport::set_hill_look`, [gametype-marker-forms.md](../../formats/game-markers/gametype-marker-forms.md), "The retail hill strip"). A map with no hill shader draws none. | The hill reads as the game's hill. |
 | Function | A preset of its own, **Function**, beside Art, Gameplay and the others. Near objects also draw their function. | Selection already shows its own function in every preset. Keep the scene shortcut F for Frame selection (`app/shortcuts.rs`). |
 
-`gameplay_view::Projected::repack` draws a visible annotation as selected when the selection includes any member row or its volume. The pointer can hover any member. A resting annotation takes its compact shape from `Kind::rest_mesh`, while hover and selection use `Placed::focused_mesh`.
+`gameplay_view::Projected::repack` draws a visible annotation as selected when the selection includes any member row or its volume. The pointer can hover any member.
+
+Selection wins over hover, hover over active and active over filtered (`gameplay_view::Marks::state`); Studio's `viewport/placements.rs` fills `Projected::marks` when the index or the filter changes. A resting annotation takes its compact shape from `Kind::rest_mesh`, a filtered or active area its floor from `Placed::area_mesh`, while hover and selection use `Placed::focused_mesh`. The area looks are those of [game type marker forms](../../formats/game-markers/gametype-marker-forms.md), "Area states", where the retail hill shader is cited.
+
+#### Area states
+
+A hill, a territory and a siege zone draw in the neutral or siege colour whatever their flag's team field holds: whoever holds one in a match owns it (`Kind::area_owned`, `Placed::drawn_team`). A flag return and a bomb goal draw in their team's colour. The edit form's pips still count the authored team.
 
 ### Bounds
 
@@ -79,8 +89,8 @@ Offsets below name Xbox Halo 2 root blocks or fields **within a row**. Layout so
 | 2 / 3, Assault spawn / goal | Solid pennant. A goal with a stored area draws its ground outline. | Show the authored bomb flags and goal area. Candidate goals carry their compatibility rule when known. |
 | 4, Oddball | Team pennant | Show the map's reset-height setting (+0x318 row +0x08) when available. It is shared across the map. |
 | 7 / 8, teleporter | Small tilted triangle pointing up for a sender and down for a receiver | Show the channel links below. |
-| 10, territory | One ground outline of the territory | Show its stored area or the labelled editor default. |
-| 11 through 18, hill | One ground outline for the hill | Draw its boundary. With sequential rules, connect known successive hills. Runtime ownership and random order need variant or live evidence. |
+| 10, territory | One hairline outline of the territory in the neutral colour | Show its stored area or the labelled editor default. |
+| 11 through 18, hill | One hairline outline for the hill in the neutral colour | Draw its boundary. With sequential rules, connect known successive hills. Runtime ownership and random order need variant or live evidence. |
 | Other, including 5, 6 and 9 | Team-coloured pennant. Hover or selection restores the generic flag glyph. | No inferred race route. Script-defined objectives need an explicit binding. |
 
 Root +0x118 names the flags. Row +0x10 is type, +0x12 team, +0x14 identifier and +0x16 flags. `marker_view::flag_kind` assigns default plate/area geometry. `placed_with` prefers a document area, else groups at least three eligible corners with the same **(type, identifier)** and a valid hull. Keep stored, inferred hull and editor default distinct in the inspector. An identifier alone establishes neither play order nor a scoring radius.
@@ -156,7 +166,7 @@ H3 `phmo.txt` has a phantom-types block at +0x34 with centre, axis, direction an
 
 One colour-blind-safe set serves Forge and Studio (decision 4): the Okabe-Ito swatches in `game_markers::look::set`, display sRGB, with `look::to_linear` for a drawer that blends in linear light. `look::Family` holds the family colours; `gameplay_view::family_of_block` and `family_of_layer` map a placement to its family. The kinds' colours are listed in [game type markers](../../formats/game-markers/gametype-markers.md), "Colours".
 
-Studio uses the authored team colour for a resting glyph, including team-owned teleporters. A marker without a valid team uses its neutral or kind colour.
+Studio uses the authored team colour for a resting glyph, including team-owned teleporters, but not on an area no team owns ("Area states"). A marker without a valid team uses its neutral or kind colour.
 
 `viewport::gameplay::map_palette` reads the multiplayer globals' team colour block (`matg` +0x16c, `mulg` universal +0x10), the one the game hands Forge, over the shared stand-ins (`look::TEAMS`) for a team the map lacks. Neutral is Halo 3 Forge's spawn and plasma blue, the set's sky blue.
 

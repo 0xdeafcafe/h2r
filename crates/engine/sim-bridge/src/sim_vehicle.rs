@@ -78,8 +78,8 @@ const COMPONENT_RATE: u32 = 0x001d_24a0;
 const COMPONENT_COMMIT: u32 = 0x001d_2460;
 const REATTACH: u32 = 0x000b_9b90;
 /// `f42f0`'s limits: modes 1 and 2, then mode 3.
-const K_ATTACH_SHORT: u32 = 0x0046_78c0;
-const K_ATTACH_LONG: u32 = 0x0046_78bc;
+const K_TRICK_SHORT: u32 = 0x0046_78c0;
+const K_TRICK_LONG: u32 = 0x0046_78bc;
 /// `ef070`'s default direction: the pointer to two floats.
 const G_DEFAULT_DIRECTION: u32 = 0x0046_8778;
 const K_ATTACH_LIMIT: u32 = 0x0046_78d4;
@@ -133,9 +133,9 @@ pub const GUEST_CALLS: &[u32] = &[
     vehicle_physics::f2360::addr::MULTIPLY,
     vehicle_physics::f2360::addr::TRACE,
     vehicle_physics::f2360::addr::ORIENT,
-    vehicle_physics::f4800::addr::ATTACH_TIMER,
+    vehicle_physics::f4800::addr::TRICK_START,
     vehicle_physics::f4800::addr::A9120,
-    vehicle_physics::f4800::addr::ATTACH,
+    vehicle_physics::f4800::addr::TRICK_STEP,
     vehicle_physics::f4800::addr::DIFFERENCE,
     vehicle_physics::f4800::addr::TIMER_TEST,
     vehicle_physics::f4800::addr::FRACTION,
@@ -637,6 +637,7 @@ impl VehicleHost for VehicleCalls {
             power: 1.0,
             boost: boosting.then_some(1.0),
             rise: Some(rise),
+            object,
             // The unit's desired aim: a vehicle body carries the unit part.
             aim: (body.body.len() >= sim_objects::unit_part::BODY_OFFSET + sim_objects::UnitPart::SIZE)
                 .then(|| body.unit_field(sim_objects::UnitPart::DESIRED_AIM))
@@ -765,7 +766,7 @@ impl AttachHost for VehicleCalls {
     async fn f42f0(&mut self, body: &mut ObjectRecord, _object: u32) -> bool {
         // `f42f0`: the kernel over the working copy; no guest call.
         let t = self.u32_at(points::GAME_TIME.base);
-        vehicle_leaves::attach_running(body, self.f32_at(t + 4), self.f32_at(K_ATTACH_SHORT), self.f32_at(K_ATTACH_LONG))
+        vehicle_leaves::trick_running(body, self.f32_at(t + 4), self.f32_at(K_TRICK_SHORT), self.f32_at(K_TRICK_LONG))
     }
 
     async fn eec90(&mut self, body: &mut ObjectRecord, _object: u32) {
@@ -781,8 +782,8 @@ impl AttachHost for VehicleCalls {
             high: self.f32_at(0x0045_dddc),
             zero_value: self.f64_at(0x0045_dcc0).to_bits(),
             factor: self.f64_at(0x0045_e0a0).to_bits(),
-            attach_short: self.f32_at(K_ATTACH_SHORT),
-            attach_long: self.f32_at(K_ATTACH_LONG),
+            trick_short: self.f32_at(K_TRICK_SHORT),
+            trick_long: self.f32_at(K_TRICK_LONG),
         };
         let floats = |host: &Self, at: u32| [0, 4, 8, 12].map(|o| host.f32_at(at + o));
         let i = vehicle_follow::FollowInputs {

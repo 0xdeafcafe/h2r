@@ -345,6 +345,123 @@ fn a_modelled_pad_and_its_box_share_one_placement() {
     assert!(layers.scene_placement(m.block));
 }
 
+/// Three corners of hill 1, on team 1's flags.
+fn hill_index() -> Vec<Annotation> {
+    let corners = [
+        marker(BlockKind::NetgameFlags, 0, [0.0, 0.0, 1.0]),
+        marker(BlockKind::NetgameFlags, 1, [6.0, 0.0, 1.0]),
+        marker(BlockKind::NetgameFlags, 2, [2.0, 5.0, 1.0]),
+    ];
+    index(flags(&corners, &[(11, 1); 3]), &[], &Layers::default())
+}
+
+/// A hill has one look a state (docs/apps/studio/view-gameplay-objects.md,
+/// "Area states"), in the neutral colour although its flags are team 1's:
+/// a hill belongs to whoever holds it.
+#[test]
+fn a_hill_has_one_look_a_state() {
+    let index = hill_index();
+    assert_eq!(index.len(), 1);
+    let palette = Palette::default();
+    let [r, g, b] = palette.neutral;
+    // Rest: three quiet hairlines, no faces.
+    let rest = pack(&index, &palette, None, |_| State::Rest);
+    assert_eq!(rest.wires.len(), 3);
+    assert!(rest.wires.iter().all(|w| w.color == [r, g, b, look::AREA_REST_EDGE] && w.width() == REST_WIDTH));
+    assert!(rest.fills.is_empty() && rest.glyphs.is_empty());
+    // Filtered in: a firm outline and the narrow band, two faces an edge.
+    let filtered = pack(&index, &palette, None, |_| State::Filtered);
+    assert_eq!(filtered.wires.len(), 3);
+    assert!(filtered.wires.iter().all(|w| w.color == [r, g, b, look::AREA_FIRM_EDGE] && w.width() == MARKED_WIDTH));
+    assert_eq!(filtered.fills.len(), 3 * 2 * 3);
+    assert!(filtered.fills.iter().all(|v| v.color == palette.neutral && v.alpha <= look::AREA_BAND_FILTERED[1]));
+    assert!(filtered.glyphs.is_empty() && !filtered.wires.iter().any(is_fringe));
+    // Active: the game's live area, its wall over the active floor.
+    let active = pack(&index, &palette, None, |_| State::Active);
+    assert!(active.wires.iter().any(|w| w.a[2] != w.b[2]), "the wall's posts");
+    assert!(active.wires.len() > filtered.wires.len() && active.fills.len() > filtered.fills.len());
+    assert!(active.wires.iter().all(|w| w.width() == MARKED_WIDTH && w.color[..3] == palette.neutral));
+    assert!(!active.wires.iter().any(is_fringe));
+    // Hover: the edit form, with its stake, plate and fringes.
+    let hover = pack(&index, &palette, None, |_| State::Hover);
+    assert!(hover.wires.iter().any(is_fringe) && hover.wires.len() > active.wires.len());
+}
+
+/// A hill draws Halo 2's own strip (`game_markers::hill_strip`) in every
+/// state, in its colour at the state's intensity, for the viewport to draw
+/// with the map's hill look.
+#[test]
+fn a_hill_draws_its_retail_strip_in_every_state_at_the_states_intensity() {
+    use crate::marker_view::game_markers::hill_strip::intensity;
+    let index = hill_index();
+    let palette = Palette::default();
+    for (s, area) in [
+        (State::Rest, AreaState::Rest),
+        (State::Filtered, AreaState::Filtered),
+        (State::Hover, AreaState::Edit),
+        (State::Selected, AreaState::Edit),
+        (State::Active, AreaState::Active),
+    ] {
+        let b = pack(&index, &palette, None, |_| s);
+        // Three corners: four columns, six faces.
+        assert_eq!(b.hill.len(), 3 * 6, "{s:?}");
+        assert!(
+            b.hill.iter().all(|v| v.colour[..3] == palette.neutral[..] && v.colour[3] == intensity(area)),
+            "{s:?}"
+        );
+    }
+}
+
+/// A team's base keeps its team's colour in every state.
+#[test]
+fn a_flag_return_keeps_its_teams_colour() {
+    let m = [marker(BlockKind::NetgameFlags, 0, [0.0; 3])];
+    let mut returns = flags(&m, &[(1, 0)]);
+    returns[0].marker.kind = returns[0].marker.kind.clone().with_area(crate::marker_view::game_markers::Area::radius(2.0));
+    returns[0].area_from = Some("document");
+    let index = index(returns, &[], &Layers::default());
+    let palette = Palette::default();
+    let team = palette.teams[1];
+    for state in [State::Rest, State::Filtered, State::Active] {
+        let got = pack(&index, &palette, None, |_| state);
+        assert!(!got.wires.is_empty(), "{state:?}");
+        assert!(got.wires.iter().all(|w| w.color[..3] == team), "{state:?}");
+    }
+}
+
+/// The marks put a resting row filtered in or active; hover and
+/// selection win over both, and active over filtered.
+#[test]
+fn marks_draw_a_row_filtered_or_active_under_hover_and_selection() {
+    let index = hill_index();
+    let a = &index[0];
+    let mut marks = Marks::default();
+    assert_eq!(marks.state(a, State::Rest), State::Rest);
+    // Any corner names the hill.
+    marks.filtered.insert(Target::Placement(BlockKind::NetgameFlags, 2));
+    assert_eq!(marks.state(a, State::Rest), State::Filtered);
+    marks.active.insert(a.target);
+    assert_eq!(marks.state(a, State::Rest), State::Active);
+    assert_eq!(marks.state(a, State::Hover), State::Hover);
+    assert_eq!(marks.state(a, State::Selected), State::Selected);
+}
+
+/// A filtered-in point keeps its rest shape, its wires full and firmer;
+/// only an area goes live.
+#[test]
+fn a_filtered_spawn_is_its_rest_glyph_drawn_firm() {
+    let m = [marker(BlockKind::StartingLocations, 0, [0.0; 3])];
+    let spawn = placed(&m, |_| Gameplay::default(), |_| Item::Weapon, |_| false, None);
+    let index = index(spawn, &[], &Layers::default());
+    let palette = Palette::default();
+    let rest = pack(&index, &palette, None, |_| State::Rest);
+    let filtered = pack(&index, &palette, None, |_| State::Filtered);
+    assert_eq!(filtered.glyphs, rest.glyphs);
+    assert_eq!(filtered.wires.len(), rest.wires.len());
+    assert!(filtered.wires.iter().all(|w| w.color[3] == 1.0 && w.width() == MARKED_WIDTH));
+    assert_eq!(pack(&index, &palette, None, |_| State::Active), rest);
+}
+
 mod density {
     use super::*;
     use crate::geometry::{Camera, Ortho};

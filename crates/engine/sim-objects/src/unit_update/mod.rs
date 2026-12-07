@@ -212,12 +212,6 @@ pub trait UnitHost {
     /// immediate at `c6919`).
     fn camo_event_flags(&self) -> u32;
 
-    /// Whether the unit's player holds the action button this tick (the
-    /// local user's current input, [`detach`]). Not a player's, or not
-    /// asked: no.
-    fn action_held(&self, _unit: Datum) -> bool {
-        false
-    }
     /// The store's path of the tag definition `def`, as a game's detach
     /// rule names it; none when the map holds no path for it.
     fn tag_path(&self, _def: Datum) -> Option<String> {
@@ -227,6 +221,10 @@ pub trait UnitHost {
     fn turret_ammo(&self, _vehicle: Datum) -> crate::detach_rules::Ammo {
         crate::detach_rules::Ammo::default()
     }
+    /// The unit's own exit from its vehicle, as a press of the action would
+    /// make it (`e68c0`, action `0x1e`): what a short press of a detachable
+    /// seat's action does once it is released ([`detach`]).
+    async fn exit_request(&mut self, _unit: Datum) {}
     /// The detach of the turret `vehicle` torn off by `unit`: exits the
     /// seat, deletes the turret and gives the unit the weapon `detach`
     /// names with its rounds ([`detach`]).

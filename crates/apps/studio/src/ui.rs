@@ -32,12 +32,14 @@ mod toolbar;
 mod blockout;
 pub(crate) mod tool_options;
 pub(crate) mod inspector;
+mod props;
 mod areas;
 mod layers;
 pub mod map_list;
 mod modeling;
 mod uv;
-mod outliner;
+pub(crate) mod outliner;
+mod sidebar_tags;
 mod palette;
 mod menu_commands;
 mod native_menu;
@@ -213,6 +215,8 @@ pub struct Studio {
     /// The Library's query and rows (the drawer's and the Repository's).
     pub library: library::LibraryUi,
     pub(crate) map_tags: library::LibraryUi,
+    /// The level sidebar's Tags list (`sidebar_tags`).
+    sidebar_tags: sidebar_tags::SidebarTagsUi,
     /// The level's lens at Here (`frame::LEVEL_LENSES`).
     level_lens: usize,
     /// The level's Light lens: its save under review (`ui::light`).
@@ -385,6 +389,7 @@ impl Studio {
             scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
             map_tags: library::LibraryUi::default(),
+            sidebar_tags: Default::default(),
             level_lens: 0,
             light: light::LightUi::default(),
             level_assets: Default::default(),
@@ -1189,7 +1194,12 @@ impl Studio {
 
     fn placement_picker(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, hierarchy: bool) {
         if !hierarchy { interact::panel(ui, interact::Panel::Outliner); }
-        theme::group_header(ui, if hierarchy { "Hierarchy" } else { "Find placements" });
+        // The level sidebar's switch names the Hierarchy (`sidebar_tags::switch`).
+        if !hierarchy {
+            theme::group_header(ui, "Find placements");
+        } else if app.halo1_view().is_some() {
+            theme::group_header(ui, "Hierarchy");
+        }
         if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && map_is_visible(app) {
             self.hint = Some("Click to select · Cmd/Ctrl toggles · Shift selects a range".into());
         }

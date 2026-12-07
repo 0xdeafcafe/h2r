@@ -163,15 +163,16 @@ fn a_hills_corners_are_one_hill_and_a_lone_corner_is_a_hill() {
     assert_eq!(names(&got), ["hill", "hill"]);
     assert_eq!(got[0].label, "Hill 1");
     assert_eq!(got[1].label, "Hill 3");
-    // Four corners: the mean of the hull, the lowest corner's height.
-    assert_eq!(got[0].place.at, [2., 2., 0.]);
+    // Four corners: Halo 2's ring of 32 round the corners' mean, its
+    // height included (`Area::of_hill`).
+    assert_eq!(got[0].place.at, [2., 2., 0.25]);
     assert_eq!(got[0].name, "netgame_flags:0");
     assert!(
         got[0]
             .marker
             .kind
             .area()
-            .is_some_and(|a| a.outline().len() == 4)
+            .is_some_and(|a| a.outline().len() == 32)
     );
     // One corner: the default area at the flag.
     assert_eq!(got[1].place.at, [20., 0., 0.]);
@@ -511,8 +512,9 @@ fn a_wall_is_the_boundary_alone_in_its_teams_colour_with_no_label() {
     for g in &groups {
         assert_eq!(g.label, None, "no label");
         assert_eq!(g.fade, Some(AREA_FADE));
-        let wall = Kind::wall(&Area::default(), [1.0; 3]);
-        assert_eq!(g.edges.len(), wall.lines.len(), "no pip");
+        let live = game_markers::area_look::live(&Area::default(), [1.0; 3]);
+        assert_eq!(g.edges.len(), live.lines.len(), "no pip");
+        assert_eq!(g.tris.len(), live.tris.len(), "the wall and the active floor");
     }
     assert_eq!(shown.iter().map(|s| s.kind).collect::<Vec<_>>(), ["wall", "wall"]);
     assert_eq!(shown[0].thing, "zone:1");
@@ -530,6 +532,43 @@ fn a_wall_past_its_fade_is_not_drawn_and_with_no_eye_every_wall_is() {
     assert_eq!(shown[0].thing, near.name);
     let (groups, _) = draw_walls(&[near, far], None, &Palette::default());
     assert_eq!(groups.len(), 2);
+}
+
+/// With the running map's hill look a wall with a floor draws the active
+/// floor alone and its retail strip goes to the native renderer
+/// (`wall_strips`); a ball keeps its plain wall.
+#[test]
+fn with_the_hill_look_a_wall_draws_its_floor_and_a_retail_strip() {
+    let walls = [wall(1, Some(1), [0.; 3])];
+    let palette = Palette::default();
+    let (groups, _) = draw_walls_with(&walls, eye0(), &palette, true);
+    let floor = game_markers::area_look::floor(&Area::default(), game_markers::AreaState::Active, [1.0; 3]);
+    assert_eq!(groups[0].tris.len(), floor.tris.len(), "the active floor, no plain wall");
+    assert_eq!(groups[0].edges.len(), floor.lines.len());
+    let strips = wall_strips(&walls, None, &palette);
+    let columns = Area::default().outline().len() + 1;
+    assert_eq!(strips.len(), 3 * (2 * columns - 2), "two faces a column but the last");
+    assert!(strips.iter().all(|v| v.colour[..3] == palette.teams[1][..]));
+    let ball = Wall {
+        area: Area { shape: Shape::Sphere(2.0), below: 0.0, above: 0.0 },
+        ..wall(3, None, [0.; 3])
+    };
+    let (groups, _) = draw_walls_with(std::slice::from_ref(&ball), None, &palette, true);
+    let live = game_markers::area_look::live(&ball.area, [1.0; 3]);
+    assert_eq!(groups[0].tris.len(), live.tris.len(), "a ball keeps its wall");
+    assert!(wall_strips(&[ball], None, &palette).is_empty());
+}
+
+/// With no hill look (no disc, or a map with no hill shader) a wall is
+/// drawn as before: the plain wall and the active floor.
+#[test]
+fn with_no_hill_look_a_wall_keeps_its_plain_wall() {
+    let walls = [wall(1, None, [0.; 3])];
+    let palette = Palette::default();
+    assert_eq!(draw_walls_with(&walls, eye0(), &palette, false), draw_walls(&walls, eye0(), &palette));
+    let (groups, _) = draw_walls_with(&walls, None, &palette, false);
+    let live = game_markers::area_look::live(&Area::default(), [1.0; 3]);
+    assert_eq!(groups[0].tris.len(), live.tris.len());
 }
 
 #[test]
@@ -581,10 +620,11 @@ fn the_batch_of_a_hill_and_a_wall_has_their_faces_and_lines() {
     let hill_faces = hill.marker.mesh(&palette).tris.len();
     assert!(hill_faces > 0, "the hill has a skin");
     assert_eq!(groups[0].tris.len(), hill_faces);
-    assert_eq!(groups[1].tris.len(), 2 * ring, "two faces a side of the wall");
+    // Two faces a side of the wall, and two a side of the active floor's band.
+    assert_eq!(groups[1].tris.len(), 4 * ring);
     let got = batch(&groups, None);
     // Three vertices a face, two a line: the hill's, then the wall's.
-    assert_eq!(got.tris.len(), 3 * (hill_faces + 2 * ring));
+    assert_eq!(got.tris.len(), 3 * (hill_faces + 4 * ring));
     let hill_lines = groups[0].edges.len() + groups[0].dim.len();
     assert_eq!(got.lines.len(), 2 * (hill_lines + groups[1].edges.len()));
     // The wall's faces keep their alpha; its lines are its team's colour

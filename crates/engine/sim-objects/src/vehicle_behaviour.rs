@@ -45,6 +45,9 @@ pub struct Tick {
     /// Where the driver aims, `None` when nothing drives or the aim is
     /// degenerate.
     pub aim: Option<Aim>,
+    /// The vehicle's object datum (raw), for a behaviour that keeps a state
+    /// per vehicle (the Hornet's rise target).
+    pub object: u32,
 }
 
 /// The driver's aim against the body.

@@ -1,18 +1,20 @@
-//! The scenario inspector: the selection's fields, typed, edited together
-//! when many placements are selected.
+//! The scenario inspector: the selection's Properties, and the tags it
+//! references.
 //!
-//! - Position and rotation as X, Y and Z in world units and degrees;
-//!   a facing in degrees; scale (0 reads as 1).
-//! - The palette entry and the item reference as searchable combos.
-//! - Flags fields as a checkbox per bit.
-//! - A netgame flag's type by its viewport label or raw value, and its team.
-//! - Netgame equipment's spawn settings under their own heading.
+//! - A placement's Properties are `placement.rs`, drawn with the shared
+//!   field controls of `ui/props.rs` (docs/apps/studio/editor-scenario.md,
+//!   "Properties"): a readable header, then every field in one aligned
+//!   column, the same for every kind.
+//! - A trigger volume, a collision surface and a pathfinding pick are read
+//!   here.
+//! - The referenced tag chain follows, with its fields.
 //!
 //! With many selected, only the fields every one has are shown; a field
-//! whose values differ says so, and an edit writes only what was touched
-//! (one component of a vector, one bit of flags) to each. Every edit is one
-//! undo step; a drag is one step however long.
+//! whose values differ reads "Mixed", and an edit writes only what was
+//! touched (one component of a vector, one bit of flags) to each. Every
+//! edit is one undo step; a drag is one step however long.
 mod area;
+mod placement;
 
 use crate::ui::controls;
 use std::collections::HashMap;
@@ -20,10 +22,9 @@ use std::hash::{Hash, Hasher};
 
 use dear_imgui_rs::Ui;
 use map::TagId;
-use scenario_edit::geometry::flag_type_name;
 use scenario_edit::layout::{FieldDef, FieldType, Role};
 use scenario_edit::session::FieldEdit;
-use scenario_edit::{BlockKind, Scenario, TagRef, Value};
+use scenario_edit::{BlockKind, Value};
 
 use crate::app::mods::{ChangedBy, changed_by};
 use crate::app::tag_api::{self, Chain, Node};
@@ -311,7 +312,7 @@ fn volume_box(
     let mut row = |name: &str, v: &mut [f32; 3]| {
         ui.align_text_to_frame_padding();
         ui.text_disabled(name);
-        ui.same_line_with_pos(LABEL);
+        ui.same_line_with_pos(super::props::LABEL);
         let gap = 3.0;
         let width = (ui.content_region_avail()[0] - ui.calc_text_size("wu")[0] - 3.0 * gap) / 3.0;
         let mut changed = false;
@@ -342,7 +343,7 @@ fn volume_box(
     if (up[2] - 1.0).abs() < 1e-4 {
         ui.align_text_to_frame_padding();
         ui.text_disabled("facing");
-        ui.same_line_with_pos(LABEL);
+        ui.same_line_with_pos(super::props::LABEL);
         let mut yaw = forward[1].atan2(forward[0]).to_degrees();
         let number_w = ui.content_region_avail()[0] - ui.calc_text_size("°")[0] - 3.0;
         if drag_fmt(ui, "##volume-facing", number_w, 0.5, 1, &mut yaw) {
@@ -590,153 +591,15 @@ pub fn draw(ui: &Ui, fonts: &theme::Fonts, app: &mut App, state: &mut InspectorS
             return;
         }
     };
+    if app.session.scenario().is_none() {
+        return;
+    }
+    // The placement's Properties (`placement.rs`); a reference followed
+    // from it shows that tag next frame.
+    if placement::draw(ui, fonts, app, state, kind, index) {
+        return;
+    }
     let selection = app.session.selection();
-    let Some(scenario) = app.session.scenario() else {
-        return;
-    };
-    let f = ui.push_font(fonts.title);
-    if selection.len() == 1 {
-        theme::type_glyph::lead(ui, theme::type_glyph::placement(kind));
-        ui.text(crate::app::tag_api::placement_label(scenario, kind, index));
-    } else {
-        ui.text(format!("{} {} placements", icon::LAYERS, selection.len()));
-    }
-    f.pop();
-    let block = scenario.block(kind);
-    if selection.len() == 1 {
-        ui.text_disabled(format!("{} #{index}", block.def.label));
-    } else {
-        let mut kinds: Vec<BlockKind> = selection.iter().map(|e| e.0).collect();
-        kinds.dedup();
-        let names: Vec<&str> = kinds.iter().map(|k| scenario.block(*k).def.label).collect();
-        ui.text_disabled(format!(
-            "{}; the fields they share, edited together",
-            names.join(", ")
-        ));
-    }
-    let named: usize = selection
-        .iter()
-        .map(|&(k, i)| scenario.names_of(k, i).len())
-        .sum();
-    if named > 0 {
-        ui.text_colored(
-            theme::WARN,
-            format!("{} named by {named} scenario object name(s)", icon::ALERT),
-        );
-        ui.set_item_tooltip(
-            "Deleting this placement leaves its script name unassigned",
-        );
-    }
-
-    theme::link_badge(
-        ui,
-        crate::play::LinkTone::View,
-        crate::play::tag_sync::Effect::NextSpawn.chip(),
-    );
-    ui.set_item_tooltip(
-        "Creation fields apply on the next spawn",
-    );
-    let mut fields = app.session.shared_fields();
-    let groups = ["Object", "Transform", "Spawn", "Settings"];
-    fields.sort_by_key(|f| groups.iter().position(|&group| group == section(kind, f)));
-    let mut edits: Vec<(&'static str, FieldEdit)> = Vec::new();
-    let mut jump = None;
-    let issues = issues(app);
-    let mut resolution = None;
-    let mut done = false;
-    let mut heading = "";
-    let mut expanded = true;
-    for f in fields {
-        let values = app.session.selection_values(f.name);
-        let Some(&first) = values.first() else {
-            continue;
-        };
-        let mixed = values.iter().any(|v| *v != first);
-        let h = section(kind, f);
-        if h != heading {
-            expanded = theme::fold(ui, h, true);
-            heading = h;
-        }
-        if !expanded {
-            continue;
-        }
-        if f.name == "name index" {
-            let name = tag_api::placement_name(scenario, kind, index);
-            let mixed_names = selection.iter().any(|&(k, i)| tag_api::placement_name(scenario, k, i) != name);
-            label(ui, f, "name", mixed_names);
-            ui.text(name.unwrap_or("Unnamed"));
-            ui.set_item_tooltip(format!("Scenario object name (read only). Name index: {}", first.as_int().unwrap_or(-1)));
-            continue;
-        }
-        let d = ui.begin_disabled_with_cond(!f.editable);
-        if let Some(e) = field_row(ui, scenario, kind, f, first, &values, mixed, state, &mut done) {
-            edits.push((f.name, e));
-        }
-        done |= ui.is_item_deactivated_after_edit();
-        d.end();
-        let reference = match (f.role, first) {
-            (Role::PaletteIndex, Value::Int(slot)) => {
-                let target = usize::try_from(slot).ok().and_then(|i| block.palette.get(i).copied());
-                Some((target, Value::Int(-1), slot == -1))
-            }
-            (_, Value::Tag(reference)) => Some((Some(reference), Value::Tag(TagRef::NONE), reference.is_none())),
-            _ => None,
-        };
-        if let Some((target, clear, empty)) = reference {
-            let width = ui.calc_text_size("Open")[0] + ui.calc_text_size("Clear")[0]
-                + 4.0 * theme::space().bar_control_pad + 8.0;
-            let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-            if ui.item_rect_max()[0] + width <= right {
-                ui.same_line_with_spacing(0.0, 4.0);
-            } else {
-                ui.set_cursor_pos_x(LABEL);
-            }
-            let target = target.filter(|r| !mixed && scenario.tags.contains_key(&r.id));
-            let off = ui.begin_disabled_with_cond(target.is_none());
-            if controls::ghost(ui, "Open", &format!("open-{}", f.name)) {
-                jump = target.map(|r| r.id);
-            }
-            off.end();
-            ui.same_line_with_spacing(0.0, 4.0);
-            let off = ui.begin_disabled_with_cond(!f.editable || (empty && !mixed));
-            if controls::ghost(ui, "Clear", &format!("clear-{}", f.name)) {
-                edits.push((f.name, FieldEdit::Set(clear)));
-                done = true;
-            }
-            off.end();
-        }
-        for &(k, i) in &selection {
-            for issue in issues.placement_field(k, i, f.name) {
-                if selection.len() > 1 {
-                    ui.text_disabled(crate::app::tag_api::placement_label(scenario, k, i));
-                }
-                field_problem(ui, issue, &mut resolution);
-            }
-        }
-    }
-    if let Some(action) = resolution {
-        app.pairing.requests.push(Request::Apply(action));
-    }
-    // A netgame flag's area (a hill, territory or site), or Convert to area
-    // for a retail hill's corners.
-    if selection.len() == 1 && kind == BlockKind::NetgameFlags {
-        area::rows(ui, app, index);
-    }
-    // Through the command layer, as the agent API's edits.
-    for (field, edit) in edits {
-        app.dispatch(Action::EditSelection {
-            field: field.to_owned(),
-            edit,
-            merge: merge_key(&selection, field),
-        });
-    }
-    if done {
-        app.dispatch(Action::SealEdit);
-    }
-    if let Some(id) = jump {
-        app.dispatch(Action::Navigate(NavAction::Open(vec![id])));
-        return;
-    }
     if selection.len() == 1 || location.tag().is_some() {
         let root = app.session.scenario().and_then(|s| tag_api::placement_root(s, kind, index));
         tags(ui, app, state, &location, root);
@@ -797,22 +660,7 @@ fn tags(
     let mut resolution = None;
     let issues = issues(app);
     state.tag_panel.follow(app);
-    breadcrumbs(ui, app, location, &mut actions);
-    // The tag's document is the stack, as for every editor (docs/editor/
-    // studio-flow.md, "Shared patterns"): its own writes and its editor's
-    // steps, taken newest first.
-    let can = app.doc_can(Doc::Tag(tag));
-    let undo = ui.begin_disabled_with_cond(!can.0);
-    if ui.button("Undo tag edit") {
-        actions.push(Action::UndoDoc(Doc::Tag(tag)));
-    }
-    undo.end();
-    ui.same_line();
-    let redo = ui.begin_disabled_with_cond(!can.1);
-    if ui.button("Redo tag edit") {
-        actions.push(Action::RedoDoc(Doc::Tag(tag)));
-    }
-    redo.end();
+    breadcrumbs(ui, app, location, tag, &mut actions);
     let rev = doc.rev();
     if !state.chain.as_ref().is_some_and(|(r, t, v, _)| (*r, *t, *v) == (rev, tag, via)) {
         state.chain = Some((rev, tag, via, tag_api::chain(doc, root, tag_api::DEFAULT_DEPTH)));
@@ -897,16 +745,35 @@ fn tags(
     }
 }
 
-fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, actions: &mut Vec<Action>) {
-    for (label, forward, action) in [
-        ("Back", false, NavAction::Back),
-        ("Forward", true, NavAction::Forward),
+/// One row: Back and Forward, Undo and Redo of the tag's document, then
+/// the trail of tags.
+fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, tag: TagId, actions: &mut Vec<Action>) {
+    for (id, tip, forward, dir, action) in [
+        ("tags-back", "Back", false, theme::Chevron::Left, NavAction::Back),
+        ("tags-forward", "Forward", true, theme::Chevron::Right, NavAction::Forward),
     ] {
-        let _disabled = ui.begin_disabled_with_cond(!app.can_navigate(forward));
-        if controls::ghost(ui, &label, &label) {
+        let off = ui.begin_disabled_with_cond(!app.can_navigate(forward));
+        if theme::chevron_button(ui, id, tip, dir) {
             actions.push(Action::Navigate(action));
         }
-        ui.same_line();
+        off.end();
+        ui.same_line_with_spacing(0.0, 2.0);
+    }
+    // The tag's document is the stack, as for every editor (docs/editor/
+    // studio-flow.md, "Shared patterns"): its own writes and its editor's
+    // steps, taken newest first.
+    let can = app.doc_can(Doc::Tag(tag));
+    for (glyph, id, tip, on, action) in [
+        (icon::UNDO, "tags-undo", "Undo the last edit to this tag", can.0, Action::UndoDoc(Doc::Tag(tag))),
+        (icon::REDO, "tags-redo", "Redo the edit to this tag", can.1, Action::RedoDoc(Doc::Tag(tag))),
+    ] {
+        let off = ui.begin_disabled_with_cond(!on);
+        if controls::tool(ui, glyph, id, false, false) {
+            actions.push(action);
+        }
+        off.end();
+        ui.set_item_tooltip(tip);
+        ui.same_line_with_spacing(0.0, 2.0);
     }
     if location.trail.is_empty() {
         ui.new_line();
@@ -936,7 +803,8 @@ fn breadcrumbs(ui: &Ui, app: &App, location: &NavLocation, actions: &mut Vec<Act
         }
     }
     if let Some(path) = &location.path {
-        ui.text_disabled(path);
+        ui.text_disabled(controls::fit_text(ui, path, ui.content_region_avail()[0]));
+        ui.set_item_tooltip(path);
     }
 }
 
@@ -1110,13 +978,19 @@ fn tag_node(
     let Some(_node) = item else { return };
     match &t.access {
         Access::Edit => {
-            // What an edit to it changes: the count of its uses.
-            ui.text_disabled(used.get(&id).map_or_else(
+            // What an edit to it changes: the count of its uses, on one
+            // line, whole on hover.
+            let words = used.get(&id).map_or_else(
                 || "Edits affect every placement and tag that uses this tag.".to_owned(),
                 shared_words,
-            ));
+            );
+            ui.text_disabled(controls::fit_text(ui, &words, ui.content_region_avail()[0]));
+            ui.set_item_tooltip(&words);
         }
-        Access::Read(why) | Access::None(why) => ui.text_disabled(why),
+        Access::Read(why) | Access::None(why) => {
+            ui.text_disabled(controls::fit_text(ui, why, ui.content_region_avail()[0]));
+            ui.set_item_tooltip(why);
+        }
     }
     if let Some(cache) = &t.elsewhere {
         if controls::ghost(ui, &format!("Show in {cache}"), &format!("Show in {cache}")) {
@@ -1284,224 +1158,10 @@ fn collect_tags(node: &Node, out: &mut Vec<TagId>) {
 }
 
 /// The label column's width.
-const LABEL: f32 = 96.0;
-
-fn label(ui: &Ui, f: &FieldDef, text: &str, mixed: bool) {
-    ui.align_text_to_frame_padding();
-    let name = if mixed { format!("{text} *") } else { text.to_owned() };
-    let help_x = LABEL - ui.calc_text_size("?")[0] - 4.0;
-    let room = (help_x - ui.cursor_pos()[0] - 4.0).max(1.0);
-    ui.text_disabled(controls::fit_text(ui, &name, room));
-    ui.same_line_with_pos(help_x);
-    ui.text_colored(theme::FAINT, "?");
-    let note = if mixed {
-        "\nThe selected placements differ here (the first one's value is shown)."
-    } else {
-        ""
-    };
-    ui.set_item_tooltip(format!("{} at {:#x}  {}{note}", f.name, f.offset, f.evidence));
-    ui.same_line_with_pos(LABEL);
-}
-
-/// One field's row; returns the edit made.
-fn field_row(
-    ui: &Ui,
-    scenario: &Scenario,
-    kind: BlockKind,
-    f: &FieldDef,
-    value: Value,
-    values: &[Value],
-    mixed: bool,
-    state: &mut InspectorState,
-    done: &mut bool,
-) -> Option<FieldEdit> {
-    let id = |s: &str| format!("##{}-{}", f.name, s);
-    match (f.role, value) {
-        (Role::Facing, Value::Float(x)) => {
-            label(ui, f, "facing", mixed);
-            let mut d = degrees(x);
-            let number_w = ui.content_region_avail()[0] - ui.calc_text_size("°")[0] - 3.0;
-            let edit = drag_fmt(ui, &id("facing"), number_w, 0.5, 1, &mut d)
-                .then(|| FieldEdit::Set(Value::Float(d.to_radians())));
-            *done |= ui.is_item_deactivated_after_edit();
-            ui.same_line_with_spacing(0.0, 3.0);
-            ui.text_colored(theme::FAINT, "°");
-            edit
-        }
-        (Role::Scale, Value::Float(x)) => {
-            label(ui, f, "scale", mixed);
-            let mut s = if x == 0.0 { 1.0 } else { x };
-            let r = theme::number_f32(ui, &id("scale"), &mut s, ui.content_region_avail()[0], 0.01, 2)
-                .then(|| FieldEdit::Set(Value::Float(s.clamp(0.01, 100.0))));
-            ui.set_item_tooltip("0 in the map reads as 1");
-            r
-        }
-        (Role::PaletteIndex, Value::Int(x)) => {
-            label(ui, f, "type", mixed);
-            let palette = &scenario.block(kind).palette;
-            let name = |i: i64| -> String {
-                usize::try_from(i)
-                    .ok()
-                    .and_then(|i| palette.get(i))
-                    .filter(|r| !r.is_none())
-                    .map(|r| {
-                        let name = tag_api::path_name(scenario.tag_name(r.id).unwrap_or(""), r.group);
-                        format!("{i}: {name}")
-                    })
-                    .unwrap_or_else(|| if i < 0 { "No entry".into() } else { format!("Missing palette entry {i}") })
-            };
-            let options: Vec<(i64, String)> =
-                (-1..palette.len() as i64).map(|i| (i, name(i))).collect();
-            search_combo(ui, &id("palette"), &name(x), x, &options, state)
-                .map(|i| FieldEdit::Set(Value::Int(i)))
-        }
-        (_, Value::Tag(r)) => {
-            label(ui, f, f.name, mixed);
-            let text = |r: TagRef| {
-                if r.is_none() {
-                    "none".to_owned()
-                } else {
-                    format!(
-                        "{}  [{}]",
-                        tag_api::path_name(scenario.tag_name(r.id).unwrap_or(""), r.group),
-                        crate::app::kinds::group_id(r.group)
-                    )
-                }
-            };
-            let mut options: Vec<(TagRef, String)> = scenario
-                .tags
-                .iter()
-                .filter(|(_, t)| scenario_edit::layout::ITEM_GROUPS.contains(&t.group.0))
-                .map(|(&id, t)| {
-                    let o = TagRef { group: t.group, id };
-                    (o, text(o))
-                })
-                .collect();
-            options.sort_by(|a, b| a.1.cmp(&b.1));
-            search_combo(ui, &id("tag"), &text(r), r, &options, state)
-                .map(|t| FieldEdit::Set(Value::Tag(t)))
-        }
-        (_, Value::Int(x)) if is_flags(f) => {
-            // The placement schema exposes raw bits. Number every checkbox so the
-            // displayed field and the bit written by a multi-edit agree.
-            let count = (x as u32).count_ones();
-            let title = format!("{} · {count} set{}", f.name, if mixed { " *" } else { "" });
-            if theme::fold(ui, format!("{title}###{}-bits", f.name), true) {
-                flag_bits(ui, f, x, values)
-            } else {
-                None
-            }
-        }
-        (_, Value::Int(x)) if kind == BlockKind::NetgameFlags && f.name == "type" => {
-            label(ui, f, "type", mixed);
-            let text = |v: i64| match flag_type_name(v) {
-                Some(n) => format!("{v}: {n}"),
-                None => v.to_string(),
-            };
-            let options: Vec<(i64, String)> = (0..=18).map(|v| (v, text(v))).collect();
-            let r = search_combo(ui, &id("flagtype"), &text(x), x, &options, state)
-                .map(|v| FieldEdit::Set(Value::Int(v)));
-            ui.set_item_tooltip("Unidentified flag types are shown by their raw value");
-            r
-        }
-        (_, Value::Int(mut x)) => {
-            label(ui, f, f.name, mixed);
-            let mut width = ui.content_region_avail()[0];
-            if f.name == "respawn time" {
-                width -= ui.calc_text_size("s")[0] + 3.0;
-            }
-            ui.set_next_item_width(-1.0);
-            let (lo, hi) = match f.ty {
-                FieldType::U8 => (0i64, 0xff),
-                FieldType::I16 => (-0x8000, 0x7fff),
-                FieldType::U16 => (0, 0xffff),
-                _ => (0, 0xffff_ffff),
-            };
-            let r = theme::number_i64(ui, &id("int"), &mut x, width, 0.1, lo, hi)
-                .then_some(FieldEdit::Set(Value::Int(x)));
-            match (f.name, kind) {
-                ("respawn time", _) => {
-                    ui.set_item_tooltip("0 uses the collection's default");
-                    *done |= ui.is_item_deactivated_after_edit();
-                    ui.same_line_with_spacing(0.0, 3.0);
-                    ui.text_colored(theme::FAINT, "s");
-                }
-                ("team", BlockKind::NetgameFlags) => ui.set_item_tooltip("Team 8 is neutral"),
-                ("identifier", BlockKind::NetgameFlags) => {
-                    ui.set_item_tooltip("Teleporter channel or territory index")
-                }
-                _ => {}
-            }
-            r
-        }
-        (_, Value::Float(mut x)) => {
-            label(ui, f, f.name, mixed);
-            ui.set_next_item_width(-1.0);
-            theme::number_f32(ui, &id("float"), &mut x, ui.content_region_avail()[0], 0.01, 3)
-                .then_some(FieldEdit::Set(Value::Float(x)))
-        }
-        (_, Value::Vec3(v)) => {
-            vector_row(ui, f, values, mixed, v, done)
-        }
-    }
-}
-
-/// A float number field of `width`, `decimals` places (`theme::number_f32`).
-fn drag_fmt(ui: &Ui, label: &str, width: f32, speed: f32, decimals: usize, value: &mut f32) -> bool {
-    theme::number_f32(ui, label, value, width, speed, decimals)
-}
-
 /// Placement rotations are stored as Rz(yaw) · Ry(−pitch) · Rx(roll).
 /// Map the labelled axis to its stored component and rotation direction.
 fn axis_component(rotation: bool, axis: usize) -> (usize, f32) {
     if rotation { [(2, 1.0), (1, -1.0), (0, 1.0)][axis] } else { (axis, 1.0) }
-}
-
-fn vector_row(
-    ui: &Ui,
-    f: &FieldDef,
-    values: &[Value],
-    mixed: bool,
-    v: [f32; 3],
-    done: &mut bool,
-) -> Option<FieldEdit> {
-    let rotation = f.role == Role::Rotation;
-    let unit = match f.role {
-        Role::Position => "wu",
-        Role::Rotation => "°",
-        _ => "",
-    };
-    label(ui, f, f.name, mixed);
-    let gap = 3.0;
-    let unit_width = if unit.is_empty() { 0.0 } else { ui.calc_text_size(unit)[0] + gap };
-    let width = (ui.content_region_avail()[0] - unit_width - 2.0 * gap) / 3.0;
-    let mut out = None;
-    for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
-        let (k, sign) = axis_component(rotation, axis);
-        if axis > 0 {
-            ui.same_line_with_spacing(0.0, gap);
-        }
-        let differs = values.iter().any(|x| x.as_vec3().is_some_and(|x| x[k] != v[k]));
-        let label = if differs { format!("{name}*") } else { name.to_owned() };
-        ui.text_colored(theme::AXES[axis], &label);
-        if rotation {
-            ui.set_item_tooltip(["Roll", "Negative pitch", "Yaw"][axis]);
-        }
-        ui.same_line_with_spacing(0.0, gap);
-        let mut x = if rotation { degrees(sign * v[k]) } else { v[k] };
-        let number_w = (width - ui.calc_text_size(&label)[0] - gap).max(1.0);
-        let speed = if rotation { 0.5 } else { 0.05 };
-        if drag_fmt(ui, &format!("##{}-{k}", f.name), number_w, speed, 2, &mut x) {
-            let value = if rotation { sign * x.to_radians() } else { x };
-            out = Some(FieldEdit::Component(k, value));
-        }
-        *done |= ui.is_item_deactivated_after_edit();
-    }
-    if !unit.is_empty() {
-        ui.same_line_with_spacing(0.0, gap);
-        ui.text_colored(theme::FAINT, unit);
-    }
-    out
 }
 
 /// Up to eight bits per row. Show the difference in text for a mixed bit.
@@ -1526,46 +1186,10 @@ fn flag_bits(ui: &Ui, f: &FieldDef, first: i64, values: &[Value]) -> Option<Fiel
     out
 }
 
-/// A combo whose popup starts with a search box: only options whose text
-/// has every typed word are listed.
-fn search_combo<T: Copy + PartialEq>(
-    ui: &Ui,
-    id: &str,
-    preview: &str,
-    current: T,
-    options: &[(T, String)],
-    state: &mut InspectorState,
-) -> Option<T> {
-    ui.set_next_item_width(-1.0);
-    let mut chosen = None;
-    if let Some(_c) = theme::combo(ui, &id, &preview, 160.0) {
-        if ui.is_window_appearing() {
-            state.search.clear();
-            ui.set_keyboard_focus_here();
-        }
-        ui.set_next_item_width(-1.0);
-        ui.input_text(format!("{id}-search"), &mut state.search)
-            .hint(format!("{} Search", icon::SEARCH))
-            .build();
-        for (option_index, (value, text)) in options
-            .iter().enumerate()
-            .filter(|(_, (_, t))| crate::ui::outliner::matches(&state.search, "", t, usize::MAX))
-        {
-            if ui
-                .selectable_config(format!("{text}##option-{option_index}"))
-                .selected(*value == current)
-                .build()
-            {
-                chosen = Some(*value);
-            }
-        }
-    }
-    chosen.filter(|v| *v != current)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use scenario_edit::geometry::flag_type_name;
     use scenario_edit::layout;
 
     #[test]
@@ -1664,4 +1288,9 @@ mod tests {
         assert_ne!(merge_key(&a, "position"), merge_key(&b, "position"));
         assert_ne!(merge_key(&a, "position"), merge_key(&a, "rotation"));
     }
+}
+
+/// A float field with `decimals` shown, for the volume frame's rows.
+fn drag_fmt(ui: &Ui, label: &str, width: f32, speed: f32, decimals: usize, value: &mut f32) -> bool {
+    theme::number_f32(ui, label, value, width, speed, decimals)
 }

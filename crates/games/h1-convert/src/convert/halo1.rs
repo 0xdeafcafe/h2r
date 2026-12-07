@@ -673,14 +673,15 @@ pub fn prepare_halo1<R: Read + Seek>(
     )?;
     // The player who picks the Chief: Halo 1's multiplayer biped, converted
     // like the objects. The Elite stays the base's `elite_mp`.
-    let player = player_biped_name(h1);
-    let player_name = player.as_ref().ok_or_else(|| {
-        Error::no_rebuild(
-            &h1.header().name,
-            "player biped",
-            "no multiplayer biped in source globals",
-        )
-    })?;
+    let player_name = &player_biped(h1)?
+        .ok_or_else(|| {
+            Error::no_rebuild(
+                &h1.header().name,
+                "player biped",
+                "the globals' multiplayer information names no unit",
+            )
+        })?
+        .name;
     let player_biped = Some(added_datum(
         first
             + objects
@@ -877,14 +878,9 @@ fn plan_generic_equipment(
     objects: &mut dyn Halo1Objects,
     collections: &mut Vec<Halo1Collection>,
 ) -> Result<Option<StartingEquipment>> {
-    let Some(name) = player_biped_name(h1) else {
+    let Some(biped) = player_biped(h1)? else {
         return Ok(None);
     };
-    let biped = h1
-        .tags()
-        .iter()
-        .find(|t| t.group.to_string() == "bipd" && t.name == name)
-        .expect("player_biped_name names a bipd");
     let bytes = h1.tag_data(biped)?;
     let mut row = StartingEquipment {
         filters: generic_filters(),
@@ -1396,15 +1392,24 @@ impl Prepared {
     }
 }
 
-/// The Halo 1 map's multiplayer player biped: the `bipd` named
-/// `cyborg_mp`, else one named `cyborg`.
-pub fn player_biped_name(h1: &H1Map) -> Option<String> {
-    let bipeds = || h1.tags().iter().filter(|t| t.group.to_string() == "bipd");
-    let last = |n: &str| n.rsplit('\\').next().unwrap_or(n).to_ascii_lowercase();
-    bipeds()
-        .find(|t| last(&t.name) == "cyborg_mp")
-        .or_else(|| bipeds().find(|t| last(&t.name).contains("cyborg")))
-        .map(|t| t.name.clone())
+/// The Halo 1 map's multiplayer player biped: the unit its globals'
+/// multiplayer information names ([`crate::globals::h1_multiplayer_unit`]),
+/// which Halo 1's spawn creates with no fallback. Found by datum, so a
+/// protected map's made-up name serves. `None` when the globals name no
+/// unit there; an error when the unit is not a `bipd`.
+pub fn player_biped(h1: &H1Map) -> Result<Option<&h1_map::Tag>> {
+    let Some(id) = crate::globals::h1_multiplayer_unit(h1)? else {
+        return Ok(None);
+    };
+    let tag = h1.tag(id)?;
+    if tag.group != h1_map::Group::new(b"bipd") {
+        return Err(Error::no_rebuild(
+            &h1.header().name,
+            &tag.name,
+            format!("the globals' multiplayer unit is a {}, not a bipd", tag.group),
+        ));
+    }
+    Ok(Some(tag))
 }
 
 /// Adds `objects` to `set` and checks they landed where the placements
@@ -1755,6 +1760,14 @@ mod tests {
     /// with `row`, whose scenario has Blood Gulch's non-CTF row (no
     /// grenades, all games but CTF, a plasma pistol collection).
     fn starting_equipment_map(row: bool) -> H1Map {
+        equipment_map(row, r"characters\cyborg_mp\cyborg_mp", Some(6))
+    }
+
+    /// [`starting_equipment_map`] with the biped (tag 6) named `biped`,
+    /// and globals (tag 11) whose multiplayer information names tag
+    /// `mp_unit` with a name address of 0, or has no element for `None`.
+    fn equipment_map(row: bool, biped_name: &'static str, mp_unit: Option<u32>) -> H1Map {
+        use crate::globals::{H1_MULTIPLAYER_UNIT, sounds::H1_MULTIPLAYER};
         use h1_map::scenario::layout::{ITEM_PERMUTATIONS, STARTING_EQUIPMENT};
         use h1_map::testing::{BASE, SCNR_ID, Spec, build_with_extra_tags, group, put};
 
@@ -1770,7 +1783,7 @@ mod tests {
                 Spec {
                     group: b"bipd",
                     parent: Some(b"unit"),
-                    name: r"characters\cyborg_mp\cyborg_mp",
+                    name: biped_name,
                     data: Some(vec![0; 0x400]),
                 },
                 weap(r"weapons\assault rifle\assault rifle"),
@@ -1782,9 +1795,24 @@ mod tests {
                     data: Some(vec![0; 0x100]),
                 },
                 weap(r"weapons\plasma pistol\plasma pistol"),
+                Spec {
+                    group: b"matg",
+                    parent: None,
+                    name: r"globals\globals",
+                    data: Some(vec![0; 0x300]),
+                },
             ],
         );
         let address = |at: usize| BASE + (at - h1_map::HEADER_LEN) as u32;
+        let matg = built.data_at[11].unwrap();
+        if let Some(tag) = mp_unit {
+            let element = matg + 0x200;
+            put(&mut built.file, matg + H1_MULTIPLAYER, 1);
+            put(&mut built.file, matg + H1_MULTIPLAYER + 4, address(element));
+            // The protection tool's stale name address is no key: 0 here.
+            put(&mut built.file, element + H1_MULTIPLAYER_UNIT, group(b"bipd"));
+            put(&mut built.file, element + H1_MULTIPLAYER_UNIT + 12, SCNR_ID + tag);
+        }
         let (biped, itmc) = (6usize, 9usize);
         let reference = |file: &mut [u8], at: usize, g: &[u8; 4], tag: usize| {
             put(file, at, group(g));
@@ -1869,5 +1897,40 @@ mod tests {
         };
         assert_eq!(row.filters, generic_filters());
         assert_eq!(row.collections, [Some(0), Some(1), None, None, None]);
+    }
+
+    /// Halo 1 spawns the unit the globals' multiplayer information names
+    /// (`0x000f6c07`), by datum: a protected map's made-up name, which
+    /// says nothing of `cyborg`, still finds it, and its weapons are the
+    /// generic row's.
+    #[test]
+    fn the_player_biped_is_the_globals_multiplayer_unit_whatever_its_name() {
+        let map = equipment_map(false, r"protected\tiny\bipd\6", Some(6));
+        let biped = player_biped(&map).unwrap().expect("the globals name it");
+        assert_eq!(biped.name, r"protected\tiny\bipd\6");
+        let mut objects = Recorded::default();
+        let rows = plan_starting_equipment(&map, &mut objects, &mut Vec::new()).unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(objects.0, [r"weapons\assault rifle\assault rifle", r"weapons\pistol\pistol"]);
+    }
+
+    /// No multiplayer information element: no player biped, even with a
+    /// `cyborg_mp` in the map (the engine has no fallback), and no generic
+    /// row.
+    #[test]
+    fn globals_without_a_multiplayer_unit_name_no_player_biped() {
+        let map = equipment_map(false, r"characters\cyborg_mp\cyborg_mp", None);
+        assert!(player_biped(&map).unwrap().is_none());
+        let rows =
+            plan_starting_equipment(&map, &mut Recorded::default(), &mut Vec::new()).unwrap();
+        assert!(rows.is_empty());
+    }
+
+    #[test]
+    fn a_multiplayer_unit_that_is_not_a_biped_is_refused() {
+        // Tag 7 is a weapon.
+        let map = equipment_map(false, r"characters\cyborg_mp\cyborg_mp", Some(7));
+        let e = player_biped(&map).unwrap_err().to_string();
+        assert!(e.contains("not a bipd"), "{e}");
     }
 }

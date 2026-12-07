@@ -35,7 +35,8 @@ struct Batch {
     // slots, `h3::world::batch_uniform`): self_illum_color; x the
     // intensity, y the detail multiplier (1 for `simple`), z 1 when it
     // draws (2 for self_illum_times_diffuse, 3 plasma, 4
-    // 3_channel_self_illum, 5 multilayer_additive), w
+    // 3_channel_self_illum, 5 multilayer_additive, 6 simple_with_alpha_mask, 7
+    // meter), w
     // self_illum_times_diffuse's primary_change_color_blend. A plasma's
     // noise maps are layer 1's base and detail maps and its alpha mask map
     // the third map; a multilayer's and a 3-channel's map is layer 1's base
@@ -565,7 +566,7 @@ fn fs_main(v: V) -> Out {
         let glow_tint = mix(batch.illum_color.rgb, cc[0].rgb, batch.illum.w);
         emit = si * mix(albedo, vec3<f32>(1.0), over) * glow_tint * batch.illum.x * h3_camera.y;
     }
-    if (batch.illum.z > 2.5) {
+    if (batch.illum.z > 2.5 && batch.illum.z < 5.5) {
         // The options with maths of their own (h3_plasma, h3_three_channel,
         // h3_multilayer), added as the glow is, times the exposure.
         var glow = vec3<f32>(0.0);
@@ -580,6 +581,20 @@ fn fs_main(v: V) -> Out {
         }
         emit = glow * h3_camera.y;
     }
+    if (batch.illum.z > 5.5 && batch.illum.z < 6.5) {
+        // simple_with_alpha_mask: the map's colour times its alpha and the
+        // colour's alpha (`mul r1, tex, c235`, `mulsc c99.x, r1.w`).
+        emit = emit * base1.a * batch.illum_color.a;
+    }
+    if (batch.illum.z > 6.5) {
+        // meter: the map's red at 0.5 or more draws the colour on where
+        // meter_value reaches the alpha, the colour off elsewhere
+        // (`sge r0.w, tex.x, 0.5`, `sge r0.x, meter_value, tex.w`, `cndgt`).
+        let shape = select(0.0, 1.0, base1.r >= 0.5);
+        let on = batch.glow_p.x >= base1.a;
+        let tint = select(batch.glow_b.rgb, batch.illum_color.rgb, on);
+        emit = tint * shape * h3_camera.y;
+    }
     // The blended arms (`h3::reference::blended`): the albedo entry
     // point's alpha (base.a * detail.a * albedo_color.a), glass's alpha
     // and the halogram's edge fade.
@@ -587,6 +602,11 @@ fn fs_main(v: V) -> Out {
     let albedo_alpha = select(base0.a * detail0.a * batch.albedo_color.a, detailed.a, option > 4.5 && option < 8.5);
     let to_eye = normalize(h3_eye.eye.xyz - v.world);
     var lit = diffuse + emit;
+    if (batch.illum.z > 6.5) {
+        // The meter is unlit (material_model=none): its glow alone.
+        lit = emit;
+        light_add = vec3<f32>(0.0);
+    }
     // vertex_color_lighting (a part with a colour stream, the sky's):
     // the albedo times the vertex colour, no 1/pi and no diffuse
     // coefficient, plus the self-illumination

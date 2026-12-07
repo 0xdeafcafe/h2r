@@ -203,15 +203,17 @@ out  += glow * g_alt_exposure.x                                                 
 
 ### Self-illumination options
 
-`plasma`, `3_channel_self_illum` (`rmsh`, `rmcs`) and `multilayer_additive` (`rmhg`) replace the map glow. The converter stores the option and its parameters (`Halo3Shader::self_illum`: `glow`, `color`, `colors`, `scalars`); the batch says it with `illum.z` 3 plasma, 4 three-channel, 5 multilayer and the extra colours and scalars in `glow_b`, `glow_c`, `glow_p`, `glow_q` (`h3::world::GLOW`). Maths from the retail static_per_pixel microcode ([notes/2026-12-06-self-illumination-families-evidence.md](notes/2026-12-06-self-illumination-families-evidence.md)); CPU references `h3::reference::{plasma, three_channel, multilayer}`:
+`plasma`, `3_channel_self_illum`, `simple_with_alpha_mask`, `meter` (`rmsh`, `rmcs`) and `multilayer_additive` (`rmhg`) replace the map glow. The converter stores the option and its parameters (`Halo3Shader::self_illum`: `glow`, `color`, `colors`, `scalars`); the batch says it with `illum.z` 3 plasma, 4 three-channel, 5 multilayer and the extra colours and scalars in `glow_b`, `glow_c`, `glow_p`, `glow_q` (`h3::world::GLOW`). Maths from the retail static_per_pixel microcode ([notes/2026-12-06-self-illumination-families-evidence.md](notes/2026-12-06-self-illumination-families-evidence.md)); CPU references `h3::reference::{plasma, three_channel, multilayer}`:
 
 | Option | Maps (slot) | Parameters | Glow |
 |---|---|---|---|
 | `plasma` | `noise_map_a`, `noise_map_b` (layer 1 base, detail), `alpha_mask_map` (third map) | `color_medium`, `color_wide`, `color_sharp`, `thinness_*` | `d = 1 - abs(noise_a.r - noise_b.r)`, `P_t = d^thinness_t` per band; `mask * intensity * g_alt_exposure.x * (wide.rgb wide.a (P_wide - P_medium) + sharp.rgb sharp.a P_sharp + medium.rgb medium.a (P_medium - P_sharp))` |
 | `3_channel_self_illum` | `self_illum_map` | `channel_a`, `channel_b`, `channel_c` | the map's r, g, b weigh the three colours (rgb times alpha), times the intensity and exposure |
 | `multilayer_additive` | `self_illum_map` | `layer_depth`, `layer_contrast`, `layers_of_4`, `texcoord_aspect_ratio`, `depth_darken` | `4 * layers_of_4` map reads stepped along the view vector's tangent and binormal parts (`multilayer_step`), weight `depth_darken^k`, averaged, to the power `layer_contrast`, times colour, intensity and exposure |
+| `simple_with_alpha_mask` | `self_illum_map` | `self_illum_color`, `self_illum_intensity` | the `simple` glow times the map's alpha and the colour's alpha (`mul r1, tex, c235`, `mulsc c99.x, r1.w`); the assault rifle's `compass` and `display`, `batch.illum.z` 6 |
+| `meter` | `meter_map` (layer 1's base slot, read raw) | `meter_color_on`, `meter_color_off`, `meter_value` | no lighting: `(tex.r >= 0.5) * (meter_value >= tex.a ? on : off) * g_alt_exposure.x` (`sge`, `sge`, `cndgt` of static_per_pixel); the Covenant weapons' gauges (`plasma_rifle_gauge`, `carbine_display`, `carbine_switch`, `plasma_pistol_display`), `illum.z` 7 |
 
-Drawn at their first values and named in the import's losses (`APPROXIMATED`): the options' animated parameters (noise scrolling, colour and intensity functions). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
+Drawn at their first values and named in the import's losses (`APPROXIMATED`): the options' animated parameters (noise scrolling, colour and intensity functions; a meter's colour overlays; a meter's value and the compass's image follow the object and the view, "Meters", "Map frames"). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
 
 ### The custom shader
 
@@ -228,13 +230,26 @@ The assault rifle's counter (`assault_rifle\shaders\ones` and `tens`: `constant_
 | `overlays[0].input_name` | `primary_ammunition_ones` (`tens`: `primary_ammunition_tens`) | the object function |
 | `overlays[0].animation_function` | `08 34 00 00`, then 0.0, 10.0 | input 0 to 1 onto frames 0 to 10 |
 
-Halo 2 has functions of the same names (`0x000ffb4d`, `0x000ffbbd`): the ones or tens digit of magazine 0's rounds (weapon body `+0x22c`, `i16`, when the `weap` has a magazine at `+0x2c0`) times 0.1. So the frame is the digit.
+Halo 2 has functions of the same names (`0x000ffb4d`, `0x000ffbbd`): the ones or tens digit of magazine 0's rounds (weapon body `+0x22c`, `i16`, when the `weap` has a magazine at `+0x2c0`) times 0.1. The draw reads that function, not the rounds: the frame is its value times ten.
 
 | Step | Rule | Code |
 |---|---|---|
 | Convert | a `frame_index` overlay on `self_illum_map` whose input is one of the two names is stored at `0x1fc`; the bitmap's every image goes in the pack, image `i` under `frame_key(map_key, i)` | `h3_convert::shader::read` (`Params::frames`), `stored` (`Stored::framed`), `textures::pack` |
-| Rounds | the draw's object, when it is a weapon with a magazine: body `+0x22c` | read on the game thread by `setup::view::magazine_rounds`: published as `frame_scene::ObjectRecord::rounds` for the objects' `H3Draws::add`, read directly for `FirstPersonNative::rounds` |
-| Draw | the digit (`FrameInput::frame`) picks the image; its material group is keyed by it; image 0 when the pack lacks the image or the object has no magazine | `h3::objects::map_frame`, `framed`, `H3Objects::material` |
+| Function | the draw's object, when it is a weapon: Halo 2's own object function of the input's name (`primary_ammunition_ones`, `_tens`), evaluated by the evaluator the Halo 2 shaders' animated properties read (`sim_objects::functions`, `ff5f0`), by string ID (`frame_scene::object::PRIMARY_AMMUNITION_ONES` and the rest of `WEAPON_INPUTS`) | read on the game thread by `setup::functions::weapon`: published as `frame_scene::ObjectRecord::functions` for the objects' `H3Draws::add`, read directly for `FirstPersonNative::functions`; a non-weapon has none |
+| Draw | the value times ten, rounded, picks the image; its material group is keyed by it; image 0 when the pack lacks the image or the object has no value | `h3::objects::map_frame`, `framed`, `H3Objects::material` |
+
+The assault rifle's `compass` (`simple_with_alpha_mask`, a `frame_index` overlay of input `compass`) takes its image from the viewer's heading: the heading in turns from the world's +x axis (`h3::objects::heading_of`, the view block's clip-w row `c[3]`, whose xyz is the view's forward), times the images the bitmap has in the pack, floored (`map_frame`). The overlay's own function (`08 34 ..`) is not read, so the heading mapping onto the images and its zero are `S`, from the name alone; a bitmap with one image draws it.
+
+### Meters
+
+A `meter` material's value follows its scalar overlay (type 0): the first one's `input_name` (`heat` on the plasma rifle and pistol, `ammo` on the carbine's display and switch) is stored as the shader's frame input (`Params::scalar_overlays`, `SelfIllum::frame`, `Glow::Meter`). The object's values are Halo 2's object functions of the same names, evaluated like the digits' (`setup::functions::weapon`, `frame_scene::ObjectRecord::functions`), and kept in 32 steps, one material group each (`h3::objects::METER_STEPS`, `metered`):
+
+| Input | Halo 2 function | Value | Retail read |
+|---|---|---|---|
+| `ammo` | `primary_ammunition` (`0x1200056a`) | magazine 0's rounds over its loaded maximum, clamped | `0x000ffa17`..`0x000ffab3`, the import handler's magazine fraction |
+| `heat` | `heat` (`0x04000567`) | body `+0x180`, clamped | `0x000ff7d6` |
+
+The overlay's own function is read as the identity, and the Halo 2 function's name is the input's (`ammo` for `primary_ammunition`): both mappings are `S`. The `compass` input alone has no Halo 2 function: it is the view's heading (`h3::objects::heading_of`). The meters' colour overlays (type 1: `primary_charged`, the colour pulses) are not drawn; the on and off colours are the tag values.
 
 Not drawn: a `frame_index` overlay on another map or with another input, and every other overlay type (scrolling, colour and scale animation).
 

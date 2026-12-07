@@ -20,8 +20,6 @@ fn hornet() -> Extension {
         up_acceleration: [0.5, 19.0],
         drag: 0.075,
         constant_deceleration: 1.0,
-        turn_acceleration_limit: 6.0,
-        turn_gain: 10.0,
         rotor_damping: 2.25,
         righting_exponent: 1.15,
         righting_scale: 15.0,
@@ -173,7 +171,7 @@ fn the_chopper_boost_and_gyroscope() {
 #[test]
 fn the_step_applies_each_vehicle_s_behaviours() {
     let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
-    let tick = Tick { dt: DT, power: 1.0, boost: None, rise: None, aim: None };
+    let tick = Tick { dt: DT, power: 1.0, ..Tick::default() };
     assert_eq!(step(&hornet(), level, tick), level);
     let a = 0.1f32;
     let tipped = Motion { up: [0.0, -a.sin(), a.cos()], ..level };
@@ -196,7 +194,9 @@ fn the_hornet_hovers_and_rises_on_input() {
     let h = hornet();
     let g = -4.0;
     let rise = |input: f32| Rise { input, height: 10.0, gravity: g };
-    assert!(near(hover(0.0, rise(0.0), &h, DT), 0.0), "hover: thrust is gravity's");
+    // On its target and still, the wanted speed is nil: the floor thrust,
+    // so it settles a little and the next tick's target pulls it back up.
+    assert!(near(hover(0.0, rise(0.0), &h, DT), (0.5 + g) * DT), "hover: the floor thrust");
     // Stick up: target 1 above, the ceiling 19: (19 - 4) * dt.
     assert!(near(hover(0.0, rise(1.0), &h, DT), 15.0 * DT));
     // Stick down: the floor thrust 0.5 against gravity 4 falls.
@@ -209,33 +209,49 @@ fn the_hornet_hovers_and_rises_on_input() {
     assert_eq!(hover(0.0, rise(1.0), &Extension::default(), DT), 0.0);
 }
 
+/// A released stick keeps the target the climb set, within the hold lag of
+/// the height: the Hornet keeps climbing a little, where a stateless target
+/// would brake where it is. The step keeps it per object.
+#[test]
+fn a_released_stick_keeps_the_rise_target() {
+    let h = hornet();
+    let rise = |input: f32, height: f32| Rise { input, height, gravity: -4.0 };
+    let (_, up) = hover_from(0.0, rise(1.0, 10.0), &h, DT, None);
+    assert!(near(up, 11.0));
+    let (dv, kept) = hover_from(0.0, rise(0.0, 10.2), &h, DT, Some(up));
+    assert!(near(kept, 10.35), "held within 0.15 of the height: {kept}");
+    assert!(dv > 0.0, "still wants up: {dv}");
+    let (dv, _) = hover_from(0.0, rise(0.0, 10.2), &h, DT, None);
+    assert!(dv < 0.0, "no kept target: settles on the height: {dv}");
+    let (_, down) = hover_from(0.0, rise(-1.0, 10.0), &h, DT, None);
+    let (dv, _) = hover_from(0.0, rise(0.0, 9.9), &h, DT, Some(down));
+    assert!(dv < 0.0, "{dv}");
+}
+
+/// Through the step, the target survives between ticks of one object.
+#[test]
+fn the_step_keeps_the_target_per_object() {
+    let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
+    let go = |input: f32, height: f32, object: u32| {
+        let rise = Rise { input, height, gravity: -4.0 };
+        step(&hornet(), level, Tick { dt: DT, power: 1.0, rise: Some(rise), object, ..Tick::default() }).linear[2]
+    };
+    assert!(go(1.0, 10.0, 0x7001) > 0.0);
+    assert!(go(0.0, 10.2, 0x7001) > 0.0, "kept target pulls up after release");
+    assert!(go(0.0, 10.2, 0x7002) < 0.0, "another object keeps no target: it settles");
+}
+
 /// The step moves a vtol's vertical speed only with a rise to hold, and a
 /// chopper never.
 #[test]
 fn the_step_hovers_a_vtol_with_a_rise_only() {
     let level = Motion { linear: [0.0; 3], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] };
     let rise = Rise { input: 1.0, height: 10.0, gravity: -4.0 };
-    let tick = Tick { dt: DT, power: 1.0, boost: None, rise: Some(rise), aim: None };
+    let tick = Tick { dt: DT, power: 1.0, rise: Some(rise), ..Tick::default() };
     let out = step(&hornet(), level, tick);
     assert!(near(out.linear[2], 15.0 * DT), "{out:?}");
     assert_eq!(step(&hornet(), level, Tick { rise: None, ..tick }), level);
     assert_eq!(step(&chopper(), level, tick).linear[2], 0.0);
-}
-
-#[test]
-fn the_hornet_turns_toward_the_aim_within_its_limit() {
-    // 0.1 rad off at rest wants 1 rad/s, reached over 6 /s^2 in steps.
-    assert!(near(hornet_yaw(0.1, 0.0, 10.0, 6.0, 1.0 / 30.0), 0.2));
-    assert!(near(hornet_yaw(-0.1, 0.0, 10.0, 6.0, 1.0 / 30.0), -0.2));
-    // Already at the wanted rate: no change; past it, a brake.
-    assert!(near(hornet_yaw(0.1, 1.0, 10.0, 6.0, 1.0 / 30.0), 0.0));
-    assert!(near(hornet_yaw(0.0, 1.0, 10.0, 6.0, 1.0 / 30.0), -0.2));
-    let level = Motion { forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], ..Motion::default() };
-    let tick = Tick { dt: 1.0 / 30.0, power: 1.0, aim: Some(Aim { yaw_error: 0.1 }), ..Tick::default() };
-    let out = step(&hornet(), level, tick);
-    assert!(out.angular[2] > 0.19 && out.angular[0].abs() < 1.0e-6);
-    // No aim, no turn.
-    assert_eq!(step(&hornet(), level, Tick { aim: None, ..tick }).angular[2], 0.0);
 }
 
 #[test]
@@ -294,4 +310,39 @@ fn a_leaning_chopper_loses_friction_and_drifts_to_the_lean() {
     assert!(out.linear[1] < 0.0, "{out:?}");
     let upright = Motion { up: [0.0, 0.0, 1.0], ..leaning };
     assert!(near(step(&chopper(), upright, tick).linear[1], 0.0));
+}
+
+fn level() -> Motion {
+    Motion { linear: [20.0, 0.0, 0.0], angular: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0] }
+}
+
+fn mongoose() -> Extension {
+    Extension { behaviours: BOOST, boost_peak: 1.5, maximum_forward_speed: 20.0, ..Extension::default() }
+}
+
+/// A boosting jeep gains forward speed toward `maximum * peak` and no more;
+/// not boosting, reversing or at the limit it gains none.
+#[test]
+fn a_boosting_jeep_climbs_to_its_boosted_limit() {
+    let fwd = [1.0, 0.0, 0.0];
+    let at = |vf: f32| Motion { linear: [vf, 0.0, 0.0], ..level() };
+    let boost = |vf: f32, f: Option<f32>| step(&mongoose(), at(vf), Tick { dt: 0.1, boost: f, ..Tick::default() }).linear[0];
+    // The rate is 20 * 0.5 = 10 a second: 1 a tick of 0.1.
+    assert!(near(boost(20.0, Some(1.0)), 21.0));
+    assert!(near(boost(29.5, Some(1.0)), 30.0), "stops at the limit, 30");
+    assert!(near(boost(30.0, Some(1.0)), 30.0));
+    assert!(near(boost(20.0, None), 20.0));
+    assert!(near(boost(-5.0, Some(1.0)), -5.0));
+    assert!(near(boost(20.0, Some(0.5)), 20.5), "half the cycle, half the rate");
+    assert!(near3(jeep_boost(fwd, 20.0, 20.0, 1.0, 1.0, 0.1), [0.0; 3]), "a peak of 1 is no boost");
+}
+
+/// The bit alone runs the boost: a Halo 3 vehicle of it applies.
+#[test]
+fn the_boost_bit_alone_applies_a_behaviour() {
+    let mut words = std::collections::HashMap::new();
+    words.insert(0x304u32, BOOST);
+    let word = |at: u32| words.get(&at).copied().unwrap_or(0);
+    let e = Extension::read(sim_tags::formats::TagFormat::Halo3, word).unwrap();
+    assert_eq!(e.behaviours, BOOST);
 }

@@ -48,6 +48,7 @@ fn camera_json(c: &Camera) -> Value {
         "pitch": c.pitch.to_degrees(),
         "distance": c.distance,
         "target": c.target,
+        "eye": c.eye(),
     });
     if let Some(o) = &c.ortho {
         v["projection"] = json!("ortho");
@@ -136,7 +137,12 @@ fn ortho_camera(cam: &mut Camera, p: &P) -> Result<Ortho, agent_proto::RpcError>
 }
 
 /// Applies `yaw`, `pitch` (degrees), `distance` and `target` from `p`.
+/// Any of them leaves an authored pose (`Camera::exact`, the level's
+/// opening camera), which would otherwise keep the eye where it was.
 fn apply_camera(c: &mut Camera, p: &P) -> Result<(), agent_proto::RpcError> {
+    if ["yaw", "pitch", "distance", "target"].iter().any(|k| p.has(k)) {
+        c.exact = None;
+    }
     if let Some(v) = p.opt_f32("yaw")? {
         c.yaw = v.to_radians();
     }
@@ -174,6 +180,9 @@ pub fn camera(app: &mut App, p: &P) -> Reply {
             .map_err(super::scenario::refused)?;
     }
     apply_camera(app.session.camera_mut(), p)?;
+    // The level's opening camera does not take the pose back on the
+    // next frame drawn.
+    app.keep_level_camera();
     if let Some(speed) = speed {
         app.dispatch(Action::SetFlySpeed(speed));
     }
@@ -224,6 +233,10 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
     if p.has("all_labels") {
         next.all_labels = p.bool("all_labels")?;
     }
+    // The outliner's filter, which also picks the placements the view marks.
+    if let Some(filter) = p.opt_str("filter")? {
+        app.filter = filter.to_owned();
+    }
     if let Some(v) = p.get("diff") {
         let want = match v {
             Value::Bool(true) => Some("default"),
@@ -268,7 +281,7 @@ pub fn layers(app: &mut App, p: &P) -> Reply {
     Ok(json!({
         "layers": rows, "solo": app.layers.solo().map(LayerId::id), "function": app.layers.function,
         "transparent_geometry": app.layers.transparent_geometry, "xray": app.layers.xray,
-        "all_labels": app.layers.all_labels, "diff": diff,
+        "all_labels": app.layers.all_labels, "filter": app.filter, "diff": diff,
     }))
 }
 
@@ -465,7 +478,9 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
 
 /// `view.stats`: what the viewport draws for the open map
 /// ([`scene_stats`]); `{"scene": false}` while it shows the grey world.
-/// `native` is the level on the native renderer ([`native_stats`]).
+/// `native` is the level on the native renderer ([`native_stats`]);
+/// `hill_look` whether the hills' retail strip has its shader
+/// (`App::hill_look_stats`).
 pub fn stats(app: &mut App, _p: &P) -> Reply {
     super::scenario::open(app)?;
     let _ = m::VIEW_STATS;
@@ -474,6 +489,7 @@ pub fn stats(app: &mut App, _p: &P) -> Reply {
         None => json!({ "scene": false }),
     };
     out["gameplay_overlay"] = app.gameplay_frame_stats().unwrap_or(Value::Null);
+    out["hill_look"] = app.hill_look_stats();
     out["native"] = native_stats(app);
     out["halo1"] = super::h1_shaders::stats(app);
     Ok(out)

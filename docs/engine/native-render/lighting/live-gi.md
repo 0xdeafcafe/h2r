@@ -140,7 +140,8 @@ sent on past the hit on the device (`flat::Ray::after`, up to
 `transport::SEND_ON_ROUNDS`), then on the CPU BVH. The points go 4,096 at a
 time (`transport::GATHER_RUN`), each folded into links by its worker: under
 128 MiB held (`transport::run_bytes`). `transport::Phases` (from
-`build_timed`) is printed after each BSP's transport line.
+`build_timed`) is printed after each BSP's transport line; `resolve` splits
+into the cutout's tests at hits and the rays traced on the CPU.
 
 `Bvh::new` cuts each node by the surface area heuristic (16 centroid bins on
 each axis, a traversal costed as one triangle test, leaves of up to 8) and

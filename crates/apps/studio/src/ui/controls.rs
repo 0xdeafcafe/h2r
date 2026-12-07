@@ -592,6 +592,19 @@ pub fn toggle(ui: &Ui, text: &str, id: &str, on: &mut bool) -> bool {
     changed
 }
 
+/// A filter chip of a chip row (a type to list): a setting, so it records
+/// as a toggle. `on` draws it selected; whether it was clicked.
+pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &str, on: bool) -> bool {
+    let clicked = theme::filter_chip(ui, glyph, text, id, on);
+    record(Kind::Toggle, &format!("{text}###{id}"));
+    clicked
+}
+
+/// The width of a [`filter_chip`] labelled `text` with a glyph or not.
+pub fn filter_chip_width(ui: &Ui, glyph: Option<&str>, text: &str) -> f32 {
+    theme::caption_width(ui, text) + 2.0 * theme::BADGE_PAD + glyph.map_or(0.0, |g| ui.calc_text_size(g)[0] + 4.0)
+}
+
 /// The width of a [`switch`] labelled `text`.
 pub fn switch_width(ui: &Ui, text: &str) -> f32 {
     SWITCH_W + 8.0 + ui.calc_text_size(text)[0]

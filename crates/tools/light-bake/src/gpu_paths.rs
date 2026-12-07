@@ -37,6 +37,7 @@ use crate::{Sources, V3, World, add, scale, unit};
 use anyhow::{Result, bail, ensure};
 use bytemuck::{Pod, Zeroable};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 const SHADER: &str = include_str!("gpu_paths.wgsl");
 /// The shader's workgroup size.
@@ -400,6 +401,24 @@ pub struct PathTracer<'a> {
     /// summed by the CPU, unfiltered, as the tests compare.
     on_device: bool,
     sums: crate::gpu_sums::Pipelines,
+    /// Where [`PathTracer::bake_pages`]' time went, summed over its calls
+    /// ([`PathTracer::times`]).
+    times: std::sync::Mutex<PathTimes>,
+}
+
+/// Where the paths' time went, for the bake's `phases` line: each call's
+/// steps, summed.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PathTimes {
+    /// The texels' path inputs made and uploaded, the sums' buffers made.
+    pub prep: Duration,
+    /// Passes encoded and submitted (CPU).
+    pub submit: Duration,
+    /// Waiting for a pass `DEVICE_AHEAD` back, or for a pass's samples.
+    pub wait: Duration,
+    /// The sums made into layers and filtered on the device, read back and
+    /// unpacked; or the CPU's sums of the read-back samples.
+    pub read: Duration,
 }
 
 /// One page's buffers and bindings, sized for its chunk.
@@ -685,7 +704,22 @@ impl<'a> PathTracer<'a> {
             compacting: true,
             on_device: true,
             sums: crate::gpu_sums::Pipelines::new(device),
+            times: std::sync::Mutex::new(PathTimes::default()),
         })
+    }
+
+    /// Where the paths' time went since the last call, and the count
+    /// started again.
+    pub fn take_times(&self) -> PathTimes {
+        std::mem::take(&mut *self.times.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    fn add_times(&self, t: PathTimes) {
+        let mut held = self.times.lock().unwrap_or_else(|e| e.into_inner());
+        held.prep += t.prep;
+        held.submit += t.submit;
+        held.wait += t.wait;
+        held.read += t.read;
     }
 
     /// The paths sized for `memory`: its paths in flight, as many as the
@@ -1118,21 +1152,27 @@ impl<'a> PathTracer<'a> {
             return Ok(Done::Sums(pages.iter().map(|p| Accumulator::covered(p)).collect()));
         }
         let chunk = self.chunk;
+        let mut times = PathTimes::default();
+        let started = Instant::now();
         let work = self.work(at.len(), at.len().min(chunk), |first, n| {
             crate::transport::par_map(n, |c| {
                 let (k, i) = at[first + c];
                 self.texel(mesh, pages[k], i)
             })
         })?;
+        times.prep = started.elapsed();
         if !plan.relative && plan.bar < 0.0 && self.on_device {
             // No texel is ever done and the sums stay on the device: the
             // passes go back to back, a few ahead of the one waited for.
+            let started = Instant::now();
             let sums = crate::gpu_sums::DeviceSums::new(self.tracer, &self.sums, pages, &at, &work.samples)?;
             let all: Vec<u32> = (0..count(at.len())).collect();
+            times.prep += started.elapsed();
             let mut ahead: std::collections::VecDeque<wgpu::SubmissionIndex> = std::collections::VecDeque::new();
             for pass in 0..plan.passes {
                 for (c, chosen) in all.chunks(chunk).enumerate() {
                     if ahead.len() >= DEVICE_AHEAD {
+                        let started = Instant::now();
                         let index = ahead.pop_front().expect("a pass ahead");
                         self.tracer
                             .device()
@@ -1141,16 +1181,25 @@ impl<'a> PathTracer<'a> {
                                 timeout: None,
                             })
                             .expect("wait for the light bake paths");
+                        times.wait += started.elapsed();
                     }
+                    let started = Instant::now();
                     let first = count(c * chunk);
                     match self.submit_to(&work, chosen, pass, Sink::Device(&sums, first)) {
                         Submitted::Device(index) => ahead.push_back(index),
                         Submitted::Read(_) => unreachable!("a pass on the device reads nothing back"),
                     }
+                    times.submit += started.elapsed();
                 }
             }
-            return Ok(Done::Layers(sums.finish(pages, &at)));
+            // `finish` waits for the passes still ahead, then its own.
+            let started = Instant::now();
+            let layers = sums.finish(pages, &at);
+            times.read = started.elapsed();
+            self.add_times(times);
+            return Ok(Done::Layers(layers));
         }
+        self.add_times(times);
         let mut accs: Vec<Accumulator> = pages.iter().map(|p| Accumulator::covered(p)).collect();
         if !plan.relative && plan.bar < 0.0 {
             // No texel is ever done: every pass takes every texel, so the

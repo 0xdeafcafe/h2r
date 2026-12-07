@@ -91,7 +91,7 @@ fn what_the_plan_cannot_place_is_named_not_dropped() {
     let plan = plan_unit(&c);
     assert!(plan.pieces.is_empty());
     let all = plan.losses.join("\n");
-    for want in ["unit_misc_state.overshield_3, which Halo 2", "a flash", "shader medal", "meter input weapon_zoom", "Halo 2 has no state for this grenade"] {
+    for want in ["unit_misc_state.overshield_3, which Halo 2", "a flash", "shader medal", "meter input weapon_zoom", "a grenade collection at an anchor"] {
         assert!(all.contains(want), "{want}: {all}");
     }
     assert!(!all.contains("small"), "{all}");

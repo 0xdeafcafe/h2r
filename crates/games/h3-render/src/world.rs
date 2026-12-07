@@ -264,13 +264,16 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[68] = s.intensity;
         u[69] = if s.detail { crate::reference::DETAIL_MULTIPLIER } else { 1.0 };
         // 2: self_illum_times_diffuse, its primary_change_color_blend in w;
-        // 3 plasma, 4 3_channel_self_illum, 5 multilayer_additive.
+        // 3 plasma, 4 3_channel_self_illum, 5 multilayer_additive, 6
+        // simple_with_alpha_mask, 7 meter.
         u[70] = match s.glow {
             Glow::Map if s.times_diffuse.is_some() => 2.0,
             Glow::Map => 1.0,
             Glow::Plasma => 3.0,
             Glow::ThreeChannel => 4.0,
             Glow::Multilayer => 5.0,
+            Glow::MapAlpha => 6.0,
+            Glow::Meter => 7.0,
         };
         u[71] = s.times_diffuse.unwrap_or(0.0);
         // The glow's extra colours and scalars (`glow_b`, `glow_c`,

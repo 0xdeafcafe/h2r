@@ -49,11 +49,17 @@ its file names.
   (what the viewport draws). The camera controls frame the map or
   selection and set fly speed.
 - **Inspector**: the selected object's fields, grouped under Transform,
-  Object, Spawn and Settings: where it is (x, y, z), which way it faces
-  (yaw, pitch and roll in degrees), which item or object it is (a list
-  you can type into to search), its flags as checkboxes, its team, and
-  the rest. Fields you can't change are greyed out. Hover over a field's
-  name for its offset and where its meaning comes from.
+  Object, Spawn and Settings, under a header that names it (a hill's
+  corner, a teleporter's channel, a team's flag) with **<** and **>** to
+  step through its kind. Where it is (x, y, z: drag to scrub), which way
+  it faces (a dial that snaps to 15 degrees), which item, object, type or
+  team it is (a list you can type into to search), its flags as
+  checkboxes, and the rest. **Snap to ground** and **Face camera** sit
+  under Transform; right-click a row to copy, paste or reset it. An
+  edited field's name is bright with a small square: click the square to
+  put back the map's value. Fields you can't change are greyed out.
+  Hover over a field's name for what it means, its offset and where that
+  meaning comes from ([Properties](../editor-scenario.md#properties)).
 
 
 ![The Outliner with Netgame equipment (33) expanded: entries 0: battle_rifle, 1: battle_rifle, 2: magnum, 3: needler and on down](../../../images/editor/outliner-open.png)
@@ -144,8 +150,8 @@ For one placement with an object or item reference, expand its entry in
 its model tag or **Render model** for the mesh tag. For a netgame item,
 open the item collection and then a **Collection entry**. Other links
 appear under **All references**. A tag edit affects every placement
-and tag that uses it. **Undo tag edit** and **Redo tag edit** step
-through the tag's history: its fields, and what its editor changed, such
+and tag that uses it. The undo and redo buttons beside the tag's path
+step through the tag's history: its fields, and what its editor changed, such
 as a sound's mouth curve. Saving the map includes both tag and placement
 edits.
 Use **Show in** on a shared tag to open its cache read-only.

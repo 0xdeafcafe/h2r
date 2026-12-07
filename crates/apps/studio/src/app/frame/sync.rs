@@ -105,14 +105,10 @@ impl App {
         self.frame.level_fit = Some((*self.session.camera(), aspect, has_world));
     }
 
-    /// A level newly open: the chain starts at its scenario and the World
-    /// shows the level's opening camera.
-    fn open_level(&mut self) {
+    /// The open level, after forgetting the last level's lens, peek and
+    /// framing the first time it is seen.
+    fn see_level(&mut self) -> Option<String> {
         let level = self.loaded_map().map(str::to_owned);
-        // The World frames the level the moment it is open, whether or not
-        // its scenario is known yet (`Session::frame_play`: the box its
-        // spawns, flags and netgame equipment mark, else the trimmed
-        // structure's bounds, seen from open air).
         if level != self.frame.level_seen {
             self.frame.peek = None;
             self.frame.level_seen = level.clone();
@@ -121,6 +117,29 @@ impl App {
             self.frame.level_framed = false;
             self.frame.level_fit = None;
         }
+        level
+    }
+
+    /// A caller put the camera where it wants it (`view.camera`): the
+    /// open level counts as framed, so neither its opening camera nor a
+    /// later fit moves the camera, even when no frame has drawn since the
+    /// level opened (`h2-editor --serve`, whose first frame is a
+    /// capture's).
+    pub(crate) fn keep_level_camera(&mut self) {
+        if self.see_level().is_some() {
+            self.frame.level_framed = true;
+            self.frame.level_fit = None;
+        }
+    }
+
+    /// A level newly open: the chain starts at its scenario and the World
+    /// shows the level's opening camera.
+    fn open_level(&mut self) {
+        // The World frames the level the moment it is open, whether or not
+        // its scenario is known yet (`Session::frame_play`: the box its
+        // spawns, flags and netgame equipment mark, else the trimmed
+        // structure's bounds, seen from open air).
+        let level = self.see_level();
         // Framed on the first frame the level has anything to frame: the
         // placements load after the level is open, and framing on an empty
         // level leaves the camera at its default, far off. It fits again

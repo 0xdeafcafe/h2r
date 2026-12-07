@@ -179,6 +179,18 @@ impl Firebomb {
 /// fields `detonation_timer_starts`, `minimum_velocity`, `timer` and flags
 /// bit 2). The enum's values are Halo 2's: 0 immediately, 1 after the first
 /// bounce, 2 when at rest, 3 after the first bounce off any surface.
+///
+/// `minimum_velocity` (E, `default.xex` `0x82341d94`, in the hit code just
+/// after the bounce reflects the velocity): the squared speed it leaves
+/// with, under `minimum_velocity` squared, detonates the projectile (the
+/// object's state byte `+0x164` becomes 1) at that bounce, whatever the
+/// timer's start rule. It is read at the bounce only, not on later ticks.
+/// A firebomb (minimum 100, a world-units-a-second speed no throw reaches)
+/// therefore detonates on its first hit. The code's other branch (a speed
+/// under 0.3, `0x820009b4` is 0.09 squared) starts the timer by the rule
+/// (1: flag 4, 2: flag `0x10`, 3: flag `0x800`) or detonates when the
+/// timer's upper bound is 0. The XEX skips the test for one value of an
+/// unnamed local (`r25` equal to 3); it is not carried (**S**).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Timers {
     pub starts: u16,
@@ -201,13 +213,14 @@ impl Timers {
     /// Whether the projectile has timer rules beyond Halo 2's immediate
     /// timer (and so keeps state).
     pub fn relevant(&self) -> bool {
-        self.starts != 0 || self.max_if_attached
+        self.starts != 0 || self.max_if_attached || self.minimum_velocity > 0.0
     }
 
     /// One tick of the age timer, over the projectile's state `st` at
-    /// `speed`: not started yet holds it; an attached spike past the
-    /// timer's upper bound, or a bounced projectile slower than
-    /// `minimum_velocity`, runs it out. Counts the tick in `st`.
+    /// `speed`: a hit's bounce that left it slower than `minimum_velocity`
+    /// (read once, the tick after the hit), or an attached spike past the
+    /// timer's upper bound, runs it out; not started yet holds it. Counts
+    /// the tick in `st`.
     pub fn fuse(&self, st: &mut ProjectileState, speed: f32, time: f32) -> Fuse {
         if st.attached {
             st.attached_ticks += 1;
@@ -220,6 +233,10 @@ impl Timers {
         if self.max_if_attached && st.attached && self.timer_max > 0.0 && st.attached_ticks as f32 * time >= self.timer_max {
             return Fuse::Now;
         }
+        let fresh = std::mem::take(&mut st.fresh);
+        if fresh && self.minimum_velocity > 0.0 && speed < self.minimum_velocity {
+            return Fuse::Now;
+        }
         let started = match self.starts {
             1 | 3 => st.bounced,
             2 => st.attached || st.rest_ticks >= REST_TICKS,
@@ -227,9 +244,6 @@ impl Timers {
         };
         if !started {
             return Fuse::Hold;
-        }
-        if matches!(self.starts, 1 | 3) && self.minimum_velocity > 0.0 && speed < self.minimum_velocity {
-            return Fuse::Now;
         }
         Fuse::Run
     }
@@ -332,6 +346,7 @@ impl ProjectileStep for Halo3Projectile {
         let anchor = contact.object.and_then(|o| host.object_frame(o).map(|f| (o, local_in(&f, contact.position))));
         with_state(host, contact.handle, 0.0, |st| {
             st.bounced = true;
+            st.fresh = true;
             if sticks && !st.attached {
                 st.attached = true;
                 st.attached_ticks = 0;

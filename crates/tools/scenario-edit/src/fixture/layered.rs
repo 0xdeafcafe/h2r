@@ -44,6 +44,7 @@ fn opaque_floor() -> [(gfx::state::RenderStateType, u32); 3] {
 }
 
 /// A floor with a single green pass in the given layer, using the supplied render states.
+#[cfg(test)]
 pub(crate) fn fixture_with_floor_pass(layer: u8, render_states: &[(gfx::state::RenderStateType, u32)]) -> Vec<u8> {
     layered_bsp(layer, render_states, false)
 }

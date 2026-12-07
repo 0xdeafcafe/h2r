@@ -21,6 +21,9 @@ pub const RETAIL: u32 = 0x300;
 /// `h3_behaviours` (`+0x304`) bits.
 pub const VTOL: u32 = 1 << 0;
 pub const CHOPPER: u32 = 1 << 1;
+/// A ground vehicle on Halo 2's jeep type, which has no boost of its own
+/// (the Mongoose): the boost raises its forward speed ([`jeep_boost`]).
+pub const BOOST: u32 = 1 << 3;
 
 /// The `1e-4` Halo 3's maths treats as zero (`0x8202490c`).
 const EPSILON: f32 = 1.0e-4;
@@ -38,9 +41,6 @@ pub struct Extension {
     /// `+0x350`, `+0x354`.
     pub drag: f32,
     pub constant_deceleration: f32,
-    /// `+0x348`, `+0x34c`: the Hornet's turn acceleration limit and gain.
-    pub turn_acceleration_limit: f32,
-    pub turn_gain: f32,
     /// `+0x358`.
     pub rotor_damping: f32,
     /// `+0x35c`, `+0x360`, `+0x364`: the self-righting.
@@ -64,6 +64,10 @@ pub struct Extension {
     pub wheel_acceleration: f32,
     pub gyroscopic_damping: f32,
     pub boost_push: f32,
+    /// Retail `+0x1d0` (`boost_peak`, Halo 2's speed multiplier at the boost's
+    /// peak) and `+0x1f4` (`maximum_forward_speed`).
+    pub boost_peak: f32,
+    pub maximum_forward_speed: f32,
     /// Retail `+0x20c`, `+0x264`.
     pub wheel_circumference: f32,
     pub engine_maximum_angular_velocity: f32,
@@ -85,8 +89,6 @@ impl Extension {
             up_acceleration: [f(0x340), f(0x344)],
             drag: f(0x350),
             constant_deceleration: f(0x354),
-            turn_acceleration_limit: f(0x348),
-            turn_gain: f(0x34c),
             rotor_damping: f(0x358),
             righting_exponent: f(0x35c),
             righting_scale: f(0x360),
@@ -104,6 +106,8 @@ impl Extension {
             wheel_acceleration: f(0x394),
             gyroscopic_damping: f(0x398),
             boost_push: f(0x39c),
+            boost_peak: f(0x1d0),
+            maximum_forward_speed: f(0x1f4),
             wheel_circumference: f(0x20c),
             engine_maximum_angular_velocity: f(0x264),
         })
@@ -202,6 +206,22 @@ pub fn boost_push(forward: [f32; 3], push: f32, fraction: f32, dt: f32) -> [f32;
     scaled(forward, push * fraction * dt)
 }
 
+/// Halo 2's boost on a type that runs none (the jeep's): its speed limit is
+/// `maximum_forward_speed * (fraction * (boost_peak - 1) + 1)` (the scale
+/// `f2360` and `f3010` apply to theirs). The forward speed `vf` is brought
+/// toward that limit along `forward` at `maximum_forward_speed * (boost_peak
+/// - 1) * fraction` a second (S: the rate; Halo 2's types reach it through
+/// their own acceleration limits). Nothing while reversing, at the limit or
+/// past it, or with a peak of 1 or less.
+pub fn jeep_boost(forward: [f32; 3], vf: f32, maximum: f32, peak: f32, fraction: f32, dt: f32) -> [f32; 3] {
+    if maximum <= EPSILON || peak <= 1.0 || vf < 0.0 || fraction <= 0.0 {
+        return [0.0; 3];
+    }
+    let extra = maximum * (peak - 1.0) * fraction;
+    let dv = (maximum + extra - vf).min(extra * dt).max(0.0);
+    scaled(forward, dv)
+}
+
 /// `0x82378af8`: what the roll rate keeps under the gyroscope: `1 -
 /// |engine| * dt / maximum * damping`, within 0..1.
 pub fn gyroscopic_scale(engine: f32, maximum: f32, damping: f32, dt: f32) -> f32 {
@@ -209,15 +229,6 @@ pub fn gyroscopic_scale(engine: f32, maximum: f32, damping: f32, dt: f32) -> f32
         return 1.0;
     }
     (1.0 - engine.abs() * (dt / maximum) * damping).clamp(0.0, 1.0)
-}
-
-/// The Hornet's yaw (`0x82376a28`, close enough): the driver's yaw error
-/// `err` (positive turning left) wants a turn rate of `gain * err`; the
-/// angular velocity about up, `rate`, moves toward it by at most `limit` a
-/// second squared over `dt`. Returns the change of that rate.
-pub fn hornet_yaw(err: f32, rate: f32, gain: f32, limit: f32, dt: f32) -> f32 {
-    let wanted = gain * err;
-    (wanted - rate).clamp(-limit * dt, limit * dt)
 }
 
 /// The Chopper's lean (`0x82577f38`'s target, close enough), a sine of the
@@ -261,20 +272,49 @@ pub fn bank_slip(lean: f32, speed: f32, fraction: f32) -> f32 {
 /// type's own lift leaves of it past gravity is a change of the vertical
 /// speed. At rest on its target the thrust is gravity's and the change nil.
 pub fn hover(vz: f32, rise: Rise, ext: &Extension, dt: f32) -> f32 {
+    hover_from(vz, rise, ext, dt, None).0
+}
+
+/// [`hover`] with the rise target kept from the tick before (`prev`, `None`
+/// for none: the body's height). Returns the vertical speed change and the
+/// target to keep. A released stick keeps the target within `lag[0]` of the
+/// height, so the Hornet settles on the height it was climbing to or
+/// sinking toward rather than braking where it is.
+pub fn hover_from(vz: f32, rise: Rise, ext: &Extension, dt: f32, prev: Option<f32>) -> (f32, f32) {
+    let held = prev.unwrap_or(rise.height);
     if dt <= EPSILON * 0.01 || ext.up_acceleration[1] <= 0.0 {
-        return 0.0;
+        return (0.0, rise.height);
     }
-    let target = rise_target(rise.height, rise.height, rise.input, ext.rise_target_lag);
+    let target = rise_target(held, rise.height, rise.input, ext.rise_target_lag);
     let thrust = up_acceleration(vz, rise.gravity, ext.up_acceleration[0], ext.up_acceleration[1], target - rise.height, dt);
-    (thrust + rise.gravity) * dt
+    ((thrust + rise.gravity) * dt, target)
+}
+
+/// The Hornets' rise targets (vehicle state `+8`), by object datum. They
+/// live here, not in the world: a save or a rollback drops a target and the
+/// body's height replaces it.
+static RISE_TARGETS: std::sync::Mutex<Option<std::collections::HashMap<u32, f32>>> = std::sync::Mutex::new(None);
+
+/// [`hover_from`] with the target kept for `object` (0: none kept).
+fn hover_kept(vz: f32, rise: Rise, ext: &Extension, dt: f32, object: u32) -> f32 {
+    if object == 0 {
+        return hover(vz, rise, ext, dt);
+    }
+    let mut guard = RISE_TARGETS.lock().unwrap_or_else(|e| e.into_inner());
+    let all = guard.get_or_insert_with(Default::default);
+    if all.len() > 512 {
+        all.clear();
+    }
+    let (dv, target) = hover_from(vz, rise, ext, dt, all.get(&object).copied());
+    all.insert(object, target);
+    dv
 }
 
 /// The behaviours the native update applies after the type physics:
 /// for a vtol the self-righting and the rotor damping, for a chopper the
 /// boost push and the gyroscope (the engine's speed taken from the
 /// forward speed over the wheel). A vtol with a [`Rise`] also holds and
-/// reaches its rise target ([`hover`]). With an [`Aim`] a vtol turns its
-/// yaw toward it ([`hornet_yaw`]) and a chopper turns by magic turning
+/// reaches its rise target ([`hover`]). With an [`Aim`] a chopper turns by magic turning
 /// ([`magic_turning`]) and banks ([`bank_target`]). A chopper's lean also
 /// costs its leaning side friction ([`bank_slip`]). The Hornet's drag is not
 /// run: the converter writes it as type 3's speed limits (the terminal
@@ -286,13 +326,17 @@ pub fn step(ext: &Extension, m: Motion, t: Tick) -> Motion {
         let a = righting(m.up, t.power, ext.righting_exponent, ext.righting_scale, ext.righting_k);
         out.angular = plus(out.angular, scaled(a, t.dt));
         if let Some(rise) = t.rise {
-            out.linear[2] += hover(m.linear[2], rise, ext, t.dt);
+            out.linear[2] += hover_kept(m.linear[2], rise, ext, t.dt, t.object);
         }
         out.angular = rotor_damping(out.angular, ext.rotor_damping, t.power, t.dt);
-        if let Some(aim) = t.aim {
-            let rate = dot(out.angular, m.up);
-            let d = hornet_yaw(aim.yaw_error, rate, ext.turn_gain, ext.turn_acceleration_limit, t.dt);
-            out.angular = plus(out.angular, scaled(m.up, d * t.power));
+    }
+    if ext.behaviours & BOOST != 0 {
+        if let Some(fraction) = t.boost {
+            let vf = dot(m.linear, m.forward);
+            out.linear = plus(
+                out.linear,
+                jeep_boost(m.forward, vf, ext.maximum_forward_speed, ext.boost_peak, fraction, t.dt),
+            );
         }
     }
     if ext.behaviours & CHOPPER != 0 {

@@ -192,18 +192,37 @@ taken in order, before the group after hands its own over. The tracer's
 batches take turns (`Tracer::trace` holds its turn), and each wait is for
 its own submission.
 
-`bsp::Phases` times each step and `h2 lighting lightmaps` prints them
-after each BSP (`phases, memory <profile>: setup …, raster …, receivers … [(cached)],
-sun …, paths …, cpu paths …, denoise …, placed …, shade …, finish …, waited …,
-settle …; N groups`; `paths` includes the sums and the denoiser on the
-device, `denoise` is the CPU's for pages whose paths ran there, `placed`
-is the placed lights' direct light at the texels, `placed::apply`). In a
-group's last steps the shade runs a page at a time on a thread of its own
+In a group's last steps the shade runs a page at a time on a thread of
+its own (its per-texel passes fan out over every core, `shade::workers`)
 while the pages' denoise, placed lights, fill, sun layers and finish run
-on every core (`bsp::Finishing::run`); those steps are summed over
-threads. Above `low` the group's last steps run beside the next group, so
-the steps sum past the bake's seconds and `waited` is what the next group
-stood waiting for them, and what the bake waited for the last group's.
+beside it on `bsp::finish_workers` threads:
+
+| The group | Finish threads | Why |
+|---|---|---|
+| beside the next group's steps (above `low`, every group but the last) | 1 | the bake's own thread rasterises, resolves receivers and submits the paths, and the shade already takes every core; more finish workers oversubscribe the cores and slow every step |
+| the last group, or any group under `low` | every core | nothing runs beside it |
+
+`bsp::Phases` times each step and `h2 lighting lightmaps` prints them
+after each BSP:
+
+```text
+phases, memory <profile>: setup …, raster …, receivers … [(cached)] (edges …, resolve …, cache …), sun …,
+  paths … (prep …, submit …, wait …, read …), cpu paths …, denoise …, placed …, shade …,
+  finish … (sun layers …, seams …, setup …, fill …, stitch …, mips …),
+  steps … wall (last group …), waited …, settle …; N groups
+```
+
+| Phase | Time of | Thread |
+|---|---|---|
+| setup, raster, sun | as named | the bake's |
+| receivers | `edges` (`edge_receivers`), `resolve` (a group's footprints traced, `resolve_traced`), `cache` (the receivers' cache's key, reads and writes) | the bake's |
+| paths | `prep` (the texels' path inputs and the sums' buffers), `submit` (passes encoded and submitted), `wait` (for the pass `DEVICE_AHEAD` back), `read` (the passes still ahead, the sums made into layers and filtered, read back); `gpu_paths::PathTimes` | the bake's |
+| cpu paths, denoise, placed, finish | each page's, summed: `denoise` is the CPU's for pages whose paths ran there, `placed` the placed lights' direct light (`placed::apply`), `finish` the sun layers, the seams found (`receivers::seams`) and `finish::Times` | the finish threads |
+| shade | each page's, summed | the shade's |
+| steps | every group's last steps, wall time; `last group` the last one's, which nothing overlaps | |
+| waited | the next group standing for the group before's last steps | the bake's |
+
+The summed steps can pass the bake's seconds; `steps` is their wall time.
 
 | BSP | `low` | `balanced` | `high` |
 |---|---|---|---|
@@ -213,10 +232,13 @@ stood waiting for them, and what the bake waited for the last group's.
 
 ## Not verified
 
-- The sums and the denoiser on the device: neither shader has run; the
-  times above scale the lab's phases for Coagulation BSP 0 at Standard
-  (6.5 s: receivers 1.31, paths 3.11, finish 0.79, waited 0.80) by the
-  passes and by what no longer crosses to the CPU; none is measured.
+- The times above: they scale the lab's phases for Coagulation BSP 0 at
+  Standard before the sums moved to the device (6.5 s: receivers 1.31,
+  paths 3.11, finish 0.79, waited 0.80) by the passes and by what no
+  longer crosses to the CPU. The one lab bake since, with the finish on
+  every core beside the next group, took 14 s outside its transport
+  ([notes/2026-12-07-bake-speed-regression.md](../notes/2026-12-07-bake-speed-regression.md));
+  the finish threads above are not yet measured.
 
 - The time per BSP at each tier and profile on the M1 Max, the split
   `bsp::Phases` prints, and the peak footprint per profile (the

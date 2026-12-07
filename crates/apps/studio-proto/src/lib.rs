@@ -376,6 +376,7 @@ pub mod method {
     pub const SCENARIO_DELETE: &str = "scenario.delete";
     pub const SCENARIO_DUPLICATE: &str = "scenario.duplicate";
     pub const SCENARIO_SELECT: &str = "scenario.select";
+    pub const SCENARIO_GROUP: &str = "scenario.group";
     pub const VOLUME_LIST: &str = "volume.list";
     pub const VOLUME_SELECT: &str = "volume.select";
     pub const VOLUME_SET: &str = "volume.set";
@@ -536,6 +537,7 @@ pub mod method {
     pub const TOOL_OPTIONS: &str = "tool.options";
     pub const TOOL_NUDGE: &str = "tool.nudge";
     pub const TOOL_DROP: &str = "tool.drop";
+    pub const TOOL_FACE: &str = "tool.face";
     pub const TOOL_PLACE: &str = "tool.place";
     pub const TOOL_READOUT: &str = "tool.readout";
 

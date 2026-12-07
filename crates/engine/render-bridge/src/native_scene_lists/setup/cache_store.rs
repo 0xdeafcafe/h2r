@@ -183,7 +183,7 @@ mod tests {
                 extra_resident: Some(false),
                 pass: Some(frame_scene::LightPass::Refreshed),
                 light: None,
-                rounds: None,
+                functions: Default::default(),
             }],
         );
         let mut records = Records::new(&published);

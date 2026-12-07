@@ -123,11 +123,11 @@ impl ObjectRecord {
     /// run, its age byte (`+351`) times the tick's seconds. An unordered
     /// compare is false.
     pub fn vehicle_ramp_held(&self, tick_seconds: f32, short: f32, long: f32) -> bool {
-        let kind = self.part_field(VehiclePart::RAMP_KIND);
+        let kind = self.part_field(VehiclePart::TRICK_MODE);
         if kind == 0 {
             return false;
         }
-        let ran = f32::from(self.part_field(VehiclePart::RAMP_AGE)) * tick_seconds;
+        let ran = f32::from(self.part_field(VehiclePart::TRICK_TICKS)) * tick_seconds;
         let limit = match kind {
             1 | 2 => short,
             3 => long,
@@ -441,17 +441,17 @@ mod tests {
     fn the_ramp_is_held_while_its_limit_is_above_the_time_it_ran() {
         let mut r = unit(1);
         assert!(!r.vehicle_ramp_held(0.5, 10.0, 20.0), "kind 0 is no ramp");
-        r.set_part_field(VehiclePart::RAMP_AGE, 4);
+        r.set_part_field(VehiclePart::TRICK_TICKS, 4);
         // The short limit (3 s) is above the 2 s the ramp ran; the long one
         // (1 s) is not.
         for (kind, held) in [(1u8, true), (2, true), (3, false), (4, false)] {
-            r.set_part_field(VehiclePart::RAMP_KIND, kind);
+            r.set_part_field(VehiclePart::TRICK_MODE, kind);
             assert_eq!(r.vehicle_ramp_held(0.5, 3.0, 1.0), held, "kind {kind}");
         }
         // 4 ticks of 0.5 s ran for 2 s: a limit of 2 no longer holds it.
-        r.set_part_field(VehiclePart::RAMP_KIND, 1);
+        r.set_part_field(VehiclePart::TRICK_MODE, 1);
         assert!(!r.vehicle_ramp_held(0.5, 2.0, 9.0));
-        r.set_part_field(VehiclePart::RAMP_KIND, 3);
+        r.set_part_field(VehiclePart::TRICK_MODE, 3);
         assert!(r.vehicle_ramp_held(0.5, 0.0, 2.5));
         assert!(!r.vehicle_ramp_held(f32::NAN, 9.0, 9.0), "an unordered compare is false");
     }

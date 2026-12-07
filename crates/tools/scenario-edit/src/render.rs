@@ -31,6 +31,26 @@ pub const COLOR_FORMAT: wgpu::TextureFormat = Shading::Linear.target_format();
 /// the view the native passes draw through ([`Shading::Gamma`]).
 pub const UI_FORMAT: wgpu::TextureFormat = Shading::Gamma.target_format();
 
+/// The anisotropy clamp of the viewport's world samplers: the most wgpu
+/// takes, so a floor seen at a grazing angle keeps its detail.
+pub const SCENE_ANISOTROPY: u16 = 16;
+
+/// The viewport's world sampler: linear magnification, minification and
+/// mips (wgpu needs all three linear for anisotropy), `address` on both
+/// axes, [`SCENE_ANISOTROPY`].
+pub fn scene_sampler(label: &str, address: wgpu::AddressMode) -> wgpu::SamplerDescriptor<'_> {
+    wgpu::SamplerDescriptor {
+        label: Some(label),
+        address_mode_u: address,
+        address_mode_v: address,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        mipmap_filter: wgpu::MipmapFilterMode::Linear,
+        anisotropy_clamp: SCENE_ANISOTROPY,
+        ..Default::default()
+    }
+}
+
 /// A linear channel value as its sRGB encoding (for colours written
 /// through the plain view, [`Shading::Gamma`]).
 pub fn encode_srgb(c: f64) -> f64 {
@@ -961,6 +981,12 @@ pub struct Viewport {
     screen_fog: native_render::fog_screen::ScreenFogGpu,
     screen_fog_pool: gfx::ring::UploadPool,
     screen_fog_drawn: Option<String>,
+    /// The hills' retail strips' pass with the open map's hill look
+    /// ([`Self::set_hill_look`]); none draws no strips, and the hills keep
+    /// their plain look.
+    hill: Option<native_render::markers_hill::HillPass>,
+    /// The clock the strips scroll and animate by.
+    hill_clock: timeline::host_clock::Instant,
 }
 
 impl Viewport {
@@ -1298,28 +1324,11 @@ impl Viewport {
         let additive = scene_pipeline("fs_additive", colour(F::One, F::One), false);
         let multiply = scene_pipeline("fs_multiply", colour(F::Dst, F::Zero), false);
         let double = scene_pipeline("fs_double", colour(F::Dst, F::Src), false);
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("scenario viewport"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
-            ..Default::default()
-        });
+        let sampler = device.create_sampler(&scene_sampler("scenario viewport", wgpu::AddressMode::Repeat));
         // The sky's horizon gradients are drawn clamped (their template
         // says so): repeated, their solid edge covers the whole dome.
-        let clamp_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("scenario viewport clamped"),
-            address_mode_u: wgpu::AddressMode::ClampToEdge,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            anisotropy_clamp: 8,
-            ..Default::default()
-        });
+        let clamp_sampler =
+            device.create_sampler(&scene_sampler("scenario viewport clamped", wgpu::AddressMode::ClampToEdge));
 
         let uniforms = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -1401,6 +1410,8 @@ impl Viewport {
             screen_fog: Default::default(),
             screen_fog_pool: Default::default(),
             screen_fog_drawn: None,
+            hill: None,
+            hill_clock: timeline::host_clock::Instant::now(),
         }
     }
 
@@ -2064,9 +2075,24 @@ impl Viewport {
             }
         }
         let grid = self.construction_grid.as_ref().filter(|_| self.layers.construction_grid);
+        // The hills' retail strips, by the native depth rule the overlays
+        // write (`lens.z` 1 / far).
+        let hill = self.hill.as_ref().and_then(|pass| {
+            let frame = native_render::markers_hill::HillFrame {
+                matrix: camera.view_proj(aspect),
+                depth: native_render::markers_hill::HillDepth::Reciprocal {
+                    far: camera.near_far().1,
+                    scale: 16_777_215.0,
+                },
+                time: Some(self.hill_clock.elapsed().as_secs_f64()),
+                srgb: true,
+            };
+            pass.prepare(device, &frame, self.gameplay.hill())
+        });
         let has_overlays = grid.is_some()
             || self.overlays.keys().any(|&id| self.layers.visible(id))
-            || self.gameplay.drawable();
+            || self.gameplay.drawable()
+            || hill.is_some();
         self.gameplay.prepare(queue, target.size);
         let native_world = self.layers.visible(LayerId::Structure) && !self.native.is_empty();
         let objects_native = self.layers.visible(LayerId::Objects)
@@ -2263,6 +2289,12 @@ impl Viewport {
             }
             self.draw_overlays(&mut pass);
             self.gameplay.draw(&mut pass, &self.overlay_faces, self.layers.xray);
+            // Last: the strip binds its own group 0, which the gameplay
+            // draws take from the overlays; it is additive and writes no
+            // depth, so the order changes nothing else.
+            if let Some(hill) = &hill {
+                hill.draw(&mut pass);
+            }
         }
         if let Some(edge_antialiasing) = &mut self.edge_antialiasing {
             edge_antialiasing.apply_to(device, &mut enc, &target.color, &target.ui_view);
@@ -2440,6 +2472,25 @@ mod depth_tests {
         for shader in [super::SHADER, super::SCENE_SHADER] {
             assert!(shader.contains(&d24), "{d24}");
             assert!(shader.contains("floor((1.0 / clip.w) * (D24 * u.lens.z)) / D24"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod sampler_tests {
+    use super::*;
+
+    /// The world samplers are anisotropic, with the linear filters wgpu
+    /// requires for it, repeating or clamped as asked.
+    #[test]
+    fn the_scene_sampler_is_anisotropic_and_linear() {
+        for mode in [wgpu::AddressMode::Repeat, wgpu::AddressMode::ClampToEdge] {
+            let d = scene_sampler("t", mode);
+            assert_eq!(d.anisotropy_clamp, 16);
+            assert_eq!(d.mag_filter, wgpu::FilterMode::Linear);
+            assert_eq!(d.min_filter, wgpu::FilterMode::Linear);
+            assert_eq!(d.mipmap_filter, wgpu::MipmapFilterMode::Linear);
+            assert_eq!((d.address_mode_u, d.address_mode_v), (mode, mode));
         }
     }
 }

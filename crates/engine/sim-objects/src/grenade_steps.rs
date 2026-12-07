@@ -567,6 +567,7 @@ mod tests {
     }
 
     #[test]
+    #[should_panic(expected = "grenades: thrower")]
     fn an_unported_step_leaves_the_throw_to_halo_2() {
         let step = Thrower { refuse: None, projectile: 1, unported: true };
         assert_eq!(begin_with(Some(&step), true, false), Begin::Halo2);

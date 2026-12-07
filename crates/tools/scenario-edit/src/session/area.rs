@@ -88,8 +88,9 @@ impl Session {
     }
 
     /// Converts the retail hill that corner `index` belongs to into one
-    /// flag with an area (`Area::of_corners`), as one undo step: the first
-    /// corner takes the hull's centre and the area, and the other corners
+    /// flag with an area (`Area::of_hill`, the ring Studio draws), as one
+    /// undo step: the first corner takes the ring's centre and the area,
+    /// and the other corners
     /// are removed. Returns the converted flag's index after the removals,
     /// or why not (the hull's area is refused, or the flags may not be
     /// removed).
@@ -111,7 +112,7 @@ impl Session {
             })
             .collect::<Option<_>>()
             .ok_or(Error::Invalid("a corner has no place"))?;
-        let (centre, area) = Area::of_corners(&places)
+        let (centre, area) = Area::of_hill(&places)
             .ok_or_else(|| Error::Declined("the corners make no polygon".into()))?;
         area.validate().map_err(|e| Error::Declined(e.to_string()))?;
         let flags = BlockKind::NetgameFlags;

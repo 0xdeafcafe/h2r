@@ -185,14 +185,14 @@ const OBJECT_NEW: u32 = 0x000b_7b40;
 const UNIT_ADD_WEAPON: u32 = 0x000c_d0c0;
 const PLACEMENT_SIZE: u32 = 0xc4;
 const ADD_REPLACE: u32 = 2;
-/// The local users' input records (`0x1b0` a user).
-const LOCAL_USERS: u32 = 0x0051_e9c0;
 const STATE_APPLY: u32 = 0x000e_6900;
 const OBJECT_POSITION: u32 = 0x000b_9dd0;
 const MARKER_MATRIX: u32 = 0x000b_8d30;
 /// The players' datum array (`16bae0`'s `esi`).
 const PLAYER_ARRAY: u32 = 0x004e_8c24;
 const STATE_SET: u32 = 0x000e_68c0;
+/// `e68c0`'s action that takes a unit out of its vehicle.
+const EXIT_VEHICLE: u32 = 0x1e;
 const VIEW_TEST: u32 = 0x0013_8880;
 const SEAT_FACING: u32 = 0x000d_0080;
 const VECTOR_A4: u32 = 0x0046_87a4;
@@ -573,22 +573,6 @@ impl UnitHost for UnitCalls {
     fn campaign(&self) -> bool {
         self.game_mode() == 1
     }
-    fn action_held(&self, unit: Datum) -> bool {
-        // The local user's current input entry (`0x51e9c0`, `0x1b0` a user,
-        // the entry at `+0x88`): byte `+0x1c` bit 3 is the action button
-        // (`sim_players::system::Entry::action_active`).
-        let player = self.table.at_slot_of(unit.raw()).map_or(Datum::NONE, |(_, r)| r.unit_field(UnitPart::PLAYER));
-        if player.is_none() {
-            return false;
-        }
-        let at = self.array_data(PLAYERS).wrapping_add((player.raw() & 0xffff).wrapping_mul(0x21c));
-        let user = self.u16_at(at.wrapping_add(0x28)) as i16;
-        if user < 0 {
-            return false;
-        }
-        let entry = LOCAL_USERS.wrapping_add((user as u32).wrapping_mul(0x1b0)).wrapping_add(0x88);
-        self.u8_at(entry.wrapping_add(0x1c)) & 8 != 0
-    }
     fn tag_path(&self, def: Datum) -> Option<String> {
         crate::tag_names::path_of(def.raw())
     }
@@ -604,6 +588,9 @@ impl UnitHost for UnitCalls {
             loaded: r.weapon_at::<u16>(0x100),
             reserve: r.weapon_at::<u16>(0xfe),
         })
+    }
+    async fn exit_request(&mut self, unit: Datum) {
+        self.callout("unit exit request e68c0", GuestCall::new(STATE_SET).ecx(EXIT_VEHICLE).args([unit.raw()])).await;
     }
     async fn detach_apply(&mut self, unit: Datum, vehicle: Datum, detach: &sim_objects::detach_rules::Detach) {
         // The same calls `sim.give` and `world.object.delete` make
