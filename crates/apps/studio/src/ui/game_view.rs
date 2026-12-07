@@ -535,7 +535,9 @@ pub(crate) fn editable(captured: bool, posed: bool) -> bool {
 }
 
 /// Editing in the picture, drawn from the pose Studio last sent: the
-/// gizmo over the selection, and the tools' presses. In Player there is
+/// placements' captions (hidden behind the level), the gizmo and the
+/// selection's bracket and label over the selection, and the tools'
+/// presses. In Player there is
 /// no pose to draw from, so the picture is only shown, bar an armed Forge
 /// palette item, whose ray comes from the game's camera sample for the
 /// displayed frame (`tick`).
@@ -567,7 +569,9 @@ fn edit(
     };
     let aspect = size[0] / size[1].max(1.0);
     let camera = pose.camera(aspect);
+    let captions = viewport.picture_labels(ui, app, &camera, origin, size);
     let (over, using) = viewport.picture_gizmo(ui, app, &camera, origin, size);
+    viewport.picture_selection(ui, app, &camera, origin, size, &captions);
     // Edit mode's wire and selection, over the game's picture.
     viewport.mesh_overlay(ui, app, GizmoSurface::Picture, &camera, origin, size);
     let io = ui.io();
