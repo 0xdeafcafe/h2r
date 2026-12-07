@@ -39,7 +39,7 @@ picture's record, whether the newest pose answer was accepted
 
 The panel and the rumble are read only from the answer to an immersive sample
 (`answer_apply`, `view.h`): the game puts `x-h2-panel` and `x-h2-rumble` on
-those answers alone, so the answer to a bare eyes-ack POST between two samples
+those answers alone, so the answer to a POST with no sample between two samples
 leaves them as they were. A refused answer clears them. The laser's ray against
 the panel is `xm_panel_ray` (`xrmath.c`), tested on the fixture the game's
 `Panel::hit` is tested on.

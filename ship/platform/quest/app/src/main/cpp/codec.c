@@ -1,14 +1,16 @@
 // The stream's decoder: MediaCodec straight into a GL texture.
 //
-// The server's Annex-B access units go in as-is. The first AU the
-// server sends is the pinned key frame, whose SPS/PPS (everything ahead
-// of the IDR slice) become csd-0 - Annex-B is what Android expects for
-// video/hevc. The decoder is configured into a Surface wrapped around a
+// The eye wire's frames go in as they arrive (stream.c): a FRAME header
+// takes a decoder input buffer and each SLICE is read straight into it,
+// so a unit is copied once, off the socket. The first frame is a key one;
+// its VPS/SPS/PPS (everything ahead of the IDR slice) become csd-0 -
+// Annex-B is what Android expects for video/hevc. The decoder is configured into a Surface wrapped around a
 // SurfaceTexture the GL thread owns; each rendered frame the GL thread
 // drains the codec's output (surface mode still needs the dequeue /
 // release-with-render dance) and pulls the newest image with
 // updateTexImage. Every MediaCodec complaint lands in logcat.
 #include "h2quest.h"
+#include "eye_wire.h"
 #include "texture_stats.h"
 
 #include <android/native_window.h>
@@ -29,14 +31,17 @@ static jobject g_surface; // android.view.Surface around it (global ref)
 static JNIEnv *g_jni;   // the thread that ran codec_start (GL thread)
 static jmethodID g_update, g_matrix, g_timestamp;
 
-/// The records of the access units in flight, keyed by the PTS each
-/// went in with. The picture a SurfaceTexture latches carries that PTS
-/// (as nanoseconds), so the record of what was drawn is found by
-/// timestamp, not by counting frames.
+/// The wire frames in flight, keyed by the PTS each went in with (its
+/// wire seq a frame interval apart). The picture a SurfaceTexture latches
+/// carries that PTS (as nanoseconds), so the record of what was drawn is
+/// found by timestamp, not by counting frames.
 #define RECORDS 64
 static struct {
     uint64_t pts_us;
     bool used;
+    uint64_t seq;
+    bool stamped; // the frame carried a render record
+    bool reported; // its DONE went out
     struct render_record rec;
     // CLOCK_MONOTONIC ns at each stage: the unit complete off the socket,
     // queued into the decoder, its picture out of the decoder (seen by
@@ -61,7 +66,7 @@ static uint64_t g_hud_applied; // the last frame id applied
 static bool g_hud_have_applied;
 static bool g_hud_shown; // the latched picture has a HUD
 static bool g_have_latched;
-/// The immersive stream's clock: one frame at 72 fps per frame id.
+/// The decoder's input clock: one frame at 72 fps per wire seq.
 #define FRAME_US 13889
 
 static uint64_t now_ns(void) {
@@ -138,14 +143,7 @@ static void stage_report(uint64_t now) {
 }
 
 static bool g_started;      // configured and running
-static uint64_t g_pts_us;   // the input clock
 static unsigned g_width, g_height;
-
-/// One Annex-B access unit's bytes.
-struct au {
-    const uint8_t *p;
-    size_t n;
-};
 
 // The two eyes side by side at the tuning's largest `stream.eye_cap`
 // (3276x3600 an eye at VR Resolution 100, 125 percent at most; the
@@ -200,8 +198,8 @@ bool codec_take_reconnect(void) {
 }
 
 /// A Main10 stream this decoder cannot run: say so once and have the
-/// server stream 8-bit Main (`/eyes?...&ten=0`, which the game honours
-/// until the next client).
+/// game stream 8-bit Main (the next eye wire HELLO leaves out
+/// `WIRE_APP_CAP_MAIN10`, which the game honours until the next client).
 static void main10_unusable(const char *why) {
     if (!g_eight_bit)
         LOGE("codec: HEVC Main10 cannot be decoded here (%s); asking the game for 8-bit", why);
@@ -337,80 +335,148 @@ static int configure(const uint8_t *csd, size_t csd_len, int profile) {
     return 0;
 }
 
-void codec_feed(uint8_t *au, size_t len) {
-    uint64_t t_recv = now_ns();
-    g_stage.rx++;
-
-    // The unit's render record, when the immersive stream stamped one:
-    // the PTS follows its frame id, and the record waits for the
-    // picture that decodes from it. Its HUD SEI is kept for the picture
-    // and cut out of what the decoder gets.
+/// The frame being read off the socket (the reader thread's alone): where
+/// its slices go and what becomes of it.
+static struct {
+    bool active;
+    uint64_t seq;
+    uint16_t flags;
+    uint32_t bytes;
+    bool stamped;
     struct render_record rec;
-    bool stamped = record_parse(au, len, &rec);
-    if (stamped && (rec.flags & RECORD_FLAG_HUD)) {
-        size_t n = 0;
-        uint8_t *payload = record_hud_payload(au, len, &n);
-        if (payload) {
-            unsigned s = (unsigned)(rec.frame_id % RECORDS);
-            pthread_mutex_lock(&g_hud_lock);
-            free(g_hud_pending[s].data);
-            g_hud_pending[s].data = payload;
-            g_hud_pending[s].len = n;
-            g_hud_pending[s].frame_id = rec.frame_id;
-            pthread_mutex_unlock(&g_hud_lock);
-            len = record_strip_hud(au, len);
-        }
-    }
-    // A key unit whose SPS names another profile (the game switched
-    // `stream.ten_bit`, or fell back to 8-bit): the decoder is rebuilt
-    // for it, as a change of bit depth is not one it follows in place.
-    if (g_started) {
-        int p = sps_profile(au, len);
-        if (p && g_profile && p != g_profile) {
-            LOGI("codec: the stream's HEVC profile went from %d to %d; rebuilding the decoder", g_profile, p);
-            AMediaCodec_stop(g_codec);
-            AMediaCodec_delete(g_codec);
-            g_codec = NULL;
-            g_started = false;
-        }
-    }
-    if (!g_started) {
-        // The first unit must be a key one: its parameter sets configure
-        // the decoder and the rest of it is the first input buffer.
-        size_t idr = idr_offset(au, len);
-        if (idr == 0 || idr > 512) {
-            LOGW("first unit has no parameter sets ahead of its slice (%zu)", len);
-            return;
-        }
-        if (configure(au, idr, sps_profile(au, len)) != 0)
-            return;
-    }
+    uint64_t t_first;
+    // where the bytes go: a decoder input buffer, or (no decoder yet) a
+    // heap copy of the key unit that configures it
+    ssize_t idx;
+    uint8_t *buf;
+    uint8_t *heap;
+    // set when the frame is dropped, and why
+    bool drop;
+    enum wire_outcome why;
+} g_cur;
 
-    uint64_t pts_us = g_pts_us;
-    if (stamped)
-        pts_us = (rec.frame_id + 1) * FRAME_US;
+/// After a frame was lost, only a key or a refresh may follow it in
+/// (eye_wire.h, wire_decodable); the reader thread's.
+static bool g_lost;
+static uint64_t g_last_good;
 
-    ssize_t idx = AMediaCodec_dequeueInputBuffer(g_codec, 50);
-    if (idx < 0) {
-        g_stage.dropped++;
-        return; // the codec is behind: drop the frame, the live edge wins
+/// A frame the decoder never takes: its DONE, and (for a loss the game
+/// does not know of) a RECOVER so the encoder repairs the picture.
+static void drop_frame(enum wire_outcome why, bool recover, bool want_key) {
+    g_cur.drop = true;
+    g_cur.why = why;
+    if (recover) {
+        if (!g_lost)
+            stream_recover(g_last_good, want_key);
+        g_lost = true;
     }
+}
 
-    size_t cap = 0;
-    uint8_t *buf = AMediaCodec_getInputBuffer(g_codec, (size_t)idx, &cap);
-    if (!buf || cap < len) {
-        AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, 0, 0, 0);
-        LOGW("input buffer %zu < access unit %zu", cap, len);
+/// Keeps a HUD payload for the frame id it belongs to; the GL thread
+/// applies it when that picture (or a later one) is latched.
+static void hud_keep(uint64_t frame_id, uint8_t *payload, size_t n) {
+    unsigned s = (unsigned)(frame_id % RECORDS);
+    pthread_mutex_lock(&g_hud_lock);
+    free(g_hud_pending[s].data);
+    g_hud_pending[s].data = payload;
+    g_hud_pending[s].len = n;
+    g_hud_pending[s].frame_id = frame_id;
+    pthread_mutex_unlock(&g_hud_lock);
+}
+
+void codec_frame_begin(const struct wire_frame *f, const struct render_record *rec,
+                       uint64_t t_first_ns) {
+    if (g_cur.active)
+        codec_frame_abort();
+    memset(&g_cur, 0, sizeof g_cur);
+    g_cur.active = true;
+    g_cur.seq = f->seq;
+    g_cur.flags = f->flags;
+    g_cur.bytes = f->bytes;
+    g_cur.t_first = t_first_ns;
+    g_cur.idx = -1;
+    if (rec) {
+        g_cur.rec = *rec;
+        g_cur.stamped = true;
+    }
+    g_stage.rx++;
+    if (f->bytes == 0 || f->bytes > (8u << 20)) {
+        drop_frame(WIRE_ERROR, true, false);
         return;
     }
-    memcpy(buf, au, len);
-    media_status_t st =
-        AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, len,
-                                     pts_us, 0);
+    if (!wire_decodable(&g_lost, f->flags)) {
+        drop_frame(WIRE_SKIPPED, false, false);
+        return;
+    }
+    if (!g_started || (f->flags & WIRE_FRAME_KEY)) {
+        // A key unit is kept whole: with no decoder yet its parameter sets
+        // configure one, and with one running its SPS's profile is checked
+        // first (a change of bit depth rebuilds the decoder). Keys are rare:
+        // the first frame and recoveries.
+        if (!(f->flags & WIRE_FRAME_KEY)) {
+            drop_frame(WIRE_SKIPPED, false, false);
+            return;
+        }
+        g_cur.heap = malloc(f->bytes);
+        if (!g_cur.heap)
+            drop_frame(WIRE_ERROR, false, false);
+        return;
+    }
+    // The input buffer now, so the slices land in it as they arrive. A
+    // decoder with none free is behind: the live edge wins over this
+    // frame, and the encoder repairs the picture the deltas after it lack.
+    ssize_t idx = AMediaCodec_dequeueInputBuffer(g_codec, 2000);
+    if (idx < 0) {
+        g_stage.dropped++;
+        drop_frame(WIRE_BUSY, true, false);
+        return;
+    }
+    size_t cap = 0;
+    uint8_t *buf = AMediaCodec_getInputBuffer(g_codec, (size_t)idx, &cap);
+    if (!buf || cap < f->bytes) {
+        AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, 0, 0, 0);
+        LOGW("input buffer %zu < frame %u", cap, f->bytes);
+        drop_frame(WIRE_ERROR, true, false);
+        return;
+    }
+    g_cur.idx = idx;
+    g_cur.buf = buf;
+}
+
+uint8_t *codec_frame_at(uint32_t offset, size_t len) {
+    if (!g_cur.active || g_cur.drop)
+        return NULL;
+    if ((uint64_t)offset + len > g_cur.bytes) {
+        LOGW("frame %llu: a slice past its %u bytes", (unsigned long long)g_cur.seq, g_cur.bytes);
+        if (g_cur.idx >= 0) {
+            AMediaCodec_queueInputBuffer(g_codec, (size_t)g_cur.idx, 0, 0, 0, 0);
+            g_cur.idx = -1;
+        }
+        drop_frame(WIRE_ERROR, true, false);
+        return NULL;
+    }
+    return (g_cur.heap ? g_cur.heap : g_cur.buf) + offset;
+}
+
+void codec_frame_hud(const uint8_t *payload, size_t n) {
+    // Kept for dropped frames too: the tiles are differences against the
+    // ones before, and a later picture shows every payload up to its own.
+    if (!g_cur.active || !g_cur.stamped || !(g_cur.rec.flags & RECORD_FLAG_HUD))
+        return;
+    uint8_t *copy = malloc(n ? n : 1);
+    if (!copy)
+        return;
+    memcpy(copy, payload, n);
+    hud_keep(g_cur.rec.frame_id, copy, n);
+}
+
+/// Queues the frame's bytes under its PTS and keeps its record.
+static bool queue_frame(ssize_t idx, size_t len, uint64_t t_done) {
+    uint64_t pts_us = g_cur.seq * FRAME_US;
+    media_status_t st = AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, len, pts_us, 0);
     if (st != AMEDIA_OK) {
-        // a dead decoder rebuilds itself at the next key frame
-        LOGE("queueInputBuffer: %d - the decoder rebuilds at the next key",
-             (int)st);
+        // a dead decoder rebuilds itself at the next key
+        LOGE("queueInputBuffer: %d - the decoder rebuilds at the next key", (int)st);
         // Main10 failing three queues running means this decoder cannot
         // take it: the game is asked for 8-bit.
         static int ten_fails;
@@ -419,29 +485,92 @@ void codec_feed(uint8_t *au, size_t len) {
         g_started = false;
         AMediaCodec_delete(g_codec);
         g_codec = NULL;
-        return;
+        return false;
     }
     g_stage.fed++;
-    if (stamped) {
-        unsigned slot = (unsigned)(rec.frame_id % RECORDS);
-        g_records[slot].pts_us = pts_us;
-        g_records[slot].used = true;
-        g_records[slot].rec = rec;
-        g_records[slot].t_recv = t_recv;
-        g_records[slot].t_queued = now_ns();
-        g_records[slot].t_out = 0;
+    unsigned slot = (unsigned)(g_cur.seq % RECORDS);
+    g_records[slot].pts_us = pts_us;
+    g_records[slot].used = true;
+    g_records[slot].seq = g_cur.seq;
+    g_records[slot].stamped = g_cur.stamped;
+    g_records[slot].reported = false;
+    g_records[slot].rec = g_cur.rec;
+    g_records[slot].t_recv = t_done;
+    g_records[slot].t_queued = now_ns();
+    g_records[slot].t_out = 0;
+    if (g_cur.stamped) {
         // Against the pose's XrTime, which Android runtimes count on
         // CLOCK_MONOTONIC: the pose's age when its picture's unit arrived
         // (the display time it was predicted for, so a frame or two of
         // the prediction horizon is in it).
-        double age = (double)((int64_t)t_recv - rec.time_ns);
+        double age = (double)((int64_t)t_done - g_cur.rec.time_ns);
         g_stage.age += age;
         if (age > g_stage.max_age)
             g_stage.max_age = age;
-        g_pts_us = pts_us + FRAME_US;
-    } else {
-        g_pts_us += 33333; // the 30 fps clock the preview stream encodes at
     }
+    g_last_good = g_cur.seq;
+    return true;
+}
+
+void codec_frame_end(uint64_t t_done_ns) {
+    if (!g_cur.active)
+        return;
+    g_cur.active = false;
+    if (!g_cur.drop && g_cur.heap) {
+        // A key unit whose SPS names another profile (the game switched
+        // `stream.ten_bit`, or fell back to 8-bit): the decoder is rebuilt
+        // for it, as a change of bit depth is not one it follows in place.
+        int profile = sps_profile(g_cur.heap, g_cur.bytes);
+        if (g_started && profile && g_profile && profile != g_profile) {
+            LOGI("codec: the stream's HEVC profile went from %d to %d; rebuilding the decoder", g_profile, profile);
+            AMediaCodec_stop(g_codec);
+            AMediaCodec_delete(g_codec);
+            g_codec = NULL;
+            g_started = false;
+        }
+        // With no decoder, the key's parameter sets configure one and the
+        // rest of it is the first input buffer.
+        size_t idr = g_started ? 1 : idr_offset(g_cur.heap, g_cur.bytes);
+        if (idr == 0 || idr > 512) {
+            LOGW("first unit has no parameter sets ahead of its slice (%u)", g_cur.bytes);
+            drop_frame(WIRE_ERROR, false, false);
+        } else if (!g_started && configure(g_cur.heap, idr, profile) != 0) {
+            drop_frame(WIRE_ERROR, false, false);
+        } else {
+            ssize_t idx = AMediaCodec_dequeueInputBuffer(g_codec, 50000);
+            size_t cap = 0;
+            uint8_t *buf = idx >= 0 ? AMediaCodec_getInputBuffer(g_codec, (size_t)idx, &cap) : NULL;
+            if (!buf || cap < g_cur.bytes) {
+                if (idx >= 0)
+                    AMediaCodec_queueInputBuffer(g_codec, (size_t)idx, 0, 0, 0, 0);
+                drop_frame(WIRE_BUSY, true, true);
+            } else {
+                memcpy(buf, g_cur.heap, g_cur.bytes);
+                if (!queue_frame(idx, g_cur.bytes, t_done_ns))
+                    drop_frame(WIRE_ERROR, true, true);
+            }
+        }
+    } else if (!g_cur.drop) {
+        if (!queue_frame(g_cur.idx, g_cur.bytes, t_done_ns))
+            drop_frame(WIRE_ERROR, true, true);
+        g_cur.idx = -1;
+    }
+    free(g_cur.heap);
+    g_cur.heap = NULL;
+    if (g_cur.drop)
+        stream_frame_done(g_cur.seq, g_cur.why, 0, 0, 0, 0);
+}
+
+void codec_frame_abort(void) {
+    if (!g_cur.active)
+        return;
+    // A frame cut off by the connection: its buffer goes back empty.
+    if (g_cur.idx >= 0 && g_codec)
+        AMediaCodec_queueInputBuffer(g_codec, (size_t)g_cur.idx, 0, 0, 0, 0);
+    free(g_cur.heap);
+    memset(&g_cur, 0, sizeof g_cur);
+    // The next connection starts at a key.
+    g_lost = true;
 }
 
 /// On the GL thread: the canvas up to the latched picture's frame id.
@@ -481,7 +610,12 @@ const struct hud_canvas *codec_latched_hud(void) {
 
 void codec_hud_clean(void) { g_hud.dirty = false; }
 
-void codec_update_texture(float *matrix16) {
+/// The record of the picture with `pts`, or NULL.
+static unsigned slot_of(uint64_t pts) {
+    return (unsigned)((pts / FRAME_US) % RECORDS);
+}
+
+void codec_update_texture(float *matrix16, int64_t display_ns) {
     if (!g_started)
         return;
 
@@ -492,6 +626,7 @@ void codec_update_texture(float *matrix16) {
     // updateTexImage, so rendering all of them shows a backlog frame by
     // frame, each a frame of delay).
     ssize_t newest = -1;
+    uint64_t newest_pts = 0;
     for (int i = 0; i < 16; i++) {
         AMediaCodecBufferInfo info;
         ssize_t idx = AMediaCodec_dequeueOutputBuffer(g_codec, &info, 0);
@@ -499,15 +634,24 @@ void codec_update_texture(float *matrix16) {
             g_stage.decoded++;
             if (info.presentationTimeUs > 0) {
                 uint64_t pts = (uint64_t)info.presentationTimeUs;
-                unsigned slot = (unsigned)((pts / FRAME_US - 1) % RECORDS);
+                unsigned slot = slot_of(pts);
                 if (g_records[slot].used && g_records[slot].pts_us == pts)
                     g_records[slot].t_out = now_ns();
             }
             if (newest >= 0) {
                 g_stage.skipped++;
                 AMediaCodec_releaseOutputBuffer(g_codec, (size_t)newest, false);
+                // Decoded, then superseded: a good reference, never shown.
+                unsigned old = slot_of(newest_pts);
+                if (g_records[old].used && g_records[old].pts_us == newest_pts &&
+                    !g_records[old].reported) {
+                    g_records[old].reported = true;
+                    stream_frame_done(g_records[old].seq, WIRE_STALE, g_records[old].t_queued,
+                                      g_records[old].t_out, 0, 0);
+                }
             }
             newest = idx;
+            newest_pts = (uint64_t)info.presentationTimeUs;
         } else if (idx == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
             AMediaFormat *out = AMediaCodec_getOutputFormat(g_codec);
             int32_t w = 0, h = 0;
@@ -553,11 +697,21 @@ void codec_update_texture(float *matrix16) {
         uint64_t observed_at = now_ns();
         if (texture_stats_observe(&g_texture_stats, pts_us, observed_at))
             g_stage.fresh_textures++;
-        unsigned slot = (unsigned)((pts_us / FRAME_US - 1) % RECORDS);
+        unsigned slot = slot_of(pts_us);
         if (g_records[slot].used && g_records[slot].pts_us == pts_us) {
-            g_latched = g_records[slot].rec;
-            g_have_latched = true;
-            hud_latch(&g_latched);
+            g_have_latched = g_records[slot].stamped;
+            if (g_have_latched) {
+                g_latched = g_records[slot].rec;
+                hud_latch(&g_latched);
+            }
+            if (!g_records[slot].reported) {
+                // Shown: when it was latched and the display time of the
+                // XR frame it is in.
+                g_records[slot].reported = true;
+                stream_frame_done(g_records[slot].seq, WIRE_SHOWN, g_records[slot].t_queued,
+                                  g_records[slot].t_out, now_ns(),
+                                  display_ns > 0 ? (uint64_t)display_ns : 0);
+            }
             uint64_t t = now_ns();
             uint64_t recv = g_records[slot].t_recv, queued = g_records[slot].t_queued,
                      out = g_records[slot].t_out;
@@ -616,6 +770,8 @@ void codec_stop(void) {
         g_st = NULL;
     }
     g_started = false;
+    codec_frame_abort();
+    g_lost = false;
     memset(g_records, 0, sizeof g_records);
     g_have_latched = false;
     reset_texture_stats();

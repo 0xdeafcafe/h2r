@@ -2,7 +2,7 @@
 // tap, hold and chord), the edge accumulation of the newest-sample slot,
 // and the immersive post's JSON (hand-aim-design.md section 5).
 //
-//   cc -Wall -Wextra -I ship/platform/quest/app/src/main/cpp ship/platform/quest/app/src/main/cpp/{pose,xrmath,eyes_feedback}.c ship/platform/quest/test/pad_test.c -lm -o "$TMPDIR/pad_test" && "$TMPDIR/pad_test"
+//   cc -Wall -Wextra -I ship/platform/quest/app/src/main/cpp ship/platform/quest/app/src/main/cpp/{pose,xrmath}.c ship/platform/quest/test/pad_test.c -lm -o "$TMPDIR/pad_test" && "$TMPDIR/pad_test"
 #include "pose.h"
 
 #include <stdio.h>
@@ -195,48 +195,6 @@ static void json_shape(void) {
 }
 
 
-static void eyes_feedback(void) {
-    const struct eyes_ack standalone = {.ticket = 42, .seq = 9, .valid = true};
-    char receipt[64];
-    CHECK(pose_json_ack(NULL, &standalone, receipt, sizeof receipt) > 0);
-    CHECK(strcmp(receipt, "{\"eyes_ack\":{\"ticket\":42,\"seq\":9}}") == 0);
-    uint64_t ticket = 0, size = 0, seq = 0;
-    bool has_seq = false;
-    CHECK(eyes_ticket_header("X-H2-Eyes-Ticket: 18446744073709551615", &ticket));
-    CHECK(ticket == UINT64_MAX);
-    CHECK(eyes_ticket_header("x-h2-eyes-ticket:\t42 ", &ticket) && ticket == 42);
-    CHECK(!eyes_ticket_header("X-H2-Eyes-Ticket: -1", &ticket));
-    CHECK(!eyes_ticket_header("X-H2-Eyes-Ticket: 18446744073709551616", &ticket));
-    CHECK(!eyes_ticket_header("X-H2-Eyes-Ticket: 42oops", &ticket));
-    CHECK(!eyes_ticket_header("content-type: video/hevc", &ticket));
-    CHECK(eyes_chunk_header("aBc;seq=18446744073709551615", &size, &seq, &has_seq));
-    CHECK(size == 0xabc && has_seq && seq == UINT64_MAX);
-    CHECK(eyes_chunk_header("f", &size, &seq, &has_seq));
-    CHECK(size == 15 && !has_seq); // older host
-    CHECK(eyes_chunk_header("10;other=x;seq=9", &size, &seq, &has_seq));
-    CHECK(size == 16 && has_seq && seq == 9);
-    CHECK(!eyes_chunk_header("10;seq=-1", &size, &seq, &has_seq));
-    CHECK(!eyes_chunk_header("10;seq=18446744073709551616", &size, &seq, &has_seq));
-    CHECK(!eyes_chunk_header("10;seq=1;seq=2", &size, &seq, &has_seq));
-    CHECK(!eyes_chunk_header("not-a-size", &size, &seq, &has_seq));
-    CHECK(!eyes_chunk_header("0x10;seq=1", &size, &seq, &has_seq));
-
-    struct h2_immersive s = sample(7, 0);
-    struct eyes_ack ack = {.ticket = UINT64_MAX, .seq = 0, .valid = true};
-    char body[2048], plain[2048];
-    int n = pose_json_ack(&s, &ack, body, sizeof body);
-    CHECK(n > 0 && (size_t)n == strlen(body));
-    CHECK(strstr(body, ",\"eyes_ack\":{\"ticket\":18446744073709551615,\"seq\":0}}"));
-    ack.seq = 123;
-    CHECK(pose_json_ack(&s, &ack, body, sizeof body) > 0);
-    CHECK(strstr(body, "\"eyes_ack\":{\"ticket\":18446744073709551615,\"seq\":123}"));
-    ack.valid = false;
-    CHECK(pose_json_ack(&s, &ack, body, sizeof body) == pose_json(&s, plain, sizeof plain));
-    CHECK(strcmp(body, plain) == 0); // absent ticket: old host
-    ack.valid = true;
-    CHECK(pose_json_ack(&s, &ack, body, strlen(plain) + 1) == -1);
-}
-
 static void pointers(void) {
     struct h2_hand h = {.ok=3, .aim_q={0,0,0,1}};
     float sp[3]={0,0,-2}, sq[4]={0,0,0,1};
@@ -344,7 +302,6 @@ int main(void) {
     menu_tap_hold_chord();
     edges_survive_the_slot();
     json_shape();
-    eyes_feedback();
     printf("pad_test: ok\n");
     return 0;
 }

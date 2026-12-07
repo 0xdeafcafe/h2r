@@ -216,6 +216,65 @@ pub struct Entry {
     /// The render record's frame id the unit carries (0: none, the
     /// preview stream's), for the latency line ([`sent`]).
     pub frame_id: u64,
+    /// The unit answers a recovery ([`request_recovery`]) with a refresh
+    /// from an acknowledged long-term reference: decodable after a loss.
+    pub refresh: bool,
+    /// The LTR token the headset acknowledges once it decoded the unit
+    /// ([`ltr_decoded`]); 0 for none.
+    pub ltr_token: u64,
+    /// When the unit left the encoder.
+    pub encoded_at: Instant,
+}
+
+/// What the encoder knows of a unit beyond its bytes.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct UnitMeta {
+    pub refresh: bool,
+    pub ltr_token: u64,
+}
+
+/// A recovery the eye wire asked for (`RECOVERY_*`), taken by the encoder
+/// with the next immersive frame: a refresh from an acknowledged long-term
+/// reference where the session keeps them, a key picture otherwise or when
+/// asked for one (docs/extensions/game/vr-head-look.md, "The eye wire").
+static RECOVERY: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub const RECOVERY_REFRESH: u8 = 1;
+pub const RECOVERY_KEY: u8 = 2;
+
+/// Asks the next immersive frame to recover a lost one; a key request
+/// outranks a refresh request.
+pub fn request_recovery(key: bool) {
+    RECOVERY.fetch_max(if key { RECOVERY_KEY } else { RECOVERY_REFRESH }, Ordering::SeqCst);
+}
+
+/// The pending recovery, once (0: none).
+#[cfg_attr(not(feature = "head-eyes"), allow(dead_code))]
+fn take_recovery() -> u8 {
+    RECOVERY.swap(0, Ordering::SeqCst)
+}
+
+/// LTR tokens of units the headset decoded, for the session's next frame.
+static LTR_ACKS: Mutex<Vec<i64>> = Mutex::new(Vec::new());
+/// The live session keeps long-term references.
+static LTR_ON: AtomicBool = AtomicBool::new(false);
+/// Frame ids of the frames submitted as a refresh, oldest first: their
+/// units carry `refresh`.
+static REFRESH_IDS: Mutex<VecDeque<u64>> = Mutex::new(VecDeque::new());
+
+/// The headset decoded the unit that carried `token`.
+pub fn ltr_decoded(token: u64) {
+    if token != 0 {
+        let mut acks = LTR_ACKS.lock().unwrap_or_else(|e| e.into_inner());
+        if acks.len() < 64 {
+            acks.push(token as i64);
+        }
+    }
+}
+
+/// Whether a recovery is a refresh P frame (the session took `EnableLTR`)
+/// rather than a key picture.
+pub fn ltr_on() -> bool {
+    LTR_ON.load(Ordering::Relaxed)
 }
 
 /// The ring's ceiling, in encoded bytes. A client slower than the
@@ -297,6 +356,13 @@ pub fn restart_immersive(mbps: u32) -> u64 {
     settings.epoch += 1;
     settings.mbps = mbps;
     settings.epoch
+}
+
+/// A new rate for the immersive encoder with no new epoch and no key: the
+/// in-process session takes it live (`vt::Session::set_rate`); the sidecar
+/// restarts, its first unit a key.
+pub fn set_immersive_rate(mbps: u32) {
+    IMMERSIVE_SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).mbps = mbps;
 }
 
 pub fn restore_immersive_rate() {
@@ -792,7 +858,10 @@ fn stamp_packet(
     codec: Codec,
 ) -> Vec<u8> {
     let Some(record) = record else { return unit };
-    let unit = match hud.payload(&record, hud_tiles::is_key(&unit, codec)) {
+    // A refresh restarts the picture after lost frames, whose HUD tiles
+    // went with them, so it carries the whole HUD as a key does.
+    let whole = hud_tiles::is_key(&unit, codec) || REFRESH_IDS.lock().unwrap_or_else(|e| e.into_inner()).contains(&record.frame_id);
+    let unit = match hud.payload(&record, whole) {
         Some(payload) => hud_tiles::insert_sei(&unit, &payload, codec),
         None => unit,
     };
@@ -865,6 +934,12 @@ static INBOX_BYTES: AtomicUsize = AtomicUsize::new(0);
 
 /// A unit the writer has put on the client's socket: the last stage of
 /// the latency line ([`latency`]).
+/// When the game received the pose the unit's frame was drawn from, while
+/// it is in flight (before [`sent`]): the eye wire's `FRAME` time.
+pub fn pose_received(entry: &Entry) -> Option<Instant> {
+    latency::pose_received(entry.frame_id)
+}
+
 pub fn sent(entry: &Entry) {
     crate::stream_perf::sent(entry.bytes.len(), entry.key_picture);
     latency::sent(entry.frame_id);
@@ -1041,6 +1116,12 @@ mod latency {
     }
 
     /// The frame's unit is on the socket: the frame is done.
+    /// When the game received the pose frame `frame` was drawn from, while
+    /// the frame is in flight.
+    pub fn pose_received(frame: u64) -> Option<Instant> {
+        STAGES.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|s| s.frame == frame).map(|s| s.pose)
+    }
+
     pub fn sent(frame: u64) {
         let now = Instant::now();
         let mut stages = STAGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -1333,6 +1414,11 @@ pub fn selftest() -> String {
 /// its newest key unit: a client that cannot keep up gets the live edge
 /// whole rather than the old frames first.
 fn push_as(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64) {
+    push_unit(bytes, codec, encoder_epoch, UnitMeta::default());
+}
+
+/// [`push_as`] with what the in-process session knows of the unit.
+fn push_unit(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64, meta: UnitMeta) {
     if bytes.is_empty() {
         return;
     }
@@ -1346,7 +1432,23 @@ fn push_as(bytes: Vec<u8>, codec: Codec, encoder_epoch: u64) {
     let key_picture = key && bytes.windows(4).any(|w| {
         w[..3] == [0, 0, 1] && codec.is_idr(codec.nal_type(w[3]))
     });
-    let entry = Entry { seq, bytes, encoder_epoch, key_picture, frame_id };
+    let refresh = meta.refresh || (frame_id != 0 && {
+        let mut ids = REFRESH_IDS.lock().unwrap_or_else(|e| e.into_inner());
+        while ids.front().is_some_and(|&id| id < frame_id) {
+            ids.pop_front();
+        }
+        ids.front() == Some(&frame_id) && ids.pop_front().is_some()
+    });
+    let entry = Entry {
+        seq,
+        bytes,
+        encoder_epoch,
+        key_picture,
+        frame_id,
+        refresh,
+        ltr_token: meta.ltr_token,
+        encoded_at: Instant::now(),
+    };
     if key {
         ring.key = Some(entry.clone());
     }
@@ -1425,6 +1527,11 @@ pub fn drain(timeout: Duration) -> Vec<Entry> {
     let mut ring = wait_for_ring(timeout);
     ring.bytes = 0;
     ring.queue.drain(..).collect()
+}
+
+/// Units waiting in the ring for the socket.
+pub fn ring_len() -> usize {
+    RING.lock().unwrap_or_else(|e| e.into_inner()).queue.len()
 }
 
 /// Take one unit without pulling pending units out of the ring.
@@ -1619,9 +1726,16 @@ mod encoder {
         }
 
         /// Puts a frame in the slot; the frame it replaces is dropped.
-        fn put(&self, job: Job) {
+        fn put(&self, mut job: Job) {
             let bytes = job.pixels.len();
-            let replaced = self.slot.lock().unwrap_or_else(|e| e.into_inner()).replace(job);
+            let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+            // A frame replaced before the thread took it hands its
+            // recovery on to the frame that replaces it.
+            if let Some(old) = slot.as_ref() {
+                job.recovery = job.recovery.max(old.recovery);
+            }
+            let replaced = slot.replace(job);
+            drop(slot);
             super::INBOX_BYTES.store(bytes, Ordering::Relaxed);
             if replaced.is_some() {
                 super::REPLACED.fetch_add(1, Ordering::Relaxed);
@@ -1648,6 +1762,8 @@ mod encoder {
         /// doing (a new sidecar's first write blocks while VideoToolbox
         /// starts, longer than [`GAP`]).
         gap: Duration,
+        /// A recovery the eye wire asked for (`super::RECOVERY_*`, 0 none).
+        recovery: u8,
     }
 
     /// When the render thread last offered a frame.
@@ -1941,7 +2057,14 @@ mod encoder {
         // A new client or epoch: past the gap, so the session forces a
         // key picture (a sidecar is restarted, its first unit a key).
         let gap = if super::profile() == Profile::Immersive && super::KEY.take() { GAP * 2 } else { gap };
-        let Some(job) = job_for(super::profile(), size, pixels, record, gap) else { return };
+        let recovery = if super::profile() == Profile::Immersive { super::take_recovery() } else { 0 };
+        let Some(mut job) = job_for(super::profile(), size, pixels, record, gap) else {
+            if recovery != 0 {
+                super::request_recovery(recovery == super::RECOVERY_KEY);
+            }
+            return;
+        };
+        job.recovery = recovery;
         INBOX.put(job);
     }
 
@@ -1956,16 +2079,16 @@ mod encoder {
             // The renderer's NV12, whole.
             (Profile::Immersive, Pixels::Nv12(mut nv12)) => {
                 nv12.truncate(nv12_bytes);
-                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: nv12, ten_bit: false, landed: None, gap }
+                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: nv12, ten_bit: false, landed: None, gap, recovery: 0 }
             }
             // The renderer's P010, whole.
             (Profile::Immersive, Pixels::P010(mut p010)) => {
                 p010.truncate(nv12_bytes * 2);
-                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: p010, ten_bit: true, landed: None, gap }
+                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: p010, ten_bit: true, landed: None, gap, recovery: 0 }
             }
             // The readback's own write into the session's pool buffer.
             (Profile::Immersive, Pixels::Landed(landed)) => {
-                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: Vec::new(), ten_bit: landed.ten_bit(), landed: Some(landed), gap }
+                Job { size: (size.0 & !1, size.1 & !1), profile: Profile::Immersive, record, pixels: Vec::new(), ten_bit: landed.ten_bit(), landed: Some(landed), gap, recovery: 0 }
             }
             // An RGBA frame under the immersive profile (`vr.capture`'s
             // readback, `head.testcard`, a size the compute pass cannot
@@ -1979,6 +2102,7 @@ mod encoder {
                 ten_bit: depth == gfx::nv12::Depth::Ten,
                 landed: None,
                 gap,
+                recovery: 0,
             },
             (Profile::Preview, Pixels::Rgba(rgba)) => Job {
                 size: ((size.0 / 2) & !1, (size.1 / 2) & !1),
@@ -1988,6 +2112,7 @@ mod encoder {
                 ten_bit: false,
                 landed: None,
                 gap,
+                recovery: 0,
             },
             // NV12 for a preview the profile changed to after the read
             // was asked: the next frame is asked in RGBA.
@@ -2025,7 +2150,7 @@ mod encoder {
         #[cfg(target_os = "macos")]
         let mut direct: Option<super::vt::Session> = None;
         loop {
-            let Some(Job { size, profile, record, pixels, ten_bit, landed, gap }) = INBOX.take() else {
+            let Some(Job { size, profile, record, pixels, ten_bit, landed, gap, recovery }) = INBOX.take() else {
                 // Nobody is watching: no process, no session, no pool.
                 stop_sidecar(&mut sidecar);
                 #[cfg(target_os = "macos")]
@@ -2043,7 +2168,7 @@ mod encoder {
                 if profile != Profile::Immersive {
                     direct = None;
                 } else if !DIRECT_OFF.load(Ordering::Relaxed) {
-                    match feed_direct(&mut direct, size, settings, gap, &pixels, ten_bit, landed, record) {
+                    match feed_direct(&mut direct, size, settings, gap, recovery, &pixels, ten_bit, landed, record) {
                         Ok(()) => {
                             // The session has the stream: a sidecar left
                             // from a preview or an earlier fallback is an
@@ -2081,7 +2206,7 @@ mod encoder {
             let stale = |live: &Sidecar| {
                 live.size != size
                     || live.profile != profile
-                    || (profile == Profile::Immersive && (gap > GAP || live.settings != settings))
+                    || (profile == Profile::Immersive && (gap > GAP || recovery != 0 || live.settings != settings))
             };
             if sidecar.as_ref().is_none_or(stale) {
                 stop_sidecar(&mut sidecar);
@@ -2126,11 +2251,13 @@ mod encoder {
     /// unit was. The session's units are stamped with the records of the
     /// frames fed, in order (no reordering), as the sidecar's were.
     #[cfg(target_os = "macos")]
+    #[allow(clippy::too_many_arguments)]
     fn feed_direct(
         direct: &mut Option<super::vt::Session>,
         size: (u32, u32),
         settings: ImmersiveSettings,
         gap: Duration,
+        recovery: u8,
         pixels: &[u8],
         ten_bit: bool,
         landed: Option<super::Landed>,
@@ -2158,14 +2285,16 @@ mod encoder {
                 return Ok(());
             }
             let live = direct.as_mut().expect("fits");
+            let force_key = prepare(live, settings, gap > GAP, recovery, record.frame_id)?;
             keep_pending(record);
             super::latency::submitted(record.frame_id);
-            return live.encode_picture(landed.0, gap > GAP);
+            return live.encode_picture(landed.0, force_key);
         }
         let mut force_key = gap > GAP;
+        let mut recovery = recovery;
         let stale = direct
             .as_ref()
-            .is_some_and(|live| live.size != size || live.mbps != settings.mbps || live.epoch != settings.epoch || live.ten_bit != ten_bit);
+            .is_some_and(|live| live.size != size || live.epoch != settings.epoch || live.ten_bit != ten_bit);
         if stale {
             *direct = None;
         }
@@ -2178,10 +2307,11 @@ mod encoder {
                 size,
                 settings.mbps,
                 ten_bit,
-                Box::new(move |unit| {
+                Box::new(move |unit, ltr_token| {
                     let record = PENDING.lock().unwrap_or_else(|e| e.into_inner()).pop_front();
                     let unit = stamp_packet(unit, record, &mut HUD.lock().unwrap_or_else(|e| e.into_inner()), Codec::Hevc);
-                    push_as(unit, Codec::Hevc, epoch);
+                    let meta = super::UnitMeta { refresh: false, ltr_token: ltr_token.map_or(0, |t| t as u64) };
+                    super::push_unit(unit, Codec::Hevc, epoch, meta);
                 }),
             );
             let mut made = match made {
@@ -2199,23 +2329,65 @@ mod encoder {
                 Err(why) => return Err(why),
             };
             made.epoch = epoch;
+            super::LTR_ON.store(made.ltr, Ordering::Relaxed);
+            static LTR_SAID: AtomicBool = AtomicBool::new(false);
+            if !LTR_SAID.swap(true, Ordering::Relaxed) {
+                if made.ltr {
+                    eprintln!("head eyes: long-term references on: a lost frame is recovered by a refresh P frame");
+                } else {
+                    eprintln!("head eyes: VideoToolbox refused EnableLTR: a lost frame is recovered by a key picture");
+                }
+            }
+            // A fresh session's tokens start over.
+            super::LTR_ACKS.lock().unwrap_or_else(|e| e.into_inner()).clear();
             *direct = Some(made);
+            // Its first picture is a key: nothing left to recover.
             force_key = false;
+            recovery = 0;
         }
         let live = direct.as_mut().expect("just made");
         if let Ok(lender) = live.lend() {
             super::lend(lender);
         }
+        let force_key = prepare(live, settings, force_key, recovery, record.frame_id)?;
         keep_pending(record);
         super::latency::submitted(record.frame_id);
         live.encode(pixels, force_key)
     }
 
+    /// Readies the live session for one frame: the rate in force (set in
+    /// place), the LTR tokens the headset decoded, and the recovery asked
+    /// for. Whether the frame is to be a key.
+    #[cfg(target_os = "macos")]
+    fn prepare(
+        live: &mut super::vt::Session,
+        settings: ImmersiveSettings,
+        force_key: bool,
+        recovery: u8,
+        frame_id: u64,
+    ) -> Result<bool, String> {
+        if live.mbps != settings.mbps {
+            live.set_rate(settings.mbps)?;
+        }
+        live.acknowledge(std::mem::take(&mut *super::LTR_ACKS.lock().unwrap_or_else(|e| e.into_inner())));
+        let key = force_key || recovery == super::RECOVERY_KEY || (recovery == super::RECOVERY_REFRESH && !live.ltr);
+        if !key && recovery == super::RECOVERY_REFRESH {
+            live.request_refresh();
+            let mut ids = super::REFRESH_IDS.lock().unwrap_or_else(|e| e.into_inner());
+            if ids.len() >= 8 {
+                ids.pop_front();
+            }
+            ids.push_back(frame_id);
+        }
+        Ok(key)
+    }
+
     /// Whether a picture written into a live session's pool is for the
-    /// session wanted: its size, bitrate and epoch the same.
+    /// session wanted: its size and epoch the same (a new rate is set on
+    /// the live session, [`prepare`]).
     #[cfg(any(target_os = "macos", test))]
     pub fn landed_fits(live: ((u32, u32), u32, u64), want: ((u32, u32), u32, u64)) -> bool {
-        live == want
+        live.0 == want.0 && live.2 == want.2
     }
 
     /// The browser preview uses an elementary H.264 stream and splits it
@@ -2366,11 +2538,15 @@ mod encoder {
                 ten_bit: false,
                 landed: None,
                 gap: Duration::ZERO,
+                recovery: 0,
             };
-            INBOX.put(job(2));
+            // A replaced frame's recovery request carries to its successor.
+            INBOX.put(Job { recovery: super::super::RECOVERY_REFRESH, ..job(2) });
             INBOX.put(job(4));
             INBOX.put(job(6));
-            assert_eq!(INBOX.take().expect("a frame waits").size, (6, 6), "the older frames were replaced");
+            let taken = INBOX.take().expect("a frame waits");
+            assert_eq!(taken.size, (6, 6), "the older frames were replaced");
+            assert_eq!(taken.recovery, super::super::RECOVERY_REFRESH, "the recovery was not lost with its frame");
             assert_eq!(super::super::REPLACED.load(Ordering::Relaxed), 2);
         }
 
@@ -2407,6 +2583,7 @@ mod encoder {
                     ten_bit: false,
                     landed: None,
                     gap: Duration::ZERO,
+                    recovery: 0,
                 });
                 keep_pending(Default::default());
                 super::super::push_as(vec![0, 0, 0, 1, 0x40, n as u8], Codec::Hevc, 1);
@@ -2853,7 +3030,7 @@ mod tests {
     fn a_readback_lands_in_the_sessions_pool_buffer_and_encodes() {
         use gfx::readback::RowSink;
         let size = (256u32, 128u32);
-        let Ok(mut session) = vt::Session::new(size, 10, false, Box::new(|_| {})) else { return };
+        let Ok(mut session) = vt::Session::new(size, 10, false, Box::new(|_, _| {})) else { return };
         let Ok(lender) = session.lend() else { return };
         let slot = Slot::default();
         let mut sink = Landing { lender, slot: slot.clone(), ten_bit: false };
@@ -2864,7 +3041,7 @@ mod tests {
         assert!(sink.take(&nv12, size));
         let landed = slot.lock().unwrap().take().expect("the picture is in the slot");
         session.encode_picture(landed.0, true).expect("a pool buffer encodes as it is");
-        let other = vt::Session::new((128, 128), 10, false, Box::new(|_| {}));
+        let other = vt::Session::new((128, 128), 10, false, Box::new(|_, _| {}));
         if let Ok(mut other) = other {
             assert!(sink.take(&nv12, size));
             let landed = slot.lock().unwrap().take().expect("a picture");

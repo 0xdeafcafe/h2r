@@ -196,6 +196,10 @@ static bool sei_find(const uint8_t *au, size_t len, const uint8_t *uuid, size_t 
     return false;
 }
 
+bool record_decode(const uint8_t *body, size_t len, struct render_record *out) {
+    return decode_body(body, len, out);
+}
+
 bool record_parse(const uint8_t *au, size_t len, struct render_record *out) {
     uint8_t rbsp[RECORD_BODY_LEN + 64];
     struct sei_hit hit;
