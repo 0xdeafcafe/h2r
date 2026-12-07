@@ -39,7 +39,7 @@ guest_free = ["background", "mem-watch", "timeline"]
 about = "Platform HLE: the Xbox's devices and libraries on the host (Direct3D 8, DirectSound, XAPI, pads, Bink, voice) and the host graphics and audio under them"
 uses = ["formats", "runtime"]
 crates = [
-    "assets", "audio", "bink-hle", "d3d", "dsound", "frame-types", "gfx", "hot-render", "input", "input-hands", "sky-clouds", "sound-clips", "voice", "vr-tuning", "wma", "xapi", "xr-projection",
+    "assets", "audio", "bink-hle", "d3d", "dsound", "frame-types", "gfx", "hot-render", "input", "input-hands", "sky-clouds", "sky-light", "sound-clips", "voice", "vr-tuning", "wma", "xapi", "xr-projection",
 ]
 
 [hooking]

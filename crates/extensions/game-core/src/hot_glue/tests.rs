@@ -377,6 +377,25 @@ fn the_volume_dials_are_params_at_the_grid_defaults() {
     assert_eq!(dials(), d);
 }
 
+/// The atmosphere's dials (dynamic-live-gi.md, "Dials") are `render.param`s
+/// at NaN, the map's `sky-light` item; a set value goes over the item and a
+/// reset gives it back.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_atmosphere_dials_go_over_the_maps_item() {
+    use native_render::atmosphere::{FIELDS, Look, in_force};
+    let hub = hot_render::Hub::new();
+    declare_atmosphere_params(&hub);
+    for &(param, ..) in FIELDS {
+        let info = hub.params().into_iter().find(|p| p.name == param).expect("declared");
+        assert!(info.default.is_nan(), "{param}");
+    }
+    hub.set_param("sky.authored", Some(0.9)).unwrap();
+    assert_eq!(in_force().authored, 0.9);
+    hub.set_param("sky.authored", None).unwrap();
+    assert_eq!(in_force().authored, Look::default().authored);
+}
+
 /// The `*.source` params are `render.param`s that start at 0, the
 /// Lighting row's knob; a set forces its knob into the frame's options.
 #[cfg(feature = "gpu")]

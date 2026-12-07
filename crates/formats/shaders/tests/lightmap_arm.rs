@@ -21,7 +21,7 @@ use level_packs::lightmap_bundle::{
 };
 use shaders::psh::bits::*;
 use shaders::psh::{
-    self, ArmDot, LIGHTMAP_ARM_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
+    self, ArmDot, CLOUD_SHADOW_BINDINGS, LIGHTMAP_ARM_BINDINGS, LightmapArm, LightmapArmBlock, PixelOptions, PixelShaderDef,
     PixelUniforms, Reg, SUN_BINDINGS, TextureDim,
 };
 
@@ -53,7 +53,7 @@ fn the_arm_declares_the_layers_and_validates_with_and_without_a_bump() {
             let ps = psh::translate(&def(), &o);
             assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
             common::check(&ps.module());
-            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(SUN_BINDINGS[1..].iter().copied()) {
+            for binding in LIGHTMAP_ARM_BINDINGS.into_iter().chain(CLOUD_SHADOW_BINDINGS).chain(SUN_BINDINGS[1..].iter().copied()) {
                 assert!(ps.body.contains(&format!("@group(1) @binding({binding})")), "binding {binding}");
             }
             assert!(!ps.body.contains("xps_sun_d"), "the arm reads no direct page");
@@ -360,6 +360,9 @@ fn draw_pass_view(
     );
     let sun_buf = buffer(&sun_block(live), wgpu::BufferUsages::UNIFORM);
     let arm_buf = buffer(&arm.to_bytes(), wgpu::BufferUsages::UNIFORM);
+    // No cloud shadow: a one-texel map and a block of strength 0.
+    let cloud_map = texture_sized(gpu, F::R16Float, 1, 1, &[0, 0]);
+    let cloud_buf = buffer(&[0u8; 48], wgpu::BufferUsages::UNIFORM);
     // Per fragment: the coordinates of both stages at the texel's centre,
     // then the fragment's position (world x at the same texel).
     let input: Vec<f32> = (0..TEXELS)
@@ -406,6 +409,7 @@ fn draw_pass_view(
     });
     let [_, block, map, cmp] = SUN_BINDINGS;
     let [la, lr, lg, lb, ls, lshade, lblock] = LIGHTMAP_ARM_BINDINGS;
+    let [cmap, cblock] = CLOUD_SHADOW_BINDINGS;
     let g1 = d.create_bind_group(&wgpu::BindGroupDescriptor {
         label: None,
         layout: &pipeline.get_bind_group_layout(1),
@@ -424,6 +428,8 @@ fn draw_pass_view(
             view(ls, &sun),
             view(lshade, &shade),
             buf(lblock, &arm_buf),
+            view(cmap, &cloud_map),
+            buf(cblock, &cloud_buf),
             buf(30, &input),
             buf(31, &out),
         ],

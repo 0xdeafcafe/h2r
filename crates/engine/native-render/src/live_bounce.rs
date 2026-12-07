@@ -29,7 +29,15 @@
 //! ([`attached`]: four, each through its own depth cube), and each plan
 //! notes the solve's sun colour, sky fill and whole-level sun map for the
 //! volumetrics ([`crate::volumes::note_live_sun`]).
-use std::sync::Mutex;
+//!
+//! Under Dynamic's live light the passes also read the atmosphere
+//! (dynamic-live-gi.md, "Sky light": [`crate::atmosphere::shape`], the
+//! sky's SH through each texel's bent cone and the sun's `k'`) and the
+//! cloud shadow map ([`crate::cloud_shadow`]); the placed lights take their
+//! live colour and state ([`set_lamps_live`]); a converged capture runs a
+//! full burst first ([`request_converged`]); and the received pages are
+//! read back for the objects' light ([`live_ambient_at`]).
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 use level_packs::live_bounce::{self as file, Knobs, Mode, Schedule, Stage, Work};
@@ -52,7 +60,14 @@ const METER_GROUP: u32 = 256;
 /// The receive pass's workgroup edge.
 const TILE: u32 = 8;
 /// The params block's bytes (`Params` in `live_bounce.wgsl`).
-const PARAMS_BYTES: u64 = 224;
+const PARAMS_BYTES: u64 = 400;
+/// Where `live_bounce.wgsl`'s group binds the cloud shadow map and its
+/// block ([`crate::cloud_shadow::wgsl`]), after the attached lights' 10-12.
+const CLOUD_BINDING: u32 = 13;
+/// Frames a readback of the received pages waits before it maps.
+const MAP_AFTER_FRAMES: u32 = 3;
+/// Working frames between two readbacks of the received pages.
+const READBACK_EVERY: u32 = 8;
 /// A page block's bytes (`Page`).
 const PAGE_BYTES: u64 = 64;
 
@@ -69,6 +84,10 @@ static LIVE: AtomicBool = AtomicBool::new(true);
 static DYNAMIC: AtomicBool = AtomicBool::new(false);
 /// The display frames walked ([`note_frame`]).
 static FRAME: AtomicU64 = AtomicU64::new(0);
+/// A converged capture asked for the fixed point ([`request_converged`]).
+static CONVERGE: AtomicBool = AtomicBool::new(false);
+/// No request is pending ([`converged`]).
+static CONVERGED: AtomicBool = AtomicBool::new(true);
 
 /// A dial held as an `f32`'s bits.
 struct Dial(AtomicU32);
@@ -213,6 +232,7 @@ pub fn knobs() -> Knobs {
         auto: AUTO.get() >= 0.5,
         view: TERM.get() as u32,
         water: WATER.get(),
+        shape: None,
     }
 }
 
@@ -248,6 +268,83 @@ pub fn note_frame() {
     FRAME.fetch_add(1, Ordering::Relaxed);
 }
 
+/// The display frames walked: the clock of the passes and the cloud
+/// shadow map's freshness.
+pub fn frame() -> u64 {
+    FRAME.load(Ordering::Relaxed)
+}
+
+/// Asks the passes to run to the fixed point (`render.capture {gi:
+/// "converged"}`): the next working frames run a full burst of
+/// `MAX_BOUNCES` passes and receive every page. Nothing to wait for with
+/// no live bounce drawn.
+pub fn request_converged() {
+    if status().is_some() {
+        CONVERGED.store(false, Ordering::Relaxed);
+        CONVERGE.store(true, Ordering::Relaxed);
+    }
+}
+
+/// True when no request is pending: the last request's burst ran and its
+/// pages were received (or no live bounce is drawn).
+pub fn converged() -> bool {
+    CONVERGED.load(Ordering::Relaxed) || status().is_none()
+}
+
+/// Each placed light's live colour over its fitted strength, in the
+/// file's order (0 off), and its generation; `None`: every light as fitted.
+static LAMPS_LIVE: Mutex<(u64, Option<Vec<[f32; 3]>>)> = Mutex::new((0, None));
+
+/// The placed lights' live colour and state (dynamic-live-gi.md,
+/// "Emitters"): per light of the `.h2lb` (its `lamps` order) a scale of
+/// its fitted colour, black when off; `None` puts every light back at its
+/// fitted strength. A change restarts a burst; a light past the list
+/// keeps its fitted strength.
+pub fn set_lamps_live(scales: Option<Vec<[f32; 3]>>) {
+    let mut l = LAMPS_LIVE.lock().unwrap_or_else(|e| e.into_inner());
+    if l.1 != scales {
+        l.0 += 1;
+        l.1 = scales;
+    }
+}
+
+/// The table's lamp rows for `fitted` strengths under the live `scales`.
+pub fn lamp_rows(fitted: &[[f32; 3]], scales: Option<&[[f32; 3]]>) -> Vec<[f32; 4]> {
+    fitted
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            let k = scales.and_then(|s| s.get(i)).copied().unwrap_or([1.0; 3]);
+            [l[0] * k[0], l[1] * k[1], l[2] * k[2], 0.0]
+        })
+        .collect()
+}
+
+/// The received pages' live `ambient` as last read back, for the objects
+/// ([`live_ambient_at`]).
+struct LiveWords {
+    /// Per page: the bundle page, its rectangle in the bundle page, its
+    /// first word and its words a row.
+    pages: Vec<(u32, [u32; 4], u32, u32)>,
+    words: Vec<u32>,
+}
+
+static LIVE_WORDS: Mutex<Option<Arc<LiveWords>>> = Mutex::new(None);
+
+/// The live ambient the world draws at bundle page `page`, texel `(x, y)`
+/// of mip 0, page units (before the arm's exposure and transfer), from the
+/// last readback of the received pages: `None` outside Dynamic's live
+/// light, before the first readback, or outside the received crops.
+pub fn live_ambient_at(page: u32, x: u32, y: u32) -> Option<[f32; 3]> {
+    if mode() != Mode::Live {
+        return None;
+    }
+    let words = LIVE_WORDS.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+    let &(_, rect, first, row) = words.pages.iter().find(|(p, r, ..)| *p == page && x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3])?;
+    let at = first + (y - rect[1]) * row + (x - rect[0]);
+    words.words.get(at as usize).map(|&w| level_packs::lightmap_bundle::rgb9e5_unpack(w))
+}
+
 /// What `lighting.state` says of the live light.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Status {
@@ -280,11 +377,15 @@ pub fn status() -> Option<Status> {
     *STATUS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Clears [`status`]: the BSP that held it went.
+/// Clears [`status`], the objects' live ambient and the cloud shadow
+/// map's square: the BSP that held them went.
 pub fn retire() {
     *STATUS.lock().unwrap_or_else(|e| e.into_inner()) = None;
     crate::volumes::retire_live_sun();
     crate::volumes::retire();
+    *LIVE_WORDS.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    crate::cloud_shadow::note_bounds(None);
+    CONVERGED.store(true, Ordering::Relaxed);
 }
 
 /// A page's live `ambient`: `Rgb9e5Ufloat`, one mip, the bundle page's
@@ -433,12 +534,17 @@ impl Layout {
     }
 }
 
-/// The params block's bytes.
+/// The params block's bytes. Under the live light the sun's `k` takes the
+/// shape's `k' / k` and the sky its shape (`Work::knobs.shape`); the
+/// reference's passes and the other modes read neither.
 fn params_bytes(work: &Work, k: [f32; 3], rows: &[[f32; 4]; 4], radius: f32, surfels: u32, layout: &Layout) -> Vec<u8> {
     let texel = 2.0 * radius / MAP_EDGE as f32;
     let (stride, slice) = if work.full_passes > 0 { (1, 0) } else { work.bounce.unwrap_or((1, 0)) };
     let s = work.scale;
     let kn = &work.knobs;
+    let shape = kn.shape.filter(|_| work.sources() == Mode::Live);
+    let tint = shape.map_or([1.0; 3], |sh| sh.sun);
+    let k: [f32; 3] = std::array::from_fn(|c| k[c] * tint[c]);
     let f: [[f32; 4]; 6] = [
         [work.to_sun[0], work.to_sun[1], work.to_sun[2], 0.0],
         [k[0] * s, k[1] * s, k[2] * s, 0.0],
@@ -464,6 +570,17 @@ fn params_bytes(work: &Work, k: [f32; 3], rows: &[[f32; 4]; 4], radius: f32, sur
     // gi.water; the reference's passes are the sun's bounce alone.
     let water = if layout.water && work.full_passes == 0 { kn.water } else { 0.0 };
     out.extend([water, 0.0, 0.0, 0.0].iter().flat_map(|x| x.to_le_bytes()));
+    let mut sky = [[0.0f32; 4]; 11];
+    if let Some(sh) = shape.as_ref() {
+        for (i, c) in sh.sh.iter().enumerate() {
+            sky[i] = [c[0], c[1], c[2], 0.0];
+        }
+        sky[9] = [sh.reference[0], sh.reference[1], sh.reference[2], 1.0];
+        sky[10] = [sh.cloud, file::open_sky(Some(sh)), 0.0, 0.0];
+    } else {
+        sky[10] = [0.0, 1.0, 0.0, 0.0];
+    }
+    out.extend(sky.iter().flatten().flat_map(|x| x.to_le_bytes()));
     debug_assert_eq!(out.len() as u64, PARAMS_BYTES);
     out
 }
@@ -474,6 +591,8 @@ pub struct Planned {
     rows: [[f32; 4]; 4],
     /// The attached lights' cube faces to draw first: layer and rows.
     faces: Vec<(u32, [[f32; 4]; 4])>,
+    /// Copy the received words here after the copies into the pages.
+    readback: Option<wgpu::Buffer>,
 }
 
 struct GpuPage {
@@ -495,6 +614,21 @@ struct State {
     maps: u64,
     /// The attached lights' slots and cubes.
     slots: attached::Slots,
+    /// The lamps' live generation the table holds ([`set_lamps_live`]).
+    lamps: u64,
+    /// A converged capture's burst is running.
+    converging: bool,
+    /// The received pages' readback, and the working frames since the last.
+    readback: Readback,
+    since_readback: u32,
+}
+
+/// The received pages' copy on its way to the CPU.
+enum Readback {
+    Idle,
+    /// Copied in a frame `frames` ago.
+    Copied(wgpu::Buffer, u32),
+    Mapping(wgpu::Buffer, Arc<Mutex<Option<bool>>>),
 }
 
 /// A BSP's live light on the GPU.
@@ -510,8 +644,16 @@ pub struct LiveBounce {
     taps: usize,
     clusters: usize,
     layout: Layout,
+    /// The placed lights' fitted strengths, and where the table holds them.
+    fitted: Vec<[f32; 3]>,
+    table: wgpu::Buffer,
+    /// The received pages' words: bundle page, rectangle, first word, row.
+    placed: Vec<(u32, [u32; 4], u32, u32)>,
+    words_len: u32,
     centre: [f32; 3],
     radius: f32,
+    /// The surfels' bounds.
+    lo_hi: [[f32; 3]; 2],
     state: Mutex<State>,
     params: wgpu::Buffer,
     shared: wgpu::BindGroup,
@@ -608,7 +750,7 @@ impl LiveBounce {
         let read = wgpu::BufferUsages::STORAGE;
         let surfels = buffer(device, "live bounce surfels", &surfel_bytes(lb), read);
         let graph = buffer(device, "live bounce links", &graph, read);
-        let table = buffer(device, "live bounce table", &table, read);
+        let table = buffer(device, "live bounce table", &table, read | wgpu::BufferUsages::COPY_DST);
         let extra_buffer = buffer(device, "live bounce lamps and texels", &extra, read);
         let radiance = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("live bounce radiance"),
@@ -737,8 +879,12 @@ impl LiveBounce {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
                     count: None,
                 },
+                crate::cloud_shadow::layout_entries(CLOUD_BINDING, wgpu::ShaderStages::COMPUTE)[0],
+                crate::cloud_shadow::layout_entries(CLOUD_BINDING, wgpu::ShaderStages::COMPUTE)[1],
             ],
         });
+        let cloud = crate::cloud_shadow::registered(device);
+        crate::cloud_shadow::note_bounds(Some([lo, hi]));
         let page_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("live bounce page"),
             entries: &[uniform(0, PAGE_BYTES), texture(1, wgpu::TextureSampleType::Float { filterable: true })],
@@ -760,8 +906,11 @@ impl LiveBounce {
                 wgpu::BindGroupEntry { binding: 10, resource: attached_buffer.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&cube_array) },
                 wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::Sampler(&cube_compare) },
+                cloud.entries(CLOUD_BINDING)[0].clone(),
+                cloud.entries(CLOUD_BINDING)[1].clone(),
             ],
         });
+        let readback_pages: Vec<(u32, [u32; 4], u32, u32)> = pages.iter().zip(&placed).map(|(p, &(_, first, row, rect))| (p.page.page, rect, first, row)).collect();
         let gpu_pages = pages
             .into_iter()
             .zip(placed)
@@ -788,7 +937,7 @@ impl LiveBounce {
             .collect();
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("live bounce"),
-            source: wgpu::ShaderSource::Wgsl(WGSL.into()),
+            source: wgpu::ShaderSource::Wgsl(source().into()),
         });
         let one = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("live bounce"),
@@ -823,9 +972,24 @@ impl LiveBounce {
             taps: lb.tap_words.len(),
             clusters: lb.clusters.len(),
             layout,
+            fitted: lb.lamps.clone(),
+            table,
+            placed: readback_pages,
+            words_len: words,
             centre,
             radius,
-            state: Mutex::new(State { schedule: Schedule::new(), planned: None, map: None, maps: 0, slots: attached::Slots::default() }),
+            lo_hi: [lo, hi],
+            state: Mutex::new(State {
+                schedule: Schedule::new(),
+                planned: None,
+                map: None,
+                maps: 0,
+                slots: attached::Slots::default(),
+                lamps: 0,
+                converging: false,
+                readback: Readback::Idle,
+                since_readback: 0,
+            }),
             params,
             shared,
             words: words_buffer,
@@ -844,10 +1008,27 @@ impl LiveBounce {
         })
     }
 
+    /// The first sun's fitted `k`, page units.
+    pub fn k(&self) -> [f32; 3] {
+        self.k
+    }
+
+    /// The surfels' bounds: the BSP's lit extent.
+    pub fn bounds(&self) -> Option<[[f32; 3]; 2]> {
+        Some(self.lo_hi)
+    }
+
+    /// The baked sun's direction, towards the sun: the authored sun the
+    /// atmosphere's shape is relative to.
+    pub fn authored_sun(&self) -> [f32; 3] {
+        self.to_sun
+    }
+
     /// This frame's work for the live sun `to_sun` at strength `scale`,
     /// with the writes to run ahead of [`Self::record`] (the params, and
-    /// under [`Mode::Live`] the attached lights): `None` when the frame was
-    /// planned already (a second view) or has nothing to do.
+    /// under [`Mode::Live`] the attached lights, and the lamps' live
+    /// strengths when they changed): `None` when the frame was planned
+    /// already (a second view) or has nothing to do.
     pub fn plan(&self, to_sun: [f32; 3], scale: f32) -> Option<(Planned, Vec<(wgpu::Buffer, u64, Vec<u8>)>)> {
         let frame = FRAME.load(Ordering::Relaxed);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -855,7 +1036,10 @@ impl LiveBounce {
             return None;
         }
         state.planned = Some(frame);
+        self.poll_readback(&mut state);
         let mode = mode();
+        let mut writes = Vec::new();
+        let mut knobs = knobs();
         // The attached lights (slice 3) light the relight under Live alone;
         // a change of them trickles the solve, as does their going.
         let lights = if mode == Mode::Live { attached::offered() } else { Vec::new() };
@@ -870,7 +1054,39 @@ impl LiveBounce {
         if attached.as_ref().is_some_and(|a| a.changed || !a.faces.is_empty()) {
             state.schedule.stir();
         }
-        let work = state.schedule.next_with(self.to_sun, to_sun, scale, mode, knobs());
+        if mode == Mode::Live {
+            // The atmosphere's sky and sun (dynamic-live-gi.md, "Sky light").
+            knobs.shape = Some(crate::atmosphere::shape(to_sun, self.to_sun));
+            // The lamps' live colour and state: the table's rows again, and
+            // a burst.
+            let (generation, scales) = LAMPS_LIVE.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if generation != state.lamps && !self.fitted.is_empty() {
+                state.lamps = generation;
+                let rows = lamp_rows(&self.fitted, scales.as_deref());
+                let at = 16 * u64::from(self.layout.table_at[1]);
+                writes.push((self.table.clone(), at, rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect()));
+                state.schedule.restart();
+            }
+            // Drifting clouds keep the solve trickling.
+            if crate::cloud_shadow::drifting() {
+                state.schedule.keep_trickling();
+            }
+        }
+        // A converged capture: a burst of every bounce pass, then done.
+        if CONVERGE.swap(false, Ordering::Relaxed) {
+            state.schedule.restart();
+            state.converging = true;
+        }
+        if state.converging {
+            knobs.bounces = file::MAX_BOUNCES;
+        }
+        let work = state.schedule.next_with(self.to_sun, to_sun, scale, mode, knobs);
+        if state.converging && state.schedule.live() && state.schedule.stage() != Stage::Burst {
+            // This frame's work ends the burst: the frame drawn with it is
+            // the fixed point.
+            state.converging = false;
+            CONVERGED.store(true, Ordering::Relaxed);
+        }
         if let Some(dir) = work.sun_map {
             state.map = Some(dir);
             state.maps += 1;
@@ -899,20 +1115,79 @@ impl LiveBounce {
             rows: map_rows(towards, self.centre, self.radius),
             bias: 2.0 / MAP_EDGE as f32,
         });
-        let sky = self.sky_mean.map(|c| c * SKY.get() / std::f32::consts::PI);
-        crate::volumes::note_live_sun(&self.device, Some(crate::volumes::LiveSun { colour: self.k, sky, far }));
+        // Under the live light the atmosphere's shape tints the sun (`k'`)
+        // and scales the sky by the open sky's change.
+        let shape = work.knobs.shape.filter(|_| mode == Mode::Live);
+        let colour: [f32; 3] = std::array::from_fn(|c| self.k[c] * shape.map_or(1.0, |s| s.sun[c]));
+        let open = file::open_sky(shape.as_ref());
+        let sky = self.sky_mean.map(|c| c * SKY.get() * open / std::f32::consts::PI);
+        crate::volumes::note_live_sun(&self.device, Some(crate::volumes::LiveSun { colour, sky, far }));
         if work.is_idle() {
             return None;
         }
         let rows = map_rows(state.map.unwrap_or(work.to_sun), self.centre, self.radius);
         let bytes = params_bytes(&work, self.k, &rows, self.radius, self.surfels, &self.layout);
-        let mut writes = vec![(self.params.clone(), 0, bytes)];
+        writes.push((self.params.clone(), 0, bytes));
         let mut faces = Vec::new();
         if let Some(a) = attached {
             writes.push((self.attached.clone(), 0, a.words.iter().flatten().flat_map(|x| x.to_le_bytes()).collect()));
             faces = a.faces;
         }
-        Some((Planned { work, rows, faces }, writes))
+        // Under the live light, every few working frames that receive pages,
+        // their words go to the CPU for the objects.
+        let readback = mode == Mode::Live && work.receive.is_some() && matches!(state.readback, Readback::Idle) && {
+            state.since_readback += 1;
+            state.since_readback >= READBACK_EVERY || state.schedule.stage() != Stage::Burst && state.since_readback >= 1 && work.receive == Some((1, 0))
+        };
+        let readback = readback.then(|| {
+            state.since_readback = 0;
+            let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("live bounce words readback"),
+                size: 4 * u64::from(self.words_len.max(4)),
+                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            });
+            state.readback = Readback::Copied(buffer.clone(), 0);
+            buffer
+        });
+        Some((Planned { work, rows, faces, readback }, writes))
+    }
+
+    /// Moves the received pages' readback on, once a frame: maps the copy
+    /// a few frames after it was recorded and, mapped, publishes the words
+    /// for [`live_ambient_at`]. A failed map is logged once and the
+    /// objects keep the last words.
+    fn poll_readback(&self, state: &mut State) {
+        match std::mem::replace(&mut state.readback, Readback::Idle) {
+            Readback::Idle => {}
+            Readback::Copied(buffer, frames) if frames + 1 < MAP_AFTER_FRAMES => state.readback = Readback::Copied(buffer, frames + 1),
+            Readback::Copied(buffer, _) => {
+                let flag = Arc::new(Mutex::new(None));
+                let set = Arc::clone(&flag);
+                buffer.slice(..).map_async(wgpu::MapMode::Read, move |r| {
+                    *set.lock().unwrap_or_else(|e| e.into_inner()) = Some(r.is_ok());
+                });
+                state.readback = Readback::Mapping(buffer, flag);
+            }
+            Readback::Mapping(buffer, flag) => {
+                let _ = self.device.poll(wgpu::PollType::Poll);
+                let done = *flag.lock().unwrap_or_else(|e| e.into_inner());
+                match done {
+                    None => state.readback = Readback::Mapping(buffer, flag),
+                    Some(true) => {
+                        match buffer.slice(..).get_mapped_range() {
+                            Ok(bytes) => {
+                                let words = bytes.chunks_exact(4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+                                *LIVE_WORDS.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(LiveWords { pages: self.placed.clone(), words }));
+                            }
+                            Err(_) => logging::error_once!(target: "native_render", "live bounce: the received pages did not read back; objects keep the last"),
+                        }
+                        buffer.unmap();
+                    }
+                    Some(false) => logging::error_once!(target: "native_render", "live bounce: the received pages failed to map; objects keep the last"),
+                }
+            }
+        }
     }
 
     /// Records `planned`: the sun map of the static `world` when the sun
@@ -982,7 +1257,16 @@ impl LiveBounce {
                 wgpu::Extent3d { width: p.rect[2], height: p.rect[3], depth_or_array_layers: 1 },
             );
         }
+        if let Some(read) = &planned.readback {
+            encoder.copy_buffer_to_buffer(&self.words, 0, read, 0, read.size().min(self.words.size()));
+        }
     }
+}
+
+/// The passes' module: `live_bounce.wgsl` and the cloud shadow map's
+/// lookup at its bindings.
+fn source() -> String {
+    format!("{WGSL}\n{}", crate::cloud_shadow::wgsl(0, CLOUD_BINDING))
 }
 
 #[cfg(test)]
@@ -991,7 +1275,7 @@ mod tests {
 
     #[test]
     fn the_passes_validate() {
-        shaders::validate(WGSL).expect("live bounce WGSL");
+        shaders::validate(&source()).expect("live bounce WGSL");
     }
 
     /// The attached lights' words sit where `attached_light` reads them.
@@ -1048,11 +1332,37 @@ mod tests {
         assert_eq!((40..48).map(u).collect::<Vec<_>>(), vec![3, 4, 5, 6, 7, 8, 9, 10]);
         assert_eq!((48..52).map(u).collect::<Vec<_>>(), vec![11, 12, 13, 14], "where the water starts");
         assert_eq!((52..56).map(f).collect::<Vec<_>>(), vec![Knobs::default().water, 0.0, 0.0, 0.0], "gi.water");
+        assert_eq!([f(56 + 36), f(56 + 39), f(56 + 41)], [0.0, 0.0, 1.0], "no shape: off, and the fill's open sky 1");
         let reference = Work { full_passes: 4, bounce: Some((4, 3)), mode: Mode::Live, ..work };
         let b = params_bytes(&reference, [1.0; 3], &rows, 10.0, 99, &layout);
         let u = |i: usize| u32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
         assert_eq!([u(25), u(26), u(27)], [1, 0, Mode::Drawn.word()], "the reference bounces every surfel, lit by the sun alone");
+        let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
         assert_eq!(f(52), 0.0, "and without water");
+        // The live light's shape: k' on the sun, the SH, the reference and
+        // the cloud; the reference's passes read none of it.
+        let shape = file::SkyShape { sun: [1.0, 0.5, 0.25], cloud: 0.25, ..file::SkyShape::flat() };
+        let live = Work { mode: Mode::Live, knobs: Knobs { shape: Some(shape), ..Knobs::default() }, ..work };
+        let b = params_bytes(&live, [2.0, 4.0, 8.0], &rows, 10.0, 99, &layout);
+        let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
+        assert_eq!([f(4), f(5), f(6)], [1.0, 1.0, 1.0], "k' / k on the sun, times the strength");
+        assert_eq!(f(56), shape.sh[0][0]);
+        assert_eq!([f(56 + 36), f(56 + 37), f(56 + 38), f(56 + 39)], [1.0, 1.0, 1.0, 1.0]);
+        assert_eq!(f(56 + 40), 0.25);
+        let early = Work { full_passes: 4, ..live };
+        let b = params_bytes(&early, [2.0, 4.0, 8.0], &rows, 10.0, 99, &layout);
+        let f = |i: usize| f32::from_le_bytes(b[4 * i..4 * i + 4].try_into().unwrap());
+        assert_eq!([f(4), f(5), f(6), f(56 + 39)], [1.0, 2.0, 4.0, 0.0], "the reference: the fitted sun, no shape");
+    }
+
+    #[test]
+    fn the_lamps_take_their_live_colour_and_state() {
+        let fitted = [[2.0, 2.0, 2.0], [1.0, 0.5, 0.25]];
+        assert_eq!(lamp_rows(&fitted, None), vec![[2.0, 2.0, 2.0, 0.0], [1.0, 0.5, 0.25, 0.0]]);
+        let rows = lamp_rows(&fitted, Some(&[[0.0; 3]]));
+        assert_eq!(rows, vec![[0.0; 4], [1.0, 0.5, 0.25, 0.0]], "the first off, the second past the list as fitted");
+        let rows = lamp_rows(&fitted, Some(&[[1.0, 0.5, 0.0], [2.0; 3]]));
+        assert_eq!(rows, vec![[2.0, 1.0, 0.0, 0.0], [2.0, 1.0, 0.5, 0.0]]);
     }
 
     /// The table and the extra words land where the layout says, as the

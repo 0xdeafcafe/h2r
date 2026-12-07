@@ -27,6 +27,10 @@
 //                 zero where the pixel's surface is in front of the cloud,
 //                 plus the shafts in the sun's colour.
 //                 The blend state does scene * a + rgb.
+//   fs_cloud_shadow  one band of the cloud shadow map (Dynamic,
+//                 `cloud_shadow`): each texel the layer's optical depth
+//                 along the sun from the layer's base over its place on
+//                 the BSP, in 12 steps.
 //
 // Lengths are world units; `t` along a ray is view depth (the ray's
 // direction has a unit component along the camera's forward), so it
@@ -85,6 +89,13 @@ struct SkyStats {
 @group(1) @binding(1) var tex_b: texture_2d<f32>;
 @group(1) @binding(2) var dist_tex: texture_2d<f32>;
 @group(1) @binding(3) var shaft_tex: texture_2d<f32>;
+// fs_cloud_shadow's block (`cloud_shadow::DrawBlock`), in a group of its own.
+struct ShadowDraw {
+    map: vec4f,   // xy: the map's world x, y at texel (0, 0)'s corner; zw: its world size
+    sun: vec4f,   // xyz: towards the sun; w: the map's plane (the layer's base)
+    info: vec4f,  // x: the map's edge in texels
+};
+@group(1) @binding(4) var<uniform> shadow_draw: ShadowDraw;
 
 // A coarse step is COARSE fine ones; at most MAX_STEPS samples a ray. A
 // fine step is the item's shortest (`cp.march.z`: a share of the layer's
@@ -1101,4 +1112,26 @@ fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let froxels = cp.blend.w > 0.5 && surface < FAR;
     let shafts = textureSampleLevel(shaft_tex, edge_smp, uv, 0.0).r * sun_colour() * select(1.0, 0.0, froxels);
     return vec4f(c.rgb * shown + shafts, mix(1.0, c.a, shown));
+}
+
+// ---------------------------------------------------------------- cloud shadow
+
+const SHADOW_STEPS: i32 = 12;
+
+@fragment
+fn fs_cloud_shadow(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let uv = pos.xy / shadow_draw.info.x;
+    let start = vec3f(shadow_draw.map.xy + uv * shadow_draw.map.zw, shadow_draw.sun.w);
+    let s = shadow_draw.sun.xyz;
+    let span = slab(start.z, s.z, cp.layer.x, cp.layer.y);
+    if s.z <= 0.0 || span.x >= span.y {
+        return vec4f(0.0);
+    }
+    let len = (span.y - span.x) / f32(SHADOW_STEPS);
+    var od = 0.0;
+    for (var i = 0; i < SHADOW_STEPS; i++) {
+        let w = start + s * (span.x + (f32(i) + 0.5) * len);
+        od += cloud_in(w, weather_at(w), large_at(w, len), SHADE, len, 0.0).x * len;
+    }
+    return vec4f(od * cp.layer.w, 0.0, 0.0, 0.0);
 }

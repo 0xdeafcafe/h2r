@@ -392,7 +392,7 @@ impl Volumes {
         let grid = &self.grids[at].1;
         let grid_buffer = grid.block.clone()?;
         let frame = grid.builds;
-        let apply_block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, aerial.as_ref(), to_sun, frame);
+        let apply_block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, aerial.as_ref(), frame);
         let apply_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("volumes apply"),
             contents: bytemuck::bytes_of(&apply_block),

@@ -77,6 +77,7 @@ fn install_overrides(agent: &agent::Agent, watch: bool) {
     declare_sun_params(hub);
     declare_lightmap_params(hub);
     declare_cloud_params(hub);
+    declare_atmosphere_params(hub);
     #[cfg(not(target_arch = "wasm32"))]
     {
         use native_render::contact_ao::{OVERRIDE_FILE, install_reload};
@@ -279,6 +280,26 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         "Dynamic: one term alone (0 all, 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure as grey)",
         native_render::live_bounce::set_term,
     );
+}
+
+/// The atmosphere's params under Lighting Dynamic
+/// (docs/engine/native-render/lighting/dynamic-live-gi.md, "Dials"):
+/// `sky.authored`, `sky.cloud`, `sky.repaint`, `atmo.rayleigh`, `atmo.mie`,
+/// `atmo.albedo`, `atmo.scale` and `fog.aerial`, one per field of the map's
+/// `sky-light` item (`native_render::atmosphere::FIELDS`), NaN (the
+/// default) for the item's value. A set value holds across map loads
+/// until reset; Studio's Light lens lists them and its Save writes them
+/// into the map's item.
+#[cfg(feature = "gpu")]
+fn declare_atmosphere_params(hub: &hot_render::Hub) {
+    for &(param, _, about) in native_render::atmosphere::FIELDS {
+        let about = format!("{about} (NaN: the map's sky-light item)");
+        hub.declare_param_with(param, f32::NAN, &about, move |v| {
+            if let Err(why) = native_render::atmosphere::set_override(param, v.is_finite().then_some(v)) {
+                logging::warn!(target: "atmosphere", "{param} not set: {why}");
+            }
+        });
+    }
 }
 
 /// The `clouds.*` params (docs/engine/native-render/post/clouds.md,

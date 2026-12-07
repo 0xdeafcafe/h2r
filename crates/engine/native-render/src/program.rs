@@ -3052,6 +3052,8 @@ impl Gpu {
         // its layers ([`crate::bundle_world`]).
         if program.pixel_options.lightmap_arm.is_some() {
             entries.extend(crate::bundle_world::layout_entries());
+            // And the cloud shadow map under Dynamic ([`crate::cloud_shadow`]).
+            entries.extend(crate::cloud_shadow::arm_layout_entries());
         }
         let textures_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("native world program textures"),
@@ -3303,10 +3305,16 @@ impl Gpu {
             (Some(_), None) => Some(crate::bundle_world::registered(device)?),
             _ => None,
         };
+        // The arm binds the device's one cloud shadow map, whose block
+        // reads no shadow unless Dynamic's clouds drew it.
+        let cloud = options.lightmap_arm.is_some().then(|| crate::cloud_shadow::registered(device));
         if options.lightmap_arm.is_some()
             && let Some(layers) = layers.or(retail_layers.as_ref())
         {
             entries.extend(layers.entries());
+        }
+        if let Some(cloud) = &cloud {
+            entries.extend(cloud.entries(shaders::psh::CLOUD_SHADOW_BINDINGS[0]));
         }
         Some(gfx::churn::create_bind_group(
             device,

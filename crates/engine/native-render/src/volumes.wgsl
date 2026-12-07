@@ -87,7 +87,7 @@ struct Apply {
     proj: vec4f,     // xs, ys, dx, dy
     rect: vec4f,     // the view's rectangle in the scene's texels: x, y, w, h
     depth: vec4f,    // x: far (the W-buffer's scale); y: a stored depth from which a pixel is sky; z: the aerial LUT's reach; w: the frame (dither)
-    aerial: vec4f,   // xy: the sun's azimuth as a unit vector (the aerial LUT's u); z: 1 when a LUT is bound
+    aerial: vec4f,   // z: 1 when a LUT is bound; w: its share (fog.aerial)
 }
 
 @group(0) @binding(0) var<uniform> grid: Grid;
@@ -347,18 +347,18 @@ fn grid_uvw(p: vec3f) -> vec3f {
     return vec3f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, t - 0.5 / n);
 }
 
-// The aerial LUT's coordinates for a ray `d` (unit) and distance `dist`
-// (atmosphere::AerialLut's contract, volumes.rs `AerialBinding`): u the
-// azimuth from the sun's, 0 towards it, 1 away; v 0.5 + 0.5 * d.z; w the
-// distance over the LUT's reach.
-fn aerial_uvw(d: vec3f, dist: f32) -> vec3f {
-    let h = length(d.xy);
-    var c = 1.0;
-    if h > 1e-5 {
-        c = dot(d.xy / h, apply.aerial.xy);
+// The aerial LUT at the view's pixel `uv` (0..1, y down) and view depth
+// `t` (atmosphere::AerialLut's contract, atmosphere::aerial_wgsl's
+// `atmo_aerial`, volumes.rs `AerialBinding`): rgb the in-scattered light,
+// a the transmittance; before the first slice the haze fades in from none.
+fn aerial_at(uv: vec2f, t: f32) -> vec4f {
+    if t <= 0.0 {
+        return vec4f(0.0, 0.0, 0.0, 1.0);
     }
-    let u = acos(clamp(c, -1.0, 1.0)) / PI;
-    return vec3f(u, 0.5 + 0.5 * d.z, clamp(dist / max(apply.depth.z, 1e-3), 0.0, 1.0));
+    let slices = f32(textureDimensions(aerial_lut).z);
+    let s = clamp(t / max(apply.depth.z, 1e-3) * slices, 0.0, slices);
+    let v = textureSampleLevel(aerial_lut, linear_smp, vec3f(clamp(uv, vec2f(0.0), vec2f(1.0)), max(s - 0.5, 0.5) / slices), 0.0);
+    return mix(vec4f(0.0, 0.0, 0.0, 1.0), v, clamp(s, 0.0, 1.0));
 }
 
 @fragment
@@ -389,14 +389,14 @@ fn fs_apply(@builtin(position) frag: vec4f) -> @location(0) vec4f {
     if sky {
         r.a = 1.0;
     }
-    // Slice 2's aerial perspective outside the grid's: neutral (0, 0) where
-    // no LUT is bound.
-    if apply.aerial.z > 0.5 {
-        let rel = p - apply.eye.xyz;
-        let dist = length(rel);
-        let a = textureSampleLevel(aerial_lut, linear_smp, aerial_uvw(rel / max(dist, 1e-5), select(dist, apply.depth.z, sky)), 0.0);
-        let ta = 1.0 - clamp(a.a, 0.0, 1.0);
-        r = vec4f(r.rgb * ta + a.rgb, r.a * ta);
+    // Slice 2's aerial perspective outside the grid's, at its share
+    // (fog.aerial): neutral where no LUT is bound.
+    if apply.aerial.z > 0.5 && apply.aerial.w > 0.0 {
+        let uv = (frag.xy - apply.rect.xy) / max(apply.rect.zw, vec2f(1.0));
+        let a = aerial_at(uv, select(w, apply.depth.z, sky));
+        let share = apply.aerial.w;
+        let ta = mix(1.0, clamp(a.a, 0.0, 1.0), share);
+        r = vec4f(r.rgb * ta + a.rgb * share, r.a * ta);
     }
     // An ordered dither of half an 8-bit step: no steps in a faint haze.
     let dither = fract(52.9829189 * fract(dot(frag.xy + apply.depth.w * 5.588238, vec2f(0.06711056, 0.00583715)))) - 0.5;

@@ -370,19 +370,18 @@ pub struct ApplyBlock {
     /// Far (the W-buffer's scale), [`SKY_DEPTH`], the aerial LUT's reach,
     /// the frame (the dither's).
     pub depth: [f32; 4],
-    /// xy the sun's azimuth as a unit vector, z 1 with an aerial LUT bound.
+    /// z 1 with an aerial LUT bound, w its share (`fog.aerial`); xy 0.
     pub aerial: [f32; 4],
 }
 
 /// The view's block: `camera` the view's lens (each eye's own in a
 /// two-eye draw), `far` its far plane.
-pub fn apply_block(camera: &GridCamera, far: f32, rect: [f32; 4], aerial: Option<&AerialBinding>, to_sun: Option<[f32; 3]>, frame: u64) -> ApplyBlock {
-    let azimuth = to_sun.and_then(|s| unit([s[0], s[1], 0.0])).unwrap_or([1.0, 0.0, 0.0]);
+pub fn apply_block(camera: &GridCamera, far: f32, rect: [f32; 4], aerial: Option<&AerialBinding>, frame: u64) -> ApplyBlock {
     ApplyBlock {
         camera: camera.rows(),
         rect,
         depth: [far, SKY_DEPTH, aerial.map_or(1.0, |a| a.reach), (frame % 4096) as f32],
-        aerial: [azimuth[0], azimuth[1], if aerial.is_some() { 1.0 } else { 0.0 }, 0.0],
+        aerial: [0.0, 0.0, if aerial.is_some() { 1.0 } else { 0.0 }, aerial.map_or(0.0, |a| a.share.clamp(0.0, 1.0))],
     }
 }
 
@@ -446,19 +445,22 @@ pub fn grid_block(camera: &GridCamera, size: [u32; 3], frame: u64, prev: Option<
 // ------------------------------------------------------------------- seams
 
 /// Slice 2's aerial perspective (`atmosphere::AerialLut`) as the apply
-/// pass reads it ([`offer_aerial`]). With none offered the apply pass
+/// pass reads it ([`offer_aerial`], offered by
+/// `atmosphere::offer_to_volumes`). With none offered the apply pass
 /// reads no LUT: no haze past the grid's own.
 #[derive(Clone, Debug)]
 pub struct AerialBinding {
-    /// A 3D texture, filterable float (`Rgba16Float`): rgb the light
-    /// scattered in between the eye and a point, page units; a one less
-    /// the transmittance there (0: clear air). u the ray's azimuth from the
-    /// sun's, 0 towards it to 1 away (`acos` of the horizontal cosine over
-    /// pi); v `0.5 + 0.5 * d.z` of the unit ray `d`; w the distance over
-    /// [`Self::reach`], clamped.
+    /// A 3D texture, filterable float (`Rgba16Float`), the view's frustum
+    /// (`atmosphere.wgsl`'s `cs_aerial`): rgb the light scattered in
+    /// between the eye and a point, page units; a the transmittance there
+    /// (1: clear air). u, v the pixel's place in the view (0..1, y down);
+    /// slice `z` holds view depth `(z + 1) / slices * reach`, and before the
+    /// first slice the haze fades in from none (`atmosphere::aerial_wgsl`).
     pub view: wgpu::TextureView,
-    /// World units at w = 1; a sky pixel reads w = 1.
+    /// The far slice's view depth, world units; a sky pixel reads it.
     pub reach: f32,
+    /// `fog.aerial`: the share of the haze the apply pass lays on, 0 to 1.
+    pub share: f32,
 }
 
 /// Slice 2's cloud shadow map (`cloud_shadow::CloudShadowMap`) as the
@@ -793,9 +795,9 @@ mod tests {
     #[test]
     fn the_apply_block_names_its_lut() {
         let g = GridCamera::of(&camera()).unwrap();
-        let b = apply_block(&g, 1000.0, [0.0, 0.0, 1280.0, 720.0], None, Some([0.0, 2.0, 1.0]), 5);
+        let b = apply_block(&g, 1000.0, [0.0, 0.0, 1280.0, 720.0], None, 5);
         assert_eq!(b.depth, [1000.0, SKY_DEPTH, 1.0, 5.0]);
-        assert_eq!(b.aerial, [0.0, 1.0, 0.0, 0.0], "the sun's azimuth; no LUT");
+        assert_eq!(b.aerial, [0.0, 0.0, 0.0, 0.0], "no LUT");
     }
 
     #[test]

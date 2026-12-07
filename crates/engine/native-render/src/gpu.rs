@@ -469,6 +469,9 @@ struct SunPass {
     /// The live sun's bounce and this frame's work for it (planned once a
     /// frame, by the first view: [`crate::live_bounce::LiveBounce::plan`]).
     bounce: Option<(Arc<crate::live_bounce::LiveBounce>, crate::live_bounce::Planned)>,
+    /// Under Dynamic's live light, the atmosphere's LUTs that are due and
+    /// the view's aerial perspective ([`crate::atmosphere::Atmosphere::plan`]).
+    atmosphere: Option<(Arc<crate::atmosphere::Atmosphere>, crate::atmosphere::Planned, wgpu::Device)>,
 }
 
 /// The depth pass shared with [`GpuWorld`] so a recorded pass outlives the
@@ -483,6 +486,9 @@ impl SunFrame {
         // its passes and its pages' copies, before any world draw samples them.
         if let Some((bounce, planned)) = &p.bounce {
             bounce.record(encoder, planned, &p.geometry);
+        }
+        if let Some((atmosphere, planned, device)) = &p.atmosphere {
+            atmosphere.record(device, encoder, planned);
         }
         if p.cascades_drawn {
             return;
@@ -853,6 +859,7 @@ impl GpuWorld {
                 // bounce and stops.
                 cascades_drawn: true,
                 bounce: Some((Arc::clone(lb), planned)),
+                atmosphere: None,
             },
         })
     }
@@ -893,7 +900,12 @@ impl GpuWorld {
         } else {
             None
         };
-        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure);
+        // Under the live light, the atmosphere's sun colour (`k' / k`,
+        // dynamic-live-gi.md, "Sky light") on the arm's sun.
+        let live_bounce = self.programs.as_ref().and_then(ProgramSet::live_bounce).filter(|_| exposure.is_some());
+        let shape = live_bounce.map(|lb| crate::atmosphere::shape(to_sun, lb.authored_sun()));
+        let tint = shape.map(|s| s.sun);
+        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
         // A multiview pass (docs/engine/native-render/stereo-single-pass.md):
         // the block holds both eyes' rows, the left's first. The stages
         // after the run that walk the right eye read the block with that
@@ -904,7 +916,7 @@ impl GpuWorld {
         if crate::program::drawing_multiview() {
             let second = crate::stereo::single_pass::second_eye()?;
             let right_view = ViewInputs { constants: second.constants, ..*view };
-            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure);
+            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
             let swapped = right.with_right(&block);
             block = block.with_right(&right);
             crate::stereo::single_pass::stash_sun(Some((
@@ -931,6 +943,30 @@ impl GpuWorld {
         // published: the plan is the draw's (one offer, the eyes' cover),
         // so planning it again would only make the buffers, and every
         // local receiver's texture group, a second time.
+        // The cloud shadow map's block the arm and the surfels read
+        // (strength 0 unless the clouds drew it for the live light), and
+        // the atmosphere's LUTs and the view's aerial perspective; the
+        // aerial seam's block goes back to no haze outside the live light.
+        writes.push(crate::cloud_shadow::registered(&sun.device).write());
+        // The froxel grid reads the same map and the view's aerial volume
+        // (volumes.rs's seams).
+        crate::cloud_shadow::offer_to_volumes(&sun.device);
+        crate::atmosphere::offer_to_volumes(&sun.device, shape.is_some());
+        // The LUTs are made at the first Dynamic frame; after it, a frame
+        // under any other value writes the aerial seam back to no haze.
+        let lut = if shape.is_some() { Some(crate::atmosphere::registered(&sun.device)) } else { crate::atmosphere::existing(&sun.device) };
+        let atmosphere = lut.and_then(|lut| {
+            let look = crate::atmosphere::in_force();
+            let light = match (live_bounce, shape.as_ref()) {
+                (Some(lb), Some(s)) => crate::atmosphere::sun_light(lb.k(), s).map(|c| c * strength.max(0.0)),
+                _ => [0.0; 3],
+            };
+            let ground = live_bounce.and_then(|lb| lb.bounds()).map_or(0.0, |b| b[0][2]);
+            let atmo = crate::atmosphere::AtmoBlock::new(&look, to_sun, light, camera.position, ground, crate::clouds::rays(camera), shape.is_some());
+            let (planned, atmo_writes) = lut.plan(atmo, shape.is_some());
+            writes.extend(atmo_writes);
+            planned.map(|p| (lut, p, sun.device.clone()))
+        });
         let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights) };
         // A family's surfaces that read the view's cascades and local
         // shadows through a light list of their own (docs/games/h3/dynamic-lighting.md)
@@ -949,6 +985,7 @@ impl GpuWorld {
                 local,
                 cascades_drawn,
                 bounce,
+                atmosphere,
             },
         })
     }

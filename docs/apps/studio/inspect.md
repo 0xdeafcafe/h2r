@@ -365,6 +365,9 @@ the named stage builds its uniforms.
 | `vol.density`, `vol.g` (built) | 1, 0.7 | under Dynamic, a scale of the haze's base extinction (0 to 16), and the sun's scattering anisotropy (±0.95; lamps take a third of it) | `native_render::volumes` | nothing |
 | `vol.sun`, `vol.lamps`, `vol.sky` (built) | 1, 1, 1 | under Dynamic, the sun's, the lamps' and flashlights', and the sky light's in-scatter | `native_render::volumes` | nothing |
 | `vol.history` (built) | 0.9 | under Dynamic, the share of last frame's grid kept (0 one frame, at most 0.98) | `native_render::volumes` | nothing |
+| `sky.authored`, `sky.cloud`, `sky.repaint` (built; NaN is the item's) | NaN (0.6, 0.5, 0.5) | under Dynamic, the painted sky's share against the model; how far cloud cover dims and greys the sky light; the dome's tint (read by nothing yet) | `native_render::atmosphere` | the map's `sky-light` item, by **Save to map...** |
+| `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` (built; NaN is the item's) | NaN (1, 1, 0.3, 0.05) | under Dynamic, the model's Rayleigh and Mie scales, the ground albedo, and km of air a world unit | `native_render::atmosphere` | the same |
+| `fog.aerial` (built; NaN is the item's) | NaN (0.5) | under Dynamic, the aerial perspective's share against Halo's fog in the volumetrics' apply pass | `native_render::atmosphere` | the same |
 | `fog.density`, `fog.colour` | 1, tag | the frame's fog item | `native_render::fog`, `fog_gpu.rs` | the `fog ` or `fpch` tag |
 | `glow.scale` | 1 | the post glow | `glow.rs` | nothing |
 | `shadow.darkness` | 1 | object shadows | the object-shadow stage (`frame_graph/shadows.rs`) | nothing |

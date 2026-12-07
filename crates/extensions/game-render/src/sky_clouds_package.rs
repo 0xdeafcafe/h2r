@@ -74,7 +74,7 @@ pub struct Loaded {
 
 /// The map's bare name: `ascension` for `maps/Ascension.map`, or for
 /// `maps\ascension` (the cache header's name is already bare).
-fn bare(map: &str) -> String {
+pub(crate) fn bare(map: &str) -> String {
     let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
     file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
 }

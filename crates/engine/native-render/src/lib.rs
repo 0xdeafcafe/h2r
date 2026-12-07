@@ -250,6 +250,10 @@ pub mod live_bounce;
 pub mod volumes;
 #[cfg(feature = "gpu")]
 pub mod volumes_gpu;
+#[cfg(feature = "gpu")]
+pub mod atmosphere;
+#[cfg(feature = "gpu")]
+pub mod cloud_shadow;
 pub mod text;
 #[cfg(feature = "gpu")]
 pub mod texture_groups;
