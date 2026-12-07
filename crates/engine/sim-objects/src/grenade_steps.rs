@@ -309,6 +309,51 @@ pub fn register(step: Arc<dyn GrenadeStep>) {
     *g = Some(Arc::new(steps));
 }
 
+/// What a throw's start (`e7730`) does with the unit's counts and which
+/// projectile it makes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Begin {
+    /// Halo 2's own path: the caller indexes the body's two count bytes by
+    /// the selected slot and reads the globals' retail grenade block.
+    Halo2,
+    /// Nothing is thrown; the unit's throw state becomes "refused".
+    Refused,
+    /// The grenade is made from `projectile`. `slots` go back to the body
+    /// (and the counts' net word is marked) when `Some`.
+    Made { projectile: u32, slots: Option<Slots> },
+}
+
+/// The throw's start through a registered step: Halo 2's start takes the
+/// count when the grenade is made, so the step's start (which only checks)
+/// and its release (which takes the count and names the projectile) run
+/// together here. `counts_apply` is Halo 2's own condition for taking a count
+/// at all (a unit in no vehicle whose throw state byte `+0x0d` is 0); without
+/// it the grenade is made and no count falls. `step` is `None` when no step
+/// serves the match or it is unported, and Halo 2's path answers.
+pub fn begin(
+    step: Option<(MovementModel, &dyn GrenadeStep)>,
+    unit: u32,
+    ctx: ThrowCtx,
+    held: Held,
+    counts_apply: bool,
+    host: &mut dyn GrenadeStepHost,
+) -> Begin {
+    let Some((model, step)) = step else { return Begin::Halo2 };
+    let started = match ran(step.start(unit, ctx, held, host), model) {
+        Some(s) => s,
+        None => return Begin::Halo2,
+    };
+    let Ok(throw) = started else { return Begin::Refused };
+    let ctx = ThrowCtx { unlimited: ctx.unlimited || !counts_apply, ..ctx };
+    match ran(step.release(unit, throw.slot, ctx, held, host), model) {
+        Some(Some(r)) if r.projectile != u32::MAX => {
+            Begin::Made { projectile: r.projectile, slots: counts_apply.then_some(r.slots) }
+        }
+        Some(_) => Begin::Refused,
+        None => Begin::Halo2,
+    }
+}
+
 /// A step's answer: the value when it ran. An unported step logs its gap
 /// once and answers `None`, and the caller runs Halo 2's code.
 pub fn ran<T>(answer: Result<T, Unported>, model: MovementModel) -> Option<T> {
@@ -425,5 +470,105 @@ mod tests {
         let s = Slots::join(held, [5, 6]);
         assert_eq!(s.counts, [3, 4, 5, 6]);
         assert_eq!((s.low(), s.high(), s.held()), ([3, 4], [5, 6], held));
+    }
+
+    /// A step that answers a throw: slot 2 with `left` grenades and a
+    /// projectile, or a refusal.
+    struct Thrower {
+        refuse: Option<Refused>,
+        projectile: u32,
+        unported: bool,
+    }
+
+    impl GrenadeStep for Thrower {
+        fn model(&self) -> MovementModel {
+            MovementModel::Halo3
+        }
+        fn claims(&self, format: TagFormat) -> bool {
+            format == TagFormat::Halo3
+        }
+        fn pick(&self, _: u32, _: i16, _: i16, _: Held, _: &mut dyn GrenadeStepHost) -> Result<u16, Unported> {
+            Ok(0)
+        }
+        fn pickup(&self, _: u32, _: u32, _: Held, _: &mut dyn GrenadeStepHost) -> Result<Option<Pickup>, Unported> {
+            Ok(None)
+        }
+        fn start(
+            &self,
+            _: u32,
+            ctx: ThrowCtx,
+            _: Held,
+            _: &mut dyn GrenadeStepHost,
+        ) -> Result<Result<ThrowStart, Refused>, Unported> {
+            if self.unported {
+                return Err("thrower");
+            }
+            Ok(match self.refuse {
+                Some(r) => Err(r),
+                None => Ok(ThrowStart { slot: 2, mode: if ctx.dual { MODE_THROW_DUAL } else { MODE_THROW }, fallback: None }),
+            })
+        }
+        fn release(
+            &self,
+            _: u32,
+            slot: u8,
+            ctx: ThrowCtx,
+            held: Held,
+            _: &mut dyn GrenadeStepHost,
+        ) -> Result<Option<Release>, Unported> {
+            let mut slots = Slots::join(held, [3, 0]);
+            if !ctx.unlimited {
+                slots.counts[usize::from(slot)] -= 1;
+            }
+            Ok(Some(Release { slot, effect: u32::MAX, projectile: self.projectile, slots }))
+        }
+        fn drops(&self, _: u32, _: Held, _: &mut dyn GrenadeStepHost) -> Result<(Vec<Dropped>, Slots), Unported> {
+            Err("thrower")
+        }
+        fn loadout(&self, _: u32, _: Loadout, _: Held, _: &mut dyn GrenadeStepHost) -> Result<Slots, Unported> {
+            Err("thrower")
+        }
+        fn forget(&self, _: u32, _: &mut dyn GrenadeStepHost) {}
+    }
+
+    const HELD: Held = Held { selected: 2, wanted: 2, low: [1, 1] };
+
+    fn begin_with(step: Option<&Thrower>, counts_apply: bool, unlimited: bool) -> Begin {
+        let ctx = ThrowCtx { weapon_mode: 0, dual: false, prevents: false, unlimited };
+        begin(step.map(|s| (MovementModel::Halo3, s as &dyn GrenadeStep)), 9, ctx, HELD, counts_apply, &mut NoHost)
+    }
+
+    #[test]
+    fn a_throw_with_no_step_is_halo_2_s() {
+        assert_eq!(begin_with(None, true, false), Begin::Halo2);
+    }
+
+    #[test]
+    fn a_throw_takes_the_count_and_names_the_projectile() {
+        let step = Thrower { refuse: None, projectile: 0x1234, unported: false };
+        assert_eq!(
+            begin_with(Some(&step), true, false),
+            Begin::Made { projectile: 0x1234, slots: Some(Slots::join(HELD, [2, 0])) }
+        );
+    }
+
+    #[test]
+    fn a_throw_that_takes_no_count_writes_nothing_back() {
+        let step = Thrower { refuse: None, projectile: 0x1234, unported: false };
+        assert_eq!(begin_with(Some(&step), false, false), Begin::Made { projectile: 0x1234, slots: None });
+    }
+
+    #[test]
+    fn a_refused_throw_and_a_missing_projectile_make_nothing() {
+        let step = Thrower { refuse: Some(Refused::NoGrenade), projectile: 1, unported: false };
+        assert_eq!(begin_with(Some(&step), true, false), Begin::Refused);
+        let none = Thrower { refuse: None, projectile: u32::MAX, unported: false };
+        assert_eq!(begin_with(Some(&none), true, false), Begin::Refused);
+    }
+
+    #[test]
+    fn an_unported_step_leaves_the_throw_to_halo_2() {
+        let step = Thrower { refuse: None, projectile: 1, unported: true };
+        assert_eq!(begin_with(Some(&step), true, false), Begin::Halo2);
     }
 }

@@ -1269,6 +1269,9 @@ fn object_step<R: Read + Seek>(
         src.placements.iter().filter(|p| scenario::is_object(p)).filter_map(|p| p.object.clone()).collect();
     let skies: BTreeSet<Object> = src.skies.iter().flatten().cloned().collect();
     let jobs = wanted.into_iter().map(|o| (o, false)).chain(skies.into_iter().map(|o| (o, true)));
+    // The sounds machines and controls play, stored once per map as the
+    // items' are (docs/engine/sim-objects/devices.md, slice 5).
+    let mut sounds = ItemSounds::new(set).ok();
     for (o, sky) in jobs {
         let id = h3_map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
         let done = match id {
@@ -1277,12 +1280,23 @@ fn object_step<R: Read + Seek>(
                 if sky {
                     h3_convert::objects::convert_sky(set, id, prefix, sky_fallback)
                 } else {
-                    h3_convert::objects::convert_object(set, id, prefix, inputs.globals)
+                    match sounds.as_mut() {
+                        Some(s) => {
+                            let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
+                            h3_convert::objects::convert_object_with(set, id, prefix, inputs.globals, Some(&mut store_sound))
+                        }
+                        None => h3_convert::objects::convert_object(set, id, prefix, inputs.globals),
+                    }
                 }
             }))
             .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
             .map_err(|e| e.to_string()),
         };
+        if let Some(s) = sounds.as_mut()
+            && let Err(why) = s.flush(store, source, &mut out, step)
+        {
+            out.losses.push((o.key(prefix), format!("device sounds: {why}")));
+        }
         let result = done.and_then(|c| {
             for t in &c.tags {
                 let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
