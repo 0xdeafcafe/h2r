@@ -195,7 +195,8 @@ pub fn start_environment(data_root: &Path, map: &str) -> Result<Option<EnvDoc>, 
         Ok(Some(d)) => d.start(),
         Ok(None) => Start::default(),
         Err(why) => {
-            logging::gap!((), "map environment: {why}; {map} keeps its own sky");
+            // A bad saved file is the user's data, not unported code: a warning.
+            logging::warn!(target: "environment", "map environment: {why}; {map} keeps its own sky");
             Start::default()
         }
     };

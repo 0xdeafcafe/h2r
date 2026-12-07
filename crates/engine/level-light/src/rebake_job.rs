@@ -85,12 +85,12 @@ pub fn parse_line(line: &str) -> Line {
         }
         if let Some(p) = rest.strip_prefix("progress ") {
             let (pct, tail) = p.split_once('%').unwrap_or((p, ""));
-            let Ok(percent) = pct.parse::<u8>() else { return Line::Other };
+            let Some(percent) = pct.parse::<u8>().ok().filter(|p| *p <= 100) else { return Line::Other };
             let left_s = tail
                 .strip_prefix(", about ")
                 .and_then(|t| t.strip_suffix(" s left"))
                 .and_then(|t| t.parse().ok());
-            return Line::Progress { percent: percent.min(100), left_s };
+            return Line::Progress { percent, left_s };
         }
         let Some((bsp, r)) = bsp_of(rest) else { return Line::Other };
         if r.starts_with(": baking at ") {
