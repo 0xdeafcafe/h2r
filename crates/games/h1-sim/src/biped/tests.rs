@@ -33,11 +33,14 @@ fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
 }
 
 #[test]
-fn normalize_answers_a_tiny_length_and_leaves_the_vector() {
+fn normalize_answers_zero_for_a_tiny_length_and_leaves_the_vector() {
+    // `0x1114f`, `0x110f4`: under 1e-4 the length is dropped for 0.0.
     let mut v = [3e-5, 0.0, 4e-5];
-    let len = vector::normalize(&mut v);
-    assert!(len > 0.0 && len < vector::TINY, "{len}");
+    assert_eq!(vector::normalize(&mut v), 0.0);
     assert_eq!(v, [3e-5, 0.0, 4e-5]);
+    let mut v = [3e-5, 4e-5, 9.0];
+    assert_eq!(vector::normalize2(&mut v), 0.0);
+    assert_eq!(v, [3e-5, 4e-5, 9.0]);
     let mut v = [3.0, 0.0, 4.0];
     assert_eq!(vector::normalize(&mut v), 5.0);
     assert_eq!(v, [0.6, 0.0, 0.8]);
