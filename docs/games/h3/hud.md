@@ -164,7 +164,7 @@ The `halo3` sandbox's `scoreboard` row names `halo3\ui\chud\scoreboard_h3_hud`; 
 | Each Halo 3 `weap` | `hud` (`+0x2b0`): `<chdt path>_h3_hud` | `arsenal` (`hud_key`, [weapons.md](weapons.md)) |
 | The multiplayer globals (`mulg`) of a build under `halo3` | universal `+0x540`: `halo3\ui\chud\scoreboard_h3_hud` | the sandbox's `scoreboard` row ([The scoreboard](#the-scoreboard)) |
 
-Both owners belong to the `halo3` sandbox alone, so no HUD swap pairs them. `hud: halo3` makes `hud::style_of` answer `HudStyle::Halo3` for a level built under it (`sandbox::Built::halo3_hud`); the style moves the sensor. `HudSwap::halo3` stays optional in the manifest for an owner shared with another game's HUD.
+Both owners belong to the `halo3` sandbox alone, so no HUD swap pairs them. A mix that takes the Spartan from the `halo3` sandbox and the HUD from another (`hud=halo2`) gives the Spartan that sandbox's player unit's HUD interfaces at build time, so the unit draws that game's HUD and not Halo 3's (`Sandbox::unit_huds`, [asset-store.md](../h1/asset-store.md#mixed-sandboxes)); the weapons do the same (`Sandbox::weapon_huds`). `hud: halo3` makes `hud::style_of` answer `HudStyle::Halo3` for a level built under it (`sandbox::Built::halo3_hud`); the style moves the sensor. `HudSwap::halo3` stays optional in the manifest for an owner shared with another game's HUD.
 
 ## The importer step
 

@@ -1,0 +1,147 @@
+//! A mix's player unit draws the HUD of the `hud` sandbox's player unit
+//! when exactly one of the two sandboxes is Halo 3's (`Sandbox::unit_huds`,
+//! the build's `bipd` `unit +0x1a0`), on invented tags. No game data.
+
+use std::collections::BTreeSet;
+
+use map::FourCC;
+use tags::defs::{Target, Val, decode, default_record, encode};
+use tags::repo::{LooseTag, RawRes, Region, TagKey, TagSource};
+use vfs::level_map::Mix;
+
+use crate::edit::def_of;
+use crate::sandbox::{Sandbox, resolve};
+use crate::sandbox_source::SandboxSource;
+
+fn k(group: &[u8; 4], path: &str) -> TagKey {
+    TagKey::new(FourCC(*group), path)
+}
+
+#[derive(Default)]
+struct Mem(Vec<LooseTag>);
+
+impl TagSource for Mem {
+    fn keys(&self) -> Vec<TagKey> {
+        self.0.iter().map(|t| t.key.clone()).collect()
+    }
+    fn read(&mut self, key: &TagKey) -> tags::repo::Result<Option<LooseTag>> {
+        Ok(self.0.iter().find(|t| &t.key == key).cloned())
+    }
+    fn raw(&mut self, _: &RawRes) -> tags::repo::Result<Vec<u8>> {
+        Err(tags::repo::Error::Invalid("no raw".into()))
+    }
+    fn groups(&self) -> Vec<map::TagGroup> {
+        Vec::new()
+    }
+}
+
+/// A player biped whose one HUD interface is `hud` and whose bounding
+/// radius is `marker`, to see that nothing else of it changes.
+fn biped(key: &TagKey, hud: &TagKey, marker: f32) -> LooseTag {
+    let def = def_of(FourCC(*b"bipd")).unwrap();
+    let mut rec = default_record(def);
+    let mut element = default_record(def.child("unit.hud_interfaces").unwrap());
+    element
+        .set("hud_interface", Val::Ref { group: hud.group.as_u32(), target: Target::Key(hud.clone()) })
+        .unwrap();
+    rec.set("unit.hud_interfaces", Val::Block(vec![element])).unwrap();
+    rec.set("unit.obje.bounding_radius", Val::Float(marker)).unwrap();
+    encode(def, key.clone(), &rec, Region::Metadata).unwrap()
+}
+
+fn huds_of(tag: &LooseTag) -> Vec<TagKey> {
+    let rec = decode(def_of(tag.key.group).unwrap(), tag).unwrap();
+    match rec.at("unit.hud_interfaces") {
+        Some(Val::Block(b)) => b
+            .iter()
+            .filter_map(|e| match e.get("hud_interface") {
+                Some(Val::Ref { target: Target::Key(k), .. }) => Some(k.clone()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+fn marker_of(tag: &LooseTag) -> Option<Val> {
+    decode(def_of(tag.key.group).unwrap(), tag).unwrap().at("unit.obje.bounding_radius").cloned()
+}
+
+fn sandbox(id: &str, prefix: &str, hud: &str) -> Sandbox {
+    let text = format!(
+        "sandbox: {id}\nname: {id}\nprefix: '{prefix}'\nhealth: halo2\nhud: {hud}\nplayer:\n  \
+         multiplayer: {{ group: bipd, path: '{prefix}unit' }}\n  campaign: {{ group: bipd, path: '{prefix}unit' }}\n"
+    );
+    Sandbox::parse(&format!("{id}.sandbox.yaml"), &text).unwrap()
+}
+
+fn mix(hud: &str, bipeds: &str) -> Mix {
+    Mix {
+        hud: hud.into(),
+        weapons: bipeds.into(),
+        vehicles: bipeds.into(),
+        bipeds: bipeds.into(),
+        gameplay: bipeds.into(),
+        campaign: bipeds.into(),
+    }
+}
+
+/// Halo 3's Spartan under Halo 2's HUD draws Halo 2's player HUD, with
+/// the shield meter Halo 2's HUD code draws itself; Halo 2's Spartan under
+/// Halo 3's HUD draws Halo 3's; one sandbox leaves the unit as stored.
+#[test]
+fn a_mixed_player_unit_draws_the_hud_sandboxs_player_hud_when_one_is_halo_3() {
+    let (h2_unit, h2_hud) = (k(b"bipd", "unit"), k(b"nhdt", r"ui\hud\masterchief"));
+    let (h3_unit, h3_hud) = (k(b"bipd", r"h3\unit"), k(b"nhdt", r"h3\ui\chud\spartan_h3_hud"));
+    let tags = vec![biped(&h2_unit, &h2_hud, 1.0), biped(&h3_unit, &h3_hud, 2.0)];
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    let scnr = k(b"scnr", r"levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let set = vec![sandbox("aa", "", "halo2"), sandbox("hh", r"h3\", "halo3")];
+
+    let build = |m: &Mix| {
+        let mut r = resolve(set.clone(), &held).unwrap();
+        r.add_mix(m).unwrap();
+        SandboxSource::new(Mem(tags.clone()), r, &m.id(), scnr.clone(), matg.clone()).unwrap()
+    };
+
+    // Halo 3's biped under Halo 2's HUD: Halo 2's player HUD, nothing else changed.
+    let mut src = build(&mix("aa", "hh"));
+    let spartan = src.read(&h3_unit).unwrap().unwrap();
+    assert_eq!(huds_of(&spartan), vec![h2_hud.clone()]);
+    assert_eq!(marker_of(&spartan), Some(Val::Float(2.0)));
+    assert_eq!(src.applied().unit_huds, 1);
+    // The HUD sandbox's own unit is as stored.
+    assert_eq!(huds_of(&src.read(&h2_unit).unwrap().unwrap()), vec![h2_hud]);
+    assert_eq!(src.applied().unit_huds, 1);
+
+    // Halo 2's biped under Halo 3's HUD: Halo 3's.
+    let mut src = build(&mix("hh", "aa"));
+    assert_eq!(huds_of(&src.read(&h2_unit).unwrap().unwrap()), vec![h3_hud.clone()]);
+    assert_eq!(src.applied().unit_huds, 1);
+
+    // One sandbox: every unit keeps its own HUD.
+    let r = resolve(set.clone(), &held).unwrap();
+    let mut src = SandboxSource::new(Mem(tags.clone()), r, "hh", scnr, matg).unwrap();
+    assert_eq!(huds_of(&src.read(&h3_unit).unwrap().unwrap()), vec![h3_hud]);
+    assert_eq!(src.applied().unit_huds, 0);
+}
+
+/// Two sandboxes neither of which is Halo 3's pair by their package
+/// manifests at game start, not here.
+#[test]
+fn a_mix_without_halo_3_leaves_the_player_unit_its_hud() {
+    let (a_unit, a_hud) = (k(b"bipd", "unit"), k(b"nhdt", r"ui\hud\masterchief"));
+    let (b_unit, b_hud) = (k(b"bipd", r"b\unit"), k(b"nhdt", r"b\hud"));
+    let tags = vec![biped(&a_unit, &a_hud, 1.0), biped(&b_unit, &b_hud, 2.0)];
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    let set = vec![sandbox("aa", "", "halo2"), sandbox("bb", r"b\", "halo1")];
+    let mut r = resolve(set, &held).unwrap();
+    let m = mix("aa", "bb");
+    r.add_mix(&m).unwrap();
+    let scnr = k(b"scnr", r"levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let mut src = SandboxSource::new(Mem(tags), r, &m.id(), scnr, matg).unwrap();
+    assert_eq!(huds_of(&src.read(&b_unit).unwrap().unwrap()), vec![b_hud]);
+    assert_eq!(src.applied().unit_huds, 0);
+}

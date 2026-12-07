@@ -324,6 +324,17 @@ pub struct Sandbox {
     /// panel, not Halo 1's over Halo 2's grenades. Empty for one sandbox,
     /// and for a mix whose two axes are one sandbox.
     pub weapon_huds: BTreeMap<TagKey, TagKey>,
+    /// A mix's player units' HUDs: each player unit (`bipd`) of the
+    /// `bipeds` sandbox to the `hud` sandbox's player unit of the same
+    /// mode, whose HUD interfaces (`unit +0x1a0`) the build gives it, when
+    /// exactly one of the two sandboxes is Halo 3's. Halo 3's Spartan
+    /// names Halo 3's HUD and Halo 2's player unit Halo 2's, so without
+    /// this a `hud` axis of the other game draws no HUD of its own for the
+    /// player (the shield meter among its pieces). Empty for one sandbox,
+    /// for a mix whose two axes are one sandbox, and for a mix of Halo 1
+    /// and Halo 2, whose units swap at game start by their package's
+    /// manifest (`game_core::hud_swap`).
+    pub unit_huds: BTreeMap<TagKey, TagKey>,
 }
 
 /// `weap +0x2b0`: the weapon's HUD reference (`tag-defs-data/defs/item.txt`,
@@ -529,6 +540,7 @@ impl Sandbox {
             starting: doc.starting,
             keep: doc.keep,
             weapon_huds: BTreeMap::new(),
+            unit_huds: BTreeMap::new(),
         })
     }
 
@@ -864,6 +876,25 @@ fn weapon_huds(
     out
 }
 
+/// [`Sandbox::unit_huds`] of a mix whose player units come from `bipeds`
+/// and whose HUD is `hud`'s: the units differ and exactly one sandbox is
+/// Halo 3's (the one pair of HUDs no swap manifest pairs).
+fn unit_huds(bipeds: &Sandbox, hud: &Sandbox) -> BTreeMap<TagKey, TagKey> {
+    let mut out = BTreeMap::new();
+    if bipeds.id == hud.id || (bipeds.hud == Game::Halo3) == (hud.hud == Game::Halo3) {
+        return out;
+    }
+    for (own, from) in [
+        (&bipeds.player_multiplayer, &hud.player_multiplayer),
+        (&bipeds.player_campaign, &hud.player_campaign),
+    ] {
+        if own != from {
+            out.entry(own.clone()).or_insert_with(|| from.clone());
+        }
+    }
+    out
+}
+
 impl Resolved {
     /// The sandbox `id` names: one of the set, or a mix added by
     /// [`Self::add_mix`].
@@ -931,6 +962,7 @@ impl Resolved {
             }
         }
         let weapon_huds = weapon_huds(&roles, weapons, hud);
+        let unit_huds = unit_huds(bipeds, hud);
         let id = mix.id();
         Ok(Sandbox {
             file: id.clone(),
@@ -963,6 +995,7 @@ impl Resolved {
             starting,
             keep,
             weapon_huds,
+            unit_huds,
         })
     }
 
