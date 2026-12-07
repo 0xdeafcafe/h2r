@@ -68,6 +68,8 @@ pub mod play;
 pub mod probe;
 #[cfg(feature = "native")]
 pub mod script;
+#[cfg(feature = "native")]
+pub mod sim_spike;
 pub mod theme;
 #[cfg(feature = "native")]
 pub mod ui;
