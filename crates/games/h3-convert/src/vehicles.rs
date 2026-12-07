@@ -459,6 +459,9 @@ pub const BOOST_FIELDS: &[Pair] = &[
 pub const BEHAVIOUR_VTOL: u32 = 1 << 0;
 pub const BEHAVIOUR_CHOPPER: u32 = 1 << 1;
 pub const BEHAVIOUR_FIGHTER: u32 = 1 << 2;
+/// A jeep-type vehicle that boosts (the Mongoose): the engine runs Halo 2's
+/// boost words as a speed limit on it.
+pub const BEHAVIOUR_BOOST: u32 = 1 << 3;
 
 /// Halo 3's tick rate, the drag's clamp scale (`*(short *)(clock + 4)`,
 /// 30 on Halo 3).
@@ -1041,6 +1044,15 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
         // Every other vehicle's boost (Ghost, Banshee, Mongoose, ...): Halo 2's
         // cycle words from Halo 3's, those it has.
         copy_present(&mut r, "", &src.root, &BOOST_FIELDS[..5])?;
+        // Halo 2's jeep type runs no boost: a jeep whose Halo 3 root boosts
+        // (a peak time above zero) gets the engine's.
+        let boosts = matches!(src.root.get("boost_peak_time"), Some(H3Val::Num(Num::Float(x))) if *x > 0.0);
+        if src.type_block == "human_jeep_type" && boosts {
+            set(&mut r, "h3_behaviours", Val::Flags(BEHAVIOUR_BOOST))?;
+            losses.push(
+                "the jeep type has no boost: the engine's native update raises the forward speed by Halo 2's boost words".into(),
+            );
+        }
     }
     copy_pairs(&mut r, "", &src.root, GROUND_FIELDS)?;
     copy_present(&mut r, "", &src.root, VEHICLE_FIELDS)?;

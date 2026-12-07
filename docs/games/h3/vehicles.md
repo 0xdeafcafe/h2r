@@ -122,8 +122,17 @@ body state). Every vehicle whose Halo 3 root has the numbers (`boost_peak_power`
 `_rise_power`, `_peak_time`, `_fall_power`, `_dead_time`: Ghost, Banshee,
 Mongoose, Chopper, ...) writes them there (`BOOST_FIELDS`), so Halo 2's
 boost runs on Halo 3's speed and recharge. A type Halo 2 gives no boost
-(the Mongoose's jeep type) carries the numbers and runs none: V for the
-fields, S for what Halo 2's types do with them (not read per type). The
+(the Mongoose's jeep type) runs it through the extension: a jeep-type vehicle
+whose root has a boost peak time above zero (the Warthog's is zero) carries
+bit 3 of `h3_behaviours` (`BEHAVIOUR_BOOST`), and `h3_sim::vehicle::jeep_boost`
+runs through the vehicle behaviour seam on the boost bit of the body state, the
+Ghost's input. It reads Halo 2's words (`boost_peak` `+0x1d0`,
+`maximum_forward_speed` `+0x1f4`): the speed limit is `maximum_forward_speed *
+(fraction * (boost_peak - 1) + 1)`, the scale `f2360` and `f3010` apply, and
+the forward speed is brought toward it along the heading, at `maximum_forward_speed *
+(boost_peak - 1) * fraction` a second (S: the rate, and the fraction, which is 1
+while boosting, not Halo 2's rise, peak and fall cycle; V for the limit).
+Nothing runs while reversing, at the limit or with a peak of 1 or less. The
 Chopper's extra push is its own ([The Hornet and the Chopper](#the-hornet-and-the-chopper)).
 
 **Trick.** The Banshee's `alien_fighter_type` holds `maximum_trick_frequency`,
@@ -151,7 +160,8 @@ Tests: `h3_sim::vehicle_tests` (`a_press_rolls_the_banshee_a_whole_turn`,
 `a_loop_lifts_the_nose_and_tricks_are_spaced`,
 `the_fighter_step_keeps_a_trick_per_vehicle`, ...) and
 `h3_convert::vehicles_tests` (`the_banshee_carries_its_trick_and_its_boost`,
-`the_ghost_boosts_on_halo_3_s_numbers`).
+`the_ghost_boosts_on_halo_3_s_numbers`, `a_boosting_jeep_carries_the_boost_bit`) and
+`h3_sim::vehicle_tests` (`a_boosting_jeep_climbs_to_its_boosted_limit`).
 
 ### Moving parts
 

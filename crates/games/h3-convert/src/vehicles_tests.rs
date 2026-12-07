@@ -1076,6 +1076,36 @@ fn the_ghost_boosts_on_halo_3_s_numbers() {
     assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
 }
 
+/// A Mongoose (jeep type) with boost numbers carries the boost bit; a jeep
+/// with none (the Warthog) does not.
+#[test]
+fn a_boosting_jeep_carries_the_boost_bit() {
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let mut src = source();
+    src.root.extend(fields(BOOST_FIELDS, &[
+        ("boost_peak_power", num(1.6)),
+        ("boost_rise_power", num(0.05)),
+        ("boost_peak_time", num(2.0)),
+        ("boost_fall_power", num(0.1)),
+        ("boost_dead_time", num(4.0)),
+    ]));
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(BEHAVIOUR_BOOST)));
+    assert_eq!(float(&r, "boost_peak"), 1.6);
+    let mut src = source();
+    src.root.extend(fields(BOOST_FIELDS, &[
+        ("boost_peak_power", num(0.0)),
+        ("boost_rise_power", num(0.0)),
+        ("boost_peak_time", num(0.0)),
+        ("boost_fall_power", num(0.0)),
+        ("boost_dead_time", num(0.0)),
+    ]));
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    assert_eq!(r.at("h3_behaviours"), Some(&Val::Flags(0)));
+}
+
 /// A converted `foot` replaces the template's material effects.
 #[test]
 fn a_vehicle_takes_its_converted_material_effects() {
