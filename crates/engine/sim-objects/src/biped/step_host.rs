@@ -1319,7 +1319,9 @@ mod tests {
         let (mut f, o) = standing(5.0);
         let mut steps = MovementSteps::default();
         steps.register(Arc::new(Asker { answer: Step::Unported("asked, then gave up") }));
-        assert!(!block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234, None)));
+        // A test run panics on every gap (`H2_GAPS=panic`); nothing is carried out first.
+        let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| block_on(run(&mut f, &steps, MovementModel::Halo1, o, 0x1234, None))));
+        assert!(!ran.unwrap_or(false));
         assert!(f.requested.is_empty() && f.placed.is_empty());
         assert!(!take_stepped(o));
     }

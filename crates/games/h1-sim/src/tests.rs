@@ -159,21 +159,21 @@ fn a_marked_definition_reads_its_entry_and_starts_at_rest() {
 fn a_mark_whose_entry_does_not_resolve_is_a_named_error() {
     let mut t = tags();
     // A mark naming a datum with no tag.
-    t.tag(0xe400_000a, *b"vehi", 0x40_0000, definition(Some(0xe500_0042)));
+    t.tag(0xe400_001a, *b"vehi", 0x80_0000, definition(Some(0xe500_0042)));
     let mut s = H1Store::new();
-    assert_eq!(s.create(&t, 1, loc(&t, 0xe400_000a)), Err(LookupError::NoTag { datum: 0xe500_0042 }));
+    assert_eq!(s.create(&t, 1, loc(&t, 0xe400_001a)), Err(LookupError::NoTag { datum: 0xe500_0042 }));
     // A mark naming a tag of another group.
-    t.tag(0xe600_000b, *b"vehi", 0x50_0000, definition(Some(HALO2)));
+    t.tag(0xe600_001b, *b"vehi", 0x90_0000, definition(Some(HALO2)));
     assert_eq!(
-        s.create(&t, 2, loc(&t, 0xe600_000b)),
+        s.create(&t, 2, loc(&t, 0xe600_001b)),
         Err(LookupError::NotAnEntry { datum: HALO2, group: *b"vehi" })
     );
     // A mark naming an entry the converter would have refused.
-    t.entry(0xe700_000c, 0x60_0000, &vehicle_entry(9));
-    t.tag(0xe800_000d, *b"vehi", 0x70_0000, definition(Some(0xe700_000c)));
+    t.entry(0xe700_001c, 0xa0_0000, &vehicle_entry(9));
+    t.tag(0xe800_001d, *b"vehi", 0xb0_0000, definition(Some(0xe700_001c)));
     assert!(matches!(
-        s.create(&t, 3, loc(&t, 0xe800_000d)),
-        Err(LookupError::Entry { datum: 0xe700_000c, why: h1_contract::physics::Error::UnknownType { word: 9 } })
+        s.create(&t, 3, loc(&t, 0xe800_001d)),
+        Err(LookupError::Entry { datum: 0xe700_001c, why: h1_contract::physics::Error::UnknownType { word: 9 } })
     ));
     assert!(s.objects().next().is_none());
 }
