@@ -370,10 +370,31 @@ fn uninstall(job: &Job, ctl: &impl Launchctl, plist: &Path) -> Result<()> {
         ensure!(!loaded, "{LABEL} is loaded without its plist");
         return Ok(());
     }
-    let root = installed_path(plist, "--root")?;
+    let root = uninstall_root(plist)?;
     remove_installation(job, ctl, plist, &root, loaded)?;
     println!("Lab LaunchAgent uninstalled.");
     Ok(())
+}
+
+/// The root an installed agent serves, for uninstall. A plist an older
+/// `h2` wrote, whose program arguments are not today's, still uninstalls:
+/// its `--root` wherever it sits, else the default root.
+fn uninstall_root(plist: &Path) -> Result<PathBuf> {
+    if let Ok(root) = installed_path(plist, "--root") {
+        return Ok(root);
+    }
+    let args = installed_args(plist).unwrap_or_default();
+    let root = args
+        .windows(2)
+        .find(|pair| pair[0] == "--root")
+        .map(|pair| PathBuf::from(&pair[1]))
+        .unwrap_or_else(|| super::cache_dir().join("lab"));
+    eprintln!(
+        "{} was written by another h2 version; uninstalling it with root {}",
+        plist.display(),
+        root.display()
+    );
+    Ok(root)
 }
 
 fn remove_installation(
@@ -1089,6 +1110,27 @@ mod tests {
                     ..LaunchOutput::default()
                 }))
         }
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn an_old_plist_uninstalls_with_its_root_wherever_it_sits() {
+        let scratch = Scratch::new();
+        let plist = scratch.0.join("old.plist");
+        let write = |args: &[&str]| {
+            let items: String = args.iter().map(|a| format!("<string>{a}</string>")).collect();
+            fs::write(
+                &plist,
+                format!(
+                    "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>ProgramArguments</key><array>{items}</array></dict></plist>"
+                ),
+            )
+            .unwrap();
+        };
+        write(&["/usr/local/bin/h2", "lab", "host", "serve", "--root", "/tmp/old-lab"]);
+        assert_eq!(uninstall_root(&plist).unwrap(), PathBuf::from("/tmp/old-lab"));
+        write(&["/usr/local/bin/h2", "lab", "serve"]);
+        assert_eq!(uninstall_root(&plist).unwrap(), super::super::cache_dir().join("lab"));
     }
 
     #[test]
