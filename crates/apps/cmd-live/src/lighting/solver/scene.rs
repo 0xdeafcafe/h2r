@@ -616,6 +616,59 @@ pub(in crate::lighting) fn gi_geometry<R: Read + Seek>(
     Ok(GiGeometry { tris, shaders: materials.shaders(), warnings: materials.warnings, coverage: materials.coverage })
 }
 
+/// The BSP's drawn triangles with their lightmap coordinates, vertex
+/// normals and BSP material index (the index into [`bsp_shaders`], which
+/// is returned beside them), as a converted level's bake reads them
+/// (`light_bake::level`): every drawn part of each cluster's section, then
+/// of each placement's definition (no cluster: the caller looks it up). A
+/// section with no lightmap stream gives none.
+pub(in crate::lighting) fn drawn_tris<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    bsp: &StructureRender,
+) -> Result<(Vec<light_bake::level::DrawnTri>, Vec<TagId>)> {
+    let shaders = bsp_shaders(map, bsp.tag)?;
+    let mut out = Vec::new();
+    let mut take = |section: &Section, v: &Vertices, positions: &[Vec3], normals: Option<Vec<Vec3>>, cluster: Option<u32>| {
+        if v.lightmap_texcoords.len() != positions.len() {
+            return;
+        }
+        let normals = normals.filter(|n| n.len() == positions.len());
+        for part in section.parts.iter().filter(|p| p.is_drawn()) {
+            for tri in section.part_triangles(part) {
+                let i = tri.map(usize::from);
+                if i.iter().any(|&k| k >= positions.len()) {
+                    continue;
+                }
+                out.push(light_bake::level::DrawnTri {
+                    p: i.map(|k| positions[k]),
+                    normal: normals.as_ref().map(|n| i.map(|k| n[k])),
+                    lightmap_uv: i.map(|k| v.lightmap_texcoords[k]),
+                    material: u32::from(part.material),
+                    cluster,
+                });
+            }
+        }
+    };
+    for (c, cluster) in bsp.clusters.iter().enumerate() {
+        if let Some(section) = cluster.geometry.load(&mut Raw(files), Some(shaders.len()))? {
+            let v = section.vertices(None)?;
+            take(&section, &v, &v.positions, Some(v.normals.clone()), Some(c as u32));
+        }
+    }
+    for (i, instance) in bsp.instances.iter().enumerate() {
+        let def = usize::try_from(instance.definition).context("negative placement definition")?;
+        let d = bsp.instance_definitions.get(def).with_context(|| format!("placement {i} has no definition {def}"))?;
+        let Some(section) = d.geometry.load(&mut Raw(files), Some(shaders.len()))? else { continue };
+        let v = section.vertices(None)?;
+        let positions: Vec<Vec3> = v.positions.iter().map(|&p| placed_position(instance, p)).collect();
+        // A placement's normals turn with it.
+        let normals = v.normals.iter().map(|&n| instance.rotate(n)).collect();
+        take(&section, &v, &positions, Some(normals), None);
+    }
+    Ok((out, shaders))
+}
+
 #[cfg(test)]
 /// Geometric shadow caster for the forward model's independent area fixture.
 pub(super) fn test_roof(x_edge: f32, z: f32) -> impl Fn(Vec3, Vec3, f32) -> [bool; 2] {

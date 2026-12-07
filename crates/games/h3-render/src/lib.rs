@@ -15,6 +15,7 @@
 //! exposure, measured by a frame stage ([`exposure_stage`]) the app
 //! registers ([`register`]).
 
+pub mod bundles;
 pub mod exposure;
 pub mod exposure_stage;
 pub mod lights;

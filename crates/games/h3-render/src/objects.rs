@@ -220,26 +220,51 @@ pub fn map_frame(shader: &h3_tags::shader::Halo3Shader, rounds: Option<i32>) -> 
 }
 
 /// The level the parts draw in: the BSP's texture pack, its Halo 3
-/// lightmap bundle, the probes made from it and the level's fog. The world
-/// installs it when a BSP with Halo 3 materials loads ([`install_level`]).
+/// lightmap bundle and the probes made from it, our bake of the level and
+/// its probes when baked, and the level's fog. The world installs it when
+/// a BSP with Halo 3 materials loads ([`install_level`]).
 pub struct Level {
     /// Raised by each install: the parts' material groups are made again.
     pub generation: u64,
     pub pack: Option<Arc<Pack>>,
+    /// The level's own bundle (Halo 3's, converted): the camera, the
+    /// exposure and the sky's sun come from it under every Lighting value.
     pub bundle: Option<Arc<Bundle>>,
-    pub probes: Probes,
+    /// The probes of the level's own bundle.
+    pub own_probes: Probes,
+    /// Our bake of the level and its probes, when baked.
+    pub ours: Option<(Arc<Bundle>, Probes)>,
     /// Whether an object part draws under its material's atmosphere
     /// ([`atmosphere_of`]).
     pub fog: world::LevelFog,
 }
 
+impl Level {
+    /// The probes the Lighting row lights objects by: ours under Evolved
+    /// and Dynamic when baked, else the level's own ([`crate::bundles`]).
+    /// Every object (Halo 1, 2 or 3) reads its light through these.
+    pub fn probes(&self) -> &Probes {
+        self.probes_of(crate::bundles::now(self.ours.is_some()))
+    }
+
+    /// The probes of the bundle `pick`; the level's own when ours is not
+    /// baked.
+    pub fn probes_of(&self, pick: crate::bundles::Pick) -> &Probes {
+        match (pick, &self.ours) {
+            (crate::bundles::Pick::Ours, Some((_, p))) => p,
+            _ => &self.own_probes,
+        }
+    }
+}
+
 static LEVEL: RwLock<Option<Arc<Level>>> = RwLock::new(None);
 static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-/// Installs the loaded BSP's level (its pack, bundle, probes and fog).
-pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, probes: Probes, fog: world::LevelFog) {
+/// Installs the loaded BSP's level (its pack, its own bundle and probes,
+/// ours when baked, and its fog).
+pub fn install_level(pack: Option<Arc<Pack>>, bundle: Option<Arc<Bundle>>, own_probes: Probes, ours: Option<(Arc<Bundle>, Probes)>, fog: world::LevelFog) {
     let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, probes, fog }));
+    *LEVEL.write().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Level { generation, pack, bundle, own_probes, ours, fog }));
 }
 
 /// Removes the installed level.
@@ -254,13 +279,13 @@ pub fn level() -> Option<Arc<Level>> {
 
 /// The probe at `point` in the installed level; white light with none.
 pub fn probe_at(point: [f32; 3]) -> Probe {
-    level().map_or_else(super::probe::white, |l| l.probes.at(point))
+    level().map_or_else(super::probe::white, |l| l.probes().at(point))
 }
 
 /// The probe of an object whose bounding sphere is `centre`, `radius`, in
 /// the installed level ([`Probes::at_sphere`]); white light with none.
 pub fn probe_of(centre: [f32; 3], radius: f32) -> Probe {
-    level().map_or_else(super::probe::white, |l| l.probes.at_sphere(centre, radius))
+    level().map_or_else(super::probe::white, |l| l.probes().at_sphere(centre, radius))
 }
 
 /// A part's vertices and its triangle-list indices on the GPU.
@@ -809,6 +834,41 @@ impl Stage for SkyStage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A Halo 1 or Halo 2 object on a Halo 3 level reads the probe of the
+    /// bundle the level shows, through the one seam
+    /// (`engine::render::level_light`, [`crate::object_light::ProbeLight`]):
+    /// Retail the level's own, Evolved and Dynamic ours, the own while ours
+    /// is not baked. The record it draws with is lit either way.
+    #[test]
+    fn an_object_on_a_halo3_level_is_lit_by_the_bundle_the_level_shows() {
+        use crate::bundles::Pick;
+        use crate::object_light::of_probe;
+        let level = |ours: Option<Probes>| Level {
+            generation: 0,
+            pack: None,
+            bundle: None,
+            own_probes: crate::probe::lit_floor(1.0),
+            ours: ours.map(|p| {
+                let manifest = level_packs::lightmap_bundle::Manifest::new("guardian", 0, 0, 0, content_hash::Sha256::of(b"ours"), "standard", 1, Vec::new());
+                (Arc::new(Bundle { manifest, pages: Vec::new(), sh_pages: Vec::new(), streams: Vec::new() }), p)
+            }),
+            fog: world::LevelFog::Halo2,
+        };
+        let at = [0.2, 0.3, 1.0];
+        let both = level(Some(crate::probe::lit_floor(3.0)));
+        assert_eq!(both.probes_of(Pick::Own).at(at)[0][0], 1.0);
+        assert_eq!(both.probes_of(Pick::Ours).at(at)[0][0], 3.0);
+        let own_only = level(None);
+        assert_eq!(own_only.probes_of(Pick::Ours).at(at)[0][0], 1.0, "ours not baked: the level's own");
+        for pick in [Pick::Own, Pick::Ours] {
+            let light = of_probe(&both.probes_of(pick).at(at), 1.0);
+            assert!(light.ambient.iter().all(|&a| a > 0.0), "{pick:?}: {light:?}");
+        }
+        let dim = of_probe(&both.probes_of(Pick::Own).at(at), 1.0).ambient[0];
+        let bright = of_probe(&both.probes_of(Pick::Ours).at(at), 1.0).ambient[0];
+        assert!(bright > dim, "ours is the brighter bake here: {bright} vs {dim}");
+    }
 
     /// A sky's parts draw under their material's atmosphere whatever the
     /// level's fog; an object's only on a level that takes Halo 3's (Halo

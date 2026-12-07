@@ -8,6 +8,9 @@
 //!   layout.
 //! - [`lighting`]: a BSP's static lighting as a Halo 3 lightmap bundle
 //!   (docs/games/h3/lighting.md).
+//! - [`bake`]: Halo 3's side of the light bake's level seam: our bake of a
+//!   converted level, fitted to its import (docs/games/h3/lighting.md, "Our
+//!   bake").
 //! - [`materials`]: Halo 3 collision materials as Halo 2 global materials.
 //! - [`acoustics`]: a structure BSP's acoustics palette as Halo 2's
 //!   background sound and sound environment palettes, cluster by cluster
@@ -57,6 +60,7 @@ tag_defs_data::install_for_tests!();
 
 pub mod acoustics;
 pub mod animation;
+pub mod bake;
 pub mod characters;
 pub mod arsenal;
 pub mod atmosphere;

@@ -357,6 +357,19 @@ pub fn state_hash(s: &StateInputs) -> Sha256 {
     h.finish()
 }
 
+/// The state hash of a bake fitted to a level's own lighting (a converted
+/// level's imported bundle, gpu-lightmaps.md "Other games"): the BSP's
+/// [`state_hash`] with the state of the bundle it is fitted to, so a new
+/// import makes the bake stale. The bake and the game's loader both take
+/// it here.
+pub fn fitted_state(base: Sha256, fitted_to: Sha256) -> Sha256 {
+    let mut h = Hasher::default();
+    h.update(b"h2lm-fitted-1");
+    h.update(&base.0);
+    h.update(&fitted_to.0);
+    h.finish()
+}
+
 /// What one bake for the game wrote.
 #[derive(Clone, Debug, PartialEq)]
 pub struct BakeOutput {

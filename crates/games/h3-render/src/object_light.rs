@@ -49,7 +49,7 @@ impl LevelObjectLight for ProbeLight {
 
     fn light(&self, centre: [f32; 3], radius: f32) -> Option<ObjectLight> {
         let level = crate::objects::level()?;
-        let probe = level.probes.at_sphere(centre, radius);
+        let probe = level.probes().at_sphere(centre, radius);
         let camera = crate::world::current_camera().unwrap_or_else(|| Camera::of(level.bundle.as_deref()));
         Some(of_probe(&probe, camera.exposure))
     }
