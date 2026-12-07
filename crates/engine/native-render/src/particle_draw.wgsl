@@ -38,6 +38,9 @@ struct Out {
     @location(3) blend: f32,
     // The W-buffer value (fs_w).
     @location(4) w: f32,
+    // The world position, which the lit draws take the sun at
+    // (particle_light.rs).
+    @location(5) world: vec3<f32>,
 }
 
 // The D3D diagonal: (0,1,2), (0,2,3).
@@ -117,6 +120,7 @@ fn particle_vertex(v: u32, i: u32) -> Out {
     out.colour.a = out.colour.a * f.fade;
     out.blend = p.blend;
     out.w = dot(view.w_row, vec4<f32>(world, 1.0));
+    out.world = world;
     return out;
 }
 
@@ -361,6 +365,7 @@ fn strip_out(position: vec3<f32>, uv: vec2<f32>, colour: vec4<f32>) -> Out {
     out.colour = colour;
     out.blend = 0.0;
     out.w = dot(view.w_row, vec4<f32>(position, 1.0));
+    out.world = position;
     return out;
 }
 
@@ -523,4 +528,262 @@ fn fs_strip_plate(@builtin(position) frag: vec4<f32>) -> Stored {
     out.colour = vec4<f32>(plate.fill.rgb * alpha, alpha);
     out.depth = clamp(plate.tint.w / view.depth.x, 0.0, 1.0);
     return out;
+}
+
+// The live sun on blended particles and the shadow smoke casts
+// (docs/engine/native-render/objects/native-particles.md, "Sun and smoke
+// shadows"; particle_light.rs). Under Lighting Dynamic the alpha-blended
+// templates draw with the `fs_lit_*` entries: retail's program with its
+// colour times `particle_lit`. The opacity map is the blended particles
+// seen from the sun (`vs_smoke`, `fs_smoke`): the product of their
+// transmittance and the nearest one's depth along the sun. `fs_smoke_shade`
+// multiplies the scene under the smoke before the particles draw. The sun
+// lookup is shaders::psh::SUN_WGSL's block and cascades, moved to group 0
+// at bindings 11 to 13 (particle_light::sun_wgsl, prepended).
+
+struct ParticleLight {
+    // xyz: the opacity map's centre (the eye); w: its half width, world units.
+    centre: vec4<f32>,
+    // x: the sun's share of a particle's light (`particle.sun`); y: the
+    // map's half depth along the sun; z: the opacity gain
+    // (`particle.shadow`); w: 1 when the map was drawn this frame.
+    params: vec4<f32>,
+    // The view's rectangle in the target's texels: x, y, width, height.
+    rect: vec4<f32>,
+}
+
+@group(0) @binding(14) var<uniform> particle_light: ParticleLight;
+@group(0) @binding(15) var smoke_through: texture_2d<f32>;
+@group(0) @binding(16) var smoke_near: texture_2d<f32>;
+@group(0) @binding(17) var scene_depth: texture_depth_2d;
+
+// particle_light::EDGE
+const SMOKE_EDGE: f32 = 1024.0;
+
+// The sun's axes (sun_world::light_axes): u and v across the map, w away
+// from the sun.
+fn smoke_axes() -> array<vec3<f32>, 3> {
+    var w = vec3<f32>(0.0, 0.0, -1.0);
+    let l = length(xps_sun.light.xyz);
+    if (l > 1e-6) {
+        w = -xps_sun.light.xyz / l;
+    }
+    let r = select(vec3<f32>(1.0, 0.0, 0.0), vec3<f32>(0.0, 0.0, 1.0), abs(w.z) < 0.9);
+    let u = normalize(cross(r, w));
+    return array<vec3<f32>, 3>(u, cross(w, u), w);
+}
+
+// World `p` on the opacity map: xy its texture coordinates (y down), z its
+// depth along the sun, 0 the sun's end. The centre is snapped to the map's
+// texels across, so the shadow does not crawl as the eye moves.
+fn smoke_map(p: vec3<f32>) -> vec3<f32> {
+    let a = smoke_axes();
+    let hw = particle_light.centre.w;
+    let texel = 2.0 * hw / SMOKE_EDGE;
+    let c = particle_light.centre.xyz;
+    let cu = floor(dot(a[0], c) / texel) * texel;
+    let cv = floor(dot(a[1], c) / texel) * texel;
+    let x = (dot(a[0], p) - cu) / hw;
+    let y = (dot(a[1], p) - cv) / hw;
+    let d = particle_light.params.y;
+    let z = (dot(a[2], p) - dot(a[2], c) + d) / (2.0 * d);
+    return vec3<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5, z);
+}
+
+// The smoke's transmittance towards the sun at world `p`: 1 with no map,
+// off it, or nearer the sun than the nearest smoke there (faded in over one
+// world unit past it).
+fn smoke_through_at(p: vec3<f32>) -> f32 {
+    if (particle_light.params.w < 0.5) {
+        return 1.0;
+    }
+    let m = smoke_map(p);
+    if (any(m.xy < vec2<f32>(0.0)) || any(m.xy > vec2<f32>(1.0)) || m.z < 0.0 || m.z > 1.0) {
+        return 1.0;
+    }
+    let t = textureSampleLevel(smoke_through, sprite_sampler, m.xy, 0.0).r;
+    let nearest = textureSampleLevel(smoke_near, sprite_sampler, m.xy, 0.0).r;
+    let fade = 1.0 / (2.0 * particle_light.params.y);
+    let past = smoothstep(nearest, nearest + fade, m.z);
+    return mix(1.0, clamp(t, 0.0, 1.0), past);
+}
+
+// The cascades' lit fraction at world `p`, offset 1.5 texels towards the
+// sun: the first cascade that holds it, four 2x2 compares a texel apart;
+// lit off every cascade or with the sun term off.
+fn particle_sun_lit(p: vec3<f32>) -> f32 {
+    if (xps_sun.off.w == 0.0) {
+        return 1.0;
+    }
+    let to_sun = xps_sun.light.xyz;
+    // Half a cascade texel (sun_world::EDGE, 2048).
+    let o = 0.5 / 2048.0;
+    for (var k = 0; k < 3; k = k + 1) {
+        let q = vec4<f32>(p + to_sun * (1.5 * xps_sun.info[k].x), 1.0);
+        let x = dot(xps_sun.cascade[4 * k], q);
+        let y = dot(xps_sun.cascade[4 * k + 1], q);
+        let z = dot(xps_sun.cascade[4 * k + 2], q);
+        let uv = vec2<f32>(x * 0.5 + 0.5, 0.5 - y * 0.5);
+        if (all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0)) && z >= 0.0 && z <= 1.0) {
+            let ref_z = clamp(z - xps_sun.info[k].y, 0.0, 1.0);
+            var sum = 0.0;
+            sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(-o, -o), k, ref_z);
+            sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(o, -o), k, ref_z);
+            sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(-o, o), k, ref_z);
+            sum += textureSampleCompareLevel(xps_sun_map, xps_sun_cmp, uv + vec2<f32>(o, o), k, ref_z);
+            return sum * 0.25;
+        }
+    }
+    return 1.0;
+}
+
+// The live sun's strength with the Glamour boost (shaders::psh
+// `xps_sun_receive`'s).
+fn particle_sun_strength() -> f32 {
+    return (1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w);
+}
+
+// A blended particle's colour under the sun (particle_light::particle_factor):
+// `(1 - s) + s * lit * strength`, `lit` the cascades at the particle times
+// the smoke between it and the sun. A share of 0 or the sun term off is
+// the colour itself.
+fn particle_lit(c: vec4<f32>, p: vec3<f32>) -> vec4<f32> {
+    let s = clamp(particle_light.params.x, 0.0, 1.0);
+    if (s <= 0.0 || xps_sun.off.w == 0.0) {
+        return c;
+    }
+    let lit = particle_sun_lit(p) * smoke_through_at(p);
+    let k = (1.0 - s) + s * lit * particle_sun_strength();
+    return vec4<f32>(c.rgb * k, c.a);
+}
+
+@fragment
+fn fs_lit_tested(in: Out) -> @location(0) vec4<f32> {
+    return alpha_tested(particle_lit(shaded(in, 0u), in.world));
+}
+
+@fragment
+fn fs_w_lit_tested(in: Out) -> Stored {
+    return w_stored(in, alpha_tested(particle_lit(shaded(in, 0u), in.world)));
+}
+
+@fragment
+fn fs_lit_colour_alpha_tested(in: Out) -> @location(0) vec4<f32> {
+    return alpha_tested(particle_lit(shaded(in, 1u), in.world));
+}
+
+@fragment
+fn fs_w_lit_colour_alpha_tested(in: Out) -> Stored {
+    return w_stored(in, alpha_tested(particle_lit(shaded(in, 1u), in.world)));
+}
+
+@fragment
+fn fs_lit_tint_tested(in: Out) -> @location(0) vec4<f32> {
+    return alpha_tested(particle_lit(tint_mixed(in, 0.0), in.world));
+}
+
+@fragment
+fn fs_w_lit_tint_tested(in: Out) -> Stored {
+    return w_stored(in, alpha_tested(particle_lit(tint_mixed(in, 0.0), in.world)));
+}
+
+struct SmokeOut {
+    @builtin(position) clip: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+    @location(1) next_uv: vec2<f32>,
+    @location(2) colour: vec4<f32>,
+    @location(3) blend: f32,
+    // Depth along the sun on the map (smoke_map's z).
+    @location(4) depth: f32,
+}
+
+// A particle's quad seen from the sun: the same corners, size and turn as
+// its draw, laid across the sun's axes, on the opacity map.
+@vertex
+fn vs_smoke(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> SmokeOut {
+    let p = particles[i];
+    var corners = CORNERS;
+    let c = corners[v];
+    let local = vec2<f32>(mix(p.corners.x, p.corners.z, c.x), mix(p.corners.y, p.corners.w, c.y)) * p.size;
+    let s = sin(p.rotation);
+    let k = cos(p.rotation);
+    let turned = vec2<f32>(local.x * k - local.y * s, local.x * s + local.y * k);
+    let a = smoke_axes();
+    let world = p.position + a[0] * turned.x + a[1] * turned.y;
+    let m = smoke_map(world);
+    var out: SmokeOut;
+    out.clip = vec4<f32>(m.x * 2.0 - 1.0, 1.0 - m.y * 2.0, 0.5, 1.0);
+    out.uv = p.window.xy + c * p.window.zw;
+    out.next_uv = p.next_window.xy + c * p.next_window.zw;
+    out.colour = unpack4x8unorm(p.colour);
+    out.blend = p.blend;
+    out.depth = m.z;
+    return out;
+}
+
+struct SmokeTargets {
+    // Multiplied in: what of the sun passes.
+    @location(0) through: vec4<f32>,
+    // The least kept: the nearest smoke's depth.
+    @location(1) nearest: vec4<f32>,
+}
+
+@fragment
+fn fs_smoke(in: SmokeOut) -> SmokeTargets {
+    let a = textureSample(sprite, sprite_sampler, in.uv);
+    let b = textureSample(sprite, sprite_sampler, in.next_uv);
+    let t = mix(a, b, in.blend);
+    let opacity = clamp(t.a * in.colour.a * particle_light.params.z, 0.0, 1.0);
+    var out: SmokeTargets;
+    out.through = vec4<f32>(1.0 - opacity, 0.0, 0.0, 1.0);
+    out.nearest = vec4<f32>(select(1.0, clamp(in.depth, 0.0, 1.0), opacity > 1.0 / 255.0), 0.0, 0.0, 1.0);
+    return out;
+}
+
+@vertex
+fn vs_smoke_shade(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    let p = vec2<f32>(f32((i << 1u) & 2u), f32(i & 2u));
+    return vec4<f32>(p * 2.0 - 1.0, 0.0, 1.0);
+}
+
+// The world position of the scene's surface at target texel `px` whose
+// W-buffer value is `w`: the two clip rows that give the pixel's x and y
+// over clip w, and the W row, solved for the point.
+fn smoke_world(px: vec2<f32>, w: f32) -> vec3<f32> {
+    let r = particle_light.rect;
+    let ndc = vec2<f32>(2.0 * (px.x - r.x) / r.z - 1.0, 1.0 - 2.0 * (px.y - r.y) / r.w);
+    let m = view.clip_from_world;
+    let r0 = vec4<f32>(m[0].x, m[1].x, m[2].x, m[3].x);
+    let r1 = vec4<f32>(m[0].y, m[1].y, m[2].y, m[3].y);
+    let r3 = vec4<f32>(m[0].w, m[1].w, m[2].w, m[3].w);
+    let ra = r0 - ndc.x * r3;
+    let rb = r1 - ndc.y * r3;
+    let rc = view.w_row;
+    let bc = cross(rb.xyz, rc.xyz);
+    let det = dot(ra.xyz, bc);
+    if (abs(det) < 1e-20) {
+        return vec3<f32>(0.0);
+    }
+    let rhs = vec3<f32>(-ra.w, -rb.w, w - rc.w);
+    return (rhs.x * bc + rhs.y * cross(rc.xyz, ra.xyz) + rhs.z * cross(ra.xyz, rb.xyz)) / det;
+}
+
+// The scene under smoke in the sun (particle_light::ground_factor):
+// `1 - s * min(lit * strength, 1) * (1 - T)`, multiplied into the colour.
+@fragment
+fn fs_smoke_shade(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+    let r = particle_light.rect;
+    let s = clamp(particle_light.params.x, 0.0, 1.0);
+    let d = textureLoad(scene_depth, vec2<i32>(frag.xy), 0);
+    if (s <= 0.0 || xps_sun.off.w == 0.0 || d >= 1.0 || frag.x < r.x || frag.y < r.y || frag.x >= r.x + r.z || frag.y >= r.y + r.w) {
+        return vec4<f32>(1.0);
+    }
+    let p = smoke_world(frag.xy, d * view.depth.x);
+    let t = smoke_through_at(p);
+    if (t >= 1.0) {
+        return vec4<f32>(1.0);
+    }
+    let sun = min(particle_sun_lit(p) * particle_sun_strength(), 1.0);
+    let k = 1.0 - s * sun * (1.0 - t);
+    return vec4<f32>(k, k, k, 1.0);
 }

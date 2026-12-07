@@ -370,6 +370,7 @@ the named stage builds its uniforms.
 | `sky.authored`, `sky.cloud`, `sky.repaint` (built; NaN is the item's) | NaN (0.6, 0.5, 0.5) | under Dynamic, the painted sky's share against the model; how far cloud cover dims and greys the sky light; the dome's tint (read by nothing yet) | `native_render::atmosphere` | the map's `sky-light` item, by **Save to map...** |
 | `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` (built; NaN is the item's) | NaN (1, 1, 0.3, 0.05) | under Dynamic, the model's Rayleigh and Mie scales, the ground albedo, and km of air a world unit | `native_render::atmosphere` | the same |
 | `fog.aerial` (built; NaN is the item's) | NaN (0.5) | under Dynamic, the aerial perspective's share against Halo's fog in the volumetrics' apply pass | `native_render::atmosphere` | the same |
+| `particle.sun`, `particle.shadow` (built) | 0.6, 1 | under Dynamic, the sun's share of a blended particle's light through the cascades (0 retail's colour), and the gain on blended particles' opacity in the soft shadow they cast on the ground (0 none, at most 4) ([native-particles.md](../../engine/native-render/objects/native-particles.md), "Sun and smoke shadows") | `native_render::particle_light` | nothing |
 | `fog.density`, `fog.colour` | 1, tag | the frame's fog item | `native_render::fog`, `fog_gpu.rs` | the `fog ` or `fpch` tag |
 | `glow.scale` | 1 | the post glow | `glow.rs` | nothing |
 | `shadow.darkness` | 1 | object shadows | the object-shadow stage (`frame_graph/shadows.rs`) | nothing |

@@ -175,6 +175,8 @@ pub mod page;
 pub mod particle_compute;
 #[cfg(feature = "gpu")]
 pub mod particle_definition;
+#[cfg(feature = "gpu")]
+pub mod particle_light;
 pub mod particle_material;
 pub mod particle_mirror;
 #[cfg(feature = "gpu")]
