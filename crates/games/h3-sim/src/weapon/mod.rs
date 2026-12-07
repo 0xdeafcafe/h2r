@@ -69,6 +69,8 @@ impl WeaponStep for Halo3Weapon {
         let mut next = state.clone();
         let out = trigger::run(&def, &mut next, tick)?;
         *state = next;
+        // The HUD's charge meter reads it ([`sim_objects::hud_aux`]).
+        sim_objects::hud_aux::publish_charge(weapon, state.charge);
         Ok(out)
     }
 

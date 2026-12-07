@@ -72,6 +72,7 @@ impl H3Store {
     pub fn remove(&mut self, handle: u32) {
         self.objects.remove(&handle);
         self.weapons.remove(&handle);
+        sim_objects::hud_aux::forget_charge(handle);
         self.grenades.remove(&handle);
         self.projectiles.remove(&handle);
     }

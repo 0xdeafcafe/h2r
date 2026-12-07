@@ -62,13 +62,19 @@ pub fn count_inputs(bytes: &[u8], grenades: Option<UnitGrenades>) -> Option<[f32
     Some(out)
 }
 
+/// The raw handle of local user `user`'s unit (its player record's unit
+/// datum). `None` with no player or no unit.
+pub(super) fn unit_of(mem: &dyn GuestMemory, user: u32) -> Option<guest_layout::Datum> {
+    crate::sim_view::with_sim_owned(mem, |m| {
+        let addr = scene_extract::hud::player_record(m, user)??;
+        guest_layout::Player::at(addr).unit(m).ok()
+    })
+}
+
 /// The grenades of local user `user`'s unit, as the frame's tables show
 /// them. `None` with no player, no unit or a unit that is not live.
 fn grenades_of(mem: &dyn GuestMemory, user: u32) -> Option<UnitGrenades> {
-    let unit = crate::sim_view::with_sim_owned(mem, |m| {
-        let addr = scene_extract::hud::player_record(m, user)??;
-        guest_layout::Player::at(addr).unit(m).ok()
-    })?;
+    let unit = unit_of(mem, user)?;
     sim_bridge::frame_world::with_objects(|table| hud_aux::grenades_of(table, unit.0))
 }
 

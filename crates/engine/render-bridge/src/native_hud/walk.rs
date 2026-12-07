@@ -40,7 +40,7 @@ pub use walk::{GlyphQuad, ScreenDraw};
 use walk::{Bitmap as _, Kind, Refusal};
 
 use super::seam::{self, At};
-use super::{HudVertices, grenades, hud_inputs};
+use super::{HudVertices, charge, grenades, hud_inputs};
 
 /// One quad of a widget Rust draws.
 #[derive(Clone, Debug, PartialEq)]
@@ -124,6 +124,7 @@ impl Walk {
 /// answers. A definition or record that does not read panics.
 pub fn enter(mem: &dyn GuestMemory, definition: u32, player: u32, record_at: u32, slot: u32) -> Walk {
     grenades::ensure_registered();
+    charge::ensure_registered();
     // The player's state is the sim's (`crate::sim_view`).
     let read = || {
         crate::sim_view::with_sim_owned(mem, |mem| {

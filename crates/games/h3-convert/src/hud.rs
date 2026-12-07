@@ -95,6 +95,10 @@ pub mod input {
     /// engine answers from the unit's grenades
     /// (`render_bridge::native_hud::grenades::COUNT_INPUT`).
     pub const HIGH_GRENADE_COUNT: u8 = 0x28;
+    /// The held weapon's charge amount, the Spartan laser's: a free input
+    /// byte the engine answers from the unit's held weapon
+    /// (`render_bridge::native_hud::charge::CHARGE_INPUT`).
+    pub const CHARGE: u8 = 0x2a;
 }
 
 /// The window state flag of the view the plan takes, the 480i full
@@ -909,6 +913,7 @@ pub fn plan_weapon(chud: &Chud) -> Plan {
                 "weapon_ammo_loaded" => Some(input::ROUNDS),
                 "weapon_heat" => Some(input::HEAT),
                 "weapon_battery" => Some(input::BATTERY),
+                "weapon_charge" => Some(input::CHARGE),
                 _ => None,
             };
             let role = match role_of(w, input) {
