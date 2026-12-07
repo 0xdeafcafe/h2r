@@ -22,6 +22,7 @@ mod level_editors;
 mod inspect;
 mod layout;
 mod light;
+mod light_bake;
 pub mod library;
 pub mod tag_tree;
 mod source_view;

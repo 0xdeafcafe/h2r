@@ -38,6 +38,7 @@ mod blockout_edit;
 mod plan;
 mod concepts;
 mod look;
+mod light_bake;
 pub(crate) mod checks;
 mod problems;
 pub(crate) mod reference;

@@ -1,7 +1,7 @@
 # The Light lens: the game's look as dials
 
 Status: Built. Tested on a fake game; not yet tuned against a running one.
-Code: `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save`, `write`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`). Tests: `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`.
+Code: `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save`, `write`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`). Tests: `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`.
 Switch: none.
 
 The level's **Light** lens at Here tunes the paired game's look by eye: the
@@ -9,7 +9,9 @@ sun, the lightmap's brightness, the live bounce and the volumetric clouds.
 Each dial is one of the game's own `render.param` parameters, changed live,
 and **Save to map…** writes the tuned clouds into the map's item in
 `content/sky`. The rule: the lens lists every parameter the game lists and
-no others.
+no others. Above the dials, **Bake** bakes the level's lightmaps beside
+Studio and the paired game reloads them without a map reload, and
+**Recipe** edits the map's lightmap recipe.
 
 ## How it works
 
@@ -34,11 +36,71 @@ cloud set sent ──> render.clouds again 250 ms later (Save waits for it)
 A list answer that was sent before a set keeps the set's row until the set's
 own answer arrives (`Engine::param_answered`).
 
+## Bake
+
+The Bake group shows with a level open (or a game paired), game or no game.
+
+| Control | Does |
+|---|---|
+| All BSPs, BSP | every BSP of the map, or the one named (default 0) |
+| Draft, Standard, Final | the tier (`--tier`); Standard by default, about 6 s a BSP, about 30 s the first time after a trace change |
+| **Bake** `<map>` | starts the bake; off while one runs. Its progress (the BSP baking, the BSPs done, the seconds) and **Cancel** show under it |
+| Last result | `Baked <map> in N s`, `Failed: <why>` or `Cancelled`, then a line per BSP (`BSP 0 standard: baked in 6.3 s, 52.4 MB`); a BSP's tooltip is its steps |
+| **Reload game** | the paired game rereads its lightmaps now; off with no game paired |
+
+```text
+Bake ──> console job bake-lightmaps: h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>
+           │ stdout and stderr lines (the job's log, job.log)
+           └─> parse_log: "baking at" (a BSP starts), "phases, memory M: ..." (its steps),
+               the .h2lm line, "<status> in S s, B bytes" (it ends), "failed in S s: why"
+success ──> light_bake_settle ──> reload outbox ──> play: lighting.reload on the paired game
+                                                     └─> the active BSP's world reloads, map stays
+```
+
+The bake is the console's `bake-lightmaps` job ([studio-console.md](studio-console.md)),
+so its output, log file and Problems rows are the Console's. It writes
+`<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` and the live bounce
+`.h2lb` beside it, under the data root the paired game reads. The game
+never bakes: Studio runs the bake as its own process, then sends the game
+`lighting.reload` ([agent-api.md](../../extensions/agent/agent-api.md#lighting-where-each-bsps-lightmaps-come-from)),
+which reloads the active BSP's world as a BSP switch does: the game keeps
+running and the world's load takes the BSP's state hash again and the
+newest bundle of it. With no game paired nothing is sent; the game's next
+load of the map reads the bundle.
+
+## Recipe
+
+The map's lightmap recipe ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md),
+"Install"): the four fields a look is tuned by, read as the bake resolves
+them over `content/lighting` and the packages under the data root.
+
+| Field | Control | Range (`RecipeDoc::check`) |
+|---|---|---|
+| `sun_radius_deg` | slider | above 0, at most 10 |
+| `shade_density` | 1x, 2x, 4x, 8x | 1, 2, 4 or 8 |
+| `sky_gain` | slider | 0 or more |
+| `fill` | slider | 0 or more |
+
+**Save recipe** writes the changed fields into the file of the last
+`lightmap` item that takes the map: only those lines change, comments stay,
+a field the file lacks is added, and a file changed since it was read is
+refused. A file whose item takes other maps too (`maps = "all"`) is marked
+**Shared**: a save changes their recipe as well. An edit marks
+"rebake needed once saved"; a save marks **Rebake needed** until a bake
+started after it succeeds, since the bundles on disk are of the old
+recipe's state hash. **Revert** puts the values back.
+
+The lens, `lighting.recipe` and `lighting.recipe.set` read and write
+through one trait, `light_recipe::RecipeStore`; `PackageStore` is the one
+in use, and another store repoints where a save lands.
+
 ## Interfaces
 
-`light.params`, `light.set` and `clouds.save` in
+`light.params`, `light.set`, `clouds.save`, `lighting.bake`,
+`lighting.bake.result`, `lighting.bake.cancel`, `lighting.bake.reload`,
+`lighting.recipe` and `lighting.recipe.set` in
 [agent-api-workspace.md](agent-api/agent-api-workspace.md); the game's
-`render.param` and `render.clouds`
+`render.param`, `render.clouds` and `lighting.reload`
 ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live").
 
 ## Rules and limits
@@ -54,11 +116,16 @@ own answer arrives (`Engine::param_answered`).
 | Which package | the one the game read (`render.clouds` `package`), else `content/sky` above Studio's working directory |
 | When it shows | the game reads the item at the map's next load; until then the session's sets keep the picture |
 | Not saved | the sun, lightmap and bounce values: no package holds them yet |
+| One bake | a second Bake or `lighting.bake` is refused while one runs |
+| Reload | the active BSP only: a BSP the game is not drawing reads its bundle at its own next load |
 
 ## Not verified
 
 The lens has not been driven against a running game: the dials' feel (the
 ranges, one set a frame while dragging) and a save followed by a reload.
+The Bake group is tested on a fake `h2` (a script printing the bake's
+lines); a real bake followed by `lighting.reload` on a running game is not
+yet checked.
 
 ## Related
 

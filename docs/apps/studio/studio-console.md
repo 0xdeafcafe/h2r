@@ -43,7 +43,7 @@ The CLI generates its completion forms from its command declarations and the too
 | Studio agent method | Request | Result |
 |---|---|---|
 | `job.list` | `{}` | `catalog` lists the forms with their field names, hints and required fields. `jobs` lists this session's jobs in start order. |
-| `job.start` | `{"key":"h2-help"}` or a key with a `params` object | The new job's numeric `id`. Pass each form field as a string. |
+| `job.start` | `{"key":"h2-help"}` or a key with a `params` object | The new job's numeric `id`. Pass each form field as a string; a switch field (`bake-lightmaps`'s `all`) is `"true"` or `"false"`. `bake-lightmaps` is the Light lens's bake ([light-lens.md](light-lens.md#bake)). |
 | `job.log` | `{"id":1,"after":0}` | `lines` in sequence order with `seq`, `at` (Unix milliseconds), `stream` and `text`. Pass `next` as the next request's exclusive `after`. |
 | `job.stop` | `{"id":1}` | The job ID. Read its state with `job.list`. |
 | `problems.list` | `{"source":"build"}` | Job diagnostics have area `jobs`. |

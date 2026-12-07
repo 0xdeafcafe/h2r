@@ -53,6 +53,7 @@ pub mod inspect;
 pub mod stage;
 pub mod stage_act;
 mod subject;
+mod light_reload;
 pub use edits::Apply;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -1136,6 +1137,7 @@ impl Play {
         self.take_requests(app, now);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
+        self.send_lighting_reload(app);
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
@@ -1620,6 +1622,7 @@ impl Play {
                 app.info(format!("game: {what}"));
             }
             (Purpose::Rules, result) => self.rules_answer(app, result),
+            (Purpose::LightingReload, result) => self.lighting_reload_answer(app, result),
             (Purpose::ShaderOverride(program), result) => {
                 let result = result.map_err(|e| e.message);
                 let line = match &result {
