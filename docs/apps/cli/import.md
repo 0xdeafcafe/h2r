@@ -1,7 +1,7 @@
 # h2 import
 
 Status: Built. One import per source, the picker, and the import `h2 play` does at start.
-Code: `crates/apps/cli/src/import_cmd.rs` (the parts, `run_stale`, `at_start`, the picker's `Installer`, "Finishing"); `crates/apps/cmd-import/src/lib.rs` (`scan`), `run.rs` (flags, `Installer`), `ui.rs` (the screen), `ring.rs`; `crates/extensions/game-core/src/finish_stamp.rs` (the stamp). Tests: `import_cmd::tests`, `crates/apps/cmd-import/src/tests.rs`, `ui_tests.rs`, `workspace::convert_tests`.
+Code: `crates/apps/cli/src/import_cmd.rs` (the parts, `run_stale`, `at_start`, the picker's `Installer`, "Finishing"); `crates/apps/cmd-import/src/lib.rs` (`scan`), `run.rs` (flags, `Installer`), `ui.rs` (the screen), `log.rs` (the log's rows and file), `ring.rs`; `crates/extensions/game-core/src/finish_stamp.rs` (the stamp). Tests: `import_cmd::tests`, `crates/apps/cmd-import/src/tests.rs`, `ui_tests.rs`, `workspace::convert_tests`.
 Switch: `H2_DISC` names the default folder; `--no-import`, `H2_IMPORT=0` skip the import at start ([switches](../../runtime/switches.md)).
 
 `h2 import` is the one way disc content gets into the data root. Every source
@@ -41,7 +41,8 @@ is given.
 flag (`package_prepare::before_boot` -> `import_cmd::at_start`): the disc folder
 is scanned, every part it holds that is `new` or `stale` runs, and one
 `import: <part>: ...` line per part says `up to date`, `imported` or why it
-failed. A failure is a line; the game starts with what is there. The converters
+failed. The lines are the picker's log rows (`cmd_import::log::plain`, see
+[Log](#log)). A failure is a line; the game starts with what is there. The converters
 a run leaves out (`--no-mappack`, `--no-halo1`, `--no-halo3`, or `H2_MAPPACK=0`,
 `H2_HALO1=0`, `H2_HALO3=0`) are not run; `--no-import` or `H2_IMPORT=0` skips
 the import whole (lab, CI).
@@ -53,6 +54,18 @@ and then dropped: a part the scan finds is stale-checked by its converter's own
 stamp, never by a state kept apart from the run.
 
 ## Picker
+
+The screen takes the look of Halo 2's Xbox menus (`ui::hue`):
+
+| Element | Look |
+|---|---|
+| Ground | deep navy, `#040814`, the whole terminal |
+| Text | cool cyan-blue, `#7fc4ff`; secondary text dim blue, `#3d638c` |
+| Headings | UPPERCASE and letter-spaced (`ui::spaced`: `H A L O   2`), a thin rule under each |
+| Focused row | a soft blue band (`#163d6b`) the full width, white-blue text (`#e8f4ff`), `▸` |
+| Panes | corner brackets (`┌─`, `─┐`, `└─`, `─┘`) and a thin top rule with the heading, no boxes |
+| Progress row | the name left, a thin bar (`━` done, `─` to go), the percent right |
+| Footer | a rule, then the keys bright and what they do dim |
 
 A Halo ring turning in 3D around a block "2r" (`crates/apps/cmd-import/src/ring.rs`:
 a shaded band with a z-buffer, so the near half passes in front of the
@@ -76,12 +89,19 @@ two folders of Custom Edition maps are one row. Rows:
 | enter | Import what is ticked |
 | `q`, esc | Quit |
 
-While importing, the screen shows a gauge per picked item and a log pane; keys
-do nothing until the run ends, then any key quits. A gauge fills on the
-installer's `Progress` events, and a converter that reports none jumps to full
-when the item is done.
+While importing, the screen shows a progress row per picked item and the log
+(below). A row fills on the installer's `Progress` events, and a converter that
+reports none jumps to full when the item is done. Only the log's keys work
+until the run ends; then any other key quits.
 
-`ui::render` is a pure function of `ui::State`; `State::key` and
+| Key (importing, done) | Action |
+|---|---|
+| PgUp, PgDn | Scroll the log 10 lines |
+| up, down | Scroll one line |
+| Home, End | The top; back to following the tail |
+
+`ui::render` draws `ui::State` and records only how far the log can scroll
+(`State::scroll_max`, which depends on the width); `State::key` and
 `State::apply` are the only changes, and the tests draw it on ratatui's
 `TestBackend`. The screen drives the same per-source import: `cmd_import::Installer`
 (`state`, `install`) is implemented in `import_cmd.rs` over `Work`, which `h2 import
@@ -89,6 +109,32 @@ halo2` and the import at start use too. A kind maps to its part (`Part::of`:
 `Halo2Xbox` and `Halo2XboxDlc` to Halo 2, `MapPack`, `Halo1Xbox|Pc|Ce` to Halo 1,
 `Halo3Xbox`); its state is that part's staleness; a picked part runs
 `Work::import`, which is the converter's own skip-what-is-current.
+
+## Log
+
+Every line a converter says reaches the installer's `progress` as one `Log`
+event: a converter never prints (`workspace::Converter::convert` takes the
+run's `say`), so nothing writes into the screen behind its back. The log keeps
+one line per entry (`State::push_log` splits an entry at its newlines), and
+`log::rows` shapes each for show:
+
+| Raw line | Shown as |
+|---|---|
+| `halo3: chill: bitmaps new 3 ...` | the leading lower-case `word: ` tokens (at most two) as a dim prefix, `halo3 · chill`, then the message |
+| leading spaces after the prefix | kept as an indent |
+| a long message | wrapped at spaces, every later line hanging under the message's first column (`log::wrap`) |
+| `key: text; key: text; ...`, every item `key: text` | a headline, `objects: 68 items (keys in the full log)`, then one row per distinct text, most frequent first: `text ×63`, or `key: text` when one item has it; past 12 texts, one `… N more kinds` row |
+
+A `; ` list whose items have no `key: ` (a map's summary line) stays one row.
+
+The screen's log follows the tail and scrolls (keys above). The full log,
+every raw line whole with its keys, is `<data>/logs/import-<unix seconds>.log`
+(`Installer::log_dir`, `log::Full`; one line per entry, each ending in a
+newline), and the footer names it.
+
+`h2 import --yes` prints the same rows (wrapped to the terminal's width when
+stdout is one), writes the same full log and names it at the end. The import
+at start prints them as `import: ` lines.
 
 ## Finishing
 
