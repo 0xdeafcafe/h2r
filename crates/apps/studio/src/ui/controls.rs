@@ -447,10 +447,33 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
     // The list's look and padding, pushed for its Begin only: a bar draws
     // with no vertical padding of its own, and the list's rows keep the
     // controls' border.
+    if field_width.is_none() && crate::probe::current_window().contains("studio-bar") && ui.is_popup_open(&list) {
+        anchor_below(ui);
+    }
     let style = theme::popup_style(ui);
     let popup = ui.begin_popup(&list);
     drop(style);
     popup
+}
+
+/// Put the next popup under the last item, left edges level. Dear ImGui
+/// opens a popup at the mouse, to its right and from its y: in the bar's
+/// one row that lays the list over the lower half of the menus beside the
+/// button, so a click on the neighbouring menu lands on the list and only
+/// closes it. The bar sits at the top, so there is room below; x is kept
+/// clear of the window's right edge.
+fn anchor_below(ui: &Ui) {
+    let [x, _] = ui.item_rect_min();
+    let [_, y] = ui.item_rect_max();
+    let room = ui.io().display_size()[0] - 420.0;
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: x.min(room).max(0.0), y: y + 2.0 },
+            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
+        );
+    }
 }
 
 /// Whether the window being built is the viewport's: its strip's menus
