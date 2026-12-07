@@ -48,7 +48,7 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `playlist` | `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear}` (`template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight}`, `entry_variant {playlist, entry, script}` (the entry takes the variant record of a rules script: `open` for the script in the script editor, or a starter's name) |
 | `ui` | `palette {query, run?}`, `screens`, `pick {screen, state \| retail}`, `press {input}`, `widgets`, `render {out}`, `select_folder {folder \| root}`, `sheet {folder?, root?, states?, columns?, out?}`; the shown screen's edits, of our screens or a retail one: `select {id?}`, `move {id, dx, dy}`, `set_rect {id, rect}`, `set_text {id, text}`, `revert {id?}`, `undo`, `redo`, `edits`, `save`, `animate {phase, frames?, out?}` ([ui-builder.md](../../../extensions/game/ui-builder.md#editing-in-the-editor)); `check {screen?, state?, aspect?}` ([Content checks](agent-api-media.md#content-checks)) |
 | `play` | `state`: `idle`, `booting`, `playing` or `warm` ([Play and the warm game](../game-view.md#play-and-the-warm-game)) |
-| `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?, keep_game_loaded?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
+| `game` | `status`, `list`, `connect {socket?}`, `disconnect {leave?}`, `start {variant?, script?, mode?, forge?}`, `stop`, `play {confirm?, prompt?}`, `edit {enabled}`, `control {action, ticks?}`, `settings {spawn?, pause_while_editing?, keep_game_loaded?, live_world?}`, `camera {mode, ...}`, `snapshot {out?}`, `preview {what, target?, ...}`, `audio {seconds?, every_ms?, call?}`, `result {id?}` ([The editor's agent API: the game session](agent-api-pairing.md)) |
 | `tune` | `plan {edits}`, `apply {edits, refresh?, wait?, label?, file?, project?}`, `keep {id?, all?, file, project?}`, `drop {id?}` ([Live edits in one call](agent-api-live.md)) |
 | `mirror` | `status`, `objects {kind?, near?, limit?, at_tick?}`, `pick {from? \| ray?}`, `aim_select {enabled?}`, `camera {mode?, target?}`, `player {to, facing?}`, `pending`, `apply {what, at?, peers?}` |
 | `view` | `camera {yaw, pitch, distance, target, focus, all, fly_speed}`, `aim` (where the owner looks: [Where the owner looks](#where-the-owner-looks)), `snapshot {out, size, camera, projection?, axis?, span?, clip?, scale_bar?}`, `stats`, `layers {set?, preset?, solo?, transparent_geometry?, xray?, all_labels?, filter?, diff?}` ([Viewport layers and render stats](agent-api-pairing.md)) |
@@ -71,8 +71,10 @@ before anything runs (`INVALID_PARAMS`). Indices are 0-based throughout
 | `custom` (planned) | `list`, `set` |
 
 `view.camera` returns the pose (`yaw`, `pitch`, `distance`, `target`)
-with the `eye` it gives and `fly_speed` in world units per second. Its
-optional `fly_speed` parameter accepts values from 0.5 through 1000. A
+with the `eye` it gives, `fly_speed` in world units per second and `fov`,
+the editor lens in horizontal degrees across 4:3 (the game's
+`render.view` measure, default 70). Its optional `fly_speed` parameter
+accepts values from 0.5 through 1000, and `fov` from 30 through 110. A
 pose given leaves an authored camera (the level's opening camera, which
 otherwise keeps the eye) and holds: the frames drawn next, a
 `shell.capture`'s included, draw from it, and the level's opening camera

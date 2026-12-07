@@ -42,7 +42,7 @@ pub fn register_render_stream(features: &mut hooks::Registry) -> anyhow::Result<
     // "Frame rows"): a played game has them, not only boot's test plans.
     crate::frame_items::install(features)?;
     // The simulation's gate: an editor-mode game at rest runs no tick and
-    // draws every frame (docs/apps/studio/game-view.md, "Sim unmounted").
+    // draws every frame (docs/apps/studio/game-view.md, "The game at rest").
     crate::sim_mount::install(features)
 }
 

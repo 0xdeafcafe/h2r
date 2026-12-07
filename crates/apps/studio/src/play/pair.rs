@@ -255,7 +255,7 @@ pub enum Request {
     /// The open map's game at rest: the own game in editor mode with the
     /// simulation unmounted (`--editor-hold`, `sim.mount`), drawing the
     /// Editor camera; the Render view shows it and Play mounts it in place
-    /// (docs/apps/studio/game-view.md, "Sim unmounted").
+    /// (docs/apps/studio/game-view.md, "The game at rest").
     StartAtRest,
     StartWalkthrough,
     StartOwnVariant(String),

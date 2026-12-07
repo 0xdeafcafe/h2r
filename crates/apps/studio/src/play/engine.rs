@@ -313,7 +313,7 @@ pub struct Engine {
     /// renderer parameter set here (`render.param`) and each live-sun
     /// change (`render.sun`), so the game's picture shows what the Edit
     /// view shows at its next frame ([`Play::engine_pump`],
-    /// docs/apps/studio/game-view.md, "Live in the picture").
+    /// docs/apps/studio/game-view.md, "The game at rest").
     pub game_out: Vec<(&'static str, Value)>,
     /// The launch the parameters set here were last all sent to.
     pub live_sent_for: u32,

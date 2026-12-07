@@ -29,6 +29,7 @@ connection to hold `session.claim`.
 | `session.request_takeover` | act | [Lab consent](agent-api-session.md#lab-consent) |
 | `live.subscribe`, `live.status`, `live.close` | read | [Live mirror](agent-api-session.md#live-mirror) |
 | `session.pause`, `resume`, `step` | claim | [Control](agent-api-session.md#control) |
+| `sim.mount` | act | [The simulation at rest](agent-api-session.md#the-simulation-at-rest) |
 | `host.pause`, `host.step` | act, without the controller check | [Window pause and frame step](agent-api-session.md#window-pause-and-frame-step) |
 | `host.screenshot` | act, without the controller check | [Window screenshots](agent-api-session.md#window-screenshots) |
 | `host.quit` | act, without the controller check | [Close the window](agent-api-session.md#close-the-window) |

@@ -1139,7 +1139,7 @@ impl Play {
     }
 
     /// Mounts (`true`) or unmounts the own game's simulation in place
-    /// (`sim.mount`; docs/apps/studio/game-view.md, "Sim unmounted").
+    /// (`sim.mount`; docs/apps/studio/game-view.md, "The game at rest").
     fn mount(&mut self, app: &mut App, on: bool) {
         app.pairing.held = !on;
         self.call(SIM_MOUNT, json!({"mounted": on}), Purpose::Control("mount"));
