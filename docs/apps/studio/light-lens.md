@@ -1,7 +1,7 @@
 # The Environment tool: time, weather, sky, lighting and bake
 
 Status: Built. Tested on a fake game; not yet tuned against a running one.
-Code: `crates/engine/level-light/src/` (the level lighting Studio reads with no game: `relight`, `lightmap_state`, `sky_light_package`, `material_look_package`, `rebake_job`, `dynamic_prep`, `sky_tag_store`), `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save_light`, `plan_save_all`, `write`, `write_files`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `ui::light_env::tests`, `ui::light::tests`, `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`, `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
+Code: `crates/engine/level-light/src/` (the level lighting Studio reads with no game: `relight`, `lightmap_state`, `sky_light_package`, `material_look_package`, `rebake_job`, `dynamic_prep`, `sky_tag_store`), `crates/apps/studio/src/ui/light.rs` (`draw`), `crates/apps/studio/src/play/look.rs` (`dials`, `control_of`, `plan_save_light`, `plan_save_all`, `write`, `write_files`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `Play::engine_pump`, `params_pump`), `crates/apps/studio/src/api/world.rs` (`light.params`, `light.set`, `clouds.save`, `sky_light.save`); the Bake and Recipe groups: `crates/apps/studio/src/ui/light_bake.rs`, `crates/apps/studio/src/app/light_bake.rs` (`parse_log`, `App::light_bake_start`, `light_bake_status`, `light_bake_settle`), the background bake ([light-bake-background.md](light-bake-background.md)), `crates/apps/studio/src/app/light_recipe.rs` (`RecipeStore`, `PackageStore`), `crates/apps/studio/src/play/light_reload.rs`, `crates/apps/studio/src/api/light_bake.rs`, the game's `crates/extensions/game-render/src/lightmap_state.rs` (`reload`); the power tools in `crates/apps/studio/src/ui/light_ab.rs`, `ui/light_inspect.rs`, `app/light_sets.rs` (`quick`, `Term`, `capture`, `plan_apply`, `SetStore`, `store`), `app/light_inspect.rs` (`lights_of`, `match_pick`, `Inspector`), `play/light_tools.rs` (`Play::light_tools_pump`, `frame_light`) and `api/light_tools.rs` (`light.sets`, `light.view`, `light.inspect`). Tests: `ui::light_env::tests`, `ui::light::tests`, `play::look::tests`, `play::engine::tests`, `api::tests::world_tests`, `app::light_bake::tests`,  `app::jobs::catalog::tests`, `game_render::lightmap_state::tests`, `app::light_sets::tests`, `app::light_inspect::tests`, `api::tests::light_tools_tests`.
 Code (Environment): the viewport's bar and sun handle `crates/apps/studio/src/viewport/daylight.rs` (`Daylight::run`), `crates/apps/studio/src/ui/light_env.rs` (`day`, `cloud_presets`, `sun`, `save_tools`, `foot`), `crates/apps/studio/src/app/environment.rs` (`EnvironmentStore`, `store`, `apply`, `set_hour`, `set_kind`, `set_sun`, `reset_sun`, `set_playing`, `set_speed`, `world_of_map`, `hour_on_path`, `preview`), `crates/apps/studio/src/app/environment.rs` (`speeds`, `world`), `crates/apps/studio/src/api/environment.rs` (`env.get`, `env.set`, `env.sun`), the saved doc `crates/platform/sky-light/src/environment.rs` (`EnvDoc`, `Start`), the game's load-time read `crates/engine/level-light/src/sky_light_package.rs` (`start_environment`), Studio's preview pass `crates/tools/scenario-edit/src/render/day_light.rs` (`DayLight`, `DayPass`). Tests: `app::environment::tests`, `api::tests::env_tests`, `sky_light::environment::tests`, `level_light::sky_light_package::tests` (`a_map_load_reads_its_saved_environment`), `scenario_edit::render::day_light::tests`, `native_render::sun_cycle::tests`.
 Switch: none.
 
@@ -443,6 +443,12 @@ running and the world's load takes the BSP's state hash again and the
 newest bundle of it. With no game paired nothing is sent; the game's next
 load of the map reads the bundle.
 
+## Bake in the background
+
+The level's lighting bakes as edits settle, and the foot line says where it
+stands (`Lighting up to date`, `Updating lighting for 3 areas…`); see
+[light-bake-background.md](light-bake-background.md).
+
 ## Recipe
 
 The map's lightmap recipe ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md),
@@ -473,7 +479,7 @@ in use, and another store repoints where a save lands.
 
 `light.params`, `light.set`, `clouds.save`, `sky_light.save`, `lighting.bake`,
 `lighting.bake.result`, `lighting.bake.cancel`, `lighting.bake.reload`,
-`lighting.recipe` and `lighting.recipe.set` in
+`lighting.bake.status`, `lighting.bake.auto`, `lighting.recipe` and `lighting.recipe.set` in
 [agent-api-workspace.md](agent-api/agent-api-workspace.md); the game's
 `render.param`, `render.clouds` and `lighting.reload`
 ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live").

@@ -1,5 +1,5 @@
 //! The level's lighting kept current in the background
-//! (docs/apps/studio/light-lens.md, "Bake in the background"): the open
+//! (docs/apps/studio/light-bake-background.md): the open
 //! map's bake inputs are read now and then ([`App::light_bake_scan`]), what
 //! changed since is a [`level_light::bake_dirty`] diff, and
 //! [`level_light::bake_sched::Scheduler`] bakes what it dirtied as low

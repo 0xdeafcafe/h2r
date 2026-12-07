@@ -27,7 +27,7 @@ const STATUS_SHAPE: &str = r#"{"phase":"up_to_date|settling|waiting_for_save|bak
 const METHODS: &[MethodDef] = &[
     def(
         m::LIGHTING_BAKE_STATUS,
-        "The level's lighting bake kept current in the background (docs/apps/studio/light-lens.md, \"Bake in the background\"): what edits left dirty (whole BSPs, areas, why), the queue of pieces to bake, the piece running with its percent, the mode (`background`: bakes as edits settle, niced, a low share of the GPU; `on_save`: a level whose whole bake is over `large_seconds` waits for a save) and `words`, the foot line. `rescan` reads the open map's bake inputs now instead of when the session, the packages or the recipe change. `page_seam` is whether the area to lightmap page table is read: while false a local edit bakes its BSP. Never starts a bake by itself unless the level has edits to bake",
+        "The level's lighting bake kept current in the background (docs/apps/studio/light-bake-background.md): what edits left dirty (whole BSPs, areas, why), the queue of pieces to bake, the piece running with its percent, the mode (`background`: bakes as edits settle, niced, a low share of the GPU; `on_save`: a level whose whole bake is over `large_seconds` waits for a save) and `words`, the foot line. `rescan` reads the open map's bake inputs now instead of when the session, the packages or the recipe change. `page_seam` is whether the area to lightmap page table is read: while false a local edit bakes its BSP. Never starts a bake by itself unless the level has edits to bake",
         r#"{"rescan?":"boolean"}"#,
         STATUS_SHAPE,
         r#"{"rescan":true}"#,

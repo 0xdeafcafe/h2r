@@ -1,5 +1,5 @@
 //! The background scheduler of a level's lighting bake
-//! (docs/apps/studio/light-lens.md, "Bake in the background"): it keeps a
+//! (docs/apps/studio/light-bake-background.md): it keeps a
 //! [`Dirty`] set, waits for edits to settle, runs the pieces
 //! [`Dirty::plan`] names one at a time through a [`Runner`], cancels a
 //! piece an edit made stale, and says where it stands ([`Status`]).
