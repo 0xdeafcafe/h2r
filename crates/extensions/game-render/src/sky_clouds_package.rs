@@ -428,14 +428,16 @@ mod tests {
 
     /// The open maps' layers are Halo 2's painted veils made volumetric
     /// (docs/engine/native-render/notes/2026-12-07-halo-style-volumetric-clouds.md):
-    /// a base well above the play space, a few hundred units deep, mostly
-    /// deck, low cloud types, soft-edged, see-through and graded to the
-    /// painting, crossfading with it.
+    /// a base well above the play space, mostly deck, low cloud types,
+    /// soft-edged, see-through and graded to the painting, crossfading with
+    /// it; shaped by the painted layer itself, stood up as tall banks
+    /// (clouds.md, "The painted shape").
     #[test]
     fn the_open_maps_layers_are_soft_painted_veils() {
         for map in ["coagulation", "beavercreek", "zanzibar", "dune", "headlong", "burial_mounds", "containment"] {
             let c = load_dir(&repo(), map).clouds.unwrap();
-            assert!(c.altitude >= 1500.0 && c.thickness <= 600.0 && c.deck >= 0.6, "{map}: {c:?}");
+            assert!(c.altitude >= 1500.0 && c.thickness >= 1000.0 && c.deck >= 0.6, "{map}: {c:?}");
+            assert!(c.paint_shape == 1.0 && (0.2..=0.4).contains(&c.paint_mean), "{map}: the painted shape, mostly 70% see-through");
             assert!(c.cloud_type <= 0.6, "{map}: stratus to low cumulus, not towers");
             assert!(c.softness >= 0.8 && c.opacity > 0.0 && c.opacity <= 0.6, "{map}: a soft veil");
             assert!(c.paint > 0.0 && !c.full_res, "{map}: graded, marched at half size");

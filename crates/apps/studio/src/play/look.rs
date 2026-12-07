@@ -169,7 +169,10 @@ fn range(name: &str) -> Option<(f64, f64)> {
         ("atmo.scale", _) => (0.001, 2.0),
         (_, Some(f)) => match f {
             "coverage" | "detail" | "cloud_type" | "style" | "deck" | "ambient_bottom" | "edge" | "thin" | "powder"
-            | "silver" | "cirrus" | "contrast" | "paint" | "side" => (0.0, 1.0),
+            | "silver" | "cirrus" | "contrast" | "paint" | "side" | "paint_shape" | "paint_spread" | "paint_height" => (0.0, 1.0),
+            "paint_mean" => (0.02, 0.95),
+            "paint_gain" => (0.1, 4.0),
+            "paint_detail" => (0.0, 2.0),
             "shadow_tone.r" | "shadow_tone.g" | "shadow_tone.b" | "mid_tone.r" | "mid_tone.g" | "mid_tone.b" | "lit_tone.r"
             | "lit_tone.g" | "lit_tone.b" => (0.0, 1.0),
             "softness" => (0.1, 1.0),
@@ -823,6 +826,12 @@ mod tests {
             ("lit_tone.b", 0.0, 1.0),
             ("blend_low_deg", 0.0, 60.0),
             ("blend_high_deg", 0.0, 60.0),
+            ("paint_shape", 0.0, 1.0),
+            ("paint_mean", 0.02, 0.95),
+            ("paint_spread", 0.0, 1.0),
+            ("paint_gain", 0.1, 4.0),
+            ("paint_detail", 0.0, 2.0),
+            ("paint_height", 0.0, 1.0),
         ] {
             let name = format!("{CLOUDS_PREFIX}{field}");
             assert_eq!(control_of(&name, &json!({"name": name}), None), Control::Slider { min: lo, max: hi }, "{field}");
