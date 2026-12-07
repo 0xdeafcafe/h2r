@@ -3,7 +3,7 @@
 //! laid into the build's, offsets rewritten; a picture no region holds is
 //! a named error; a retail rebuild with its own region keeps its bytes.
 use crate::build::{BuildOptions, LOW_DETAIL_ALIGN, to_tag_set};
-use crate::*;
+use std::collections::HashMap;
 use tags::repo::*;
 use map::build::{FixupKind, TagPayload, TagSet};
 use map::{CacheType, FourCC};

@@ -3,7 +3,7 @@
 //! `tags::schema::tests`, since `MapSource` is this crate's).
 use std::collections::BTreeMap;
 use std::io::Cursor;
-use tag_repo_build::{MapSource, SharedFiles};
+use crate::{MapSource, SharedFiles};
 use tags::repo::Body;
 use tags::schema::{Field, Refusal, Schema, Struct, transplant};
 use map::build::{Block, RawRef, TagPayload, TagSet};

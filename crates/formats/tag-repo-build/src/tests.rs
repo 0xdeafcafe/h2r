@@ -1,5 +1,6 @@
 use tags::repo::format::{decode, encode};
 use crate::*;
+use std::collections::{BTreeMap, HashMap};
 use tags::repo::*;
 use tags::schema::Schema;
 use map::{CacheType, FourCC, Map};

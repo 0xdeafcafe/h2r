@@ -6,7 +6,6 @@
 //! pipelines) does not depend on the `shaders` crate. The inputs they read
 //! ([`gfx::guest_program::ShaderInputs`]) stay in `gfx`.
 
-use gfx::guest_program::ShaderInputs;
 use gfx::state::CompareFunc;
 use shaders::psh::{self, AlphaFunc, PixelShaderDef, argb};
 
