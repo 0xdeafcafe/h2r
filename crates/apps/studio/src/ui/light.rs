@@ -1,7 +1,10 @@
 //! The Map home's Environment tool (docs/apps/studio/light-lens.md), in
 //! the order a user reaches for it. **Time and weather**: the hour and
-//! cycle the viewport's time bar sets, the sun's strength, Save, and the
-//! clouds. **Sky**: the atmosphere, the haze and shafts, the sun's path.
+//! cycle the viewport's time bar sets, the sun's strength, Save, the
+//! clouds (the map's `clds` tag) and the world (its `wrld` tag), each
+//! field a tag edit (`ui::light_sky`, docs/apps/studio/light-lens.md,
+//! "Clouds and the world as tags"). **Sky**: the atmosphere and its Save to
+//! map, the haze and shafts, the sun's path.
 //! **Lighting and bake**: the lighting choice, the lightmap and bounce
 //! dials, Bake and Recipe. **Power tools**, folded: the Quick row, A/B,
 //! the term views, any other parameter and the per-light inspector.
@@ -9,8 +12,9 @@
 //! Each dial is a control of its kind (`play::look::Control`), with
 //! **Reset** once set. A dial moved is one `render.param` a frame
 //! (`Engine::set_param`, `Play::engine_pump`); the game draws it at its
-//! next frame. **Save to map…** shows the files the tuned clouds would
-//! change and writes them on **Write**.
+//! next frame. Each save (the clouds' and the world's into their tag
+//! sources, the sky light's into its item) shows the files it would change
+//! and writes them on **Write**.
 //!
 //! With no game paired the map's own settings (time, bake, recipe) still
 //! show, and the tool offers the scenario's run action for the live dials.
@@ -18,22 +22,36 @@ use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::controls;
 use crate::app::App;
+use crate::app::{clouds, sky_tags, world_tag};
 use crate::play::engine::Lighting;
 use crate::play::look::{self, Control, Dial, Group, SavePlan};
 use crate::theme;
 
-const SAVE_TITLE: &str = "Save sky light to map###light-save-review";
+const SAVE_TITLE: &str = "Save to map###light-save-review";
+
+/// Which save the review shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Saving {
+    /// The map's `clds` tag's source.
+    Clouds,
+    /// The map's `wrld` tag's source.
+    World,
+    /// The sky light's `content/sky` item.
+    SkyLight,
+}
 
 /// What the tool keeps between frames.
 #[derive(Default)]
 pub struct LightUi {
-    /// The save shown for review: its plan, or why there is none.
-    plan: Option<Result<SavePlan, String>>,
+    /// The save shown for review: which, and its plan or why there is none.
+    plan: Option<(Saving, Result<SavePlan, String>)>,
     opening: bool,
     /// The last save's outcome, under the button.
     said: Option<String>,
     /// The Quick row, A/B and term views (`ui::light_ab`).
     ab: super::light_ab::AbUi,
+    /// The clouds' and the world's rows (`ui::light_sky`).
+    sky: super::light_sky::SkyTagsUi,
 }
 
 /// What the tool asks of the window: start a game for the level.
@@ -63,18 +81,27 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
         }
         None
     };
-    if live {
-        theme::group_header(ui, Group::Clouds.label());
-        clouds_head(ui, app);
-        for d in of(Group::Clouds) {
-            dial(ui, app, d);
-        }
-        save_row(ui, app, st);
+    let mut said = None;
+    theme::group_header(ui, Group::Clouds.label());
+    if super::light_sky::clouds_head(ui, app, &mut said) {
+        said = super::light_sky::cloud_rows(ui, app, &mut st.sky).or(said);
+        tag_save_row(ui, app, st, Saving::Clouds);
+    }
+    theme::group_header(ui, "World");
+    if super::light_sky::world_head(ui, app, &mut said) {
+        said = super::light_sky::world_rows(ui, app, &mut st.sky).or(said);
+        tag_save_row(ui, app, st, Saving::World);
+    }
+    if said.is_some() {
+        st.said = said;
     }
 
     theme::section(ui, "Sky");
     for d in of(Group::Atmosphere) {
         dial(ui, app, d);
+    }
+    if live {
+        save_row(ui, app, st);
     }
     let haze = of(Group::Volumes);
     if !haze.is_empty() {
@@ -132,7 +159,10 @@ pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) 
     if let Some(note) = &app.pairing.engine.note {
         controls::readout(ui, note, Some(theme::WARN));
     }
-    save_dialog(ui, st);
+    save_dialog(ui, app, st);
+    if let Some(said) = &st.said {
+        controls::readout(ui, said, None);
+    }
     asked
 }
 
@@ -158,22 +188,6 @@ fn live_sun_off(ui: &Ui, app: &mut App) {
         app.pairing.engine.choose_lighting(Lighting::Dynamic);
     }
     ui.set_item_tooltip(Lighting::Dynamic.blurb());
-}
-
-/// The cloud layer's map and where it came from: the map's `clds` tag, a
-/// converted level's file, or nothing.
-fn clouds_head(ui: &Ui, app: &App) {
-    let Some(layer) = app.pairing.engine.cloud_layer.as_ref() else {
-        controls::readout(ui, "Waiting for the game's cloud layer", None);
-        return;
-    };
-    let map = layer["map"].as_str().unwrap_or("no map");
-    let from = match (layer["source"].as_str(), layer["path"].as_str()) {
-        (Some("tag"), _) => format!("clds tag {}", layer["tag"].as_str().unwrap_or("?")),
-        (Some("level"), Some(p)) => format!("the level's {}", file_name(p)),
-        _ => "no clds tag: this map draws no clouds".to_owned(),
-    };
-    controls::readout(ui, &format!("{map} \u{b7} {from}"), None);
 }
 
 fn file_name(path: &str) -> &str {
@@ -223,7 +237,7 @@ pub(super) fn dial(ui: &Ui, app: &mut App, d: &Dial) {
         if controls::ghost(ui, "Reset", &format!("{id}-reset")) {
             app.pairing.engine.set_param(&d.name, None);
         }
-        let back = if matches!(d.group, Group::Clouds | Group::Atmosphere) {
+        let back = if d.group == Group::Atmosphere {
             "Back to the map's item's value"
         } else {
             "Back to the game's default"
@@ -235,7 +249,39 @@ pub(super) fn dial(ui: &Ui, app: &mut App, d: &Dial) {
     }
 }
 
-/// **Save to map…**, off with its reason, and the last save's outcome.
+/// **Save clouds…** or **Save world…**: the review of the save into the
+/// tag's source, off with its reason (nothing changed, no item).
+fn tag_save_row(ui: &Ui, app: &mut App, st: &mut LightUi, which: Saving) {
+    let (label, id, pending) = match which {
+        Saving::Clouds => ("Save clouds", "light-save-clouds", clouds::pending(app)),
+        _ => ("Save world", "light-save-world", world_tag::pending(app)),
+    };
+    let off = pending.as_ref().err().cloned();
+    let clicked = {
+        let _grey = ui.begin_disabled_with_cond(off.is_some());
+        controls::picker(ui, label, id)
+    };
+    match (&off, &pending) {
+        (Some(why), _) if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) => {
+            ui.set_item_tooltip(why);
+        }
+        (None, Ok((file, fields))) => {
+            ui.set_item_tooltip(format!("Write {} into {}; shows the change first", fields.join(", "), file.display()));
+        }
+        _ => {}
+    }
+    if clicked && off.is_none() {
+        let plan = match which {
+            Saving::Clouds => clouds::plan_save(app),
+            _ => world_tag::plan_save(app),
+        };
+        st.plan = Some((which, plan));
+        st.opening = true;
+        st.said = None;
+    }
+}
+
+/// **Save to map…** for the sky light, off with its reason.
 fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     let off = look::save_off(&app.pairing.engine);
     // A picker (it opens the save's review), greyed with its reason.
@@ -250,7 +296,7 @@ fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     }
     if clicked && off.is_none() {
         let e = &app.pairing.engine;
-        st.plan = e.cloud_layer.as_ref().map(|layer| look::plan_save_all(layer, e.sky_dir().as_deref()));
+        st.plan = e.cloud_layer.as_ref().map(|layer| (Saving::SkyLight, look::plan_save_all(layer, e.sky_dir().as_deref())));
         st.opening = true;
         st.said = None;
     }
@@ -259,14 +305,11 @@ fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
             "Write the sky and atmosphere fields to this map's content/sky item; shows the change first",
         );
     }
-    if let Some(said) = &st.said {
-        controls::readout(ui, said, None);
-    }
 }
 
 /// The save's review: each file and the fields it changes, Write and
 /// Cancel.
-fn save_dialog(ui: &Ui, st: &mut LightUi) {
+fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
     if std::mem::take(&mut st.opening) {
         ui.open_popup(SAVE_TITLE);
     }
@@ -280,11 +323,11 @@ fn save_dialog(ui: &Ui, st: &mut LightUi) {
     let mut close = false;
     match &st.plan {
         None => close = true,
-        Some(Err(why)) => {
+        Some((_, Err(why))) => {
             ui.text_wrapped(why);
             close = controls::action(ui, "Close", "light-save-close");
         }
-        Some(Ok(plan)) => {
+        Some((which, Ok(plan))) => {
             ui.text(format!("Map {}", plan.map));
             for f in &plan.files {
                 let what = if f.before.is_none() { "new" } else { "changed" };
@@ -305,7 +348,12 @@ fn save_dialog(ui: &Ui, st: &mut LightUi) {
             }
             ui.separator();
             if controls::action(ui, "Write", "light-save-write") {
-                st.said = Some(match look::write(plan) {
+                let written = match which {
+                    Saving::SkyLight => look::write(plan),
+                    Saving::Clouds => sky_tags::write(plan).map(|()| clouds::wrote(app)),
+                    Saving::World => sky_tags::write(plan).map(|()| world_tag::wrote(app)),
+                };
+                st.said = Some(match written {
                     Ok(()) => format!(
                         "Saved to {}. The next load of {} reads it.",
                         file_name(&plan.file.to_string_lossy()),

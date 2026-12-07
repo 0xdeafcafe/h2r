@@ -1,7 +1,7 @@
 # Day and night under Lighting Dynamic
 
 Status: Built, untested. Tests are written but not yet run; nothing is seen on screen.
-Code: `crates/engine/native-render/src/day_cycle.rs` (the world model, the sun's and moon's paths, the disc fade, the hand-over, the `moon.*` and `night.floor` dials), `sun_live.rs` (`sun.time`, the clock, `light`), `atmosphere.rs` (`SkyTint`, `sky_tint`, `tint`, `glow_lobe`, `sun_ratio`, `sun_at_height`, `cloud_light`, `cloud_sun`, the floor in `sky_shape`), `volumes.wgsl` `fs_sky_tint`, `gpu.rs` (`note_light`, `sun_frame`'s light), `live_bounce.rs` (`plan` takes the light), `frame_graph.rs` (`lit_clouds`, the clouds' twilight sun, the glare's gate), `game-render/src/native_fog_glue.rs` (`fog_of`), the `wrld` tag (`crates/platform/sky-light/src/world.rs`, `world/tag.rs`, `crates/formats/tag-defs-data/defs/wrld.txt`, `game-core/src/sky_tags.rs` with `hot_glue::tag_written`, `game-render/src/sky_tags.rs`, `content/sky/tags/*.wrld.yaml`). Tests: `day_cycle::tests`, `sun_live::tests`, `atmosphere::tests` (`the_night_keeps_its_floor`, `the_sky_tint_follows_the_suns_elevation`, `the_suns_light_reddens_and_dims_to_the_horizon`, `ozone_makes_the_blue_hour`, `the_twilight_band_falls_off`, `a_cloud_base_is_underlit_only_after_the_grounds_sunset`), `frame_graph::tests::the_clouds_keep_the_sun_under_their_base_after_sunset`, `volumes::tests`, `sky_light::world::tests`, `sky_light_package::tests`, `hot_glue/tests.rs`, `studio` `play::sun::tests` and `world_tests`.
+Code: `crates/engine/native-render/src/day_cycle.rs` (the world model, the sun's and moon's paths, the disc fade, the hand-over, the `moon.*` and `night.floor` dials), `sun_live.rs` (`sun.time`, the clock, `light`), `atmosphere.rs` (`SkyTint`, `sky_tint`, `tint`, `glow_lobe`, `sun_ratio`, `sun_at_height`, `cloud_light`, `cloud_sun`, the floor in `sky_shape`), `volumes.wgsl` `fs_sky_tint`, `gpu.rs` (`note_light`, `sun_frame`'s light), `live_bounce.rs` (`plan` takes the light), `frame_graph.rs` (`lit_clouds`, the clouds' twilight sun, the glare's gate), `game-render/src/native_fog_glue.rs` (`fog_of`), the `wrld` tag (`crates/platform/sky-light/src/world.rs`, `world/tag.rs`, `crates/formats/tag-defs-data/defs/wrld.txt`, `game-core/src/sky_tag_store.rs` with `hot_glue::tag_written`, `game-render/src/sky_tags.rs`, `content/sky/tags/*.wrld.yaml`). Tests: `day_cycle::tests`, `sun_live::tests`, `atmosphere::tests` (`the_night_keeps_its_floor`, `the_sky_tint_follows_the_suns_elevation`, `the_suns_light_reddens_and_dims_to_the_horizon`, `ozone_makes_the_blue_hour`, `the_twilight_band_falls_off`, `a_cloud_base_is_underlit_only_after_the_grounds_sunset`), `frame_graph::tests::the_clouds_keep_the_sun_under_their_base_after_sunset`, `volumes::tests`, `sky_light::world::tests`, `sky_light_package::tests`, `hot_glue/tests.rs`, `studio` `play::sun::tests`, `world_tests`, `env_tests` and `app::world_tag::tests`.
 Switch: none. The `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.*` and `night.floor` render params ([dynamic-live-gi.md](dynamic-live-gi.md), "Dials").
 
 A time of day (`sun.time`, clock hours, noon 12) puts the sun where the
@@ -29,7 +29,9 @@ noon sun is the sky tag's. `content/sky` writes one at `sky\world` from
 `tags/<name>.wrld.yaml` for the maps below.
 
 **Live edits.** An edit of the `wrld` tag on a running game (Studio's
-`edit.set` or `edit.batch` on `wrld:sky\world`) is in force at the next
+Environment tool World rows or `env.set {world}`, or `edit.set` or
+`edit.batch` on `wrld:sky\world`; [light-lens.md](../../../apps/studio/light-lens.md),
+"Clouds and the world as tags") is in force at the next
 frame, with no restart and no map reload: the write's `TagWrite` reaches
 `hot_glue::tag_written`, `sky_tags::written` reads the root again and
 `day_cycle::set_world` takes it. The kind, the latitude, the tilt, the day,
@@ -134,7 +136,7 @@ hour, then held) and `time_of_day_get`
 |---|---|
 | `render.sun` `time`, `speed`, `real`, `moon`, `night` | [agent-api-render-passes.md](../../../extensions/agent/agent-api-render-passes.md#the-live-sun) |
 | `render.param` `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.on`, `moon.strength`, `moon.colour`, `moon.offset`, `night.floor` | [dynamic-live-gi.md](dynamic-live-gi.md), "Dials" |
-| A map's saved time of day | `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`), put in force at every map load by `game_render::sky_light_package::start_environment`: `sun.time`, `sun.time.speed`, a dragged sun's angles, the strength and the cloud fields; Studio's time-of-day bar writes it ([light-lens.md](../../../apps/studio/light-lens.md), "Time of day") |
+| A map's saved time of day | `<data root>/environment/<map>.json` (`sky_light::environment::EnvDoc`), put in force at every map load by `game_render::sky_light_package::start_environment`: `sun.time`, `sun.time.speed`, a dragged sun's angles and the strength; Studio's time-of-day bar writes it ([light-lens.md](../../../apps/studio/light-lens.md), "Time of day") |
 | Studio's Sun strip, Time | [game-view.md](../../../apps/studio/game-view.md), "Sun"; [light-lens.md](../../../apps/studio/light-lens.md) |
 | The `wrld` tag | `kind` (`planet`, `ring`, `fixed`), `flags` (`ring_shadow`, `own_<field>`), `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_width` (`sky_light::world::SkyWorld`; layout in [clouds.md](../post/clouds.md), "The cloud tag"); sources `content/sky/tags/*.wrld.yaml` |
 | `render.clouds` `world` | the `wrld` tag in force (`tag`, `in_force`) ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderclouds)) |

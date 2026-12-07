@@ -3,8 +3,8 @@
 //! each with its control and range, and **Save to map**, which writes the
 //! tuned sky light and atmosphere into the map's `sky-light` item of
 //! `content/sky`. The cloud layer is the map's `clds` tag
-//! (docs/engine/native-render/post/clouds.md, "The cloud tag"), saved as a
-//! tag edit from the Clouds panel, not by this save ([`CLOUDS_IN_TAG`]).
+//! (docs/engine/native-render/post/clouds.md, "The cloud tag"), edited and
+//! saved as tag data by `app::clouds`, not by this save.
 //!
 //! The rows are the game's own: [`dials`] lists every parameter of the
 //! game's last `render.param` list and no others. The game gives a name, a
@@ -15,7 +15,7 @@
 //!
 //! A save is a [`SavePlan`]: the files it writes, each with its text before
 //! and after, and a line per field. It is shown before it is written
-//! ([`plan_save`], then [`write`]), and only the fields set this session
+//! ([`plan_save_light`], then [`write`]), and only the fields set this session
 //! change: every other line of the item, its comments too, stays.
 use std::path::{Path, PathBuf};
 
@@ -340,18 +340,6 @@ pub fn json(e: &Engine, paired: bool, offered: bool) -> Value {
     })
 }
 
-/// Why the lens does not save the cloud layer: it is the map's `clds` tag
-/// (`sky\clouds`), which a tag edit saves (the Clouds panel), not a
-/// `content/sky` item.
-pub const CLOUDS_IN_TAG: &str =
-    "The cloud layer is the map's clds tag (sky\\clouds): save it as a tag edit from the Clouds panel";
-
-/// Why the cloud layer's **Save to map** cannot run (`clouds.save`): it
-/// never can, the layer being a tag ([`CLOUDS_IN_TAG`]).
-pub fn clouds_off(_e: &Engine) -> Option<String> {
-    Some(CLOUDS_IN_TAG.into())
-}
-
 /// Why the sky light's **Save to map** cannot run now, or `None` when it can
 /// (`sky_light.save`).
 pub fn light_off(e: &Engine) -> Option<String> {
@@ -450,7 +438,7 @@ pub(crate) fn takes(maps: &content::package::Maps, map: &str) -> bool {
 
 /// A number as an item writes it: at most four decimals, a whole number
 /// with its `.0`.
-fn num(v: f64) -> String {
+pub(crate) fn num(v: f64) -> String {
     let mut s = format!("{v:.4}");
     while s.ends_with('0') {
         s.pop();
@@ -555,18 +543,12 @@ fn pending(spec: &Spec, state: &Value) -> bool {
 }
 
 /// A file name in `dir` for the map's own item that no file has.
-fn free_name(dir: &Path, map: &str, suffix: &str) -> String {
+pub(crate) fn free_name(dir: &Path, map: &str, suffix: &str) -> String {
     let first = format!("{map}.{suffix}.yaml");
     if !dir.join(&first).exists() {
         return first;
     }
     (2..).map(|n| format!("{map}-{n}.{suffix}.yaml")).find(|f| !dir.join(f).exists()).unwrap_or(first)
-}
-
-/// The cloud layer's save, refused: the layer is the map's `clds` tag
-/// ([`CLOUDS_IN_TAG`]).
-pub fn plan_save(_layer: &Value, _fallback: Option<&Path>) -> Result<SavePlan, String> {
-    Err(CLOUDS_IN_TAG.into())
 }
 
 /// The save of the map's tuned `sky-light` item: `layer` is a
@@ -670,13 +652,20 @@ fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Opti
 /// Writes a plan's files. Refused, writing nothing, when a file changed
 /// since the plan was made (or a new one appeared).
 pub fn write(plan: &SavePlan) -> Result<(), String> {
-    for f in &plan.files {
+    write_files(&plan.files)
+}
+
+/// Writes `files`, each from its `before` to its `after` (`app::clouds`,
+/// `app::world_tag`). Refused, writing nothing, when a file changed since
+/// the change was planned (or a new one appeared).
+pub fn write_files(files: &[FileChange]) -> Result<(), String> {
+    for f in files {
         let now = std::fs::read_to_string(&f.path).ok();
         if now != f.before {
             return Err(format!("{} changed since the save was planned: plan it again", f.path.display()));
         }
     }
-    for f in &plan.files {
+    for f in files {
         std::fs::write(&f.path, &f.after).map_err(|e| format!("{}: {e}", f.path.display()))?;
     }
     Ok(())
@@ -850,14 +839,6 @@ mod tests {
             "overrides": {"coverage": 0.45, "wind.x": 5.0},
             "yaml": "format: 1\n",
         })
-    }
-
-    /// The cloud layer is a tag: its save is refused, pointing at the tag.
-    #[test]
-    fn the_cloud_save_points_at_the_tag() {
-        let d = sky("clouds");
-        let err = plan_save(&layer(&d.0, "headlong"), None).unwrap_err();
-        assert!(err.contains("clds") && err.contains("Clouds panel"), "{err}");
     }
 
     /// A game's `render.clouds` answer with its `sky_light` on `map`, the

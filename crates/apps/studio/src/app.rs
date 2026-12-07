@@ -55,6 +55,8 @@ pub mod inspect;
 pub mod light_inspect;
 pub mod light_sets;
 pub mod clouds;
+pub mod sky_tags;
+pub mod world_tag;
 pub mod environment;
 pub mod sky_pick;
 pub mod place_tools;
