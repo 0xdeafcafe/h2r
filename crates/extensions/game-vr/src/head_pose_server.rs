@@ -325,6 +325,21 @@ fn draw_sample(
     received_at: std::time::Instant,
 ) -> native_render_pose::Sample {
     let [w, h] = eye_extent(overscan_extent(next.extent, next.eyes[0].fov));
+    let stream = vr_tuning::get().stream;
+    // Each eye is drawn larger than it is encoded and squeezed into the
+    // stream's eye (foveated encoding, `gfx::foveation`), or (inset
+    // foveation, the default) drawn twice: a periphery and a centre inset.
+    let (extent, encoded, inset) = match inset_plan(next, &fovs, &stream) {
+        Some((plan, inset)) => {
+            let [rw, rh] = plan.periphery_drawn;
+            let [ew, eh] = plan.periphery_encoded;
+            ((rw, rh), (ew, eh), Some(inset))
+        }
+        None => {
+            let [rw, rh] = gfx::foveation::render_extent_at([w, h], stream.render_scale);
+            ((rw, rh), (w, h), None)
+        }
+    };
     let mut draw_pose = local_pose(next, fovs);
     let lift = rig_lift(&next.origin, next.head.p);
     draw_pose.head = lifted(unorigin(&next.origin, next.head.q, next.head.p), lift);
@@ -334,14 +349,37 @@ fn draw_sample(
     native_render_pose::Sample {
         draw_pose,
         local_pose: local_pose(next, fovs),
-        // Each eye is drawn larger than it is encoded and squeezed into
-        // the stream's eye (foveated encoding, `gfx::foveation`).
-        extent: { let [rw, rh] = gfx::foveation::render_extent_at([w, h], vr_tuning::get().stream.render_scale); (rw, rh) },
-        encoded: (w, h),
+        extent,
+        encoded,
         generation,
         overscan_degrees,
         received_at,
+        inset,
     }
+}
+
+/// Inset foveation's sizes and windows for `next` (`stream.foveation:
+/// inset`; docs/extensions/game/vr-head-look.md, "Inset foveation"): each
+/// eye's inset is `stream.inset_deg` about its forward axis, cut to the
+/// headset's own field; the periphery is the drawn field `fovs` (the
+/// headset's widened by the margin). The densities are the tuning's at
+/// the default VR Resolution, scaled by the row in force; `stream.eye_cap`
+/// and `stream.render_scale` do not apply. `None` in warp mode or for a
+/// pose with no extent.
+#[cfg(feature = "gpu")]
+fn inset_plan(
+    next: &ImmersivePose,
+    fovs: &::xr_projection::EyeFovs,
+    stream: &vr_tuning::Stream,
+) -> Option<(gfx::foveation::InsetPlan, native_render_pose::InsetViews)> {
+    if stream.foveation != vr_tuning::Foveation::Inset || next.extent.contains(&0) {
+        return None;
+    }
+    let row = ::frame_types::vr_resolution::get() as f32 / ::frame_types::vr_resolution::DEFAULT as f32;
+    let windows: [[f32; 4]; 2] = std::array::from_fn(|i| gfx::foveation::inset_fov(next.eyes[i].fov, stream.inset_deg));
+    let plan = gfx::foveation::InsetPlan::new(fovs[0], windows[0], stream.inset_ppd * row, stream.periphery_ppd * row, stream.periphery_scale);
+    let views = native_render_pose::InsetViews { fovs: windows, extent: (plan.inset[0], plan.inset[1]) };
+    Some((plan, views))
 }
 
 #[cfg(feature = "gpu")]
