@@ -23,7 +23,7 @@
 
 use hs::cinematic::level::{self, CameraPoint, Flag, Title};
 use hs::cinematic::{self, Form, Timeline};
-use scenario_edit::geometry::Vec3;
+use scenario_edit::geometry::{self, Camera, Exact, Vec3};
 use serde_json::json;
 
 use crate::play::camera::{Mode, Pose};
@@ -415,6 +415,37 @@ pub fn read<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>) -> Result<L
         flags.iter().filter_map(|e| Flag::parse(e)).collect(),
         titles.iter().filter_map(|e| Title::parse(e)).collect(),
     ))
+}
+
+/// The first authored multiplayer camera, with the editor's default lens.
+pub(super) fn opening_camera(source: &scenario_edit::MapSource) -> Option<Camera> {
+    let mut map = source.open().ok()?;
+    if map.header().cache_type != map::CacheType::Multiplayer {
+        return None;
+    }
+    let level = read(&mut map).ok()?;
+    let point = level.points.first()?;
+    if !point.position.iter().chain(&point.orientation).all(|x| x.is_finite()) {
+        return None;
+    }
+    let [forward, _, up] = geometry::rotation(point.orientation);
+    let horizontal = forward[0].hypot(forward[1]);
+    let mut camera = Camera {
+        yaw: (-forward[1]).atan2(-forward[0]),
+        pitch: (-forward[2]).atan2(horizontal).clamp(-1.5, 1.5),
+        distance: 1.0,
+        ..Camera::default()
+    };
+    camera.target = geometry::add(point.position, camera.forward());
+    let (near, far) = camera.near_far();
+    camera.exact = Some(Exact {
+        eye: point.position,
+        forward,
+        up,
+        near,
+        far,
+    });
+    Some(camera)
 }
 
 fn finite(what: &str, v: &Vec3) -> Result<(), Refusal> {
