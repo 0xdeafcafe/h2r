@@ -82,7 +82,7 @@ Sources, by kind (`h1_store::SourceKind`), imported in this fixed order:
 | `Pc` | `pc` | Halo PC's six levels (`sources::PC_LEVELS`), in Custom Edition's format: a file of that stem whose header names the same level | yes |
 | `CustomEdition` | `ce` | any other Custom Edition map: the community's | no |
 
-A tag is stored once under its inputs hash (SHA-256 of the converter version and the converted tag; for an object's keys, of the Halo 1 tags it reads); a shader or object another map of the run converted from the same sources is not converted again ("Conversion memo"), every other tag is converted in each map that holds it; the disc wins a key it shares with a PC or CE map (the copy a disc level of the same kind gave under the latest converter, `Store::disc_copy`: a Halo PC multiplayer level reads the multiplayer maps' variant, not the main file a campaign map gave), a PC-only key (the Banshee, the fuel rod, the new levels' scenery) is added, and a key with other inputs becomes a variant file read only by its level. A level's own scenario, BSPs and lightmaps (`h1_store::LEVEL_OWN`) never give way to the disc's: a BSP's key is its base map's path, shared by every level on that base (Blood Gulch, Sidewinder and the Halo PC levels all build on coagulation), so each level's is its own variant whatever the sources' kinds and order (`Store::classify`). An official source's tag is a key's main file: a key a community map stored first, met in a disc or PC map with other inputs, takes the official tag as its main file, and the community copy becomes a variant its levels name (`Store::put`), since sandbox lookups read main files only. The disc takes the main file from Halo PC's the same way whatever the import order (a disc map met again after Halo PC's, as a retry), Halo PC's copy staying as a variant. A level's entry records its kind (`source`); the map select lists a `ce` level under Custom Maps and the official ones under Halo: CE ([map-select.md](../../extensions/game/map-select.md), "Custom Maps").
+A tag is stored once under its inputs hash (SHA-256 of the converter version and the converted tag; for an object's keys, of the Halo 1 tags it reads); a shader or object another map of the run converted from the same sources is not converted again ("Conversion memo"), every other tag is converted in each map that holds it; the disc wins a key it shares with a PC or CE map (the copy the disc's levels of the same kind read, `Store::disc_copy`; see "What a Halo PC level reads"), a PC-only key (the Banshee, the fuel rod, the new levels' scenery) is added, and a key with other inputs becomes a variant file read only by its level. A level's own scenario, BSPs and lightmaps (`h1_store::LEVEL_OWN`) never give way to the disc's: a BSP's key is its base map's path, shared by every level on that base (Blood Gulch, Sidewinder and the Halo PC levels all build on coagulation), so each level's is its own variant whatever the sources' kinds and order (`Store::classify`). An official source's tag is a key's main file: a key a community map stored first, met in a disc or PC map with other inputs, takes the official tag as its main file, and the community copy becomes a variant its levels name (`Store::put`), since sandbox lookups read main files only. The disc takes the main file from Halo PC's the same way whatever the import order (a disc map met again after Halo PC's, as a retry), Halo PC's copy staying as a variant. A level's entry records its kind (`source`); the map select lists a `ce` level under Custom Maps and the official ones under Halo: CE ([map-select.md](../../extensions/game/map-select.md), "Custom Maps").
 
 The Elite first-person arms use the cyborg rig of the level being imported.
 The first fit from a new level converter version becomes the main file. The
@@ -103,6 +103,18 @@ A tag no converter handles is a named error and every level reaching it is left 
 | a done source whose level is refused for no error of its own | imported again (`Store::retry_level`) |
 
 The dedup table, the store file layout and the error rules: [reference](notes/2026-12-05-asset-store-reference.md#sources-and-dedup).
+
+### What a Halo PC level reads
+
+The main file of a key is the first disc map's copy under the first converter that put it (often a10's, a campaign level), and a later converter's copy is a variant beside it. A disc level with the same inputs as a copy already stored reuses it and puts no index line, so the index alone can name an old converter's line as a level's last. A Halo PC level therefore reads each key the disc holds as the disc's levels read it, from their entries (`Store::disc_copy`):
+
+| Order | The copy |
+|---|---|
+| 1 | what most disc levels of the PC level's kind read: the variant an entry names, else the main file when that level has an index line for the key; a tie goes to the main file |
+| 2 | no disc level of that kind reaches the key (the Banshee's bolt is in campaign maps only): the same over the disc levels of every kind |
+| 3 | no disc level entry reaches it: the copy of the key's latest disc line |
+
+A level's own scenario, BSPs and lightmaps are never the disc's. The main file is no stand-in for what the disc's levels read: it can be an older converter's copy, such as a grenade's `jpt!` without the Halo 1 format marker, whose explosion does no damage. Evidence: [note](notes/2026-12-07-halo-pc-disc-copies.md).
 
 ## Conversion memo
 
