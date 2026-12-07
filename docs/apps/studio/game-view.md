@@ -654,10 +654,17 @@ the editor camera and its lens, 70 degrees by default, `view.camera
 
 | Mark | Drawn | Depth |
 |---|---|---|
+| Placement markers and volumes (spawns, netgame flags, objects' glyphs, trigger and kill volumes) | the Edit view's gameplay batches for the picture's camera (`Projected::batches`), projected to screen triangles and lines on the CPU and drawn through the draw list (`picture_marks::project_batches`) | over everything: no depth reaches Studio |
 | Placement captions | the Edit view's (`mirror::label_sources`), made on the CPU (`viewport::picture_marks`) | hidden where the level stands between the eye and the placement |
+| The layer overlays: the live link's players and paths, cinematics, decals, readiness, encounters, game setup, the place tools | the Edit view's, with the picture's camera (`ViewportView::picture_overlays`) | as in Edit |
 | The gizmo | `ViewportView::picture_gizmo` | over everything, as in Edit |
 | The selection's bracket and label | the Edit view's selection widget (`ViewportView::picture_selection`) | over everything, as in Edit |
 | Edit mode's wire | `ViewportView::mesh_overlay` | as in Edit |
+
+The markers and volumes are made again only when the camera, the
+picture's size or the placements change (`PictureMarks::refresh`), and
+cost no GPU resource: the draw list takes them as points. `WorldView::overlays`
+is true for Render and Edit alike.
 
 **Depth.** No depth crosses from the game. The captions take the Edit
 view's test: a ray from the eye to each caption's anchor against the
