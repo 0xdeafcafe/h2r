@@ -964,6 +964,12 @@ pub enum ForgeAction {
     /// Start the own game in Forge on the open map, opening with this
     /// document when it is a variant of that map (`game.start {forge}`).
     Play,
+    /// Upload the open variant to the signed-in Live account, with the
+    /// PNG at `preview` when there is one.
+    Upload { preview: Option<String> },
+    /// Render the open map's view as the variant's preview picture
+    /// (`view.snapshot` of the World camera) and keep it for **Upload**.
+    Preview,
 }
 
 /// The Forge variant document's state.
@@ -1193,6 +1199,12 @@ impl App {
     /// [`super::Action::Forge`].
     pub(super) fn run_forge(&mut self, action: ForgeAction) {
         use crate::play::pair::Request;
+        // The Live account's steps need no open edit.
+        match &action {
+            ForgeAction::Preview => return self.preview_request(),
+            ForgeAction::Upload { preview } => return self.forge_upload_start(preview.as_deref()),
+            _ => {}
+        }
         let mut live = self.forge_variants.live.things.clone();
         // A base entry's print, from the map's own data.
         let prints = self.forge_map_prints(&action);
@@ -1283,6 +1295,7 @@ impl App {
             }
             ForgeAction::Refresh => self.pairing.requests.push(Request::ForgeThings),
             ForgeAction::Play => self.pairing.requests.push(Request::StartOwnForge),
+            ForgeAction::Preview | ForgeAction::Upload { .. } => {}
         }
     }
 

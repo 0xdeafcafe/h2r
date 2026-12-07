@@ -250,3 +250,45 @@ routes (`crates/live/live-server/src/game_variants.rs`, wire types in
   published again. Each append expects the stream's next version. An
   account keeps at most 200 variants (409 past it). Nobody posts these
   events by hand.
+
+## Map variants
+
+Forge map variants players publish
+([forge-map-variants-files.md, "Live"](../../../extensions/forge/forge-map-variants-files.md#live)).
+A map variant is a Forge document at the variant tier: scenario edits
+only, as `forge_doc::ForgeDoc::check_variant` judges it. Both homes serve
+these routes (`crates/live/live-server/src/map_variants.rs`, wire types in
+`crates/live/live-proto/src/map_variants.rs`).
+
+| endpoint | authentication | result |
+|---|---|---|
+| `POST /v1/map-variants` | an account's token, `lxm: content.write` | 201 `MapVariant`; 200 when that document is published already |
+| `GET /v1/map-variants?base=<sha256>` | a read | `{items: [MapVariant]}` of that base map, newest first |
+| `GET /v1/map-variants/{id}` | a read | `MapVariant` |
+| `GET /v1/map-variants/{id}/document` | a read | the canonical document (`application/json`) |
+| `GET /v1/accounts/{who}/map-variants` | a read | `{items: [MapVariant]}` of an account (a gamertag or a 16-digit XUID), newest first: the list the game fetches into `live/` at sign-in |
+| `DELETE /v1/map-variants/{id}` | `content.write`, its author or an admin | `{ok: true, id}` |
+
+- `POST` takes `{document, preview?}`: the document as an object or a
+  string of it, and the content hash of a preview picture uploaded with
+  `PUT /v1/content/{sha256}` first. The document is at most 1 MiB (413
+  past it) and must pass `forge-doc`'s validator and its variant tier
+  (400 with the reason: a Forge map with a recipe, an import or a source
+  map is not a variant). The name (the document's title, 1 to 16
+  characters) and the description are screened as player text: nothing
+  that does not show on screen (zero-width and direction-changing
+  characters) and no link. The preview is stored content, a PNG or JPEG
+  of at most 512 KB.
+- `MapVariant` is `{id, name, description, author: {xuid, gamertag},
+  base_map, base, tier, counts, created, document_url, preview_url?}`.
+  `id` is the document's own SHA-256 id (the one `forge.variant.list`
+  shows), so the same document published again answers 200 with the same
+  variant. `base` is the SHA-256 of the base map's retail file, `counts` what
+  the document adds by block and its entry and Forge edits.
+- A publish writes a server-signed `ForgePublished` event (`{id, author,
+  base_map, base, name, description, tier, counts, document, preview?}`,
+  the document as canonical JSON) on `forge-<id>`; a delete writes
+  `ForgeDeleted` (`{id, by}`) on the same stream. Each append expects the
+  stream's next version. An account keeps at most 200 map variants (409
+  past it), and an admin who switched an account's uploads off stops its
+  publishing. Nobody posts these events by hand.

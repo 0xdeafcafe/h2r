@@ -237,18 +237,30 @@ Every machine builds the map from its own disc; no built byte travels
 
 ### Live
 
-- **Store.** The document is a content-store blob by SHA-256, parsed by
-  `forge-doc`'s validator, announced by `ForgePublished`
-  ([forge-design.md](forge-design.md), "Saving and sharing on Live").
-  The event's projection keeps the tier, the base's map name and hash,
-  the name, the author and the counts by kind, so
-  `GET /v1/map-variants?base=<sha256>` lists a map's variants and
-  `GET /v1/map-variants/{id}` gives one. A preview picture is a second
-  blob under the map packages' rule (512 KB, PNG or JPEG).
+- **Store.** The document is kept whole in a signed `ForgePublished`
+  event, under its own SHA-256 id, after `forge-doc`'s validator and its
+  variant tier have passed it ([forge-design.md](forge-design.md),
+  "Saving and sharing on Live"). The event's projection keeps the tier,
+  the base's map name and hash, the name, the author and the counts by
+  kind, so `GET /v1/map-variants?base=<sha256>` lists a map's variants and
+  `GET /v1/map-variants/{id}` gives one
+  ([live-api-rules.md, "Map variants"](../../live/live-server/api/live-api-rules.md#map-variants)).
+  A preview picture is a content blob under the map packages' rule
+  (512 KB, PNG or JPEG) that the event names by hash.
+- **Upload.** Studio signs in to Live, in the bar's Live menu, with a gamertag and a sign-in code
+  and keeps the key in the macOS Keychain. **Upload to Live** on a variant
+  document (`forge.upload`) sends the document and a preview
+  picture (**Preview** renders the World camera's view) to the signed-in account's list
+  ([agent-api.md](../../apps/studio/agent-api/agent-api.md#live-account)).
 - **Sharing.** The Live site has a page a map with its variants and a
   page a variant; **Download** puts it in the signed-in player's list,
   which the game fetches into `live/` at sign-in as it does game
-  variants. In the game, **Upload to Xbox Live** is a row of a
+  variants: the list from `GET /v1/accounts/{who}/map-variants`, then each
+  document the store lacks from `GET /v1/map-variants/{id}/document`, kept
+  only when its id and variant tier check
+  (`game-core/src/map_variants_live.rs`, `forge::files::variants::put_live`).
+  Offline or signed out the fetch logs why and keeps the files it had; the
+  browser keeps none. In the game, **Upload to Xbox Live** is a row of a
   variant's actions ([forge-map-variants-ui.md](forge-map-variants-ui.md)).
 - **Limits.** A variant is refused over 1 MiB and over the document's
   op cap; the account quota and moderation are the map packages'

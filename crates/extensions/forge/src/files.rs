@@ -617,6 +617,43 @@ pub mod variants {
         }
     }
 
+    /// Whether the variant of `map` with document id `id` is already kept
+    /// under `live/` ([`put_live`]).
+    pub fn has_live(data: &Path, map: &str, id: &str) -> bool {
+        id.len() >= 16
+            && map_dir(data, map)
+                .is_ok_and(|dir| path_of(&dir.join(LIVE_DIR), &format!("live-{}", &id[..16])).exists())
+    }
+
+    /// Keep a variant fetched from Live under `<map>/live/`, named by its
+    /// document id so a second fetch finds it there. `bytes` must be a
+    /// Forge document of the variant tier, and the one `expect` names when
+    /// that is given. Returns whether it was new.
+    pub fn put_live(data: &Path, bytes: &[u8], expect: Option<&str>) -> Result<bool, Error> {
+        let doc = ForgeDoc::from_bytes(bytes, &Limits::default())
+            .map_err(|e| Error::Problem(Problem::Unreadable, e.to_string()))?;
+        if doc.tier() != Tier::Variant {
+            return Err(Error::Problem(Problem::Tier, "Not a map variant.".into()));
+        }
+        let id = doc.id().map_err(|e| Error::Name(e.to_string()))?.to_string();
+        if expect.is_some_and(|e| e != id) {
+            return Err(Error::Problem(
+                Problem::Unreadable,
+                "Live sent another document than the one asked for.".into(),
+            ));
+        }
+        let live = map_dir(data, &doc.base.map)?.join(LIVE_DIR);
+        let dir = ensure_dir(&std::path::absolute(live).map_err(io)?).map_err(Error::Io)?;
+        let path = path_of(&dir, &format!("live-{}", &id[..16]));
+        if path.exists() {
+            return Ok(false);
+        }
+        // The canonical bytes, as the store's own files are.
+        let text = doc.canonical_json().map_err(|e| Error::Name(e.to_string()))?;
+        content::store::write_atomic(&path, text.as_bytes()).map_err(io)?;
+        Ok(true)
+    }
+
     /// Read a saved or packaged variant of `map` and run the table's
     /// checks.
     pub fn load(
