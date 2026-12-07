@@ -5849,9 +5849,11 @@ name = "level-frame"
 version = "0.1.0"
 dependencies = [
  "assets",
+ "content-hash",
  "frame-scene",
  "frame-types",
  "gfx",
+ "level-packs",
  "map",
  "native-render",
  "scenario-edit",
@@ -9157,6 +9159,7 @@ dependencies = [
  "content-hash",
  "game-markers",
  "gfx",
+ "level-light",
  "map",
  "mopp",
  "native-render",

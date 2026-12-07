@@ -454,7 +454,7 @@ fn the_invented_bsps_layers_name_what_does_not_draw() {
     let load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
     let layers = load.layers().expect("read from the map");
     let planned: Vec<u8> = layers.plans().keys().copied().collect();
-    assert_eq!(planned, [1, 3, 5, 7, 8, 15, 20], "layer 3 and the transparents too");
+    assert_eq!(planned, [1, 5, 7, 8, 15, 20], "the transparents too; layer 3 is the game's world, not a plan of the load's");
     for plan in layers.plans().values() {
         assert_eq!(plan.compiled, 0, "{plan:?}");
         assert!(plan.drawn.is_empty() && plan.parts.is_empty(), "{plan:?}");
@@ -581,14 +581,16 @@ fn resized_layer_3_samples_the_layer_1_floor_at_its_own_pixels() {
     let mut map = Map::from_reader(std::io::Cursor::new(bytes)).unwrap();
     let load = NativeLoad::read(&mut map, &mut files, 0).unwrap();
     let layers = load.layers().unwrap();
-    for layer in [1, 3] {
-        let plan = &layers.plans()[&layer];
-        assert_eq!(plan.parts.len(), 1, "layer {layer}: {plan:?}");
-    }
-    let consumer = &layers.layer3.data.programs[&0][0];
-    assert!(consumer.program.texaccum_stages()[0]);
-    assert_eq!(consumer.state.depth_compare, wgpu::CompareFunction::Equal);
-    assert!(!consumer.state.depth_write);
+    let plan = &layers.plans()[&1];
+    assert_eq!(plan.parts.len(), 1, "layer 1: {plan:?}");
+    // Layer 3 is the game's world (`level_world::GameWorld`).
+    let game = load.game().expect("a map's load has the game's world");
+    assert_eq!(game.parts.len(), 1, "{:?}", game.refused);
+    let consumer = &game.programs[&0];
+    assert!(consumer.texaccum_stages()[0]);
+    let state = consumer.state.as_ref().expect("the pass's states");
+    assert_eq!(state.depth_compare, wgpu::CompareFunction::Equal);
+    assert!(!state.depth_write);
 
     let size = [160, 96];
     let camera = Camera {
@@ -1865,13 +1867,14 @@ fn ascension_draws_more_layer_3_materials_with_the_disc_palette() {
     let (source, palette) = disc_map_and_palette("ascension");
     let mut map = source.open().unwrap();
     let mut files = crate::scene::resource_files(&source);
-    let plan = |load: NativeLoad| load.layers().unwrap().plans()[&3].clone();
-    let without = plan(NativeLoad::read(&mut map, &mut files, 0).unwrap());
-    let with = plan(NativeLoad::read_with_palette(&mut map, &mut files, 0, Some(&palette)).unwrap());
-    let refused = |p: &StaticLayer| p.refused.keys().any(|why| why.contains("stage 2 bitmap is palettized"));
-    assert!(refused(&without));
-    assert!(!refused(&with), "{:?}", with.refused);
-    assert!(with.drawn.len() > without.drawn.len());
+    // Layer 3 is the game's world (`level_world::GameWorld`).
+    let bare = NativeLoad::read(&mut map, &mut files, 0).unwrap();
+    let paletted = NativeLoad::read_with_palette(&mut map, &mut files, 0, Some(&palette)).unwrap();
+    let (without, with) = (bare.game().expect("the game's world"), paletted.game().expect("the game's world"));
+    let refused = |g: &native_render::level_world::GameWorld| g.refused.keys().any(|why| why.contains("palettized"));
+    assert!(refused(without));
+    assert!(!refused(with), "{:?}", with.refused);
+    assert!(with.programs.len() > without.programs.len());
 }
 
 /// The tower's flat_dark_scratchy slots 41, 43, 45 and 47 are placements
@@ -1885,21 +1888,19 @@ fn disc_ascension_tower_uses_its_vertex_lighting_bucket() {
     let mut map = source.open().unwrap();
     let mut files = crate::scene::resource_files(&source);
     let load = NativeLoad::read_with_palette(&mut map, &mut files, 0, Some(&palette)).unwrap();
-    let layers = load.layers().unwrap();
-    let data = &layers.layer3.data;
+    // Layer 3 is the game's world (`level_world::GameWorld`).
+    let game = load.game().expect("the game's world");
     let baked_color = native_render::world::BAKED_COLOR_INPUT;
     for slot in [41, 43, 45, 47] {
-        let p = &data.programs.get(&slot).unwrap_or_else(|| {
-            panic!("material {slot}: {:?}", data.material_refused.get(&slot))
-        })[0];
+        let p = game.programs.get(&slot).unwrap_or_else(|| panic!("material {slot}: {:?}", game.refused));
         let rigid = p.rigid.as_ref().expect("the tower placement's rigid program");
         assert_ne!(rigid.inputs & baked_color, 0, "material {slot}: v6 has no vertex colours");
         assert_eq!(rigid.inputs & (1 << 6), 0, "material {slot}: v6 requested lightmap UVs");
-        assert!(!p.program.stages.contains(&Stage::Lightmap));
-        assert!(layers.plans[&BASE_LAYER].parts.iter().any(|&((owner, _), (_, _, _, m))|
-            matches!(owner, Owner::Instance(_)) && m == slot), "tower material {slot} is missing: {:?}", layers.layer3.parts_refused);
+        assert!(!p.stages.contains(&Stage::Lightmap));
+        assert!(game.world.draws.iter().any(|d| matches!(d.owner, Owner::Instance(_)) && d.material == slot),
+            "tower material {slot} is missing: {:?}", game.refused);
     }
-    let per_pixel = &data.programs[&4][0].program;
+    let per_pixel = &game.programs[&4];
     assert_eq!(per_pixel.inputs & baked_color, 0);
     assert!(per_pixel.stages.contains(&Stage::Lightmap));
 }
@@ -1916,11 +1917,9 @@ fn disc_ascension_draws_layer_1_and_binds_its_layer_3_consumers() {
     let layers = load.layers().unwrap();
     let one = &layers.plans()[&1];
     assert!(!one.drawn.is_empty(), "{one:?}");
-    let three = &layers.plans()[&3];
-    let consumers: Vec<_> = three.drawn.iter().copied().filter(|m| {
-        layers.layer3.data.programs[m].iter().any(|p| p.program.texaccum_stages()[0])
-    }).collect();
-    assert!(!consumers.is_empty(), "stage 0 has no target 1 consumer: {three:?}");
+    let game = load.game().expect("the game's world");
+    let consumers: Vec<_> = game.programs.iter().filter(|(_, p)| p.texaccum_stages()[0]).map(|(m, _)| *m).collect();
+    assert!(!consumers.is_empty(), "stage 0 has no target 1 consumer: {:?}", game.refused);
 
     let mut bounds = crate::geometry::Bounds::EMPTY;
     for draw in &layers.world.draws {

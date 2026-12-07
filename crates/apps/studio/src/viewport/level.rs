@@ -10,8 +10,9 @@
 //!  Studio's time of day, sky tag, cloud layer, Lighting
 //!        |
 //!        v
-//!  LevelFrame:  Opaque     sky model -> world base (layer 1) -> objects
-//!               AfterLights  layers 5, 8, 20, 7, 15
+//!  LevelFrame:  Opaque       world base (layer 1, 3) -> objects
+//!               AfterLights  layers 5, 8, 20, 7, 15 -> sky model (Pass::Sky,
+//!                            where the depth is far; the game's late run)
 //!        |   Renderer::draw_hosted (the graph: sun, clouds, volumes, post)
 //!        v
 //!  HostedFrame (colour, depth) -> Viewport::render_over -> glyphs, overlays, SMAA
@@ -23,7 +24,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use level_frame::{FnLayer, LevelFrame, LevelLayer, Look, Shared, Sun, share};
+use level_frame::{LevelFrame, LevelLayer, Look, Shared, Sun, share};
 use native_render::program::ViewInputs;
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::layers::{LayerId, Layers};
@@ -135,6 +136,30 @@ impl LevelLayer for WorldStage {
     }
 }
 
+/// The painted sky model as the game's sky stage
+/// (`scenario_edit::render::SkyDraw::stage`): drawn where the depth is the
+/// far plane, from the view the frame gives (its own camera, a mirror's or
+/// a sky cube face's).
+pub(crate) struct SkyStage(pub(crate) scenario_edit::render::SkyDraw);
+
+impl LevelLayer for SkyStage {
+    fn name(&self) -> &'static str {
+        "sky"
+    }
+
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Sky)
+    }
+
+    fn mirrors(&self) -> bool {
+        true
+    }
+
+    fn draw(&mut self, on: &level_frame::Attached, encoder: &mut wgpu::CommandEncoder, _: &frame_types::RenderCamera, view: &ViewInputs) -> usize {
+        self.0.stage(&on.device, encoder, &on.color, on.color_format, &on.depth, on.depth_format, on.size, view)
+    }
+}
+
 /// The placed objects' native models as a stage.
 struct ObjectStage(SharedObjects);
 
@@ -185,19 +210,6 @@ impl LevelView {
         }
 
         let mut opaque: Vec<Shared> = Vec::new();
-        if let Some(sky) = vp.sky_draw() {
-            vp.prepare_sky(&ctx.queue, camera, size);
-            opaque.push(share(FnLayer("sky", move |on: &level_frame::Attached, encoder: &mut wgpu::CommandEncoder, _: &frame_types::RenderCamera, _: &ViewInputs| {
-                // The sky's pipelines encode on write: the scene colour as
-                // its sRGB twin, which the graph's target lists.
-                let srgb = on.color.texture().create_view(&wgpu::TextureViewDescriptor {
-                    format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
-                    ..Default::default()
-                });
-                sky.encode(encoder, &srgb, &on.depth, wgpu::LoadOp::Load, true);
-                1
-            })));
-        }
         let mut after_lights: Vec<Shared> = Vec::new();
         if layers.visible(LayerId::Structure) {
             opaque.push(share(WorldStage { worlds: Arc::clone(&worlds), phase: Phase::Opaque }));
@@ -205,6 +217,13 @@ impl LevelView {
         }
         if layers.visible(LayerId::Objects) {
             opaque.push(share(ObjectStage(objects)));
+        }
+        // The sky model where the game draws it: its objects' late run
+        // (`ViewSlot::Late`, after the world's later layers), `Pass::Sky`,
+        // so the clouds' sky cube replays it and the frame's sky passes
+        // (the tint, the disc, the volumes) come after it as in the game.
+        if let Some(sky) = vp.sky_draw() {
+            after_lights.push(share(SkyStage(sky)));
         }
 
         let fog = layers.visible(LayerId::Fog).then(|| vp.atmosphere().view_fog);

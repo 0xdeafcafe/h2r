@@ -495,6 +495,7 @@ impl App {
     /// "rebake needed". The frame's game pump and `lighting.bake.result`
     /// call it.
     pub fn light_bake_settle(&mut self) {
+        let mut studio_retake = false;
         let mut ended = Vec::new();
         for (i, run) in self.light_bake.runs.iter().enumerate() {
             if run.settled {
@@ -516,7 +517,24 @@ impl App {
                 self.light_bake.rebake_needed = false;
             }
             self.light_bake.reload_outbox = true;
+            studio_retake = true;
         }
+        // Studio's own World view takes the new bundle and live bounce too,
+        // as the game's world reload does: a world on the no-bake path
+        // fades to the bounce (docs/apps/studio/frame.md, "One World").
+        if studio_retake {
+            self.session.bake_roots = self.bake_roots();
+            if let Err(why) = self.session.retake_bakes() {
+                eprintln!("studio: the World view keeps its bake ({why})");
+            }
+        }
+    }
+
+    /// Where the native worlds take their bakes from: the recipe store's
+    /// checkout and the data root (`Session::bake_roots`).
+    pub fn bake_roots(&self) -> Option<scenario_edit::session::BakeRoots> {
+        let checkout = self.light_bake.store.checkout()?;
+        Some(scenario_edit::session::BakeRoots { checkout, data: self.data_root() })
     }
 
     /// The map the lens bakes: `map` when given, else the open level's,

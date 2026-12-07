@@ -1717,12 +1717,11 @@ fn load_ready(
     // why are logged once and read by `lighting.state`, and a stale or
     // missing bundle is logged with the command that bakes it, which the game never runs (`lightmap_state`).
     let bundle = {
-        let (name, map_checksum) = {
-            let header = map.header();
-            (header.name.clone(), header.checksum)
-        };
-        let (expected, recipe) = crate::lightmap_state::expected_state(&mut map, &name, checksum, map_checksum);
-        let chosen = crate::relight::load_bundle(&name, key.index, checksum, map_checksum, &expected);
+        // The pick and the live bounce beside it are the shared load's
+        // (`level_light::relight::level_bake`), which Studio's World view
+        // takes too (docs/engine/native-render/world/level-world.md, "Our bake").
+        let name = map.header().name.clone();
+        let level_light::relight::LevelBake { expected, recipe, chosen, live, live_why } = crate::relight::level_bake(&mut map, key.index, checksum);
         // A converted Halo 3 BSP records our bake of it (docs/games/h3/lighting.md,
         // "Our bake"): Halo 2's basis has no bundle there, and the level's
         // own is the import.
@@ -1730,34 +1729,6 @@ fn load_ready(
         match &h3 {
             Some(h) => crate::lightmap_state::loaded(&name, key.index, &h.ours, h.fitted.clone(), recipe),
             None => crate::lightmap_state::loaded(&name, key.index, &chosen, expected, recipe),
-        }
-        // The live sun's bounce beside it (docs/engine/native-render/lighting/live-bounce.md,
-        // "The live sun's bounce"): Dynamic moves the sun's bounce with the
-        // live sun where it is there, and keeps it baked where it is not.
-        let mut live_why = None;
-        let live = chosen.bundle.as_ref().and(chosen.path.as_deref()).and_then(|path| {
-            let at = level_packs::live_bounce::LiveBounce::path_beside(path);
-            if !at.is_file() {
-                logging::info!(target: "native_world", "{} BSP {}: no live bounce beside the bundle; under Evolved and Dynamic the ambient stays baked (bake the BSP again for one)", key.map, key.index);
-                return None;
-            }
-            match level_packs::live_bounce::LiveBounce::read(&at) {
-                Ok(lb) => Some(Arc::new(lb)),
-                Err(e) => {
-                    logging::warn!(target: "native_world", "{} BSP {}: the live bounce is refused ({e}); the sun's bounce stays baked", key.map, key.index);
-                    live_why = Some(format!("the live bounce file does not read ({e})"));
-                    None
-                }
-            }
-        });
-        // A file the bundle will not take (`ProgramSet::install_bundle`): it
-        // is another bundle's, or the bundle names no sun to move.
-        if let (Some(lb), Some(b)) = (&live, &chosen.bundle) {
-            if lb.state_hash != b.manifest.state_hash {
-                live_why = Some(format!("the live bounce file is another bundle's ({})", lb.state_hash));
-            } else if b.manifest.suns.is_empty() {
-                live_why = Some("the bundle names no sun for the live bounce to move".to_owned());
-            }
         }
         // Dynamic bakes a BSP whose file the world will not take again
         // rather than wait on it (`dynamic_prep`).
@@ -1962,22 +1933,19 @@ fn load_ready(
                 Err(why) => logging::info!(target: "native_world", "{} BSP {}: using retail lightmaps ({why})", key.map, key.index),
             }
         }
-        let mut bundle_drawn = false;
-        if let Some(bundle) = &bundle {
-            let sun = bundle.manifest.suns.first();
-            let installed = if let Some(why) = &unread_pages {
-                Err(why.clone())
-            } else {
-                set.install_bundle(&device, &queue, &world, bundle, sun.map_or([0.0; 3], |s| s.colour), sun.map(|s| s.direction), live_bounce.as_deref())
-                    .map_err(str::to_owned)
-            };
+        // Our bundle, else the no-bake path's sky groups: the shared install
+        // (`level_world::install_light`), which Studio's World view runs too.
+        let baked = bundle.as_ref().map(|b| native_render::level_world::Baked { bundle: Arc::clone(b), live: live_bounce.clone() });
+        let light = native_render::level_world::install_light(&mut set, &device, &queue, &world, baked.as_ref(), unread_pages.as_deref(), || {
+            native_render::level_world::sky_sun(&mut map, index)
+        });
+        if let (Some(bundle), Some(installed)) = (&bundle, &light.bundle) {
             // `lighting.state` says whether the bundle it names is bound.
             if key.current() {
                 crate::lightmap_state::installed(&map.header().name, key.index, installed.clone());
             }
             match installed {
                 Ok(()) => {
-                    bundle_drawn = true;
                     logging::info!(target: "native_world", "{} BSP {}: lightmap bundle {} ready for the Lightmaps row", key.map, key.index, bundle.manifest.state_hash);
                     // The object lighting query samples it too
                     // (native-objects.md, "Object lighting").
@@ -1992,20 +1960,19 @@ fn load_ready(
         // term and no baked page (dynamic-live-gi.md, "Before the bounce
         // exists"), the world's and the objects' alike, until the BSP's
         // bake (`dynamic_prep`) installs one.
-        if !bundle_drawn {
+        if let Some(sky) = &light.sky {
             // The no-bake path's sun: the one the level's sky names
             // (dynamic-live-gi.md, "No bake"); with none, the sky term alone.
-            let sky_sun = native_render::level_world::sky_sun(&mut map, index);
-            if sky_sun.is_none() {
+            if light.sky_sun.is_none() {
                 logging::info!(target: "native_world", "{} BSP {}: the level's sky names no sun; Dynamic draws the sky term and local lights alone until a bundle names one", key.map, key.index);
             }
-            match set.install_sky(&device, &queue, &world, sky_sun) {
+            match sky {
                 Ok(missing) => {
-                    if missing > 0 {
+                    if *missing > 0 {
                         logging::gap!((), "{} BSP {}: {missing} lightmap batches cannot draw the live sky term (no arm or animated frames); they draw retail's page under Dynamic", key.map, key.index);
                     }
                     if key.current() {
-                        let light = level_light::relight::SkyLight { sun: sky_sun.is_some() };
+                        let light = level_light::relight::SkyLight { sun: light.sky_sun.is_some() };
                         engine::sim_lightmap::bundle::install(Some(Arc::new(crate::relight::SkyLight(light))));
                     }
                 }

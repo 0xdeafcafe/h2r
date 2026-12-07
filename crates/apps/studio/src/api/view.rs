@@ -703,6 +703,7 @@ pub fn native_stats(app: &App) -> Value {
                 "parts_refused": l.parts_refused(),
                 "lightmap_error": l.lightmap_error,
                 "base_look": base_look_stats(l),
+                "bake": bake_stats(l),
                 "layers": layer_stats(l),
             })
         })
@@ -743,6 +744,21 @@ fn base_look_stats(load: &scenario_edit::native_view::NativeLoad) -> Value {
         None => json!({ "translated": true, "fallback": null, "layers_off": false }),
         Some(why) => json!({ "translated": false, "fallback": why, "layers_off": true }),
     }
+}
+
+/// Our bake of a BSP as the Game mode binds it (`NativeLoad::take_bake`,
+/// the game's `level_light::relight::level_bake`): where it came from
+/// (`bundle`, `stale`, `retail`) and why, the bundle's state hash and
+/// whether its live bounce is there. Null when no bake was looked for.
+fn bake_stats(load: &scenario_edit::native_view::NativeLoad) -> Value {
+    let Some((source, why)) = load.bake_note() else { return Value::Null };
+    let bake = load.bake();
+    json!({
+        "source": source,
+        "why": why,
+        "state": bake.map(|b| b.bundle.manifest.state_hash.to_string()),
+        "live_bounce": bake.is_some_and(|b| b.live.is_some()),
+    })
 }
 
 /// One BSP's world layers 1, 3, 5, 7, 8, 15 and 20 (`NativeLayers`): the

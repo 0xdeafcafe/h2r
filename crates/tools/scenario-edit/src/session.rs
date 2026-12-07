@@ -144,6 +144,16 @@ pub const DATA_GROWTH_REFUSAL: &str = "the data is longer than it was in the sou
      established (docs/tools/scenario-edit/scenario-editor.md §6): turn on Edit > Allow growing full blocks \
      to do it";
 
+/// Where the game's world load finds our bakes ([`Session::bake_roots`]).
+#[cfg(feature = "native-preview")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BakeRoots {
+    /// The checkout: the lightmap recipe's built-in layer.
+    pub checkout: std::path::PathBuf,
+    /// The runtime data root: `<data>/lightmaps` holds the bundles.
+    pub data: std::path::PathBuf,
+}
+
 /// The editor state over one map.
 pub struct Session {
     doc: Option<Doc>,
@@ -153,6 +163,17 @@ pub struct Session {
     /// The source executable's default device palette for native material passes.
     #[cfg(feature = "native-preview")]
     pub scene_palette: Option<crate::native_view::ScenePalette>,
+    /// Where the game's loader finds our bakes: the checkout (the recipe
+    /// stack's built-in layer) and the data root (`<data>/lightmaps`). The
+    /// native worlds take their BSPs' bakes from it as the game does
+    /// ([`crate::native_view::NativeLoad::take_bake`]); `None`: no bake,
+    /// the no-bake path.
+    #[cfg(feature = "native-preview")]
+    pub bake_roots: Option<BakeRoots>,
+    /// Bumped when a native world's bake changed ([`Self::retake_bakes`]):
+    /// the viewport uploads the worlds again.
+    #[cfg(feature = "native-preview")]
+    bake_rev: u64,
     status: String,
     selected: Option<(BlockKind, usize)>,
     /// The rest of a multi-selection ([`multi`]), beside [`Self::selected`].
@@ -207,6 +228,10 @@ impl Session {
             disc_maps: Vec::new(),
             #[cfg(feature = "native-preview")]
             scene_palette: None,
+            #[cfg(feature = "native-preview")]
+            bake_roots: None,
+            #[cfg(feature = "native-preview")]
+            bake_rev: 0,
             status: "Open a .map file, or a disc image to pick a map from it.".into(),
             selected: None,
             extra: Vec::new(),
@@ -572,6 +597,34 @@ impl Session {
     #[cfg(feature = "native-preview")]
     pub fn native_world(&self) -> Option<&Arc<Vec<crate::native_view::NativeLoad>>> {
         self.doc.as_ref().map(|d| &d.native)
+    }
+
+    /// Takes each native world's bake again from [`Self::bake_roots`] (a
+    /// background bake wrote a bundle and its live bounce): the Game mode
+    /// binds the new one at the next upload, and a world that drew the
+    /// no-bake path fades to it (`nobake::Fade`). Returns how many BSPs'
+    /// bakes changed; with any, [`Self::bake_rev`] moves on.
+    #[cfg(feature = "native-preview")]
+    pub fn retake_bakes(&mut self) -> std::result::Result<usize, String> {
+        let roots = self.bake_roots.clone().ok_or("no bake roots")?;
+        let Some(doc) = self.doc.as_mut() else { return Ok(0) };
+        let mut level = doc.source.open().map_err(|e| format!("reading the map: {e}"))?;
+        let mut changed = 0;
+        for load in Arc::make_mut(&mut doc.native).iter_mut() {
+            if load.retake_bake(&mut level, &roots) {
+                changed += 1;
+            }
+        }
+        if changed > 0 {
+            self.bake_rev += 1;
+        }
+        Ok(changed)
+    }
+
+    /// Moves on when a native world's bake changes ([`Self::retake_bakes`]).
+    #[cfg(feature = "native-preview")]
+    pub fn bake_rev(&self) -> u64 {
+        self.bake_rev
     }
 
     /// The BSPs whose native world did not load, by index, and why.

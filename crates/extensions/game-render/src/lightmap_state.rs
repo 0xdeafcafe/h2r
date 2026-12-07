@@ -6,7 +6,7 @@
 //! ([`expected_state`]: the recipe of every `lightmap` item that takes the
 //! map, over `content/lighting` and the user's packages, and the
 //! scenario's skies and light fixtures as the loaded map holds them), the
-//! loader picks a bundle by it (`relight::load_bundle`), and [`loaded`]
+//! loader picks a bundle by it (`relight::level_bake`), and [`loaded`]
 //! records what it took: `lighting.state` reads the record.
 //!
 //! The game's process never bakes, whatever the tier or the Lightmaps row:
@@ -17,7 +17,6 @@
 //! active BSP's world when it ends; any other finished bundle is drawn at
 //! the BSP's next load or a `lighting.reload`.
 use std::collections::BTreeMap;
-use std::io::{Read, Seek};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -218,20 +217,6 @@ static LEDGER: Mutex<Option<Ledger>> = Mutex::new(None);
 fn with<T>(f: impl FnOnce(&mut Ledger) -> T) -> T {
     let mut guard = LEDGER.lock().unwrap_or_else(|e| e.into_inner());
     f(guard.get_or_insert_with(Ledger::default))
-}
-
-/// The BSP's state hash as the loaded map holds it, and the recipe it was
-/// taken over (`level_light::lightmap_state::expected_state`), over the
-/// checkout and data root the game mounted.
-pub(crate) fn expected_state<R: Read + Seek>(
-    map: &mut map::Map<R>,
-    name: &str,
-    structure_checksum: u32,
-    map_checksum: u32,
-) -> (Result<Sha256, String>, Option<Recipe>) {
-    let checkout = game_core::native_map::checkout();
-    let root = game_core::native_map::data_root();
-    level_light::lightmap_state::expected_state(map, name, structure_checksum, map_checksum, &checkout, root.as_deref())
 }
 
 /// Records what the loader took for `map`'s BSP `bsp` and logs it once when

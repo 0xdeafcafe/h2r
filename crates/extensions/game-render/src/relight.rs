@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use content_hash::Sha256;
 use level_packs::lightmap_bundle::Bundle;
 use native_render::{gpu::Image, world::LightmapKey};
 
@@ -24,20 +23,19 @@ pub(crate) fn load(
     level_light::relight::load(&root, map, index, checksum, map_checksum, retail)
 }
 
-/// `level_light::relight::load_bundle` over the game's data root and the
-/// rebake's hold (`rebake_job::holds_retail`): a BSP whose rebake runs
-/// beside the game draws retail until the bake ends, under every Lighting
-/// value (gpu-lightmaps.md, "Rebake from the game").
-pub(crate) fn load_bundle(
-    map: &str,
+/// `level_light::relight::level_bake` over the game's checkout, its data
+/// root and the rebake's hold (`rebake_job::holds_retail`): a BSP whose
+/// rebake runs beside the game draws retail until the bake ends, under
+/// every Lighting value (gpu-lightmaps.md, "Rebake from the game").
+pub(crate) fn level_bake<R: std::io::Read + std::io::Seek>(
+    map: &mut map::Map<R>,
     index: u16,
     checksum: u32,
-    map_checksum: u32,
-    expected: &Result<Sha256, String>,
-) -> Chosen {
+) -> level_light::relight::LevelBake {
+    let name = map.header().name.clone();
     let root = crate::native_map::data_root();
-    let held = crate::rebake_job::holds_retail(map, index);
-    level_light::relight::load_bundle(root.as_deref(), held, map, index, checksum, map_checksum, expected)
+    let held = crate::rebake_job::holds_retail(&name, index);
+    level_light::relight::level_bake(map, index, checksum, &game_core::native_map::checkout(), root.as_deref(), held)
 }
 
 /// The object lighting query's light from our bundle, as the engine's
