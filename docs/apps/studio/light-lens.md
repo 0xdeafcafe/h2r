@@ -128,8 +128,9 @@ the sun on the map's world (`day_cycle::World::sun_at`, the world from the
 map's `wrld` tag as Studio edits it, `environment::world`), the
 moon after sunset (`day_cycle::light_of`), the open sky's light and the
 painted sky darkening and warming through dusk to a cool night, and the
-cloud cover, once changed from the saved tag's, dimming the sun and
-greying the sky (`environment::preview`).
+cloud cover, once changed from the one the map was built with, dimming
+and greying the sun, cooling the sky's light and greying the sky
+(`environment::preview`, [The cover's weather](#the-covers-weather)).
 One full-screen pass (`render/day_light.rs`) relights the native world's
 lightmapped picture by the light now over the light the bake holds: the
 surface normal from the depth buffer, `(0.45 ambient + 0.55 light n.l) /
@@ -143,7 +144,7 @@ set every ratio is 1 and the picture is the map's.
 | Moon | casts at 0.3 of the sun (`PREVIEW_MOON`) so its direction reads | `moon.strength` (1/70) over the night floor and exposure |
 | Shadows | none: a facing term only | cascades |
 | Sky and fog | a tint ratio (night 0.14, `PREVIEW_NIGHT`; warm twilight) | the atmosphere model, `SkyTint`, fog tint |
-| Clouds | a dimming and greying by the cover | the volumetric layer |
+| Clouds | the cover's weather over the light and the sky | the volumetric layer, lit by the tag's fields |
 | Bounce | none | the live solve |
 
 The paired game is the real look.
@@ -251,7 +252,7 @@ the picture) would pick, with the same tests in the same order, and with
 
 ## Clouds and the world as tags
 
-Code: `crates/apps/studio/src/app/clouds.rs` (`find`, `CloudTag`, `now`, `set_field`, `set_cover`, `undo`, `pending`, `plan_save`, `save`, `plan_add`, `add`, `fields`, `json`), `crates/apps/studio/src/app/world_tag.rs` (`find`, `WorldTag`, `now`, `set`, `with_kind`, `apply_json`, `plan_save`, `save`, `plan_add`, `add`), `crates/apps/studio/src/app/sky_tags.rs` (`item_of`, `doc_tag`, `write_root`, `set_field`, `plan_add`), `crates/apps/studio/src/ui/light_sky.rs`, `crates/apps/studio/src/api/world.rs` (`clouds.save`), `crates/apps/studio/src/api/environment.rs` (`env.set` `cloud_cover`, `world`). Tests: `app::clouds::tests`, `app::world_tag::tests`, `app::sky_tags::tests`, `api::tests::env_tests`, `api::tests::world_tests`.
+Code: `crates/apps/studio/src/app/clouds.rs` (`find`, `CloudTag`, `now`, `set_field`, `set_cover`, `weather`, `Weather`, `mirror`, `reset_live`, `undo`, `pending`, `plan_save`, `save`, `plan_add`, `add`, `fields`, `json`), `crates/apps/studio/src/app/world_tag.rs` (`find`, `WorldTag`, `now`, `set`, `with_kind`, `apply_json`, `plan_save`, `save`, `plan_add`, `add`), `crates/apps/studio/src/app/sky_tags.rs` (`item_of`, `doc_tag`, `write_root`, `set_field`, `plan_add`), `crates/apps/studio/src/ui/light_sky.rs`, `crates/apps/studio/src/api/world.rs` (`clouds.save`), `crates/apps/studio/src/api/environment.rs` (`env.set` `cloud_cover`, `world`). Tests: `app::clouds::tests`, `app::world_tag::tests`, `app::sky_tags::tests`, `api::tests::env_tests`, `api::tests::world_tests`.
 
 A map's cloud layer is its `clds` tag and its world its `wrld` tag
 ([clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag",
@@ -264,9 +265,11 @@ the world). Studio reads and writes them as tag data, in two places:
 | The `content/sky` source | the last `tag` item whose `maps` take the map and whose source ends `.clds.yaml` or `.wrld.yaml` (`sky_tags::item_of`), in the package the game read, else the checkout's | kept over the source in the draft (`EnvState::draft.clouds`, `world_draft`) while the open map holds no such tag (a map not built with the item yet) |
 
 ```text
- slider / env.set / time bar ──> clouds::set_field ──> tag document's clds root
-                                                         │  undo step, Pending
-                                                         └─> edit.batch ──> game, next frame
+ slider / env.set / time bar ──> clouds::set_field ──┬─> tag document's clds root
+   (the cover: set_cover,                            │     │  undo step, Pending
+    coverage + its weather)                          │     └─> edit.batch ──> game, next frame
+                                                     └─> no tag in the open map: the draft
+                                                           └─> clouds.<field> render.param ──> game
  Save clouds… ──> clouds::plan_save: the fields that differ from the source
               ──> each `fields:` line rewritten in place, comments kept
               ──> read back (sky_clouds::tag::read_source) == the layer, else refused
@@ -275,13 +278,59 @@ the world). Studio reads and writes them as tag data, in two places:
 
 | Action | What it does |
 |---|---|
-| A cloud row, the time bar's cover, `env.set {cloud_cover}` | `clouds::set_field`: the value checked (`SkyClouds::check`, refused out of range), then the tag (or the draft) |
+| A cloud row | `clouds::set_field`: the value checked (`SkyClouds::check`, refused out of range), then the tag (or the draft) |
+| The time bar's cover, `env.set {cloud_cover}` | `clouds::set_cover`: `coverage` and the light fields its weather moves ([The cover's weather](#the-covers-weather)), as one edit by the same rules |
 | A world row, `env.set {world}` | `world_tag::set`: the whole root, checked (`SkyWorld::check`); a kind change drops the values that mean nothing on it (`with_kind`); a value cleared clears its `own_` bit |
 | Reset on a row | the source's value back (a world value: its `own_` bit cleared) |
 | **Save clouds…**, **Save world…**, `clouds.save`, `env.set {save}` | the fields changed since the source, written into it after the review; off with the reason when nothing changed or no item takes the map. A source shared with other maps changes theirs too, and the head line says which |
 | **Open the Clouds editor**, a click on the clouds in the viewport | the [Clouds editor](clouds-editor.md): the layer in 3D, its style tiles (`clouds.style`) and its handles, each edit a `clouds::set_fields` tag edit by the same rules |
 | **Add clouds**, **Add world**, `clouds.save {add}` | a map no item takes gets `tags/<map>.clds.yaml` (or `.wrld.yaml`) from the open map's tag, else the defaults, and an item naming it alone, last in `package.toml`; the map takes it from its next build |
 | The time bar's Real time | the world's day length (`environment::speeds`) |
+
+### On the game
+
+How a cloud edit reaches a paired game depends on where it went
+(`clouds::mirror`):
+
+| The edit went to | On the game |
+|---|---|
+| The tag document (the open map holds the tag) | the `edit.batch` above; a `clouds.<field>` override on the moved fields (Studio's or one `clouds.set` set) is reset, since it would hide the edit |
+| The draft (the open map holds no `clds` tag) | each moved field as its `clouds.<field>` `render.param`, over the game's own tag, noted in `EnvState::cloud_live`; a field back at the source's value is reset. The overrides Studio sent are reset when the environment moves to another map (`environment::ensure`), as the game keeps them across map loads |
+
+With no game paired nothing is sent. Studio's own pictures (the Clouds
+editor's march and the viewport's [preview](#studios-preview)) read the
+layer now (`clouds::now`), the tag document's or the draft's, so they
+follow an edit with or without a game.
+
+A `clds` tag built before the root's last field (`offset`, a root shorter
+than `sky_clouds::tag::SIZE`) is not read, by Studio (`clouds::find`
+names it in `problem`) or the game (`sky_tag_store::read_clouds`): the map
+is built again.
+
+### The cover's weather
+
+The cover is weather, not only a share of cloud. `clouds::set_cover`
+writes `coverage` and moves the layer's light fields with it, all as one
+edit, by `clouds::weather` (factors over a clear sky's):
+
+| Field | At cover c (full cover, c = 1) |
+|---|---|
+| `sun_strength` | × (1 − 0.8 c): a dimmer sun |
+| `sun_tint` | towards × (0.82, 0.86, 0.92): a greyer, cooler sun |
+| `ambient` | towards × (0.72, 0.8, 0.95): a cooler, dimmer sky light |
+
+The fields move by the change from an anchor's cover to the new one
+(`Weather::change`): the source's layer, else the layer when the drag
+began, so a drag back to where it started gives the same light. Reset
+puts the source's coverage and light back. The Clouds editor's own
+Coverage bar moves `coverage` alone.
+
+The viewport's preview takes the same factors over the cover the map's
+lighting was baked under (the open map's tag as built, else the source's;
+`clouds::cover_over_built`), and greys the sky as the cover grows. The
+game draws the tag's fields with no shader of its own changed.
+
+### Overrides
 
 The game's `clouds.<field>` `render.param` overrides (`clouds.set`) stay
 over the tag's values until reset; the Clouds group counts them and

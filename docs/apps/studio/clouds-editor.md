@@ -168,10 +168,9 @@ painted block.
 
 - A map with no `clds` tag shows where the tag would live and **Add
   clouds**. Nothing else is drawn.
-- `offset` follows the painted block in the root. A map built before the
-  field existed reads with `offset` at 0 (`sky_clouds::tag::read_root`,
-  `MIN_SIZE`). Moving such a map's layer is refused until the map is built
-  again.
+- `offset` follows the painted block in the root. A map whose `clds` tag
+  was built before the field existed is not read (`sky_clouds::tag::read_root`,
+  `app::clouds::find`): the editor says to build the map again.
 - The picture has no painted sky, terrain or sky cube. It shows the layer's
   shape and its light, not the map's whole frame.
 - `clouds.render` answers `NO_GPU` with no adapter.
