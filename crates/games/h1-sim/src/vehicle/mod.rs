@@ -1,0 +1,509 @@
+//! The Halo 1 vehicle step: Halo 1's vehicle update `0x39450`, the update
+//! slot of the vehicle type definition at `0x1fc2d0` (docs/games/h1/physics.md,
+//! "Vehicle step"; the stages are the reference note's "Vehicle step").
+//!
+//! | Stage | Halo 1 | Here |
+//! |---|---|---|
+//! | parent | `0x39492..0x394b9`: an attached vehicle's velocities zeroed | [`step`] |
+//! | head | `0x394be..0x39976`: the driver's control bits, the turn angle, flipping, speed, slide and turn, the wake | [`head`] |
+//! | type control | the jump table at `0x39cf8` | [`control`]: type 6 (turret) runs the physics entry with no powered inputs; the others are named gaps (slices 9 to 12) |
+//! | physics entry | `0x84d40` | [`crate::physics::entry`] |
+//! | common tail | `0x37330`, `0x369f0`, `0x37520`, `0x35630` | named gaps ([`Tail`]) |
+//! | rest and ceiling | `0x39a49..0x39b1b` | [`step`]; the ceiling for types 3 and 5 |
+//! | end | `0x39b9c..0x39cf4`: the at-rest timers, the rider damage, the animation, the blur bit | [`step`]; the callees are named gaps |
+//!
+//! The update answers `al` 1 on every path (`0x39cca`, `0x39cec`).
+
+pub mod ramp;
+
+#[cfg(test)]
+mod tests;
+
+use h1_contract::physics::materials::Terrain;
+use h1_contract::physics::phys::Phys;
+use h1_contract::physics::vehicle::{Type, Vehicle};
+use sim_core::det::X87;
+
+use crate::physics::entry::{self, Inputs, Queued};
+use crate::physics::integrate::object_flag;
+use crate::physics::record::Record;
+use crate::physics::{Pose, ld, st};
+use crate::state::{H1Object, VehicleState, vehicle_flag};
+use crate::world::World;
+use ramp::Words;
+
+/// What the step answers for a vehicle it has no state of.
+pub const NOT_A_VEHICLE: &str = "the Halo 1 object is not a vehicle (docs/games/h1/physics.md, \"Vehicle step\")";
+/// What the step answers when the physics entry refuses the `phys`.
+pub const ENTRY_REFUSED: &str = "the Halo 1 physics entry (0x84d40) refused the vehicle's phys (docs/games/h1/physics.md, \"Vehicle step\")";
+
+/// The type controls not ported yet, one named gap each (the slices of
+/// docs/games/h1/physics.md).
+pub const TREAD: &str = "the Halo 1 tread control (0x392e0) is not ported (docs/games/h1/physics.md, slice 10)";
+pub const WHEELED: &str = "the Halo 1 wheeled control (0x391c0) is not ported (docs/games/h1/physics.md, slice 9)";
+pub const BOAT: &str = "the Halo 1 boat control (0x38e90) is not ported (docs/games/h1/physics.md, slice 12)";
+pub const PLANE: &str = "the Halo 1 plane control (0x38ac0) is not ported (docs/games/h1/physics.md, slice 12)";
+pub const HOVER: &str = "the Halo 1 hover control (0x37ff0) is not ported (docs/games/h1/physics.md, slice 11)";
+pub const FLYING: &str = "the Halo 1 flying control (0x37f80) is not ported (docs/games/h1/physics.md, slice 12)";
+
+/// The common tail and end callees not ported yet: the step runs without
+/// them and names each (docs/games/h1/physics.md, "What's left").
+pub mod gap {
+    pub const SUSPENSION: &str =
+        "the Halo 1 vehicle tail's suspension and wheel state (0x37330) is not ported (docs/games/h1/physics.md, slice 17)";
+    pub const FLIPPED: &str =
+        "the Halo 1 vehicle tail's flipped and stuck checks (0x369f0, 0x37520, 0x36870) are not ported (docs/games/h1/physics.md, slice 17)";
+    pub const FUNCTIONS: &str =
+        "the Halo 1 vehicle tail's function export (0x35630) is not ported (docs/games/h1/physics.md, slice 17)";
+    pub const RIDERS: &str =
+        "the Halo 1 rider damage at terminal velocity (0x95680, vehi flag bit 6) is not ported (docs/games/h1/physics.md, \"What's left\")";
+    pub const ANIMATION: &str =
+        "the Halo 1 vehicle animation update (0x41b40) is not ported (docs/games/h1/physics.md, slice 17)";
+    pub const BLUR: &str =
+        "the Halo 1 vehicle blur change (0x8af00) is not ported (docs/games/h1/physics.md, slice 17)";
+}
+
+/// `0x1f0b40`: degrees to radians.
+const DEGREES: f32 = f32::from_bits(0x3c8e_fa35);
+/// `0x1f0aac`: a thirtieth, a second's turn rate to a tick's.
+const PER_TICK: f32 = f32::from_bits(0x3d08_8889);
+/// `0x1f1198`: `2 / pi`, the tread's turn angle to a fraction.
+const TWO_OVER_PI: f32 = f32::from_bits(0x3f22_f983);
+/// `0x1f0cc4`: the up's z above which righting stops.
+const UPRIGHT: f32 = f32::from_bits(0x3f66_6666);
+/// `0x1f0ac8`: the righting speed's scale of the up's z.
+const RIGHTING: f32 = -2.0;
+/// `0x1f1200` and `0x1f1208` (doubles), stored to a dword: the righting
+/// speed's sign for flip kinds 2 and 4, and for the others.
+const RIGHT_FORWARD: f64 = 0.3;
+const RIGHT_BACK: f64 = -0.3;
+/// `0x1f0d80`: the fall a flying vehicle being righted keeps at least.
+const RIGHT_FALL: f32 = f32::from_bits(0xbc23_d70a);
+/// The ticks righting may last (`0x395c9`).
+const RIGHT_TICKS: u8 = 30;
+/// `0x1f1138` and `0x1f0f38`: the ceiling's spring on the height past it
+/// and its damping of the vertical velocity.
+const CEILING_SPRING: f64 = 0.015625;
+const CEILING_DAMPING: f64 = 0.0625;
+/// What `0x39a50` sets the rest timer to.
+const REST_TICKS: i16 = 15;
+/// Object flag bit 24: the ceiling does not apply (`0x39a59`, **S**).
+const NO_CEILING: u32 = 1 << 24;
+/// The x87 control word of the tick ([`crate::physics`], "Arithmetic").
+const CONTROL: u16 = 0x027f;
+
+/// The vehicle's own `vehi` flag bits `0x39450` reads (`vehi +0x2f0`,
+/// **E**; names **S**, the tag definition's).
+pub mod def_flag {
+    /// The speed wakes the physics.
+    pub const SPEED_WAKES: u32 = 1 << 0;
+    pub const TURN_WAKES: u32 = 1 << 1;
+    pub const DRIVER_POWER_WAKES: u32 = 1 << 2;
+    pub const GUNNER_POWER_WAKES: u32 = 1 << 3;
+    /// Throttle against the speed brakes.
+    pub const OPPOSITE_BRAKES: u32 = 1 << 4;
+    pub const SLIDE_WAKES: u32 = 1 << 5;
+    /// The riders take damage at terminal velocity (`0x39bb6`).
+    pub const KILLS_RIDERS: u32 = 1 << 6;
+}
+
+/// The driver's control as the vehicle reads it from its unit (**S** for
+/// each offset's role).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Control {
+    /// The unit control's bit 0 (object `+0x1b8`): crouch.
+    pub crouch: bool,
+    /// Its bit 1: jump, the brake.
+    pub jump: bool,
+    /// Object `+0x1d4`: the direction the driver faces, world axes.
+    pub facing: [f32; 3],
+    /// Object `+0x228`, `+0x22c`: the forward and left throttle.
+    pub throttle: [f32; 2],
+    /// Object `+0x2e8`, `+0x2ec`: the driver's and the gunner's power.
+    pub power: [f32; 2],
+}
+
+/// One tick's input beyond the object's own state.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Input {
+    pub control: Control,
+    /// The object rides a parent (object `+0xcc` set).
+    pub attached: bool,
+}
+
+/// What the step did.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Outcome {
+    /// The step ran; the callees it skipped are named.
+    Ran(Tail),
+    /// The step does not run for this vehicle: a named gap.
+    Unported(&'static str),
+}
+
+/// The callees the tick reached that the port skips, in the order reached.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Tail {
+    pub gaps: Vec<&'static str>,
+    /// Whether the physics entry ran this tick (the vehicle was awake and
+    /// has a `phys`).
+    pub physics: bool,
+}
+
+/// The vehicle's own words, as the head reads them.
+fn speed_words(v: &Vehicle) -> Words {
+    Words {
+        max: v.maximum_forward_speed,
+        min: v.maximum_reverse_speed,
+        acceleration: v.speed_acceleration,
+        deceleration: v.speed_deceleration,
+    }
+}
+
+fn slide_words(v: &Vehicle) -> Words {
+    Words {
+        max: v.maximum_left_slide,
+        min: v.maximum_right_slide,
+        acceleration: v.slide_acceleration,
+        deceleration: v.slide_deceleration,
+    }
+}
+
+/// `vehi +0x308`: the turn's range (no rates: `0x80e80` reads two words).
+fn turn_words(v: &Vehicle) -> Words {
+    Words { max: v.maximum_left_turn, min: v.maximum_right_turn, acceleration: 0.0, deceleration: 0.0 }
+}
+
+/// `0x11270` (**E**): `a x b`, each component one chain, stored.
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    let (a, b) = (a.map(ld), b.map(ld));
+    [st(a[1] * b[2] - a[2] * b[1]), st(a[2] * b[0] - a[0] * b[2]), st(a[0] * b[1] - a[1] * b[0])]
+}
+
+/// `0x39541..0x395b1` (**E**): the angle from the vehicle's forward to the
+/// driver's facing about its up, `fpatan` of the facing along the vehicle's
+/// left (`up x forward`) over the facing along its forward.
+pub fn facing_angle(pose: &Pose, facing: [f32; 3]) -> f32 {
+    let x = X87::new(CONTROL);
+    let l = |v: f32| x.load32(v.to_bits());
+    let (f, u, c) = (pose.forward.map(l), pose.up.map(l), facing.map(l));
+    // The left vector's components, as the stack holds them.
+    let lx = x.sub(x.mul(f[2], u[1]), x.mul(u[2], f[1]));
+    let ly = x.sub(x.mul(u[2], f[0]), x.mul(u[0], f[2]));
+    let lz = x.sub(x.mul(u[0], f[1]), x.mul(f[0], u[1]));
+    let along_left = x.add(x.add(x.mul(lz, c[2]), x.mul(ly, c[1])), x.mul(lx, c[0]));
+    let along_forward = x.add(x.add(x.mul(c[2], f[2]), x.mul(c[1], f[1])), x.mul(c[0], f[0]));
+    f32::from_bits(x.store32(x.patan(along_left, along_forward)))
+}
+
+/// The head of `0x39450` (`0x394be..0x39976`, **E**) for a vehicle with no
+/// parent: the control bits, the turn angle, the righting of a flipped
+/// vehicle, the speed, slide and turn toward the driver's input, and the
+/// wake (the rest bit of `flags` cleared when the definition's flags say a
+/// moving input wakes the physics). Changes `state`, `pose` (righting) and
+/// `flags`; answers the turn angle (`[esp+0x1c]`, the hover control's
+/// heading).
+pub fn head(state: &mut VehicleState, words: &Vehicle, pose: &mut Pose, flags: &mut u32, control: &Control) -> f32 {
+    // `0x394be`: crouch.
+    if control.crouch {
+        state.flags |= vehicle_flag::CROUCH;
+    } else {
+        state.flags &= !vehicle_flag::CROUCH;
+    }
+    // `0x394d8..0x3953a`: the brake.
+    let (throttle, speed) = (ld(control.throttle[0]), ld(state.speed));
+    let opposite = (throttle > 0.0 && speed < 0.0) || (throttle < 0.0 && speed > 0.0);
+    if control.jump || (words.flags & def_flag::OPPOSITE_BRAKES != 0 && opposite) {
+        state.flags |= vehicle_flag::BRAKE;
+    } else {
+        state.flags &= !vehicle_flag::BRAKE;
+    }
+    let angle = facing_angle(pose, control.facing);
+
+    // `0x395b5`: righting, while the flag holds, a kind is set, fewer than
+    // 30 ticks have passed and the up's z is at most 0.9.
+    let righting = state.flags & vehicle_flag::FLIPPING != 0
+        && state.flip_kind != 0
+        && state.flip_ticks < RIGHT_TICKS
+        && ld(pose.up[2]) <= ld(UPRIGHT);
+    if righting {
+        right(state, words, pose, flags);
+    } else {
+        // `0x3975f`.
+        state.flags &= !vehicle_flag::FLIPPING;
+        state.flip_ticks = 0;
+        state.flip_kind = 0;
+    }
+
+    // `0x3977a`: the speed, then the slide, toward the throttle.
+    if state.flags & vehicle_flag::BRAKE != 0 {
+        ramp::toward(&mut state.speed, &speed_words(words), 0.0, 1.0);
+    } else {
+        ramp::toward(&mut state.speed, &speed_words(words), control.throttle[0], 1.0);
+        ramp::toward(&mut state.slide, &slide_words(words), control.throttle[1], 1.0);
+    }
+
+    // `0x397d4`: the turn.
+    if words.kind == Type::Tread {
+        // `0x3987d`: a tank turns by its speed words, toward 0 when still.
+        if ld(state.speed) == 0.0 {
+            ramp::toward(&mut state.turn, &speed_words(words), 0.0, 1.0);
+        } else {
+            let mut t = ld(angle) * ld(TWO_OVER_PI);
+            if t < -1.0 {
+                t = -1.0;
+            } else if t > 1.0 {
+                t = 1.0;
+            }
+            ramp::toward(&mut state.turn, &speed_words(words), st(t * ld(words.maximum_forward_speed)), 2.0);
+        }
+    } else {
+        // `0x397ec`: backing up steers the other way; the angle within the
+        // turn limits, in radians.
+        let mut a = if ld(state.speed) < 0.0 { -angle } else { angle };
+        let low = ld(words.maximum_right_turn) * ld(DEGREES);
+        if ld(a) < low {
+            a = st(low);
+        } else {
+            let high = ld(words.maximum_left_turn) * ld(DEGREES);
+            if ld(a) > high {
+                a = st(high);
+            }
+        }
+        let rate = st((ld(words.turn_rate) * ld(DEGREES)) * ld(PER_TICK));
+        ramp::step_toward(&mut state.turn, &turn_words(words), false, a, rate);
+    }
+
+    // `0x398f0..0x39966`: a moving input wakes the physics.
+    let f = words.flags;
+    let moving = |bit: u32, v: f32| f & bit != 0 && ld(v) != 0.0;
+    if moving(def_flag::SPEED_WAKES, state.speed)
+        || moving(def_flag::TURN_WAKES, state.turn)
+        || moving(def_flag::DRIVER_POWER_WAKES, control.power[0])
+        || moving(def_flag::GUNNER_POWER_WAKES, control.power[1])
+        || moving(def_flag::SLIDE_WAKES, state.slide)
+    {
+        *flags &= !object_flag::REST;
+    }
+    angle
+}
+
+/// `0x395bb..0x3975d` (**E**): one tick of righting a flipped vehicle. The
+/// angular velocity is set about an axis the flip kind picks (forward for
+/// 1 and 2, `forward x up` for 3 and 4, kinds 1 and 2 leaning it by
+/// `forward x up` times the forward's fall), at a speed of the up's z
+/// clamped to the definition's flipping range; a tank keeps only its
+/// velocity along its forward, a flying vehicle falls at least 0.01.
+fn right(state: &mut VehicleState, words: &Vehicle, pose: &mut Pose, flags: &mut u32) {
+    let kind = state.flip_kind;
+    let sign = st(if kind == 2 || kind == 4 { RIGHT_FORWARD } else { RIGHT_BACK });
+    let mut axis = if kind == 4 || kind == 3 { cross(pose.forward, pose.up) } else { pose.forward };
+    let mut speed = ld(pose.up[2]) * ld(RIGHTING);
+    if speed < ld(words.minimum_flipping_angular_velocity) {
+        speed = ld(words.minimum_flipping_angular_velocity);
+    } else if speed > ld(words.maximum_flipping_angular_velocity) {
+        speed = ld(words.maximum_flipping_angular_velocity);
+    }
+    let scale = st(speed * ld(sign));
+    *flags &= !object_flag::REST;
+    // `0x39689`: the lean; its z stays on the stack, unrounded.
+    let z = if kind == 2 || kind == 1 {
+        let t = cross(pose.forward, pose.up);
+        let fall = -ld(pose.forward[2]);
+        axis[0] = st(ld(t[0]) * fall + ld(axis[0]));
+        axis[1] = st(ld(t[1]) * fall + ld(axis[1]));
+        fall * ld(t[2]) + ld(axis[2])
+    } else {
+        ld(axis[2])
+    };
+    pose.angular = [st(ld(axis[0]) * ld(scale)), st(ld(axis[1]) * ld(scale)), st(z * ld(scale))];
+    match words.kind {
+        Type::Tread => {
+            // `0x39735`: the velocity along the forward (`0x11180`).
+            let (f, v) = (pose.forward.map(ld), pose.velocity.map(ld));
+            let along = st((f[2] * v[2] + f[1] * v[1]) + f[0] * v[0]);
+            pose.velocity = pose.forward.map(|c| st(ld(along) * ld(c)));
+        }
+        Type::Flying => {
+            // `0x396f6`: `test ah,41h; jne`: not falling faster than 0.01.
+            if !(ld(RIGHT_FALL) > ld(pose.velocity[2])) {
+                pose.velocity[2] = RIGHT_FALL;
+            }
+        }
+        _ => {}
+    }
+    state.flip_ticks = state.flip_ticks.wrapping_add(1);
+}
+
+/// The type control the jump table at `0x39cf8` picks, ported or a named
+/// gap. A ported type's control is called with the tick's pieces and runs
+/// the physics entry itself.
+pub fn control(kind: Type) -> Result<TypeControl, &'static str> {
+    match kind {
+        Type::Turret => Ok(turret),
+        Type::Tread => Err(TREAD),
+        Type::Wheeled => Err(WHEELED),
+        Type::Boat => Err(BOAT),
+        Type::Plane => Err(PLANE),
+        Type::Hover => Err(HOVER),
+        Type::Flying => Err(FLYING),
+    }
+}
+
+/// What a type control routine is handed (`0x399aa..0x39b97`): the
+/// vehicle's handle and state, its definition's words, the turn angle the
+/// head worked out, and the tick's mass point records, which the routine
+/// passes to the physics entry.
+pub struct Pieces<'a> {
+    pub handle: u32,
+    pub pose: &'a mut Pose,
+    pub queued: &'a mut Queued,
+    pub state: &'a mut VehicleState,
+    pub words: &'a Vehicle,
+    pub phys: &'a Phys,
+    pub materials: &'a [Terrain],
+    pub angle: f32,
+    pub records: &'a mut [Record],
+    pub world: &'a mut dyn World,
+}
+
+/// A type control routine: the physics entry's flags, or its refusal.
+pub type TypeControl = fn(&mut Pieces<'_>) -> Result<u32, entry::Error>;
+
+/// Type 6 (`0x39b7f`, **E**): the physics entry with no powered inputs and
+/// no force or torque of its own.
+fn turret(p: &mut Pieces<'_>) -> Result<u32, entry::Error> {
+    let motion = entry::entry(
+        p.handle,
+        &mut *p.pose,
+        &mut *p.queued,
+        p.phys,
+        p.materials,
+        Inputs::default(),
+        &mut *p.records,
+        &mut *p.world,
+    )?;
+    Ok(motion.flags)
+}
+
+/// One tick of `object`'s vehicle update over `world`: `words` its
+/// definition's, `phys` its `phys` (`None` for one that names none),
+/// `materials` the terrain rows. The object's pose must be set
+/// ([`H1Object::pose`]); a type whose control is not ported is a named gap
+/// before anything changes.
+pub fn step(
+    object: &mut H1Object,
+    words: &Vehicle,
+    phys: Option<&Phys>,
+    materials: &[Terrain],
+    input: &Input,
+    world: &mut dyn World,
+) -> Outcome {
+    let control_routine = match control(words.kind) {
+        Ok(c) => c,
+        Err(gap) => return Outcome::Unported(gap),
+    };
+    let H1Object { handle, force, torque, flags, pose, body, .. } = object;
+    let crate::state::Body::Vehicle(state) = body else {
+        return Outcome::Unported(NOT_A_VEHICLE);
+    };
+    let Some(pose) = pose.as_mut() else {
+        return Outcome::Unported(NOT_A_VEHICLE);
+    };
+    let mut tail = Tail::default();
+
+    if input.attached {
+        // `0x394a1`: a vehicle on a parent stops and wakes, then the end.
+        pose.angular = [0.0; 3];
+        pose.velocity = [0.0; 3];
+        *flags &= !object_flag::REST;
+        end(state, words, &mut tail);
+        return Outcome::Ran(tail);
+    }
+
+    let angle = head(state, words, pose, flags, &input.control);
+
+    match phys {
+        Some(phys) if *flags & object_flag::REST == 0 => {
+            // `0x39980`: the type control, then the common tail.
+            let mut records = vec![Record::default(); phys.points.len()];
+            let mut queued = Queued { force: *force, torque: *torque };
+            let mut pieces = Pieces {
+                handle: *handle,
+                pose: &mut *pose,
+                queued: &mut queued,
+                state: &mut *state,
+                words,
+                phys,
+                materials,
+                angle,
+                records: &mut records,
+                world: &mut *world,
+            };
+            let owned = match control_routine(&mut pieces) {
+                Ok(f) => f,
+                Err(_) => return Outcome::Unported(ENTRY_REFUSED),
+            };
+            *force = queued.force;
+            *torque = queued.torque;
+            *flags = (*flags & !object_flag::MASK) | owned;
+            tail.physics = true;
+            for (p, r) in state.points.iter_mut().zip(&records) {
+                p.take(r);
+            }
+            // `0x39a01`: the common tail.
+            tail.gaps.push(gap::SUSPENSION);
+            tail.gaps.push(gap::FLIPPED);
+            tail.gaps.push(gap::FUNCTIONS);
+            // `0x39a49`.
+            if *flags & object_flag::REST != 0 {
+                state.rest_ticks = REST_TICKS;
+            }
+            if *flags & NO_CEILING == 0 && matches!(words.kind, Type::Plane | Type::Flying) {
+                ceiling(pose, input.control.power[0], world.vehicle_limits());
+            }
+        }
+        _ => {
+            // `0x39b9c`: no `phys`, or at rest.
+            if state.rest_ticks > 0 {
+                tail.gaps.push(gap::FLIPPED);
+            }
+        }
+    }
+    if words.flags & def_flag::KILLS_RIDERS != 0 {
+        tail.gaps.push(gap::RIDERS);
+    }
+    end(state, words, &mut tail);
+    Outcome::Ran(tail)
+}
+
+/// `0x39a7a..0x39b1b` (**E**): the structure's vehicle floor and ceiling
+/// (`limits`, 0 for none) spring the vertical velocity back, scaled by
+/// the driver's power.
+fn ceiling(pose: &mut Pose, power: f32, limits: (f32, f32)) {
+    let (floor, ceiling) = limits;
+    let (z, vz) = (ld(pose.position[2]), ld(pose.velocity[2]));
+    if ld(floor) != 0.0 && z < ld(floor) {
+        let push = (ld(floor) - z) * CEILING_SPRING - vz * CEILING_DAMPING;
+        pose.velocity[2] = st(push * ld(power) + vz);
+    }
+    let (z, vz) = (ld(pose.position[2]), ld(pose.velocity[2]));
+    if ld(ceiling) != 0.0 && z > ld(ceiling) {
+        let push = (z - ld(ceiling)) * CEILING_SPRING + vz * CEILING_DAMPING;
+        pose.velocity[2] = st(vz - push * ld(power));
+    }
+}
+
+/// `0x39c64..0x39cf4` (**E**): the animation update and the blur bit,
+/// which follows whether the speed is at least the blur speed.
+fn end(state: &mut VehicleState, words: &Vehicle, tail: &mut Tail) {
+    tail.gaps.push(gap::ANIMATION);
+    let blur = ld(state.speed).abs() >= ld(words.blur_speed);
+    if blur != (state.flags & vehicle_flag::BLUR != 0) {
+        tail.gaps.push(gap::BLUR);
+        if blur {
+            state.flags |= vehicle_flag::BLUR;
+        } else {
+            state.flags &= !vehicle_flag::BLUR;
+        }
+    }
+}

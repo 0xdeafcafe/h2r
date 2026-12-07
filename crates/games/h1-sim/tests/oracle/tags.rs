@@ -47,6 +47,15 @@ pub fn phys(map: &H1Map, vehi_name: &str) -> h1_contract::physics::phys::Phys {
     phys::Phys::read(&part).expect("the phys part reads")
 }
 
+/// The `vehi` words of `vehi_name` (`+0x2f0..+0x3b0`), read through
+/// `h1_contract` as the converter writes them.
+pub fn vehicle(map: &H1Map, vehi_name: &str) -> h1_contract::physics::vehicle::Vehicle {
+    use h1_contract::physics::vehicle;
+    let vehi = map.find(group(b"vehi"), vehi_name).unwrap_or_else(|| panic!("no vehi {vehi_name}"));
+    let d = map.tag_data(vehi).unwrap();
+    vehicle::Vehicle::read(&d[vehicle::START..vehicle::END]).expect("the vehi words read")
+}
+
 /// The map's `matg` terrain rows, read through `h1_contract`.
 pub fn materials(map: &H1Map) -> Vec<h1_contract::physics::materials::Terrain> {
     use h1_contract::physics::materials;

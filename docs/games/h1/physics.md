@@ -1,7 +1,7 @@
 # Halo 1 physics
 
-Status: Design, with slices 1 to 7 built: the oracle rig and its cases, the disc census, the `h1-contract` readers, the `h1mv` entry beside every converted unit Halo 1's step can run, the `h1-sim` shell (lookup, state, store, `World` trait, the registered `MovementStep`), the collision adapter's structure walk, features and game `World`, and the vehicle physics (`h1_sim::physics`: the staged path's frame, mass point forces, integrate and sweep, the single routine of a positive `phys` radius, the physics entry) with its oracle level 1 and level 2 cases; and slice 13, the biped step's orientation, facing and jump (`h1_sim::biped`) with its oracle level 4 cases. The vehicle step is empty, the biped step runs only with its later stages handed in (the move and the ground fit are slices 14 and 15), and no live host holds the `H1` store, so a marked object logs a named gap and runs Halo 2's update; the converter still writes the donor drive (`crates/games/h1-objects/src/rebuild.rs`). The slices at the end are the build order.
-Code: `crates/games/h1-sim/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `world.rs`, `features.rs`, `structure.rs`, `physics/` (frame, forces, ground probe, the mass point record, integrate and sweep, the single routine `single.rs`, the physics entry), the empty `vehicle.rs`, `biped/` (the biped step: `orient.rs` `0x478d0`, `facing.rs` `0x48090`, `jump.rs` `0x4b170`, `vector.rs`, the stand-in move `plane.rs`), `seam.rs` (the `MovementStep` registered); `tests/oracle/` and its cases), `crates/engine/sim-collision/src/queries/{features,liquid}.rs`, `crates/games/h1-contract/src/physics/h2_materials.rs`, `crates/engine/sim-objects/src/steps.rs` and the tops of `vehicle::update` and `biped::update::update` (the registered route), `crates/games/h1-contract/src/physics/` (the parts and the `h1mv` entry), `crates/games/h1-objects/src/convert.rs` (`Converter::movement_entry`) and `to_store.rs` (the store entry). Tests: `crates/games/h1-sim/tests/`, `crates/games/h1-sim/src/tests.rs`, `crates/games/h1-contract/src/physics/tests.rs`, `crates/games/h1-contract/tests/physics_disc.rs`, `crates/games/h1-objects/tests/to_store_disc.rs`.
+Status: Design, with slices 1 to 8 and 13 built: the oracle rig and its cases, the disc census, the `h1-contract` readers, the `h1mv` entry beside every converted unit Halo 1's step can run, the `h1-sim` shell (lookup, state, store, `World` trait, the registered `MovementStep`), the collision adapter's structure walk, features and game `World`, the vehicle physics (`h1_sim::physics`: the staged path's frame, mass point forces, integrate and sweep, the single routine of a positive `phys` radius, the physics entry) with its oracle level 1 and level 2 cases, the vehicle step's shell (`h1_sim::vehicle`: the head and tail of `0x39450`, the turret, the hand-off to the host's body) with the `H1` store registered and reached through the seam, and slice 13, the biped step's orientation, facing and jump (`h1_sim::biped`) with its oracle level 4 cases. The live vehicle host lends no structure yet, so a marked vehicle logs a named gap and runs Halo 2's update; the biped step runs only with its later stages handed in (the move and the ground fit are slices 14 and 15); the converter still writes the donor drive (`crates/games/h1-objects/src/rebuild.rs`). The slices at the end are the build order.
+Code: `crates/games/h1-sim/` (the system: `lookup.rs`, `state.rs`, `store.rs`, `world.rs`, `features.rs`, `structure.rs`, `physics/` (frame, forces, ground probe, the mass point record, integrate and sweep, the single routine `single.rs`, the physics entry), `vehicle/` (the vehicle step `0x39450` and its ramps), `biped/` (the biped step: `orient.rs` `0x478d0`, `facing.rs` `0x48090`, `jump.rs` `0x4b170`, `vector.rs`, the stand-in move `plane.rs`), `reconcile.rs` (the hand-off to the host's body), `seam.rs` (the `MovementStep` and the `H1` store registered); `tests/oracle/` and its cases), `crates/engine/sim-collision/src/queries/{features,liquid}.rs`, `crates/games/h1-contract/src/physics/h2_materials.rs`, `crates/engine/sim-objects/src/steps.rs` (`StepHost`) and the tops of `vehicle::update` (`registered`, the vehicle's `StepHost`) and `biped::update::update` (the registered route), `crates/engine/sim-bridge/src/sim_vehicle.rs` (`step_tags`, `step_velocity`), `crates/games/h1-contract/src/physics/` (the parts and the `h1mv` entry), `crates/games/h1-objects/src/convert.rs` (`Converter::movement_entry`) and `to_store.rs` (the store entry). Tests: `crates/games/h1-sim/tests/`, `crates/games/h1-sim/src/tests.rs`, `crates/games/h1-contract/src/physics/tests.rs`, `crates/games/h1-contract/tests/physics_disc.rs`, `crates/games/h1-objects/tests/to_store_disc.rs`.
 Switch: the sandbox's `movement` field (`halo1`, `halo2`, `halo3`), which a game type script may override through a rules capability. Under `halo1` every biped and vehicle with Halo 1 movement data runs this physics.
 
 ```text
@@ -97,13 +97,32 @@ The step is a branch of the object walk, not a new row of `SYSTEMS`
 (`crates/engine/engine/src/sim_tick.rs`): every row there carries a
 retail entry. The vehicle and biped updates in `sim-objects` ask the
 registered `MovementStep` of the model (`h1_sim::seam::Halo1Movement`),
-which will call `h1_sim::vehicle::step` or `h1_sim::biped::step`; the
-reconcile runs after physics. Both walks add the
-`H1` store to their declared write sets.
+which calls `h1_sim::vehicle::step` (the biped answers its slices' gap).
+The reconcile runs at the head of the object's next step ("Havok
+interplay"). Both walks add the `H1` store to their declared write sets.
+
+A vehicle's tick through the seam (`h1_sim::seam`, `StepHost` in
+`crates/engine/sim-objects/src/steps.rs`):
+
+| Step | `StepHost` call | `h1-sim` |
+|---|---|---|
+| store | `store(h1_sim::store::KIND)` | `H1Store`, registered by `h1_sim::register` (`steps::register_store`); an object it does not hold is read through `definition` and `with_tags` (the definition's mark, then the entry) and starts at rest |
+| body | `body`, `control` | the host's origin, axes and velocities; the driver's unit control |
+| reconcile | | `h1_sim::reconcile::reconcile` |
+| step | `with_structure` | `h1_sim::vehicle::step` over `h1_sim::structure::Structure` built on the host's `StructureView` |
+| hand-off | `set_body` | `h1_sim::reconcile::hand_off`; the vehicle host writes the pose to the object and the velocities through `b77d0` (`VehicleHost::step_velocity`) |
+| gaps | `note_gap` | each callee the step skipped, logged once |
+
+A refusal at any step is a named gap (`h1_sim::seam::NO_STORE`,
+`NO_TAGS`, `NO_ENTRY`, `NO_BODY`, `NO_STRUCTURE`, a type control's slice)
+and Halo 2's update carries the object that tick. When the step runs,
+Halo 2's update does not.
 
 ### Vehicle step
 
 Order is Halo 1's vehicle update (`0x00039450`, **E**): driver input, type control for the powered mass points, the physics entry (`0x84d40`: body frame, forces per mass point, queued force and torque, integrate through the inertia matrices and sweep every mass point against the structure (`0x81b90`), then object against object (`0x84c00`)), the common tail (suspension, wheel state, engine and blur values) and the flight ceiling. The type word picks the control routine (0 tread, 1 wheeled, 2 boat, 3 plane, 4 hover, 5 flying, 6 turret; names **S**).
+
+`h1_sim::vehicle::step` runs the update's head (the control bits, the turn angle, righting a flipped vehicle, speed, slide and turn through the ramps `0x80e10` and `0x80e80`, the wake) and its tail (the rest timer, the floor and ceiling of types 3 and 5, the blur bit). The type control is a function of `vehicle::control`: the turret is ported, the other types answer their slice's gap before anything changes, and a slice adds its routine there. The common tail's callees, the at-rest checks, the animation, the blur change and the rider damage are named gaps (`h1_sim::vehicle::gap`) the step reports and runs past.
 
 A positive `phys` radius (every type 3 vehicle, the lifepods, banshee_oldplayback) runs Halo 1's single routine `0x824b0` in place of the staged path: the frame at the centre of mass, the mass point forces with the `phys` ground words and no terrain rows, one scalar inertia about the torque's axis, a move placed unswept, the queued force cells untouched. The port covers both paths (`h1_sim::physics::single`). Stage and type tables with routine addresses: [Vehicle step](notes/2026-12-05-h1-physics-reference.md#vehicle-step).
 
@@ -143,17 +162,25 @@ Halo 2 structure maps its material to one through a table in `h1-contract`
 | Biped against vehicle, crate, biped | Havok, the character shape Halo 2 bipeds use |
 | Gravity on the body | the Halo 1 step; the body's gravity factor is 0 |
 
-A Halo 1 vehicle's Havok body is dynamic and its collision filter excludes
-the structure. Before `havok_step` the step writes the body's linear and
-angular velocity so the solver's integration lands on the step's pose target
-(`OBJECT_SET_VELOCITY`, [object-update.md](../../engine/sim-objects/object-update.md)).
-After it, `h1_sim::reconcile` reads the contact list
-(`sim_havok::halo::object_contacts`):
+Halo 1 keeps its own pose (the centre of mass, velocities a tick); the host
+keeps the model's origin and velocities a second. The origin is the centre
+of mass moved by the centre of mass negated through the body's frame, as
+`0x81900` places the model. At the end of a step the object gets the step's
+pose as its origin and axes, and the body the velocities that carry it from
+where it is to that pose in one tick: the linear velocity the move times 30,
+the angular the small-angle rotation from the body's axes to the target's
+(half the sum of the axes' cross products) times 30 (`h1_sim::reconcile::hand_off`;
+written through `b77d0`, `VehicleHost::step_velocity`). At the head of the
+next step `h1_sim::reconcile::reconcile` compares the body with that target:
 
-| The body this tick | Pose and velocity taken |
+| The body at the head of the tick | Pose taken |
 |---|---|
-| had no object contact | the Halo 1 target, written exactly (`OBJECT_SET_TRANSFORM`) |
-| had an object contact | Havok's; the Halo 1 structure collide runs on it next tick |
+| within 1/64 of the target's origin on each axis, forward and up within a dot of 0.9998 | the Halo 1 pose, exact (a tick of the host's gravity is inside it) |
+| further | the host's, converted; the rest bit is cleared and the Halo 1 structure collide runs on it |
+| a first tick | the host's, converted |
+
+A vehicle on a parent is the parent's to place: the step zeroes its
+velocities and hands the host nothing.
 
 The body's mass and inertia are Halo 1's (`phys`). It holds the hull and the
 tyres or treads, and nothing of it touches the ground. Friction points, hover
@@ -195,7 +222,7 @@ creation, in place of the converter's `GRAVITY_RATIO` patches
 
 | Concern | Design |
 |---|---|
-| State | a `Store` of `sim-world` (the next free `kind`): per object handle, the control state, per mass point contact and spin state, the queued force and torque, the biped's airborne and landing state |
+| State | `H1Store`, a `Store` of `sim-world` (`h1_sim::store::KIND`), registered with `sim_objects::steps::register_store` so the world saves it through a `SharedStore`: per object handle, the flag word (`+0x04`), the Halo 1 pose, the vehicle words (`+0x424..+0x438`: flags, rest timer, flip kind and ticks, speed, slide, turn), per mass point contact and spin state, the queued force and torque, the biped's airborne and landing state (`crates/games/h1-sim/src/state.rs`) |
 | `World::save` | one section, fixed little-endian layout, versioned; `restore_into` installs it; a save without it starts Halo 1 objects at rest |
 | `sim_hash` | covers the section, so a film or a lockstep trace catches a divergence |
 | Determinism | values stored as f32; between a load and a store the executable's x87 chain runs at 53 bits, in the executable's order, through `sim-core`'s `det::guest87` (`crates/engine/sim-core/src/det/guest87.rs`) or f64 locals that mirror the register stack; no `mul_add`; square root and trigonometry through `sim-core`'s tables |
@@ -225,7 +252,11 @@ falling for 120 ticks; two runs are bit-identical),
 tumbling and pushed through the queued cells and the entry's own force and
 torque arguments, a warthog and a ghost with scripted powered inputs, and
 the single routine `0x824b0`: a pelican dropped and pushed through the
-entry's arguments, a Covenant dropship settling, a lifepod landing), and the
+entry's arguments, a Covenant dropship settling, a lifepod landing), the
+level 3 vehicle update (`tests/h1_oracle_vehicle.rs`: the turret dropped to
+rest and righted from its side through the whole update, and the head
+alone on a driven warthog and scorpion, re-seeded from the interpreter each
+tick while their type controls wait for slices 9 and 10), and the
 level 4 biped routines (`tests/h1_oracle_biped.rs`: the cyborg turning
 by request and by speed and jumping, a player's jump under stun and the
 super jump cheat, a limp cyborg settling onto moving normals, a flood
@@ -325,13 +356,13 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 | 1 | Oracle rig | `tests/oracle/`, the turret drop twice bit-identical | - | built |
 | 2 | Oracle cases and census | scripted control per type and biped entry; a census of every disc `vehi` (type, radius sign, point counts) and `bipd` flags; a dated note confirming each **S** role | 1 | built: census and one control case per vehicle type (`tests/h1_census.rs`, `tests/h1_oracle_control.rs`), type names confirmed ([census](notes/2026-12-06-h1-physics-census.md)); the biped cases and the stage roles are open |
 | 3 | Layouts and store entry | `h1-contract` readers; the `h1mv` entry beside the converted vehicle or biped (`to_store.rs`); round trip keeps every byte, an unknown type is a named error | - | built |
-| 4 | System shell and state | `h1mv` lookup at creation, per-object state, `Store`, `World` trait, two branches calling an empty step; save round trip byte-equal, Halo 2 objects unchanged | - | built: `H1Store` (section kind `h1_sim::store::KIND`), the lookup and the registered step; the live hosts attach the store in slice 8 |
+| 4 | System shell and state | `h1mv` lookup at creation, per-object state, `Store`, `World` trait, two branches calling an empty step; save round trip byte-equal, Halo 2 objects unchanged | - | built: `H1Store` (section kind `h1_sim::store::KIND`), the lookup and the registered step |
 | 4b | Movement model | built: the sandbox `movement` field, the per-match `MovementModel` and the one dispatch in `sim-objects` (`movement.rs`, the registered `MovementStep` of `h3-sim` takes the Halo 3 route, `steps.rs`; `h1-sim` registers the Halo 1 one, `h1_sim::seam`), the gap (logged once per definition, listed by `movement::gaps`); open: the rules capability binding, the gap's `check.run` row, identity from the `H2TG` source-format marker (the `obje +0xa4`/`+0xa8` mark stays until the Halo 1 coordinator removes it) | 4 | built in part |
 | 5 | Collision adapter | `queries/{features,liquid}.rs`, the game `World`, the Halo 2 material table; agrees with `trace` on sampled disc points | 4 | built: walk, features, tests, the sweep (`0x864c0` over `0x85d10`, `0x85a00`, `0x85720`; `World::sweep`), the height half of `0x851e0`, `World` and table (`sim-collision/src/queries/{features,liquid}.rs`, `h1-sim/src/{features,structure}.rs`, `h1-contract/src/physics/h2_materials.rs`); disc checks `tests/h1_structure_disc.rs` (features against the BSP vector test on three maps) and h1-convert `tests/h2_materials_disc.rs` (every disc global material maps or is a named no-type) pass |
 | 6 | Mass point forces | `0x81900`, `0x83970`, `0x82380`; oracle level 1 on three disc vehicles | 1, 3, 4 | built: `h1_sim::physics` (`frame.rs` `0x81900`, `forces.rs` `0x83970` with `0x80f80`, `0xb1050`, `0x12360`, `ground.rs` `0x82380`, `matrix.rs` `0xb5ea0`, `0xb5b40`, `0xb5f60`, `record.rs` the `0x130`-byte record); level 1 cases in `tests/h1_oracle_kernels.rs` (turret, warthog, ghost) pass bit for bit on the disc |
 | 7 | Integrate and sweep | `0x81b90` (integrate through the inertia matrices, `0x81070`, `0xb64a0`, `0xb5780`, `0xb5aa0`, `0xb5710`; up to four passes of a ray per mass point, `0x1721b0` flags `0xc0a1`; place, `0x8eb90`), the queued force cells of `0x84d40`, `0x84c00` with no other object; oracle level 2 | 5, 6 | built: `h1_sim::physics` (`integrate.rs` `0x81b90` with `0x81070`, `0x11120`, `0xb6090`, `0xb5e40`; `matrix.rs` `0xb64a0`, `0xb5780`, `0xb5aa0`, `0xb5710`; `entry.rs` `0x84d40` with the queued cells and `0x84c00` changing nothing with no other object); level 2 cases in `tests/h1_oracle_entry.rs` |
 | 7b | Single routine | `0x824b0` for a positive `phys` radius (with `0xb68b0`, `0xb11a0`); the converter takes those vehicles; oracle level 2 on the pelican, the dropship and the lifepod | 6, 7 | built: `h1_sim::physics::single`, unit cases in `src/physics/tests.rs`, level 2 cases in `tests/h1_oracle_entry.rs` (`h1_oracle_entry_single_*`), not yet run on the disc |
-| 8 | Vehicle shell, turret, Havok hand-off | head and tail of `0x39450`, type 6, velocity hand-off, reconcile; oracle level 3 turret, and a headless `h2 serve` with a Halo 1 turret and a Halo 2 crate resting on it for 600 ticks (`h2 agent object`) | 7 | open |
+| 8 | Vehicle shell, turret, Havok hand-off | head and tail of `0x39450`, type 6, velocity hand-off, reconcile; oracle level 3 turret, and a headless `h2 serve` with a Halo 1 turret and a Halo 2 crate resting on it for 600 ticks (`h2 agent object`) | 7 | built: `h1_sim::vehicle` (head, tail, `vehicle::ramp` `0x80c10`, `0x80e10`, `0x80bb0`, `0x80d00`, `0x80e80`, the turret), `h1_sim::reconcile`, the seam's store and host calls (`StepHost` `definition`, `with_tags`, `body`, `set_body`, `control`, `with_structure`, `note_gap`; `VehicleHost` `step_tags`, `step_structure`, `step_velocity`); level 3 cases in `tests/h1_oracle_vehicle.rs`, not yet run on the disc; the live structure view and the 600-tick serve check are open |
 | 9 | Wheeled | `0x391c0`; top speed, acceleration, braking, turning circle, slope, flip and land | 8 | open |
 | 10 | Tread | `0x392e0`; top speed, turn in place, slope, braking | 8 | open |
 | 11 | Hover | `0x37ff0`; hover height on plane, step and water, top speed, strafe, turning circle, flip and land | 8 | open |
@@ -346,21 +377,29 @@ oracle level or test named, plus `cargo xtask test -p <crates>`.
 
 ## What's left
 
-The steps are empty, so Halo 1 vehicles and bipeds run the Halo 2 update
-with the converter's donor drive, each marked one after a named gap. The live faults below come from the
+The live vehicle host lends no structure and the biped step is empty, so
+Halo 1 vehicles and bipeds run the Halo 2 update with the converter's donor
+drive, each marked one after a named gap. The live faults below come from the
 Blood Gulch play test and sit on that route.
 
 | Item | State | Where |
 |---|---|---|
 | Slice 5's sweep test `0x864c0` (earliest `t` over the features facing the motion; per feature `0x85d10`, `0x85a00`, `0x85720`), a cylinder feature with a height (`0x851e0` from `0x8527d`, a named gap), the disc check against the BSP's vector test, and the Halo 2 material keywords checked against a disc `matg` | open | `crates/games/h1-sim/src/features.rs`, `crates/games/h1-contract/src/physics/h2_materials.rs` |
 | Oracle level 2 run on the disc: `cargo xtask test -p h1-sim --disc -E 'test(h1_oracle_entry)'` | open | slice 7 |
-| Slices 8 to 19 | open | "Slices" |
+| Oracle level 3 run on the disc: `cargo xtask test -p h1-sim --disc -E 'test(h1_oracle_vehicle)'` | open | slice 8 |
+| The live structure view: `VehicleHost::step_structure` keeps its default (no structure), so `Halo1Movement` answers `NO_STRUCTURE` after reading the store and Halo 2's update runs. It lends the collision world's BSP of the active structure, its leaf clusters, material names, breakable mask, world bounds and vehicle floor and ceiling (`sbsp +0x10`, `+0x14`) | open | `crates/engine/sim-bridge/src/sim_vehicle.rs`, `sim_objects::steps::StructureView` |
+| The 600-tick serve check of slice 8 (a Halo 1 turret with a Halo 2 crate on it), and whether the reconcile's tolerance (1/64, a dot of 0.9998) holds a body at rest against the host's gravity and contacts | open | `crates/games/h1-sim/src/reconcile.rs` |
+| A vehicle the step ran skips all of Halo 2's update, its suspension, animation and effects included; the tail's own callees (`0x37330`, `0x369f0`, `0x37520`, `0x36870`, `0x35630`, `0x41b40`, `0x8af00`) are named gaps until slice 17 | open: slice 17 | `h1_sim::vehicle::gap` |
+| The rider damage `0x95680` (vehi flag bit 6, a fall past the globals' terminal velocity `[[0x39be4c] + 0x18c] + 0x8c`, each child of `+0xc8`) and the animation (only when the definition's `+0x44` names a graph) are named whenever the flag is set or the tick ends | open | `crates/games/h1-sim/src/vehicle/mod.rs` |
+| The driver's and gunner's power (`+0x2e8`, `+0x2ec`: the wake and the floor and ceiling's scale) have no Halo 2 unit word; the seam passes 1 | open | `h1_sim::seam::tick` |
+| `H1Store` drops no object: a deleted vehicle's state stays until the world resets (object deletion has no native seam to call `H1Store::remove` from) | open | `crates/games/h1-sim/src/store.rs` |
+| Slices 9 to 19 | open | "Slices" |
 | `0x81b90` skips the sweep and places the object at its moved pose when the byte `0x2e360c` is set; the byte is in the image's zeroed data and no instruction names it but the read at `0x81d19` (a debug global, **S**), so the port has no such branch | unverified | `crates/games/h1-sim/src/physics/integrate.rs` |
-| The object flag bits `0x81b90` writes (`+0x04` bits 1 to 5: ground, water twice, submerged, rest) are returned as `Motion::flags`; their readers (the vehicle tail, `0x84c00`'s rest test of another vehicle) are later slices, and the names are **S** | open: slice 8 | `crates/games/h1-sim/src/physics/integrate.rs` |
+| The object flag bits `0x81b90` writes (`+0x04` bits 1 to 5: ground, water twice, submerged, rest) are returned as `Motion::flags` and kept in `H1Object::flags`; the vehicle step reads the rest bit (`0x39a49`, `0x3997d`); `0x84c00`'s rest test of another vehicle is Havok's, and the names are **S** | open: names | `crates/games/h1-sim/src/physics/integrate.rs` |
 | `0x171f10` takes the feature radius and height as its own arguments 4 and 5; `World::gather` has one radius (the ground probe passes the point's radius for both) | open | `crates/games/h1-sim/src/world.rs`, slice 7 (`0x846e0`, `0x172940`) |
 | Halo 1's water depth adds the fog tag's `+0x74` (no Halo 2 counterpart) and answers +FLT_MAX for water with no plane; `World::water_depth` answers `None` for both no water and no plane | open | `crates/engine/sim-collision/src/queries/liquid.rs` |
 | Halo 1's object-against-object routines: `0x84c00` gathers nearby objects (`0x8d320`) and pairs the vehicle's mass points with another vehicle's (`0x81160`) or with a biped (`0x846e0`, the ramming damage); these contacts are Havok's, so the port runs `0x84c00` with no other object, and ramming damage needs its own slice | open | "Havok interplay" |
-| No live host holds the `H1` store or calls `H1Store::create`: `Halo1Movement::step` answers `NO_STORE` and Halo 2's update runs; object creation (`engine::sim_objects::object_new`, a register-level port) has no native seam to call the lookup from yet | open: slice 8 | `crates/games/h1-sim/src/seam.rs`; `crates/engine/sim-bridge/src/sim_vehicle.rs` |
+| Object creation (`engine::sim_objects::object_new`, a register-level port) has no native seam to call `H1Store::create` from: the step reads an object's entry the first time it meets it (`H1Store::missing`, `fill`) | open | `crates/games/h1-sim/src/seam.rs` |
 | What Halo 1's updates return: a step that runs answers `true` for the Halo 2 caller. The vehicle update `0x39450` answers 1 on every path: each exit of its tail sets `al` to 1 (`0x39cca`, `0x39cec`), and the parent and no-`phys` exits jump to that tail (`0x394b9`); the biped update `0x4c980` answers 1 on both exits (`0x4cd19`, `0x4cd29`) | built | `crates/games/h1-sim/src/biped/mod.rs` |
 | A live Halo 1 biped still runs Halo 2's update: the throttle becomes a velocity in `0x4bc90` (slice 14), not in `0x48090` as the stage table once guessed, so the biped step cannot carry a biped before slice 14. `H1Store::step` answers `NO_FRAME` for a biped; `H1Store::step_biped` takes the host's `Frame`, which no host fills yet (the unit control, the animation bytes `+0x253`, `+0x257`, the facing written back) | open: slices 14, 15 | `crates/games/h1-sim/src/store.rs`, `crates/engine/sim-objects/src/biped/step_host.rs` |
 | A flying biped's facing: the head of `0x48090` (`0x480e0` to `0x483cf`) and `0x3d320`, the angular velocity toward the desired facing; the sentinel, monitor, engineer and the dropship's gun | open | `crates/games/h1-sim/src/biped/facing.rs` |
