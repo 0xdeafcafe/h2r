@@ -111,6 +111,7 @@ pub mod game_type_picture;
 pub mod h1_options;
 pub mod h1_options_row;
 pub mod sandbox;
+pub mod sky_tags;
 pub mod health;
 pub mod hires;
 pub mod weapon_origin;

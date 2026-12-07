@@ -33,13 +33,13 @@ pub(super) struct Section {
     /// section's rows go through it (`sky_rows::rows_of`), since the
     /// guest's `0x0003e380` that would load it does not run.
     node_map: Vec<u8>,
+    /// Each sky part: its index, its shader's datum and its pass count. A
+    /// part whose shader the map's `clds` tag lists as a painted cloud
+    /// layer (by tag index, the datum's low half) fades out over the tag's
+    /// blend band while the volumetric layer draws
+    /// (`sky_clouds::fade_band_now`; docs/engine/native-render/post/clouds.md,
+    /// "The painted clouds").
     parts: Vec<(u8, u32, u8)>,
-    /// Each of [`Self::parts`]' shader tag's name, in its order: a part
-    /// whose shader the map's cloud item lists as a painted cloud layer
-    /// fades out over the item's blend band while the volumetric layer
-    /// draws (`sky_clouds::fade_band_now`; docs/engine/native-render/
-    /// post/clouds.md, "The painted clouds").
-    shader_names: Vec<String>,
     /// The section's parts whose material is a stored Halo 3 shader: they
     /// draw through the family's sky stage (`h3_render::objects::
     /// SkyStage`; docs/games/h3/objects.md, "The sky"), not layer 15.
@@ -103,24 +103,12 @@ fn sky_part(p: &tags::geometry::Part) -> bool {
     p.kind == SKY_PART_KIND && p.material != u16::MAX && p.index_count != 0
 }
 
-/// The name of tag `id` in `map` (matched by tag index, the datum's low
-/// half, as `tags_material::Material::uses` does), empty when the map
-/// names it not.
-fn tag_name(map: &NativeMap, id: TagId) -> String {
-    map.tags().iter().find(|t| t.id.0 & 0xffff == id.0 & 0xffff).and_then(|t| t.name.clone()).unwrap_or_default()
-}
-
 /// The parts of `section` that fade by elevation this frame, by their
 /// section and part (`PlannedDraw::key`), each with its band: those whose
 /// shader `band` gives one for (a painted cloud layer crossfading with
 /// the volumetric one, `sky_clouds::fade_band_now`).
-fn faded_parts(section: &Section, band: impl Fn(&str) -> Option<[f32; 2]>) -> Vec<((u16, u8), [f32; 2])> {
-    section
-        .parts
-        .iter()
-        .zip(&section.shader_names)
-        .filter_map(|(part, name)| band(name.as_str()).map(|b| ((section.index, part.0), b)))
-        .collect()
+fn faded_parts(section: &Section, band: impl Fn(u32) -> Option<[f32; 2]>) -> Vec<((u16, u8), [f32; 2])> {
+    section.parts.iter().filter_map(|part| band(part.1).map(|b| ((section.index, part.0), b))).collect()
 }
 
 pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queue: &wgpu::Queue,
@@ -133,7 +121,6 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
         let loaded = geo.sections.get(section).ok_or("sky section outside model")?;
         let geometry = &loaded.geometry;
         let mut parts = Vec::new();
-        let mut shader_names = Vec::new();
         for (i, p) in geometry.parts.iter().enumerate() {
             if !sky_part(p) { continue; }
             let shader = geo.materials.get(usize::from(p.material)).ok_or("sky part material")?.shader.id;
@@ -144,13 +131,12 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
             let Some(layer) = material.layers.iter().find(|l| l.lod == 0 && l.layer == usize::from(LAYER)) else { continue };
             parts.push((u8::try_from(i).map_err(|_| "sky part index")?, shader.0,
                 u8::try_from(layer.passes.len()).map_err(|_| "sky pass count")?));
-            shader_names.push(tag_name(&opened.map, shader));
         }
         let index = u16::try_from(section).map_err(|_| "sky section index")?;
         let h3_parts: Vec<u8> = cpu.h3.iter().filter(|p| p.section == index).map(|p| p.part).collect();
         drawn_h3.extend(h3_parts.iter().map(|&p| (index, p)));
         if !parts.is_empty() || !h3_parts.is_empty() {
-            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, shader_names, h3: h3_parts });
+            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, h3: h3_parts });
         }
     }
     // The Halo 3 parts of the sections drawn, uploaded to the family's
@@ -456,19 +442,17 @@ mod tests {
     /// while the volumetric layer draws and the toggle is on; the others
     /// draw whole. Coagulation's sky (`h2 tags coagulation`): the cloud
     /// cover is its own `two_alpha_clouds` shader beside the stars dome,
-    /// the ring, the fog band, the glow and the moons.
+    /// the ring, the fog band, the glow and the moons; the tag lists its
+    /// datum, matched by tag index (a salt that differs still matches).
     #[test]
     fn a_painted_cloud_part_fades_and_the_others_draw_whole() {
-        let root = r"scenarios\skies\multi\halo\coagulation\shaders\";
-        let names = ["coag_ring", "coag_fogband", "coag_stars", "coag_cloudcover", "coag_moon"];
         let section = Section {
             index: 2,
             node_map: Vec::new(),
             parts: (0..5u8).map(|i| (i, 0xe000_0000 | u32::from(i), 1)).collect(),
-            shader_names: names.iter().map(|n| format!("{root}{n}")).collect(),
             h3: Vec::new(),
         };
-        let painted = vec![format!("{root}coag_cloudcover")];
+        let painted = vec![0xe1a0_0003];
         let layer = sky_clouds::SkyClouds::default();
         let band = sky_clouds::band_sines(&layer);
         let faded = faded_parts(&section, |n| sky_clouds::fade_band(true, true, &painted, Some(&layer), n));

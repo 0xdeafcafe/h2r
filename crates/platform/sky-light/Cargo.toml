@@ -14,3 +14,8 @@ doc = ["engine/native-render/lighting/dynamic-live-gi.md"]
 [dependencies]
 serde.workspace = true
 serde_yaml_ng.workspace = true
+
+[dev-dependencies]
+# The `wrld` definition file against `world::tag` (world/tag.rs tests).
+tags.workspace = true
+tag-defs-data.workspace = true

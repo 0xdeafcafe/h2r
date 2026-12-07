@@ -217,50 +217,19 @@ fn the_light_lens_has_exactly_the_games_parameters_and_a_move_is_one_set() {
     assert_eq!(code_of(api.call(&mut app, m::LIGHT_SET, json!({"name": "glow.nope", "value": 1.0}))), code::INVALID_PARAMS);
 }
 
-/// Save to map on a fake game over a package like `content/sky`: the plan
-/// names the map's own item; written, the file has the tuned fields and
-/// keeps the rest; a map sharing an item gets one of its own.
+/// The cloud layer is the map's `clds` tag: `clouds.save` is refused with
+/// or without a game, and the refusal names the tag.
 #[test]
-fn clouds_save_writes_the_tuned_layer_into_the_maps_item() {
+fn clouds_save_is_refused_pointing_at_the_tag() {
     let t = Temp::new("world-clouds-save");
     let (mut app, mut api) = ready(&t);
-    let sky = t.0.join("sky");
-    std::fs::create_dir_all(&sky).unwrap();
-    std::fs::write(
-        sky.join("package.toml"),
-        "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n[[item]]\nkind = \"sky-clouds\"\nsource = \"multiplayer.clouds.yaml\"\nmaps = [\"ascension\", \"headlong\"]\n\n[[item]]\nkind = \"sky-clouds\"\nsource = \"delta.clouds.yaml\"\nmaps = [\"05a_deltaapproach\"]\n",
-    )
-    .unwrap();
-    std::fs::write(sky.join("multiplayer.clouds.yaml"), "format: 1\ncoverage: 0.2\n").unwrap();
-    std::fs::write(sky.join("delta.clouds.yaml"), "# Delta Halo\nformat: 1\ncoverage: 0.5 # towers\nwind: [4.0, -2.0]\n").unwrap();
-
     assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({}))), code::REFUSED, "no game");
     game_on(&mut app, "05a_deltaapproach");
     app.pairing.engine.params = Some(engine::params_of(&tests_stub::params()));
-    let mut layer = tests_stub::clouds();
-    layer["package"] = json!(sky);
-    app.pairing.engine.cloud_layer = Some(layer.clone());
-
-    let plan = call(&mut api, &mut app, m::CLOUDS_SAVE, json!({}));
-    assert_eq!((plan["written"].as_bool(), plan["map"].as_str(), plan["new_item"].as_bool()), (Some(false), Some("05a_deltaapproach"), Some(false)), "{plan}");
-    assert_eq!(plan["changes"], json!(["coverage: 0.5 -> 0.8"]));
-    assert_eq!(std::fs::read_to_string(sky.join("delta.clouds.yaml")).unwrap(), "# Delta Halo\nformat: 1\ncoverage: 0.5 # towers\nwind: [4.0, -2.0]\n", "a plan writes nothing");
-
-    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"write": true}));
-    assert_eq!(std::fs::read_to_string(sky.join("delta.clouds.yaml")).unwrap(), "# Delta Halo\nformat: 1\ncoverage: 0.8 # towers\nwind: [4.0, -2.0]\n");
-
-    // A set the game has not answered yet: refused until the layer has it.
-    call(&mut api, &mut app, m::CLOUDS_SET, json!({"name": "coverage", "value": 0.6}));
-    assert_eq!(code_of(api.call(&mut app, m::CLOUDS_SAVE, json!({"write": true}))), code::REFUSED);
-    app.pairing.engine.asks.clear();
-
-    layer["map"] = json!("headlong");
-    app.pairing.engine.cloud_layer = Some(layer);
-    let plan = call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"write": true}));
-    assert_eq!((plan["new_item"].as_bool(), plan["file"].as_str()), (Some(true), sky.join("headlong.clouds.yaml").to_str()), "{plan}");
-    let manifest = std::fs::read_to_string(sky.join("package.toml")).unwrap();
-    assert!(manifest.ends_with("[[item]]\nkind = \"sky-clouds\"\nsource = \"headlong.clouds.yaml\"\nmaps = [\"headlong\"]\n"), "{manifest}");
-    assert_eq!(std::fs::read_to_string(sky.join("multiplayer.clouds.yaml")).unwrap(), "format: 1\ncoverage: 0.2\n", "Ascension keeps the shared item");
+    app.pairing.engine.cloud_layer = Some(tests_stub::clouds());
+    let refused = api.call(&mut app, m::CLOUDS_SAVE, json!({"write": true}));
+    assert_eq!(code_of(refused), code::REFUSED);
+    assert!(crate::play::look::clouds_off(&app.pairing.engine).is_some_and(|why| why.contains("clds")));
 }
 
 /// Save to map for the sky light: the plan names the map's `sky-light`

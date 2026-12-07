@@ -5,7 +5,7 @@
 //!
 //! | Part | Where |
 //! |---|---|
-//! | The map's world (`sky-world` item, `sky_light::world::SkyWorld`) | [`World`], [`set_world`], [`world`] |
+//! | The map's world (its `wrld` tag, `sky_light::world::SkyWorld`, put in force by `game_core::sky_tags`) | [`World`], [`set_world`], [`world`] |
 //! | Sun and moon at a clock time | [`World::sun_at`], [`World::moon_at`] |
 //! | Below the horizon: the fade over the disc, the moon's crossfade | [`disc_fade`], [`light_of`] |
 //! | The `moon.*` and `night.floor` dials | [`Night`], [`night`], [`set_night`] |
@@ -379,8 +379,9 @@ static WORLD: Mutex<Option<World>> = Mutex::new(None);
 static NIGHT: Mutex<Option<Night>> = Mutex::new(None);
 static GENERATION: AtomicU64 = AtomicU64::new(1);
 
-/// The map's world (`None`: the default planet), from its `sky-world`
-/// item at the map's load (`game_render::sky_light_package`).
+/// The map's world (`None`: the default planet), from its `wrld` tag at
+/// the map's load and at each live edit of the tag
+/// (`game_core::sky_tags`).
 pub fn set_world(world: Option<World>) {
     *WORLD.lock().unwrap_or_else(|e| e.into_inner()) = world;
     GENERATION.fetch_add(1, Ordering::Relaxed);

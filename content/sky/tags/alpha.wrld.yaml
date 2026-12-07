@@ -1,0 +1,7 @@
+# Alpha Halo, Installation 04 (docs/engine/native-render/lighting/dynamic-live-gi.md,
+# "Day and night"): Halo 1's outdoor levels stand on the ring, so their
+# sun goes round with its spin; the tag's sun stands at noon.
+# The `wrld` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): a value counts only with its `own_` bit in flags.
+fields:
+  kind: ring

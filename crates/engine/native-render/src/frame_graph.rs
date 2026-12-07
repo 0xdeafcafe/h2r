@@ -1734,7 +1734,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
             .then(|| last_stages(ops, Slot::in_game_view).into_iter().map(|(i, _)| i).max())
             .flatten();
         // Clouds draw over each game view after its last op, before Edge and
-        // Glamour take them in, on a map whose content names a layer.
+        // Glamour take them in, on a map with a cloud layer (its `clds` tag).
         let clouds = (options.clouds == Clouds::On).then(sky_clouds::get).flatten();
         // The sky's painted cloud layers crossfade with this layer while it
         // draws (`sky_clouds::fade_band_now`, read where the next frame's

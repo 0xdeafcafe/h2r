@@ -16,6 +16,10 @@ use serde::{Deserialize, Serialize};
 
 pub mod world;
 
+// The tag definitions for `world::tag`'s test of the `wrld` file.
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 /// The first and only `sky-light` format.
 pub const FORMAT: u32 = 1;
 

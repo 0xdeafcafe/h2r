@@ -1,15 +1,19 @@
-//! A map's volumetric cloud layer, as data a content package's `sky-clouds`
-//! item sets per map (docs/engine/native-render/post/clouds.md, "The
-//! content item").
+//! A map's volumetric cloud layer, as the map's `clds` tag holds it
+//! (docs/engine/native-render/post/clouds.md, "The cloud tag").
 //!
-//! A map whose package names no item has no clouds: [`get`] is `None` and the
+//! A map with no `clds` tag has no clouds: [`get`] is `None` and the
 //! renderer's cloud passes draw nothing even with the Graphics row on. Every
-//! field shapes what one player sees, none is read by the simulation, so the
-//! item has client scope. The loader (`game::sky_clouds_package`) installs the
-//! map's item with [`set`] at a map load; the renderer reads [`get`] once a
-//! frame, so a changed value reaches it at its next frame. A tuning session
-//! sets single fields over it with [`set_override`] (`render.param`'s
-//! `clouds.<field>`, [`FIELDS`]); they hold across map loads until reset.
+//! field shapes what one player sees, none is read by the simulation. The
+//! loader (`game_core::sky_tags`) installs the map's tag with [`set`] at a
+//! map load and again whenever a live edit writes the tag; the renderer
+//! reads [`get`] once a frame, so a changed value reaches it at its next
+//! frame. A tuning session sets single fields over it with
+//! [`set_override`] (`render.param`'s `clouds.<field>`, [`FIELDS`]); they
+//! hold across map loads until reset. [`tag`] is the group's byte layout.
+//!
+//! [`SkyClouds::parse`] reads the same fields as a YAML document: the form
+//! a converted store level's `clouds.yaml` and a Halo 3 level's `[clouds]`
+//! take, and what `render.clouds` dumps.
 //!
 //! Lengths are world units (z up; one unit is about 3 m).
 
@@ -18,7 +22,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-/// The first and only `sky-clouds` format.
+pub mod tag;
+
+// The tag definitions for `tag`'s test of the `clds` file.
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
+/// The first and only format of the YAML document.
 pub const FORMAT: u32 = 1;
 
 /// Every tunable of a map's cloud layer.
@@ -69,7 +79,7 @@ pub struct SkyClouds {
     pub detail_size: f32,
     pub weather_size: f32,
     /// The sun's light on the clouds: a tint and a strength, under the
-    /// Dynamic lighting's sun and the item's own alike (the map's sky cube
+    /// Dynamic lighting's sun and the tag's own alike (the map's sky cube
     /// never sets the sun).
     pub sun_tint: [f32; 3],
     pub sun_strength: f32,
@@ -164,15 +174,15 @@ pub struct SkyClouds {
     pub shadow_tone: [f32; 3],
     pub mid_tone: [f32; 3],
     pub lit_tone: [f32; 3],
-    /// The crossfade with the sky's painted cloud layers ([`PAINTED_KEY`]),
+    /// The crossfade with the sky's painted cloud layers ([`painted`]),
     /// degrees of elevation: below `blend_low_deg` the painted layer alone,
     /// above `blend_high_deg` the volumetric layer alone, a blend between.
-    /// Read only for an item that lists painted layers.
+    /// Read only for a tag that lists painted layers.
     pub blend_low_deg: f32,
     pub blend_high_deg: f32,
     /// The shape from the painted layer, 0 to 1: the share of the cloud
     /// that is the sky's painted cloud layers (the ones
-    /// [`PAINTED_KEY`] lists, captured into the clouds' paint cube) extruded
+    /// [`painted`] lists, captured into the clouds' paint cube) extruded
     /// up the slab, against the procedural weather's. Over a sky whose
     /// painted layers draw nothing this frame the procedural weather stays
     /// (docs/engine/native-render/post/clouds.md, "The painted shape").
@@ -280,15 +290,11 @@ impl Default for SkyClouds {
 }
 
 impl SkyClouds {
-    /// Reads one `sky-clouds` item's text: every field known by name, a field
-    /// left out keeps its default, and the values pass [`Self::check`]. The
-    /// item's [`PAINTED_KEY`] list is not the layer's; [`painted_clouds`]
-    /// reads it.
+    /// Reads the layer as a YAML document: every field known by name, a
+    /// field left out keeps its default, and the values pass
+    /// [`Self::check`].
     pub fn parse(text: &str) -> Result<Self, String> {
-        let c: Self = match without_painted(text) {
-            Some(rest) => serde_yaml_ng::from_value(rest).map_err(|e| e.to_string())?,
-            None => serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?,
-        };
+        let c: Self = serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?;
         c.check()?;
         Ok(c)
     }
@@ -499,7 +505,7 @@ impl SkyClouds {
         })
     }
 
-    /// The document's text: every field, as an item's YAML file holds it.
+    /// The layer as a YAML document: every field.
     pub fn to_yaml(&self) -> String {
         serde_yaml_ng::to_string(self).unwrap_or_default()
     }
@@ -651,45 +657,16 @@ pub fn set(clouds: Option<SkyClouds>) {
     *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = clouds;
 }
 
-/// The item's key for the sky model's painted cloud layers the volumetric
-/// layer crossfades with: a list of `shad` tag names
-/// (docs/engine/native-render/post/clouds.md, "The painted clouds").
-pub const PAINTED_KEY: &str = "painted_clouds";
-
-/// `text` as a YAML value without its [`PAINTED_KEY`], when it has one.
-fn without_painted(text: &str) -> Option<serde_yaml_ng::Value> {
-    let Ok(serde_yaml_ng::Value::Mapping(mut map)) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text) else {
-        return None;
-    };
-    map.remove(PAINTED_KEY)?;
-    Some(serde_yaml_ng::Value::Mapping(map))
+/// Whether the shader tag `shader` (its datum) is one of `painted`: the
+/// same tag index (a datum's low half), as the map's tags are matched
+/// elsewhere (`tags_material::Material::uses`).
+pub fn lists_painted(painted: &[u32], shader: u32) -> bool {
+    shader != u32::MAX && painted.iter().any(|p| *p != u32::MAX && p & 0xffff == shader & 0xffff)
 }
 
-/// The item's [`PAINTED_KEY`] list: the `shad` tag names of the sky
-/// model's painted cloud layers, as written (empty when the item has
-/// none). Refused when the key holds anything but a list of names.
-pub fn painted_clouds(text: &str) -> Result<Vec<String>, String> {
-    let Ok(serde_yaml_ng::Value::Mapping(map)) = serde_yaml_ng::from_str::<serde_yaml_ng::Value>(text) else {
-        return Ok(Vec::new());
-    };
-    match map.get(PAINTED_KEY) {
-        None | Some(serde_yaml_ng::Value::Null) => Ok(Vec::new()),
-        Some(v) => serde_yaml_ng::from_value::<Vec<String>>(v.clone())
-            .map_err(|e| format!("{PAINTED_KEY} must be a list of shad tag names: {e}")),
-    }
-}
-
-/// Whether the shader tag `name` is one of `painted`: the same path, any
-/// case, either slash.
-pub fn names_painted(painted: &[String], name: &str) -> bool {
-    let norm = |s: &str| s.trim().replace('/', "\\").to_ascii_lowercase();
-    let name = norm(name);
-    painted.iter().any(|p| norm(p) == name)
-}
-
-/// The map's painted cloud layers ([`painted_clouds`]), installed with the
-/// layer.
-static PAINTED: RwLock<Vec<String>> = RwLock::new(Vec::new());
+/// The map's painted cloud layers: the datums of the `shad` tags the map's
+/// `clds` tag lists ([`tag::PAINTED_BLOCK`]), installed with the layer.
+static PAINTED: RwLock<Vec<u32>> = RwLock::new(Vec::new());
 
 /// Whether the last frame drew the volumetric layer (the Clouds row On and
 /// a layer in force); the frame graph notes it each frame.
@@ -700,15 +677,15 @@ static DRAWN: AtomicBool = AtomicBool::new(false);
 /// off, both draw whole.
 static CROSSFADE: AtomicBool = AtomicBool::new(true);
 
-/// Makes `painted` the map's painted cloud layers; none is faded until the
-/// sky next draws ([`note_fading`]).
-pub fn set_painted(painted: Vec<String>) {
+/// Makes `painted` (shader datums) the map's painted cloud layers; none is
+/// faded until the sky next draws ([`note_fading`]).
+pub fn set_painted(painted: Vec<u32>) {
     *PAINTED.write().unwrap_or_else(|e| e.into_inner()) = painted;
     note_fading(false);
 }
 
-/// The map's painted cloud layers.
-pub fn painted() -> Vec<String> {
+/// The map's painted cloud layers, as shader datums.
+pub fn painted() -> Vec<u32> {
     PAINTED.read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
@@ -750,20 +727,20 @@ pub fn painted_share(band: [f32; 2], up: f32) -> f32 {
 }
 
 /// Whether the volumetric layer crossfades with the painted layers: it
-/// draws (`drawn`), the toggle is on and the map's item lists painted
+/// draws (`drawn`), the toggle is on and the map's tag lists painted
 /// layers. Otherwise the volumetric layer covers every elevation and the
 /// painted layers draw whole.
-pub fn crossfades(drawn: bool, toggle: bool, painted: &[String]) -> bool {
+pub fn crossfades(drawn: bool, toggle: bool, painted: &[u32]) -> bool {
     drawn && toggle && !painted.is_empty()
 }
 
-/// The band a sky part drawn with the shader tag `name` fades over
-/// ([`band_sines`] of `layer`), or `None` for a part drawn whole: the
-/// layers crossfade ([`crossfades`]) and the item lists the shader as a
-/// painted cloud layer.
-pub fn fade_band(drawn: bool, toggle: bool, painted: &[String], layer: Option<&SkyClouds>, name: &str) -> Option<[f32; 2]> {
+/// The band a sky part drawn with the shader tag `shader` (its datum)
+/// fades over ([`band_sines`] of `layer`), or `None` for a part drawn
+/// whole: the layers crossfade ([`crossfades`]) and the tag lists the
+/// shader as a painted cloud layer.
+pub fn fade_band(drawn: bool, toggle: bool, painted: &[u32], layer: Option<&SkyClouds>, shader: u32) -> Option<[f32; 2]> {
     let layer = layer?;
-    (crossfades(drawn, toggle, painted) && names_painted(painted, name)).then(|| band_sines(layer))
+    (crossfades(drawn, toggle, painted) && lists_painted(painted, shader)).then(|| band_sines(layer))
 }
 
 /// Whether the sky drew a painted cloud layer faded this frame: the sky
@@ -778,7 +755,7 @@ pub fn note_fading(fading: bool) {
 
 /// Whether the sky faded a painted cloud layer this frame: the volumetric
 /// layer's cover then fades in over the band (`1 -` [`painted_share`]).
-/// An item whose painted list names no part of this map's sky leaves the
+/// A tag whose painted list names no part of this map's sky leaves the
 /// cover at every elevation.
 pub fn fading() -> bool {
     FADING.load(Ordering::Relaxed)
@@ -786,9 +763,9 @@ pub fn fading() -> bool {
 
 /// [`fade_band`] for this frame: the last frame's [`drawn`], the toggle,
 /// the map's [`painted`] list and the layer in force ([`get`]).
-pub fn fade_band_now(name: &str) -> Option<[f32; 2]> {
+pub fn fade_band_now(shader: u32) -> Option<[f32; 2]> {
     let layer = get();
-    fade_band(drawn(), crossfade(), &PAINTED.read().unwrap_or_else(|e| e.into_inner()), layer.as_ref(), name)
+    fade_band(drawn(), crossfade(), &PAINTED.read().unwrap_or_else(|e| e.into_inner()), layer.as_ref(), shader)
 }
 
 #[cfg(test)]
@@ -862,38 +839,31 @@ mod tests {
         assert!(set_override("coverage", Some(1.5)).unwrap_err().contains("coverage"));
     }
 
-    /// The painted list is the item's, not the layer's: the layer reads the
-    /// same with or without it, and a list that is not names is refused.
+    /// The YAML document holds the layer only: a painted list is the tag's
+    /// block, not a document field.
     #[test]
-    fn the_painted_list_reads_apart_from_the_layer() {
-        let with = "format: 1\ncoverage: 0.2\npainted_clouds:\n  - scenarios\\skies\\a\\shaders\\a_cloudcover\n";
-        let c = SkyClouds::parse(with).unwrap();
-        assert_eq!(c.coverage, 0.2);
-        assert_eq!(painted_clouds(with).unwrap(), [r"scenarios\skies\a\shaders\a_cloudcover"]);
-        assert_eq!(painted_clouds("format: 1\n").unwrap(), Vec::<String>::new());
-        assert_eq!(painted_clouds("").unwrap(), Vec::<String>::new());
-        assert!(painted_clouds("painted_clouds: 3\n").unwrap_err().contains("painted_clouds"));
-        assert!(SkyClouds::parse("painted_clouds: []\ncoverag: 0.5\n").is_err(), "an unknown field is still refused");
-        assert!(SkyClouds::parse("painted_clouds: []\ncoverage: 1.5\n").unwrap_err().contains("coverage"));
+    fn the_document_has_no_painted_list() {
+        assert!(SkyClouds::parse("painted_clouds: []\ncoverage: 0.5\n").is_err());
     }
 
     /// A painted layer fades over the band only while the volumetric layer
-    /// draws and the toggle is on, matched by its whole tag name in any
-    /// case and with either slash; the painted share runs from whole below
-    /// the band to none above it.
+    /// draws and the toggle is on, matched by its tag index (the datum's
+    /// low half); the painted share runs from whole below the band to none
+    /// above it.
     #[test]
     fn a_painted_layer_fades_only_under_the_volumetric_layer_with_the_toggle_on() {
-        let painted = vec![r"scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover".to_owned()];
-        let cover = r"Scenarios\Skies\multi\halo\coagulation\shaders\COAG_cloudcover";
+        let painted = vec![0xe1a4_0123];
+        let cover = 0xe1a4_0123;
         let layer = SkyClouds::default();
         let band = band_sines(&layer);
-        let at = |drawn, toggle, painted: &[String], name| fade_band(drawn, toggle, painted, Some(&layer), name);
+        let at = |drawn, toggle, painted: &[u32], shader| fade_band(drawn, toggle, painted, Some(&layer), shader);
         assert_eq!(at(true, true, &painted, cover), Some(band));
-        assert_eq!(at(true, true, &painted, "scenarios/skies/multi/halo/coagulation/shaders/coag_cloudcover"), Some(band));
+        assert_eq!(at(true, true, &painted, 0x0000_0123), Some(band), "the tag index decides");
         assert_eq!(at(false, true, &painted, cover), None, "no volumetric layer: the painted one draws whole");
         assert_eq!(at(true, false, &painted, cover), None, "toggle off: both draw whole");
-        assert_eq!(at(true, true, &painted, r"scenarios\skies\multi\halo\coagulation\shaders\coag_stars"), None);
-        assert_eq!(at(true, true, &painted, r"scenarios\skies\multi\halo\coagulation\shaders\coag_cloudcover2"), None, "the whole name");
+        assert_eq!(at(true, true, &painted, 0xe1a4_0124), None, "another shader");
+        assert_eq!(at(true, true, &painted, u32::MAX), None, "no shader");
+        assert_eq!(at(true, true, &[u32::MAX], 0xffff), None, "a null reference lists nothing");
         assert_eq!(at(true, true, &[], cover), None);
         assert_eq!(fade_band(true, true, &painted, None, cover), None, "no layer in force");
         assert!(!crossfades(true, true, &[]), "an item with no painted layers covers every elevation");

@@ -183,22 +183,10 @@ static REGISTRY: [Builder; 32] = [
         check: crate::vr_tuning::check,
     },
     Builder {
-        kind: Kind::SkyClouds,
-        name: "sky-clouds",
-        apply: crate::sky_clouds::apply,
-        check: crate::sky_clouds::check,
-    },
-    Builder {
         kind: Kind::SkyLight,
         name: "sky-light",
         apply: crate::sky_light::apply,
         check: crate::sky_light::check,
-    },
-    Builder {
-        kind: Kind::SkyWorld,
-        name: "sky-world",
-        apply: crate::sky_world::apply,
-        check: crate::sky_world::check,
     },
     Builder {
         kind: Kind::MaterialLook,
@@ -272,9 +260,7 @@ pub fn changes_map(item: &Item) -> bool {
         | Kind::Primitives
         | Kind::VrGrip
         | Kind::VrTuning
-        | Kind::SkyClouds
         | Kind::SkyLight
-        | Kind::SkyWorld
         | Kind::MaterialLook
         | Kind::Sandbox
         | Kind::Card

@@ -1,7 +1,7 @@
 # Day and night under Lighting Dynamic
 
 Status: Built, untested. Tests are written but not yet run; nothing is seen on screen.
-Code: `crates/engine/native-render/src/day_cycle.rs` (the world model, the sun's and moon's paths, the disc fade, the hand-over, the `moon.*` and `night.floor` dials), `sun_live.rs` (`sun.time`, the clock, `light`), `atmosphere.rs` (`SkyTint`, `sky_tint`, `tint`, `glow_lobe`, `sun_ratio`, `sun_at_height`, `cloud_light`, `cloud_sun`, the floor in `sky_shape`), `volumes.wgsl` `fs_sky_tint`, `gpu.rs` (`note_light`, `sun_frame`'s light), `live_bounce.rs` (`plan` takes the light), `frame_graph.rs` (`lit_clouds`, the clouds' twilight sun, the glare's gate), `game-render/src/native_fog_glue.rs` (`fog_of`), the `sky-world` item (`crates/platform/sky-light/src/world.rs`, `workspace/src/sky_world.rs`, `game-render/src/sky_light_package.rs`, `content/sky/*.world.yaml`). Tests: `day_cycle::tests`, `sun_live::tests`, `atmosphere::tests` (`the_night_keeps_its_floor`, `the_sky_tint_follows_the_suns_elevation`, `the_suns_light_reddens_and_dims_to_the_horizon`, `ozone_makes_the_blue_hour`, `the_twilight_band_falls_off`, `a_cloud_base_is_underlit_only_after_the_grounds_sunset`), `frame_graph::tests::the_clouds_keep_the_sun_under_their_base_after_sunset`, `volumes::tests`, `sky_light::world::tests`, `sky_light_package::tests`, `hot_glue/tests.rs`, `studio` `play::sun::tests` and `world_tests`.
+Code: `crates/engine/native-render/src/day_cycle.rs` (the world model, the sun's and moon's paths, the disc fade, the hand-over, the `moon.*` and `night.floor` dials), `sun_live.rs` (`sun.time`, the clock, `light`), `atmosphere.rs` (`SkyTint`, `sky_tint`, `tint`, `glow_lobe`, `sun_ratio`, `sun_at_height`, `cloud_light`, `cloud_sun`, the floor in `sky_shape`), `volumes.wgsl` `fs_sky_tint`, `gpu.rs` (`note_light`, `sun_frame`'s light), `live_bounce.rs` (`plan` takes the light), `frame_graph.rs` (`lit_clouds`, the clouds' twilight sun, the glare's gate), `game-render/src/native_fog_glue.rs` (`fog_of`), the `wrld` tag (`crates/platform/sky-light/src/world.rs`, `world/tag.rs`, `crates/formats/tag-defs-data/defs/wrld.txt`, `game-core/src/sky_tags.rs` with `hot_glue::tag_written`, `game-render/src/sky_tags.rs`, `content/sky/tags/*.wrld.yaml`). Tests: `day_cycle::tests`, `sun_live::tests`, `atmosphere::tests` (`the_night_keeps_its_floor`, `the_sky_tint_follows_the_suns_elevation`, `the_suns_light_reddens_and_dims_to_the_horizon`, `ozone_makes_the_blue_hour`, `the_twilight_band_falls_off`, `a_cloud_base_is_underlit_only_after_the_grounds_sunset`), `frame_graph::tests::the_clouds_keep_the_sun_under_their_base_after_sunset`, `volumes::tests`, `sky_light::world::tests`, `sky_light_package::tests`, `hot_glue/tests.rs`, `studio` `play::sun::tests` and `world_tests`.
 Switch: none. The `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.*` and `night.floor` render params ([dynamic-live-gi.md](dynamic-live-gi.md), "Dials").
 
 A time of day (`sun.time`, clock hours, noon 12) puts the sun where the
@@ -13,16 +13,29 @@ Lighting value, the sky only under Dynamic.
 
 ```text
 sun.time ──> World::sun_at / moon_at ──> light_of: sun (disc fade) or moon (crossfade)
-                 (the map's sky-world)        │
+                 (the map's wrld tag)         │
                                               ├─> cascades, sun block, solve, volumes: the light
 true sun ──> atmosphere: shape (gi sky, floor), SkyTint ──> painted sky, fog, clouds
 ```
 
 ## How it works
 
-**The world.** Each map's `sky-world` item (`content/sky/<name>.world.yaml`,
-`sky_light::world::SkyWorld`, `day_cycle::World`) says what it stands on.
-A map no item takes is a planet whose noon sun is the tag's.
+**The world.** Each map's `wrld` tag (`sky_light::world::SkyWorld`,
+`day_cycle::World`) says what it stands on: its kind, and each value its
+`own_` flag bit sets ([clouds.md](../post/clouds.md), "The cloud tag",
+has the layout). The game takes the map's first `wrld` tag at the map's
+first BSP (`game_core::sky_tags::find`). A map with none is a planet whose
+noon sun is the sky tag's. `content/sky` writes one at `sky\world` from
+`tags/<name>.wrld.yaml` for the maps below.
+
+**Live edits.** An edit of the `wrld` tag on a running game (Studio's
+`edit.set` or `edit.batch` on `wrld:sky\world`) is in force at the next
+frame, with no restart and no map reload: the write's `TagWrite` reaches
+`hot_glue::tag_written`, `sky_tags::written` reads the root again and
+`day_cycle::set_world` takes it. The kind, the latitude, the tilt, the day,
+the day length, the axis and the ring's width all go this way. A root
+that fails `SkyWorld::check` leaves the last good world in force and
+`render.clouds` names the problem under `problems`.
 
 | Kind | Path | Defaults | Maps |
 |---|---|---|---|
@@ -118,7 +131,9 @@ or `sun.pitch` stops the time; setting a time drops the angles.
 | `render.sun` `time`, `speed`, `real`, `moon`, `night` | [agent-api-render-passes.md](../../../extensions/agent/agent-api-render-passes.md#the-live-sun) |
 | `render.param` `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.on`, `moon.strength`, `moon.colour`, `moon.offset`, `night.floor` | [dynamic-live-gi.md](dynamic-live-gi.md), "Dials" |
 | Studio's Sun strip, Time | [game-view.md](../../../apps/studio/game-view.md), "Sun"; [light-lens.md](../../../apps/studio/light-lens.md) |
-| The `sky-world` item | `content/sky/package.toml`; `kind: planet | ring | fixed`, `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_shadow`, `ring_width` (`sky_light::world::SkyWorld`) |
+| The `wrld` tag | `kind` (`planet`, `ring`, `fixed`), `flags` (`ring_shadow`, `own_<field>`), `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_width` (`sky_light::world::SkyWorld`; layout in [clouds.md](../post/clouds.md), "The cloud tag"); sources `content/sky/tags/*.wrld.yaml` |
+| `render.clouds` `world` | the `wrld` tag in force (`tag`, `in_force`) ([agent-api-render.md](../../../extensions/agent/agent-api-render.md#renderclouds)) |
+| `edit.set`, `edit.batch` on `wrld:sky\world` | a live edit of the world, in force at the next frame |
 
 ## Rules and limits
 

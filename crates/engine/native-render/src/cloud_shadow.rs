@@ -16,7 +16,7 @@
 //! the map's plane (the layer's base): `exp(-strength * depth)`. The block
 //! a reader binds has strength 0, fully lit, unless the map was drawn in
 //! the last [`FRESH_FRAMES`] frames under Dynamic's live light: Clouds
-//! Off, no `sky-clouds` item, Retail and Evolved all read no shadow.
+//! Off, no cloud layer (no `clds` tag), Retail and Evolved all read no shadow.
 
 use std::sync::{Arc, Mutex};
 

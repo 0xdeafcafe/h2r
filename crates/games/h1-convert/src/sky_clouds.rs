@@ -38,7 +38,7 @@ pub const CLEARANCE: f32 = 250.0;
 /// The share of the tile's colour that lights a cloud's top (**Design**:
 /// Halo 2's multiplayer item's ambient is about 0.6 of white).
 pub const AMBIENT_SHARE: f32 = 0.75;
-/// The altitude Halo 2's multiplayer item (`content/sky/multiplayer.clouds.yaml`)
+/// The altitude Halo 2's multiplayer layer (`content/sky/tags/multiplayer.clds.yaml`)
 /// is tuned at: lengths scale from it.
 pub const REFERENCE_ALTITUDE: f32 = 600.0;
 

@@ -1,0 +1,57 @@
+# Delta Halo (docs/engine/native-render/post/clouds.md, "Levels"): a
+# late-day sky that sits in the retail sky rather than over it: mostly
+# open, a few broad stratocumulus banks kilometres across with heaped
+# tops, crisp bodies whose rims and bases fray into wisps torn downwind,
+# thin parts see-through, soft grey-blue undersides a little darker than
+# the tops, lit from one side by a low sun on the painted dusk glow's
+# side, a thin sheet of cirrus streaks high above, and the far layer
+# breaking up and thinning into the painted haze and mountains, which
+# stay in view. The sky's light, the bounce, the haze's colour and the
+# brightness cap come from the map's sky cube; the sun is this item's
+# (the Dynamic lighting's when it runs); `ambient` holds where the cube
+# is not drawn.
+# The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): every field by its definition name, a field left out at its
+# default.
+fields:
+  coverage: 0.4
+  deck: 0.25
+  altitude: 700.0
+  thickness: 1100.0
+  density: 0.06
+  wind: [4.0, -2.4]
+  detail: 1.0
+  cloud_type: 0.75
+  style: 0.35
+  stretch: 2.0
+  curl: 0.8
+  flags: [full_res]
+  shape_size: 3000.0
+  detail_size: 450.0
+  weather_size: 32000.0
+  sun_tint: [1.0, 0.70, 0.55]
+  sun_strength: 0.8
+  ambient: [0.07, 0.07, 0.11]
+  ambient_bottom: 0.7
+  # The painted dusk glow's heading, estimated from the in-game frames
+  # (2026-12-06-j29 sky-y4.71: the warm band just left of a 270 degree
+  # view); `render.clouds`'s `sky.cube.lobe.azimuth_deg` reads it from the
+  # sky cube.
+  sun_azimuth_deg: 285.0
+  sun_elevation_deg: 12.0
+  max_distance: 24000.0
+  horizon_fade_deg: 10.0
+  shafts: 1.0
+  edge: 1.0
+  edge_size: 0.35
+  streak: 3.0
+  thin: 0.6
+  powder: 0.25
+  multi: 0.75
+  bounce: 0.35
+  silver: 0.5
+  sky_strength: 3.5
+  cirrus: 0.45
+  cirrus_altitude: 4000.0
+  cirrus_size: 12000.0
+  cirrus_stretch: 6.0

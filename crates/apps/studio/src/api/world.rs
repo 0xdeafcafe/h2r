@@ -94,7 +94,7 @@ const CLOUDS_SET: MethodDef = def(
 
 const CLOUDS_SAVE: MethodDef = def(
     m::CLOUDS_SAVE,
-    "Save to map (docs/apps/studio/light-lens.md): the cloud fields set this session, at their values in force on the paired game (`render.clouds`), written into the map's `sky-clouds` item of `content/sky` (the package the game read, else the checkout's). The map's item is the last whose `maps` take it: one naming this map alone has its file edited in place, only the set fields' lines changing (comments and `painted_clouds` kept); a map sharing an item, or with none, gets a file of its own copied from the one in force and an item naming it alone added last to `package.toml`, so the other maps keep theirs. Without `write` it answers the plan: the files with their text before and after, and a line per field. With `write: true` it writes the plan, refused when a file changed since. REFUSED with no game paired, before the game's layer has every set in it, with no field set, or with no package",
+    "Save the cloud layer to the map: always REFUSED, naming why. The layer is the map's `clds` tag (`sky\\clouds`; docs/engine/native-render/post/clouds.md, \"The cloud tag\"), which a tag edit saves (`edit.set`/`edit.batch`, the Clouds panel), not a `content/sky` item",
     r#"{"write?":"boolean"}"#,
     r#"{"written":"boolean","map":"string","file":"string","new_item":"boolean","changes":"[string]","files":"[{path,new,before,after}]"}"#,
     r#"{"write":true}"#,

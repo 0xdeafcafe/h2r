@@ -1,0 +1,18 @@
+# wrld: a map's world, what the day cycle moves the sun by under Lighting
+# Dynamic. Our own group (no retail tag has it): `sky_light::world::SkyWorld`
+# (crates/platform/sky-light/src/world.rs `tag`, checked by
+# `the_definition_is_the_layout`); the spec is
+# docs/engine/native-render/post/clouds.md, "The cloud tag", and
+# docs/engine/native-render/lighting/day-night.md, "How it works". A value
+# counts only with its `own_` bit set; without it the kind's default or the
+# sky tag's sun gives it. Angles are degrees as stored (not radians).
+# applies=frame: the game rereads the tag when an edit writes it (game_core::sky_tags).
+group wrld 0x20 align 4 title="World" applies=frame
+  0x0 enum32 kind values=planet|ring|fixed doc="What the map stands on: a planet (the solar position), a Halo ring (its spin) or fixed (the sky tag's sun at every hour)." -- D
+  0x4 flags32 flags bits=ring_shadow|own_latitude|own_tilt|own_day|own_day_length|own_axis|own_ring_width doc="ring_shadow: the ring's far side eclipses the sun. own_<field>: the field below is the world's; clear, the kind's default or the sky tag's sun." -- D
+  0x8 f32 latitude default=0 doc="Planet: degrees north, -90 to 90 (with own_latitude; else the latitude whose noon sun is the sky tag's)." -- D degrees as stored
+  0xc f32 tilt default=23.44 doc="Planet: the axial tilt, 0 to 90. Ring: the star's angle off the spin plane, -90 to 90 (with own_tilt; else Earth's, or 90 less the sky tag's pitch)." -- D degrees as stored
+  0x10 f32 day default=79 doc="Planet: the day of the year from 1 January, 0 to 366 (with own_day; else the spring equinox, 79)." -- D
+  0x14 f32 day_length_hours default=24 doc="One day, real hours, 0.01 to 10000 (with own_day_length; else a planet's 24, a ring's 1.25)." -- D
+  0x18 f32 axis default=0 doc="The yaw of a planet's north or a ring's spin axis, degrees, -360 to 360 (with own_axis; else from the sky tag's sun)." -- D degrees as stored
+  0x1c f32 ring_width default=0.064 doc="Ring: its width over its radius, 0 to 1 (with own_ring_width; else Installation 04's, 0.064)." -- D

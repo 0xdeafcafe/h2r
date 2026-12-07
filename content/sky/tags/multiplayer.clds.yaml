@@ -1,0 +1,128 @@
+# A map's volumetric cloud layer (docs/engine/native-render/post/clouds.md,
+# "The cloud tag"). Lengths are world units (z up, about 3 m each).
+# Leave a field out to keep its default; a live edit of the tag shows at
+# the next frame, and `render.param` (`clouds.<field>`) sets one over it.
+#
+# Coagulation and Beaver Creek share one sky model; its painted cloud layer
+# (`coag_cloudcover`, a `two_alpha_clouds` shader) is a 256 by 256 mask
+# spread once over the dome, about a quarter of the sky (mean alpha 0.25,
+# 42% of its texels over a quarter): soft, flat, low-contrast fields of
+# cloud (luma spread 0.13), white shaded blue-grey, with a near-white
+# cloud tile eight times over it, drifting. This layer is that veil made
+# volumetric (docs/engine/native-render/notes/
+# 2026-12-07-halo-style-volumetric-clouds.md, "Veil field"): a high, thin,
+# soft-edged altostratus deck, lit flat by the sky and graded to the
+# mask's own tones. `painted_clouds` lists the shader on Coagulation and
+# Beaver Creek, whose sky has it (`edits/coagulation.yaml`): it keeps the
+# sky below the blend band and the volume takes over above it (clouds.md,
+# "The painted clouds").
+# The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): every field by its definition name, a field left out at its
+# default.
+fields:
+  # How much of the sky is cloud (0 clear, 1 overcast), where the layer's base
+  # is, how deep it is, and how opaque its fullest column is (the march's
+  # density follows; `density` holds where `opacity` is 0): the painted
+  # mask's share of the sky, a base far above the canyon rims, a slab 1600
+  # units deep for tall banks, a veil the sky shows through. The painted
+  # shape below sets the shape and opacity where the painted layer draws;
+  # these hold for the procedural weather.
+  coverage: 0.35
+  deck: 1.0
+  altitude: 2600.0
+  thickness: 2240.0
+  opacity: 0.5
+
+  # Drift across the weather map (world units a second, x and y), how much the
+  # detail noise erodes the edges, the cloud type (0 stratus, 0.5 cumulus,
+  # 1 cumulonimbus) and the style (0 cumulus billows, 1 wisps), drawn out
+  # along the wind and curled. A soft veil marches at half size (`full_res`
+  # off).
+  wind: [3.5, 1.1]
+  detail: 0.6
+  cloud_type: 0.2
+  style: 0.6
+  stretch: 2.0
+  curl: 0.4
+
+  # The world units one tile of each noise spans: broad fields, not objects.
+  shape_size: 6000.0
+  detail_size: 800.0
+  weather_size: 20000.0
+
+  # The light, flattened as the painting's: a weak sun and a strong sky (the
+  # map's sky cube; `ambient` holds where it is not drawn), bellies about
+  # two thirds of their tops' light, so a tall bank's underside is shaded
+  # under its lit top. The sun is this tint, strength, azimuth and elevation
+  # (degrees) unless the Dynamic lighting's sun runs; `render.clouds` reports
+  # the sky cube's brightest patch (`sky.cube.lobe`) to aim it by.
+  sun_tint: [1.0, 0.96, 0.9]
+  sun_strength: 0.4
+  ambient: [0.45, 0.5, 0.6]
+  ambient_bottom: 0.65
+  sun_azimuth_deg: 40.0
+  sun_elevation_deg: 45.0
+
+  # How far the march goes (the coverage ends from 35% to 80% of it), the
+  # elevation below which the layer fades into the sky at the horizon
+  # (degrees; the painted fog band stays), the stored depth that counts as
+  # sky, and the strength of the sun's shafts through the gaps.
+  max_distance: 24000.0
+  horizon_fade_deg: 8.0
+  sky_depth: 0.999
+  shafts: 0.3
+
+  # The rims: a soft shell over the whole cloud (`softness`), little edge
+  # fraying, the detail drawn out `streak` times along the wind, thin cloud
+  # see-through.
+  softness: 0.9
+  edge: 0.2
+  edge_size: 0.35
+  streak: 2.0
+  thin: 0.6
+
+  # The scattering: no powder (a painting has no dark crevices), each
+  # multiple-scattering octave near the last's (flat shading), the bounce
+  # at the base, a small silver lining, the sky cube's light, times.
+  powder: 0.0
+  multi: 0.9
+  bounce: 0.4
+  silver: 0.2
+  sky_strength: 4.0
+
+  # The grade: the light's luma squeezed towards the middle tone, then
+  # blended to the painted tones by how lit each part is; the sky's glow
+  # warms the sun side, the sky opposite cools the far side. The tones are
+  # the mask's darkest, middle and brightest thirds (the note's table).
+  contrast: 0.4
+  paint: 0.8
+  side: 0.5
+  shadow_tone: [0.59, 0.62, 0.64]
+  mid_tone: [0.76, 0.79, 0.81]
+  lit_tone: [0.88, 0.90, 0.91]
+
+  # The crossfade, degrees of elevation: the painted layer alone below the
+  # first, the volume alone above the second.
+  blend_low_deg: 15.0
+  blend_high_deg: 30.0
+
+  # No cirrus: the painted veil has none.
+  cirrus: 0.0
+
+  # The shape from the painted layer (clouds.md, "The painted shape"): the
+  # sky's own painted cloud layers (the ones `painted_clouds` lists), at full
+  # resolution with their scrolling tile, stood up as columns through the
+  # slab: most of the cloud about 65% see-through (`paint_mean` 0.35), the
+  # brightest twentieth of the painted cloud opaque and the faintest tenth
+  # clear whatever the painting's own histogram (`paint_spread`; the shares
+  # `paint_opaque_share` and `paint_clear_share` by default), carved by the
+  # painting's own fine texture (`paint_detail`), a dense bank rising the
+  # whole slab and a thin one lower by the blurred painting (`paint_height`),
+  # its opacity held at every elevation (`paint_slant` 1 by default). The procedural weather above stays for a sky
+  # whose painted layers draw nothing (the crossfade off).
+  paint_shape: 1.0
+  paint_mean: 0.35
+  paint_spread: 1.0
+  paint_gain: 1.0
+  paint_detail: 0.5
+  paint_height: 0.45

@@ -1,8 +1,10 @@
 //! The Light lens's dials (docs/apps/studio/light-lens.md; benches.md, G5): the
 //! paired game's `render.param` parameters grouped as the lens draws them,
 //! each with its control and range, and **Save to map**, which writes the
-//! tuned cloud layer into the map's `sky-clouds` item and the tuned sky
-//! light and atmosphere into its `sky-light` item, both of `content/sky`.
+//! tuned sky light and atmosphere into the map's `sky-light` item of
+//! `content/sky`. The cloud layer is the map's `clds` tag
+//! (docs/engine/native-render/post/clouds.md, "The cloud tag"), saved as a
+//! tag edit from the Clouds panel, not by this save ([`CLOUDS_IN_TAG`]).
 //!
 //! The rows are the game's own: [`dials`] lists every parameter of the
 //! game's last `render.param` list and no others. The game gives a name, a
@@ -338,25 +340,16 @@ pub fn json(e: &Engine, paired: bool, offered: bool) -> Value {
     })
 }
 
-/// Why the cloud layer's **Save to map** cannot run now, or `None` when it
-/// can (`clouds.save`).
-pub fn clouds_off(e: &Engine) -> Option<String> {
-    let Some(layer) = e.cloud_layer.as_ref() else {
-        return Some("Waiting for the game's cloud layer".into());
-    };
-    if layer["map"].as_str().is_none() {
-        return Some("The game has no map loaded".into());
-    }
-    if layer["in_force"].is_null() {
-        return Some("This map has no cloud layer to save".into());
-    }
-    if !e.layer_fresh() {
-        return Some("Waiting for the game to apply the last change".into());
-    }
-    if layer["overrides"].as_object().is_none_or(|o| o.is_empty()) {
-        return Some("No cloud dial is set: nothing to save".into());
-    }
-    None
+/// Why the lens does not save the cloud layer: it is the map's `clds` tag
+/// (`sky\clouds`), which a tag edit saves (the Clouds panel), not a
+/// `content/sky` item.
+pub const CLOUDS_IN_TAG: &str =
+    "The cloud layer is the map's clds tag (sky\\clouds): save it as a tag edit from the Clouds panel";
+
+/// Why the cloud layer's **Save to map** cannot run (`clouds.save`): it
+/// never can, the layer being a tag ([`CLOUDS_IN_TAG`]).
+pub fn clouds_off(_e: &Engine) -> Option<String> {
+    Some(CLOUDS_IN_TAG.into())
 }
 
 /// Why the sky light's **Save to map** cannot run now, or `None` when it can
@@ -380,22 +373,10 @@ pub fn light_off(e: &Engine) -> Option<String> {
     None
 }
 
-/// Why the lens's **Save to map** cannot run now, or `None` when it can:
-/// the cloud layer and the sky light each save what is set in them, so it
-/// is off only when neither has anything to write.
+/// Why the lens's **Save to map** cannot run now, or `None` when it can: it
+/// saves the sky light ([`light_off`]).
 pub fn save_off(e: &Engine) -> Option<String> {
-    let (clouds, light) = (clouds_off(e), light_off(e));
-    let (Some(c), Some(l)) = (clouds, light) else {
-        return None;
-    };
-    let waits = |s: &str| s.starts_with("Waiting") || s.starts_with("The game has no map");
-    Some(if waits(&c) {
-        c
-    } else if waits(&l) {
-        l
-    } else {
-        "No dial is set: nothing to save".into()
-    })
+    light_off(e)
 }
 
 /// The `content/sky` package above the working directory, when Studio runs
@@ -444,14 +425,14 @@ impl SavePlan {
 }
 
 /// The map's bare name: `ascension` for `maps/Ascension.map` (as
-/// `game::sky_clouds_package` reads names).
+/// `game::sky_light_package` reads names).
 fn bare(map: &str) -> String {
     let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
     file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
 }
 
 /// Whether an item's `maps` take `map` (a bare name), as the game's loader
-/// reads them (`sky_clouds_package::takes`).
+/// reads them (`sky_light_package::takes`).
 fn takes(maps: &content::package::Maps, map: &str) -> bool {
     use content::package::{MapScope, Maps};
     let scope = match map {
@@ -546,14 +527,6 @@ struct Spec {
     key_of: fn(&str) -> Option<String>,
 }
 
-const CLOUDS: Spec = Spec {
-    kind: content::package::Kind::SkyClouds,
-    word: "sky-clouds",
-    suffix: "clouds",
-    noun: "cloud layer",
-    key_of: |field| Some(field.split('.').next().unwrap_or(field).to_owned()),
-};
-
 const LIGHT: Spec = Spec {
     kind: content::package::Kind::SkyLight,
     word: "sky-light",
@@ -590,59 +563,36 @@ fn free_name(dir: &Path, map: &str, suffix: &str) -> String {
     (2..).map(|n| format!("{map}-{n}.{suffix}.yaml")).find(|f| !dir.join(f).exists()).unwrap_or(first)
 }
 
-/// The save of the game's tuned cloud layer (`layer`, a `render.clouds`
-/// answer) into the package in `layer.package`, else `fallback`.
-///
-/// The map's item is the last `sky-clouds` item whose `maps` take it. When
-/// that item names this map alone, its file is edited; otherwise (it
-/// covers other maps too, or no item takes the map) a file of the map's
-/// own is made from the one in force and an item naming the map alone is
-/// added after the others, so it wins and the other maps keep theirs. Only
-/// the fields set this session (`layer.overrides`) change, each to its
-/// value in force.
-pub fn plan_save(layer: &Value, fallback: Option<&Path>) -> Result<SavePlan, String> {
-    plan_item(&CLOUDS, layer, fallback, None)
+/// The cloud layer's save, refused: the layer is the map's `clds` tag
+/// ([`CLOUDS_IN_TAG`]).
+pub fn plan_save(_layer: &Value, _fallback: Option<&Path>) -> Result<SavePlan, String> {
+    Err(CLOUDS_IN_TAG.into())
 }
 
-/// The same save for the map's `sky-light` item: `layer` is a
+/// The save of the map's tuned `sky-light` item: `layer` is a
 /// `render.clouds` answer, whose `sky_light` is the item in force, its
-/// file and the dials set (`sky_light_package::state`). A map no item
-/// takes gets an item of its own made from the defaults in force.
+/// file and the dials set (`sky_light_package::state`).
+///
+/// The map's item is the last `sky-light` item whose `maps` take it. When
+/// that item names this map alone, its file is edited; otherwise (it
+/// covers other maps too, or no item takes the map) a file of the map's
+/// own is made from the one in force (the defaults in force when no item
+/// takes it) and an item naming the map alone is added after the others,
+/// so it wins and the other maps keep theirs. Only the dials set this
+/// session change, each to its value in force.
 pub fn plan_save_light(layer: &Value, fallback: Option<&Path>) -> Result<SavePlan, String> {
     plan_item(&LIGHT, &layer["sky_light"], fallback, None)
 }
 
-/// The lens's save: the cloud layer's and the sky light's, whichever has a
-/// dial set, as one plan. Both items of a map that shares them are added to
-/// one manifest, so its entry holds both.
+/// The lens's save: the sky light's, when a dial of it is set.
 pub fn plan_save_all(layer: &Value, fallback: Option<&Path>) -> Result<SavePlan, String> {
-    let mut plan: Option<SavePlan> = None;
-    let mut manifest: Option<String> = None;
-    for (spec, state) in [(&CLOUDS, layer), (&LIGHT, &layer["sky_light"])] {
-        if !pending(spec, state) {
-            continue;
-        }
-        let next = plan_item(spec, state, fallback, manifest.as_deref())?;
-        manifest = next.files.iter().find(|f| f.path.file_name().is_some_and(|n| n == MANIFEST_FILE)).map(|f| f.after.clone());
-        plan = Some(match plan {
-            None => next,
-            Some(mut first) => {
-                first.changes.extend(next.changes);
-                first.new_item |= next.new_item;
-                for f in next.files {
-                    match first.files.iter_mut().find(|g| g.path == f.path) {
-                        Some(g) => g.after = f.after,
-                        None => first.files.push(f),
-                    }
-                }
-                first
-            }
-        });
+    if !pending(&LIGHT, &layer["sky_light"]) {
+        return Err("no dial is set: nothing to save".into());
     }
-    plan.ok_or_else(|| "no dial is set: nothing to save".into())
+    plan_item(&LIGHT, &layer["sky_light"], fallback, None)
 }
 
-/// [`plan_save`] for any item kind. `manifest` is the manifest text an
+/// [`plan_save_light`] for any item kind. `manifest` is the manifest text an
 /// earlier plan of the same save left (the plan adds its item to it).
 fn plan_item(spec: &Spec, state: &Value, fallback: Option<&Path>, manifest: Option<&str>) -> Result<SavePlan, String> {
     use content::package::{Manifest, Maps};
@@ -875,26 +825,19 @@ mod tests {
         }
     }
 
-    /// A package like `content/sky`: a shared deck for two maps, then a
-    /// file of Headlong's own.
+    /// A package like `content/sky`: a shared sky light for two maps, then
+    /// a file of Headlong's own.
     fn sky(tag: &str) -> Dir {
         let d = std::env::temp_dir().join(format!("h2e-look-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         std::fs::write(
             d.join("package.toml"),
-            "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n# shared\n[[item]]\nkind = \"sky-clouds\"\nsource = \"multiplayer.clouds.yaml\"\nmaps = [\"ascension\", \"headlong\"]\n\n[[item]]\nkind = \"sky-clouds\"\nsource = \"headlong.clouds.yaml\"\nmaps = [\"headlong\"]\n\n[[item]]\nkind = \"sky-light\"\nsource = \"multiplayer.light.yaml\"\nmaps = [\"ascension\", \"headlong\"]\n\n[[item]]\nkind = \"sky-light\"\nsource = \"headlong.light.yaml\"\nmaps = [\"headlong\"]\n",
+            "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n# shared\n[[item]]\nkind = \"sky-light\"\nsource = \"multiplayer.light.yaml\"\nmaps = [\"ascension\", \"headlong\"]\n\n[[item]]\nkind = \"sky-light\"\nsource = \"headlong.light.yaml\"\nmaps = [\"headlong\"]\n",
         )
         .unwrap();
         std::fs::write(d.join("multiplayer.light.yaml"), "# the air\nformat: 1\nrayleigh: 1.0\n").unwrap();
         std::fs::write(d.join("headlong.light.yaml"), "# Headlong air\nformat: 1\nmie: 1.0 # thick\n").unwrap();
-        std::fs::write(d.join("multiplayer.clouds.yaml"), "# the deck\nformat: 1\ncoverage: 0.2\naltitude: 3000.0\n")
-            .unwrap();
-        std::fs::write(
-            d.join("headlong.clouds.yaml"),
-            "# Headlong\nformat: 1\npainted_clouds:\n  - a\\b\ncoverage: 0.3 # sparse\nwind: [3.0, 1.0]\n",
-        )
-        .unwrap();
         Dir(d)
     }
 
@@ -909,57 +852,12 @@ mod tests {
         })
     }
 
-    /// A map with its own item: that file, only the set fields, its
-    /// comments and painted clouds kept; the manifest untouched.
+    /// The cloud layer is a tag: its save is refused, pointing at the tag.
     #[test]
-    fn save_edits_the_maps_own_item() {
-        let d = sky("own");
-        let plan = plan_save(&layer(&d.0, "headlong"), None).unwrap();
-        assert_eq!((plan.map.as_str(), plan.new_item, plan.files.len()), ("headlong", false, 1));
-        assert_eq!(plan.file, d.0.join("headlong.clouds.yaml"));
-        assert_eq!(plan.changes, ["coverage: 0.3 -> 0.45", "wind: [3.0, 1.0] -> [5.0, 1.0]"]);
-        write(&plan).unwrap();
-        let text = std::fs::read_to_string(d.0.join("headlong.clouds.yaml")).unwrap();
-        assert_eq!(
-            text,
-            "# Headlong\nformat: 1\npainted_clouds:\n  - a\\b\ncoverage: 0.45 # sparse\nwind: [5.0, 1.0]\n"
-        );
-        assert!(write(&plan).is_err(), "a second write of the same plan finds the file changed");
-    }
-
-    /// A map that shares its item gets one of its own, last in the
-    /// manifest, so the other maps keep the shared one.
-    #[test]
-    fn save_gives_a_map_sharing_an_item_its_own() {
-        let d = sky("shared");
-        let plan = plan_save(&layer(&d.0, "maps/Ascension.map"), None).unwrap();
-        assert_eq!((plan.map.as_str(), plan.new_item), ("ascension", true));
-        assert_eq!(plan.file, d.0.join("ascension.clouds.yaml"));
-        write(&plan).unwrap();
-        let own = std::fs::read_to_string(d.0.join("ascension.clouds.yaml")).unwrap();
-        assert!(own.contains("# the deck\nformat: 1\ncoverage: 0.45\naltitude: 3000.0\nwind: [5.0, 1.0]\n"), "{own}");
-        let shared = std::fs::read_to_string(d.0.join("multiplayer.clouds.yaml")).unwrap();
-        assert!(shared.contains("coverage: 0.2"), "the shared item is untouched");
-        let m =
-            content::package::Manifest::from_toml(&std::fs::read_to_string(d.0.join("package.toml")).unwrap()).unwrap();
-        let last = m.items.last().unwrap();
-        assert_eq!(last.source.as_deref(), Some("ascension.clouds.yaml"));
-        assert!(takes(&last.maps, "ascension") && !takes(&last.maps, "headlong"));
-        // Saved again, the map's own item is the one edited.
-        let again = plan_save(&layer(&d.0, "ascension"), None).unwrap();
-        assert!(!again.new_item && again.changes.is_empty(), "{:?}", again.changes);
-    }
-
-    #[test]
-    fn save_refuses_with_nothing_set_or_no_package() {
-        let d = sky("refuse");
-        let mut l = layer(&d.0, "headlong");
-        l["overrides"] = json!({});
-        assert!(plan_save(&l, None).unwrap_err().contains("nothing to save"));
-        let mut l = layer(&d.0, "headlong");
-        l["package"] = json!("/nowhere");
-        assert!(plan_save(&l, None).unwrap_err().contains("content/sky"));
-        assert!(plan_save(&l, Some(&d.0)).is_ok(), "the checkout's package stands in");
+    fn the_cloud_save_points_at_the_tag() {
+        let d = sky("clouds");
+        let err = plan_save(&layer(&d.0, "headlong"), None).unwrap_err();
+        assert!(err.contains("clds") && err.contains("Clouds panel"), "{err}");
     }
 
     /// A game's `render.clouds` answer with its `sky_light` on `map`, the
@@ -1051,37 +949,22 @@ mod tests {
         assert!(plan_save_light(&l, None).unwrap_err().contains("nothing to save"), "a cloud dial is not the sky light's");
     }
 
-    /// The lens's save writes both items; two new items of one map are
-    /// both added to the one manifest.
+    /// The lens's save writes the sky light only: a cloud dial set is the
+    /// tag's, not the package's.
     #[test]
-    fn save_all_writes_the_clouds_and_the_sky_light_together() {
+    fn save_all_writes_the_sky_light_alone() {
         let d = sky("all");
         let plan = plan_save_all(&both(&d.0, "ascension"), None).unwrap();
         assert!(plan.new_item);
         let paths: Vec<&Path> = plan.files.iter().map(|f| f.path.as_path()).collect();
         assert_eq!(
             paths,
-            [d.0.join("ascension.clouds.yaml"), d.0.join("package.toml"), d.0.join("ascension.light.yaml")]
-                .iter()
-                .map(PathBuf::as_path)
-                .collect::<Vec<_>>()
+            [d.0.join("ascension.light.yaml"), d.0.join("package.toml")].iter().map(PathBuf::as_path).collect::<Vec<_>>()
         );
-        assert!(plan.changes.iter().any(|c| c == "coverage: 0.2 -> 0.45"), "{:?}", plan.changes);
+        assert!(plan.changes.iter().all(|c| !c.starts_with("coverage")), "{:?}", plan.changes);
         assert!(plan.changes.iter().any(|c| c.starts_with("mie")), "{:?}", plan.changes);
-        write(&plan).unwrap();
-        let m = content::package::Manifest::from_toml(&std::fs::read_to_string(d.0.join("package.toml")).unwrap()).unwrap();
-        let tail: Vec<(content::package::Kind, &str)> =
-            m.items.iter().rev().take(2).map(|i| (i.kind, i.source.as_deref().unwrap())).collect();
-        assert_eq!(
-            tail,
-            [(content::package::Kind::SkyLight, "ascension.light.yaml"), (content::package::Kind::SkyClouds, "ascension.clouds.yaml")]
-        );
-        // Only the sky light set: the clouds' file is not written.
-        let d = sky("all-light");
         let mut l = both(&d.0, "ascension");
-        l["overrides"] = json!({});
-        let plan = plan_save_all(&l, None).unwrap();
-        assert!(plan.files.iter().all(|f| !f.path.to_string_lossy().contains("clouds")), "{:?}", plan.files);
-        assert_eq!(plan_save_all(&json!({"map": "x", "in_force": {}, "overrides": {}}), None).unwrap_err(), "no dial is set: nothing to save");
+        l["sky_light"]["overrides"] = json!({});
+        assert_eq!(plan_save_all(&l, None).unwrap_err(), "no dial is set: nothing to save");
     }
 }

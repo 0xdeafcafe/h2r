@@ -114,6 +114,8 @@ tag-defs-data.workspace = true
 game-core = { path = "../game-core", default-features = false, features = ["testing"] }
 # The Halo 1 AI slot names the cinematics test reads.
 h1-tags.workspace = true
+# The content/sky package's edits files (sky_tags tests).
+serde_yaml_ng.workspace = true
 
 [lints]
 workspace = true
