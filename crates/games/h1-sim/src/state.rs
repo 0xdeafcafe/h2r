@@ -158,6 +158,139 @@ pub struct BipedState {
     /// `+0x46c`: the surface normal the limp and climbing orientations
     /// turn up toward.
     pub normal: [f32; 3],
+    /// The words the after stage and the seat branch keep from tick to
+    /// tick, which the routines read on [`crate::biped::Frame`]
+    /// ([`Kept::load`], [`Kept::keep`]).
+    pub kept: Kept,
+}
+
+/// The biped words `0x4c980`'s later stages keep between ticks
+/// (`crate::biped::after`, `crate::biped::seated`), saved with the state.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Kept {
+    /// `+0x428`, `+0x429`: an action's ticks and its length (`0x4b410`).
+    pub action_ticks: [u8; 2],
+    /// `+0x450`: the tick of the last actor probe, -1 none.
+    pub probe_time: u32,
+    /// `+0x45b`: the settle counter of `0x4b000`.
+    pub settle_ticks: u8,
+    /// `+0x45d`, `+0x45e`: the melee timer and its strike tick.
+    pub melee: [u8; 2],
+    /// `+0x47c`, `+0x47d`: the ragdoll pass's count and its end.
+    pub ragdoll: [u8; 2],
+    /// `+0x42b`, `+0x42c`: the ticks the last riding unit is kept for, and
+    /// that unit (-1 none) (`0x4c4b0`).
+    pub ride_ticks: i8,
+    pub ride_unit: u32,
+    /// `+0x434`: the ground object the writeback clears (-1).
+    pub ground_object: u32,
+    /// `+0x438`: the position the last move left.
+    pub last_position: [f32; 3],
+    /// `+0x478`: the ground plane's distance (`+0x46c` its normal).
+    pub ground_d: f32,
+    /// `+0x44c`: the object the biped rides, -1 none.
+    pub riding: u32,
+    /// `+0x454`, `+0x458`: the object last stood on and the bump counter
+    /// of `0x4b720`.
+    pub bump_object: u32,
+    pub bump_ticks: i8,
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Kept {
+            action_ticks: [0; 2],
+            probe_time: u32::MAX,
+            settle_ticks: 0,
+            melee: [0; 2],
+            ragdoll: [0; 2],
+            ride_ticks: 0,
+            ride_unit: u32::MAX,
+            ground_object: u32::MAX,
+            last_position: [0.0; 3],
+            ground_d: 0.0,
+            riding: u32::MAX,
+            bump_object: u32::MAX,
+            bump_ticks: 0,
+        }
+    }
+}
+
+impl Kept {
+    /// The kept words into the routines' frame.
+    pub fn load(&self, f: &mut crate::biped::Frame) {
+        f.action_ticks = self.action_ticks;
+        f.probe_time = self.probe_time;
+        f.settle_ticks = self.settle_ticks;
+        f.melee = self.melee;
+        f.ragdoll = self.ragdoll;
+        f.ride_ticks = self.ride_ticks;
+        f.ride_unit = self.ride_unit;
+        f.ground_object = self.ground_object;
+        f.last_position = self.last_position;
+        f.ground_d = self.ground_d;
+        f.riding = self.riding;
+        f.bump_object = self.bump_object;
+        f.bump_ticks = self.bump_ticks;
+    }
+
+    /// The words the routines left in `f`.
+    pub fn keep(f: &crate::biped::Frame) -> Kept {
+        Kept {
+            action_ticks: f.action_ticks,
+            probe_time: f.probe_time,
+            settle_ticks: f.settle_ticks,
+            melee: f.melee,
+            ragdoll: f.ragdoll,
+            ride_ticks: f.ride_ticks,
+            ride_unit: f.ride_unit,
+            ground_object: f.ground_object,
+            last_position: f.last_position,
+            ground_d: f.ground_d,
+            riding: f.riding,
+            bump_object: f.bump_object,
+            bump_ticks: f.bump_ticks,
+        }
+    }
+
+    fn write(&self, w: &mut Writer) {
+        w.u8(self.action_ticks[0]);
+        w.u8(self.action_ticks[1]);
+        w.u32(self.probe_time);
+        w.u8(self.settle_ticks);
+        w.u8(self.melee[0]);
+        w.u8(self.melee[1]);
+        w.u8(self.ragdoll[0]);
+        w.u8(self.ragdoll[1]);
+        w.u8(self.ride_ticks as u8);
+        w.u32(self.ride_unit);
+        w.u32(self.ground_object);
+        for v in self.last_position {
+            w.u32(v.to_bits());
+        }
+        w.u32(self.ground_d.to_bits());
+        w.u32(self.riding);
+        w.u32(self.bump_object);
+        w.u8(self.bump_ticks as u8);
+    }
+
+    fn read(r: &mut Reader<'_>) -> Result<Kept, RestoreError> {
+        Ok(Kept {
+            action_ticks: [r.u8()?, r.u8()?],
+            probe_time: r.u32()?,
+            settle_ticks: r.u8()?,
+            melee: [r.u8()?, r.u8()?],
+            ragdoll: [r.u8()?, r.u8()?],
+            ride_ticks: r.u8()? as i8,
+            ride_unit: r.u32()?,
+            ground_object: r.u32()?,
+            last_position: [f32::from_bits(r.u32()?), f32::from_bits(r.u32()?), f32::from_bits(r.u32()?)],
+            ground_d: f32::from_bits(r.u32()?),
+            riding: r.u32()?,
+            bump_object: r.u32()?,
+            bump_ticks: r.u8()? as i8,
+        })
+    }
 }
 
 impl Default for BipedState {
@@ -173,6 +306,7 @@ impl Default for BipedState {
             action: u16::MAX,
             bank: 0.0,
             normal: [0.0, 0.0, 1.0],
+            kept: Kept::default(),
         }
     }
 }
@@ -267,6 +401,7 @@ impl H1Object {
                 for v in std::iter::once(b.bank).chain(b.normal) {
                     w.u32(v.to_bits());
                 }
+                b.kept.write(w);
             }
         }
     }
@@ -339,6 +474,7 @@ impl H1Object {
                 action: r.u16()?,
                 bank: f32::from_bits(r.u32()?),
                 normal: [f32::from_bits(r.u32()?), f32::from_bits(r.u32()?), f32::from_bits(r.u32()?)],
+                kept: Kept::read(r)?,
             }),
             _ => return Err(RestoreError::Corrupt { kind: crate::store::KIND, what: "an object of no step" }),
         };

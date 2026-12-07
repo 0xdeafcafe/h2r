@@ -8,8 +8,10 @@
 //! logic, ported here from the guest.
 //!
 //! Halo 2 makes the grenade object when the throw starts (it rides the hand
-//! marker) and takes the count then; `e7900`, the release, only detaches it
-//! and stays the guest's. The step takes the count at its own release, so
+//! marker) and takes the count then; `e7900`, the release, detaches it and
+//! sets it flying ([`release`], where a registered
+//! [`sim_objects::grenade_steps::LaunchStep`] places and launches it). The
+//! step takes the count at its own release, so
 //! [`sim_objects::grenade_steps::begin`] runs its start and release together
 //! here, and the projectile it names is the one made (slots 2 and 3 have no
 //! row in Halo 2's two-row grenade block).
@@ -63,6 +65,7 @@ use sim_objects::movement::MovementModel;
 
 use crate::callouts::{Scratch, call};
 
+mod release;
 #[cfg(test)]
 mod tests;
 
@@ -662,16 +665,24 @@ async fn drop_item(cx: &Cx, unit: u32, body: u32, definition: u32, held: u32) {
 }
 
 /// The points whose register-level bodies this replaces.
-pub const REPLACED: [&points::Point; 3] =
-    [&points::UNIT_GRENADE_START, &points::UNIT_GRENADE_PICKUP, &points::UNIT_PROFILE_APPLY];
+pub const REPLACED: [&points::Point; 4] = [
+    &points::UNIT_GRENADE_START,
+    &points::UNIT_GRENADE_PICKUP,
+    &points::UNIT_PROFILE_APPLY,
+    &points::UNIT_GRENADE_RELEASE,
+];
 
 pub(crate) fn install(b: &mut Builder) {
     b.calls_guest_slice(GUEST_CALLS);
+    b.calls_guest_slice(&release::CALLS);
     b.raw()
         .implement_async(&points::UNIT_GRENADE_START, LABEL, |cx| -> EntryFuture { Box::pin(start_entry(cx)) })
         .replaces_guest();
     b.raw()
         .implement_async(&points::UNIT_GRENADE_PICKUP, LABEL, |cx| -> EntryFuture { Box::pin(pickup_entry(cx)) })
+        .replaces_guest();
+    b.raw()
+        .implement_async(&points::UNIT_GRENADE_RELEASE, LABEL, |cx| -> EntryFuture { Box::pin(release::release_entry(cx)) })
         .replaces_guest();
     b.raw()
         .implement_async(&points::UNIT_PROFILE_APPLY, LABEL, |cx| -> EntryFuture { Box::pin(profile_entry(cx)) })

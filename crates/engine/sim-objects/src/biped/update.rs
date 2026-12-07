@@ -233,8 +233,13 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
 
         host.write16(local(0x7c), 0xffff);
         host.write16(local(0x7e), 0xffff);
-        let did = host.facing_update(object, record).await;
-        result |= did;
+        // A step that turns the biped itself (Halo 1's orientation and
+        // facing) takes the place of Halo 2's facing update too.
+        let owns_facing = registered.is_some_and(|m| steps.for_model(m).is_some_and(|s| s.owns_facing(Kind::Biped)));
+        if !owns_facing {
+            let did = host.facing_update(object, record).await;
+            result |= did;
+        }
         let stepped = match registered {
             Some(model) => super::step_host::run(host, &steps, model, object, datum, table).await,
             None => false,
@@ -242,6 +247,12 @@ pub async fn update<H: BipedHost>(host: &mut H, object: u32) -> bool {
         if stepped {
             result = true;
         } else {
+            if owns_facing {
+                // The step did not run (a named gap): Halo 2's update turns
+                // the biped as it moves it.
+                let did = host.facing_update(object, record).await;
+                result |= did;
+            }
             host.movement_input(object, out).await;
             let body = host.body_addr(object);
             host.move_vectors(
