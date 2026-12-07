@@ -1,0 +1,334 @@
+# Cross-game data: facets, filled once, resolved by role
+
+Status: Design. Nothing here is built; "Today's patches" lists the code it replaces.
+Code: none yet. It replaces parts of `crates/tools/workspace/src/{sandbox,sandbox_source,sandbox_globals,sandbox_health}.rs`, `crates/engine/sim-objects/src/{movement,steps}.rs` and `crates/extensions/game-core/src/{hud,hud_swap}.rs`.
+Switch: none.
+
+Any game's bipeds, weapons, vehicles, HUDs and globals join any sandbox mix
+through one shared description, the **facet**. A converter fills each
+object's facets once. The level build finds what a mix leaves missing and
+fills it from the other games' data by role. The match's model runs each
+game's own step through the seams of [multi-game.md](multi-game.md). The
+rule that must hold: no code, in any crate, names two games.
+
+```
+ game A's tags ─► A's converter ─┐                      ┌─► model A's steps
+ game B's tags ─► B's converter ─┼─► facets ─► resolve ─┼─► model B's steps
+ game C's tags ─► C's converter ─┘   (store)   (build)  └─► Halo 2's update
+      N converters, each to one shape          1 resolver        N step sets
+```
+
+| | Today | With facets |
+|---|---|---|
+| A new game costs | a converter, steps, and a fix for each mix that breaks | a converter, steps, a sandbox file |
+| A gap in a mix is found | by playing it | by the build, listed per object |
+| A gap is closed | by a field and a branch for that pair of games | by the ladder below, the same for every pair |
+| Engine knows games | `MovementModel::Halo3`, `TagFormat::Halo1`, `HudStyle::Halo3`, `h3_` fields | a model word a game registers |
+
+## Terms
+
+| Term | Meaning |
+|---|---|
+| Kind | what an object is: unit, weapon, vehicle, HUD, globals |
+| Facet | one need of one kind, as a typed record: a unit's HUD, a weapon's triggers |
+| Model | a game's way of running a facet, named by a word its crates register (`halo2` is the host's) |
+| Home | the model an object's facet was tuned for: its source game |
+| Role | the sandbox table's name for a slot (`weapon.rifle.automatic`, `player.multiplayer`) |
+| Axis | a part of a mix (`hud`, `weapons`, `vehicles`, `bipeds`, `gameplay`), each naming one sandbox |
+| Donor | the object another sandbox has in the same role, whose facet fills a gap |
+
+## The facet
+
+A facet is a view over a Halo 2 tag: the Halo 2 fields that already say it,
+plus extension fields for what Halo 2 has no field for, plus a home word.
+Halo 2's tag stays the record, so Halo 2's systems read every object
+unchanged (**Design**).
+
+```
+ facet unit.melee of a biped
+ ┌──────────────────────────────┬───────────────────────────┬────────┐
+ │ Halo 2 fields (the tag's own)│ extension fields          │ home   │
+ │ damage, range, lunge         │ what Halo 2 lacks,        │ model  │
+ │                              │ named by meaning          │ word   │
+ └──────────────────────────────┴───────────────────────────┴────────┘
+```
+
+| Property of a facet | Values | Decides |
+|---|---|---|
+| Axis | `hud`, `weapons`, `vehicles`, `bipeds`, `gameplay` | which sandbox of the mix owns it |
+| Fit | `portable`: numbers and references that do not depend on the body. `bound`: tied to the object's own model, skeleton, shapes or animations | whether a donor's value may be copied onto another object |
+| Absent | `none` is a value (a weapon with no lock-on); a missing facet is a gap | whether the build must act |
+| Field class | `feel` (numbers the step reads), `show` (sounds, effects, art), `link` (a tag reference) | a fill copies `feel` and `link`, never `show` |
+
+Units are neutral: seconds, world units, radians, per second. A converter
+turns its game's ticks and scales into them once, so no step converts
+another game's units.
+
+### Catalogue
+
+| Kind | Facet | Holds | Axis | Fit |
+|---|---|---|---|---|
+| unit | `unit.hud` | the HUD the unit draws | `hud` | portable |
+| | `unit.movement` | jump, landing, slopes, crouch, gravity scale | `gameplay` | portable |
+| | `unit.vitality` | body and shield points, recharge, stun, the health model | `gameplay` | portable |
+| | `unit.melee` | reach, lunge, damage, the empty and clash blows | `gameplay` | portable |
+| | `unit.grenades` | slots, counts, throw launch | `weapons` | portable |
+| | `unit.camera` | standing and crouched heights | `bipeds` | portable |
+| | `unit.body` | shapes, seats, first-person arms and graphs | `bipeds` | bound |
+| weapon | `weapon.hud` | the panel and crosshair it draws | `hud` | portable |
+| | `weapon.triggers` | triggers, barrels, charge, heat | `weapons` | bound |
+| | `weapon.aim` | aim assist, magnetism, lock-on | `weapons` | bound |
+| | `weapon.melee` | the weapon's own blows | `weapons` | bound |
+| vehicle | `vehicle.drive` | physics type, engine, suspension, boost | `vehicles` | bound |
+| | `vehicle.behaviour` | flight, hover, turret and detach rules | `vehicles` | bound |
+| | `vehicle.seats` | seats and their weapons | `vehicles` | bound |
+| HUD | `hud.parts` | named parts: shield meter, health meter, grenades, sensor frame, scoreboard | `hud` | portable |
+| | `hud.sensor` | the motion sensor's centre per screen mode | `hud` | portable |
+| | `hud.alarms` | warning sounds | `hud` | portable |
+| globals | `globals.grenades`, `.falling`, `.water`, `.announcer`, `.materials` | the globals sheet's parts | `weapons`, `bipeds`, `bipeds`, `hud`, `gameplay` | portable |
+
+Equipment has no facet and no fill: an `equipment.*` role stays `none` in
+every sandbox. A look is not a facet: a shader stays its own game's and is
+claimed by content through `ShaderFamily`
+([multi-game.md](multi-game.md), "Seams"). Effects, sounds and damage tags
+travel with the object that names them; a fill never swaps a `show` field.
+
+A new facet is one row here, one definition file, and one reader. It needs
+no change to a converter that has nothing to say for it: that game's
+objects have the gap, and the ladder fills it.
+
+## How a converter fills it
+
+```mermaid
+flowchart LR
+  src[the game's own tag] --> read[game-tags: typed read]
+  read --> fill[game-convert: facets.rs, one function per kind]
+  fill --> w[tags::facets writers]
+  w --> tag[Halo 2 tag + extension + home word]
+  tag --> store[the tag store]
+```
+
+| Rule | Why |
+|---|---|
+| One module per game writes facets (`<game>-convert/src/facets.rs`), one function per kind | the only place a game's numbers become shared ones |
+| It writes through the engine's writers, never to an offset | the facet's shape has one owner |
+| It fills every Halo 2 field the facet covers | every converted object is a whole Halo 2 object, so the host can always run it |
+| It says `none` for what the game lacks, and leaves out what it cannot read | a gap is visible to the build; a guess is not |
+| It never reads another game's tags or sandbox | no pair is born in a converter |
+| Extension fields are named by meaning (`charge_kind`, `dialogue_category`), not by source | two games that share a feature share its field |
+
+A Halo 2 tag (retail, Studio's, a package's) has every facet Halo 2 has, at
+home `halo2`, with no converter.
+
+## How the build resolves a mix
+
+The build asks each object of the closure one question per facet: does the
+model that will run it have what it needs? The steps a game registers
+declare their needs (`needs(kind) -> facets`), so the question is data.
+
+```mermaid
+flowchart TD
+  o[object O, facet F, axis X of the mix, model M] --> a{O has F at home M,<br/>or F belongs to an axis O is native to?}
+  a -- yes --> keep[1 keep O's own]
+  a -- no --> fit{F portable?}
+  fit -- no --> bound[5 run by the bound rule: see Runtime]
+  fit -- yes --> r{X's sandbox has O's role?}
+  r -- yes --> donor[2 fill from that row's object]
+  r -- no --> al{an alias for the role?}
+  al -- yes --> alias[3 fill from the alias's object]
+  al -- no --> k{X's sandbox names a donor for the kind?}
+  k -- yes --> kind[4 fill from the kind donor]
+  k -- no --> err[error: object, facet, axis]
+```
+
+| Rung | Source | Replaces today |
+|---|---|---|
+| 1 | the object's own facet | no change |
+| 2 | the axis's sandbox, same role | `Sandbox::weapon_huds`, `Sandbox::unit_huds` |
+| 3 | the axis's sandbox, the role's alias | the alias half of `weapon_huds` |
+| 4 | the axis's sandbox's kind donor (`donors: {unit: player.multiplayer}`) | the match's movement table, `player.elite.{camera,vitality,hud}` |
+| 5 | bound: no fill | the vehicle rows of `movement::route` |
+| none | a named error; nothing falls back in silence | "a role with no row is an error" |
+
+Worked rows, all from the one ladder:
+
+| Mix | Object, facet | Rung | Result |
+|---|---|---|---|
+| `hud=halo2,bipeds=halo3` | Halo 3's Spartan, `unit.hud` | 2 | Halo 2's player unit's HUD |
+| `hud=halo2,weapons=halo1` | Halo 1's assault rifle, `weapon.hud` | 3 | the HUD of Halo 2's weapon the role aliases to |
+| `bipeds=halo2,gameplay=halo3` | Halo 2's Spartan, `unit.movement` | 2 | Halo 3's Spartan's numbers, Halo 3's step |
+| the same | a Halo 2 Grunt, `unit.movement` | 4 | Halo 3's kind donor's numbers |
+| `hud=halo2,gameplay=halo1` | the HUD, `hud.parts.health_meter` | 2 | the part Halo 2's sandbox declares for a model that shows health |
+| a sandbox with no Elite of its own | the borrowed Elite, `unit.camera`, `unit.vitality`, `unit.hud` | 4 | its own player's |
+| `vehicles=halo2,gameplay=halo3` | Halo 2's Warthog, `vehicle.drive` | 5 | bound: see Runtime |
+
+A HUD part works the same way in both directions. A model declares the
+parts it needs drawn (`health_meter` for a model with lasting health). A
+sandbox's HUD lists the parts it has, and may list a part it only shows
+when a model asks. The build adds a needed part and removes one no model
+asks for. No code tests which game either side is.
+
+The build writes each fill into the image's copy of the tag, as
+`SandboxSource` edits tags today, and records it:
+
+| Record | Where | Read by |
+|---|---|---|
+| per datum: each facet's home after the fill | the image entry, in place of `formats` | the seams' routing |
+| per fill: object, facet, rung, donor | the build report (`Applied`) | `h2 sandbox explain`, tests |
+| the resolved rows | the image id | a changed donor is a new image |
+
+## Runtime: where per-game behaviour stays
+
+A game's behaviour stays in its `<game>-sim` and `<game>-runtime` crates,
+behind the seams. Only the routing question changes: a step is picked by
+the facet's home, not by the tag's source format.
+
+| Facet's home after the build | Match model M | Runs |
+|---|---|---|
+| M | M | M's registered step |
+| another model, portable | M | cannot happen: the build filled it or failed |
+| another model, bound | M | Halo 2's update on the tag's Halo 2 fields |
+| any | `native` (the level's own game) | the home model's step |
+| any | no step registered for the facet | Halo 2's update |
+
+| Stays per game | Leaves the engine |
+|---|---|
+| each step's maths and its own state store | `MovementModel::{Halo1,Halo2,Halo3}`: a model is a registered word |
+| each game's needs and what its HUD parts mean | `claims(format: TagFormat)` on every step trait: the registry routes by home |
+| each game's shader families and frame stages | `HudStyle::{Halo1,Halo3}` and the sensor constants: `hud.sensor` is data |
+| the converter | `sandbox::Game`: `health`, `hud` and `movement` are model words |
+
+`TagFormat` stays as a tag's provenance for tools (`bipd·h3` in Studio) and
+for a shader family's claim. The simulation stops reading it.
+
+## Today's patches
+
+| Patch | Where | Why it does not scale | Becomes |
+|---|---|---|---|
+| A player unit takes the other sandbox's HUD when exactly one side is Halo 3 | `Sandbox::unit_huds`, `SandboxSource::unit_hud` (branch `worktree-agent-a3b5c21792e4c1e03`) | a test on a named pair | `unit.hud`, rung 2 |
+| A weapon takes the HUD of the `hud` sandbox's weapon of its role | `Sandbox::weapon_huds`, `SandboxSource::weapon_hud` | right idea, one facet only | `weapon.hud`, rungs 2 and 3 |
+| Halo 1's and Halo 2's HUDs swap at game start from a manifest | `game_core::hud_swap` | a third HUD needs a third manifest field | `unit.hud` and `weapon.hud` at build; the swap stays only for packaged maps |
+| The health widget is added or removed by which game `health` is | `workspace::sandbox_health` | one widget, one game's layout | `hud.parts`, a need of the model |
+| The sensor centre is a constant per HUD style | `hud_swap::Sensor`, `HALO3_SENSOR` | an enum arm per game | `hud.sensor` |
+| The Elite row carries camera, vitality and HUD overrides | `sandbox::Elite`, `EliteDoc` | fields for one borrowed unit | rung 4 for a borrowed role |
+| The match carries one game's movement numbers in the globals | the `matg` movement extension, `steps::MovementTable`, `movement::Data::globals` | one block per game, bipeds only | `unit.movement`, rungs 2 and 4 |
+| Globals parts are four struct fields | `sandbox::GlobalSheets`, `sandbox_globals` | a new part is a new field and branch | `globals.*` facets with an axis each |
+| Halo 3's materials are appended for a Halo 3 level | `SandboxSource` (`Game::Halo3.owns`) | asks which game a level is | `globals.materials`, a need of the level's tags |
+| Extension areas are per source format (`h3_`, `h1_` fields) | `tag-defs-data/defs/*.txt`, [tag-definitions.md](../formats/tags/tag-definitions.md#engine-extensions) | a filled Halo 2 tag cannot hold another model's numbers; engine definitions name games | one area per facet, fields named by meaning |
+| Steps claim a definition by its format | `claims(TagFormat)` on `MovementStep`, `DamageStep`, `GrenadeStep`, `LaunchStep`, `WeaponStep`, `VehicleBehaviour`, `GravityScale` | seven copies of one rule | one router over the home table |
+
+## Migration
+
+Each slice lands alone, keeps every sandbox playable, and deletes the patch
+it replaces in the same branch.
+
+| # | Slice | Adds | Deletes | Check |
+|---|---|---|---|---|
+| 0 | Registry and report | the facet catalogue as data, `h2 sandbox explain <mix>`, the home table beside `formats` | nothing | the report of today's mixes matches what the patches do |
+| 1 | HUD references | the ladder for `unit.hud` and `weapon.hud` | `unit_huds`, `weapon_huds`, `Elite::hud` | the three existing HUD test files pass on the ladder |
+| 2 | HUD parts and sensor | `hud.parts`, `hud.sensor`, `hud.alarms` in the sandbox files | `sandbox_health`, the sensor constants, `HudStyle`'s game arms | `hud.render` of each mix in Studio |
+| 3 | Globals | `globals.*` with axes | `GlobalSheets`' fields, the level-game test for materials | `sandbox_globals_tests` |
+| 4 | Unit feel | fills for `unit.movement`, `.vitality`, `.melee`, `.camera`; `donors` in the sandbox files | the `matg` movement block, `MovementTable`, `Data::globals`, `Elite::{camera,vitality}` | the headless behaviour suite per Gameplay |
+| 5 | Model words and one router | registered models, `needs`, routing by home | the three game enums, every `claims(format)` | `crate-graph.py layers --check`, a grep for game names in engine crates |
+| 6 | Extension names | per-facet areas, neutral field names, `facets.rs` per converter | `h3_` and `h1_` field names | the tag round trip on each game's disc |
+| 7 | The mix matrix | one test: every mix of the offered sandboxes resolves | the per-pair tests | the matrix itself |
+
+Slices 1 to 4 need no engine change. Slice 5 is the only one that touches
+every seam, and it is mechanical.
+
+## Scaling to Reach and Halo 4
+
+| A new game adds | It never touches |
+|---|---|
+| `<game>-convert/src/facets.rs`: its tags to the facets | another game's crates |
+| `<game>-sim`: steps with their `needs`, registered under its model word | `workspace`'s resolver |
+| `content/<game>/sandboxes/<game>.sandbox.yaml`: roles, aliases, `donors`, HUD parts | the engine's routing |
+| catalogue rows for what no earlier game had (armour abilities would be one, were equipment wanted) | the other sandbox files, unless it brings a role they should answer |
+
+| Games | Pair fixes at worst | Facet converters |
+|---|---|---|
+| 3 | 6 | 3 |
+| 5 | 20 | 5 |
+
+A feature only the new game has (sprint, health packs) is a facet whose
+other-game value is `none`, or a need its model declares. Either way the
+build lists it for every mix on the day it is added.
+
+## Rules and limits
+
+| Rule | Checked by |
+|---|---|
+| No function takes two games; no branch asks whether a sandbox is a named game | review, the slice 5 grep |
+| A fill happens at build, never in a running game | the home table is read-only after install |
+| A portable gap with no donor is an error naming object, facet and axis | the matrix test |
+| A fill copies `feel` and `link` fields only | the writers |
+| The same mix gives the same image on every peer | the resolved rows are in the image id |
+
+Known limits: a bound facet under a foreign model runs as Halo 2, not as
+its own game (decision 2). A donor's numbers on another body are the
+donor's feel, not a retune for that body.
+
+## Not verified
+
+- That every field the catalogue calls portable is free of the body. `unit.melee`'s lunge reads animation timing in at least one game; it may need to split into a portable and a bound facet.
+- That a rules script's model override can move ahead of the build (decision 4). `sim_objects::movement` documents an override before the first tick; its callers were not traced.
+- That packaged Halo 1 maps (not store levels) can drop `hud_swap`. They are outside the build this page changes.
+- The cost of per-facet extension areas on tag size. No tag was measured.
+- Vehicle and weapon routing under `native` with a filled portable facet on the same object: the table above says home wins; no case was worked through code.
+
+## Decisions for the owner
+
+### 1. Where a facet's extra fields live
+
+| Option | For | Against |
+|---|---|---|
+| a. In the Halo 2 tag: one extension area per facet, fields named by meaning | Studio edits it like any field; one record per object; Halo 2's systems read the tag unchanged | every extension field is renamed; a tag round-trip change per game |
+| b. A side record per tag in the store, joined by the build | no tag layout change | two records to keep in step; Studio needs a second editor; a package must carry both |
+| c. Keep per-source areas (`h3_`, `h1_`) and add a fill area | least work | engine definitions keep naming games; grows one area per game |
+
+Recommended: **a**. It is the only option where a filled Halo 2 object and a converted one are the same kind of thing.
+
+### 2. A bound facet under another game's Gameplay
+
+A Halo 1 Warthog in a match whose Gameplay is Halo 3.
+
+| Option | Plays as | Cost |
+|---|---|---|
+| a. Halo 2's update on its Halo 2 fields (today) | Halo 2's driving | none |
+| b. Its home game's step, always | Halo 1's driving inside a Halo 3 match | two games' vehicle rules in one match; Gameplay no longer means one thing |
+| c. The role donor's whole object (the match's own Warthog under this one's look) | Halo 3's driving | needs body and look to split; a large slice per kind |
+
+Recommended: **a**, with `native` Gameplay giving b for players who want each object as its own game. Take c later for vehicles only if a mix is played enough to earn it.
+
+### 3. A portable gap with no role in the donor sandbox
+
+A Halo 2 Grunt under Halo 3 Gameplay; Halo 3's sandbox has no such role.
+
+| Option | Result | Risk |
+|---|---|---|
+| a. The sandbox's kind donor (its player unit's numbers) | every unit moves by the match's game; the report lists each use | an AI unit with a player's jump |
+| b. Keep the object's own numbers, run on Halo 2's update | the unit feels like its own game | two feels in one match, chosen by what a sandbox happens to list |
+| c. Refuse the mix | nothing surprising | most mixes with campaign characters fail |
+
+Recommended: **a** for `unit.*`, as the match's table does today, with a `donors` row per sandbox so the choice is data.
+
+### 4. When the gaps are filled
+
+| Option | For | Against |
+|---|---|---|
+| a. At the level build, into the image | every peer has the same bytes; a gap fails before play; the running game has no resolver | a rules script that changes the model must say so before the build, as part of the mix |
+| b. At game start, over the loaded tags | a late model change works | the fill runs on every start and every peer; a gap fails in a loaded game; guest tag memory is rewritten, as `hud_swap` does |
+
+Recommended: **a**. Make the script's model a part of the mix the lobby builds for.
+
+## Evidence
+
+| Claim | Label |
+|---|---|
+| The mix axes and what each takes | **Code** `vfs::level_map::Mix`, [asset-store.md](../games/h1/asset-store.md#mixed-sandboxes) |
+| Weapon HUDs resolve by role and alias today | **Code** `crates/tools/workspace/src/sandbox.rs` (`weapon_huds`) |
+| The match's movement table, and that a vehicle keeps its own numbers | **Code** `crates/engine/sim-objects/src/movement.rs`, `steps.rs` (`MovementTable`) |
+| Steps claim by format and model | **Code** `crates/engine/sim-objects/src/{steps,damage_steps,grenade_steps,weapon_steps,vehicle_behaviour}.rs` |
+| The Halo 1 and Halo 2 HUD swap and the sensor centres | **Code** `crates/extensions/game-core/src/hud_swap.rs`, [hud.md](../games/h3/hud.md) |
+| What Halo 3's sandbox converts and loses | [sandbox-audit.md](../games/h3/sandbox-audit.md) |
+| Everything under "The facet" to "Scaling" | **Design** |
