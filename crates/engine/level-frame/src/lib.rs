@@ -37,6 +37,8 @@ pub struct Attached {
     pub depth: wgpu::TextureView,
     pub depth_format: wgpu::TextureFormat,
     pub size: (u32, u32),
+    /// The Lighting row the frame draws under (the graph's own).
+    pub lighting: native_render::Lighting,
 }
 
 /// What a host draws on the level's attachments.
@@ -52,6 +54,15 @@ pub trait LevelLayer: Send {
     /// the graph's constants for the scene's camera (fog rows included).
     /// Returns how many draws it made.
     fn draw(&mut self, on: &Attached, encoder: &mut wgpu::CommandEncoder, camera: &RenderCamera, view: &ViewInputs) -> usize;
+
+    /// The layer's work as a game stage records it, from the graph's own
+    /// attachments (the uploads arena, the Lighting, the sampled targets):
+    /// a layer that is the game's stage (the world's
+    /// `native_render::level_world::GameWorldDraw`) answers here. `None`
+    /// draws through [`Self::draw`].
+    fn record(&mut self, _t: &ExternalAttachments, _camera: &RenderCamera, _view: &ViewInputs) -> Option<StageWork> {
+        None
+    }
 }
 
 /// A layer shared between the host that holds its state and the frames
@@ -92,6 +103,9 @@ impl Stage for LayerStage {
     }
 
     fn record(&mut self, t: &ExternalAttachments, view: &ViewInputs) -> StageWork {
+        if let Some(work) = self.layer.lock().unwrap_or_else(|e| e.into_inner()).record(t, &self.camera, view) {
+            return work;
+        }
         self.layer.lock().unwrap_or_else(|e| e.into_inner()).note(&t.device, &t.queue);
         let (layer, camera, view) = (Arc::clone(&self.layer), self.camera, *view);
         let on = Attached {
@@ -102,6 +116,7 @@ impl Stage for LayerStage {
             depth: t.depth.clone(),
             depth_format: t.depth_format,
             size: t.size,
+            lighting: t.lighting,
         };
         StageWork::Encoded(ExternalEncoded {
             ranges: 1,

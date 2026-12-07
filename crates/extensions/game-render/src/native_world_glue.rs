@@ -36,7 +36,6 @@ use render_bridge::native_world::{Host, PartSet};
 use map::{Map, TagId};
 use native_render::camera::RenderCamera;
 use native_render::gpu::{GpuWorld, Image, PassStencil, PassViewport, WorldSelection};
-use native_render::light_gpu::TextureDim;
 use native_render::layers_load::Layer3Materials;
 use native_render::load::{self, LoadedWorld};
 /// The decodes and the draw filter live in the renderer, where the editor
@@ -54,7 +53,7 @@ use native_render::look::{self, Stage};
 use native_render::program::{self, MaterialProgram, ProgramSet, ViewInputs};
 use native_render::world::{LightmapKey, Owner, World, WorldDraw};
 
-use native_render::stage_images::{LayeredImages, layered_dimension};
+use native_render::stage_images::LayeredImages;
 
 #[path = "native_world_setup.rs"]
 mod setup;
@@ -1278,7 +1277,7 @@ impl native_render::stage::Stage for WorldPass {
             if let Some(sun) = &sun {
                 culled.draws.writes.extend(sun.writes.iter().cloned());
             }
-            encoded_world(t, culled.draws, culled.late, culled.dispatch,
+            native_render::level_world::encoded_world(t, culled.draws, culled.late, Some(culled.dispatch),
                 gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, sun, None)
         });
         match encoded {
@@ -1347,7 +1346,7 @@ impl native_render::stage::Stage for WorldPass {
             if let Some(sun) = &sun {
                 culled.draws.writes.extend(sun.writes.iter().cloned());
             }
-            encoded_world(t, culled.draws, culled.late, culled.dispatch,
+            native_render::level_world::encoded_world(t, culled.draws, culled.late, Some(culled.dispatch),
                 gfx::ScissorRect { x: x as u32, y: y as u32, width: width as u32, height: height as u32 }, sun,
                 Some(native_render::stereo::single_pass::MULTIVIEW_MASK))
         });
@@ -1379,8 +1378,7 @@ impl WorldPass {
         // bounce with the live sun (live-bounce.md).
         crate::dynamic_prep::frame(t.lighting == gfx::external::Lighting::Dynamic);
         if t.lighting != gfx::external::Lighting::Dynamic {
-            gpu.note_sun();
-            return gpu.bounce_frame();
+            return native_render::level_world::sun_frame(gpu, (&t.device, &t.queue, t.lighting), view, &self.cull_camera, |_| Vec::new(), &[]);
         }
         // The view's local lights (the light stages' offer) are planned
         // with it and published for the light passes after this stage;
@@ -1394,17 +1392,11 @@ impl WorldPass {
         let casters = |writes: &mut Vec<native_render::sun_tiles_gpu::BufferWrite>| {
             native_render::sun_world::caster_meshes(&t.device, self.map_epoch, self.view, &self.casters, writes)
         };
-        let frame = gpu.sun_frame(view, &sun_camera, casters, &lights);
-        native_render::sun_world::set_cascades_live(frame.is_some());
+        // The world stage's sun, shared with a host with no game
+        // (`native_render::level_world::sun_frame`).
+        let frame = native_render::level_world::sun_frame(gpu, (&t.device, &t.queue, t.lighting), view, &sun_camera, casters, &lights);
         if frame.is_none() {
-            native_render::local_shadows::withdraw(&t.device);
             note_no_sun(&self.ready, gpu.has_sun());
-            // No sun of ours: the live sky term still follows the time of
-            // day, to the night's floor (dynamic-live-gi.md, "Before the
-            // bounce exists").
-            if !gpu.has_sun() {
-                gpu.sky_frame(&t.device, &t.queue);
-            }
         }
         frame
     }
@@ -1522,44 +1514,6 @@ impl WorldPass {
     }
 }
 
-/// The sun BSP `index`'s sky names (dynamic-live-gi.md, "No bake"): the
-/// sky the scenario's structure entry picks (`+0x40` when `+0x3c` bit 0 is
-/// set, as the bake's `bsp_sky_lights` reads it), else the first of the
-/// scenario's skies with one; its first light with parameters, turned above
-/// the horizon, with its colour. `None` where no sky reads or names one.
-fn level_sky_sun<R: std::io::Read + std::io::Seek>(level: &mut Map<R>, index: usize) -> Option<native_render::nobake::AuthoredSun> {
-    let tag = level.scenario()?.clone();
-    let address = tag.location?.address;
-    let bytes = level.read_tag_bytes(tag.id).ok()?;
-    let view = tags::geometry::TagView::new(&bytes, address);
-    let root = view.at(0, 0x218).ok()?;
-    let skies: Vec<TagId> = view
-        .block(root, 0x8, 8)
-        .ok()?
-        .into_iter()
-        .map(|b| TagId(u32::from_le_bytes([b[4], b[5], b[6], b[7]])))
-        .collect();
-    let bsp_sky = view.block(root, 0x210, 0x44).ok().and_then(|refs| {
-        let e = refs.get(index)?;
-        (e[0x3c] & 1 != 0).then(|| usize::try_from(i16::from_le_bytes([e[0x40], e[0x41]])).ok()).flatten()
-    });
-    let order = bsp_sky.into_iter().chain(0..skies.len());
-    for i in order {
-        let Some(&id) = skies.get(i).filter(|id| **id != TagId::NULL) else { continue };
-        let Ok(sky) = map::sky::Sky::read_from_map(level, id) else { continue };
-        let sun = sky.lights.iter().find_map(|l| {
-            let p = l.params.as_ref()?;
-            let d = sky_light::sun::to_sun(l.yaw, l.pitch);
-            let d = if d[2] < 0.0 { d.map(|c| -c) } else { d };
-            native_render::nobake::AuthoredSun::new(d, Some(p.color))
-        });
-        if sun.is_some() {
-            return sun;
-        }
-    }
-    None
-}
-
 /// Says once for each loaded world that the Dynamic row draws no live sun
 /// there, and why: neither a bundle nor the level's sky names a sun (the
 /// sky term alone), or the view could not be given the sun.
@@ -1576,67 +1530,6 @@ fn note_no_sun(ready: &Arc<Ready>, installed: bool) {
     }
 }
 
-/// A game view's culled world parts as commands for the frame's encoder
-/// ([`WorldPass::record`]): the view rows staged now and copied in
-/// draw order, the early cull, the early packets in a pass over the
-/// attachments (loaded and kept), then with the pyramid its build from
-/// that depth, the late cull and the late packets in a second pass.
-/// `multiview`: the passes draw both eyes' layers ([`WorldPass::record_stereo`]).
-fn encoded_world(
-    t: &gfx::external::ExternalAttachments, draws: gfx::external::ExternalDraws, late: Vec<gfx::RecordedDraw>,
-    dispatch: native_render::cull_gpu::GuestDispatch, scissor: gfx::ScissorRect,
-    sun: Option<native_render::gpu::SunFrame>, multiview: Option<std::num::NonZeroU32>,
-) -> gfx::external::ExternalEncoded {
-    let writes: Vec<_> = draws.writes.iter()
-        .map(|(dst, offset, bytes)| (t.uploads.stage(&t.device, &t.queue, bytes), dst.clone(), *offset, bytes.len() as u64))
-        .collect();
-    let (color, depth) = (t.color.clone(), t.depth.clone());
-    let has_stencil = t.depth_format.has_stencil_aspect();
-    let size = t.size;
-    let ranges = draws.ranges;
-    let clipped = |packets: Vec<gfx::RecordedDraw>| packets.into_iter()
-        .map(|p| p.with_scissor(scissor, size)).collect::<Vec<_>>();
-    let packets = clipped(draws.packets);
-    let late = dispatch.has_late().then(|| clipped(late));
-    let count = packets.len() + late.as_ref().map_or(0, Vec::len) + sun.as_ref().map_or(0, |s| s.draws());
-    let passes = 1 + usize::from(late.is_some()) + sun.as_ref().map_or(0, |_| native_render::sun_world::CASCADES);
-    let draw = move |encoder: &mut wgpu::CommandEncoder, packets: &[gfx::RecordedDraw]| {
-        fn keep<T>() -> wgpu::Operations<T> { wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store } }
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("native world culled"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &color, depth_slice: None, resolve_target: None, ops: keep(),
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &depth,
-                depth_ops: Some(keep()),
-                stencil_ops: has_stencil.then(keep),
-            }),
-            timestamp_writes: gfx::timing::pass_stamps("native world culled").render(),
-            occlusion_query_set: None,
-            multiview_mask: multiview,
-        });
-        pass.set_viewport(0.0, 0.0, size.0 as f32, size.1 as f32, 0.0, 1.0);
-        // Checked when the packets were made: every pipeline bound, none
-        // counted.
-        let _ = gfx::renderer::encode_in_pass(&mut pass, packets);
-    };
-    let commands = move |encoder: &mut wgpu::CommandEncoder| {
-        for ((src, at), dst, offset, len) in &writes {
-            encoder.copy_buffer_to_buffer(src, *at, dst, *offset, *len);
-        }
-        if let Some(sun) = &sun {
-            sun.record(encoder);
-        }
-        dispatch.record(encoder);
-        draw(encoder, &packets);
-        if let Some(late) = &late {
-            dispatch.record_late(encoder);
-            draw(encoder, late);
-        }
-    };
-    gfx::external::ExternalEncoded { ranges, draws: count, passes, commands: Box::new(commands) }
-}
 
 /// The palette bound at stage `stage` now, as the game records it
 /// (`native_targets_glue::stage_palette`).
@@ -2102,7 +1995,7 @@ fn load_ready(
         if !bundle_drawn {
             // The no-bake path's sun: the one the level's sky names
             // (dynamic-live-gi.md, "No bake"); with none, the sky term alone.
-            let sky_sun = level_sky_sun(&mut map, index);
+            let sky_sun = native_render::level_world::sky_sun(&mut map, index);
             if sky_sun.is_none() {
                 logging::info!(target: "native_world", "{} BSP {}: the level's sky names no sun; Dynamic draws the sky term and local lights alone until a bundle names one", key.map, key.index);
             }
@@ -2614,16 +2507,15 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
     if let Some(only) = only {
         materials.retain(|m| only.contains(m));
     }
-    let mut lib = match tags_material::ShaderLibrary::read(map) {
-        Ok(l) => l,
-        Err(e) => {
-            refused.insert(format!("the shader tags do not read ({e})"), materials);
+    // The game's compile, shared with a host with no game
+    // (`native_render::level_world`).
+    let mut compiler = match native_render::level_world::Layer3Compiler::read(map) {
+        Ok(c) => c,
+        Err(why) => {
+            refused.insert(why, materials);
             return out;
         }
     };
-    let normalization = lib.rasterizer_datum(tags_material::RASTERIZER_NORMALIZATION);
-    let default_texture = lib.rasterizer_datum(tags_material::RASTERIZER_DEFAULT);
-    let mut dimensions = HashMap::new();
     // Each material at level 0, then at each later shader level whose
     // layer mask draws layer 3 (queued from level 0's template read): a
     // part draws the layer-3 pass of the level the guest puts it at
@@ -2642,7 +2534,7 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         // draws through the look in the world pass (`h1_render::world::install`);
         // a placement of it and a part the look cannot read stay on the
         // guest, said by name.
-        if let Ok(tags_material::Drawn::Halo1 { group, tag }) = lib.drawn(shader) {
+        if let Ok(tags_material::Drawn::Halo1 { group, tag }) = compiler.lib.drawn(shader) {
             let look = h1_render::look::placeholder(group, tag, h1_render::look::Origin::World, false);
             let mut any = false;
             let mut reasons = BTreeMap::<String, usize>::new();
@@ -2676,9 +2568,9 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         // positions and texture coordinates; its maps are the BSP's texture
         // pack's and its lighting the BSP's Halo 3 bundle, both beside the
         // map.
-        if crate::native_objects_glue::is_h3_shader(&lib, shader) {
+        if crate::native_objects_glue::is_h3_shader(&compiler.lib, shader) {
             let tag = shader;
-            let Some(h3) = crate::native_objects_glue::h3_root(&lib, tag) else {
+            let Some(h3) = crate::native_objects_glue::h3_root(&compiler.lib, tag) else {
                 refused.entry("halo 3 shader: its root does not read".into()).or_default().push(m);
                 continue;
             };
@@ -2725,8 +2617,8 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         // An animated pass compiles at clock 0 and keeps its animation,
         // sampled at the render clock each frame (`GpuWorld::animate_selection`).
         if level == 0
-            && let Ok(instance) = lib.shader(shader)
-            && let Ok(template) = lib.template(instance.template.id)
+            && let Ok(instance) = compiler.lib.shader(shader)
+            && let Ok(template) = compiler.lib.template(instance.template.id)
             && let Ok(compiled) = template.compiled()
         {
             if compiled.lods.first().is_some_and(|lod| lod.layer_mask & (1 << look::LIGHTMAP_LAYER) == 0) {
@@ -2747,96 +2639,14 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         // level slot.
         let slot = native_render::world::level_material(m, level).unwrap_or(m);
         let implementation = layer3.implementations[usize::from(m)];
-        let selection = tags_material::PassSelection { lod: level.into(), layer: look::LIGHTMAP_LAYER, pass: 0, implementation };
-        let pass = look::record_bsp_pass(&mut lib, shader, selection, normalization, default_texture, true);
-        let compiled = pass
-            .and_then(|(pass, animation)| {
-                let vrtx = map.tag(pass.look.vertex_shader).ok().and_then(|t| t.location)
-                    .ok_or("vertex shader tag unavailable")?.address;
-                let code = look::vertex_program(lib.metadata(), vrtx, look::WORLD_CLASSIFICATION)
-                    .ok_or("no world-space vertex program")?;
-                let mut dims = [None; 4];
-                for (slot, stage) in dims.iter_mut().zip(pass.look.textures) {
-                    *slot = match stage {
-                        Stage::Bitmap { bitmap, image } => Some(*dimensions.entry((bitmap, image))
-                            .or_insert_with(|| layered_dimension(map, files, bitmap, image, layered))
-                            .as_ref().map_err(Clone::clone)?),
-                        Stage::Lightmap | Stage::Engine(native_render::object_program::TEXACCUM_TEXTURE) => Some(TextureDim::D2),
-                        Stage::Empty => None,
-                        Stage::Engine(id) => return Err(format!("unbound engine texture {id}")),
-                        Stage::Host(h) => return Err(format!("a host stage in a tag's pass ({h:?})")),
-                    };
+        let compiled = compiler
+            .compile(map, files, shader, level, implementation, placed.contains(&m), sun, layered, decoder, images)
+            .map(|c| {
+                if let Some(why) = c.rigid_refused {
+                    rigid_refused.entry(why).or_default().push(m);
                 }
-                let required_streams = |inputs, class| {
-                    look::bsp_inputs(implementation, inputs, lib.metadata(), vrtx, class)
-                };
-                // Under `bundle_scope` the pass's lightmap fetch takes the
-                // arm (`sun`); one whose fetch cannot be replaced keeps
-                // retail's program, and the bundle and the sky term are
-                // refused for its batches by name.
-                // Layer 3's sections may draw both eyes in one multiview
-                // pass (docs/engine/native-render/stereo-single-pass.md).
-                let _stereo = program::stereo_scope();
-                let mut p = program::compile_section_lit(&pass, &code, dims, sun)
-                    .or_else(|e| if sun { program::compile_section_lit(&pass, &code, dims, false) } else { Err(e) })?;
-                p.inputs = required_streams(p.inputs, look::WORLD_CLASSIFICATION)?;
-                p.animation = animation;
-                if placed.contains(&m) {
-                    // Its placements: the pass with the rigid
-                    // classification, or they stay on the guest.
-                    let rigid = look::vertex_program(lib.metadata(), vrtx, look::RIGID_CLASSIFICATION)
-                        .ok_or_else(|| "no rigid vertex program".to_string())
-                        .and_then(|code| {
-                            let lit = |sun| program::compile_section_rigid_lit(&pass.look, pass.state.alpha_test, &code, dims, sun);
-                            let mut rigid = lit(sun).or_else(|e| if sun { lit(false) } else { Err(e) })?;
-                            rigid.inputs = required_streams(rigid.inputs, look::RIGID_CLASSIFICATION)?;
-                            Ok(rigid)
-                        });
-                    match rigid {
-                        Ok(r) => p.rigid = Some(Box::new(r)),
-                        Err(why) => rigid_refused.entry(why).or_default().push(m),
-                    }
-                }
-                Ok(p)
-            })
-            .and_then(|mut p| {
-                // The stages an animated bitmap frame reaches, with the
-                // images of each: the world binds the one the frame picks
-                // (`layer_pass::frame_image`) at each frame's clock.
-                let frames = p.animation.as_ref().map_or([None; 4], |a| a.frame_counts());
-                if native_render::fog_gpu::frame_choices(frames).is_none() {
-                    return Err(format!(
-                        "animated frames over {frames:?} images wrap a slot with no image or make more than {} texture groups",
-                        native_render::fog_gpu::MAX_FRAME_GROUPS,
-                    ));
-                }
-                if frames.iter().any(Option::is_some) && p.texaccum_stages().contains(&true) {
-                    return Err("animated frames on a pass that accumulates the texture target".into());
-                }
-                for n in 0..p.stages.len() {
-                    let Stage::Bitmap { bitmap, image } = p.stages[n] else { continue };
-                    if p.dims[n].is_none() || layered.contains_key(&(bitmap, image)) {
-                        if let (Some(_), Some(_)) = (frames[n], p.dims[n]) {
-                            return Err(format!("stage {n}'s animated frame reaches a bitmap that is not 2D"));
-                        }
-                        continue;
-                    }
-                    // A linear texture is addressed in texels on the guest
-                    // path (`tex_scale`); the programs take normalised
-                    // coordinates.
-                    uses_palette |= decoder.decode(map, files, images, bitmap, image, n, true)?;
-                    // The stage binds the expansion through its own palette.
-                    p.stages[n] = Stage::Bitmap { bitmap, image: decoder.stage_key((bitmap, image), n).1 };
-                    // Every image the frame can select.
-                    for i in 0..frames[n].unwrap_or(0) {
-                        if layered.contains_key(&(bitmap, i)) {
-                            return Err(format!("stage {n}'s animated frame reaches a bitmap that is not 2D"));
-                        }
-                        uses_palette |= decoder.decode(map, files, images, bitmap, i, n, true)?;
-                        p.frame_images[n].push(Stage::Bitmap { bitmap, image: decoder.stage_key((bitmap, i), n).1 });
-                    }
-                }
-                Ok(p)
+                uses_palette |= c.uses_palette;
+                c.program
             });
         match compiled {
             Ok(p) if level != 0 => {

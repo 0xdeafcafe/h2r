@@ -5855,6 +5855,7 @@ dependencies = [
  "map",
  "native-render",
  "scenario-edit",
+ "shaders",
  "sky-clouds",
  "wgpu",
 ]

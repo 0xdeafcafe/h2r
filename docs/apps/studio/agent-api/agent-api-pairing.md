@@ -548,10 +548,19 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   (`app::playtest_shown`); `view.layers` counts them and `view.snapshot`
   draws them.
 - **Renders.** `ui.render` draws on the CPU (no GPU needed); `view.snapshot`
-  renders the open map offscreen through the viewport's own renderer
-  (wgpu, no window) and answers `NO_GPU` on a machine without an adapter. It
+  renders the open map offscreen as the viewport draws it (wgpu, no window):
+  the level through the game's renderer (`viewport::level::LevelView`, the
+  same stages, look, time of day and Lighting as the window), the overlays
+  over it. It answers `NO_GPU` on a machine without an adapter. It
   answers `renderer` (the viewport's revision, `view::RENDERER`), `sha256` of
-  the PNG and the `camera` as resolved. `projection: "ortho"` draws a
+  the PNG, the `camera` as resolved and `picture`: `game` (the level came
+  from the game's renderer; `false` for a map with no native world),
+  `stages` in order, `sky` (the sky stage ran), `game_world` (the worlds
+  drew the game's world programs, [level-world.md](../../../engine/native-render/world/level-world.md)),
+  `graph_stages`, `draws`, `passes` and `ms`. Beside the game's own frame at
+  the same camera: `game.camera {mode: "editor"}` puts the game's view on
+  the editor camera, `game.snapshot {out}` writes its frame
+  ([frame.md](../frame.md), "One World"). `projection: "ortho"` draws a
   measuring picture of the level alone (no labels or players):
   `span` (required, world units across the width), `axis` (the direction
   the camera looks along: `+x`, `-x`, `+y`, `-y`, or `top`, the default,

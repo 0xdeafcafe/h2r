@@ -17,9 +17,8 @@
 //!  HostedFrame (colour, depth) -> Viewport::render_over -> glyphs, overlays, SMAA
 //! ```
 //!
-//! What stays Studio's old path: a Lighting that is not the game's picture
-//! (Flat, Lightmap only, Collision are editor views), a map with no native
-//! world, and a device with no [`gfx::GfxContext`].
+//! What stays Studio's old path: a map with no native world, and a device
+//! with no [`gfx::GfxContext`].
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -84,6 +83,12 @@ pub(crate) struct Drawn {
     pub size: [u32; 2],
     /// CPU milliseconds the frame took to record and submit.
     pub ms: f32,
+    /// The stages the frame ran, in order (`sky` first when the map's
+    /// sky model is drawn).
+    pub names: Vec<&'static str>,
+    /// Whether the worlds drew the game's world programs
+    /// (`level_world::GameWorldDraw`), not the base look.
+    pub game_world: bool,
 }
 
 /// The renderer and the stages Studio's level feeds it.
@@ -115,7 +120,7 @@ impl LevelLayer for WorldStage {
     /// the volumes later in the frame.
     fn note(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.phase == Phase::Opaque
-            && let Some(first) = lock(&self.worlds).first()
+            && let Some(first) = lock(&self.worlds).first().filter(|w| !w.draws_game_world())
         {
             first.sky_frame(device, queue);
         }
@@ -125,7 +130,7 @@ impl LevelLayer for WorldStage {
         let size = [on.size.0, on.size.1];
         NativeWorld::record_worlds(
             &mut lock(&self.worlds), self.phase, &on.device, &on.queue, encoder, &on.color, on.color_format, &on.depth,
-            on.depth_format, size, camera, view,
+            on.depth_format, size, camera, view, on.lighting,
         )
     }
 }
@@ -148,11 +153,13 @@ impl LevelLayer for ObjectStage {
 }
 
 impl LevelView {
-    /// Whether the viewport's picture comes from the game's renderer for
-    /// this state: the Lighting is the game's picture (`Game`), the map has
-    /// a native world and there is a device context.
-    pub(crate) fn applies(lighting: scenario_edit::native_view::Lighting, vp: &Viewport) -> bool {
-        lighting == scenario_edit::native_view::Lighting::Game && vp.has_native()
+    /// Whether the viewport's picture comes from the game's renderer: the
+    /// map has a native world (and the caller has a device context). Every
+    /// Lighting value draws through it: Game is the game's world, and the
+    /// editor's Flat, Lightmap only and Collision swap the images the world
+    /// draws, under the same frame (one view, no render mode).
+    pub(crate) fn applies(vp: &Viewport) -> bool {
+        vp.has_native()
     }
 
     /// Draws the level at `size` (the viewport target's size) and returns
@@ -212,6 +219,8 @@ impl LevelView {
         };
         let mut view = scenario_edit::native_view::render_camera(camera, size);
         view.viewport = [0, 0, 480, 640];
+        let names: Vec<&'static str> = opaque.iter().chain(&after_lights).map(|l| l.lock().unwrap_or_else(|e| e.into_inner()).name()).collect();
+        let game_world = lock(&worlds).iter().any(NativeWorld::draws_game_world);
         let frame = LevelFrame { camera: view, opaque, after_lights, look };
         self.tick = self.tick.wrapping_add(1);
         let hosted = frame.draw(renderer, (size[0], size[1]), self.tick);
@@ -221,6 +230,8 @@ impl LevelView {
             passes: hosted.report.render_passes,
             size,
             ms: started.elapsed().as_secs_f32() * 1000.0,
+            names,
+            game_world,
         });
         self.frame = Some(hosted);
         self.frame.as_ref()
