@@ -122,7 +122,21 @@ impl<H: StepHost> Run<'_, H> {
         };
         let gt = (g_scale * g) * tl;
         v[2] -= gt;
-        let hz = hs[2] - gt * k.half;
+        let mut hz = hs[2] - gt * k.half;
+
+        // A game's drag (the projectile seam), on the velocity and the half step.
+        let flight = Flight {
+            velocity: v,
+            forward: b.field(ObjectCore::FORWARD),
+            time: tl,
+            ticks: b.projectile_field(P::STEPS),
+        };
+        if let Some(d) = self.host.drag(b, &flight) {
+            hs[0] += d.velocity[0] - v[0];
+            hs[1] += d.velocity[1] - v[1];
+            hz += d.velocity[2] - v[2];
+            v = d.velocity;
+        }
 
         // The range check: past the definition's longest distance the
         // step ends in the state `1`, at the fraction that reaches it.
@@ -222,6 +236,13 @@ impl<H: StepHost> Run<'_, H> {
             let count = self.count as u16 as i16;
             self.host.hit(b, v, &mut self.record, np, self.velocity_argument, count).await;
             self.host.hit_effect(b, &mut self.record, self.def.u16(def::EFFECT)).await;
+            // A game's sticking hit (the projectile seam): held where the
+            // hit left it, by the bit Halo 2's sticky grenade is held by.
+            if b.projectile_field(P::FLAGS) & flags::ARMING_ON == 0 && self.host.stick(b, *v, &self.record).is_some() {
+                let mut still = [0.0; 3];
+                self.host.set_velocity(b, &mut still).await;
+                b.set_projectile_field(P::FLAGS, b.projectile_field(P::FLAGS) | flags::ARMING_ON);
+            }
         }
 
         // Flags bit 3 holds the projectile where it is.
@@ -304,6 +325,12 @@ impl<H: StepHost> Run<'_, H> {
             }
             if self.host.network_mode() != 4 || b.field(ObjectCore::ENTITY) == NONE {
                 let flag = self.count & 0xffff == 0;
+                // A game's detonation point (the projectile seam): Halo 2's
+                // detonation then spawns its effects and projectiles there.
+                if let Some(d) = self.host.detonation(b, &self.record) {
+                    let (forward, up) = (b.field(ObjectCore::FORWARD), b.field(ObjectCore::UP));
+                    self.host.set_transform(b, Some(d.origin), forward, up, None).await;
+                }
                 self.host.detonate(b, flag, self.tl).await;
             } else if b.projectile_field(P::STATE) < 2 {
                 b.set_projectile_field(P::STATE, 2);
