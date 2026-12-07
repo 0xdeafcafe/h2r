@@ -30,7 +30,7 @@
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use agent_proto::FlycamParams;
+use agent_proto_render::FlycamParams;
 use input::host::{HostButton, HostPadState};
 use input::{GatedPad, PadGate};
 

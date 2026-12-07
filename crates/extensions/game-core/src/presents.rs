@@ -63,10 +63,9 @@ pub fn present() {
     // render.capture: the present after the tick asked for is its frame.
     #[cfg(feature = "gpu")]
     crate::frame_sink::present(n);
-    agent::render::PROBE.note_present(n);
-    agent::render::CAPTURE.present(n);
-    #[cfg(feature = "gpu")]
-    agent::render::clip::CLIPS.present(n);
+    // render.frame's recorder, render.capture and render.capture_clip
+    // (game-render's render_agent).
+    crate::capture_hooks::present(n);
 }
 
 /// Counts a present sim mode skipped with the world render

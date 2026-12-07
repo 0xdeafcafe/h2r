@@ -9,7 +9,7 @@ use std::{
 };
 
 use ::xr_projection::{self as math, EyeFovs, MAX_OVERSCAN_DEGREES, OVERSCAN_DEGREES};
-use agent_proto::VrProjectionReply;
+use agent_proto_vr::VrProjectionReply;
 
 #[derive(Clone, Default)]
 enum Policy {

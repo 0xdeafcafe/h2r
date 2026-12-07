@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use agent::Access;
 use agent_proto::sim::SessionKind;
-use agent_proto::{VrStreamStatus, method};
+use agent_proto_vr::{VrStreamStatus, method};
 use serde_json::{Value, json};
 
 use super::pair::Request;

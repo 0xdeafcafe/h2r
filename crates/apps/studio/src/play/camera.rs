@@ -17,7 +17,7 @@
 //! the invented game (`play::testing::StageGame`); `Play::drive_camera` runs
 //! it once a frame over the real link without waiting on the answer.
 
-use agent_proto::{ViewParams, method};
+use agent_proto_render::{ViewParams, method};
 use scenario_edit::geometry::{Camera, Exact, Vec3, add, cross, normalize};
 use serde_json::{Value, json};
 

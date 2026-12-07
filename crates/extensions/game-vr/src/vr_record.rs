@@ -20,10 +20,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use agent_proto::{
-    VrAimSample, VrAimSummary, VrRecordSaveParams, VrRecordStatus, VrRecordingInfo, VrRecordingsReply, VrReplayParams,
-    VrReplayReply, VrReplayStatus, code, method,
-};
+use agent_proto::code;
+use agent_proto_vr::{VrAimSample, VrAimSummary, VrRecordSaveParams, VrRecordStatus, VrRecordingInfo, VrRecordingsReply, VrReplayParams, VrReplayReply, VrReplayStatus, method};
 use agent_proto::RpcError;
 use input::backend::headset::PadSample;
 use input::hands::{Hand, Pose};

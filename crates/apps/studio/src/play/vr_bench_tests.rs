@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 
 use agent::Access;
 use agent_proto::sim::SessionKind;
-use agent_proto::method;
+use agent_proto_vr::method;
 use serde_json::{Value, json};
 use studio_proto::method as m;
 
@@ -34,7 +34,7 @@ fn install(game: &Game, fake: &Shared) {
         "sim.give",
         method::VR_TUNING,
         method::VR_TUNING_SET,
-        method::RENDER_VIEW,
+        agent_proto_render::method::RENDER_VIEW,
         method::VR_RECORDINGS,
         method::VR_REPLAY,
         method::VR_REPLAY_STOP,
@@ -121,8 +121,8 @@ fn the_mirror_follows_the_player_and_off_resets_the_view() {
     let mut api = Api::new();
     play.publish(&mut app);
     ask(&mut api, &mut app, m::VR_BENCH_MIRROR, json!({"on": true}));
-    until(&mut play, &mut app, "the mirror view sent", |_, _| !sent(&fake, method::RENDER_VIEW).is_empty());
-    let view = sent(&fake, method::RENDER_VIEW)[0].clone();
+    until(&mut play, &mut app, "the mirror view sent", |_, _| !sent(&fake, agent_proto_render::method::RENDER_VIEW).is_empty());
+    let view = sent(&fake, agent_proto_render::method::RENDER_VIEW)[0].clone();
     let (player, unit) = app.pairing.player().unwrap();
     let _ = player;
     assert_eq!(unit.position, PLAYER_AT);
@@ -132,7 +132,7 @@ fn the_mirror_follows_the_player_and_off_resets_the_view() {
     play.publish(&mut app);
     assert_eq!(api.call(&mut app, m::VR_BENCH_STATUS, json!({})).unwrap()["mirror"], true);
     ask(&mut api, &mut app, m::VR_BENCH_MIRROR, json!({"on": false}));
-    until(&mut play, &mut app, "the view reset", |_, _| sent(&fake, method::RENDER_VIEW).contains(&json!({"reset": true})));
+    until(&mut play, &mut app, "the view reset", |_, _| sent(&fake, agent_proto_render::method::RENDER_VIEW).contains(&json!({"reset": true})));
     play.publish(&mut app);
     assert_eq!(api.call(&mut app, m::VR_BENCH_STATUS, json!({})).unwrap()["mirror"], false);
 }

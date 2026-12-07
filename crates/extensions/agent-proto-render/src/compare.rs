@@ -10,8 +10,10 @@
 use std::fmt;
 use std::path::Path;
 
-use agent_proto::{CompareParams, CompareReply, RpcError, code};
+use agent_proto::{RpcError, code};
 use serde_json::json;
+
+use crate::{CompareParams, CompareReply};
 
 /// Straight RGBA8, row by row.
 #[derive(Debug, Clone, PartialEq, Eq)]

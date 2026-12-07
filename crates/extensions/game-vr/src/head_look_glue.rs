@@ -20,12 +20,9 @@
 //! drag, the agent API (`render.head`) and later a headset over the
 //! network are all just producers of it.
 
-use agent_proto::{
-    HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply, RpcError, VrHand,
-    VrCaptureParams, VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigParams,
-    VrScaleReply, VrScaleSetParams, VrStreamMetricsParams, VrStreamStartParams, VrStreamStatus, VR_STREAM_PORT, code,
-    method,
-};
+use agent_proto::{RpcError, code};
+use agent_proto_render::{HeadAppliedView, HeadCurrent, HeadParams, HeadRequest, HeadTestcardParams, HeadTestcardReply};
+use agent_proto_vr::{VrHand, VrCaptureParams, VrHandsReply, VrHandsSetParams, VrPad, VrPose, VrPoseSetParams, VrPoseSetReply, VrRigParams, VrScaleReply, VrScaleSetParams, VrStreamMetricsParams, VrStreamStartParams, VrStreamStatus, VR_STREAM_PORT, method};
 use hooks::{Builder, Feature, Manifest, Registry};
 
 /// The feature's name (`H2_FEATURES=head-look=off` draws the game's own
@@ -532,7 +529,7 @@ fn vr_stream_stop() -> VrStreamStatus {
 /// between ticks keeps a scene's views agreed on one pose.
 fn install_methods(agent: &agent::Agent) {
     crate::vr_record::install(agent);
-    agent.add_game_method(method::RENDER_HEAD, agent::Access::Act, |params, _| {
+    agent.add_game_method(agent_proto_render::method::RENDER_HEAD, agent::Access::Act, |params, _| {
         let request = serde_json::from_value::<HeadParams>(params)
             .map_err(|err| invalid(err.to_string()))?
             .check()
@@ -543,7 +540,7 @@ fn install_methods(agent: &agent::Agent) {
         }
         Ok(serde_json::Value::Null)
     });
-    agent.add_game_method(method::HEAD_TESTCARD, agent::Access::Act, |params, _| {
+    agent.add_game_method(agent_proto_render::method::HEAD_TESTCARD, agent::Access::Act, |params, _| {
         let params = serde_json::from_value::<HeadTestcardParams>(params)
             .map_err(|err| invalid(err.to_string()))?;
         let was = crate::head_testcard::set(params.on);
@@ -602,16 +599,16 @@ fn install_methods(agent: &agent::Agent) {
     // CPU recount per eye and alters no output.
     agent.add_method(method::VR_CULL_SNAPSHOT, agent::Access::Read, |params| {
         let params = if params.is_null() {
-            agent_proto::VrCullSnapshotParams::default()
+            agent_proto_vr::VrCullSnapshotParams::default()
         } else {
-            serde_json::from_value::<agent_proto::VrCullSnapshotParams>(params).map_err(|err| invalid(err.to_string()))?
+            serde_json::from_value::<agent_proto_vr::VrCullSnapshotParams>(params).map_err(|err| invalid(err.to_string()))?
         };
         #[cfg(feature = "gpu")]
         let reply = crate::vr_cull_snapshot::reply(params);
         #[cfg(not(feature = "gpu"))]
         let reply = {
             let _ = params;
-            agent_proto::VrCullSnapshotReply::default()
+            agent_proto_vr::VrCullSnapshotReply::default()
         };
         serde_json::to_value(reply).map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
     });
@@ -660,7 +657,7 @@ fn install_methods(agent: &agent::Agent) {
     crate::vr_grip::install(agent);
     #[cfg(feature = "gpu")]
     crate::vr_tuning::install(agent);
-    agent.add_game_method(method::RENDER_HEAD_CURRENT, agent::Access::Read, |_, _| {
+    agent.add_game_method(agent_proto_render::method::RENDER_HEAD_CURRENT, agent::Access::Read, |_, _| {
         serde_json::to_value(current())
             .map_err(|err| RpcError::new(code::UNAVAILABLE, err.to_string()))
     });
@@ -669,7 +666,7 @@ fn install_methods(agent: &agent::Agent) {
 #[cfg(feature = "gpu")]
 fn install_projection_methods(agent: &agent::Agent) {
     use crate::xr_projection;
-    use agent_proto::{VrProjectionGeneration, VrProjectionSetParams};
+    use agent_proto_vr::{VrProjectionGeneration, VrProjectionSetParams};
 
     fn projection_status() -> Result<serde_json::Value, RpcError> {
         serde_json::to_value(crate::xr_projection::status())
@@ -1015,7 +1012,7 @@ mod tests {
     #[cfg(feature = "gpu")]
     #[test]
     fn a_synthetic_pose_reaches_both_eyes_and_disabling_takes_it_back() {
-        use agent_proto::VrPoseSetParams;
+        use agent_proto_vr::VrPoseSetParams;
         let _g = serial();
         vr_stream_stop();
         let port = crate::head_pose_adb::test_port();

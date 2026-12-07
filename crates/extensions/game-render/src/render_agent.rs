@@ -1,5 +1,9 @@
-//! `render.frame` and `render.stats` (docs/extensions/agent/agent-api-render.md,
+//! The agent's `render.frame` and `render.stats` (docs/extensions/agent/agent-api-render.md,
 //! "`render`: the frame and the pipeline"), and the FrameScene methods.
+//! They live here, not in the `agent` crate, so the agent and `game-core`
+//! don't depend on `agent-proto-render`: core's presents, tick marks and
+//! the memory recorder reach [`PROBE`], [`CAPTURE`], [`HOSTED`] and
+//! [`clip::CLIPS`] through `game_core::capture_hooks` ([`install_hooks`]).
 //!
 //! [`FrameProbe`] holds the recorder's arming and its last report. The
 //! producer is the native frame graph: when the frame owner draws a sealed
@@ -13,7 +17,7 @@
 //!
 //! The FrameScene methods (docs/engine/frame-scene/frame-scene.md, sections 9 and 10):
 //!
-//! - `render.compare`: two PNG files compared ([`crate::compare`]).
+//! - `render.compare`: two PNG files compared ([`agent_proto_render::compare`]).
 //! - `render.capture`: the frame of a sim tick as a PNG. [`FrameCapture`]
 //!   ([`CAPTURE`]) is told each tick that ends and each present (one
 //!   relaxed load each when nothing is asked); the present after the tick
@@ -39,7 +43,8 @@
 //!   rendering of its sealed scene, through the host's [`ParitySource`].
 //!
 //! `render.picture.*`: the presented frames, live, in a shared-memory ring
-//! or a JPEG stream ([`picture`]).
+//! or a JPEG stream, stays in the agent (`agent::picture`): it names no
+//! render type.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -47,18 +52,14 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use timeline::host_clock::Instant;
 
-use agent_proto::{
-    CaptureCamera, CaptureLighting, CaptureReply, CaptureSource, CompareParams, DrawRecord, FrameCaptureParams,
-    FrameParams, FrameRecord, FrameReply, ParityParams, PassRecord, RenderStats, RpcError,
-    RenderObject, RenderObjectParams, RenderPickParams, SceneParams, SceneReply, code, method,
-};
+use agent_proto::{RpcError, code};
+use agent_proto_render::{CaptureCamera, CaptureLighting, CaptureReply, CaptureSource, CompareParams, DrawRecord, FrameCaptureParams, FrameParams, FrameRecord, FrameReply, ParityParams, PassRecord, RenderStats, RenderObject, RenderObjectParams, RenderPickParams, SceneParams, SceneReply, method};
 use live_proto::maps::{MapId, Sha256};
 use serde_json::{Map, Value};
 
-use crate::exec::{Access, Agent};
+use agent::{Access, Agent};
 
 pub mod clip;
-pub mod picture;
 pub mod private_graph;
 
 /// One draw, as the walk of the frame graph describes it
@@ -326,15 +327,15 @@ fn reply(s: &ProbeState) -> FrameReply {
 
 /// What `render.stats` reads, each `None` where that piece isn't running.
 pub struct RenderSources {
-    pub display_rate: Box<dyn Fn() -> Option<agent_proto::DisplayRateStats> + Send>,
-    pub ui: Box<dyn Fn() -> Option<agent_proto::UiStats> + Send>,
-    pub effects: Box<dyn Fn() -> Option<agent_proto::EffectStats> + Send>,
+    pub display_rate: Box<dyn Fn() -> Option<agent_proto_render::DisplayRateStats> + Send>,
+    pub ui: Box<dyn Fn() -> Option<agent_proto_render::UiStats> + Send>,
+    pub effects: Box<dyn Fn() -> Option<agent_proto_render::EffectStats> + Send>,
     pub counters: Box<dyn Fn() -> Option<Value> + Send>,
-    pub vr_cull: Box<dyn Fn() -> Option<agent_proto::VrCullStats> + Send>,
-    pub water: Box<dyn Fn() -> Option<agent_proto::WaterStats> + Send>,
-    pub uploads: Box<dyn Fn() -> Option<agent_proto::UploadStats> + Send>,
-    pub targets: Box<dyn Fn() -> Option<std::collections::BTreeMap<String, agent_proto::TargetKindStats>> + Send>,
-    pub reflections: Box<dyn Fn() -> Option<agent_proto::ReflectionStats> + Send>,
+    pub vr_cull: Box<dyn Fn() -> Option<agent_proto_render::VrCullStats> + Send>,
+    pub water: Box<dyn Fn() -> Option<agent_proto_render::WaterStats> + Send>,
+    pub uploads: Box<dyn Fn() -> Option<agent_proto_render::UploadStats> + Send>,
+    pub targets: Box<dyn Fn() -> Option<std::collections::BTreeMap<String, agent_proto_render::TargetKindStats>> + Send>,
+    pub reflections: Box<dyn Fn() -> Option<agent_proto_render::ReflectionStats> + Send>,
 }
 
 /// Adds the frame recorders (over `probe`) and `render.stats` (over `sources`).
@@ -347,7 +348,7 @@ pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSou
                 serde_json::from_value(v)
                     .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
             };
-            let probe = if p.source == Some(agent_proto::frame_graph::Source::Private) {
+            let probe = if p.source == Some(agent_proto_render::frame_graph::Source::Private) {
                 if !private_capture_available() {
                     return Err(RpcError::new(code::UNAVAILABLE, "no private-target scene renderer registered"));
                 }
@@ -418,7 +419,7 @@ fn validate_pick(p: &RenderPickParams) -> Result<(), RpcError> {
 // ---- render.scene and render.parity: filled by the host ----
 
 /// Fills `render.scene` (boot's scene glue registers it).
-pub type SceneSource = fn(dump: bool) -> Result<agent_proto::SceneReply, String>;
+pub type SceneSource = fn(dump: bool) -> Result<agent_proto_render::SceneReply, String>;
 
 /// Fills `render.object`: the object stages for `handle` in `view` (`None`
 /// the first game view) at the last sealed frame, read with the guest's
@@ -428,22 +429,22 @@ pub type ObjectSource =
 
 /// Fills `render.particles`: the systems of the last published set, as the
 /// params ask. Reads CPU-side state only.
-pub type ParticlesSource = fn(&agent_proto::RenderParticlesParams) -> Result<agent_proto::RenderParticles, String>;
+pub type ParticlesSource = fn(&agent_proto_render::RenderParticlesParams) -> Result<agent_proto_render::RenderParticles, String>;
 
 /// Fills `render.pick`: what is under a point of a view at the last sealed
 /// frame, read with the guest's memory (the objects' spheres, the world's
 /// ray). The agent has checked the params' shape.
 pub type PickSource =
-    fn(&mut dyn guest_layout::GuestMemory, &agent_proto::RenderPickParams) -> Result<agent_proto::RenderPick, String>;
+    fn(&mut dyn guest_layout::GuestMemory, &agent_proto_render::RenderPickParams) -> Result<agent_proto_render::RenderPick, String>;
 
 /// Fills `render.effects`: the effect items of the last sealed frame as the
 /// params ask.
-pub type EffectsSource = fn(&agent_proto::RenderEffectsParams) -> Result<agent_proto::RenderEffects, String>;
+pub type EffectsSource = fn(&agent_proto_render::RenderEffectsParams) -> Result<agent_proto_render::RenderEffects, String>;
 
 /// Fills `render.flares`: the flare array's entries as the params ask, read
 /// with the guest's memory.
 pub type FlaresSource =
-    fn(&mut dyn guest_layout::GuestMemory, &agent_proto::RenderFlaresParams) -> Result<agent_proto::RenderFlares, String>;
+    fn(&mut dyn guest_layout::GuestMemory, &agent_proto_render::RenderFlaresParams) -> Result<agent_proto_render::RenderFlares, String>;
 
 mod parity;
 pub use parity::{ParityRequest, ParitySource};
@@ -461,7 +462,7 @@ pub enum LightsRequest {
 
 /// The probe's answer.
 pub enum LightsAnswer {
-    Point { lights: Vec<agent_proto::PickLight>, skipped: u32 },
+    Point { lights: Vec<agent_proto_render::PickLight>, skipped: u32 },
     Mask { n: u32, position: [f32; 3], size: (u32, u32), lit: Vec<u8>, skipped: u32 },
 }
 
@@ -493,7 +494,7 @@ pub struct TargetImage {
 /// when that frame has walked (`None` until then).
 #[derive(Clone, Copy)]
 pub struct TargetSource {
-    pub arm: fn(&agent_proto::RenderTargetParams) -> Result<u64, String>,
+    pub arm: fn(&agent_proto_render::RenderTargetParams) -> Result<u64, String>,
     pub take: fn(u64) -> Option<Result<TargetImage, String>>,
 }
 
@@ -502,29 +503,29 @@ pub struct TargetSource {
 /// cross over when that frame has walked (`None` until then).
 #[derive(Clone, Copy)]
 pub struct ReflectionProbeSource {
-    pub arm: fn(&agent_proto::RenderReflectionProbeParams) -> Result<u64, String>,
+    pub arm: fn(&agent_proto_render::RenderReflectionProbeParams) -> Result<u64, String>,
     pub take: fn(u64) -> Option<Result<TargetImage, String>>,
 }
 
 /// Writes the probe's cross `image` to `path` and describes it: four
 /// faces across, three down, so a face is a third of its height.
-fn write_probe(path: &Path, image: TargetImage) -> Result<agent_proto::RenderReflectionProbeReply, RpcError> {
+fn write_probe(path: &Path, image: TargetImage) -> Result<agent_proto_render::RenderReflectionProbeReply, RpcError> {
     let (width, height) = image.size;
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir).map_err(|e| RpcError::new(code::UNAVAILABLE, format!("{}: {e}", dir.display())))?;
     }
-    crate::compare::write_png(path, &crate::compare::Rgba { width, height, pixels: image.rgba })
+    agent_proto_render::compare::write_png(path, &agent_proto_render::compare::Rgba { width, height, pixels: image.rgba })
         .map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))?;
-    Ok(agent_proto::RenderReflectionProbeReply { path: path.display().to_string(), width, height, face: height / 3, format: image.format })
+    Ok(agent_proto_render::RenderReflectionProbeReply { path: path.display().to_string(), width, height, face: height / 3, format: image.format })
 }
 
 /// Writes `image` as `target-<seq>.png` under `dir` and describes it.
-fn write_target(dir: &Path, seq: u64, image: TargetImage) -> Result<agent_proto::RenderTargetReply, RpcError> {
+fn write_target(dir: &Path, seq: u64, image: TargetImage) -> Result<agent_proto_render::RenderTargetReply, RpcError> {
     let path = dir.join(format!("target-{}-{seq}.png", std::process::id()));
     let (width, height) = image.size;
-    crate::compare::write_png(&path, &crate::compare::Rgba { width, height, pixels: image.rgba })
+    agent_proto_render::compare::write_png(&path, &agent_proto_render::compare::Rgba { width, height, pixels: image.rgba })
         .map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))?;
-    Ok(agent_proto::RenderTargetReply { path: path.display().to_string(), width, height, format: image.format })
+    Ok(agent_proto_render::RenderTargetReply { path: path.display().to_string(), width, height, format: image.format })
 }
 
 /// The window fractions `(u, v)` of a pick's point, as the pick reads it.
@@ -550,13 +551,13 @@ fn write_mask(
     size: (u32, u32),
     lit: &[u8],
     skipped: u32,
-) -> Result<agent_proto::RenderLightsMaskReply, RpcError> {
+) -> Result<agent_proto_render::RenderLightsMaskReply, RpcError> {
     let path = dir.join(format!("lights-{}-{seq}.png", std::process::id()));
     let (width, height) = size;
     let pixels: Vec<u8> = lit.iter().flat_map(|&l| [l, l, l, 255]).collect();
-    crate::compare::write_png(&path, &crate::compare::Rgba { width, height, pixels })
+    agent_proto_render::compare::write_png(&path, &agent_proto_render::compare::Rgba { width, height, pixels })
         .map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))?;
-    Ok(agent_proto::RenderLightsMaskReply {
+    Ok(agent_proto_render::RenderLightsMaskReply {
         n,
         position,
         path: path.display().to_string(),
@@ -569,7 +570,7 @@ fn write_mask(
 
 /// One tile's atlas region as grey pixels, 255 the cleared far plane.
 pub struct SunTilePng {
-    /// The tile's key ([`agent_proto::RenderSunTile::id`]).
+    /// The tile's key ([`agent_proto_render::RenderSunTile::id`]).
     pub id: u64,
     pub size: (u32, u32),
     pub gray: Vec<u8>,
@@ -580,7 +581,7 @@ pub struct SunTilePng {
 /// the regions when that frame has walked; `None` until then).
 #[derive(Clone, Copy)]
 pub struct SunTilesSource {
-    pub tiles: fn() -> Result<agent_proto::RenderSunTiles, String>,
+    pub tiles: fn() -> Result<agent_proto_render::RenderSunTiles, String>,
     pub arm_png: fn() -> Result<u64, String>,
     pub take_png: fn(u64) -> Option<Result<Vec<SunTilePng>, String>>,
 }
@@ -596,14 +597,14 @@ fn write_sun_tiles(
     dir: &Path,
     seq: u64,
     pngs: Vec<SunTilePng>,
-    answer: &mut agent_proto::RenderSunTiles,
+    answer: &mut agent_proto_render::RenderSunTiles,
 ) -> Result<(), RpcError> {
     for png in pngs {
         let Some(tile) = answer.tiles.iter_mut().find(|t| t.id == png.id) else { continue };
         let path = dir.join(format!("sun-tile-{}-{seq}-{:x}.png", std::process::id(), png.id));
         let (width, height) = png.size;
         let pixels: Vec<u8> = png.gray.iter().flat_map(|&g| [g, g, g, 255]).collect();
-        crate::compare::write_png(&path, &crate::compare::Rgba { width, height, pixels })
+        agent_proto_render::compare::write_png(&path, &agent_proto_render::compare::Rgba { width, height, pixels })
             .map_err(|e| RpcError::new(code::UNAVAILABLE, e.to_string()))?;
         tile.path = Some(path.display().to_string());
     }
@@ -892,6 +893,22 @@ pub struct CaptureWrite {
 
 /// The game's.
 pub static CAPTURE: FrameCapture = FrameCapture::new(&PROBE, &HOSTED);
+
+/// Puts the game's recorder, capture and clip where core's presents, tick
+/// marks and memory recorder call them (`game_core::capture_hooks`). The
+/// game's registration calls it before the first present.
+pub fn install_hooks() {
+    crate::capture_hooks::set(crate::capture_hooks::CaptureHooks {
+        present: |n| {
+            PROBE.note_present(n);
+            CAPTURE.present(n);
+            #[cfg(feature = "gpu")]
+            clip::CLIPS.present(n);
+        },
+        tick_ended: |tick| CAPTURE.tick_ended(tick),
+        last_tick: || HOSTED.last_tick(),
+    });
+}
 
 impl FrameCapture {
     pub const fn new(probe: &'static FrameProbe, hosted: &'static Hosted) -> FrameCapture {
@@ -1281,9 +1298,9 @@ impl FrameCapture {
 
 /// `render.census`' answer from the census (`engine::read_census`) and
 /// the frame world's live reads.
-pub fn census_reply(c: &engine::read_census::Census, live_reads: u64) -> agent_proto::RenderCensus {
+pub fn census_reply(c: &engine::read_census::Census, live_reads: u64) -> agent_proto_render::RenderCensus {
     let per = |n: u64| if c.frames == 0 { 0.0 } else { n as f64 / c.frames as f64 };
-    agent_proto::RenderCensus {
+    agent_proto_render::RenderCensus {
         frames: c.frames,
         reads: c.reads(),
         per_frame: per(c.reads()),
@@ -1292,7 +1309,7 @@ pub fn census_reply(c: &engine::read_census::Census, live_reads: u64) -> agent_p
         rows: c
             .rows
             .iter()
-            .map(|r| agent_proto::RenderCensusRow {
+            .map(|r| agent_proto_render::RenderCensusRow {
                 step: r.step.to_owned(),
                 region: r.region.name().to_owned(),
                 reads: r.reads,
@@ -1304,7 +1321,7 @@ pub fn census_reply(c: &engine::read_census::Census, live_reads: u64) -> agent_p
         pages: c
             .pages
             .iter()
-            .map(|&(page, reads)| agent_proto::RenderCensusPage {
+            .map(|&(page, reads)| agent_proto_render::RenderCensusPage {
                 page: format!("{page:#010x}"),
                 region: engine::read_census::region_of(page, None).name().to_owned(),
                 reads,
@@ -1322,7 +1339,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
     };
     agent.add_method(method::RENDER_COMPARE, Access::Read, move |v| {
         let p: CompareParams = serde_json::from_value(v).map_err(invalid)?;
-        let r = crate::compare::compare_files(&p).map_err(|e| e.rpc())?;
+        let r = agent_proto_render::compare::compare_files(&p).map_err(|e| e.rpc())?;
         reply(serde_json::to_value(r))
     });
     agent.add_game_method(method::RENDER_CAPTURE, Access::Read, move |v, ctx| {
@@ -1350,7 +1367,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         reply(serde_json::to_value(hosted.scene(p.dump)?))
     });
     agent.add_method(method::RENDER_CENSUS, Access::Read, move |v| {
-        let p: agent_proto::RenderCensusParams = if v.is_null() {
+        let p: agent_proto_render::RenderCensusParams = if v.is_null() {
             Default::default()
         } else {
             serde_json::from_value(v).map_err(invalid)?
@@ -1373,7 +1390,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
                 "render.object reads the native renderer's gather, and nothing registered one",
             )
         })?;
-        let datum = crate::raw::datum(ctx, &p.id)?;
+        let datum = agent::raw::datum(ctx, &p.id)?;
         let mut reply_object = ctx.with_guest(|m| {
             source(m, datum, p.view.as_deref()).map_err(|e| RpcError::new(code::UNAVAILABLE, e))
         })?;
@@ -1381,7 +1398,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         reply(serde_json::to_value(reply_object))
     });
     agent.add_method(method::RENDER_PARTICLES, Access::Read, move |v| {
-        let p: agent_proto::RenderParticlesParams = if v.is_null() {
+        let p: agent_proto_render::RenderParticlesParams = if v.is_null() {
             Default::default()
         } else {
             serde_json::from_value(v).map_err(invalid)?
@@ -1396,7 +1413,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         reply(serde_json::to_value(r))
     });
     agent.add_game_method(method::RENDER_SUN_TILES, Access::Read, move |v, ctx| {
-        let p: agent_proto::RenderSunTilesParams = if v.is_null() {
+        let p: agent_proto_render::RenderSunTilesParams = if v.is_null() {
             Default::default()
         } else {
             serde_json::from_value(v).map_err(invalid)?
@@ -1427,7 +1444,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         Ok(Value::Null)
     });
     agent.add_method(method::RENDER_EFFECTS, Access::Read, move |v| {
-        let p: agent_proto::RenderEffectsParams = if v.is_null() {
+        let p: agent_proto_render::RenderEffectsParams = if v.is_null() {
             Default::default()
         } else {
             serde_json::from_value(v).map_err(invalid)?
@@ -1448,7 +1465,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         reply(serde_json::to_value(r))
     });
     agent.add_game_method(method::RENDER_TARGET, Access::Read, move |v, ctx| {
-        let p: agent_proto::RenderTargetParams = serde_json::from_value(v).map_err(invalid)?;
+        let p: agent_proto_render::RenderTargetParams = serde_json::from_value(v).map_err(invalid)?;
         p.check().map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
         let source = hosted.target_source().ok_or_else(|| {
             RpcError::new(
@@ -1473,7 +1490,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
     });
     agent.add_game_method(method::RENDER_REFLECTION_PROBE, Access::Read, move |v, ctx| {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let p: agent_proto::RenderReflectionProbeParams =
+        let p: agent_proto_render::RenderReflectionProbeParams =
             if v.is_null() { Default::default() } else { serde_json::from_value(v).map_err(invalid)? };
         let source = hosted.reflection_probe_source().ok_or_else(|| {
             RpcError::new(
@@ -1540,7 +1557,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         Ok(Value::Null)
     });
     agent.add_game_method(method::RENDER_LIGHTS_MASK, Access::Read, move |v, ctx| {
-        let p: agent_proto::RenderLightsMaskParams = serde_json::from_value(v).map_err(invalid)?;
+        let p: agent_proto_render::RenderLightsMaskParams = serde_json::from_value(v).map_err(invalid)?;
         let source = hosted.lights_source().ok_or_else(|| {
             RpcError::new(code::UNAVAILABLE, "render.lights.mask reads the native renderer's light passes, and nothing registered a source")
         })?;
@@ -1560,7 +1577,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         Ok(Value::Null)
     });
     agent.add_game_method(method::RENDER_FLARES, Access::Read, move |v, ctx| {
-        let p: agent_proto::RenderFlaresParams = if v.is_null() {
+        let p: agent_proto_render::RenderFlaresParams = if v.is_null() {
             Default::default()
         } else {
             serde_json::from_value(v).map_err(invalid)?
@@ -1849,7 +1866,7 @@ mod frame_scene_tests {
             frame: 7,
             tick: 3,
             hash: "00ff00ff".into(),
-            views: vec![agent_proto::SceneViewRecord {
+            views: vec![agent_proto_render::SceneViewRecord {
                 key: "game:0:0".into(),
                 instances: 12,
                 ..Default::default()
@@ -1944,7 +1961,7 @@ mod frame_scene_tests {
             s.last = Some(FrameRecord {
                 seq: armed,
                 present: 63,
-                snaps: vec![agent_proto::SnapRecord {
+                snaps: vec![agent_proto_render::SnapRecord {
                     pass: 0,
                     file: Some("/nowhere/frame-1-pass-0.png".into()),
                     error: None,
@@ -1974,9 +1991,9 @@ mod frame_scene_tests {
 
     struct Ticking(u64);
 
-    impl crate::Reader for Ticking {
-        fn status(&mut self) -> crate::GameStatus {
-            crate::GameStatus {
+    impl agent::Reader for Ticking {
+        fn status(&mut self) -> agent::GameStatus {
+            agent::GameStatus {
                 tick: Some(self.0),
                 ..Default::default()
             }
@@ -1988,7 +2005,7 @@ mod frame_scene_tests {
 
     struct Rig {
         agent: Agent,
-        conn: crate::ConnId,
+        conn: agent::ConnId,
         rx: Receiver<String>,
         hosted: &'static Hosted,
         capture: &'static FrameCapture,
@@ -2032,9 +2049,9 @@ mod frame_scene_tests {
     }
 
     fn parity(request: ParityRequest) {
-        request.finish(Ok(agent_proto::ParityReply {
+        request.finish(Ok(agent_proto_render::ParityReply {
             tick: Some(6),
-            compare: agent_proto::CompareReply {
+            compare: agent_proto_render::CompareReply {
                 size: [4, 4],
                 max_channel: 6,
                 within_bar: true,
@@ -2045,9 +2062,9 @@ mod frame_scene_tests {
 
     struct WithGuest(guest_layout::testing::FakeGuest);
 
-    impl crate::Reader for WithGuest {
-        fn status(&mut self) -> crate::GameStatus {
-            crate::GameStatus { tick: Some(5), ..Default::default() }
+    impl agent::Reader for WithGuest {
+        fn status(&mut self) -> agent::GameStatus {
+            agent::GameStatus { tick: Some(5), ..Default::default() }
         }
         fn objects(&mut self) -> Result<Vec<agent_proto::Object>, String> {
             Ok(vec![agent_proto::Object {
@@ -2103,15 +2120,15 @@ mod frame_scene_tests {
         assert_eq!(strange["error"]["code"], code::INVALID_PARAMS, "{strange}");
     }
 
-    fn two_systems(p: &agent_proto::RenderParticlesParams) -> Result<agent_proto::RenderParticles, String> {
-        let one = |path: &str| agent_proto::RenderParticleSystem { prt3: Some(path.into()), live: 3, ..Default::default() };
+    fn two_systems(p: &agent_proto_render::RenderParticlesParams) -> Result<agent_proto_render::RenderParticles, String> {
+        let one = |path: &str| agent_proto_render::RenderParticleSystem { prt3: Some(path.into()), live: 3, ..Default::default() };
         let all = [one("fx\\a"), one("fx\\b")];
         let kept: Vec<_> = all
             .into_iter()
             .filter(|s| p.filter.as_deref().is_none_or(|f| s.prt3.as_deref().unwrap_or("").contains(f)))
             .take(p.limit.unwrap_or(50) as usize)
             .collect();
-        Ok(agent_proto::RenderParticles { total: 2, systems: kept })
+        Ok(agent_proto_render::RenderParticles { total: 2, systems: kept })
     }
 
     #[test]
@@ -2133,11 +2150,11 @@ mod frame_scene_tests {
         assert_eq!(ask(json!({"limit": 0}))["error"]["code"], code::INVALID_PARAMS);
     }
 
-    fn one_sun_tile() -> Result<agent_proto::RenderSunTiles, String> {
-        Ok(agent_proto::RenderSunTiles {
+    fn one_sun_tile() -> Result<agent_proto_render::RenderSunTiles, String> {
+        Ok(agent_proto_render::RenderSunTiles {
             frame: 3,
             atlas_edge: 4096,
-            tiles: vec![agent_proto::RenderSunTile {
+            tiles: vec![agent_proto_render::RenderSunTile {
                 id: 7,
                 handle: "0xe3d00161".into(),
                 rect: [0, 0, 128, 128],
@@ -2183,11 +2200,11 @@ mod frame_scene_tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    fn picked(_: &mut dyn guest_layout::GuestMemory, p: &RenderPickParams) -> Result<agent_proto::RenderPick, String> {
-        Ok(agent_proto::RenderPick {
+    fn picked(_: &mut dyn guest_layout::GuestMemory, p: &RenderPickParams) -> Result<agent_proto_render::RenderPick, String> {
+        Ok(agent_proto_render::RenderPick {
             view: p.view.clone().unwrap_or_else(|| "game:0:0".into()),
-            hits: vec![agent_proto::PickHit {
-                kind: agent_proto::pick_kind::STRUCTURE.into(),
+            hits: vec![agent_proto_render::PickHit {
+                kind: agent_proto_render::pick_kind::STRUCTURE.into(),
                 distance: p.x + p.y,
                 tested: "triangles".into(),
                 ..Default::default()
@@ -2196,16 +2213,16 @@ mod frame_scene_tests {
         })
     }
 
-    fn one_flare(_: &mut dyn guest_layout::GuestMemory, p: &agent_proto::RenderFlaresParams) -> Result<agent_proto::RenderFlares, String> {
-        let entry = agent_proto::FlareEntry { view: p.view.unwrap_or(0), lens: Some("needle".into()), byte: 200, ..Default::default() };
+    fn one_flare(_: &mut dyn guest_layout::GuestMemory, p: &agent_proto_render::RenderFlaresParams) -> Result<agent_proto_render::RenderFlares, String> {
+        let entry = agent_proto_render::FlareEntry { view: p.view.unwrap_or(0), lens: Some("needle".into()), byte: 200, ..Default::default() };
         let keep = p.lens.as_deref().is_none_or(|l| "needle".contains(l));
-        Ok(agent_proto::RenderFlares { on: true, entries: if keep { vec![entry] } else { Vec::new() }, ..Default::default() })
+        Ok(agent_proto_render::RenderFlares { on: true, entries: if keep { vec![entry] } else { Vec::new() }, ..Default::default() })
     }
 
-    fn one_effect(p: &agent_proto::RenderEffectsParams) -> Result<agent_proto::RenderEffects, String> {
-        let item = agent_proto::RenderEffect { kind: "light_volume".into(), blend: 3, view: p.view.unwrap_or(0), ..Default::default() };
+    fn one_effect(p: &agent_proto_render::RenderEffectsParams) -> Result<agent_proto_render::RenderEffects, String> {
+        let item = agent_proto_render::RenderEffect { kind: "light_volume".into(), blend: 3, view: p.view.unwrap_or(0), ..Default::default() };
         let keep = p.kind.as_deref().is_none_or(|k| k == "light_volume");
-        Ok(agent_proto::RenderEffects { frame: Some(7), total: u32::from(keep), items: if keep { vec![item] } else { Vec::new() } })
+        Ok(agent_proto_render::RenderEffects { frame: Some(7), total: u32::from(keep), items: if keep { vec![item] } else { Vec::new() } })
     }
 
     #[test]
@@ -2349,7 +2366,7 @@ mod frame_scene_tests {
 
     static TARGET_READY: AtomicBool = AtomicBool::new(false);
 
-    fn arm_target(p: &agent_proto::RenderTargetParams) -> Result<u64, String> {
+    fn arm_target(p: &agent_proto_render::RenderTargetParams) -> Result<u64, String> {
         match p.target.as_deref() {
             Some("nowhere") => Err("nowhere is not a target".into()),
             _ => Ok(7),
@@ -2388,17 +2405,17 @@ mod frame_scene_tests {
         r.hosted.set_target_source(TargetSource { arm: arm_target, take: take_target });
         TARGET_READY.store(false, Ordering::Relaxed);
         r.send(method::RENDER_TARGET, json!({"engine_texture": 17}));
-        for tick in [1, crate::exec::DEFER_TICKS_MAX + 100] {
+        for tick in [1, agent::DEFER_TICKS_MAX + 100] {
             assert_eq!(r.tick(tick), None, "tick {tick}: the renderer has not drawn yet");
         }
         TARGET_READY.store(true, Ordering::Relaxed);
-        let e = r.tick(crate::exec::DEFER_TICKS_MAX + 102).expect("the frame walked");
+        let e = r.tick(agent::DEFER_TICKS_MAX + 102).expect("the frame walked");
         assert_eq!(e["error"]["code"], code::UNAVAILABLE, "{e}");
     }
 
     static PROBE_READY: AtomicBool = AtomicBool::new(false);
 
-    fn arm_probe(p: &agent_proto::RenderReflectionProbeParams) -> Result<u64, String> {
+    fn arm_probe(p: &agent_proto_render::RenderReflectionProbeParams) -> Result<u64, String> {
         match p.view {
             3 => Err("game view 3 has no reflection probe".into()),
             _ => Ok(11),
@@ -2415,7 +2432,7 @@ mod frame_scene_tests {
     #[test]
     fn render_reflection_probe_is_listed_checks_its_params_and_writes_the_cross() {
         let r = Rig::new();
-        let m = r.call(method::METHODS, Value::Null, 1);
+        let m = r.call(agent_proto::method::METHODS, Value::Null, 1);
         assert!(m["result"].as_array().unwrap().contains(&json!(method::RENDER_REFLECTION_PROBE)), "{m}");
         let e = r.call(method::RENDER_REFLECTION_PROBE, json!({}), 2);
         assert_eq!(e["error"]["code"], code::UNAVAILABLE, "no source: {e}");
@@ -2432,7 +2449,7 @@ mod frame_scene_tests {
         let ok = r.tick(6).expect("the frame walked");
         assert_eq!(ok["result"]["path"], out.display().to_string(), "{ok}");
         assert_eq!((&ok["result"]["width"], &ok["result"]["height"], &ok["result"]["face"]), (&json!(4), &json!(3), &json!(1)));
-        let back = crate::compare::read_png(&out).unwrap();
+        let back = agent_proto_render::compare::read_png(&out).unwrap();
         assert_eq!((back.width, back.height), (4, 3));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2449,7 +2466,7 @@ mod frame_scene_tests {
     fn take_lights(_: u64) -> Option<Result<LightsAnswer, String>> {
         LIGHTS_READY.load(Ordering::Relaxed).then(|| {
             Ok(LightsAnswer::Point {
-                lights: vec![agent_proto::PickLight { n: 2, position: [1.0, 2.0, 3.0], layer: 12, contribution: 0.25, rgb: [0.25; 3] }],
+                lights: vec![agent_proto_render::PickLight { n: 2, position: [1.0, 2.0, 3.0], layer: 12, contribution: 0.25, rgb: [0.25; 3] }],
                 skipped: 1,
             })
         })
@@ -2482,7 +2499,7 @@ mod frame_scene_tests {
         let dir = std::env::temp_dir().join(format!("h2-lights-mask-{}", std::process::id()));
         let reply = write_mask(&dir, 4, 1, [1.0, 2.0, 3.0], (2, 1), &[255, 0], 0).unwrap();
         assert_eq!((reply.width, reply.height, reply.lit), (2, 1, 1));
-        let back = crate::compare::read_png(Path::new(&reply.path)).unwrap();
+        let back = agent_proto_render::compare::read_png(Path::new(&reply.path)).unwrap();
         assert_eq!(back.pixels, vec![255, 255, 255, 255, 0, 0, 0, 255]);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2493,7 +2510,7 @@ mod frame_scene_tests {
         let image = TargetImage { size: (2, 1), format: "Rgba8Unorm".into(), rgba: vec![255, 0, 0, 255, 0, 255, 0, 255] };
         let reply = write_target(&dir, 3, image).unwrap();
         assert_eq!((reply.width, reply.height, reply.format.as_str()), (2, 1, "Rgba8Unorm"));
-        let back = crate::compare::read_png(Path::new(&reply.path)).unwrap();
+        let back = agent_proto_render::compare::read_png(Path::new(&reply.path)).unwrap();
         assert_eq!((back.width, back.height), (2, 1));
         assert_eq!(back.pixels, vec![255, 0, 0, 255, 0, 255, 0, 255]);
         let _ = std::fs::remove_dir_all(&dir);
@@ -2525,7 +2542,7 @@ mod frame_scene_tests {
     #[test]
     fn capture_compare_and_the_method_list_through_the_agent() {
         let r = Rig::new();
-        let m = r.call(method::METHODS, Value::Null, 1);
+        let m = r.call(agent_proto::method::METHODS, Value::Null, 1);
         for name in [
             method::RENDER_COMPARE,
             method::RENDER_CAPTURE,

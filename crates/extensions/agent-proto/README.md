@@ -10,7 +10,7 @@ The agent API's wire types: JSON-RPC 2.0 over a Unix socket, one JSON object per
 
 - `src/lib.rs`: the request and response envelope.
 - `src/client.rs`, `src/endpoint.rs`: the client and the socket endpoints.
-- One module per method group: `state.rs`, `render.rs`, `hot.rs`, `trace.rs`, `sim/`, `pad.rs`, `raw.rs`, `theater.rs`, `test_maps.rs` and more.
+- One module per method group: `state.rs`, `markers.rs`, `hot.rs`, `trace.rs`, `sim/`, `pad.rs`, `raw.rs`, `theater.rs`, `test_maps.rs` and more.
 - `src/expect.rs`: expectations for checks.
 
 ## Tests

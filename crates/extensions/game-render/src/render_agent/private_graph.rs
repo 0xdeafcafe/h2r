@@ -9,12 +9,12 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use timeline::host_clock::Instant;
 
-use agent_proto::frame_graph::{DisplayStats, FrameGraphStats, PassSlot, Source, VibeyReport};
-use agent_proto::{FrameRecord, OpRecord, PassRecord, SnapRecord};
+use agent_proto_render::frame_graph::{DisplayStats, FrameGraphStats, PassSlot, Source, VibeyReport};
+use agent_proto_render::{FrameRecord, OpRecord, PassRecord, SnapRecord};
 
 use super::private_capture::Written;
 use super::{DrawInfo, FrameProbe, Recording, Stage};
-use crate::compare::{Rgba, write_png};
+use agent_proto_render::compare::{Rgba, write_png};
 
 pub(super) static PROBE: FrameProbe = FrameProbe::new();
 
@@ -271,7 +271,7 @@ impl GraphRecording {
     /// Commit counts and the armed report only after every op and final
     /// target readback succeeded. A reset or rearming ignores late results.
     /// The stage GPU times the frame's walk was handed.
-    pub fn set_gpu(&mut self, gpu: Option<agent_proto::frame_graph::GpuTimes>) {
+    pub fn set_gpu(&mut self, gpu: Option<agent_proto_render::frame_graph::GpuTimes>) {
         self.stats.gpu = gpu;
     }
 
@@ -408,7 +408,7 @@ pub(super) fn test_walk(probe: &'static FrameProbe, present: u64, f: impl FnOnce
         frame: 1,
         tick: 1,
         present,
-        lighting: agent_proto::CaptureLighting::Retail,
+        lighting: agent_proto_render::CaptureLighting::Retail,
         options: Default::default(),
         scene_hash: String::new(),
         passes: 0,
@@ -433,7 +433,7 @@ pub(super) fn test_walk(probe: &'static FrameProbe, present: u64, f: impl FnOnce
 mod tests {
     use super::TEST_LOCK as PRIVATE_TEST;
     use super::*;
-    use agent_proto::{CaptureLighting, FrameParams};
+    use agent_proto_render::{CaptureLighting, FrameParams};
 
     fn stats() -> FrameGraphStats {
         FrameGraphStats {

@@ -8,7 +8,7 @@
 //! Everything here reads those records; nothing is recomputed from the
 //! game's state, so the numbers are the ones the frame used.
 
-use agent_proto::{VrAimPoint, VrAngles, VrFrame, VrGates, VrRigHand, VrRigReply};
+use agent_proto_vr::{VrAimPoint, VrAngles, VrFrame, VrGates, VrRigHand, VrRigReply};
 use input::hand_aim::{Frame, Output};
 
 use crate::hand_aim_glue::{Gates, Last};
@@ -107,7 +107,7 @@ fn from_renderer(r: &mut VrRigReply, assisted: bool) {
             .eyes
             .iter()
             .zip(d.reticle)
-            .map(|(e, reticle_ndc)| agent_proto::VrEyeCamera {
+            .map(|(e, reticle_ndc)| agent_proto_vr::VrEyeCamera {
                 position: e.position,
                 forward: e.forward,
                 up: e.up,
@@ -130,7 +130,7 @@ fn from_renderer(r: &mut VrRigReply, assisted: bool) {
         r.pickup = Some(pickup_reply(&cue, drawn));
     }
     if let Some(g) = hand_pose::last_gun() {
-        r.gun = Some(agent_proto::VrGun {
+        r.gun = Some(agent_proto_vr::VrGun {
             camera: hand_pose::camera_frame(&g.camera).map(|c| wire_frame(&c)).unwrap_or_default(),
             x: wire_frame(&g.x),
             grip_in_camera: g.grip_in_camera,
@@ -144,8 +144,8 @@ fn from_renderer(r: &mut VrRigReply, assisted: bool) {
 
 /// The cue and what the newest walk did with it, as `vr.rig` tells it.
 #[cfg(feature = "gpu")]
-fn pickup_reply(cue: &native_render::immersive::PickupCue, drawn: native_render::immersive::PickupDrawn) -> agent_proto::VrPickup {
-    agent_proto::VrPickup {
+fn pickup_reply(cue: &native_render::immersive::PickupCue, drawn: native_render::immersive::PickupDrawn) -> agent_proto_vr::VrPickup {
+    agent_proto_vr::VrPickup {
         object: cue.object,
         kind: cue.kind,
         world: cue.world,
@@ -158,10 +158,10 @@ fn pickup_reply(cue: &native_render::immersive::PickupCue, drawn: native_render:
 }
 
 #[cfg(feature = "gpu")]
-fn from_probe(first_person: Vec<native_render::rig_probe::Instance>) -> Vec<agent_proto::VrInstance> {
+fn from_probe(first_person: Vec<native_render::rig_probe::Instance>) -> Vec<agent_proto_vr::VrInstance> {
     first_person
         .into_iter()
-        .map(|i| agent_proto::VrInstance {
+        .map(|i| agent_proto_vr::VrInstance {
             object: i.object,
             definition: i.definition,
             at_hand: i.at_hand,
@@ -174,7 +174,7 @@ fn from_probe(first_person: Vec<native_render::rig_probe::Instance>) -> Vec<agen
 /// The newest tick's rig; `first_person` joins when a probe was armed and
 /// answered.
 #[cfg_attr(not(feature = "gpu"), allow(unused_variables))]
-pub fn reply(probe: Option<Vec<agent_proto::VrInstance>>) -> VrRigReply {
+pub fn reply(probe: Option<Vec<agent_proto_vr::VrInstance>>) -> VrRigReply {
     let mut r = VrRigReply {
         scale: frame_types::world_scale::get(),
         unit_m: frame_types::world_scale::unit_m(),
@@ -192,9 +192,9 @@ pub fn reply(probe: Option<Vec<agent_proto::VrInstance>>) -> VrRigReply {
 }
 
 /// The hands' pickup state as `vr.rig` tells it.
-fn interact_reply(s: crate::hand_interact::Status) -> agent_proto::VrInteract {
+fn interact_reply(s: crate::hand_interact::Status) -> agent_proto_vr::VrInteract {
     let owner = |o: input::hand_command::Owner| format!("{o:?}").to_lowercase();
-    agent_proto::VrInteract {
+    agent_proto_vr::VrInteract {
         tick: s.tick,
         owners: s.owners.map(owner),
         marked: s.marked,
@@ -215,7 +215,7 @@ pub fn arm_probe() {
 
 /// The instances the armed extract recorded, once.
 #[cfg(feature = "gpu")]
-pub fn take_probe() -> Option<Vec<agent_proto::VrInstance>> {
+pub fn take_probe() -> Option<Vec<agent_proto_vr::VrInstance>> {
     native_render::rig_probe::take().map(from_probe)
 }
 

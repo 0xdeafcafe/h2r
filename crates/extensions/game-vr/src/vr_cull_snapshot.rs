@@ -8,9 +8,7 @@
 //! on the wire; nothing is recomputed here, so a frame's numbers are the
 //! ones its draw used. Nothing runs between calls but the ring's record.
 
-use agent_proto::{
-    VrCullCounts, VrCullEye, VrCullFrame, VrCullSnapshotParams, VrCullSnapshotReply, VrEyeCamera,
-};
+use agent_proto_vr::{VrCullCounts, VrCullEye, VrCullFrame, VrCullSnapshotParams, VrCullSnapshotReply, VrEyeCamera};
 use native_render::cull_snapshot::{self, EyeCounts, EyeRecord, Record};
 
 /// Frames returned when the caller names none.

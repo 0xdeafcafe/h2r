@@ -1,0 +1,18 @@
+[package]
+name = "agent-proto-vr"
+description = "The agent API's vr.* wire types and method names, apart from agent-proto so a new VR method rebuilds only what speaks it (docs/extensions/agent/agent-api.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["extensions/agent/agent-api.md", "extensions/game/vr-head-look.md"]
+
+[dependencies]
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

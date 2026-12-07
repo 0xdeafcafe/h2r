@@ -8,7 +8,8 @@ use std::sync::{Arc, OnceLock};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use agent_proto::{CaptureReply, Client as Agent, method};
+use agent_proto::{Client as Agent, method};
+use agent_proto_render::CaptureReply;
 use anyhow::{Context, Result, bail, ensure};
 use content::{MapId};
 use content_hash::Sha256;
@@ -277,7 +278,7 @@ fn capture(
     for slot in 0..SHOTS {
         let (index, yaw) = view(slot, count);
         let pose = rpc(
-            method::RENDER_SPAWN_VIEW,
+            agent_proto_render::method::RENDER_SPAWN_VIEW,
             json!({"index":index, "yaw_offset":yaw}),
         )?;
         count = pose["count"]
@@ -285,7 +286,7 @@ fn capture(
             .and_then(|n| usize::try_from(n).ok())
             .filter(|n| *n > 0)
             .context("no readable spawn points")?;
-        let shot = rpc(method::RENDER_CAPTURE, json!({"game_id":permit.game_id}))?;
+        let shot = rpc(agent_proto_render::method::RENDER_CAPTURE, json!({"game_id":permit.game_id}))?;
         let file = Path::new(
             shot["path"]
                 .as_str()
@@ -468,11 +469,11 @@ mod tests {
                     assert_eq!(params["map_id"], json!(id));
                     json!({"queued":true, "check":true, "map":{"path":r"t:\$c\offer\package-alias"}})
                 }
-                method::RENDER_SPAWN_VIEW => {
+                agent_proto_render::method::RENDER_SPAWN_VIEW => {
                     poses.push(params["index"].as_u64().unwrap());
                     json!({"count":9})
                 }
-                method::RENDER_CAPTURE => {
+                agent_proto_render::method::RENDER_CAPTURE => {
                     assert_eq!(params["game_id"], permit.game_id);
                     let path = scratch.0.join(format!("capture-123-{}.png", poses.len()));
                     let bytes = [poses.len() as u8];

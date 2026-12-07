@@ -14,7 +14,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use agent_proto::{CallError, CaptureLighting, Client, Endpoint, FrameCaptureParams, ViewParams, method};
+use agent_proto::{CallError, Client, Endpoint, method};
+use agent_proto_render::{CaptureLighting, FrameCaptureParams, ViewParams};
 use content_kit::stage::layout::Camera;
 use content_kit::stage::{Layout, Player};
 use serde_json::{Value, json};
@@ -451,7 +452,7 @@ pub fn shoot(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
     std::fs::create_dir_all(&plan.out).map_err(|e| format!("{}: {e}", plan.out.display()))?;
     let shot = shoot_paused(game, plan);
     // Best effort: leave the game as it was found.
-    let _ = game.call(method::RENDER_VIEW, json!({"reset": true}));
+    let _ = game.call(agent_proto_render::method::RENDER_VIEW, json!({"reset": true}));
     let _ = game.call(method::RESUME, Value::Null);
     shot
 }
@@ -475,7 +476,7 @@ fn shoot_paused(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
             reset: false,
         };
         game.call(
-            method::RENDER_VIEW,
+            agent_proto_render::method::RENDER_VIEW,
             serde_json::to_value(&pose).map_err(|e| e.to_string())?,
         )?;
         let at = json!({
@@ -484,7 +485,7 @@ fn shoot_paused(game: &mut dyn Link, plan: &Plan) -> Result<Value, String> {
         capture_both(game, plan, tick, &camera.name, &at, &mut shots)?;
     }
     if plan.first {
-        game.call(method::RENDER_VIEW, json!({"reset": true}))?;
+        game.call(agent_proto_render::method::RENDER_VIEW, json!({"reset": true}))?;
         capture_both(game, plan, tick, FIRST_SHOT, &Value::Null, &mut shots)?;
     }
     Ok(json!({ "bay": plan.bay, "tick": tick, "dir": plan.out, "shots": shots }))
@@ -506,7 +507,7 @@ fn capture_both(
             ..FrameCaptureParams::default()
         };
         let taken = game.call(
-            method::RENDER_CAPTURE,
+            agent_proto_render::method::RENDER_CAPTURE,
             serde_json::to_value(&asked).map_err(|e| e.to_string())?,
         )?;
         let from = taken["path"]
