@@ -1115,6 +1115,12 @@ pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl 
         .build(ui, body);
 }
 
+/// A child that takes `flags` and no size of its own (a popover that fits
+/// what it holds).
+pub fn flagged_pane(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
+    ui.child_window(id).child_flags(flags).build(ui, body);
+}
+
 /// A pane of a fixed `size` that scrolls on its own, in a popup that sizes
 /// itself (the Cmd+K bar's results, preview and argument form).
 pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
@@ -4067,6 +4073,10 @@ pub const MARK_RED: [f32; 4] = [1.0, 0.2, 0.2, 1.0];
 pub const MARK_YELLOW: [f32; 4] = [1.0, 0.9, 0.2, 1.0];
 pub const MARK_GREEN: [f32; 4] = [0.2, 0.85, 0.3, 1.0];
 pub const MARK_CYAN: [f32; 4] = [0.2, 0.85, 0.9, 1.0];
+/// The texture editor's Hue sweep stops after the marks, and a faint guide.
+pub const HUE_BLUE: [f32; 4] = [0.25, 0.35, 1.0, 1.0];
+pub const HUE_MAGENTA: [f32; 4] = [0.9, 0.3, 0.9, 1.0];
+pub const GUIDE_FAINT: [f32; 4] = [0.85, 0.85, 0.85, 0.18];
 /// The physics editor's body fill, and lit.
 pub const PHYSICS_BODY: [f32; 4] = [0.62, 0.62, 0.64, 1.0];
 pub const PHYSICS_LIT: [f32; 4] = [0.85, 0.85, 0.88, 1.0];

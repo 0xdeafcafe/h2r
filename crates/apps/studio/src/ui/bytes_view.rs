@@ -527,7 +527,7 @@ fn tree(ui: &Ui, doc: &TagDoc, v: &mut BytesView, id: TagId, fonts: &Fonts) {
         }
         drop(bold);
         if ui.is_item_hovered() {
-            ui.set_item_tooltip(format!("{}\n{} · +{:#x}", n.path, n.type_label(), v.map.offset(n.address)));
+            ui.set_item_tooltip(format!("{} · {} · +{:#x}", n.path, n.type_label(), v.map.offset(n.address)));
             if ui.is_mouse_double_clicked(MouseButton::Left) && n.has_children(i) {
                 toggle = Some(i);
             }
@@ -634,7 +634,7 @@ fn grid(
             if let Some(i) = v.map.leaf_at(a0 + k) {
                 let node = &v.map.nodes[i];
                 ui.set_item_tooltip(format!(
-                    "{}\n{} · {}",
+                    "{} · {} · {}",
                     node.path,
                     node.type_label(),
                     byte_map::value_text(doc, id, node)

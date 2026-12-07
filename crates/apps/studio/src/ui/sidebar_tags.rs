@@ -298,7 +298,7 @@ impl super::Studio {
                             None => String::new(),
                         };
                         ui.set_item_tooltip(format!(
-                            "{} · {} · {size}{shared} · click previews, double-click keeps, drag to a field, the viewport or a palette",
+                            "{} · {} · {size}{shared} · click previews, double-click keeps, drag to place",
                             t.name,
                             t.group_label()
                         ));

@@ -99,7 +99,7 @@ pub fn draw(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let width = ui.content_region_avail()[0];
     theme::search(ui, "enc-search", "Search squads, characters, weapons, areas", &mut tool.search, width);
     let height = (ui.content_region_avail()[1] * 0.5).max(160.0);
-    ui.child_window("##enc-outliner").size([width, height]).build(ui, || {
+    theme::fixed_pane(ui, "##enc-outliner", [width, height], || {
         outliner(ui, tool, state, &names, selected, actions);
     });
     ui.separator();

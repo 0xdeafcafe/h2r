@@ -572,7 +572,7 @@ fn on_object(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi) {
             pick = Some(Subject::User(u.key()));
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text(format!("{}\nthrough {}", u.key(), u.shaders.join(", ")));
+            ui.tooltip_text(format!("{} \u{b7} through {}", u.key(), u.shaders.join(", ")));
         }
     }
     for s in Shape::ALL {

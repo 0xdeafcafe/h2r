@@ -102,7 +102,7 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
             *said = Some(clouds::add(app).unwrap_or_else(|why| why));
         }
         ui.set_item_tooltip(
-            "Give this map its own clds tag, from the one a Remove left, else the open map's layer or the defaults",
+            "Give this map its own clds tag, from the open map's layer or the defaults",
         );
     } else {
         let off = clouds::plan_remove(app).err();
@@ -110,7 +110,7 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
             *said = Some(clouds::remove(app).unwrap_or_else(|why| why));
         }
         if off.is_none() {
-            ui.set_item_tooltip("Take the cloud layer off this map: its content/sky item names it no more (its source stays, for Add clouds); the game hides the clouds now");
+            ui.set_item_tooltip("Take the cloud layer off this map (its source stays, for Add clouds)");
         }
     }
     let overrides = clouds::overrides(app);
@@ -232,7 +232,7 @@ pub(super) fn world_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> b
             *said = Some(world_tag::remove(app).unwrap_or_else(|why| why));
         }
         if off.is_none() {
-            ui.set_item_tooltip("Take the world off this map: its content/sky item names it no more (its source stays, for Add world); the map is a planet whose noon sun is the sky's");
+            ui.set_item_tooltip("Take the world off this map (its source stays, for Add world)");
         }
     }
     t.found()

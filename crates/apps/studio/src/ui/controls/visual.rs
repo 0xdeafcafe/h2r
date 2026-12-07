@@ -876,7 +876,7 @@ pub fn last_op(ui: &Ui, id: &str, corner: [f32; 2], mark: Mark, title: &str, not
             | ChildFlags::AUTO_RESIZE_Y
             | ChildFlags::ALWAYS_AUTO_RESIZE
             | ChildFlags::ALWAYS_USE_WINDOW_PADDING;
-        ui.child_window(format!("##{id}")).child_flags(flags).build(ui, || {
+        theme::flagged_pane(ui, &format!("##{id}"), flags, || {
             last_op_head(ui, mark, title, note);
             body();
         });

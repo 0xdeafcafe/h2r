@@ -1839,8 +1839,8 @@ fn adjust_picture(dl: &Paint, k: AdjustKind, a: [f32; 2], b: [f32; 2], tint: [f3
                 theme::MARK_YELLOW,
                 theme::MARK_GREEN,
                 theme::MARK_CYAN,
-                [0.25, 0.35, 1.0, 1.0],
-                [0.9, 0.3, 0.9, 1.0],
+                theme::HUE_BLUE,
+                theme::HUE_MAGENTA,
                 theme::MARK_RED,
             ];
             for (i, pair) in hues.windows(2).enumerate() {
@@ -1865,7 +1865,7 @@ fn adjust_picture(dl: &Paint, k: AdjustKind, a: [f32; 2], b: [f32; 2], tint: [f3
             if k == AdjustKind::Blur {
                 for i in 0..6 {
                     let r = h * (0.42 - 0.05 * i as f32);
-                    dl.add_circle(c, r, [0.85, 0.85, 0.85, 0.18]).build();
+                    dl.add_circle(c, r, theme::GUIDE_FAINT).build();
                 }
             } else {
                 dl.add_circle(c, h * 0.3, grey(0.85)).build();

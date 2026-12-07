@@ -253,7 +253,7 @@ fn head(ui: &Ui, app: &mut App) {
     }
     // Each lighting in a line; Dynamic's says what it turns on.
     let about: Vec<String> = Lighting::ALL.iter().map(|l| format!("{}: {}", l.label(), l.blurb())).collect();
-    ui.set_item_tooltip(about.join("\n"));
+    ui.set_item_tooltip(about.join(" \u{b7} "));
     super::light_env::save_tools(ui, app);
     if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
         controls::readout(ui, &line, warn.then_some(theme::WARN));

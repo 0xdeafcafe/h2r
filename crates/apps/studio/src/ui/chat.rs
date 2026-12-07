@@ -228,7 +228,7 @@ fn pictures(ui: &Ui, st: &mut ChatUi, gpu: &mut Gpu<'_>, paths: &[PathBuf]) {
             used = size[0];
         }
         ui.image(tex, size);
-        ui.set_item_tooltip(format!("{name}\n{}", path.display()));
+        ui.set_item_tooltip(format!("{name} \u{b7} {}", path.display()));
     }
 }
 

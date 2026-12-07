@@ -170,11 +170,11 @@ pub fn body(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>) 
     let foot = ui.frame_height_with_spacing() + 4.0;
     let size = [(avail[0] - SIDE - 8.0).max(160.0), (avail[1] - foot).max(120.0)];
     let mut hint = None;
-    ui.child_window("##clouds-picture-pane").size(size).build(ui, || {
+    theme::fixed_pane(ui, "##clouds-picture-pane", size, || {
         hint = picture(ui, app, st, gpu, &layer, sun, size);
     });
     ui.same_line();
-    ui.child_window("##clouds-side").size([SIDE, size[1]]).build(ui, || side(ui, app, st, &layer));
+    theme::fixed_pane(ui, "##clouds-side", [SIDE, size[1]], || side(ui, app, st, &layer));
     footer(ui, st, hint);
 }
 

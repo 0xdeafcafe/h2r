@@ -156,7 +156,7 @@ pub fn actor_row(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FaceUi, sou
             }
             if ui.is_item_hovered() {
                 ui.tooltip_text(match &a.character {
-                    Some(c) => format!("{c}\nbipd:{}", a.name),
+                    Some(c) => format!("{c} \u{b7} bipd:{}", a.name),
                     None => format!("bipd:{}", a.name),
                 });
             }

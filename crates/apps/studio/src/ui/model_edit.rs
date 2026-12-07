@@ -162,11 +162,8 @@ fn body(
     // The tools down the left, the mesh beside them.
     let avail = ui.content_region_avail();
     let rail_w = 2.0 * crate::theme::control_h() + RAIL_GAP;
-    let picked = ui
-        .child_window("##model-edit-rail")
-        .size([rail_w, avail[1].max(64.0)])
-        .build(ui, || rail(ui, mesh))
-        .flatten();
+    let mut picked = None;
+    crate::theme::fixed_pane(ui, "##model-edit-rail", [rail_w, avail[1].max(64.0)], || picked = rail(ui, mesh));
     ui.same_line_with_spacing(0.0, 6.0);
 
     // The canvas.

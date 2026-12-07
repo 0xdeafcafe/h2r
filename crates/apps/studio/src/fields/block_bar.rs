@@ -487,8 +487,7 @@ impl Cx<'_, '_> {
             }
             if ui.is_item_hovered() {
                 ui.set_item_tooltip(format!(
-                    "{}\nClick to show it. Shift-click or Cmd-click picks a chunk. Right-click for its \
-                     commands. Drag it onto another to move it.",
+                    "{} \u{b7} Click to show, Shift-click for a chunk, right-click for commands, drag to move",
                     text_of(i)
                 ));
             }
