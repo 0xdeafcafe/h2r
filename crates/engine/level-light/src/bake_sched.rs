@@ -37,6 +37,10 @@ pub trait Runner {
     /// Starts `piece` (low priority, a share of the GPU); the run's id.
     fn start(&mut self, piece: &Piece) -> Result<u64, String>;
     fn poll(&mut self, run: u64) -> RunState;
+    /// Whether another bake (the owner's own) holds the GPU: nothing starts.
+    fn busy(&self) -> bool {
+        false
+    }
     fn cancel(&mut self, run: u64);
 }
 
@@ -219,6 +223,9 @@ impl Scheduler {
             return;
         }
         if self.mode() == Mode::OnSave && !self.saved {
+            return;
+        }
+        if runner.busy() {
             return;
         }
         let Some(piece) = self.dirty.plan(self.config.caps, areas, active_bsp).into_iter().next() else { return };

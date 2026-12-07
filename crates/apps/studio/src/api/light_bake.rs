@@ -22,7 +22,23 @@ const RESULT_SHAPE: &str = r#"{"id":"integer","map":"string","bsp":"integer|null
 
 const RECIPE_SHAPE: &str = r#"{"map":"string","file":"string","package":"string","shared":"boolean","from":"[string]","values":"{sun_radius_deg,shade_density,sky_gain,fill}","recipe":"object (every field resolved)","rebake_needed":"boolean","written?":"boolean"}"#;
 
+const STATUS_SHAPE: &str = r#"{"phase":"up_to_date|settling|waiting_for_save|baking|failed|no_level","words":"string|null (the Environment foot line)","mode":"background|on_save","enabled":"boolean","map":"string|null","areas_left":"integer","dirty":"{bsps:[integer], areas:[{bsp,areas:[integer]}], causes:[string]}","queue":"[{kind:bsp|pages, bsp, areas?, pages?}]","running":"{piece, percent, ms}|null","estimate_seconds":"number","baked_pieces":"integer","error":"string|null","scan_error":"string|null","page_seam":"boolean","debounce_ms":"integer","large_seconds":"number"}"#;
+
 const METHODS: &[MethodDef] = &[
+    def(
+        m::LIGHTING_BAKE_STATUS,
+        "The level's lighting bake kept current in the background (docs/apps/studio/light-lens.md, \"Bake in the background\"): what edits left dirty (whole BSPs, areas, why), the queue of pieces to bake, the piece running with its percent, the mode (`background`: bakes as edits settle, niced, a low share of the GPU; `on_save`: a level whose whole bake is over `large_seconds` waits for a save) and `words`, the foot line. `rescan` reads the open map's bake inputs now instead of when the session, the packages or the recipe change. `page_seam` is whether the area to lightmap page table is read: while false a local edit bakes its BSP. Never starts a bake by itself unless the level has edits to bake",
+        r#"{"rescan?":"boolean"}"#,
+        STATUS_SHAPE,
+        r#"{"rescan":true}"#,
+    ),
+    def(
+        m::LIGHTING_BAKE_AUTO,
+        "Steer the background bake: `enabled` turns it off or on, `mode` pins `background` or `on_save` (or `auto`, by the level's size), `save` tells a level that bakes on save that it was saved. Answers lighting.bake.status",
+        r#"{"enabled?":"boolean","mode?":"background|on_save|auto","save?":"boolean"}"#,
+        STATUS_SHAPE,
+        r#"{"mode":"on_save"}"#,
+    ),
     def(
         m::LIGHTING_BAKE,
         "Bake the map's lightmaps beside Studio: `h2 lighting lightmaps <map> [--bsp N | --all] --tier T --data <data root>` as a console job (job.list has it as bake-lightmaps), answered at once with its id; lighting.bake.result has its phases. `map` defaults to the open level's, else the paired game's; `bsp` (default 0) or `all`; `tier` draft, standard (the default) or final. About 6 s a BSP at standard, about 30 s the first time after a trace change. When it succeeds Studio asks the paired game, if one is paired, to reread its lightmaps (lighting.reload). REFUSED while another bake runs, with no map, or when the h2 executable is not found",
@@ -79,11 +95,38 @@ impl Provider for LightBakeApi {
             m::LIGHTING_BAKE_RESULT => result(app, &p),
             m::LIGHTING_BAKE_CANCEL => cancel(app, &p),
             m::LIGHTING_BAKE_RELOAD => reload(app),
+            m::LIGHTING_BAKE_STATUS => status(app, &p),
+            m::LIGHTING_BAKE_AUTO => auto(app, &p),
             m::LIGHTING_RECIPE => recipe(app, &p),
             m::LIGHTING_RECIPE_SET => recipe_set(app, &p),
             _ => return None,
         })
     }
+}
+
+fn status(app: &mut App, p: &P) -> Reply {
+    let rescan = p.bool("rescan")?;
+    Ok(app.light_bake_auto_json(rescan, crate::app::light_bake_auto::now_ms()))
+}
+
+fn auto(app: &mut App, p: &P) -> Reply {
+    use level_light::bake_sched::Mode;
+    if p.0.get("enabled").is_some() {
+        app.light_bake.auto.enabled = p.bool("enabled")?;
+    }
+    if let Some(mode) = p.opt_str("mode")? {
+        let mode = match mode {
+            "background" => Some(Mode::Background),
+            "on_save" => Some(Mode::OnSave),
+            "auto" => None,
+            other => return Err(err(code::INVALID_PARAMS, format!("mode is background, on_save or auto, not {other:?}"))),
+        };
+        app.light_bake_pin_mode(mode);
+    }
+    if p.bool("save")? {
+        app.light_bake_saved();
+    }
+    Ok(app.light_bake_auto_json(false, crate::app::light_bake_auto::now_ms()))
 }
 
 fn refused(e: impl Into<String>) -> RpcError {
@@ -108,7 +151,7 @@ fn bake(app: &mut App, p: &P) -> Reply {
         (None, false) => Bsps::One(0),
     };
     let tier = p.opt_str("tier")?.unwrap_or(DEFAULT_TIER).to_owned();
-    let ask = BakeAsk { map: map.clone(), bsps, tier: tier.clone() };
+    let ask = BakeAsk { map: map.clone(), bsps, tier: tier.clone(), pages: Vec::new(), background: false };
     let id = app.light_bake_start(ask).map_err(refused)?;
     let bsp = match bsps {
         Bsps::One(n) => json!(n),

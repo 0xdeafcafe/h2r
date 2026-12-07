@@ -56,6 +56,8 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
             map: map.to_owned(),
             bsps: if st.pick_all { Bsps::All } else { Bsps::One(st.pick_bsp.max(0) as u16) },
             tier: TIERS[st.pick_tier.min(TIERS.len() - 1)].to_owned(),
+            pages: Vec::new(),
+            background: false,
         };
         app.light_bake.note = app.light_bake_start(ask).err();
     }

@@ -1183,6 +1183,17 @@ mod tests {
     }
 
     #[test]
+    fn pages_name_pages_of_one_bsp_and_are_not_progressive() {
+        assert_eq!(parse("a --bsp 2 --pages 4,9,11").unwrap().unwrap().pages, Some(vec![4, 9, 11]));
+        assert_eq!(parse("a --bsp 2").unwrap().unwrap().pages, None);
+        assert!(parse("a --pages 4").is_err(), "pages are of one BSP");
+        assert!(parse("a --all --pages 4").is_err());
+        assert!(parse("a --bsp 0 --pages 4,x").is_err());
+        assert!(parse("a --bsp 0 --pages 4 --tier preview").is_err());
+        assert!(parse("a --bsp 0 --pages 4 --tier standard").is_ok());
+    }
+
+    #[test]
     fn args_take_several_maps_by_name_and_refuse_what_conflicts() {
         let a = parse("maps/05a_deltaapproach.map 03a_oldmombasa --all --tier standard --resume --summary s.tsv --out o --data d")
             .unwrap()

@@ -22,6 +22,7 @@
 //! | a BSP's structure | [`Cause::Geometry`] | that BSP | the whole BSP and its retrace (the caches are keyed by the checksum) |
 //! | a material's look | [`Cause::Material`] | the BSPs it appears in, else the map | the whole BSP; the state hash does not take materials yet ("What the baker cannot do") |
 //! | no bundle yet | [`Cause::FirstBake`] | the map | each BSP, with a trace |
+//! | a bundle of another state at open | [`Cause::Stale`] | each such BSP | the BSP, from its caches |
 use std::collections::{BTreeMap, BTreeSet};
 
 use level_packs::lightmap_recipe::Recipe;
@@ -59,6 +60,9 @@ pub fn recipe_fields(r: &Recipe) -> Vec<(String, String)> {
 pub enum Cause {
     /// No bundle of the BSP has been baked.
     FirstBake,
+    /// A bundle of another state is there and nothing says what changed
+    /// (a level opened out of date).
+    Stale,
     Recipe(String),
     /// A sky (its path).
     Sky(String),
@@ -74,6 +78,7 @@ impl Cause {
     pub fn words(&self) -> String {
         match self {
             Cause::FirstBake => "first bake".into(),
+            Cause::Stale => "lighting out of date".into(),
             Cause::Recipe(field) => format!("lighting setting: {field}"),
             Cause::Sky(sky) => format!("sky: {}", short(sky)),
             Cause::Light(light) => format!("light: {}", short(light)),

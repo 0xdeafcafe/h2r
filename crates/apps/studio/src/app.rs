@@ -117,6 +117,7 @@ pub mod review;
 pub mod rush_chat;
 pub mod jobs;
 pub mod light_bake;
+pub mod light_bake_auto;
 pub mod light_recipe;
 pub mod sound_edit;
 pub mod sound_import;
@@ -2679,6 +2680,7 @@ impl App {
             }
             SaveTarget::Nothing => self.error("open an editable map first"),
         }
+        self.light_bake_saved();
     }
 
     /// Save the open map as a map package, as the scenario crate writes it
