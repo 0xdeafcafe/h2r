@@ -1217,7 +1217,7 @@ pub fn resolve_in(set: Vec<Sandbox>, store: &std::path::Path) -> Result<Resolved
 }
 
 /// The tag keys of the store at `store`, one `<group>\t<path>` line each:
-/// the index `h2 ark` writes (docs/apps/cli/ark.md, "Finishing") so the
+/// the index `h2 import` writes (docs/apps/cli/import.md, "Finishing") so the
 /// game's launch does not scan the store.
 pub fn key_lines(store: &std::path::Path) -> Result<Vec<String>, String> {
     let keys = tags::repo::TagRepo::open(store)

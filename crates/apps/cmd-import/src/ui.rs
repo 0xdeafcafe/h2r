@@ -1,4 +1,4 @@
-//! The `h2 ark` screen (docs/apps/cli/ark.md, "The screen"). [`render`] is a
+//! The `h2 import` screen (docs/apps/cli/import.md, "Picker"). [`render`] is a
 //! pure function of [`State`]; [`State::key`] and [`State::apply`] are the
 //! only things that change it, so both are tested without a terminal.
 

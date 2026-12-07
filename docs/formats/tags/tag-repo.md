@@ -181,8 +181,12 @@ variant is right.
 ## Extraction (`h2 tags extract`)
 
 ```sh
-h2 tags extract disc/halo2.iso --out ~/h2-data/tags [--maps lockout,01a_tutorial] [--verify] [--update]
+h2 tags extract disc/halo2.iso [--out ~/h2-data/tags] [--maps lockout,01a_tutorial] [--verify] [--update]
 ```
+
+`--out` defaults to `<data>/tags`, as for the other `h2 tags` subcommands.
+`h2 import halo2` is this with `--update` (and the Map Pack), by staleness
+([h2 import](../../apps/cli/import.md)).
 
 Every map on the disc (or the `.map` files given, with shared caches found
 next to them), shared caches first. Each tag is walked with its group's

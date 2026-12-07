@@ -18,7 +18,7 @@ use tags::schema::Schema;
 use crate::safe_out::{self, OutDir};
 
 const USAGE: &str = "usage:
-  h2 tags extract [disc.iso|file.map|MAPPACK_DIR ...] --out REPO [--mappack mappack.iso|DIR] [--h2x DIR|--no-h2x] [--maps a,b] [--verify] [--update]
+  h2 tags extract [disc.iso|file.map|MAPPACK_DIR ...] [--out REPO] [--mappack mappack.iso|DIR] [--h2x DIR|--no-h2x] [--maps a,b] [--verify] [--update]
       every tag of every map into REPO (one file per tag, raw by hash);
       identical tags are stored once, others as variants (see the report).
       A folder is the Halo 2 Multiplayer Map Pack (an extracted disc, or its
@@ -70,7 +70,7 @@ const USAGE: &str = "usage:
       join the map's gestalt, a bitmap's pixels are raw resources) so the
       package's build writes them. --tag defaults to sounds\\<name> or
       bitmaps\\<name>; --class is a sound class name or number (default ui)
-  REPO defaults to <data>/tags";
+  REPO defaults to <data>/tags (extract's --out too)";
 
 type DiscMap = Map<BufReader<File>>;
 
@@ -265,6 +265,11 @@ fn shared(schema: &Schema, all: &[Source]) -> Result<SharedFiles<BufReader<File>
     Ok(s)
 }
 
+/// `--out`, else the store: `<data>/tags`, as the other `tags` subcommands.
+fn out_or_default(out: Option<PathBuf>) -> PathBuf {
+    out.unwrap_or_else(|| content::store::default_data_root().join("tags"))
+}
+
 fn extract(args: &[String]) -> Result<()> {
     let mut inputs = Vec::new();
     let mut packs = Vec::new();
@@ -310,7 +315,7 @@ fn extract(args: &[String]) -> Result<()> {
     if inputs.is_empty() {
         inputs.push(super::default_disc()?);
     }
-    let out = out.context(format!("--out is required\n{USAGE}"))?;
+    let out = out_or_default(out);
     if h2x.is_empty() && !no_h2x {
         h2x.extend(inputs.first().and_then(|d| editor_core::h2x::near(d)));
     }
@@ -1231,6 +1236,19 @@ fn import_cmd(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extract_without_out_goes_to_the_stores_tags_folder() {
+        let explicit = PathBuf::from("somewhere/else");
+        assert_eq!(out_or_default(Some(explicit.clone())), explicit);
+        assert_eq!(
+            out_or_default(None),
+            content::store::default_data_root().join("tags")
+        );
+        // The usage no longer calls --out required.
+        assert!(!USAGE.contains("--out is required"));
+        assert!(USAGE.contains("[--out REPO]"));
+    }
 
     fn tmp(tag: &str) -> PathBuf {
         let d = std::env::temp_dir().join(format!("h2-tagrepo-{tag}-{}", std::process::id()));

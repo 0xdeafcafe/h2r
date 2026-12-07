@@ -981,7 +981,7 @@ impl SandboxLevels {
     }
 
     /// [`SandboxLevels::for_set`] over the store's tag keys as given (the
-    /// index `h2 ark` wrote), without scanning the store.
+    /// index `h2 import` wrote), without scanning the store.
     pub fn for_set_keys(
         store: PathBuf,
         images: PathBuf,

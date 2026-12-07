@@ -511,7 +511,7 @@ game keeps a store of them, `<data>/game-variants`
 | `*.h2variant` | bundles the player put there |
 | `live/<id>.h2variant` | the signed-in player's Live variants |
 | `live/<id>.pending.json` | a Live variant whose script's IR is not here yet: the server's variant record, with the script's full hash |
-| `ported/<key>.h2variant` | saved variants ported by `h2 ark` |
+| `ported/<key>.h2variant` | saved variants ported by `h2 import` |
 | `scripts/<hash>.ir` | rules blobs fetched from Live, by full hash |
 
 The store keeps one entry per bundle id (`Bundle::id`, the SHA-256 of
@@ -546,8 +546,8 @@ at the next open) it is written as its bundle and the pending file goes.
   ([web-runtime.md](../../runtime/web-runtime/web-runtime.md), "The
   network"); with no data root the store is in memory and nothing is
   ported.
-- **Porting.** In `h2 ark`'s "Finishing" step (`port::port_for_ark`,
-  [ark.md](../../apps/cli/ark.md#finishing)), never at launch, every saved variant under
+- **Porting.** In `h2 import`'s "Finishing" step (`port::port_for_import`,
+  [import.md](../../apps/cli/import.md#finishing)), never at launch, every saved variant under
   `UDATA\4D530064` (`variants::save::SaveStore`) not yet ported becomes
   a bundle under `ported/` (`variants::portable::port`), keyed by the
   SHA-256 of its record and
@@ -559,7 +559,7 @@ at the next open) it is written as its bundle and the pending file goes.
   refused, with each refusal's name and reason. The launch opens the store
   and reads what was ported. The retail built-ins and
   the community variants are already in the list, so they are not ported
-  by ark; `port::port_builtins` ports them on request.
+  by the import; `port::port_builtins` ports them on request.
 - **Guests** never need the script: the host runs it. A guest with the
   bundle shows its name and description from the list like any other
   built-in.
