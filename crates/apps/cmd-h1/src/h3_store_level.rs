@@ -1458,8 +1458,11 @@ fn character_step<R: Read + Seek>(
     step: &mut LevelStep,
 ) {
     use h3_convert::characters::{ELITE, SPARTAN};
+    // The sounds the biped's footsteps and landings play, stored once per
+    // map as the items' are.
+    let mut sounds = ItemSounds::new(set).ok();
     for (who, p) in [("the Spartan", SPARTAN), ("the Elite", ELITE)] {
-        player_step(store, source, set, halo2, out, variants, step, who, &p);
+        player_step(store, source, set, halo2, out, variants, step, who, &p, sounds.as_mut());
     }
     globals_step(store, source, set, halo2, out, variants, step);
 }
@@ -1524,11 +1527,18 @@ fn player_step<R: Read + Seek>(
     step: &mut LevelStep,
     who: &str,
     p: &h3_convert::characters::Player,
+    mut sounds: Option<&mut ItemSounds>,
 ) {
-    use h3_convert::characters::{convert_player, spartan_biped};
+    use h3_convert::characters::{convert_player, convert_player_with, spartan_biped};
     let prefix = Game::Halo3.prefix();
     let bipd = TagKey::new(FourCC(*b"bipd"), format!("{prefix}{}", p.biped));
-    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert_player(set, prefix, halo2, p)))
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match sounds.as_deref_mut() {
+        Some(s) => {
+            let mut store_sound = |set: &mut MapSet<R>, id| s.convert(set, id);
+            convert_player_with(set, prefix, halo2, p, Some(&mut store_sound))
+        }
+        None => convert_player(set, prefix, halo2, p),
+    }))
         .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
         .map_err(|e| e.to_string());
     let result = done.and_then(|c| {
@@ -1575,6 +1585,9 @@ fn player_step<R: Read + Seek>(
         step.objects.add(&put);
         note_variant(variants, &bipd, &put);
         out.written.insert(bipd.clone(), bytes);
+        if let Some(s) = sounds.as_deref_mut() {
+            s.flush(store, source, out, step).map_err(|why| format!("its sounds: {why}"))?;
+        }
         out.materials.extend(c.object.materials.iter().cloned());
         out.losses.extend(c.object.losses.iter().cloned());
         out.losses.extend(lost.into_iter().map(|l| (bipd.clone(), l)));

@@ -791,6 +791,10 @@ pub struct VehicleSource {
     /// the template's looping-sound attachment of the same index, which
     /// keeps its marker and its speed-driven pitch and gain functions.
     pub engine_sounds: Vec<TagKey>,
+    /// The converted material effects (`foot`: impact, scrape and tire
+    /// sounds and effects by surface) in place of the template's; `None`
+    /// keeps the template's.
+    pub foot: Option<TagKey>,
     /// The vehicle's own object functions and the ones its graph's object
     /// overlays name ([`crate::vehicle_functions`]).
     pub functions: Vec<FunctionSource>,
@@ -830,6 +834,9 @@ pub fn vehicle_tag(template: &LooseTag, src: &VehicleSource, halo2: &[String]) -
     set(&mut p, "resource_index", Val::Int(-1))?;
     set(&mut p, "tag", Val::Datum(Target::Key(src.mode.clone())))?;
     set(&mut r, "unit.obje.predicted_resources", Val::Block(vec![p]))?;
+    if let Some(foot) = &src.foot {
+        set(&mut r, "unit.obje.material_effects", Val::Ref { group: FourCC(*b"foot").as_u32(), target: Target::Key(foot.clone()) })?;
+    }
     if let Some(Val::Block(mut att)) = r.at("unit.obje.attachments").cloned() {
         // The engine loop: Halo 3's looping sound over the template's, the
         // template's marker and functions (pitch and gain by speed) kept.
@@ -1524,8 +1531,24 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
                 }
             }
         }
-        if s.tag_ref("material_effects").is_some_and(|t| !t.datum.is_none()) {
-            self.losses.push((key.clone(), "impact sounds (material effects) stay the template's: Halo 3's are not converted".into()));
+        // The material effects (`foot`): impacts, scrapes and tires by
+        // surface, Halo 3's in place of the template's; the template's stand
+        // when the vehicle names none or none converts.
+        let mut foot = None;
+        match arsenal::reference(s, "material_effects", "foot") {
+            Ok(Some(f)) => {
+                let sounds = self.sounds.as_mut().map(|s| &mut **s);
+                let c = arsenal::convert_refs(self.set, prefix, self.halo2, sounds, &key, &[(h3_map::FourCc::new("foot").expect("fourcc"), f)]);
+                for t in c.tags {
+                    if !self.tags.iter().any(|x| x.key == t.key) {
+                        self.tags.push(t);
+                    }
+                }
+                self.losses.extend(c.losses);
+                foot = c.keys.into_iter().next().flatten();
+            }
+            Ok(None) => {}
+            Err(e) => self.losses.push((key.clone(), format!("material_effects: not a foot tag, the template's stand: {e}"))),
         }
 
         let src = VehicleSource {
@@ -1549,6 +1572,7 @@ impl<R: Read + Seek> Cx<'_, '_, '_, R> {
             markers: m.markers.iter().map(|g| g.name.clone()).collect(),
             graph_modes,
             engine_sounds,
+            foot,
             functions,
             overlay_functions,
         };

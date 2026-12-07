@@ -159,6 +159,7 @@ fn source() -> VehicleSource {
         markers: names(&["fx_headlight", "driver"]),
         graph_modes: Vec::new(),
         engine_sounds: Vec::new(),
+        foot: None,
         functions: Vec::new(),
         overlay_functions: Vec::new(),
     }
@@ -1003,4 +1004,19 @@ fn a_vehicle_tag_writes_the_overlay_functions() {
     let r = defs::decode(vehi_def(), &tag).unwrap();
     let Some(Val::Block(fs)) = r.at("unit.obje.functions") else { panic!("functions") };
     assert!(fs.iter().any(|e| matches!(e.get("output"), Some(Val::String(Str::Text(t))) if t == "wheel_fl")));
+}
+
+/// A converted `foot` replaces the template's material effects.
+#[test]
+fn a_vehicle_takes_its_converted_material_effects() {
+    let mut src = source();
+    let halo2 = names(&["default_material", "tough_inorganic_rubber_hum_tire"]);
+    let foot = k(b"foot", "halo3\\globals\\mongoose_foot");
+    src.foot = Some(foot.clone());
+    let (tag, _) = vehicle_tag(&template(), &src, &halo2).unwrap();
+    let r = defs::decode(vehi_def(), &tag).unwrap();
+    match r.at("unit.obje.material_effects") {
+        Some(Val::Ref { target: Target::Key(x), .. }) => assert_eq!(*x, foot),
+        v => panic!("material effects {v:?}"),
+    }
 }

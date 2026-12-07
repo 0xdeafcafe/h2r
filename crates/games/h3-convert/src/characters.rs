@@ -133,6 +133,10 @@ pub struct BipedSource {
     /// The converted `jpt!` each melee slot names: (Halo 2 `unit` field,
     /// key of the damage effect).
     pub melee: Vec<(&'static str, TagKey)>,
+    /// The converted material effects (`foot`: footsteps, landings and
+    /// jumps by surface) in place of the template's; `None` keeps the
+    /// template's.
+    pub foot: Option<TagKey>,
 }
 
 /// Where one Halo 3 multiplayer player character's tags are, and the Halo
@@ -298,6 +302,19 @@ pub fn convert_spartan<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2:
 /// [`convert_spartan`] for any multiplayer player character `p` (the
 /// Spartan, the Elite): the same chain from its own tags.
 pub fn convert_player<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: &[String], p: &Player) -> Result<Spartan> {
+    convert_player_with(set, prefix, halo2, p, None)
+}
+
+/// [`convert_player`], storing each sound the biped's material effects
+/// (footsteps, landings) name through `sounds` ([`crate::arsenal::Sounds`]);
+/// with none, the sounds are named losses and the effects convert alone.
+pub fn convert_player_with<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    prefix: &str,
+    halo2: &[String],
+    p: &Player,
+    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+) -> Result<Spartan> {
     let mut losses = Vec::new();
     let mut materials = BTreeSet::new();
     let mut tags = Vec::new();
@@ -349,6 +366,20 @@ pub fn convert_player<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: 
         }
     }
     tags.extend(damage.tags);
+    // The biped's material effects (`foot`): its footsteps, landings and
+    // jumps by surface, Halo 3's in place of the template's.
+    let mut foot = None;
+    let root = set.main.read_typed(bipd)?.root;
+    match crate::arsenal::reference(&root, "material_effects", "foot") {
+        Ok(Some(f)) => {
+            let c = crate::arsenal::convert_refs(set, prefix, halo2, sounds, &bipd_key, &[(FourCc::new("foot").expect("fourcc"), f)]);
+            losses.extend(c.losses);
+            tags.extend(c.tags);
+            foot = c.keys.into_iter().next().flatten();
+        }
+        Ok(None) => {}
+        Err(e) => losses.push((bipd_key.clone(), format!("material_effects: not a foot tag, Halo 2's player's stand: {e}"))),
+    }
     let mut body_material = |id: u32, what: &str| -> Option<String> {
         let name = set.main.string_id(id).unwrap_or("").to_owned();
         match crate::materials::index(&name, halo2) {
@@ -381,6 +412,7 @@ pub fn convert_player<R: Read + Seek>(set: &mut MapSet<R>, prefix: &str, halo2: 
         numbers: Some(numbers),
         materials: materials_of,
         melee,
+        foot,
     };
     tags.push(mode_out(&m, mode_key.clone(), &h1, &extra, false)?);
 
@@ -525,6 +557,9 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     }
     for (path, key) in &src.melee {
         put(&mut r, *path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(key.clone()) })?;
+    }
+    if let Some(foot) = &src.foot {
+        put(&mut r, "unit.obje.material_effects", Val::Ref { group: FourCC(*b"foot").as_u32(), target: Target::Key(foot.clone()) })?;
     }
     for (path, name) in
         [("living_global_material_name", &src.materials.0), ("dead_global_material_name", &src.materials.1)]
