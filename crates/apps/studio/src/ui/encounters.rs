@@ -221,7 +221,7 @@ fn outliner(
     let shown: Vec<usize> = (0..e.squads.len()).filter(|&s| hit(&squad_hay(s))).collect();
     if theme::fold_count(ui, "Squads", shown.len(), true) {
         let depth_of = |mut g: i16| {
-            let mut d = 0;
+            let mut d = 0u32;
             while let Some(p) = usize::try_from(g).ok().and_then(|g| e.groups.get(g)) {
                 g = tags::bytes::i16_at(p, 0x20);
                 d += 1;
