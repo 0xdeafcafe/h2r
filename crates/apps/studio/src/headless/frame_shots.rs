@@ -516,6 +516,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
             break;
         }
         h.step(&mut app, &Step::Click("###chain-here-menu".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
     }
     assert_eq!(row_ids(&h), want, "the chip opens the picker");
     for gone in ["###chain-here", "###chain-link-0"] {
