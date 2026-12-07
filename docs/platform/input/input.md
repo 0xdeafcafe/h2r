@@ -252,25 +252,25 @@ on the host frame rate
 ([vr-head-look.md](../../extensions/game/vr-head-look.md#hand-aim)); the
 game itself reads a centred right stick.
 
-The Touch buttons map onto the Xbox pad through `headset::state_with`, from the one list `headset::BINDINGS`. This table is `headset::bindings_table()`, and a unit test fails if they differ. A grip is never the flashlight. Each row is a game action, pressed on the button the player's [button layout](controller-layouts.md) gives it (`Layout::button`; `Headset::set_layout`, set from the profile when the game builds its action table), so on Bumper Jumper A presses White (jump) and the flashlight is X; the Xbox column is the Default layout. `headset::WIRE` pins each input to its OpenXR binding in `xr.c`, the line in `pose.c` and the `PAD_*` bit in `pose.h`; a unit test reads those files. Right stick click is melee (Halo 2's zoom click is not sent; VR sights engage by the weapon's geometry).
+The Touch buttons map onto the Xbox pad through `headset::state_with`, from the one list `headset::BINDINGS`. This table is `headset::bindings_table()`, and a unit test fails if they differ. The grips are the game's analog triggers (fire, grenade; their 0 to 1 value passes through); the index triggers are buttons (melee, switch weapons) pressed at 0.6 and released at 0.4. A grip is never the flashlight. Each row is a game action, pressed on the button the player's [button layout](controller-layouts.md) gives it (`Layout::button`; `Headset::set_layout`, set from the profile when the game builds its action table), so on Bumper Jumper A presses White (jump) and the flashlight is X; the Xbox column is the Default layout. `headset::WIRE` pins each input to its OpenXR binding in `xr.c`, the line in `pose.c` and the `PAD_*` bit in `pose.h`; a unit test reads those files. Right stick click is zoom.
 
 | Touch | Xbox (Default layout) | Halo 2 default |
 |---|---|---|
 | A | A | jump |
-| B | left stick click | crouch |
-| Right trigger | right trigger | fire |
-| Right grip | X | reload, use, pick up or grab a Grunt |
-| Right stick click | B | melee |
-| Left trigger | left trigger | throw grenade or fire the left weapon while dual wielding |
-| Left grip | Y | switch weapons, hold to pick up a second weapon or take a shield |
+| B | X | reload, use or pick up |
+| Right grip | right trigger | fire |
+| Right trigger | B | melee |
+| Right stick click | right stick click | zoom |
+| Left grip | left trigger | throw grenade or fire the left weapon while dual wielding |
+| Left trigger | Y | switch weapons, hold to pick up a second weapon or take a shield |
 | X | White | flashlight or active camo in campaign |
 | Y | Black | change grenade type |
 | Left stick click | left stick click | crouch |
 | Menu tap | Start | pause |
 | Left grip then Menu | Back | Back |
 
-In campaign, the right grip takes a [reachable Grunt](../../extensions/game/vr-grunt-carry.md).
-The right trigger reads released while the Grunt is held. Motion
+In campaign, the right grip takes a [reachable Grunt](../../extensions/game/vr-grunt-carry.md):
+fire (the right grip) reads released while the Grunt is reachable or held. Motion
 detections from `gestures.rs` are reported in diagnostics.
 
 A press that fits between two samples arrives in `edge`, and is held until

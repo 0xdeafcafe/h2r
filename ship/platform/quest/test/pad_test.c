@@ -43,7 +43,7 @@ static void grip_hysteresis(void) {
             presses++;
     }
     CHECK(presses == 1);
-    // grips are Black (right) and White (left)
+    // both grips are buttons too (the chord and the hands read them)
     step(&st, (struct pad_in){.rg = 1, .lg = 1}, 100, &p);
     CHECK((p.b & (PAD_RIGHT_GRIP | PAD_LEFT_GRIP)) == (PAD_RIGHT_GRIP | PAD_LEFT_GRIP));
     CHECK(p.rg == 1 && p.lg == 1);
@@ -54,11 +54,11 @@ static void buttons_and_edges(void) {
     struct h2_pad p;
     step(&st, (struct pad_in){0}, 0, &p);
     CHECK(p.b == 0 && p.edge == 0);
-    step(&st, (struct pad_in){.a = true, .x = true, .lclick = true, .rt = 0.7f,
+    step(&st, (struct pad_in){.a = true, .x = true, .lclick = true, .rt = 0.5f,
                               .lx = -0.5f, .ry = 0.25f}, 1, &p);
     CHECK(p.b == (PAD_A | PAD_X | PAD_LCLICK));
     CHECK(p.edge == p.b);
-    CHECK(p.rt == 0.7f && p.lx == -0.5f && p.ry == 0.25f);
+    CHECK(p.rt == 0.5f && p.lx == -0.5f && p.ry == 0.25f);
     // held: no new edge
     step(&st, (struct pad_in){.a = true, .x = true, .lclick = true}, 2, &p);
     CHECK(p.b == (PAD_A | PAD_X | PAD_LCLICK) && p.edge == 0);
@@ -68,6 +68,26 @@ static void buttons_and_edges(void) {
     step(&st, (struct pad_in){.a = true, .b = true, .y = true, .rclick = true,
                               .x = true, .lclick = true}, 4, &p);
     CHECK(p.edge == (PAD_A | PAD_B | PAD_Y | PAD_RCLICK));
+}
+
+// The index triggers are buttons at 0.6 / 0.4 and keep their analog value;
+// the grips keep theirs for the game's triggers.
+static void triggers_as_buttons(void) {
+    struct pad_state st = {0};
+    struct h2_pad p;
+    float path[] = {0.3f, 0.55f, 0.61f, 0.55f, 0.45f, 0.55f, 0.39f, 0.5f};
+    unsigned rpress = 0, lpress = 0;
+    for (unsigned i = 0; i < sizeof path / sizeof *path; i++) {
+        step(&st, (struct pad_in){.rt = path[i], .lt = path[i]}, i, &p);
+        if (p.edge & PAD_RTRIGGER) rpress++;
+        if (p.edge & PAD_LTRIGGER) lpress++;
+        CHECK(p.rt == path[i] && p.lt == path[i]);
+    }
+    CHECK(rpress == 1 && lpress == 1);
+    step(&st, (struct pad_in){.rt = 1}, 100, &p);
+    CHECK(p.b == PAD_RTRIGGER && p.edge == PAD_RTRIGGER && p.rt == 1 && p.lt == 0);
+    step(&st, (struct pad_in){.lt = 1, .rg = 0.5f}, 101, &p);
+    CHECK(p.b == PAD_LTRIGGER && p.rg == 0.5f && !(p.b & PAD_RIGHT_GRIP));
 }
 
 static void menu_tap_hold_chord(void) {
@@ -92,13 +112,14 @@ static void menu_tap_hold_chord(void) {
     CHECK(!(p.b & PAD_START) && !(p.edge & PAD_START));
 
     // chord: left grip, then Menu is Back (held), never Start, never a
-    // recentre however long it is held, and the flashlight stays quiet
+    // recentre however long it is held, and the left trigger stays quiet
     // until the grip is let go
     st = (struct pad_state){0};
     step(&st, (struct pad_in){.lg = 1}, 5000, &p);
     CHECK(p.b == PAD_LEFT_GRIP && p.edge == PAD_LEFT_GRIP);
     CHECK(!step(&st, (struct pad_in){.lg = 1, .menu = true}, 5100, &p));
     CHECK((p.b & PAD_BACK) && (p.edge & PAD_BACK) && !(p.b & PAD_LEFT_GRIP));
+    CHECK(p.lg == 0); // the chord's grip is not the left trigger either
     CHECK(!step(&st, (struct pad_in){.lg = 1, .menu = true}, 6000, &p));
     CHECK((p.b & PAD_BACK) && !(p.edge & PAD_BACK));
     CHECK(!step(&st, (struct pad_in){.lg = 1}, 6016, &p));
@@ -299,6 +320,7 @@ int main(void) {
     pointers();
     grip_hysteresis();
     buttons_and_edges();
+    triggers_as_buttons();
     menu_tap_hold_chord();
     edges_survive_the_slot();
     json_shape();
