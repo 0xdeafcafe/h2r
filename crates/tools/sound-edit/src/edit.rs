@@ -42,6 +42,9 @@ pub enum Edit {
     },
     /// Zero the samples from `start_ms` up to `end_ms`.
     Silence { start_ms: f64, end_ms: f64 },
+    /// Make the clip loop without a seam: its last `ms` crossfaded over
+    /// its first `ms` and dropped ([`crate::loops::loop_crossfade`]).
+    LoopCrossfade { ms: f64 },
 }
 
 impl Edit {
@@ -53,6 +56,7 @@ impl Edit {
             Edit::Gain { .. } => "gain",
             Edit::Normalise { .. } => "normalise",
             Edit::Silence { .. } => "silence",
+            Edit::LoopCrossfade { .. } => "loop_crossfade",
         }
     }
 }
@@ -158,6 +162,9 @@ pub fn apply(wave: &Wave, edit: &Edit) -> Result<Wave, String> {
                 return Err(format!("silence: {start_ms} to {end_ms} ms holds no frame"));
             }
             out.pcm[start * ch..end * ch].fill(0);
+        }
+        Edit::LoopCrossfade { ms } => {
+            out = crate::loops::loop_crossfade(wave, ms)?;
         }
     }
     Ok(out)

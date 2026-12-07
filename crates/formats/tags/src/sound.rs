@@ -13,7 +13,7 @@
 //! whose dialogue is lip-synced also names an *extra info* element of the
 //! gestalt, whose raw resource holds the mouth curves: one jaw-aperture byte
 //! per 30 Hz tick per permutation, read by [`Gestalt::mouth_curve`].
-use crate::bytes::{u16_at, u32_at};
+use crate::bytes::{f32_at, i16_at, u16_at, u32_at};
 use crate::{Error, Result, wire::TagBlock};
 use map::{FourCC, Map, RawPointer, TagId};
 use std::io::{Read, Seek};
@@ -159,6 +159,17 @@ pub struct Permutation {
 }
 
 impl Permutation {
+    /// Its gain, dB (`+4`, a signed byte).
+    pub fn gain_db(&self) -> i8 {
+        i8::from_le_bytes([self.raw[4]])
+    }
+
+    /// How often it is skipped when it would repeat, 0 to 1 (`+2`, a
+    /// signed short over 32767).
+    pub fn skip_fraction(&self) -> f32 {
+        f32::from(i16::from_le_bytes([self.raw[2], self.raw[3]]).max(0)) / 32767.0
+    }
+
     /// The signed extra-info descriptor index at `+5`: which element of the
     /// sound's extra-info resource holds this permutation's mouth curve. A
     /// negative index is no descriptor. Meaningless while the sound has no
@@ -207,9 +218,30 @@ pub struct Locator {
     pub offset: u32,
 }
 
+/// `ugh!` playback parameters (block 0, `0x38` bytes): the row a `snd!`
+/// `+6` index names. Only what the engine is seen reading is decoded.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Playback {
+    /// `+0`, `+4`: the distances, world units; the class's when the sound's
+    /// flags `0x400` and `0x800` say so (E `0x00124fc0`, `0x0012ac20`,
+    /// `0x00218d30`).
+    pub distance: [f32; 2],
+    /// `+0x10`: the gain draw's base, dB (E `0x125260`).
+    pub gain_db: f32,
+    /// `+0x14`: the gain draw's spread, dB (E `0x125260`).
+    pub gain_range_db: f32,
+    /// `+0x18`, `+0x1a`: the pitch draw's bounds, cents (E `0x125260`).
+    pub pitch_cents: [i16; 2],
+}
+
+/// Bytes of a playback row ([`Playback`]).
+pub const PLAYBACK_LEN: usize = 0x38;
+
 /// The decoded parts of a map's `ugh!` tag this stage needs.
 #[derive(Clone, Debug, Default)]
 pub struct Gestalt {
+    /// Block 0: the playback parameters.
+    pub playbacks: Vec<Playback>,
     pub pitch_ranges: Vec<PitchRange>,
     pub permutations: Vec<Permutation>,
     pub chunks: Vec<Chunk>,
@@ -217,6 +249,7 @@ pub struct Gestalt {
 }
 
 const GESTALT_HEADER: usize = 0x58;
+const BLOCK_PLAYBACKS: usize = 0;
 const BLOCK_PITCH_RANGES: usize = 4;
 const BLOCK_PERMUTATIONS: usize = 5;
 const BLOCK_CHUNKS: usize = 8;
@@ -278,6 +311,18 @@ impl Gestalt {
         if bytes.len() < GESTALT_HEADER {
             return Err(Error::RecordSize { actual: bytes.len(), expected: GESTALT_HEADER });
         }
+        let (b, _) = block(bytes, base, BLOCK_PLAYBACKS, PLAYBACK_LEN)?;
+        let playbacks = b
+            .as_chunks::<PLAYBACK_LEN>()
+            .0
+            .iter()
+            .map(|e| Playback {
+                distance: [f32_at(e, 0), f32_at(e, 4)],
+                gain_db: f32_at(e, 0x10),
+                gain_range_db: f32_at(e, 0x14),
+                pitch_cents: [i16_at(e, 0x18), i16_at(e, 0x1a)],
+            })
+            .collect();
         let (r, _) = block(bytes, base, BLOCK_PITCH_RANGES, 12)?;
         let (p, _) = block(bytes, base, BLOCK_PERMUTATIONS, 16)?;
         let (c, _) = block(bytes, base, BLOCK_CHUNKS, 12)?;
@@ -311,6 +356,7 @@ impl Gestalt {
             })
             .collect::<Result<_>>()?;
         Ok(Self {
+            playbacks,
             pitch_ranges: r
                 .as_chunks::<12>()
                 .0

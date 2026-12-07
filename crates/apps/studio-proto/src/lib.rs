@@ -358,6 +358,18 @@ pub mod method {
     pub const SOUND_STOP: &str = "sound.stop";
     pub const SOUND_MOUTH: &str = "sound.mouth";
     pub const SOUND_MEASURE: &str = "sound.measure";
+    // A permutation replaced from a WAV or FLAC file as a package patch
+    // (api/sound.rs, app/sound_replace.rs).
+    pub const SOUND_REPLACE: &str = "sound.replace";
+    // The music editor over looping sounds (api/lsnd.rs, app/music.rs).
+    pub const LSND_READ: &str = "lsnd.read";
+    pub const LSND_SET: &str = "lsnd.set";
+    pub const LSND_PLAY: &str = "lsnd.play";
+    pub const LSND_SAVE: &str = "lsnd.save";
+    // Mouth keys over a permutation's curve (api/lipsync.rs, app/lipsync.rs).
+    pub const LIPSYNC_READ: &str = "lipsync.read";
+    pub const LIPSYNC_SET: &str = "lipsync.set";
+    pub const LIPSYNC_AUTO: &str = "lipsync.auto";
     // The face preview: a model's talk overlay by a mouth curve (api/anim.rs).
     pub const SOUND_FACE: &str = "sound.face";
     // Waveform edits and permutations of a package sound (api/sound_edit.rs).

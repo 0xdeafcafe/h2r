@@ -209,8 +209,12 @@ fn sound_read_lists_the_permutations_and_the_waveform() {
     assert_eq!(r["max_play_time_ms"], 1741);
     assert_eq!(
         r["ranges"],
-        json!([{"permutations": [{"encoded_bytes": SIZE, "chunks": 1}]}])
+        json!([{"permutations": [{"encoded_bytes": SIZE, "chunks": 1, "gain_db": 0, "skip_fraction": 0.0}]}])
     );
+    // The header up front: no flags, class 0, and no
+    // playback row in the invented gestalt.
+    assert_eq!((r["flags"].as_u64(), r["class"].as_u64()), (Some(0), Some(0)));
+    assert!(r["fields"].is_null());
     let s = &r["selected"];
     assert_eq!(s["frames"], BLOCKS * 64);
     assert_eq!(

@@ -72,6 +72,8 @@ mod look;
 pub mod chat;
 mod preview_switch;
 mod sound;
+mod lipsync;
+mod music;
 pub(crate) mod sky;
 pub(crate) mod anim;
 mod voices;
@@ -246,6 +248,7 @@ pub struct Studio {
     image_editor: image_gen::Editor,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
+    music: music::MusicUi,
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
@@ -423,6 +426,7 @@ impl Studio {
             map_list: map_list::MapListUi::default(),
             image_editor: Default::default(),
             sound: sound::SoundUi::new(),
+            music: music::MusicUi::default(),
             anim: anim::AnimUi::default(),
             voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),

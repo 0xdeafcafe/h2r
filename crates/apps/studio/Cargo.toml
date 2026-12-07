@@ -29,7 +29,7 @@ native = [
     "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:assets", "dep:audio",
-    "dep:wma", "dep:sound-clips", "dep:anim-edit", "dep:sound-edit", "dep:xiso", "dep:hs", "dep:xbe",
+    "dep:wma", "dep:sound-clips", "dep:sim-sound", "dep:anim-edit", "dep:sound-edit", "dep:xiso", "dep:hs", "dep:xbe",
     "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:firefight-kit",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
@@ -123,6 +123,9 @@ map.workspace = true
 audio = { path = "../../platform/audio", optional = true }
 wma = { path = "../../platform/wma", optional = true }
 sound-clips = { path = "../../platform/sound-clips", optional = true }
+# The engine's looping-sound chain (segment successors, overlays, outs),
+# which the music editor's preview plays (src/app/music.rs).
+sim-sound = { workspace = true, optional = true }
 # The tag editor's field registry (schema structure + definition names),
 # and the tags tree the workspace keeps (src/app/workspace.rs).
 tags.workspace = true

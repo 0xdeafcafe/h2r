@@ -1104,6 +1104,9 @@ impl Studio {
             (Address::Tag { .. }, "primary") if t == NodeType::SOUND => {
                 next(r);
                 super::sound::window(ui, app, gpu, &mut self.sound);
+                // A looping sound's music editor (the sound editor draws
+                // nothing for one).
+                super::music::window(ui, app, &mut self.music);
             }
             (Address::Tag { key, .. }, "primary") if t == NodeType::BITMAP => {
                 let tag = ::workspace::edits::key_text(key);

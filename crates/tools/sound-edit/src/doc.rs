@@ -24,6 +24,10 @@ pub struct Permutation {
     /// Edits of this permutation's file, as the sound's own `edits`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edits: Vec<Edit>,
+    /// Its mouth curve, one jaw-aperture byte per 30 Hz tick
+    /// ([`crate::lipsync`]); empty for an unvoiced line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mouth: Vec<u8>,
 }
 
 /// What `set` changes of a permutation; a field left `None` stays.
@@ -42,6 +46,7 @@ impl Permutation {
             gain_db: 0.0,
             skip_fraction: 0.0,
             edits: Vec::new(),
+            mouth: Vec::new(),
         }
     }
 
@@ -78,6 +83,14 @@ pub struct SoundDoc {
     /// The sound's other permutations, after the source WAV's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permutations: Vec<Permutation>,
+    /// The item writes over the map's `snd!` at its `tag` in place (the
+    /// sound keeps its datum, flags, class, gain and distances) rather than
+    /// adding a new one; the build refuses a `tag` the map lacks.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub replace: bool,
+    /// The source WAV's mouth curve, as a permutation's `mouth`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mouth: Vec<u8>,
 }
 
 impl SoundDoc {
