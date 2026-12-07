@@ -7,7 +7,7 @@
 //! not consulted.
 
 use serde_json::{Value, json};
-use tags::material::{
+use tags_material::{
     Material, ResolvedImplementation, ShaderLibrary, TextureSource, VectorTarget,
 };
 

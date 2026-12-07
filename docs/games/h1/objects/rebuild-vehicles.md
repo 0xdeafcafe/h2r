@@ -172,7 +172,7 @@ Addresses: [reference](notes/2026-12-05-rebuild-vehicles-reference.md#powered-se
 
 Each seat's first Halo 1 camera track (seat `+0xd0`, `0x1c` each; the
 warthog driver's loose one) converts to a `trak` with the same control
-points (`rebuild::camera_track`; `tags/src/defs/trak.txt`). The layouts
+points (`rebuild::camera_track`; `tag-defs-data/defs/trak.txt`). The layouts
 match: Halo 2's `globals\default_unit_camera_track` holds Halo 1's default
 unit track's nine points value for value (`tests/vehicle_camera_disc.rs`).
 

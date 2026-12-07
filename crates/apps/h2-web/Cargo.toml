@@ -35,6 +35,7 @@ map = { path = "../../formats/map" }
 # The field registry the web editor's document reads tags through
 # (docs/apps/studio-web/web-editor.md).
 tags = { path = "../../formats/tags" }
+tag-defs-data.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # The boot load's resource reads and bitmap decode, and the fonts.

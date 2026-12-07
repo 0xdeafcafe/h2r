@@ -955,7 +955,7 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     /// The HUD globals the level's globals name (interface `+0x110`,
-    /// element `+0x30`; `tags/src/defs/matg.txt`), read from the inner
+    /// element `+0x30`; `tag-defs-data/defs/matg.txt`), read from the inner
     /// source once.
     fn hud_globals(&mut self) -> Result<Option<TagKey>> {
         if let Some(k) = &self.hud_globals {

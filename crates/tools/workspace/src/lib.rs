@@ -71,6 +71,11 @@
 //!
 //! Nothing here reads a disc: the base map is the caller's (the VFS's, for
 //! the rewrite), and the tests build their own.
+
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 mod animation;
 pub mod assets;
 pub mod base;

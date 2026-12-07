@@ -14,7 +14,7 @@ use native_render::light_look::{
     InputKey, LightInputs, LightProgram, LightRefusal, LightStage, animated_light_look, compile_light,
     compile_light_model, engine_inputs,
 };
-use tags::material::{EngineInputs, ShaderLibrary};
+use tags_material::{EngineInputs, ShaderLibrary};
 
 use super::{Compiled, Keep, LitMaterial, models::{ModelLights, ModelSetId}};
 

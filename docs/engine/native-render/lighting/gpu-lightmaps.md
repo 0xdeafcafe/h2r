@@ -388,7 +388,7 @@ play` bakes with the game gone and starts it again on the same map.
 | Datum | Where |
 |---|---|
 | Direction | `sky ` `lights[i].yaw` and `.pitch`, radians (**E** `0x0003eec0`, `0x000d1a30`; [lighting.md](../../../formats/tags/lighting.md), "Atmosphere groups") |
-| Colour, power | `lights[i].parameters[0].color`, `.power` (**V**, `crates/formats/tags/src/defs/sky_.txt`) |
+| Colour, power | `lights[i].parameters[0].color`, `.power` (**V**, `crates/formats/tag-defs-data/defs/sky_.txt`) |
 | Disc size | `parameters[0].cutoff_angle`, 2 to 20 degrees (**V**); that it is the disc is **S**, so the bake's radius is a recipe field |
 | Which sky lights a surface | its cluster's lighting sky (**E**, 0x00130f60, `solver::scene::lighting_sky`): the cluster's first sky field (`6c`) when set, else its drawn sky (`6e`) when that sky's flag 16 is clear, else the BSP's own sky when its permission bit is set ([structure-bsp.md](../../../formats/tags/structure-bsp.md)). The receivers, the transport, the fit and the census all read it through `solver::bsp_sky_lights`; the camera's draw-sky fallback (0x0014b360) is a different selector. 00a_introduction BSP 0 lights by sky 6 where it draws sky 2 |
 | How many | 71 lights over 91 skies; 22 skies have none (**V**) |

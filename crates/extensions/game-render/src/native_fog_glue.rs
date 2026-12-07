@@ -82,14 +82,14 @@ pub fn load<R: std::io::Read + std::io::Seek>(
     let mut refusals: (Vec<(String, Vec<u16>)>, Vec<(String, Vec<u16>)>) = Default::default();
     let materials: Vec<u16> = world.draws.iter().map(|d| d.material).collect::<BTreeSet<_>>().into_iter().collect();
     if !materials.is_empty() {
-        match tags::material::ShaderLibrary::read(map) {
+        match tags_material::ShaderLibrary::read(map) {
             Ok(mut lib) => {
                 let mut refused: HashMap<String, Vec<u16>> = HashMap::new();
                 let mut rigid_refused: HashMap<String, Vec<u16>> = HashMap::new();
                 // Every material resolved first. A pass that leaves the
                 // cull unset draws with the one the draw before it left
                 // (`fog_gpu::RunningCull`).
-                let resolved: Vec<(u16, TagId, Result<tags::material::Material, String>)> = materials
+                let resolved: Vec<(u16, TagId, Result<tags_material::Material, String>)> = materials
                     .iter()
                     .filter_map(|&m| {
                         let &shader = shaders.get(usize::from(m))?;

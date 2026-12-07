@@ -4,7 +4,7 @@
 //!
 //! Every lookup walks the character's parent chain (`+0x8` of the tag, none at the end) and returns the element of the
 //! nearest tag that has the block; retail returns its address in the tag data, here the element's bytes
-//! (a `Vec<u8>` the caller reads fields of at the offsets of `crates/formats/tags/src/defs/char.txt`).
+//! (a `Vec<u8>` the caller reads fields of at the offsets of `crates/formats/tag-defs-data/defs/char.txt`).
 //! A pick at or past a block's count is the block's first element, as retail does; a pick below zero reads
 //! before the block, which stops by name.
 

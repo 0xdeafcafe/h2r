@@ -14,6 +14,9 @@
 //! a pickup line each way (ours through the real font patch, the glyph
 //! named by its own code unit).
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use h1_tags::weapons::{self, Set};
 use h1_assets::glyphs;
 use h1_map::H1Map;

@@ -43,6 +43,7 @@ vfs.workspace = true
 fixture = []
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 workspace = { path = "../workspace" }
 xiso.workspace = true
 

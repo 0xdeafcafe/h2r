@@ -14,7 +14,7 @@ use native_render::object_streams::StreamFormats;
 use native_render::particle_material::Particle;
 use native_render::{contrail_material, particle_material};
 use render_bridge::effect_materials::{self as proof, Kind};
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 
 struct Ro<'a>(&'a dyn GuestMemory);
 impl native_render::camera::GuestRead for Ro<'_> {

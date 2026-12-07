@@ -20,7 +20,7 @@ defs/*.txt ──cargo xtask tags-gen──> sim-tags/src/generated.rs  (structs
 
 | Part | Where | Does |
 |---|---|---|
-| Definitions | `crates/formats/tags/src/defs/*.txt` | Name every field of a group; mark fields the game writes `runtime=1` |
+| Definitions | `crates/formats/tag-defs-data/defs/*.txt` | Name every field of a group; mark fields the game writes `runtime=1` |
 | Generator | `tags::rustgen::generate`, run by `cargo xtask tags-gen` through `crates/formats/tags/examples/tags_gen.rs` | Writes `sim-tags/src/generated.rs` |
 | Structs | `sim_tags::generated` | One struct per group root, shared layer (`Obje`, `Item`, `Unit`), block element and embedded struct, each with `Decode` |
 | Source | `sim_tags::TagBytes` | `tag_count`, `locate(index)` (datum, group, address), `read(at, buf)` |

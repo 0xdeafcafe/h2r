@@ -606,7 +606,7 @@ const SKY: FourCC = FourCC(*b"sky ");
 /// The farthest one point of the level can be from another: the diagonal of
 /// the box round the BSPs' world bounds. 0 with no BSP. The bounds are read
 /// from the root's bytes (`x_bounds` `+0x34`, `y_bounds` `+0x3c`, `z_bounds`
-/// `+0x44`, `tags/src/defs/sbsp.txt`), not by decoding the whole tag: the
+/// `+0x44`, `tag-defs-data/defs/sbsp.txt`), not by decoding the whole tag: the
 /// definition's inferred element sizes are not all the engine's.
 fn level_reach(tags: &[LooseTag]) -> Result<f32, String> {
     let mut lo = [f32::INFINITY; 3];

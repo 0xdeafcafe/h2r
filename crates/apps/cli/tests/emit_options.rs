@@ -1,4 +1,8 @@
 //! Invalid build options fail before parsing an image or starting clang.
+
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

@@ -77,7 +77,7 @@ crate::layout! {
 
 crate::layout! {
     /// The loaded `lsnd` tag header, read at 0x21a551 and 0x21a578.
-    /// See crates/formats/tags/src/defs/lsnd.txt.
+    /// See crates/formats/tag-defs-data/defs/lsnd.txt.
     pub struct LoopingSoundTag: 0x2c {
         TRACK_COUNT track_count @ 0x1c: i32,
         TRACKS tracks @ 0x20: u32,

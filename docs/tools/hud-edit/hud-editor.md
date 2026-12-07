@@ -28,7 +28,7 @@ the game, **D** assumed here.
     `+0x10` text widgets, `0x54` each; E `0x13a532`) and every widget
     field with the address that reads it; the field tables
     (`BITMAP_FIELDS`, `TEXT_FIELDS`) that edits by key use (`HudSession::set`)
-    and the definition `tags/src/defs/nhdt.txt` agrees with.
+    and the definition `tag-defs-data/defs/nhdt.txt` agrees with.
   - `place`: the placement maths and `RULES`, each with its proof.
   - `state`: `HudState` (what the HUD is drawn at), the inputs it gives
     (`HudState::input`), and the engine's widget gate (`shown`).
@@ -141,7 +141,7 @@ only. Nothing grows, so nothing moves.
 
 The inspector shows the selected widget's element in the studio's generic
 field panel (`studio::fields::panel`, the Tags tool's), named by the `nhdt`
-definition `crates/formats/tags/src/defs/nhdt.txt`: anchor (an enum), flags,
+definition `crates/formats/tag-defs-data/defs/nhdt.txt`: anchor (an enum), flags,
 inputs, the show and hide words of the gate (word A's known bits named),
 bitmap and shader references with the tag picker, sequences, offsets and
 registrations per screen mode, the special type, and the effects blocks

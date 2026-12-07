@@ -14,7 +14,7 @@ use gfx::vertex::OwnedVertexBufferLayout;
 
 use shaders::psh::{self, PixelOptions, PixelShaderDef, PixelUniforms, TextureDim};
 use shaders::vsh::{self, InputFetch, VertexOptions, VertexUniforms};
-use tags::material::Register;
+use tags_material::Register;
 use tags::shader::StageStates;
 
 use crate::gpu::{Image, texture};
@@ -230,7 +230,7 @@ pub struct MaterialProgram {
     /// binds the one `frame_image` picks at the render clock
     /// ([`ProgramSet::animate`], `ProgramSet::frame_group`).
     pub frame_images: [Vec<Stage>; 4],
-    pub(crate) texaccum_dimensions: Vec<(tags::material::EngineVertexConstant, u8)>,
+    pub(crate) texaccum_dimensions: Vec<(tags_material::EngineVertexConstant, u8)>,
 }
 
 /// A world pass linked with its vertex program's rigid classification
@@ -4970,7 +4970,7 @@ impl ProgramSet {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tags::material::Origin;
+    use tags_material::Origin;
 
     /// A water pass's reflection stage (engine texture 19, target `0x15`)
     /// is the planar stage; a bitmap, the refraction (20, `0x16`) and an
@@ -6585,7 +6585,7 @@ mod tests {
         let mut program = compile(&look, &plain_program()).unwrap();
         if accumulation {
             program.texaccum_dimensions.push((
-                tags::material::EngineVertexConstant { bank: 1, reg: 2, mode: 9, stage: 2, source: 0 },
+                tags_material::EngineVertexConstant { bank: 1, reg: 2, mode: 9, stage: 2, source: 0 },
                 0b0011,
             ));
             program.vertex.constants[20] = [0.0, 0.0, -7.0, 11.0];
@@ -7865,7 +7865,7 @@ mod tests {
                 index: 23,
                 value: [1.0; 4],
                 written: 0xf,
-                origin: tags::material::Origin::Instance,
+                origin: tags_material::Origin::Instance,
             }],
             ..look
         };
@@ -7999,7 +7999,7 @@ mod tests {
                 index: 20,
                 value: [1.0; 4],
                 written: 0xf,
-                origin: tags::material::Origin::Instance,
+                origin: tags_material::Origin::Instance,
             }],
             ..live
         };

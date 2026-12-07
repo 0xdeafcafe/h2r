@@ -151,7 +151,7 @@ pub struct BitmapLayer {
 }
 
 /// A fog element (root blocks `+0x48`, `+0x50`; `fog_a` and `fog_b` in
-/// `crates/formats/tags/src/defs/sky_.txt`): a colour, the density and the start
+/// `crates/formats/tag-defs-data/defs/sky_.txt`): a colour, the density and the start
 /// and opaque distances (0, 200, 700 seen on retail). E `0x00131030`
 /// blends element 0 of each into the view (docs/games/h1/assets/sky.md).
 #[derive(Clone, Debug, PartialEq)]
@@ -165,7 +165,7 @@ pub struct Gradient {
 }
 
 /// An element of the third fog block (root block `+0x58`, `block_58` in
-/// `crates/formats/tags/src/defs/sky_.txt`): E `0x00131030` blends
+/// `crates/formats/tag-defs-data/defs/sky_.txt`): E `0x00131030` blends
 /// element 0's colour and scalar into the view's fog block
 /// (`+0x4c..+0x58`), its screen fog's tint.
 #[derive(Clone, Debug, PartialEq)]

@@ -322,7 +322,7 @@ On native surfaces only (the D3D ones are the game's own):
 
 Evidence: Code, `h2 disasm`, `h2 shader`, `vsh` disassembly.
 
-A world material's layer-3 pass is what `tags::material` resolves. On 03a the opaque world templates are `tex_bump` and its variants (`_env`, `_detail_blend`, `_three_detail_blend`, `_two_detail`, ...). A `tex_bump` layer 3 is one pass (`lightmap_tex_detail`) with implementations for per-pixel lightmaps (stage 3), per-vertex colour and dynamic lighting. The record builder picks the implementation per draw.
+A world material's layer-3 pass is what `tags_material` resolves. On 03a the opaque world templates are `tex_bump` and its variants (`_env`, `_detail_blend`, `_three_detail_blend`, `_two_detail`, ...). A `tex_bump` layer 3 is one pass (`lightmap_tex_detail`) with implementations for per-pixel lightmaps (stage 3), per-vertex colour and dynamic lighting. The record builder picks the implementation per draw.
 
 | Condition | Implementation |
 |---|---|
@@ -354,7 +354,7 @@ and these constants (hardware numbering, D3D register + 96):
 | `c[8]`, `c[9]` | `(W/2·Z, 0, 0, ((W+1)/2 + left)·Z + 1/32)` and `(0, -H/2·Z, 0, ((H+1)/2 + top)·Z + 1/32)` for the viewport `W x H` at `left, top` (the camera record's `+0x30`) | per view | `program::viewport_constants` |
 | `c[10]`, `c[11]` | the viewport scale and offset (`oPos` fix-up): `(W/2·Z, -H/2·Z, 16777215, 0)` and `((W/2 + left)·Z + 0.5, (H/2 + top)·Z + 0.5, 0, 0)` | per view | `program::viewport_constants`, also `model_view::view_inputs` |
 | `c[12..17]` | the fog ramps: near (`c[12]`) and far (`c[16]`) view-depth ramps, a plane and copied fog words, from the view's fog block (`0x0048574c`) and the camera | per view with a fog block, `0x00025a10` (upload `0x00025c75`), called at `0x00013445` only when the view's atmosphere byte (`[view + 0x26c]`) is set | `frame_scene::ViewFog::constants` with the camera as drawn (`frame_graph::view_inputs`); a view without a fog block uploads nothing, so it draws with the last view's registers (`Cameras::fog_registers`), zeros when no earlier view of the frame had one; the registers are in [native-decals-research.md](../objects/native-decals.md#geometry-and-programs) |
-| `c[18..20]` | stage 0..2 texture-coordinate scale (xy) and offset (zw) | the instance (`0x00018e80`) | `tags::material`'s instance constants |
+| `c[18..20]` | stage 0..2 texture-coordinate scale (xy) and offset (zw) | the instance (`0x00018e80`) | `tags_material`'s instance constants |
 | `c[50..52]` | model transform rows | `0x0004d830` from the render record's matrix, skipped for clusters (`[record+8] == -1`) | identity for clusters; for a placement (rigid program) its rows per draw, `world::model_rows` |
 | `c[170..172]` | position and texcoord decompression (scale, offset) | `0x0001cdd0`; `0x0004d7c0` passes no compression for the BSP (record `+4` is `-1`), so the default upload (`0x0001cf29`, scale 1, offset 0) | `c[170]` all 1, `c[171]` 0, `c[172]` `(1, 1, 0, 0)`: BSP vertices are uncompressed |
 
@@ -410,7 +410,7 @@ So no later upload of a view's draws writes `c[4..11]`, and `c[4].w`, `c[6].w` a
 
 - The per-pixel implementation has one spas `+0x38` binding through `0x00019ca0`: mode 3 (the alpha channel), no transform, engine scalar 21. Its input masks (spas `+0x104..+0x114`, the inputs `0x0001ae70` evaluates before the draw, bit `n` input `n`) are scalar 21 and integer 5 (the fragment selector), nothing else.
 - Scalar 21 is `0x000337e0`, which returns `0x485a6c`. Integers 4 and 5 are `0x485a64/0x485a68`. `0x0001bbf0` copies all three from the `shad` (`+0x44`, `+0x3e`, `+0x40`) before each draw.
-- So the "engine" constant is the instance's own specular scalar, the same on every draw of the shader, and `tags::material` already resolves it into the pixel shader definition (`EngineInputs::for_shader`). The stage-5 `c0.rgb` is an instance colour.
+- So the "engine" constant is the instance's own specular scalar, the same on every draw of the shader, and `tags_material` already resolves it into the pixel shader definition (`EngineInputs::for_shader`). The stage-5 `c0.rgb` is an instance colour.
 - `ResolvedImplementation::per_draw_inputs` says when an implementation reads anything else (another scalar, any vector, another integer, by mask, binding or fragment selector). Only those stay on the fallback.
 - The per-vertex implementation has the same masks. Dynamic implementations can also read engine lighting vectors.
 

@@ -7,7 +7,7 @@
 //! placed).
 //!
 //! - **At load** ([`load`], on the world's worker): every shader a
-//!   decorator set (`DECR`) names, resolved (`tags::material`), and each
+//!   decorator set (`DECR`) names, resolved (`tags_material`), and each
 //!   of its layer-3 passes at each detail level as the build picks it
 //!   (`native_render::decorators_load::decorator_look`), with the stage
 //!   bitmaps decoded (a palettized one expanded through the device
@@ -113,7 +113,7 @@ impl DecoratorLooks {
 }
 
 /// The shaders the map's decorator sets name, each once.
-fn set_shaders<R: Read + Seek>(map: &Map<R>, lib: &tags::material::ShaderLibrary) -> Vec<TagId> {
+fn set_shaders<R: Read + Seek>(map: &Map<R>, lib: &tags_material::ShaderLibrary) -> Vec<TagId> {
     let meta = lib.metadata();
     let word = |a: u32| -> Option<u32> { Some(u32::from_le_bytes(meta.bytes(a, 4).ok()?.try_into().ok()?)) };
     let mut seen = HashSet::new();
@@ -181,7 +181,7 @@ pub fn load<R: Read + Seek>(
     let records = read_records(map, files, bsp);
     let mounted = Arc::new(mounted_records(&records));
     let mut looks = HashMap::new();
-    let mut lib = match tags::material::ShaderLibrary::read(map) {
+    let mut lib = match tags_material::ShaderLibrary::read(map) {
         Ok(lib) => lib,
         Err(e) => {
             logging::warn!(target: "native_decorators", "the shader tags do not read ({e}); no decorator draws");

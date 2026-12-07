@@ -2753,7 +2753,7 @@ fn base_maps_on_the_disc() {
     let mut total = 0usize;
     for (m, _) in levels(&disc) {
         let (mut map, _) = disc.open(m).unwrap();
-        let mut lib = tags::material::ShaderLibrary::read(&mut map).unwrap();
+        let mut lib = tags_material::ShaderLibrary::read(&mut map).unwrap();
         let shaders: Vec<TagId> = map
             .tags()
             .iter()

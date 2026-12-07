@@ -155,6 +155,8 @@ cmd-dev = { path = "../cmd-dev", default-features = false }
 cmd-ark = { path = "../cmd-ark" }
 
 [dev-dependencies]
+tag-defs-data.workspace = true
+tags.workspace = true
 time = "0.3"
 tempfile = "3"
 # live_geometry tests: an independent glTF reader for map.glb, and PNG

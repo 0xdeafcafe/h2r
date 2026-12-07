@@ -6,13 +6,13 @@
 //! `diffuse`, `specular`) and resolves the pass with the light's engine
 //! inputs, which the light's constants supply ([`LightInputs`],
 //! [`engine_inputs`]). [`light_look`] takes a material resolved with those
-//! inputs (`tags::material::ShaderLibrary::material`) and returns what the
+//! inputs (`tags_material::ShaderLibrary::material`) and returns what the
 //! native pass draws, or why the light keeps its D3D passes.
 
 use std::collections::HashMap;
 
 use map::TagId;
-use tags::material::{
+use tags_material::{
     EngineInputs, INSTANCE_INTS, INSTANCE_SCALARS, InputReads, Material, Register, TextureSource,
     VectorBinding, VectorTarget, pack_engine_colour,
 };
@@ -230,7 +230,7 @@ pub struct LightLook {
     pub state: PassState,
     pub inherits_cull: bool,
     /// The implementation's flag bit 20
-    /// ([`tags::material::ResolvedImplementation::copies_target`]).
+    /// ([`tags_material::ResolvedImplementation::copies_target`]).
     pub copies_target: bool,
     /// The fog words the implementation's render states set
     /// ([`FogWords::from_states`]), over the device's at the light's call
@@ -725,7 +725,7 @@ pub fn light_vertex(base: &VertexUniforms, frame: &[u32; FRAME_DWORDS]) -> Verte
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use tags::material::{
+    use tags_material::{
         Origin, ResolvedImplementation, ResolvedLayer, ResolvedPass, StageTexture,
     };
 

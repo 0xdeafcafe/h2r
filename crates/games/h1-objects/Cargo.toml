@@ -31,6 +31,8 @@ h1-contract.workspace = true
 h1-tags.workspace = true
 
 [dev-dependencies]
+tag-defs-data.workspace = true
+tags-material.workspace = true
 xiso.workspace = true
 tempfile = "3"
 # The Halo 1 sandbox proof (tests/sandbox_disc.rs): the converted map's

@@ -9,7 +9,7 @@ use shaders::psh::{
     shadow::{DepthFormat, Shadow, ShadowAddress},
 };
 use shaders::vsh::VertexUniforms;
-use tags::material::{InputReads, Material, TextureSource};
+use tags_material::{InputReads, Material, TextureSource};
 
 use crate::fog_gpu::FogWords;
 use crate::light_look::{self, LightLook, LightProgram, LightRefusal, LightStage};
@@ -109,9 +109,9 @@ pub fn receiver_look(
     }
     let r = imp.input_reads;
     let unsupplied = InputReads {
-        scalars: r.scalars & !(light_look::LIGHT_SCALARS | tags::material::INSTANCE_SCALARS),
+        scalars: r.scalars & !(light_look::LIGHT_SCALARS | tags_material::INSTANCE_SCALARS),
         vectors: r.vectors & !light_look::LIGHT_VECTORS,
-        ints: r.ints & !(light_look::LIGHT_INTS | tags::material::INSTANCE_INTS),
+        ints: r.ints & !(light_look::LIGHT_INTS | tags_material::INSTANCE_INTS),
     };
     if unsupplied != InputReads::default() {
         return Err(LightRefusal::Reads(unsupplied));
@@ -432,7 +432,7 @@ pub fn shadow_vertex(
 #[cfg(test)]
 mod tests {
     use map::TagId;
-    use tags::material::Register;
+    use tags_material::Register;
 
     use super::*;
 
@@ -597,7 +597,7 @@ mod tests {
     /// `layer` at the first level with passes 0 and 1 (`TagId(25)`), and
     /// at level 2 with pass 1 (`TagId(75)`); pass 1's implementation is 1.
     fn selected(layer: usize) -> Material {
-        use tags::material::{ResolvedImplementation, ResolvedPass};
+        use tags_material::{ResolvedImplementation, ResolvedPass};
         let plain = |index| -> ResolvedImplementation {
             let mut imp = light_look::tests::implementation(index, TextureSource::None);
             imp.input_reads = InputReads::default();
@@ -699,7 +699,7 @@ mod tests {
             index: 18,
             value: [1.0; 4],
             written: 0xf,
-            origin: tags::material::Origin::Instance,
+            origin: tags_material::Origin::Instance,
         });
         assert!(!compile_shadow(&set, &program(18)).unwrap().reads_c18);
     }
@@ -773,7 +773,7 @@ mod tests {
             index: 40,
             value: [0.0; 4],
             written: 0xf,
-            origin: tags::material::Origin::Instance,
+            origin: tags_material::Origin::Instance,
         });
         assert!(
             compile_shadow(&look, &program(40))

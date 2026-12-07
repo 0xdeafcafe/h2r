@@ -1,0 +1,18 @@
+[package]
+name = "tag-defs-data"
+description = "The checked-in tag definition files, which binaries install into `tags` at startup"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.h2]
+doc = ["formats/tags/tag-definitions.md"]
+status = "done"
+
+# No dependencies: `tags` takes this crate as a dev-dependency, and a
+# dependency on `tags` here would give its tests a second copy of it.
+[dependencies]
+
+[lints]
+workspace = true

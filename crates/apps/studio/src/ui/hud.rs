@@ -7,7 +7,7 @@
 //!
 //! The selected widget's fields ([`properties`]) are the studio's generic
 //! field panel ([`crate::fields::panel`]) over the widget's element, named
-//! by the `nhdt` definition (`tags/src/defs/nhdt.txt`); its writes come
+//! by the `nhdt` definition (`tag-defs-data/defs/nhdt.txt`); its writes come
 //! back as [`Action::HudWrite`], so the HUD tool keeps one history and one
 //! save. Fields the panel cannot edit (bytes the schema types as a raw
 //! pointer or size: the text justification) keep a row from

@@ -2,6 +2,9 @@
 //! "Sources and dedup" (docs/games/h1/asset-store.md), level entries, the
 //! revision. No game data.
 
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::collections::BTreeMap;
 use std::io::Cursor;
 use std::path::Path;

@@ -32,5 +32,6 @@ testkit = []
 workspace = true
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 # The disc-tier tests read the maps off the disc.
 vfs.workspace = true

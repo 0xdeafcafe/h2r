@@ -27,7 +27,7 @@
 
 use shaders::psh::PixelUniforms;
 use shaders::vsh::{self, VertexUniforms};
-use tags::material::{Origin, ResolvedImplementation, VectorTarget, pack_engine_colour};
+use tags_material::{Origin, ResolvedImplementation, VectorTarget, pack_engine_colour};
 use tags::shader::AnimatedProperty;
 
 use crate::layer_pass::PassAnimation;
@@ -92,8 +92,8 @@ fn check_inputs(imp: &ResolvedImplementation, has_layer_inputs: bool) -> Result<
 /// The one layer-3 pass (first level of detail) of an object material, or
 /// why not.
 pub fn object_layer3(
-    material: &tags::material::Material,
-) -> Result<&tags::material::ResolvedPass, String> {
+    material: &tags_material::Material,
+) -> Result<&tags_material::ResolvedPass, String> {
     object_layer3_at(material, 0)
 }
 
@@ -101,9 +101,9 @@ pub fn object_layer3(
 /// why not. An item draws the level its `+0x15` names (`0x0001bf50`,
 /// `0x00041040`), so every level compiles.
 pub fn object_layer3_at(
-    material: &tags::material::Material,
+    material: &tags_material::Material,
     level: usize,
-) -> Result<&tags::material::ResolvedPass, String> {
+) -> Result<&tags_material::ResolvedPass, String> {
     let layer = material
         .layers
         .iter()
@@ -116,7 +116,7 @@ pub fn object_layer3_at(
 }
 
 /// The shader levels `material` has layer-3 passes of, in order.
-pub fn object_layer3_levels(material: &tags::material::Material) -> Vec<usize> {
+pub fn object_layer3_levels(material: &tags_material::Material) -> Vec<usize> {
     object_layer_levels(material, crate::look::LIGHTMAP_LAYER as u8)
 }
 
@@ -280,10 +280,10 @@ pub fn object_pass_shaped(
 /// (`object_program_gpu::OBJECT_LAYERS`). An item names its level
 /// (`frame_scene::LayerItem::level`), so every level compiles.
 pub fn object_layer_passes(
-    material: &tags::material::Material,
+    material: &tags_material::Material,
     layer: u8,
     level: usize,
-) -> Result<&[tags::material::ResolvedPass], String> {
+) -> Result<&[tags_material::ResolvedPass], String> {
     material
         .layers
         .iter()
@@ -294,7 +294,7 @@ pub fn object_layer_passes(
 }
 
 /// The shader levels `material` has passes of in `layer`, in order.
-pub fn object_layer_levels(material: &tags::material::Material, layer: u8) -> Vec<usize> {
+pub fn object_layer_levels(material: &tags_material::Material, layer: u8) -> Vec<usize> {
     let mut levels: Vec<usize> = material
         .layers
         .iter()
@@ -889,13 +889,13 @@ pub struct EngineBound {
 /// A stage whose bitmap parameter names no bitmap
 /// ([`TextureSource::Default`]) binds it too: `0x000143c0` called with
 /// datum -1 (`cmp eax,-1`) loads the rasterizer data's `+0x64`
-/// (`[[0x00485a80] + 0x64]`, [`tags::material::RASTERIZER_DEFAULT`]) and
+/// (`[[0x00485a80] + 0x64]`, [`tags_material::RASTERIZER_DEFAULT`]) and
 /// image 0 (`xor ecx,ecx`, `0x000143d1`). Cortana's layer-15 passes
 /// (`cortana_default_transparent_one_sided` stage 1) bind it, and the
 /// look refuses the stage by name without it.
-pub fn bind_default_engine_textures(material: &mut tags::material::Material, default: map::TagId) {
+pub fn bind_default_engine_textures(material: &mut tags_material::Material, default: map::TagId) {
     use crate::screen_look::{Bound, EngineWords, bound};
-    use tags::material::{RASTERIZER_DEFAULT, StageTexture, TextureSource};
+    use tags_material::{RASTERIZER_DEFAULT, StageTexture, TextureSource};
     let passes = material.layers.iter_mut().flat_map(|l| &mut l.passes);
     for imp in passes.flat_map(|p| &mut p.implementations) {
         for t in imp.textures.iter_mut().flatten() {
@@ -940,7 +940,7 @@ fn object_look_stages_with(
     let mut engine = EngineBound::default();
     for (n, t) in instance.textures.iter_mut().enumerate() {
         let Some(t) = t else { continue };
-        let tags::material::TextureSource::Engine(id) = t.source else { continue };
+        let tags_material::TextureSource::Engine(id) = t.source else { continue };
         // What the id binds, from the one supply every stage shares
         // (`screen_look::bound`; an object draws outside a light's
         // passes). The draw gives the object passes the normalization
@@ -953,20 +953,20 @@ fn object_look_stages_with(
         // camera drew into it this frame.
         let words = EngineWords { target_18: Some(CAMERA_TARGET), ..EngineWords::LAYER };
         let slot = match bound(id, &words) {
-            Bound::Bitmap { offset: tags::material::RASTERIZER_NORMALIZATION, .. } => &mut engine.normalization[n],
+            Bound::Bitmap { offset: tags_material::RASTERIZER_NORMALIZATION, .. } => &mut engine.normalization[n],
             Bound::Target(TEXACCUM_TARGET) => &mut engine.texaccum[n],
             Bound::View => &mut engine.view[n],
             Bound::Target(SCENE_COPY_TARGET) => &mut engine.scene_copy[n],
             Bound::Target(CAMERA_TARGET) => &mut engine.camera[n],
             // The stage is cleared: sampled as nothing.
             Bound::Cleared => {
-                t.source = tags::material::TextureSource::None;
+                t.source = tags_material::TextureSource::None;
                 continue;
             }
             _ => continue,
         };
         *slot = true;
-        t.source = tags::material::TextureSource::None;
+        t.source = tags_material::TextureSource::None;
     }
     let mut look = implementation_look(pass, &instance).map_err(|r: Refusal| format!("{r:?}"))?;
     look.per_draw_inputs = false;
@@ -1351,8 +1351,8 @@ pub fn object_vertex_uniforms(
 /// The pixel block an object's draw of `imp` reads: `base` (the compiled
 /// pass's, the view's parts put in) with each combiner constant that reads
 /// a lighting or layer input packed for this object as `0x00019ca0` packs it
-/// (`tags::material::pack_engine_colour`: a vector with alpha 0, a scalar
-/// through its binding's transform, `tags::material::engine_scalar`, in
+/// (`tags_material::pack_engine_colour`: a vector with alpha 0, a scalar
+/// through its binding's transform, `tags_material::engine_scalar`, in
 /// its one channel; halved first when the binding says so) into the byte
 /// lanes the binding keeps. An error names an input the port cannot give
 /// for this object.
@@ -1403,7 +1403,7 @@ pub fn object_pixel_uniforms(
         let s = inputs.scalar(b.source)?;
         // The scalar lands in the one channel of its mode; the binding's
         // mask is that channel.
-        let x = tags::material::engine_scalar(f32::from_bits(s), usize::from(transform));
+        let x = tags_material::engine_scalar(f32::from_bits(s), usize::from(transform));
         put_packed(&mut u, c1, slot, mask, pack_engine_colour([x; 4], half));
     }
     // The part of the record that is direct light, which a pass that
@@ -1428,11 +1428,11 @@ pub(crate) mod tests {
     use scene_extract::testing::rows_of;
     use shaders::vsh::encode::{Inst, Operand as O, program};
     use shaders::vsh::{MacOp, OutReg};
-    use tags::material::{InputReads, Register, VectorBinding};
+    use tags_material::{InputReads, Register, VectorBinding};
 
     #[test]
     fn engine_texture_27_binds_the_default_texture_and_18_stays_the_cameras() {
-        use tags::material::{Material, ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
+        use tags_material::{Material, ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
         let stage = |source| Some(StageTexture { source, size: None, stage_size: None });
         let mut imp = lit();
         imp.textures = [
@@ -1464,7 +1464,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_stage_with_no_bitmap_parameter_binds_the_default_texture() {
-        use tags::material::{Material, ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
+        use tags_material::{Material, ResolvedLayer, ResolvedPass, StageTexture, TextureSource};
         let stage = |source| Some(StageTexture { source, size: None, stage_size: None });
         let mut imp = lit();
         let own = TextureSource::Bitmap { bitmap: map::TagId(0xe000_0005), image: 2, lod_offset: 0.0 };
@@ -1573,7 +1573,7 @@ pub(crate) mod tests {
 
     #[test]
     fn the_texture_accumulation_target_is_a_stage_the_host_binds_with_its_size() {
-        use tags::material::{EngineVertexConstant, StageTexture, TextureSource};
+        use tags_material::{EngineVertexConstant, StageTexture, TextureSource};
         let mut imp = lit();
         imp.textures[2] = Some(StageTexture {
             source: TextureSource::Engine(TEXACCUM_TEXTURE),
@@ -1630,7 +1630,7 @@ pub(crate) mod tests {
     #[test]
     fn the_views_own_target_is_a_stage_the_host_binds_as_a_copy() {
         use gfx::state::RenderStateType as R;
-        use tags::material::{StageTexture, TextureSource};
+        use tags_material::{StageTexture, TextureSource};
         let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
         let state = |t: R, value: u32| tags::shader::RenderStateValue {
             state: (0..=255u8)
@@ -1694,7 +1694,7 @@ pub(crate) mod tests {
     #[test]
     fn a_camouflage_pass_binds_the_scene_copy() {
         use gfx::state::RenderStateType as R;
-        use tags::material::{StageTexture, TextureSource};
+        use tags_material::{StageTexture, TextureSource};
         let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
         let state = |t: R, value: u32| tags::shader::RenderStateValue {
             state: (0..=255u8)
@@ -1744,7 +1744,7 @@ pub(crate) mod tests {
     /// slot, another target) stays in the look, which refuses it.
     #[test]
     fn the_object_binder_follows_the_engine_texture_supply() {
-        use tags::material::{StageTexture, TextureSource};
+        use tags_material::{StageTexture, TextureSource};
         let with = |id: u8| {
             let mut imp = lit();
             imp.textures[1] = Some(StageTexture { source: TextureSource::Engine(id), size: None, stage_size: None });
@@ -2396,7 +2396,7 @@ pub(crate) mod tests {
     #[test]
     fn a_world_layers_pass_keeps_its_blend_and_cannot_sample_the_lightmap() {
         use gfx::state::{BlendFactor, RenderStateType as R};
-        use tags::material::{StageTexture, TextureSource};
+        use tags_material::{StageTexture, TextureSource};
         let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
         let state = |t: R, value: u32| tags::shader::RenderStateValue {
             state: (0..=255u8)
@@ -2439,7 +2439,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_materials_world_layer_passes_are_its_first_level_of_details() {
-        use tags::material::{ResolvedLayer, ResolvedPass};
+        use tags_material::{ResolvedLayer, ResolvedPass};
         let layer = |lod, layer, passes: usize| ResolvedLayer {
             lod,
             layer,
@@ -2451,7 +2451,7 @@ pub(crate) mod tests {
                 })
                 .collect(),
         };
-        let material = tags::material::Material {
+        let material = tags_material::Material {
             shader: map::TagId(0xe000_0010),
             template: map::TagId(0xe000_0011),
             inputs: Default::default(),
@@ -2574,9 +2574,9 @@ pub(crate) mod tests {
     /// alongside the unread component 8.
     pub(crate) fn frame_pass(images: u32) -> ObjectPass {
         use crate::layer_pass::tests::{animated, identity, timed};
-        let mut target = animated(tags::material::AnimationKind::Bitmap, &[(0, 0), (0, 8)]);
+        let mut target = animated(tags_material::AnimationKind::Bitmap, &[(0, 0), (0, 8)]);
         target.binding.target = 5;
-        target.stages = vec![tags::material::FrameStage { stage: 0, images }];
+        target.stages = vec![tags_material::FrameStage { stage: 0, images }];
         let mut imp = lit();
         imp.animated = vec![target];
         let props = [timed(4.0, identity([0.0, 8.0], 0))];
@@ -2615,7 +2615,7 @@ pub(crate) mod tests {
     /// object reflection stage does (`fp_arms`' layer 8 stage 3,
     /// `dot_rflct_spec`).
     pub(crate) fn cube_reflection(bitmap: map::TagId) -> ResolvedImplementation {
-        use tags::material::{StageTexture, TextureSource};
+        use tags_material::{StageTexture, TextureSource};
         let mut imp = lit();
         imp.textures[0] = Some(StageTexture {
             source: TextureSource::Bitmap { bitmap, image: 0, lod_offset: 0.0 },

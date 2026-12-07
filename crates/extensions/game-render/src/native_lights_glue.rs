@@ -32,7 +32,7 @@ use native_render::stage::{ConeMark, Cones, FrameOp, Stage, StageWork, frame_bui
 use native_render::shadow_look::{CASTER_LAYER, OPACITY_LAYER, RECEIVER_LAYER};
 use native_render::world::{ModelRows, Owner, World, WorldDraw};
 use render_bridge::native_lights::Host;
-use tags::material::{EngineInputs, Material, ShaderLibrary, TextureSource};
+use tags_material::{EngineInputs, Material, ShaderLibrary, TextureSource};
 
 use crate::native_world_glue::{ReadMemory, Ready, StagePalettes, State, light_image};
 

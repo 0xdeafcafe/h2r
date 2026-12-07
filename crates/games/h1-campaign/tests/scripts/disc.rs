@@ -1,6 +1,10 @@
 //! Opt-in checks against the owner's discs. Set `H1_ISO` (default
 //! `disc/halo1.iso`) and `H2_DISC` (default `disc/halo2.iso`). Nothing read
 //! here is written to the repository; summaries go to stdout.
+
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::{fs::File, io::BufReader, path::PathBuf};
 
 use h1_campaign::scripts::{Catalog, Tables, decompile::decompile};

@@ -277,7 +277,7 @@ impl KitLayout {
 
 /// The character property blocks an actor's update reads with no check
 /// that its character has a row, by name and offset in the `char` tag
-/// (`crates/formats/tags/src/defs/char.txt`). The engine takes the first
+/// (`crates/formats/tag-defs-data/defs/char.txt`). The engine takes the first
 /// row up the `parent` chain (`0x1e4a50`: the block's count at the
 /// offset, then the parent datum at `+8`) and returns null when no tag in
 /// the chain has one; `0x1f90f0` reads the movement row's `+4` at

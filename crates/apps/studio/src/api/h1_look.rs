@@ -6,7 +6,7 @@
 
 use map::TagId;
 use h1_render::look::{self, Family, Origin};
-use tags::material::H1Group;
+use tags_material::H1Group;
 
 /// One group's look, in words.
 #[derive(Clone, Debug, PartialEq, Eq)]

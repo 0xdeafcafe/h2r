@@ -28,6 +28,10 @@
 //! `#[ignore]` tests.
 #![forbid(unsafe_code)]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 pub mod arsenal;
 pub mod base;
 mod biped_hits;

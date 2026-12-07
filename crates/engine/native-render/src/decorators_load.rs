@@ -2,7 +2,7 @@
 //! loader"): a decorator material's pass as the build picks it, its
 //! program translated with the set's stream and the instance registers
 //! supplied, and the set's vertices as that program reads them. Pure:
-//! the material comes from `tags::material`, the set's geometry from its
+//! the material comes from `tags_material`, the set's geometry from its
 //! `DECR` tag ([`load_set_geometry`]), the
 //! stream formats from `crate::object_streams`. A material that does not
 //! fit stays on the D3D path with the reason.
@@ -10,7 +10,7 @@
 use map::TagId;
 use shaders::psh::{self, PixelOptions, PixelShaderDef, PixelUniforms, TextureDim};
 use shaders::vsh::{self, VertexUniforms};
-use tags::material::Material as TagMaterial;
+use tags_material::Material as TagMaterial;
 use tags::shader::{RenderStateValue, StageStates};
 
 use crate::decorators::PROVIDED_INPUTS;
@@ -848,7 +848,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pass_takes_its_engine_driven_states_from_the_instance() {
         use gfx::state::RenderStateType as R;
-        use tags::material::{EngineInputs, ResolvedLayer, ResolvedPass};
+        use tags_material::{EngineInputs, ResolvedLayer, ResolvedPass};
         use tags::shader::{ExternalBinding, RenderStateValue};
         let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
         let slot = |t| {
@@ -905,7 +905,7 @@ pub(crate) mod tests {
     #[test]
     fn a_pass_that_sets_its_own_stencil_draws_it() {
         use gfx::state::{CompareFunc, RenderStateType as R, StencilOp};
-        use tags::material::{EngineInputs, ResolvedLayer, ResolvedPass};
+        use tags_material::{EngineInputs, ResolvedLayer, ResolvedPass};
         use tags::shader::RenderStateValue;
         let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
         let slot = |t| {
@@ -955,7 +955,7 @@ pub(crate) mod tests {
     fn a_skipped_placement_holds_only_when_what_its_draw_leaves_already_holds() {
         use gfx::state::RenderStateType as R;
         use std::collections::HashMap;
-        use tags::material::{EngineInputs, ResolvedLayer, ResolvedPass};
+        use tags_material::{EngineInputs, ResolvedLayer, ResolvedPass};
         use tags::shader::ExternalBinding;
         let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
         let slot = |t| {
@@ -1053,7 +1053,7 @@ pub(crate) mod tests {
     fn a_placement_whose_restore_list_writes_back_what_it_sets_holds() {
         use gfx::state::RenderStateType as R;
         use std::collections::HashMap;
-        use tags::material::{EngineInputs, ResolvedLayer, ResolvedPass};
+        use tags_material::{EngineInputs, ResolvedLayer, ResolvedPass};
         let table = gfx::xdk::RenderStateTable::for_build(gfx::xdk::HALO2_BUILD);
         let slot = |t| {
             (0..=255u8)

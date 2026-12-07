@@ -1,7 +1,8 @@
 # Typed tag definitions (`tags::defs`)
 
 Status: Built. The disc checks under “Proof” cover the groups in the results table.
-Code: `crates/formats/tags/src/defs.rs` and `crates/formats/tags/src/defs/*.txt`.
+Code: `crates/formats/tags/src/defs.rs` (the parser, `install`) and
+`crates/formats/tag-defs-data/` (the files, `FILES`, `install_for_tests!`).
 Evidence labels are those of [map-format.md](../map/map-format.md): **E** engine
 code, **V** checked on the owner's disc, **D** a naming or interpretation
 choice made here.
@@ -52,8 +53,8 @@ written from a definition has a defined value in every byte.
 
 ## The files
 
-`crates/formats/tags/src/defs/*.txt`, parsed in the order of `defs::FILES` (a
-struct before the files that embed it):
+`crates/formats/tag-defs-data/defs/*.txt`, parsed in the order of
+`tag_defs_data::FILES` (a struct before the files that embed it):
 
 ```text
 # comment
@@ -230,6 +231,30 @@ out, as for a retail tag; `Some(format)` lists the area of that format
 only. Studio's field panel (`fields::row::rows`) lists a tag root in that
 order, and `h2 object --entry <image entry>` prints a tag's extension
 (its own format's) with the field each one sits beside.
+
+## Installing the files
+
+The files are data in their own crate, `tag-defs-data`, which depends on
+nothing. `tags` holds only the parser: `Defs::builtin` (and
+`Registry::builtin`, built from it) parses the files a binary installed.
+An edit to a definition rebuilds `tag-defs-data` and the binaries, not
+every crate that depends on `tags`.
+
+```text
+tag-defs-data::FILES ──install──► tags::defs (set once) ──► Defs::builtin ──► Registry::builtin
+```
+
+| Who | Installs with |
+|---|---|
+| `h2`, `h2-editor`, a game run (`boot`'s run path) | `boot::install_tag_definitions()` |
+| `h2-tools`, `h2-lab`, `studio-web`, `tags_gen`, `web-runtime` (`h2rt_init`), `h2-web` (`registry()`) | `tags::defs::install(tag_defs_data::FILES)` |
+| a test binary | `tag_defs_data::install_for_tests!();` once: in the crate root under `#[cfg(test)]`, or in `tests/it.rs`; `tag-defs-data` (and `tags`) as dev-dependencies |
+| `tags`' own unit tests | `Defs::builtin` installs the files under `cfg(test)` |
+
+`install_for_tests!` registers a constructor in the test binary's
+initialiser section, so it runs before any test. A second `install` with
+the same files does nothing; with other files it panics. A read with
+nothing installed panics with the fix in its message.
 
 ## The API
 

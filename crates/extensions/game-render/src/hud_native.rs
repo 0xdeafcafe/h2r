@@ -25,7 +25,7 @@ use native_render::layer_pass::DrawnCache;
 use render_bridge::native_hud::strings::StringRun;
 use render_bridge::native_hud::walk::GlyphQuad;
 use render_bridge::native_hud::{HudTagQuad, HudVertices, WalkText, WalkWidget, hud_inputs};
-use tags::material::ShaderLibrary;
+use tags_material::ShaderLibrary;
 use timeline::native::Ui;
 
 /// The UI's guest frame: every guest UI coordinate is 640 x 480

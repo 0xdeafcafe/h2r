@@ -29,7 +29,7 @@ import sys
 from collections import defaultdict
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-DEFS = os.path.join(HERE, "..", "crates", "formats", "tags", "src", "defs")
+DEFS = os.path.join(HERE, "..", "crates", "formats", "tag-defs-data", "defs")
 
 # ---------------------------------------------------------------- our defs
 

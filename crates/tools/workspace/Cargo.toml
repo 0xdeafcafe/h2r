@@ -91,6 +91,7 @@ agent-proto = { path = "../../extensions/agent-proto" }
 live-proto.workspace = true
 
 [dev-dependencies]
+tag-defs-data.workspace = true
 game = { package = "game-core", path = "../../extensions/game-core", default-features = false, features = ["ui-fixture"] }
 # The leaves' screens (Forge, Theater) the package build injects, registered
 # as `h2` and Studio do at start (`game::registration::register_screens`).

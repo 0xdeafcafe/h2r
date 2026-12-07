@@ -21,6 +21,7 @@ guest-layout = { path = "../../hooking/guest-layout" }
 h1-contract.workspace = true
 # The shader library the looks are read from.
 tags.workspace = true
+tags-material.workspace = true
 map.workspace = true
 frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }

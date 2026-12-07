@@ -503,7 +503,7 @@ pub type MountedSections<'a> =
 /// included, as [`MountedSections`] gives them: the fields the item walk
 /// reads of each 0x48-byte part. `native` says of a material (by index)
 /// whether its shader is a native family's (a Halo 1 group,
-/// `tags::material::Drawn::Halo1`): the walk hands those parts over
+/// `tags_material::Drawn::Halo1`): the walk hands those parts over
 /// without reading their shader (`ModelPart::native`).
 pub fn section_parts(
     geometry: &tags::model::RenderModelGeometry,

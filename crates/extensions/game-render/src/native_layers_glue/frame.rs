@@ -448,7 +448,7 @@ fn engine_targets(
             // The words choose the rasterizer default texture (18, 27):
             // the set binds it as a tag bitmap, so the draw gives no view
             // (`FogSet::supply`).
-            Bound::Bitmap { offset, image: 0 } if offset == tags::material::RASTERIZER_DEFAULT && matches!(id, 18 | 27) => continue,
+            Bound::Bitmap { offset, image: 0 } if offset == tags_material::RASTERIZER_DEFAULT && matches!(id, 18 | 27) => continue,
             // The widget's bitmap (16, `0x00019817` into `0x000143c0`): a
             // datum of -1 binds the default texture, as 18 and 27 do.
             Bound::Global => {

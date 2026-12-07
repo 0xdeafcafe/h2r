@@ -6,7 +6,7 @@ Sources: Halo 3's `default.xex` in the `h3` Ghidra project (no symbols,
 addresses as Ghidra loads them); Assembly's retail Halo 3 plugins `bipd`,
 `hlmt`, `matg` and `weap`, turned into definition text with
 `scripts/h3-plugin-to-def.py` in a scratch folder (not committed); this
-repository's Halo 2 definitions (`crates/formats/tags/src/defs/unit.txt`,
+repository's Halo 2 definitions (`crates/formats/tag-defs-data/defs/unit.txt`,
 `hlmt.txt`, `matg.txt`) and converter (`crates/games/h3-convert/src/characters.rs`,
 `objects.rs`).
 
@@ -393,7 +393,7 @@ The damage code holds `jpt + 0x10` (**E**):
 | `general_damage`, `specific_damage` | `+0x50`, `+0x54` | damage table |
 | `custom_response_label` | `+0x58` | section responses |
 
-Halo 3 adds to Halo 2's `jpt!` (`crates/formats/tags/src/defs/jpt_.txt`):
+Halo 3 adds to Halo 2's `jpt!` (`crates/formats/tag-defs-data/defs/jpt_.txt`):
 the named `flags` word, `stun` and `maximum_stun` (`+0x34`, `+0x38`),
 `custom_response_label` (`+0x58`, which shifts the later fields by 4),
 `area_of_effect_spike_radius` and `area_of_effect_spike_damage_bump`

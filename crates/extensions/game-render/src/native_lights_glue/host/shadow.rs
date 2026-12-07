@@ -406,7 +406,7 @@ impl Stage for Freeze {
 mod tests {
     use super::*;
     use native_render::world::{Aabb, Owner};
-    use tags::material::EngineInputs;
+    use tags_material::EngineInputs;
 
     fn constants(flags: u32, definition_flags: u32) -> LightConstants {
         LightConstants {

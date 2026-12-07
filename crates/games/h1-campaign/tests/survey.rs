@@ -23,6 +23,10 @@
 //! - `h1_placement_flags`, `h1_initial_encounters`: which placements
 //!   Halo 1 leaves for the scripts to create, and which encounters it
 //!   creates at load (docs/games/h1/campaign/campaign.md §9, Cutscenes).
+
+// The tag definitions for these tests (`tags::defs::install`).
+tag_defs_data::install_for_tests!();
+
 use std::fs::File;
 use std::io::{BufReader, Cursor};
 

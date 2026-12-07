@@ -84,7 +84,7 @@ The walk goes off with the rest of the native renderer.
 
 The scene draws layer 3's structure items, so the guest's sorted handler `LIGHT_GEOMETRY_DRAW` (`0x0004d0b0`) never draws a BSP part. No Rust answers it and nothing sets D3D state for it.
 
-Each part draws with its material's resolved implementation (`tags::material::ResolvedImplementation`, `native_render::look`): the pixel-shader definition with its variant combiners and patched constants, the vertex and pixel constants, the stage textures and the sampler and render states, through the shader translator. The shader context the guest's `0x00016b90` keeps at `0x00485b48` is not read or written.
+Each part draws with its material's resolved implementation (`tags_material::ResolvedImplementation`, `native_render::look`): the pixel-shader definition with its variant combiners and patched constants, the vertex and pixel constants, the stage textures and the sampler and render states, through the shader translator. The shader context the guest's `0x00016b90` keeps at `0x00485b48` is not read or written.
 
 ### Counters
 

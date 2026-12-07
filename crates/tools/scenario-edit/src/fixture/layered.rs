@@ -191,7 +191,7 @@ pub const SHADER_COLOUR: u32 = LAYERED_COLOR;
 /// The binding word that names the final combiner's first constant
 /// (`tags::shader::ParameterBinding`: register 8 in bits 6 to 9, `c0`),
 /// and its channel mask selector: red, green and blue
-/// (`tags::material::CHANNEL_MASKS[4]`).
+/// (`tags_material::CHANNEL_MASKS[4]`).
 pub const FINAL_C0: u16 = 0x200;
 pub const RGB_MASK: u8 = 4;
 

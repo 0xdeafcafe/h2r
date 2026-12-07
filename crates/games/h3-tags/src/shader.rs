@@ -10,7 +10,7 @@
 //! option set a native family covers; `h3_render` draws it. A
 //! material key of this group is Halo 3's by its group alone
 //! (`game_render::native_objects_glue::is_h3_shader`; the tag's root comes
-//! from `tags::material::ShaderLibrary::stored_bytes`).
+//! from `tags_material::ShaderLibrary::stored_bytes`).
 //!
 //! A material is up to [`LAYERS`] layers of base, detail and bump map: the
 //! standard family (`rmsh`) has one, the terrain family (`rmtr`) one a

@@ -48,7 +48,7 @@ need a factor.
 
 ### Lights (`ligh`)
 
-`crates/formats/tags/src/defs/ligh.txt` is the Halo 2 `ligh` of
+`crates/formats/tag-defs-data/defs/ligh.txt` is the Halo 2 `ligh` of
 [effects.md](../../../../formats/tags/effects.md) (E readers:
 [vibey-lighting.md](../../../../engine/native-render/lighting/vibey-lighting.md), "The light
 record"); all 190 retail lights round-trip. Halo 1's `ligh` (`h1::Light`,
@@ -61,7 +61,7 @@ a lens flare, `+0xf4` a duration on 59 lights in multiples of three (3 to
 
 ### Dialogue (`udlg`)
 
-`crates/formats/tags/src/defs/udlg.txt`: all 42 retail `udlg` round-trip. A Halo 2
+`crates/formats/tag-defs-data/defs/udlg.txt`: all 42 retail `udlg` round-trip. A Halo 2
 `udlg` is a list of vocalisations (string ID name plus `snd!`), an `adlg`
 reference (null on every tag) and a per-tag designator string (`jon`, `grf`,
 `dop`; null on the Chief's, multiplayer elite's and drone's). On 05a its 17
@@ -74,7 +74,7 @@ killed enemy, ...).
 
 ### Material effects (`foot`)
 
-`crates/formats/tags/src/defs/foot.txt`: all 95 retail `foot` round-trip. A Halo 2
+`crates/formats/tag-defs-data/defs/foot.txt`: all 95 retail `foot` round-trip. A Halo 2
 `foot` is a block of kinds by index, each with a sounds block and an
 effects block of `0x18` elements: the tag (an effect has a second, null on
 characters), a global material name, at `+0x14` that name's index among the
@@ -101,7 +101,7 @@ both discs, read from the cache files):
 
 ### Lens flares, debris and light fixtures (`lens`, `garb`, `lifi`)
 
-**Lens flares.** `crates/formats/tags/src/defs/lens.txt` is the Halo 2 `lens` of
+**Lens flares.** `crates/formats/tag-defs-data/defs/lens.txt` is the Halo 2 `lens` of
 [effects.md](../../../../formats/tags/effects.md); all 160 retail flares (and the one `garb`)
 round-trip. Four engine paths submit a flare through `0x0002dba0` (E, scan
 of the XBE): sky lights (`0x0003f1e9`, `sky` light `+0x14`), lights
@@ -156,7 +156,7 @@ Retail Halo 2 effects throw `bloc` crates through `obje` parts (1,156) and
 `proj` (4); debris meshes are particle models (`PRTM`, 243 tags); its one
 `garb` (the SMG's dropped magazine, 30 instances) is no effect's part (V,
 `halo2_reference_survey`). `bloc` needs a Havok physics model and `PRTM` a
-`prt3`, so Halo 1's garbage stays garbage (D). `crates/formats/tags/src/defs/garb.txt`
+`prt3`, so Halo 1's garbage stays garbage (D). `crates/formats/tag-defs-data/defs/garb.txt`
 is the item layer and `0xa8` bytes zero on the disc's only `garb`.
 `convert_flares::garbage` writes the object header (type 4, bounds, model,
 predicted resources), item words and attachments; `Converter::effect` names
@@ -226,7 +226,7 @@ Halo 1's arm nodes.
 
 ## Particles and contrails (`prt3`, `cont`)
 
-`crates/formats/tags/src/defs/prt3.txt`: all 2,021 distinct retail `prt3` (4,988
+`crates/formats/tag-defs-data/defs/prt3.txt`: all 2,021 distinct retail `prt3` (4,988
 instances) round-trip. Root fields are named from the engine's reader, the
 particle draw callback `0x00224550` ([effects.md](../../../../formats/tags/effects.md), "prt3
 root"): five properties (colour, alpha, size, rotation, sprite frame), flags,
@@ -259,7 +259,7 @@ Colour and vector values are the parameters' compiled defaults; 502 of the
 vary on retail and nothing reads them. `h1_objects::particles::particle_postprocess`
 writes this.
 
-`crates/formats/tags/src/defs/cont.txt`: all 34 retail `cont` round-trip (a `0xf0` root,
+`crates/formats/tag-defs-data/defs/cont.txt`: all 34 retail `cont` round-trip (a `0xf0` root,
 bitmap at `+0x30` and `+0x88`, `0x40` points each with a `pphy` at `+0x10`).
 Spans are named by where they sit in Halo 1's `cont` (`0x144`, points
 `0x68`), which Halo 2's compacts (V, same contrails of both games side by
