@@ -189,6 +189,13 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
     let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game types, strings, games, films and tags: content for every scenario", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
+        let no_bake = if !app.session.is_open() {
+            Some("Open a level to bake its lightmaps")
+        } else if app.light_bake.queue.active() || app.light_bake.running_job().is_some() {
+            Some("A bake is running")
+        } else {
+            None
+        };
         let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
         vec![
             bar_row("maps").current(app.session.is_open() && !app.frame.home && !app.frame.repository).row(),
@@ -202,6 +209,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
             bar_row("map-tags").off(no_level).row(),
             bar_row("fonts").row(),
+            bar_row("bake-lightmaps").off(no_bake).row(),
             bar_row("lightmaps").row(),
         ]
     });
@@ -219,6 +227,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("text") => actions.push(Action::OpenText),
         Some("fonts") => actions.push(Action::OpenFonts),
         Some("lightmaps") => app.light_bake.dialog.open = true,
+        Some("bake-lightmaps") => actions.push(Action::BakeLightmaps),
         Some("films") => actions.push(Action::OpenFilms),
         Some("rules-script") => {
             // The script's tab is registered before the editor opens a
