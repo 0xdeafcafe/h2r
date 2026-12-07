@@ -14,8 +14,12 @@ pub const MAGIC: &[u8; 4] = b"H2GI";
 /// file takes its bounce colours from (`live`); version 11 the fill alone
 /// ([`Baseline::fill`]), which the bake adds to its pages; version 12 the
 /// placed lights' fitted scales ([`Baseline::lights`]), which the bake
-/// lights its texels with; version 13 the cards' and water's trace ([`TRACE_SINCE`]).
-pub const VERSION: u32 = 13;
+/// lights its texels with; version 13 the cards' and water's trace
+/// ([`TRACE_SINCE`]); version 14 the fit's tints (`fit::Unknowns`): a
+/// placed light definition's scale is one strength in its `ligh` tag's
+/// colour and a glow's one strength on its emission, so 13's fit runs again
+/// on its transport.
+pub const VERSION: u32 = 14;
 /// The oldest version whose trace this build reads. A version from here
 /// to [`VERSION`] whose fit alone differs keeps its transport and has its
 /// fit run again ([`read`] gives `None`), never the trace (the longest step
@@ -382,18 +386,17 @@ pub fn read(bytes: &[u8]) -> Result<(Key, Transport, Option<Baseline>)> {
     let glows = r.many(|r| r.v3())?;
     let gain = r.f32()?;
     let fill = r.many(|r| r.v3())?;
-    let baseline = if version == VERSION {
-        Some(Baseline {
-            suns,
-            glows,
-            gain,
-            fill,
-            lights: r.many(|r| r.v3())?,
-            ..baseline
-        })
-    } else {
-        None
-    };
+    // Every readable version has the lights; one before [`VERSION`] has
+    // them from a fit this build does not make.
+    let lights = r.many(|r| r.v3())?;
+    let baseline = (version == VERSION).then(|| Baseline {
+        suns,
+        glows,
+        gain,
+        fill,
+        lights,
+        ..baseline
+    });
     ensure!(
         r.at == bytes.len(),
         "{} trailing bytes in the transport cache",

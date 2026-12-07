@@ -175,6 +175,8 @@ pub mod page;
 pub mod particle_compute;
 #[cfg(feature = "gpu")]
 pub mod particle_definition;
+#[cfg(feature = "gpu")]
+pub mod particle_light;
 pub mod particle_material;
 pub mod particle_mirror;
 #[cfg(feature = "gpu")]
@@ -246,6 +248,14 @@ pub mod sun_world;
 pub mod bundle_world;
 #[cfg(feature = "gpu")]
 pub mod live_bounce;
+#[cfg(feature = "gpu")]
+pub mod volumes;
+#[cfg(feature = "gpu")]
+pub mod volumes_gpu;
+#[cfg(feature = "gpu")]
+pub mod atmosphere;
+#[cfg(feature = "gpu")]
+pub mod cloud_shadow;
 pub mod text;
 #[cfg(feature = "gpu")]
 pub mod texture_groups;

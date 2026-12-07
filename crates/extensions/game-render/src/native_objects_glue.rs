@@ -3371,8 +3371,15 @@ impl ObjectsPass {
                 volume.may_see(&native_render::world::Aabb { min: [c[0] - r, c[1] - r, c[2] - r], max: [c[0] + r, c[1] + r, c[2] + r] })
             })
         };
-        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().filter(|(_, draw)| seen(draw)).map(|(model, draw)| {
+        // The clouds' paint cube (docs/engine/native-render/post/clouds.md,
+        // "The painted shape"): the sky's painted cloud layers alone (the
+        // draws with a fade band), each whole.
+        let painting = native_render::clouds::painting();
+        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
             let mut draw = draw.clone();
+            if painting {
+                draw.sky_fade = Some(native_render::clouds::PAINT_BAND);
+            }
             if turned && draw.state.primitive.cull_mode.is_some() {
                 draw.state.primitive.front_face = native_render::frame_graph::mirror::flip_winding(draw.state.primitive.front_face);
             }
