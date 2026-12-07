@@ -873,7 +873,7 @@ The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles` off
 the day's path), read each frame, so dragging the sun or the time of day
 moves the light, the sky and the clouds on the next frame. The clouds are
 the layer in force (`sky_clouds::get`), the Lighting the paired game's
-choice (Studio's default Dynamic), the fog the sky tag's. The map's sky
+choice (the game's own, Retail, until one is chosen: `Engine::lighting_shown`), the fog the sky tag's. The map's sky
 choice (**Original sky** or **3D sky**, the Environment tool) is in force in
 the same process (`app::sky3d::put`), so the 3D sky's ring, planet and moon
 draw in this frame under Dynamic, lit by the live sun, at the authored sun
