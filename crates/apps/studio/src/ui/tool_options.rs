@@ -214,5 +214,5 @@ pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: super::fram
     let line = readout(app);
     let display = super::controls::fit_text(ui, &line, (rect.size[0] - 12.0).max(1.0));
     super::controls::readout(ui, &display, None);
-    ui.set_item_tooltip(format!("{line}\nCoordinates in X, Y, Z order (world units)."));
+    ui.set_item_tooltip(format!("{line} · X, Y, Z in world units"));
 }
