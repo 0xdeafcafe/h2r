@@ -347,6 +347,7 @@ the named stage builds its uniforms.
 | `light.<n>.scale` | 1 | one light, made by the first call that names it, as `light.skip<N>` is | the same | that light's `ligh` tag |
 | `sun.scale`, `sun.yaw`, `sun.pitch` (built; degrees, NaN is the tag's) | 1, tag, tag | the sun's strength and direction where the frame has one (`sun_live.rs`, read by `GpuWorld::sun_frame`; `render.sun` sets the same state) | the sun's uniforms | the `sky ` tag's light |
 | `lightmap.scale` (built) | 1 | a multiplier on the structure's retail lightmap page (the sun stage's, the arm's light, or the plain fetch; the Halo 1 placeholder's page): the frame blocks carry `scale - 1` (`program::frame_pixel` `alpha_ref.z`, `h1::world::frame_bytes` `fog_colour.w`) | `options.rs` | retail's page |
+| `lightmap.view` (built) | 0 | which term the layer-3 arm draws where it draws a bundle (retail pages untouched): 0 the light, 1 ambient with its vectors, 2 the sun term, 3 the drawn shade (grey), 4 the baked `sun.w` (grey), 5 the ambient alone; the frame block carries it (`program::frame_pixel` `alpha_ref.w`, `xps_lm_view`) | `options.rs` | 0 |
 | `fog.density`, `fog.colour` | 1, tag | the frame's fog item | `native_render::fog`, `fog_gpu.rs` | the `fog ` or `fpch` tag |
 | `glow.scale` | 1 | the post glow | `glow.rs` | nothing |
 | `shadow.darkness` | 1 | object shadows | the object-shadow stage (`frame_graph/shadows.rs`) | nothing |
