@@ -47,7 +47,7 @@ const SCENARIOS: [Scenario; 4] = [
 /// `App::panel_state` answers. An exhaustive match: a panel added without
 /// fixtures does not compile.
 fn fixtures(panel: Panel) -> [Kind; 4] {
-    use Kind::{Empty as E, Error as X, Loading as L, Ready as R, Stale as T};
+    use Kind::{Empty as E, Error as X, Ready as R, Stale as T};
     use Panel as P;
     match panel {
         P::Browser => [R, R, R, R],
@@ -66,9 +66,6 @@ fn fixtures(panel: Panel) -> [Kind; 4] {
         P::Cinematics => [E, E, E, E],
         P::GameScript => [R, R, R, R],
         P::Package => [E, E, E, E],
-        P::VariantList => [L, L, L, L],
-        P::VariantSettings => [L, L, L, L],
-        P::VariantInspector => [L, L, L, L],
         P::PlaylistList => [E, E, E, E],
         P::PlaylistEntries => [E, E, E, E],
         P::PlaylistInspector => [E, E, E, E],
@@ -91,7 +88,7 @@ fn scope_of(tool: ToolKind) -> Scope {
     match tool {
         ToolKind::Scenario | ToolKind::Scripts | ToolKind::Textures => Scope::Level,
         ToolKind::Tags => Scope::Disc,
-        ToolKind::Variants | ToolKind::Playlists | ToolKind::UiScreens | ToolKind::Hud => {
+        ToolKind::Playlists | ToolKind::UiScreens | ToolKind::Hud => {
             Scope::Engine
         }
         ToolKind::Package => Scope::Package,

@@ -844,7 +844,6 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         let workspaces = [
-            (ToolKind::Variants, ["variants-list", "variants-settings", "variants-inspector"]),
             (ToolKind::Playlists, ["playlists-list", "playlists-entries", "playlists-inspector"]),
             (ToolKind::UiScreens, ["screens-list", "screens-preview", "screens-inspector"]),
             (ToolKind::Hud, ["hud-list", "hud-preview", "hud-inspector"]),
@@ -1230,7 +1229,6 @@ mod tests {
         for tool in [
             ToolKind::Scenario,
             ToolKind::Tags,
-            ToolKind::Variants,
             ToolKind::Playlists,
             ToolKind::UiScreens,
             ToolKind::Hud,
@@ -1366,7 +1364,6 @@ mod tests {
     /// editor showed an empty box. Skipped without a wgpu adapter.
     #[test]
     fn the_script_editor_shows_its_text() {
-        use crate::ToolKind;
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("script-editor");
         let mut app = App::new();
@@ -1374,8 +1371,8 @@ mod tests {
         // The script is a Bench document; at the default 75 % Here the
         // Bench is too narrow for its three columns, so the centre (the
         // text) has no width. Here at 20 % gives the Bench the window.
-        app.dispatch(Action::SetTool(ToolKind::Variants));
         app.rules.open_starter("slayer").unwrap();
+        app.dispatch(Action::OpenDoc(crate::app::Doc::Rules));
         crate::app::bench_share::set_user(&mut app, crate::app::frame::Split::Narrow);
         let (rgba, [w, hgt]) = h.capture(&mut app, 6).unwrap();
         assert_eq!(app.rules.text, ::rules::builtin::SLAYER, "the buffer holds the script");

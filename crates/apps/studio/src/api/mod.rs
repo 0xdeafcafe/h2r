@@ -139,7 +139,6 @@ mod ui_rules;
 mod ui_setting;
 mod ui_screens;
 mod menu;
-mod variants;
 mod view;
 mod voice;
 mod voice_clone;
@@ -972,69 +971,6 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"block":"scenery","index":0}"#,
     ),
     def(
-        m::VARIANT_LIST,
-        "The built-in and saved game variants, and the one open",
-        "{}",
-        r#"{"builtins":"[{index,name,type}]","saved":"[{index,name,dir}]","open":"{name,origin}|null"}"#,
-        "null",
-    ),
-    def(
-        m::VARIANT_GET,
-        "The open variant: name, type, origin, every setting with its value and label, its issues, and the script it names (when the editor has it)",
-        "{}",
-        r#"{"name":"string","type":"string","origin":"string","read_only":"boolean","dirty":"boolean","settings":"[{id,title,value,label}]","issues":"[string]","script":"{name,about,scoring_carrier,options:[{index,name,label,description,kind,value,text,default,quick}],quick:[{label,option,text}]}|{prefix,found:false}|null"}"#,
-        "null",
-    ),
-    def(
-        m::VARIANT_SET,
-        "Set a setting of the open variant, or one option of its script by name (built-ins are read-only: copy first)",
-        r#"{"setting?":"integer","option?":"string","value":"integer"}"#,
-        r#"{"setting?":"integer","option?":"string","value":"integer","label":"string"}"#,
-        r#"{"setting":"$SETTING","value":"$VALUE"}"#,
-    ),
-    def(
-        m::VARIANT_RENAME,
-        "Rename the open variant",
-        r#"{"name":"string"}"#,
-        r#"{"name":"string"}"#,
-        r#"{"name":"Agent Slayer"}"#,
-    ),
-    def(
-        m::VARIANT_COPY,
-        "Copy the open built-in under a name, as a new unsaved variant",
-        r#"{"name":"string"}"#,
-        r#"{"name":"string"}"#,
-        r#"{"name":"My Slayer"}"#,
-    ),
-    def(
-        m::VARIANT_EXPORT,
-        "Write the open variant as a portable .h2variant file; with maps (variant ids from variant.maps, at most 8) a version-2 file that suggests them",
-        r#"{"path":"string","maps?":["string"]}"#,
-        r#"{"path":"string","maps":"number"}"#,
-        r#"{"path":"$OUT/v.h2variant"}"#,
-    ),
-    def(
-        m::VARIANT_MAPS,
-        "List this machine's map variants a game variant may suggest (any map, saved then fetched)",
-        r#"{}"#,
-        r#"{"maps":[{"map":"string","name":"string","base":"sha256","variant":"sha256","source":"saved|live|package"}]}"#,
-        r#"{}"#,
-    ),
-    def(
-        m::VARIANT_IMPORT,
-        "Open a portable .h2variant (a file, or its text) as a new unsaved variant",
-        r#"{"path?":"string","text?":"string","discard?":"boolean"}"#,
-        r#"{"name":"string"}"#,
-        r#"{"path":"$OUT/v.h2variant","discard":true}"#,
-    ),
-    def(
-        m::VARIANT_DELETE,
-        "Delete the open saved variant",
-        "{}",
-        r#"{"deleted":"boolean"}"#,
-        "null",
-    ),
-    def(
         m::PLAYLIST_LIST,
         "The open playlist file's 16 playlists, its path and its errors",
         "{}",
@@ -1064,10 +1000,10 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_ENTRY_VARIANT,
-        "Give an entry the variant open in the variant tool",
-        r#"{"playlist":"integer","entry":"integer"}"#,
+        "Give an entry a game type script: the one open in the script editor (`open`), or a starter by name; the entry gets the script's variant record",
+        r#"{"playlist":"integer","entry":"integer","script":"string"}"#,
         r#"{"variant":"string"}"#,
-        r#"{"playlist":0,"entry":0}"#,
+        r#"{"playlist":0,"entry":0,"script":"open"}"#,
     ),
     def(
         m::COMMAND_LIST,
@@ -1466,7 +1402,6 @@ impl Api {
             "scenario" => scenario::call(app, method, &p),
             "volume" => scenario::volume(app, method, &p),
             "collision" => collision::call(app, method, &p),
-            "variant" => variants::call(app, method, &p),
             "playlist" => playlists::call(app, method, &p),
             "ui" if matches!(method, m::UI_CONSISTENCY | m::UI_COMPONENTS) => {
                 ui_kit::call(app, method, &p)
@@ -1824,7 +1759,6 @@ fn check_params(d: &MethodDef, params: &Value) -> Result<(), RpcError> {
 pub fn tool_name(t: crate::ToolKind) -> &'static str {
     match t {
         crate::ToolKind::Scenario => "scenario",
-        crate::ToolKind::Variants => "variants",
         crate::ToolKind::Playlists => "playlists",
         crate::ToolKind::UiScreens => "ui-screens",
         crate::ToolKind::Tags => "tags",

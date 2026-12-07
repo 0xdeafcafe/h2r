@@ -6,8 +6,8 @@ Status: Built. The walkthroughs follow the controls in Studio.
 
 - move, add and remove the objects placed on a map (weapons, vehicles,
   spawn points, flags and the rest) and play the result;
-- make your own game variants (custom Slayer, CTF and other game
-  settings) and use them in game;
+- write your own game type scripts (custom Slayer, CTF and other game
+  rules) and use them in game;
 - edit the matchmaking playlists file (`multiplayer_hopper.dat`) for a
   Live server;
 - look at h2recomp's own game screens (the Skulls page, the co-op
@@ -29,7 +29,7 @@ full resolution so their text reads. Section 13 says how they are made.
 |---|---|
 | This page | Sections 1 to 3, 10, 11 and 13, and the task walkthroughs before them: what you need, starting, the window, undo, files, troubleshooting, screenshots. |
 | [editor-guide-maps.md](editor-guide-maps.md) | Section 4: editing a map, playing it, saving, packages, the Map Pack, Halo 1 maps. |
-| [editor-guide-variants.md](editor-guide-variants.md) | Sections 5 and 6: game variants, game type scripts, playlists. |
+| [editor-guide-variants.md](editor-guide-variants.md) | Sections 5 and 6: game type scripts, playlists. |
 | [editor-guide-troubleshooting.md](editor-guide-troubleshooting.md) | Section 12: troubleshooting. |
 | [editor-guide-content.md](editor-guide-content.md) | Sections 7 to 9: UI Screens, generated images, reviewing agent work, HUD, tags, announcer, voices. |
 
@@ -44,7 +44,7 @@ full resolution so their text reads. Section 13 says how they are made.
 2. [Starting the editor](#2-starting-the-editor)
 3. [The window](#3-the-window)
 4. [Scenario: editing what is on a map](#4-scenario-editing-what-is-on-a-map)
-5. [Game variants](#5-game-variants)
+5. [Game type scripts](#5-game-type-scripts)
 6. [Playlists (hoppers)](#6-playlists-hoppers)
 7. [UI Screens](#7-ui-screens)
 8. [HUD](#8-hud)
@@ -90,8 +90,7 @@ full resolution so their text reads. Section 13 says how they are made.
 - **Undo.** **Undo** and **Redo** act on the front document. Use
   Cmd/Ctrl+Z and Cmd/Ctrl+Shift+Z, or the items in the Edit menu. A tag's
   history covers field edits and the steps from its specialized editor.
-  The header's **Revert** is disabled. Game variants has its own **Revert**
-  in the Inspector. [Code](../../../../crates/apps/studio/src/app/shell.rs)
+  The header's **Revert** is disabled. [Code](../../../../crates/apps/studio/src/app/shell.rs)
 
 ## A new weapon
 
@@ -146,24 +145,16 @@ full resolution so their text reads. Section 13 says how they are made.
 
 ## A game type
 
-1. Open **Game types > Variants** from the global bar (or
-   `Open editor: Game variants` in the **Command bar**). In its **Game type script** panel,
-   choose **New**, then **Blank script** or a starter. To work from an
+1. Open **Game types > Rules script** from the global bar. In its
+   **Game type script** panel, choose **New**, then **Blank script** or a starter. To work from an
    existing packaged script, open its item from **Game types** in the
    Browser. [Code](../../../../crates/apps/studio/src/ui/game_script.rs)
 2. Edit the script and use **Check** and **Problems** to find errors.
    Click the script header's **Save** to add or update the `rules` item
    in the edit target.
    [Code](../../../../crates/apps/studio/src/app/doc_save.rs)
-3. In the **Variants** list, choose **New from script... > The open
-   script**. This entry appears when the script passes analysis. Adjust
-   the settings and save from the variant's header to add the
-   `variant` item to the same package.
-   [Code](../../../../crates/apps/studio/src/ui/variants.rs)
-4. With a multiplayer map open, click **In game** on the variant.
-   Studio starts its own game with the current variant record,
-   including unsaved settings. Return to the script and use **In game**
-   to compile and reload the open buffer. **Reload on save** requests
+3. With a multiplayer map open, click **In game** on the script to
+   compile and reload the open buffer. **Reload on save** requests
    a reload after a successful script save. Watch the **Game** panel
    for the result, then use [`package.check`](../agent-api/agent-api.md#packages)
    to check the saved package.
@@ -174,11 +165,9 @@ full resolution so their text reads. Section 13 says how they are made.
 - **Your Halo 2 disc image** (an `.iso`), the same one you play with. The
   editor reads it and never changes it. Put it at `disc/halo2.iso` in the
   repository, or say where it is when you start the editor.
-- **The game's `default.xbe`** (optional). The Game variants tool reads
+- **The game's `default.xbe`** (optional). The Playlists tool reads
   the names it gives saved variants from it. Put it next to the disc image
-  (`disc/default.xbe`), or set `H2_XBE` to its path. Without it you can
-  still open and change variants you have already saved, but you can't
-  save new ones.
+  (`disc/default.xbe`), or set `H2_XBE` to its path.
 - The Rust toolchain you build h2recomp with, and a GPU with Metal
   (macOS), Vulkan or DirectX 12.
 
@@ -418,25 +407,13 @@ Moved to [editor-guide-maps.md](editor-guide-maps.md#map-pack-maps).
 
 Moved to [editor-guide-maps.md](editor-guide-maps.md#halo-1-maps).
 
-## 5. Game variants
+## 5. Game type scripts
 
-Moved to [editor-guide-variants.md](editor-guide-variants.md#5-game-variants).
-
-### Make a game variant
-
-Moved to [editor-guide-variants.md](editor-guide-variants.md#make-a-game-variant).
-
-### The settings pages
-
-Moved to [editor-guide-variants.md](editor-guide-variants.md#the-settings-pages).
-
-### Share a variant
-
-Moved to [editor-guide-variants.md](editor-guide-variants.md#share-a-variant).
+Moved to [editor-guide-variants.md](editor-guide-variants.md#5-game-type-scripts).
 
 ### Game type scripts
 
-Moved to [editor-guide-variants.md](editor-guide-variants.md#game-type-scripts).
+Moved to [editor-guide-variants.md](editor-guide-variants.md#5-game-type-scripts).
 
 ### Scripts in VS Code and Zed
 
@@ -516,8 +493,6 @@ tab keeps its edits; they save with the map.
   one number, is one step.
 - You can undo past a save. The tool then has unsaved changes again, and
   undoing back to the saved state clears them.
-- In Game variants, **Revert** goes back to the variant as last saved
-  (and can itself be undone). Typing a name is one step.
 
 
 ![The Edit menu after a move, with Undo highlighted and enabled](../../../images/editor/undo-menu.png)
@@ -539,7 +514,7 @@ uses, `~/Library/Application Support/h2recomp/data`.
 | Edited `.map` files | Wherever you save them (never inside the game's installed content) | With `H2_MAP_DIR=<that folder> h2 play`; the file must have the disc's map name. |
 | The Map Pack (read only) | `<data>/disk/Partition1/TDATA/4D530064/$c/<offer ID>/` | Installed by `h2 play` or `h2 import-mappack`. |
 | Saved game variants | `<data>/disk/Partition1/UDATA/4D530064/` (the game's saved data) | Listed in the game with its own saved variants. |
-| Exported variants | Wherever you save the `.h2variant` | Not directly: import it in the editor and save it. |
+| Exported variants | Wherever you save the `.h2variant` | Not directly: port it to a script with `h2 variants port`, or load it into a playlist entry's picker. |
 | Scripts opened in VS Code or Zed | `<data>/scripts/<name>.rules` (a game type script with no file of its own); `<data>/scripts/<map>/<map>.hsc` and `h2hs.json` (a map's scripts) | Not directly: a game type script reloads into the paired game; a map's scripts are read back into the Scripts tab only. [Scripts in VS Code and Zed](#scripts-in-vs-code-and-zed) |
 | Exported tags (tag bundles) | Wherever you save the `.h2tag` (never inside a Git checkout); `<data>/tag-bundles/` when an agent gives no path | Not directly: import it in the Tags tool and save the map. |
 | Playlists | Wherever you save the `.dat` | Through your Live server (`h2 live hopper import`). |

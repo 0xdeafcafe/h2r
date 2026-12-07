@@ -8,8 +8,7 @@ Section 12 of the editor guide: what goes wrong and what to do about it. The ind
 
 **"Unsaved changes" window.** Anything that would throw away a tool's
 unsaved changes asks first: opening another disc or map,
-opening, starting or importing another variant (Game variants), opening
-or starting another playlist file (Playlists), and quitting. It names the
+opening or starting another playlist file (Playlists), and quitting. It names the
 editor, and offers **Save** (or **Save as...** when a file name is needed),
 **Discard** or **Cancel**. Quitting with changes in several tools asks
 about each in turn.
@@ -39,13 +38,6 @@ variants can be edited, but not created".** The editor reads `default.xbe`
 from inside the disc image, or beside a folder of maps
 (`editor_core::variant_sources::xbe_bytes`). Open the full disc image, or
 set `H2_XBE` to the file, and restart the editor.
-
-**"no disc: using the built-in setting model".** The Game variants tool
-couldn't read your disc. Open one with **File > Open disc or map...**.
-
-**"the game would reject this variant: ..."** when saving or picking a
-variant. The inspector's **The game would not accept this** lists the
-values to fix. Undo the change that caused it, or pick another value.
 
 **"this save's signature does not match the signing key; saving re-signs
 it".** The saved variant you opened wasn't signed the way this runtime

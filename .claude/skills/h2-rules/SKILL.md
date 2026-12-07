@@ -325,8 +325,7 @@ account publishes at most 200. Full reference:
 
 ## Edit it in Studio, reload it into a game
 
-Studio's **Game type script** window (a tab beside the Variants tool's
-settings) edits one `.rules` file with colouring, problems, completion,
+Studio's **Game type script** window (a tab in the bar) edits one `.rules` file with colouring, problems, completion,
 hover and the check report. **Open in VS Code** and **Open in Zed** save it
 and open the file there at the cursor; Studio's own edits go to the file a
 second after typing stops. The extension's **H2: Reload Script in Game** and

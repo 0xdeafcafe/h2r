@@ -4,7 +4,7 @@ Status: Built. Code: `crates/apps/studio-proto/src`, `crates/apps/studio/src`. T
 Switch: `H2_STUDIO` (the socket path), `H2_STUDIO_AGENT` (an agent session's grant; [The agent socket](#the-agent-socket)) (`crates/apps/studio-proto/src/lib.rs`).
 
 An agent (or a script, or a test) edits what the editor edits: maps and
-their tags, scenario placements, game variants, playlists and UI screens,
+their tags, scenario placements, playlists and UI screens,
 through JSON methods on a local socket. The style is the game's agent API
 ([agent-api.md](../../../extensions/agent/agent-api.md), `h2 agent`): JSON-RPC 2.0, one
 object per line, short forms on the command line, scripts on stdin, and a
@@ -152,13 +152,12 @@ What goes through actions, from both sides:
 | Choose what the level is drawn with | `SetLighting` | the toolbar's Shading button | `view.lighting` |
 | Navigate tag fields | `Navigate` | inspector links and breadcrumbs | `nav.go`, `nav.back`, `nav.forward` |
 | Undo, redo | `Undo`, `Redo` (the front document: the tool's, or the tag tab in front), `UndoDoc(doc)`, `RedoDoc(doc)`, `UndoIn(tool)`, `RedoIn(tool)` | Edit menu, keys, every editor's Undo and Redo button | `doc.undo`, `doc.redo` |
-| Save | `Save`, `SaveMapAs`, `SaveVariant`, `SaveHopper(As)`, `ExportVariant` | File menu, shortcuts, prompt | `doc.save`, `doc.save_as` |
+| Save | `Save`, `SaveMapAs`, `SaveHopper(As)` | File menu, shortcuts, prompt | `doc.save`, `doc.save_as` |
 | Open as fields | `OpenFields {asset, map}` | a Browser tag row's menu, **Fields** in Edit's **Open with** | `shell.open {asset, fields: true}` |
 | Drop a source file on a package | `DropFile {file, package}` | a WAV, a PNG or a model YAML dropped on the window: the package is the one the Browser's Packages root shows or has selected, else the edit target | `asset.drop` |
 | Where used, Show edits | `WhereUsed {asset}`, `ShowEdits {asset}`, `ClearBrowse` | a Browser row's menu, the header's **Links** menu, the Browser view's **Clear** | `asset.where_used`, `asset.edits` |
 | A Forge map variant's field, its things, its save | `Forge(ForgeAction::{Set, Place, Move, Delete, Refresh, Play, Save, Select})`, `UndoDoc(Doc::Forge)`, `RedoDoc(Doc::Forge)` | the Forge variant window's field boxes, rows, Delete and Start in Forge, the header's Undo, Redo and Save | `forge.variant.set`, `forge.variant.place`, `forge.variant.move`, `forge.variant.delete`, `game.start {forge}`, `forge.variant.save`, `doc.undo`, `doc.redo` |
 | Command bar | Document, placement, scope and panel navigation, menu commands and registered API actions | Cmd/Ctrl+K, Cmd/Ctrl+P for destinations | `command.list`, `command.run` |
-| Variant edits | `OpenVariant`, `NewVariant`, `NewVariantFromScript`, `CopyBuiltin`, `SetVariantName`, `SetSetting`, `SetScriptOption`, `ImportVariant*`, `DeleteVariant` | the variant tool | `doc.open`, `variant.*` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant` | the title and description fields, the table's row buttons, weights, Add, the unused slot's "Make a … playlist" buttons and "Remove playlist" apply the same `PlaylistEdit`s | `playlist.set`, `playlist.entry`, `playlist.entry_variant` |
 | UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
 | UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the UI Screens tool's canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
@@ -185,7 +184,7 @@ construction.
 
 A `doc` param names one: `map` (the scenario tool's map), `tags` (the
 Tags tool's edits to the same map: their own undo stack; they save and
-diff with the map), `variant`, `playlists`, `ui`, `hud` (the HUD tool's
+diff with the map), `playlists`, `ui`, `hud` (the HUD tool's
 map: its widget edits, with their own undo stack and save), `scripts`
 (the Scripts tool's view of the open map: read only, never dirty, and
 `doc.save` and `doc.save_as` refuse it; its undo stack is the compiles,
@@ -201,7 +200,7 @@ by `shell.tabs`. The strip below the global bar switches documents and
 ends with **Open level**. The global bar shows followed links as breadcrumbs,
 and **Workspace → Home** opens Home.
 
-A tool's document (`map`, `variant`, `playlists`,
+A tool's document (`map`, `playlists`,
 `ui`, `hud`) gets its tab when its tool opens it and loses it when the
 tool closes it. A tag of the open map gets a tab from `shell.open` or a
 double-click on a Library row; its id is its `group:path`, as `tag.*`
@@ -239,7 +238,7 @@ Short forms: `tabs`, `focus <doc>`, `close <doc>`.
 
 | Call | Writes |
 |---|---|
-| `doc.save` on a variant, game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}` |
+| `doc.save` on a game type script or playlist | the edit target, as a package item; returns `{saved: true, path, edit_target}` |
 | `doc.save` on a base map | nothing new: the edits are already lines in the edit target (`app::edit_target`); returns `{saved: true, edit_target}` |
 | `doc.save` on another map | the target `App::save_target` chooses: the open package, the last standalone output (**Export map...**) or the edit target |
 
@@ -251,7 +250,6 @@ Saves to an unset edit target and structural edits through `tag.block.*` answer 
 
 - **Map:** each patched run with its address and the blocks that grew. Placement patches identify the block, entry and fields; a removal's count word shows as `count`. BSP patches also carry a `bsp_region_offset`, the map-relative file offset of their region.
 - **Playlists:** which playlists changed and how.
-- **Variant:** the settings that differ from the defaults.
 
 `source.maps` returns `map_entries` for the open Halo 2 source and `halo1_maps` for the read-only Halo 1 source. Each entry has the file stem (`map`), display name (`label`) and section (`group`).
 
@@ -534,7 +532,7 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
 - `crates/apps/studio/src/api/mod.rs`: `METHODS` (every method's shape and
   example), `Api::call` (shape check, providers, built-ins),
   `Api::pump` (the window's between-frames answer).
-- `api/server.rs`: the socket. `api/{docs,scenario,tags,variants,playlists,ui_screens,ui_browse,view}.rs`:
+- `api/server.rs`: the socket. `api/{docs,scenario,tags,playlists,ui_screens,ui_browse,view}.rs`:
   the namespaces (`volume.*` is in `api/scenario.rs`, `collision.*` in `api/collision.rs`). `api/seams.rs`: providers; `api/tag_fields.rs`,
   `api/tag_io.rs`, `api/sound.rs`, `api/hud.rs` and `api/scripts.rs` the Tags,
   sound, HUD and Scripts tools', `api/geometry.rs` the Modeling tool's,
@@ -568,7 +566,7 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
   `PlaylistEdit`s; the inspector dispatches `EditSelection`.
 
 Tests (`api::tests`, on the scenario crate's invented map, the playlist
-crate's sample file and the fallback variant schema; outputs in the
+crate's sample file; outputs in the
 system temp directory):
 
 - every method in `session.methods` runs its own example on a fresh app
@@ -579,7 +577,7 @@ system temp directory):
   and the saved map differs from the source only in that field's bytes
   (and the header checksum); a notification gets no answer, a bad line a
   parse error; the socket is 0600 and goes with the listener;
-- undo and redo through the API for the map, a variant and playlists;
+- undo and redo through the API for the map and playlists;
 - the window's path and the API's make identical documents, the gizmo's
   drag and `scenario.move` included (one undo step each), and the
   playlist text fields' edits and `playlist.set`;

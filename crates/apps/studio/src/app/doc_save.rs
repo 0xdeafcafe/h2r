@@ -14,13 +14,6 @@ impl App {
             Doc::Rules if self.rules_view.enabled && !self.rules_view.model_ready() => return None,
             Doc::Rules => Action::SaveRules,
             Doc::SourceAsset(_) if self.vr_grip(doc)?.dirty() => Action::SaveVrGrip(doc),
-            Doc::Variant => {
-                let editor = self.variants.as_ref()?;
-                if editor.is_read_only() || editor.current().is_none() {
-                    return None;
-                }
-                Action::SaveVariant
-            }
             Doc::Playlists => Action::SaveHopper,
             Doc::Map => Action::Save,
             Doc::Tag(id) => {
@@ -67,27 +60,6 @@ impl App {
             }
             _ => return None,
         })
-    }
-
-    pub(crate) fn save_variant_item(&mut self, target: &str) -> Result<PathBuf, Refusal> {
-        let data = self.data_root();
-        let editor = self.variants.as_mut()
-            .ok_or_else(|| Refusal::Refused("no variant is open".into()))?;
-        if editor.is_read_only() {
-            return Err(Refusal::Refused("copy the built-in variant to edit it".into()));
-        }
-        let text = editor.export_current()
-            .ok_or_else(|| Refusal::Refused("no variant is open".into()))?;
-        let name = editor.current().expect("exported").name();
-        let leaf = super::edit_target::slug_of(&::variants::panel::strip_icon(&name));
-        let origin = editor.package_source()
-            .filter(|p| p.extension().is_some_and(|ext| ext == "h2variant"));
-        let path = package_doc::put_document(
-            &data, target, Kind::Variant, origin,
-            &format!("variants/{leaf}.h2variant"), text.as_bytes(),
-        )?;
-        editor.mark_packaged(path.clone());
-        Ok(path)
     }
 
     pub(crate) fn save_rules_item(&mut self, target: &str) -> Result<PathBuf, Refusal> {
@@ -145,7 +117,6 @@ impl App {
             return;
         };
         let result = match action {
-            Action::SaveVariant => self.save_variant_item(&target).map_err(|e| e.to_string()),
             Action::SaveHopper => self.save_playlist_item(&target).map_err(|e| e.to_string()),
             Action::SaveRules => {
                 let result = self.save_rules_item(&target).map_err(|e| e.to_string());

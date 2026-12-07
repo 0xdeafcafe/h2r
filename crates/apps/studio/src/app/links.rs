@@ -600,14 +600,6 @@ impl super::App {
                     item_id(&set(), ItemKind::Rules, script_key(&file))
                 })
             }
-            Doc::Variant => {
-                let editor = self.variants.as_ref()?;
-                if let Some(path) = editor.package_source() {
-                    return item_at_path(&set(), ItemKind::Variant, path);
-                }
-                let name = ::variants::panel::strip_icon(&editor.current()?.name());
-                item_id(&set(), ItemKind::Variant, &name)
-            }
             Doc::Playlists => {
                 let path = self.hoppers.path()?;
                 item_at_path(&set(), ItemKind::Playlist, path).or_else(|| {

@@ -263,5 +263,5 @@ The owner runs all four checks in the composited Studio window before deciding w
 ## Related
 
 - [Rules engine](../../formats/rules/rules-engine.md) and [outside editors](../../formats/rules/rules-editors.md)
-- [Studio Rules guide](guide/editor-guide-variants.md#game-type-scripts) and [agent API](agent-api/agent-api.md)
+- [Studio Rules guide](guide/editor-guide-variants.md#5-game-type-scripts) and [agent API](agent-api/agent-api.md)
 - [Studio agent](studio-agent.md), [document frame](frame.md) and [HaloScript editor](rich-editors.md#scripts)

@@ -32,7 +32,6 @@ menu_items! {
     ExportHud => ("export-hud", "File", "Export map with HUD edits...", ""),
     ImportPng => ("import-png", "File", "Import PNG...", ""),
     ExportPng => ("export-png", "File", "Export PNG...", ""),
-    ImportVariant => ("import-variant", "File", "Import variant...", ""),
     OpenPlaylist => ("open-playlist", "File", "Open playlist file...", ""),
     ExportPlaylist => ("export-playlist", "File", "Export playlist file...", ""),
     CommandBar => ("command-bar", "Edit", "Command bar...", "Cmd+K"),

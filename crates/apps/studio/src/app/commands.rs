@@ -27,7 +27,6 @@ use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 #[derive(Clone, Copy)]
 pub(crate) enum MenuCommand {
     Save,
-    SaveVariant,
     SavePlaylist,
     NewPlaylist,
     DefaultPlaylist,
@@ -52,9 +51,8 @@ pub(crate) struct MenuItem {
 }
 
 impl MenuCommand {
-    const ALL: [Self; 17] = [
+    const ALL: [Self; 16] = [
         Self::Save,
-        Self::SaveVariant,
         Self::SavePlaylist,
         Self::NewPlaylist,
         Self::DefaultPlaylist,
@@ -85,16 +83,6 @@ impl MenuCommand {
                     action: app.front_doc().and_then(|doc| app.doc_save_action(doc)),
                 };
             }
-            Self::SaveVariant => (
-                "Save variant",
-                Some(K::Save),
-                Action::SaveVariant,
-                app.tool == ToolKind::Variants
-                    && app
-                        .variants
-                        .as_ref()
-                        .is_some_and(|e| e.is_dirty() && !e.is_read_only()),
-            ),
             Self::SavePlaylist => (
                 "Save playlist file",
                 Some(K::Save),
@@ -742,13 +730,6 @@ impl App {
             }
         }
         self.set_tool(ToolKind::Scenario);
-    }
-
-    /// Uses `editor` as the variant tool's (tests and tools with their own
-    /// save storage).
-    pub fn set_variant_editor(&mut self, editor: variants::VariantEditor) {
-        self.variants = Some(editor);
-        self.variants_for = Some(self.source.as_ref().map(|s| s.path().to_owned()));
     }
 
     /// Runs `action` for a caller that wants the outcome: the info lines

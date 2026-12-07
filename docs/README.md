@@ -653,14 +653,14 @@ Reading and converting Halo 1 data:
 
 - [editor-guide.md](apps/studio/guide/editor-guide.md) (**start here**): user guide to `h2-editor`: map placements, tags, variants, playlists, UI screens, HUDs and Halo 1 maps
 - [editor-guide-maps.md](apps/studio/guide/editor-guide-maps.md): editor guide, section 4: editing a map, playing it, saving, packages, Map Pack, Halo 1 maps
-- [editor-guide-variants.md](apps/studio/guide/editor-guide-variants.md): editor guide, sections 5 and 6: game variants, game type scripts, playlists
+- [editor-guide-variants.md](apps/studio/guide/editor-guide-variants.md): editor guide, sections 5 and 6: game type scripts, playlists
 - [editor-guide-content.md](apps/studio/guide/editor-guide-content.md): editor guide, sections 7 to 9: UI Screens, reviewing agent work, HUD, tags, announcer, voices
 - [editor-guide-troubleshooting.md](apps/studio/guide/editor-guide-troubleshooting.md): editor guide, section 12: troubleshooting
 - [editor.md](apps/studio/editor.md): the editor for developers (`crates/apps/studio`, Dear ImGui + wgpu): window, the tools, Halo 1 maps and converting, the playlist format rules, code layout, scripted headless screenshots (`--do`, `--crop`, `--callout`), viewport gaps
 - [editor-scenario.md](apps/studio/editor-scenario.md): the editor for developers, Scenario: the Maps list, packages, Halo 1 maps, the Map Pack, what the viewport shows
 - [home.md](apps/studio/home.md): Studio Home: the Maps page's disc folder sections by game (`h2 ark`'s scan), Install and Update as a console job, opening a source's map
 - [loading.md](apps/studio/loading.md): the editor for developers, loading levels on a worker thread: progress, supersede and cancel, agent calls held until the level lands, the deferred start
-- [editor-play.md](apps/studio/editor-play.md): the editor for developers, play and pair, game variants and playlists
+- [editor-play.md](apps/studio/editor-play.md): the editor for developers, play and pair, start mode and playlists
 - [editor-tags.md](apps/studio/editor-tags.md): the editor for developers, the Tags tool: field registry, document, bundles, windows and panel
 - [model-tab.md](apps/studio/model-tab.md): the Tags tool's Model tab: a model's variants and region picks, its animations (inherited too) played on it, and clips ported from another graph
 - [project-history.md](apps/studio/project-history.md): a project's history in Git: the authoring root, ignore and LFS rules, status, diff, stage, commit, restore, per-asset log
