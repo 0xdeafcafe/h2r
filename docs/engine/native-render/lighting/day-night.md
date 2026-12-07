@@ -1,0 +1,101 @@
+# Day and night under Lighting Dynamic
+
+Status: Built, untested. Tests are written but not yet run; nothing is seen on screen.
+Code: `crates/engine/native-render/src/day_cycle.rs` (the world model, the sun's and moon's paths, the disc fade, the hand-over, the `moon.*` and `night.floor` dials), `sun_live.rs` (`sun.time`, the clock, `light`), `atmosphere.rs` (`SkyTint`, `sky_tint`, `tint`, the floor in `sky_shape`), `volumes.wgsl` `fs_sky_tint`, `gpu.rs` (`note_light`, `sun_frame`'s light), `live_bounce.rs` (`plan` takes the light), `frame_graph.rs` (`lit_clouds`, the glare's gate), `game-render/src/native_fog_glue.rs` (`fog_of`), the `sky-world` item (`crates/platform/sky-light/src/world.rs`, `workspace/src/sky_world.rs`, `game-render/src/sky_light_package.rs`, `content/sky/*.world.yaml`). Tests: `day_cycle::tests`, `sun_live::tests`, `atmosphere::tests` (`the_night_keeps_its_floor`, `the_sky_tint_follows_the_suns_elevation`), `volumes::tests`, `sky_light::world::tests`, `sky_light_package::tests`, `hot_glue/tests.rs`, `studio` `play::sun::tests` and `world_tests`.
+Switch: none. The `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.*` and `night.floor` render params ([dynamic-live-gi.md](dynamic-live-gi.md), "Dials").
+
+A time of day (`sun.time`, clock hours, noon 12) puts the sun where the
+map's world has it at that hour, the moon on its far side, and the sky,
+the fog and the clouds after them. With no time set (NaN, the default)
+nothing moves: the tag's sun, bit for bit. Retail and Evolved keep their
+own sky; the sun's direction and the moon follow the time under every
+Lighting value, the sky only under Dynamic.
+
+```text
+sun.time ──> World::sun_at / moon_at ──> light_of: sun (disc fade) or moon (crossfade)
+                 (the map's sky-world)        │
+                                              ├─> cascades, sun block, solve, volumes: the light
+true sun ──> atmosphere: shape (gi sky, floor), SkyTint ──> painted sky, fog, clouds
+```
+
+## How it works
+
+**The world.** Each map's `sky-world` item (`content/sky/<name>.world.yaml`,
+`sky_light::world::SkyWorld`, `day_cycle::World`) says what it stands on.
+A map no item takes is a planet whose noon sun is the tag's.
+
+| Kind | Path | Defaults | Maps |
+|---|---|---|---|
+| `planet` | the standard solar position: declination `-tilt cos(2 pi (day + 10) / 365.25)`, hour angle `2 pi (h / 24 - 1/2)`, elevation and azimuth by `latitude`; north at `axis` | tilt 23.44, day 79 (the equinox), 24 h a day; no latitude: the one whose noon sun stands at the tag's pitch; no axis: north turned so the noon sun keeps the tag's heading | Mombasa (-4), Zanzibar (-6.2), Headlong, Terminal, Turf |
+| `ring` | a Halo installation's spin about its axis `A` (level): `S = cos b (cos h U - sin h E) + sin b A`, `b` the star's angle off the spin plane, so the sun stays on one circle; it rises and sets at the floor. `ring_shadow` adds the far arch's eclipse, `atan(w / 4 sin e)` wide either side of the spin plane (`w` the width over the radius, 0.064) | `b` 90 less the tag's pitch and `A` the tag's yaw, so the noon sun is the tag's; 1.25 h a day (one turn for 1 g at 5,000 km); no eclipse | Delta Halo (Coagulation, 05a, 05b, 06a, 06b, 08a, 08b); Alpha Halo (Halo 1's outdoor levels) |
+| `fixed` | none: the tag's sun at every hour; a time set is said once in the log | | Cairo, the gas mine, High Charity, Halo 1's ships and the Library |
+
+**Below the horizon.** The pitch runs from -90 to 90 (`sun_live::sun_direction`).
+The direct sun fades out over its disc's width (`disc_fade`, a smoothstep
+from +0.27 to -0.27 degrees) and its shadows, shafts and glare go with it.
+Once the sun is a disc below, the moon comes up from nothing over 6
+degrees (`MOON_RISE_DEGREES`): sun and moon never cast together and both
+weigh 0 where they hand over, so there is no pop. With neither casting the
+cascades are not drawn (`SunPass::sun_off`); the local lights' faces are.
+
+**The moon.** A second directional light, the sun's opposite turned
+`moon.offset` degrees about the world's spin axis (a planet's full moon at
+0; a ring's lit planet on the spin's far side). It casts through the same
+cascades, lights the solve as its sun (`LiveBounce::plan`: its colour in
+place of `k'`) so it bounces, and is the volumes' sun, so it gives faint
+shafts. The Sun Glare stays off for it. A fixed world has no moon.
+
+**The sky follows the true sun.** The atmosphere always reads the sun, not
+the moon.
+
+| Term | Under the live sun | Where |
+|---|---|---|
+| Sky light (`E_sky`, the solve) | the model at the live sun (Hillaire, "Sky light"), with the night's floor added to its even term: the open sky never falls under `night.floor` times the authored sky's luminance, tinted the moon's colour | `atmosphere::sky_shape` |
+| Volumes' sky fill | the solve's open sky (`open_sky` of the same shape) | `live_bounce.rs` `LiveSun::sky` |
+| Painted sky | sky pixels times `SkyTint::at(d)`: the model's radiance at the live sun over the authored one at the zenith and the horizon (6 degrees up) towards and away from the sun, blended by direction; brightness whole, colour at `sky.repaint`'s share, at most 2 (scaled whole, keeping the glow's hue), never under the floor. One full-screen pass ahead of the volumes' apply (`fs_sky_tint`, blend `dst * src`); none at the authored sun | `atmosphere::sky_tint`, `volumes.wgsl` |
+| Fog colour | times the tint's mean | `native_fog_glue::fog_of` |
+| Aerial haze | the LUTs at the true sun; the moon lights no haze | `AtmoBlock` |
+| Clouds | the layer's sun strength times the light's weight (the moon's colour at night), its ambient times the tint's mean, its sky light times the mean's luminance | `frame_graph::lit_clouds` |
+
+At the authored sun every ratio is 1: a map's palette and brightness stay.
+A low sun warms the horizon on its side (the glow is the model's forward
+scattering, reddened by the long path); dusk falls with the model's
+twilight; night holds the floor, dark but readable.
+
+**The clock.** `sun.time.speed` runs the clock in clock hours a game
+second (0 holds it; a pause holds it, a replay runs it the same);
+`sun.time.real` 1 runs it at the world's own day length. Setting `sun.yaw`
+or `sun.pitch` stops the time; setting a time drops the angles.
+
+## Interfaces
+
+| Interface | Does |
+|---|---|
+| `render.sun` `time`, `speed`, `real`, `moon`, `night` | [agent-api-render-passes.md](../../../extensions/agent/agent-api-render-passes.md#the-live-sun) |
+| `render.param` `sun.time`, `sun.time.speed`, `sun.time.real`, `moon.on`, `moon.strength`, `moon.colour`, `moon.offset`, `night.floor` | [dynamic-live-gi.md](dynamic-live-gi.md), "Dials" |
+| Studio's Sun strip, Time | [game-view.md](../../../apps/studio/game-view.md), "Sun"; [light-lens.md](../../../apps/studio/light-lens.md) |
+| The `sky-world` item | `content/sky/package.toml`; `kind: planet | ring | fixed`, `latitude`, `tilt`, `day`, `day_length_hours`, `axis`, `ring_shadow`, `ring_width` (`sky_light::world::SkyWorld`) |
+
+## Rules and limits
+
+| Rule | |
+|---|---|
+| No time, no change | with `sun.time` NaN every frame is the tag's sun, bit for bit (`light_of`'s weight is exactly 1 above the disc) |
+| Never both | the sun casts while any of its disc is up, the moon only once the sun is a disc below; both weigh 0 at the hand-over |
+| The sky is the sun's | the atmosphere, the painted sky's tint and the fog read the true sun; the moon lights no haze and gets no glare |
+| Retail and Evolved | the sun's direction and the moon follow the time (their shadows and bounce do), the sky keeps the map's own |
+| Not built | the moon's disc in the sky; the stars; the ring's arch drawn in the sky; Halo's own fog blend (`fog.aerial`); the tint where `vol.on` is 0 (the tint pass rides the volumes' stage) |
+
+## Not verified
+
+Everything on screen. The lab capture: Coagulation under Dynamic, one
+camera behind base A looking down the field, `sun.time` from 0 to 24 in
+steps of 2 (`render.sun {"time": h}` then a capture each), checked for: no
+pop at sunset or sunrise, the moon's soft shadows at 0 and 2, a warm
+horizon at 6 and 18, the sky dark but readable at night.
+
+## Related
+
+[dynamic-live-gi.md](dynamic-live-gi.md) (the atmosphere, the solve, the
+volumes), [dynamic-lighting.md](dynamic-lighting.md) (the live sun),
+[clouds.md](../post/clouds.md).

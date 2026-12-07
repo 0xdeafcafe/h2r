@@ -466,6 +466,10 @@ struct SunPass {
     /// the draw's one offer, `local_shadows::take_offer`), so the second
     /// eye and a scope ring read the maps the first eye drew.
     cascades_drawn: bool,
+    /// Neither the sun nor the moon casts (the sun has set and the moon
+    /// is off or down, `day_cycle::Light::casts`): the cascades are not
+    /// drawn, as the light they would shadow is 0. The local faces are.
+    sun_off: bool,
     /// The live sun's bounce and this frame's work for it (planned once a
     /// frame, by the first view: [`crate::live_bounce::LiveBounce::plan`]).
     bounce: Option<(Arc<crate::live_bounce::LiveBounce>, crate::live_bounce::Planned)>,
@@ -493,7 +497,9 @@ impl SunFrame {
         if p.cascades_drawn {
             return;
         }
-        p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
+        if !p.sun_off {
+            p.depth_draws.record(encoder, &p.shared, &p.geometry, &p.casters);
+        }
         if let Some((local, device)) = &p.local {
             local.record(device, encoder, &p.depth_draws, &p.geometry, &p.casters);
         }
@@ -504,7 +510,8 @@ impl SunFrame {
     pub fn draws(&self) -> usize {
         let per = usize::from(!self.pass.geometry.ranges.is_empty()) + self.pass.casters.len();
         let faces = self.pass.local.as_ref().map_or(0, |(l, _)| l.faces());
-        shadow_map_draws(per, faces, self.pass.cascades_drawn)
+        let all = shadow_map_draws(per, faces, self.pass.cascades_drawn);
+        if self.pass.sun_off && !self.pass.cascades_drawn { all - crate::sun_world::CASCADES * per } else { all }
     }
 }
 
@@ -818,20 +825,35 @@ impl GpuWorld {
         self.programs.as_mut().is_some_and(ProgramSet::discard_sun)
     }
 
-    /// Notes the world's sun for the walk (`glamour::note_sun`, which the
-    /// Sun Glare and the clouds read) under every Lighting value: the sky
-    /// tag's direction through the live override (`sun_live`, a render-only
-    /// override of the direction and strength, the tag's own when none is
-    /// set). A Halo 3 level's is the sun its sky names, noted as the sky's
-    /// ([`crate::glamour::sky_sun`]). `None`, and none noted, when the
-    /// world has no sun bake.
+    /// Notes the world's sun for the walk under every Lighting value and
+    /// answers the true sun's direction: the sky tag's through the live
+    /// override (`sun_live`, a render-only override of the direction,
+    /// strength and time of day, the tag's own when none is set). What
+    /// casts (the sun, or past sunset the moon: [`Self::note_light`]) is
+    /// what `glamour::note_sun` notes, which the Sun Glare, the clouds and
+    /// the volumes read. A Halo 3 level's is the sun its sky names, noted
+    /// as the sky's ([`crate::glamour::sky_sun`]). `None`, and none noted,
+    /// when the world has no sun bake.
     pub fn note_sun(&self) -> Option<[f32; 3]> {
+        self.note_light().map(|l| l.to_sun)
+    }
+
+    /// [`Self::note_sun`]'s light: the true sun, the light that casts and
+    /// its weight (docs/engine/native-render/lighting/dynamic-live-gi.md,
+    /// "Day and night").
+    pub fn note_light(&self) -> Option<crate::day_cycle::Light> {
+        // The sky's tint is the live light's alone: `sun_frame` notes it
+        // again after this, under Dynamic.
+        crate::atmosphere::note_tint(None);
         let programs = self.sun.as_ref().and(self.programs.as_ref());
         let tag = programs.and_then(ProgramSet::sun_direction);
         if let Some(tag) = tag {
             crate::sun_live::note_tag(tag);
         }
-        crate::glamour::note_world_sun(tag, programs.is_some_and(ProgramSet::sun_is_sky), crate::sun_live::direction)
+        let light = tag.map(crate::sun_live::light);
+        crate::sun_live::note_light(light);
+        crate::glamour::note_world_sun(tag, programs.is_some_and(ProgramSet::sun_is_sky), |t| light.map_or(t, |l| l.to_light));
+        light
     }
 
     /// Under a Lighting value that casts no live sun (Evolved), the live
@@ -845,8 +867,8 @@ impl GpuWorld {
         }
         let sun = self.sun.as_ref()?;
         let lb = self.programs.as_ref().and_then(ProgramSet::live_bounce)?;
-        let to_sun = self.note_sun()?;
-        let (planned, writes) = lb.plan(to_sun, crate::sun_live::scale())?;
+        let light = self.note_light()?;
+        let (planned, writes) = lb.plan(&light, crate::sun_live::scale())?;
         Some(SunFrame {
             writes,
             pass: SunPass {
@@ -858,6 +880,7 @@ impl GpuWorld {
                 // Nothing of the cascades is drawn: the pass records the
                 // bounce and stops.
                 cascades_drawn: true,
+                sun_off: false,
                 bounce: Some((Arc::clone(lb), planned)),
                 atmosphere: None,
             },
@@ -884,7 +907,11 @@ impl GpuWorld {
         lights: &[crate::local_shadows::Candidate],
     ) -> Option<SunFrame> {
         let sun = self.sun.as_ref()?;
-        let to_sun = self.note_sun()?;
+        // The true sun (the sky's) and what casts: the sun, or past its
+        // setting the moon (dynamic-live-gi.md, "Day and night").
+        let light = self.note_light()?;
+        let (to_sun, to_light) = (light.to_sun, light.to_light);
+        let sun_off = !light.casts();
         let camera = &crate::immersive::walk_cover_or(*camera);
         let cascades_drawn = {
             let draw = crate::immersive::walk_eyes().map(|w| w.draw);
@@ -893,9 +920,10 @@ impl GpuWorld {
             *last = draw;
             drawn
         };
-        let cascades = crate::sun_world::fit(camera, to_sun, sun.reach);
+        let cascades = crate::sun_world::fit(camera, to_light, sun.reach);
         let boost = crate::glamour::sun_boost();
-        let strength = crate::sun_live::scale();
+        let scale = crate::sun_live::scale();
+        let strength = scale * light.weight;
         // Bright Dynamic's exposure and shoulder on the bundle arm's light,
         // where the bundle draws with its live light
         // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Staying bright").
@@ -908,8 +936,14 @@ impl GpuWorld {
         // dynamic-live-gi.md, "Sky light") on the arm's sun.
         let live_bounce = self.programs.as_ref().and_then(ProgramSet::live_bounce).filter(|_| exposure.is_some());
         let shape = live_bounce.map(|lb| crate::atmosphere::shape(to_sun, lb.authored_sun()));
-        let tint = shape.map(|s| s.sun);
-        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
+        // The moon's light is its own colour, not the atmosphere's sun.
+        let tint = shape.map(|s| light.moon.unwrap_or(s.sun));
+        // The painted sky, the fog and the clouds follow the true sun
+        // (atmosphere::SkyTint), under the live light alone; at the
+        // authored sun the tint is 1 and no pass draws it.
+        let moved = live_bounce.filter(|lb| shape.is_some() && to_sun != lb.authored_sun());
+        crate::atmosphere::note_tint(moved.map(|lb| crate::atmosphere::tint(to_sun, lb.authored_sun())));
+        let mut block = crate::sun_world::SunBlock::new(view, camera, &cascades, to_light)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
         // A multiview pass (docs/engine/native-render/stereo-single-pass.md):
         // the block holds both eyes' rows, the left's first. The stages
         // after the run that walk the right eye read the block with that
@@ -920,7 +954,7 @@ impl GpuWorld {
         if crate::program::drawing_multiview() {
             let second = crate::stereo::single_pass::second_eye()?;
             let right_view = ViewInputs { constants: second.constants, ..*view };
-            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_sun)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
+            let right = crate::sun_world::SunBlock::new(&right_view, camera, &cascades, to_light)?.boosted(boost).scaled(strength).exposed(exposure).tinted(tint);
             let swapped = right.with_right(&block);
             block = block.with_right(&right);
             crate::stereo::single_pass::stash_sun(Some((
@@ -936,7 +970,7 @@ impl GpuWorld {
         // bounce"), where the Lightmaps row draws the bundle.
         let bounce = if crate::options::lightmaps_rebaked() {
             self.programs.as_ref().and_then(ProgramSet::live_bounce).and_then(|lb| {
-                let (planned, bounce_writes) = lb.plan(to_sun, strength)?;
+                let (planned, bounce_writes) = lb.plan(&light, scale)?;
                 writes.extend(bounce_writes);
                 Some((Arc::clone(lb), planned))
             })
@@ -962,7 +996,8 @@ impl GpuWorld {
         let atmosphere = lut.and_then(|lut| {
             let look = crate::atmosphere::in_force();
             let light = match (live_bounce, shape.as_ref()) {
-                (Some(lb), Some(s)) => crate::atmosphere::sun_light(lb.k(), s).map(|c| c * strength.max(0.0)),
+                // The haze's sun is the true sun's; the moon lights none.
+                (Some(lb), Some(s)) if light.moon.is_none() => crate::atmosphere::sun_light(lb.k(), s).map(|c| c * strength.max(0.0)),
                 _ => [0.0; 3],
             };
             let ground = live_bounce.and_then(|lb| lb.bounds()).map_or(0.0, |b| b[0][2]);
@@ -974,7 +1009,7 @@ impl GpuWorld {
         let local = if cascades_drawn { None } else { self.local_frame(sun, camera, lights, &mut writes) };
         // The casters are skinned and their bytes written only where this
         // walk draws the cascades.
-        let casters = if cascades_drawn { Vec::new() } else { casters(&mut writes) };
+        let casters = if cascades_drawn || sun_off { Vec::new() } else { casters(&mut writes) };
         // A family's surfaces that read the view's cascades and local
         // shadows through a light list of their own (docs/games/h3/dynamic-lighting.md)
         // get it written live.
@@ -991,6 +1026,7 @@ impl GpuWorld {
                 casters,
                 local,
                 cascades_drawn,
+                sun_off,
                 bounce,
                 atmosphere,
             },

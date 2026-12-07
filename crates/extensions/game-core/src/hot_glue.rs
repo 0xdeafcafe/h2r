@@ -166,6 +166,26 @@ fn declare_sun_params(hub: &hot_render::Hub) {
         sun_live::set_pitch(v.is_finite().then(|| v.to_radians()));
     });
     hub.declare_param_with("sun.scale", 1.0, "the sun's strength multiplier (1: the tag's)", sun_live::set_scale);
+    // The day cycle (docs/engine/native-render/lighting/dynamic-live-gi.md,
+    // "Day and night"): a time of day on the map's world, the moon and the
+    // night's floor.
+    hub.declare_param_with("sun.time", f32::NAN, "the time of day in clock hours, noon 12 (NaN: the tag's sun)", sun_live::set_time);
+    hub.declare_param_with("sun.time.speed", 0.0, "clock hours a game second (0: the time stands)", sun_live::set_speed);
+    hub.declare_param_with("sun.time.real", 0.0, "1: the clock runs at the world's own day length", |v| sun_live::set_real(v > 0.5));
+    use native_render::day_cycle;
+    hub.declare_param_with("moon.on", 1.0, "the moon lights the night (1 on, 0 off)", |v| day_cycle::set_night(|n| n.moon = v > 0.5));
+    hub.declare_param_with("moon.strength", f32::NAN, "the moon's strength over the sun's (NaN: the world's, 1/70 a planet's)", |v| {
+        day_cycle::set_night(|n| n.strength = (v.is_finite() && v >= 0.0).then_some(v));
+    });
+    hub.declare_param_with("moon.colour", 1.0, "the moonlight's colour, 0 white to 1 blue-white (2 twice as blue)", |v| {
+        day_cycle::set_night(|n| n.colour = day_cycle::Night::colour_of(v));
+    });
+    hub.declare_param_with("moon.offset", 0.0, "the moon's degrees past the sun's opposite", |v| {
+        day_cycle::set_night(|n| n.offset = if v.is_finite() { v } else { 0.0 });
+    });
+    hub.declare_param_with("night.floor", 0.03, "the night sky's least light over the authored sky's", |v| {
+        day_cycle::set_night(|n| n.floor = if v.is_finite() { v.max(0.0) } else { 0.03 });
+    });
 }
 
 /// The `lightmap.scale` param (docs/apps/studio/inspect.md, "Values"): a

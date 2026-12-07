@@ -14,6 +14,8 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod world;
+
 /// The first and only `sky-light` format.
 pub const FORMAT: u32 = 1;
 

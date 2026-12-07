@@ -1,0 +1,7 @@
+# Delta Halo, Installation 05 (docs/engine/native-render/lighting/dynamic-live-gi.md,
+# "Day and night"): the ring's spin carries the sun round a circle about
+# the spin axis. The tilt and the axis are left to the tag's sun, so its
+# sun stands at noon; a day is one spin (1.25 hours, 1 g at 5,000 km).
+# The far arch's eclipse is off.
+format: 1
+kind: ring

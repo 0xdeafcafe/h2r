@@ -106,6 +106,12 @@ struct Apply {
     rect: vec4f,     // the view's rectangle in the scene's texels: x, y, w, h
     depth: vec4f,    // x: far (the W-buffer's scale); y: a stored depth from which a pixel is sky; z: the aerial LUT's reach; w: the frame (dither)
     aerial: vec4f,   // z: 1 when a LUT is bound; w: its share (fog.aerial)
+    // The painted sky's tint (atmosphere::SkyTint, volumes.rs ApplyBlock::sky):
+    sky_zenith: vec4f,  // rgb the zenith's
+    sky_toward: vec4f,  // rgb the horizon's towards the sun
+    sky_away: vec4f,    // rgb the horizon's away from it
+    sky_floor: vec4f,   // rgb the night's floor; w 1 when the tint is drawn
+    sky_sun: vec4f,     // xy the level direction to the sun; w the repaint's share
 }
 
 @group(0) @binding(0) var<uniform> grid: Grid;
@@ -574,6 +580,51 @@ fn aerial_at(uv: vec2f, t: f32) -> vec4f {
 // the error no longer depends on the signal).
 fn triangular(u: f32) -> f32 {
     return select(1.0 - sqrt(2.0 - 2.0 * u), sqrt(2.0 * u) - 1.0, u < 0.5);
+}
+
+fn sky_lum(c: vec3f) -> f32 {
+    return dot(c, vec3f(0.2126, 0.7152, 0.0722));
+}
+
+// atmosphere::SkyTint::at: the horizon's tint from away to towards the
+// sun by the level direction, to the zenith's by the square root of the
+// elevation; its brightness whole, its colour at the repaint's share, over
+// the night's floor.
+fn sky_tint(d: vec3f) -> vec3f {
+    let h = length(d.xy);
+    var side = 0.5;
+    if h > 1e-4 {
+        side = dot(d.xy / h, apply.sky_sun.xy) * 0.5 + 0.5;
+    }
+    let up = sqrt(clamp(d.z, 0.0, 1.0));
+    let horizon = mix(apply.sky_away.rgb, apply.sky_toward.rgb, side);
+    let t = mix(horizon, apply.sky_zenith.rgb, up);
+    let l = sky_lum(t);
+    var colour = vec3f(1.0);
+    if l > 1e-6 {
+        colour = t / l;
+    }
+    let k = clamp(apply.sky_sun.w, 0.0, 1.0);
+    return max(mix(vec3f(1.0), colour, k) * l, apply.sky_floor.rgb);
+}
+
+// The painted sky follows the live sun (dynamic-live-gi.md, "Day and
+// night"): a sky pixel's colour times its direction's tint (blend: dst *
+// src), every other pixel times 1. Drawn ahead of fs_apply.
+@fragment
+fn fs_sky_tint(@builtin(position) frag: vec4f) -> @location(0) vec4f {
+    let stored = textureLoad(scene_depth, vec2i(frag.xy), 0);
+    if stored < apply.depth.y || apply.sky_floor.w < 0.5 {
+        return vec4f(1.0);
+    }
+    let ndc = vec2f(
+        2.0 * (frag.x - apply.rect.x) / apply.rect.z - 1.0,
+        1.0 - 2.0 * (frag.y - apply.rect.y) / apply.rect.w,
+    );
+    let ray = apply.forward.xyz
+        + apply.right.xyz * ((ndc.x + apply.proj.z) / apply.proj.x)
+        + apply.up.xyz * ((ndc.y + apply.proj.w) / apply.proj.y);
+    return vec4f(sky_tint(normalize(ray)), 1.0);
 }
 
 @fragment

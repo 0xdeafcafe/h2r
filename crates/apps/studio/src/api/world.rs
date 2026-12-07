@@ -62,9 +62,9 @@ const LIGHTING: MethodDef = def(
 
 const SUN: MethodDef = def(
     m::WORLD_SUN,
-    "The live sun of Studio's own game (docs/apps/studio/game-view.md, \"Sun\"), the Sun strip under the Lighting menu's Dynamic: `yaw` and `pitch` in degrees (pitch -10 to 90), `scale` (0 to 2), `sweep` (seconds one day takes, `true` for the chosen speed, `false` to stop; the time of day advances each frame) and `reset` (the tag's sun at scale 1, applied first). With no params it reads. The values go to the paired game as one `render.sun` a frame while the Lighting choice is Dynamic; they are kept for the session and sent again to each game Studio starts. A private render override: no package, tag or sim state changes. `tag` is the sky's own sun once the game has said it",
-    r#"{"yaw?":"number","pitch?":"number","scale?":"number","sweep?":"number|boolean","reset?":"boolean"}"#,
-    r#"{"shown":"boolean","paired":"boolean","tag":"{yaw,pitch}|null","time":"number","yaw":"number","pitch":"number","scale":"number","sweeping":"boolean","seconds":"number"}"#,
+    "The live sun of Studio's own game (docs/apps/studio/game-view.md, \"Sun\"), the Sun strip under the Lighting menu's Dynamic: `time` (a fraction of the day, 0.5 noon, sent to the game as clock hours: the sun goes where the map's world has it, the moon at night), `yaw` and `pitch` in degrees (pitch -90 to 90; either stops the time), `scale` (0 to 2), `sweep` (seconds one day takes, `true` for the chosen speed, `false` to stop; the time of day advances each frame) and `reset` (the tag's sun at scale 1, applied first). With no params it reads. The values go to the paired game as one `render.sun` a frame while the Lighting choice is Dynamic; they are kept for the session and sent again to each game Studio starts. A private render override: no package, tag or sim state changes. `tag` is the sky's own sun once the game has said it",
+    r#"{"time?":"number (0 to 1, 0.5 noon)","yaw?":"number","pitch?":"number","scale?":"number","sweep?":"number|boolean","reset?":"boolean"}"#,
+    r#"{"shown":"boolean","paired":"boolean","tag":"{yaw,pitch}|null","time":"number","hours":"number","by_time":"boolean","yaw":"number","pitch":"number","scale":"number","sweeping":"boolean","seconds":"number"}"#,
     r#"{"pitch":35,"scale":1.2}"#,
 );
 
@@ -373,6 +373,10 @@ fn lighting(app: &mut App, p: &P) -> Reply {
 /// `world.sun`: the Sun strip's values; `Play::engine_pump` sends them as
 /// one `render.sun` a frame while the lighting is Dynamic.
 fn sun(app: &mut App, p: &P) -> Reply {
+    let time = p.opt_f32("time")?;
+    if time.is_some_and(|t| !(0.0..=1.0).contains(&t)) {
+        return Err(err(code::INVALID_PARAMS, "time is a fraction of the day, 0 to 1 (0.5 noon)"));
+    }
     let yaw = p.opt_f32("yaw")?;
     let pitch = p.opt_f32("pitch")?;
     let scale = p.opt_f32("scale")?;
@@ -392,6 +396,9 @@ fn sun(app: &mut App, p: &P) -> Reply {
     let sun = &mut app.pairing.engine.sun;
     if reset {
         sun.reset();
+    }
+    if let Some(time) = time {
+        sun.set_time(time);
     }
     if let Some(yaw) = yaw {
         sun.set_yaw(yaw);

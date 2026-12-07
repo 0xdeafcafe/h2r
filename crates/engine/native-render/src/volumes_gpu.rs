@@ -130,6 +130,8 @@ struct Groups {
     /// By the apply pipeline's format, the depth texture and the aerial
     /// LUT, with the depth view made for them.
     apply: Vec<((wgpu::TextureFormat, wgpu::Texture, Option<wgpu::TextureView>), (wgpu::TextureView, wgpu::BindGroup))>,
+    /// The sky tint's, by its pipeline's format and the depth texture.
+    sky: Vec<((wgpu::TextureFormat, wgpu::Texture), (wgpu::TextureView, wgpu::BindGroup))>,
 }
 
 /// Entries a keyed group list keeps (the oldest goes first).
@@ -226,6 +228,8 @@ pub struct Volumes {
     froxels: wgpu::ComputePipeline,
     module: wgpu::ShaderModule,
     applies: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
+    /// The sky tint's pipelines, by format (`fs_sky_tint`).
+    sky_tints: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
     linear: wgpu::Sampler,
     compare: wgpu::Sampler,
     fallbacks: Fallbacks,
@@ -328,6 +332,7 @@ impl Volumes {
             froxels: compute("cs_froxels"),
             module,
             applies: Vec::new(),
+            sky_tints: Vec::new(),
             linear,
             compare,
             fallbacks: Fallbacks::new(device),
@@ -365,6 +370,34 @@ impl Volumes {
             cache: None,
         });
         self.applies.push((format, pipeline.clone()));
+        pipeline
+    }
+
+    /// The painted sky's tint (`fs_sky_tint`): scene times the source's
+    /// colour, the scene's alpha kept.
+    fn sky_tint_pipeline(&mut self, device: &wgpu::Device, format: wgpu::TextureFormat) -> wgpu::RenderPipeline {
+        if let Some((_, p)) = self.sky_tints.iter().find(|(f, _)| *f == format) {
+            return p.clone();
+        }
+        let colour = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::Src, operation: wgpu::BlendOperation::Add };
+        let alpha = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::Zero, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("volumes sky tint"),
+            layout: None,
+            vertex: wgpu::VertexState { module: &self.module, entry_point: Some("vs"), buffers: &[], compilation_options: Default::default() },
+            fragment: Some(wgpu::FragmentState {
+                module: &self.module,
+                entry_point: Some("fs_sky_tint"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState { color: colour, alpha }), write_mask: wgpu::ColorWrites::ALL })],
+            }),
+            primitive: Default::default(),
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        self.sky_tints.push((format, pipeline.clone()));
         pipeline
     }
 
@@ -408,7 +441,12 @@ impl Volumes {
         };
         let dials = volumes::dials();
         let aerial = volumes::aerial(device);
+        // The light that casts (the sun, or past sunset the moon) at its
+        // weight (dynamic-live-gi.md, "Day and night").
+        let light = crate::sun_live::noted_light();
         let to_sun = crate::glamour::sun();
+        let tint = crate::atmosphere::noted_tint();
+        let sky_tint = tint.map(|_| self.sky_tint_pipeline(device, w.format));
         // A two-eye draw's second walk reads the grid the first built.
         let built = w.draw.is_some() && self.grids[at].1.draw == w.draw && self.grids[at].1.builds > 0;
         // A flat view's grid is its own lens: the tile pass's early out.
@@ -441,7 +479,7 @@ impl Volumes {
                 to_sun,
                 cascades: sun.is_some() && crate::sun_world::cascades_live(),
                 live: volumes::live_sun(device),
-                strength: crate::sun_live::scale(),
+                strength: crate::sun_live::scale() * light.map_or(1.0, |l| l.weight),
                 cloud: cloud.clone(),
                 local: local.is_some(),
                 lights,
@@ -546,7 +584,7 @@ impl Volumes {
         let noise = &self.noise;
         let grid = &mut self.grids[at].1;
         let frame = grid.builds;
-        let apply_block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, aerial.as_ref(), frame);
+        let apply_block: ApplyBlock = volumes::apply_block(&w.lens, w.far, w.rect, aerial.as_ref(), frame, tint.as_ref());
         let bytes = bytemuck::bytes_of(&apply_block);
         let (src, src_at) = stage(bytes);
         let apply_copy: Staged = (src, src_at, grid.apply.clone(), bytes.len() as u64);
@@ -571,6 +609,18 @@ impl Volumes {
             (depth_only, group)
         })
         .1;
+        let sky_group = sky_tint.as_ref().map(|pipe| {
+            kept(&mut grid.groups.sky, (w.format, depth_texture.clone()), || {
+                let depth_only = depth_view(depth_texture);
+                let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+                    label: Some("volumes sky tint"),
+                    layout: &pipe.get_bind_group_layout(0),
+                    entries: &[entry(11, apply_buffer.as_entire_binding()), entry(12, wgpu::BindingResource::TextureView(&depth_only))],
+                });
+                (depth_only, group)
+            })
+            .1
+        });
         volumes::note_drawn(w.view, status);
         let (tile_pass, froxels, colour) = (self.tiles.clone(), self.froxels.clone(), w.colour.clone());
         let builds = build.is_some();
@@ -612,6 +662,12 @@ impl Volumes {
                 multiview_mask: None,
             });
             pass.set_scissor_rect(x0, y0, x1 - x0, y1 - y0);
+            // The painted sky's tint first, so the beams lie over it.
+            if let (Some(pipe), Some(group)) = (&sky_tint, &sky_group) {
+                pass.set_pipeline(pipe);
+                pass.set_bind_group(0, group, &[]);
+                pass.draw(0..3, 0..1);
+            }
             pass.set_pipeline(&apply);
             pass.set_bind_group(0, &apply_group, &[]);
             pass.draw(0..3, 0..1);
@@ -650,7 +706,7 @@ mod tests {
     fn the_passes_are_in_the_module() {
         let (module, _) = shaders::validate(&source()).expect("volumes WGSL");
         let entries: Vec<&str> = module.entry_points.iter().map(|e| e.name.as_str()).collect();
-        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply"] {
+        for name in ["cs_tiles", "cs_froxels", "vs", "fs_apply", "fs_sky_tint"] {
             assert!(entries.contains(&name), "{name} in {entries:?}");
         }
         assert!(!entries.contains(&"cs_inject") && !entries.contains(&"cs_integrate"), "no separate inject: the lit result is never kept");

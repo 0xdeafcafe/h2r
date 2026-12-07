@@ -1,0 +1,5 @@
+# Zanzibar, on Earth's east African coast, about 6 degrees south
+# (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and night").
+format: 1
+kind: planet
+latitude: -6.2

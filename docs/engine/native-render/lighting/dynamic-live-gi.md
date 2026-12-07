@@ -85,7 +85,7 @@ share.
 | Captures | `render.capture {gi: "converged"}` asks the solve for a burst of 8 bounce passes and waits up to 120 presents for it to end | as built |
 | Objects | `relight::ObjectLight` reads the live ambient of the texel under the object (`live_ambient_at`) in place of the bundle's: the live pages are read back every 8 working frames and at a burst's end, mapped 3 frames later | as built |
 | `sky-light` item and Save | built ("The `sky-light` item") | as built |
-| Not built | live bump vectors and glow's live function values (both change `.h2lb`); pages in view first; the `atmo.scale` fit; the sky repaint; the fog blend and live fog colour; `lighting.state`'s LUT and cloud map rows | slice 2 |
+| Not built | live bump vectors and glow's live function values (both change `.h2lb`); pages in view first; the `atmo.scale` fit; the fog blend; `lighting.state`'s LUT and cloud map rows. The sky repaint and the live fog colour are the day cycle's ([day-night.md](day-night.md)) | slice 2 |
 
 ```mermaid
 flowchart LR
@@ -129,7 +129,7 @@ the map gives the colour.
 | `P` | the painted sky from the clouds' sky cube (32 texels a face) | the retail sky |
 | `a` | `sky.authored`, 0.6 | |
 | Sun colour | `k' = k * T(sun) / T(sun_ref)`, `T` the transmittance LUT at the sun's elevation | `k`, the fit's |
-| Below the horizon | the sun's `k'` falls to 0 over 4 degrees; the sky keeps its twilight from the multiple-scattering LUT | not reached |
+| Below the horizon | the sun's `k'` falls to 0 over 4 degrees; the sky keeps its twilight from the multiple-scattering LUT, then holds `night.floor` ("Day and night") | not reached |
 
 A map with no sky light (22 of 91 skies, **V**, live-gi.md) and a sealed
 cluster take no sky term. A map's `sky-light` item (in `content/sky`,
@@ -183,6 +183,13 @@ and pulled towards grey by the same share. With Clouds Off the term is 1.
 
 **It bounces.** A surfel's direct light gains `D_sky = o * SH_L(b)`, so sky
 light reaches under overhangs by the links, tinted by what it hit.
+
+### Day and night
+
+A time of day (`sun.time`) moves the sun along the map's world (a planet,
+a Halo ring or a fixed sky), hands the night to a moon, and takes the sky
+light, the painted sky, the fog and the clouds with the true sun, over a
+dim cool floor: [day-night.md](day-night.md).
 
 ### Emitters
 
@@ -289,7 +296,7 @@ apply     one full-size pass at the view's last opaque op: scene * T + L, a tril
 | Cloud shadows | slice 2's map, read through `volumes::CloudShadowBinding` (below) on the sun term; fully lit while the map is not fresh |
 | VR | under `vol.vr` (0 until measured), one grid over both eyes' cover (`immersive::walk_cover_or`) a two-eye draw, built by the first eye and read by both. 160 columns; rows from the cover's aspect, so a nearly square cover has about 150 |
 | Halo's fog | untouched in slice 3: the sky's atmospheric fog stays in the passes. Slice 2 scales it by `1 - fog.aerial` and gives it the live sky's colour |
-| The painted sky | slice 2: sky pixels times `mix(1, M(d) / M_ref(d), sky.repaint)` in the apply pass |
+| The painted sky | sky pixels times the sky tint, `M(d) / M_ref(d)` fitted at the zenith and the horizon towards and away from the sun, its colour at `sky.repaint`'s share, in a pass ahead of the apply (`fs_sky_tint`, [day-night.md](day-night.md)) |
 
 **The seams from slice 2.** Two registries in `volumes.rs`, keyed by the
 device. `gpu.rs`'s `sun_frame` feeds them each frame from slice 2's own
@@ -397,7 +404,7 @@ into the item.
 | | `gi.fill` (1), `gi.floor` (0.03) | the fill emitter's share; the floor, `gi.floor * tint` | yes |
 | | `gi.view` (0) | one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure (`key * auto`) as grey | yes |
 | Exposure | `gi.exposure` (1), `gi.exposure.auto` (1), `gi.shoulder` (0.8; 0 none) | "Staying bright" | yes |
-| Sky | `sky.authored` (0.6), `sky.cloud` (0.5), `sky.repaint` (0.5) | painted against model; cloud dimming; dome tint | `sky.authored` and `sky.cloud` yes; nothing reads `sky.repaint` yet |
+| Sky | `sky.authored` (0.6), `sky.cloud` (0.5), `sky.repaint` (0.5) | painted against model; cloud dimming; how far the painted sky's colour follows the model as the sun moves | yes (`sky.repaint` in the sky tint, "Day and night") |
 | Atmosphere | `atmo.rayleigh` (1), `atmo.mie` (1), `atmo.albedo` (0.3), `atmo.scale` (0.05 km a world unit) | the model's two scales; ground albedo; distance stretch | yes; `atmo.scale` not fitted |
 | | `gi.attached` (1, at most 8) | the attached lights' strength in the solve | yes |
 | Volumetrics | `vol.on` (1), `vol.vr` (0) | the grid under Dynamic; the grid in a two-eye draw | yes |
@@ -406,6 +413,9 @@ into the item.
 | | `vol.sun` (1, at most 8), `vol.lamps` (150, at most 256), `vol.sky` (1, at most 4) | the sun's and the sky's light in the air; the chosen lights' over the light they give a wall | yes |
 | | `vol.history` (0.1 s, at most 1) | the sun and sky visibility history's time constant; 0 a one-frame capture | yes |
 | Haze | `fog.aerial` (0.5) | the aerial haze's share in the grid's apply pass | yes; Halo's fog is not yet scaled by it |
+| Day and night | `sun.time` (NaN), `sun.time.speed` (0), `sun.time.real` (0) | the clock hour on the map's world; clock hours a game second; 1 runs at the world's day length ("Day and night") | yes |
+| | `moon.on` (1), `moon.strength` (NaN: a planet's 1/70, a ring's planet-shine 1/150), `moon.colour` (1: blue-white 0.62, 0.74, 1; 0 white, 2 twice as blue), `moon.offset` (0 degrees) | the moon as the night's light | yes |
+| | `night.floor` (0.03) | the night sky's least light over the authored sky's open-floor luminance, tinted the moon's colour | yes |
 
 `gi.bounce` and `gi.bounce.view` keep their meaning
 ([live-bounce.md](live-bounce.md), "Switches").

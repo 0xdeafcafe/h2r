@@ -254,10 +254,15 @@ pub fn fog_words_with(states: &dyn Fn(u32) -> Option<u32>) -> [Option<u32>; 7] {
 }
 
 /// The fog unit and colour of resolved words (`native_render::guest_shader::d3d_fog`).
+/// Under Lighting Dynamic the colour follows the live sun's sky
+/// (`native_render::atmosphere::fog_tint`, docs/engine/native-render/lighting/dynamic-live-gi.md,
+/// "Day and night"); elsewhere it is the words' own.
 pub fn fog_of(words: &[u32; 7]) -> (shaders::psh::fog::Fog, [f32; 4]) {
+    let [r, g, b, a] = shaders::psh::argb(words[6]);
+    let t = native_render::atmosphere::fog_tint();
     (
         native_render::guest_shader::d3d_fog(words[0] != 0, words[1], words[2], words[3], words[4], words[5] != 0).fog,
-        shaders::psh::argb(words[6]),
+        [r * t[0], g * t[1], b * t[2], a],
     )
 }
 

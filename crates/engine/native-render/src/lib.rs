@@ -48,6 +48,7 @@ pub mod cone_shadows;
 pub mod contrail_material;
 pub mod cull;
 pub mod cull_snapshot;
+pub mod day_cycle;
 #[cfg(feature = "gpu")]
 pub mod cull_gpu;
 pub mod decal;

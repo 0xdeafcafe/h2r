@@ -462,16 +462,31 @@ pub struct ApplyBlock {
     pub depth: [f32; 4],
     /// z 1 with an aerial LUT bound, w its share (`fog.aerial`); xy 0.
     pub aerial: [f32; 4],
+    /// The painted sky's tint for the live sun (`atmosphere::SkyTint`,
+    /// read by `fs_sky_tint`): the zenith's, the horizon's towards and away
+    /// from the sun (rgb), the night's floor (rgb, w 1 when the tint is
+    /// drawn), and the level direction to the sun (xy) with the repaint's
+    /// share (w).
+    pub sky: [[f32; 4]; 5],
 }
 
 /// The view's block: `camera` the view's lens (each eye's own in a
-/// two-eye draw), `far` its far plane.
-pub fn apply_block(camera: &GridCamera, far: f32, rect: [f32; 4], aerial: Option<&AerialBinding>, frame: u64) -> ApplyBlock {
+/// two-eye draw), `far` its far plane, `tint` the painted sky's tint
+/// (`None`: the sky as painted, no tint pass).
+pub fn apply_block(
+    camera: &GridCamera, far: f32, rect: [f32; 4], aerial: Option<&AerialBinding>, frame: u64,
+    tint: Option<&crate::atmosphere::SkyTint>,
+) -> ApplyBlock {
+    let rgb = |c: [f32; 3], w: f32| [c[0], c[1], c[2], w];
+    let sky = tint.map_or([[0.0; 4]; 5], |t| {
+        [rgb(t.zenith, 0.0), rgb(t.toward, 0.0), rgb(t.away, 0.0), rgb(t.floor, 1.0), [t.sun[0], t.sun[1], 0.0, t.repaint.clamp(0.0, 1.0)]]
+    });
     ApplyBlock {
         camera: camera.rows(),
         rect,
         depth: [far, SKY_DEPTH, aerial.map_or(1.0, |a| a.reach), (frame % 4096) as f32],
         aerial: [0.0, 0.0, if aerial.is_some() { 1.0 } else { 0.0 }, aerial.map_or(0.0, |a| a.share.clamp(0.0, 1.0))],
+        sky,
     }
 }
 
@@ -867,7 +882,7 @@ mod tests {
     fn the_blocks_are_the_shaders_sizes() {
         assert_eq!(std::mem::size_of::<VolLight>(), 96);
         assert_eq!(std::mem::size_of::<GridBlock>(), 16 * (31 + 6 * MAX_LIGHTS));
-        assert_eq!(std::mem::size_of::<ApplyBlock>(), 16 * 8);
+        assert_eq!(std::mem::size_of::<ApplyBlock>(), 16 * 13);
         assert_eq!(std::mem::size_of::<crate::sun_world::SunBlock>(), 16 * 27, "VolSun mirrors the sun block");
         assert_eq!(crate::sun_world::CASCADES, 3, "VolSun reads three cascades");
     }
@@ -995,9 +1010,13 @@ mod tests {
     #[test]
     fn the_apply_block_names_its_lut() {
         let g = GridCamera::of(&camera()).unwrap();
-        let b = apply_block(&g, 1000.0, [0.0, 0.0, 1280.0, 720.0], None, 5);
+        let b = apply_block(&g, 1000.0, [0.0, 0.0, 1280.0, 720.0], None, 5, None);
         assert_eq!(b.depth, [1000.0, SKY_DEPTH, 1.0, 5.0]);
         assert_eq!(b.aerial, [0.0, 0.0, 0.0, 0.0], "no LUT");
+        assert_eq!(b.sky[3][3], 0.0, "no tint: the sky as painted");
+        let t = crate::atmosphere::SkyTint { repaint: 0.5, floor: [0.1, 0.2, 0.3], ..crate::atmosphere::SkyTint::NONE };
+        let b = apply_block(&g, 1000.0, [0.0, 0.0, 1280.0, 720.0], None, 5, Some(&t));
+        assert_eq!((b.sky[3], b.sky[4]), ([0.1, 0.2, 0.3, 1.0], [1.0, 0.0, 0.0, 0.5]));
     }
 
     #[test]

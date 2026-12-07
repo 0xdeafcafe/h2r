@@ -1099,12 +1099,17 @@ impl LiveBounce {
         self.to_sun
     }
 
-    /// This frame's work for the live sun `to_sun` at strength `scale`,
-    /// with the writes to run ahead of [`Self::record`] (the params, and
-    /// under [`Mode::Live`] the attached lights, and the lamps' live
-    /// strengths when they changed): `None` when the frame was planned
-    /// already (a second view) or has nothing to do.
-    pub fn plan(&self, to_sun: [f32; 3], scale: f32) -> Option<(Planned, Vec<(wgpu::Buffer, u64, Vec<u8>)>)> {
+    /// This frame's work for the live `light` at strength `scale` (`sun.scale`;
+    /// the light's own weight is taken here), with the writes to run ahead
+    /// of [`Self::record`] (the params, and under [`Mode::Live`] the
+    /// attached lights, and the lamps' live strengths when they changed):
+    /// `None` when the frame was planned already (a second view) or has
+    /// nothing to do. The light that casts (the sun, or past sunset the
+    /// moon, docs/engine/native-render/lighting/dynamic-live-gi.md, "Day
+    /// and night") is the solve's sun; the sky is the true sun's.
+    pub fn plan(&self, light: &crate::day_cycle::Light, scale: f32) -> Option<(Planned, Vec<(wgpu::Buffer, u64, Vec<u8>)>)> {
+        let to_sun = light.to_light;
+        let scale = scale * light.weight;
         let frame = FRAME.load(Ordering::Relaxed);
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.planned == Some(frame) {
@@ -1131,7 +1136,13 @@ impl LiveBounce {
         }
         if mode == Mode::Live {
             // The atmosphere's sky and sun (dynamic-live-gi.md, "Sky light").
-            knobs.shape = Some(crate::atmosphere::shape(to_sun, self.to_sun));
+            // The moon's light takes its own colour in place of the
+            // atmosphere's sun.
+            let mut shape = crate::atmosphere::shape(light.to_sun, self.to_sun);
+            if let Some(colour) = light.moon {
+                shape.sun = colour;
+            }
+            knobs.shape = Some(shape);
             // The lamps' live colour and state: the table's rows again, and
             // a burst.
             let (generation, scales) = LAMPS_LIVE.lock().unwrap_or_else(|e| e.into_inner()).clone();

@@ -169,6 +169,10 @@ fn range(name: &str) -> Option<(f64, f64)> {
         ("sky.authored" | "sky.cloud" | "sky.repaint" | "atmo.albedo" | "fog.aerial", _) => (0.0, 1.0),
         ("atmo.rayleigh" | "atmo.mie", _) => (0.0, 8.0),
         ("atmo.scale", _) => (0.001, 2.0),
+        ("moon.strength", _) => (0.0, 0.1),
+        ("moon.colour", _) => (0.0, 2.0),
+        ("moon.offset", _) => (-180.0, 180.0),
+        ("night.floor", _) => (0.0, 0.2),
         (_, Some(f)) => match f {
             "coverage" | "detail" | "cloud_type" | "style" | "deck" | "ambient_bottom" | "edge" | "thin" | "powder"
             | "silver" | "cirrus" | "contrast" | "paint" | "side" | "paint_shape" | "paint_spread" | "paint_height"
@@ -213,7 +217,7 @@ fn range(name: &str) -> Option<(f64, f64)> {
 /// and `max` win) and its value now.
 pub fn control_of(name: &str, row: &Value, value: Option<f64>) -> Control {
     match name {
-        "gi.bounce" | "gi.bounce.view" | "gi.live" | "gi.exposure.auto" | "vol.on" | "vol.vr" | "clouds.full_res"
+        "gi.bounce" | "gi.bounce.view" | "gi.live" | "gi.exposure.auto" | "vol.on" | "vol.vr" | "clouds.full_res" | "moon.on"
         | "glow.lights" | "emitted.lights" | "flashlight.spot" => return Control::Switch,
         "gi.view" => return Control::Choice(GI_VIEWS),
         "lightmap.view" => return Control::Choice(LIGHTMAP_VIEWS),

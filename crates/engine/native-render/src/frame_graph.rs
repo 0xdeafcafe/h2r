@@ -688,6 +688,16 @@ impl<'a, 'g> Walk<'a, 'g> {
         };
         let rect = texel_viewport(rect, scene.size);
         let noted = crate::glamour::sun();
+        // Under Dynamic the layer follows the day (dynamic-live-gi.md, "Day
+        // and night"): its sun's strength by the light's weight (the
+        // moon's colour at night), its ambient and sky light by the sky's
+        // mean tint. The noted sun is the light that casts.
+        let followed = if self.options.lighting == crate::lighting::Lighting::Dynamic {
+            crate::sun_live::noted_light().zip(crate::atmosphere::noted_tint()).map(|(light, tint)| lit_clouds(look, &light, &tint))
+        } else {
+            None
+        };
+        let look = followed.as_ref().unwrap_or(look);
         use crate::clouds::{Sun, SunSource};
         let (to_sun, source) = match (crate::glamour::sky_sun(), noted) {
             (Some(d), _) => (Sun::Fixed(d), SunSource::Sky),
@@ -739,8 +749,10 @@ impl<'a, 'g> Walk<'a, 'g> {
     ) {
         let Some(scene) = self.target(TargetRef::SceneColour) else { return };
         let depth = self.target(TargetRef::SceneDepth);
+        // No glare from a sun that has set, nor from the moon.
+        let shining = crate::sun_live::noted_light().is_none_or(|l| l.moon.is_none() && l.weight > 0.0);
         let sun = slot
-            .zip(crate::glamour::sun())
+            .zip(crate::glamour::sun().filter(|_| shining))
             .and_then(|(slot, to_sun)| crate::glamour::sun_uv(&view(slot, scene.size).constants, to_sun));
         let lens = camera.and_then(|c| crate::glamour::Lens::of(&c, texel_viewport(guest_rect(&c)?, scene.size)));
         let scope = self.open(gfx::timing::StageKey::frame("glamour"));
@@ -1858,6 +1870,24 @@ pub(crate) fn capture(
     }
 }
 
+/// A cloud layer as the day lights it: its sun's strength times the
+/// light's weight (and the moon's colour while the moon casts), its ambient
+/// times the sky's mean tint and its sky light times that tint's
+/// luminance (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day
+/// and night").
+fn lit_clouds(look: &sky_clouds::SkyClouds, light: &crate::day_cycle::Light, tint: &crate::atmosphere::SkyTint) -> sky_clouds::SkyClouds {
+    let m = tint.mean();
+    let lum = 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2];
+    let colour = light.moon.unwrap_or([1.0; 3]);
+    sky_clouds::SkyClouds {
+        sun_strength: look.sun_strength * light.weight,
+        sun_tint: std::array::from_fn(|c| look.sun_tint[c] * colour[c]),
+        ambient: std::array::from_fn(|c| look.ambient[c] * m[c]),
+        sky_strength: look.sky_strength * lum,
+        ..*look
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1931,3 +1961,4 @@ mod tests {
         assert_eq!(cameras.fog_constants(2), None);
     }
 }
+

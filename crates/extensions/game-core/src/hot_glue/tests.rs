@@ -470,3 +470,31 @@ fn lightmap_scale_is_a_render_param_defaulting_to_one() {
     hub.set_param("lightmap.scale", None).unwrap();
     assert_eq!(native_render::options::lightmap_scale(), 1.0, "reset gives retail's page back");
 }
+
+/// The day cycle's params (dynamic-live-gi.md, "Day and night"): a time
+/// of day reaches the live sun, the moon's and the night's dials reach
+/// `day_cycle`, and a set back to the default puts the tag's sun back.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_day_cycle_params_reach_the_sun_and_the_night() {
+    use native_render::{day_cycle, sun_live};
+    let hub = hot_render::Hub::new();
+    declare_sun_params(&hub);
+    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
+    assert!(default("sun.time").is_nan());
+    assert_eq!([default("sun.time.speed"), default("moon.on"), default("night.floor")], [0.0, 1.0, 0.03]);
+    hub.set_param("sun.time", Some(18.5)).unwrap();
+    assert_eq!(sun_live::snapshot().time, Some(18.5));
+    hub.set_param("sun.time", None).unwrap();
+    assert_eq!(sun_live::snapshot().time, None);
+    hub.set_param("moon.strength", Some(0.02)).unwrap();
+    hub.set_param("night.floor", Some(0.05)).unwrap();
+    hub.set_param("moon.colour", Some(0.0)).unwrap();
+    let n = day_cycle::night();
+    assert_eq!((n.strength, n.floor, n.colour), (Some(0.02), 0.05, [1.0; 3]));
+    hub.set_param("moon.strength", None).unwrap();
+    hub.set_param("night.floor", None).unwrap();
+    hub.set_param("moon.colour", None).unwrap();
+    assert_eq!(day_cycle::night().strength, None);
+    sun_live::retire();
+}

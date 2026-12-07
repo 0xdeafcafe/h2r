@@ -357,6 +357,11 @@ fn world_sun_keeps_the_values_and_leaves_them_for_the_game() {
     assert_eq!(v["shown"], true);
     assert_eq!((v["yaw"].as_f64(), v["pitch"].as_f64(), v["scale"].as_f64()), (Some(45.0), Some(30.0), Some(1.5)));
 
+    // A time of day goes to the game as clock hours; an angle stops it.
+    let v = call(&mut api, &mut app, m::WORLD_SUN, json!({"time": 0.75}));
+    assert_eq!((v["hours"].as_f64(), v["by_time"].as_bool()), (Some(18.0), Some(true)));
+    assert_eq!(code_of(api.call(&mut app, m::WORLD_SUN, json!({"time": 2.0}))), code::INVALID_PARAMS);
+
     // A sweep says how long a day takes and a yaw stops it.
     let v = call(&mut api, &mut app, m::WORLD_SUN, json!({"sweep": 30}));
     assert_eq!((v["sweeping"].as_bool(), v["seconds"].as_f64()), (Some(true), Some(30.0)));

@@ -174,6 +174,11 @@ pub enum Kind {
     /// to the maps it names (docs/engine/native-render/lighting/dynamic-live-gi.md,
     /// "Sky light"). Changes no map; the game reads the doc.
     SkyLight,
+    /// A map's world (a planet, a Halo ring or a fixed sky): a `sky-world`
+    /// YAML, scoped to the maps it names, which the day cycle moves the sun
+    /// by (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and
+    /// night"). Changes no map; the game reads the doc.
+    SkyWorld,
     /// A game's sandbox table: a `sandbox` YAML of roles and the full tag
     /// paths that fill them (docs/games/h1/asset-store.md, "The sandbox
     /// table"). Changes no map; the level build reads the set's tables.
@@ -209,7 +214,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta | Sandbox => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds | SkyLight | Card | Lightmap => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds | SkyLight | SkyWorld | Card | Lightmap => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }
