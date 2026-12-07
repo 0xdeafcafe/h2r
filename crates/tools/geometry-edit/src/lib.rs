@@ -56,3 +56,5 @@ pub use session::{
     RAW_ALIGN, RawAppend, RawWrite, RegionWrite, WriteClass, lod_ratio,
 };
 pub use target::{Target, TargetInfo, TargetKind, list, list_model};
+/// Level geometry with its collision in step (docs/apps/studio/bsp-editing.md).
+pub use session::bsp_step::{CollisionState, INSTANCE_REFUSAL, changes_surface, lightmap_stale};

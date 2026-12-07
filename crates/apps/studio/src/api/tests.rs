@@ -49,6 +49,7 @@ mod tag_form_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
 mod areas_tests;
+mod bsp_mesh_tests;
 mod interact_tests;
 mod forge_tests;
 mod mods_tests;
@@ -377,6 +378,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::create_dir_all(t.path("out")).unwrap();
             std::fs::write(t.path("out/clip.wav"), import_tests::tone(1, 22_050, 640)).unwrap();
         }
+        // The textured map with a level, its floor picked (moved, for undo
+        // and save).
+        n if n.starts_with("bsp.mesh.") => bsp_mesh_tests::setup(api, app, t, n),
         m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE => {
             // A package `mine`, the invented ramp, and the document open on it.
             pixels_tests::setup(api, app, t, name);

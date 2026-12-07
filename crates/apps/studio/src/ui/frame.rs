@@ -363,7 +363,7 @@ fn place_facts(reach: &str, origin: &str) -> Vec<String> {
 }
 
 /// The level's lenses at Here.
-const LEVEL_LENSES: [&str; 6] = ["Overview", "Playtest", "Light", "Cinematics", "Scripts", "Live"];
+pub(super) const LEVEL_LENSES: [&str; 6] = ["Overview", "Playtest", "Light", "Cinematics", "Scripts", "Live"];
 
 /// A chip pairs a coloured type glyph with a neutral name. Space peeks at its destination.
 pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {

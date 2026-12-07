@@ -167,6 +167,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::geometry::Geometry));
     // The BSP area picker: area.list, area.select, area.mode, area.hover.
     api.register(Box::new(super::areas::Areas));
+    api.register(Box::new(super::bsp_mesh::BspMesh));
     // The clipboard, the drops and the shortcut table (app::interact,
     // app::shortcuts).
     api.register(Box::new(super::interact::Interact));

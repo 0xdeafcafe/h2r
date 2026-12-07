@@ -332,6 +332,19 @@ the window and the API stay one path.
   geometry mode it opens the area); `area.mode {mode?}` reads or sets
   `objects` or `geometry`; `area.hover {origin, dir}` is the hover a ray
   makes. docs/tools/mesh-edit/modeling.md, "Picking an area".
+- **BSP geometry.** `api/bsp_mesh.rs`: the BSP tab's edit mode on the
+  level's own geometry. `bsp.mesh.pick {origin, dir, mode?, extend?}` is a
+  click in the World (it opens the cluster it meets); `bsp.mesh.select`
+  takes `mode?` and one of `ids` (with `op`), `all`, `none`, `invert`,
+  `coplanar` (`angle?`, `distance?`) or `box {lo, hi}`; `bsp.mesh.op` runs
+  `move {translate}`, `extrude {distance | offset}`, `delete {what?}`,
+  `merge {at?}`, `dissolve`, `flip` or a list of `ops`, one undo step with
+  the level collision rebuilt (REFUSED with the reason when it cannot
+  be); `bsp.mesh.undo {redo?}`; `bsp.mesh.save {package?}` writes a
+  `map-patch` item. Each answers `bsp.mesh.state`: the area, mode,
+  counts, `collision` (`file`, `in_step`, `pending`, `stale`),
+  `lightmap_stale`, `needs_rebake` and `save_refusal`.
+  docs/apps/studio/bsp-editing.md.
 - **Textures (studio-modeling slices 5 and 6).** `api/bitmaps.rs`:
   `bitmap.list {name?}` gives the map's bitmap tags and their images;
   `bitmap.read` one bitmap's images (size, format, mips, write class)
