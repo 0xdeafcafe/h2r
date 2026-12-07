@@ -1739,10 +1739,12 @@ pub struct Clouds {
     resolve: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
-    /// One band of the cloud shadow map ([`crate::cloud_shadow`]) and its
-    /// block's layout.
+    /// One band of the cloud shadow map ([`crate::cloud_shadow`]).
     shadow: wgpu::RenderPipeline,
-    shadow_layout: wgpu::BindGroupLayout,
+    /// The band's [`crate::cloud_shadow::DrawBlock`], written in place
+    /// ahead of the passes ([`Self::apply`]), and its group: kept.
+    shadow_block: wgpu::Buffer,
+    shadow_group: wgpu::BindGroup,
     tile: wgpu::Sampler,
     edge: wgpu::Sampler,
     sized: Option<Sized>,
@@ -1983,6 +1985,18 @@ impl Clouds {
             )],
         });
         let shadow_pipe_layout = layout("Clouds shadow", &[Some(&inputs), Some(&shadow_layout)]);
+        // The band's block, written in place ahead of its pass.
+        let shadow_block = gfx::churn::create_buffer(device, &wgpu::BufferDescriptor {
+            label: Some("Clouds shadow block"),
+            size: std::mem::size_of::<crate::cloud_shadow::DrawBlock>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let shadow_group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
+            label: Some("Clouds shadow"),
+            layout: &shadow_layout,
+            entries: &[wgpu::BindGroupEntry { binding: 4, resource: shadow_block.as_entire_binding() }],
+        });
         let plain = |format| Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL });
         // Over the scene: scene * transmittance + scattered light; the
         // scene's alpha is kept.
@@ -2022,7 +2036,8 @@ impl Clouds {
                 &[Some(wgpu::ColorTargetState { format: COLOUR_FORMAT, blend: Some(over), write_mask: wgpu::ColorWrites::ALL })],
             ),
             shadow: pipe("Clouds shadow", &shadow_pipe_layout, "fs_cloud_shadow", &[plain(crate::cloud_shadow::FORMAT)]),
-            shadow_layout,
+            shadow_block,
+            shadow_group,
             tile: sampler("Clouds tile", wgpu::AddressMode::Repeat),
             edge: sampler("Clouds edge", wgpu::AddressMode::ClampToEdge),
             noise,
@@ -2222,6 +2237,13 @@ impl Clouds {
         // "Haze and shafts").
         params.blend[3] = if crate::volumes::drawn(view) { 1.0 } else { 0.0 };
         uploads.write(&self.params, 0, bytemuck::bytes_of(&params));
+        // Under Dynamic, the band of the cloud shadow map this frame draws
+        // (after the composite): its block goes into the kept one ahead of
+        // the passes.
+        let band = crate::cloud_shadow::due([params.sun[0], params.sun[1], params.sun[2]], params.layer[0]);
+        if let Some((_, draw)) = &band {
+            uploads.write(&self.shadow_block, 0, bytemuck::bytes_of(draw));
+        }
         let encoder = &mut *uploads.encoder;
         let [shape, detail, weather] = &self.noise_views;
         // The sky cube once drawn, else no sky.
@@ -2367,20 +2389,8 @@ impl Clouds {
         // shafts"): read next frame by the arm's sun, the surfels and the
         // froxels.
         crate::cloud_shadow::note_cover(look.coverage * if look.opacity > 0.0 { look.opacity } else { 1.0 });
-        let to_sun = [params.sun[0], params.sun[1], params.sun[2]];
-        if let Some((rows, draw)) = crate::cloud_shadow::due(to_sun, params.layer[0]) {
+        if let Some((rows, _)) = band {
             let map = crate::cloud_shadow::registered(device);
-            // One band a frame, under Dynamic: small, and counted by the churn probes.
-            let block = gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
-                label: Some("Clouds shadow block"),
-                contents: bytemuck::bytes_of(&draw),
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-            let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
-                label: Some("Clouds shadow"),
-                layout: &self.shadow_layout,
-                entries: &[wgpu::BindGroupEntry { binding: 4, resource: block.as_entire_binding() }],
-            });
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clouds shadow"),
                 color_attachments: &[attach(&map.view, wgpu::LoadOp::Load)],
@@ -2391,7 +2401,7 @@ impl Clouds {
             });
             pass.set_pipeline(&self.shadow);
             pass.set_bind_group(0, &inputs, &[]);
-            pass.set_bind_group(1, &group, &[]);
+            pass.set_bind_group(1, &self.shadow_group, &[]);
             pass.set_scissor_rect(0, rows.start, crate::cloud_shadow::EDGE, rows.end - rows.start);
             pass.draw(0..3, 0..1);
             passes += 1;

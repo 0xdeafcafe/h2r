@@ -273,3 +273,36 @@ fn depth_bits_into_a_smaller_output_take_the_top_left_region() {
         .collect();
     assert_eq!(got, want);
 }
+
+/// A map frozen every frame from the same depth and region (a light's
+/// shadow, `light shadow freeze`) reuses its words buffer, params and
+/// group: no buffer or group after the first, the same bits each time,
+/// and at most `KEPT` conversions held.
+#[test]
+fn depth_bits_frozen_again_keep_their_buffers() {
+    let Some(ctx) = ctx() else { return };
+    let rows = 4;
+    let depths: Vec<f32> = (0..W * rows).map(|z| z as f32 / (W * rows) as f32).collect();
+    let t = depth_texture(&ctx, &depths, 0x5a);
+    let bits = DepthBits::on_device(&ctx.device);
+    let freeze = |size: (u32, u32)| {
+        let out = DepthBits::output(&ctx.device, size);
+        let mut enc = ctx.device.create_command_encoder(&Default::default());
+        let before = gfx::churn::snapshot();
+        bits.convert_region(&ctx.device, &ctx.queue, &mut enc, &t, &out);
+        let made = (gfx::churn::snapshot() - before).buffers_created;
+        ctx.queue.submit([enc.finish()]);
+        (gfx::readback::read_texture(&ctx, &out, wgpu::TextureAspect::All, 4, size), made)
+    };
+    let (first, made) = freeze((W / 4, rows));
+    assert_eq!(made, 2, "the words and the params, once");
+    for _ in 0..3 {
+        assert_eq!(freeze((W / 4, rows)), (first.clone(), 0));
+    }
+    assert_eq!(bits.kept(), 1);
+    for h in 1..=gfx::depth_bits::KEPT as u32 + 2 {
+        freeze((16, h.min(rows)));
+        freeze((8 * h, 1));
+    }
+    assert_eq!(bits.kept(), gfx::depth_bits::KEPT);
+}

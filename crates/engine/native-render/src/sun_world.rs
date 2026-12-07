@@ -583,6 +583,12 @@ struct FaceSlot {
     rows: [[f32; 4]; 4],
 }
 
+/// Whether a slot's rows are `rows`, bit for bit: rows holding a NaN
+/// match themselves, so they do not make a slot every frame.
+fn same_rows(held: &[[f32; 4]; 4], rows: &[[f32; 4]; 4]) -> bool {
+    bytemuck::bytes_of(held) == bytemuck::bytes_of(rows)
+}
+
 /// What a face layer was last drawn with: the layer, its rows, the
 /// world (its vertices, its ranges and the edits made to it so far) and
 /// the revisions of the casters that met it ([`SunMesh::revision`]). The
@@ -844,7 +850,7 @@ impl SunDepth {
         }
         for (i, r) in rows.iter().enumerate() {
             match faces.slots.get_mut(i) {
-                Some(slot) if slot.rows == *r => {}
+                Some(slot) if same_rows(&slot.rows, r) => {}
                 Some(slot) => {
                     writes.push((slot.buffer.clone(), 0, bytemuck::bytes_of(r).to_vec()));
                     slot.rows = *r;
@@ -883,7 +889,7 @@ impl SunDepth {
         let mut records = Vec::with_capacity(faces.len());
         let mut drawn = 0;
         for (i, (view, rows)) in faces.iter().enumerate() {
-            if held.slots.get(i).is_none_or(|s| s.rows != *rows) {
+            if held.slots.get(i).is_none_or(|s| !same_rows(&s.rows, rows)) {
                 let slot = self.face_slot(device, rows);
                 if i < held.slots.len() {
                     held.slots[i] = slot;
@@ -1221,6 +1227,22 @@ mod tests {
         assert!(!sphere_meets(&rows, ([0.0, 0.0, 3.0], 1.0)), "past the far plane");
         assert!(sphere_meets(&[[0.0; 4]; 4], ([1e6, 0.0, 0.0], 1.0)), "degenerate rows rule nothing out");
         assert!(sphere_meets(&rows, ([f32::NAN, 0.0, 0.0], 1.0)), "a centre that is not a number is drawn");
+    }
+
+    /// A face slot matches its rows bit for bit: rows with a NaN match
+    /// themselves (no new slot each frame) and a lost slot's NaN rows
+    /// match no real ones (written again).
+    #[test]
+    fn face_rows_match_bit_for_bit() {
+        let rows = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+        let mut odd = rows;
+        odd[2][3] = f32::NAN;
+        assert!(same_rows(&rows, &rows));
+        assert!(same_rows(&odd, &odd), "NaN rows are the same rows");
+        assert!(!same_rows(&[[f32::NAN; 4]; 4], &rows));
+        let mut moved = rows;
+        moved[0][3] = f32::from_bits(moved[0][3].to_bits() + 1);
+        assert!(!same_rows(&rows, &moved));
     }
 
     #[test]
