@@ -1317,14 +1317,21 @@ impl ApplicationHandler for Runner {
             // refused with the reason (`app::interact`, `drop.apply`).
             WindowEvent::DroppedFile(path) => {
                 studio::ui::interact::files_hover(false);
-                let package = match self.app.frame.chain.current().map(|l| &l.address) {
-                    Some(studio::app::graph::Address::Other { kind, rest }) if kind == "pkg" => Some(rest.clone()),
-                    _ => None,
-                };
-                self.app.dispatch(Action::Drop {
-                    payload: studio::app::interact::Payload::Files(vec![path]),
-                    target: studio::app::interact::Target::Window { package },
-                });
+                // A PNG dropped while the Bitmaps canvas is on show
+                // replaces its image, or the selection
+                // (`Textures::png_drop`, docs/apps/studio/texture-editor.md).
+                if let Some(import) = self.app.textures.png_drop(&path) {
+                    self.app.dispatch(Action::Bitmap(import));
+                } else {
+                    let package = match self.app.frame.chain.current().map(|l| &l.address) {
+                        Some(studio::app::graph::Address::Other { kind, rest }) if kind == "pkg" => Some(rest.clone()),
+                        _ => None,
+                    };
+                    self.app.dispatch(Action::Drop {
+                        payload: studio::app::interact::Payload::Files(vec![path]),
+                        target: studio::app::interact::Target::Window { package },
+                    });
+                }
             }
             WindowEvent::RedrawRequested => {
                 if let Err(e) = win.redraw(&mut self.app, &mut self.api) {

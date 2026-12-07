@@ -448,6 +448,9 @@ impl Studio {
         use crate::perf::span;
         states::begin(self.fonts);
         app.tool_options.shown = None;
+        // The Bitmaps canvas drawn in the frame before is the one a PNG
+        // dropped now goes into (`Textures::png_drop`).
+        app.textures.canvas_frame();
         // What the frame before held back behind its notice.
         self.run_held(app);
         app.poll_new_map();

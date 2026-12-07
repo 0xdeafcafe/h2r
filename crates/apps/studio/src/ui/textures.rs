@@ -1,23 +1,29 @@
-//! The Textures tool's windows (docs/tools/mesh-edit/modeling.md, "The tools in the
-//! window"): the map's bitmaps on the left, the 2D canvas in the centre
-//! (zoom, the scrollbars and a drag with the middle button to pan, face
-//! and slice pickers, the tools) and the tool's settings, the image's
-//! format, the adjustments (invert, levels, hue, channel copy and the
-//! turns) and PNG in and out in the inspector. State lives in
+//! The Bitmaps tab's texture editor (docs/apps/studio/texture-editor.md;
+//! the tools in docs/tools/mesh-edit/modeling.md, "Texture editing"): the
+//! map's bitmaps on the left, the canvas in the centre (zoom, pan, the
+//! pixel grid, a channel view, a mip, the 3 x 3 tiled preview, the tools)
+//! and the tool's settings, the recent colours, the adjustments with their
+//! live preview, the image's size and format with its save cost, PNG in and
+//! out and the save into a package in the inspector. State lives in
 //! [`crate::app::textures::Textures`] and [`bitmap_edit::Bitmap`];
 //! everything goes back as [`Action`]s, the same commands the `bitmap.*`
 //! methods run.
 //!
 //! The canvas shows the layer's pixels through a texture that is updated
 //! from the bitmap's dirty rectangles (`Bitmap::take_view_dirty`), so a
-//! stroke shows as it is made and an undo shows the tiles it swapped. Undo
-//! and Redo take the bitmap's document (`Action::UndoDoc`), its paint and
-//! shape steps beside the bitmap's own writes.
+//! stroke shows as it is made and an undo shows the tiles it swapped. A
+//! mip, or an adjustment being previewed (`Bitmap::preview`), is made whole
+//! again when the pixels or the preview change. Undo and Redo take the
+//! bitmap's document (`Action::UndoDoc`), its paint and shape steps beside
+//! the bitmap's own writes.
 
 use crate::ui::controls;
 use std::path::PathBuf;
 
-use bitmap_edit::{Adjust, BitmapOp, Channel, LayerId, Rect, Turn};
+use bitmap_edit::{
+    Adjust, BitmapOp, Canvas, Channel, Channels, LayerId, Rect, Turn, View, mip_levels, seams,
+    tiled_pixel, wrap,
+};
 use dear_imgui_rs::{Key, MouseButton, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
@@ -32,19 +38,73 @@ use crate::ui::states;
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::Gpu;
 
-struct Texture {
-    texture: wgpu::Texture,
-    id: ExternalTextureId,
+/// What the canvas texture holds: a texture is made again when this
+/// changes. `rev` is the bitmap's revision when the texture is made whole
+/// each time (a mip, a preview); for the layer itself it is `None`, and
+/// the dirty rectangles keep it current.
+#[derive(Clone, PartialEq)]
+struct Shown {
     tag: TagId,
     layer: LayerId,
     size: (u32, u32),
     generation: u64,
+    view: View,
+    mip: u32,
+    preview: Option<BitmapOp>,
+    rev: Option<u64>,
+}
+
+struct Texture {
+    texture: wgpu::Texture,
+    id: ExternalTextureId,
+    shown: Shown,
 }
 
 /// A drag with the selection tool: where it began, in image pixels.
 #[derive(Clone, Copy)]
 struct Marquee {
     from: [f32; 2],
+}
+
+/// A drag of the selection's pixels: where it began, and whether it copies
+/// (Alt held).
+#[derive(Clone, Copy)]
+struct SelDrag {
+    from: [f32; 2],
+    copy: bool,
+}
+
+/// The adjustments the Adjust section offers with a live preview.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AdjustKind {
+    Levels,
+    Hsv,
+    BrightnessContrast,
+    Tint,
+    Blur,
+    Sharpen,
+}
+
+impl AdjustKind {
+    const ALL: [AdjustKind; 6] = [
+        AdjustKind::Levels,
+        AdjustKind::Hsv,
+        AdjustKind::BrightnessContrast,
+        AdjustKind::Tint,
+        AdjustKind::Blur,
+        AdjustKind::Sharpen,
+    ];
+
+    fn label(self) -> &'static str {
+        match self {
+            AdjustKind::Levels => "Levels",
+            AdjustKind::Hsv => "Hue and saturation",
+            AdjustKind::BrightnessContrast => "Brightness and contrast",
+            AdjustKind::Tint => "Tint",
+            AdjustKind::Blur => "Blur",
+            AdjustKind::Sharpen => "Sharpen",
+        }
+    }
 }
 
 /// The tool's UI-only state.
@@ -59,8 +119,25 @@ pub struct TexturesUi {
     /// A drag with the middle button, which pans the canvas.
     panning: bool,
     marquee: Option<Marquee>,
+    sel_drag: Option<SelDrag>,
+    /// In the tiled preview, the offset of the tile a press began in: the
+    /// drag's points are taken from that tile.
+    tile_off: [f32; 2],
+    adjust: AdjustKind,
     levels: [f32; 3],
     hsv: [f32; 3],
+    /// Brightness, contrast.
+    bc: [f32; 2],
+    tint: [f32; 3],
+    tint_amount: f32,
+    radius: i32,
+    sharpen: f32,
+    wrap_edges: bool,
+    /// The adjustment is shown on the canvas as the sliders move.
+    live: bool,
+    /// What the last preview sent was, so a frame with no change sends
+    /// none.
+    previewed: Option<(TagId, BitmapOp)>,
     /// The channel **Copy channel** reads.
     copy_from: Channel,
     /// The Resize fields and the image they were filled from.
@@ -90,13 +167,66 @@ impl Default for TexturesUi {
             last_layer: None,
             panning: false,
             marquee: None,
+            sel_drag: None,
+            tile_off: [0.0; 2],
+            adjust: AdjustKind::Levels,
             levels: [0.0, 1.0, 1.0],
             hsv: [0.0, 1.0, 1.0],
+            bc: [0.0, 0.0],
+            tint: [1.0, 0.85, 0.6],
+            tint_amount: 0.5,
+            radius: 1,
+            sharpen: 1.0,
+            wrap_edges: true,
+            live: true,
+            previewed: None,
             copy_from: Channel::R,
             resize: None,
             seq_edit: None,
             sprite_edit: None,
         }
+    }
+}
+
+impl TexturesUi {
+    /// The Adjust section's adjustment as its fields are now.
+    fn adjustment(&self) -> Adjust {
+        let wrap = self.wrap_edges;
+        let radius = self.radius.clamp(1, bitmap_edit::MAX_RADIUS as i32) as u32;
+        match self.adjust {
+            AdjustKind::Levels => Adjust::Levels {
+                black: self.levels[0],
+                white: self.levels[1],
+                gamma: self.levels[2],
+            },
+            AdjustKind::Hsv => Adjust::Hsv {
+                hue: self.hsv[0],
+                saturation: self.hsv[1],
+                value: self.hsv[2],
+            },
+            AdjustKind::BrightnessContrast => Adjust::BrightnessContrast {
+                brightness: self.bc[0],
+                contrast: self.bc[1],
+            },
+            AdjustKind::Tint => Adjust::Tint {
+                color: self.tint.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8),
+                amount: self.tint_amount,
+            },
+            AdjustKind::Blur => Adjust::Blur { radius, wrap },
+            AdjustKind::Sharpen => Adjust::Sharpen {
+                amount: self.sharpen,
+                radius,
+                wrap,
+            },
+        }
+    }
+
+    /// Puts the Adjust section's fields back to doing nothing.
+    fn reset_adjust(&mut self) {
+        self.levels = [0.0, 1.0, 1.0];
+        self.hsv = [0.0, 1.0, 1.0];
+        self.bc = [0.0, 0.0];
+        self.previewed = None;
     }
 }
 
@@ -125,6 +255,15 @@ const TURNS: [(&str, Turn); 5] = [
     ("Turn 90 left", Turn::ThreeQuarters),
 ];
 
+/// Screen points a pixel needs before the grid is drawn.
+const GRID_FROM: f32 = 8.0;
+/// The checker's square, in screen points.
+const CHECKER: f32 = 8.0;
+const CHECKER_DARK: [f32; 4] = [0.16, 0.16, 0.16, 1.0];
+const CHECKER_LIGHT: [f32; 4] = [0.24, 0.24, 0.24, 1.0];
+const GRID_LINE: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
+const TILE_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];
+
 fn channel_label(c: Channel) -> &'static str {
     match c {
         Channel::R => "Red",
@@ -151,6 +290,15 @@ fn to_f32(c: [u8; 4]) -> [f32; 4] {
 
 fn to_u8(c: [f32; 4]) -> [u8; 4] {
     c.map(|v| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8)
+}
+
+/// A byte count as KiB or MiB.
+fn bytes_text(n: u64) -> String {
+    if n >= 1 << 20 {
+        format!("{:.1} MiB", n as f64 / f64::from(1u32 << 20))
+    } else {
+        format!("{:.1} KiB", n as f64 / 1024.0)
+    }
 }
 
 /// The map's bitmaps; a `*` marks one with edits.
@@ -292,7 +440,7 @@ pub fn canvas(
             }));
         }
     }
-    // The tools (B, E, S, G, I), the zoom and the undo.
+    // The tools (B, E, S, G, I, M), the zoom.
     for t in PaintTool::ALL {
         if ui.radio_button_bool(
             format!("{}##tex-tool-{t:?}", t.label()),
@@ -303,7 +451,7 @@ pub fn canvas(
         ui.same_line();
     }
     ui.set_next_item_width(110.0);
-    ui.slider_f32("Zoom##tex-zoom", &mut app.textures.zoom, 0.25, 32.0);
+    ui.slider_f32("Zoom##tex-zoom", &mut app.textures.zoom, 0.25, 64.0);
     if let Some(why) = &h.error {
         states::failed(ui, "This bitmap could not be read", why);
     }
@@ -314,49 +462,83 @@ pub fn canvas(
         ui.text_disabled("This image has no pixels to show.");
         return;
     };
+    view_row(ui, app, w, hgt);
+    app.textures.canvas_drawing = Some((tag, layer));
     let Some(texture) = upload(st, gpu, app, tag, layer) else {
         ui.text_disabled("The canvas could not create its texture.");
         return;
     };
     let zoom = app.textures.zoom.clamp(0.25, 64.0);
-    let origin = ui.cursor_screen_pos();
-    ui.image(texture, [w as f32 * zoom, hgt as f32 * zoom]);
-    let hovered = ui.is_item_hovered();
+    let tiled = app.textures.tiled;
+    let mip = app.textures.mip;
+    let (dw, dh) = (w as f32 * zoom, hgt as f32 * zoom);
+    let start = ui.cursor_screen_pos();
+    let tiles = if tiled { 3.0 } else { 1.0 };
+    let span = [dw * tiles, dh * tiles];
+    // The centre tile is the layer; the pointer reads against it.
+    let origin = if tiled {
+        [start[0] + dw, start[1] + dh]
+    } else {
+        start
+    };
+    let dl = ui.get_window_draw_list();
+    let (vis_min, vis_max) = {
+        let (wp, ws) = (ui.window_pos(), ui.window_size());
+        (
+            [wp[0].max(start[0]), wp[1].max(start[1])],
+            [
+                (wp[0] + ws[0]).min(start[0] + span[0]),
+                (wp[1] + ws[1]).min(start[1] + span[1]),
+            ],
+        )
+    };
+    if app.textures.view == View::Checker {
+        checker(&dl, vis_min, vis_max);
+    }
+    for ty in 0..tiles as u32 {
+        for tx in 0..tiles as u32 {
+            let p = [start[0] + tx as f32 * dw, start[1] + ty as f32 * dh];
+            dl.add_image(texture, p, [p[0] + dw, p[1] + dh], [0.0, 0.0], [1.0, 1.0], theme::IMAGE);
+        }
+    }
+    ui.dummy(span);
     let io = ui.io();
     let m = io.mouse_pos();
-    let px = [(m[0] - origin[0]) / zoom, (m[1] - origin[1]) / zoom];
-    let inside = px[0] >= 0.0 && px[1] >= 0.0 && px[0] < w as f32 && px[1] < hgt as f32;
-    let editable = h.locked.is_none() && h.error.is_none();
-
-    // Keys: B brush, E eraser, S clone, G fill, I eyedropper, X swap, [ and ] size.
-    if (hovered || ui.is_window_focused()) && !io.want_text_input() {
-        let t = &mut app.textures;
-        for (key, tool) in [
-            (Key::B, PaintTool::Brush),
-            (Key::E, PaintTool::Eraser),
-            (Key::S, PaintTool::Clone),
-            (Key::G, PaintTool::Fill),
-            (Key::I, PaintTool::Eyedropper),
-        ] {
-            if ui.is_key_pressed(key) {
-                t.tool = tool;
-            }
-        }
-        if ui.is_key_pressed(Key::X) {
-            std::mem::swap(&mut t.fg, &mut t.bg);
-        }
-        if ui.is_key_pressed(Key::LeftBracket) {
-            t.brush.size = (t.brush.size * 0.8).max(1.0);
-        }
-        if ui.is_key_pressed(Key::RightBracket) {
-            t.brush.size = (t.brush.size * 1.25).min(512.0);
-        }
+    let hovered = ui.is_window_hovered()
+        && m[0] >= start[0]
+        && m[1] >= start[1]
+        && m[0] < start[0] + span[0]
+        && m[1] < start[1] + span[1];
+    // The pointer in the layer's pixels (off the layer over a neighbour
+    // tile) and that point wrapped onto the layer.
+    let raw = [(m[0] - origin[0]) / zoom, (m[1] - origin[1]) / zoom];
+    let wrapped = [
+        wrap(raw[0].floor() as i64, w) as f32 + raw[0].rem_euclid(1.0),
+        wrap(raw[1].floor() as i64, hgt) as f32 + raw[1].rem_euclid(1.0),
+    ];
+    let pressed = hovered && ui.is_mouse_clicked(MouseButton::Left);
+    if pressed {
+        st.tile_off = if tiled {
+            [
+                (raw[0] / w as f32).floor() * w as f32,
+                (raw[1] / hgt as f32).floor() * hgt as f32,
+            ]
+        } else {
+            [0.0; 2]
+        };
     }
+    // During a drag, the point in the tile it began in.
+    let px = [raw[0] - st.tile_off[0], raw[1] - st.tile_off[1]];
+    let inside = px[0] >= 0.0 && px[1] >= 0.0 && px[0] < w as f32 && px[1] < hgt as f32;
+    let editable = h.locked.is_none() && h.error.is_none() && mip == 0;
+
+    keys(ui, app, st, tag, layer, hovered, editable, actions);
     if hovered && (io.key_ctrl() || io.key_super()) && io.mouse_wheel() != 0.0 {
         let f = if io.mouse_wheel() > 0.0 { 1.25 } else { 0.8 };
-        app.textures.zoom = (app.textures.zoom * f).clamp(0.25, 32.0);
+        app.textures.zoom = (app.textures.zoom * f).clamp(0.25, 64.0);
     }
-    // A drag with the middle button pans the canvas; the scrollbars follow.
+    // A drag with the middle button (or Space held) pans the canvas; the
+    // scrollbars follow.
     if ui.is_window_hovered() && ui.is_mouse_clicked(MouseButton::Middle) {
         st.panning = true;
     }
@@ -376,7 +558,7 @@ pub fn canvas(
         st.last_layer = Some((tag, layer));
         st.last = [f32::NAN; 2];
     }
-    if hovered && ui.is_mouse_clicked(MouseButton::Left) && inside {
+    if pressed && inside {
         // The click's pixel centre: where a clone source is set.
         let click = [px[0].floor().max(0.0) + 0.5, px[1].floor().max(0.0) + 0.5];
         // Shift+click: a straight stroke from the last point to the click.
@@ -451,9 +633,20 @@ pub fn canvas(
                     .map(|l| l.canvas.pixel(px[0] as u32, px[1] as u32));
                 if let Some(c) = c {
                     app.textures.fg = c;
+                    app.textures.remember(c);
                 }
             }
-            PaintTool::Select => st.marquee = Some(Marquee { from: px }),
+            // A press inside the selection drags its pixels (Alt copies);
+            // elsewhere it starts a new rectangle.
+            PaintTool::Select => match app.textures.selection {
+                Some(r) if editable && r.contains(px[0] as u32, px[1] as u32) => {
+                    st.sel_drag = Some(SelDrag {
+                        from: px,
+                        copy: io.key_alt(),
+                    });
+                }
+                _ => st.marquee = Some(Marquee { from: px }),
+            },
             _ => {}
         }
     }
@@ -471,9 +664,15 @@ pub fn canvas(
             st.painting = false;
         }
     }
-    let dl = ui.get_window_draw_list();
     let at = |p: [f32; 2]| [origin[0] + p[0] * zoom, origin[1] + p[1] * zoom];
     let clamp = |p: [f32; 2]| [p[0].clamp(0.0, w as f32), p[1].clamp(0.0, hgt as f32)];
+    grid(&dl, app, start, span, zoom, (vis_min, vis_max));
+    if tiled {
+        // The centre tile's edges: the seams.
+        dl.add_rect(origin, [origin[0] + dw, origin[1] + dh], TILE_EDGE)
+            .thickness(1.0)
+            .build();
+    }
     if let Some(mq) = st.marquee {
         let (a, b) = (clamp(mq.from), clamp(px));
         dl.add_rect(at(a), at(b), theme::WIDGET_FOCUS)
@@ -485,6 +684,36 @@ pub fn canvas(
             let (x1, y1) = (a[0].max(b[0]).ceil() as u32, a[1].max(b[1]).ceil() as u32);
             app.textures.selection =
                 (x1 > x0 && y1 > y0).then(|| Rect::new(x0, y0, x1 - x0, y1 - y0));
+        }
+    } else if let (Some(drag), Some(r)) = (st.sel_drag, app.textures.selection) {
+        // The selection's pixels follow the pointer in whole pixels; the
+        // move is one step when the button is let go.
+        let by = [
+            (px[0] - drag.from[0]).round() as i32,
+            (px[1] - drag.from[1]).round() as i32,
+        ];
+        let moved = [r.x as f32 + by[0] as f32, r.y as f32 + by[1] as f32];
+        dl.add_rect(
+            at(moved),
+            at([moved[0] + r.w as f32, moved[1] + r.h as f32]),
+            theme::WIDGET_FOCUS,
+        )
+        .thickness(1.0)
+        .build();
+        if !ui.is_mouse_down(MouseButton::Left) {
+            st.sel_drag = None;
+            if by != [0, 0] {
+                actions.push(Action::Bitmap(BitmapAction::Apply {
+                    tag,
+                    op: BitmapOp::Move {
+                        layer,
+                        rect: r,
+                        by,
+                        copy: drag.copy,
+                        fill: [0; 4],
+                    },
+                }));
+            }
         }
     } else if let Some(r) = app.textures.selection {
         dl.add_rect(
@@ -499,7 +728,7 @@ pub fn canvas(
     if let Some((l, s)) = app.textures.clone_source
         && l == layer
     {
-        let c = at([s[0] * zoom, s[1] * zoom]);
+        let c = at(s);
         for (a, b) in [
             ([c[0] - 6.0, c[1]], [c[0] + 6.0, c[1]]),
             ([c[0], c[1] - 6.0], [c[0], c[1] + 6.0]),
@@ -540,19 +769,215 @@ pub fn canvas(
             .thickness(1.0)
             .build();
     }
-    if hovered && inside {
+    if hovered {
+        // Over a neighbour tile the readout is the layer's pixel there.
         let c = app
             .textures
             .open
             .get(&tag)
             .and_then(|o| o.bitmap.layer(layer))
-            .map(|l| l.canvas.pixel(px[0] as u32, px[1] as u32));
+            .map(|l| tiled_pixel(&l.canvas, wrapped[0] as i64, wrapped[1] as i64));
         if let Some(c) = c {
             ui.tooltip_text(format!(
                 "({}, {})  {} {} {} {}",
-                px[0] as u32, px[1] as u32, c[0], c[1], c[2], c[3]
+                wrapped[0] as u32, wrapped[1] as u32, c[0], c[1], c[2], c[3]
             ));
         }
+    }
+    if tiled
+        && let Some(l) = app.textures.open.get(&tag).and_then(|o| o.bitmap.layer(layer))
+    {
+        let s = seams(&l.canvas);
+        ui.text_disabled(format!(
+            "Seams: left to right {:.1} (inside {:.1}), top to bottom {:.1} (inside {:.1})",
+            s.across_x, s.inside_x, s.across_y, s.inside_y
+        ));
+        ui.set_item_tooltip(
+            "The mean step across each wrapped edge, beside the mean step between neighbouring pixels inside: an edge well above the inside shows as a seam",
+        );
+    }
+    if mip > 0 {
+        ui.text_disabled(format!(
+            "Mip {mip} is shown read only: a box-filtered half of the one above at each level. Mip 0 paints."
+        ));
+    }
+}
+
+/// The channel view, the mip, the tiled preview and the grid.
+fn view_row(ui: &Ui, app: &mut App, w: u32, h: u32) {
+    let t = &mut app.textures;
+    if let Some(_c) = theme::combo(ui, "##tex-view", t.view.label(), 140.0) {
+        for v in View::ALL {
+            if ui
+                .selectable_config(format!("{}##tex-view-{v:?}", v.label()))
+                .selected(v == t.view)
+                .build()
+            {
+                t.view = v;
+            }
+        }
+    }
+    ui.same_line();
+    let levels = mip_levels(w, h);
+    t.mip = t.mip.min(levels - 1);
+    let label = |m: u32| format!("Mip {m}  {}x{}", (w >> m).max(1), (h >> m).max(1));
+    if let Some(_c) = theme::combo(ui, "##tex-mip", &label(t.mip), 140.0) {
+        for m in 0..levels {
+            if ui
+                .selectable_config(format!("{}##tex-mip-{m}", label(m)))
+                .selected(m == t.mip)
+                .build()
+            {
+                t.mip = m;
+            }
+        }
+    }
+    ui.same_line();
+    theme::checkbox(ui, "Tile 3x3##tex-tiled", &mut t.tiled);
+    ui.same_line();
+    theme::checkbox(ui, "Grid##tex-grid", &mut t.grid);
+}
+
+/// The canvas keys while the pointer is over it (or its window has the
+/// focus): B, E, S, G, I, M pick a tool; X swaps the colours; [ and ] size
+/// the brush; Cmd (Ctrl) C, X, V copy, cut and paste the selection, A and
+/// D select all and none; Delete clears the selection to transparent; Esc
+/// drops it.
+#[allow(clippy::too_many_arguments)]
+fn keys(
+    ui: &Ui,
+    app: &mut App,
+    st: &mut TexturesUi,
+    tag: TagId,
+    layer: LayerId,
+    hovered: bool,
+    editable: bool,
+    actions: &mut Vec<Action>,
+) {
+    let io = ui.io();
+    if !(hovered || ui.is_window_focused()) || io.want_text_input() {
+        return;
+    }
+    let command = io.key_super() || io.key_ctrl();
+    let t = &mut app.textures;
+    if command {
+        // Only over the canvas, so the window's own copy and paste keep
+        // their keys elsewhere.
+        if !hovered {
+            return;
+        }
+        if ui.is_key_pressed(Key::C) {
+            actions.push(Action::Bitmap(BitmapAction::Copy { tag, layer }));
+        }
+        if editable && ui.is_key_pressed(Key::X) {
+            actions.push(Action::Bitmap(BitmapAction::Cut { tag, layer }));
+        }
+        if editable && ui.is_key_pressed(Key::V) {
+            actions.push(Action::Bitmap(BitmapAction::Paste {
+                tag,
+                layer,
+                at: None,
+            }));
+        }
+        if ui.is_key_pressed(Key::A) {
+            t.selection = t
+                .open
+                .get(&tag)
+                .and_then(|o| o.bitmap.layer(layer))
+                .map(|l| l.canvas.bounds());
+        }
+        if ui.is_key_pressed(Key::D) {
+            t.selection = None;
+        }
+        return;
+    }
+    for (key, tool) in [
+        (Key::B, PaintTool::Brush),
+        (Key::E, PaintTool::Eraser),
+        (Key::S, PaintTool::Clone),
+        (Key::G, PaintTool::Fill),
+        (Key::I, PaintTool::Eyedropper),
+        (Key::M, PaintTool::Select),
+    ] {
+        if ui.is_key_pressed(key) {
+            t.tool = tool;
+        }
+    }
+    if ui.is_key_pressed(Key::X) {
+        std::mem::swap(&mut t.fg, &mut t.bg);
+    }
+    if ui.is_key_pressed(Key::LeftBracket) {
+        t.brush.size = (t.brush.size * 0.8).max(1.0);
+    }
+    if ui.is_key_pressed(Key::RightBracket) {
+        t.brush.size = (t.brush.size * 1.25).min(512.0);
+    }
+    if ui.is_key_pressed(Key::Escape) {
+        t.selection = None;
+        st.marquee = None;
+        st.sel_drag = None;
+    }
+    if editable
+        && (ui.is_key_pressed(Key::Delete) || ui.is_key_pressed(Key::Backspace))
+        && let Some(r) = t.selection
+    {
+        actions.push(Action::Bitmap(BitmapAction::Apply {
+            tag,
+            op: BitmapOp::Fill {
+                layer,
+                at: None,
+                rect: Some(r),
+                color: [0; 4],
+                tolerance: 0.0,
+                channels: Channels::ALL,
+            },
+        }));
+    }
+}
+
+/// A checker of [`CHECKER`] point squares over the visible part of the
+/// canvas, under a picture shown with its alpha.
+fn checker(dl: &dear_imgui_rs::DrawListMut<'_>, min: [f32; 2], max: [f32; 2]) {
+    if max[0] <= min[0] || max[1] <= min[1] {
+        return;
+    }
+    dl.add_rect(min, max, CHECKER_DARK).filled(true).build();
+    let (cols, rows) = (
+        ((max[0] - min[0]) / CHECKER).ceil() as u32,
+        ((max[1] - min[1]) / CHECKER).ceil() as u32,
+    );
+    for r in 0..rows {
+        for c in (r % 2..cols).step_by(2) {
+            let p = [min[0] + c as f32 * CHECKER, min[1] + r as f32 * CHECKER];
+            let q = [(p[0] + CHECKER).min(max[0]), (p[1] + CHECKER).min(max[1])];
+            dl.add_rect(p, q, CHECKER_LIGHT).filled(true).build();
+        }
+    }
+}
+
+/// The pixel grid (of the mip on show) over the visible part of the
+/// canvas, once a pixel is [`GRID_FROM`] points or more across.
+fn grid(
+    dl: &dear_imgui_rs::DrawListMut<'_>,
+    app: &App,
+    start: [f32; 2],
+    span: [f32; 2],
+    zoom: f32,
+    (min, max): ([f32; 2], [f32; 2]),
+) {
+    let cell = zoom * (1u32 << app.textures.mip.min(15)) as f32;
+    if !app.textures.grid || cell < GRID_FROM || max[0] <= min[0] || max[1] <= min[1] {
+        return;
+    }
+    let first = |lo: f32, s: f32| ((lo - s) / cell).ceil().max(0.0) as u32;
+    let last = |hi: f32, s: f32, n: f32| ((hi - s) / cell).floor().min(n / cell) as u32;
+    for i in first(min[0], start[0])..=last(max[0], start[0], span[0]) {
+        let x = start[0] + i as f32 * cell;
+        dl.add_line([x, min[1]], [x, max[1]], GRID_LINE).build();
+    }
+    for i in first(min[1], start[1])..=last(max[1], start[1], span[1]) {
+        let y = start[1] + i as f32 * cell;
+        dl.add_line([min[0], y], [max[0], y], GRID_LINE).build();
     }
 }
 
@@ -582,8 +1007,11 @@ fn write(gpu: &mut Gpu<'_>, texture: &wgpu::Texture, r: Rect, rgba: &[u8]) {
     );
 }
 
-/// The layer on the GPU: made whole when the layer (or the bitmap's
-/// decode) changes, then updated by the rectangles edits touched.
+/// The canvas texture: the layer as the channel view shows it, made whole
+/// when the layer (or the bitmap's decode, the view or the mip) changes,
+/// then updated by the rectangles edits touched. A mip or a previewed
+/// adjustment is made whole again whenever the bitmap's pixels or the
+/// preview change.
 fn upload(
     st: &mut TexturesUi,
     gpu: &mut Gpu<'_>,
@@ -591,56 +1019,93 @@ fn upload(
     tag: TagId,
     layer: LayerId,
 ) -> Option<TextureId> {
-    let generation = app.textures.generation;
+    let (generation, view, mip) = (app.textures.generation, app.textures.view, app.textures.mip);
+    let preview = app
+        .textures
+        .preview
+        .as_ref()
+        .filter(|(t, op)| *t == tag && op.layer() == layer)
+        .map(|(_, op)| op.clone());
     let open = app.textures.open.get_mut(&tag)?;
     let dirty = open.bitmap.take_view_dirty();
+    let rev = open.bitmap.rev();
     let canvas = &open.bitmap.layer(layer)?.canvas;
     let (w, h) = (canvas.width(), canvas.height());
-    let fresh = st
-        .texture
-        .as_ref()
-        .is_none_or(|t| (t.tag, t.layer, t.size, t.generation) != (tag, layer, (w, h), generation));
+    let whole = mip > 0 || preview.is_some();
+    let shown = Shown {
+        tag,
+        layer,
+        size: ((w >> mip).max(1), (h >> mip).max(1)),
+        generation,
+        view,
+        mip,
+        preview: preview.clone(),
+        rev: whole.then_some(rev),
+    };
+    let fresh = st.texture.as_ref().is_none_or(|t| t.shown != shown);
     if fresh {
-        if let Some(old) = st.texture.take() {
-            let _ = gpu.renderer.unregister_external_texture(old.id);
-        }
-        let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("texture canvas"),
-            size: wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            // Not sRGB: Dear ImGui takes texels as sRGB-encoded already,
-            // and the canvas is.
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
-        let id = match gpu.renderer.register_external_texture(&view) {
-            Ok(id) => id,
-            Err(e) => {
-                eprintln!("texture canvas: {e}");
-                return None;
+        // The pixels shown: the layer, or the preview of an edit to it,
+        // at the mip asked for.
+        let previewed: Canvas;
+        let base = match preview.as_ref().map(|op| open.bitmap.preview(op)) {
+            Some(Ok((c, _))) => {
+                previewed = c;
+                &previewed
             }
+            _ => canvas,
         };
-        write(gpu, &texture, canvas.bounds(), &canvas.to_rgba());
-        st.texture = Some(Texture {
-            texture,
-            id,
-            tag,
-            layer,
-            size: (w, h),
-            generation,
-        });
+        let (sw, sh, mut rgba) = if mip > 0 {
+            bitmap_edit::mip(base, mip).ok()?
+        } else {
+            (w, h, base.to_rgba())
+        };
+        view.apply(&mut rgba);
+        let same_size = st
+            .texture
+            .as_ref()
+            .is_some_and(|t| t.shown.size == (sw, sh));
+        if !same_size {
+            if let Some(old) = st.texture.take() {
+                let _ = gpu.renderer.unregister_external_texture(old.id);
+            }
+            let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("texture canvas"),
+                size: wgpu::Extent3d {
+                    width: sw,
+                    height: sh,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                // Not sRGB: Dear ImGui takes texels as sRGB-encoded already,
+                // and the canvas is.
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            let tv = texture.create_view(&Default::default());
+            let id = match gpu.renderer.register_external_texture(&tv) {
+                Ok(id) => id,
+                Err(e) => {
+                    eprintln!("texture canvas: {e}");
+                    return None;
+                }
+            };
+            st.texture = Some(Texture {
+                texture,
+                id,
+                shown: shown.clone(),
+            });
+        }
+        let t = st.texture.as_mut()?;
+        write(gpu, &t.texture, Rect::new(0, 0, sw, sh), &rgba);
+        t.shown = shown;
     } else if let Some(t) = &st.texture {
         for d in dirty.iter().filter(|d| d.layer == layer) {
-            let (r, data) = canvas.read_rect(d.rect);
+            let (r, mut data) = canvas.read_rect(d.rect);
             if !r.is_empty() {
+                view.apply(&mut data);
                 write(gpu, &t.texture, r, &data);
             }
         }
@@ -676,6 +1141,27 @@ pub fn inspector(
         if ui.color_edit4("Other colour (X swaps)##tex-bg", &mut bg) {
             t.bg = to_u8(bg);
         }
+        // The recent colours: a click makes one the colour.
+        if t.recent.is_empty() {
+            ui.text_disabled("Recent colours show here once you paint, fill or pick.");
+        } else {
+            let mut pick = None;
+            for (i, c) in t.recent.iter().enumerate() {
+                if i > 0 {
+                    ui.same_line();
+                }
+                if ui
+                    .color_button_config(format!("##tex-recent-{i}"), to_f32(*c))
+                    .size([20.0, 20.0])
+                    .build()
+                {
+                    pick = Some(*c);
+                }
+            }
+            if let Some(c) = pick {
+                t.fg = c;
+            }
+        }
         ui.text("Channels");
         ui.same_line();
         theme::checkbox(ui, &"R##tex-r", &mut t.channels.r);
@@ -708,89 +1194,45 @@ pub fn inspector(
                 if ui.button("Clear selection##tex-clear") {
                     app.textures.selection = None;
                 }
+                ui.text_disabled(
+                    "Drag inside it with Select (M) to move its pixels, Alt+drag to copy them.",
+                );
             }
             None => ui.text_disabled("None: fill, adjust and import take the whole layer."),
+        }
+        let d = ui.begin_disabled_with_cond(!editable);
+        if ui.button("Copy##tex-copy-sel") {
+            actions.push(Action::Bitmap(BitmapAction::Copy { tag, layer }));
+        }
+        ui.same_line();
+        if ui.button("Cut##tex-cut-sel") {
+            actions.push(Action::Bitmap(BitmapAction::Cut { tag, layer }));
+        }
+        ui.same_line();
+        let none = app.textures.clipboard.is_none();
+        let dp = ui.begin_disabled_with_cond(none);
+        if ui.button("Paste##tex-paste-sel") {
+            actions.push(Action::Bitmap(BitmapAction::Paste {
+                tag,
+                layer,
+                at: None,
+            }));
+        }
+        dp.end();
+        d.end();
+        if let Some(c) = &app.textures.clipboard {
+            ui.text_disabled(format!(
+                "Copied: {} by {}. Paste puts it at the selection's corner, as it is.",
+                c.width, c.height
+            ));
         }
     }
     let d = ui.begin_disabled_with_cond(!editable);
     if theme::fold(ui, "Adjust##tex-adjust", false) {
-        let (rect, channels) = (app.textures.selection, app.textures.channels);
-        let mut apply = |op: BitmapOp| {
-            actions.push(Action::Bitmap(BitmapAction::Apply { tag, op }));
-        };
-        if ui.button("Invert##tex-invert") {
-            apply(BitmapOp::Adjust {
-                layer,
-                adjust: Adjust::Invert,
-                rect,
-                channels,
-            });
-        }
-        ui.separator();
-        ui.slider_f32("Black##tex-black", &mut st.levels[0], 0.0, 0.99);
-        ui.slider_f32("White##tex-white", &mut st.levels[1], 0.01, 1.0);
-        ui.slider_f32("Gamma##tex-gamma", &mut st.levels[2], 0.1, 5.0);
-        if ui.button("Apply levels##tex-levels") {
-            apply(BitmapOp::Adjust {
-                layer,
-                adjust: Adjust::Levels {
-                    black: st.levels[0],
-                    white: st.levels[1],
-                    gamma: st.levels[2],
-                },
-                rect,
-                channels,
-            });
-        }
-        ui.separator();
-        ui.slider_f32("Hue##tex-hue", &mut st.hsv[0], -180.0, 180.0);
-        ui.slider_f32("Saturation##tex-sat", &mut st.hsv[1], 0.0, 2.0);
-        ui.slider_f32("Value##tex-val", &mut st.hsv[2], 0.0, 2.0);
-        if ui.button("Apply hue, saturation, value##tex-hsv") {
-            apply(BitmapOp::Adjust {
-                layer,
-                adjust: Adjust::Hsv {
-                    hue: st.hsv[0],
-                    saturation: st.hsv[1],
-                    value: st.hsv[2],
-                },
-                rect,
-                channels,
-            });
-        }
-        ui.separator();
-        if let Some(_c) = theme::combo(ui, &"##tex-copy-from", &channel_label(st.copy_from), 110.0) {
-            for ch in Channel::ALL {
-                if ui
-                    .selectable_config(format!("{}##tex-copy-{}", channel_label(ch), ch.name()))
-                    .selected(ch == st.copy_from)
-                    .build()
-                {
-                    st.copy_from = ch;
-                }
-            }
-        }
-        ui.same_line();
-        if ui.button("Copy channel##tex-copy") {
-            apply(BitmapOp::CopyChannel {
-                layer,
-                from: st.copy_from,
-                to: channels,
-                rect,
-            });
-        }
-        ui.set_item_tooltip(
-            "Write that channel into the channels ticked under Tool, over the selection or the layer",
-        );
-        for (i, (label, turn)) in TURNS.into_iter().enumerate() {
-            if ui.button(format!("{label}##tex-turn-{i}")) {
-                apply(BitmapOp::Turn { layer, turn, rect });
-            }
-            if i + 1 < TURNS.len() {
-                ui.same_line();
-            }
-        }
-        ui.text_disabled("A quarter turn needs a square: the image or the selection.");
+        adjust_section(ui, app, st, tag, layer, actions);
+    } else if st.previewed.take().is_some() {
+        // A closed section shows no preview.
+        actions.push(Action::Bitmap(BitmapAction::Preview(None)));
     }
     d.end();
     if theme::fold(ui, "Image##tex-image-info", true) {
@@ -817,7 +1259,7 @@ pub fn inspector(
         }
         image_shape(ui, app, st, tag, layer.image as usize, actions);
         ui.text_wrapped(
-            "Edits stay in the editor until the map is saved. An added image or sequence moves the whole bitmap tag to the end of the map's metadata when it is saved.",
+            "Every edit shows in the level view as you make it, and on a paired game. Save to package keeps the picture in the edit target; the map's save writes it into the map. An added image or sequence moves the whole bitmap tag to the end of the map's metadata when the map is saved.",
         );
     }
     if theme::fold(ui, "PNG##tex-png", true) {
@@ -866,6 +1308,22 @@ pub fn inspector(
                 }));
             }
         }
+        ui.text_disabled("Drop a PNG on the canvas to replace the image, or the selection.");
+        let target = app.edit_target().unwrap_or_else(|| "scratch".to_owned());
+        let d = ui.begin_disabled_with_cond(layer.face != 0 || layer.slice != 0);
+        if ui.button(format!("{} Save to package##tex-save-pkg", icon::SAVE)) {
+            actions.push(Action::Bitmap(BitmapAction::SaveToPackage {
+                tag,
+                image: layer.image as usize,
+                package: None,
+            }));
+        }
+        d.end();
+        ui.set_item_tooltip(
+            "Write this image as a PNG into the edit target, with a raw patch that puts it in the bitmap",
+        );
+        ui.same_line();
+        ui.text_disabled(format!("into {target}"));
     }
     ui.separator();
     // The bitmap's document: its paint and shape steps beside the bitmap's
@@ -975,6 +1433,24 @@ fn image_shape(
             "Saves as {} by {} {:?} (stored {} by {} {stored_format:?})",
             r.width, r.height, r.format, stored_size[0], stored_size[1]
         ));
+    }
+    // What the fields as typed would cost, beside what is stored.
+    let typed = assets::write::Reshape {
+        width: size[0].clamp(1, 4096) as u32,
+        height: size[1].clamp(1, 4096) as u32,
+        format: *format,
+    };
+    match app.bitmap_save_cost(tag, image, Some(typed)) {
+        Ok(c) => ui.text_disabled(format!(
+            "{}x{} {:?}: {} with {} mips (stored {})",
+            typed.width,
+            typed.height,
+            typed.format,
+            bytes_text(c.asked),
+            c.mips,
+            bytes_text(c.stored)
+        )),
+        Err(why) => ui.text_colored(theme::WARN, format!("{} {why}", icon::INFO)),
     }
     d.end();
     let d = ui.begin_disabled_with_cond(movable.is_some() || info_kind_is_not_2d(app, tag, image));
@@ -1224,4 +1700,134 @@ fn sequence_rows(
         "A copy of the last sprite, or the whole first image; bounds are fractions of the image",
     );
     d.end();
+}
+
+/// The Adjust section: an adjustment and its fields, shown on the canvas
+/// as they move (Preview), made as one undo step by Apply over the
+/// selection (the whole layer without one) on the ticked channels; then
+/// invert, channel copy and the turns, each one step.
+fn adjust_section(
+    ui: &Ui,
+    app: &mut App,
+    st: &mut TexturesUi,
+    tag: TagId,
+    layer: LayerId,
+    actions: &mut Vec<Action>,
+) {
+    let (rect, channels) = (app.textures.selection, app.textures.channels);
+    if let Some(_c) = theme::combo(ui, "##tex-adjust-kind", st.adjust.label(), 200.0) {
+        for k in AdjustKind::ALL {
+            if ui
+                .selectable_config(format!("{}##tex-adjust-{k:?}", k.label()))
+                .selected(k == st.adjust)
+                .build()
+            {
+                st.adjust = k;
+            }
+        }
+    }
+    match st.adjust {
+        AdjustKind::Levels => {
+            ui.slider_f32("Black##tex-black", &mut st.levels[0], 0.0, 0.99);
+            ui.slider_f32("White##tex-white", &mut st.levels[1], 0.01, 1.0);
+            ui.slider_f32("Gamma##tex-gamma", &mut st.levels[2], 0.1, 5.0);
+            st.levels[1] = st.levels[1].max(st.levels[0] + 0.01);
+        }
+        AdjustKind::Hsv => {
+            ui.slider_f32("Hue##tex-hue", &mut st.hsv[0], -180.0, 180.0);
+            ui.slider_f32("Saturation##tex-sat", &mut st.hsv[1], 0.0, 2.0);
+            ui.slider_f32("Value##tex-val", &mut st.hsv[2], 0.0, 2.0);
+        }
+        AdjustKind::BrightnessContrast => {
+            ui.slider_f32("Brightness##tex-bright", &mut st.bc[0], -1.0, 1.0);
+            ui.slider_f32("Contrast##tex-contrast", &mut st.bc[1], -1.0, 0.95);
+        }
+        AdjustKind::Tint => {
+            ui.color_edit3("Tint##tex-tint", &mut st.tint);
+            ui.slider_f32("Amount##tex-tint-amount", &mut st.tint_amount, 0.0, 1.0);
+        }
+        AdjustKind::Blur => {
+            ui.slider_i32("Radius##tex-blur-radius", &mut st.radius, 1, 16);
+            theme::checkbox(ui, "Wrap the edges (tiling)##tex-blur-wrap", &mut st.wrap_edges);
+        }
+        AdjustKind::Sharpen => {
+            ui.slider_f32("Amount##tex-sharp-amount", &mut st.sharpen, 0.0, 5.0);
+            ui.slider_i32("Radius##tex-sharp-radius", &mut st.radius, 1, 16);
+            theme::checkbox(ui, "Wrap the edges (tiling)##tex-sharp-wrap", &mut st.wrap_edges);
+        }
+    }
+    let op = BitmapOp::Adjust {
+        layer,
+        adjust: st.adjustment(),
+        rect,
+        channels,
+    };
+    let valid = st.adjustment().validate().is_ok();
+    theme::checkbox(ui, "Preview##tex-adjust-live", &mut st.live);
+    ui.set_item_tooltip("Show the adjustment on the canvas as the sliders move; the layer changes at Apply");
+    // The canvas shows the adjustment while it is live; a change of the
+    // fields sends a new preview, nothing else does.
+    let want = (st.live && valid).then(|| (tag, op.clone()));
+    if want != st.previewed {
+        actions.push(Action::Bitmap(BitmapAction::Preview(want.clone())));
+        st.previewed = want;
+    }
+    let d = ui.begin_disabled_with_cond(!valid);
+    if ui.button(format!("Apply {}##tex-adjust-apply", st.adjust.label().to_lowercase())) {
+        actions.push(Action::Bitmap(BitmapAction::Apply { tag, op }));
+        st.reset_adjust();
+        // Applying ends the preview; the fields start again from nothing.
+        st.previewed = None;
+    }
+    d.end();
+    ui.same_line();
+    if ui.button("Reset##tex-adjust-reset") {
+        st.reset_adjust();
+        actions.push(Action::Bitmap(BitmapAction::Preview(None)));
+    }
+    ui.separator();
+    let mut apply = |op: BitmapOp| {
+        actions.push(Action::Bitmap(BitmapAction::Apply { tag, op }));
+    };
+    if ui.button("Invert##tex-invert") {
+        apply(BitmapOp::Adjust {
+            layer,
+            adjust: Adjust::Invert,
+            rect,
+            channels,
+        });
+    }
+    ui.separator();
+    if let Some(_c) = theme::combo(ui, &"##tex-copy-from", &channel_label(st.copy_from), 110.0) {
+        for ch in Channel::ALL {
+            if ui
+                .selectable_config(format!("{}##tex-copy-{}", channel_label(ch), ch.name()))
+                .selected(ch == st.copy_from)
+                .build()
+            {
+                st.copy_from = ch;
+            }
+        }
+    }
+    ui.same_line();
+    if ui.button("Copy channel##tex-copy") {
+        apply(BitmapOp::CopyChannel {
+            layer,
+            from: st.copy_from,
+            to: channels,
+            rect,
+        });
+    }
+    ui.set_item_tooltip(
+        "Write that channel into the channels ticked under Tool, over the selection or the layer",
+    );
+    for (i, (label, turn)) in TURNS.into_iter().enumerate() {
+        if ui.button(format!("{label}##tex-turn-{i}")) {
+            apply(BitmapOp::Turn { layer, turn, rect });
+        }
+        if i + 1 < TURNS.len() {
+            ui.same_line();
+        }
+    }
+    ui.text_disabled("A quarter turn needs a square: the image or the selection.");
 }
