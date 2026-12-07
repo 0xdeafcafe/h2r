@@ -1323,11 +1323,11 @@ dependencies = [
  "cli-common",
  "cloud-saves",
  "cmd",
- "cmd-ark",
  "cmd-dev",
  "cmd-drive",
  "cmd-h1",
  "cmd-host",
+ "cmd-import",
  "cmd-live",
  "content",
  "content-kit",
@@ -1494,18 +1494,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cmd-ark"
-version = "0.1.0"
-dependencies = [
- "h1-map",
- "map",
- "ratatui",
- "tempfile",
- "xbe",
- "xiso",
-]
-
-[[package]]
 name = "cmd-dev"
 version = "0.1.0"
 dependencies = [
@@ -1648,6 +1636,18 @@ dependencies = [
  "tags",
  "ureq",
  "vfs",
+]
+
+[[package]]
+name = "cmd-import"
+version = "0.1.0"
+dependencies = [
+ "h1-map",
+ "map",
+ "ratatui",
+ "tempfile",
+ "xbe",
+ "xiso",
 ]
 
 [[package]]

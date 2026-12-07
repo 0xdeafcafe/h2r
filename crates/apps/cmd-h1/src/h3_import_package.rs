@@ -29,6 +29,10 @@ pub struct Halo3 {
     pub data: PathBuf,
     /// Convert every map again.
     pub force: bool,
+    /// The Halo 3 disc, when the caller already found it (`h2 import` scans
+    /// the disc folder and its subfolders); else `halo3.iso` beside
+    /// `game_disc` ([`discover`]).
+    pub iso: Option<PathBuf>,
 }
 
 /// Whether the automatic import runs: not with `--no-halo3`, and not with
@@ -91,7 +95,7 @@ impl Converter for Halo3 {
     }
 
     fn input(&self, _: &ConvertSpec) -> Result<Input, String> {
-        let h3 = discover(&self.game_disc).ok_or_else(|| {
+        let h3 = self.iso.clone().or_else(|| discover(&self.game_disc)).ok_or_else(|| {
             format!(
                 "no Halo 3 disc beside {} (put {AUTO_NAME} there)",
                 self.game_disc.display()
