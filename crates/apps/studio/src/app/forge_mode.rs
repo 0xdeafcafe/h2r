@@ -44,6 +44,23 @@ pub struct ForgeMode {
     /// The variant's added entries drawn in the scenario, by the op that
     /// added each and the placement that shows it.
     added: Vec<(OpId, BlockKind, usize)>,
+    /// The entries a delete took out of the scenario's lists, so a base
+    /// entry's index is known whatever came out before it; and the ones an
+    /// Undo put back.
+    removed: Vec<Removal>,
+    unremoved: Vec<Removal>,
+}
+
+/// One entry the display took out of a block, by the variant op count its
+/// step belongs to.
+#[derive(Clone, Debug, PartialEq)]
+struct Removal {
+    mark: usize,
+    block: BlockKind,
+    /// The entry's index in the scenario's list when it went.
+    at: usize,
+    /// The base map's index, for an entry of the map's own.
+    base: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -163,6 +180,39 @@ pub fn pool_slots(used: u32, limit: u32, objects: usize) -> (usize, usize) {
     (limit.saturating_sub(used) as usize + objects, objects)
 }
 
+/// A field write of the variant as the scenario's block holds it: the
+/// field and its value. `Some(None)` is a write the scenario has no field
+/// for (a flag's team of a spawner, a property), `None` a tag the map
+/// cannot name.
+fn scenario_field(
+    s: &scenario_edit::Scenario,
+    block: BlockKind,
+    name: &str,
+    value: &FieldValue,
+) -> Option<Option<(&'static str, scenario_edit::Value)>> {
+    let def = layout::block(block);
+    let field = match value {
+        FieldValue::Tag(_) => def
+            .role(Role::PaletteIndex)
+            .or_else(|| def.fields.iter().find(|f| f.ty == layout::FieldType::TagRef)),
+        _ => match name {
+            "rotation" | "orientation" => def.role(Role::Rotation),
+            "facing" => def.role(Role::Facing),
+            "position" => def.role(Role::Position),
+            other => def.fields.iter().find(|f| f.name == other),
+        },
+    };
+    let Some(field) = field else { return Some(None) };
+    let shown = match value {
+        FieldValue::Int(i) => scenario_edit::Value::Int(*i),
+        FieldValue::Float(f) => scenario_edit::Value::Float(f.get()),
+        FieldValue::Vec3(v) => scenario_edit::Value::Vec3(v.map(|f| f.get())),
+        FieldValue::Tag(Some(tag)) => tag_value(s, block, field.role == Role::PaletteIndex, tag)?,
+        _ => return Some(None),
+    };
+    Some(Some((field.name, shown)))
+}
+
 /// A tag of the variant as the scenario holds it: the palette index of the
 /// block's entry that names it, or the reference to it.
 fn tag_value(
@@ -279,14 +329,14 @@ impl App {
                 }
                 // The new entry is drawn in the World, where the gizmo moves it.
                 let place = place.clone();
-                let before = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
-                self.run_forge(place);
-                let id = self.forge_variants.open.as_ref().and_then(|o| {
-                    (o.doc.ops.len() > before).then(|| o.doc.ops.last().map(|op| (op.id, o.doc.ops.len())))?
-                });
-                if let Some((id, mark)) = id {
-                    self.forge_show_added(id, mark);
-                }
+                self.forge_run_shown(place);
+                return None;
+            }
+            Action::Forge(edit @ (ForgeAction::Move { .. } | ForgeAction::Rotate { .. } | ForgeAction::Delete { .. })) => {
+                // A move, a turn or a delete from the panel or the API is
+                // shown as a drag is.
+                let edit = edit.clone();
+                self.forge_run_shown(edit);
                 return None;
             }
             Action::Undo | Action::UndoDoc(Doc::Forge) => self.forge_mirror(true),
@@ -331,13 +381,13 @@ impl App {
         });
         let target = target_text(match added {
             Some(id) => Endpoint::Added(id),
-            None => Endpoint::base(g.block, g.index as u32),
+            None => Endpoint::base(g.block, self.forge_base_index(g.block, g.index)),
         });
         let before = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
         if t.position != g.position {
-            self.run(Action::Forge(ForgeAction::Move { target, at: t.position }));
+            self.run_forge(ForgeAction::Move { target, at: t.position });
         } else if t.ypr() != g.ypr {
-            self.run(Action::Forge(ForgeAction::Rotate { target, ypr: t.ypr() }));
+            self.run_forge(ForgeAction::Rotate { target, ypr: t.ypr() });
         } else {
             return;
         }
@@ -358,11 +408,89 @@ impl App {
                 self.session.undo();
                 let mark = self.forge_mode.shown.pop().unwrap_or(now);
                 self.forge_mode.unshown.push(mark);
+                // A delete put back: the entries after it move up again.
+                while let Some(at) = self.forge_mode.removed.iter().rposition(|r| r.mark == mark) {
+                    let r = self.forge_mode.removed.remove(at);
+                    for (_, b, i) in &mut self.forge_mode.added {
+                        if *b == r.block && *i >= r.at {
+                            *i += 1;
+                        }
+                    }
+                    self.forge_mode.unremoved.push(r);
+                }
             }
         } else if self.forge_mode.unshown.last() == Some(&(now + 1)) {
             self.session.redo();
             let mark = self.forge_mode.unshown.pop().unwrap_or(now + 1);
             self.forge_mode.shown.push(mark);
+            while let Some(at) = self.forge_mode.unremoved.iter().rposition(|r| r.mark == mark) {
+                let r = self.forge_mode.unremoved.remove(at);
+                for (_, b, i) in &mut self.forge_mode.added {
+                    if *b == r.block && *i > r.at {
+                        *i -= 1;
+                    }
+                }
+                self.forge_mode.removed.push(r);
+            }
+        }
+    }
+
+    /// The base map's index of the scenario list's entry `index` of
+    /// `block`: the display took some entries out before it.
+    fn forge_base_index(&self, block: BlockKind, index: usize) -> u32 {
+        let mut gone: Vec<u32> = self
+            .forge_mode
+            .removed
+            .iter()
+            .filter(|r| r.block == block)
+            .filter_map(|r| r.base)
+            .collect();
+        gone.sort_unstable();
+        let mut base = index as u32;
+        for g in gone {
+            if g <= base {
+                base += 1;
+            }
+        }
+        base
+    }
+
+    /// Where the display holds `target`: its block and its index in the
+    /// scenario's list. `None` for an entry the display took out, or does
+    /// not hold.
+    fn forge_session_index(&self, target: Endpoint) -> Option<(BlockKind, usize)> {
+        match target.identity() {
+            Endpoint::Added(id) => self
+                .forge_mode
+                .added
+                .iter()
+                .rev()
+                .find(|(i, ..)| *i == id)
+                .map(|(_, b, i)| (*b, *i)),
+            Endpoint::Base { block, index, .. } => {
+                let gone = |r: &&Removal| r.block == block && r.base.is_some();
+                if self.forge_mode.removed.iter().filter(gone).any(|r| r.base == Some(index)) {
+                    return None;
+                }
+                let before = self
+                    .forge_mode
+                    .removed
+                    .iter()
+                    .filter(gone)
+                    .filter(|r| r.base.is_some_and(|b| b < index))
+                    .count();
+                Some((block, (index as usize).checked_sub(before)?))
+            }
+        }
+    }
+
+    /// Run a variant edit and show what it made in the World.
+    fn forge_run_shown(&mut self, action: ForgeAction) {
+        let before = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
+        self.run_forge(action);
+        let after = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
+        if after > before {
+            self.forge_show_op(after - 1);
         }
     }
 
@@ -409,17 +537,69 @@ impl App {
         Some(pool_slots(used, limit, objects))
     }
 
-    /// Draw the variant's added entry `id` in the scenario, through the
-    /// session's own placements (`add_entry_with`), the input the World
-    /// draws and picks from: one undo step of the session, taken back with
-    /// the mode and with the variant's Undo (`mark` is the variant's op
-    /// count the step belongs to). An entry the map cannot show (a tag its
-    /// palette lacks, a block with no room) stays in the variant only.
-    fn forge_show_added(&mut self, id: OpId, mark: usize) {
+    /// Show the variant's op number `i` in the scenario, through the
+    /// session's own placements (`add_entry_with`, `Command::set`,
+    /// `remove_entry`), the input the World draws and picks from: an entry
+    /// added, a field written, an entry deleted. Each is one undo step of
+    /// the session, taken back with the variant's Undo and with the mode
+    /// (its mark is the variant's op count). What the map cannot show (a
+    /// tag its palette lacks, a block with no room, a delete the engine
+    /// refuses) stays in the variant only.
+    fn forge_show_op(&mut self, i: usize) {
         let Some(open) = &self.forge_variants.open else { return };
-        let Some(thing) = things(&open.doc).into_iter().find(|t| t.target == Endpoint::Added(id)) else { return };
+        let Some(op) = open.doc.ops.get(i).cloned() else { return };
+        let mut upto = open.doc.clone();
+        upto.ops.truncate(i + 1);
+        let mark = i + 1;
+        match &op.edit {
+            Edit::Placement(Placement::Add { .. }) => self.forge_show_added(&upto, op.id, mark),
+            Edit::Entry(forge_doc::EntryOp::Set { target, write }) => {
+                let Some((block, index)) = self.forge_session_index(*target) else { return };
+                let Some(s) = self.session.scenario() else { return };
+                match scenario_field(s, block, &write.field, &write.value) {
+                    Some(Some((name, value))) => {
+                        let mut command = scenario_edit::Command::set(block, index, name, value);
+                        command.label = format!("variant {} of {block:?} {index}", write.field);
+                        if self.session.apply(command).is_ok() {
+                            self.forge_mode.shown.push(mark);
+                            self.forge_mode.unshown.clear();
+                        }
+                    }
+                    Some(None) => {}
+                    None => self.info("Forge mode: a change is not drawn: the map has no such tag in its palette"),
+                }
+            }
+            Edit::Entry(forge_doc::EntryOp::Remove { target }) => {
+                let Some((block, index)) = self.forge_session_index(*target) else { return };
+                if let Err(e) = self.session.remove_entry(block, index) {
+                    return self.info(format!("Forge mode: a delete is not drawn: {e}"));
+                }
+                // The entries after it move up.
+                for (_, b, i) in &mut self.forge_mode.added {
+                    if *b == block && *i > index {
+                        *i -= 1;
+                    }
+                }
+                let base = match target.identity() {
+                    Endpoint::Base { index, .. } => Some(index),
+                    Endpoint::Added(id) => {
+                        self.forge_mode.added.retain(|(i, ..)| *i != id);
+                        None
+                    }
+                };
+                self.forge_mode.removed.push(Removal { mark, block, at: index, base });
+                self.forge_mode.shown.push(mark);
+                self.forge_mode.unshown.clear();
+            }
+            _ => {}
+        }
+    }
+
+    /// Draw the variant's added entry `id` of `doc` (as of its op) in the
+    /// scenario.
+    fn forge_show_added(&mut self, doc: &ForgeDoc, id: OpId, mark: usize) {
+        let Some(thing) = things(doc).into_iter().find(|t| t.target == Endpoint::Added(id)) else { return };
         let Some(s) = self.session.scenario() else { return };
-        let def = layout::block(thing.block);
         let mut at = [0.0; 3];
         let mut fields: Vec<(&'static str, scenario_edit::Value)> = Vec::new();
         for (name, value) in &thing.fields {
@@ -427,26 +607,9 @@ impl App {
                 at = v.map(|f| f.get());
                 continue;
             }
-            let field = match value {
-                FieldValue::Tag(_) => def
-                    .role(Role::PaletteIndex)
-                    .or_else(|| def.fields.iter().find(|f| f.ty == layout::FieldType::TagRef)),
-                _ => match name.as_str() {
-                    "rotation" | "orientation" => def.role(Role::Rotation),
-                    "facing" => def.role(Role::Facing),
-                    other => def.fields.iter().find(|f| f.name == other),
-                },
-            };
-            let Some(field) = field else { continue };
-            let shown = match value {
-                FieldValue::Int(i) => Some(scenario_edit::Value::Int(*i)),
-                FieldValue::Float(f) => Some(scenario_edit::Value::Float(f.get())),
-                FieldValue::Vec3(v) => Some(scenario_edit::Value::Vec3(v.map(|f| f.get()))),
-                FieldValue::Tag(Some(tag)) => tag_value(s, thing.block, field.role == Role::PaletteIndex, tag),
-                _ => None,
-            };
-            match shown {
-                Some(v) => fields.push((field.name, v)),
+            match scenario_field(s, thing.block, name, value) {
+                Some(Some(field)) => fields.push(field),
+                Some(None) => {}
                 None => {
                     self.info(format!("Forge mode: an entry of {} is not drawn: the map has no such tag in its palette", thing.block.name()));
                     return;
@@ -516,6 +679,8 @@ impl App {
             self.forge_mode.gesture = None;
             self.forge_mode.unshown.clear();
             self.forge_mode.added.clear();
+            self.forge_mode.removed.clear();
+            self.forge_mode.unremoved.clear();
             while self.forge_mode.shown.pop().is_some() {
                 self.session.undo();
             }
@@ -552,18 +717,11 @@ impl App {
             }
         }
         self.forge_mode.on = true;
-        // The variant's added entries are drawn in the World.
-        let adds: Vec<(OpId, usize)> = self.forge_variants.open.as_ref().map_or(Vec::new(), |o| {
-            o.doc
-                .ops
-                .iter()
-                .enumerate()
-                .filter(|(_, op)| matches!(op.edit, Edit::Placement(Placement::Add { .. })))
-                .map(|(i, op)| (op.id, i + 1))
-                .collect()
-        });
-        for (id, mark) in adds {
-            self.forge_show_added(id, mark);
+        // The variant is shown over the map as it is: every op that adds,
+        // moves, turns or deletes an entry, in the order it was made.
+        let ops = self.forge_variants.open.as_ref().map_or(0, |o| o.doc.ops.len());
+        for i in 0..ops {
+            self.forge_show_op(i);
         }
         self.open_doc(Doc::Forge);
         self.info(format!("Forge mode on: edits go into the variant of {map}"));

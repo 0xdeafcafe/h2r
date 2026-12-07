@@ -304,6 +304,9 @@ pub struct Play {
     pub world_cut: world_cut::Cut,
     /// Next read of the binary stream's writer counters over the control link.
     next_live_status: Instant,
+    /// When the own game in Forge's object pool is read next
+    /// (`play::forge::pool_due`).
+    next_forge_pool: Instant,
     /// Scenario datum from edit.map, for the placement paths in edit.batch.
     scenario_tag: Option<String>,
     pub session: Option<SessionKind>,
@@ -432,6 +435,7 @@ impl Play {
             status_activation: None,
             world_cut: world_cut::Cut::default(),
             next_live_status: Instant::now(),
+            next_forge_pool: Instant::now(),
             scenario_tag: None,
 
             session: None,
@@ -1318,6 +1322,7 @@ impl Play {
             self.on_event(app, e);
         }
         self.follow_open_map(app);
+        self.forge_pool_tick(app, now);
         self.film_tick(app, now);
         if let Some(stream) = app.pairing.mirror.clone() {
             let previous_epoch = app.pairing.shown.as_ref().map(|sample| sample.epoch);

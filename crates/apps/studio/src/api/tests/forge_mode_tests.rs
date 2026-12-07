@@ -212,3 +212,45 @@ fn an_added_entry_is_drawn_in_the_world_and_moved_with_the_gizmo_like_a_base_ent
     call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
     assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns + 1);
 }
+
+#[test]
+fn the_moves_and_deletes_a_variant_holds_are_shown_when_the_mode_starts_and_taken_back_with_it() {
+    use crate::app::forge_variants::ForgeAction;
+    let t = Temp::new("forge-mode-replay");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let spawns = app.session.scenario().unwrap().block(BlockKind::StartingLocations).len();
+    app.session.select(Some((BlockKind::StartingLocations, 1)));
+    let second = app.session.selected_transform().unwrap();
+    app.session.select(Some((BlockKind::StartingLocations, 0)));
+    let first = app.session.selected_transform().unwrap();
+    // Make a move of entry 1 and a delete of entry 0 in the variant, then
+    // turn the mode off and on: the second start replays them.
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    app.session.select(Some((BlockKind::StartingLocations, 1)));
+    let to = [second.position[0] + 7.0, second.position[1], second.position[2]];
+    app.dispatch(Action::GestureSet { position: to, ypr: second.ypr() });
+    app.dispatch(Action::EndGesture);
+    let gone = forge_doc::Endpoint::base(BlockKind::StartingLocations, 0);
+    app.perform(Action::Forge(ForgeAction::Delete { target: crate::app::forge_variants::target_text(gone) }), true);
+    assert_eq!(ops(&app).len(), 2);
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": false }));
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns);
+    assert!(!app.session.is_dirty());
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": true }));
+    // Shown: entry 0 is gone, so the moved one is first in the list.
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns - 1);
+    app.session.select(Some((BlockKind::StartingLocations, 0)));
+    assert_eq!(app.session.selected_transform().unwrap().position, to);
+    // Undo takes the delete back, then the move.
+    app.dispatch(Action::Undo);
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns);
+    app.session.select(Some((BlockKind::StartingLocations, 0)));
+    assert_eq!(app.session.selected_transform().unwrap().position, first.position);
+    app.dispatch(Action::Redo);
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns - 1);
+    // Off, the scenario is as it was.
+    call(&mut api, &mut app, m::FORGE_MODE, json!({ "on": false }));
+    assert_eq!(app.session.scenario().unwrap().block(BlockKind::StartingLocations).len(), spawns);
+    assert!(!app.session.is_dirty());
+}
