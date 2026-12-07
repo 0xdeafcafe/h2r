@@ -8,7 +8,7 @@
 //! whose vertices carry the water's own values, and the looks (options,
 //! values, maps by texture pack key) they draw with. Nothing here names a
 //! game: the light a surface reads comes from its game's adapter as WGSL
-//! ([`Light`]); Halo 3's is `crate::h3::water`.
+//! ([`Light`]); Halo 3's is `h3_render::water`.
 //!
 //! - [`tessellate`] splits each triangle into `level²` on the CPU at load
 //!   (retail splits by distance on the GPU; **S**, see the doc).
@@ -23,8 +23,8 @@ pub mod reference;
 
 use content::water_pack::{Look, Pack, Surface, Vertex, param};
 
-/// The shader (`water.wgsl`): after `h1::COMMON`, `h1::VIEW`, the light's
-/// WGSL and the reflections' declarations (`shaders::psh::ssr`).
+/// The shader (`water.wgsl`): after `family::VIEW`, the light's WGSL and
+/// the reflections' declarations (`shaders::psh::ssr`).
 pub const WGSL: &str = include_str!("water.wgsl");
 
 /// The most triangles the tessellated water of a level takes: the level
@@ -269,10 +269,10 @@ pub fn planes(pack: &Pack) -> Vec<crate::world::WaterPlane> {
         .collect()
 }
 
-/// The water's whole module for `light`: Halo 1's common pieces and
-/// view block, the light, the reflections' declarations, then [`WGSL`].
+/// The water's whole module for `light`: the family view block, the light,
+/// the reflections' declarations, then [`WGSL`].
 pub fn source(light: &Light) -> String {
-    format!("{}\n{}\n{}\n{}\n{}", crate::h1::COMMON, crate::h1::VIEW, light.wgsl, shaders::psh::ssr::wgsl_water(), WGSL)
+    format!("{}\n{}\n{}\n{}", crate::family::VIEW, light.wgsl, shaders::psh::ssr::wgsl_water(), WGSL)
 }
 
 /// The light a surface reads, from its game's adapter: WGSL defining

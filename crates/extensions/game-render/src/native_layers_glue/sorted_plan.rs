@@ -90,7 +90,7 @@ impl TransparentsPlan {
                                 };
                                 ops.push(FrameOp::Stage {
                                     slot,
-                                    stage: Box::new(native_render::h1::objects::ObjectStage {
+                                    stage: Box::new(h1_render::objects::ObjectStage {
                                         objects: Arc::clone(shared),
                                         draws,
                                         pass: native_render::passes::Pass::TransparentObjects,

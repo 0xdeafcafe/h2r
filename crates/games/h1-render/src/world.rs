@@ -1,7 +1,8 @@
 //! The family's binding to the world pass: the Halo 1 materials of a level
-//! as [`H1World`], held by `program::ProgramSet` beside the translated
-//! programs (docs/engine/native-render/h1-shaders.md, "Where the family
-//! plugs in"). A batch of an H1 material takes the look's pipeline
+//! as [`H1World`], a `native_render::family::ShaderFamily` held by
+//! `program::ProgramSet` beside the translated programs
+//! (docs/engine/native-render/h1-shaders.md, "Where the family plugs in").
+//! A batch of an H1 material takes the look's pipeline
 //! ([`super::pipeline`]), the view block at group 0 and its own group
 //! (uniform, base map, lightmap page, sampler) at group 1; the draws are
 //! the world's, in its slot ranges.
@@ -12,46 +13,14 @@
 
 use std::collections::HashMap;
 
+use native_render::family::{FRAME_FLOATS, ShaderFamily, Write, frame_bytes};
+
 use super::look::{Family, H1Look, Role};
 use super::pipeline::{self, Layouts, PipelineKey};
-use crate::gpu::{Image, texture};
-use crate::look::Stage;
-use crate::program::ViewInputs;
-use crate::world::{LightmapKey, World};
-
-/// The view block's size in `f32`s (12 vectors), `placeholder.wgsl`'s `Frame`.
-pub const FRAME_FLOATS: usize = 48;
-
-/// The view block for `view`: the clip rows `c[0..3]`, `c[10]`, `c[11]`,
-/// the viewport, the W-buffer clip, the depth range and the fog ramps
-/// `c[12]`, `c[16]`. **S** the fog colour: the view's fog block carries it
-/// where the guest's fog pass reads it, which the family does not yet
-/// read, so it is black.
-pub fn frame_bytes(view: &ViewInputs) -> [f32; FRAME_FLOATS] {
-    let c = &view.constants;
-    let (range, clamp) = view.w_clip.unwrap_or(([0.0, view.z_scale], false));
-    let shift = crate::program::target_shift(view.guest_size, view.size);
-    let vectors: [[f32; 4]; 12] = [
-        c[0],
-        c[1],
-        c[2],
-        c[3],
-        c[10],
-        c[11],
-        [view.guest_size.0 as f32, view.guest_size.1 as f32, view.z_scale, shift[0]],
-        [range[0], range[1], if clamp { 2.0 } else { 1.0 }, shift[1]],
-        [view.z_scale, range[0], range[1], 0.0],
-        c[12],
-        c[16],
-        // w: the live lightmap multiplier less 1 (`options::lightmap_scale`).
-        [0.0, 0.0, 0.0, crate::options::lightmap_scale() - 1.0],
-    ];
-    let mut out = [0.0; FRAME_FLOATS];
-    for (k, v) in vectors.iter().enumerate() {
-        out[k * 4..k * 4 + 4].copy_from_slice(v);
-    }
-    out
-}
+use native_render::gpu::{Image, texture};
+use native_render::look::Stage;
+use native_render::program::ViewInputs;
+use native_render::world::{LightmapKey, World};
 
 type Built = (PipelineKey, wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState);
 
@@ -147,31 +116,58 @@ impl H1World {
         Some(Self { looks, layouts, frame, frame_group, groups, pipelines: HashMap::new() })
     }
 
-    /// Whether `material` draws as a Halo 1 look.
-    pub fn has(&self, material: u16) -> bool {
-        self.looks.contains_key(&material)
-    }
-
-    /// Whether batch `index` has its group.
-    pub fn has_batch(&self, index: usize) -> bool {
-        self.groups.get(index).is_some_and(Option::is_some)
-    }
-
     /// The look of `material`.
     pub fn look(&self, material: u16) -> Option<&H1Look> {
         self.looks.get(&material)
     }
+}
+
+/// Binds the level's Halo 1 materials (`looks`, by material) to `set`'s
+/// world batches, so their parts draw with the family's look
+/// ([`H1World`]). `stage_image` decodes a look's base bitmap; `lightmap`
+/// gives a batch's page. Without a batch of theirs it holds nothing.
+#[allow(clippy::too_many_arguments)]
+pub fn install(
+    set: &mut native_render::program::ProgramSet,
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    world: &World,
+    looks: HashMap<u16, H1Look>,
+    stage_image: &mut dyn FnMut(Stage) -> Option<Image>,
+    lightmap: &mut dyn FnMut(LightmapKey) -> Option<Image>,
+) {
+    let family = H1World::new(device, queue, world, looks, stage_image, lightmap);
+    set.install_family(NAME, family.map(|f| Box::new(f) as Box<dyn ShaderFamily>));
+}
+
+/// The family's name in the program set.
+pub const NAME: &str = "halo 1";
+
+impl ShaderFamily for H1World {
+    fn name(&self) -> &'static str {
+        NAME
+    }
+
+    /// Whether `material` draws as a Halo 1 look.
+    fn has(&self, material: u16) -> bool {
+        self.looks.contains_key(&material)
+    }
+
+    /// Whether batch `index` has its group.
+    fn has_batch(&self, index: usize) -> bool {
+        self.groups.get(index).is_some_and(Option::is_some)
+    }
 
     /// Makes the pipelines of every look for these formats and stencil
     /// state, once per key. A multiview pass makes none.
-    pub fn pipelines(
+    fn pipelines(
         &mut self,
         device: &wgpu::Device,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
     ) -> bool {
-        if crate::program::drawing_multiview() {
+        if native_render::program::drawing_multiview() {
             logging::warn_once!(target: "native_render", "halo 1 parts are not drawn in a multiview pass yet");
             return false;
         }
@@ -187,7 +183,7 @@ impl H1World {
 
     /// Batch `index`'s pipeline, view group and own group, when the
     /// pipelines for these formats are made.
-    pub fn batch(
+    fn batch(
         &self,
         index: usize,
         material: u16,
@@ -202,7 +198,7 @@ impl H1World {
 
     /// What a world packet drawing `material`'s batches reports to the
     /// pass it joins ([`pipeline::described`]).
-    pub fn described(
+    fn described(
         &self,
         material: u16,
         color: wgpu::TextureFormat,
@@ -213,7 +209,15 @@ impl H1World {
     }
 
     /// The view block's buffer, offset and bytes for `view`.
-    pub fn frame_write(&self, view: &ViewInputs) -> (wgpu::Buffer, u64, Vec<u8>) {
-        (self.frame.clone(), 0, bytemuck::cast_slice(&frame_bytes(view)).to_vec())
+    fn frame_write(&self, view: &ViewInputs) -> Vec<Write> {
+        vec![(self.frame.clone(), 0, bytemuck::cast_slice(&frame_bytes(view)).to_vec())]
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
     }
 }

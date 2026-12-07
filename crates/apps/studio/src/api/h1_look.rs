@@ -1,11 +1,11 @@
 //! What a Halo 1 shader tag of one of the nine groups draws as, for the
 //! hosts that describe it (Studio's `shader.preview`, `view.stats` and the
 //! `shaders` check, docs/engine/native-render/h1-shaders.md, "Checks"):
-//! the family's [`native_render::h1::look::H1Look`] reduced to plain words.
+//! the family's [`h1_render::look::H1Look`] reduced to plain words.
 //! It never logs and never panics; a tag whose family is not built says so.
 
 use map::TagId;
-use native_render::h1::look::{self, Family, Origin};
+use h1_render::look::{self, Family, Origin};
 use tags::material::H1Group;
 
 /// One group's look, in words.
@@ -39,7 +39,7 @@ impl Summary {
 pub fn summary(group: H1Group, tag: TagId) -> Summary {
     // A plasma draws on objects; every other group is described in the world.
     let l = match group {
-        H1Group::Spla => native_render::h1::plasma::blank_look(tag, Origin::Object, false),
+        H1Group::Spla => h1_render::plasma::blank_look(tag, Origin::Object, false),
         _ => look::look(group, tag, Origin::World, false),
     };
     let placeholder = matches!(l.family, Family::Placeholder);

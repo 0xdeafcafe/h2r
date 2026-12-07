@@ -323,7 +323,7 @@ impl Glue {
         let mut h1 = H1Draws::new(globals.time, builder.view().map(|v| v.camera.position));
         let h1_parts = Arc::clone(&models.h1);
         let h1_resident = h1_parts.lock().unwrap_or_else(|e| e.into_inner());
-        // The Halo 3 parts likewise (`native_render::h3::objects`).
+        // The Halo 3 parts likewise (`h3_render::objects`).
         let mut h3 = H3Draws::default();
         let h3_parts = Arc::clone(&models.h3);
         let h3_resident = h3_parts.lock().unwrap_or_else(|e| e.into_inner());
@@ -600,7 +600,7 @@ impl Glue {
         if !h1.opaque.is_empty() {
             h1_opaque.push(native_render::stage::FrameOp::Stage {
                 slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view_index },
-                stage: Box::new(native_render::h1::objects::ObjectStage {
+                stage: Box::new(h1_render::objects::ObjectStage {
                     objects: Arc::clone(&h1_parts),
                     draws: std::mem::take(&mut h1.opaque),
                     pass: native_render::passes::Pass::Objects,
@@ -611,7 +611,7 @@ impl Glue {
         if !h3.opaque.is_empty() {
             h1_opaque.push(native_render::stage::FrameOp::Stage {
                 slot: frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: view_index },
-                stage: Box::new(native_render::h3::objects::ObjectStage {
+                stage: Box::new(h3_render::objects::ObjectStage {
                     objects: Arc::clone(&h3_parts),
                     draws: std::mem::take(&mut h3.opaque),
                     pass: native_render::passes::Pass::Objects,
@@ -642,9 +642,9 @@ impl Glue {
 /// material after its opaque ones, unsorted.
 #[derive(Default)]
 struct H3Draws {
-    opaque: Vec<native_render::h3::objects::Draw>,
+    opaque: Vec<h3_render::objects::Draw>,
     /// The probe of the object last added, by its sphere.
-    probe: Option<(([f32; 3], f32), native_render::h3::probe::Probe)>,
+    probe: Option<(([f32; 3], f32), h3_render::probe::Probe)>,
 }
 
 impl H3Draws {
@@ -655,10 +655,10 @@ impl H3Draws {
     #[allow(clippy::too_many_arguments)]
     fn add(
         &mut self,
-        resident: Option<&native_render::h3::objects::H3Objects>,
+        resident: Option<&h3_render::objects::H3Objects>,
         model: u32,
         sphere: ([f32; 3], f32),
-        (colours, rounds): (native_render::h3::reference::ChangeColours, Option<i32>),
+        (colours, rounds): (h3_render::reference::ChangeColours, Option<i32>),
         section: &render_bridge::native_scene_lists::DisplaySection,
         native: &engine::render::light_gather::first_person_items::Native,
         made: &mut Instanced,
@@ -673,12 +673,12 @@ impl H3Draws {
         let probe = match self.probe {
             Some((at, probe)) if at == sphere => probe,
             _ => {
-                let probe = native_render::h3::objects::probe_of(sphere.0, sphere.1);
+                let probe = h3_render::objects::probe_of(sphere.0, sphere.1);
                 self.probe = Some((sphere, probe));
                 probe
             }
         };
-        self.opaque.push(native_render::h3::objects::Draw { key, palette: section.rows.clone(), probe, change_colours: colours, rounds });
+        self.opaque.push(h3_render::objects::Draw { key, palette: section.rows.clone(), probe, change_colours: colours, rounds });
         true
     }
 }
@@ -691,7 +691,7 @@ struct H1Draws {
     /// The eye and the render clock (seconds); `None` when either does not
     /// read, and the parts draw nothing.
     at: Option<([f32; 3], f32)>,
-    opaque: Vec<native_render::h1::objects::Draw>,
+    opaque: Vec<h1_render::objects::Draw>,
     sorted: Vec<crate::native_layers_glue::SortedH1>,
 }
 
@@ -704,13 +704,13 @@ impl H1Draws {
     /// in the object's note and the gap log.
     fn add(
         &mut self,
-        resident: Option<&native_render::h1::objects::H1Objects>,
+        resident: Option<&h1_render::objects::H1Objects>,
         model: u32,
         section: &render_bridge::native_scene_lists::DisplaySection,
         native: &engine::render::light_gather::first_person_items::Native,
         made: &mut Instanced,
     ) {
-        use native_render::h1::{look::Family, objects::Draw};
+        use h1_render::{look::Family, objects::Draw};
         made.parts += 1;
         let s = section.section;
         let Ok(part) = u8::try_from(native.part) else {
@@ -744,7 +744,7 @@ impl H1Draws {
                 made.items += 1;
                 // Halo 2's class for an object transparent and the depth its
                 // record's entry would take, so the two sort as one list.
-                let item = native_render::h1::object::sort_item(entry, native.depth, 0);
+                let item = h1_render::object::sort_item(entry, native.depth, 0);
                 self.sorted.push(crate::native_layers_glue::SortedH1 {
                     key: SortKey { class: item.class, depth: item.depth, tie: 0, plane: None, position: native.centre },
                     draw,

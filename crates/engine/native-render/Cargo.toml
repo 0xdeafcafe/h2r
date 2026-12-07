@@ -43,11 +43,8 @@ font = { path = "../../formats/font" }
 frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 scene-extract = { path = "../../engine/scene-extract" }
-# The Halo 3 lightmap bundle the Halo 3 family samples (h3/world.rs).
+# The lightmap bundle (bundle_world.rs, program.rs) and the water pack (water/).
 content = { workspace = true, optional = true }
-# `spla`'s numbers (h1/plasma.rs): the tag layouts the converter and the renderer share.
-h1-contract.workspace = true
-h3-tags.workspace = true
 
 [dev-dependencies]
 lifted = { path = "../../runtime/lifted" }
@@ -60,8 +57,6 @@ timeline = { path = "../../runtime/timeline" }
 gfx = { path = "../../platform/gfx" }
 pollster = "1"
 xiso.workspace = true
-# Validates the Halo 1 family's WGSL without a device (tests/h1_foundation.rs).
-naga = { version = "30", features = ["wgsl-in"] }
 
 [[test]]
 name = "it"

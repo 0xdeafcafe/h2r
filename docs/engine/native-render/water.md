@@ -67,7 +67,7 @@ The scene copy is the frame's display colour; `water_from_screen` inverts `h3_to
 
 ### Drawing
 
-`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. Its record (`GpuWorld::h3_water` → `Water::encode`) copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
+`H3WaterStage` (`game-render::native_layers_glue::h3`) is the sorted list's first stage when the BSP has water (`Ready::h3_water`): over the opaque world, under every transparent the list sorts. Its record (`h3_render::water::draw` over `GpuWorld::level_water` → `Water::encode`) copies the view's colour and depth into the water's own copies (made again when the attachments' size or formats change), writes the view block and each look's block (`look_block`: the animation stepped to the clock, the exposure, the Reflections mode, the eye), then draws every surface with depth tested and written, no blend: the pass composes the scene itself.
 
 ### Reflections
 
@@ -83,9 +83,9 @@ The stage reports its flat stretches as mirror planes (`water::planes`: triangle
 
 | Caller | Calls |
 |---|---|
-| `game-render::native_world_glue` (BSP load) | `halo3_water` reads the pack by structure checksum; `ProgramSet::install_h3_water` → `h3::water::new` → `water::gpu::Water::new` |
+| `game-render::native_world_glue` (BSP load) | `halo3_water` reads the pack by structure checksum; `h3_render::water::install` → `ProgramSet::install_level_water` (`h3_render::water::new` → `water::gpu::Water::new`) |
 | `native_layers_glue::sorted_plan` | `H3WaterStage` first in the transparents slot when `Ready::h3_water` is set |
-| `H3WaterStage::record` | `GpuWorld::h3_water`: the look blocks (`look_block`) and `Water::encode` (copies, uniforms, draws) |
+| `H3WaterStage::record` | `h3_render::water::draw`: the look blocks (`look_block`) and `Water::encode` (copies, uniforms, draws) |
 | `Water::encode` | `frame_graph::reflections::group_for` for group 2 |
 
 Groups: 0 the view block; 1 the look block, the seven maps, two samplers, the light (`LIGHT_BINDING` on); 2 the reflections; 3 the scene copies.

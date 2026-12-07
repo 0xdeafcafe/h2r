@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use content::lightmap_bundle::{Bundle, ShLevel, f16_unpack};
 
 use super::world::{H3Look, atlas_texels, mean_texel};
-use crate::world::{Owner, World};
+use native_render::world::{Owner, World};
 
 /// A probe: four SH layers, as a bundle texel's.
 pub type Probe = [[f32; 4]; 4];
