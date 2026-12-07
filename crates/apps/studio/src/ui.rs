@@ -2159,7 +2159,7 @@ fn ground_outliner(
 fn halo1_outliner(
     ui: &Ui,
     app: &App,
-    view: &editor_core::halo1::H1View,
+    view: &h1_view::view::H1View,
     actions: &mut Vec<Action>,
 ) {
     use crate::app::block_of;
@@ -2167,7 +2167,7 @@ fn halo1_outliner(
     ui.separator();
     let sel = app.session.selected();
     theme::panel_body(ui, "##h1-outliner-body", || {
-        for kind in editor_core::halo1::H1Kind::ALL {
+        for kind in h1_view::view::H1Kind::ALL {
             let block = block_of(kind);
             let n = view.of(kind).count();
             let header = format!("{}  {}  ({n})", theme::block_icon(block), kind.label());
@@ -2221,7 +2221,7 @@ impl Studio {
         &self,
         ui: &Ui,
         app: &App,
-        view: &editor_core::halo1::H1View,
+        view: &h1_view::view::H1View,
     ) {
         ui.text_colored(
             theme::WARN,

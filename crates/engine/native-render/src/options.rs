@@ -175,6 +175,23 @@ pub fn set_lightmap_scale(scale: f32) {
     LIGHTMAP_SCALE.store(scale.to_bits(), std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The live `lightmap.view` render param, as f32 bits (0).
+static LIGHTMAP_VIEW: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Sets which term of the bundle's light the arm draws (`lightmap.view`):
+/// 0 the light, 1 ambient with vectors, 2 sun, 3 shade, 4 baked `V`, 5
+/// ambient alone; anything else (or not finite): 0.
+pub fn set_lightmap_view(view: f32) {
+    let view = view.round();
+    let view = if view.is_finite() && (0.0..=5.0).contains(&view) { view } else { 0.0 };
+    LIGHTMAP_VIEW.store(view.to_bits(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The arm's view (0: the bundle's light).
+pub fn lightmap_view() -> f32 {
+    f32::from_bits(LIGHTMAP_VIEW.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 /// The lightmap page multiplier (1: retail's page).
 pub fn lightmap_scale() -> f32 {
     f32::from_bits(LIGHTMAP_SCALE.load(std::sync::atomic::Ordering::Relaxed))

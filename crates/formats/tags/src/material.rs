@@ -424,14 +424,13 @@ impl H1Group {
 
 /// What a material's shader tag draws as: Halo 2's translated programs, or
 /// one of Halo 1's nine groups ([`ShaderLibrary::drawn`]). This is the one
-/// place a tag's group is tested.
+/// place a tag's group is tested. A tag of a game's own layout is not here:
+/// its group is the game crate's, and [`ShaderLibrary::stored_bytes`] hands
+/// it the tag's root.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Drawn {
     Translated(DrawnShader),
     Halo1 { group: H1Group, tag: TagId },
-    /// A Halo 3 material in the store's own layout
-    /// ([`crate::h3_shader`], group `rmsh`).
-    Halo3 { tag: TagId },
 }
 
 /// A selected tag binding and its position within the layer.
@@ -799,25 +798,22 @@ impl ShaderLibrary {
     /// group alone, else [`Self::drawn_shader`]. A Halo 2 tag never takes
     /// the Halo 1 arm and a Halo 1 tag never takes the translated one.
     pub fn drawn(&self, id: TagId) -> Result<Drawn> {
-        if self.group_of(id) == Some(crate::h3_shader::GROUP) {
-            return Ok(Drawn::Halo3 { tag: id });
-        }
         match self.h1_group(id) {
             Some(group) => Ok(Drawn::Halo1 { group, tag: id }),
             None => self.drawn_shader(id).map(Drawn::Translated),
         }
     }
 
-    /// A stored Halo 3 shader's root ([`crate::h3_shader::Halo3Shader`]);
-    /// `None` for a tag of another group or one the metadata does not
-    /// cover.
-    pub fn h3_shader(&self, id: TagId) -> Option<crate::h3_shader::Halo3Shader> {
-        if self.group_of(id) != Some(crate::h3_shader::GROUP) {
+    /// The first `len` bytes of the root of tag `id`, when it is in `group`
+    /// and the metadata covers them: a game's own stored layout, which its
+    /// crate decodes (`h3_tags::shader::Halo3Shader::parse`). `None` for a
+    /// tag of another group or one the metadata does not cover.
+    pub fn stored_bytes(&self, id: TagId, group: FourCC, len: usize) -> Option<&[u8]> {
+        if self.group_of(id) != Some(group) {
             return None;
         }
         let &(_, address) = self.tags.get(&id)?;
-        let bytes = self.meta.bytes(address, crate::h3_shader::ROOT).ok()?;
-        crate::h3_shader::Halo3Shader::parse(bytes)
+        self.meta.bytes(address, len).ok()
     }
 
     /// What the shader begin draws for the tag `id`: a `shad`, or the

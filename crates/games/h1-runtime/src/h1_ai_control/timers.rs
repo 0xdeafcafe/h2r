@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use guest_layout::{DatumHandle, entry::Cx, memory::{GuestMemory, MemFault}, view::objects};
-use hs::h1_ai_slots::timers::{
+use h1_tags::ai_slots::timers::{
     self, BLOCKS, HEADER, REVEAL_PLAYERS, SQUADS, TIME_UNITS_PER_SECOND, UPDATE_TIME,
 };
 

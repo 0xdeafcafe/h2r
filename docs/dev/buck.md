@@ -1,7 +1,7 @@
 # Buck2 build
 
 Status: Built. Linux builds every workspace crate with Buck2; Cargo.toml stays the source of truth.
-Code: `scripts/update-buck.py`, `build-support/buck/workspace_rules.bzl`, `toolchains/host_toolchain.bzl`, `devenv.nix`, `third-party/rust/fixups/`.
+Code: `scripts/update-buck.py`, `build/buck/workspace_rules.bzl`, `build/toolchains/host_toolchain.bzl`, `devenv.nix`, `build/third-party/rust/fixups/`.
 Switch: `-c build_mode.mode=debug|release`, `-c build_mode.steamos=true|false`, `[h2] disc`, `[h2] opt`, `[steamos] device`.
 
 [Buck2](https://buck2.build) builds the Rust workspace, the game module and
@@ -63,12 +63,12 @@ platform, and most of them cannot build on Linux.
 
 `scripts/update-buck.py` reads `cargo metadata` and writes two things.
 
-**Third party.** `third-party/rust/Cargo.toml` depends on every external
+**Third party.** `build/third-party/rust/Cargo.toml` depends on every external
 package a workspace member uses, at the exact resolved version and with the
 features Cargo's resolver unified. Reindeer reads it with a copy of
-`Cargo.lock` and writes `third-party/rust/BUCK`. Crates are not vendored:
+`Cargo.lock` and writes `build/third-party/rust/BUCK`. Crates are not vendored:
 each is an `http_archive` from crates.io pinned by SHA-256. A package used
-at two versions gets a version suffix (`//third-party/rust:sha2-0_10`). The
+at two versions gets a version suffix (`//build/third-party/rust:sha2-0_10`). The
 script fails if Reindeer resolves a version the workspace lock does not
 contain.
 
@@ -87,11 +87,11 @@ paths. It holds the crate, plus every package its sources reach through a
 scripts. Directories are real, so `../` resolves the way it does in a
 checkout. Files outside `crates/` (test fixtures under `docs/` or `web/`,
 `Cargo.lock`) enter a tree one by one, and only if git does not ignore them
-(`build-support/buck/root_exports.bzl`). Game data never enters a tree:
+(`build/buck/root_exports.bzl`). Game data never enters a tree:
 `disc/` is excluded, and so are ignored captures such as the README frames.
 
 First-party build scripts run in the same tree
-(`build-support/buck/run_buildscript.py`), with `CARGO_MANIFEST_DIR` and the
+(`build/buck/run_buildscript.py`), with `CARGO_MANIFEST_DIR` and the
 working directory set to the crate's directory in it and `CARGO_CFG_*` from
 `rustc --print cfg`. Only declared values reach a script: the C toolchain,
 `PATH` and Cargo's variables. Their `rustc-cfg`, `rustc-env`,
@@ -107,7 +107,7 @@ devenv shell
 python3 scripts/update-buck.py
 ```
 
-Commit the regenerated `BUCK` files, `third-party/rust/` and any new fixup
+Commit the regenerated `BUCK` files, `build/third-party/rust/` and any new fixup
 with the Cargo change. `--first-party` skips Reindeer when only first-party
 manifests or sources changed (a new `include_str!` of another crate counts).
 `--check` regenerates, lists the files that differ, puts the committed ones
@@ -120,7 +120,7 @@ committed graph uses the default feature set. Running the generator without
 this flag restores that graph. [Rules editor](../apps/studio/rules-editor.md#slices)
 
 A third-party crate with a build script needs
-`third-party/rust/fixups/<crate>/fixups.toml`; Reindeer warns about each one
+`build/third-party/rust/fixups/<crate>/fixups.toml`; Reindeer warns about each one
 that has none. Prefer `buildscript.run = true`. A script that compiles C
 and links it also needs `rustc_link_lib` and `rustc_link_search` under
 `[buildscript.run]` (`ring`, `zstd-sys`). Use `buildscript.run = false` when
@@ -137,14 +137,14 @@ the workflow (`BUCK2_TAG`, `BUCK2_SHA256`, installed by
 
 - `rules` runs `python3 scripts/update-buck.py --check` and `git diff
   --exit-code`, so a Cargo change without its regenerated `BUCK` files and
-  `third-party/rust/` fails.
+  `build/third-party/rust/` fails.
 - `build` runs `buck2 build -c build_mode.mode=release //crates/apps/cli:h2
   //crates/apps/h2-tools:h2-tools`, the Linux and SteamOS desktop binary
   and the tools it runs ([linux.md](../apps/app/linux.md),
   [cli-tools.md](../apps/h2-tools/cli-tools.md)).
 
-The game module (`//platform/linux:module`) and the SteamOS package
-(`//platform/steamos:run`) read the disc, so CI never builds them.
+The game module (`//ship/platform/linux:module`) and the SteamOS package
+(`//ship/platform/steamos:run`) read the disc, so CI never builds them.
 
 ## Differences from Cargo
 

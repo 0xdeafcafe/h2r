@@ -1008,6 +1008,12 @@ impl Custom {
                 }
             }
         }
+        // A registered grenade step takes no grenade at a throw while the
+        // variant's flag holds on this machine (the engine reads no
+        // variant, `sim_objects::grenade_steps::unlimited`).
+        sim_objects::grenade_steps::set_unlimited(
+            mode == Some(crate::skulls_mp::MODE_MULTIPLAYER) && variant.unlimited_grenades(),
+        );
         // The variant's Unlimited Grenades: the host's (or a lone
         // machine's) units, every player's.
         if mode == Some(crate::skulls_mp::MODE_MULTIPLAYER)

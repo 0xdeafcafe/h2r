@@ -17,7 +17,7 @@ use h1_campaign::scripts::{
     compile::{Compiled, Cutscenes, Missing, compile_with_conversations},
     translate::{Table, Target},
 };
-use hs::h1_conversation::{BUILTINS, Op};
+use h1_tags::conversation::{BUILTINS, Op};
 use hs::vm::{Cell, Engine, EngineCall, EngineError, HsType, ScenarioGlobals, Vm, VmImage};
 
 const BASE: u32 = 0x8000_0000;
@@ -182,7 +182,7 @@ fn every_campaign_conversation_compiles_with_its_source_sounds() {
             "{level}: missing sound tags"
         );
 
-        use hs::h1_conversation::spawn::*;
+        use h1_tags::conversation::spawn::*;
         let word = |at: usize| u32::from_le_bytes(code.strings[at..at + 4].try_into().unwrap());
         if !scopes.voice_definitions.is_empty() {
             assert_eq!(word(4), SIGNATURE, "{level}: voice metadata signature");
@@ -341,7 +341,7 @@ impl Engine for DialogueEngine {
             Op::RememberVoice => {}
             Op::StartSound => {
                 let tag = globals
-                    .get(a, HsType(hs::h1_conversation::SOUND))
+                    .get(a, HsType(h1_tags::conversation::SOUND))
                     .unwrap()
                     .0;
                 let object = globals.get(b, HsType::OBJECT).unwrap_or(Cell::NONE).0;

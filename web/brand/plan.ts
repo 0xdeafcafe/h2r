@@ -1,6 +1,6 @@
 // What `bun run brand` makes (run.ts draws it): the web app's icons, its
 // manifest and the default link-preview card, all from the project's own
-// app icon art (art/app-icon/README.md: hand-drawn, NASA Blue Marble
+// app icon art (content/app-icon/README.md: hand-drawn, NASA Blue Marble
 // albedo, nothing from the game). Everything here is pure, for tests.
 
 import { BACKGROUND, DASH_NAME, STATS_NAME, THEME } from "../src/brand";
@@ -9,13 +9,13 @@ import { STATS_ROOT, statsPath } from "../src/routes";
 /** Paths from the repository root. */
 export const SOURCES = {
   /** The 16-unit Mac icon redrawn for tiny sizes: true vector, opaque. */
-  micro: "art/app-icon/sources/macos-optical-micro.svg",
+  micro: "content/app-icon/sources/macos-optical-micro.svg",
   /** The iOS icon: the full scene, square and opaque. */
-  scene: "platform/ios/H2iOS/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
+  scene: "ship/platform/ios/H2iOS/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png",
   /** The Mac icon: the scene on a rounded plate, transparent around it. */
   plated: "crates/apps/app-icon/assets/AppIcon-512.png",
   /** The Apple TV top shelf: the scene, wide. */
-  shelf: "platform/tvos/H2TV/Assets.xcassets/App Icon & Top Shelf Image.brandassets/Top Shelf Image.imageset/TopShelf@2x.png",
+  shelf: "ship/platform/tvos/H2TV/Assets.xcassets/App Icon & Top Shelf Image.brandassets/Top Shelf Image.imageset/TopShelf@2x.png",
   /** The fonts the card's words are set in (OFL, in the repository). */
   orbitron: "web/src/dash/fonts/Orbitron-wght.ttf",
   barlow: "web/src/dash/fonts/BarlowCondensed-SemiBold.ttf",

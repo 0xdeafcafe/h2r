@@ -9,7 +9,7 @@
 //! so it follows the parameter sets. The payload is [`UUID`] then a
 //! fixed little-endian body ([`BODY_LEN`] bytes, layout on
 //! [`encode_body`]); the NAL escapes with emulation prevention bytes
-//! like any other. The reader is `platform/quest/app/src/main/cpp/record.c`,
+//! like any other. The reader is `ship/platform/quest/app/src/main/cpp/record.c`,
 //! pinned to the same fixture bytes (`render_record_fixture.hex`).
 
 /// The video codec an Annex-B access unit is in: what the NAL header
@@ -585,7 +585,7 @@ pub mod tests {
         assert_eq!(decode_body(&body[..10]), None);
     }
 
-    /// The bytes `platform/quest/app/src/main/cpp/record_test.c` parses: the
+    /// The bytes `ship/platform/quest/app/src/main/cpp/record_test.c` parses: the
     /// sample's SEI NAL. `PRINT_FIXTURE=1` prints it to regenerate.
     const FIXTURE: &str = include_str!("render_record_fixture.hex");
 

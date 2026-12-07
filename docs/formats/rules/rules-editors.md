@@ -2,16 +2,16 @@
 
 Status: Built. The extensions have not been through a person's install
 on a clean machine; see "Not verified".
-Code: `editors/vscode/` (the VS Code extension), `editors/zed/` (the Zed
-extension), `editors/tree-sitter-rules/` (the grammar Zed highlights with),
+Code: `crates/tools/rules-editors/vscode/` (the VS Code extension), `crates/tools/rules-editors/zed/` (the Zed
+extension), `crates/tools/rules-editors/tree-sitter-rules/` (the grammar Zed highlights with),
 `crates/apps/h2-tools/src/rules_lsp.rs` (`h2 rules lsp`),
 `crates/apps/h2-tools/src/hs_lsp.rs` (`h2 hs lsp`, over
 `crates/formats/hs/src/ide/`), `crates/apps/h2-tools/src/studio_link.rs`
 (the commands' calls to Studio),
 `crates/apps/h2-tools/src/rules_editors.rs` (`h2 rules editors`). Tests: each
 module's `tests`, `crates/formats/rules/src/ide/tests.rs`,
-`crates/formats/hs/src/ide/tests.rs`, `editors/vscode/test/`,
-`editors/tree-sitter-rules/test/corpus/`.
+`crates/formats/hs/src/ide/tests.rs`, `crates/tools/rules-editors/vscode/test/`,
+`crates/tools/rules-editors/tree-sitter-rules/test/corpus/`.
 Switch: `H2_STUDIO` (the Studio socket the commands call).
 
 The same extensions edit HaloScript, the scenario scripts Studio writes
@@ -35,7 +35,7 @@ into Studio and the paired game, and Studio's edits go to the file
 2. Run `h2 rules editors install`.
    - **VS Code**: it finds `code` (on `PATH`, in Homebrew's or
      `/usr/local`'s `bin`, or inside `Visual Studio Code.app`), takes the
-     newest `h2-rules-<version>.vsix` in `editors/vscode/` of the tree `h2`
+     newest `h2-rules-<version>.vsix` in `crates/tools/rules-editors/vscode/` of the tree `h2`
      was built from, else downloads `h2-rules.vsix` from the
      `editors-latest` release (`EDITORS_RELEASE`), else builds one there
      with npm, and runs `code --install-extension <vsix> --force`.
@@ -43,7 +43,7 @@ into Studio and the paired game, and Studio's edits go to the file
    - **Zed**: Zed installs a dev extension from its command palette only,
      so the command prints the steps: install Rust with rustup (Zed builds
      the extension itself, for WebAssembly), run **zed: install dev
-     extension**, and pick `editors/zed`.
+     extension**, and pick `crates/tools/rules-editors/zed`.
    - `h2 rules editors install vscode` or `install zed` does one.
 3. Run `h2 rules editors status`: whether VS Code has
    `h2recomp.h2-rules` (from `code --list-extensions --show-versions`),
@@ -54,11 +54,11 @@ into Studio and the paired game, and Studio's edits go to the file
    (**Open in VS Code**).
 
 By hand: `code --install-extension h2-rules-0.1.0.vsix` for VS Code. For
-Zed, `editors/zed/extension.toml` names the grammar by repository and
+Zed, `crates/tools/rules-editors/zed/extension.toml` names the grammar by repository and
 commit; for a grammar not yet pushed, point its `repository` at
 `file:///<checkout>` (Zed fetches the grammar with git, so the commit must
-be committed locally) and keep `path = "editors/tree-sitter-rules"`. The
-extension's README (`editors/zed/README.md`) has both forms.
+be committed locally) and keep `path = "crates/tools/rules-editors/tree-sitter-rules"`. The
+extension's README (`crates/tools/rules-editors/zed/README.md`) has both forms.
 
 ## What the editors do
 
@@ -85,7 +85,7 @@ positions, as `initialize` declares (`positionEncoding: "utf-16"`).
 
 On their own:
 
-- **VS Code** (`editors/vscode/`): the `rules` language for `*.rules`; a
+- **VS Code** (`crates/tools/rules-editors/vscode/`): the `rules` language for `*.rules`; a
   TextMate grammar (`syntaxes/rules.tmLanguage.json`) for every keyword,
   the types and set words, strings with `{hole}` templates and escapes,
   numbers, time literals (`5s`, `300t`, `1.5s`), comments, operators,
@@ -102,7 +102,7 @@ On their own:
   it, and a change of `h2rules.serverPath` does too; the **H2 Rules**
   output channel logs which binary started, and `h2rules.trace.server`
   logs the traffic in **H2 Rules Trace**.
-- **Zed** (`editors/zed/`): the `Rules` language for `*.rules`, its
+- **Zed** (`crates/tools/rules-editors/zed/`): the `Rules` language for `*.rules`, its
   brackets, indents, outline and highlights from the
   `tree-sitter-rules` grammar (`languages/rules/*.scm`), and a WebAssembly
   extension (`src/lib.rs`, over `zed_extension_api`) whose
@@ -112,7 +112,7 @@ On their own:
   extension API has no hook for semantic tokens: the server sends them,
   and whether Zed paints them over the tree-sitter highlights is Zed's
   setting.
-- **tree-sitter-rules** (`editors/tree-sitter-rules/`): a grammar of the
+- **tree-sitter-rules** (`crates/tools/rules-editors/tree-sitter-rules/`): a grammar of the
   whole language as `crates/formats/rules/src/lang/lex.rs` and
   `parse.rs` define it, with corpus tests. `src/parser.c` is generated
   (`tree-sitter generate`) and committed; CI checks it matches
@@ -123,7 +123,7 @@ On their own:
   statement). It is looser than `parse.rs` in a few places (two
   statements on a line without `;`, any expression as a label count or
   match pattern); `grammar.js`'s header lists them. Highlighting needs
-  no more. `editors/zed/extension.toml` pins the grammar to a commit of
+  no more. `crates/tools/rules-editors/zed/extension.toml` pins the grammar to a commit of
   this repository (`rev`), so a grammar change lands in Zed after that
   commit is pushed and `rev` moves to it.
 

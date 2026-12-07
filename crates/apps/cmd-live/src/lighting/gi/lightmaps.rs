@@ -521,6 +521,9 @@ fn bake_one(
                 t.fit.as_secs_f64(),
                 dir.display()
             );
+            if let Some(phases) = &t.phases {
+                println!("{name} BSP {bsp_index}: transport phases: {phases}");
+            }
             (t.transport, t.baseline)
         }
     };
@@ -559,7 +562,8 @@ fn bake_one(
         }
     };
     let sky_fitted = sky_fit.iter().any(|v| v.iter().any(|&c| c > 0.0));
-    // The same sky for the GPU's paths: a texel's sky by its cluster, a
+    // The same sky for the GPU's paths: a texel's sky by the cluster of
+    // its centre lifted off the surface (`gpu_paths::texel_sky_point`), a
     // hit's by its triangle's cluster (`light_bake::gpu_paths::SkyTable`).
     let texel_sky = |p: light_bake::V3| {
         lookup
@@ -619,6 +623,12 @@ fn bake_one(
         line.push_str(&format!(
             "\n  {} chart edge texels sampled at their triangle's nearest point",
             baked.edge_texels
+        ));
+    }
+    if baked.skyless_texels > 0 {
+        line.push_str(&format!(
+            "\n  {} texels lie in no cluster with a sky; their rays that leave the level took no sky light",
+            baked.skyless_texels
         ));
     }
     let misses = sky_misses.load(std::sync::atomic::Ordering::Relaxed);

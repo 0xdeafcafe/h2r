@@ -26,7 +26,7 @@ use std::io::{Read, Seek};
 use h1_convert::structure as h1s;
 use h3_map::tag::Struct;
 use h3_map::{FourCc, H3Map, TagId};
-use tags::h3_shader::Family;
+use h3_tags::shader::Family;
 
 use crate::shader::{self, Chart, RenderMethod, Stored};
 use crate::{Result, invalid};

@@ -66,7 +66,7 @@ the calls before it):
 | Rules modes and variants | `rules` and `variant` items (`content/core/rules/`, `content/modes/rules/`) | `rules::builtin::Registry` from the set (`workspace::script_registry`); the constants of `rules::builtin` are the same files; list entries by `community_variants`, installed at boot with the set's registry |
 | The default hopper's playlists | a `playlist` item (`content/modes/playlists/default.toml`, `content::playlist::Fragment`) | `workspace::hopper_fragments` lists a set's fragments for the server |
 | Campaign cards, icon fonts, the bot gear glyph | `kit` items: `content/halo1/` (`campaign-cards`) and `content/core/` (`glyphs`); the cards and the icon sets are the user's, given by the boot (PK12) | `workspace::PackageRewrite` runs the kits' steps (`workspace::kits`): `campaign_cards::add_cards` on mainmenu, and `Icons::patch_font` then `bot_mark::patch` on each font file |
-| Announcer clips | `art/announcer/` | baked; one WAV per medal of ours (`art/announcer/README.md`) |
+| Announcer clips | `content/announcer/` | baked; one WAV per medal of ours (`content/announcer/README.md`) |
 | Community mods | none (Live) | imported as map packages with credit (`h2 live mods import`), grouped as mod packs |
 
 ## The new UI
@@ -628,7 +628,7 @@ maps = "multiplayer"
 | `vr-grip` | one weapon's VR pose YAML (`content/vr/grips/*.grip.yaml`), checked by `workspace::vr_grip` | opens in **VR poses** offline. The editor saves the trigger and support palms, shoulder contact, supported aim settling time, barrel and arm settings to a local package. **Preview contact in game** sends the right-hand contact to the equipped weapon in a paired Edit session. The game's stock grip loader reads the checkout's `content/vr` package ([vr-head-look.md](../../extensions/game/vr-head-look.md#editing-the-grip-live)) | client |
 | `sky-clouds` | one map's volumetric cloud layer YAML (`content/sky/*.clouds.yaml`, `frame_types::sky_clouds::SkyClouds`), checked by `workspace::sky_clouds`; `maps` names the levels it covers | no tag: the game puts the item of the map it loads in force ([clouds.md](../../engine/native-render/post/clouds.md), "The content item"); lists under **Sky** | client |
 | `lightmap` | one lightmap recipe YAML (`lightmaps/<name>.lightmap.yaml`, `content::lightmap_recipe::RecipeDoc`: density, shade density, sun radius, sky gain, fill, calibrate, tier), checked by `workspace::lightmap`; `maps` names the levels it covers, and every item that takes a map is laid over the defaults in load order ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md), "Install") | no tag: the bake and the game's loader read it; the bundles it bakes never travel; lists under **Lighting** | client |
-| `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../tools/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
+| `sandbox` | one game's sandbox table YAML (`content/*/sandboxes/<id>.sandbox.yaml`, `workspace::sandbox`): roles to full tag paths, casts, aliases ([asset-store.md](../../games/h1/asset-store.md), "The sandbox table") | no tag: the level build reads the set's tables | sim |
 | `strings` | YAML by name and language | `unic` rows | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
 | `variant` | a settings or scripted `.rules` file or a portable `.h2variant` record | the boot list reads script-based entries in manifest order | sim |
@@ -1001,7 +1001,7 @@ as its unit: a project is a `map` item, a `ContentKit` is a builder, and
 | `core` (built, PK8: the `rules` items) | `rules` (the seven retail types), `strings`, `kit: glyphs` (built, PK12: icon fonts, the gear) | `rules::builtin`'s engine constants, `Icons::patch_font`, `bot_mark::patch` |
 | `ui` (built, PK5) | `screens`, `screen-edits`; accepts `bitmap` items for art, `bitmap-images` for art appended to retail bitmaps | `content/ui/` holds the design, screen docs and retail edits |
 | `modes` (built, PK8: `variant`, `rules`, `playlist`, `hud`) | `rules` (the community modes, Siege, Firefight's director with its wave sets (built, PK12), which the director script is built from), `variant`, `playlist`, `hud`, `sound` (start lines), `map` (our Firefight and Siege maps, with `ground`) | the rest of the scripts of `rules::builtin` (now `content/modes/rules/`), `community_variants`' table of scripts, `crates/formats/firefight`'s built-in sets, `huds/firefight.rs` |
-| `superbounce` | `rules`, `hud`, `sound` (the announcer clips), `screens` | `hud-kit-core/src/views/superbounce*.rs`' element lists, `art/announcer/` |
+| `superbounce` | `rules`, `hud`, `sound` (the announcer clips), `screens` | `hud-kit-core/src/views/superbounce*.rs`' element lists, `content/announcer/` |
 | `pogo` (built, PK4) | `model`, `tag` (the weapons), `sound` (the clips `pogo_sound.rs` plays), `data` (the atlases, the pose set `pogo_pose.rs` reads) | `art/pogo/`, `PogoRewrite`; `content_kit::{kit, mesh, source, texture}` is the `model` builder's code and `inject::add_pogo` the test's reference |
 | `halo1` | `convert` (built, PK10: converter `halo1`, the tag store import of every campaign level and multiplayer map), `kit: campaign-cards` (built, PK12), `screens` | `h1_import_package::Halo1`, `campaign_cards::add_cards` |
 | `map-pack` (built, PK10: the `convert` item) | `convert` (converter `map-pack`: the nine maps and the title update from the user's Map Pack disc), `playlist` | `mappack_cmd::auto_install` at boot (`h2 import-mappack` and Live's capture still call it), the Map Pack rotations in `hopper/defaults.rs` |
@@ -1425,7 +1425,7 @@ campaign's dialogue is the evidence to check
 
 **The announcer and cloned voices.** `voice.say` makes a line and
 `voice.commit` puts it in the edit target as a `sound` item, in place of
-copying into `art/announcer`. A cloned line
+copying into `content/announcer`. A cloned line
 ([voice-cloning.md](voice-cloning.md)) commits the same way and may ship
 in a package; the dataset and the weights stay under the data root and
 `package.check` refuses them.

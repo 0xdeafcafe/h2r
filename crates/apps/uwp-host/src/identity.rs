@@ -1,6 +1,6 @@
 //! Package identity: the publisher id Windows derives from the manifest's
 //! `Publisher`, the package family name and the app's AUMID, which the
-//! Device Portal launches by (platform/xbox/deploy.sh).
+//! Device Portal launches by (ship/platform/xbox/deploy.sh).
 
 use sha2::{Digest, Sha256};
 

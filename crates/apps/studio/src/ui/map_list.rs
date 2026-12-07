@@ -10,7 +10,7 @@ use std::sync::Arc;
 use dear_imgui_rs::{TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use editor_core::MapSource;
-use editor_core::halo1::H1Source;
+use h1_view::view::H1Source;
 use editor_core::map_groups::MapGroup;
 
 use crate::app::map_pack::Picture;

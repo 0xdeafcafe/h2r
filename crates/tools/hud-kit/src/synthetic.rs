@@ -8,9 +8,9 @@
 //! test` draws the sheet from it.
 
 use anyhow::{Result, anyhow};
-use h1_map::bitmap::{BITM, Bitmap, IMAGE_LEN, Image, Sequence, Sprite};
 use hud_edit::layout::{self, bitmap as bw, text as tw};
 use map::build::{Block, TagPayload, TagSet};
+use map::flat_bitmap::{FlatBitmap, Sequence, Sprite};
 use map::{CacheType, FourCC, TagId};
 use tags::defs::{self, Val};
 
@@ -33,7 +33,7 @@ const ALWAYS: [u8; 20] = [
 const FRAG_STATE: [u8; 20] = [
     0x04, 0, 0, 0, 0, 0, 0, 0, 0x2a, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
-/// The plasma grenade widgets' (retail, V; `h1_objects::h1hud::GRENADE_STATES`).
+/// The plasma grenade widgets' (retail, V; the Halo 1 converter's grenade states, docs/games/h1-runtime/hud.md).
 const PLASMA_STATE: [u8; 20] = [
     0x08, 0, 0, 0, 0, 0, 0, 0, 0x26, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 ];
@@ -62,46 +62,18 @@ fn bitmap(
     sprite: (u16, u16),
     texel: impl Fn(u32, u32) -> [u8; 4],
 ) -> Result<TagId> {
-    let mut e = [0u8; IMAGE_LEN];
-    e[0..4].copy_from_slice(&BITM.0.to_le_bytes());
-    // Width, height, depth, 2D, A8R8G8B8 (11), linear and power of two.
-    for (at, v) in [
-        (4, size.0),
-        (6, size.1),
-        (8, 1),
-        (0xa, 0),
-        (0xc, 11),
-        (0xe, 0x11),
-    ] {
-        e[at..at + 2].copy_from_slice(&v.to_le_bytes());
-    }
-    let mut img = Image::parse(&e).map_err(|e| anyhow!("{name}: {e}"))?;
-    let len = h1_assets::bitmaps::decode::layout_len(&img).map_err(|e| anyhow!("{name}: {e}"))?;
-    img.pixel_size = len.next_multiple_of(h1_assets::bitmaps::convert::LOD_ALIGN) as u32;
-    let mut px = vec![0u8; img.pixel_size as usize];
+    let mut pixels = vec![0u8; usize::from(size.0) * usize::from(size.1) * 4];
     for y in 0..u32::from(sprite.1) {
         for x in 0..u32::from(sprite.0) {
             let [r, g, b, a] = texel(x, y);
             let i = ((y * u32::from(size.0) + x) * 4) as usize;
             // B, G, R, A.
-            px[i..i + 4].copy_from_slice(&[b, g, r, a]);
+            pixels[i..i + 4].copy_from_slice(&[b, g, r, a]);
         }
     }
-    let bm = Bitmap {
+    let bm = FlatBitmap {
         kind: 4,
-        encoding: 0,
-        usage: 0,
-        flags: 0,
-        detail_fade: 0.0,
-        sharpen: 0.0,
-        bump_height: 0.0,
-        sprite_budget: [0, 0],
-        color_plate: [size.0, size.1],
-        blur: 0.0,
-        alpha_bias: 0.0,
-        mipmap_count: 0,
-        sprite_usage: 0,
-        sprite_spacing: 0,
+        size,
         sequences: vec![Sequence {
             name: "sprite".into(),
             first_image: 0,
@@ -117,10 +89,9 @@ fn bitmap(
                 registration: [0.0, 0.0],
             }],
         }],
-        images: vec![img],
+        pixels,
     };
-    let (out, _) = h1_assets::bitmaps::convert::convert_with(&bm, |_| Ok(px.clone()))
-        .map_err(|e| anyhow!("{name}: {e}"))?;
+    let out = bm.convert().map_err(|e| anyhow!("{name}: {e}"))?;
     out.install(set, name).map_err(|e| anyhow!("{name}: {e}"))
 }
 

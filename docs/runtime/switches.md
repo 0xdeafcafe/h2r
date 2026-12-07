@@ -37,6 +37,7 @@ An `impl.` name is an implementation switch
 | `H2_AUDIO_LATENCY_MS` | Starting audio playout target, 10 to 500 ms: the jitter buffer's on the logical clock, the lead ahead of the device on the real-time clock (`crates/extensions/game-core/src/dsound_glue.rs`). |
 | `H2_MIX_THREAD` | `0` mixes each logical audio quantum on the game thread; otherwise the sample half runs on the `audio-mix` thread. No effect on the real-time clock, which renders on the output thread ([dsound.md](../platform/dsound/dsound.md#mixing-off-the-game-thread)). |
 | `H2_AIM_ASSIST` | aim-assist strength. Off in any networked game. Its Controls row appears on iOS and is editable from the main menu ([aim-assist.md](../extensions/game/aim-assist.md)) |
+| `appearance.model`, `.primary`, `.secondary`, `.emblem_primary`, `.emblem_secondary`, `.emblem_foreground`, `.emblem_background` | The local player's appearance with retail's choices (`settings.toml` `[appearance]`, Player > Appearance, `player.appearance`); default 0 each; colours and emblem change on the player at once, the model at the next spawn. Feature id `appearance` ([player-appearance.md](../extensions/game/player-appearance.md)) |
 | `player.bot`, `h2 play --set player.bot=true` | A Clanker brain plays the local human seat through the pad tap, for benchmarks and spectating; a real press hands it back ([agent-api-sim.md](../extensions/agent/agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat)). Off by default; needs the `superbounce-assist` tap |
 | `superbounce`, `superbounce-assist` (`H2_FEATURES`) | `-superbounce` switches the whole [superbounce game type](../live/superbounce/superbounce.md#the-superbounce-game-type) off (it is on only in a game whose script requires `hud.superbounce`); `-superbounce-assist` the hold-X fall assist ([superbounce.md](../live/superbounce/superbounce.md#hold-x-the-fall-assist)), which also needs the player's `superbounce.fall_assist` setting on |
 | `H2_SUPERBOUNCE_TUTORIAL=1` | shows the [superbounce HUD's tutorial steps](../live/superbounce/superbounce.md#the-superbounce-game-type) in the training box the next time a game starts; without it they are not shown |
@@ -231,7 +232,7 @@ the final result through that directory.
 | `H2_NO_COOP_ROW` | If present, hides the co-op row (`crates/extensions/game/src/registration.rs`). |
 | `H2_HOST_*`, `H2_LEASE`, `H2_TOKEN`, `H2_LIVE`, `H2_DATA_*` | Dedicated host settings, leased credentials and bundle selection (`crates/apps/cmd-host/src/host_cmd`, [host build](../live/live-server/dedicated-host/dedicated-host-build.md)). |
 | `H2_IMAGE` (`h2 play --out`, `h2 host run --out`) | the game module directory. Play defaults to `$TMPDIR/h2boot`. A dedicated host defaults to the verified host-data bundle's `image/` and checks the module stamp ([The game module](../live/live-server/dedicated-host/dedicated-host-build.md#the-game-module)). An explicit `--out` takes precedence. |
-| `H2_HOST_COVERAGE` | `deploy/host/build.sh --module`: the coverage list for a slim module ([slim host](../live/live-server/dedicated-host/dedicated-host-build.md#slim-host)) |
+| `H2_HOST_COVERAGE` | `ship/deploy/host/build.sh --module`: the coverage list for a slim module ([slim host](../live/live-server/dedicated-host/dedicated-host-build.md#slim-host)) |
 | `H2_LIVE_*` | Live account, server and storage settings (`crates/apps/cli/src/play_live.rs`, `crates/live/live-server/src/standalone.rs`, `crates/live/live-worker/src/settings.rs`). |
 | `H2_XNET_*`, `H2_COOP_*` | XNet endpoint and network diagnostics, co-op overrides and test controls (`crates/live/live-hle/src/network_config.rs`, `crates/extensions/game-core/src/coop_live.rs`, `crates/apps/cmd-drive/src/coop_test_cmd.rs`). |
 | `H2_DATA`, `H2_DISC`, `H2_XBE`, `H2_BENCH_*`, `H2_REPLACED_OUT`, `H2_DECLARED_OUT`, `H2_CENSUS_OUT` (the census test, lift-pruning.md) | Data directory, local disc and executable inputs, and parameters for individual test or benchmark harnesses. |
@@ -295,9 +296,9 @@ The cross builds use Cargo target directories of their own, because `RUSTC_BOOTS
 
 | Switch | What |
 |---|---|
-| `H2_APPLE_TARGET_DIR` | the `h2host` runtime cross-built for tvOS or iOS (`platform/apple/build.sh`). Default `target/<tvos\|ios>-cross`. |
+| `H2_APPLE_TARGET_DIR` | the `h2host` runtime cross-built for tvOS or iOS (`ship/platform/apple/build.sh`). Default `target/<tvos\|ios>-cross`. |
 | `H2_APPLE_HOST_TARGET_DIR` | the host-side `h2` and packer that `build.sh` runs for the disc subset and game module. Default `target/apple-host-pack`. |
-| `H2_WINDOWS_TARGET_DIR` | the Windows cross build (`platform/windows/env.sh`, so `windows-dll` and `check-windows`). Default `target/windows-cross`. |
+| `H2_WINDOWS_TARGET_DIR` | the Windows cross build (`ship/platform/windows/env.sh`, so `windows-dll` and `check-windows`). Default `target/windows-cross`. |
 
 ## DualSense speaker and mute
 
@@ -320,13 +321,13 @@ Set by the platform scripts, the justfile and CI; the game reads none of them.
 | `H2_ISO` | `just iso=PATH` default: the disc image, else `H2_DISC`, else `disc/halo2.iso` (`justfile`). |
 | `H2_IMAGE_LIB`, `H2_CENSUS_COMMIT` | `scripts/crash-census.py`: the image module whose pruned table the guest callouts are looked up in (default the agent image's fast module), and the commit label printed in the report (default `the working tree`). |
 | `H2_PARITY_BOOT_SECS`, `H2_PARITY_CALL_SECS` | `scripts/render-parity`: the bound on the game reaching gameplay (default 420) and on each other call (default 60), in seconds. |
-| `H2_BIN` | An existing `h2` binary for `deploy/host/build.sh` and `scripts/h1-parity.sh`, instead of building one. |
-| `H2_OPT_VALUE` | The `H2_OPT` a Buck module rule exports to the build (`platform/linux/BUCK`). |
+| `H2_BIN` | An existing `h2` binary for `ship/deploy/host/build.sh` and `scripts/h1-parity.sh`, instead of building one. |
+| `H2_OPT_VALUE` | The `H2_OPT` a Buck module rule exports to the build (`ship/platform/linux/BUCK`). |
 | `H2_MAKEMSIX`, `H2_XBSYMDB` | Paths to the `makemsix` tool (`scripts/doctor.sh`) and the XbSymbolDatabase checkout (`crates/recompiler/symbols/src/lib.rs`, default `.tools/XbSymbolDatabase`). |
 | `H2_APPLE_TARGET_DIR`, `H2_APPLE_HOST_TARGET_DIR`, `H2_WINDOWS_TARGET_DIR` | Cargo target directories for the tvOS and iOS cross build, its host-side packer, and the Windows cross build ([building.md](../apps/cli/building.md)). |
 | `H2_XBOX` | The console's address for the `just` Xbox recipes. |
-| `H2_XBOX_OUT`, `H2_XBOX_TARGET_DIR`, `H2_XBOX_HOST_TARGET_DIR`, `H2_XBOX_KEYS`, `H2_XBOX_BUILD_DRY_RUN`, `H2_XBOX_API_CHECK` | `platform/xbox/build.sh`: package output directory, the two Cargo target directories, the signing key directory, a dry run that prints the plan, and `warn` to package despite imports missing on the console. |
-| `H2_XBOX_CER`, `H2_XBOX_PACKAGE_NAME`, `H2_XBOX_USER` | `platform/xbox/deploy.sh` and `xbox.sh`: the certificate to install, the package name (default `h2recomp.Halo2`) and the Device Portal user. |
+| `H2_XBOX_OUT`, `H2_XBOX_TARGET_DIR`, `H2_XBOX_HOST_TARGET_DIR`, `H2_XBOX_KEYS`, `H2_XBOX_BUILD_DRY_RUN`, `H2_XBOX_API_CHECK` | `ship/platform/xbox/build.sh`: package output directory, the two Cargo target directories, the signing key directory, a dry run that prints the plan, and `warn` to package despite imports missing on the console. |
+| `H2_XBOX_CER`, `H2_XBOX_PACKAGE_NAME`, `H2_XBOX_USER` | `ship/platform/xbox/deploy.sh` and `xbox.sh`: the certificate to install, the package name (default `h2recomp.Halo2`) and the Device Portal user. |
 | `H2_XBOX_AGENT_CMD`, `H2_XBOX_SYMBOLIZE_CMD`, `H2_XBOX_SYMBOLS`, `H2_XBOX_PROFILE_DIR` | `xbox.sh profile`: the agent and symbolizer commands, the symbol directory and where profiles are written. |
 | `H2_WORKER_HOME` | The Worker toolchain's home for `crates/live/live-worker/deploy.sh` and the deploy workflow, and `site-blobs/` there, the browser site's heavy files between the build's split and the R2 upload (default `~/.cache/h2-live-worker`; [web-play.md](../apps/h2-web/web-play.md#heavy-files)). |
 | `STUDIO_WEB_PROVIDER_DIR`, `STUDIO_WEB_SKIP_PROVIDER` | `scripts/studio-web.sh`: an existing dear-imgui-rs v0.23.0 checkout to build the `imgui-sys-v1` provider from (default: a clone in the target directory), and `1` to build only Studio's module and its glue ([web-editor.md](../apps/studio-web/web-editor.md)). |
@@ -339,7 +340,7 @@ person reading a process environment can tell what set them.
 
 | Switch | What |
 |---|---|
-| `H2_PACK`, `H2_REGION` | `deploy/host/entrypoint.sh`: `1` starts the pack supervisor instead of a single host; the region passed to it as `--region`. |
+| `H2_PACK`, `H2_REGION` | `ship/deploy/host/entrypoint.sh`: `1` starts the pack supervisor instead of a single host; the region passed to it as `--region`. |
 | `H2_PACK_CONTROL`, `H2_BASE_PORT`, `H2_PACK_DATA`, `H2_PACK_AGENT_PORT`, `H2_TUNNEL_LISTEN` | Environment form of the `h2 host pack` flags `--control-listen`, `--base-port`, `--data`, `--agent-port` and `--tunnel-listen`; a flag wins (`crates/apps/cmd-host/src/host_cmd/pack.rs`). |
 | `H2_PUBLIC_ADDR` | The public IPv4 address or `ADDR:PORT` the host advertises for XNet (`crates/apps/cmd-host/src/host_cmd/process.rs`). |
 | `H2_TUNNEL_URL` | The public tunnel URL the supervisor passes to a packed child. The theater child drops both tunnel variables. |

@@ -151,7 +151,7 @@ impl MachineSlotHost for Fake {
     async fn place(&mut self, matrix: u32, index: u32, component: u32) {
         self.log.push(format!("place {matrix:#x} {index} {component:#x}"));
     }
-    async fn place_one(&mut self, matrix: u32) {
-        self.log.push(format!("place_one {matrix:#x}"));
+    async fn place_one(&mut self, matrix: u32, index: u32, component: u32) {
+        self.log.push(format!("place_one {matrix:#x} {index} {component:#x}"));
     }
 }

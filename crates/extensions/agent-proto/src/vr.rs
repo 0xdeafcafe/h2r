@@ -609,7 +609,7 @@ pub struct VrProjectionReply {
 }
 
 /// The default port of the headset service (`vr.stream.start`): the one the
-/// Quest app and `platform/quest` already dial.
+/// Quest app and `ship/platform/quest` already dial.
 pub const VR_STREAM_PORT: u16 = 8771;
 
 /// `vr.stream.start`: opens the running game's headset service, with no

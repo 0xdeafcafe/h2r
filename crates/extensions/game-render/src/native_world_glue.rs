@@ -2516,8 +2516,9 @@ fn material_programs<R: std::io::Read + std::io::Seek>(
         // positions and texture coordinates; its maps are the BSP's texture
         // pack's and its lighting the BSP's Halo 3 bundle, both beside the
         // map.
-        if let Ok(tags::material::Drawn::Halo3 { tag }) = lib.drawn(shader) {
-            let Some(h3) = lib.h3_shader(tag) else {
+        if crate::native_objects_glue::is_h3_shader(&lib, shader) {
+            let tag = shader;
+            let Some(h3) = crate::native_objects_glue::h3_root(&lib, tag) else {
                 refused.entry("halo 3 shader: its root does not read".into()).or_default().push(m);
                 continue;
             };

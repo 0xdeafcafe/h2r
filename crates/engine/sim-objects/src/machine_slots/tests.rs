@@ -333,10 +333,35 @@ fn wake_without_the_flag_only_places_and_sets_the_awake_bit() {
     f.set_u16(NODES + 2 * 0x90, 3);
     // Only the low byte of the argument is the flag.
     let eax = wake(&mut f, 0x100);
-    assert_eq!(f.log[2], format!("place_one {:#x}", MATRICES + 3 * 0x34));
+    // 1d0ee0 reads the index (edi) and the component (esi) too.
+    assert_eq!(f.log[2], format!("place_one {:#x} 0 {COMPONENT:#x}", MATRICES + 3 * 0x34));
     assert_eq!(f.log.len(), 4);
     assert_eq!(body(&f, at::WORD), 0x140);
     assert_eq!(eax, 0x140);
+}
+
+#[test]
+fn wake_without_the_flag_hands_1d0ee0_the_bodys_own_index() {
+    // Only body 1 has nodes. 1d0ee0 reads `[[esi+0x70] + edi*0x60 + 0x40]`:
+    // edi must be the index (1), not 0 and not the byte offset (0x60), or
+    // it reads past the array and calls through a null shape (Damnation's
+    // machines, retail 115b10 at 115c23).
+    let mut f = rigid();
+    f.set_u32(BODY + at::WORD, 0x100);
+    f.set_u32(BODIES + 0x4c, 0);
+    f.set_u32(BODIES + 0x60 + 0x48, NODE_LIST);
+    f.set_u32(BODIES + 0x60 + 0x4c, 1);
+    wake(&mut f, 0);
+    assert_eq!(
+        f.log,
+        [
+            format!("pose_block {OBJECT:#x}"),
+            format!("rigid_type {RIGID_0:#x}"),
+            format!("rigid_type {RIGID_1:#x}"),
+            format!("place_one {:#x} 1 {COMPONENT:#x}", BLOCK + 8),
+        ]
+    );
+    assert_eq!(body(&f, at::WORD), 0x140);
 }
 
 #[test]

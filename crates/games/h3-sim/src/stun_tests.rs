@@ -83,12 +83,12 @@ fn a_hit_adds_its_scale_of_stun_up_to_the_scale_of_the_maximum() {
 }
 
 #[test]
-fn a_negative_gain_is_none_and_a_nan_cap_is_one() {
+fn a_negative_gain_is_none_and_a_nan_cap_is_none() {
     let n = numbers();
     let a = hit(Hit::default(), &n, -1.0, true, true).unwrap();
     assert_eq!(a.term, 0.0);
     let nan = HitNumbers { maximum_stun: f32::NAN, ..n };
-    near(hit(Hit::default(), &nan, 0.5, true, true).unwrap().term, 0.2, 1e-7);
+    assert_eq!(hit(Hit::default(), &nan, 0.5, true, true).unwrap().term, 0.0);
 }
 
 #[test]
@@ -199,4 +199,49 @@ fn the_store_starts_the_task_on_a_halo_3_biped_only() {
     // Without the flag the count is the plain 51.
     let start = s.start_stun(7, &bipd(0), false, 0).unwrap();
     assert_eq!((start.ticks, start.dead_physics, start.seed), (51, false, 0));
+}
+
+// ---- the hit stun's countdown, the dead exit and the store's hit
+
+#[test]
+fn decay_counts_down_and_clears_the_term() {
+    assert_eq!(decay(Hit { term: 0.5, ticks: 0 }), Hit { term: 0.5, ticks: 0 });
+    assert_eq!(decay(Hit { term: 0.5, ticks: 3 }), Hit { term: 0.5, ticks: 2 });
+    assert_eq!(decay(Hit { term: 0.5, ticks: 1 }), Hit { term: 0.0, ticks: 0 });
+}
+
+#[test]
+fn the_dead_mode_exits_only_for_the_last_count() {
+    assert!(leaves_dead(1, true, true, false));
+    assert!(!leaves_dead(2, true, true, false));
+    assert!(!leaves_dead(1, false, true, false));
+    assert!(!leaves_dead(1, true, false, false));
+    assert!(!leaves_dead(1, true, true, true));
+}
+
+#[test]
+fn the_store_keeps_a_players_hit_stun_and_its_penalty() {
+    let mut s = H3Store::new();
+    let numbers = HitNumbers {
+        stun: 0.5,
+        maximum_stun: 1.0,
+        stun_time: 1.0,
+        minimum_time: 0.0,
+        maximum_time: 1000.0,
+        ticks_per_second: 30,
+    };
+    // Not in the store: dropped.
+    assert!(s.hit_stun(1, &numbers, 0.8, 1.0, true, true).is_none());
+    let mut o = crate::state::H3Object::default();
+    o.handle = 1;
+    s.objects.insert(1, o);
+    // Not a player, or not multiplayer: no stun.
+    assert!(s.hit_stun(1, &numbers, 0.8, 1.0, false, true).is_none());
+    assert!(s.hit_stun(1, &numbers, 0.8, 1.0, true, false).is_none());
+    let got = s.hit_stun(1, &numbers, 0.8, 1.0, true, true).expect("stuns");
+    let object = &s.objects[&1];
+    assert_eq!(object.stun_term(), got.term);
+    assert_eq!(object.hit_stun_ticks, got.ticks);
+    assert_eq!(object.stun_penalty_bits, 0.8f32.to_bits());
+    assert!(got.term > 0.0 && got.ticks > 0);
 }

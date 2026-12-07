@@ -32,7 +32,7 @@ thiserror.workspace = true
 anyhow.workspace = true
 
 # winit has no tvOS backend; the tvOS app hosts the shell itself
-# (src/embedded.rs, platform/tvos).
+# (src/embedded.rs, ship/platform/tvos).
 [target.'cfg(not(any(target_os = "tvos", target_os = "ios")))'.dependencies]
 winit = "0.30"
 png = { workspace = true }
@@ -41,7 +41,7 @@ png = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = { workspace = true }
 
-# The Dock icon for the unbundled `h2 play` window (art/app-icon).
+# The Dock icon for the unbundled `h2 play` window (content/app-icon).
 [target.'cfg(target_os = "macos")'.dependencies]
 app-icon = { path = "../app-icon" }
 objc2 = "0.6"

@@ -53,7 +53,7 @@ eviction. The plan binds both eyes and the stream record to the same frame snaps
 
 Apple Silicon development host, Android NDK `27.0.12077973`, Quest build commit
 `8ad70170b8` and host implementation commit `b6a5c95c95`. Run
-`platform/quest/build.sh` in a checkout with the normal SDK and debug keystore.
+`ship/platform/quest/build.sh` in a checkout with the normal SDK and debug keystore.
 Measure from shell start through verification of the published APK.
 
 | Case | Result |

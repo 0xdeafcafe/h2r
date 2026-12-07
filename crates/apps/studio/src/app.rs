@@ -781,11 +781,11 @@ pub struct App {
     h1_cards: map_cards::CardSet,
     pkg_cards: map_cards::CardSet,
     /// The open Halo 1 source and its maps.
-    h1: Option<editor_core::halo1::H1Source>,
+    h1: Option<h1_view::view::H1Source>,
     h1_maps: Vec<String>,
     h1_map_groups: HashMap<String, MapGroup>,
     /// The Halo 1 map shown read-only, and its name.
-    h1_view: Option<editor_core::halo1::H1View>,
+    h1_view: Option<h1_view::view::H1View>,
     h1_loaded: Option<String>,
     /// The open converted map's Halo 1 source.
     compare: Option<Compare>,

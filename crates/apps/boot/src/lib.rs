@@ -15,6 +15,10 @@ mod idle_audio;
 pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
 pub mod store_status;
+// `sandbox.apply`: the running level built for the sandbox in force, then
+// reloaded (sandbox_apply.rs).
+mod sandbox_apply;
+use sandbox_apply::sandbox_refresh;
 // The sim rig: game ticks in a test process on a fixture (sim_rig.rs,
 // docs/apps/boot/sim-rig.md).
 pub mod sim_rig;
@@ -282,6 +286,7 @@ fn run_configured(
     // The games behind the engine's seams (docs/dev/multi-game.md).
     h1_sim::register();
     h3_sim::register();
+    h1_tags::register();
     register_image_entries();
     let boot_started = Instant::now();
     let (replay, child_started) = match replay {
@@ -770,6 +775,8 @@ fn run_configured(
     // disc's map paths and the data partition's level paths
     // (docs/games/h1/asset-store.md, "Build on load").
     cfg.levels = timeline::launch::timed("store levels", || store_status::level_serve(&opts.data_root, &content_set.loaded));
+    // `sandbox.apply` builds the running level ahead through the same builds.
+    let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/games/h1-runtime/campaign-picker.md, "Pictures").
     let cards = campaigns.as_ref().and_then(|s| {
@@ -802,10 +809,10 @@ fn run_configured(
         workspace::KitInputs {
             cards,
             icons: font_icons,
-            weapon_glyphs: font::h1_weapons::Set::read(&content::store::h1_weapon_glyphs(
+            weapon_glyphs: h1_tags::weapons::Set::read(&content::store::h1_weapon_glyphs(
                 &opts.data_root,
             ))
-            .map(Arc::new),
+            .map(|set| Arc::new(set) as Arc<dyn font::patch::Patcher>),
         },
         cfg.store_maps.as_deref(),
     );
@@ -2040,9 +2047,10 @@ fn run_configured(
                 })
             })
         });
+        let refresh = level_builds.clone().map(|builds| sandbox_refresh(builds, Arc::clone(&loaded.runtime)));
         a.install_editor_methods(
             &plan, &installed, &loaded.runtime, editor_hooks_on, recording_or_playback,
-            skulls.clone(), core.editor_sources.clone(), rebind,
+            skulls.clone(), core.editor_sources.clone(), rebind, refresh,
             theater::autorecord::stopper(film.as_ref(), "an editor changed the game", true),
         );
         if let Some(why) = installed.off_reason("agent") {

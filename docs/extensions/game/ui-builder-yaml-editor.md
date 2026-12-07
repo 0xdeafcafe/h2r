@@ -54,7 +54,7 @@ files are parsed once a process, the first time a doc is asked for
 (`data::baked_parses`). The editor shows an edited or reloaded doc over the
 installed one through the explicit `data::reload` (validated first) until
 `data::forget_reloads`. Only the retail screens' sample states
-(`assets/ui/retail-samples`) are still built into the crate
+(`content/ui/retail-samples`) are still built into the crate
 (`ui_kit::data::baked`).
 
 A doc that names what doesn't exist (a component, a glyph, a layout for
@@ -426,7 +426,7 @@ Code: `crates/extensions/game-core/src/ui_kit/preview.rs`
 `Canvas::text_boxed`),
 `crates/extensions/game-core/src/ui_kit/preview/retail_sample.rs`,
 `crates/extensions/game-core/src/ui_kit/preview/text_layout.rs`,
-`assets/ui/retail-samples/`.
+`content/ui/retail-samples/`.
 
 A retail screen's tag lays out every block the game might show. The
 pregame lobby's pane has the two buttons the leader gets and, in the
@@ -439,7 +439,7 @@ the rows of a list. A picture of the tag alone shows all of it at once,
 with a square for every unit.
 
 So the picture is drawn in a **sample state**: a file in
-`assets/ui/retail-samples/` that stands in for the game's code on one
+`content/ui/retail-samples/` that stands in for the game's code on one
 screen. `render_retail` and `retail_view` look the sample up by the
 screen tag's path; every caller gets it (the UI Screens tool's picture,
 its thumbnails, `ui.render`).
@@ -522,7 +522,7 @@ Rules:
   `over`, one level deep: the opener's own `over` is not followed. The
   opener is under the game's backdrop: the shared globals' overlay
   colour, then the blur (`Disc::backdrop`).
-- **A variant is named.** `assets/ui/retail-samples/` holds
+- **A variant is named.** `content/ui/retail-samples/` holds
   `squad_settings_dialog.switch-to.yaml`, Game Setup with retail's
   Switch To rows and two of ours (Switch To: Forge, Switch To:
   Firefight) between Quick Options and Co-Op: seven rows. The plain

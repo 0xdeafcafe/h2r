@@ -1,6 +1,6 @@
 //! Authored voice banks and checkpointed per-unit voice state.
 
-use hs::h1_conversation::spawn::*;
+use h1_tags::conversation::spawn::*;
 
 use super::*;
 

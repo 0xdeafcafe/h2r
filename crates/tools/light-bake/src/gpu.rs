@@ -1,6 +1,8 @@
 //! The compute tracer (gpu-lightmaps.md, slice 1): a [`Scene`]'s buffers
 //! on the device and `trace.wgsl` run over batches of rays, one ray an
-//! invocation. [`Tracer::trace`] reads the hits back; [`Tracer::time`]
+//! invocation. [`Tracer::trace`] reads the hits back ([`Tracer::submit`]
+//! and [`Tracer::collect`] split it, so the CPU works while the device
+//! traces); [`Tracer::time`]
 //! times the dispatches alone, which is the rate `h2 lighting rays`
 //! writes to the notes.
 use crate::flat::{Ray, Record, Scene};
@@ -31,11 +33,16 @@ pub struct Tracer {
     /// [`Tracer::trace`]'s rays, hits and read-back buffers, made once at
     /// the size of the largest batch traced and reused by every batch after.
     scratch: std::sync::Mutex<Option<Scratch>>,
+    /// Held through a [`Tracer::trace`], so callers on several threads
+    /// take turns with the one batch in flight.
+    turn: std::sync::Mutex<()>,
 }
 
 /// The buffers one [`Tracer::trace`] batch goes through, `rays` of them.
 struct Scratch {
     rays: usize,
+    /// A batch is submitted and its hits not yet collected.
+    busy: bool,
     input: wgpu::Buffer,
     hits: wgpu::Buffer,
     read: wgpu::Buffer,
@@ -54,6 +61,7 @@ impl Scratch {
         let hits = rays * std::mem::size_of::<Record>();
         Self {
             rays,
+            busy: false,
             input: make(
                 "light bake rays",
                 rays * std::mem::size_of::<Ray>(),
@@ -76,6 +84,21 @@ impl Scratch {
     fn bytes(&self) -> u64 {
         self.input.size() + self.hits.size() + self.read.size()
     }
+}
+
+/// A batch [`Tracer::submit`] sent: its ray count and its submission.
+#[must_use = "a submitted batch is collected before the next"]
+pub struct Pending {
+    count: usize,
+    index: Option<wgpu::SubmissionIndex>,
+}
+
+/// What [`Tracer::collect`] spent: waiting for the device, and copying the
+/// hits out of the read-back buffer.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Collected {
+    pub wait: Duration,
+    pub readback: Duration,
 }
 
 /// One dispatch's bindings: the scene's buffers, a ray buffer and a hit
@@ -174,6 +197,7 @@ impl Tracer {
             pipeline,
             layout,
             scratch: std::sync::Mutex::new(None),
+            turn: std::sync::Mutex::new(()),
         }
     }
 
@@ -276,31 +300,82 @@ impl Tracer {
     /// rays) holds one batch's buffers however many batches it runs.
     pub fn trace(&self, rays: &[Ray]) -> Vec<Record> {
         let mut out = Vec::with_capacity(rays.len());
-        let mut scratch = self.scratch.lock().expect("the trace's buffers");
+        let _turn = self.turn.lock().expect("the tracer's turn");
         for chunk in rays.chunks(BATCH) {
-            if scratch.as_ref().is_none_or(|s| s.rays < chunk.len()) {
-                // The old buffers go before the new ones are made.
-                *scratch = None;
-                *scratch = Some(Scratch::new(&self.device, chunk.len()));
-            }
-            let s = scratch.as_ref().expect("made above");
-            let count = u32::try_from(chunk.len()).expect("a batch is under 4 G rays");
-            let size = (chunk.len() * std::mem::size_of::<Record>()) as u64;
-            self.queue.write_buffer(&s.input, 0, bytemuck::cast_slice(chunk));
-            let bound = self.bind(&s.input, &s.hits, count);
-            let mut encoder = self.device.create_command_encoder(&Default::default());
-            self.record(&mut encoder, &bound);
-            encoder.copy_buffer_to_buffer(&s.hits, 0, &s.read, 0, size);
-            self.queue.submit([encoder.finish()]);
-            let read = s.read.slice(..size);
-            read.map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake hits"));
-            self.wait();
-            out.extend(bytemuck::pod_collect_to_vec::<u8, Record>(
-                &read.get_mapped_range().expect("mapped"),
-            ));
-            s.read.unmap();
+            let pending = self.submit(chunk);
+            self.collect(pending, &mut out);
         }
         out
+    }
+
+    /// Uploads at most [`BATCH`] rays, records their dispatch and the copy
+    /// of their hits to the read-back buffer, submits them and asks for
+    /// the buffer mapped, and returns without waiting: the caller works on
+    /// the CPU while the device traces, then takes the hits with
+    /// [`Tracer::collect`]. One batch is in flight at a time.
+    pub fn submit(&self, rays: &[Ray]) -> Pending {
+        assert!(rays.len() <= BATCH, "a batch is at most {BATCH} rays");
+        let mut scratch = self.scratch.lock().expect("the trace's buffers");
+        assert!(
+            scratch.as_ref().is_none_or(|s| !s.busy),
+            "one batch in flight: collect it before the next"
+        );
+        if rays.is_empty() {
+            return Pending { count: 0, index: None };
+        }
+        let count = u32::try_from(rays.len()).expect("a batch is under 4 G rays");
+        if scratch.as_ref().is_none_or(|s| s.rays < rays.len()) {
+            // The old buffers go before the new ones are made.
+            *scratch = None;
+            *scratch = Some(Scratch::new(&self.device, rays.len()));
+        }
+        let s = scratch.as_mut().expect("made above");
+        let size = (rays.len() * std::mem::size_of::<Record>()) as u64;
+        self.queue.write_buffer(&s.input, 0, bytemuck::cast_slice(rays));
+        let bound = self.bind(&s.input, &s.hits, count);
+        let mut encoder = self.device.create_command_encoder(&Default::default());
+        self.record(&mut encoder, &bound);
+        encoder.copy_buffer_to_buffer(&s.hits, 0, &s.read, 0, size);
+        let index = self.queue.submit([encoder.finish()]);
+        s.read
+            .slice(..size)
+            .map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake hits"));
+        s.busy = true;
+        Pending {
+            count: rays.len(),
+            index: Some(index),
+        }
+    }
+
+    /// Waits for `pending`'s submission (not later work) and appends its
+    /// hits to `out`, returning the time spent waiting for the device and
+    /// copying the hits out of the mapped buffer.
+    pub fn collect(&self, pending: Pending, out: &mut Vec<Record>) -> Collected {
+        let Some(index) = pending.index else {
+            return Collected::default();
+        };
+        let started = Instant::now();
+        self.device
+            .poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: None,
+            })
+            .expect("wait for the light bake trace");
+        let wait = started.elapsed();
+        let started = Instant::now();
+        let mut scratch = self.scratch.lock().expect("the trace's buffers");
+        let s = scratch.as_mut().expect("a batch in flight has its buffers");
+        let size = (pending.count * std::mem::size_of::<Record>()) as u64;
+        {
+            let view = s.read.slice(..size).get_mapped_range().expect("mapped");
+            out.extend_from_slice(bytemuck::cast_slice::<u8, Record>(&view));
+        }
+        s.read.unmap();
+        s.busy = false;
+        Collected {
+            wait,
+            readback: started.elapsed(),
+        }
     }
 
     /// The bytes [`Tracer::trace`]'s buffers hold on the device now.
@@ -426,6 +501,48 @@ mod tests {
         assert!(same >= rays.len() * 999 / 1000);
         // The alpha tests and both faces were exercised.
         assert!(through > rays.len() / 20 && back > rays.len() / 50);
+    }
+
+    /// Rays sent on past their first hit (`Ray::after`, as the transport
+    /// sends a ray past a hit the cutout lets through) hit on the GPU what
+    /// the flat walk hits from the same origin past that distance, and a
+    /// batch submitted, then collected while nothing else is in flight,
+    /// gives what `trace` gives. Skips with no GPU device.
+    #[test]
+    fn rays_sent_on_past_a_hit_agree_with_the_flat_walk() {
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("skipped: no GPU device");
+            return;
+        };
+        let level = rooms::level([4, 3], 3, 13);
+        let masks = Masks::new(&level.coverage);
+        let bvh = Bvh::new(&level.tris);
+        let scene = Scene::new(&level.tris, &bvh, &masks);
+        let tracer = Tracer::new(&ctx.device, &ctx.queue, &scene);
+        let rays = rays::proof(&level.tris, 200_000, 23);
+        let first = tracer.trace(&rays);
+        let mut again = Vec::new();
+        for (r, h) in rays.iter().zip(&first) {
+            if let Some(h) = h.hit() {
+                again.push(r.after(h.t));
+            }
+        }
+        assert!(again.len() > rays.len() / 2);
+        let mut on = Vec::new();
+        let pending = tracer.submit(&again);
+        tracer.collect(pending, &mut on);
+        assert_eq!(on.len(), again.len());
+        let cpu = par_map(again.len(), |i| scene.closest(&again[i]).hit());
+        let wrong = cpu
+            .iter()
+            .zip(&on)
+            .filter(|(c, g)| !agree(**c, g.hit()))
+            .count();
+        assert!(wrong <= again.len() / 10_000 + 1, "{wrong} of {} disagree", again.len());
+        // Nothing comes back at or before the hit it went on past.
+        for (r, g) in again.iter().zip(&on) {
+            assert!(g.hit().is_none_or(|h| h.t > r.start()));
+        }
     }
 
     #[test]

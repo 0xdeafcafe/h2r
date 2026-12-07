@@ -14,6 +14,16 @@ a whole v8 cache from a `TagSet` instead. The Halo 1 converter
 write a converted structure BSP and lightmap into a base map, and maps made
 from scratch ([maps.md](../content/maps.md) §4) need it too.
 
+Three helpers sit beside the builder. `Converted` (`src/converted.rs`) is a
+tag built outside the cache: a block tree, its raw resources and the
+`SELF_ID` placeholder for its own datum; `install` and `install_at` add it
+to a `TagSet`. The Halo 1 converter and the tools' fixtures both produce
+it. `FlatBitmap` (`src/flat_bitmap.rs`) writes an invented one-image
+A8R8G8B8 `bitm` with sequences and sprites as a `Converted`, for fixtures
+that need a bitmap tag without any game's data (the HUD editor's and the
+HUD kit's test maps). `sky::Sky` (`src/sky.rs`) decodes a Halo 2 `sky `
+tag back into values.
+
 Evidence labels are those of [map-format.md](map-format.md): **V** checked
 on the owner's disc, **Design** an implementation choice.
 

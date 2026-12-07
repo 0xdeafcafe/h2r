@@ -343,7 +343,7 @@ The lobby's panel shows the five marked rows. Tests:
 ### Siege announcer lines
 
 `siege.rules` requires `audio.play` and plays the announcer's clips
-(`art/announcer/<clip>.wav`) with `sound_to`, `sound_to_team` and
+(`content/announcer/<clip>.wav`) with `sound_to`, `sound_to_team` and
 `sound_to_all`, naming a clip as the sound `"announcer/<clip>"`
 ([rules-world-api.md](rules-world-api.md#audio)).
 

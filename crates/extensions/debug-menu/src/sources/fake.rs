@@ -22,6 +22,11 @@ pub struct Game {
     pub code_ready: bool,
     /// `host.pause`'s window pause.
     pub paused: bool,
+    /// `session.methods` lists `sandbox.apply` (the game serves store levels).
+    pub sandbox_reload: bool,
+    /// `sandbox.apply`'s refusal: the store cannot build the level in the
+    /// sandbox the settings name.
+    pub sandbox_refusal: Option<String>,
     /// `render.flycam`'s free camera.
     pub flycam: bool,
     /// `lighting.state`'s `rebake.ok`: an `h2 play` offered the loop.
@@ -42,6 +47,8 @@ impl Default for Game {
             frame_stats: true,
             code_ready: false,
             paused: false,
+            sandbox_reload: true,
+            sandbox_refusal: None,
             flycam: false,
             rebake_offered: true,
         }
@@ -160,6 +167,20 @@ impl Game {
                 "name": n, "bytes": 52_428_800u64, "tick": 4000, "presents": 5000,
                 "notes": {"map": "coagulation", "mode": "campaign"},
             })).collect::<Vec<_>>()})),
+            // agent_proto::method::METHODS: a list of names.
+            "session.methods" => {
+                let mut m = vec!["session.status", "sim.session", "settings.list", "map.reload"];
+                if self.sandbox_reload {
+                    m.push("sandbox.apply");
+                }
+                Ok(json!(m))
+            }
+            // agent_proto::sim::MapReloadResult, with the sandbox.
+            "sandbox.apply" => match &self.sandbox_refusal {
+                Some(why) => Err(why.clone()),
+                None => Ok(json!({"queued": true, "map": "coagulation", "activation": 3,
+                                  "sandbox": "halo1"})),
+            },
             "state.save" | "state.load" | "map.reload" | "game.menu" => {
                 Ok(json!({"name": p["name"], "queued": true, "map": "coagulation"}))
             }
@@ -307,10 +328,46 @@ impl Game {
                     json!({"key": "brand_new.thing", "label": "Brand new", "help": "",
                            "apply": "live", "scope": "host", "kind": "bool", "value": false}),
                 ];
+                // game_core::appearance::DEFS, with two of each colour list's
+                // choices.
+                let colours = json!([{"value": 0, "name": "white", "label": "White"},
+                                     {"value": 2, "name": "red", "label": "Red"}]);
+                let mut all = all;
+                for (key, label, help, value, choices) in [
+                    ("model", "Player Model",
+                     "Your multiplayer model, as a profile holds it. The game reads it when you spawn, so it changes at your next spawn; saved in settings.toml.",
+                     1, json!([{"value": 0, "name": "spartan", "label": "Spartan"},
+                               {"value": 1, "name": "elite", "label": "Covenant Elite"}])),
+                    ("primary", "Primary Player Color",
+                     "Your primary armour colour. In team games your team's colour takes its place. Your player changes at once; saved in settings.toml.",
+                     2, colours.clone()),
+                    ("secondary", "Secondary Player Color", "Your player changes at once.", 0, colours.clone()),
+                    ("emblem_primary", "Primary Emblem Color", "Your player changes at once.", 0, colours.clone()),
+                    ("emblem_secondary", "Secondary Emblem Color", "Your player changes at once.", 2, colours.clone()),
+                    ("emblem_foreground", "Emblem Foreground", "Your player changes at once.", 12,
+                     json!([{"value": 12, "name": "jolly_roger", "label": "Jolly Roger"}])),
+                    ("emblem_background", "Emblem Background", "Your player changes at once.", 14,
+                     json!([{"value": 14, "name": "circle", "label": "Circle"}])),
+                ] {
+                    all.push(json!({"key": format!("appearance.{key}"), "label": label, "help": help,
+                                    "apply": "live", "scope": if key == "model" { "sim" } else { "view" },
+                                    "kind": "choice", "value": value, "choices": choices}));
+                }
                 Ok(json!({"settings": all.into_iter()
                     .filter(|s| s["key"].as_str().unwrap_or("").starts_with(prefix))
                     .collect::<Vec<_>>()}))
             }
+            // game_core::appearance::answer, a profile signed in and a
+            // player in the game.
+            "player.appearance" => Ok(json!({
+                "fields": [],
+                "setting": {"model": "elite", "primary": "red"},
+                "profile": {"port": 0, "name": "afr", "look": {"model": "elite", "primary": "red"}},
+                "live": {"player": "player.1", "look": {"model": "spartan", "primary": "red"}},
+                "pending": false,
+                "colours": [],
+                "feature": true,
+            })),
             "edit.changes" => Ok(json!({"changes": [
                 {"id": 3, "group": "weap", "name": "objects\\weapons\\rifle\\battle_rifle\\battle_rifle",
                  "tag": "0xe1230045", "path": "magazines[0].rounds_loaded_maximum",

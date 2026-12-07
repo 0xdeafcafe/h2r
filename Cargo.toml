@@ -13,6 +13,8 @@ members = [
     "crates/games/*",
     "crates/apps/*",
 ]
+# Not a crate: the rules language editor extensions (docs/formats/rules/rules-editors.md).
+exclude = ["crates/tools/rules-editors"]
 
 # Terminal Decline's parser adds bulk ASCII and bounded string callbacks to vte 0.15.
 # Cargo reads patches from this root when term-core is a git dependency.
@@ -38,6 +40,8 @@ xenos-ucode = { path = "crates/formats/xenos-ucode" }
 movies = { path = "crates/formats/movies" }
 xbe = { path = "crates/formats/xbe" }
 h1-contract = { path = "crates/games/h1-contract" }
+h1-tags = { path = "crates/games/h1-tags" }
+h3-tags = { path = "crates/games/h3-tags" }
 host-log = { path = "crates/formats/host-log" }
 analyze = { path = "crates/recompiler/analyze" }
 symbols = { path = "crates/recompiler/symbols" }

@@ -1,7 +1,7 @@
 # Halo 1 encounter script controls
 
 Status: Built. Static disc analysis and synthetic guest tests cover it; behaviour in a game run is not verified.
-Code: `crates/games/h1-campaign/src/scripts/aicontrol.rs` (bindings by opcode, signature and XBE address), `crates/games/h1-campaign/src/ai/control.rs` (orders and migration destinations), `crates/games/h1-runtime/src/h1_ai_control.rs` and `h1_ai_control/` (runtime), `crates/formats/hs/src/h1_ai_slots.rs` (slot claims). Tests: see "Tests".
+Code: `crates/games/h1-campaign/src/scripts/aicontrol.rs` (bindings by opcode, signature and XBE address), `crates/games/h1-campaign/src/ai/control.rs` (orders and migration destinations), `crates/games/h1-runtime/src/h1_ai_control.rs` and `h1_ai_control/` (runtime), `crates/games/h1-tags/src/ai_slots.rs` (slot claims). Tests: see "Tests".
 Switch: none.
 
 ```text
@@ -61,7 +61,7 @@ the converter writes them at those offsets.
 
 ## Builtin slot claims
 
-`hs::h1_ai_slots::CLAIMS` lists every slot this lane hooks; all other
+`h1_tags::ai_slots::CLAIMS` lists every slot this lane hooks; all other
 builtins use their retail evaluator. The hook keeps pending arguments and
 results on the retail interpreter's frame, and the other opcodes sharing
 `0x002ab6c0` run their retail evaluator.
@@ -80,7 +80,7 @@ results on the retail interpreter's frame, and the other opcodes sharing
 | Platoon flag `0x1` | Requests uncover once per actor migration (Halo 1 queues at `0x0014ff6d`, consumes at `0x001673d0`). Halo 2 behaviour 35 uses installer `0x001a80e0` and the record at `0x0047e908`. Halo 1 passes target `NONE` to its point selector (`0x0016e070`), so the marked record uses the non-targeted planner `0x001b1f70`: it searches the active squad areas (`0x002605d0`), installs the path (`0x002626b0`) and continues through `0x001b8c60`. The native point picker and pathfinder stay. |
 | Ordinary uncover | Time and recent body damage come from source `actr` `+0x2d8` and `+0x324`. Condition `0x00163c50` ignores a nonpositive requirement; a positive time requirement blocks at combat level 7, else needs a full interval since the last recognition. Damage must meet the authored fraction. Palette characters with different requirements get distinct guest tag IDs over the same retail payload; the aliases keep the unit reads at `0x00200d11` and inherited properties, and scenario script references carry the IDs through relocation. |
 | Callbacks | Rank `0x001b84a0`, presearch `0x001b44d0` and entry `0x001b8540` apply the requirements; forced maneuvers and playfights keep the Halo 1 threshold exception. The damage packet stores applied normalised damage at `0x000d8e5e`; the accumulator caps at 1 and decays by 1/60 from age 60 source ticks (Halo 1 `0x000951cb`, `0x000966e6`). The recognition timestamp `0x00265006` stands in for Halo 1 `0x0015582e`; the focus hook `0x00266640` keeps it across lost sight and clears it on a target change (`0x00152e76`). |
-| Rebuilt timers | Use the source focused-prop awareness decision (`0x0015080c`, combat table `0x001f025c`) with the interest from `0x00267798`: raw relation, recognition, visibility probe, recent threat, memory and target vitality, authored guard baselines and an actor-local alert latch. A map without the `h1_ai_perception_state` marker (`hs::h1_ai_slots::PERCEPTION_STATE`) keeps plain timer logic. |
+| Rebuilt timers | Use the source focused-prop awareness decision (`0x0015080c`, combat table `0x001f025c`) with the interest from `0x00267798`: raw relation, recognition, visibility probe, recent threat, memory and target vitality, authored guard baselines and an actor-local alert latch. A map without the `h1_ai_perception_state` marker (`h1_tags::ai_slots::PERCEPTION_STATE`) keeps plain timer logic. |
 
 ## Alert reports and forced combat levels
 
@@ -157,7 +157,7 @@ Conversations and command lists are in [ai.md](../h1/ai/ai.md).
 
 ## Tests
 
-Run with `cargo xtask test -p <crate>`: `hs` (`h1_ai_slots`); `h1-campaign`
+Run with `cargo xtask test -p <crate>`: `h1-tags` (`ai_slots`); `h1-campaign`
 (`tests/ai/convert.rs`, `actor_control`, `squad_roster`,
 `ai_control_characters`, the `scripts::aicontrol` tests); `h1-runtime`
 (`h1_ai_control`, `h1_squad_storage`); `engine` (`campaign_squad_pool`,

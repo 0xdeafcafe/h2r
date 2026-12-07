@@ -42,7 +42,7 @@ Open disc or map...** opens one later. A disc image lists every
 shared caches. The source is read-only.
 
 A Halo 1 source opens beside it: `--halo1`, else `$H1_ISO`, `$H1_MAP_DIR`
-or the repository's `disc/halo1.iso` (`editor_core::halo1::default_source`).
+or the repository's `disc/halo1.iso` (`h1_view::view::default_source`).
 **Open...** and a dropped path try Halo 1 first (`H1Source::open`: a disc
 whose XBE is Halo: Combat Evolved's, a Halo 1 `.map`, or a folder holding
 any), then Halo 2.
@@ -452,8 +452,8 @@ studio crate only draws them and turns input into actions.
   (coalescing by `u64` keys), `Status`, `variant_sources` (the
   variant schema, XBE save names and save storage for a source),
   `packages` (the packages under a data root, Halo 1 origins),
-  `halo1` (Halo 1 sources and what is shown of a map) and `tag_bundle`
-  (the tag bundle format, [Tag bundles](#tag-bundles)).
+  and `tag_bundle` (the tag bundle format, [Tag bundles](#tag-bundles)).
+  Halo 1 maps shown read-only are `crates/games/h1-view`.
 - `crates/tools/geometry-edit`: the Modeling tool's targets
   (`Target`, `list`), `GeometrySession` (meshes, undo, op log, write
   classes, `changes`, `previews`) and the in-place section rewrite.

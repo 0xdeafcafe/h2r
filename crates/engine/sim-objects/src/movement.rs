@@ -226,6 +226,7 @@ fn current_match<R>(f: impl FnOnce(&mut Match) -> R) -> R {
 /// gap list is emptied.
 pub fn start(model: MovementModel) {
     current_match(|m| *m = Match::start(model));
+    crate::steps::clear_unported();
 }
 
 /// A rules capability's override of the model, before the first tick.

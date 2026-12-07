@@ -8,7 +8,7 @@ use super::{
 };
 
 const RECORD_SIZE: u32 = 8;
-const BYTES: u32 = hs::h1_conversation::ACTOR_CAPACITY * RECORD_SIZE;
+const BYTES: u32 = h1_tags::conversation::ACTOR_CAPACITY * RECORD_SIZE;
 const BERSERKING: u32 = 0x226;
 const COMBAT_STATUS: u32 = 0x86;
 
@@ -34,7 +34,7 @@ fn firing(
     queue: Queue,
 ) -> Result<(), MemFault> {
     let index = actor_id & 0xffff;
-    if index >= hs::h1_conversation::ACTOR_CAPACITY || !reactions::ai_vocalizes(m)? {
+    if index >= h1_tags::conversation::ACTOR_CAPACITY || !reactions::ai_vocalizes(m)? {
         return Ok(());
     }
     let Some(actor) = datum(m, cast::ACTORS, actor_id)? else {

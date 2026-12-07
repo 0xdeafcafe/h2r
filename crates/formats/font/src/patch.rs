@@ -19,6 +19,14 @@ use crate::{
     RECORD_LEN, RECORDS_OFFSET, Result,
 };
 
+/// A source of glyphs a font file gains: a game crate's pictures added to
+/// every font the `glyphs` kit patches (docs/dev/multi-game.md, "Seams").
+pub trait Patcher: Send + Sync {
+    /// The font file `data` with this source's glyphs it lacks added; `None`
+    /// when it is not a font, has them all, or the patch fails.
+    fn patch(&self, data: &[u8]) -> Option<Vec<u8>>;
+}
+
 /// A new bitmap for one UTF-16 code unit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Replacement {

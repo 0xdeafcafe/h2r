@@ -59,7 +59,7 @@ rows, each reading back through `tags::Localization` byte-identical.
 
 ## Campaign integration
 
-`h1_assets::text::scenario::LevelText` rebuilds level `ustr` and mission `hmt ` as `unic` lists under `h1\<source path>`; the base's English rows keep their indices, new rows append. Legacy `hmt `, glyphs, interaction and pickup templates, weapon sprites, exit-vehicle and swap-powerup prompts and custom phrases each have a row with the XBE evidence: [reference](notes/2026-12-05-text-reference.md#campaign-integration).
+`h1_assets::text::scenario::LevelText` rebuilds level `ustr` and mission `hmt ` as `unic` lists under `h1\<source path>`; the base's English rows keep their indices, new rows append. Each list keeps its rows in source order (`LevelText::unic_payloads`); a level in the tag store carries them as the `unic`'s payload, which a build from the store mints again ([asset-store-levels.md](../asset-store-levels.md)). Legacy `hmt `, glyphs, interaction and pickup templates, weapon sprites, exit-vehicle and swap-powerup prompts and custom phrases each have a row with the XBE evidence: [reference](notes/2026-12-05-text-reference.md#campaign-integration).
 
 ## Multiplayer pickup text
 

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-#[path = "../../../art/announcer/start_lines.rs"]
+#[path = "../../../content/announcer/start_lines.rs"]
 mod start_lines;
 
 fn walk(dir: &Path, exts: &[&str], files: &mut Vec<PathBuf>) {
@@ -57,7 +57,7 @@ fn main() {
 
 /// Package the two type lines with the same mixer format as the medals.
 fn start_clips() {
-    let root = Path::new("../../../art/announcer");
+    let root = Path::new("../../../content/announcer");
     println!("cargo:rerun-if-changed={}", root.display());
     let out = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     for id in ["firefight", "siege"] {
@@ -85,7 +85,7 @@ fn ui_docs() {
             .to_string()
     };
     let mut out = String::new();
-    let samples = Path::new("../../../assets/ui/retail-samples");
+    let samples = Path::new("../../../content/ui/retail-samples");
     println!("cargo:rerun-if-changed={}", samples.display());
     out.push_str("pub const RETAIL_SAMPLES: &[(&str, &str)] = &[\n");
     let mut paths = Vec::new();

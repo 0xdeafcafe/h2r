@@ -203,9 +203,10 @@ its own words.
 
 | Section | Calls | Rows |
 |---|---|---|
-| Player | `cheat.list`, `cheat.set`, `sim.session`, `session.status`, `player.mark`, `player.recall` | God mode, Infinite ammo, Bottomless clip, Fly, Noclip, Give weapon >, Teleport >, Mark position, Recall position, Hide HUD, then any cheat no page lists. At the main menu every cheat says no game is running instead of looking accepted, and there is no player to mark or put back. |
+| Player | `cheat.list`, `cheat.set`, `sim.session`, `session.status`, `player.mark`, `player.recall` | God mode, Infinite ammo, Bottomless clip, Fly, Noclip, Give weapon >, Teleport >, Mark position, Recall position, Appearance >, Hide HUD, then any cheat no page lists. At the main menu every cheat says no game is running instead of looking accepted, and there is no player to mark or put back; Appearance stays open there. |
 | Player > Give weapon | `edit.tags {group: "weap"}`, `sim.view`, `sim.give` | the map's weapons by name; select one to put it in the local player's hands (it replaces what they hold). The result reads `gave <name>`. |
 | Player > Teleport | `sim.view`, `sim.state.set` | each other player by name; select one to move beside them, facing the way they do. Mark position and Recall position sit beside it on the Player page: Mark keeps the local player's position and facing in the default slot (`quick`), Recall teleports back to it: a host write, greyed with the session's reason in co-op; an empty slot is the call's error. |
+| Player > Appearance | `settings.list {prefix: "appearance."}`, `settings.set`, `player.appearance`, `sim.session` | the seven `appearance.*` settings with retail's labels, in its Appearance screen's order (Player Model, the two player colours, the two emblem colours, Emblem Foreground, Emblem Background) as choices with retail's names, saved in `settings.toml`; each row's text says whether the player changes at once or (the model) at the next spawn. Profile: whose slot holds the look and whether the game has the settings yet. A co-op session greys the settings with its reason ([player-appearance.md](../game/player-appearance.md)). |
 | World | `sim.session`, `cheat.list`, `session.status` | Spawn vehicle >, Spawn object >, Switch BSP >, AI off, Hidden from AI |
 | World > Switch BSP | `sim.bsps`, `sim.bsp.switch`, `sim.session` | each structure BSP of the scenario, the loaded one marked `(loaded)`; select one to switch to it as HaloScript's `switch_bsp` does (a host write) |
 | World > Spawn vehicle, Spawn object > (Weapons, Equipment, Scenery, Crates, Machines, Creatures) | `edit.tags {group}`, `sim.view`, `sim.spawn` | the map's tags of that kind by name; select one to make it 5 world units (vehicles) or 3 (objects) in front of the local player, half a unit up, facing the way the player does. |
@@ -219,7 +220,8 @@ its own words.
 | View | `debug.views`, `debug.view`, `render.flycam`, `render.toggle`, `render.mode`, `sim.view`, `sim.session`, `sim.state.set`, `host.screenshot` | Free camera (`render.flycam {on}`, read with `{}`: your own pad or keys fly the view and the unit stands still, see [Free camera](#free-camera); greyed with the method's refusal, such as no loaded scenario); Camera speed (0.25x to 16x, `render.flycam {speed}`); Teleport to camera (`sim.state.set` to the camera's eye, yaw and pitch: a host write, greyed until the camera is on); First-person weapon, Sky, Fog (the renderer's `pass.first_person`, `pass.sky`, `pass.fog` switches); Draw mode (`render.mode`: lit, wireframe, normals, depth, overdraw, the lightmap views; a mode the renderer refuses is left out); then under Debug views the world debug views below, each with its own switch, Range (world units, steps of 8, default 48) and Trace lifetime (ticks); Take screenshot (`host.screenshot {}`: the window's newest frame as a PNG in the game's screenshots directory, the result names the file); Render passes >; Graphics settings > (the Video page of Settings) |
 | View > Render passes | `render.toggle`, `render.param` | the renderer's switches and parameters (a parameter steps by a tenth of its default; the all-overrides switch is under Dev) |
 | Perf | `perf.overlay`, `profile.counters`, `profile.capture` | Overlay (F3), FPS, frame time p50 and p99 (ms), slowest frame, the five biggest phases by name (frame pacing left out), and Capture 10 s (`profile.capture {ms: 10000}`, which says how many frames it saw and the p99) |
-| Settings | `settings.list {}` | every setting, grouped by prefix into Video, Controls, Co-op, Skulls, Theater, Superbounce, Halo 1, Game modes and Other (a key no group owns), each a sub-page `settings/<group>` that keeps its own keys. A setting that applies after a restart is greyed with "takes effect on restart"; one locked for this run by a flag or env var says what locked it. |
+| Settings | `settings.list {}` | every setting, grouped by prefix into Video, Controls, Co-op, Skulls, Theater, Superbounce, Sandbox, Game modes, Appearance and Other (a key no group owns), each a sub-page `settings/<group>` that keeps its own keys. A setting that applies after a restart is greyed with "takes effect on restart"; one locked for this run by a flag or env var says what locked it. |
+| Settings > Sandbox | `settings.list {}`, `sim.session`, `session.status`, `session.methods`, `sandbox.apply` | Apply to this game (reloads the level) (confirm), then the sandbox settings (`game.sandbox`, its axes, `game.physics`, `halo1.*`). See [Sandbox](#sandbox). |
 | Dev | `edit.changes` | Shader overrides >, Tag edits >, Features >, Render stats > |
 | Dev > Shader overrides | `render.overrides`, `render.reload`, `render.toggle {name: "overrides"}` | the all-overrides switch, Reload, the directory, each override by file name and its state; a rejected one is greyed with its error |
 | Dev > Tag edits | `edit.changes`, `edit.revert` | each live tag edit (tag, field, old -> new); select one to revert it, or Revert all (confirm) |
@@ -283,6 +285,33 @@ lists the cheats that are on and a game speed other than 1x
 forgotten god mode is never invisible. `app::Watermark::set_cheats` takes
 the list; `debug_menu::sources::active_cheats` makes it from a `cheat.list`
 answer (`crates/apps/app/src/watermark.rs`, `shell.rs`).
+
+### Sandbox
+
+The Sandbox page (`settings/sandbox`, `sources/settings.rs`) changes the
+sandbox of the game in play:
+
+```
+Settings > Sandbox
+  Apply to this game (reloads the level)   <- sandbox.apply {} (confirm)
+  Sandbox     Native | Halo 1 | Halo 2 | Halo 3 | Custom
+  HUD, Weapons, Vehicles, Bipeds, Gameplay, Sandbox (campaign), Physics, halo1.*
+```
+
+| Step | What happens |
+|---|---|
+| change a row | `settings.set` saves it and puts the sandbox in force for the level's next load; the running level is untouched |
+| Apply, Apply | `sandbox.apply {}`: the game builds the level for the sandbox in force, then reloads it through retail's options queue (the same map, mode, game variant, difficulty and players) |
+| the store can't build it | the call fails with the store's reason, shown as the toast; nothing is queued and the game goes on as it was |
+
+A row change does not reload by itself. A preset moves five axes at once
+and stepping through a choice passes the values between, so a reload per
+change would load the level several times; the one action reloads once,
+after the choices are made. The action is greyed with the reason at the
+main menu, in a session that takes no host writes (co-op), and when the
+game does not list `sandbox.apply` in `session.methods` (no store levels,
+or a film plays or records). The reload, its checks and refusals:
+[Sandbox reload](../agent/agent-api-sandbox.md#sandbox-reload).
 
 ### Debug views
 

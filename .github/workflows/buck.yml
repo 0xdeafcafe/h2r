@@ -5,13 +5,13 @@ name: Buck
 # clang, the Steam Runtime 4 sysroot). Two jobs:
 #
 #   rules   scripts/update-buck.py --check: the generated BUCK files and
-#           third-party/rust match Cargo.toml and Cargo.lock.
+#           build/third-party/rust match Cargo.toml and Cargo.lock.
 #   build   the Linux and SteamOS desktop binary, //crates/apps/cli:h2, and
 #           the tools beside it, //crates/apps/h2-tools:h2-tools, in release
 #           mode, as docs/apps/app/linux.md builds them.
 #
-# Public code only. The game module (//platform/linux:module) and the
-# SteamOS package (//platform/steamos:run) read the owner's disc, so CI never
+# Public code only. The game module (//ship/platform/linux:module) and the
+# SteamOS package (//ship/platform/steamos:run) read the owner's disc, so CI never
 # builds them.
 
 on:

@@ -11,7 +11,7 @@ use guest_layout::tags::tag_entry_checked;
 use hooks::{BuildError, Builder, Feature, Flow, Manifest};
 use runtime::GuestFault;
 use runtime::guest::{Access, FaultReason};
-use tags::effects::h1_attachment::{
+use h1_tags::attachment::{
     DIRECTIONAL_BIRTH, KILL_IN_AIR, KILL_IN_LIQUID, KILL_ON_CONTACT, MASS_BY_RADIUS, POINT_PHYSICS,
     POPULATION_CLOCK, PointPhysics, RADIAL_BIRTH, minimum_population,
 };
@@ -432,7 +432,7 @@ fn effect_population(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tags::effects::h1_attachment::population_word;
+    use h1_tags::attachment::population_word;
 
     use runtime::{Guest, guest::Permissions};
 

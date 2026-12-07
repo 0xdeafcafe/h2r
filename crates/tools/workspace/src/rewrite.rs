@@ -158,8 +158,9 @@ pub struct KitInputs {
     /// gear and the other marks (`game::icons::Icons::patch_font`).
     pub icons: Option<Arc<Icons>>,
     /// `glyphs`: the Halo 1 weapons' pickup glyphs `h2 import halo1` drew
-    /// (`font::h1_weapons`), added to every font after the marks.
-    pub weapon_glyphs: Option<Arc<font::h1_weapons::Set>>,
+    /// (`h1_tags::weapons::Set`, behind `font::patch::Patcher`), added to every
+    /// font after the marks.
+    pub weapon_glyphs: Option<Arc<dyn font::patch::Patcher>>,
 }
 
 /// What the boot does with each font file and the font table as the game

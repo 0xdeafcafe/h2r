@@ -863,12 +863,10 @@ fn an_extended_table_keeps_the_base_rows_first() {
     assert!(Locales::extending(&index, b"x\0".to_vec()).is_err());
 }
 
-#[test]
-fn mission_hud_rebuild_links_text_and_extends_pinned_locales() {
-    use crate::text::hud::{GROUP, MARKER, MARKER_AT, SCENARIO_HMT};
-    use crate::text::scenario::{LevelText, unicode_path};
-
-    let h1 = synth_map(vec![
+/// A campaign level with an object-name list (`help`), HUD messages
+/// (`mission`, a glyph in `hint`) and HUD globals.
+fn mission_level() -> H1Map {
+    synth_map(vec![
         tag(b"scnr", "levels\\synthetic", |_| {
             let mut bytes = scnr_with(SCNR_ID + 1, SCNR_ID + 2);
             put(&mut bytes, 0x574, u32::from_be_bytes(*b"ustr"));
@@ -885,7 +883,15 @@ fn mission_hud_rebuild_links_text_and_extends_pinned_locales() {
             )
         }),
         tag(b"hudg", "globals", |_| vec![0; 0xe8]),
-    ]);
+    ])
+}
+
+#[test]
+fn mission_hud_rebuild_links_text_and_extends_pinned_locales() {
+    use crate::text::hud::{GROUP, MARKER, MARKER_AT, SCENARIO_HMT};
+    use crate::text::scenario::{LevelText, unicode_path};
+
+    let h1 = mission_level();
     let base = build_text_map(&[("base", vec!["Already here"])]);
     let mut map = Map::from_reader(Cursor::new(base.bytes)).unwrap();
     let mut set = TagSet::from_map(&mut map).unwrap();
@@ -932,6 +938,84 @@ fn mission_hud_rebuild_links_text_and_extends_pinned_locales() {
             .as_deref(),
         Some("Try \u{e451} next"),
     );
+}
+
+/// Every `unic` a campaign level's text installs (`h1\<path>`) keeps its
+/// rows as the payload its stored tag carries: a build from the store
+/// (`level_sandbox::settle`) mints them again, so the rows are the level's
+/// own, in source order (the HUD message index the scripts use), and read
+/// back as the level's map has them.
+#[test]
+fn a_campaign_levels_text_unics_carry_their_rows() {
+    use crate::text::scenario::{LevelText, unicode_path};
+    use crate::text::store::{place, rows_of};
+
+    let h1 = mission_level();
+    let base = build_text_map(&[("base", vec!["Already here"])]);
+    let mut map = Map::from_reader(Cursor::new(base.bytes)).unwrap();
+    let mut set = TagSet::from_map(&mut map).unwrap();
+    let mut locales = Locales::from_map(&mut map).unwrap();
+    let level = LevelText::install(&h1, &mut set, &mut locales).unwrap();
+
+    let payloads: Vec<(String, Vec<(String, String)>)> = level
+        .unic_payloads()
+        .map(|(path, bytes)| (path.to_owned(), rows_of(&bytes).expect("a rows payload")))
+        .collect();
+    // Every `h1\` unic the level made has one.
+    let unics: Vec<&str> = set
+        .slots
+        .iter()
+        .filter(|s| s.tag.as_ref().is_some_and(|t| t.group == FourCC(*b"unic")))
+        .filter_map(|s| s.name.as_deref())
+        .filter(|n| n.starts_with("h1\\"))
+        .collect();
+    let paths: Vec<&str> = payloads.iter().map(|(p, _)| p.as_str()).collect();
+    assert_eq!(paths, unics);
+    assert_eq!(paths, [unicode_path("help"), unicode_path("mission")]);
+
+    assert_eq!(
+        payloads[0].1,
+        [("help\\0".to_owned(), "Walk slowly with %move".to_owned())]
+    );
+    // HUD messages keep the source order the scripts index by, and their
+    // controller substitutions.
+    let mission = &payloads[1].1;
+    let names: Vec<&str> = mission.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["mission\\hint", "mission\\objective"]);
+    assert_eq!(level.message_index("objective"), Some(1));
+    assert_eq!(mission[0].1, "Try \u{e451} next");
+
+    // Each payload placed into a build's table reads back as the level's
+    // own map has it.
+    locales.install_pinned(&mut set).unwrap();
+    let mut scenario = Block::zeroed(0x3e0);
+    level.write(&mut scenario);
+    set.tag_mut(set.scenario).unwrap().payload = TagPayload::Built(scenario);
+    let (bytes, _) = set.build().unwrap();
+    let mut built = Map::from_reader(Cursor::new(bytes)).unwrap();
+    let localization = tags::Localization::read(&mut built).unwrap();
+    let mut again = Locales::new();
+    for (path, rows) in &payloads {
+        let id = built
+            .tag(map::TagQuery::NameInGroup(path, FourCC(*b"unic")))
+            .unwrap()
+            .id;
+        let unic = localization.unic(&mut built, id).unwrap();
+        for (name, text) in rows {
+            let key = tags::StringId(key_of(&built, name));
+            assert_eq!(
+                localization
+                    .text_in(&unic, key, tags::Language::English)
+                    .unwrap()
+                    .as_deref(),
+                Some(text.as_str()),
+                "{path}: {name}"
+            );
+        }
+        let mut block = Block::zeroed(crate::text::convert::UNIC_SIZE);
+        place(rows, &mut again, &mut set, &mut block).unwrap();
+    }
+    assert_eq!(again.len(), payloads.iter().map(|(_, r)| r.len()).sum::<usize>());
 }
 
 /// Every `ustr` and `hmt ` of the owner's Custom Edition maps (`$H1_CE_DIR`),
@@ -1081,7 +1165,7 @@ fn weapon_model(at: u32) -> Vec<u8> {
 fn a_weapons_prompt_row_resolves_to_its_glyph() {
     use crate::glyphs::{self, Set};
     use crate::text::events::{self, Scope};
-    use font::h1_weapons;
+    use h1_tags::weapons;
 
     let map = synth_map(vec![
         tag(b"scnr", "fixture", |_| scenario()),
@@ -1124,12 +1208,12 @@ fn a_weapons_prompt_row_resolves_to_its_glyph() {
             bytes
         }),
     ]);
-    let rifle = h1_weapons::slot_of_tag(b"weap", "weapons\\assault rifle\\assault rifle").unwrap();
+    let rifle = weapons::slot_of_tag(b"weap", "weapons\\assault rifle\\assault rifle").unwrap();
     assert_eq!(glyphs::drawable(&map, b"weap", "weapons\\assault rifle\\assault rifle"), Some(rifle));
     assert_eq!(glyphs::drawable(&map, b"weap", "weapons\\pistol\\pistol"), None);
 
     let events = events::read(&map, Scope::Multiplayer { weapons: true }).unwrap();
-    let glyph = char::from_u32(u32::from(h1_weapons::unit(rifle))).unwrap();
+    let glyph = char::from_u32(u32::from(weapons::unit(rifle))).unwrap();
     let rows: Vec<String> = events.entries.iter().map(|m| m.plain_text()).collect();
     assert!(rows.contains(&format!("rifle {glyph}")), "{rows:?}");
     assert!(rows.contains(&"pistol".to_string()), "{rows:?}");
@@ -1156,6 +1240,6 @@ fn a_weapons_prompt_row_resolves_to_its_glyph() {
     let f = font::Font::parse(&patched).unwrap();
     let row: Vec<u16> = format!("rifle {glyph}").encode_utf16().collect();
     let last = *font::layout(&f, &row).unwrap().glyphs.last().unwrap();
-    assert_eq!(last.index, f.glyph_index(h1_weapons::unit(rifle)));
+    assert_eq!(last.index, f.glyph_index(weapons::unit(rifle)));
     assert_eq!((last.width, last.height), (g.width, g.height));
 }

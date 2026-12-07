@@ -108,6 +108,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [agent-api-sim.md](extensions/agent/agent-api-sim.md): the agent API, bots, bounce routes, `player.goto` and `sim.*`
 - [agent-api-modes.md](extensions/agent/agent-api-modes.md): the agent API, Forge, Firefight, rules, variants and Theater
 - [agent-api-checks.md](extensions/agent/agent-api-checks.md): the agent API, `anim`, `collision`, traces, test maps and the tag store
+- [agent-api-sandbox.md](extensions/agent/agent-api-sandbox.md): the agent API, `sandbox.apply`: reloading the game in play in another sandbox
 - [2026-12-03-ui-tree-and-navigation.md](extensions/agent/notes/2026-12-03-ui-tree-and-navigation.md): the widget tree, focus and press paths behind a proposed `ui.current` read and `ui.act` intent actions, traced from the retail image and the existing readers
 - [2026-12-02-view-swaps.md](apps/h2-web/notes/2026-12-02-view-swaps.md): switching views: what each swap waited on
 - [2026-12-02-immersive-encoder-bench.md](extensions/game/notes/2026-12-02-immersive-encoder-bench.md): immersive VR hardware encode bench
@@ -154,15 +155,15 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [cache-slots.md](runtime/cache-slots.md): the campaign cache-slot integration test
 - [cache-slots-host-copy.md](runtime/cache-slots-host-copy.md): the host's payload copy and N: kept across launches
 - [quest.md](apps/h2host/quest.md): design for Halo 2 running natively on the Meta Quest 3 (aarch64 Android, wgpu on OpenXR's Vulkan device, `H2_EMIT_TARGET=android`): build chain, risks, stages
-- [tvos.md](apps/h2host/tvos.md): building and deploying to Apple TV (`platform/tvos`, `H2_EMIT_TARGET=tvos`)
+- [tvos.md](apps/h2host/tvos.md): building and deploying to Apple TV (`ship/platform/tvos`, `H2_EMIT_TARGET=tvos`)
 - [windows.md](apps/app/windows.md): cross-building the runtime and the game module as a Windows DLL from a Mac (`x86_64-pc-windows-msvc`)
 - [linux.md](apps/app/linux.md): the Linux desktop `h2 play` (Buck2 build, Vulkan, XDG data, a prebuilt module on a machine without clang) and the Linux x86-64 game module (`libh2game.so`) the dedicated host runs
-- [steamos.md](apps/app/steamos.md): playing on Linux and on a Steam Machine in Developer Mode through Buck (`//platform/linux:play`, `//platform/steamos:run`), the disc from `.buckconfig.local`
-- [xbox.md](apps/uwp-host/xbox.md): the UWP app for an Xbox in Dev Mode, packaged, signed and deployed from a Mac (`platform/xbox`, `H2_EMIT_TARGET=windows`)
+- [steamos.md](apps/app/steamos.md): playing on Linux and on a Steam Machine in Developer Mode through Buck (`//ship/platform/linux:play`, `//ship/platform/steamos:run`), the disc from `.buckconfig.local`
+- [xbox.md](apps/uwp-host/xbox.md): the UWP app for an Xbox in Dev Mode, packaged, signed and deployed from a Mac (`ship/platform/xbox`, `H2_EMIT_TARGET=windows`)
 - [title-updates.md](formats/map/title-updates.md): design for title-update XBEs (1.1 and later): what assumes the 1.0 image, the address-map plan; design only, the one built part is `h2 import-mappack` copying the Map Pack's update aside
 - [title-updates-design.md](runtime/title-updates-design.md): title updates: version detection, the per-version address map, hook translation, testing
 - [second-executor.md](runtime/second-executor.md): a second guest executor, the runtime building block the phantoms' action build runs on
-- [ios.md](apps/h2host/ios.md): the iOS app: building, deploying and the touch controls (`platform/ios`, `input::touch`)
+- [ios.md](apps/h2host/ios.md): the iOS app: building, deploying and the touch controls (`ship/platform/ios`, `input::touch`)
 - Notes: [2026-11-26-agent-api-detail.md](runtime/notes/2026-11-26-agent-api-detail.md) (the agent API pages' detail), [2026-12-03-atomic-continuation-scan.md](runtime/notes/2026-12-03-atomic-continuation-scan.md) (06b's AI and Havok spikes: the walk of the continuation pool at every transfer, and the count that replaced it, with the 12-level corpus), [2026-11-29-web-room-concept.md](apps/h2-web/notes/2026-11-29-web-room-concept.md) (the Xbox room's path-traced concept beside the built room), [2026-11-30-tv-handover.md](apps/h2-web/notes/2026-11-30-tv-handover.md) (the TV handover's offsets before and after the aspect's morph; getting the game's picture to the tube), [2026-11-30-tv-light.md](apps/h2-web/notes/2026-11-30-tv-light.md) (the TV's light read off its picture: the gain, and the room's levels before and after), [boot-log.md](runtime/notes/boot-log.md) (the boot milestone log), [sim.md](live/sim-bench/notes/sim-mode.md) (sim mode's speed-up estimate and per-process memory), [snapshots.md](runtime/snapshot/notes/snapshots.md) (snapshot quiescence probe runs), [steamos-boot.md](apps/app/notes/steamos-boot.md) (the first Steam Machine boot), [play-memory-cpu.md](apps/app/notes/play-memory-cpu.md) (a windowed game's memory by owner and CPU by thread)
 
 ## Development (`dev/`)
@@ -375,6 +376,7 @@ follow [meta/docs-style.md](meta/docs-style.md).
 - [hud-kit-how-it-works.md](tools/hud-kit/hud-kit-how-it-works.md): The mechanism: how the kit builds and draws the HUD.
 - [hud-kit-preview-superbounce.md](tools/hud-kit/hud-kit-preview-superbounce.md): The preview and the checks, and the superbounce HUD built on the kit.
 - [hud-kit-readout-interfaces.md](tools/hud-kit/hud-kit-readout-interfaces.md): The superbounce readout, the scripted objective HUD, interfaces, rules, evidence and the build plan.
+- [player-appearance.md](extensions/game/player-appearance.md): the local player's model, colours and emblem as settings, put on the player through the game's profile path
 - [skulls.md](extensions/game/skulls.md): campaign skulls per profile, the skulls menu, and our own skulls
 - [skulls-model.md](extensions/game/skulls-model.md): skulls: the model picture and gold and silver skulls
 - [skulls-modes.md](extensions/game/skulls-modes.md): Where each effect lives, and how skulls work in multiplayer and Firefight.
@@ -669,7 +671,7 @@ Reading and converting Halo 1 data:
 - [studio-path-tool.md](tools/path-array/studio-path-tool.md): the curve tool's maths (`crates/tools/path-array`): a bezier path as a recipe, arc-length spacing, rotation-minimising frames with tilt, how pieces are fitted, and the placements it returns
 - [realtime-edits.md](apps/studio/realtime-edits.md): design for sending geometry, placement add and remove, collision and texture edits to the running game without a reload: the raw overlay, the edit arena, the agent methods and the build slices
 - [tag-workspace.md](tools/workspace/tag-workspace.md): design for Studio as the whole tools suite: tags extracted from the user's disc into a local tree on first start and again when layouts improve, layers, edit files, projects, kits as build steps, the incremental map build, what the game can run, and the build slices
-- [announcer.md](apps/studio/announcer.md): the Announcer: announcer lines from text with a Fish Audio voice, its key in the Keychain, trimmed and brought to the retail announcer's loudness, cached, saved under the data root, and the explicit step that copies one into `art/announcer`
+- [announcer.md](apps/studio/announcer.md): the Announcer: announcer lines from text with a Fish Audio voice, its key in the Keychain, trimmed and brought to the retail announcer's loudness, cached, saved under the data root, and the explicit step that copies one into `content/announcer`
 - [voice-cloning.md](apps/studio/voice-cloning.md): new lines in a game character's voice: a dataset of their lines from the user's disc paired with subtitles or a local Whisper, a local clone model (F5-TTS on MLX, Qwen3-TTS) in a managed Python sidecar, the fine-tune, and `voice.clone.*`
 - [content-stage.md](apps/studio/content-stage.md): design for the content stage, the first map built from the tree: a test map of ours from `content/stage`, `stage.*` in Studio (open, shoot, listen, run), the fixed cameras and checks, and its slices
 - [live-editors.md](apps/studio/live-editors.md): design for an editor and a preview for every tag kind: the kind registry, what each kind has and lacks, the subject, and how one write reaches Studio's preview, its own game and an attached game

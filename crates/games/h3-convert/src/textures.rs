@@ -29,7 +29,7 @@ use content::water_pack::Layout;
 use h3_map::FourCc;
 use h3_map::bitmap::{Bitmap, Format, Kind, Pages, read_levels};
 use h3_map::resource::MapSet;
-use tags::h3_shader::{frame_key, map_key};
+use h3_tags::shader::{frame_key, map_key};
 
 use crate::Result;
 use crate::shader::{self, Chart};

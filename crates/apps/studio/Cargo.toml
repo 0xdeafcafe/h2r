@@ -28,12 +28,12 @@ native = [
     "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:workspace",
     "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
-    "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:assets", "dep:audio",
+    "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:assets", "dep:audio",
     "dep:wma", "dep:sound-clips", "dep:anim-edit", "dep:sound-edit", "dep:xiso", "dep:hs", "dep:xbe",
     "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:firefight-kit",
     "dep:ureq", "dep:agent-proto", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:studio-proto", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image",
+    "dep:studio-proto", "dep:native-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -71,7 +71,7 @@ portable-pty = { workspace = true, optional = true }
 vt100 = { workspace = true, optional = true }
 tempfile = { workspace = true, optional = true }
 anyhow.workspace = true
-# The Dock icon for the unbundled editor (art/app-icon).
+# The Dock icon for the unbundled editor (content/app-icon).
 app-icon = { path = "../app-icon", optional = true }
 rfd = { version = "0.18", optional = true }
 content = { workspace = true, optional = true }
@@ -102,6 +102,10 @@ h1-convert = { path = "../../games/h1-convert", optional = true }
 # The Halo 1 sandbox's objects.
 h1-objects = { path = "../../games/h1-objects", optional = true }
 h1-map = { path = "../../games/h1-map", optional = true }
+# Halo 1 maps shown read-only (src/app/library.rs).
+h1-view = { path = "../../games/h1-view", optional = true }
+# The Halo 1 shader looks the shaders area describes (src/api/h1_look.rs).
+native-render = { path = "../../engine/native-render", optional = true }
 # The converted map card's PNG.
 assets = { workspace = true, optional = true }
 map.workspace = true

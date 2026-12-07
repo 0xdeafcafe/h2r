@@ -271,7 +271,23 @@ pub trait LevelBuilds: Send {
         level: &str,
         sandbox: &str,
     ) -> std::result::Result<Option<LevelImage>, String>;
+    /// The build of the pair's image as work to run off the lock, so a long
+    /// build holds up no open of another level: `Ok(None)` when the pair is
+    /// native, or when this builder builds nothing ahead (the default). Its
+    /// `Err` is why the sandbox cannot build the level, as [`Self::image`]
+    /// would say. The game's `sandbox.apply` runs it on a worker before it
+    /// reloads the level (docs/games/h1/asset-store.md, "Settings").
+    fn build_job(
+        &mut self,
+        _level: &str,
+        _sandbox: &str,
+    ) -> std::result::Result<Option<BuildJob>, String> {
+        Ok(None)
+    }
 }
+
+/// A level's build, taken from [`LevelBuilds::build_job`].
+pub type BuildJob = Box<dyn FnOnce() -> std::result::Result<(), String> + Send>;
 
 /// [`LevelBuilds`] as the backend holds it.
 #[derive(Clone)]
@@ -286,6 +302,16 @@ impl std::fmt::Debug for SharedBuilds {
 impl SharedBuilds {
     fn with<T>(&self, f: impl FnOnce(&mut dyn LevelBuilds) -> T) -> T {
         f(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// [`LevelBuilds::build_job`] for (`level`, `sandbox`), taken under the
+    /// lock and run by the caller without it.
+    pub fn build_job(
+        &self,
+        level: &str,
+        sandbox: &str,
+    ) -> std::result::Result<Option<BuildJob>, String> {
+        self.with(|b| b.build_job(level, sandbox))
     }
 }
 

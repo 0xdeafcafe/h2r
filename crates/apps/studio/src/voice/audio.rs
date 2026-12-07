@@ -1,7 +1,7 @@
 //! What a spoken line goes through before it is a clip: read from the
 //! service's reply, trimmed of silence, brought to a loudness, and written
 //! as a WAV in the format our announcer clips use (44.1 kHz mono 16-bit
-//! PCM, `art/announcer/README.md`). Pure: the meter is `sound.measure`'s.
+//! PCM, `content/announcer/README.md`). Pure: the meter is `sound.measure`'s.
 
 use super::{Pcm, VoiceError};
 use crate::api::sound_measure::meter::{self, Levels};

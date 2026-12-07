@@ -1099,9 +1099,12 @@ mod tests {
         } else {
             None
         };
+        let refresh: agent::sim::LevelRefresh =
+            Box::new(|_, _, _| panic!("a playback or uninstalled hook must not build a level"));
         glue.install_editor_methods(
             &plan, &installed, &rt, off != Some(agent::EDIT_LIFECYCLE), blocked, None, None,
             Box::new(|_, _, _, _| panic!("a playback or uninstalled hook must not prepare a map")),
+            Some(refresh),
             None,
         );
         assert!(!plan.is_on(agent::EDIT_LIFECYCLE));
@@ -1119,16 +1122,19 @@ mod tests {
         let response = call(method::METHODS);
         let methods = response["result"].as_array().unwrap();
         if off.is_none() && missing.is_none() && (theater || input_replay || recording) {
-            let error = call(MAP_RELOAD);
-            assert_eq!(error["error"]["code"], agent_proto::sim::REFUSED);
-            assert_eq!(
-                error["error"]["data"]["why"],
-                if recording {
-                    "map reload is disabled while recording a film"
-                } else {
-                    "map reload is disabled during playback"
-                }
-            );
+            // The sandbox reload is refused with the same reason.
+            for method in [MAP_RELOAD, agent_proto::sim::method::SANDBOX_APPLY] {
+                let error = call(method);
+                assert_eq!(error["error"]["code"], agent_proto::sim::REFUSED, "{method}");
+                assert_eq!(
+                    error["error"]["data"]["why"],
+                    if recording {
+                        "map reload is disabled while recording a film"
+                    } else {
+                        "map reload is disabled during playback"
+                    }
+                );
+            }
         }
         EDITS.iter()
             .copied()

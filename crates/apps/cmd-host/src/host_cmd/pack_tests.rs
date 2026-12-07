@@ -60,7 +60,7 @@ fn usage(cpu_ms: f64) -> Usage {
 fn container_entrypoint_keeps_lease_secrets_out_of_arguments() {
     let script = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../deploy/host/entrypoint.sh"
+        "/../../../ship/deploy/host/entrypoint.sh"
     ));
     // Substitute the final executable so the actual entrypoint prints the
     // arguments it would hand to the supervisor. No host is started.

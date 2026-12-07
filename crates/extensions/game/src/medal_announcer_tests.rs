@@ -159,7 +159,7 @@ fn monster_speaks_its_clip_and_bounced_is_silent() {
     assert_eq!(s.started, ["monster-bounce"]);
 }
 
-/// A Firefight or Siege line that is not a medal (art/announcer/README.md,
+/// A Firefight or Siege line that is not a medal (content/announcer/README.md,
 /// "Firefight and Siege lines").
 fn is_game_line(id: &str) -> bool {
     id.ends_with("-on")
@@ -343,7 +343,7 @@ fn every_embedded_clip_is_a_wav_or_its_lfs_pointer() {
         match parse_wav(bytes) {
             Ok(c) => assert!(!c.data.is_empty(), "{id}"),
             Err(ClipError::LfsPointer) => {}
-            Err(e) => panic!("art/announcer/{id}.wav: {e}"),
+            Err(e) => panic!("content/announcer/{id}.wav: {e}"),
         }
     }
 }

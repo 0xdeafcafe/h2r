@@ -236,6 +236,15 @@ pub struct UnitCalls {
     /// The unit being updated: the callouts read the objects around it
     /// again.
     unit: Datum,
+    /// The game stores a registered grenade step reads, taken from the
+    /// process the first time the step asks ([`GrenadeStepHost::store`]) and
+    /// given back at the entry's end.
+    stores: Option<sim_objects::steps::HeldStores>,
+    /// The globals' grenade table, read the first time a step asks; the
+    /// outer `None` is not asked yet.
+    grenades: Option<Option<std::sync::Arc<sim_tags::grenade::Grenades>>>,
+    /// The source format of the match's globals ([`UnitHost::grenade_format`]).
+    format: std::sync::OnceLock<sim_tags::formats::TagFormat>,
 }
 
 /// A handle with no object.
@@ -259,20 +268,33 @@ impl UnitCalls {
             if cx.read(|m| table.resync_tree(m, unit.raw())).unwrap_or(false) {
                 // A read again is not a change to write back.
                 table.clear_dirty();
-                return Self { cx, table, unit };
+                return Self::with(cx, table, unit);
             }
         }
         let table = cx
             .read(|m| ObjectTable::import(m))
             .unwrap_or_else(|e| panic!("units: the objects array does not import: {e:?}"))
             .unwrap_or_else(|| panic!("units: the update ran with no objects array"));
-        Self { cx, table, unit }
+        Self::with(cx, table, unit)
+    }
+
+    fn with(cx: Cx, table: ObjectTable, unit: Datum) -> Self {
+        Self { cx, table, unit, stores: None, grenades: None, format: std::sync::OnceLock::new() }
+    }
+
+    /// The root of the match's globals tag (`[0x4e034c]`, the global the
+    /// delay effect and the biped's matg reads go through), or `0` with none.
+    fn globals_at(&self) -> u32 {
+        self.u32_at(points::GLOBALS_TAG.base)
     }
 
     /// The entry's end: the changed slots go back to the arena and the
     /// table is kept for the next entry.
     pub fn finish(mut self) {
         self.flush();
+        if let Some(stores) = self.stores.take() {
+            sim_objects::steps::put_stores(stores);
+        }
         *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
     }
 
@@ -426,12 +448,49 @@ fn dialogue_block(flags: u32, speaker: u32, one: u32, record: u32) -> [u32; 4] {
     [flags, speaker, one, record]
 }
 
+/// What a registered grenade step reaches: the game's store, and the
+/// globals' grenade table ([`sim_tags::grenade::Grenades`]) read from the
+/// loaded map's tag index.
+impl sim_objects::grenade_steps::GrenadeStepHost for UnitCalls {
+    fn store(&mut self, kind: u16) -> Option<&mut dyn sim_world::Store> {
+        self.stores.get_or_insert_with(sim_objects::steps::take_stores).get(kind)
+    }
+
+    fn grenades(&mut self) -> Option<std::sync::Arc<sim_tags::grenade::Grenades>> {
+        if self.grenades.is_none() {
+            let at = self.globals_at();
+            let read = sim_tags::grenade::Grenades::read(&crate::tag_store::CxTags(self.cx.clone()), at);
+            self.grenades = Some(match read {
+                Ok(g) => g.map(std::sync::Arc::new),
+                Err(e) => logging::gap!(None, "grenades: the globals' grenade table does not read: {e:?}"),
+            });
+        }
+        self.grenades.clone().flatten()
+    }
+}
+
 impl UnitHost for UnitCalls {
     fn table(&self) -> &ObjectTable {
         &self.table
     }
     fn table_mut(&mut self) -> &mut ObjectTable {
         &mut self.table
+    }
+
+    fn grenade_format(&self) -> sim_tags::formats::TagFormat {
+        use sim_tags::formats::TagFormat;
+        *self.format.get_or_init(|| {
+            // With no grenade step registered every match is Halo 2's: the
+            // tag index is not walked for a format nobody claims.
+            let at = self.globals_at();
+            if at == 0 || sim_objects::grenade_steps::registered().is_empty() {
+                return TagFormat::Halo2;
+            }
+            sim_tags::TagBytes::format_at(&crate::tag_store::CxTags(self.cx.clone()), at)
+        })
+    }
+    fn grenade_host(&mut self) -> Option<&mut dyn sim_objects::grenade_steps::GrenadeStepHost> {
+        Some(self)
     }
 
     fn tick_seconds(&self) -> f32 {

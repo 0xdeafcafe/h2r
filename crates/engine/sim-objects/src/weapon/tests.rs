@@ -22,6 +22,7 @@ struct Fake {
     model: crate::movement::MovementModel,
     format: Option<sim_tags::formats::TagFormat>,
     commands: Vec<crate::weapon_steps::Cmd>,
+    link_marker: u8,
 }
 
 impl WeaponHost for Fake {
@@ -154,6 +155,7 @@ impl WeaponHost for Fake {
     async fn owner_link(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32) -> bool {
         self.calls.push("owner link".into());
         f.set_word(triggers::WORD_LINK, self.test_word);
+        f.set(triggers::OUT_FLAG, self.link_marker);
         self.test_ok
     }
     async fn inputs(&mut self, _: &mut ObjectRecord, f: &mut Frame, _: u32, _: u32) {

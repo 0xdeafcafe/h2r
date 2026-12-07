@@ -74,7 +74,7 @@ mac-install *args:
     . scripts/just.sh
     h2_args "iso" "$@"
     h2_iso
-    platform/macos/install.sh "$iso"
+    ship/platform/macos/install.sh "$iso"
 
 # Build the Apple TV app's inputs: runtime, module, disc [maps=demo|all module=build|skip iso= mappack=]
 [group('apple')]
@@ -87,7 +87,7 @@ tvos *args:
     h2_iso
     if [ "${maps:-demo}" = all ]; then h2_mappack; else mappack=; fi
     h2_size_warning tvos
-    platform/tvos/build.sh "$iso" ${build_args[@]+"${build_args[@]}"} ${mappack:+--mappack "$mappack"}
+    ship/platform/tvos/build.sh "$iso" ${build_args[@]+"${build_args[@]}"} ${mappack:+--mappack "$mappack"}
 
 # Build, install and launch the Apple TV app with its console [device=NAME]
 [group('apple')]
@@ -97,8 +97,8 @@ tvos-install *args:
     . scripts/just.sh
     h2_args "device" "$@"
     h2_device tvOS
-    [ -f platform/tvos/build/h2game.framework/h2game ] || h2_die "platform/tvos/build is not filled; run \`just tvos\` first"
-    cd platform/tvos
+    [ -f ship/platform/tvos/build/h2game.framework/h2game ] || h2_die "ship/platform/tvos/build is not filled; run \`just tvos\` first"
+    cd ship/platform/tvos
     xcodebuild -project H2TV.xcodeproj -scheme H2TV -configuration Release \
       -destination "platform=tvOS,name=$device" \
       -allowProvisioningUpdates -derivedDataPath DerivedData build
@@ -118,7 +118,7 @@ ios *args:
     h2_iso
     if [ "${maps:-demo}" = all ]; then h2_mappack; else mappack=; fi
     h2_size_warning ios
-    platform/ios/build.sh "$iso" ${build_args[@]+"${build_args[@]}"} ${mappack:+--mappack "$mappack"}
+    ship/platform/ios/build.sh "$iso" ${build_args[@]+"${build_args[@]}"} ${mappack:+--mappack "$mappack"}
 
 # Build, install and launch the iPhone or iPad app with its console [device=NAME]
 [group('apple')]
@@ -128,8 +128,8 @@ ios-install *args:
     . scripts/just.sh
     h2_args "device" "$@"
     h2_device iOS
-    [ -f platform/ios/build/h2game.framework/h2game ] || h2_die "platform/ios/build is not filled; run \`just ios\` first"
-    cd platform/ios
+    [ -f ship/platform/ios/build/h2game.framework/h2game ] || h2_die "ship/platform/ios/build is not filled; run \`just ios\` first"
+    cd ship/platform/ios
     xcodebuild -project H2iOS.xcodeproj -scheme H2iOS -configuration Release \
       -destination 'generic/platform=iOS' \
       -allowProvisioningUpdates -derivedDataPath DerivedData build
@@ -148,14 +148,14 @@ windows-dll *args:
     h2_args "iso out" "$@"
     h2_iso
     host_target=${CARGO_TARGET_DIR:-$PWD/target}
-    . platform/windows/env.sh
+    . ship/platform/windows/env.sh
     # The h2 tool itself is a host build: without the cross build's
     # bootstrap flag, in the usual target directory.
     env -u RUSTC_BOOTSTRAP CARGO_TARGET_DIR="$host_target" H2_EMIT_TARGET=windows \
       cargo h2 build "$iso" --out "$out"
     echo "windows-dll: h2game.dll and its stamp are in $out"
 
-# Build the Xbox app's signed package (platform/xbox/build.sh) [maps=demo|all module=build|skip iso= mappack=]
+# Build the Xbox app's signed package (ship/platform/xbox/build.sh) [maps=demo|all module=build|skip iso= mappack=]
 [group('xbox')]
 xbox *args:
     #!/usr/bin/env bash
@@ -167,7 +167,7 @@ xbox *args:
     h2_iso
     if [ "${maps:-demo}" = all ]; then h2_mappack; else mappack=; fi
     h2_size_warning xbox
-    platform/xbox/build.sh "$iso" ${build_args[@]+"${build_args[@]}"} ${mappack:+--mappack "$mappack"}
+    ship/platform/xbox/build.sh "$iso" ${build_args[@]+"${build_args[@]}"} ${mappack:+--mappack "$mappack"}
 
 # Install and launch the Xbox package through Device Portal [ip=ADDRESS]
 [group('xbox')]
@@ -179,7 +179,7 @@ xbox-deploy *args:
     h2_args "ip" "$@"
     h2_xbox
     [ -n "$ip" ] || h2_die "no console address: pass ip=ADDRESS or set H2_XBOX"
-    H2_XBOX=$ip platform/xbox/deploy.sh
+    H2_XBOX=$ip ship/platform/xbox/deploy.sh
 
 # Run the workspace tests
 [group('checks')]
@@ -191,17 +191,17 @@ test *args:
 check *args:
     scripts/check.sh "$@"
 
-# Check the workspace cross-compiles for Windows (platform/windows/env.sh)
+# Check the workspace cross-compiles for Windows (ship/platform/windows/env.sh)
 [group('checks')]
 check-windows:
-    . platform/windows/env.sh && cargo check -Zbuild-std --target x86_64-pc-windows-msvc --workspace
+    . ship/platform/windows/env.sh && cargo check -Zbuild-std --target x86_64-pc-windows-msvc --workspace
 
 # Delete the device build outputs (platform/*/build, DerivedData), keeping the code
 [group('clean')]
 clean-device-builds:
     #!/usr/bin/env bash
     set -euo pipefail
-    for d in platform/tvos/build platform/tvos/DerivedData platform/ios/build platform/ios/DerivedData platform/xbox/build; do
+    for d in ship/platform/tvos/build ship/platform/tvos/DerivedData ship/platform/ios/build ship/platform/ios/DerivedData ship/platform/xbox/build; do
       if [ -e "$d" ]; then
         echo "removing $d ($(du -sh "$d" | cut -f1))"
         rm -rf "$d"

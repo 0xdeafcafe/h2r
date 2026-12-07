@@ -11,7 +11,7 @@ Machine: Valve Steam Machine (DMI product "Fremont"), AMD Navi 33 GPU,
 SteamOS 3.9.5 (build 20261023.100), Game Mode. The game ran as a Steam
 shortcut in the Steam Linux Runtime 4 container.
 
-Build: `buck2 run -c build_mode.mode=release //platform/steamos:run` with
+Build: `buck2 run -c build_mode.mode=release //ship/platform/steamos:run` with
 `H2_OPT` unset (the module at `-O1`, clang tiers off).
 
 Method: `h2 agent` on the device over SSH, against the running game:

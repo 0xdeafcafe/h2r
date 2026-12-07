@@ -206,7 +206,8 @@ fn render_model(
             strips: false,
         },
     )
-    .and_then(|c| c.install(set, path))
+    .map_err(|e| anyhow!("{path}.mode: {e}"))?
+    .install(set, path)
     .map_err(|e| anyhow!("{path}.mode: {e}"))
 }
 

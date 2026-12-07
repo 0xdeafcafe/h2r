@@ -183,7 +183,7 @@ pub struct Problem {
 }
 
 /// The path prefix of a sound that is one of the announcer's lines
-/// (`art/announcer/<clip>.wav`): `sound_to_all("announcer/attack")`. No map
+/// (`content/announcer/<clip>.wav`): `sound_to_all("announcer/attack")`. No map
 /// holds one, so the start gate asks the host about it, not the census.
 pub const ANNOUNCER: &str = "announcer/";
 

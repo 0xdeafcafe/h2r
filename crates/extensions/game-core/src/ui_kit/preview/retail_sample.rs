@@ -7,7 +7,7 @@
 //! The game's code picks among them, writes the empty ones and replaces
 //! the substitution units in the strings (U+E408 to U+E45E, the table at
 //! `0x470200` walked by `0x22d2ee`). A [`RetailSample`] stands in for that
-//! code: one state of one screen, in `assets/ui/retail-samples/`, keyed by
+//! code: one state of one screen, in `content/ui/retail-samples/`, keyed by
 //! the screen tag's path and, for a screen's other states, a variant's
 //! name. [`State`] answers the renderer from it.
 //!
@@ -211,7 +211,7 @@ impl RetailSample {
     }
 }
 
-/// The samples of `assets/ui/retail-samples/`, baked into the build
+/// The samples of `content/ui/retail-samples/`, baked into the build
 /// (`build.rs`, `ui_docs`), or the first file that does not read.
 pub fn all() -> Result<&'static [RetailSample], String> {
     static ALL: OnceLock<Result<Vec<RetailSample>, String>> = OnceLock::new();
@@ -227,7 +227,7 @@ pub fn all() -> Result<&'static [RetailSample], String> {
 fn parse_all(files: &[(&str, &str)]) -> Result<Vec<RetailSample>, String> {
     let mut out: Vec<RetailSample> = Vec::new();
     for (name, text) in files {
-        let at = format!("assets/ui/retail-samples/{name}.yaml");
+        let at = format!("content/ui/retail-samples/{name}.yaml");
         let s = RetailSample::parse(text).map_err(|e| format!("{at}: {e}"))?;
         let variant = s.variant.as_deref().map(key);
         if out

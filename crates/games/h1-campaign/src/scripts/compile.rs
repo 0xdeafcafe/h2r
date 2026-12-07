@@ -352,6 +352,8 @@ pub fn compile_scenario(
         &crate::ai::conversations::SpeakerScopes,
     )>,
 ) -> Result<Compiled> {
+    // The converted AI calls' markers are `hs`'s marked calls.
+    h1_tags::register();
     let commands = commands::Program::new(t, h1)?;
     let mut c = Compiler {
         commands: &commands,
@@ -409,13 +411,13 @@ pub fn compile_scenario(
     // Keep lookup markers together after the variable-length state tables.
     c.cinematic_marker()?;
     if let Some(state) = hook_state {
-        c.declare_state_word(hs::h1_ai_slots::HOOK_STATE, state)?;
+        c.declare_state_word(h1_tags::ai_slots::HOOK_STATE, state)?;
     }
     if let Some(base) = timers {
-        c.declare_state_word(hs::h1_ai_slots::timers::PHASED_GLOBAL, base)?;
+        c.declare_state_word(h1_tags::ai_slots::timers::PHASED_GLOBAL, base)?;
     }
     if let Some(base) = teleport {
-        c.declare_state_word(hs::h1_ai_slots::TELEPORT_STATE, u32::from(base))?;
+        c.declare_state_word(h1_tags::ai_slots::TELEPORT_STATE, u32::from(base))?;
     }
     c.install_platoon_tick()?;
     c.out.references = t
@@ -583,7 +585,7 @@ struct Compiler<'a> {
     cinematic_base: Option<u16>,
     global_constants: HashMap<(u16, i32), Datum>,
     shared_roots: HashMap<(u16, u16, u32, u32), Datum>,
-    ai_registries: Vec<(hs::h1_ai_slots::Registry, u16)>,
+    ai_registries: Vec<(h1_tags::ai_slots::Registry, u16)>,
     ai_scripts: std::collections::BTreeMap<crate::ai::control::Request, (u16, String)>,
     out: Compiled,
     interned: HashMap<Vec<u8>, u32>,

@@ -32,6 +32,7 @@ tags = { workspace = true, optional = true }
 h1-objects = { path = "../../games/h1-objects", optional = true }
 # Halo 3 disc, bitmaps and structure BSPs (`h2 import halo3`, h3_store_import.rs).
 h3-map = { path = "../../games/h3-map", optional = true }
+h3-tags = { workspace = true, optional = true }
 h3-assets = { path = "../../games/h3-assets", optional = true }
 h3-convert = { path = "../../games/h3-convert", optional = true }
 # A Halo 3 level's authored cloud layer (`[clouds]`, h3_store_level.rs).
@@ -62,7 +63,7 @@ sha2 = { workspace = true, features = ["asm"], optional = true }
 [features]
 # The windowed client's commands, as the `h2` bin's `desktop` feature has them.
 default = ["desktop"]
-desktop = ["dep:studio-proto", "dep:agent-proto", "dep:serde_json", "dep:h1-store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1-map", "dep:h1-convert", "dep:h1-campaign", "dep:h1-assets", "dep:h1-objects", "dep:h3-map", "dep:h3-assets", "dep:h3-convert", "dep:frame-types", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
+desktop = ["dep:studio-proto", "dep:agent-proto", "dep:serde_json", "dep:h1-store", "dep:tags", "dep:hs", "dep:assets", "dep:map", "dep:xiso", "dep:h1-map", "dep:h1-convert", "dep:h1-campaign", "dep:h1-assets", "dep:h1-objects", "dep:h3-map", "dep:h3-tags", "dep:h3-assets", "dep:h3-convert", "dep:frame-types", "dep:sha2", "dep:sha2", "dep:cli-common", "cmd/desktop"]
 
 [dev-dependencies]
 tempfile = "3"

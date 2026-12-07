@@ -1,7 +1,7 @@
 # Faster h2 builds and live iteration
 
 Status: Partly built. Mac build selection, incremental Quest packaging, the tool and preview dependency cuts, Contact AO reload and XR projection reload are built. Matched warm builds, headset verification and the workspace UI compiler cut remain open.
-Code: `justfile` (`mac-play`), `platform/quest/build.sh`, `crates/apps/cli/src/tools.rs`, `crates/extensions/game-vr/src/head_pose_server.rs`, `crates/engine/native-render/src/renderer.rs`.
+Code: `justfile` (`mac-play`), `ship/platform/quest/build.sh`, `crates/apps/cli/src/tools.rs`, `crates/extensions/game-vr/src/head_pose_server.rs`, `crates/engine/native-render/src/renderer.rs`.
 Switch: none.
 
 Make the local edit-to-play loop short enough to iterate on XR, GPU and CPU work
@@ -67,7 +67,7 @@ confirm the next host-only iteration skips packaging.
 Publish medians and ranges for each paired case, plus cold start and disk cost. Record
 a measured improvement before changing the default build path.
 
-[The `play` profile](../../Cargo.toml#L139) · [Mac play recipe](../../justfile#L50) · [Quest build](../../platform/quest/build.sh#L26) · [Build speed](build-speed.md) · [Clang image cache](../recompiler/emit/build-cache.md)
+[The `play` profile](../../Cargo.toml#L139) · [Mac play recipe](../../justfile#L50) · [Quest build](../../ship/platform/quest/build.sh#L26) · [Build speed](build-speed.md) · [Clang image cache](../recompiler/emit/build-cache.md)
 
 ### Crate dependencies
 

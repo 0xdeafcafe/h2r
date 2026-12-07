@@ -25,7 +25,7 @@ pub fn pools(m: &dyn GuestMemory, base: u32) -> R<BTreeMap<u32, Pool>> {
         return Ok(pools);
     };
     let rows = m.u32(at)?;
-    if rows > u32::from(hs::h1_ai_slots::timers::SQUADS) {
+    if rows > u32::from(h1_tags::ai_slots::timers::SQUADS) {
         return Ok(pools);
     }
     let mut next = base + 1;

@@ -301,9 +301,9 @@ fn a_clone_line_with_a_clip_id_can_be_committed() {
         m::VOICE_CLONE_SAY,
         json!({"character": "cortana", "text": "Bounce.", "clip": "cortana-bounce", "play": false}),
     );
-    assert_eq!(r["ready"]["repo_path"], "art/announcer/cortana-bounce.wav");
+    assert_eq!(r["ready"]["repo_path"], "content/announcer/cortana-bounce.wav");
     let repo = t.0.join("repo");
-    std::fs::create_dir_all(repo.join("art/announcer")).unwrap();
+    std::fs::create_dir_all(repo.join("content/announcer")).unwrap();
     let c = call(
         &mut api,
         &mut app,
@@ -311,7 +311,7 @@ fn a_clone_line_with_a_clip_id_can_be_committed() {
         json!({"clip": "cortana-bounce", "repo": repo.display().to_string()}),
     );
     assert!(
-        repo.join("art/announcer/cortana-bounce.wav").is_file(),
+        repo.join("content/announcer/cortana-bounce.wav").is_file(),
         "{c}"
     );
 }
@@ -666,7 +666,7 @@ fn a_failing_model_fails_its_rows_and_the_done_ones_are_saved_together() {
         }),
     );
     let repo = t.0.join("repo");
-    std::fs::create_dir_all(repo.join("art/announcer")).unwrap();
+    std::fs::create_dir_all(repo.join("content/announcer")).unwrap();
     let r = call(
         &mut api,
         &mut app,
@@ -676,8 +676,8 @@ fn a_failing_model_fails_its_rows_and_the_done_ones_are_saved_together() {
     assert_eq!(r["saved"], 2, "{r}");
     assert_eq!(r["failed"], 1, "{r}");
     assert!(r["rows"][2]["why"].as_str().unwrap().contains("output name"));
-    assert!(repo.join("art/announcer/cortana-one.wav").is_file());
-    assert!(repo.join("art/announcer/cortana-two.wav").is_file());
+    assert!(repo.join("content/announcer/cortana-one.wav").is_file());
+    assert!(repo.join("content/announcer/cortana-two.wav").is_file());
     let s = call(&mut api, &mut app, m::VOICE_BATCH_STATUS, json!({}));
     assert!(s["rows"][0]["saved"].as_str().unwrap().ends_with("cortana-one.wav"));
     assert!(s["rows"][2]["save_failed"].is_string());
@@ -748,7 +748,7 @@ fn a_done_voice_line_saves_and_updates_only_its_package_item() {
     assert_eq!(item.source.as_deref(), Some("sounds/invented-line.wav"));
     assert_eq!(loaded.files[item.source.as_ref().unwrap()], original);
     assert_eq!(std::fs::read(source).unwrap(), original);
-    assert!(!t.0.join("art/announcer/invented-line.wav").exists());
+    assert!(!t.0.join("content/announcer/invented-line.wav").exists());
 }
 
 #[test]

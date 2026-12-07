@@ -157,7 +157,7 @@ impl Opener {
         ..Opener::GAME_SETUP
     };
     /// The pregame lobby's custom game pane (`pregame_lobby`, pane 0) in
-    /// its sample state (`assets/ui/retail-samples/pregame_lobby.yaml`):
+    /// its sample state (`content/ui/retail-samples/pregame_lobby.yaml`):
     /// what the lobby's mode picker opens over (`kit.picker.mode`). It
     /// has no list rows.
     pub const LOBBY: Opener = Opener {

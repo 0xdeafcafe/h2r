@@ -163,3 +163,23 @@ Constants: `0x82026484` 1.5, `0x82024264` 5, `0x82022518` 0.3,
 | `biped_accelerate` | `0x82396160(task, record)` calls `0x82395d50(object, record + 0xc)`; see the impulse section |
 | `melee` (`0x82396a78`) | animation `0x13`; for a record with byte `+0x19` clear, zeroes `+0x68`, `+0x6c`, `+0x72` of the motor's block and calls `0x820e2c20`; returns 2 |
 | Object `+0x390`/`+0x394` in `0x8236ec9c`, `0x8210b5a8` | the `bipd`'s heights at `+0x390`, `+0x394` of the definition, not the stun |
+
+## Slice 10 part 2 (2026-12-07)
+
+Owner decision: close enough, not exact. The lunge and the impulse run as
+Halo 2's, with Halo 3's numbers; Halo 3's tracker, steering and Havok half
+are not ported.
+
+| Finding | Address | Status |
+|---|---|---|
+| The player hit stun counts down once a tick: ticks `+0x394` lose one, the term `+0x390` clears at 0 (`stun::decay`) | `0x82323978`, from the unit update `0x820d7830` | E |
+| The dead mode exits when the count is 1, the physics is dead, `dead_physics_when_stunned` is set and the unit is not dead (`stun::leaves_dead`), to the ground home mode via `0x8236d598` | `0x823892b0..0x82389398` | E; unwired (our dead mode has no velocity) |
+| The hit stun's game-mode gate: mode 2 is multiplayer | the impulse reads 1 as the campaign | S, by consistency |
+| The countdowns run before the motor update | dispatcher untraced | S |
+| The `biped_stun` trigger | not found | gap; the aftermath starts it for an EMP on a `stunned_by_emp_damage` biped (design reading) |
+
+The aftermath seam: `sim_objects::damage_steps::DamageStep::aftermath`
+runs after a struck instance; `H3Store::hit_stun` applies the hit to the
+victim's state (store version 4 adds the term, its ticks and the penalty).
+The matg numbers are read from the loaded map's Halo 3 `matg`
+(`+0x2b0`, `+0x2bc`, `+0x2c0`).

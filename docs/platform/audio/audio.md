@@ -471,8 +471,8 @@ Code: `crates/extensions/game-core/src/medal_announcer.rs`. Tests:
 
 Our medals (the superbounce ones, [superbounce.md](../../live/superbounce/superbounce.md#medals))
 have announcer lines of their own, AI-generated placeholders:
-`art/announcer/<medal id>.wav`, 16-bit PCM, matched offline to the retail announcer's loudness
-(`art/announcer/README.md`). When the HUD shows one of our medal lines
+`content/announcer/<medal id>.wav`, 16-bit PCM, matched offline to the retail announcer's loudness
+(`content/announcer/README.md`). When the HUD shows one of our medal lines
 (`superbounce_hud`, [hud-kit.md](../../tools/hud-kit/hud-kit.md#the-medals)), its
 clip is queued; one line per HUD line, so a chain of three bounces says
 Superbounce, Double bounce and Triple bounce in that order, and a Monster
@@ -480,8 +480,8 @@ says Monster bounce. Bounced has no clip and is silent.
 
 Firefight and Siege use the same queue for their round-start lines.
 The build renders two synthetic voice clips from
-`art/announcer/start_lines.rs`. A published Studio take at
-`art/announcer/firefight.wav` or `art/announcer/siege.wav` replaces its
+`content/announcer/start_lines.rs`. A published Studio take at
+`content/announcer/firefight.wav` or `content/announcer/siege.wav` replaces its
 corresponding generated clip. Studio's Sound tool can measure the
 embedded clips as `announcer/firefight` and `announcer/siege`.
 
@@ -511,13 +511,13 @@ embedded clips as `announcer/firefight` and `announcer/siege`.
   installed `h2` needs no repository next to it. They are in Git LFS: a
   checkout without them (the lab's `GIT_LFS_SKIP_SMUDGE`) still builds,
   and each clip that is an LFS pointer is named once at run time
-  (`announcer: art/announcer/<id>.wav: a Git LFS pointer ...`) and stays
+  (`announcer: content/announcer/<id>.wav: a Git LFS pointer ...`) and stays
   silent. `git lfs pull` and a rebuild bring them in.
 
 Firefight's and Siege's event lines are clips of the same queue, the
 owner's recordings (`new-wave`, `wave-complete`, `set-complete`,
 `skulls-off`, `<skull>-on`, `attack`, `site-captured` and the rest of
-`art/announcer/`): [firefight.md](../../formats/firefight/firefight.md#the-announcer) lists
+`content/announcer/`): [firefight.md](../../formats/firefight/firefight.md#the-announcer) lists
 Firefight's, whose HUD feed queues them (`firefight/hud.rs`, `announce`);
 [rules-engine.md](../../formats/rules/rules-engine.md#siege-announcer-lines) Siege's,
 which the script plays as `sound_to*("announcer/<clip>")`. Each was split

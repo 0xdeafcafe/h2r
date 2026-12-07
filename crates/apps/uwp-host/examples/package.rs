@@ -1,5 +1,5 @@
 //! Writes the Xbox package's `AppxManifest.xml` and images into a staging
-//! directory and prints the package's identity (platform/xbox/build.sh):
+//! directory and prints the package's identity (ship/platform/xbox/build.sh):
 //!
 //!     cargo run -p uwp-host --example package -- <stage-dir> [--version a.b.c.d] [--publisher CN=...]
 //!

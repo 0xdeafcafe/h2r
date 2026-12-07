@@ -93,7 +93,7 @@ struct Batch {
 };
 
 // Halo 3's atmosphere constants, as its vertex stage takes them
-// (`tags::h3_shader::Atmosphere`): v_atmosphere_constant_0..5
+// (`h3_tags::shader::Atmosphere`): v_atmosphere_constant_0..5
 // (c233..c238) and v_atmosphere_constant_extra (c15). `c234.w < 0` draws
 // none.
 struct H3Atmosphere {

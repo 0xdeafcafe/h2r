@@ -8,7 +8,9 @@
 //! `ustr`, `<tag path>\<message name>` for an `hmt `) and text. The map
 //! build mints the string IDs and appends the rows to its table, moving
 //! the range (slice 6). An `hmt ` keeps its text with glyph substitutions
-//! dropped: the level's own messages are converted with the scenario.
+//! dropped: the level's own messages are converted with the scenario, and
+//! its lists put with the level as `halo1\h1\<path>` carry the same rows
+//! payload ([`crate::text::scenario::LevelText::unic_payloads`]).
 
 use h1_map::Tag;
 use h1_store::Refs;
@@ -99,13 +101,7 @@ fn put_rows(ctx: &mut Ctx<'_>, tag: &Tag, rows: Vec<(String, String)>) -> Result
 /// Converts the `ustr` `tag` and puts it as `halo1\<path>.unic`.
 pub fn ustr_to_store(ctx: &mut Ctx<'_>, tag: &Tag) -> Result<Stored> {
     let list = Ustr::read(ctx.map, tag).map_err(|e| ctx.fail(tag, e))?;
-    let rows = list
-        .strings
-        .iter()
-        .enumerate()
-        .map(|(i, s)| (format!("{}\\{i}", tag.name), s.clone()))
-        .collect();
-    put_rows(ctx, tag, rows)
+    put_rows(ctx, tag, crate::text::convert::ustr_rows(&tag.name, &list))
 }
 
 /// Converts the `hmt ` `tag` and puts it as `halo1\<path>.unic`.

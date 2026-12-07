@@ -1,9 +1,9 @@
 name: Xbox
 
-# What of the Xbox UWP app (crates/apps/uwp-host, platform/xbox,
+# What of the Xbox UWP app (crates/apps/uwp-host, ship/platform/xbox,
 # docs/apps/uwp-host/xbox.md) builds without the owner's disc: h2uwp.exe, the
 # app, for x86_64-pc-windows-msvc with the static CRT and /APPCONTAINER as
-# platform/xbox/build.sh links it, and the uwp-host tests (manifest, package
+# ship/platform/xbox/build.sh links it, and the uwp-host tests (manifest, package
 # images, app-container API tables).
 #
 # The package does not build here: h2game.dll (the game module lifted and
@@ -40,7 +40,7 @@ jobs:
         with:
           shared-key: xbox
           cache-on-failure: true
-      # The link line of platform/xbox/build.sh, on a Windows host: the
+      # The link line of ship/platform/xbox/build.sh, on a Windows host: the
       # static CRT (an Xbox has no desktop vcruntime140.dll), the app
       # container, and the delay-loaded opengl32 and gdi32 that wgpu's
       # unused GL backend imports. The Mac build adds -Zbuild-std because

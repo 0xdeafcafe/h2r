@@ -283,7 +283,7 @@ old "h2 live Online".
 48 from the hand-tuned micro icon, `favicon.svg`), the Apple touch icon,
 the manifest's 192, 512 and maskable 512 icons, `manifest.webmanifest` and
 the default link-preview card (`og/default.jpg`, 1200 x 630) into
-`public/`, from the project's own icon art (`art/app-icon/`, the iOS,
+`public/`, from the project's own icon art (`content/app-icon/`, the iOS,
 tvOS and Mac exports; `brand/plan.ts` lists them). A headless Chrome draws
 them. Rerun it when the art or a name changes and commit the results:
 they are our art, not the game's.
