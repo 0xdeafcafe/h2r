@@ -165,7 +165,9 @@ mod tests {
             sh: std::array::from_fn(|_| vec![[0.4, -0.2, 0.0, 0.0], [0.0; 4]]),
             sun: vec![[0.0; 4]; 2],
             buried: vec![0.0; 2],
+            variance: vec![-1.0; 2],
             samples: 0,
+            denoised: false,
         };
         p.apply(&page, &mut baked);
         let near = |a: f32, b: f32| (a - b).abs() < 1e-6;

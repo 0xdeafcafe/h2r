@@ -4,10 +4,11 @@
 //!
 //! In order:
 //!
-//! 1. **Denoise** `ambient` within a chart: a 3 by 3 box whose weights fall
-//!    with the angle between the texels' normals and with their distance
-//!    in the world. A texel never takes from another chart or from a
-//!    buried one.
+//! 1. **Denoise** `ambient` and the vectors within a chart, unless the
+//!    layers come filtered ([`BakedPage::denoised`]: the GPU's paths and
+//!    `bsp` filter before the placed lights are added): the edge-stopping
+//!    à-trous filter of [`crate::denoise`]. A texel never takes from
+//!    another chart or from a buried one.
 //! 2. **Fill**: a covered texel with over [`BURIED`] of its rays on back
 //!    faces is invalid and takes the mean of its valid neighbours of the
 //!    same chart (the 3 by 3 around it), spreading inwards until the chart
@@ -27,8 +28,8 @@
 //!    shorter edge is [`MIP_FLOOR`] texels.
 //! 5. **Encode**: `rgb9e5` for `ambient`, `snorm8` for the vectors and the
 //!    suns.
+use crate::accumulate::BakedPage;
 use crate::receivers::{Page, Stitch};
-use crate::{dot, length, sub};
 use level_packs::lightmap_bundle::{self, Level, rgb9e5_pack, snorm8_pack};
 
 /// A texel with a larger share of its rays on back faces is invalid
@@ -87,7 +88,7 @@ fn is_direction(k: usize) -> bool {
 /// with its accumulated layers, as a bundle page of every mip.
 pub fn finish(
     page: &Page,
-    baked: &crate::accumulate::BakedPage,
+    baked: &BakedPage,
     suns: &[Vec<[f32; 4]>],
     options: Options,
 ) -> lightmap_bundle::Page {
@@ -98,11 +99,20 @@ pub fn finish(
 /// (`receivers::seams`).
 pub fn finish_stitched(
     page: &Page,
-    baked: &crate::accumulate::BakedPage,
+    baked: &BakedPage,
     suns: &[Vec<[f32; 4]>],
     options: Options,
     stitches: &[Stitch],
 ) -> lightmap_bundle::Page {
+    let filtered;
+    let baked = if options.denoise && !baked.denoised {
+        let mut b = baked.clone();
+        crate::denoise::filter(page, &mut b);
+        filtered = b;
+        &filtered
+    } else {
+        baked
+    };
     let [w, h] = page.size.map(|s| s as usize);
     let n = w * h;
     let stride = HEAD + 4 * suns.len();
@@ -132,9 +142,6 @@ pub fn finish_stitched(
         data,
         have: (0..n).map(|i| covered[i] && !buried[i]).collect(),
     };
-    if options.denoise {
-        denoise(&mut grid, page, &chart);
-    }
     let mut chart = fill(&mut grid, &covered, chart);
     stitch(&mut grid, stitches, suns.len());
     let mut mips = vec![encode(&grid)];
@@ -155,63 +162,6 @@ pub fn finish_stitched(
         mips,
         // The bake adds the sun's shade layers (`shade::bake_page`).
         shade: None,
-    }
-}
-
-/// An edge-aware box over `ambient`: weights by the normals' cosine and
-/// the texels' distance relative to the page's typical texel spacing.
-fn denoise(g: &mut Grid, page: &Page, chart: &[u32]) {
-    let [w, h] = g.size;
-    // The world distance between horizontal neighbours of one chart.
-    let (mut sum, mut count) = (0.0f64, 0u32);
-    for y in 0..h {
-        for x in 0..w.saturating_sub(1) {
-            let (a, b) = (y * w + x, y * w + x + 1);
-            if g.have[a] && g.have[b] && chart[a] == chart[b] {
-                sum += f64::from(length(sub(page.texels[a].position, page.texels[b].position)));
-                count += 1;
-            }
-        }
-    }
-    let spacing = if count > 0 {
-        (sum / f64::from(count)) as f32
-    } else {
-        1.0
-    };
-    let spacing = spacing.max(1e-6);
-    let before: Vec<[f32; 3]> = (0..w * h)
-        .map(|i| [g.data[i * g.stride], g.data[i * g.stride + 1], g.data[i * g.stride + 2]])
-        .collect();
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * w + x;
-            if !g.have[i] {
-                continue;
-            }
-            let (pi, ni) = (page.texels[i].position, page.texels[i].normal);
-            let (mut acc, mut total) = ([0.0f32; 3], 0.0f32);
-            for yy in y.saturating_sub(1)..=(y + 1).min(h - 1) {
-                for xx in x.saturating_sub(1)..=(x + 1).min(w - 1) {
-                    let j = yy * w + xx;
-                    if !g.have[j] || chart[j] != chart[i] {
-                        continue;
-                    }
-                    let t = &page.texels[j];
-                    let cos = dot(ni, t.normal).max(0.0);
-                    let d = length(sub(pi, t.position)) / (2.0 * spacing);
-                    let weight = cos.powi(8) / (1.0 + d * d);
-                    for c in 0..3 {
-                        acc[c] += weight * before[j][c];
-                    }
-                    total += weight;
-                }
-            }
-            if total > 0.0 {
-                for c in 0..3 {
-                    g.data[i * g.stride + c] = acc[c] / total;
-                }
-            }
-        }
     }
 }
 

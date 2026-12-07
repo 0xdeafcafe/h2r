@@ -270,7 +270,9 @@ fn the_gpu_paths_match_the_cpu_on_rooms() {
             sky: &sky_table,
         },
     )
-    .unwrap();
+    .unwrap()
+    // The CPU's sums of the GPU's samples, unfiltered, against the CPU's.
+    .on_device(false);
     let plan = Plan {
         passes: 24,
         bar: -1.0,
@@ -306,6 +308,40 @@ fn the_gpu_paths_match_the_cpu_on_rooms() {
         assert!(sh <= 0.03, "page {index}: SH parts by {sh}");
         // The same seeds give the same samples on the GPU every time.
         assert_eq!(gpu.bake_page(&mesh, &page, plan, None).unwrap(), got);
+    }
+    // The sums and the denoiser on the device give the CPU's sums of the
+    // same samples filtered by `denoise::filter`, the oracle.
+    let on_device = PathTracer::new(
+        &tracer,
+        &Inputs {
+            world: &world,
+            sources: &sources,
+            lights: &lights,
+            looks: &looks,
+            tail: Some((&transport, &solved)),
+            sky: &sky_table,
+        },
+    )
+    .unwrap();
+    for (index, size) in [(0, [16, 16]), (1, [16, 6])] {
+        let page = receivers::reference(&mesh, index, size);
+        let mut want = gpu.bake_page(&mesh, &page, plan, None).unwrap();
+        crate::denoise::filter(&page, &mut want);
+        let got = on_device.bake_page(&mesh, &page, plan, None).unwrap();
+        assert!(got.denoised);
+        assert_eq!(got.samples, want.samples);
+        let ambient = relative(
+            got.ambient.iter().flatten().copied(),
+            want.ambient.iter().flatten().copied(),
+        );
+        let vectors = relative(
+            got.sh.iter().flatten().flatten().copied(),
+            want.sh.iter().flatten().flatten().copied(),
+        );
+        eprintln!("page {index} on the device: ambient {ambient:.5}, vectors {vectors:.5}");
+        assert!(ambient <= 0.01, "page {index}: the device's filter parts by {ambient}");
+        assert!(vectors <= 0.02, "page {index}: the device's vectors part by {vectors}");
+        assert_eq!(on_device.bake_page(&mesh, &page, plan, None).unwrap(), got);
     }
     // Pages baked together (`bake_pages`, as `bake_bsp` groups them) take
     // the samples each takes alone, at a fixed count and with the done
@@ -442,6 +478,7 @@ fn every_memory_profile_bakes_the_same_bundle() {
             texel_sky: &texel_sky,
         }),
         fill: None,
+        receivers_cache: None,
     };
     let bake = |memory: Memory, bounds: Option<bsp::Bounds>| {
         bsp::bake_bsp_within(
@@ -631,6 +668,7 @@ fn bake_bsp_runs_the_paths_on_the_gpu() {
             texel_sky: &no_sky,
         }),
         fill: None,
+        receivers_cache: None,
     };
     let baked = bsp::bake_bsp(
         &input,
