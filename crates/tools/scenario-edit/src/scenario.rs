@@ -221,6 +221,24 @@ pub struct Changes {
     pub areas: Option<Vec<u8>>,
 }
 impl Changes {
+    /// What a save appends to the ordinary metadata for these changes, a
+    /// copy of every grown block and moved tag, rounded up to the page the
+    /// writer pads to (`map::writer`'s growth step).
+    pub fn appended_bytes(&self) -> u32 {
+        // Each piece is aligned in the metadata: count up to 0x1000 of slack
+        // for the larger alignments, 16 for the usual.
+        let piece = |len: usize| len + 16;
+        let sum: usize = self.grown.iter().map(|g| piece(g.bytes.len())).sum::<usize>()
+            + self.tag_grown.iter().map(|g| piece(g.bytes.len())).sum::<usize>()
+            + self.tree_grown.iter().map(|g| piece(g.bytes.len())).sum::<usize>()
+            + self.geometry_grown.iter().map(|g| piece(g.bytes.len()) + g.align as usize).sum::<usize>()
+            + self.tag_moves.iter().map(|m| piece(m.bytes.len())).sum::<usize>()
+            + self.strings.iter().map(|s| s.len() + 1).sum::<usize>();
+        if sum == 0 {
+            return 0;
+        }
+        u32::try_from(sum.div_ceil(0x1000) * 0x1000).unwrap_or(u32::MAX)
+    }
     pub fn is_empty(&self) -> bool {
         self.patches.is_empty()
             && self.bsp_patches.is_empty()

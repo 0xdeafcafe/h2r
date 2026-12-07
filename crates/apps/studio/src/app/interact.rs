@@ -988,8 +988,8 @@ impl App {
             }
             let b = s.block(kind);
             let len = b.len() + adding;
-            if !self.session.allow_growth() && len > b.capacity() {
-                return Err(scenario_edit::GROWTH_REFUSAL.to_owned());
+            if let Some(why) = self.session.kind_growth_refusal(kind, len) {
+                return Err(why.to_owned());
             }
             if scenario_edit::layout::block(kind).max_count.is_some_and(|m| len > m) {
                 return Err("the block is at the engine's entry limit".into());
