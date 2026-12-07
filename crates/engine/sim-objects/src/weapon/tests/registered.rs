@@ -66,7 +66,7 @@ fn two_barrels(t: triggers::Trigger) -> Definition {
 }
 
 fn the_script() -> TriggerOut {
-    TriggerOut { commands: vec![Cmd::Request { barrel: 1 }, Cmd::Unlatch { barrel: 0 }, Cmd::UnitEvent(7)], result: true }
+    TriggerOut { commands: vec![Cmd::Request { barrel: 1 }, Cmd::Unlatch { barrel: 0 }, Cmd::UnitEvent(7)], result: true, mirror: vec![] }
 }
 
 fn enabled(def: Definition, step: &Arc<Scripted>) -> Fake {
@@ -257,4 +257,17 @@ fn a_lock_that_halo_2_s_callees_do_not_hold_is_no_target_and_a_non_player_asks_n
     run(&mut host, &mut weapon());
     assert_eq!(step.seen.lock().unwrap().last().unwrap().lock, Some(LockFacts::default()));
     assert!(!host.calls.iter().any(|c| c.starts_with("owner test") || c == "owner link"), "{:?}", host.calls);
+}
+
+#[test]
+fn the_step_s_lock_states_land_in_halo_2_s_trigger_record() {
+    let out = TriggerOut { mirror: vec![(6, 90), (0, 0)], ..Default::default() };
+    let step = Scripted::new(out, HeatRule::default(), None);
+    let t = triggers::Trigger { first: 0, second: 1, ..Default::default() };
+    let mut host = enabled(two_barrels(t), &step);
+    let mut body = weapon();
+    body.put8(0x20c + 12, 5);
+    run(&mut host, &mut body);
+    assert_eq!((body.b8(0x20c), body.b16(0x20c + 2)), (6, 90), "locked, with its countdown, where Halo 2's HUD reads it");
+    assert_eq!(body.b8(0x20c + 12), 0, "a trigger that left its lock state is cleared");
 }

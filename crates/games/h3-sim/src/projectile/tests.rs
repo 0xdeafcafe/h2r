@@ -307,6 +307,23 @@ fn the_offset_follows_the_object_as_it_moves_and_turns() {
 }
 
 #[test]
+fn a_stuck_spike_s_nose_target_turns_with_the_object() {
+    // Stuck to a wall facing +x; the nose settles into it, along -x.
+    let before = frame([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let local = local_dir(&before, [-1.0, 0.0, 0.0]);
+    assert_eq!(world_dir(&before, local), [-1.0, 0.0, 0.0]);
+    // The object turns a quarter turn to face +y: the target turns to -y.
+    let after = frame([5.0, 5.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let world = world_dir(&after, local);
+    let want = [0.0, -1.0, 0.0];
+    for i in 0..3 {
+        assert!((world[i] - want[i]).abs() < 1e-6, "{world:?}");
+    }
+    // A direction ignores the frame's position.
+    assert_eq!(local_dir(&frame([9.0, 9.0, 9.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]), [0.0, 0.0, -1.0]), [0.0, 0.0, -1.0]);
+}
+
+#[test]
 fn a_new_projectile_is_stuck_to_no_object() {
     let st = flying();
     assert_eq!(st.object, state::NO_OBJECT);

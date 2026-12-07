@@ -175,6 +175,14 @@ pub struct TriggerOut {
     pub commands: Vec<Cmd>,
     /// The weapon wants its next update (the update's result byte).
     pub result: bool,
+    /// Halo 2's view of each trigger's lock-on state, one `(state,
+    /// countdown)` per trigger: 3, 5, 6 or 7 while the trigger tracks,
+    /// acquires, holds a lock or waits, and 0 otherwise. The host writes it
+    /// to the Halo 2 trigger record (body `+20c`, 12 bytes a trigger) that
+    /// the unit's tracking indicator and the HUD's lock state read, since
+    /// the step keeps its own records. Empty when the step has no
+    /// lock-on states.
+    pub mirror: Vec<(u8, i16)>,
 }
 
 /// The overheat rule a step adds to the weapon's heat handling.

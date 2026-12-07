@@ -188,6 +188,14 @@ pub(super) async fn triggers<H: WeaponHost>(
             other => host.step_command(body, object, other).await,
         }
     }
+    // Halo 2's own readers of a trigger's lock-on state (the tracking
+    // indicator, the HUD's lock reticle) look at the body's trigger record;
+    // the step's states are written there.
+    for (i, (state, countdown)) in out.mirror.iter().enumerate() {
+        let at = 0x20c + 12 * i as u32;
+        body.put8(at, *state);
+        body.put16(at + 2, *countdown as u16);
+    }
     if out.result {
         frame.set(Frame::RESULT, 1);
     }
