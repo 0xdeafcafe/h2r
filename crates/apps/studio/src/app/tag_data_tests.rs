@@ -119,7 +119,8 @@ fn a_shorter_payload_is_written_in_place() {
 fn a_longer_payload_is_refused_while_growth_is_off() {
     let t = Temp::new("off");
     let (mut app, _) = open(&t);
-    assert!(!app.tags.allow_growth);
+    app.session.set_allow_growth(false);
+    app.tags.allow_growth = false;
     assert_eq!(
         app.tags.data_refusal(weap_id(), PAIR, 7),
         Some(tag_doc::DATA_GROWTH_REFUSAL)

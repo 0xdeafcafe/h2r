@@ -1449,8 +1449,14 @@ impl App {
             line.debug = true;
         }
     }
+    /// An error line. The same text twice in a row (a background step that
+    /// retries and meets the same refusal) is one line, not many.
     pub fn error(&mut self, msg: impl Into<String>) {
-        self.push(Status::Error(msg.into()), false);
+        let status = Status::Error(msg.into());
+        if self.log.last().is_some_and(|l| l.status == status && !l.quiet) {
+            return;
+        }
+        self.push(status, false);
     }
     fn push(&mut self, status: Status, quiet: bool) {
         self.logged += 1;
