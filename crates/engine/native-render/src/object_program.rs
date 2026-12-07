@@ -1040,7 +1040,33 @@ pub fn stipple_wgsl(program: &MaterialProgram) -> Result<String, String> {
 /// shader (its rigid program's: the placements' vertex half, the material's
 /// pixel half).
 pub fn stipple_module(module: &str, program: &MaterialProgram) -> Result<String, String> {
-    use shaders::psh::{PixelOptions, translate_with_default_final_uniform as translate};
+    variant_module(module, program, |o| shaders::psh::PixelOptions { stipple: true, ..o })
+}
+
+/// `module` (ending with `program`'s pixel shader) with its pixel shader
+/// translated again with the sky's elevation fade
+/// (`PixelOptions::sky_fade`): what a sky's painted cloud layer draws with
+/// while it crossfades with the volumetric clouds
+/// (docs/engine/native-render/post/clouds.md, "The painted clouds"), the
+/// view's rays and the band in [`PixelUniforms::bump_mat`]
+/// (`shaders::psh::sky_fade_rows`). Refused for a pixel shader that reads
+/// the bump matrix itself.
+pub fn sky_fade_module(module: &str, program: &MaterialProgram) -> Result<String, String> {
+    let plain = shaders::psh::translate_with_default_final_uniform(&program.def, &program.pixel_options).body;
+    if plain.contains("xps.bump_mat") {
+        return Err("the pixel shader reads the bump matrix the sky fade carries its rays in".into());
+    }
+    variant_module(module, program, |o| shaders::psh::PixelOptions { sky_fade: true, ..o })
+}
+
+/// `module` with `program`'s pixel shader translated again under the
+/// options `with` makes of its own: the vertex half is the module's.
+fn variant_module(
+    module: &str,
+    program: &MaterialProgram,
+    with: impl Fn(shaders::psh::PixelOptions) -> shaders::psh::PixelOptions,
+) -> Result<String, String> {
+    use shaders::psh::translate_with_default_final_uniform as translate;
     // A stereo program's fragment is `xps_fragment` under thin `fs_main`
     // ([`crate::program::stereo_fragment`]): its module ends with that split.
     let split = |body: String| match program.stereo_entry {
@@ -1051,8 +1077,8 @@ pub fn stipple_module(module: &str, program: &MaterialProgram) -> Result<String,
     let head = module
         .strip_suffix(plain.as_str())
         .ok_or("the module does not end with its pixel shader")?;
-    let stippled = split(translate(&program.def, &PixelOptions { stipple: true, ..program.pixel_options }).body);
-    Ok(format!("{head}{stippled}"))
+    let variant = split(translate(&program.def, &with(program.pixel_options)).body);
+    Ok(format!("{head}{variant}"))
 }
 
 /// The stages (bit `n` for stage `n`) of an object pass that are layered
@@ -2257,6 +2283,23 @@ pub(crate) mod tests {
         assert_eq!(stippled[..vertex], p.wgsl[..vertex], "the vertex half is the module's own");
         let edited = MaterialProgram { wgsl: format!("{}// edited", p.wgsl), ..p };
         assert!(stipple_wgsl(&edited).is_err(), "a module not ending with its pixel shader is refused");
+    }
+
+    /// A sky's painted cloud layer's variant is the same module but for its
+    /// pixel shader, whose alpha the elevation fade scales; it validates. A
+    /// pixel shader that reads the bump matrix (where the fade's rays go)
+    /// is refused.
+    #[test]
+    fn the_sky_fade_variant_keeps_the_vertex_half_and_fades_the_alpha() {
+        let p = frame_pass(3).program;
+        let faded = sky_fade_module(&p.wgsl, &p).unwrap();
+        shaders::validate(&faded).unwrap_or_else(|e| panic!("{e:?}"));
+        assert!(!p.wgsl.contains("xps_sky_fade"), "the compiled module has no fade");
+        assert!(faded.contains("r.color.a * xps_sky_fade(v.position.xy)"), "the variant fades the alpha");
+        let vertex = p.wgsl.find("fn xps_fragment").or_else(|| p.wgsl.find("fn fs_main")).unwrap();
+        assert_eq!(faded[..vertex], p.wgsl[..vertex], "the vertex half is the module's own");
+        let edited = MaterialProgram { wgsl: format!("{}// edited", p.wgsl), ..p };
+        assert!(sky_fade_module(&edited.wgsl, &edited).is_err(), "a module not ending with its pixel shader is refused");
     }
 
     /// A rigid program's module (another vertex half over the material's

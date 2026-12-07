@@ -991,9 +991,10 @@ impl HeldStreams {
 type InheritedState = std::sync::Mutex<Option<(bool, EntryStates, DrawState)>>;
 
 /// Attachment formats, buffer layout, state, the PRT stream's formats,
-/// whether the draw tests the stipple, and whether it draws both eyes in
-/// one multiview pass (`crate::program::multiview_scope`).
-type PipelineSlot = (wgpu::TextureFormat, wgpu::TextureFormat, usize, DrawState, Vec<Attribute>, bool, bool);
+/// whether the draw tests the stipple, whether it draws both eyes in one
+/// multiview pass (`crate::program::multiview_scope`), and whether it fades
+/// by elevation (a sky's painted cloud layer, [`PlannedDraw::sky_fade`]).
+type PipelineSlot = (wgpu::TextureFormat, wgpu::TextureFormat, usize, DrawState, Vec<Attribute>, bool, bool, bool);
 
 struct LitProgram {
     /// A program that marks its reflections binds the march's group
@@ -1019,6 +1020,10 @@ struct LitProgram {
     /// compiled at a stippled draw's first request; `Some(None)` when it
     /// failed (the draw keeps its D3D call).
     stipple: Option<Option<crate::pipelines::Pipelines>>,
+    /// The sky fade variant ([`crate::object_program::sky_fade_module`]),
+    /// compiled at a fading draw's first request; `Some(None)` when it
+    /// failed (the draw is left out, a gap logged once).
+    sky_fade: Option<Option<crate::pipelines::Pipelines>>,
     layout_entries: Vec<wgpu::BindGroupLayoutEntry>,
     textures_layout: wgpu::BindGroupLayout,
     /// The stages' views the program owns, and every stage's sampler.
@@ -1573,6 +1578,13 @@ pub struct PlannedDraw {
     /// `0x00013800`): drawn with the program's stipple variant
     /// ([`crate::object_program::stipple_wgsl`]); `None` without.
     pub stipple: Option<[u32; 32]>,
+    /// A sky's painted cloud layer crossfading with the volumetric clouds
+    /// (docs/engine/native-render/post/clouds.md, "The painted clouds"):
+    /// the sines of the band's low and high elevations, drawn with the
+    /// program's sky fade variant
+    /// ([`crate::object_program::sky_fade_module`]), the view's rays put in
+    /// at the encode ([`shaders::psh::sky_fade_rows`]); `None` without.
+    pub sky_fade: Option<[f32; 2]>,
 }
 
 impl PlannedDraw {
@@ -1979,7 +1991,7 @@ impl LitObjects {
         static PROGRAMS: mem_watch::Counter = mem_watch::Counter::new("native.object_programs");
         Some(LitProgram {
             _count: PROGRAMS.track(1),
-            march, sun, source_map, wgsl, pass, compiler, stereo, stipple: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, filtering, textures,
+            march, sun, source_map, wgsl, pass, compiler, stereo, stipple: None, sky_fade: None, layout_entries, textures_layout, views, frame_views, frame_groups: Vec::new(), samplers, filtering, textures,
             accum_groups: Vec::new(), pipelines: HashMap::new(), inherited: Default::default(),
         })
     }
@@ -2422,6 +2434,20 @@ impl LitObjects {
         if let Some(rows) = d.stipple {
             pixel.stipple = rows;
         }
+        if let Some(band) = d.sky_fade {
+            // The view's rays through its window (`c[0..4]` its clip rows,
+            // `c[10..12]` its window) and the band, for `xps_sky_fade`.
+            let c = &view.constants;
+            let rows = c.get(..4).zip(c.get(10).zip(c.get(11))).and_then(|(clip, (scale, offset))| {
+                shaders::psh::sky_fade_rows(clip, [scale[0], scale[1]], [offset[0], offset[1]], view.guest_size, view.size, band)
+            });
+            match rows {
+                Some(rows) => pixel.bump_mat = rows,
+                // Rows that do not invert: the band past the zenith, so the
+                // layer draws whole.
+                None => pixel.bump_mat = [[0.0, 0.0, 0.0, 2.0], [0.0, 0.0, 0.0, 3.0], [0.0, 0.0, 1.0, 0.0], [0.0; 4]],
+            }
+        }
         // The sun's block holds the view's rows: a draw under another
         // projection (the first person's aux depth) or in another view
         // takes no shadow.
@@ -2536,7 +2562,7 @@ impl LitObjects {
         }
         let key = (
             color, depth, buffer.layout_id, draw.state.pipeline_state(), prt.as_ref().map(|(_, f)| f.clone()).unwrap_or_default(),
-            draw.stipple.is_some(), multiview,
+            draw.stipple.is_some(), multiview, draw.sky_fade.is_some(),
         );
         if draw.stipple.is_some() && program.stipple.is_none() {
             let compiled = crate::object_program::stipple_module(&program.wgsl, &program.pass.program).ok().and_then(|wgsl| {
@@ -2545,6 +2571,20 @@ impl LitObjects {
                 self.shared.shader(device, &source, &self.uniforms_layout, (&program.layout_entries, &program.textures_layout))
             });
             program.stipple = Some(compiled);
+        }
+        if draw.sky_fade.is_some() && program.sky_fade.is_none() {
+            let compiled = match crate::object_program::sky_fade_module(&program.wgsl, &program.pass.program) {
+                Ok(wgsl) => {
+                    let stereo = program.pass.program.stereo_entry.as_deref();
+                    let source = crate::stereo::single_pass::program_source(device, &wgsl, stereo);
+                    self.shared.shader(device, &source, &self.uniforms_layout, (&program.layout_entries, &program.textures_layout))
+                }
+                Err(why) => {
+                    logging::warn!(target: "native_objects", "a sky's painted cloud layer cannot fade by elevation: {why}; it draws nothing while the clouds crossfade");
+                    None
+                }
+            };
+            program.sky_fade = Some(compiled);
         }
         let (entry, resident) = match program.pipelines.entry(key) {
             std::collections::hash_map::Entry::Occupied(entry) => (entry.into_mut(), true),
@@ -2572,7 +2612,13 @@ impl LitObjects {
                     samples: 1,
                     multiview,
                 };
-                let compiler = if draw.stipple.is_some() { program.stipple.as_ref()?.as_ref()? } else { &program.compiler };
+                let compiler = if draw.sky_fade.is_some() {
+                    program.sky_fade.as_ref()?.as_ref()?
+                } else if draw.stipple.is_some() {
+                    program.stipple.as_ref()?.as_ref()?
+                } else {
+                    &program.compiler
+                };
                 let pending = compiler.request(device, &descriptor);
                 (entry.insert((descriptor, pending)), false)
             }
@@ -2584,8 +2630,9 @@ impl LitObjects {
     /// (docs/engine/native-render/stereo-single-pass.md): every draw's
     /// program has its `vs_stereo` entry on this device, and no draw takes
     /// a per-eye input the eye block does not carry: the first person's
-    /// auxiliary rows (`aux_depth`, the eye's own projection) or the texture
-    /// camera's picture. The texture accumulation level, the view's copy and
+    /// auxiliary rows (`aux_depth`, the eye's own projection), the texture
+    /// camera's picture, or a sky fade's rays (`sky_fade`, the eye's own
+    /// window). The texture accumulation level, the view's copy and
     /// the scene copy are layered peeks ([`Texaccum::layers`]): the two layers
     /// of the run's copy, each eye's (a stage that makes no view copy, the
     /// objects', fails such a draw per eye as it does here).
@@ -2593,6 +2640,7 @@ impl LitObjects {
         draws.iter().all(|(model, d)| {
             d.aux_depth.is_none()
                 && !d.camera
+                && d.sky_fade.is_none()
                 && self.models.get(model).and_then(|m| m.programs.get(d.program)).is_some_and(|p| p.stereo)
         })
     }
@@ -2735,7 +2783,7 @@ impl LitObjects {
             p.refilter(&mut self.shared, device, crate::options::texture_filtering_clamp());
             let prt_formats = d.prt.as_ref().and_then(|(_, v)| v.as_ref()).map(|v| v.formats.clone()).unwrap_or_default();
             let multiview = crate::program::drawing_multiview();
-            let (described, pipeline) = p.pipelines.get(&(color_format, depth_format, b.layout_id, d.state.pipeline_state(), prt_formats, d.stipple.is_some(), multiview))
+            let (described, pipeline) = p.pipelines.get(&(color_format, depth_format, b.layout_id, d.state.pipeline_state(), prt_formats, d.stipple.is_some(), multiview, d.sky_fade.is_some()))
                 .cloned().ok_or("object pipeline unavailable")?;
             let textures = match &p.textures {
                 // An animated frame's draw: the images its frames chose.
@@ -3132,6 +3180,7 @@ fn plan_layer_part_at_entry<'a>(
             prt: item.prt.clone().map(|s| (s, None)),
             frames,
             stipple: None,
+            sky_fade: None,
         });
     }
     Ok(out)
@@ -3405,6 +3454,7 @@ fn plan_indexed_part<'a>(
         prt: pass.prt.as_ref().map(|_| (frame_scene::PrtStream { kind: LIGHTING_STREAM, stride: 4, data: 0, constants: Vec::new() }, None)),
         frames,
         stipple: None,
+        sky_fade: None,
     })
 }
 

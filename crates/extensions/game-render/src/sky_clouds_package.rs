@@ -334,13 +334,16 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>) -> Val
     let yaml = in_force.map(|c| c.to_yaml());
     let overrides: serde_json::Map<String, Value> =
         sky_clouds::overrides().into_iter().map(|(name, v)| (name.to_owned(), json!(v))).collect();
-    // The painted cloud layers: whether the sky leaves them out this frame
-    // (the last frame drew the volumetric layer and `clouds.hide_painted`
-    // is on) and the toggle.
+    // The painted cloud layers: whether one crossfades with the volumetric
+    // layer this frame (the last frame drew it, `clouds.crossfade` is on
+    // and a part of the sky is one the item lists), over which band, and
+    // the toggle.
+    let crossfading = sky_clouds::fading();
     let painted = json!({
-        "hidden": sky_clouds::drawn() && sky_clouds::hide_painted(),
+        "crossfading": crossfading,
+        "band_deg": in_force.filter(|_| crossfading).map(|c| [c.blend_low_deg, c.blend_high_deg]),
         "drawn_volumetric": sky_clouds::drawn(),
-        "hide_painted": sky_clouds::hide_painted(),
+        "crossfade": sky_clouds::crossfade(),
     });
     let Some(i) = installed else {
         return json!({
@@ -423,14 +426,20 @@ mod tests {
         assert_eq!((tap.clouds, tap.painted), (None, Vec::new()), "delta tap keeps its painted sky alone");
     }
 
-    /// The open maps' layers are high, very thin sheets: a base far above
-    /// the play space, about a hundred units deep, decks with no towers.
+    /// The open maps' layers are Halo 2's painted veils made volumetric
+    /// (docs/engine/native-render/notes/2026-12-07-halo-style-volumetric-clouds.md):
+    /// a base well above the play space, a few hundred units deep, mostly
+    /// deck, low cloud types, soft-edged, see-through and graded to the
+    /// painting, crossfading with it.
     #[test]
-    fn the_open_maps_layers_are_high_thin_decks() {
-        for map in ["coagulation", "zanzibar", "headlong", "burial_mounds", "containment"] {
+    fn the_open_maps_layers_are_soft_painted_veils() {
+        for map in ["coagulation", "beavercreek", "zanzibar", "dune", "headlong", "burial_mounds", "containment"] {
             let c = load_dir(&repo(), map).clouds.unwrap();
-            assert!(c.altitude >= 2000.0 && c.thickness <= 200.0 && c.deck >= 0.9, "{map}: {c:?}");
-            assert!(c.style >= 0.8 && c.cloud_type <= 0.3, "{map}: wispy stratus, not billows");
+            assert!(c.altitude >= 1500.0 && c.thickness <= 600.0 && c.deck >= 0.6, "{map}: {c:?}");
+            assert!(c.cloud_type <= 0.6, "{map}: stratus to low cumulus, not towers");
+            assert!(c.softness >= 0.8 && c.opacity > 0.0 && c.opacity <= 0.6, "{map}: a soft veil");
+            assert!(c.paint > 0.0 && !c.full_res, "{map}: graded, marched at half size");
+            assert!(c.blend_low_deg < c.blend_high_deg, "{map}");
         }
     }
 
@@ -529,7 +538,7 @@ mod tests {
         assert_eq!(r["level"]["missing"], Value::Null);
         assert_eq!(r["level"]["file_exists"], false);
         assert_eq!(r["painted_listed"], json!([r"a\shaders\a_cloudcover"]));
-        assert!(r["painted"]["hide_painted"].is_boolean() && r["painted"]["hidden"].is_boolean());
+        assert!(r["painted"]["crossfade"].is_boolean() && r["painted"]["crossfading"].is_boolean());
         // A map whose layer did not install reads none in force.
         let r = report(Some(&installed), None);
         assert_eq!(r["in_force"], Value::Null);

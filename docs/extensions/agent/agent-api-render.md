@@ -1073,8 +1073,9 @@ cube's numbers and the sun the clouds are lit by. It takes no params.
 |---|---|
 | `in_force` | `sky_clouds::get`, what the frame graph draws when Graphics > Clouds is On: the loaded layer with the session's overrides over it; `null`: no clouds |
 | `yaml` | `in_force` as an item's YAML document, to paste into the package once tuned (the item's `painted_clouds` list is not in it) |
-| `painted_listed` | the `shad` tag names of the sky's painted cloud layers the item replaces (its `painted_clouds`; [clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)) |
-| `painted.hidden` | whether the sky leaves them out now: `painted.drawn_volumetric` (the last frame drew the clouds) and `painted.hide_painted` (the `clouds.hide_painted` toggle, [agent-api-edit.md](agent-api-edit.md#cloud-toggles)) |
+| `painted_listed` | the `shad` tag names of the sky's painted cloud layers the item crossfades with (its `painted_clouds`; [clouds.md](../../engine/native-render/post/clouds.md#the-painted-clouds)) |
+| `painted.crossfading` | whether the sky faded a listed layer in the last frame it drew (`sky_clouds::fading`), when `painted.drawn_volumetric` (the last frame drew the clouds) and `painted.crossfade` (the `clouds.crossfade` toggle, [agent-api-edit.md](agent-api-edit.md#cloud-toggles)) |
+| `painted.band_deg` | the blend band in degrees of elevation, `[low, high]`: the painted layer alone below, the volume alone above |
 | `overrides` | the `clouds.*` fields `render.param` set over the loaded layer, by field name ([clouds.md](../../engine/native-render/post/clouds.md), "Tuning live") |
 | `source` | `package` (a `content/sky` item names the map), `level` (the store level's `clouds.yaml`) or `none` |
 | `path` | the file the layer was read from |
