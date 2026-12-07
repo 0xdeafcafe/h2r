@@ -2,10 +2,13 @@
 //! other than Halo 2 adds behaviours on top of a vehicle type's Halo 2
 //! physics through a [`VehicleBehaviour`] it registers at startup. The
 //! ground path ([`crate::vehicle::VehicleHost::game_behaviour`]) asks the
-//! registry for a behaviour that claims the definition's format (the
-//! loaded map's table, rule 5, by content) and, for one that applies,
-//! runs it after the type's physics. A definition no behaviour claims has
-//! the retail update.
+//! registry for the behaviour of the vehicle's game
+//! ([`crate::movement::vehicle_game`]: the sandbox's Gameplay, or the
+//! definition's format when it is the level's own game) that claims the
+//! definition's format (the loaded map's table, rule 5, by content)
+//! ([`VehicleBehaviours::for_vehicle`]) and, for one that applies, runs it
+//! after the type's physics. Under Halo 2's Gameplay, or for a definition
+//! without the game's data, the vehicle has the retail update alone.
 //!
 //! The values cross as plain data ([`Motion`], [`Tick`]) and the
 //! definition's bytes as little-endian words by offset; a behaviour never
@@ -120,6 +123,16 @@ impl VehicleBehaviours {
     pub fn claiming(&self, format: TagFormat) -> Option<&dyn VehicleBehaviour> {
         self.0.iter().find(|b| b.claims(format)).map(|b| &**b)
     }
+
+    /// The behaviour a vehicle in `format` runs when its game is `game`
+    /// ([`crate::movement::vehicle_game`]): `game`'s, when it claims the
+    /// format. Halo 2's game has none: its update is the retail one.
+    pub fn for_vehicle(&self, game: MovementModel, format: TagFormat) -> Option<&dyn VehicleBehaviour> {
+        if game == MovementModel::Halo2 {
+            return None;
+        }
+        self.0.iter().find(|b| b.model() == game && b.claims(format)).map(|b| &**b)
+    }
 }
 
 static REGISTERED: Mutex<Option<Arc<VehicleBehaviours>>> = Mutex::new(None);
@@ -170,5 +183,30 @@ mod tests {
         assert_eq!(b.step(&|_| 0, Motion::default(), Tick::default()).linear[0], 2.0);
         assert!(all.claiming(TagFormat::Halo2).is_none());
         assert!(all.claiming(TagFormat::Halo1).is_none());
+    }
+
+    #[test]
+    fn a_vehicle_runs_the_behaviour_of_its_game_only_on_that_games_data() {
+        use crate::movement::vehicle_game;
+        let mut all = VehicleBehaviours::default();
+        all.register(Arc::new(Fake(MovementModel::Halo3, TagFormat::Halo3, 1.0)));
+        let pick = |model, own_game, format| {
+            all.for_vehicle(vehicle_game(model, own_game, format), format).map(|b| b.model())
+        };
+        // Halo 2: no game's behaviour, whatever the format.
+        for format in TagFormat::ALL {
+            assert_eq!(pick(MovementModel::Halo2, false, format), None);
+        }
+        // Halo 3: its behaviour on its data; the rest is Halo 2's.
+        assert_eq!(pick(MovementModel::Halo3, false, TagFormat::Halo3), Some(MovementModel::Halo3));
+        assert_eq!(pick(MovementModel::Halo3, false, TagFormat::Halo2), None);
+        assert_eq!(pick(MovementModel::Halo3, false, TagFormat::Halo1), None);
+        // Halo 1: no Halo 3 behaviour, even on Halo 3's data.
+        assert_eq!(pick(MovementModel::Halo1, false, TagFormat::Halo3), None);
+        // Its own game: by format, whatever the model.
+        for model in [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3] {
+            assert_eq!(pick(model, true, TagFormat::Halo3), Some(MovementModel::Halo3));
+            assert_eq!(pick(model, true, TagFormat::Halo2), None);
+        }
     }
 }

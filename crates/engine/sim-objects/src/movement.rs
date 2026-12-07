@@ -13,7 +13,7 @@
 //! | Model | Has that game's data | Lacks it |
 //! |---|---|---|
 //! | `halo2` | Halo 2's update | Halo 2's update |
-//! | any other, a kind its registered step serves | that step ([`Route::Registered`]) | a biped: that step on the match's numbers when the globals carry the model's table ([`Data::globals`]), else a named gap, then Halo 2's update; a vehicle: a named gap, then Halo 2's update |
+//! | any other, a kind its registered step serves | that step ([`Route::Registered`]) | a biped: that step on the match's numbers when the globals carry the model's table ([`Data::globals`]), else a named gap, then Halo 2's update; a vehicle: Halo 2's update, no gap |
 //! | any other, a kind its step does not serve | Halo 2's update | |
 //! | any other, no step registered | | a named gap, then Halo 2's update |
 //!
@@ -24,10 +24,24 @@
 //! model's numbers. A vehicle keeps its own numbers (the match's table is
 //! a biped's). Shields and damage follow the same model and the victim's
 //! data.
+//!
+//! A vehicle asks with the game [`vehicle_game`] picks: the match's model,
+//! or, when the sandbox's Gameplay is the level's own game
+//! ([`start`]'s `own_game`), the game of the definition's format. That game
+//! picks both the registered step and the vehicle behaviours
+//! ([`crate::vehicle_behaviour`]):
+//!
+//! | Gameplay | A vehicle with that game's data | Without it |
+//! |---|---|---|
+//! | Halo 2 | Halo 2's update | Halo 2's update |
+//! | Halo 1, Halo 3 | that game's step or behaviours | Halo 2's update, no gap |
+//! | its own game | the game of its format | |
 
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Mutex;
+
+use sim_tags::formats::TagFormat;
 
 /// Which game's movement the match runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
@@ -127,8 +141,28 @@ pub fn route(model: MovementModel, kind: Kind, data: Data) -> Route {
             // (a game's vehicles may stay Halo 2's, docs/games/h3/vehicles.md).
             Claim::NotServed => Route::Halo2,
             Claim::Lacks if data.globals && kind == Kind::Biped => Route::Registered(model),
+            // A vehicle lacking the model's data is Halo 2's, quietly: its
+            // definition carries Halo 2's fields (the converters write them).
+            Claim::Lacks if kind == Kind::Vehicle => Route::Halo2,
+            // A game with no vehicle step (Halo 3: behaviours on Halo 2's
+            // update) moves its vehicles by Halo 2's update.
+            Claim::NoStep if kind == Kind::Vehicle => Route::Halo2,
             Claim::Lacks | Claim::NoStep => Route::Gap(model),
         },
+    }
+}
+
+/// The game whose step and behaviours a vehicle in `format` runs: the
+/// match's `model`, or, when the match plays the level's own game
+/// (`own_game`), the game of the definition's format.
+pub fn vehicle_game(model: MovementModel, own_game: bool, format: TagFormat) -> MovementModel {
+    if !own_game {
+        return model;
+    }
+    match format {
+        TagFormat::Halo1 => MovementModel::Halo1,
+        TagFormat::Halo2 => MovementModel::Halo2,
+        TagFormat::Halo3 => MovementModel::Halo3,
     }
 }
 
@@ -187,29 +221,39 @@ impl std::error::Error for Sealed {}
 #[derive(Debug, Default)]
 pub struct Match {
     model: MovementModel,
+    /// The sandbox's Gameplay is the level's own game: a vehicle runs the
+    /// game of its format ([`vehicle_game`]).
+    own_game: bool,
     sealed: bool,
     gaps: Gaps,
 }
 
 impl Match {
-    /// A match starting with the sandbox's model.
-    pub fn start(model: MovementModel) -> Self {
-        Match { model, ..Self::default() }
+    /// A match starting with the sandbox's model; `own_game` when its
+    /// Gameplay is the level's own game.
+    pub fn start(model: MovementModel, own_game: bool) -> Self {
+        Match { model, own_game, ..Self::default() }
     }
 
-    /// A rules capability replaces the model; refused after the first
-    /// tick.
+    /// A rules capability replaces the model (every vehicle then follows
+    /// it too); refused after the first tick.
     pub fn rules_override(&mut self, model: MovementModel) -> Result<(), Sealed> {
         if self.sealed {
             return Err(Sealed);
         }
         self.model = model;
+        self.own_game = false;
         Ok(())
     }
 
     /// The model, without sealing it (for display).
     pub fn model(&self) -> MovementModel {
         self.model
+    }
+
+    /// Whether the match plays the level's own game.
+    pub fn own_game(&self) -> bool {
+        self.own_game
     }
 
     /// The model a dispatch uses: the first call seals it.
@@ -225,6 +269,7 @@ impl Match {
 
 static MATCH: Mutex<Match> = Mutex::new(Match {
     model: MovementModel::Halo2,
+    own_game: false,
     sealed: false,
     gaps: Gaps(BTreeSet::new()),
 });
@@ -233,10 +278,11 @@ fn current_match<R>(f: impl FnOnce(&mut Match) -> R) -> R {
     f(&mut MATCH.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-/// Game start: the sandbox's `movement` becomes the match's model and the
-/// gap list is emptied.
-pub fn start(model: MovementModel) {
-    current_match(|m| *m = Match::start(model));
+/// Game start: the sandbox's `movement` becomes the match's model, with
+/// `own_game` when its Gameplay is the level's own game, and the gap list
+/// is emptied.
+pub fn start(model: MovementModel, own_game: bool) {
+    current_match(|m| *m = Match::start(model, own_game));
     crate::steps::clear_unported();
 }
 
@@ -253,6 +299,11 @@ pub fn resolve() -> MovementModel {
 /// The model without sealing it.
 pub fn model() -> MovementModel {
     current_match(|m| m.model())
+}
+
+/// Whether the match plays the level's own game ([`vehicle_game`]).
+pub fn own_game() -> bool {
+    current_match(|m| m.own_game())
 }
 
 /// Records and logs (once per definition and model) that `definition`
@@ -301,8 +352,56 @@ mod tests {
     fn a_biped_lacking_the_data_runs_the_step_on_the_matchs_numbers_when_the_globals_carry_them() {
         let m = MovementModel::Halo3;
         assert_eq!(route(m, Kind::Biped, LACKS_WITH_GLOBALS), Route::Registered(m));
-        assert_eq!(route(m, Kind::Vehicle, LACKS_WITH_GLOBALS), Route::Gap(m), "a vehicle keeps its own numbers");
+        assert_eq!(route(m, Kind::Vehicle, LACKS_WITH_GLOBALS), Route::Halo2, "a vehicle keeps its own numbers");
         assert_eq!(route(MovementModel::Halo2, Kind::Biped, LACKS_WITH_GLOBALS), Route::Halo2);
+    }
+
+    /// The vehicle's game and its route for each Gameplay, over a step
+    /// that claims Halo 1's format only (as `h1-sim`'s does).
+    fn vehicle_route(model: MovementModel, own_game: bool, format: TagFormat) -> Route {
+        let game = vehicle_game(model, own_game, format);
+        let claim = match game {
+            MovementModel::Halo1 if format == TagFormat::Halo1 => Claim::Has,
+            MovementModel::Halo1 => Claim::Lacks,
+            // Halo 3's step moves bipeds; its vehicles are behaviours.
+            _ => Claim::NotServed,
+        };
+        route(game, Kind::Vehicle, Data { claim, globals: false })
+    }
+
+    #[test]
+    fn gameplay_halo_2_runs_halo_2s_vehicle_update_for_every_format() {
+        for format in TagFormat::ALL {
+            assert_eq!(vehicle_game(MovementModel::Halo2, false, format), MovementModel::Halo2);
+            assert_eq!(vehicle_route(MovementModel::Halo2, false, format), Route::Halo2);
+        }
+    }
+
+    #[test]
+    fn gameplay_halo_1_runs_halo_1s_step_on_its_vehicles_and_halo_2s_quietly_on_the_rest() {
+        let m = MovementModel::Halo1;
+        assert_eq!(vehicle_route(m, false, TagFormat::Halo1), Route::Registered(m));
+        assert_eq!(vehicle_route(m, false, TagFormat::Halo2), Route::Halo2, "no gap");
+        assert_eq!(vehicle_route(m, false, TagFormat::Halo3), Route::Halo2, "no gap");
+    }
+
+    #[test]
+    fn gameplay_halo_3_names_halo_3_for_every_vehicle_and_its_update_is_halo_2s() {
+        for format in TagFormat::ALL {
+            assert_eq!(vehicle_game(MovementModel::Halo3, false, format), MovementModel::Halo3);
+            assert_eq!(vehicle_route(MovementModel::Halo3, false, format), Route::Halo2);
+        }
+    }
+
+    #[test]
+    fn its_own_game_runs_each_vehicle_by_its_format_whatever_the_model() {
+        for model in [MovementModel::Halo1, MovementModel::Halo2, MovementModel::Halo3] {
+            assert_eq!(vehicle_game(model, true, TagFormat::Halo1), MovementModel::Halo1);
+            assert_eq!(vehicle_game(model, true, TagFormat::Halo2), MovementModel::Halo2);
+            assert_eq!(vehicle_game(model, true, TagFormat::Halo3), MovementModel::Halo3);
+            assert_eq!(vehicle_route(model, true, TagFormat::Halo1), Route::Registered(MovementModel::Halo1));
+            assert_eq!(vehicle_route(model, true, TagFormat::Halo2), Route::Halo2);
+        }
     }
 
     #[test]
@@ -324,9 +423,11 @@ mod tests {
 
     #[test]
     fn the_sandbox_model_starts_the_match_and_rules_may_override_it_before_the_first_tick() {
-        let mut m = Match::start(MovementModel::Halo3);
+        let mut m = Match::start(MovementModel::Halo3, true);
         assert_eq!(m.model(), MovementModel::Halo3);
+        assert!(m.own_game());
         assert_eq!(m.rules_override(MovementModel::Halo1), Ok(()));
+        assert!(!m.own_game(), "a rules override names the vehicles' game too");
         assert_eq!(m.resolve(), MovementModel::Halo1);
         assert_eq!(m.rules_override(MovementModel::Halo2), Err(Sealed));
         assert_eq!(m.resolve(), MovementModel::Halo1);

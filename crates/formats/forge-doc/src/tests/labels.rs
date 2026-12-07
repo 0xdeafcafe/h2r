@@ -480,3 +480,34 @@ fn the_builtin_table_names_each_traced_flag_type() {
         "teleporter_receiver"
     );
 }
+
+/// A race checkpoint (flag type 6, a converted Halo 1 race track flag) is
+/// `race_checkpoint` numbered by its team field, and has no team; a hill
+/// beside it keeps its own label.
+#[test]
+fn a_race_checkpoint_is_numbered_by_its_team_field() {
+    let row = |kind, team| FlagRow { kind, team };
+    assert_eq!(flag_label(row(RACE_CHECKPOINT, 7)), Some(text("race_checkpoint", Some(7))));
+    assert_eq!(flag_team(row(RACE_CHECKPOINT, 7)), None);
+    assert_eq!(flag_label(row(0, 1)), builtin_label(0));
+    assert_eq!(flag_team(row(0, 1)), Some(1));
+    flag_label(row(RACE_CHECKPOINT, 31)).unwrap().check().unwrap();
+    let rows = MapRows {
+        counts: BTreeMap::from([(FLAGS, 3)]),
+        flags: vec![row(RACE_CHECKPOINT, 1), row(RACE_CHECKPOINT, 0), row(11, 0)],
+        ..MapRows::default()
+    };
+    let things = labelled(&rows, None).unwrap();
+    let seen: Vec<_> = things
+        .iter()
+        .map(|t| (t.label.text.as_str(), t.label.number, t.team))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("race_checkpoint", Some(1), None),
+            ("race_checkpoint", Some(0), None),
+            ("hill_corner", Some(0), Some(0)),
+        ]
+    );
+}

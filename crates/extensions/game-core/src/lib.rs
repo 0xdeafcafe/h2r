@@ -5,6 +5,10 @@
 //! `game` is the façade above this crate and the leaf crates; `boot` re-exports it.
 #![recursion_limit = "256"]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 // Build and load: `crate::fallback`, `crate::tier`, `stamp_path` and the
 // rest are `recomp`'s.
 pub use recomp::*;

@@ -53,7 +53,7 @@ stand-in for a Halo 1 tag that failed to convert.
 
 A level's map name, campaign or multiplayer, is its game's folder and its stem: `halo3_zanzibar`, `halo1_beavercreek`, `halo1_a30` (`h1_store::key::Game::map_name`, `game_core::sandbox::StoreLevel::map`). Halo 2's maps have no prefix, so no level of another game takes a Halo 2 map's name or another game's, and the map list offers each beside them. The name is the file the game opens (`maps\halo3_zanzibar.map`, the map list's content offer) and the key the lobby, saves, films and the Live lists use for the map. `SandboxLevels::stem_of` resolves it to the qualified stem (`halo3/zanzibar`); `h1_store::key::split_map_name` splits it. A campaign level's start record holds its scenario's folders and that name (`levels\a30\halo1_a30`, `StoreLevel::open_scenario`), so the game opens `maps\halo1_a30.map`; its campaign manifest still lists it by `a30` (`campaigns::build_installed`). The bare stem and the scenario's own basename still resolve to the level (`--level a30`).
 
-A level entry's `[info]` holds what the game's own data says of the level for the map list: names and descriptions by list language, and its teams per game type (`h1_store::LevelInfo`); a picture is `preview.png` (Halo 1's cards) or `preview.jpg` (Halo 3's) in the level's folder (`h1_store::preview_path`). Halo 3's: [level-info.md](../h3/level-info.md).
+A level entry's `[info]` holds what the game's own data says of the level for the map list: names and descriptions by list language, and its teams per game type (`h1_store::LevelInfo`); a picture is `preview.png` (Halo 1's cards) or `preview.jpg` (Halo 3's) in the level's folder (`h1_store::preview_path`); a Halo 3 level also keeps it as a bitmap tag its map carries (`h1_store::picture`). Halo 3's: [level-info.md](../h3/level-info.md).
 
 ## Per asset, per level, per build
 
@@ -193,7 +193,7 @@ A level builds under a mixed sandbox when the sandbox id is `mix:hud=A,weapons=B
 | `weapons` | roles `weapon.*` and `equipment.*`, `starting`, `player.arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
 | `bipeds` | `player` units, `characters`, the falling-damage and water-sound parts of `globals` |
-| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `movement`, whose game's biped and vehicle step the match runs (`halo1`, `halo2`, `halo3`; Halo 2's when the file names none); `materials`, Halo 3's ported global materials |
+| `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `movement`, whose game's biped and vehicle step and vehicle behaviours the match runs (`halo1`, `halo2`, `halo3`; Halo 2's when the file names none; `native` runs each vehicle by its own format, [physics.md](physics.md#which-objects)); `materials`, Halo 3's ported global materials |
 | `campaign` | for a campaign level, the one sandbox of the first four axes |
 
 `workspace::level_sandbox::target_of` resolves each `native`; `Resolved::compose` builds the sandbox from the parts.

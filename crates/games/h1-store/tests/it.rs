@@ -1171,3 +1171,19 @@ fn a_level_naming_a_payload_less_copy_is_not_entered() {
     s.add_level(named).unwrap();
     assert!(s.level("b30").is_some());
 }
+
+#[test]
+fn a_levels_picture_is_stored_as_a_bitmap_and_reads_back() {
+    let d = tempfile::tempdir().unwrap();
+    let mut s = Store::open_game(key::Game::Halo3, d.path()).unwrap();
+    let rgba: Vec<u8> = (0..h1_store::picture::WIDTH * h1_store::picture::HEIGHT)
+        .flat_map(|i| [i as u8, (i >> 8) as u8, 7, 255])
+        .collect();
+    assert_eq!(h1_store::picture::read(d.path(), key::Game::Halo3, "guardian"), None);
+    let built = h1_store::picture::built(key::Game::Halo3, "Guardian", &rgba).unwrap();
+    assert_eq!(built.tag.key, h1_store::picture::key(key::Game::Halo3, "guardian"));
+    assert_eq!(built.tag.key.path, "halo3\\level_pictures\\guardian");
+    s.put_built(&src(SourceKind::Disc, "guardian"), 1, &built).unwrap();
+    assert_eq!(h1_store::picture::read(d.path(), key::Game::Halo3, "guardian").unwrap(), rgba);
+    assert!(h1_store::picture::built(key::Game::Halo3, "guardian", &rgba[4..]).is_err());
+}

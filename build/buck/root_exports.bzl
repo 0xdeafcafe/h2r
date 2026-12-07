@@ -256,6 +256,7 @@ def root_exports():
             "content/modes/rules/firefight.rules",
             "content/modes/rules/glitch_hunt.rules",
             "content/modes/rules/gun_game.rules",
+            "content/modes/rules/headhunter.rules",
             "content/modes/rules/hide_and_seek.rules",
             "content/modes/rules/infection.rules",
             "content/modes/rules/jousting.rules",

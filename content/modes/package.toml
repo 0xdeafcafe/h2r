@@ -83,6 +83,10 @@ kind = "variant"
 source = "rules/vip.rules"
 
 [[item]]
+kind = "variant"
+source = "rules/headhunter.rules"
+
+[[item]]
 kind = "rules"
 source = "rules/infection.rules"
 

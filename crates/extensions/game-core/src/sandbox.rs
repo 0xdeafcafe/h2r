@@ -38,6 +38,13 @@ pub fn get() -> String {
     ACTIVE.get()
 }
 
+/// Whether the sandbox `id`'s Gameplay axis is the level's own game
+/// ([`NATIVE`]): each vehicle then runs the game of its format
+/// (`sim_objects::movement::vehicle_game`). A malformed id is not.
+pub fn gameplay_is_native(id: &str) -> bool {
+    vfs::level_map::Mix::parse(id).is_ok_and(|m| m.gameplay == NATIVE)
+}
+
 /// The sandboxes the set offers, as the boot resolved them against the
 /// store (`boot::store_status::level_serve`); `None` until a boot says.
 static OFFERED: Mutex<Option<Vec<String>>> = Mutex::new(None);
@@ -373,6 +380,16 @@ mod tests {
         assert_eq!(loaded("bloodgulch"), Some(b));
         record("bloodgulch", None);
         assert_eq!(loaded("bloodgulch"), None);
+    }
+
+    #[test]
+    fn the_gameplay_axis_is_native_for_native_and_a_mix_naming_it() {
+        assert!(gameplay_is_native(NATIVE));
+        assert!(!gameplay_is_native("halo3"));
+        let mix = |g: &str| format!("mix:hud=halo1,weapons=halo1,vehicles=halo3,bipeds=halo1,gameplay={g},campaign=halo1");
+        assert!(gameplay_is_native(&mix(NATIVE)));
+        assert!(!gameplay_is_native(&mix("halo2")));
+        assert!(!gameplay_is_native(""));
     }
 
     #[test]

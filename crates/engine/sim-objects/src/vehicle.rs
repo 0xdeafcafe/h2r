@@ -303,14 +303,16 @@ pub trait VehicleHost {
     fn f6010(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     fn f6bd0(&mut self, body: &mut ObjectRecord, object: u32) -> impl Future<Output = ()> + Send;
     /// A game's vehicle behaviours after the type's physics
-    /// ([`crate::vehicle_behaviour`]), for a definition whose format a
-    /// registered behaviour claims (`sim_tags::formats`). Not a retail
-    /// call: the default does nothing, as for every retail vehicle.
+    /// ([`crate::vehicle_behaviour`]): `game`'s
+    /// ([`crate::movement::vehicle_game`]), for a definition whose format
+    /// its behaviour claims (`sim_tags::formats`). Not a retail call: the
+    /// default does nothing, as for every retail vehicle.
     fn game_behaviour(
         &mut self,
         _body: &mut ObjectRecord,
         _object: u32,
         _def: &Definition,
+        _game: crate::movement::MovementModel,
     ) -> impl Future<Output = ()> + Send {
         std::future::ready(())
     }
@@ -349,6 +351,18 @@ pub trait VehicleHost {
     /// against a rules override ([`crate::movement`]).
     fn movement_model(&mut self) -> crate::movement::MovementModel {
         crate::movement::resolve()
+    }
+
+    /// Whether the match plays the level's own game: each vehicle then
+    /// runs the game of its format ([`crate::movement::vehicle_game`]).
+    fn own_game(&mut self) -> bool {
+        crate::movement::own_game()
+    }
+
+    /// The source format of the definition `datum` (the loaded map's
+    /// table, `sim_tags::formats`).
+    fn definition_format(&self, datum: u32) -> sim_tags::formats::TagFormat {
+        sim_tags::formats::of(datum)
     }
 
     /// Runs `f` over the loaded map's tags for a registered step
@@ -726,11 +740,15 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let def = host.definition(body.field(ObjectCore::DEFINITION));
     // A registered step moves the vehicle and answers `true` for the update
     // (the shared dispatch, docs/games/h1/physics.md, "Which objects").
+    // The vehicle's game: the sandbox's Gameplay, or its format's under the
+    // level's own game (docs/games/h1/physics.md, "Which objects").
     let datum = body.field(ObjectCore::DEFINITION).raw();
+    let format = host.definition_format(datum);
     let model = host.movement_model();
+    let game = crate::movement::vehicle_game(model, host.own_game(), format);
     let steps = host.movement_steps();
-    let claim = steps.claim(model, crate::movement::Kind::Vehicle, sim_tags::formats::of(datum));
-    match crate::movement::route(model, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
+    let claim = steps.claim(game, crate::movement::Kind::Vehicle, format);
+    match crate::movement::route(game, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
             if let Some(eax) = registered(host, body, &steps, model, object, datum, &def, &k).await {
@@ -783,7 +801,7 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
         changed |= host.ef870(body, object).await;
         let ground = body.field(LATCH) & 1 == 0 || host.efb60(body, object).await;
         if ground {
-            ground_path(host, body, object, &def, &k, cell, &mut changed).await;
+            ground_path(host, body, object, &def, game, &k, cell, &mut changed).await;
         } else if body.part_field(VehiclePart::MOVER) & 1 != 0 {
             let component = body.field(ObjectCore::PHYSICS);
             if component != NONE {
@@ -839,6 +857,7 @@ async fn ground_path<H: VehicleHost>(
     body: &mut ObjectRecord,
     object: u32,
     def: &Definition,
+    game: crate::movement::MovementModel,
     k: &Constants,
     cell: f32,
     changed: &mut bool,
@@ -856,7 +875,7 @@ async fn ground_path<H: VehicleHost>(
     host.f6010(body, object).await;
     host.f6670(body, object, 1).await;
     host.f6bd0(body, object).await;
-    host.game_behaviour(body, object, def).await;
+    host.game_behaviour(body, object, def, game).await;
 
     let mut sum = 0.0f32;
     if def.contacts > 0 {

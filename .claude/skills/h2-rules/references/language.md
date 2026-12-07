@@ -94,7 +94,8 @@ comparisons. Precedence, lowest first: `or`, `and`, `not`, comparison,
 | `on event(args) { ... }` | several handlers of one event run in source order; trailing arguments may be left out; naming more than the event gives is refused |
 
 Variable limits: 64 global, 16 per player, 8 per team, 8 per object (at
-most 256 objects of a label hold object variables). A variable may not share
+most 256 objects of a label hold object variables; a `delete` made at the
+next tick boundary frees its object's). A variable may not share
 the name of a built-in field of its owner (`p.team`, `p.score`, ...) or of
 an option. Scope words are `global`, `player`, `team`, `object`.
 
@@ -179,7 +180,7 @@ Fields (read through an owner):
 
 | Owner | Fields |
 |---|---|
-| `player` | `team`, `alive`, `score`, `kills`, `deaths`, `lives` |
+| `player` | `team`, `alive`, `score`, `kills`, `deaths`, `lives`, `unit` (`object?`: the unit, a dead player's body until the next spawn) |
 | `team` | `score` |
 | `object` | `number`, `id`, `carrier` (`player?`), `team` (`team?`) |
 | `squad` | `alive` |
@@ -239,6 +240,7 @@ a host refuse the script) or `vm`.
 | `zone_seen(o)`, `zone_distance(o)`, `zone_has_role(o, mask)` | object -> bool, int, bool | named (Firefight's `ff_drop` zones) |
 | `object_team(o)` | object -> team | named |
 | `player_of(o)` | object -> player | named |
+| `unit_of(p)` | player -> object? | named (`p.unit`: the roster's unit, a dead player's body until the next spawn) |
 | `label_number(o)`, `zone_id(o)` | object -> int | named |
 | `ticks_held(o, t)` | object, team -> time | vm (below) |
 | `inside(p, o)` | player, object -> bool | named (the host's zone test, below) |

@@ -657,12 +657,19 @@ impl VehicleHost for VehicleCalls {
         vehicle_leaves::impulse(self, body, object, Some(first), None, threshold).await;
     }
 
-    async fn game_behaviour(&mut self, body: &mut ObjectRecord, object: u32, def: &Definition) {
-        // Only a definition a registered behaviour claims (the loaded map's
-        // format table) has one; past a retail root lies whatever follows it.
+    async fn game_behaviour(
+        &mut self,
+        body: &mut ObjectRecord,
+        object: u32,
+        def: &Definition,
+        game: sim_objects::movement::MovementModel,
+    ) {
+        // Only the vehicle's game's behaviour, for a definition it claims
+        // (the loaded map's format table), runs; past a retail root lies
+        // whatever follows it (docs/games/h3/vehicles.md).
         let format = sim_tags::formats::of(body.field(ObjectCore::DEFINITION).raw());
         let behaviours = vehicle_behaviour::registered();
-        let Some(behaviour) = behaviours.claiming(format) else {
+        let Some(behaviour) = behaviours.for_vehicle(game, format) else {
             return;
         };
         // The definition's words, read through a handle of its own: the guest

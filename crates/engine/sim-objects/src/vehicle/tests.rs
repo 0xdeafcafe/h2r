@@ -193,6 +193,12 @@ struct Fake {
     child: Option<Child>,
     /// The match's movement model.
     model: crate::movement::MovementModel,
+    /// The match plays the level's own game.
+    own_game: bool,
+    /// The definition's source format.
+    format: sim_tags::formats::TagFormat,
+    /// The game `game_behaviour` was asked for.
+    behaviour: Option<crate::movement::MovementModel>,
     /// The movement steps the host holds, the process's when `None`.
     steps: Option<std::sync::Arc<crate::steps::MovementSteps>>,
     /// The velocities `step_velocity` was handed.
@@ -350,6 +356,15 @@ impl VehicleHost for Fake {
     fn movement_model(&mut self) -> crate::movement::MovementModel {
         self.model
     }
+    fn own_game(&mut self) -> bool {
+        self.own_game
+    }
+    fn definition_format(&self, _: u32) -> sim_tags::formats::TagFormat {
+        self.format
+    }
+    async fn game_behaviour(&mut self, _: &mut ObjectRecord, _: u32, _: &Definition, game: crate::movement::MovementModel) {
+        self.behaviour = Some(game);
+    }
     fn movement_steps(&self) -> std::sync::Arc<crate::steps::MovementSteps> {
         self.steps.clone().unwrap_or_else(crate::steps::registered)
     }
@@ -400,18 +415,113 @@ fn run(host: &mut Fake, body: &mut ObjectRecord) -> u32 {
     block_on(update(host, body, 0x8001_0002))
 }
 
-#[test]
-fn a_vehicle_lacking_halo_1_data_under_halo_1_is_a_gap_and_runs_halo_2s_update() {
+/// A Halo 1 step for definitions in Halo 1's format alone, as `h1-sim`'s
+/// claims: it hands the body a velocity.
+struct LiftHalo1;
+
+impl crate::steps::MovementStep for LiftHalo1 {
+    fn model(&self) -> crate::movement::MovementModel {
+        crate::movement::MovementModel::Halo1
+    }
+    fn serves(&self, _: crate::movement::Kind) -> bool {
+        true
+    }
+    fn claims(&self, format: sim_tags::formats::TagFormat) -> bool {
+        format == sim_tags::formats::TagFormat::Halo1
+    }
+    fn step(&self, _: crate::movement::Kind, object: u32, host: &mut dyn crate::steps::StepHost) -> crate::steps::Step {
+        let Some(mut b) = host.body(object) else {
+            return crate::steps::Step::Unported("no body");
+        };
+        b.velocity = [1.0, 0.0, 0.0];
+        host.set_body(object, &b);
+        crate::steps::Step::Ran
+    }
+}
+
+/// A ground vehicle of definition `datum` in `format`, run once under the
+/// sandbox's Gameplay (`model`, `own_game`) with [`LiftHalo1`] registered:
+/// the update's answer and the host.
+fn under(
+    model: crate::movement::MovementModel,
+    own_game: bool,
+    format: sim_tags::formats::TagFormat,
+    datum: u32,
+) -> (u32, Fake) {
+    let mut steps = crate::steps::MovementSteps::default();
+    steps.register(std::sync::Arc::new(LiftHalo1));
     let mut body = vehicle();
+    body.set_field(ObjectCore::DEFINITION, Datum(datum));
     body.set_field(ObjectCore::PHYSICS_FLAGS, 0x40);
-    body.set_field(LATCH, 1);
-    let mut host = Fake { definition: definition(2, 0), model: crate::movement::MovementModel::Halo1, ..Default::default() };
-    run(&mut host, &mut body);
-    let datum = body.field(ObjectCore::DEFINITION).raw();
-    assert!(
-        crate::movement::gaps().iter().any(|g| g.definition == datum && g.kind == crate::movement::Kind::Vehicle),
-        "the definition is listed"
-    );
+    body.set_field(LATCH, 0);
+    let mut host = Fake {
+        definition: definition(2, 0),
+        gather: true,
+        model,
+        own_game,
+        format,
+        steps: Some(std::sync::Arc::new(steps)),
+        ..Default::default()
+    };
+    let eax = run(&mut host, &mut body);
+    (eax, host)
+}
+
+fn listed(datum: u32) -> bool {
+    crate::movement::gaps().iter().any(|g| g.definition == datum && g.kind == crate::movement::Kind::Vehicle)
+}
+
+#[test]
+fn gameplay_halo_2_runs_halo_2s_update_on_every_vehicle() {
+    use crate::movement::MovementModel::Halo2;
+    use sim_tags::formats::TagFormat;
+    for (format, datum) in [(TagFormat::Halo1, 0x00f1_0001), (TagFormat::Halo2, 0x00f2_0001), (TagFormat::Halo3, 0x00f3_0001)] {
+        let (_, host) = under(Halo2, false, format, datum);
+        assert!(host.handed.is_none(), "{format:?}");
+        assert_eq!(host.behaviour, Some(Halo2), "{format:?}: Halo 2's, no game's behaviour");
+        assert!(!listed(datum), "{format:?}: no gap");
+    }
+}
+
+#[test]
+fn gameplay_halo_1_runs_halo_1s_step_on_its_vehicles_and_halo_2s_quietly_on_the_rest() {
+    use crate::movement::MovementModel::Halo1;
+    use sim_tags::formats::TagFormat;
+    let (eax, host) = under(Halo1, false, TagFormat::Halo1, 0x00f4_0001);
+    assert_eq!(eax, 1, "Halo 1's step ran");
+    assert!(host.handed.is_some() && host.behaviour.is_none(), "nothing of Halo 2's update runs");
+    for (format, datum) in [(TagFormat::Halo2, 0x00f5_0001), (TagFormat::Halo3, 0x00f6_0001)] {
+        let (_, host) = under(Halo1, false, format, datum);
+        assert!(host.handed.is_none(), "{format:?}: Halo 2's update");
+        assert!(!listed(datum), "{format:?}: a vehicle lacking Halo 1's data is no gap");
+    }
+}
+
+#[test]
+fn gameplay_halo_3_asks_for_halo_3s_behaviours_on_halo_2s_update() {
+    use crate::movement::MovementModel::Halo3;
+    use sim_tags::formats::TagFormat;
+    for (format, datum) in [(TagFormat::Halo1, 0x00f7_0001), (TagFormat::Halo3, 0x00f8_0001)] {
+        let (_, host) = under(Halo3, false, format, datum);
+        assert!(host.handed.is_none(), "{format:?}");
+        // The behaviours run only on Halo 3's data (VehicleBehaviours::for_vehicle).
+        assert_eq!(host.behaviour, Some(Halo3), "{format:?}");
+        assert!(!listed(datum), "{format:?}");
+    }
+}
+
+#[test]
+fn its_own_game_runs_each_vehicle_by_its_format() {
+    use crate::movement::MovementModel::{Halo1, Halo2, Halo3};
+    use sim_tags::formats::TagFormat;
+    let (eax, host) = under(Halo2, true, TagFormat::Halo1, 0x00f9_0001);
+    assert_eq!(eax, 1, "a Halo 1 vehicle runs Halo 1's step");
+    assert!(host.handed.is_some());
+    let (_, host) = under(Halo1, true, TagFormat::Halo3, 0x00fa_0001);
+    assert_eq!(host.behaviour, Some(Halo3), "a Halo 3 vehicle asks for Halo 3's behaviours");
+    let (_, host) = under(Halo3, true, TagFormat::Halo2, 0x00fb_0001);
+    assert!(host.handed.is_none());
+    assert_eq!(host.behaviour, Some(Halo2), "a Halo 2 vehicle is Halo 2's");
 }
 
 #[test]

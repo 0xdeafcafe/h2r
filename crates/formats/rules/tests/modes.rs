@@ -854,9 +854,22 @@ fn gun_game_a_team_kill_climbs_nothing() {
 // ---- Race ----
 
 const RACE_LAPS: &str = include_str!("scenarios/race_laps.json");
+const RACE_ANY_ORDER: &str = include_str!("scenarios/race_any_order.json");
+const RACE_RALLY: &str = include_str!("scenarios/race_rally.json");
 
-/// Hills 1, 3 and 5: a lap is 1, 3, 5 and back to 1. Player 0 runs three
-/// and wins; player 1 skips hill 3 and never laps.
+/// Race's options bits: `laps`, and `order` and `team_scoring` by name.
+fn race_options(ir: &rules::Ir, laps: i64, order: &str, team_scoring: &str) -> u32 {
+    ir.pack_options(&[
+        ("laps".into(), OptionValue::Int(laps)),
+        ("order".into(), OptionValue::Name(order.into())),
+        ("team_scoring".into(), OptionValue::Name(team_scoring.into())),
+    ])
+    .unwrap()
+}
+
+/// Hills 1, 3 and 5 on a map with no race checkpoint: a lap is 1, 3, 5
+/// and back to 1. Player 0 runs three and wins; player 1 skips hill 3 and
+/// never laps.
 #[test]
 fn race_laps_run_the_hills_in_number_order_from_the_lowest() {
     let ir = rules::compile(script("race")).unwrap();
@@ -866,7 +879,7 @@ fn race_laps_run_the_hills_in_number_order_from_the_lowest() {
     assert_eq!(
         lines(&r),
         [
-            "Race: 3 laps. Start at hill 1",
+            "Race: 3 laps. Start at checkpoint 1",
             "Lap 1 of 3",
             "Lap 2 of 3",
             "player 0 won the race",
@@ -879,21 +892,131 @@ fn race_laps_run_the_hills_in_number_order_from_the_lowest() {
     assert_eq!(r.game.players[&1].score, 0);
 }
 
-/// A map whose corners are all one hill has no track: nobody laps.
+/// A map with race checkpoints races them, not its hills: the hills here
+/// are numbered 5 and up, and the track starts at checkpoint 0.
 #[test]
-fn race_needs_two_hills() {
+fn race_prefers_race_checkpoints_to_hills() {
+    let ir = rules::compile(script("race")).unwrap();
+    let mut s: Scenario = serde_json::from_str(RACE_ANY_ORDER).unwrap();
+    s.options = None;
+    let map = s.map.as_mut().unwrap();
+    for (i, object) in [60, 61, 62].into_iter().enumerate() {
+        let mut corner = ScenarioLabel::new("hill_corner", object);
+        corner.number = Some(5 + i as i32);
+        corner.class = Some(Class::Flag);
+        map.push(corner);
+    }
+    s.ticks.truncate(1);
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(lines(&r), ["Race: 3 laps. Start at checkpoint 0"]);
+}
+
+/// Any order: player 0 starts at checkpoint 1, touches 0 and 2, and is
+/// back at 1 for a lap; the second lap ends at 1 again after 2 and 0.
+/// Player 1 starts at 2 and is back there before touching 1: no lap.
+#[test]
+fn race_any_order_runs_every_checkpoint_and_back_to_the_first() {
+    let ir = rules::compile(script("race")).unwrap();
+    let s: Scenario = serde_json::from_str(RACE_ANY_ORDER).unwrap();
+    assert_eq!(s.options, Some(race_options(&ir, 2, "any_order", "minimum")));
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        ["Race: 2 laps, any order", "Lap 1 of 2", "player 0 won the race"]
+    );
+    // Back at checkpoint 1 at tick 13, then at 19 after 2 and 0.
+    let scored: Vec<u32> = calls(&r, "score").iter().map(|(t, _)| *t).collect();
+    assert_eq!(scored, [13, 19]);
+    assert_eq!(r.ended_at, Some(19));
+    assert_eq!(r.game.players[&0].score, 2);
+    assert_eq!(r.game.players[&1].score, 0);
+}
+
+/// In order, the same run is one lap and no win: player 0's lap starts at
+/// 0, not 1, and 0, 2 skips 1, so its lap is 0, 1, 2 and back at 0 on tick
+/// 17. Player 1 never touches 1.
+#[test]
+fn race_in_order_does_not_take_any_order() {
+    let ir = rules::compile(script("race")).unwrap();
+    let mut s: Scenario = serde_json::from_str(RACE_ANY_ORDER).unwrap();
+    s.options = Some(race_options(&ir, 2, "in_order", "minimum"));
+    let r = scenario::run(ir, &s).unwrap();
+    let scored: Vec<u32> = calls(&r, "score").iter().map(|(t, _)| *t).collect();
+    assert_eq!(scored, [17]);
+    assert_eq!(r.game.players[&1].score, 0);
+    assert_eq!(r.ended_at, None);
+}
+
+/// Rally: one checkpoint in play for everyone. Player 1 is at all four at
+/// once and scores once; player 0 runs round them twice and passes the
+/// checkpoint in play each time round, so it wins at two, whatever the
+/// draws. No draw names the checkpoint just reached.
+#[test]
+fn race_rally_scores_the_one_checkpoint_in_play() {
+    let ir = rules::compile(script("race")).unwrap();
+    let s: Scenario = serde_json::from_str(RACE_RALLY).unwrap();
+    assert_eq!(s.options, Some(race_options(&ir, 2, "rally", "minimum")));
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    let said = lines(&r);
+    assert!(said[0].starts_with("Rally: 2 checkpoints. Go to checkpoint "), "{said:?}");
+    assert_eq!(said.last(), Some(&"player 0 won the race"));
+    let drawn: Vec<&str> = said
+        .iter()
+        .filter_map(|l| l.rsplit("checkpoint ").next().filter(|_| l.contains("Go to checkpoint")))
+        .collect();
+    assert!(drawn.len() >= 2, "{said:?}");
+    assert!(drawn.windows(2).all(|w| w[0] != w[1]), "a draw repeats: {said:?}");
+    // One point on tick 1, though player 1 entered four checkpoints.
+    let scored: Vec<u32> = calls(&r, "score").iter().map(|(t, _)| *t).collect();
+    assert_eq!(scored.iter().filter(|&&t| t == 1).count(), 1, "{scored:?}");
+    assert_eq!(r.game.players[&1].score, 1);
+    assert_eq!(r.game.players[&0].score, 2);
+    assert_eq!(calls(&r, "end_round").len(), 1);
+}
+
+/// Team scoring, players 0 and 1 on one team, one lap to win: player 0
+/// laps and player 1 never does. Summed, the team has its lap; by its
+/// slowest player it has none.
+#[test]
+fn race_team_scoring_is_the_slowest_the_fastest_or_the_sum() {
+    for (scoring, wins) in [("sum", true), ("maximum", true), ("minimum", false)] {
+        let ir = rules::compile(script("race")).unwrap();
+        let mut s: Scenario = serde_json::from_str(RACE_LAPS).unwrap();
+        s.variant.insert("team_play".into(), 1);
+        s.players[1].team = 0;
+        s.options = Some(race_options(&ir, 1, "in_order", scoring));
+        let r = scenario::run(ir, &s).unwrap();
+        assert_eq!(r.script_error, None, "{scoring}");
+        if wins {
+            assert_eq!(lines(&r).last(), Some(&"team 0 won the race"), "{scoring}");
+            assert_eq!(r.ended_at, Some(9), "{scoring}");
+        } else {
+            assert_eq!(r.ended_at, None, "{scoring}");
+            // A player who has run the laps races no more.
+            assert_eq!(r.game.players[&0].score, 1, "{scoring}");
+        }
+    }
+}
+
+/// A map whose checkpoints all share one number has no track: nobody
+/// laps.
+#[test]
+fn race_needs_two_checkpoints() {
     let ir = rules::compile(script("race")).unwrap();
     let mut s: Scenario = serde_json::from_str(RACE_LAPS).unwrap();
     for t in s.map.as_mut().unwrap() {
         t.number = Some(1);
     }
     let r = scenario::run(ir, &s).unwrap();
-    assert_eq!(lines(&r), ["This map has one hill: Race needs two"]);
+    assert_eq!(lines(&r), ["This map has one checkpoint: Race needs two"]);
     assert!(calls(&r, "score").is_empty());
     assert_eq!(r.ended_at, None);
 }
 
-/// A map with fewer than three hill corners is no Race map.
+/// A map with fewer than three hill corners and no race checkpoint is no
+/// Race map.
 #[test]
 fn race_needs_a_hills_corners() {
     let ir = rules::compile(script("race")).unwrap();
@@ -902,7 +1025,7 @@ fn race_needs_a_hills_corners() {
     match scenario::run(ir, &s) {
         Err(scenario::RunError::Map(problems)) => {
             assert_eq!(problems.len(), 1, "{problems:?}");
-            assert!(problems[0].contains("hill_corner"), "{problems:?}");
+            assert!(problems[0].contains("race_checkpoint"), "{problems:?}");
         }
         other => panic!("{:?}", other.map(|r| r.ended_at)),
     }
@@ -967,6 +1090,154 @@ fn vip_a_quit_hands_the_role_on_and_a_lone_vip_keeps_it() {
     assert_eq!(r.game.players[&0].score, 6);
     // No score limit: the round runs on.
     assert_eq!(r.ended_at, None);
+}
+
+// ---- Headhunter ----
+
+const HEADHUNTER_DROP_BANK: &str = include_str!("scenarios/headhunter_drop_bank.json");
+const HEADHUNTER_CAP: &str = include_str!("scenarios/headhunter_cap.json");
+const HEADHUNTER_ZONE_MOVES: &str = include_str!("scenarios/headhunter_zone_moves.json");
+const HEADHUNTER_WIN: &str = include_str!("scenarios/headhunter_win.json");
+
+const SKULL: &str = "objects/weapons/multiplayer/ball/ball";
+/// The first pile `spawn_objective` makes in a run (`workbench::SPAWNED_BASE`).
+const PILE: u32 = 0x4000;
+
+fn headhunter(options: &[(&str, OptionValue)]) -> (rules::Ir, u32) {
+    let ir = rules::compile(script("headhunter")).unwrap();
+    let given: Vec<(String, OptionValue)> = options.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+    let bits = ir.pack_options(&given).unwrap();
+    (ir, bits)
+}
+
+fn pile_at(unit: u32) -> Vec<Arg> {
+    vec![tag(SKULL), Arg::Object(Some(unit)), Arg::Team(None)]
+}
+
+fn object(o: u32) -> Vec<Arg> {
+    vec![Arg::Object(Some(o))]
+}
+
+/// Player 0 kills player 1: a pile worth one is made at player 1's body
+/// (unit 101) the tick after the kill, player 0 walks over it and carries
+/// the skull, and standing in the drop zone (hill 0) banks it for a point.
+#[test]
+fn headhunter_a_kill_drops_a_skull_that_banks_in_the_zone() {
+    let (ir, defaults) = headhunter(&[]);
+    let s: Scenario = serde_json::from_str(HEADHUNTER_DROP_BANK).unwrap();
+    assert_eq!(s.options, None);
+    assert_eq!(ir.default_options(), defaults);
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        ["Headhunter: bank skulls at hill 0", "Skulls: 1 of 10", "player 0 banked 1"]
+    );
+    assert_eq!(calls(&r, "show_area"), [(0, &[Arg::Object(Some(31)), Arg::Team(None)][..])]);
+    assert_eq!(calls(&r, "spawn_objective"), [(2, &pile_at(101)[..])]);
+    assert_eq!(calls(&r, "delete"), [(4, &object(PILE)[..])]);
+    assert_eq!(calls(&r, "score"), [(4, &[Arg::Player(Some(0)), Arg::Int(1)][..])]);
+    assert_eq!(r.game.players[&0].score, 1);
+    assert_eq!(r.ended_at, None);
+}
+
+/// A skull cap of 2. Player 1 kills 2 and 0 and carries both skulls; 0
+/// kills 1, who drops a pile of three (the two carried and one). Player 0
+/// takes two, the cap, and the pile goes back with one; at the cap 0 takes
+/// none; player 2 takes the last and the pile goes.
+#[test]
+fn headhunter_a_pickup_takes_up_to_the_cap_and_leaves_the_rest() {
+    let (ir, bits) = headhunter(&[("skull_cap", OptionValue::Int(2))]);
+    let s: Scenario = serde_json::from_str(HEADHUNTER_CAP).unwrap();
+    assert_eq!(s.options, Some(bits));
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        [
+            "Headhunter: bank skulls at hill 0",
+            "Skulls: 1 of 2",
+            "Skulls: 2 of 2",
+            "Skulls: 2 of 2",
+            "Skulls: 1 of 2",
+        ]
+    );
+    assert_eq!(
+        calls(&r, "spawn_objective"),
+        [(2, &pile_at(102)[..]), (3, &pile_at(100)[..]), (6, &pile_at(101)[..])]
+    );
+    assert_eq!(
+        calls(&r, "reset_objective"),
+        [(8, &object(PILE + 2)[..]), (9, &object(PILE + 2)[..])]
+    );
+    assert_eq!(
+        calls(&r, "delete"),
+        [(4, &object(PILE)[..]), (5, &object(PILE + 1)[..]), (10, &object(PILE + 2)[..])]
+    );
+    assert!(calls(&r, "score").is_empty());
+}
+
+/// Zones of ten seconds: the drop zone moves from hill 0 to hill 1 on the
+/// timer's tick, so standing in hill 0 after it banks nothing and hill 1
+/// banks. With moving zones off hill 0 stays and banks.
+#[test]
+fn headhunter_the_zone_moves_on_its_timer_unless_it_is_static() {
+    let (ir, bits) = headhunter(&[("zone_time", OptionValue::Int(10))]);
+    let s: Scenario = serde_json::from_str(HEADHUNTER_ZONE_MOVES).unwrap();
+    assert_eq!(s.options, Some(bits));
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        [
+            "Headhunter: bank skulls at hill 0",
+            "Skulls: 1 of 10",
+            "The skull drop zone moved to hill 1",
+            "player 0 banked 1",
+        ]
+    );
+    assert_eq!(
+        calls(&r, "show_area"),
+        [
+            (0, &[Arg::Object(Some(31)), Arg::Team(None)][..]),
+            (299, &[Arg::Object(Some(33)), Arg::Team(None)][..]),
+        ]
+    );
+    assert_eq!(calls(&r, "hide_area"), [(299, &object(31)[..])]);
+    assert_eq!(calls(&r, "mark").last().map(|(t, a)| (*t, a.to_vec())), Some((299, vec![Arg::Int(0), Arg::Object(Some(33))])));
+    assert_eq!(calls(&r, "score"), [(308, &[Arg::Player(Some(0)), Arg::Int(1)][..])]);
+
+    let (ir, bits) = headhunter(&[("zone_time", OptionValue::Int(10)), ("moving_zones", OptionValue::Bool(false))]);
+    let mut s: Scenario = serde_json::from_str(HEADHUNTER_ZONE_MOVES).unwrap();
+    s.options = Some(bits);
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert!(calls(&r, "hide_area").is_empty());
+    assert_eq!(calls(&r, "score"), [(305, &[Arg::Player(Some(0)), Arg::Int(1)][..])]);
+}
+
+/// A score limit of 2: player 0 carries two skulls from two kills and
+/// banks both at once, which reaches the limit and ends the round.
+#[test]
+fn headhunter_banking_to_the_score_limit_wins() {
+    let (ir, _) = headhunter(&[]);
+    let s: Scenario = serde_json::from_str(HEADHUNTER_WIN).unwrap();
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        [
+            "Headhunter: bank skulls at hill 0",
+            "Skulls: 1 of 10",
+            "Skulls: 2 of 10",
+            "player 0 banked 2",
+            "player 0 won",
+        ]
+    );
+    assert_eq!(calls(&r, "spawn_objective"), [(2, &pile_at(101)[..]), (5, &pile_at(101)[..])]);
+    assert_eq!(r.ended_at, Some(7));
+    assert_eq!(calls(&r, "end_round"), [(7, &[Arg::Team(Some(0))][..])]);
+    assert_eq!(r.game.players[&0].score, 2);
 }
 
 /// The set is what the constants are: the files the tests above read are

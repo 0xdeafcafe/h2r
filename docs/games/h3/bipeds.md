@@ -49,10 +49,10 @@ the object keeps its shape, look and everything the step does not read), so
 movement. The engine seam knows only the table and the claim of the model's
 step (`BipedHost::step_match_movement`, `movement::Data::globals`); the host
 reads the table from the globals tag the step claims. Vehicles keep their
-own numbers: the table is a biped's, and a vehicle lacking the data stays the
-gap of the table above. A Halo 3 vehicle's behaviour is chosen by the
-vehicle's own format (`vehicle_behaviour`, [vehicles.md](vehicles.md)), not
-by the model.
+own numbers: the table is a biped's. A Halo 3 vehicle's behaviours run under
+`gameplay=halo3`, or under the level's own Gameplay by its format
+(`movement::vehicle_game`, `vehicle_behaviour`, [vehicles.md](vehicles.md));
+under `halo2` or `halo1` it runs Halo 2's update on its converted fields.
 
 The marked bipeds are the multiplayer Spartan (`mp_masterchief`) and
 Elite (`mp_elite`); the converter sets the marker (another lane). Under

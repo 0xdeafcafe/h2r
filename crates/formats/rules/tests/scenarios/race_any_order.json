@@ -1,0 +1,252 @@
+{
+  "options": 33,
+  "teams": [
+    0,
+    1
+  ],
+  "players": [
+    {
+      "slot": 0,
+      "team": 0,
+      "unit": 100
+    },
+    {
+      "slot": 1,
+      "team": 1,
+      "unit": 101
+    }
+  ],
+  "map": [
+    {
+      "label": "race_checkpoint",
+      "object": 40,
+      "number": 0,
+      "class": "flag"
+    },
+    {
+      "label": "race_checkpoint",
+      "object": 41,
+      "number": 1,
+      "class": "flag"
+    },
+    {
+      "label": "race_checkpoint",
+      "object": 42,
+      "number": 2,
+      "class": "flag"
+    }
+  ],
+  "ticks": [
+    {
+      "events": [
+        {
+          "spawn": 0
+        },
+        {
+          "spawn": 1
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "enter": {
+            "zone": 42,
+            "object": 101
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "leave": {
+            "zone": 42,
+            "object": 101
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "enter": {
+            "zone": 40,
+            "object": 101
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "leave": {
+            "zone": 40,
+            "object": 101
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "enter": {
+            "zone": 42,
+            "object": 101
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "leave": {
+            "zone": 42,
+            "object": 101
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "enter": {
+            "zone": 41,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "leave": {
+            "zone": 41,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "enter": {
+            "zone": 40,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "leave": {
+            "zone": 40,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "enter": {
+            "zone": 42,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "leave": {
+            "zone": 42,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "enter": {
+            "zone": 41,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "leave": {
+            "zone": 41,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "enter": {
+            "zone": 42,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "leave": {
+            "zone": 42,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "enter": {
+            "zone": 40,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "leave": {
+            "zone": 40,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "enter": {
+            "zone": 41,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {
+      "events": [
+        {
+          "leave": {
+            "zone": 41,
+            "object": 100
+          }
+        }
+      ]
+    },
+    {}
+  ]
+}
