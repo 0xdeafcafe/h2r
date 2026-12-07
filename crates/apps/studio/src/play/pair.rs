@@ -199,9 +199,9 @@ pub fn notice(games: &[&Found], app: &crate::App) -> Option<Notice> {
                 MapMatch::Unknown => format!("Halo 2 is running ({shown})."),
             };
             let (short, tone) = match (m, map) {
-                (MapMatch::Different, Some(map)) => (format!("Game on {map}"), LinkTone::Warn),
-                (MapMatch::Same, _) => ("Game running".to_owned(), LinkTone::Live),
-                _ => ("Game running".to_owned(), LinkTone::Idle),
+                (MapMatch::Different, Some(map)) => (format!("Engine on {map}"), LinkTone::Warn),
+                (MapMatch::Same, _) => ("Engine running".to_owned(), LinkTone::Live),
+                _ => ("Engine running".to_owned(), LinkTone::Idle),
             };
             Some(Notice {
                 short,
@@ -213,7 +213,7 @@ pub fn notice(games: &[&Found], app: &crate::App) -> Option<Notice> {
             })
         }
         many => Some(Notice {
-            short: format!("{} games running", many.len()),
+            short: format!("{} engines running", many.len()),
             tone: LinkTone::Idle,
             text: format!("{} Halo 2 games are running.", many.len()),
             socket: None,

@@ -249,7 +249,7 @@ mod tests {
         assert!(play.toasts(Instant::now()).any(|(text, problem)| problem && text.contains("fixture drop")));
         play.reconnect(&mut app, Instant::now() + Duration::from_secs(1));
         fake::until(&mut play, &mut app, "verified return", |p, _| p.is_paired());
-        assert!(play.toasts(Instant::now()).any(|(text, problem)| !problem && text == "Game link restored"));
-        assert_eq!(app.log().iter().filter(|l| l.status.text() == "Game link restored").count(), 1);
+        assert!(play.toasts(Instant::now()).any(|(text, problem)| !problem && text == "The live view is back"));
+        assert_eq!(app.log().iter().filter(|l| l.status.text() == "The live view is back").count(), 1);
     }
 }

@@ -433,7 +433,7 @@ on the stage, through `bench.stage`.
 A switch that needs the game (a game-only mode, **Run mission**, **Start
 round**, the Player or fly camera, scripts on or off) shows no Halo 2
 menu, movie or loading screen: the World keeps Studio's own frame with a
-`Loading <level>…` pill until the game's first frame in the level, then
+`Preparing the live view of <level>…` pill until the game's first frame in the level, then
 cuts to it ([game-view.md](game-view.md#no-loading-screens)).
 
 The Targets lens is the render-target browser: `render.targets` as the

@@ -69,7 +69,10 @@ impl PartialEq for PackageMap {
 
 /// Where the `h2` binary is: the one given, else `$H2_BIN`, else the `h2`
 /// beside the editor's own executable (a checkout's `target/<profile>/h2`
-/// after `cargo build -p cli --bin h2`), else cargo's install directory
+/// after `cargo build -p cli --bin h2`), first beside the file a symlinked
+/// editor resolves to (`~/.cargo/bin/h2-editor` pointing into a checkout's
+/// `target/release`), so a stale or dangling `h2` beside the link never
+/// wins over the engine built with this editor, else cargo's install directory
 /// (`~/.cargo/bin/h2`, where `cargo install` puts it), else `h2` on the
 /// `PATH`, else the copy the lab host keeps (`docs/apps/cli/lab.md`).
 pub fn find_h2(given: Option<&Path>) -> Option<PathBuf> {
@@ -85,10 +88,15 @@ pub fn find_h2_from(given: Option<&Path>, exe: Option<&Path>) -> Option<PathBuf>
         return Some(PathBuf::from(p));
     }
     let binary = format!("h2{}", std::env::consts::EXE_SUFFIX);
-    if let Some(p) = exe
-        .and_then(Path::parent)
+    // `current_exe` on macOS is the path the editor was run as: a symlink's
+    // own folder, not its target's.
+    let resolved = exe.and_then(|e| std::fs::canonicalize(e).ok());
+    if let Some(p) = [resolved.as_deref(), exe]
+        .into_iter()
+        .flatten()
+        .filter_map(Path::parent)
         .map(|d| d.join(&binary))
-        .filter(|p| p.is_file())
+        .find(|p| p.is_file())
     {
         return Some(p);
     }
@@ -456,6 +464,25 @@ pub fn write_variant(dir: &Path, text: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Why a launched engine went to its main menu in place of its level, in
+/// the editor's words, from the engine's log: the level boot's line
+/// (`level boot: <map> activated (mode N), not the requested level`,
+/// docs/apps/app/level-boot.md, "What a run says"). `None` when the log
+/// has no such line.
+pub fn menu_reason(log: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(log).ok()?;
+    menu_reason_in(&text)
+}
+
+pub(super) fn menu_reason_in(log: &str) -> Option<String> {
+    let line = log.lines().rev().find(|l| l.contains("not the requested level"))?;
+    Some(if line.contains("host data write") {
+        "the engine could not write its data (is the disk full?), so the level did not load".to_owned()
+    } else {
+        "the engine could not load the level and went to its main menu".to_owned()
+    })
+}
+
 /// The editor's scratch for a launch: `$TMPDIR/h2-editor-play-<pid>`.
 pub fn scratch() -> PathBuf {
     std::env::temp_dir().join(format!("h2-editor-play-{}", std::process::id()))
@@ -522,6 +549,39 @@ mod tests {
         let given = dir.join("named-h2");
         assert_eq!(super::find_h2_from(Some(&given), Some(&exe)), Some(given));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A symlinked editor (`~/.cargo/bin/h2-editor` into a checkout's
+    /// `target/release`) runs the `h2` built beside the file it points to,
+    /// not a dangling or stale `h2` beside the link.
+    #[cfg(unix)]
+    #[test]
+    fn find_h2_follows_a_symlinked_editor_to_its_build() {
+        if std::env::var_os("H2_BIN").is_some_and(|v| !v.is_empty()) {
+            return; // $H2_BIN wins over the editor's directory
+        }
+        let dir = std::env::temp_dir().join(format!("h2-find-link-{}", std::process::id()));
+        let (build, bin) = (dir.join("target/release"), dir.join("bin"));
+        std::fs::create_dir_all(&build).unwrap();
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(build.join("h2-editor"), b"").unwrap();
+        std::fs::write(build.join("h2"), b"").unwrap();
+        std::os::unix::fs::symlink(build.join("h2-editor"), bin.join("h2-editor")).unwrap();
+        std::os::unix::fs::symlink(dir.join("gone/h2"), bin.join("h2")).unwrap();
+        let found = super::find_h2_from(None, Some(&bin.join("h2-editor")));
+        assert_eq!(found, Some(std::fs::canonicalize(build.join("h2")).unwrap()));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_level_that_fell_back_to_the_menu_is_said_in_the_editors_words() {
+        let log = "INFO level_boot: requesting coagulation slayer\n\
+                   level boot: mainmenu activated (mode 3), not the requested level\n";
+        let why = menu_reason_in(log).unwrap();
+        assert!(why.contains("could not load the level") && !why.contains("mode 3"), "{why}");
+        let full = "level boot: mainmenu activated (mode 3), not the requested level; 2 host data write(s) failed (a full disk?), so the level's load most likely failed";
+        assert!(menu_reason_in(full).unwrap().contains("disk is full"));
+        assert_eq!(menu_reason_in("INFO level_boot: coagulation loaded at present 5"), None);
     }
 
     use super::*;

@@ -20,7 +20,7 @@ fn the_world_source_follows_where_the_game_is() {
 
     let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
     assert_eq!((v["asked"].as_str(), v["source"].as_str()), (Some("game"), Some("draft")));
-    assert!(v["why"].as_str().unwrap().contains("No game"), "{v}");
+    assert!(v["why"].as_str().unwrap().contains("No live view"), "{v}");
     assert!(v["game"].is_null());
 
     game_on(&mut app, "example");
@@ -31,7 +31,7 @@ fn the_world_source_follows_where_the_game_is() {
     game_on(&mut app, "other");
     let v = call(&mut api, &mut app, m::WORLD_GET, json!({}));
     assert_eq!(v["source"], "draft");
-    assert_eq!(v["why"], "Game is on other");
+    assert_eq!(v["why"], "The live view is on other");
     // The game here was not started by this editor, so it is not brought.
     assert_eq!(v["bring"], false);
 

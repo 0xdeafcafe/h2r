@@ -354,9 +354,10 @@ impl PlayUi {
                 .is_some_and(|f| self.play.world_cut.shows(f.present))
     }
 
-    /// What the canvas says while a game for this level is on its way in
-    /// and Studio's own frame stands in for it: `Loading <level>`, or
-    /// `None` when no game is coming or the game's picture is shown.
+    /// What the canvas says while the live view of this level is on its
+    /// way in and Studio's own frame stands in for it: the one quiet line
+    /// `Preparing the live view of <level>…` (`play::preparing`), or
+    /// `None` when none is coming, it failed, or its picture is shown.
     pub(super) fn world_loading(&self, app: &App) -> Option<String> {
         if !self.level_game
             || app.areas.mode == crate::app::bsp_areas::AreaMode::Geometry
@@ -369,9 +370,7 @@ impl PlayUi {
         let view = self.play.displayed_link(app);
         let starting = view.own.as_ref().is_some_and(|own| own.level == map);
         let here = view.paired && matches!(app.game_at(), crate::app::world::GameAt::Here);
-        // The game's own progress through the load, once its status says.
-        let progress = self.play.game_load().map(|l| format!(" ({})", l.describe())).unwrap_or_default();
-        (starting || here).then(|| format!("Loading {map}\u{2026}{progress}"))
+        (starting || here).then(|| play::preparing(map))
     }
 
     pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App, world_size: [f32; 2]) {
@@ -384,7 +383,9 @@ impl PlayUi {
                 app.pairing.input.request_release();
             }
         }
-        let Some(map) = app.session.map_name().map(str::to_owned) else { return };
+        if app.session.map_name().is_none() {
+            return;
+        }
         let revision = app.session.world_rev();
         if self.preview_kind.is_none_or(|(seen, _)| seen != revision) {
             let kind = app.session.source().and_then(|source| source.open().ok())
@@ -404,12 +405,9 @@ impl PlayUi {
         let held = app.pairing.held && on_scenario && view.paired;
         let running = !held && on_scenario && view.can_stop
             && view.own.as_ref().is_some_and(|own| own.running);
-        let returned_to_menu = view.own.as_ref().is_some_and(|own| own.running && own.level == map)
-            && !on_scenario
-            && self.play.status.as_ref().is_some_and(|status| status.at.phase == agent_proto::Phase::Menu);
-        let failure = app.pairing.start_failure.clone().or_else(|| {
-            returned_to_menu.then(|| "The test returned to the main menu before opening this scenario.".into())
-        });
+        // A start that failed, in the editor's words (`Play::follow_open_map`
+        // names a level that never opened); never retried on its own.
+        let failure = app.pairing.start_failure.clone();
         let campaign = self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign);
         let walkthrough = campaign && self.campaign_walkthrough;
         if running {
@@ -421,10 +419,14 @@ impl PlayUi {
                 ui.same_line();
                 super::controls::readout(ui, "Campaign walkthrough", None);
             }
+        } else if let Some(why) = &failure {
+            super::controls::readout(ui, why, None);
+            super::controls::same_line_if_fits(ui, "Start again");
+            if super::controls::primary_action_off(ui, "Start again", "live-view-start-again", None) {
+                app.world_live_restart();
+            }
         } else {
-            let label = if failure.is_some() {
-                "Retry test"
-            } else if walkthrough {
+            let label = if walkthrough {
                 "Start walkthrough"
             } else {
                 match self.preview_kind.map(|(_, kind)| kind) {
@@ -433,7 +435,7 @@ impl PlayUi {
                     _ => "Run scenario",
                 }
             };
-            let off = (!view.can_play && !held).then_some("Wait for the current launch or playtest to finish");
+            let off = (!view.can_play && !held).then_some("Wait until the live view is ready");
             if super::controls::primary_action_off(ui, label, "run-scenario", off) {
                 self.start_scenario_test(app, walkthrough, held);
             }
@@ -455,13 +457,6 @@ impl PlayUi {
                 let _ = app.game_window.request(Placement::Docked);
             }
             ui.set_item_tooltip("The game is in its own window: bring it back into this view");
-        }
-        if let Some(why) = &failure {
-            super::controls::same_line_if_fits(ui, "Launch failed");
-            if let Some(_details) = super::controls::menu(ui, "Launch failed", "scenario-run-error", "View launch details") {
-                ui.text(format!("Couldn't start {map}"));
-                ui.text_wrapped(why);
-            }
         }
     }
 

@@ -324,6 +324,16 @@ pub struct Play {
     own_announced: bool,
     /// The launched game boots in Forge (`h2 play --forge`).
     own_forge: bool,
+    /// The launched engine has been in its level since it started: its
+    /// later main menu is a round that ended, which the live view follows
+    /// (`follow_open_map`); before that, a start that failed.
+    own_reached: bool,
+    /// The launched engine boots through a System Link lobby on the main
+    /// menu (`--bots`): its menu before the level is no failure.
+    own_lobby: bool,
+    /// `start_failure` is this launch's "never reached its level", cleared
+    /// if the level comes up after all.
+    menu_failure: bool,
     /// Keeps the built package override available while its child runs.
     package_preview: Option<launch::PackageMap>,
     script_preview: Option<ScriptPreview>,
@@ -411,6 +421,9 @@ impl Play {
             camera_refused: None,
             own_game: None,
             own_announced: false,
+            own_reached: false,
+            own_lobby: false,
+            menu_failure: false,
             own_forge: false,
             package_preview: None,
             script_preview: None,
@@ -500,8 +513,8 @@ impl Play {
         // so, in step with the status line, until the link is paired.
         // That is the child process and its level, whatever the load does to
         // `waiting` (a world-rev bump while the level loads cancels a reload).
-        let starting = (self.child.is_some() && !paired && !self.own_announced)
-            .then(|| self.own_game.as_ref().map(|(level, _)| format!("Starting {level}…")))
+        let starting = (self.child.is_some() && !paired)
+            .then(|| self.own_game.as_ref().map(|(level, _)| preparing(level)))
             .flatten();
         let (state, tone, text, why) = match &self.conn {
             Conn::Off if starting.is_some() => (
@@ -526,7 +539,7 @@ impl Play {
                     n.short,
                     Some(n.text),
                 ),
-                None => (State::NoGame, Tone::Idle, "No game".into(), None),
+                None => (State::NoGame, Tone::Idle, "No live view".into(), None),
             },
             Conn::Connecting => (
                 State::Connecting,
@@ -543,7 +556,7 @@ impl Play {
             Conn::Lost(why) => (
                 State::Lost { why: why.clone() },
                 Tone::Error,
-                "Game lost".into(),
+                "Live view lost".into(),
                 Some(why.clone()),
             ),
             Conn::Connected => {
@@ -558,8 +571,8 @@ impl Play {
                             open: open.into(),
                         },
                         Tone::Warn,
-                        format!("Game on {game}"),
-                        Some(format!("Edits stay here while the editor has {open} open.")),
+                        format!("Live view of {game}"),
+                        Some(format!("Edits stay here while {open} is open.")),
                     )
                 } else if !self.live_edits && self.edit_refusal(app).is_none() {
                     let phase = at.map(|a| a.phase);
@@ -969,6 +982,9 @@ impl Play {
                 self.child_endpoint = Some(endpoint.clone());
                 self.launched_h2 = crate::update::Watch::new(l.h2.clone());
                 self.own_game = Some((l.level.clone(), l.editor));
+                self.own_reached = false;
+                self.own_lobby = l.bots.is_some();
+                self.menu_failure = false;
                 app.pairing.held = l.hold;
                 app.pairing.walkthrough = l.walkthrough;
                 self.own_forge = l.forge;
@@ -1000,12 +1016,50 @@ impl Play {
                 self.pending_spawn = spawn;
                 self.waiting = Waiting::Launch;
                 self.own_announced = false;
-                // The command line goes to the Log alone; the status line says what started.
+                // The command line and the engine's log go to the Log alone;
+                // the World says "Preparing the live view of <level>…"
+                // (docs/apps/studio/design-standards.md, "Editor words").
                 app.log_debug(format!("{line} (log: {})", log.display()));
-                app.info(format!("Starting Halo 2 on {}…", l.level));
                 Ok(())
             }
             Err(e) => Err(format!("starting {}: {e}", l.h2.display())),
+        }
+    }
+
+    /// The live view follows the open map. Studio's own engine on its main
+    /// menu after it had been in its level (a round that ended) starts
+    /// again on the open map, held, once: the start that follows must
+    /// reach the level before another follow. On the main menu before it
+    /// ever reached the level, the start failed: the World says so with
+    /// the engine's own reason from its log and offers **Start again**;
+    /// nothing starts on its own (docs/apps/studio/game-view.md, "Follow
+    /// the open map").
+    fn follow_open_map(&mut self, app: &mut App) {
+        let Some(level) = self.own_game.as_ref().map(|(level, _)| level.clone()) else { return };
+        if self.child.is_none() || !self.is_paired() || self.endpoint() != self.child_endpoint.as_ref() {
+            return;
+        }
+        let Some(at) = self.status.as_ref().map(|s| &s.at) else { return };
+        if world_cut::in_level(at) {
+            self.own_reached = true;
+            if std::mem::take(&mut self.menu_failure) {
+                app.pairing.start_failure = None;
+            }
+            return;
+        }
+        if at.phase != agent_proto::Phase::Menu || self.game_load().is_some() {
+            return;
+        }
+        if std::mem::take(&mut self.own_reached) {
+            app.log_debug(format!("the live view's engine left {level} for its main menu: starting it again"));
+            app.world_live_restart();
+        } else if !self.own_lobby && app.pairing.start_failure.is_none() {
+            let reason = self.log_path.as_deref().and_then(launch::menu_reason);
+            app.pairing.start_failure = Some(match reason {
+                Some(why) => format!("{level} did not open in the live view: {why}"),
+                None => format!("{level} did not open in the live view."),
+            });
+            self.menu_failure = true;
         }
     }
 
@@ -1014,7 +1068,7 @@ impl Play {
         if let Some(mut c) = self.child.take() {
             if matches!(c.try_wait(), Ok(None)) {
                 let _ = c.kill();
-                app.info("stopped the game");
+                app.log_debug("stopped the live view's engine");
             }
             let _ = c.wait();
             self.child_gone(app);
@@ -1034,7 +1088,7 @@ impl Play {
             });
         if found {
             self.own_announced = true;
-            app.info(format!("Halo 2 running on {level}"));
+            app.log_debug(format!("the live view's engine is up on {level}"));
         }
     }
 
@@ -1044,6 +1098,8 @@ impl Play {
         app.update.set_game_stale(false);
         self.own_game = None;
         self.own_announced = false;
+        self.own_reached = false;
+        self.own_lobby = false;
         self.own_forge = false;
         self.package_preview = None;
         app.forge_variants.live = Default::default();
@@ -1102,18 +1158,20 @@ impl Play {
         if let Some(c) = &mut self.child
             && let Ok(Some(code)) = c.try_wait()
         {
-            app.info(format!(
-                "the game exited ({code}){}",
+            app.log_debug(format!(
+                "the live view's engine exited ({code}){}",
                 self.log_path
                     .as_ref()
                     .map(|p| format!("; its log: {}", p.display()))
                     .unwrap_or_default()
             ));
-            // Gone before the link came up: the World says so.
-            if !self.is_paired() && self.own_game.is_some() {
+            // Gone before the link came up: the World says so, in the
+            // editor's words; the log path stays in the Log.
+            if !self.is_paired()
+                && let Some((level, _)) = &self.own_game
+            {
                 app.pairing.start_failure = Some(format!(
-                    "the game exited ({code}) before it showed a picture{}",
-                    self.log_path.as_ref().map(|p| format!("; its log: {}", p.display())).unwrap_or_default()
+                    "The live view closed before it showed {level} ({code})."
                 ));
             }
             self.child = None;
@@ -1125,6 +1183,7 @@ impl Play {
         for e in events {
             self.on_event(app, e);
         }
+        self.follow_open_map(app);
         if let Some(stream) = app.pairing.mirror.clone() {
             let previous_epoch = app.pairing.shown.as_ref().map(|sample| sample.epoch);
             app.pairing.display.refresh(
@@ -1257,7 +1316,7 @@ impl Play {
                     match started {
                         Ok(()) => app.pairing.start_failure = None,
                         Err(why) => {
-                            app.error(format!("Game: {why}"));
+                            app.error(format!("Live view: {why}"));
                             app.pairing.start_failure = Some(why);
                         }
                     }
@@ -1487,8 +1546,8 @@ impl Play {
                 if !reconnecting {
                     self.conn = Conn::Connected;
                     self.announce_own_game(app);
-                    app.info(format!(
-                        "paired with the game at {}",
+                    app.log_debug(format!(
+                        "linked to the engine at {}",
                         self.endpoint().map(ToString::to_string).unwrap_or_default()
                     ));
                 }
@@ -1496,7 +1555,7 @@ impl Play {
             }
             Event::Lost(why) => {
                 if self.is_paired() {
-                    self.feedback.toast(format!("Game link dropped: {why}"), true, Instant::now());
+                    self.feedback.toast(format!("The live view stopped answering: {why}"), true, Instant::now());
                 }
                 self.objects.transport_lost();
                 if matches!(self.waiting, Waiting::Spawn(_)) {
@@ -1539,7 +1598,7 @@ impl Play {
                 if let Conn::Reconnecting { why: last, .. } = &mut self.conn {
                     *last = why;
                 } else if self.reconnectable() {
-                    app.info(format!("Game link interrupted: {why}"));
+                    app.info(format!("The live view stopped answering: {why}"));
                     self.conn = Conn::Reconnecting {
                         backoff: auto::Backoff::new(Instant::now()),
                         why,
@@ -1583,8 +1642,8 @@ impl Play {
         }
         self.revalidate_object_dispatch(app);
         if reconnecting && self.is_paired() {
-            self.feedback.toast("Game link restored".into(), false, Instant::now());
-            app.info("Game link restored");
+            self.feedback.toast("The live view is back".into(), false, Instant::now());
+            app.info("The live view is back");
         }
     }
 
@@ -2030,6 +2089,13 @@ impl Play {
             self.controller = true;
         }
     }
+}
+
+/// The one quiet line while Studio's engine prepares the live view of
+/// `level`: the World's pill, the bar's link and the Game panel say the
+/// same (docs/apps/studio/design-standards.md, "Editor words").
+pub fn preparing(level: &str) -> String {
+    format!("Preparing the live view of {level}\u{2026}")
 }
 
 /// The console line for the game's `maps.rescan` answer: its Custom Maps

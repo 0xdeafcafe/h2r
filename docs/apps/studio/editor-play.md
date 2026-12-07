@@ -41,7 +41,9 @@ H2_AGENT=<cache>/h2recomp/editor-<pid>-<n>.sock H2_MAP_DIR=$TMPDIR/h2-editor-pla
 ```
 
 - `h2` is the path in Game > Advanced, else `$H2_BIN`, else the `h2` beside the
-  editor's executable (a checkout's `target/<profile>/h2`), else
+  editor's executable (a checkout's `target/<profile>/h2`), first beside the
+  file a symlinked editor points to (`~/.cargo/bin/h2-editor` into
+  `target/release`) and then beside the link itself, else
   `~/.cargo/bin/h2`, else `h2` on the `PATH`, else the lab host's copy
   (`launch::find_h2`). The editor never builds it.
 - The disc is the open image or the extracted disc containing the open

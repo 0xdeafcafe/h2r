@@ -164,6 +164,25 @@ touches both. The collision view (visual alone, collision over it,
 collision alone) is an icon switch beside the badge
 ([bsp-editing.md](bsp-editing.md#visual-or-collision)).
 
+## Editor words
+
+Studio is a map editor. The engine it runs for the World is **the live
+view**, never a game, a test or a launch it was not asked for. Code:
+`play::preparing`, `Play::link_view`, `PlayUi::preview_header`,
+`PlayUi::world_loading`, `App::panel_state` (`Panel::Game`).
+
+| Moment | What Studio shows |
+|---|---|
+| The live view starting | One quiet line, the same in the World's pill, the bar's link and the Game panel: `Preparing the live view of <level>…`. No load stage, percentage or engine map name (`mainmenu`) |
+| It failed | A dim line that says what failed in the editor's words (`<level> did not open in the live view: …`, `The live view closed before it showed <level> (…)`) and one primary **Start again**. Nothing starts again on its own |
+| Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
+| The live view on another level | `Live view of <map>` |
+| Off | `No live view` |
+| Engine detail | Socket paths, the command line, the engine's log path, its exit code and "linked to the engine at …" go to the Log (`App::log_debug`), not the status line, a pill or a chip |
+
+The verbs the owner chose keep their names: **Run mission**, **Start
+round**, **End test** and **Stop preview** are the owner's own starts.
+
 ## Geometry
 
 | Element | Logical points |

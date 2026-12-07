@@ -2149,7 +2149,7 @@ fn pair_status_carries_link_view() {
     assert_eq!(status["state"], "off");
     assert_eq!(
         status["link"],
-        json!({"state":"no_game", "text":"No game", "why":null, "issues":[]})
+        json!({"state":"no_game", "text":"No live view", "why":null, "issues":[]})
     );
     let game = fake::Game::start("api-link", "example", SessionKind::Local);
     fake::pair_for_view(&mut play, &mut app, &game);

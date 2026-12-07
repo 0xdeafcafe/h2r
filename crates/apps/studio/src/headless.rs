@@ -717,7 +717,7 @@ mod tests {
                 h.scene
                     .items
                     .iter()
-                    .any(|i| { i.window == "##studio-bar" && i.label.starts_with("No game") }),
+                    .any(|i| { i.window == "##studio-bar" && i.label.starts_with("No live view") }),
                 "game link missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.

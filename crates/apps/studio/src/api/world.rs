@@ -23,7 +23,7 @@ use agent_proto::RpcError;
 
 const GET: MethodDef = def(
     m::WORLD_GET,
-    "The World's source (docs/apps/studio/frame.md, \"One World\"): `asked` is what was chosen (`game` or `draft`), `source` what is drawn. The Game shows only while a game is on the level Here; with none, or on another level, the Draft shows and `why` says (`Game is on ascension`). `bring` is true when the game is Studio's own and on another level (Bring the game here)",
+    "The World's source (docs/apps/studio/frame.md, \"One World\"): `asked` is what was chosen (`game` or `draft`), `source` what is drawn. The Game shows only while a game is on the level Here; with none, or on another level, the Draft shows and `why` says (`The live view is on ascension`). `bring` is true when the game is Studio's own and on another level (Bring the game here)",
     "{}",
     r#"{"asked":"game|draft","source":"game|draft","why":"string|null","bring":"boolean","here":"string|null","game":"{map,on_here}|null"}"#,
     "null",
