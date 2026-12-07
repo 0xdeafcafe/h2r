@@ -457,11 +457,11 @@ fn the_frame_screens_render_with_one_shape() {
     shot(&mut h, &mut app, &dir, "7-packages");
     assert!(rect(&h, "bench-packages").is_some());
 
-    // Game types are global: the bar's menu opens their workspace over
-    // whatever level is open (the menu also shows the floating surfaces'
-    // padding, border and shadow), and no level tab edits them.
+    // Game types are global: the bar's Content menu opens their workspace
+    // over whatever level is open (the menu also shows the floating
+    // surfaces' padding, border and shadow), and no level tab edits them.
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    h.step(&mut app, &click("##studio-bar>###bar-game-types")).unwrap();
+    h.step(&mut app, &click("##studio-bar>###bar-content")).unwrap();
     shot(&mut h, &mut app, &dir, "7a-game-types-menu");
     h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
     assert!(crate::app::level_tab::LevelTab::parse("Game types").is_none());
@@ -615,8 +615,8 @@ fn the_selected_flag_shows_the_gizmo_and_a_clear_label() {
     drop(turn);
 }
 
-/// The level menu on the bar opens the grouped picker, keyed by game
-/// and map name (both games have `beavercreek`). The bar's Writes to menu
+/// The Maps row of the bar's Content menu opens the grouped picker, keyed by
+/// game and map name (both games have `beavercreek`). The bar's Package menu
 /// can still be opened between picker visits. Screenshots go in [`out_dir`].
 #[test]
 fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
@@ -655,19 +655,13 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
             ("ui", "", None),
         ],
     );
-    // The scenario is in front, with the level's name on the bar's level menu.
+    // The scenario is in front; the bar has no level menu of its own.
     shot(&mut h, &mut app, &dir, "9-levels-opened");
     assert_eq!(app.frame.chain.cursor, Some(0));
-    let level = app.loaded_map().unwrap();
-    let names: Vec<_> = h.controls.iter()
-        .filter(|d| crate::ui::controls::visible(&d.label) == level)
-        .collect();
-    assert_eq!(names.len(), 1, "level name in {names:?}");
-    assert_eq!(names[0].window, "##studio-bar");
-    assert!(names[0].label.ends_with("###chain-here-menu"));
+    assert!(h.controls.iter().all(|d| !d.label.ends_with("###chain-here-menu")));
     assert!(h.controls.iter().any(|d| d.window == "##level-tabs" && d.shown == "Outliner"));
 
-    let opener = "##studio-bar>###chain-here-menu";
+    let opener = "##studio-bar>###bar-content";
     assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Map home is on the strip");
     let (button, _) = h.scene.find(opener).unwrap();
 
@@ -678,6 +672,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         rows.iter().map(|i| i.label.rsplit("###here-").next().unwrap().to_owned()).collect()
     };
     h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("###bar-maps".into(), Button::Left)).unwrap();
     shot(&mut h, &mut app, &dir, "10-levels-picker");
     let want = [
         "h2-01a_tutorial", "h2-03b_newmombasa", // Halo 2 campaign, in play order
@@ -705,17 +700,17 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     let found = crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
     assert!(found.is_empty(), "{found:#?}");
 
-    // Writes to: every row shows, none over another.
+    // Package: every row shows, none over another.
     // The first click outside the picker only closes it.
     for _ in 0..2 {
-        if h.scene.items.iter().any(|i| i.label.contains("Package stack")) {
+        if h.scene.items.iter().any(|i| i.label.contains("Enabled packages")) {
             break;
         }
         h.step(&mut app, &Step::Click("###bar-writes".into(), Button::Left)).unwrap();
     }
     h.step(&mut app, &Step::Wait(5)).unwrap();
     shot(&mut h, &mut app, &dir, "11-writes-to-menu");
-    let menu_window = h.scene.items.iter().find(|i| i.label.contains("Package stack")).expect("the Package stack row").window.clone();
+    let menu_window = h.scene.items.iter().find(|i| i.label.contains("Enabled packages")).expect("the Enabled packages row").window.clone();
     let menu = h.scene.windows.iter().find(|w| w.name == menu_window).expect("the menu").clone();
     let rows: Vec<_> = h
         .scene
@@ -723,7 +718,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         .iter()
         .filter(|i| i.window == menu.name && !i.label.is_empty() && !i.label.starts_with("##Popup"))
         .collect();
-    let stack = rows.iter().find(|i| i.label.contains("Package stack")).expect("the Package stack row");
+    let stack = rows.iter().find(|i| i.label.contains("Enabled packages")).expect("the Enabled packages row");
     // A selectable's box reaches half the item spacing (3) past its row.
     assert!(stack.rect[2] <= menu.rect[2] + 0.5 && stack.rect[3] <= menu.rect[3] + 3.5, "{:?} in {:?}", stack.rect, menu.rect);
     for (n, a) in rows.iter().enumerate() {
@@ -733,12 +728,14 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         }
     }
 
-    // A click outside closes Writes to before the level menu can reopen.
+    // A click outside closes Package before the Maps picker can reopen.
     for _ in 0..3 {
         if !row_ids(&h).is_empty() {
             break;
         }
         h.step(&mut app, &Step::Click(opener.into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Wait(2)).unwrap();
+        let _ = h.step(&mut app, &Step::Click("###bar-maps".into(), Button::Left));
         h.step(&mut app, &Step::Wait(2)).unwrap();
     }
     assert_eq!(row_ids(&h), want, "the bar opens the same picker again");

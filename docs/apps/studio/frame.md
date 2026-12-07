@@ -18,8 +18,8 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Search** (the search icon with its ⌘K key cap; opens Go to anything), **Workspace**, **Content**, **Game types**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
-| Documents | the two homes, then open editors | one strip: the **Map** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The level menu is on the bar |
+| Global bar | global | **Search** (the search icon with its ⌘K key cap; opens Go to anything), **Workspace**, **Content**, **Engine**, **Package** (named for the write target), reload status, and at the right the active game and its session menu. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Documents | the two homes, then open editors | one strip: the **Map** \| **Tags** switch between the two homes at its left ([studio-redesign.md](studio-redesign.md#two-homes)), a divider, then the tag and tool tabs. The home shown and the document in front are raised with an accent rule. The Maps picker is in the bar's Content menu |
 | Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
 | Here | the Map home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag of the open level stands beside the [Map tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
@@ -29,7 +29,7 @@ The words, one each across the window and the guide:
 
 ```text
  +-------------------------------------+-------------------------------------+
- | ⌕ ⌘K   ascension ▾  Workspace ▾  Content ▾  Game types ▾  Engine ▾  Game ▾ |
+ | ⌕ ⌘K  Workspace ▾  Content ▾  Engine ▾  Unsaved content package ▾   • game ▾ |
  | Map  Tags  |  warthog This map   battle_rifle All maps                     |
  +-------------------------------------+-------------------------------------+
  | World      More ▾  Camera ▾  View ▾ | Outliner                      › | ▣ |
@@ -132,8 +132,8 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | World text | overlay text stays inside the picture and clears adjacent labels. Scale guides stack their labels with leader lines |
 | Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
-| Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the level menu is on the bar, after **Search** |
-| Global bar | **Search** (⌘K), **Workspace**, **Content**, **Engine**, and controls for where edits go. The session menu holds the Engine bench, game controls, aim selection and sending edits |
+| Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the Maps picker is in the bar's **Content** menu |
+| Global bar | left to right: **Search** (⌘K); **Workspace ▾** (**Home**, then below a rule the layout items); **Content ▾** (**Maps**, **Game types**, **Game variants**, **Playlists**, **Strings**, **Games**, then below a rule **Tags**, **Map tags**, **Fonts**); **Engine ▾** (**VR**, **UI**, **HUD**, **Rendering**, **Simulations**, **Benchmarking**); **Package ▾**, named for where edits go; and at the right the active game ▾. The game's menu holds **End** and **Pause** or **Resume** at the top, then below a rule the Engine bench, patches, step and aim selection |
 | Chain row | shares the global bar's row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the **Map** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Map** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. Tag actions (**New from this**, **Bring into**) sit at the right of the name row and open popovers. A tag's name row leads with Back and Forward and the link Back returns to, then the name with its type chip; at its right **Back to <map>** (or **Open <map>** for a browsed one) returns to the level. Its path and size are the sheet's path row, and where edits go is the sheet's edit line |
@@ -153,9 +153,8 @@ item's ID (`Headless::id_conflicts`, `controls::check_id_conflicts`). Players
 run with `io.ConfigDebugHighlightIdConflicts` off, so the gate is the check.
 A map's ID is its game and name (`here-h1-beavercreek`), as two games share names.
 
-The level menu (`chain_row::level_picker`, drawn by `ui/bar.rs` after
-**Go to…**) is named for the open level, or **Open level** with none. It
-opens the level picker (`ui/chain_row.rs`):
+**Content → Maps** (`chain_row::maps_popup`, opened by `ui/bar.rs` under the
+Content button) opens the level picker (`ui/chain_row.rs`):
 
 ```text
 +-----------------------------------------------------------------------+
@@ -638,7 +637,7 @@ The global bar (`ui/package_bar.rs`) carries the package part of the frame:
 
 | Control | Does |
 |---|---|
-| **Writes to `<package>` ▾** | names the package every edit is written to. With none chosen it is the local package `scratch`, made on the first write; nothing asks first. The menu lists the local packages, `scratch (default)`, **New package…** and **Package stack: n of m on** (the menu is as wide as its longest row), which opens the Packages bench (`[K]`) |
+| **Package ▾**, labelled with the package every edit is written to (**Unsaved content package** while none is chosen: the local package `scratch`, made on the first write; nothing asks first) | the menu lists **Scratch**, the other local packages, **New package…** and **Enabled packages…** (with how many are on), which opens the Packages bench (`[K]`) |
 | Packages bench | the stack in load order: a box per package (`core` and `ui` are always on), Up and Down, Export, how many of its patches are on, and which fields it overrides or is overridden in (the later package wins). **Import…** reads a `.h2pkg` |
 | N changes wait on a reload | a package or patch turned on or off, or a patch whose op is `reload`, is not in the running game until its map is read again. **Reload map** reads it again and clears the count; it is off with no paired game |
 | Import dialog | the archive's preflight, before anything is written: patches that apply, are skipped by their guard or lack their tag over this tree's maps, what it requires that is missing, and whether it replaces a package. **Import** writes it off in the set; it runs once ticked |

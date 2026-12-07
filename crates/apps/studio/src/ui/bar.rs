@@ -1,6 +1,6 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
-//! holding the global controls (search, where edits go), the chain
-//! breadcrumbs and the game session at the right edge.
+//! holding the global controls (search, Workspace, Content, Engine and
+//! Package), the chain breadcrumbs and the active game at the right edge.
 //! Open document tabs sit in the strip below this bar.
 //! Every control is one of `controls`' kinds
 //! (docs/apps/studio/frame.md, "Controls").
@@ -32,7 +32,7 @@ pub(super) const fn height() -> f32 {
 /// game menu before the menu is hidden.
 const CHAIN_MIN: f32 = 220.0;
 
-/// What the level menu draws its cards with: its search and group, the
+/// What the Maps picker draws its cards with: its search and group, the
 /// levels' pictures and the GPU they load on.
 pub(super) struct LevelMenu<'a, 'g> {
     pub picker: &'a mut super::chain_row::LevelPicker,
@@ -94,10 +94,8 @@ pub(super) fn draw(
             };
             let spacing = ui.clone_style().item_spacing()[0];
             let nav_width = theme::search_button_width(ui) + spacing
-                + controls::menu_width(ui, &super::chain_row::level_label_fit(ui, app))
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
-                + controls::menu_width(ui, GAME_TYPES)
                 + controls::menu_width(ui, "Engine")
                 + super::package_bar::width(ui, app);
             // "Update ready", "Game out of date", "Restart needed": at the
@@ -112,16 +110,14 @@ pub(super) fn draw(
                 command = Some(Command::Find);
             }
             ui.same_line();
-            // The level menu: change level, or stand in Content.
-            super::chain_row::level_picker(ui, app, level.picker, level.pictures, level.gpu);
-            ui.same_line();
             workspace_menu(ui, app);
             ui.same_line();
+            // The Maps row opens its picker under the Content button.
+            let content_at = [ui.cursor_screen_pos()[0], pos[1] + bar_height + 2.0];
             content_menu(ui, app, actions);
+            super::chain_row::maps_popup(ui, app, level.picker, level.pictures, level.gpu, content_at);
             ui.same_line();
-            game_types_menu(ui, app, actions);
-            ui.same_line();
-            engine_menu(ui, actions);
+            engine_menu(ui, app, actions);
             super::package_bar::draw(ui, app, play, &view, dialogs, actions);
             let crumbs = if app.frame.home {
                 Vec::new()
@@ -175,12 +171,6 @@ pub(super) fn draw(
     command
 }
 
-/// The menu of the game type workspace. A game type (a variant, its
-/// rules script, a playlist of them) works on any map, so its editors
-/// open on their own, whatever level is open; a level only picks which
-/// one its game starts in (the viewport's Controls > start mode).
-pub(super) const GAME_TYPES: &str = "Game types";
-
 /// One of the bar's workspace commands (`menu_bar::BAR_ITEMS`) as a rich row,
 /// keyed by its id.
 fn bar_row(id: &'static str) -> MenuItem<&'static str> {
@@ -188,50 +178,35 @@ fn bar_row(id: &'static str) -> MenuItem<&'static str> {
     MenuItem::new(id, format!("bar-{id}"), item.icon, item.title, item.explain)
 }
 
+/// What the Content menu holds: the maps, the game types (a variant, its
+/// rules script, a playlist of them) which work on any map so their editors
+/// open on their own, the strings and the games installed, then the tag
+/// views and the fonts below a rule.
 fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let picked = controls::rich_menu(ui, "Content", "bar-content", "Tags, text and fonts: content for every map", || {
+    use crate::app::Surface;
+    let picked = controls::rich_menu(ui, "Content", "bar-content", "Maps, game types, strings, games and tags: content for every map", || {
         let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
+        let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
         vec![
-            MenuRow::group("Tags"),
+            bar_row("maps").current(app.session.is_open() && !app.frame.home && !app.frame.repository).row(),
+            bar_row("rules-script").row(),
+            bar_row("variants").current(shown(Surface::Variants)).row(),
+            bar_row("playlists").current(shown(Surface::Playlists)).row(),
+            bar_row("text").row(),
+            bar_row("games").current(app.frame.home).row(),
+            MenuRow::Rule,
             bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
             bar_row("map-tags").off(no_level).row(),
-            MenuRow::group("Words and type"),
-            bar_row("text").row(),
             bar_row("fonts").row(),
         ]
     });
     match picked {
+        Some("maps") => ui.open_popup(super::chain_row::MAPS_POPUP),
+        Some("games") => app.frame.home = true,
         Some("tags") => super::frame::show_repository(app),
         Some("map-tags") => super::frame::show_map_tags(app, false),
         Some("text") => actions.push(Action::OpenText),
         Some("fonts") => actions.push(Action::OpenFonts),
-        _ => {}
-    }
-}
-
-fn engine_menu(ui: &Ui, actions: &mut Vec<Action>) {
-    let picked = controls::rich_menu(ui, "Engine", "bar-engine", "VR, UI screens and the HUD: the game's own parts", || {
-        vec![bar_row("engine-vr").row(), bar_row("engine-ui").row(), bar_row("engine-hud").row()]
-    });
-    match picked {
-        Some("engine-vr") => actions.push(Action::OpenEngineVr),
-        Some("engine-ui") => actions.push(Action::SetTool(crate::app::ToolKind::UiScreens)),
-        Some("engine-hud") => actions.push(Action::SetTool(crate::app::ToolKind::Hud)),
-        _ => {}
-    }
-}
-
-fn game_types_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    use crate::app::Surface;
-    let picked = controls::rich_menu(ui, GAME_TYPES, "bar-game-types", "Game variants, rules scripts and playlists, for any map", || {
-        let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
-        vec![
-            bar_row("variants").current(shown(Surface::Variants)).row(),
-            bar_row("rules-script").row(),
-            bar_row("playlists").current(shown(Surface::Playlists)).row(),
-        ]
-    });
-    match picked {
         Some("variants") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Variants)),
         Some("rules-script") => {
             // The script's tab is registered before the editor opens a
@@ -243,6 +218,34 @@ fn game_types_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
         }
         Some("playlists") => open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Playlists)),
+        _ => {}
+    }
+}
+
+/// What the Engine menu holds: the game's own parts and the views of the
+/// running game.
+fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    let picked = controls::rich_menu(ui, "Engine", "bar-engine", "VR, UI, HUD, rendering, simulations and benchmarking: the game's own parts", || {
+        let no_level = (!app.session.is_open()).then_some("Open a level first: it is tested in one");
+        vec![
+            bar_row("engine-vr").row(),
+            bar_row("engine-ui").row(),
+            bar_row("engine-hud").row(),
+            bar_row("engine-rendering").row(),
+            bar_row("engine-simulations").off(no_level).row(),
+            bar_row("engine-benchmarking").row(),
+        ]
+    });
+    let game = |rest: &str| crate::app::graph::Address::Other { kind: "game".into(), rest: rest.into() };
+    match picked {
+        Some("engine-vr") => actions.push(Action::OpenEngineVr),
+        Some("engine-ui") => actions.push(Action::SetTool(crate::app::ToolKind::UiScreens)),
+        Some("engine-hud") => actions.push(Action::SetTool(crate::app::ToolKind::Hud)),
+        Some("engine-rendering") => super::frame::hop_lens(app, game("session"), "passes"),
+        Some("engine-simulations") => {
+            app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
+        }
+        Some("engine-benchmarking") => super::frame::hop(app, game("session")),
         _ => {}
     }
 }

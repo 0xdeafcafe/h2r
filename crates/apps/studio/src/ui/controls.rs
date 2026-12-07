@@ -521,6 +521,22 @@ fn anchor_below(ui: &Ui) {
     }
 }
 
+/// Put the next popup at `at` (screen), its x kept inside the window as
+/// [`anchor_below`] does: for a popup a menu's row opens, which has no
+/// button of its own to sit under.
+pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
+    let wide = NEXT_POPUP_W.with(|w| w.take()).max(420.0);
+    let room = ui.io().display_size()[0] - wide;
+    // SAFETY: sets the next window's position on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: at[0].min(room).max(0.0), y: at[1] },
+            dear_imgui_rs::sys::ImGuiCond_Always as i32,
+            dear_imgui_rs::sys::ImVec2_c { x: 0.0, y: 0.0 },
+        );
+    }
+}
+
 /// Bound the size of the next popup (the one a [`menu`] opens next): at
 /// least `min` and at most `max` wide and tall, scrolling past `max`.
 pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
@@ -1160,12 +1176,12 @@ mod tests {
     fn a_frame_in_the_grammar_has_no_findings() {
         let drawn = [
             d(Kind::Tool, "\u{e151}##bar-studio", "##studio-bar"),
-            d(Kind::Menu, "Writes to scratch \u{25be}###bar-writes", "##studio-bar"),
+            d(Kind::Menu, "Workspace \u{25be}###bar-workspace", "##studio-bar"),
+            d(Kind::Menu, "Content \u{25be}###bar-content", "##studio-bar"),
+            d(Kind::Menu, "Engine \u{25be}###bar-engine", "##studio-bar"),
+            d(Kind::Menu, "Unsaved content package \u{25be}###bar-writes", "##studio-bar"),
+            d(Kind::Menu, "Example level \u{25be}###link-pill", "##studio-bar"),
             d(Kind::Tab, "example###document-Map", "##document-tabs"),
-            Drawn {
-                shown: "Open level \u{25be}".into(),
-                ..d(Kind::Menu, "Open level###chain-here-menu", "##document-tabs")
-            },
             d(Kind::Tab, "Fields###lens-primary", "##bench-head"),
             d(Kind::Tab, "Jobs (0)###drawer-jobs", "##drawer-row"),
             d(Kind::Tab, "Patches###lens-patches", "##bench-head"),
@@ -1180,7 +1196,7 @@ mod tests {
         let drawn = [
             d(Kind::Action, "Find...###find", "##studio-bar"),
             d(Kind::Tab, "Packages \u{25be}###tab", "##studio-bar"),
-            d(Kind::Menu, "Writes to###writes", "##studio-bar"),
+            d(Kind::Menu, "Package###package", "##studio-bar"),
             d(Kind::Picker, "Level###level", "##studio-bar"),
             d(Kind::Tab, "Packages###lens", "##bench-head"),
             d(Kind::Menu, "Packages (10 on) \u{25be}###bar-packages", "##studio-bar"),

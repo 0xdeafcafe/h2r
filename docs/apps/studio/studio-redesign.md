@@ -87,7 +87,7 @@ footer drawer or a second library.
 
 ```text
  +----------------------------------------------------------------------------+
- | Go to…  Workspace ▾  Content ▾  Game types ▾  Engine ▾            Game ▾   |
+ | Go to…  Workspace ▾  Content ▾  Engine ▾  Package ▾              Game ▾   |
  | [▣ ascension  Map] [≡ Tags] | warthog  This map | grunt  All maps | Open ▾ |
  |  ‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾‾  the home shown carries its rule                        |
  +--------------------------------------+-------------------------------------+
@@ -238,10 +238,10 @@ have no right column and no Game):
   **Review** and **Chat** (floating windows, off until shown), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
-- **The bar** (`ui/bar.rs`) is one row: **Go to…**
-  and **Writes to ▾**, then the chain breadcrumbs. At the right end, the
-  game session menu holds Play, Pause and Step. The level menu follows
-  **Go to…**. The document strip below the global bar leads with the
+- **The bar** (`ui/bar.rs`) is one row: **Go to…**,
+  the **Workspace**, **Content**, **Engine** and **Package** menus, then the
+  chain breadcrumbs. At the right end, the active game's menu holds End,
+  Pause, Resume and Step. The document strip below the global bar leads with the
   **Map** | **Tags** switch and switches among open documents.
   [Frame controls](frame.md#controls)
 - **The strip**, one row over a document and the only one

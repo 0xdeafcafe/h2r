@@ -31,7 +31,7 @@ Mockups use invented names, counts and values.
 ### Where it sits in the frame
 
 ```text
-| Go to… | Writes to scratch ▾                 • game ▾   > || Step   Aim Edit |
+| Go to… | Unsaved content package ▾           • game ▾   > || Step   Aim Edit |
 | example ▾ > [G] game > [G] pixel 640,300 @ 9120                              |
 +---------------------------+---+----------------------------------------------+
 | View      Lighting     Controls | | [G] PIXEL 640,300  tick 9120  view 0  live   |
