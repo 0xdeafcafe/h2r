@@ -1602,7 +1602,7 @@ mod tests {
         assert_eq!((k.sky, k.bounces, k.floor, k.view), (2.0, 3, 0.03, 5));
         set_bounces(99.0);
         assert_eq!(knobs().bounces, file::MAX_BOUNCES);
-        set_sky(1.0);
+        set_sky(Knobs::default().sky);
         set_bounces(3.0);
         set_term(0.0);
         assert_eq!(knobs(), Knobs::default());
