@@ -183,6 +183,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::encounters::Encounters));
     // The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     api.register(Box::new(super::fonts::Fonts));
+    // Films & Screenshots: the owner's films and screenshots, and the film
+    // player (docs/apps/studio/films.md).
+    api.register(Box::new(super::films::Films));
     // menu.read and menu.set: the main menu's screens as elements, edited
     // through the UI Screens tool (docs/apps/studio/main-menu.md).
     api.register(Box::new(super::menu::Menu));

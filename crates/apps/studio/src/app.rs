@@ -87,6 +87,9 @@ pub mod scripts;
 pub mod shared_refs;
 pub mod fx;
 pub mod font_edit;
+/// Films and screenshots: the browser, the film player and the screenshot
+/// viewer's document (docs/apps/studio/films.md).
+pub mod films;
 pub mod glyph_set;
 pub mod shader;
 pub mod shader_override;
@@ -478,6 +481,12 @@ pub enum Action {
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
+    /// Content > Films & Screenshots: the browser (docs/apps/studio/films.md).
+    OpenFilms,
+    /// A film in the player, its session started.
+    OpenFilm(PathBuf),
+    /// A screenshot in the viewer.
+    OpenShot(PathBuf),
     PlaceMapTextAt([f32; 3]),
     OpenCinematicDrafts { create: bool },
     /// Show an editor's surface: the View menu's editors and a document
@@ -853,6 +862,8 @@ pub struct App {
     pub cinematic_drafts: cinematic_drafts::Drafts,
     /// The Font editor: Halo 2's packed fonts (docs/apps/studio/fonts.md).
     pub font_edit: font_edit::FontEdit,
+    /// Films & Screenshots (docs/apps/studio/films.md).
+    pub films: films::Films,
     pub map_text: map_text::MapText,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
@@ -1066,6 +1077,7 @@ impl App {
             scripts: ScriptsTool::default(),
             cinematic_drafts: cinematic_drafts::Drafts::default(),
             font_edit: font_edit::FontEdit::default(),
+            films: films::Films::default(),
             map_text: map_text::MapText::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
@@ -1505,7 +1517,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -1860,6 +1872,9 @@ impl App {
                     scope: frame::Scope::Everywhere,
                 });
             }
+            Action::OpenFilms => self.open_films(),
+            Action::OpenFilm(path) => self.open_film(&path),
+            Action::OpenShot(path) => self.open_shot(&path),
             Action::PlaceMapTextAt(at) => self.place_map_text(at),
             Action::OpenEngineVr => {
                 self.frame.peek = None;

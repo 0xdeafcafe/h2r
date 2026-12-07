@@ -703,6 +703,7 @@ Reading and converting Halo 1 data:
 - [game-view.md](apps/studio/game-view.md): design for the game's picture inside Studio: the frame ring and stream (`render.picture`), editor mode, the one game session (launched or connected), input and cameras
 - [Game view cost and latency](apps/studio/notes/game-view.md) records how to measure the Studio frame stream.
 - [Gamma and translucent tokens](apps/studio/notes/2026-12-06-gamma-and-translucent-tokens.md)
+- [films.md](apps/studio/films.md): Films & Screenshots: the browser of the owner's films and screenshots, the film player on the theater player, the screenshot viewer, `films.*`, `film.*`, `screenshots.list`
 - [fonts.md](apps/studio/fonts.md): the Font editor: Halo 2's packed fonts (not tags), the glyph grid, brush, metrics, kerning, the sample as the game lays it out, TTF/OTF import, the italic slant for Halo 1's HUD, Save, `font.*`
 - [pixels.md](apps/studio/pixels.md): the Pixels bench of a bitmap tag: paint layers, strokes into the paired game, import, mips, resize and format, UV wires, Save as a `raw` patch
 - [texture-editor.md](apps/studio/texture-editor.md): a bitmap tag's editor: zoom, pan, pixel grid, channel and mip views, the 3 x 3 tiled preview with its seams, the tools, the selection's move, copy and paste, adjustments with a live preview, the save cost, PNG drop, `bitmap.move`, `bitmap.adjust.preview`, `bitmap.save`

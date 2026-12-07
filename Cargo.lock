@@ -10456,6 +10456,7 @@ dependencies = [
  "dear-imguizmo",
  "dev-texture",
  "editor-core",
+ "film",
  "firefight-kit",
  "font",
  "forge",

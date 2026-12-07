@@ -292,6 +292,9 @@ pub enum Request {
     PlayerMoveRefused(super::feedback::MoveContext, String),
     /// Block-out's Play here: the player to the World camera's ground point.
     PlayHere,
+    /// The film player (`play::film`, docs/apps/studio/films.md): start the
+    /// session on a film, or drive the film it plays.
+    Film(crate::app::films::FilmOp),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

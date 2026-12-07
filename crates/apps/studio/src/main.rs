@@ -28,7 +28,7 @@ mod rules_window;
 static ALLOCATOR: studio::perf::Counting<mem_watch::TaggedAllocator> =
     studio::perf::Counting(mem_watch::TaggedAllocator);
 
-const USAGE: &str = "usage: h2-editor call <call> [args] | h2-editor --serve [--socket PATH] [...]
+const USAGE: &str = "usage: h2-editor call <call> [args] | h2-editor --serve [--socket PATH] [...] | h2-editor <file.h2film | screenshot.png>
        h2-editor [--socket PATH | --no-listen] [--disc <iso> | --map <file.map> | --folder <maps dir>] \
 [--halo1 <iso|maps dir>] [--mappack <iso|folder>] [--data <dir>] [--package <dir>[#H1|#H2]] [--halo1-map <map>] [--overlay on|off] [--tool scenario|tags|scripts|textures|playlists|ui-screens|hud] [--hs-doc <hs_doc.txt>] [--tags-map <map>] [--tag <group>:<path>] [--ui-screen <screen>/<state> [--ui-press up,a,...]] \
 [--hud-map <map>|--hud-package <key>] [--hud <nhdt name>] [--hud-widget <name>] [--pick <map>] [--select <block>:<index>] [--hopper <file.dat>|default] \
@@ -97,6 +97,9 @@ struct Args {
     no_listen: bool,
     /// The level and chain a restart kept (`studio::update`).
     restore: Option<PathBuf>,
+    /// A film or screenshot to open in its player or viewer
+    /// (`h2-editor <file.h2film|file.png>`, docs/apps/studio/films.md).
+    open: Option<PathBuf>,
 }
 
 fn args() -> Result<Args> {
@@ -140,6 +143,7 @@ fn args() -> Result<Args> {
         socket: None,
         no_listen: false,
         restore: None,
+        open: None,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -241,6 +245,13 @@ fn args() -> Result<Args> {
             "-h" | "--help" => {
                 println!("{USAGE}");
                 std::process::exit(0);
+            }
+            _ if !flag.starts_with('-') && a.open.is_none() => {
+                let path = PathBuf::from(&flag);
+                if studio::app::films::opens(&path).is_none() {
+                    bail!("{flag}: h2-editor opens a .h2film or a screenshot PNG\n{USAGE}");
+                }
+                a.open = Some(path);
             }
             _ => bail!("unknown argument {flag}\n{USAGE}"),
         }
@@ -351,6 +362,7 @@ fn main() -> Result<()> {
         || args.tag.is_some()
         || args.tags_map.is_some()
         || args.hopper.is_some()
+        || args.open.is_some()
         || args.tool.is_some();
     let explicit_document = args.source.is_some() || args.halo1.is_some() || names_document;
     let scripted = args.select.is_some()
@@ -470,6 +482,9 @@ fn main() -> Result<()> {
     }
     if let Some(i) = args.playlist {
         app.hopper_selected = i;
+    }
+    if let Some(action) = args.open.as_deref().and_then(studio::app::films::opens) {
+        app.dispatch(action);
     }
     if let Some(sel) = &args.select {
         app.dispatch(Action::Select(Some(parse_selection(sel)?)));
@@ -1360,10 +1375,14 @@ impl ApplicationHandler for Runner {
             // refused with the reason (`app::interact`, `drop.apply`).
             WindowEvent::DroppedFile(path) => {
                 studio::ui::interact::files_hover(false);
+                // A film opens in the player, a screenshot in the viewer
+                // (docs/apps/studio/films.md).
                 // A PNG dropped while the Bitmaps canvas is on show
                 // replaces its image, or the selection
                 // (`Textures::png_drop`, docs/apps/studio/texture-editor.md).
-                if let Some(import) = self.app.textures.png_drop(&path) {
+                if let Some(action) = studio::app::films::opens(&path) {
+                    self.app.dispatch(action);
+                } else if let Some(import) = self.app.textures.png_drop(&path) {
                     self.app.dispatch(Action::Bitmap(import));
                 } else {
                     let package = match self.app.frame.chain.current().map(|l| &l.address) {

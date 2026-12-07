@@ -1054,3 +1054,146 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
     assert_eq!(seen, [(true, false), (true, false)]);
     drop(turn);
 }
+
+/// A synthetic scene, `w` by `h`: a sky, a far ridge and a lit ground, so a
+/// shot of the film player or the viewer reads as a game's picture.
+fn scene_rgba(w: u32, h: u32, seed: f32) -> Vec<u8> {
+    let mut out = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (u, v) = (x as f32 / w as f32, y as f32 / h as f32);
+            let ridge = 0.52 + 0.05 * (u * 9.0 + seed).sin() + 0.03 * (u * 23.0 + seed * 2.0).sin();
+            let [r, g, b] = if v < ridge {
+                let t = v / ridge;
+                [0.36 + 0.30 * t, 0.52 + 0.28 * t, 0.78 + 0.12 * t]
+            } else {
+                let t = (v - ridge) / (1.0 - ridge);
+                let stripe = if (u * 40.0 + t * 12.0).sin() > 0.6 { 0.04 } else { 0.0 };
+                [0.34 - 0.16 * t + stripe, 0.40 - 0.18 * t + stripe, 0.26 - 0.12 * t]
+            };
+            out.extend([r, g, b].map(|c: f32| (c.clamp(0.0, 1.0) * 255.0) as u8));
+            out.push(255);
+        }
+    }
+    out
+}
+
+/// Films & Screenshots (docs/apps/studio/films.md): the browser, the film
+/// player on an injected picture and state, and the screenshot viewer, at
+/// 1600x1000, each one large picture or grid with the inspector at the right.
+#[test]
+fn films_and_screenshots_render_the_browser_player_and_viewer() {
+    use crate::app::films::{self, Phase, Pose, ShotMeta};
+    use crate::play::picture::Picture;
+    use agent_proto::picture::{Opened, Ring, SlotMeta, Transport};
+    use std::time::Instant;
+
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([1600.0, 1000.0], 1.0) else {
+        return;
+    };
+    let dir = out_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let t = crate::app::shell_tests::Temp::new("films-shots");
+    let root = t.0.join("data");
+    std::fs::create_dir_all(root.join("films/screenshots")).unwrap();
+    std::fs::create_dir_all(root.join("screenshots")).unwrap();
+    for (name, map, ticks) in [
+        ("auto-1", "lockout", 30 * 612),
+        ("auto-2", "ascension", 30 * 905),
+        ("auto-3", "zanzibar", 30 * 1340),
+        ("auto-4", "midship", 30 * 488),
+        ("auto-5", "beavercreek", 30 * 721),
+        ("auto-6", "coagulation", 30 * 1102),
+    ] {
+        films::tests::write_film(&root.join(format!("films/{name}.h2film")), map, ticks);
+    }
+    let film = root.join("films/auto-1.h2film");
+    // Screenshots: the game's own, without text, and one from the film
+    // player with its map and camera.
+    let write = |path: &Path, seed: f32, texts: &[(String, String)]| {
+        let (w, hh) = (1280u32, 720u32);
+        let mut bytes = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut bytes, w, hh);
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(&scene_rgba(w, hh, seed)).unwrap();
+        }
+        let bytes = if texts.is_empty() { bytes } else { films::png_meta::with_texts(&bytes, texts).unwrap() };
+        std::fs::write(path, bytes).unwrap();
+    };
+    for i in 0..4 {
+        write(&root.join(format!("screenshots/h2-176500{i}000000000000.png")), i as f32 * 1.7, &[]);
+    }
+    let placed = root.join("films/screenshots/film-auto-1-tick-900.png");
+    let meta = ShotMeta {
+        map: Some("lockout".into()),
+        camera: Some(Pose { position: [12.5, -4.25, 6.0], yaw: 0.8, pitch: -0.15, fov: 70.0 }),
+        tick: Some(900),
+        film: Some(film.display().to_string()),
+    };
+    write(&placed, 4.2, &meta.texts());
+
+    let mut app = App::new();
+    app.set_data_root(root.clone());
+    app.films.rescan_now(&root);
+    // The pictures decoded up front: the shot is not a race with the
+    // decoding thread.
+    for s in app.films.shots.clone() {
+        for thumb in [true, false] {
+            app.films.pictures.put(&s.path, thumb, films::decode(&s.path, thumb).unwrap());
+        }
+    }
+
+    // 1. The browser, a film selected.
+    app.dispatch(Action::OpenFilms);
+    app.films.selected = Some(film.clone());
+    shot(&mut h, &mut app, &dir, "films-1-browser");
+    assert!(rect(&h, "bench-films").is_some(), "the browser is the bench");
+
+    // 2. The player: its session's picture and state injected, as the
+    // theater player would publish them.
+    let ring_path = t.0.join("film.ring");
+    let (w, hh) = (1280u32, 720u32);
+    let writer = Ring::create(&ring_path, (w, hh)).unwrap();
+    writer.publish(
+        SlotMeta { frame: 1, tick: Some(900), present: 1, time_us: 0, width: w, height: hh },
+        &scene_rgba(w, hh, 0.6),
+    );
+    let opened = Opened {
+        id: 1,
+        transport: Transport::Ring,
+        path: Some(ring_path.clone()),
+        size: [w, hh],
+        format: "rgba8".into(),
+        fps: 60,
+    };
+    app.pairing.picture = Some(Picture::with_ring(Ring::open(&ring_path).unwrap(), opened, Instant::now()));
+    let row = app.films.film(&film).cloned().unwrap();
+    app.films.player = films::Player::idle(row, None);
+    let state: agent_proto::theater::State = serde_json::from_value(serde_json::json!({
+        "id": "auto-1",
+        "tick": 900,
+        "length_ticks": 30 * 612,
+        "paused": false,
+        "speed": 2.0,
+        "seeking": false,
+        "camera": "follow",
+        "camera_player": "Chief",
+        "kills": [1200, 2400, 2460, 5100, 9000, 14000],
+    }))
+    .unwrap();
+    app.films.player.take_state(state, Instant::now());
+    hop(&mut app, Address::Other { kind: films::FILM.into(), rest: film.display().to_string() }, "primary", Scope::Everywhere);
+    app.frame.home = false;
+    shot(&mut h, &mut app, &dir, "films-2-player");
+    assert_eq!(app.films.player.phase, Phase::Playing);
+
+    // 3. The viewer on the screenshot that knows its map and camera.
+    app.pairing.picture = None;
+    hop(&mut app, Address::Other { kind: films::SHOT.into(), rest: placed.display().to_string() }, "primary", Scope::Everywhere);
+    shot(&mut h, &mut app, &dir, "films-3-viewer");
+    drop(writer);
+    drop(turn);
+}

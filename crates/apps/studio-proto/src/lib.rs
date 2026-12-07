@@ -799,6 +799,11 @@ pub mod method {
     // The main menu's screens as elements (docs/apps/studio/main-menu.md).
     pub const MENU_READ: &str = "menu.read";
     pub const MENU_SET: &str = "menu.set";
+    // Films & Screenshots (docs/apps/studio/films.md).
+    pub const FILMS_LIST: &str = "films.list";
+    pub const FILM_OPEN: &str = "film.open";
+    pub const FILM_CONTROL: &str = "film.control";
+    pub const SCREENSHOTS_LIST: &str = "screenshots.list";
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";

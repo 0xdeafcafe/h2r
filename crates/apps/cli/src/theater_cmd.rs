@@ -23,7 +23,9 @@ static HELP: Help = Help {
     options: &[
         ("--seek <TICK>", "play: start at this tick (default: the film's start)"),
         ("--render-every <N>", "play: draw every Nth frame, 0 for none (default 1)"),
-        ("--speed <X>", "play: playback speed, 0.25 to 4 (default 1)"),
+        ("--speed <X>", "play: playback speed, 0.25 to 8 (default 1)"),
+        ("--editor", "play: for a tool to hold: no window of its own, ends with the tool (H2_EDITOR_PID)"),
+        ("--editor-size <WxH>", "play: with --editor, the hidden window's size, so the tool reads that picture"),
         ("--disc <PATH>", "play: the Halo 2 disc (default: $H2_DISC)"),
         ("--out <PATH>", "play: the folder for the playback image (default: $H2_IMAGE, else temp/h2boot)"),
         ("--data <PATH>", "play: the viewer's data root (default: the data root)"),
@@ -61,6 +63,12 @@ struct Options {
     movies: Option<PathBuf>,
     range: Option<[u64; 2]>,
     seek: Option<u64>,
+    /// `--editor`: a tool holds the player (Studio's film player,
+    /// docs/apps/studio/films.md): its window is hidden and it ends with the
+    /// tool.
+    editor: bool,
+    /// `--editor-size WxH`: the hidden window's size, in points.
+    editor_size: Option<(u32, u32)>,
 }
 impl Options {
     fn parse(mut args: impl Iterator<Item = String>) -> Result<Self> {
@@ -72,6 +80,8 @@ impl Options {
         let mut data = None;
         let mut movies = None;
         let mut seek = None;
+        let mut editor = false;
+        let mut editor_size = None;
         let mut speed = 1.;
         let mut disc = std::env::var_os("H2_DISC").map(PathBuf::from);
         let mut out = std::env::var_os("H2_IMAGE")
@@ -91,10 +101,13 @@ impl Options {
                 "--disc" => disc = Some(value()?.into()),
                 "--out" => out = value()?.into(),
                 "--socket" => socket = value()?.into(),
+                "--editor" => editor = true,
+                "--editor-size" => editor_size = Some(parse_size(&value()?)?),
                 _ => return Err(HELP.unknown(&flag)),
             }
         }
-        ensure!((0.25..=4.).contains(&speed), "speed must be 0.25 to 4");
+        ensure!(agent_proto::theater::SPEED_RANGE.contains(&speed), "speed must be 0.25 to 8");
+        ensure!(editor || editor_size.is_none(), "--editor-size is for --editor");
         Ok(Self {
             film,
             every,
@@ -105,12 +118,23 @@ impl Options {
             data,
             movies,
             seek,
+            editor,
+            editor_size,
             range: std::env::var("H2_THEATER_RANGE")
                 .ok()
                 .map(|value| parse_range(&value))
                 .transpose()?,
         })
     }
+}
+
+/// `--editor-size WxH`, each 64 to 8192 points (as `h2 play --editor-size`).
+fn parse_size(text: &str) -> Result<(u32, u32)> {
+    let bad = || anyhow::anyhow!("--editor-size {text}: WIDTHxHEIGHT, each 64 to 8192");
+    let (w, h) = text.split_once(['x', 'X']).ok_or_else(bad)?;
+    let (w, h): (u32, u32) = (w.trim().parse().map_err(|_| bad())?, h.trim().parse().map_err(|_| bad())?);
+    ensure!((64..=8192).contains(&w) && (64..=8192).contains(&h), bad());
+    Ok((w, h))
 }
 
 fn parse_range(value: &str) -> Result<[u64; 2]> {
@@ -242,6 +266,15 @@ pub fn run(args: Vec<String>) -> Result<()> {
         cmd.env_remove(key);
     }
     boot::theater::configure_replay_child(&header, &mut cmd)?;
+    // Held by a tool: this process ends with the tool, and the player it
+    // starts ends with this process, so stopping either stops the film.
+    #[cfg(all(unix, feature = "desktop"))]
+    if opts.editor {
+        if let Some(parent) = crate::play_cmd::editor::Parent::from_env() {
+            crate::play_cmd::editor::watch_parent(parent);
+        }
+        cmd.env(agent_proto::editor::PARENT_ENV, std::process::id().to_string());
+    }
     let status = cmd.status().context("starting film playback")?;
     ensure!(status.success(), "film playback exited with {status}");
     Ok(())
@@ -378,7 +411,9 @@ fn child_with_start(
             opts.film,
         )?;
         let (overlay, controller) = overlay(theater.clone(), dir.join("screenshots"), Some(&theater_disc));
-        let config = app::AppConfig {
+        let editor = media_options.editor;
+        let editor_size = media_options.editor_size;
+        let mut config = app::AppConfig {
             title: format!("Theater — {}", title),
             audio: false,
             keyboard: false,
@@ -389,6 +424,22 @@ fn child_with_start(
             keep_open_on_guest_exit: false,
             ..Default::default()
         };
+        if editor {
+            // As `h2 play --editor`: no window of its own, never in the Dock
+            // or taking focus, never paused by a focus change, and gone
+            // with the process that started it.
+            config.hidden = true;
+            config.tool_owned = true;
+            config.pause_on_focus_loss = false;
+            if let Some(size) = editor_size {
+                config.window_size = size;
+                config.window_matches_monitor_aspect = false;
+            }
+            #[cfg(unix)]
+            if let Some(parent) = crate::play_cmd::editor::Parent::from_env() {
+                crate::play_cmd::editor::watch_parent(parent);
+            }
+        }
         let exit = app::run(config, move |mut window| {
             if let Some(input) = window.take_input() {
                 controller.attach_input(input);
@@ -474,9 +525,24 @@ mod tests {
         };
         let o = options("0.25").unwrap();
         assert_eq!((o.every, o.speed), (0, 0.25));
-        for v in ["NaN", "inf", "0", "4.01"] {
+        assert_eq!(options("8").unwrap().speed, 8.);
+        for v in ["NaN", "inf", "0", "8.01"] {
             assert!(options(v).is_err());
         }
+    }
+
+    #[test]
+    fn editor_mode_takes_its_size_and_only_with_editor() {
+        let parse = |extra: &[&str]| {
+            let mut args = vec!["play", "f.h2film", "--disc", "d.iso"];
+            args.extend_from_slice(extra);
+            Options::parse(args.into_iter().map(String::from))
+        };
+        let o = parse(&["--editor", "--editor-size", "1280x720"]).unwrap();
+        assert!(o.editor);
+        assert_eq!(o.editor_size, Some((1280, 720)));
+        assert!(!parse(&[]).unwrap().editor);
+        assert!(parse(&["--editor-size", "1280x720"]).is_err());
     }
 
     #[test]

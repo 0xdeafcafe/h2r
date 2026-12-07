@@ -783,6 +783,19 @@ impl Studio {
             self.tool_bench(ui, app, gpu, r, actions);
             return;
         }
+        // Films & Screenshots draws its own head: the browser's search, the
+        // player's and the viewer's way back (`ui::films`).
+        if let Bench::Link(link) = &bench
+            && let Address::Other { kind, rest } = &link.address
+            && crate::app::films::is_kind(kind)
+        {
+            let (kind, rest) = (kind.clone(), rest.clone());
+            let window = pinned(ui.window("Films###bench-films"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
+            window.build(|| {
+                super::films::draw(ui, app, gpu, &mut self.films, &mut self.map_list, &mut self.play.game_view, &self.fonts, &kind, &rest);
+            });
+            return;
+        }
         if let Bench::Link(link) = &bench
             && let Address::Other { kind, rest } = &link.address
             && kind == "brush" && link.lens == "primary"
@@ -1647,7 +1660,7 @@ fn bring_width(ui: &Ui) -> f32 {
 pub(super) fn full_width_editor(app: &App) -> bool {
     match bench_of(app) {
         Bench::Tool => repository(app) || matches!(app.surface(), Surface::Package | Surface::UiScreens | Surface::Hud | Surface::Playlists | Surface::Textures),
-        Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr"),
+        Bench::Link(link) => matches!(link.address, Address::Other { kind, rest } if kind == "pkg" || kind == "game" && rest == "vr" || crate::app::films::is_kind(&kind)),
         _ => false,
     }
 }
