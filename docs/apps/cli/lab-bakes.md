@@ -28,7 +28,9 @@ h2 lab bake --host lab-mac --branch master --map 05a_deltaapproach --map 03a_old
 
 ## How it works
 
-The host builds the image like a build job, then runs one process:
+The host builds the image like a build job, installs the disc folder
+(`h2 ark --disc <folder> --yes`, [lab-runs.md](lab-runs.md#installing-the-disc-folder))
+so the Halo 1 and Halo 3 maps the bake names exist, then runs one process:
 
 ```text
 nice -n 15 <image h2> lighting lightmaps [<map>...] --all --resume

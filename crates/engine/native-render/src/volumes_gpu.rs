@@ -34,13 +34,15 @@ const LOCAL_GROUP: u32 = 1;
 const TILE: u32 = 8;
 
 /// The module's source: `volumes.wgsl`, the local lights' lookup
-/// (`shaders::psh::LOCAL_SHADOW_WGSL`) in [`LOCAL_GROUP`] and the lamps'
-/// window the solve shares ([`crate::live_bounce::attached::WINDOW_WGSL`]).
+/// (`shaders::psh::LOCAL_SHADOW_WGSL`) in [`LOCAL_GROUP`], the lamps'
+/// window the solve shares ([`crate::live_bounce::attached::WINDOW_WGSL`])
+/// and the sky tint's constants ([`crate::atmosphere::tint_wgsl`]).
 pub fn source() -> String {
     format!(
-        "{WGSL}\n{}\n{}",
+        "{WGSL}\n{}\n{}\n{}",
         shaders::psh::local_shadow_wgsl_at(LOCAL_GROUP, [0, 1, 2, 3]),
-        crate::live_bounce::attached::WINDOW_WGSL
+        crate::live_bounce::attached::WINDOW_WGSL,
+        crate::atmosphere::tint_wgsl()
     )
 }
 

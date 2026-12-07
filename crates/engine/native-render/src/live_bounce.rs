@@ -115,9 +115,9 @@ impl Dial {
 
 // Bright Dynamic's dials (dynamic-live-gi.md, "Dials"), at
 // `level_packs::live_bounce::Knobs::default`'s values.
-static SKY: Dial = Dial::new(1.0);
-static LAMPS: Dial = Dial::new(1.0);
-static GLOW: Dial = Dial::new(1.0);
+static SKY: Dial = Dial::new(1.5);
+static LAMPS: Dial = Dial::new(2.0);
+static GLOW: Dial = Dial::new(2.0);
 static FILL: Dial = Dial::new(1.0);
 static FLOOR: Dial = Dial::new(0.03);
 static GAIN: Dial = Dial::new(1.0);
