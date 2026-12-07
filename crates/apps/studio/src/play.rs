@@ -2021,7 +2021,7 @@ impl Play {
                         self.camera_refused = None;
                         return;
                     }
-                    "overlays" => return,
+                    _ if quiet_control(what) => return,
                     _ => {}
                 }
                 app.info(format!("game: {what}"));
@@ -2451,6 +2451,15 @@ fn spartan_eye(app: &App) -> Option<camera::Pose> {
         }
     };
     (pose.eye.iter().all(|v| v.is_finite()) && pose.yaw.is_finite() && pose.pitch.is_finite() && pose.fov.is_finite()).then_some(pose)
+}
+
+/// The controls sent once a frame or once an input event (the overlays,
+/// the captured pad at up to 30 Hz, the pane's size, the live engine
+/// settings): their answers make no console line, or the console fills
+/// with one every few milliseconds. Capture and release say so once
+/// (`play::input`).
+pub(crate) fn quiet_control(what: &str) -> bool {
+    matches!(what, "overlays" | "input" | "size" | "live")
 }
 
 pub fn preparing(level: &str) -> String {
