@@ -214,6 +214,8 @@ pub(crate) fn sweep_map() -> Vec<u8> {
     let bipd = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
     for (name, hand) in [(BIPED, "right_hand"), (HANDLESS, "")] {
         let mut r = defs::default_record(bipd);
+        // obje +0: the object type the tag class must carry (`tags::object::OBJECT_TYPES`: bipd 0).
+        r.set("unit.obje.object_type", Val::Enum(0)).unwrap();
         r.set("unit.obje.model", Val::tag(FourCC(*b"hlmt"), body_hlmt)).unwrap();
         r.set("unit.right_hand_node", Val::text(hand)).unwrap();
         let root = defs::to_built(bipd, &r, &mut |_| None).unwrap();
@@ -235,6 +237,8 @@ pub(crate) fn sweep_map() -> Vec<u8> {
         (EMPTY, "rifle", "", false),
     ] {
         let mut r = defs::default_record(weap);
+        // obje +0: weap is object type 2 (`tags::object::OBJECT_TYPES`).
+        r.set("item.obje.object_type", Val::Enum(2)).unwrap();
         if has_model {
             r.set("item.obje.model", Val::tag(FourCC(*b"hlmt"), gun)).unwrap();
         }
