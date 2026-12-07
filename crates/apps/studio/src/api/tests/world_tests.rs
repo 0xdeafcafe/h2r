@@ -376,7 +376,10 @@ fn world_lighting_keeps_the_choice_and_leaves_it_for_the_game() {
     let (mut app, mut api) = ready(&t);
 
     let v = call(&mut api, &mut app, m::WORLD_LIGHTING, json!({}));
-    assert_eq!(v["mode"], "dynamic", "Studio's game starts under Dynamic: {v}");
+    // Nothing chosen: Studio's game starts under the game's own lighting
+    // (docs/apps/studio/light-lens.md), which `default` names.
+    assert_eq!(v["mode"], Value::Null, "no lighting is chosen yet: {v}");
+    assert_eq!(v["default"], Lighting::game_default().name(), "{v}");
     let names: Vec<&str> = v["modes"].as_array().unwrap().iter().map(|r| r["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["retail", "evolved", "dynamic"]);
 
