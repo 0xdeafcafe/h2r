@@ -44,6 +44,20 @@ pub(super) struct Section {
     /// draw through the family's sky stage (`h3_render::objects::
     /// SkyStage`; docs/games/h3/objects.md, "The sky"), not layer 15.
     h3: Vec<u8>,
+    /// The parts' shaders' tag names, by datum: under the 3D sky the part
+    /// whose shader is the moon's painted twin is left out, the moon drawn
+    /// as a body on its orbit instead (`sky_bodies::hidden_twins`;
+    /// docs/engine/native-render/notes/2026-12-07-3d-sky.md, "3a. Scale
+    /// and the day").
+    names: Vec<(u32, String)>,
+}
+
+impl Section {
+    /// Whether the part with shader `shader` is one of `hidden`'s painted
+    /// twins (`sky_bodies::names_twin`).
+    fn hides(&self, shader: u32, hidden: &[String]) -> bool {
+        !hidden.is_empty() && self.names.iter().any(|(s, n)| *s == shader && native_render::sky_bodies::names_twin(hidden, n))
+    }
 }
 
 pub(super) fn model_ids(opened: &Opened) -> HashSet<TagId> {
@@ -121,6 +135,7 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
         let loaded = geo.sections.get(section).ok_or("sky section outside model")?;
         let geometry = &loaded.geometry;
         let mut parts = Vec::new();
+        let mut names = Vec::new();
         for (i, p) in geometry.parts.iter().enumerate() {
             if !sky_part(p) { continue; }
             let shader = geo.materials.get(usize::from(p.material)).ok_or("sky part material")?.shader.id;
@@ -131,12 +146,15 @@ pub(super) fn load(opened: &mut Opened, mode: TagId, device: &wgpu::Device, queu
             let Some(layer) = material.layers.iter().find(|l| l.lod == 0 && l.layer == usize::from(LAYER)) else { continue };
             parts.push((u8::try_from(i).map_err(|_| "sky part index")?, shader.0,
                 u8::try_from(layer.passes.len()).map_err(|_| "sky pass count")?));
+            if let Some(name) = opened.map.tags().iter().find(|t| t.id == shader).and_then(|t| t.name.clone()) {
+                names.push((shader.0, name));
+            }
         }
         let index = u16::try_from(section).map_err(|_| "sky section index")?;
         let h3_parts: Vec<u8> = cpu.h3.iter().filter(|p| p.section == index).map(|p| p.part).collect();
         drawn_h3.extend(h3_parts.iter().map(|&p| (index, p)));
         if !parts.is_empty() || !h3_parts.is_empty() {
-            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, h3: h3_parts });
+            sections.push(Section { index, node_map: loaded.node_map.clone(), parts, h3: h3_parts, names });
         }
     }
     // The Halo 3 parts of the sections drawn, uploaded to the family's
@@ -263,6 +281,9 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
     // The painted cloud layers that crossfade with the volumetric clouds:
     // drawn with their alpha faded by elevation.
     let mut faded = Vec::new();
+    // The 3D sky's moon draws as a body on its orbit, not where it was
+    // painted.
+    let hidden = native_render::sky_bodies::hidden_twins();
     for section in sections.iter().filter(|s| !s.parts.is_empty()) {
         let rows = match sky_rows::rows_of(&reader, u32::from(section.index), || Ok(section.node_map.clone())) {
             Ok(rows) => rows,
@@ -273,6 +294,9 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
         };
         faded.extend(faded_parts(section, sky_clouds::fade_band_now));
         for &(part, shader, passes) in &section.parts {
+            if section.hides(shader, &hidden) {
+                continue;
+            }
             for pass in 0..passes {
                 builder.push_layer_item(LayerItem {
                     slot, owner: LayerOwner::Object(InstanceKey(mode.0)),
@@ -451,7 +475,12 @@ mod tests {
             node_map: Vec::new(),
             parts: (0..5u8).map(|i| (i, 0xe000_0000 | u32::from(i), 1)).collect(),
             h3: Vec::new(),
+            names: vec![(0xe000_0004, "scenarios\\skies\\coagulation\\shaders\\moon".into())],
         };
+        // The 3D sky's moon leaves its painted part out; nothing else does.
+        let hidden = vec!["scenarios/skies/coagulation/shaders/Moon".to_string()];
+        assert!(section.hides(0xe000_0004, &hidden));
+        assert!(!section.hides(0xe000_0003, &hidden) && !section.hides(0xe000_0004, &[]));
         let painted = vec![0xe1a0_0003];
         let layer = sky_clouds::SkyClouds::default();
         let band = sky_clouds::band_sines(&layer);

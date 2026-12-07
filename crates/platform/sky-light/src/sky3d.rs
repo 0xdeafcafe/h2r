@@ -20,24 +20,60 @@ pub const MAX_BODIES: usize = 3;
 // "3a. Scale and the day"). A body's apparent size is the retail sky's; its true size is a
 // figure here; its distance follows from the two ([`Body::distance_km`]).
 
-/// A Halo installation's radius, km: 10,000 km across (the Bungie-era
-/// figure for Installations 04 and 05).
+/// Installation 05 (Delta Halo, Coagulation's ring)'s radius, km: 10,000
+/// km across (Halopedia, Installation 05, citing Halo: The Essential
+/// Visual Guide).
 pub const RING_KM: f32 = 5_000.0;
-/// A Halo installation's width, km (the Bungie-era figure, about 320 km).
-pub const RING_WIDTH_KM: f32 = 320.0;
-/// The planet's true radius, km: Jupiter's mean radius (NASA's planetary
-/// fact sheet) stands in for the gas giant a ring orbits. **Guess**: no
-/// Bungie-era figure gives the giant's size.
-pub const PLANET_RADIUS_KM: f32 = 69_911.0;
-/// The moon's true radius, km: Ganymede's (NASA), a large moon of a gas
-/// giant. **Guess**, as the planet's.
+/// Installation 05's width, km (the same source).
+pub const RING_WIDTH_KM: f32 = 318.0;
+/// The planet's true radius, km: Substance (Coelest IV), the ice giant
+/// Installation 05 orbits, 82,749 km across (Halopedia, Substance, citing
+/// Halo: The Essential Visual Guide p. 190).
+pub const PLANET_RADIUS_KM: f32 = 41_374.5;
+/// The planet's mean density, kg/m3, for its mass and so the ring's
+/// orbital period: Neptune's (NASA planetary fact sheet). **Stand-in**:
+/// no source gives Substance's mass.
+pub const PLANET_DENSITY: f64 = 1_638.0;
+/// The moon's true radius, km: Ganymede's (NASA). **Stand-in** for
+/// Opusculus, Substance's one moon (Halo Encyclopedia 2022 p. 346), whose
+/// size no source gives.
 pub const MOON_RADIUS_KM: f32 = 2_634.0;
-/// The sun's distance, km: one astronomical unit (IAU 2012).
-pub const SUN_KM: f64 = 149_597_870.7;
-/// The sun's radius, km (IAU 2015 nominal). Seen from [`SUN_KM`] it is
-/// 0.2665 degrees (`native_render::day_cycle::DISC_DEGREES`); its light
-/// comes in parallel at this scale, so the model holds its direction only.
+/// One astronomical unit, km (IAU 2012).
+pub const AU_KM: f64 = 149_597_870.7;
+/// The star's distance, km: 2.4 AU. **Inference**: the asteroid field near
+/// Substance lies "at 2.4 AU from Coelest" (Halo: Ghosts of Onyx ch. 22);
+/// Substance's own distance is not stated.
+pub const SUN_KM: f64 = 2.4 * AU_KM;
+/// The star's radius, km: the Sun's (IAU 2015 nominal). **Stand-in**:
+/// Coelest's type is not stated. Seen from [`SUN_KM`] it is 0.111 degrees
+/// ([`sun_disc_degrees`]); its light comes in parallel at this scale.
 pub const SUN_RADIUS_KM: f64 = 695_700.0;
+
+/// The star's true angular radius from the ring, degrees: 0.111.
+pub fn sun_disc_degrees() -> f32 {
+    (SUN_RADIUS_KM / SUN_KM).atan().to_degrees() as f32
+}
+
+/// How far the star stands off the ring's plane, degrees: a Halo is lit
+/// nearly edge-on, day and night coming from its spin. **Choice**: just
+/// past the far arch's half-width overhead (0.91 degrees), so the noon sun
+/// clears the arch and every morning and evening it passes behind the
+/// arch's legs (`native_render::sky_bodies::sun_on_spin`).
+pub const SUN_OFF_PLANE_DEGREES: f32 = 3.0;
+
+/// The gravitational constant, m3 / (kg s2) (CODATA 2018).
+const G: f64 = 6.674_30e-11;
+
+/// The ring's orbital period round its planet, hours, for a planet of
+/// true radius `radius_km` whose centre is `distance_km` from the ring's
+/// (Kepler's third law, the mass from [`PLANET_DENSITY`]). Substance at
+/// 297,300 km (an 8 degree disc) gives 49.7 hours.
+pub fn orbit_period_hours(radius_km: f64, distance_km: f64) -> f64 {
+    let r = radius_km * 1000.0;
+    let mass = PLANET_DENSITY * 4.0 / 3.0 * std::f64::consts::PI * r * r * r;
+    let a = distance_km * 1000.0;
+    std::f64::consts::TAU * (a * a * a / (G * mass)).sqrt() / 3600.0
+}
 
 /// What a body is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -548,18 +584,23 @@ mod tests {
 
     #[test]
     fn the_model_is_to_scale_and_a_body_looks_as_large_at_any_true_size() {
-        // The ring: 10,000 km across, 320 km wide, 1.83 degrees overhead.
-        assert_eq!((2.0 * RING_KM, RING_WIDTH_KM), (10_000.0, 320.0));
+        // Installation 05: 10,000 km across, 318 km wide, 1.82 degrees
+        // overhead.
+        assert_eq!((2.0 * RING_KM, RING_WIDTH_KM), (10_000.0, 318.0));
         let ring = Body::of(BodyKind::Ring);
-        assert!((ring.size - 1.833).abs() < 0.01, "{}", ring.size);
+        assert!((ring.size - 1.822).abs() < 0.01, "{}", ring.size);
         assert_eq!(ring.distance_km(), RING_KM);
-        // The sun: an AU off, 0.2665 degrees across its radius.
-        assert!(((SUN_RADIUS_KM / SUN_KM).atan().to_degrees() - 0.2665).abs() < 1e-3);
-        // A sphere's distance from its painted size: Jupiter's radius at 8
-        // degrees is half a million km off; the moon, Ganymede's at 1.5
-        // degrees, a hundred thousand.
+        // Coelest at 2.4 AU: 0.111 degrees across its radius.
+        assert!((sun_disc_degrees() - 0.111).abs() < 1e-3, "{}", sun_disc_degrees());
+        // A sphere's distance from its painted size: Substance at 8 degrees
+        // is 297,300 km off; the moon, Ganymede's radius at 1.5 degrees, a
+        // hundred thousand.
         let planet = Body::of(BodyKind::Planet);
-        assert!((planet.distance_km() - 502_300.0).abs() < 1_000.0, "{}", planet.distance_km());
+        assert!((planet.distance_km() - 297_290.0).abs() < 500.0, "{}", planet.distance_km());
+        // The ring's orbit there: 49.7 hours round an ice giant of
+        // Neptune's density.
+        let period = orbit_period_hours(PLANET_RADIUS_KM.into(), planet.distance_km().into());
+        assert!((period - 49.7).abs() < 0.2, "{period}");
         let moon = Body::of(BodyKind::Moon);
         assert!((moon.distance_km() - 100_600.0).abs() < 500.0, "{}", moon.distance_km());
         // Far past the ring either way: no body inside the installation.

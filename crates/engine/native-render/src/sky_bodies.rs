@@ -1,18 +1,22 @@
 //! The 3D sky's bodies in the renderer (docs/engine/native-render/notes/
 //! 2026-12-07-3d-sky.md, "3a. Scale and the day"): the level's ring, planet
 //! and moon (`sky_light::sky3d::Body`, saved with the map's environment)
-//! placed to scale about the eye in megametres, turned with the ring's day,
+//! placed to scale about the eye in megametres, the moon carried round the
+//! planet with the days,
 //! tested against a ray in closed form, and the share of the sun's disc
 //! they leave.
 //!
 //! | Part | Where |
 //! |---|---|
 //! | Bodies in force (the map load's, Studio's edits) | [`set_bodies`], [`placed`] |
-//! | The day: the level turns with the ring about its axis; the sun, planet and moon turn the other way in its frame | [`Spin`], [`at_hour`], [`sun_on_spin`], [`sun_at`], [`moon_at`] |
+//! | The day: the level turns with the ring about its axis; in its frame the sun goes round, the ring and the planet stand still | [`Spin`], [`at_hour`], [`sun_on_spin`], [`sun_at`], [`moon_at`] |
+//! | The sun's orbit: 3 degrees off the ring's plane, behind the arch's legs each morning and evening; the drawn disc Coelest's at 2.4 AU | [`noon_sun`], [`disc_radius`] |
+//! | The moon's orbit round the planet, in the ring's plane, by Kepler, tidally locked | [`at_time`], [`moon_orbit_days`], [`moon_angle`] |
+//! | The painted twins (ring, planet) relit by the sun now against the authored hour; the moon's twin hidden | [`relight`], [`noon_now`], [`hidden_twins`], [`names_twin`] |
 //! | A ray against a body: sphere, or the ring's band (a cylinder's inside) | [`Placed::hit`], [`first_hit`] |
 //! | A body's sunlight past the others' shadows (the shader's twin) | [`seen`] |
 //! | The sun's disc behind them (the eclipse: light, shadows, shafts dim) | [`sun_share`], [`eclipse`] |
-//! | The shader's rows (`volumes.wgsl`, `fs_sky_bodies`, `fs_sun_disc`) | [`rows`] |
+//! | The shader's rows (`volumes.wgsl`, `fs_sky_bodies`, `fs_sky_relight`, `fs_sun_disc`) | [`rows`] |
 //!
 //! Drawn and counted only while the map's sky is the 3D sky
 //! ([`crate::day_cycle::sky_3d`]); the original sky is never touched.
@@ -39,6 +43,11 @@ pub struct Placed {
     pub half_width: f32,
     /// Linear albedo.
     pub colour: [f32; 3],
+    /// Drawn as its painted twin relit (the retail sky's own part, which
+    /// stands where the body does: the ring and the planet), not as a
+    /// flat-shaded body (the moon, whose twin is hidden as it orbits, and
+    /// a body with no painted part).
+    pub twin: bool,
 }
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
@@ -88,7 +97,8 @@ impl Placed {
                 let up = [0.0, 0.0, 1.0];
                 let perp = sub(up, scale(a, dot(up, a)));
                 let u = if dot(perp, perp) > 1e-6 { unit(perp) } else { unit(sub([1.0, 0.0, 0.0], scale(a, a[0]))) };
-                Self { ring: true, centre: scale(u, mm), radius: mm, axis: a, half_width: 0.5 * b.ring_width() * mm, colour: b.colour }
+                let twin = b.source.is_some();
+                Self { ring: true, centre: scale(u, mm), radius: mm, axis: a, half_width: 0.5 * b.ring_width() * mm, colour: b.colour, twin }
             }
             BodyKind::Planet | BodyKind::Moon => {
                 let t = b.tilt.to_radians();
@@ -99,6 +109,7 @@ impl Placed {
                     axis: [t.sin(), 0.0, t.cos()],
                     half_width: 0.0,
                     colour: b.colour,
+                    twin: b.kind == BodyKind::Planet && b.source.is_some(),
                 }
             }
         }
@@ -155,9 +166,9 @@ impl Placed {
 }
 
 /// The ring's spin: its axis and centre about the eye (megametres). The
-/// level turns with the ring once a day; in the level's frame the sun, the
-/// planet and the moon turn the other way about this axis through this
-/// centre.
+/// level turns with the ring once a day; in the level's frame the sun goes
+/// round this axis. The same shape names the moon's orbit (the axis
+/// through the planet's centre).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Spin {
     pub axis: [f32; 3],
@@ -169,9 +180,14 @@ pub fn spin_of(bodies: &[Placed]) -> Option<Spin> {
     bodies.iter().find(|b| b.ring).map(|r| Spin { axis: r.axis, centre: r.centre })
 }
 
-/// The authored hour: the retail sky paints its bodies and the tag's sun
-/// where they stand at noon (`day_cycle::World::sun_at` puts the tag's sun
-/// at 12:00).
+/// The planet among `bodies`: the largest sphere (by index).
+pub fn planet_of(bodies: &[Placed]) -> Option<usize> {
+    bodies.iter().enumerate().filter(|(_, b)| !b.ring).max_by(|a, b| a.1.radius.total_cmp(&b.1.radius)).map(|(i, _)| i)
+}
+
+/// The authored hour: the retail sky paints its bodies where they stand
+/// at noon of the authored day (`day_cycle::World::sun_at` puts the tag's
+/// sun at 12:00).
 pub const AUTHORED_HOUR: f32 = 12.0;
 
 /// How far the sky has turned about the spin axis at clock `hours` since
@@ -181,22 +197,83 @@ pub fn spin_angle(hours: Option<f32>) -> f32 {
     hours.map_or(0.0, |h| -(crate::day_cycle::hour_angle(h) - crate::day_cycle::hour_angle(AUTHORED_HOUR)))
 }
 
-/// `bodies` (placed at the authored hour) at clock `hours`: turned with the
-/// ring's day when a ring is among them; as authored with no ring, or with
-/// no time set.
+/// `bodies` (placed at the authored hour) at clock `hours` of the authored
+/// day: [`at_time`] with no days passed.
 pub fn at_hour(bodies: &[Placed], hours: Option<f32>) -> Vec<Placed> {
-    let angle = spin_angle(hours);
-    match spin_of(bodies) {
-        Some(spin) if angle != 0.0 => bodies.iter().map(|b| b.turned(&spin, angle)).collect(),
+    at_time(bodies, hours, 0.0)
+}
+
+/// `bodies` (placed at the authored hour) at clock `hours`, `days` ring
+/// days after the authored day. The ring and the planet stand still in
+/// the level's sky (owner, 2026-12-07: "have the big planet basically
+/// still ... it's basically us rotating that would cause night"); the
+/// moon goes round the planet ([`moon_angle`]), tidally locked (its bands
+/// turn with it, one face to the planet). As authored at the authored
+/// hour of the authored day, or with no ring.
+pub fn at_time(bodies: &[Placed], hours: Option<f32>, days: f32) -> Vec<Placed> {
+    let angle = moon_angle(bodies, hours, days);
+    match (spin_of(bodies), planet_of(bodies)) {
+        (Some(spin), Some(p)) if angle != 0.0 => {
+            let orbit = Spin { axis: spin.axis, centre: bodies[p].centre };
+            bodies.iter().enumerate().map(|(i, b)| if b.ring || i == p { *b } else { b.turned(&orbit, angle) }).collect()
+        }
         _ => bodies.to_vec(),
     }
 }
 
-/// The sun at clock `hours` when a ring is among `bodies`: the tag's sun
-/// (`tag`, towards it, the sun at the authored hour) turned with the day
-/// about the ring's axis. `None` with no ring.
+/// Ring days in one turn of the moon round the planet: the Kepler period
+/// at the planet's true radius (its mass, `sky3d::orbit_period_hours`)
+/// and the moon's distance from the planet's centre, over the ring's day
+/// ([`crate::day_cycle::RING_DAY_HOURS`] real hours). `None` with no ring,
+/// no planet or no moon.
+pub fn moon_orbit_days(bodies: &[Placed]) -> Option<f32> {
+    spin_of(bodies)?;
+    let p = planet_of(bodies)?;
+    let planet = bodies[p];
+    let moon = bodies.iter().enumerate().find(|(i, b)| !b.ring && *i != p)?.1;
+    let d = sub(moon.centre, planet.centre);
+    let km = |mm: f32| f64::from(mm) * 1000.0;
+    let hours = sky_light::sky3d::orbit_period_hours(km(planet.radius), km(dot(d, d).sqrt()));
+    Some((hours / f64::from(crate::day_cycle::RING_DAY_HOURS)) as f32)
+}
+
+/// How far the moon has gone round the planet since the authored hour of
+/// the authored day, radians, prograde about the ring's axis (the moon's
+/// orbit lies in the ring's plane, **Choice**: no source gives
+/// Opusculus's orbit).
+pub fn moon_angle(bodies: &[Placed], hours: Option<f32>, days: f32) -> f32 {
+    let Some(per) = moon_orbit_days(bodies).filter(|p| p.is_finite() && *p > 0.0) else { return 0.0 };
+    let elapsed = days + hours.map_or(0.0, |h| (h - AUTHORED_HOUR) / 24.0);
+    std::f32::consts::TAU * elapsed / per
+}
+
+/// The sun at the authored hour on a ring with spin `spin`, for the tag's
+/// sun `tag`: the tag's bearing round the ring's axis kept, its angle off
+/// the ring's plane set to [`sky_light::sky3d::SUN_OFF_PLANE_DEGREES`] on
+/// the tag's side, so it passes behind the arch's legs every morning and
+/// evening.
+pub fn noon_sun(spin: &Spin, tag: [f32; 3]) -> [f32; 3] {
+    let a = spin.axis;
+    let along = dot(tag, a);
+    let flat = sub(tag, scale(a, along));
+    let flat = if dot(flat, flat) > 1e-6 { unit(flat) } else { unit(spin.centre) };
+    let b = sky_light::sky3d::SUN_OFF_PLANE_DEGREES.to_radians();
+    let side = if along < 0.0 { -1.0 } else { 1.0 };
+    unit(add(scale(flat, b.cos()), scale(a, side * b.sin())))
+}
+
+/// The sun at clock `hours` when a ring is among `bodies`: the noon sun
+/// ([`noon_sun`]) turned with the day about the ring's axis. `None` with
+/// no ring.
 pub fn sun_on_spin(bodies: &[Placed], tag: [f32; 3], hours: f32) -> Option<[f32; 3]> {
-    spin_of(bodies).map(|s| unit(rotate(tag, s.axis, spin_angle(Some(hours)))))
+    spin_of(bodies).map(|s| unit(rotate(noon_sun(&s, tag), s.axis, spin_angle(Some(hours)))))
+}
+
+/// The drawn sun's angular radius under the 3D sky with a ring, radians:
+/// the star's true disc from the ring (`sky3d::sun_disc_degrees`, Coelest
+/// at 2.4 AU) times [`crate::day_cycle::DISC_SCALE`].
+pub fn disc_radius() -> f32 {
+    sky_light::sky3d::sun_disc_degrees().to_radians() * crate::day_cycle::DISC_SCALE
 }
 
 /// The first body along `d` from `o` (by index) and its distance.
@@ -222,13 +299,7 @@ pub fn seen(bodies: &[Placed], d: [f32; 3], to_sun: [f32; 3]) -> Option<(usize, 
     let (i, t) = first_hit(bodies, [0.0; 3], d)?;
     let b = &bodies[i];
     let x = scale(d, t);
-    let q = sub(x, b.centre);
-    let n = if b.ring {
-        let out = scale(sub(q, scale(b.axis, dot(q, b.axis))), 1.0 / b.radius.max(1e-6));
-        if dot(out, d) < 0.0 { out } else { scale(out, -1.0) }
-    } else {
-        unit(q)
-    };
+    let n = normal(b, x, d);
     let mut lambert = dot(n, to_sun).max(0.0);
     // A sphere never shades itself past its terminator; the ring's band can.
     let skip = if b.ring { usize::MAX } else { i };
@@ -236,6 +307,43 @@ pub fn seen(bodies: &[Placed], d: [f32; 3], to_sun: [f32; 3]) -> Option<(usize, 
         lambert = 0.0;
     }
     Some((i, t, lambert))
+}
+
+/// How far a painted twin's colour at the point seen along `d` moves off
+/// the retail sky's (the relight `fs_sky_relight` multiplies it by, before
+/// the sky's tint is taken off): `(lit now + K) / (lit at the authored hour
+/// + K)`, held to [`RELIGHT_MIN`]..[`RELIGHT_MAX`], where lit is the
+/// point's cosine to the sun past the bodies' shadows ([`seen`]), now
+/// towards `to_sun` and at the authored hour towards `noon`. 1 at the
+/// authored hour, so the twin looks exactly as painted; the arch overhead
+/// lit at night (its face to the sun under the floor) brightens, a body in
+/// another's shadow darkens. `None` where no twin is seen.
+pub fn relight(bodies: &[Placed], d: [f32; 3], to_sun: [f32; 3], noon: [f32; 3]) -> Option<f32> {
+    let (i, _, now) = seen(bodies, d, to_sun)?;
+    if !bodies[i].twin {
+        return None;
+    }
+    let (_, _, then) = seen(bodies, d, noon)?;
+    Some(((now + RELIGHT_K) / (then + RELIGHT_K)).clamp(RELIGHT_MIN, RELIGHT_MAX))
+}
+
+/// The relight's softening: how much of a body's light is not the sun's
+/// direct (its fill and the painter's licence).
+pub const RELIGHT_K: f32 = 0.25;
+/// The relight's least: a twin in full shadow keeps a fifth of its paint.
+pub const RELIGHT_MIN: f32 = 0.2;
+/// The relight's most: the arch at night shows its paint half as bright
+/// again, never blown out.
+pub const RELIGHT_MAX: f32 = 1.5;
+
+fn normal(b: &Placed, x: [f32; 3], d: [f32; 3]) -> [f32; 3] {
+    let q = sub(x, b.centre);
+    if b.ring {
+        let out = scale(sub(q, scale(b.axis, dot(q, b.axis))), 1.0 / b.radius.max(1e-6));
+        if dot(out, d) < 0.0 { out } else { scale(out, -1.0) }
+    } else {
+        unit(q)
+    }
 }
 
 /// The share of the sun's disc (towards unit `to_sun`, `radius` radians)
@@ -266,7 +374,8 @@ pub fn sun_share(bodies: &[Placed], to_sun: [f32; 3], radius: f32) -> f32 {
 }
 
 /// `visible` (the world's own share of the sun's disc) with the 3D sky's
-/// bodies at clock `hours` in front of it: the less of the two, so the
+/// bodies at clock `hours` (on the live sun's orbit day,
+/// `sun_live::orbit_days`) in front of it: the less of the two, so the
 /// ring's arch and the wrld tag's analytic `ring_shadow` never count twice.
 /// Unchanged under the original sky.
 pub fn eclipse(to_sun: [f32; 3], visible: f32, hours: Option<f32>) -> f32 {
@@ -277,7 +386,8 @@ pub fn eclipse(to_sun: [f32; 3], visible: f32, hours: Option<f32>) -> f32 {
     if bodies.is_empty() {
         return visible;
     }
-    visible.min(sun_share(&at_hour(&bodies, hours), to_sun, crate::day_cycle::drawn_disc_radius()))
+    let now = at_time(&bodies, hours, crate::sun_live::orbit_days());
+    visible.min(sun_share(&now, to_sun, crate::day_cycle::drawn_disc_radius()))
 }
 
 /// The sun at clock `hours` on `world` for the tag's sun `tag`, and how
@@ -300,7 +410,10 @@ pub fn moon_at(world: &crate::day_cycle::World, tag: [f32; 3], hours: f32, offse
     if crate::day_cycle::sky_3d() {
         let bodies = placed();
         if spin_of(&bodies).is_some()
-            && let Some(p) = at_hour(&bodies, Some(hours)).iter().filter(|b| !b.ring).max_by(|a, b| a.radius.total_cmp(&b.radius))
+            && let Some(p) = at_time(&bodies, Some(hours), crate::sun_live::orbit_days())
+                .iter()
+                .filter(|b| !b.ring)
+                .max_by(|a, b| a.radius.total_cmp(&b.radius))
         {
             return Some(unit(p.centre));
         }
@@ -321,35 +434,66 @@ pub const SPACE_LIGHT: [f32; 3] = [1.0; 3];
 
 /// The bodies block's rows: a header (the sun's light on the bodies, rgb,
 /// and the count, w), the sun's light through the air at the eye (rgb:
-/// the sky's brightness and the dark sides' fill), then three a body: its
-/// centre (xyz) and radius (w), its axis (xyz) and half-width (w; 0 a
-/// sphere), its colour (rgb) and ring flag (w).
-pub const ROWS: usize = 2 + 3 * MAX_BODIES;
+/// the sky's brightness and the dark sides' fill), the sun at the authored
+/// hour (xyz, the relight's), then three a body: its centre (xyz) and
+/// radius (w), its axis (xyz) and half-width (w; 0 a sphere), its colour
+/// (rgb) and flags (w: 1 a ring, 2 a painted twin, [`Placed::twin`]).
+pub const ROWS: usize = 3 + 3 * MAX_BODIES;
 
 /// The rows for `bodies` lit by `space` (the sun's light on them,
 /// [`SPACE_LIGHT`]) under a sky lit by `eye` (the sun's colour through the
-/// air at the eye, `SkyTint::light`); count 0 while the sky is the
-/// original.
-pub fn rows(bodies: &[Placed], space: [f32; 3], eye: [f32; 3]) -> [[f32; 4]; ROWS] {
+/// air at the eye, `SkyTint::light`), the sun at the authored hour `noon`;
+/// count 0 while the sky is the original.
+pub fn rows(bodies: &[Placed], space: [f32; 3], eye: [f32; 3], noon: [f32; 3]) -> [[f32; 4]; ROWS] {
     let mut out = [[0.0f32; 4]; ROWS];
     let n = bodies.len().min(MAX_BODIES);
     out[0] = [space[0], space[1], space[2], n as f32];
     out[1] = [eye[0], eye[1], eye[2], 0.0];
+    out[2] = [noon[0], noon[1], noon[2], 0.0];
     for (i, b) in bodies.iter().take(n).enumerate() {
-        out[2 + 3 * i] = [b.centre[0], b.centre[1], b.centre[2], b.radius];
-        out[3 + 3 * i] = [b.axis[0], b.axis[1], b.axis[2], b.half_width];
-        out[4 + 3 * i] = [b.colour[0], b.colour[1], b.colour[2], if b.ring { 1.0 } else { 0.0 }];
+        let flags = if b.ring { 1.0 } else { 0.0 } + if b.twin { 2.0 } else { 0.0 };
+        out[3 + 3 * i] = [b.centre[0], b.centre[1], b.centre[2], b.radius];
+        out[4 + 3 * i] = [b.axis[0], b.axis[1], b.axis[2], b.half_width];
+        out[5 + 3 * i] = [b.colour[0], b.colour[1], b.colour[2], flags];
     }
     out
 }
 
+/// The sun at the authored hour the frame's relight reads: the noon sun
+/// of the tag's sun the frame noted (`sun_live::noted_tag`) on the ring in
+/// force; the tag's own with no ring.
+pub fn noon_now() -> Option<[f32; 3]> {
+    let tag = crate::sun_live::noted_tag()?;
+    Some(spin_of(&placed()).map_or(tag, |s| noon_sun(&s, tag)))
+}
+
+/// The painted parts the sky draw leaves out under the 3D sky (their
+/// shaders' tag names, `sky3d::Body::source`): the moon's, which the body
+/// carries round its orbit instead. Empty under the original sky.
+pub fn hidden_twins() -> Vec<String> {
+    if !crate::day_cycle::sky_3d() {
+        return Vec::new();
+    }
+    SOURCES.lock().unwrap_or_else(|e| e.into_inner()).iter().filter_map(|(kind, s)| (*kind == BodyKind::Moon).then(|| s.clone()).flatten()).collect()
+}
+
+/// Whether a sky part's shader named `shader` (a tag path) is one of
+/// `hidden` (by the path's last segment, case aside).
+pub fn names_twin(hidden: &[String], shader: &str) -> bool {
+    let leaf = |s: &str| s.rsplit(['\\', '/']).next().unwrap_or(s).to_ascii_lowercase();
+    let l = leaf(shader);
+    hidden.iter().any(|h| leaf(h) == l)
+}
+
 static BODIES: Mutex<Vec<Placed>> = Mutex::new(Vec::new());
+static SOURCES: Mutex<Vec<(BodyKind, Option<String>)>> = Mutex::new(Vec::new());
 
 /// Puts the map's bodies in force (the map load's saved environment,
 /// `level_light::sky_light_package`; Studio's edits).
 pub fn set_bodies(bodies: &[Body]) {
     let placed: Vec<Placed> = bodies.iter().take(MAX_BODIES).map(Placed::of).collect();
     *BODIES.lock().unwrap_or_else(|e| e.into_inner()) = placed;
+    *SOURCES.lock().unwrap_or_else(|e| e.into_inner()) = bodies.iter().take(MAX_BODIES).map(|b| (b.kind, b.source.clone())).collect();
     crate::day_cycle::touch();
 }
 
@@ -359,9 +503,14 @@ pub fn placed() -> Vec<Placed> {
 }
 
 /// The bodies the frame draws: those in force under the 3D sky at the live
-/// sun's clock hour (`sun_live::day_hours`), none under the original.
+/// sun's clock hour and orbit day (`sun_live::day_hours`, `orbit_days`),
+/// none under the original.
 pub fn drawn() -> Vec<Placed> {
-    if crate::day_cycle::sky_3d() { at_hour(&placed(), crate::sun_live::day_hours()) } else { Vec::new() }
+    if crate::day_cycle::sky_3d() {
+        at_time(&placed(), crate::sun_live::day_hours(), crate::sun_live::orbit_days())
+    } else {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]
@@ -406,11 +555,11 @@ mod tests {
     fn the_bodies_are_placed_to_scale() {
         let r = ring();
         assert_eq!((r.radius, r.centre), (5.0, [0.0, 0.0, 5.0]));
-        assert!((2.0 * r.half_width - 0.32).abs() < 1e-4, "{}", r.half_width);
+        assert!((2.0 * r.half_width - 0.318).abs() < 1e-4, "{}", r.half_width);
         let planet = Placed::of(&Body::of(BodyKind::Planet));
-        assert!((planet.radius - 69.911).abs() < 1e-3);
+        assert!((planet.radius - 41.3745).abs() < 1e-3);
         let d = dot(planet.centre, planet.centre).sqrt();
-        assert!((d - 502.3).abs() < 1.0, "{d}");
+        assert!((d - 297.3).abs() < 0.5, "{d}");
         // Seen from the eye it is exactly its painted size.
         assert!(((planet.radius / d).asin().to_degrees() - 8.0).abs() < 1e-3);
         let moon = Placed::of(&Body::of(BodyKind::Moon));
@@ -481,59 +630,171 @@ mod tests {
         }
     }
 
-    /// The day turns the sun, the planet and the moon together about the
-    /// ring's axis: the sun's way is the ring's (`day_cycle::World::ring`'s
-    /// sense), the planet keeps its angle to the sun but for the eye's
-    /// swing round the ring's centre (5,000 km over half a million: under
-    /// a degree), and the ring stays put.
+    /// The day turns the sun about the ring's axis the ring's way
+    /// (`day_cycle::World::ring`'s sense) and leaves the ring and the planet
+    /// where they stand.
     #[test]
     fn the_day_turns_the_sky_about_the_rings_axis() {
         let bodies = vec![ring(), Placed::of(&Body::of(BodyKind::Planet))];
         let tag = unit([0.2, 0.0, 1.0]);
-        let world = crate::day_cycle::World { axis: Some(0.0), tilt: Some(90.0 - angle(tag, [1.0, 0.0, 0.0])), ..crate::day_cycle::World::of_kind(crate::day_cycle::Kind::Ring) };
+        let off = sky_light::sky3d::SUN_OFF_PLANE_DEGREES;
+        let world = crate::day_cycle::World { axis: Some(0.0), tilt: Some(off), ..crate::day_cycle::World::of_kind(crate::day_cycle::Kind::Ring) };
+        let noon = sun_on_spin(&bodies, tag, 12.0).unwrap();
         for h in [6.0, 9.0, 15.5, 21.0] {
             let sun = sun_on_spin(&bodies, tag, h).unwrap();
             let (want, _) = world.sun_at(tag, h);
             assert!(angle(sun, want) < 0.05, "{h}: {sun:?} the world's {want:?}");
-            let turned = at_hour(&bodies, Some(h));
-            assert_eq!(turned[0], bodies[0], "the ring stays put");
-            let swing = angle(turned[1].centre, sun) - angle(bodies[1].centre, tag);
-            // The eye is at most the ring's diameter from where it stood.
-            assert!(swing.abs() < 10.0 / 502.0 * 57.3 * 1.05, "{h}: swing {swing}");
+            assert_eq!(at_time(&bodies, Some(h), 3.0), bodies, "{h}: the ring and the planet stay put");
         }
-        assert!(angle(sun_on_spin(&bodies, tag, 12.0).unwrap(), tag) < 1e-3, "the tag's sun at noon");
+        // Noon: the tag's bearing round the axis, 3 degrees off the plane.
+        assert!((noon[0].asin().to_degrees() - off).abs() < 1e-3, "{noon:?}");
+        assert!(noon[1].abs() < 1e-6 && noon[2] > 0.99);
         // Midnight: the sun under the floor, straight through the ring's centre.
         assert!(sun_on_spin(&bodies, tag, 0.0).unwrap()[2] < -0.9);
     }
 
-    /// The sun behind a body at a known hour. A sun 1.5 degrees off the
-    /// ring's plane clears the far arch at noon (0.92 degrees either side
-    /// overhead) and goes behind it low in the afternoon, where the arch
-    /// is wider; a moon 2.5 degrees off the noon sun slides over it in the
-    /// morning as the eye swings round the ring's centre (7:00 to 9:45).
+    /// The sun's orbit: whatever the tag's sun and however the ring lies,
+    /// the sun clears the arch at its highest and passes behind the arch's
+    /// legs every morning and every evening with the sun still up, and
+    /// while it is behind the level's light goes to nothing.
     #[test]
-    fn the_sun_passes_behind_the_arch_and_the_moon_at_known_hours() {
-        let r = crate::day_cycle::drawn_disc_radius();
-        let b = 1.5f32.to_radians();
+    fn the_sun_goes_behind_the_arch_every_day_and_the_light_drops() {
+        let r = disc_radius();
+        let night = crate::day_cycle::Night::default();
+        for (yaw, tilt) in [(0.0, 0.0), (30.0, 5.0), (200.0, -8.0)] {
+            let bodies = vec![Placed::of(&Body { yaw, tilt, ..Body::of(BodyKind::Ring) })];
+            for tag in [dir(40.0, 55.0), dir(120.0, 20.0), dir(300.0, 70.0)] {
+                let at = |h: f32| {
+                    let sun = sun_on_spin(&bodies, tag, h).unwrap();
+                    let share = sun_share(&at_hour(&bodies, Some(h)), sun, r);
+                    (sun, share, crate::day_cycle::light_of(sun, share, None, &night, 0.0).weight)
+                };
+                let hours: Vec<f32> = (0..2400).map(|i| i as f32 * 0.01).collect();
+                let high = hours.iter().copied().max_by(|a, b| at(*a).0[2].total_cmp(&at(*b).0[2])).unwrap();
+                let (_, share, weight) = at(high);
+                assert!(share == 1.0 && weight == 1.0, "{yaw} {tilt} {tag:?}: clear at its highest ({high})");
+                // Behind the arch with the sun a degree or more up.
+                let dark: Vec<f32> = hours.iter().copied().filter(|&h| { let (s, share, _) = at(h); s[2] > 0.02 && share == 0.0 }).collect();
+                let before = dark.iter().any(|&h| (h - high).rem_euclid(24.0) > 12.0);
+                let after = dark.iter().any(|&h| (h - high).rem_euclid(24.0) < 12.0);
+                assert!(before && after, "{yaw} {tilt} {tag:?}: behind the arch morning and evening: {dark:?}");
+                assert!(dark.iter().all(|&h| at(h).2 == 0.0), "the light goes while it is behind");
+            }
+        }
+    }
+
+    /// The planet stands still in the level's sky, so it passes in front of
+    /// the sun at the same hours every day if it lies on the sun's path,
+    /// and never if it lies off it by more than its own size: Substance 8
+    /// degrees across, 40 degrees round from the noon sun on its path,
+    /// hides it each afternoon; 17 degrees off the path it never does.
+    #[test]
+    fn the_planet_eclipses_the_sun_at_the_same_hour_each_day_when_on_its_path() {
+        let r = disc_radius();
+        let tag = unit([0.2, 0.0, 1.0]);
+        let ring = ring();
+        let spin = spin_of(&[ring]).unwrap();
+        let noon = noon_sun(&spin, tag);
+        let place = |off_plane: f32| {
+            let along = rotate(noon, spin.axis, (-40f32).to_radians());
+            let d = rotate(along, unit(cross(spin.axis, along)), (off_plane - sky_light::sky3d::SUN_OFF_PLANE_DEGREES).to_radians());
+            let (y, p) = crate::day_cycle::angles(d);
+            vec![ring, Placed::of(&Body { yaw: y.to_degrees(), pitch: p.to_degrees(), size: 8.0, ..Body::of(BodyKind::Planet) })]
+        };
+        let eclipsed = |bodies: &[Placed], day: f32| -> Vec<f32> {
+            (0..96)
+                .map(|q| q as f32 * 0.25)
+                .filter(|&h| {
+                    let sun = sun_on_spin(bodies, tag, h).unwrap();
+                    sun[2] > 0.2 && sun_share(&at_time(bodies, Some(h), day), sun, r) == 0.0
+                })
+                .collect()
+        };
+        let on = place(3.0);
+        let first = eclipsed(&on, 0.0);
+        assert!(!first.is_empty(), "eclipsed on the authored day");
+        assert!(first.iter().all(|h| (13.0..18.0).contains(h)), "in the afternoon: {first:?}");
+        assert_eq!(eclipsed(&on, 7.0), first, "the same hours a week on");
+        assert!(eclipsed(&place(20.0), 0.0).is_empty(), "off the sun's path: never");
+    }
+
+    /// The moon goes round the planet slowly (Substance's mass by Kepler:
+    /// tens of ring days), in the ring's plane, one face always to the
+    /// planet, and is back where it was painted after one orbit. The ring
+    /// and the planet do not move; the authored hour is the painted sky.
+    #[test]
+    fn the_moon_orbits_the_planet_slowly_and_tidally_locked() {
+        // Both across the ring's axis (+x), so the moon's orbit about it
+        // through the planet is a circle in the ring's plane.
+        let planet = Body { yaw: 90.0, ..Body::of(BodyKind::Planet) };
+        let moon = Body { yaw: 90.0, ..Body::of(BodyKind::Moon) };
+        let bodies = vec![ring(), Placed::of(&planet), Placed::of(&moon)];
+        assert_eq!(at_time(&bodies, Some(AUTHORED_HOUR), 0.0), bodies, "the authored hour");
+        let per = moon_orbit_days(&bodies).unwrap();
+        assert!((5.0..100.0).contains(&per), "{per} ring days");
+        let face = |b: &[Placed]| dot(unit(sub(b[1].centre, b[2].centre)), b[2].axis);
+        let a_day = 360.0 / per;
+        for (h, days) in [(0.0, 0.0), (18.0, 1.0), (6.0, 4.5)] {
+            let now = at_time(&bodies, Some(h), days);
+            assert_eq!((now[0], now[1]), (bodies[0], bodies[1]), "the ring and the planet stay put");
+            assert!((face(&now) - face(&bodies)).abs() < 1e-4, "tidally locked");
+            let swept = angle(sub(now[2].centre, now[1].centre), sub(bodies[2].centre, bodies[1].centre));
+            let want = (days + (h - AUTHORED_HOUR) / 24.0).abs() * a_day;
+            assert!((swept - want).abs() < 0.05 + 0.01 * want, "{h} {days}: {swept} of {want}");
+        }
+        // Under a degree round the planet each clock hour.
+        assert!(a_day / 24.0 < 1.0, "{a_day} degrees a ring day");
+        let back = at_time(&bodies, Some(AUTHORED_HOUR), per);
+        assert!(angle(back[2].centre, bodies[2].centre) < 0.05, "back after an orbit");
+    }
+
+    /// The painted twins keep the retail look at the authored hour (the
+    /// relight is exactly 1 wherever a twin is seen) and change with the
+    /// day: the arch overhead, its face turned from the noon sun, is
+    /// brighter at midnight with the sun under the floor. A body with no
+    /// painted part is never relit.
+    #[test]
+    fn the_twins_look_as_painted_at_the_authored_hour_and_relight_with_the_day() {
+        let b = 20f32.to_radians();
         let tag = [b.sin(), 0.0, b.cos()];
+        let r = Placed { twin: true, ..ring() };
+        let planet = Placed { twin: true, ..Placed::of(&Body { yaw: 90.0, pitch: 30.0, ..Body::of(BodyKind::Planet) }) };
+        let bodies = [r, planet];
+        let noon = sun_on_spin(&bodies, tag, AUTHORED_HOUR).unwrap();
+        let mut seen_twins = 0;
+        for yaw in (0..360).step_by(15) {
+            for pitch in (5..90).step_by(5) {
+                if let Some(f) = relight(&bodies, dir(yaw as f32, pitch as f32), noon, noon) {
+                    assert_eq!(f, 1.0, "{yaw} {pitch}");
+                    seen_twins += 1;
+                }
+            }
+        }
+        assert!(seen_twins > 10, "{seen_twins}");
+        let midnight = sun_on_spin(&bodies, tag, 0.0).unwrap();
+        let up = [0.0, 0.0, 1.0];
+        assert!(relight(&bodies, up, midnight, noon).unwrap() > 1.2, "the arch overhead lit at night");
+        let plain = [Placed { twin: false, ..r }];
+        assert_eq!(relight(&plain, up, midnight, noon), None);
+    }
+
+    /// The sun behind the arch at known hours. The sun 3 degrees off the
+    /// ring's plane (its disc 0.22 degrees) clears the far arch at noon
+    /// (0.91 degrees either side overhead) and goes wholly behind its legs
+    /// below 16 degrees up: before 7:05 and after 16:55 for a sun overhead
+    /// at noon.
+    #[test]
+    fn the_sun_passes_behind_the_arch_at_known_hours() {
+        let r = disc_radius();
+        let tag = [0.0, 0.0, 1.0];
         let ring_only = vec![ring()];
         let share = |bodies: &[Placed], h: f32| sun_share(&at_hour(bodies, Some(h)), sun_on_spin(bodies, tag, h).unwrap(), r);
         assert_eq!(share(&ring_only, 12.0), 1.0, "noon: over the arch");
-        assert_eq!(share(&ring_only, 16.67), 0.0, "16:40, 20 degrees up: behind the arch");
-        assert_eq!(share(&ring_only, 7.33), 0.0, "and in the morning");
-        // The moon: 100,600 km off, 1.5 degrees, 2.5 degrees along the
-        // spin from the noon sun.
-        let side = unit(cross([1.0, 0.0, 0.0], tag));
-        let mdir = unit(add(tag, scale(side, 2.5f32.to_radians().tan())));
-        let moon = Body { yaw: crate::day_cycle::angles(mdir).0.to_degrees(), pitch: crate::day_cycle::angles(mdir).1.to_degrees(), ..Body::of(BodyKind::Moon) };
-        let bodies = vec![Placed::of(&Body { size: 0.05, ..Body::of(BodyKind::Ring) }), Placed::of(&moon)];
-        assert_eq!(share(&bodies, 12.0), 1.0, "noon: the moon beside the sun");
-        let hidden: Vec<f32> = (0..=120)
-            .map(|i| 6.0 + i as f32 * 0.1)
-            .filter(|&h| sun_on_spin(&bodies, tag, h).unwrap()[2] > 0.2 && share(&bodies, h) == 0.0)
-            .collect();
-        assert!(!hidden.is_empty(), "the moon covers the sun at some daylight hour");
-        assert!(hidden.iter().all(|h| (6.5..10.0).contains(h)), "the morning only: {hidden:?}");
+        assert_eq!(share(&ring_only, 15.0), 1.0, "45 degrees up: clear");
+        assert_eq!(share(&ring_only, 17.5), 0.0, "7.5 degrees up: behind the arch");
+        assert_eq!(share(&ring_only, 6.5), 0.0, "and in the morning");
+        let edge = share(&ring_only, 7.2);
+        assert!(edge > 0.0 && edge < 1.0, "half behind at 7:12: {edge}");
     }
 
     #[test]
@@ -565,7 +826,7 @@ mod tests {
         // A point on the band's middle: the arch's leg 45 degrees up, +y.
         let q = [0.0f32, 5.0, 5.0];
         let to_sun = unit(scale(dir(200.0, 30.0), -1.0));
-        let planet = Placed { ring: false, centre: sub(q, scale(to_sun, 500.0)), radius: 69.911, axis: [0.0, 0.0, 1.0], half_width: 0.0, colour: [0.6; 3] };
+        let planet = Placed { ring: false, centre: sub(q, scale(to_sun, 500.0)), radius: 69.911, axis: [0.0, 0.0, 1.0], half_width: 0.0, colour: [0.6; 3], twin: false };
         let bodies = vec![r, planet];
         let x = sub(q, scale(to_sun, 500.0 - 69.911 - 1e-3));
         let (i, _, lit) = seen(&bodies, unit(x), to_sun).expect("the planet");
@@ -581,7 +842,7 @@ mod tests {
                 let (a, bq, c) = (sy * sy + sz * sz, py * sy + pz * sz, py * py + pz * pz - 25.0);
                 let disc = bq * bq - a * c;
                 let through = disc >= 0.0
-                    && [(-bq - disc.sqrt()) / a, (-bq + disc.sqrt()) / a].iter().any(|&t| t > 0.01 && (p[0] + t * s[0]).abs() < 0.16);
+                    && [(-bq - disc.sqrt()) / a, (-bq + disc.sqrt()) / a].iter().any(|&t| t > 0.01 && (p[0] + t * s[0]).abs() < 0.159);
                 assert_eq!(dark, through, "sample {d:?}: shader twin {dark}, f64 {through}");
                 dark
             })
@@ -615,7 +876,7 @@ mod tests {
         // shadow's edge through it, the shade towards +y.
         let top = [0.0, 0.0, 10.0];
         let edge = 69.911;
-        let planet = Placed { ring: false, centre: add(add(top, scale(night, 500.0)), [0.0, edge, 0.0]), radius: edge, axis: up, half_width: 0.0, colour: [0.6; 3] };
+        let planet = Placed { ring: false, centre: add(add(top, scale(night, 500.0)), [0.0, edge, 0.0]), radius: edge, axis: up, half_width: 0.0, colour: [0.6; 3], twin: false };
         let bodies = [r, planet];
         let towards = |phi: f32| unit([0.0, 5.0 * phi.to_radians().sin(), 5.0 - 5.0 * phi.to_radians().cos()]);
         let (i, lit) = at(&bodies, towards(135.0), night).unwrap();
@@ -656,12 +917,13 @@ mod tests {
         let planet = Placed::of(&Body { yaw: 0.0, pitch: 20.0, size: 10.0, ..Body::of(BodyKind::Planet) });
         let moon = Placed::of(&Body { yaw: 0.0, pitch: 20.0, size: 1.0, ..Body::of(BodyKind::Moon) });
         assert_eq!(first_hit(&[planet, moon], [0.0; 3], dir(0.0, 20.0)).map(|h| h.0), Some(1), "the nearer moon");
-        let rows = rows(&[ring(), planet], SPACE_LIGHT, [1.0, 0.5, 0.25]);
+        let rows = rows(&[ring(), Placed { twin: true, ..planet }], SPACE_LIGHT, [1.0, 0.5, 0.25], [0.0, 0.6, 0.8]);
         assert_eq!(rows[0], [1.0, 1.0, 1.0, 2.0]);
         assert_eq!(rows[1], [1.0, 0.5, 0.25, 0.0]);
-        assert_eq!(rows[4][3], 1.0, "a ring");
-        assert_eq!(rows[7][3], 0.0, "a sphere");
-        assert_eq!(rows[8], [0.0; 4]);
+        assert_eq!(rows[2], [0.0, 0.6, 0.8, 0.0], "the noon sun");
+        assert_eq!(rows[5][3], 1.0, "a ring");
+        assert_eq!(rows[8][3], 2.0, "a sphere, a painted twin");
+        assert_eq!(rows[9], [0.0; 4]);
     }
 
     #[test]
