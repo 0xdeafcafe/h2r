@@ -217,6 +217,9 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::game_link::GameLink));
     // vr.bench.*: the Game panel's VR bench (play::vr_bench).
     api.register(Box::new(super::vr_bench::VrBench));
+    // vr.editor.*: the VR editor page's graphics, headset stream, body
+    // orbit, weapon, keys and record (play::vr_editor).
+    api.register(Box::new(super::vr_editor::VrEditor));
     api.register(Box::new(super::mirror::Mirror));
     // game.*: the Game panel's picture of the paired game (play::picture).
     api.register(Box::new(super::game::Game));

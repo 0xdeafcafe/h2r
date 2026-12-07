@@ -91,6 +91,25 @@ One game session per Studio instance, launched (the UI) or connected (agents onl
   `recordings` (`vr.recordings`), `replay {file}` (`vr.replay`), `replay_stop`
   (`vr.replay.stop`) and `status`, which reads `{on, status, line, error, usb, busy, pose,
   recordings, picked, replay, shot}`. Steps answer `{"requested":true}` on a connected session. VR stays available while live tag editing waits for the map identity or checksum.
+- **VR editor.** `vr.editor.*` drive the VR editor page
+  ([vr-editor.md](../vr-editor.md)) and answer `{"requested":true}`; all but
+  the key map's file steps are `REFUSED` with no game session.
+  `graphics {key?, value?}` reads the game's Video settings
+  (`settings.list {screen: "video"}`) or sets one (`settings.set`);
+  `stream {on?, fps?}` turns the headset stream on and sets 1 to 10 frames a
+  second; `orbit {on?, azimuth_deg?, distance_m?, height_m?}` turns the body
+  view on and moves its camera round the player; `weapon {weapon}` gives a
+  weapon and opens its grip for `game.grip`; `keys {op: listen|cancel|bind|reset|save,
+  slot?, input?}` edits the key map (slots jump, crouch, fire, reload, melee,
+  grenade, switch_weapon, flashlight, switch_grenades, crouch_alt; inputs a, b,
+  x, y, left_grip, right_grip, left_stick, right_stick, left_trigger,
+  right_trigger; `bind`, `reset`, `cancel` and `save` need no game);
+  `record {op: status|save|replay|stop, name?, file?, speed?}` saves the
+  game's ring of headset samples and replays one. `status` reads
+  `{graphics: {read, reading, rows}, stream: {on, fps, frames}, orbit,
+  mirror, weapons, equipped, grip, keys: {rows, listening, dirty, path,
+  applied}, record: {status, last}, vr, line, error}` and needs the window or
+  `--serve`.
 - **VR bench.** `vr.bench.*` queue one step of the Game panel's VR bench
   ([game-view.md](../game-view.md#vr-bench)) and answer `{"requested":true}`;
   the controls are `REFUSED` with no game session. `give {weapon}` (a name of

@@ -58,7 +58,7 @@ hand in a running game, with no rebuild (`play::grip`, `game.grip`). It opens
 
 ### Enable VR
 
-**Engine → VR** opens the VR tools directly. Choose the content stage or
+**Engine → VR** opens the VR editor ([vr-editor.md](vr-editor.md)): graphics, the headset stream, the body view, the weapon hold, keys and record, with the controls below folded under **Session and rig**. Choose the content stage or
 a Halo 2 scenario in **Test scene**, then start the test. Studio remembers
 the selected scene in the active data root and leaves the editor's open
 scenario in place.

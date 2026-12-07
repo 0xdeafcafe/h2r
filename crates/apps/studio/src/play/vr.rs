@@ -46,6 +46,9 @@ pub enum VrOp {
     },
     /// The eyes as a PNG: `eyes`, `left` or `right`.
     Capture(String),
+    /// The stream's next frame: both eyes, into one file the next frame
+    /// overwrites (the VR editor's headset pane).
+    Frame,
     /// The recordings the game holds (`vr.recordings`).
     Recordings,
     /// Feed a recording through the game's pose path (`vr.replay`).
@@ -278,6 +281,18 @@ impl Play {
                 )
             }
             VrOp::ReplayStop => (method::VR_REPLAY_STOP, Value::Null, "replay-stop"),
+            VrOp::Frame => {
+                let out = std::env::temp_dir().join(format!("studio-vr-{}-stream.png", std::process::id()));
+                (
+                    method::VR_CAPTURE,
+                    json!(VrCaptureParams {
+                        view: "eyes".into(),
+                        out: Some(out.display().to_string()),
+                        max_px: None,
+                    }),
+                    "frame",
+                )
+            }
             VrOp::Capture(view) => {
                 self.vr.shots += 1;
                 let out = std::env::temp_dir().join(format!(
@@ -467,17 +482,21 @@ impl Play {
                     .vr
                     .say(format!("The replay status does not read: {e}"), true),
             },
-            "capture" => match serde_json::from_value::<VrCaptureReply>(reply) {
+            "capture" | "frame" => match serde_json::from_value::<VrCaptureReply>(reply) {
                 Ok(r) => match read_png(&r.path) {
                     Ok((size, rgba)) => {
                         let rev = self.vr.shot.as_ref().map_or(1, |s| s.rev + 1);
-                        self.vr.say(
-                            format!(
-                                "Captured {} at {}x{}, pose {}",
-                                r.view, size[0], size[1], r.pose_id
-                            ),
-                            false,
-                        );
+                        if what == "frame" {
+                            self.editor.stream.frames += 1;
+                        } else {
+                            self.vr.say(
+                                format!(
+                                    "Captured {} at {}x{}, pose {}",
+                                    r.view, size[0], size[1], r.pose_id
+                                ),
+                                false,
+                            );
+                        }
                         self.vr.shot = Some(Shot {
                             path: r.path.into(),
                             size,
