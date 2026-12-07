@@ -38,7 +38,7 @@ impl TagRef {
     pub fn is_none(self) -> bool {
         self.id == TagId::NULL
     }
-    fn decode(b: &[u8]) -> Self {
+    pub(crate) fn decode(b: &[u8]) -> Self {
         Self {
             group: FourCC::from_u32(u32_at(b, 0)),
             id: TagId(u32_at(b, 4)),
@@ -211,6 +211,9 @@ pub struct Changes {
     pub bitmap_refusal: Option<String>,
     /// The same for the Sound window's mouth curve edits.
     pub sound_refusal: Option<String>,
+    /// Top blocks with more elements than their source, written whole
+    /// with their nested blocks (the encounter editor's squads and zones).
+    pub tree_grown: Vec<TreeGrown>,
     /// The areas record (`game_markers::record`) the map would carry,
     /// when the areas differ from the ones it was opened with (empty when
     /// they were all taken off); none otherwise. A save appends it to the map's tail
@@ -223,6 +226,7 @@ impl Changes {
             && self.bsp_patches.is_empty()
             && self.grown.is_empty()
             && self.tag_grown.is_empty()
+            && self.tree_grown.is_empty()
             && self.strings.is_empty()
             && self.raw_patches.is_empty()
             && self.raw_appends.is_empty()
@@ -341,6 +345,19 @@ pub struct TagGrown {
     pub count: u32,
     /// Every element, in order.
     pub bytes: Vec<u8>,
+}
+
+/// A block written whole to the end of the metadata with the blocks its
+/// elements hold: `bytes` is the elements, then their nested blocks, and
+/// each offset in `rebase` is a nested pair's address word, which holds
+/// an offset into `bytes` until the save adds where the copy landed. The
+/// pair at `root` is then pointed at the copy.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TreeGrown {
+    pub root: u32,
+    pub count: u32,
+    pub bytes: Vec<u8>,
+    pub rebase: Vec<u32>,
 }
 
 /// A block written to a new place because it has more elements than its
@@ -484,6 +501,8 @@ pub struct Scenario {
     /// The ground label of each netgame flag that has one, by placement
     /// ([`ground`]).
     labels: std::collections::BTreeMap<PlacementId, ground::FlagLabel>,
+    /// The campaign encounter blocks ([`crate::encounters`]).
+    encounters: crate::encounters::EncounterState,
 }
 
 impl Scenario {
@@ -540,6 +559,7 @@ impl Scenario {
         };
         let mut scenario = Self::decode(id, loc.address, &bytes, tags, &mut fetch)?;
         scenario.volumes.resolve_names(map.strings());
+        scenario.encounters.resolve_names(map.strings());
         scenario.volume_names = scenario
             .volumes
             .triggers
@@ -641,6 +661,21 @@ impl Scenario {
             }
         };
         let scripted = u32_at(bytes, SCRIPT_NODES) != 0;
+        // The encounter blocks and the blocks they hold, from the payload
+        // or (grown by an earlier save) the metadata past it.
+        let mut encounters = crate::encounters::EncounterState::decode(bytes, &mut |at, len| {
+            let inside = at
+                .checked_sub(address)
+                .filter(|&s| u64::from(s) + u64::from(len) <= u64::from(size));
+            match inside {
+                Some(s) => Ok(bytes[s as usize..(s + len) as usize].to_vec()),
+                None if at >= address && at < address + size => {
+                    Err(Error::Invalid("an encounter block runs past the scenario payload"))
+                }
+                None => fetch(at, len),
+            }
+        });
+        encounters.scripted = scripted;
         // Blocks this editor writes must not overlap each other, or one
         // patch would change another block's element.
         let mut spans: Vec<(u64, u64)> = blocks
@@ -703,6 +738,7 @@ impl Scenario {
             areas: std::collections::BTreeMap::new(),
             areas_loaded: Vec::new(),
             labels: std::collections::BTreeMap::new(),
+            encounters,
         })
     }
 
@@ -1004,6 +1040,7 @@ impl Scenario {
             || self.names.entries != self.names.original
             || self.volume_blocks.iter().any(VolumeBlock::is_modified)
             || self.data_modified()
+            || self.encounters.is_modified()
     }
 
     /// What a save must write: the minimal fixed-size patches for blocks
@@ -1101,8 +1138,31 @@ impl Scenario {
             }
         }
         self.data_changes(&mut out.patches, &mut out.tag_grown);
+        self.encounters.changes(
+            self.address,
+            &mut out.patches,
+            &mut out.tag_grown,
+            &mut out.tree_grown,
+        );
         out.patches.sort();
         out
+    }
+
+    /// The campaign encounter blocks ([`crate::encounters`]).
+    pub fn encounters(&self) -> &crate::encounters::EncounterState {
+        &self.encounters
+    }
+
+    /// Make the encounters `next`. Returns what they were, for an undo.
+    /// Refused while the blocks do not read.
+    pub(crate) fn set_encounters(
+        &mut self,
+        next: crate::encounters::Encounters,
+    ) -> Result<crate::encounters::Encounters> {
+        if let Some(why) = &self.encounters.error {
+            return Err(Error::Declined(format!("the encounters do not read: {why}")));
+        }
+        Ok(std::mem::replace(&mut self.encounters.now, next))
     }
 
     /// Replace the patches to other tags' bytes (every changed run, not a
