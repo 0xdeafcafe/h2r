@@ -2021,7 +2021,8 @@ impl Play {
                         self.camera_refused = None;
                         return;
                     }
-                    "overlays" => return,
+                    // The pad and keys a held game is driven with: many a second.
+                    "overlays" | "input" => return,
                     _ => {}
                 }
                 app.info(format!("game: {what}"));
