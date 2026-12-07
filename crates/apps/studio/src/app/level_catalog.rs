@@ -27,6 +27,7 @@ use serde_json::{Value, json};
 
 use super::App;
 use super::content_sources::{opens, source_id};
+use super::store_levels::store_game;
 use super::map_cards::{Card, MapEntry};
 
 /// The registry with every game's finder: the composition root's one
@@ -59,8 +60,11 @@ pub enum What {
     Open(OpenWith),
     /// A source to import: its id ([`source_id`]) and the verb.
     Import { id: String, verb: &'static str },
+    /// A level of a source not imported yet: the click imports the source
+    /// and opens the level when the import ends.
+    ImportOpen { id: String, open: OpenWith },
     /// A level of an installed source Studio cannot read; why.
-    Locked(&'static str),
+    Locked(String),
     /// A source nothing can import; why.
     Unsupported(&'static str),
     /// A package under `<data>/maps`, by key.
@@ -100,7 +104,8 @@ impl Entry<'_> {
     /// The card's tooltip: its own words, then where else the level is.
     pub fn tooltip(&self) -> Option<String> {
         let own = match &self.what {
-            What::Locked(why) | What::Unsupported(why) => Some((*why).to_owned()),
+            What::Locked(why) => Some(why.clone()),
+            What::Unsupported(why) => Some((*why).to_owned()),
             _ => self.tip.clone(),
         };
         let also = (!self.also.is_empty()).then(|| format!("also on: {}", self.also.join(", ")));
@@ -320,6 +325,9 @@ impl App {
 
     /// The level currently shown from the source `kind` at `path`.
     fn level_is_current(&self, kind: Kind, path: &std::path::Path, stem: &str) -> bool {
+        if let Some(game) = store_game(kind) {
+            return self.store_loaded.as_deref() == Some(game.map_name(stem).as_str());
+        }
         if !self.source_is_open(kind, path) {
             return false;
         }
@@ -420,14 +428,31 @@ impl App {
                     .filter(|l| l.mode == mode)
                     .map(|l| {
                         let (title, card) = self.level_name(kind, &f.path, &l.stem);
-                        let what_kind = opens(kind);
-                        let what = match what_kind {
-                            Ok(()) => What::Open(OpenWith::Content { kind, path: f.path.clone(), map: l.stem.clone() }),
-                            Err(why) => What::Locked(why),
+                        let open = OpenWith::Content { kind, path: f.path.clone(), map: l.stem.clone() };
+                        // A level of the tag store opens when imported; a
+                        // card that cannot says so in its second line.
+                        let (what, note) = match (store_game(kind), opens(kind)) {
+                            (_, Err(why)) => (What::Locked(why.to_owned()), None),
+                            (Some(game), Ok(())) if !self.store_holds(game, &l.stem) => {
+                                if state == "installing" {
+                                    (What::Locked("Importing now; the level can be opened when it is done".into()), Some("importing"))
+                                } else {
+                                    (What::ImportOpen { id: id.clone(), open }, Some("import to open"))
+                                }
+                            }
+                            _ => (What::Open(open), None),
+                        };
+                        let locked = matches!(what, What::Locked(_));
+                        let tip = match &what {
+                            What::ImportOpen { .. } => Some("Not imported yet: this imports the source, then opens the level".to_owned()),
+                            _ => card.map(|c| c.description.clone()).filter(|d| !d.is_empty()),
                         };
                         Entry {
                             id: format!("here-{}-{tag}-{}", f.slug, l.stem),
-                            line: format!("{}.map \u{b7} {}", l.stem, mode.label()),
+                            line: match note {
+                                Some(note) => format!("{}.map \u{b7} {note}", l.stem),
+                                None => format!("{}.map \u{b7} {}", l.stem, mode.label()),
+                            },
                             title,
                             stem: l.stem.clone(),
                             mode,
@@ -436,9 +461,9 @@ impl App {
                             card,
                             picture: self.level_picture(&f.path, &l.stem).or(card.and_then(|c| c.picture.as_ref())),
                             package_dir: None,
-                            tip: card.map(|c| c.description.clone()).filter(|d| !d.is_empty()),
+                            tip,
                             edition: f.edition.to_owned(),
-                            rank: rank_of(state == "installed", false, matches!(what_kind, Err(_))),
+                            rank: rank_of(state == "installed", false, locked),
                             also: Vec::new(),
                         }
                     })
