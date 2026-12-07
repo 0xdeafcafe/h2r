@@ -67,6 +67,11 @@ pub struct LevelContent {
     /// left out keeping its default; `None` without one (no clouds). Its
     /// sun is the sky's ([`clouds_document`]).
     pub clouds: Option<sky_clouds::SkyClouds>,
+    /// The level's world, `[world]`: a `wrld` document's fields
+    /// (`sky_light::world::SkyWorld`: `kind`, and the angles a kind takes),
+    /// what the day cycle moves its sun by; `None` without one (the default
+    /// planet). The store keeps it beside the entry (`h1_store::WORLD_FILE`).
+    pub world: Option<sky_light::world::SkyWorld>,
 }
 
 /// The content of level `stem` from the checkout's `content` folder.
@@ -122,12 +127,12 @@ fn parse_fog(fog: &toml::Table) -> Result<Fog, String> {
 }
 
 /// Reads a level content file: `base`, an optional `[fog]` (`color`,
-/// `density`, `start`, `opaque`), `[sky]` (`fallback_color`) and an
-/// optional `[clouds]` (the fields of a `sky-clouds` document), nothing
-/// else.
+/// `density`, `start`, `opaque`), `[sky]` (`fallback_color`), an optional
+/// `[clouds]` (the fields of a `sky-clouds` document) and an optional
+/// `[world]` (the fields of a `wrld` document), nothing else.
 pub fn parse_content(text: &str) -> Result<LevelContent, String> {
     let t: toml::Table = text.parse().map_err(|e: toml::de::Error| e.to_string())?;
-    if let Some(k) = t.keys().find(|k| !["base", "fog", "sky", "clouds"].contains(&k.as_str())) {
+    if let Some(k) = t.keys().find(|k| !["base", "fog", "sky", "clouds", "world"].contains(&k.as_str())) {
         return Err(format!("unknown key {k}"));
     }
     let base = t
@@ -168,7 +173,15 @@ pub fn parse_content(text: &str) -> Result<LevelContent, String> {
             Some(c)
         }
     };
-    Ok(LevelContent { base, fog, sky_fallback: [r, g, b], clouds })
+    let world = match t.get("world") {
+        None => None,
+        Some(v) => {
+            let w: sky_light::world::SkyWorld = v.clone().try_into().map_err(|e: toml::de::Error| format!("[world]: {e}"))?;
+            w.check().map_err(|e| format!("[world]: {e}"))?;
+            Some(w)
+        }
+    };
+    Ok(LevelContent { base, fog, sky_fallback: [r, g, b], clouds, world })
 }
 
 /// The level's cloud layer as the store keeps it beside the entry
@@ -850,6 +863,11 @@ fn convert_and_enter<R: Read + Seek>(
             }
             if let Err(e) = store.put_level_clouds(&stem, clouds_document(content.clouds, sun.ok().flatten()).as_deref()) {
                 eprintln!("{stem}: the cloud layer not written: {e}");
+            }
+            // The level's world (`[world]`); a level with none removes a
+            // stale one and is the default planet.
+            if let Err(e) = store.put_level_world(&stem, content.world.map(|w| w.to_yaml()).as_deref()) {
+                eprintln!("{stem}: the world not written: {e}");
             }
             Ok(())
         }

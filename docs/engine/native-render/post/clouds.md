@@ -213,9 +213,10 @@ A map's cloud layer is a tag of our own group `clds`, and its world (what the da
 | a `clds` tag with a value out of range | as with none, and `problems` says which value |
 | no `clds` tag, served from a converted store level with a `clouds.yaml` | the level's layer (`sky_tags::level_layer`) |
 | no `clds` tag | no clouds |
+| no `wrld` tag, served from a converted store level with a `world.yaml` | the level's world (`sky_tags::level_world`) |
 | no `wrld` tag | the default planet, its noon sun the sky tag's |
 
-A converted level (from the store) has its own layer: the Halo 1 import writes a `sky-clouds` document (`SkyClouds` as YAML) from the level's sky ([sky.md](../../../games/h1/assets/sky.md), "Clouds"), and the Halo 3 import one from the level's authored `[clouds]` in `content/halo3/levels/<stem>.toml`, its fallback sun the sky's ([scenario.md](../../../games/h3/scenario.md)), to `<data>/tags/<game>/levels/<stem>/clouds.yaml`. The map load takes it when the map is served from a store level's image and has no `clds` tag that reads (`game_core::sandbox::level_clouds`, `sky_tags::level_layer`). The converters do not write a `clds` tag yet.
+A converted level (from the store) has its own layer: the Halo 1 import writes a `sky-clouds` document (`SkyClouds` as YAML) from the level's sky ([sky.md](../../../games/h1/assets/sky.md), "Clouds"), and the Halo 3 import one from the level's authored `[clouds]` in `content/halo3/levels/<stem>.toml`, its fallback sun the sky's ([scenario.md](../../../games/h3/scenario.md)), to `<data>/tags/<game>/levels/<stem>/clouds.yaml`. The map load takes it when the map is served from a store level's image and has no `clds` tag that reads (`game_core::sandbox::level_clouds`, `sky_tags::level_layer`). Its world is the same: the Halo 1 import writes `world.yaml` from the level's lore (`h1_convert::sky_world::WORLDS`), the Halo 3 import from the level's `[world]`, and the map load takes it when the map has no `wrld` tag that reads (`game_core::sandbox::level_world`, `sky_tags::level_world`; `render.clouds` names it under `world.source`, `level`). A store level's image is built without the content packages, so a `content/sky` tag item never reaches it; the import's files are its layer and its world.
 
 The renderer reads `sky_clouds::get` every frame: the layer in force with the session's `clouds.*` overrides over it.
 
@@ -487,7 +488,7 @@ Studio's level **Environment** tool edits every field of the map's `clds` tag, w
 | Level | Map | Tag source | Style | Why |
 |---|---|---|---|---|
 | Ascension | `ascension` | `tags/ascension.clds.yaml` | cumulus and decks (deck 0.3, style 0.6) | the spire stands above a sea of cloud: deep sunlit tops and broken sheets below it (base -760, top 40), frayed rims, dark gaps, coverage 0.42, density 0.06, sun 0.9, base share 0.7, shape 3000, detail 450, curl 1.3, edge 0.8, streak 1.5, cirrus 0.3 at 3000, reach 20000, fade 4 degrees (the sea lies below the horizon), the best test of depth and parallax |
-| Delta Halo, Uprising | `05a_deltaapproach`, `08a_deltacliffs` | `tags/delta.clds.yaml` | a broken deck (0.25) with heaped tops, frayed rims (0.35) | Fable's reviews of the in-game frames and the owner's "blobs of mayo" ([the note](../notes/2026-12-06-clouds-decks.md)): mostly open sky with a few banks kilometres across that sit in the retail sky's dusky indigo: base 700, 1100 deep, density 0.06, coverage 0.4, cloud type 0.75, stretch 2, curl 0.8, shape 3000, detail 450, edge 1 at 0.35, streak 3, thin 0.6, powder 0.25, multi 0.75, sky strength 3.5, cirrus 0.45 at 4000, a low sun (12 degrees) at 285 degrees, the painted dusk glow's heading as estimated from the frames, strength 0.8, tint `[1.0, 0.70, 0.55]`, ambient `[0.07, 0.07, 0.11]` with no cube, base share 0.7, reach 24000, fade 10 degrees so the painted mountains stay, `full_res` for the strands |
+| Delta Halo, Regret | `05a_deltaapproach`, `05b_deltatowers` | `tags/delta.clds.yaml` | a broken deck (0.25) with heaped tops, frayed rims (0.35) | Fable's reviews of the in-game frames and the owner's "blobs of mayo" ([the note](../notes/2026-12-06-clouds-decks.md)): mostly open sky with a few banks kilometres across that sit in the retail sky's dusky indigo: base 700, 1100 deep, density 0.06, coverage 0.4, cloud type 0.75, stretch 2, curl 0.8, shape 3000, detail 450, edge 1 at 0.35, streak 3, thin 0.6, powder 0.25, multi 0.75, sky strength 3.5, cirrus 0.45 at 4000, a low sun (12 degrees) at 285 degrees, the painted dusk glow's heading as estimated from the frames, strength 0.8, tint `[1.0, 0.70, 0.55]`, ambient `[0.07, 0.07, 0.11]` with no cube, base share 0.7, reach 24000, fade 10 degrees so the painted mountains stay, `full_res` for the strands |
 | Coagulation, Beaver Creek | `coagulation`, `beavercreek` | `tags/multiplayer.clds.yaml` | veil field | shaped by and crossfades with `coag_cloudcover`, 2600 to 4200: coverage 0.35, opacity 0.5, tones `[0.59, 0.62, 0.64]`, `[0.76, 0.79, 0.81]`, `[0.88, 0.90, 0.91]` (blue-grey), sun 0.4 at 45 degrees |
 | Zanzibar, Dune | `zanzibar`, `dune` | `tags/zanzibar.clds.yaml` | soft cumulus field | crossfades with `clouds_low`: coverage 0.3, opacity 0.45, tones `[0.52, 0.51, 0.51]`, `[0.71, 0.68, 0.64]`, `[0.86, 0.82, 0.73]` (cream), warm sun `[1.0, 0.93, 0.82]` 0.5 |
 | Headlong | `headlong` | `tags/headlong.clds.yaml` | smog and dusk stratus | crossfades with `nm_clouds_low` and `ec_misty`: coverage 0.38, opacity 0.5, tones `[0.39, 0.30, 0.25]`, `[0.49, 0.37, 0.29]`, `[0.63, 0.43, 0.27]` (amber), amber sun 0.4 at 15 degrees |
@@ -496,7 +497,53 @@ Studio's level **Environment** tool edits every field of the map's `clds` tag, w
 | Outskirts | `03a_oldmombasa` | `tags/earth.clds.yaml` | mostly wispy (0.8) | hazy streaks over the city in a warm late sun: base 550, 300 deep, density 0.03, stretch 3, curl 0.8, shape 3500, detail 450, edge 1, streak 4, thin 0.7, cirrus 0.6 (stretch 8), sun 0.7, base share 0.75, reach 20000, fade 8 degrees, shafts 0.5 |
 | Blood Gulch (Halo 1) | `bloodgulch` | the store's `clouds.yaml`, converted at import | cumulus | Halo 1's `clouds puffy light`: coverage 0.266 from its mask, base 276 (250 over the canyon's top), 187.5 deep, wind along the tile's slide ([sky.md](../../../games/h1/assets/sky.md), "Clouds") |
 
-Also covered: Terminal and Halo 3's Valhalla (`riverworld`, its own cloud meshes drawn beside the procedural weather) (`tags/multiplayer.clds.yaml`), Metropolis, Regret, Quarantine Zone and `08b_deltacontrol`. Delta Tap (Sanctuary) has no `clds` tag: its clouds are in its dome picture. Interiors (Lockout, Midship, Cairo Station) have none. Every shipped tag keeps a fine step at or under 0.5 of optical depth (`a_fine_step_keeps_a_full_clouds_depth_under_half`).
+Every shipped tag keeps a fine step at or under 0.5 of optical depth (`a_fine_step_keeps_a_full_clouds_depth_under_half`, over every `tags/*.clds.yaml`).
+
+### Every level
+
+Each Halo 2 level by its map file's stem, its cloud item (`tags/<name>.clds.yaml`, or none), its world (`tags/<name>.wrld.yaml`; kinds in [day-night.md](../lighting/day-night.md)), its sky light (`light/<name>.light.yaml`, [dynamic-live-gi.md](../lighting/dynamic-live-gi.md), "Sky light"), and why. Maps sharing a sky share an item. Each layer is tuned from its sky tag (read from the extracted tag repository): the painted cloud layers it crossfades with (`painted_clouds`), the fog's colour for the tones and the ambient, and the sky light's heading, pitch and warmth for the item's sun, so Retail lights the clouds from where Dynamic's sun stands. The older items (Ascension, Headlong, Containment, the multiplayer veil, Zanzibar, Burial Mounds, Earth, Delta) keep the suns they were tuned to by eye. `every_level_has_clouds_or_says_why_not_and_a_world` (`game_render::sky_tags`) holds this table to the package: every level in one `clds` item or in its no-clouds list, and in one `wrld` item.
+
+| Map | Level | Clouds | World | Sky light | Why |
+|---|---|---|---|---|---|
+| `00a_introduction` | The Heretic (intro) | none | `fixed` | `enclosed` | cutscenes in High Charity and space |
+| `01a_tutorial` | The Armory | none | `fixed` | `enclosed` | Cairo Station's interior |
+| `01b_spacestation` | Cairo Station | none | `fixed` | `enclosed` | space; Earth is a picture |
+| `03a_oldmombasa`, `03b_newmombasa` | Outskirts, Metropolis | `earth` | `earth` (planet, -4) | `haze` | hazy wisps over the city; Mombasa |
+| `04a_gasgiant`, `04b_floodlab` | The Arbiter, The Oracle | `gasgiant` (haze) | `fixed` | `alien` | the storm bands are dome pictures (`one_alpha_env`), kept; faint amber wisps over them, the sky's sun 35/35 |
+| `05a_deltaapproach`, `05b_deltatowers` | Delta Halo, Regret | `delta` | `delta` (ring) | `dusk` | the lake and temple at dusk (the reviewed broken deck) |
+| `06a_sentinelwalls`, `06b_floodzone` | Sacred Icon, Quarantine Zone | `sentinel` (veil) | `delta` (ring) | `storm` | crossfades with `sky_shq_cloudcover`, `sky_shq_stormcloud`, `sky_shq_stormcloud3`; storm grey, sun 105/35 |
+| `07a_highcharity`, `07b_forerunnership` | Gravemind, High Charity | `highcharity` (veil) | `fixed` | `alien` | the dome's air: crossfades with `sky_high_clouds`, dark teal, sun 90/18 |
+| `08a_deltacliffs` | Uprising | `deltacliffs` (veil) | `delta` (ring) | `storm` | crossfades with `dcr_cloudcover`; grey-green haze, sun 216/37 |
+| `08b_deltacontrol` | The Great Journey | `deltacontrol` (veil) | `delta` (ring) | `storm` | crossfades with `dcr_cloudcover_b`; sun 190/25 |
+| `ascension` | Ascension | `ascension` | `planet` | `clear` | the sea of cloud under the spire; its overcast cover is the sky's colour, kept |
+| `beavercreek`, `coagulation` | Beaver Creek, Coagulation | `multiplayer` (veil) | `delta` (ring) | `clear` | `coag_cloudcover` (edits item); the sky draws the ring |
+| `burial_mounds` | Burial Mounds | `burial_mounds` | `planet` | `haze` | dusk altocumulus, `moon_clouds` |
+| `colossus` | Colossus | `colossus` (haze) | `fixed` | `alien` | the gas mine's sky, red sun 240/30 |
+| `cyclotron` | Ivory Tower | `cyclotron` (veil) | `planet` | `clear` | crossfades with its `clouds_low`; lavender haze, sun 150/40 |
+| `foundation` | Foundation | none | `planet` | `enclosed` | an underground facility |
+| `headlong` | Headlong | `headlong` | `earth` (planet) | `haze` | `nm_clouds_low`, `ec_misty` |
+| `lockout` | Lockout | `lockout` (blizzard haze) | `fixed` | `snow` | clouds painted into the dome and mountains; a low, deep, faint layer the outpost stands in; the tag's sun is under the horizon, so a day built from it means nothing |
+| `midship` | Midship | none | `fixed` | `enclosed` | a ship's interior |
+| `waterworks` | Waterworks | `waterworks` (veil) | `planet` | `clear` | Zanzibar's `clouds_low` through the roof, Zanzibar's tones, its own sun 10/60 |
+| `zanzibar`, `dune` | Zanzibar, Relic | `zanzibar` (veil) | `zanzibar` (planet, -6.2), `planet` | `clear` | `clouds_low` |
+| `backwash` | Backwash | none | `delta` (ring) | `storm` | a black dome under fog that closes at 20 units |
+| `containment` | Containment | `containment` | `delta` (ring) | `clear` | `sky_shq_stormcloud_noon` |
+| `deltatap` | Sanctuary | none | `delta` (ring) | `clear` | its clouds are painted into the dome picture |
+| `elongation` | Elongation | none | `fixed` | `enclosed` | space |
+| `gemini` | Gemini | `gemini` (veil) | `fixed` | `alien` | High Charity's `sky_high_clouds`, sun 270/18 |
+| `triplicate` | Terminal | `triplicate` (veil) | `earth` (planet) | `storm` | crossfades with `triplicate_clouds`; grey storm haze, sun 190/50 |
+| `turf` | Turf | `turf` (veil) | `earth` (planet) | `haze` | crossfades with its `clouds_low`; Mombasa's warm haze, sun 135/35 |
+| `warlock` | Warlock | `warlock` (haze) | `planet` | `storm` | Ascension's overcast cover kept whole; faint wisps over the roof, sun 310/55 |
+| `derelict` | Desolation | `derelict` (veil) | `delta` (ring) | `clear` | crossfades with its `clouds_low`; the ring in the sky, sun 302/41 |
+| `highplains`, `highplains2` | Tombstone | `highplains` (veil) | `planet` | `haze` | crossfades with `highplains_clouds_low`; sandy haze, sun 110/40 |
+
+Converted store levels take no package tag item (their image is built without the packages): the import writes `clouds.yaml` and `world.yaml` beside the level's entry ("The cloud tag"). Their `sky-light` items match the map's header name, the bare stem, so Halo 1's `beavercreek` and Halo 3's `zanzibar` take Halo 2's items of the same name.
+
+| Store level | Clouds | World | Sky light |
+|---|---|---|---|
+| Halo 1, open (`bloodgulch`, `sidewinder`, `damnation`, `prisoner`, `wizard`, `hangemhigh`, `beavercreek`, `dangercanyon`, `deathisland`, `gephyrophobia`, `icefields`, `infinity`, `timberland`, `a30`, `a50`, `b30`, `b40`, `c10`, `c40`) | the import's, from the sky's `schi` cloud shader at the judged coverage (`VIBE_COVERAGE`; [sky.md](../../../games/h1/assets/sky.md), "Clouds"); none where the sky has no cloud shader or the look none | `ring` (Alpha Halo) | `clear`; `snow` for `sidewinder`, `icefields`, `prisoner`, `b40`; `storm` for `c10` |
+| Halo 1, closed (`boardingaction`, `carousel`, `chillout`, `longest`, `putput`, `ratrace`, `a10`, `c20`, `d20`, `d40`) | none (`VIBE_COVERAGE`) | `fixed` | `enclosed` |
+| Halo 3 (`content/halo3/levels/<stem>.toml`) | `[clouds]`: Valhalla's fair-weather layer; thin, tall wisps for the others, tinted as each fog | `[world]`: `riverworld` planet 40, `cyberdyne` planet -3.4, `zanzibar` planet -6.2, `chill`, `shrine` fixed (the Ark), the rest planet at the sky's noon | `clear` (`riverworld`, `guardian`, `cyberdyne`, `deadlock`, `construct`), `haze` (`shrine`, `salvation`), `storm` (`isolation`), `snow` (`chill`, `snowbound`) |
 
 ## The preview
 

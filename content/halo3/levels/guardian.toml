@@ -28,3 +28,52 @@ opaque = 160.0
 # cool daylight grey, near the fog's colour.
 [sky]
 fallback_color = [0.6, 0.65, 0.7]
+
+# The repo's volumetric clouds over the level (a `sky-clouds` document's
+# fields, docs/engine/native-render/post/clouds.md, "The cloud tag"; drawn
+# when the Graphics row Clouds is On), authored: a cool daylight over the
+# jungle, a few faint streaks above the canopy, the pale haze below them.
+# Tall, thin wisps drawn out along the wind, never heaped: the import lights
+# them by the sun the sky names (docs/games/h3/dynamic-lighting.md, "The
+# sun").
+[clouds]
+coverage = 0.3
+altitude = 500.0
+thickness = 900.0
+density = 0.01
+wind = [2.5, 1.0]
+detail = 0.75
+cloud_type = 0.2
+style = 1.0
+stretch = 4.0
+curl = 1.0
+shape_size = 3500.0
+detail_size = 450.0
+weather_size = 24000.0
+sun_tint = [1.0, 0.97, 0.92]
+sun_strength = 0.55
+ambient = [0.5, 0.55, 0.6]
+ambient_bottom = 0.75
+max_distance = 20000.0
+horizon_fade_deg = 8.0
+shafts = 0.3
+edge = 1.0
+edge_size = 0.35
+streak = 5.6
+thin = 0.75
+powder = 0.2
+multi = 0.75
+bounce = 0.35
+silver = 0.4
+sky_strength = 3.0
+cirrus = 0.25
+cirrus_altitude = 4000.0
+cirrus_size = 12000.0
+cirrus_stretch = 8.0
+
+# The level's world, what the day cycle moves its sun by (a `wrld`
+# document's fields, docs/engine/native-render/lighting/day-night.md, "Other
+# games"): a planet's day whose noon sun is the sky's (its world is not
+# named in the game).
+[world]
+kind = "planet"

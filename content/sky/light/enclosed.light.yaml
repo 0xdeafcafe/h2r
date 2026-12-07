@@ -1,0 +1,19 @@
+# Space, ships, stations and sealed interiors: a fixed sun or one barely
+# seen, so the model never moves from the painted sky's light, which is
+# kept whole; no aerial haze over the halls.
+#
+# The `sky-light` item
+# (docs/engine/native-render/lighting/dynamic-live-gi.md, "Sky light"):
+# the painted sky's share against the model (`authored`), how far the
+# clouds dim the sky's light (`cloud`), the repaint share, the air's
+# Rayleigh and Mie scale over Earth's, the ground's albedo, km of air a
+# world unit, the aerial perspective. A field left out keeps its default.
+format: 1
+authored: 1.0
+cloud: 0.3
+repaint: 0.5
+rayleigh: 1.0
+mie: 1.0
+albedo: 0.3
+scale: 0.05
+aerial: 0.0

@@ -52,3 +52,12 @@ ambient_bottom = 0.45
 max_distance = 20000.0
 horizon_fade_deg = 8.0
 shafts = 1.0
+
+# The level's world, what the day cycle moves its sun by (a `wrld`
+# document's fields, docs/engine/native-render/lighting/day-night.md, "Other
+# games"): a planet's day at about 40 degrees north, so the valley has a
+# sunrise, a sunset and a night. North is set from the sky's sun's side, so
+# the noon sun keeps its heading.
+[world]
+kind = "planet"
+latitude = 40.0

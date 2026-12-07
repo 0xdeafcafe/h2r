@@ -1127,7 +1127,18 @@ impl Store {
     /// ([`crate::level::CLOUDS_FILE`] in the level's folder), or removes a
     /// stale one when `yaml` is `None` (the sky has no cloud layer).
     pub fn put_level_clouds(&self, stem: &str, yaml: Option<&str>) -> Result<()> {
-        let path = crate::level::level_dir(&self.dir(), stem).join(crate::level::CLOUDS_FILE);
+        self.put_level_file(stem, crate::level::CLOUDS_FILE, yaml)
+    }
+
+    /// Writes level `stem`'s world ([`crate::level::WORLD_FILE`] in the
+    /// level's folder), or removes a stale one when `yaml` is `None` (the
+    /// import gives the level no world: the default planet).
+    pub fn put_level_world(&self, stem: &str, yaml: Option<&str>) -> Result<()> {
+        self.put_level_file(stem, crate::level::WORLD_FILE, yaml)
+    }
+
+    fn put_level_file(&self, stem: &str, file: &str, yaml: Option<&str>) -> Result<()> {
+        let path = crate::level::level_dir(&self.dir(), stem).join(file);
         match yaml {
             Some(text) => write_atomic(&path, text.as_bytes()),
             None => match std::fs::remove_file(&path) {

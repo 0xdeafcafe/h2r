@@ -32,6 +32,6 @@ pub use bridge::{Built, PAYLOAD_GROUPS, Refs, payload_of};
 pub use error::{Error, Result};
 pub use inputs::{Inputs, InputsHash};
 pub use memo::{Fingerprint, MemoOut};
-pub use level::{CLOUDS_FILE, LevelEntry, LevelInfo, PREVIEW_FILES, clouds_path, level_dir, preview_path};
+pub use level::{CLOUDS_FILE, LevelEntry, LevelInfo, PREVIEW_FILES, WORLD_FILE, clouds_path, level_dir, preview_path, world_path};
 pub use sources::{LevelKind, Plan, Skipped, Source, SourceKind};
 pub use store::{Action, IndexEntry, LEVEL_OWN, Outcome, SourceInfo, Store, View, level_own};

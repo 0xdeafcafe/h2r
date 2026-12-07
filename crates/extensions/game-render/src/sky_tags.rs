@@ -23,6 +23,7 @@ use std::sync::Mutex;
 use guest_layout::memory::GuestMemory;
 use serde_json::{Value, json};
 use sky_clouds::{self, SkyClouds};
+use sky_light::world::SkyWorld;
 
 /// Where a map's layer came from.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -61,6 +62,21 @@ pub fn level_layer(path: Option<&Path>) -> (Option<SkyClouds>, Option<String>) {
     }
 }
 
+/// The level file's world for a map with no `wrld` tag, as [`level_layer`]:
+/// the world when the file reads, nothing when it is absent (the default
+/// planet), a problem when it does not read.
+pub fn level_world(path: Option<&Path>) -> (Option<SkyWorld>, Option<String>) {
+    let Some(path) = path else { return (None, None) };
+    match std::fs::read_to_string(path) {
+        Ok(text) => match SkyWorld::parse(&text) {
+            Ok(w) => (Some(w), None),
+            Err(e) => (None, Some(format!("{}: {e}", path.display()))),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => (None, None),
+        Err(e) => (None, Some(format!("{}: {e}", path.display()))),
+    }
+}
+
 /// Each link from a loaded map to its store level's own layer
 /// (`game_core::sandbox::level_clouds`), as the map load found it: the
 /// boot's data root, the sandbox the map's image was built for (`None`: the
@@ -71,6 +87,9 @@ pub struct LevelLink {
     pub built_for: Option<String>,
     /// `<data>/tags/<game>/levels/<stem>/clouds.yaml`; it may be absent.
     pub file: Option<PathBuf>,
+    /// `<data>/tags/<game>/levels/<stem>/world.yaml`, the level's world
+    /// (`game_core::sandbox::level_world`); it may be absent.
+    pub world_file: Option<PathBuf>,
 }
 
 impl LevelLink {
@@ -86,7 +105,10 @@ impl LevelLink {
         let file = data_root
             .as_deref()
             .and_then(|root| game_core::sandbox::level_clouds(root, map));
-        Self { data_root, built_for, file }
+        let world_file = data_root
+            .as_deref()
+            .and_then(|root| game_core::sandbox::level_world(root, map));
+        Self { data_root, built_for, file, world_file }
     }
 
     /// Why the map has no level file to read, the first link that is
@@ -109,6 +131,8 @@ impl LevelLink {
             "built_for": self.built_for,
             "file": self.file,
             "file_exists": self.file.as_deref().is_some_and(Path::is_file),
+            "world_file": self.world_file,
+            "world_file_exists": self.world_file.as_deref().is_some_and(Path::is_file),
             "missing": self.missing(),
         })
     }
@@ -128,8 +152,8 @@ static INSTALLED: Mutex<Option<Installed>> = Mutex::new(None);
 
 /// Puts the tags of map `map` at map load `generation` in force, once per
 /// load: its `clds` tag, else its level's own layer, else no clouds; its
-/// `wrld` tag, else the default planet. A later call for the same load does
-/// nothing.
+/// `wrld` tag, else its level's own world, else the default planet. A later
+/// call for the same load does nothing.
 pub fn ensure(mem: &dyn GuestMemory, map: &str, generation: u64) {
     {
         let installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
@@ -154,7 +178,15 @@ pub fn ensure(mem: &dyn GuestMemory, map: &str, generation: u64) {
             }
         }
     };
-    game_core::sky_tag_store::install(map, &found, fallback);
+    let level_world = match &found.world {
+        Some(_) => None,
+        None => {
+            let (world, problem) = level_world(level.world_file.as_deref());
+            found.problems.extend(problem);
+            world
+        }
+    };
+    game_core::sky_tag_store::install(map, &found, fallback, level_world);
     *INSTALLED.lock().unwrap_or_else(|e| e.into_inner()) =
         Some(Installed { map: map.to_owned(), generation, source, level });
 }
@@ -241,9 +273,13 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>, tags: 
         "drawn_volumetric": sky_clouds::drawn(),
         "crossfade": sky_clouds::crossfade(),
     });
+    // The world: the map's `wrld` tag, else its store level's own
+    // (`world.yaml`), else the default planet.
+    let world_in_force = tags.world.map(|(_, w)| w).or(tags.level_world);
     let world = json!({
+        "source": if tags.world.is_some() { "tag" } else if tags.level_world.is_some() { "level" } else { "none" },
         "tag": tags.world.map(|(d, _)| hex(d)),
-        "in_force": tags.world.map(|(_, w)| serde_json::to_value(w).unwrap_or(Value::Null)),
+        "in_force": world_in_force.map(|w| serde_json::to_value(w).unwrap_or(Value::Null)),
     });
     let Some(i) = installed else {
         return json!({
@@ -287,7 +323,6 @@ pub fn report(installed: Option<&Installed>, in_force: Option<SkyClouds>, tags: 
 mod tests {
     use super::*;
     use content::package::{Kind, Manifest};
-    use sky_light::world::SkyWorld;
 
     fn repo() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/sky")
@@ -370,56 +405,130 @@ mod tests {
         }
     }
 
+    /// Every Halo 2 level by its map file's stem: the retail disc's
+    /// campaign and multiplayer maps, the Map Pack's
+    /// (`content::map_pack::MAPS`) and the later downloads (Desolation,
+    /// Tombstone). Each has clouds from one `clds` item or is in
+    /// [`NO_CLOUDS`], with the reason clouds.md's "Levels" table gives.
+    const LEVELS: [&str; 26] = [
+        "00a_introduction", "01a_tutorial", "01b_spacestation", "03a_oldmombasa", "03b_newmombasa", "04a_gasgiant",
+        "04b_floodlab", "05a_deltaapproach", "05b_deltatowers", "06a_sentinelwalls", "06b_floodzone",
+        "07a_highcharity", "07b_forerunnership", "08a_deltacliffs", "08b_deltacontrol", "ascension", "beavercreek",
+        "burial_mounds", "coagulation", "colossus", "cyclotron", "foundation", "headlong", "lockout", "midship",
+        "waterworks",
+    ];
+    const MORE_LEVELS: [&str; 3] = ["zanzibar", "derelict", "highplains"];
+
+    /// The levels with no volumetric clouds, and why.
+    const NO_CLOUDS: [(&str, &str); 8] = [
+        ("00a_introduction", "cutscenes in High Charity and space"),
+        ("01a_tutorial", "Cairo Station's interior"),
+        ("01b_spacestation", "space"),
+        ("midship", "a ship's interior"),
+        ("elongation", "space"),
+        ("foundation", "an underground facility"),
+        ("backwash", "a black dome under fog that closes at 20 units"),
+        ("deltatap", "its clouds are painted into the dome picture"),
+    ];
+
+    fn every_level() -> Vec<&'static str> {
+        let mut all: Vec<&str> = LEVELS.iter().chain(&MORE_LEVELS).copied().collect();
+        all.extend(content::map_pack::MAPS.iter().map(|(stem, _)| *stem));
+        all
+    }
+
+    /// Every known level has one `clds` item or an explicit no-sky entry,
+    /// never both, and a `wrld` item; the main menu has neither.
     #[test]
-    fn the_repo_package_gives_open_skies_clouds_and_closed_maps_none() {
+    fn every_level_has_clouds_or_says_why_not_and_a_world() {
         let p = package();
-        for map in ["ascension", "coagulation", "03a_oldmombasa", "05a_deltaapproach"] {
-            assert!(p.clouds_of(map).is_some(), "{map} has clouds");
+        for map in every_level() {
+            let none = NO_CLOUDS.iter().find(|(m, _)| *m == map);
+            match (p.clouds_of(map), none) {
+                (Some(_), Some((_, why))) => panic!("{map} has clouds and is listed with none ({why})"),
+                (None, None) => panic!("{map} has no clouds item and no reason for none"),
+                _ => {}
+            }
+            assert!(p.worlds.iter().any(|(maps, _)| maps.iter().any(|m| m == map)), "{map} has no world");
         }
-        for map in ["lockout", "midship", "01b_spacestation", "mainmenu", "deltatap"] {
+        for (map, _) in NO_CLOUDS {
+            assert!(every_level().contains(&map), "{map} is a known level");
+        }
+        assert_eq!(p.clouds_of("mainmenu"), None);
+        // Store levels take no tag item: their image is built without the
+        // packages (their clouds and world are the import's files).
+        for map in ["bloodgulch", "h1_bloodgulch", "riverworld", "guardian", "a30", "terminal"] {
             assert_eq!(p.clouds_of(map), None, "{map}");
+            assert!(!p.worlds.iter().any(|(maps, _)| maps.iter().any(|m| m == map)), "{map}");
         }
     }
 
-    /// Each multiplayer map whose sky model draws its painted clouds as
-    /// their own shader lists them (read from the disc's tags: the
+    /// Each map whose sky model draws its painted clouds as their own
+    /// shader lists them (read from the disc's tags: the
     /// `two_alpha_clouds` and `sky_two_alpha_clouds` layers over each dome,
-    /// clouds.md "The painted clouds"); Ascension keeps its painted cover,
-    /// which is its sky's colour; the maps that take the multiplayer layer
-    /// without its sky list none.
+    /// clouds.md "The painted clouds"); Ascension and Warlock keep their
+    /// painted cover, which is the sky's colour; the skies whose clouds
+    /// are dome pictures list none.
     #[test]
     fn each_open_map_lists_the_painted_clouds_it_replaces() {
         let sky = r"scenarios\skies\";
-        let cases: [(&str, &[&str]); 10] = [
+        let shq = r"solo\sentinelhq\shaders\";
+        let cases: [(&str, &[&str]); 24] = [
             ("coagulation", &[r"multi\halo\coagulation\shaders\coag_cloudcover"]),
             ("beavercreek", &[r"multi\halo\coagulation\shaders\coag_cloudcover"]),
-            ("terminal", &[]),
-            ("riverworld", &[]),
             ("zanzibar", &[r"multi\zanzibar\shaders\clouds_low"]),
             ("dune", &[r"multi\zanzibar\shaders\clouds_low"]),
+            ("waterworks", &[r"multi\zanzibar\shaders\clouds_low"]),
             ("headlong", &[r"solo\earthcity\shaders\nm_clouds_low", r"solo\earthcity\shaders\ec_misty"]),
             ("burial_mounds", &[r"multi\burial_mounds\shaders\moon_clouds"]),
             ("containment", &[r"multi\containment\shaders\sky_shq_stormcloud_noon"]),
+            ("triplicate", &[r"multi\triplicate\triplicate\shaders\triplicate_clouds"]),
+            ("turf", &[r"multi\turf\shaders\clouds_low"]),
+            ("cyclotron", &[r"multi\cyclotron\shaders\clouds_low"]),
+            ("derelict", &[r"multi\halo\derelict\shaders\clouds_low"]),
+            ("highplains", &[r"multi\halo\highplains\shaders\highplains_clouds_low"]),
+            ("gemini", &[r"solo\highcharity\shaders\sky_high_clouds"]),
+            ("07a_highcharity", &[r"solo\highcharity\shaders\sky_high_clouds"]),
+            ("06b_floodzone", &[]),
+            ("08a_deltacliffs", &[r"solo\deltacontrolroom\shaders\dcr_cloudcover"]),
+            ("08b_deltacontrol", &[r"solo\deltacontrolroom\shaders\dcr_cloudcover_b"]),
             ("ascension", &[]),
+            ("warlock", &[]),
+            ("lockout", &[]),
+            ("04a_gasgiant", &[]),
+            ("colossus", &[]),
+            ("05a_deltaapproach", &[]),
         ];
         let p = package();
         for (map, painted) in cases {
             let (_, got) = p.clouds_of(map).unwrap_or_else(|| panic!("{map} has clouds"));
-            let want: Vec<String> = painted.iter().map(|s| format!("{sky}{s}")).collect();
+            let mut want: Vec<String> = painted.iter().map(|s| format!("{sky}{s}")).collect();
+            if map == "06b_floodzone" {
+                want = ["sky_shq_cloudcover", "sky_shq_stormcloud", "sky_shq_stormcloud3"]
+                    .iter()
+                    .map(|s| format!("{sky}{shq}{s}"))
+                    .collect();
+            }
             assert_eq!(got, want, "{map}");
         }
     }
 
-    /// The open maps' layers are Halo 2's painted veils made volumetric
+    /// The layers over painted cloud layers are Halo 2's painted veils made
+    /// volumetric
     /// (docs/engine/native-render/notes/2026-12-07-halo-style-volumetric-clouds.md):
     /// a base well above the play space, mostly deck, low cloud types,
     /// soft-edged, see-through and graded to the painting, crossfading with
     /// it; shaped by the painted layer itself, stood up as tall banks
-    /// (clouds.md, "The painted shape").
+    /// (clouds.md, "The painted shape"). The hazes over dome pictures are
+    /// thin wisps, never heaped.
     #[test]
-    fn the_open_maps_layers_are_soft_painted_veils() {
+    fn the_open_maps_layers_are_soft_painted_veils_or_thin_wisps() {
         let p = package();
-        for map in ["coagulation", "beavercreek", "zanzibar", "dune", "headlong", "burial_mounds", "containment"] {
+        for map in [
+            "coagulation", "beavercreek", "zanzibar", "dune", "waterworks", "headlong", "burial_mounds", "containment",
+            "triplicate", "turf", "cyclotron", "derelict", "highplains", "gemini", "07a_highcharity",
+            "06a_sentinelwalls", "08a_deltacliffs", "08b_deltacontrol",
+        ] {
             let (c, _) = p.clouds_of(map).unwrap();
             assert!(c.altitude >= 1500.0 && c.thickness >= 1000.0 && c.deck >= 0.6, "{map}: {c:?}");
             assert!(c.paint_shape == 1.0 && (0.2..=0.4).contains(&c.paint_mean), "{map}: the painted shape, mostly 70% see-through");
@@ -427,6 +536,11 @@ mod tests {
             assert!(c.softness >= 0.8 && c.opacity > 0.0 && c.opacity <= 0.6, "{map}: a soft veil");
             assert!(c.paint > 0.0 && !c.full_res, "{map}: graded, marched at half size");
             assert!(c.blend_low_deg < c.blend_high_deg, "{map}");
+        }
+        for map in ["lockout", "warlock", "04a_gasgiant", "colossus"] {
+            let (c, _) = p.clouds_of(map).unwrap();
+            assert!(c.style >= 0.9 && c.cloud_type <= 0.3 && c.stretch >= 3.0, "{map}: wisps, not heaps: {c:?}");
+            assert!(c.coverage <= 0.5 && c.density <= 0.015, "{map}: thin");
         }
     }
 
@@ -446,6 +560,16 @@ mod tests {
         let (c, problem) = level_layer(Some(&file));
         assert_eq!(c, None);
         assert!(problem.is_some_and(|p| p.contains("coverage")));
+        // The level's world, beside it, reads the same way.
+        let world = dir.join("world.yaml");
+        std::fs::write(&world, "format: 1\nkind: ring\n").unwrap();
+        assert_eq!(level_world(Some(&world)), (Some(SkyWorld::of(sky_light::world::WorldKind::Ring)), None));
+        assert_eq!(level_world(Some(&dir.join("absent.yaml"))), (None, None));
+        assert_eq!(level_world(None), (None, None));
+        std::fs::write(&world, "kind: fixed\nlatitude: 3\n").unwrap();
+        let (w, problem) = level_world(Some(&world));
+        assert_eq!(w, None);
+        assert!(problem.is_some_and(|p| p.contains("latitude")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -475,12 +599,13 @@ mod tests {
             map: "coagulation".into(),
             generation: 3,
             source: Source::Tag(0xe100_0002),
-            level: LevelLink { data_root: Some("/data".into()), built_for: None, file: None },
+            level: LevelLink { data_root: Some("/data".into()), ..Default::default() },
         };
         let tags = game_core::sky_tag_store::InForce {
             clouds: Some(0xe100_0002),
             painted: vec![0xe1a4_0010],
             world: Some((0xe100_0003, world)),
+            level_world: None,
             problems: Vec::new(),
             live_edits: 2,
         };
@@ -500,8 +625,16 @@ mod tests {
         assert_eq!(r["world"]["tag"], "0xe1000003");
         assert_eq!(r["world"]["in_force"]["kind"], "ring");
         assert!(r["painted"]["crossfade"].is_boolean() && r["painted"]["crossfading"].is_boolean());
+        assert_eq!(r["world"]["source"], "tag");
         let r = report(Some(&installed), None, &tags);
         assert_eq!(r["in_force"], Value::Null, "a map whose layer did not install reads none in force");
+        // A store level with no `wrld` tag: its own world, named as the level's.
+        let fixed = SkyWorld::of(sky_light::world::WorldKind::Fixed);
+        let tags = game_core::sky_tag_store::InForce { level_world: Some(fixed), ..Default::default() };
+        let r = report(Some(&installed), None, &tags);
+        assert_eq!((r["world"]["source"].clone(), r["world"]["tag"].clone()), (json!("level"), Value::Null));
+        assert_eq!(r["world"]["in_force"]["kind"], "fixed");
+        assert_eq!(none["world"]["source"], "none");
     }
 
     /// The renderer's side: nothing before a cloud frame; then the cube's

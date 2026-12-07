@@ -18,6 +18,15 @@ use crate::{Error, Result};
 /// no cloud layer (docs/games/h1/assets/sky.md, "Clouds").
 pub const CLOUDS_FILE: &str = "clouds.yaml";
 
+/// The file in a level's folder ([`level_dir`]) holding the level's world,
+/// what the day cycle moves its sun by: a `sky_light::world::SkyWorld` as
+/// YAML, written by the import from the level's lore (Halo 1's
+/// `h1_convert::sky_world`, Halo 3's `[world]`), absent when the import
+/// gives none (the default planet). A store level's image takes no
+/// package's `wrld` tag, so this is its world
+/// (docs/engine/native-render/lighting/day-night.md, "Other games").
+pub const WORLD_FILE: &str = "world.yaml";
+
 /// The folder of level `stem`'s own files (its card, its clouds) under a
 /// game's store folder (`<store>/halo1`).
 pub fn level_dir(game_dir: &std::path::Path, stem: &str) -> std::path::PathBuf {
@@ -28,6 +37,16 @@ pub fn level_dir(game_dir: &std::path::Path, stem: &str) -> std::path::PathBuf {
 /// at `root`, in whichever game's folder holds its entry; `None` when the
 /// store has no such level. The file itself may be absent.
 pub fn clouds_path(root: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
+    level_file(root, stem, CLOUDS_FILE)
+}
+
+/// The world file ([`WORLD_FILE`]) of level `stem`, as [`clouds_path`].
+pub fn world_path(root: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
+    level_file(root, stem, WORLD_FILE)
+}
+
+/// The file `file` in the folder of level `stem` (a stem or a map name).
+fn level_file(root: &std::path::Path, stem: &str, file: &str) -> Option<std::path::PathBuf> {
     let (game, entry) = LevelEntry::find(root, stem).ok().flatten().or_else(|| {
         // A map name that is the scenario's basename and not the stem.
         Game::ALL.into_iter().find_map(|g| {
@@ -37,7 +56,7 @@ pub fn clouds_path(root: &std::path::Path, stem: &str) -> Option<std::path::Path
                 .map(|e| (g, e))
         })
     })?;
-    Some(level_dir(&root.join(game.dir()), &entry.stem).join(CLOUDS_FILE))
+    Some(level_dir(&root.join(game.dir()), &entry.stem).join(file))
 }
 
 /// The level's picture in its folder ([`level_dir`]), as the import wrote it:

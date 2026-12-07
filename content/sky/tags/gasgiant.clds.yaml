@@ -1,0 +1,49 @@
+# Delta Halo's gas mine, Arbiter and The Oracle (`04a_gasgiant`,
+# `04b_floodlab`; clouds.md, "Levels"): Threshold's storm bands are
+# painted dome pictures (`storm_clouds`, `storm_inner`, `sky_floor`:
+# `one_alpha_env` parts, no cloud template), so nothing crossfades; they
+# stay. Over them a high, faint amber haze of wisps in the gas giant's air
+# (fog 0.33, 0.22, 0.14), lit by the sky's sun at heading 35, pitch 35.
+# The `clds` tag (docs/engine/native-render/post/clouds.md, "The cloud
+# tag"): every field by its definition name, a field left out at its
+# default.
+fields:
+  # Tall, thin wisps drawn out along the wind (style 1, stratus), no
+  # towers: the haze template of Earth's layer (earth.clds.yaml), taller
+  # and fainter.
+  coverage: 0.28
+  altitude: 1400.0
+  thickness: 900.0
+  density: 0.01
+  wind: [3.0, 1.0]
+  detail: 0.75
+  cloud_type: 0.2
+  style: 1.0
+  stretch: 4.0
+  curl: 1.0
+  shape_size: 3500.0
+  detail_size: 450.0
+  weather_size: 24000.0
+  # The sky tag's sun: its light's heading and pitch, its warmth.
+  sun_tint: [1.0, 0.78, 0.67]
+  sun_strength: 0.5
+  ambient: [0.7, 0.46, 0.3]
+  ambient_bottom: 0.75
+  sun_azimuth_deg: 35.0
+  sun_elevation_deg: 35.0
+  max_distance: 20000.0
+  horizon_fade_deg: 8.0
+  shafts: 0.3
+  edge: 1.0
+  edge_size: 0.35
+  streak: 5.6
+  thin: 0.75
+  powder: 0.2
+  multi: 0.75
+  bounce: 0.35
+  silver: 0.4
+  sky_strength: 3.0
+  cirrus: 0.3
+  cirrus_altitude: 4000.0
+  cirrus_size: 12000.0
+  cirrus_stretch: 8.0
