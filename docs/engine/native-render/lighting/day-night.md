@@ -80,7 +80,11 @@ atmosphere. The live light and the tint are noted again each walk
 **The clock.** `sun.time.speed` runs the clock in clock hours a game
 second (0 holds it; a pause holds it, a replay runs it the same);
 `sun.time.real` 1 runs it at the world's own day length. Setting `sun.yaw`
-or `sun.pitch` stops the time; setting a time drops the angles.
+or `sun.pitch` stops the time; setting a time drops the angles. A map's
+script drives the same clock with the host builtins `time_of_day_set`,
+`time_of_day_speed`, `time_of_day_fade` (a glide forward through the day to an
+hour, then held) and `time_of_day_get`
+([haloscript.md](../../../formats/hs/haloscript.md#host-builtins)).
 
 ## Interfaces
 

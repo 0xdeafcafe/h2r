@@ -57,11 +57,18 @@ pub struct Clock {
     pub base: f32,
     pub start: u32,
     pub speed: f32,
+    /// A glide's end (`time_of_day_fade`): the tick it lands on and the
+    /// hour it holds from then.
+    pub end: Option<(u32, f32)>,
 }
 
 impl Clock {
     /// The clock hour at tick `now`, 0 to 24.
     pub fn hours_at(&self, now: u32) -> f32 {
+        match self.end {
+            Some((end, to)) if now >= end => return to.rem_euclid(24.0),
+            _ => {}
+        }
         let seconds = now.saturating_sub(self.start) as f32 / TICKS_PER_SECOND;
         (self.base + self.speed * seconds).rem_euclid(24.0)
     }
@@ -187,7 +194,7 @@ impl Live {
                 self.yaw = None;
                 self.pitch = None;
                 self.sweep = None;
-                self.clock = Some(Clock { base: h.rem_euclid(24.0), start: now, speed: self.speed_now() });
+                self.clock = Some(Clock { base: h.rem_euclid(24.0), start: now, speed: self.speed_now(), end: None });
             }
             None => self.clock = None,
         }
@@ -209,12 +216,36 @@ impl Live {
     fn rebase(&mut self, now: u32) {
         let speed = self.speed_now();
         if let Some(c) = self.clock {
-            self.clock = Some(Clock { base: c.hours_at(now), start: now, speed });
+            self.clock = Some(Clock { base: c.hours_at(now), start: now, speed, end: None });
         }
     }
 
     fn speed_now(&self) -> f32 {
         if self.real { real_speed(crate::day_cycle::world().day_length_hours) } else { self.speed }
+    }
+
+    /// Glides the clock from its hour at tick `now` (12 with no time set)
+    /// to `hours` over `seconds` of game time, always forward through the
+    /// day (past midnight when `hours` is earlier), then holds it there
+    /// (speed 0). Not finite `hours`: nothing. `seconds` of 0 or less (or
+    /// not finite) sets the hour at once. A later speed or time replaces it.
+    pub fn fade_at(&mut self, hours: f32, seconds: f32, now: u32) {
+        if !hours.is_finite() {
+            return;
+        }
+        let from = self.hours_at(now).unwrap_or(12.0);
+        let to = hours.rem_euclid(24.0);
+        self.speed = 0.0;
+        self.real = false;
+        self.set_time_at(Some(from), now);
+        if !(seconds.is_finite() && seconds > 0.0) {
+            self.set_time_at(Some(to), now);
+            return;
+        }
+        let ticks = (seconds * TICKS_PER_SECOND).round().max(1.0).min(u32::MAX as f32) as u32;
+        let ahead = (to - from).rem_euclid(24.0);
+        let speed = ahead / (ticks as f32 / TICKS_PER_SECOND);
+        self.clock = Some(Clock { base: from, start: now, speed, end: Some((now.saturating_add(ticks), to)) });
     }
 
     /// The clock hour at tick `now`, when a time is set.
@@ -550,6 +581,17 @@ pub fn set_speed(speed: f32) {
     live().set_speed_at(speed, tick());
 }
 
+/// Glides the clock to `hours` over `seconds` of game time, forward through
+/// the day, then holds it (`time_of_day_fade`).
+pub fn fade_time(hours: f32, seconds: f32) {
+    live().fade_at(hours, seconds, tick());
+}
+
+/// The clock hour now (0 to 24), `None` with no time set (`time_of_day_get`).
+pub fn time_now() -> Option<f32> {
+    live().hours_at(tick())
+}
+
 /// Runs the clock at the world's own day length (`sun.time.real`).
 pub fn set_real(real: bool) {
     live().set_real_at(real, tick());
@@ -573,6 +615,11 @@ static TICK: AtomicU32 = AtomicU32::new(0);
 /// Notes the game tick of the frame about to draw (`frame_graph`).
 pub fn note_tick(tick: u32) {
     TICK.store(tick, Ordering::Relaxed);
+}
+
+/// The game tick the last frame noted ([`note_tick`]).
+pub fn noted_tick() -> u32 {
+    tick()
 }
 
 fn tick() -> u32 {
@@ -747,6 +794,41 @@ mod tests {
         assert_eq!(l.hours_at(0), Some(9.0));
         l.set_time_at(Some(f32::NAN), 0);
         assert_eq!(l.hours_at(0), None);
+    }
+
+    #[test]
+    fn a_fade_glides_forward_through_midnight_then_holds() {
+        let mut l = Live::new();
+        l.set_speed_at(5.0, 0);
+        l.set_time_at(Some(22.0), 0);
+        // 22:00 to 02:00 is four hours forward, over 8 s: half an hour a second.
+        l.fade_at(2.0, 8.0, 0);
+        assert_eq!(l.hours_at(0), Some(22.0));
+        let midnight = l.hours_at(120).unwrap();
+        assert!(midnight < 1e-3 || midnight > 23.999, "{midnight}");
+        assert!((l.hours_at(60).unwrap() - 23.0).abs() < 1e-3);
+        assert_eq!(l.hours_at(240), Some(2.0));
+        assert_eq!(l.hours_at(10_000), Some(2.0), "held after the end");
+        assert_eq!(l.snapshot_at(10_000).speed, 0.0);
+        // A fade from where a fade has reached, never backward.
+        l.fade_at(1.0, 2.0, 10_000);
+        // 2:00 to 1:00 is 23 hours forward over 2 s: 11.5 an hour a second.
+        assert!((l.hours_at(10_030).unwrap() - 13.5).abs() < 1e-3, "{:?}", l.hours_at(10_030));
+        // A speed set mid-glide takes over from the hour reached.
+        l.fade_at(12.0, 10.0, 0);
+        l.set_speed_at(1.0, 150);
+        let h = l.hours_at(150).unwrap();
+        assert!((l.hours_at(180).unwrap() - (h + 1.0).rem_euclid(24.0)).abs() < 1e-3);
+        // No seconds: at once. No time set: from noon.
+        let mut l = Live::new();
+        l.fade_at(18.0, 0.0, 0);
+        assert_eq!(l.hours_at(0), Some(18.0));
+        let mut l = Live::new();
+        l.fade_at(18.0, 6.0, 0);
+        assert!((l.hours_at(90).unwrap() - 15.0).abs() < 1e-3);
+        // Nonsense changes nothing.
+        l.fade_at(f32::NAN, 1.0, 0);
+        assert!(l.hours_at(0).is_some());
     }
 
     #[test]
