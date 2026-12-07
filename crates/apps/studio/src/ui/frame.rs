@@ -694,6 +694,16 @@ impl Studio {
     /// and the Links column when there is room.
     fn bench(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let bench = bench_of(app);
+        // A folder of the tree was clicked: its tags as a gallery, over
+        // whatever the Bench held (docs/apps/studio/editor-tags.md, "The side").
+        if repository(app) && bench != Bench::Tool {
+            let front = app.side_front();
+            if let Some(folder) = app.frame.side.settle(front.as_deref()).map(str::to_owned) {
+                let window = pinned(ui.window("##tags-gallery"), r, WindowFlags::empty());
+                window.build(|| self.tags_gallery(ui, app, gpu, &folder, actions));
+                return;
+            }
+        }
         // One of the open level's tags: the Map tags column stands at the
         // Bench's left, so the next tag is one click away
         // (docs/apps/studio/frame.md, "Map tags column").
@@ -1083,6 +1093,11 @@ impl Studio {
                 let no_map = app.loaded_map().is_none();
                 let open_one = window
                     .build(|| {
+                        // The last level opened and the recent ones, when
+                        // there are any (`ui/tags_side.rs`).
+                        if self.tags_continue(ui, app, gpu, actions) {
+                            return false;
+                        }
                         if no_map {
                             theme::empty_state_action(
                                 ui,

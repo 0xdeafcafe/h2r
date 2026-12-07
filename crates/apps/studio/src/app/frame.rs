@@ -414,6 +414,8 @@ pub struct Frame {
     pub widths: Widths,
     /// The Tags home's Map filter and View by (`ui/library.rs`).
     pub tags_home: TagsHome,
+    /// What fills the Tags home beside the tree (`app::tags_side`).
+    pub side: super::tags_side::TagsSide,
 }
 
 /// The Tags home's own filters, shared by its controls and `chain.layout`.
