@@ -187,7 +187,20 @@ applied whether or not the list is shown:
 | `text` | Words that must all be in the tag's path |
 | `uses` | Find uses: a tag of the open map (id or name, as `tag.*` takes them) whose referrers alone are listed; its placements are outlined, as `tag.uses {highlight}` does. `null` lists every tag again. `REFUSED` with no level open |
 
-The answer's `tags` is `{types, text, uses, groups, shown, total}`. With a
+The same `tags` object sets the Tags home's Map filter and View by
+([frame.md](../frame.md#content)), the state its controls use:
+
+| Field | Meaning |
+|---|---|
+| `maps` | The picked maps, by name; `[]` clears the filter. A name no map has lists nothing |
+| `mode` | `only_in` (tags the picked maps hold and no other map does) or `shared_by` (tags every picked map holds) |
+| `group_by` | `folders` or `type`: how the Tags home groups its rows |
+
+A bad `mode` or `group_by`, or a `maps` that is not an array of names, is
+`INVALID_PARAMS` and changes nothing.
+
+The answer's `tags` is `{types, text, uses, groups, shown, total, maps, mode, group_by}`
+(`maps`, `mode` and `group_by` always present). With a
 level open, `groups` lists `{group, label, count, first}` in the list's
 order, `shown` counts the listed tags and `total` the map's.
 

@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-Studio opens at Home on the first launch. Choose **Tag Repository**, **Content Packages**, or **Maps**. Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a scenario from a template. **Workspace → Home** brings the page forward while the map and its edits remain open.
+Studio opens at Home on the first launch. Choose **Tags**, **Content Packages**, or **Maps**. Maps shows the disc folder's sources by game, installs them and opens their maps ([home.md](home.md)), or starts a scenario from a template. **Workspace → Home** brings the page forward while the map and its edits remain open.
 
 An open workspace has a global bar, a viewport or tag browser, the **Chain**
 of links, the **Bench** for the selected item, and the **Drawer** for
@@ -394,6 +394,20 @@ or closes a folder.
 
 The rows are the Index's (`api::bench::library_tags`, the
 filters of `library.list`).
+
+The Tags home lays out from the top left: the heading, the search and its
+filters, then the rows, with no centred block (an index still building or
+failed is a heading and a wrapped line from the same corner). **View by**
+(Folders or Type) groups the rows by the tag path's folders, or under each
+tag type's word. The **Map filter** is a row of chips, one per picked map
+(a click drops it), and a picker that adds one; with maps picked, **Only in**
+keeps the tags those maps hold and no other map does, and **Shared by** keeps
+the tags every picked map holds. Both read the Index's reach and are kept in
+`App::frame.tags_home`, which `chain.layout` sets
+([agent-api-workspace.md](agent-api/agent-api-workspace.md)). The search box
+reads tokens: `bipd:` (a tag group and a colon) keeps that group, and
+`map:name` keeps the tags that map holds (it may repeat); the rest is the name
+search.
 
 Search returns ranked matches with the tag type and path. Reveal in tree
 opens a result's folders and selects it. Bitmap and model previews are

@@ -412,6 +412,20 @@ pub struct Frame {
     /// The widths the user dragged (the Map home's tool panel, the Map
     /// tags column, the tag sheet's Links), kept by the session.
     pub widths: Widths,
+    /// The Tags home's Map filter and View by (`ui/library.rs`).
+    pub tags_home: TagsHome,
+}
+
+/// The Tags home's own filters, shared by its controls and `chain.layout`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TagsHome {
+    /// The maps picked in the Map filter.
+    pub maps: Vec<String>,
+    /// `shared by` (every picked map holds the tag) rather than `only in`
+    /// (the picked maps hold it and no other map does).
+    pub shared: bool,
+    /// View by Type rather than Folders.
+    pub by_type: bool,
 }
 
 /// The dragged widths of the frame's side panels, points; `None` follows
