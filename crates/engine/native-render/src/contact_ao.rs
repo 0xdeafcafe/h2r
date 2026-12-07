@@ -453,7 +453,8 @@ impl ContactAo {
         };
         let (params, occlusion_group, apply_group) = (kept.params.clone(), kept.occlusion.clone(), kept.apply.clone());
         self.inputs.push(kept);
-        let bytes: &[u8] = bytemuck::cast_slice(&view.words(rect, half_size));
+        let words = view.words(rect, half_size);
+        let bytes: &[u8] = bytemuck::cast_slice(&words);
         let (src, src_at) = uploads.stage(device, queue, bytes);
         let len = bytes.len() as u64;
         let (occlusion, apply) = (pipes.occlusion.clone(), pipes.apply.clone());

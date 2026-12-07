@@ -649,7 +649,7 @@ struct Out { @builtin(position) pos: vec4f, @location(0) c: vec4f }
         }));
         let arena = gfx::ring::UploadPool::default().begin();
         let bound = [Bound {
-            pipeline, bind_groups: Vec::new(), streams: vec![(vertices, 0)], indices, blend_constant: wgpu::Color::BLACK,
+            pipeline, bind_groups: Vec::new(), uniform_offsets: [0; 2], streams: vec![(vertices, 0)], indices, blend_constant: wgpu::Color::BLACK,
             occludable: false, stencil_reference: None,
         }];
         let target = DecoratorTarget {
