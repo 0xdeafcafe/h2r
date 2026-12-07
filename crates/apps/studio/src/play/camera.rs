@@ -89,15 +89,17 @@ pub struct Pose {
 
 impl Pose {
     /// The pose the viewport's camera draws from, or `None` when it is
-    /// not finite. Its lens is the camera's vertical field in the game's
-    /// measure (across 4:3, `crate::camera::lens_of`): the game turns it
-    /// back into that vertical field and widens the picture's sides to its
-    /// aspect, so the game draws the viewport's lens at any `_aspect`. (A
-    /// lens widened to the picture's aspect first came out wider again in
-    /// the game: 60 degrees vertical drew at 75.)
-    pub fn of(camera: &Camera, _aspect: f32) -> Option<Self> {
+    /// not finite. Its lens is the 4:3 view's, in the game's measure
+    /// (horizontal degrees across 4:3, `crate::camera::lens_of`): the game
+    /// widens that view to the picture's `aspect` itself
+    /// (`crate::camera::drawn_vertical`), so the lens sent is the one whose
+    /// drawn vertical field is the camera's: the camera's own at 4:3 and
+    /// wider, a smaller 4:3 lens in a narrower picture. (A lens widened to
+    /// the picture's aspect first came out wider again in the game: 60
+    /// degrees vertical drew at 75.)
+    pub fn of(camera: &Camera, aspect: f32) -> Option<Self> {
         let forward = camera.forward();
-        let fov = crate::camera::lens_of(camera.fov_y)
+        let fov = crate::camera::lens_of(crate::camera::lens_vertical_for(camera.fov_y, aspect))
             .clamp(*ViewParams::FOV_DEGREES.start(), *ViewParams::FOV_DEGREES.end());
         let pose = Self {
             eye: camera.eye(),
@@ -130,9 +132,8 @@ impl Pose {
         let forward = [cy * cp, sy * cp, sp];
         let right = normalize(cross(forward, [0.0, 0.0, 1.0]));
         let up = cross(right, forward);
-        // The game's vertical field for the lens, kept at any aspect (Hor+).
-        let _ = aspect;
-        let fov_y = crate::camera::vertical_of(self.fov);
+        // The vertical field the game draws the lens with at this aspect.
+        let fov_y = crate::camera::drawn_vertical(crate::camera::vertical_of(self.fov), aspect);
         Camera {
             target: add(self.eye, forward),
             // The orbit camera's yaw and pitch name the other way.
