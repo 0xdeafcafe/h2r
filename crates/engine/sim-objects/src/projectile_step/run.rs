@@ -129,7 +129,7 @@ impl<H: StepHost> Run<'_, H> {
             velocity: v,
             forward: b.field(ObjectCore::FORWARD),
             time: tl,
-            ticks: b.projectile_field(P::STEPS),
+            ticks: u32::from(b.projectile_field(P::STEPS)),
         };
         if let Some(d) = self.host.drag(b, &flight) {
             hs[0] += d.velocity[0] - v[0];

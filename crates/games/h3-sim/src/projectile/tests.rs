@@ -92,7 +92,7 @@ fn the_settled_spin_damps_to_zero() {
 #[test]
 fn settling_pulls_the_error_to_rest() {
     let s = spike();
-    let (mut err, mut omega) = (0.5, 0.0);
+    let (mut err, mut omega) = (0.5_f32, 0.0_f32);
     let mut last = err.abs();
     for _ in 0..300 {
         (err, omega) = s.settle(err, omega, DT);
