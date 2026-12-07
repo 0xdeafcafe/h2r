@@ -111,6 +111,88 @@ pub fn load_bundle(
     }
 }
 
+/// One BSP's bake as a world load takes it, the game's and Studio's alike
+/// (docs/engine/native-render/world/level-world.md, "Our bake"): the BSP's
+/// state hash and recipe, the bundle [`load_bundle`] picks, the live bounce
+/// beside it ([`live_beside`]) and why that one is not taken.
+pub struct LevelBake {
+    pub expected: Result<Sha256, String>,
+    pub recipe: Option<level_packs::lightmap_recipe::Recipe>,
+    pub chosen: Chosen,
+    pub live: Option<std::sync::Arc<level_packs::live_bounce::LiveBounce>>,
+    pub live_why: Option<String>,
+}
+
+impl LevelBake {
+    /// What the world's upload binds (`level_world::Baked`): the bundle
+    /// with the live bounce, or none (the no-bake path).
+    pub fn into_baked(self) -> Option<native_render::level_world::Baked> {
+        let live = self.live;
+        self.chosen.bundle.map(|b| native_render::level_world::Baked { bundle: std::sync::Arc::new(b), live })
+    }
+}
+
+/// BSP `index` of `level` (`name`, its structure `checksum`): its state
+/// hash under the recipe stack of `checkout` and `root`
+/// (`lightmap_state::expected_state`), the bundle [`load_bundle`] takes
+/// from `root` (`held`: its rebake runs beside the game, retail meanwhile)
+/// and the live bounce beside it.
+pub fn level_bake<R: std::io::Read + std::io::Seek>(
+    level: &mut map::Map<R>,
+    index: u16,
+    checksum: u32,
+    checkout: &Path,
+    root: Option<&Path>,
+    held: bool,
+) -> LevelBake {
+    let (name, map_checksum) = {
+        let header = level.header();
+        (header.name.clone(), header.checksum)
+    };
+    let (expected, recipe) = crate::lightmap_state::expected_state(level, &name, checksum, map_checksum, checkout, root);
+    let chosen = load_bundle(root, held, &name, index, checksum, map_checksum, &expected);
+    let (live, live_why) = live_beside(&chosen, &name, index);
+    LevelBake { expected, recipe, chosen, live, live_why }
+}
+
+/// The live sun's bounce beside `chosen`'s bundle
+/// (docs/engine/native-render/lighting/live-bounce.md, "The live sun's
+/// bounce"): Dynamic moves the sun's bounce with the live sun where it is
+/// there, and keeps it baked where it is not. With it, why the bundle will
+/// not take it (`ProgramSet::install_bundle`: another bundle's file, or a
+/// bundle with no sun to move), or why it did not read.
+pub fn live_beside(
+    chosen: &Chosen,
+    map: &str,
+    index: u16,
+) -> (Option<std::sync::Arc<level_packs::live_bounce::LiveBounce>>, Option<String>) {
+    use level_packs::live_bounce::LiveBounce;
+    let mut why = None;
+    let live = chosen.bundle.as_ref().and(chosen.path.as_deref()).and_then(|path| {
+        let at = LiveBounce::path_beside(path);
+        if !at.is_file() {
+            logging::info!(target: "native_world", "{map} BSP {index}: no live bounce beside the bundle; under Evolved and Dynamic the ambient stays baked (bake the BSP again for one)");
+            return None;
+        }
+        match LiveBounce::read(&at) {
+            Ok(lb) => Some(std::sync::Arc::new(lb)),
+            Err(e) => {
+                logging::warn!(target: "native_world", "{map} BSP {index}: the live bounce is refused ({e}); the sun's bounce stays baked");
+                why = Some(format!("the live bounce file does not read ({e})"));
+                None
+            }
+        }
+    });
+    if let (Some(lb), Some(b)) = (&live, &chosen.bundle) {
+        if lb.state_hash != b.manifest.state_hash {
+            why = Some(format!("the live bounce file is another bundle's ({})", lb.state_hash));
+        } else if b.manifest.suns.is_empty() {
+            why = Some("the bundle names no sun for the live bounce to move".to_owned());
+        }
+    }
+    (live, why)
+}
+
 /// The bundle [`read_bundle`] took.
 struct Picked {
     bundle: Bundle,

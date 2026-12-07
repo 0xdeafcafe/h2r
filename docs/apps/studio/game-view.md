@@ -444,6 +444,19 @@ Studio holds one link. A launch while connected, and a connect while
 launched, are refused rather than switching: the agent ends the session
 first (`game.disconnect`, `game.stop`).
 
+### The picture's size
+
+The panel never stretches the picture: it draws the newest frame at the
+frame's own aspect, letterboxed in the pane (`play::pane_size::letterbox`).
+For a game Studio started, the game renders at the pane's pixel size. The
+panel reports the pixels it has each frame (`Pairing.pane`,
+`play::pane_size::Fit`); once the size has held for 300 ms, `Play::drive_pane_size`
+sends `host.window.resize {width, height}` (clamped to 64..16384), once per
+size and game. Until a frame of the new size arrives, the old one stays
+letterboxed. A paused game, or one kept warm, shows its last frame with no
+line under it: no size, no rate, no "no new frame" (`ui::game_view::line`,
+`still`).
+
 ### Input
 
 Input goes to a launched game only, and only while the panel holds it.
@@ -608,11 +621,14 @@ and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 "Time of day"); a paired game follows each frame. The Sun strip below is
 the game's live sun for a look that is not saved with the map.
 
-With Dynamic selected, the menu and the Environment tool carry one line
-from the game's `lighting.state` `dynamic`: "Preparing Dynamic lighting
-for <map>... n%" while the game bakes the live bounce it needs, or "Dynamic
-lighting is not live: <why>" (`Engine::dynamic_line`). The game starts the
-bake itself; nothing is pressed.
+Dynamic draws its no-bake live sun at once; the bake only adds bounce
+light. With Dynamic selected, the menu and the Environment tool carry a
+line from `lighting.state`'s `dynamic.path` (`Engine::dynamic_line`):
+"Bounce light baking · 40%" while a bake runs, nothing when none does or
+when the bounce is blending in or ready, and "Bounce light bake failed:
+<reason>" with **Retry** (`lighting.rebake`) and **Log** (the bake's last
+output lines, `rebake.log_tail`) when it failed. The game starts the bake
+itself.
 
 With Dynamic selected, the viewport's **Lighting** menu shows **Sun**
 (`ui::play::sun_strip`); the map's time of day is the viewport's time bar

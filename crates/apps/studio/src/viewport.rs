@@ -339,6 +339,9 @@ pub struct ViewportView {
     vp: Option<Viewport>,
     texture: Option<ExternalTextureId>,
     world_rev: Option<u64>,
+    /// The session's bake revision the native worlds were uploaded at
+    /// (`Session::bake_rev`): a new bake uploads them again.
+    bake_rev: Option<u64>,
     /// The tag document's revision the sun and fog last read.
     sky_rev: Option<u64>,
     /// The geometry session revision the native world last redrew.
@@ -448,6 +451,7 @@ impl ViewportView {
             vp: None,
             texture: None,
             world_rev: None,
+            bake_rev: None,
             sky_rev: None,
             clouds: None,
             cloud_sun: None,
@@ -567,7 +571,15 @@ impl ViewportView {
             vp.set_native(gpu.device, gpu.queue, native);
             vp.set_fog_image(fog_image(app));
             self.world_rev = Some(session.world_rev());
+            self.bake_rev = Some(session.bake_rev());
             self.painted.reset();
+        } else if self.bake_rev != Some(session.bake_rev()) {
+            // A background bake's bundle and live bounce arrived: the
+            // worlds bind them as the game's reload does, and a world that
+            // drew the no-bake path fades to the bounce (`nobake::Fade`).
+            let native = session.native_world().map_or(&[][..], |n| n.as_slice());
+            vp.set_native(gpu.device, gpu.queue, native);
+            self.bake_rev = Some(session.bake_rev());
         }
         // The sky tag's sun and fog, as the document has them: a sun
         // direction written in the field panel moves the viewport's sun
@@ -677,7 +689,7 @@ impl ViewportView {
         // device; the glyphs, overlays and edge smoothing go over it.
         let based = gpu
             .ctx
-            .filter(|_| level::LevelView::applies(app.lighting, vp))
+            .filter(|_| level::LevelView::applies(vp))
             .and_then(|ctx| self.level.draw(ctx, vp, &app.layers, &self.level_inputs, camera, size_px));
         let hosted = based.is_some();
         let resized = match based {

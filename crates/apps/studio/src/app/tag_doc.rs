@@ -67,16 +67,13 @@ pub const SCENARIO_OWNED: &str = "the scenario tag's bytes belong to the Scenari
 pub const NO_DATA: &str = "no data in this map: the tag lives in a shared map";
 pub const NO_LAYOUT: &str = "no layout for this group in the registry";
 pub const TOO_SHORT: &str = "shorter than its group's root layout";
-/// Why a block may not grow past the elements it had in the source.
-pub const GROWTH_REFUSAL: &str = "the block is full: it has as many elements as in the source. \
-     Growing it appends a copy to the map's metadata, and the engine's headroom for more tag \
-     memory is not established (docs/tools/scenario-edit/scenario-editor.md §6): turn on Edit > Allow \
-     growing full blocks to do it";
+/// Why a block may not grow past the elements it had in the source: the
+/// owner turned growing off.
+pub const GROWTH_REFUSAL: &str = "growing full blocks is turned off: turn on Edit > Allow growing \
+     full blocks to add past what the map had";
 /// Why a data reference may not grow past the length it had in the source.
-pub const DATA_GROWTH_REFUSAL: &str = "the data is longer than it was in the source. Growing it \
-     appends a copy to the map's metadata, and the engine's headroom for more tag memory is not \
-     established (docs/tools/scenario-edit/scenario-editor.md §6): turn on Edit > Allow growing full blocks \
-     to do it";
+pub const DATA_GROWTH_REFUSAL: &str = "the data is longer than it was in the source, and growing \
+     full blocks is turned off: turn on Edit > Allow growing full blocks to do it";
 /// Why a data reference in a BSP region does not change length.
 pub const DATA_BSP_REFUSAL: &str =
     "a data reference in a structure BSP region cannot change length";

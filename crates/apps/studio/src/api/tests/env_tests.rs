@@ -220,6 +220,30 @@ fn a_cloud_edit_is_the_layer_the_renderer_reads_that_frame() {
     assert!(share(&full) > share(&thin), "more coverage, more cloud in the picture: {full} {thin}");
 }
 
+/// An item with no `clds` tag in the open map draws at once: Add clouds
+/// puts the source's layer in force with no build, and a field edited in
+/// the yaml on disk is the layer the next frame draws.
+#[test]
+fn clouds_added_to_a_scenario_draw_now_and_follow_their_yaml() {
+    use crate::app::clouds;
+    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("env-cloud-yaml");
+    let (mut app, mut api) = ready(&t);
+    let sky = sky_package(&t, &mut app);
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    let drawn = clouds::drawn(&mut app).expect("the layer draws with no build");
+    assert_eq!(clouds::find(&mut app).unwrap().doc, None, "the open map holds no clds tag");
+    let file = sky.join("tags/example.clds.yaml");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let was = format!("  coverage: {:?}\n", drawn.coverage);
+    assert!(text.contains(&was), "{was:?} in {text}");
+    std::fs::write(&file, text.replace(&was, "  coverage: 0.25\n")).unwrap();
+    // The stamp is the file's mtime: make sure it moves on coarse clocks.
+    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+    std::fs::File::options().write(true).open(&file).unwrap().set_modified(later).unwrap();
+    assert_eq!(clouds::drawn(&mut app).unwrap().coverage, 0.25, "the yaml's edit is the layer drawn");
+}
+
 /// `clouds.style` puts a style on the map's `clds` tag (refused on a map
 /// with none; an unknown name is named), the save writes its shape into
 /// the source, and `clouds.render` draws the layer in 3D as a PNG whose

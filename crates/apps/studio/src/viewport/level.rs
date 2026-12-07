@@ -10,21 +10,21 @@
 //!  Studio's time of day, sky tag, cloud layer, Lighting
 //!        |
 //!        v
-//!  LevelFrame:  Opaque     sky model -> world base (layer 1) -> objects
-//!               AfterLights  layers 5, 8, 20, 7, 15
+//!  LevelFrame:  Opaque       world base (layer 1, 3) -> objects
+//!               AfterLights  layers 5, 8, 20, 7, 15 -> sky model (Pass::Sky,
+//!                            where the depth is far; the game's late run)
 //!        |   Renderer::draw_hosted (the graph: sun, clouds, volumes, post)
 //!        v
 //!  HostedFrame (colour, depth) -> Viewport::render_over -> glyphs, overlays, SMAA
 //! ```
 //!
-//! What stays Studio's old path: a Lighting that is not the game's picture
-//! (Flat, Lightmap only, Collision are editor views), a map with no native
-//! world, and a device with no [`gfx::GfxContext`].
+//! What stays Studio's old path: a map with no native world, and a device
+//! with no [`gfx::GfxContext`].
 
 use std::sync::Arc;
 use std::time::Instant;
 
-use level_frame::{FnLayer, LevelFrame, LevelLayer, Look, Shared, Sun, share};
+use level_frame::{LevelFrame, LevelLayer, Look, Shared, Sun, share};
 use native_render::program::ViewInputs;
 use native_render::{HostedFrame, RenderOptions, Renderer};
 use scenario_edit::layers::{LayerId, Layers};
@@ -84,6 +84,12 @@ pub(crate) struct Drawn {
     pub size: [u32; 2],
     /// CPU milliseconds the frame took to record and submit.
     pub ms: f32,
+    /// The stages the frame ran, in order (`sky` first when the map's
+    /// sky model is drawn).
+    pub names: Vec<&'static str>,
+    /// Whether the worlds drew the game's world programs
+    /// (`level_world::GameWorldDraw`), not the base look.
+    pub game_world: bool,
 }
 
 /// The renderer and the stages Studio's level feeds it.
@@ -115,7 +121,7 @@ impl LevelLayer for WorldStage {
     /// the volumes later in the frame.
     fn note(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
         if self.phase == Phase::Opaque
-            && let Some(first) = lock(&self.worlds).first()
+            && let Some(first) = lock(&self.worlds).first().filter(|w| !w.draws_game_world())
         {
             first.sky_frame(device, queue);
         }
@@ -125,8 +131,32 @@ impl LevelLayer for WorldStage {
         let size = [on.size.0, on.size.1];
         NativeWorld::record_worlds(
             &mut lock(&self.worlds), self.phase, &on.device, &on.queue, encoder, &on.color, on.color_format, &on.depth,
-            on.depth_format, size, camera, view,
+            on.depth_format, size, camera, view, on.lighting,
         )
+    }
+}
+
+/// The painted sky model as the game's sky stage
+/// (`scenario_edit::render::SkyDraw::stage`): drawn where the depth is the
+/// far plane, from the view the frame gives (its own camera, a mirror's or
+/// a sky cube face's).
+pub(crate) struct SkyStage(pub(crate) scenario_edit::render::SkyDraw);
+
+impl LevelLayer for SkyStage {
+    fn name(&self) -> &'static str {
+        "sky"
+    }
+
+    fn pass(&self) -> Option<native_render::passes::Pass> {
+        Some(native_render::passes::Pass::Sky)
+    }
+
+    fn mirrors(&self) -> bool {
+        true
+    }
+
+    fn draw(&mut self, on: &level_frame::Attached, encoder: &mut wgpu::CommandEncoder, _: &frame_types::RenderCamera, view: &ViewInputs) -> usize {
+        self.0.stage(&on.device, encoder, &on.color, on.color_format, &on.depth, on.depth_format, on.size, view)
     }
 }
 
@@ -148,11 +178,13 @@ impl LevelLayer for ObjectStage {
 }
 
 impl LevelView {
-    /// Whether the viewport's picture comes from the game's renderer for
-    /// this state: the Lighting is the game's picture (`Game`), the map has
-    /// a native world and there is a device context.
-    pub(crate) fn applies(lighting: scenario_edit::native_view::Lighting, vp: &Viewport) -> bool {
-        lighting == scenario_edit::native_view::Lighting::Game && vp.has_native()
+    /// Whether the viewport's picture comes from the game's renderer: the
+    /// map has a native world (and the caller has a device context). Every
+    /// Lighting value draws through it: Game is the game's world, and the
+    /// editor's Flat, Lightmap only and Collision swap the images the world
+    /// draws, under the same frame (one view, no render mode).
+    pub(crate) fn applies(vp: &Viewport) -> bool {
+        vp.has_native()
     }
 
     /// Draws the level at `size` (the viewport target's size) and returns
@@ -178,19 +210,6 @@ impl LevelView {
         }
 
         let mut opaque: Vec<Shared> = Vec::new();
-        if let Some(sky) = vp.sky_draw() {
-            vp.prepare_sky(&ctx.queue, camera, size);
-            opaque.push(share(FnLayer("sky", move |on: &level_frame::Attached, encoder: &mut wgpu::CommandEncoder, _: &frame_types::RenderCamera, _: &ViewInputs| {
-                // The sky's pipelines encode on write: the scene colour as
-                // its sRGB twin, which the graph's target lists.
-                let srgb = on.color.texture().create_view(&wgpu::TextureViewDescriptor {
-                    format: Some(wgpu::TextureFormat::Rgba8UnormSrgb),
-                    ..Default::default()
-                });
-                sky.encode(encoder, &srgb, &on.depth, wgpu::LoadOp::Load, true);
-                1
-            })));
-        }
         let mut after_lights: Vec<Shared> = Vec::new();
         if layers.visible(LayerId::Structure) {
             opaque.push(share(WorldStage { worlds: Arc::clone(&worlds), phase: Phase::Opaque }));
@@ -198,6 +217,13 @@ impl LevelView {
         }
         if layers.visible(LayerId::Objects) {
             opaque.push(share(ObjectStage(objects)));
+        }
+        // The sky model where the game draws it: its objects' late run
+        // (`ViewSlot::Late`, after the world's later layers), `Pass::Sky`,
+        // so the clouds' sky cube replays it and the frame's sky passes
+        // (the tint, the disc, the volumes) come after it as in the game.
+        if let Some(sky) = vp.sky_draw() {
+            after_lights.push(share(SkyStage(sky)));
         }
 
         let fog = layers.visible(LayerId::Fog).then(|| vp.atmosphere().view_fog);
@@ -212,6 +238,8 @@ impl LevelView {
         };
         let mut view = scenario_edit::native_view::render_camera(camera, size);
         view.viewport = [0, 0, 480, 640];
+        let names: Vec<&'static str> = opaque.iter().chain(&after_lights).map(|l| l.lock().unwrap_or_else(|e| e.into_inner()).name()).collect();
+        let game_world = lock(&worlds).iter().any(NativeWorld::draws_game_world);
         let frame = LevelFrame { camera: view, opaque, after_lights, look };
         self.tick = self.tick.wrapping_add(1);
         let hosted = frame.draw(renderer, (size[0], size[1]), self.tick);
@@ -221,6 +249,8 @@ impl LevelView {
             passes: hosted.report.render_passes,
             size,
             ms: started.elapsed().as_secs_f32() * 1000.0,
+            names,
+            game_world,
         });
         self.frame = Some(hosted);
         self.frame.as_ref()

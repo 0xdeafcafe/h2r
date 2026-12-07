@@ -1,177 +1,26 @@
+//! Halo 1's side of the glyphs: its error, its grenades. The drawing's own
+//! tests (orientation, scale, line work) are `weapon_glyph::draw`'s.
 use super::*;
 
-/// A box [lo, hi] as twelve triangles with flat outward normals.
-fn cuboid(lo: [f32; 3], hi: [f32; 3], id: u32, out: &mut Vec<Tri>) {
-    for axis in 0..3 {
-        for (side, sign) in [(lo[axis], -1.0f32), (hi[axis], 1.0)] {
-            let (a, b) = ((axis + 1) % 3, (axis + 2) % 3);
-            let corner = |i: f32, j: f32| {
-                let mut p = [0.0; 3];
-                p[axis] = side;
-                p[a] = if i == 0.0 { lo[a] } else { hi[a] };
-                p[b] = if j == 0.0 { lo[b] } else { hi[b] };
-                p
-            };
-            let mut n = [0.0; 3];
-            n[axis] = sign;
-            let q = [corner(0.0, 0.0), corner(1.0, 0.0), corner(1.0, 1.0), corner(0.0, 1.0)];
-            out.push(Tri { p: [q[0], q[1], q[2]], n: [n; 3], id });
-            out.push(Tri { p: [q[0], q[2], q[3]], n: [n; 3], id });
+#[test]
+fn a_drawing_refusal_is_the_weapons_error_naming_it() {
+    let bare = Weapon {
+        label: "assault rifle".into(),
+        tris: vec![Tri { p: [[0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], n: [[0.0, 1.0, 0.0]; 3], id: 1 }],
+        markers: vec![],
+    };
+    let e: Error = glyph(&bare).map(|_| ()).unwrap_err().into();
+    assert!(matches!(e, Error::Draw(weapon_glyph::draw::Error::NoBarrel(_))));
+    assert!(e.to_string().starts_with("assault rifle: no marker"), "{e}");
+}
+
+#[test]
+fn the_set_with_grenades_has_both_retail_shaped_grenades() {
+    let set = with_grenades(Set::new());
+    for (slot, s) in weapons::SLOTS.iter().enumerate() {
+        assert_eq!(set.get(slot).is_some(), s.grenade, "{}", s.label);
+        if let Some(g) = set.get(slot) {
+            assert!(g.is_retail_shaped(), "{}", s.label);
         }
     }
-}
-
-/// A gun modelled with its barrel along `dir` (a unit axis vector, signed),
-/// up along z unless the barrel is: a long body, a thicker stock end, a
-/// grip, with the muzzle marker at the barrel end and a hand marker at the
-/// grip.
-fn gun(dir: [f32; 3], length: f32, height: f32) -> Weapon {
-    // Build along +x with z up, then turn x to `dir`.
-    let mut tris = vec![];
-    cuboid([0.0, -0.01, 0.0], [length, 0.01, height * 0.45], 1, &mut tris);
-    cuboid([0.0, -0.012, -height * 0.5], [length * 0.2, 0.012, 0.0], 2, &mut tris);
-    cuboid([length * 0.35, -0.012, -height * 0.4], [length * 0.45, 0.012, 0.0], 3, &mut tris);
-    // The model's x is `dir`; its z stays up unless the barrel is vertical.
-    let (ey, ez) = if dir[2] != 0.0 {
-        ([0.0, 1.0, 0.0], [1.0, 0.0, 0.0])
-    } else if dir[0] != 0.0 {
-        ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0])
-    } else {
-        ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0])
-    };
-    let turn = |p: [f32; 3]| -> [f32; 3] { std::array::from_fn(|k| dir[k] * p[0] + ey[k] * p[1] + ez[k] * p[2]) };
-    for t in &mut tris {
-        t.p = t.p.map(turn);
-        t.n = t.n.map(turn);
-    }
-    Weapon {
-        label: "test gun".into(),
-        tris,
-        markers: vec![
-            ("primary trigger".into(), turn([length, 0.0, height * 0.2])),
-            ("left hand marine".into(), turn([length * 0.4, 0.0, -height * 0.1])),
-        ],
-    }
-}
-
-fn barrel_right(wp: &Weapon) {
-    let view = orient(wp).unwrap();
-    let (m, g) = (wp.muzzle().unwrap(), wp.grip().unwrap());
-    let d = sub(m, g);
-    assert!(dot(d, view.u) > 0.0, "{:?}: the muzzle is left of the grip", view.u);
-    // u, v, w are a right-handed frame.
-    for (a, b) in [(view.u, view.v), (view.u, view.w), (view.v, view.w)] {
-        assert!(dot(a, b).abs() < 1e-4);
-    }
-    assert!(dot(cross(view.u, view.v), view.w) > 0.99);
-}
-
-#[test]
-fn the_barrel_is_to_the_right_whichever_way_the_model_faces() {
-    for dir in [[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0], [0.0, 0.0, -1.0]] {
-        let wp = gun(dir, 0.3, 0.1);
-        barrel_right(&wp);
-        let (g, _) = glyph(&wp).unwrap();
-        assert!(g.is_retail_shaped(), "{dir:?}: {}x{}", g.width, g.height);
-    }
-}
-
-#[test]
-fn a_barrel_off_every_axis_is_laid_flat_and_a_hand_below_it_does_not_tilt_it() {
-    // Turned 45 degrees about z: neither x nor y is within 32 degrees.
-    let s = std::f32::consts::FRAC_1_SQRT_2;
-    let mut wp = gun([1.0, 0.0, 0.0], 0.3, 0.1);
-    let turn = |p: [f32; 3]| [p[0] * s - p[1] * s, p[0] * s + p[1] * s, p[2]];
-    for t in &mut wp.tris {
-        t.p = t.p.map(turn);
-        t.n = t.n.map(turn);
-    }
-    for m in &mut wp.markers {
-        m.1 = turn(m.1);
-    }
-    let view = orient(&wp).unwrap();
-    assert!((dot(view.u, [s, s, 0.0]) - 1.0).abs() < 1e-3, "{:?}", view.u);
-    assert_eq!(view.v, [0.0, 0.0, 1.0]);
-    barrel_right(&wp);
-    assert!(glyph(&wp).unwrap().0.is_retail_shaped());
-
-    // The hand marker far below the muzzle's height (a pistol's grip): the
-    // barrel is still along x, not tilted down toward the hand.
-    let mut low = gun([1.0, 0.0, 0.0], 0.3, 0.1);
-    low.markers[1].1[2] = -0.25;
-    assert_eq!(orient(&low).unwrap().u, [1.0, 0.0, 0.0]);
-}
-
-#[test]
-fn a_standing_barrel_keeps_its_tilt() {
-    // The flamethrower's markers lean 20 degrees off z: the view follows
-    // them, not the nearest axis.
-    let (sn, cs) = 20f32.to_radians().sin_cos();
-    let mut wp = gun([0.0, 0.0, 1.0], 0.4, 0.15);
-    wp.markers[0].1 = [0.0, 0.0, 0.4];
-    wp.markers[1].1 = [0.0, 0.0, 0.16];
-    let lean = |p: [f32; 3]| [p[0] * cs + p[2] * sn, p[1], -p[0] * sn + p[2] * cs];
-    for t in &mut wp.tris {
-        t.p = t.p.map(lean);
-        t.n = t.n.map(lean);
-    }
-    for m in &mut wp.markers {
-        m.1 = lean(m.1);
-    }
-    let view = orient(&wp).unwrap();
-    let d = norm(sub(wp.muzzle().unwrap(), wp.grip().unwrap())).unwrap();
-    assert!(dot(view.u, d) > 0.999, "{:?} vs {d:?}", view.u);
-    barrel_right(&wp);
-    assert!(glyph(&wp).unwrap().0.is_retail_shaped());
-}
-
-#[test]
-fn the_markers_decide_not_the_longer_side() {
-    // A model long along x with its muzzle marker at -x: faces left, so it
-    // is turned, not left as the axis guess would have it.
-    let wp = gun([-1.0, 0.0, 0.0], 0.3, 0.1);
-    let view = orient(&wp).unwrap();
-    assert_eq!(view.u, [-1.0, 0.0, 0.0]);
-    // A weapon with no muzzle or no grip marker is named, not guessed.
-    let mut bare = gun([1.0, 0.0, 0.0], 0.3, 0.1);
-    bare.markers.clear();
-    assert!(matches!(orient(&bare), Err(Error::NoBarrel(_))));
-    bare.markers.push(("primary trigger".into(), [0.3, 0.0, 0.0]));
-    assert!(matches!(orient(&bare), Err(Error::NoBarrel(_))));
-    bare.markers.push(("ground point".into(), [0.0, 0.0, 0.0]));
-    assert!(orient(&bare).is_ok());
-}
-
-#[test]
-fn one_scale_holds_across_weapons_inside_retails_range() {
-    // Small and large weapons keep their proportions at the one scale
-    // until retail's limits bite.
-    let (pistol, rifle) = (scale(0.088, 0.091), scale(0.289, 0.107));
-    assert_eq!(rifle.1, 22);
-    assert!(pistol.0 < rifle.0 / 2 && pistol.1 >= weapons::MIN_HEIGHT);
-    // Same ppu: the rifle's width is its length at 205 px a unit.
-    assert_eq!(rifle.0, (0.289 * PX_PER_UNIT).round() as usize);
-    // The sniper rifle is held to 100 wide, and no lower than 18 tall.
-    let sniper = scale(0.619, 0.107);
-    assert_eq!(sniper, (100, 18));
-    // A tall weapon is held to 23.
-    assert_eq!(scale(0.573, 0.291).1, 23);
-    for (eu, ev) in [(0.05, 0.05), (0.6, 0.02), (0.2, 0.5), (1.0, 1.0), (0.001, 0.001)] {
-        let (w, h) = scale(eu, ev);
-        assert!((1..=100).contains(&w) && (18..=23).contains(&h), "{eu} x {ev}: {w}x{h}");
-    }
-}
-
-#[test]
-fn a_glyph_has_line_work_inside() {
-    let (g, _) = glyph(&gun([1.0, 0.0, 0.0], 0.3, 0.1)).unwrap();
-    let (w, h) = (usize::from(g.width), usize::from(g.height));
-    let levels: std::collections::BTreeSet<_> = g.alpha.iter().copied().collect();
-    assert!(levels.contains(&weapons::FILL) && levels.contains(&weapons::LINE));
-    // Lines that are not on the outline: bright pixels with ink all round.
-    let inner = (1..h - 1)
-        .flat_map(|y| (1..w - 1).map(move |x| (x, y)))
-        .filter(|&(x, y)| g.at(x, y) >= weapons::LINE && g.at(x - 1, y) > 0 && g.at(x + 1, y) > 0 && g.at(x, y - 1) > 0 && g.at(x, y + 1) > 0)
-        .count();
-    assert!(inner >= 8, "{inner} interior line pixels");
 }

@@ -75,7 +75,8 @@ impl GameWindowUi {
         }
         let texture = self.picture.upload(picture, gpu);
         let frame = picture.frame().map(|f| (f.width, f.height));
-        let line = game_view::line(&stats);
+        let still = app.pairing.play_state == crate::play::warm::PlayState::Warm;
+        let line = game_view::line(&stats, still);
         let (Some(texture), Some((w, h))) = (texture, frame) else {
             ui.text_disabled("Waiting for the game's first frame...");
             return;
@@ -83,10 +84,12 @@ impl GameWindowUi {
         // The picture's aspect, as large as fits above the status line,
         // centred.
         let avail = ui.content_region_avail();
-        let aspect = w as f32 / h.max(1) as f32;
         let info = ui.text_line_height_with_spacing();
-        let wide = avail[0].min((avail[1] - info) * aspect).max(1.0);
-        let size = [wide, wide / aspect];
+        let room = [avail[0], (avail[1] - info).max(1.0)];
+        let scale = ui.io().display_framebuffer_scale();
+        app.pairing.pane.want(Some([(room[0] * scale[0]) as u32, (room[1] * scale[1]) as u32]), now);
+        let size = crate::play::pane_size::letterbox(room, [w, h]);
+        let wide = size[0];
         let mut origin = ui.cursor_screen_pos();
         origin[0] += (avail[0] - wide).max(0.0) * 0.5;
         ui.set_cursor_screen_pos(origin);
@@ -98,7 +101,9 @@ impl GameWindowUi {
             // The window lost the focus: nobody holds the keys.
             app.pairing.input.request_release();
         }
-        ui.text_disabled(line);
+        if !line.is_empty() {
+            ui.text_disabled(line);
+        }
     }
 }
 

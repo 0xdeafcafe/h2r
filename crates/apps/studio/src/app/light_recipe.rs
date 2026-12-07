@@ -118,6 +118,12 @@ pub trait RecipeStore: Send + Sync {
     /// none did. Refused when the file changed since `file` was read, or
     /// when a value is out of the recipe's range.
     fn write(&self, file: &RecipeFile, values: &RecipeValues) -> Result<bool, String>;
+    /// The checkout whose recipe the bake reads (its built-in layer), when
+    /// the store has one: the native worlds take their bakes' state hash
+    /// over it (`Session::bake_roots`).
+    fn checkout(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// The recipe in the checkout's `content/lighting` and the packages under
@@ -175,6 +181,10 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 }
 
 impl RecipeStore for PackageStore {
+    fn checkout(&self) -> Option<PathBuf> {
+        PackageStore::checkout(self).ok()
+    }
+
     fn read(&self, map: &str, data: &Path) -> Result<RecipeFile, String> {
         let map = recipe::bare_map(map);
         let stack = recipe::stack(&self.checkout()?, data);

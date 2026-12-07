@@ -47,6 +47,14 @@ pub fn h1_weapon_glyphs(data_root: &Path) -> PathBuf {
     data_root.join("h1").join("weapon-glyphs.h1wg")
 }
 
+/// The Halo 3 weapon glyphs `h2 import halo3` draws from the weapons' models
+/// and in code, `<data>/h3/weapon-glyphs.h3wg` (`h3_tags::weapons::Set`'s
+/// file; the `glyphs` kit adds them to every font,
+/// docs/platform/input/button-icons.md, "Halo 3 weapon glyphs").
+pub fn h3_weapon_glyphs(data_root: &Path) -> PathBuf {
+    data_root.join("h3").join("weapon-glyphs.h3wg")
+}
+
 /// `<data>/maps`.
 pub fn maps_dir(data_root: &Path) -> PathBuf {
     data_root.join(MAPS_DIR)

@@ -87,7 +87,7 @@ pub(super) fn clouds_head(ui: &Ui, app: &mut App, said: &mut Option<String>) -> 
     let line = match (&tag, &t.item) {
         (Some(name), Some(item)) => format!("clds {name} \u{b7} {}", item.source),
         (Some(name), None) => format!("clds {name} is in the open scenario, but no content/sky item gives it: no clouds from its next build"),
-        (None, Some(item)) => format!("{} \u{b7} not in the open scenario until its next build", item.source),
+        (None, Some(item)) => format!("saved to {}", item.source),
         (None, None) => format!("{} has no clds tag: it draws no clouds", t.map),
     };
     controls::readout(ui, &line, None);

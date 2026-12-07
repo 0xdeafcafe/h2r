@@ -1012,7 +1012,8 @@ fn ui_palette_lists_and_runs_fixture_maps_tags_and_placements() {
     );
     assert_eq!(result["entries"][0]["kind"], "command");
     assert_eq!(result["ran"], 0);
-    assert!(app.session.allow_growth());
+    // Growing is on by default: the command turns it off.
+    assert!(!app.session.allow_growth());
 }
 
 #[test]
@@ -2962,6 +2963,8 @@ fn volume_set_add_and_remove_edit_through_the_command_layer() {
     assert_eq!(made["volume"]["kinds"], json!(["kill", "trigger"]));
     assert_eq!(made["volume"]["center"], json!([0.0, 0.0, 2.0]));
     assert_eq!(app.session.selected_volume(), Some(1));
+    // Growing is on by default; with the switch off the full block refuses.
+    app.session.set_allow_growth(false);
     let e = api
         .call(&mut app, m::VOLUME_ADD, json!({"kill": true}))
         .unwrap_err();
@@ -3197,6 +3200,9 @@ fn params_are_checked_before_anything_runs() {
 fn growth_where_the_map_editor_cannot_grow_safely_is_refused_with_a_reason() {
     let t = Temp::new("growth");
     let mut app = app(&t);
+    // Growing is on by default; the refusal is the owner's switch.
+    app.session.set_allow_growth(false);
+    app.tags.allow_growth = false;
     let mut api = Api::new();
     let e = api
         .call(&mut app, m::SCENARIO_ADD, json!({"block": "netgame_flags"}))

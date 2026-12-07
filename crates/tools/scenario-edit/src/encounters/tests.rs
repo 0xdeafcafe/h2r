@@ -4,7 +4,7 @@
 use super::*;
 use crate::fixture::{self, META, SCNR, encounters_at};
 use crate::save::MapSource;
-use crate::{GROWTH_REFUSAL, Scenario, Session};
+use crate::{GROWTH_OFF, Scenario, Session};
 
 fn open(bytes: Vec<u8>, name: &str) -> Session {
     let dir = std::env::temp_dir().join(format!("scenario-edit-encounters-{name}-{}", std::process::id()));
@@ -133,7 +133,8 @@ fn growing_is_refused_until_it_is_allowed_then_saves_and_reads_back() {
     let add = |ed: &mut Session| {
         ed.edit_encounters("add position", None, |e, _| e.add_position(0, 0, [9.0, 5.0, 0.0]))
     };
-    assert_eq!(add(&mut ed).unwrap_err().to_string(), format!("refused: {GROWTH_REFUSAL}"));
+    ed.set_allow_growth(false);
+    assert_eq!(add(&mut ed).unwrap_err().to_string(), format!("refused: {GROWTH_OFF}"));
     ed.set_allow_growth(true);
     assert_eq!(add(&mut ed).unwrap(), 2, "the new position ends area 0's run");
     let z = &now(&ed).zones[0];
@@ -242,7 +243,8 @@ fn an_orders_areas_change_in_place_and_grow_then_read_back() {
     };
     assert!(add(&mut ed, 0, 9).is_err());
     assert!(add(&mut ed, 0, 1).is_err(), "already named");
-    assert_eq!(add(&mut ed, 0, 0).unwrap_err().to_string(), format!("refused: {GROWTH_REFUSAL}"));
+    ed.set_allow_growth(false);
+    assert_eq!(add(&mut ed, 0, 0).unwrap_err().to_string(), format!("refused: {GROWTH_OFF}"));
     ed.set_allow_growth(true);
     assert_eq!(add(&mut ed, 0, 0).unwrap(), 1);
     ed.edit_encounters("secondary", None, |e, _| e.add_order_area(0, AreaSet::Secondary, 0, 1, 1)).unwrap();

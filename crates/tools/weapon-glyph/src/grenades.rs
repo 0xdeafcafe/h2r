@@ -1,8 +1,8 @@
-//! The two grenades' glyphs, drawn in code: original shapes in the weapon
+//! The grenades' glyphs, drawn in code: original shapes in the weapon
 //! glyphs' style (a fill, a one-pixel outline, creases and a few bright
 //! lines), not a copy of any picture. Each shape is a few ellipses and bars
 //! in pixel space, sampled four by four per pixel.
-use super::{BRIGHT, FILL, Glyph, LEVELS, LINE};
+use crate::{BRIGHT, FILL, Glyph, LEVELS, LINE};
 
 const SAMPLES: usize = 4;
 
@@ -76,6 +76,57 @@ fn plasma(x: f32, y: f32) -> Ink {
     Ink::Body
 }
 
+/// The spike grenade (Halo 3): a short capsule body with three spikes out of
+/// each end's shoulders, the middle band scored.
+fn spike(x: f32, y: f32) -> Ink {
+    let body = ellipse(x, y, 11.0, 11.4, 6.2, 7.6);
+    // Spikes: thin triangles pointing out left, right and up.
+    let tri = |tip: (f32, f32), base: (f32, f32), half: f32| {
+        let (dx, dy) = (tip.0 - base.0, tip.1 - base.1);
+        let len = (dx * dx + dy * dy).sqrt();
+        let (px, py) = ((x - base.0), (y - base.1));
+        let along = (px * dx + py * dy) / len;
+        let across = (px * -dy + py * dx).abs() / len;
+        (0.0..=len).contains(&along) && across <= half * (1.0 - along / len)
+    };
+    let spiked = tri((0.5, 11.4), (6.0, 11.4), 2.4)
+        || tri((21.5, 11.4), (16.0, 11.4), 2.4)
+        || tri((11.0, 0.5), (11.0, 5.0), 2.4)
+        || tri((3.0, 3.0), (7.0, 6.5), 1.8)
+        || tri((19.0, 3.0), (15.0, 6.5), 1.8);
+    if body > 1.0 && !spiked {
+        return Ink::Empty;
+    }
+    if spiked && body > 1.0 {
+        return Ink::Crease;
+    }
+    if (y - 11.4).abs() < 0.55 {
+        return Ink::Bright;
+    }
+    if (0.7..=0.85).contains(&body) {
+        return Ink::Crease;
+    }
+    Ink::Body
+}
+
+/// The firebomb grenade (Halo 3): a round flask with a neck and a bright
+/// flame on its wick.
+fn fire(x: f32, y: f32) -> Ink {
+    let flask = ellipse(x, y, 11.0, 14.6, 8.4, 7.4);
+    let neck = bar(x, y, 8.8, 6.0, 13.2, 9.6);
+    let flame = ellipse(x, y, 11.0, 3.2, 2.6, 3.0);
+    if flame <= 1.0 {
+        return Ink::Bright;
+    }
+    if flask > 1.0 && !neck {
+        return Ink::Empty;
+    }
+    if bar(x, y, 8.8, 6.0, 13.2, 6.8) || (flask <= 1.0 && (0.78..=0.9).contains(&flask)) {
+        return Ink::Crease;
+    }
+    Ink::Body
+}
+
 fn draw(width: usize, height: usize, ink: impl Fn(f32, f32) -> Ink) -> Glyph {
     let at = |sx: usize, sy: usize| {
         let s = SAMPLES as f32;
@@ -125,11 +176,35 @@ fn draw(width: usize, height: usize, ink: impl Fn(f32, f32) -> Ink) -> Glyph {
     Glyph::new(width, height, alpha)
 }
 
+/// Which grenade to draw.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Grenade {
+    /// Halo 1's and Halo 3's fragmentation grenade.
+    Frag,
+    /// The plasma grenade.
+    Plasma,
+    /// Halo 3's spike grenade.
+    Spike,
+    /// Halo 3's firebomb grenade.
+    Fire,
+}
+
+impl Grenade {
+    /// Every shape, in a fixed order.
+    pub const ALL: [Grenade; 4] = [Self::Frag, Self::Plasma, Self::Spike, Self::Fire];
+
+    /// The glyph, in retail's weapon glyph metrics.
+    pub fn glyph(self) -> Glyph {
+        match self {
+            Self::Frag => draw(20, 22, frag),
+            Self::Plasma => draw(22, 22, plasma),
+            Self::Spike => draw(22, 22, spike),
+            Self::Fire => draw(22, 22, fire),
+        }
+    }
+}
+
 /// The glyph of a grenade: `plasma` or the frag grenade.
 pub fn grenade(plasma_grenade: bool) -> Glyph {
-    if plasma_grenade {
-        draw(22, 22, plasma)
-    } else {
-        draw(20, 22, frag)
-    }
+    if plasma_grenade { Grenade::Plasma } else { Grenade::Frag }.glyph()
 }

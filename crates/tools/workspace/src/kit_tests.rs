@@ -234,7 +234,7 @@ fn the_glyphs_kit_adds_the_halo_1_weapon_glyphs_after_the_gear() {
     set.put(1, pistol.clone());
     set.put(11, weapons::grenade(false));
     let mut r = PackageRewrite::new(vec![package("core")]).with_kits(KitInputs {
-        weapon_glyphs: Some(Arc::new(set.clone())),
+        weapon_glyphs: vec![Arc::new(set.clone())],
         ..Default::default()
     });
     let blank = blank_font();
@@ -585,4 +585,50 @@ fn a_wave_set_that_does_not_read_is_refused() {
     // A script is the modes builders', checked as a script and not as a set.
     let err = check_text(&script, b"").unwrap_err();
     assert!(!err.why.contains("Firefight"), "{}", err.why);
+}
+
+/// Two games' glyphs go in beside each other, each at its own units, in any
+/// order, and neither disturbs the other (the layouts are invented; the
+/// real ones are `h1_tags::weapons` and `h3_tags::weapons`).
+#[test]
+fn the_glyphs_kit_adds_two_games_weapon_glyphs_at_units_of_their_own() {
+    use weapon_glyph::{Grenade, Layout, Set, has_glyph};
+    struct One;
+    struct Two;
+    impl Layout for One {
+        const MAGIC: [u8; 4] = *b"TOWG";
+        const VERSION: u8 = 1;
+        const FIRST: u16 = 0xe700;
+        const SLOTS: usize = 14;
+    }
+    impl Layout for Two {
+        const MAGIC: [u8; 4] = *b"TTWG";
+        const VERSION: u8 = 1;
+        const FIRST: u16 = 0xe780;
+        const SLOTS: usize = 26;
+    }
+    let mut one = Set::<One>::new();
+    one.put(11, Grenade::Frag.glyph());
+    let mut two = Set::<Two>::new();
+    two.put(0, Grenade::Spike.glyph());
+    two.put(25, Grenade::Fire.glyph());
+    let blank = blank_font();
+    let rewrite = |sets: Vec<Arc<dyn font::patch::Patcher>>| {
+        let mut r = PackageRewrite::new(vec![package("core")]).with_kits(KitInputs { weapon_glyphs: sets, ..Default::default() });
+        r.rewrite("maps\\fonts\\blank", &blank).unwrap()
+    };
+    let out = rewrite(vec![Arc::new(one.clone()), Arc::new(two.clone())]);
+    let f = font::Font::parse(&out).unwrap();
+    f.validate().unwrap();
+    let alpha = |f: &font::Font<'_>, unit| f.glyph(unit).unwrap().pixels.iter().map(|p| (p >> 12) as u8).collect::<Vec<_>>();
+    assert_eq!(alpha(&f, One::unit(11)), one.get(11).unwrap().alpha);
+    assert_eq!(alpha(&f, Two::unit(0)), two.get(0).unwrap().alpha);
+    assert_eq!(alpha(&f, Two::unit(25)), two.get(25).unwrap().alpha);
+    assert!(!has_glyph(&f, Two::unit(1)));
+    // The other order serves the same pictures.
+    let again = rewrite(vec![Arc::new(two), Arc::new(one)]);
+    let g = font::Font::parse(&again).unwrap();
+    for unit in [One::unit(11), Two::unit(0), Two::unit(25)] {
+        assert_eq!(g.glyph(unit).unwrap().pixels, f.glyph(unit).unwrap().pixels);
+    }
 }

@@ -15,7 +15,7 @@
 use map::TagId;
 use scenario_edit::edit::{Command, Op, SetField};
 use scenario_edit::geometry::Vec3;
-use scenario_edit::{BlockKind, GROWTH_REFUSAL, Role, Value};
+use scenario_edit::{BlockKind, Role, Value};
 
 use super::App;
 use super::tag_api;
@@ -323,8 +323,8 @@ impl App {
         let def = scenario_edit::layout::block(item.block);
         let block = s.block(item.block);
         let after = block.len() + points.len();
-        if !self.session.allow_growth() && after > block.capacity() {
-            return Err(GROWTH_REFUSAL.into());
+        if let Some(why) = self.session.kind_growth_refusal(item.block, after) {
+            return Err(why.into());
         }
         if let Some(max) = def.max_count.filter(|m| after > *m) {
             return Err(format!("{} would hold {after} entries, past the engine's {max}", item.block.name()));

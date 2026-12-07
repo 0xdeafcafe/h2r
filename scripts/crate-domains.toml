@@ -81,7 +81,7 @@ live_owned = ["bot-glue", "net-glue", "theater"]
 about = "Offline work on game data: the editor cores, the profiler; and xtask, the workspace's test runner"
 uses = ["formats", "recompiler", "runtime", "platform", "engine", "live"]
 crates = [
-    "editor-core", "firefight-kit", "forge-build", "geometry-edit", "hopper-edit", "hud-edit", "hud-kit", "level-sources", "live-art", "mesh-edit", "perf", "perf-cli", "scenario-edit", "xtask",
+    "editor-core", "firefight-kit", "forge-build", "geometry-edit", "hopper-edit", "hud-edit", "hud-kit", "level-sources", "live-art", "mesh-edit", "perf", "perf-cli", "scenario-edit", "weapon-glyph", "xtask",
 ]
 live_owned = ["live-art"]
 

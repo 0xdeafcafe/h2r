@@ -60,7 +60,7 @@ flowchart LR
 | 10 | Correctness: bounded spans, interleaved bitmaps, mip tails, per-vertex SH, blended `rmsh` parts | partial: rigid vertices decode unsigned, spans bounded, per-vertex SH decoded, interleaved 2D pairs read | [bitmaps.md](bitmaps.md), [lighting.md](lighting.md), [geometry.md](geometry.md) | Out-of-span reads fail; faces and mips match retail |
 | 11 | Material families: `shader`, `terrain`, `decal`, `halogram` | partial: `rmsh` standard and `rmtr` terrain drawn, textured and lit; glass and the `rmhg` halogram blended in the sorted transparent pass; `rmd ` diffuse decals drawn; rest placeholder | [materials.md](materials.md) | Matched-exposure renders against retail |
 | 12 | Performance baseline (laptop, `h2 lab`): triangles, draws, CPU and GPU time | not started | this page | Numbers in `notes/` |
-| 13 | Halo 3 sandbox: weapons, equipment, vehicles, bipeds, `jmad` | partial: weapons, grenades and powerups convert with their tuning and Halo 3's effects and sounds; skinned models and `jmad` graphs convert; the Spartan and the multiplayer Elite (`bipd` over Halo 2's player of their kind, `hlmt`, `coll`, ragdoll `phmo`, models, graphs) are stored and the `halo3` sandbox's player rows name them; the vehicles and turrets but the Hornet and Chopper convert over Halo 2's of their kind with Halo 3's guns; the audit of every multiplayer map's sandbox is [sandbox-audit.md](sandbox-audit.md) | [weapons.md](weapons.md), [animation.md](animation.md), [vehicles.md](vehicles.md), [sandbox-audit.md](sandbox-audit.md) | A round under the `halo3` sandbox: pick up, fire, throw, drive |
+| 13 | Halo 3 sandbox: weapons, equipment, vehicles, bipeds, `jmad` | partial: weapons, grenades and powerups convert with their tuning and Halo 3's effects and sounds; skinned models and `jmad` graphs convert; the Spartan and the multiplayer Elite (`bipd` over Halo 2's player of their kind, `hlmt`, `coll`, ragdoll `phmo`, models, graphs) are stored and the `halo3` sandbox's player rows name them; the vehicles and turrets but the Hornet and Chopper convert over Halo 2's of their kind with Halo 3's guns; the audit of every multiplayer map's sandbox is [sandbox-audit.md](sandbox-audit.md) | [weapons.md](weapons.md) (with the weapons' pickup glyphs), [animation.md](animation.md), [vehicles.md](vehicles.md), [sandbox-audit.md](sandbox-audit.md) | A round under the `halo3` sandbox: pick up, fire, throw, drive |
 | 13 (HUD) | Halo 3 HUD: `chdt`, `chgd`, the shield and weapon panels as Halo 2 `nhdt` | read, laid out as Halo 3's 4:3 view, stored by `h2 import halo3`, named by the Spartan and the Halo 3 weapons, sensor moved under `hud: halo3`; a render not done | [hud.md](hud.md) | `disc_guardian_hud_tags_say_what_the_hud_is_made_of`, `hud_tests` |
 
 Slice 11 has the standard and terrain families drawing Guardian textured and lit by its SH lightmaps, the maps from the texture pack outside the map ([materials.md](materials.md), "The texture pack", "The terrain family").
@@ -128,6 +128,18 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Sound | XMA2 in `snd!` resources, reached through the `ugh!` gestalt | `xma` decodes; `h3-assets` stores Xbox ADPCM ([sound.md](sound.md)) |
 
 Guardian's material families: `shader` (most surfaces), `halogram`, `decal`, `terrain`.
+
+## In Studio
+
+Studio's Open level picker lists the disc's levels in its **Halo 3** tab (`h3_map::finder`). A level the store holds opens the way the game builds it: `app::store_levels` asks `boot::store_status::level_map_bytes` for the Halo 2 map image of `halo3_<stem>` under the level's own game (`vfs::level_map::NATIVE`, the same `workspace::level_sandbox` build `h2 play` runs on load), on the open's worker, and reads it as any Halo 2 map. The scenario view, placements, Tags and Environment work as for a Halo 2 map. The image stands on the Halo 2 disc's shared maps, so the Halo 2 disc opens first when no Halo 2 source is open.
+
+| Card | When | Click |
+|---|---|---|
+| level | `<store>/halo3/levels/<stem>.toml` exists | opens the level |
+| **import to open** | the store has no entry for it | runs the source's install job, then opens the level when it ends; a failed import says why and opens nothing |
+| **importing** (dimmed, tooltip says so) | that install is running | nothing |
+
+An opened level is a new map for Studio: Save writes a package and never changes the store. A build that cannot run (no Halo 2 shared map in the store, a missing tag) is one line in the status bar naming the cause.
 
 ## Sources
 

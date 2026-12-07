@@ -242,8 +242,34 @@ fn head(ui: &Ui, app: &mut App) {
     let about: Vec<String> = Lighting::ALL.iter().map(|l| format!("{}: {}", l.label(), l.blurb())).collect();
     ui.set_item_tooltip(about.join(" \u{b7} "));
     super::light_env::save_tools(ui, app);
-    if let Some((line, warn)) = app.pairing.engine.dynamic_line() {
-        controls::readout(ui, &line, warn.then_some(theme::WARN));
+    dynamic_line(ui, app);
+}
+
+/// Dynamic's bounce-light line: quiet while a bake runs, a warning with
+/// **Retry** and **Log** when it failed (`Engine::dynamic_line`).
+pub(super) fn dynamic_line(ui: &Ui, app: &mut App) {
+    let Some(line) = app.pairing.engine.dynamic_line() else { return };
+    controls::readout(ui, &line.text, line.failed.then_some(theme::WARN));
+    if !line.failed {
+        return;
+    }
+    if ui.small_button("Retry##bounce-retry") {
+        app.pairing.engine.retry_bake();
+    }
+    ui.set_item_tooltip("Bake the bounce light again");
+    ui.same_line();
+    if ui.small_button("Log##bounce-log") {
+        ui.open_popup("bounce-bake-log");
+    }
+    ui.set_item_tooltip("The last lines of the bake's output");
+    if let Some(_popup) = ui.begin_popup("bounce-bake-log") {
+        let log = app.pairing.engine.bake_log();
+        if log.is_empty() {
+            ui.text_disabled("The bake wrote no output.");
+        }
+        for l in log {
+            ui.text(l);
+        }
     }
 }
 

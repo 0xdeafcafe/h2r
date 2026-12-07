@@ -183,9 +183,10 @@ Halo 2 tab only, no import cards or shared maps, the chosen level marked, and
 |---|---|
 | Tabs | **Halo 1**, **Halo 2**, **Halo 3** and **Content**, in that order. A tab is drawn only when it has a card: a game's tab when one of its sources is detected or opened, **Content** when a package exists. One tab alone draws no bar. The open level's game is the tab the picker starts on |
 | Groups | in a game's tab, each source's edition (**Xbox**, **Xbox 360**, **Map pack**, **Xbox DLC**, **PC**, **Custom Edition**, in `level_sources::EDITIONS` order) then **Campaign**, **Multiplayer** and **Shared / UI** under it, as `Edition · Kind`. A source the user opened by hand that the disc folder does not hold lists as **Opened · Kind**. **Content** lists the packages under `<data>/maps` (yours, edits of disc maps and converted Halo 1 maps) |
+| One row per level | a level is one card per game and file stem, however many sources hold it: the disc and its installed copy, the Map Pack and the disc, Halo PC and Custom Edition, a source opened by hand and the scanned one. The card opens the best source (installed, then the disc folder, then the opened map; a level Studio cannot read comes last), takes a picture from the others when its own has none, and its tooltip ends `also on: <editions>` (`Tab::merge_duplicates`, `level_catalog::judge`). Cmd+K lists the same one row per level (`app::commands::levels`, detail `also on: ...`), and Recent resolves a level opened from a folded source to the kept card. A package never folds into a disc map |
 | Search | filters every tab by title, file name and a package's map and directory; a tab with no match is not drawn; Enter opens the first card shown |
 | Cards | 168 pt wide, four to a line: the map's picture from its card (a package's `[package] image`) or its kind's tinted glyph, its name, then its file and kind. The open level or package has the accent border. A description is the card's tooltip |
-| Source card | a source detected in the disc folder that is **not imported** (or out of date) is one card, **Import** (**Update**), whose click starts the install job (`Action::InstallContent`, as Home's). A source Studio opens (a Halo 2 disc, a Halo 1 Xbox disc, a Custom Edition folder, the Map Pack, DLC maps) lists its levels as well. A source Studio cannot read lists its levels dimmed once installed (the card's tooltip says why), and one nothing imports (Halo 2 PC maps) is one dimmed card saying so |
+| Source card | a source detected in the disc folder that is **not imported** (or out of date) is one card, **Import** (**Update**), whose click starts the install job (`Action::InstallContent`, as Home's). A source Studio opens (a Halo 2 disc, a Halo 1 Xbox disc, a Custom Edition folder, the Map Pack, DLC maps) lists its levels as well. A source Studio cannot read lists its levels dimmed once installed (the card's tooltip says why), and one nothing imports (Halo 2 PC maps) is one dimmed card saying so. A **Halo 3** level opens from the imported store (`app::store_levels`: the Halo 2 map the game builds for it, read-only in the sense that Save writes a new package); one the store lacks reads `import to open` and its click imports the disc, then opens it; while that runs it is dimmed and reads `importing` ([Halo 3 in Studio](../../games/h3/import.md#in-studio)) |
 | Close level | closes the level and stands in Content |
 
 The sources are the disc folder's (`app::content_sources`, Home's folder),
@@ -753,14 +754,27 @@ or entering Block-out brings the local editor forward while the test keeps
 running. **Play here** in Block-out brings the test forward at the camera's
 ground point.
 
-The picture is the game's own renderer's. With the game's Lighting
-(`native_view::Lighting::Game`) and a native world, the sky model, the world
-(layers 1, 5, 7, 8, 15, 20) and the placed objects are stages of a
-`level_frame::LevelFrame`, which `native_render::Renderer` draws on the UI's
-own `wgpu` device (`viewport/level.rs`): the sky model and layer 1 and the
-base in the Opaque slot, the objects after them, the later layers in
-AfterLights, and the graph's sun, clouds, volumes, shadows and post around
-them. The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles`
+The picture is the game's own renderer's, whatever the Lighting menu
+says: with a native world, the sky model, the world and the placed objects
+are stages of a `level_frame::LevelFrame`, which `native_render::Renderer`
+draws on the UI's own `wgpu` device (`viewport/level.rs`, `LevelView::applies`):
+layer 1 and the world in the Opaque slot, the objects after them, the later
+layers (5, 8, 20, 7, 15) in AfterLights, the sky model last in AfterLights as
+the game's sky is (`viewport/level.rs`, `SkyStage`: `Pass::Sky`, mirrored into
+the clouds' sky cube; it draws in its own target and composites where the
+depth is the far plane), and the graph's sun, clouds, volumes, shadows and
+post around them. In the Game value the world is
+the game's own layer 3: its material programs compiled as the game compiles
+them, our lightmap bundle and its live bounce when the BSP has one (else the sky
+groups with the sun the level's sky names), the cascades with the
+structure's cutout casters
+([level-world.md](../../engine/native-render/world/level-world.md)). The
+bake is the game's choice for the BSP (`level_light::relight::level_bake`
+from the store's checkout and the data root); a finished background bake
+re-reads it (`Session::retake_bakes`) and the world uploads again, with the
+game's no-bake fade. `view.stats` gives each BSP's `bake`; Flat,
+Lightmap only and Collision swap the images the base look draws, in the same
+frame. The sun is the Environment's time of day (`Sun::Hour`, or `Sun::Angles`
 off the day's path), the clouds the layer in force (`sky_clouds::get`), the
 Lighting the paired game's choice (Studio's default Dynamic), the fog the sky
 tag's.
@@ -768,13 +782,29 @@ tag's.
 The picture stays in the renderer's targets
 (`Renderer::draw_hosted`) and `Viewport::render_over` copies its colour and
 depth, GPU to GPU, under the glyphs, markers, selection, overlays and gizmos,
-which stay Studio's. What stays on Studio's older path: the Flat, Lightmap
-only and Collision views (editor views, not the game's picture), a map with no
-native world, and a window with no `gfx::GfxContext` (the popped-out Game
-window). Objects are not yet scene instances (no shadows cast or received),
-and lights, decals, decorators, water and the HUD-side post are not drawn:
-the spike's table of what remains is in
-[the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
+which stay Studio's.
+
+The camera flies (right mouse, WASD) and the sun's
+handle drags over this picture in every state: there is one view, Studio's
+own, and Play is not needed for either. It is drawn at the pane's pixel size
+(the pane's points times the display scale), the lens fitted to that aspect
+(`level_frame::fit_aspect`), so nothing stretches.
+
+What stays on Studio's older path: a map with no native world, and a window with no
+`gfx::GfxContext` (the popped-out Game window). Objects are not yet scene
+instances (no shadows cast or received), and lights, decals, decorators,
+water and the HUD-side post are not drawn: the spike's table of what remains
+is in [the level frame spike](../../engine/native-render/notes/2026-12-07-level-frame-spike.md).
+
+Studio's picture beside the game's at one camera, by the agent API:
+
+```sh
+h2-editor call view.camera '{"target": [x, y, z], "yaw": 30, "pitch": 15, "distance": 12}'
+h2-editor call view.snapshot '{"out": "/tmp/studio.png", "size": [1280, 720]}'   # picture.game, picture.sky
+h2-editor call game.camera '{"mode": "editor"}'                                  # the game's view on the editor camera
+h2-editor call game.snapshot '{"out": "/tmp/game.png"}'
+h2-editor call bench.compare '{"draft": "/tmp/studio.png", "game": "/tmp/game.png", "out": "/tmp/diff.png"}'
+```
 
 The local viewport smooths 3D edges with SMAA before drawing controls, labels,
 and editing handles (`scenario_edit::render::Viewport::antialiased`). **Run mission** or

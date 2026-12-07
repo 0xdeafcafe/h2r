@@ -157,10 +157,11 @@ pub struct KitInputs {
     /// `glyphs`: the button icon sets, which go into every font before the
     /// gear and the other marks (`game::icons::Icons::patch_font`).
     pub icons: Option<Arc<Icons>>,
-    /// `glyphs`: the Halo 1 weapons' pickup glyphs `h2 import halo1` drew
-    /// (`h1_tags::weapons::Set`, behind `font::patch::Patcher`), added to every
-    /// font after the marks.
-    pub weapon_glyphs: Option<Arc<dyn font::patch::Patcher>>,
+    /// `glyphs`: each game's weapon pickup glyphs its import drew (Halo 1's
+    /// `h1_tags::weapons::Set`, Halo 3's `h3_tags::weapons::Set`, each behind
+    /// `font::patch::Patcher`), added to every font after the marks, in this
+    /// order. A game's units are its own, so the order is not a priority.
+    pub weapon_glyphs: Vec<Arc<dyn font::patch::Patcher>>,
 }
 
 /// What the boot does with each font file and the font table as the game
@@ -321,7 +322,7 @@ impl PackageRewrite {
                 path,
                 original,
                 self.inputs.icons.as_deref(),
-                self.inputs.weapon_glyphs.as_deref(),
+                &self.inputs.weapon_glyphs,
             )
         } else {
             None

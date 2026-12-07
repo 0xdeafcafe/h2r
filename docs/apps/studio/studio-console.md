@@ -77,3 +77,11 @@ Interactive shell focus, completion against a disc tag tree and PTY resize need 
 - [Editor agent API](agent-api/agent-api.md)
 - [Studio Chat](studio-chat.md)
 - [The Studio shell](studio-redesign.md#the-shell)
+
+## A failed job
+
+A failed job's row in the job list shows why under its name: the last
+error line the job's output printed, else its last stderr line, else the
+editor's own (the exit status) (`jobs::log::Log::reason`, `reason` in
+`jobs.list`). Clicking the row opens the job's log. A child process's
+stderr is read like its stdout, into the same log.
