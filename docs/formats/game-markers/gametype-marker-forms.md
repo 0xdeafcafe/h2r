@@ -275,9 +275,10 @@ How ours builds the hill (`game_markers`):
   (`game::rules::world::zones`, which the walls a script shows are drawn
   from) and Forge's markers (`markers_world::entries`) all take a hill's
   flags of one type and identifier as one `Hill` on `Area::of_hill`, so
-  the strip stands on the ring and a body scores inside it. Studio draws
-  a small point at each flag (`Placed::corners`); hovering or selecting
-  one lights the whole hill.
+  the strip stands on the ring and a body scores inside it. Hovering or
+  selecting any flag lights the whole hill in Studio and draws a small
+  point at each flag (`Placed::corners`); at rest the hill is its
+  outline alone.
 - `hill_strip::Ring::of` keeps a path's own order, so the strip runs the
   way the flags do.
 
