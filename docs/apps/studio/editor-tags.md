@@ -278,10 +278,13 @@ headers. **Field details** gives the label, description, type and unit,
 the value in the file with **Reset to file value** when it differs, when
 a change takes effect and why the field is read-only; under **Developer
 details** it gives the path for `tag.set`, the offset, address, bytes and
-evidence text. **Bytes**, open, gives the selected row's element (or that element) with the
-field lit and edited bytes marked; with no field picked a faint line says to pick one. **Data and resources** gives the tag's
-data and resources, with a bitmap preview. `tag.bytes` and `tag.reset`
-are the window's bytes and its reset (`tag_api::{bytes_of, reset}`).
+evidence text. The bytes themselves are a structured hex editor: the
+field tree, the grid tinted by field and the inspector of typed values,
+sharing the selected row with Fields ([bytes-lens.md](bytes-lens.md));
+**Field details** and **Data and resources** (the tag's data and
+resources, with a bitmap preview) fold below the inspector. `tag.bytes`
+and `tag.reset` are the window's bytes and its reset
+(`byte_map::bytes_json`, `tag_api::reset`).
 
 The fields' header (`tags::header_top`; `tag.view` returns its lines)
 is the kind and name (`Weapon  blaster`: the group's `title=`, else its

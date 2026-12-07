@@ -83,6 +83,20 @@ impl Tone {
         }
     }
 
+    /// The id `tag.bytes` gives it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Tone::Number => "number",
+            Tone::Choice => "choice",
+            Tone::Text => "string_id",
+            Tone::Reference => "reference",
+            Tone::Pointer => "pointer",
+            Tone::Payload => "payload",
+            Tone::Pad => "pad",
+            Tone::Unknown => "unknown",
+        }
+    }
+
     /// The legend's word.
     pub fn word(self) -> &'static str {
         match self {
@@ -906,6 +920,138 @@ pub fn refusal(doc: &TagDoc, tag: TagId, browsing: bool) -> Option<&'static str>
         return Some("a browsed map's tags are shown, not edited");
     }
     doc.refusal(tag)
+}
+
+// ---- tag.bytes ----
+
+/// Bytes a `tag.bytes` range gives at most.
+pub const RANGE_MAX: u32 = 0x10000;
+/// Fields a `tag.bytes` answer lists at most.
+pub const FIELDS_MAX: usize = 2000;
+/// Hits a `tag.bytes` find lists at most.
+pub const HITS_MAX: usize = 1000;
+
+/// What `tag.bytes` asks for beyond an element's or a field's bytes.
+#[derive(Clone, Debug, Default)]
+pub struct Query<'a> {
+    /// An element or a field (`tag_api::bytes_of`), when `range` is none.
+    pub path: &'a str,
+    /// A range from the tag's start: the offset and the length (to the
+    /// tag's end, at most [`RANGE_MAX`]).
+    pub range: Option<(u32, Option<u32>)>,
+    /// List the fields over the bytes, as the lens tints them.
+    pub fields: bool,
+    /// Read the bytes at this offset from the tag's start as every type.
+    pub at: Option<u32>,
+    pub big: bool,
+    /// Find this in the whole tag, read as the mode.
+    pub find: Option<(&'a str, FindMode)>,
+}
+
+/// `tag.bytes`: the bytes of an element, a field or a range, with what
+/// the Bytes lens shows of them: `{address, offset, size, hex, file_hex,
+/// spans, changed: [{offset, len}]}`, plus `fields` (`[{offset, len,
+/// path, tone, type, value, target?, tag?}]`, `fields_truncated`),
+/// `readings` (`{at, big, field, values: {<reading>: text}}`) and
+/// `find` (`{hits, truncated}`) when asked. Offsets in `spans`,
+/// `changed` and `fields` are from `address`; `readings.at` and the hits
+/// are from the tag's start.
+pub fn bytes_json(doc: &TagDoc, tag: TagId, q: &Query) -> Result<Value, String> {
+    let t = doc.tag(tag).ok_or("no such tag")?;
+    let (base, tag_size) = (t.address, t.size);
+    let hex = |b: &[u8]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+    let mut out = match q.range {
+        Some((offset, len)) => {
+            if offset >= tag_size {
+                return Err(format!("+{offset:#x} is past the tag's {tag_size:#x} bytes"));
+            }
+            let len = len.unwrap_or(RANGE_MAX).min(RANGE_MAX).min(tag_size - offset);
+            if len == 0 {
+                return Err("len: at least one byte".into());
+            }
+            let address = base + offset;
+            let now = doc.read(tag, address, len).ok_or("outside the tag's address space")?;
+            let file = doc.read_source(tag, address, len);
+            serde_json::json!({
+                "address": address,
+                "size": len,
+                "hex": hex(&now),
+                "file_hex": file.map(hex),
+                "spans": [],
+            })
+        }
+        None => tag_api::bytes_of(doc, tag, q.path)?,
+    };
+    let address = out["address"].as_u64().unwrap_or_default() as u32;
+    let size = out["size"].as_u64().unwrap_or_default() as u32;
+    out["offset"] = serde_json::json!(address.wrapping_sub(base));
+    let changed: Vec<Value> = match (doc.read(tag, address, size), doc.read_source(tag, address, size)) {
+        (Some(now), Some(file)) => diff_runs(&now, file)
+            .into_iter()
+            .map(|(o, n)| serde_json::json!({ "offset": o, "len": n }))
+            .collect(),
+        _ => Vec::new(),
+    };
+    out["changed"] = Value::Array(changed);
+    if !q.fields && q.at.is_none() && q.find.is_none() {
+        return Ok(out);
+    }
+    let map = ByteMap::build(doc, tag);
+    if q.fields {
+        let mut fields = Vec::new();
+        let mut truncated = false;
+        for i in map.leaves_in(address, size) {
+            if fields.len() >= FIELDS_MAX {
+                truncated = true;
+                break;
+            }
+            let n = &map.nodes[i];
+            let mut f = serde_json::json!({
+                "offset": i64::from(n.address) - i64::from(address),
+                "len": n.len,
+                "path": n.path,
+                "tone": n.tone().id(),
+                "type": n.type_label(),
+                "value": value_text(doc, tag, n),
+            });
+            if let Some(target) = n.target {
+                f["target"] = serde_json::json!({ "offset": map.offset(target), "count": n.count });
+            }
+            if let Some(bytes) = doc.read(tag, n.address, n.len)
+                && let Some(id) = reference_target(doc, n, &bytes)
+                && let Some(e) = doc.tag(id)
+            {
+                f["tag"] = serde_json::json!(format!("{}:{}", fourcc_text(e.group.as_u32()), e.name));
+            }
+            fields.push(f);
+        }
+        out["fields"] = Value::Array(fields);
+        out["fields_truncated"] = serde_json::json!(truncated || map.truncated);
+    }
+    if let Some(at) = q.at {
+        if at >= tag_size {
+            return Err(format!("at: +{at:#x} is past the tag's {tag_size:#x} bytes"));
+        }
+        let bytes = doc.read(tag, base + at, (tag_size - at).min(64)).unwrap_or_default();
+        let mut values = serde_json::Map::new();
+        for r in Reading::ALL {
+            let text = if r == Reading::Text { read_as(r, &bytes, q.big) } else { read_in(doc, r, &bytes, q.big) };
+            values.insert(r.id().to_owned(), text.map_or(Value::Null, Value::String));
+        }
+        let field = map.leaf_at(base + at).map(|i| map.nodes[i].path.clone());
+        out["readings"] = serde_json::json!({ "at": at, "big": q.big, "field": field, "values": values });
+    }
+    if let Some((text, mode)) = q.find {
+        let needle = needle(doc, mode, text, q.big).map_err(|e| format!("find: {e}"))?;
+        let hay = doc.read(tag, base, tag_size).ok_or("outside the tag's address space")?;
+        let hits = find_all(&hay, &needle, HITS_MAX + 1);
+        let truncated = hits.len() > HITS_MAX;
+        out["find"] = serde_json::json!({
+            "hits": hits.into_iter().take(HITS_MAX).collect::<Vec<_>>(),
+            "truncated": truncated,
+        });
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

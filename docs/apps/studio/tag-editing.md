@@ -515,7 +515,7 @@ by `session.methods` and documented in [agent-api.md](agent-api/agent-api.md).
 | `tag.elements` | `{tag, path, filter?, offset?, limit?}` | `{count, capacity, elements: [{index, title, path}], truncated}` |
 | `tag.find` | `{tag, query?, path?, changed?, unnamed?, ranked?, limit?}` | `{hits: [{path, breadcrumbs, label, type, value, value_text, matched, on}], truncated, why}` |
 | `tag.choices` | `{tag, path, query?, kind?, limit?}` | what the picker lists: `{values: [{value, name}]}`, `{bits: [...]}` or `{kinds, tags: [{id, group, name}], truncated}` |
-| `tag.bytes` | `{tag, path?}` (an element or a field) | `{address, size, hex, file_hex, spans: [{offset, size, name, named}]}` |
+| `tag.bytes` | `{tag, path?}` (an element or a field), or a range and the lens's extras ([bytes-lens.md](bytes-lens.md)) | `{address, offset, size, hex, file_hex, spans: [{offset, size, name, named}], changed}` |
 | `tag.reset` | `{tag, path}` | `{value}`; one undo step that writes the file's bytes back |
 | `tag.view` | `{tag?, path?, field?, search?, changed?, unnamed?, show_as?}` (all optional; none reads) | `{tag, path, breadcrumbs, field, search, changed, unnamed, rows, unnamed_hidden, header: [string]}` |
 | `tag.names` | `{group?}` | per group: `{title, named, unnamed, described, with_unit, with_effect, unnamed_fields: [{path, type, size}]}` |

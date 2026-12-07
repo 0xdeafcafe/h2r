@@ -1283,6 +1283,57 @@ fn tag_bytes_tile_the_element_and_tag_reset_is_one_undo_step() {
     );
 }
 
+/// `tag.bytes` over a range: the fields the lens tints with their
+/// targets, the readings at an offset, find, and the runs changed from
+/// the file.
+#[test]
+fn tag_bytes_gives_a_range_with_its_fields_readings_finds_and_changes() {
+    use crate::app::tag_tests;
+    let t = Temp::new("tag-bytes-range");
+    let (mut app, ..) = tag_tests::app(&t.0);
+    let mut api = Api::new();
+    let weap = format!("{:#010x}", tag_tests::weap_id().0);
+
+    let all = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "offset": 0, "fields": true}));
+    assert_eq!((all["address"].clone(), all["offset"].clone(), all["size"].clone()), (json!(tag_tests::WEAP), json!(0), json!(0x40)));
+    assert_eq!(all["changed"], json!([]));
+    let fields = all["fields"].as_array().unwrap();
+    let paths: Vec<&str> = fields.iter().map(|f| f["path"].as_str().unwrap()).collect();
+    assert_eq!(paths, ["speed", "flags", "mode", "parts", "parts[0].item", "parts[0].value", "parts[1].item", "parts[1].value"]);
+    assert_eq!(fields[0]["tone"], "number");
+    assert_eq!(fields[0]["value"], "2.5");
+    assert_eq!(fields[3]["target"], json!({"offset": 0x10, "count": 2}));
+    assert!(fields[4]["tag"].as_str().unwrap().starts_with("itmc:"), "{}", fields[4]);
+    assert_eq!(fields[6].get("tag"), None, "a reference to no tag names none");
+    assert_eq!(all["fields_truncated"], false);
+
+    let part = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "offset": 0x1c, "len": 8, "at": 0x24}));
+    assert_eq!((part["address"].clone(), part["size"].clone()), (json!(tag_tests::PARTS + 0xc), json!(8)));
+    assert_eq!(part["readings"]["field"], "parts[1].value");
+    assert_eq!(part["readings"]["values"]["u32"], "9");
+    assert_eq!(part["readings"]["values"]["i8"], "9");
+    let speed = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "path": "speed", "at": 0}));
+    assert_eq!(speed["readings"]["values"]["f32"], "2.5");
+
+    let found = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "find": "9", "find_as": "u32"}));
+    assert_eq!(found["find"], json!({"hits": [0x24], "truncated": false}));
+
+    call(&mut api, &mut app, m::TAG_SET, json!({"tag": weap, "path": "mode", "value": "on"}));
+    let changed = call(&mut api, &mut app, m::TAG_BYTES, json!({"tag": weap, "offset": 0, "len": 0x10}));
+    assert_eq!(changed["changed"], json!([{"offset": 6, "len": 1}]));
+
+    for bad in [
+        json!({"tag": weap, "offset": 0x40}),
+        json!({"tag": weap, "offset": 0, "path": "speed"}),
+        json!({"tag": weap, "len": 4}),
+        json!({"tag": weap, "at": 0x40}),
+        json!({"tag": weap, "find": "zz"}),
+        json!({"tag": weap, "find": "1", "find_as": "nope"}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m::TAG_BYTES, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+}
+
 /// `tag.elements` titles a list's elements by the block's `title=` field,
 /// else by a name, a tag reference, or its element type. The
 /// filter and paging follow the list's rows. `tag.view path` shows an

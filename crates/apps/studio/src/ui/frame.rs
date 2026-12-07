@@ -1015,7 +1015,7 @@ impl Studio {
                 let _dense = theme::density(ui, theme::Density::Compact);
                 let window = pinned(ui.window(&self.keys.bytes), r, WindowFlags::empty());
                 window.build(|| {
-                    super::tags::hex(ui, app, &self.tags, &self.fonts, gpu, &mut self.map_list, actions);
+                    super::tags::hex(ui, app, &mut self.tags, &self.fonts, gpu, &mut self.map_list, actions);
                 });
             }
             // A volume, a surface or a nav pick has no chain link: the

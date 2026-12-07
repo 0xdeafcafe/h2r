@@ -88,6 +88,7 @@ pub mod scripts;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
 pub mod tags;
+pub mod bytes_view;
 mod ui_screens;
 mod hud;
 mod image_gen;

@@ -67,6 +67,8 @@ pub struct TagsUi {
     /// The Clouds editor's state: the `clds` tab's and its window's
     /// (`super::clouds_editor`).
     pub clouds: super::clouds_editor::CloudsEditorUi,
+    /// The Bytes lens's state (`super::bytes_view`).
+    pub bytes: super::bytes_view::BytesView,
     visual: preview::Visual,
     sound: preview::Sound,
     links: Option<(Address, Option<Value>)>,
@@ -1337,14 +1339,14 @@ fn data(
     ui.separator();
 }
 
-/// The Bytes lens: the selected row's details, then the bytes
-/// of its element (or of one **Show bytes** named) with the field lit,
-/// then the tag's data and resources, each a folding header. It follows
-/// the selected row; the mouse moving changes nothing here.
+/// The Bytes lens (docs/apps/studio/bytes-lens.md): the field tree, the
+/// hex grid and the inspector (`super::bytes_view`), sharing the selected
+/// row with Fields; below the inspector the row's details and the tag's
+/// data and resources, each a folding header.
 pub fn hex(
     ui: &Ui,
     app: &App,
-    st: &TagsUi,
+    st: &mut TagsUi,
     fonts: &Fonts,
     gpu: &mut Gpu<'_>,
     pictures: &mut MapListUi,
@@ -1363,16 +1365,14 @@ pub fn hex(
         bsp_hex(ui, fonts, bytes);
         return;
     }
-    let p = &st.panel;
-    let picked = p.selected_row(doc, id);
-    if let Some(r) = &picked {
-        field_details(ui, doc, id, r, fonts, actions);
-    }
-    let lit = picked
-        .as_ref()
-        .map(|r| (r.address, r.address + r.field.kind.width()));
-    element_bytes(ui, fonts, doc, id, p, lit);
-    data(ui, app, id, gpu, pictures, actions);
+    st.bytes.sync(doc, id, &mut st.panel);
+    let panel = &st.panel;
+    super::bytes_view::draw(ui, app, &mut st.bytes, id, fonts, actions, |actions| {
+        if let Some(r) = panel.selected_row(doc, id) {
+            field_details(ui, doc, id, &r, fonts, actions);
+        }
+        data(ui, app, id, gpu, pictures, actions);
+    });
 }
 
 /// Field details: the label, description, type and unit, the file's
@@ -1453,55 +1453,6 @@ fn file_value(doc: &TagDoc, id: TagId, r: &fields::Row) -> Option<String> {
         serde_json::Value::String(text) => text,
         other => other.to_string(),
     })
-}
-
-/// Bytes, open: the element's bytes, the
-/// selected field's lit, changed bytes marked.
-fn element_bytes(ui: &Ui, fonts: &Fonts, doc: &TagDoc, id: TagId, p: &PanelState, lit: Option<(u32, u32)>) {
-    let (at, size, name) = match &p.bytes {
-        Some(e) if e.tag == id => (e.at, e.layout.size, e.layout.name.clone()),
-        _ => match (doc.tag(id), doc.layout(id)) {
-            (Some(t), Some(l)) => (t.address, l.size, l.name.clone()),
-            _ => return,
-        },
-    };
-    if lit.is_none() {
-        ui.text_colored(theme::FAINT, "Pick a field in Fields to light its bytes.");
-    }
-    if p.open_bytes.take() {
-        ui.set_next_item_open(true);
-    }
-    if !theme::fold(ui, "Bytes##tag-bytes", true) {
-        return;
-    }
-    ui.text_disabled(format!("{name}: {size} bytes"));
-    let shown = size.min(4096);
-    let Some(bytes) = doc.read(id, at, shown) else {
-        return;
-    };
-    let source = doc.read_source(id, at, shown);
-    let lit = lit.filter(|(lo, hi)| *lo >= at && *hi <= at + shown);
-    let _mono = ui.push_font(fonts.code);
-    for (line, chunk) in bytes.chunks(16).enumerate() {
-        let base = line as u32 * 16;
-        ui.text_disabled(format!("{base:04x}"));
-        for (k, b) in chunk.iter().enumerate() {
-            let a = at + base + k as u32;
-            ui.same_line();
-            let edited = source.is_some_and(|s| s[(base as usize) + k] != *b);
-            let text = format!("{b:02x}");
-            if lit.is_some_and(|(lo, hi)| a >= lo && a < hi) {
-                ui.text_colored(theme::ACCENT, text);
-            } else if edited {
-                ui.text_colored(theme::WARN, text);
-            } else {
-                ui.text(text);
-            }
-        }
-    }
-    if size > shown {
-        ui.text_disabled(format!("first {shown} of {size} bytes"));
-    }
 }
 
 fn bsp_hex(ui: &Ui, fonts: &Fonts, bytes: &[u8]) {
