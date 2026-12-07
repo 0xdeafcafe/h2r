@@ -28,17 +28,22 @@ The words, one each across the window and the guide:
 ## The window
 
 ```text
-+---------------------------------------------------------------+
-| Go to…  Content ▾  Engine ▾  Writes to scratch ▾     No game ▾|
-| Courtyard   Open level ▾                                      |
-+-----------------------------------------+---------------------+
-| World       More ▾  Camera ▾  View ▾    | Scenario            |
-|                                         |                     |
-|              Scenario viewport          | Spawns and settings |
-|                                         |                     |
-+-----------------------------------------+---------------------+
-| Library   All patches   Problems   Generate   Console         |
-+---------------------------------------------------------------+
+ +-------------------------------------+-------------------------------------+
+ | Go to…    Workspace ▾    Content ▾    Engine ▾                Game ▾       |
+ | ascension    Open level ▾                                                 |
+ +-------------------------------------+-------------------------------------+
+ | World      More ▾  Camera ▾  View ▾ | Scenario   Cinematics   Animations  |
+ |                                     | HUD  Game types  Bitmaps Models BSP |
+ |                                     +-------------------------------------+
+ |          Scenario viewport          | Level size · BSPs · faces           |
+ |                                     | Scripts · cinematics                |
+ |                                     | Hierarchy                           |
+ |                                     |   ▸ Weapons                      12 |
+ |                                     | Properties                          |
+ | Pointer · Camera · Speed · Sel · px  | ▸ Placement tool                    |
+ +-------------------------------------+-------------------------------------+
+ | Library   Map tags   All patches   Problems   Generate   Console          |
+ +---------------------------------------------------------------------------+
 ```
 
 **Workspace** controls pane position and visibility. Dock the viewport or
@@ -57,22 +62,22 @@ The viewport's share follows what is in front of the Bench
 | Form | a tag with no editor of its own, a string table, the Fields, Bytes, Live and Patches lens of any tag | 50 % | 50 % |
 | Editor | the primary lens of a bitmap, material, model, sound, animation, HUD or screen; a package, the game | 20 %, hidden under 260 pt | 80 % |
 
-A drag or click of the divider, the backtick key and `chain.layout {here}`
-set the share of the class in front only (`bench_share::set_user`); it holds
-for that class until Workspace resets the layout. The floors apply after the
-share: the Bench is at least 360 pt, Here at least 260 pt or hidden. The
-divider jumps when the class changes. The session keeps the set slots as
-`"split": {"world": 75, "form": 50, "editor": 20}`.
+A divider drag or click, the backtick key and `chain.layout {here}` set the
+share for the class in front. Workspace resets it. The session keeps each
+choice in `"split": {"world": 75, "form": 50, "editor": 20}`.
 
-Global UI and HUD editors and the package stack use the full width
-of the work area. The Drawer uses the space above its row when it is open.
+The Bench keeps 360 pt when both panes fit. The level editor keeps its
+preview beside it at narrow splits. Other editors hide Here below 260 pt.
+
+The standalone Textures, UI Screens, HUD and variant editors and the package
+stack use the full work area. The Drawer uses the space above its row when it is open.
 
 
 | Bench shows | When |
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, textures, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the level's lenses (Playtest, Cinematics, Scripts, Live) | at Here on a level |
+| the eight level editor tabs | at Here, the scenario, or a placement in a level |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
@@ -86,8 +91,8 @@ placement picked in Here is a hop to `place:` from Here; clearing the pick
 takes a placement's bench back to Here; a tag link shows the open level's
 copy, else the first map in reach, read only.
 
-`chain.layout {here?: 75|50|20, drawer?: "library"|"map-tags"|"patches"|"problems"|"generate"|"console"|""}`
-sets the divider (for the class in front) and the drawer; `chain.get`
+`chain.layout {here?: 75|50|20, level_tab?, drawer?: "library"|"map-tags"|"patches"|"problems"|"generate"|"console"|""}`
+sets the divider, the level editor tab and the drawer; `chain.get`
 answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
 share.
 
@@ -112,7 +117,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 |---|---|
 | One lens | a segmented control of one option is not drawn (`controls::segmented`): a lone lens is no tab bar |
 | Off actions | an action that cannot be done now is greyed with its reason in a one-line tooltip (`controls::action_off`), as **Duplicate** and **Delete** in the placement picker with nothing picked |
-| Say it once | the map tab names the level. The inspector names the selected item or shows **Scenario** for level details. A level's own node says `this level` without its origin `level` (`place_facts`) |
+| Say it once | the map tab names the level. The Scenario tab names its job and Properties identifies the selection. A level's own node says `this level` without its origin `level` (`place_facts`) |
 | World text | overlay text stays inside the picture and clears adjacent labels. Scale guides stack their labels with leader lines |
 | Off options | a segmented option that cannot be picked is greyed and says why in a one-line tooltip (`segmented_off`, `Some(reason)` per option) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
@@ -209,9 +214,29 @@ with schema defaults into the selected package and opens its source tab.
 Choose a package when no edit target is set. Add any required references and
 assets in the package before building it into a map.
 
-The Inspector shows what is selected. With the selection clear, **Scenario**
-heads the Inspector, and **Overview** shows level properties, counts, scripts
-and cinematics.
+The level editor keeps the preview beside all eight tabs. Narrow columns wrap
+the tab labels in the same order. Studio saves the last tab for each level in
+the session. **Inspect** opens additional views of the scenario or placement,
+including the scenario's Scripts and Playtest.
+
+| Tab | In the column |
+|---|---|
+| Scenario | Level dimensions, BSP and face totals, script and cinematic counts. Expand a placement kind for instance names, types and teams. Pick an instance to select and frame it. **Properties** edits the selection. **Placement tool** groups nudge, snap, gizmo and creation settings |
+| Cinematics | Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
+| Animations | Choose a level animation graph to inspect its clips and edit the pose |
+| HUD | The level’s HUD definitions and widgets, preview and property editor |
+| Game types | The level’s start mode, variant library and settings, and the rules script editor |
+| Bitmaps | Filter the level’s bitmap tags by path, read dimensions and format, and hover for a thumbnail. Select an image for its canvas and settings |
+| Models | Level models and render models, placement and reference counts for the selection, preview and editable mesh sections |
+| BSP | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
+
+Raw Halo 1 maps open as read-only references. Their tabs list the source
+placements and assets available for that job. Shared bitmap data and BSPs
+without editable geometry expose their tag fields.
+
+The viewport status line shows the pointer's world hit, camera coordinates,
+fly speed, selection count and viewport dimensions. An absent hit shows a dash.
+**Placement tool** and the toolbar options share the same settings.
 
 Open **BSPs → Draw BSP switch volume…** and draw the trigger in the viewport.
 In the selected volume's Inspector, use **Link BSPs** to choose the source
