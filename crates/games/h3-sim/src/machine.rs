@@ -47,7 +47,7 @@ use sim_tags::formats::TagFormat;
 pub const GAP_BLOCKING_DEFAULT: &str = "h3 machine: the blocking flag's value when the door test leaves it (0x82196b98, caller's)";
 pub const GAP_MOBILE_DEFAULT: &str = "h3 machine: pathfinding-mobile answer for bit 4 and other types (0x8250c9fc fragment, caller untraced)";
 pub const GAP_PLANE: &str = "h3 machine: the crossing question's door plane (marker 0x2a2 or basis 0x820a1b48) is the host's";
-pub const GAP_FLAGS: &str = "h3 machine: placement bits +0x228 have no traced mapping from the Halo 2 machine word";
+pub const GAP_FLAGS: &str = "h3 machine: placement bits +0x228 2, 3 and 7 have no Halo 2 meaning traced; never set";
 pub const GAP_GIANT: &str = "h3 machine: giants (object type 12) are dropped at conversion";
 
 /// The machine type that is a door (`mach +0x190 == 0`).
@@ -63,6 +63,17 @@ pub mod door_flags {
     pub const BLOCKS_HOLDERS: u32 = 0x08;
     /// A crosser with a set `+0x17c` never crosses (`0x82348dec`).
     pub const REFUSES_HOLDERS: u32 = 0x80;
+}
+
+/// The door body's placement word (`+0x228`) a Halo 2 machine word gives
+/// ([`sim_objects::machine_slots::WORD`], `+0x1cc`). Only bit 0 maps: Halo 2's
+/// bit 0 is "does not operate automatically" (placement flag 0), and the
+/// crossing question's bit 0 refuses every crosser (`0x82348ccc`), the same
+/// meaning. Bits 2, 3 and 7 are the crossing question's blocking rules; their
+/// meaning as Halo 3 placement flags was not traced, and Halo 2's word has no
+/// bit it can be shown to equal, so they are never set ([`GAP_FLAGS`]).
+pub fn door_flags_of_word(word: u32) -> u32 {
+    if word & 1 != 0 { door_flags::CROSSING_OFF } else { 0 }
 }
 
 /// Bits of a surface's flag halfword (`+2` of the structure's list, stride

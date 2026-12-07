@@ -1,6 +1,6 @@
 # Halo 3 scenery, devices and sky as Halo 2 objects
 
-Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (as machines), crates and the sky convert and are placed, static or visible-only; Guardian plays with them. An object whose shape is only in its physics model collides through a `coll` built from that model's solid shapes. Graphs convert. Man cannons and lifts do not push. Device behaviour and Halo 3 crate physics are left out by name. Disc tier not run in full.
+Status: Partly built (slice 8 of [import.md](import.md)). Scenery, machines, controls (on their `ctrl`), device groups, crates and the sky convert and are placed, static or visible-only; Guardian plays with them. An object whose shape is only in its physics model collides through a `coll` built from that model's solid shapes. Graphs convert. Man cannons and lifts do not push. Device behaviour and Halo 3 crate physics are left out by name. Disc tier not run in full.
 Code: `crates/games/h3-convert/src/objects.rs` (`convert_object`, `crate_physics`, `convert_sky`), `h3-convert/src/physics_shapes.rs` (`read_shapes`, `convex_faces`, `to_collision`, `collision_from_physics`), `h3-convert/src/model.rs` (`read`, `to_halo1`, `convert`), `h3-convert/src/atmosphere.rs`, `crates/apps/cmd-h1/src/h3_store_level.rs` (`object_step`), `crates/extensions/game-render/src/native_objects_glue/sky.rs`, `crates/games/h3-render/src/objects.rs` (`SkyStage`). Tests: `h3-convert/src/{objects_tests,physics_shapes_tests,model_tests,scenario_tests}.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs`.
 Switch: none. Evidence: [notes/2026-12-05-objects-evidence.md](notes/2026-12-05-objects-evidence.md), [notes/2026-12-06-sky-evidence.md](notes/2026-12-06-sky-evidence.md).
 
@@ -23,7 +23,7 @@ flowchart LR
 |---|---|---|
 | `scen` | `scen` | type 6, bounding sphere, the `hlmt`, render model as its one predicted resource (kind 2, index -1) |
 | `mach` | `mach` | type 7, same header, the device layer and machine fields at Halo 2's bytes, Halo 3's device flags and flag bits 3 to 5 kept, in Halo 3's format with the extension ([devices.md](../../engine/sim-objects/devices.md), `h3_convert::devices`); sounds and effects are named losses |
-| `ctrl` | `mach` and `ctrl` | placed as an inert machine (platform, `mach +0x11c` = 1); named: its control placement has no checked layout. The converted `ctrl` (type 8, the device layer, control fields, the extension) is written beside it and not yet placed |
+| `ctrl` | `mach` and `ctrl` | the `ctrl` (type 8, the device layer, control fields, the extension) is what the scenario places; an inert machine stand-in (platform, `mach +0x11c` = 1) is written beside it and not placed |
 | `bloc` with a collision or physics model | `bloc` | type 11; `hlmt` names a `phmo` built from its collision ([Crates](#crates)) |
 | `bloc` with neither | `scen` | render model only |
 | `hlmt` | `hlmt` | render and collision model, a crate's physics at `+0x20`, nodes from the render model, regions matched to collision regions by name (physics region and permutation 0), one material per collision material at `+0x58` |
@@ -176,7 +176,9 @@ The authored `[fog]` is not seeded from `skya`. Retail draws the level's surface
 | Halo 3 block | Halo 2 block | Fields |
 |---|---|---|
 | `scenery` outside `objects\multi\` | scenery `+0x50` (`0x5c`), palette `+0x58` | palette, no name, flags bit 0, position, rotation, scale (0 is 1), unique ID `0x4833xxxx`, type 6, source editor |
-| `machines`, `controls` | machines `+0xa8` (`0x48`), palette `+0xb0` | as above, type 7, no power or position group |
+| `machines` | machines `+0xa8` (`0x48`), palette `+0xb0` | as above, type 7, power and position groups, device flags (`+0x38`), machine flags (`+0x3c`) |
+| `controls` | controls `+0xb8` (`0x44`), palette `+0xc0` (`0x28`), on the `ctrl` | as above, type 8, the same device fields; control flags at `+0x3c` |
+| `device_groups` | device groups `+0xa0` (`0x28`) | name, initial value, flags bit 0 (change only once) |
 | `crates` outside `objects\multi\` | crates `+0x328` (`0x4c`), palette `+0x330`; one converted as `scen` goes to scenery | as above, type 11 (6 as scenery) |
 | `skies` | skies `+0x08` (8) | the `sky ` reference |
 
