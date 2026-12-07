@@ -264,9 +264,11 @@ impl App {
                 .collision_from_render(render, target, &materials)
                 .map(|_| ())
                 .map_err(|e| e.to_string()),
+            // Sealing a drag on a cluster in step rebuilds its level; a
+            // rebuild that is refused takes the drag back and says why.
             ModelAction::Seal => {
                 self.modeling.session.seal();
-                Ok(())
+                self.modeling.session.take_refusal().map_or(Ok(()), Err)
             }
             ModelAction::Undo | ModelAction::Redo => {
                 let undo = action == ModelAction::Undo;
@@ -445,7 +447,7 @@ impl App {
     /// What [`Self::push_geometry_changes`] hands the save: the session's
     /// writes and each level collision edit's (patches in place, grown
     /// blocks in the metadata).
-    fn geometry_changes(&self) -> GeometryChanges {
+    pub(crate) fn geometry_changes(&self) -> GeometryChanges {
         let g = &self.modeling.session;
         let mut c = GeometryChanges::default();
         let edited = g.has_changes() || !self.modeling.level_collision.is_empty();

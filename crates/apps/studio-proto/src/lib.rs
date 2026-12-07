@@ -647,6 +647,15 @@ pub mod method {
     pub const MESH_APPLY: &str = "mesh.apply";
     pub const MESH_SCULPT: &str = "mesh.sculpt";
 
+    // The level editor's BSP tab: the structure's own geometry in the World
+    // (docs/apps/studio/bsp-editing.md).
+    pub const BSP_MESH_STATE: &str = "bsp.mesh.state";
+    pub const BSP_MESH_PICK: &str = "bsp.mesh.pick";
+    pub const BSP_MESH_SELECT: &str = "bsp.mesh.select";
+    pub const BSP_MESH_OP: &str = "bsp.mesh.op";
+    pub const BSP_MESH_UNDO: &str = "bsp.mesh.undo";
+    pub const BSP_MESH_SAVE: &str = "bsp.mesh.save";
+
     // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";
     pub const BITMAP_READ: &str = "bitmap.read";

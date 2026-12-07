@@ -210,6 +210,12 @@ is a test.
 Halo's meshes are triangles, and loops and rings need quads, so
 `TrisToQuads` is part of the loop slice, not an extra.
 
+Select coplanar is a query, not an op: `mesh_edit::coplanar::coplanar_faces`
+grows the selected faces over shared edges to the faces in their plane
+(within an angle and a distance), and the caller selects the result with
+one `Select` ([bsp-editing.md](../../apps/studio/bsp-editing.md), "Select
+coplanar").
+
 ### Sculpting
 
 `MeshOp::Sculpt(Stroke)` is one brush stroke: one op in the log, one
@@ -887,6 +893,11 @@ the geometry mode hovers (`geometry_edit::areas::read_areas`); the list is
 the Modeling targets' (`geometry_edit::list`) grouped by BSP. Cluster
 bounds and portals are not drawn in the viewport; nothing there is
 boxed but the hovered and the selected area.
+
+In the level view's BSP tab a click in the World opens the cluster under
+it and picks its face, edge or vertex in one go, with the structure's
+level collision rebuilt with every edit
+([bsp-editing.md](../../apps/studio/bsp-editing.md)).
 
 The agent API answers `area.list` (the picker's rows, mode, selection,
 hover and chip), `area.select {target?}` (none clears), `area.mode

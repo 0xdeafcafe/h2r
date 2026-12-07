@@ -28,6 +28,7 @@ use crate::App;
 mod ai;
 mod anim;
 mod areas;
+mod bsp_mesh;
 mod interact;
 mod assets;
 mod bitmaps;

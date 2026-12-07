@@ -416,6 +416,13 @@ impl Studio {
         });
         if let Some(row) = area {
             theme::group_header(ui, &row.label);
+            // Not in edit mode: the verb that opens it, in step as the tab
+            // has it (docs/apps/studio/bsp-editing.md).
+            if app.modeling.session.active != Some(row.target) {
+                super::bsp_edit::closed(ui, row.target, row.local, actions);
+                return;
+            }
+            super::bsp_edit::rows(ui, app, actions);
             modeling::edit_target(
                 ui,
                 app,

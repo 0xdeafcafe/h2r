@@ -5,6 +5,7 @@
 //! kind of asset. Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
+mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
 mod chain_row;

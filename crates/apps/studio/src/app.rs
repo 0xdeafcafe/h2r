@@ -43,6 +43,7 @@ pub mod plan_draft;
 pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
+pub mod bsp_edit;
 pub mod concepts;
 pub mod look;
 pub mod inspect;
@@ -405,6 +406,9 @@ pub enum Action {
     Model(modeling::ModelAction),
     /// A BSP area command: the click mode, select and frame an area.
     Area(bsp_areas::AreaAction),
+    /// A BSP tab command: pick, select coplanar, collision in step, save
+    /// (docs/apps/studio/bsp-editing.md).
+    Bsp(bsp_edit::BspAction),
     /// A Textures command: select, paint, fill, import, export, undo.
     Bitmap(textures::BitmapAction),
     /// Image generation: open the Generate window, generate, apply,
@@ -870,6 +874,8 @@ pub struct App {
     pub modeling: modeling::Modeling,
     /// Which BSP area the viewport hovers, selects and edits.
     pub areas: bsp_areas::BspAreas,
+    /// The BSP tab's settings (`app::bsp_edit`).
+    pub bsp: bsp_edit::BspEdit,
     /// Inspect's soups and face explanations of the open level (`app::inspect`).
     pub inspect_cache: inspect::Cache,
     /// The World's block-out mode: the level's brushes (`app::blockout`).
@@ -1037,6 +1043,7 @@ impl App {
             live: Default::default(),
             modeling: Default::default(),
             areas: Default::default(),
+            bsp: Default::default(),
             inspect_cache: Default::default(),
             blockout: Default::default(),
             plan: Default::default(),
@@ -1743,6 +1750,7 @@ impl App {
             Action::ShaderOverride(a) => self.run_shader_override(a),
             Action::Model(a) => self.run_model(a),
             Action::Area(a) => self.run_area(a),
+            Action::Bsp(a) => self.run_bsp(a),
             Action::Bitmap(a) => self.run_bitmap(a),
             Action::Image(a) => self.run_image(a),
             Action::Review(a) => self.run_review(a),
@@ -2547,6 +2555,11 @@ impl App {
             SaveTarget::EditTarget(Some(id)) => {
                 self.sync_edit_lines();
                 self.info(format!("the edits are lines in {id}"));
+                // Level geometry is no edit line: it goes in as a map patch
+                // (docs/apps/studio/bsp-editing.md, "Saving").
+                if self.modeling.session.has_changes() || !self.modeling.level_collision.is_empty() {
+                    self.run_bsp(bsp_edit::BspAction::Save { package: Some(id) });
+                }
             }
             SaveTarget::EditTarget(None) => {
                 self.edits.picker.get_or_insert_with(Picker::default);
