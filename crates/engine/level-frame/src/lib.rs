@@ -22,7 +22,7 @@ use gfx::external::{ExternalAttachments, ExternalEncoded};
 use native_render::frame_graph::CapturedFrame;
 use native_render::options::{Clouds, RenderOptions};
 use native_render::program::ViewInputs;
-use native_render::{Frame, FrameOp, Lighting, Renderer, Stage, StageWork};
+use native_render::{Frame, FrameOp, HostedFrame, Lighting, Renderer, Stage, StageWork};
 
 /// The view the level is drawn from: game view 0 of player 0.
 pub const VIEW: ViewKey = ViewKey { kind: ViewKind::Game, player: 0, view: 0 };
@@ -114,22 +114,39 @@ impl Stage for LayerStage {
     }
 }
 
+/// Where the sun stands in a [`Look`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Sun {
+    /// The sky tag's own sun (retail's), no clock.
+    Own,
+    /// Where the map's world has it at this clock hour, noon 12.
+    Hour(f32),
+    /// Off the day's path: `[yaw, pitch]` degrees (z up, yaw about z from +x).
+    Angles([f32; 2]),
+}
+
 /// The look the level is drawn in: what the process-global renderer state
 /// holds while the frame draws.
 #[derive(Clone, Debug)]
 pub struct Look {
-    /// The clock hour, noon 12.
-    pub hours: f32,
+    pub sun: Sun,
+    /// Toward the sky tag's own sun, which the world's day turns from;
+    /// `None` leaves what was noted.
+    pub tag_sun: Option<[f32; 3]>,
     /// The map's cloud layer (`clds`), none for a clear sky.
     pub clouds: Option<sky_clouds::SkyClouds>,
-    /// The sky colour the frame clears to, linear RGBA.
+    /// The view's fog ramps (`ViewFog::of_sky` from the sky tag), which the
+    /// stages' constants and the graph's volumes read; `None`: no fog.
+    pub fog: Option<frame_scene::ViewFog>,
+    /// The sky colour the frame clears to, as the scene colour holds it
+    /// (gamma-space RGBA).
     pub sky: [f32; 4],
     pub lighting: Lighting,
 }
 
 impl Look {
     pub const fn noon() -> Self {
-        Self { hours: 12.0, clouds: None, sky: [0.45, 0.6, 0.85, 1.0], lighting: Lighting::Dynamic }
+        Self { sun: Sun::Hour(12.0), tag_sun: None, fog: None, clouds: None, sky: [0.45, 0.6, 0.85, 1.0], lighting: Lighting::Dynamic }
     }
 
     /// The renderer's options for the look: the Lighting row's values
@@ -142,10 +159,30 @@ impl Look {
         options
     }
 
-    /// Puts the look's time and clouds in force: `sun_live`'s clock and
-    /// `sky_clouds`' layer, which the frame's passes read as the game's do.
+    /// Puts the look's sun and clouds in force: `sun_live`'s clock or
+    /// angles and `sky_clouds`' layer, which the frame's passes read as the
+    /// game's do.
     pub fn put_in_force(&self) {
-        native_render::sun_live::set_time(self.hours);
+        use native_render::sun_live;
+        if let Some(tag) = self.tag_sun {
+            sun_live::note_tag(tag);
+        }
+        match self.sun {
+            Sun::Own => {
+                sun_live::set_yaw(None);
+                sun_live::set_pitch(None);
+                sun_live::set_time(f32::NAN);
+            }
+            Sun::Hour(h) => {
+                sun_live::set_yaw(None);
+                sun_live::set_pitch(None);
+                sun_live::set_time(h);
+            }
+            Sun::Angles([yaw, pitch]) => {
+                sun_live::set_time(f32::NAN);
+                sun_live::set(yaw.to_radians(), pitch.to_radians());
+            }
+        }
         sky_clouds::set(self.clouds);
     }
 }
@@ -154,8 +191,10 @@ impl Look {
 /// look.
 pub struct LevelFrame {
     pub camera: RenderCamera,
-    /// The opaque slot's layers, in order: the world, then the objects.
+    /// The opaque slot's layers, in order: the sky, the world, then the objects.
     pub opaque: Vec<Shared>,
+    /// The after-lights slot's layers, in order: the world's later layers.
+    pub after_lights: Vec<Shared>,
     pub look: Look,
 }
 
@@ -168,8 +207,10 @@ impl LevelFrame {
         b.begin(SceneId { map_epoch: 1, frame: u64::from(tick), tick });
         b.set_clear_colour(self.look.sky).expect("a scene is open");
         b.open_view(VIEW, self.camera).expect("a scene is open");
+        if let Some(fog) = self.look.fog {
+            b.set_view_fog(fog).expect("a view is open");
+        }
         let scene: Arc<FrameScene> = b.seal(Stamp { ticks_run: 1, ..Default::default() }).expect("a scene");
-        let at = SlotAt { slot: Slot::Opaque, view: 0 };
         let mut ops = vec![
             FrameOp::Bind { colour: TargetRef::SceneColour, depth: TargetRef::SceneDepth },
             FrameOp::Clear {
@@ -178,9 +219,12 @@ impl LevelFrame {
                 clear: Clear { color: Some(self.look.sky), depth: Some(1.0), stencil: Some(0), color_mask: None },
             },
         ];
-        for layer in &self.opaque {
-            let name = layer.lock().unwrap_or_else(|e| e.into_inner()).name();
-            ops.push(FrameOp::Stage { slot: at, stage: Box::new(LayerStage { layer: Arc::clone(layer), camera: self.camera, name }) });
+        for (slot, layers) in [(Slot::Opaque, &self.opaque), (Slot::AfterLights, &self.after_lights)] {
+            let at = SlotAt { slot, view: 0 };
+            for layer in layers {
+                let name = layer.lock().unwrap_or_else(|e| e.into_inner()).name();
+                ops.push(FrameOp::Stage { slot: at, stage: Box::new(LayerStage { layer: Arc::clone(layer), camera: self.camera, name }) });
+            }
         }
         Frame {
             scene,
@@ -200,6 +244,29 @@ impl LevelFrame {
         let mut frame = self.build(tick);
         renderer.capture_frame_with(&mut frame, size, self.look.options())
     }
+
+    /// Draws the frame at `size` (any size: the graph's targets are the
+    /// guest's 640 by 480 scaled on each axis, so the camera is fitted to
+    /// the aspect, [`fit_aspect`]) and leaves it in the renderer's targets
+    /// for the host to copy or sample on the same device, with no readback.
+    pub fn draw(&self, renderer: &mut Renderer, size: (u32, u32), tick: u32) -> HostedFrame {
+        self.look.put_in_force();
+        let fitted = Self { camera: fit_aspect(self.camera, size.0 as f32 / size.1.max(1) as f32), opaque: self.opaque.clone(), after_lights: self.after_lights.clone(), look: self.look.clone() };
+        renderer.draw_hosted(&mut fitted.build(tick), size, self.look.options())
+    }
+}
+
+/// `camera` with its lens fitted to a picture `aspect` wide over high: the
+/// vertical field kept and the horizontal term made from the aspect, in
+/// place of the guest view's 4 to 3 (the graph stretches the guest view to
+/// the target).
+pub fn fit_aspect(mut camera: RenderCamera, aspect: f32) -> RenderCamera {
+    // The guest's own view: the graph reads window coordinates on it, and
+    // the target is that view scaled on each axis.
+    camera.viewport = [0, 0, 480, 640];
+    let ys = camera.projection()[1][1];
+    camera.projection_xy = Some([ys / aspect.max(1e-3), ys, 0.0, 0.0]);
+    camera
 }
 
 /// The scene camera for a viewer at `eye` looking along `forward`, on the

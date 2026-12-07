@@ -29,6 +29,7 @@ pub(crate) mod mesh_tool;
 pub(crate) mod sculpt;
 pub(crate) mod tools;
 mod paint;
+pub(crate) mod level;
 
 pub use tools::{Pointer, Press};
 
@@ -292,6 +293,10 @@ pub struct Gpu<'a> {
     pub device: &'a wgpu::Device,
     pub queue: &'a wgpu::Queue,
     pub renderer: &'a mut WgpuRenderer,
+    /// The device's context, for the game's renderer on the same device
+    /// (the World viewport's [`level::LevelView`]); `None` where the host
+    /// has none (the popped-out Game window draws no World).
+    pub ctx: Option<&'a gfx::GfxContext>,
 }
 
 /// The viewport's GPU state and camera interaction.
@@ -316,6 +321,9 @@ pub struct ViewportView {
     /// The Plan bench draft's sketch, for the Plan layer.
     blockout_underlay: blockout::UnderlayTexture,
     placements: placements::Placements,
+    /// The picture through the game's renderer ([`level`]).
+    pub(crate) level: level::LevelView,
+    level_inputs: level::Inputs,
     live_scene: mirror::SceneCache,
     pub op: GizmoOp,
     /// Gizmo axes follow the placement (local) or the world.
@@ -410,6 +418,8 @@ impl ViewportView {
             blockout_rev: None,
             blockout_grid: None,
             blockout_textured: Default::default(),
+            level: Default::default(),
+            level_inputs: Default::default(),
             blockout_underlay: Default::default(),
             placements: Default::default(),
             live_scene: Default::default(),
@@ -617,12 +627,26 @@ impl ViewportView {
             vp.set_construction_grid(gpu.device, &lines);
             self.blockout_grid = grid;
         }
-        let resized = vp.render(gpu.device, gpu.queue, camera, size_px);
+        // The level, sky and layers through the game's renderer on the UI's
+        // device; the glyphs, overlays and edge smoothing go over it.
+        let based = gpu
+            .ctx
+            .filter(|_| level::LevelView::applies(app.lighting, vp))
+            .and_then(|ctx| self.level.draw(ctx, vp, &app.layers, &self.level_inputs, camera, size_px));
+        let hosted = based.is_some();
+        let resized = match based {
+            Some(b) => {
+                let base = render::HostedBase { colour: &b.colour, depth: &b.depth, size: [b.size.0, b.size.1] };
+                vp.render_over(gpu.device, gpu.queue, camera, size_px, Some(&base))
+            }
+            None => vp.render(gpu.device, gpu.queue, camera, size_px),
+        };
         // The clouds over the picture: the layer in force
         // (`sky_clouds::get`, which every Clouds editor edit writes), by
         // the game's own march, over the colour and depth just drawn.
+        // With the level drawn by the game's renderer its graph draws them.
         if let (Some(layer), Some(rc), Some(colour), Some(depth)) =
-            (sky_clouds::get(), crate::app::clouds_render::render_camera(camera, size_px), vp.ui_view(), vp.depth_texture())
+            (sky_clouds::get().filter(|_| !hosted), crate::app::clouds_render::render_camera(camera, size_px), vp.ui_view(), vp.depth_texture())
         {
             let mut key = sky_clouds::tag::write_root(&layer);
             for v in self.cloud_sun.iter().flatten().chain(rc.position.iter()).chain(rc.forward.iter()).chain([&rc.fov, &(size_px[0] as f32)]) {
@@ -687,6 +711,7 @@ impl ViewportView {
             self.cloud_synced = Some(revs);
         }
         self.cloud_sun = crate::app::sky_pick::lights(app, std::time::Instant::now()).map(|l| l.sun);
+        self.level_inputs = level::Inputs::of(app, std::time::Instant::now());
         let prepared = {
             let _t = crate::perf::span("viewport.render");
             self.prepare(gpu, app, &live, live_changed, app.session.camera(), px)
