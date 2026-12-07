@@ -158,6 +158,8 @@ pub fn fit(
 ) -> Fitted {
     assert_eq!(targets.len(), t.receivers.len());
     let groups = Group::all(sources);
+    let tints: Vec<Option<V3>> = groups.iter().map(|&g| sources.tint(g)).collect();
+    let unknowns = Unknowns::new(&tints);
     let directs: Vec<Direct> = groups
         .iter()
         .map(|&g| Direct::of(world, t, sources, g))
@@ -201,24 +203,14 @@ pub fn fit(
     for (gi, &gain) in config.gains.iter().enumerate() {
         let rho = solve::reflectance(t, gain);
         let bases: Vec<Solved> = directs.iter().map(|d| solve::group(t, &rho, d)).collect();
-        // Each channel's design over the fit rows, then every transfer,
-        // over-cost and channel's reweighted passes at once.
+        // Each channel's design over the fit rows, then every transfer and
+        // over-cost's reweighted passes at once, the three channels in one
+        // solve: a tinted group's strength is shared by them.
         let designs = crate::transport::par_each(3, |c| Design::new(&bases, &fit_rows, c));
-        let k = bases.len();
-        let solved = crate::transport::par_each(combos.len() * 3, |j| {
-            let (transfer, over_cost) = combos[j / 3];
-            let c = j % 3;
-            scales_channel(&designs[c], target_of(transfer), &fit_rows, over_cost, c, k)
-        });
         let picked = crate::transport::par_each(combos.len(), |m| {
-            let (transfer, _) = combos[m];
+            let (transfer, over_cost) = combos[m];
             let target = target_of(transfer);
-            let mut scales = vec![[0.0f32; 3]; k];
-            for c in 0..3 {
-                for (j, s) in solved[m * 3 + c].iter().enumerate() {
-                    scales[j][c] = *s as f32;
-                }
-            }
+            let scales = scales_joint(&designs, &unknowns, target, &fit_rows, over_cost);
             let model = model(&bases, &scales, t.receivers.len());
             let e = errors(&model, target, |i| used[i] && held_out(t.receivers[i].chart));
             (scales, e)
@@ -431,69 +423,113 @@ impl Design {
     }
 }
 
-/// Channel `c`'s scales: non-negative least squares by iteratively
-/// reweighted passes, light over the target costing `over_cost` times
-/// light under it and large residuals down-weighted (Huber). `design`
-/// holds the `k` bases over `rows`.
-fn scales_channel(
-    design: &Design,
+/// The fit's unknowns (docs/engine/native-render/lighting/fit-tints.md): a
+/// group with a tint ([`Sources::tint`]) has one strength for its three
+/// channels, its basis times the tint's channel; any other group one a
+/// channel.
+struct Unknowns {
+    /// Per group and channel: the unknown and the factor on its basis.
+    at: Vec<[(usize, f64); 3]>,
+    count: usize,
+}
+
+impl Unknowns {
+    fn new(tints: &[Option<V3>]) -> Self {
+        let mut count = 0;
+        let at = tints
+            .iter()
+            .map(|t| {
+                let u = count;
+                match t {
+                    Some(t) => {
+                        count += 1;
+                        std::array::from_fn(|c| (u, f64::from(t[c])))
+                    }
+                    None => {
+                        count += 3;
+                        std::array::from_fn(|c| (u + c, 1.0))
+                    }
+                }
+            })
+            .collect();
+        Self { at, count }
+    }
+
+    /// Each group's scale from the solve's `s`: a tinted group's strength
+    /// times its tint.
+    fn scales(&self, s: &[f64]) -> Vec<V3> {
+        self.at
+            .iter()
+            .map(|g| std::array::from_fn(|c| (s[g[c].0] * g[c].1) as f32))
+            .collect()
+    }
+}
+
+/// The groups' scales: non-negative least squares by iteratively
+/// reweighted passes over the three channels' `designs` (each over
+/// `rows`) at once, light over the target costing `over_cost` times light
+/// under it and large residuals down-weighted (Huber, each channel by its
+/// own median). A tinted group's one strength is shared by its channels
+/// ([`Unknowns`]), so its fitted colour is its tint's.
+fn scales_joint(
+    designs: &[Design],
+    unknowns: &Unknowns,
     target: &[Option<V3>],
     rows: &[usize],
     over_cost: f32,
-    c: usize,
-    k: usize,
-) -> Vec<f64> {
-    let b = |i: usize| f64::from(target[i].expect("fit rows have targets")[c]);
-    let mut w = vec![1.0f64; rows.len()];
-    let mut s = vec![0.0f64; k];
-    let mut dense = vec![0.0f64; k];
+) -> Vec<V3> {
+    let m = unknowns.count;
+    let b = |i: usize, c: usize| f64::from(target[i].expect("fit rows have targets")[c]);
+    // Channel `c`'s row `n` over the unknowns, in group order.
+    let row = move |c: usize, n: usize| {
+        designs[c].row(n).map(move |(x, a)| {
+            let (u, f) = unknowns.at[x][c];
+            (u, a * f)
+        })
+    };
+    let mut w = vec![vec![1.0f64; rows.len()]; 3];
+    let mut s = vec![0.0f64; m];
     for _ in 0..IRLS_PASSES {
-        let mut g = vec![0.0f64; k * k];
-        let mut h = vec![0.0f64; k];
-        for (n, &i) in rows.iter().enumerate() {
-            let row = design.row(n);
-            for (x, a) in row.clone() {
-                let ax = a * w[n];
-                if ax == 0.0 {
-                    continue;
-                }
-                h[x] += ax * b(i);
-                let gx = &mut g[x * k..(x + 1) * k];
-                for (y, ay) in row.clone() {
-                    gx[y] += ax * ay;
+        let mut g = vec![0.0f64; m * m];
+        let mut h = vec![0.0f64; m];
+        for (c, wc) in w.iter().enumerate() {
+            for (n, &i) in rows.iter().enumerate() {
+                for (x, a) in row(c, n) {
+                    let ax = a * wc[n];
+                    if ax == 0.0 {
+                        continue;
+                    }
+                    h[x] += ax * b(i, c);
+                    let gx = &mut g[x * m..(x + 1) * m];
+                    for (y, ay) in row(c, n) {
+                        gx[y] += ax * ay;
+                    }
                 }
             }
         }
-        s = nnls(&g, &h, k);
-        let residual: Vec<f64> = rows
-            .iter()
-            .enumerate()
-            .map(|(n, &i)| {
-                for (x, a) in design.row(n) {
-                    dense[x] = a;
-                }
-                let r = (0..k).map(|j| dense[j] * s[j]).sum::<f64>() - b(i);
-                for (x, _) in design.row(n) {
-                    dense[x] = 0.0;
-                }
-                r
-            })
-            .collect();
-        let mut abs: Vec<f64> = residual.iter().map(|r| r.abs()).collect();
-        // The median: the value a full sort would put at the middle.
-        let mad = if abs.is_empty() {
-            0.0
-        } else {
-            let mid = abs.len() / 2;
-            *abs.select_nth_unstable_by(mid, f64::total_cmp).1
-        };
-        let delta = (1.345 * 1.4826 * mad).max(1.0);
-        for (wn, r) in w.iter_mut().zip(&residual) {
-            let asym = if *r > 0.0 { f64::from(over_cost) } else { 1.0 };
-            *wn = asym * (delta / r.abs().max(delta));
+        s = nnls(&g, &h, m);
+        for (c, wc) in w.iter_mut().enumerate() {
+            let residual: Vec<f64> = rows
+                .iter()
+                .enumerate()
+                .map(|(n, &i)| row(c, n).map(|(x, a)| a * s[x]).sum::<f64>() - b(i, c))
+                .collect();
+            let mut abs: Vec<f64> = residual.iter().map(|r| r.abs()).collect();
+            // The median: the value a full sort would put at the middle.
+            let mad = if abs.is_empty() {
+                0.0
+            } else {
+                let mid = abs.len() / 2;
+                *abs.select_nth_unstable_by(mid, f64::total_cmp).1
+            };
+            let delta = (1.345 * 1.4826 * mad).max(1.0);
+            for (wn, r) in wc.iter_mut().zip(&residual) {
+                let asym = if *r > 0.0 { f64::from(over_cost) } else { 1.0 };
+                *wn = asym * (delta / r.abs().max(delta));
+            }
         }
     }
-    s
+    unknowns.scales(&s)
 }
 
 /// Non-negative solution of the normal equations `G s = h` by projected
@@ -690,49 +726,112 @@ mod tests {
     }
 
     /// The passes as a dense sum over every group and a full sort for the
-    /// median: the reference [`scales_channel`] must equal bit for bit.
-    fn dense_scales(bases: &[Solved], target: &[Option<V3>], rows: &[usize], over_cost: f32) -> Vec<V3> {
+    /// median: the reference [`scales_joint`] must equal bit for bit.
+    fn dense_scales(
+        bases: &[Solved],
+        tints: &[Option<V3>],
+        target: &[Option<V3>],
+        rows: &[usize],
+        over_cost: f32,
+    ) -> Vec<V3> {
         let k = bases.len();
-        let mut out = vec![[0.0f32; 3]; k];
-        for c in 0..3 {
-            let a = |i: usize, j: usize| f64::from(bases[j].receiver(i)[c]);
-            let b = |i: usize| f64::from(target[i].unwrap()[c]);
-            let mut w = vec![1.0f64; rows.len()];
-            let mut s = vec![0.0f64; k];
-            for _ in 0..IRLS_PASSES {
-                let mut g = vec![0.0f64; k * k];
-                let mut h = vec![0.0f64; k];
+        let u = Unknowns::new(tints);
+        let m = u.count;
+        let a = |i: usize, j: usize, c: usize| f64::from(bases[j].receiver(i)[c]) * u.at[j][c].1;
+        let b = |i: usize, c: usize| f64::from(target[i].unwrap()[c]);
+        let mut w = vec![vec![1.0f64; rows.len()]; 3];
+        let mut s = vec![0.0f64; m];
+        for _ in 0..IRLS_PASSES {
+            let mut g = vec![0.0f64; m * m];
+            let mut h = vec![0.0f64; m];
+            for c in 0..3 {
                 for (n, &i) in rows.iter().enumerate() {
                     for x in 0..k {
-                        let ax = a(i, x) * w[n];
+                        let ax = a(i, x, c) * w[c][n];
                         if ax == 0.0 {
                             continue;
                         }
-                        h[x] += ax * b(i);
+                        let ux = u.at[x][c].0;
+                        h[ux] += ax * b(i, c);
                         for y in 0..k {
-                            g[x * k + y] += ax * a(i, y);
+                            g[ux * m + u.at[y][c].0] += ax * a(i, y, c);
                         }
                     }
                 }
-                s = nnls(&g, &h, k);
+            }
+            s = nnls(&g, &h, m);
+            for c in 0..3 {
                 let residual: Vec<f64> = rows
                     .iter()
-                    .map(|&i| (0..k).map(|j| a(i, j) * s[j]).sum::<f64>() - b(i))
+                    .map(|&i| (0..k).map(|j| a(i, j, c) * s[u.at[j][c].0]).sum::<f64>() - b(i, c))
                     .collect();
                 let mut abs: Vec<f64> = residual.iter().map(|r| r.abs()).collect();
                 abs.sort_by(f64::total_cmp);
                 let mad = abs.get(abs.len() / 2).copied().unwrap_or(0.0);
                 let delta = (1.345 * 1.4826 * mad).max(1.0);
-                for (wn, r) in w.iter_mut().zip(&residual) {
+                for (wn, r) in w[c].iter_mut().zip(&residual) {
                     let asym = if *r > 0.0 { f64::from(over_cost) } else { 1.0 };
                     *wn = asym * (delta / r.abs().max(delta));
                 }
             }
-            for j in 0..k {
-                out[j][c] = s[j] as f32;
-            }
         }
-        out
+        u.scales(&s)
+    }
+
+    /// Bases over `n` receivers: an even sky over all, and a lamp lighting
+    /// the first half, white at unit strength.
+    fn sky_and_lamp(n: usize) -> Vec<Solved> {
+        let sky = Solved { direct: vec![[0.0; 3]; n], gathered: vec![[1.0; 3]; n], ..Solved::default() };
+        let lamp = Solved {
+            direct: (0..n).map(|i| if i < n / 2 { [2.0; 3] } else { [0.0; 3] }).collect(),
+            gathered: vec![[0.0; 3]; n],
+            ..Solved::default()
+        };
+        vec![sky, lamp]
+    }
+
+    #[test]
+    fn a_placed_light_fits_one_strength_in_its_tags_colour() {
+        // Retail: a blue-grey sky everywhere and a pink lamp (the red
+        // base's `mp_sphere_red`, 0.99 0.65 0.69) under it.
+        let n = 64;
+        let bases = sky_and_lamp(n);
+        let pink = [0.99, 0.65, 0.69];
+        let target: Vec<Option<V3>> = (0..n)
+            .map(|i| {
+                let lamp = if i < n / 2 { 2.0 * 30.0 } else { 0.0 };
+                Some(std::array::from_fn(|c| [20.0, 22.0, 26.0][c] + lamp * pink[c]))
+            })
+            .collect();
+        let rows: Vec<usize> = (0..n).collect();
+        let designs: Vec<Design> = (0..3).map(|c| Design::new(&bases, &rows, c)).collect();
+        let tint = crate::hue(pink);
+        let unknowns = Unknowns::new(&[None, Some(tint)]);
+        assert_eq!(unknowns.count, 4, "three for the sky, one for the lamp");
+        let got = scales_joint(&designs, &unknowns, &target, &rows, 1.0);
+        let lamp = got[1];
+        // Its colour is the tag's, whatever the strength.
+        for c in 0..3 {
+            assert!((lamp[c] / lamp[0] - pink[c] / pink[0]).abs() < 1e-4, "{lamp:?}");
+        }
+        assert!((lamp[0] - 30.0 * pink[0]).abs() < 0.3, "{lamp:?}");
+        assert!((got[0][2] - 26.0).abs() < 0.3, "the sky keeps its own colour: {:?}", got[0]);
+        // A white tint against a pink target is still white: the target
+        // never recolours a tinted group.
+        let white = Unknowns::new(&[None, Some([1.0; 3])]);
+        let grey = scales_joint(&designs, &white, &target, &rows, 1.0)[1];
+        assert!(grey[0] == grey[1] && grey[1] == grey[2], "{grey:?}");
+    }
+
+    #[test]
+    fn a_definitions_tint_is_its_tags_hue_and_a_glow_or_sky_has_its_own() {
+        let s = Sources { light_colours: vec![[0.8, 0.8, 0.91], [0.0; 3]], definitions: 3, ..Sources::default() };
+        let blue = s.tint(Group::Light(0)).unwrap();
+        assert!((blue[2] - 1.0).abs() < 1e-6 && (blue[0] - 0.8 / 0.91).abs() < 1e-6, "{blue:?}");
+        assert_eq!(s.tint(Group::Light(1)), Some([1.0; 3]), "black is white");
+        assert_eq!(s.tint(Group::Light(2)), Some([1.0; 3]), "past the end is white");
+        assert_eq!(s.tint(Group::Glow(0)), Some([1.0; 3]));
+        assert_eq!((s.tint(Group::Sky(0)), s.tint(Group::Sun(0))), (None, None));
     }
 
     #[test]
@@ -757,20 +856,25 @@ mod tests {
             .map(|i| (i % 11 != 0).then(|| [40.0 * h(i as u32 ^ 9), 30.0 * h(i as u32 ^ 10), 5.0]))
             .collect();
         let rows: Vec<usize> = (0..n).filter(|&i| target[i].is_some() && i % 3 != 1).collect();
-        for over_cost in [1.0, 2.0, 4.0] {
-            let want = dense_scales(&bases, &target, &rows, over_cost);
-            let mut got = vec![[0.0f32; 3]; k];
-            for c in 0..3 {
-                let design = Design::new(&bases, &rows, c);
-                // 8 bytes an entry, no more than a group a row.
-                assert!(design.bytes() <= (rows.len() + 1) * 8 + design.entries.len().max(1) * 2 * 8);
-                assert!(design.entries.len() <= rows.len() * k);
-                for (j, s) in scales_channel(&design, &target, &rows, over_cost, c, k).iter().enumerate() {
-                    got[j][c] = *s as f32;
-                }
+        let designs: Vec<Design> = (0..3).map(|c| Design::new(&bases, &rows, c)).collect();
+        for design in &designs {
+            // 8 bytes an entry, no more than a group a row.
+            assert!(design.bytes() <= (rows.len() + 1) * 8 + design.entries.len().max(1) * 2 * 8);
+            assert!(design.entries.len() <= rows.len() * k);
+        }
+        // No tint (the channels apart), and the last three groups tinted
+        // as glows and placed lights are.
+        let none = vec![None; k];
+        let some: Vec<Option<V3>> =
+            (0..k).map(|j| (j >= k - 3).then_some([1.0, 0.5 + 0.1 * j as f32, 0.25])).collect();
+        for tints in [none, some] {
+            let unknowns = Unknowns::new(&tints);
+            for over_cost in [1.0, 2.0, 4.0] {
+                let want = dense_scales(&bases, &tints, &target, &rows, over_cost);
+                let got = scales_joint(&designs, &unknowns, &target, &rows, over_cost);
+                assert_eq!(got, want, "over-cost {over_cost}, tints {tints:?}");
+                assert!(want.iter().flatten().any(|&x| x > 0.0));
             }
-            assert_eq!(got, want, "over-cost {over_cost}");
-            assert!(want.iter().flatten().any(|&x| x > 0.0));
         }
     }
 

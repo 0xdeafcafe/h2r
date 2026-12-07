@@ -329,6 +329,21 @@ fn the_glow_light_params_switch_and_scale_them() {
     assert_eq!(scale(), 2.0);
 }
 
+#[test]
+fn the_emitted_light_and_spot_params_switch_them() {
+    use native_render::glow_lights::{emitted_enabled, spot_enabled};
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
+    assert_eq!((default("emitted.lights"), default("flashlight.spot")), (1.0, 1.0));
+    hub.set_param("emitted.lights", Some(0.0)).unwrap();
+    hub.set_param("flashlight.spot", Some(0.0)).unwrap();
+    assert!(!emitted_enabled() && !spot_enabled());
+    hub.set_param("emitted.lights", None).unwrap();
+    hub.set_param("flashlight.spot", None).unwrap();
+    assert!(emitted_enabled() && spot_enabled());
+}
+
 /// Bright Dynamic's dials (dynamic-live-gi.md, "Dials") are `render.param`s
 /// at the defaults the solve's `Knobs` start from; `gi.live 0` draws
 /// Evolved's ambient under Dynamic, and a set dial reaches the solve.
@@ -352,6 +367,64 @@ fn the_bright_dynamic_dials_are_params_at_the_knobs_defaults() {
     assert_eq!(knobs().sky, 2.5);
     hub.set_param("gi.sky", None).unwrap();
     assert_eq!(knobs(), k);
+}
+
+/// The volumetrics dials (dynamic-live-gi.md, "Dials") are `render.param`s
+/// at `volumes::Dials`'s defaults, and a set dial reaches the grid.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_volume_dials_are_params_at_the_grid_defaults() {
+    use native_render::volumes::{Dials, dials};
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
+    let d = Dials::default();
+    assert_eq!(default("vol.on"), if d.on { 1.0 } else { 0.0 });
+    assert_eq!(default("vol.vr"), if d.vr { 1.0 } else { 0.0 });
+    assert_eq!(
+        [default("vol.density"), default("vol.g"), default("vol.sun"), default("vol.lamps"), default("vol.sky"), default("vol.history")],
+        [d.density, d.g, d.sun, d.lamps, d.sky, d.history]
+    );
+    assert_eq!(default("gi.attached"), 1.0);
+    hub.set_param("vol.g", Some(0.3)).unwrap();
+    assert_eq!(dials().g, 0.3);
+    hub.set_param("vol.g", None).unwrap();
+    assert_eq!(dials(), d);
+}
+
+/// The atmosphere's dials (dynamic-live-gi.md, "Dials") are `render.param`s
+/// at NaN, the map's `sky-light` item; a set value goes over the item and a
+/// reset gives it back.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_atmosphere_dials_go_over_the_maps_item() {
+    use native_render::atmosphere::{FIELDS, Look, in_force};
+    let hub = hot_render::Hub::new();
+    declare_atmosphere_params(&hub);
+    for &(param, ..) in FIELDS {
+        let info = hub.params().into_iter().find(|p| p.name == param).expect("declared");
+        assert!(info.default.is_nan(), "{param}");
+    }
+    hub.set_param("sky.authored", Some(0.9)).unwrap();
+    assert_eq!(in_force().authored, 0.9);
+    hub.set_param("sky.authored", None).unwrap();
+    assert_eq!(in_force().authored, Look::default().authored);
+}
+
+/// `particle.sun` and `particle.shadow` are `render.param`s at
+/// `native_render::particle_light`'s defaults, and a set reaches the dial.
+#[cfg(feature = "gpu")]
+#[test]
+fn the_particle_sun_params_reach_the_dials() {
+    use native_render::particle_light::{SHADOW_DEFAULT, SUN_DEFAULT, shadow, sun};
+    let hub = hot_render::Hub::new();
+    declare_lightmap_params(&hub);
+    let default = |name: &str| hub.params().into_iter().find(|p| p.name == name).expect("declared").default;
+    assert_eq!([default("particle.sun"), default("particle.shadow")], [SUN_DEFAULT, SHADOW_DEFAULT]);
+    hub.set_param("particle.shadow", Some(2.0)).unwrap();
+    assert_eq!(shadow(), 2.0);
+    hub.set_param("particle.shadow", None).unwrap();
+    assert_eq!((sun(), shadow()), (SUN_DEFAULT, SHADOW_DEFAULT));
 }
 
 /// The `*.source` params are `render.param`s that start at 0, the

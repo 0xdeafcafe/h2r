@@ -31,7 +31,7 @@ pub struct Builder {
     pub check: fn(&Job<'_>) -> Result<(), Failure>,
 }
 
-static REGISTRY: [Builder; 29] = [
+static REGISTRY: [Builder; 30] = [
     Builder {
         kind: Kind::Tag,
         name: "tag",
@@ -187,6 +187,12 @@ static REGISTRY: [Builder; 29] = [
         name: "sky-clouds",
         apply: crate::sky_clouds::apply,
         check: crate::sky_clouds::check,
+    },
+    Builder {
+        kind: Kind::SkyLight,
+        name: "sky-light",
+        apply: crate::sky_light::apply,
+        check: crate::sky_light::check,
     },
     Builder {
         kind: Kind::Sandbox,

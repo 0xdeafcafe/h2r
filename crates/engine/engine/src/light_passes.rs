@@ -284,3 +284,37 @@ pub fn gel(flags: u32, definition_flags: u32, gel_shader: u32, gel: u32) -> Opti
     let other = flags & flag::CONTEXT_ZERO != 0 || definition_flags & DEFINITION_TEXTURE_18 != 0 || gel_shader != u32::MAX;
     (!other && gel != u32::MAX).then_some(gel)
 }
+
+/// Whether Lighting Evolved and Dynamic draw `light` as a spot
+/// (docs/engine/native-render/lighting/flashlight-spot.md): a first-person
+/// light ([`DEFINITION_BIT_5`], the Chief's `flashlight_1p`) whose pass
+/// flags have neither [`flag::CONTEXT_ZERO`] nor [`flag::SHADOW`] and whose
+/// gel bitmap binds ([`gel`]). Retail's layer 12 for such a light is
+/// implementation 4 (`lightaccum_frustum_tex_first_person_change_color`),
+/// whose vertex program writes no gel coordinate and whose only falloff is
+/// the fog word along the axis (`oFog = dph(c[32] - v, c[35])`), so every
+/// surface of every part the light reaches is lit, inside the cone or not.
+pub fn takes_spot(flags: u32, definition_byte: u8, has_gel: bool) -> bool {
+    has_gel && definition_byte & DEFINITION_BIT_5 != 0 && flags & (flag::CONTEXT_ZERO | flag::SHADOW) == 0
+}
+
+/// The gel implementation a spot's layer 12 takes ([`takes_spot`]):
+/// `lightaccum_frustum_no_specular_gel_tex`, the one retail draws the same
+/// light's third-person twin (`flashlight_3p`) with. Its program projects
+/// the gel through the light's frustum (`oT3 = (dph(v, c[33]),
+/// dph(v, c[34]), w)`, the frame rows `0x000497a0` builds from the tag's
+/// field of view `+0x28`, near width `+0x20` and height stretch `+0x24`),
+/// reads it with border addressing (the sampler's address mode 4), keeps
+/// the bump's N·L through the normalisation cube and the fog word's
+/// distance falloff, and drops the fragments behind the light (`oD0.w`).
+pub const SPOT_IMPLEMENTATION: u32 = 3;
+
+/// [`implementation`] under Lighting Evolved and Dynamic: a spot
+/// ([`takes_spot`]) takes [`SPOT_IMPLEMENTATION`] in layer 12; every other
+/// light and layer is retail's choice.
+pub fn spot_implementation(layer: u32, flags: u32, definition_byte: u8, int_input: u16, has_gel: bool) -> Option<u32> {
+    if layer == DIFFUSE_LAYER && takes_spot(flags, definition_byte, has_gel) {
+        return Some(SPOT_IMPLEMENTATION);
+    }
+    implementation(layer, flags, definition_byte, int_input)
+}

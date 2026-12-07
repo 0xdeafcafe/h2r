@@ -423,6 +423,105 @@ pub struct SunMesh {
     pub(crate) cutouts: Vec<CutoutRange>,
     /// Each cutout run's group ([`cut_group`]).
     pub(crate) cut_groups: Vec<wgpu::BindGroup>,
+    /// A sphere holding every triangle, where the maker knows one: a local
+    /// light's face this misses is not redrawn for the mesh
+    /// (`sun_world::SunDepth::record_faces`). `None` meets every face.
+    pub(crate) sphere: Option<([f32; 3], f32)>,
+    /// Differs for each set of triangles uploaded: a mesh rewritten in
+    /// place ([`SunMesh::refill`]) gets a new one.
+    pub(crate) revision: u64,
+}
+
+/// A buffer write that runs ahead of the pass reading it, in the same
+/// submission and in record order (`gpu::SunFrame::writes`): the buffer,
+/// the offset and the bytes.
+pub type BufferWrite = (wgpu::Buffer, u64, Vec<u8>);
+
+static REVISIONS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn next_revision() -> u64 {
+    REVISIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Bytes a kept buffer is made with for `len`: a power of two, at least
+/// 256, so a mesh whose pose drops or adds a few triangles keeps its
+/// buffer.
+pub(crate) fn room(len: u64) -> u64 {
+    len.max(256).next_power_of_two()
+}
+
+/// `bytes` in `held` when it has the room and takes copies (the write
+/// pushed to `writes`), else in a new buffer of [`room`] made with them.
+pub(crate) fn held_or_new(
+    device: &wgpu::Device,
+    held: Option<&wgpu::Buffer>,
+    label: &str,
+    bytes: Vec<u8>,
+    usage: wgpu::BufferUsages,
+    writes: &mut Vec<BufferWrite>,
+) -> wgpu::Buffer {
+    let usage = usage | wgpu::BufferUsages::COPY_DST;
+    let len = bytes.len() as u64;
+    if let Some(b) = held.filter(|b| b.size() >= len && b.usage().contains(usage)) {
+        if len > 0 {
+            writes.push((b.clone(), 0, bytes));
+        }
+        return b.clone();
+    }
+    let buffer = gfx::churn::create_buffer(
+        device,
+        &wgpu::BufferDescriptor { label: Some(label), size: room(len), usage, mapped_at_creation: true },
+    );
+    if len > 0 {
+        buffer.get_mapped_range_mut(..len).expect("mapped at creation").copy_from_slice(&bytes);
+    }
+    buffer.unmap();
+    buffer
+}
+
+fn check_mesh(positions: &[[f32; 3]], normals: &[[f32; 3]], indices: &[u32]) -> Result<(), SunRefused> {
+    if positions.len() != normals.len() {
+        return Err(SunRefused::Mesh("positions and normals differ in length"));
+    }
+    if indices.is_empty() || indices.len() % 3 != 0 {
+        return Err(SunRefused::Mesh("indices are not whole triangles"));
+    }
+    if indices.iter().any(|&i| i as usize >= positions.len()) {
+        return Err(SunRefused::Mesh("an index is past the last vertex"));
+    }
+    Ok(())
+}
+
+/// The indices drawn solid (those before the first of `cutouts`), once
+/// the runs are checked against `count` indices over `vertices` vertices.
+fn check_cutouts(vertices: usize, count: u32, uvs: &[[f32; 2]], cutouts: &[CutoutRange]) -> Result<u32, SunRefused> {
+    let Some(first) = cutouts.first() else {
+        return Ok(count);
+    };
+    if uvs.len() != vertices {
+        return Err(SunRefused::Mesh("a cutout mesh needs a texture coordinate at each vertex"));
+    }
+    let mut at = first.first;
+    for run in cutouts {
+        if run.first != at || run.count == 0 || run.count % 3 != 0 {
+            return Err(SunRefused::Mesh("cutout runs are not whole triangles one after another"));
+        }
+        at = at.saturating_add(run.count);
+    }
+    if at != count {
+        return Err(SunRefused::Mesh("cutout runs do not end with the indices"));
+    }
+    Ok(first.first)
+}
+
+fn vertex_bytes(positions: &[[f32; 3]], normals: &[[f32; 3]]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(positions.len() * 24);
+    for (p, n) in positions.iter().zip(normals) {
+        for v in p.iter().chain(n) {
+            bytes.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    bytes
 }
 
 impl SunMesh {
@@ -432,27 +531,13 @@ impl SunMesh {
         normals: &[[f32; 3]],
         indices: &[u32],
     ) -> Result<Self, SunRefused> {
-        if positions.len() != normals.len() {
-            return Err(SunRefused::Mesh("positions and normals differ in length"));
-        }
-        if indices.is_empty() || indices.len() % 3 != 0 {
-            return Err(SunRefused::Mesh("indices are not whole triangles"));
-        }
-        if indices.iter().any(|&i| i as usize >= positions.len()) {
-            return Err(SunRefused::Mesh("an index is past the last vertex"));
-        }
-        let mut bytes = Vec::with_capacity(positions.len() * 24);
-        for (p, n) in positions.iter().zip(normals) {
-            for v in p.iter().chain(n) {
-                bytes.extend_from_slice(&v.to_le_bytes());
-            }
-        }
-        let vertices = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        check_mesh(positions, normals, indices)?;
+        let vertices = gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
             label: Some("sun shadow mesh vertices"),
-            contents: &bytes,
+            contents: &vertex_bytes(positions, normals),
             usage: wgpu::BufferUsages::VERTEX,
         });
-        let indices_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        let indices_buffer = gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
             label: Some("sun shadow mesh indices"),
             contents: bytemuck::cast_slice(indices),
             usage: wgpu::BufferUsages::INDEX,
@@ -466,6 +551,69 @@ impl SunMesh {
             uvs: None,
             cutouts: Vec::new(),
             cut_groups: Vec::new(),
+            sphere: None,
+            revision: next_revision(),
+        })
+    }
+
+    /// [`Self::new`] and [`Self::with_cutouts`] in one, into `held`'s
+    /// buffers where they have the room (the bytes pushed to `writes`, to
+    /// be copied ahead of the draw in its submission), else into new ones
+    /// with room to grow (`room`). A caster kept from frame to frame
+    /// (`sun_world::caster_meshes`) makes no buffer once its buffers fit
+    /// its poses. `sphere` holds every triangle (`SunMesh::sphere`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn refill(
+        held: Option<&SunMesh>,
+        device: &wgpu::Device,
+        positions: &[[f32; 3]],
+        normals: &[[f32; 3]],
+        indices: &[u32],
+        uvs: &[[f32; 2]],
+        cutouts: &[CutoutRange],
+        sphere: Option<([f32; 3], f32)>,
+        writes: &mut Vec<BufferWrite>,
+    ) -> Result<Self, SunRefused> {
+        check_mesh(positions, normals, indices)?;
+        let count = indices.len() as u32;
+        let solid = check_cutouts(positions.len(), count, uvs, cutouts)?;
+        let vertices = held_or_new(
+            device,
+            held.map(|h| &h.vertices),
+            "sun shadow mesh vertices",
+            vertex_bytes(positions, normals),
+            wgpu::BufferUsages::VERTEX,
+            writes,
+        );
+        let indices_buffer = held_or_new(
+            device,
+            held.map(|h| &h.indices),
+            "sun shadow mesh indices",
+            bytemuck::cast_slice(indices).to_vec(),
+            wgpu::BufferUsages::INDEX,
+            writes,
+        );
+        let uvs = (!cutouts.is_empty()).then(|| {
+            held_or_new(
+                device,
+                held.and_then(|h| h.uvs.as_ref()),
+                "sun shadow mesh texture coordinates",
+                bytemuck::cast_slice(uvs).to_vec(),
+                wgpu::BufferUsages::VERTEX,
+                writes,
+            )
+        });
+        Ok(Self {
+            vertices,
+            indices: indices_buffer,
+            count,
+            solid,
+            vertex_count: positions.len() as u32,
+            uvs,
+            cutouts: cutouts.to_vec(),
+            cut_groups: cutouts.iter().map(|run| cut_group(device, &run.cutout)).collect(),
+            sphere,
+            revision: next_revision(),
         })
     }
 
@@ -479,28 +627,15 @@ impl SunMesh {
         uvs: &[[f32; 2]],
         cutouts: &[CutoutRange],
     ) -> Result<Self, SunRefused> {
-        let Some(first) = cutouts.first() else {
+        if cutouts.is_empty() {
             return Ok(self);
-        };
-        if uvs.len() != self.vertex_count as usize {
-            return Err(SunRefused::Mesh("a cutout mesh needs a texture coordinate at each vertex"));
         }
-        let mut at = first.first;
-        for run in cutouts {
-            if run.first != at || run.count == 0 || run.count % 3 != 0 {
-                return Err(SunRefused::Mesh("cutout runs are not whole triangles one after another"));
-            }
-            at = at.saturating_add(run.count);
-        }
-        if at != self.count {
-            return Err(SunRefused::Mesh("cutout runs do not end with the indices"));
-        }
-        self.uvs = Some(device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        self.solid = check_cutouts(self.vertex_count as usize, self.count, uvs, cutouts)?;
+        self.uvs = Some(gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
             label: Some("sun shadow mesh texture coordinates"),
             contents: bytemuck::cast_slice(uvs),
             usage: wgpu::BufferUsages::VERTEX,
         }));
-        self.solid = first.first;
         self.cutouts = cutouts.to_vec();
         self.cut_groups = cutouts.iter().map(|run| cut_group(device, &run.cutout)).collect();
         Ok(self)
@@ -1350,6 +1485,17 @@ impl ReceiverPass {
 
 #[cfg(test)]
 mod tests {
+    /// A kept buffer's room: a power of two, never under 256 bytes, so a
+    /// pose a few triangles larger fits the buffer it had.
+    #[test]
+    fn a_kept_buffer_has_room_to_grow() {
+        assert_eq!(super::room(0), 256);
+        assert_eq!(super::room(24), 256);
+        assert_eq!(super::room(256), 256);
+        assert_eq!(super::room(257), 512);
+        assert_eq!(super::room(576), 1024);
+    }
+
     #[test]
     fn the_sun_program_validates() {
         shaders::validate(super::WGSL).expect("sun shadow WGSL");

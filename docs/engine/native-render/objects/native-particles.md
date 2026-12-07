@@ -1,7 +1,7 @@
 # Native particles and effect geometry
 
 Status: Built. The Rust particle walk publishes guest particles as births for the frame graph's slot 9 GPU particle stage (`native_particle_walk::take`, `native_particle_systems::accepts`). A refused walk is a gap, logged once by name and `prt3` tag, counted by name in `render.stats`' `effects.particles`, and draws no particles. The ribbon stage draws contrails and billboard items for light volumes, trails and lens flare reflections. The weather and material-strip leaves panic by name when reached from an owned caller. Pixel parity and timing are not verified.
-Code: `crates/engine/render-bridge/src/native_particles.rs`, `native_effects.rs`, `native_billboards.rs`, `crates/extensions/game-render/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/engine/native-render/src/particles.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `effect_geometry.rs`, `effect_immediate.rs`, `ribbon_draw.rs` (`particle_draw.wgsl`'s strip entry points), `effect_bitmaps.rs`, `frame_graph/ribbons.rs`, and `crates/extensions/game-render/src/native_effect_items.rs`. Tests: `crates/engine/render-bridge/tests/native_particles.rs`, `render_bridge::native_effects::tests`, `crates/engine/native-render/tests/particles_compute_gpu.rs`, `render_bridge::native_billboards::tests`.
+Code: `crates/engine/render-bridge/src/native_particles.rs`, `native_effects.rs`, `native_billboards.rs`, `crates/extensions/game-render/src/native_particles_glue.rs`, `native_particles_admission.rs`, `crates/engine/native-render/src/particles.rs`, `particle_system.rs`, `particle_definition.rs`, `particle_compute.rs` (`particle_common.wgsl`, `particle_compute.wgsl`, `particle_draw.wgsl`), `particle_light.rs` (the sun on blended particles and their smoke's shadow), `effect_geometry.rs`, `effect_immediate.rs`, `ribbon_draw.rs` (`particle_draw.wgsl`'s strip entry points), `effect_bitmaps.rs`, `frame_graph/ribbons.rs`, and `crates/extensions/game-render/src/native_effect_items.rs`. Tests: `crates/engine/render-bridge/tests/native_particles.rs`, `native_render::particle_light::tests` (the draw module with the sun validates; the gate, the factors and the dials), `game_core::hot_glue::tests` (`particle.sun`, `particle.shadow`), `render_bridge::native_effects::tests`, `crates/engine/native-render/tests/particles_compute_gpu.rs`, `render_bridge::native_billboards::tests`.
 Switch: `impl.render.native` (on), listed in [switches.md](../../../runtime/switches.md).
 
 On the admitted path the guest keeps all particle, beam and contrail simulation, property evaluation and geometry construction; the stage reads the completed geometry and replaces only the draw packet. A GPU particle system ("GPU particle systems" below) holds its particles in GPU buffers and updates and draws them there. Part of [native-renderer.md](../native-renderer.md).
@@ -971,6 +971,28 @@ device; a bitmap no longer published is dropped. The stage counts as
 `timeline::native::Stage::Effects`, one range a system with births.
 `frame_scene::effect::ParticleQuad` (an emitter's registers) is not what
 the stage draws.
+
+#### Sun and smoke shadows
+
+Under Lighting Dynamic, where the sun's cascades are drawn
+([dynamic-lighting.md](../lighting/dynamic-lighting.md), "The frame"), the
+alpha-blended templates take the live sun with its shadow and cast a soft
+shadow of their own. Retail and Evolved draw the retail programs, and so
+does Dynamic with `particle.sun` 0: their pipelines are not the lit ones,
+so not a pixel changes (`particle_light::share_for`).
+
+| Part | Rule |
+|---|---|
+| Which systems | `particle_alpha_blend`, `particle_alpha_multiply_add`, `particle_alpha_blend_tint` (`particle_light::lit_blend`). Additive ones are light, the distortion bends the frame, glass and the alpha test are not smoke |
+| The lit draw | the same program with its colour times `(1 - s) + s * S * T * strength` (`particle_draw.wgsl` `particle_lit`, the `fs_lit_*` entries; `ParticleDraw::w_buffered_lit`): `s` is `particle.sun` (0.6), `S` the cascades at the fragment's world position, 1.5 texels towards the sun, four 2x2 compares half a texel apart, `T` the smoke between it and the sun, `strength` the live sun's scale with the Glamour boost, as objects take it (`xps_sun_receive`). In shade the smoke keeps `1 - s` of its colour: dim, never black |
+| The opacity map | 1024 x 1024 over 96 world units about the eye, square to the sun, its centre snapped to its texels, 400 units deep (`particle_light::{EDGE, HALF_WIDTH, HALF_DEPTH}`). Each blended world system's particles are drawn into it as sun-facing quads of their size, turn and sprite (`vs_smoke`, `fs_smoke`): one `R16Float` multiplies in `1 - a * particle.shadow`, another keeps the least depth along the sun of a particle that covers the texel |
+| The smoke's `T` at a point | the map's transmittance where the point lies past the nearest smoke along the sun, faded in over one world unit; 1 nearer the sun than the smoke, off the map or with no map this frame |
+| The ground's shade | one full-screen pass on the view's colour before the particles draw (`fs_smoke_shade`): the scene's W-buffer depth back to a world point through the view's clip rows and W row, then the colour times `1 - s * min(S * strength, 1) * (1 - T)`. Ground in the cascades' shadow, the sky and ground with no smoke over it keep their colour |
+| Order in the stage | the kernels, then the map, then the shade, then the systems' draws, so the particles' own light reads this frame's map |
+
+First-person systems are lit but cast no shadow. The cost is one pass of
+the blended particles' quads into a 1024 x 1024 map, one full-screen pass,
+and five compares a lit fragment (**Estimate**, unmeasured).
 
 #### Part events
 

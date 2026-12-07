@@ -17,11 +17,14 @@ use render_bridge::native_lights::chosen::first_person::FirstPersonPart;
 /// in order, then layer 13. A part whose shader `int_input` does not know
 /// (its material is not among the models') is left out; the
 /// implementation is the engine's for the light's flags and the
-/// material's integer input 4, and a layer with none draws nothing.
+/// material's integer input 4 (a `spot`'s, `engine::light_passes::spot_implementation`,
+/// docs/engine/native-render/lighting/flashlight-spot.md), and a layer
+/// with none draws nothing.
 pub(super) fn wanted(
     parts: &[FirstPersonPart],
     int_input: impl Fn(u32) -> Option<u16>,
     c: &LightConstants,
+    spot: bool,
 ) -> Vec<(usize, usize, usize)> {
     let mut out = Vec::new();
     for layer in [DIFFUSE_LAYER, SPECULAR_LAYER] {
@@ -29,12 +32,12 @@ pub(super) fn wanted(
             let Some(int_input) = int_input(part.shader) else {
                 continue;
             };
-            if let Some(imp) = engine::light_passes::implementation(
-                layer as u32,
-                c.flags,
-                c.definition_flags as u8,
-                int_input,
-            ) {
+            let imp = if spot {
+                engine::light_passes::spot_implementation(layer as u32, c.flags, c.definition_flags as u8, int_input, c.gel.is_some())
+            } else {
+                engine::light_passes::implementation(layer as u32, c.flags, c.definition_flags as u8, int_input)
+            };
+            if let Some(imp) = imp {
                 out.push((layer, imp as usize, k));
             }
         }
@@ -144,15 +147,31 @@ mod tests {
         };
         let c = constants(flag::CONTEXT_ZERO | flag::SPECULAR);
         assert_eq!(
-            wanted(&parts, int_input, &c),
+            wanted(&parts, int_input, &c, false),
             [(12, 1, 0), (12, 1, 1), (13, 0, 0)],
             "the unknown material is left out; layer 13 only where input 4 is set"
         );
-        let diffuse = wanted(&parts, int_input, &constants(flag::CONTEXT_ZERO));
+        let diffuse = wanted(&parts, int_input, &constants(flag::CONTEXT_ZERO), false);
         assert!(
             diffuse.iter().all(|(l, ..)| *l == 12),
             "no colour B, no layer 13"
         );
+    }
+
+    /// A gelled first-person cone (the flashlight) drawn as a spot takes
+    /// the gel implementation over the open view's objects; drawn as
+    /// retail, the first-person program.
+    #[test]
+    fn a_spot_lights_the_objects_with_the_gel_program() {
+        let parts = [part(0, 10)];
+        let int_input = |_: u32| Some(0);
+        let mut c = constants(0);
+        c.definition_flags = u32::from(engine::light_passes::DEFINITION_BIT_5);
+        c.gel = Some(0xe100_0906);
+        assert_eq!(wanted(&parts, int_input, &c, false), [(12, 4, 0)], "retail");
+        assert_eq!(wanted(&parts, int_input, &c, true), [(12, 3, 0)], "the spot");
+        c.gel = None;
+        assert_eq!(wanted(&parts, int_input, &c, true), [(12, 4, 0)], "no gel: retail's");
     }
 
     /// A first-person part made an entry finds the held part it was made

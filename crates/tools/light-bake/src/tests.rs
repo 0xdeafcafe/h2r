@@ -546,7 +546,8 @@ fn the_bake_is_deterministic_and_the_cache_round_trips() {
 
 /// Version 13's trace lets rays through palettised cutouts and takes a
 /// card's back face as its surface, so a cache before it, traced with the
-/// leaves solid, is refused and traced again. Version 13 reads back whole.
+/// leaves solid, is refused and traced again. Version 14 reads back whole;
+/// 13 keeps its trace and has its fit run again (the fit's tints).
 #[test]
 fn a_cache_before_the_cards_trace_is_traced_again() {
     let (_, _, a) = courtyard();
@@ -564,17 +565,23 @@ fn a_cache_before_the_cards_trace_is_traced_again() {
         lights: vec![[3.0; 3]],
         ..cache::Baseline::default()
     };
-    assert_eq!(cache::VERSION, 13);
-    let v13 = cache::write(&key, &a, &base);
-    let (k, t, fit) = cache::read(&v13).expect("version 13 reads");
-    assert_eq!((k, t, fit), (key, a, Some(base)));
-    assert!(cache::read(&v13[..v13.len() - 4]).is_err(), "version 13 needs its lights");
-    assert!(cache::read(&[&v13[..], &[0; 4]].concat()).is_err(), "trailing bytes");
+    assert_eq!(cache::VERSION, 14);
+    let v14 = cache::write(&key, &a, &base);
+    let (k, t, fit) = cache::read(&v14).expect("version 14 reads");
+    assert_eq!((k, t, fit), (key.clone(), a.clone(), Some(base)));
+    assert!(cache::read(&v14[..v14.len() - 4]).is_err(), "version 14 needs its lights");
+    assert!(cache::read(&[&v14[..], &[0; 4]].concat()).is_err(), "trailing bytes");
     for old in [8u32, 9, 11, 12] {
-        let mut v = v13.clone();
+        let mut v = v14.clone();
         v[4..8].copy_from_slice(&old.to_le_bytes());
         assert!(cache::read(&v).unwrap_err().to_string().contains("bake it again"), "version {old}");
     }
+    // Version 13 has the same bytes from an untinted fit: its trace reads,
+    // its fit runs again.
+    let mut v13 = v14.clone();
+    v13[4..8].copy_from_slice(&13u32.to_le_bytes());
+    let (k, t, fit) = cache::read(&v13).expect("version 13's trace reads");
+    assert_eq!((k, t, fit), (key, a, None));
 }
 
 /// Retail's pages are fitted in stored units (0 to 255), and the arm draws
