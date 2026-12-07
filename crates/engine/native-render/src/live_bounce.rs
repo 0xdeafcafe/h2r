@@ -297,6 +297,54 @@ pub fn live_ambient(device: &wgpu::Device, queue: &wgpu::Queue, page: &level_pac
     Some((texture, view))
 }
 
+/// A page's smooth normals (live-sun-facing.md, "The facing"): each grid
+/// texel of `page`'s gathers, its gather's shading normal as `Rgba8Snorm`
+/// (`(n, 1)`, [`level_packs::live_bounce::normal_word`]), and zero where
+/// it has none, the grid's size, one mip. Dynamic's arm binds it in the
+/// `shade` layer's place and lights the live sun's facing on it.
+pub fn live_normal(device: &wgpu::Device, queue: &wgpu::Queue, lb: &file::LiveBounce, page: &file::Page) -> Option<wgpu::TextureView> {
+    let words = normal_texels(lb, page)?;
+    let [width, height] = page.grid;
+    let texture = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("live bounce normals"),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Snorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+    gfx::churn::upload_bytes(bytes.len());
+    queue.write_texture(
+        wgpu::TexelCopyTextureInfo { texture: &texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+        &bytes,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * width), rows_per_image: Some(height) },
+        wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+    );
+    Some(texture.create_view(&wgpu::TextureViewDescriptor::default()))
+}
+
+/// [`live_normal`]'s texels, row-major over `page`'s grid: each gather's
+/// normal word, zero where none. `None` for an empty grid or a file whose
+/// gathers carry no normals.
+pub fn normal_texels(lb: &file::LiveBounce, page: &file::Page) -> Option<Vec<u32>> {
+    let [width, height] = page.grid;
+    if width == 0 || height == 0 || lb.texel_normal.is_empty() || lb.texel_normal.len() != lb.gather_count() {
+        return None;
+    }
+    let mut words = vec![0u32; (width * height) as usize];
+    for y in 0..height {
+        for x in 0..width {
+            if let Some(g) = page.gather_at(x, y) {
+                words[(y * width + x) as usize] = lb.texel_normal.get(g as usize).copied().unwrap_or(0);
+            }
+        }
+    }
+    Some(words)
+}
+
 /// One page the passes write: its texels' gathers, the bundle page's baked
 /// `ambient` (read), its live one (written) and the bundle page's size.
 pub struct PageInput<'a> {
@@ -926,6 +974,7 @@ mod tests {
             texel_sky: vec![file::sky_word([0.0, 0.0, 1.0], 1.0)],
             texel_cluster: vec![0],
             texel_fill: vec![[0.5; 3]],
+            texel_normal: vec![file::normal_word([0.0, 0.0, 1.0])],
             clusters: vec![file::ClusterLight { sky: [0.1, 0.2, 0.3], key: 1.5 }],
             water: vec![file::WaterPatch { position: [1.0, 2.0, 3.0], normal: [0.0, 0.0, 1.0], lit: true, cluster: 0 }],
             water_rows: vec![0, 1, 1, 1],
@@ -961,6 +1010,48 @@ mod tests {
         let no_water = file::LiveBounce { water: Vec::new(), water_rows: Vec::new(), water_words: Vec::new(), water_dirs: Vec::new(), ..lb.clone() };
         assert_eq!(Layout::of(&no_water).water_at, [0; 4]);
         assert_eq!(Layout::extra(&no_water).len(), info + 3, "a file with no water adds no words");
+    }
+
+    /// A page's normal texels cover its grid: each grid texel with a
+    /// gather holds that gather's normal word and the rest zero, where the
+    /// arm lights on the geometric normal; a file without normals has none.
+    #[test]
+    fn the_normal_texels_cover_the_grid_with_each_gathers_normal() {
+        let up = file::normal_word([0.0, 0.0, 1.0]);
+        let lb = file::LiveBounce {
+            state_hash: content_hash::Sha256([0; 32]),
+            to_sun: [0.0, 0.0, 1.0],
+            k: [1.0; 3],
+            surfels: Vec::new(),
+            offsets: vec![0],
+            links: Vec::new(),
+            gathers: vec![0, 0],
+            gather_words: Vec::new(),
+            pages: Vec::new(),
+            lamps: Vec::new(),
+            lamp_rows: vec![0],
+            lamp_words: Vec::new(),
+            tap_rows: vec![0, 0],
+            tap_words: Vec::new(),
+            texel_sky: vec![0],
+            texel_cluster: vec![file::NO_CLUSTER],
+            texel_fill: vec![[0.0; 3]],
+            texel_normal: vec![up],
+            clusters: Vec::new(),
+            water: Vec::new(),
+            water_rows: Vec::new(),
+            water_words: Vec::new(),
+            water_dirs: Vec::new(),
+            tint: [1.0; 3],
+            meter_ref: 0.0,
+        };
+        let page = file::Page { page: 0, grid: [3, 2], crop: [1, 1, 2, 1], texels: vec![0, file::NO_GATHER] };
+        let words = normal_texels(&lb, &page).unwrap();
+        assert_eq!(words.len(), 6);
+        assert_eq!(words[4], up, "grid texel (1, 1) holds gather 0's normal");
+        assert_eq!(words.iter().filter(|&&w| w != 0).count(), 1);
+        let none = file::LiveBounce { texel_normal: Vec::new(), ..lb };
+        assert_eq!(normal_texels(&none, &page), None, "no normals: the arm keeps the geometric one");
     }
 
     #[test]

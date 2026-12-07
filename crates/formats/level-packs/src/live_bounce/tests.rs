@@ -32,6 +32,7 @@ fn pair() -> LiveBounce {
         texel_sky: vec![0; 2],
         texel_cluster: vec![0; 2],
         texel_fill: vec![[0.0; 3]; 2],
+        texel_normal: vec![normal_word([1.0, 0.0, 0.0]), normal_word([-1.0, 0.0, 0.0])],
         clusters: vec![ClusterLight { sky: [0.2, 0.3, 0.5], key: 1.0 }],
         water: Vec::new(),
         water_rows: Vec::new(),
@@ -87,6 +88,26 @@ fn a_bundle_texel_finds_its_grid_texel() {
     none.texels[0] = NO_GATHER;
     assert_eq!(none.gather_at(1, 0), None, "a texel with no gather");
     assert_eq!(pair().gather(1).iter().map(|&w| surfel_of(w)).collect::<Vec<_>>(), vec![0]);
+}
+
+/// A page the grid's size reads each texel's own gather; a page twice the
+/// grid's blends the four gathers about the texel's centre, so the live
+/// light ramps across a level-1 grid instead of stepping every two texels;
+/// a tap with no gather drops out and the rest carry the whole.
+#[test]
+fn a_bundle_texel_blends_the_grid_texels_about_it() {
+    let p = Page { page: 0, grid: [2, 1], crop: [0, 0, 2, 1], texels: vec![0, 1] };
+    assert_eq!(p.grid_taps(1, 0, [2, 1]), Some(vec![(1, 1.0)]), "the grid's own size: its own texel");
+    // Page texel 1 of 4 sits at grid x 0.25 between the centres 0 and 1.
+    let taps = p.grid_taps(1, 0, [4, 1]).unwrap();
+    assert_eq!(taps.len(), 2);
+    assert!((taps[0].1 - 0.75).abs() < 1e-6 && taps[0].0 == 0 && (taps[1].1 - 0.25).abs() < 1e-6 && taps[1].0 == 1, "{taps:?}");
+    // Page texel 0 sits at grid x -0.25: the only tap on the grid is gather 0.
+    assert_eq!(p.grid_taps(0, 0, [4, 1]), Some(vec![(0, 1.0)]));
+    let holed = Page { page: 0, grid: [2, 1], crop: [0, 0, 2, 1], texels: vec![0, NO_GATHER] };
+    assert_eq!(holed.grid_taps(1, 0, [4, 1]), Some(vec![(0, 1.0)]), "the tap with no gather drops out");
+    let none = Page { page: 0, grid: [2, 1], crop: [0, 0, 2, 1], texels: vec![NO_GATHER; 2] };
+    assert_eq!(none.grid_taps(1, 0, [4, 1]), None);
 }
 
 #[test]
@@ -209,9 +230,28 @@ fn the_bright_fields_round_trip_and_a_bad_lamp_or_cluster_is_refused() {
     let mut cluster = lb.clone();
     cluster.texel_cluster[1] = 4;
     assert!(LiveBounce::from_bytes(&cluster.to_bytes()).is_err(), "a cluster outside the file");
-    let mut fill = lb;
+    let mut fill = lb.clone();
     fill.texel_fill.pop();
     assert!(LiveBounce::from_bytes(&fill.to_bytes()).is_err(), "a fill a gather");
+    let mut normal = lb;
+    normal.texel_normal.pop();
+    assert!(LiveBounce::from_bytes(&normal.to_bytes()).is_err(), "a normal a gather");
+}
+
+/// A normal word reads back as its unit vector, a texel of it as
+/// `Rgba8Snorm` reads `(n, 1)`, and the zero vector is the zero word: a
+/// texel with no normal, which the arm lights on the geometric one.
+#[test]
+fn normal_words_carry_a_unit_vector_and_none_is_zero() {
+    let n = normal_of(normal_word([0.0, 0.6, 0.8])).unwrap();
+    assert!(n[0].abs() < 1e-6 && (n[1] - 0.6).abs() < 1.0 / 127.0 && (n[2] - 0.8).abs() < 1.0 / 127.0, "{n:?}");
+    let long = normal_of(normal_word([0.0, 0.0, 5.0])).unwrap();
+    assert!((long[2] - 1.0).abs() < 1e-6, "stored unit: {long:?}");
+    let w = normal_word([1.0, 0.0, 0.0]);
+    assert_eq!((w >> 24) as u8 as i8, 127, "the snorm alpha reads 1");
+    assert_eq!(normal_word([0.0; 3]), 0);
+    assert_eq!(normal_word([f32::NAN, 0.0, 0.0]), 0);
+    assert_eq!(normal_of(0), None);
 }
 
 #[test]

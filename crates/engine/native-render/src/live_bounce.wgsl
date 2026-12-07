@@ -9,8 +9,8 @@
 //   cs_keep         every surfel: R_ref = R (the reference's end)
 //   cs_meter        each 256 surfels: the sum of their R.w
 //   cs_meter_final  one group: the mean, and auto = exp(meter_ref - mean)
-//   cs_receive      one page: each bundle texel of its crop, as rgb9e5:
-//                   mode 0 the bundle's ambient + (E - E_ref) over its
+//   cs_receive      one page: each bundle texel of its crop, as rgb9e5,
+//                   blending the four grid texels about it; mode 0 the bundle's ambient + (E - E_ref) over its
 //                   gather, 1 the live bounce E alone, 2 the bundle's
 //                   ambient, 3 (live) max(floor, key * auto * (E_sky + E +
 //                   E_lamps + F + E_water)) or one term alone (gi.view)
@@ -344,44 +344,85 @@ fn live_texel(g: u32, bounce: vec3f, water: vec3f) -> vec3f {
     return max(least, (sky + bounce + lamps + fill + water) * x);
 }
 
+// Grid texel (x, y)'s gather, or NO_GATHER outside the page's crop.
+fn gather_at(x: i32, y: i32) -> u32 {
+    let c = vec4i(page.crop);
+    if x < c.x || y < c.y || x >= c.x + c.z || y >= c.y + c.w {
+        return NO_GATHER;
+    }
+    return gathers[page.at.x + u32(y - c.y) * page.crop.z + u32(x - c.x)];
+}
+
+// What a bundle texel over gather `g` draws in the page's mode, `base` the
+// bundle's ambient there.
+fn texel_light(g: u32, base: vec3f) -> vec3f {
+    let n = params.counts.x;
+    let a = gathers[g];
+    let b = gathers[g + 1u];
+    var live = vec3f(0.0);
+    var reference = vec3f(0.0);
+    for (var k = a; k < b; k++) {
+        let word = gathers[page.at.w + k];
+        let w = f32(word >> 20u) / 4095.0;
+        let s = word & SURFEL_MASK;
+        live += radiance[s].rgb * w;
+        reference += indirect[n + s].rgb * w;
+    }
+    let water = water_in(n + g);
+    if params.counts.w == 0u {
+        return max(base + live - reference + water, vec3f(0.0));
+    }
+    if params.counts.w == 1u {
+        return live;
+    }
+    if params.counts.w == MODE_LIVE {
+        return live_texel(g, live, water);
+    }
+    return base;
+}
+
+// Each bundle texel of the page's crop blends the gathers of the four grid
+// texels about its centre (level_packs::live_bounce::Page::grid_taps): on a
+// grid the page's size that is its own grid texel alone, on a level-1 grid
+// a smooth ramp rather than 2 by 2 steps. Taps with no gather drop out.
 @compute @workgroup_size(8, 8)
 fn cs_receive(@builtin(global_invocation_id) id: vec3u) {
     if id.x >= page.bundle.z || id.y >= page.bundle.w {
         return;
     }
-    let n = params.counts.x;
     let bx = page.bundle.x + id.x;
     let by = page.bundle.y + id.y;
     let base = textureLoad(baked, vec2u(bx, by), 0).rgb;
-    let gx = bx * page.size.z / max(page.size.x, 1u);
-    let gy = by * page.size.w / max(page.size.y, 1u);
-    let c = page.crop;
-    var live = vec3f(0.0);
-    var reference = vec3f(0.0);
-    var water = vec3f(0.0);
-    var g = NO_GATHER;
-    if gx >= c.x && gy >= c.y && gx < c.x + c.z && gy < c.y + c.w {
-        g = gathers[page.at.x + (gy - c.y) * c.z + (gx - c.x)];
-        if g != NO_GATHER {
-            let a = gathers[g];
-            let b = gathers[g + 1u];
-            for (var k = a; k < b; k++) {
-                let word = gathers[page.at.w + k];
-                let w = f32(word >> 20u) / 4095.0;
-                let s = word & SURFEL_MASK;
-                live += radiance[s].rgb * w;
-                reference += indirect[n + s].rgb * w;
+    let f = (vec2f(f32(bx), f32(by)) + 0.5) * vec2f(page.size.zw) / vec2f(max(page.size.xy, vec2u(1u))) - 0.5;
+    let f0 = floor(f);
+    let t = f - f0;
+    let x0 = i32(f0.x);
+    let y0 = i32(f0.y);
+    var sum = vec3f(0.0);
+    var weight = 0.0;
+    for (var dy = 0; dy <= 1; dy++) {
+        for (var dx = 0; dx <= 1; dx++) {
+            let w = select(1.0 - t.x, t.x, dx == 1) * select(1.0 - t.y, t.y, dy == 1);
+            if w <= 0.0 {
+                continue;
             }
-            water = water_in(n + g);
+            let g = gather_at(x0 + dx, y0 + dy);
+            if g == NO_GATHER {
+                continue;
+            }
+            sum += w * texel_light(g, base);
+            weight += w;
         }
     }
     var drawn = base;
-    if params.counts.w == 0u {
-        drawn = max(base + live - reference + water, vec3f(0.0));
+    if weight > 0.0 {
+        drawn = sum / weight;
     } else if params.counts.w == 1u {
-        drawn = live;
+        drawn = vec3f(0.0);
     } else if params.counts.w == MODE_LIVE {
-        drawn = live_texel(g, live, water);
+        drawn = live_texel(NO_GATHER, vec3f(0.0), vec3f(0.0));
+    } else if params.counts.w == 0u {
+        drawn = max(base, vec3f(0.0));
     }
     words[page.at.y + id.y * page.at.z + id.x] = rgb9e5(drawn);
 }

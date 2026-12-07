@@ -1,7 +1,7 @@
 # Dynamic, fully live: sky light, bounces, haze and shafts
 
 Status: Slice 1, Bright Dynamic, built ("Slice 1: Bright Dynamic"), with tests written but not yet run and no cost measured. Slices 2 (Atmosphere) and 3 (Volumetrics) are Design.
-Code: `crates/formats/level-packs/src/live_bounce.rs` (the `.h2lb` version 4, `Knobs`, `Schedule`, the CPU reference: `lighting`, `terms`, `live_texel`, `converge`, `meter`), `crates/tools/light-bake/src/live.rs` (`make`: sky visibility, lamp taps, footprints, glow, fill, keys), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes, the dials, `mode`), `gpu.rs` (`sun_frame`, `bounce_frame`), `sun_world.rs` (`SunBlock::exposed`), `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_expose`), `crates/extensions/game-core/src/hot_glue.rs` (the params), `crates/apps/studio/src/play/look.rs` (the lens's controls). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft's sky visibility, lamp taps and keys; the shaded wall sky-blue, not black); the layout, params and dial tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs`; `studio/src/play/look.rs`. Slices 2 and 3 add `atmosphere.rs`, `volumes.rs` and a `sky-light` content item beside `sky-clouds`.
+Code: `crates/formats/level-packs/src/live_bounce.rs` (the `.h2lb` version 5, `Knobs`, `Schedule`, the CPU reference: `lighting`, `terms`, `live_texel`, `converge`, `meter`), `crates/tools/light-bake/src/live.rs` (`make`: sky visibility, lamp taps, footprints, glow, fill, keys), `crates/apps/cmd-live/src/lighting/gi/lightmaps.rs` (`write_live_bounce`), `crates/engine/native-render/src/live_bounce.rs` and `live_bounce.wgsl` (the passes, the dials, `mode`), `gpu.rs` (`sun_frame`, `bounce_frame`), `sun_world.rs` (`SunBlock::exposed`), `crates/formats/shaders/src/psh/wgsl.rs` (`xps_lm_expose`), `crates/extensions/game-core/src/hot_glue.rs` (the params), `crates/apps/studio/src/play/look.rs` (the lens's controls). Tests: `level-packs/src/live_bounce/tests.rs`; `light-bake/src/tests/live_bounce.rs` (a shaft's sky visibility, lamp taps and keys; the shaded wall sky-blue, not black); the layout, params and dial tests in `native-render/src/live_bounce.rs`; `game-core/src/hot_glue/tests.rs`; `studio/src/play/look.rs`. Slices 2 and 3 add `atmosphere.rs`, `volumes.rs` and a `sky-light` content item beside `sky-clouds`.
 Switch: none of its own. It is what Lighting Dynamic draws ([graphics-options.md](../post/graphics-options.md), "Lighting"); the `render.param` dials are in "Dials", `gi.live` 0 the A/B.
 
 Lighting Dynamic with no baked ambient: every texel's light is solved
@@ -149,7 +149,7 @@ page units ([gpu-lightmaps.md](gpu-lightmaps.md), "Units").
 
 | Emitter | On pixels, direct | Into the solve | Live inputs |
 |---|---|---|---|
-| Sun | the arm: `k' * n.l * S * cloud` (cascades, as today) | the solve's sun map, times the cloud map at the surfel | direction, `sun.scale`, `k'` |
+| Sun | the arm: `k' * n.l * S * cloud`, `n` the texel's smooth shading normal and `S` the cascades' tent-filtered lookup per pixel ([live-sun-facing.md](live-sun-facing.md)) | the solve's sun map, times the cloud map at the surfel | direction, `sun.scale`, `k'` |
 | Sky | `E_sky` in the page | `D_sky` | the sky SH, cloud cover |
 | Placed lights, "lightmaps only" ones too (lightmap mode 2: Coagulation's `mp_sphere_blue`, [note](../notes/2026-12-07-coagulation-interiors-dark.md)) | **lamp taps** in the page: per texel up to 8 of (light, share), the share the bake's exact direct term at unit strength with its traced visibility (`light_bake::placed`) | the traced footprint ([live-gi.md](live-gi.md), "Light sources") | colour, intensity, on or off, the definition's function (flicker) |
 | The same lights' highlights | Vibey's chosen lights for the 16 nearest the eye, diffuse off so nothing counts twice ([vibey-lighting-lights.md](vibey-lighting-lights.md)) | | |
@@ -252,7 +252,7 @@ units, and the HUD, effects and sky keep retail's values.
 
 ## Interfaces
 
-**The file.** `.h2lb` version 4 (`level_packs::live_bounce::VERSION`; 4 adds the water patches and each surfel's and texel's water taps, [live-bounce.md](live-bounce.md), "Water"),
+**The file.** `.h2lb` version 5 (`level_packs::live_bounce::VERSION`; 4 adds the water patches and each surfel's and texel's water taps, [live-bounce.md](live-bounce.md), "Water"; 5 each gather's smooth shading normal, [live-sun-facing.md](live-sun-facing.md), "The smooth normal"),
 still keyed by the bundle's state hash; `BAKE_VERSION` 17
 (`lightmap_recipe.rs`). Water leaves the transport's trace
 (`cache::TRACE_SINCE` 13), so a bake traces every BSP once more; after that a re-bake is a fit and a fold, about a
@@ -267,6 +267,7 @@ from the fit's `Baseline`.
 | Lamp strengths | placed light | 12 | each definition's fitted scale (`Baseline::lights`) |
 | Lamp footprints | surfel | 4 a light | the transport's `footprints` |
 | Fill `F` | gather | 12 | `Baseline::fill`, as irradiance |
+| Smooth normal (version 5; `normal_word`) | gather | 4 | the receiver's shading normal |
 | Glow `M_glow` | surfel | 12 | each surfel's emission times its group's fitted scale (`Baseline::glows`) |
 | Cluster | gather, surfel | 4 | the receiver's or surfel's |
 | Flat sky `C` and key | cluster | 16 | the fitted sky senders (`flat_skies`); the CPU solve against the fit's light (`live::key`) |
@@ -359,7 +360,7 @@ of version 2's `.h2lb` and pages:
 | Four depth cubes (slice 3) | 1.6 MB |
 | Radiance readback | 0.6 MB |
 
-- A BSP with no `.h2lb` version 4 (none, or an older one, refused) draws
+- A BSP with no `.h2lb` version 5 (none, or an older one, refused) draws
   the bake's ambient under Dynamic too, named once in the log.
 - Moving geometry neither blocks nor reflects the bounce, as in live-gi.md.
 - Under Retail nothing here runs. Under Evolved the solve runs in the

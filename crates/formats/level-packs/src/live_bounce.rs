@@ -30,8 +30,9 @@ pub const MAGIC: [u8; 4] = *b"H2LB";
 /// The layout this code writes and reads. Version 3: Bright Dynamic's sky
 /// visibility, lamp taps and footprints, glow, fill and cluster keys;
 /// version 4: the water patches and each surfel's and gather's water taps;
-/// version 2's gathers alone are refused.
-pub const VERSION: u32 = 4;
+/// version 5: each gather's smooth shading normal ([`normal_word`]), which
+/// the arm lights the live sun's facing on; older versions are refused.
+pub const VERSION: u32 = 5;
 /// The file's extension, beside the bundle's (`lightmap_bundle::EXTENSION`).
 pub const EXTENSION: &str = "h2lb";
 /// [`Page::texels`]' word for a texel with no gather.
@@ -154,6 +155,39 @@ impl Page {
         let g = |v: u32, n: u32, gn: u32| ((u64::from(v) * u64::from(gn)) / u64::from(n.max(1))) as u32;
         (g(x, size[0], self.grid[0]), g(y, size[1], self.grid[1]))
     }
+
+    /// The grid texels a texel `(x, y)` of a `size` page of the bundle
+    /// reads its light from, with their bilinear weights: the texel's
+    /// centre on the grid between the four grid centres about it, so a
+    /// grid coarser than the page (level 1) draws a smooth ramp, not
+    /// 2 by 2 steps. Taps with no gather ([`Self::gather_at`]) drop out and
+    /// the rest are scaled to sum to 1; `None` where none has one. On a grid
+    /// the page's size every texel reads its own grid texel alone.
+    /// `live_bounce.wgsl`'s `cs_receive` does the same.
+    pub fn grid_taps(&self, x: u32, y: u32, size: [u32; 2]) -> Option<Vec<(u32, f32)>> {
+        let at = |v: u32, n: u32, gn: u32| (v as f32 + 0.5) * gn as f32 / n.max(1) as f32 - 0.5;
+        let (fx, fy) = (at(x, size[0], self.grid[0]), at(y, size[1], self.grid[1]));
+        let (x0, y0) = (fx.floor(), fy.floor());
+        let (tx, ty) = (fx - x0, fy - y0);
+        let mut taps = Vec::with_capacity(4);
+        for (dy, wy) in [(0, 1.0 - ty), (1, ty)] {
+            for (dx, wx) in [(0, 1.0 - tx), (1, tx)] {
+                let w = wx * wy;
+                let (gx, gy) = (x0 as i64 + dx, y0 as i64 + dy);
+                if w <= 0.0 || gx < 0 || gy < 0 {
+                    continue;
+                }
+                if let Some(g) = self.gather_at(gx as u32, gy as u32) {
+                    taps.push((g, w));
+                }
+            }
+        }
+        let sum: f32 = taps.iter().map(|t| t.1).sum();
+        if sum <= 0.0 {
+            return None;
+        }
+        Some(taps.into_iter().map(|(g, w)| (g, w / sum)).collect())
+    }
 }
 
 /// A cluster's live light: the flat sky it sees and its key.
@@ -209,6 +243,12 @@ pub struct LiveBounce {
     pub texel_sky: Vec<u32>,
     pub texel_cluster: Vec<u32>,
     pub texel_fill: Vec<[f32; 3]>,
+    /// Per gather: its receiver's smooth shading normal in the world frame
+    /// ([`normal_word`]), the normal the bake's tangent frame is about.
+    /// Under Dynamic the arm lights the live sun's facing on it, so a
+    /// faceted surface takes the sun as one smooth surface
+    /// (live-sun-facing.md, "The facing").
+    pub texel_normal: Vec<u32>,
     pub clusters: Vec<ClusterLight>,
     /// The water patches ([`WaterPatch`]).
     pub water: Vec<WaterPatch>,
@@ -294,6 +334,29 @@ pub fn openness(word: u32) -> f32 {
 /// A sky word's bent direction.
 pub fn bent(word: u32) -> [f32; 3] {
     [0, 8, 16].map(|s| crate::lightmap_bundle::snorm8_unpack(((word >> s) & 0xff) as u8 as i8))
+}
+
+/// A normal word: the unit vector `n` (world frame) as three snorm8 in the
+/// low bytes and 127 in the top one, so an `Rgba8Snorm` texel of it reads
+/// `(n, 1)` and a texel with none `(0, 0, 0, 0)`. A zero `n` is the zero
+/// word.
+pub fn normal_word(n: [f32; 3]) -> u32 {
+    let l = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if l.is_nan() || l <= 1e-12 {
+        return 0;
+    }
+    let b = n.map(|v| u32::from(crate::lightmap_bundle::snorm8_pack(v / l) as u8));
+    b[0] | b[1] << 8 | b[2] << 16 | 127 << 24
+}
+
+/// A normal word's vector, unit; `None` for the zero word.
+pub fn normal_of(word: u32) -> Option<[f32; 3]> {
+    if word >> 24 == 0 {
+        return None;
+    }
+    let v = [0, 8, 16].map(|s| crate::lightmap_bundle::snorm8_unpack(((word >> s) & 0xff) as u8 as i8));
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    (l > 1e-6).then(|| v.map(|c| c / l))
 }
 
 /// Luminance of linear RGB (Rec. 709).
@@ -388,6 +451,7 @@ impl LiveBounce {
         words(&mut w, &self.texel_sky);
         words(&mut w, &self.texel_cluster);
         colours(&mut w, &self.texel_fill);
+        words(&mut w, &self.texel_normal);
         u32s(&mut w, self.clusters.len() as u32);
         for c in &self.clusters {
             c.sky.iter().for_each(|&v| f32s(&mut w, v));
@@ -449,6 +513,7 @@ impl LiveBounce {
         let texel_sky = r.many(Reader::u32)?;
         let texel_cluster = r.many(Reader::u32)?;
         let texel_fill = r.many(Reader::v3)?;
+        let texel_normal = r.many(Reader::u32)?;
         let clusters = r.many(|r| Ok(ClusterLight { sky: r.v3()?, key: r.f32()? }))?;
         let water = r.many(|r| Ok(WaterPatch { position: r.v3()?, normal: r.v3()?, lit: r.take(1)?[0] != 0, cluster: r.u32()? }))?;
         let water_rows = r.many(Reader::u32)?;
@@ -477,6 +542,7 @@ impl LiveBounce {
             texel_sky,
             texel_cluster,
             texel_fill,
+            texel_normal,
             clusters,
             water,
             water_rows,
@@ -530,8 +596,8 @@ impl LiveBounce {
         if self.lamp_words.iter().chain(&self.tap_words).any(|&w| lamp_of(w) >= self.lamps.len()) {
             return Err(LiveBounceError::Malformed("a lamp word names a light outside the file"));
         }
-        if self.texel_sky.len() != count || self.texel_cluster.len() != count || self.texel_fill.len() != count {
-            return Err(LiveBounceError::Malformed("the texels' sky, cluster or fill disagree with the gathers"));
+        if self.texel_sky.len() != count || self.texel_cluster.len() != count || self.texel_fill.len() != count || self.texel_normal.len() != count {
+            return Err(LiveBounceError::Malformed("the texels' sky, cluster, fill or normal disagree with the gathers"));
         }
         if self.water.len() > MAX_WATER {
             return Err(LiveBounceError::Malformed("more water patches than a word names"));
