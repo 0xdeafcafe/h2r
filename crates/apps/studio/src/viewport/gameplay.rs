@@ -70,6 +70,37 @@ impl Sources {
     }
 }
 
+/// Keep the current viewing angle and lens when framing a count. In an
+/// orthographic view the span controls magnification and the clip slab must
+/// include the nearest and furthest members.
+pub(super) fn frame_cluster(camera: &geometry::Camera, bounds: &geometry::Bounds, aspect: f32) -> geometry::Camera {
+    use geometry::{dot, sub};
+    let mut to = geometry::Camera { target: bounds.center(), exact: None, ..*camera };
+    let [forward, right, up] = to.basis();
+    let tan = (0.5 * to.fov_y).tan();
+    let mut span = 1.0_f32;
+    let mut distance = 1.0_f32;
+    let mut depth = 0.0_f32;
+    for corner in 0..8 {
+        let p = std::array::from_fn(|i| if corner & (1 << i) == 0 { bounds.min[i] } else { bounds.max[i] });
+        let delta = sub(p, to.target);
+        let z = dot(delta, forward);
+        let half_width = dot(delta, right).abs().max(dot(delta, up).abs() * aspect);
+        span = span.max(2.5 * half_width);
+        distance = distance.max(half_width / (0.8 * aspect * tan) - z);
+        depth = depth.max(z.abs());
+    }
+    if let Some(ortho) = &mut to.ortho {
+        to.distance = depth + 1.0;
+        ortho.span = span;
+        ortho.near = 0.01;
+        ortho.far = to.distance + depth + 1.0;
+    } else {
+        to.distance = distance.max(depth * 1.02 + 0.1);
+    }
+    to
+}
+
 /// World picking keeps model intersections and restricts glyph hits to the
 /// annotation geometry that the current projection actually draws.
 pub(super) fn pick(
@@ -170,6 +201,25 @@ mod tests {
 
     fn block(colours: &[[f32; 3]]) -> Vec<u8> {
         colours.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn framing_a_cluster_keeps_its_members_in_both_projections() {
+        let bounds = geometry::Bounds { min: [-8.0, -4.0, -12.0], max: [5.0, 7.0, 14.0] };
+        let aspect = 0.65;
+        for ortho in [None, Some(geometry::Ortho { span: 120.0, near: 0.01, far: 240.0 })] {
+            let from = geometry::Camera { pitch: 1.57, fov_y: 1.1, ortho, ..Default::default() };
+            let to = frame_cluster(&from, &bounds, aspect);
+            assert_eq!(to.target, bounds.center());
+            assert_eq!(to.fov_y, from.fov_y);
+            assert_eq!(to.ortho.is_some(), ortho.is_some());
+            if let Some(o) = to.ortho { assert!(o.span < 60.0); }
+            for corner in 0..8 {
+                let [x, y, z] = std::array::from_fn(|i| if corner & (1 << i) == 0 { bounds.min[i] } else { bounds.max[i] });
+                let [x, y, z, w] = geometry::transform(&to.view_proj(aspect), [x, y, z, 1.0]);
+                assert!(x.abs() <= 0.81 * w && y.abs() <= 0.81 * w && (0.0..=w).contains(&z));
+            }
+        }
     }
 
     /// GO2: the map's team colours replace the stand-ins team by team; a

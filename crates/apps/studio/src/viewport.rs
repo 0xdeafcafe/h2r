@@ -687,8 +687,8 @@ impl ViewportView {
         app.pairing.camera.cursor = hovered.then_some((ray, app.session.world_rev()));
         // What the pointer is over, found again only when it moves: its
         // annotation draws in its hover state from the next frame.
-        let pointer_at = (hovered && !self.flying && !using_gizmo).then_some(m);
         let pixel = std::array::from_fn(|i| uv[i] * px[i].clamp(1, 8192) as f32);
+        let pointer_at = (hovered && !self.flying && !using_gizmo).then_some(pixel);
         let projected = self.placements.projected.as_ref();
         let cluster = projected.and_then(|p| p.clusters.iter().find(|c| c.hit(pixel)))
             .map(|c| c.bounds);
@@ -806,7 +806,7 @@ impl ViewportView {
             && !editing_mesh && objects
         {
             if let Some(bounds) = cluster {
-                let to = geometry::Camera::fit_view(&bounds, aspect, drawn_by.yaw, drawn_by.pitch, [0.8; 2]);
+                let to = gameplay::frame_cluster(&drawn_by, &bounds, aspect);
                 self.camera.go_to(app.session.camera_mut(), to);
                 crate::perf::keep_drawing("frame marker cluster");
                 return;
