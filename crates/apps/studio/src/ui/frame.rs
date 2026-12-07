@@ -155,14 +155,9 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
         let total = main.size[0] - PANE_GAP;
         let (width, _) = bench_share::widths(total, bench_share::split(app).percent());
         if level_panel::visible(app) {
-            // Keep the map next to its editor even on the narrow split.
-            let min_here = bench_share::HERE_MIN.min(total * 0.5);
-            let width = width.max(min_here);
-            if app.bench_share.get(bench_share::class(app)).is_none() {
-                width.min((total - level_panel::DEFAULT_WIDTH).max(min_here))
-            } else {
-                width
-            }
+            // The viewport is the editor: the tool panel is a narrow
+            // column of its own width, or its rail alone.
+            total - level_panel::width(app, total)
         } else {
             width
         }
@@ -176,7 +171,8 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
             let (left, right) = main.split_x(left_width);
             let divider = Rect::new(left.pos[0] + left.size[0] + PANE_GAP * 0.5 - DIVIDER_W * 0.5, main.pos[1], DIVIDER_W, main.size[1]);
             let (here, bench) = if panels.browser_on_right { (right, left) } else { (left, right) };
-            (Some(here), (!repository(app)).then_some(divider), Some(bench))
+            let folded = level_panel::visible(app) && app.frame.widths.map_panel_collapsed;
+            (Some(here), (!repository(app) && !folded).then_some(divider), Some(bench))
         }
     };
     Regions { here, divider, bench, main, drawer_row, drawer }
@@ -339,6 +335,71 @@ fn bench_of(app: &App) -> Bench {
     }
 }
 
+/// The tag's primary lens draws an editor of its own in `link_body`
+/// (pixels, a wave, a pose, a stage, a model, text, a structure summary);
+/// for every other type it is the field form.
+fn own_primary(a: &Address) -> bool {
+    let t = NodeType::of(a);
+    let Address::Tag { key, .. } = a else { return true };
+    t == NodeType::TEXT
+        || t == NodeType::SOUND
+        || t == NodeType::BITMAP
+        || t == NodeType::ANIMATION
+        || t == NodeType::HUD
+        || t == NodeType::SCREEN
+        || matches!(&key.group.0, b"sbsp" | b"hlmt" | b"mode")
+}
+
+/// Back or Forward through what the Bench showed: along the chain's hops
+/// first (a reference followed, a Links row), else through the tags and
+/// documents visited in the open map (`App::navigate`).
+pub(super) fn can_step(app: &App, forward: bool) -> bool {
+    let chain = &app.frame.chain;
+    let hop = if forward { chain.can_forward() } else { chain.cursor.is_some_and(|c| c > 0) };
+    hop || (!repository(app) && app.session.is_open() && app.browsing().is_none() && app.can_navigate(forward))
+}
+
+pub(super) fn step(app: &mut App, forward: bool) {
+    let chain = &mut app.frame.chain;
+    let hop = if forward { chain.can_forward() } else { chain.cursor.is_some_and(|c| c > 0) };
+    if hop {
+        let _ = if forward { chain.forward() } else { chain.back(None) };
+    } else if can_step(app, forward) {
+        use crate::app::NavAction;
+        app.dispatch(Action::Navigate(if forward { NavAction::Forward } else { NavAction::Back }));
+    }
+}
+
+/// A vertical splitter `DIVIDER_W` wide centred on `x`: the pointer's x
+/// while it is dragged. Nothing is drawn at rest; hovered, a rule.
+fn splitter(ui: &Ui, id: &str, x: f32, y: f32, h: f32) -> Option<f32> {
+    let r = Rect::new(x - DIVIDER_W * 0.5, y, DIVIDER_W, h);
+    let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+    let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
+    let _bg = ui.push_style_color(StyleColor::WindowBg, [0.0; 4]);
+    pinned(ui.window(id), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
+        .build(|| {
+            ui.invisible_button("##grip", r.size);
+            let active = ui.is_item_active();
+            if active || ui.is_item_hovered() {
+                ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeEW));
+                ui.get_window_draw_list()
+                    .add_line([x, y], [x, y + h], theme::DIM)
+                    .thickness(2.0)
+                    .build();
+                ui.set_item_tooltip("Drag to resize");
+            }
+            (active && ui.is_mouse_dragging(MouseButton::Left)).then(|| ui.io().mouse_pos()[0])
+        })
+        .flatten()
+}
+
+/// The Map tags column's width beside a tag: the user's, within the room.
+fn tags_column_w(app: &App, room: f32) -> f32 {
+    use super::sidebar_tags::COLUMN_W;
+    app.frame.widths.tags_column.unwrap_or(COLUMN_W).clamp(180.0, (room - 420.0).max(180.0))
+}
+
 /// The lenses of a link: the bench's own first, the tag's after it.
 fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
     let t = NodeType::of(a);
@@ -355,7 +416,10 @@ fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
             ("live", "Live"),
             ("patches", "Patches"),
         ],
-        Address::Tag { .. } if t == NodeType::TAG => {
+        // A type with no body of its own in `link_body` (a sky, a light,
+        // an effect, a shader) shows the field form as its primary lens:
+        // one Fields tab, not two that draw the same form.
+        Address::Tag { .. } if !own_primary(a) => {
             vec![("primary", "Fields"), ("bytes", "Bytes"), ("live", "Live"), ("patches", "Patches")]
         }
         Address::Tag { .. } => vec![
@@ -532,7 +596,8 @@ impl Studio {
     }
 
     /// ` steps the divider; Cmd+L shows the map's tags in a level and the
-    /// Tags home outside one.
+    /// Tags home outside one. Back and Forward (Cmd+[ and Cmd+], mouse
+    /// buttons 4 and 5) are `ui::shortcuts`, through [`step`].
     fn frame_keys(&mut self, ui: &Ui, app: &mut App) {
         let io = ui.io();
         if io.want_text_input() || app.pairing.input.captured() {
@@ -564,8 +629,9 @@ impl Studio {
         }
     }
 
-    /// The one divider: a click steps it, a drag stops at the nearest of
-    /// 75, 50 and 20 %.
+    /// The divider between Here and the Bench: a click steps it and a drag
+    /// stops at the nearest of 75, 50 and 20 %; beside the Map home's tool
+    /// panel a drag sets the panel's width to the point.
     fn divider(&mut self, ui: &Ui, app: &mut App, r: Rect) {
         let panels = app.frame.panels[panel_index(app)];
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
@@ -587,20 +653,31 @@ impl Studio {
             if ui.is_item_active() {
                 super::rules_slot::obstruct("splitter");
             }
+            let map_panel = level_panel::visible(app);
             if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
                 let vp = ui.main_viewport();
-                let share = (ui.io().mouse_pos()[0] - vp.work_pos()[0]) / vp.work_size()[0].max(1.0);
-                let browser_share = if panels.browser_on_right { 1.0 - share } else { share };
-                crate::app::bench_share::set_user(app, Split::nearest(browser_share));
-            } else if clicked && ui.mouse_drag_delta(MouseButton::Left) == [0.0, 0.0] {
+                let x = ui.io().mouse_pos()[0];
+                if map_panel && !panels.browser_on_right {
+                    // The Map home's tool panel has a width of its own.
+                    level_panel::dragged(app, x, vp.work_pos()[0] + vp.work_size()[0]);
+                } else {
+                    let share = (x - vp.work_pos()[0]) / vp.work_size()[0].max(1.0);
+                    let browser_share = if panels.browser_on_right { 1.0 - share } else { share };
+                    crate::app::bench_share::set_user(app, Split::nearest(browser_share));
+                }
+            } else if clicked && !map_panel && ui.mouse_drag_delta(MouseButton::Left) == [0.0, 0.0] {
                 let next = crate::app::bench_share::split(app).next();
                 crate::app::bench_share::set_user(app, next);
             }
             if !panels.locked {
-                ui.set_item_tooltip(format!(
-                    "Viewport at {}% · Click or drag to resize",
-                    crate::app::bench_share::split(app).percent()
-                ));
+                if map_panel {
+                    ui.set_item_tooltip("Drag to resize the tools; a tool's icon on the rail folds them away");
+                } else {
+                    ui.set_item_tooltip(format!(
+                        "Viewport at {}% · Click or drag to resize",
+                        crate::app::bench_share::split(app).percent()
+                    ));
+                }
             }
             // Nothing at rest: the gap under it is the rule.
             if hot {
@@ -622,12 +699,16 @@ impl Studio {
         // (docs/apps/studio/frame.md, "Map tags column").
         let r = match &bench {
             Bench::Link(link) if tags_column(app, link, r) => {
-                let (column, rest) = r.split_x(super::sidebar_tags::COLUMN_W);
+                let (column, rest) = r.split_x(tags_column_w(app, r.size[0]));
                 let window = pinned(ui.window("Map tags###bench-map-tags"), column, WindowFlags::empty());
                 window.build(|| {
                     let _compact = theme::density(ui, theme::Density::Compact);
                     self.map_tags_column(ui, app);
                 });
+                let edge = column.pos[0] + column.size[0] + PANE_GAP * 0.5;
+                if let Some(x) = splitter(ui, "##map-tags-splitter", edge, r.pos[1], r.size[1]) {
+                    app.frame.widths.tags_column = Some((x - r.pos[0]).clamp(180.0, (r.size[0] - 420.0).max(180.0)));
+                }
                 rest
             }
             _ => r,
@@ -868,10 +949,11 @@ impl Studio {
         inspector_views(ui, labels, id, on)
     }
 
-    /// The tag head, the same in every lens: row A is the name (16 pt
-    /// semibold), `<Kind> · <path>` in `FAINT` and, at the right, New from
-    /// this and Bring into; row B is the lens tabs (the bring row, when
-    /// open, sits between). What edits do is the body's first row.
+    /// The tag head, the same in every lens. Row A: Back and Forward, the
+    /// link the Back button returns to, the name (16 pt semibold) with its
+    /// type chip and, at the right, the way back to the map, New from this
+    /// and Bring into. Row B is the lens tabs. Where edits go is the body's
+    /// first row (`tags::edit_line`).
     fn tag_head_rows(&mut self, ui: &Ui, app: &mut App, l: &frame::Link) {
         let Address::Tag { key, .. } = &l.address else { return };
         let here = app.loaded_map().map(str::to_owned);
@@ -882,43 +964,91 @@ impl Studio {
         let pad = 8.0;
         // Row A.
         let (x0, y0) = (ui.cursor_pos()[0], ui.cursor_pos()[1]);
+        let centred = ((HEAD_ROW - ui.frame_height()) * 0.5).round();
+        let text_y = y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round();
+        // Back and Forward through the tags visited.
+        let square = ((HEAD_ROW - theme::control_h()) * 0.5).round();
+        ui.set_cursor_pos([x0, y0 + square]);
+        for (id, tip, forward, dir) in [
+            ("bench-back", "Back to the tag before (Cmd+[, mouse button 4)", false, theme::Chevron::Left),
+            ("bench-forward", "Forward (Cmd+], mouse button 5)", true, theme::Chevron::Right),
+        ] {
+            let off = ui.begin_disabled_with_cond(!can_step(app, forward));
+            if theme::chevron_button(ui, id, tip, dir) {
+                step(app, forward);
+            }
+            off.end();
+            ui.same_line_with_spacing(0.0, 2.0);
+        }
+        let mut x = ui.cursor_pos()[0] + 4.0;
+        // The way back to the map, left of the two asks.
+        let back = match (app.browsing().map(str::to_owned), &here) {
+            (Some(map), _) => Some((format!("Open {map}"), format!("Open {map} in the World, to see and edit it"), Some(map))),
+            (None, Some(map)) if app.session.is_open() => {
+                Some((format!("Back to {map}"), format!("Back to {map}'s World and its tools"), None))
+            }
+            _ => None,
+        };
+        let back_w = back.as_ref().map_or(0.0, |(label, ..)| controls::button_width(ui, label) + pad);
+        let right = asks + back_w;
+        // The link behind this one names where Back goes.
+        let behind = app.frame.chain.cursor.filter(|c| *c > 0).and_then(|c| app.frame.chain.links.get(c - 1)).cloned();
+        if let Some(link) = &behind {
+            let full = crate::app::crumbs::own_name(link, here.as_deref())
+                .map_or_else(|| frame::display_name(&link.address, here.as_deref()), str::to_owned);
+            let room = ((width - right - (x - x0)) * 0.3).max(0.0);
+            let shown = controls::fit_text(ui, &full, room);
+            if room > 40.0 {
+                ui.set_cursor_pos([x, y0 + centred]);
+                if controls::breadcrumb(ui, &shown, "bench-crumb-behind", false) {
+                    step(app, false);
+                }
+                ui.set_item_tooltip(format!("Back to {full}"));
+                controls::crumb_separator(ui);
+                ui.same_line_with_spacing(0.0, 4.0);
+                x = ui.cursor_pos()[0];
+            }
+        }
         let glyph = theme::type_glyph::tag(key.group);
         let glyph_w = ui.calc_text_size(glyph.0)[0] + 4.0;
         let group = tags::defs::fourcc_text(key.group);
         let kind = crate::app::kinds::group_word(key.group).unwrap_or(&group).to_owned();
         let type_w = theme::caption_width(ui, &kind) + 2.0 * theme::BADGE_PAD;
-        // The name gives way to the two chips, down to 120 points.
-        let chips = type_w + super::tags::SCOPE_CHIP_W + pad + 6.0;
-        let name_room = (width - glyph_w - asks - pad - chips).max(120.0).min((width - glyph_w - asks - pad).max(0.0));
-        ui.set_cursor_pos([x0, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
+        // The name gives way to the type chip, down to 120 points.
+        let lead = x - x0;
+        let name_room = (width - lead - glyph_w - right - 2.0 * pad - type_w)
+            .max(120.0)
+            .min((width - lead - glyph_w - right - pad).max(0.0));
+        ui.set_cursor_pos([x, text_y]);
         theme::type_glyph::lead(ui, glyph);
         {
             let _title = ui.push_font(self.fonts.title);
-            ui.set_cursor_pos([x0 + glyph_w, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
+            ui.set_cursor_pos([x + glyph_w, y0 + ((HEAD_ROW - ui.text_line_height()) * 0.5).round()]);
             let shown = controls::fit_text(ui, &name, name_room);
             ui.text_colored(theme::TEXT, &shown);
         }
         // The whole path is the name's tooltip; the sheet's path row has it
         // with a copy button.
         ui.set_item_tooltip(format!("{name} · {}", key.path));
-        // Then the type chip and the edit scope chip, while they fit.
-        let used = glyph_w + ui.item_rect_size()[0];
-        let mut room = width - used - asks - 2.0 * pad;
-        let chip_y = y0 + ((HEAD_ROW - 18.0) * 0.5).round();
-        if room > type_w {
+        // Then the type chip, while it fits.
+        let used = lead + glyph_w + ui.item_rect_size()[0];
+        if width - used - right - 2.0 * pad > type_w {
             ui.same_line_with_spacing(0.0, pad);
-            ui.set_cursor_pos([ui.cursor_pos()[0], chip_y]);
+            ui.set_cursor_pos([ui.cursor_pos()[0], y0 + ((HEAD_ROW - 18.0) * 0.5).round()]);
             theme::badge(ui, theme::DIM, &kind);
             ui.set_item_tooltip(format!("{kind} ({group})"));
-            room -= type_w + pad;
         }
-        if room > super::tags::SCOPE_CHIP_W {
-            ui.same_line_with_spacing(0.0, 6.0);
-            ui.set_cursor_pos([ui.cursor_pos()[0], chip_y]);
-            super::tags::scope_chip(ui, app, &mut self.tags, key);
+        if let Some((label, tip, open)) = back {
+            ui.set_cursor_pos([x0 + width - right, y0 + centred]);
+            if controls::action(ui, &label, "bench-back-to-map") {
+                match open {
+                    Some(map) => app.dispatch(Action::SelectMap(map)),
+                    None => show_map(app),
+                }
+            }
+            ui.set_item_tooltip(tip);
         }
         // The two asks open popovers: the head keeps its two rows.
-        let centred = ((HEAD_ROW - ui.frame_height()) * 0.5).round();
         ui.set_cursor_pos([x0 + width - asks, y0 + centred]);
         super::bring::strip(ui, app, &tag);
         // Row B.
@@ -966,7 +1096,7 @@ impl Studio {
                                 ui,
                                 theme::icon::FILE,
                                 "No tag open",
-                                "Pick a tag in the Tag Repository to see its preview and fields.",
+                                "Pick a tag in Tags to see its preview and fields.",
                             );
                             false
                         }

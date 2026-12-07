@@ -1,6 +1,6 @@
 //! Breadcrumbs in the global bar (docs/apps/studio/frame.md, "The chain").
 //! Following a link restores its bench, and hovering it offers a peek.
-//! The document strip's level menu also returns to the scenario or Content.
+//! The bar's level menu also returns to the scenario or Content.
 
 use dear_imgui_rs::{Condition, Ui, WindowFlags};
 use editor_core::map_groups::MapGroup;
@@ -180,6 +180,11 @@ fn level_id(m: &MapEntry<'_>) -> String {
 
 pub(super) const OPEN_LEVEL: &str = "Open level";
 
+/// The level menu's words: the open level's name, else **Open level**.
+pub(super) fn level_label(app: &App) -> String {
+    app.loaded_map().or_else(|| app.loaded_halo1()).map_or_else(|| OPEN_LEVEL.to_owned(), str::to_owned)
+}
+
 /// The Open level picker's own state: the search and the group shown.
 #[derive(Default)]
 pub struct LevelPicker {
@@ -227,7 +232,7 @@ impl Tab {
     }
 }
 
-/// The document strip's level picker: a search, the groups as segments,
+/// The global bar's level picker, named for the open level: a search, the groups as segments,
 /// then a grid of level cards, each with its picture (or its kind's glyph),
 /// its name, and its file and kind. The list grows to its rows and then
 /// scrolls. Arrows move between cards; Enter in the search opens the first
@@ -236,7 +241,8 @@ pub(super) fn level_picker(ui: &Ui, app: &mut App, state: &mut LevelPicker, pict
     let h = ui.main_viewport().work_size()[1] * 0.8;
     controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(240.0)]);
     let picked = {
-        let Some(_menu) = controls::menu(ui, OPEN_LEVEL, "chain-here-menu", "Change level, or close it and stand in Content") else {
+        let label = level_label(app);
+        let Some(_menu) = controls::menu(ui, &label, "chain-here-menu", "Change level, or close it and stand in Content") else {
             return;
         };
         picker_body(ui, app, state, pictures, gpu)

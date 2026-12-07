@@ -218,10 +218,18 @@ impl Cx<'_, '_> {
         } else {
             ui.set_cursor_pos_x(value_x);
         }
-        if command(ui, "Open##ref-open", b.open, "Open the referenced tag")
+        let open = command(ui, "Open##ref-open", b.open, "Open the referenced tag · Cmd-click or middle-click opens a new tab");
+        let middle = b.open.is_none() && ui.is_item_clicked_with_button(dear_imgui_rs::MouseButton::Middle);
+        if (open || middle)
             && let Some(target) = target
         {
-            self.actions.push(reference_action(self.trail, &self.prefix, &r.field.name, target.id));
+            // In the same editor, with Back to return; or in a tab of its own.
+            let io = ui.io();
+            if middle || io.key_ctrl() || io.key_super() {
+                self.actions.push(Action::OpenTagBeside(target.id));
+            } else {
+                self.actions.push(reference_action(self.trail, &self.prefix, &r.field.name, target.id));
+            }
         }
         ui.same_line_with_spacing(0.0, gap);
         if command(

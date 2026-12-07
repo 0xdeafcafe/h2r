@@ -602,8 +602,8 @@ pub const POPUP_R: f32 = 6.0;
 /// The scrollbar (a pill, half its 10 pt width), its grab and a slider's grab.
 pub const SCROLLBAR_R: f32 = 5.0;
 pub const GRAB_R: f32 = 3.0;
-/// Keyboard focus is a 2 pt accent outline inside the hit area.
-pub const FOCUS_RING_W: f32 = 2.0;
+/// Keyboard focus is a 1 pt accent outline inside the hit area.
+pub const FOCUS_RING_W: f32 = 1.0;
 
 // ---- Space: two densities, chosen by the surface ----
 
@@ -1101,19 +1101,6 @@ pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
     ui.child_window(id).size([0.0, height]).build(ui, body);
 }
 
-/// Two panes side by side that take the whole height left in the panel
-/// and scroll on their own (the tag sheet's form and its aside): `body`
-/// draws pane 0, `width` wide, then pane 1, which takes the rest. One
-/// point short of the height left, so the panel itself never scrolls and
-/// lays its scrollbar over the right pane.
-pub fn side_by_side(ui: &Ui, ids: [&str; 2], width: f32, mut body: impl FnMut(usize)) {
-    let height = (ui.content_region_avail()[1] - 1.0)
-        .max(ui.text_line_height_with_spacing() * 8.0);
-    ui.child_window(ids[0]).size([width, height]).build(ui, || body(0));
-    ui.same_line();
-    ui.child_window(ids[1]).size([0.0, height]).build(ui, || body(1));
-}
-
 /// A pane that scrolls on its own beside others in one panel (the
 /// Console's job list, its log and its shell): `width` wide (0 takes what
 /// is left), the height left in the panel, never less than four lines,
@@ -1608,6 +1595,29 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
     clicked
 }
 
+/// One icon of a vertical rail (the Map home's tools): a `size` square
+/// under `label` (its words before `###` are the tooltip's, not drawn),
+/// the glyph in its own colour, and a 2 pt accent bar at the left edge
+/// while it is the one shown.
+pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): type_glyph::Glyph, size: f32, selected: bool) -> bool {
+    let (clicked, hovered, held) = press_box(ui, label, [size, size]);
+    let [x, y] = ui.item_rect_min();
+    let dl = paint();
+    paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected, hovered, held });
+    {
+        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
+        let w = ui.calc_text_size(glyph)[0];
+        let ink_colour = if selected || hovered || held { colour } else { faded(colour, 0.7) };
+        dl.add_text([x + ((size - w) * 0.5).round(), text_top(ui, y, size)], ink(ink_colour), glyph);
+    }
+    if selected {
+        dl.add_rect([x, y + 4.0], [x + 2.0, y + size - 4.0], ink(ACCENT)).filled(true).build();
+    }
+    drop(dl);
+    nav_ring(ui);
+    clicked
+}
+
 /// Caption-size text in [`DIM`] on the current line.
 pub fn caption_label(ui: &Ui, text: &str) {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
@@ -1706,10 +1716,7 @@ pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, g
     tab_with_underline(ui, label, selected, document, glyph, DIM)
 }
 
-pub(crate) fn level_tab(ui: &Ui, label: &str, selected: bool, glyph: Option<type_glyph::Glyph>) -> bool {
-    tab_with_underline(ui, label, selected, false, glyph, ACCENT)
-}
-
+/// A tab's width for `text` and its glyph: what [`tab_button`] takes.
 pub(crate) fn tab_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>) -> f32 {
     tab_metrics(ui, text, glyph).0
 }
@@ -1818,16 +1825,6 @@ pub(crate) fn document_tab_marked(
         nav_ring(ui);
     }
     clicked
-}
-
-/// After a home's tab on the document strip: the rule under it in the
-/// home's accent, drawn while that home is the one shown.
-pub(crate) fn home_rule(ui: &Ui, colour: [f32; 4]) {
-    let (min, max) = (ui.item_rect_min(), ui.item_rect_max());
-    paint()
-        .add_rect([min[0] + 2.0, max[1] - 2.0], [max[0] - 2.0, max[1]], ink(colour))
-        .filled(true)
-        .build();
 }
 
 /// The width [`document_tab_marked`] takes, without the spacing after it.

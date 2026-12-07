@@ -51,9 +51,11 @@ impl BenchClass {
         };
         let t = NodeType::of(&link.address);
         let tag = matches!(link.address, Address::Tag { .. });
-        let world_lens = matches!(link.lens.as_str(), "primary" | "scripts" | "cinematics");
+        // A level in a tag lens is a form; in any other (its own view, a
+        // tool's name) the viewport is the editor.
+        let form_lens = super::frame::TAG_LENSES.contains(&link.lens.as_str());
         if t == NodeType::LEVEL || t == NodeType::PLACEMENT || t == NodeType::CINEMATIC || t == NodeType::BRUSH {
-            return if tag && !world_lens { BenchClass::Form } else { BenchClass::World };
+            return if tag && form_lens { BenchClass::Form } else { BenchClass::World };
         }
         // The Fields, Bytes, Live and Patches lenses of any tag are a form.
         if tag && matches!(link.lens.as_str(), "fields" | "bytes" | "live" | "patches") {
@@ -147,6 +149,11 @@ pub fn by(app: &App) -> &'static str {
 pub fn set_user(app: &mut App, split: Split) {
     let class = class(app);
     app.bench_share.user[class.index()] = Some(split);
+    // A share asked for takes the Map home's tool panel off its dragged width.
+    if class == BenchClass::World {
+        app.frame.widths.map_panel = None;
+        app.frame.widths.map_panel_collapsed = false;
+    }
 }
 
 /// Workspace → Reset layout: every class follows what is in front again.
@@ -183,6 +190,8 @@ mod tests {
         for (address, lens, class) in [
             ("tag:scnr:levels\\a\\a", "primary", World),
             ("tag:scnr:levels\\a\\a", "fields", Form),
+            ("tag:scnr:levels\\a\\a", "light", World),
+            ("tag:scnr:levels\\a\\a", "playtest", World),
             ("tag:sbsp:levels\\a\\a", "primary", World),
             ("place:a/crates/1", "primary", World),
             ("tag:weap:objects\\w", "primary", Form),

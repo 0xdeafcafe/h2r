@@ -191,6 +191,16 @@ fn layout_json(app: &App) -> Value {
 /// The Map tags list's filters, and its groups when the open map's tags
 /// are read: what the list shows (`app::map_tags`).
 fn sidebar_tags_json(app: &App) -> Value {
+    let mut v = sidebar_groups_json(app);
+    // The Tags home's Map filter and View by, the same state its controls use.
+    let home = &app.frame.tags_home;
+    v["maps"] = json!(home.maps);
+    v["mode"] = json!(if home.shared { "shared_by" } else { "only_in" });
+    v["group_by"] = json!(if home.by_type { "type" } else { "folders" });
+    v
+}
+
+fn sidebar_groups_json(app: &App) -> Value {
     use crate::app::map_tags;
     let view = &app.frame.map_tags;
     if !app.session.is_open() || !app.tags.is_open() {
@@ -231,15 +241,37 @@ fn layout(app: &mut App, p: &P) -> Reply {
         _ => Err(err(code::INVALID_PARAMS, format!("unknown home {id:?}: map or tags"))),
     }).transpose()?;
     let mut tags = app.frame.map_tags.clone();
+    let mut home_tags = app.frame.tags_home.clone();
     if let Some(filter) = p.get("tags") {
         let filter = P(filter);
         if !filter.0.is_object() {
-            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, uses?}"));
+            return Err(err(code::INVALID_PARAMS, "tags: an object {types?, text?, uses?, maps?, mode?, group_by?}"));
         }
         if let Some(types) = filter.get("types") {
             let ids = types.as_array().and_then(|a| a.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
                 .ok_or_else(|| err(code::INVALID_PARAMS, "tags.types: an array of type ids"))?;
             tags.set_classes(ids).map_err(|e| err(code::INVALID_PARAMS, format!("tags.types: {e}")))?;
+        }
+        // The Tags home's Map filter and View by.
+        if let Some(maps) = filter.get("maps") {
+            home_tags.maps = maps
+                .as_array()
+                .and_then(|a| a.iter().map(|v| v.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>())
+                .ok_or_else(|| err(code::INVALID_PARAMS, "tags.maps: an array of map names"))?;
+        }
+        if let Some(mode) = filter.opt_str("mode")? {
+            home_tags.shared = match mode {
+                "only_in" => false,
+                "shared_by" => true,
+                _ => return Err(err(code::INVALID_PARAMS, format!("tags.mode: {mode:?} is not only_in or shared_by"))),
+            };
+        }
+        if let Some(by) = filter.opt_str("group_by")? {
+            home_tags.by_type = match by {
+                "folders" => false,
+                "type" => true,
+                _ => return Err(err(code::INVALID_PARAMS, format!("tags.group_by: {by:?} is not folders or type"))),
+            };
         }
         if let Some(text) = filter.opt_str("text")? {
             text.clone_into(&mut tags.text);
@@ -297,6 +329,7 @@ fn layout(app: &mut App, p: &P) -> Reply {
         app.set_highlighted_uses(placements);
     }
     app.frame.map_tags = tags;
+    app.frame.tags_home = home_tags;
     if app.session.is_open() {
         app.sync_tags();
     }
