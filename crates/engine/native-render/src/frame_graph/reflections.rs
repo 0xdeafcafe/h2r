@@ -40,7 +40,6 @@ use frame_scene::RenderCamera;
 use frame_types::SlotAt;
 use gfx::external::{ExternalAttachments, ExternalEncoded};
 use shaders::psh::ssr::{Lakes, March, Probe, View};
-use wgpu::util::DeviceExt as _;
 
 use super::{Cameras, guest_rect, nothing, texel_viewport};
 use crate::options::{Glamour, Reflections, RenderOptions};
@@ -197,17 +196,14 @@ impl Stage for EarlyStage {
         let r = &self.rows;
         let rect = texel_viewport(r.rect, t.size);
         let bytes = view_of(&r.camera, rect, r.march).to_bytes_all(&r.lakes, &r.probe);
-        let staging = t.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("reflection early view staging"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::COPY_SRC,
-        });
+        // Staged in the submission's arena: no buffer a frame.
+        let (staging, at) = t.uploads.stage(&t.device, &t.queue, &bytes);
         let view = self.view.clone();
         StageWork::Encoded(ExternalEncoded {
             ranges: 1,
             draws: 0,
             passes: 0,
-            commands: Box::new(move |encoder| encoder.copy_buffer_to_buffer(&staging, 0, &view, 0, bytes.len() as u64)),
+            commands: Box::new(move |encoder| encoder.copy_buffer_to_buffer(&staging, at, &view, 0, bytes.len() as u64)),
         })
     }
 }
@@ -579,11 +575,8 @@ impl CopyStage {
         let copy = self.copy;
         let rect = texel_viewport(self.rect, t.size);
         let bytes = view_of(&self.camera, rect, March { planar: self.planar, ..self.march }).to_bytes_all(&self.lakes, &self.probe);
-        let staging = t.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("reflection view staging"),
-            contents: &bytes,
-            usage: wgpu::BufferUsages::COPY_SRC,
-        });
+        // Staged in the submission's arena: no buffer a frame.
+        let (staging, at) = t.uploads.stage(&t.device, &t.queue, &bytes);
         Ok(ExternalEncoded {
             ranges: 1,
             draws: 0,
@@ -593,7 +586,7 @@ impl CopyStage {
                     encoder.copy_texture_to_texture(colour.as_image_copy(), copies.colour_texture.as_image_copy(), extent);
                     encoder.copy_texture_to_texture(depth.as_image_copy(), copies.depth_texture.as_image_copy(), extent);
                 }
-                encoder.copy_buffer_to_buffer(&staging, 0, &copies.view, 0, bytes.len() as u64);
+                encoder.copy_buffer_to_buffer(&staging, at, &copies.view, 0, bytes.len() as u64);
             }),
         })
     }
