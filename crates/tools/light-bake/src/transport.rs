@@ -937,8 +937,10 @@ pub(crate) struct Folded {
 }
 
 impl Gathered {
-    fn fold(&self) -> Folded {
-        let (links, dirs) = self.links();
+    /// Its links ([`Gathered::links`]); senders under `surfels` are
+    /// surfels, the rest the sky's bins.
+    fn fold(&self, surfels: u32) -> Folded {
+        let (links, dirs) = self.links(surfels);
         Folded {
             links,
             dirs,
@@ -948,29 +950,56 @@ impl Gathered {
         }
     }
 
-    /// The links (weakest dropped past [`MAX_LINKS`], their weight shared
-    /// by the rest in proportion) and each link's mean direction.
-    fn links(&self) -> (Vec<u32>, Vec<[i16; 2]>) {
+    /// The links and each link's mean direction. Past [`MAX_LINKS`] the
+    /// weakest are dropped, each one's rays given to the kept sender of
+    /// its kind (surfel or sky, by `surfels`) nearest it in direction.
+    ///
+    /// Shared by all the kept in proportion, the dropped rays went to the
+    /// strong senders: the near walls, whose rays meet a few surfels many
+    /// times. A far wall's rays spread over many surfels a few rays each,
+    /// the most dropped, so its light fell to the walls beside the point
+    /// (a shaft's bounce on the walls beside the lit one, not opposite it:
+    /// `tests::live_bounce`).
+    fn links(&self, surfels: u32) -> (Vec<u32>, Vec<[i16; 2]>) {
         let total: u32 = self.senders.values().map(|v| v.0).sum();
-        self.links_to(total)
+        self.links_to(total, Some(surfels))
     }
 
     /// The links of the mean of `count` points whose units `senders` sums
-    /// ([`mend_buried`]): as [`Gathered::links`], their units summing to the
-    /// mean's.
+    /// ([`mend_buried`]): their units summing to the mean's, a dropped
+    /// sender's shared by the kept in proportion (the rows hold no
+    /// directions).
     fn mean_links(&self, count: u32) -> Vec<u32> {
         let total: u32 = self.senders.values().map(|v| v.0).sum();
         let mean = (f64::from(total) / f64::from(count.max(1))).round() as u32;
-        self.links_to(mean.min(RAYS)).0
+        self.links_to(mean.min(RAYS), None).0
     }
 
-    /// The links whose units sum to `total`, the senders' counts kept in
-    /// proportion.
-    fn links_to(&self, total: u32) -> (Vec<u32>, Vec<[i16; 2]>) {
+    /// The links whose units sum to `total`: past [`MAX_LINKS`], each
+    /// dropped sender's count given to the nearest kept one of its kind
+    /// when `surfels` parts the kinds ([`Gathered::links`]), else the
+    /// counts kept in proportion.
+    fn links_to(&self, total: u32, surfels: Option<u32>) -> (Vec<u32>, Vec<[i16; 2]>) {
         let mut kept: Vec<(u32, u32, V3)> =
             self.senders.iter().map(|(&s, &(n, d))| (s, n, d)).collect();
         kept.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-        kept.truncate(MAX_LINKS);
+        let dropped = kept.split_off(kept.len().min(MAX_LINKS));
+        if let Some(surfels) = surfels {
+            let way = |d: V3| unit(d).unwrap_or([0., 0., 1.]);
+            for (s, n, d) in dropped {
+                let to = way(d);
+                let near = |same: bool| {
+                    kept.iter()
+                        .enumerate()
+                        .filter(|(_, k)| !same || (k.0 < surfels) == (s < surfels))
+                        .max_by(|(_, a), (_, b)| dot(way(a.2), to).total_cmp(&dot(way(b.2), to)).then(b.0.cmp(&a.0)))
+                        .map(|(j, _)| j)
+                };
+                let j = near(true).or_else(|| near(false)).expect("links keep a sender when they drop one");
+                kept[j].1 += n;
+                kept[j].2 = add(kept[j].2, d);
+            }
+        }
         let kept_total: u32 = kept.iter().map(|k| k.1).sum();
         if kept_total == 0 {
             return (Vec::new(), Vec::new());
@@ -1279,7 +1308,7 @@ impl Tracer<'_, '_> {
         for (r, run) in points.chunks(GATHER_RUN).enumerate() {
             crate::pace::progress(r * GATHER_RUN, points.len());
             let started = Instant::now();
-            let folded = par_map(run.len(), |i| self.gather(&run[i]).fold());
+            let folded = par_map(run.len(), |i| self.gather(&run[i]).fold(self.surfels.len() as u32));
             phases.fold += started.elapsed();
             let rays = (run.len() * RAYS as usize) as u64;
             phases.rays += rays;
@@ -1334,7 +1363,7 @@ impl Tracer<'_, '_> {
                         let record = records[prepared.place[first + j] as usize];
                         self.take(&mut g, shot, shot.origin(j), dir, record.hit());
                     }
-                    g.fold()
+                    g.fold(self.surfels.len() as u32)
                 });
                 phases.fold += started.elapsed();
                 for (i, f) in folded.into_iter().enumerate() {
@@ -1833,7 +1862,7 @@ mod tests {
             g.senders
                 .insert(s, (if s < 10 { 10 } else { 1 }, [0., 0., 1.]));
         }
-        let (links, dirs) = g.links();
+        let (links, dirs) = g.links(u32::MAX);
         assert_eq!(links.len(), MAX_LINKS);
         assert_eq!(dirs.len(), MAX_LINKS);
         let units: u32 = links
@@ -1842,6 +1871,35 @@ mod tests {
             .sum();
         assert_eq!(units, 190, "the dropped weight is shared, not lost");
         assert!(links[..10].iter().all(|&l| sender(l) < 10));
+    }
+
+    /// A sender dropped past [`MAX_LINKS`] gives its rays to the kept
+    /// sender of its kind nearest it in direction, not to all the kept in
+    /// proportion: a far wall's light stays on the far wall, and the sky's
+    /// stays sky.
+    #[test]
+    fn a_dropped_sender_goes_to_the_nearest_kept_of_its_kind() {
+        let surfels = 1000;
+        let mut g = Gathered::default();
+        // 46 strong surfels straight up, a strong surfel to +x and a
+        // strong sky bin to -x; weak surfels towards the sky bin and weak
+        // sky bins towards the +x surfel.
+        for s in 0..46u32 {
+            g.senders.insert(s, (4, [0., 0., 4.]));
+        }
+        g.senders.insert(100, (3, [3., 0., 0.]));
+        g.senders.insert(surfels + 5, (3, [-3., 0., 0.]));
+        for s in 0..10u32 {
+            g.senders.insert(200 + s, (1, [-1., 0., 0.1]));
+            g.senders.insert(surfels + 10 + s, (1, [1., 0., 0.1]));
+        }
+        let (links, _) = g.links(surfels);
+        assert_eq!(links.len(), MAX_LINKS);
+        let units = |s: u32| links.iter().filter(|&&l| sender(l) == s as usize).map(|&l| (weight(l) * 256.0).round() as u32).sum::<u32>();
+        assert_eq!(units(surfels + 5), 13, "the weak sky bins join the sky bin, not the nearer +x surfel");
+        assert_eq!(units(100), 3);
+        let up: u32 = (0..46).map(units).sum();
+        assert_eq!(up, 46 * 4 + 10, "the weak surfels join the surfels nearest them, not the sky bin");
     }
 
     /// The trace folds each run of points into rows as it goes: the rows
@@ -1861,8 +1919,8 @@ mod tests {
             for s in 0..(p * 40) {
                 g.senders.insert(s * 7 + p, (1 + s % 3, [0., 0., 1.]));
             }
-            want.push(g.links());
-            rows.push(&g.fold(), p == 1);
+            want.push(g.links(u32::MAX));
+            rows.push(&g.fold(u32::MAX), p == 1);
         }
         assert_eq!(rows.links.len(), 3);
         for (i, (links, _)) in want.iter().enumerate() {

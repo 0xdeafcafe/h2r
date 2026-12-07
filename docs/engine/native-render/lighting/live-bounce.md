@@ -43,7 +43,7 @@ agrees with its own by 0.9:
 | Step | Rule |
 |---|---|
 | Join | each surfel's share is the mean, over the texel and its joined neighbours, of their links' weights to it; sky senders are left out |
-| Keep | the 32 largest shares (`MAX_GATHER`), scaled to the whole's sum |
+| Keep | the 32 largest shares (`MAX_GATHER`); each dropped share added to the kept surfel nearest it, so the gather still sums to the whole and a far wall's light stays on it |
 | Store | each a surfel and its share in 12 bits (`live_bounce::tap`) |
 
 A texel draws `E = sum of share * R[surfel]` at the live sun, so its
