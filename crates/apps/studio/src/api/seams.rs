@@ -204,6 +204,8 @@ pub fn register(api: &mut Api) {
     // Image generation: a picture made for a bitmap slot, applied,
     // accepted or discarded through the Textures tool (app::image_gen).
     api.register(Box::new(super::image_gen::ImageGenApi));
+    // Asset makers: make one like this, make with code.
+    api.register(Box::new(super::asset_maker::AssetMaker));
     // review.*: work left for the owner's verdict in the Review panel
     // (app::review).
     api.register(Box::new(super::review::ReviewApi));

@@ -92,6 +92,7 @@ pub mod bytes_view;
 mod ui_screens;
 mod hud;
 mod image_gen;
+mod asset_maker;
 mod textures;
 mod variants;
 mod vr_grip;
@@ -568,6 +569,7 @@ impl Studio {
             // The image editor over any bench, opened from a bitmap's slot
             // (app::image_gen), and the project's history.
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
+            asset_maker::window(ui, app);
             history::window(ui, app, &mut self.history, &mut actions);
         }
         {

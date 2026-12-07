@@ -85,7 +85,7 @@ Rush session ── h2 studio / h2-editor call ──► studio-chat.sock (Liste
 | Part | Rule |
 |---|---|
 | Socket | `chat_session::chat_socket`: `studio-chat.sock` beside the ordinary socket (`studio.sock` gives `studio-chat.sock`), mode 0600, on the ordinary socket's queue. The window opens it with the ordinary one (`main.rs`); `--no-listen` and `--serve` open neither. |
-| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `package.enable`, `package.export`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
+| Owner's verdicts | `scope::OWNER_ONLY`: `plan.accept`, `look.accept`, `concept.settle`, `review.resolve`, `image.accept`, `image.apply`, `make.like.keep`, `make.code.keep`, `package.enable`, `package.export`. Refused before the handler with `REFUSED`, `data: {scope: "chat", why: "owner_only", method}`. Key, picks, Keep and spend confirmations are the Review panel's and the handlers' own refusals ([studio-agent.md](studio-agent.md), [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md)). |
 | Everything else | Runs as the owner's call: edits, builds, renders, checks, play and paid generation with each handler's own refusals and confirmations. |
 | Refused and held calls | The agent's tool call shows the `REFUSED` answer in the conversation, and the first message asks it to say each refusal and each pending review id in its reply. A `review.wait` parks until the owner's verdict in the Review panel. |
 

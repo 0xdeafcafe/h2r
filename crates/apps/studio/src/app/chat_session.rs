@@ -250,6 +250,12 @@ pub fn info_args(id: &str) -> Vec<String> {
     ["session", "info", short_id(id).as_str(), "--json"].map(str::to_owned).into()
 }
 
+/// `rush session send <id>`: a message on stdin goes into the Chat's turn
+/// under way, or starts one (Studio's "Make with code").
+pub fn send_args(id: &str) -> Vec<String> {
+    ["session", "send", short_id(id).as_str()].map(str::to_owned).into()
+}
+
 /// `rush open --hosted --bare`: the real Rush view of the one session,
 /// with no Rush header: a one-line strip, the agents the session started,
 /// the conversation and its box (Rush v0.1.0-beta.41 and later).

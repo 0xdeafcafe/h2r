@@ -760,6 +760,15 @@ pub mod method {
     pub const IMAGE_ACCEPT: &str = "image.accept";
     pub const IMAGE_DISCARD: &str = "image.discard";
     pub const IMAGE_REFIT: &str = "image.refit";
+    // Asset makers: "make one like this" and "make with code" (docs/apps/studio/asset-makers.md; api/asset_maker.rs).
+    pub const MAKE_LIKE: &str = "make.like";
+    pub const MAKE_LIKE_RESULT: &str = "make.like.result";
+    pub const MAKE_LIKE_KEEP: &str = "make.like.keep";
+    pub const MAKE_CODE_ASK: &str = "make.code.ask";
+    pub const MAKE_CODE_PARAMS: &str = "make.code.params";
+    pub const MAKE_CODE_RUN: &str = "make.code.run";
+    pub const MAKE_CODE_RESULT: &str = "make.code.result";
+    pub const MAKE_CODE_KEEP: &str = "make.code.keep";
     // Reviews (docs/apps/studio/agent-api/agent-api.md, "Reviews"; api/review.rs).
     pub const REVIEW_ADD: &str = "review.add";
     pub const REVIEW_LIST: &str = "review.list";
