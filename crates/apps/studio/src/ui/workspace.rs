@@ -22,6 +22,9 @@ enum Page {
 pub(super) enum HomeExit {
     Repository,
     Packages,
+    /// The game type workspace: variants, rules scripts and playlists,
+    /// which work on any map.
+    GameTypes,
     Editor,
     NewScenario,
 }
@@ -133,6 +136,14 @@ fn destinations(
         "Manage packages, patches, and their load order.",
     ) {
         return Some(HomeExit::Packages);
+    }
+    if destination(
+        ui,
+        fonts,
+        "Game Types###home-game-types",
+        "Make game variants, rules scripts and playlists for any map.",
+    ) {
+        return Some(HomeExit::GameTypes);
     }
     if destination(
         ui,

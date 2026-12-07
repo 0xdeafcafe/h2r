@@ -17,13 +17,10 @@ use crate::theme;
 /// drawn as a stroke (`theme::chevron`), never as text, so the fonts need
 /// no glyph for it.
 pub const CHEVRON: &str = "\u{25be}";
-/// The mark that ends a picker's label.
-pub const ELLIPSIS: &str = "\u{2026}";
-/// The mark that ends a label cut to fit ([`fit_text`]): the ellipsis. A
-/// cut label is recorded as cut ([`Drawn::cut`]), so the gate does not
-/// read it as a picker.
-#[cfg_attr(not(test), allow(dead_code))]
-pub const CUT: &str = theme::ELLIPSIS;
+/// The mark that ends a picker's label, and a label cut to fit
+/// ([`fit_text`]). A cut label is recorded as cut ([`Drawn::cut`]), so the
+/// gate does not read it as a picker.
+pub use crate::theme::ELLIPSIS;
 
 /// What a control is, which fixes how it looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,7 +225,7 @@ fn record_shown(kind: Kind, label: &str, shown: &str) {
     });
 }
 
-/// `text` cut to fit `max` points, ending in [`CUT`] (…) when it had to be
+/// `text` cut to fit `max` points, ending in [`ELLIPSIS`] (…) when it had to be
 /// cut; whole when it already fits. Show the whole text as the tooltip of
 /// what draws it.
 pub fn fit_text(ui: &Ui, text: &str, max: f32) -> String {
@@ -261,15 +258,41 @@ pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
 pub(super) const LEVEL_OVERFLOW: &str = "»";
 
 pub(super) fn level_overflow(ui: &Ui, active_inside: bool) -> Option<PopupToken<'_>> {
-    let label = format!("{LEVEL_OVERFLOW}###level-tabs-overflow");
-    let popup = "##level-tabs-overflow-list";
-    if theme::level_tab(ui, &label, active_inside, None) {
-        ui.open_popup(popup);
+    overflow(ui, "level-tabs-overflow", "More level editors", active_inside, true)
+}
+
+/// A view of the level (a lens) in the row under the level tabs: its
+/// glyph, its name and the neutral underline while it is the one shown.
+pub(super) fn lens_tab(ui: &Ui, text: &str, glyph: &str, selected: bool) -> bool {
+    let label = format!("{text}###scenario-view-option-{text}");
+    let clicked = theme::tab_button(ui, &label, selected, false, Some((glyph, theme::DIM)));
+    record(Kind::Tab, &label);
+    ui.set_item_tooltip(format!("{text} view"));
+    clicked
+}
+
+/// The lens row's » for the lenses that do not fit.
+pub(super) fn lens_overflow(ui: &Ui, active_inside: bool) -> Option<PopupToken<'_>> {
+    overflow(ui, "scenario-view-overflow", "More level views", active_inside, false)
+}
+
+/// A tab row's trailing » that lists the tabs that did not fit; `level`
+/// takes the level tabs' blue underline, else the neutral one.
+fn overflow<'ui>(ui: &'ui Ui, id: &str, tip: &str, active_inside: bool, level: bool) -> Option<PopupToken<'ui>> {
+    let label = format!("{LEVEL_OVERFLOW}###{id}");
+    let popup = format!("##{id}-list");
+    let clicked = if level {
+        theme::level_tab(ui, &label, active_inside, None)
+    } else {
+        theme::tab_button(ui, &label, active_inside, false, None)
+    };
+    if clicked {
+        ui.open_popup(&popup);
     }
     record(Kind::Menu, &label);
-    ui.set_item_tooltip("More level editors");
+    ui.set_item_tooltip(tip);
     let _style = theme::popup_style(ui);
-    let menu = ui.begin_popup(popup)?;
+    let menu = ui.begin_popup(&popup)?;
     // Dear ImGui's Escape dismissal requires keyboard navigation.
     if ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Escape, false) {
         ui.close_current_popup();
@@ -822,7 +845,7 @@ mod tests {
     fn text_with_a_glyph_the_font_lacks_is_found() {
         let t = |text: &str| OverlayText { text: text.into(), rect: [0.0, 0.0, 10.0, 0.0 + 10.0] };
         assert!(check_overlay(&[t("Grid 1 u")], None).is_empty());
-        assert!(check_overlay(&[t(&format!("name{CUT}"))], None).is_empty(), "the cut mark is in the font");
+        assert!(check_overlay(&[t(&format!("name{ELLIPSIS}"))], None).is_empty(), "the cut mark is in the font");
         assert_eq!(check_overlay(&[t("cut\u{2025}")], None).len(), 1);
     }
 

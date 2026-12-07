@@ -1,4 +1,6 @@
 //! Editors docked beside the level viewport. The session remembers one choice per level.
+//! Game types are not among them: a game type works on any map, so its
+//! editors are a workspace of their own (the bar's **Game types** menu).
 use super::{Action, App, Doc};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -8,19 +10,17 @@ pub enum LevelTab {
     Cinematics,
     Animations,
     Hud,
-    GameTypes,
     Bitmaps,
     Models,
     Bsp,
 }
 
 impl LevelTab {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::Scenario,
         Self::Cinematics,
         Self::Animations,
         Self::Hud,
-        Self::GameTypes,
         Self::Bitmaps,
         Self::Models,
         Self::Bsp,
@@ -32,7 +32,6 @@ impl LevelTab {
             Self::Cinematics => "Cinematics",
             Self::Animations => "Animations",
             Self::Hud => "HUD",
-            Self::GameTypes => "Game types",
             Self::Bitmaps => "Bitmaps",
             Self::Models => "Models",
             Self::Bsp => "BSP",
@@ -43,7 +42,6 @@ impl LevelTab {
         match self {
             Self::Cinematics => "Cine",
             Self::Animations => "Anim",
-            Self::GameTypes => "Types",
             _ => self.label(),
         }
     }

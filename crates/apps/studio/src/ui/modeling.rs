@@ -173,7 +173,7 @@ pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Tar
     }
     if t.kind == TargetKind::ModeSection {
         let mut on = g.uses_for_lower_lods(t);
-        if theme::checkbox(ui, &"Use for lower LODs##modeling-lower-lods", &mut on) {
+        if theme::checkbox(ui, "Use for lower LODs##modeling-lower-lods", &mut on) {
             actions.push(Action::Model(ModelAction::UseForLowerLods { target: t, on }));
         }
     }
@@ -315,7 +315,7 @@ fn collision_box(ui: &Ui, app: &App, st: &mut ModelingPanel, structure: map::Tag
 /// (`viewport::sculpt`). Brush and falloff are pickers.
 fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     ui.text("Sculpt");
-    theme::checkbox(ui, &"Brush in the viewport##sculpt-on", &mut b.on);
+    theme::checkbox(ui, "Brush in the viewport##sculpt-on", &mut b.on);
     if b.on && kind != TargetKind::Cluster {
         ui.text_disabled("The viewport brush draws on structure clusters only");
     }
@@ -353,7 +353,7 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     }
     if b.brush == Brush::Flatten {
         let mut set = b.height.is_some();
-        if theme::checkbox(ui, &"Flatten to a set height##sculpt-height-on", &mut set) {
+        if theme::checkbox(ui, "Flatten to a set height##sculpt-height-on", &mut set) {
             b.height = set.then_some(0.0);
         }
         if let Some(h) = &mut b.height {

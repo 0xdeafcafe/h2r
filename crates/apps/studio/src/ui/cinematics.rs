@@ -207,7 +207,7 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
     disabled.end();
     ui.same_line();
     let mut shown = !tool.hide_points;
-    if theme::checkbox(ui, &"In viewport##cine-points", &mut shown) {
+    if theme::checkbox(ui, "In viewport##cine-points", &mut shown) {
         actions.push(Action::Cinematic(CinematicAction::ShowPoints(shown)));
     }
     ui.set_item_tooltip(

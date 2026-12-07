@@ -274,16 +274,6 @@ fn channel_label(c: Channel) -> &'static str {
     }
 }
 
-fn heading(ui: &Ui, fonts: &Fonts, t: &str) {
-    let f = ui.push_font(fonts.bold);
-    ui.text(t);
-    f.pop();
-}
-
-fn short(name: &str) -> &str {
-    name.rsplit('\\').next().unwrap_or(name)
-}
-
 fn to_f32(c: [u8; 4]) -> [f32; 4] {
     c.map(|v| f32::from(v) / 255.0)
 }
@@ -327,7 +317,7 @@ pub fn list(ui: &Ui, app: &mut App, _st: &mut TexturesUi, actions: &mut Vec<Acti
             .get(id)
             .is_some_and(|o| app.textures.edited(o));
         let mark = if edited { "* " } else { "" };
-        let label = format!("{mark}{}##tex-{}", short(name), id.0);
+        let label = format!("{mark}{}##tex-{}", crate::app::tag_tree::leaf(name), id.0);
         if ui
             .selectable_config(&label)
             .selected(selected == Some(*id))
@@ -395,12 +385,12 @@ pub fn canvas(
         states::empty(ui, "This bitmap is not open: pick it in the list again");
         return;
     };
-    heading(ui, fonts, short(&h.name));
+    theme::bold_text(ui, fonts, crate::app::tag_tree::leaf(&h.name));
     ui.same_line();
     ui.text_disabled(format!("{} {}", h.kind, h.format));
     if h.images > 1 {
         ui.same_line();
-        if let Some(_c) = theme::combo(ui, &"##tex-image", &format!("Image {}", layer.image), 90.0) {
+        if let Some(_c) = theme::combo(ui, "##tex-image", &format!("Image {}", layer.image), 90.0) {
             for i in 0..h.images {
                 if ui
                     .selectable_config(format!("Image {i}##tex-img-{i}"))
@@ -414,7 +404,7 @@ pub fn canvas(
     }
     if h.faces.len() > 1 {
         ui.same_line();
-        if let Some(_c) = theme::combo(ui, &"##tex-face", &format!("Face {}", layer.face), 90.0) {
+        if let Some(_c) = theme::combo(ui, "##tex-face", &format!("Face {}", layer.face), 90.0) {
             for &f in &h.faces {
                 if ui
                     .selectable_config(format!("Face {f}##tex-face-{f}"))
@@ -1164,13 +1154,13 @@ pub fn inspector(
         }
         ui.text("Channels");
         ui.same_line();
-        theme::checkbox(ui, &"R##tex-r", &mut t.channels.r);
+        theme::checkbox(ui, "R##tex-r", &mut t.channels.r);
         ui.same_line();
-        theme::checkbox(ui, &"G##tex-g", &mut t.channels.g);
+        theme::checkbox(ui, "G##tex-g", &mut t.channels.g);
         ui.same_line();
-        theme::checkbox(ui, &"B##tex-b", &mut t.channels.b);
+        theme::checkbox(ui, "B##tex-b", &mut t.channels.b);
         ui.same_line();
-        theme::checkbox(ui, &"A##tex-a", &mut t.channels.a);
+        theme::checkbox(ui, "A##tex-a", &mut t.channels.a);
         if !t.channels.any() {
             t.channels.a = true;
         }
@@ -1297,7 +1287,7 @@ pub fn inspector(
                 .textures
                 .open
                 .get(&tag)
-                .map(|o| short(&o.name).to_owned())
+                .map(|o| crate::app::tag_tree::leaf(&o.name).to_owned())
                 .unwrap_or_else(|| "bitmap".to_owned());
             if let Some(path) = export_dialog(dialogs, &name) {
                 actions.push(Action::Bitmap(BitmapAction::Export {
@@ -1546,7 +1536,7 @@ pub(super) fn file_command(app: &App, dialogs: bool, import: bool, actions: &mut
         }
     } else {
         let name = app.textures.open.get(&tag)
-            .map(|o| short(&o.name))
+            .map(|o| crate::app::tag_tree::leaf(&o.name))
             .unwrap_or("bitmap");
         if let Some(path) = export_dialog(dialogs, name) {
             actions.push(Action::Bitmap(BitmapAction::Export { tag, layer, mip: 0, path }));
@@ -1798,7 +1788,7 @@ fn adjust_section(
         });
     }
     ui.separator();
-    if let Some(_c) = theme::combo(ui, &"##tex-copy-from", &channel_label(st.copy_from), 110.0) {
+    if let Some(_c) = theme::combo(ui, "##tex-copy-from", &channel_label(st.copy_from), 110.0) {
         for ch in Channel::ALL {
             if ui
                 .selectable_config(format!("{}##tex-copy-{}", channel_label(ch), ch.name()))

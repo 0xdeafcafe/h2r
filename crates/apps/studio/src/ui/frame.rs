@@ -483,6 +483,10 @@ impl Studio {
                     app.frame.chain.restore(None);
                     hop(app, Address::Other { kind: "pkg".into(), rest: name });
                 }
+                Some(HomeExit::GameTypes) => {
+                    self.workspace.home();
+                    super::bar::open_game_types(app, actions, Action::SetTool(crate::app::ToolKind::Variants));
+                }
                 Some(HomeExit::Editor) => {
                     app.frame.home = false;
                     self.workspace.home();
@@ -576,6 +580,7 @@ impl Studio {
             WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
         );
         window.build(|| {
+            let _popups = theme::popup_padding(ui);
             let _disabled = ui.begin_disabled_with_cond(panels.locked);
             let clicked = ui.invisible_button("##divider", r.size);
             let hot = ui.is_item_hovered() || ui.is_item_active();
@@ -677,6 +682,7 @@ impl Studio {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([ui.clone_style().window_padding()[0], 0.0]));
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| {
+            let _popups = theme::popup_padding(ui);
             self.bench_head(ui, app, &bench);
             // The head ends in a hairline at its bottom edge.
             let (x, y) = (head.pos[0], head.pos[1] + head.size[1] - 1.0);
@@ -1339,6 +1345,7 @@ impl Studio {
             WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
         );
         window.build(|| {
+            let _popups = theme::popup_padding(ui);
             let bottom = row.pos[1] + row.size[1];
             ui.get_window_draw_list()
                 .add_rect([row.pos[0], bottom - 2.0], [row.pos[0] + row.size[0], bottom], theme::STATUS_STRIP)
@@ -1352,7 +1359,7 @@ impl Studio {
                 .enumerate()
             {
                 if i > 0 {
-                    ui.same_line_with_spacing(0.0, 2.0);
+                    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
                 }
                 let label = match d {
                     // "All": the Bench's Patches lens is one node's.

@@ -18,7 +18,7 @@ The words, one each across the window and the guide:
 
 | Part | Scope | State |
 |---|---|---|
-| Global bar | global | **Go to…** (Cmd+K), **Workspace**, **Content**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
+| Global bar | global | **Go to…** (Cmd+K), **Workspace**, **Content**, **Game types**, **Engine**, **Writes to**, reload status, and the game session. `chain.get` reports the write target, the waiting count and the game under `global`. |
 | Documents | open editors | level, tag and tool tabs below the global bar, followed by **Open level**. A filled blue tab marks the active document |
 | Chain | your path | breadcrumbs for followed links in the global bar (`ui/chain_row.rs`). The level tab represents the root scenario |
 | Here | the level, or the Repository | the scenario viewport, or the Content tag tree |
@@ -29,12 +29,12 @@ The words, one each across the window and the guide:
 
 ```text
  +-------------------------------------+-------------------------------------+
- | Go to…    Workspace ▾    Content ▾    Engine ▾                Game ▾       |
+ | Go to…  Workspace ▾  Content ▾  Game types ▾  Engine ▾        Game ▾       |
  | ascension    Open level ▾                                                 |
  +-------------------------------------+-------------------------------------+
- | World      More ▾  Camera ▾  View ▾ | Scenario Cine Anim HUD Types  »    |
+ | World      More ▾  Camera ▾  View ▾ | Scenario Cine Anim HUD Bitmaps  »  |
  |                                     +-------------------------------------+
- |          Scenario viewport          | Overview ▾                          |
+ |          Scenario viewport          | Overview Playtest Light Scripts  »  |
  |                                     | Level size · BSPs · faces           |
  |                                     | Scripts · cinematics                |
  |                                     | Hierarchy | Tags                    |
@@ -239,9 +239,7 @@ in the session.
 **»** opens the tabs that do not fit, in order. It carries the blue
 underline when the active editor is in the menu. Escape closes the menu.
 
-In **Scenario**, the view picker below the tabs starts at **Overview**.
-It opens the additional views available for the scenario, including
-**Playtest** and **Scripts**, or for the selected placement.
+In **Scenario**, a second tab row lists the level's views with their glyphs (`lens_row`): **Overview**, **Playtest**, **Light** (light, sky and atmosphere), **Scripts**, **Fields**, **Bytes**, **Live**, **Patches**, or the placement's own. The shown view has the neutral underline; **»** lists those that do not fit.
 
 | Tab | In the column |
 |---|---|
@@ -249,7 +247,6 @@ It opens the additional views available for the scenario, including
 | Cine | Cinematics. Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
 | Anim | Animations. Choose a level animation graph to inspect its clips and edit the pose |
 | HUD | The level’s HUD definitions and widgets, preview and property editor |
-| Types | Game types. The level’s start mode, variant library and settings, and the rules script editor |
 | Bitmaps | Filter the level’s bitmap tags by path, read dimensions and format, and hover for a thumbnail. Select an image for its canvas and settings |
 | Models | Level models and render models, placement and reference counts for the selection, preview and editable mesh sections |
 | BSP | Structure areas by BSP, cluster and instance, face counts and the selected area's mesh tools |
@@ -323,13 +320,13 @@ The global bar shares the canvas colour. The viewport toolbar shares the pane co
 
 | Size | Value |
 |---|---|
-| Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. Wrapped text goes through `theme::paragraph` at a pitch of 1.45 times its size (19 for 13 pt, 17 for 12 pt) |
-| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts), 20 (Home's cards), 22 (an empty state's tile); one glyph per meaning in `theme::icon` |
+| Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
+| Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
 | Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
-| Radius | square controls, tabs, checkboxes, wells, popups, list highlights, scrollbars and panes |
+| Radius | 4 controls, tabs, chips, wells, child wells and the focus ring (`CONTROL_R`), 3 checkboxes and slider grabs, 6 popups, menus, combo lists and tooltips (`POPUP_R`), 5 scrollbars; panes and full-width list rows stay square |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
 | Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
-| Other spacing | popup [6, 6], compact table cells [5, 2] |
+| Other spacing | every popup, menu, combo list, context menu and tooltip [10, 8] (`POPUP_PADDING`), compact table cells [5, 2] |
 
 Two densities, chosen by the surface and never by a setting.
 `theme::density(ui, Density::Compact)` returns a guard that pushes the
@@ -339,7 +336,7 @@ placement inspector), the Library's tag tree and results, tables and the
 Problems list are compact; bars, panels, popups, dialogs and settings are
 comfortable.
 
-Wells have a 1 pt border. Keyboard focus draws a 1 pt accent outline inside the control.
+Wells and raised controls have a 1 pt border that brightens under the pointer; focus is a 2 pt accent outline inside the control ([control states](design-standards.md#control-states)). A bar that pushes its own padding gives it back to its popups and tooltips (`theme::popup_padding`), and `theme::float_shadows` shades every floating surface after the frame's last window.
 
 The terminal font is JetBrains Mono, which draws box drawing, blocks,
 arrows and geometric shapes, with the Symbols Nerd Font cut merged in for
@@ -350,17 +347,18 @@ strokes (`theme::chevron`), never filled triangles or `>` and `v` text.
 
 | Primitive | Look |
 |---|---|
-| `button` | `Primary` uses Medium text, `Secondary` is raised, `Ghost` is a toolbar verb, `Danger` names a destructive action |
+| `button` | `Primary` is the brighter raised face with Medium text, `Secondary` and `Danger` are raised and bordered, `Ghost` is a bare toolbar verb |
 | `icon_button` | `control_h` square, dim glyph at rest, bright glyph on a grey fill when selected |
-| `combo`, `field_button` | raised (a combo also bordered), text left at 8, a chevron at the right edge less 12; no arrow square. A combo's name is its preview (`All types`) |
-| `checkbox` | a 16 pt box, a dark tick on a bright fill when on, the label 8 after |
+| `combo`, `field_button` | raised and bordered, text left at 8, a chevron at the right edge less 12; no arrow square. An open combo keeps its bright border. A combo's name is its preview (`All types`) |
+| `checkbox` | a 16 pt box, a dark tick on a bright fill when on (brighter under the pointer, darker held), the label 8 after |
+| `paint_face` | the one surface painter of every custom control: `Face::Bare`, `Raised`, `Primary` or `Well` in its `Press` state |
 | `search` | the well with the search glyph, a ghost × while it has text |
 | `number_f32`, `number_i64`, `number_hex`, `number_row_f32` | the well, the value left at 8; drag to change, Ctrl+click to type; a vector's fields carry X/Y/Z/W stripes |
 | `tree_node`, `tree_row`, `fold`, `fold_count` | a chevron in a 16 pt gutter, the label at gutter + 4; hover and selection lifts |
 | `group_header` | SemiBold text, then a hairline to the right edge |
 | `empty_state`, `empty_state_action` | centred in the pane: a faint glyph, the title, a dim hint wrapped at 280, one secondary button; no card |
-| `kv`, `kv_link`, `key_hint`, `plate_text` | label and value rows; key caps; caption text on a scrim over the viewport |
-| `popup_style` | the popup fill, the strong border and the popup padding, pushed around a popup's Begin |
+| `kv`, `kv_link`, `key_hint` | label and value rows; key caps |
+| `popup_style` | the popup fill, the strong border, `POPUP_R` and `POPUP_PADDING`, pushed around a popup's Begin |
 
 Breadcrumbs and toolbar menus sit directly on their surface and gain a
 fill on hover. Property values have their own surface inside the inspector.

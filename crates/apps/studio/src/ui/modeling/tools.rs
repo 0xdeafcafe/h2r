@@ -222,7 +222,7 @@ pub(super) fn panel(ui: &Ui, tool: &mut MeshTool, mesh: &Mesh, t: Target, rev: u
     command(ui, "Extrude", ToolKey::Extrude, tool, mesh, t, actions);
     float(ui, "Inset thickness##mesh-inset-thickness", &mut tool.params.inset_thickness);
     float(ui, "Inset depth##mesh-inset-depth", &mut tool.params.inset_depth);
-    theme::checkbox(ui, &"Each face alone##mesh-inset-individual", &mut tool.params.inset_individual);
+    theme::checkbox(ui, "Each face alone##mesh-inset-individual", &mut tool.params.inset_individual);
     command(ui, "Inset", ToolKey::Inset, tool, mesh, t, actions);
     float(ui, "Bevel width##mesh-bevel-width", &mut tool.params.bevel_width);
     command(ui, "Bevel", ToolKey::Bevel, tool, mesh, t, actions);
@@ -273,8 +273,8 @@ pub(super) fn panel(ui: &Ui, tool: &mut MeshTool, mesh: &Mesh, t: Target, rev: u
 
     ui.separator();
     ui.text("Overlays");
-    theme::checkbox(ui, &"Wire and points##mesh-overlay-wire", &mut tool.overlays.wire);
-    theme::checkbox(ui, &"Normals##mesh-overlay-normals", &mut tool.overlays.normals);
+    theme::checkbox(ui, "Wire and points##mesh-overlay-wire", &mut tool.overlays.wire);
+    theme::checkbox(ui, "Normals##mesh-overlay-normals", &mut tool.overlays.normals);
     if tool.overlays.normals && float(ui, "Normal length##mesh-overlay-normal-length", &mut tool.overlays.normal_length) {
         tool.overlays.normal_length = tool.overlays.normal_length.max(0.0);
     }
@@ -331,7 +331,7 @@ fn op_params(ui: &Ui, op: &mut MeshOp) -> bool {
         } => {
             let a = float(ui, "Thickness##mesh-last-thickness", thickness);
             let b = float(ui, "Depth##mesh-last-depth", depth);
-            let c = theme::checkbox(ui, &"Each face alone##mesh-last-individual", individual);
+            let c = theme::checkbox(ui, "Each face alone##mesh-last-individual", individual);
             a || b || c
         }
         MeshOp::Bevel { width } => float(ui, "Width##mesh-last-width", width),

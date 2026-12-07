@@ -146,8 +146,8 @@ full resolution so their text reads. Section 13 says how they are made.
 
 ## A game type
 
-1. Open **Game variants** from the **Command bar** using
-   `Open editor: Game variants`. In its **Game type script** panel,
+1. Open **Game types > Variants** from the global bar (or
+   `Open editor: Game variants` in the **Command bar**). In its **Game type script** panel,
    choose **New**, then **Blank script** or a starter. To work from an
    existing packaged script, open its item from **Game types** in the
    Browser. [Code](../../../../crates/apps/studio/src/ui/game_script.rs)

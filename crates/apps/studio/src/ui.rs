@@ -556,6 +556,8 @@ impl Studio {
         self.palette.draw(ui, app, api);
         self.perf.draw(ui);
         self.busy_notice(ui);
+        // Every popup and tooltip of the frame floats on its shadow.
+        theme::float_shadows();
         // The states drawn, and the buttons pressed on them.
         let (shown, fixes) = states::end();
         self.states = shown;
@@ -1503,6 +1505,7 @@ impl Studio {
         let key = self.keys.panels(Scope::Level).viewport.clone();
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
+                let _popups = theme::popup_padding(ui);
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
                 let world_size = ui.content_region_avail();
                 let map_visible = map_is_visible(app);
