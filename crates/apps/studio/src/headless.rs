@@ -1933,7 +1933,7 @@ mod tests {
         assert!(open.contains(&"parts[1].item".to_owned()), "{open:?}");
         assert!(!open.iter().any(|p| p.starts_with("parts[0]")), "one element shown");
         // The element's menu, from the line's More.
-        h.step(&mut app, &click("More###block-actions")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Open alone")).unwrap();
         assert_eq!(app.nav_location().element.as_deref(), Some("parts[1]"));
         assert_eq!(drawn(&h), ["parts[1].item", "parts[1].value"]);
@@ -1958,7 +1958,7 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        for label in ["Parts@8,8", "More###block-actions", "Copy list"] {
+        for label in ["Parts@8,8", "\u{2026}###block-more", "Copy list"] {
             h.step(&mut app, &click(label)).unwrap();
         }
         let values = |app: &App| {
@@ -1970,7 +1970,7 @@ mod tests {
         assert!(original.is_array(), "{original:?}");
         // The strip has a chip for each element.
         assert!(h.scene.items.iter().any(|i| i.label.ends_with("###strip1")), "the element strip");
-        h.step(&mut app, &click("More###block-actions")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Move down")).unwrap();
         assert_ne!(values(&app), original);
         assert_eq!(app.tag_fields.form.element(tag_tests::weap_id(), "parts"), 1);
@@ -1978,12 +1978,14 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert_eq!(values(&app), original);
         let shown = app.tag_fields.form.element(tag_tests::weap_id(), "parts");
-        h.step(&mut app, &click(&format!("Delete###delete{shown}"))).unwrap();
+        let _ = shown;
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
+        h.step(&mut app, &click("Delete element")).unwrap();
         assert_eq!(values(&app).as_array().unwrap().len(), 1);
         app.dispatch(Action::Undo);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(values(&app), original);
-        h.step(&mut app, &click("More###block-actions")).unwrap();
+        h.step(&mut app, &click("\u{2026}###block-more")).unwrap();
         h.step(&mut app, &click("Delete all##clear")).unwrap();
         h.step(&mut app, &click("Paste###paste-empty")).unwrap();
         assert_eq!(values(&app), original);
