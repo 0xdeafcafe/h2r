@@ -40,6 +40,7 @@ impl super::Studio {
             super::inspector::draw(ui, &self.fonts, app, &mut self.inspector);
         }
         super::tool_options::placement_group(ui, app, &mut self.viewport);
+        super::place_tools::section(ui, app);
         super::modeling::section(ui, app, &mut self.modeling, gpu, &mut self.map_list, actions);
     }
 }

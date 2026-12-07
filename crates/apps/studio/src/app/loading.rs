@@ -1,0 +1,525 @@
+//! Opening a level on a worker thread, so the window never waits on the
+//! disc (docs/apps/studio/loading.md). The read
+//! ([`scenario_edit::session::read_map`]: the scenario, the structure, the
+//! collision, the pathfinding, the art) runs on its own thread; its result
+//! is taken between frames ([`App::poll_loads`]) and made the open level
+//! there. One open is in flight at a time: a newer one supersedes it, its
+//! thread stops at the next stage and its result is dropped unread.
+//!
+//! The window turns this on ([`Loads::background`]). Without it (tests,
+//! `--serve`, scripted shots) the same read runs inline, so an action has
+//! its result when it returns.
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
+
+use editor_core::packages::PackageEntry;
+use h1_view::view::{self as halo1, H1Source, H1View};
+use scenario_edit::Reference;
+use scenario_edit::MapSource as EditSource;
+use scenario_edit::session::{ReadMap, ReadStage, package_source, read_map};
+
+use super::{App, ToolKind};
+
+/// What an open makes of its read once it lands.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Open {
+    /// A map of the open source (or the Map Pack), by name.
+    Map { name: String },
+    /// A package over a disc map (`entry.map`), by its Maps-list key.
+    Package { key: String, entry: PackageEntry },
+    /// A new map (no disc base), read from the package's own bytes.
+    Derived { key: String, entry: PackageEntry },
+    /// A Halo 1 map of the open Halo 1 source, shown read-only.
+    Halo1 { name: String },
+}
+
+impl Open {
+    /// What the progress line names.
+    fn label(&self) -> String {
+        match self {
+            Open::Map { name } | Open::Halo1 { name } => name.clone(),
+            Open::Package { entry, .. } | Open::Derived { entry, .. } => entry.label(),
+        }
+    }
+}
+
+/// Where the worker gets the map's bytes.
+pub(super) enum Prep {
+    /// The map as it is.
+    Source(EditSource),
+    /// A package's patch over its disc map `base`; the base alone when
+    /// the package does not resolve.
+    Package { maps: PathBuf, base: EditSource },
+    /// A new map's whole file from its package, over `anchor`'s shared
+    /// caches.
+    Derived { maps: PathBuf, anchor: EditSource },
+    /// A Halo 1 map from this source.
+    Halo1(H1Source),
+}
+
+/// What the worker hands back.
+pub(super) enum Landed {
+    Level {
+        read: ReadMap,
+        /// A package's `MapId` and name; `Err` when the package did not
+        /// resolve and the disc's map was read instead.
+        package: Option<Result<(content::MapId, String), String>>,
+    },
+    /// A Halo 1 map's view and the read-only level drawn from it.
+    Halo1 { reference: Reference, view: H1View },
+}
+
+/// How far the open in flight is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Progress {
+    /// The map or package being opened.
+    pub label: String,
+    /// What the read is on now ("the structure").
+    pub stage: &'static str,
+    /// Stages done, of [`Progress::of`].
+    pub step: usize,
+    pub of: usize,
+    pub elapsed: Duration,
+}
+
+impl Progress {
+    /// The notice's step: `Opening ascension (1.4 s): the structure`.
+    pub fn step_text(&self) -> String {
+        format!(
+            "Opening {} ({:.1} s): {}",
+            self.label,
+            self.elapsed.as_secs_f32(),
+            self.stage
+        )
+    }
+}
+
+/// How many ended opens [`Loads`] remembers for replayed agent calls.
+const ENDED_KEPT: usize = 8;
+
+/// Stages before [`ReadStage`]'s: resolving a package or reading its file.
+const PREP_STAGES: usize = 1;
+
+struct Pending {
+    generation: u64,
+    open: Open,
+    label: String,
+    started: Instant,
+    /// The tool when the open started: one picked while it loaded is kept.
+    tool: ToolKind,
+    /// 0 while preparing, then 1 + the [`ReadStage`] index.
+    stage: Arc<AtomicUsize>,
+    cancel: Arc<AtomicBool>,
+    rx: mpsc::Receiver<Result<Landed, String>>,
+}
+
+/// The open in flight, and how opens run.
+#[derive(Default)]
+pub struct Loads {
+    /// Read on a worker thread (the window) rather than inline.
+    pub background: bool,
+    pending: Option<Pending>,
+    /// Bumped by every open started, so an agent call that started one is
+    /// told apart from one that did not (`api::Api::pump`).
+    generation: u64,
+    /// The last opens that ended (landed, failed, superseded or
+    /// stopped), newest last, and what each said: an agent call replayed
+    /// after its open ended finds it done ([`App::replay_loads`]).
+    ended: Vec<(Open, Result<(), String>)>,
+    /// The action to run again once the open in flight lands (one that
+    /// needs the level it opened: a tag of another map).
+    then: Option<super::Action>,
+    /// Set while an agent call that started an open is answered again
+    /// once it landed: opens run inline, and the one that landed is not
+    /// read again.
+    replaying: bool,
+}
+
+impl Loads {
+    /// How far the open in flight is, if one is.
+    pub fn progress(&self) -> Option<Progress> {
+        let p = self.pending.as_ref()?;
+        let at = p.stage.load(Ordering::Relaxed);
+        let stage = match at {
+            0 => match p.open {
+                Open::Map { .. } => "starting",
+                Open::Package { .. } => "the package",
+                Open::Derived { .. } => "the package's map",
+                Open::Halo1 { .. } => "the Halo 1 map",
+            },
+            n => stage_at(n - 1).map_or("finishing", ReadStage::label),
+        };
+        Some(Progress {
+            label: p.label.clone(),
+            stage,
+            step: at,
+            of: PREP_STAGES + ReadStage::COUNT,
+            elapsed: p.started.elapsed(),
+        })
+    }
+
+    /// Whether the last open landed as asked.
+    fn last_ok(&self) -> bool {
+        matches!(self.ended.last(), Some((_, Ok(()))))
+    }
+
+    /// Note how `open` ended, keeping the last few.
+    fn end(&mut self, open: Open, outcome: Result<(), String>) {
+        self.ended.push((open, outcome));
+        if self.ended.len() > ENDED_KEPT {
+            self.ended.remove(0);
+        }
+    }
+
+    /// How `open` ended last, if it is among the last few.
+    fn ended(&self, open: &Open) -> Option<&Result<(), String>> {
+        self.ended.iter().rev().find(|(o, _)| o == open).map(|(_, r)| r)
+    }
+
+    /// Whether an open is in flight.
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Changes whenever an open starts.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// Run `action` again once the open in flight lands, when it started
+    /// that open (the generation moved past `started`).
+    pub(super) fn then_after(&mut self, started: u64, action: super::Action) {
+        if self.generation != started && self.pending.is_some() {
+            self.then = Some(action);
+        }
+    }
+
+    /// Stop the open in flight: its thread stops at its next stage and
+    /// its result is dropped unread.
+    pub(super) fn supersede(&mut self, why: &str) {
+        if let Some(p) = self.pending.take() {
+            p.cancel.store(true, Ordering::Relaxed);
+            let msg = format!("{}: {why}", p.label);
+            self.end(p.open, Err(msg));
+        }
+        self.then = None;
+    }
+}
+
+fn stage_at(i: usize) -> Option<ReadStage> {
+    use ReadStage::*;
+    [Scenario, Structure, Collision, Pathfinding, Objects, Art, NativeWorld, NativeModels]
+        .get(i)
+        .copied()
+}
+
+/// The worker's whole job: prepare the source, then read the map.
+fn work(
+    prep: Prep,
+    open: &Open,
+    cache_key: &str,
+    options: &scenario_edit::session::ReadOptions,
+    stage: &AtomicUsize,
+    cancel: &AtomicBool,
+) -> Result<Landed, String> {
+    let (source, name, package) = match (prep, open) {
+        (Prep::Source(source), Open::Map { name }) => (source, name.clone(), None),
+        (Prep::Package { maps, base }, Open::Package { entry, .. }) => {
+            match package_source(&maps, &entry.dir, &entry.map, &base) {
+                Ok((source, id, label)) => (source, entry.map.clone(), Some(Ok((id, label)))),
+                // The disc's map still opens, and the landing says why
+                // the package is not over it.
+                Err(e) => (base, entry.map.clone(), Some(Err(e.to_string()))),
+            }
+        }
+        (Prep::Halo1(src), Open::Halo1 { name }) => {
+            let map = src.open_map(name).map_err(|e| format!("{e:#}"))?;
+            let view = halo1::view(name, &map);
+            let reference = Reference {
+                name: name.clone(),
+                world: super::library::tris(&view),
+                markers: super::library::markers(&view),
+                scene: Some(Arc::new(super::library::scene(&view))),
+            };
+            return Ok(Landed::Halo1 { reference, view });
+        }
+        (Prep::Derived { maps, anchor }, Open::Derived { entry, .. }) => {
+            let bytes = editor_core::packages::read_map(&maps, entry, None)
+                .map_err(|e| format!("{e:#}"))?;
+            let source = EditSource {
+                bytes: Some(Arc::from(bytes)),
+                ..anchor
+            };
+            (source, entry.map.clone(), None)
+        }
+        _ => unreachable!("an open's preparation matches it"),
+    };
+    let mut progress = |s: ReadStage| {
+        stage.store(PREP_STAGES + s.index(), Ordering::Relaxed);
+        !cancel.load(Ordering::Relaxed)
+    };
+    if cancel.load(Ordering::Relaxed) {
+        return Err(scenario_edit::session::SUPERSEDED.into());
+    }
+    let read = read_map(source, &name, cache_key, options, &mut progress).map_err(|e| e.to_string())?;
+    Ok(Landed::Level { read, package })
+}
+
+impl App {
+    /// How far the open in flight is, for the status line and the
+    /// viewport's placeholder.
+    pub fn loading(&self) -> Option<Progress> {
+        self.loads.progress()
+    }
+
+    /// Read a level for `open` from `prep`: on a worker when opens run in
+    /// the background, else here. A newer open supersedes one in flight.
+    pub(super) fn start_open(&mut self, open: Open, prep: Prep) {
+        if self.loads.replaying {
+            // An agent call answered again once its open landed: that
+            // open is done, and a failed one fails the same way.
+            match self.loads.ended(&open) {
+                Some(Ok(())) => return,
+                Some(Err(e)) => {
+                    let e = e.clone();
+                    return self.error(e);
+                }
+                None => {}
+            }
+        }
+        if self.loads.pending.as_ref().is_some_and(|p| p.open == open) {
+            return;
+        }
+        self.loads.supersede(scenario_edit::session::SUPERSEDED);
+        self.loads.generation += 1;
+        // The level is what the window shows from here.
+        self.frame.home = false;
+        self.frame.repository = false;
+        let cache_key = match &open {
+            Open::Derived { key, .. } => key.clone(),
+            _ => String::new(),
+        };
+        let options = self.session.read_options();
+        let stage = Arc::new(AtomicUsize::new(0));
+        let cancel = Arc::new(AtomicBool::new(false));
+        if !self.loads.background || self.loads.replaying {
+            let r = work(prep, &open, &cache_key, &options, &stage, &cancel);
+            let tool = self.tool;
+            return self.land(open, r, tool);
+        }
+        // The level shows at once: the old one closes and the viewport
+        // waits on the new one (docs/apps/studio/loading.md).
+        self.session.close();
+        self.forget_library_state();
+        self.loaded = None;
+        self.saved_path = None;
+        self.tag_browse = None;
+        self.tool = ToolKind::Scenario;
+        let (tx, rx) = mpsc::channel();
+        let job = open.clone();
+        let (s, c) = (stage.clone(), cancel.clone());
+        let spawned = std::thread::Builder::new()
+            .name("studio-open".into())
+            .spawn(move || {
+                let r = work(prep, &job, &cache_key, &options, &s, &c);
+                if !c.load(Ordering::Relaxed) {
+                    let _ = tx.send(r);
+                    // The window takes it on its next turn.
+                    #[cfg(any(unix, windows))]
+                    crate::api::server::wake();
+                }
+            });
+        if let Err(e) = spawned {
+            return self.error(format!("{}: the open did not start: {e}", open.label()));
+        }
+        self.loads.pending = Some(Pending {
+            generation: self.loads.generation,
+            label: open.label(),
+            open,
+            started: Instant::now(),
+            tool: self.tool,
+            stage,
+            cancel,
+            rx,
+        });
+    }
+
+    /// Stop the open in flight (the notice's Cancel): the level it was
+    /// opening stays closed.
+    pub fn cancel_load(&mut self) {
+        if let Some(p) = self.loading() {
+            self.loads.supersede("stopped");
+            self.info(format!("stopped opening {}", p.label));
+        }
+    }
+
+    /// Fail `open` before it read anything (its map is not where the
+    /// source says), as a failed read fails.
+    pub(super) fn open_failed(&mut self, open: Open, e: String) {
+        let tool = self.tool;
+        self.land(open, Err(e), tool);
+    }
+
+    /// Take the open in flight's result, if it is in, and make it the
+    /// open level. The window calls this between frames.
+    pub fn poll_loads(&mut self) -> bool {
+        let Some(p) = self.loads.pending.as_ref() else {
+            return false;
+        };
+        let r = match p.rx.try_recv() {
+            Ok(r) => r,
+            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Disconnected) => Err("the open stopped".into()),
+        };
+        let p = self.loads.pending.take().expect("checked above");
+        debug_assert_eq!(p.generation, self.loads.generation);
+        let then = self.loads.then.take();
+        let landed = r.is_ok();
+        self.land(p.open, r, p.tool);
+        // As a dispatched action leaves them (`App::run`).
+        self.packages_changed();
+        self.sync_tool_tabs(true);
+        if let Some(action) = then.filter(|_| landed && self.loads.last_ok()) {
+            self.run(action);
+        }
+        true
+    }
+
+    /// Wait for the open in flight (tests, `--screenshot`).
+    pub fn wait_loads(&mut self) {
+        while self.loads.busy() {
+            if !self.poll_loads() {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+    }
+
+    /// Run `f` (an agent call's answer, again) with opens inline and the
+    /// open that last landed taken as done (`api::Api::pump`).
+    pub fn replay_loads<T>(&mut self, f: impl FnOnce(&mut Self) -> T) -> T {
+        let was = std::mem::replace(&mut self.loads.replaying, true);
+        let r = f(self);
+        self.loads.replaying = was;
+        r
+    }
+
+    /// Make a read the open level, as the open asked.
+    fn land(&mut self, open: Open, r: Result<Landed, String>, tool: ToolKind) {
+        let _scope = mem_watch::scope("studio.map");
+        let outcome = match r {
+            Ok(landed) => self.install_read(&open, landed, tool),
+            Err(e) => {
+                let msg = match &open {
+                    Open::Map { name } | Open::Halo1 { name } => format!("{name}: {e}"),
+                    Open::Package { entry, .. } | Open::Derived { entry, .. } => {
+                        format!("{}: {e}", entry.label())
+                    }
+                };
+                self.error(msg.clone());
+                if let Open::Map { name } = &open {
+                    // Its tags may still read: show them in the Tags tool.
+                    if !self.is_mappack_map(name) && self.source.is_some() {
+                        self.browse_tags(Some(name));
+                        if self.browsing().is_some() {
+                            self.tool = ToolKind::Tags;
+                        }
+                    }
+                }
+                Err(msg)
+            }
+        };
+        self.loads.end(open, outcome);
+    }
+
+    /// Install a landed read; `Err` with what was logged when it opened
+    /// short of what was asked.
+    fn install_read(&mut self, open: &Open, landed: Landed, tool: ToolKind) -> Result<(), String> {
+        // A tool picked while the level loaded stays picked, as does the
+        // home or repository view (`App::start_open` left both).
+        if self.tool == tool {
+            self.tool = ToolKind::Scenario;
+        }
+        self.forget_library_state();
+        self.saved_path = None;
+        self.tag_browse = None;
+        let (read, package) = match landed {
+            Landed::Level { read, package } => (read, package),
+            Landed::Halo1 { reference, view } => {
+                let Open::Halo1 { name } = open else {
+                    unreachable!("a Halo 1 read lands for a Halo 1 open")
+                };
+                self.session.open_reference(reference);
+                self.loaded = None;
+                let notes = view.notes.clone();
+                self.h1_loaded = Some(name.clone());
+                self.h1_view = Some(view);
+                let msg = format!("opened Halo 1 {name}: {}", self.session.status());
+                self.info(msg);
+                for n in &notes {
+                    self.error(format!("{name}: {n}"));
+                }
+                return match notes.is_empty() {
+                    true => Ok(()),
+                    false => Err(notes.iter().map(|n| format!("{name}: {n}")).collect::<Vec<_>>().join("; ")),
+                };
+            }
+        };
+        match open {
+            Open::Halo1 { .. } => unreachable!("a Halo 1 open lands its own read"),
+            Open::Map { name } => {
+                self.session.install(read);
+                self.loaded = Some(name.clone());
+                let msg = format!("opened {name}: {}", self.session.status());
+                self.info(msg);
+            }
+            Open::Package { key, entry } => {
+                self.loaded = Some(entry.map.clone());
+                match package {
+                    Some(Ok((id, label))) => {
+                        self.session.install_package(read, &entry.dir, id, &label);
+                        self.opened_package = Some(key.clone());
+                        let msg = self.session.status().to_owned();
+                        self.info(msg);
+                    }
+                    // The disc's map is open: say so, so its stock
+                    // content is not taken for the package's.
+                    Some(Err(e)) => {
+                        self.session.install(read);
+                        let msg = format!(
+                            "{}: the package could not be opened ({e}); showing the disc's {} without it",
+                            entry.label(),
+                            entry.map
+                        );
+                        self.error(msg.clone());
+                        return Err(msg);
+                    }
+                    None => unreachable!("a package open lands with its package"),
+                }
+            }
+            Open::Derived { key, entry } => {
+                // A converted variant saves as a new package: the import's
+                // own package holds both variants and their origins.
+                let dir = entry.halo1.is_none().then(|| entry.dir.clone());
+                if let Err(e) = self.session.install_derived(read, dir) {
+                    let msg = format!("{}: {e}", entry.label());
+                    self.error(msg.clone());
+                    return Err(msg);
+                }
+                self.loaded = Some(entry.map.clone());
+                self.opened_package = Some(key.clone());
+                let msg = format!("opened {}: {}", entry.label(), self.session.status());
+                self.info(msg);
+                if let Some(origin) = entry.halo1.clone() {
+                    self.load_compare(origin);
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "loading_tests.rs"]
+mod tests;

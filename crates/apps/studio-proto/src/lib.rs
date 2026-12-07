@@ -231,6 +231,11 @@ pub mod method {
     pub const LIGHT_SETS: &str = "light.sets";
     pub const LIGHT_VIEW: &str = "light.view";
     pub const LIGHT_INSPECT: &str = "light.inspect";
+    // The Light lens's Environment section (api/environment.rs;
+    // docs/apps/studio/light-lens.md, "Environment"): time of day and the
+    // cycle type, kept per map.
+    pub const ENV_GET: &str = "env.get";
+    pub const ENV_SET: &str = "env.set";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
@@ -565,6 +570,10 @@ pub mod method {
     pub const TOOL_FACE: &str = "tool.face";
     pub const TOOL_PLACE: &str = "tool.place";
     pub const TOOL_READOUT: &str = "tool.readout";
+    // Scatter and launchers (api/place.rs; docs/apps/studio/editor-scenario.md,
+    // "Scatter" and "Launchers").
+    pub const PLACE_SCATTER: &str = "place.scatter";
+    pub const PLACE_LAUNCHER: &str = "place.launcher";
 
     pub const MARKERS_LIST: &str = "markers.list";
     pub const MARKERS_RENDER: &str = "markers.render";
@@ -648,6 +657,20 @@ pub mod method {
     pub const MESH_OPS: &str = "mesh.ops";
     pub const MESH_APPLY: &str = "mesh.apply";
     pub const MESH_SCULPT: &str = "mesh.sculpt";
+    // The model editor (docs/apps/studio/model-editor.md, "Agent API").
+    pub const MESH_OPEN: &str = "mesh.open";
+    pub const MESH_OP: &str = "mesh.op";
+    pub const MESH_STATS: &str = "mesh.stats";
+    pub const MESH_SAVE: &str = "mesh.save";
+
+    // The level editor's BSP tab: the structure's own geometry in the World
+    // (docs/apps/studio/bsp-editing.md).
+    pub const BSP_MESH_STATE: &str = "bsp.mesh.state";
+    pub const BSP_MESH_PICK: &str = "bsp.mesh.pick";
+    pub const BSP_MESH_SELECT: &str = "bsp.mesh.select";
+    pub const BSP_MESH_OP: &str = "bsp.mesh.op";
+    pub const BSP_MESH_UNDO: &str = "bsp.mesh.undo";
+    pub const BSP_MESH_SAVE: &str = "bsp.mesh.save";
 
     // The Textures tool (docs/tools/mesh-edit/modeling.md, "Texture editing").
     pub const BITMAP_LIST: &str = "bitmap.list";
@@ -670,6 +693,10 @@ pub mod method {
     pub const BITMAP_SPRITE_REMOVE: &str = "bitmap.sprite.remove";
     pub const BITMAP_CHANNEL_COPY: &str = "bitmap.channel_copy";
     pub const BITMAP_TURN: &str = "bitmap.turn";
+    // The Bitmaps tab's editor (docs/apps/studio/texture-editor.md).
+    pub const BITMAP_MOVE: &str = "bitmap.move";
+    pub const BITMAP_ADJUST_PREVIEW: &str = "bitmap.adjust.preview";
+    pub const BITMAP_SAVE: &str = "bitmap.save";
 
     // Image generation (docs/apps/studio/agent-api/agent-api.md, "Generating images").
     pub const IMAGE_GENERATE: &str = "image.generate";

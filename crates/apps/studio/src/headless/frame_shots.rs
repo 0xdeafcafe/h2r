@@ -125,13 +125,14 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(strip[2] - strip[0], 440.0, "the default level column");
     let jobs = crate::app::level_tab::LevelTab::ALL;
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    let picker = "##scenario-view>###scenario-view";
-    h.step(&mut app, &click(picker)).unwrap();
-    h.step(&mut app, &click("###scenario-view-option-Scripts")).unwrap();
+    // The level's views are a visible tab row under the level tabs,
+    // Light among them.
+    shot(&mut h, &mut app, &dir, "0-level-views-row");
+    assert!(h.scene.find("##scenario-view>###scenario-view-option-Light").is_ok(), "Light is a visible view");
+    h.step(&mut app, &click("##scenario-view>###scenario-view-option-Scripts")).unwrap();
     assert_eq!(app.frame.chain.current().unwrap().lens, "scripts");
     assert!(rect(&h, "scripts").is_some());
-    h.step(&mut app, &click(picker)).unwrap();
-    h.step(&mut app, &click("###scenario-view-option-Overview")).unwrap();
+    h.step(&mut app, &click("##scenario-view>###scenario-view-option-Overview")).unwrap();
     assert_eq!(app.frame.chain.current().unwrap().lens, "primary");
 
     // With the user's wide World, the column stays at 360 pt and the
@@ -393,7 +394,12 @@ fn the_frame_screens_render_with_one_shape() {
     hop(&mut app, tag(b"weap", "objects\\test\\blaster"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "3-tag-data-here-20");
     assert_eq!(app.frame.chain.links.len(), 3);
-    let share = here_share(&h, "viewport", "bench-head");
+    // The Bench holds the Map tags column and the tag's sheet.
+    let column = rect(&h, "bench-map-tags").expect("the Map tags column beside the tag");
+    let (here, head) = (rect(&h, "viewport").unwrap(), rect(&h, "bench-head").unwrap());
+    assert!(column[2] <= head[0] + 1.0, "the column is left of the sheet: {column:?} {head:?}");
+    let bench = head[2] - column[0];
+    let share = (here[2] - here[0]) / (here[2] - here[0] + bench);
     assert!((0.4..0.6).contains(&share), "a Form is 50 / 50: {share}");
 
     // Bitmap: an Editor, so the bench has the room: Here at 20 %, 288 pt
@@ -423,6 +429,20 @@ fn the_frame_screens_render_with_one_shape() {
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
     assert!(rect(&h, "bench-packages").is_some());
+
+    // Game types are global: the bar's menu opens their workspace over
+    // whatever level is open (the menu also shows the floating surfaces'
+    // padding, border and shadow), and no level tab edits them.
+    let click = |target: &str| Step::Click(target.into(), Button::Left);
+    h.step(&mut app, &click("##studio-bar>###bar-game-types")).unwrap();
+    shot(&mut h, &mut app, &dir, "7a-game-types-menu");
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+    assert!(crate::app::level_tab::LevelTab::parse("Game types").is_none());
+    app.frame.chain.restore(None);
+    app.dispatch(Action::SetTool(crate::app::ToolKind::Variants));
+    shot(&mut h, &mut app, &dir, "7b-game-types-workspace");
+    assert_eq!(app.surface(), crate::app::Surface::Variants);
+    app.dispatch(Action::SetTool(crate::app::ToolKind::Scenario));
 
     // The game: a paired game, the Engine bench.
     let game = fake::Game::start("frame-shots", "example", SessionKind::Local);
@@ -776,8 +796,10 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     let head = rect(&h, "bench-head").expect("the form's header");
     assert!(tree[2] <= head[0] + 1.0, "the tree is left of the fields: {tree:?} {head:?}");
     assert!(rect(&h, "bench-links").is_none());
-    h.scene.find("###tag-links-References").expect("the References fold is in the tag form");
-    h.scene.find("###tag-links-Where used").expect("the Where used fold is in the tag form");
+    // One Links section with its chips, and the path row's copy button.
+    h.scene.find("###tag-links-all").expect("the Links section is in the tag form");
+    h.scene.find("##tag-path-copy").expect("the path row has a copy button");
+    assert!(h.scene.find("###tag-links-References").is_err(), "no References fold beside Links");
     drop(turn);
 }
 
@@ -909,4 +931,26 @@ fn the_level_sidebar_lists_the_maps_tags_by_type() {
     h.step(&mut app, &click(&row)).unwrap();
     let link = app.frame.chain.current().expect("the tag's link");
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
+
+    // The click previews the tag in a tab, its fields editable at once,
+    // the map's tags in a column beside it and the scope chip in the head.
+    app.frame.map_tags.text.clear();
+    h.frames(&mut app, 3).unwrap();
+    let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
+    assert_eq!(app.front_doc(), Some(weap));
+    assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview), "a single click previews");
+    assert!(rect(&h, "bench-map-tags").is_some(), "the Map tags column stands beside the tag");
+    h.scene.find("This map###tag-scope").expect("the scope chip says where edits go");
+    shot(&mut h, &mut app, &dir, "0i-level-tag-beside-map-tags");
+
+    // Another tag clicked in the column takes the preview tab (the words
+    // open its group).
+    app.frame.map_tags.text = "kit".into();
+    h.frames(&mut app, 2).unwrap();
+    let kit = crate::app::shell_tests::kit_id();
+    h.step(&mut app, &click(&format!("###map-tags-column-tag-{:08x}", kit.0))).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
+    assert!(!app.tabs().iter().any(|t| t.doc == weap), "the kit took the weapon's preview tab");
+    shot(&mut h, &mut app, &dir, "0j-level-tag-preview-replaced");
 }

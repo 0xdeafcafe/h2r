@@ -13,7 +13,9 @@ use super::*;
 use crate::app::{Action, PlaylistEdit, Selection};
 
 mod anim_save_tests;
+mod load_hold_tests;
 mod bitmaps_tests;
+mod texture_editor_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
 mod blockout_edit_tests;
@@ -41,12 +43,15 @@ mod patches_tests;
 mod bench_tests;
 mod world_tests;
 mod light_tools_tests;
+mod env_tests;
 mod inspect_tests;
 mod disc_tests;
 mod links_tests;
 mod tag_form_tests;
 mod mesh_tool_tests;
+mod model_edit_tests;
 mod areas_tests;
+mod bsp_mesh_tests;
 mod interact_tests;
 mod forge_tests;
 mod mods_tests;
@@ -72,6 +77,7 @@ mod new_map_tests;
 mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
+mod place_tests;
 mod update_tests;
 
 struct Temp(PathBuf);
@@ -375,6 +381,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::create_dir_all(t.path("out")).unwrap();
             std::fs::write(t.path("out/clip.wav"), import_tests::tone(1, 22_050, 640)).unwrap();
         }
+        // The textured map with a level, its floor picked (moved, for undo
+        // and save).
+        n if n.starts_with("bsp.mesh.") => bsp_mesh_tests::setup(api, app, t, n),
         m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_MIPS | m::PIXELS_SAVE => {
             // A package `mine`, the invented ramp, and the document open on it.
             pixels_tests::setup(api, app, t, name);
@@ -621,6 +630,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::MESH_TRANSFORM
         | m::MESH_OPS
         | m::MESH_APPLY
+        | m::MESH_OPEN
+        | m::MESH_OP
+        | m::MESH_STATS
+        | m::MESH_SAVE
         | m::INSPECT_FACE
         | m::MESH_SCULPT => {
             // The invented textured map: one BSP (e1000004) whose one
@@ -635,10 +648,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             };
             std::fs::write(&map, bytes).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
-            if !matches!(name, m::GEOMETRY_LIST | m::GEOMETRY_OPEN) {
+            if !matches!(name, m::GEOMETRY_LIST | m::GEOMETRY_OPEN | m::MESH_OPEN) {
                 c(m::GEOMETRY_OPEN, json!({"target": "cluster:e1000004:0"}));
             }
-            if matches!(name, m::MESH_TRANSFORM | m::MESH_UV_TRANSFORM | m::MESH_UV_PROJECT | m::MESH_UV_GET) {
+            if matches!(name, m::MESH_TRANSFORM | m::MESH_OP | m::MESH_UV_TRANSFORM | m::MESH_UV_PROJECT | m::MESH_UV_GET) {
                 c(m::MESH_SELECT, json!({"all": true}));
             }
         }
@@ -661,7 +674,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::BITMAP_SPRITE_SET
         | m::BITMAP_SPRITE_REMOVE
         | m::BITMAP_CHANNEL_COPY
-        | m::BITMAP_TURN => {
+        | m::BITMAP_TURN
+        | m::BITMAP_MOVE
+        | m::BITMAP_ADJUST_PREVIEW
+        | m::BITMAP_SAVE => {
             // The invented textured map: its floor bitmap is 4 by 4,
             // one `A8R8G8B8` colour.
             let map = t.path("textured.map");
@@ -1777,6 +1793,8 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/light_tools_tests.rs).
                         | m::LIGHT_VIEW
                         | m::LIGHT_INSPECT
+                        // A time of day goes to a game (api/tests/env_tests.rs).
+                        | m::ENV_SET
                         // No Studio window to pop the picture out into
                         // (api/tests/game_tests.rs hosts one).
                         | m::GAME_PLACEMENT
@@ -1796,6 +1814,11 @@ fn every_method_in_methods_has_a_test() {
             // model section that is not open (the refusal of any other
             // target is `use_for_lower_lods_is_for_model_sections`).
             (None, Err(e)) if d.name == m::GEOMETRY_LOWER_LODS && e.code == code::NO_DOCUMENT => {}
+            // The invented map has no render model to open by name, and
+            // nothing is edited to save (api/tests/model_edit_tests.rs
+            // saves an edit and reads it back).
+            (None, Err(e)) if d.name == m::MESH_OPEN && e.code == code::INVALID_PARAMS => {}
+            (None, Err(e)) if d.name == m::MESH_SAVE && e.code == code::NO_DOCUMENT => {}
             // The invented map has no shader to name a slot of: the
             // picker's refusals and the package are `workspace::slot_art`'s
             // own tests.
@@ -1879,6 +1902,9 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::CONCEPT_SETTLE && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
+            // No bake ran in this session, so its example id names none
+            // (`light_bake_tests` runs one).
+            (None, Err(e)) if matches!(d.name, m::LIGHTING_BAKE_RESULT | m::LIGHTING_BAKE_CANCEL | m::LIGHTING_BAKE_RELOAD) && e.code == code::REFUSED => {}
             (None, Err(e)) => panic!("{} {params}: {e}", d.name),
             (None, Ok(v)) => {
                 assert!(

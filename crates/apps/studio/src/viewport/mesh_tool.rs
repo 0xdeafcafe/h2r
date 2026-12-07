@@ -52,7 +52,7 @@ pub(crate) fn mesh_target(app: &App) -> Option<Target> {
 }
 
 /// The ImGui key a chord of the keymap names.
-fn imgui_key(name: &str) -> Option<Key> {
+pub(crate) fn imgui_key(name: &str) -> Option<Key> {
     Some(match name {
         "1" => Key::Key1,
         "2" => Key::Key2,
@@ -67,6 +67,7 @@ fn imgui_key(name: &str) -> Option<Key> {
         "J" => Key::J,
         "L" => Key::L,
         "M" => Key::M,
+        "N" => Key::N,
         "R" => Key::R,
         "S" => Key::S,
         "T" => Key::T,
@@ -187,6 +188,17 @@ impl ViewportView {
             self.mesh.down = None;
             let to = pointer.uv;
             let dragged = (to[0] - from[0]).abs() > CLICK_SLACK || (to[1] - from[1]).abs() > CLICK_SLACK;
+            // In the BSP tab a click may land on another cluster, which
+            // it opens (app::bsp_edit, `BspAction::Pick`).
+            if !dragged && surface == GizmoSurface::Viewport && super::bsp_area::bsp_tab(app) {
+                actions.push(Action::Bsp(crate::app::bsp_edit::BspAction::Pick {
+                    origin: pointer.ray.origin,
+                    dir: pointer.ray.dir,
+                    extend: press.extend,
+                    mode: None,
+                }));
+                return;
+            }
             let ops = if dragged {
                 mesh_tool::box_ops(mesh, &pointer.camera, pointer.aspect, from, to, press.extend)
             } else {

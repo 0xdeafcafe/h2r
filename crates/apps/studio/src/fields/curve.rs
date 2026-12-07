@@ -444,7 +444,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
     ui.same_line();
     let off = ui.begin_disabled_with_cond(read_only);
     let mut ranged = f.is_ranged();
-    if theme::checkbox(ui, &"Ranged##ranged", &mut ranged) {
+    if theme::checkbox(ui, "Ranged##ranged", &mut ranged) {
         let mut next = f.clone();
         next.flags = (next.flags & !1) | u8::from(ranged);
         write(actions, open, start, &next);

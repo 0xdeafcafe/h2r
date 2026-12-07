@@ -791,6 +791,32 @@ pub fn fixture_with_object_collision() -> Vec<u8> {
     b
 }
 
+/// [`fixture_with_launcher`]'s phantom type: its direction acceleration
+/// and its direction speed.
+pub const LAUNCHER_ACCELERATION: f32 = 20.0;
+pub const LAUNCHER_SPEED: f32 = 3.0;
+
+/// [`fixture_with_object_collision`] whose `phmo` pushes: one phantom type
+/// (`+0x28`, [`LAUNCHER_ACCELERATION`] at `+0x30`, [`LAUNCHER_SPEED`] at
+/// `+0x34`) that its one material (`+0x40`, phantom type at `+8`) names,
+/// the material of its sphere.
+pub fn fixture_with_launcher() -> Vec<u8> {
+    let mut b = fixture_with_object_collision();
+    let file = |at: usize| META_FILE + at;
+    let addr = |at: usize| META + at as u32;
+    let p = file(OBJ_PHMO);
+    let (phantom, material) = (OBJ_PHMO + 0x220, OBJ_PHMO + 0x290);
+    assert!(material + 0xc <= OBJ_PHMO + OBJ_PHMO_SIZE);
+    put(&mut b, p + 0x28, 1);
+    put(&mut b, p + 0x2c, addr(phantom));
+    putf(&mut b, file(phantom) + 0x30, LAUNCHER_ACCELERATION);
+    putf(&mut b, file(phantom) + 0x34, LAUNCHER_SPEED);
+    put(&mut b, p + 0x40, 1);
+    put(&mut b, p + 0x44, addr(material));
+    b[file(material) + 8..file(material) + 10].copy_from_slice(&0i16.to_le_bytes());
+    b
+}
+
 /// Where [`fixture_with_textured_bsp`]'s tags are in the metadata, and
 /// their sizes: the structure BSP, its lightmap, the floor's shader, its
 /// base map and the lightmap page.

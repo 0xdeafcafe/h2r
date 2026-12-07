@@ -12,7 +12,15 @@ use scenario_edit::geometry::Camera;
 
 use super::{Pointer, Press, ViewportView};
 use crate::app::bsp_areas::{AreaAction, AreaMode};
+use crate::app::bsp_edit::BspAction;
+use crate::app::level_tab::LevelTab;
 use crate::app::{Action, App};
+
+/// The level editor's BSP tab is the one shown: a click in the World edits
+/// the level's geometry.
+pub(crate) fn bsp_tab(app: &App) -> bool {
+    app.level_tab() == Some(LevelTab::Bsp)
+}
 
 /// The hovered area's outline: thin and light.
 const HOVER: [f32; 4] = [1.0, 1.0, 1.0, 0.85];
@@ -46,14 +54,26 @@ impl ViewportView {
             return;
         }
         let hit = app.hover_area(pointer.ray.origin, pointer.ray.dir);
-        if press.pressed {
+        if !press.pressed {
+            return;
+        }
+        // In the BSP tab one click opens the area and picks its element
+        // under the pointer (docs/apps/studio/bsp-editing.md).
+        if bsp_tab(app) && hit.is_some() {
+            actions.push(Action::Bsp(BspAction::Pick {
+                origin: pointer.ray.origin,
+                dir: pointer.ray.dir,
+                extend: press.extend,
+                mode: None,
+            }));
+        } else {
             actions.push(Action::Area(AreaAction::Select(hit.map(|h| h.0))));
         }
     }
 
     /// The hovered and selected areas over the picture drawn by `camera`.
     pub(crate) fn area_overlay(&self, ui: &Ui, app: &App, camera: &Camera, origin: [f32; 2], size: [f32; 2]) {
-        if app.areas.mode != AreaMode::Geometry {
+        if app.areas.mode != AreaMode::Geometry && !bsp_tab(app) {
             return;
         }
         let aspect = size[0] / size[1].max(1.0);

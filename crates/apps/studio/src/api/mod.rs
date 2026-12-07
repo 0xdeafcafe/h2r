@@ -28,6 +28,7 @@ use crate::App;
 mod ai;
 mod anim;
 mod areas;
+mod bsp_mesh;
 mod interact;
 mod assets;
 mod bitmaps;
@@ -75,6 +76,8 @@ mod bench_compare;
 mod bench_draft;
 mod world;
 mod light_tools;
+mod environment;
+mod place;
 mod inspect;
 pub(crate) use world::move_place as world_move;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
@@ -637,7 +640,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The level editor, divider, drawer and level sidebar: `level_tab` opens Scenario, Cinematics, Animations, HUD, Game types, Bitmaps, Models or BSP beside the level viewport; `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, map-tags, patches, problems, generate, console) or closes it with \"\"; `sidebar` switches the Scenario editor's list between the placements Hierarchy and the open map's Tags, and `tags` sets that list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Tags list's groups when a level is open; chain.get carries it as `layout`",
+        "The level editor, divider, drawer and level sidebar: `level_tab` opens Scenario, Cinematics, Animations, HUD, Bitmaps, Models or BSP beside the level viewport; `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (library, map-tags, patches, problems, generate, console) or closes it with \"\"; `sidebar` switches the Scenario editor's list between the placements Hierarchy and the open map's Tags, and `tags` sets that list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Tags list's groups when a level is open; chain.get carries it as `layout`",
         r#"{"here?":"75|50|20","drawer?":"string","level_tab?":"string","sidebar?":"hierarchy|tags","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
         r#"{"here":"integer","drawer":"string|null","level_tab":"string|null","sidebar":"hierarchy|tags","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"library"}"#,
@@ -707,9 +710,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_TABS,
-        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo",
+        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it)",
         "{}",
-        r#"{"front":"string|null","home":"boolean","tool":"string","scope":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?}]"}"#,
+        r#"{"front":"string|null","home":"boolean","tool":"string","scope":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?,preview?,scope?}]"}"#,
         "null",
     ),
     def(
@@ -735,8 +738,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_OPEN,
-        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Browser does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `fields` a `tag:` asset opens as fields: its tab shows the field panel in place of its group's editor (`editor` field_panel and `fields` true on the tab) until it is opened without",
-        r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","fields?":"boolean","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean"}"#,
+        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Browser does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `fields` a `tag:` asset opens as fields: its tab shows the field panel in place of its group's editor (`editor` field_panel and `fields` true on the tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab)",
+        r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","fields?":"boolean","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean","preview?":"boolean"}"#,
         r#"{"tab":"{doc,kind,title,tool,dirty,can_undo,can_redo,front,...}","front":"string|null","log":"[string]"}"#,
         r#"{"tag":"itmc:objects\\test\\kit"}"#,
     ),
@@ -1301,6 +1304,11 @@ pub struct Api {
     /// `check.sweep`'s jobs, advanced between frames
     /// ([`Self::step_sweeps`]).
     sweeps: sweep::Sweeps,
+    /// Requests held while a level loads on its worker
+    /// (`app::loading`), answered in order once it is in. `true` marks
+    /// the call that started the open: it runs again then, and answers
+    /// what it would have answered had the open been inline.
+    held: std::collections::VecDeque<(server::Incoming, bool)>,
 }
 
 impl Default for Api {
@@ -1318,6 +1326,7 @@ impl Api {
             gpu: None,
             window: false,
             waits: Vec::new(),
+            held: Default::default(),
             lent: None,
             grants: std::sync::Arc::new(scope::Grants::new()),
             sweeps: Default::default(),
@@ -1619,13 +1628,49 @@ impl Api {
         rx: &std::sync::mpsc::Receiver<server::Incoming>,
     ) -> usize {
         self.run_preview_asks(app);
+        app.poll_loads();
         let mut n = 0;
-        while let Ok(inc) = rx.try_recv() {
-            self.take(app, inc);
+        loop {
+            // While a level loads, calls wait their turn: each one after
+            // the call that started it sees the level in
+            // (docs/apps/studio/loading.md, "The agent API").
+            if app.loads.busy() {
+                while let Ok(inc) = rx.try_recv() {
+                    self.held.push_back((inc, false));
+                }
+                break;
+            }
+            let (inc, replay) = match self.held.pop_front() {
+                Some(held) => held,
+                None => match rx.try_recv() {
+                    Ok(inc) => (inc, false),
+                    Err(_) => break,
+                },
+            };
+            if replay {
+                app.replay_loads(|app| self.take(app, inc));
+            } else {
+                self.take(app, inc);
+            }
             n += 1;
         }
         self.settle_waits(app);
         n
+    }
+
+    /// How many calls wait on a level loading.
+    pub fn held(&self) -> usize {
+        self.held.len()
+    }
+
+    /// Whether the call just run started a level loading on its worker
+    /// since `generation`: it is held, to run again once the level is in.
+    fn hold_for_load(&mut self, app: &App, generation: u64, inc: server::Incoming) -> Option<server::Incoming> {
+        if app.loads.generation() != generation && app.loads.busy() {
+            self.held.push_front((inc, true));
+            return None;
+        }
+        Some(inc)
     }
 
     /// Answers one request from the socket. A `review.wait` with no
@@ -1634,17 +1679,25 @@ impl Api {
     fn take(&mut self, app: &mut App, inc: server::Incoming) {
         // An agent connection's call: the scope, before anything else
         // (review.wait is not on its list, so is never parked for it).
+        let generation = app.loads.generation();
         if let scope::Actor::Agent(b) = &inc.actor {
             let b = b.clone();
             let id = inc.request.id.clone();
             let r = self.call_as(app, &b, &inc.request.method, inc.request.params.clone());
+            let Some(inc) = self.hold_for_load(app, generation, inc) else {
+                return;
+            };
             return inc.answer(id.map(|id| match r {
                 Ok(v) => Response::ok(id, v),
                 Err(e) => Response::err(id, e),
             }));
         }
         if inc.request.method != m::REVIEW_WAIT || inc.request.id.is_none() {
-            return inc.answer(self.handle(app, inc.request.clone()));
+            let r = self.handle(app, inc.request.clone());
+            let Some(inc) = self.hold_for_load(app, generation, inc) else {
+                return;
+            };
+            return inc.answer(r);
         }
         // The shape check, and the answer as the list is now.
         let (inc, reply) = match self.call(app, m::REVIEW_WAIT, inc.request.params.clone()) {

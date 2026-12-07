@@ -1,0 +1,139 @@
+# Editing the level's geometry in the BSP tab
+
+Status: Partly built. Tested on the invented level map only; no game run has loaded a saved geometry patch.
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`). Tests: `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`.
+Switch: none (Edit > Allow unverified geometry writes gates the save).
+
+The level view's BSP tab edits the structure BSP's own render geometry in
+the World, like Blender's edit mode: click a cluster to open it and pick
+its face, edge or vertex, then move, extrude, delete or merge. Each edit
+is one Modeling op (`MeshOp`, [modeling.md](../../tools/mesh-edit/modeling.md)),
+one undo step, with the structure's level collision rebuilt with it. The
+rule: an edit the collision cannot follow is refused whole, with the
+reason, and changes nothing.
+
+## How it works
+
+```
+click in World ──► BspAction::Pick ─► hit on open mesh, or a nearer cluster
+                                       (opened: AreaMode::Geometry, keep_collision)
+                                     ─► mesh_tool::pick ─► MeshOp::Select
+panel / bsp.mesh.op ─► ModelAction::Seal + Apply ─► GeometrySession::apply
+                                     ─► follows(t)? ─► stroke_collision(t)
+                                         (StructureLevel::rebuild, portals, paths)
+                                     ─► push_geometry_changes ─► live view
+Save ─► App::save_bsp ─► file / map package: Action::Save
+                       └► edit target: geometry_map ─► content::patch::diff
+                                         ─► put_map_patch (map-patch item)
+```
+
+| Control (BSP tab) | Action | API |
+|---|---|---|
+| Click in the World | `BspAction::Pick` | `bsp.mesh.pick` |
+| Vertex / Edge / Face | `MeshOp::Mode` | `bsp.mesh.select {mode}` |
+| Box drag (viewport) | `mesh_tool::box_ops` | `bsp.mesh.select {box}` |
+| Select coplanar | `BspAction::SelectCoplanar` | `bsp.mesh.select {coplanar}` |
+| Modeling keys, gizmo | Modeling ops | `bsp.mesh.op` |
+| Keep collision in step | `BspAction::KeepCollision` | state `keep_collision` |
+| Bake in Light | opens the Light lens | `lighting.bake` |
+| Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
+| Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
+
+An area picked in the tab but not open shows **Edit geometry**
+(`ui::bsp_edit::closed`). Once open, the rows above the Modeling tools
+show the mode, the counts, the collision line, the rebake note and Save
+with why a save is refused.
+
+### Select coplanar
+
+`mesh_edit::coplanar::coplanar_faces` walks from the selected faces over
+shared edges to every face whose normal is within `angle` (1 degree by
+default) and whose corners lie within `distance` (0.01) of the seed's
+plane. The result is added as one `MeshOp::Select`, so the op log replays
+it.
+
+### Collision in step
+
+`GeometrySession::keep_collision(structure, on)` puts a structure in
+step; the BSP tab turns it on for every area it opens (on by default).
+For a cluster in step, every op that changes the surface
+(`changes_surface`: not selection, mode, normals or UVs) runs
+`stroke_collision`, the sculpt's rebuild
+([realtime-edits.md](realtime-edits.md)): the level BSP is rebuilt from
+the before and after triangles, the portals follow, and pathfinding is
+rebuilt. The rebuilt level reaches the live view on the existing path
+(`play/collision_sync`).
+
+| `CollisionState` | Line in the tab |
+|---|---|
+| `file` | as the file holds it |
+| `in_step {removed, added}` | rebuilt with the edit |
+| `pending` | a drag (merge key) not yet sealed: rebuilt at the seal |
+| `stale` | edits made with keep off: players collide with the old surface |
+
+A drag rebuilds once, when it is sealed (`settle_level`); a seal the
+compiler refuses undoes the drag and the reason is the error line.
+
+### Lightmaps
+
+`lightmap_stale` counts faces with the `LIGHTMAP_STALE` flag, faces with
+no source face (new) and faces with a corner whose position changed. The
+tab says "Needs rebake: N faces" with **Bake in Light**, which opens the
+Scenario tab's Light lens ([light-lens.md](light-lens.md)).
+
+### Saving
+
+| Map's home | Save does |
+|---|---|
+| A file saved before | `Action::Save`, the whole map |
+| A map package | `Action::Save` into it |
+| The disc (edit target) | a `map-patch` item in the edit target (else `scratch`) |
+
+For the edit target, `geometry_map` writes the geometry changes alone
+over the disc map, `content::patch::diff` makes the PPF or BPS against
+the disc bytes, and `put_map_patch` (the model editor's save too, over
+the same geometry changes) writes `maps/<map>/geometry.bps` and
+`maps/<map>/geometry.base.toml` (`map`, `sha256`, `title`) and keeps the
+map's one item. The map's other edits stay the
+package's edit lines. File > Save on an edit target also saves the
+geometry this way.
+
+## Interfaces
+
+`bsp.mesh.*` ([agent-api-extensions.md](agent-api/agent-api-extensions.md)):
+
+| Method | Params | Does |
+|---|---|---|
+| `bsp.mesh.state` | | the open area's status |
+| `bsp.mesh.pick` | `origin, dir, mode?, extend?` | a World click |
+| `bsp.mesh.select` | `mode?` and `ids`/`all`/`none`/`invert`/`coplanar`/`box` | selection, one step |
+| `bsp.mesh.op` | `op` (move, extrude, delete, merge, dissolve, flip) or `ops` | one step, collision in step |
+| `bsp.mesh.undo` | `redo?` | the map's undo |
+| `bsp.mesh.save` | `package?` | as Save |
+
+Each answers the state: `target, area, mode, selected, verts, faces, ops,
+collision, keep_collision, lightmap_stale, needs_rebake, class,
+save_refusal`.
+
+## Rules and limits
+
+- Instanced geometry in step is refused (`INSTANCE_REFUSAL`): its own
+  collision is not rebuilt. Turn Keep collision in step off to edit it.
+- An edit the collision compiler or a portal refuses (deleting the floor
+  under a portal, a merge that opens it) is REFUSED with the reason.
+- Save is refused with the reason: no edits, Allow unverified geometry
+  writes off, an edit the format cannot hold, a shared cache, a texture
+  edit that moved a tag, a map opened from a package's own map.
+- Hover and the first click use the file's triangles; once a cluster is
+  open, its edited mesh is picked.
+
+## Not verified
+
+- The game building a package's `map-patch` together with its edit lines.
+- The live view after an in-step edit on a real map (the collision sync
+  path is the sculpt's, tested there).
+
+## Related
+
+[modeling.md](../../tools/mesh-edit/modeling.md),
+[realtime-edits.md](realtime-edits.md), [light-lens.md](light-lens.md).

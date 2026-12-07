@@ -206,8 +206,14 @@ impl App {
         }
     }
 
-    /// Run once a frame before the frame draws.
+    /// Run once a frame before the frame draws. A tag list's preview ask
+    /// lasts until the open it asked for has run.
     pub fn sync_bench(&mut self) {
+        self.sync_bench_links();
+        self.frame.tab_open = super::TabOpen::Keep;
+    }
+
+    fn sync_bench_links(&mut self) {
         self.open_level();
         // A document with no address came to the front: back to Here,
         // unless the bench in front opened it (a HUD's or a screen's tool).

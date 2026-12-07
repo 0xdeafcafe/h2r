@@ -50,7 +50,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         ui.text_disabled("Choose a package after Create");
     }
     let width = (ui.main_viewport().work_size()[0] * 0.8).min(360.0);
-    if let Some(_groups) = theme::combo(ui, &"##create-tag-group", &group_label(draft.group), width) {
+    if let Some(_groups) = theme::combo(ui, "##create-tag-group", &group_label(draft.group), width) {
         let mut groups: Vec<_> = draft.scope.groups().map(|g| (group_label(g), g)).collect();
         groups.sort_by(|a, b| a.0.cmp(&b.0));
         for (label, group) in groups {

@@ -21,7 +21,8 @@ pub(super) use object::ObjectDispatch;
 
 /// How often the idle link polls the game.
 pub const POLL: Duration = Duration::from_millis(250);
-/// How long one call may take before the link is taken as lost.
+/// How long one call may wait for its answer. A slow answer fails that
+/// call only; the connection stays up and the late reply is skipped.
 const CALL_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What a call was for, so its answer finds its way back.
@@ -322,7 +323,12 @@ fn run(
                     }
                 };
                 let result = checked.and_then(|()| c.call(&call.method, call.params));
-                let broke = matches!(&result, Err(e) if lost(e));
+                // A map reload's reply can be lost with the load itself: its
+                // timeout reconnects, and the reconnect checks the map's
+                // identity (`play::reload_tests`). Any other slow call fails
+                // alone and the link stays up.
+                let broke = matches!(&result, Err(e)
+                    if lost(e) || (e.is_timeout() && matches!(call.purpose, Purpose::Reload(_))));
                 if broke {
                     let _ = events.send(Event::Lost(result.unwrap_err().to_string()));
                     return;
@@ -332,6 +338,10 @@ fn run(
                     method: call.method,
                     result: result.map_err(|e| match e {
                         CallError::Rpc(e) => e,
+                        e if e.is_timeout() => agent_proto::RpcError::new(
+                            agent_proto::code::UNAVAILABLE,
+                            format!("no answer in {:?}; the game is busy", options.call_timeout),
+                        ),
                         e => agent_proto::RpcError::new(
                             agent_proto::code::UNAVAILABLE,
                             e.to_string(),
@@ -349,6 +359,8 @@ fn run(
                     Ok(status) => {
                         let _ = events.send(Event::Poll(status));
                     }
+                    // A busy game (a load, a bake) answers late: poll again.
+                    Err(e) if e.is_timeout() => {}
                     Err(e) => {
                         let _ = events.send(Event::Lost(e.to_string()));
                         return;
@@ -395,7 +407,7 @@ fn clear_leases(client: &mut Client, close: Close) {
 
 /// An error that means the connection is gone (not a refused request).
 fn lost(e: &CallError) -> bool {
-    !matches!(e, CallError::Rpc(_))
+    !matches!(e, CallError::Rpc(_)) && !e.is_timeout()
 }
 
 #[cfg(all(test, unix))]

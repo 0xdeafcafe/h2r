@@ -286,9 +286,20 @@ choice held:
 | a held choice outside them stays listed until changed away from | `h1_options::listed`, `Bindings::offer` |
 
 `game_core::sandbox` holds the id in force; the vfs level backend reads it
-at each open, and `Backend::map_changed` reports a level whose key moved so
-`boot::map_slots` drops the cached copy. A sandbox the set does not offer
-fails the build with its name.
+at each open, and `Backend::map_changed` reports a level whose key moved.
+The game's cache slots are keyed by path alone, so the `map-slots` feature
+(`game_core::map_slots`) retires the stale copy in two places:
+
+| When | Slots | What goes |
+|---|---|---|
+| every 500 ms, copier idle | 3-5 but the current map's | the resident header (`drop_slot`) |
+| a game is queued (`OPTIONS_QUEUE`: the menus, `game.load`, a rules restart) | 3-5, the current map's included | the path key (`retire_keys`) |
+
+The second covers loading the running level again after
+`settings.set game.sandbox`: the copier misses and copies the new build
+rather than reusing the old one under the new build's entry
+([cache-slots.md](../../runtime/cache-slots.md#changed-maps)). A sandbox
+the set does not offer fails the build with its name.
 
 ### Applying to the game in play
 

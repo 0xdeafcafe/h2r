@@ -40,6 +40,7 @@ pub enum Request {
 /// round`, `Run mission`) for the no-game state.
 pub fn draw(ui: &Ui, app: &mut App, st: &mut LightUi, run: &str, offered: bool) -> Option<Request> {
     app.pairing.engine.params_wanted = true;
+    super::light_env::draw(ui, app);
     super::light_bake::draw(ui, app);
     let paired = app.pairing.published.is_some();
     if !paired || !offered {
@@ -118,8 +119,8 @@ fn no_game(ui: &Ui, run: &str, paired: bool) -> Option<Request> {
     }
     theme::section(ui, "No game paired");
     ui.text_wrapped(
-        "The dials here are the running game's own: the sun, the lightmap's brightness, the live bounce \
-         and the clouds, changed live while you look. Start a game on this level, then tune it here.",
+        "Sun, atmosphere, fog, haze and shafts, clouds, live bounce and lightmap brightness are the running \
+         game's own dials, changed live while you look. Start a game on this level and they appear here.",
     );
     let start = controls::action(ui, run, "light-start");
     ui.set_item_tooltip("Starts the level in the World, as the scenario's run action does");
@@ -155,7 +156,7 @@ fn file_name(path: &str) -> &str {
 }
 
 /// One dial: its control, its line as the tooltip, and Reset once set.
-fn dial(ui: &Ui, app: &mut App, d: &Dial) {
+pub(super) fn dial(ui: &Ui, app: &mut App, d: &Dial) {
     let id = format!("dial-{}", d.name);
     let Some(value) = d.value.filter(|v| v.is_finite()) else {
         controls::readout(ui, &format!("{}: the game's own", d.label), None);
@@ -230,7 +231,7 @@ fn save_row(ui: &Ui, app: &App, st: &mut LightUi) {
     }
     if off.is_none() {
         ui.set_item_tooltip(
-            "Write the set cloud and sky fields into this map's items in content/sky; shows the change first",
+            "Write the cloud and sky fields to this map's content/sky items; shows the change first",
         );
     }
     if let Some(said) = &st.said {

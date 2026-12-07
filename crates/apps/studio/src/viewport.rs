@@ -16,6 +16,9 @@ pub(crate) mod bsp_area;
 pub(crate) mod mirror;
 pub(crate) mod nav;
 pub(crate) mod placing;
+pub(crate) mod place_tools;
+pub(crate) mod scatter;
+pub(crate) mod launch;
 pub(crate) mod placements;
 pub(crate) mod playtest;
 pub(crate) mod mesh_tool;
@@ -674,6 +677,8 @@ impl ViewportView {
         // Block-out mode: the grid, the gauges and the Draft preview.
         let underlay = self.blockout_underlay.sync(gpu, app);
         blockout::overlay(ui, app, &drawn_by, origin, size, underlay);
+        // Scatter's area and points, and the selected launcher's arc.
+        place_tools::overlay(ui, app, &drawn_by, origin, size);
         let (over_gizmo, using_gizmo) = (
             over_gizmo || over_area || over_brush,
             using_gizmo || using_area || using_brush,
@@ -804,6 +809,11 @@ impl ViewportView {
         // Block-out mode takes the pointer: its tools place, pick and resize
         // brushes (viewport/blockout.rs).
         if self.placing_text.is_none() && blockout::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
+            return;
+        }
+        // Scatter's area drag, the launcher's target and its handles
+        // (viewport/place_tools.rs).
+        if self.placing_text.is_none() && place_tools::input(ui, app, &pointer, press, hovered && !over_gizmo, size) {
             return;
         }
         let double =

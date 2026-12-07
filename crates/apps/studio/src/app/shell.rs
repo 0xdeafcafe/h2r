@@ -409,6 +409,9 @@ pub struct Tab {
     pub item_path: Option<String>,
     /// The tag bench as it was left, including its scope, lens and selection.
     pub(super) bench: Option<super::frame::Link>,
+    /// A tag's preview tab: the next tag previewed takes its place. An
+    /// edit, a double-click or a keeping open makes it a kept tab.
+    pub preview: bool,
 }
 
 /// The open tabs, in order, and the one in front.
@@ -432,6 +435,19 @@ impl Tabs {
     fn add(&mut self, tab: Tab) {
         if !self.has(tab.doc) {
             self.open.push(tab);
+        }
+    }
+    /// Add a tag's tab. A preview takes the place of the preview tab
+    /// already open, as VS Code's does; a tag already open stays where it
+    /// is, kept when this open keeps it.
+    fn open_tag(&mut self, tab: Tab) {
+        if let Some(open) = self.open.iter_mut().find(|t| t.doc == tab.doc) {
+            open.preview &= tab.preview;
+            return;
+        }
+        match self.open.iter().position(|t| t.preview).filter(|_| tab.preview) {
+            Some(i) => self.open[i] = tab,
+            None => self.open.push(tab),
         }
     }
     /// Set or clear the package item a tool document's tab was opened
@@ -695,6 +711,7 @@ impl App {
                     item: None,
                     item_path: None,
                     bench: None,
+                    preview: false,
                 });
                 if focus_new {
                     self.tabs.front = Some(doc);
@@ -744,7 +761,78 @@ impl App {
         // its tab.
         let tabs = &self.tabs;
         self.fields_only.retain(|id| tabs.has(Doc::Tag(*id)));
+        // An edit keeps a preview tab open.
+        let tags = &self.tags;
+        for tab in &mut self.tabs.open {
+            if tab.preview && matches!(tab.doc, Doc::Tag(id) if tags.is_changed(id)) {
+                tab.preview = false;
+            }
+        }
         self.sync_scope();
+    }
+
+    /// Keep a preview tab open: the next preview no longer replaces it
+    /// (a double-click on the tab or its row, **Keep open**).
+    pub fn pin_doc(&mut self, doc: Doc) {
+        if let Some(tab) = self.tabs.open.iter_mut().find(|t| t.doc == doc) {
+            tab.preview = false;
+        }
+    }
+
+    /// Open a tag of the open map in a kept tab just after the tab in
+    /// front, which stays in front (a Cmd/Ctrl-click in a tag list). The
+    /// scenario tag is the map's own tab. Whether a tab is open for it.
+    pub fn open_tag_beside(&mut self, id: TagId) -> bool {
+        self.sync_tabs();
+        if self.browsing().is_some() {
+            return false;
+        }
+        self.sync_tags();
+        let Some(t) = self.tags.tag(id) else { return false };
+        if kinds::kind(t.group).editor == Editor::Scenario {
+            return false;
+        }
+        let doc = Doc::Tag(id);
+        if self.tabs.has(doc) {
+            self.pin_doc(doc);
+            return true;
+        }
+        let at = self
+            .tabs
+            .front
+            .and_then(|f| self.tabs.open.iter().position(|t| t.doc == f))
+            .map_or(self.tabs.open.len(), |i| i + 1);
+        self.tabs.open.insert(at, Tab {
+            doc,
+            map: self.loaded.clone(),
+            item: None,
+            item_path: None,
+            bench: None,
+            preview: false,
+        });
+        true
+    }
+
+    /// Where the edits of a tag's tab go: its bench's scope while it is in
+    /// front, else the scope it was left with, else the open level's. None
+    /// for a tool's document and a tag this map may not write.
+    pub fn tab_scope(&self, doc: Doc) -> Option<super::frame::Scope> {
+        use super::frame::Scope;
+        let Doc::Tag(id) = doc else { return None };
+        let t = self.tags.tag(id).filter(|t| t.access == super::tag_doc::Access::Edit)?;
+        let key = ::tags::repo::TagKey::new(t.group, &t.name);
+        let holds = |l: &&super::frame::Link| {
+            matches!(&l.address, super::graph::Address::Tag { key: held, .. } if *held == key)
+        };
+        if self.front_doc() == Some(doc)
+            && let Some(link) = self.frame.chain.current().filter(holds)
+        {
+            return Some(link.scope.clone());
+        }
+        if let Some(link) = self.tab_bench(doc).filter(holds) {
+            return Some(link.scope.clone());
+        }
+        Some(self.loaded_map().map_or(Scope::Everywhere, |m| Scope::Level(m.to_owned())))
     }
 
     /// The Home tab is in front: the window shows the levels, and no
@@ -905,6 +993,8 @@ impl App {
     /// the front; a tag of the open map gets a tab (the scenario tag is the
     /// map's own).
     pub(super) fn open_doc(&mut self, doc: Doc) {
+        // A tag list's single click asks for the preview tab, once.
+        let preview = std::mem::take(&mut self.frame.tab_open) == super::frame::TabOpen::Preview;
         self.sync_tabs();
         let doc = match doc {
             Doc::Tag(id) => {
@@ -922,12 +1012,13 @@ impl App {
                     Doc::Map
                 } else {
                     let map = self.loaded.clone();
-                    self.tabs.add(Tab {
+                    self.tabs.open_tag(Tab {
                         doc,
                         map,
                         item: None,
                         item_path: None,
                         bench: None,
+                        preview,
                     });
                     doc
                 }
@@ -939,6 +1030,7 @@ impl App {
                     item: None,
                     item_path: None,
                     bench: None,
+                    preview: false,
                 });
                 doc
             }
@@ -1271,6 +1363,8 @@ impl App {
             v["fields"] = json!(self.as_fields(id));
             v["id"] = json!(format!("{:#010x}", id.0));
             v["map"] = json!(tab.map);
+            v["preview"] = json!(tab.preview);
+            v["scope"] = json!(self.tab_scope(doc).map(|s| s.id()));
             if let Some(t) = self.tags.tag(id) {
                 v["group"] = json!(kinds::group_id(t.group));
             }

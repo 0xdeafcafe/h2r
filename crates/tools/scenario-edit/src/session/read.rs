@@ -1,0 +1,354 @@
+//! Opening a map in two halves, so the slow half runs off the UI thread
+//! (docs/apps/studio/loading.md): [`read_map`] reads the scenario, the
+//! structure, the collision, the pathfinding and the art into a
+//! [`ReadMap`] and touches no [`Session`]; [`Session::install`] makes it
+//! the open map. [`Session::open_named`] is the two back to back.
+use std::sync::Arc;
+
+use super::{
+    Doc, FRAME_ASPECT, SCENE_CACHE, Session, opening_bounds, opening_points, placed_objects,
+    scene_key,
+};
+use crate::edit::History;
+use crate::geometry::{self, Camera};
+use crate::save::MapSource;
+use crate::scenario::{Changes, Scenario};
+use crate::scene::{Scene, SceneBuilder};
+use crate::{Error, Result};
+
+/// What [`read_map`] needs from the session, copied out of it so the read
+/// can run on another thread ([`Session::read_options`]).
+#[derive(Clone)]
+pub struct ReadOptions {
+    /// Whether the read builds the map's [`Scene`] and native world.
+    pub build_scenes: bool,
+    #[cfg(feature = "native-preview")]
+    pub palette: Option<crate::native_view::ScenePalette>,
+    /// The scenes kept for maps opened before (shared, not copied), so a
+    /// map opened again reuses its art.
+    scenes: Vec<(String, Arc<Scene>)>,
+}
+
+/// One stage of [`read_map`], in order, for a progress line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReadStage {
+    Scenario,
+    Structure,
+    Collision,
+    Pathfinding,
+    Objects,
+    Art,
+    NativeWorld,
+    NativeModels,
+}
+
+impl ReadStage {
+    /// How many stages a read has.
+    pub const COUNT: usize = 8;
+
+    /// Its place in the read, from 0.
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    /// What the stage reads, as a progress line says it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Scenario => "the scenario",
+            Self::Structure => "the structure",
+            Self::Collision => "the collision",
+            Self::Pathfinding => "the pathfinding",
+            Self::Objects => "the objects' collision",
+            Self::Art => "the textures and models",
+            Self::NativeWorld => "the lit world",
+            Self::NativeModels => "the object models",
+        }
+    }
+}
+
+/// Why a read stopped before it finished: a newer one took its place.
+pub const SUPERSEDED: &str = "a newer open took this one's place";
+
+/// A map read by [`read_map`], waiting for [`Session::install`].
+pub struct ReadMap {
+    doc: Doc,
+    camera: Camera,
+    status: String,
+    /// The scene built for the cache, under its key (none when the scene
+    /// came from the cache, or no scene was built).
+    new_scene: Option<(String, Arc<Scene>)>,
+}
+
+// A read crosses to the UI thread, with the options it was given.
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<ReadMap>();
+    send::<ReadOptions>();
+};
+
+impl ReadMap {
+    /// The map's name, as a package's base names it.
+    pub fn name(&self) -> &str {
+        &self.doc.name
+    }
+}
+
+/// Read the map `name` from `source` (its scenario, its structure BSP with
+/// the shared caches next to it, and its art when `options` builds scenes)
+/// without touching a session. `progress` is told each stage as it starts;
+/// it answers false to stop the read, which then fails with
+/// [`SUPERSEDED`].
+pub fn read_map(
+    source: MapSource,
+    name: &str,
+    cache_key: &str,
+    options: &ReadOptions,
+    progress: &mut dyn FnMut(ReadStage) -> bool,
+) -> Result<ReadMap> {
+    let mut stage = |s: ReadStage| {
+        if progress(s) {
+            Ok(())
+        } else {
+            Err(Error::Refused(SUPERSEDED))
+        }
+    };
+    stage(ReadStage::Scenario)?;
+    let mut map = source.open()?;
+    let mut scenario = Scenario::read(&mut map)?;
+    // The areas the map was saved with (`game_markers::record`): not
+    // edits. A record that does not read leaves the map without them,
+    // and the status says so.
+    let area_note = match source.areas() {
+        Ok(rows) => match scenario.load_areas(&rows) {
+            0 => String::new(),
+            lost => format!(", {lost} saved areas found no flag"),
+        },
+        Err(e) => format!(", the saved areas were not read: {e}"),
+    };
+    stage(ReadStage::Structure)?;
+    let mut raw = geometry::RawFiles::open(&source)?;
+    let started = timeline::host_clock::Instant::now();
+    let lit = geometry::world_parts_lit(&mut map, &mut raw).unwrap_or_default();
+    let world_failed = lit.failed;
+    let world = geometry::opaque_triangles(&lit.parts);
+    stage(ReadStage::Collision)?;
+    let collision = crate::collision_view::LevelCollision::read(
+        &mut map,
+        &crate::collision_view::render_triangles(&lit.parts),
+    )
+    .unwrap_or_default();
+    stage(ReadStage::Pathfinding)?;
+    let pathfinding = crate::nav_view::LevelPathfinding::read(&mut map).unwrap_or_default();
+    let markers = geometry::markers(&scenario);
+    stage(ReadStage::Objects)?;
+    let objects = crate::object_collision::ObjectCollisions::read(
+        &mut map,
+        markers.iter().filter_map(|m| m.object),
+    );
+    let mut new_scene = None;
+    let scene = if options.build_scenes {
+        stage(ReadStage::Art)?;
+        let key = scene_key(&source, name, cache_key);
+        Some(match options.scenes.iter().find(|(k, _)| *k == key) {
+            Some((_, hit)) => hit.clone(),
+            None => {
+                let mut b =
+                    SceneBuilder::new(&mut map, &mut raw, crate::scene::resource_files(&source));
+                b.world(&lit.parts, &lit.lightmaps);
+                b.lighting(&lit.bsps);
+                b.sky();
+                b.atmosphere();
+                b.objects(placed_objects(&scenario, &markers));
+                let scene = Arc::new(b.finish());
+                new_scene = Some((key, scene.clone()));
+                scene
+            }
+        })
+    } else {
+        None
+    };
+    #[cfg(feature = "native-preview")]
+    let (native, native_errors, native_models) = if options.build_scenes {
+        stage(ReadStage::NativeWorld)?;
+        let mut files = crate::scene::resource_files(&source);
+        let (native, errors) = crate::native_view::read_all_with_palette(
+            &mut map,
+            &mut files,
+            options.palette.as_ref(),
+        );
+        stage(ReadStage::NativeModels)?;
+        let models = crate::native_view::NativeModels::read(
+            &mut map,
+            &mut files,
+            placed_objects(&scenario, &markers),
+        );
+        (native, errors, models)
+    } else {
+        Default::default()
+    };
+    let camera = Camera::frame_play_clear(
+        &opening_bounds(&world, &markers),
+        FRAME_ASPECT,
+        &world,
+        &opening_points(&markers),
+    );
+    let art = match &scene {
+        Some(s) => format!(
+            ", {} of {} shaders textured, {} lightmap pages{}{}, {} of {} objects modelled ({} ms)",
+            s.stats.textured,
+            s.stats.shaders,
+            s.stats.lightmap_pages,
+            s.unlit_note(),
+            s.sky_note(),
+            s.stats.modelled,
+            s.stats.objects,
+            started.elapsed().as_millis()
+        ),
+        None => String::new(),
+    };
+    let status = format!(
+        "{} triangles{}, {} placements{art}{area_note}",
+        world.len(),
+        if world_failed > 0 {
+            format!(" ({world_failed} sections not loaded)")
+        } else {
+            String::new()
+        },
+        markers.len()
+    );
+    let doc = Doc {
+        source_checksum: map.header().checksum,
+        cache_name: map.header().name.clone(),
+        scenario_path: map.header().scenario_path.clone(),
+        source,
+        name: name.to_owned(),
+        package: None,
+        scenario,
+        history: History::default(),
+        saved: Changes::default(),
+        world,
+        world_failed,
+        collision,
+        objects,
+        pathfinding,
+        ground_pathfinding: None,
+        bot_nav: None,
+        scene,
+        #[cfg(feature = "native-preview")]
+        native: Arc::new(native),
+        #[cfg(feature = "native-preview")]
+        native_errors,
+        #[cfg(feature = "native-preview")]
+        native_models: Arc::new(native_models),
+        derived: false,
+    };
+    Ok(ReadMap {
+        doc,
+        camera,
+        status,
+        new_scene,
+    })
+}
+
+impl Session {
+    /// What [`read_map`] needs from this session, to read a map on
+    /// another thread.
+    pub fn read_options(&self) -> ReadOptions {
+        ReadOptions {
+            build_scenes: self.build_scenes,
+            #[cfg(feature = "native-preview")]
+            palette: self.scene_palette.clone(),
+            scenes: self.scenes.clone(),
+        }
+    }
+
+    /// Make a map [`read_map`] read the open map, closing the one open.
+    /// Its scene joins the cache of scenes for maps opened again.
+    pub fn install(&mut self, read: ReadMap) {
+        let ReadMap {
+            doc,
+            camera,
+            status,
+            new_scene,
+        } = read;
+        if let Some(hit) = doc.scene.as_ref() {
+            // Newest last: a hit moves to the end, a new scene joins it.
+            if let Some(i) = self.scenes.iter().position(|(_, s)| Arc::ptr_eq(s, hit)) {
+                let kept = self.scenes.remove(i);
+                self.scenes.push(kept);
+            }
+        }
+        if let Some(entry) = new_scene {
+            self.scenes.retain(|(k, _)| *k != entry.0);
+            self.scenes.push(entry);
+            if self.scenes.len() > SCENE_CACHE {
+                self.scenes.remove(0);
+            }
+        }
+        self.camera = camera;
+        self.status = status;
+        self.doc = Some(doc);
+        self.reference = None;
+        self.selected = None;
+        self.volume = None;
+        self.surface = None;
+        self.nav = None;
+        self.drag = None;
+        self.gesture = None;
+        self.world_rev += 1;
+        self.refresh_markers();
+    }
+
+    /// Make a map read for a package (`package` its directory, `id` its
+    /// `MapId`, `label` its name) the open map, as
+    /// [`Session::open_package`] leaves it.
+    pub fn install_package(
+        &mut self,
+        read: ReadMap,
+        package: &str,
+        id: content::MapId,
+        label: &str,
+    ) {
+        self.install(read);
+        if let Some(doc) = self.doc.as_mut() {
+            doc.package = Some(package.to_owned());
+        }
+        self.last_package = Some((package.to_owned(), id));
+        self.status = format!("opened package {package} ({label}), MapId {id}");
+    }
+
+    /// Make a new map's read (a package with no disc base, read from its
+    /// bytes) the open map, as [`Session::open_derived`] leaves it.
+    pub fn install_derived(&mut self, read: ReadMap, package: Option<String>) -> Result<()> {
+        if read.doc.source.bytes.is_none() {
+            return Err(Error::Save("a new map opens from its bytes"));
+        }
+        self.install(read);
+        if let Some(doc) = self.doc.as_mut() {
+            doc.derived = true;
+            doc.package = package;
+        }
+        Ok(())
+    }
+}
+
+/// The source package `dir` under `maps` reads as, resolved over `base`
+/// (the disc's copy of the map `name`), as [`Session::open_package`]
+/// resolves it: refused for a package of another map. Returns the
+/// resolved source, the package's `MapId` and its name. Blocking: it reads
+/// and applies the package's patch.
+pub fn package_source(
+    maps: &std::path::Path,
+    dir: &str,
+    name: &str,
+    base: &MapSource,
+) -> Result<(MapSource, content::MapId, String)> {
+    let (source, p) = crate::package::open_package(maps, dir, base)?;
+    if !p.manifest.base.map.eq_ignore_ascii_case(name) {
+        return Err(Error::Package(format!(
+            "{dir} is a package for {}, not {name}",
+            p.manifest.base.map
+        )));
+    }
+    Ok((source, p.id, p.manifest.package.name))
+}

@@ -174,7 +174,8 @@ map.
 
 Each row shows the tag's leaf name, its group chip and its map.
 For a missing path, Studio reads the tag's name or string ID and falls
-back to its type. **About this tag** holds the full path and references.
+back to its type. The tag sheet's path row holds the full path, and its
+**Links** section the references.
 The naming rules live in `app/tag_api/names.rs`.
 
 | Find a tag | Use |
@@ -184,7 +185,7 @@ The naming rules live in `app/tag_api/names.rs`.
 | Return to a tag | **Tag > Add favourite** on the tag sheet saves a bookmark. Open **Favourites** or **Recent** in the tree. Studio stores bookmarks for the source under the data root in `studio/tag-bookmarks.json`. |
 | Jump from another tool | Cmd+P (Ctrl+P on other platforms) opens the command bar in **Quick open** mode. Prefix a query with `#` to see only tags. Names, paths and filters use the same fuzzy search. |
 | Find a field value | Enter a value in the same box and choose **Find values**. Studio searches decoded fields and nested list elements in the background, including unsaved tag edits. A result opens its map, tag and field. A reference hit also opens its target. Narrow searches that reach the 200-hit limit. |
-| Follow a reference | **About this tag** lists **Uses** and **Used by**. Open a target or its referring tag. A typed incoming link also focuses the source field. |
+| Follow a reference | The tag sheet's **Links** lists **Uses** and **Used by**, each row with the field it goes through. Open a target or its referring tag. A typed incoming link also focuses the source field. |
 | Check for unused tags | Expand **Unreferenced tags**. The scan looks for incoming references from other tags in the same map and identifies maps with an incomplete walk. |
 
 The socket exposes the same destinations. `disc.search` accepts `query`,
@@ -267,7 +268,8 @@ step (`TagDoc::squash`) and saves with the map like any edit.
 
 `ui/tags.rs` draws the selected tag's fields, Export and Import, and the
 Bench's Bytes lens (`tags::hex`), which follows the selected row. `ui/disc.rs`
-draws **About this tag** (map, path, size, **Uses** and **Used by**). There is
+reads the map's reference graph for the sheet's **Links** (**Uses** and
+**Used by**, each with its field). There is
 no panel of tags by type: browsing by type is the Library's Type filter
 ([frame.md](frame.md), "Content").
 A click on a row's label (or any of its widgets)

@@ -143,7 +143,7 @@ pub(super) fn body(
     {
         app.image_panel.files.push(path);
     }
-    if let Some(_c) = theme::combo(ui, &"Alpha##gen-alpha", &alpha_label(app.image_panel.alpha), 200.0) {
+    if let Some(_c) = theme::combo(ui, "Alpha##gen-alpha", &alpha_label(app.image_panel.alpha), 200.0) {
         for a in ALPHAS {
             if ui
                 .selectable_config(alpha_label(a))

@@ -1,4 +1,5 @@
-//! The level document's job tabs and the editor under them.
+//! The level document's job tabs, the row of its views (lenses) under
+//! the Scenario tab, and the editor under them.
 use super::*;
 use crate::app::level_tab::LevelTab;
 
@@ -17,8 +18,9 @@ pub(super) fn visible(app: &App) -> bool {
 }
 
 pub(super) const DEFAULT_WIDTH: f32 = 440.0;
-const TAB_GAP: f32 = 2.0;
-const PAD: f32 = 6.0;
+/// The tab rows' gap between tabs and the room at their ends.
+const TAB_GAP: f32 = theme::SEGMENT_GAP;
+const PAD: f32 = theme::STRIP_EDGE;
 
 /// Keep the first tabs in order and reserve room for the overflow button.
 fn inline_count(widths: &[f32], room: f32, overflow: f32) -> usize {
@@ -76,57 +78,109 @@ fn tabs(ui: &Ui, active: LevelTab) -> Option<LevelTab> {
     choice
 }
 
-/// Scenario and placement lenses share the picker inside the Scenario editor.
-fn scenario_view(ui: &Ui, app: &mut App, bench: &Bench) -> Option<bool> {
-    let views: Vec<_> = match bench {
+/// The glyph of a level view in the lens row.
+fn lens_glyph(label: &str) -> &'static str {
+    use theme::icon;
+    match label {
+        "Overview" => icon::MAP,
+        "Playtest" => icon::PLAY,
+        "Light" => icon::EYE,
+        "Scripts" => icon::SCROLL,
+        "Fields" => icon::SLIDERS,
+        "Bytes" => icon::BINARY,
+        "Live" => icon::ZAP,
+        "Patches" => icon::DIFF,
+        "VR poses" => icon::USERS,
+        _ => icon::FILE,
+    }
+}
+
+/// One view of the level: its label, the chain lens it opens (None: a
+/// lens of the level itself, `LEVEL_LENSES`) and whether it is shown.
+type LensView = (&'static str, Option<&'static str>, bool);
+
+/// Every view of the level in the order the row shows them: the
+/// scenario's or placement's own lenses, with the level's own (Light)
+/// after Playtest, so none of them is behind a menu.
+fn lens_views(app: &App, bench: &Bench) -> Vec<LensView> {
+    let level = |skip: &[&str]| -> Vec<LensView> {
+        LEVEL_LENSES
+            .iter()
+            .enumerate()
+            .filter(|&(_, label)| *label != "Cinematics" && !skip.contains(label))
+            .map(|(index, &label)| (label, None, matches!(bench, Bench::Level) && index == app.frame.level_lens))
+            .collect()
+    };
+    match bench {
         Bench::Link(link)
             if scenario_head(link)
                 || matches!(&link.address, Address::Other { kind, .. } if kind == "place") =>
         {
-            lenses(&link.address)
+            let mut views: Vec<LensView> = lenses(&link.address)
                 .into_iter()
                 .filter(|&(id, _)| id != "cinematics")
                 .map(|(id, label)| (label, Some(id), id == link.lens.as_str()))
-                .collect()
-        }
-        _ => LEVEL_LENSES
-            .iter()
-            .enumerate()
-            .filter(|&(_, label)| *label != "Cinematics")
-            .map(|(index, &label)| (label, None, index == app.frame.level_lens))
-            .collect(),
-    };
-    let current = views
-        .iter()
-        .find(|view| view.2)
-        .map_or("Overview", |view| view.0);
-    let _menu = controls::menu(
-        ui,
-        current,
-        "scenario-view",
-        "Choose a Scenario editor view",
-    )?;
-    for (label, lens, selected) in views {
-        if ui
-            .selectable_config(format!("{label}###scenario-view-option-{label}"))
-            .selected(selected)
-            .build()
-        {
-            if let Some(lens) = lens {
-                if let Some(i) = app.frame.chain.cursor {
-                    app.frame.chain.links[i].lens = lens.into();
-                }
-                return Some(lens != "primary");
+                .collect();
+            let own: Vec<&str> = views.iter().map(|v| v.0).collect();
+            let at = views.iter().position(|v| v.0 == "Playtest").map_or(views.len(), |i| i + 1);
+            for (i, extra) in level(&own).into_iter().enumerate() {
+                views.insert(at + i, extra);
             }
-            app.frame.chain.restore(None);
-            app.frame.level_lens = LEVEL_LENSES
-                .iter()
-                .position(|&view| view == label)
-                .unwrap_or(0);
-            return Some(app.frame.level_lens != 0);
+            views
+        }
+        _ => level(&[]),
+    }
+}
+
+/// The level's views as a tab row under the level tabs, the ones that do
+/// not fit behind a trailing ». Some(whether a view other than the
+/// scenario's own Overview is now shown) when one was picked.
+fn lens_row(ui: &Ui, app: &mut App, bench: &Bench) -> Option<bool> {
+    let views = lens_views(app, bench);
+    let widths: Vec<f32> = views
+        .iter()
+        .map(|v| theme::tab_width(ui, v.0, Some((lens_glyph(v.0), theme::DIM))))
+        .collect();
+    let overflow = theme::tab_width(ui, controls::LEVEL_OVERFLOW, None);
+    let shown = inline_count(&widths, ui.window_size()[0] - 2.0 * PAD, overflow);
+    let mut picked = None;
+    let mut x = PAD;
+    for (view, width) in views[..shown].iter().zip(&widths) {
+        ui.set_cursor_pos([x, 1.0]);
+        if controls::lens_tab(ui, view.0, lens_glyph(view.0), view.2) {
+            picked = Some(*view);
+        }
+        x += width + TAB_GAP;
+    }
+    let hidden = &views[shown..];
+    if !hidden.is_empty() {
+        ui.set_cursor_pos([x, 1.0]);
+        if let Some(_menu) = controls::lens_overflow(ui, hidden.iter().any(|v| v.2)) {
+            for view in hidden {
+                theme::type_glyph::lead(ui, (lens_glyph(view.0), theme::DIM));
+                if ui
+                    .selectable_config(format!("{}###scenario-view-option-{}", view.0, view.0))
+                    .selected(view.2)
+                    .build()
+                {
+                    picked = Some(*view);
+                }
+            }
         }
     }
-    None
+    let (label, lens, selected) = picked?;
+    if selected {
+        return None;
+    }
+    if let Some(lens) = lens {
+        if let Some(i) = app.frame.chain.cursor {
+            app.frame.chain.links[i].lens = lens.into();
+        }
+        return Some(lens != "primary");
+    }
+    app.frame.chain.restore(None);
+    app.frame.level_lens = LEVEL_LENSES.iter().position(|&view| view == label).unwrap_or(0);
+    Some(app.frame.level_lens != 0)
 }
 
 impl Studio {
@@ -157,7 +211,10 @@ impl Studio {
                 tab
             };
             let choice = pinned(ui.window("##level-tabs"), head, flags)
-                .build(|| tabs(ui, active))
+                .build(|| {
+                    let _popups = theme::popup_padding(ui);
+                    tabs(ui, active)
+                })
                 .flatten();
             if let Some(job) = choice {
                 app.choose_level_tab(job);
@@ -170,8 +227,8 @@ impl Studio {
                 let bench = bench_of(app);
                 if let Some(context) = pinned(ui.window("##scenario-view"), picker, flags)
                     .build(|| {
-                        ui.set_cursor_pos([PAD, 1.0]);
-                        scenario_view(ui, app, &bench)
+                        let _popups = theme::popup_padding(ui);
+                        lens_row(ui, app, &bench)
                     })
                     .flatten()
                 {
@@ -206,7 +263,6 @@ impl Studio {
             LevelTab::Cinematics => self.level_cinematics(ui, app, actions),
             LevelTab::Animations => self.level_animations(ui, app, gpu, actions),
             LevelTab::Hud => self.level_hud(ui, app, gpu, actions),
-            LevelTab::GameTypes => self.level_game_types(ui, app, actions),
             LevelTab::Bitmaps => self.level_bitmaps(ui, app, gpu, actions),
             LevelTab::Models => self.level_models(ui, app, gpu, actions),
             LevelTab::Bsp => self.level_bsp(ui, app, gpu, actions),

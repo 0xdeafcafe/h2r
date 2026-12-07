@@ -1,0 +1,269 @@
+//! `bsp.mesh.*` on the invented textured map with a level
+//! (`fixture::fixture_with_textured_level`: cluster 0 is the 4 by 4 floor
+//! at z = 0 in two triangles split along x + y = 4, a collision room over
+//! it, one portal at x = 2): a click in the World opens the cluster and
+//! picks its face, coplanar and box select, each op with the level
+//! collision kept in step (a point under the moved floor is solid), undo
+//! and redo, and a save into the edit target that rebuilds the edited map
+//! from the disc map (docs/apps/studio/bsp-editing.md).
+
+use std::io::Cursor;
+
+use geometry_edit::collision_build::query;
+use geometry_edit::level_rebuild;
+use map::Map;
+
+use super::*;
+use crate::app::bsp_edit::{BspAction, geometry_map};
+use crate::app::package_doc;
+
+const FLOOR: &str = "cluster:e1000004:0";
+
+/// The textured map with a level open, nothing in edit mode.
+fn level(t: &Temp) -> (Api, App, std::path::PathBuf) {
+    let mut app = app(t);
+    let mut api = Api::new();
+    let map = t.path("textured.map");
+    std::fs::write(&map, fixture::fixture_with_textured_level()).unwrap();
+    call(&mut api, &mut app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    (api, app, map)
+}
+
+/// What the example of each `bsp.mesh.*` method needs: the map open; for
+/// all but the pick, the floor picked; for undo and save, the floor moved;
+/// for save, unverified geometry writes allowed.
+pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
+    let map = t.path("textured.map");
+    std::fs::write(&map, fixture::fixture_with_textured_level()).unwrap();
+    call(api, app, m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+    if name == m::BSP_MESH_PICK {
+        return;
+    }
+    down(api, app, 1.0, 1.0, false);
+    if matches!(name, m::BSP_MESH_UNDO | m::BSP_MESH_SAVE) {
+        lift(api, app, 0.25);
+    }
+    if name == m::BSP_MESH_SAVE {
+        app.dispatch(Action::SetAllowUnverifiedGeometry(true));
+    }
+}
+
+/// A click straight down at `(x, y)` in face mode.
+fn down(api: &mut Api, app: &mut App, x: f32, y: f32, extend: bool) -> Value {
+    call(
+        api,
+        app,
+        m::BSP_MESH_PICK,
+        json!({"origin": [x, y, 5.0], "dir": [0, 0, -1], "mode": "face", "extend": extend}),
+    )
+}
+
+/// Every face selected and moved up by `dz`.
+fn lift(api: &mut Api, app: &mut App, dz: f32) -> Value {
+    call(api, app, m::BSP_MESH_SELECT, json!({"mode": "face", "all": true}));
+    call(api, app, m::BSP_MESH_OP, json!({"op": "move", "translate": [0.0, 0.0, dz]}))
+}
+
+fn floor() -> geometry_edit::Target {
+    geometry_edit::Target::new(geometry_edit::TargetKind::Cluster, fixture::id(4), 0)
+}
+
+/// The level collision the edits rebuilt.
+fn rebuilt(app: &App) -> ::tags::collision::Bsp {
+    app.modeling.session.level_change(fixture::id(4)).expect("the edit rebuilt the level").rebuilt.level.bsp.clone()
+}
+
+/// Where a ray down from `(x, y, 2)` meets `bsp`.
+fn floor_at(bsp: &::tags::collision::Bsp, x: f32, y: f32) -> Option<f32> {
+    let (a, b) = ([x, y, 2.0], [x, y, -1.0]);
+    query::vector(bsp, a, b).hit.map(|h| a[2] + h.t * (b[2] - a[2]))
+}
+
+/// The floor vertex at `p`.
+fn vert(app: &App, p: [f32; 3]) -> u32 {
+    let mesh = app.modeling.session.mesh(floor()).unwrap();
+    mesh.vert_ids().find(|&v| mesh.position(v) == p).unwrap().0
+}
+
+#[test]
+fn a_click_opens_the_cluster_and_picks_the_face_under_it() {
+    let t = Temp::new("bsp-mesh-pick");
+    let (mut api, mut app, _) = level(&t);
+    let s = call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}));
+    assert_eq!(s["target"], Value::Null);
+    assert_eq!(s["keep_collision"], true);
+
+    let s = down(&mut api, &mut app, 1.0, 1.0, false);
+    assert_eq!(s["target"], FLOOR);
+    assert_eq!((s["mode"].clone(), s["selected"].clone()), (json!("face"), json!(1)));
+    assert_eq!((s["verts"].clone(), s["faces"].clone()), (json!(4), json!(2)));
+    assert_eq!(s["collision"]["state"], "file");
+    assert_eq!(s["needs_rebake"], false);
+    let picked = app.modeling.session.mesh(floor()).unwrap().selection().faces().next().unwrap();
+
+    // The other triangle, added; the same one again, toggled off.
+    let s = down(&mut api, &mut app, 3.0, 3.0, true);
+    assert_eq!(s["selected"], 2);
+    let s = down(&mut api, &mut app, 3.0, 3.0, true);
+    assert_eq!(s["selected"], 1);
+    assert_eq!(app.modeling.session.mesh(floor()).unwrap().selection().faces().next(), Some(picked));
+
+    // Off the level: the selection clears, the area stays open.
+    let s = down(&mut api, &mut app, 10.0, 10.0, false);
+    assert_eq!((s["target"].clone(), s["selected"].clone()), (json!(FLOOR), json!(0)));
+
+    // Vertex mode picks the corner nearest the hit.
+    let s = call(&mut api, &mut app, m::BSP_MESH_PICK, json!({"origin": [3.9, 3.9, 5], "dir": [0, 0, -1], "mode": "vert"}));
+    assert_eq!((s["mode"].clone(), s["selected"].clone()), (json!("vert"), json!(1)));
+    let mesh = app.modeling.session.mesh(floor()).unwrap();
+    assert_eq!(mesh.selection().verts().next().map(|v| v.0), Some(vert(&app, [4.0, 4.0, 0.0])));
+
+    let bad = api.call(&mut app, m::BSP_MESH_PICK, json!({"origin": [1, 1, 5], "dir": [0, 0, 0]}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+}
+
+#[test]
+fn coplanar_grows_a_triangle_to_the_floor_and_a_box_picks_a_corner() {
+    let t = Temp::new("bsp-mesh-select");
+    let (mut api, mut app, _) = level(&t);
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    let s = call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"coplanar": true}));
+    assert_eq!(s["selected"], 2, "both floor triangles are in its plane");
+
+    let s = call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"mode": "vert", "box": {"lo": [3, 3, -1], "hi": [5, 5, 1]}}));
+    assert_eq!((s["mode"].clone(), s["selected"].clone()), (json!("vert"), json!(1)));
+    let s = call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"invert": true}));
+    assert_eq!(s["selected"], 3);
+    let s = call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"none": true}));
+    assert_eq!(s["selected"], 0);
+    let id = vert(&app, [0.0, 0.0, 0.0]);
+    let s = call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"ids": [id], "op": "add"}));
+    assert_eq!(s["selected"], 1);
+
+    // Coplanar needs a face to grow from.
+    let none = api.call(&mut app, m::BSP_MESH_SELECT, json!({"mode": "face", "none": true}));
+    assert!(none.is_ok());
+    let r = api.call(&mut app, m::BSP_MESH_SELECT, json!({"coplanar": true}));
+    assert_eq!(code_of(r), code::REFUSED);
+}
+
+#[test]
+fn a_moved_floor_collides_where_it_went_and_one_undo_takes_both_back() {
+    let t = Temp::new("bsp-mesh-move");
+    let (mut api, mut app, _) = level(&t);
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    let s = lift(&mut api, &mut app, 0.25);
+    assert_eq!(s["collision"]["state"], "in_step", "{s}");
+    assert_eq!((s["lightmap_stale"].clone(), s["needs_rebake"].clone()), (json!(2), json!(true)));
+
+    let bsp = rebuilt(&app);
+    let z = floor_at(&bsp, 1.0, 1.0).expect("a ray down meets the moved floor");
+    assert!((z - 0.25).abs() < 1e-3, "{z}");
+    assert_eq!(query::locate(&bsp, [1.0, 1.0, 0.1]), None, "under the moved floor is solid");
+    assert!(query::locate(&bsp, [1.0, 1.0, 0.5]).is_some(), "over it is open");
+
+    // The move and its rebuild are one step.
+    let s = call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(s["collision"]["state"], "file");
+    assert!(app.modeling.session.level_change(fixture::id(4)).is_none());
+    let mesh = app.modeling.session.mesh(floor()).unwrap();
+    assert!(mesh.vert_ids().all(|v| mesh.position(v)[2] == 0.0));
+    let s = call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({"redo": true}));
+    assert_eq!(s["collision"]["state"], "in_step");
+    assert!((floor_at(&rebuilt(&app), 1.0, 1.0).unwrap() - 0.25).abs() < 1e-3);
+}
+
+#[test]
+fn extrude_delete_and_merge_keep_the_collision_or_say_why_not() {
+    let t = Temp::new("bsp-mesh-ops");
+    let (mut api, mut app, _) = level(&t);
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"coplanar": true}));
+
+    // Extrude: the floor rises on new sides and collides at its top.
+    let s = call(&mut api, &mut app, m::BSP_MESH_OP, json!({"op": "extrude", "distance": 0.25}));
+    assert!(s["faces"].as_u64().unwrap() > 2, "{s}");
+    assert_eq!(s["collision"]["state"], "in_step");
+    let z = floor_at(&rebuilt(&app), 1.0, 1.0).unwrap();
+    assert!((z - 0.25).abs() < 1e-3, "{z}");
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+
+    // Delete: the floor under the portal cannot go; nothing changes.
+    call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"mode": "face", "all": true}));
+    let r = api.call(&mut app, m::BSP_MESH_OP, json!({"op": "delete"}));
+    assert_eq!(code_of(r), code::REFUSED);
+    let s = call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}));
+    assert_eq!((s["faces"].clone(), s["collision"]["state"].clone()), (json!(2), json!("file")));
+
+    // Merge two corners: refused in step, done once collision is let go.
+    let ids = [vert(&app, [4.0, 0.0, 0.0]), vert(&app, [4.0, 4.0, 0.0])];
+    call(&mut api, &mut app, m::BSP_MESH_SELECT, json!({"mode": "vert", "ids": ids}));
+    let r = api.call(&mut app, m::BSP_MESH_OP, json!({"op": "merge", "at": "center"}));
+    assert_eq!(code_of(r), code::REFUSED);
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    let s = call(&mut api, &mut app, m::BSP_MESH_OP, json!({"op": "merge", "at": "center"}));
+    assert_eq!((s["verts"].clone(), s["keep_collision"].clone()), (json!(3), json!(false)));
+    assert_eq!(s["collision"]["state"], "stale");
+
+    let bad = api.call(&mut app, m::BSP_MESH_OP, json!({"op": "bevel"}));
+    assert_eq!(code_of(bad), code::INVALID_PARAMS);
+}
+
+#[test]
+fn save_puts_a_map_patch_in_the_edit_target_that_rebuilds_the_edited_map() {
+    let t = Temp::new("bsp-mesh-save");
+    let (mut api, mut app, map_path) = level(&t);
+    let base = std::fs::read(&map_path).unwrap();
+
+    // Nothing to save, then refused until unverified writes are allowed.
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    let r = api.call(&mut app, m::BSP_MESH_SAVE, json!({}));
+    assert_eq!(code_of(r), code::REFUSED);
+    lift(&mut api, &mut app, 0.25);
+    let s = call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}));
+    assert_eq!(s["save_refusal"], crate::app::modeling::UNVERIFIED_REFUSAL);
+    let r = api.call(&mut app, m::BSP_MESH_SAVE, json!({}));
+    let Err(e) = r else { panic!("saved unverified geometry") };
+    assert_eq!(e.code, code::REFUSED);
+    assert_eq!(e.message, crate::app::modeling::UNVERIFIED_REFUSAL);
+
+    app.dispatch(Action::SetAllowUnverifiedGeometry(true));
+    let data = app.data_root();
+    package_doc::new(&data, "mine", "Mine").unwrap();
+    package_doc::edit_target(&data, Some("mine"), false).unwrap();
+    let saved = call(&mut api, &mut app, m::BSP_MESH_SAVE, json!({}));
+    assert_eq!((saved["saved"].clone(), saved["to"].clone()), (json!(true), json!("mine")));
+    let rel = saved["patch"].as_str().unwrap().to_owned();
+    let dir = data.join("packages/mine");
+    let patch = std::fs::read(dir.join(&rel)).unwrap();
+    assert_eq!(saved["bytes"], patch.len());
+    let map_name = app.session.map_name().unwrap().to_owned();
+    let (_, base_file) = package_doc::mesh_patch_files(&map_name.to_ascii_lowercase());
+    let toml = std::fs::read_to_string(dir.join(base_file)).unwrap();
+    assert!(toml.contains(&content_hash::Sha256::of(&base).to_string()), "{toml}");
+    let manifest = std::fs::read_to_string(dir.join("package.toml")).unwrap();
+    assert_eq!(manifest.matches("map-patch").count(), 1, "{manifest}");
+
+    // The patch over the disc map is the map with the edit.
+    let edited = match content::patch::Patch::parse(&patch).unwrap() {
+        content::patch::Patch::Ppf(ppf) => {
+            let mut o = content::patch::Overlay::new(base.len() as u64);
+            o.apply(&ppf.patch).unwrap();
+            o.materialise(base.clone())
+        }
+        content::patch::Patch::Bps(b) => b.apply(&base).unwrap(),
+        content::patch::Patch::Ips(_) => panic!("never written"),
+    };
+    let changes = app.geometry_changes();
+    assert_eq!(edited, geometry_map(app.session.source().unwrap(), &changes).unwrap());
+    let mut back = Map::from_reader(Cursor::new(edited.clone())).unwrap();
+    let level = level_rebuild::read(&mut back, fixture::id(4)).unwrap();
+    assert_eq!(query::locate(&level.level.level.bsp, [1.0, 1.0, 0.1]), None, "the saved level collides at the moved floor");
+
+    // A second save replaces the item, not adds one.
+    lift(&mut api, &mut app, 0.25);
+    let again = call(&mut api, &mut app, m::BSP_MESH_SAVE, json!({}));
+    assert!(dir.join(again["patch"].as_str().unwrap()).is_file());
+    let manifest = std::fs::read_to_string(dir.join("package.toml")).unwrap();
+    assert_eq!(manifest.matches("map-patch").count(), 1, "one item per map: {manifest}");
+}

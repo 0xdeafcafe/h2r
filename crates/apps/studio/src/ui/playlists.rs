@@ -439,7 +439,7 @@ fn map_picker(ui: &Ui, view: &EditView<'_>, r: &mut EditRecord) {
         .map_by_id(r.id)
         .map(|m| m.name.clone())
         .unwrap_or_else(|| format!("id {} (not a map in this game)", r.id));
-    if let Some(_c) = theme::combo(ui, &"##map", &shown, 160.0) {
+    if let Some(_c) = theme::combo(ui, "##map", &shown, 160.0) {
         let group = MapGroup::Multiplayer;
         let mut maps: Vec<_> = c
             .maps
@@ -471,7 +471,7 @@ fn variant_picker(ui: &Ui, view: &EditView<'_>, r: &EditRecord) -> Option<GameVa
     if r.picked.is_some() {
         shown.push_str("  (picked)");
     }
-    let _combo = theme::combo(ui, &"##variant", &shown, 160.0)?;
+    let _combo = theme::combo(ui, "##variant", &shown, 160.0)?;
     let Some(c) = view.choices else {
         ui.text_disabled("No variants read yet.");
         return None;
@@ -552,12 +552,12 @@ pub fn inspector(
     let mut preset = app.hopper_preset;
     let out = app.hoppers.edit_with(|hoppers, view| {
         let mut fr = Frame::default();
-        heading(ui, fonts, "Start from a preset");
+        theme::bold_text(ui, fonts, "Start from a preset");
         let shown = preset
             .and_then(|i| PRESETS.get(i))
             .map(|p| format!("{} - {}", p.label, p.era))
             .unwrap_or_else(|| "Choose a historical playlist...".into());
-        if let Some(_c) = theme::combo(ui, &"##preset", &shown, ui.content_region_avail()[0]) {
+        if let Some(_c) = theme::combo(ui, "##preset", &shown, ui.content_region_avail()[0]) {
             if ui
                 .selectable_config("(none)")
                 .selected(preset.is_none())
@@ -624,12 +624,6 @@ pub fn inspector(
     }
 }
 
-fn heading(ui: &Ui, fonts: &Fonts, text: &str) {
-    let f = ui.push_font(fonts.bold);
-    ui.text(text);
-    f.pop();
-}
-
 /// Loading `.h2variant` files into the picker and re-reading the saves.
 fn variant_files(
     ui: &Ui,
@@ -639,7 +633,7 @@ fn variant_files(
     dialogs: bool,
     actions: &mut Vec<Action>,
 ) {
-    heading(ui, fonts, "Variants for the entries");
+    theme::bold_text(ui, fonts, "Variants for the entries");
     if let Some(c) = view.choices {
         ui.text_disabled(format!(
             "{} built-in, {} saved, {} from files",

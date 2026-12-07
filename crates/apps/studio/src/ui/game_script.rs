@@ -203,7 +203,7 @@ fn spike(ui: &Ui, app: &mut App, fonts: &Fonts) {
 }
 
 fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
-    if let Some(_combo) = theme::combo(ui, &"##rules-new", &format!("{} New", icon::PLUS), 170.0) {
+    if let Some(_combo) = theme::combo(ui, "##rules-new", &format!("{} New", icon::PLUS), 170.0) {
         if ui.selectable("Blank script") {
             app.rules.new_blank();
         }
@@ -275,7 +275,7 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
     }
     if app.rules.watch.is_some() {
         ui.same_line();
-        theme::checkbox(ui, &"Write edits to the file", &mut app.rules.sync_to_file);
+        theme::checkbox(ui, "Write edits to the file", &mut app.rules.sync_to_file);
         if ui.is_item_hovered() {
             ui.tooltip_text("Save edits made here to the file once typing pauses");
         }
@@ -306,7 +306,7 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
         ui.tooltip_text("Compile the script and reload it into Studio's game, in the mode picked here");
     }
     ui.same_line();
-    if let Some(_combo) = theme::combo(ui, &"##rules-mode", &mode_label(app.rules.mode), 110.0) {
+    if let Some(_combo) = theme::combo(ui, "##rules-mode", &mode_label(app.rules.mode), 110.0) {
         for mode in [ReloadMode::Auto, ReloadMode::InPlace, ReloadMode::Restart] {
             if ui
                 .selectable_config(mode_label(mode))
@@ -323,7 +323,7 @@ fn toolbar(ui: &Ui, app: &mut App, dialogs: bool) {
         );
     }
     ui.same_line();
-    theme::checkbox(ui, &"Reload on save", &mut app.rules.reload_on_save);
+    theme::checkbox(ui, "Reload on save", &mut app.rules.reload_on_save);
 
     // The shortcuts, while the text has the keyboard (the menu's own
     // Cmd+S stands down then).

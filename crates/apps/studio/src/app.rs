@@ -31,6 +31,7 @@ pub mod field_clip;
 pub mod interact;
 mod editing;
 mod library;
+pub mod loading;
 mod navigation;
 pub mod map_cards;
 pub mod map_pack;
@@ -43,12 +44,16 @@ pub mod plan_draft;
 pub mod plan_marks;
 pub mod blockout_tools;
 pub mod bsp_areas;
+pub mod bsp_edit;
 pub mod concepts;
 pub mod look;
 pub mod inspect;
 pub mod light_inspect;
 pub mod light_sets;
+pub mod environment;
+pub mod place_tools;
 pub mod mesh_tool;
+pub mod model_edit;
 pub mod modeling;
 pub mod playtest;
 pub mod playtest_shown;
@@ -99,6 +104,7 @@ pub mod sound_import;
 pub mod bitmap_import;
 pub mod tag_tree;
 pub mod textures;
+pub mod texture_editor;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voices;
@@ -405,6 +411,9 @@ pub enum Action {
     Model(modeling::ModelAction),
     /// A BSP area command: the click mode, select and frame an area.
     Area(bsp_areas::AreaAction),
+    /// A BSP tab command: pick, select coplanar, collision in step, save
+    /// (docs/apps/studio/bsp-editing.md).
+    Bsp(bsp_edit::BspAction),
     /// A Textures command: select, paint, fill, import, export, undo.
     Bitmap(textures::BitmapAction),
     /// Image generation: open the Generate window, generate, apply,
@@ -743,6 +752,9 @@ pub struct App {
     /// The Rush chat's session id, kept in the workspace (`app::rush_chat`).
     rush_chat: Option<String>,
     pub session: Session,
+    /// The level open in flight on its worker thread, and whether opens
+    /// run in the background ([`loading`]).
+    pub loads: loading::Loads,
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
     pending: Option<(Action, ToolKind)>,
@@ -813,6 +825,9 @@ pub struct App {
     /// The viewport's tool options: nudge steps, gravity, snaps and
     /// random turns (docs/tools/scenario-edit/scenario-editor.md, "Tool options").
     pub tool_options: crate::viewport::placing::ToolOptions,
+    /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
+    /// "Scatter" and "Launchers").
+    pub place_tools: place_tools::PlaceTools,
     /// What the viewport's level shows: the Lighting menu's mode.
     pub lighting: scenario_edit::native_view::Lighting,
     /// The placements `tag.uses highlight` outlines in the viewport
@@ -870,6 +885,8 @@ pub struct App {
     pub modeling: modeling::Modeling,
     /// Which BSP area the viewport hovers, selects and edits.
     pub areas: bsp_areas::BspAreas,
+    /// The BSP tab's settings (`app::bsp_edit`).
+    pub bsp: bsp_edit::BspEdit,
     /// Inspect's soups and face explanations of the open level (`app::inspect`).
     pub inspect_cache: inspect::Cache,
     /// The World's block-out mode: the level's brushes (`app::blockout`).
@@ -979,6 +996,7 @@ impl App {
             agent_socket: None,
             rush_chat: None,
             session: Session::new(),
+            loads: Default::default(),
             pending: None,
             variants: None,
             variants_for: None,
@@ -1015,6 +1033,7 @@ impl App {
             compare: None,
             layers: Layers::default(),
             tool_options: Default::default(),
+            place_tools: Default::default(),
             lighting: Default::default(),
             highlighted: BTreeSet::new(),
             overlay_rev: 0,
@@ -1037,6 +1056,7 @@ impl App {
             live: Default::default(),
             modeling: Default::default(),
             areas: Default::default(),
+            bsp: Default::default(),
             inspect_cache: Default::default(),
             blockout: Default::default(),
             plan: Default::default(),
@@ -1449,9 +1469,17 @@ impl App {
         // (`app::package_set`).
         self.packages_changed();
         let docked = matches!(action, Action::InLevelPanel(_));
+        // An action that needs the level it opens runs again once that
+        // level lands, when it loads in the background ([`loading`]).
+        let again = matches!(action, Action::OpenAsset { .. } | Action::OpenFields { .. })
+            .then(|| action.clone());
+        let started = self.loads.generation();
         match action {
             Action::InLevelPanel(inner) => self.run_action(*inner),
             action => self.run_action(action),
+        }
+        if let Some(again) = again {
+            self.loads.then_after(started, again);
         }
         self.packages_changed();
         self.sync_tool_tabs(!docked);
@@ -1743,6 +1771,7 @@ impl App {
             Action::ShaderOverride(a) => self.run_shader_override(a),
             Action::Model(a) => self.run_model(a),
             Action::Area(a) => self.run_area(a),
+            Action::Bsp(a) => self.run_bsp(a),
             Action::Bitmap(a) => self.run_bitmap(a),
             Action::Image(a) => self.run_image(a),
             Action::Review(a) => self.run_review(a),
@@ -2442,6 +2471,8 @@ impl App {
                     })
                     .map_err(|why| eprintln!("studio: no scene palette: {why}"))
                     .ok();
+                // A level still loading from the source before is dropped.
+                self.loads.supersede("another source was opened");
                 self.source = Some(source);
                 self.disc = Default::default();
                 self.disc_index.get_mut().invalidate();
@@ -2471,12 +2502,29 @@ impl App {
         }
     }
 
+    /// Open a map of the source (or the Map Pack) by name: read on a
+    /// worker when opens run in the background ([`loading`]).
     fn select_map(&mut self, name: &str) {
         let _scope = mem_watch::scope("studio.map");
         if self.select_shared_cache(name) {
             return;
         }
-        let located = if self.is_mappack_map(name) {
+        let Some(located) = self.map_location(name) else {
+            self.error("open a disc, map or folder first");
+            return;
+        };
+        let open = loading::Open::Map { name: name.to_owned() };
+        match located {
+            Ok(source) => self.start_open(open, loading::Prep::Source(source)),
+            Err(e) => self.open_failed(open, e),
+        }
+    }
+
+    /// Where the map `name` is read from: the open source's, or a Map Pack
+    /// map's own bytes over the Halo 2 source's caches. `None` with no
+    /// source open.
+    fn map_location(&mut self, name: &str) -> Option<Result<EditSource, String>> {
+        if self.is_mappack_map(name) {
             // A Map Pack map: its own bytes, the Halo 2 source's caches.
             let shared = self.shared_caches();
             if shared.is_none() {
@@ -2485,44 +2533,17 @@ impl App {
                 ));
             }
             self.pack_location(name).map(|located| {
-                located.map(|(path, region)| EditSource::region(path, region).with_shared(shared))
+                located
+                    .map(|(path, region)| EditSource::region(path, region).with_shared(shared))
+                    .map_err(|e| e.to_string())
             })
         } else {
             self.source.as_ref().map(|source| {
                 source
                     .location(name)
                     .map(|(path, region)| EditSource::region(path, region))
+                    .map_err(|e| e.to_string())
             })
-        };
-        let Some(located) = located else {
-            self.error("open a disc, map or folder first");
-            return;
-        };
-        let opened = located
-            .map_err(|e| e.to_string())
-            .and_then(|s| self.session.open_named(s, name).map_err(|e| e.to_string()));
-        match opened {
-            Ok(()) => {
-                self.frame.home = false;
-                self.frame.repository = false;
-                self.forget_library_state();
-                self.loaded = Some(name.to_owned());
-                self.saved_path = None;
-                self.tool = ToolKind::Scenario;
-                self.tag_browse = None;
-                let msg = format!("opened {name}: {}", self.session.status());
-                self.info(msg);
-            }
-            Err(e) => {
-                self.error(format!("{name}: {e}"));
-                // Its tags may still read: show them in the Tags tool.
-                if !self.is_mappack_map(name) && self.source.is_some() {
-                    self.browse_tags(Some(name));
-                    if self.browsing().is_some() {
-                        self.tool = ToolKind::Tags;
-                    }
-                }
-            }
         }
     }
 
@@ -2547,6 +2568,11 @@ impl App {
             SaveTarget::EditTarget(Some(id)) => {
                 self.sync_edit_lines();
                 self.info(format!("the edits are lines in {id}"));
+                // Level geometry is no edit line: it goes in as a map patch
+                // (docs/apps/studio/bsp-editing.md, "Saving").
+                if self.modeling.session.has_changes() || !self.modeling.level_collision.is_empty() {
+                    self.run_bsp(bsp_edit::BspAction::Save { package: Some(id) });
+                }
             }
             SaveTarget::EditTarget(None) => {
                 self.edits.picker.get_or_insert_with(Picker::default);

@@ -5,6 +5,7 @@
 //! kind of asset. Document edits go back to [`App`] as [`Action`]s.
 
 mod bar;
+mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
 mod chain_row;
@@ -25,6 +26,7 @@ mod light;
 mod light_bake;
 mod light_ab;
 mod light_inspect;
+mod light_env;
 pub mod library;
 pub mod tag_tree;
 mod source_view;
@@ -34,11 +36,13 @@ pub(crate) mod reference;
 mod toolbar;
 mod blockout;
 pub(crate) mod tool_options;
+mod place_tools;
 pub(crate) mod inspector;
 mod props;
 mod areas;
 mod layers;
 pub mod map_list;
+mod model_edit;
 mod modeling;
 mod uv;
 pub(crate) mod outliner;
@@ -305,12 +309,20 @@ impl Studio {
 
     /// The notice of the held commands: a small window over the middle of
     /// the work area with the step they are on.
-    fn busy_notice(&mut self, ui: &Ui) {
-        let Some(held) = &mut self.held else {
-            return;
+    /// A level loading on its worker (`app::loading`) shows here too, with
+    /// its stage, a bar and Cancel, while the window stays live.
+    fn busy_notice(&mut self, ui: &Ui, app: &mut App) {
+        let loading = match (&mut self.held, app.loading()) {
+            (Some(held), _) => {
+                held.shown = true;
+                crate::app::panel_state::Loading::step(held.step.clone())
+            }
+            (None, Some(p)) => crate::app::panel_state::Loading::step(p.step_text())
+                .fraction(p.step as f32 / p.of.max(1) as f32)
+                .cancellable(),
+            (None, None) => return,
         };
-        held.shown = true;
-        let step = held.step.clone();
+        let step = loading.step.clone();
         let vp = ui.main_viewport();
         let (pos, size) = (vp.work_pos(), vp.work_size());
         let width = ui.calc_text_size(&step)[0] + 80.0;
@@ -326,7 +338,11 @@ impl Studio {
                 [pos[0] + (size[0] - width).max(0.0) * 0.5, pos[1] + size[1] * 0.4],
                 Condition::Always,
             )
-            .build(|| states::loading_step(ui, &step));
+            .build(|| {
+                if states::loading(ui, &loading) {
+                    app.cancel_load();
+                }
+            });
     }
 
     /// Run a state's button (`app::panel_state::Fix`).
@@ -437,6 +453,9 @@ impl Studio {
         if app.workspace.progress().is_some() {
             return Some("workspace");
         }
+        if app.loads.busy() {
+            return Some("loading");
+        }
         None
     }
 
@@ -445,8 +464,13 @@ impl Studio {
         use crate::perf::span;
         states::begin(self.fonts);
         app.tool_options.shown = None;
+        // The Bitmaps canvas drawn in the frame before is the one a PNG
+        // dropped now goes into (`Textures::png_drop`).
+        app.textures.canvas_frame();
         // What the frame before held back behind its notice.
         self.run_held(app);
+        // A level read on its worker, made the open level once it is in.
+        app.poll_loads();
         app.poll_new_map();
         app.poll_cards();
         app.poll_voice_batch();
@@ -528,6 +552,11 @@ impl Studio {
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
             history::window(ui, app, &mut self.history, &mut actions);
         }
+        {
+            let _t = span("ui.model_edit");
+            // The model editor, while a model section is in edit mode.
+            model_edit::window(ui, app, &mut self.modeling.model_edit, gpu, &mut self.map_list, &mut actions);
+        }
         self.modals(ui, app, &mut actions);
         self.popup_was_open = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         if scope_changed || !actions.is_empty()
@@ -543,7 +572,9 @@ impl Studio {
         }
         self.palette.draw(ui, app, api);
         self.perf.draw(ui);
-        self.busy_notice(ui);
+        self.busy_notice(ui, app);
+        // Every popup and tooltip of the frame floats on its shadow.
+        theme::float_shadows();
         // The states drawn, and the buttons pressed on them.
         let (shown, fixes) = states::end();
         self.states = shown;
@@ -760,7 +791,11 @@ impl Studio {
                     | C::Home
                     | C::PreviewInGame
             );
-            if popup && !everywhere {
+            // The model editor has the plain keys while the pointer is
+            // over it or its modal runs (Esc cancels the modal, Backspace
+            // edits its number, Home frames the model): only the rows
+            // live everywhere run.
+            if (popup || self.modeling.model_edit.has_keys()) && !everywhere {
                 continue;
             }
             match command {
@@ -885,6 +920,11 @@ impl Studio {
             }
         }
         if typing || !map {
+            return;
+        }
+        // The model editor has them while the pointer is over it or its
+        // modal G, R or S runs (docs/apps/studio/model-editor.md, "Keys").
+        if self.modeling.model_edit.has_keys() {
             return;
         }
         // Edit mode has the keys: the Blender preset on the open mesh
@@ -1034,6 +1074,7 @@ impl Studio {
             }
             menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
             self.window_menu_item(ui, app, GameWindow, actions);
+            self.window_menu_item(ui, app, LightLens, actions);
             ui.separator();
             // The panels the drawer does not hold.
             if ui.menu_item_enabled_selected_no_shortcut("Review", self.show_review, true) {
@@ -1481,6 +1522,7 @@ impl Studio {
         let key = self.keys.panels(Scope::Level).viewport.clone();
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
+                let _popups = theme::popup_padding(ui);
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
                 let world_size = ui.content_region_avail();
                 let map_visible = map_is_visible(app);

@@ -282,7 +282,13 @@ the window and the API stay one path.
   `geometry.read` gives the mesh (positions by vertex id, faces, the
   selection); `mesh.*` are `Action::Model(ModelAction::Apply)`, one undo
   step each (`mesh.transform` with a `merge` key joins a drag), and
-  `mesh.apply` replays a `mesh.ops` log as one step. `mesh.sculpt
+  `mesh.apply` replays a `mesh.ops` log as one step. `mesh.select`
+  takes a `mode` first, then `ids` or a world `box` with `op`, or `grow`
+  (more, less, linked). The model editor's `mesh.open {tag, section?}`,
+  `mesh.op {op, ...}`, `mesh.stats` and `mesh.save {package?}` open a
+  render model by name, apply its ops by name, read the live counts and
+  save into the edit target as a `map-patch` item
+  (docs/apps/studio/model-editor.md, "Agent API"). `mesh.sculpt
   {brush, centre | points, radius, strength?, falloff?, height?, axis?,
   detail?}` is one brush stroke (`raise`, `lower`, `smooth`, `flatten`,
   `cut`) as one step and one `sculpt` op: it subdivides where the brush
@@ -326,6 +332,19 @@ the window and the API stay one path.
   geometry mode it opens the area); `area.mode {mode?}` reads or sets
   `objects` or `geometry`; `area.hover {origin, dir}` is the hover a ray
   makes. docs/tools/mesh-edit/modeling.md, "Picking an area".
+- **BSP geometry.** `api/bsp_mesh.rs`: the BSP tab's edit mode on the
+  level's own geometry. `bsp.mesh.pick {origin, dir, mode?, extend?}` is a
+  click in the World (it opens the cluster it meets); `bsp.mesh.select`
+  takes `mode?` and one of `ids` (with `op`), `all`, `none`, `invert`,
+  `coplanar` (`angle?`, `distance?`) or `box {lo, hi}`; `bsp.mesh.op` runs
+  `move {translate}`, `extrude {distance | offset}`, `delete {what?}`,
+  `merge {at?}`, `dissolve`, `flip` or a list of `ops`, one undo step with
+  the level collision rebuilt (REFUSED with the reason when it cannot
+  be); `bsp.mesh.undo {redo?}`; `bsp.mesh.save {package?}` writes a
+  `map-patch` item. Each answers `bsp.mesh.state`: the area, mode,
+  counts, `collision` (`file`, `in_step`, `pending`, `stale`),
+  `lightmap_stale`, `needs_rebake` and `save_refusal`.
+  docs/apps/studio/bsp-editing.md.
 - **Textures (studio-modeling slices 5 and 6).** `api/bitmaps.rs`:
   `bitmap.list {name?}` gives the map's bitmap tags and their images;
   `bitmap.read` one bitmap's images (size, format, mips, write class)
@@ -334,9 +353,14 @@ the window and the API stay one path.
   bitmap cannot gain an image;
   `bitmap.pixels {bitmap, image?, rect}` the RGBA of a rectangle (at most
   65,536 pixels); `bitmap.paint`, `bitmap.fill`, `bitmap.adjust`
-  (invert, levels, hsv), `bitmap.channel_copy`, `bitmap.turn` and
+  (invert, levels, hsv, brightness_contrast, tint, blur, sharpen),
+  `bitmap.move` (a rectangle's pixels moved or copied),
+  `bitmap.channel_copy`, `bitmap.turn` and
   `bitmap.import` (a PNG, resampled to the rectangle) are
-  `Action::Bitmap`, one undo step each; `bitmap.export
+  `Action::Bitmap`, one undo step each; `bitmap.adjust.preview` shows an
+  adjustment on the window's canvas without editing, and `bitmap.save`
+  writes an image into a package as a PNG and a `raw` patch
+  ([texture-editor.md](../texture-editor.md#agent-api)); `bitmap.export
   {bitmap, image?, mip?, out}` writes a PNG and is refused inside a Git
   checkout. `bitmap.paint {bitmap, image?, points, color, size, ...}`
   stamps at every point and at most `spacing` apart between them, so two

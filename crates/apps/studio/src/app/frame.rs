@@ -219,6 +219,35 @@ impl Scope {
             Scope::Everywhere => json!({"kind": "everywhere"}),
         }
     }
+
+    /// The scope chip's words on a tag's tab and the Bench head
+    /// (docs/apps/studio/tag-editing.md, "The tag sheet").
+    pub fn label(&self) -> &'static str {
+        match self {
+            Scope::Level(_) => "This map",
+            Scope::Everywhere => "All maps",
+        }
+    }
+
+    /// The scope's id in `shell.tabs`: `map` or `all`.
+    pub fn id(&self) -> &'static str {
+        match self {
+            Scope::Level(_) => "map",
+            Scope::Everywhere => "all",
+        }
+    }
+}
+
+/// How the next tag a tag list opens gets its tab
+/// (docs/apps/studio/frame.md, "Opening tags"): a single click previews it
+/// in the one preview tab, the next preview replaces; a double-click, or a
+/// call that names no preview, keeps it open. `App::sync_bench` puts it
+/// back to `Keep` once the frame's open has run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TabOpen {
+    #[default]
+    Keep,
+    Preview,
 }
 
 /// One hop of the chain, with the bench's state when it was left.
@@ -375,6 +404,10 @@ pub struct Frame {
     /// The level sidebar's Hierarchy | Tags switch and the Tags list's
     /// filters (`app::map_tags`).
     pub map_tags: super::map_tags::MapTags,
+    /// The tab the next tag opened from a tag list gets.
+    pub tab_open: TabOpen,
+    /// The Map tags column beside a level's tag is hidden (Cmd+L shows it).
+    pub tags_column_hidden: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

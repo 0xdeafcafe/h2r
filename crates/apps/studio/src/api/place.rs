@@ -1,0 +1,271 @@
+//! `place.scatter` and `place.launcher` (docs/apps/studio/editor-scenario.md,
+//! "Scatter" and "Launchers"): the Scenario lens's Scatter and Launcher
+//! sections as socket calls, the same functions the sections call
+//! (`app::place_tools`). `preview` answers what a call would do and
+//! changes nothing.
+
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::{MethodDef, P, Provider, Reply, def, err};
+use crate::App;
+use crate::app::place_tools::{Item, LauncherInfo, LauncherPlan};
+use crate::viewport::launch::{self, Axis};
+use crate::viewport::scatter::{self, Amount, Region, Spec, Yaw};
+
+const SCATTER: MethodDef = def(
+    m::PLACE_SCATTER,
+    "Scatter many entries of one palette item over an area (docs/apps/studio/editor-scenario.md, \"Scatter\"): `item` ({block, palette?, like?}: the block's palette entry, default 0, or a copy of entry `like`, which a block with no palette needs), `area` ({box: {min, max}}, {circle: {center, radius, height?}}, {volume: i} a trigger volume, or {flag: i} a netgame flag's area), `count` or `density` (per 100 square world units of the area's floor; default count 20; at most 500), `spacing` (the least distance across the floor between two points, world units, default 1: a Poisson disc), `yaw` (\"random\", the default, or degrees), `align` (\"upright\", the default, or \"normal\": tilt to the surface), `scale_jitter` (0 to 0.9; scale 1 ± it, where the block has a scale), `ground` (default true: rest on the first surface below the area's top, a point with none left out; false: at the area's floor), `avoid` (keep this far from other placements, world units, default 0) and `seed` (default 1; the same seed repeats the points). `preview: true` answers the points and changes nothing; otherwise they are added as one undo step and selected. REFUSED when no point fits or the block cannot take them all (growth off, the engine's limit); INVALID_PARAMS for a bad item or area",
+    r#"{"item":"{block:string, palette?:integer, like?:integer}","area":"{box:{min:[x,y,z],max:[x,y,z]}}|{circle:{center:[x,y,z],radius:number,height?:number}}|{volume:integer}|{flag:integer}","count?":"integer","density?":"number","spacing?":"number","yaw?":"\"random\"|number (degrees)","align?":"upright|normal","scale_jitter?":"number","ground?":"boolean","avoid?":"number","seed?":"integer","preview?":"boolean"}"#,
+    r#"{"block":"string","points":"[{position:[x,y,z],ypr:[yaw,pitch,roll] degrees,scale}]","wanted":"integer","no_ground":"integer","crowded":"integer","short":"string|null","seed":"integer","reroll":"integer (the seed Re-roll would draw next)","placed":"[integer]|null (the new entries; null on a preview)"}"#,
+    r#"{"item":{"block":"weapons","palette":0},"area":{"box":{"min":[0,0,0],"max":[10,10,4]}},"count":5,"spacing":1,"ground":false,"seed":7,"preview":true}"#,
+);
+
+const LAUNCHER: MethodDef = def(
+    m::PLACE_LAUNCHER,
+    "Aim a launcher (a placed gravity lift, jump pad or any object that turns) at a point (docs/apps/studio/editor-scenario.md, \"Launchers\"): solve the launch from it to `target` under the game's gravity (`gravity`, default 4.1712594 world units/s²), stepped at 30 ticks a second, with the apex `apex` world units over the higher end (default a quarter of the distance across the floor), and sweep the arc against the level. Unless `preview`, turn the launcher so its push `axis` (\"up\", the default, or \"forward\") points along the launch (one undo step), and write the speed into the phantom type its physics model's materials name (`phmo` phantom_types[i].direction_max_velocity, one tag undo step; every placement of the same object shares it, `shared` counts the others). `why` says why the speed was not written (no physics model, no phantom type, no edit target). REFUSED for a placement that cannot turn and for a flight past 10 s",
+    r#"{"block?":"string (default scenery)","index":"integer","target":"[x,y,z]","apex?":"number","axis?":"up|forward","gravity?":"number","preview?":"boolean"}"#,
+    r#"{"block":"string","index":"integer","from":"[x,y,z]","target":"[x,y,z]","apex":"number (height)","velocity":"[x,y,z]","speed":"number","direction":"[x,y,z]","elevation":"number (degrees)","flight":"number (seconds)","ypr":"[yaw,pitch,roll] degrees","path":"[[x,y,z]] (one a tick)","clear":"boolean","blocked_at":"[x,y,z]|null","phmo":"string|null","phantom_type":"integer|null","phantom":"{direction_acceleration,direction_max_velocity}|null","shared":"integer","written":"{rotation,speed}|null","why":"string|null","warning":"string|null"}"#,
+    r#"{"block":"weapons","index":0,"target":[10,0,0],"apex":2,"preview":true}"#,
+);
+
+pub struct PlaceApi;
+
+impl Provider for PlaceApi {
+    fn methods(&self) -> Vec<MethodDef> {
+        vec![SCATTER, LAUNCHER]
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        let p = P(params);
+        match method {
+            m::PLACE_SCATTER => Some(scatter_call(app, &p)),
+            m::PLACE_LAUNCHER => Some(launcher_call(app, &p)),
+            _ => None,
+        }
+    }
+}
+
+fn invalid(why: impl Into<String>) -> agent_proto::RpcError {
+    err(code::INVALID_PARAMS, why)
+}
+
+fn refused(why: impl Into<String>) -> agent_proto::RpcError {
+    err(code::REFUSED, why)
+}
+
+fn degrees(v: [f32; 3]) -> Value {
+    json!(v.map(f32::to_degrees))
+}
+
+fn item_of(p: &P) -> Result<Item, agent_proto::RpcError> {
+    let v = p.get("item").ok_or_else(|| invalid("item is required: {block, palette?, like?}"))?;
+    if !v.is_object() {
+        return Err(invalid(format!("item: expected {{block, palette?, like?}}, not {v}")));
+    }
+    let i = P(v);
+    let block = i.block()?;
+    let like = i.opt_usize("like")?;
+    let has_palette = scenario_edit::layout::block(block).role(scenario_edit::Role::PaletteIndex).is_some();
+    let palette = match (i.opt_usize("palette")?, like, has_palette) {
+        (Some(n), _, _) => Some(n),
+        (None, None, true) => Some(0),
+        _ => None,
+    };
+    Ok(Item { block, palette, like })
+}
+
+fn area_of(app: &App, p: &P) -> Result<Region, agent_proto::RpcError> {
+    let v = p.get("area").ok_or_else(|| invalid("area is required: {box}, {circle}, {volume} or {flag}"))?;
+    let a = P(v);
+    let kinds = ["box", "circle", "volume", "flag"];
+    let given: Vec<_> = kinds.iter().filter(|k| a.has(k)).collect();
+    if given.len() != 1 {
+        return Err(invalid(format!("area: give one of box, circle, volume or flag, not {v}")));
+    }
+    match *given[0] {
+        "box" => {
+            let b = P(a.get("box").unwrap_or(&Value::Null));
+            let (lo, hi) = (b.vec3("min")?, b.vec3("max")?);
+            let min = std::array::from_fn(|k| lo[k].min(hi[k]));
+            let max = std::array::from_fn(|k| lo[k].max(hi[k]));
+            Ok(Region::Box { min, max })
+        }
+        "circle" => {
+            let c = P(a.get("circle").unwrap_or(&Value::Null));
+            let center = c.vec3("center")?;
+            let radius = c.opt_f32("radius")?.filter(|r| *r > 0.0).ok_or_else(|| invalid("area.circle.radius: a number above 0"))?;
+            let height = match c.opt_f32("height")? {
+                Some(h) if h < 0.0 => return Err(invalid("area.circle.height: 0 or more")),
+                Some(h) => h,
+                None => radius.max(6.0),
+            };
+            Ok(Region::Circle { center, radius, height })
+        }
+        "volume" => {
+            super::scenario::open(app)?;
+            app.scatter_volume(a.usize("volume")?).map_err(invalid)
+        }
+        _ => {
+            super::scenario::open(app)?;
+            app.scatter_flag(a.usize("flag")?).map_err(invalid)
+        }
+    }
+}
+
+fn spec_of(p: &P) -> Result<Spec, agent_proto::RpcError> {
+    let amount = match (p.opt_usize("count")?, p.opt_f32("density")?) {
+        (Some(_), Some(_)) => return Err(invalid("give count or density, not both")),
+        (Some(0), None) => return Err(invalid("count: 1 or more")),
+        (Some(n), None) => Amount::Count(n),
+        (None, Some(d)) if d <= 0.0 => return Err(invalid("density: a number above 0")),
+        (None, Some(d)) => Amount::Density(d),
+        (None, None) => Amount::Count(20),
+    };
+    let spacing = p.opt_f32("spacing")?.unwrap_or(1.0);
+    if spacing < 0.0 {
+        return Err(invalid("spacing: 0 or more"));
+    }
+    let yaw = match p.get("yaw") {
+        None => Yaw::Random,
+        Some(Value::String(s)) if s == "random" => Yaw::Random,
+        Some(v) => {
+            let degrees = v
+                .as_f64()
+                .filter(|f| f.is_finite())
+                .ok_or_else(|| invalid(format!("yaw: \"random\" or degrees, not {v}")))?;
+            Yaw::Fixed((degrees as f32).to_radians())
+        }
+    };
+    let align = match p.opt_str("align")? {
+        None | Some("upright") => false,
+        Some("normal") => true,
+        Some(other) => return Err(invalid(format!("align: upright or normal, not {other}"))),
+    };
+    let scale_jitter = p.opt_f32("scale_jitter")?.unwrap_or(0.0);
+    if !(0.0..=scatter::MAX_JITTER).contains(&scale_jitter) {
+        return Err(invalid(format!("scale_jitter: 0 to {}", scatter::MAX_JITTER)));
+    }
+    let ground = match p.get("ground") {
+        None => true,
+        Some(v) => v.as_bool().ok_or_else(|| invalid(format!("ground: true or false, not {v}")))?,
+    };
+    let avoid = p.opt_f32("avoid")?.unwrap_or(0.0);
+    if avoid < 0.0 {
+        return Err(invalid("avoid: 0 or more"));
+    }
+    let seed = p.opt_u64("seed")?.unwrap_or(1);
+    Ok(Spec { amount, spacing, yaw, scale_jitter, align, ground, avoid, seed })
+}
+
+/// `place.scatter`.
+fn scatter_call(app: &mut App, p: &P) -> Reply {
+    super::scenario::open(app)?;
+    let item = item_of(p)?;
+    let region = area_of(app, p)?;
+    let spec = spec_of(p)?;
+    if let Some(why) = app.scatter_item_refusal(&item) {
+        return Err(invalid(why));
+    }
+    let made = app.scatter_points(&spec, &region);
+    let points: Vec<Value> = made
+        .points
+        .iter()
+        .map(|pt| json!({"position": pt.at, "ypr": degrees(pt.ypr), "scale": pt.scale}))
+        .collect();
+    let placed = if p.bool("preview")? {
+        None
+    } else {
+        if made.points.is_empty() {
+            return Err(refused(made.short().unwrap_or_else(|| "no point fits in the area".into())));
+        }
+        Some(app.scatter_commit(&item, &made.points).map_err(refused)?)
+    };
+    // The window's section shows the same scatter.
+    let tool = &mut app.place_tools.scatter;
+    tool.item = item;
+    tool.region = Some(region);
+    tool.spec = spec;
+    match spec.amount {
+        Amount::Count(n) => (tool.count, tool.by_density) = (n, false),
+        Amount::Density(d) => (tool.density, tool.by_density) = (d, true),
+    }
+    Ok(json!({
+        "block": super::params::block_name(item.block),
+        "points": points,
+        "wanted": made.wanted,
+        "no_ground": made.no_ground,
+        "crowded": made.crowded,
+        "short": made.short(),
+        "seed": spec.seed,
+        "reroll": scatter::reroll(spec.seed),
+        "placed": placed,
+    }))
+}
+
+fn launch_json(info: &LauncherInfo, plan: &LauncherPlan) -> Value {
+    let l = &plan.launch;
+    let phantom = info.phantom();
+    json!({
+        "block": super::params::block_name(info.block),
+        "index": info.index,
+        "from": l.from,
+        "target": l.to,
+        "apex": l.apex,
+        "velocity": l.velocity,
+        "speed": l.speed,
+        "direction": l.dir,
+        "elevation": l.elevation,
+        "flight": l.flight,
+        "ypr": degrees(plan.ypr),
+        "path": plan.path,
+        "clear": plan.clearance.clear(),
+        "blocked_at": plan.clearance.blocked.map(|(_, at)| at),
+        "phmo": info.phmo_name,
+        "phantom_type": phantom.map(|p| p.index),
+        "phantom": phantom.map(|p| json!({
+            "direction_acceleration": p.direction_acceleration,
+            "direction_max_velocity": p.direction_max_velocity,
+        })),
+        "shared": info.shared,
+    })
+}
+
+/// `place.launcher`.
+fn launcher_call(app: &mut App, p: &P) -> Reply {
+    super::scenario::open(app)?;
+    let block = match p.opt_str("block")? {
+        Some(b) => super::params::block_kind(b)?,
+        None => scenario_edit::BlockKind::Scenery,
+    };
+    let index = p.usize("index")?;
+    let target = p.vec3("target")?;
+    let apex = p.opt_f32("apex")?;
+    let axis = match p.opt_str("axis")? {
+        None => Axis::Up,
+        Some(a) => Axis::from_id(a).ok_or_else(|| invalid(format!("axis: up or forward, not {a}")))?,
+    };
+    let gravity = p.opt_f32("gravity")?.unwrap_or(launch::GRAVITY);
+    let n = super::scenario::open(app)?.block(block).len();
+    if index >= n {
+        return Err(invalid(format!("{} has {n} entries; no index {index}", super::params::block_name(block))));
+    }
+    let info = app.launcher_info(block, index).map_err(refused)?;
+    let plan = app
+        .launcher_plan(info.position, info.ypr[0], target, apex, axis, gravity)
+        .map_err(refused)?;
+    let mut out = launch_json(&info, &plan);
+    let tool = &mut app.place_tools.launcher;
+    (tool.of, tool.target, tool.apex, tool.axis) = (Some((block, index)), Some(target), apex, axis);
+    if p.bool("preview")? {
+        out["written"] = Value::Null;
+        out["why"] = json!(info.speed_refusal());
+        out["warning"] = Value::Null;
+        return Ok(out);
+    }
+    let written = app.launcher_write(&info, &plan).map_err(refused)?;
+    out["written"] = json!({"rotation": written.rotation, "speed": written.speed});
+    out["why"] = json!(written.why);
+    out["warning"] = json!(written.warning);
+    Ok(out)
+}
