@@ -174,6 +174,17 @@ pub fn player_of(m: &dyn GuestMemory, unit: u32) -> Option<u8> {
         .map(|(p, _)| p.slot)
 }
 
+/// The unit of the player in roster slot `slot`, living or not: what
+/// `unit_of` (`p.unit`) reads. A dead player's depleted body stays its
+/// unit until it spawns again.
+pub fn unit_of(m: &dyn GuestMemory, slot: u8) -> Option<u32> {
+    read_players(m)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|(p, _)| p.slot == slot)
+        .and_then(|(_, u)| u)
+}
+
 /// The area of a flag labelled `label` with no area of its own and no
 /// corners: the default area of the label's marker
 /// (`game_markers::Kind::of_label`), else [`Area::default`].

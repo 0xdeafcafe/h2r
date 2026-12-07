@@ -218,7 +218,11 @@ error and makes no type decision. The codes are those of
 `global|player|team|object var name: type = init`. The compiler assigns
 slots and enforces the budget (256 global, 64 per player, 32 per team, 32
 per object, at most 256 objects of a label). A scoped variable is read
-through its owner: `p.infected`, `t.captures`.
+through its owner: `p.infected`, `t.captures`. An object's variables go
+when a `delete` of it is made at the next tick boundary
+(`Vm::flush_queue`), so a script that makes and deletes objects all match
+(Headhunter's skulls) holds at most the live ones; until then they still
+read.
 
 **Labels.** A script declares the Forge labels it reads, and the map
 supplies them: `label <name>: <kind> [requirements] [= "map text"]`. The

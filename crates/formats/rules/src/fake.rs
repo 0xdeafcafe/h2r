@@ -905,6 +905,16 @@ impl Game for FakeGame {
             id::PLAYER_OF => object(0)
                 .and_then(|o| self.units.get(&o))
                 .map_or(-1, |&p| i32::from(p)),
+            // The player's unit: the lowest object `units` gives the slot.
+            // A kill leaves it, as the engine leaves a dead player's body.
+            id::UNIT_OF => match call.args.first() {
+                Some(Arg::Player(Some(s))) => self
+                    .units
+                    .iter()
+                    .find(|&(_, &q)| q == *s)
+                    .map_or(-1, |(&o, _)| crate::ty::object_value(o)),
+                _ => -1,
+            },
             id::VEHICLE_RIDERS => object(0)
                 .and_then(|o| self.vehicles.get(&o))
                 .map_or(0, FakeVehicle::aboard),

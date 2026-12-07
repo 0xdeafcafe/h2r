@@ -969,6 +969,154 @@ fn vip_a_quit_hands_the_role_on_and_a_lone_vip_keeps_it() {
     assert_eq!(r.ended_at, None);
 }
 
+// ---- Headhunter ----
+
+const HEADHUNTER_DROP_BANK: &str = include_str!("scenarios/headhunter_drop_bank.json");
+const HEADHUNTER_CAP: &str = include_str!("scenarios/headhunter_cap.json");
+const HEADHUNTER_ZONE_MOVES: &str = include_str!("scenarios/headhunter_zone_moves.json");
+const HEADHUNTER_WIN: &str = include_str!("scenarios/headhunter_win.json");
+
+const SKULL: &str = "objects/weapons/multiplayer/ball/ball";
+/// The first pile `spawn_objective` makes in a run (`workbench::SPAWNED_BASE`).
+const PILE: u32 = 0x4000;
+
+fn headhunter(options: &[(&str, OptionValue)]) -> (rules::Ir, u32) {
+    let ir = rules::compile(script("headhunter")).unwrap();
+    let given: Vec<(String, OptionValue)> = options.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+    let bits = ir.pack_options(&given).unwrap();
+    (ir, bits)
+}
+
+fn pile_at(unit: u32) -> Vec<Arg> {
+    vec![tag(SKULL), Arg::Object(Some(unit)), Arg::Team(None)]
+}
+
+fn object(o: u32) -> Vec<Arg> {
+    vec![Arg::Object(Some(o))]
+}
+
+/// Player 0 kills player 1: a pile worth one is made at player 1's body
+/// (unit 101) the tick after the kill, player 0 walks over it and carries
+/// the skull, and standing in the drop zone (hill 0) banks it for a point.
+#[test]
+fn headhunter_a_kill_drops_a_skull_that_banks_in_the_zone() {
+    let (ir, defaults) = headhunter(&[]);
+    let s: Scenario = serde_json::from_str(HEADHUNTER_DROP_BANK).unwrap();
+    assert_eq!(s.options, None);
+    assert_eq!(ir.default_options(), defaults);
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        ["Headhunter: bank skulls at hill 0", "Skulls: 1 of 10", "player 0 banked 1"]
+    );
+    assert_eq!(calls(&r, "show_area"), [(0, &[Arg::Object(Some(31)), Arg::Team(None)][..])]);
+    assert_eq!(calls(&r, "spawn_objective"), [(2, &pile_at(101)[..])]);
+    assert_eq!(calls(&r, "delete"), [(4, &object(PILE)[..])]);
+    assert_eq!(calls(&r, "score"), [(4, &[Arg::Player(Some(0)), Arg::Int(1)][..])]);
+    assert_eq!(r.game.players[&0].score, 1);
+    assert_eq!(r.ended_at, None);
+}
+
+/// A skull cap of 2. Player 1 kills 2 and 0 and carries both skulls; 0
+/// kills 1, who drops a pile of three (the two carried and one). Player 0
+/// takes two, the cap, and the pile goes back with one; at the cap 0 takes
+/// none; player 2 takes the last and the pile goes.
+#[test]
+fn headhunter_a_pickup_takes_up_to_the_cap_and_leaves_the_rest() {
+    let (ir, bits) = headhunter(&[("skull_cap", OptionValue::Int(2))]);
+    let s: Scenario = serde_json::from_str(HEADHUNTER_CAP).unwrap();
+    assert_eq!(s.options, Some(bits));
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        [
+            "Headhunter: bank skulls at hill 0",
+            "Skulls: 1 of 2",
+            "Skulls: 2 of 2",
+            "Skulls: 2 of 2",
+            "Skulls: 1 of 2",
+        ]
+    );
+    assert_eq!(
+        calls(&r, "spawn_objective"),
+        [(2, &pile_at(102)[..]), (3, &pile_at(100)[..]), (6, &pile_at(101)[..])]
+    );
+    assert_eq!(
+        calls(&r, "reset_objective"),
+        [(8, &object(PILE + 2)[..]), (9, &object(PILE + 2)[..])]
+    );
+    assert_eq!(
+        calls(&r, "delete"),
+        [(4, &object(PILE)[..]), (5, &object(PILE + 1)[..]), (10, &object(PILE + 2)[..])]
+    );
+    assert!(calls(&r, "score").is_empty());
+}
+
+/// Zones of ten seconds: the drop zone moves from hill 0 to hill 1 on the
+/// timer's tick, so standing in hill 0 after it banks nothing and hill 1
+/// banks. With moving zones off hill 0 stays and banks.
+#[test]
+fn headhunter_the_zone_moves_on_its_timer_unless_it_is_static() {
+    let (ir, bits) = headhunter(&[("zone_time", OptionValue::Int(10))]);
+    let s: Scenario = serde_json::from_str(HEADHUNTER_ZONE_MOVES).unwrap();
+    assert_eq!(s.options, Some(bits));
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        [
+            "Headhunter: bank skulls at hill 0",
+            "Skulls: 1 of 10",
+            "The skull drop zone moved to hill 1",
+            "player 0 banked 1",
+        ]
+    );
+    assert_eq!(
+        calls(&r, "show_area"),
+        [
+            (0, &[Arg::Object(Some(31)), Arg::Team(None)][..]),
+            (299, &[Arg::Object(Some(33)), Arg::Team(None)][..]),
+        ]
+    );
+    assert_eq!(calls(&r, "hide_area"), [(299, &object(31)[..])]);
+    assert_eq!(calls(&r, "mark").last().map(|(t, a)| (*t, a.to_vec())), Some((299, vec![Arg::Int(0), Arg::Object(Some(33))])));
+    assert_eq!(calls(&r, "score"), [(308, &[Arg::Player(Some(0)), Arg::Int(1)][..])]);
+
+    let (ir, bits) = headhunter(&[("zone_time", OptionValue::Int(10)), ("moving_zones", OptionValue::Bool(false))]);
+    let mut s: Scenario = serde_json::from_str(HEADHUNTER_ZONE_MOVES).unwrap();
+    s.options = Some(bits);
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert!(calls(&r, "hide_area").is_empty());
+    assert_eq!(calls(&r, "score"), [(305, &[Arg::Player(Some(0)), Arg::Int(1)][..])]);
+}
+
+/// A score limit of 2: player 0 carries two skulls from two kills and
+/// banks both at once, which reaches the limit and ends the round.
+#[test]
+fn headhunter_banking_to_the_score_limit_wins() {
+    let (ir, _) = headhunter(&[]);
+    let s: Scenario = serde_json::from_str(HEADHUNTER_WIN).unwrap();
+    let r = scenario::run(ir, &s).unwrap();
+    assert_eq!(r.script_error, None);
+    assert_eq!(
+        lines(&r),
+        [
+            "Headhunter: bank skulls at hill 0",
+            "Skulls: 1 of 10",
+            "Skulls: 2 of 10",
+            "player 0 banked 2",
+            "player 0 won",
+        ]
+    );
+    assert_eq!(calls(&r, "spawn_objective"), [(2, &pile_at(101)[..]), (5, &pile_at(101)[..])]);
+    assert_eq!(r.ended_at, Some(7));
+    assert_eq!(calls(&r, "end_round"), [(7, &[Arg::Team(Some(0))][..])]);
+    assert_eq!(r.game.players[&0].score, 2);
+}
+
 /// The set is what the constants are: the files the tests above read are
 /// the ones `rules::builtin` bakes.
 #[test]

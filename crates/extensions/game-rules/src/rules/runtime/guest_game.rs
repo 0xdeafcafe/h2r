@@ -285,6 +285,9 @@ impl Game for GuestGame<'_> {
                 }
                 _ => ::rules::ty::NONE,
             },
+            id::UNIT_OF => p
+                .and_then(|p| zones::unit_of(m, p))
+                .map_or(::rules::ty::NONE, ::rules::ty::object_value),
             _ => 0,
         }
     }
