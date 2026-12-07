@@ -95,7 +95,7 @@ no menu bar of its own: the menus are the system's
   world axes, grid and angle snapping), and Game (Play, Stop,
   Pause, Step, Resume and Edit).
 - **The global bar and the chain row** (`ui/bar.rs`, `ui/chain_row.rs`):
-  one row with **Go to…**, **Writes to ▾**, breadcrumbs for the chain of
+  one row with **Go to…**, **Workspace**, **Content**, **Engine** and **Package** menus, breadcrumbs for the chain of
   links, and the game at the right edge. [Frame controls](frame.md#controls)
 - **Command bar** (Cmd/Ctrl+K, `ui/palette.rs`) searches the open tag's
   fields by name and value, then tags (`group:weap in:lockout` narrows

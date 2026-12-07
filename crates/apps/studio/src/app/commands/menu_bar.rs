@@ -84,16 +84,21 @@ const fn bar(id: &'static str, menu: &'static str, icon: &'static str, title: &'
 pub(crate) const BAR_ITEMS: &[BarItem] = {
     use crate::theme::icon as i;
     &[
+        bar("maps", "Content", i::MAP, "Maps", "Pick a level to open, or close the open one"),
+        bar("rules-script", "Content", i::TERMINAL, "Game types", "Write a .rules game type script and check it"),
+        bar("variants", "Content", i::FLAG, "Game variants", "Score, time, weapons and teams"),
+        bar("playlists", "Content", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
+        bar("text", "Content", i::SCROLL, "Strings", "Search and edit the maps' strings and labels"),
+        bar("games", "Content", i::DISC, "Games", "The discs and games installed in your disc folder"),
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
         bar("map-tags", "Content", i::LAYERS, "Map tags", "The open level's tags and what uses each one"),
-        bar("text", "Content", i::SCROLL, "Text", "Search and edit the maps' strings and labels"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
-        bar("variants", "Game types", i::FLAG, "Variants", "Game variants: score, time, weapons and teams"),
-        bar("rules-script", "Game types", i::TERMINAL, "Rules script", "Write a .rules game type script and check it"),
-        bar("playlists", "Game types", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
-        bar("engine-ui", "Engine", i::MAXIMIZE, "UI screens", "The game's menus and screens, laid out and checked"),
+        bar("engine-ui", "Engine", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked"),
         bar("engine-hud", "Engine", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text"),
+        bar("engine-rendering", "Engine", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each"),
+        bar("engine-simulations", "Engine", i::RUN, "Simulations", "Playtest a level's game types and read its readiness"),
+        bar("engine-benchmarking", "Engine", i::COG, "Benchmarking", "The game's frame timing and render pass groups"),
     ]
 };
 

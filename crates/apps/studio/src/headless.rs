@@ -2167,9 +2167,9 @@ mod tests {
         app.dispatch(Action::OpenSource(maps));
         app.wait_cards();
         h.frames(&mut app, 3).unwrap();
-        // Open level works from the bar before there is a map on the strip.
+        // Content > Maps works from the bar before there is a map on the strip.
         assert!(h.scene.find("##document-tabs>###document-Map").is_err());
-        for target in ["##studio-bar>###chain-here-menu", "###here-h2-02_pier"] {
+        for target in ["##studio-bar>###bar-content", "###bar-maps", "###here-h2-02_pier"] {
             h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         }
         h.frames(&mut app, 2).unwrap();
@@ -2294,8 +2294,8 @@ mod tests {
         h.frames(&mut app, 4).unwrap();
         check(&h);
         let map_tab = "##document-tabs>###document-Map";
-        // The level menu is on the bar; the strip under it has the homes.
-        let opener = "##studio-bar>###chain-here-menu";
+        // The Content menu (with Maps) is on the bar; the strip under it has the homes.
+        let opener = "##studio-bar>###bar-content";
         let (bar, _) = h.scene.find("win:studio-bar").unwrap();
         assert!(h.scene.find(opener).is_ok());
         assert!(h.scene.find(map_tab).is_err());

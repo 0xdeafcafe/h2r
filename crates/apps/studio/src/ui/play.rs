@@ -133,6 +133,23 @@ impl PlayUi {
         }
         let held = app.pairing.held;
         let mut rows: Vec<MenuRow<Session>> = Vec::new();
+        // The session's own controls first: End and Pause or Resume.
+        if view.can_stop {
+            let (title, explain) = if held {
+                ("Stop preview", "Let go of the held preview and stop the game")
+            } else {
+                ("End", "Stop the game and go back to editing")
+            };
+            rows.push(MenuItem::new(Session::Stop, "session-stop", icon::STOP, title, explain).row());
+        }
+        if !held && view.controls.can_toggle_pause(view.paused) {
+            rows.push(if view.paused {
+                MenuItem::new(Session::Resume, "session-resume", icon::PLAY, "Resume", "Let the game run on from here").row()
+            } else {
+                MenuItem::new(Session::Pause, "session-pause", icon::FOCUS, "Pause", "Freeze the game to look around and edit").row()
+            });
+        }
+        let first_others = rows.len();
         if view.paired {
             rows.push(
                 MenuItem::new(Session::Bench, "session-bench", icon::COG, "Open the Engine bench", "The game's render passes and frame timing")
@@ -145,30 +162,12 @@ impl PlayUi {
                     .row(),
             );
         }
-        if view.can_stop {
-            let (title, explain) = if held {
-                ("Stop preview", "Let go of the held preview and stop the game")
-            } else {
-                ("End test", "Stop the game and go back to editing")
-            };
-            rows.push(MenuItem::new(Session::Stop, "session-stop", icon::STOP, title, explain).row());
-        }
-        if !held && view.controls.can_toggle_pause(view.paused) {
-            rows.push(if view.paused {
-                MenuItem::new(Session::Resume, "session-resume", icon::PLAY, "Resume test", "Let the game run on from here").row()
-            } else {
-                MenuItem::new(Session::Pause, "session-pause", icon::FOCUS, "Pause test", "Freeze the game to look around and edit").row()
-            });
-        }
         if !held && view.paused && view.controls.step.is_none() {
             rows.push(
                 MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
             );
         }
         if view.paired {
-            if !rows.is_empty() {
-                rows.push(MenuRow::Rule);
-            }
             let can_aim = crate::play::Play::can_aim_select(app);
             rows.push(
                 MenuItem::new(Session::Aim, "session-aim", icon::CROSSHAIR, "Select what the player aims at", "A click in the game picks what the crosshair is on")
@@ -176,6 +175,10 @@ impl PlayUi {
                     .off((!can_aim).then_some("Needs a live sample of the open map"))
                     .row(),
             );
+        }
+        // A rule between the session's controls and the other items.
+        if first_others > 0 && first_others < rows.len() {
+            rows.insert(first_others, MenuRow::Rule);
         }
         match super::controls::rich_rows(ui, &rows, false) {
             Some(Session::Bench) => {

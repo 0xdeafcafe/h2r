@@ -178,23 +178,10 @@ fn level_id(m: &MapEntry<'_>) -> String {
     format!("here-{}-{}", if m.halo1 { "h1" } else { "h2" }, m.stem)
 }
 
-pub(super) const OPEN_LEVEL: &str = "Open level";
+/// The popup the Content menu's Maps row opens (`ui::bar`).
+pub(super) const MAPS_POPUP: &str = "##bar-maps-list";
 
-/// The level menu's words: the open level's name, else **Open level**.
-pub(super) fn level_label(app: &App) -> String {
-    app.loaded_map().or_else(|| app.loaded_halo1()).map_or_else(|| OPEN_LEVEL.to_owned(), str::to_owned)
-}
-
-/// The widest the bar's level menu grows: a long level name is cut in the
-/// middle so the menus after it stay on the bar.
-const LEVEL_MENU_MAX: f32 = 240.0;
-
-/// [`level_label`] as the bar's menu shows it.
-pub(super) fn level_label_fit(ui: &Ui, app: &App) -> String {
-    theme::fit_middle(ui, &level_label(app), LEVEL_MENU_MAX)
-}
-
-/// The Open level picker's own state: the search and the group shown.
+/// The Maps picker's own state: the search and the group shown.
 #[derive(Default)]
 pub struct LevelPicker {
     query: String,
@@ -241,17 +228,30 @@ impl Tab {
     }
 }
 
-/// The global bar's level picker, named for the open level: a search, the groups as segments,
+/// The Maps picker, opened by the Content menu's Maps row: a search, the groups as segments,
 /// then a grid of level cards, each with its picture (or its kind's glyph),
 /// its name, and its file and kind. The list grows to its rows and then
 /// scrolls. Arrows move between cards; Enter in the search opens the first
-/// match.
-pub(super) fn level_picker(ui: &Ui, app: &mut App, state: &mut LevelPicker, pictures: &mut MapListUi, gpu: &mut Gpu<'_>) {
+/// match. It opens at `at`, under the Content menu's button.
+pub(super) fn maps_popup(
+    ui: &Ui,
+    app: &mut App,
+    state: &mut LevelPicker,
+    pictures: &mut MapListUi,
+    gpu: &mut Gpu<'_>,
+    at: [f32; 2],
+) {
+    if !ui.is_popup_open(MAPS_POPUP) {
+        return;
+    }
     let h = ui.main_viewport().work_size()[1] * 0.8;
     controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(240.0)]);
+    controls::next_popup_at(at, ui);
     let picked = {
-        let label = level_label_fit(ui, app);
-        let Some(_menu) = controls::menu(ui, &label, "chain-here-menu", "Change level, or close it and stand in Content") else {
+        let style = theme::popup_style(ui);
+        let popup = ui.begin_popup(MAPS_POPUP);
+        drop(style);
+        let Some(_popup) = popup else {
             return;
         };
         picker_body(ui, app, state, pictures, gpu)
