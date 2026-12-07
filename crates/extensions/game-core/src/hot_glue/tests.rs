@@ -382,8 +382,17 @@ fn the_volume_dials_are_params_at_the_grid_defaults() {
     assert_eq!(default("vol.on"), if d.on { 1.0 } else { 0.0 });
     assert_eq!(default("vol.vr"), if d.vr { 1.0 } else { 0.0 });
     assert_eq!(
-        [default("vol.density"), default("vol.g"), default("vol.sun"), default("vol.lamps"), default("vol.sky"), default("vol.history")],
-        [d.density, d.g, d.sun, d.lamps, d.sky, d.history]
+        [
+            default("vol.density"),
+            default("vol.g"),
+            default("vol.sun"),
+            default("vol.lamps"),
+            default("vol.sky"),
+            default("vol.history"),
+            default("vol.height"),
+            default("vol.planar"),
+        ],
+        [d.density, d.g, d.sun, d.lamps, d.sky, d.history, d.height, d.planar]
     );
     assert_eq!(default("gi.attached"), 1.0);
     hub.set_param("vol.g", Some(0.3)).unwrap();

@@ -48,6 +48,12 @@ pub mod attached;
 
 /// The sun map's edge in texels.
 pub const MAP_EDGE: u32 = 2048;
+/// The roof map's edge in texels: the static world's depth from straight
+/// above, drawn once a BSP, read by the froxel grid's sky fill
+/// (`volumes::LiveSun::roof`).
+pub const ROOF_EDGE: u32 = 1024;
+/// Straight up: the roof map is drawn towards it.
+pub const ZENITH: [f32; 3] = [0.0, 0.0, 1.0];
 /// The sun map's format.
 const MAP_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 /// Words a row of a page's output is padded to: 256 bytes, the copy's
@@ -669,6 +675,8 @@ struct State {
     /// The received pages' readback, and the working frames since the last.
     readback: Readback,
     since_readback: u32,
+    /// A record has drawn the roof map: the grid may read it.
+    roof: bool,
 }
 
 /// The received pages' copy on its way to the CPU.
@@ -720,6 +728,10 @@ pub struct LiveBounce {
     attached: wgpu::Buffer,
     cube_layers: Vec<wgpu::TextureView>,
     cube_depth: crate::sun_world::SunDepth,
+    /// The roof map ([`ROOF_EDGE`]) and its own pass, whose kept face draws
+    /// it once a world (`SunDepth::record_faces` skips a face it holds).
+    roof: wgpu::TextureView,
+    roof_depth: crate::sun_world::SunDepth,
 }
 
 fn storage(binding: u32, read_only: bool) -> wgpu::BindGroupLayoutEntry {
@@ -855,6 +867,18 @@ impl LiveBounce {
             view_formats: &[],
         });
         let map = map_texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let roof = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some("live bounce roof map"),
+                size: wgpu::Extent3d { width: ROOF_EDGE, height: ROOF_EDGE, depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: MAP_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
         // The attached lights' cubes: six layers a slot.
         let cubes = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("live bounce attached cubes"),
@@ -1037,6 +1061,7 @@ impl LiveBounce {
                 converging: false,
                 readback: Readback::Idle,
                 since_readback: 0,
+                roof: false,
             }),
             params,
             shared,
@@ -1053,6 +1078,8 @@ impl LiveBounce {
             attached: attached_buffer,
             cube_layers,
             cube_depth: crate::sun_world::SunDepth::new(device),
+            roof,
+            roof_depth: crate::sun_world::SunDepth::new(device),
         })
     }
 
@@ -1169,10 +1196,19 @@ impl LiveBounce {
         let colour: [f32; 3] = std::array::from_fn(|c| self.k[c] * shape.map_or(1.0, |s| s.sun[c]));
         let open = file::open_sky(shape.as_ref());
         let sky = self.sky_mean.map(|c| c * SKY.get() * open / std::f32::consts::PI);
-        crate::volumes::note_live_sun(&self.device, Some(crate::volumes::LiveSun { colour, sky, far }));
+        // The roof map once a record has drawn it; the haze's floor.
+        let roof = state.roof.then(|| crate::volumes::FarMap {
+            view: self.roof.clone(),
+            towards: ZENITH,
+            rows: map_rows(ZENITH, self.centre, self.radius),
+            bias: 2.0 / ROOF_EDGE as f32,
+        });
+        let floor = Some(self.lo_hi[0][2]);
+        crate::volumes::note_live_sun(&self.device, Some(crate::volumes::LiveSun { colour, sky, far, roof, floor }));
         if work.is_idle() {
             return None;
         }
+        state.roof = true;
         let rows = map_rows(state.map.unwrap_or(work.to_sun), self.centre, self.radius);
         let bytes = params_bytes(&work, self.k, &rows, self.radius, self.surfels, &self.layout);
         writes.push((self.params.clone(), 0, bytes));
@@ -1246,6 +1282,9 @@ impl LiveBounce {
         if w.sun_map.is_some() {
             self.depth.record_faces(&self.device, encoder, &[(&self.map, planned.rows)], world, &[]);
         }
+        // The roof map: drawn the first time and when the world changes,
+        // else the kept face is skipped.
+        self.roof_depth.record_faces(&self.device, encoder, &[(&self.roof, map_rows(ZENITH, self.centre, self.radius))], world, &[]);
         // The attached lights' cube faces whose light came or moved, of the
         // static world, before the relight reads them.
         if !planned.faces.is_empty() {
@@ -1311,10 +1350,10 @@ impl LiveBounce {
     }
 }
 
-/// The passes' module: `live_bounce.wgsl` and the cloud shadow map's
-/// lookup at its bindings.
+/// The passes' module: `live_bounce.wgsl`, the cloud shadow map's lookup
+/// at its bindings and the lamps' window ([`attached::WINDOW_WGSL`]).
 fn source() -> String {
-    format!("{WGSL}\n{}", crate::cloud_shadow::wgsl(0, CLOUD_BINDING))
+    format!("{WGSL}\n{}\n{}", crate::cloud_shadow::wgsl(0, CLOUD_BINDING), attached::WINDOW_WGSL)
 }
 
 #[cfg(test)]

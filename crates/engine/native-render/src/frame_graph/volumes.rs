@@ -63,7 +63,8 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>, 
         let Some(camera) = cameras.get(view) else { continue };
         let Some(rect) = guest_rect(&camera) else { continue };
         let lights = lights_of(scene, &choice, view);
-        out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(VolumesStage { view, camera, rect, cut, lights })));
+        let planar = cameras.view_fog(view).as_ref().and_then(crate::volumes::planar_row);
+        out.push((index, SlotAt { slot: Slot::AfterLights, view }, Box::new(VolumesStage { view, camera, rect, cut, lights, planar })));
     }
     out
 }
@@ -76,6 +77,8 @@ struct VolumesStage {
     rect: (u32, u32, u32, u32),
     cut: bool,
     lights: Vec<(u32, Light)>,
+    /// The level's planar fog from the view's fog block, as density.
+    planar: Option<[f32; 4]>,
 }
 
 impl Stage for VolumesStage {
@@ -107,6 +110,7 @@ impl Stage for VolumesStage {
             draw: eyes.map(|w| w.draw),
             cut: self.cut,
             lights: &self.lights,
+            planar: self.planar,
         };
         // The blocks are staged in the submission's upload ring and copied
         // in by the commands, ahead of the passes.

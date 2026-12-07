@@ -160,10 +160,12 @@ fn range(name: &str) -> Option<(f64, f64)> {
         ("gi.floor", _) => (0.0, 0.2),
         ("gi.bounces", _) => (0.0, 8.0),
         ("gi.shoulder", _) => (0.0, 1.5),
-        ("gi.attached" | "vol.density" | "vol.sun" | "vol.lamps", _) => (0.0, 4.0),
+        ("gi.attached" | "vol.density" | "vol.sun" | "vol.planar", _) => (0.0, 4.0),
+        ("vol.lamps", _) => (0.0, 256.0),
+        ("vol.height", _) => (0.0, 200.0),
         ("vol.g", _) => (-0.95, 0.95),
         ("vol.sky", _) => (0.0, 2.0),
-        ("vol.history", _) => (0.0, 0.98),
+        ("vol.history", _) => (0.0, 1.0),
         ("sky.authored" | "sky.cloud" | "sky.repaint" | "atmo.albedo" | "fog.aerial", _) => (0.0, 1.0),
         ("atmo.rayleigh" | "atmo.mie", _) => (0.0, 8.0),
         ("atmo.scale", _) => (0.001, 2.0),
@@ -799,7 +801,8 @@ mod tests {
         assert_eq!(control_of("vol.on", &row, Some(1.0)), Control::Switch);
         assert_eq!(control_of("vol.vr", &json!({"default": 0.0}), Some(0.0)), Control::Switch);
         assert_eq!(control_of("vol.g", &json!({"default": 0.7}), None), Control::Slider { min: -0.95, max: 0.95 });
-        assert_eq!(control_of("vol.history", &json!({"default": 0.9}), None), Control::Slider { min: 0.0, max: 0.98 });
+        assert_eq!(control_of("vol.history", &json!({"default": 0.1}), None), Control::Slider { min: 0.0, max: 1.0 });
+        assert_eq!(control_of("vol.lamps", &row, None), Control::Slider { min: 0.0, max: 256.0 });
         assert_eq!(control_of("vol.sky", &row, None), Control::Slider { min: 0.0, max: 2.0 });
         assert_eq!(control_of("gi.attached", &row, None), Control::Slider { min: 0.0, max: 4.0 });
         assert_eq!(label_of("vol.density", Group::Volumes), "Density");

@@ -5,13 +5,15 @@
 //!
 //! | Piece | Where |
 //! |---|---|
-//! | The grid: size, exponential slices, jitter, the grid camera | [`grid_size`], [`slice_depth`], [`jitter`], [`GridCamera`] |
-//! | What the passes read: the block, the lights | [`GridBlock`], [`VolLight`], [`light_of`] |
-//! | The passes: inject (with history), integrate, apply | `volumes.wgsl`, [`crate::volumes_gpu`] |
+//! | The grid: size, mixed slice spacing, the grid camera | [`grid_size`], [`Spacing`], [`slice_depth`], [`GridCamera`] |
+//! | The jitter and dither: spatiotemporal blue noise | [`NOISE`], [`noise`], `scripts/stbn.c` |
+//! | What the passes read: the block, the lights, the planar fog | [`GridBlock`], [`VolLight`], [`light_of`], [`planar_row`] |
+//! | The passes: tiles, froxels (visibility history, light, integration), apply | `volumes.wgsl`, [`crate::volumes_gpu`] |
+//! | The visibility history's weight, by time | [`history_weight`] |
 //! | Where they run: one stage a game view | `frame_graph::volumes` |
 //! | The dials (`vol.*`) | [`set_on`] and the setters after it |
 //! | Slice 2's seams: the aerial LUT, the cloud shadow map | [`AerialBinding`], [`CloudShadowBinding`] |
-//! | The live solve's sun colour, sky fill and whole-level sun map | [`LiveSun`] |
+//! | The live solve's sun colour, sky fill, whole-level sun map, roof map and floor | [`LiveSun`] |
 //!
 //! The sun is the view's own: its cascades and block
 //! (`sun_world::SunShared`, written by the world stage ahead of the view's
@@ -35,8 +37,13 @@ pub const COLUMNS: u32 = 160;
 /// The fewest and most rows: a 16:9 view has 90; a two-eye cover, nearer
 /// square, has more.
 pub const ROWS: (u32, u32) = (64, 160);
-/// Slices in depth, exponential from [`NEAR`] to [`REACH`].
+/// Slices in depth, in [`slice_depth`]'s mixed spacing from [`NEAR`] to
+/// [`REACH`].
 pub const SLICES: u32 = 64;
+/// Slices a doubling of `exp2` holds in the mixed spacing (Unreal's
+/// `DepthDistributionScale`): 14 puts the first slice's far side about a
+/// unit out and keeps 9 slices inside 10 units.
+pub const SPREAD: f32 = 14.0;
 /// The first slice's near depth, world units.
 pub const NEAR: f32 = 0.1;
 /// The last slice's far depth, world units (or the camera's far plane,
@@ -45,16 +52,29 @@ pub const REACH: f32 = 400.0;
 /// The air's density a world unit at `vol.density` 1 (extinction, all of
 /// it scattering): a tenth of the light lost over 70 units. **Guess**.
 pub const DENSITY: f32 = 0.0015;
-/// The chosen lights' strength in the air at `vol.lamps` 1, over the
-/// sun's: a light's volume is a few units across where the sun's beams are
-/// a hundred. **Guess**.
-pub const LAMP_GAIN: f32 = 150.0;
+/// The level's planar fog's density a world unit at its full depth under
+/// its plane, at `vol.planar` 1: a tenth lost over 2 units. **Guess**.
+pub const PLANAR_DENSITY: f32 = 0.05;
+/// The roof taps' distance from the froxel's point, world units: the haze
+/// a step from a window or an eave sees part of the sky.
+pub const ROOF_TAPS: f32 = 2.0;
 /// The lights the grid takes: Vibey's chosen lights' cap.
 pub const MAX_LIGHTS: usize = crate::light_choice::LIT_CAP;
-/// The grid's texel format: rgb light, a the extinction or transmittance.
+/// The integrated volume's format: rgb the in-scatter to a slice's far
+/// side, a the transmittance.
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+/// The visibility volume's format (two, for its history): r the sun's, g
+/// the sky's, b 1 where the texel holds this frame's (0: no history).
+/// R16Float and Rg16Float are not WebGPU storage formats; 8 bits a channel
+/// with a dithered write hold a visibility.
+pub const VISIBILITY_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// A stored W-buffer depth from which a pixel is the sky.
 pub const SKY_DEPTH: f32 = 0.9999;
+/// The spatiotemporal blue-noise mask (Wolfe et al. 2022): 64 x 64 texels,
+/// 16 frames, a byte each, x fastest (`scripts/stbn.c`).
+pub const NOISE: &[u8; 65536] = include_bytes!("stbn_64x64x16.bin");
+/// The heaviest history weight a frame takes.
+pub const HISTORY_CAP: f32 = 0.98;
 
 /// A dial held as an `f32`'s bits.
 struct Dial(AtomicU32);
@@ -80,7 +100,9 @@ static G: Dial = Dial::new(0.7);
 static SUN: Dial = Dial::new(1.0);
 static LAMPS: Dial = Dial::new(1.0);
 static SKY: Dial = Dial::new(1.0);
-static HISTORY: Dial = Dial::new(0.9);
+static HISTORY: Dial = Dial::new(0.1);
+static HEIGHT: Dial = Dial::new(40.0);
+static PLANAR: Dial = Dial::new(1.0);
 static VR: Dial = Dial::new(0.0);
 
 /// `vol.on`: 1 the grid draws under Dynamic, 0 off.
@@ -93,7 +115,7 @@ pub fn set_density(v: f32) {
     DENSITY_SCALE.set(v, 0.0, 16.0);
 }
 
-/// `vol.g`: the sun's Henyey-Greenstein anisotropy, -0.95 to 0.95.
+/// `vol.g`: the medium's Henyey-Greenstein anisotropy, -0.95 to 0.95.
 pub fn set_g(v: f32) {
     G.set(v, -0.95, 0.95);
 }
@@ -103,9 +125,10 @@ pub fn set_sun(v: f32) {
     SUN.set(v, 0.0, 8.0);
 }
 
-/// `vol.lamps`: the chosen lights' light in the air, 0 to 8.
+/// `vol.lamps`: the chosen lights' light in the air over the irradiance
+/// they give a surface, 0 to 256.
 pub fn set_lamps(v: f32) {
-    LAMPS.set(v, 0.0, 8.0);
+    LAMPS.set(v, 0.0, 256.0);
 }
 
 /// `vol.sky`: the sky's fill in the air, 0 to 4.
@@ -113,10 +136,22 @@ pub fn set_sky(v: f32) {
     SKY.set(v, 0.0, 4.0);
 }
 
-/// `vol.history`: last frame's grid's weight, 0 (none: a capture is one
-/// frame) to 0.98.
+/// `vol.history`: the visibility history's time constant, seconds, 0
+/// (none: a capture is one frame) to 1.
 pub fn set_history(v: f32) {
-    HISTORY.set(v, 0.0, 0.98);
+    HISTORY.set(v, 0.0, 1.0);
+}
+
+/// `vol.height`: the haze's height scale over the level's floor, world
+/// units (0: even at every height), 0 to 1000.
+pub fn set_height(v: f32) {
+    HEIGHT.set(v, 0.0, 1000.0);
+}
+
+/// `vol.planar`: the level's planar fog in the air over
+/// [`PLANAR_DENSITY`], 0 to 16.
+pub fn set_planar(v: f32) {
+    PLANAR.set(v, 0.0, 16.0);
 }
 
 /// `vol.vr`: 1 the grid draws in a two-eye draw too, 0 (the default) not.
@@ -133,13 +168,16 @@ pub struct Dials {
     pub sun: f32,
     pub lamps: f32,
     pub sky: f32,
+    /// Seconds.
     pub history: f32,
+    pub height: f32,
+    pub planar: f32,
     pub vr: bool,
 }
 
 impl Default for Dials {
     fn default() -> Self {
-        Self { on: true, density: 1.0, g: 0.7, sun: 1.0, lamps: 1.0, sky: 1.0, history: 0.9, vr: false }
+        Self { on: true, density: 1.0, g: 0.7, sun: 1.0, lamps: 1.0, sky: 1.0, history: 0.1, height: 40.0, planar: 1.0, vr: false }
     }
 }
 
@@ -152,6 +190,8 @@ pub fn dials() -> Dials {
         lamps: LAMPS.get(),
         sky: SKY.get(),
         history: HISTORY.get(),
+        height: HEIGHT.get(),
+        planar: PLANAR.get(),
         vr: VR.get() >= 0.5,
     }
 }
@@ -159,6 +199,16 @@ pub fn dials() -> Dials {
 /// Whether the grid draws for a frame of `lighting`: Dynamic with `vol.on`.
 pub fn runs(lighting: Lighting) -> bool {
     lighting == Lighting::Dynamic && dials().on
+}
+
+/// The history's weight for a frame `dt` seconds after the last, with
+/// time constant `tau` seconds: `exp(-dt / tau)`, so the look is the same
+/// at 30, 60 or 120 Hz. 0 with no time constant; at most [`HISTORY_CAP`].
+pub fn history_weight(tau: f32, dt: f32) -> f32 {
+    if !(tau > 0.0) || !dt.is_finite() {
+        return 0.0;
+    }
+    (-dt.max(0.0) / tau).exp().min(HISTORY_CAP)
 }
 
 // ------------------------------------------------------------------- grid
@@ -206,16 +256,12 @@ impl GridCamera {
     }
 
     /// The block's five rows: eye (w the near depth), right (w the far
-    /// depth), up (w `ln(far / near)`), forward, the projection.
+    /// depth), up (w the spacing's exponent `e`), forward (w its offset
+    /// `o`), the projection ([`Spacing`]).
     pub fn rows(&self) -> [[f32; 4]; 5] {
         let v = |a: [f32; 3], w: f32| [a[0], a[1], a[2], w];
-        [
-            v(self.eye, self.near),
-            v(self.right, self.far),
-            v(self.up, (self.far / self.near).ln()),
-            v(self.forward, 0.0),
-            self.proj,
-        ]
+        let s = Spacing::of(self.near, self.far);
+        [v(self.eye, self.near), v(self.right, self.far), v(self.up, s.e), v(self.forward, s.o), self.proj]
     }
 
     /// The world point at `at` (each 0..1 across the grid: x right, y
@@ -250,24 +296,57 @@ pub fn grid_size(camera: &GridCamera) -> [u32; 3] {
     [COLUMNS, rows.clamp(ROWS.0, ROWS.1), SLICES]
 }
 
+/// Unreal's mixed slice spacing between `near` and `far`: view depth
+/// `z = (exp2(t * e) - o) / b` at slice coordinate `t`, with
+/// `e = SLICES / SPREAD`, `o = (far - near * exp2(e)) / (far - near)` and
+/// `b = (1 - o) / near`, so `t` 0 is `near` and 1 is `far`. Exponential far
+/// out, near linear by the eye: no slices spent inside the first unit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Spacing {
+    pub e: f32,
+    pub o: f32,
+    pub b: f32,
+}
+
+impl Spacing {
+    pub fn of(near: f32, far: f32) -> Self {
+        let e = SLICES as f32 / SPREAD;
+        let o = (far - near * e.exp2()) / (far - near);
+        Self { e, o, b: (1.0 - o) / near }
+    }
+}
+
 /// The view depth at slice coordinate `t` (0 the near side of the first
-/// slice, 1 the far side of the last).
+/// slice, 1 the far side of the last), in [`Spacing`].
 pub fn slice_depth(t: f32, near: f32, far: f32) -> f32 {
-    near * (far / near).powf(t)
+    let s = Spacing::of(near, far);
+    ((t * s.e).exp2() - s.o) / s.b
 }
 
 /// The slice coordinate of view depth `z`, [`slice_depth`]'s inverse.
 pub fn depth_slice(z: f32, near: f32, far: f32) -> f32 {
-    (z / near).ln() / (far / near).ln()
+    let s = Spacing::of(near, far);
+    (z * s.b + s.o).max(1e-6).log2() / s.e
 }
 
-/// The jitter sequence's step for the grid's `frame`th build: x, y and z
-/// each 0..1, additive recurrences of irrational steps (the plastic and
-/// golden ratios'), a function of the count, never the clock.
-pub fn jitter(frame: u64) -> [f32; 3] {
-    let n = (frame % 4096) as f32;
-    let step = |a: f32| (n * a).fract();
-    [step(0.754_877_7), step(0.569_840_3), step(0.618_034)]
+/// The blue-noise mask's value at texel `(x, y)` of frame `t`, 0..1, as
+/// `volumes.wgsl`'s `stbn` reads it.
+pub fn noise(x: u32, y: u32, t: u32) -> f32 {
+    let i = ((t % 16) * 64 + y % 64) * 64 + x % 64;
+    (f32::from(NOISE[i as usize]) + 0.5) / 256.0
+}
+
+/// The level's planar fog in the air, from the view's fog block (the
+/// plane `c[13]` holds, `frame_scene::ViewFog::constants`): the row whose
+/// `dot(xyz, p) + w` is a point's depth under the plane over the fog's
+/// depth. `None` where the view is in no fog plane's cluster (`+0xac` 0)
+/// or the plane is degenerate. The sign (positive under the plane) is
+/// read from the retail shaders' use of `c[13]`, not run: **Guess**.
+pub fn planar_row(fog: &frame_scene::ViewFog) -> Option<[f32; 4]> {
+    let [a, b, c, w] = fog.plane;
+    let scale = fog.plane_scale;
+    let live = fog.copied[1] > 0.0 && scale > 1e-4 && (a * a + b * b + c * c) > 1e-8;
+    (live && [a, b, c, w, scale].iter().all(|v| v.is_finite())).then(|| [-a / scale, -b / scale, -c / scale, w / scale])
 }
 
 // ------------------------------------------------------------------ lights
@@ -332,7 +411,8 @@ pub struct GridBlock {
     pub camera: [[f32; 4]; 5],
     /// Froxels x, y, z; w the lights.
     pub size: [u32; 4],
-    /// xyz the jitter's step ([`jitter`]), w the history's weight.
+    /// x the build count (the blue noise's frame), w the visibility
+    /// history's weight ([`history_weight`]).
     pub jitter: [f32; 4],
     /// Density a unit, g, the sun's scale, the sky fill's scale.
     pub medium: [f32; 4],
@@ -340,7 +420,7 @@ pub struct GridBlock {
     pub sun: [f32; 4],
     /// rgb the sun's light, w 1 when the whole-level map holds this sun.
     pub sun_colour: [f32; 4],
-    /// rgb the sky fill's radiance, w the lamps' scale.
+    /// rgb the sky fill's radiance, w the lamps' scale (`vol.lamps`).
     pub sky: [f32; 4],
     /// Cascades live, local shadows bound, a cloud map bound, the history holds.
     pub flags: [u32; 4],
@@ -350,6 +430,16 @@ pub struct GridBlock {
     pub cloud: [[f32; 4]; 3],
     /// Last frame's [`GridCamera::rows`].
     pub prev: [[f32; 4]; 5],
+    /// x the haze's floor z, y one over its height scale (0 even), z the
+    /// planar fog's density.
+    pub haze: [f32; 4],
+    /// The planar fog's row ([`planar_row`]).
+    pub planar: [f32; 4],
+    /// The roof map's u, v, depth rows, then x its bias, y 1 bound, z the
+    /// taps' distance ([`ROOF_TAPS`]).
+    pub roof: [[f32; 4]; 4],
+    /// x 1 when the tile pass gives this view's farthest depths.
+    pub tiles: [u32; 4],
     pub lights: [VolLight; MAX_LIGHTS],
 }
 
@@ -393,13 +483,15 @@ pub struct Inputs {
     pub to_sun: Option<[f32; 3]>,
     /// The view's cascades are live (`sun_world::cascades_live`).
     pub cascades: bool,
-    /// The live solve's sun, sky and map, and the live sun's strength.
+    /// The live solve's sun, sky and maps, and the live sun's strength.
     pub live: Option<LiveSun>,
     pub strength: f32,
     pub cloud: Option<CloudShadowBinding>,
     /// Local shadows are bound (`local_shadows::published`).
     pub local: bool,
     pub lights: Vec<VolLight>,
+    /// The view's planar fog ([`planar_row`]).
+    pub planar: Option<[f32; 4]>,
 }
 
 /// The sun's light where it is up: full from 3 degrees over the horizon,
@@ -408,24 +500,37 @@ fn sun_height(to_sun: [f32; 3]) -> f32 {
     (to_sun[2] / 0.05).clamp(0.0, 1.0)
 }
 
-/// The grid's block for `camera`, the jitter's `frame`, last frame's grid
-/// camera `prev` when the history holds.
-pub fn grid_block(camera: &GridCamera, size: [u32; 3], frame: u64, prev: Option<&GridCamera>, inputs: &Inputs) -> GridBlock {
+/// What a build knows of the frames before it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Built<'a> {
+    /// The grid's builds so far (the blue noise's frame).
+    pub frame: u64,
+    /// Last frame's grid camera when its visibility is this one's history.
+    pub prev: Option<&'a GridCamera>,
+    /// Seconds since that build.
+    pub dt: f32,
+    /// The tile pass gives the farthest depths (a flat view).
+    pub tiles: bool,
+}
+
+/// The grid's block for `camera`.
+pub fn grid_block(camera: &GridCamera, size: [u32; 3], built: Built<'_>, inputs: &Inputs) -> GridBlock {
     let d = &inputs.dials;
     let lights = inputs.lights.len().min(MAX_LIGHTS);
-    let j = jitter(frame);
+    let weight = built.prev.map_or(0.0, |_| history_weight(d.history, built.dt));
     let mut b = GridBlock {
         camera: camera.rows(),
         size: [size[0], size[1], size[2], lights as u32],
-        jitter: [j[0], j[1], j[2], if prev.is_some() { d.history } else { 0.0 }],
+        jitter: [(built.frame % 4096) as f32, 0.0, 0.0, weight],
         medium: [DENSITY * d.density, d.g, d.sun, d.sky],
-        flags: [u32::from(inputs.cascades), u32::from(inputs.local), u32::from(inputs.cloud.is_some()), u32::from(prev.is_some())],
-        prev: prev.map_or(camera.rows(), GridCamera::rows),
+        flags: [u32::from(inputs.cascades), u32::from(inputs.local), u32::from(inputs.cloud.is_some()), u32::from(built.prev.is_some())],
+        prev: built.prev.map_or(camera.rows(), GridCamera::rows),
+        tiles: [u32::from(built.tiles), 0, 0, 0],
         ..GridBlock::default()
     };
     let live = inputs.live.as_ref();
     let sky = live.map_or([0.2; 3], |l| l.sky);
-    b.sky = [sky[0], sky[1], sky[2], d.lamps * LAMP_GAIN];
+    b.sky = [sky[0], sky[1], sky[2], d.lamps];
     if let Some(to_sun) = inputs.to_sun.and_then(unit) {
         let k = live.map_or([1.0; 3], |l| l.colour).map(|c| c * inputs.strength.max(0.0) * sun_height(to_sun));
         let far = live.and_then(|l| l.far.as_ref()).filter(|f| dot(unit(f.towards).unwrap_or([0.0; 3]), to_sun) > 0.9999);
@@ -437,6 +542,15 @@ pub fn grid_block(camera: &GridCamera, size: [u32; 3], frame: u64, prev: Option<
     }
     if let Some(c) = &inputs.cloud {
         b.cloud = [c.rows[0], c.rows[1], [c.scale, 0.0, 0.0, 0.0]];
+    }
+    // The haze thins over the level's floor; even with no solve to give it.
+    let floor = live.and_then(|l| l.floor).filter(|f| f.is_finite());
+    let fall = if d.height > 0.0 && floor.is_some() { 1.0 / d.height } else { 0.0 };
+    let planar = inputs.planar.filter(|_| d.planar > 0.0);
+    b.haze = [floor.unwrap_or(0.0), fall, planar.map_or(0.0, |_| PLANAR_DENSITY * d.planar), 0.0];
+    b.planar = planar.unwrap_or([0.0; 4]);
+    if let Some(r) = live.and_then(|l| l.roof.as_ref()) {
+        b.roof = [r.rows[0], r.rows[1], r.rows[2], [r.bias, 1.0, ROOF_TAPS, 0.0]];
     }
     b.lights[..lights].copy_from_slice(&inputs.lights[..lights]);
     b
@@ -536,6 +650,13 @@ pub struct LiveSun {
     /// times `gi.sky`.
     pub sky: [f32; 3],
     pub far: Option<FarMap>,
+    /// The static world's depth from straight above (`towards` the
+    /// zenith, `live_bounce::ROOF_EDGE` texels): the sky fill's visibility.
+    /// `None` until a record has drawn it.
+    pub roof: Option<FarMap>,
+    /// The level's floor, world z (the surfels' lowest): the haze's height
+    /// falloff starts there.
+    pub floor: Option<f32>,
 }
 
 static LIVE: Mutex<Vec<(wgpu::Device, LiveSun)>> = Mutex::new(Vec::new());
@@ -647,16 +768,37 @@ mod tests {
         assert_eq!((g.near, g.far), (NEAR, REACH), "the grid's reach, not the camera's planes");
     }
 
+    /// The mixed spacing meets its ends, inverts, and spends no slice
+    /// inside the first unit: exponential far out, near linear by the eye
+    /// (the research note's table, `SPREAD` 14).
     #[test]
-    fn slices_are_exponential_and_invert() {
-        let (n, f) = (0.1, 400.0);
-        assert!((slice_depth(0.0, n, f) - n).abs() < 1e-6);
+    fn slices_are_mixed_and_invert() {
+        let (n, f) = (NEAR, REACH);
+        assert!((slice_depth(0.0, n, f) - n).abs() < 1e-5);
         assert!((slice_depth(1.0, n, f) - f).abs() < 1e-2);
-        let ratio = |k: f32| slice_depth((k + 1.0) / 64.0, n, f) / slice_depth(k / 64.0, n, f);
-        assert!((ratio(3.0) - ratio(40.0)).abs() < 1e-4, "each slice the last's times one ratio");
+        let edge = |k: u32| slice_depth(k as f32 / SLICES as f32, n, f);
+        assert!(edge(1) > 0.9 && edge(1) < 1.1, "the first slice ends about a unit out: {}", edge(1));
+        let inside = |d: f32| (1..=SLICES).filter(|&k| edge(k) <= d).count();
+        assert_eq!(inside(10.0), 9);
+        assert!((25..=29).contains(&inside(50.0)), "{}", inside(50.0));
+        let ratio = |k: u32| edge(k + 1) / edge(k);
+        assert!(ratio(1) > ratio(40) * 1.5, "near slices grow faster than far ones: not pure exponential");
+        assert!((ratio(50) - ratio(60)).abs() < 5e-3, "far out each slice the last's times nearly one ratio");
+        let thick = |z: f32| {
+            let k = (1..=SLICES).find(|&k| edge(k) >= z).unwrap();
+            edge(k) - edge(k - 1)
+        };
+        assert!(thick(200.0) < 11.0, "half the pure exponential's 25 units at 200: {}", thick(200.0));
         for z in [0.3, 2.0, 50.0, 399.0] {
-            assert!((slice_depth(depth_slice(z, n, f), n, f) - z).abs() < z * 1e-4);
+            assert!((slice_depth(depth_slice(z, n, f), n, f) - z).abs() < z * 1e-3, "{z}");
         }
+        // A near far plane keeps the spacing monotonic.
+        let (n2, f2) = (0.1, 0.25);
+        assert!((slice_depth(1.0, n2, f2) - f2).abs() < 1e-4);
+        assert!((0..SLICES).all(|k| slice_depth((k + 1) as f32 / 64.0, n2, f2) > slice_depth(k as f32 / 64.0, n2, f2)));
+        let s = Spacing::of(n, f);
+        let rows = GridCamera::of(&camera()).unwrap().rows();
+        assert_eq!((rows[2][3], rows[3][3]), (s.e, s.o), "the block carries the spacing");
     }
 
     /// A froxel's world point comes back to where it was taken, and its
@@ -680,21 +822,51 @@ mod tests {
         assert_eq!(g.at(c.position), None, "the eye is behind the first slice");
     }
 
+    /// The mask is the generator's: every value 256 times in its 65536
+    /// texels, each frame a full set, and a texel's neighbours in space and
+    /// in time further from it than white noise's (85 of 255 on average).
     #[test]
-    fn the_jitter_walks_every_froxel_depth_without_the_clock() {
-        assert_eq!(jitter(0), [0.0; 3]);
-        assert_eq!(jitter(7), jitter(7));
-        let mut z: Vec<f32> = (0..8).map(|f| jitter(f)[2]).collect();
-        z.sort_by(f32::total_cmp);
-        let widest = z.windows(2).map(|w| w[1] - w[0]).fold(0.0, f32::max);
-        assert!(widest < 0.25, "eight frames leave no quarter of a froxel unsampled: {z:?}");
+    fn the_blue_noise_is_flat_and_blue_in_space_and_time() {
+        let mut count = [0u32; 256];
+        NOISE.iter().for_each(|&b| count[b as usize] += 1);
+        assert!(count.iter().all(|&c| c == 256), "a flat histogram");
+        let mean = |pairs: &mut dyn Iterator<Item = (u32, u32, u32, u32, u32, u32)>| {
+            let (mut sum, mut n) = (0.0, 0.0);
+            for (x, y, t, a, b, u) in pairs {
+                sum += (noise(x, y, t) - noise(a, b, u)).abs() * 255.0;
+                n += 1.0;
+            }
+            sum / n
+        };
+        let space = mean(&mut (0..64 * 64 * 16).map(|i| (i % 64, (i / 64) % 64, i / 4096, i % 64 + 1, (i / 64) % 64, i / 4096)));
+        let time = mean(&mut (0..64 * 64 * 16).map(|i| (i % 64, (i / 64) % 64, i / 4096, i % 64, (i / 64) % 64, i / 4096 + 1)));
+        assert!(space > 92.0, "spatial neighbours differ more than white noise's: {space}");
+        assert!(time > 92.0, "temporal neighbours differ more than white noise's: {time}");
+        assert_eq!(noise(64, 0, 16), noise(0, 0, 0), "the tile wraps in space and time");
+        for t in 0..16 {
+            let slice = &NOISE[t * 4096..(t + 1) * 4096];
+            let m = slice.iter().map(|&b| f64::from(b)).sum::<f64>() / 4096.0;
+            assert!((m - 127.5).abs() < 3.0, "frame {t}'s mean {m}");
+        }
     }
 
-    /// The blocks are the shader's sizes: 24 rows and 16 lights of 6.
+    /// The history weight is a time constant: the same share of the
+    /// visibility kept after the same time at any frame rate.
+    #[test]
+    fn the_history_weight_is_a_time_constant() {
+        let after = |hz: f32| history_weight(0.1, 1.0 / hz).powf(hz * 0.2);
+        assert!((after(30.0) - after(120.0)).abs() < 1e-3, "{} {}", after(30.0), after(120.0));
+        assert!((history_weight(0.1, 1.0 / 60.0) - (-1.0f32 / 6.0).exp()).abs() < 1e-6);
+        assert_eq!(history_weight(0.0, 0.016), 0.0, "0: a one-frame capture");
+        assert_eq!(history_weight(1.0, 0.0), HISTORY_CAP, "never all history");
+        assert_eq!(history_weight(0.1, f32::NAN), 0.0);
+    }
+
+    /// The blocks are the shader's sizes: 31 rows and 16 lights of 6.
     #[test]
     fn the_blocks_are_the_shaders_sizes() {
         assert_eq!(std::mem::size_of::<VolLight>(), 96);
-        assert_eq!(std::mem::size_of::<GridBlock>(), 16 * (24 + 6 * MAX_LIGHTS));
+        assert_eq!(std::mem::size_of::<GridBlock>(), 16 * (31 + 6 * MAX_LIGHTS));
         assert_eq!(std::mem::size_of::<ApplyBlock>(), 16 * 8);
         assert_eq!(std::mem::size_of::<crate::sun_world::SunBlock>(), 16 * 27, "VolSun mirrors the sun block");
         assert_eq!(crate::sun_world::CASCADES, 3, "VolSun reads three cascades");
@@ -708,25 +880,49 @@ mod tests {
             dials: Dials { density: 2.0, ..Dials::default() },
             to_sun: Some([0.0, 0.6, 0.8]),
             cascades: true,
-            live: Some(LiveSun { colour: [2.0, 1.0, 0.5], sky: [0.1, 0.2, 0.3], far: None }),
+            live: Some(LiveSun { colour: [2.0, 1.0, 0.5], sky: [0.1, 0.2, 0.3], far: None, roof: None, floor: Some(-3.0) }),
             strength: 0.5,
             lights: vec![light; 20],
             ..Inputs::default()
         };
-        let b = grid_block(&g, [160, 90, 64], 3, None, &inputs);
+        let first = Built { frame: 3, ..Built::default() };
+        let b = grid_block(&g, [160, 90, 64], first, &inputs);
         assert_eq!(b.size, [160, 90, 64, MAX_LIGHTS as u32], "the lights held at the cap");
         assert_eq!(b.medium[0], 2.0 * DENSITY);
-        assert_eq!(b.jitter[3], 0.0, "no history, no weight");
+        assert_eq!(b.jitter, [3.0, 0.0, 0.0, 0.0], "the noise's frame; no history, no weight");
         assert_eq!(b.flags, [1, 0, 0, 0]);
+        assert_eq!(b.tiles, [0; 4]);
         assert_eq!(&b.sun[..3], &[0.0, 0.6, 0.8]);
         assert_eq!(&b.sun_colour, &[1.0, 0.5, 0.25, 0.0], "k times the strength; no whole-level map");
-        assert_eq!(b.sky, [0.1, 0.2, 0.3, LAMP_GAIN]);
-        let held = grid_block(&g, [160, 90, 64], 4, Some(&g), &inputs);
-        assert_eq!((held.jitter[3], held.flags[3]), (0.9, 1));
-        let night = grid_block(&g, [160, 90, 64], 3, None, &Inputs { to_sun: Some([1.0, 0.0, -0.2]), ..inputs.clone() });
+        assert_eq!(b.sky, [0.1, 0.2, 0.3, 1.0], "vol.lamps alone scales the lamps");
+        assert_eq!(b.haze, [-3.0, 1.0 / 40.0, 0.0, 0.0], "the floor and vol.height; no planar fog");
+        assert_eq!(b.roof[3][1], 0.0, "no roof map: the sky is open");
+        let held = grid_block(&g, [160, 90, 64], Built { frame: 4, prev: Some(&g), dt: 1.0 / 60.0, tiles: true }, &inputs);
+        assert_eq!(held.flags[3], 1);
+        assert!((held.jitter[3] - history_weight(0.1, 1.0 / 60.0)).abs() < 1e-6);
+        assert_eq!(held.tiles[0], 1);
+        let night = grid_block(&g, [160, 90, 64], first, &Inputs { to_sun: Some([1.0, 0.0, -0.2]), ..inputs.clone() });
         assert_eq!(&night.sun_colour[..3], &[0.0; 3], "a sun under the horizon lights no air");
-        let none = grid_block(&g, [160, 90, 64], 3, None, &Inputs { to_sun: None, ..inputs });
+        let none = grid_block(&g, [160, 90, 64], first, &Inputs { to_sun: None, ..inputs.clone() });
         assert_eq!(none.sun[3], 0.0);
+        let even = grid_block(&g, [160, 90, 64], first, &Inputs { live: None, ..inputs.clone() });
+        assert_eq!(even.haze[1], 0.0, "no floor known: the haze is even");
+        let fog = grid_block(&g, [160, 90, 64], first, &Inputs { planar: Some([0.0, 0.0, -0.5, 2.0]), ..inputs });
+        assert_eq!((fog.haze[2], fog.planar), (PLANAR_DENSITY, [0.0, 0.0, -0.5, 2.0]));
+    }
+
+    /// The planar fog's row is `c[13]`, the plane over its depth; none out
+    /// of a fog plane's cluster.
+    #[test]
+    fn the_planar_fog_is_the_plane_c13_holds() {
+        let fog = frame_scene::ViewFog { plane: [0.0, 0.0, 1.0, 5.0], plane_scale: 2.0, copied: [0.0, 1.0, 0.0], ..frame_scene::ViewFog::NONE };
+        let row = planar_row(&fog).unwrap();
+        let c13 = fog.constants([0.0; 3], [1.0, 0.0, 0.0])[1];
+        assert_eq!(row, c13);
+        let at = |z: f32| row[2] * z + row[3];
+        assert_eq!((at(5.0), at(3.0)), (0.0, 1.0), "0 on the plane, 1 its depth under it");
+        assert_eq!(planar_row(&frame_scene::ViewFog::NONE), None);
+        assert_eq!(planar_row(&frame_scene::ViewFog { copied: [0.0; 3], ..fog }), None, "+0xac 0: no planar fog");
     }
 
     /// A sphere light keeps its volume; a cone its frustum's planes; a dark
@@ -778,8 +974,12 @@ mod tests {
         set_g(3.0);
         set_history(f32::NAN);
         set_density(-1.0);
+        set_lamps(1000.0);
+        set_height(-5.0);
         let d = dials();
-        assert_eq!((d.g, d.history, d.density), (0.95, 0.9, 0.0));
+        assert_eq!((d.g, d.history, d.density, d.lamps, d.height), (0.95, 0.1, 0.0, 256.0, 0.0));
+        set_lamps(1.0);
+        set_height(40.0);
         assert!(runs(Lighting::Dynamic));
         for other in [Lighting::Retail, Lighting::Vibey] {
             assert!(!runs(other), "{other:?} keeps its look");

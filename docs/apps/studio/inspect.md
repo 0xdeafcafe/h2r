@@ -364,9 +364,10 @@ the named stage builds its uniforms.
 | `gi.view` (built) | 0 | under Dynamic, one term alone: 1 sky, 2 bounce, 3 lamps, 4 fill, 5 exposure as grey | `native_render::live_bounce` | nothing |
 | `gi.attached` (built) | 1 | under Dynamic, the attached lights' (flashlights') strength in the solve, 0 none to 8 | `native_render::live_bounce` | nothing |
 | `vol.on`, `vol.vr` (built) | 1, 0 | under Dynamic, the froxel grid's haze and shafts, and the grid in VR ([dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "Haze and shafts") | `native_render::volumes` | nothing |
-| `vol.density`, `vol.g` (built) | 1, 0.7 | under Dynamic, a scale of the haze's base extinction (0 to 16), and the sun's scattering anisotropy (±0.95; lamps take a third of it) | `native_render::volumes` | nothing |
-| `vol.sun`, `vol.lamps`, `vol.sky` (built) | 1, 1, 1 | under Dynamic, the sun's, the lamps' and flashlights', and the sky light's in-scatter | `native_render::volumes` | nothing |
-| `vol.history` (built) | 0.9 | under Dynamic, the share of last frame's grid kept (0 one frame, at most 0.98) | `native_render::volumes` | nothing |
+| `vol.density`, `vol.g` (built) | 1, 0.7 | under Dynamic, a scale of the haze's base extinction (0 to 16), and the medium's scattering anisotropy (±0.95), sun and lamps alike | `native_render::volumes` | nothing |
+| `vol.height`, `vol.planar` (built) | 40, 1 | under Dynamic, the haze's height scale over the level's floor (world units, 0 even), and the level's planar fog in the air (0 to 16) | `native_render::volumes` | nothing |
+| `vol.sun`, `vol.lamps`, `vol.sky` (built) | 1, 1, 1 | under Dynamic, the sun's, the lamps' and flashlights' (over the light they give a wall, up to 256), and the sky light's in-scatter | `native_render::volumes` | nothing |
+| `vol.history` (built) | 0.1 | under Dynamic, the time constant in seconds of the sun and sky visibility history (0 one frame, at most 1) | `native_render::volumes` | nothing |
 | `sky.authored`, `sky.cloud`, `sky.repaint` (built; NaN is the item's) | NaN (0.6, 0.5, 0.5) | under Dynamic, the painted sky's share against the model; how far cloud cover dims and greys the sky light; the dome's tint (read by nothing yet) | `native_render::atmosphere` | the map's `sky-light` item, by **Save to map...** |
 | `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` (built; NaN is the item's) | NaN (1, 1, 0.3, 0.05) | under Dynamic, the model's Rayleigh and Mie scales, the ground albedo, and km of air a world unit | `native_render::atmosphere` | the same |
 | `fog.aerial` (built; NaN is the item's) | NaN (0.5) | under Dynamic, the aerial perspective's share against Halo's fog in the volumetrics' apply pass | `native_render::atmosphere` | the same |

@@ -1,26 +1,37 @@
 // Lighting Dynamic's volumetrics (docs/engine/native-render/lighting/dynamic-live-gi.md,
 // "Haze and shafts"; the CPU side is native_render::volumes): one froxel
-// grid a view over the grid camera's frustum, slices exponential in depth.
+// grid a view over the grid camera's frustum, slices in Unreal's mixed
+// spacing (exponential far out, near linear by the eye).
 //
-//   cs_inject     every froxel, at a point jittered inside it: the light the
-//                 air there scatters towards the eye (the sun through the
-//                 cascades, the whole-level sun map and the cloud shadow
-//                 map; the sky's fill; the chosen lights, a light's local
-//                 shadow where it has one), times the density; alpha the
-//                 extinction. Blended with last frame's grid where the
-//                 froxel was in it (history weight `jitter.w`).
-//   cs_integrate  every column, front to back: in-scatter and transmittance
-//                 from the eye to each slice's far side (Hillaire 2015's
-//                 energy-conserving step).
+//   cs_tiles      every grid column of a flat view: the farthest view depth
+//                 of the scene's pixels under it (a sky pixel: no limit).
+//   cs_froxels    every grid column, front to back, slice by slice up to
+//                 the farthest depth of it and its eight neighbours
+//                 (Wronski 2014's early out):
+//                   the medium at a point jittered over the whole froxel by
+//                   the spatiotemporal blue noise: density (the haze's height
+//                   falloff, the level's planar fog), the sun's and the
+//                   sky's visibility (cascades, the whole-level sun map, the
+//                   cloud map; the roof map), blended with last frame's
+//                   visibility volume reprojected (RDR2: history on the
+//                   shadow term only), four samples where last frame has
+//                   none;
+//                   the light fresh every frame: the sun and the column's
+//                   binned lamps through one phase, the sky's fill times its
+//                   visibility;
+//                   integrated as it goes (Hillaire 2015's energy-conserving
+//                   step) into the integrated volume.
 //   vs / fs_apply every pixel of the view, after its last opaque op: the
 //                 grid at the pixel's world position, through the grid
-//                 camera, then the aerial-perspective LUT (slice 2's seam,
-//                 neutral when absent). Blend: scene * T + L. A sky pixel
-//                 takes the far slice's light and keeps its colour.
+//                 camera, then the aerial-perspective LUT. Blend: scene * T
+//                 + L, with a triangular blue-noise dither of 2 LSB. A sky
+//                 pixel takes the far slice's light and keeps its colour.
 //
 // The grid camera: view depth z along `forward`; a froxel's ray at unit
 // depth is forward + right * (ndc.x + dx) / xs + up * (ndc.y + dy) / ys,
-// ndc.y up, the grid's row 0 at the top.
+// ndc.y up, the grid's row 0 at the top. Slice coordinate t (0..1) to
+// depth: z = (exp2(t * e) - o) / b, with b = (1 - o) / near
+// (volumes::slice_depth).
 
 struct VolLight {
     // xyz: the light's position (a cone's apex); w: its reach.
@@ -38,13 +49,13 @@ struct VolLight {
 }
 
 struct Grid {
-    eye: vec4f,          // xyz: the grid camera's eye; w: the first slice's depth
-    right: vec4f,        // xyz: unit right; w: the last slice's depth
-    up: vec4f,           // xyz: unit up; w: ln(far / near)
-    forward: vec4f,      // xyz: unit forward
+    eye: vec4f,          // xyz: the grid camera's eye; w: the first slice's depth (near)
+    right: vec4f,        // xyz: unit right; w: the last slice's depth (far)
+    up: vec4f,           // xyz: unit up; w: e, the slices' exponent a unit of t
+    forward: vec4f,      // xyz: unit forward; w: o, the spacing's offset
     proj: vec4f,         // xs, ys, dx, dy of the grid camera's projection
     size: vec4u,         // froxels x, y, z; w: lights
-    jitter: vec4f,       // xyz: this frame's step of the jitter sequence (0..1); w: the history's weight
+    jitter: vec4f,       // x: the build count (the noise's frame); w: the visibility history's weight
     medium: vec4f,       // x: density a world unit; y: g; z: the sun's scale; w: the sky fill's scale
     sun: vec4f,          // xyz: towards the sun; w: 1 when the sun lights the air
     sun_colour: vec4f,   // rgb: the sun's light; w: 1 when the whole-level sun map holds this sun
@@ -62,6 +73,13 @@ struct Grid {
     prev_up: vec4f,
     prev_forward: vec4f,
     prev_proj: vec4f,
+    haze: vec4f,         // x: the haze's floor z; y: 1 / its height scale (0: even); z: the planar fog's density; w: 0
+    planar: vec4f,       // the planar fog's plane over its depth: dot(xyz, p) + w is 1 at full depth
+    roof_u: vec4f,       // the roof map's rows (a top-down depth map of the static world)
+    roof_v: vec4f,
+    roof_w: vec4f,
+    roof_info: vec4f,    // x: its depth bias; y: 1 when bound; z: the taps' radius, world units
+    tiles: vec4u,        // x: 1 when the tiles hold this view's farthest depths
     lights: array<VolLight, 16>,
 }
 
@@ -92,42 +110,90 @@ struct Apply {
 
 @group(0) @binding(0) var<uniform> grid: Grid;
 @group(0) @binding(1) var history: texture_3d<f32>;
-@group(0) @binding(2) var scatter_out: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(2) var visibility_out: texture_storage_3d<rgba8unorm, write>;
 @group(0) @binding(3) var linear_smp: sampler;
 @group(0) @binding(4) var<uniform> sun: VolSun;
 @group(0) @binding(5) var cascades: texture_depth_2d_array;
 @group(0) @binding(6) var shadow_cmp: sampler_comparison;
 @group(0) @binding(7) var far_map: texture_depth_2d;
 @group(0) @binding(8) var cloud_map: texture_2d<f32>;
-@group(0) @binding(9) var scatter_in: texture_3d<f32>;
 @group(0) @binding(10) var integrated_out: texture_storage_3d<rgba16float, write>;
 @group(0) @binding(11) var<uniform> apply: Apply;
 @group(0) @binding(12) var scene_depth: texture_depth_2d;
 @group(0) @binding(13) var integrated: texture_3d<f32>;
 @group(0) @binding(14) var aerial_lut: texture_3d<f32>;
+@group(0) @binding(15) var roof_map: texture_depth_2d;
+@group(0) @binding(16) var<storage, read> noise: array<u32>;
+@group(0) @binding(17) var<storage, read> tile_far: array<f32>;
+@group(0) @binding(18) var<storage, read_write> tile_far_out: array<f32>;
 
-// The local lights' shadows (shaders::psh::LOCAL_SHADOW_WGSL) are appended
-// in group 1 by native_render::volumes_gpu::source.
+// The local lights' shadows (shaders::psh::LOCAL_SHADOW_WGSL) and the
+// lamps' window (live_bounce::attached::WINDOW_WGSL) are appended by
+// native_render::volumes_gpu::source.
 
 const PI: f32 = 3.14159265;
 const INV_4PI: f32 = 0.0795774715;
+// The phase's even floor: a tenth of the light scatters evenly, so a cone
+// still shows from behind (RDR2's back-scatter floor). **Guess**.
+const PHASE_FLOOR: f32 = 0.1;
+// The blue noise's tile: 64 x 64 texels, 16 frames (volumes::NOISE).
+const NOISE_EDGE: u32 = 64u;
+const NOISE_FRAMES: u32 = 16u;
+// A tile with a sky pixel: no limit.
+const OPEN: f32 = 3.0e38;
+
+// ------------------------------------------------------------------ noise
+
+// The spatiotemporal blue noise at texel `xy` of frame `t`, 0..1.
+fn stbn(xy: vec2u, t: u32) -> f32 {
+    let i = ((t % NOISE_FRAMES) * NOISE_EDGE + xy.y % NOISE_EDGE) * NOISE_EDGE + xy.x % NOISE_EDGE;
+    let byte = (noise[i >> 2u] >> ((i & 3u) * 8u)) & 255u;
+    return (f32(byte) + 0.5) / 256.0;
+}
+
+// A froxel's offset inside itself (each 0..1) for sample `k` of the frame:
+// three reads of the mask a quarter tile apart, each slice shifted along
+// the R2 sequence so neighbouring slices do not repeat.
+fn froxel_offset(f: vec3u, k: u32) -> vec3f {
+    let s = vec2u(f.z * 47u, f.z * 37u);
+    let t = u32(grid.jitter.x) + 4u * k;
+    let xy = f.xy + s;
+    return vec3f(stbn(xy, t), stbn(xy + vec2u(32u, 16u), t), stbn(xy + vec2u(16u, 48u), t));
+}
 
 // ------------------------------------------------------------------ froxels
 
+// The mixed spacing's depth at slice coordinate t, and its inverse.
 fn slice_depth(t: f32) -> f32 {
-    return grid.eye.w * exp(t * grid.up.w);
+    let o = grid.forward.w;
+    let b = (1.0 - o) / grid.eye.w;
+    return (exp2(t * grid.up.w) - o) / b;
+}
+
+fn depth_slice(z: f32) -> f32 {
+    let o = grid.forward.w;
+    let b = (1.0 - o) / grid.eye.w;
+    return log2(max(z * b + o, 1e-6)) / grid.up.w;
+}
+
+fn prev_depth_slice(z: f32) -> f32 {
+    let o = grid.prev_forward.w;
+    let b = (1.0 - o) / grid.prev_eye.w;
+    return log2(max(z * b + o, 1e-6)) / grid.prev_up.w;
+}
+
+// The ray at unit depth through grid column (x, y)'s point `at` (0..1 across).
+fn grid_ray(at: vec2f) -> vec3f {
+    let ndc = vec2f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0);
+    return grid.forward.xyz
+        + grid.right.xyz * ((ndc.x + grid.proj.z) / grid.proj.x)
+        + grid.up.xyz * ((ndc.y + grid.proj.w) / grid.proj.y);
 }
 
 // The world point of froxel `f` at offset `o` (0..1 inside it).
 fn froxel_world(f: vec3u, o: vec3f) -> vec3f {
-    let size = vec3f(grid.size.xyz);
-    let at = (vec3f(f) + o) / size;
-    let ndc = vec2f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0);
-    let z = slice_depth(at.z);
-    let ray = grid.forward.xyz
-        + grid.right.xyz * ((ndc.x + grid.proj.z) / grid.proj.x)
-        + grid.up.xyz * ((ndc.y + grid.proj.w) / grid.proj.y);
-    return grid.eye.xyz + ray * z;
+    let at = (vec3f(f) + o) / vec3f(grid.size.xyz);
+    return grid.eye.xyz + grid_ray(at.xy) * slice_depth(at.z);
 }
 
 // A world point in last frame's grid, 0..1 each way; negative outside.
@@ -141,19 +207,11 @@ fn previous_uvw(p: vec3f) -> vec3f {
         dot(rel, grid.prev_right.xyz) / z * grid.prev_proj.x - grid.prev_proj.z,
         dot(rel, grid.prev_up.xyz) / z * grid.prev_proj.y - grid.prev_proj.w,
     );
-    let w = log(z / grid.prev_eye.w) / grid.prev_up.w;
-    let uvw = vec3f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, w);
+    let uvw = vec3f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, prev_depth_slice(z));
     if any(uvw < vec3f(0.0)) || any(uvw > vec3f(1.0)) {
         return vec3f(-1.0);
     }
     return uvw;
-}
-
-// A fixed hash of a froxel, 0..1 (Jimenez's interleaved gradient noise
-// across the slice, offset by the slice).
-fn froxel_hash(f: vec3u) -> f32 {
-    let p = vec2f(f.xy) + vec2f(f32(f.z) * 5.588238);
-    return fract(52.9829189 * fract(dot(p, vec2f(0.06711056, 0.00583715))));
 }
 
 // Henyey-Greenstein, for the cosine between where the light travels and
@@ -162,6 +220,27 @@ fn hg(c: f32, g: f32) -> f32 {
     let g2 = g * g;
     let d = max(1.0 + g2 - 2.0 * g * c, 1e-4);
     return (1.0 - g2) * INV_4PI / (d * sqrt(d));
+}
+
+// The medium's one phase, for the sun and every lamp alike: two HG octaves
+// (g, then g / 2 at half weight) over an even floor (RDR2). Integrates to 1.
+fn phase(c: f32) -> f32 {
+    let g = grid.medium.y;
+    let lobes = (hg(c, g) + 0.5 * hg(c, 0.5 * g)) / 1.5;
+    return mix(lobes, INV_4PI, PHASE_FLOOR);
+}
+
+// The air's extinction a world unit at p: the haze, thinning with height
+// over the level's floor, and the level's planar fog under its plane.
+fn density(p: vec3f) -> f32 {
+    var s = grid.medium.x;
+    if grid.haze.y > 0.0 {
+        s *= exp(-max(p.z - grid.haze.x, 0.0) * grid.haze.y);
+    }
+    if grid.haze.z > 0.0 {
+        s += grid.haze.z * clamp(dot(grid.planar.xyz, p) + grid.planar.w, 0.0, 1.0);
+    }
+    return s;
 }
 
 // -------------------------------------------------------------------- sun
@@ -208,6 +287,9 @@ fn cloud_through(p: vec3f) -> f32 {
 }
 
 fn sun_lit(p: vec3f) -> f32 {
+    if grid.sun.w < 0.5 {
+        return 0.0;
+    }
     var lit = -1.0;
     if grid.flags.x != 0u {
         lit = cascade_lit(p);
@@ -218,9 +300,42 @@ fn sun_lit(p: vec3f) -> f32 {
     return lit * cloud_through(p);
 }
 
+// ------------------------------------------------------------------- sky
+
+// Whether p is under the static world's roof: 1 open to the sky above, 0
+// under a roof (the roof map: the static world's depth seen from straight
+// above). Open outside the map.
+fn roof_open(p: vec3f) -> f32 {
+    let q = vec4f(p, 1.0);
+    let x = dot(grid.roof_u, q);
+    let y = dot(grid.roof_v, q);
+    let z = dot(grid.roof_w, q);
+    if abs(x) > 1.0 || abs(y) > 1.0 || z <= 0.0 {
+        return 1.0;
+    }
+    let uv = vec2f(x * 0.5 + 0.5, 0.5 - y * 0.5);
+    return textureSampleCompareLevel(roof_map, shadow_cmp, uv, clamp(z - grid.roof_info.x, 0.0, 1.0));
+}
+
+// The sky's share at p: four roof taps on a cross turned by `spin` (0..1),
+// `roof_info.z` units out, so the haze by a window or under an eave sees
+// some sky. 1 with no roof map.
+fn sky_open(p: vec3f, spin: f32) -> f32 {
+    if grid.roof_info.y < 0.5 {
+        return 1.0;
+    }
+    let a = spin * 0.5 * PI;
+    let d = vec3f(cos(a), sin(a), 0.0) * grid.roof_info.z;
+    let e = vec3f(-d.y, d.x, 0.0);
+    return 0.25 * (roof_open(p + d) + roof_open(p - d) + roof_open(p + e) + roof_open(p - e));
+}
+
 // ----------------------------------------------------------------- lights
 
-// The light a chosen light gives the air at p, seen along `v` (eye to p).
+// The light a chosen light gives the air at p, seen along `v` (eye to p):
+// the irradiance the surface light passes give a wall there (its colour
+// through the lamp's window, live_bounce::attached::WINDOW_WGSL; its local
+// shadow where it has one), through the medium's phase.
 fn lamp(l: VolLight, p: vec3f, v: vec3f) -> vec3f {
     let d = p - l.pos_radius.xyz;
     let dist = length(d);
@@ -228,7 +343,7 @@ fn lamp(l: VolLight, p: vec3f, v: vec3f) -> vec3f {
     if dist >= reach || dist < 1e-4 {
         return vec3f(0.0);
     }
-    var shape = 1.0;
+    var shape = 0.0;
     if l.colour_kind.w > 0.5 {
         let depth = dot(d, l.axis_near.xyz);
         let far = l.info.x;
@@ -241,86 +356,181 @@ fn lamp(l: VolLight, p: vec3f, v: vec3f) -> vec3f {
         if edge >= 1.0 {
             return vec3f(0.0);
         }
-        let t = depth / far;
-        shape = (1.0 - smoothstep(0.75, 1.0, edge)) * (1.0 - t) * (1.0 - t);
+        shape = lamp_cone_window(edge, depth / far);
     } else {
-        let t = dist / reach;
-        shape = (1.0 - t * t) * (1.0 - t * t);
+        shape = lamp_sphere_window(dist / reach);
     }
     var lit = 1.0;
     let record = u32(l.info.y);
     if record > 0u && grid.flags.y != 0u {
         lit = xps_local_lit(record - 1u, p, vec3f(0.0));
     }
-    // Lamps scatter more evenly than the sun's haze: a third of g, so a
-    // flashlight's cone shows from behind it.
-    let phase = hg(dot(d / dist, -v), grid.medium.y * 0.33);
-    return l.colour_kind.rgb * shape * lit * phase;
+    return l.colour_kind.rgb * shape * lit * phase(dot(d / dist, -v));
 }
 
-// ------------------------------------------------------------------ inject
+// -------------------------------------------------------------------- tiles
 
+// Under each grid column, the farthest view depth of the scene's pixels
+// (OPEN where one is sky). Flat views only: the grid's lens is the view's.
 @compute @workgroup_size(8, 8, 1)
-fn cs_inject(@builtin(global_invocation_id) id: vec3u) {
-    if any(id >= grid.size.xyz) {
-        return;
-    }
-    // A fixed hash a froxel, stepped by the frame's golden-ratio sequence:
-    // the sample walks the froxel's depth over frames, and with no history
-    // it is still a fixed dither, never a band.
-    let h = froxel_hash(id);
-    let o = vec3f(
-        fract(0.5 + grid.jitter.x + 0.37 * h) * 0.5 + 0.25,
-        fract(0.5 + grid.jitter.y + 0.71 * h) * 0.5 + 0.25,
-        fract(h + grid.jitter.z),
-    );
-    let p = froxel_world(id, o);
-    let v = normalize(p - grid.eye.xyz);
-    let sigma = grid.medium.x;
-    var light = grid.sky.rgb * grid.medium.w;
-    if grid.sun.w > 0.5 {
-        let phase = hg(dot(grid.sun.xyz, v), grid.medium.y);
-        light += grid.sun_colour.rgb * grid.medium.z * phase * sun_lit(p);
-    }
-    var lamps = vec3f(0.0);
-    for (var i = 0u; i < min(grid.size.w, 16u); i++) {
-        lamps += lamp(grid.lights[i], p, v);
-    }
-    light += lamps * grid.sky.w;
-    var s = vec4f(light * sigma, sigma);
-    if grid.flags.w != 0u && grid.jitter.w > 0.0 {
-        let uvw = previous_uvw(froxel_world(id, vec3f(0.5)));
-        if uvw.x >= 0.0 {
-            let held = textureSampleLevel(history, linear_smp, uvw, 0.0);
-            s = mix(s, held, grid.jitter.w);
-        }
-    }
-    textureStore(scatter_out, id, s);
-}
-
-// --------------------------------------------------------------- integrate
-
-@compute @workgroup_size(8, 8, 1)
-fn cs_integrate(@builtin(global_invocation_id) id: vec3u) {
+fn cs_tiles(@builtin(global_invocation_id) id: vec3u) {
     if id.x >= grid.size.x || id.y >= grid.size.y {
         return;
     }
-    // The column's ray length a unit of depth.
-    let at = (vec2f(id.xy) + 0.5) / vec2f(grid.size.xy);
-    let ndc = vec2f(at.x * 2.0 - 1.0, 1.0 - at.y * 2.0);
-    let stretch = length(vec3f(1.0, (ndc.x + grid.proj.z) / grid.proj.x, (ndc.y + grid.proj.w) / grid.proj.y));
+    let cell = apply.rect.zw / vec2f(grid.size.xy);
+    let dims = vec2i(textureDimensions(scene_depth));
+    let lo = clamp(vec2i(floor(apply.rect.xy + vec2f(id.xy) * cell)), vec2i(0), dims);
+    let hi = clamp(vec2i(ceil(apply.rect.xy + vec2f(id.xy + 1u) * cell)), vec2i(0), dims);
+    var far = 0.0;
+    for (var y = lo.y; y < hi.y; y++) {
+        for (var x = lo.x; x < hi.x; x++) {
+            far = max(far, textureLoad(scene_depth, vec2i(x, y), 0));
+        }
+    }
+    tile_far_out[id.y * grid.size.x + id.x] = select(far * apply.depth.x, OPEN, far >= apply.depth.y);
+}
+
+// The farthest depth a column must reach: its own and its eight
+// neighbours' tiles (the apply's trilinear read reaches one column over),
+// or the whole grid.
+fn column_reach(c: vec2u) -> f32 {
+    if grid.tiles.x == 0u {
+        return OPEN;
+    }
+    var far = 0.0;
+    for (var dy = -1; dy <= 1; dy++) {
+        for (var dx = -1; dx <= 1; dx++) {
+            let q = clamp(vec2i(c) + vec2i(dx, dy), vec2i(0), vec2i(grid.size.xy) - 1);
+            far = max(far, tile_far[u32(q.y) * grid.size.x + u32(q.x)]);
+        }
+    }
+    return far;
+}
+
+// ------------------------------------------------------------------ froxels
+
+// One sample of a froxel: its density, its sun and sky visibility.
+struct Medium {
+    sigma: f32,
+    vis: vec2f,
+    lamps: vec3f,
+}
+
+fn sample_at(f: vec3u, k: u32, mask: u32) -> Medium {
+    let o = froxel_offset(f, k);
+    let p = froxel_world(f, o);
+    let v = normalize(p - grid.eye.xyz);
+    var m: Medium;
+    m.sigma = density(p);
+    m.vis = vec2f(sun_lit(p), sky_open(p, o.x + o.y));
+    var lamps = vec3f(0.0);
+    var bits = mask;
+    while bits != 0u {
+        let i = firstTrailingBit(bits);
+        bits &= bits - 1u;
+        lamps += lamp(grid.lights[i], p, v);
+    }
+    m.lamps = lamps;
+    return m;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn cs_froxels(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= grid.size.x || id.y >= grid.size.y {
+        return;
+    }
     let n = grid.size.z;
+    let reach = min(column_reach(id.xy), grid.right.w);
+    // The slices the column marches: through the one holding its reach,
+    // and one more for the apply's trilinear read.
+    let last = min(u32(clamp(depth_slice(reach), 0.0, 1.0) * f32(n)) + 2u, n);
+
+    // The column's lamps: each light whose sphere meets the column's
+    // cone, and the slices it spans (binned once a column, not a froxel).
+    let ray = grid_ray((vec2f(id.xy) + 0.5) / vec2f(grid.size.xy));
+    let stretch = length(ray);
+    let dir = ray / stretch;
+    let widen = length(vec2f(1.0 / (f32(grid.size.x) * grid.proj.x), 1.0 / (f32(grid.size.y) * grid.proj.y))) / stretch;
+    var mask = 0u;
+    var lo: array<u32, 16>;
+    var hi: array<u32, 16>;
+    for (var i = 0u; i < min(grid.size.w, 16u); i++) {
+        let l = grid.lights[i];
+        let rel = l.pos_radius.xyz - grid.eye.xyz;
+        let s = dot(rel, dir);
+        let r = l.pos_radius.w;
+        let off = sqrt(max(dot(rel, rel) - s * s, 0.0));
+        if s + r <= 0.0 || off > r + max(s, 0.0) * widen * 1.5 {
+            continue;
+        }
+        mask |= 1u << i;
+        lo[i] = u32(clamp(depth_slice(max((s - r) / stretch, grid.eye.w)), 0.0, 1.0) * f32(n));
+        hi[i] = u32(clamp(depth_slice((s + r) / stretch), 0.0, 1.0) * f32(n)) + 1u;
+    }
+
+    let held_weight = select(0.0, grid.jitter.w, grid.flags.w != 0u);
     var l = vec3f(0.0);
     var t = 1.0;
-    for (var k = 0u; k < n; k++) {
-        let s = textureLoad(scatter_in, vec3u(id.xy, k), 0);
+    for (var k = 0u; k < last; k++) {
+        let f = vec3u(id.xy, k);
+        var here = 0u;
+        var bits = mask;
+        while bits != 0u {
+            let i = firstTrailingBit(bits);
+            bits &= bits - 1u;
+            if k + 1u >= lo[i] && k <= hi[i] {
+                here |= 1u << i;
+            }
+        }
+        // Last frame's visibility here, where it held this point.
+        var held = vec4f(0.0);
+        if held_weight > 0.0 {
+            let uvw = previous_uvw(froxel_world(f, vec3f(0.5)));
+            if uvw.x >= 0.0 {
+                held = textureSampleLevel(history, linear_smp, uvw, 0.0);
+            }
+        }
+        // A miss (b, the held flag, under 1 anywhere in the filter): four
+        // samples (Unreal's HistoryMissSupersampleCount).
+        let miss = held.b < 0.99;
+        let samples = select(1u, 4u, miss);
+        var m = sample_at(f, 0u, here);
+        for (var j = 1u; j < samples; j++) {
+            let more = sample_at(f, j, here);
+            m.sigma += more.sigma;
+            m.vis += more.vis;
+            m.lamps += more.lamps;
+        }
+        let share = 1.0 / f32(samples);
+        let sigma = m.sigma * share;
+        var vis = m.vis * share;
+        if !miss {
+            vis = mix(vis, held.rg, held_weight);
+        }
+        // An 8-bit texel: dithered so the blend does not stall a step short.
+        let d = (stbn(id.xy + vec2u(k * 13u, k * 7u), u32(grid.jitter.x) + 8u) - 0.5) / 255.0;
+        textureStore(visibility_out, f, vec4f(clamp(vis + vec2f(d), vec2f(0.0), vec2f(1.0)), 1.0, 0.0));
+
+        // The light, fresh: the sun through its visibility, the sky's fill
+        // over the open upper hemisphere (isotropic: L / 2), the lamps.
+        let p = froxel_world(f, vec3f(0.5));
+        let v = normalize(p - grid.eye.xyz);
+        var light = grid.sky.rgb * (0.5 * grid.medium.w * vis.y);
+        light += grid.sun_colour.rgb * (grid.medium.z * phase(dot(grid.sun.xyz, v)) * vis.x * grid.sun.w);
+        light += m.lamps * (share * grid.sky.w);
+
         let z0 = slice_depth(f32(k) / f32(n));
         let z1 = slice_depth(f32(k + 1u) / f32(n));
-        let dz = (z1 - z0) * stretch;
-        let st = max(s.a, 1e-7);
-        let tr = exp(-st * dz);
-        l += t * (s.rgb - s.rgb * tr) / st;
+        let st = max(sigma, 1e-7);
+        let tr = exp(-st * (z1 - z0) * stretch);
+        l += t * light * (1.0 - tr) * (sigma / st);
         t *= tr;
+        textureStore(integrated_out, f, vec4f(l, t));
+    }
+    // Past the column's reach: nothing is drawn there; the history is
+    // marked missing and the integrated volume holds the last value.
+    for (var k = last; k < n; k++) {
+        textureStore(visibility_out, vec3u(id.xy, k), vec4f(0.0));
         textureStore(integrated_out, vec3u(id.xy, k), vec4f(l, t));
     }
 }
@@ -343,8 +553,7 @@ fn grid_uvw(p: vec3f) -> vec3f {
         dot(rel, grid.up.xyz) / z * grid.proj.y - grid.proj.w,
     );
     let n = f32(grid.size.z);
-    let t = log(z / grid.eye.w) / grid.up.w;
-    return vec3f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, t - 0.5 / n);
+    return vec3f(ndc.x * 0.5 + 0.5, 0.5 - ndc.y * 0.5, depth_slice(z) - 0.5 / n);
 }
 
 // The aerial LUT at the view's pixel `uv` (0..1, y down) and view depth
@@ -359,6 +568,12 @@ fn aerial_at(uv: vec2f, t: f32) -> vec4f {
     let s = clamp(t / max(apply.depth.z, 1e-3) * slices, 0.0, slices);
     let v = textureSampleLevel(aerial_lut, linear_smp, vec3f(clamp(uv, vec2f(0.0), vec2f(1.0)), max(s - 0.5, 0.5) / slices), 0.0);
     return mix(vec4f(0.0, 0.0, 0.0, 1.0), v, clamp(s, 0.0, 1.0));
+}
+
+// A triangular-PDF value in -1..1 from a uniform u in 0..1 (Gjøl 2016:
+// the error no longer depends on the signal).
+fn triangular(u: f32) -> f32 {
+    return select(1.0 - sqrt(2.0 - 2.0 * u), sqrt(2.0 * u) - 1.0, u < 0.5);
 }
 
 @fragment
@@ -398,7 +613,8 @@ fn fs_apply(@builtin(position) frag: vec4f) -> @location(0) vec4f {
         let ta = mix(1.0, clamp(a.a, 0.0, 1.0), share);
         r = vec4f(r.rgb * ta + a.rgb * share, r.a * ta);
     }
-    // An ordered dither of half an 8-bit step: no steps in a faint haze.
-    let dither = fract(52.9829189 * fract(dot(frag.xy + apply.depth.w * 5.588238, vec2f(0.06711056, 0.00583715)))) - 0.5;
+    // A triangular blue-noise dither over two 8-bit steps: no bands and no
+    // pattern in a faint haze.
+    let dither = triangular(stbn(vec2u(q), u32(apply.depth.w)));
     return vec4f(max(r.rgb + dither / 255.0, vec3f(0.0)), r.a);
 }
