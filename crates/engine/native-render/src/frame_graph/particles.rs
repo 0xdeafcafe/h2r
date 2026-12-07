@@ -472,20 +472,10 @@ impl ParticleStage {
         let smoke = if lit_on {
             let sampler = held.sampler.clone();
             held.smoke.as_mut().map(|s| {
+                // The kept group of this format and depth; its view block
+                // is written in draw order below.
                 let shade = casts.then(|| {
-                    let pipeline = s.shade(device, target.color_format);
-                    let shade_view = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                        label: Some("particle smoke view"),
-                        contents: view_uniform.as_bytes(),
-                        usage: wgpu::BufferUsages::UNIFORM,
-                    });
-                    let depth_only = target.depth.texture().create_view(&wgpu::TextureViewDescriptor {
-                        label: Some("particle smoke depth"),
-                        aspect: wgpu::TextureAspect::DepthOnly,
-                        ..Default::default()
-                    });
-                    let group = s.shade_group(device, &pipeline, &shade_view, &sampler, &depth_only);
-                    (pipeline, group, shade_view)
+                    s.kept_shade(device, target.color_format, target.depth.texture(), &sampler, view_uniform.as_bytes().len() as u64)
                 });
                 (s.clone(), shade, sampler)
             })
@@ -525,9 +515,12 @@ impl ParticleStage {
                     .iter()
                     .any(|d| d.first_person)
                     .then(|| arena.stage(&device, &queue, &first_person_bytes));
-                if let Some((s, ..)) = &smoke {
+                if let Some((s, shade, _)) = &smoke {
                     let (src, at) = arena.stage(&device, &queue, &light_bytes);
                     uploads.copy(&src, at, &s.resources.light, 0, light_bytes.len() as u64);
+                    if let Some((_, _, shade_view)) = shade {
+                        uploads.copy(&view_src, view_at, shade_view, 0, view_bytes.len() as u64);
+                    }
                 }
                 let mut guards: Vec<_> = drawn.iter().map(|d| d.pooled.lock().unwrap_or_else(|e| e.into_inner())).collect();
                 let mut fresh = Vec::new();
@@ -564,12 +557,12 @@ impl ParticleStage {
                 let encoder = uploads.encoder;
                 // The smoke's opacity map from the systems' particles as the
                 // kernels left them, then the scene under it shaded.
-                if let Some((s, Some((shade, shade_group, _keep)), sampler)) = &smoke {
+                if let Some((s, Some((shade, shade_group, _)), sampler)) = &smoke {
                     let groups: Vec<_> = guards
                         .iter()
                         .zip(&drawn)
                         .filter(|(_, d)| !d.first_person && particle_light::lit_blend(set.systems[d.system].blend))
-                        .map(|(g, d)| (s.splat_group(&device, g.particles.particles(), &d.texture, sampler), g))
+                        .map(|(g, d)| (s.kept_splat_group(&device, g.particles.particles(), &d.texture, sampler), g))
                         .collect();
                     {
                         let mut pass = s.begin(encoder);

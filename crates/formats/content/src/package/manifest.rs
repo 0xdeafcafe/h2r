@@ -179,6 +179,12 @@ pub enum Kind {
     /// by (docs/engine/native-render/lighting/dynamic-live-gi.md, "Day and
     /// night"). Changes no map; the game reads the doc.
     SkyWorld,
+    /// Per-material look dials: a `material-look` YAML naming shader tags
+    /// by path glob and how much more specular, reflective or glowing they
+    /// draw under Lighting Evolved and Dynamic, scoped to the maps it
+    /// names (docs/engine/native-render/material-look.md). Changes no map;
+    /// the game reads the doc.
+    MaterialLook,
     /// A game's sandbox table: a `sandbox` YAML of roles and the full tag
     /// paths that fill them (docs/games/h1/asset-store.md, "The sandbox
     /// table"). Changes no map; the level build reads the set's tables.
@@ -214,7 +220,7 @@ impl Kind {
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
             | Convert | TagDelta | Sandbox => ItemScope::Sim,
-            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds | SkyLight | SkyWorld | Card | Lightmap => ItemScope::Client,
+            Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyClouds | SkyLight | SkyWorld | MaterialLook | Card | Lightmap => ItemScope::Client,
             Playlist => ItemScope::Live,
             Data | Kit => ItemScope::PerFeature,
         }

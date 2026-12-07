@@ -1650,6 +1650,8 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::options::set_lightmaps(options.lightmaps);
         // The frame step makes glow lights only while a walk draws them.
         crate::glow_lights::note_lighting(options.lighting);
+        // And the material looks' weight (docs/engine/native-render/material-look.md).
+        crate::material_look::note_lighting(options.lighting);
         // The last walk's world draws by lightmap source, for `lighting.state`.
         crate::bundle_world::DRAWN.publish();
         crate::options::set_reflections(options.reflections);

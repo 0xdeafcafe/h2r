@@ -69,8 +69,9 @@ The message does not mention `H2_LIVE_SERVER`, which `h2 play --live` and
 the `h2 live` commands read.
 
 The first button still offers the troubleshooter. It launches the
-dashboard's network settings through `XLaunchNewImageA`, which ends the run
-here. Other Live errors (servers busy `0x25`, invalid user `0x9a`,
+dashboard's network settings through `XLaunchNewImageA`. That call is
+answered in place (`Xapi::on_dashboard`): it fails, a warning is logged and
+the game stays in its menu. Other Live errors (servers busy `0x25`, invalid user `0x9a`,
 connection lost `0x38`) keep the game's text.
 
 Tests: `crates/extensions/game-core/src/live_notice.rs` checks the text, the URL line and

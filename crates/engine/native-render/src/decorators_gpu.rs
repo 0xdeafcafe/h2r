@@ -28,7 +28,7 @@ use crate::gpu::{Image, texture};
 use crate::look::Stage;
 use crate::object_program_gpu::attributes;
 use crate::object_streams::SLOT;
-use crate::program::{ViewInputs, bias_signed, pipeline_state, sampler_descriptor, uniform_entry};
+use crate::program::{ViewInputs, bias_signed, pipeline_state, sampler_descriptor};
 
 /// `v11..v15`, four floats each.
 pub const INSTANCE_ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![
@@ -54,6 +54,9 @@ pub struct Bound {
     pub pipeline: wgpu::RenderPipeline,
     /// Groups 0.. in order (uniforms with the batch's `c[53]`, textures).
     pub bind_groups: Vec<wgpu::BindGroup>,
+    /// Group 0's dynamic offsets: the batch's vertex and pixel uniforms
+    /// in the submission's arena.
+    pub uniform_offsets: [u32; 2],
     /// The set's vertex streams in the pipeline's buffer order, each with
     /// its byte offset; the instance buffer follows them.
     pub streams: Vec<(wgpu::Buffer, u64)>,
@@ -154,7 +157,8 @@ pub fn encode(
         pass.set_pipeline(&b.pipeline);
         pass.set_blend_constant(b.blend_constant);
         for (group, g) in b.bind_groups.iter().enumerate() {
-            pass.set_bind_group(group as u32, g, &[]);
+            let offsets: &[u32] = if group == 0 { &b.uniform_offsets } else { &[] };
+            pass.set_bind_group(group as u32, g, offsets);
         }
         for (slot, (buffer, at)) in b.streams.iter().enumerate() {
             pass.set_vertex_buffer(slot as u32, buffer.slice(*at..));
@@ -188,7 +192,6 @@ pub fn encode(
 /// its pipelines by target formats.
 pub struct MaterialGpu {
     program: DecoratorProgram,
-    uniforms_layout: wgpu::BindGroupLayout,
     textures: wgpu::BindGroup,
     /// The stage textures `textures` binds, by stage, for a live edit's
     /// rewrite ([`MaterialGpu::held`]).
@@ -248,13 +251,7 @@ impl MaterialGpu {
             bias_signed(&mut image, program.signed[n]);
             views.push((n, texture(device, queue, &image, "native decorator stage")));
         }
-        let uniforms_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("native decorator uniforms"),
-            entries: &[
-                uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                uniform_entry(1, wgpu::ShaderStages::VERTEX_FRAGMENT),
-            ],
-        });
+        let uniforms_layout = uniforms_layout(device);
         let mut entries = Vec::new();
         for (n, dim) in program.dims.iter().enumerate() {
             let Some(dim) = *dim else { continue };
@@ -310,7 +307,6 @@ impl MaterialGpu {
             attributes: attributes(&buffers.registers, &buffers.formats),
             stride: (SLOT * buffers.registers.len()) as u64,
             program,
-            uniforms_layout,
             textures,
             stage_textures,
             vertices,
@@ -414,39 +410,75 @@ impl MaterialGpu {
     }
 }
 
+/// Each device's decorator uniforms layout ([`uniforms_layout`]).
+static UNIFORMS_LAYOUT: std::sync::Mutex<Vec<(wgpu::Device, wgpu::BindGroupLayout)>> = std::sync::Mutex::new(Vec::new());
+
+/// `device`'s one uniforms layout, shared by every decorator material:
+/// the vertex and pixel uniforms at dynamic offsets into the submission's
+/// arena ([`bind`]). One layout keeps the arena's one group a frame for
+/// all batches (`SubmissionUploads::uniform_run` caches by layout).
+fn uniforms_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
+    let mut all = UNIFORMS_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, l)) = all.iter().find(|(d, _)| d == device) {
+        return l.clone();
+    }
+    let uniform = |binding, size: usize| wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: true,
+            min_binding_size: NonZeroU64::new(size as u64),
+        },
+        count: None,
+    };
+    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("native decorator uniforms"),
+        entries: &[uniform(0, VertexUniforms::SIZE), uniform(1, PixelUniforms::SIZE)],
+    });
+    all.push((device.clone(), layout.clone()));
+    layout
+}
+
 /// Each batch of `plan` bound with its material from `materials`: its
 /// pipeline for the target formats, its uniforms (the view's constants
-/// and the batch's `c[53]`, all batches' in one buffer at aligned
-/// offsets), textures and buffers. An error when a batch's material is
-/// not uploaded or its index range is past the set's.
+/// and the batch's `c[53]`, all batches' in one run of the submission's
+/// arena `uploads`, at dynamic offsets), textures and buffers. An error
+/// when a batch's material is not uploaded or its index range is past
+/// the set's.
+///
+/// The run's group is the arena's, kept across submissions
+/// (`SubmissionUploads::uniform_run`): a settled frame makes no buffer
+/// and no group here (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+#[allow(clippy::too_many_arguments)]
 pub fn bind(
-    device: &wgpu::Device, materials: &mut HashMap<Material, MaterialGpu>, plan: &Plan, view: &ViewInputs,
+    device: &wgpu::Device, queue: &wgpu::Queue, uploads: &gfx::ring::SubmissionUploads,
+    materials: &mut HashMap<Material, MaterialGpu>, plan: &Plan, view: &ViewInputs,
     color: wgpu::TextureFormat, depth: wgpu::TextureFormat, draw: DrawKey,
 ) -> Result<Vec<Bound>, &'static str> {
     if plan.batches.is_empty() {
         return Ok(Vec::new());
     }
-    let align = u64::from(device.limits().min_uniform_buffer_offset_alignment).max(1);
-    let (vertex_size, pixel_size) = (VertexUniforms::SIZE as u64, PixelUniforms::SIZE as u64);
-    let pixel_at = vertex_size.next_multiple_of(align);
-    let stride = pixel_at + pixel_size.next_multiple_of(align);
-    let mut bytes = vec![0u8; (stride * plan.batches.len() as u64) as usize];
-    for (k, batch) in plan.batches.iter().enumerate() {
+    for batch in &plan.batches {
         let m = materials.get(&batch.material).ok_or("a batch's material is not uploaded")?;
         if batch.first_index.checked_add(batch.index_count).is_none_or(|end| end > m.index_count) {
             return Err("a batch's indices are past the set's");
         }
-        let (vertex, pixel) = uniforms(&m.program, view, batch.lod_constant);
-        let at = (stride * k as u64) as usize;
-        vertex.write_bytes(&mut bytes[at..at + vertex_size as usize]);
-        let p = at + pixel_at as usize;
-        pixel.write_bytes(&mut bytes[p..p + pixel_size as usize]);
     }
-    let buffer = gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
-        label: Some("native decorator uniforms"),
-        contents: &bytes,
-        usage: wgpu::BufferUsages::UNIFORM,
-    });
+    let layout = uniforms_layout(device);
+    let run = {
+        let materials = &*materials;
+        let sizes = [VertexUniforms::SIZE, PixelUniforms::SIZE];
+        uploads.uniform_run(device, queue, &layout, sizes, plan.batches.len(), |k, v, p| {
+            let batch = &plan.batches[k];
+            if let Some(m) = materials.get(&batch.material) {
+                let (vertex, pixel) = uniforms(&m.program, view, batch.lod_constant);
+                vertex.write_bytes(v);
+                pixel.write_bytes(p);
+            }
+        })
+    }
+    .ok_or("decorator uniforms unavailable")?;
     let mut out = Vec::with_capacity(plan.batches.len());
     for (k, batch) in plan.batches.iter().enumerate() {
         let m = materials.get_mut(&batch.material).ok_or("a batch's material is not uploaded")?;
@@ -458,22 +490,11 @@ pub fn bind(
         }
         .cloned()
         .ok_or("decorator pipeline unavailable")?;
-        let at = stride * k as u64;
-        let binding = |offset: u64, size: u64| {
-            wgpu::BindingResource::Buffer(wgpu::BufferBinding { buffer: &buffer, offset, size: NonZeroU64::new(size) })
-        };
-        let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
-            label: Some("native decorator uniforms"),
-            layout: &m.uniforms_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: binding(at, vertex_size) },
-                wgpu::BindGroupEntry { binding: 1, resource: binding(at + pixel_at, pixel_size) },
-            ],
-        });
         let occludable = m.hidden_draws_nothing(depth, draw);
         out.push(Bound {
             pipeline,
-            bind_groups: vec![group, m.textures.clone()],
+            bind_groups: vec![run.group.clone(), m.textures.clone()],
+            uniform_offsets: run.offsets(k),
             streams: vec![(m.vertices.clone(), 0)],
             indices: m.indices.clone(),
             blend_constant: m.program.state.blend_constant,
@@ -628,7 +649,7 @@ struct Out { @builtin(position) pos: vec4f, @location(0) c: vec4f }
         }));
         let arena = gfx::ring::UploadPool::default().begin();
         let bound = [Bound {
-            pipeline, bind_groups: Vec::new(), streams: vec![(vertices, 0)], indices, blend_constant: wgpu::Color::BLACK,
+            pipeline, bind_groups: Vec::new(), uniform_offsets: [0; 2], streams: vec![(vertices, 0)], indices, blend_constant: wgpu::Color::BLACK,
             occludable: false, stencil_reference: None,
         }];
         let target = DecoratorTarget {
@@ -741,12 +762,19 @@ struct Out { @builtin(position) pos: vec4f, @location(0) c: vec4f }
         let culled = DrawKey { cull: Some((Some(wgpu::Face::Back), wgpu::FrontFace::Cw)), ..draw };
         assert!(gpu.pipeline(device, F::Rgba8Unorm, F::Depth32Float, culled).unwrap().get().is_some());
         gpu.program.inherits_cull = false;
-        let bound = bind(device, &mut materials, &plan, &view, F::Rgba8Unorm, F::Depth32Float, draw).unwrap();
+        let arena = gfx::ring::UploadPool::default().begin();
+        let q = &ctx.queue;
+        let bound = bind(device, q, &arena, &mut materials, &plan, &view, F::Rgba8Unorm, F::Depth32Float, draw).unwrap();
         assert_eq!(bound.len(), 1);
+        // A second view's run in the same arena keeps the group: no group
+        // a frame, and each view has its own bytes.
+        let again = bind(device, q, &arena, &mut materials, &plan, &view, F::Rgba8Unorm, F::Depth32Float, draw).unwrap();
+        assert_eq!(again[0].bind_groups[0], bound[0].bind_groups[0], "the arena's group is kept");
+        assert_ne!(again[0].uniform_offsets, bound[0].uniform_offsets, "each view has its own bytes");
         let mut short = plan.clone();
         short.batches[0].index_count = 16;
-        assert!(bind(device, &mut materials, &short, &view, F::Rgba8Unorm, F::Depth32Float, draw).is_err(), "past the set's indices");
-        assert!(bind(device, &mut HashMap::new(), &plan, &view, F::Rgba8Unorm, F::Depth32Float, draw).is_err(), "not uploaded");
+        assert!(bind(device, q, &arena, &mut materials, &short, &view, F::Rgba8Unorm, F::Depth32Float, draw).is_err(), "past the set's indices");
+        assert!(bind(device, q, &arena, &mut HashMap::new(), &plan, &view, F::Rgba8Unorm, F::Depth32Float, draw).is_err(), "not uploaded");
         let texture = |format| device.create_texture(&wgpu::TextureDescriptor {
             label: None, size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: 1 },
             mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format,
@@ -767,7 +795,6 @@ struct Out { @builtin(position) pos: vec4f, @location(0) c: vec4f }
             }),
             timestamp_writes: None, occlusion_query_set: None, multiview_mask: None,
         }));
-        let arena = gfx::ring::UploadPool::default().begin();
         let target = DecoratorTarget {
             color: &cv, depth: &dv, stencil: false, stencil_reference: 0, size: (SIZE, SIZE),
             viewport: [0.0, 0.0, SIZE as f32, SIZE as f32],

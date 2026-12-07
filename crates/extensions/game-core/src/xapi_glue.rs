@@ -38,7 +38,15 @@ pub fn register_with(rt: &runtime::Runtime, k: &Arc<kernel::Kernel>, input: inpu
     // The communicator types answer, with no port until the media objects
     // are wired (docs/platform/voice/live-voice.md, 5): the same answers as before.
     config.devices.voice = Some(xapi::VoiceTypes::RETAIL);
-    let x = xapi::Xapi::new(config, input, storage).map_err(|e| anyhow::anyhow!("xapi: {e}"))?;
+    let mut x = xapi::Xapi::new(config, input, storage).map_err(|e| anyhow::anyhow!("xapi: {e}"))?;
+    // A dashboard request never ends the run: the game stays in its menu
+    // (docs/platform/xapi/xapi.md, "Launch, utility and startup").
+    x.on_dashboard(|request| {
+        logging::warn!(
+            "xapi: the game asked for the Xbox dashboard (launch data {}); there is none here, so the menu stays open",
+            if request.data.is_some() { "present" } else { "absent" }
+        );
+    });
     let x = Arc::new(Mutex::new(x));
     let mut r = None;
     rt.edit_dispatch(|d| r = Some(xapi::register(d, &x, xapi::GuestLayout::default())));

@@ -2,7 +2,7 @@
 format = 1
 id = "sky"
 name = "Sky"
-description = "Volumetric cloud layers over the open skies of Halo 2's levels, drawn when the Graphics row Clouds is On."
+description = "Volumetric cloud layers over the open skies of Halo 2's levels, drawn when the Graphics row Clouds is On, the sky light and world, and per-material looks."
 
 [credit]
 authors = ["Alexander Forbes-Reed"]
@@ -98,3 +98,14 @@ maps = ["riverworld"]
 kind = "sky-world"
 source = "fixed.world.yaml"
 maps = ["01a_tutorial", "01b_spacestation", "04a_gasgiant", "04b_floodlab", "07a_highcharity", "07b_forerunnership", "a10", "c20", "d20", "d40"]
+
+# Per-material looks (docs/engine/native-render/material-look.md): how much
+# shinier named shaders draw under Lighting Evolved and Dynamic; Retail
+# draws them as authored.
+# Coagulation's teleporters, Forerunner metal: a little more specular and
+# reflection. The glob is on the shader tag path; confirm the names with
+# `h2 tags coagulation` and narrow it there if it takes more than the pads.
+[[item]]
+kind = "material-look"
+source = "coagulation.looks.yaml"
+maps = ["coagulation"]

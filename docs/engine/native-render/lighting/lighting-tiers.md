@@ -226,11 +226,19 @@ as the drawn surface does; Retail keeps H2's look, without the facets.
 
 | Ray | Leaves from | Rule |
 |---|---|---|
-| Sun | the footprint, lifted along the triangle's own normal (`Texel::flat`) | below the smooth normal's plane: blocked; between that plane and the triangle's: void from a point on the triangle, traced from a point on the smooth surface |
-| First path segment | the same | cosine about the smooth normal; a direction behind the triangle's plane is mirrored in front of it (`paths::above`, and `generate` in `gpu_paths.wgsl`) |
+| Sun | above the triangle's plane: the footprint point on the triangle (`receivers::facet_point`), lifted along the triangle's own normal (`Texel::flat`); below it, the footprint point on the smooth surface | below the smooth normal's plane: blocked; between that plane and the triangle's: void from a point on the triangle, traced from a point on the smooth surface |
+| First path segment | the footprint point on the triangle (`receivers::facet_point`), lifted along its own normal | cosine about the smooth normal; a direction behind the triangle's plane is mirrored in front of it (`paths::above`, and `generate` in `gpu_paths.wgsl`) |
 | Hard ray (`shade`) | the shade texel's centre, lifted along the triangle's own normal; from the smooth surface where it faces the sun by the smooth normal only | below the smooth normal's plane: blocked; between that plane and the triangle's: traced from the smooth surface, soft at `V` on a concave facet |
-| Transport (receivers, surfels) | the smooth surface over the facet (`transport::phong_point`), a texel receiver's 16 footprint points in turn, lifted by `crate::offset` | cosine about the smooth normal; a direction below the facet under its origin is dropped and another drawn, never mirrored ([live-gi.md](live-gi.md), "Normals") |
+| Transport (receivers, surfels) | a point on the facet, a texel receiver's 16 footprint points in turn, lifted by `crate::offset` (`origins` in `transport.rs`) | cosine about the smooth normal; a direction below the facet under its origin is dropped and another drawn, never mirrored ([live-gi.md](live-gi.md), "Normals") |
 
+
+A ray above the triangle's plane leaves from the triangle (Hanika's
+rule: the smooth surface answers only the rays the facet cannot). The
+Phong surface of a large bent terrain triangle stands up to half a metre
+over it, and a ray from there passed over a low stone's or a ledge's
+shade: lit bands and lines along the triangle edges of Coagulation's
+terrain. Only a ray below the plane, which the triangle would shade
+itself, takes the lifted point.
 
 Where the smooth surface lies above a triangle (a convex facet), a
 footprint point moves up to it: the point on the Phong surface of the
@@ -243,7 +251,13 @@ the terminator. A concave corner keeps the triangle's point.
 
 A vertex normal, or an interpolated one, that leans more than
 `receivers::SMOOTH_FLOOR` (cosine 0.1) off the triangle's side takes the
-flat normal.
+flat normal; one that leans more than 60 degrees (`receivers::SMOOTH_LEAN`,
+cosine 0.5) is turned towards it until it leans 60 (`receivers::settle_normal`,
+used by the bake and by the live bounce's disc). The GPU raster
+interpolates the vertex normals across the triangle (`receivers.wgsl`);
+drawn flat, every texel took the provoking vertex's normal and a cliff's
+triangles shaded as a unit, while the CPU's edge receivers between them
+interpolated, a bright or dark line along each edge.
 
 ### Proofs
 

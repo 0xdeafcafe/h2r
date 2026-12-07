@@ -31,6 +31,7 @@ gfx = { path = "../../platform/gfx", default-features = false }
 frame-types = { path = "../../platform/frame-types" }
 sky-clouds = { path = "../../platform/sky-clouds" }
 sky-light = { path = "../../platform/sky-light" }
+material-look = { path = "../../platform/material-look" }
 vr-tuning = { path = "../../platform/vr-tuning" }
 png = { workspace = true }
 # The native post's A/B readback (native_post_glue).

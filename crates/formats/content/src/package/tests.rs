@@ -634,3 +634,13 @@ fn a_sky_world_item_reads_and_has_client_scope() {
     assert_eq!(m.items[0].kind, Kind::SkyWorld);
     assert_eq!(Kind::SkyWorld.scope(), ItemScope::Client);
 }
+
+/// A `material-look` item reads by its kebab-case name and has client scope.
+#[test]
+fn a_material_look_item_reads_and_has_client_scope() {
+    let text = "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n\n\
+        [[item]]\nkind = \"material-look\"\nsource = \"a.looks.yaml\"\nmaps = [\"coagulation\"]\n";
+    let m = Manifest::from_toml(text).unwrap();
+    assert_eq!(m.items[0].kind, Kind::MaterialLook);
+    assert_eq!(Kind::MaterialLook.scope(), ItemScope::Client);
+}

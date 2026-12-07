@@ -1,8 +1,9 @@
 // The receivers' raster (gpu-lightmaps.md, "The bake", step 2): a page's
 // triangles drawn at their lightmap UVs, one texel a pixel. Pass A writes
-// the position and the triangle and chart; pass B the flat normal and the
-// tangent. The id target holds the triangle plus one, so a cleared texel
-// (zero) is uncovered.
+// the position and the triangle and chart; pass B the smooth normal (the
+// vertex normals interpolated at the texel, `receivers::smooth_normal`)
+// and the tangent. The id target holds the triangle plus one, so a cleared
+// texel (zero) is uncovered.
 
 struct VIn {
     @location(0) pos: vec3<f32>,
@@ -17,7 +18,12 @@ struct VOut {
     @builtin(position) clip: vec4<f32>,
     @location(0) pos: vec3<f32>,
     @location(1) tangent: vec4<f32>,
-    @location(2) @interpolate(flat) normal: vec3<f32>,
+    // Interpolated, as the reference's barycentrics blend the vertex
+    // normals. Held flat, every texel took the provoking vertex's normal
+    // and a triangle was lit as one facet by one corner's normal: whole
+    // triangles dark or bright as a unit on Coagulation's cliffs (lab
+    // audit 09, 12).
+    @location(2) normal: vec3<f32>,
     @location(3) @interpolate(flat) ids: vec2<u32>,
 }
 

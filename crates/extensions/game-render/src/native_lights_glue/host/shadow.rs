@@ -337,10 +337,61 @@ fn depth_bits(device: &wgpu::Device) -> Arc<gfx::depth_bits::DepthBits> {
     b
 }
 
+/// Presents an unused frozen map stays ([`kept_output`]).
+const KEEP_PRESENTS: u64 = 8;
+/// Frozen maps kept at most, over every light of a device.
+const KEPT_OUTPUTS: usize = 64;
+
+/// One light's frozen map, kept across frames.
+struct KeptOutput {
+    light: u32,
+    size: (u32, u32),
+    texture: wgpu::Texture,
+    view: wgpu::TextureView,
+    used: u64,
+}
+
+/// Each device's kept frozen maps.
+static OUTPUTS: Mutex<Vec<(wgpu::Device, Vec<KeptOutput>)>> = Mutex::new(Vec::new());
+
+/// `light`'s frozen map of `size` on `device`, the one it froze into last
+/// frame when the size holds: a settled light makes no texture, and its
+/// receivers' group (`light_gpu`'s `shadow_groups`, keyed by the view)
+/// stays (docs/engine/native-render/lighting/dynamic-gpu-memory.md).
+/// The light's freeze writes it ahead of its own receivers each frame, in
+/// draw order, so a light drawn in two views reads its own map in each.
+fn kept_output(device: &wgpu::Device, light: u32, size: (u32, u32), now: u64) -> (wgpu::Texture, wgpu::TextureView) {
+    let mut all = OUTPUTS.lock().unwrap_or_else(|e| e.into_inner());
+    let at = match all.iter().position(|(d, _)| d == device) {
+        Some(at) => at,
+        None => {
+            all.push((device.clone(), Vec::new()));
+            all.len() - 1
+        }
+    };
+    let kept = &mut all[at].1;
+    kept.retain(|k| k.used + KEEP_PRESENTS >= now);
+    if let Some(k) = kept.iter_mut().find(|k| k.light == light && k.size == size) {
+        k.used = now;
+        return (k.texture.clone(), k.view.clone());
+    }
+    if kept.len() >= KEPT_OUTPUTS {
+        kept.sort_by_key(|k| k.used);
+        kept.remove(0);
+    }
+    let texture = gfx::depth_bits::DepthBits::output(device, size);
+    let view = texture.create_view(&Default::default());
+    kept.push(KeptOutput { light, size, texture: texture.clone(), view: view.clone(), used: now });
+    (texture, view)
+}
+
 /// Freezes the region of target 9 the casters drew (the map's viewport,
 /// from the corner) as its D24 bits, for the receivers after it, bound on
 /// target 9.
 pub(crate) struct Freeze {
+    /// The light's datum (`frame_scene::Light::handle`): its frozen map
+    /// is kept by it ([`kept_output`]).
+    pub light: u32,
     pub frozen: Frozen,
     pub map: (u32, u32),
     /// The cone's tile when the renderer shadows it ([`Tile::map`]).
@@ -384,10 +435,10 @@ impl Stage for Freeze {
             ));
             return empty_work();
         };
-        let out = gfx::depth_bits::DepthBits::output(&t.device, size);
+        let (out, view) = kept_output(&t.device, self.light, size, crate::presents::presents());
         self.frozen.put(SampledMap {
             kind: MapKind::Depth,
-            view: out.create_view(&Default::default()),
+            view,
             size,
         });
         let (bits, device, queue) = (depth_bits(&t.device), t.device.clone(), t.queue.clone());

@@ -508,6 +508,7 @@ fn a_kind_with_no_builder_stops_by_name() {
             Kind::SkyClouds,
             Kind::SkyLight,
             Kind::SkyWorld,
+            Kind::MaterialLook,
             Kind::Sandbox,
             Kind::Card,
             Kind::Lightmap,

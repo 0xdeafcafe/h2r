@@ -202,19 +202,44 @@ fn unit_tangent(t: [f32; 4]) -> [f32; 4] {
 /// Below this cosine to the flat normal a smooth normal is not trusted:
 /// the texel takes the flat one.
 pub const SMOOTH_FLOOR: f32 = 0.1;
+/// The most a smooth normal leans off its triangle's: cosine 0.5, 60
+/// degrees (the transport's welding bound, `transport::smooth_normals`).
+/// One that leans further is turned towards the flat normal until it
+/// leans this much ([`settle_normal`]).
+///
+/// A vertex normal smoothed across a fold (a cliff's face and the ledge
+/// over it) can lean 70 to 80 degrees off a triangle beside the fold.
+/// Lit and gathered about it, the triangle's light came from where its
+/// face cannot see: its cosine lobe ran into the rock beside it, so its
+/// sky and bounce were near zero, and the live sun lit it by the ledge's
+/// facing, dark at noon and lit at a low sun. Whole triangles went dark as
+/// a unit on Coagulation's cliffs (lab audit 09, 12).
+pub const SMOOTH_LEAN: f32 = 0.5;
 
-/// Vertex `v`'s normal as the receivers interpolate it: its own, made
-/// unit, unless that is zero or leans past [`SMOOTH_FLOOR`] of `flat`.
+/// Vertex `v`'s normal as the receivers interpolate it ([`settle_normal`]).
 fn vertex_normal(v: &Vertex, flat: V3) -> V3 {
     settle_normal(v.normal, flat)
 }
 
-/// `n` made unit, or `flat` where that fails or leans past
-/// [`SMOOTH_FLOOR`] of it.
-fn settle_normal(n: V3, flat: V3) -> V3 {
-    match unit(n) {
-        Some(n) if dot(n, flat) > SMOOTH_FLOOR => n,
-        _ => flat,
+/// `n` made unit; `flat` where that fails or leans past [`SMOOTH_FLOOR`]
+/// of it; turned towards `flat` in their plane to lean [`SMOOTH_LEAN`]
+/// where it leans further. `flat` is unit. The disc's receivers settle
+/// their shading normals the same (`cmd-live`'s `gi::disc`).
+pub fn settle_normal(n: V3, flat: V3) -> V3 {
+    let Some(n) = unit(n) else { return flat };
+    let c = dot(n, flat);
+    if !(c > SMOOTH_FLOOR) {
+        return flat;
+    }
+    if c >= SMOOTH_LEAN {
+        return n;
+    }
+    match unit(sub(n, scale(flat, c))) {
+        Some(side) => {
+            let s = (1.0 - SMOOTH_LEAN * SMOOTH_LEAN).sqrt();
+            add(scale(flat, SMOOTH_LEAN), scale(side, s))
+        }
+        None => flat,
     }
 }
 
@@ -420,6 +445,31 @@ pub fn footprint_at(mesh: &Mesh, page: &Page, x: u32, y: u32, k: usize) -> V3 {
     match bary(t, q) {
         Some(w) => blend(w, t.v[0].position, t.v[1].position, t.v[2].position),
         None => texel.position,
+    }
+}
+
+/// Footprint position `k` of texel `(x, y)` on the texel's facet: the
+/// stored point ([`footprint_at`]), or for one lifted to the smooth
+/// surface ([`Footprints::lifted`]) its foot on the texel's plane.
+///
+/// The smooth surface is the terminator fix's: a ray that faces a light by
+/// the smooth normal but leaves below the facet starts there
+/// (`sun::texel_rays`). A ray that leaves above the facet starts here: the
+/// facet does not block it, and over a large triangle with bent normals
+/// the smooth surface lies tens of centimetres off the ground, where a
+/// ray sees over the stone or crest that shades the texel and out of the
+/// crease beside it (lab audit 04, 05, 07: lit bands in shade and lit
+/// lines along terrain creases).
+pub fn facet_point(mesh: &Mesh, page: &Page, x: u32, y: u32, k: usize) -> V3 {
+    let p = footprint_at(mesh, page, x, y, k);
+    let i = (y * page.size[0] + x) as usize;
+    if !page.footprints.as_ref().is_some_and(|f| f.lifted(i, k)) {
+        return p;
+    }
+    let t = page.at(x, y);
+    match unit(t.flat) {
+        Some(n) => sub(p, scale(n, dot(sub(p, t.position), n))),
+        None => p,
     }
 }
 
@@ -1227,7 +1277,8 @@ impl Rasteriser {
                 extent,
             );
         }
-        self.queue.submit([encoder.finish()]);
+        // Paced, the page's draw waits its turn and rests after (`pace`).
+        crate::pace::submit(&self.device, crate::pace::Kind::Whole, 1, || self.queue.submit([encoder.finish()]));
         for (buffer, _, _) in &reads {
             buffer
                 .slice(..)
@@ -1772,6 +1823,79 @@ mod tests {
         assert_eq!(smooth_point(&flat.tris[0], mid), None);
     }
 
+    /// A footprint point lifted to the smooth surface has its foot on the
+    /// texel's own plane ([`facet_point`]), where every ray that leaves
+    /// above the facet starts; a point that is not lifted is its own foot.
+    #[test]
+    fn a_lifted_footprint_point_keeps_its_foot_on_the_facet() {
+        use crate::rooms::walls;
+        let mesh = ridge();
+        let tris: Vec<crate::Tri> = mesh
+            .tris
+            .iter()
+            .map(|t| crate::Tri { p: t.v.map(|v| v.position), uv: [[0.0; 2]; 3], material: 0, cluster: 0 })
+            .collect();
+        let scene = walls::scene(&tris);
+        let mut page = reference(&mesh, 0, [32, 32]);
+        resolve(&mesh, &mut page, &|r: &[Ray]| walls::cpu_trace(&scene, r));
+        let (mut lifted, mut flat, mut high) = (0, 0, 0.0f32);
+        for y in 0..32 {
+            for x in 0..32 {
+                let t = *page.at(x, y);
+                if !t.covered() {
+                    continue;
+                }
+                let n = unit(t.flat).unwrap();
+                for k in 0..FOOTPRINT {
+                    let (on, up) = (facet_point(&mesh, &page, x, y, k), footprint_at(&mesh, &page, x, y, k));
+                    let i = (y * 32 + x) as usize;
+                    if page.footprints.as_ref().unwrap().lifted(i, k) {
+                        assert!(dot(sub(on, t.position), n).abs() < 1e-4, "({x}, {y}) {k}: off the facet {on:?}");
+                        high = high.max(dot(sub(up, on), n));
+                        lifted += 1;
+                    } else {
+                        assert_eq!(on, up);
+                        flat += 1;
+                    }
+                }
+            }
+        }
+        assert!(lifted > 100, "{lifted} lifted, {flat} not");
+        assert!(high > 0.1, "the smooth surface rises {high} off the facet");
+    }
+
+    /// A shading normal that leans past [`SMOOTH_LEAN`] of its triangle's
+    /// (a vertex normal smoothed across a fold) is turned towards the
+    /// triangle's to lean that much, in the same plane; one within it is
+    /// kept, one past [`SMOOTH_FLOOR`] is the flat normal.
+    #[test]
+    fn a_normal_leaning_off_its_facet_is_turned_to_the_bound() {
+        let flat = [0.0, 0.0, 1.0];
+        let at = |deg: f32| [deg.to_radians().sin(), 0.0, deg.to_radians().cos()];
+        let kept = settle_normal(at(45.0), flat);
+        assert!(length(sub(kept, at(45.0))) < 1e-6, "{kept:?}");
+        for deg in [61.0f32, 70.0, 80.0] {
+            let n = settle_normal(at(deg), flat);
+            assert!((dot(n, flat) - SMOOTH_LEAN).abs() < 1e-5, "{deg}: {n:?}");
+            assert!((length(n) - 1.0).abs() < 1e-5 && n[0] > 0.0 && n[1].abs() < 1e-6, "{deg}: {n:?}");
+        }
+        assert_eq!(settle_normal(at(85.0), flat), flat);
+        assert_eq!(settle_normal([0.0; 3], flat), flat);
+        // A texel of a triangle whose vertex normals lean 75 degrees.
+        let v = |position: V3, uv: [f32; 2]| Vertex { position, normal: at(75.0), tangent: [0.0, 1.0, 0.0, 1.0], uv };
+        let mesh = Mesh {
+            tris: vec![MeshTri {
+                v: [v([0.0, 0.0, 0.0], [0.1, 0.1]), v([1.0, 0.0, 0.0], [0.9, 0.1]), v([0.0, 1.0, 0.0], [0.1, 0.9])],
+                page: 0,
+                chart: 0,
+            }],
+        };
+        let page = reference(&mesh, 0, [8, 8]);
+        let t = page.at(2, 2);
+        assert!(t.covered());
+        assert!((dot(t.normal, flat) - SMOOTH_LEAN).abs() < 1e-4, "{:?}", t.normal);
+    }
+
     /// Seams: two charts that meet on one world edge give stitch points
     /// along it, each pair one world point at its two UVs; a chart's
     /// inner diagonal, the same UVs on both sides, gives none.
@@ -1799,10 +1923,13 @@ mod tests {
         };
         let mut tris = quad_pair(0, 5, 1.0);
         tris.extend(quad_pair(1, 9, 2.0));
+        // A third page whose vertex normals differ corner to corner: a
+        // texel's normal is theirs interpolated, not one corner's.
+        tris.extend(ridge().tris.into_iter().map(|t| MeshTri { page: 2, ..t }));
         let mesh = Mesh { tris };
         let size = [48, 40];
         let gpu = Rasteriser::new(&ctx.device, &ctx.queue).rasterise(&mesh, size);
-        assert_eq!(gpu.len(), 2);
+        assert_eq!(gpu.len(), 3);
         for (p, got) in gpu.iter().enumerate() {
             let want = reference(&mesh, p as u32, size);
             assert!(want.covered() > 500, "{} covered", want.covered());
@@ -1823,7 +1950,14 @@ mod tests {
                         g.position,
                         w.position
                     );
-                    assert!((g.normal[k] - w.normal[k]).abs() < 1e-4);
+                    // The same snap moves an interpolated normal by its
+                    // gradient: the ridge turns 30 degrees in 4 units.
+                    assert!(
+                        (g.normal[k] - w.normal[k]).abs() < 1e-3,
+                        "page {p} texel {i} normal {:?} vs {:?}",
+                        g.normal,
+                        w.normal
+                    );
                     assert!((g.tangent[k] - w.tangent[k]).abs() < 1e-4);
                 }
                 assert!((g.tangent[3] - w.tangent[3]).abs() < 1e-4);

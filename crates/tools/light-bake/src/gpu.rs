@@ -93,6 +93,9 @@ pub struct Tracer {
     words: wgpu::Buffer,
     node_count: u32,
     material_count: u32,
+    /// Per input triangle: its material is a card (a mask that varies,
+    /// `World::is_card`), a sheet with no inside ([`Tracer::trace_two_sided`]).
+    cards: Vec<bool>,
     /// [`Tracer::trace`]'s rays, hits and read-back buffers, made once at
     /// the size of the largest batch traced and reused by every batch after.
     scratch: std::sync::Mutex<Option<Scratch>>,
@@ -257,6 +260,16 @@ impl Tracer {
                 bytemuck::cast_slice(&scene.words),
                 wgpu::BufferUsages::STORAGE,
             ),
+            cards: {
+                let mut cards = vec![false; scene.tris.len()];
+                for t in &scene.tris {
+                    let kind = scene.materials.get(t.material as usize).map(|m| m[0]);
+                    if let Some(c) = cards.get_mut(t.index as usize) {
+                        *c = kind == Some(crate::mask::MASK);
+                    }
+                }
+                cards
+            },
             node_count: u32::try_from(scene.nodes.len()).expect("under 4 G nodes"),
             material_count: u32::try_from(scene.materials.len()).expect("under 4 G materials"),
             device: device.clone(),
@@ -394,6 +407,27 @@ impl Tracer {
             .expect("wait for the light bake trace");
     }
 
+    /// [`Tracer::trace`] with a card's back face given as a front face. A
+    /// card is a sheet with no inside: a ray that meets its back has not
+    /// started inside a solid. The sun's rays, the hard rays and the
+    /// receivers' push-out read their hits so. Read as a solid's, a back
+    /// face near a texel was void (the texel's neighbours answered for it)
+    /// or the texel was inside a solid, and a ground texel beside the back
+    /// of a leaf card, a grass card or a fence took its neighbours' sun
+    /// rather than the card's shade: a lit rim along every cutout that met
+    /// the ground or another card (the owner's "weird around transparent
+    /// objects' edges").
+    pub fn trace_two_sided(&self, rays: &[Ray]) -> Vec<Record> {
+        let mut out = self.trace(rays);
+        for r in &mut out {
+            let tri = r.tri & !crate::flat::FRONT;
+            if r.tri != crate::flat::MISS && self.cards.get(tri as usize).copied().unwrap_or(false) {
+                r.tri |= crate::flat::FRONT;
+            }
+        }
+        out
+    }
+
     /// Each ray's nearest covered hit, in order. The batches share one set
     /// of buffers ([`Scratch`]), sized to the first batch and grown only
     /// for a larger one, so a long trace (the transport's millions of
@@ -406,6 +440,29 @@ impl Tracer {
             self.collect(pending, &mut out);
         }
         out
+    }
+
+    /// [`Tracer::trace_or_walk`] with a card's back face read as its front
+    /// ([`Tracer::trace_two_sided`]).
+    pub fn trace_two_sided_or_walk(&self, rays: &[Ray], walk: &Scene) -> Vec<Record> {
+        let mut out = self.trace_or_walk(rays, walk);
+        for r in &mut out {
+            let tri = r.tri & !crate::flat::FRONT;
+            if r.tri != crate::flat::MISS && self.cards.get(tri as usize).copied().unwrap_or(false) {
+                r.tri |= crate::flat::FRONT;
+            }
+        }
+        out
+    }
+
+    /// [`Tracer::trace`], or `walk`'s walk on every core where the GPU
+    /// share prefers the CPU for so few rays ([`crate::pace::prefer_cpu`]):
+    /// a paced bake leaves the device to the game for small traces.
+    pub fn trace_or_walk(&self, rays: &[Ray], walk: &Scene) -> Vec<Record> {
+        if crate::pace::prefer_cpu(rays.len()) {
+            return crate::transport::par_map(rays.len(), |i| walk.closest(&rays[i]));
+        }
+        self.trace(rays)
     }
 
     /// Uploads at most [`BATCH`] rays, records their dispatch and the copy
@@ -447,16 +504,20 @@ impl Tracer {
         }
         let s = scratch.as_mut().expect("made above");
         let size = (rays.len() * std::mem::size_of::<Record>()) as u64;
-        self.queue.write_buffer(&s.input, 0, bytemuck::cast_slice(rays));
-        let bound = self.bind(&s.input, &s.hits, count);
-        let mut encoder = self.device.create_command_encoder(&Default::default());
-        if any {
-            self.record_any(&mut encoder, &bound);
+        let index = if crate::pace::paced() {
+            self.submit_paced(s, rays, any)
         } else {
-            self.record(&mut encoder, &bound);
-        }
-        encoder.copy_buffer_to_buffer(&s.hits, 0, &s.read, 0, size);
-        let index = self.queue.submit([encoder.finish()]);
+            self.queue.write_buffer(&s.input, 0, bytemuck::cast_slice(rays));
+            let bound = self.bind(&s.input, &s.hits, count);
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            if any {
+                self.record_any(&mut encoder, &bound);
+            } else {
+                self.record(&mut encoder, &bound);
+            }
+            encoder.copy_buffer_to_buffer(&s.hits, 0, &s.read, 0, size);
+            self.queue.submit([encoder.finish()])
+        };
         s.read
             .slice(..size)
             .map_async(wgpu::MapMode::Read, |r| r.expect("map the light bake hits"));
@@ -465,6 +526,34 @@ impl Tracer {
             count: rays.len(),
             index: Some(index),
         }
+    }
+
+    /// A batch under a paced share (`pace`): in pieces of
+    /// [`pace::piece`](crate::pace::piece) rays, each traced at the front of
+    /// the buffers, its hits copied to their place in the read-back buffer,
+    /// and waited for and rested after before the next. The hits are the
+    /// whole batch's; the last piece's submission is returned.
+    fn submit_paced(&self, s: &Scratch, rays: &[Ray], any: bool) -> wgpu::SubmissionIndex {
+        let record = std::mem::size_of::<Record>() as u64;
+        let mut at = 0usize;
+        let mut last = None;
+        while at < rays.len() {
+            let n = crate::pace::piece(crate::pace::Kind::Rays, rays.len() - at);
+            self.queue.write_buffer(&s.input, 0, bytemuck::cast_slice(&rays[at..at + n]));
+            let bound = self.bind(&s.input, &s.hits, n as u32);
+            let mut encoder = self.device.create_command_encoder(&Default::default());
+            if any {
+                self.record_any(&mut encoder, &bound);
+            } else {
+                self.record(&mut encoder, &bound);
+            }
+            encoder.copy_buffer_to_buffer(&s.hits, 0, &s.read, at as u64 * record, n as u64 * record);
+            last = Some(crate::pace::submit(&self.device, crate::pace::Kind::Rays, n, || {
+                self.queue.submit([encoder.finish()])
+            }));
+            at += n;
+        }
+        last.expect("a batch of at least one ray")
     }
 
     /// Waits for `pending`'s submission (not later work) and appends its

@@ -135,7 +135,7 @@ After the last pass, one submission:
 | Kernel | Does |
 |---|---|
 | `prepare` | the sums into records: `ambient`, each channel's gradient (`ambient` times the clamped vector), the variance of the mean, and whether the texel takes part (not buried) |
-| `atrous`, 4 times | one pass of `denoise::pass`, taps 1, 2, 4 and 8 texels apart, through a per-page map from texel to row and a page table (its first texel, size and texel spacing) |
+| `atrous`, 5 times | first the variance prefilter (`denoise::prefilter`, spread 0), then one pass of `denoise::pass` each, taps 1, 2, 4 and 8 texels apart, through a per-page map from texel to row and a page table (its first texel, size and texel spacing) |
 | `output` | `ambient`, the vectors (the filtered gradient over the filtered `ambient`), the buried share, the samples and the variance, read back once |
 
 The layers come back with `BakedPage::denoised` set, and `bsp` adds the
@@ -161,6 +161,7 @@ CPU holds; the CPU's sums (72 bytes a covered texel) are not made.
 | two charts side by side keep their own light, and each side's noise falls | `denoise::tests::the_filter_keeps_a_chart_edge` |
 | a step in the light the variance says is real stays | `denoise::tests::a_real_step_within_a_chart_stays` |
 | a crease within a chart stops the filter | `denoise::tests::a_crease_within_a_chart_stops_it` |
+| a rare bright path spreads over its neighbours instead of leaving a blotch: the stop takes the larger of the two variances, pooled over 3 by 3 | `denoise::tests::a_rare_bright_path_spreads_instead_of_blotching`, `denoise::tests::the_prefilter_pools_the_variance_within_a_chart` |
 | a buried texel neither gives nor takes | `denoise::tests::a_buried_texel_is_left_alone` |
 | the device's sums and filter give the CPU's sums of the same samples filtered on the CPU, within 1% (`ambient`) and 2% (vectors) | `gpu_paths::tests::the_gpu_paths_match_the_cpu_on_rooms` |
 

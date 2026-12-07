@@ -70,6 +70,43 @@ fn invalid_launch_does_not_queue_a_transition() {
 }
 
 #[test]
+fn a_dashboard_request_is_answered_in_place_when_a_hook_is_set() {
+    let (mut xapi, mut memory, _) = setup();
+    let mut thread = ThreadState::default();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = seen.clone();
+    xapi.on_dashboard(move |request| log.lock().unwrap().push(request.clone()));
+    memory.put(0x2000, &[6; LAUNCH_DATA_SIZE]);
+    let (value, outcome) = call(
+        &mut xapi,
+        &mut memory,
+        &mut thread,
+        Function::XLaunchNewImage,
+        &[0, 0x2000],
+    )
+    .unwrap();
+    assert!(matches!(outcome, Outcome::Return { .. }), "the guest carries on");
+    assert_eq!(value, xapi::DASHBOARD_REFUSED);
+    assert!(xapi.take_launch_request().is_none(), "the hook consumed it");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    assert_eq!(seen.lock().unwrap()[0].path, None);
+    // A second request is not refused as "busy".
+    let (_, outcome) = call(&mut xapi, &mut memory, &mut thread, Function::XLaunchNewImage, &[0, 0]).unwrap();
+    assert!(matches!(outcome, Outcome::Return { .. }));
+}
+
+#[test]
+fn a_named_image_still_stops_with_a_dashboard_hook_set() {
+    let (mut xapi, mut memory, _) = setup();
+    let mut thread = ThreadState::default();
+    xapi.on_dashboard(|_| panic!("not a dashboard request"));
+    memory.put(0x400, b"D:\\default.xbe\0");
+    let (_, outcome) = call(&mut xapi, &mut memory, &mut thread, Function::XLaunchNewImage, &[0x400, 0]).unwrap();
+    assert_eq!(outcome, Outcome::Launch);
+    assert!(xapi.take_launch_request().is_some());
+}
+
+#[test]
 fn utility_operations_are_explicit_and_use_the_storage_interface() {
     let (mut xapi, mut memory, _) = setup();
     let mut thread = ThreadState::default();

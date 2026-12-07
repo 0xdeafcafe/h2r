@@ -33,6 +33,46 @@ fn the_bakes_phase_lines_read() {
     assert_eq!(parse_line("lightmaps: ascension BSP x: baking at draft"), Line::Other, "no number");
 }
 
+/// A paced bake's progress lines (`light_bake::pace::progress_line`).
+#[test]
+fn the_progress_lines_read() {
+    assert_eq!(parse_line("lightmaps: progress 42%, about 310 s left"), Line::Progress { percent: 42, left_s: Some(310) });
+    assert_eq!(parse_line("lightmaps: progress 1%"), Line::Progress { percent: 1, left_s: None });
+    assert_eq!(parse_line("lightmaps: progress 250%"), Line::Other, "not a percent a u8 holds");
+    assert_eq!(parse_line("lightmaps: progress x%"), Line::Other);
+    assert_eq!(
+        parse_line("lightmaps: ascension BSP 1: gpu share low: 9 pieces, device 0.1 s, rested 0.7 s, held for the game 0.0 s"),
+        Line::Other
+    );
+}
+
+/// Once the bake prints progress, the percent follows it, not the phase
+/// lines' steps, and never goes back; the time left is the BSP's.
+#[test]
+fn the_percent_follows_the_progress_lines() {
+    let mut j = Job::idle();
+    j.start(&plan(&[1])).unwrap();
+    j.line("lightmaps: ascension BSP 1: baking at standard");
+    assert_eq!(j.percent(), 5);
+    j.line("lightmaps: progress 10%, about 900 s left");
+    assert_eq!((j.percent(), j.left_s), (14, Some(900)));
+    j.line("lightmaps: progress 30%, about 700 s left");
+    assert_eq!(j.percent(), 32);
+    // The transport's line would have said 50%: the progress stands.
+    j.line("ascension BSP 1: transport 1.0 s, fit 1.0 s, cached in d");
+    assert_eq!((j.percent(), j.phase.as_str()), (32, "transport traced; baking the pages"));
+    j.line("lightmaps: progress 20%");
+    assert_eq!(j.percent(), 32, "never back");
+    assert!(j.log_tail.iter().all(|l| !l.contains("progress")), "progress stays out of the tail");
+    assert_eq!(j.json()["bsp_seconds_left"], Value::Null);
+    j.line("lightmaps: progress 100%, about 0 s left");
+    assert!((97..=98).contains(&j.percent()), "{}", j.percent());
+    j.line("lightmaps: ascension BSP 1 standard: baked in 6.3 s, 5 bytes");
+    assert!((97..=98).contains(&j.percent()), "{}", j.percent());
+    j.exited(Exit::Ok);
+    assert_eq!((j.left_s, j.progressed), (None, false));
+}
+
 /// Idle -> Running -> Reloading -> Done, with the progress, the tail and
 /// the hold along the way.
 #[test]
@@ -162,7 +202,7 @@ fn the_tail_keeps_the_last_lines_cut_short() {
 #[test]
 fn the_bake_runs_niced_with_this_starts_paths() {
     let env = BakeEnv { exe: "/b/h2".into(), disc: "/d.iso".into(), data: "/data".into(), out: "/img".into(), tier: Some("clang".into()) };
-    let c = command(&env, "ascension", 1, true);
+    let c = command(&env, "ascension", 1, true, Some(std::path::Path::new("/t/p.pressure")));
     assert_eq!(c.get_program(), NICE_BIN);
     let args: Vec<_> = c.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
     assert_eq!(&args[..4], ["-n", NICE, "/b/h2", "lighting"]);
@@ -170,6 +210,10 @@ fn the_bake_runs_niced_with_this_starts_paths() {
     assert!(args.windows(2).any(|w| w == ["--out", "/img"]));
     let tier: Vec<_> = c.get_envs().filter(|(k, _)| *k == "H2_TIER").map(|(_, v)| v).collect();
     assert_eq!(tier, [Some(std::ffi::OsStr::new("clang"))], "the bake boots the module the game runs");
-    let c = command(&env, "ascension", 1, false);
+    // Paced on the GPU, holding to the game's frame times.
+    assert!(args.windows(2).any(|w| w == ["--gpu-share", "low"]));
+    let pressure: Vec<_> = c.get_envs().filter(|(k, _)| *k == PRESSURE_ENV).map(|(_, v)| v).collect();
+    assert_eq!(pressure, [Some(std::ffi::OsStr::new("/t/p.pressure"))]);
+    let c = command(&env, "ascension", 1, false, None);
     assert_eq!(c.get_program(), "/b/h2");
 }

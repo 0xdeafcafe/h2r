@@ -3823,6 +3823,9 @@ pub fn lit_model(
     }
     for (m, level) in work {
         let lit = &materials[&m];
+        // A shader a material look names compiles with its gains
+        // (docs/engine/native-render/material-look.md).
+        let _shine = crate::material_look::shine_scope(crate::material_look::shine_of(lit.material.shader));
         let pass = match object_layer3_at(&lit.material, level) {
             Ok(p) => p,
             Err(e) if level == 0 => {

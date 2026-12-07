@@ -19,7 +19,7 @@ pub mod vfs_storage;
 pub use cache::CacheSelection;
 pub use config::{CacheDrive, CacheGlobals, CachePartition, Config, DeviceTypes, VoiceTypes};
 pub use controllers::{Events, PendingSignal, SignalBatch, SignalReport};
-pub use launch::{LAUNCH_DATA_SIZE, LaunchRequest};
+pub use launch::{DASHBOARD_REFUSED, LAUNCH_DATA_SIZE, LaunchRequest};
 pub use memory::{GuestMemory, MemoryFault};
 pub use register::{
     CacheRow, Conflict, GuestLayout, RegisterError, Registration, register, service_input,
@@ -77,6 +77,7 @@ pub struct Xapi<StorageBackend> {
     microphone_changes: DeviceChanges,
     headphone_changes: DeviceChanges,
     launch_request: Option<LaunchRequest>,
+    dashboard: Option<Box<dyn FnMut(&LaunchRequest) + Send>>,
     pending_search: Option<PendingSearch>,
     searches: std::collections::BTreeMap<u32, PendingSearch>,
     /// Sees every XInputGetState result before the guest does ([`tap`]).
@@ -107,6 +108,7 @@ impl<StorageBackend: Storage> Xapi<StorageBackend> {
             microphone_changes: DeviceChanges::default(),
             headphone_changes: DeviceChanges::default(),
             launch_request: None,
+            dashboard: None,
             pending_search: None,
             searches: Default::default(),
             input_tap: None,

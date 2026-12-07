@@ -112,19 +112,19 @@ choices"; the rest is the design, in the present tense.
 
 `h2 lighting bake <map> --bsp N --out DIR` reads the owner's disc and
 writes one transport cache per BSP (`transport.h2gi`, keyed by map, map
-checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 15),
+checksum, BSP, structure checksum and bake version, `light_bake::cache::VERSION`, 16),
 with `fit.json` and `report.md`, to a directory outside Git; slice G3
 installs it into the cache directory.
 
 A change to the fit alone needs no trace: `--from DIR` reads an earlier
 run's `transport.h2gi` (refused when its key or receiver count differ, or
-its version is older than `cache::TRACE_SINCE`, 15) and runs the solve and fit,
+its version is older than `cache::TRACE_SINCE`, 16) and runs the solve and fit,
 about a minute against four. A cache version that changes the fit's
 layout and not the trace keeps the older trace readable: `cache::read`
 gives its transport and no baseline, and `h2 lighting lightmaps` and the
 game's bake fit it again rather than trace it. A change to which sky a
 cluster sends its escaping rays to changes the trace, and moves
-`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace; 13 changes the trace again, water no longer a surface a ray meets; 14 the fit's tints on 13's trace; 15 changes the trace again, rays from the smooth surface, so `TRACE_SINCE` is 15).
+`TRACE_SINCE` with `VERSION` (9: the lighting selector; 10 adds the fitted gain to the baseline, 11 the fill kept apart, `Baseline::fill`, and 12 the placed lights' fitted scales, `Baseline::lights`, all keeping 9's trace; 13 changes the trace again, water no longer a surface a ray meets; 14 the fit's tints on 13's trace; 15 changes the trace again, rays from the smooth surface; 16 changes it again, rays from the facet, so `TRACE_SINCE` is 16).
 `--gains A,B,..` sets the fit's gain grid (`fit::Config::gains`).
 
 It traces the level's render geometry (clusters and placements, each
@@ -357,7 +357,7 @@ The fit is in stored units, 0 to 255; the bundle takes its scales over
   normal (the tangent-frame stream the renderer draws with, decoded by
   `tags::geometry`) interpolated at the texel and normalised; it sets the
   cosine lobe and the sun's and lights' facing. A surfel's normal and its cell's facing are the smoothed normal of its facets (`transport::smooth_normals`), as is a hit's.
-  Rays leave the smooth surface over the facet (`transport::phong_point`; Hanika, RTG II ch. 4), lifted by `crate::offset`: a receiver finds its facet with one short ray down its winding normal (`receiver_anchors`, on the device), and a texel receiver's 256 rays leave its 16 footprint points in turn (`footprints_of`).
+  Rays leave a point on the facet, lifted by `crate::offset` (`origins` in `transport.rs`): a direction below the facet is dropped, so the smooth surface would only lift rays over shade a low stone or a ledge casts on a large bent triangle (lighting-tiers.md, "Smooth normals"). A surfel sits on its facet too. a receiver finds its facet with one short ray down its winding normal (`receiver_anchors`, on the device), and a texel receiver's 256 rays leave its 16 footprint points in turn (`footprints_of`).
   A direction below the facet under its origin is dropped and the next of up to 1,024 candidates drawn (`Tracer::shoot`): never mirrored, so a facet's rays have no bias that steps at its edges.
   A surfel over half of whose rays meet back faces takes its cell neighbours' mean links (`mend_buried`). Instances'
   normals are rotated by their placement. A triangle whose part has no
