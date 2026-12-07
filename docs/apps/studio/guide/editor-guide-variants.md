@@ -79,12 +79,13 @@ text for the next open.
 - The text is in the code font with line numbers beside it; a line with
   a problem has a dot in its severity's colour, and the cursor's line
   has a faint band.
-- Under the text, a segmented control switches the pane: **Problems**,
+- Under the text, a segmented control switches the pane: **Issues** (the
+  script's own problems; the drawer's **Problems** is the workspace's),
   **Check** and, when the script names settings or Quick Options,
   **Settings**. The status row under it shows the cursor's line and
   column, the problem count, the call's parameters while typing (else
   the last reload), and the file, marked **Unsaved** while it differs.
-- **Problems** lists every error and warning, errors first, one row
+- **Issues** lists every error and warning, errors first, one row
   each: where, what, and each fix the language offers as a button. Each
   is underlined in the text, and clicking one puts the cursor on it.
   **Cmd+.** lists the fixes at the cursor.

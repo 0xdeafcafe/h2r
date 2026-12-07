@@ -1158,7 +1158,7 @@ fn pane(ui: &Ui, app: &mut App, fonts: &Fonts, height: f32) {
     let r = &mut app.rules;
     let count = r.analysis.diagnostics.len();
     let section = r.analysis.check.as_ref().and_then(rules_edit::script_section);
-    let mut panes = vec![(Pane::Problems, if count == 0 { "Problems".to_string() } else { format!("Problems ({count})") }), (Pane::Check, "Check".to_string())];
+    let mut panes = vec![(Pane::Problems, if count == 0 { "Issues".to_string() } else { format!("Issues ({count})") }), (Pane::Check, "Check".to_string())];
     if section.is_some() {
         panes.push((Pane::Settings, "Settings".to_string()));
     }
