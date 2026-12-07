@@ -25,7 +25,7 @@ use native_render::load;
 use native_render::look::{HostStage, Stage};
 use native_render::model::{Model, NodeMatrix};
 use native_render::model_gpu::GpuModels;
-use native_render::program::{CAMERA_FOG_GIVEN, ViewFog, ViewInputs};
+use native_render::program::{GAME_VIEW_GIVEN, ViewFog, ViewInputs};
 use native_render::stage_images::{StageDecoder, StageImages};
 use native_render::world::{LightmapKey, Owner, World, keep_draws};
 use std::collections::{BTreeMap, HashMap};
@@ -174,6 +174,22 @@ pub fn render_camera(camera: &Camera, [width, height]: [u32; 2]) -> RenderCamera
         near,
         far,
     }
+}
+
+/// The view constants the editor's world passes take for `camera` on a
+/// `size` target: every register a game view's setup uploads
+/// (`program::GAME_VIEW_GIVEN`): the camera's projection rows
+/// (`ViewInputs::from_camera`), `0x00012fa0`'s block `c[4..11]` for it
+/// (`ViewInputs::with_game_view_block`) and the fog ramps `c[12..17]`
+/// `0x00025a10` makes from `fog` (`ViewInputs::with_view_fog`).
+pub fn editor_view_inputs(
+    camera: &RenderCamera,
+    size: (u32, u32),
+    fog: &ViewFog,
+) -> ViewInputs {
+    ViewInputs::from_camera(camera, size)
+        .with_game_view_block(camera)
+        .with_view_fog(fog, camera)
 }
 
 /// A map's raw resources for the loader.
@@ -538,10 +554,10 @@ pub fn editor_plan(layer: u8, mut plan: StaticLayer) -> StaticLayer {
 /// One BSP's world layers 1, 5, 7, 8, 15 and 20 for the viewport (slice
 /// P15), on the CPU. Loaded as the game loads them
 /// (`layers_load::load_with`) from the world's draws before the base-map
-/// filter, with the view constants the editor's camera gives
-/// (`program::CAMERA_FOG_GIVEN`: the camera's and the fog ramps
-/// `c[12..17]` from the sky's fog block, [`NativeWorld::set_view_fog`]; a
-/// pass reading another is refused, named with the register) and no
+/// filter, with every view constant a game view gives
+/// (`program::GAME_VIEW_GIVEN`: the camera's, the view setup's block
+/// `c[4..11]` for it and the fog ramps `c[12..17]` from the sky's fog
+/// block, [`NativeWorld::render`], [`NativeWorld::set_view_fog`]) and no
 /// stage palettes (a palettized stage bitmap is
 /// refused, named). Each layer is planned with no game
 /// (`layers_load::plan_without_game` at the requested render time), and layer 1 is refused
@@ -595,7 +611,7 @@ impl NativeLayers {
         };
         let mut images = StageImages::new();
         let mut decoder = StageDecoder::new(Default::default());
-        let view = layers_load::load_with(
+        let mut view = layers_load::load_with(
             map,
             files,
             shaders,
@@ -603,8 +619,10 @@ impl NativeLayers {
             pages,
             &mut images,
             &mut decoder,
-            Some(&CAMERA_FOG_GIVEN),
+            Some(&GAME_VIEW_GIVEN),
         );
+        // Layer 3's cubes and volumes (engine texture 1's normalization
+        // map) beside the layers' own.
         let layer3 = layers_load::load_layer3(
             map,
             files,
@@ -612,9 +630,10 @@ impl NativeLayers {
             &world,
             pages,
             &mut images,
+            &mut view.layered,
             &mut decoder,
             unlit_bsp,
-            Some(&CAMERA_FOG_GIVEN),
+            Some(&GAME_VIEW_GIVEN),
         );
         let mut plans: BTreeMap<u8, StaticLayer> = PLANNED_LAYERS
             .into_iter()
@@ -924,7 +943,11 @@ fn base_upload(
     }
     let stage_images = load.layers().map(|l| &l.images);
     let white = Image::solid([255; 4]);
-    let set = native_render::fog_gpu::FogSet::new(
+    let no_layered = HashMap::new();
+    // A layer-3 pass's cube or volume stage (engine texture 1's
+    // normalization map, `layers_load::load_layer3`).
+    let layered = load.layers().map_or(&no_layered, |l| &l.view.layered);
+    let set = native_render::fog_gpu::FogSet::with_layered(
         device,
         queue,
         &load.world,
@@ -945,6 +968,7 @@ fn base_upload(
                     .unwrap_or_else(|| white.clone()),
             )
         },
+        layered,
     );
     Ok((set, keys, parts))
 }
@@ -1282,9 +1306,11 @@ impl NativeWorld {
     /// far plane), then draw the world seen by `camera` into the whole
     /// `size` target: layer 1, the base look, then layers 5, 8, 20, 7 and
     /// the transparents, back to front ([`LAYERS_BEFORE`],
-    /// [`LAYERS_AFTER`]) where they were uploaded, with the camera's view
-    /// constants (`ViewInputs::from_camera`) and each layer's sampled
-    /// constants. A part a set cannot draw is skipped and the rest drawn;
+    /// [`LAYERS_AFTER`]) where they were uploaded, with the view
+    /// constants a game view gives for the camera
+    /// (`ViewInputs::from_camera`, `ViewInputs::with_game_view_block`,
+    /// `ViewInputs::with_view_fog`; `program::GAME_VIEW_GIVEN`) and each
+    /// layer's sampled constants. A part a set cannot draw is skipped and the rest drawn;
     /// the first render names the skipped ones
     /// ([`NativeLoad::parts_refused`]). The
     /// world's cull runs on the GPU ([`NativeWorld::cull_stats`]).
@@ -1319,8 +1345,7 @@ impl NativeWorld {
                 encoder: &mut encoder,
                 arena: &arena,
             };
-            let inputs = ViewInputs::from_camera(&view, (size[0], size[1]))
-                .with_view_fog(&self.view_fog, &view);
+            let inputs = editor_view_inputs(&view, (size[0], size[1]), &self.view_fog);
             for l in self.base.iter().chain(&self.layers) {
                 self.gpu
                     .prepare_layer(l.layer, &mut uploads, &inputs, &l.fogs, &l.constants);
