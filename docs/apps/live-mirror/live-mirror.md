@@ -32,7 +32,7 @@ tag editor, and Halo 1 tags are in [click-to-edit.md](../studio/click-to-edit.md
 | Pause, step, resume, go to player, teleport | Built: each step sends its frame | `play.rs`; `session.claim`, `pause`, `step`, `sim.state.set`; `mirror.control` |
 | The game's cameras in the editor | Built: the `camera` layer from the last sealed `FrameScene`, a frustum per game view, Follow, Through its eyes and Game camera | `scene_glue::install_cameras`, `play/presence/camera.rs`, `viewport/mirror.rs`, `geometry::Exact` |
 | A paired editor with no window | Built: `h2-editor --serve` runs the game link between requests | `Api::serve_once` (`crates/apps/studio/src/api/mod.rs`) |
-| Placement field edits sent live | Built: a diff against `sync::Baseline` every 200 ms, one conditional `edit.batch` with the tag document’s fields and raw placement paths on the game’s `scnr`; shows when the object is next made | `play/sync.rs` |
+| Placement field edits sent live | Built: a diff against `sync::Baseline` on the frame a document changes (one batch in flight at a time), one conditional `edit.batch` with the tag document’s fields and raw placement paths on the game’s `scnr`; shows when the object is next made | `play/sync.rs` |
 | Geometry and painted pixels sent live | Built: a diff of the Modeling tool's patches and the Textures tool's encoded tiles against `raw_sync::RawBaseline`, sent as `edit.batch` `raw` entries with the bounds as `writes`; a grown section as `edit.raw.append`, then the batch with `evict`; shows on the next frame ([realtime-edits.md](../studio/realtime-edits.md)) | `play/raw_sync.rs` |
 | Move, delete and remake live objects | In Edit the streamed placement object follows a move or delete. Respawn reads the loaded scenario entry and returns an unlinked preview. | `crates/apps/studio/src/play/objects.rs`, [Object edits](../../extensions/agent/agent-api-sim.md#object-edits) |
 | Add and remove placements live | In Edit an added, removed, undone or redone entry is one `world.placement.edit` on its block; the receipt advances the loaded layout | `crates/apps/studio/src/play/objects/drive/placements.rs`, `play/sync.rs` (`Baseline::transaction`), [Placement edits](../../extensions/agent/agent-api-sim.md#placement-edits) |
@@ -291,11 +291,11 @@ heads its group in the Pending tab.
 
 | Effect (chip) | Sentence | Edits | Reaches the game by |
 |---|---|---|---|
-| `now` (**Now**) | Applies now. | values the draw path reads every draw: shader colours, vectors and bitmaps, effect and light colours where the draw reads the tag; moved and grown render geometry (clusters, instanced definitions, `mode` sections) and painted pixels of the same size and format | `edit.batch`; shows on the next frame. A grown section's row says the level rebuilds for a moment |
+| `now` (**Now**) | Applies now. | values the draw path reads every draw: shader colours, vectors and bitmaps, effect and light colours where the draw reads the tag; moved and grown render geometry (clusters, instanced definitions, `mode` sections) and painted pixels of the same size and format; any field of the loaded structure BSP or its lightmap | `edit.batch`; shows on the next frame. A grown section's row, and a loaded BSP field's, says the level rebuilds for a moment |
 | `next_use` (**Next use**) | Applies the next time the game uses it. | values read when used: damage, rates of fire, machine speeds and delays, a projectile's drag | `edit.batch`; shows on the next shot, hit or cycle |
-| `next_spawn` (**Next spawn**) | Applies when the object next spawns. | values copied into an object when it is made: a projectile's initial speed, an object's vitality, placement fields | `edit.batch`, then optionally a respawn. **Respawn now** remakes supported, unattached occupants of unnamed palette entries with default creation fields. Other placements take the edit on their next creation or a reload. A `next_spawn` row on an object tag, or on an `hlmt` or `phmo` that object tags reach, also sends `world.object.respawn {definition}` for each such object tag |
+| `next_spawn` (**Next spawn**) | Applies when the object next spawns. | values copied into an object when it is made: a projectile's initial speed, an object's vitality, placement fields, `coll` and `phmo` fields with no recorded timing | `edit.batch`, then optionally a respawn. **Respawn now** remakes supported, unattached occupants of unnamed palette entries with default creation fields. Other placements take the edit on their next creation or a reload. A `next_spawn` row on an object tag, or on an `hlmt` or `phmo` that object tags reach, also sends `world.object.respawn {definition}` for each such object tag |
 | `not_known` (**Not known**) | Not known; reload to be sure. | any field with no recorded `applies` | `edit.batch`; written at once, when the game reads it is not known |
-| `reload` (**After reload**) | Applies after reload. | placement slots added, duplicated or removed in a game without `world.placement.edit` or that refuses the transaction, sound scenery slots, changes to tag block counts, new tags, new strings, grown blocks, structure BSP and lightmap fields edited in the Tags tool, a geometry edit the save refuses or whose tag the game has not loaded, a grown section a play copy already holds, a bitmap resized or reformatted | saving the play copy and loading the map again |
+| `reload` (**After reload**) | Applies after reload. | placement slots added, duplicated or removed in a game without `world.placement.edit` or that refuses the transaction, sound scenery slots, changes to tag block counts, new tags, new strings, grown blocks, structure BSP and lightmap fields while the game's loaded BSP is not known or after the game refused their region, a geometry edit the save refuses or whose tag the game has not loaded, a grown section a play copy already holds, a bitmap resized or reformatted | saving the play copy and loading the map again |
 
 Moving or turning a thing that exists reaches the game by
 `world.object.set` on the next tick. Adding and removing placements
@@ -334,9 +334,10 @@ evidence, as names have theirs, and the table in
 its first content. A field with none is `not_known`.
 
 **Placements.** In Edit, dragging a placement writes its scenario fields
-and moves its linked object with `world.object.set`. The editor sends at
-most one move per object per push interval during a drag. The released
-frame follows its scenario field acknowledgement.
+and moves its linked object with `world.object.set`. The editor sends
+at most one move per object a frame during a drag (`play::MOVE_EVERY`,
+16 ms), one object call in flight at a time, so the object follows the
+drag. The released frame follows its scenario field acknowledgement.
 
 Adding or removing a placement, and undoing or redoing either, changes the
 block's layout revision. When the game offers `world.placement.edit`

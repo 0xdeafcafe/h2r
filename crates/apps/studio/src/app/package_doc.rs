@@ -805,6 +805,38 @@ pub fn item_remove(data: &Path, id: &str, index: usize) -> Res {
     Ok(v)
 }
 
+/// Each `(kind, source, tag)` of `items` an item of local package `id`,
+/// added last unless an item of that kind already has that source; their
+/// files must be in the package already. The music editor's sidecars and
+/// the sound editor's extra permutations (docs/apps/studio/rich-editors.md,
+/// "Replace a permutation"). Whether the manifest changed.
+pub fn ensure_items(data: &Path, id: &str, items: &[(Kind, String, Option<String>)]) -> Res<bool> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let mut manifest = loaded.package.manifest.clone();
+    let mut added = false;
+    for (kind, source, tag) in items {
+        if manifest.items.iter().any(|i| i.kind == *kind && i.source.as_deref() == Some(source.as_str())) {
+            continue;
+        }
+        manifest.items.push(Item {
+            kind: *kind,
+            source: Some(source.clone()),
+            inputs: Vec::new(),
+            tag: tag.clone(),
+            maps: Maps::default(),
+            replaces: None,
+            was: None,
+            like: None,
+        });
+        added = true;
+    }
+    if added {
+        commit(data, &dir, &manifest)?;
+    }
+    Ok(added)
+}
+
 /// The edits file the window and `tag.set` write for `map`: a path in the
 /// package, which is also the `edits` item's source.
 pub fn edits_file(map: &str) -> String {

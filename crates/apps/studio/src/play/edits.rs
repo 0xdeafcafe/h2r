@@ -164,6 +164,12 @@ impl Play {
         }
     }
 
+    /// Whether a field batch, a raw plan or a collision step waits for the
+    /// game's answer: the next diff goes when it comes.
+    pub(super) fn edit_in_flight(&self) -> bool {
+        self.edits.sent.is_some() || self.edits.raw.busy() || self.edits.collision.busy()
+    }
+
     pub(super) fn retry_refused_fields(&mut self) {
         self.edits.refused = issues::Refusals::default();
         self.edits.refused_moves = Default::default();
@@ -658,9 +664,12 @@ impl Play {
         }
         self.edits.next += 1;
         let id = self.edits.next;
+        // The loaded BSP's region is guest memory: its runs are writes.
+        writes.extend(regions.iter().flat_map(tag_sync::RegionWrite::writes));
         let mut params = json!({"epoch":self.edits.epoch,"confirm_peers":self.edits.confirmed,"writes":writes});
-        if !regions.is_empty() {
-            params["raw"] = regions.iter().flat_map(tag_sync::RegionWrite::wire).collect();
+        let raw: Vec<Value> = regions.iter().flat_map(tag_sync::RegionWrite::wire).collect();
+        if !raw.is_empty() {
+            params["raw"] = json!(raw);
         }
         self.call(hot::EDIT_BATCH, params, Purpose::Edit(id));
         self.edits.sent = Some(Batch {
@@ -683,7 +692,10 @@ impl Play {
             self.edits.restore_after_batch = false;
             return;
         }
-        let runs: usize = batch.regions.iter().map(|r| r.runs.len()).sum();
+        let runs = |loaded: bool| -> usize {
+            batch.regions.iter().filter(|r| r.loaded == loaded).map(|r| r.runs.len()).sum()
+        };
+        let (written, runs) = (runs(true), runs(false));
         let refuse_regions = |bsp: &mut tag_sync::BspLive, why: &str| {
             for r in &batch.regions {
                 bsp.refused.insert(r.space.file_offset, why.to_owned());
@@ -692,7 +704,7 @@ impl Play {
         match result {
             Ok(v)
                 if v["applied"].as_u64()
-                    == Some((batch.tags.len() + batch.placements.len()) as u64)
+                    == Some((batch.tags.len() + batch.placements.len() + written) as u64)
                     && v["moves"].as_array().map_or(0, Vec::len) == batch.moves.len()
                     && v["raw"].as_array().map_or(0, Vec::len) == runs =>
             {
@@ -723,6 +735,26 @@ impl Play {
                     .data
                     .and_then(|d| d["fields"].as_array().cloned())
                     .unwrap_or_default();
+                // A loaded BSP's run the game holds other bytes for: the
+                // region waits under Reload with the reason, as a refused
+                // region does.
+                self.edits.conflicts.retain(|c| {
+                    let Some(at) = c["at"].as_u64() else { return true };
+                    let Some(r) = batch.regions.iter().find(|r| {
+                        r.loaded
+                            && r.runs.iter().any(|(o, b, _)| {
+                                let start = u64::from(r.space.virtual_base + o);
+                                (start..start + b.len() as u64).contains(&at)
+                            })
+                    }) else {
+                        return true;
+                    };
+                    self.edits.bsp.refused.insert(
+                        r.space.file_offset,
+                        "the game holds other bytes in the loaded BSP".into(),
+                    );
+                    false
+                });
                 for c in &mut self.edits.conflicts {
                     c["conflict"] = json!(true);
                     c["why"] = json!(message);

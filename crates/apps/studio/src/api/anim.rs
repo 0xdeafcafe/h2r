@@ -21,6 +21,8 @@ mod edit;
 mod save;
 #[path = "anim/transfer.rs"]
 mod transfer;
+#[path = "anim/player.rs"]
+mod player;
 
 const LIST: MethodDef = def(
     m::ANIM_LIST,
@@ -334,6 +336,11 @@ impl Provider for Anim {
             transfer::RETARGET,
             transfer::IMPORT,
             FACE,
+            player::SETUP_READ,
+            player::SETUP_SET,
+            player::PLAY,
+            player::SAMPLE,
+            player::PORT,
         ]
     }
 
@@ -351,6 +358,11 @@ impl Provider for Anim {
             m::ANIM_RETARGET => transfer::retarget(app, &p),
             m::ANIM_IMPORT => transfer::import(app, &p),
             m::SOUND_FACE => self.face(app, &p),
+            m::MODEL_SETUP_READ => player::setup_read(app, &p),
+            m::MODEL_SETUP_SET => player::setup_set(app, params),
+            m::ANIM_PLAY => player::play(app, params),
+            m::ANIM_SAMPLE => self.sample(app, params),
+            m::ANIM_PORT => self.port(app, params),
             _ => return None,
         })
     }
@@ -568,3 +580,6 @@ pub(super) mod transfer_tests;
 #[cfg(test)]
 #[path = "anim/face_tests.rs"]
 mod face_tests;
+#[cfg(test)]
+#[path = "anim/player_tests.rs"]
+mod player_tests;

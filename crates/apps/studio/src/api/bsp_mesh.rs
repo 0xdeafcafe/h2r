@@ -38,7 +38,7 @@ const STATE: &str = r#"{"target":"string|null","area":"string","local":"boolean"
 const METHODS: &[MethodDef] = &[
     def(
         m::BSP_MESH_STATE,
-        "The BSP tab's open area: its select mode and selection, counts, where its level collision stands (`file`, `in_step` with the surfaces taken out and put in, `pending` mid-drag, `stale`), whether Keep collision in step is on, the faces whose lightmap no longer fits (`needs_rebake`: bake them in the Light lens), the write class and why a save would be refused. `target` is null with no area open",
+        "The BSP tab's open area: its select mode and selection, counts, where its level collision stands (`file`, `in_step` with the surfaces taken out and put in, `pending` mid-drag, `stale`), whether Keep collision in step is on, the faces whose lightmap no longer fits (`needs_rebake`: bake them in the Environment tool), the write class and why a save would be refused. `target` is null with no area open",
         "{}",
         STATE,
         "{}",

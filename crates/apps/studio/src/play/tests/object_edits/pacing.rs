@@ -158,11 +158,11 @@ fn a_drag_throttles_each_selected_object_and_flushes_both_on_release() {
         assert_eq!(sent["pos"], json!([d+1., d+2., d+3.]));
     }
 
-    let mid = first + PUSH_EVERY / 2;
+    let mid = first + MOVE_EVERY / 2;
     fresh_capture(&app, mid);
     app.session.gesture_set([4., 5., 6.], [0.; 3]).unwrap();
-    // Explicit Send pushes the second field batch early. The live bodies still
-    // have a per-object rate limit while the mouse is held.
+    // The fan-out sends the second field batch on this frame. The live bodies
+    // still have a per-object rate limit (about a frame) while the mouse is held.
     play.request(Request::Apply(Apply::Send));
     frames_at(&mut play, &mut app, mid, "two acknowledged field batches", |p, _| {
         game.calls("edit.batch").len() == 2 && p.edits.sent.is_none()

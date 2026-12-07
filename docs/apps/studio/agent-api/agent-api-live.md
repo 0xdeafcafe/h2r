@@ -31,9 +31,9 @@ applies"); the effect and the group give the rung.
 | Rung | Means | Edits |
 |---|---|---|
 | 0 | in place: the game reads the field where it lies | `now` and `next_use` fields of groups with no host copy (`ligh`, `effe`, `jpt!`) |
-| 1 | the write's `TagWrite` notice decodes a host copy again ([realtime-edits.md](../realtime-edits.md), "Tag-write notices") | `now` and `next_use` fields of `shad stem spas vrtx mode bitm jmad nhdt matg bipd eqip proj vehi weap` |
-| 2 | respawn: the tag's objects are made again (`world.object.respawn {definition}`) | `next_spawn` fields. Only object tags respawn; an `hlmt` or `phmo` field shows on the next creation |
-| 5 | map reload, from a build holding the edit | `not_known` fields, and `reload` ones: `sbsp ltmp coll phmo` |
+| 1 | the write's `TagWrite` notice decodes a host copy again ([realtime-edits.md](../realtime-edits.md), "Tag-write notices") | `now` and `next_use` fields of `shad stem spas vrtx mode bitm jmad nhdt matg bipd eqip proj vehi weap`; every field of `sbsp` and `ltmp`, which the loaded BSP's native world rebuilds from (`now`) |
+| 2 | respawn: the tag's objects are made again (`world.object.respawn {definition}`) | `next_spawn` fields, and `coll` and `phmo` fields with no recorded timing. Only object tags respawn; an `hlmt`, `coll` or `phmo` field shows on the next creation |
+| 5 | map reload, from a build holding the edit | `not_known` fields |
 
 Refused whatever the refresh, as a row: a raw-resource field (`raw`,
 `rawsize`, a BSP descriptor; Studio's geometry and texture tools send

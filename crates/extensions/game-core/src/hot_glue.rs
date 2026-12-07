@@ -277,7 +277,7 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
     );
     // Bright Dynamic, Lighting Dynamic's live light
     // (docs/engine/native-render/lighting/dynamic-live-gi.md, "Dials"):
-    // every one a dial of the Studio Light lens's Live bounce group.
+    // every one a dial of the Studio Environment tool's Live bounce group.
     let dials: [(&str, f32, &str, fn(f32)); 13] = [
         ("gi.live", 1.0, "Dynamic's light solved live (1), or Evolved's baked ambient with the sun's bounce moved (0), for an A/B", native_render::live_bounce::set_live),
         ("gi.sky", 1.5, "Dynamic: the sky light's strength", native_render::live_bounce::set_sky),
@@ -297,7 +297,7 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
         hub.declare_param_with(name, default, about, set);
     }
     // Dynamic's volumetrics, the froxel grid (dynamic-live-gi.md, "Haze
-    // and shafts"): the Studio Light lens's Volumetrics group.
+    // and shafts"): the Studio Environment tool's Volumetrics group.
     let volumes: [(&str, f32, &str, fn(f32)); 10] = [
         ("vol.on", 1.0, "Dynamic: the froxel grid's haze and shafts (1 on, 0 off)", native_render::volumes::set_on),
         ("vol.density", 1.0, "Dynamic: the haze's density, a scale of the base extinction", native_render::volumes::set_density),
@@ -342,7 +342,7 @@ fn declare_lightmap_params(hub: &hot_render::Hub) {
 /// `atmo.albedo`, `atmo.scale` and `fog.aerial`, one per field of the map's
 /// `sky-light` item (`native_render::atmosphere::FIELDS`), NaN (the
 /// default) for the item's value. A set value holds across map loads
-/// until reset; Studio's Light lens lists them and its Save writes them
+/// until reset; Studio's Environment tool lists them and its Save writes them
 /// into the map's item.
 #[cfg(feature = "gpu")]
 fn declare_atmosphere_params(hub: &hot_render::Hub) {

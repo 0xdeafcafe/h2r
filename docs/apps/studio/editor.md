@@ -111,7 +111,7 @@ no menu bar of its own: the menus are the system's
   **World** surface (Game or Draft). **Level tools** opens Cinematics,
   Playtest, Pending changes or Render passes. In **Playtest**, **Check level
   readiness** checks spawns, objectives and routes. The Scene contains
-  placements specific to the level. The Content library groups reusable
+  placements specific to the level. The Tags home groups reusable
   tags by kind and path, with **Open on map** and **Where used** on each tag.
   Point at a result for its details and available thumbnail. Click once to keep
   that preview in view. **Open** names the editor and map it will use.

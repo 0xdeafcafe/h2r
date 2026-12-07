@@ -16,10 +16,10 @@ use crate::app::bsp_edit::BspAction;
 use crate::app::level_tab::LevelTab;
 use crate::app::{Action, App};
 
-/// The level editor's BSP tab is the one shown: a click in the World edits
-/// the level's geometry.
+/// The Map home's Geometry tool is the one shown: a click in the World
+/// edits the level's geometry.
 pub(crate) fn bsp_tab(app: &App) -> bool {
-    app.level_tab() == Some(LevelTab::Bsp)
+    app.level_tab() == Some(LevelTab::Geometry)
 }
 
 /// The hovered area's outline: thin and light.

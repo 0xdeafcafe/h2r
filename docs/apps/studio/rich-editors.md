@@ -1,6 +1,6 @@
 # Rich editors: shaders, colours, curves, effects, scripts, sounds and recordings
 
-Status: Design, except the seam (X1), "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms of `obje`, `deca`, `lens` and `sky ` (C2), the Shader tab (S1), shader animation (S2), shader code, read (S4), WGSL overrides (S5) and the effects family's tabs (E1), which are built; each section names the format code it stands on and the gaps in it.
+Status: Design, except the seam (X1), the sound editor's fields, loop and replace, lipsync keys and the Music window, "Data that changes length", sound audition (A1), mouth curves, read (A2), mouth curves, write (A4), Scripts, read (H1), Recordings, read (K1), Recordings, play (K2), Recordings, write (K3), Scripts, write (H3), the curve editor, same length (F1), curve type changes (F2), Model poses (M1), the colour picker (C1) and the colour forms of `obje`, `deca`, `lens` and `sky ` (C2), the Shader tab (S1), shader animation (S2), shader code, read (S4), WGSL overrides (S5) and the effects family's tabs (E1), which are built; each section names the format code it stands on and the gaps in it.
 Code: `crates/apps/studio/src/fields.rs` (the panel the rich views join), `crates/apps/studio/src/app/fx.rs`, `crates/apps/studio/src/app/fx/preview.rs`, `crates/apps/studio/src/fields/fx.rs`, `crates/apps/studio/src/fields/fx/look.rs`, `crates/apps/studio/src/viewport/decals.rs` and `crates/apps/studio/src/api/fx.rs` (E1), `crates/apps/studio/src/fields/rich.rs` (the seam), `crates/formats/tags/src/defs/attrs.rs` (`FieldView`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc`, the only write path), `crates/tools/scenario-edit/src/scenario/data.rs` (the scenario's data that changes length), `crates/apps/studio/src/fields/colour.rs` and `crates/apps/studio/src/api/colours.rs` (C1), `crates/apps/studio/src/fields/curve.rs` and `crates/apps/studio/src/api/curves.rs` (F1), `crates/formats/tags/src/shader.rs`, `crates/formats/tags/src/effects/function.rs`, `crates/formats/hs/src/source.rs`, `crates/formats/hs/src/script_doc.rs`, `crates/formats/hs/src/recording.rs`, `crates/formats/hs/src/recording_edit.rs`, `crates/apps/studio/src/app/recordings.rs`, `crates/apps/studio/src/api/recordings.rs`, `crates/apps/studio/src/app/scripts.rs`, `crates/apps/studio/src/app/script_edit.rs`, `crates/formats/hs/src/table_writes.rs`, `crates/apps/studio/src/ui/scripts.rs`, `crates/apps/studio/src/api/scripts.rs`, `crates/games/h1-campaign/src/recordings.rs`, `crates/formats/tags/src/sound.rs`, `crates/apps/studio/src/app/audition.rs`, `crates/apps/studio/src/app/shader.rs`, `crates/apps/studio/src/fields/shader.rs`, `crates/apps/studio/src/api/shader.rs` and `crates/tools/scenario-edit/src/native_view/preview.rs` (`material`, S1) and `crates/tools/scenario-edit/src/native_view/code.rs` (`pass_code`, S4). `linked_code`, `check_override`, S4, S5) and `crates/apps/studio/src/app/shader_override.rs` (S5). S4) S1). and `crates/tools/scenario-edit/src/native_view/animate.rs` (`value_at`, S2). Tests: `app/fx/tests.rs`, `api/fx/tests.rs` and `fields::rich::tests` (E1), `defs/tests.rs`, `registry/tests.rs`, `fields::rich::tests` and `api/tests.rs` (X1), `effects::function::tests` and `api/curves/tests.rs` (F1), `app/tag_data_tests.rs` and scenario-edit's `data_tests.rs` (X2), `app/audition_tests.rs` and `api/sound/tests.rs` (A1), `app::scripts::tests`, `app/script_edit_tests.rs`, `hs/src/table_writes_tests.rs` and scenario-edit's `the_script_tables_writes_save_with_the_scenario` (H3), `hs::script_doc::tests` and `hs::source::each_tests` (H1), `hs::recording::tests`, `hs::recording_edit::tests` (`recording_edit_tests.rs`) and `app/recordings_tests.rs` (K1, K3), `fields/colour/tests.rs` and `api/colours/tests.rs` (C1), `scenario-edit`'s `the_recordings_blocks_writes_save_with_the_scenario` (K3), `app/shader_tests.rs`, `api/tests/shader_tests.rs` and `native_view::tests` (S1), `native_view::code::tests` and `shader_code_lists_both_programs_of_a_pass` (S4); `app/shader_override_tests.rs`, `api/tests/shader_tests.rs` (`shader_override_*`, `shader_push_*`) and `play/tests/shader_override.rs` (S5); (S1); `native_view::animate::tests` and `the_preview_clock_is_read_and_checked` (S2); each other slice names its own, `crates/apps/studio/src/app/anim.rs`, `crates/apps/studio/src/ui/anim.rs` (M1), `api/anim/tests.rs`, `anim_tests.rs`.
 Switch: none.
 
@@ -29,7 +29,7 @@ as `registry::Field::view`). A view is one of two shapes:
 | Shape | Attached by | Shown as | Examples |
 |---|---|---|---|
 | Field view | a `view=<word>` attribute on the field's definition line (below) | the row's own widget; a button on the row opens a dialog for the full editor | colour, function curve, mouth curve |
-| Tag view | the tag's group | a tab beside **Fields** in the tag's panel, and a window of its own from **Open alone** | Shader, Sound, Scripts, Recordings |
+| Tag view | the tag's group | a tab beside **Fields** in the tag's panel, and a window of its own from **Open alone** | Shader, Sound, Scripts, Recordings, Model ([model-tab.md](model-tab.md)) |
 
 `view=` joins the definition attributes of tag-editing.md's slice T4
 (`label`, `unit`, `axes`, `title`, `applies`). Its word list is closed and
@@ -48,7 +48,9 @@ A tag view is one line in `fields::rich::TAG_VIEWS` (`id`, `label`,
 view's tab as a row of buttons over the panel (`rich::tab_bar`, in
 `ui/tags.rs`); the chosen tab is `fields::Settings::tab`, not saved, and a
 tab the selected tag's group lacks shows **Fields**. A group with no view
-has no bar. The table is empty until a slice that adds a view.
+has no bar. The Model tab's row draws nothing: `ui/tags.rs` calls
+`fields::model_view::draw` with the app mutable, as the tab reads and
+caches the model while it draws.
 
 A view reads and writes through three things only:
 
@@ -694,7 +696,7 @@ exists.
 |---|---|---|
 | Redraw a curve at its length | the bytes, in place in the map's raw data, through `MapEditor::patch_raw` (modeling.md slice 3) | the sound's data is in a shared cache; the permutation is a split chain (no retail example of its segment timing) |
 | Give a curve to a permutation that has none, or change its length | not written | always, until raw data can be appended (`MapEditor::append_raw`, modeling.md slice 7) and the descriptor list grown; named |
-| The audio itself | not written | always: replacing samples is an encoder and a gestalt rebuild, outside this design |
+| The audio itself | a package patch the build writes over the sound in place ("Replace a permutation", below) | the sound has more than one pitch range; another permutation does not decode here |
 
 A curve's length follows the sound's length, so a redraw never needs
 another length.
@@ -723,6 +725,160 @@ keeps click-to-play.
 scaled so the loudest is the gain (0 to 4), then smoothed forward (0 to
 0.95); it needs the audio decoded, and keeps the stored length. The Halo 1 converter is the one existing writer of
 curves and stays the reference for the resource's layout.
+
+#### The sound editor's fields, loop and selection
+
+The Sound window shows the header's playback fields up front
+(`SoundInfo`, `sound.read`):
+
+| Field | Where | Evidence |
+|---|---|---|
+| flags, class | `snd!` `+0`, `+2`; the class named by `workspace::import::class_name` | **E** |
+| gain, gain spread | the `ugh!` playback row the header's `+6` names: `+0x10`, `+0x14`, dB | **E** `0x125260` |
+| pitch bounds | the same row: `+0x18`, `+0x1a`, cents | **E** `0x125260` |
+| distances | the same row: `+0`, `+4` | **E** `0x124fc0` |
+| a permutation's gain, skip fraction | the permutation's `+4` (signed byte, dB) and `+2` (signed short over 32767) | **D**: the layout the sound builder writes; no engine read of either is traced (**unconfirmed**) |
+
+A drag on the waveform selects a part of the permutation; a click plays
+from there. **Loop** repeats the selection, or the whole permutation,
+until **Stop** (`App::sound_play_region`; `sound.play` with `loop`).
+
+#### Replace a permutation
+
+**Replace…** (`App::sound_replace`, `app/sound_replace.rs`;
+`sound.replace`) puts a WAV or FLAC file in a permutation's place. The
+open map is not written: the change is a package patch, and the package
+build writes it.
+
+```text
+package
+  sources/sounds/<leaf>/<leaf>-0.wav         permutation 0: the raw patch's source
+  sources/sounds/<leaf>/<leaf>-0.sound.yaml  replace: true, trim, mouth, permutations (a data item)
+  sources/sounds/<leaf>/<leaf>-<i>.wav       permutation i (data items)
+  patches.yaml                               raw: snd!:<path>, source permutation 0
+```
+
+- The replaced permutation is the file as given, with a `trim` edit for
+  `start_ms` and `end_ms` in the sidecar. FLAC decodes with
+  `sound_edit::flac` (ours, RFC 9639: 16-bit or narrower, one or two
+  channels).
+- The other permutations are the map's audio, decoded as for play, with
+  their gain and skip fraction. A codec stream needs the source's
+  executable.
+- A voiced permutation keeps its mouth curve. A replaced voiced one gets
+  a new curve at its new length from `sound_edit::lipsync::auto`.
+- The `sound` builder (`workspace::sound`, `replace: true`) writes every
+  permutation over the map's `snd!` in place (`workspace::import::replace`).
+  It encodes them as Xbox ADPCM at one rate and channel count (the rate
+  the highest part's rate converts to, stereo when any part is), which the
+  engine's own path decodes. It keeps the tag's datum, flags, class, playback row and
+  scale. A sound another package already overrides, or a path the map
+  does not have, is refused by name.
+- A sound with more than one pitch range is refused: the builder writes
+  one range.
+
+**Play replacement** hears the trimmed file here at once (`sound.play`
+with `replacement`). **Preview in game** (`game.preview` with
+`what: "sound"`) plays the map's sound on the paired game, so the game
+hears a replacement once the package is built.
+
+#### Lipsync
+
+Under the mouth track, the curve's **keys**: the fewest points whose
+straight lines redraw it within 2% of full scale
+(`sound_edit::lipsync::keys_from_curve`). Under the keys, a strip of
+mouth-shape glyphs, one per tick (closed, narrow, mid, open).
+
+- A click on the key track adds a key, a drag moves one, and a right
+  click removes one. Each is one write of the whole curve at its stored
+  length through `App::sound_mouth_write`, so it is a mouth redraw: one
+  undo step, saved with the map, refused where a redraw is refused
+  (`App::lipsync_set`, `lipsync.set`).
+- **Auto from audio** (`App::lipsync_auto`, `lipsync.auto`) draws the
+  curve from the permutation's audio, from a file, or from a line the
+  Voices batch said for this sound (**Auto from the new line**). A cloned
+  line therefore comes with a curve.
+
+**Auto** is our own method (**Design**; it claims nothing about how the
+retail curves were made):
+
+| Tick class | Test | Aperture |
+|---|---|---|
+| silence | RMS under 0.06 of the loudest tick's | closed |
+| fricative | zero-crossing rate over 0.3 and high-band share over 0.35 | 0.3 of the energy value |
+| vowel | otherwise | `(rms / loudest) ^ 0.6 * gain`, at most 1 |
+| closure | the one silent tick before a vowel | closed |
+
+Smoothing then opens the curve faster than it closes it: half the
+smoothing on the way up, all of it on the way down. Below 8 kHz, or with
+**Phonemes** off, it falls back to energy alone (each tick's RMS over the
+loudest, times the gain, smoothed).
+
+### Music: looping sounds
+
+An `lsnd` tag opens the **Music** window (`ui/music.rs`, `app/music.rs`;
+`lsnd.read`, `lsnd.set`, `lsnd.play`, `lsnd.save`).
+
+**The data.** The offsets are `defs/lsnd.txt`'s: **D**, from Halo 1's
+converter and two retail loops, Coagulation's and Beaver Creek's. The
+engine's own reads (`sim_sound::looping`) agree on the track's flags,
+pieces, fade out and alternate crossfade (**E**).
+
+| Track field | Offset | Evidence |
+|---|---|---|
+| name | `+0` (string ID) | **D** |
+| flags | `+4` | **D**; the bit meanings are the engine's (**E**) |
+| gain, fade in, fade out | `+8`, `+0xc`, `+0x10` | **D** |
+| in, loop, out | `+0x14`, `+0x1c`, `+0x24` | **E** `0x44a188` |
+| alt loop, alt out | `+0x2c`, `+0x34` | **E** |
+| alt trans in, alt trans out | `+0x40`, `+0x48` | **E** |
+| alternate crossfade, alternate fade out | `+0x50`, `+0x54` | **D**; the crossfade's use is **E** |
+
+**Sequencing** (`music::schedule`) uses `sim_sound`'s own chain:
+
+```text
+normal:     in ──> loop ⟲
+alternate:  in / loop ──> alt trans in ──> alt loop ⟲
+back:       alt loop ──> alt trans out ──> loop
+stop:       every sound fades over the track's fade out; then the out
+            (the alt out from the alternate sequence, OutSegment)
+```
+
+- It uses the successor tables (`0x44a150`, `0x44a16c`), the overlay
+  flags (`Segments::from_track_flags`, `playing::select`) and the out
+  choice. Each sound's length is its decoded audio's: permutation 0 of
+  its first pitch range.
+- A segment moves on when its sound ends, as the engine's table does.
+- Asking for the alternate moves a track over at once. With flag bit 2,
+  the old sound fades over the alternate crossfade.
+- The engine's random draws are not made: the permutation, the gain and
+  pitch spread, and the detail sounds.
+
+**What plays.** **Play** mixes the plan to stereo at the output's rate:
+each track at its gain, with **Mute** and **Solo**, and with linear fades.
+A piece that does not decode (a codec stream without the source's
+executable) is **schematic**: it keeps its header's `max_play_time`, draws
+grey, and is silent. The mix is at most 180 s.
+
+**Remix.** **Swap…** puts a WAV or FLAC file in a piece's place:
+
+- `sound_edit::tempo` (ours) finds the file's beat. **Snap to beat**
+  moves the start and end to the nearest beat.
+- A loop piece's **Crossfade** folds its tail over its head with an
+  equal-power fade (`Edit::LoopCrossfade`), so it repeats without a seam.
+- The swap plays in the piece's place at once.
+
+**Save** (`App::lsnd_save`) writes patches to the package:
+
+- each swap as its WAV, a sidecar of its edits with `replace: true`, and
+  a `raw` patch of the piece's `snd!`. That sound is written over in
+  place, so every user of it hears the swap;
+- each changed field of the `lsnd` as a `set` patch
+  (`edit_lines::of_tag`).
+
+A field change in the window or through `lsnd.set` is a tag write of the
+map with an undo step, as `tag.set`'s is. A later save replaces the
+remix's earlier patches.
 
 ### Recordings
 

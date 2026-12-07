@@ -34,7 +34,7 @@ fn index(value: &Value) -> Option<usize> {
     value.as_u64().and_then(|n| usize::try_from(n).ok())
 }
 
-fn mapping(p: &P) -> Result<Vec<NodeMapping>, RpcError> {
+pub(super) fn mapping(p: &P) -> Result<Vec<NodeMapping>, RpcError> {
     let Some(map) = p.get("map") else {
         return Ok(Vec::new());
     };

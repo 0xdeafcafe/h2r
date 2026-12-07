@@ -1,13 +1,16 @@
-//! The level sidebar's Hierarchy | Tags switch and its Tags list
-//! (docs/apps/studio/frame.md, "Level sidebar"): the open map's tags by
-//! type, each group a dense table like the Hierarchy's (name, type, size,
-//! a mark when edited). Type chips and the path filter narrow it, Find uses
-//! keeps the tags that reach one, and the tags of the placements selected
-//! in the view are marked. While one of the map's tags is on the Bench the
-//! same list stands beside it as the Map tags column, the open tag marked.
-//! A click previews the tag in a tab, a double-click keeps the tab, and
-//! Cmd/Ctrl-click opens it in a tab beside the front one
-//! (docs/apps/studio/frame.md, "Opening tags"). The state is
+//! The Map home's **Map tags** tool (docs/apps/studio/frame.md, "Map
+//! tags"): the tags the open map holds, its scenario among them, by type,
+//! each group a dense table like the Outliner's (name, type, size, and a
+//! mark: Edited, a package's, or **This map only**). Type chips and the
+//! path filter narrow it, Find uses keeps the tags that reach one, and the
+//! tags of the placements selected in the view are marked. The tag under
+//! the pointer (else the one on the Bench) shows its relations: the rows
+//! that use it and the rows it uses are marked, and its placements are
+//! outlined in the viewport. While one of the map's tags is on the Bench
+//! the same list stands beside it as the Map tags column, the open tag
+//! marked. A click previews the tag in a tab, a double-click keeps the tab,
+//! Cmd/Ctrl-click opens it in a tab beside the front one, and a row drags
+//! to a reference field, the viewport or a palette. The state is
 //! `app.frame.map_tags` (`app::map_tags`), which `chain.layout` sets too.
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -16,9 +19,8 @@ use dear_imgui_rs::{Condition, ListClipper, MouseButton, TableColumnFlags, Table
 use map::TagId;
 
 use super::controls;
-use crate::app::frame::Drawer;
 use crate::app::graph::Address;
-use crate::app::map_tags::{self, CLASSES, Group, MapTags, Sidebar};
+use crate::app::map_tags::{self, CLASSES, Group, MapTags};
 use crate::app::{App, Doc};
 use crate::theme;
 
@@ -35,16 +37,34 @@ pub struct SidebarTagsUi {
     package_marks: Option<(Arc<::workspace::GameSet>, BTreeMap<String, &'static str>)>,
     /// The selection the list last opened groups for.
     selection_seen: Vec<(scenario_edit::BlockKind, usize)>,
+    /// The row under the pointer as the last frame drew it.
+    hover: Option<TagId>,
+    /// The relations of the tag in focus (the hovered row, else the tag on
+    /// the Bench), by document revision.
+    related: Option<((u64, TagId), Related)>,
+    /// The tag whose placements the viewport outlines for the list.
+    outlined: Option<TagId>,
 }
 
-/// The switch above the level sidebar's list, in the section header's place.
-pub(super) fn switch(ui: &Ui, app: &mut App) -> Sidebar {
-    theme::section_gap(ui);
-    let at = Sidebar::ALL.iter().position(|s| *s == app.frame.map_tags.sidebar).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &Sidebar::ALL.map(Sidebar::label), "level-sidebar", at) {
-        app.frame.map_tags.sidebar = Sidebar::ALL[i];
+/// What a tag is linked to in the open map.
+#[derive(Default)]
+struct Related {
+    /// The tags that reach it.
+    users: HashSet<TagId>,
+    /// The tags it refers to.
+    used: HashSet<TagId>,
+    /// The placements whose tag reaches it.
+    placements: Vec<(scenario_edit::BlockKind, usize)>,
+}
+
+impl SidebarTagsUi {
+    /// The list is not shown: the viewport's outlines it asked for go.
+    pub(super) fn release(&mut self, app: &mut App) {
+        self.hover = None;
+        if self.outlined.take().is_some() && app.frame.map_tags.uses_of.is_none() {
+            app.set_highlighted_uses(Vec::new());
+        }
     }
-    app.frame.map_tags.sidebar
 }
 
 /// The Map tags column's width beside a tag on the Bench, points.
@@ -61,8 +81,12 @@ enum Pick {
 }
 
 impl super::Studio {
-    /// The Tags list under the switch.
-    pub(super) fn sidebar_tag_list(&mut self, ui: &Ui, app: &mut App) {
+    /// The Map home's Map tags tool: the map's name and count, then the
+    /// list at the height left.
+    pub(super) fn map_tags_tool(&mut self, ui: &Ui, app: &mut App) {
+        let count = app.tags.tags().len();
+        let map = crate::app::places::here_map(app).unwrap_or_default();
+        theme::group_header(ui, &format!("Tags in {map}  {count}"));
         self.map_tag_list(ui, app, false);
     }
 
@@ -79,9 +103,8 @@ impl super::Studio {
         self.map_tag_list(ui, app, true);
     }
 
-    /// The list: in the Scenario column (`fill` false) it fits a short list
-    /// and scrolls a long one above Properties; in the column it takes the
-    /// height left.
+    /// The list at the height left: the Map tags tool's (`fill` false), or
+    /// the column's beside a tag on the Bench, whose ids differ.
     fn map_tag_list(&mut self, ui: &Ui, app: &mut App, fill: bool) {
         app.sync_tags();
         if let Some(error) = &app.tags.error {
@@ -144,17 +167,56 @@ impl super::Studio {
         let reveal = selection != st.selection_seen;
         st.selection_seen = selection;
 
+        // The tag on the Bench is the column's selected row: the document
+        // in front, or the scenario while its tag lenses are shown.
+        let front = match (app.front_doc(), app.frame.chain.current()) {
+            (Some(Doc::Tag(id)), _) if fill => Some(id),
+            (_, Some(link)) if fill => match &link.address {
+                Address::Tag { key, .. } if key.group.0 == *b"scnr" => {
+                    app.tags.tags().iter().find(|t| t.group == key.group && t.name == key.path).map(|t| t.id)
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        // Relations: the row under the pointer, else the tag on the Bench.
+        let focus = st.hover.take().or(front).filter(|id| app.tags.tag(*id).is_some());
+        if let Some(id) = focus {
+            let key = (app.tags.rev(), id);
+            if st.related.as_ref().is_none_or(|(k, _)| *k != key) {
+                let found = crate::app::tag_api::uses(&app.tags, app.session.scenario(), id);
+                let related = Related {
+                    users: found.tags.iter().map(|u| u.tag).collect(),
+                    used: app.tags.tag_refs(id, app.session.scenario()).links.iter().map(|l| l.tag).collect(),
+                    placements: found.placements.iter().map(|p| (p.kind, p.index)).collect(),
+                };
+                st.related = Some((key, related));
+            }
+        }
+        // The viewport outlines the focus tag's placements; Find uses keeps its own.
+        if app.frame.map_tags.uses_of.is_some() {
+            st.outlined = None;
+        } else if focus != st.outlined {
+            let placements = match (&st.related, focus) {
+                (Some(((_, of), related)), Some(id)) if *of == id => related.placements.clone(),
+                _ => Vec::new(),
+            };
+            app.set_highlighted_uses(placements);
+            st.outlined = focus;
+        }
+        let related = match (&st.related, focus) {
+            (Some(((_, of), related)), Some(id)) if *of == id => Some((id, related)),
+            _ => None,
+        };
+        let index = app.index_now();
+        let here = crate::app::places::here_map(app);
+
         let Some((_, groups)) = &st.listed else { return };
         let marks = st.package_marks.as_ref().map(|(_, m)| m);
         let filtered = !app.frame.map_tags.text.trim().is_empty();
         let mut pick = None;
         let mut hovered = None;
-        let selected = !placed.is_empty() || app.session.selected().is_some();
-        // The tag on the Bench is the column's selected row.
-        let front = match app.front_doc() {
-            Some(Doc::Tag(id)) if fill => Some(id),
-            _ => None,
-        };
+        let mut hovered_id = None;
         let prefix = if fill { "map-tags-column" } else { "sidebar-tags" };
         let row_prefix = if fill { "map-tags-column-tag" } else { "sidebar-tag" };
         let doc = &app.tags;
@@ -183,10 +245,35 @@ impl super::Studio {
                 for row in ListClipper::new(g.tags.len()).begin(ui).iter() {
                     let t = &tags[g.tags[row]];
                     let address = format!("tag:{}:{}", tags::defs::fourcc_text(t.group), t.name);
-                    let mark = if doc.is_changed(t.id) {
+                    // One map holds it: an edit of it stays in this map.
+                    let maps = index.as_ref().and_then(|ix| {
+                        ix.reach(&Address::tag(&tags::repo::TagKey::new(t.group, &t.name)))
+                    });
+                    let local = match (&maps, &here) {
+                        (Some(maps), Some(here)) => maps.len() == 1 && maps[0] == *here,
+                        _ => false,
+                    };
+                    let relation = related.and_then(|(of, r)| {
+                        if of == t.id {
+                            None
+                        } else if r.users.contains(&t.id) {
+                            Some("uses it")
+                        } else if r.used.contains(&t.id) {
+                            Some("used by it")
+                        } else {
+                            None
+                        }
+                    });
+                    let mark = if relation.is_some() {
+                        relation
+                    } else if doc.is_changed(t.id) {
                         Some("Edited")
+                    } else if let Some(mark) = marks.and_then(|m| m.get(&address).copied()) {
+                        Some(mark)
+                    } else if local {
+                        Some("This map only")
                     } else {
-                        marks.and_then(|m| m.get(&address).copied())
+                        None
                     };
                     let writable = t.access == crate::app::tag_doc::Access::Edit;
                     let leaf = crate::app::tag_tree::leaf(&t.name);
@@ -199,12 +286,19 @@ impl super::Studio {
                         leaf,
                         mark,
                         !writable && mark.is_none(),
-                        placed.contains(&t.id) || front == Some(t.id),
+                        placed.contains(&t.id) || front == Some(t.id) || relation.is_some(),
                     );
+                    super::interact::drag_source(ui, leaf, || crate::app::interact::Payload::Tag(address.clone()));
                     if ui.is_item_hovered() {
                         hovered = Address::parse(&address).ok();
+                        hovered_id = Some(t.id);
+                        let shared = match &maps {
+                            Some(_) if local => " · This map only: an edit stays in this map".to_owned(),
+                            Some(maps) => format!(" · shared by {} maps: an edit is This map's until the scope chip says All maps", maps.len()),
+                            None => String::new(),
+                        };
                         ui.set_item_tooltip(format!(
-                            "{} · {} · {size} · click previews, double-click keeps",
+                            "{} · {} · {size}{shared} · click previews, double-click keeps, drag to a field, the viewport or a palette",
                             t.name,
                             t.group_label()
                         ));
@@ -225,7 +319,7 @@ impl super::Studio {
                         if ui.menu_item("Copy path") {
                             super::interact::set_system_text(ui, &t.name);
                         }
-                        if ui.menu_item("Reveal in Library") {
+                        if ui.menu_item("Open in Tags") {
                             pick = Some(Pick::Reveal(address.clone()));
                         }
                         if ui.menu_item("Find uses") {
@@ -239,11 +333,8 @@ impl super::Studio {
                 }
             }
         };
-        if fill {
-            theme::panel_body(ui, "##map-tags-column", body);
-        } else {
-            bounded(ui, selected, body);
-        }
+        theme::panel_body(ui, if fill { "##map-tags-column" } else { "##map-tags-tool" }, body);
+        st.hover = hovered_id;
         if hovered.is_some() {
             app.frame.hovered = hovered;
         }
@@ -264,10 +355,10 @@ impl super::Studio {
             Some(Pick::Beside(id)) => {
                 app.open_tag_beside(id);
             }
+            // The Tags home at the same tag: its global view.
             Some(Pick::Reveal(address)) => {
                 if let Ok(a) = Address::parse(&address) {
-                    self.library.select(&a);
-                    app.frame.drawer = Some(Drawer::Library);
+                    super::frame::open_in_tags(app, &mut self.library, &a);
                 }
             }
             Some(Pick::Uses(id)) => {
@@ -315,7 +406,7 @@ fn chips(ui: &Ui, app: &mut App, prefix: &str) {
 }
 
 /// One group's table: Name, Type and Size, at most eight rows tall before
-/// it scrolls, as the Hierarchy's instance tables are.
+/// it scrolls, as the Outliner's instance tables are.
 fn table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
     let height = ((count.min(8) + 1) as f32) * (ui.text_line_height() + 2.0 * ui.clone_style().cell_padding()[1]);
     let table = ui.begin_table_with_sizing("##sidebar-tags-table", 3, TableFlags::SCROLL_Y, [0.0, height], 0.0)?;
@@ -329,10 +420,4 @@ fn table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
     ui.table_setup_scroll_freeze(0, 1);
     ui.table_headers_row();
     Some(table)
-}
-
-/// The list's pane: short lists fit, long ones scroll above Properties,
-/// as the Hierarchy does.
-fn bounded(ui: &Ui, selected: bool, body: impl FnOnce()) {
-    super::outliner::bounded_body(ui, "##sidebar-tags", selected, body);
 }

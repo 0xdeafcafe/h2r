@@ -501,8 +501,8 @@ row "Lighting"):
 | Evolved | the same with `evolved`, live |
 | Dynamic | the same with `dynamic`, live |
 
-The choice is the session's (`Engine::lighting`, `Engine::choose_lighting`) and
-applies to each game Studio starts: the pump sends a live choice once per
+The choice starts at Dynamic (`App::new`), is the session's
+(`Engine::lighting`, `Engine::choose_lighting`) and applies to each game Studio starts: the pump sends a live choice once per
 launch (`Play::engine_pump`, `engine::lighting_params`), Dynamic included. A game
 Studio did not start is sent nothing until the next own start. With no
 game the choice waits too. `world.lighting {mode?}` does the same for agents
@@ -517,8 +517,9 @@ and by dragging the sun's handle in its sky ([light-lens.md](light-lens.md),
 the game's live sun for a look that is not saved with the map.
 
 With Dynamic selected, the viewport's **Lighting** menu shows **Sun**
-(`ui::play::sun_strip`); the level's **Light** lens draws the same strip
-beside the lightmap, bounce and cloud dials ([light-lens.md](light-lens.md)).
+(`ui::play::sun_strip`), the one place the sun's yaw and pitch are set by
+number; the map's time of day is the viewport's time bar and the
+**Environment** tool ([light-lens.md](light-lens.md)).
 The controls drive the game's live sun through
 [`render.sun`](../../extensions/agent/agent-api-render-passes.md#the-live-sun).
 The settings apply to the current editor session.
