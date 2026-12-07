@@ -530,12 +530,30 @@ Notes on some:
   one in use. `query` narrows values and tags as the dialog's search box
   does: every word in the name, or in `group:name` for a tag. Any other
   field is refused with `INVALID_PARAMS`.
-- **Bytes and reset.** `tag.bytes {tag, path?}` returns the bytes of an
-  element (the root by default, or a block element such as `parts[1]`)
-  or of one field: `{address, size, hex, file_hex, spans: [{offset, size,
-  name, named}]}`. `hex` is the bytes now and `file_hex` the loaded
-  file's, null when the file has none. The spans are the element's
-  fields at offsets from `address` and tile it, or the one field.
+- **Bytes and reset.** `tag.bytes {tag, path?, offset?, len?, fields?,
+  at?, big?, find?, find_as?}` returns the bytes of an element (the root
+  by default, or a block element such as `parts[1]`), of one field, or of
+  a range from the tag's start (`offset`, `len`; to the tag's end by
+  default, at most 64 KiB; `path` and `offset` are not taken together):
+  `{address, offset, size, hex, file_hex, spans: [{offset, size, name,
+  named}], changed: [{offset, len}]}`. `offset` is `address` from the
+  tag's start. `hex` is the bytes now and `file_hex` the loaded file's,
+  null when the file has none; `changed` is the runs that differ. The
+  spans are the element's fields at offsets from `address` and tile it,
+  or the one field; a range has none. `fields: true` adds `fields:
+  [{offset, len, path, tone, type, value, target?, tag?}]`, the fields
+  over the bytes as the Bytes lens tints them (`tone` one of `number`,
+  `choice`, `string_id`, `reference`, `pointer`, `payload`, `pad`,
+  `unknown`; `target` a block's or data's `{offset, count}`; `tag` a
+  reference's `group:name`), at most 2000, and `fields_truncated`. `at`
+  (an offset from the tag's start) adds `readings: {at, big, field,
+  values}`, the bytes there as `i8`, `u8`, `i16`, `u16`, `i32`, `u32`,
+  `i64`, `u64`, `f32`, `angle`, `string_id`, `tag_ref`, `tag_id`,
+  `fourcc` and `string`, big-endian with `big: true`. `find` adds `find:
+  {hits, truncated}`, every offset in the tag where it is, read as
+  `find_as` (`hex` by default, `text`, `i32`, `u32`, `f32`, `string_id`,
+  `tag_ref`, `tag_id`), at most 1000. A bad range, offset or query is
+  `INVALID_PARAMS` ([bytes-lens.md](../bytes-lens.md)).
   `tag.reset {tag, path}` puts a field back to its value in the loaded
   file, as **Reset to file value** does: one undo step, and none when it
   already has that value. It returns `{value}`. Lists and data are

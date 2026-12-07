@@ -490,10 +490,10 @@ fn choices(app: &mut App, p: &P) -> Reply {
 
 const BYTES: MethodDef = def(
     m::TAG_BYTES,
-    "The bytes of a tag's element (the root, or a block element such as `parts[1]`) or of one field (a tag.set path), as the Bytes lens shows them: the address, the size, the bytes now and in the loaded file as hex, and the spans of its fields at offsets from the address (an element's spans tile it)",
-    r#"{"tag":"string|integer","path?":"string (an element or a field; default the root)"}"#,
-    r#"{"address":"integer","size":"integer","hex":"string","file_hex":"string|null","spans":"[{offset,size,name,named}]"}"#,
-    r#"{"tag":"itmc"}"#,
+    "The bytes of a tag's element (the root, or a block element such as `parts[1]`), of one field (a tag.set path) or of a range (`offset`, `len`), as the Bytes lens shows them: the address, the offset from the tag's start, the size, the bytes now and in the loaded file as hex, the element's field spans and the runs changed from the file. `fields` lists the fields over the bytes as the lens tints them (with block and data targets and referenced tags); `at` reads the bytes there as every type the inspector shows (`big` for big-endian); `find` with `find_as` (hex, text, i32, u32, f32, string_id, tag_ref, tag_id) finds every place in the tag",
+    r#"{"tag":"string|integer","path?":"string (an element or a field; default the root)","offset?":"integer (a range from the tag's start, instead of path)","len?":"integer (default to the tag's end, at most 65536)","fields?":"bool","at?":"integer (an offset from the tag's start)","big?":"bool","find?":"string","find_as?":"string (default hex)"}"#,
+    r#"{"address":"integer","offset":"integer","size":"integer","hex":"string","file_hex":"string|null","spans":"[{offset,size,name,named}]","changed":"[{offset,len}]","fields?":"[{offset,len,path,tone,type,value,target?:{offset,count},tag?}]","fields_truncated?":"bool","readings?":"{at,big,field,values:{i8,u8,i16,u16,i32,u32,i64,u64,f32,angle,string_id,tag_ref,tag_id,fourcc,string}}","find?":"{hits:[offset],truncated}"}"#,
+    r#"{"tag":"itmc","offset":0,"len":64,"fields":true,"at":0}"#,
 );
 
 const RESET: MethodDef = def(
@@ -505,10 +505,42 @@ const RESET: MethodDef = def(
 );
 
 fn bytes(app: &mut App, p: &P) -> Reply {
+    use crate::app::byte_map::{self, FindMode, Query};
     let tag = resolve(app, p)?;
     let path = p.opt_str("path")?.unwrap_or_default();
-    tag_api::bytes_of(app.shown_tags(), tag, path)
-        .map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))
+    let word = |k: &str| -> Result<Option<u32>, agent_proto::RpcError> {
+        p.opt_u64(k)?
+            .map(|n| u32::try_from(n).map_err(|_| err(code::INVALID_PARAMS, format!("{k}: {n} is too big"))))
+            .transpose()
+    };
+    let offset = word("offset")?;
+    if offset.is_some() && !path.is_empty() {
+        return Err(err(code::INVALID_PARAMS, "path or offset, not both"));
+    }
+    let len = word("len")?;
+    if len.is_some() && offset.is_none() {
+        return Err(err(code::INVALID_PARAMS, "len goes with offset"));
+    }
+    let find = match p.opt_str("find")? {
+        Some(text) => {
+            let id = p.opt_str("find_as")?.unwrap_or("hex");
+            let mode = FindMode::by_id(id).ok_or_else(|| {
+                let ids: Vec<&str> = FindMode::ALL.iter().map(|m| m.id()).collect();
+                err(code::INVALID_PARAMS, format!("find_as: one of {}", ids.join(", ")))
+            })?;
+            Some((text, mode))
+        }
+        None => None,
+    };
+    let q = Query {
+        path,
+        range: offset.map(|o| (o, len)),
+        fields: p.bool("fields")?,
+        at: word("at")?,
+        big: p.bool("big")?,
+        find,
+    };
+    byte_map::bytes_json(app.shown_tags(), tag, &q).map_err(|e| err(code::INVALID_PARAMS, format!("{path}: {e}")))
 }
 
 fn reset(app: &mut App, p: &P) -> Reply {
