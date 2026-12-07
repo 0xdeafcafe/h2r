@@ -967,26 +967,90 @@ fn the_parallel_maps_keep_the_order() {
 /// so the cap costs no GPU passes there.
 #[test]
 fn a_page_group_is_bounded_by_bytes() {
-    use crate::bsp::{GROUP_BYTES, group_bytes, joins};
+    use crate::bsp::{Bounds, GROUP_BYTES, group_bytes, joins};
     use crate::gpu_paths::CHUNK;
+    let low = Bounds::LOW;
     assert!(GROUP_BYTES <= 512 << 20);
-    let two = group_bytes(2 * CHUNK, CHUNK, 4);
+    let two = group_bytes(2 * CHUNK, CHUNK, 4, &low);
     assert!(two <= GROUP_BYTES, "{} MiB over {} MiB", two >> 20, GROUP_BYTES >> 20);
     for (texels, covered) in [(1 << 16, 1 << 14), (1 << 18, 1 << 12), (1 << 14, 1 << 14)] {
         let (mut held, mut most) = ((0, 0), 0);
         for _ in 0..1000 {
-            if !joins(held, texels, covered, 2) {
+            if !joins(held, texels, covered, 2, &low) {
                 held = (0, 0);
             }
             held = (held.0 + texels, held.1 + covered);
             assert!(held.1 <= CHUNK);
-            most = most.max(group_bytes(held.0, held.1, 2));
+            most = most.max(group_bytes(held.0, held.1, 2, &low));
         }
         assert!(most <= GROUP_BYTES, "{texels} {covered}: {most}");
     }
     // A page over the cap is a group of its own.
-    assert!(joins((0, 0), 1 << 24, 1 << 18, 2));
-    assert!(!joins((1, 1), 1 << 24, 1 << 18, 2));
+    assert!(joins((0, 0), 1 << 24, 1 << 18, 2, &low));
+    assert!(!joins((1, 1), 1 << 24, 1 << 18, 2, &low));
+}
+
+/// The memory profile picks the page groups: `low` is today's 384 MiB
+/// group of one chunk with one pass in flight, run in turn; `balanced`
+/// and `high` take larger groups, two passes in flight and a group's
+/// finish beside the next group's paths. Over the same pages a larger
+/// profile makes no more groups, and each group stays within its bounds.
+#[test]
+fn the_memory_profile_picks_the_group_sizes() {
+    use crate::Memory;
+    use crate::bsp::{Bounds, GROUP_BYTES, group_bytes, joins};
+    use crate::gpu_paths::{CHUNK, READ_BACK_BYTES};
+    assert_eq!(Memory::default(), Memory::Balanced);
+    for m in Memory::ALL {
+        assert_eq!(Memory::parse(m.name()), Some(m));
+        assert_eq!(Memory::parse(&m.name().to_uppercase()), Some(m));
+    }
+    assert_eq!(Memory::parse("medium"), None);
+    assert_eq!(Bounds::new(Memory::Low, CHUNK, CHUNK), Bounds::LOW);
+    assert_eq!(
+        (Bounds::LOW.bytes, Bounds::LOW.covered, Bounds::LOW.read_back),
+        (384 << 20, 1 << 19, READ_BACK_BYTES)
+    );
+    assert_eq!(GROUP_BYTES, Memory::Low.group_bytes());
+    assert_eq!(
+        Memory::ALL.map(Memory::group_bytes),
+        [384 << 20, 768 << 20, 2048 << 20]
+    );
+    assert_eq!(Memory::ALL.map(Memory::passes_in_flight), [1, 2, 2]);
+    assert_eq!(Memory::ALL.map(Memory::overlap), [false, true, true]);
+    // 128 MiB bindings: a texel's 192-byte footprint caps a group at
+    // 699,050 covered texels; the paths in flight are `PathTracer::chunk`'s.
+    let cap = (128 << 20) / 192;
+    let bounds = [
+        Bounds::LOW,
+        Bounds::new(Memory::Balanced, cap, 1 << 20),
+        Bounds::new(Memory::High, cap, 1_677_632),
+    ];
+    // Pages of 2^18 texels, half covered, two suns: as many groups as the
+    // covered texels or the bytes allow.
+    let (texels, covered, suns) = (1 << 18, 1 << 17, 2);
+    let mut counts = Vec::new();
+    for b in &bounds {
+        let (mut held, mut groups) = ((0, 0), 0);
+        for _ in 0..64 {
+            if !joins(held, texels, covered, suns, b) {
+                held = (0, 0);
+            }
+            if held == (0, 0) {
+                groups += 1;
+            }
+            held = (held.0 + texels, held.1 + covered);
+            assert!(held.1 <= b.covered);
+            assert!(group_bytes(held.0, held.1, suns, b) <= b.bytes);
+        }
+        counts.push(groups);
+    }
+    assert_eq!(counts[0], 16, "low: four pages a group");
+    assert!(counts[1] < counts[0] && counts[2] <= counts[1], "{counts:?}");
+    // The read back of two passes in flight is in the bound.
+    let b = Bounds::new(Memory::High, cap, 1_677_632);
+    assert_eq!(b.read_back, 2 * 1_677_632 * 32);
+    assert!(group_bytes(1 << 20, cap, 1, &b) > group_bytes(1 << 20, cap, 1, &Bounds::LOW));
 }
 
 mod bundle;

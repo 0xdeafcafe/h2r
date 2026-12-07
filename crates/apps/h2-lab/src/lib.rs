@@ -107,7 +107,7 @@ const USAGE: &str = "usage:
                           `cargo build -p cli --bin h2 --features perf --profile P --timings`
                           at nice +15; runs/<id> gets buildtime.tsv (label, case, profile,
                           seconds, exit, load1, crates compiled) and each cargo-timing HTML
-    bake --name TEXT (--map MAP... | --all) [--tier standard|final] [--branch NAME | --rev REV | --current]
+    bake --name TEXT (--map MAP... | --all) [--tier standard|final] [--memory low|balanced|high] [--branch NAME | --rev REV | --current]
         [--no-sync] [--feature F]... [--build-env KEY=VALUE]... [--mem-limit SIZE] [--note TEXT]
         [--wait [--to DIR]]
                           bake lightmaps on the host into its own data root (where its
