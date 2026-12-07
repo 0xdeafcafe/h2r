@@ -17,13 +17,14 @@ notes = "Tuned by eye per level; an experiment (docs/engine/native-render/post/c
 # keeps them alone.
 
 # Open multiplayer skies: a high, very thin deck in place of the painted
-# cloud cover (Coagulation and Beaver Creek share the sky model). Halo 1's
-# Blood Gulch and Halo 3's Valhalla (`riverworld`) take it too: their
-# painted layers are not Halo 2's, so the procedural weather draws there.
+# cloud cover (Coagulation and Beaver Creek share the sky model). Halo 3's
+# Valhalla (`riverworld`) takes it too: its cloud meshes are not Halo 2's
+# painted layers, so the procedural weather draws there beside them.
+# Halo 1's Blood Gulch takes its own, converted at import.
 [[item]]
 kind = "sky-clouds"
 source = "multiplayer.clouds.yaml"
-maps = ["ascension", "coagulation", "burial_mounds", "zanzibar", "headlong", "beavercreek", "dune", "containment", "terminal", "h1_bloodgulch", "riverworld"]
+maps = ["ascension", "coagulation", "burial_mounds", "zanzibar", "headlong", "beavercreek", "dune", "containment", "terminal", "riverworld"]
 
 # Each map whose painted clouds differ: its own thin deck in their place.
 [[item]]
