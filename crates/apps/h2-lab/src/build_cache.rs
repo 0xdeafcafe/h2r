@@ -543,12 +543,57 @@ pub(super) struct Freed {
     pub object_cache: u64,
     pub cargo_target: u64,
     pub checkout: u64,
+    /// kache's local compile store (`kache clean --cache`), under [`Goal::All`].
+    pub compile_cache: u64,
 }
 
 impl Freed {
     pub(super) fn total(&self) -> u64 {
-        self.runs + self.variants + self.object_cache + self.cargo_target + self.checkout
+        self.runs + self.variants + self.object_cache + self.cargo_target + self.checkout + self.compile_cache
     }
+}
+
+/// The folders under the host user's caches that hold the most, largest
+/// first, so a disk still under its floor after a full clean names what
+/// fills it. Only reports; nothing here is removed.
+fn largest_caches(log: &mut impl Write) -> Result<()> {
+    if cfg!(test) {
+        return Ok(());
+    }
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else { return Ok(()) };
+    let roots = [home.join("Library/Caches"), home.join("Library/Caches/h2recomp"), home.join("Library/Application Support/h2recomp")];
+    let mut found: Vec<(u64, PathBuf)> = Vec::new();
+    for root in roots {
+        let Ok(entries) = fs::read_dir(&root) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.ends_with("h2recomp") || !entry.file_type().is_ok_and(|t| t.is_dir()) {
+                continue;
+            }
+            found.push((size(&path).unwrap_or(0), path));
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0));
+    for (bytes, path) in found.into_iter().take(12) {
+        writeln!(log, "lab: holds {} GiB: {}", gib(bytes), path.display())?;
+    }
+    Ok(())
+}
+
+/// Empties kache's local store, a compile cache every build fills again
+/// on demand, and answers the bytes the volume gained.
+fn clear_compile_cache(free: &mut impl FnMut() -> Option<u64>, log: &mut impl Write) -> Result<u64> {
+    // A test never empties the machine's real store.
+    if cfg!(test) {
+        return Ok(0);
+    }
+    let kache = std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cargo/bin/kache"));
+    let Some(kache) = kache.filter(|k| k.is_file()) else { return Ok(0) };
+    let before = free().unwrap_or(0);
+    let ok = Command::new(&kache).args(["clean", "--cache", "--yes"]).status().is_ok_and(|s| s.success());
+    let gained = free().unwrap_or(0).saturating_sub(before);
+    writeln!(log, "lab: emptied kache's local store ({}; {gained} bytes)", if ok { "done" } else { "failed" })?;
+    Ok(gained)
 }
 
 fn goal_met(goal: Goal, free: &mut impl FnMut() -> Option<u64>) -> bool {
@@ -663,6 +708,8 @@ pub(super) fn reclaim(
             let _ = transfer::git(&cfg.repo).args(["worktree", "prune"]).status();
             freed.checkout += bytes;
         }
+        freed.compile_cache += clear_compile_cache(free, log)?;
+        largest_caches(log)?;
     }
     Ok(freed)
 }
