@@ -99,7 +99,7 @@ impl DraftAi {
             ui.open_popup(ASK);
         }
         if let Some(_popup) = ui.begin_popup(ASK) {
-            ui.text(format!("Provider  {}", app.chat.provider));
+            ui.text(format!("Provider  {}", crate::ai::chat::SCRIPT_PROVIDER));
             ui.set_next_item_width(390.0);
             ui.input_text("##script-ai-change", &mut self.request)
                 .hint("Describe the change to this definition")
@@ -187,7 +187,7 @@ fn start(app: &App, entry: &Entry, edit: &Edit, request: &str) -> Result<Job, St
     }
     let provider = app
         .ai
-        .chat_provider(&app.chat.provider)
+        .chat_provider(&crate::ai::chat::SCRIPT_PROVIDER)
         .map_err(|e| e.to_string())?;
     if provider.privacy() != Privacy::Local && from_map(app, entry) {
         return Err("Definitions read from the original map require a local AI provider".into());

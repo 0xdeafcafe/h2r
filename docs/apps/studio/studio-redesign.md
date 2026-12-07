@@ -235,7 +235,8 @@ have no right column and no Game):
   the local packages to switch to (`Action::ChooseEditTarget`), **New
   project...** (the first-edit picker) and **Manage packages...**, which
   is off until that document exists. View lists Home with its shortcut,
-  **Review** and **Chat** (floating windows, off until shown), the Preview
+  **Review** (a floating window, off until shown), **Chat** (the
+  Console's Chat, [studio-chat.md](studio-chat.md)), the Preview
   and Game submenus and **Reset layout**, which puts the shown layout's
   panels back. Help lists the shortcuts.
 - **The bar** (`ui/bar.rs`) is one row: **Go to…**,
@@ -319,8 +320,9 @@ have no right column and no Game):
   The **Console**, **Log** and **Problems** are the bottom dock of every
   layout and nothing else. **Review** (`ui/review.rs`), the work agents
   left for the owner's verdict (`review.*`,
-  [agent-api-media.md](agent-api/agent-api-media.md#reviews)), and **Chat** float,
-  off till View, `shell.panel` or a new item shows them. **Playtest**
+  [agent-api-media.md](agent-api/agent-api-media.md#reviews)), floats,
+  off till View, `shell.panel` or a new item shows it. The Chat is a tab
+  of the Console ([studio-chat.md](studio-chat.md)). **Playtest**
   (`ui/playtest.rs`), the result of the last playtest run
   ([playtest.md](playtest.md#the-layers-and-the-panel)), **Cinematics**
   (`ui/cinematics.rs`, [cinematics.md](cinematics.md)) and **Pending** are
@@ -385,7 +387,6 @@ query's words are drawn in the accent colour wherever they match.
 | `#` | Tags in mounted maps, the extracted tree and active packages. The Disc browser's `group:` and `in:` filters work here. |
 | `@` | Objects in the open level. Enter selects the placement. |
 | `:` | Home and the panels. Enter brings the destination forward. |
-| `?` | Send the question to `ai.ask`. The method reports that Studio chat is planned. |
 
 ### The browser
 

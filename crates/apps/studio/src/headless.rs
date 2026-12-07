@@ -1198,8 +1198,6 @@ mod tests {
             "##rules-body",
             "##h1-outliner-body",
             "##log-lines",
-            // The Chat panel's history, above its input (`theme::panel_body_above`).
-            "##chat-lines",
             "##map-grid",
             "##variant-list",
             "##playlist-list",

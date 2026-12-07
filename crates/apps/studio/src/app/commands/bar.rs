@@ -81,7 +81,6 @@ enum Mode {
     Tags,
     Objects,
     Shell,
-    Chat,
     /// `=`: the open tag's fields, by value only.
     Values,
 }
@@ -95,7 +94,6 @@ impl Mode {
             ('#', Self::Tags),
             ('@', Self::Objects),
             (':', Self::Shell),
-            ('?', Self::Chat),
             ('=', Self::Values),
         ] {
             if let Some(rest) = text.strip_prefix(prefix) {
@@ -107,7 +105,7 @@ impl Mode {
 
     fn includes(self, kind: &str) -> bool {
         match self {
-            Self::All => kind != "chat",
+            Self::All => true,
             Self::Open => matches!(
                 kind,
                 "level" | "project" | "tag" | "object" | "recent" | "package" | "item" | "voice"
@@ -116,7 +114,6 @@ impl Mode {
             Self::Tags => kind == "tag",
             Self::Objects => kind == "object",
             Self::Shell => matches!(kind, "tab" | "panel"),
-            Self::Chat => kind == "chat",
             Self::Values => kind == "field",
         }
     }
@@ -369,20 +366,6 @@ pub(crate) fn command_rows(
     if limit == 0 {
         return Vec::new();
     }
-    if mode == Mode::Chat {
-        let target = if text.is_empty() {
-            BarTarget::Disabled
-        } else {
-            method("ai.ask", json!({"prompt":text}))
-        };
-        return vec![BarEntry::new(
-            format!("chat:{text}"),
-            "chat",
-            "Ask AI",
-            text,
-            target,
-        )];
-    }
     let fields = if mode.includes("field") {
         field_rows(app, text, mode == Mode::Values, limit)
     } else {
@@ -537,7 +520,6 @@ mod tests {
             ('#', Mode::Tags, "tag"),
             ('@', Mode::Objects, "object"),
             (':', Mode::Shell, "panel"),
-            ('?', Mode::Chat, "chat"),
             ('=', Mode::Values, "field"),
         ] {
             let text = format!("  {prefix}  find me ");

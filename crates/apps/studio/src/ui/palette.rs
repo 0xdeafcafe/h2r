@@ -90,7 +90,6 @@ enum Section {
     Open,
     Panels,
     Objects,
-    Ask,
     Other,
 }
 
@@ -103,7 +102,6 @@ impl Section {
             "level" | "project" | "recent" | "package" | "item" | "voice" | "map" => Section::Open,
             "panel" | "tab" | "scope" => Section::Panels,
             "object" | "placement" => Section::Objects,
-            "chat" => Section::Ask,
             _ => Section::Other,
         }
     }
@@ -116,7 +114,6 @@ impl Section {
             Section::Open => "Levels and projects",
             Section::Panels => "Places",
             Section::Objects => "Objects",
-            Section::Ask => "Ask",
             Section::Other => "Other",
         }
     }
